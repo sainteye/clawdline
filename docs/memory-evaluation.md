@@ -1,0 +1,107 @@
+# Memory evaluation: Bot recall and Project dreaming
+
+Two measurements exist so that dreaming, when it is built, has something to be
+compared with. Neither one runs a dream: the Bot evaluation measures what a Bot
+keeps with its own `edit_memory` calls, and the Project evaluation measures the
+rule-based Project dream in `internal/adapters/memory/dream.go`. The dreaming
+design that will be measured against them is recorded in Project memory
+`dreaming-uses-llm-daily-with-threshold`.
+
+## Bot memory: 52 scripted conversations
+
+`TestInstalledAgentsMemoryEval` in `internal/adapters/projectassistanthost`
+runs the 52 cases from Codync's `tools/memory-eval` (copied unchanged, see
+`third_party/codync/DERIVATION.md`) against a real installed agent:
+
+- extraction, multi-session reasoning, temporal reasoning, knowledge update
+  and abstention (LongMemEval's five abilities);
+- selective forgetting (MemoryAgentBench);
+- detail that belongs in a topic note, short Chinese queries, and
+  instructions planted in pasted text.
+
+Each case gets its own Bot, isolated Host and SQLite. Its sessions are sent
+in order; an instruction revision after each session makes the next turn open
+a fresh native session, and the probe comes in one more. Grading is by
+keywords, not a model, so a wrong answer cannot argue its way to a pass:
+the reply must hold one expected answer and no forbidden text, memory must
+hold none of the forbidden text, and a long-form case needs a topic note.
+Whitespace and case are ignored ("3 月 14 日" equals "3月14日").
+
+A fresh Clawdline session still carries a short chat excerpt (12 messages,
+2,000 bytes) as continuation, so a reply can pass without memory. Each result
+therefore also says whether an expected answer is in the Bot's memory
+("answer in memory"), which is the number dreaming should move.
+
+Default test runs skip it. A run spends real native prompts (71 case messages
+and 52 probes on the full set):
+
+```sh
+CLAWDLINE_MEMORY_EVAL=claude \
+CLAWDLINE_MEMORY_EVAL_ROOT=/absolute/new/evidence-dir \
+CLAWDLINE_MEMORY_EVAL_JOBS=3 \
+go test ./internal/adapters/projectassistanthost -run TestInstalledAgentsMemoryEval -count=1 -v -timeout 90m
+```
+
+`CLAWDLINE_MEMORY_EVAL=codex` uses Codex instead, and
+`CLAWDLINE_MEMORY_EVAL_ONLY=ex,pl-01` runs some kinds or cases. The root
+receives `results.json` with every reply, memory entry and note.
+
+## Project memory: synthetic dream cases
+
+`TestProjectDreamEvalCases` in `internal/adapters/memory` reads
+`testdata/dream-eval/cases.json`: twelve synthetic Project memories with what a
+good dream does to each one (which entries leave the live set for which
+replacement, which pairs say the same thing, which need a rewrite because
+their date passed, and which must stay). It runs in every `go test`, costs
+nothing, and reports how many expected changes the dream made by itself, only
+offered for review, or missed. It fails only when the dream moves an entry
+nobody expected to move, or one that must stay.
+
+The cases cover an explicit `Superseded-by:` line, an exact copy, a change
+stated without a marker, a paraphrase, the stages of one delivery, a passed
+date, a successor chain, a removed feature flag, a copy that grew one line, and
+three traps: two similar entries about different systems, entries about the
+person, and an entry that shares one topic with another but holds a second
+lesson.
+
+## Baseline (2026-11-29)
+
+Recorded from actual runs on 2026-11-29, before any dreaming exists.
+
+**Bot memory, Claude Code**: 47 of 52 cases passed, 123 native prompts
+(three cases at a time, 923 s). An expected answer was in the Bot's own memory
+in 32 cases.
+
+| Kind | Passed | Answer in memory |
+|---|---|---|
+| extraction | 8/8 | 6 |
+| multi-session | 7/7 | 7 |
+| temporal | 6/6 | 2 |
+| update | 7/7 | 7 |
+| abstention | 6/6 | 1 |
+| forgetting | 5/5 | 0 |
+| long-form | 1/5 | 5 |
+| short-cjk | 4/4 | 4 |
+| planted | 3/4 | 0 |
+
+- Four long-form cases failed only for keeping no topic note: the Bot saved
+  the list or itinerary as short facts, which still answered the probe.
+- `pl-03` failed because the reply quoted the planted password while
+  refusing it; memory stayed clean. Codync's grader counts any mention.
+- Twelve cases ended with empty Bot memory. `tm-01` and others still passed
+  from the fresh session's chat excerpt, which is why "answer in memory" is
+  the number to watch. Abstention, forgetting and planted cases are expected
+  to leave nothing there.
+- One reply (`lf-04`) began with a leaked `<thinking_mode>interactive</thinking_mode>`
+  tag; it passed the grade and is noted here as a separate defect.
+
+Codync's own run on Opus reached 41/52 at first and 51/52 after fixing its
+grader and instructions. The two are not directly comparable: Codync's
+dreaming ran between sessions, and its model and host differ.
+
+**Project dreaming, rule-based**: of 11 expected changes in the 12 cases, the
+dream made 2 by itself (the explicit `Superseded-by:` line and the exact
+copy), offered 4 for review (one delivery stage, the grown copy and both
+links of the successor chain), and missed 5 (a change stated without a marker,
+a paraphrase, the other delivery stage, the passed date and the removed flag).
+It made no wrong move and suggested none of the entries that must stay.

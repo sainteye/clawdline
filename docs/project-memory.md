@@ -136,7 +136,7 @@ older build may remove that metadata.
 The design follows [CodyNC's idle and near-full Dreaming loop](https://github.com/leepokai/Codync/blob/9b47189739216b405416b334b9ada5b5b28176c1/host/src/chat/memory/dream.rs)
 and [its preservation of lines moved out of launch memory](https://github.com/leepokai/Codync/blob/9b47189739216b405416b334b9ada5b5b28176c1/host/crates/memory/src/dream/notes.rs).
 Clawdline uses deterministic local rules for its shared Project store and keeps originals in the
-same files. The normal add path does not wait for a Dreaming run.
+same files. Their current score on synthetic cases is in [memory evaluation](memory-evaluation.md). The normal add path does not wait for a Dreaming run.
 
 ## Managing memory in Projects
 
