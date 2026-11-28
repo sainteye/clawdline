@@ -269,7 +269,8 @@ function readSchedule(id: string, machine?: string): Promise<ScheduleDetail> {
 
 /** The transport, as `net/live.js` spells it. Each write mints its own key, once per press. */
 export const scheduleApi = {
-  schedules: (machine?: string) => jsonFetch<ScheduleList>("/v1/orchestrator/schedules" + on(machine)),
+  schedules: (machine?: string, signal?: AbortSignal) =>
+    jsonFetch<ScheduleList>("/v1/orchestrator/schedules" + on(machine), { signal }),
   /** Always asks: the editor and the history read what is there now. */
   schedule: (id: string, machine?: string) => readSchedule(id, machine),
   /** The list's project lookup: a row already answered is not asked again. */

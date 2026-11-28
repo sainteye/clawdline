@@ -240,7 +240,7 @@ export interface CloudReadClient {
    * older than the word must be refused by name rather than throw where
    * nobody is catching.
    */
-  schedules?(options?: { fresh?: boolean; machine?: string }): Promise<CloudSchedules>
+  schedules?(options?: { fresh?: boolean; machine?: string; signal?: AbortSignal }): Promise<CloudSchedules>
   /**
    * One machine's snippets. The identity names which — only its `machine` is
    * read (`_snippetRequest`), and the session travels so that what is asked
@@ -254,7 +254,7 @@ export interface CloudReadClient {
    * name rather than throw where nobody is catching.
    */
   snippets?(identity?: CloudIdentity, options?: { fresh?: boolean }): Promise<CloudSnippets>
-  transcript(identity: CloudIdentity, phases?: unknown, demand?: { foreground?: boolean }): Promise<unknown>
+  transcript(identity: CloudIdentity, phases?: unknown, demand?: { foreground?: boolean; signal?: AbortSignal }): Promise<unknown>
   transcriptForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string }, signal?: AbortSignal, held?: TranscriptPage): Promise<unknown>
   transcriptPageForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string }, before: number, signal?: AbortSignal, revision?: string): Promise<unknown>
   readForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string },
@@ -278,10 +278,11 @@ export interface CloudReadClient {
    *
    * Optional for the reason `pushKey` is.
    */
-  agent?(identity: CloudIdentity, agent: string): Promise<unknown>
+  agent?(identity: CloudIdentity, agent: string, signal?: AbortSignal): Promise<unknown>
   shell?(identity: CloudIdentity, shell: string): Promise<unknown>
   /** The copied client's session reader, used for cursor pages without changing the client. */
-  _read?(identity: CloudIdentity, word: string, body: Record<string, unknown>, answer: string): Promise<unknown>
+  _read?(identity: CloudIdentity, word: string, body: Record<string, unknown>, answer: string,
+    timeoutMs?: number, readOptions?: { signal?: AbortSignal }): Promise<unknown>
   /**
    * The application server key, as the machine's `push-key` read answers it.
    *
@@ -666,12 +667,18 @@ export interface RelayReaderOptions {
   admitFleetMutation?: (target: SessionDestination) => Promise<void>
 }
 
+interface TranscriptFlight {
+  control: AbortController
+  promise: Promise<TranscriptPage>
+  callers: number
+}
+
 interface HeldTranscript {
   answer: TranscriptPage | null
   at: number
   rowKey: string
   line: string
-  inflight: Promise<TranscriptPage> | null
+  inflight: TranscriptFlight | null
   /** Ask the machine on the next read, whatever the row says: something was done to this session. */
   stale: boolean
   /** Until when a write's effect is awaited (`TRANSCRIPT_EXPECT_MS`), and the signature it is awaited against. */
@@ -1075,8 +1082,8 @@ export class RelayReader {
           this.options.fleetTarget?.() ? this.coherentSession(agent.session, init?.signal, "agent").then((target) => client.readForGeneration?.(target, "agent",
             { agent: agent.agent, limit: CLOUD_AGENT_LIMIT, ...(before ? { before } : {}) }, init?.signal ?? undefined))
             : before ? client._read?.({ machine: this.machine, session: agent.session }, "agent",
-            { agent: agent.agent, limit: CLOUD_AGENT_LIMIT, before }, `agent:${agent.agent}.before.${before}`)
-            : client.agent?.({ machine: this.machine, session: agent.session }, agent.agent))
+            { agent: agent.agent, limit: CLOUD_AGENT_LIMIT, before }, `agent:${agent.agent}.before.${before}`, undefined, { signal: init?.signal ?? undefined })
+            : client.agent?.({ machine: this.machine, session: agent.session }, agent.agent, init?.signal ?? undefined))
       }
       const shell = sessionShell(path)
       if (shell) {
@@ -1268,63 +1275,8 @@ export class RelayReader {
         case "/v1/orchestrator/pauses":
           this.only(url, path)
           return await this.machineRead(init?.signal, method, path, "coordination.pauses", {})
-        case "/v1/orchestrator/schedules": {
-          // The list under the session list, which on a phone drew nothing at
-          // all: the word was in `DEFERRED` with a sentence saying schedules
-          // were not read over Cloud yet, and the machine had been answering it
-          // the whole time. The sentence was what had stopped being true.
-          //
-          // Unlike the task list this is asked of the machines (`schedules` is
-          // a word, and this daemon publishes no schedules on its descriptor).
-          //
-          // **Every machine's rows, each with its machine.** This answer used
-          // to be cut to this machine's rows, because a row from another
-          // machine was a schedule this page could not open, edit or run. It
-          // can now: each action names the row's machine (`?machine=`, below
-          // and in `relay-writer.ts`), and a schedule is chosen onto a machine
-          // and moved between them from this list (docs/schedules.md). A
-          // person with a Mac and a Linux machine sees both machines'
-          // schedules without switching the whole console.
-          const query = this.only(url, path, "machine")
-          // A paused or renewing line waits for its successor, as one
-          // schedule's read does (`machineRead`). This list threw
-          // `NotConnected` instead, which `jsonFetch` spells `offline`: a
-          // phone that came back to the page before its line did drew every
-          // machine on the account as offline or unreadable, the online Mac
-          // included, and asked again only a minute later.
-          const client = await this.connectedFor(init?.signal)
-          if (!client) {
-            if (init?.signal?.aborted) throw new NotConnected()
-            return this.refuse(method, path, 503, "cloud_reconnecting",
-              "This page's Cloud connection is renewing or reconnecting; the machine was not asked.")
-          }
-          if (typeof client.schedules !== "function") {
-            return this.refuse(method, path, 501, "cloud_not_carried",
-              "This console cannot read this machine's schedules.")
-          }
-          const answer = await client.schedules(query.machine ? { fresh: true, machine: query.machine } : { fresh: true })
-          // **A resolved answer is not every machine's answer.** The read fans
-          // out and settles as long as one machine replied, so a machine that
-          // refused, timed out or was never asked would otherwise come back as
-          // a machine with no schedules. Each is named instead, with its code,
-          // and the page draws it as a machine it could not read — never as an
-          // empty list (`pages/schedules.tsx`). Only the typed code goes out:
-          // the failure object is the copied client's and is not JSON.
-          const unanswered = [
-            ...(answer.unanswered ?? []).flatMap((row) => typeof row?.machine === "string" && row.machine
-              ? [{ machine: row.machine, label: row.label ?? row.machine, code: failureCode(row.error) }]
-              : []),
-            ...(answer.unconfirmed ?? []).map((machine) => ({ machine, label: machine, code: "cloud_read_unavailable" })),
-          ]
-          const schedules = (answer.schedules ?? []).filter((row) => typeof row?.machine === "string" && row.machine &&
-            (!query.machine || row.machine === query.machine))
-          // Typed against the table, as `transcript` below is: dropping it
-          // from `CARRIED` is a compile error here rather than a silent
-          // disagreement.
-          const word: CarriedWord = "schedules"
-          this.note(method, path, "relay", undefined, { word })
-          return json(200, { schedules, at: answer.at || Math.floor(this.now() / 1000), unanswered })
-        }
+        case "/v1/orchestrator/schedules":
+          return await this.scheduleList(method, path, url, init?.signal ?? undefined)
         case "/v1/playbook-project": {
           const selectedSession = url.searchParams.get("session")
           if (!selectedSession) return this.refuse(method, path, 400, "bad_request", "No session was named.")
@@ -1425,7 +1377,7 @@ export class RelayReader {
               ? await client.transcriptPageForGeneration!(await this.coherentSession(session, init?.signal), before, init?.signal ?? undefined, revision)
               : await client._read?.({ machine: this.machine, session }, "transcript",
                 { limit: CLOUD_TRANSCRIPT_LIMIT, before, ...(revision ? { revision } : {}), priority: "foreground" },
-                `transcript.before.${before}${revision ? `.revision.${revision}` : ""}`)
+                `transcript.before.${before}${revision ? `.revision.${revision}` : ""}`, undefined, { signal: init?.signal ?? undefined })
             const page = transcriptPage(body, session)
             this.note(method, path, "relay", undefined, { word: "transcript" })
             return json(200, page)
@@ -1434,7 +1386,7 @@ export class RelayReader {
           // now: a failed send's "try again" checks the words did not arrive
           // after all before it types them a second time (`session/send.ts`).
           const fresh = init?.cache === "no-store" || init?.cache === "reload" || init?.cache === "no-cache"
-          const { page, reused } = await this.transcript(session, fresh)
+          const { page, reused } = await this.transcript(session, fresh, init?.signal)
           // One of the three words this file carries itself — the others are
           // the schedule list and the snippet list above; the rest are the
           // writer's. Typed against the table so that dropping it from
@@ -1652,6 +1604,65 @@ export class RelayReader {
       const version = MACHINE_LACKS_WORD.has(code) && this.client ? machineApp(this.client, this.machine).version : undefined
       return this.refuse(method, path, status, code, message, authenticatedRefusalKey(error), version)
     }
+  }
+
+  private async scheduleList(method: string, path: string, url: URL, signal?: AbortSignal): Promise<Response> {
+    // The list under the session list, which on a phone drew nothing at
+    // all: the word was in `DEFERRED` with a sentence saying schedules
+    // were not read over Cloud yet, and the machine had been answering it
+    // the whole time. The sentence was what had stopped being true.
+    //
+    // Unlike the task list this is asked of the machines (`schedules` is
+    // a word, and this daemon publishes no schedules on its descriptor).
+    //
+    // **Every machine's rows, each with its machine.** This answer used
+    // to be cut to this machine's rows, because a row from another
+    // machine was a schedule this page could not open, edit or run. It
+    // can now: each action names the row's machine (`?machine=`, below
+    // and in `relay-writer.ts`), and a schedule is chosen onto a machine
+    // and moved between them from this list (docs/schedules.md). A
+    // person with a Mac and a Linux machine sees both machines'
+    // schedules without switching the whole console.
+    const query = this.only(url, path, "machine")
+    // A paused or renewing line waits for its successor, as one
+    // schedule's read does (`machineRead`). This list threw
+    // `NotConnected` instead, which `jsonFetch` spells `offline`: a
+    // phone that came back to the page before its line did drew every
+    // machine on the account as offline or unreadable, the online Mac
+    // included, and asked again only a minute later.
+    const client = await this.connectedFor(signal)
+    if (signal?.aborted) throw new AbandonedRead("schedules")
+    if (!client) {
+      return this.refuse(method, path, 503, "cloud_reconnecting",
+        "This page's Cloud connection is renewing or reconnecting; the machine was not asked.")
+    }
+    if (typeof client.schedules !== "function") {
+      return this.refuse(method, path, 501, "cloud_not_carried",
+        "This console cannot read this machine's schedules.")
+    }
+    const options = { fresh: true, ...(query.machine ? { machine: query.machine } : {}), ...(signal ? { signal } : {}) }
+    const answer = await abandonable(client.schedules(options), signal, "schedules")
+    // **A resolved answer is not every machine's answer.** The read fans
+    // out and settles as long as one machine replied, so a machine that
+    // refused, timed out or was never asked would otherwise come back as
+    // a machine with no schedules. Each is named instead, with its code,
+    // and the page draws it as a machine it could not read — never as an
+    // empty list (`pages/schedules.tsx`). Only the typed code goes out:
+    // the failure object is the copied client's and is not JSON.
+    const unanswered = [
+      ...(answer.unanswered ?? []).flatMap((row) => typeof row?.machine === "string" && row.machine
+        ? [{ machine: row.machine, label: row.label ?? row.machine, code: failureCode(row.error) }]
+        : []),
+      ...(answer.unconfirmed ?? []).map((machine) => ({ machine, label: machine, code: "cloud_read_unavailable" })),
+    ]
+    const schedules = (answer.schedules ?? []).filter((row) => typeof row?.machine === "string" && row.machine &&
+      (!query.machine || row.machine === query.machine))
+    // Typed against the table, as `transcript` below is: dropping it
+    // from `CARRIED` is a compile error here rather than a silent
+    // disagreement.
+    const word: CarriedWord = "schedules"
+    this.note(method, path, "relay", undefined, { word })
+    return json(200, { schedules, at: answer.at || Math.floor(this.now() / 1000), unanswered })
   }
 
   /** The stream `FleetStore` follows: a `sessions` frame whenever this machine's rows change. */
@@ -2231,16 +2242,20 @@ export class RelayReader {
    * the machine is asked on every poll until the answer is a different one, and
    * a `fresh` caller is never handed an answer asked before it.
    */
-  async transcript(session: string, fresh = false): Promise<{ page: TranscriptPage; reused: boolean }> {
+  async transcript(session: string, fresh = false, signal?: AbortSignal | null): Promise<{ page: TranscriptPage; reused: boolean }> {
     const started = Date.now()
+    if (signal?.aborted) throw new AbandonedRead("transcript")
     const client = this.connected()
-    const all = await client.sessions()
+    const all = await abandonable(client.sessions(), signal, "transcript")
+    if (signal?.aborted) throw new AbandonedRead("transcript")
     const sessionsMs = Date.now() - started
     const row = all.sessions.find((r) => r.machine === this.machine && (r.session ?? r.id) === session)
     const rowKey = row ? keyOf(row) : ""
     const line = row && typeof row.line === "string" ? row.line : ""
     const now = this.now()
     let held = this.transcripts.get(session)
+    const before = held?.inflight
+    if (held && before?.control.signal.aborted) held.stale = true
     // A read already on its way is shared — unless the caller must see an
     // answer asked after it asked (`fresh`), which that one may predate. That
     // caller waits it out and then asks anew: asking beside it is not a new
@@ -2248,13 +2263,15 @@ export class RelayReader {
     // the answer of the first one on its way (`readKey`), and "try again"
     // would be checking the words against a transcript from before they were
     // sent (F2).
-    if (held?.inflight && !fresh) return { page: await held.inflight, reused: true }
-    if (fresh && held?.inflight) {
-      const before = held.inflight
-      await before.catch(() => undefined)
+    if (before && !before.control.signal.aborted) {
+      if (!fresh) return { page: await waitForTranscript(before, signal), reused: true }
+      await abandonable(before.promise.catch(() => undefined), signal, "transcript")
       held = this.transcripts.get(session)
       // One asked after this caller asked may be shared: it cannot predate it.
-      if (held?.inflight && held.inflight !== before) return { page: await held.inflight, reused: true }
+      const newer = held?.inflight
+      if (newer && newer !== before && !newer.control.signal.aborted) {
+        return { page: await waitForTranscript(newer, signal), reused: true }
+      }
     }
     const expecting = !!held && held.expectUntil > now && (held.answer?.signature ?? null) === held.expectFrom
     if (expecting && held?.answer && !fresh && !held.stale && rowKey === held.rowKey &&
@@ -2273,14 +2290,36 @@ export class RelayReader {
         return { page: held.answer, reused: true }
       }
     }
+    if (signal?.aborted) throw new AbandonedRead("transcript")
     const entry: HeldTranscript = held ?? this.hold(session)
-    const firstRead = !held?.answer
+    const control = new AbortController()
+    const promise = this.readTranscript(client, session, entry.answer, control.signal, started, sessionsMs).then((page) => {
+      if (control.signal.aborted) throw new AbandonedRead("transcript")
+      entry.answer = page
+      entry.at = this.now()
+      entry.rowKey = rowKey
+      entry.line = line
+      entry.stale = false
+      if (entry.expectUntil && page.signature !== entry.expectFrom) entry.expectUntil = 0
+      return page
+    }).finally(() => {
+      if (entry.inflight?.promise !== promise) return
+      entry.inflight = null
+      if (control.signal.aborted) entry.stale = true
+    })
+    const flight = { control, promise, callers: 0 }
+    entry.inflight = flight
+    return { page: await waitForTranscript(flight, signal), reused: false }
+  }
+
+  private async readTranscript(client: CloudReadClient, session: string, held: TranscriptPage | null,
+    signal: AbortSignal, started: number, sessionsMs: number): Promise<TranscriptPage> {
     let wordsMs: number | null = null
     let pinMs: number | null = null
     let wireMs: number | null = null
     let outcome = "unknown"
     const report = () => {
-      if (!firstRead) return
+      if (held) return
       try {
         const log = (client as { viewerEvents?: { record?(event: string, data: Record<string, unknown>, key?: string): unknown } }).viewerEvents
         log?.record?.("cloud.transcript.first_read", {
@@ -2289,53 +2328,38 @@ export class RelayReader {
         }, "cloud.transcript.first_read|" + this.machine + "|" + session)
       } catch { /* diagnostics cannot fail a read */ }
     }
-    // `transcript` is past the remembered descriptor's cut too, and this read
-    // does not go through `machineRead` (`client.transcript`).
-    try {
-      const wordsStarted = Date.now()
+    const read = async () => {
       // A generation-pinned read names its machine. The copied client's
       // truncated remembered word list is not a refusal; its current client
       // sends the named read and the machine answers authoritatively. Waiting
       // five seconds for orch/ here only delays a cold conversation.
-      if (!this.options.classicStatus) await this.settledWords("transcript")
+      const wordsStarted = Date.now()
+      if (!this.options.classicStatus) await this.settledWords("transcript", signal)
       wordsMs = Date.now() - wordsStarted
-      if (this.options.classicStatus && !client.transcriptForGeneration) {
-        throw Object.assign(new Error("Pinned Session reading is unavailable"), { code: "cloud_not_carried" })
-      }
-      const asked = (async () => {
-        let body: unknown
-        if (this.options.classicStatus) {
-          const pinStarted = Date.now()
-          const target = await this.coherentSession(session)
-          pinMs = Date.now() - pinStarted
-          const wireStarted = Date.now()
-          body = await client.transcriptForGeneration!(target, undefined, held?.answer ?? undefined)
-          wireMs = Date.now() - wireStarted
-        } else {
-          const wireStarted = Date.now()
-          body = await client.transcript({ machine: this.machine, session }, undefined, { foreground: true })
-          wireMs = Date.now() - wireStarted
+      if (signal.aborted) throw new AbandonedRead("transcript")
+      let body: unknown
+      if (this.options.classicStatus) {
+        if (!client.transcriptForGeneration) {
+          throw Object.assign(new Error("Pinned Session reading is unavailable"), { code: "cloud_not_carried" })
         }
-        return transcriptPage(body, session)
-      })()
-      entry.inflight = asked
-      this.transcripts.set(session, entry)
-      try {
-        const page = await asked
-        entry.answer = page
-        entry.at = this.now()
-        entry.rowKey = rowKey
-        entry.line = line
-        entry.stale = false
-        // The awaited change has arrived; from here the ordinary rules apply.
-        if (entry.expectUntil && page.signature !== entry.expectFrom) entry.expectUntil = 0
-        outcome = "ready"
-        return { page, reused: false }
-      } finally {
-        // A failed ask keeps the last good answer and its age, so the next poll
-        // asks again rather than reusing it as though nothing had happened.
-        entry.inflight = null
+        const pinStarted = Date.now()
+        const target = await this.coherentSession(session, signal)
+        pinMs = Date.now() - pinStarted
+        if (signal.aborted) throw new AbandonedRead("transcript")
+        const wireStarted = Date.now()
+        body = await client.transcriptForGeneration(target, signal, held ?? undefined)
+        wireMs = Date.now() - wireStarted
+      } else {
+        const wireStarted = Date.now()
+        body = await client.transcript({ machine: this.machine, session }, undefined, { foreground: true, signal })
+        wireMs = Date.now() - wireStarted
       }
+      return transcriptPage(body, session)
+    }
+    try {
+      const page = await abandonable(read(), signal, "transcript")
+      outcome = "ready"
+      return page
     } catch (error) {
       outcome = failureCode(error)
       throw error
@@ -3174,14 +3198,24 @@ export class AbandonedRead extends Error {
   }
 }
 
-function abandonable<T>(asked: Promise<T>, signal: AbortSignal | null | undefined, word: string): Promise<T> {
+function waitForTranscript(flight: TranscriptFlight, signal?: AbortSignal | null): Promise<TranscriptPage> {
+  flight.callers++
+  return abandonable(flight.promise, signal, "transcript", () => {
+    if (--flight.callers === 0) flight.control.abort()
+  })
+}
+
+function abandonable<T>(asked: Promise<T>, signal: AbortSignal | null | undefined, word: string,
+  onAbort?: () => void): Promise<T> {
   if (!signal) return asked
   if (signal.aborted) {
+    onAbort?.()
     asked.catch(() => {})
     return Promise.reject(new AbandonedRead(word))
   }
   return new Promise<T>((resolve, reject) => {
     const aborted = () => {
+      onAbort?.()
       asked.catch(() => {})
       reject(new AbandonedRead(word))
     }

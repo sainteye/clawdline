@@ -3397,7 +3397,7 @@ export class CloudClient {
         catch (error) { return Promise.reject(error); }
         var priority = demand && demand.foreground ? "foreground" : "background";
         return this._read(identity, "transcript",
-            { limit: TRANSCRIPT_LIMIT, priority: priority }, "transcript")
+            { limit: TRANSCRIPT_LIMIT, priority: priority }, "transcript", undefined, { signal: demand?.signal })
             .then(function (body) {
                 return Object.assign({}, body, { optimisticIdentity: identity });
             });
@@ -4262,7 +4262,7 @@ export class CloudClient {
         if (this.retired && options && options.fresh === true) {
             return this._viaSuccessor(function (next) { return next.schedules(options); });
         }
-        if (options && options.fresh === true) return this._freshSchedules();
+        if (options && options.fresh === true) return this._freshSchedules(options.signal);
         return this._publishedAnswer("schedules", "schedules", this._orchestratorRows("schedules", "schedules"));
     }
 
@@ -4286,7 +4286,8 @@ export class CloudClient {
      * machine cannot hide the others' rows. A machine that could have answered and did not keeps
      * its retained rows and is named in `unanswered`.
      */
-    _freshSchedules() {
+    _freshSchedules(signal) {
+        if (signal?.aborted) return Promise.reject(this._abortedRead());
         if (!this._knownMachines().length) {
             return Promise.reject(cloudError("cloud_read_unavailable",
                 "no Mac has published an inventory to this account yet"));
@@ -4294,7 +4295,8 @@ export class CloudClient {
         var self = this;
         var found = this._machinesFor("schedules");
         return this._askEach(found.capable.map(function (row) { return row.id; }), function (machine) {
-            return self._machineRequest(machine, "schedules", {}, "read").then(function (answer) {
+            return self._machineRequest(machine, "schedules", {}, "read", undefined, { signal: signal }).then(function (answer) {
+                if (signal?.aborted) throw self._abortedRead();
                 var rows = answer && Array.isArray(answer.schedules) ? answer.schedules : [];
                 var at = answer && typeof answer.at === "number" ? answer.at : 0;
                 var previous = self.orchestratorSnapshots.get(machine) || {};
@@ -4302,6 +4304,7 @@ export class CloudClient {
                     Object.assign({}, previous, { schedules: rows, at: at || previous.at || 0 }));
             });
         }).then(function (settled) {
+            if (signal?.aborted) throw self._abortedRead();
             var report = self._fanOutReport(settled, found);
             if (!report.answered.length && report.unanswered.length) throw report.unanswered[0].error;
             return self._publishedAnswer("schedules", "schedules", self._orchestratorRows("schedules", "schedules"))
@@ -4605,11 +4608,11 @@ export class CloudClient {
      * **The id travels into the answer's name.** A session has many agents and one answer
      * channel, so `agent:<id>` is what a waiter waits on; see `CloudHeadlessRead.name`.
      */
-    agent(value, agentId) {
+    agent(value, agentId, signal) {
         var agent = readSubject(agentId);
         if (!agent) return Promise.reject(missingSubject("agent"));
         return this._read(value, "agent", { agent: agent, limit: AGENT_LIMIT },
-                          "agent:" + agent);
+                          "agent:" + agent, undefined, { signal: signal });
     }
 
     /** One background command's output — text and `ended`, because a command has no turns. */

@@ -26,7 +26,7 @@ import type {
   TranscriptPage,
   TranscriptPlanStep,
 } from "@clawdline/contract"
-import { client } from "../client.js"
+import { client, readWithConnectionRetry } from "../client.js"
 import { RefusalError } from "@clawdline/core"
 import { usePoll } from "../useFleet.js"
 import type { ReadReason } from "../poll.js"
@@ -169,6 +169,34 @@ function TranscriptFrame(props: TranscriptProps) {
   </div>
 }
 
+function transcriptOnScreen(): boolean {
+  const scroll = document.getElementById("tx-scroll")
+  return !!scroll?.getClientRects().length && getComputedStyle(scroll).visibility === "visible"
+}
+
+function useTranscriptPollRead(readPage: (why: ReadReason, signal: AbortSignal) => Promise<TranscriptPage>) {
+  const readControl = useRef<AbortController | null>(null)
+  useEffect(() => () => readControl.current?.abort(), [readPage])
+  return useCallback((why: ReadReason) => {
+    const control = new AbortController()
+    readControl.current = control
+    return readWithConnectionRetry((signal) => readPage(why, signal), transcriptOnScreen, { signal: control.signal })
+      .finally(() => { if (readControl.current === control) readControl.current = null })
+  }, [readPage])
+}
+
+async function readAppendedTranscript(id: string, was: TranscriptPage, from: number, signal: AbortSignal): Promise<TranscriptPage | null> {
+  try {
+    const page = availableTranscript(await client.transcriptAfter(id, LIMIT, from, was.signature, signal))
+    signal.throwIfAborted()
+    return joinAppended(was, page)
+  } catch (err) {
+    // A cursor the daemon refuses falls back to the whole page.
+    if (signal.aborted || !(err instanceof RefusalError)) throw err
+    return null
+  }
+}
+
 function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onOpenTerminal, ...senderView }: TranscriptProps & { onFilling: (filling: boolean) => void }) {
   // The page last read, and whether the pane is on its fast pace: the read
   // asks only for what was appended to it unless this is the safety read of
@@ -177,27 +205,23 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   const readEpoch = useRef(0)
   const [restartedPage, setRestartedPage] = useState<TranscriptPage | null>(null)
   const fast = useRef(false)
-  const read = useMemo(
-    () => async (why: ReadReason): Promise<TranscriptPage> => {
-      if (agentId) return availableTranscript(await client.agentTranscript(id, agentId, LIMIT))
+  const readPage = useCallback(
+    async (why: ReadReason, signal: AbortSignal): Promise<TranscriptPage> => {
+      if (agentId) return availableTranscript(await client.agentTranscript(id, agentId, LIMIT, undefined, signal))
       const epoch = readEpoch.current
       const was = heldPage.current
       const from = appendedReadFrom(was, why, fast.current)
       if (was && from !== null) {
-        try {
-          const joined = joinAppended(was, availableTranscript(await client.transcriptAfter(id, LIMIT, from, was.signature)))
-          if (epoch !== readEpoch.current) {
-            if (heldPage.current) return heldPage.current
-            throw Object.assign(new Error(nextWord("transcriptEarlierFailed")), { code: "read_aborted" })
-          }
-          if (joined) { setRestartedPage(null); return (heldPage.current = joined) }
-        } catch (err) {
-          // A cursor the daemon would not read from is answered by reading the
-          // page whole; a read nobody answered is a failed read like any other.
-          if (!(err instanceof RefusalError)) throw err
+        const joined = await readAppendedTranscript(id, was, from, signal)
+        signal.throwIfAborted()
+        if (epoch !== readEpoch.current) {
+          if (heldPage.current) return heldPage.current
+          throw Object.assign(new Error(nextWord("transcriptEarlierFailed")), { code: "read_aborted" })
         }
+        if (joined) { setRestartedPage(null); return (heldPage.current = joined) }
       }
-      const page = availableTranscript(await client.transcript(id, LIMIT))
+      const page = availableTranscript(await client.transcript(id, LIMIT, undefined, undefined, signal))
+      signal.throwIfAborted()
       if (epoch !== readEpoch.current) {
         if (heldPage.current) return heldPage.current
         throw Object.assign(new Error(nextWord("transcriptEarlierFailed")), { code: "read_aborted" })
@@ -214,6 +238,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
     },
     [id, agentId],
   )
+  const read = useTranscriptPollRead(readPage)
   const pendingVersion = useSyncExternalStore(pendingSends.subscribe, pendingSends.getVersion)
   const cards = agentId ? [] : pendingSends.of(id)
   const session = useSession(id, row)

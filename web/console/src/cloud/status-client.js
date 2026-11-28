@@ -50,6 +50,11 @@ function pinnedReplyKey(machine, session, read) {
   return machine + "\u0000" + session + "\u0000" + read
 }
 
+function livePinnedTranscript(flight) {
+  while (flight && (flight.settled || flight.signal?.aborted)) flight = flight.blockedBy
+  return flight
+}
+
 const COMPRESSED_READ_WORDS = new Set(["work.v2.cards", "work.v2.items", "work.v2.item", "work.v2.search", "work.v2.proposals", "work.v2.session-todos", "work.v2.human-interventions", "personas", "projects", "project-folders", "schedules", "snippets", "provider-quotas", "capacity", "skills", "info", "sessions.list"])
 const BOT_COMPRESSED_READ_WORDS = new Set(["project-assistants.view", "project-assistants.list", "project-assistants.group-history", "project-assistants.groups", "project-assistants.history", "project-assistants.events", "project-assistants.export", "project-assistants.memory-view", "project-assistants.charters", "project-assistants.charter", "project-assistants.charter-proposals", "project-assistants.charter-conflicts", "project-assistants.routines", "project-assistants.routine-runs", "project-assistants.dev-server-logs"])
 const BOT_DIRECT_READ_WORDS = new Set(["project-assistants.view", "project-assistants.list", "project-assistants.group-history", "project-assistants.groups", "project-assistants.history", "project-assistants.events", "project-assistants.attachment", "project-assistants.handoff-card", "project-assistants.dev-servers", "project-assistants.dev-server-logs", "project-assistants.memory-view", "project-assistants.get", "project-assistants.status"])
@@ -1472,6 +1477,8 @@ export class StatusCloudClient extends CatalogCloudClient {
   schedules(options) {
     if (!options?.fresh || !options.machine) return super.schedules(options)
     if (this.retired) return this._viaSuccessor((next) => next.schedules(options))
+    const { signal } = options
+    if (signal?.aborted) return Promise.reject(this._abortedRead())
     const machine = options.machine
     const found = this._machinesFor("schedules")
     if (found.pairable.some((row) => row.id === machine)) {
@@ -1491,7 +1498,8 @@ export class StatusCloudClient extends CatalogCloudClient {
         return Promise.reject(refused("cloud_read_unavailable", "this machine's schedule reader is not confirmed"))
       }
     }
-    return this._machineRequest(machine, "schedules", {}, "read").then((answer) => {
+    return this._machineRequest(machine, "schedules", {}, "read", undefined, { signal }).then((answer) => {
+      if (signal?.aborted) throw this._abortedRead()
       const rows = Array.isArray(answer?.schedules) ? answer.schedules : []
       const at = typeof answer?.at === "number" ? answer.at : 0
       const previous = this.orchestratorSnapshots.get(machine) || {}
@@ -1613,50 +1621,91 @@ export class StatusCloudClient extends CatalogCloudClient {
     if (!machineID || !sessionID || !/^[0-9a-f]{32}$/u.test(executionGeneration)) {
       return Promise.reject(refused("execution_target_required", "an exact Session execution is required"))
     }
+    if (signal?.aborted) return Promise.reject(this._abortedRead())
     const key = JSON.stringify([machineID, sessionID])
-    const previous = this.pinnedTranscriptFlights.get(key)
-    if (previous?.generation === executionGeneration) return previous.promise
-    const run = async () => {
-      if (previous) await previous.promise.catch(() => undefined)
-      if (signal?.aborted) throw refused("read_aborted", "the Session detail was closed")
-      if (this.readWaiters?.has(machineID + "\u0000" + sessionID + "\u0000transcript")) {
-        throw refused("cloud_read_busy", "an unpinned Session transcript read is already in flight")
-      }
-      const version = this.machineDescriptor?.(machineID)?.machine?.transcript_tools_v2 === true ? "tools-v2" : "tools-v1"
-      const known = held?.id === sessionID && /^[0-9a-f]{64}$/u.test(held?.version) ? held.version : ""
-      const delta = version === "tools-v2" && !!known && this.machineDescriptor?.(machineID)?.machine?.transcript_delta_v1 === true
-      const fullView = version + (typeof DecompressionStream === "function" ? "z" : "")
-      const view = (delta ? "delta-v1" + (typeof DecompressionStream === "function" ? "z" : "") : fullView) + (known ? ":" + known : "")
-      const fields = { limit: 200, priority: "foreground", machine_id: machineID, expected_generation: executionGeneration }
-      if (this.machineDescriptor?.(machineID)?.machine?.transcript_tools_v1 !== true) {
-        return this._read({ machine: machineID, session: sessionID }, "transcript", fields, "transcript", undefined, { signal })
-      }
-      try {
-        const page = await this._read({ machine: machineID, session: sessionID }, "transcript",
-          { ...fields, view }, "transcript.view." + view, undefined, { signal })
-        if (page?.unchanged === true) {
-          if (!known || page.version !== known) throw refused("transcript_cursor_stale", "The held page no longer matches")
-          return held
-        }
-        return page?.delta !== undefined || page?.baseVersion !== undefined
-          ? applyTranscriptDelta(held, page, sessionID) : page
-      } catch (error) {
-        if (delta && ["transcript_cursor_stale", "invalid_transcript_view", "bad_payload"].includes(error?.code)) {
-          return this._read({ machine: machineID, session: sessionID }, "transcript", { ...fields, view: fullView }, "transcript.view." + fullView, undefined, { signal })
-        }
-        if (version === "tools-v2" && error?.code === "invalid_transcript_view") {
-          const fallback = "tools-v1" + (typeof DecompressionStream === "function" ? "z" : "")
-          return this._read({ machine: machineID, session: sessionID }, "transcript", { ...fields, view: fallback }, "transcript.view." + fallback, undefined, { signal })
-        }
-        if (!["malformed_read", "cloud_read_timeout"].includes(error?.code)) throw error
-        return this._read({ machine: machineID, session: sessionID }, "transcript", fields, "transcript", undefined, { signal })
-      }
+    const previous = livePinnedTranscript(this.pinnedTranscriptFlights.get(key))
+    if (previous?.generation === executionGeneration) {
+      if (previous.signal === signal) return previous.promise
+      return this._waitForPinnedTranscript(previous.promise, signal).catch((error) => {
+        if (previous.signal?.aborted && !signal?.aborted) return this.transcriptForGeneration(destination, signal, held)
+        throw error
+      })
     }
-    const promise = run().finally(() => {
-      if (this.pinnedTranscriptFlights.get(key)?.promise === promise) this.pinnedTranscriptFlights.delete(key)
+    const flight = { generation: executionGeneration, signal, blockedBy: previous, settled: false, promise: null }
+    const run = async () => {
+      while (flight.blockedBy && !signal?.aborted) {
+        const blocker = flight.blockedBy
+        await blocker.promise.catch(() => undefined)
+        flight.blockedBy = livePinnedTranscript(blocker.blockedBy)
+      }
+      if (signal?.aborted) throw this._abortedRead()
+      return this._readGenerationTranscript(destination, signal, held)
+    }
+    flight.promise = this._waitForPinnedTranscript(run(), signal).finally(() => {
+      flight.settled = true
+      if (this.pinnedTranscriptFlights.get(key) !== flight) return
+      const blockedBy = livePinnedTranscript(flight.blockedBy)
+      if (blockedBy) this.pinnedTranscriptFlights.set(key, blockedBy)
+      else this.pinnedTranscriptFlights.delete(key)
     })
-    this.pinnedTranscriptFlights.set(key, { generation: executionGeneration, promise })
-    return promise
+    this.pinnedTranscriptFlights.set(key, flight)
+    return flight.promise
+  }
+
+  _waitForPinnedTranscript(promise, signal) {
+    if (!signal) return promise
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        signal.removeEventListener("abort", abort)
+        reject(this._abortedRead())
+      }
+      signal.addEventListener("abort", abort, { once: true })
+      if (signal.aborted) abort()
+      promise.then((page) => {
+        signal.removeEventListener("abort", abort)
+        resolve(page)
+      }, (error) => {
+        signal.removeEventListener("abort", abort)
+        reject(error)
+      })
+    })
+  }
+
+  async _readGenerationTranscript(destination, signal, held) {
+    const { machineID, sessionID, executionGeneration } = destination
+    if (this.readWaiters?.has(machineID + "\u0000" + sessionID + "\u0000transcript")) {
+      throw refused("cloud_read_busy", "an unpinned Session transcript read is already in flight")
+    }
+    const version = this.machineDescriptor?.(machineID)?.machine?.transcript_tools_v2 === true ? "tools-v2" : "tools-v1"
+    const known = held?.id === sessionID && /^[0-9a-f]{64}$/u.test(held?.version) ? held.version : ""
+    const delta = version === "tools-v2" && !!known && this.machineDescriptor?.(machineID)?.machine?.transcript_delta_v1 === true
+    const fullView = version + (typeof DecompressionStream === "function" ? "z" : "")
+    const view = (delta ? "delta-v1" + (typeof DecompressionStream === "function" ? "z" : "") : fullView) + (known ? ":" + known : "")
+    const fields = { limit: 200, priority: "foreground", machine_id: machineID, expected_generation: executionGeneration }
+    if (this.machineDescriptor?.(machineID)?.machine?.transcript_tools_v1 !== true) {
+      return this._read({ machine: machineID, session: sessionID }, "transcript", fields, "transcript", undefined, { signal })
+    }
+    try {
+      const page = await this._read({ machine: machineID, session: sessionID }, "transcript",
+        { ...fields, view }, "transcript.view." + view, undefined, { signal })
+      if (page?.unchanged === true) {
+        if (!known || page.version !== known) throw refused("transcript_cursor_stale", "The held page no longer matches")
+        return held
+      }
+      return page?.delta !== undefined || page?.baseVersion !== undefined
+        ? applyTranscriptDelta(held, page, sessionID) : page
+    } catch (error) {
+      if (signal?.aborted) throw this._abortedRead()
+      if (delta && ["transcript_cursor_stale", "invalid_transcript_view", "bad_payload"].includes(error?.code)) {
+        return this._read({ machine: machineID, session: sessionID }, "transcript", { ...fields, view: fullView }, "transcript.view." + fullView, undefined, { signal })
+      }
+      if (version === "tools-v2" && error?.code === "invalid_transcript_view") {
+        const fallback = "tools-v1" + (typeof DecompressionStream === "function" ? "z" : "")
+        return this._read({ machine: machineID, session: sessionID }, "transcript", { ...fields, view: fallback }, "transcript.view." + fallback, undefined, { signal })
+      }
+      if (!["malformed_read", "cloud_read_timeout"].includes(error?.code)) throw error
+      return this._read({ machine: machineID, session: sessionID }, "transcript", fields, "transcript", undefined, { signal })
+    }
   }
 
   /** Older pages keep their own read name, so they cannot settle the newest page's waiter. */

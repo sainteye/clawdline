@@ -18,6 +18,7 @@ import { fetchWithDeadline } from "../pages/work/fetch-deadline.ts"
 // @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { SESSION_LIST_READ } from "../pages/work/session-assignment.ts"
 import { SESSION_INVENTORY_ID } from "../legacy/js/net/client.js"
+import { StatusCloudClient } from "./status-client.js"
 // @ts-expect-error -- Node runs the source test with type stripping.
 import { listRunningAgents, backgroundCounts, showsBackground } from "../session/background.ts"
 // @ts-expect-error -- Node runs the source test with type stripping.
@@ -214,7 +215,7 @@ class FakeClient implements CloudReadClient {
   async sessions() {
     return { sessions: this.rows, at: 100, scan: { emptyAuthoritative: this.recovering.length === 0, recovering: this.recovering, failures: [] } }
   }
-  transcript() {
+  transcript(_identity?: CloudIdentity, _phases?: unknown, _demand?: { foreground?: boolean; signal?: AbortSignal }) {
     this.asks += 1
     return this.answer()
   }
@@ -1484,6 +1485,111 @@ test("two polls while one read is in flight share it", async () => {
   assert.deepEqual(pages.map((p) => [p.id, p.evidence]), [["s1", "transcript"], ["s1", "transcript"]])
 })
 
+test("canceling the last transcript caller aborts the relay read and the next poll sends again", async () => {
+  const client = new FakeClient()
+  client.rows = [row("mac-a", "s1")]
+  const page = { id: "s1", entries: [], signature: "recovered" }
+  const signals: (AbortSignal | undefined)[] = []
+  let canceled = 0
+  client.transcript = (_identity, _phases, demand) => {
+    signals.push(demand?.signal)
+    if (signals.length === 2) return Promise.resolve(page)
+    demand?.signal?.addEventListener("abort", () => { canceled++ }, { once: true })
+    return new Promise(() => {}) // The transport may never report completion.
+  }
+  const r = reader(client, { t: 0 })
+  const controller = new AbortController()
+  const first = r.fetch("/v1/transcript?session=s1", { signal: controller.signal })
+  void first.catch(() => {})
+  await new Promise((resolve) => setImmediate(resolve))
+  controller.abort()
+  const second = r.fetch("/v1/transcript?session=s1")
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual({ sent: signals.length, canceled }, { sent: 2, canceled: 1 })
+  await assert.rejects(first, { name: "AbortError" })
+  assert.equal((await body<TranscriptPage>(await second)).signature, "recovered")
+})
+
+test("a canceled transcript poll leaves another live caller on the shared read", async () => {
+  const client = new FakeClient()
+  client.rows = [row("mac-a", "s1")]
+  let release!: (value: unknown) => void
+  let upstream: AbortSignal | undefined
+  client.transcript = (_identity, _phases, demand) => {
+    client.asks++
+    upstream = demand?.signal
+    return new Promise((resolve) => { release = resolve })
+  }
+  const r = reader(client, { t: 0 })
+  const controller = new AbortController()
+  const first = r.fetch("/v1/transcript?session=s1", { signal: controller.signal })
+  void first.catch(() => {})
+  await new Promise((resolve) => setImmediate(resolve))
+  const second = r.fetch("/v1/transcript?session=s1")
+  await new Promise((resolve) => setImmediate(resolve))
+  controller.abort()
+  release({ entries: [], signature: "shared" })
+  await assert.rejects(first, { name: "AbortError" })
+  assert.equal((await body<TranscriptPage>(await second)).signature, "shared")
+  assert.equal(client.asks, 1)
+  assert.equal(upstream?.aborted, false)
+})
+
+test("a canceled pinned transcript cannot hold the same execution's next read", async () => {
+  const client = Object.create(StatusCloudClient.prototype)
+  client.pinnedTranscriptFlights = new Map()
+  client.machineDescriptor = () => null
+  const signals: AbortSignal[] = []
+  let canceled = 0
+  const page = { entries: [], signature: "new" }
+  client._read = (_target: unknown, _word: string, _fields: unknown, _answer: string, _timeout: unknown,
+    { signal }: { signal: AbortSignal }) => {
+    signals.push(signal)
+    if (signals.length === 2) return Promise.resolve(page)
+    return new Promise((_, reject) => signal.addEventListener("abort", () => {
+      canceled++
+      reject(signal.reason)
+    }, { once: true }))
+  }
+  const target = { machineID: "mac-a", sessionID: "s1", executionGeneration: "a".repeat(32) }
+  const controller = new AbortController()
+  const first = client.transcriptForGeneration(target, controller.signal)
+  void first.catch(() => {})
+  await new Promise((resolve) => setImmediate(resolve))
+  controller.abort()
+  const second = client.transcriptForGeneration(target, new AbortController().signal)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual({ sent: signals.length, canceled }, { sent: 2, canceled: 1 })
+  await assert.rejects(first, { name: "AbortError" })
+  assert.equal(await second, page)
+})
+
+test("canceling a queued transcript leaves the active execution protected", async () => {
+  const client = Object.create(StatusCloudClient.prototype)
+  client.pinnedTranscriptFlights = new Map()
+  client.machineDescriptor = () => null
+  const sent: string[] = []
+  let release!: () => void
+  client._read = (_identity: unknown, _word: string, fields: { expected_generation: string }) => {
+    sent.push(fields.expected_generation)
+    if (sent.length > 1) return Promise.resolve({ entries: [] })
+    return new Promise((resolve) => { release = () => resolve({ entries: [] }) })
+  }
+  const a = "a".repeat(32), b = "b".repeat(32), c = "c".repeat(32)
+  const destination = (executionGeneration: string) => ({ machineID: "mac-a", sessionID: "s1", executionGeneration })
+  const controller = new AbortController()
+  const active = client.transcriptForGeneration(destination(a))
+  const canceled = assert.rejects(client.transcriptForGeneration(destination(b), controller.signal), { name: "AbortError" })
+  const next = client.transcriptForGeneration(destination(c))
+  controller.abort()
+  await canceled
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(sent, [a])
+  release()
+  await Promise.all([active, next])
+  assert.deepEqual(sent, [a, c])
+})
+
 test("the machine's refusal stays typed; a timeout is nobody answering", async () => {
   const client = new FakeClient()
   const r = reader(client, { t: 0 })
@@ -1769,6 +1875,46 @@ test("the schedule list asked while the page's connection is paused waits for it
   assert.deepEqual(demands, ["demand"], "the paused client is asked to reconnect")
   assert.deepEqual(retired.scheduleAsks, [], "nothing is sent through the retired client")
   assert.deepEqual(renewed.scheduleAsks, [{ fresh: true, machine: "mac-a" }])
+})
+
+test("canceling the Cloud schedule list aborts every requested machine and a new read can answer", async () => {
+  for (const machine of ["mac-a", null]) {
+    const transport = Object.create(StatusCloudClient.prototype)
+    const machines = [{ id: "mac-a", label: "A" }, { id: "mac-b", label: "B" }]
+    transport._knownMachines = () => machines
+    transport._machinesFor = () => ({ rows: machines, capable: machines, unconfirmed: [], pairable: [] })
+    transport._orchestratorRows = () => ({
+      published: true,
+      rows: [...transport.orchestratorSnapshots.values()].flatMap((snapshot: CloudSchedules) => snapshot.schedules),
+      at: 1_700,
+    })
+    transport.orchestratorSnapshots = new Map()
+    const sent: string[] = []
+    const canceled: string[] = []
+    const expected = machine ? [machine] : machines.map((row) => row.id)
+    transport._machineRequest = (target: string, _word: string, _fields: unknown, _kind: string, _timeout: unknown,
+      options?: { signal?: AbortSignal }) => {
+      sent.push(target)
+      if (sent.length > expected.length) return Promise.resolve({ schedules: [schedule(target, "s-1")], at: 1_700 })
+      return new Promise((_, reject) => options?.signal?.addEventListener("abort", () => {
+        canceled.push(target)
+        reject(options.signal?.reason)
+      }, { once: true }))
+    }
+    const client = new FakeClient()
+    client.schedules = transport.schedules.bind(transport)
+    const path = "/v1/orchestrator/schedules" + (machine ? "?machine=" + machine : "")
+    const r = reader(client, { t: 1_000 })
+    const controller = new AbortController()
+    const first = assert.rejects(r.fetch(path, { signal: controller.signal }), { name: "AbortError" })
+    await new Promise((resolve) => setImmediate(resolve))
+    controller.abort()
+    const second = r.fetch(path)
+    await first
+    assert.deepEqual(canceled, expected)
+    assert.equal((await body<CloudSchedules>(await second)).schedules?.length, expected.length)
+    assert.deepEqual(sent, [...expected, ...expected])
+  }
 })
 
 test("a schedule list the connection does not come back for is refused as reconnecting, recorded, not offline", async () => {

@@ -17,7 +17,7 @@ import { CHECK_ICON, COPY_ICON, maskedWebhookURL } from "../schedule-webhook-url
 import { runScheduleWithForce } from "../schedule-force-run.js"
 import { laneOnScreen, laneOwesRead, scheduleRetryDelayMs, SCHEDULE_READ_DEADLINE_MS } from "./schedules-lane.js"
 import { HeldReads } from "../poll.js"
-import { client } from "../client.js"
+import { client, followsRelay, readWithConnectionRetry } from "../client.js"
 import { ModelCatalogReader } from "../model-catalog/reader.js"
 import { machineCatalogSource } from "../model-catalog/machine.js"
 import { catalogPicker } from "../model-catalog/picker.js"
@@ -364,6 +364,36 @@ function silentMachine(machine: ScheduleMachine, code: string | null): string {
 
 /* ---- net/schedules.js: the one-minute lane -------------------------------- */
 
+/**
+ * Whether this section is on somebody's screen, from the layout the
+ * stylesheet decided (`schedules-lane.ts` says why it is asked this way).
+ */
+function sectionOnScreen(): boolean {
+  if (typeof document === "undefined") return true
+  const host = document.getElementById("schedules")?.parentElement
+  if (!host) return true
+  return laneOnScreen({
+    laidOut: host.getClientRects().length > 0,
+    visibility: typeof getComputedStyle === "function" ? getComputedStyle(host).visibility : "visible",
+    booting: document.documentElement.classList.contains("booting"),
+  })
+}
+
+// The direct lane can still draw a late answer. Cloud drops its relay
+// waiter at the deadline so the next round can ask the machine again.
+const scheduleReads = new HeldReads<ScheduleList>({ deadlineMs: SCHEDULE_READ_DEADLINE_MS })
+
+function schedulesVisible(): boolean {
+  const section = document.querySelector<HTMLDetailsElement>("#schedules")
+  return !!section?.open && !section.hidden && sectionOnScreen()
+}
+
+function readSchedules(machine: string | undefined, key: string, late: (data: ScheduleList) => void): Promise<ScheduleList> {
+  if (!followsRelay()) return scheduleReads.read(key, () => scheduleApi.schedules(machine), late)
+  return readWithConnectionRetry((signal) => scheduleApi.schedules(machine, signal), schedulesVisible,
+    { deadlineMs: SCHEDULE_READ_DEADLINE_MS })
+}
+
 const Schedules = (() => {
   let started = false
   let inFlight = false
@@ -426,21 +456,6 @@ const Schedules = (() => {
   const pageHidden = () => document.hidden === true
 
   /**
-   * Whether this section is on somebody's screen, from the layout the
-   * stylesheet decided (`schedules-lane.ts` says why it is asked this way).
-   */
-  function sectionOnScreen(): boolean {
-    if (typeof document === "undefined") return true
-    const host = document.getElementById("schedules")?.parentElement
-    if (!host) return true
-    return laneOnScreen({
-      laidOut: host.getClientRects().length > 0,
-      visibility: typeof getComputedStyle === "function" ? getComputedStyle(host).visibility : "visible",
-      booting: document.documentElement.classList.contains("booting"),
-    })
-  }
-
-  /**
    * The lane's tick, and every other reason to look again: the section may have
    * come on screen — the phone's other pane, a window widened past the
    * breakpoint, the page seen again — or it may have been off it all along.
@@ -448,11 +463,6 @@ const Schedules = (() => {
    * somebody can see it, and nothing otherwise, so a tick a moment after a
    * read of its own waits for the next one instead of asking twice.
    */
-  // One read per machine is out at a time. A wait that passes its deadline
-  // fails so the section stops saying "loading"; the read stays out, the retry
-  // joins it, and its answer is drawn whenever it comes (`HeldReads`).
-  const scheduleReads = new HeldReads<ScheduleList>({ deadlineMs: SCHEDULE_READ_DEADLINE_MS })
-
   // Reads that failed in a row, and the one retry waiting on them.
   let failedReads = 0
   let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -544,7 +554,7 @@ const Schedules = (() => {
       settled()
       retryReadyMissing()
     }
-    scheduleReads.read(sameRead, () => scheduleApi.schedules(target || undefined), late)
+    readSchedules(target || undefined, sameRead, late)
       .then(answered)
       .catch(() => {
         recovery.missed(scheduleFleet()?.current || "")
@@ -631,7 +641,7 @@ const Schedules = (() => {
     void Promise.all(fleet.machines.map(async (machine) => {
       try {
         void loadClockRows(machine.id).then(paint)
-        const data = await scheduleReads.read(machine.id, () => scheduleApi.schedules(machine.id), (value) => late(machine.id, value))
+        const data = await readSchedules(machine.id, machine.id, (value) => late(machine.id, value))
         if (requestedMachines !== machineKey()) return
         answered(machine.id, data)
       } catch (error) {
