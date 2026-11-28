@@ -77,6 +77,31 @@ conversation. Of 241 extra copies, 111 came before the root had reached the firs
   nor the ACK, and the two ladders, the eight attempts, dead letter, the holds and `NoticeSeen` are as they were.
   The failure-injection tests are in `notice_reminder_test.go`.
 
+## Keeping a Bot-dispatched work Session open
+
+`clawdline setting set bot_work_continuation on` enables round reports for
+new child Sessions opened by Bots. The setting defaults to off. The broker
+records the choice at dispatch, so a settings change or daemon restart does
+not alter an existing task's report protocol.
+
+The worker writes `report-1.json.tmp` and runs `clawdline task finish
+--report-round 1 <task dir>`. The broker collects the signed report and
+`work_status` returns `awaiting_dispatcher`, its `report_round`, and its
+`review_deadline`. The Bot receives a review turn for each current report
+on this opt-in path, including when its ordinary work review setting is off.
+It can call `message_work` with the original task ID, text, and an idempotency
+key to reuse that Session and worktree. That message tells the worker which
+round to report next. The Bot can also use `message_work` with `close: true`
+and `report_round` for that report. Replaying the same close returns the
+settled record.
+
+Each task allows three continuations. After a report, the worker waits up to
+15 minutes, capped by the original task deadline. Closing settles the task
+with the last report's outcome. A deadline or a confirmed loss of the
+worker ends the task while retaining its last report. The existing landing
+ledger and worktree reclamation take over when the task ends. A report alone
+does not make the worktree eligible for removal.
+
 ## Landing ledger 的字
 
 Landing 是 task 的終止狀態以外、唯一回答「這份交付後來怎麼了」的帳本。它目前有五個字：

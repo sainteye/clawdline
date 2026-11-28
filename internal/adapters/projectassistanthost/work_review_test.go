@@ -2,13 +2,18 @@ package projectassistanthost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -69,6 +74,79 @@ func workTurns(t *testing.T, n *nativeFixture) (wakes, results int) {
 		}
 	}
 	return wakes, results
+}
+
+func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
+	n := startNative(t, func(f *hostFixture) {
+		b := f.o.Broker
+		if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": true}); err != nil {
+			t.Fatal(err)
+		}
+		b.Live = func(context.Context) []session.Session {
+			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}}
+		}
+	})
+	ctx, b := t.Context(), n.f.o.Broker
+	setWorkReview(t, n.f, n.bot.Key, "off")
+	link := dispatchUnrequested(t, n, "round-reports")
+	dir := b.Tasks.Path(link.TaskID)
+	_, secret, err := taskdir.LoadCredential(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Accept(ctx, link.TaskID, secret); err != nil {
+		t.Fatal(err)
+	}
+	b.Pass(ctx) // Bind the terminal to its native conversation.
+	for round := 1; round <= 2; round++ {
+		summary := fmt.Sprintf("Worker report %d.", round)
+		draft, err := json.Marshal(map[string]any{
+			"clawdline_protocol": 1, "task_id": link.TaskID, "status": "success", "summary": summary,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, fmt.Sprintf("report-%d.json.tmp", round))
+		if err := os.WriteFile(path, draft, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := taskdir.FinishReport(dir, round); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.CompleteReport(ctx, link.TaskID, secret, round); err != nil {
+			t.Fatal(err)
+		}
+		tools := fixtureReceive(t, n.openedTools)
+		review := fixtureReceive(t, n.f.p.sessions)
+		wake := fixtureReceive(t, n.f.p.sent)
+		if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Quote == nil || wake.Quote.Text != summary {
+			t.Fatalf("round %d woke without its report: %+v", round, wake)
+		}
+		if err := b.CompleteReport(ctx, link.TaskID, secret, round); err != nil {
+			t.Fatal("same report:", err)
+		}
+		status, err := tools.Status(ctx, link.TaskID)
+		if err != nil || status.State != pa.WorkAwaitingDispatcher || status.ReportRound != round {
+			t.Fatalf("status: %+v, %v", status, err)
+		}
+		if round == 1 {
+			if receipt, err := tools.MessageWork(ctx, link.TaskID, "Try again.", "continue-once"); err != nil || receipt.Stage != pa.WorkMessageDelivered {
+				t.Fatalf("message_work: %+v %v", receipt, err)
+			}
+		} else {
+			if status, err := tools.CloseWork(ctx, link.TaskID, round); err != nil || status.State != pa.WorkCompleted {
+				t.Fatalf("close: %+v %v", status, err)
+			}
+		}
+		review.reply <- app.PromptResult{FinalText: "Reviewed."}
+		fixtureEventually(t, func() bool {
+			turn, err := n.f.h.store.Turn(ctx, n.bot.Key, wake.Turn.ID)
+			return err == nil && turn.State == pa.TurnSucceeded
+		})
+	}
+	if wakes, results := workTurns(t, n); wakes != 2 || results != 2 {
+		t.Fatalf("wakes=%d results=%d, want two each", wakes, results)
+	}
 }
 
 // With the default setting, every ending of unrequested work queues one

@@ -85,6 +85,7 @@ func taskCommand(args []string) {
 	fs.SetOutput(io.Discard)
 	port := fs.Int("port", 0, cliCopy("task", "flag.finish.port", "the port of the daemon that dispatched this task (default CLAWDLINE_NEXT_PORT, else 7727)"))
 	noCollect := fs.Bool("no-collect", false, cliCopy("task", "flag.finish.no_collect", "put result.json in place and do not ask the broker to collect it now"))
+	round := fs.Int("report-round", 0, cliCopy("task", "flag.finish.report_round", "publish the given round's report for a Bot-dispatched Session"))
 	// Flags may come before or after the directory.
 	if err := fs.Parse(args[1:]); err != nil {
 		taskUsage()
@@ -94,7 +95,7 @@ func taskCommand(args []string) {
 		taskUsage()
 	}
 	dir := rest[0]
-	if err := fs.Parse(rest[1:]); err != nil || fs.NArg() != 0 {
+	if err := fs.Parse(rest[1:]); err != nil || fs.NArg() != 0 || *round < 0 {
 		taskUsage()
 	}
 	if *port == 0 {
@@ -105,7 +106,7 @@ func taskCommand(args []string) {
 		}
 		*port = p
 	}
-	os.Exit(finishTask(os.Stdout, os.Stderr, dir, *port, !*noCollect, http.DefaultClient))
+	os.Exit(finishTaskRound(os.Stdout, os.Stderr, dir, *port, !*noCollect, http.DefaultClient, *round))
 }
 
 func taskUsage() {
@@ -113,6 +114,7 @@ func taskUsage() {
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.accept_explain", "  signs for a child's briefing using its local task credential"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.finish", "       clawdline task finish [--port n] [--no-collect] <task dir>"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.finish_explain", "  validates <task dir>/result.json.tmp and publishes it as result.json, then asks the broker to collect it"))
+	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.finish_round", "       clawdline task finish --report-round n [--port n] [--no-collect] <task dir>"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.show", "       clawdline task show [--port n] [--json] <task id>"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.show_explain", "  one child task, compactly: state, summary, leftovers, verification, landing, checkout;"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.show_notice", "  reading a finished one closes its completion notice"))
@@ -442,15 +444,27 @@ func landTask(stdout, stderr io.Writer, b *broker, inv landInvocation) int {
 
 // finishTask is the command, answering its exit status.
 func finishTask(stdout, stderr io.Writer, dir string, port int, collect bool, client *http.Client) int {
+	return finishTaskRound(stdout, stderr, dir, port, collect, client, 0)
+}
+
+func finishTaskRound(stdout, stderr io.Writer, dir string, port int, collect bool, client *http.Client, round int) int {
 	abs, err := filepath.Abs(dir)
 	if err == nil {
 		dir = abs
 	}
-	done, err := taskdir.Finish(dir)
+	var done taskdir.Finished
+	if round > 0 {
+		done, err = taskdir.FinishReport(dir, round)
+	} else {
+		done, err = taskdir.Finish(dir)
+	}
 	var invalid taskdir.InvalidResult
 	switch {
 	case errors.Is(err, taskdir.ErrCredentialUnavailable):
 		printTaskCredentialError(stderr, "finish", err)
+		return 1
+	case round > 0 && errors.Is(err, taskdir.ErrResultDiffers):
+		fmt.Fprintf(stderr, cliCopy("task", "finish.report_differs", "The saved report for round %d differs from this draft. The saved report was kept.\n"), round)
 		return 1
 	case errors.As(err, &invalid):
 		// The old validator's line, word for word: a child that learned to
@@ -461,13 +475,24 @@ func finishTask(stdout, stderr io.Writer, dir string, port int, collect bool, cl
 		for _, more := range lines[1:] {
 			fmt.Fprintln(stderr, "  - "+more)
 		}
-		fmt.Fprintln(stderr, cliCopy("task", "finish.invalid_retry", "Nothing was written. Correct result.json.tmp and run this again."))
+		if round > 0 {
+			fmt.Fprintf(stderr, cliCopy("task", "finish.invalid_report_retry", "Nothing was written. Correct report-%d.json.tmp and run this again.\n"), round)
+		} else {
+			fmt.Fprintln(stderr, cliCopy("task", "finish.invalid_retry", "Nothing was written. Correct result.json.tmp and run this again."))
+		}
 		return 1
 	case err != nil:
 		fmt.Fprintln(stderr, "clawdline task finish:", err)
 		return 1
 	}
 	fmt.Fprintln(stdout, cliCopy("task", "finish.preflight_valid", "task result preflight: valid"))
+	if round > 0 {
+		fmt.Fprintf(stdout, cliCopy("task", "finish.report_in_place", "Work report is in place: %s\n"), done.Path)
+		if !collect {
+			return 0
+		}
+		return askCollect(stdout, stderr, done, port, client)
+	}
 	if done.Already {
 		fmt.Fprintf(stdout, cliCopy("task", "finish.already_in_place", "result.json was already in place with these exact bytes: %s\n"), done.Path)
 	} else {
@@ -484,6 +509,9 @@ func finishTask(stdout, stderr io.Writer, dir string, port int, collect bool, cl
 // nothing but the task's own secret (D15).
 func askCollect(stdout, stderr io.Writer, done taskdir.Finished, port int, client *http.Client) int {
 	url := "http://127.0.0.1:" + strconv.Itoa(port) + "/v1/orchestrator/tasks/" + done.TaskID + "/complete"
+	if done.ReportRound > 0 {
+		url += "?report_round=" + strconv.Itoa(done.ReportRound)
+	}
 	req, err := http.NewRequest(http.MethodPost, url, nil)
 	if err != nil {
 		fmt.Fprintln(stderr, "clawdline task finish:", err)
@@ -494,6 +522,10 @@ func askCollect(stdout, stderr io.Writer, done taskdir.Finished, port int, clien
 	if err != nil {
 		// No loopback in this sandbox, or no daemon on that port: the file is
 		// the report, and it is in place.
+		if done.ReportRound > 0 {
+			fmt.Fprintln(stdout, cliCopy("task", "finish.report_queued", "The broker will collect the saved report on its next pass."))
+			return 0
+		}
 		fmt.Fprintf(stdout, cliCopy("task", "finish.broker_unreachable_result_saved", "The broker at 127.0.0.1:%d could not be asked to collect it now (%v). Nothing is lost: "+
 			"result.json is the completion signal, and the broker reads it at its next look.\n"), port, err)
 		return 0
@@ -504,6 +536,21 @@ func askCollect(stdout, stderr io.Writer, done taskdir.Finished, port int, clien
 	if refusal, ok := parseCLIHTTPRefusal(body); ok {
 		code, message = refusal.Code, refusal.humanDetail(currentCLILanguage())
 		message = strings.ReplaceAll(message, done.Secret, "[redacted]")
+	}
+	if done.ReportRound > 0 {
+		if res.StatusCode == http.StatusOK {
+			fmt.Fprintln(stdout, cliCopy("task", "finish.report_collected", "The broker collected the report. End this turn and wait for the dispatcher."))
+			return 0
+		}
+		if res.StatusCode >= http.StatusInternalServerError {
+			fmt.Fprintln(stdout, cliCopy("task", "finish.report_queued", "The broker will collect the saved report on its next pass."))
+			return 0
+		}
+		if code == "" {
+			code = res.Status
+		}
+		fmt.Fprintf(stderr, cliCopy("task", "finish.report_refused", "The broker refused the report (%s): %s\n"), code, message)
+		return 1
 	}
 	switch {
 	case res.StatusCode == http.StatusOK:

@@ -21,6 +21,7 @@ import (
 type nativeFixture struct {
 	f            *hostFixture
 	tools        NativeWork
+	openedTools  <-chan NativeWork
 	bot          pa.Bot
 	prompt       app.PromptRequest
 	unregistered *atomic.Int64
@@ -44,7 +45,7 @@ func startNative(t *testing.T, configure func(*hostFixture)) *nativeFixture {
 	if _, e := f.send(t, bot, "one"); e != nil {
 		t.Fatal(e)
 	}
-	return &nativeFixture{f: f, tools: fixtureReceive(t, tools), bot: bot, prompt: fixtureReceive(t, f.p.sent), unregistered: unregistered}
+	return &nativeFixture{f: f, tools: fixtureReceive(t, tools), openedTools: tools, bot: bot, prompt: fixtureReceive(t, f.p.sent), unregistered: unregistered}
 }
 
 func TestNativeWorkScopesMessageIdentityAndClosesExactlyOnce(t *testing.T) {

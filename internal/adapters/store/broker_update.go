@@ -30,6 +30,14 @@ type Tx struct {
 	wrote int64
 }
 
+func (t *Tx) AppendEvent(event Event) error {
+	if err := insertEvents(t.ctx, t.tx, []Event{event}); err != nil {
+		return err
+	}
+	t.wrote++
+	return nil
+}
+
 // BrokerBatchRows returns task records in one batch as seen by this transaction.
 // A settlement can decide whether its batch is complete without racing another.
 func (t *Tx) BrokerBatchRows(batchID string) ([]BrokerRow, error) {

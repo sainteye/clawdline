@@ -769,6 +769,8 @@ const (
 	BotsInstructionBytes      = "bots.instruction_bytes"
 	BotsMessageBytes          = "bots.message_bytes"
 	BotsWorkMessageBytes      = "bots.work_message_bytes"
+	BotsWorkContinuations     = "bots.work_continuations"
+	BotsWorkDispatcherWait    = "bots.work_dispatcher_wait_seconds"
 	BotsUserMessageBytes      = "bots.user_message_bytes"
 	BotsAutomationBacklog     = "bots.automation_backlog"
 	BotsPageRows              = "bots.page_rows"

@@ -183,6 +183,12 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 			continue
 		}
 		r = b.noteChildConversation(ctx, rd, r)
+		if ended, expired := b.tendAssistantReview(ctx, rd, r); ended {
+			if expired {
+				p.TimedOut++
+			}
+			continue
+		}
 		if b.runClocks(ctx, rd, r, &p) {
 			continue
 		}
@@ -363,6 +369,9 @@ func (b *Broker) collectResult(ctx context.Context, r Record) bool {
 // validated one the child never renamed. It is the one place a result enters
 // the record — the beat and `/complete` both come here (D15).
 func (b *Broker) collect(ctx context.Context, r Record) (bool, error) {
+	if r.AssistantReview != nil {
+		return b.collectAssistantReport(ctx, r)
+	}
 	if r.Gate != nil || r.Kind == TaskKindVerificationGate {
 		return b.collectGate(ctx, r)
 	}
@@ -388,7 +397,7 @@ func (b *Broker) collect(ctx context.Context, r Record) (bool, error) {
 		}
 		return false, fmt.Errorf("%w: %v", errResultUnreadable, err)
 	}
-	if !b.authentic(ctx, r, result) {
+	if result.ReportRound != 0 || !b.authentic(ctx, r, result) {
 		return false, errResultNotAuthentic
 	}
 	result.Secret = ""
@@ -507,7 +516,7 @@ func (b *Broker) runClocks(ctx context.Context, rd reading, r Record, p *Pulse) 
 	}
 	// A scheduled run still at work in its tab is not ended by its clock
 	// (scheduled_run.go): only its own result.json ends it then.
-	if deadline := r.Deadline(); !deadline.IsZero() && now.After(deadline) && !scheduledRunStillWorking(rd, r) {
+	if deadline := r.Deadline(); r.AssistantReview == nil && !deadline.IsZero() && now.After(deadline) && !scheduledRunStillWorking(rd, r) {
 		if _, err := b.Settle(ctx, r.ID, StateTimeout,
 			"The task passed its timeout without writing a result.", nil); err == nil {
 			p.TimedOut++
@@ -560,6 +569,9 @@ func (b *Broker) closeChild(r Record, present bool) []store.Effect {
 		c = closeChildEffect{Backend: "iterm", Pane: r.ChildTerminalID, Before: b.now().Unix()}
 	default:
 		return nil
+	}
+	if r.AssistantReview != nil {
+		c.WorkConversation = r.ChildConversationID
 	}
 	payload, _ := json.Marshal(c)
 	return []store.Effect{{Kind: EffectCloseChild, Subject: r.ID, Payload: payload}}

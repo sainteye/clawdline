@@ -19,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -62,7 +63,8 @@ type Finished struct {
 	Path string
 	// Already is result.json having been in place with exactly these bytes:
 	// a second run of the same finish, which changes nothing.
-	Already bool
+	Already     bool
+	ReportRound int
 }
 
 // Finish validates dir/result.json.tmp against dir/task.json and publishes it
@@ -71,6 +73,21 @@ type Finished struct {
 // New tasks sign the draft locally and publish the checked bytes by link.
 // Legacy tasks keep their signed-draft marker and broker adoption protocol.
 func Finish(dir string) (Finished, error) {
+	return finish(dir, "result.json", 0)
+}
+
+func FinishReport(dir string, round int) (Finished, error) {
+	if round < 1 || round > pa.MaxWorkContinuations+1 {
+		return Finished{}, InvalidResult{Reason: "report round is outside the allowed range"}
+	}
+	return finish(dir, reportFileName(round), round)
+}
+
+func reportFileName(round int) string {
+	return "report-" + strconv.Itoa(round) + ".json"
+}
+
+func finish(dir, name string, round int) (Finished, error) {
 	taskBody, err := readBounded(filepath.Join(dir, "task.json"), resultLimit)
 	if os.IsNotExist(err) {
 		return Finished{}, ErrCredentialUnavailable
@@ -82,8 +99,12 @@ func Finish(dir string) (Finished, error) {
 	if err != nil {
 		return Finished{}, err
 	}
-	out := Finished{TaskID: id, Secret: local, Path: filepath.Join(dir, "result.json")}
-	resultBody, err := readBounded(filepath.Join(dir, "result.json.tmp"), resultLimit)
+	if round != 0 && local == "" {
+		return Finished{}, ErrCredentialUnavailable
+	}
+	out := Finished{TaskID: id, Secret: local, Path: filepath.Join(dir, name), ReportRound: round}
+	draft := name + ".tmp"
+	resultBody, err := readBounded(filepath.Join(dir, draft), resultLimit)
 	if local != "" && os.IsNotExist(err) {
 		if there, finalErr := readBounded(out.Path, resultLimit); finalErr == nil {
 			resultBody, err = there, nil
@@ -91,13 +112,13 @@ func Finish(dir string) (Finished, error) {
 		}
 	}
 	if err != nil {
-		return Finished{}, InvalidResult{Reason: unreadable("result.json.tmp", err)}
+		return Finished{}, InvalidResult{Reason: unreadable(draft, err)}
 	}
 	task, err := jsonObject(taskBody, "task.json")
 	if err != nil {
 		return Finished{}, err
 	}
-	result, err := jsonObject(resultBody, "result.json.tmp")
+	result, err := jsonObject(resultBody, draft)
 	if err != nil {
 		return Finished{}, err
 	}
@@ -109,7 +130,13 @@ func Finish(dir string) (Finished, error) {
 		if _, present := result["task_secret"]; present {
 			return Finished{}, InvalidResult{Reason: "omit task_secret from result.json.tmp; the CLI signs it"}
 		}
+		if _, present := result["report_round"]; present {
+			return Finished{}, InvalidResult{Reason: "omit report_round from the draft; the CLI sets it"}
+		}
 		result["task_secret"] = local
+		if round != 0 {
+			result["report_round"] = float64(round)
+		}
 		resultBody, err = json.Marshal(result)
 		if err != nil {
 			return Finished{}, InvalidResult{Reason: "the signed result could not be encoded"}
@@ -129,7 +156,10 @@ func Finish(dir string) (Finished, error) {
 	// not a check of it (design-guidelines DG-6).
 	var decoded Result
 	if err := json.Unmarshal(resultBody, &decoded); err != nil {
-		return Finished{}, InvalidResult{Reason: "result.json.tmp is not what the broker reads: " + err.Error()}
+		return Finished{}, InvalidResult{Reason: draft + " is not what the broker reads: " + err.Error()}
+	}
+	if decoded.ReportRound != round {
+		return Finished{}, ErrResultDiffers
 	}
 	if len(decoded.InvestigationReport) != 0 {
 		if _, err := schedulewebhook.ParseInvestigationReport(decoded.InvestigationReport); err != nil {
@@ -180,14 +210,15 @@ func publishLegacyResult(dir string, out Finished, resultBody []byte) (Finished,
 // A protected, staged result is linked directly to its final name. Until
 // that succeeds the unsigned draft remains available for a fresh attempt.
 func publishSignedResult(dir string, out Finished, body []byte) (Finished, error) {
-	staged, err := stageProtected(dir, "result.json", body)
+	name := filepath.Base(out.Path)
+	staged, err := stageProtected(dir, name, body)
 	if err != nil {
-		return Finished{}, fmt.Errorf("could not stage result.json: %w", err)
+		return Finished{}, fmt.Errorf("could not stage %s: %w", name, err)
 	}
 	defer os.Remove(staged)
 	if err := os.Link(staged, out.Path); err != nil {
 		if !errors.Is(err, fs.ErrExist) {
-			return Finished{}, fmt.Errorf("could not publish result.json: %w", err)
+			return Finished{}, fmt.Errorf("could not publish %s: %w", name, err)
 		}
 		there, err := readBounded(out.Path, resultLimit)
 		if err != nil || !bytes.Equal(there, body) {
@@ -196,9 +227,9 @@ func publishSignedResult(dir string, out Finished, body []byte) (Finished, error
 		out.Already = true
 	}
 	if err := syncDir(dir); err != nil {
-		return Finished{}, fmt.Errorf("could not sync result.json: %w", err)
+		return Finished{}, fmt.Errorf("could not sync %s: %w", name, err)
 	}
-	_ = os.Remove(filepath.Join(dir, "result.json.tmp"))
+	_ = os.Remove(out.Path + ".tmp")
 	return out, nil
 }
 

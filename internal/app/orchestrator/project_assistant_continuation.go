@@ -1,0 +1,329 @@
+package orchestrator
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
+)
+
+// AssistantReview is admitted once, with a new Bot child. The current round
+// awaits the dispatcher when that same round already has a collected result.
+type AssistantReview struct {
+	Round           int       `json:"round"`
+	ReportedAt      time.Time `json:"reported_at,omitzero"`
+	EndReason       string    `json:"end_reason,omitempty"`
+	Pending         string    `json:"pending,omitempty"`
+	DeliveryUnknown bool      `json:"delivery_unknown,omitempty"`
+}
+
+const (
+	assistantReviewClosed       = "closed"
+	assistantReviewTimeout      = "timed_out"
+	assistantReviewSessionEnded = "session_ended"
+)
+
+func (b *Broker) assistantContinuationEnabled() bool {
+	values, err := nextconfig.Open(b.Dir).Read()
+	if err != nil {
+		return false
+	}
+	enabled, _ := values.Bool("bot_work_continuation")
+	return enabled
+}
+
+func (r Record) awaitingDispatcher() bool {
+	return r.State == StateBriefed && r.AssistantReview != nil &&
+		r.Result != nil && r.Result.ReportRound == r.AssistantReview.Round
+}
+
+func (r Record) assistantReviewDeadline() time.Time {
+	deadline := r.Deadline()
+	if r.awaitingDispatcher() {
+		waitUntil := r.AssistantReview.ReportedAt.Add(pa.WorkDispatcherWaitLimit)
+		if deadline.IsZero() || waitUntil.Before(deadline) {
+			return waitUntil
+		}
+	}
+	return deadline
+}
+
+func (r Record) assistantReviewExpired(now time.Time) bool {
+	due := r.assistantReviewDeadline()
+	return !due.IsZero() && !now.Before(due)
+}
+
+func (r Record) expectedReportRound() int {
+	if r.AssistantReview.Pending != "" {
+		return r.AssistantReview.Round + 1
+	}
+	return r.AssistantReview.Round
+}
+
+func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, error) {
+	if r.State != StateBriefed || (r.awaitingDispatcher() && r.AssistantReview.Pending == "") || r.assistantReviewExpired(b.now()) {
+		return false, taskdir.ErrNoResult
+	}
+	round := r.expectedReportRound()
+	result, _, err := b.Tasks.ReadReport(r.ID, round)
+	if err != nil {
+		if errors.Is(err, taskdir.ErrNoResult) {
+			return false, err
+		}
+		return false, fmt.Errorf("%w: %v", errResultUnreadable, err)
+	}
+	if result.ReportRound != round || !b.authentic(ctx, r, result) {
+		return false, errResultNotAuthentic
+	}
+	result.Secret = ""
+	var head branchHead
+	if r.Worktree != nil && !r.Worktree.Detached {
+		head = b.deliveryHead(ctx, r.Worktree)
+	}
+	payload, _ := json.Marshal(round)
+	out, ids, err := b.mutateTx(ctx, r.ID, "task.reported", func(_ *store.Tx, current *Record) ([]store.Effect, error) {
+		if current.State.Terminal() {
+			return nil, errAlreadyTerminal
+		}
+		if current.State != StateBriefed || current.expectedReportRound() != round ||
+			(current.Result != nil && current.Result.ReportRound == round) || current.assistantReviewExpired(b.now()) {
+			return nil, errUnchanged
+		}
+		current.Result = &result
+		current.AssistantReview.Round = round
+		current.AssistantReview.Pending = ""
+		current.AssistantReview.DeliveryUnknown = false
+		current.AssistantReview.ReportedAt = b.now()
+		if head.asked && current.Worktree != nil && current.Worktree.Branch == head.branch {
+			current.Worktree.Head = head.commit
+		}
+		return []store.Effect{{Kind: EffectAssistantWorkCompleted, Subject: r.ID, Payload: payload}}, nil
+	})
+	if err != nil {
+		return false, err
+	}
+	b.runRecorded(ctx, ids)
+	if out.Result != nil && out.Result.ReportRound == round {
+		return true, nil
+	}
+	return false, taskdir.ErrNoResult
+}
+
+func sameAssistantWorkSession(r Record, s session.Session) bool {
+	return r.ChildConversationID != "" && r.ChildTerminalID == s.ID && r.ChildConversationID == s.ConversationID &&
+		r.Assistant == string(s.Assistant) && s.IsAssistant()
+}
+
+func (b *Broker) assistantRoundInstruction(r Record, round int) string {
+	port := b.Port
+	if port == 0 {
+		port = 7727
+	}
+	dir := b.Tasks.Path(r.ID)
+	return fmt.Sprintf("Work round %d. Write report-%d.json.tmp in %s using the result format from CHILD.md, then run %s --report-round %d. End your turn after reporting and wait for the dispatcher. / 第 %d 輪。請依 CHILD.md 的格式寫回報草稿，執行上述指令後結束本輪並等待派工者。",
+		round, round, dir, b.finishCommand(dir, port), round, round)
+}
+
+func (b *Broker) admitAssistantWorkMessage(ctx context.Context, expected Record, message messageEffect, event store.Event, receipt store.ReceiptKey) ([]int64, error) {
+	_, ids, err := b.mutateTx(ctx, expected.ID, "task.work_message", func(tx *store.Tx, r *Record) ([]store.Effect, error) {
+		if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
+			return nil, assistantFailure(pa.Expired, "work_finished")
+		}
+		if r.State != StateBriefed || r.AssistantReview.Round != expected.AssistantReview.Round ||
+			r.awaitingDispatcher() != expected.awaitingDispatcher() ||
+			r.ChildTerminalID != expected.ChildTerminalID || r.ChildConversationID != expected.ChildConversationID {
+			return nil, errAssistantReviewChanged
+		}
+		if r.AssistantReview.Pending != "" {
+			return nil, assistantFailure(pa.OutcomeUnknown, "work_continuation_pending")
+		}
+		if r.awaitingDispatcher() {
+			r.AssistantReview.Pending = receipt.Key
+			message.WorkContinuation = true
+		}
+		if err := tx.AppendEvent(event); err != nil {
+			return nil, err
+		}
+		message.WorkTask, message.WorkRound = r.ID, r.expectedReportRound()
+		payload, _ := json.Marshal(message)
+		return []store.Effect{{Kind: EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}}, nil
+	})
+	return ids, err
+}
+
+func (b *Broker) checkAssistantWorkMessage(ctx context.Context, m messageEffect, receipt *store.ReceiptKey, target session.Session) *Refusal {
+	r, _, err := b.Record(ctx, m.WorkTask)
+	if err != nil {
+		ref := refuse(http.StatusServiceUnavailable, "work_state_unavailable", "The work Session's current task state could not be read.")
+		return &ref
+	}
+	if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
+		ref := refuse(http.StatusConflict, "work_finished", "The work Session's task has ended.")
+		return &ref
+	}
+	if !sameAssistantWorkSession(r, target) {
+		ref := refuse(http.StatusNotFound, "target_not_found", "The original work Session is no longer at that terminal.")
+		return &ref
+	}
+	if r.State != StateBriefed || r.AssistantReview == nil || r.expectedReportRound() != m.WorkRound ||
+		(m.WorkContinuation && (receipt == nil || r.AssistantReview.Pending != receipt.Key)) ||
+		(!m.WorkContinuation && r.awaitingDispatcher()) {
+		ref := refuse(http.StatusConflict, "work_report_round", "The work Session is now in a different round or has already reported.")
+		return &ref
+	}
+	return nil
+}
+
+func (b *Broker) finishAssistantContinuation(ctx context.Context, e store.Effect, m messageEffect, res effectResult, answer *store.ReceiptAnswer) error {
+	_, _, err := b.mutateTx(ctx, m.WorkTask, "task.work_message.settled", func(tx *store.Tx, r *Record) ([]store.Effect, error) {
+		if err := tx.FinishEffect(e.ID, res.state, res.outcome, res.events, answer); err != nil {
+			return nil, err
+		}
+		if r.State.Terminal() || r.AssistantReview == nil || e.Receipt == nil || r.AssistantReview.Pending != e.Receipt.Key {
+			return nil, errUnchanged
+		}
+		switch {
+		case res.stage == StageDelivered:
+			r.AssistantReview.Round = m.WorkRound
+		case !res.unsent:
+			// A crash or an uncertain write keeps the original key protected.
+			// The next signed report can still prove the worker received it.
+			r.AssistantReview.DeliveryUnknown = true
+			return nil, nil
+		}
+		r.AssistantReview.Pending = ""
+		r.AssistantReview.DeliveryUnknown = false
+		return nil, nil
+	})
+	return err
+}
+
+// AssistantCloseWork settles a specific reported round. Repeating the same
+// close returns the stored outcome, including after a restart.
+func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecutionActor, id string, round int) (pa.WorkLink, error) {
+	current, err := b.AssistantAuthority.verify(ctx, actor, pa.DispatchWork)
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	if !IsTaskID(id) || round < 1 || round > pa.MaxWorkContinuations+1 {
+		return pa.WorkLink{}, assistantFailure(pa.Invalid, "work_report_round")
+	}
+	r, _, err := b.Record(ctx, id)
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	if !ownsAssistantWork(r.AssistantOwner, actor, current) {
+		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
+	}
+	closed := func(r Record) bool {
+		return r.State.Terminal() && r.AssistantReview != nil && r.AssistantReview.EndReason == assistantReviewClosed &&
+			r.Result != nil && r.Result.ReportRound == round
+	}
+	if closed(r) {
+		return b.assistantCloseResult(ctx, r)
+	}
+	if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
+		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
+	}
+	if r.AssistantReview == nil {
+		return pa.WorkLink{}, assistantFailure(pa.Unsupported, "work_continuation")
+	}
+	if !r.awaitingDispatcher() || r.AssistantReview.Round != round {
+		return pa.WorkLink{}, errAssistantReviewChanged
+	}
+	if r.AssistantReview.Pending != "" && !r.AssistantReview.DeliveryUnknown {
+		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "work_continuation_pending")
+	}
+	stop := b.closeChild(r, r.ChildTerminalID != "")
+	settled, ids, err := b.settleGuarded(ctx, id, SettleState(r.Result.Status), "", nil, func(rec *Record) error {
+		if rec.assistantReviewExpired(b.now()) {
+			return assistantFailure(pa.Expired, "work_finished")
+		}
+		if !rec.awaitingDispatcher() || rec.AssistantReview.Round != round {
+			return errAssistantReviewChanged
+		}
+		if rec.AssistantReview.Pending != "" && !rec.AssistantReview.DeliveryUnknown {
+			return assistantFailure(pa.OutcomeUnknown, "work_continuation_pending")
+		}
+		rec.AssistantReview.EndReason = assistantReviewClosed
+		return nil
+	}, stop...)
+	if errors.Is(err, errAlreadyTerminal) {
+		if closed(settled) {
+			return b.assistantCloseResult(ctx, settled)
+		}
+		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
+	}
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	b.runRecorded(ctx, ids)
+	return b.assistantCloseResult(ctx, settled)
+}
+
+func (b *Broker) assistantCloseResult(ctx context.Context, r Record) (pa.WorkLink, error) {
+	effects, err := b.Store.Effects(ctx, EffectCloseChild, r.ID)
+	if err == nil {
+		for _, e := range effects {
+			if e.State == store.EffectDone && (e.Outcome == "closed" || e.Outcome == "work_session_replaced") {
+				return AssistantWorkSnapshotOf(r).Link, nil
+			}
+		}
+	}
+	if assistantWorkerGone(b.read(ctx), r) {
+		return AssistantWorkSnapshotOf(r).Link, nil
+	}
+	return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "work_close_unconfirmed")
+}
+
+func assistantWorkerGone(rd reading, r Record) bool {
+	s, present := rd.session(r.ChildTerminalID)
+	return r.ChildConversationID != "" && (present && s.IsAssistant() && s.ConversationID != "" && !sameAssistantWorkSession(r, s) ||
+		(!present || !s.IsAssistant()) && rd.sourceComplete(r.ChildBackend))
+}
+
+// tendAssistantReview uses only conclusive observations to close a lost
+// worker. A restart or an incomplete terminal inventory proves nothing.
+func (b *Broker) tendAssistantReview(ctx context.Context, rd reading, r Record) (bool, bool) {
+	if r.AssistantReview == nil {
+		return false, false
+	}
+	expired := r.assistantReviewExpired(b.now())
+	gone := assistantWorkerGone(rd, r)
+	if !expired && !gone {
+		return false, false
+	}
+	state, reason, why := StateFailure, assistantReviewSessionEnded, "The work Session ended before the dispatcher closed the task. / 工作 Session 在派工者關閉任務前已結束。"
+	if expired {
+		state, reason, why = StateTimeout, assistantReviewTimeout, "The work Session reached its deadline. / 工作 Session 已達期限。"
+	}
+	var stop []store.Effect
+	if expired {
+		stop = b.closeChild(r, r.ChildTerminalID != "")
+	}
+	_, ids, err := b.settleGuarded(ctx, r.ID, state, why, nil, func(current *Record) error {
+		if expired && !current.assistantReviewExpired(b.now()) ||
+			!expired && (current.AssistantReview.Round != r.AssistantReview.Round ||
+				current.ChildConversationID != r.ChildConversationID || current.ChildTerminalID != r.ChildTerminalID) {
+			return errAssistantReviewChanged
+		}
+		current.AssistantReview.EndReason = reason
+		return nil
+	}, stop...)
+	if err != nil {
+		// This feature owns its deadlines even when this attempt loses a race.
+		return true, false
+	}
+	b.runRecorded(ctx, ids)
+	return true, expired
+}
+
+var errAssistantReviewChanged = assistantFailure(pa.ContextStale, "work_report_round")

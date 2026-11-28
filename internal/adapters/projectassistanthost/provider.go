@@ -89,6 +89,7 @@ type NativeWork struct {
 	artifacts  func(context.Context) ([]app.ArtifactInfo, error)
 
 	messageWork func(context.Context, string, string, string) (pa.WorkMessageReceipt, error)
+	closeWork   func(context.Context, string, int) (pa.WorkLink, error)
 
 	leadBotAvailable     func(context.Context) error
 	leadCharterAvailable func(context.Context) error

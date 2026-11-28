@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -37,8 +38,21 @@ func runAssistantWorkCompleted(ctx context.Context, b *Broker, e store.Effect) e
 		}
 		return effectResult{deferErr: err}
 	}
+	if len(e.Payload) > 0 {
+		var round int
+		if err := json.Unmarshal(e.Payload, &round); err != nil || round < 1 {
+			return effectResult{state: store.EffectFailed, outcome: "work_report_round_invalid"}
+		}
+		if !r.awaitingDispatcher() || r.AssistantReview.Round != round {
+			return effectResult{state: store.EffectDone, outcome: "work_report_superseded"}
+		}
+		return deliverAssistantWork(ctx, b, r, b.AssistantWorkCompleted, r.AssistantReview.ReportedAt, "bot_work_report_delivered")
+	}
 	if r.AssistantOwner == nil || !r.State.Terminal() {
 		return effectResult{state: store.EffectFailed, outcome: "worker_not_settled"}
+	}
+	if r.AssistantReview != nil && r.Result != nil && r.Result.ReportRound > 0 {
+		return deliverAssistantWork(ctx, b, r, b.AssistantWorkChanged, r.FinishedAt, "bot_work_end_delivered")
 	}
 	// The host decides from the Bot's work review setting and the dispatch's
 	// explicit request whether to queue a turn. Without that host, only an
@@ -78,6 +92,8 @@ func runAssistantWorkWaiting(ctx context.Context, b *Broker, e store.Effect) eff
 	case r.State.Terminal():
 		// The terminal effect delivers the same task once.
 		return effectResult{state: store.EffectDone, outcome: "worker_settled_first"}
+	case r.awaitingDispatcher():
+		return effectResult{state: store.EffectDone, outcome: "worker_reported_first"}
 	case r.AwaitingDialogSince.IsZero():
 		return effectResult{state: store.EffectDone, outcome: "person_already_answered"}
 	}

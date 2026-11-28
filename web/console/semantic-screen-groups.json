@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "englishContentKeys": 15001,
-  "riskKeys": 6343,
-  "nonRiskCount": 8658,
+  "englishContentKeys": 15009,
+  "riskKeys": 6344,
+  "nonRiskCount": 8665,
   "groups": [
     {
       "name": "acp / other",
@@ -640,7 +640,7 @@
     },
     {
       "name": "capacityRow / other",
-      "count": 829,
+      "count": 832,
       "sources": [
         null
       ],
@@ -871,6 +871,9 @@
         "capacityRow.bots.turn_control_window_ms.what",
         "capacityRow.bots.unscanned_census_gap_ms.full",
         "capacityRow.bots.user_message_bytes.what",
+        "capacityRow.bots.work_continuations.what",
+        "capacityRow.bots.work_dispatcher_wait_seconds.full",
+        "capacityRow.bots.work_dispatcher_wait_seconds.what",
         "capacityRow.bots.work_message_bytes.what",
         "capacityRow.browser.activity_picture_bytes.what",
         "capacityRow.browser.activity_picture_rows.what",
@@ -6392,7 +6395,7 @@
     },
     {
       "name": "projectAssistants / other",
-      "count": 779,
+      "count": 782,
       "sources": [
         null
       ],
@@ -6535,6 +6538,7 @@
         "projectAssistants.dispatchedOtherProject",
         "projectAssistants.dispatchedShowSetting",
         "projectAssistants.dispatchedStateQueued",
+        "projectAssistants.dispatchedStripAwaitingDispatcher",
         "projectAssistants.dispatchedStripLabel",
         "projectAssistants.dispatchedStripMore",
         "projectAssistants.dispatchedStripNeedsYou",
@@ -7160,6 +7164,8 @@
         "projectAssistants.workEvidence",
         "projectAssistants.workLandedIn",
         "projectAssistants.workLanding",
+        "projectAssistants.workReportSessionEnded",
+        "projectAssistants.workReportTimedOut",
         "projectAssistants.workReviewHeld",
         "projectAssistants.workReviewResuming",
         "projectAssistants.workReviewRunning",
@@ -8672,7 +8678,7 @@
     },
     {
       "name": "transparency / other",
-      "count": 247,
+      "count": 248,
       "sources": [
         "src/pages/transparency/catalog.json"
       ],
@@ -8823,6 +8829,7 @@
         "transparency.card.persistent-bot-voice.how",
         "transparency.card.persistent-bot-voice.summary",
         "transparency.card.persistent-bot-voice.title",
+        "transparency.card.persistent-bot-work-completion.summary",
         "transparency.card.persistent-bot-work-completion.title",
         "transparency.card.persistent-bot-work-message.how",
         "transparency.card.persistent-bot-work-message.summary",

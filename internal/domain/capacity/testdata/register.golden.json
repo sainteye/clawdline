@@ -5229,6 +5229,46 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.work_continuations",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 3,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxWorkContinuations"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.work_dispatcher_wait_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 900,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.WorkDispatcherWaitLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.work_message_bytes",
     "Class": "buffer",
     "Unit": "bytes",

@@ -81,6 +81,14 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	if !ok || !target.IsAssistant() {
 		return Relayed{}, assistantFailure(pa.Offline, "work_session")
 	}
+	if r.AssistantReview != nil {
+		if r.assistantReviewExpired(b.now()) {
+			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
+		}
+		if !sameAssistantWorkSession(r, target) {
+			return Relayed{}, assistantFailure(pa.Offline, "work_session")
+		}
+	}
 	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
 		return Relayed{}, assistantFailure(pa.CapacityFull, "work_session_menu")
 	}
@@ -95,7 +103,28 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		sender = string(target.Assistant)
 	}
 	source := messageSource{ID: AssistantWorkMessageSourcePrefix + taskID, Assistant: sender, Label: name + " (dispatcher)"}
-	answer, done, err := b.typeMessage(ctx, receipt, key, source, source.ID, target.ID, AssistantWorkMessageBody(name, text))
+	body := AssistantWorkMessageBody(name, text)
+	var review *Record
+	if r.AssistantReview != nil {
+		review = &r
+		round := r.AssistantReview.Round
+		if r.awaitingDispatcher() {
+			if round > pa.MaxWorkContinuations {
+				return Relayed{}, assistantFailure(pa.CapacityFull, "work_continuations")
+			}
+			// The last result must reach the Bot chat before another round
+			// can replace the broker's current result.
+			if b.AssistantWorkChanged == nil {
+				return Relayed{}, assistantFailure(pa.Offline, "work_result_sink")
+			}
+			if err := b.AssistantWorkChanged(HostContext(ctx), AssistantWorkSnapshotOf(r)); err != nil {
+				return Relayed{}, err
+			}
+			round++
+		}
+		body = b.assistantRoundInstruction(r, round) + "\n\n" + body
+	}
+	answer, done, err := b.typeMessage(ctx, receipt, key, source, source.ID, target.ID, body, review)
 	recorded = done
 	return answer, err
 }
