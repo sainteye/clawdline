@@ -28,6 +28,15 @@ func SteerRefused(err error) error {
 // SteeringField identifies a Send now refusal specific to the agent.
 const SteeringField = "steering"
 
+// steeringSettlement keeps the original storage command after the native
+// answer. A retry of this command never calls the agent.
+type steeringSettlement struct {
+	command              pa.Command
+	turnID, joinedTurnID string
+	effect               pa.EffectState
+	reason               pa.SteerFallback
+}
+
 // checkQueueScope is the fence of an action on a turn already queued. Every
 // turn start mints a new generation, so an exact generation would refuse a
 // phone that read the queue one turn earlier; the queued turn's own id and
@@ -143,11 +152,15 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 	}
 	running := a.turnID
 	switch {
+	case t.CharterEdit != nil || t.CharterFix != nil:
+		// A full prompt loads the charter or workflow with its scope checks
+		// and carries the report on a charter fix.
+		return staysQueued(pa.SteerFallbackScope)
 	case a.pendingPermissions != 0:
 		return staysQueued(pa.SteerFallbackPermissionPending)
 	case running == "" || c.ActiveTurnID != running || a.closing || a.stopped.Load():
 		return staysQueued(pa.SteerFallbackTurnEnded)
-	case len(a.steering) != 0:
+	case len(a.steering) != 0 || a.steeringSettlement != nil:
 		return staysQueued(pa.SteerFallbackBusy)
 	}
 	active, err := r.o.Repository.Turn(ctx, a.key, running)
@@ -206,32 +219,41 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 	steered := a.steeredTurnID
 	a.steeredTurnID = running
 	outcome, steerErr := steerWhileUnlocked(ctx, a, steerer, input)
-	if steerErr == nil && outcome != SteerNext && outcome != SteerJoined {
-		steerErr = runtimeFailure(pa.OutcomeUnknown, "steering_answer")
-	}
 	delete(a.steering, t.ID)
 	defer r.kickLocked(a)
 	// The client may disconnect after the native reply. Finish settling the
 	// durable intent on the existing cleanup budget.
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.o.Limits.CleanupTimeout)
 	defer cancel()
+	result := steeringSettlement{command: command, turnID: t.ID, effect: pa.EffectAccepted}
+	if steerErr == nil {
+		steerErr = result.applyOutcome(outcome, running)
+	}
 	// Once the native call could have seen the input, a lost reply leaves
 	// the durable intent behind. A later restart must not send it again.
 	var notSent *SteerNotSent
+	var refusal error
 	if errors.As(steerErr, &notSent) {
-		// Nothing reached the agent: the message keeps its place in the queue.
+		refusal, result.reason = steerRefusal(notSent.Err, len(input.Images) > 0, automatic)
+		// A later manual press may use the original command. This failed
+		// receipt identifies just the attempt that the agent refused.
+		result.command = r.command(a.key, pa.SendNowOperation, "runtime-steer-refused", command)
+		result.command.IdempotencyKey += "-" + result.command.ContentHash + "-" + attempt
+		result.effect = pa.EffectFailed
+	} else if steerErr != nil {
+		latest, err := r.o.Repository.Turn(settleCtx, a.key, t.ID)
+		if err == nil && latest.State == pa.TurnQueued && latest.Steering {
+			err = r.finishLocked(settleCtx, a, latest, pa.TurnUnknown, "", runtimeFailure(pa.ExecutionEffectUnknown, pa.SteerUnknownField))
+		}
+		return pa.Receipt{}, errors.Join(steerErr, err)
+	}
+	if result.joinedTurnID == "" {
 		a.steeredTurnID = steered
-		refusal, reason := notSent.Err, pa.SteerFallbackNotSent
-		if pa.Code(refusal) == pa.Unsupported {
-			refusal, reason = runtimeFailure(pa.Unsupported, SteeringField), pa.SteerFallbackAgentUnsupported
-			if len(input.Images) > 0 {
-				reason = pa.SteerFallbackImagesUnsupported
-			}
-		}
-		if !automatic {
-			reason = ""
-		}
-		if err := r.unsteerLocked(settleCtx, a, command, attempt, t.ID, reason); err != nil {
+	}
+	a.steeringSettlement = &result
+	receipt, err := r.settleSteeringLocked(settleCtx, a)
+	if refusal != nil {
+		if err != nil {
 			return pa.Receipt{}, errors.Join(refusal, err)
 		}
 		if automatic {
@@ -239,21 +261,42 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		}
 		return pa.Receipt{}, refusal
 	}
-	if steerErr != nil {
-		latest, err := r.o.Repository.Turn(settleCtx, a.key, t.ID)
-		if err == nil && latest.State == pa.TurnQueued && latest.Steering {
-			err = r.finishLocked(settleCtx, a, latest, pa.TurnUnknown, "", runtimeFailure(pa.ExecutionEffectUnknown, pa.SteerUnknownField))
-		}
-		return pa.Receipt{}, errors.Join(steerErr, err)
+	if err == nil && receipt.State == "" {
+		err = runtimeFailure(pa.OutcomeUnknown, "send_now_turn")
 	}
-	var reason pa.SteerFallback
-	if outcome == SteerNext {
-		a.steeredTurnID = steered
-		if automatic {
-			reason = pa.SteerFallbackTurnEnded
+	return receipt, err
+}
+
+func (s *steeringSettlement) applyOutcome(outcome SteerOutcome, running string) error {
+	switch outcome {
+	case SteerJoined:
+		s.joinedTurnID, s.effect = running, pa.EffectDelivered
+	case SteerNext:
+		s.reason = pa.SteerFallbackTurnEnded
+	case SteerDeferred:
+		s.reason = pa.SteerFallbackNotSent
+	case SteerImagesUnsupported:
+		s.reason = pa.SteerFallbackImagesUnsupported
+	case SteerPermissionPending:
+		s.reason = pa.SteerFallbackPermissionPending
+	default:
+		return runtimeFailure(pa.OutcomeUnknown, "steering_answer")
+	}
+	return nil
+}
+
+func steerRefusal(err error, images, automatic bool) (error, pa.SteerFallback) {
+	reason := pa.SteerFallbackNotSent
+	if pa.Code(err) == pa.Unsupported {
+		err, reason = runtimeFailure(pa.Unsupported, SteeringField), pa.SteerFallbackAgentUnsupported
+		if images {
+			reason = pa.SteerFallbackImagesUnsupported
 		}
 	}
-	return r.settleSteeringLocked(settleCtx, a, command, t.ID, running, outcome, reason)
+	if !automatic {
+		reason = ""
+	}
+	return err, reason
 }
 
 // recordSteerFallbackLocked marks a message that never reached the agent
@@ -283,33 +326,63 @@ func (r *Engine) recordSteerFallbackLocked(ctx context.Context, a *runtimeActor,
 	}
 }
 
-func (r *Engine) settleSteeringLocked(ctx context.Context, a *runtimeActor, command pa.Command, turnID, running string, outcome SteerOutcome, reason pa.SteerFallback) (pa.Receipt, error) {
+func (r *Engine) settleSteeringLocked(ctx context.Context, a *runtimeActor) (pa.Receipt, error) {
+	result := a.steeringSettlement
+	if result == nil {
+		return pa.Receipt{}, nil
+	}
 	for {
 		bot, err := r.o.Repository.Bot(ctx, a.key)
 		if err != nil {
 			return pa.Receipt{}, err
 		}
-		t, err := r.o.Repository.Turn(ctx, a.key, turnID)
+		t, err := r.o.Repository.Turn(ctx, a.key, result.turnID)
 		if err != nil {
 			return pa.Receipt{}, err
 		}
 		if t.State != pa.TurnQueued || !t.Steering {
-			return pa.Receipt{}, runtimeFailure(pa.OutcomeUnknown, "send_now_turn")
+			// A commit can succeed before its result is lost, or Stop can
+			// have ended the turn while the native answer was in flight.
+			prior, err := r.replay(ctx, result.command, pa.SendNowOperation)
+			if err != nil {
+				return pa.Receipt{}, err
+			}
+			a.steeringSettlement = nil
+			if prior != nil {
+				return *prior, nil
+			}
+			return pa.Receipt{}, nil
 		}
 		t.Steering = false
-		effect := pa.EffectAccepted
-		if reason != "" {
-			t.SteerFallback = reason
+		if result.reason != "" {
+			t.SteerFallback = result.reason
 		}
-		if outcome == SteerJoined {
-			t.State, t.JoinedTurnID, effect = pa.TurnSucceeded, running, pa.EffectDelivered
+		if result.joinedTurnID != "" {
+			t.State, t.JoinedTurnID = pa.TurnSucceeded, result.joinedTurnID
 			t.SteerFallback = ""
 		}
-		receipt, err := r.mutate(ctx, bot, Mutation{Command: command, Turn: &t, Receipt: pa.Receipt{State: effect, ResourceID: t.ID},
+		receipt, err := r.mutate(ctx, bot, Mutation{Command: result.command, Turn: &t, Receipt: pa.Receipt{State: result.effect, ResourceID: t.ID},
 			Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}})
+		if err == nil {
+			a.steeringSettlement = nil
+			return receipt, nil
+		}
 		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
 			return receipt, err
 		}
+	}
+}
+
+func (r *Engine) waitForSteeringRetry(ctx context.Context) {
+	delay := r.o.Limits.CleanupRetryDelay
+	if delay <= 0 {
+		delay = time.Duration(capacity.MaximumBotCleanupFirstRetryMilliseconds) * time.Millisecond
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
 	}
 }
 
@@ -377,36 +450,6 @@ func (r *Engine) acceptSendNowLocked(ctx context.Context, a *runtimeActor, comma
 		receipt, err := r.mutate(ctx, bot, Mutation{Command: command, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: turnID}})
 		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
 			return receipt, err
-		}
-	}
-}
-
-// unsteerLocked clears the durable steer intent of a message the agent never
-// saw, so the worker starts it in its turn. No receipt is kept under the
-// person's command: the press can be sent again. The caller holds a.mu.
-func (r *Engine) unsteerLocked(ctx context.Context, a *runtimeActor, command pa.Command, attempt, turnID string, reason pa.SteerFallback) error {
-	refused := r.command(a.key, pa.SendNowOperation, "runtime-steer-refused", command)
-	refused.IdempotencyKey += "-" + refused.ContentHash + "-" + attempt
-	for {
-		bot, err := r.o.Repository.Bot(ctx, a.key)
-		if err != nil {
-			return err
-		}
-		t, err := r.o.Repository.Turn(ctx, a.key, turnID)
-		if err != nil {
-			return err
-		}
-		if t.State != pa.TurnQueued || !t.Steering {
-			return nil
-		}
-		t.Steering = false
-		if reason != "" {
-			t.SteerFallback = reason
-		}
-		_, err = r.mutate(ctx, bot, Mutation{Command: refused, Turn: &t, Receipt: pa.Receipt{State: pa.EffectFailed, ResourceID: t.ID},
-			Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}})
-		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
-			return err
 		}
 	}
 }

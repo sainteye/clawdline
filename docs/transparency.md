@@ -315,26 +315,21 @@ launch context explanations were reviewed against the same launch-store and
 managed-hook calls; their source link follows the moved startup location.
 
 The Bot follow-up card covers the reply input setting introduced at API 121.
-New Bots start with steering enabled and earlier Bots read as queued. The
-source saves each follow-up before requesting an injection into the current
-turn. The request carries the person's content, with picture blocks first and
-verified paths for attached files. The English and Taiwan Traditional Chinese
-cards describe queue fallback, permission checks, and the distinction between
-a confirmed injection and an unconfirmed delivery. An isolated browser and
-scripted ACP peer verify the transport and the persisted chat label.
-
-A Bot without a saved reply input now steers; only an explicit
-queue choice queues, and the stored value stays absent rather than being
-rewritten. Pictures steer only into the adapter builds listed in
-`VerifiedImageSteering` (claude-agent-acp 0.106.0 and codex-acp 2.6.0) when
-their initialize also declares steering and image input. A follow-up that
-falls back can record `steer_fallback` while queued: `agent_unsupported`,
-`images_unsupported`, `permission_pending`, `turn_ended`, `scope`,
-`steer_busy` or `not_sent`. A queued message can offer Send now during a
-reply even without a recorded reason. After durable admission, automatic
-steering uses its own bounded context so a disconnected caller cannot
-interrupt confirmation. The English and Taiwan Traditional Chinese card
-text names the default and the queue behavior.
+New and existing Bots without a saved choice steer during a reply, and reading
+that default leaves the stored value absent. Choosing Queue turns off automatic
+steering. The source saves the full message before trying to steer and includes
+verified file paths. Pictures steer only when the adapter declares both steering
+and image input and its build is in `VerifiedImageSteering` (claude-agent-acp
+0.106.0 and codex-acp 2.6.0). Charter changes and fixes get a full turn so the Bot
+receives the charter, workflow or report context after the usual scope checks.
+A queued follow-up can record `steer_fallback` as `agent_unsupported`,
+`images_unsupported`, `permission_pending`, `turn_ended`, `scope`, `steer_busy`
+or `not_sent`. Send now can appear during a reply even without a recorded
+reason. An explicit steering refusal hides it for that reply. Automatic
+steering uses a bounded context after saving the message. If saving a known
+native result fails, the worker retries that storage write using the original
+command. The English and Taiwan Traditional Chinese cards describe the default,
+queue fallback and the difference between confirmed and unconfirmed delivery.
 
 ## Updating an instruction or entry
 

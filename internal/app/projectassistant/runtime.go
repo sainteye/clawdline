@@ -122,9 +122,10 @@ type runtimeActor struct {
 	stopped            atomic.Bool
 	// steering holds queued turns handed to the agent by Send now until it
 	// answers; the worker does not start one meanwhile (actor.mu).
-	steering         map[string]bool
-	steeredTurnID    string
-	handoffAuthority handoffInputAuthority
+	steering           map[string]bool
+	steeringSettlement *steeringSettlement // actor.mu; confirmed answer awaiting storage
+	steeredTurnID      string
+	handoffAuthority   handoffInputAuthority
 
 	maintenance bool // immutable: owns the actor without a chat turn
 }
@@ -475,6 +476,7 @@ func (r *Engine) work(a *runtimeActor) {
 		a.mu.Lock()
 		if a.lifetime.Err() != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), r.o.Limits.CleanupTimeout)
+			_, _ = r.settleSteeringLocked(ctx, a)
 			err := r.stopPendingLocked(ctx, a)
 			cancel()
 			if err != nil {
@@ -484,58 +486,25 @@ func (r *Engine) work(a *runtimeActor) {
 			a.mu.Unlock()
 			return
 		}
-		if err := r.promoteExchangeReply(a.lifetime, a.key); err != nil {
-			a.working = false
-			a.mu.Unlock()
-			return
-		}
-		pending, err := r.o.Repository.PendingTurns(context.Background(), a.key)
-		if err != nil || len(pending) == 0 {
-			a.working = false
-			a.mu.Unlock()
-			return
-		}
-		var turn *pa.Turn
-		blocked := false
-		for i := range pending {
-			t := pending[i]
-			if t.State == pa.TurnUnknown || t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission || t.Steering || a.steering[t.ID] {
-				blocked = true
-				break
-			}
-			if turn == nil && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
-				turn = &t
-			}
-		}
-		if blocked && a.lifetime.Err() == nil {
-			resume, settled, e := r.restartQueueHead(a.lifetime, a.key, pending)
-			if e == nil && settled {
+		if a.steeringSettlement != nil {
+			ctx, cancel := context.WithTimeout(a.lifetime, r.o.Limits.CleanupTimeout)
+			_, err := r.settleSteeringLocked(ctx, a)
+			cancel()
+			if err != nil {
 				a.mu.Unlock()
+				r.waitForSteeringRetry(a.lifetime)
 				continue
 			}
-			if e == nil && resume != nil {
-				turn, blocked = resume, false
-			}
 		}
-		if blocked || turn == nil || turn.QueueEditID != "" {
+		turn, changed := r.nextQueuedTurnLocked(a)
+		if changed {
+			a.mu.Unlock()
+			continue
+		}
+		if turn == nil {
 			a.working = false
 			a.mu.Unlock()
 			return
-		}
-		if turn.RoutineRunID != "" {
-			x, e := r.o.Repository.Export(context.Background(), a.key)
-			if e != nil {
-				a.working = false
-				a.mu.Unlock()
-				return
-			}
-			for _, run := range x.RoutineRuns {
-				if run.ID == turn.RoutineRunID && run.NotBefore.After(r.o.Clock()) {
-					a.working = false
-					a.mu.Unlock()
-					return
-				}
-			}
 		}
 		ctx, cancel := context.WithCancel(a.lifetime)
 		a.cancel = cancel
@@ -543,7 +512,8 @@ func (r *Engine) work(a *runtimeActor) {
 		a.pendingPermissions = 0
 		a.stopped.Store(false)
 		a.mu.Unlock()
-		if err = ctx.Err(); err == nil {
+		err := ctx.Err()
+		if err == nil {
 			r.mu.Lock()
 			a.processOwned = true
 			r.mu.Unlock()
@@ -622,6 +592,53 @@ func (r *Engine) work(a *runtimeActor) {
 		}
 		a.mu.Unlock()
 	}
+}
+
+// nextQueuedTurnLocked selects runnable work. changed asks the worker to
+// release the lock and read again after settling an interrupted turn.
+func (r *Engine) nextQueuedTurnLocked(a *runtimeActor) (turn *pa.Turn, changed bool) {
+	if err := r.promoteExchangeReply(a.lifetime, a.key); err != nil {
+		return nil, false
+	}
+	pending, err := r.o.Repository.PendingTurns(context.Background(), a.key)
+	if err != nil || len(pending) == 0 {
+		return nil, false
+	}
+	blocked := false
+	for i := range pending {
+		t := pending[i]
+		if t.State == pa.TurnUnknown || t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission || t.Steering || a.steering[t.ID] {
+			blocked = true
+			break
+		}
+		if turn == nil && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
+			turn = &t
+		}
+	}
+	if blocked && a.lifetime.Err() == nil {
+		resume, settled, err := r.restartQueueHead(a.lifetime, a.key, pending)
+		if err == nil && settled {
+			return nil, true
+		}
+		if err == nil && resume != nil {
+			turn, blocked = resume, false
+		}
+	}
+	if blocked || turn == nil || turn.QueueEditID != "" {
+		return nil, false
+	}
+	if turn.RoutineRunID != "" {
+		x, err := r.o.Repository.Export(context.Background(), a.key)
+		if err != nil {
+			return nil, false
+		}
+		for _, run := range x.RoutineRuns {
+			if run.ID == turn.RoutineRunID && run.NotBefore.After(r.o.Clock()) {
+				return nil, false
+			}
+		}
+	}
+	return turn, false
 }
 
 func (r *Engine) turnPromptContext(lifetime context.Context, turn pa.Turn) (context.Context, context.CancelFunc, error) {
@@ -1377,6 +1394,7 @@ func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, e
 	if q.TurnID != "" && c.ActiveTurnID != q.TurnID {
 		return r.unqueueLocked(ctx, a, bot, q)
 	}
+	_, _ = r.settleSteeringLocked(ctx, a)
 	a.stopped.Store(true)
 	if a.cancel != nil {
 		a.cancel()
