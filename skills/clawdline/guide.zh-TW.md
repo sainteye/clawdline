@@ -1129,13 +1129,12 @@ canceled、連不到）· `3` 被拒絕（dispatch_refused 與它的 code、網�
 附上最後看到的狀態。`--no-wait` 在 `202` 之後印出 delivery id 就返回。回報時照實寫 exit code 與最後一行：
 `2` 代表什麼都沒跑，不是失敗。
 
-排程啟動的 task 若是替某件「等待驗收」的事讀資料（側欄的「驗收」，見 docs/verifications.md），用它自己的
-task secret 把讀數寫成那筆紀錄上的一則紀錄——不用 orchestrator token，它本來就不該拿著：
+排程啟動的任務若是替某件等待驗收的事讀資料（側欄的「驗收」，見 docs/verifications.md），
+請透過本機任務 CLI 提交讀數。CLI 會用該任務目錄內的憑證完成認證。
 
 ```sh
-curl --fail-with-body -sS -X POST "http://127.0.0.1:$PORT/v1/orchestrator/tasks/$TASK_ID/verification-note" \
-  -H "X-Clawdline-Task-Secret: $TASK_SECRET" -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: readout-$TASK_ID" -d '{"verification":"<record id>","text":"<readout>"}'
+clawdline task verification-note --port "$PORT" --key "readout-$TASK_ID" \
+  --verification "<record id>" --text "<readout>" "<task dir from CHILD.md>"
 ```
 
 只寫得進 `schedule_id` 正是啟動這個 task 的排程的那筆紀錄（否則回 `schedule_mismatch`），署名為

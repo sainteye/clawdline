@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -259,8 +258,8 @@ func TestAScheduledRunAndADispatchedTaskRefuseEachOther(t *testing.T) {
 	}
 }
 
-// ② A run is a task with its own secret, briefing and clock: the secret it
-// was typed is the one its record authenticates, and no other; CHILD.md is in
+// ② A run is a task with its own credential, briefing and clock: its local
+// credential authenticates its record, and no other; CHILD.md is in
 // its directory and says who started it; its timeout is its template's. The
 // old path gave it none of the three.
 func TestAScheduledRunHasItsOwnSecretBriefingAndClock(t *testing.T) {
@@ -283,12 +282,12 @@ func TestAScheduledRunHasItsOwnSecretBriefingAndClock(t *testing.T) {
 	}
 
 	line := f.term.lineFor(record.ChildTerminalID)
-	secret := regexp.MustCompile(`TASK_SECRET=([0-9a-f]{64})$`).FindStringSubmatch(line)
-	if secret == nil {
-		t.Fatalf("the child was typed no secret: %q", line)
+	_, secret, err := taskdir.LoadCredential(f.b.Tasks.Path(taskID))
+	if err != nil || secret == "" || !strings.Contains(line, taskID) || strings.Contains(line, secret) {
+		t.Fatal("the dispatch did not keep the credential separate from the first input")
 	}
-	if _, _, err := f.b.Authenticate(ctx, taskID, secret[1]); err != nil {
-		t.Fatalf("the typed secret does not authenticate its own task: %v", err)
+	if _, _, err := f.b.Authenticate(ctx, taskID, secret); err != nil {
+		t.Fatalf("the local credential does not authenticate its own task: %v", err)
 	}
 	if _, _, err := f.b.Authenticate(ctx, taskID, strings.Repeat("0", 64)); err == nil {
 		t.Fatal("any secret authenticates the run") // the control: the check can say no
@@ -302,7 +301,7 @@ func TestAScheduledRunHasItsOwnSecretBriefingAndClock(t *testing.T) {
 		!strings.Contains(string(brief), "expects this to take about 7 minutes") {
 		t.Fatalf("CHILD.md does not brief a scheduled run:\n%s", brief)
 	}
-	if strings.Contains(string(brief), secret[1]) {
+	if strings.Contains(string(brief), secret) {
 		t.Fatal("the secret was written into CHILD.md")
 	}
 }

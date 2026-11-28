@@ -101,6 +101,9 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 			project := t.TempDir()
 			r := Record{Protocol: Protocol, ID: "7ab00040-0000-4000-8000-000000000040", Assistant: "claude",
 				Title: "Bot work", PermissionMode: "auto", Worktree: &Worktree{Path: project}}
+			if err := os.MkdirAll(b.Tasks.Path(r.ID), 0o700); err != nil {
+				t.Fatal(err)
+			}
 			if got := b.spawn(ctx, r, project, "s", func() {}); got.State == StateSpawnFailed {
 				t.Fatalf("the tab did not open: %s", got.SpawnError)
 			}
@@ -109,12 +112,12 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 				t.Fatalf("launch lost its mode or combined settings: %s", line)
 			}
 			if c.redirect || c.external {
-				if strings.Contains(line, "additionalDirectories") || !strings.Contains(line, "--add-dir "+projects.ShellQuoted(b.Tasks.Dir)) {
+				if strings.Contains(line, "additionalDirectories") || !strings.Contains(line, "--add-dir "+projects.ShellQuoted(b.Tasks.Path(r.ID))) {
 					t.Fatalf("the directory must go through Claude Code's own trust dialog: %s", line)
 				}
 				return
 			}
-			real, err := filepath.EvalSymlinks(b.Tasks.Dir)
+			real, err := filepath.EvalSymlinks(b.Tasks.Path(r.ID))
 			if err != nil {
 				t.Fatal(err)
 			}

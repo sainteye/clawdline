@@ -3,7 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
-
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -43,10 +43,9 @@ import (
 //     answered by leaving, or closed it: spawn_failed, saying so;
 //   - still the dialog: nothing. The task's own timeout ends the wait.
 //
-// The secret stays in this process's memory for the wait, as it does for the
-// ninety seconds of an ordinary briefing, and never at rest. A daemon that
-// restarts during the wait has lost it, and the task ends as unbriefed: it
-// cannot be briefed by anybody, and respawning it is the way on.
+// The task and its local credential survive a restart during the wait.
+// Once the composer is ready, the broker consumes the waiting state before
+// sending. It restores that state only after a confirmed unsent attempt.
 
 // errShowingDialog is composerReady finding a dialog where the composer
 // should be.
@@ -64,28 +63,8 @@ func (awaitingDialog) Error() string {
 	return "the child is showing a dialog, left in its tab for a person to answer"
 }
 
-// heldSecret is the plaintext secret this process still holds for id.
-func (b *Broker) heldSecret(id string) (string, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	s, ok := b.secrets[id]
-	return s, ok
-}
-
-// takeSecret is heldSecret that also lets it go, so one secret is typed at
-// most once however many beats see the composer.
-func (b *Broker) takeSecret(id string) (string, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	s, ok := b.secrets[id]
-	delete(b.secrets, id)
-	return s, ok
-}
-
 const (
-	dialogLostVerdict = "The child's first screen was a dialog, and this daemon restarted while it waited for a " +
-		"person to answer it. The secret the briefing carries is never kept at rest, so nothing can brief " +
-		"this child now. Dispatch it again."
+	dialogLostVerdict = "The child is waiting at its first dialog and its local task credential is unavailable. Dispatch it again."
 	dialogLeftVerdict = "The child's first screen was a dialog, and it was answered by leaving: the assistant " +
 		"is no longer running in the tab, so the briefing was never typed."
 	dialogClosedVerdict = "The child's first screen was a dialog, and its tab was closed before anybody " +
@@ -95,9 +74,6 @@ const (
 // tendDialog is the beat's look at a child left at a dialog. It answers true
 // when the task became terminal.
 func (b *Broker) tendDialog(ctx context.Context, rd reading, r Record, p *Pulse) bool {
-	if _, held := b.heldSecret(r.ID); !held {
-		return b.endDialog(ctx, r, dialogLostVerdict, true, p)
-	}
 	s, present := rd.session(r.ChildTerminalID)
 	switch {
 	case !present && rd.sourceComplete(r.ChildBackend):
@@ -111,24 +87,42 @@ func (b *Broker) tendDialog(ctx context.Context, rd reading, r Record, p *Pulse)
 	if ready, _ := b.composerReady(ctx, r.ChildTerminalID, r.Assistant); !ready {
 		return false
 	}
-	secret, held := b.takeSecret(r.ID)
-	if !held {
+	current, hash, err := b.Record(ctx, r.ID)
+	if err != nil || !current.leftAtDialog() || current.ChildTerminalID != r.ChildTerminalID {
 		return false
 	}
-	err := b.typeLine(ctx, r.ChildTerminalID, FirstLine(r, secret, b.Language))
-	if err != nil && nothingTyped(err) {
-		// Nothing left this process: the next beat tries again.
-		b.rememberSecret(r.ID, secret)
-		return false
+	if !strings.HasPrefix(hash, localCredentialPrefix) || b.checkLocalCredential(r.ID, hash) != nil {
+		return b.endDialog(ctx, current, dialogLostVerdict, true, p)
 	}
-	// Typed, or possibly typed: either way never again, and the task is an
-	// ordinary briefed child from here — a failure that may have landed is
-	// left to the receipt and the stall watch, as brief leaves it.
-	_, _ = b.mutate(ctx, r.ID, "task.briefed_after_dialog", func(t *Record) error {
-		if t.State != StateSpawning || t.AwaitingDialogSince.IsZero() {
+	claimed := false
+	_, err = b.mutate(ctx, r.ID, "task.dialog_send_intent", func(t *Record) error {
+		if !t.leftAtDialog() || !t.AwaitingDialogSince.Equal(current.AwaitingDialogSince) || t.ChildTerminalID != r.ChildTerminalID {
 			return errUnchanged
 		}
 		t.AwaitingDialogSince = time.Time{}
+		claimed = true
+		return nil
+	})
+	if err != nil || !claimed {
+		return false
+	}
+	err = b.typeLine(ctx, r.ChildTerminalID, FirstLine(r, b.Language))
+	ctx, cancel := recordContext(ctx)
+	defer cancel()
+	if err != nil && nothingTyped(err) {
+		_, _ = b.mutate(ctx, r.ID, "task.dialog_send_unsent", func(t *Record) error {
+			if t.State != StateSpawning || t.ChildTerminalID != r.ChildTerminalID {
+				return errUnchanged
+			}
+			t.AwaitingDialogSince = current.AwaitingDialogSince
+			return nil
+		})
+		return false
+	}
+	_, _ = b.mutate(ctx, r.ID, "task.briefed_after_dialog", func(t *Record) error {
+		if t.State.Terminal() || t.ChildTerminalID != r.ChildTerminalID {
+			return errUnchanged
+		}
 		t.Briefing = briefingStages(err, b.now())
 		if err != nil {
 			t.SpawnError = spawnErrorOf(err)

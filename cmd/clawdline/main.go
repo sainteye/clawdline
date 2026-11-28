@@ -743,7 +743,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_project_unify_apply_check_dir_one", "  project unify [--apply|--check] [dir]   one rules file and one skills directory for Claude and Codex; --check exits 0 unified, 1 drifting, 3 unknown"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_memory_shared_project", "  memory <list|show|add|update|forget|import>   the Project's shared memory, one store for Claude and Codex"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_charter_workflow", "  charter workflow <show|set>   the Project's team workflow; set it only when the person asked"))
-	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_task_accept_port_n_task_dir", "  task accept [--port n] <task dir>   a child signing for its briefing; secret from CLAWDLINE_TASK_SECRET or stdin"))
+	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_task_accept_port_n_task_dir", "  task accept [--port n] <task dir>   a child signing for its briefing using the local task credential"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_task_finish_port_n_task_dir", "  task finish [--port n] <task dir>   a child's result, validated and put in place; no node needed"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_task_show_json_task_id_one", "  task show [--json] <task id>        one child task, compactly: state, summary, leftovers, landing; reading a finished one closes its notice"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_task_wait_task_id_timeout_9m", "  task wait <task id>… [--timeout 9m] [--any]   wait for children to finish, show each and close its notice; exit 0 ok, 1 failed, 3 timed out, 4 unreadable"))

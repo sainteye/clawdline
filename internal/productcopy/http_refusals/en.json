@@ -1244,6 +1244,7 @@
   "http.ea72c00b8b63958c": "Session bindings are read with GET.",
   "http.ea918c7c6a3b76f7": "Choose complete, cancel or reopen for this subtask.",
   "http.ea9b190a1bfeaa45": "Skill content needs a write-capable paired device.",
+  "http.eaa1b94b5cd6ef14": "The local task credential is unavailable. Check the original task directory on the dispatching machine. If the credential is missing, changed, or revoked, dispatch a new task.",
   "http.eabe373fcc257d02": "The Agent may set only blocked or waiting_user.",
   "http.ead7476c20e496d0": "This machine could not answer that.",
   "http.eafcb2e58cdbbf59": "A repository document reference must stay inside the Project.",

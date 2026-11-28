@@ -128,7 +128,7 @@ func TestImageReviewDoesNotChangeTheExistingChildBrief(t *testing.T) {
 	b := launchBytesBroker(t, "en")
 	r := launchBytesRecord()
 	sum := sha256.Sum256([]byte(b.ChildBrief(r, "/Users/someone/.config/clawdline-next/worktrees/clawdline-0000000a/"+r.ID)))
-	if got := hex.EncodeToString(sum[:]); got != "a356c67131488d323ec066605e8f4e81ec903f6246fd8ed4d0877faeee39cf37" {
+	if got := hex.EncodeToString(sum[:]); got != "7ca0f13346cfc5f0700016fbf44a5e62d4b2e7aca9be5cd2fe740f3201e46117" {
 		t.Fatalf("reviewed ordinary CHILD.md changed: %s", got)
 	}
 }

@@ -73,6 +73,9 @@ func taskCommand(args []string) {
 		case "gate-result":
 			gateResultCommand(args[1:])
 			return
+		case "progress", "notify", "verification-note":
+			childTaskCommand(args[0], args[1:])
+			return
 		}
 	}
 	if len(args) == 0 || args[0] != "finish" {
@@ -107,7 +110,7 @@ func taskCommand(args []string) {
 
 func taskUsage() {
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.accept", "usage: clawdline task accept [--port n] <task dir>"))
-	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.accept_explain_prefix", "  signs for a child's briefing, with the secret from ")+orchestrator.AcceptSecretEnv+cliCopy("task", "usage.accept_explain_suffix", " or stdin"))
+	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.accept_explain", "  signs for a child's briefing using its local task credential"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.finish", "       clawdline task finish [--port n] [--no-collect] <task dir>"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.finish_explain", "  validates <task dir>/result.json.tmp and publishes it as result.json, then asks the broker to collect it"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.show", "       clawdline task show [--port n] [--json] <task id>"))
@@ -128,9 +131,12 @@ func taskUsage() {
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.land_flags", "                           [--target b] [--commit c] [--carrier-task id] [--note t]"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.land_explain", "  records a child's landing by hand, with the orchestrator token; a merge into its target records itself"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.gate_evidence", "       clawdline task gate-evidence --artifact id --media-type type [--port n] <task dir> <file>"))
-	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.gate_evidence_prefix", "  streams one bounded verification artifact with the secret from ")+orchestrator.AcceptSecretEnv)
+	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.gate_evidence_explain", "  streams one bounded verification artifact using the local task credential"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.gate_result", "       clawdline task gate-result [--port n] <task dir> <json file>"))
-	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.gate_result_prefix", "  submits the closed verification verdict with the secret from ")+orchestrator.AcceptSecretEnv)
+	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.gate_result_explain", "  submits the closed verification verdict using the local task credential"))
+	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.progress", "       clawdline task progress [--port n] --note text <task dir>"))
+	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.notify", "       clawdline task notify [--port n] --title title --body text <task dir>"))
+	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.verification_note", "       clawdline task verification-note [--port n] [--key key] --verification id --text text <task dir>"))
 	os.Exit(2)
 }
 
@@ -143,23 +149,19 @@ func gateEvidenceCommand(args []string) {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 2 || strings.TrimSpace(*artifact) == "" || strings.TrimSpace(*mediaType) == "" {
 		taskUsage()
 	}
-	secret, err := acceptSecret(os.Getenv, nil)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "clawdline task gate-evidence:", err)
-		os.Exit(2)
-	}
 	if *port == 0 {
+		var err error
 		if *port, err = daemonPort(); err != nil {
 			fail(err)
 		}
 	}
-	os.Exit(submitGateEvidence(os.Stdout, os.Stderr, fs.Arg(0), fs.Arg(1), *artifact, *mediaType, secret, *port, http.DefaultClient))
+	os.Exit(submitGateEvidence(os.Stdout, os.Stderr, fs.Arg(0), fs.Arg(1), *artifact, *mediaType, *port, http.DefaultClient))
 }
 
-func submitGateEvidence(stdout, stderr io.Writer, dir, path, artifact, mediaType, secret string, port int, client *http.Client) int {
-	id, err := taskIDIn(dir)
+func submitGateEvidence(stdout, stderr io.Writer, dir, path, artifact, mediaType string, port int, client *http.Client) int {
+	id, secret, err := taskCredential(dir, legacyTaskCredential)
 	if err != nil {
-		fmt.Fprintln(stderr, "clawdline task gate-evidence:", err)
+		printTaskCredentialError(stderr, "gate-evidence", err)
 		return 1
 	}
 	source, err := os.Open(path)
@@ -198,12 +200,7 @@ func submitGateEvidence(stdout, stderr io.Writer, dir, path, artifact, mediaType
 	req.Header.Set("X-Clawdline-Byte-Count", strconv.FormatInt(byteCount, 10))
 	req.Header.Set("Content-Type", mediaType)
 	req.ContentLength = byteCount
-	if client == nil {
-		client = http.DefaultClient
-	}
-	short := *client
-	short.Timeout = brokerTimeout
-	res, err := short.Do(req)
+	res, err := taskHTTPClient(client, brokerTimeout).Do(req)
 	if err != nil {
 		fmt.Fprintf(stderr, cliCopy("task", "gate_evidence.no_durable_ack", "clawdline task gate-evidence: the broker did not acknowledge durable evidence (%v). Nothing local counts as gate evidence; restore loopback and rerun this same command.\n"), err)
 		return 1
@@ -211,7 +208,7 @@ func submitGateEvidence(stdout, stderr io.Writer, dir, path, artifact, mediaType
 	defer res.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(res.Body, collectAnswerLimit))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		fmt.Fprintf(stderr, cliCopy("task", "gate_evidence.refused", "clawdline task gate-evidence: refused, %s: %s\n"), res.Status, humanHTTPAnswer(answer))
+		fmt.Fprintf(stderr, cliCopy("task", "gate_evidence.refused", "clawdline task gate-evidence: refused, %s: %s\n"), res.Status, taskHTTPAnswer(answer, secret))
 		return 1
 	}
 	var receipt contract.WorkGateEvidenceReceipt
@@ -231,23 +228,19 @@ func gateResultCommand(args []string) {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 2 {
 		taskUsage()
 	}
-	secret, err := acceptSecret(os.Getenv, nil)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "clawdline task gate-result:", err)
-		os.Exit(2)
-	}
 	if *port == 0 {
+		var err error
 		if *port, err = daemonPort(); err != nil {
 			fail(err)
 		}
 	}
-	os.Exit(submitGateResult(os.Stdout, os.Stderr, fs.Arg(0), fs.Arg(1), secret, *port, http.DefaultClient))
+	os.Exit(submitGateResult(os.Stdout, os.Stderr, fs.Arg(0), fs.Arg(1), *port, http.DefaultClient))
 }
 
-func submitGateResult(stdout, stderr io.Writer, dir, path, secret string, port int, client *http.Client) int {
-	id, err := taskIDIn(dir)
+func submitGateResult(stdout, stderr io.Writer, dir, path string, port int, client *http.Client) int {
+	id, secret, err := taskCredential(dir, legacyTaskCredential)
 	if err != nil {
-		fmt.Fprintln(stderr, "clawdline task gate-result:", err)
+		printTaskCredentialError(stderr, "gate-result", err)
 		return 1
 	}
 	body, err := os.ReadFile(path)
@@ -276,12 +269,7 @@ func submitGateResult(stdout, stderr io.Writer, dir, path, secret string, port i
 	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
 	req.Header.Set("Idempotency-Key", key)
 	req.Header.Set("Content-Type", "application/json")
-	if client == nil {
-		client = http.DefaultClient
-	}
-	short := *client
-	short.Timeout = brokerTimeout
-	res, err := short.Do(req)
+	res, err := taskHTTPClient(client, brokerTimeout).Do(req)
 	if err != nil {
 		fmt.Fprintf(stderr, cliCopy("task", "gate_result.no_durable_ack", "clawdline task gate-result: the broker did not acknowledge a durable verdict (%v). A result file in the checker task directory cannot finish this gate; restore loopback and rerun this same command.\n"), err)
 		return 1
@@ -289,7 +277,7 @@ func submitGateResult(stdout, stderr io.Writer, dir, path, secret string, port i
 	defer res.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(res.Body, collectAnswerLimit))
 	if res.StatusCode != http.StatusAccepted {
-		fmt.Fprintf(stderr, cliCopy("task", "gate_result.refused", "clawdline task gate-result: refused, %s: %s\n"), res.Status, humanHTTPAnswer(answer))
+		fmt.Fprintf(stderr, cliCopy("task", "gate_result.refused", "clawdline task gate-result: refused, %s: %s\n"), res.Status, taskHTTPAnswer(answer, secret))
 		return 1
 	}
 	var receipt contract.WorkGateResultReceipt
@@ -461,6 +449,9 @@ func finishTask(stdout, stderr io.Writer, dir string, port int, collect bool, cl
 	done, err := taskdir.Finish(dir)
 	var invalid taskdir.InvalidResult
 	switch {
+	case errors.Is(err, taskdir.ErrCredentialUnavailable):
+		printTaskCredentialError(stderr, "finish", err)
+		return 1
 	case errors.As(err, &invalid):
 		// The old validator's line, word for word: a child that learned to
 		// read it keeps reading it. Every further violation follows on its
@@ -499,12 +490,7 @@ func askCollect(stdout, stderr io.Writer, done taskdir.Finished, port int, clien
 		return 1
 	}
 	req.Header.Set(orchestrator.HeaderTaskSecret, done.Secret)
-	if client == nil {
-		client = http.DefaultClient
-	}
-	short := *client
-	short.Timeout = 10 * time.Second
-	res, err := short.Do(req)
+	res, err := taskHTTPClient(client, 10*time.Second).Do(req)
 	if err != nil {
 		// No loopback in this sandbox, or no daemon on that port: the file is
 		// the report, and it is in place.
@@ -517,6 +503,7 @@ func askCollect(stdout, stderr io.Writer, done taskdir.Finished, port int, clien
 	code, message := "", ""
 	if refusal, ok := parseCLIHTTPRefusal(body); ok {
 		code, message = refusal.Code, refusal.humanDetail(currentCLILanguage())
+		message = strings.ReplaceAll(message, done.Secret, "[redacted]")
 	}
 	switch {
 	case res.StatusCode == http.StatusOK:
@@ -525,6 +512,9 @@ func askCollect(stdout, stderr io.Writer, done taskdir.Finished, port int, clien
 	case code == "already_done":
 		fmt.Fprintln(stdout, cliCopy("task", "finish.already_collected", "The broker had already collected it."))
 		return 0
+	case code == taskdir.ErrCredentialUnavailable.Error():
+		printTaskCredentialError(stderr, "finish", taskdir.ErrCredentialUnavailable)
+		return 1
 	case code == "result_rejected" || code == "result_unreadable" || code == "forbidden":
 		// Published, and refused: the broker will never settle on this file,
 		// and finish does not replace a result.json. Say how to get out.
@@ -550,9 +540,8 @@ func askCollect(stdout, stderr io.Writer, done taskdir.Finished, port int, clien
 // one thing. This is that thing as one line, and it does what `task finish`
 // does when the broker cannot be reached: leaves the file the broker collects.
 //
-// The secret is read from CLAWDLINE_TASK_SECRET, else from stdin, and never
-// from argv, where `ps` shows it to anybody on the machine. It is never
-// printed.
+// The CLI reads the local credential. Legacy tasks still accept their
+// credential through the environment or standard input.
 //
 // Exit status: 0 when the broker has the receipt or the receipt file is in
 // place; 1 when the broker refused it, or nothing could be written; 2 for a
@@ -567,18 +556,15 @@ func acceptCommand(args []string) {
 	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice == 0 {
 		stdin = os.Stdin
 	}
-	secret, err := acceptSecret(os.Getenv, stdin)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "clawdline task accept:", err)
-		os.Exit(2)
-	}
 	if port == 0 {
 		if port, err = daemonPort(); err != nil {
 			fmt.Fprintln(os.Stderr, "clawdline:", err)
 			os.Exit(2)
 		}
 	}
-	os.Exit(acceptTask(os.Stdout, os.Stderr, dir, port, secret, http.DefaultClient))
+	os.Exit(acceptTask(os.Stdout, os.Stderr, dir, port, func() (string, error) {
+		return acceptSecret(os.Getenv, stdin)
+	}, http.DefaultClient))
 }
 
 // acceptArgs is the task directory and the port. Anything else on the
@@ -600,13 +586,12 @@ func acceptArgs(args []string) (string, int, error) {
 		return "", 0, err
 	}
 	if fs.NArg() != 0 {
-		return "", 0, errors.New(cliCopy("task", "accept.one_directory_prefix", "it takes one task directory and nothing else; the secret is never taken on the ") +
-			cliCopy("task", "accept.one_directory_suffix", "command line — set ") + orchestrator.AcceptSecretEnv + cliCopy("task", "accept.secret_or_stdin", " or pipe it on stdin"))
+		return "", 0, errors.New(cliCopy("task", "accept.one_directory", "provide one task directory"))
 	}
 	return dir, *port, nil
 }
 
-// acceptSecret is the task secret, from the environment or else stdin.
+// acceptSecret reads the credential of a legacy task.
 func acceptSecret(getenv func(string) string, stdin io.Reader) (string, error) {
 	secret := strings.TrimSpace(getenv(orchestrator.AcceptSecretEnv))
 	if secret == "" && stdin != nil {
@@ -620,8 +605,7 @@ func acceptSecret(getenv func(string) string, stdin io.Reader) (string, error) {
 		return "", errors.New(cliCopy("task", "accept.no_secret_prefix", "no task secret: set ") + orchestrator.AcceptSecretEnv + cliCopy("task", "accept.secret_or_stdin", " or pipe it on stdin"))
 	}
 	if !isTaskSecret(secret) {
-		return "", errors.New(cliCopy("task", "accept.secret_format_prefix", "the task secret must be 64 lowercase hexadecimal characters — the TASK_SECRET ") +
-			cliCopy("task", "accept.secret_format_suffix", "value from your first message"))
+		return "", errors.New(cliCopy("task", "accept.legacy_secret_format", "the legacy task secret must be 64 lowercase hexadecimal characters"))
 	}
 	return secret, nil
 }
@@ -639,13 +623,13 @@ func isTaskSecret(s string) bool {
 }
 
 // acceptTask is the command, answering its exit status.
-func acceptTask(stdout, stderr io.Writer, dir string, port int, secret string, client *http.Client) int {
+func acceptTask(stdout, stderr io.Writer, dir string, port int, legacy func() (string, error), client *http.Client) int {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	id, err := taskIDIn(dir)
+	id, secret, err := taskCredential(dir, legacy)
 	if err != nil {
-		fmt.Fprintln(stderr, "clawdline task accept:", err)
+		printTaskCredentialError(stderr, "accept", err)
 		return 1
 	}
 	req, err := http.NewRequest(http.MethodPost,
@@ -655,12 +639,7 @@ func acceptTask(stdout, stderr io.Writer, dir string, port int, secret string, c
 		return 1
 	}
 	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
-	if client == nil {
-		client = http.DefaultClient
-	}
-	short := *client
-	short.Timeout = 10 * time.Second
-	res, err := short.Do(req)
+	res, err := taskHTTPClient(client, 10*time.Second).Do(req)
 	why := ""
 	if err != nil {
 		why = err.Error()
@@ -674,7 +653,7 @@ func acceptTask(stdout, stderr io.Writer, dir string, port int, secret string, c
 		case res.StatusCode < 500:
 			code, message := res.Status, ""
 			if refusal, ok := parseCLIHTTPRefusal(body); ok {
-				code, message = refusal.Code, refusal.humanDetail(currentCLILanguage())
+				code, message = refusal.Code, taskHTTPAnswer(body, secret)
 			}
 			fmt.Fprintf(stderr, cliCopy("task", "accept.refused", "clawdline task accept: refused, %d %s: %s\n"), res.StatusCode, code, message)
 			return 1
@@ -684,10 +663,7 @@ func acceptTask(stdout, stderr io.Writer, dir string, port int, secret string, c
 	// No loopback in this sandbox, or a broker that could not answer: the
 	// file is the receipt, and the broker collects it at its next look.
 	path := filepath.Join(dir, "accepted.json")
-	body, _ := json.Marshal(struct {
-		Secret string `json:"task_secret"`
-	}{secret})
-	if err := writePrivate(path, append(body, '\n')); err != nil {
+	if err := taskdir.WriteReceipt(dir, taskdir.Progress{Secret: secret}); err != nil {
 		fmt.Fprintf(stderr, cliCopy("task", "accept.broker_unreachable_receipt_write_failed", "clawdline task accept: the broker at 127.0.0.1:%d could not be reached (%s), "+
 			"and the receipt could not be written: %v\n"), port, why, err)
 		return 1
@@ -697,38 +673,134 @@ func acceptTask(stdout, stderr io.Writer, dir string, port int, secret string, c
 	return 0
 }
 
-// taskIDIn is the task id task.json names.
-func taskIDIn(dir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "task.json"))
-	if err != nil {
-		return "", fmt.Errorf(cliCopy("task", "task_dir.unreadable", "no readable task.json in %s: %w"), dir, err)
+func taskCredential(dir string, legacy func() (string, error)) (id, secret string, err error) {
+	id, secret, err = taskdir.LoadCredential(dir)
+	if err == nil && secret == "" {
+		if legacy == nil {
+			return "", "", taskdir.ErrCredentialUnavailable
+		}
+		secret, err = legacy()
 	}
-	var brief struct {
-		TaskID string `json:"task_id"`
-	}
-	if err := json.Unmarshal(data, &brief); err != nil || brief.TaskID == "" || strings.ContainsAny(brief.TaskID, "/\\ ") {
-		return "", fmt.Errorf(cliCopy("task", "task_dir.invalid_id", "%s names no usable task_id"), filepath.Join(dir, "task.json"))
-	}
-	return brief.TaskID, nil
+	return id, secret, err
 }
 
-// writePrivate writes a file only this user can read, whole or not at all.
-func writePrivate(path string, body []byte) error {
-	tmp := path + ".writing"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+func legacyTaskCredential() (string, error) { return acceptSecret(os.Getenv, nil) }
+
+func taskCredentialHelp() string {
+	return cliCopy("task", "credential.unavailable", "The local task credential is unavailable. Use the original task directory on the dispatching machine. If the credential is missing, changed, or revoked, dispatch a new task.")
+}
+
+func printTaskCredentialError(w io.Writer, verb string, err error) {
+	message := err.Error()
+	if errors.Is(err, taskdir.ErrCredentialUnavailable) {
+		message += ": " + taskCredentialHelp()
+	}
+	fmt.Fprintf(w, "clawdline task %s: %s\n", verb, message)
+}
+
+func taskHTTPAnswer(body []byte, secret string) string {
+	if refusal, ok := parseCLIHTTPRefusal(body); ok && refusal.Code == taskdir.ErrCredentialUnavailable.Error() {
+		return refusal.Code + ": " + taskCredentialHelp()
+	}
+	return strings.ReplaceAll(humanHTTPAnswer(body), secret, "[redacted]")
+}
+
+func taskHTTPClient(client *http.Client, timeout time.Duration) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	short := *client
+	short.Timeout = timeout
+	// The task header is for exactly one local daemon request.
+	short.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &short
+}
+
+func childTaskCommand(verb string, args []string) {
+	fs := flag.NewFlagSet("task "+verb, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	port := fs.Int("port", 0, "")
+	fields := make(map[string]*string)
+	var key *string
+	switch verb {
+	case "progress":
+		fields["note"] = fs.String("note", "", "")
+	case "notify":
+		fields["title"] = fs.String("title", "", "")
+		fields["body"] = fs.String("body", "", "")
+	case "verification-note":
+		fields["verification"] = fs.String("verification", "", "")
+		fields["text"] = fs.String("text", "", "")
+		key = fs.String("key", "", "")
+	}
+	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
+		taskUsage()
+	}
+	body := make(map[string]string, len(fields))
+	for field, value := range fields {
+		if strings.TrimSpace(*value) == "" {
+			taskUsage()
+		}
+		body[field] = *value
+	}
+	if *port == 0 {
+		var err error
+		if *port, err = daemonPort(); err != nil {
+			fail(err)
+		}
+	}
+	idempotency := ""
+	if key != nil {
+		idempotency = *key
+	}
+	os.Exit(postChildTask(os.Stdout, os.Stderr, verb, fs.Arg(0), *port, body, idempotency, http.DefaultClient))
+}
+
+func postChildTask(stdout, stderr io.Writer, verb, dir string, port int, fields map[string]string, key string, client *http.Client) int {
+	id, secret, err := taskCredential(dir, legacyTaskCredential)
 	if err != nil {
-		return err
+		printTaskCredentialError(stderr, verb, err)
+		return 1
 	}
-	if _, err := f.Write(body); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
+	body, _ := json.Marshal(fields)
+	endpoint := "http://127.0.0.1:" + strconv.Itoa(port) + "/v1/orchestrator/tasks/" + id + "/" + verb
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		fmt.Fprintln(stderr, "clawdline task "+verb+":", err)
+		return 1
 	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
+	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
+	req.Header.Set("Content-Type", "application/json")
+	if verb == "verification-note" {
+		if key == "" {
+			sum := sha256.Sum256(body)
+			key = "readout-" + id + "-" + hex.EncodeToString(sum[:16])
+		}
+		req.Header.Set("Idempotency-Key", key)
 	}
-	return os.Rename(tmp, path)
+	res, err := taskHTTPClient(client, 10*time.Second).Do(req)
+	if err == nil {
+		defer res.Body.Close()
+		switch {
+		case res.StatusCode >= 200 && res.StatusCode < 300:
+			fmt.Fprintln(stdout, cliCopy("task", "child.accepted", "The broker accepted the request."))
+			return 0
+		case res.StatusCode < 500 || verb != "progress":
+			answer, _ := io.ReadAll(io.LimitReader(res.Body, collectAnswerLimit))
+			fmt.Fprintf(stderr, cliCopy("task", "child.refused", "clawdline task %s: refused, %d: %s\n"), verb, res.StatusCode, taskHTTPAnswer(answer, secret))
+			return 1
+		}
+	}
+	if verb != "progress" {
+		fmt.Fprintln(stderr, cliCopy("task", "child.unreachable", "Could not reach the local broker."))
+		return 1
+	}
+	if err := taskdir.WriteReceipt(dir, taskdir.Progress{Secret: secret, Note: fields["note"]}); err != nil {
+		fmt.Fprintln(stderr, "clawdline task progress:", err)
+		return 1
+	}
+	fmt.Fprintln(stdout, cliCopy("task", "progress.saved", "Progress saved in the task directory for the broker to collect."))
+	return 0
 }
 
 // `clawdline task show <task id>`: the view of one child a root needs to

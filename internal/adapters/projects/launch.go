@@ -166,8 +166,8 @@ type LaunchRequest struct {
 	// Each is admitted from its own closed language mapper in
 	// claude_language.go.
 	Language string
-	// ClaudeAdditionalDirectory is a daemon-owned directory for file access
-	// in this launch. It is never populated from a client request.
+	// ClaudeAdditionalDirectory is the daemon-owned directory of this task,
+	// for file access in this launch. It is never populated from a client request.
 	ClaudeAdditionalDirectory string
 	// Persona is a built-in persona id (internal/domain/persona), empty for
 	// none. It is a closed list like the model and the language, and a name

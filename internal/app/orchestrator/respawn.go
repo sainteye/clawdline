@@ -93,6 +93,7 @@ func (b *Broker) Respawn(ctx context.Context, id, supplied string) (Respawned, e
 	}
 	fresh := uuidLike()
 	brief["task_id"] = fresh
+	delete(brief, "credential_sha256")
 	if err := b.writeBriefOnce(fresh, brief); err != nil {
 		return Respawned{}, refuse(http.StatusInternalServerError, "internal",
 			"Could not write the respawned task file.")

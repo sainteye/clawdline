@@ -435,7 +435,7 @@ func TestTheBriefingSaysNothingAboutTheTab(t *testing.T) {
 }
 
 // briefResultSample is the result.json sample a CHILD.md shows, with the
-// task secret and finish time filled in.
+// finish time filled in.
 func briefResultSample(t *testing.T, brief string) string {
 	t.Helper()
 	_, rest, ok := strings.Cut(brief, "## Reporting")
@@ -450,28 +450,27 @@ func briefResultSample(t *testing.T, brief string) string {
 	if !ok {
 		t.Fatalf("the JSON sample is not closed:\n%s", rest)
 	}
-	return strings.NewReplacer(
-		"<the TASK_SECRET value from your first message>", strings.Repeat("5e", 32),
-		"<ISO8601 UTC>", "2026-10-02T00:00:00Z",
-	).Replace(sample)
+	return strings.ReplaceAll(sample, "<ISO8601 UTC>", "2026-10-02T00:00:00Z")
 }
 
 // finishBriefSample finishes a task whose task.json is r's and whose
 // result.json.tmp is result, the way `clawdline task finish` does.
 func finishBriefSample(t *testing.T, r Record, result string) error {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), r.ID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	root := taskdir.New(t.TempDir())
+	brief := r.Brief()
+	brief.CredentialSHA256 = HashSecret(w1Secret)
+	dir, err := root.Write(brief, "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	task, _ := json.Marshal(map[string]any{"clawdline_protocol": 1, "task_id": r.ID, "kind": r.Kind, "title": r.Title})
-	if err := os.WriteFile(filepath.Join(dir, "task.json"), task, 0o600); err != nil {
+	if err := root.WriteCredential(r.ID, w1Secret); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "result.json.tmp"), []byte(result), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := taskdir.Finish(dir)
+	_, err = taskdir.Finish(dir)
 	return err
 }
 

@@ -48,6 +48,11 @@ type stallRig struct {
 
 func newStallRig(t *testing.T, id string) *stallRig {
 	t.Helper()
+	return newStallRigWithHash(t, id, HashSecret("s"))
+}
+
+func newStallRigWithHash(t *testing.T, id, hash string) *stallRig {
+	t.Helper()
 	b, ctx := newTestBroker(t)
 	x := &stallRig{t: t, b: b, ctx: ctx, id: id, pane: "%5", keys: &typedKeys{},
 		now: time.Date(2026, 9, 25, 14, 0, 0, 0, time.UTC), screen: stalledScreen}
@@ -55,7 +60,7 @@ func newStallRig(t *testing.T, id string) *stallRig {
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "stalled child", State: StateSpawning,
 		CreatedAt: x.now, Claims: []string{}, TimeoutMinutes: 240, ChildTerminalID: x.pane, ChildBackend: "tmux",
 		SpawnedAt: x.now, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
-	if err := b.save(ctx, r, HashSecret("s"), "task.spawned"); err != nil {
+	if err := b.save(ctx, r, hash, "task.spawned"); err != nil {
 		t.Fatal(err)
 	}
 	return x

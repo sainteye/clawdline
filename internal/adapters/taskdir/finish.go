@@ -2,6 +2,7 @@ package taskdir
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -67,16 +68,28 @@ type Finished struct {
 // Finish validates dir/result.json.tmp against dir/task.json and publishes it
 // as dir/result.json.
 //
-// The order is the old validator's: validate, write the marker that binds the
-// validated bytes, then publish. A process that dies after the marker leaves a
-// result the broker adopts on its own (ReadReady, AdoptReady); one that dies
-// before it leaves nothing but the tmp file, which is not a completion.
+// New tasks sign the draft locally and publish the checked bytes by link.
+// Legacy tasks keep their signed-draft marker and broker adoption protocol.
 func Finish(dir string) (Finished, error) {
 	taskBody, err := readBounded(filepath.Join(dir, "task.json"), resultLimit)
+	if os.IsNotExist(err) {
+		return Finished{}, ErrCredentialUnavailable
+	}
 	if err != nil {
 		return Finished{}, InvalidResult{Reason: unreadable("task.json", err)}
 	}
+	id, local, err := credentialFromBrief(dir, taskBody)
+	if err != nil {
+		return Finished{}, err
+	}
+	out := Finished{TaskID: id, Secret: local, Path: filepath.Join(dir, "result.json")}
 	resultBody, err := readBounded(filepath.Join(dir, "result.json.tmp"), resultLimit)
+	if local != "" && os.IsNotExist(err) {
+		if there, finalErr := readBounded(out.Path, resultLimit); finalErr == nil {
+			resultBody, err = there, nil
+			out.Already = true
+		}
+	}
 	if err != nil {
 		return Finished{}, InvalidResult{Reason: unreadable("result.json.tmp", err)}
 	}
@@ -87,6 +100,23 @@ func Finish(dir string) (Finished, error) {
 	result, err := jsonObject(resultBody, "result.json.tmp")
 	if err != nil {
 		return Finished{}, err
+	}
+	if out.Already {
+		if result["task_secret"] != local {
+			return Finished{}, ErrResultDiffers
+		}
+	} else if local != "" {
+		if _, present := result["task_secret"]; present {
+			return Finished{}, InvalidResult{Reason: "omit task_secret from result.json.tmp; the CLI signs it"}
+		}
+		result["task_secret"] = local
+		resultBody, err = json.Marshal(result)
+		if err != nil {
+			return Finished{}, InvalidResult{Reason: "the signed result could not be encoded"}
+		}
+		if int64(len(resultBody)) > resultLimit {
+			return Finished{}, InvalidResult{Reason: unreadable("signed result.json", ErrTooLarge)}
+		}
 	}
 	if reason := ValidateResult(task, result); reason != "" {
 		return Finished{}, InvalidResult{Reason: reason}
@@ -106,11 +136,19 @@ func Finish(dir string) (Finished, error) {
 			return Finished{}, InvalidResult{Reason: "investigation_report is not a bounded typed report"}
 		}
 	}
-	id, _ := task["task_id"].(string)
-	secret, _ := result["task_secret"].(string)
-	out := Finished{TaskID: id, Secret: secret, Path: filepath.Join(dir, "result.json")}
+	out.Secret, _ = result["task_secret"].(string)
 
-	if err := writeReady(dir, id, resultBody); err != nil {
+	if out.Already {
+		return out, nil
+	}
+	if local != "" {
+		return publishSignedResult(dir, out, resultBody)
+	}
+	return publishLegacyResult(dir, out, resultBody)
+}
+
+func publishLegacyResult(dir string, out Finished, resultBody []byte) (Finished, error) {
+	if err := writeReady(dir, out.TaskID, resultBody); err != nil {
 		return Finished{}, fmt.Errorf("could not write result.json.ready: %w", err)
 	}
 	// The validated bytes, not the tmp file: what is published is what was
@@ -137,6 +175,68 @@ func Finish(dir string) (Finished, error) {
 	_ = os.Remove(filepath.Join(dir, "result.json.tmp"))
 	_ = os.Remove(filepath.Join(dir, "result.json.ready"))
 	return out, nil
+}
+
+// A protected, staged result is linked directly to its final name. Until
+// that succeeds the unsigned draft remains available for a fresh attempt.
+func publishSignedResult(dir string, out Finished, body []byte) (Finished, error) {
+	staged, err := stageProtected(dir, "result.json", body)
+	if err != nil {
+		return Finished{}, fmt.Errorf("could not stage result.json: %w", err)
+	}
+	defer os.Remove(staged)
+	if err := os.Link(staged, out.Path); err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			return Finished{}, fmt.Errorf("could not publish result.json: %w", err)
+		}
+		there, err := readBounded(out.Path, resultLimit)
+		if err != nil || !bytes.Equal(there, body) {
+			return Finished{}, ErrResultDiffers
+		}
+		out.Already = true
+	}
+	if err := syncDir(dir); err != nil {
+		return Finished{}, fmt.Errorf("could not sync result.json: %w", err)
+	}
+	_ = os.Remove(filepath.Join(dir, "result.json.tmp"))
+	return out, nil
+}
+
+// WriteReceipt publishes an offline acceptance or progress receipt privately.
+func WriteReceipt(dir string, receipt Progress) error {
+	name := "accepted.json"
+	if receipt.Note != "" {
+		name = "progress.json"
+	}
+	body, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	staged, err := stageProtected(dir, name, append(body, '\n'))
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staged)
+	return os.Rename(staged, filepath.Join(dir, name))
+}
+
+func stageProtected(dir, name string, body []byte) (string, error) {
+	temp := "." + name + "-" + rand.Text()
+	path := filepath.Join(dir, temp)
+	f, err := openProtectedTaskFile(dir, temp, true)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(body)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		_ = os.Remove(path)
+		return "", errors.Join(err, closeErr)
+	}
+	return path, nil
 }
 
 // writeReady is the marker, written whole under a name of its own and renamed

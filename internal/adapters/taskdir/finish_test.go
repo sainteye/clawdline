@@ -4,13 +4,50 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
+
+func TestSignedFinishConcurrentPublicationAndRecovery(t *testing.T) {
+	root := New(t.TempDir())
+	dir := credentialFixture(t, root, finishID, finishSecret)
+	draft := `{"clawdline_protocol":1,"task_id":"` + finishID + `","status":"success","summary":"Synthetic delivery"}`
+	if err := os.WriteFile(filepath.Join(dir, "result.json.tmp"), []byte(draft), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	begin := make(chan struct{})
+	done := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-begin
+			_, err := Finish(dir)
+			done <- err
+		}()
+	}
+	close(begin)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if result, _, err := root.ReadResult(finishID); err != nil || result.Secret != finishSecret || result.Summary != "Synthetic delivery" {
+		t.Fatalf("the broker cannot read the signed result: %v", err)
+	}
+	if retry, err := Finish(dir); err != nil || !retry.Already {
+		t.Fatalf("the CLI could not retry collection of the durable result: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "result.json.tmp"), []byte(strings.Replace(draft, "Synthetic delivery", "Different", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Finish(dir); !errors.Is(err, ErrResultDiffers) {
+		t.Fatalf("a different result was allowed to replace the signed delivery: %v", err)
+	}
+}
 
 const (
 	finishID     = "a7000000-0000-4000-8000-000000000001"

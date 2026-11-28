@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/contract"
 )
 
@@ -24,6 +25,22 @@ const (
 	taskTestID     = "a7100000-0000-4000-8000-000000000001"
 	taskTestSecret = "5ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2"
 )
+
+func localTaskTestDir(t *testing.T) string {
+	t.Helper()
+	root := taskdir.New(t.TempDir())
+	sum := sha256.Sum256([]byte(taskTestSecret))
+	dir, err := root.Write(taskdir.Brief{
+		Protocol: 1, TaskID: taskTestID, Kind: "custom", CredentialSHA256: hex.EncodeToString(sum[:]),
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.WriteCredential(taskTestID, taskTestSecret); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 func taskTestDir(t *testing.T, result string) string {
 	t.Helper()
@@ -89,7 +106,7 @@ func testServerPort(t *testing.T, handler http.Handler) int {
 }
 
 func TestTaskGateEvidenceStreamsExactBytesAndRequiresDurableReceipt(t *testing.T) {
-	dir := acceptTestDir(t)
+	dir := localTaskTestDir(t)
 	body := []byte("focused test output\n")
 	file := filepath.Join(t.TempDir(), "focused.log")
 	if err := os.WriteFile(file, body, 0o600); err != nil {
@@ -104,14 +121,14 @@ func TestTaskGateEvidenceStreamsExactBytesAndRequiresDurableReceipt(t *testing.T
 			r.Header.Get("X-Clawdline-Artifact-ID") != "focused-log" || r.Header.Get("Content-Type") != "text/plain" ||
 			r.Header.Get("X-Clawdline-Content-SHA256") != hexDigest || r.Header.Get("X-Clawdline-Byte-Count") != strconv.Itoa(len(body)) ||
 			!bytes.Equal(got, body) || !strings.HasPrefix(r.Header.Get("Idempotency-Key"), "gate-evidence-") {
-			t.Errorf("bad gate evidence request: %s %s headers=%v body=%q", r.Method, r.URL.Path, r.Header, got)
+			t.Error("bad gate evidence request")
 		}
 		_ = json.NewEncoder(w).Encode(contract.WorkGateEvidenceReceipt{
 			AcceptedAt: 42, ArtifactID: "focused-log", ByteCount: int64(len(body)), MediaType: "text/plain", Sha256: hexDigest, TaskID: taskTestID,
 		})
 	}))
 	var out, errs bytes.Buffer
-	if code := submitGateEvidence(&out, &errs, dir, file, "focused-log", "text/plain", taskTestSecret, port, http.DefaultClient); code != 0 {
+	if code := submitGateEvidence(&out, &errs, dir, file, "focused-log", "text/plain", port, http.DefaultClient); code != 0 {
 		t.Fatalf("exit %d: %s %s", code, out.String(), errs.String())
 	}
 	if !strings.Contains(out.String(), "gate evidence focused-log accepted") || strings.Contains(out.String()+errs.String(), taskTestSecret) {
@@ -120,7 +137,7 @@ func TestTaskGateEvidenceStreamsExactBytesAndRequiresDurableReceipt(t *testing.T
 }
 
 func TestTaskGateResultSendsExactClosedVerdictAndFailsClosedOffline(t *testing.T) {
-	dir := acceptTestDir(t)
+	dir := localTaskTestDir(t)
 	body := []byte(`{"round_id":"a7111111-1111-4111-8111-111111111111","task_id":"` + taskTestID + `","candidate_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","candidate_tree":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","criteria_version":1,"criteria_digest":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","verdict":"PASS","claims":[{"criterion":"focused check","state":"passed","evidence":["passed"],"evidence_artifacts":[],"reason":""}],"summary":"verified"}`)
 	file := filepath.Join(t.TempDir(), "verdict.json")
 	if err := os.WriteFile(file, body, 0o600); err != nil {
@@ -132,7 +149,7 @@ func TestTaskGateResultSendsExactClosedVerdictAndFailsClosedOffline(t *testing.T
 		got, _ := io.ReadAll(r.Body)
 		if r.Header.Get("X-Clawdline-Task-Secret") != taskTestSecret || r.Header.Get("Content-Type") != "application/json" ||
 			!bytes.Equal(got, body) || !strings.HasPrefix(r.Header.Get("Idempotency-Key"), "gate-result-") {
-			t.Errorf("bad gate result request: headers=%v body=%q", r.Header, got)
+			t.Error("bad gate result request")
 		}
 		w.WriteHeader(http.StatusAccepted)
 		_ = json.NewEncoder(w).Encode(contract.WorkGateResultReceipt{
@@ -140,7 +157,7 @@ func TestTaskGateResultSendsExactClosedVerdictAndFailsClosedOffline(t *testing.T
 		})
 	}))
 	var out, errs bytes.Buffer
-	if code := submitGateResult(&out, &errs, dir, file, taskTestSecret, port, http.DefaultClient); code != 0 {
+	if code := submitGateResult(&out, &errs, dir, file, port, http.DefaultClient); code != 0 {
 		t.Fatalf("exit %d: %s %s", code, out.String(), errs.String())
 	}
 
@@ -152,7 +169,7 @@ func TestTaskGateResultSendsExactClosedVerdictAndFailsClosedOffline(t *testing.T
 	_ = listener.Close()
 	out.Reset()
 	errs.Reset()
-	if code := submitGateResult(&out, &errs, dir, file, taskTestSecret, offlinePort, http.DefaultClient); code != 1 {
+	if code := submitGateResult(&out, &errs, dir, file, offlinePort, http.DefaultClient); code != 1 {
 		t.Fatalf("offline exit %d: %s %s", code, out.String(), errs.String())
 	}
 	if !strings.Contains(errs.String(), "Nothing local counts") && !strings.Contains(errs.String(), "cannot finish this gate") {
@@ -285,11 +302,11 @@ func acceptTestDir(t *testing.T) string {
 // Signing online is one POST to …/accepted with the task's own secret, and
 // the secret is never said back.
 func TestTaskAcceptSignsWithTheBroker(t *testing.T) {
-	dir := acceptTestDir(t)
+	dir := localTaskTestDir(t)
 	var seen asked
 	port := brokerAt(t, http.StatusOK, `{"ok":true,"task":{"id":"`+taskTestID+`"}}`, &seen)
 	var out, errs bytes.Buffer
-	if code := acceptTask(&out, &errs, dir, port, taskTestSecret, http.DefaultClient); code != 0 {
+	if code := acceptTask(&out, &errs, dir, port, nil, http.DefaultClient); code != 0 {
 		t.Fatalf("exit %d: %s %s", code, out.String(), errs.String())
 	}
 	if method, path, secret := seen.get(); method != http.MethodPost ||
@@ -307,7 +324,7 @@ func TestTaskAcceptSignsWithTheBroker(t *testing.T) {
 // With no broker to reach, the receipt is the file the broker collects, and
 // the command still exits 0: the child has signed.
 func TestTaskAcceptWithNoBrokerLeavesTheReceipt(t *testing.T) {
-	dir := acceptTestDir(t)
+	dir := localTaskTestDir(t)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +332,7 @@ func TestTaskAcceptWithNoBrokerLeavesTheReceipt(t *testing.T) {
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
 	var out, errs bytes.Buffer
-	if code := acceptTask(&out, &errs, dir, port, taskTestSecret, http.DefaultClient); code != 0 {
+	if code := acceptTask(&out, &errs, dir, port, nil, http.DefaultClient); code != 0 {
 		t.Fatalf("exit %d: %s %s", code, out.String(), errs.String())
 	}
 	body, err := os.ReadFile(filepath.Join(dir, "accepted.json"))
@@ -339,7 +356,7 @@ func TestTaskAcceptSaysARefusal(t *testing.T) {
 	var seen asked
 	port := brokerAt(t, http.StatusForbidden, `{"error":{"code":"forbidden","message":"not this task's secret"}}`, &seen)
 	var out, errs bytes.Buffer
-	if code := acceptTask(&out, &errs, dir, port, strings.Repeat("0", 64), http.DefaultClient); code != 1 {
+	if code := acceptTask(&out, &errs, dir, port, func() (string, error) { return strings.Repeat("0", 64), nil }, http.DefaultClient); code != 1 {
 		t.Fatalf("exit %d", code)
 	}
 	if !strings.Contains(errs.String(), "forbidden") {
@@ -373,6 +390,79 @@ func TestTaskAcceptTakesTheSecretOnlyFromEnvOrStdin(t *testing.T) {
 	if _, err := acceptSecret(envOf(nil), strings.NewReader("<TASK_SECRET>")); err == nil ||
 		strings.Contains(err.Error(), "<TASK_SECRET>") {
 		t.Fatalf("a placeholder was taken, or repeated: %v", err)
+	}
+}
+
+func TestLocalChildCommandsSaveAndRetryWithoutLegacyCredentials(t *testing.T) {
+	dir := localTaskTestDir(t)
+	t.Setenv("CLAWDLINE_TASK_SECRET", "invalid legacy credential")
+	offline := &http.Client{Transport: taskOfflineTransport{}}
+	var out, errs bytes.Buffer
+	if code := acceptTask(&out, &errs, dir, 1, func() (string, error) {
+		t.Fatal("a local task read legacy input")
+		return "", nil
+	}, offline); code != 0 {
+		t.Fatalf("offline accept failed: %s", errs.String())
+	}
+	root := taskdir.Root{Dir: filepath.Dir(dir)}
+	if receipt, ok := root.ReadAccepted(taskTestID); !ok || receipt.Secret != taskTestSecret {
+		t.Fatal("offline acceptance was not signed")
+	}
+	fields := map[string]string{"note": "Synthetic scope change."}
+	if code := postChildTask(&out, &errs, "progress", dir, 1, fields, "", offline); code != 0 {
+		t.Fatalf("offline progress failed: %s", errs.String())
+	}
+	if note, _, ok := root.ReadProgress(taskTestID); !ok || note.Secret != taskTestSecret || note.Note != fields["note"] {
+		t.Fatal("offline progress was not signed")
+	}
+	var seen asked
+	port := brokerAt(t, http.StatusOK, `{"ok":true}`, &seen)
+	draft := `{"clawdline_protocol":1,"task_id":"` + taskTestID + `","status":"success","summary":"Synthetic result."}`
+	if err := os.WriteFile(filepath.Join(dir, "result.json.tmp"), []byte(draft), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := finishTask(&out, &errs, dir, port, true, offline); code != 0 {
+		t.Fatalf("offline finish failed: %s", errs.String())
+	}
+	if code := finishTask(&out, &errs, dir, port, true, http.DefaultClient); code != 0 {
+		t.Fatalf("finish retry failed: %s", errs.String())
+	}
+	if method, path, secret := seen.get(); method != http.MethodPost ||
+		path != "/v1/orchestrator/tasks/"+taskTestID+"/complete" || secret != taskTestSecret {
+		t.Fatal("finish retry did not authenticate with the original result")
+	}
+	if strings.Contains(out.String()+errs.String(), taskTestSecret) {
+		t.Fatal("a child command printed its credential")
+	}
+	if err := os.Remove(filepath.Join(dir, "credential")); err != nil {
+		t.Fatal(err)
+	}
+	errs.Reset()
+	if code := finishTask(&out, &errs, dir, port, true, http.DefaultClient); code != 1 ||
+		!strings.Contains(errs.String(), "task_credential_unavailable") {
+		t.Fatal("revoked credential was not refused with recovery guidance")
+	}
+}
+
+type taskOfflineTransport struct{}
+
+func (taskOfflineTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, io.ErrUnexpectedEOF
+}
+
+func TestTaskCredentialsDoNotFollowRedirects(t *testing.T) {
+	dir := localTaskTestDir(t)
+	var next asked
+	target := brokerAt(t, http.StatusOK, `{"ok":true}`, &next)
+	port := testServerPort(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://127.0.0.1:"+strconv.Itoa(target)+"/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	var out, errs bytes.Buffer
+	if code := acceptTask(&out, &errs, dir, port, nil, http.DefaultClient); code != 1 {
+		t.Fatal("a redirect was treated as an acceptance")
+	}
+	if method, _, _ := next.get(); method != "" {
+		t.Fatal("the CLI sent a redirected request")
 	}
 }
 

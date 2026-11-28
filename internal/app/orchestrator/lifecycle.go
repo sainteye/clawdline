@@ -259,6 +259,25 @@ func (b *Broker) Land(ctx context.Context, id string, req LandingRequest) (Recor
 	return record, err
 }
 
+func (b *Broker) checkLandingCredential(id, hash string, req LandingRequest) error {
+	if req.Machine {
+		return nil
+	}
+	switch LandingState(req.State) {
+	case LandingLanded, LandingIncorporated, LandingNothingToLand:
+		return refuse(http.StatusForbidden, "forbidden",
+			"Only the orchestrator token may settle a landing on a repository's behalf.")
+	}
+	if !SecretMatches(hash, req.Secret) {
+		return refuse(http.StatusForbidden, "forbidden",
+			"Use this task's secret or the orchestrator token.")
+	}
+	if err := b.checkLocalCredential(id, hash); err != nil {
+		return credentialUnavailable()
+	}
+	return nil
+}
+
 func (b *Broker) land(ctx context.Context, id string, req LandingRequest) (Record, error) {
 	r, hash, err := b.Record(ctx, id)
 	if err != nil {
@@ -269,16 +288,8 @@ func (b *Broker) land(ctx context.Context, id string, req LandingRequest) (Recor
 	// moved in the meantime — the Swift app's `stale_write`.
 	readState := r.State
 	readLanding := landingKey(r.Landing)
-	machineOnly := req.State == string(LandingLanded) || req.State == string(LandingIncorporated) ||
-		req.State == string(LandingNothingToLand)
-	if machineOnly {
-		if !req.Machine {
-			return Record{}, refuse(http.StatusForbidden, "forbidden",
-				"Only the orchestrator token may settle a landing on a repository's behalf.")
-		}
-	} else if !req.Machine && !SecretMatches(hash, req.Secret) {
-		return Record{}, refuse(http.StatusForbidden, "forbidden",
-			"Use this task's secret or the orchestrator token.")
+	if err := b.checkLandingCredential(id, hash, req); err != nil {
+		return Record{}, err
 	}
 
 	switch LandingState(req.State) {

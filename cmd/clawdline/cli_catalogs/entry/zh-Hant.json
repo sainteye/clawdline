@@ -41,7 +41,7 @@
   "main_skill_install_uninstall_put_this_build": "  skill <install|uninstall>     將此版本的技能存根放入 ~/.claude/skills/clawdline，或還原原有內容",
   "main_store_d_events_d_broker_tasks": "儲存庫    %d 個事件、%d 個 broker 任務\n",
   "main_store_unreadable_v": "儲存庫    無法讀取：%v\n",
-  "main_task_accept_port_n_task_dir": "  task accept [--port n] <task dir>   子任務簽收工作說明；密鑰取自 CLAWDLINE_TASK_SECRET 或標準輸入",
+  "main_task_accept_port_n_task_dir": "  task accept [--port n] <task dir>   使用本機任務憑證簽收子任務說明",
   "main_task_ack_task_id_notice_id": "  task ack <task id> <notice id>      手動關閉完成通知；通常不需要",
   "main_task_finish_port_n_task_dir": "  task finish [--port n] <task dir>   驗證子任務成果並放置到位；不需要 node",
   "main_task_land_task_id_state_target": "  task land <task id> <state> [--target b --commit c]   記錄合併本身不會記下的落地結果",

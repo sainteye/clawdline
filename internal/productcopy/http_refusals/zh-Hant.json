@@ -1244,6 +1244,7 @@
   "http.ea72c00b8b63958c": "Session 綁定資料須以 GET 讀取。",
   "http.ea918c7c6a3b76f7": "請選擇完成、取消或恢復這個子任務。",
   "http.ea9b190a1bfeaa45": "存取技能內容需要具寫入權限的已配對裝置。",
+  "http.eaa1b94b5cd6ef14": "無法使用本機任務憑證。請在派工的機器上確認原本的任務目錄。如果憑證已遺失、遭變更或遭撤銷，請重新派工。",
   "http.eabe373fcc257d02": "Agent 只能設定 blocked 或 waiting_user。",
   "http.ead7476c20e496d0": "這台機器無法回覆該請求。",
   "http.eafcb2e58cdbbf59": "儲存庫文件參照必須位於 Project 內。",

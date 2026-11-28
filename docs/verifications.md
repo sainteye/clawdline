@@ -64,8 +64,9 @@ fails on one that does not parse to a carried word.
 
 ## A scheduled task's readout
 
-`POST /v1/orchestrator/tasks/{task}/verification-note` with `X-Clawdline-Task-Secret` and
-`{verification, text}`. It is the one write a task secret opens here, and a narrow one: the note lands
+`clawdline task verification-note --verification ID --text READOUT TASK_DIR` reads the task
+credential locally. It submits `{verification, text}` to
+`POST /v1/orchestrator/tasks/{task}/verification-note` with `X-Clawdline-Task-Secret`. This is the one write a task secret opens here, and a narrow one: the note lands
 only on a record whose `schedule_id` is the schedule that started this task (`schedule_mismatch`
 otherwise), is signed `task:<task id>`, and a task that no schedule started is `not_scheduled`. The
 task never needs the orchestrator token for it. The skill guide's "Schedule future work" section has

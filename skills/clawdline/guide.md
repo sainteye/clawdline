@@ -1307,13 +1307,12 @@ stopped waiting, with the last state seen. `--no-wait` prints the delivery id an
 `202`. Report the exit code and final line as they are: `2` means nothing ran, not that it failed.
 
 A scheduled task that reads data for something waiting to be verified (the sidebar's Verify,
-docs/verifications.md) writes its readout as a note on that record with its own task secret — not
-the orchestrator token, which it should not hold:
+docs/verifications.md) submits its readout through the local task CLI. The CLI authenticates it
+using the credential in its task directory:
 
 ```sh
-curl --fail-with-body -sS -X POST "http://127.0.0.1:$PORT/v1/orchestrator/tasks/$TASK_ID/verification-note" \
-  -H "X-Clawdline-Task-Secret: $TASK_SECRET" -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: readout-$TASK_ID" -d '{"verification":"<record id>","text":"<readout>"}'
+clawdline task verification-note --port "$PORT" --key "readout-$TASK_ID" \
+  --verification "<record id>" --text "<readout>" "<task dir from CHILD.md>"
 ```
 
 It lands only on a record whose `schedule_id` is the schedule that started this task
