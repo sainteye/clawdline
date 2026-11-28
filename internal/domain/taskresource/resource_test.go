@@ -42,7 +42,39 @@ func TestCleanupRequiresIndependentPositiveEvidence(t *testing.T) {
 			if got := Evaluate(rr, p, ff, now); got.Outcome != "kept" || got.Reason != tc.reason {
 				t.Fatal(got)
 			}
+			if ff.CompletedAt > 0 {
+				ff.CompletedAt = now.Add(-time.Hour).Unix()
+			}
+			if got := EvaluateScratchPressure(rr, p, ff, now); got.Outcome != "kept" || got.Reason != tc.reason {
+				t.Fatalf("scratch pressure changed a safety decision: %+v", got)
+			}
 		})
+	}
+}
+
+func TestScratchBudgetPressureOnlyWaivesScratchAge(t *testing.T) {
+	now := time.Unix(1_790_000_000, 0)
+	f := Facts{ScopeAllowed: true, PathOwned: true, IdentityMatches: true, OwnerComplete: true,
+		CompletedAt: now.Add(-time.Hour).Unix(), OwnerPresence: "absent", UsePresence: "absent",
+		OutputsSaved: true, ManifestMatches: true}
+	r := Resource{ID: "synthetic", Class: Scratch, Manifest: "sealed"}
+	p := DefaultPolicy()
+	if got := EvaluateScratchPressure(r, p, f, now); got.Outcome != "eligible" || got.Reason != ScratchBudgetPressure {
+		t.Fatalf("over-budget recent scratch was not eligible for early cleanup: %+v", got)
+	}
+	r.Class = Log
+	if got := EvaluateScratchPressure(r, p, f, now); got.Reason != "within_retention" {
+		t.Fatalf("scratch pressure changed log retention: %+v", got)
+	}
+	r.Class = Scratch
+	for _, when := range []struct{ created, completed int64 }{
+		{now.Add(time.Second).Unix(), f.CompletedAt},
+		{r.CreatedAt, now.Add(time.Second).Unix()},
+	} {
+		r.CreatedAt, f.CompletedAt = when.created, when.completed
+		if got := EvaluateScratchPressure(r, p, f, now); got.Reason != "within_retention" {
+			t.Fatalf("scratch pressure accepted future timestamps: %+v", got)
+		}
 	}
 }
 

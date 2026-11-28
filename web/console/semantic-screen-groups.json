@@ -1,8 +1,8 @@
 {
   "version": 1,
   "englishContentKeys": 14992,
-  "riskKeys": 6339,
-  "nonRiskCount": 8653,
+  "riskKeys": 6340,
+  "nonRiskCount": 8652,
   "groups": [
     {
       "name": "acp / other",
@@ -640,7 +640,7 @@
     },
     {
       "name": "capacityRow / other",
-      "count": 830,
+      "count": 829,
       "sources": [
         null
       ],
@@ -1307,7 +1307,6 @@
         "capacityRow.resources.ready_seconds.what",
         "capacityRow.resources.scan_files.what",
         "capacityRow.resources.scratch_total_bytes.full",
-        "capacityRow.resources.scratch_total_bytes.what",
         "capacityRow.run.claimed_items.what",
         "capacityRow.run.created_items.what",
         "capacityRow.run.decision_answer_age.what",

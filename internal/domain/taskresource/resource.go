@@ -124,8 +124,8 @@ func IsProcessTableFailure(code string) bool {
 	return code == ProcessTableStalled || code == ProcessTableTimeout
 }
 
-// Evaluate cannot be relaxed by a Bot verdict, a large byte count or disk pressure.
-// The executor must obtain fresh Facts again immediately before unlinking.
+// Evaluate applies ordinary retention. The executor must obtain fresh Facts
+// again immediately before unlinking.
 func Evaluate(r Resource, p Policy, f Facts, now time.Time) Decision {
 	d := Decision{Resource: r.ID, Outcome: "kept", NextOwner: "broker"}
 	keep := func(reason string) Decision { d.Reason = reason; return d }
@@ -193,6 +193,18 @@ func Evaluate(r Resource, p Policy, f Facts, now time.Time) Decision {
 		return keep("within_retention")
 	}
 	d.Outcome, d.Reason, d.NextOwner = "eligible", "completed_owned_scratch", "daemon"
+	return d
+}
+
+const ScratchBudgetPressure = "scratch_budget_pressure"
+
+// EvaluateScratchPressure waives the age floor for completed scratch under
+// measured pressure, after all other eligibility checks have passed.
+func EvaluateScratchPressure(r Resource, p Policy, f Facts, now time.Time) Decision {
+	d := Evaluate(r, p, f, now)
+	if r.Class == Scratch && d.Reason == "within_retention" && now.Unix() >= max(f.CompletedAt, r.CreatedAt) {
+		return Decision{Resource: r.ID, Outcome: "eligible", Reason: ScratchBudgetPressure, NextOwner: "daemon"}
+	}
 	return d
 }
 

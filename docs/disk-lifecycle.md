@@ -262,11 +262,18 @@ still protects each task's own resources. A compile
 request with enough measured disk reserve returns after measurement,
 without waiting for optional cache inspection, output hashing or eviction. Unknown
 filenames remain protected. The 16 GiB totals for cache and scratch each trigger
-a capacity notice. Background maintenance continues to reclaim eligible data on
-its regular schedule. Low filesystem reserve or unknown required measurements
-can refuse later heavy work. Cache entries have no 24-hour delay; ordinary
-scratch still keeps 24 hours and raw logs seven days. A future Project-scoped Bot
-uses the same service, without publication, unpinning or arbitrary-path authority.
+a capacity notice. After ordinary cleanup, background maintenance checks the
+fixed 16 GiB budget for registered scratch. If that total exceeds the budget, it
+can reclaim scratch before the ordinary 24-hour retention ends. The task must
+have ended, its owner and readers must be absent, its saved outputs must match
+their seal, the path and filesystem identity must verify, and the scratch must
+be unpinned. Cleanup starts with the oldest eligible scratch by creation time
+and measures the registered scratch again after each removal. It stops once the
+total is at or below 16 GiB or the measurement cannot be verified. Raw logs
+keep seven days. Low filesystem reserve or unknown required measurements can
+refuse later heavy work. Cache entries have no 24-hour delay. A future
+Project-scoped Bot uses the same service, without publication, unpinning or
+arbitrary-path authority.
 Manual legacy/default caches are never silently adopted.
 
 ## Remaining product work

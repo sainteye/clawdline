@@ -2448,7 +2448,7 @@
   "capacityRow.resources.scratch_seconds.full": "After 24 hours, cleanup still needs verified ownership, no active users and saved results. Age alone never permits deletion.",
   "capacityRow.resources.scratch_seconds.what": "A completed task keeps its disposable scratch for 24 hours, whether it succeeded, failed or was cancelled.",
   "capacityRow.resources.scratch_total_bytes.full": "This total triggers a capacity notice. Background cleanup reclaims eligible scratch, and builds check the filesystem reserve separately.",
-  "capacityRow.resources.scratch_total_bytes.what": "Disposable registered task data outside cache roots. The aggregate budget is 16 GiB; results and attachments are excluded from eviction.",
+  "capacityRow.resources.scratch_total_bytes.what": "When registered scratch exceeds 16 GiB, background cleanup reclaims safe scratch from finished tasks before the normal retention period ends. Results and attachments stay protected.",
   "capacityRow.run.claimed_items.full": "This is a ceiling on one message. The next claim is refused and nothing changes; send another message if you want it to take on more.",
   "capacityRow.run.claimed_items.what": "How many Board items a Session may take on, or hand to a new Session, on the strength of one message from you. It stops one instruction from turning into a sweep that grabs half the Board.",
   "capacityRow.run.created_items.full": "This is a ceiling on one message. The Session's next item is refused and nothing is written; send another message if you really want more, or ask for one planning item.",

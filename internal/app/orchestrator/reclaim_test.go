@@ -12,6 +12,77 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
+func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
+	b, ctx := newTestBroker(t)
+	b.ProcessUses = func(context.Context, string) string { return "absent" }
+	if err := b.EnableTaskResources(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := b.CloseTaskResources(); err != nil {
+			t.Error(err)
+		}
+	})
+	policy := taskresource.DefaultPolicy()
+	policy.ScratchTotal = 1
+	b.Resources.Policy = func() taskresource.Policy { return policy }
+	b.Resources.FreeSpace = func() (int64, error) { return 1 << 40, nil }
+	b.ReclaimAuto = true
+	now := time.Now()
+	id := "ee3d0000-0000-4000-8000-000000000001"
+	r := Record{Protocol: Protocol, ID: id, State: StateBriefed, Dir: b.Tasks.Path(id),
+		ProjectDir: t.TempDir(), CreatedAt: now, Callback: &Callback{NotStarted: true}}
+	if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+		t.Fatal(err)
+	}
+	scope := ResourceOwnerScope()
+	a, err := b.Resources.Allocate(ctx, scope, "task", id, taskresource.Scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact := reclaimFixtureArtifact(t, r)
+	legacy := filepath.Join(r.Dir, "work")
+	if err := os.Mkdir(legacy, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.State, r.FinishedAt, r.Verdict = StateFailure, now, "fixture stopped before launch"
+	if err := b.save(ctx, r, HashSecret("s"), "test.fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a.Path, "temporary"), []byte("rebuildable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Resources.Seal(ctx, scope, a.Resource.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.AdmitHeavyResources(ctx); err != nil {
+		t.Fatalf("scratch over budget prevented admission despite sufficient reserve: %v", err)
+	}
+	if _, err := os.Stat(a.Path); err != nil {
+		t.Fatalf("admission ran early scratch cleanup: %v", err)
+	}
+	b.requestManagedResourceCleanup(ctx)
+	b.managedCleanup.mu.Lock()
+	done := b.managedCleanup.done
+	b.managedCleanup.mu.Unlock()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("managed cleanup worker did not finish")
+	}
+	if _, err := os.Stat(a.Path); !os.IsNotExist(err) {
+		t.Fatalf("over-budget scratch younger than 24 hours with all proofs was not reclaimed: %v", err)
+	}
+	if _, err := b.Reclaim(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{legacy, artifact} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("legacy scratch or saved artifact was not retained: %v", err)
+		}
+	}
+}
+
 func TestReclaimChecksProvableOwnersBeforeUnknownOwners(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	now := time.Now()

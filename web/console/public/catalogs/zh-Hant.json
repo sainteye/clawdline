@@ -2448,7 +2448,7 @@
   "capacityRow.resources.scratch_seconds.full": "滿 24 小時後，仍須確認所有權、無程序使用且成果已保存；時間到了不代表可以直接刪除。",
   "capacityRow.resources.scratch_seconds.what": "任務結束後，無論成功、失敗或取消，可回收暫存都先保留 24 小時。",
   "capacityRow.resources.scratch_total_bytes.full": "暫存合計達門檻時會提示容量。背景工作會回收符合條件的暫存，建置會另外檢查磁碟保留空間。",
-  "capacityRow.resources.scratch_total_bytes.what": "快取以外、已登記為可回收的任務暫存，合計預算為 16 GiB；成果與附件不列為可淘汰資料。",
+  "capacityRow.resources.scratch_total_bytes.what": "已登記的暫存超過 16 GiB 時，背景清理會提前回收已結束且確認可安全清理的任務暫存。成果與附件仍受保護。",
   "capacityRow.run.claimed_items.full": "這是單則訊息的上限。下一次認領會被拒絕，什麼都不會變；如果要它接更多，再傳一則訊息。",
   "capacityRow.run.claimed_items.what": "Session 根據你的一則訊息，最多能認領或交給新 Session 幾個 Board 項目。避免一個指令變成一口氣把半個 Board 都搶走。",
   "capacityRow.run.created_items.full": "這是單則訊息的上限。Session 再建項目會被拒絕，什麼都不會寫入；如果真的要更多，再傳一則訊息，或請它開一個規劃項目。",

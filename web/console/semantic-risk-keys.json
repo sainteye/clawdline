@@ -3,12 +3,12 @@
   "englishKeys": 14992,
   "counts": {
     "negation": 3769,
-    "state": 2559,
+    "state": 2560,
     "permission": 882,
     "deletion": 361,
     "uncertainty": 587
   },
-  "unionCount": 6339,
+  "unionCount": 6340,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -4513,6 +4513,7 @@
       "capacityRow.resources.ready_seconds.full",
       "capacityRow.resources.scratch_seconds.full",
       "capacityRow.resources.scratch_seconds.what",
+      "capacityRow.resources.scratch_total_bytes.what",
       "capacityRow.run.claimed_items.full",
       "capacityRow.run.created_items.full",
       "capacityRow.run.decision_answer_age.full",
@@ -9514,6 +9515,7 @@
     "capacityRow.resources.scan_files.full",
     "capacityRow.resources.scratch_seconds.full",
     "capacityRow.resources.scratch_seconds.what",
+    "capacityRow.resources.scratch_total_bytes.what",
     "capacityRow.run.claimed_items.full",
     "capacityRow.run.created_items.full",
     "capacityRow.run.decision_answer_age.full",
