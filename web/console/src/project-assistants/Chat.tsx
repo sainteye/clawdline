@@ -475,7 +475,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null),eventControl=useRef<AbortController|null>(null),activeMutations=useRef(new Set<AbortController>())
   const reads=useRef(new Set<AbortController>()),collectionBusy=useRef(new Map<string,AbortController>()),historyCursors=useRef(new Set<string>())
   const collectionCursors=useRef({permissions:new Set<string>(),traces:new Set<string>()})
-  const collectionsToRetry=useRef(new Set<"permissions"|"traces">())
+  const pendingCollections=useRef(new Set<"permissions"|"traces">())
   const lastRead=useRef(0),reading=useRef(false),restored=useRef(false),followingRef=useRef(true),sendBaselineSeq=useRef(0)
   const messages=timeline.flatMap(row=>row.message?[row.message]:[])
   currentData.current=data;timelineRef.current=timeline;headRef.current=head;permissionRows.current=permissions;traceRows.current=traceSummaries;detailRows.current=details
@@ -594,6 +594,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       // Let catch propagate this typed boundary before lock aborts the read.
       // Aborting here would misclassify our own transition as external cancel.
       if(!sameFence(page.head.current_fence,before.current_fence))throw failure("pa_stale_generation")
+      if(pendingCollections.current.has(mode)&&page.head.event_frontier<lastSeq.current)return
       if(!cursor)collectionCursors.current[mode]=new Set()
       const cursors=collectionCursors.current[mode]
       if(page.has_more&&cursors.has(page.next_cursor))throw failure("pa_invalid")
@@ -629,30 +630,20 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     const control=new AbortController(),rebuilding=recovery.current||!currentData.current
     let snapshotValidated=false,nextReadDelay=chatEventDelay(pushedRef.current,observation.active)
     eventControl.current=control
-    const settleCollections=async(modes:("permissions"|"traces")[])=>{
-      // A projection failing at an older fence is retried on the next poll.
-      // It cannot take a validated chat snapshot or a write receipt offline.
-      await Promise.all(modes.map(async mode=>{
-        try{
-          const loaded=await collection(mode)
-          if(!control.signal.aborted&&valid()){
-            if(loaded||mode==="permissions")collectionsToRetry.current.delete(mode)
-            else collectionsToRetry.current.add(mode)
-          }
-        }catch{
-          if(!control.signal.aborted&&valid())collectionsToRetry.current.add(mode)
-        }
-      }))
+    const refreshCollections=(modes:("permissions"|"traces")[])=>{
+      // Keep timeline reads moving even when an auxiliary projection is slow.
+      for(const mode of modes)pendingCollections.current.add(mode)
+      for(const mode of pendingCollections.current){
+        if(collectionBusy.current.has(mode))continue
+        pendingCollections.current.delete(mode)
+        void collection(mode).catch(()=>{if(valid())pendingCollections.current.add(mode)})
+      }
     }
     const readSnapshot=async()=>{
       await recoverSnapshot(control.signal)
       if(!valid()||control.signal.aborted)return
       snapshotValidated=true
-      if(deferTraceCount){
-        // Discover steps after the snapshot without holding up the chat or its event poll.
-        void settleCollections(["traces"])
-        await settleCollections(["permissions"])
-      }else await settleCollections(["permissions","traces"])
+      refreshCollections(["permissions","traces"])
     }
     const readRecovered=()=>{
       if(!valid()||control.signal.aborted)return
@@ -692,12 +683,11 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
           // resumes once observation reaches the end of the backlog.
           if(page.has_more)nextReadDelay=0
           lastSeq.current=page.next_seq;callViewFrontier.current=page.has_more?page.next_seq:page.head.event_frontier;setError("")
-          const modes=new Set(collectionsToRetry.current)
-          if(before.pending_permission_count!==page.head.pending_permission_count||page.items.some(row=>row.event?.permission))modes.add("permissions")
+          const modes:("permissions"|"traces")[]=[]
+          if(before.pending_permission_count!==page.head.pending_permission_count||page.items.some(row=>row.event?.permission))modes.push("permissions")
           const traceChanged=page.items.some(row=>row.event?.trace)
-          if(traceChanged||!deferTraceCount&&before.trace_category_count!==page.head.trace_category_count)modes.add("traces")
-          if(deferTraceCount&&modes.delete("traces"))void settleCollections(["traces"])
-          await settleCollections([...modes])
+          if(traceChanged||!deferTraceCount&&before.trace_category_count!==page.head.trace_category_count)modes.push("traces")
+          refreshCollections(modes)
         }
       }
       readRecovered()

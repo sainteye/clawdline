@@ -22,7 +22,7 @@ async function testBrowser(){
   throw Error("No installed headless shell. This harness installs nothing.")
 }
 const files=new Map(),traffic=[],results=[]
-let decisionAttempts=0,sendAttempts=0,finished=false
+let decisionAttempts=0,sendAttempts=0,finished=false,heldPermission
 let sent=false,started=false,failReads=scenario==="read-failure",holdNextSnapshot=false,releaseHeld,held=false
 for(const name of ["current"]){
   const contents=(await readFile(fixture,"utf8")).replaceAll('"../../src/',JSON.stringify(path.join(root,"src/")).slice(0,-1))
@@ -32,7 +32,12 @@ for(const name of ["current"]){
 const server=createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,"http://fixture")
-    if(url.pathname==="/finish"){await fetch(cloud+"/finish",{method:"POST"});finished=true;res.writeHead(204);res.end();return}
+    if(url.pathname==="/finish"){
+      await fetch(cloud+"/finish",{method:"POST"})
+      finished=true
+      if(heldPermission)heldPermission.finishedAt=performance.now()
+      res.writeHead(204);res.end();return
+    }
     if(url.pathname==="/control"){
       if(url.searchParams.has("hold"))holdNextSnapshot=true
       if(url.searchParams.has("release")){releaseHeld?.();releaseHeld=undefined}
@@ -91,6 +96,10 @@ const server=createServer(async(req,res)=>{
       if(envelope.type==="project-assistants.view"&&envelope.mode==="snapshot"&&holdNextSnapshot){
         holdNextSnapshot=false;held=true
         await new Promise(resolve=>releaseHeld=resolve);held=false
+      }
+      if(scenario==="slow-permissions"&&started&&!heldPermission&&envelope.mode==="permissions"){
+        heldPermission=record
+        await new Promise(resolve=>setTimeout(resolve,6500))
       }
       if(scenario==="late-message"&&envelope.mode==="events"){
         const value=JSON.parse(payload),body=value.body
@@ -299,6 +308,11 @@ try{
   if(scenario==="event-backlog"){
     await until(sessionId,"window.chatObservation.phases.some(p=>p.phase==='returned'&&p.mode==='snapshot'&&p.head?.current_fence.generation>=2)")
   }
+  if(scenario==="slow-permissions"){
+    const deadline=Date.now()+5000
+    while(!heldPermission&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,20))
+    assert.ok(heldPermission,"the permission response must be held before the Bot finishes")
+  }
   if(scenario==="busy")await evaluate(sessionId,"window.chatObservation.visibility('hidden')")
   if(scenario==="leave"||scenario==="revoke"){
     if(scenario==="leave"){await evaluate(sessionId,"document.querySelector('.pa-chat-back').click()");await until(sessionId,"!document.querySelector('.pa-chat-layout')")}
@@ -391,10 +405,17 @@ try{
     }
   }else{
   await until(sessionId,"document.body.innerText.includes('Synthetic observation final answer')")
+  const visibleAt=performance.now()
   const complete=await capture(sessionId,"completed")
   assert.equal(await evaluate(sessionId,`[...document.querySelectorAll('.pa-message')].filter(e=>e.textContent.includes(${JSON.stringify(text)})).length`),1,"the optimistic and canonical message must not duplicate")
   assert.equal(await evaluate(sessionId,"document.querySelectorAll('.pa-sending').length"),0)
   assert.equal(traffic.filter(p=>p.word==='project-assistants.send').length,1)
+  if(scenario==="slow-permissions"){
+    const next=traffic.find(p=>p.mode==="events"&&p.acceptedAt>=heldPermission.finishedAt)
+    assert.ok(next,"the chat must read events after the Bot finishes")
+    console.log(JSON.stringify({eventAfterFinishMs:next.acceptedAt-heldPermission.finishedAt,replyVisibleAfterFinishMs:visibleAt-heldPermission.finishedAt,permissionAnsweredBeforeEvents:heldPermission.returnedAt<=next.acceptedAt}))
+    assert.ok(!heldPermission.returnedAt||next.acceptedAt<heldPermission.returnedAt,"the pending permission response must not block delivery of a Bot reply")
+  }
   if(scenario==="late-message"){
     const terminal=traffic.find(p=>p.terminal&&p.delayedAssistantRows>0)
     assert.ok(terminal,"the terminal event must arrive with its answer omitted by the fault")
