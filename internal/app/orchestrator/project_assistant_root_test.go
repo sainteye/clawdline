@@ -55,7 +55,7 @@ func TestBotOpensARootOnceAcrossARetry(t *testing.T) {
 			t.Errorf("brief lacks %q:\n%s", want, brief)
 		}
 	}
-	for _, child := range []string{"TASK_SECRET", "result.json", "Do not push", "task accept"} {
+	for _, child := range []string{"result.json", "Do not push", "task accept"} {
 		if strings.Contains(string(brief), child) {
 			t.Errorf("brief carries the child restriction %q", child)
 		}

@@ -16,12 +16,6 @@ import (
 
 // The two things a child is given: a file it reads, and one line typed into its
 // composer.
-//
-// The line is the only place the secret travels. It is not in task.json, not in
-// CHILD.md and not in any response — a credential written to a file under a
-// shared root is a credential somebody else can read, and the whole point of
-// per-task secrets is that a child can prove it is itself without holding
-// anything that authorises it elsewhere.
 
 // finishCommand is the one line a child runs to publish its result:
 // `clawdline task finish`, named by this daemon's own absolute path so that it
@@ -30,15 +24,12 @@ func (b *Broker) finishCommand(dir string, port int) string {
 	return b.taskCommand("finish", dir, port)
 }
 
-// acceptCommand is the one line a child runs to sign for its briefing. The
-// secret goes in through the environment, never argv: `ps` shows argv to
-// anybody on the machine, and the command never prints it back.
+// acceptCommand is the one line a child runs to sign for its briefing.
 func (b *Broker) acceptCommand(dir string, port int) string {
-	return AcceptSecretEnv + "=<TASK_SECRET> " + b.taskCommand("accept", dir, port)
+	return b.taskCommand("accept", dir, port)
 }
 
-// AcceptSecretEnv is where `clawdline task accept` reads the task secret
-// from, when it is not on stdin.
+// AcceptSecretEnv is the legacy task credential input.
 const AcceptSecretEnv = "CLAWDLINE_TASK_SECRET"
 
 func (b *Broker) taskCommand(verb, dir string, port int) string {
@@ -64,14 +55,11 @@ func (b *Broker) taskExecutable() string {
 
 // FirstLine is what is typed into the child's composer.
 //
-// Byte-for-byte the Swift app's shape, including the verbatim announcement:
-// the person watching that tab should see the same sentence whichever broker
-// opened it, and "say this first, verbatim" is what makes a tab identifiable as
-// a Clawdline child before it has done anything.
-func FirstLine(r Record, secret, language string) string {
+// The prefix and verbatim announcement identify the child and its task.
+func FirstLine(r Record, language string) string {
 	return fmt.Sprintf(
-		projects.ChildFirstLinePrefix+"%s. Say this line first, verbatim: %s Then read %s/CHILD.md and follow it exactly. TASK_SECRET=%s",
-		r.ID, announce(r.Title, language), r.Dir, secret)
+		projects.ChildFirstLinePrefix+"%s. Say this line first, verbatim: %s Then read %s and follow it exactly.",
+		r.ID, announce(r.Title, language), filepath.ToSlash(filepath.Join(r.Dir, "CHILD.md")))
 }
 
 // announce is L.t.childAnnounce. Two languages, because this daemon ships one
@@ -102,7 +90,6 @@ func (b *Broker) ChildBrief(r Record, cwd string) string {
 	if port == 0 {
 		port = 7727
 	}
-	base := fmt.Sprintf("http://127.0.0.1:%d/v1/orchestrator/tasks/%s", port, r.ID)
 	verification := r.TimeoutMinutes / 3
 	reviewTask := briefRequiresReview(r)
 
@@ -200,21 +187,16 @@ func (b *Broker) ChildBrief(r Record, cwd string) string {
 	w("Up to 5 notifications, only when the person is waiting on you:")
 	w("")
 	w("```bash")
-	w("curl --fail-with-body -sS -X POST %s/notify \\", base)
-	w(`  -H "X-Clawdline-Task-Secret: <TASK_SECRET>" \`)
-	w(`  -H 'Content-Type: application/json' \`)
-	w(`  -d '{"title":"<at most 80 characters>","body":"<at most 500 characters>"}'`)
+	w("%s task notify --port %d --title '<at most 80 characters>' --body '<at most 500 characters>' %s",
+		projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
 	w("```")
 	w("")
 	w("One note only when the write set, approach, dependency, risk or blocker materially differs")
-	w("from this briefing. Without loopback, write the whole file %s/progress.json", dir)
-	w(`as {"task_secret": "<TASK_SECRET>", "note": "<the same sentence>"} instead.`)
+	w("from this briefing. If loopback is unavailable, the CLI saves the receipt for the broker.")
 	w("")
 	w("```bash")
-	w("curl --fail-with-body -sS -X POST %s/progress \\", base)
-	w(`  -H "X-Clawdline-Task-Secret: <TASK_SECRET>" \`)
-	w(`  -H 'Content-Type: application/json' \`)
-	w(`  -d '{"note":"<one sentence, at most 300 characters>"}'`)
+	w("%s task progress --port %d --note '<one sentence, at most 300 characters>' %s",
+		projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
 	w("```")
 	w("")
 
@@ -226,7 +208,6 @@ func (b *Broker) ChildBrief(r Record, cwd string) string {
 	w("```json")
 	w(`{"clawdline_protocol": 1,`)
 	w(` "task_id": %q,`, r.ID)
-	w(` "task_secret": "<the TASK_SECRET value from your first message>",`)
 	w(` "status": "success",`)
 	w(` "summary": "<outcome>\n\n<verification>\n\n<remaining work, if any>",`)
 	w(` "symbols": ["<every name your change introduced>", "..."],`)
@@ -374,8 +355,8 @@ func (b *Broker) writeGateCheckerBrief(w func(string, ...any), r Record, cwd, di
 	w("Put an artifact under one of the writable scratch directories, then run:")
 	w("")
 	w("```bash")
-	w("%s=<TASK_SECRET> %s task gate-evidence --port %d --artifact <stable-id> --media-type <media/type> %s <file>",
-		AcceptSecretEnv, projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
+	w("%s task gate-evidence --port %d --artifact <stable-id> --media-type <media/type> %s <file>",
+		projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
 	w("```")
 	w("")
 	w("At most %d artifacts, %d bytes each and %d bytes total are accepted. Keep each returned artifact id;")
@@ -400,8 +381,8 @@ func (b *Broker) writeGateCheckerBrief(w func(string, ...any), r Record, cwd, di
 	w("Then run:")
 	w("")
 	w("```bash")
-	w("%s=<TASK_SECRET> %s task gate-result --port %d %s <json-file>",
-		AcceptSecretEnv, projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
+	w("%s task gate-result --port %d %s <json-file>",
+		projects.ShellQuoted(b.taskExecutable()), port, projects.ShellQuoted(dir))
 	w("```")
 	w("")
 	w("The daemon validates the exact result bytes, frozen identity, referenced durable artifacts, and the")

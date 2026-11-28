@@ -3,6 +3,7 @@ package taskdir
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/contract"
@@ -24,6 +26,7 @@ import (
 //	task.json          the brief, written once, 0600
 //	CHILD.md           the task and its commands; the shared protocol is
 //	                   `clawdline guide child`, 0600
+//	credential         the local CLI's protected, per-task credential
 //	accepted.json      the child's signed receipt for its briefing, when it
 //	                   cannot reach loopback (D10)
 //	progress.json      a material boundary change, rewritten in place
@@ -89,26 +92,48 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // stands aside for it rather than writing over it (D16).
 var ErrResultExists = errors.New("result.json already exists")
 
+// ErrCredentialUnavailable covers missing, revoked, mismatched and unsafe credentials.
+var ErrCredentialUnavailable = errors.New("task_credential_unavailable")
+
+// ErrCredentialUnreadable is an open or read that failed without saying
+// anything about the credential itself — a descriptor limit, a permission
+// changed for a moment. It never authenticates; callers ask again later
+// instead of refusing the task's receipts for good.
+var ErrCredentialUnreadable = errors.New("task_credential_unreadable")
+
+// credentialOpenError separates a credential that is gone or was substituted
+// from a read that may succeed next time.
+func credentialOpenError(err error) error {
+	if errors.Is(err, ErrCredentialUnavailable) || errors.Is(err, fs.ErrNotExist) || substitutedCredential(err) {
+		return ErrCredentialUnavailable
+	}
+	return ErrCredentialUnreadable
+}
+
+const credentialName = "credential"
+
 // Brief is what goes into task.json. The field names are the protocol: a child
 // reads this file with its own tools, and every assistant on this machine has
 // been told these names.
 type Brief struct {
-	Investigation  *schedulewebhook.InvestigationRef `json:"investigation,omitempty"`
-	Protocol       int                               `json:"clawdline_protocol"`
-	TaskID         string                            `json:"task_id"`
-	Kind           string                            `json:"kind"`
-	Assistant      string                            `json:"assistant"`
-	PermissionMode string                            `json:"permission_mode"`
-	Claims         []string                          `json:"claims"`
-	Isolation      string                            `json:"isolation"`
-	ProjectDir     string                            `json:"project_dir"`
-	Title          string                            `json:"title"`
-	Instructions   string                            `json:"instructions"`
-	Deliverables   []string                          `json:"deliverables,omitempty"`
-	TimeoutMinutes int                               `json:"timeout_minutes"`
-	Persona        string                            `json:"persona,omitempty"`
-	CreatedAt      string                            `json:"created_at"`
-	Root           *RootRef                          `json:"root,omitempty"`
+	Investigation *schedulewebhook.InvestigationRef `json:"investigation,omitempty"`
+	Protocol      int                               `json:"clawdline_protocol"`
+	TaskID        string                            `json:"task_id"`
+	// CredentialSHA256 identifies local-credential tasks without disclosing the value.
+	CredentialSHA256 string   `json:"credential_sha256,omitempty"`
+	Kind             string   `json:"kind"`
+	Assistant        string   `json:"assistant"`
+	PermissionMode   string   `json:"permission_mode"`
+	Claims           []string `json:"claims"`
+	Isolation        string   `json:"isolation"`
+	ProjectDir       string   `json:"project_dir"`
+	Title            string   `json:"title"`
+	Instructions     string   `json:"instructions"`
+	Deliverables     []string `json:"deliverables,omitempty"`
+	TimeoutMinutes   int      `json:"timeout_minutes"`
+	Persona          string   `json:"persona,omitempty"`
+	CreatedAt        string   `json:"created_at"`
+	Root             *RootRef `json:"root,omitempty"`
 	// WorkID is the work item the dispatch named, kept in the file so a
 	// respawn — which copies this file — is the same work (D36).
 	WorkID string `json:"work_id,omitempty"`
@@ -190,7 +215,7 @@ type Verification struct {
 // each time; the broker keeps the newest few.
 type Progress struct {
 	Secret string `json:"task_secret"`
-	Note   string `json:"note"`
+	Note   string `json:"note,omitempty"`
 }
 
 // ready is the finalization marker the child's validator writes.
@@ -205,9 +230,8 @@ type ready struct {
 // protocol in it.
 //
 // The directory is 0700 and each file 0600, in that order, so nothing is ever
-// briefly world-readable. The secret is not written here at all: it travels to
-// the child in the one message the broker types, and what this directory holds
-// is the part a person may read over somebody's shoulder.
+// briefly world-readable. The credential is created separately before
+// the child is launched.
 func (r Root) Write(brief Brief, childMD string) (string, error) {
 	dir := r.Path(brief.TaskID)
 	if err := os.MkdirAll(filepath.Join(dir, "artifacts"), 0o700); err != nil {
@@ -229,6 +253,88 @@ func (r Root) Write(brief Brief, childMD string) (string, error) {
 		}
 	}
 	return dir, nil
+}
+
+// WriteCredential creates the credential exactly once, before the first input.
+func (r Root) WriteCredential(id, secret string) error {
+	if !isTaskID(id) || !taskSecretPattern.MatchString(secret) {
+		return ErrCredentialUnavailable
+	}
+	f, err := openProtectedTaskFile(r.Path(id), credentialName, true)
+	if err != nil {
+		return ErrCredentialUnavailable
+	}
+	_, err = io.WriteString(f, id+"\n"+secret)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err != nil || closeErr != nil {
+		return ErrCredentialUnavailable
+	}
+	if err := syncDir(r.Path(id)); err != nil {
+		return ErrCredentialUnavailable
+	}
+	return nil
+}
+
+// ReadCredential verifies the file against the digest from the caller's
+// trusted task record (broker) or local manifest (CLI).
+func ReadCredential(dir, id, digest string) (string, error) {
+	if !isTaskID(id) || filepath.Base(filepath.Clean(dir)) != id || !taskSecretPattern.MatchString(digest) {
+		return "", ErrCredentialUnavailable
+	}
+	f, err := openProtectedTaskFile(dir, credentialName, false)
+	if err != nil {
+		return "", credentialOpenError(err)
+	}
+	defer f.Close()
+	prefix := id + "\n"
+	body, err := io.ReadAll(io.LimitReader(f, int64(len(prefix)+sha256.Size*2+1)))
+	if err != nil {
+		return "", ErrCredentialUnreadable
+	}
+	if !bytes.HasPrefix(body, []byte(prefix)) {
+		return "", ErrCredentialUnavailable
+	}
+	secret := body[len(prefix):]
+	sum := sha256.Sum256(secret)
+	if !taskSecretPattern.Match(secret) || subtle.ConstantTimeCompare([]byte(digest), []byte(hex.EncodeToString(sum[:]))) != 1 {
+		return "", ErrCredentialUnavailable
+	}
+	return string(secret), nil
+}
+
+// LoadCredential returns the local identity and credential. An empty secret
+// is reserved for a legacy manifest; callers may then use the legacy input.
+func LoadCredential(dir string) (id, secret string, err error) {
+	body, err := readBounded(filepath.Join(dir, "task.json"), resultLimit)
+	if err != nil {
+		return "", "", ErrCredentialUnavailable
+	}
+	return credentialFromBrief(dir, body)
+}
+
+func credentialFromBrief(dir string, body []byte) (id, secret string, err error) {
+	var brief struct {
+		TaskID     string          `json:"task_id"`
+		Credential json.RawMessage `json:"credential_sha256"`
+	}
+	if json.Unmarshal(body, &brief) != nil || brief.TaskID == "" ||
+		strings.ContainsAny(brief.TaskID, "/\\ \r\n\t?#%") || brief.TaskID == "." || brief.TaskID == ".." {
+		return "", "", ErrCredentialUnavailable
+	}
+	if len(brief.Credential) == 0 {
+		if _, err := os.Lstat(filepath.Join(dir, credentialName)); !os.IsNotExist(err) {
+			return "", "", ErrCredentialUnavailable
+		}
+		return brief.TaskID, "", nil
+	}
+	var digest string
+	if json.Unmarshal(brief.Credential, &digest) != nil {
+		return "", "", ErrCredentialUnavailable
+	}
+	secret, err = ReadCredential(dir, brief.TaskID, digest)
+	return brief.TaskID, secret, err
 }
 
 // writeOwned writes a file only this user can read, without a window where it

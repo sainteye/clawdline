@@ -41,7 +41,7 @@
   "main_skill_install_uninstall_put_this_build": "  skill <install|uninstall>     put this build's skill stub in ~/.claude/skills/clawdline, or put back what was there",
   "main_store_d_events_d_broker_tasks": "store     %d events, %d broker tasks\n",
   "main_store_unreadable_v": "store     unreadable: %v\n",
-  "main_task_accept_port_n_task_dir": "  task accept [--port n] <task dir>   a child signing for its briefing; secret from CLAWDLINE_TASK_SECRET or stdin",
+  "main_task_accept_port_n_task_dir": "  task accept [--port n] <task dir>   a child signing for its briefing using the local task credential",
   "main_task_ack_task_id_notice_id": "  task ack <task id> <notice id>      close a completion notice by hand; rarely needed",
   "main_task_finish_port_n_task_dir": "  task finish [--port n] <task dir>   a child's result, validated and put in place; no node needed",
   "main_task_land_task_id_state_target": "  task land <task id> <state> [--target b --commit c]   record a landing a merge does not record by itself",

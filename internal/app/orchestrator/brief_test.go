@@ -3,12 +3,78 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
+
+type credentialLaunchRecorder struct {
+	openingLauncher
+	command string
+}
+
+func (l *credentialLaunchRecorder) NewTmuxSession(_ context.Context, _, _, cmd string) (string, error) {
+	l.command = cmd
+	return l.pane, nil
+}
+
+func TestTerminalDispatchKeepsCredentialOutOfFirstInput(t *testing.T) {
+	for _, assistant := range []session.Assistant{session.AssistantClaude, session.AssistantCodex} {
+		t.Run(string(assistant), func(t *testing.T) {
+			b, ctx := newTestBroker(t)
+			id := "b7000000-0000-4000-8000-000000000040"
+			launcher := &credentialLaunchRecorder{openingLauncher: openingLauncher{pane: "%40"}}
+			b.Launcher = launcher
+			b.Live = func(context.Context) []session.Session {
+				return []session.Session{
+					{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
+					{ID: launcher.pane, Assistant: assistant},
+				}
+			}
+			var messages []string
+			b.Type = func(_ context.Context, _ string, line string) error {
+				messages = append(messages, line)
+				return nil
+			}
+			writeBrief(t, b, id, b.Dir, map[string]any{"assistant": string(assistant)})
+			out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
+			if err != nil || out.Record.State != StateSpawning {
+				t.Fatalf("dispatch did not spawn: state %v, error %v", out.Record.State, err)
+			}
+			if len(messages) != 1 || !strings.HasPrefix(messages[0], "You are a Clawdline CHILD agent for task ") || !strings.Contains(messages[0], id) || !strings.Contains(messages[0], "/CHILD.md") {
+				t.Fatal("expected one first input identifying the task and its briefing")
+			}
+			if strings.Contains(messages[0], w1Secret) || strings.Contains(launcher.command, w1Secret) {
+				t.Fatal("synthetic credential reached first input or launch command")
+			}
+			input, err := json.Marshal(messages[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw := `{"type":"user","message":{"content":` + string(input) + `}}`
+			read := transcript.ReadClaude
+			if assistant == session.AssistantCodex {
+				raw = `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":` + string(input) + `}}}`
+				read = transcript.ReadCodex
+			}
+			path := filepath.Join(t.TempDir(), "record.jsonl")
+			if err := os.WriteFile(path, []byte(raw+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			page, err := read(path, 10)
+			if err != nil || len(page.Entries) != 1 || page.Entries[0].Kind != transcript.KindUser ||
+				page.Entries[0].Text != messages[0] || strings.Contains(raw, w1Secret) {
+				t.Fatalf("synthetic provider record did not retain only the delivered input: %v", err)
+			}
+		})
+	}
+}
 
 // briefTestRecord is a task as admission leaves it: instructions with a
 // heading and a code fence of their own, declared writes, deliverables.
@@ -62,7 +128,7 @@ func TestTheBriefingSignsWithOneCommand(t *testing.T) {
 	b := &Broker{Tasks: taskdir.New(t.TempDir()), Executable: "/opt/clawdline", Port: 7791}
 	r := briefTestRecord()
 	brief := b.ChildBrief(r, "/p")
-	want := "CLAWDLINE_TASK_SECRET=<TASK_SECRET> '/opt/clawdline' task accept --port 7791 '" + b.Tasks.Path(r.ID) + "'"
+	want := "'/opt/clawdline' task accept --port 7791 '" + b.Tasks.Path(r.ID) + "'"
 	if !strings.Contains(brief, want) {
 		t.Errorf("CHILD.md does not sign with %q", want)
 	}
@@ -178,13 +244,13 @@ func TestTheBriefingPointsAtTheSharedProtocolInsteadOfCarryingIt(t *testing.T) {
 	r.Persona = "backend"
 	brief := b.ChildBrief(r, "/p")
 	for _, want := range []string{"`'/opt/clawdline' guide child`", "result.json.tmp", `"clawdline_protocol": 1`,
-		"'/opt/clawdline' task finish --port 7791", "/progress", "/notify"} {
+		"'/opt/clawdline' task finish --port 7791", "task progress", "task notify"} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("CHILD.md does not carry %q", want)
 		}
 	}
 	guide := ChildGuide()
-	for _, shared := range []string{"is not decoration", "You are the bottom of this tree",
+	for _, shared := range []string{"private progress receipt", "You are the bottom of this tree",
 		"command screening", "the paragraph you were going to write anyway", "Do the cheapest verification pass"} {
 		if strings.Contains(brief, shared) {
 			t.Errorf("CHILD.md still carries the shared protocol's %q", shared)

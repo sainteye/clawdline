@@ -2,8 +2,8 @@
 
 An investigation is one frozen Cloud incident delivered to one explicitly bound
 schedule. The daemon uses its existing machine credential, never a superuser
-credential. The agent receives a read-only evidence file and its own task secret;
-neither Cloud credential appears in its brief or result.
+credential. The agent receives a read-only evidence file. The local task CLI
+authenticates from the task directory when signing for work or publishing a result.
 
 ## Bind a schedule
 

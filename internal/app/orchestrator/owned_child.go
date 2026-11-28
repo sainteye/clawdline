@@ -53,7 +53,7 @@ func ownedChildMatchesFor(s session.Session, id, native, cwd, assistant string) 
 		filepath.Clean(s.CWD) == filepath.Clean(cwd)
 }
 
-func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd, secret string, opened func()) Record {
+func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, opened func()) Record {
 	fail := func(err error) Record {
 		r.SpawnError = err.Error()
 		if r.ChildTerminalID != "" {
@@ -169,7 +169,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd, secret stri
 		return fail(err)
 	}
 	workflowBound = true
-	if err := b.typeLine(launchCtx, r.ChildTerminalID, FirstLine(r, secret, b.Language)); err != nil {
+	if err := b.typeLine(launchCtx, r.ChildTerminalID, FirstLine(r, b.Language)); err != nil {
 		r.SpawnError = err.Error()
 		r.Unbriefed = nothingTyped(err)
 	}

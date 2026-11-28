@@ -12,7 +12,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -113,12 +112,12 @@ func TestInvestigationEvidenceIsDurableBeforeAcceptanceAndReportSurvivesReceiptR
 	if err != nil || schedulewebhook.ValidateInvestigationBundle(evidence, *claim.Investigation, runtime.Identity) != nil {
 		t.Fatal("missing valid read-only evidence file")
 	}
-	secret := regexp.MustCompile(`TASK_SECRET=([0-9a-f]{64})$`).FindStringSubmatch(f.term.lineFor(record.ChildTerminalID))
-	if len(secret) != 2 {
-		t.Fatal("no task secret")
+	_, secret, err := taskdir.LoadCredential(record.Dir)
+	if err != nil || secret == "" || strings.Contains(f.term.lineFor(record.ChildTerminalID), secret) {
+		t.Fatal("the investigation credential was missing or exposed in its first input")
 	}
 	report := map[string]any{"schema": "clawdline.health_investigation.report.v1", "investigation_id": claim.Investigation.InvestigationID, "conclusion": "fix_prepared", "fix_commit": strings.Repeat("d", 40), "evidence_refs": []string{"he_" + strings.Repeat("c", 40)}}
-	result := map[string]any{"clawdline_protocol": 1, "task_id": row.TaskID, "task_secret": secret[1], "status": "success", "summary": "Prepared a public fix", "investigation_report": report}
+	result := map[string]any{"clawdline_protocol": 1, "task_id": row.TaskID, "task_secret": secret, "status": "success", "summary": "Prepared a public fix", "investigation_report": report}
 	resultPath := filepath.Join(record.Dir, "result.json")
 	// A valid secret cannot report for a different investigation.
 	report["investigation_id"] = "hiv_" + strings.Repeat("f", 32)
@@ -140,7 +139,7 @@ func TestInvestigationEvidenceIsDurableBeforeAcceptanceAndReportSurvivesReceiptR
 	if held.Result != nil {
 		t.Fatal("accepted wrong secret")
 	}
-	result["task_secret"] = secret[1]
+	result["task_secret"] = secret
 	correct, _ := json.Marshal(result)
 	_ = os.WriteFile(resultPath, correct, 0o600)
 	f.b.Pass(ctx)

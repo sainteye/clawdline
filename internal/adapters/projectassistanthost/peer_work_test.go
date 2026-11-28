@@ -3,7 +3,6 @@ package projectassistanthost
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -22,8 +21,6 @@ type peerWorkTools interface {
 	MessageWork(context.Context, string, string, string) (pa.WorkMessageReceipt, error)
 	MessageBot(context.Context, pa.BotMessageRequest) (pa.Exchange, error)
 }
-
-var launchedSecret = regexp.MustCompile(`TASK_SECRET=([0-9a-f]{64})`)
 
 // A Bot answering another Bot's message_bot runs in a private thread worker.
 // That turn still reads and adds to the work this same Bot dispatched from its
@@ -70,20 +67,25 @@ func TestPeerRequestTurnReachesOnlyItsOwnBotsDispatchedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The broker types the briefing, carrying the secret, into the worker.
-	var secret []string
+	_, secret, err := taskdir.LoadCredential(f.o.Broker.Tasks.Path(link.TaskID))
+	if err != nil || secret == "" {
+		t.Fatal("the worker cannot load its credential", err)
+	}
 	fixtureEventually(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, line := range typed {
-			if secret = launchedSecret.FindStringSubmatch(line); secret != nil {
+			if strings.HasPrefix(line, "You are a Clawdline CHILD agent for task "+link.TaskID) {
+				if strings.Contains(line, secret) {
+					t.Fatal("worker briefing exposed its credential")
+				}
 				typed = nil
 				return true
 			}
 		}
 		return false
 	})
-	if _, err = f.o.Broker.Accept(ctx, link.TaskID, secret[1]); err != nil {
+	if _, err = f.o.Broker.Accept(ctx, link.TaskID, secret); err != nil {
 		t.Fatal(err)
 	}
 	main.reply <- app.PromptResult{FinalText: "Dispatched."}

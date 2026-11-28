@@ -314,13 +314,6 @@ type Broker struct {
 	// GateFault is the failure-injection seam between durable checker bytes
 	// and their response/settlement. Production leaves it nil.
 	GateFault func(point string) error
-	// spawning holds the plaintext secret between admitting a task and typing
-	// it into the child. It is in memory only and is dropped the moment the
-	// briefing is typed: the hash on disk is what authenticates the child
-	// afterwards, and a plaintext secret at rest is a credential nobody meant
-	// to keep.
-	secrets map[string]string
-
 	// callbacks is every callback command this process started and has not
 	// yet seen exit (callback.go). In memory only: after a restart the
 	// evidence in each callback's task directory takes its place.
@@ -480,7 +473,41 @@ func SecretMatches(storedHash, presented string) bool {
 	if storedHash == "" || presented == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(storedHash), []byte(HashSecret(presented))) == 1
+	return subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(storedHash, localCredentialPrefix)), []byte(HashSecret(presented))) == 1
+}
+
+// Stored alongside the digest so a missing task directory never turns a
+// local-credential task back into a legacy bearer-only task.
+const localCredentialPrefix = "file-v1:"
+
+func (b *Broker) checkLocalCredential(id, hash string) error {
+	digest, local := strings.CutPrefix(hash, localCredentialPrefix)
+	if !local {
+		return nil
+	}
+	_, err := taskdir.ReadCredential(b.Tasks.Path(id), id, digest)
+	return err
+}
+
+// credentialRefusal answers a credential check: gone or substituted is
+// final, a read that failed is asked again.
+func credentialRefusal(err error) Refusal {
+	if errors.Is(err, taskdir.ErrCredentialUnreadable) {
+		return credentialUnreadable()
+	}
+	return credentialUnavailable()
+}
+
+// credentialUnreadable is retryable: nothing is settled and the child or
+// the next beat asks again.
+func credentialUnreadable() Refusal {
+	return refuse(http.StatusServiceUnavailable, "task_credential_unreadable",
+		"The local task credential could not be read just now. Nothing was recorded; run the same command again.")
+}
+
+func credentialUnavailable() Refusal {
+	return refuse(http.StatusForbidden, "task_credential_unavailable",
+		"The local task credential is unavailable. Check the original task directory on the dispatching machine. If the credential is missing, changed, or revoked, dispatch a new task.")
 }
 
 // Records reads every task this broker holds, newest first, and every stored
@@ -1012,23 +1039,10 @@ func (b *Broker) Authenticate(ctx context.Context, id, secret string) (Record, s
 	if !SecretMatches(hash, secret) {
 		return Record{}, "", badSecret()
 	}
-	return r, hash, nil
-}
-
-// rememberSecret holds a plaintext secret until the child has been briefed.
-func (b *Broker) rememberSecret(id, secret string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.secrets == nil {
-		b.secrets = map[string]string{}
+	if err := b.checkLocalCredential(id, hash); err != nil {
+		return Record{}, "", credentialRefusal(err)
 	}
-	b.secrets[id] = secret
-}
-
-func (b *Broker) forgetSecret(id string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	delete(b.secrets, id)
+	return r, hash, nil
 }
 
 // admitDispatch takes one ticket from the rate window, or refuses.

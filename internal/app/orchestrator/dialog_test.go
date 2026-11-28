@@ -2,10 +2,15 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -19,7 +24,7 @@ const bypassScreen = stallRule + "\n  WARNING: Claude Code running in Bypass Per
 	"  in Bypass Permissions mode.\n\n" +
 	"  ❯ No, exit\n    Yes, I accept\n\n  Enter to confirm · Esc to cancel\n"
 
-const dialogSecret = "d1a10900d1a10900d1a10900d1a10900"
+const dialogSecret = w1Secret
 
 // A briefed child can need approval before its acceptance command runs. That
 // menu is not evidence that its briefing was never delivered.
@@ -58,19 +63,28 @@ func TestAnUnsignedApprovalStillHasItsTaskDeadline(t *testing.T) {
 	}
 }
 
-// newDialogRig is the stall rig's child, left at a dialog with its secret
-// still held, the way Dispatch leaves one.
+// newDialogRig is the stall rig's child, with its credential and dialog
+// state persisted the way Dispatch leaves them.
 func newDialogRig(t *testing.T, id string) *stallRig {
 	t.Helper()
-	x := newStallRig(t, id)
+	hash := HashSecret(dialogSecret)
+	x := newStallRigWithHash(t, id, localCredentialPrefix+hash)
+	brief := x.record().Brief()
+	brief.CredentialSHA256 = hash
+	if _, err := x.b.Tasks.Write(brief, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.b.Tasks.WriteCredential(id, dialogSecret); err != nil {
+		t.Fatal(err)
+	}
 	x.show(bypassScreen)
 	if _, err := x.b.mutate(x.ctx, id, "task.spawned", func(r *Record) error {
 		r.AwaitingDialogSince = x.now
+		r.Dir = x.b.Tasks.Path(id)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	x.b.rememberSecret(id, dialogSecret)
 	return x
 }
 
@@ -104,8 +118,7 @@ func TestABriefingLeavesADialogForAPerson(t *testing.T) {
 
 // The spawn clock does not judge a child left at a dialog, and neither does
 // the stall watch: nothing is typed and nothing ends while the dialog is up.
-// Once the person answers and a composer is drawn, the briefing — secret and
-// all — is typed exactly once.
+// After a restart and a composer is drawn, the briefing is typed exactly once.
 func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 	x := newDialogRig(t, "d1a10002-0000-4000-8000-000000000002")
 
@@ -118,17 +131,28 @@ func TestADialogAnsweredInTheTabIsBriefedOnce(t *testing.T) {
 		t.Fatalf("typed %q at a dialog", got)
 	}
 
+	reopened, err := store.Open(x.b.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	restarted := &Broker{Store: reopened, Tasks: x.b.Tasks, Dir: x.b.Dir, Git: x.b.Git}
+	x.wire(restarted)
+	x.b = restarted
 	x.show(stalledScreen)
 	x.run(time.Minute)
 	got := x.nudges()
-	if len(got) != 1 || !strings.Contains(got[0], "TASK_SECRET="+dialogSecret) {
+	if len(got) != 1 || !strings.Contains(got[0], x.id) || strings.Contains(got[0], dialogSecret) {
 		t.Fatalf("once the composer was up, typed %q; want the briefing once", got)
 	}
 	if r := x.record(); r.State != StateSpawning || !r.AwaitingDialogSince.IsZero() {
 		t.Fatalf("after the briefing: %q, since %v; want spawning and no longer waiting", r.State, r.AwaitingDialogSince)
 	}
-	if _, held := x.b.heldSecret(x.id); held {
-		t.Fatal("the secret is still held after it was typed")
+	if _, err := x.b.Accept(x.ctx, x.id, dialogSecret); err != nil {
+		t.Fatal(err)
+	}
+	if r := x.record(); r.State != StateBriefed {
+		t.Fatalf("signed receipt did not advance task: %v", r.State)
 	}
 	if n := x.events("task.briefed_after_dialog"); n != 1 {
 		t.Fatalf("task.briefed_after_dialog events = %d, want 1", n)
@@ -156,11 +180,12 @@ func TestADialogAnsweredByLeavingEndsTheTask(t *testing.T) {
 	}
 }
 
-// A daemon that restarted during the wait holds no secret, so nobody can
-// brief the child: it ends as unbriefed, never typed at.
+// A revoked credential prevents a delayed send.
 func TestADialogOutlivingItsSecretEndsTheTask(t *testing.T) {
 	x := newDialogRig(t, "d1a10004-0000-4000-8000-000000000004")
-	x.b.forgetSecret(x.id)
+	if err := os.Remove(filepath.Join(x.b.Tasks.Path(x.id), "credential")); err != nil {
+		t.Fatal(err)
+	}
 	x.show(stalledScreen)
 	x.run(time.Minute)
 	r := x.record()
@@ -169,6 +194,39 @@ func TestADialogOutlivingItsSecretEndsTheTask(t *testing.T) {
 	}
 	if got := x.nudges(); len(got) != 0 {
 		t.Fatalf("typed %q with no secret", got)
+	}
+}
+
+func TestDialogRetriesOnlyConfirmedUnsentInput(t *testing.T) {
+	for _, confirmed := range []bool{true, false} {
+		name := "uncertain"
+		if confirmed {
+			name = "unsent"
+		}
+		t.Run(name, func(t *testing.T) {
+			x := newDialogRig(t, "d1a10008-0000-4000-8000-000000000008")
+			x.show(stalledScreen)
+			sends := 0
+			x.b.Type = func(context.Context, string, string) error {
+				sends++
+				if sends > 1 {
+					return nil
+				}
+				if confirmed {
+					return terminal.Unsent{Why: "synthetic refusal before writing"}
+				}
+				return errors.New("synthetic uncertain write")
+			}
+			x.b.Pass(x.ctx)
+			x.b.Pass(x.ctx)
+			want := 1
+			if confirmed {
+				want++
+			}
+			if sends != want {
+				t.Fatalf("%s send happened %d times, expected %d", name, sends, want)
+			}
+		})
 	}
 }
 

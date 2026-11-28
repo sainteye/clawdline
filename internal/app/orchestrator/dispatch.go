@@ -449,10 +449,6 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	// Written before anything is opened or made. From here on the task exists
 	// whatever happens to this process. A create, not a save: see create.
 	//
-	// The secret is held before the record exists, so there is no moment at
-	// which this process has a queued task it could brief and does not know
-	// it: the beat settles a queued task whose dispatcher is gone (watch.go),
-	// and it must never mistake this one for such a task.
 	if req.assistant != nil {
 		current, err := b.checkAssistantRequest(ctx, req.assistant.request)
 		if err != nil {
@@ -463,10 +459,8 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		}
 	}
 	hash := HashSecret(req.Secret)
-	b.rememberSecret(record.ID, req.Secret)
-	ids, err := b.create(ctx, record, hash, effects...)
+	ids, err := b.create(ctx, record, localCredentialPrefix+hash, effects...)
 	if err != nil {
-		b.forgetSecret(record.ID)
 		return Dispatched{}, err
 	}
 	refund = false
@@ -489,24 +483,14 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	}
 
 	// The brief the child reads, beside the task.json the caller wrote.
-	if _, err := b.Tasks.Write(record.Brief(), b.ChildBrief(record, cwd)); err != nil {
+	brief := record.Brief()
+	brief.CredentialSHA256 = hash
+	if _, err := b.Tasks.Write(brief, b.ChildBrief(record, cwd)); err != nil {
 		// The caller's task.json is already there; failing to add CHILD.md is
 		// still a failure to brief, and a child told to read a file that is not
 		// there is worse than one that never started.
 		settled, _ := b.Settle(ctx, record.ID, StateSpawnFailed, "Could not write CHILD.md: "+err.Error(), nil)
 		return Dispatched{Record: settled, Warnings: warnings}, nil
-	}
-	if record.Gate != nil {
-		if err := b.prepareGateReadonly(record); err != nil {
-			settled, _ := b.Settle(ctx, record.ID, StateSpawnFailed,
-				"Could not make the verification checker read-only: "+err.Error(), nil)
-			return Dispatched{Record: settled, Warnings: warnings}, nil
-		}
-		if err := b.registerGateGoCache(ctx, record); err != nil {
-			settled, _ := b.Settle(ctx, record.ID, StateSpawnFailed,
-				"Could not register the verification checker Go cache: "+err.Error(), nil)
-			return Dispatched{Record: settled, Warnings: warnings}, nil
-		}
 	}
 	spawned := b.spawnWithGoCache(ctx, record, cwd, req.Secret, opening)
 	if spawned.State == StateSpawnFailed {
@@ -542,14 +526,9 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	if err != nil {
 		return Dispatched{}, err
 	}
-	// A child left at a dialog keeps its secret in this process, and only
-	// there, until the beat types it or the task ends (dialog.go).
-	if record.AwaitingDialogSince.IsZero() || record.State != StateSpawning {
-		b.forgetSecret(record.ID)
-	}
 	// A child that was never briefed is settled now, not at the beat's clock
-	// and not at its own timeout: the secret is gone with the line above, so
-	// no reading taken later can change the answer, and every minute it waits
+	// and not at its own timeout: no reading taken later can change the
+	// answer, and every minute it waits
 	// is a minute its root is not told. The tab is recorded first, so what it
 	// opened stays accountable; a tmux pane this dispatch made is closed.
 	// Should this settlement not be written, the record already says
@@ -743,6 +722,10 @@ func shortCommit(v string) string {
 // the task rather than about the request.
 func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened func()) Record {
 	defer opened()
+	if err := b.prepareChildTaskFiles(ctx, r, secret); err != nil {
+		r.State, r.SpawnError, r.FinishedAt = StateSpawnFailed, err.Error(), b.now()
+		return r
+	}
 	if r.Model == "" && b.DefaultModel != nil {
 		r.Model = b.DefaultModel(r.Assistant)
 	}
@@ -750,7 +733,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		r.ReasoningEffort = b.DefaultReasoningEffort(r.Assistant)
 	}
 	if projects.OwnedAssistant(r.Assistant) {
-		return b.spawnOwnedChild(ctx, r, cwd, secret, opened)
+		return b.spawnOwnedChild(ctx, r, cwd, opened)
 	}
 	preflightPersona := r.Persona
 	if b.ResolveSquadSnapshot != nil && r.Persona != "" {
@@ -784,14 +767,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		r.State, r.SpawnError, r.FinishedAt = StateSpawnFailed, err.Error(), b.now()
 		return r
 	}
-	taskRoot := b.Tasks.Dir
-	var claudeTaskDir string
-	if r.Assistant == projects.AssistantClaude && r.Gate == nil && r.Kind != TaskKindSupportAnswer {
-		claudeTaskDir = b.claudeTaskDirectory()
-		if claudeTaskDir != "" {
-			taskRoot = "" // The directory is carried in Claude Code's --settings.
-		}
-	}
+	taskRoot, claudeTaskDir := b.childLaunchDirectories(r)
 	request := projects.LaunchRequest{
 		Audience:    RecordAudience(r),
 		ProjectRoot: cwd,
@@ -928,7 +904,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	// The composer needs the assistant to have drawn one before it can be
 	// typed into. Waiting here rather than in the watch beat keeps the whole
 	// spawn in one place; the beat's own 4-minute clock is the backstop.
-	err = b.brief(ctx, r, secret)
+	err = b.brief(ctx, r)
 	r.Briefing = briefingStages(err, b.now())
 	if err != nil {
 		// A dialog is not a failure to brief yet: the tab stays open for a
@@ -950,9 +926,27 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	return r
 }
 
+func (b *Broker) prepareChildTaskFiles(ctx context.Context, r Record, secret string) error {
+	if r.Dir != "" {
+		if err := b.Tasks.WriteCredential(r.ID, secret); err != nil {
+			return credentialUnavailable()
+		}
+	}
+	if r.Gate == nil {
+		return nil
+	}
+	// Seal the checker's task directory after creating its credential.
+	if err := b.prepareGateReadonly(r); err != nil {
+		return fmt.Errorf("Could not make the verification checker read-only: %w", err)
+	}
+	if err := b.registerGateGoCache(ctx, r); err != nil {
+		return fmt.Errorf("Could not register the verification checker Go cache: %w", err)
+	}
+	return nil
+}
+
 // unbriefed is brief giving up without ever having typed the line. It is the
-// one failure to brief that is a fact rather than a reading: the secret did
-// not leave this process, and it is dropped once the dispatch returns.
+// one failure to brief that is a fact rather than a reading.
 type unbriefed struct{ why error }
 
 func (u unbriefed) Error() string { return u.why.Error() }
@@ -967,8 +961,7 @@ func unbriefedVerdict(r Record) string {
 	if why == "" {
 		why = "the child session did not reach a prompt"
 	}
-	return "The briefing was never typed into the child's tab (" + why + "), and the secret it " +
-		"carries is not kept, so nothing can brief this child now. Dispatch it again."
+	return "The briefing was never typed into the child's tab (" + why + "). Dispatch it again."
 }
 
 // ChildSessionName is the tmux session one child is given.
@@ -1033,10 +1026,10 @@ func shellCommandWithExecutable(l projects.Launch, r Record, taskRoot, cwd, task
 }
 
 // Claude Code 2.1.326 and later ask for workspace trust on --add-dir, which
-// can also load configuration from that directory. The tasks directory only
+// can also load configuration from that directory. This task's directory only
 // supplies files, so pass it as a per-launch additionalDirectories setting.
 // Leave other or redirected directories to Claude Code's trust dialog.
-func (b *Broker) claudeTaskDirectory() string {
+func (b *Broker) claudeTaskDirectory(id string) string {
 	if !filepath.IsAbs(b.Dir) || b.Tasks.Dir != taskdir.New(b.Dir).Dir {
 		return ""
 	}
@@ -1044,11 +1037,23 @@ func (b *Broker) claudeTaskDirectory() string {
 	if err != nil {
 		return ""
 	}
-	dir := taskdir.New(state).Dir
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return ""
+	root := taskdir.New(state)
+	for _, dir := range []string{root.Dir, root.Path(id)} {
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+			return ""
+		}
 	}
-	return dir
+	return root.Path(id)
+}
+
+func (b *Broker) childLaunchDirectories(r Record) (addDir, settingsDir string) {
+	if r.Assistant != projects.AssistantClaude || r.Gate != nil || r.Kind == TaskKindSupportAnswer {
+		return b.Tasks.Dir, ""
+	}
+	if dir := b.claudeTaskDirectory(r.ID); dir != "" {
+		return "", dir
+	}
+	return b.Tasks.Path(r.ID), ""
 }
 
 // permissionArgs is the ceiling the dispatcher asked for, spelled the way each
@@ -1344,7 +1349,7 @@ func trustArgs(assistant, cwd string) []string {
 	return []string{"-c", projects.ShellQuoted(table)}
 }
 
-// brief types the one line that carries the secret.
+// brief types the one line that identifies the task.
 //
 // It waits for a **composer**, not merely for an assistant process. A child
 // whose first screen is a dialog — Claude Code's workspace-trust question, for
@@ -1372,7 +1377,7 @@ func trustArgs(assistant, cwd string) []string {
 //     its Return. It is never typed again: a second line is the child told its
 //     first sentence twice, or two briefings joined into one message. The
 //     answer is that failure, and the beat decides the rest on evidence.
-func (b *Broker) brief(ctx context.Context, r Record, secret string) error {
+func (b *Broker) brief(ctx context.Context, r Record) error {
 	if b.Type == nil {
 		return unbriefed{errors.New("this daemon cannot type into a terminal")}
 	}
@@ -1395,7 +1400,7 @@ func (b *Broker) brief(ctx context.Context, r Record, secret string) error {
 				dialogs = 0
 			}
 			if ready {
-				err := b.typeLine(ctx, r.ChildTerminalID, FirstLine(r, secret, b.Language))
+				err := b.typeLine(ctx, r.ChildTerminalID, FirstLine(r, b.Language))
 				if err == nil {
 					return nil
 				}
@@ -1693,7 +1698,6 @@ func (b *Broker) settleOnce(ctx context.Context, id string, state State, why str
 			return nil, err
 		}
 		effects = append(effects, batchEffects...)
-		b.forgetSecret(r.ID)
 		return effects, nil
 	})
 }

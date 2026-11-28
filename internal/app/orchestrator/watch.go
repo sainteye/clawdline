@@ -254,9 +254,15 @@ func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
 		return noteNone
 	}
 	reason := ""
+	credential := b.checkLocalCredential(r.ID, hash)
 	switch {
 	case !SecretMatches(hash, note.Secret):
 		reason = "bad_secret"
+	case errors.Is(credential, taskdir.ErrCredentialUnreadable):
+		// Not settled: the same note is read again on a later pass.
+		return noteNone
+	case credential != nil:
+		reason = "task_credential_unavailable"
 	case trimmed == "":
 		reason = "empty"
 	case utf8.RuneCountInString(trimmed) > progressLimit:
@@ -311,7 +317,7 @@ func (b *Broker) collectAccepted(ctx context.Context, r *Record) {
 	}
 	now, err := b.Accept(ctx, r.ID, receipt.Secret)
 	if err != nil {
-		if ref, ok := err.(Refusal); ok && ref.Code != "orchestrator_store_unavailable" {
+		if ref, ok := err.(Refusal); ok && ref.Code != "orchestrator_store_unavailable" && ref.Code != "task_credential_unreadable" {
 			b.observed.settleAccepted(r.ID, receipt.Secret)
 		}
 		return
@@ -417,7 +423,7 @@ func (b *Broker) authentic(ctx context.Context, r Record, result taskdir.Result)
 	if err != nil {
 		return false
 	}
-	return SecretMatches(hash, result.Secret)
+	return SecretMatches(hash, result.Secret) && b.checkLocalCredential(r.ID, hash) == nil
 }
 
 // spawnVerdict decides what four minutes without a signed receipt means
@@ -569,8 +575,8 @@ type itermCloser interface {
 }
 
 // settleOrphan settles a task still `queued` whose dispatcher has provably
-// gone. Only that process ever held the plaintext secret, so nothing can brief
-// the task now; leaving it to its timeout would hold its claims for hours
+// gone. No durable terminal binding exists from which to resume the
+// dispatch; leaving it to its timeout would hold its claims for hours
 // against a tab that will never open. "Provably" is the store's answer that
 // the process is not running — an owner this Mac cannot account for is left
 // alone (DG-7).
@@ -579,7 +585,6 @@ func (b *Broker) settleOrphan(ctx context.Context, r Record) bool {
 		return false
 	}
 	_, err := b.Settle(ctx, r.ID, StateSpawnFailed,
-		"The daemon that admitted this task stopped before it opened the tab. Its secret is never kept at rest, "+
-			"so no broker can brief it now; dispatch it again.", nil)
+		"The daemon that admitted this task stopped before it recorded an open child tab. Dispatch it again.", nil)
 	return err == nil
 }

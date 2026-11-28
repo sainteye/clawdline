@@ -93,10 +93,17 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 		if err != nil || !found || !workflow.CodeGraphEnabled {
 			t.Fatal("workflow not bound before first Gemini input", err)
 		}
-		if !strings.Contains(line, FirstLine(r, w1Secret, b.Language)) {
+		if !strings.Contains(line, FirstLine(r, b.Language)) {
 			t.Fatal("wrong first input")
 		}
-		if _, err := b.Accept(ctx, id, w1Secret); err != nil {
+		if strings.Contains(line, w1Secret) {
+			t.Fatal("synthetic credential reached the owned Gemini first input")
+		}
+		_, secret, err := taskdir.LoadCredential(b.Tasks.Path(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.Accept(ctx, id, secret); err != nil {
 			t.Fatal(err)
 		}
 		return nil
@@ -124,6 +131,23 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	r, _, _ := b.Record(ctx, id)
 	if r.State != StateSuccess || r.Notice == nil {
 		t.Fatal("existing settlement not used")
+	}
+	pushed := 0
+	b.Push = func(context.Context, string, string, string, string) (int, int, error) {
+		pushed++
+		return 1, 0, nil
+	}
+	if _, err := b.AgentNotify(ctx, id, w1Secret, "Finished", "Synthetic late notification."); err != nil || pushed != 1 {
+		t.Fatalf("late notification inside the grace period: %v, pushes %d", err, pushed)
+	}
+	if _, err := b.Land(ctx, id, LandingRequest{State: string(LandingLanded), Secret: w1Secret}); refusalCode(err) != "forbidden" {
+		t.Fatalf("child credential gained formal landing authority: %v", err)
+	}
+	if err := os.Remove(filepath.Join(b.Tasks.Path(id), "credential")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.AgentNotify(ctx, id, w1Secret, "Finished", "Synthetic late notification."); refusalCode(err) != "task_credential_unavailable" || pushed != 1 {
+		t.Fatalf("revoked credential reached the notification sender: %v, pushes %d", err, pushed)
 	}
 }
 

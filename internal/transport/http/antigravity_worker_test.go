@@ -22,6 +22,8 @@ import (
 
 func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	t.Setenv("CLW_HTTP_PEER", "yes")
+	fixtureSecret := strings.Repeat("6a", 32)
+	t.Setenv("CLAWDLINE_TASK_SECRET", fixtureSecret)
 	s := capacityServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -62,7 +64,10 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := orchestrator.Record{Assistant: projects.AssistantAntigravity, Title: place.Label, Persona: "backend", Model: "synthetic-pro", ReasoningEffort: "high", PermissionMode: "edits"}
+	r := orchestrator.Record{
+		ID: "ca820000-0000-4000-8000-000000000000", Dir: profile, Assistant: projects.AssistantAntigravity,
+		Title: place.Label, Persona: "backend", Model: "synthetic-pro", ReasoningEffort: "high", PermissionMode: "edits",
+	}
 	child, err := s.broker.OpenOwnedChild(ctx, r, profile, published.LaunchID, published.Files, workflow)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +91,7 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if err != nil || string(writes) != "mode=auto_edit\nmodel=synthetic-pro\nthinking_level=high\n" {
 		t.Fatalf("native ACK order=%q %v", writes, err)
 	}
-	if err := h.Send(ctx, child.Row, "Synthetic first task input"); err != nil {
+	if err := h.Send(ctx, child.Row, orchestrator.FirstLine(r, "en")); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -106,6 +111,9 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if !strings.Contains(string(prompt), "clawdline codegraph query") || !strings.Contains(string(prompt), "Poteto workflow") {
 		t.Fatal("frozen workflow did not reach actual native prompt")
 	}
+	if !strings.Contains(string(prompt), r.ID) || strings.Contains(string(prompt), fixtureSecret) {
+		t.Fatal("native prompt lost its task identity or exposed its credential")
+	}
 	capPath, err := os.ReadFile(filepath.Join(profile, "last-capability-path"))
 	if err != nil || string(capPath) != published.Files.CapabilityPath {
 		t.Fatal("worker received another launch capability")
@@ -119,7 +127,12 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if count, _ := h.Stats(); count != 0 {
 		t.Fatal("native worker still active")
 	}
-	if _, err := h.Transcript(child.Row, 100); err != nil {
+	page, err := h.Transcript(child.Row, 100)
+	if err != nil {
 		t.Fatal("stopping worker discarded history", err)
+	}
+	history, err := json.Marshal(page.Entries)
+	if err != nil || !strings.Contains(string(history), r.ID) || strings.Contains(string(history), fixtureSecret) {
+		t.Fatal("native history lost its task identity or exposed its credential")
 	}
 }

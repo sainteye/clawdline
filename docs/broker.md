@@ -293,7 +293,7 @@ The beat now watches for that shape and only that shape (`internal/app/orchestra
   mistaken for one that stopped. The interval is kept in memory; a restart forgets it and only
   ever waits longer.
 - **One nudge.** After `stallIdleLimit` (5 minutes) of unbroken idle readings the child is typed
-  one line naming its `CHILD.md` path — never the secret, which is already in its context. It goes
+  one line naming its `CHILD.md` path. It goes
   through `b.Type`, the same lane every typed line takes. The nudge is recorded on the task
   (`stall.nudged_at`, event `task.nudged`) **before** it is typed, so a daemon that restarts never
   types a second one; a typing that fails is recorded (`stall.nudge_error`,
@@ -351,8 +351,8 @@ person allowed to answer the question never saw it, however many times they pres
 
 Now the briefing stops on a dialog (two readings in a row) and leaves it:
 
-- The task stays `spawning` with `awaiting_dialog_since` set, the tab stays open, and the secret
-  stays in this process's memory — never at rest — for the wait.
+- The task stays `spawning` with `awaiting_dialog_since` set, the tab stays open, and the protected
+  credential remains in the task directory.
 - The console draws the dialog's rows as buttons. `app.Inventory` opens the menu gate when the
   screen is a dialog by structure (a caret with no composer under it, `orchestrator.Choosing`);
   before, an unnumbered dialog drawn ahead of any registry entry read as `idle` with no buttons.
@@ -362,8 +362,9 @@ Now the briefing stops on a dialog (two readings in a row) and leaves it:
   and the briefing is typed once; the assistant gone from the tab, or the tab gone, ends the task
   `spawn_failed` saying so; still the dialog, nothing. The 4-minute clock does not judge it; the
   task's own timeout ends the wait.
-- A daemon that restarts during the wait has lost the secret, and the task ends `spawn_failed` as
-  unbriefed on the next beat.
+- A daemon restart preserves the dialog wait. Before sending, the broker durably consumes the wait
+  state. Only a typed refusal confirming that nothing was sent re-arms it. If the credential is
+  unavailable when the composer opens, the task ends `spawn_failed` and can be dispatched again.
 
 Nothing in this path ever answers a dialog: that stays the person's decision.
 
@@ -393,17 +394,27 @@ about 6% of its cost on protocol and a root about 10%. The parts cut, and where 
   average (0.9% of its cost). `task.json` stays the daemon's source, rewritten from the admitted
   record at admission, and the briefing names it once as the copy the child need not read.
 - **The shared protocol is read once (2026-10-02).** Everything every child is told alike — the
-  rules, the verification budget, why `--fail-with-body`, what `symbols` and `leftovers` are for —
+  rules, the verification budget, and what `symbols` and `leftovers` are for —
   is `clawdline guide child` (`orchestrator.ChildGuide`), which `CHILD.md` names by the daemon's
   own path. `CHILD.md` keeps the task, this task's paths, timeout, tab rule and house rules, the
   accept, notify, progress and finish commands, and the `result.json` template, so a child that
   never reads the guide can still finish. A one-word task's `CHILD.md` went from 8,664 to 5,432
   bytes (`TestTheFixedLaunchAdditionsAreMeasured`; the launch prompt's share is in
   `docs/personas.md`).
-- **Signing is one command.** `clawdline task accept <task dir>` posts `/accepted` with the task
-  secret from `CLAWDLINE_TASK_SECRET` or stdin — never argv, never printed — and leaves
-  `accepted.json` when the daemon cannot be reached, as `task finish` does for its result. The
-  curl recipe and the fallback paragraph (0.6%) are gone from the briefing; the route stays.
+- **Child commands authenticate locally.** The first input names the task and its `CHILD.md`.
+  Before opening the child, the daemon creates an exclusive, owner-protected credential in the
+  task directory. The CLI reads it for acceptance, progress, notification, verification notes,
+  gate submissions and result collection. On Unix the file is created as 0600 and sealed to 0400
+  for verification gates. On Windows it has an owner-only protected DACL. The mode and ACL are
+  local filesystem protections. A process already running with the same unrestricted OS identity
+  can still access local task files.
+- **Offline receipts.** `clawdline task accept` and `task progress` write private receipts when
+  loopback is unavailable. `task finish` signs the unsigned draft and publishes the private result
+  atomically. The broker still uses `X-Clawdline-Task-Secret` at the HTTP boundary. Already
+  dispatched legacy tasks retain their existing environment, stdin and signed-draft compatibility.
+  If a new task credential is missing, modified or revoked, use the original directory on the
+  dispatching machine or dispatch a fresh task. Deleting the local credential revokes new requests
+  while the holder of the orchestrator token retains the existing landing authority.
 - **A root reads a compact view.** `clawdline task show <id>` prints state, verdict, the whole
   summary, leftover titles, the symbol count, verification, landing and checkout; `--json` is the
   daemon's whole answer. A root was reading the child's whole `result.json` (2.1%) and `task.json`
