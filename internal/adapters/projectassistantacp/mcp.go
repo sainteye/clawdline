@@ -1092,8 +1092,16 @@ func mcpCharterWorkflowTool() map[string]any {
 
 func mcpLeadBotTool() map[string]any {
 	return map[string]any{
-		"name":        "manage_bots",
-		"description": "Operate Bots across all Projects and personal workspaces on this computer as requested by the user. GET with path empty lists Bots; GET /BOT_ID reads one, including its version and Project. Rename with PATCH /BOT_ID, body {\"settings\":{\"expected_version\":VERSION,\"name\":\"New name\"}}. PATCH also accepts instructions, appearance, agent, notify, runtime_settings, permission_policy, mode, fallbacks and roster settings from the console. Create with POST and an empty path, using body.settings (name, agent, appearance, instructions, permission_policy, role_snapshot_ref), and optionally body.folder for an exact registered folder name or absolute path. POST /BOT_ID/visibility with {\"hidden\":true} hides it; POST /BOT_ID/delete removes it only if the user explicitly asked. Use /BOT_ID/routines for schedules, /BOT_ID/stop for stopping work, and message_bot to delegate to a Bot. Write calls require a stable idempotency_key; the Host sets the command identity.",
+		"name": "manage_bots",
+		"description": "Manage this computer's Bots for the user. GET with path empty lists Bots. GET /BOT_ID returns bot and conversation. " +
+			"PATCH /BOT_ID with settings.expected_version edits settings (name, instructions, appearance, agent, notify, runtime, permissions or roster). " +
+			"For a fresh model session in the same chat, PATCH {settings:{expected_version,roster:{fresh_context:true}}}. " +
+			"To compact an idle Bot, POST /BOT_ID/messages with {compact:true,fence:{key,project,conversation_id,binding_id,generation}} from its GET. " +
+			"GET /BOT_ID/memory-view lists memory. POST /BOT_ID/memory with {expected_revision,entry:{id,text,kind?,title?,summary?}} adds or replaces an entry. " +
+			"POST /BOT_ID/memory/forget with {expected_revision,source_ids} forgets the selected sources. Read the revision first. " +
+			"GET /BOT_ID/routines returns schedules and fence. POST there with {fence,id,expected_revision,name,instruction,triggers,enabled,timeout_seconds}; use id empty and revision 0 to create. Daily schedules use {type:'cron',expression,timeZone}. " +
+			"POST with path empty creates from settings and optional folder. Other paths include /BOT_ID/visibility, /delete and /stop. " +
+			"Every write needs a stable idempotency_key. For Bot messages use message_bot.",
 		"inputSchema": map[string]any{"type": "object", "additionalProperties": false,
 			"required": []string{"method", "path"},
 			"properties": map[string]any{

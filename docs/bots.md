@@ -342,6 +342,20 @@ charter and a Bot's own instructions or memory disagree, **the charter wins**.
   playbooks and never delivers them; a version it saves takes the column defaults, so it carries no
   playbooks and the current charter loses them until a newer daemon restores the version before it.
 
+## Manage another Bot from the lead's chat
+
+A direct request to the current lead can read and edit another Bot's saved
+memory, configure its routines, compact its current model context, or start
+a fresh provider session. The lead uses the same source operations as the
+console through `manage_bots`. It reads the target's current memory revision,
+routine fence or Bot version before saving.
+
+**Open a new session** is the context menu action: the next run opens fresh
+provider context in the same Bot chat, with history and saved memory still
+available. **Compact now** runs in the current native session of an idle
+Claude Code or Codex Bot. A compaction receipt means the turn was accepted.
+The Agent's compaction report establishes completion.
+
 ## Use a Bot
 
 To trigger a Bot routine from GitHub or another service, see [Bot Webhooks](user/bot-webhooks.md) · [繁體中文](user/bot-webhooks.zh-TW.md).
