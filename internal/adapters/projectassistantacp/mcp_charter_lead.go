@@ -23,11 +23,11 @@ func (s *ownedMCPServer) manageProjectCharterTool(ctx context.Context, args json
 func mcpLeadCharterTool() map[string]any {
 	return map[string]any{
 		"name":        "manage_project_charter",
-		"description": "Carry out the user's requested charter, workflow or Playbook edit. Read the Project first, optionally with playbook_id for its full text. Save the complete changed part using the current base_version. A save takes effect immediately and returns the next version. On stale_version, reread and reconcile.",
+		"description": "Carry out the user's requested charter, workflow or Playbook edit. Read the Project first, optionally with playbook_id for its full text. Save the complete changed part using the current base_version. A save takes effect immediately and returns the next version. On stale_version, reread and reconcile. dismiss_proposal (proposal_id from list_proposals) dismisses a pending proposal when the user asks.",
 		"inputSchema": map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"action", "project"},
 			"properties": map[string]any{
-				"action": map[string]any{"type": "string", "enum": []string{"read", "save_text", "save_workflow", "save_playbook"},
+				"action": map[string]any{"type": "string", "enum": []string{"read", "save_text", "save_workflow", "save_playbook", "list_proposals", "dismiss_proposal"},
 					"description": "save_text takes text; save_workflow takes workflow; save_playbook takes playbook_id, title and text."},
 				"project":      map[string]any{"type": "string", "description": "Registered Project ID, exact unique folder name, or absolute registered folder path."},
 				"base_version": map[string]any{"type": "integer", "minimum": 0},
@@ -36,6 +36,7 @@ func mcpLeadCharterTool() map[string]any {
 				"playbook_id":  map[string]string{"type": "string"},
 				"title":        map[string]string{"type": "string"},
 				"reason":       map[string]any{"type": "string", "description": "One line describing the change for the version history."},
+				"proposal_id":  map[string]string{"type": "string"},
 			},
 		},
 	}

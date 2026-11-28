@@ -95,11 +95,31 @@ type LeadCharterRequest struct {
 	PlaybookID  string              `json:"playbook_id,omitempty"`
 	Title       string              `json:"title,omitempty"`
 	Reason      string              `json:"reason,omitempty"`
+	ProposalID  string              `json:"proposal_id,omitempty"`
 }
 
 func (q LeadCharterRequest) Validate() error {
 	if q.Project == "" {
 		return &pa.Failure{Code: pa.Invalid, Field: "project"}
+	}
+	onlyProposal := q.BaseVersion == nil && q.Text == nil && q.Workflow == nil && q.PlaybookID == "" && q.Title == "" && q.Reason == ""
+	switch q.Action {
+	case "list_proposals":
+		if onlyProposal && q.ProposalID == "" {
+			return nil
+		}
+		return &pa.Failure{Code: pa.Invalid, Field: "charter_arguments"}
+	case "dismiss_proposal":
+		if !onlyProposal {
+			return &pa.Failure{Code: pa.Invalid, Field: "charter_arguments"}
+		}
+		if q.ProposalID == "" {
+			return &pa.Failure{Code: pa.Invalid, Field: "proposal_id"}
+		}
+		return nil
+	}
+	if q.ProposalID != "" {
+		return &pa.Failure{Code: pa.Invalid, Field: "charter_arguments"}
 	}
 	if q.Action == "read" {
 		if q.BaseVersion == nil && q.Text == nil && q.Workflow == nil && q.Title == "" && q.Reason == "" {
@@ -134,6 +154,20 @@ type LeadCharterResult struct {
 	Text      *string              `json:"text,omitempty"`
 	Workflow  *pa.CharterWorkflow  `json:"workflow,omitempty"`
 	Playbooks []pa.CharterPlaybook `json:"playbooks,omitempty"`
+	// Proposals are the Project's pending proposals after a list or a
+	// dismissal, without their full text.
+	Proposals *[]LeadCharterProposal `json:"proposals,omitempty"`
+}
+
+// LeadCharterProposal is one pending proposal as manage_project_charter
+// lists it.
+type LeadCharterProposal struct {
+	ID          string                 `json:"id"`
+	Kind        pa.CharterProposalKind `json:"kind"`
+	BaseVersion int64                  `json:"base_version"`
+	Summary     string                 `json:"summary"`
+	BotID       string                 `json:"bot_id"`
+	CreatedAt   time.Time              `json:"created_at"`
 }
 
 type CharterReadTools interface {

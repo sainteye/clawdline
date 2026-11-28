@@ -89,3 +89,40 @@ func (s *Store) SaveLeadCharter(ctx context.Context, fence pa.Fence, turnID stri
 	w.IdempotencyKey = "lead-" + digest
 	return s.insertCharter(ctx, w, digest, nil)
 }
+
+// LeadCharterProposals lists a Project's pending proposals for the Lead's
+// live direct turn.
+func (s *Store) LeadCharterProposals(ctx context.Context, fence pa.Fence, turnID, project string) ([]pa.CharterProposal, error) {
+	if err := requireLeadCharter(ctx, s.reader, fence, turnID); err != nil {
+		return nil, err
+	}
+	return s.CharterProposals(ctx, fence.Key.MachineID, project)
+}
+
+// DismissLeadCharterProposal sets one pending proposal aside on the person's
+// behalf, as the charter page's Dismiss does. Unlike that button it answers
+// not_found for an ID that is not pending, so the Lead cannot report a
+// dismissal of a proposal it misnamed.
+func (s *Store) DismissLeadCharterProposal(ctx context.Context, fence pa.Fence, turnID, project, id string) error {
+	if id == "" {
+		return failure(pa.Invalid, "proposal_id")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := requireLeadCharter(ctx, tx, fence, turnID); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM project_assistant_charter_proposals WHERE machine=? AND project=? AND id=?`, fence.Key.MachineID, project, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return failure(pa.NotFound, "charter_proposal")
+	}
+	return tx.Commit()
+}

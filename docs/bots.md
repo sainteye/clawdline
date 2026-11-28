@@ -135,6 +135,10 @@ charter and a Bot's own instructions or memory disagree, **the charter wins**.
   effect immediately and enter version history as edits made on the person's behalf. Each save
   requires the current version and preserves the other parts, including Playbook assignments.
   The live lead role and direct user turn are checked inside the save transaction.
+  The same tool lists a Project's pending proposals (`list_proposals`) and, when the person asks,
+  dismisses one (`dismiss_proposal` with `proposal_id`), the same effect as Dismiss on the charter
+  page. An ID that is not pending answers `pa_not_found` (field `charter_proposal`) rather than
+  success, so the lead cannot report a dismissal it did not make.
 - **Proposals.** The charter page's request form and explicit requests for a proposal use
   Apply and Dismiss. A proposal on an older version goes stale (`pa_stale_version`, field
   `charter_proposal_base`). Since API 131, a Project Bot can propose edits to its own charter,

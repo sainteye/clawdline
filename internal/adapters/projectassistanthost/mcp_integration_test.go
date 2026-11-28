@@ -231,6 +231,15 @@ func runLeadCharterMCPPeer(list []byte, call func(string, any) []byte, check fun
 	workflowSave["workflow"] = hostWorkflow("")
 	do(workflowSave, `\"version\":4`, false)
 	do(map[string]any{"action": "save_playbook", "base_version": 4, "playbook_id": snapshot.Playbooks[0].ID, "title": "Review steps", "text": "Read the diff and run tests."}, `\"version\":5`, false)
+	// The proposal seeded by the parent test is pending until the Lead dismisses it.
+	seededCharterProposal := os.Getenv("CLAWDLINE_TEST_CHARTER_PROPOSAL")
+	do(map[string]any{"action": "list_proposals"}, `\"summary\":\"Outdated draft\"`, false)
+	do(map[string]any{"action": "dismiss_proposal", "proposal_id": "nope"}, string(pa.NotFound), true)
+	dismissed := do(map[string]any{"action": "dismiss_proposal", "proposal_id": seededCharterProposal}, `\"state\":\"dismissed\"`, false)
+	if !strings.Contains(string(dismissed), `\"proposals\":[]`) {
+		fail(21, "the dismissed proposal is still pending: "+string(dismissed))
+	}
+	do(map[string]any{"action": "dismiss_proposal", "proposal_id": seededCharterProposal}, string(pa.NotFound), true)
 }
 
 type leadDispatchResolver struct {
@@ -324,6 +333,12 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		proposal, err := f.h.store.ProposeCharter(t.Context(), f.scope.MachineID, pa.CharterProposal{ProjectID: f.scope.ProjectID, BaseVersion: 2,
+			Text: "Old draft.", Summary: "Outdated draft", BotID: member.Key.BotID, TurnID: "seed", CreatedAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		env = append(env, "CLAWDLINE_TEST_CHARTER_PROPOSAL="+proposal.ID)
 	}
 	// This peer has one prompt. Review turns are covered by the work review tests.
 	setWorkReview(t, f, b.Key, "off")

@@ -61,6 +61,24 @@ func (s *toolScope) bindLeadCharterTools(tools *NativeWork) {
 			}
 			return leadCharterSnapshot(q, v)
 		}
+		if q.Action == "list_proposals" || q.Action == "dismiss_proposal" {
+			state := "pending"
+			if q.Action == "dismiss_proposal" {
+				if err := store.DismissLeadCharterProposal(ctx, fence, turnID, q.Project, q.ProposalID); err != nil {
+					return app.LeadCharterResult{}, err
+				}
+				state = "dismissed"
+			}
+			pending, err := store.LeadCharterProposals(ctx, fence, turnID, q.Project)
+			if err != nil {
+				return app.LeadCharterResult{}, err
+			}
+			v, err := store.ReadLeadCharter(ctx, fence, turnID, q.Project)
+			if err != nil {
+				return app.LeadCharterResult{}, err
+			}
+			return leadCharterProposals(q.Project, v.Version, state, pending), nil
+		}
 		v, err := store.SaveLeadCharter(ctx, fence, turnID, q, s.h.o.Clock())
 		return app.LeadCharterResult{ProjectID: q.Project, Version: v.Version, State: "saved"}, err
 	}
@@ -106,4 +124,12 @@ func leadCharterSnapshot(q app.LeadCharterRequest, v pa.CharterVersion) (app.Lea
 		result.Playbooks = append(result.Playbooks, pa.CharterPlaybook{ID: p.ID, Title: p.Title})
 	}
 	return result, nil
+}
+
+func leadCharterProposals(project string, version int64, state string, pending []pa.CharterProposal) app.LeadCharterResult {
+	list := make([]app.LeadCharterProposal, 0, len(pending))
+	for _, p := range pending {
+		list = append(list, app.LeadCharterProposal{ID: p.ID, Kind: p.Kind, BaseVersion: p.BaseVersion, Summary: p.Summary, BotID: p.BotID, CreatedAt: p.CreatedAt})
+	}
+	return app.LeadCharterResult{ProjectID: project, Version: version, State: state, Proposals: &list}
 }

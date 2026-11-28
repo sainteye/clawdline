@@ -14498,7 +14498,7 @@
   "transparency.card.persistent-bot-team-charter.condition": "Project 已儲存團隊章程，或你在大總管的聊天室請它修改章程。",
   "transparency.card.persistent-bot-team-charter.summary": "Project 裡每個 Bot（含處理其他 Bot 請求的隱藏工作者）都會讀目前版本的章程，並以章程優先於自己的指示與記憶。Bot 也會讀章程裡指派給它的 playbook，優先順序在章程之後、自己的指示之前。章程有團隊流程時，每個 Bot 都會讀到一步一行的流程，並以名稱標出每一步由哪個 Bot 負責。",
   "transparency.card.persistent-bot-team-charter.how": "新開的對話會在共用記憶之前讀完整章程；已在進行中的對話，章程改了之後只會在下一則提示開頭讀一次，不會重開對話。playbook 改動只會送給原本或現在被指派的 Bot。流程改動會送給每個 Bot。從章程頁送出的修改請求，會以你本人的訊息連同目前章程送給主助理；要改的是流程時，附上的是目前的流程。",
-  "transparency.card.persistent-bot-team-charter.effect": "Bot 開新對話或讀到與自己相關的更新時，章程和指派給它的 Playbook 會送給它的 Agent。你在大總管的聊天室交辦時，它可以直接代你儲存已登錄 Project 的章程、流程或現有 Playbook，儲存後立即生效。提案在你到章程頁按下套用後生效。",
+  "transparency.card.persistent-bot-team-charter.effect": "Bot 開新對話或讀到與自己相關的更新時，章程和指派給它的 Playbook 會送給它的 Agent。你在大總管的聊天室交辦時，它可以直接代你儲存已登錄 Project 的章程、流程或現有 Playbook，儲存後立即生效。提案在你到章程頁按下套用後生效；你交辦時，大總管也可以代你略過待處理的提案。",
   "capacityRow.bots.automation_backlog.full": "例行任務與 Bot 自動回覆會等待，你仍可傳訊息。",
   "capacityRow.bots.automation_backlog.what": "例行任務與 Bot 自動回覆在加入更多工作前使用的佇列深度。",
   "capacityRow.bots.mcp_write_ms.full": "未完成的回覆不會自動重試。",
