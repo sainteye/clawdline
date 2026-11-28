@@ -3,6 +3,7 @@ package projectassistantacp
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,13 @@ import (
 
 type messageWorkTestTools struct {
 	mcpTestTools
-	sent *[]string
+	sent   *[]string
+	closed *[]string
+}
+
+func (t messageWorkTestTools) CloseWork(_ context.Context, id string, round int) (pa.WorkLink, error) {
+	*t.closed = append(*t.closed, fmt.Sprintf("%s/%d", id, round))
+	return pa.WorkLink{TaskID: id, State: pa.WorkCompleted, ReportRound: round}, nil
 }
 
 func (t messageWorkTestTools) MessageWork(_ context.Context, taskID, text, key string) (pa.WorkMessageReceipt, error) {
@@ -21,6 +28,29 @@ func (t messageWorkTestTools) MessageWork(_ context.Context, taskID, text, key s
 	}
 	*t.sent = append(*t.sent, taskID+"|"+key+"|"+text)
 	return pa.WorkMessageReceipt{TaskID: taskID, IdempotencyKey: key, Stage: pa.WorkMessageDelivered, AcceptedAt: time.Unix(10, 0), DeliveredAt: time.Unix(11, 0)}, nil
+}
+
+func TestOwnedMCPMessageWorkClosesOnlyTheNamedRound(t *testing.T) {
+	var closed []string
+	f := newMCPFixture(t, messageWorkTestTools{closed: &closed})
+	f.initialize(t)
+	for _, args := range []map[string]any{
+		{"task_id": "owned-task", "close": true},
+		{"task_id": "owned-task", "close": true, "report_round": 2, "text": "ambiguous"},
+		{"task_id": "owned-task", "close": true, "report_round": pa.MaxWorkContinuations + 2},
+	} {
+		_, body := f.post(t, mcpCall("message_work", args), nil)
+		if !bytes.Contains(body, []byte(`"isError":true`)) {
+			t.Fatalf("accepted %v: %s", args, body)
+		}
+	}
+	_, body := f.post(t, mcpCall("message_work", map[string]any{"task_id": "owned-task", "close": true, "report_round": 2}), nil)
+	if !bytes.Contains(body, []byte(`"isError":false`)) || !bytes.Contains(body, []byte(`\"state\":\"completed\"`)) {
+		t.Fatalf("close result: %s", body)
+	}
+	if len(closed) != 1 || closed[0] != "owned-task/2" {
+		t.Fatalf("closed %v", closed)
+	}
 }
 
 // message_work is listed with its limits, routes only task_id/text/key to the

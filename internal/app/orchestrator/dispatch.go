@@ -1560,7 +1560,18 @@ func (b *Broker) settle(ctx context.Context, id string, state State, why string,
 // (cancel.go), which must not be written by a settlement that lost the race.
 func (b *Broker) settleWith(ctx context.Context, id string, state State, why string, result *taskdir.Result,
 	also func(*Record), effects ...store.Effect) (Record, []int64, error) {
-	r, ids, err := b.settleOnce(ctx, id, state, why, result, also, effects...)
+	before := func(r *Record) error {
+		if also != nil {
+			also(r)
+		}
+		return nil
+	}
+	return b.settleGuarded(ctx, id, state, why, result, before, effects...)
+}
+
+func (b *Broker) settleGuarded(ctx context.Context, id string, state State, why string, result *taskdir.Result,
+	before func(*Record) error, effects ...store.Effect) (Record, []int64, error) {
+	r, ids, err := b.settleOnce(ctx, id, state, why, result, before, effects...)
 	// A callback has no session for the usage ledger to read, so it is given
 	// no end marker that could never be settled.
 	if err == nil && b.WorkUnitEdge != nil && r.Callback == nil {
@@ -1573,7 +1584,7 @@ func (b *Broker) settleWith(ctx context.Context, id string, state State, why str
 }
 
 func (b *Broker) settleOnce(ctx context.Context, id string, state State, why string, result *taskdir.Result,
-	also func(*Record), effects ...store.Effect) (Record, []int64, error) {
+	before func(*Record) error, effects ...store.Effect) (Record, []int64, error) {
 	now := b.now()
 	// What the delivery branch holds as the task ends, asked of git before the
 	// write right is taken (D08) and applied inside it only to the branch it
@@ -1595,6 +1606,9 @@ func (b *Broker) settleOnce(ctx context.Context, id string, state State, why str
 	return b.mutateEvent(ctx, id, "task."+string(state), extra, func(tx *store.Tx, r *Record) ([]store.Effect, error) {
 		if r.State.Terminal() {
 			return nil, errAlreadyTerminal
+		}
+		if err := before(r); err != nil {
+			return nil, err
 		}
 		if state == StateSuccess && r.Kind == "plan_review" && r.WorkID != "" {
 			effects = append(effects, store.Effect{Kind: EffectPlanReviewDocument, Subject: r.ID})
@@ -1689,9 +1703,6 @@ func (b *Broker) settleOnce(ctx context.Context, id string, state State, why str
 			if !owed {
 				effects = append(effects, b.closeChild(*r, true)...)
 			}
-		}
-		if also != nil {
-			also(r)
 		}
 		batchEffects, err := b.batchFinishedEffects(tx, *r)
 		if err != nil {

@@ -12,7 +12,8 @@ func WorkCompletionTask(turn Turn) string {
 	if !ok {
 		return ""
 	}
-	return id
+	task, _, _ := strings.Cut(id, "/report/")
+	return task
 }
 
 func QueuedWorkCompletion(turn Turn) bool {

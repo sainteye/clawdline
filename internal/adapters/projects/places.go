@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
 )
 
 // Place is StartPoints.Place: one directory a session can be started in.
@@ -340,22 +342,9 @@ func durableJudgeWithResolver(managed []string, resolve func(string) string) fun
 	}
 }
 
-// Slug is TranscriptPaths.slug(of:): every UTF-16 unit that is not an ASCII
-// letter or digit becomes a dash.
+// Slug spells the unshortened path used for lexical scratch marks.
 func Slug(path string) string {
-	var b strings.Builder
-	for _, r := range path {
-		alnum := (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')
-		switch {
-		case alnum:
-			b.WriteRune(r)
-		case r > 0xFFFF:
-			b.WriteString("--") // a surrogate pair is two units
-		default:
-			b.WriteByte('-')
-		}
-	}
-	return b.String()
+	return transcript.ProjectSlug(path)
 }
 
 // scratchMarks is StartPoints.scratchMarks, over scratchRoots with `managed`.
@@ -454,6 +443,7 @@ func (p *Places) recorded(folders, scan int) []Place {
 		dirs = dirs[:scan]
 	}
 	var out []Place
+	seen := map[string]int{}
 	for _, d := range dirs {
 		if len(out) >= folders {
 			break
@@ -490,6 +480,13 @@ func (p *Places) recorded(folders, scan int) []Place {
 			// p.label would read the folder for its icon.
 			continue
 		}
+		if i, ok := seen[path]; ok {
+			if ts[0].at.After(out[i].At) {
+				out[i].At = ts[0].at
+			}
+			continue
+		}
+		seen[path] = len(out)
 		out = append(out, Place{ID: PlaceID(path), Path: path, Label: p.label(path), At: ts[0].at})
 	}
 	return out
@@ -520,7 +517,8 @@ func directoryNamed(name string, transcripts []string) string {
 	for _, t := range transcripts {
 		for _, text := range []string{readHead(t, 256<<10), readTail(t, 64<<10)} {
 			for _, candidate := range cwds(text) {
-				if Slug(candidate) == name {
+				current, legacy := transcript.ClaudeProjectSlugs(candidate)
+				if name == current || name == legacy {
 					return candidate
 				}
 			}

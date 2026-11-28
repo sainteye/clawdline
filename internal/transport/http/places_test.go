@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -162,26 +163,18 @@ func recordPlace(t *testing.T, home, dir string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	folder := filepath.Join(home, ".claude", "projects", slugOf(dir))
+	slug, _ := transcript.ClaudeProjectSlugs(dir)
+	folder := filepath.Join(home, ".claude", "projects", slug)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	line := `{"type":"user","cwd":"` + dir + `"}` + "\n"
-	if err := os.WriteFile(filepath.Join(folder, "c6000001-0000-4000-8000-000000000001.jsonl"), []byte(line), 0o644); err != nil {
+	line, err := json.Marshal(map[string]string{"type": "user", "cwd": dir})
+	if err != nil {
 		t.Fatal(err)
 	}
-}
-
-func slugOf(path string) string {
-	var b strings.Builder
-	for _, r := range path {
-		if (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('-')
-		}
+	if err := os.WriteFile(filepath.Join(folder, "c6000001-0000-4000-8000-000000000001.jsonl"), append(line, '\n'), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	return b.String()
 }
 
 // The start sheet ("open a session"), the Projects catalog and the schedules

@@ -6,17 +6,18 @@ import {hasExecutingDispatch} from "./working.ts"
 /** Mirrors capacity.MaximumBotDispatchedStripRows (bots.dispatched_strip_rows). */
 export const DispatchedStripRows = 5
 
-export type DispatchedKind = "needsYou" | "running" | "queued"
+export type DispatchedKind = "needsYou" | "running" | "queued" | "awaitingDispatcher"
 export type DispatchedRow = {link: W.ProjectAssistantWorkLink; kind: DispatchedKind}
 
 function kindOf(link: W.ProjectAssistantWorkLink): DispatchedKind | null {
   if (link.state === "waiting_for_person") return "needsYou"
+  if (link.state === "awaiting_dispatcher") return "awaitingDispatcher"
   if (link.state === "executing") return "running"
   if (link.state === "accepted") return "queued"
   return null
 }
 
-const rank: Record<DispatchedKind, number> = {needsYou: 0, running: 1, queued: 1}
+const rank: Record<DispatchedKind, number> = {needsYou: 0, awaitingDispatcher: 1, running: 2, queued: 2}
 
 /** Active dispatched Sessions by latest state: needs you, then running
  * or queued (longest first). */
@@ -34,9 +35,11 @@ export function dispatchedRows(links: readonly W.ProjectAssistantWorkLink[]): Di
 }
 
 export function dispatchedCounts(rows: readonly DispatchedRow[]) {
+  const awaitingDispatcher = rows.filter(row => row.kind === "awaitingDispatcher").length
   return {
     running: rows.filter(row => row.kind === "running" || row.kind === "queued").length,
     needsYou: rows.filter(row => row.kind === "needsYou").length,
+    ...(awaitingDispatcher ? {awaitingDispatcher} : {}),
   }
 }
 
@@ -50,10 +53,11 @@ export type DispatchedCounts = ReturnType<typeof dispatchedCounts>
 export function dispatchedStrip(links: readonly W.ProjectAssistantWorkLink[], work: W.ProjectAssistantDispatchedWork | undefined) {
   const all = dispatchedRows(links)
   const n = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0
+  const awaitingDispatcher = n(work?.awaiting_dispatcher)
   const counts: DispatchedCounts = work
-    ? {running: n(work.running), needsYou: n(work.needs_you)}
+    ? {running: n(work.running), needsYou: n(work.needs_you), ...(awaitingDispatcher ? {awaitingDispatcher} : {})}
     : dispatchedCounts(all)
-  const total = counts.running + counts.needsYou
+  const total = counts.running + counts.needsYou + (counts.awaitingDispatcher ?? 0)
   const rows = total > 0 ? all.slice(0, Math.min(DispatchedStripRows, total)) : []
   return {counts, rows, more: Math.max(0, total - rows.length), showWorking: hasExecutingDispatch(work)}
 }
@@ -69,5 +73,6 @@ export function dispatchedReason(row: DispatchedRow, w: Words) {
     case "needsYou": return w.dispatchedStateNeedsYou
     case "running": return w.dispatchedStateRunning
     case "queued": return w.dispatchedStateQueued
+    case "awaitingDispatcher": return w.awaiting_dispatcher
   }
 }

@@ -285,7 +285,7 @@
     "BrokerTabRule": {
       "description": "Which rule decides one task's child tab. `child_linger` closes a finished unscheduled child `orchestrator_child_linger` after it ends; `child_linger_off` is that setting negative, which keeps every finished child open; `unfinished_left_open` is a timeout, whose terminal child may still be working; `owned_timeout_closed` stops an owned native worker at its timeout while preserving its history; the three `schedule_…` rules are a scheduled run's `close_tab`; `spawn_failed` is a child that never started, closed at once whatever else is set; `cancelled_closed` is a task its root or the person cancelled, whose child is stopped at once whatever else is set (its commits stay on its branch).",
       "type": "string",
-      "enum": ["child_linger", "child_linger_off", "unfinished_left_open", "schedule_on_success", "schedule_always", "schedule_never", "spawn_failed", "cancelled_closed", "owned_timeout_closed"]
+      "enum": ["child_linger", "child_linger_off", "unfinished_left_open", "schedule_on_success", "schedule_always", "schedule_never", "spawn_failed", "cancelled_closed", "owned_timeout_closed", "bot_work_closed"]
     },
     "BrokerTabEnd": {
       "description": "One way a task can end, and what that end does to its child's tab. `close` says a close is owed, never that it may be forced: the broker still closes only a tab that is the child's own, at rest, and unused since the task ended.",
@@ -306,7 +306,7 @@
       "additionalProperties": false,
       "required": ["setting", "value", "ends"],
       "properties": {
-        "setting": { "description": "Which setting decided this task's rules: this Mac's `orchestrator_child_linger`, or the schedule's own `close_tab` for a scheduled run.", "type": "string", "enum": ["orchestrator_child_linger", "close_tab"] },
+        "setting": { "description": "Which setting decided the task's tab rules: machine child linger, scheduled close tab, or Bot work continuation.", "type": "string", "enum": ["orchestrator_child_linger", "close_tab", "bot_work_continuation"] },
         "value": { "description": "What that setting was set to: the linger in seconds, `-1` when it is off, or one of close_tab's three words.", "type": "string" },
         "ends": { "description": "What each way of ending does to this tab — the same rows, in the same order, that CHILD.md states for the child.", "type": "array", "items": { "$ref": "#/$defs/BrokerTabEnd" } },
         "applied": { "$ref": "#/$defs/BrokerTabEnd" },

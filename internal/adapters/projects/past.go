@@ -17,8 +17,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
 )
 
 // Past is StartPoints.Past: one conversation an assistant has already written
@@ -81,32 +79,45 @@ var (
 // project's transcript folder, newest first, conversations somebody had only.
 // `open` is every transcript something is writing to, by resolved path.
 func ClaudePast(place Place, open map[string]bool, titles PastTitles, limit, scan int) []Past {
-	dir := filepath.Join(transcript.ClaudeConfigDir(home()), "projects", Slug(place.Path))
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
 	type file struct {
-		id   string
-		path string
-		at   time.Time
+		id        string
+		path      string
+		alternate string
+		at        time.Time
 	}
 	var files []file
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, ".jsonl") {
+	var readProjectDir bool
+	byID := map[string]int{}
+	for _, dir := range claudeProjectDirs(home(), place.Path) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		id, ok := SessionName(strings.TrimSuffix(name, ".jsonl"))
-		if !ok {
-			continue
+		readProjectDir = true
+		for _, e := range entries {
+			name := e.Name()
+			if !strings.HasSuffix(name, ".jsonl") {
+				continue
+			}
+			id, ok := SessionName(strings.TrimSuffix(name, ".jsonl"))
+			if !ok {
+				continue
+			}
+			full := filepath.Join(dir, name)
+			st, err := os.Stat(full)
+			if err != nil || st.IsDir() {
+				continue
+			}
+			if i, ok := byID[id]; ok {
+				files[i].alternate = full
+				continue
+			}
+			byID[id] = len(files)
+			files = append(files, file{id: id, path: full, at: st.ModTime()})
 		}
-		full := filepath.Join(dir, name)
-		st, err := os.Stat(full)
-		if err != nil || st.IsDir() {
-			continue
-		}
-		files = append(files, file{id, full, st.ModTime()})
+	}
+	if !readProjectDir {
+		return nil
 	}
 	sort.SliceStable(files, func(i, j int) bool { return files[i].at.After(files[j].at) })
 	if len(files) > scan {
@@ -125,11 +136,17 @@ func ClaudePast(place Place, open map[string]bool, titles PastTitles, limit, sca
 		if title == "" {
 			continue
 		}
-		resolved := f.path
-		if r, err := filepath.EvalSymlinks(f.path); err == nil {
-			resolved = r
+		live := false
+		for _, path := range []string{f.path, f.alternate} {
+			if path == "" {
+				continue
+			}
+			if resolved, err := filepath.EvalSymlinks(path); err == nil {
+				path = resolved
+			}
+			live = live || open[path]
 		}
-		out = append(out, Past{ID: f.id, Title: title, At: f.at, Live: open[resolved]})
+		out = append(out, Past{ID: f.id, Title: title, At: f.at, Live: live})
 	}
 	return out
 }

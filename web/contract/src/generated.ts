@@ -2061,9 +2061,8 @@ export interface BrokerTab {
   ends: BrokerTabEnd[]
 
   /**
-   * Which setting decided this task's rules: this Mac's
-   * `orchestrator_child_linger`, or the schedule's own `close_tab` for a scheduled
-   * run.
+   * Which setting decided the task's tab rules: machine child linger, scheduled
+   * close tab, or Bot work continuation.
    */
   setting: string
 
@@ -2118,8 +2117,9 @@ export type BrokerTabRule =
   | "spawn_failed"
   | "cancelled_closed"
   | "owned_timeout_closed"
+  | "bot_work_closed"
 
-export const BrokerTabRuleValues: readonly BrokerTabRule[] = ["child_linger", "child_linger_off", "unfinished_left_open", "schedule_on_success", "schedule_always", "schedule_never", "spawn_failed", "cancelled_closed", "owned_timeout_closed"] as const
+export const BrokerTabRuleValues: readonly BrokerTabRule[] = ["child_linger", "child_linger_off", "unfinished_left_open", "schedule_on_success", "schedule_always", "schedule_never", "spawn_failed", "cancelled_closed", "owned_timeout_closed", "bot_work_closed"] as const
 
 /**
  * One dispatched piece of work, as the console and a dispatching root read it.
@@ -6582,6 +6582,11 @@ export interface ProjectAssistantDevServersResponse {
 
 export interface ProjectAssistantDispatchedWork {
   /**
+   * Dispatched Sessions waiting for their Bot to review a report.
+   */
+  awaiting_dispatcher?: number
+
+  /**
    * Finished dispatched Sessions whose landing is still owed, however long ago they
    * finished.
    */
@@ -9026,6 +9031,11 @@ export interface ProjectAssistantWorkLink {
   board_item_id: string
 
   /**
+   * Whether the work Session stays open between reports.
+   */
+  continuation_enabled?: boolean
+
+  /**
    * Committed worktree head recorded for a successful delivery.
    */
   delivery_commit?: string
@@ -9060,7 +9070,27 @@ export interface ProjectAssistantWorkLink {
    * The destination Project directory name. Absent on older sources.
    */
   project?: string
+
+  /**
+   * The most recent round the work Session reported.
+   */
+  report_round?: number
+
+  /**
+   * The worker's outcome for the reported round.
+   */
+  report_status?: string
   result_message_id: string
+
+  /**
+   * When a work Session waiting for the dispatcher expires.
+   */
+  review_deadline?: string
+
+  /**
+   * How work with round reports ended.
+   */
+  review_end_reason?: string
 
   /**
    * When the dispatched Session was started. Absent before it starts and on older
@@ -9095,13 +9125,14 @@ export interface ProjectAssistantWorkLink {
 export type ProjectAssistantWorkState =
     "accepted"
   | "waiting_for_person"
+  | "awaiting_dispatcher"
   | "executing"
   | "failed"
   | "completed"
   | "landed"
   | "unknown"
 
-export const ProjectAssistantWorkStateValues: readonly ProjectAssistantWorkState[] = ["accepted", "waiting_for_person", "executing", "failed", "completed", "landed", "unknown"] as const
+export const ProjectAssistantWorkStateValues: readonly ProjectAssistantWorkState[] = ["accepted", "waiting_for_person", "awaiting_dispatcher", "executing", "failed", "completed", "landed", "unknown"] as const
 
 export interface ProjectCatalog {
   /**
@@ -12356,6 +12387,11 @@ export interface SettingsRequest {
    * 0 to 1.
    */
   backdrop: number | null
+
+  /**
+   * Whether new Bot-dispatched children can stay open between reports.
+   */
+  bot_work_continuation: boolean | null
   browser_enabled: boolean | null
   browser_mode: string | null
   browser_notify_new_site: boolean | null
@@ -12760,6 +12796,12 @@ export interface SettingsSnapshot {
    * that Bot creates (docs/work-system-v2.md); absent means off.
    */
   bot_decision_items: boolean | null
+
+  /**
+   * Whether new Bot-dispatched children can stay open between reports. Defaults to
+   * false.
+   */
+  bot_work_continuation: boolean | null
   browser_enabled: boolean | null
   browser_mode: string | null
   browser_notify_new_site: boolean | null

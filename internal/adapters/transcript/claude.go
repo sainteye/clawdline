@@ -73,11 +73,8 @@ func ClaudeRegistryByPID(home string) map[int]ClaudeRegistry {
 	return out
 }
 
-// ProjectSlug is the folder Claude Code files a working directory's
-// transcripts under: every UTF-16 code unit that is not an ASCII letter or
-// digit becomes a dash. That is Claude's scheme, reproduced as the Swift app's
-// `TranscriptPaths.slug` reproduces it — `/a/b_c.d` is `-a-b-c-d`, and a
-// replacement of the separators alone finds nothing for either of those.
+// ProjectSlug encodes a cwd before Claude Code's long-name shortening: every
+// UTF-16 code unit that is not an ASCII letter or digit becomes a dash.
 func ProjectSlug(cwd string) string {
 	var b strings.Builder
 	b.Grow(len(cwd))

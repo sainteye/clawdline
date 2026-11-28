@@ -16,7 +16,8 @@ func (h *Host) completeWork(ctx context.Context, completion orchestrator.Assista
 	if err := h.bridge.Sync(ctx, completion); err != nil {
 		return err
 	}
-	return h.completeLink(ctx, completion.Link, completion.Owner.ContinueOnCompletion, completion.LastAttempt)
+	return h.completeLink(ctx, completion.Link, completion.Owner.ContinueOnCompletion ||
+		completion.Link.State == pa.WorkAwaitingDispatcher, completion.LastAttempt)
 }
 
 // completeLink queues the review turn for a persisted link, unless the Bot's

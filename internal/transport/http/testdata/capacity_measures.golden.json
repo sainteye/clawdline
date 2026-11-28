@@ -1322,6 +1322,16 @@
     "Note": true
   },
   {
+    "Name": "bots.work_continuations",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.work_dispatcher_wait_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.work_message_bytes",
     "Known": true,
     "Note": true

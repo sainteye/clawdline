@@ -309,6 +309,11 @@
           "nullable": true,
           "type": "string"
         },
+        "bot_work_continuation": {
+          "description": "Whether new Bot-dispatched children can stay open between reports. Defaults to false.",
+          "nullable": true,
+          "type": "boolean"
+        },
         "orchestrator_notify_root": {
           "description": "Whether a finished child types a line back into the session that sent it.",
           "nullable": true,
@@ -610,6 +615,11 @@
           "description": "`ask`, `edits` or `full`.",
           "nullable": true,
           "type": "string"
+        },
+        "bot_work_continuation": {
+          "description": "Whether new Bot-dispatched children can stay open between reports.",
+          "nullable": true,
+          "type": "boolean"
         },
         "orchestrator_notify_root": {
           "description": "Whether a finished child types a line back into the session that sent it.",

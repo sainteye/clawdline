@@ -511,32 +511,8 @@ func (s *ownedMCPServer) request(ctx context.Context, f frame) (any, error) {
 			return s.browserTool(ctx, q.Name, q.Arguments), nil
 		}
 		value, err := s.callTool(ctx, q.Name, q.Arguments)
-		var cardRefusal *br.Refusal
-		if err != nil && errors.As(err, &cardRefusal) {
-			// A card refusal keeps its own code, field and current version.
-			return mcpToolResult(cardRefusal, true), nil
-		}
 		if err != nil {
-			result := map[string]string{"code": string(pa.Code(err))}
-			if q.Name == "create_bot" || q.Name == "update_bot" || q.Name == "dispatch_work" || q.Name == "manage_bots" || q.Name == "manage_project_charter" || q.Name == "message_work" || q.Name == "work_status" || q.Name == "propose_charter_edit" || q.Name == "propose_charter_workflow" || q.Name == "report_charter_conflict" || q.Name == "read_playbooks" || q.Name == "propose_playbook_edit" || q.Name == "read_charter" {
-				var failure *pa.Failure
-				if errors.As(err, &failure) {
-					result["field"] = failure.Field
-					if failure.TaskID != "" && q.Name == "dispatch_work" {
-						result["task_id"] = failure.TaskID
-					}
-				}
-			}
-			if q.Name == "dispatch_work" {
-				if reason := dispatchRefusalReason(q.Arguments, result["code"], result["field"]); reason != "" {
-					result["reason"] = reason
-				}
-			}
-			if q.Name == "dispatch_work" && result["field"] == "persona" && result["code"] == string(pa.Invalid) {
-				return mcpToolResult(map[string]any{"code": result["code"], "field": "persona", "builtin_personas": persona.IDs(),
-					"custom_personas": "Use a namespaced ID from Settings, Squad, Custom team."}, true), nil
-			}
-			return mcpToolResult(result, true), nil
+			return mcpFailureResult(q.Name, q.Arguments, err), nil
 		}
 		result := mcpToolResult(value, false)
 		switch q.Name {
@@ -1267,7 +1243,7 @@ func mcpTools() []any {
 		tool("browser_command", "Run one browser operation in the Clawdline browser the person allowed for automatic use: open (args.url), read, click (args.label: the element's visible text, or args.x and args.y), type (args.text), key (args.key), scroll (args.direction up or down), screenshot, viewport (args.mode mobile or desktop, or args.width and args.height with optional args.mobile and args.touch), release or close. Coordinates and sizes are CSS pixels of the viewport, measured from its top-left; a screenshot's caption gives its CSS width and height and its scale, so divide a screenshot pixel by scale to get the CSS pixel. A click answers with what sat under the point (value.at). A wrong argument is browser_bad_request naming the field; a label the page does not show is browser_element_not_found: read the page for the exact labels. args.tab is optional and must be a tab you opened; omit it for your current tab. browser_mode may name only a browser automatic selection already allows. A refusal keeps its code: browser_stopped and browser_person_controlling mean wait for the person; browser_setup_required means ask them to set the browser up in Settings, Chrome. After browser_timeout the action may have happened: read the page before repeating it, and never repeat it in another browser.",
 			map[string]any{"op": map[string]any{"type": "string", "enum": []string{"open", "read", "click", "type", "key", "scroll", "screenshot", "viewport", "release", "close"}}, "args": browserArgsSchema(), "browser_mode": map[string]any{"type": "string", "enum": []string{"isolated", "user_chrome"}}}, "op"),
 		tool("send_message", "Send the user one Markdown chat message immediately as its own bubble. Send several for several thoughts in the same turn; use a different idempotency key for each distinct message. After sending any message, final reply text stays in the trace: send all user-facing results here. Reuse the same key and text after an uncertain response; do not invent a replacement key.", map[string]any{"idempotency_key": text(), "text": text()}, "idempotency_key", "text"),
-		tool("dispatch_work", "Open an isolated work Session. Its result arrives in this chat. End your turn after acceptance. Unless the Bot's work review setting is off, the daemon starts one review turn when the work finishes, fails or first waits for the user. Set continue_on_completion when you must use the result to finish this user request even if that setting is off. Do not poll. Set project when the user explicitly names another destination: the lead Bot dispatches directly; any other Bot first shows the user a permission card and waits for the answer, unless they saved an always-allow rule. pa_declined means the user refused; do not retry. Only a turn the user started by talking to you can ask; field dispatch_project_direct means ask the user to tell you directly. After pa_outcome_unknown, never switch to a new key: follow task_id with work_status when the reply has one; otherwise call work_status with the same idempotency_key. Resend the same key and content only when it answers safe_to_resend_same_key.", map[string]any{
+		tool("dispatch_work", "Open an isolated work Session. Its result arrives in this chat. End your turn after acceptance. Unless the Bot's work review setting is off, the daemon starts one review turn when the work finishes, fails or first waits for the user. Set continue_on_completion when you must use the result to finish this user request even if that setting is off. Do not poll. Set project when the user explicitly names another destination: the lead Bot dispatches directly; any other Bot first shows the user a permission card and waits for the answer, unless they saved an always-allow rule. pa_declined means the user refused; do not retry. Only a turn the user started by talking to you can ask; field dispatch_project_direct means ask the user to tell you directly. After pa_outcome_unknown, never switch to a new key: follow task_id with work_status when the reply has one; otherwise call work_status with the same idempotency_key. Resend the same key and content only when it answers safe_to_resend_same_key. "+workContinuationDescription, map[string]any{
 			"idempotency_key": text(),
 			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": work.OutcomeTitleLimit,
 				"description": "A short Session title in the user's language. Name the concrete result of this task, e.g. Keep draft messages after reconnecting. Keep credentials and private details out of the title."},
@@ -1452,6 +1428,45 @@ func dispatchTitleReason(arguments json.RawMessage) string {
 		return reason
 	}
 	return "A title is one line of printable text without control or line-separator characters."
+}
+
+func mcpFailureResult(name string, args json.RawMessage, err error) any {
+	var cardRefusal *br.Refusal
+	if errors.As(err, &cardRefusal) {
+		return mcpToolResult(cardRefusal, true)
+	}
+	result := map[string]string{"code": string(pa.Code(err))}
+	if name == "create_bot" || name == "update_bot" || name == "dispatch_work" || name == "manage_bots" || name == "manage_project_charter" || name == "message_work" || name == "work_status" || name == "propose_charter_edit" || name == "propose_charter_workflow" || name == "report_charter_conflict" || name == "read_playbooks" || name == "propose_playbook_edit" || name == "read_charter" {
+		var failure *pa.Failure
+		if errors.As(err, &failure) {
+			result["field"] = failure.Field
+			if failure.TaskID != "" && name == "dispatch_work" {
+				result["task_id"] = failure.TaskID
+			}
+		}
+	}
+	if name == "dispatch_work" {
+		if reason := dispatchRefusalReason(args, result["code"], result["field"]); reason != "" {
+			result["reason"] = reason
+		}
+	}
+	if name == "message_work" {
+		switch result["field"] {
+		case "work_continuations":
+			result["reason"] = "This Session reached its continuation limit. Use close: true and the current report_round to close it."
+		case "work_report_round":
+			result["reason"] = "Read work_status for the current round before sending or closing."
+		case "work_continuation_pending":
+			result["reason"] = "A correction is pending. Use its original idempotency_key for the receipt."
+		case "work_close_unconfirmed":
+			result["reason"] = "The task ended; the worker's stop is unconfirmed. Repeat the same close to check for a stop receipt."
+		}
+	}
+	if name == "dispatch_work" && result["field"] == "persona" && result["code"] == string(pa.Invalid) {
+		return mcpToolResult(map[string]any{"code": result["code"], "field": "persona", "builtin_personas": persona.IDs(),
+			"custom_personas": "Use a namespaced ID from Settings, Squad, Custom team."}, true)
+	}
+	return mcpToolResult(result, true)
 }
 
 func dispatchRefusalReason(arguments json.RawMessage, code, field string) string {

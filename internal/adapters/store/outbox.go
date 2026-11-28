@@ -214,39 +214,50 @@ type ReceiptAnswer struct {
 // the events that say so and — when the effect answers a request — the
 // request's receipt, all in one transaction.
 func (s *Store) FinishEffect(ctx context.Context, id int64, state, outcome string, events []Event, answer *ReceiptAnswer) error {
+	return s.write(ctx, func(tx *sql.Tx) (int64, error) {
+		return s.finishEffect(ctx, tx, id, state, outcome, events, answer)
+	})
+}
+
+// FinishEffect records an effect alongside the broker row it changed.
+func (t *Tx) FinishEffect(id int64, state, outcome string, events []Event, answer *ReceiptAnswer) error {
+	n, err := t.s.finishEffect(t.ctx, t.tx, id, state, outcome, events, answer)
+	t.wrote += n
+	return err
+}
+
+func (s *Store) finishEffect(ctx context.Context, tx *sql.Tx, id int64, state, outcome string, events []Event, answer *ReceiptAnswer) (int64, error) {
 	switch state {
 	case EffectDone, EffectFailed, EffectUnknown:
 	default:
-		return fmt.Errorf("effect cannot finish as %q", state)
+		return 0, fmt.Errorf("effect cannot finish as %q", state)
 	}
-	return s.write(ctx, func(tx *sql.Tx) (int64, error) {
-		e, err := scanEffect(tx.QueryRowContext(ctx, `SELECT `+effectColumns+` FROM outbox WHERE id = ?`, id))
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, ErrEffectTaken
-		}
-		if err != nil {
+	e, err := scanEffect(tx.QueryRowContext(ctx, `SELECT `+effectColumns+` FROM outbox WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrEffectTaken
+	}
+	if err != nil {
+		return 0, err
+	}
+	if e.Owner != s.owner.String() || (e.State != EffectStarted && !(state == EffectUnknown && e.State == EffectPending)) {
+		return 0, ErrEffectTaken
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE outbox SET state = ?, outcome = ?, finished_at = ? WHERE id = ?`,
+		state, outcome, time.Now().Unix(), id); err != nil {
+		return 0, err
+	}
+	changed := int64(1)
+	if e.Receipt != nil && answer != nil {
+		if err := s.completeReceipt(ctx, tx, *e.Receipt, *answer); err != nil {
 			return 0, err
 		}
-		if e.Owner != s.owner.String() || (e.State != EffectStarted && !(state == EffectUnknown && e.State == EffectPending)) {
-			return 0, ErrEffectTaken
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE outbox SET state = ?, outcome = ?, finished_at = ? WHERE id = ?`,
-			state, outcome, time.Now().Unix(), id); err != nil {
-			return 0, err
-		}
-		changed := int64(1)
-		if e.Receipt != nil && answer != nil {
-			if err := s.completeReceipt(ctx, tx, *e.Receipt, *answer); err != nil {
-				return 0, err
-			}
-			changed++
-		}
-		if err := insertEvents(ctx, tx, events); err != nil {
-			return 0, err
-		}
-		return changed + int64(len(events)), nil
-	})
+		changed++
+	}
+	if err := insertEvents(ctx, tx, events); err != nil {
+		return 0, err
+	}
+	return changed + int64(len(events)), nil
 }
 
 // AdoptEffects takes over every unfinished effect whose owner is provably

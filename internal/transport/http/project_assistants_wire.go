@@ -306,6 +306,13 @@ func paWireWorkLink(value pa.WorkLink) contract.ProjectAssistantWorkLink {
 	out.BoardItemID = value.BoardItemID
 	out.State = contract.ProjectAssistantWorkState(value.State)
 	out.ResultMessageID = value.ResultMessageID
+	out.ContinuationEnabled = value.ContinuationEnabled
+	out.ReportRound = int64(value.ReportRound)
+	out.ReportStatus = value.ReportStatus
+	out.ReviewEndReason = value.ReviewEndReason
+	if !value.ReviewDeadline.IsZero() {
+		out.ReviewDeadline = value.ReviewDeadline.UTC().Format(time.RFC3339Nano)
+	}
 	out.LandingCommit = value.LandingCommit
 	out.Title = value.Title
 	out.DeliveryCommit = value.DeliveryCommit
@@ -454,6 +461,7 @@ func paWireBotSummary(value pa.BotSummary) (contract.ProjectAssistantBotSummary,
 	if work := value.DispatchedWork; work != nil {
 		out.DispatchedWork = &contract.ProjectAssistantDispatchedWork{
 			Running: work.Running, Executing: work.Executing, NeedsYou: work.NeedsYou, Delivered: work.Delivered,
+			AwaitingDispatcher: work.AwaitingDispatcher,
 		}
 	}
 	out.Version = value.Version

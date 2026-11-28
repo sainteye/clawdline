@@ -11,7 +11,7 @@ import (
 const workStatusDescription = "Read a work receipt owned by this execution; it cannot grant human approval. " +
 	"Use task_id for an explicit status question or receipt recovery. End your turn while work runs; the daemon brings back the result automatically. A repeated check for a running task returns work_completion_pending: end the turn. After dispatch_work answered pa_outcome_unknown without a task_id, give the same idempotency_key instead: " +
 	"state accepted returns the task_id and work; not_accepted means safe_to_resend_same_key, so resend the same key and content once; " +
-	"undetermined gives a reason and is not safe to resend. A key you never dispatched answers pa_not_found. To correct or add to a running task, use message_work."
+	"undetermined is unsafe to resend. An unknown key returns pa_not_found. In awaiting_dispatcher, the worker waits until review_deadline. Use message_work to resume it or close report_round."
 
 func mcpWorkStatusTool(tool func(string, string, map[string]any, ...string) any) any {
 	text := map[string]any{"type": "string", "minLength": 1}

@@ -456,7 +456,11 @@ func cleanWorkingLine(line string) string {
 // queue instead of being refused, the way Claude Code and Codex take input
 // mid-turn, and is sent as its own prompt after the turn ends (queue.go).
 func (h *Host) SendProtocol(ctx context.Context, s session.Session, text string, before func() error) error {
-	return h.sendProtocol(ctx, s, text, nil, before, false)
+	return h.sendProtocol(ctx, s, text, nil, before, protocolQueue)
+}
+
+func (h *Host) SendBoundProtocol(ctx context.Context, s session.Session, text string, before func() error) error {
+	return h.sendProtocol(ctx, s, text, nil, before, protocolBound)
 }
 
 // SendProtocolPictures sends text and pictures as one native prompt, with each
@@ -466,14 +470,14 @@ func (h *Host) SendProtocol(ctx context.Context, s session.Session, text string,
 // promptCapabilities.image refuses it before any write.
 func (h *Host) SendProtocolPictures(ctx context.Context, s session.Session, text string, pictures []string, before func() error) error {
 	if len(pictures) == 0 {
-		return h.sendProtocol(ctx, s, text, nil, before, false)
+		return h.sendProtocol(ctx, s, text, nil, before, protocolQueue)
 	}
 	// Refused when they are accepted, not when a queued prompt is written:
 	// a receipt for a message that can never be sent is not a receipt.
 	if err := picturesFit(text, pictures); err != nil {
 		return err
 	}
-	return h.sendProtocol(ctx, s, text, pictures, before, false)
+	return h.sendProtocol(ctx, s, text, pictures, before, protocolQueue)
 }
 
 // pictureFrameReserve is room in one ACP frame for the JSON envelope and a
@@ -514,9 +518,15 @@ func readPictures(paths []string) ([]antigravityprocess.PromptImage, error) {
 	return images, nil
 }
 
-// sendProtocol with direct set never queues: the queue's own sends and the
-// restart continuation go straight to the native prompt.
-func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string, pictures []string, before func() error, direct bool) error {
+type protocolSendMode uint8
+
+const (
+	protocolQueue protocolSendMode = iota
+	protocolDirect
+	protocolBound
+)
+
+func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string, pictures []string, before func() error, mode protocolSendMode) error {
 	if text == "" && len(pictures) == 0 {
 		return refusal("empty_text")
 	}
@@ -546,7 +556,7 @@ func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string,
 		}
 		return h.RefreshQuota(ctx, s)
 	}
-	if !direct && !configCommand(text) {
+	if mode == protocolQueue && !configCommand(text) {
 		c.mu.Lock()
 		// Only a running turn ends and sends the queue. Opening, a model or
 		// mode change and a quota read are short and still answer busy.
@@ -557,17 +567,13 @@ func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string,
 			return h.enqueue(c, text, pictures, before)
 		}
 	}
-	if _, err = h.Resume(ctx, s.CWD, s.ConversationID); err != nil {
+	if mode != protocolBound {
+		if _, err = h.Resume(ctx, s.CWD, s.ConversationID); err != nil {
+			return err
+		}
+	}
+	if handled, err := h.handlePromptConfig(ctx, c, text, before); handled {
 		return err
-	}
-	if text == "/model" || strings.HasPrefix(text, "/model ") {
-		return h.selectModel(ctx, c, strings.TrimSpace(strings.TrimPrefix(text, "/model ")), before)
-	}
-	if text == "/effort" || strings.HasPrefix(text, "/effort ") {
-		c.mu.Lock()
-		id := c.effortConfigID()
-		c.mu.Unlock()
-		return h.selectConfig(ctx, c, id, strings.TrimSpace(strings.TrimPrefix(text, "/effort ")), before)
 	}
 	h.mu.Lock()
 	if h.closed || h.ctx.Err() != nil {
@@ -581,7 +587,8 @@ func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string,
 		return refusal("closed")
 	}
 	client := c.client
-	if c.busy || c.row.State != session.StateIdle {
+	if c.busy || c.row.State != session.StateIdle ||
+		(mode == protocolBound && (c.draining || len(c.queued) > 0)) {
 		c.mu.Unlock()
 		h.mu.Unlock()
 		return refusal("busy")
@@ -885,6 +892,19 @@ func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string,
 			return outcome
 		}
 	}
+}
+
+func (h *Host) handlePromptConfig(ctx context.Context, c *conversation, text string, before func() error) (bool, error) {
+	switch {
+	case text == "/model" || strings.HasPrefix(text, "/model "):
+		return true, h.selectModel(ctx, c, strings.TrimSpace(strings.TrimPrefix(text, "/model ")), before)
+	case text == "/effort" || strings.HasPrefix(text, "/effort "):
+		c.mu.Lock()
+		id := c.effortConfigID()
+		c.mu.Unlock()
+		return true, h.selectConfig(ctx, c, id, strings.TrimSpace(strings.TrimPrefix(text, "/effort ")), before)
+	}
+	return false, nil
 }
 func (h *Host) Send(ctx context.Context, s session.Session, text string) error {
 	return h.SendProtocol(ctx, s, text, nil)

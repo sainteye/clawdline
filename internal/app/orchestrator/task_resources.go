@@ -91,8 +91,17 @@ func (b *Broker) resourceOwner(ctx context.Context, kind, id string) (taskresour
 				// Gate collectors persist a typed result outside ordinary result.json.
 				out.OutputRoot, out.EvidenceDigest, out.OutputsSaved = b.savedGateOutput(r)
 			} else if r.Result != nil {
-				disk, raw, e := b.Tasks.ReadResult(id)
 				stored := *r.Result
+				var (
+					disk taskdir.Result
+					raw  []byte
+					e    error
+				)
+				if r.AssistantReview != nil && stored.ReportRound > 0 {
+					disk, raw, e = b.Tasks.ReadReport(id, stored.ReportRound)
+				} else {
+					disk, raw, e = b.Tasks.ReadResult(id)
+				}
 				disk.Secret = ""
 				stored.Secret = ""
 				out.OutputsSaved = e == nil && sameSavedResult(disk, stored)
@@ -120,6 +129,12 @@ func (b *Broker) resourceOwner(ctx context.Context, kind, id string) (taskresour
 						break
 					}
 				}
+			} else if r.AssistantReview != nil && r.AssistantReview.EndReason != "" && r.Verdict != "" {
+				out.OutputsSaved = true
+				out.EvidenceDigest = evidenceDigest(struct {
+					State   State
+					Verdict string
+				}{r.State, r.Verdict})
 			}
 		}
 		if !out.Complete {

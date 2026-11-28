@@ -12,6 +12,7 @@ import (
 )
 
 var _ app.WorkMessageTools = NativeWork{}
+var _ app.WorkCloseTools = NativeWork{}
 
 // messageWorkTool binds message_work to the execution's own signed actor. The
 // broker then decides from the task record whether this conversation, or the
@@ -168,4 +169,11 @@ func (w NativeWork) MessageWork(ctx context.Context, taskID, text, key string) (
 		return pa.WorkMessageReceipt{}, failure(pa.Disabled, "native_work")
 	}
 	return w.messageWork(ctx, taskID, text, key)
+}
+
+func (w NativeWork) CloseWork(ctx context.Context, taskID string, round int) (pa.WorkLink, error) {
+	if w.closeWork == nil {
+		return pa.WorkLink{}, failure(pa.Disabled, "native_work")
+	}
+	return w.closeWork(ctx, taskID, round)
 }

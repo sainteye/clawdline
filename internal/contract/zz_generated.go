@@ -1789,8 +1789,8 @@ type BrokerTab struct {
 	// that CHILD.md states for the child.
 	Ends []BrokerTabEnd `json:"ends"`
 
-	// Which setting decided this task's rules: this Mac's `orchestrator_child_linger`,
-	// or the schedule's own `close_tab` for a scheduled run.
+	// Which setting decided the task's tab rules: machine child linger, scheduled
+	// close tab, or Bot work continuation.
 	Setting string `json:"setting"`
 
 	// What that setting was set to: the linger in seconds, `-1` when it is off, or one
@@ -1836,10 +1836,11 @@ const (
 	BrokerTabRuleSpawnFailed        BrokerTabRule = "spawn_failed"
 	BrokerTabRuleCancelledClosed    BrokerTabRule = "cancelled_closed"
 	BrokerTabRuleOwnedTimeoutClosed BrokerTabRule = "owned_timeout_closed"
+	BrokerTabRuleBotWorkClosed      BrokerTabRule = "bot_work_closed"
 )
 
 // BrokerTabRuleValues is every value the contract allows, in contract order.
-var BrokerTabRuleValues = []BrokerTabRule{BrokerTabRuleChildLinger, BrokerTabRuleChildLingerOff, BrokerTabRuleUnfinishedLeftOpen, BrokerTabRuleScheduleOnSuccess, BrokerTabRuleScheduleAlways, BrokerTabRuleScheduleNever, BrokerTabRuleSpawnFailed, BrokerTabRuleCancelledClosed, BrokerTabRuleOwnedTimeoutClosed}
+var BrokerTabRuleValues = []BrokerTabRule{BrokerTabRuleChildLinger, BrokerTabRuleChildLingerOff, BrokerTabRuleUnfinishedLeftOpen, BrokerTabRuleScheduleOnSuccess, BrokerTabRuleScheduleAlways, BrokerTabRuleScheduleNever, BrokerTabRuleSpawnFailed, BrokerTabRuleCancelledClosed, BrokerTabRuleOwnedTimeoutClosed, BrokerTabRuleBotWorkClosed}
 
 // One dispatched piece of work, as the console and a dispatching root read it.
 type BrokerTask struct {
@@ -5579,6 +5580,9 @@ type ProjectAssistantDevServersResponse struct {
 }
 
 type ProjectAssistantDispatchedWork struct {
+	// Dispatched Sessions waiting for their Bot to review a report.
+	AwaitingDispatcher int64 `json:"awaiting_dispatcher,omitempty"`
+
 	// Finished dispatched Sessions whose landing is still owed, however long ago they
 	// finished.
 	Delivered int64 `json:"delivered"`
@@ -7778,6 +7782,9 @@ type ProjectAssistantVisibilityRequest struct {
 type ProjectAssistantWorkLink struct {
 	BoardItemID string `json:"board_item_id"`
 
+	// Whether the work Session stays open between reports.
+	ContinuationEnabled bool `json:"continuation_enabled,omitempty"`
+
 	// Committed worktree head recorded for a successful delivery.
 	DeliveryCommit string                   `json:"delivery_commit,omitempty"`
 	FailureReason  BrokerSpawnFailureReason `json:"failure_reason,omitempty"`
@@ -7800,8 +7807,20 @@ type ProjectAssistantWorkLink struct {
 	LandingTarget string `json:"landing_target,omitempty"`
 
 	// The destination Project directory name. Absent on older sources.
-	Project         string `json:"project,omitempty"`
+	Project string `json:"project,omitempty"`
+
+	// The most recent round the work Session reported.
+	ReportRound int64 `json:"report_round,omitempty"`
+
+	// The worker's outcome for the reported round.
+	ReportStatus    string `json:"report_status,omitempty"`
 	ResultMessageID string `json:"result_message_id"`
+
+	// When a work Session waiting for the dispatcher expires.
+	ReviewDeadline string `json:"review_deadline,omitempty"`
+
+	// How work with round reports ended.
+	ReviewEndReason string `json:"review_end_reason,omitempty"`
 
 	// When the dispatched Session was started. Absent before it starts and on older
 	// sources.
@@ -7826,17 +7845,18 @@ type ProjectAssistantWorkLink struct {
 type ProjectAssistantWorkState string
 
 const (
-	ProjectAssistantWorkStateAccepted         ProjectAssistantWorkState = "accepted"
-	ProjectAssistantWorkStateWaitingForPerson ProjectAssistantWorkState = "waiting_for_person"
-	ProjectAssistantWorkStateExecuting        ProjectAssistantWorkState = "executing"
-	ProjectAssistantWorkStateFailed           ProjectAssistantWorkState = "failed"
-	ProjectAssistantWorkStateCompleted        ProjectAssistantWorkState = "completed"
-	ProjectAssistantWorkStateLanded           ProjectAssistantWorkState = "landed"
-	ProjectAssistantWorkStateUnknown          ProjectAssistantWorkState = "unknown"
+	ProjectAssistantWorkStateAccepted           ProjectAssistantWorkState = "accepted"
+	ProjectAssistantWorkStateWaitingForPerson   ProjectAssistantWorkState = "waiting_for_person"
+	ProjectAssistantWorkStateAwaitingDispatcher ProjectAssistantWorkState = "awaiting_dispatcher"
+	ProjectAssistantWorkStateExecuting          ProjectAssistantWorkState = "executing"
+	ProjectAssistantWorkStateFailed             ProjectAssistantWorkState = "failed"
+	ProjectAssistantWorkStateCompleted          ProjectAssistantWorkState = "completed"
+	ProjectAssistantWorkStateLanded             ProjectAssistantWorkState = "landed"
+	ProjectAssistantWorkStateUnknown            ProjectAssistantWorkState = "unknown"
 )
 
 // ProjectAssistantWorkStateValues is every value the contract allows, in contract order.
-var ProjectAssistantWorkStateValues = []ProjectAssistantWorkState{ProjectAssistantWorkStateAccepted, ProjectAssistantWorkStateWaitingForPerson, ProjectAssistantWorkStateExecuting, ProjectAssistantWorkStateFailed, ProjectAssistantWorkStateCompleted, ProjectAssistantWorkStateLanded, ProjectAssistantWorkStateUnknown}
+var ProjectAssistantWorkStateValues = []ProjectAssistantWorkState{ProjectAssistantWorkStateAccepted, ProjectAssistantWorkStateWaitingForPerson, ProjectAssistantWorkStateAwaitingDispatcher, ProjectAssistantWorkStateExecuting, ProjectAssistantWorkStateFailed, ProjectAssistantWorkStateCompleted, ProjectAssistantWorkStateLanded, ProjectAssistantWorkStateUnknown}
 
 type ProjectCatalog struct {
 	// False when the store could not be read at all; `readState.error` says why.
@@ -10458,7 +10478,10 @@ type SettingsRequest struct {
 	AutoNameAssistant *string `json:"auto_name_assistant"`
 
 	// 0 to 1.
-	Backdrop             *float64                `json:"backdrop"`
+	Backdrop *float64 `json:"backdrop"`
+
+	// Whether new Bot-dispatched children can stay open between reports.
+	BotWorkContinuation  *bool                   `json:"bot_work_continuation"`
 	BrowserEnabled       *bool                   `json:"browser_enabled"`
 	BrowserMode          *string                 `json:"browser_mode"`
 	BrowserNotifyNewSite *bool                   `json:"browser_notify_new_site"`
@@ -10716,7 +10739,11 @@ type SettingsSnapshot struct {
 
 	// Whether the person's answer to a Bot's own question card may back a Board item
 	// that Bot creates (docs/work-system-v2.md); absent means off.
-	BotDecisionItems     *bool                   `json:"bot_decision_items"`
+	BotDecisionItems *bool `json:"bot_decision_items"`
+
+	// Whether new Bot-dispatched children can stay open between reports. Defaults to
+	// false.
+	BotWorkContinuation  *bool                   `json:"bot_work_continuation"`
 	BrowserEnabled       *bool                   `json:"browser_enabled"`
 	BrowserMode          *string                 `json:"browser_mode"`
 	BrowserNotifyNewSite *bool                   `json:"browser_notify_new_site"`

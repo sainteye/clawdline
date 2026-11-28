@@ -123,18 +123,30 @@ test("a hidden page does not read until it is shown", async (t) => {
 })
 
 test("a failure waits the whole interval before reading again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000 })
   const f = fakeFetch(json({}, 503))
-  const at: number[] = []
-  const get = (async (url: string) => { at.push(Date.now()); return f.get(url) }) as unknown as typeof fetch
-  const stop = attentionWatch("https://api.test", get, doc(), 80).subscribe(() => {})
-  t.after(stop)
-  assert.ok(await until(() => f.calls.length === 1))
-  assert.ok(await until(() => f.calls.length === 2))
-  // The watcher counts from just before its request, on a millisecond clock.
-  assert.ok(at[1] - at[0] >= 78, `read again after ${at[1] - at[0]} ms`)
-  stop()
-  await tick(200)
-  assert.equal(f.calls.length, 2)
+  const watch = attentionWatch("https://api.test", f.get, doc(), 80)
+  const stop = watch.subscribe(() => {})
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve))
+  try {
+    t.mock.timers.tick(0)
+    await settle()
+    assert.equal(f.calls.length, 1)
+    assert.deepEqual(watch.current(), { state: "failed", code: "http_error" })
+    t.mock.timers.tick(79)
+    await settle()
+    assert.equal(f.calls.length, 1)
+    t.mock.timers.tick(1)
+    await settle()
+    assert.equal(f.calls.length, 2)
+    stop()
+    t.mock.timers.tick(240)
+    await settle()
+    assert.equal(f.calls.length, 2)
+  } finally {
+    stop()
+    t.mock.timers.reset()
+  }
 })
 
 test("every state and action has words in both languages", () => {
