@@ -388,6 +388,10 @@ func (r *Engine) shutdown(ctx context.Context, project *pa.ProjectSelection) err
 	r.mu.Lock()
 	if project == nil {
 		r.closed = true
+		if r.steeringRetry != nil {
+			r.steeringRetry.Stop()
+			r.steeringRetry = nil
+		}
 	} else {
 		r.disabled[*project] = true
 	}

@@ -3954,7 +3954,7 @@
         },
         {
           "path": "internal/app/projectassistant/send_now.go",
-          "line": 103
+          "line": 124
         }
       ],
       "original": [
@@ -4158,11 +4158,11 @@
       "sources": [
         {
           "path": "internal/app/projectassistant/send_now.go",
-          "line": 103
+          "line": 124
         },
         {
           "path": "internal/app/projectassistant/runtime.go",
-          "line": 489
+          "line": 504
         },
         {
           "path": "internal/adapters/projectassistantacp/client.go",
@@ -4178,7 +4178,7 @@
         },
         {
           "path": "web/console/src/project-assistants/Chat.tsx",
-          "line": 1303
+          "line": 1318
         }
       ],
       "original": [
@@ -4525,7 +4525,7 @@
       "sources": [
         {
           "path": "web/console/src/project-assistants/Chat.tsx",
-          "line": 1767
+          "line": 1780
         },
         {
           "path": "web/console/src/project-assistants/words.ts",
@@ -5959,7 +5959,7 @@
     "internal/app/projectassistant/group_rooms.go": "085b8065c7c2cc75f456f0642996118b873f9c5763d5d7315347eccbb4bf4ef9",
     "internal/app/projectassistant/handoff_card.go": "226fbd47b11d4b24c06a7172ed317cdc07f2ae08671740042400b5379815a477",
     "internal/app/projectassistant/inputs.go": "42d237758dbfc3aeb23098e0f90513532e6ed1191e0cc49525d8d585c50e79e7",
-    "internal/app/projectassistant/lifecycle.go": "945aafb0e41153fdf934cf0e38e7980a3c697510ac8b496f7e3e06d8751aed67",
+    "internal/app/projectassistant/lifecycle.go": "de620b3d5a4c2dba8436767c7fed8c0c6b37f1ca2ca7cb58da37c4aa2f885c0b",
     "internal/app/projectassistant/login_profiles.go": "d6bc3219e0ab850be09bdcb75e3d3814fa72177d69d717b9131c23c8bab71684",
     "internal/app/projectassistant/memory_tools.go": "0659e2bb4c855c78bcb3ea3bfb56271be01e302c2ebc17453bc671855c3fae3e",
     "internal/app/projectassistant/memory_view.go": "056ecb5c8d4aa2ec987043815f687c9fc64e1556222173f7d331fddf25c050b9",
@@ -5970,10 +5970,10 @@
     "internal/app/projectassistant/restart.go": "d1bc28469c94bfe7d03f20dafcaeac83bb41d536376d06ab58744f073fd72968",
     "internal/app/projectassistant/routines.go": "09f99eea215ff6ba8bf3250a0dc167d711e10f1d23c05635ca1c0acbf7e32eb7",
     "internal/app/projectassistant/routines_human.go": "77d54c38f89d1c132d54ecfbce80fa530e219cbaadbf18d7b13072b1a93d45ca",
-    "internal/app/projectassistant/runtime.go": "fb73645ac93fb2bdb146f4c17e98160c27506968ee284cee1112d9485a1581bc",
+    "internal/app/projectassistant/runtime.go": "fd7617f93a1be53ac3f8bde1a9dab1d513ab4aa072d206726f821df03780a7b9",
     "internal/app/projectassistant/runtime_groups.go": "83b7086262a37a790fd26d053afffc49c98acb7147e76afeff4778aa4d2d6b97",
     "internal/app/projectassistant/runtime_source_permissions.go": "f94b363d047ffdb17874928e21f43fc5402b2ab18b5a8cb05f483d39454ac7fa",
-    "internal/app/projectassistant/send_now.go": "93dcbcd0814a889f35ef75bc662ef3fa3d76417a3da68cdf1f9a3d6a164a8374",
+    "internal/app/projectassistant/send_now.go": "0b01bdc6c9110ffcc2592e34cc4ceb0b3ded39766e51eb6fef0928fa4ef237fb",
     "internal/app/projectassistant/service_routines.go": "47b4f2ab953551938f828229ff837d77c8361bed25aafdaa653c5be943a3eed3",
     "internal/app/projectassistant/service_team_call.go": "7ee303d4a9608080703e66c78b437c50f9319349e2fae59ce2247c5a36f6c322",
     "internal/app/projectassistant/session_handoff.go": "50df981864f9e020ad1b0cb6bf9c8fab5ffc860119fb035e186b9a950d5f091a",
@@ -6079,7 +6079,7 @@
     "web/console/src/project-assistants/BackgroundTasks.tsx": "12cf94dff0afd4c862af39a582f5000a3304ea44a097c1c70ff688563a825f5d",
     "web/console/src/project-assistants/BotSettings.tsx": "0236e06b378851dc837494915fb69c32f269e1c41cc5de8de3533cf96e301f10",
     "web/console/src/project-assistants/BotVoicePanel.tsx": "0c7f1098add45c5a5bfd64c4e2d4cc41cac9411230a3923c60500736fb58e2fe",
-    "web/console/src/project-assistants/Chat.tsx": "b49b21be5c0569bd46da943d7cec788bf7c47843daade143a34b182deaccbbaf",
+    "web/console/src/project-assistants/Chat.tsx": "a1de24212e144358478fe29bca194943dda5b7169612fb4cb4b08bfe620e0b06",
     "web/console/src/project-assistants/ChatRows.tsx": "189ba089ca53cf9b2577a39be3f3e2aad4f33cf2fb988a410c60f727a065bf3a",
     "web/console/src/project-assistants/DecisionCard.tsx": "4f30d4fabb759ea206c598852946e199ca4dc56b21f6e632c1a4a2d44c351340",
     "web/console/src/project-assistants/DevServers.tsx": "ae64b0c9073bcc573d47f78fae1e38d7dd4fa8341f6d2f74ec7ca951c6e06e4a",
@@ -6105,7 +6105,7 @@
     "web/console/src/project-assistants/routine-hook-intent.ts": "6959ca55d245759c6648ce14cd73d115e8b66bb9c9c8d9ff6cc78458744ab5d8",
     "web/console/src/project-assistants/routine-intent.ts": "13fb3182cddbad2de04e5c53436b34d2308298100cd5b189bb6e93198a799d40",
     "web/console/src/project-assistants/useDevServerObservation.ts": "8ca7acadd1b2fdcb23240f66a7a14c71fbd2a955d564f4610a24f65bebe25200",
-    "web/console/src/project-assistants/words.ts": "0072660020bd0530d00c9233cccef600597df7edf51e8684462b7a406fa74f15",
+    "web/console/src/project-assistants/words.ts": "724c845f78159c519b0f88976e9536cdee70397c14bad8609bf485b390047327",
     "web/console/src/realtime/CopilotToolHistory.tsx": "fd648f783f34009cecbc0cd7a962ff9174f22dd15a011c43e1c19bc84be85382",
     "web/console/src/realtime/RealtimeCopilotModal.tsx": "4dbadb7d79141202fd145ab2f3b01e0fddedcd2b99204cf5aa4637ddf779be5e",
     "web/console/src/realtime/copilot-call-control.ts": "3841de45dd35e21ef17b7865ca1ff07babccb612559d446be0ec28cbaf26b3a5",

@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "englishKeys": 15009,
+  "englishKeys": 15010,
   "counts": {
     "negation": 3769,
     "state": 2564,
     "permission": 883,
     "deletion": 361,
-    "uncertainty": 588
+    "uncertainty": 589
   },
-  "unionCount": 6346,
+  "unionCount": 6347,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -8114,6 +8114,7 @@
       "projectAssistants.serverUnknown",
       "projectAssistants.skipMissingAttachments",
       "projectAssistants.sourceOffline",
+      "projectAssistants.steerFallbackBusy",
       "projectAssistants.towerAllowUnknown",
       "projectAssistants.turnReviewPrompt",
       "projectAssistants.turnReviewUnconfirmed",
@@ -13670,6 +13671,7 @@
     "projectAssistants.statusNotUsed",
     "projectAssistants.statusStale",
     "projectAssistants.statusWithoutBots",
+    "projectAssistants.steerFallbackBusy",
     "projectAssistants.steerFallbackPermission",
     "projectAssistants.steerFallbackTurnEnded",
     "projectAssistants.stopAcknowledged",

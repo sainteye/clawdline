@@ -45,8 +45,8 @@ const manualResults=[]
 try{
   for(const [mobile,language] of [[false,"en"],[true,"zh-Hant"]]){
     const tag=mobile?"390px":"desktop",words=language==="en"
-      ?{switch:"Steer while replying",send:"Send now, into the current reply",permission:"Waiting for a permission answer, so it’s queued",images:"This agent can’t take pictures mid-reply, so it’s queued"}
-      :{switch:"回覆中允許插話",send:"立即送出，加進目前的回覆",permission:"等待權限確認，已排隊",images:"這個 agent 不支援帶圖插話，已排隊"}
+      ?{switch:"Steer while replying",send:"Send now, into the current reply",permission:"Waiting for a permission answer, so it’s queued",images:"This agent can’t take pictures mid-reply, so it’s queued",capacity:"Clawdline is still recording earlier interjections. This message is still queued."}
+      :{switch:"回覆中允許插話",send:"立即送出，加進目前的回覆",permission:"等待權限確認，已排隊",images:"這個 agent 不支援帶圖插話，已排隊",capacity:"Clawdline 正在儲存先前插話的結果。這則訊息仍在排隊。"}
     await open(`view=settings&lang=${language}`,mobile)
     const sw=`document.querySelector('button[role=switch][aria-label="${words.switch}"]')`
     await waitFor(sw)
@@ -87,6 +87,47 @@ try{
       await waitFor(button+" && !"+button+".disabled")
     }
     manualResults.push({tag,visible,presses})
+    await close()
+
+    await open(`replyInput=queue&lang=${language}`,mobile)
+    await waitFor(button+" && !"+button+".disabled")
+    await evaluate("window.steerFixture.advanceAtPreflight();"+button+".click()")
+    await waitFor("window.steerFixture.attemptedReplies.length===1")
+    assert.deepEqual(await evaluate("window.steerFixture.attemptedReplies"),["next"])
+    await waitFor(`document.querySelector('[data-message-id="person-next"]')`)
+    assert.equal(await evaluate("!!"+button),false,"Send now should stay hidden in the refused reply")
+    await evaluate("window.steerFixture.nextReply()")
+    await waitFor(button+" && !"+button+".disabled")
+    console.log(`PASS ${tag} ${language}: refusal follows the reply read at preflight and resets for the next reply`)
+    await close()
+
+    if(!mobile){
+      await open(`replyInput=queue&lang=${language}`,mobile)
+      await waitFor(button+" && !"+button+".disabled")
+      await evaluate("window.steerFixture.holdRefusal();"+button+".click()")
+      await waitFor("window.steerFixture.attemptedReplies.length===1")
+      await evaluate("window.steerFixture.nextReply();window.steerFixture.remount()")
+      await waitFor(button+" && !"+button+".disabled")
+      await evaluate(button+".click()")
+      await waitFor("window.steerFixture.attemptedReplies.length===2 && !"+button)
+      assert.deepEqual(await evaluate("window.steerFixture.attemptedReplies"),["t1","next"])
+      await evaluate("(async()=>{window.steerFixture.releaseRefusal();await new Promise(requestAnimationFrame);window.steerFixture.repaint();await new Promise(requestAnimationFrame)})()")
+      assert.equal(await evaluate("!!"+button),false,"an unmounted chat must not overwrite a newer reply's refusal")
+      console.log("PASS a refusal from an unmounted chat cannot overwrite a newer refusal")
+      await close()
+    }
+
+    await open(`replyInput=queue&lang=${language}&refusal=capacity`,mobile)
+    await waitFor(button+" && !"+button+".disabled")
+    await evaluate(button+".click()")
+    await waitFor(`document.querySelector('.pa-chat-error')?.textContent.includes(${JSON.stringify(words.capacity)})`)
+    assert.equal(await evaluate("document.querySelectorAll('.pa-queued').length"),1)
+    assert.deepEqual(await evaluate("window.steerFixture.presses"),["t2"])
+    assert.equal(await evaluate("innerWidth"),mobile?390:1280)
+    assert.equal(await evaluate("document.documentElement.scrollWidth>innerWidth"),false)
+    await evaluate("document.querySelector('.pa-queued').scrollIntoView({block:'center'})")
+    await shot(tag+"-steering-capacity-refused")
+    console.log(`PASS ${tag} ${language}: capacity refusal explains that the message remains queued`)
     await close()
   }
   await writeFile(path.join(artifacts,"steer-fallback-results.json"),JSON.stringify(results,null,2))

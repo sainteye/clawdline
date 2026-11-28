@@ -20,9 +20,29 @@ source.canReplyInput=()=>true
 source.canSendNow=()=>true
 source.canUnqueue=()=>true
 const presses:string[]=[]
+const attemptedReplies:string[]=[]
+const capacityFull=q.get("refusal")==="capacity"
+let advanceAtPreflight=false
+let deferRefusal=false
+let finishRefusal: (()=>void) | undefined
+const readView=source.view!.bind(source)
+source.view=async (request,...args)=>{
+  if(advanceAtPreflight&&request.mode==="snapshot"&&request.page_size===1){
+    advanceAtPreflight=false
+    nextReply()
+  }
+  return readView(request,...args)
+}
 source.sendNow=async request=>{
   presses.push(request.turn_id)
-  throw {contract_version:contractVersion,error:{code:"pa_unsupported",field:"steering",retry_after_seconds:0}}
+  const snapshot=await readView({key:bot.key,conversation_id:bot.conversation_id,mode:"snapshot",source_epoch:"",cursor:"",after_seq:0,page_size:1},signal)
+  attemptedReplies.push(snapshot.head.conversation.active_turn_id)
+  if(deferRefusal){
+    deferRefusal=false
+    await new Promise<void>(resolve=>{finishRefusal=resolve})
+  }
+  const error=capacityFull?{code:"pa_capacity_full",field:"steering_settlement"}:{code:"pa_unsupported",field:"steering"}
+  throw {contract_version:contractVersion,error:{...error,retry_after_seconds:0}}
 }
 const initial=await source.view!({key:bot.key,conversation_id:bot.conversation_id,mode:"snapshot",source_epoch:"",cursor:"",after_seq:0,page_size:100},signal)
 const fence=initial.head.current_fence
@@ -39,14 +59,26 @@ if(queueMode){
 }
 const summary=(await source.list({machine_id:bot.key.machine_id,cursor:"",query:"",page_size:100},signal)).items[0]
 const saves:W.ProjectAssistantEditSettings[]=[]
+let activeReply="t1"
 const nextReply=()=>{
-  turn("t1","succeeded")
-  say("next",language==="en"?"A new reply is running":"新的一輪回覆正在進行")
-  turn("next","running")
+  turn(activeReply,"succeeded")
+  activeReply=activeReply==="t1"?"next":"later"
+  say(activeReply,language==="en"?"A new reply is running":"新的一輪回覆正在進行")
+  turn(activeReply,"running")
 }
-Object.assign(window,{steerFixture:{saves,presses,nextReply}})
 const root=createRoot(document.querySelector("#app")!)
 if(q.get("view")==="settings")root.render(<div className="project-assistants" style={{minHeight:"100dvh",background:"var(--pa-bg)",padding:"env(safe-area-inset-top) 0 env(safe-area-inset-bottom)"}}>
   <FallbackSourceScope source={source}><BotSettings bot={bot} w={w} enabled onSave={async settings=>{saves.push(settings)}} onClose={()=>{}}/></FallbackSourceScope></div>)
-else root.render(<div className="project-assistants" style={{height:"100dvh",background:"var(--pa-bg)"}}>
-  <Chat summary={summary} source={source} current={()=>[source]} accountKey="steer-fallback" view={createViewState(window.localStorage)} w={w} language={language} onBack={()=>{}} onBotChanged={()=>{}}/></div>)
+else {
+  const view=createViewState(window.localStorage)
+  const current=()=>[source]
+  let mount=0
+  const renderChat=()=>root.render(<div className="project-assistants" style={{height:"100dvh",background:"var(--pa-bg)"}}>
+    <Chat key={mount} summary={summary} source={source} current={current} accountKey="steer-fallback" view={view} w={w} language={language} onBack={()=>{}} onBotChanged={()=>{}}/></div>)
+  Object.assign(window,{steerFixture:{
+    saves,presses,attemptedReplies,nextReply,advanceAtPreflight:()=>{advanceAtPreflight=true},
+    holdRefusal:()=>{deferRefusal=true},releaseRefusal:()=>finishRefusal?.(),
+    remount:()=>{mount++;renderChat()},repaint:renderChat,
+  }})
+  renderChat()
+}

@@ -283,8 +283,9 @@ function ChatErrorLine({error,errorField,memoryError,checkingUpdates,retry,relea
   if(!code)return null
   const field=error?errorField:memoryError?.field
   const cleanup=error==="pa_capacity_full"&&field==="owned_cleanup"
+  const settlement=error==="pa_capacity_full"&&field==="steering_settlement"
   return <div className="pa-chat-error" role="alert">
-    <span>{field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:providerSetupFailure(field,w)??(cleanup?w.sendCleanupPending:code==="cli_not_installed"?w.setup_cli_not_installed:code==="provider_version_unsupported"?w.setup_version_unsupported:failureSentence({code},{sentence:w.unavailable}))}</span>
+    <span>{field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:providerSetupFailure(field,w)??(cleanup?w.sendCleanupPending:settlement?w.steerSettlementFull:code==="cli_not_installed"?w.setup_cli_not_installed:code==="provider_version_unsupported"?w.setup_version_unsupported:failureSentence({code},{sentence:w.unavailable}))}</span>
     <button type="button" className="pa-pill" onClick={retry} disabled={checkingUpdates} aria-busy={checkingUpdates||undefined}>{memoryError||field==="read_deadline"?w.retry:w.refresh}</button>
     {cleanup&&<button type="button" className="pa-pill" title={w.releaseUnconfirmedRisk} aria-describedby={releaseRiskID} onClick={release} disabled={busy||!enabled} aria-busy={busy||undefined}>{w.releaseUnconfirmed}</button>}
     {cleanup&&<small id={releaseRiskID} className="pa-chat-error-risk">{w.releaseUnconfirmedRisk}</small>}
@@ -319,6 +320,20 @@ function rememberSteeringRefusal(view: ViewState, scope: string, reply: string |
     refusedSteeringByView.set(view, refused)
   }
   refused.set(scope, reply)
+}
+
+async function submitQueuedAction(
+  source: SourceClient, request: NonNullable<SourceClient["sendNow"]>, input: W.ProjectAssistantSendNowRequest,
+  signal: AbortSignal, refusal: {view: ViewState; scope: string; reply: string; valid: () => boolean},
+) {
+  try {
+    return await request.call(source,input,signal)
+  } catch (error) {
+    if (signal.aborted||!refusal.valid()) return null
+    if (input.command.operation!=="send_now"||!steeringRefused(error)) throw error
+    rememberSteeringRefusal(refusal.view,refusal.scope,refusal.reply)
+    return null
+  }
 }
 
 export function Chat({summary,source,current,accountKey,readerID,view,w,language,onBack,onBotChanged,onOpenBot,onOpenWork,onDeleted,onRead,onNewSession,newSessionCount,projectName,projectIcon,machineName,openedAt,showBack=false,backLabel,thread,editProfileRequest,roster,projectNameOf,projectIconOf,voiceShortcut,focusDecision,onDecisionFocused,focusMessage,onMessageFocused,pushed=false}:ChatProps) {
@@ -1307,12 +1322,10 @@ ${currentDraft}`:submitted)
     setQueueAction({id,operation})
     setBusy(true)
     try{
-      const result=await mutate((d,s)=>request.call(source,{command:command(key,operation),fence:fence(d),turn_id:turnID},s))
-      if(valid()){setReceipt(result.receipt);await refresh()}
-    }catch(e){
-      if(operation==="send_now"&&steeringRefused(e))rememberSteeringRefusal(view,steeringScope,activeTurn?.id)
-      else fail(e)
-    }
+      const result=await mutate((d,s)=>submitQueuedAction(source,request,{command:command(key,operation),fence:fence(d),turn_id:turnID},s,
+        {view,scope:steeringScope,reply:d.conversation.active_turn_id,valid}))
+      if(result&&valid()){setReceipt(result.receipt);await refresh()}
+    }catch(e){if((e as Error|null)?.name!=="AbortError")fail(e)}
     finally{
       queueInFlight.current=false
       if(valid()){setQueueAction(null);setBusy(false)}

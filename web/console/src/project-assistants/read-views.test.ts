@@ -337,9 +337,9 @@ test("each steer fallback code reads as a short reason, and an unknown code as p
   assert.equal(steerFallbackReason("images_unsupported",zh),"這個 agent 不支援帶圖插話，已排隊")
   assert.equal(steerFallbackReason("permission_pending",zh),"等待權限確認，已排隊")
 })
-test("steer_busy explains the other follow-up in both languages",()=>{
-  inCatalog("en",()=>assert.equal(steerFallbackReason("steer_busy",en),"Another message is being added to the reply, so this one is queued"))
-  inCatalog("zh-Hant",()=>assert.equal(steerFallbackReason("steer_busy",zh),"另一則訊息正在插話，已排隊"))
+test("steer_busy keeps the queued status clear in both languages",()=>{
+  inCatalog("en",()=>assert.equal(steerFallbackReason("steer_busy",en),"Interjection is temporarily unavailable, so this message is still queued"))
+  inCatalog("zh-Hant",()=>assert.equal(steerFallbackReason("steer_busy",zh),"目前無法插話，這則訊息仍在排隊"))
 })
 test("not_sent explains that the message did not reach the agent in both languages",()=>{
   inCatalog("en",()=>assert.equal(steerFallbackReason("not_sent",en),"This message didn’t reach the agent, so it’s queued"))

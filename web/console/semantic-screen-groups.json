@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "englishContentKeys": 15009,
-  "riskKeys": 6346,
+  "englishContentKeys": 15010,
+  "riskKeys": 6347,
   "nonRiskCount": 8663,
   "groups": [
     {
@@ -7032,11 +7032,11 @@
         "projectAssistants.statusOneOk",
         "projectAssistants.statusShow",
         "projectAssistants.steerFallbackAgent",
-        "projectAssistants.steerFallbackBusy",
         "projectAssistants.steerFallbackImages",
         "projectAssistants.steerFallbackNotSent",
         "projectAssistants.steerFallbackQueued",
         "projectAssistants.steerFallbackScope",
+        "projectAssistants.steerSettlementFull",
         "projectAssistants.steeredMessage",
         "projectAssistants.stop",
         "projectAssistants.stopSending",

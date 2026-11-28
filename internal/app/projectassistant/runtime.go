@@ -89,6 +89,7 @@ type Engine struct {
 	pendingWakes        map[pa.BotKey]struct{}            // committed collaboration work, never native retry
 	waking              bool                              // Engine.mu: one waiter for actor capacity per runtime
 	steeringSettlements map[pa.BotKey]*steeringSettlement // Engine.mu; survives actor release
+	steeringRetry       *time.Timer                       // Engine.mu; one wake timer for parked settlements
 }
 
 type routineCompletion struct {
@@ -125,6 +126,7 @@ type runtimeActor struct {
 	// answers; the worker does not start one meanwhile (actor.mu).
 	steering           map[string]bool
 	steeringSettlement *steeringSettlement // actor.mu; confirmed answer awaiting storage
+	lostReply          bool                // actor.mu; reconcile the previous reply after settlement
 	steeredTurnID      string
 	handoffAuthority   handoffInputAuthority
 
@@ -227,13 +229,23 @@ func (r *Engine) acquire(key pa.BotKey) (*runtimeActor, error) {
 		if len(r.actors) >= r.o.Limits.MaxBots {
 			return nil, runtimeFailure(pa.CapacityFull, "active_bots")
 		}
-		lifetime, stop := context.WithCancel(context.Background())
-		a = &runtimeActor{key: key, lifetime: lifetime, stop: stop, steeringSettlement: r.steeringSettlements[key]}
-		r.actors[key] = a
+		a = r.newActorLocked(key)
 	}
 	a.users++
 	return a, nil
 }
+
+func (r *Engine) newActorLocked(key pa.BotKey) *runtimeActor {
+	lifetime, stop := context.WithCancel(context.Background())
+	pending := r.steeringSettlements[key]
+	a := &runtimeActor{key: key, lifetime: lifetime, stop: stop, steeringSettlement: pending}
+	if pending != nil {
+		a.lostReply = pending.lostReply
+	}
+	r.actors[key] = a
+	return a
+}
+
 func (r *Engine) release(a *runtimeActor) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -476,7 +488,6 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 
 func (r *Engine) work(a *runtimeActor) {
 	defer r.release(a)
-	var lostReply bool
 	for {
 		a.mu.Lock()
 		if a.lifetime.Err() != nil {
@@ -495,14 +506,16 @@ func (r *Engine) work(a *runtimeActor) {
 				a.mu.Unlock()
 				continue
 			}
+			r.parkSteeringLocked(a)
 			a.working = false
 			a.mu.Unlock()
 			return
 		}
-		if lostReply {
+		if a.lostReply {
 			ctx, cancel := context.WithTimeout(a.lifetime, r.o.Limits.CleanupTimeout)
 			lost, _ := r.reconcileLostWorkerLocked(ctx, a.key)
 			cancel()
+			a.lostReply = false
 			a.working = false
 			a.mu.Unlock()
 			for _, t := range lost {
@@ -569,13 +582,12 @@ func (r *Engine) work(a *runtimeActor) {
 					state = pa.TurnFailed
 				}
 				if e = r.finishLocked(context.Background(), a, latest, state, "", err); e != nil {
-					// Keep the worker through its bounded settlement pass even
-					// if the interrupted reply's terminal write also failed.
+					// Reconcile the interrupted reply after the known steering result.
 					settling := a.steeringSettlement != nil
+					a.lostReply = settling
 					a.working = settling
 					a.mu.Unlock()
 					if settling {
-						lostReply = true
 						continue
 					}
 					return

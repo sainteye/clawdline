@@ -37,6 +37,7 @@ type steeringSettlement struct {
 	turnID, joinedTurnID string
 	effect               pa.EffectState
 	reason               pa.SteerFallback
+	parked, lostReply    bool // Engine.mu; carried across worker release
 }
 
 // checkQueueScope is the fence of an action on a turn already queued. Every
@@ -456,8 +457,8 @@ func (r *Engine) settleSteeringOnceLocked(ctx context.Context, a *runtimeActor) 
 	return receipt, err
 }
 
-// A worker may give up its actor slot while the durable intent remains held.
-// The next wake or an exact Send now retry can resume storage reconciliation.
+// Each pass is bounded. An exhausted worker parks the result so another
+// pass can reconcile it without keeping the actor slot occupied.
 func (r *Engine) retrySteeringLocked(ctx context.Context, a *runtimeActor) error {
 	if a.steeringSettlement == nil {
 		return nil
@@ -484,16 +485,63 @@ func (r *Engine) retrySteeringLocked(ctx context.Context, a *runtimeActor) error
 	return errors.Join(runtimeFailure(pa.OutcomeUnknown, "steering_settlement"), err, ctx.Err())
 }
 
-func (r *Engine) waitForSteeringRetry(ctx context.Context) {
-	delay := r.o.Limits.CleanupRetryDelay
-	if delay <= 0 {
-		delay = time.Duration(capacity.MaximumBotCleanupFirstRetryMilliseconds) * time.Millisecond
+func (r *Engine) steeringRetryDelay() time.Duration {
+	if delay := r.o.Limits.CleanupRetryDelay; delay > 0 {
+		return delay
 	}
-	timer := time.NewTimer(delay)
+	return time.Duration(capacity.MaximumBotCleanupFirstRetryMilliseconds) * time.Millisecond
+}
+
+func (r *Engine) waitForSteeringRetry(ctx context.Context) {
+	timer := time.NewTimer(r.steeringRetryDelay())
 	defer timer.Stop()
 	select {
 	case <-timer.C:
 	case <-ctx.Done():
+	}
+}
+
+// A parked result keeps its settlement reservation. The runtime timer only
+// starts a worker when an actor is available.
+func (r *Engine) parkSteeringLocked(a *runtimeActor) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a.steeringSettlement.parked = true
+	a.steeringSettlement.lostReply = a.lostReply
+	r.armSteeringRetryLocked()
+}
+
+func (r *Engine) armSteeringRetryLocked() {
+	if !r.closed && r.steeringRetry == nil {
+		r.steeringRetry = time.AfterFunc(r.steeringRetryDelay(), r.resumeParkedSteering)
+	}
+}
+
+func (r *Engine) resumeParkedSteering() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.steeringRetry = nil
+	if r.closed {
+		return
+	}
+	for key, pending := range r.steeringSettlements {
+		if pending == nil || !pending.parked {
+			continue
+		}
+		project := pa.ProjectSelection{MachineID: pending.project.MachineID, ProjectID: pending.project.ProjectID}
+		if r.disabled[project] {
+			continue
+		}
+		if r.actors[key] != nil || len(r.actors) >= r.o.Limits.MaxBots {
+			r.armSteeringRetryLocked()
+			continue
+		}
+		a := r.newActorLocked(key)
+		a.project = pending.project
+		a.working = true
+		a.users = 1
+		pending.parked = false
+		go r.work(a)
 	}
 }
 
