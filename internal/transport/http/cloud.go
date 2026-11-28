@@ -79,6 +79,7 @@ type CloudTaskLine interface {
 // It must return at once — the broker calls it on the goroutine that has just
 // committed — so it looks one key up and hands over a flag.
 func (s *Server) noteTaskListChanged() {
+	s.lists().tasks.invalidate()
 	line, ok := cloudLines.Load(s.cfg.Dir)
 	if !ok {
 		return

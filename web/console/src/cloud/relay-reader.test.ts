@@ -1941,6 +1941,7 @@ test("a snippet list with no session named is refused, and an older client by na
 
 /** Every read carried by word, the URL the console asks it with, and the body that must reach the machine. */
 const CARRIED_READS: [string, string, Record<string, unknown>][] = [
+  ["/v1/orchestrator/tasks/10000000-0000-4000-8000-000000000002/record", "child-task-record", { id: "10000000-0000-4000-8000-000000000002" }],
   ["/v1/work/proposals?project=%2Fp", "work.proposals", { project: "/p" }],
   ["/v1/work/decisions", "work.decisions", {}],
   ["/v1/work/decisions/10000000-0000-4000-8000-000000000001", "work.decision", { id: "10000000-0000-4000-8000-000000000001" }],

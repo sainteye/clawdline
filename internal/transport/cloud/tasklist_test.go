@@ -255,6 +255,21 @@ func TestAChildTaskIsProjectedAndItsLifecycleRecordsAreNot(t *testing.T) {
 	}
 }
 
+func TestChildLingerDeadlineAndRecordCrossTheCloudTaskProjection(t *testing.T) {
+	child := map[string]any{"id": taskID(1), "state": "success", "title": "Completed task",
+		"finishedAt": 1000, "child": map[string]any{"terminalId": childID(1)},
+		"childHistory": true, "lingerCloseAt": 1180}
+	open, _ := projectTasks([]map[string]any{child}, map[string]bool{childID(1): true}, nil)
+	if len(open) != 1 || open[0]["lingerCloseAt"] != 1180 {
+		t.Errorf("open child's stored deadline did not reach Cloud: %v", open)
+	}
+	delete(child, "lingerCloseAt")
+	closed, _ := projectTasks([]map[string]any{child}, map[string]bool{}, nil)
+	if len(closed) != 1 || closed[0]["id"] != taskID(1) || closed[0]["childHistory"] != true {
+		t.Errorf("closed child's record did not reach Cloud: %v", closed)
+	}
+}
+
 // Whether a finished task is reachable follows what a viewer holds: a partial
 // scan publishes rows and no inventory, so a row it missed is still held; a
 // complete one tombstones it.

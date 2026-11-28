@@ -10,6 +10,7 @@ import { nextWord } from "../next-strings.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
 import * as L from "../legacy/bridge.js"
 import { ProjectedRow } from "../session/List.js"
+import { ChildTaskHistory, showsChildTask } from "../session/ChildTaskHistory.js"
 import { onAttentionRead } from "../session/attention-changed.js"
 import { Swipes, sessionSwipeActions } from "../session/swipe.js"
 import { usePullToRefresh } from "../session/use-pull-to-refresh.js"
@@ -35,6 +36,18 @@ import { closingRowKey, observeClosingRows, useClosingRows } from "../session/cl
 
 export type MachineToolbarAction = "terminal" | "voice" | "work" | "start" | "start_terminal" | "cloud_setup"
 type Reading = { phase: "loading" } | { phase: "settled"; value: MachineSessionProjection }
+
+function fleetChildTasks(source: SessionProjectionSource | null, machine: string, projection: MachineSessionProjection | undefined, search: string) {
+  const tasks = source?.childTasks?.(machine) ?? []
+  const liveTerminals = new Set(projection?.rows?.map(row => row.destination.sessionID))
+  const deadlines = new Map([...tasks].reverse().map(task => [task.child?.terminalId, task.lingerCloseAt]))
+  return {
+    tasks,
+    liveTerminals,
+    matches: tasks.some(task => showsChildTask(task, liveTerminals, search)),
+    deadline: (row: ProjectedSession) => row.freshness === "current" ? deadlines.get(row.destination.sessionID) : undefined,
+  }
+}
 
 /** Only the fleet list is new; the conversation and composer belong to SessionsPage. */
 export function FleetSessionList({ machines, source, target, filter, onFilter, onOpen,
@@ -384,8 +397,9 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
     if (hold && hold.waiting !== waitingKey)
       orderHolds.current.delete(machine.id)
     const rows = arrangeFleetRows(shown, titles, orderHolds.current.get(machine.id) ?? null)
-    return { machine, reading, rows, waitingKey, offline, unavailable, emptyPartialScan, presentationFailed, presentationLoading }
-  }).filter(({ machine, rows }) => (statusFilter === "all" || rows.length > 0) && (!search || rows.length > 0 ||
+    return { machine, reading, rows, waitingKey, offline, unavailable, emptyPartialScan, presentationFailed, presentationLoading,
+      children: fleetChildTasks(source, machine.id, projection, search) }
+  }).filter(({ machine, rows, children }) => (statusFilter === "all" || rows.length > 0) && (!search || rows.length > 0 || children.matches ||
     `${machine.name} ${machine.id} ${machine.platform}`.toLocaleLowerCase().includes(search)))
   useEffect(() => {
     if (swiped && !groups.some(({ machine, reading, rows }) => !(collapsed[machine.id] ?? emptyMachine(reading)) && machine.freshness === "current" &&
@@ -453,7 +467,7 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
           pullWord === "busy" ? L.strings.webPullBusy : L.strings.webPull}</span>
       </div>
       <div className="cloud-all-groups">
-        {groups.map(({ machine, reading, rows, offline, unavailable, emptyPartialScan, presentationFailed, presentationLoading }) => {
+        {groups.map(({ machine, reading, rows, offline, unavailable, emptyPartialScan, presentationFailed, presentationLoading, children }) => {
           const carrier = machineLight(offline ? "stale" : machine.freshness, carrierOf?.(machine.id) ?? null)
           const isCollapsed = collapsed[machine.id] ?? emptyMachine(reading)
           const boardTarget = sessionBoardTargets?.find(target => target.machine === machine.id)
@@ -517,6 +531,7 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
                     title={title} icon={presentation?.icon} cwd={presentation?.cwd}
                     machineScope={row.machineScope === true} coordinatorBound={row.coordinatorBound === true}
                     status={status} botDispatch={presentation?.botDispatch}
+                    lingerCloseAt={children.deadline(row)}
                     runningAgents={row.freshness === "current" ? row.agentCountUnknown ? null : row.runningAgentCount : undefined}
                     sessionID={row.destination.sessionID} machineID={machine.id} machineName={machine.name}
                     assistant={row.assistant ?? presentation?.assistant} state={row.state} stateLabel={row.providerBlock === "model_capacity" ? nextWord("sessionModelCapacity") : stateWord(row.state)}
@@ -539,6 +554,7 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
           {!unavailable && reading?.phase === "settled" && !!reading.value.unknownTargets &&
             <p role="status">{nextWord("cloudAllUnknownTargets", { count: reading.value.unknownTargets })}</p>}
           </div></div>
+          <ChildTaskHistory machine={machine.id} tasks={children.tasks} liveTerminals={children.liveTerminals} filter={filter} />
         </section>
         })}
       </div>

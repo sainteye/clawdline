@@ -2048,10 +2048,9 @@ export interface BrokerTab {
   applied?: BrokerTabEnd
 
   /**
-   * When the close `applied` asks for falls due, in Unix seconds; absent when no
-   * close is owed. It is the rule's deadline and not an observation — whether the
-   * close was made is in the task's `task.child.linger.*` events — so a tab still
-   * open well past it is the thing worth looking into.
+   * When the close falls due, in Unix seconds. For a child linger it is present
+   * only while its stored deadline is still owed. The task's `task.child.linger.*`
+   * events record what happened.
    */
   close_at?: number
 
@@ -2873,6 +2872,18 @@ export const CatalogReadStatusValues: readonly CatalogReadStatus[] = ["ready", "
 export interface CatalogSource {
   ingestion: CatalogIngestion
   truncated: boolean
+}
+
+/**
+ * The readable outcome of a finished unscheduled child, retained independently of
+ * its terminal.
+ */
+export interface ChildTaskRecord {
+  finishedAt: number
+  id: string
+  state: TaskState
+  summary?: string
+  title: string
 }
 
 /**
@@ -13944,6 +13955,12 @@ export interface TaskRow {
    */
   callback_intent?: string
   child?: TaskChild
+
+  /**
+   * The finished unscheduled child's task record can be opened after its terminal
+   * goes away.
+   */
+  childHistory?: boolean
   claims: string[]
   claims_declared: boolean
 
@@ -13962,6 +13979,12 @@ export interface TaskRow {
   id: string
   isolation?: string
   kind: string
+
+  /**
+   * Pending automatic close deadline for this child, in Unix seconds, from the
+   * broker's linger row.
+   */
+  lingerCloseAt?: number
   model?: string
   permission: string
 

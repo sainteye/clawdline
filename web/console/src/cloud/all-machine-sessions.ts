@@ -1,5 +1,6 @@
 import type { AssistantSkill, Icon, SessionRow, TranscriptEntry } from "@clawdline/contract"
 import type { ArtifactRef } from "../legacy/images-bridge.js"
+import type { ChildTaskReference } from "../session/ChildTaskHistory.js"
 
 /**
  * The hosted fleet view consumes only the content-free session status projection.
@@ -250,6 +251,8 @@ export type SessionOlderPage =
   | Extract<SessionContent, { kind: "unavailable" }>
 
 export interface SessionProjectionSource {
+  /** Finished children from this machine's signed task descriptor. */
+  childTasks?(machineID: string): readonly ChildTaskReference[]
   /** Apply a successful terminal close receipt to every list of this exact execution. */
   confirmedClosed?(destination: SessionDestination): void
   /** Must settle or reject; each machine is requested independently. */

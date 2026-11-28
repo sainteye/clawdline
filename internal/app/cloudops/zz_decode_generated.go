@@ -21,6 +21,7 @@ var generatedDecoders = map[string]genDecoder{
 	"browser-invite-start":               genDecodeBrowserInviteStart,
 	"browser-invite-status":              genDecodeBrowserInviteStatus,
 	"capacity":                           genDecodeCapacity,
+	"child-task-record":                  genDecodeChildTaskRecord,
 	"chrome-audit":                       genDecodeChromeAudit,
 	"chrome-launch":                      genDecodeChromeLaunch,
 	"chrome-prepare":                     genDecodeChromePrepare,
@@ -829,6 +830,26 @@ func genDecodeCapacity(b body) (plan, LocalRequest, bool) {
 	}
 	path := "/v1/capacity"
 	req := LocalRequest{Method: "GET", Path: path}
+	return p, req, true
+}
+
+// genDecodeChildTaskRecord is the `child-task-record` row's decode.
+func genDecodeChildTaskRecord(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "id", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("id", genRule{kind: "string", checks: []func(string) bool{isTaskID}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/orchestrator/tasks/" + segment(genText(b["id"])) + "/record"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Header = asDevice()
 	return p, req, true
 }
 

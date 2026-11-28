@@ -175,7 +175,7 @@ func TestOneTasksTabPolicyNamesTheRuleThatApplied(t *testing.T) {
 		value   string
 	}{
 		{"it ended normally", ended(Record{}, StateSuccess), linger,
-			TabRuleLinger, true, end.Add(linger), TabSettingLinger, "180"},
+			TabRuleLinger, true, time.Time{}, TabSettingLinger, "180"},
 		{"it timed out", ended(Record{}, StateTimeout), linger,
 			TabRuleUnfinished, false, time.Time{}, TabSettingLinger, "180"},
 		{"its schedule says close_tab: always", ended(sched(closeTabAlways), StateFailure), linger,

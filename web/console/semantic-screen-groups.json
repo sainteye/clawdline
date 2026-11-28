@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "englishContentKeys": 14993,
-  "riskKeys": 6339,
-  "nonRiskCount": 8654,
+  "englishContentKeys": 15000,
+  "riskKeys": 6344,
+  "nonRiskCount": 8656,
   "groups": [
     {
       "name": "acp / other",
@@ -7625,12 +7625,14 @@
     },
     {
       "name": "session / other",
-      "count": 2,
+      "count": 4,
       "sources": [
         null
       ],
       "keys": [
         "session.archiveCommand",
+        "session.childCloseAt",
+        "session.childRecordLoading",
         "session.moreCommands"
       ]
     },

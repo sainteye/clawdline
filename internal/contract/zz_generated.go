@@ -1780,10 +1780,9 @@ var BrokerStoreStatusValues = []BrokerStoreStatus{BrokerStoreStatusReady, Broker
 type BrokerTab struct {
 	Applied *BrokerTabEnd `json:"applied,omitempty"`
 
-	// When the close `applied` asks for falls due, in Unix seconds; absent when no
-	// close is owed. It is the rule's deadline and not an observation — whether the
-	// close was made is in the task's `task.child.linger.*` events — so a tab still
-	// open well past it is the thing worth looking into.
+	// When the close falls due, in Unix seconds. For a child linger it is present only
+	// while its stored deadline is still owed. The task's `task.child.linger.*` events
+	// record what happened.
 	CloseAt int64 `json:"close_at,omitempty"`
 
 	// What each way of ending does to this tab — the same rows, in the same order,
@@ -2452,6 +2451,16 @@ var CatalogReadStatusValues = []CatalogReadStatus{CatalogReadStatusReady, Catalo
 type CatalogSource struct {
 	Ingestion CatalogIngestion `json:"ingestion"`
 	Truncated bool             `json:"truncated"`
+}
+
+// The readable outcome of a finished unscheduled child, retained independently
+// of its terminal.
+type ChildTaskRecord struct {
+	FinishedAt int64     `json:"finishedAt"`
+	ID         string    `json:"id"`
+	State      TaskState `json:"state"`
+	Summary    string    `json:"summary,omitempty"`
+	Title      string    `json:"title"`
 }
 
 // Who clears the thing standing in the way, as the Swift app's
@@ -11705,8 +11714,12 @@ type TaskRow struct {
 	// made before intent was recorded.
 	CallbackIntent string     `json:"callback_intent,omitempty"`
 	Child          *TaskChild `json:"child,omitempty"`
-	Claims         []string   `json:"claims"`
-	ClaimsDeclared bool       `json:"claims_declared"`
+
+	// The finished unscheduled child's task record can be opened after its terminal
+	// goes away.
+	ChildHistory   bool     `json:"childHistory,omitempty"`
+	Claims         []string `json:"claims"`
+	ClaimsDeclared bool     `json:"claims_declared"`
 
 	// Unix seconds.
 	Created int64 `json:"created"`
@@ -11719,8 +11732,12 @@ type TaskRow struct {
 	ID         string `json:"id"`
 	Isolation  string `json:"isolation,omitempty"`
 	Kind       string `json:"kind"`
-	Model      string `json:"model,omitempty"`
-	Permission string `json:"permission"`
+
+	// Pending automatic close deadline for this child, in Unix seconds, from the
+	// broker's linger row.
+	LingerCloseAt int64  `json:"lingerCloseAt,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Permission    string `json:"permission"`
 
 	// The built-in persona the child was launched as (task.json `persona`, GET
 	// /v1/personas); absent for none.

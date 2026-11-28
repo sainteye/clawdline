@@ -50,6 +50,7 @@ type latest[T any] struct {
 	// the build behind value did: what `since` compares a moment against.
 	flightStarted time.Time
 	valueStarted  time.Time
+	invalidatedAt time.Time
 	// builds counts the builds that ran, for the tests that prove sharing.
 	builds atomic.Int64
 }
@@ -57,13 +58,20 @@ type latest[T any] struct {
 // get answers a value no older than maxAge, building one when there is none.
 func (l *latest[T]) get(maxAge time.Duration) (T, error) {
 	l.mu.Lock()
-	if l.ok && time.Since(l.at) < maxAge {
+	if l.ok && time.Since(l.at) < maxAge && !l.valueStarted.Before(l.invalidatedAt) {
 		value := l.value
 		l.mu.Unlock()
 		return value, nil
 	}
+	waitForOldBuild := l.flight != nil && l.flightStarted.Before(l.invalidatedAt)
 	l.mu.Unlock()
-	return l.refresh()
+	return l.refreshFrom(context.Background(), waitForOldBuild)
+}
+
+func (l *latest[T]) invalidate() {
+	l.mu.Lock()
+	l.invalidatedAt = time.Now()
+	l.mu.Unlock()
 }
 
 // peek is the newest value there is, however old, without building.

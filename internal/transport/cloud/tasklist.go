@@ -25,7 +25,7 @@ package cloud
 // one this build does not know, is kept: one task too many costs bytes, one
 // dropped that a viewer still wanted is a row that silently loses its header.
 //
-// **Fields.** Of a record only the nine paths in cloudTaskFields. The Swift
+// **Fields.** Of a record only the paths in cloudTaskFields. The Swift
 // app's own list route started as a deny-list — it dropped `summary`,
 // `review`, `graph` and `progress` — and everything else rode along: measured
 // there on 2026-09-16, a connect snapshot was 202,105 bytes for 91 tasks, of
@@ -51,8 +51,8 @@ package cloud
 //     from the route, so being over a bound this pass costs nothing next pass.
 //     The log says so when the number left out changes, not every pass.
 //   - The normal case is far under both: the broker runs at most 20 tasks at
-//     once on a machine, and a finished task is only kept while its child tab
-//     is open. Measured through the relay's sealing: a projected record is
+//     once on a machine. The original live-tab projection measured through
+//     the relay's sealing projected a record of
 //     about 318 bytes with a typical title; 10 tasks add 3,181 bytes to the
 //     snapshot (315 → 3,505 plaintext, 680 → 4,932 sealed), 100 add 31,891
 //     (32,215 plaintext, 43,212 sealed), and 100 with 200-character titles
@@ -102,8 +102,8 @@ package cloud
 //     record's durable `root.sessionId` (resolveTaskRoots).
 //
 // The rows a viewer can reach also change when the session inventory changes
-// with no task written — a finished task is drawn only while its child's row
-// is listed — and that is the projection's half, not the read's: it is redone
+// with no task written — a finished task without a retained child record is drawn only while its
+// child is listed — and that is the projection's half, not the read's: it is redone
 // whenever the listed set differs from the one the kept rows were last
 // projected over.
 
@@ -153,7 +153,7 @@ const (
 // `view/list.js` reads `id` and `title`; `view/transcript.js` reads `title`
 // and `usage`'s `total` and `costUsd`.
 var cloudTaskFields = [][]string{
-	{"id"}, {"state"}, {"title"}, {"created"}, {"finishedAt"},
+	{"id"}, {"state"}, {"title"}, {"created"}, {"finishedAt"}, {"childHistory"}, {"lingerCloseAt"},
 	{"child", "terminalId"}, {"root", "terminalId"},
 	{"usage", "total"}, {"usage", "costUsd"},
 }
@@ -197,7 +197,16 @@ func projectTasks(rows []map[string]any, listed map[string]bool, roots map[strin
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		if cloudTaskRelevant(row, listed) {
-			out = append(out, withResolvedRoot(cloudTaskProjection(row), roots))
+			projected := cloudTaskProjection(row)
+			child, _ := row["child"].(map[string]any)
+			terminal, _ := child["terminalId"].(string)
+			if row["childHistory"] == true && !listed[terminal] {
+				delete(projected, "child")
+				delete(projected, "root")
+				out = append(out, projected)
+				continue
+			}
+			out = append(out, withResolvedRoot(projected, roots))
 		}
 	}
 	relevant := len(out)
@@ -242,10 +251,14 @@ func withResolvedRoot(projected map[string]any, roots map[string]string) map[str
 
 // cloudTaskRelevant is `RemoteServer.cloudTaskRelevant`: kept while unfinished
 // (or of a state this build does not know), otherwise only while its child
-// terminal is a session a viewer holds a row for.
+// terminal is a session a viewer holds a row for or the console can open its
+// finished child's record.
 func cloudTaskRelevant(row map[string]any, listed map[string]bool) bool {
 	state, _ := row["state"].(string)
 	if !orchestrator.State(state).Terminal() {
+		return true
+	}
+	if row["childHistory"] == true {
 		return true
 	}
 	child, _ := row["child"].(map[string]any)
@@ -322,8 +335,28 @@ func (p *Publisher) refreshTasks(ctx context.Context, rows map[string]map[string
 	}
 	if rows != nil {
 		p.resolveTaskRoots(rows)
+		p.detachReusedTaskTerminals(rows)
 	}
 	p.projectKeptTasks()
+}
+
+// A retained record may outlive several uses of its terminal ID. With a
+// verified different conversation in the current inventory, keep only its
+// history entry. The native conversation ID stays on the publisher.
+func (p *Publisher) detachReusedTaskTerminals(rows map[string]map[string]any) {
+	for _, task := range p.taskRows {
+		if task["childHistory"] != true {
+			continue
+		}
+		child, _ := task["child"].(map[string]any)
+		terminal, _ := child["terminalId"].(string)
+		expected, _ := child["sessionId"].(string)
+		observed, _ := rows[terminal]["sessionId"].(string)
+		if expected != "" && observed != "" && observed != expected {
+			delete(child, "terminalId")
+			p.taskListed = nil
+		}
+	}
 }
 
 // sessionRowsByID is one reading's rows by their wire id.

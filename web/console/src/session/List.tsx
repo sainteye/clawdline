@@ -1,8 +1,9 @@
 import { SessionBoardLead } from "./SessionBoards.js"
+import { ChildCloseNotice } from "./ChildTaskHistory.js"
 import { TerminalGlyph } from "./TerminalGlyph.js"
 import { catalogFormat } from "../catalog.js"
 import { catalogWord } from "../catalog.js"
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef } from "react"
 import type { SessionRow } from "@clawdline/contract"
 import * as L from "../legacy/bridge.js"
 import { nextWord } from "../next-strings.js"
@@ -76,7 +77,7 @@ function SwipeAction({ kind, title, hidden, onClick, word, closeability, disable
 /** Status-only rows keep the original list structure without inventing rich Session content. */
 export function ProjectedRow({ title, sessionID, machineID, machineName, assistant, state, stateLabel, icon, cwd,
   machineScope = false, coordinatorBound = false, runningAgents, boardLead = false, boardAvatar, botDispatch,
-  freshness, lastMovementAt, attention, open, selectionKey, depth, branchThrough, ancestorThrough, status, swiped = false, onOpen, onClose, onArchive, consumePress }: {
+  freshness, lastMovementAt, attention, open, selectionKey, depth, branchThrough, ancestorThrough, status, lingerCloseAt, swiped = false, onOpen, onClose, onArchive, consumePress }: {
   title: string; sessionID: string; machineID: string; machineName: string
   assistant?: "claude" | "codex" | "antigravity" | "grok"
   icon?: SessionRow["icon"]; cwd?: string
@@ -85,11 +86,13 @@ export function ProjectedRow({ title, sessionID, machineID, machineName, assista
   depth: number; branchThrough: boolean; ancestorThrough: boolean
   runningAgents?: number | null
   status?: Partial<SessionRow>
+  lingerCloseAt?: number
   botDispatch?: SessionRow["bot_dispatch"]
   selectionKey: string; onOpen: (element: HTMLLIElement) => void
   swiped?: boolean; onClose?: (element: HTMLButtonElement) => void; onArchive?: (element: HTMLButtonElement) => void; consumePress?: () => boolean
 }) {
   const ref = useRef<HTMLLIElement>(null)
+  const lingerNoticeId = useId()
   const identity = projectedSessionIdentity(title, icon, machineScope, coordinatorBound)
   const mark = identity.icon
   const shownTitle = identity.title
@@ -105,6 +108,7 @@ export function ProjectedRow({ title, sessionID, machineID, machineName, assista
     data-machine-pending={identity.pending ? "1" : undefined}
     data-depth={depth ? String(depth) : undefined} data-tree-through={branchThrough ? "1" : undefined}
     aria-selected={open ? "true" : "false"} aria-label={[cardTitle, boardLead ? nextWord("sessionBoardLead") : "", machineName, stateLabel, freshness].filter(Boolean).join(", ")}
+    aria-describedby={lingerCloseAt ? lingerNoticeId : undefined}
     className={open ? "open projected-row" : "projected-row"}
     onClick={activate} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") {
       event.preventDefault(); activate()
@@ -121,6 +125,7 @@ export function ProjectedRow({ title, sessionID, machineID, machineName, assista
       : <div className="state">{state === "working" && <canvas className="spin" aria-hidden="true" />}
         <span>{stateLabel}</span><RunningAgents count={runningAgents} />{freshness && <span className="session-activity">{freshness}</span>}
         {attention && <span className="session-attention"><span className="session-attention-dot" /></span>}</div>}
+    {lingerCloseAt && <ChildCloseNotice at={lingerCloseAt} id={lingerNoticeId} />}
     {identity.pending ? <p className="machine-registration" role="status">{nextWord("machineSessionPendingShort")}</p> : null}
     {onArchive && <SwipeAction kind="archive" title={shownTitle} hidden={!swiped} onClick={onArchive} />}
     {onClose && <SwipeAction kind="close" title={shownTitle} hidden={!swiped} onClick={onClose} />}
@@ -351,6 +356,7 @@ function StateLine({ row, role, suffix = "", runningAgents = listRunningAgents(r
 function taskPlace(row: SessionRow, depth: number): {
   depth: number
   chip: { text: string; title: string; live: boolean } | null
+  lingerCloseAt?: number
 } {
   const T = L.strings
   const featureRoot = L.featureRootChip(row)
@@ -361,6 +367,7 @@ function taskPlace(row: SessionRow, depth: number): {
   if (kid) {
     return {
       depth,
+      lingerCloseAt: kid.lingerCloseAt,
       chip: {
         text: T.webTaskChild + " · " + L.taskWord(kid),
         title: [kid.title || "", roots.length ? titles() : ""].filter(Boolean).join("\n"),
@@ -515,6 +522,7 @@ export function Row({
         </span>
       </div>
       <StateLine row={row} role={role} />
+      {place.lingerCloseAt && <ChildCloseNotice at={place.lingerCloseAt} />}
       {row.machine_scope && !bound ? (
         <p className="machine-registration" role="status">{nextWord("machineSessionPendingRow")}</p>
       ) : null}
