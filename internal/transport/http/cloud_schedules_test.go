@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
@@ -96,7 +97,8 @@ func cloudStandIn(t *testing.T) *standIn {
 // offers rather than a file it steps over.
 func recordConversation(t *testing.T, home, dir, id, said string) {
 	t.Helper()
-	folder := filepath.Join(home, ".claude", "projects", slugOf(dir))
+	slug, _ := transcript.ClaudeProjectSlugs(dir)
+	folder := filepath.Join(home, ".claude", "projects", slug)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
