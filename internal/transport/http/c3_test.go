@@ -76,8 +76,9 @@ func TestAStreamTooFarBehindIsEndedAndCounted(t *testing.T) {
 func TestAPictureStoredIsMeasuredAtOnce(t *testing.T) {
 	t.Setenv("CLAWDLINE_NEXT_TICK", "1h")
 	s := capacityServer(t)
-	// The host's free space can trigger a source scan before the first
-	// snapshot. Disk-source enumeration is independent of picture nudges.
+	// The low-disk notice can scan unrelated caches and the shared temporary
+	// directory before the first pass publishes its rows. This fixture owns
+	// only the picture store.
 	s.capacity().diskSources = nil
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
