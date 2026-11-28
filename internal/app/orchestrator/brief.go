@@ -100,7 +100,11 @@ func (b *Broker) ChildBrief(r Record, cwd string) string {
 	w("")
 	if r.AssistantOwner != nil {
 		w("You are a CHILD worker for a persistent Bot, not a human or terminal Root.")
-		w("The existing broker returns result.json and landing facts to the source Bot chat.")
+		if r.AssistantReview != nil {
+			w("The broker sends each report to the dispatcher, who can reply here or close the task. / broker 會將每輪回報交給派工者，由派工者在此回覆或關閉任務。")
+		} else {
+			w("The existing broker returns result.json and landing facts to the source Bot chat.")
+		}
 		if r.AssistantOwner.ContinueOnCompletion {
 			w("For a long command or external wait, use the Clawdline command callback and end your turn until it completes. Read the result once when notified. Do not poll with model turns.")
 		}
@@ -200,9 +204,20 @@ func (b *Broker) ChildBrief(r Record, cwd string) string {
 	w("```")
 	w("")
 
-	w("## Reporting — this is the completion signal, do it exactly")
-	w("")
-	w("When the work is done, or has failed for good, write %s/result.json.tmp", dir)
+	b.writeChildReport(w, r, dir, port, reviewTask)
+	return s.String()
+}
+
+func (b *Broker) writeChildReport(w func(string, ...any), r Record, dir string, port int, reviewTask bool) {
+	if r.AssistantReview != nil {
+		w("## Reporting each round / 每輪回報")
+		w("")
+		w("For round 1, write %s/report-1.json.tmp", dir)
+	} else {
+		w("## Reporting — this is the completion signal, do it exactly")
+		w("")
+		w("When the work is done, or has failed for good, write %s/result.json.tmp", dir)
+	}
 	w("with your file-writing tool, not a shell command:")
 	w("")
 	w("```json")
@@ -241,14 +256,19 @@ func (b *Broker) ChildBrief(r Record, cwd string) string {
 	w("  For each title: %s", work.OutcomeTitleGuide)
 	w("  Leave it out when you finished everything you were asked.")
 	w("")
-	w("Then run this exact command. It checks the file and puts it in place as `result.json`; when the")
-	w("check fails it says why and writes nothing, so correct the tmp file and run it again. A non-zero")
-	w("exit means the work was not reported.")
+	command := b.finishCommand(dir, port)
+	if r.AssistantReview != nil {
+		w("Run the command below to publish round 1, then end your turn and wait in this Session. A dispatcher reply names the next round and its command. / 請執行下列指令發布第一輪回報，然後結束本輪並留在原 Session 等待。派工者若回覆，訊息會附下一輪的編號與指令。")
+		command += " --report-round 1"
+	} else {
+		w("Then run this exact command. It checks the file and puts it in place as `result.json`; when the")
+		w("check fails it says why and writes nothing, so correct the tmp file and run it again. A non-zero")
+		w("exit means the work was not reported.")
+	}
 	w("")
 	w("```bash")
-	w("%s", b.finishCommand(dir, port))
+	w("%s", command)
 	w("```")
-	return s.String()
 }
 
 func worktreeCommitInstruction(r Record) string {

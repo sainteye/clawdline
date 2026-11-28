@@ -11,3 +11,7 @@ import (
 type WorkMessageTools interface {
 	MessageWork(ctx context.Context, taskID, text, idempotencyKey string) (pa.WorkMessageReceipt, error)
 }
+
+type WorkCloseTools interface {
+	CloseWork(ctx context.Context, taskID string, reportRound int) (pa.WorkLink, error)
+}

@@ -187,6 +187,7 @@ type effectResult struct {
 	// the reservation back instead, for an answer about this moment only.
 	answer  *store.ReceiptAnswer
 	release bool
+	unsent  bool
 	// stage is the rung this attempt reached. Empty means the effect never
 	// got as far as being attempted.
 	stage Stage
@@ -289,7 +290,13 @@ func (b *Broker) finishEffect(ctx context.Context, e store.Effect, res effectRes
 	}
 	rec, cancel := recordContext(ctx)
 	defer cancel()
-	err := b.Store.FinishEffect(rec, e.ID, res.state, res.outcome, res.events, answer)
+	var err error
+	var message messageEffect
+	if e.Kind == EffectMessage && json.Unmarshal(e.Payload, &message) == nil && message.WorkContinuation {
+		err = b.finishAssistantContinuation(rec, e, message, res, answer)
+	} else {
+		err = b.Store.FinishEffect(rec, e.ID, res.state, res.outcome, res.events, answer)
+	}
 	if err == nil && res.release && e.Receipt != nil {
 		err = b.Store.ReleaseReceipt(rec, *e.Receipt)
 	}
@@ -414,9 +421,7 @@ func (b *Broker) settleEffect(ctx context.Context, e store.Effect, why string) i
 		payload, _ := json.Marshal(map[string]any{"effect": e.ID, "kind": e.Kind, "subject": e.Subject,
 			"stage": string(StageUnknown)})
 		res.events = []store.Event{{Kind: "effect.unknown", Subject: e.Subject, Payload: payload}}
-		rec, cancel := recordContext(ctx)
-		defer cancel()
-		if err := b.Store.FinishEffect(rec, e.ID, res.state, res.outcome, res.events, res.answer); err == nil {
+		if err := b.finishEffect(ctx, e, res); err == nil {
 			return 1
 		}
 		return 0
@@ -527,7 +532,8 @@ type closeChildEffect struct {
 	// Before is when the task ended, in Unix seconds, for an iTerm2 child:
 	// a job still running in its tab is ended as the child's only when it
 	// began before then (terminal.Launcher.CloseITermChild). Zero ends none.
-	Before int64 `json:"before,omitempty"`
+	Before           int64  `json:"before,omitempty"`
+	WorkConversation string `json:"work_conversation,omitempty"`
 }
 
 // runCloseChild closes the pane this broker made only while it is still one of
@@ -541,6 +547,11 @@ func runCloseChild(ctx context.Context, b *Broker, e store.Effect) effectResult 
 	}
 	if c.Backend == "owned" {
 		return b.runCloseOwnedChild(ctx, e, c)
+	}
+	if c.WorkConversation != "" {
+		if target, ok := b.sessionByTerminal(ctx, c.Pane); ok && target.ConversationID != "" && target.ConversationID != c.WorkConversation {
+			return effectResult{state: store.EffectDone, outcome: "work_session_replaced"}
+		}
 	}
 	if b.Launcher == nil {
 		return effectResult{state: store.EffectFailed, outcome: "this daemon has no launcher"}
@@ -598,7 +609,10 @@ type messageEffect struct {
 	// Accepted is when the intent became durable, carried through the effect
 	// so the answer can report it beside the moment of delivery rather than
 	// giving one timestamp two meanings.
-	Accepted int64 `json:"accepted,omitempty"`
+	Accepted         int64  `json:"accepted,omitempty"`
+	WorkTask         string `json:"work_task,omitempty"`
+	WorkRound        int    `json:"work_round,omitempty"`
+	WorkContinuation bool   `json:"work_continuation,omitempty"`
 }
 
 // messageAnswer is a relayed message's answer as its receipt keeps it: when it
@@ -620,25 +634,53 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 	}
 	target, ok := b.sessionByTerminal(ctx, m.Target)
 	if !ok || !target.IsAssistant() {
-		return effectResult{state: store.EffectFailed, outcome: "target gone", release: true,
+		return effectResult{state: store.EffectFailed, outcome: "target gone", release: true, unsent: true,
 			answer: refusalAnswer(refuse(http.StatusNotFound, "target_not_found",
 				"No current assistant session has that terminal id."))}
+	}
+	if m.WorkTask != "" {
+		if err := b.checkAssistantWorkMessage(ctx, m, e.Receipt, target); err != nil {
+			return effectResult{state: store.EffectFailed, outcome: err.Error(), unsent: true, answer: refusalAnswer(*err)}
+		}
 	}
 	// A target showing a menu would read the message as an answer to it.
 	// Nothing was typed, so the reservation is given back: a resend of the
 	// same request, once the menu is gone, is still the first delivery.
 	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
-		return effectResult{state: store.EffectFailed, outcome: "target_busy", release: true,
+		return effectResult{state: store.EffectFailed, outcome: "target_busy", release: true, unsent: true,
 			answer: refusalAnswer(refuse(http.StatusConflict, "target_busy",
 				"The target is showing a menu; typing would answer it instead of delivering the message."))}
 	}
-	if err := b.typeLine(ctx, target.ID, m.Wire); err != nil {
+	var err error
+	if m.WorkTask != "" && b.TypeBoundWork != nil {
+		err = b.TypeBoundWork(ctx, target, m.Wire, func(ctx context.Context) error {
+			if ref := b.checkAssistantWorkMessage(ctx, m, e.Receipt, target); ref != nil {
+				return *ref
+			}
+			return nil
+		})
+	} else {
+		err = b.typeLine(ctx, target.ID, m.Wire)
+	}
+	if err != nil {
 		var busy lane.Busy
-		if errors.As(err, &busy) {
-			return effectResult{state: store.EffectFailed, outcome: "terminal_busy", release: true,
+		var busyNative interface{ BusyBeforeWrite() bool }
+		if errors.As(err, &busy) || (m.WorkTask != "" && errors.As(err, &busyNative) && busyNative.BusyBeforeWrite()) {
+			return effectResult{state: store.EffectFailed, outcome: "terminal_busy", release: true, unsent: true,
 				answer: refusalAnswer(refuseWith(http.StatusTooManyRequests, "terminal_busy",
 					"The target's terminal was being written to and did not come free; nothing was typed.",
 					map[string]any{"retry_after": 5}))}
+		}
+		if m.WorkTask != "" {
+			var ref Refusal
+			if errors.As(err, &ref) {
+				return effectResult{state: store.EffectFailed, outcome: ref.Error(), unsent: true, answer: refusalAnswer(ref)}
+			}
+			var unsent terminal.Unsent
+			if errors.As(err, &unsent) {
+				return effectResult{state: store.EffectFailed, outcome: "work_message_unsent", release: true, unsent: true,
+					answer: refusalAnswer(refuse(http.StatusConflict, "work_message_unsent", "The correction was refused before sending. / 修正指示尚未送出。"))}
+			}
 		}
 		return effectResult{state: store.EffectFailed, outcome: err.Error(),
 			answer: refusalAnswer(refuseRaw(http.StatusBadGateway, "delivery_failed", err.Error()))}

@@ -87,6 +87,17 @@ test("a link leaves the strip on delivery, even while its landing is pending", (
   assert.deepEqual(dispatchedRows([running, delivered]), [])
 })
 
+test("a reported Session stays in the strip while waiting for its Bot", () => {
+  const link = {id:"review", task_id:"review", state:"awaiting_dispatcher"} as W.ProjectAssistantWorkLink
+  const summary = {running:0, executing:0, needs_you:0, delivered:0, awaiting_dispatcher:1}
+  const strip = dispatchedStrip([link], summary)
+  assert.equal(strip.counts.awaitingDispatcher, 1)
+  assert.equal(strip.rows[0]?.link.id, link.id)
+  assert.equal(dispatchedReason(strip.rows[0], w), "等待派工者")
+  assert.equal(strip.showWorking, false)
+  assert.equal(dispatchedCount(row({dispatched_work:summary})), 1)
+})
+
 test("every listed state says in plain words what it waits for", () => {
   const reasonOf = (state: string) => dispatchedReason(dispatchedRows([{id:"x", task_id:"x", state} as W.ProjectAssistantWorkLink])[0], w)
   assert.equal(reasonOf("waiting_for_person"), "等你回答分身的問題")

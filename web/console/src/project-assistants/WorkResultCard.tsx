@@ -111,7 +111,9 @@ export function WorkResultCard({ work, review, dispatch, language = "en", w, sou
   const status = landed && work.landing_target ? w.workLandedIn.replace("{branch}", work.landing_target)
     : running ? w.workVerification : waiting || decision ? w.rosterBackgroundNeedsYou : unknown ? w.serverUnknown : failedDispatch ? w.peerDispatchFailed : w[work.state]
   const hasWorker = !!onOpen && !!work.worker_terminal && !!work.worker_session
-  const failure = work.state === "failed" && work.failure_reason ? w[`workFailure_${work.failure_reason}`] : undefined
+  const failure = work.state === "failed" && work.failure_reason ? w[`workFailure_${work.failure_reason}`]
+    : work.review_end_reason === "timed_out" ? w.workReportTimedOut
+    : work.review_end_reason === "session_ended" ? w.workReportSessionEnded : undefined
   const dispatchTime = dispatch && Date.parse(dispatch.at)
 
   return <article ref={node} className="pa-work-task" data-state={work.state} data-verifying={running || undefined}

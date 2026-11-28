@@ -23,6 +23,35 @@ type stateHost struct {
 	state session.State
 }
 
+type reboundWorkHost struct {
+	*overlapHost
+	first session.Session
+	reads int
+}
+
+func (h *reboundWorkHost) Inventory(context.Context) (session.Inventory, error) {
+	r := h.first
+	if h.reads > 0 {
+		r.ConversationID = "replacement"
+	}
+	h.reads++
+	return session.Inventory{Complete: true, Provenance: "tmux", Sessions: []session.Session{r}}, nil
+}
+
+func TestBoundWorkRefusesATerminalReboundBeforeTheWrite(t *testing.T) {
+	target := session.Session{ID: "%1", TTY: "tty1", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
+		ConversationID: "original", State: session.StateIdle}
+	host := &reboundWorkHost{overlapHost: newOverlapHost("%1"), first: target}
+	a := Actions{Inventory: Inventory{Terminals: []ports.TerminalHost{host}}, Terminals: []ports.TerminalHost{host}}
+	var unsent terminal.Unsent
+	if err := a.SendBoundWork(t.Context(), target, "Correction", func(context.Context) error { return nil }); !errors.As(err, &unsent) {
+		t.Fatalf("send returned %v", err)
+	}
+	if host.reads < 2 || host.total.Load() != 0 {
+		t.Fatalf("reads=%d sends=%d", host.reads, host.total.Load())
+	}
+}
+
 func (h *stateHost) Inventory(context.Context) (session.Inventory, error) {
 	return session.Inventory{Complete: true, Provenance: "tmux", Sessions: []session.Session{{
 		ID: "%1", TTY: "tty1", Backend: session.BackendTmux, Assistant: session.AssistantClaude, State: h.state,

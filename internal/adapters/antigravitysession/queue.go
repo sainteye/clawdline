@@ -146,7 +146,7 @@ func (h *Host) drainNext(c *conversation) {
 	}
 	var err error
 	for attempt := 0; ; attempt++ {
-		err = h.sendProtocol(h.ctx, row, text, pictures, take, true)
+		err = h.sendProtocol(h.ctx, row, text, pictures, take, protocolDirect)
 		// Another conversation holding the single opening slot, or this one's
 		// previous turn still unwinding, is a wait, not a reason to drop.
 		if err == nil || taken || attempt >= queueRetries || !retryable(err) {

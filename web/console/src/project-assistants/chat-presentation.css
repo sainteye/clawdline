@@ -150,7 +150,7 @@
 }
 .project-assistants .pa-chat-surface .pa-work-task[data-state="executing"] { --pa-work-tone:#a6bcfd; }
 .project-assistants .pa-chat-surface .pa-work-task:is([data-state="completed"],[data-state="landed"]) { --pa-work-tone:#9ad5b0; }
-.project-assistants .pa-chat-surface .pa-work-task:is([data-state="waiting_for_person"],[data-state="unknown"]) { --pa-work-tone:#ecc389; }
+.project-assistants .pa-chat-surface .pa-work-task:is([data-state="waiting_for_person"],[data-state="awaiting_dispatcher"],[data-state="unknown"]) { --pa-work-tone:#ecc389; }
 .project-assistants .pa-chat-surface .pa-work-task[data-state="failed"] { --pa-work-tone:#f0a5a9; }
 .project-assistants .pa-chat-surface .pa-work-task[data-state="missing"] { border-style:dashed;background:transparent; }
 .project-assistants .pa-chat-surface .pa-work-task[data-verifying] { --pa-work-tone:#a6bcfd; }

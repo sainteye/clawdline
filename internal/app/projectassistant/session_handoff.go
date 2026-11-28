@@ -140,7 +140,7 @@ func newSessionHandoffForAgent(x Export, turn pa.Turn, filtered pa.ContextSnapsh
 			return nil, runtimeFailure(pa.ScopeDenied, "handoff_work")
 		}
 		switch work.State {
-		case pa.WorkAccepted, pa.WorkWaitingForPerson, pa.WorkExecuting, pa.WorkUnknown:
+		case pa.WorkAccepted, pa.WorkWaitingForPerson, pa.WorkAwaitingDispatcher, pa.WorkExecuting, pa.WorkUnknown:
 			h.Unfinished = append(h.Unfinished, SessionPending{Kind: "work", ID: work.ID, State: string(work.State), TaskID: work.TaskID})
 		}
 	}

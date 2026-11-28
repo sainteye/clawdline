@@ -97,7 +97,8 @@ type Broker struct {
 	// beat can be shown to fire on the real daemon and not only in a test.
 	Fault func(pass int64)
 	// Type types one line into a terminal and submits it.
-	Type func(ctx context.Context, terminalID, text string) error
+	Type          func(ctx context.Context, terminalID, text string) error
+	TypeBoundWork func(ctx context.Context, target session.Session, text string, before func(context.Context) error) error
 	// SubmitHeld presses Enter, and nothing else, on words a send typed that
 	// are still in a terminal's input line, after checking inside that
 	// terminal's lane that its composer holds them (Actions.SubmitTyped).

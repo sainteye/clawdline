@@ -23,6 +23,10 @@ func (b *BrokerWorkBridge) Message(ctx context.Context, actor pa.AssistantExecut
 	return out, nil
 }
 
+func (b *BrokerWorkBridge) CloseWork(ctx context.Context, actor pa.AssistantExecutionActor, taskID string, reportRound int) (pa.WorkLink, error) {
+	return b.o.Broker.AssistantCloseWork(ctx, actor, taskID, reportRound)
+}
+
 // workMessageFailure maps the relay route's typed refusals to stable
 // assistant codes. An accepted-but-unsettled message is an unknown outcome
 // to be read again under the same key, never resent under a new one.
@@ -48,6 +52,12 @@ func workMessageFailure(err error) error {
 		f.Code, f.Field = pa.CapacityFull, "work_message_receipts"
 	case "target_not_found":
 		f.Code, f.Field = pa.Offline, "work_session"
+	case "work_finished":
+		f.Code, f.Field = pa.Expired, "work_finished"
+	case "work_report_round":
+		f.Code, f.Field = pa.ContextStale, "work_report_round"
+	case "work_message_unsent":
+		f.Code, f.Field = pa.Offline, "work_message_unsent"
 	}
 	return f
 }

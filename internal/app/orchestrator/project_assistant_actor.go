@@ -423,6 +423,9 @@ func (b *Broker) DispatchAssistant(ctx context.Context, q pa.WorkRequest) (Dispa
 	r.BotRequestID = c.BotRequestID
 	ownerFence, ownerTurn := q.Owner()
 	r.AssistantOwner = &AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, PeerDispatch: q.PeerDispatch}
+	if b.AssistantWorkCompleted != nil && b.assistantContinuationEnabled() {
+		r.AssistantReview = &AssistantReview{Round: 1}
+	}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		r.AssistantOwner.BotAppearance = c.BotAppearance
 	}
@@ -565,6 +568,10 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 		}
 	case StateBriefed:
 		s.Link.State = pa.WorkExecuting
+		if r.awaitingDispatcher() {
+			s.Link.State = pa.WorkAwaitingDispatcher
+			s.Link.ReviewDeadline = r.assistantReviewDeadline().UTC()
+		}
 	case StateSuccess:
 		s.Link.State = pa.WorkCompleted
 	case StateFailure, StateCancelled, StateSpawnFailed:
@@ -586,6 +593,25 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 		}
 		if s.Result == "" {
 			s.Result = fmt.Sprintf("%s", r.State)
+		}
+	}
+	if r.AssistantReview != nil {
+		s.Link.ContinuationEnabled = true
+		s.Link.ReviewEndReason = r.AssistantReview.EndReason
+		if r.State == StateTimeout {
+			s.Link.State = pa.WorkFailed
+		}
+		if r.Result != nil {
+			s.Link.ReportRound = r.Result.ReportRound
+			s.Link.ReportStatus = r.Result.Status
+			s.Link.ResultMessageID = fmt.Sprintf("work-result-%s-report-%d", r.ID, r.Result.ReportRound)
+			s.Result = r.Result.Summary
+			if s.Result == "" {
+				s.Result = r.Result.Status
+			}
+			if s.Link.State == pa.WorkAwaitingDispatcher && r.Worktree != nil && r.Worktree.Head != r.Worktree.Base {
+				s.Link.DeliveryCommit = r.Worktree.Head
+			}
 		}
 	}
 	return s

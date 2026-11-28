@@ -309,6 +309,34 @@ func (a Actions) Send(ctx context.Context, id, text string) (session.Session, er
 	return a.send(ctx, s, text)
 }
 
+// SendBoundWork carries the worker identity through the terminal lane. It
+// rechecks the exact conversation and broker intent just before sending.
+func (a Actions) SendBoundWork(ctx context.Context, target session.Session, text string, before func(context.Context) error) error {
+	find := func() (session.Session, error) {
+		s, err := a.Find(ctx, target.ID)
+		if err != nil {
+			return s, beforeTheFirstByte(err)
+		}
+		if s.ConversationID == "" || s.ConversationID != target.ConversationID ||
+			s.Backend != target.Backend || s.Assistant != target.Assistant {
+			return s, terminal.Unsent{Why: "the work Session's identity changed"}
+		}
+		return s, nil
+	}
+	s, err := find()
+	if err != nil {
+		return err
+	}
+	checked := WithOperationCheck(ctx, func() error {
+		if _, err := find(); err != nil {
+			return err
+		}
+		return before(ctx)
+	})
+	_, err = a.sendInput(checked, s, text, true)
+	return err
+}
+
 // SendIfIdle types only when the fresh session reading positively says idle.
 // It is the Board-assignment courtesy path: waiting, working and unknown all
 // leave the durable assigned-item projection for the Session to pull later.
@@ -329,6 +357,10 @@ func (a Actions) SendIfIdle(ctx context.Context, id, text string) (session.Sessi
 }
 
 func (a Actions) send(ctx context.Context, s session.Session, text string) (session.Session, error) {
+	return a.sendInput(ctx, s, text, false)
+}
+
+func (a Actions) sendInput(ctx context.Context, s session.Session, text string, bound bool) (session.Session, error) {
 	if err := a.checkTodoProcess(s); err != nil {
 		return s, err
 	}
@@ -380,6 +412,20 @@ func (a Actions) send(ctx context.Context, s session.Session, text string) (sess
 	defer a.Inventory.Held.Pressed(s.ID)
 	if err := checkOperation(ctx); err != nil {
 		return s, err
+	}
+	if bound && s.Backend == session.BackendOwned {
+		protocol, ok := h.(ports.BoundProtocolSessionHost)
+		if !ok {
+			return s, terminal.Unsent{Why: "the native Session cannot confirm an immediate write"}
+		}
+		if err := protocol.SendBoundProtocol(ctx, s, text, func() error { return checkOperation(ctx) }); err != nil {
+			var local interface{ BeforeWrite() bool }
+			if errors.As(err, &local) && local.BeforeWrite() {
+				return s, beforeTheFirstByte(err)
+			}
+			return s, err
+		}
+		return s, nil
 	}
 	if err := a.sendToHost(ctx, s, h, text); err != nil {
 		return s, err

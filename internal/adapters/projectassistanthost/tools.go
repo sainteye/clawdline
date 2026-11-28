@@ -964,7 +964,7 @@ func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 			return pa.WorkLink{}, e
 		}
 		link, e := b.Status(ctx, actor, taskID)
-		if e == nil && link.ResultMessageID == "" {
+		if e == nil && (link.ResultMessageID == "" || link.State == pa.WorkExecuting) {
 			pendingWorkSeen[taskID] = struct{}{}
 		}
 		return link, peerWorkRefusal(turn, e)
@@ -972,6 +972,21 @@ func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 	tools.messageWork = messageWorkTool(turn, actor, b, bound, journal, func(ctx context.Context) string {
 		return h.peerRequester(ctx, q.Bot.Key, turn)
 	})
+	tools.closeWork = func(ctx context.Context, taskID string, round int) (pa.WorkLink, error) {
+		ctx, cancel, e := bound(ctx)
+		if e != nil {
+			return pa.WorkLink{}, e
+		}
+		defer cancel()
+		if actor.CapabilityID == "" {
+			return pa.WorkLink{}, failure(pa.ScopeDenied, "dispatch_policy")
+		}
+		if e = journal(ctx, "message_work"); e != nil {
+			return pa.WorkLink{}, e
+		}
+		link, e := b.CloseWork(ctx, actor, taskID, round)
+		return link, peerWorkRefusal(turn, e)
+	}
 	tools.workReceipt = func(ctx context.Context, idempotencyKey string) (app.WorkReceipt, error) {
 		ctx, cancel, e := bound(ctx)
 		if e != nil {
@@ -1002,6 +1017,9 @@ func (s *toolScope) restrictBackgroundThread(tools *NativeWork) {
 			// A thread answering another Bot reaches its owner's work through
 			// the broker's resolved owner; other background threads do not.
 			tools.messageWork = mainChatOnlyMessageWork
+			tools.closeWork = func(context.Context, string, int) (pa.WorkLink, error) {
+				return pa.WorkLink{}, failure(pa.ScopeDenied, "message_work_from_main_chat")
+			}
 		}
 		tools.teamAvailable = nil
 		tools.team = nil

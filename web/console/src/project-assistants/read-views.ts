@@ -142,7 +142,7 @@ function validateSnapshotTail(s:W.ProjectAssistantReadSnapshot,scope:ReadScope,h
   const activeIDs=new Set<string>()
   for(const link of s.active_work_links){
     work(link,scope)
-    if(activeIDs.has(link.id)||!["accepted","waiting_for_person","executing"].includes(link.state))throw failure("pa_invalid")
+    if(activeIDs.has(link.id)||!["accepted","waiting_for_person","awaiting_dispatcher","executing"].includes(link.state))throw failure("pa_invalid")
     activeIDs.add(link.id)
   }
 }

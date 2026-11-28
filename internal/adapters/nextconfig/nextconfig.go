@@ -555,6 +555,7 @@ func (k Settable) Allows(v any) bool {
 // adding a row to that window is adding a line here first.
 var Settables = []Settable{
 	{Name: "project_assistants_enabled", Kind: "bool"},
+	{Name: "bot_work_continuation", Kind: "bool"},
 	{Name: "hotkey", Kind: "string", Check: ValidHotkey, Refusal: "invalid_hotkey",
 		Because: "not a combination the shell can register"},
 	{Name: "scope_app", Kind: "string", Check: ValidScope, Refusal: "invalid_scope",

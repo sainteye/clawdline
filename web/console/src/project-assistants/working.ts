@@ -124,7 +124,7 @@ export function rosterActivity(item: W.ProjectAssistantBotSummary, w: Record<str
 export function dispatchedCount(item: W.ProjectAssistantBotSummary): number {
   const work = item.dispatched_work
   const n = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0
-  return work ? n(work.running) + n(work.needs_you) : 0
+  return work ? n(work.running) + n(work.needs_you) + n(work.awaiting_dispatcher) : 0
 }
 
 export function hasExecutingDispatch(work: W.ProjectAssistantDispatchedWork | undefined): boolean {

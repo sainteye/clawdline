@@ -12,9 +12,9 @@ import (
 // unknown; a background task until it reaches a terminal turn state. Keep the
 // SQL fragments below in step with these.
 const (
-	activeWorkLinkStatesSQL     = `('accepted','waiting_for_person','executing')`
+	activeWorkLinkStatesSQL     = `('accepted','waiting_for_person','awaiting_dispatcher','executing')`
 	activeBackgroundStatesSQL   = `('waiting','active')`
-	dispatchedWorkLinkStatesSQL = `('accepted','waiting_for_person','executing','completed','failed')`
+	dispatchedWorkLinkStatesSQL = `('accepted','waiting_for_person','awaiting_dispatcher','executing','completed','failed')`
 )
 
 var (
@@ -28,7 +28,11 @@ var (
 )
 
 func activeWorkLink(state pa.WorkState) bool {
-	return state == pa.WorkAccepted || state == pa.WorkWaitingForPerson || state == pa.WorkExecuting
+	switch state {
+	case pa.WorkAccepted, pa.WorkWaitingForPerson, pa.WorkAwaitingDispatcher, pa.WorkExecuting:
+		return true
+	}
+	return false
 }
 
 func activeWorkLinks(a aggregate) (n int64) {
@@ -56,6 +60,8 @@ func countDispatchedWork(links iter.Seq[pa.WorkLink]) *pa.DispatchedWork {
 			out.Executing++
 		case pa.WorkWaitingForPerson:
 			out.NeedsYou++
+		case pa.WorkAwaitingDispatcher:
+			out.AwaitingDispatcher++
 		default:
 			if link.Unsettled() {
 				out.Delivered++

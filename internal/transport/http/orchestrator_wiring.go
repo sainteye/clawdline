@@ -146,6 +146,9 @@ func newBroker(s *Server) *orchestrator.Broker {
 			_, err := s.actions().Send(ctx, terminalID, text)
 			return err
 		},
+		TypeBoundWork: func(ctx context.Context, target session.Session, text string, before func(context.Context) error) error {
+			return s.actions().SendBoundWork(ctx, target, text, before)
+		},
 		// A child's briefing still held in its composer is pressed the way a
 		// phone presses Enter on words a send left typed: read first, inside
 		// the same lane, and refused unless the composer holds them.
