@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
@@ -572,4 +573,47 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 		}
 	}
 	return n
+}
+
+// LingerReasonPersonMessage is why a close is given up when a person writes
+// to the tab: the conversation is theirs again.
+const LingerReasonPersonMessage = "a person sent it a message"
+
+// KeepAfterPersonMessage gives up the close owed to the tab a person just
+// sent a message to, at the moment the send route typed it, and answers how
+// many closes it gave up.
+//
+// lingerWatch can tell the same thing only by seeing the tab at rest and then
+// working on two beats; a turn that begins and ends between them, or a daemon
+// restart in between, leaves that unseen and the tab closes under the person
+// who was still talking to it. The send route is the one place that knows for
+// certain, so it writes the decision down, in the store, as it happens.
+func (b *Broker) KeepAfterPersonMessage(ctx context.Context, terminalID string) (int, error) {
+	if b.Store == nil || terminalID == "" {
+		return 0, nil
+	}
+	rows, err := b.Store.Lingers(ctx)
+	if err != nil {
+		return 0, err
+	}
+	kept := 0
+	for _, l := range rows {
+		if l.Pane != terminalID {
+			continue
+		}
+		payload, _ := json.Marshal(map[string]any{"task": l.Task, "backend": l.Backend, "pane": l.Pane,
+			"session": l.Session, "deadline": l.Deadline.Unix(), "present": true, "why": LingerReasonPersonMessage})
+		if _, err := b.Store.TakeLinger(ctx, l.Task, []store.Event{{Kind: "task.child.linger.left", Subject: l.Task, Payload: payload}}, nil); err != nil {
+			if errors.Is(err, store.ErrNoLinger) {
+				continue
+			}
+			return kept, err
+		}
+		b.lingers.forget(l.Task)
+		kept++
+	}
+	if kept > 0 {
+		b.taskListChanged()
+	}
+	return kept, nil
 }

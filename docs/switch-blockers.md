@@ -123,6 +123,11 @@ decided by one step (`lingerStepFor`):
   different conversation is in it, or a turn began in it after it had been seen at rest (a person
   went on in the tab, a root sent it a message). Waiting is not counted as use — an assistant can put
   a notice on its own screen — and only holds the close back, as working and unknown do.
+- A person's message through the send route (this machine's console or a paired phone) gives the
+  close up at once, in the store, with the reason `a person sent it a message`
+  (`Broker.KeepAfterPersonMessage`). The beat's own inference needs two readings that see the turn,
+  and misses one that begins and ends between them or a daemon restart in between; the send route
+  knows for certain. Typing directly into the terminal still relies on the beat.
 - A linger nothing decides within a day of its deadline is let go (`task.child.linger.expired`) and
   the tab left as it is.
 
