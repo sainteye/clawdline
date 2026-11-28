@@ -104,7 +104,10 @@ try{
      const held=new Promise(resolve=>{heldDetail=resolve})
      await click(sharedNote)
      await held
-     await click(scope(zh?'夢境':'Dreams'))
+     // Without a dream history there is no Dreams tab; leaving for this Bot's
+     // memory drops the held detail the same way.
+     if(!dreamMode)assert.equal(await scope(zh?'夢境':'Dreams').count(),0)
+     await click(scope(dreamMode?(zh?'夢境':'Dreams'):(zh?'這個 Bot 的記憶':'This Bot’s memory')))
      const delayed=page.waitForResponse(response=>new URL(response.url()).searchParams.get('entry_id')==='shared-note')
      releaseDetail()
      await (await delayed).finished()
@@ -118,8 +121,8 @@ try{
       await runs.last().getByText('Retired checklist',{exact:true}).waitFor()
       await runs.last().getByText(zh?'已復原':'Undone',{exact:true}).waitFor()
       await page.screenshot({path:path.join(artifacts,name+'-dream-history.png')})
-     }else{
-      const message=dreamMode==='empty'?'目前沒有夢境紀錄。':zh?'這個來源未提供夢境紀錄。':'This source doesn’t provide dream history.'
+     }else if(dreamMode==='empty'){
+      const message='目前沒有夢境紀錄。'
       await panel.getByText(message,{exact:true}).waitFor()
       if(zh)await page.screenshot({path:path.join(artifacts,name+'-dream-state.png')})
      }

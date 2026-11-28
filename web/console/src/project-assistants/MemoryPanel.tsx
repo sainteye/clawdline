@@ -31,6 +31,18 @@ export function MemoryPanel({value,...props}:MemoryProps&{value:W.ProjectAssista
   return value?<MemoryContent key={value.source_epoch} value={value} {...props}/>:<MemoryLoading w={props.w} onClose={props.onClose} embedded={props.embedded}/>
 }
 
+/** Dreams appear only where the source keeps a dream history; until a writer
+ * exists that tab would always say there is nothing to show. */
+function MemoryScopes({layer,dreams,onSwitch,w}:{layer:string;dreams:boolean;onSwitch:(layer:string)=>void;w:Words}) {
+  const scopes=[["bot", w.memoryBot], ["project", w.memoryProject], ...(dreams ? [["dreams", w.memoryDreams]] : [])]
+  return <nav className="pa-memory-scopes" aria-label={w.memory}>
+    {scopes.map(([id, label]) => <button key={id} type="button" aria-pressed={layer === id} onClick={() => onSwitch(id)}>{label}</button>)}
+  </nav>
+}
+
+/** A chosen Dreams tab falls back to this Bot's memory once the history is gone. */
+const shownLayer=(chosen:string,view:W.ProjectAssistantMemoryView)=>chosen==="dreams"&&!view.dreams?"bot":chosen
+
 function MemoryLoading({w,onClose,embedded=false}:{w:Words;onClose:()=>void;embedded?:boolean}) {
   const panel=useRef<HTMLElement>(null)
   useEffect(()=>{panel.current?.scrollIntoView({block:"nearest"});panel.current?.querySelector<HTMLElement>("h3")?.focus({preventScroll:true})},[])
@@ -51,7 +63,7 @@ function MemoryContent({value,embedded=false,working=false,pendingText,pendingSo
     noteForm.current?.scrollIntoView({block:"nearest"})
     noteForm.current?.querySelector<HTMLInputElement>("input")?.focus({preventScroll:true})
   },[note?.entry_id])
-  const [layer, setLayer] = useState("bot")
+  const [chosenLayer, setLayer] = useState("bot"), layer = shownLayer(chosenLayer, value.view)
   const [read, setRead] = useState<{ snapshot: string; detail?: W.ProjectAssistantMemoryDetail } | null>(null)
   const detailSequence = useRef(0)
   const detailHeading = useRef<HTMLHeadingElement>(null), detailOpener = useRef<HTMLButtonElement>(null)
@@ -133,11 +145,7 @@ function MemoryContent({value,embedded=false,working=false,pendingText,pendingSo
   const {forget,ask}=useForgetAsk({working,enabled,busy,run,onForget,w})
   return <section ref={panel} className={embedded?"pa-memory pa-memory-embedded":"pa-card pa-memory"} aria-label={w.memory}>
     {!embedded&&<header className="pa-toolbar"><h3 tabIndex={-1}>{w.memory}</h3><button type="button" onClick={onClose}>{w.close}</button></header>}
-    <nav className="pa-memory-scopes" aria-label={w.memory}>
-      {[["bot", w.memoryBot], ["project", w.memoryProject], ["dreams", w.memoryDreams]].map(([id, label]) =>
-        <button key={id} type="button" aria-pressed={layer === id} onClick={() => switchLayer(id)}>{label}</button>
-      )}
-    </nav>
+    <MemoryScopes layer={layer} dreams={!!value.view.dreams} onSwitch={switchLayer} w={w}/>
     <div className="pa-memory-card">
     {layer==="dreams"&&<div className="pa-memory-content-head"><p className="pa-memory-usage">{w.memoryDreams}</p><button className="pa-memory-refresh" type="button" onClick={refresh}>{w.memoryRefresh}</button></div>}
     {reading && <p role="status">{w.memoryLoading}</p>}

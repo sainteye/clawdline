@@ -271,6 +271,16 @@ test("conversation placeholders say what is loading and show no readable message
     assert.equal((html.match(/pa-skeleton-bubble/g)||[]).length,4);assert.equal((html.match(/pa-skeleton-mine/g)||[]).length,2)
   }
 })
+test("memory offers Dreams only when the source keeps a dream history",()=>{
+  const key={machine_id:"m",bot_id:"b"},project={machine_id:"m",project_id:"p"}
+  const view=dreams=>({contract_version:"1",source_epoch:"e",view:{bot:{key,project,name:"Scout"},conversation_id:"c",layers:[],memory:{key,project,revision:1,forgotten_through:0,forgotten_count:0},...(dreams?{dreams}:{})}})
+  for(const language of ["en","zh-Hant"]){
+    const w=words(language),props={enabled:true,w,onSave:async()=>{},onForget:async()=>{},onRefresh:async()=>{},onClose:()=>{},readDetail:async()=>{throw new Error("unused")}}
+    const tab=`>${w.memoryDreams}</button>`
+    assert.ok(!render(MemoryPanel,{...props,value:view()}).includes(tab))
+    assert.ok(render(MemoryPanel,{...props,value:view({runs:[]})}).includes(tab))
+  }
+})
 test("memory opens with placeholders and a close button before its read answers",()=>{
   for(const language of ["en","zh-Hant"]){
     const w=words(language),html=render(MemoryPanel,{value:null,enabled:true,w,onSave:async()=>{},onForget:async()=>{},onRefresh:async()=>{},onClose:()=>{}})

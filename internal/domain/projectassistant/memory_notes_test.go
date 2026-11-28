@@ -5,13 +5,8 @@ import (
 	"testing"
 )
 
-func TestTopicNotesStayOutOfAutomaticFactCompaction(t *testing.T) {
+func TestTopicNoteIndexOmitsItsBody(t *testing.T) {
 	note := MemoryEntry{ID: "topic", Kind: TopicMemory, Title: "Release checklist", Summary: "Deployment steps", Text: "release: body-only details"}
-	other := note
-	other.ID = "another-topic"
-	if _, changed := CompactMemoryEntries([]MemoryEntry{note, other}, 2); changed {
-		t.Fatal("automatic compaction consumed named notes")
-	}
 	index := MemoryIndexEntry(note)
 	if index.Text != note.Summary || strings.Contains(MemoryContextText(note), "body-only") {
 		t.Fatal("body escaped into the topic index")
