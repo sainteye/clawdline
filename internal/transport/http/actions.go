@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -149,11 +150,7 @@ func (s *Server) sessionAction(w http.ResponseWriter, r *http.Request) {
 				writeGuidanceSendRefusal(w, err, suffix)
 				return
 			}
-			// A person wrote to this session: the one reading that says they
-			// are there (proposals.go, board-redesign §4.3), and the run the
-			// session relays their words under (runs.go, U4).
-			s.heardFrom(sent)
-			s.issueRun(ctx, r, sent, body.Text)
+			s.personWrote(ctx, r, sent, body.Text)
 			action := "typed"
 			if sent.Backend == session.BackendClaudeRemote {
 				action = "accepted"
@@ -779,3 +776,21 @@ func actionStatus(code string) int {
 }
 
 var _ = task.CloseReason{}
+
+// personWrote records what a person's typed message to sent establishes: the
+// one reading that says they are there (proposals.go, board-redesign §4.3),
+// the run the session relays their words under (runs.go, U4), and — for a
+// finished child — that its pending close is given up, because the
+// conversation is theirs again. That last one is written to the store now
+// rather than left to the beat to infer from two readings
+// (orchestrator/linger.go).
+func (s *Server) personWrote(ctx context.Context, r *http.Request, sent session.Session, text string) {
+	s.heardFrom(sent)
+	s.issueRun(ctx, r, sent, text)
+	if s.broker == nil {
+		return
+	}
+	if _, err := s.broker.KeepAfterPersonMessage(ctx, sent.ID); err != nil {
+		log.Printf("send: the pending close of %s could not be given up: %v", sent.ID, err)
+	}
+}

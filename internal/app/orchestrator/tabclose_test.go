@@ -622,3 +622,50 @@ func TestALingerNothingCanDecideIsLetGoAfterADay(t *testing.T) {
 		t.Fatalf("expired without its event, or closed: %v", launcher.closed)
 	}
 }
+
+// A person's message keeps the tab, even when every reading of it says idle:
+// the turn it started began and ended between two beats, and a daemon restart
+// would have forgotten what the beats saw anyway. The send route's word is
+// written to the store, so a fresh broker on the same store keeps it too.
+func TestATabAPersonSentAMessageToIsLeftOpen(t *testing.T) {
+	b, ctx := newTestBroker(t)
+	start := time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC)
+	now := start
+	b.Clock = func() time.Time { return now }
+	launcher := &fakeLauncher{}
+	b.Launcher = launcher
+	b.ChildLinger = func() time.Duration { return 3 * time.Minute }
+	talked := "7ab00006-0000-4000-8000-000000000006"
+	quiet := "7ab00007-0000-4000-8000-000000000007"
+	settledChild(t, b, ctx, talked, "tmux", "%44", StateSuccess, nil)
+	settledChild(t, b, ctx, quiet, "tmux", "%45", StateSuccess, nil)
+
+	now = start.Add(10 * time.Second)
+	b.closeLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
+	now = start.Add(time.Minute)
+	if kept, err := b.KeepAfterPersonMessage(ctx, "%44"); err != nil || kept != 1 {
+		t.Fatalf("kept %d, %v; want the one close owed to %%44 given up", kept, err)
+	}
+	if kept, err := b.KeepAfterPersonMessage(ctx, "%44"); err != nil || kept != 0 {
+		t.Fatalf("a second message kept %d, %v; nothing is left to give up", kept, err)
+	}
+	now = start.Add(3*time.Minute + time.Second)
+	b.lingers = lingerMemory{}
+	b.closeLingers(ctx, aReading(true, idleClaude("%44"), idleClaude("%45")))
+
+	for _, c := range launcher.closed {
+		if c[0] == "%44" {
+			t.Fatalf("closed %v, a tab a person sent a message to", c)
+		}
+	}
+	body, said := latestEvent(t, b, ctx, "task.child.linger.left", talked)
+	if why, _ := body["why"].(string); !said || why != LingerReasonPersonMessage {
+		t.Errorf("left event %v, want the reason %q", body, LingerReasonPersonMessage)
+	}
+	if _, owed := lingerOwed(t, b, ctx, talked); owed {
+		t.Error("the tab a person wrote to is still owed a close")
+	}
+	if _, owed := lingerOwed(t, b, ctx, quiet); owed {
+		t.Error("the untouched tab was not closed on time")
+	}
+}
