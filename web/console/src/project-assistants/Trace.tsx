@@ -6,24 +6,19 @@ import { ThinkingOrb } from "./ThinkingOrb"
 import type { Words } from "./words"
 
 type Summary=ProjectAssistantReadTraceSummary
-export type TraceLoadState="idle"|"loading"|"ready"|"failed"
 
-export function Trace({summaries,details,incomplete=false,more=false,inline=false,expanded=false,onMore,onDetail,deferred,w}:{
+export function Trace({summaries,details,incomplete=false,more=false,inline=false,expanded=false,onMore,onDetail,onPreview,w}:{
   summaries:readonly Summary[];details:Readonly<Record<string,ProjectAssistantTrace|ProjectAssistantPermissionOffer>>;
   incomplete?:boolean;more?:boolean;inline?:boolean;expanded?:boolean;onMore?:()=>void;
-  onDetail:(row:Summary)=>Promise<boolean|undefined>;deferred?:{state:TraceLoadState;load:()=>void};w:Words
+  onDetail:(row:Summary)=>Promise<boolean|undefined>;onPreview?:(row:Summary,signal:AbortSignal)=>Promise<boolean|undefined>;w:Words
 }) {
   const [open,setOpen]=useState(false)
   const [opened,setOpened]=useState(false)
   const visible=inline?expanded:open
-  const deferredState=deferred?.state,loadDeferred=deferred?.load
-  useEffect(()=>{
-    if(visible&&deferredState==="idle")loadDeferred?.()
-  },[visible,deferredState,loadDeferred])
   const [settled,setSettled]=useState<Record<string,{cursor:string;ok:boolean}>>({})
   const [retry,setRetry]=useState(0)
-  const activeRead=useRef({summaries,onDetail,settled})
-  activeRead.current={summaries,onDetail,settled}
+  const activeRead=useRef({summaries,onDetail,onPreview,settled})
+  activeRead.current={summaries,onDetail,onPreview,settled}
 
   const eligible=summaries.filter(row=>workingCategory(row.category)||!inline&&!internalTrace(row.category))
   const signature=JSON.stringify(eligible.map(row=>row.detail_cursor))
@@ -50,21 +45,35 @@ export function Trace({summaries,details,incomplete=false,more=false,inline=fals
   })
   const waiting=eligible.some(row=>!details[row.id]&&settled[row.id]?.cursor!==row.detail_cursor)
   const failed=eligible.some(row=>!details[row.id]&&settled[row.id]?.cursor===row.detail_cursor&&settled[row.id]?.ok===false)
+  // A summary can still be an empty or private step. Find one viewable detail
+  // before offering a disclosure. The rest of the details wait for expansion.
+  const previewCursor=!inline&&!visible&&!ready.length&&!failed
+    ?eligible.find(row=>settled[row.id]?.cursor!==row.detail_cursor)?.detail_cursor:undefined
+  useEffect(()=>{
+    const {summaries,onPreview}=activeRead.current
+    const row=summaries.find(item=>item.detail_cursor===previewCursor)
+    if(!row||!onPreview)return
+    const control=new AbortController()
+    void onPreview(row,control.signal).then(received=>{
+      if(!control.signal.aborted)setSettled(old=>({...old,[row.id]:{cursor:row.detail_cursor,ok:received===true}}))
+    })
+    return()=>control.abort()
+  },[previewCursor])
+
   const count=visible&&!waiting&&!failed?ready.length:eligible.length
-  if(!inline&&!eligible.length&&!more&&!deferred)return null
-  const pending=deferredState==="idle"||deferredState==="loading"
-  const loadFailed=deferredState==="failed"
+  const retryButton=failed&&<button type="button" className="pa-trace-more-btn" onClick={()=>{
+    setSettled(old=>Object.fromEntries(Object.entries(old).filter(([,read])=>read.ok)));setRetry(value=>value+1)
+  }}>{w.traceRetry}</button>
+  const moreButton=more&&<button type="button" className="pa-trace-more-btn" onClick={onMore}>{w.moreTrace}</button>
+  if(!inline&&!ready.length)return failed||more?<div className="pa-trace-list">{retryButton}{moreButton}</div>:null
   const content=<div className="pa-trace-list">
     {ready.reverse().map(({row,trace})=><TraceStep key={row.id} id={row.id} trace={trace} w={w} unfolded={inline}/>)}
-    {(waiting||pending)&&<span className="pa-trace-state" role="status"><ThinkingOrb size={14} color="var(--pa-dim)"/>{w.traceLoading}</span>}
-    {!waiting&&failed&&<button type="button" className="pa-trace-more-btn" onClick={()=>{
-      setSettled(old=>Object.fromEntries(Object.entries(old).filter(([,read])=>read.ok)));setRetry(value=>value+1)
-    }}>{w.traceRetry}</button>}
-    {loadFailed&&<button type="button" className="pa-trace-more-btn" onClick={loadDeferred}>{w.traceRetry}</button>}
-    {!ready.length&&!waiting&&!failed&&!pending&&!loadFailed&&<p className="pa-trace-state">{inline?w.workNoSteps:w.traceNotKept}</p>}
-    {more&&<button type="button" className="pa-trace-more-btn" onClick={onMore}>{w.moreTrace}</button>}
+    {waiting&&<span className="pa-trace-state" role="status"><ThinkingOrb size={14} color="var(--pa-dim)"/>{w.traceLoading}</span>}
+    {!waiting&&retryButton}
+    {!ready.length&&!waiting&&!failed&&!more&&<p className="pa-trace-state">{w.workNoSteps}</p>}
+    {moreButton}
   </div>
-  return inline?content:<details className="pa-trace pa-flow-disclosure" data-trace-count={eligible.length} onToggle={event=>{
+  return inline?content:<details open={open} className="pa-trace pa-flow-disclosure" data-trace-count={eligible.length} onToggle={event=>{
     const open=event.currentTarget.open
     if(open)setOpened(true)
     setOpen(open)

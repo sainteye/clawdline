@@ -4513,11 +4513,11 @@
       "sources": [
         {
           "path": "web/console/src/project-assistants/Chat.tsx",
-          "line": 1722
+          "line": 1773
         },
         {
           "path": "web/console/src/project-assistants/words.ts",
-          "line": 515
+          "line": 545
         },
         {
           "path": "internal/app/projectassistant/submit.go",
@@ -6066,7 +6066,7 @@
     "web/console/src/project-assistants/BackgroundTasks.tsx": "e0a274a21788687a383bb02c6824bf47b60cb6469619cd59474d410863a8c1aa",
     "web/console/src/project-assistants/BotSettings.tsx": "0236e06b378851dc837494915fb69c32f269e1c41cc5de8de3533cf96e301f10",
     "web/console/src/project-assistants/BotVoicePanel.tsx": "0c7f1098add45c5a5bfd64c4e2d4cc41cac9411230a3923c60500736fb58e2fe",
-    "web/console/src/project-assistants/Chat.tsx": "b1ff8a6bda86604bb1d863a456804193384b997d75b419ca99b6825c6704d6a5",
+    "web/console/src/project-assistants/Chat.tsx": "7d66e61e7d437bcd1aede406fa8a3a453f05cd2b0340d61b54f5c09d66237dd5",
     "web/console/src/project-assistants/ChatRows.tsx": "189ba089ca53cf9b2577a39be3f3e2aad4f33cf2fb988a410c60f727a065bf3a",
     "web/console/src/project-assistants/DecisionCard.tsx": "4f30d4fabb759ea206c598852946e199ca4dc56b21f6e632c1a4a2d44c351340",
     "web/console/src/project-assistants/DevServers.tsx": "ae64b0c9073bcc573d47f78fae1e38d7dd4fa8341f6d2f74ec7ca951c6e06e4a",

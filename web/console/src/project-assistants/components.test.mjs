@@ -94,7 +94,9 @@ test("101 permission and trace summaries remain separate from complete detail an
   const detail=await source.view({...base,mode:"detail",source_epoch:snapshot.source_epoch,cursor:summary.detail_cursor,page_size:1},signal)
   assert.equal(detail.items[0].permission.options.length,101)
   const traces=await source.view({...base,mode:"traces",source_epoch:snapshot.source_epoch},signal)
-  const traceHTML=render(Trace,{summaries:traces.items.map(row=>row.trace_summary),details:{},incomplete:true,more:true,
+  const summaries=traces.items.map(row=>row.trace_summary)
+  const firstTrace=await source.view({...base,mode:"detail",source_epoch:snapshot.source_epoch,cursor:summaries[0].detail_cursor,page_size:1},signal)
+  const traceHTML=render(Trace,{summaries,details:{[summaries[0].id]:firstTrace.items[0].trace},incomplete:true,more:true,
     onDetail:()=>assert.fail("closed trace requested a detail"),w:words("zh-Hant")})
   assert.match(traceHTML,/100\+/);assert.match(traceHTML,/查看處理過程/);assert.doesNotMatch(traceHTML,/Complete trace|查看詳細內容/)
 })

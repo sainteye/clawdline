@@ -64,7 +64,7 @@ import { DecisionCard, decisionsUnderCapsules, isMemoryProposal, MemoryProposalR
 import { decisionFollowUp, type DecisionFollowUp } from "./decision-focus"
 import { useChatDecisionFocus } from "./useChatDecisionFocus"
 import { useMessageFocus } from "./message-focus"
-import { Trace,traceLabel,visibleTrace,workingCategory,type TraceLoadState } from "./Trace"
+import { Trace,traceLabel,visibleTrace,workingCategory } from "./Trace"
 import { activityOf, chatMood, liveActivity, rosterMood } from "./working"
 import {FallbackProgress} from "./FallbackProgress"
 import { WorkingTransition } from "./WorkingTransition"
@@ -407,8 +407,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const [observedBrowserTraces,setObservedBrowserTraces]=useState<Record<string,W.ProjectAssistantTrace>>({})
   const [traceSummaries,setTraceSummaries]=useState<W.ProjectAssistantReadTraceSummary[]>([])
   const traceRows=useRef(traceSummaries)
-  const [traceLoad,setTraceLoad]=useState<TraceLoadState>("idle")
-  const traceRequested=useRef(false)
   const [details,setDetails]=useState<Record<string,W.ProjectAssistantPermissionOffer|W.ProjectAssistantTrace>>({})
   const detailRows=useRef(details)
   const requestedTraceReferences=useRef(new Map<string,string>())
@@ -573,7 +571,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     for(const control of reads.current)control.abort()
     reads.current.clear();collectionBusy.current.clear()
     collectionCursors.current={permissions:new Set(),traces:new Set()};historyCursors.current=new Set()
-    setTraceLoad(traceRequested.current?"loading":"idle")
     setPermissions([]);permissionRows.current=[];requestedTraceReferences.current.clear();backgroundTraceReferences.current.clear();setObservedBrowserTraces({});setTraceSummaries([]);traceRows.current=[];setDetails({});detailRows.current={};setPermissionMore("");setTraceMore("")
     setTurns([...snapshot.pending_turns,...snapshot.last_turn?[snapshot.last_turn]:[]])
     setSnapshotActiveWork(snapshot.active_work_links??[])
@@ -621,16 +618,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     }catch(e){if(!control.signal.aborted&&valid())throw e}
     finally{reads.current.delete(control);if(collectionBusy.current.get(mode)===control)collectionBusy.current.delete(mode)}
   },[read,request,valid,adoptHead])
-  const loadTraceSummaries=useCallback(async()=>{
-    if(collectionBusy.current.has("traces")||!valid()||recovery.current)return
-    traceRequested.current=true
-    setTraceLoad("loading")
-    try {
-      if(await collection("traces"))setTraceLoad("ready")
-    }catch{
-      setTraceLoad("failed")
-    }
-  },[collection,valid])
   refreshRun.current=async(manual)=>{
     if(!valid())return
     if(source.current?.()===false&&call.active)call.end("disconnected")
@@ -649,8 +636,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
         try{
           const loaded=await collection(mode)
           if(!control.signal.aborted&&valid()){
-            collectionsToRetry.current.delete(mode)
-            if(loaded&&mode==="traces"&&deferTraceCount)setTraceLoad("ready")
+            if(loaded||mode==="permissions")collectionsToRetry.current.delete(mode)
+            else collectionsToRetry.current.add(mode)
           }
         }catch{
           if(!control.signal.aborted&&valid())collectionsToRetry.current.add(mode)
@@ -662,7 +649,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       if(!valid()||control.signal.aborted)return
       snapshotValidated=true
       if(deferTraceCount){
-        if(traceRequested.current)void loadTraceSummaries()
+        // Discover steps after the snapshot without holding up the chat or its event poll.
+        void settleCollections(["traces"])
         await settleCollections(["permissions"])
       }else await settleCollections(["permissions","traces"])
     }
@@ -707,7 +695,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
           const modes=new Set(collectionsToRetry.current)
           if(before.pending_permission_count!==page.head.pending_permission_count||page.items.some(row=>row.event?.permission))modes.add("permissions")
           const traceChanged=page.items.some(row=>row.event?.trace)
-          if(deferTraceCount?traceRequested.current&&traceChanged:before.trace_category_count!==page.head.trace_category_count||traceChanged)modes.add("traces")
+          if(traceChanged||!deferTraceCount&&before.trace_category_count!==page.head.trace_category_count)modes.add("traces")
+          if(deferTraceCount&&modes.delete("traces"))void settleCollections(["traces"])
           await settleCollections([...modes])
         }
       }
@@ -1385,6 +1374,13 @@ ${currentDraft}`:submitted)
     traceDetailReads.current.set(row.detail_cursor,read)
     return read
   }
+  const readTracePreview=(row:W.ProjectAssistantReadTraceSummary,signal:AbortSignal)=>{
+    const read=traceDetailTail.current.then(async()=>{
+      if(!signal.aborted&&traceRows.current.some(candidate=>candidate.detail_cursor===row.detail_cursor))return readTraceDetail(row)
+    })
+    traceDetailTail.current=read.then(()=>{},()=>{})
+    return read
+  }
   const readPermissionDetails=(id:string,reference:string)=>{
     const read=permissionDetailTail.current.then(async()=>await detail("permission",id,reference,true)===true)
     permissionDetailTail.current=read.then(()=>{},()=>{})
@@ -1744,25 +1740,13 @@ ${currentDraft}`:submitted)
   const moreTraceTurn=traceMore?traceSummaries.at(-1)?.turn_id:undefined
   const moreOrphanTraces=!!moreTraceTurn&&moreTraceTurn!==liveTraceTurn&&!turnAnchors.has(moreTraceTurn)
   const loadMoreTraces=()=>void collection("traces",traceMore).catch(readFailed)
-  const deferredTrace=deferTraceCount?{state:traceLoad,load:loadTraceSummaries}:undefined
-  // Keep the first disclosure attached to the most recent visible completed turn.
-  let latestTraceAnchor:string|undefined
-  if(deferredTrace)for(let i=messages.length-1;i>=0;i--){
-    const message=messages[i]
-    if(message.turn_id&&message.turn_id!==liveTraceTurn&&turnAnchors.get(message.turn_id)===message.id){
-      latestTraceAnchor=message.id
-      break
-    }
-  }
   const afterMessage=(message:W.ProjectAssistantMessage)=>{
     const rows=traceGroups.get(message.turn_id)
-    if(message.turn_id===liveTraceTurn||turnAnchors.get(message.turn_id)!==message.id)return
-    const deferred=message.id===latestTraceAnchor?deferredTrace:undefined
-    if(!rows?.length&&!deferred&&(deferTraceCount||!head?.trace_category_count))return
-    const more=message.turn_id===moreTraceTurn||!!deferred&&!rows?.length&&!!traceMore
-    return <div className="pa-turn-trace" data-trace-turn={message.turn_id}>{rows?.length||deferred?
-      <Trace summaries={rows??[]} incomplete={more} details={details} more={more} onMore={loadMoreTraces}
-        onDetail={readTraceDetail} deferred={deferred} w={w}/>:null}</div>
+    if(!rows?.length||message.turn_id===liveTraceTurn||turnAnchors.get(message.turn_id)!==message.id)return
+    const more=message.turn_id===moreTraceTurn
+    return <div className="pa-turn-trace" data-trace-turn={message.turn_id}>
+      <Trace summaries={rows} incomplete={more} details={details} more={more} onMore={loadMoreTraces}
+        onDetail={readTraceDetail} onPreview={readTracePreview} w={w}/></div>
   }
   const orphanTraces=traceSummaries.filter(row=>row.turn_id!==liveTraceTurn&&!turnAnchors.has(row.turn_id))
   const queueEditorOpen=!!queueEditor&&turns.some(turn=>turn.id===queueEditor.turnID&&turn.queue_edit_id===queueEditor.editID)
@@ -2000,14 +1984,14 @@ ${currentDraft}`:submitted)
           onProgress={turn===restartInterruption&&messages.some(message=>message.id===turn.message_id)?()=>viewHandoffHistory(turn.message_id):undefined}/>)}
       <FallbackProgress primary={bot.agent} turn={activeTurn??turns.find(t=>t.attempts?.length)} w={w}/>
       <WorkingTransition turn={visibleTurn} activity={currentActivity} subject={workingSubject(visibleTurn,timeline,w)} stopStatus={stopText} waiting={mood==="needsInput"} live={live} ready={!!data} w={w}
-        steps={liveSteps.length||deferredTrace?expanded=><Trace inline expanded={expanded} summaries={liveSteps} details={details} more={!!traceMore&&(liveTraceTurn===moreTraceTurn||!liveSteps.length)} onMore={loadMoreTraces}
-          onDetail={readTraceDetail} deferred={deferredTrace} w={w}/>:undefined}/>
+        steps={liveSteps.length?expanded=><Trace inline expanded={expanded} summaries={liveSteps} details={details} more={liveTraceTurn===moreTraceTurn} onMore={loadMoreTraces}
+          onDetail={readTraceDetail} w={w}/>:undefined}/>
       {stopText&&!visibleTurn&&<p className="pa-turn" role="status">{stopText}</p>}
       {queueLimited&&!queuePaused&&<p className="pa-turn" role="status">{w.queueLimited}</p>}
       {waitingTurn&&<p className="pa-turn" data-waiting-turn={waitingTurn.id} role="status">{w[waitingTurn.state]}</p>}
-      {(orphanTraces.length>0||deferredTrace&&!latestTraceAnchor&&!liveTraceTurn&&messages.length>0)&&
+      {orphanTraces.length>0&&
         <Trace summaries={orphanTraces} details={details} incomplete={moreOrphanTraces} more={moreOrphanTraces} onMore={loadMoreTraces} onDetail={readTraceDetail}
-          deferred={!latestTraceAnchor&&!liveTraceTurn?deferredTrace:undefined} w={w}/>}
+          onPreview={readTracePreview} w={w}/>}
       {!!activeTurn&&sendingBubble}
       {parts.queued.length>0&&<div className="pa-queue" role="list" aria-label={w.queued}>{parts.queued.map(message=>{
       const queuedTurn=turns.find(turn=>turn.message_id===message.id&&turn.state==="queued")
