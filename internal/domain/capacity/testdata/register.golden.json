@@ -5031,6 +5031,64 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.steer_settlement_ms",
+    "Class": "buffer",
+    "Unit": "milliseconds",
+    "Limit": 5000,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.MaximumBotSteerSettlementMilliseconds"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.steer_settlement_retries",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 4,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.MaximumBotSteerSettlementRetries"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.steer_settlements",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 64,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.MaximumBotSteerSettlements"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.survey_ms",
     "Class": "buffer",
     "Unit": "milliseconds",

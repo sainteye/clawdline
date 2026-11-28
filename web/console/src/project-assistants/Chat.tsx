@@ -305,6 +305,22 @@ function useChatBotRequests(source:SourceClient,bot:W.ProjectAssistantBot,roster
   return {requestIO,requestReading,requestCards,requestBots,botDirectoryState}
 }
 
+const refusedSteeringByView = new WeakMap<ViewState, Map<string, string>>()
+
+function refusedSteeringTurn(view: ViewState, scope: string) {
+  return refusedSteeringByView.get(view)?.get(scope)
+}
+
+function rememberSteeringRefusal(view: ViewState, scope: string, reply: string | undefined) {
+  if (!reply) return
+  let refused = refusedSteeringByView.get(view)
+  if (!refused) {
+    refused = new Map()
+    refusedSteeringByView.set(view, refused)
+  }
+  refused.set(scope, reply)
+}
+
 export function Chat({summary,source,current,accountKey,readerID,view,w,language,onBack,onBotChanged,onOpenBot,onOpenWork,onDeleted,onRead,onNewSession,newSessionCount,projectName,projectIcon,machineName,openedAt,showBack=false,backLabel,thread,editProfileRequest,roster,projectNameOf,projectIconOf,voiceShortcut,focusDecision,onDecisionFocused,focusMessage,onMessageFocused,pushed=false}:ChatProps) {
   const teamCards=source.canTeamCards?.()===true
   const deferTraceCount=source.canDeferTraceCount?.()===true
@@ -451,7 +467,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const scroll=useRef<HTMLDivElement>(null),alive=useRef(true),currentData=useRef(data),lastSeq=useRef(0),epoch=useRef("")
   const stopping=useRef(false),callViewFrontier=useRef(0)
   const [stopStatus,setStopStatus]=useState<{turn:string;state:"sending"|"acknowledged"|"unknown"}|null>(null)
-  const [queueAction,setQueueAction]=useState<{id:string;operation:"send_now"|"stop"}|null>(null),[steeringRefusedTurn,setSteeringRefusedTurn]=useState("")
+  const [queueAction,setQueueAction]=useState<{id:string;operation:"send_now"|"stop"}|null>(null),steeringScope=JSON.stringify([draftKey,scope.conversation_id,grant])
   const queueInFlight=useRef(false)
   const [queueEditor,setQueueEditor]=useState<{turnID:string;editID:string;text:string}|null>(null)
   const queueEditorInput=useRef<HTMLTextAreaElement>(null)
@@ -1294,7 +1310,7 @@ ${currentDraft}`:submitted)
       const result=await mutate((d,s)=>request.call(source,{command:command(key,operation),fence:fence(d),turn_id:turnID},s))
       if(valid()){setReceipt(result.receipt);await refresh()}
     }catch(e){
-      if(operation==="send_now"&&steeringRefused(e)&&valid())setSteeringRefusedTurn(activeTurn?.id??"")
+      if(operation==="send_now"&&steeringRefused(e))rememberSteeringRefusal(view,steeringScope,activeTurn?.id)
       else fail(e)
     }
     finally{
@@ -2004,7 +2020,7 @@ ${currentDraft}`:submitted)
             onClick={()=>hold?setQueueEditor({turnID:queuedTurn.id,editID:hold,text:message.text}):void editQueued("begin",queuedTurn.id,"",message.text)}>
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>
           </button>}
-          {queuedTurn&&(source.canReplyInput?.()||!message.files?.length&&!message.attachments?.length)&&queuedSendNow(source,queuedTurn,activeTurn,steeringRefusedTurn)&&
+          {queuedTurn&&(source.canReplyInput?.()||!message.files?.length&&!message.attachments?.length)&&queuedSendNow(source,queuedTurn,activeTurn,refusedSteeringTurn(view,steeringScope))&&
             <button type="button" className="pa-queued-action pa-queued-send" aria-label={w.sendNow} title={w.sendNow}
               disabled={!enabled||busy||queueEditBusy||!!hold} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"send_now")}>
               {pending==="send_now"?<span className="pa-send-spinner" aria-hidden="true"/>:"↳"}

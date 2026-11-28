@@ -1247,6 +1247,21 @@
     "Note": true
   },
   {
+    "Name": "bots.steer_settlement_ms",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.steer_settlement_retries",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.steer_settlements",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.survey_ms",
     "Known": true,
     "Note": true

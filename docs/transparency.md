@@ -325,10 +325,13 @@ receives the charter, workflow or report context after the usual scope checks.
 A queued follow-up can record `steer_fallback` as `agent_unsupported`,
 `images_unsupported`, `permission_pending`, `turn_ended`, `scope`, `steer_busy`
 or `not_sent`. Send now can appear during a reply even without a recorded
-reason. An explicit steering refusal hides it for that reply. Automatic
-steering uses a bounded context after saving the message. If saving a known
-native result fails, the worker retries that storage write using the original
-command. The English and Taiwan Traditional Chinese cards describe the default,
+reason. An explicit steering refusal hides it for that reply across Bot
+switches. Automatic steering uses a bounded context after saving the message.
+If saving a known native result fails, the worker retries only the settlement
+write. The result survives actor release in a bounded runtime buffer. A manual
+retry with the original command can retrieve the settlement during the active
+reply. Normal shutdown settles those results before quiescing their queues.
+The English and Taiwan Traditional Chinese cards describe the default,
 queue fallback and the difference between confirmed and unconfirmed delivery.
 
 A Bot's fixed instructions now describe creating its own timed routine and

@@ -69,6 +69,11 @@ const (
 	MaximumBotSteerAnswerMilliseconds = 15000
 	// The admission-to-steer budget covers the fresh checks and native answer.
 	MaximumBotAutoSteerMilliseconds = 20000
+	// Storage-only retries after the native answer and slots reserved before
+	// sending. A settled intent frees its slot even if the active reply runs on.
+	MaximumBotSteerSettlementRetries      = 4
+	MaximumBotSteerSettlementMilliseconds = 5000
+	MaximumBotSteerSettlements            = 64
 	// The Project's Claude Code local settings, read to list and revoke the
 	// standing rules Always allow and Never leave there.
 	MaximumBotRulesFileBytes = 1 << 20
@@ -323,6 +328,15 @@ func projectAssistantBounds() []Entry {
 		{Name: BotsAutoSteer, Class: Buffer, Unit: Milliseconds, Limit: MaximumBotAutoSteerMilliseconds, AtLimit: Refuse,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/capacity.MaximumBotAutoSteerMilliseconds"}},
+		{Name: BotsSteerSettlementRetries, Class: Buffer, Unit: Rows, Limit: MaximumBotSteerSettlementRetries, AtLimit: Refuse,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/capacity.MaximumBotSteerSettlementRetries"}},
+		{Name: BotsSteerSettlementTime, Class: Buffer, Unit: Milliseconds, Limit: MaximumBotSteerSettlementMilliseconds, AtLimit: Refuse,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/capacity.MaximumBotSteerSettlementMilliseconds"}},
+		{Name: BotsSteerSettlements, Class: Buffer, Unit: Rows, Limit: MaximumBotSteerSettlements, AtLimit: Refuse,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/capacity.MaximumBotSteerSettlements"}},
 		{Name: BotsMemoryEntries, Class: Evidence, Unit: Rows, Limit: pa.MaxMemoryEntries, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender, Health}, EvictedBy: Person,
 			Sources: []string{"internal/domain/projectassistant.MaxMemoryEntries"}},

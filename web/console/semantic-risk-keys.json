@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "englishKeys": 15003,
+  "englishKeys": 15009,
   "counts": {
     "negation": 3769,
-    "state": 2562,
+    "state": 2564,
     "permission": 883,
     "deletion": 361,
     "uncertainty": 588
   },
-  "unionCount": 6344,
+  "unionCount": 6346,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -4069,6 +4069,8 @@
       "capacityRow.bots.shared_memory_total_bytes.full",
       "capacityRow.bots.shared_settings_body_bytes.full",
       "capacityRow.bots.skill_asset_files.full",
+      "capacityRow.bots.steer_settlements.full",
+      "capacityRow.bots.steer_settlements.what",
       "capacityRow.bots.survey_ms.full",
       "capacityRow.bots.tool_probe_bytes.full",
       "capacityRow.bots.tower_floor_project_bytes.full",
@@ -8761,6 +8763,8 @@
     "capacityRow.bots.shared_memory_total_bytes.full",
     "capacityRow.bots.shared_settings_body_bytes.full",
     "capacityRow.bots.skill_asset_files.full",
+    "capacityRow.bots.steer_settlements.full",
+    "capacityRow.bots.steer_settlements.what",
     "capacityRow.bots.survey_ms.full",
     "capacityRow.bots.tool_probe_bytes.full",
     "capacityRow.bots.tool_probe_ms.full",

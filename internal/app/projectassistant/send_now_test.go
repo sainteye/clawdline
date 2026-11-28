@@ -270,6 +270,147 @@ type steerSettlementStore struct {
 	failures atomic.Int32
 }
 
+type steerFaultStore struct {
+	*runtimeStore
+	commit func(context.Context, Mutation) (pa.Receipt, error)
+}
+
+func (s *steerFaultStore) Commit(ctx context.Context, m Mutation) (pa.Receipt, error) {
+	return s.commit(ctx, m)
+}
+
+func steerFaultFixture(t *testing.T, outcome SteerOutcome, commit func(*runtimeStore, context.Context, Mutation) (pa.Receipt, error)) (*runtimeFixture, string, string, *atomic.Int32) {
+	t.Helper()
+	f := newRuntimeFixture(t)
+	f.r.o.Repository = &steerFaultStore{runtimeStore: f.store, commit: func(ctx context.Context, m Mutation) (pa.Receipt, error) {
+		return commit(f.store, ctx, m)
+	}}
+	f.r.o.Limits.CleanupRetryDelay = 10 * time.Millisecond
+	native := &atomic.Int32{}
+	f.provider.wrap = func(s *runtimeSession) ProviderSession {
+		return &steerSession{runtimeSession: s, outcome: outcome, native: native}
+	}
+	first, err := f.submit(t, "one", "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	second, err := f.submit(t, "two", "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, first.ResourceID, second.ResourceID, native
+}
+
+func TestSendNowOriginalKeyRecoversDeliveredDuringReply(t *testing.T) {
+	injected := errors.New("failed to save first delivered receipt")
+	var attempts atomic.Int32
+	f, running, queued, native := steerFaultFixture(t, SteerJoined, func(store *runtimeStore, ctx context.Context, m Mutation) (pa.Receipt, error) {
+		if m.Command.Operation == pa.SendNowOperation && m.Command.IdempotencyKey == "now" && attempts.Add(1) == 1 {
+			return pa.Receipt{}, injected
+		}
+		return store.Commit(ctx, m)
+	})
+	if _, err := f.sendNow("now", f.fence(), queued); !errors.Is(err, injected) {
+		t.Fatalf("first Send now error = %v, want the injected write failure", err)
+	}
+	receipt, err := f.sendNow("now", f.fence(), queued)
+	if err != nil || receipt.State != pa.EffectDelivered || receipt.ResourceID != queued || native.Load() != 1 {
+		t.Fatalf("Send now replay = %+v, %v; native calls = %d", receipt, err, native.Load())
+	}
+	if turn := f.turn(t, queued); turn.JoinedTurnID != running || turn.Steering || turn.State != pa.TurnSucceeded {
+		t.Fatalf("delivered turn = %+v", turn)
+	}
+	if turn := f.turn(t, running); turn.State != pa.TurnRunning {
+		t.Fatalf("reply ended before retry: %+v", turn)
+	}
+}
+
+func TestSendNowLostStartCommitResponseNeverCallsNativeAndReleasesQueue(t *testing.T) {
+	injected := errors.New("commit succeeded but its response was lost")
+	var failed atomic.Bool
+	f, running, queued, native := steerFaultFixture(t, SteerJoined, func(store *runtimeStore, ctx context.Context, m Mutation) (pa.Receipt, error) {
+		receipt, err := store.Commit(ctx, m)
+		if err == nil && m.Command.Operation == pa.SendNowOperation && strings.HasPrefix(m.Command.IdempotencyKey, "runtime-steer-start-") && failed.CompareAndSwap(false, true) {
+			return pa.Receipt{}, injected
+		}
+		return receipt, err
+	})
+	if _, err := f.sendNow("now", f.fence(), queued); !errors.Is(err, injected) {
+		t.Fatalf("Send now error = %v, want lost commit response", err)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "first done"}
+	awaitTurn(t, f, running, pa.TurnSucceeded)
+	if next := receivePrompt(t, f.provider); next.Turn.ID != queued || native.Load() != 0 {
+		t.Fatalf("next prompt = %s, native steer calls = %d, want %s and zero", next.Turn.ID, native.Load(), queued)
+	}
+}
+
+func TestSteeringSettlementSurvivesFailedWorkerCompletion(t *testing.T) {
+	injected := errors.New("settlement, finish and finish repair writes failed")
+	var settleAttempts, finishAttempts atomic.Int32
+	f, running, queued, native := steerFaultFixture(t, SteerJoined, func(store *runtimeStore, ctx context.Context, m Mutation) (pa.Receipt, error) {
+		if m.Command.Operation == pa.SendNowOperation && m.Command.IdempotencyKey == "now" && settleAttempts.Add(1) == 1 ||
+			m.Command.Operation == pa.SendOperation && strings.HasPrefix(m.Command.IdempotencyKey, "runtime-finish-") && finishAttempts.Add(1) <= 2 {
+			return pa.Receipt{}, injected
+		}
+		return store.Commit(ctx, m)
+	})
+	if _, err := f.sendNow("now", f.fence(), queued); !errors.Is(err, injected) {
+		t.Fatalf("Send now error = %v, want the injected write failure", err)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "first done"}
+	eventually(t, func() bool { return finishAttempts.Load() >= 2 && f.r.Usage().ActiveActors == 0 })
+	turn := f.turn(t, queued)
+	if turn.State != pa.TurnSucceeded || turn.Steering || native.Load() != 1 {
+		t.Fatalf("worker exited with unsettled delivery: %+v; native calls = %d", turn, native.Load())
+	}
+	if lost := f.turn(t, running); lost.State != pa.TurnUnknown || lost.Failure == nil || lost.Failure.Field != WorkerLostField {
+		t.Fatalf("the worker's interrupted reply should be available for review: %+v", lost)
+	}
+	receipt, err := f.sendNow("now", f.fence(), queued)
+	if err != nil || receipt.State != pa.EffectDelivered || native.Load() != 1 {
+		t.Fatalf("Send now replay = %+v, %v; native calls = %d", receipt, err, native.Load())
+	}
+}
+
+func TestSteeringSettlementRetryReleasesActorWhenStorageStaysDown(t *testing.T) {
+	injected := errors.New("settlement storage down")
+	var down atomic.Bool
+	var attempts atomic.Int32
+	down.Store(true)
+	f, running, queued, native := steerFaultFixture(t, SteerJoined, func(store *runtimeStore, ctx context.Context, m Mutation) (pa.Receipt, error) {
+		if m.Command.Operation == pa.SendNowOperation && m.Command.IdempotencyKey == "now" {
+			attempts.Add(1)
+			if down.Load() {
+				return pa.Receipt{}, injected
+			}
+		}
+		return store.Commit(ctx, m)
+	})
+	later, err := f.submit(t, "three", "three")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sendNow("now", f.fence(), queued); !errors.Is(err, injected) {
+		t.Fatalf("Send now error = %v, want the injected write failure", err)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "first done"}
+	awaitTurn(t, f, running, pa.TurnSucceeded)
+	eventually(t, func() bool { return f.r.Usage().ActiveActors == 0 })
+	if got := attempts.Load(); got < 2 || got > 8 {
+		t.Fatalf("settlement writes = %d, want bounded retries", got)
+	}
+	down.Store(false)
+	receipt, err := f.sendNow("now", f.fence(), queued)
+	if err != nil || receipt.State != pa.EffectDelivered || native.Load() != 1 {
+		t.Fatalf("Send now replay = %+v, %v; native calls = %d", receipt, err, native.Load())
+	}
+	if next := receivePrompt(t, f.provider); next.Turn.ID != later.ResourceID {
+		t.Fatalf("next prompt after recovery = %s, want %s", next.Turn.ID, later.ResourceID)
+	}
+}
+
 func (s *steerSettlementStore) Commit(ctx context.Context, m Mutation) (pa.Receipt, error) {
 	if m.Command.Operation == pa.SendNowOperation && strings.HasPrefix(m.Command.IdempotencyKey, s.prefix) && s.failures.Add(-1) >= 0 {
 		return pa.Receipt{}, runtimeFailure(pa.OutcomeUnknown, "injected_settlement_write")

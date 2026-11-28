@@ -504,10 +504,11 @@ type PendingNativeCompaction interface {
 }
 
 type RuntimeUsage struct {
-	ActiveActors int
-	Processes    int
-	Sessions     []SessionUsage
-	Known        bool
+	ActiveActors        int
+	Processes           int
+	SteeringSettlements int
+	Sessions            []SessionUsage
+	Known               bool
 }
 
 // Event IDs are stable within a provider turn. Incoming calls have a separate

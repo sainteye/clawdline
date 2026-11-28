@@ -84,10 +84,11 @@ type Engine struct {
 	disabled map[pa.ProjectSelection]bool
 	closed   bool
 	// restarting marks the daemon's own shutdown (CloseForRestart).
-	restarting   bool
-	changed      chan struct{}
-	pendingWakes map[pa.BotKey]struct{} // committed collaboration work, never native retry
-	waking       bool                   // Engine.mu: one waiter for actor capacity per runtime
+	restarting          bool
+	changed             chan struct{}
+	pendingWakes        map[pa.BotKey]struct{}            // committed collaboration work, never native retry
+	waking              bool                              // Engine.mu: one waiter for actor capacity per runtime
+	steeringSettlements map[pa.BotKey]*steeringSettlement // Engine.mu; survives actor release
 }
 
 type routineCompletion struct {
@@ -134,7 +135,7 @@ var _ Runtime = (*Engine)(nil)
 
 func (r *Engine) Usage() RuntimeUsage {
 	r.mu.Lock()
-	usage := RuntimeUsage{ActiveActors: len(r.actors), Known: true}
+	usage := RuntimeUsage{ActiveActors: len(r.actors), SteeringSettlements: len(r.steeringSettlements), Known: true}
 	var actors []*runtimeActor
 	for _, a := range r.actors {
 		if a.processOwned {
@@ -227,7 +228,7 @@ func (r *Engine) acquire(key pa.BotKey) (*runtimeActor, error) {
 			return nil, runtimeFailure(pa.CapacityFull, "active_bots")
 		}
 		lifetime, stop := context.WithCancel(context.Background())
-		a = &runtimeActor{key: key, lifetime: lifetime, stop: stop}
+		a = &runtimeActor{key: key, lifetime: lifetime, stop: stop, steeringSettlement: r.steeringSettlements[key]}
 		r.actors[key] = a
 	}
 	a.users++
@@ -429,6 +430,9 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 	if a.working {
 		return nil
 	}
+	if _, err := r.settleSteeringLocked(ctx, a); err != nil {
+		return err
+	}
 	// A reply that came back before the restart, waiting for queue space or
 	// queued, is delivered as usual: running it repeats no other Bot's work
 	// (Codync resumes reply turns too). An explicit Stop still drops it.
@@ -472,29 +476,39 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 
 func (r *Engine) work(a *runtimeActor) {
 	defer r.release(a)
+	var lostReply bool
 	for {
 		a.mu.Lock()
 		if a.lifetime.Err() != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), r.o.Limits.CleanupTimeout)
-			_, _ = r.settleSteeringLocked(ctx, a)
 			err := r.stopPendingLocked(ctx, a)
 			cancel()
-			if err != nil {
+			if err != nil && a.steeringSettlement == nil {
 				r.retain(a, err)
 			}
 			a.working = false
 			a.mu.Unlock()
 			return
 		}
-		if a.steeringSettlement != nil {
-			ctx, cancel := context.WithTimeout(a.lifetime, r.o.Limits.CleanupTimeout)
-			_, err := r.settleSteeringLocked(ctx, a)
-			cancel()
-			if err != nil {
+		if err := r.retrySteeringLocked(a.lifetime, a); err != nil {
+			if a.lifetime.Err() != nil {
 				a.mu.Unlock()
-				r.waitForSteeringRetry(a.lifetime)
 				continue
 			}
+			a.working = false
+			a.mu.Unlock()
+			return
+		}
+		if lostReply {
+			ctx, cancel := context.WithTimeout(a.lifetime, r.o.Limits.CleanupTimeout)
+			lost, _ := r.reconcileLostWorkerLocked(ctx, a.key)
+			cancel()
+			a.working = false
+			a.mu.Unlock()
+			for _, t := range lost {
+				r.wakeExchangeReply(t)
+			}
+			return
 		}
 		turn, changed := r.nextQueuedTurnLocked(a)
 		if changed {
@@ -512,24 +526,7 @@ func (r *Engine) work(a *runtimeActor) {
 		a.pendingPermissions = 0
 		a.stopped.Store(false)
 		a.mu.Unlock()
-		err := ctx.Err()
-		if err == nil {
-			r.mu.Lock()
-			a.processOwned = true
-			r.mu.Unlock()
-			runCtx, end, contextErr := r.turnPromptContext(ctx, *turn)
-			if contextErr == nil {
-				err = r.execute(runCtx, a, *turn)
-				end()
-			} else {
-				err = contextErr
-			}
-			r.mu.Lock()
-			if !a.retained {
-				a.processOwned = false
-			}
-			r.mu.Unlock()
-		}
+		err := r.runOwnedTurn(ctx, a, *turn)
 		cancel()
 		r.wakeExchangeReply(*turn)
 		a.mu.Lock()
@@ -572,8 +569,15 @@ func (r *Engine) work(a *runtimeActor) {
 					state = pa.TurnFailed
 				}
 				if e = r.finishLocked(context.Background(), a, latest, state, "", err); e != nil {
-					a.working = false
+					// Keep the worker through its bounded settlement pass even
+					// if the interrupted reply's terminal write also failed.
+					settling := a.steeringSettlement != nil
+					a.working = settling
 					a.mu.Unlock()
+					if settling {
+						lostReply = true
+						continue
+					}
 					return
 				}
 			}
@@ -592,6 +596,28 @@ func (r *Engine) work(a *runtimeActor) {
 		}
 		a.mu.Unlock()
 	}
+}
+
+func (r *Engine) runOwnedTurn(ctx context.Context, a *runtimeActor, t pa.Turn) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	a.processOwned = true
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		if !a.retained {
+			a.processOwned = false
+		}
+		r.mu.Unlock()
+	}()
+	runCtx, end, err := r.turnPromptContext(ctx, t)
+	if err != nil {
+		return err
+	}
+	defer end()
+	return r.execute(runCtx, a, t)
 }
 
 // nextQueuedTurnLocked selects runnable work. changed asks the worker to
@@ -1394,10 +1420,12 @@ func (r *Engine) Stop(ctx context.Context, q StopRequest) (receipt pa.Receipt, e
 	if q.TurnID != "" && c.ActiveTurnID != q.TurnID {
 		return r.unqueueLocked(ctx, a, bot, q)
 	}
-	_, _ = r.settleSteeringLocked(ctx, a)
 	a.stopped.Store(true)
 	if a.cancel != nil {
 		a.cancel()
+	}
+	if _, err = r.settleSteeringLocked(ctx, a); err != nil {
+		return pa.Receipt{}, err
 	}
 	pending, err := r.o.Repository.PendingTurns(ctx, a.key)
 	if err != nil {

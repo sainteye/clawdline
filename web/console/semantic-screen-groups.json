@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "englishContentKeys": 15003,
-  "riskKeys": 6344,
-  "nonRiskCount": 8659,
+  "englishContentKeys": 15009,
+  "riskKeys": 6346,
+  "nonRiskCount": 8663,
   "groups": [
     {
       "name": "acp / other",
@@ -640,7 +640,7 @@
     },
     {
       "name": "capacityRow / other",
-      "count": 830,
+      "count": 834,
       "sources": [
         null
       ],
@@ -862,6 +862,10 @@
         "capacityRow.bots.stderr_bytes.what",
         "capacityRow.bots.steer_answer_ms.full",
         "capacityRow.bots.steer_answer_ms.what",
+        "capacityRow.bots.steer_settlement_ms.full",
+        "capacityRow.bots.steer_settlement_ms.what",
+        "capacityRow.bots.steer_settlement_retries.full",
+        "capacityRow.bots.steer_settlement_retries.what",
         "capacityRow.bots.survey_ms.what",
         "capacityRow.bots.tool_probe_bytes.what",
         "capacityRow.bots.tool_probe_ms.what",

@@ -32,6 +32,8 @@ const SteeringField = "steering"
 // answer. A retry of this command never calls the agent.
 type steeringSettlement struct {
 	command              pa.Command
+	start                *pa.Command
+	project              pa.ProjectScope
 	turnID, joinedTurnID string
 	effect               pa.EffectState
 	reason               pa.SteerFallback
@@ -72,6 +74,10 @@ func (r *Engine) SendNow(ctx context.Context, q SendNowRequest) (pa.Receipt, err
 	if receipt, e := r.replay(ctx, q.Command, pa.SendNowOperation); e != nil {
 		return pa.Receipt{}, e
 	} else if receipt != nil {
+		if a.steeringSettlement != nil {
+			r.setProject(a, bot.Project)
+			r.kickLocked(a)
+		}
 		return *receipt, nil
 	}
 	c, err := r.o.Repository.Conversation(ctx, a.key, bot.ConversationID)
@@ -80,6 +86,20 @@ func (r *Engine) SendNow(ctx context.Context, q SendNowRequest) (pa.Receipt, err
 	}
 	if err = checkQueueScope(q.Fence, currentFence(bot, c)); err != nil {
 		return pa.Receipt{}, err
+	}
+	if pending := a.steeringSettlement; pending != nil && pending.command.IdempotencyKey == q.Command.IdempotencyKey {
+		if q.Command != pending.command || q.TurnID != pending.turnID {
+			return pa.Receipt{}, runtimeFailure(pa.IdempotencyConflict, "command")
+		}
+		receipt, err := r.settleSteeringLocked(ctx, a)
+		if err == nil {
+			r.setProject(a, bot.Project)
+			r.kickLocked(a)
+		}
+		if err != nil || receipt.State != "" {
+			return receipt, err
+		}
+		return pa.Receipt{}, runtimeFailure(pa.OutcomeUnknown, "steering_settlement")
 	}
 	t, err := r.o.Repository.Turn(ctx, a.key, q.TurnID)
 	if err != nil {
@@ -200,6 +220,12 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 			return pa.Receipt{}, err
 		}
 	}
+	if !r.reserveSteeringSettlement(a.key) {
+		if automatic {
+			return staysQueued(pa.SteerFallbackBusy)
+		}
+		return pa.Receipt{}, runtimeFailure(pa.CapacityFull, "steering_settlement")
+	}
 	t.Steering = true
 	started := r.command(a.key, pa.SendNowOperation, "runtime-steer-start", command)
 	// A refused steer leaves no receipt under the person's command, so the
@@ -209,7 +235,16 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 	if _, err = r.mutate(ctx, bot, Mutation{Command: started, Turn: &t,
 		Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: t.ID},
 		Events:  []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}}); err != nil {
-		return pa.Receipt{}, err
+		// A lost commit response can leave a steering flag even though the
+		// native request was never attempted. Clear only this attempt's intent.
+		result := r.steeringRefusal(command, t, attempt, pa.SteerFallbackNotSent)
+		result.start = &started
+		r.saveSteeringSettlement(a, result)
+		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.o.Limits.CleanupTimeout)
+		_, settleErr := r.settleSteeringLocked(settleCtx, a)
+		cancel()
+		r.kickLocked(a)
+		return pa.Receipt{}, errors.Join(err, settleErr)
 	}
 	if a.steering == nil {
 		a.steering = map[string]bool{}
@@ -225,7 +260,7 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 	// durable intent on the existing cleanup budget.
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.o.Limits.CleanupTimeout)
 	defer cancel()
-	result := steeringSettlement{command: command, turnID: t.ID, effect: pa.EffectAccepted}
+	result := steeringSettlement{command: command, project: t.Fence.Project, turnID: t.ID, effect: pa.EffectAccepted}
 	if steerErr == nil {
 		steerErr = result.applyOutcome(outcome, running)
 	}
@@ -237,20 +272,19 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		refusal, result.reason = steerRefusal(notSent.Err, len(input.Images) > 0, automatic)
 		// A later manual press may use the original command. This failed
 		// receipt identifies just the attempt that the agent refused.
-		result.command = r.command(a.key, pa.SendNowOperation, "runtime-steer-refused", command)
-		result.command.IdempotencyKey += "-" + result.command.ContentHash + "-" + attempt
-		result.effect = pa.EffectFailed
+		result = r.steeringRefusal(command, t, attempt, result.reason)
 	} else if steerErr != nil {
 		latest, err := r.o.Repository.Turn(settleCtx, a.key, t.ID)
 		if err == nil && latest.State == pa.TurnQueued && latest.Steering {
 			err = r.finishLocked(settleCtx, a, latest, pa.TurnUnknown, "", runtimeFailure(pa.ExecutionEffectUnknown, pa.SteerUnknownField))
 		}
+		r.clearSteeringSettlement(a)
 		return pa.Receipt{}, errors.Join(steerErr, err)
 	}
 	if result.joinedTurnID == "" {
 		a.steeredTurnID = steered
 	}
-	a.steeringSettlement = &result
+	r.saveSteeringSettlement(a, result)
 	receipt, err := r.settleSteeringLocked(settleCtx, a)
 	if refusal != nil {
 		if err != nil {
@@ -265,6 +299,39 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		err = runtimeFailure(pa.OutcomeUnknown, "send_now_turn")
 	}
 	return receipt, err
+}
+
+func (r *Engine) steeringRefusal(command pa.Command, t pa.Turn, attempt string, reason pa.SteerFallback) steeringSettlement {
+	failed := r.command(t.Fence.Key, pa.SendNowOperation, "runtime-steer-refused", command)
+	failed.IdempotencyKey += "-" + failed.ContentHash + "-" + attempt
+	return steeringSettlement{command: failed, project: t.Fence.Project, turnID: t.ID, effect: pa.EffectFailed, reason: reason}
+}
+
+func (r *Engine) reserveSteeringSettlement(key pa.BotKey) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.steeringSettlements) >= capacity.MaximumBotSteerSettlements {
+		return false
+	}
+	if r.steeringSettlements == nil {
+		r.steeringSettlements = make(map[pa.BotKey]*steeringSettlement)
+	}
+	r.steeringSettlements[key] = nil
+	return true
+}
+
+func (r *Engine) saveSteeringSettlement(a *runtimeActor, result steeringSettlement) {
+	a.steeringSettlement = &result
+	r.mu.Lock()
+	r.steeringSettlements[a.key] = &result
+	r.mu.Unlock()
+}
+
+func (r *Engine) clearSteeringSettlement(a *runtimeActor) {
+	a.steeringSettlement = nil
+	r.mu.Lock()
+	delete(r.steeringSettlements, a.key)
+	r.mu.Unlock()
 }
 
 func (s *steeringSettlement) applyOutcome(outcome SteerOutcome, running string) error {
@@ -327,50 +394,94 @@ func (r *Engine) recordSteerFallbackLocked(ctx context.Context, a *runtimeActor,
 }
 
 func (r *Engine) settleSteeringLocked(ctx context.Context, a *runtimeActor) (pa.Receipt, error) {
+	var receipt pa.Receipt
+	var err error
+	for range capacity.MaximumBotSteerSettlementRetries {
+		receipt, err = r.settleSteeringOnceLocked(ctx, a)
+		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
+			break
+		}
+	}
+	return receipt, err
+}
+
+func (r *Engine) settleSteeringOnceLocked(ctx context.Context, a *runtimeActor) (pa.Receipt, error) {
 	result := a.steeringSettlement
 	if result == nil {
 		return pa.Receipt{}, nil
 	}
-	for {
-		bot, err := r.o.Repository.Bot(ctx, a.key)
+	if result.start != nil {
+		prior, err := r.replay(ctx, *result.start, pa.SendNowOperation)
 		if err != nil {
 			return pa.Receipt{}, err
 		}
-		t, err := r.o.Repository.Turn(ctx, a.key, result.turnID)
-		if err != nil {
-			return pa.Receipt{}, err
-		}
-		if t.State != pa.TurnQueued || !t.Steering {
-			// A commit can succeed before its result is lost, or Stop can
-			// have ended the turn while the native answer was in flight.
-			prior, err := r.replay(ctx, result.command, pa.SendNowOperation)
-			if err != nil {
-				return pa.Receipt{}, err
-			}
-			a.steeringSettlement = nil
-			if prior != nil {
-				return *prior, nil
-			}
+		if prior == nil {
+			r.clearSteeringSettlement(a)
 			return pa.Receipt{}, nil
 		}
-		t.Steering = false
-		if result.reason != "" {
-			t.SteerFallback = result.reason
+	}
+	bot, err := r.o.Repository.Bot(ctx, a.key)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	t, err := r.o.Repository.Turn(ctx, a.key, result.turnID)
+	if err != nil {
+		return pa.Receipt{}, err
+	}
+	if t.State != pa.TurnQueued || !t.Steering {
+		// A commit may have succeeded before its reply was lost.
+		prior, err := r.replay(ctx, result.command, pa.SendNowOperation)
+		if err != nil {
+			return pa.Receipt{}, err
 		}
-		if result.joinedTurnID != "" {
-			t.State, t.JoinedTurnID = pa.TurnSucceeded, result.joinedTurnID
-			t.SteerFallback = ""
+		r.clearSteeringSettlement(a)
+		if prior != nil {
+			return *prior, nil
 		}
-		receipt, err := r.mutate(ctx, bot, Mutation{Command: result.command, Turn: &t, Receipt: pa.Receipt{State: result.effect, ResourceID: t.ID},
-			Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}})
-		if err == nil {
-			a.steeringSettlement = nil
-			return receipt, nil
+		return pa.Receipt{}, nil
+	}
+	t.Steering = false
+	if result.reason != "" {
+		t.SteerFallback = result.reason
+	}
+	if result.joinedTurnID != "" {
+		t.State, t.JoinedTurnID = pa.TurnSucceeded, result.joinedTurnID
+		t.SteerFallback = ""
+	}
+	receipt, err := r.mutate(ctx, bot, Mutation{Command: result.command, Turn: &t, Receipt: pa.Receipt{State: result.effect, ResourceID: t.ID},
+		Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &t}}})
+	if err == nil {
+		r.clearSteeringSettlement(a)
+	}
+	return receipt, err
+}
+
+// A worker may give up its actor slot while the durable intent remains held.
+// The next wake or an exact Send now retry can resume storage reconciliation.
+func (r *Engine) retrySteeringLocked(ctx context.Context, a *runtimeActor) error {
+	if a.steeringSettlement == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(capacity.MaximumBotSteerSettlementMilliseconds)*time.Millisecond)
+	defer cancel()
+	var err error
+	for attempt := range capacity.MaximumBotSteerSettlementRetries {
+		if ctx.Err() != nil {
+			break
 		}
-		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
-			return receipt, err
+		if _, err = r.settleSteeringOnceLocked(ctx, a); err == nil {
+			return nil
+		}
+		if attempt+1 < capacity.MaximumBotSteerSettlementRetries {
+			a.mu.Unlock()
+			r.waitForSteeringRetry(ctx)
+			a.mu.Lock()
 		}
 	}
+	if a.steeringSettlement == nil {
+		return nil
+	}
+	return errors.Join(runtimeFailure(pa.OutcomeUnknown, "steering_settlement"), err, ctx.Err())
 }
 
 func (r *Engine) waitForSteeringRetry(ctx context.Context) {
