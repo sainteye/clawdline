@@ -518,7 +518,7 @@ func (s *ownedMCPServer) request(ctx context.Context, f frame) (any, error) {
 		}
 		if err != nil {
 			result := map[string]string{"code": string(pa.Code(err))}
-			if q.Name == "create_bot" || q.Name == "update_bot" || q.Name == "dispatch_work" || q.Name == "manage_bots" || q.Name == "message_work" || q.Name == "work_status" || q.Name == "propose_charter_edit" || q.Name == "propose_charter_workflow" || q.Name == "report_charter_conflict" || q.Name == "read_playbooks" || q.Name == "propose_playbook_edit" || q.Name == "read_charter" {
+			if q.Name == "create_bot" || q.Name == "update_bot" || q.Name == "dispatch_work" || q.Name == "manage_bots" || q.Name == "manage_project_charter" || q.Name == "message_work" || q.Name == "work_status" || q.Name == "propose_charter_edit" || q.Name == "propose_charter_workflow" || q.Name == "report_charter_conflict" || q.Name == "read_playbooks" || q.Name == "propose_playbook_edit" || q.Name == "read_charter" {
 				var failure *pa.Failure
 				if errors.As(err, &failure) {
 					result["field"] = failure.Field
@@ -581,6 +581,9 @@ func mcpToolResult(value any, failed bool) any {
 
 // callTool runs one tools/call by name.
 func (s *ownedMCPServer) callTool(ctx context.Context, name string, arguments json.RawMessage) (any, error) {
+	if name == "manage_project_charter" {
+		return s.manageProjectCharterTool(ctx, arguments)
+	}
 	if name == "propose_charter_edit" {
 		return s.charterTool(ctx, arguments)
 	}
@@ -1034,7 +1037,7 @@ func mcpCharterConflictTool() map[string]any {
 func mcpCharterTool() map[string]any {
 	return map[string]any{
 		"name":        "propose_charter_edit",
-		"description": "Ask the person to approve a new team charter for your Project. project is the Project id from read_charter or the charter request; base_version is the charter version you read (0 when it has none); new_text is the whole new Markdown charter, not a diff; summary says in one line which sentences you removed and added. Nothing changes until the person presses Apply on the charter page; a newer charter makes the proposal stale, so read again and propose again. Tell the person briefly what you proposed.",
+		"description": "Propose a full Markdown charter for this Project ID and charter base_version (0 if absent). Summarize what you removed and added. The proposal needs Apply on the charter page and goes stale after a new version.",
 		"inputSchema": map[string]any{"type": "object", "additionalProperties": false,
 			"required": []string{"project", "base_version", "new_text", "summary"},
 			"properties": map[string]any{
@@ -1069,7 +1072,7 @@ func mcpCharterWorkflowTool() map[string]any {
 		}}
 	return map[string]any{
 		"name":        "propose_charter_workflow",
-		"description": "Ask the person to approve a proposed team workflow (how one piece of work flows) for your Project. project is the Project id; base_version is the charter version you read (0 when it has none); workflow is the whole new state machine, not a diff: states with a unique id ([a-z0-9-]), a one-line title, the bot_id of a Bot of this Project (empty for any Bot), kind start, step or done, and an optional note; transitions from and to state ids, with an optional outcome label and kind normal, pass or return (a way back). Exactly one start, at least one done, every state reachable from start, nothing leaves a done state. summary says in one line what you changed. A refusal names the rule and the state or from->to transition to fix. Nothing changes until the person presses Apply on the charter page; a newer charter makes the proposal stale, so read again and propose again.",
+		"description": "Propose a complete workflow for this Project ID and charter base_version (0 if absent), with a one-line summary. Exactly one start, at least one done, every state reachable, and no transition from done. Refusals name the invalid state or transition. The proposal needs Apply on the charter page and goes stale after a new version.",
 		"inputSchema": map[string]any{"type": "object", "additionalProperties": false,
 			"required": []string{"project", "base_version", "workflow", "summary"},
 			"properties": map[string]any{
@@ -1079,7 +1082,8 @@ func mcpCharterWorkflowTool() map[string]any {
 					"properties": map[string]any{
 						"states":      map[string]any{"type": "array", "maxItems": pa.MaxCharterWorkflowStates, "items": state},
 						"transitions": map[string]any{"type": "array", "maxItems": pa.MaxCharterWorkflowTransitions, "items": transition},
-					}},
+					},
+				},
 				"summary": map[string]any{"type": "string"},
 			},
 		},

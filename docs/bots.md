@@ -129,15 +129,17 @@ charter and a Bot's own instructions or memory disagree, **the charter wins**.
   `template`), an optional reason and when. Restoring an old version saves a copy of it as the
   newest version, so nothing is lost. A save names the version it was based on: if someone else
   saved first, it is refused (`pa_stale_version`, field `charter_version`) and you reload.
-- **Asking the lead.** You can also ask the lead Bot (主助理) in words, from the charter page or
-  in its chat. The lead answers with a proposal: the whole new text and one line saying which
-  sentences it removed and added. **Nothing changes until you press Apply.** A proposal written
-  against an older version is marked stale and Apply refuses it (`pa_stale_version`, field
-  `charter_proposal_base`); dismiss it or ask again. Since API 131, any Bot can propose changes to
-  its Project's charter text, workflow or an existing
-  Playbook in a direct conversation or while answering a teammate from the same Project. The
-  request worker makes the proposal in the visible Bot's name. The machine's lead can
-  still propose charter text and workflow for another registered Project in a direct turn.
+- **Asking the lead.** In a direct chat, ask the machine's current lead to edit a registered
+  Project's charter, workflow or an existing Playbook. The lead reads and saves the requested
+  change with `manage_project_charter`, including from its personal workspace. Saves take
+  effect immediately and enter version history as edits made on the person's behalf. Each save
+  requires the current version and preserves the other parts, including Playbook assignments.
+  The live lead role and direct user turn are checked inside the save transaction.
+- **Proposals.** The charter page's request form and explicit requests for a proposal use
+  Apply and Dismiss. A proposal on an older version goes stale (`pa_stale_version`, field
+  `charter_proposal_base`). Since API 131, a Project Bot can propose edits to its own charter,
+  workflow or an existing Playbook in a direct conversation or while answering a teammate
+  from the same Project. The request worker makes the proposal in the visible Bot's name.
 - **Removing it.** 移除章程 on the charter page (API 123, `POST …/remove` with the
   `expected_version` you read) takes the charter away. It saves a `removed` version with empty
   text: the Project then reads as having no charter (version 0), its pending proposals go, a Bot
@@ -275,10 +277,9 @@ charter and a Bot's own instructions or memory disagree, **the charter wins**.
   source, and Bots read text generated from it. It lives on the charter version like the
   playbooks; text and playbook saves, a text proposal applied and the template keep it, restore
   brings back that version's, removal clears it.
-  - *Who changes it.* **Nobody edits the graph by hand, and the console shows no editor.** The
-    a Project Bot proposes a whole new workflow with `propose_charter_workflow` and the person
-    presses Apply; or the person asks a terminal Session (Claude Code, Codex) in its own
-    conversation, which runs `clawdline charter workflow set` (`clawdline guide project`). The
+  - *Who changes it.* In direct chat, the lead can save a workflow on the person's behalf.
+    A Project Bot can propose one with `propose_charter_workflow` for the person to Apply.
+    A terminal Session can use `clawdline charter workflow set` (`clawdline guide project`). The
     change request from the charter page takes `target: "workflow"`: the lead's turn then carries
     `<charter_workflow_edit_request>` with the current workflow as JSON (`null` when none) and the
     person's words quoted and escaped as data. A workflow proposal is stored beside text proposals

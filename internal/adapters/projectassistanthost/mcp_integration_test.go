@@ -15,6 +15,7 @@ import (
 	"time"
 
 	acp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
+	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -138,9 +139,18 @@ func TestHostOwnedMCPPeer(t *testing.T) {
 			work := map[string]any{"idempotency_key": "native-work", "title": "保留工作樹的驗收紀錄", "brief": "Change only a.go in its isolated worktree.", "claims": []string{"a.go"}}
 			work["project"] = "fixture-repository"
 			if leadDispatch {
+				runLeadCharterMCPPeer(request("tools/list", 2, nil), call, check, failPeer)
 				work["brief"] = "Inspect the repository. Make no changes."
 				work["claims"] = []string{}
 			} else {
+				if strings.Contains(string(request("tools/list", 2, nil)), `"name":"manage_project_charter"`) {
+					failPeer(20, "a Project Bot was offered the direct charter tool")
+				}
+				refused := call("manage_project_charter", map[string]any{"action": "save_text", "project": "fixture-repository", "base_version": 0, "text": "Unauthorized."})
+				check(refused, true)
+				if !strings.Contains(string(refused), string(pa.ScopeDenied)) {
+					failPeer(20, string(refused))
+				}
 				// Another Bot waits on a permission card; the host declines it.
 				declined := call("dispatch_work", work)
 				check(declined, true)
@@ -183,6 +193,46 @@ func TestHostOwnedMCPPeer(t *testing.T) {
 	os.Exit(0)
 }
 
+func runLeadCharterMCPPeer(list []byte, call func(string, any) []byte, check func([]byte, bool), fail func(int, string)) {
+	if !strings.Contains(string(list), `"name":"manage_project_charter"`) {
+		fail(20, "direct charter tool missing for the lead")
+	}
+	do := func(args map[string]any, want string, wantError bool) []byte {
+		args["project"] = "fixture-repository"
+		raw := call("manage_project_charter", args)
+		check(raw, wantError)
+		if !strings.Contains(string(raw), want) {
+			fail(21, string(raw))
+		}
+		return raw
+	}
+	raw := do(map[string]any{"action": "read"}, `\"version\":2`, false)
+	var envelope struct {
+		Result struct {
+			Content []struct{ Text string }
+		}
+	}
+	var snapshot app.LeadCharterResult
+	if json.Unmarshal(raw, &envelope) != nil || len(envelope.Result.Content) != 1 ||
+		json.Unmarshal([]byte(envelope.Result.Content[0].Text), &snapshot) != nil ||
+		snapshot.ProjectID != "project" || len(snapshot.Playbooks) != 1 || snapshot.Playbooks[0].Title != "Review" {
+		fail(21, string(raw))
+		return
+	}
+	do(map[string]any{"action": "read", "playbook_id": snapshot.Playbooks[0].ID}, "Read the diff.", false)
+	textSave := map[string]any{"action": "save_text", "base_version": 2, "text": "Review before merging.", "reason": "Record the review rule."}
+	do(textSave, `\"version\":3`, false)
+	do(textSave, `\"version\":3`, false)
+	workflowSave := map[string]any{"action": "save_workflow", "base_version": 2, "workflow": hostWorkflow("")}
+	do(workflowSave, string(pa.StaleVersion), true)
+	workflowSave["base_version"] = 3
+	workflowSave["workflow"] = hostWorkflow("missing-bot")
+	do(workflowSave, "workflow_state_bot:build", true)
+	workflowSave["workflow"] = hostWorkflow("")
+	do(workflowSave, `\"version\":4`, false)
+	do(map[string]any{"action": "save_playbook", "base_version": 4, "playbook_id": snapshot.Playbooks[0].ID, "title": "Review steps", "text": "Read the diff and run tests."}, `\"version\":5`, false)
+}
+
 type leadDispatchResolver struct {
 	fixtureResolver
 	personal string
@@ -191,6 +241,9 @@ type leadDispatchResolver struct {
 func (r leadDispatchResolver) Resolve(ctx context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
 	if pa.IsPersonalWorkspaceID(q.ProjectID) {
 		return pa.ProjectResolution{Scope: pa.PersonalScope(q), Directory: r.personal, Current: true, Available: true}, nil
+	}
+	if q.ProjectID != r.f.scope.ProjectID {
+		return pa.ProjectResolution{}, failure(pa.NotFound, "project")
 	}
 	return r.fixtureResolver.Resolve(ctx, q)
 }
@@ -260,6 +313,18 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 	} else {
 		b = f.create(t, "native-mcp-bot")
 	}
+	if lead {
+		member := f.create(t, "reviewer")
+		saveFixtureCharter(t, f, f.scope, 0, "Ask before deploying.")
+		_, err = f.h.store.SaveCharterPlaybook(t.Context(), featurestore.CharterPlaybookWrite{
+			MachineID: f.scope.MachineID, ProjectID: f.scope.ProjectID, ExpectedVersion: 1,
+			Playbook:       pa.CharterPlaybook{Title: "Review", Text: "Read the diff.", BotIDs: []string{member.Key.BotID}},
+			IdempotencyKey: "review", At: time.Now(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	// This peer has one prompt. Review turns are covered by the work review tests.
 	setWorkReview(t, f, b.Key, "off")
 	if _, err = f.send(t, b, "one"); err != nil {
@@ -300,6 +365,21 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 			t.Fatalf("native MCP did not finish: turns=%+v work=%+v usage=%+v", x.Turns, x.WorkLinks, f.h.Usage())
 		}
 		time.Sleep(time.Millisecond)
+	}
+	if lead {
+		current, err := f.h.store.Charter(t.Context(), f.scope.MachineID, f.scope.ProjectID)
+		workflow := hostWorkflow("")
+		if err != nil || current.Version != 5 || current.Author != pa.CharterByPerson ||
+			current.Text != "Review before merging." || !pa.SameWorkflow(current.Workflow, &workflow) ||
+			len(current.Playbooks) != 1 || current.Playbooks[0].Title != "Review steps" ||
+			current.Playbooks[0].Text != "Read the diff and run tests." || len(current.Playbooks[0].BotIDs) != 1 ||
+			current.Playbooks[0].BotIDs[0] != "reviewer" {
+			t.Fatalf("direct charter changes were not saved together: %+v, %v", current, err)
+		}
+		proposals, err := f.h.store.CharterProposals(t.Context(), f.scope.MachineID, f.scope.ProjectID)
+		if err != nil || len(proposals) != 0 {
+			t.Fatalf("direct charter changes created proposals: %+v, %v", proposals, err)
+		}
 	}
 	if f.launcher.calls.Load() != 1 {
 		t.Fatal("native work replayed", f.launcher.calls.Load())

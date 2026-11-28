@@ -66,7 +66,7 @@ func mcpPlaybookTools() []any {
 		},
 		map[string]any{
 			"name":        "propose_playbook_edit",
-			"description": "Ask the person to approve the proposed title and full Markdown text of an existing Playbook in your Project. Read it with read_playbooks and use that charter version as base_version. Tell the person where to review the proposal on the team charter page. The Playbook changes only after the person applies the proposal.",
+			"description": "Propose a title and full Markdown text for an existing Playbook. Use read_playbooks for its ID and base_version. The person applies it on the charter page.",
 			"inputSchema": map[string]any{
 				"type": "object", "additionalProperties": false,
 				"properties": map[string]any{
@@ -84,6 +84,9 @@ func mcpPlaybookTools() []any {
 
 func (s *ownedMCPServer) charterTools(ctx context.Context) []any {
 	var list []any
+	if lead, ok := s.tools.(app.LeadCharterTools); ok && lead.LeadCharterAvailable(ctx) == nil {
+		list = append(list, mcpLeadCharterTool())
+	}
 	if charter, ok := s.tools.(app.CharterTools); ok && charter.CharterProposalAvailable(ctx) == nil {
 		list = append(list, mcpCharterTool())
 		if _, ok := s.tools.(app.CharterWorkflowTools); ok {

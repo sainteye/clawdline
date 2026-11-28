@@ -1398,3 +1398,9 @@ admission by key. Review of the English and Taiwan Traditional Chinese
 persistent Bot and interrupted-turn cards found the same instruction inputs,
 source authority, and turn-review prompt. The source receipt follows the
 browser send path.
+
+The current lead can directly save the charter text, workflow or an existing
+Playbook of a registered Project when the person asks in the lead's chat.
+The owned MCP tool requires the active direct turn and checks the live lead
+role in the save transaction. The English and Taiwan Traditional Chinese
+charter card explains the immediate save and the separate proposal approval.

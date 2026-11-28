@@ -80,6 +80,62 @@ type DispatchKindTools interface {
 	DispatchKinds(context.Context) []string
 }
 
+// LeadCharterTools lets the current Lead carry out a direct request from the person.
+type LeadCharterTools interface {
+	LeadCharterAvailable(context.Context) error
+	ManageProjectCharter(context.Context, LeadCharterRequest) (LeadCharterResult, error)
+}
+
+type LeadCharterRequest struct {
+	Action      string              `json:"action"`
+	Project     string              `json:"project"`
+	BaseVersion *int64              `json:"base_version,omitempty"`
+	Text        *string             `json:"text,omitempty"`
+	Workflow    *pa.CharterWorkflow `json:"workflow,omitempty"`
+	PlaybookID  string              `json:"playbook_id,omitempty"`
+	Title       string              `json:"title,omitempty"`
+	Reason      string              `json:"reason,omitempty"`
+}
+
+func (q LeadCharterRequest) Validate() error {
+	if q.Project == "" {
+		return &pa.Failure{Code: pa.Invalid, Field: "project"}
+	}
+	if q.Action == "read" {
+		if q.BaseVersion == nil && q.Text == nil && q.Workflow == nil && q.Title == "" && q.Reason == "" {
+			return nil
+		}
+		return &pa.Failure{Code: pa.Invalid, Field: "charter_arguments"}
+	}
+	if q.BaseVersion == nil || *q.BaseVersion < 0 {
+		return &pa.Failure{Code: pa.Invalid, Field: "base_version"}
+	}
+	switch q.Action {
+	case "save_text":
+		if q.Text != nil && q.Workflow == nil && q.PlaybookID == "" && q.Title == "" {
+			return nil
+		}
+	case "save_workflow":
+		if q.Text == nil && q.Workflow != nil && q.PlaybookID == "" && q.Title == "" {
+			return nil
+		}
+	case "save_playbook":
+		if q.Text != nil && q.Workflow == nil && q.PlaybookID != "" && q.Title != "" {
+			return nil
+		}
+	}
+	return &pa.Failure{Code: pa.Invalid, Field: "charter_arguments"}
+}
+
+type LeadCharterResult struct {
+	ProjectID string               `json:"project_id"`
+	Version   int64                `json:"version"`
+	State     string               `json:"state"`
+	Text      *string              `json:"text,omitempty"`
+	Workflow  *pa.CharterWorkflow  `json:"workflow,omitempty"`
+	Playbooks []pa.CharterPlaybook `json:"playbooks,omitempty"`
+}
+
 type CharterReadTools interface {
 	ReadCharter(context.Context) (CharterRead, error)
 }

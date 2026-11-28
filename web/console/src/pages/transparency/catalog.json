@@ -5389,19 +5389,37 @@
         {
           "path": "internal/adapters/projectassistantstore/charter_bot_playbooks.go",
           "line": 1
+        },
+        {
+          "path": "internal/adapters/projectassistantacp/session_configuration.go",
+          "line": 193
+        },
+        {
+          "path": "internal/adapters/projectassistantacp/mcp_charter_lead.go",
+          "line": 11
+        },
+        {
+          "path": "internal/adapters/projectassistanthost/charter_lead.go",
+          "line": 23
+        },
+        {
+          "path": "internal/adapters/projectassistantstore/charter_lead.go",
+          "line": 45
         }
       ],
       "original": [
         "<team_charter version=\"N\">\nThis is the team charter the person wrote for this Project. Follow it. Where it conflicts with your own instructions or memory, the charter wins. 這是使用者為這個 Project 寫的團隊章程，請遵守；與你自己的指示或記憶衝突時，以章程為準。\n\n<the Project's charter text>\n\nHow one piece of work flows in this team. Follow these steps; … 一件事怎麼走：…\n- <step>（<Bot name, or any Bot>）：<outcome> → <next step>；…\n\nThe playbooks below belong to this charter and are assigned to you. …\n<playbook id=\"pb-…\" title=\"…\">…</playbook>\n</team_charter>",
         "<team_charter_update version=\"N\">…</team_charter_update>",
         "<charter_edit_request project=\"…\" version=\"N\">…</charter_edit_request>",
-        "<charter_workflow_edit_request project=\"…\" version=\"N\">…<current_workflow>…</current_workflow>…</charter_workflow_edit_request>"
+        "<charter_workflow_edit_request project=\"…\" version=\"N\">…<current_workflow>…</current_workflow>…</charter_workflow_edit_request>",
+        "When manage_project_charter is available and the user asks you to edit a Project's charter, workflow or Playbook, read and save it there on their behalf. Use the saved version in your reply. Use proposal tools when the user asks to review a proposal first."
       ],
       "locations": [
         "Fresh Bot session opening, ahead of shared memory",
         "Next prompt of a resumed session after a charter change",
         "The lead Bot's change request from a charter page",
-        "The lead Bot's workflow change request from a charter page"
+        "The lead Bot's workflow change request from a charter page",
+        "Lead Bot direct chat for a requested charter, workflow or Playbook save"
       ]
     },
     {
@@ -5794,19 +5812,20 @@
     "internal/adapters/projectassistantacp/installation_grok.go": "7a64168a0f86d4da1a96bc6ea04d6a926a01db4589624f840a4f6f748b21efa3",
     "internal/adapters/projectassistantacp/installation_isolation.go": "7501d4f47b0db00c0a2eb010708421b5fb9ec2cd6e68afbe8517d5e0a11faff7",
     "internal/adapters/projectassistantacp/login_profiles.go": "68a8f9c3054b707839c3ceb51df28df7261b7fb77e4a077f050135423bf62795",
-    "internal/adapters/projectassistantacp/mcp.go": "acc05b5b0b0f74ff9d088030b1489f937ea0358642ad1d29cd83ba86a9ad8e95",
+    "internal/adapters/projectassistantacp/mcp.go": "f0646d6eb6326132b247c75230b3a097354c69e09a8bda981d54a83e76287351",
+    "internal/adapters/projectassistantacp/mcp_charter_lead.go": "4be4e4250d5c29e78686bab4053cb7a6b7ba3e625a64a06586aa898ccd79cf5c",
     "internal/adapters/projectassistantacp/mcp_devserver_publication.go": "f9a4a033dc98823e871f5e6003a3af8ffc46ae9889191a347482795ff74ccb9c",
     "internal/adapters/projectassistantacp/mcp_devservers.go": "f80014cabe3b4e96fe936e7c6a964fca6fb9921a27f7f34b3ccd4526b39826ad",
     "internal/adapters/projectassistantacp/mcp_extensions.go": "8ad8c15815e6781cc2578b4abf4b04e361800bdd1b2415d31d7c301cc5cf6cd4",
     "internal/adapters/projectassistantacp/mcp_message_work.go": "277cfd84be5fd80f57077bc90764fe55fc96eed215145f4b145b48d5cacf394f",
-    "internal/adapters/projectassistantacp/mcp_playbooks.go": "462f140c937db5b63e2b6ad93cb37150237c71ec0820d0f1c7868724c886095c",
+    "internal/adapters/projectassistantacp/mcp_playbooks.go": "d9e9293336b548b336c4357e9e37f746242144d538b05d129f9aa6daf62a7381",
     "internal/adapters/projectassistantacp/mcp_stdio.go": "bdab87c552a4a7a0fc2ea267819a7d368d5b16300960dee802b7dddc761d9c2c",
     "internal/adapters/projectassistantacp/mcp_work_receipt.go": "89c1ae6df3cb29e74b84464dbb1df02f7b41940b24a268e5633ba222df125d02",
     "internal/adapters/projectassistantacp/model_configuration.go": "c846597ed1d80ba642caba47aaba92d66888783487a70dd3796246283d8bbbf1",
     "internal/adapters/projectassistantacp/native_history.go": "e2d008abb4d86c00b12cf8e809ffc6c6dc8432de6481c11b0ec69a09ab5c4310",
     "internal/adapters/projectassistantacp/process.go": "932e133a7b94de9e73e4f9472b4ad4526ca318c9db8bccc73bf40b883caefcc1",
     "internal/adapters/projectassistantacp/routine_schema.go": "b2f1377c4621d557f10fc0981e0f682e0f741e0f42136e7f3bd7d8582d0f6490",
-    "internal/adapters/projectassistantacp/session_configuration.go": "658a266c7e9bbad314f8d1fbc5c05867b0a8d7ad66af1b86dea1f051e4b4a6b6",
+    "internal/adapters/projectassistantacp/session_configuration.go": "4a98fe176baa8203cd1c606890da26abf086d5c2f18158bb56ab2dcc4e478861",
     "internal/adapters/projectassistantacp/tcp.go": "7e6752c2f4ae6c7ace382853ebf0ae257bf10278a909a16ae0603c548522b30a",
     "internal/adapters/projectassistantacp/tcp_darwin.go": "a2bce0740704ba649ce41fcd7198d3e956273fb0725c52cf837eebb09fb05616",
     "internal/adapters/projectassistantacp/tcp_linux.go": "9848170c19f9cae199b6bf234ba47bfdd69020b6c46beb555aa23570a0f1990b",
@@ -5815,6 +5834,7 @@
     "internal/adapters/projectassistantacp/testdata/peer.go": "b60a0e3c34f87289ae21a91f3e80e1da26b8bf9f81e09d0ddc50d03b32332c9b",
     "internal/adapters/projectassistantacp/trace.go": "a0827e649589ac829c26e64a5c55bcc6414d4549ede930c8f52222f4df10f329",
     "internal/adapters/projectassistanthost/background_tasks.go": "6525d0f7bb38bab2aea75be6436d3221eae1b7db56dd509be22310b306679281",
+    "internal/adapters/projectassistanthost/charter_lead.go": "c40a181c8ed30b11b0c2ebc072f39afb9e109e2f88c08b3209a4070c0a826fcb",
     "internal/adapters/projectassistanthost/charter_playbooks.go": "23631dd496516bfca7af0fb0be12e4e29b04b95eaa71fd7f2e4f0d9fbaa37460",
     "internal/adapters/projectassistanthost/charters.go": "66a26cc808d71cad383969e274050070fc7429a242cf41226a026fb894f157b5",
     "internal/adapters/projectassistanthost/devservers.go": "43a19faa631826795d39ad8f896e5a5250e696f9ecc8f570cbd393ac0cd9f1ab",
@@ -5825,14 +5845,15 @@
     "internal/adapters/projectassistanthost/native_context.go": "6be9e6243d6cc78563f9834d68b65baf3f3595b99e1f67b78f165e675b79bbf2",
     "internal/adapters/projectassistanthost/network.go": "29a68c55761811b7203a47de62c77283786d84ee5a5ec1e3fdd123159b08190e",
     "internal/adapters/projectassistanthost/network_assistant.go": "a0f77103768d3ff4968b662c4ecbb1a55980903e3099c01b7ca2b05493ceed62",
-    "internal/adapters/projectassistanthost/provider.go": "ef162b2baf4c2923e1890685c3da9df01c952e37ceef8e58ce2b19fa292ee3a0",
+    "internal/adapters/projectassistanthost/provider.go": "5c1021da81d7db6ea65f619e714c7a8cab8cd2a9b98b7577d955226a76ac272a",
     "internal/adapters/projectassistanthost/provider_message.go": "b0bee11362592c648cc1e611fcf135ddd0c4ca32755620f4c14c79f11ed666e6",
     "internal/adapters/projectassistanthost/source_rules.go": "35e5a77f6777e076896b0598556bcb2b6cdb8c56f4da40f128eedbc86955e292",
-    "internal/adapters/projectassistanthost/tools.go": "92e038cf3a75013d6c2e34dcf5ab33e678914d5b2a4637bfa3fb0ed2b0eea678",
+    "internal/adapters/projectassistanthost/tools.go": "8389cecf1bbaf303fa083c9963ed62623775b0e61429ffd910edf5fda4bb0c0f",
     "internal/adapters/projectassistanthost/work_completion.go": "a4b221fdbcf28ee1e8c5841129911c86e52e382528bd1a4d6aca82131acbc639",
     "internal/adapters/projectassistantstore/artifact_titles.go": "0756e386db0567c41d9bcaa7cefd0f8a352da07269d05d977db0e2b44699299c",
     "internal/adapters/projectassistantstore/background_tasks.go": "6c09e63ecdc339f5c93957c7ebe90ac7e4cd3b346a2e3d158c3b9becb7167e9e",
     "internal/adapters/projectassistantstore/charter_bot_playbooks.go": "501cdd60fd1d683c1dadea5e5501bb37367738c8b80142d5fc3757b17c2f8c4b",
+    "internal/adapters/projectassistantstore/charter_lead.go": "453be0050c320efe84636112e897aca7b52b89e92c68455b4eb512ee003c20bd",
     "internal/adapters/projectassistantstore/collaboration.go": "96895d64d1432995024f5176775c96cf66b436bce2f01421de5fd0a391dea5fa",
     "internal/adapters/projectassistantstore/decisions_withdraw.go": "396292a96ba9477e96023726a05d150960e11ae63a508cd4e56ebd21c32a90e0",
     "internal/adapters/projectassistantstore/fallback.go": "aa7f1cd40905992cce640e6ab6460e8d374785fffd95a33b7b8554f5146d80bd",
@@ -6079,7 +6100,7 @@
     "web/console/src/voice-work/runtime.ts": "a6430b11883766ff1f41eb0b78cea36a6600a6713b7466fce0ef6a386fa20fa7"
   },
   "copyChecks": {
-    "en": "baa5cd655ad3256088dd92a2eaf885efab8d4ff740331dd6c2642aebb09aaaec",
-    "zh-Hant": "250a60b8b48694f00f75bc5b0205a8a9a1bdfadfea22e5db0902251bf425d8e3"
+    "en": "2e2c3da48b37bb216198cf39e5f48a08d925d2d5a88a8b62c11801af2a06b5ec",
+    "zh-Hant": "403a55a145c04efe247e45baedc3851aba295f7e5ad8e57f578e00abad42392a"
   }
 }

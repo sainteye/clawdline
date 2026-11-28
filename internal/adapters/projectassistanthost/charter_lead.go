@@ -1,0 +1,109 @@
+package projectassistanthost
+
+import (
+	"context"
+
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+)
+
+func (w NativeWork) LeadCharterAvailable(ctx context.Context) error {
+	if w.leadCharterAvailable == nil {
+		return failure(pa.ScopeDenied, "lead_user_turn")
+	}
+	return w.leadCharterAvailable(ctx)
+}
+
+func (w NativeWork) ManageProjectCharter(ctx context.Context, q app.LeadCharterRequest) (app.LeadCharterResult, error) {
+	if w.manageProjectCharter == nil {
+		return app.LeadCharterResult{}, failure(pa.ScopeDenied, "lead_user_turn")
+	}
+	return w.manageProjectCharter(ctx, q)
+}
+
+func (s *toolScope) bindLeadCharterTools(tools *NativeWork) {
+	if !s.q.Bot.Lead || s.taskOwner.BotID != "" || !pa.DirectUserTurn(s.turn) {
+		return
+	}
+	store, fence, turnID := s.h.store, s.q.Binding.Fence, s.turnID
+	tools.leadCharterAvailable = func(ctx context.Context) error {
+		ctx, done, err := s.bound(ctx)
+		if err != nil {
+			return err
+		}
+		defer done()
+		return store.RequireLeadCharter(ctx, fence, turnID)
+	}
+	tools.manageProjectCharter = func(ctx context.Context, q app.LeadCharterRequest) (app.LeadCharterResult, error) {
+		ctx, done, err := s.bound(ctx)
+		if err != nil {
+			return app.LeadCharterResult{}, err
+		}
+		stop := context.AfterFunc(s.life.sealed, done)
+		defer func() { stop(); done() }()
+		if err := store.RequireLeadCharter(ctx, fence, turnID); err != nil {
+			return app.LeadCharterResult{}, err
+		}
+		if err := q.Validate(); err != nil {
+			return app.LeadCharterResult{}, err
+		}
+		q.Project, err = resolveLeadCharterProject(ctx, s.h.o.Projects, fence.Key.MachineID, q.Project)
+		if err != nil {
+			return app.LeadCharterResult{}, err
+		}
+		if err := s.journal(ctx, "manageProjectCharter"); err != nil {
+			return app.LeadCharterResult{}, err
+		}
+		if q.Action == "read" {
+			v, err := store.ReadLeadCharter(ctx, fence, turnID, q.Project)
+			if err != nil {
+				return app.LeadCharterResult{}, err
+			}
+			return leadCharterSnapshot(q, v)
+		}
+		v, err := store.SaveLeadCharter(ctx, fence, turnID, q, s.h.o.Clock())
+		return app.LeadCharterResult{ProjectID: q.Project, Version: v.Version, State: "saved"}, err
+	}
+}
+
+func resolveLeadCharterProject(ctx context.Context, projects app.ProjectResolver, machine, project string) (string, error) {
+	target := pa.ProjectSelection{MachineID: machine, ProjectID: project}
+	resolved, err := projects.Resolve(ctx, target)
+	if pa.Code(err) == pa.NotFound {
+		if folders, ok := projects.(app.TeamProjectResolver); ok {
+			resolved, err = folders.ResolveTeamFolder(ctx, machine, project)
+			target.ProjectID = resolved.Scope.ProjectID
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := pa.ValidateTarget(target, resolved); err != nil {
+		return "", err
+	}
+	if resolved.Scope.Kind == pa.PersonalWorkspace {
+		return "", failure(pa.ScopeDenied, "charter_project")
+	}
+	if err := pa.ValidateCharterProject(target.ProjectID); err != nil {
+		return "", err
+	}
+	return target.ProjectID, nil
+}
+
+func leadCharterSnapshot(q app.LeadCharterRequest, v pa.CharterVersion) (app.LeadCharterResult, error) {
+	result := app.LeadCharterResult{ProjectID: q.Project, Version: v.Version, State: "current"}
+	if q.PlaybookID != "" {
+		for _, p := range v.Playbooks {
+			if p.ID == q.PlaybookID {
+				result.Playbooks = []pa.CharterPlaybook{p}
+				return result, nil
+			}
+		}
+		return app.LeadCharterResult{}, failure(pa.NotFound, "charter_playbook")
+	}
+	result.Text, result.Workflow = &v.Text, v.Workflow
+	for _, p := range v.Playbooks {
+		result.Playbooks = append(result.Playbooks, pa.CharterPlaybook{ID: p.ID, Title: p.Title})
+	}
+	return result, nil
+}

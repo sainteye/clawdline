@@ -90,18 +90,20 @@ type NativeWork struct {
 
 	messageWork func(context.Context, string, string, string) (pa.WorkMessageReceipt, error)
 
-	leadBotAvailable   func(context.Context) error
-	playbookAccess     func(context.Context) error
-	readPlaybooks      func(context.Context, string) (app.PlaybookRead, error)
-	proposePlaybook    func(context.Context, app.PlaybookEdit) (pa.CharterProposal, error)
-	readCharter        func(context.Context) (app.CharterRead, error)
-	charterAvailable   func(context.Context) error
-	dispatchKinds      func(context.Context) []string
-	proposeCharter     func(context.Context, app.CharterEditProposal) (pa.CharterProposal, error)
-	proposeWorkflow    func(context.Context, app.CharterWorkflowProposal) (pa.CharterProposal, error)
-	conflictsAvailable func(context.Context) error
-	reportConflict     func(context.Context, app.CharterConflictReport) (pa.CharterConflict, error)
-	manageBots         func(context.Context, app.LeadBotRequest) (json.RawMessage, error)
+	leadBotAvailable     func(context.Context) error
+	leadCharterAvailable func(context.Context) error
+	manageProjectCharter func(context.Context, app.LeadCharterRequest) (app.LeadCharterResult, error)
+	playbookAccess       func(context.Context) error
+	readPlaybooks        func(context.Context, string) (app.PlaybookRead, error)
+	proposePlaybook      func(context.Context, app.PlaybookEdit) (pa.CharterProposal, error)
+	readCharter          func(context.Context) (app.CharterRead, error)
+	charterAvailable     func(context.Context) error
+	dispatchKinds        func(context.Context) []string
+	proposeCharter       func(context.Context, app.CharterEditProposal) (pa.CharterProposal, error)
+	proposeWorkflow      func(context.Context, app.CharterWorkflowProposal) (pa.CharterProposal, error)
+	conflictsAvailable   func(context.Context) error
+	reportConflict       func(context.Context, app.CharterConflictReport) (pa.CharterConflict, error)
+	manageBots           func(context.Context, app.LeadBotRequest) (json.RawMessage, error)
 
 	browserStatus  func(context.Context) (app.BrowserStatus, error)
 	browserCommand func(context.Context, app.BrowserCommand) (app.BrowserResult, error)

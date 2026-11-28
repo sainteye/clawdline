@@ -150,7 +150,8 @@ type CharterWrite struct {
 	At              time.Time
 	// shape, when set, makes the new version's text, playbooks and workflow
 	// from the current version inside the write's transaction.
-	shape func(tx *sql.Tx, current pa.CharterVersion) (charterBody, error)
+	shape     func(tx *sql.Tx, current pa.CharterVersion) (charterBody, error)
+	authorize func(*sql.Tx) error
 }
 
 // charterBody is what a version holds besides its metadata.
@@ -293,6 +294,11 @@ func (s *Store) insertCharter(ctx context.Context, w CharterWrite, request strin
 		return pa.CharterVersion{}, err
 	}
 	defer tx.Rollback()
+	if w.authorize != nil {
+		if err := w.authorize(tx); err != nil {
+			return pa.CharterVersion{}, err
+		}
+	}
 	var priorRequest string
 	prior, err := scanCharterVersion(tx.QueryRowContext(ctx, `SELECT `+charterVersionColumns+`,request FROM project_assistant_charter_versions WHERE machine=? AND project=? AND idem=? ORDER BY version DESC LIMIT 1`, w.MachineID, w.ProjectID, w.IdempotencyKey).Scan, &priorRequest)
 	if err == nil {
@@ -560,15 +566,19 @@ func (s *Store) SaveCharterWorkflow(ctx context.Context, w CharterWorkflowWrite)
 	}
 	request := charterDigest("workflow", string(w.Author), strconv.FormatInt(w.ExpectedVersion, 10), encoded, w.Reason)
 	write := CharterWrite{MachineID: w.MachineID, ProjectID: w.ProjectID, ExpectedVersion: w.ExpectedVersion, Reason: w.Reason, Author: w.Author, IdempotencyKey: w.IdempotencyKey, At: w.At,
-		shape: func(tx *sql.Tx, current pa.CharterVersion) (charterBody, error) {
-			if err := checkWorkflowBots(ctx, tx, w.MachineID, w.ProjectID, flow); err != nil {
-				return charterBody{}, err
-			}
-			body := bodyOf(current)
-			body.Workflow = &flow
-			return body, nil
-		}}
+		shape: charterWithWorkflow(ctx, w.MachineID, w.ProjectID, flow)}
 	return s.insertCharter(ctx, write, request, nil)
+}
+
+func charterWithWorkflow(ctx context.Context, machine, project string, workflow pa.CharterWorkflow) func(*sql.Tx, pa.CharterVersion) (charterBody, error) {
+	return func(tx *sql.Tx, current pa.CharterVersion) (charterBody, error) {
+		if err := checkWorkflowBots(ctx, tx, machine, project, workflow); err != nil {
+			return charterBody{}, err
+		}
+		body := bodyOf(current)
+		body.Workflow = &workflow
+		return body, nil
+	}
 }
 
 // checkWorkflowBots refuses a workflow naming a Bot that is not a visible
@@ -754,15 +764,7 @@ func (s *Store) ApplyCharterProposal(ctx context.Context, machine, project, id s
 	}
 	w := CharterWrite{MachineID: machine, ProjectID: project, ExpectedVersion: expected, Text: p.Text, Reason: p.Summary, Author: pa.CharterByLeadProposal, IdempotencyKey: idem, At: at}
 	if p.Kind == pa.CharterProposalWorkflow && p.Workflow != nil {
-		proposed := *p.Workflow
-		w.shape = func(tx *sql.Tx, current pa.CharterVersion) (charterBody, error) {
-			if err := checkWorkflowBots(ctx, tx, machine, project, proposed); err != nil {
-				return charterBody{}, err
-			}
-			body := bodyOf(current)
-			body.Workflow = &proposed
-			return body, nil
-		}
+		w.shape = charterWithWorkflow(ctx, machine, project, *p.Workflow)
 	}
 	if p.Kind == pa.CharterProposalPlaybook && p.Playbook != nil {
 		w.shape = func(_ *sql.Tx, current pa.CharterVersion) (charterBody, error) {
