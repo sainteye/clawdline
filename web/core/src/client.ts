@@ -84,8 +84,8 @@ export class ClawdlineClient {
   coordinator(): Promise<CoordinatorSnapshot> {
     return this.get(routes.coordinator)
   }
-  transcript(id: string, limit = 40, before?: number, revision?: string): Promise<TranscriptPage> {
-    return this.transcriptRead(`${routes.transcript}?session=${encodeURIComponent(id)}&limit=${limit}${before ? `&before=${before}` : ""}${revision ? `&revision=${encodeURIComponent(revision)}` : ""}`)
+  transcript(id: string, limit = 40, before?: number, revision?: string, signal?: AbortSignal): Promise<TranscriptPage> {
+    return this.transcriptRead(`${routes.transcript}?session=${encodeURIComponent(id)}&limit=${limit}${before ? `&before=${before}` : ""}${revision ? `&revision=${encodeURIComponent(revision)}` : ""}`, signal)
   }
 
   /**
@@ -93,20 +93,20 @@ export class ClawdlineClient {
    * `nextAfter`. The daemon refuses a cursor it cannot read from
    * (`transcript_cursor_stale`), and the newest page is then read whole.
    */
-  transcriptAfter(id: string, limit: number, after: number, revision?: string): Promise<TranscriptPage> {
-    return this.transcriptRead(`${routes.transcript}?session=${encodeURIComponent(id)}&limit=${limit}&after=${after}${revision ? `&revision=${encodeURIComponent(revision)}` : ""}`)
+  transcriptAfter(id: string, limit: number, after: number, revision?: string, signal?: AbortSignal): Promise<TranscriptPage> {
+    return this.transcriptRead(`${routes.transcript}?session=${encodeURIComponent(id)}&limit=${limit}&after=${after}${revision ? `&revision=${encodeURIComponent(revision)}` : ""}`, signal)
   }
 
-  private async transcriptRead(path: string): Promise<TranscriptPage> {
-    try { return await this.get<TranscriptPage>(path + "&view=tools-v2") }
+  private async transcriptRead(path: string, signal?: AbortSignal): Promise<TranscriptPage> {
+    try { return await this.get<TranscriptPage>(path + "&view=tools-v2", undefined, signal) }
     catch (error) {
       if (!(error instanceof RefusalError) || error.code !== "invalid_transcript_view") throw error
-      return this.get<TranscriptPage>(path + "&view=tools-v1")
+      return this.get<TranscriptPage>(path + "&view=tools-v1", undefined, signal)
     }
   }
 
-  agentTranscript(id: string, agent: string, limit = 40, before?: number): Promise<TranscriptPage> {
-    return this.get(`${sessionRoutes.agent(id, agent)}?limit=${limit}${before ? `&before=${before}` : ""}`)
+  agentTranscript(id: string, agent: string, limit = 40, before?: number, signal?: AbortSignal): Promise<TranscriptPage> {
+    return this.get(`${sessionRoutes.agent(id, agent)}?limit=${limit}${before ? `&before=${before}` : ""}`, undefined, signal)
   }
 
   strings(): Promise<Record<string, string>> {
@@ -228,8 +228,8 @@ export class ClawdlineClient {
     return this.post(routes.board, body)
   }
 
-  private get<T>(path: string, headers?: Record<string, string>): Promise<T> {
-    return this.request<T>(path, { method: "GET", headers })
+  private get<T>(path: string, headers?: Record<string, string>, signal?: AbortSignal): Promise<T> {
+    return this.request<T>(path, { method: "GET", headers, signal })
   }
 
   private post<T>(path: string, body: unknown, headers?: Record<string, string>): Promise<T> {
@@ -242,16 +242,21 @@ export class ClawdlineClient {
 
   private async request<T>(path: string, init: RequestInit): Promise<T> {
     const controller = new AbortController()
+    const abort = () => controller.abort(init.signal?.reason)
+    init.signal?.addEventListener("abort", abort, { once: true })
     const timer = setTimeout(() => controller.abort(), this.timeoutMs)
     let res: Response
     let text: string
     try {
+      if (init.signal?.aborted) abort()
+      if (controller.signal.aborted) throw controller.signal.reason ?? new Error("Request canceled")
       res = await this.doFetch(this.url(path), { ...init, signal: controller.signal })
       text = await res.text()
     } catch (cause) {
       throw new TransportError(`${init.method ?? "GET"} ${path} did not complete`, cause)
     } finally {
       clearTimeout(timer)
+      init.signal?.removeEventListener("abort", abort)
     }
 
     let parsed: unknown

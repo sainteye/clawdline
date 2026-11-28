@@ -1,5 +1,6 @@
 import { ClawdlineClient, RefusalError, nativeEventSourceTransport, pollingTransport, type StreamHandle, type StreamHandlers, type StreamTransport } from "@clawdline/core"
 import { closedForGood, shareLocalEvents } from "./local-events.js"
+import { ReadDeadlineError } from "./poll.js"
 
 /**
  * One client for the whole console.
@@ -40,6 +41,69 @@ const fleetRetryRequested = new Set<() => void>()
 export function retryFleetStream(): void {
   if (fleetStream) return
   for (const retry of fleetRetryRequested) retry()
+}
+
+const connectionReadRetries = new Set<() => void>()
+
+/** The connection light restarts the reads still waiting in visible panels. */
+export function retryConnectionReads(): void {
+  if (hidden()) return
+  for (const retry of connectionReadRetries) retry()
+}
+
+export async function readWithConnectionRetry<T>(
+  read: (signal: AbortSignal) => Promise<T>,
+  visible: () => boolean,
+  options: { signal?: AbortSignal; deadlineMs?: number } = {},
+): Promise<T> {
+  const { signal, deadlineMs } = options
+  let control = new AbortController()
+  const stop = () => control.abort(signal?.reason)
+  const retry = () => {
+    if (signal?.aborted || !visible()) return
+    const previous = control
+    control = new AbortController()
+    previous.abort()
+  }
+  if (signal?.aborted) stop()
+  signal?.addEventListener("abort", stop, { once: true })
+  connectionReadRetries.add(retry)
+  try {
+    for (;;) {
+      const attempt = control
+      const deadline = deadlineMs === undefined ? undefined :
+        setTimeout(() => attempt.abort(new ReadDeadlineError(deadlineMs)), deadlineMs)
+      try {
+        return await readUntilAborted(read, attempt.signal)
+      } catch (error) {
+        if (attempt === control) throw error
+      } finally {
+        clearTimeout(deadline)
+      }
+    }
+  } finally {
+    connectionReadRetries.delete(retry)
+    signal?.removeEventListener("abort", stop)
+  }
+}
+
+async function readUntilAborted<T>(read: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted()
+  let abort!: () => void
+  const canceled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason)
+    signal.addEventListener("abort", abort, { once: true })
+  })
+  try {
+    const answer = await Promise.race([canceled, Promise.resolve().then(() => {
+      signal.throwIfAborted()
+      return read(signal)
+    })])
+    signal.throwIfAborted()
+    return answer
+  } finally {
+    signal.removeEventListener("abort", abort)
+  }
 }
 
 /** Read the session list instead of following its stream until the returned function is called. */

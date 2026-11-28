@@ -19,7 +19,7 @@ import { transparencyURL } from "./pages/transparency/public-url.js"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import type { SessionRow } from "@clawdline/contract"
 import { ClawdlineClient } from "@clawdline/core"
-import { client, followsRelay, retryFleetStream } from "./client.js"
+import { client, followsRelay, retryConnectionReads, retryFleetStream } from "./client.js"
 import { BRAND_IMAGE, detailSessionName } from "./brand-mark.js"
 import "./session/first-run.css"
 import { connectionLightState, connectionLightWords, type ConnectionLight } from "./connection-state.js"
@@ -1604,6 +1604,7 @@ function useConnectionLight(live: boolean, onRetry: () => void): ConnectionLight
     ...connectionLightWords(state, L.strings, version),
     onRetry() {
       retryFleetStream()
+      if (relayed) retryConnectionReads()
       onRetry()
     },
   }

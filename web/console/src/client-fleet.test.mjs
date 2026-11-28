@@ -100,6 +100,90 @@ async function settle() {
   for (let i = 0; i < 5; i++) await setImmediate()
 }
 
+test("the connection light replaces only waiting reads in visible panels", async t => {
+  const { page, show } = fakePage("visible")
+  mockBrowserGlobal(t, "document", page)
+  const { readWithConnectionRetry, retryConnectionReads } = await import(`${clientModule}#reads-${++tabNumber}`)
+  const calls = []
+  let releaseOld
+  const reading = readWithConnectionRetry(signal => {
+    calls.push(signal)
+    if (calls.length === 1) return new Promise(resolve => { releaseOld = resolve })
+    return Promise.resolve("fresh")
+  }, () => true)
+  const owner = new AbortController()
+  const hidden = readWithConnectionRetry(signal => {
+    calls.push(signal)
+    return new Promise(() => {})
+  }, () => false, { signal: owner.signal })
+  void hidden.catch(() => {})
+  await settle()
+  show("hidden")
+  retryConnectionReads()
+  assert.equal(calls[0].aborted, false)
+  show("visible")
+  retryConnectionReads()
+  assert.equal(calls[0].aborted, true)
+  assert.equal(calls[1].aborted, false)
+  releaseOld("stale")
+  assert.equal(await reading, "fresh")
+  retryConnectionReads()
+  await settle()
+  assert.equal(calls.length, 3, "answered reads are no longer subscribed")
+  owner.abort()
+  await assert.rejects(hidden, { name: "AbortError" })
+  assert.equal(calls[1].aborted, true)
+})
+
+test("a schedule read's deadline aborts its request and releases the next attempt", async t => {
+  const { readWithConnectionRetry } = await import(`${clientModule}#deadline-${++tabNumber}`)
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  let firstSignal
+  const read = readWithConnectionRetry(signal => {
+    firstSignal = signal
+    return new Promise(() => {})
+  }, () => true, { deadlineMs: 20_000 })
+  const timedOut = assert.rejects(read, { code: "cloud_read_timeout" })
+  await settle()
+  t.mock.timers.tick(19_999)
+  assert.equal(firstSignal.aborted, false)
+  t.mock.timers.tick(1)
+  await timedOut
+  assert.equal(firstSignal.aborted, true)
+  assert.equal(await readWithConnectionRetry(signal => {
+    assert.equal(signal.aborted, false)
+    return Promise.resolve("inventory")
+  }, () => true, { deadlineMs: 20_000 }), "inventory")
+})
+
+test("the core transcript combines caller cancellation with its existing timeout and view fallback", async t => {
+  const { client } = await import(`${clientModule}#transcript-${++tabNumber}`)
+  const views = []
+  const signals = []
+  t.mock.method(globalThis, "fetch", (input, { signal }) => {
+    const view = new URL(input, "https://fixture.invalid").searchParams.get("view")
+    views.push(view)
+    signals.push(signal)
+    if (view === "tools-v2") return Response.json({ error: { code: "invalid_transcript_view", detail: "Fixture" } }, { status: 400 })
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
+  })
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const owner = new AbortController()
+  const canceled = assert.rejects(client.transcript("s", 200, undefined, undefined, owner.signal), { name: "TransportError" })
+  await settle()
+  assert.deepEqual(views, ["tools-v2", "tools-v1"])
+  assert.equal(signals[1].aborted, false)
+  owner.abort()
+  await canceled
+  assert.equal(signals[1].aborted, true)
+
+  const timedOut = assert.rejects(client.transcript("s", 200), { name: "TransportError" })
+  await settle()
+  t.mock.timers.tick(10_000)
+  await timedOut
+  assert.equal(signals[3].aborted, true)
+})
+
 function fleetBrowser(t, locks) {
   const traffic = []
   const handles = new Set()
