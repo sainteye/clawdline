@@ -277,6 +277,9 @@ func paRoute(r *http.Request) (paHTTPRoute, error) {
 			if r.Method == http.MethodPost && len(parts) == 3 && parts[1] == "memory" && parts[2] == "forget" {
 				return paHTTPRoute{bot: bot, action: "forget"}, nil
 			}
+			if r.Method == http.MethodPost && len(parts) == 3 && parts[1] == "memory" && parts[2] == "dream-undo" {
+				return paHTTPRoute{bot: bot, action: "dream-undo"}, nil
+			}
 			if r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "permissions" && parts[2] != "" && parts[3] == "answer" {
 				return paHTTPRoute{bot: bot, action: "answer", offer: parts[2]}, nil
 			}
@@ -430,6 +433,9 @@ func (h *projectAssistantHTTP) handle(w http.ResponseWriter, r *http.Request) (a
 	}
 	if _, err = paHTTPQuery(r); err != nil {
 		return nil, err
+	}
+	if route.action == "dream-undo" {
+		return h.undoDream(r.Context(), w, r, route, h.options.Service)
 	}
 	return h.write(w, r, route)
 }

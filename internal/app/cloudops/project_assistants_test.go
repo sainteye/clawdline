@@ -80,6 +80,7 @@ func projectAssistantOperationCases() []operationCase {
 		{"read", "POST", "/bot/read", map[string]any{"cursor": map[string]any{"key": key, "conversation_id": "chat", "reader_id": "hint", "message_seq": 2}}, nil},
 		{"observed", "POST", "/bot/observed", map[string]any{"receipt_id": "receipt", "event_seq": 2}, nil},
 		{"forget", "POST", "/bot/memory/forget", map[string]any{"project": project, "expected_revision": 1, "source_ids": []any{"source"}}, nil},
+		{"dream-undo", "POST", "/bot/memory/dream-undo", map[string]any{"dream_id": "dream-run"}, nil},
 		{"memory", "POST", "/bot/memory", map[string]any{"expected_revision": 1, "entry": map[string]any{"id": "memory", "key": key, "project": project, "text": "remember", "sources": []any{}, "revision": 1, "forgotten": false}}, nil},
 		{"visibility", "POST", "/bot/visibility", map[string]any{"hidden": true}, nil},
 		{"delete", "POST", "/bot/delete", map[string]any{}, nil},
@@ -104,7 +105,7 @@ func projectAssistantOperationCases() []operationCase {
 			c.answers = &router{body: `{"contract_version":"project-assistants.v1","ok":true}`}
 		}
 		if r.method != "GET" {
-			op := map[string]string{"handoff-card-write": "edit", "network-settings-save": "network-settings", "connector-secret": "connector-credential", "login-secret": "login-profile", "routine-save": "edit", "routine-enabled": "edit", "routine-delete": "edit", "routine-test": "edit", "routine-hook": "edit", "observed": "observe", "memory": "memory_save", "send-pictures": "send", "send-files": "send", "send-now": "send_now", "queue-edit": "queue_edit", "rule-remove": "rule_remove"}[r.word]
+			op := map[string]string{"handoff-card-write": "edit", "network-settings-save": "network-settings", "connector-secret": "connector-credential", "login-secret": "login-profile", "routine-save": "edit", "routine-enabled": "edit", "routine-delete": "edit", "routine-test": "edit", "routine-hook": "edit", "observed": "observe", "memory": "memory_save", "dream-undo": "memory_save", "send-pictures": "send", "send-files": "send", "send-now": "send_now", "queue-edit": "queue_edit", "rule-remove": "rule_remove"}[r.word]
 			if op == "" {
 				op = r.word
 			}
@@ -140,7 +141,7 @@ func projectAssistantRows(t *testing.T) []cloudvocab.Operation {
 			out = append(out, row)
 		}
 	}
-	if len(out) != 90 {
+	if len(out) != 91 {
 		t.Fatalf("Bot vocabulary has %d words", len(out))
 	}
 	return out

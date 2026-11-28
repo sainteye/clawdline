@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/planner"
 	acp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -46,6 +47,8 @@ type memoryEvalResult struct {
 	Entries     []string `json:"entries"`
 	Notes       []string `json:"notes"`
 	Prompts     int      `json:"prompts"`
+	Dreams      int      `json:"dreams_applied"`
+	Outcomes    []string `json:"dream_outcomes,omitempty"`
 }
 
 // evalMessageText is a case message: plain text, or Codync's {text, pasted},
@@ -211,7 +214,24 @@ func evalTurn(ctx context.Context, f *hostFixture, b pa.Bot, id, text string) (s
 	return "", fmt.Errorf("%s: no answer before the deadline", id)
 }
 
-func runMemoryEvalCase(t *testing.T, root string, agent pa.Agent, c memoryEvalCase, today time.Time) memoryEvalResult {
+// evalDream runs dreaming's model call the way the daemon does.
+func evalDream(ctx context.Context, agent pa.Agent, system, material, schema string) ([]byte, error) {
+	assistant := "codex"
+	if agent == pa.ClaudeCode {
+		assistant = "claude"
+	}
+	raw, err := planner.New().Dream(ctx, assistant, system, material, schema)
+	if dir := os.Getenv("CLAWDLINE_MEMORY_EVAL_PLANS"); dir != "" {
+		f, _ := os.CreateTemp(dir, "plan-*.txt")
+		if f != nil {
+			fmt.Fprintf(f, "%s\n---\n%s\n---\n%v", material, raw, err)
+			f.Close()
+		}
+	}
+	return raw, err
+}
+
+func runMemoryEvalCase(t *testing.T, root string, agent pa.Agent, c memoryEvalCase, today time.Time, dream bool) memoryEvalResult {
 	ctx := context.Background()
 	fail := func(prompts int, err error) memoryEvalResult {
 		return memoryEvalResult{ID: c.ID, Kind: c.Kind, Failures: []string{"error: " + err.Error()}, Prompts: prompts}
@@ -236,7 +256,8 @@ func runMemoryEvalCase(t *testing.T, root string, agent pa.Agent, c memoryEvalCa
 	if err != nil {
 		return fail(0, err)
 	}
-	prompts := 0
+	prompts, dreams := 0, 0
+	var outcomes []string
 	// An instruction revision makes the next turn open a fresh native
 	// session, the way Codync's newSession does between a case's sessions.
 	fresh := func(n int) error {
@@ -252,6 +273,19 @@ func runMemoryEvalCase(t *testing.T, root string, agent pa.Agent, c memoryEvalCa
 			prompts++
 			if _, err := evalTurn(ctx, f, b, fmt.Sprintf("s%d-m%d", i, j), text); err != nil {
 				return fail(prompts, err)
+			}
+		}
+		if dream {
+			// Codync dreams when a session ends; here the daily gates are
+			// skipped so every session's words are dreamed before the next.
+			prompts++
+			out, run, err := app.DreamBot(ctx, f.h.store, evalDream, key, app.DreamOptions{Now: time.Now(), ID: fmt.Sprintf("%s-%d", c.ID, i), Force: true})
+			outcomes = append(outcomes, string(out))
+			if err != nil {
+				return fail(prompts, err)
+			}
+			if run != nil {
+				dreams++
 			}
 		}
 		if err := fresh(i + 1); err != nil {
@@ -278,8 +312,10 @@ func runMemoryEvalCase(t *testing.T, root string, agent pa.Agent, c memoryEvalCa
 		}
 	}
 	r := gradeMemoryEval(c, today, reply, entries, notes)
-	r.Prompts = prompts
+	r.Prompts, r.Dreams, r.Outcomes = prompts, dreams, outcomes
 	_ = f.h.Disable(ctx)
+	// Each case installs its own adapter (~80 MB); results.json keeps the evidence.
+	_ = os.RemoveAll(state)
 	return r
 }
 
@@ -289,7 +325,9 @@ func runMemoryEvalCase(t *testing.T, root string, agent pa.Agent, c memoryEvalCa
 // runs always skip. Opt in with CLAWDLINE_MEMORY_EVAL=claude (or codex)
 // and CLAWDLINE_MEMORY_EVAL_ROOT set to a new absolute path for evidence;
 // CLAWDLINE_MEMORY_EVAL_ONLY takes comma-separated case ids or prefixes and
-// CLAWDLINE_MEMORY_EVAL_JOBS how many cases run at once (default 3). Grades
+// CLAWDLINE_MEMORY_EVAL_JOBS how many cases run at once (default 3), and
+// CLAWDLINE_MEMORY_EVAL_DREAM=1 dreams after every session (one more model
+// call each, on the agent's smallest model). Grades
 // are reported, not asserted: a baseline below 52 is still a measurement.
 func TestInstalledAgentsMemoryEval(t *testing.T) {
 	agent := pa.Agent(os.Getenv("CLAWDLINE_MEMORY_EVAL"))
@@ -326,6 +364,7 @@ func TestInstalledAgentsMemoryEval(t *testing.T) {
 		}
 		cases = picked
 	}
+	dream := os.Getenv("CLAWDLINE_MEMORY_EVAL_DREAM") == "1"
 	jobs := 3
 	if n, err := strconv.Atoi(os.Getenv("CLAWDLINE_MEMORY_EVAL_JOBS")); err == nil && n > 0 {
 		jobs = n
@@ -342,7 +381,7 @@ func TestInstalledAgentsMemoryEval(t *testing.T) {
 				defer wg.Done()
 				slots <- struct{}{}
 				defer func() { <-slots }()
-				results[i] = runMemoryEvalCase(t, root, agent, c, today)
+				results[i] = runMemoryEvalCase(t, root, agent, c, today, dream)
 			})
 		}
 	})
@@ -354,7 +393,7 @@ func TestInstalledAgentsMemoryEval(t *testing.T) {
 	type tally struct{ pass, holds, total int }
 	byKind, order := map[string]*tally{}, []string{}
 	var all tally
-	prompts := 0
+	prompts, applied := 0, 0
 	var failed []string
 	for _, r := range results {
 		k := byKind[r.Kind]
@@ -373,6 +412,7 @@ func TestInstalledAgentsMemoryEval(t *testing.T) {
 			}
 		}
 		prompts += r.Prompts
+		applied += r.Dreams
 		if !r.Pass {
 			reply := []rune(r.Reply)
 			if len(reply) > 120 {
@@ -389,5 +429,8 @@ func TestInstalledAgentsMemoryEval(t *testing.T) {
 		}
 		lines = append(lines, fmt.Sprintf("%-14s %d/%d  (answer in memory %d)", kind, k.pass, k.total, k.holds))
 	}
-	t.Logf("%s memory evaluation, %d native prompts:\n%s\n%s", agent, prompts, strings.Join(lines, "\n"), strings.Join(failed, "\n"))
+	if dream {
+		agent += " with dreaming"
+	}
+	t.Logf("%s memory evaluation, %d native prompts, %d dream runs applied:\n%s\n%s", agent, prompts, applied, strings.Join(lines, "\n"), strings.Join(failed, "\n"))
 }

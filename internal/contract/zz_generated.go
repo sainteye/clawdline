@@ -5594,6 +5594,12 @@ type ProjectAssistantDispatchedWork struct {
 	Running int64 `json:"running"`
 }
 
+// Undo one kept dream run: put back what it changed and take out what it added.
+type ProjectAssistantDreamUndoRequest struct {
+	Command ProjectAssistantCommand `json:"command"`
+	DreamID string                  `json:"dream_id"`
+}
+
 // Editable Bot settings as the editor read them, copied from the Bot.
 type ProjectAssistantEditBase struct {
 	Agent             ProjectAssistantAgent               `json:"agent,omitempty"`

@@ -19,7 +19,8 @@ Its unknown-window branch selects the latest 12 chat messages and quotes at
 most 2,000 bytes per message. Clawdline adopts only those two bounds and the
 historical-information framing, registered as `bots.carry_messages` and
 `bots.carry_quote_bytes`. It does not adopt window estimates, earlier-message
-budgets, catch-up, ledgers, history search, model summaries or background dreams.
+budgets, catch-up, ledgers, history search, model summaries or background dreams
+(daily dreaming came later, on its own: [dreaming](project-assistants-dreaming.md)).
 `host/src/chat/handoff.rs::build`, `chat/context.rs::resolve` and
 `agent/bot/{session,turn}.rs` were also reviewed: frozen memory/instructions,
 native resume and deterministic handoff remain separate responsibilities.

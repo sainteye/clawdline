@@ -743,6 +743,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   }
   configuration(key:W.ProjectAssistantBotKey,conversation:string,agent:W.ProjectAssistantAgent,model:string,signal:AbortSignal,loginProfile?:string){this.key(key);return this.request<W.ProjectAssistantConfigurationResponse>(endpoint(key,"/configuration")+query({machine_id:this.machineID,conversation_id:conversation,agent,model,...(loginProfile!==undefined?{login_profile:loginProfile}:{})}),signal,undefined,"GET",true,agent==="antigravity"?PROJECT_ASSISTANTS_GEMINI_API_LEVEL:agent==="grok"?PROJECT_ASSISTANTS_GROK_API_LEVEL:loginProfile!==undefined?PROJECT_ASSISTANTS_LOGIN_API_LEVEL:PROJECT_ASSISTANTS_MEMORY_SETTINGS_API_LEVEL)}
   forget(r: W.ProjectAssistantForgetRequest,s: AbortSignal) { return this.request<W.ProjectAssistantMemoryResponse>(endpoint(r.command.key,"/memory/forget"),s,r,"POST") }
+  undoDream(r: W.ProjectAssistantDreamUndoRequest,s: AbortSignal) { return this.request<W.ProjectAssistantMemoryResponse>(endpoint(r.command.key,"/memory/dream-undo"),s,r,"POST") }
   saveMemory(r: W.ProjectAssistantMemoryWriteRequest,s: AbortSignal) { return this.request<W.ProjectAssistantMemoryResponse>(endpoint(r.command.key,"/memory"),s,r,"POST",true,r.entry?.kind!==undefined||r.entry?.title!==undefined||r.entry?.summary!==undefined?PROJECT_ASSISTANTS_TOPIC_MEMORY_API_LEVEL:PROJECT_ASSISTANTS_API_LEVEL) }
   canRecoverSend(){ return (this.grant.apiLevel??0)>=112 }
   sendReceipt(r: W.ProjectAssistantSendRequest,s: AbortSignal) {
@@ -910,6 +911,9 @@ function assistantViewRelayRequest(key:W.ProjectAssistantBotKey, url:URL, q:Reco
   }
   return {word:"project-assistants.view",kind:"read" as const,fields:{...request},id:""}
 }
+
+// Memory writes a Bot source carries, by the path after the Bot.
+const memoryActions: Record<string, string> = { "/memory/forget": "forget", "/memory/dream-undo": "dream-undo", "/memory": "memory" }
 
 export function assistantRelayRequest(input: string, init?: RequestInit) {
   const url = new URL(input,"http://source.invalid"), method = init?.method ?? "GET"
@@ -1088,7 +1092,7 @@ export function assistantRelayRequest(input: string, init?: RequestInit) {
   }
   const action = !bot && method === "POST" ? "create" : bot && !tail && method === "PATCH" ? "edit" : method !== "POST" ? null :
     tail === "/messages" ? "send" : tail === "/upload" ? "upload" : tail === "/stop" ? "stop" : /^\/permissions\/[^/]+\/answer$/.test(tail) ? "answer" :
-    tail === "/read" ? "read" : tail === "/observed" ? "observed" : tail === "/memory/forget" ? "forget" : tail === "/memory" ? "memory" :
+    tail === "/read" ? "read" : tail === "/observed" ? "observed" : Object.hasOwn(memoryActions, tail) ? memoryActions[tail] :
     tail === "/visibility" ? "visibility" : tail === "/delete" ? "delete" : tail === "/queue-edit" ? "queue-edit" :
     tail === "/react" ? "react" : tail === "/network-settings" ? "network-settings-save" : tail === "/connector-secret" ? "connector-secret" : tail === "/connector-credential" ? "connector-credential" : tail === "/login-secret" ? "login-secret" : tail === "/login-profile" ? "login-profile" : tail === "/send-now" ? "send-now" : tail === "/rules/remove" ? "rule-remove" : null
   if (!action) throw failure("pa_invalid")

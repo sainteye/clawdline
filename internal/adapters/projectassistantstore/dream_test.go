@@ -149,14 +149,14 @@ func TestDreamUndoRestoresTheRunAndForgettingPurgesIt(t *testing.T) {
 		t.Fatalf("%s %v %+v", out, err, run)
 	}
 	before, _ := s.Current(testContext, b.Key)
-	if _, err = app.UndoDream(testContext, s, b.Key, "r1"); err != nil {
+	if _, err = app.UndoDream(testContext, s, command(b.Key, pa.MemorySaveOperation, "undo-r1"), "r1"); err != nil {
 		t.Fatal(err)
 	}
 	after, live, _, _ := s.DreamMemory(testContext, b.Key)
 	if len(live) != 1 || live[0].Text != "Lives in Taipei" || after.ForgottenThrough != before.ForgottenThrough {
 		t.Fatalf("undo must put back the old entry, without forgetting: %+v %+v", live, after)
 	}
-	if _, err = app.UndoDream(testContext, s, b.Key, "r1"); pa.Code(err) != pa.StaleVersion {
+	if _, err = app.UndoDream(testContext, s, command(b.Key, pa.MemorySaveOperation, "undo-r1"), "r1"); pa.Code(err) != pa.StaleVersion {
 		t.Fatal("a run is undone once", err)
 	}
 	runs, _ := s.DreamRuns(testContext, b.Key)

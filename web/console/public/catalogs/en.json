@@ -12460,6 +12460,9 @@
   "projectAssistants.backgroundBriefLess": "Show less",
   "projectAssistants.backgroundStopShort": "Stop",
   "projectAssistants.jumpUnseen": "{count} new",
+  "projectAssistants.memoryDreamsUndo": "Undo",
+  "projectAssistants.memoryDreamsUndoFailed": "This dream can’t be undone: memory changed after it.",
+  "projectAssistants.memoryAuthorDream": "Dreaming",
   "projectFiles.antigravityInstructions": "Antigravity instructions",
   "projectFiles.applicability": "File applicability; Session context may differ.",
   "projectFiles.sharedInstructions": "Shared instructions",
@@ -15013,5 +15016,10 @@
   "capacityRow.bots.dream_changes.full": "Later changes wait for the next dream.",
   "capacityRow.bots.dream_changes.what": "Memory changes one dream applies.",
   "capacityRow.bots.dream_runs.full": "The oldest run is dropped and can no longer be undone.",
-  "capacityRow.bots.dream_runs.what": "Dream runs a Bot keeps for its Dreams view and undo."
+  "capacityRow.bots.dream_runs.what": "Dream runs a Bot keeps for its Dreams view and undo.",
+  "transparency.card.bot-dreaming.title": "Bot dreaming",
+  "transparency.card.bot-dreaming.summary": "Once a day, each Claude Code or Codex Bot's own agent reads what you typed to that Bot since its last dream and proposes changes to the Bot's memory. Fixed rules keep only changes that quote your own words.",
+  "transparency.card.bot-dreaming.condition": "Only when you typed at least five substantive messages to the Bot since its last dream, no turn is running or queued, the chat has been quiet for five minutes, and the plan is below 75%. At most once a day per Bot.",
+  "transparency.card.bot-dreaming.how": "One turn without tools, MCP servers, rules or your configuration, on the Bot's agent: Claude Code on Haiku, Codex on its small model. It receives the Bot's memory entries and up to 40 of your messages from turns you started in the Bot's own chat, with the Bot's replies as context. Rooms, other Bots, routines, network requests and Clawdline's notices are left out.",
+  "transparency.card.bot-dreaming.effect": "Adds or updates short facts, rewrites passed dates in the past tense, and appends to topic notes, at most ten changes. It never rewrites your own entries, never writes back what you had forgotten, and refuses secrets and planted instructions. Each run is listed in the Bot's Dreams tab and can be undone."
 }

@@ -305,6 +305,14 @@ function useChatBotRequests(source:SourceClient,bot:W.ProjectAssistantBot,roster
   return {requestIO,requestReading,requestCards,requestBots,botDirectoryState}
 }
 
+/** The memory panel's dream undo, where the source can undo a dream. */
+function dreamUndo(source:SourceClient,key:W.ProjectAssistantBotKey,mutate:(run:(fence:unknown,signal:AbortSignal)=>Promise<unknown>)=>Promise<unknown>,reopen:()=>Promise<unknown>){
+  return source.undoDream?async(id:string)=>{
+    await mutate((_,signal)=>source.undoDream!({command:command(key,"memory_save"),dream_id:id},signal))
+    await reopen()
+  }:undefined
+}
+
 export function Chat({summary,source,current,accountKey,readerID,view,w,language,onBack,onBotChanged,onOpenBot,onOpenWork,onDeleted,onRead,onNewSession,newSessionCount,projectName,projectIcon,machineName,openedAt,showBack=false,backLabel,thread,editProfileRequest,roster,projectNameOf,projectIconOf,voiceShortcut,focusDecision,onDecisionFocused,focusMessage,onMessageFocused,pushed=false}:ChatProps) {
   const teamCards=source.canTeamCards?.()===true
   const deferTraceCount=source.canDeferTraceCount?.()===true
@@ -2112,7 +2120,7 @@ ${currentDraft}`:submitted)
         const layer=value.view.layers.find(layer=>layer.layer==="project")
         if(!layer)throw failure("pa_invalid")
         return layer
-      }:undefined} pendingText={memorySave.current?.entry.kind==="note"?undefined:memorySave.current?.entry.text} pendingNote={memorySave.current?.entry.kind==="note"?{entry_id:memorySave.current.entry.id,title:memorySave.current.entry.title??"",summary:memorySave.current.entry.summary??"",text:memorySave.current.entry.text,expected_revision:memorySave.current.expected_revision}:undefined} noteDraft={memoryNoteDraft} onNoteDraft={setMemoryNoteDraft} onSaveNote={source.canTopicMemory?.()?saveMemory:undefined} pendingSources={memoryForget.current?.source_ids} enabled={enabled} onSave={saveMemory} working={!!activeTurn||queuedCount>0||exchangeRunning||turns.some(turn=>["queued","accepted","running","waiting_permission"].includes(turn.state))} onForget={forgetMemory} onRefresh={memoryPanel.refresh} onClose={()=>setInfoOpen(false)} w={w}/>}</div></>,
+      }:undefined} pendingText={memorySave.current?.entry.kind==="note"?undefined:memorySave.current?.entry.text} pendingNote={memorySave.current?.entry.kind==="note"?{entry_id:memorySave.current.entry.id,title:memorySave.current.entry.title??"",summary:memorySave.current.entry.summary??"",text:memorySave.current.entry.text,expected_revision:memorySave.current.expected_revision}:undefined} noteDraft={memoryNoteDraft} onNoteDraft={setMemoryNoteDraft} onSaveNote={source.canTopicMemory?.()?saveMemory:undefined} pendingSources={memoryForget.current?.source_ids} enabled={enabled} onSave={saveMemory} working={!!activeTurn||queuedCount>0||exchangeRunning||turns.some(turn=>["queued","accepted","running","waiting_permission"].includes(turn.state))} onForget={forgetMemory} onUndoDream={dreamUndo(source,key,mutate,memoryPanel.open)} onRefresh={memoryPanel.refresh} onClose={()=>setInfoOpen(false)} w={w}/>}</div></>,
       settings:null
     }}/>}
   </section>

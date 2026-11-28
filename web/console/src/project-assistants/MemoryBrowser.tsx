@@ -39,7 +39,7 @@ function MemoryRows({ heading, entries, files = false, onOpen, w }: {
     {entries.map(entry => {
       const name = entry.title || (files ? entry.id : "")
       const timestamp = Date.parse(entry.updated_at)
-      const author = entry.author === "human" ? w.memoryAuthorHuman : entry.author === "bot" ? w.memoryAuthorBot : entry.author || w.memoryAuthorUnknown
+      const author = entry.author === "human" ? w.memoryAuthorHuman : entry.author === "bot" ? w.memoryAuthorBot : entry.author === "dream" ? w.memoryAuthorDream : entry.author || w.memoryAuthorUnknown
       return <article key={entry.id} className="pa-memory-entry">
         <button type="button" className="pa-memory-index" aria-label={w.memoryRead + ": " + (name || entry.text || entry.id)} onClick={event => onOpen(entry, event.currentTarget)}>
           {name && <strong>{name}</strong>}{entry.text && <span>{entry.text}</span>}

@@ -378,7 +378,8 @@ func dreamChanges(bot pa.Bot, revision pa.MemoryRevision, live []pa.MemoryEntry,
 // UndoDream puts back what a kept run changed and takes out what it added,
 // unless something the run touched was changed again after it: then the
 // person's or Bot's later write wins and the undo is refused.
-func UndoDream(ctx context.Context, st DreamStore, key pa.BotKey, id string) (pa.MemoryRevision, error) {
+func UndoDream(ctx context.Context, st DreamStore, cmd pa.Command, id string) (pa.MemoryRevision, error) {
+	key := cmd.Key
 	run, err := st.DreamRun(ctx, key, id)
 	if err != nil {
 		return pa.MemoryRevision{}, err
@@ -417,7 +418,16 @@ func UndoDream(ctx context.Context, st DreamStore, key pa.BotKey, id string) (pa
 		upserts = append(upserts, e)
 	}
 	return st.ApplyDream(ctx, DreamWrite{
-		Command: runtimeCommand(key, pa.MemorySaveOperation, "dream-undo-"+id, struct{ Undo string }{id}),
-		Project: bot.Project, ExpectedRevision: revision.Revision, Upserts: upserts, Removes: removes, Undo: id,
+		Command: cmd, Project: bot.Project, ExpectedRevision: revision.Revision, Upserts: upserts, Removes: removes, Undo: id,
 	})
+}
+
+// DreamHistory is the Dreams view of kept runs: what each added, the former
+// text it changed or moved into a note, and the notes it wrote.
+func DreamHistory(runs []pa.DreamRun) *pa.MemoryDreamHistory {
+	out := &pa.MemoryDreamHistory{Runs: []pa.MemoryDreamRun{}}
+	for _, r := range runs {
+		out.Runs = append(out.Runs, pa.MemoryDreamRun{ID: r.ID, At: r.At.UTC().Format(time.RFC3339), Added: r.Added, Archived: r.Changed, Notes: r.Notes, Undone: r.Undone})
+	}
+	return out
 }

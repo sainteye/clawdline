@@ -21,6 +21,8 @@ type MemoryProps={
   onSave:(text:string)=>Promise<void>;
   onSaveNote?:(note:MemoryNoteDraft)=>Promise<void>;noteDraft?:MemoryNoteDraft|null;onNoteDraft?:(draft:MemoryNoteDraft|null)=>void;pendingNote?:MemoryNoteDraft;
   onForget:(ids:string[])=>Promise<void>;
+  /** Reverses one kept dream run; absent where the source cannot. */
+  onUndoDream?:(id:string)=>Promise<void>;
   onRefresh:()=>Promise<void>;onClose:()=>void;
   readDetail:(detail:MemoryReadDetail,page?:ProjectMemoryPage)=>Promise<W.ProjectAssistantMemoryViewResponse>;
   readProjectPage?:(epoch:string,page:ProjectMemoryPage,signal:AbortSignal)=>Promise<W.ProjectAssistantMemoryLayer>
@@ -52,7 +54,7 @@ function MemoryLoading({w,onClose,embedded=false}:{w:Words;onClose:()=>void;embe
   </section>
 }
 
-function MemoryContent({value,embedded=false,working=false,pendingText,pendingSources,pendingNote,noteDraft,onNoteDraft,enabled,onSave,onSaveNote,onForget,onRefresh,onClose,readDetail,readProjectPage,w}:MemoryProps&{value:W.ProjectAssistantMemoryViewResponse}) {
+function MemoryContent({value,embedded=false,working=false,pendingText,pendingSources,pendingNote,noteDraft,onNoteDraft,enabled,onSave,onSaveNote,onForget,onUndoDream,onRefresh,onClose,readDetail,readProjectPage,w}:MemoryProps&{value:W.ProjectAssistantMemoryViewResponse}) {
   const [text,setText]=useState(pendingText??""),[selected,setSelected]=useState<string[]>(()=>(value.view.layers.find(layer=>layer.layer==="bot")?.entries??[]).filter(entry=>entry.sources.some(source=>pendingSources?.includes(source.id))).map(entry=>entry.id))
   const [busy,setBusy]=useState(false),[error,setError]=useState(pendingNote?"pa_outcome_unknown":""),[uncertain,setUncertain]=useState(!!pendingNote)
   const [localNote,setLocalNote]=useState<MemoryNoteDraft|null>(pendingNote??null)
@@ -180,7 +182,7 @@ function MemoryContent({value,embedded=false,working=false,pendingText,pendingSo
       {shown&&<span role="status">{w.memoryPage.replace("{page}",String(pageRequest.page)).replace("{total}",String(pageTotal))}</span>}
       <button className="pa-pill" type="button" aria-disabled={pageLoading||pageRequest.page>=pageTotal} onClick={()=>{if(!pageLoading&&pageRequest.page<pageTotal)changeProjectPage(pageRequest.page+1)}}>{w.memoryNextPage}</button>
     </div>}
-    {layer === "dreams" ? <MemoryDreams history={value.view.dreams} w={w}/> : pageLoading ? <p role="status">{w.memoryLoading}</p> :
+    {layer === "dreams" ? <MemoryDreams history={value.view.dreams} w={w} enabled={enabled} onUndo={onUndoDream}/> : pageLoading ? <p role="status">{w.memoryLoading}</p> :
       pagedProject&&currentProjectPage?.error ? <p role="alert">{currentProjectPage.error==="pa_context_stale"?w.memoryDetailStale:w.unavailable} ({currentProjectPage.error})
         <button type="button" onClick={()=>changeProjectPage(currentProjectPage.error==="pa_context_stale"?1:pageRequest.page)}>{w.retry}</button></p> : !shown?.available ? <p role="status">{w.memoryUnavailable}</p> : <>
       <div className="pa-memory-content-head">

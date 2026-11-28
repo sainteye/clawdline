@@ -36,12 +36,14 @@ const server=createServer(async(req,res)=>{try{
   let body=bytes
   if(url.pathname===memoryPath+'-view'&&answer.status===200){
    const entry=url.searchParams.get('entry_id')
-   // The real Host omits dreams. Supply only the read projection in the
-   // synthetic cases so that these tests cannot run a maintenance writer.
-   if(!entry&&dreamMode){
+   // The real Host has no dream runs here (no model ever runs in this
+   // test); supply the read projection, or take it away to stand for a
+   // source older than dreaming.
+   if(!entry){
     const result=JSON.parse(bytes)
-    assert.equal(result.view.dreams,undefined)
-    result.view.dreams={runs:dreamMode==='history'?dreamRuns:[]}
+    assert.deepEqual(result.view.dreams,{runs:[]})
+    if(dreamMode)result.view.dreams={runs:dreamMode==='history'?dreamRuns:[]}
+    else delete result.view.dreams
     body=Buffer.from(JSON.stringify(result))
    }
    if(entry==='shared-note'&&heldDetail){

@@ -2054,6 +2054,24 @@
         "receipt"
       ]
     },
+    "ProjectAssistantDreamUndoRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Undo one kept dream run: put back what it changed and take out what it added.",
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/ProjectAssistantCommand"
+        },
+        "dream_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "command",
+        "dream_id"
+      ]
+    },
     "ProjectAssistantForgetRequest": {
       "type": "object",
       "additionalProperties": false,
