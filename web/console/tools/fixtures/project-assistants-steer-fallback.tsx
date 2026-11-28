@@ -13,23 +13,38 @@ import "../../src/project-assistants/styles.css"
 
 const q=new URL(location.href).searchParams,language=q.get("lang")??"en",w=words(language)
 const source=fixtureSource("steer-fallback"),bot=source.bots[0],signal=new AbortController().signal
-delete bot.reply_input
+const queueMode=q.get("replyInput")==="queue"
+if(queueMode)bot.reply_input="queue"
+else delete bot.reply_input
 source.canReplyInput=()=>true
 source.canSendNow=()=>true
 source.canUnqueue=()=>true
-source.sendNow=async()=>{throw Error("not used")}
+const presses:string[]=[]
+source.sendNow=async request=>{
+  presses.push(request.turn_id)
+  throw {contract_version:contractVersion,error:{code:"pa_unsupported",field:"steering",retry_after_seconds:0}}
+}
 const initial=await source.view!({key:bot.key,conversation_id:bot.conversation_id,mode:"snapshot",source_epoch:"",cursor:"",after_seq:0,page_size:100},signal)
 const fence=initial.head.current_fence
 const turn=(id:string,state:W.ProjectAssistantTurnState,steer_fallback?:string)=>source.push({kind:"turn_updated",id:crypto.randomUUID(),seq:0,at:new Date().toISOString(),fence,version:contractVersion,
   turn:{id,fence,message_id:"person-"+id,state,started_at:state==="running"?new Date().toISOString():undefined,idempotency_key:"fixture-"+id,memory_revision:1,instructions:bot.instructions,...(steer_fallback?{steer_fallback}:{})} as W.ProjectAssistantTurn})
 const say=(id:string,text:string)=>source.scriptMessage(bot,"person-"+id,"user",text,id)
 say("t1",language==="en"?"Start the synthetic running reply":"開始一段合成的回覆");turn("t1","running")
-say("t2",language==="en"?"Waiting for the permission answer":"等權限確認的這則");turn("t2","queued","permission_pending")
-say("t3",language==="en"?"This one carries a picture":"這則帶了圖片");turn("t3","queued","images_unsupported")
-say("t4",language==="en"?"Queued before the upgrade":"升級前已排隊的訊息");turn("t4","queued")
+if(queueMode){
+  say("t2",language==="en"?"Follow-up waiting in the queue":"這則後續訊息正在排隊");turn("t2","queued")
+}else{
+  say("t2",language==="en"?"Waiting for the permission answer":"等權限確認的這則");turn("t2","queued","permission_pending")
+  say("t3",language==="en"?"This one carries a picture":"這則帶了圖片");turn("t3","queued","images_unsupported")
+  say("t4",language==="en"?"Queued before the upgrade":"升級前已排隊的訊息");turn("t4","queued")
+}
 const summary=(await source.list({machine_id:bot.key.machine_id,cursor:"",query:"",page_size:100},signal)).items[0]
 const saves:W.ProjectAssistantEditSettings[]=[]
-Object.assign(window,{steerFixture:{saves}})
+const nextReply=()=>{
+  turn("t1","succeeded")
+  say("next",language==="en"?"A new reply is running":"新的一輪回覆正在進行")
+  turn("next","running")
+}
+Object.assign(window,{steerFixture:{saves,presses,nextReply}})
 const root=createRoot(document.querySelector("#app")!)
 if(q.get("view")==="settings")root.render(<div className="project-assistants" style={{minHeight:"100dvh",background:"var(--pa-bg)",padding:"env(safe-area-inset-top) 0 env(safe-area-inset-bottom)"}}>
   <FallbackSourceScope source={source}><BotSettings bot={bot} w={w} enabled onSave={async settings=>{saves.push(settings)}} onClose={()=>{}}/></FallbackSourceScope></div>)

@@ -305,6 +305,8 @@ test("send now appears for a default steering Bot's queued message without a fal
   assert.equal(next.steer_fallback,undefined)
   const supported={canSendNow:()=>true}
   assert.equal(queuedSendNow(supported,next,active),true)
+  assert.equal(queuedSendNow(supported,next,active,active.id),false)
+  assert.equal(queuedSendNow(supported,next,{...active,id:"new-reply"},active.id),true)
   assert.equal(queuedSendNow(supported,{...next,steer_fallback:"agent_unsupported"},active),true)
   assert.equal(queuedSendNow(supported,next,{...active,state:"waiting_permission"}),false)
   assert.equal(queuedSendNow(supported,next,undefined),false)

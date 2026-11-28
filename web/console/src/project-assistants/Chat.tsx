@@ -457,7 +457,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const scroll=useRef<HTMLDivElement>(null),alive=useRef(true),currentData=useRef(data),lastSeq=useRef(0),epoch=useRef("")
   const stopping=useRef(false),callViewFrontier=useRef(0)
   const [stopStatus,setStopStatus]=useState<{turn:string;state:"sending"|"acknowledged"|"unknown"}|null>(null)
-  const [queueAction,setQueueAction]=useState<{id:string;operation:"send_now"|"stop"}|null>(null)
+  const [queueAction,setQueueAction]=useState<{id:string;operation:"send_now"|"stop"}|null>(null),[steeringRefusedTurn,setSteeringRefusedTurn]=useState("")
   const queueInFlight=useRef(false)
   const [queueEditor,setQueueEditor]=useState<{turnID:string;editID:string;text:string}|null>(null)
   const queueEditorInput=useRef<HTMLTextAreaElement>(null)
@@ -1315,8 +1315,8 @@ ${currentDraft}`:submitted)
       const result=await mutate((d,s)=>request.call(source,{command:command(key,operation),fence:fence(d),turn_id:turnID},s))
       if(valid()){setReceipt(result.receipt);await refresh()}
     }catch(e){
-      fail(e)
-      if(operation==="send_now"&&steeringRefused(e)&&valid())void refresh(true)
+      if(operation==="send_now"&&steeringRefused(e)&&valid())setSteeringRefusedTurn(activeTurn?.id??"")
+      else fail(e)
     }
     finally{
       queueInFlight.current=false
@@ -2025,7 +2025,7 @@ ${currentDraft}`:submitted)
             onClick={()=>hold?setQueueEditor({turnID:queuedTurn.id,editID:hold,text:message.text}):void editQueued("begin",queuedTurn.id,"",message.text)}>
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>
           </button>}
-          {queuedTurn&&(source.canReplyInput?.()||!message.files?.length&&!message.attachments?.length)&&queuedSendNow(source,queuedTurn,activeTurn)&&
+          {queuedTurn&&(source.canReplyInput?.()||!message.files?.length&&!message.attachments?.length)&&queuedSendNow(source,queuedTurn,activeTurn,steeringRefusedTurn)&&
             <button type="button" className="pa-queued-action pa-queued-send" aria-label={w.sendNow} title={w.sendNow}
               disabled={!enabled||busy||queueEditBusy||!!hold} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"send_now")}>
               {pending==="send_now"?<span className="pa-send-spinner" aria-hidden="true"/>:"↳"}

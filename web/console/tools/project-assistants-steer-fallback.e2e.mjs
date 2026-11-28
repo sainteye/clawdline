@@ -41,6 +41,7 @@ async function open(query,mobile){
 const close=()=>send("Target.closeTarget",{targetId:tab})
 const shot=async name=>{const {data}=await send("Page.captureScreenshot",{format:"png"},session);await writeFile(path.join(artifacts,name+".png"),Buffer.from(data,"base64"))}
 const results=[]
+const manualResults=[]
 try{
   for(const [mobile,language] of [[false,"en"],[true,"zh-Hant"]]){
     const tag=mobile?"390px":"desktop",words=language==="en"
@@ -65,7 +66,33 @@ try{
     await close()
     results.push({tag,language,rows})
     console.log(`PASS ${tag} ${language}: switch on by default; Send now on all ${rows.filter(r=>r.sendNow).length} queued messages, including one without a fallback reason`)
+
+    await open(`replyInput=queue&lang=${language}`,mobile)
+    const button=`document.querySelector('.pa-queued button[aria-label="${words.send}"]')`
+    await waitFor(button+" && !"+button+".disabled")
+    await evaluate(button+".click()")
+    await waitFor("window.steerFixture.presses.length===1")
+    await waitFor("!"+button+" || !"+button+".disabled")
+    await evaluate("document.querySelector('.pa-queued').scrollIntoView({block:'center'})")
+    await shot(tag+"-manual-send-refused")
+    const visible=Boolean(await evaluate("!!"+button))
+    if(visible){
+      await evaluate(button+".click()")
+      await waitFor("window.steerFixture.presses.length===2")
+    }
+    const presses=await evaluate("window.steerFixture.presses")
+    console.log(JSON.stringify({tag,language,replyInput:"queue",buttonStillVisible:visible,presses}))
+    if(!visible){
+      await evaluate("window.steerFixture.nextReply()")
+      await waitFor(button+" && !"+button+".disabled")
+    }
+    manualResults.push({tag,visible,presses})
+    await close()
   }
   await writeFile(path.join(artifacts,"steer-fallback-results.json"),JSON.stringify(results,null,2))
+  for(const {tag,visible,presses} of manualResults){
+    assert.equal(visible,false,tag+" should hide Send now for the refused reply")
+    assert.deepEqual(presses,["t2"],tag+" should send the queued message only once")
+  }
 }catch(error){console.error("FAIL",error);process.exitCode=1}
 finally{ws.close();const exited=new Promise(resolve=>chrome.once("exit",resolve));chrome.kill();await exited;server.close();await rm(profile,{recursive:true,force:true,maxRetries:5})}
