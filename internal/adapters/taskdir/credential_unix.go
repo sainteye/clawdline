@@ -3,6 +3,7 @@
 package taskdir
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -53,4 +54,10 @@ func openProtectedTaskFile(dir, name string, create bool) (*os.File, error) {
 		return nil, ErrCredentialUnavailable
 	}
 	return f, nil
+}
+
+// substitutedCredential is O_NOFOLLOW refusing a symbolic link put in place
+// of the credential or its directory, which no later read can undo.
+func substitutedCredential(err error) bool {
+	return errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EMLINK) || errors.Is(err, unix.ENOTDIR)
 }

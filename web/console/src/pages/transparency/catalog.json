@@ -5861,7 +5861,7 @@
     "internal/adapters/squadfiles/launch.go": "8f3e51f35df23fc2c34537eab07a58857f81eaac0cf1c3236c6c2d9253ac4e6a",
     "internal/adapters/store/codegraph_guidance.go": "ca2ad2408f73d9e34d857af6f7bf8607ae197395cdaac5729a04ba030a41ea00",
     "internal/adapters/store/workflow.go": "beff07175a0f854e298c7434185f4c5435e0c4e020cbd9251a9e72116d4f89fb",
-    "internal/adapters/taskdir/broker.go": "9c46178d70bca91ef8bd896745815000f9301bf82dcc28ddf0c6a6ccd2a9141a",
+    "internal/adapters/taskdir/broker.go": "233e4137657ece70b1eb6e67987155644825cf249a60567c12ce61e40ab39943",
     "internal/adapters/transcript/antigravity_context.go": "10ac3182e3edbbdcaff82f905c93153c554210e11b17fcd8b422f656514baf2c",
     "internal/adapters/workflowlaunch/launch.go": "3694089b2210d956929729c6670e23128788100c9a8c9037ce7e8c7061816ef6",
     "internal/app/botdevserver/approval.go": "4073788d665fe31fadb794cf2bd99d2d391933e9b441d3a6fad6f628df8d91a7",

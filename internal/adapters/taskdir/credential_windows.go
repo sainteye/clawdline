@@ -1,6 +1,7 @@
 package taskdir
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -92,4 +93,10 @@ func privateCredentialHandle(handle windows.Handle, user *windows.SID) bool {
 	var ace *windows.ACCESS_ALLOWED_ACE
 	return windows.GetAce(acl, 0, &ace) == nil && ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE &&
 		ace.Header.AceFlags == 0 && (*windows.SID)(unsafe.Pointer(&ace.SidStart)).Equals(user)
+}
+
+// substitutedCredential is a reparse point met where the credential belongs.
+// Other failures are left to the next read; none of them authenticates.
+func substitutedCredential(err error) bool {
+	return errors.Is(err, windows.STATUS_REPARSE_POINT_ENCOUNTERED) || errors.Is(err, windows.STATUS_STOPPED_ON_SYMLINK)
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 )
 
 // A child whose first screen is a dialog is left for a person to answer.
@@ -91,7 +92,12 @@ func (b *Broker) tendDialog(ctx context.Context, rd reading, r Record, p *Pulse)
 	if err != nil || !current.leftAtDialog() || current.ChildTerminalID != r.ChildTerminalID {
 		return false
 	}
-	if !strings.HasPrefix(hash, localCredentialPrefix) || b.checkLocalCredential(r.ID, hash) != nil {
+	if !strings.HasPrefix(hash, localCredentialPrefix) {
+		return b.endDialog(ctx, current, dialogLostVerdict, true, p)
+	}
+	if err := b.checkLocalCredential(r.ID, hash); errors.Is(err, taskdir.ErrCredentialUnreadable) {
+		return false // The next beat reads it again.
+	} else if err != nil {
 		return b.endDialog(ctx, current, dialogLostVerdict, true, p)
 	}
 	claimed := false

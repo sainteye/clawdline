@@ -486,6 +486,22 @@ func (b *Broker) checkLocalCredential(id, hash string) error {
 	return err
 }
 
+// credentialRefusal answers a credential check: gone or substituted is
+// final, a read that failed is asked again.
+func credentialRefusal(err error) Refusal {
+	if errors.Is(err, taskdir.ErrCredentialUnreadable) {
+		return credentialUnreadable()
+	}
+	return credentialUnavailable()
+}
+
+// credentialUnreadable is retryable: nothing is settled and the child or
+// the next beat asks again.
+func credentialUnreadable() Refusal {
+	return refuse(http.StatusServiceUnavailable, "task_credential_unreadable",
+		"The local task credential could not be read just now. Nothing was recorded; run the same command again.")
+}
+
 func credentialUnavailable() Refusal {
 	return refuse(http.StatusForbidden, "task_credential_unavailable",
 		"The local task credential is unavailable. Check the original task directory on the dispatching machine. If the credential is missing, changed, or revoked, dispatch a new task.")
@@ -1021,7 +1037,7 @@ func (b *Broker) Authenticate(ctx context.Context, id, secret string) (Record, s
 		return Record{}, "", badSecret()
 	}
 	if err := b.checkLocalCredential(id, hash); err != nil {
-		return Record{}, "", credentialUnavailable()
+		return Record{}, "", credentialRefusal(err)
 	}
 	return r, hash, nil
 }

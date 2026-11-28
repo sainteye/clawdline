@@ -273,7 +273,7 @@ func (b *Broker) checkLandingCredential(id, hash string, req LandingRequest) err
 			"Use this task's secret or the orchestrator token.")
 	}
 	if err := b.checkLocalCredential(id, hash); err != nil {
-		return credentialUnavailable()
+		return credentialRefusal(err)
 	}
 	return nil
 }

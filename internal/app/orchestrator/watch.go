@@ -254,10 +254,14 @@ func (b *Broker) collectNote(ctx context.Context, r *Record) noteOutcome {
 		return noteNone
 	}
 	reason := ""
+	credential := b.checkLocalCredential(r.ID, hash)
 	switch {
 	case !SecretMatches(hash, note.Secret):
 		reason = "bad_secret"
-	case b.checkLocalCredential(r.ID, hash) != nil:
+	case errors.Is(credential, taskdir.ErrCredentialUnreadable):
+		// Not settled: the same note is read again on a later pass.
+		return noteNone
+	case credential != nil:
 		reason = "task_credential_unavailable"
 	case trimmed == "":
 		reason = "empty"
@@ -313,7 +317,7 @@ func (b *Broker) collectAccepted(ctx context.Context, r *Record) {
 	}
 	now, err := b.Accept(ctx, r.ID, receipt.Secret)
 	if err != nil {
-		if ref, ok := err.(Refusal); ok && ref.Code != "orchestrator_store_unavailable" {
+		if ref, ok := err.(Refusal); ok && ref.Code != "orchestrator_store_unavailable" && ref.Code != "task_credential_unreadable" {
 			b.observed.settleAccepted(r.ID, receipt.Secret)
 		}
 		return

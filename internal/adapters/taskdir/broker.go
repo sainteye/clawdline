@@ -95,6 +95,21 @@ var ErrResultExists = errors.New("result.json already exists")
 // ErrCredentialUnavailable covers missing, revoked, mismatched and unsafe credentials.
 var ErrCredentialUnavailable = errors.New("task_credential_unavailable")
 
+// ErrCredentialUnreadable is an open or read that failed without saying
+// anything about the credential itself — a descriptor limit, a permission
+// changed for a moment. It never authenticates; callers ask again later
+// instead of refusing the task's receipts for good.
+var ErrCredentialUnreadable = errors.New("task_credential_unreadable")
+
+// credentialOpenError separates a credential that is gone or was substituted
+// from a read that may succeed next time.
+func credentialOpenError(err error) error {
+	if errors.Is(err, ErrCredentialUnavailable) || errors.Is(err, fs.ErrNotExist) || substitutedCredential(err) {
+		return ErrCredentialUnavailable
+	}
+	return ErrCredentialUnreadable
+}
+
 const credentialName = "credential"
 
 // Brief is what goes into task.json. The field names are the protocol: a child
@@ -270,12 +285,15 @@ func ReadCredential(dir, id, digest string) (string, error) {
 	}
 	f, err := openProtectedTaskFile(dir, credentialName, false)
 	if err != nil {
-		return "", ErrCredentialUnavailable
+		return "", credentialOpenError(err)
 	}
 	defer f.Close()
 	prefix := id + "\n"
 	body, err := io.ReadAll(io.LimitReader(f, int64(len(prefix)+sha256.Size*2+1)))
-	if err != nil || !bytes.HasPrefix(body, []byte(prefix)) {
+	if err != nil {
+		return "", ErrCredentialUnreadable
+	}
+	if !bytes.HasPrefix(body, []byte(prefix)) {
 		return "", ErrCredentialUnavailable
 	}
 	secret := body[len(prefix):]

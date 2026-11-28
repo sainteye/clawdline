@@ -1149,6 +1149,7 @@
   "http.d337abd5c446844a": "This item holds as many root landings as it keeps; nothing was evicted.",
   "http.d34818bec3387909": "Detached tasks are dispatched with POST.",
   "http.d37e78033e01796c": "This machine already has 16 callbacks running; retry when one ends.",
+  "http.d3890d86b62d62e7": "The local task credential could not be read just now. Nothing was recorded; run the same command again.",
   "http.d3dd5f78e3f17720": "That audio was not base64.",
   "http.d3e7749785967ce0": "also_work_ids must be a list of lowercase UUIDs naming work items, or left out",
   "http.d49ad44618ae3ab5": "Only a verified management Session may request automatic candidates.",
