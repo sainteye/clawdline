@@ -272,6 +272,12 @@ nobody's approval, the reason is required, and it is shown on the card with the 
 so the person can see what was dropped and why. Every entry is shown as **reported by** that Bot at
 that time.
 
+A same-Project Bot in the card's chain can mark an existing open step done with its own
+evidence. In a peer request, both requester and recipient must be in the chain. The private
+request worker records the visible recipient as the reporter, with its own retry namespace.
+The card keeps its holder. Reopening an entry, marking it not needed, or replacing its evidence
+requires the holder's or person's authority.
+
 One entry has evidence that already exists, and the card reuses it instead of asking for a report:
 on a card that has a `main` entry, when an attached task's work link says the Broker recorded its landing (`landing` is `landed` or
 `incorporated`, `WorkLink.Landing` in `types.go`), the card shows that task's `landing_commit` and
@@ -398,9 +404,9 @@ being handed over.
 
 A Bot answering another Bot's request cannot call `message_bot`
 (`CheckCollaborationRequest`, `collaboration.go`). It can dispatch child work within its own
-Project using the existing work policy. Card tools still apply their own card-level authority
-checks. A thread worker's delegated dispatch does not confer authority to write to cards as the
-main-chat Bot.
+Project using the existing work policy. Card tools apply their own authority checks.
+A verified same-Project request worker can report completed checklist steps for its visible
+Bot when both Bots are in the card's chain.
 
 **The handoff notice can start work (decided 2026-11-24).** The host notice that wakes the new
 holder is a turn of origin `bot_request_handoff` that carries the card id and the handoff event's
@@ -425,7 +431,8 @@ usual hop and follow-up bounds (`MaxCollaborationHops`, `bots.follow_up_chain`) 
 | Hand off within the chain | yes | visible Bot in the same Project | visible Bot in the same Project | no | no |
 | Hand off to a Bot outside the chain | yes | visible Bot in the same Project | visible Bot in the same Project | no | no |
 | Record a verdict | no | no | only as `reviewer` | no | no |
-| Mark a checklist entry | yes | no | yes | no | no |
+| Mark an existing open checklist entry done | yes | same Project, in chain | yes | same Project, in chain | no |
+| Change an existing checklist report or mark not needed | yes | no | yes | no | no |
 | Set `waiting` | — | — | yes, with an `ask_person` id; cleared on the answer | — | — |
 | Split / merge | yes | yes | yes | no | no |
 | Mark done | yes | no | yes, checklist complete | no | no |

@@ -207,6 +207,11 @@ type Card struct {
 type Actor struct {
 	Person bool   `json:"person,omitempty"`
 	Bot    string `json:"bot,omitempty"`
+
+	// The Host supplies checklist authority from its own turn and exchange.
+	ChecklistProject   string `json:"-"`
+	ChecklistRequester string `json:"-"`
+	ChecklistOnly      bool   `json:"-"`
 }
 
 func (a Actor) Name() string {
@@ -245,6 +250,9 @@ const (
 func Authorize(c Card, a Actor, act Action) error {
 	if !a.valid() {
 		return refuse(CodeForbidden, "actor")
+	}
+	if a.ChecklistOnly {
+		return refuse(CodeForbidden, string(act))
 	}
 	if a.Person {
 		switch act {
@@ -500,7 +508,7 @@ func (c *Card) Check(a Actor, marks []Mark, now time.Time) (bool, error) {
 		if m.State == "" {
 			continue
 		}
-		if err := Authorize(next, a, ActMark); err != nil {
+		if err := Authorize(next, a, ActMark); err != nil && !next.canCompleteChecklistEntry(a, m, idx, len(c.Checklist)) {
 			return false, err
 		}
 		switch m.State {
@@ -531,6 +539,18 @@ func (c *Card) Check(a Actor, marks []Mark, now time.Time) (bool, error) {
 		*c = next
 	}
 	return changed, nil
+}
+
+// A participant can report completion of an existing step and repeat its
+// own report. Overriding a settled entry still requires holder authority.
+func (c Card) canCompleteChecklistEntry(a Actor, m Mark, index, existing int) bool {
+	if !a.valid() || a.Person || a.ChecklistProject == "" || c.ProjectID != a.ChecklistProject ||
+		!c.InChain(a.Bot) || (a.ChecklistRequester != "" && !c.InChain(a.ChecklistRequester)) ||
+		m.State != EntryDone || index < 0 || index >= existing {
+		return false
+	}
+	entry := c.Checklist[index]
+	return entry.State == EntryOpen || (entry.State == EntryDone && entry.ReportedBy == a.Name() && entry.Note == m.Note)
 }
 
 // CheckEvents applies marks as Check does and answers the card's events for

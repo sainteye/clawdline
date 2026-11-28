@@ -273,3 +273,26 @@ func TestALargeCardIsNotRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestChecklistParticipantCompletesAnExistingEntryInItsProject(t *testing.T) {
+	c := newCard(t, CreateInput{Title: "Review", Checklist: []string{"Review"}})
+	c.JoinChain("reviewer")
+	mark := []Mark{{Label: "Review", State: EntryDone, Note: "Evidence."}}
+	for _, a := range []Actor{
+		{Bot: "reviewer", ChecklistProject: "foreign"},
+		{Bot: "stranger", ChecklistProject: c.ProjectID},
+		{Bot: "reviewer", ChecklistProject: c.ProjectID, ChecklistRequester: "stranger", ChecklistOnly: true},
+		{Bot: c.Baton.Bot, ChecklistProject: c.ProjectID, ChecklistRequester: "stranger", ChecklistOnly: true},
+	} {
+		if changed, err := c.Check(a, mark, t0); changed || CodeOf(err) != CodeForbidden {
+			t.Fatalf("out-of-scope report from %+v: changed %v, %v", a, changed, err)
+		}
+	}
+	a := Actor{Bot: "reviewer", ChecklistProject: c.ProjectID}
+	if changed, err := c.Check(a, mark, t0); !changed || err != nil || c.Checklist[0].ReportedBy != a.Name() {
+		t.Fatalf("project participant completion: %+v, %v", c.Checklist[0], err)
+	}
+	if changed, err := c.Check(a, mark, t0.Add(time.Second)); changed || err != nil || c.Checklist[0].ReportedAt != t0 {
+		t.Fatalf("exact repeated report changed attribution: %+v, %v", c.Checklist[0], err)
+	}
+}

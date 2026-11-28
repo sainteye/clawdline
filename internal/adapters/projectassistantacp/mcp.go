@@ -1092,8 +1092,16 @@ func mcpCharterWorkflowTool() map[string]any {
 
 func mcpLeadBotTool() map[string]any {
 	return map[string]any{
-		"name":        "manage_bots",
-		"description": "Operate Bots across all Projects and personal workspaces on this computer as requested by the user. GET with path empty lists Bots; GET /BOT_ID reads one, including its version and Project. Rename with PATCH /BOT_ID, body {\"settings\":{\"expected_version\":VERSION,\"name\":\"New name\"}}. PATCH also accepts instructions, appearance, agent, notify, runtime_settings, permission_policy, mode, fallbacks and roster settings from the console. Create with POST and an empty path, using body.settings (name, agent, appearance, instructions, permission_policy, role_snapshot_ref), and optionally body.folder for an exact registered folder name or absolute path. POST /BOT_ID/visibility with {\"hidden\":true} hides it; POST /BOT_ID/delete removes it only if the user explicitly asked. Use /BOT_ID/routines for schedules, /BOT_ID/stop for stopping work, and message_bot to delegate to a Bot. Write calls require a stable idempotency_key; the Host sets the command identity.",
+		"name": "manage_bots",
+		"description": "Manage this computer's Bots for the user. GET with path empty lists Bots. GET /BOT_ID returns bot and conversation. " +
+			"PATCH /BOT_ID with settings.expected_version edits settings (name, instructions, appearance, agent, notify, runtime, permissions or roster). " +
+			"For a fresh model session in the same chat, PATCH {settings:{expected_version,roster:{fresh_context:true}}}. " +
+			"To compact an idle Bot, POST /BOT_ID/messages with {compact:true,fence:{key,project,conversation_id,binding_id,generation}} from its GET. " +
+			"GET /BOT_ID/memory-view lists memory. POST /BOT_ID/memory with {expected_revision,entry:{id,text,kind?,title?,summary?}} adds or replaces an entry. " +
+			"POST /BOT_ID/memory/forget with {expected_revision,source_ids} forgets the selected sources. Read the revision first. " +
+			"GET /BOT_ID/routines returns schedules and fence. POST there with {fence,id,expected_revision,name,instruction,triggers,enabled,timeout_seconds}; use id empty and revision 0 to create. Daily schedules use {type:'cron',expression,timeZone}. " +
+			"POST with path empty creates from settings and optional folder. Other paths include /BOT_ID/visibility, /delete and /stop. " +
+			"Every write needs a stable idempotency_key. For Bot messages use message_bot.",
 		"inputSchema": map[string]any{"type": "object", "additionalProperties": false,
 			"required": []string{"method", "path"},
 			"properties": map[string]any{
@@ -1158,7 +1166,7 @@ func mcpBotRequestTools() []any {
 			map[string]any{"idempotency_key": text(), "title": text(), "description": map[string]any{"type": "string"}, "kind": text(), "checklist": map[string]any{"type": "array", "items": text()}}, "idempotency_key", "title"),
 		tool("bot_request_handoff", "The holder, creating Bot or authority Bot can hand the card to a visible Bot in the same Project. The handoff adds the recipient to the card and wakes it once. Give a role (maker, reviewer, integrator) and a handoff note. The notice turn can dispatch work or message Bots for this card only.",
 			map[string]any{"idempotency_key": text(), "card_id": cardID, "expected_version": version, "to_bot": text(), "role": map[string]any{"type": "string", "enum": []string{br.RoleMaker, br.RoleReviewer, br.RoleIntegrator}}, "note": map[string]any{"type": "string"}}, "idempotency_key", "card_id", "expected_version", "to_bot", "role"),
-		tool("bot_request_check", "Add or mark checklist entries as the holder: done with a note, or not_needed with a reason. Name card_id and expected_version for one card, or cards for the same entries on several cards; each card answers ok, unchanged or a refusal on its own.",
+		tool("bot_request_check", "Mark existing open steps done with evidence as a card participant in the same Project. The holder can also add or change entries. Pass card_id and expected_version, or cards to apply the same entries per card.",
 			map[string]any{"idempotency_key": text(), "card_id": cardID, "expected_version": version, "entries": marks, "cards": map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"card_id": cardID, "expected_version": version}, "required": []string{"card_id", "expected_version"}, "additionalProperties": false}}}, "idempotency_key", "entries"),
 		tool("bot_request_verdict", "Record your review verdict (pass, conditional_pass, reject) on a card you hold as reviewer, on a commit when there is one. It changes nothing else; hand the baton back after a reject.",
 			map[string]any{"idempotency_key": text(), "card_id": cardID, "expected_version": version, "verdict": map[string]any{"type": "string", "enum": []string{br.VerdictPass, br.VerdictConditionalPass, br.VerdictReject}}, "commit": text(), "text": map[string]any{"type": "string"}}, "idempotency_key", "card_id", "expected_version", "verdict"),

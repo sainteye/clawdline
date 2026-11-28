@@ -1404,3 +1404,15 @@ Playbook of a registered Project when the person asks in the lead's chat.
 The owned MCP tool requires the active direct turn and checks the live lead
 role in the save transaction. The English and Taiwan Traditional Chinese
 charter card explains the immediate save and the separate proposal approval.
+
+A Bot handling a peer request can report completion of an existing checklist
+step when both Bots are in the card's chain and share its Project. The source
+attributes the report to the visible recipient and keeps the card's holder.
+The English and Taiwan Traditional Chinese peer review card describes this
+write and the source receipt covers the actor and checklist checks.
+
+The Lead's direct Bot controls can use the console's memory, routine, compact
+and fresh-session operations. The source supplies missing target identity
+fields to the memory and routine routes, and the messages route accepts a
+compaction request from this tool. The same live Lead turn gates each
+operation. Both language versions explain the shared session controls.

@@ -101,11 +101,9 @@ func TestLeadManagesBotsThroughTheConsoleOperations(t *testing.T) {
 	if err != nil || shown.Hidden {
 		t.Fatalf("could not bring back the hidden Bot: %+v, %v", shown, err)
 	}
-	query := map[string]string{"project_id": shown.Project.ProjectID, "canonical_id": shown.Project.CanonicalID,
-		"kind": string(shown.Project.Kind), "conversation_id": shown.ConversationID, "cursor": "", "page_size": "1"}
 	readRoutines := func() contract.ProjectAssistantRoutineListResponse {
 		t.Helper()
-		raw, err := tools.ManageBots(t.Context(), app.LeadBotRequest{Method: "GET", Path: "/foreign/routines", Query: query})
+		raw, err := tools.ManageBots(t.Context(), app.LeadBotRequest{Method: "GET", Path: "/foreign/routines"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,7 +141,7 @@ func TestLeadManagesBotsThroughTheConsoleOperations(t *testing.T) {
 	page := readRoutines()
 	body, err := json.Marshal(map[string]any{
 		"fence": page.Fence, "id": "", "expected_revision": 0, "name": "Synthetic routine", "instruction": "Check the fixture",
-		"triggers": []contract.ProjectAssistantRoutineTrigger{{Type: "interval", Seconds: 3600}}, "timeout_seconds": 3600, "enabled": false,
+		"triggers": []map[string]string{{"type": "cron", "expression": "0 20 * * *", "timeZone": "Asia/Taipei"}}, "timeout_seconds": 3600, "enabled": true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +149,9 @@ func TestLeadManagesBotsThroughTheConsoleOperations(t *testing.T) {
 	if _, err = tools.ManageBots(t.Context(), app.LeadBotRequest{Method: "POST", Path: "/foreign/routines", IdempotencyKey: "save-routine", Body: body}); err != nil {
 		t.Fatalf("could not manage another Bot's routine: %v", err)
 	}
-	if page = readRoutines(); len(page.Definitions) != 1 || page.Definitions[0].Enabled || page.Definitions[0].Name != "Synthetic routine" {
+	if page = readRoutines(); len(page.Definitions) != 1 || !page.Definitions[0].Enabled || page.Definitions[0].Name != "Synthetic routine" ||
+		len(page.Definitions[0].Triggers) != 1 || page.Definitions[0].Triggers[0].Expression != "0 20 * * *" ||
+		page.Definitions[0].Triggers[0].TimeZone != "Asia/Taipei" || page.Definitions[0].NextDue == "" {
 		t.Fatalf("the other Bot's saved routine did not round trip: %+v", page)
 	}
 	latest, err := call("GET", "/foreign", "", "")

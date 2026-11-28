@@ -23,7 +23,7 @@ import (
 var leadBotWrites = map[string]pa.Operation{
 	"create": pa.CreateOperation, "edit": pa.EditOperation, "team-settings": pa.EditOperation,
 	"visibility": pa.VisibilityOperation, "delete": pa.DeleteOperation, "stop": pa.StopOperation,
-	"queue-edit": pa.QueueEditOperation, "send-now": pa.SendNowOperation, "react": pa.ReactOperation,
+	"send": pa.SendOperation, "queue-edit": pa.QueueEditOperation, "send-now": pa.SendNowOperation, "react": pa.ReactOperation,
 	"memory": pa.MemorySaveOperation, "forget": pa.ForgetOperation, "rule-remove": pa.RuleRemoveOperation,
 	"handoff-card": pa.EditOperation, "rename-artifact": pa.RenameArtifactOperation, "network-settings": pa.NetworkSettingsOperation,
 	"routine-save": pa.EditOperation, "routine-delete": pa.EditOperation, "routine-enabled": pa.EditOperation, "routine-test": pa.EditOperation,
@@ -74,12 +74,8 @@ func (s *Server) manageBots(ctx context.Context, service *app.Service, lead pa.B
 			return nil, paHTTPFailure(pa.ScopeDenied, "machine_id")
 		}
 		query.Set("machine_id", lead.MachineID)
-		if route.action == "list" {
-			for k, v := range map[string]string{"query": "", "cursor": "", "page_size": strconv.Itoa(pa.MaxPageRows)} {
-				if !query.Has(k) {
-					query.Set(k, v)
-				}
-			}
+		if err := leadBotReadDefaults(ctx, service, pa.BotKey{MachineID: lead.MachineID, BotID: route.bot}, route.action, query); err != nil {
+			return nil, err
 		}
 		u.RawQuery = query.Encode()
 	} else {
@@ -87,7 +83,7 @@ func (s *Server) manageBots(ctx context.Context, service *app.Service, lead pa.B
 		if !ok {
 			return nil, paHTTPFailure(pa.ScopeDenied, "bot_control_write")
 		}
-		if route.bot == lead.BotID && (route.action == "stop" || route.action == "delete" || route.action == "send-now") {
+		if route.bot == lead.BotID && (route.action == "stop" || route.action == "delete" || route.action == "send-now" || route.action == "send") {
 			return nil, paHTTPFailure(pa.ScopeDenied, "active_lead_turn")
 		}
 		if len(q.Query) != 0 || strings.TrimSpace(q.IdempotencyKey) == "" {
@@ -128,6 +124,100 @@ func (s *Server) manageBots(ctx context.Context, service *app.Service, lead pa.B
 	return json.RawMessage(response.Body.Bytes()), nil
 }
 
+func leadBotReadDefaults(ctx context.Context, service *app.Service, target pa.BotKey, action string, query url.Values) error {
+	var defaults map[string]string
+	switch action {
+	case "list":
+		defaults = map[string]string{"query": "", "cursor": "", "page_size": strconv.Itoa(pa.MaxPageRows)}
+	case "memory-view":
+		defaults = map[string]string{"source_epoch": "", "layer": "", "entry_id": "", "revision": ""}
+		if !query.Has("conversation_id") {
+			_, conversation, _, err := service.Get(ctx, target)
+			if err != nil {
+				return err
+			}
+			defaults["conversation_id"] = conversation.ID
+		}
+	case "routines", "routine-runs", "routine-preview":
+		defaults = map[string]string{}
+		if action != "routine-preview" {
+			defaults["cursor"], defaults["page_size"] = "", strconv.Itoa(pa.MaxPageRows)
+		}
+		if !query.Has("project_id") || !query.Has("canonical_id") || !query.Has("kind") || !query.Has("conversation_id") {
+			bot, conversation, _, err := service.Get(ctx, target)
+			if err != nil {
+				return err
+			}
+			defaults["project_id"], defaults["canonical_id"] = bot.Project.ProjectID, bot.Project.CanonicalID
+			defaults["kind"], defaults["conversation_id"] = string(bot.Project.Kind), conversation.ID
+		}
+	}
+	for key, value := range defaults {
+		if !query.Has(key) {
+			query.Set(key, value)
+		}
+	}
+	return nil
+}
+
+func leadBotMemoryTarget(ctx context.Context, service *app.Service, target pa.BotKey, action string, body map[string]json.RawMessage) error {
+	bot, _, _, err := service.Get(ctx, target)
+	if err != nil {
+		return err
+	}
+	project, _ := json.Marshal(paWireProjectScope(bot.Project))
+	if action == "forget" {
+		if _, exists := body["project"]; !exists {
+			body["project"] = project
+		}
+		return nil
+	}
+	var entry map[string]json.RawMessage
+	if json.Unmarshal(body["entry"], &entry) != nil || entry == nil {
+		return paHTTPFailure(pa.Invalid, "memory_entry")
+	}
+	leadBotBodyDefaults(entry, map[string]any{"key": paWireBotKey(target), "project": paWireProjectScope(bot.Project),
+		"forgotten": false, "revision": 0, "sources": []contract.ProjectAssistantMemorySource{}})
+	body["entry"], err = json.Marshal(entry)
+	return err
+}
+
+func leadBotBodyDefaults(body map[string]json.RawMessage, defaults map[string]any) {
+	for field, value := range defaults {
+		if _, exists := body[field]; !exists {
+			body[field], _ = json.Marshal(value)
+		}
+	}
+}
+
+func leadBotWriteDefaults(body map[string]json.RawMessage, action string) error {
+	switch action {
+	case "send":
+		var compact bool
+		if json.Unmarshal(body["compact"], &compact) != nil || !compact {
+			return paHTTPFailure(pa.ScopeDenied, "bot_control_write")
+		}
+		leadBotBodyDefaults(body, map[string]any{"text": "", "quote_message_id": ""})
+	case "routine-save":
+		var triggers []map[string]json.RawMessage
+		if err := json.Unmarshal(body["triggers"], &triggers); err != nil {
+			return paHTTPFailure(pa.Invalid, "routine_triggers")
+		}
+		for _, trigger := range triggers {
+			if trigger == nil {
+				return paHTTPFailure(pa.Invalid, "routine_triggers")
+			}
+			leadBotBodyDefaults(trigger, map[string]any{"at": 0, "seconds": 0, "expression": "", "timeZone": ""})
+		}
+		encoded, err := json.Marshal(triggers)
+		if err != nil {
+			return err
+		}
+		body["triggers"] = encoded
+	}
+	return nil
+}
+
 func (s *Server) leadBotWriteBody(ctx context.Context, service *app.Service, lead pa.BotKey, route paHTTPRoute, op pa.Operation, q app.LeadBotRequest) ([]byte, string, error) {
 	body := map[string]json.RawMessage{}
 	if len(q.Body) != 0 && (json.Unmarshal(q.Body, &body) != nil || body == nil) {
@@ -136,6 +226,9 @@ func (s *Server) leadBotWriteBody(ctx context.Context, service *app.Service, lea
 	if _, exists := body["command"]; exists {
 		return nil, "", paHTTPFailure(pa.Invalid, "command")
 	}
+	if err := leadBotWriteDefaults(body, route.action); err != nil {
+		return nil, "", err
+	}
 	digest := sha256.Sum256([]byte(lead.BotID + "\x00" + q.IdempotencyKey))
 	key := "lead-" + hex.EncodeToString(digest[:])
 	bot := route.bot
@@ -143,6 +236,11 @@ func (s *Server) leadBotWriteBody(ctx context.Context, service *app.Service, lea
 		bot = key
 	}
 	target := pa.BotKey{MachineID: lead.MachineID, BotID: bot}
+	if route.action == "memory" || route.action == "forget" {
+		if err := leadBotMemoryTarget(ctx, service, target, route.action, body); err != nil {
+			return nil, "", err
+		}
+	}
 	if op == "" {
 		// Named dev-server actions have a dedicated control request.
 		body["key"], _ = json.Marshal(paWireBotKey(target))
