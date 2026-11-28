@@ -3,15 +3,49 @@ package transcript
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 // ClaudePath is where Claude Code keeps one conversation's record.
-//
-// The directory name is the working directory as ProjectSlug spells it. That
-// is Claude's scheme, not ours, so it is reproduced as given.
+// Older records can still be in the unshortened directory after an upgrade.
 func ClaudePath(home, cwd, conversationID string) string {
-	return filepath.Join(ClaudeConfigDir(home), "projects", ProjectSlug(cwd), conversationID+".jsonl")
+	current, legacy := ClaudeProjectSlugs(cwd)
+	base := filepath.Join(ClaudeConfigDir(home), "projects")
+	name := conversationID + ".jsonl"
+	path := filepath.Join(base, current, name)
+	if current != legacy {
+		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
+			return path
+		}
+		old := filepath.Join(base, legacy, name)
+		if st, err := os.Stat(old); err == nil && st.Mode().IsRegular() {
+			return old
+		}
+	}
+	return path
+}
+
+// ClaudeProjectSlugs returns the current on-disk name and the older, full
+// name. They are identical for short working directories.
+func ClaudeProjectSlugs(cwd string) (current, legacy string) {
+	legacy = ProjectSlug(cwd)
+	// Claude Code keeps the first 200 encoded characters and adds the
+	// magnitude of a signed 32-bit hash of the original UTF-16 path.
+	const prefixLength = 200
+	if len(legacy) <= prefixLength {
+		return legacy, legacy
+	}
+	var hash int32
+	for _, unit := range utf16.Encode([]rune(cwd)) {
+		hash = 31*hash + int32(unit)
+	}
+	magnitude := int64(hash)
+	if magnitude < 0 {
+		magnitude = -magnitude
+	}
+	return legacy[:prefixLength] + "-" + strconv.FormatInt(magnitude, 36), legacy
 }
 
 // ClaudeConfigDir is the Claude configuration visible to this daemon. A
