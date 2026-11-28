@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	wire "github.com/sainteye/clawdline/internal/domain/agenthandoff"
+	br "github.com/sainteye/clawdline/internal/domain/botrequest"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -473,7 +474,17 @@ func (s *toolScope) bindTeamTools(tools *NativeWork) {
 		if e = journal(ctx, "botRequest"); e != nil {
 			return nil, e
 		}
-		return botRequestTool(ctx, h.o.Broker.Store, h.store, botRequestTurn{Bot: q.Bot, Conversation: q.Binding.Fence.ConversationID, Turn: turn, Directory: q.Directory}, q.Bot.Key.MachineID, h.o.ID(), h.o.Clock(), name, arguments)
+		cardTurn := botRequestTurn{Bot: q.Bot, Conversation: q.Binding.Fence.ConversationID, Turn: turn, Directory: q.Directory}
+		if name == "bot_request_check" && turn.Origin == pa.BotRequestOrigin {
+			recipient, requester, err := h.store.BotRequestChecklistParticipants(ctx, q.Binding.Fence, turnID)
+			if err == nil {
+				cardTurn.ChecklistActor = br.Actor{Bot: recipient.Key.BotID, ChecklistProject: recipient.Project.ProjectID,
+					ChecklistRequester: requester.BotID, ChecklistOnly: s.taskOwner.BotID != ""}
+			} else if s.taskOwner.BotID != "" || pa.Code(err) != pa.ScopeDenied {
+				return nil, err
+			}
+		}
+		return botRequestTool(ctx, h.o.Broker.Store, h.store, cardTurn, q.Bot.Key.MachineID, h.o.ID(), h.o.Clock(), name, arguments)
 	}
 }
 

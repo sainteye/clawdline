@@ -21,26 +21,9 @@ func charterProposalActor(ctx context.Context, r reader, fence pa.Fence, turnID 
 	editor := a.Bot
 	switch {
 	case turn.Origin == pa.BotRequestOrigin:
-		x, err := exchangeRead(ctx, r, fence.Key.MachineID, turn.ExchangeID)
+		editor, _, err = sameProjectPeerActor(ctx, r, a, turn, "charter_request")
 		if err != nil {
 			return pa.Bot{}, err
-		}
-		if x.Recipient() != (pa.ExchangeEndpoint{Key: fence.Key, ConversationID: fence.ConversationID}) ||
-			x.RequestTurnID != turnID || x.Project != fence.Project || x.DestinationProject() != fence.Project {
-			return pa.Bot{}, failure(pa.ScopeDenied, "charter_request")
-		}
-		if a.BackgroundOwner != nil {
-			if *a.BackgroundOwner != x.Target.Key {
-				return pa.Bot{}, failure(pa.ScopeDenied, "charter_request")
-			}
-			owner, err := load(ctx, r, *a.BackgroundOwner)
-			if err != nil {
-				return pa.Bot{}, err
-			}
-			if owner.Conversation.ID != x.Target.ConversationID {
-				return pa.Bot{}, failure(pa.StaleGeneration, "charter_request")
-			}
-			editor = owner.Bot
 		}
 	case a.BackgroundOwner == nil && pa.DirectUserTurn(turn):
 	default:

@@ -1404,3 +1404,9 @@ Playbook of a registered Project when the person asks in the lead's chat.
 The owned MCP tool requires the active direct turn and checks the live lead
 role in the save transaction. The English and Taiwan Traditional Chinese
 charter card explains the immediate save and the separate proposal approval.
+
+A Bot handling a peer request can report completion of an existing checklist
+step when both Bots are in the card's chain and share its Project. The source
+attributes the report to the visible recipient and keeps the card's holder.
+The English and Taiwan Traditional Chinese peer review card describes this
+write and the source receipt covers the actor and checklist checks.

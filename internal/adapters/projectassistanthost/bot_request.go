@@ -70,7 +70,8 @@ type botRequestTurn struct {
 	// Directory is the Project's resolved directory for this turn, empty when
 	// the Project has none. A card snapshots it as project_path, and a
 	// verdict's commit is resolved in it.
-	Directory string
+	Directory      string
+	ChecklistActor br.Actor
 }
 
 // botRequestAuthority answers the person's message a turn roots in (§7.1):
@@ -134,6 +135,22 @@ type botRequestArgs struct {
 	QuestionID      string                        `json:"question_id"`
 }
 
+func (t botRequestTurn) writeActor(name, idempotencyKey string) (br.Actor, string) {
+	actor := br.Actor{Bot: t.Bot.Key.BotID}
+	if name == "bot_request_check" {
+		if t.ChecklistActor.Bot != "" {
+			actor = t.ChecklistActor
+		} else if !t.Bot.Hidden && pa.DirectUserTurn(t.Turn) {
+			actor.ChecklistProject = t.Bot.Project.ProjectID
+		}
+	}
+	key := "bot/" + idempotencyKey
+	if actor.ChecklistOnly {
+		key = "bot-peer/" + t.Bot.Key.BotID + "/" + idempotencyKey
+	}
+	return actor, key
+}
+
 // botRequestTool runs one card tool for the Bot of turn t. Each write is one
 // store transaction keyed by the Bot's idempotency key, so a retried call
 // answers the first result and changes nothing.
@@ -148,7 +165,6 @@ func botRequestTool(ctx context.Context, s botRequestStore, look botTurnLookup, 
 	if err := json.Unmarshal(raw, &q); err != nil {
 		return nil, &br.Refusal{Code: br.CodeInvalid, Field: "arguments"}
 	}
-	actor := br.Actor{Bot: t.Bot.Key.BotID}
 	if name == "bot_request_read" {
 		if q.CardID == "" {
 			return nil, &br.Refusal{Code: br.CodeInvalid, Field: "card_id"}
@@ -166,7 +182,7 @@ func botRequestTool(ctx context.Context, s botRequestStore, look botTurnLookup, 
 	if strings.TrimSpace(q.IdempotencyKey) == "" || len(q.IdempotencyKey) > 200 {
 		return nil, &br.Refusal{Code: br.CodeInvalid, Field: "idempotency_key"}
 	}
-	key := "bot/" + q.IdempotencyKey
+	actor, key := t.writeActor(name, q.IdempotencyKey)
 	switch name {
 	case "bot_request_create":
 		auth, err := botRequestAuthority(ctx, look, t)
