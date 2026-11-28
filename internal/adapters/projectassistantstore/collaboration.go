@@ -269,6 +269,9 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 	if err = pa.CheckCollaborationRequest(pa.BotMessageRequest{IdempotencyKey: q.Command.IdempotencyKey, TargetBotID: x.Target.Key.BotID, Text: x.Request}, t.Origin, t.Hops); err != nil {
 		return x, err
 	}
+	if x.CreateRoutine && !pa.DirectUserTurn(t) {
+		return x, failure(pa.ScopeDenied, "routine_delegation_direct")
+	}
 	if a.Bot.Version != q.SourceVersion || b.Bot.Version != q.TargetVersion {
 		return x, failure(pa.StaleVersion, "exchange_bot")
 	}

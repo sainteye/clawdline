@@ -38,6 +38,11 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 	if x.Conversation.ActiveTurnID != turnID || a.turnID != turnID {
 		return RoutineResult{}, runtimeFailure(pa.StaleGeneration, "routine_tool_turn")
 	}
+	for _, turn := range x.Turns {
+		if turn.ID == turnID && pa.IsPeerRequest(turn.Origin) && q.Action != "list" {
+			return r.saveDelegatedRoutine(ctx, f, turn, q)
+		}
+	}
 	if q.Action == "hook" {
 		return r.routineHookResult(ctx, f, q.ID)
 	}
@@ -130,6 +135,64 @@ func (r *Engine) Routine(ctx context.Context, f pa.Fence, turnID string, q Routi
 	if err == nil && q.Action == "rotate_hook" {
 		return r.routineHookResult(ctx, f, rec.ResourceID)
 	}
+	return routineWriteResult(q, rec.ResourceID), err
+}
+
+// The recipient's worker lock fences the caller. The normal aggregate CAS
+// serializes the routine write with the owner without opening a second actor.
+func (r *Engine) saveDelegatedRoutine(ctx context.Context, f pa.Fence, turn pa.Turn, q RoutineRequest) (RoutineResult, error) {
+	if q.Action != "save" || q.ID != "" || turn.Origin != pa.BotRequestOrigin {
+		return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_delegation_create")
+	}
+	for _, trigger := range q.Triggers {
+		switch trigger.Type {
+		case "interval", "once", "cron":
+		default:
+			return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_delegation_trigger")
+		}
+	}
+	if q.IdempotencyKey == "" || len(q.IdempotencyKey) > pa.MaxNameRunes {
+		return RoutineResult{}, runtimeFailure(pa.Invalid, "routine_command")
+	}
+	p, err := r.collaboration()
+	if err != nil {
+		return RoutineResult{}, err
+	}
+	x, err := p.Exchange(ctx, f.Key, turn.ExchangeID)
+	if err != nil {
+		return RoutineResult{}, err
+	}
+	if !x.AllowsRoutineCreation(f, turn.ID) {
+		return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_delegation")
+	}
+	owner, err := r.o.Repository.Bot(ctx, x.Target.Key)
+	if err != nil {
+		return RoutineResult{}, err
+	}
+	if owner.Project != x.DestinationProject() || owner.ConversationID != x.Target.ConversationID {
+		return RoutineResult{}, runtimeFailure(pa.ScopeDenied, "routine_owner")
+	}
+	if err = r.authorized(ctx, owner.Key, owner.Project); err != nil {
+		return RoutineResult{}, err
+	}
+	cmd := r.command(owner.Key, pa.EditOperation, "routine-delegated-"+x.ID, q)
+	if prior, err := r.replay(ctx, cmd, pa.EditOperation); err != nil {
+		return RoutineResult{}, err
+	} else if prior != nil {
+		return routineWriteResult(q, prior.ResourceID), nil
+	}
+	ownerFence := pa.Fence{Key: owner.Key, Project: owner.Project, ConversationID: owner.ConversationID}
+	if err = r.CheckHumanRoutine(ctx, owner, ownerFence); err != nil {
+		return RoutineResult{}, err
+	}
+	m, err := prepareRoutineMutation(ownerFence, q, cmd, nil, nil, r.o.Clock(), r.o.ID, r.newRoutineRun)
+	if err != nil {
+		return RoutineResult{}, err
+	}
+	if err = r.authorized(ctx, owner.Key, owner.Project); err != nil {
+		return RoutineResult{}, err
+	}
+	rec, err := r.mutate(ctx, owner, m)
 	return routineWriteResult(q, rec.ResourceID), err
 }
 
@@ -351,9 +414,7 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 		c := x.Conversation
 		var binding *pa.ExecutionBinding
 		if c.BindingID == "" {
-			if !pa.IsLeadCheckIn(d.ID) {
-				return runtimeFailure(pa.ResumeUnsupported, "routine_main_session")
-			}
+			// Keep a main binding for the first chat even when a routine runs first.
 			c.BindingID, c.Generation = r.o.ID(), 1
 			binding = &pa.ExecutionBinding{Fence: currentFence(bot, c), Agent: bot.Agent, LoginProfile: bot.LoginProfile,
 				InstructionRevision: bot.Instructions.Revision, MemoryRevision: x.Memory.Revision, ForgottenThrough: x.Memory.ForgottenThrough}

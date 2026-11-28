@@ -27,6 +27,7 @@ import (
 // or direct Go callback. Its HTTP tool calls exercise the actual admission.
 func TestCollaborationACPSubprocess(t *testing.T) {
 	role := os.Getenv("CLAWDLINE_REVIEW_PEER")
+	schedule := os.Getenv("CLAWDLINE_REVIEW_SCHEDULE") == "true"
 	if role == "" {
 		return
 	}
@@ -135,7 +136,9 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 		case "session/prompt":
 			rpc("initialize", 1, map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "review-peer", "version": "1"}})
 			rpc("notifications/initialized", nil, nil)
-			if !strings.Contains(string(rpc("tools/list", 2, map[string]any{})), `"message_bot"`) {
+			tools := string(rpc("tools/list", 2, map[string]any{}))
+			if strings.Contains(tools, `"name":"message_bot"`) != (role == "A") ||
+				strings.Contains(tools, `"name":"save_routine"`) != (role == "A" || schedule) {
 				fail(29)
 			}
 			if role == "A" && strings.Contains(string(q.Params), "This is a correlated Bot reply") {
@@ -159,8 +162,12 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 				}
 				call("message_bot", map[string]any{"idempotency_key": "forged", "target_bot_id": "review-b", "text": "Review.", "sender_bot_id": "review-c"}, true)
 				args := map[string]any{"idempotency_key": "one-review", "target_bot_id": "review-b", "text": "Review this change; return a safety assessment."}
+				if schedule {
+					args["text"] = "Create a daily check at 18:30 in Asia/Taipei and review the synthetic state."
+					args["create_routine"] = true
+				}
 				var x, y pa.Exchange
-				if json.Unmarshal(call("message_bot", args, false), &x) != nil || x.Outcome != pa.ExchangeQueued {
+				if json.Unmarshal(call("message_bot", args, false), &x) != nil || x.Outcome != pa.ExchangeQueued || x.CreateRoutine != schedule {
 					fail(31)
 				}
 				if json.Unmarshal(call("message_bot", args, false), &y) != nil || y.ID != x.ID {
@@ -177,7 +184,15 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 				call("message_bot", map[string]any{"idempotency_key": "forbidden-recursion", "target_bot_id": "review-a", "text": "Recurse"}, true)
 				call("send_file", map[string]any{"idempotency_key": "forbidden-file", "path": "missing"}, true)
 				call("publish_artifact", map[string]any{"idempotency_key": "forbidden-artifact", "path": "missing", "title": "Review"}, true)
-				call("save_routine", map[string]any{"idempotency_key": "forbidden-followup", "name": "Follow up", "instruction": "Review later", "interval_seconds": 60}, true)
+				save := map[string]any{"idempotency_key": "schedule", "name": "Daily check", "instruction": "Review the synthetic state",
+					"triggers": []map[string]string{{"type": "cron", "expression": "30 18 * * *", "timeZone": "Asia/Taipei"}}}
+				result := call("save_routine", save, !schedule)
+				if schedule {
+					var saved app.RoutineResult
+					if json.Unmarshal(result, &saved) != nil || saved.ID == "" {
+						fail(34)
+					}
+				}
 				pending = q.ID
 				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"jsonrpc": "2.0", "id": "review-permission", "method": "session/request_permission", "params": map[string]any{"sessionId": "review-peer-B", "options": []any{map[string]string{"optionId": "allow-review", "name": "Allow once", "kind": "allow_once"}}}})
 			}
@@ -248,11 +263,12 @@ func (p collaborationProjects) Resolve(_ context.Context, q pa.ProjectSelection)
 
 func TestCollaborationRealTCPMCPRequestAndReply(t *testing.T) {
 	for _, actors := range []int{1, 16} {
-		t.Run(fmt.Sprint("actors-", actors), func(t *testing.T) { collaborationRealTCPMCPRequestAndReply(t, actors) })
+		t.Run(fmt.Sprint("actors-", actors), func(t *testing.T) { collaborationRealTCPMCPRequestAndReply(t, actors, false) })
 	}
+	t.Run("delegated-routine", func(t *testing.T) { collaborationRealTCPMCPRequestAndReply(t, 1, true) })
 }
 
-func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int) {
+func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, schedule bool) {
 	if runtime.GOOS == "windows" {
 		t.Skip("native supervisor unavailable")
 	}
@@ -270,11 +286,12 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int) {
 	provider := func() (app.Provider, error) {
 		configs := map[pa.Agent]acp.Configuration{}
 		for agent, role := range map[pa.Agent]string{pa.Codex: "A", pa.ClaudeCode: "B"} {
-			configs[agent] = acp.Configuration{Executable: exe, Arguments: []string{"-test.run=^TestCollaborationACPSubprocess$"}, Environment: []string{"CLAWDLINE_REVIEW_PEER=" + role, "CLAWDLINE_REVIEW_LOG=" + logPath, "GORACE=atexit_sleep_ms=0"}}
+			configs[agent] = acp.Configuration{Executable: exe, Arguments: []string{"-test.run=^TestCollaborationACPSubprocess$"}, Environment: []string{"CLAWDLINE_REVIEW_PEER=" + role, "CLAWDLINE_REVIEW_LOG=" + logPath, fmt.Sprint("CLAWDLINE_REVIEW_SCHEDULE=", schedule), "GORACE=atexit_sleep_ms=0"}}
 		}
 		p, e := acp.NewProvider(acp.ProviderOptions{Configurations: configs, Limits: acp.Limits{RPCPending: 8, Notifications: 32, FrameBytes: 1 << 20, CaptureBytes: 1 << 20, StderrBytes: 1024, OwnedDescendants: 64, WriteTimeout: time.Second, CleanupTimeout: 2 * time.Second, RPCTimeout: 15 * time.Second, DescendantPoll: 10 * time.Millisecond}, Verify: func(_ context.Context, b pa.Bot, _ acp.Configuration) (pa.Capabilities, error) {
 			c := paServerCaps(b)
 			c.SendMessage = true
+			c.Resume = schedule && b.Key.BotID == "review-b"
 			return c, nil
 		}})
 		return collaborationProvider{Provider: p, t: t}, e
@@ -395,6 +412,15 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int) {
 	}
 	if len(bx.Turns) != 1 || bx.Turns[0].Origin != pa.BotRequestOrigin || bx.Turns[0].State != pa.TurnSucceeded {
 		t.Fatal("recipient request", bx.Turns)
+	}
+	if schedule {
+		if len(ax.Routines) != 0 || len(bx.Routines) != 1 || !bx.Routines[0].Enabled ||
+			bx.Routines[0].ConversationID != bx.Conversation.ID || len(bx.Routines[0].Triggers) != 1 ||
+			bx.Routines[0].Triggers[0].TimeZone != "Asia/Taipei" {
+			t.Fatalf("routine was not saved in the recipient's chat: %+v", bx.Routines)
+		}
+	} else if len(bx.Routines) != 0 {
+		t.Fatalf("ordinary peer request saved a routine: %+v", bx.Routines)
 	}
 	h.reconnect()
 	var exported contract.ProjectAssistantExport

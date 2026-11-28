@@ -213,7 +213,14 @@ the person had to repeat the request in that Bot's own chat.
   names the requesting Bot, and the main chat receives the result and any
   work review.
 
-`send_message`, routines and outputs stay blocked on peer-request turns.
+A Bot can use `message_bot` with `create_routine: true` when the person asks
+it directly to have the recipient create one timed routine. It forwards the
+schedule, time zone and work instructions in the request. Clawdline records
+the grant on that exchange and advertises `save_routine` to the running
+recipient. The tool saves an interval, once or cron routine in the recipient
+Bot's own chat, including when a private thread handles the request. A retry
+with the same arguments returns the same routine ID. Other schedule changes
+and webhook or event trigger setup still use the Bot's own chat.
 
 ### Following up an earlier request (`reply_to_exchange_id`)
 

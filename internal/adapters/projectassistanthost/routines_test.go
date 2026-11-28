@@ -3,6 +3,7 @@ package projectassistanthost
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -278,4 +279,127 @@ func TestRoutineProgressRejectsWritesFromBeforeForget(t *testing.T) {
 	if _, err = tools.Routines(context.Background(), app.RoutineRequest{Action: "read_progress", ID: saved.ID}); err == nil {
 		t.Fatal("closed native capability still read progress")
 	}
+}
+
+func TestPeerRequestCreatesRoutineOnTheRecipientBot(t *testing.T) {
+	ctx := context.Background()
+	f := newHostFixture(t)
+	f.o.Limits.MaxBots = 1
+	now := time.Date(2026, time.November, 28, 9, 0, 0, 0, time.UTC)
+	var clock atomic.Int64
+	clock.Store(now.Unix())
+	f.o.Clock = func() time.Time { return time.Unix(clock.Load(), 0) }
+	f.start(t)
+	f.enable(t)
+	sender, recipient := f.create(t, "sender"), f.create(t, "recipient")
+	if _, err := f.send(t, sender, "schedule"); err != nil {
+		t.Fatal(err)
+	}
+	main := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	q := pa.BotMessageRequest{
+		IdempotencyKey: "schedule", TargetBotID: recipient.Key.BotID, CreateRoutine: true,
+		Text: "Create the daily check at 18:30 in Asia/Taipei.",
+	}
+	x, err := main.q.Tools.(app.CollaborationTools).MessageBot(ctx, q)
+	if err != nil || x.RequestWorkerID == "" {
+		t.Fatalf("request did not reach a private worker: %+v, %v", x, err)
+	}
+	main.reply <- app.PromptResult{}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, sender.Key, x.SourceTurnID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	f.h.tickBackgroundTasks(ctx)
+	worker := fixtureReceive(t, f.p.sessions)
+	prompt := fixtureReceive(t, f.p.sent)
+	if prompt.Turn.Origin != pa.BotRequestOrigin || worker.q.Bot.Key == recipient.Key ||
+		!strings.Contains(prompt.Text, "Use save_routine without an id") {
+		t.Fatalf("unexpected recipient prompt: %+v", prompt)
+	}
+	visibility := worker.q.Tools.(app.ToolVisibility)
+	if !visibility.ToolVisible("save_routine") {
+		t.Fatal("save_routine is missing from the recipient's peer-request tools")
+	}
+	tools := worker.q.Tools.(app.RoutineTools)
+	for _, req := range []app.RoutineRequest{
+		{Action: "list"}, {Action: "delete", ID: "any"},
+		{Action: "save", ID: "existing"},
+		{Action: "save", Triggers: []pa.RoutineTrigger{{Type: "webhook"}}},
+	} {
+		if _, err = tools.Routines(ctx, req); pa.Code(err) != pa.ScopeDenied {
+			t.Fatalf("delegated action escaped its scope: %+v, %v", req, err)
+		}
+	}
+	request := app.RoutineRequest{
+		Action: "save", IdempotencyKey: "daily", Name: "Daily check", Instruction: "Return one result",
+		Triggers: []pa.RoutineTrigger{{Type: "cron", Expression: "30 18 * * *", TimeZone: "Asia/Taipei"}},
+	}
+	first, err := tools.Routines(ctx, request)
+	if err != nil || first.ID == "" {
+		t.Fatalf("save_routine: %+v, %v", first, err)
+	}
+	replay, err := tools.Routines(ctx, request)
+	if err != nil || replay.ID != first.ID {
+		t.Fatalf("retry did not return the same routine: %+v, %v", replay, err)
+	}
+	request.IdempotencyKey = "another"
+	if _, err = tools.Routines(ctx, request); pa.Code(err) != pa.IdempotencyConflict {
+		t.Fatalf("one request created a second routine: %v", err)
+	}
+	defs, runs, err := f.h.store.Routines(ctx, recipient.Key)
+	due := time.Date(2026, time.November, 28, 10, 30, 0, 0, time.UTC)
+	if err != nil || len(defs) != 1 || len(runs) != 0 || defs[0].ID != first.ID ||
+		defs[0].ConversationID != recipient.ConversationID || !defs[0].Enabled || !defs[0].NextDue.Equal(due) {
+		t.Fatalf("recipient's schedule: %+v, runs=%+v, err=%v", defs, runs, err)
+	}
+	for _, key := range []pa.BotKey{sender.Key, worker.q.Bot.Key} {
+		defs, _, err = f.h.store.Routines(ctx, key)
+		if err != nil || len(defs) != 0 {
+			t.Fatalf("routine leaked to %v: %+v, %v", key, defs, err)
+		}
+	}
+	worker.reply <- app.PromptResult{FinalText: "Saved " + first.ID}
+	reply := fixtureReceive(t, f.p.sessions)
+	replyPrompt := fixtureReceive(t, f.p.sent)
+	if replyPrompt.Turn.Origin != pa.BotReplyOrigin || reply.q.Bot.Key != sender.Key {
+		t.Fatalf("expected the sender's correlated reply, got %+v", replyPrompt.Turn)
+	}
+	q.IdempotencyKey = "automatic"
+	if _, err = reply.q.Tools.(app.CollaborationTools).MessageBot(ctx, q); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("a reply delegated a schedule without a fresh user turn: %v", err)
+	}
+	reply.reply <- app.PromptResult{}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, sender.Key, replyPrompt.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	clock.Store(due.Unix())
+	fixtureEventually(t, func() bool {
+		err := f.h.engine.TickRoutines(ctx, recipient.Key)
+		if err != nil && pa.Code(err) != pa.CapacityFull {
+			t.Fatal(err)
+		}
+		return err == nil
+	})
+	run := fixtureReceive(t, f.p.sessions)
+	runPrompt := fixtureReceive(t, f.p.sent)
+	if run.q.Bot.Key != recipient.Key || run.q.Binding.SessionSlot == "" ||
+		runPrompt.Turn.RoutineRunID == "" || !strings.Contains(runPrompt.Text, request.Instruction) {
+		t.Fatalf("scheduler did not launch the recipient's routine: %+v", runPrompt)
+	}
+	run.reply <- app.PromptResult{FinalText: "One scheduled result."}
+	fixtureEventually(t, func() bool {
+		_, runs, err := f.h.store.Routines(ctx, recipient.Key)
+		return err == nil && len(runs) == 1 && runs[0].Published && runs[0].State == pa.TurnSucceeded
+	})
+	if _, err = f.send(t, recipient, "first-chat"); err != nil {
+		t.Fatal(err)
+	}
+	chat := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	if chat.q.Bot.Key != recipient.Key || chat.q.Resume || chat.q.Binding.SessionSlot != "" {
+		t.Fatalf("the first chat inherited the routine session: %+v", chat.q.Binding)
+	}
+	chat.reply <- app.PromptResult{}
 }

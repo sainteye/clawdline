@@ -336,6 +336,15 @@ steering uses its own bounded context so a disconnected caller cannot
 interrupt confirmation. The English and Taiwan Traditional Chinese card
 text names the default and the queue behavior.
 
+A Bot's fixed instructions now describe creating its own timed routine and
+forwarding an explicit user request to another Bot. Reviewed the English and
+Taiwan Traditional Chinese routine and collaboration cards. The request tool
+records `create_routine` only from a direct user turn. The live recipient can
+create one timed routine in its main chat, including from a private request
+thread, and retry the same call for its saved ID. An ordinary peer request
+cannot write schedules. A routine can run before the first direct chat and
+still starts in a separate native session.
+
 ## Updating an instruction or entry
 
 1. Change the implementation and update the matching entry, original excerpt, runtime path and source location. Add an entry for a new behavior; do not squeeze a new trigger into an unrelated existing card.

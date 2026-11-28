@@ -193,6 +193,7 @@ func TestProviderRefusesUnownedOrRevokedToolsBeforeLaunching(t *testing.T) {
 // that its browser is its own tools, not the Session-only clawdline browser.
 func framed(prompt, instructions string) bool {
 	return strings.HasPrefix(prompt, "Agent profile:") && strings.HasSuffix(prompt, "\n"+instructions) &&
+		strings.Contains(prompt, "use list_routines and save_routine") && strings.Contains(prompt, "message_bot with create_routine:true") &&
 		strings.Contains(prompt, "save_routine with a webhook trigger and enabled:true") && strings.Contains(prompt, "routine_webhook_status") && strings.Contains(prompt, "send_message") && strings.Contains(prompt, "dispatch_work") && strings.Contains(prompt, "not a sandbox or a grant of access") &&
 		strings.Contains(prompt, "browser_command") && strings.Contains(prompt, "session_unresolved") && strings.Contains(prompt, "Don't release it")
 }
