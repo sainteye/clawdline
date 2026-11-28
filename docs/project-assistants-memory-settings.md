@@ -54,8 +54,11 @@ unmount or source/grant change. Read-only sources can read details; only the
 existing authorized Remember/Forget paths write Bot memory. Those paths keep
 their exact uncertain command, CAS revision and explicit replay semantics.
 
-Project shared memory is read-only in this view and is **not** added to Bot
-model context. The existing Bot memory send/forget barrier therefore remains
+Project shared memory (the Project's `clawdline memory` entries) is read-only
+in this view and is **not** added to Bot model context. It is a different store
+from the machine-wide shared memory in Bots settings: a Bot that uses that one
+receives it as a `<shared_memory>` block ahead of its own memory
+(`SharedMemoryOpening`, sent from `sendAttemptPrompt`). The existing Bot memory send/forget barrier therefore remains
 the only assembled-memory authority. No shared entry is copied into SQLite,
 and no stale shared summary can restore a forgotten Bot entry. Existing
 external-copy limitations still apply. Idle dreaming remains separately
@@ -342,7 +345,9 @@ and independently saved exports are separate;
 no provider conversation file is deleted. Forget still invalidates unsafe
 opaque resume and dependent routine progress. The Project shared-memory view
 remains read-only and is not added to model context. Dreams and a full note
-version-history browser remain deferred.
+version-history browser remain deferred. The Memory panel shows its Dreams tab
+only when a source returns a dream history (`view.dreams`); no source writes
+one yet, so the tab is hidden.
 
 The migration from core schema 11 to 12 keeps existing Bot JSON/history bytes
 unchanged. Store-level `Restore` and `RestoreArchive` tests cover supported
