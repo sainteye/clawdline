@@ -184,6 +184,7 @@ const (
 	BoardReceipts           = "board.receipts"
 	CloudRelayQueue         = "cloud.relay_queue"
 	CloudReadQueue          = "cloud.read_queue"
+	CloudBotFollowWaiters   = "cloud.bot_follow_waiters"
 	CloudLaneRefusals       = "cloud.lane_refusals"
 	StoreReceipts           = "store.receipts"
 	// How long the store keeps what nothing reads any more.

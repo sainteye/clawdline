@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/botreadtrace"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -123,4 +125,53 @@ func (s *Service) View(ctx context.Context, q pa.ReadViewRequest) (ReadViewResul
 		}
 	}
 	return ReadViewResult{View: view, Source: a.Source, check: check}, nil
+}
+
+// FollowView subscribes before reading the cursor. A committed update in
+// that gap is either in the first view or remains signalled. The read
+// transaction ends before the wait.
+func (s *Service) FollowView(ctx context.Context, q pa.ReadViewRequest) (ReadViewResult, error) {
+	if q.Mode != pa.ReadViewEvents {
+		return ReadViewResult{}, serviceFailure(pa.Invalid, "view_follow_mode")
+	}
+	wakeups, canSubscribe := s.opts.Repository.(interface {
+		SubscribeChat(pa.BotKey, string) (<-chan struct{}, func(), error)
+	})
+	views, canCheck := s.opts.ReadViews.(interface {
+		ChatChanged(context.Context, ReadViewHead) (bool, error)
+	})
+	if !canSubscribe || !canCheck {
+		return ReadViewResult{}, serviceFailure(pa.Unsupported, "view_follow")
+	}
+	urgent, closeSubscription, err := wakeups.SubscribeChat(q.Key, q.ConversationID)
+	if err != nil {
+		return ReadViewResult{}, err
+	}
+	defer closeSubscription()
+	page, err := s.View(ctx, q)
+	if err != nil || page.View.HasMore {
+		return page, err
+	}
+	for _, item := range page.View.Items {
+		if item.Event != nil && pa.WakesChat(item.Event.Kind) {
+			return page, nil
+		}
+	}
+	timer := time.NewTimer(time.Duration(capacity.MaximumBotRefreshMilliseconds) * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ReadViewResult{}, ctx.Err()
+	case <-urgent:
+		return s.View(ctx, q)
+	case <-timer.C:
+		changed, err := views.ChatChanged(ctx, page.View.Head)
+		if err != nil {
+			return ReadViewResult{}, err
+		}
+		if changed {
+			return s.View(ctx, q)
+		}
+		return page, nil
+	}
 }

@@ -21,6 +21,7 @@ import {failureSentence} from "../legacy/js/core/failure-text.js"
 import {traceDecision} from "./decision-trace-send"
 import {serialSnapshotRefresh} from "./snapshot-roster"
 import {chatEventDelay,chatPushSignal} from "./chat-push"
+import {ChatFollow} from "./chat-follow"
 import { readView, mergeTimeline, eventTimeline, turnSummary, queuedSendNow, steerFallback, steerFallbackReason } from "./read-views"
 import {agentName} from "./fallback-settings"
 import { BotAvatar } from "./BotAvatar"
@@ -98,6 +99,19 @@ function backgroundWorkPlacement(tasks: BackgroundTask[], timeline: readonly W.P
   const incomingIDs=new Set(entries.filter(({exchange})=>!sameBot(exchange.source.key,scope.key)).map(({exchange})=>exchange.id))
   const inlineIDs=new Set(running.filter(task=>incomingIDs.has(task.id)).map(task=>task.id))
   return {backgroundRunning,capsuleTasks:tasks.filter(task=>!inlineIDs.has(task.id)),exchangeRunning:inlineIDs.size>0}
+}
+
+type ChatCollection = "permissions" | "traces"
+
+function refreshChatCollections(modes: ChatCollection[], pending: Set<ChatCollection>,
+  busy: ReadonlyMap<string,AbortController>, collection: (mode:ChatCollection)=>Promise<unknown>, valid: ()=>boolean) {
+  // Keep timeline reads moving even when an auxiliary projection is slow.
+  for(const mode of modes)pending.add(mode)
+  for(const mode of pending){
+    if(busy.has(mode))continue
+    pending.delete(mode)
+    void collection(mode).catch(()=>{if(valid())pending.add(mode)})
+  }
 }
 
 function transientChatRead(error:unknown) {
@@ -446,7 +460,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const [memoryNoteDraft,setMemoryNoteDraft]=useState<MemoryNoteDraft|null>(null)
   const memorySave=useRef<W.ProjectAssistantMemoryWriteRequest|null>(null),memoryForget=useRef<W.ProjectAssistantForgetRequest|null>(null)
   const refreshRun=useRef<(manual:boolean)=>Promise<void>>(async()=>{}),refreshQueue=useRef<(manual?:boolean)=>Promise<void>>(async()=>{})
-  const refresh=useCallback((manual=false)=>refreshQueue.current(manual),[])
+  const follow=useMemo(()=>new ChatFollow(source),[source])
+  const refresh=useCallback((manual=false)=>{follow.interrupt();return refreshQueue.current(manual)},[follow])
   const pushedRef=useRef(pushed);pushedRef.current=pushed
   const checkForUpdates=async(retryMemory?:()=>Promise<void>)=>{
     setCheckingUpdates(true)
@@ -492,8 +507,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   },[view,draftKey])
   const scheduleRead=useCallback((delay:number,full=false)=>{
     if(timer.current!==null||!valid()||document.visibilityState==="hidden"&&!observation.active)return
-    timer.current=setTimeout(()=>{timer.current=null;void refresh(full)},delay)
-  },[valid,observation,refresh])
+    timer.current=follow.schedule(delay,full,()=>{timer.current=null;void refreshQueue.current(full)})
+  },[valid,observation,follow])
   const readFailed=useCallback((error:unknown)=>{
     if(!valid())return
     if(errorCode(error)!=="pa_capacity_full")lock()
@@ -511,8 +526,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     key:scope.key,conversation_id:scope.conversation_id,mode,source_epoch:mode==="snapshot"?"":epoch.current,cursor,after_seq:mode==="events"?lastSeq.current:0,page_size,
     ...(teamCards?{team_cards:true}:{}),...chatReadFlags(source,mode,deferTraceCount)
   }),[scope,teamCards,deferTraceCount,source])
-  const read=useCallback(async(q:W.ProjectAssistantReadViewRequest,signal:AbortSignal,trace?:BotReadObservation)=>{
-    const answer=await authorized(source,current,s=>typeof source.view==="function"?source.view(q,s,trace):Promise.reject(failure("pa_unsupported")),signal)
+  const read=useCallback(async(q:W.ProjectAssistantReadViewRequest,signal:AbortSignal,trace?:BotReadObservation,wait=false)=>{
+    const answer=await authorized(source,current,s=>typeof source.view==="function"?source.view(q,s,trace,wait):Promise.reject(failure("pa_unsupported")),signal)
     const page=readView(answer,q,scope)
     trace?.mark("validated")
     return page
@@ -610,15 +625,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     const control=new AbortController(),rebuilding=recovery.current||!currentData.current
     let snapshotValidated=false,nextReadDelay=chatEventDelay(pushedRef.current,observation.active)
     eventControl.current=control
-    const refreshCollections=(modes:("permissions"|"traces")[])=>{
-      // Keep timeline reads moving even when an auxiliary projection is slow.
-      for(const mode of modes)pendingCollections.current.add(mode)
-      for(const mode of pendingCollections.current){
-        if(collectionBusy.current.has(mode))continue
-        pendingCollections.current.delete(mode)
-        void collection(mode).catch(()=>{if(valid())pendingCollections.current.add(mode)})
-      }
-    }
+    const waiting=follow.take(control,rebuilding||manual||!!error)
+    const refreshCollections=(modes:ChatCollection[])=>refreshChatCollections(modes,pendingCollections.current,collectionBusy.current,collection,valid)
     const readSnapshot=async()=>{
       await recoverSnapshot(control.signal)
       if(!valid()||control.signal.aborted)return
@@ -637,7 +645,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       if(recovery.current||!currentData.current||manual||!!error)await readSnapshot()
       else {
         const before=headRef.current!,capturedEpoch=epoch.current
-        const page=await read(request("events","",256),control.signal)
+        const page=await read(request("events","",256),control.signal,undefined,waiting)
         if(!valid()||control.signal.aborted||capturedEpoch!==epoch.current||recovery.current)return
         if(!sameFence(before.current_fence,page.head.current_fence)) {
           lock()
@@ -673,13 +681,14 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       readRecovered()
     }catch(error){
       if(control.signal.aborted||!valid())return
+      if(follow.failed(control)){scheduleRead(0);return}
       const code=errorCode(error)
       if((code==="pa_cursor_expired"||code==="pa_stale_generation"||code==="pa_invalid")&&(!rebuilding||snapshotValidated)){
         lock()
         try{await readSnapshot();readRecovered()}
         catch(snapshotError){if(!control.signal.aborted)readFailed(snapshotError)}
       }else readFailed(error)
-    }
+    }finally{follow.release(control)}
   }
   useEffect(()=>{
     alive.current=true;const control=new AbortController()

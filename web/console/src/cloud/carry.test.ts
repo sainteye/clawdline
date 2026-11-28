@@ -441,6 +441,7 @@ test("one word, one list, and every route names a word the table carries", () =>
     "project-assistants.connector-secret": "captured Bot source POST /v1/project-assistants/{bot_id}/connector-secret",
     "project-assistants.login-profile": "captured Bot source POST /v1/project-assistants/{bot_id}/login-profile",
     "project-assistants.view": "captured Bot source GET /v1/project-assistants/{key.bot_id}/view",
+    "project-assistants.view-follow": "captured Bot source GET /v1/project-assistants/{key.bot_id}/view-follow",
     "project-assistants.export": "captured Bot source GET /v1/project-assistants/{bot_id}/export",
     "project-assistants.send-receipt": "captured Bot source GET /v1/project-assistants/{bot_id}/send-receipt",
     "project-assistants.shared-settings": "captured Bot source GET /v1/project-assistant-shared-settings",
@@ -460,7 +461,7 @@ test("one word, one list, and every route names a word the table carries", () =>
   assert.equal(CARRIED["bot-request.cards"], "captured Bot source GET /v1/bot-request/cards")
   assert.equal(CARRIED["bot-request.write"], "captured Bot source POST /v1/bot-request/cards/{id}/{action}")
   assert.equal(CARRIED["child-task-record"], "GET /v1/orchestrator/tasks/{id}/record")
-  assert.equal(Object.keys(CARRIED).length, 349)
+  assert.equal(Object.keys(CARRIED).length, 350)
 })
 
 test("the Cloud coordination panel reads current leases, waits and pauses from its selected machine", async () => {

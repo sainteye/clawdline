@@ -284,20 +284,22 @@ const (
 	sessionsRowWord             = "sessions.row"
 )
 
-// IsRead reports whether this plaintext asks for an effect-free word, for a
-// transport that answers reads beside its ordered command lane: a read that
-// waits behind a command that has not come back is a picker saying "loading"
-// about a machine that could answer it at once. A body too malformed to say,
-// or a word this bridge does not know, is not a read — it stays in the lane
-// and is refused there like any other.
+// IsRead reports whether this plaintext asks for an effect-free word.
 func IsRead(plaintext []byte) bool {
+	read, _ := ClassifyRead(plaintext)
+	return read
+}
+
+// ClassifyRead uses the same decoded word as the bridge. A follow request
+// has its own wait lane even if JSON escaping spells its word differently.
+func ClassifyRead(plaintext []byte) (read, followsBot bool) {
 	parsed, err := decodeBody(plaintext)
 	if err != nil {
-		return false
+		return false, false
 	}
 	word, _ := parsed.str("type")
 	o, known := catalog[word]
-	return known && o.read
+	return known && o.read, word == "project-assistants.view-follow" && known && o.read
 }
 
 // SessionsStated is what a `sessions.snapshot` pass said: the ids its

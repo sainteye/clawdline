@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 )
 
@@ -237,6 +238,54 @@ func TestAReadPastTheBoundIsRefusedByNameAndCommandsStillGo(t *testing.T) {
 	l.mu.Unlock()
 	if refused < 1 {
 		t.Fatal("the refused read was not counted")
+	}
+}
+
+type heldBotFollowRouter struct {
+	entered chan struct{}
+}
+
+func (r heldBotFollowRouter) Do(ctx context.Context, req cloudops.LocalRequest) (cloudops.LocalResponse, error) {
+	if strings.HasSuffix(req.Path, "/view-follow") {
+		r.entered <- struct{}{}
+		<-ctx.Done()
+		return cloudops.LocalResponse{}, ctx.Err()
+	}
+	return cloudops.LocalResponse{Status: 200, Body: []byte(`{"places":[]}`)}, nil
+}
+
+func TestBotFollowWaitsDoNotOccupyOrdinaryReadSlots(t *testing.T) {
+	router := heldBotFollowRouter{entered: make(chan struct{}, capacity.MaximumCloudBotFollowWaiters)}
+	link, wire := laneLink(t, router)
+	stop, _ := serve(t, link)
+	follow := func(request string) map[string]any {
+		return map[string]any{"type": "project-assistants.view-follow", "session": cloudops.MachineReplySession,
+			"request": request, "key": map[string]any{"machine_id": "mac-01", "bot_id": "bot"},
+			"conversation_id": "conversation", "source_epoch": "epoch", "after_seq": 50, "page_size": 256}
+	}
+	for i := range capacity.MaximumCloudBotFollowWaiters {
+		payload := plaintext(t, follow(sprintf("held-%d", i)))
+		if i == 0 {
+			payload = []byte(strings.Replace(string(payload), "project-assistants.view-follow", `project-assistants\u002eview-follow`, 1))
+		}
+		link.relay.Deliver(domaincloud.Envelope{Ch: "ctl/mac-01", Class: "ctl", Sender: "viewer-01", Seq: uint64(i + 1)}, payload, nil)
+		select {
+		case <-router.entered:
+		case <-time.After(time.Second):
+			t.Fatal("a Bot follow request did not enter the separate lane")
+		}
+	}
+	deliver(t, link, 101, follow("over"))
+	deliver(t, link, 102, placesRead("still-reads"))
+	for name, status := range map[string]int{"read:over": 429, "read:still-reads": 200} {
+		waitFor(t, name, func() bool {
+			out, ok := publishedNamed(wire, name)
+			return ok && out.Reply.Status == status
+		})
+	}
+	stop()
+	if used := link.BotFollowReading().Used; used != 0 {
+		t.Fatalf("stop left %d Bot follow requests admitted", used)
 	}
 }
 

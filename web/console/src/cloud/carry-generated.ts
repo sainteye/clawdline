@@ -304,6 +304,7 @@ export const CARRIED = {
   "project-assistants.tower-floors": "captured Bot source GET /v1/project-assistant-floors",
   "project-assistants.upload": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/upload",
   "project-assistants.view": "captured Bot source GET /v1/project-assistants/{key.bot_id}/view",
+  "project-assistants.view-follow": "captured Bot source GET /v1/project-assistants/{key.bot_id}/view-follow",
   "project-assistants.visibility": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/visibility",
   "project-codegraph": "GET /v1/projects/{project}/codegraph",
   "project-codegraph-build": "POST /v1/projects/{project}/codegraph",

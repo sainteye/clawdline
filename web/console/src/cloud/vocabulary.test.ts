@@ -28,7 +28,7 @@ interface Row {
   example: Record<string,unknown>
   shapes: {path:string;query?:string[]}[]
   local?: {method:string}
-  decode?:{route?:{query?:Record<string,{from:string}>;headers?:Record<string,{from:string}>}}
+  decode?:{route?:{query?:Record<string,{from?:string;const?:string}>;headers?:Record<string,{from:string}>}}
 }
 
 function rows(): Row[] {
@@ -74,8 +74,9 @@ test("every carried row's console route is parsed as its word", () => {
         assert.ok(id === undefined || typeof id === "string",`${row.op}: declared stable command ref`)
         const key = example.key as {machine_id:string} | undefined
         const query = new URLSearchParams((shape.query ?? []).map(field => {
-          const from=row.decode?.route?.query?.[field]?.from
-          return [field,String(from?lookup(from):field === "machine_id" ? key?.machine_id ?? example.machine_id : example[field])]
+          const source = row.decode?.route?.query?.[field]
+          const value = source?.const ?? (source?.from ? lookup(source.from) : field === "machine_id" ? key?.machine_id ?? example.machine_id : example[field])
+          return [field,String(value)]
         }))
         if (query.size) path += "?"+query
         const {session:_session,request:_request,...fields} = example

@@ -56,6 +56,12 @@ readable roster for that machine and marks its rows stale. The tower reports
 stale rows, and dims the background when every Bot on the displayed scene is
 stale.
 
+Cloud roster snapshots are independent of an open chat. For API 132 sources,
+the open chat can hold one bounded event read until the source commits a
+change to that conversation. The ordinary event cursor still decides which
+rows appear, and an absent or refused follow capability uses the normal
+polling cadence.
+
 The client keeps at most the registered `bots.roster_client_rows` (1,000),
 including removal revisions that prevent stale replay from resurrecting a Bot.
 At capacity it requests a fresh snapshot; a snapshot still exceeding that

@@ -290,6 +290,7 @@ type Link struct {
 	// at most CloudReadConcurrencyLimit.
 	reading            int
 	readQueue          chan pending
+	botFollow          chan struct{}
 	readFlights        map[*readFlight]struct{}
 	readQueueRefused   int64
 	readPressureAt     time.Time
@@ -1227,6 +1228,7 @@ func (l *Link) runService(ctx context.Context) error {
 		readDepth = min(readDepth, l.opts.ReadQueueDepth)
 	}
 	reads := make(chan pending, readDepth)
+	follows := make(chan struct{}, capacity.MaximumCloudBotFollowWaiters)
 	refusalDepth := CloudLaneRefusalsLimit
 	if l.opts.RefusalQueueDepth > 0 {
 		refusalDepth = min(refusalDepth, l.opts.RefusalQueueDepth)
@@ -1234,6 +1236,7 @@ func (l *Link) runService(ctx context.Context) error {
 	refusals := make(chan laneRefusal, refusalDepth)
 	l.mu.Lock()
 	l.readQueue = reads
+	l.botFollow = follows
 	l.laneRefusals = refusals
 	l.mu.Unlock()
 	answers.Add(1)
@@ -1280,6 +1283,7 @@ func (l *Link) runService(ctx context.Context) error {
 			// started off it: a rotation rewires l.service and must not race
 			// a late answer.
 			service := l.service
+			read, followsBot := cloudops.ClassifyRead(request.Plaintext)
 			switch {
 			case cloudops.AsksForSessions(request.Plaintext):
 				// It waits for the publisher's next re-statement, up to one
@@ -1291,7 +1295,18 @@ func (l *Link) runService(ctx context.Context) error {
 					defer answers.Done()
 					l.answerTraced(ctx, service, request, h, connectionhealth.LocSessionsHandler)
 				}()
-			case cloudops.IsRead(request.Plaintext):
+			case followsBot:
+				select {
+				case follows <- struct{}{}:
+					h := l.lanePhase(request, connectionhealth.ClassRead, connectionhealth.LocReadLane)
+					answers.Go(func() {
+						defer func() { <-follows }()
+						l.answerTraced(ctx, service, request, h, connectionhealth.LocReadHandler)
+					})
+				default:
+					l.queueBusy(refusals, laneRefusal{service: service, request: request, lane: "Bot chat follow", limit: cap(follows)})
+				}
+			case read:
 				h := l.lanePhase(request, connectionhealth.ClassRead, connectionhealth.LocReadLane)
 				select {
 				case reads <- pending{service: service, request: request, health: h, queuedAt: time.Now()}:
@@ -1503,6 +1518,12 @@ func (l *Link) ReadLaneReadings() (active, waiting capacity.Reading) {
 		waiting.Note = fmt.Sprintf("the read queue holds %d, not the register's %d", cap(l.readQueue), CloudReadQueueLimit)
 	}
 	return
+}
+
+func (l *Link) BotFollowReading() capacity.Reading {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return capacity.Reading{Known: true, Used: int64(len(l.botFollow))}
 }
 
 func (l *Link) LaneRefusalReading() capacity.Reading {

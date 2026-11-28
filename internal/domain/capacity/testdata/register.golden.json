@@ -4183,7 +4183,8 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/projectassistant.MaxRosterWakeups",
-      "internal/adapters/projectassistantstore.(*Store).SubscribeRoster:chan(pa.MaxRosterWakeups)"
+      "internal/adapters/projectassistantstore.(*Store).SubscribeRoster:chan(pa.MaxRosterWakeups)",
+      "internal/adapters/projectassistantstore.(*Store).SubscribeChat:chan(pa.MaxRosterWakeups)"
     ]
   },
   {
@@ -6423,6 +6424,27 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/app/orchestrator.CallbackTailLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "cloud.bot_follow_waiters",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 16,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.MaximumCloudBotFollowWaiters",
+      "internal/transport/cloud.(*Link).runService:chan(capacity.MaximumCloudBotFollowWaiters)"
     ]
   },
   {

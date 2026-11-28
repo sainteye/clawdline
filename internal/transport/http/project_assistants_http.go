@@ -255,7 +255,7 @@ func paRoute(r *http.Request) (paHTTPRoute, error) {
 					switch parts[1] {
 					case "messages":
 						return paHTTPRoute{bot: bot, action: "history"}, nil
-					case "events", "export", "send-receipt", "view", "rules", "output", "input", "memory-view", "configuration", "login-profiles", "extensions", "network-settings", "handoff-card":
+					case "events", "export", "send-receipt", "view", "view-follow", "rules", "output", "input", "memory-view", "configuration", "login-profiles", "extensions", "network-settings", "handoff-card":
 						return paHTTPRoute{bot: bot, action: parts[1]}, nil
 					}
 				}
@@ -389,7 +389,7 @@ func (h *projectAssistantHTTP) handle(w http.ResponseWriter, r *http.Request) (a
 	}
 	source, err := h.status(r.Context(), true)
 	if err != nil {
-		if r.Method == http.MethodGet && route.action == "view" {
+		if r.Method == http.MethodGet && (route.action == "view" || route.action == "view-follow") {
 			err = paReadViewFailure(err, "view_source")
 		}
 		return nil, err
@@ -453,7 +453,7 @@ func (h *projectAssistantHTTP) read(r *http.Request, route paHTTPRoute) (any, er
 	if route.action == "output" {
 		return h.readOutput(r, route)
 	}
-	if route.action == "view" {
+	if route.action == "view" || route.action == "view-follow" {
 		return h.readView(r, route)
 	}
 	if route.action == "attachment" {

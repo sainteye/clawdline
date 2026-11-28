@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "englishContentKeys": 15001,
-  "riskKeys": 6343,
-  "nonRiskCount": 8658,
+  "englishContentKeys": 15003,
+  "riskKeys": 6344,
+  "nonRiskCount": 8659,
   "groups": [
     {
       "name": "acp / other",
@@ -640,7 +640,7 @@
     },
     {
       "name": "capacityRow / other",
-      "count": 829,
+      "count": 830,
       "sources": [
         null
       ],
@@ -910,6 +910,7 @@
         "capacityRow.cache.transcript_delta_pages.full",
         "capacityRow.cache.transcript_delta_pages.what",
         "capacityRow.callback.per_machine.what",
+        "capacityRow.cloud.bot_follow_waiters.what",
         "capacityRow.cloud.browser_invite_name_characters.what",
         "capacityRow.cloud.browser_invite_request_bytes.what",
         "capacityRow.cloud.content_key_epoch_record_bytes.what",

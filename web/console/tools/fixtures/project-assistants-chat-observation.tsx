@@ -14,6 +14,8 @@ Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>visi
 localStorage.setItem("ui_language",language)
 await bootCatalog(tag=>"/catalog/"+tag+".json")
 const carried=["status","list","projects","view","send","answer","read","export"].map(word=>"project-assistants."+word)
+const supportsFollow=query.get("follow")==="1"
+if(supportsFollow)carried.push("project-assistants.view-follow")
 const phases:unknown[]=[]
 async function call(id:string,word:string,fields:object,signal?:AbortSignal){
   phases.push({phase:"emitted",word,...fields,at:performance.now()})
@@ -30,7 +32,7 @@ const relay={machineDescriptor:()=>({machine:{commands:carried}}),
   _machineRequest:async(_machine:string,word:string,fields:object,_kind:unknown,_timeout:unknown,options?:{signal?:AbortSignal})=>call("read-"+crypto.randomUUID(),word,fields,options?.signal),
   _machineRequestAs:async(id:string,_machine:string,word:string,fields:object)=>call(id,word,fields),
 }
-const grant={accountKey:"synthetic-cloud-account",readerID:"synthetic-viewer",machineID:READ_MACHINE,authorizationRevision:"fixed-grant",apiLevel:86,paired:true,online:true,writable:true}
+const grant={accountKey:"synthetic-cloud-account",readerID:"synthetic-viewer",machineID:READ_MACHINE,authorizationRevision:"fixed-grant",apiLevel:supportsFollow?132:86,paired:true,online:true,writable:true}
 const source=new ProjectAssistantSourceClient(grant,capturedAssistantRelayFetch(READ_MACHINE,()=>relay,carried),()=>grant)
 source.canGroups=()=>false
 const sources=[source]

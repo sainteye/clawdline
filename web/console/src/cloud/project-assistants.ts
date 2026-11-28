@@ -54,6 +54,7 @@ export const PROJECT_ASSISTANTS_ROSTER_API_LEVEL = 71
 export const PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL = 69
 export const PROJECT_ASSISTANTS_API_LEVEL = 60
 export const PROJECT_ASSISTANTS_VIEW_API_LEVEL = 61
+const PROJECT_ASSISTANTS_FOLLOW_API_LEVEL = 132
 // Pictures with a message and their read route arrived at 62.
 export const PROJECT_ASSISTANTS_PICTURES_API_LEVEL = 62
 export const PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL = 68
@@ -548,14 +549,18 @@ export class ProjectAssistantSourceClient implements SourceClient {
       return new BotReadObservation(mode,start,data => report({...data,machine:this.machineID}),interactionID)
     }
   }
-  async view(r: W.ProjectAssistantReadViewRequest,s: AbortSignal,observation?: BotReadObservation) {
+  canFollowView(): boolean {
+    return this.grant.accountKey !== "local" && (this.currentGrant()?.apiLevel ?? 0) >= PROJECT_ASSISTANTS_FOLLOW_API_LEVEL
+  }
+  async view(r: W.ProjectAssistantReadViewRequest,s: AbortSignal,observation?: BotReadObservation,follow=false) {
     this.key(r.key);readViewRequest(r)
+    if(follow&&(!this.canFollowView()||r.mode!=="events"||!r.team_cards||!r.defer_trace_count))throw failure("pa_unsupported")
     const level=r.mode==="progress"?PROJECT_ASSISTANTS_PROGRESS_API_LEVEL:r.exchange_excerpts?PROJECT_ASSISTANTS_EXCHANGE_EXCERPTS_API_LEVEL:r.defer_trace_count?PROJECT_ASSISTANTS_DEFER_TRACE_COUNT_API_LEVEL:r.team_cards?PROJECT_ASSISTANTS_TEAM_CARDS_API_LEVEL:PROJECT_ASSISTANTS_VIEW_API_LEVEL
     const mode = this.grant.accountKey === "local" ? r.mode === "snapshot" ? "local-view" : "standard" : "cloud-view"
-    const answer=await this.request<W.ProjectAssistantReadViewResponse>(endpoint(r.key,"/view")+query({
+    const answer=await this.request<W.ProjectAssistantReadViewResponse>(endpoint(r.key,follow?"/view-follow":"/view")+query({
       machine_id:this.machineID,conversation_id:r.conversation_id,mode:r.mode,source_epoch:r.source_epoch,cursor:r.cursor,after_seq:r.after_seq,page_size:r.page_size,
       ...(r.team_cards?{team_cards:"true"}:{}),...(r.defer_trace_count?{defer_trace_count:"true"}:{}),...(r.exchange_excerpts?{exchange_excerpts:"true"}:{})
-    }),s,undefined,"GET",true,level,mode,observation)
+    }),s,undefined,"GET",true,follow?PROJECT_ASSISTANTS_FOLLOW_API_LEVEL:level,mode,observation)
     this.check(s,false,false,PROJECT_ASSISTANTS_VIEW_API_LEVEL,mode)
     if(!answer?.head)throw failure("pa_invalid")
     // The path owns Bot identity. Chat independently checks the captured Project scope.
@@ -888,6 +893,24 @@ function groupRelayFields(action: string, fields: Record<string, unknown>) {
   return fields
 }
 
+function assistantViewRelayRequest(key:W.ProjectAssistantBotKey, url:URL, q:Record<string,string>, init:RequestInit|undefined, tail:string) {
+  const fields=["machine_id","conversation_id","mode","source_epoch","cursor","after_seq","page_size"]
+  for(const flag of ["team_cards","defer_trace_count","exchange_excerpts"]){
+    if(!url.searchParams.has(flag))continue
+    if(q[flag]!=="true")throw failure("pa_invalid")
+    fields.push(flag)
+  }
+  if(init?.body!=null||url.searchParams.size!==fields.length||fields.some(field=>!url.searchParams.has(field))||Object.keys(q).some(field=>!fields.includes(field))||! /^(0|[1-9][0-9]*)$/.test(q.after_seq)||! /^[1-9][0-9]*$/.test(q.page_size))throw failure("pa_invalid")
+  const request:W.ProjectAssistantReadViewRequest={key,conversation_id:q.conversation_id,mode:q.mode as W.ProjectAssistantReadViewMode,source_epoch:q.source_epoch,cursor:q.cursor,after_seq:Number(q.after_seq),page_size:Number(q.page_size),...Object.fromEntries(fields.slice(7).map(flag=>[flag,true]))}
+  readViewRequest(request)
+  if(tail==="/view-follow"){
+    if(request.mode!=="events"||!request.team_cards||!request.defer_trace_count)throw failure("pa_invalid")
+    return {word:"project-assistants.view-follow",kind:"read" as const,
+      fields:{key,conversation_id:request.conversation_id,source_epoch:request.source_epoch,after_seq:request.after_seq,page_size:request.page_size},id:""}
+  }
+  return {word:"project-assistants.view",kind:"read" as const,fields:{...request},id:""}
+}
+
 export function assistantRelayRequest(input: string, init?: RequestInit) {
   const url = new URL(input,"http://source.invalid"), method = init?.method ?? "GET"
   if(url.pathname.startsWith("/v1/browser/")||url.pathname===chartersPath||url.pathname.startsWith(chartersPath+"/")||url.pathname.startsWith(botRequestPath+"/"))return prefixedRelayRequest(url,method,init)
@@ -987,18 +1010,7 @@ export function assistantRelayRequest(input: string, init?: RequestInit) {
       if(init?.body!=null||url.searchParams.size!==1||!q.machine_id)throw failure("pa_invalid")
       return {word:"project-assistants.team-plans",kind:"read" as const,fields:{key},id:""}
     }
-    if(tail==="/view") {
-      const fields=["machine_id","conversation_id","mode","source_epoch","cursor","after_seq","page_size"]
-      for(const flag of ["team_cards","defer_trace_count","exchange_excerpts"]){
-        if(!url.searchParams.has(flag))continue
-        if(q[flag]!=="true")throw failure("pa_invalid")
-        fields.push(flag)
-      }
-      if(init?.body!=null||url.searchParams.size!==fields.length||fields.some(field=>!url.searchParams.has(field))||Object.keys(q).some(field=>!fields.includes(field))||! /^(0|[1-9][0-9]*)$/.test(q.after_seq)||! /^[1-9][0-9]*$/.test(q.page_size))throw failure("pa_invalid")
-      const request:W.ProjectAssistantReadViewRequest={key,conversation_id:q.conversation_id,mode:q.mode as W.ProjectAssistantReadViewMode,source_epoch:q.source_epoch,cursor:q.cursor,after_seq:Number(q.after_seq),page_size:Number(q.page_size),...Object.fromEntries(fields.slice(7).map(flag=>[flag,true]))}
-      readViewRequest(request)
-      return {word:"project-assistants.view",kind:"read" as const,fields:{...request},id:""}
-    }
+    if(tail==="/view"||tail==="/view-follow")return assistantViewRelayRequest(key,url,q,init,tail)
     if(tail==="/routines/preview") {
       const fields=["machine_id","project_id","canonical_id","kind","conversation_id","expression","time_zone"]
       if(init?.body!=null||url.searchParams.size!==fields.length||fields.some(field=>url.searchParams.getAll(field).length!==1))throw failure("pa_invalid")
@@ -1128,9 +1140,11 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
     const traced = request.word === "project-assistants.view" && connection._machineRequestAs ? observation : undefined
     if (!(read ? traced || connection._machineRequest : connection._machineRequestAs)) throw notSent(failure("pa_unsupported"))
     observation?.mark("admitted")
+    const waitForEvents=request.word==="project-assistants.view-follow"
     const answer = traced ? await connection._machineRequestAs!(traced.id,machineID,request.word,request.fields,"read",undefined,
       {signal:init?.signal ?? undefined, observeBotRead:traced.mark}) :
-      read ? await connection._machineRequest?.(machineID,request.word,request.fields,"read",undefined,{signal:init?.signal ?? undefined}) :
+      read ? await connection._machineRequest?.(machineID,request.word,request.fields,"read",waitForEvents?LOCAL_BOT_READ_TIMEOUT_MS:undefined,
+        {signal:init?.signal ?? undefined,...(waitForEvents?{probe:false}:{})}) :
       await connection._machineRequestAs?.(request.id,machineID,request.word,request.fields,"action")
     if (answer === undefined) throw failure("pa_unsupported")
     if (init?.signal?.aborted) throw new DOMException("Aborted","AbortError")
