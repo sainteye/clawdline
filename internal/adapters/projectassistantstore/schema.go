@@ -61,6 +61,8 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		charterChecksSchema,
 		reactionsSchema,
 		handoffCardSchema,
+		dreamStateSchema,
+		dreamRunsSchema,
 		handoffReceiptSchema,
 		backgroundTaskSchema,
 		`CREATE UNIQUE INDEX IF NOT EXISTS project_assistant_background_worker ON project_assistant_background_tasks(machine,worker) WHERE worker<>''`,

@@ -639,6 +639,31 @@
     "Err": true
   },
   {
+    "Name": "bots.dream_changes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.dream_message_characters",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.dream_messages",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.dream_reply_characters",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.dream_runs",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.error_kind_bytes",
     "Known": true,
     "Note": true

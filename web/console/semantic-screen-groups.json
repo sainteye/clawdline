@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "englishContentKeys": 15003,
-  "riskKeys": 6344,
-  "nonRiskCount": 8659,
+  "englishContentKeys": 15013,
+  "riskKeys": 6347,
+  "nonRiskCount": 8666,
   "groups": [
     {
       "name": "acp / other",
@@ -640,7 +640,7 @@
     },
     {
       "name": "capacityRow / other",
-      "count": 830,
+      "count": 837,
       "sources": [
         null
       ],
@@ -749,6 +749,13 @@
         "capacityRow.bots.dispatch_seconds.what",
         "capacityRow.bots.dispatched_strip_rows.full",
         "capacityRow.bots.dispatched_strip_rows.what",
+        "capacityRow.bots.dream_changes.full",
+        "capacityRow.bots.dream_changes.what",
+        "capacityRow.bots.dream_message_characters.full",
+        "capacityRow.bots.dream_message_characters.what",
+        "capacityRow.bots.dream_messages.full",
+        "capacityRow.bots.dream_messages.what",
+        "capacityRow.bots.dream_reply_characters.what",
         "capacityRow.bots.event_rows.what",
         "capacityRow.bots.exchange_excerpt_characters.what",
         "capacityRow.bots.extensions.what",

@@ -526,6 +526,12 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 				}
 				delete(after, table)
 			}
+			for _, table := range []string{"project_assistant_bot_dream_state", "project_assistant_bot_dreams"} {
+				if rows, exists := after[table]; !exists || len(rows) != 0 {
+					t.Fatal("migration did not create an empty dream table", table)
+				}
+				delete(after, table)
+			}
 			for _, table := range []string{"project_assistant_handoff_cards", "project_assistant_handoff_receipts"} {
 				if rows, exists := after[table]; !exists || len(rows) != 0 {
 					t.Fatal("migration did not create an empty source-local handoff table", table)
@@ -559,6 +565,7 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 
 				if strings.HasPrefix(statement, "CREATE TABLE project_assistant_network_settings (") || strings.HasPrefix(statement, "CREATE TABLE project_assistant_reactions (") ||
 					strings.HasPrefix(statement, "CREATE TABLE project_assistant_handoff_cards (") || strings.HasPrefix(statement, "CREATE TABLE project_assistant_handoff_receipts (") ||
+					strings.HasPrefix(statement, "CREATE TABLE project_assistant_bot_dream") ||
 					strings.HasPrefix(statement, "CREATE TABLE project_assistant_tower_floor") || strings.Contains(statement, "project_assistant_charter_") {
 					continue
 				}

@@ -292,6 +292,19 @@ type Memory interface {
 	Forget(context.Context, ForgetRequest) (pa.MemoryRevision, error)
 }
 
+// DreamWrite is one dream run's memory changes, or the undo of a kept run,
+// applied together with its record at the memory revision the run read.
+type DreamWrite struct {
+	Command          pa.Command
+	Project          pa.ProjectScope
+	ExpectedRevision int64
+	Upserts          []pa.MemoryEntry
+	Removes          []string
+	Run              *pa.DreamRun
+	State            pa.DreamState
+	Undo             string
+}
+
 type MemoryWrite struct {
 	Command          pa.Command
 	ExpectedRevision int64

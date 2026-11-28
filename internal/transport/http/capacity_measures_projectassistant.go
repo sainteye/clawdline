@@ -356,6 +356,12 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 		},
 		"bots.config_choices": pure,
 		"bots.memory_preview": pure,
+		// One daily dream run's reads and changes, and its retained history.
+		"bots.dream_messages":           pure,
+		"bots.dream_message_characters": pure,
+		"bots.dream_reply_characters":   pure,
+		"bots.dream_changes":            pure,
+		"bots.dream_runs":               pure,
 		// Shared Bots settings are refused at write; no live surface reads them yet.
 		"bots.dispatch_hint_bytes":        pure,
 		"bots.dispatch_kind_bytes":        pure,

@@ -15003,5 +15003,15 @@
   "projectAssistants.heldHandedBy": "{name} handed it on",
   "projectAssistants.heldCreatedBy": "Created by {name}",
   "projectAssistants.heldChip": "{count} held",
-  "projectAssistants.heldChipLabel": "Holds Bot requests: {count}"
+  "projectAssistants.heldChipLabel": "Holds Bot requests: {count}",
+  "capacityRow.bots.dream_messages.full": "The rest wait for the next day's dream.",
+  "capacityRow.bots.dream_messages.what": "The person's messages one daily dream reads.",
+  "capacityRow.bots.dream_message_characters.full": "The message is shortened for the dream; the chat keeps it whole.",
+  "capacityRow.bots.dream_message_characters.what": "Characters of one message a dream reads.",
+  "capacityRow.bots.dream_reply_characters.full": "The reply is shortened for the dream; it is never quoted as the person's words.",
+  "capacityRow.bots.dream_reply_characters.what": "Characters of a Bot reply shown to a dream as context.",
+  "capacityRow.bots.dream_changes.full": "Later changes wait for the next dream.",
+  "capacityRow.bots.dream_changes.what": "Memory changes one dream applies.",
+  "capacityRow.bots.dream_runs.full": "The oldest run is dropped and can no longer be undone.",
+  "capacityRow.bots.dream_runs.what": "Dream runs a Bot keeps for its Dreams view and undo."
 }
