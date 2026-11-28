@@ -12453,6 +12453,7 @@
   "projectAssistants.memoryCardContext": "查看來源訊息",
   "projectAssistants.memoryCardPending": "{count} 則待確認",
   "projectAssistants.memoryCardSuggestion": "{name} 建議記住一則內容",
+  "projectAssistants.permissionContentMissing": "來源未提供這項請求的內容。",
   "projectFiles.antigravityInstructions": "Antigravity 規則",
   "projectFiles.applicability": "檔案適用範圍；Session 實際脈絡可能不同。",
   "projectFiles.sharedInstructions": "共用規則",

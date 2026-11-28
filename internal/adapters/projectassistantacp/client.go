@@ -885,23 +885,15 @@ func (c *Client) handle(f frame) error {
 		var p struct {
 			SessionID string `json:"sessionId"`
 			Update    struct {
-				SessionUpdate string `json:"sessionUpdate"`
-				MessageID     string `json:"messageId"`
-				Title         string `json:"title"`
-				// A message chunk carries one content block; a tool call
-				// carries an array. Only a chunk's block is decoded below.
-				Content      json.RawMessage `json:"content"`
-				Entries      json.RawMessage `json:"entries,omitempty"`
-				ToolCallID   string          `json:"toolCallId"`
-				Status       string          `json:"status"`
-				Meta         json.RawMessage `json:"_meta"`
+				nativeTraceUpdate
+				MessageID    string          `json:"messageId"`
 				Commands     json.RawMessage `json:"availableCommands"`
 				Used         json.RawMessage `json:"used"`
 				Size         json.RawMessage `json:"size"`
 				CompactionID string          `json:"compactionId"`
 			} `json:"update"`
 		}
-		if err := json.Unmarshal(f.Params, &p); err != nil {
+		if json.Unmarshal(f.Params, &p) != nil {
 			return refusal(pa.Invalid, "update")
 		}
 		// Native agents can publish initial session metadata before session/new replies.
@@ -931,7 +923,7 @@ func (c *Client) handle(f frame) error {
 			c.mu.Lock()
 			c.segmentClosed, c.toolSinceText = true, true
 			c.mu.Unlock()
-			return c.traceUpdate(raw(p.Update))
+			return c.traceUpdate(p.Update.nativeTraceUpdate)
 		}
 		if p.Update.SessionUpdate != "agent_message_chunk" {
 			if p.Update.SessionUpdate == "agent_thought_chunk" || p.Update.SessionUpdate == "plan" {
@@ -939,7 +931,7 @@ func (c *Client) handle(f frame) error {
 				c.segmentClosed = true
 				c.mu.Unlock()
 			}
-			return c.traceUpdate(raw(p.Update))
+			return c.traceUpdate(p.Update.nativeTraceUpdate)
 		}
 		var content struct {
 			Type string `json:"type"`
@@ -970,57 +962,11 @@ func (c *Client) handle(f frame) error {
 			}
 			c.partial += content.Text
 			c.mu.Unlock()
-			return c.traceUpdate(raw(p.Update))
+			return c.traceUpdate(p.Update.nativeTraceUpdate)
 		}
 		return nil
 	case "session/request_permission":
-		var p struct {
-			SessionID string `json:"sessionId"`
-			Options   []struct {
-				OptionID string                  `json:"optionId"`
-				Name     string                  `json:"name"`
-				Kind     pa.PermissionOptionKind `json:"kind"`
-			} `json:"options"`
-		}
-		if len(f.ID) == 0 || json.Unmarshal(f.Params, &p) != nil || p.SessionID != c.SessionID() {
-			return refusal(pa.Invalid, "permission_request")
-		}
-		id := string(f.ID)
-		e := c.event("permission-" + id)
-		c.mu.Lock()
-		sealed := c.permissionsSealed || c.failure != nil
-		deadline := c.promptDeadline
-		c.mu.Unlock()
-		if sealed {
-			return c.write(c.ctx, frame{ID: f.ID, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})})
-		}
-		if e.TurnID == "" {
-			return refusal(pa.StaleGeneration, "permission_turn")
-		}
-		readOnly := c.readOnly != nil && c.readOnly(f.Params)
-		offer := pa.PermissionOffer{ID: "native-" + e.TurnID + "-" + id, Fence: c.fence, TurnID: e.TurnID, NativeRequestID: id, ExpiresAt: deadline, State: pa.PermissionPending, Action: permissionAction(f.Params)}
-		options := make(map[string]pa.PermissionOption)
-		for _, option := range p.Options {
-			o := pa.PermissionOption{ID: option.OptionID, Label: option.Name, Kind: option.Kind, Allow: option.Kind == pa.AllowOnce || option.Kind == pa.AllowAlways, ReadOnly: readOnly}
-			if o.ID == "" {
-				return refusal(pa.Invalid, "permission_option")
-			}
-			offer.Options = append(offer.Options, o)
-			options[o.ID] = o
-		}
-		c.mu.Lock()
-		if c.permissionsSealed || c.failure != nil || c.turnID != e.TurnID {
-			c.mu.Unlock()
-			return c.write(c.ctx, frame{ID: f.ID, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})})
-		}
-		if _, exists := c.permissions[id]; exists {
-			c.mu.Unlock()
-			return nil
-		}
-		c.permissions[id] = nativePermission{turnID: e.TurnID, id: append(json.RawMessage(nil), f.ID...), options: options}
-		c.mu.Unlock()
-		e.Permission = &offer
-		return c.sink(c.ctx, e)
+		return c.handlePermission(f)
 	case "clawdline/send_message":
 		var p struct {
 			SessionID string `json:"sessionId"`

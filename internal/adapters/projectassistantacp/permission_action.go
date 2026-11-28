@@ -9,6 +9,71 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
+func (c *Client) handlePermission(f frame) error {
+	var p struct {
+		SessionID string          `json:"sessionId"`
+		ToolCall  json.RawMessage `json:"toolCall"`
+		Options   []struct {
+			OptionID string                  `json:"optionId"`
+			Name     string                  `json:"name"`
+			Kind     pa.PermissionOptionKind `json:"kind"`
+		} `json:"options"`
+	}
+	if len(f.ID) == 0 || json.Unmarshal(f.Params, &p) != nil || p.SessionID != c.SessionID() {
+		return refusal(pa.Invalid, "permission_request")
+	}
+	id := string(f.ID)
+	e := c.event("permission-" + id)
+	c.mu.Lock()
+	sealed := c.permissionsSealed || c.failure != nil
+	deadline := c.promptDeadline
+	c.mu.Unlock()
+	if sealed {
+		return c.write(c.ctx, frame{ID: f.ID, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})})
+	}
+	if e.TurnID == "" {
+		return refusal(pa.StaleGeneration, "permission_turn")
+	}
+	readOnly := c.readOnly != nil && c.readOnly(f.Params)
+	offer := pa.PermissionOffer{ID: "native-" + e.TurnID + "-" + id, Fence: c.fence, TurnID: e.TurnID, NativeRequestID: id, ExpiresAt: deadline, State: pa.PermissionPending, Action: permissionAction(f.Params)}
+	var tool struct {
+		ID string `json:"toolCallId"`
+	}
+	if c.agent == pa.Codex && offer.Action != nil && offer.Action.ToolKind == "execute" && strings.TrimSpace(offer.Action.Detail) == "" {
+		_ = json.Unmarshal(p.ToolCall, &tool)
+	}
+	options := make(map[string]pa.PermissionOption)
+	for _, option := range p.Options {
+		o := pa.PermissionOption{ID: option.OptionID, Label: option.Name, Kind: option.Kind, Allow: option.Kind == pa.AllowOnce || option.Kind == pa.AllowAlways, ReadOnly: readOnly}
+		if o.ID == "" {
+			return refusal(pa.Invalid, "permission_option")
+		}
+		offer.Options = append(offer.Options, o)
+		options[o.ID] = o
+	}
+	c.mu.Lock()
+	if c.permissionsSealed || c.failure != nil || c.turnID != e.TurnID {
+		c.mu.Unlock()
+		return c.write(c.ctx, frame{ID: f.ID, Result: raw(map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})})
+	}
+	if _, exists := c.permissions[id]; exists {
+		c.mu.Unlock()
+		return nil
+	}
+	if tool.ID != "" {
+		// The approval may refer to the command already reported for this tool.
+		prior := c.traceTools[tool.ID]
+		if prior.Status == "in_progress" || prior.Status == "pending" {
+			offer.Action.Detail = prior.ApprovalCommand
+			offer.Action.Shortened = offer.Action.Shortened || prior.ApprovalShortened
+		}
+	}
+	c.permissions[id] = nativePermission{turnID: e.TurnID, id: append(json.RawMessage(nil), f.ID...), options: options}
+	c.mu.Unlock()
+	e.Permission = &offer
+	return c.sink(c.ctx, e)
+}
+
 // permissionAction reads what a native permission request asks to do, so the
 // card can say it before the person answers, as Codync's card does (title by
 // tool kind, the command or input, and file diffs). It reads the ACP

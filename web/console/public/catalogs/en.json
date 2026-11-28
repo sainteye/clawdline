@@ -12453,6 +12453,7 @@
   "projectAssistants.memoryCardContext": "View the source message",
   "projectAssistants.memoryCardPending": "Pending review: {count}",
   "projectAssistants.memoryCardSuggestion": "{name} suggested a memory",
+  "projectAssistants.permissionContentMissing": "The source did not provide the details of this request.",
   "projectFiles.antigravityInstructions": "Antigravity instructions",
   "projectFiles.applicability": "File applicability; Session context may differ.",
   "projectFiles.sharedInstructions": "Shared instructions",

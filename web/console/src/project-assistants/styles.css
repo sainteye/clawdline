@@ -720,6 +720,7 @@
 .project-assistants .pa-permission-detail { margin-top:12px; }
 .project-assistants .pa-permission-detail summary { cursor:pointer;padding:8px 0;color:var(--pa-dim); }
 .project-assistants .pa-permission-detail pre { max-width:100%;overflow:auto; }
+.project-assistants .pa-permission-input { white-space:pre-wrap;overflow-wrap:anywhere; }
 .project-assistants .pa-permission-options { display:flex;flex-direction:column;margin-top:16px;background:var(--pa-bg);border-radius:18px;overflow:hidden; }
 .project-assistants .pa-permission-options button { display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:transparent;border:0;border-radius:0;min-height:48px;padding:14px 18px; }
 .project-assistants .pa-permission-options button+button { border-top:1px solid var(--pa-line); }

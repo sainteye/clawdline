@@ -145,6 +145,19 @@ test("a permission card says what the tool will do before it is answered",()=>{
   assert.match(summaryOnly,/Wants to use the network/);assert.match(summaryOnly,/curl example.com/)
 })
 
+test("a loaded command approval explains missing details before showing the choices",()=>{
+  const fence={key:{machine_id:"m",bot_id:"b"},project:{machine_id:"m",project_id:"p",canonical_id:"c",kind:"repository"},conversation_id:"c",binding_id:"x",generation:1}
+  const offer={id:"offer",fence,turn_id:"t",native_request_id:"1",state:"pending",expires_at:"2099-01-01T00:00:00Z",selected_option_id:"",
+    options:[{id:"no",kind:"reject_once",allow:false,read_only:false,label:"Cancel"}],
+    action:{title:"",tool_kind:"execute",detail:"",diffs:[],shortened:false}}
+  const card=render(PermissionCard,{offer,enabled:true,onAnswer:async()=>{},w:words("zh-Hant")})
+  assert.match(card,/來源未提供這項請求的內容[^]*拒絕這次/)
+  const recovered=render(PermissionCard,{offer:{...offer,action:{...offer.action,detail:"git status --short"}},
+    enabled:true,onAnswer:async()=>{},w:words("zh-Hant")})
+  assert.match(recovered,/<details\b[^>]*\bopen=""[^]*git status --short[^]*拒絕這次/)
+  assert.doesNotMatch(recovered,/來源未提供這項請求的內容/)
+})
+
 test("a stale cached permission detail cannot supply controls for the current turn",()=>{
   const fence={key:{machine_id:"m",bot_id:"b"},project:{machine_id:"m",project_id:"p",canonical_id:"c",kind:"repository"},conversation_id:"c",binding_id:"current",generation:2}
   const summary={id:"offer",fence,turn_id:"t",state:"pending",expires_at:"2000-01-01T00:00:00Z",detail_cursor:"d"}

@@ -4,17 +4,20 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 // Native steps follow Codync's updates.rs and tool_entry.rs at 9b471897:
 // consecutive text/thought chunks share a segment; each tool keeps its own
-// title, status and latest nonempty output/diffs. Raw tool inputs are not copied.
+// title, status and latest nonempty output/diffs.
 type nativeToolTrace struct {
-	Title  string
-	Status string
-	Output string
-	Diffs  []pa.PermissionDiff
+	Title             string
+	Status            string
+	Output            string
+	Diffs             []pa.PermissionDiff
+	ApprovalCommand   string
+	ApprovalShortened bool
 }
 
 // The supplied codex-acp 2.6 adapter streams command output through these
@@ -34,6 +37,8 @@ type nativeTraceUpdate struct {
 	SessionUpdate string            `json:"sessionUpdate"`
 	ToolCallID    string            `json:"toolCallId"`
 	Title         string            `json:"title"`
+	Kind          string            `json:"kind"`
+	RawInput      json.RawMessage   `json:"rawInput"`
 	Status        string            `json:"status"`
 	Content       json.RawMessage   `json:"content"`
 	Meta          struct {
@@ -42,11 +47,7 @@ type nativeTraceUpdate struct {
 	} `json:"_meta"`
 }
 
-func (c *Client) traceUpdate(raw json.RawMessage) error {
-	var u nativeTraceUpdate
-	if json.Unmarshal(raw, &u) != nil {
-		return refusal(pa.Invalid, "update")
-	}
+func (c *Client) traceUpdate(u nativeTraceUpdate) error {
 	category := u.SessionUpdate
 	e := c.event(c.eventID())
 	c.mu.Lock()
@@ -117,6 +118,17 @@ func (c *Client) traceUpdate(raw json.RawMessage) error {
 			c.traceTools = make(map[string]nativeToolTrace)
 		}
 		t := c.traceTools[u.ToolCallID]
+		if c.agent == pa.Codex && category == "tool_call" {
+			t.ApprovalCommand, t.ApprovalShortened = "", false
+			var input struct {
+				Command string `json:"command"`
+			}
+			if u.Kind == "execute" && json.Unmarshal(u.RawInput, &input) == nil && strings.TrimSpace(input.Command) != "" {
+				review := pa.PermissionAction{Detail: input.Command}
+				shorten(&review, capacity.MaximumBotPermissionActionBytes)
+				t.ApprovalCommand, t.ApprovalShortened = review.Detail, review.Shortened
+			}
+		}
 		if u.Title != "" {
 			t.Title = u.Title
 		}

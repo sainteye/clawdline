@@ -1,12 +1,15 @@
 package projectassistantacp
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
 func TestAPermissionCardSaysWhatTheToolWantsToDo(t *testing.T) {
@@ -45,5 +48,49 @@ func TestALargeActionIsShortenedWithinItsBound(t *testing.T) {
 	}
 	if !a.Shortened || total > capacity.MaximumBotPermissionActionBytes || !utf8.ValidString(a.Detail) {
 		t.Fatalf("shortened=%v total=%d", a.Shortened, total)
+	}
+}
+
+func TestCodexApprovalRecoversCommandFromItsToolCall(t *testing.T) {
+	var offers []*pa.PermissionOffer
+	c := &Client{
+		ctx: context.Background(), agent: pa.Codex, sessionID: "session", turnID: "turn",
+		permissions: make(map[string]nativePermission),
+		sink: func(_ context.Context, event app.ProtocolEvent) error {
+			if event.Permission != nil {
+				offers = append(offers, event.Permission)
+			}
+			return nil
+		},
+	}
+	send := func(method, id, params string) {
+		t.Helper()
+		if err := c.handle(frame{Method: method, ID: json.RawMessage(id), Params: json.RawMessage(params)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send("session/update", "", `{"sessionId":"session","update":{"sessionUpdate":"tool_call","toolCallId":"shell","kind":"execute","status":"in_progress","title":"Inspect workspace","rawInput":{"command":"git status --short","cwd":"/fixture"}}}`)
+	send("session/update", "", `{"sessionId":"session","update":{"sessionUpdate":"tool_call","toolCallId":"another","kind":"execute","status":"in_progress","title":"Another command","rawInput":{"command":"git diff --stat"}}}`)
+	ask := func(id, tool, extra string) *pa.PermissionOffer {
+		t.Helper()
+		send("session/request_permission", id, `{"sessionId":"session","toolCall":{"toolCallId":"`+tool+`","kind":"execute","status":"pending","title":""`+extra+`},"options":[{"optionId":"once","name":"Allow","kind":"allow_once"},{"optionId":"session","name":"Allow for this session","kind":"allow_always"},{"optionId":"always","name":"Always allow","kind":"allow_always"},{"optionId":"cancel","name":"Cancel","kind":"reject_once"}]}`)
+		return offers[len(offers)-1]
+	}
+	recovered := ask("1", "shell", "")
+	if recovered.Action.Detail != "git status --short" || len(recovered.Options) != 4 {
+		t.Errorf("sparse approval: %+v, options: %d", recovered.Action, len(recovered.Options))
+	}
+	direct := ask("2", "shell", `,"rawInput":{"command":"git status --porcelain=v1"}`)
+	if direct.Action.Detail != "git status --porcelain=v1" {
+		t.Errorf("approval input lost precedence: %+v", direct.Action)
+	}
+	unknown := ask("3", "different", "")
+	if unknown.Action.Detail != "" {
+		t.Errorf("unrelated command shown: %+v", unknown.Action)
+	}
+	send("session/update", "", `{"sessionId":"session","update":{"sessionUpdate":"tool_call_update","toolCallId":"shell","status":"completed"}}`)
+	completed := ask("4", "shell", "")
+	if completed.Action.Detail != "" {
+		t.Errorf("completed command shown for a new sparse approval: %+v", completed.Action)
 	}
 }

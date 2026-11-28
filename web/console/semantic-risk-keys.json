@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "englishKeys": 15001,
+  "englishKeys": 15002,
   "counts": {
-    "negation": 3771,
+    "negation": 3772,
     "state": 2563,
     "permission": 883,
     "deletion": 361,
     "uncertainty": 588
   },
-  "unionCount": 6346,
+  "unionCount": 6347,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -3243,6 +3243,7 @@
       "projectAssistants.noCapabilities",
       "projectAssistants.noInstructions",
       "projectAssistants.permissionAnswerFailed",
+      "projectAssistants.permissionContentMissing",
       "projectAssistants.previousTurnUnknown",
       "projectAssistants.queueEditFailed",
       "projectAssistants.queuePausedUnknown",
@@ -13543,6 +13544,7 @@
     "projectAssistants.pending",
     "projectAssistants.permission",
     "projectAssistants.permissionAnswerFailed",
+    "projectAssistants.permissionContentMissing",
     "projectAssistants.permissionDelete",
     "projectAssistants.permissionDispatchProject",
     "projectAssistants.pictureUnavailable",
