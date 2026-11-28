@@ -281,6 +281,206 @@ func TestPressureReclaimsOnlyEligibleDataAndKeepsActiveResources(t *testing.T) {
 	}
 }
 
+func TestScratchBudgetPressureKeepsUnverifiedRecentScratch(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		protect func(*testing.T, fixture)
+	}{
+		{"pinned", func(t *testing.T, f fixture) {
+			if _, err := f.s.Pin(context.Background(), f.scope, f.allocation.Resource.ID, true); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"unfinished", func(_ *testing.T, f fixture) { f.owner.Complete = false }},
+		{"owner present", func(_ *testing.T, f fixture) { f.owner.Presence = "present" }},
+		{"reader present", func(_ *testing.T, f fixture) { f.owner.UsePresence = "present" }},
+		{"reader unknown", func(_ *testing.T, f fixture) { f.owner.UsePresence = "unknown" }},
+		{"outputs unsaved", func(_ *testing.T, f fixture) { f.owner.OutputsSaved = false }},
+		{"outputs changed", func(t *testing.T, f fixture) {
+			if err := os.WriteFile(filepath.Join(f.output, "extra.txt"), []byte("more output"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"identity changed after accounting", func(t *testing.T, f fixture) {
+			f.s.Uses = func(context.Context, taskresource.Resource) string {
+				if err := os.WriteFile(filepath.Join(f.allocation.Path, ".owner"), []byte("different generation"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return "absent"
+			}
+		}},
+		{"reader arrived after intent", func(_ *testing.T, f fixture) {
+			f.s.Fault = func(phase, _ string) error {
+				if phase == "after_intent" {
+					f.owner.UsePresence = "present"
+				}
+				return nil
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setup(t, taskresource.Scratch)
+			ctx := context.Background()
+			f.owner.CompletedAt = f.now.Add(-time.Hour).Unix()
+			p := taskresource.DefaultPolicy()
+			p.ScratchTotal = 1
+			f.s.Policy = func() taskresource.Policy { return p }
+			id := f.allocation.Resource.ID
+			if _, err := f.s.Seal(ctx, f.scope, id); err != nil {
+				t.Fatal(err)
+			}
+			tc.protect(t, f)
+			if err := f.s.ReclaimScratchPressure(ctx, time.Second); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(filepath.Join(f.allocation.Path, "rebuildable.tmp")); err != nil || string(data) != "temporary computation" {
+				t.Fatalf("unverified scratch was not kept: %q (%v)", data, err)
+			}
+			preserved(t, f)
+		})
+	}
+}
+
+func measuredScratchBytes(t *testing.T, f fixture, a Allocation) int64 {
+	t.Helper()
+	sample, err := f.s.FS.Measure(context.Background(), a.Resource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sample.AllocationKnown {
+		return sample.Allocated
+	}
+	return sample.Logical
+}
+
+func TestScratchBudgetPressureKeepsRecentScratchWithinBudget(t *testing.T) {
+	f := setup(t, taskresource.Scratch)
+	ctx := context.Background()
+	f.owner.CompletedAt = f.now.Add(-time.Hour).Unix()
+	if _, err := f.s.Seal(ctx, f.scope, f.allocation.Resource.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.owner.Complete = false
+	log, err := f.s.Allocate(ctx, f.scope, "task", f.owner.Owner.ID, taskresource.Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.owner.Complete = true
+	if err := os.WriteFile(filepath.Join(log.Path, "raw"), []byte("raw output"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := taskresource.DefaultPolicy()
+	p.ScratchTotal = measuredScratchBytes(t, f, f.allocation)
+	f.s.Policy = func() taskresource.Policy { return p }
+	f.s.OtherUsage = func(context.Context) (taskresource.Usage, error) {
+		return taskresource.Usage{Known: true, ScratchTotal: p.ScratchTotal + 1}, nil
+	}
+	for _, allowance := range []int64{0, 1} {
+		p.ScratchTotal += allowance
+		if err := f.s.ReclaimScratchPressure(ctx, time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if missing, err := f.s.FS.Absent(f.allocation.Resource); err != nil || missing {
+			t.Fatalf("scratch at or below budget was not kept: %v", err)
+		}
+	}
+}
+
+func TestScratchBudgetPressureRequiresCurrentBackgroundAccounting(t *testing.T) {
+	f := setup(t, taskresource.Scratch)
+	ctx := context.Background()
+	f.owner.CompletedAt = f.now.Add(-time.Hour).Unix()
+	id := f.allocation.Resource.ID
+	if _, err := f.s.Seal(ctx, f.scope, id); err != nil {
+		t.Fatal(err)
+	}
+	p := taskresource.DefaultPolicy()
+	p.ScratchTotal = 1
+	f.s.Policy = func() taskresource.Policy { return p }
+	sample, err := f.s.measureRegisteredScratch(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := f.s.plan(ctx, f.scope, []string{id}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failure Failure
+	if _, err := f.s.Apply(ctx, f.scope, plan, uuid.NewString()); !errors.As(err, &failure) || failure.Code != "resource_plan_changed" {
+		t.Fatalf("ordinary apply accepted an early cleanup plan: %v", err)
+	}
+	if _, err := f.s.Measure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.apply(ctx, f.scope, plan, uuid.NewString(), &sample); !errors.Is(err, errMeasurementChanged) {
+		t.Fatalf("background apply accepted obsolete accounting: %v", err)
+	}
+	if missing, err := f.s.FS.Absent(f.allocation.Resource); err != nil || missing {
+		t.Fatalf("scratch was removed without current background accounting: %v", err)
+	}
+}
+
+func TestScratchBudgetPressureReclaimsOldestAndUsesFreshAccountingToStop(t *testing.T) {
+	f := setup(t, taskresource.Scratch)
+	ctx := context.Background()
+	// Put the oldest row last in registry order so the test distinguishes age
+	// order from the registry's UUID order.
+	oldest := f.allocation.Resource
+	oldest.ID, oldest.Generation = "ffffffff-ffff-4fff-bfff-ffffffffffff", uuid.NewString()
+	oldest.RelativePath = oldest.ID
+	oldest.CreatedAt = f.now.Add(-27 * time.Hour).Unix()
+	identity, err := f.s.FS.Allocate(oldest.ID, oldest.Generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldest.Identity = identity
+	if err := f.s.Store.RegisterTaskResource(ctx, oldest); err != nil {
+		t.Fatal(err)
+	}
+	f.owner.Complete = false
+	f.s.Clock = func() time.Time { return f.now.Add(-2 * time.Hour) }
+	newest, err := f.s.Allocate(ctx, f.scope, "task", f.owner.Owner.ID, taskresource.Scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.Clock = func() time.Time { return f.now }
+	f.owner.Complete, f.owner.CompletedAt = true, f.now.Add(-time.Hour).Unix()
+	padding := filepath.Join(newest.Path, "padding")
+	if err := os.WriteFile(padding, make([]byte, 64*1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{oldest.ID, f.allocation.Resource.ID, newest.Resource.ID} {
+		if _, err := f.s.Seal(ctx, f.scope, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := taskresource.DefaultPolicy()
+	p.ScratchTotal = measuredScratchBytes(t, f, f.allocation) + measuredScratchBytes(t, f, newest) - 1
+	f.s.Policy = func() taskresource.Policy { return p }
+	f.s.Fault = func(phase, id string) error {
+		if phase == "after_remove" && id == oldest.ID {
+			return os.Remove(padding)
+		}
+		return nil
+	}
+	if err := f.s.ReclaimScratchPressure(ctx, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.s.Store.TaskResource(ctx, oldest.ID)
+	if err != nil || r.LastOutcome != "removed" || r.LastReason != taskresource.ScratchBudgetPressure {
+		t.Fatalf("oldest recent scratch did not get an early cleanup receipt: %+v (%v)", r, err)
+	}
+	for _, a := range []Allocation{f.allocation, newest} {
+		if missing, err := f.s.FS.Absent(a.Resource); err != nil || missing {
+			t.Fatalf("newer scratch was removed after fresh accounting dropped below budget: %v", err)
+		}
+	}
+	if total := measuredScratchBytes(t, f, f.allocation) + measuredScratchBytes(t, f, newest); total >= p.ScratchTotal {
+		t.Fatalf("test did not cross the budget after removing the oldest: %d >= %d", total, p.ScratchTotal)
+	}
+	preserved(t, f)
+}
+
 func TestCacheTargetsKeepProtectedDataWithoutBlockingWork(t *testing.T) {
 	for _, active := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unsealed", true: "active"}[active], func(t *testing.T) {

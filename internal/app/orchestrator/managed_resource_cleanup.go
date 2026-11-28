@@ -60,6 +60,11 @@ func (b *Broker) runManagedResourceCleanup(ctx context.Context) {
 	go func() {
 		budget := capacity.ResourceCleanupItemSecondsLimit * time.Second
 		next, err := b.sweepManagedResourceBatches(run, after, budget)
+		if err == nil {
+			if pressureErr := b.Resources.ReclaimScratchPressure(run, budget); pressureErr != nil && run.Err() == nil {
+				log.Printf("managed scratch pressure cleanup deferred: %v", pressureErr)
+			}
+		}
 		if measure && err == nil {
 			sample, stop := context.WithTimeout(run, budget)
 			_, _ = b.Resources.Measure(sample)

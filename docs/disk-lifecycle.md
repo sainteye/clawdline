@@ -9,12 +9,12 @@ filesystem before and after a cleanup to measure what it actually released.
 
 ## What the broker can currently reclaim
 
-The task reclaimer in `internal/app/orchestrator/reclaim.go` checks a terminal
-task record, its exact broker-owned path, the grace period, and positive
+The legacy task reclaimer in `internal/app/orchestrator/reclaim.go` checks a terminal
+task record, its exact broker-owned path, the default 24-hour grace period, and positive
 evidence that the owner left, accepted saved results and an unchanged protected-output
 manifest. It rechecks the scratch tree, owner and open readers after recording
-intent. All terminal outcomes keep scratch for at least 24 hours. Missing output
-proof, nested repositories and uncertain linked trees keep the scratch for review.
+intent. Missing output proof, nested repositories and uncertain linked trees
+keep the scratch for review.
 Only then does it remove the task's `work/`.
 `CHILD.md` and `result.json` remain evidence for the Root; `artifacts/` follows
 the retention below. Go
@@ -22,6 +22,11 @@ modules downloaded into `work/` may have read-only directories; the removal
 prepares directories under that proved scratch path for deletion and leaves
 shared module caches and symlink targets alone. A failed removal remains a
 `kept` decision with `remove_failed` and can be reconsidered on a later sweep.
+
+Registered scratch is normally retained for 24 hours. When its measured total
+exceeds 16 GiB, background maintenance can reclaim it earlier if the task has
+ended and all other reclamation checks pass. See the registered scratch policy
+below for the required evidence.
 
 ### Task artifacts expire after 30 days (decided 2026-11-23)
 
@@ -262,11 +267,18 @@ still protects each task's own resources. A compile
 request with enough measured disk reserve returns after measurement,
 without waiting for optional cache inspection, output hashing or eviction. Unknown
 filenames remain protected. The 16 GiB totals for cache and scratch each trigger
-a capacity notice. Background maintenance continues to reclaim eligible data on
-its regular schedule. Low filesystem reserve or unknown required measurements
-can refuse later heavy work. Cache entries have no 24-hour delay; ordinary
-scratch still keeps 24 hours and raw logs seven days. A future Project-scoped Bot
-uses the same service, without publication, unpinning or arbitrary-path authority.
+a capacity notice. After ordinary cleanup, background maintenance checks the
+fixed 16 GiB budget for registered scratch. If that total exceeds the budget, it
+can reclaim scratch before the ordinary 24-hour retention ends. The task must
+have ended, its owner and readers must be absent, its saved outputs must match
+their seal, the path and filesystem identity must verify, and the scratch must
+be unpinned. Cleanup starts with the oldest eligible scratch by creation time
+and measures the registered scratch again after each removal. It stops once the
+total is at or below 16 GiB or the measurement cannot be verified. Raw logs
+keep seven days. Low filesystem reserve or unknown required measurements can
+refuse later heavy work. Cache entries have no 24-hour delay. A future
+Project-scoped Bot uses the same service, without publication, unpinning or
+arbitrary-path authority.
 Manual legacy/default caches are never silently adopted.
 
 ## Remaining product work

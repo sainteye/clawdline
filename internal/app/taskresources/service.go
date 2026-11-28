@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -238,10 +239,10 @@ type Inspection struct {
 }
 
 func (s *Service) inspect(ctx context.Context, scope Scope, id string) (Inspection, error) {
-	return s.inspectFor(ctx, scope, id, "")
+	return s.inspectFor(ctx, scope, id, "", false)
 }
 
-func (s *Service) inspectFor(ctx context.Context, scope Scope, id, execution string) (Inspection, error) {
+func (s *Service) inspectFor(ctx context.Context, scope Scope, id, execution string, scratchPressure bool) (Inspection, error) {
 	r, err := s.resource(ctx, scope, id)
 	if err != nil {
 		return Inspection{}, err
@@ -298,7 +299,11 @@ func (s *Service) inspectFor(ctx context.Context, scope Scope, id, execution str
 		}
 		f.ManifestMatches = err == nil && i.Manifest == evaluated.Manifest
 	}
-	i.Decision = taskresource.Evaluate(evaluated, s.policy(), f, s.now())
+	if scratchPressure {
+		i.Decision = taskresource.EvaluateScratchPressure(evaluated, s.policy(), f, s.now())
+	} else {
+		i.Decision = taskresource.Evaluate(evaluated, s.policy(), f, s.now())
+	}
 	if scanErr != nil {
 		i.Decision = taskresource.Decision{Resource: id, Outcome: "kept", Reason: "resource_tree_unverified", NextOwner: "broker"}
 		if errors.Is(scanErr, resourcefs.ErrChanged) {
@@ -345,6 +350,10 @@ type Plan struct {
 }
 
 func (s *Service) Plan(ctx context.Context, scope Scope, ids []string) (Plan, error) {
+	return s.plan(ctx, scope, ids, false)
+}
+
+func (s *Service) plan(ctx context.Context, scope Scope, ids []string, scratchPressure bool) (Plan, error) {
 	if !s.ready() || !scope.Inspect {
 		return Plan{}, fail("resource_inspection_not_allowed")
 	}
@@ -358,7 +367,7 @@ func (s *Service) Plan(ctx context.Context, scope Scope, ids []string) (Plan, er
 		if n > 0 && ids[n-1] == id {
 			return Plan{}, fail("resource_plan_duplicate")
 		}
-		i, err := s.inspect(ctx, scope, id)
+		i, err := s.inspectFor(ctx, scope, id, "", scratchPressure)
 		if err != nil {
 			return Plan{}, err
 		}
@@ -391,6 +400,10 @@ type Result struct {
 // the durable receipt mechanism used by the broker; a lost/orphaned request is
 // reconciled, never blindly executed again.
 func (s *Service) Apply(ctx context.Context, scope Scope, plan Plan, execution string) (Result, error) {
+	return s.apply(ctx, scope, plan, execution, nil)
+}
+
+func (s *Service) apply(ctx context.Context, scope Scope, plan Plan, execution string, pressure *scratchAccounting) (Result, error) {
 	if !scope.Reclaim {
 		return Result{}, fail("resource_cleanup_not_allowed")
 	}
@@ -409,6 +422,9 @@ func (s *Service) Apply(ctx context.Context, scope Scope, plan Plan, execution s
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if pressure != nil && (!s.scratchAccountingCurrent(pressure.revision) || pressure.total <= s.policy().ScratchTotal) {
+		return Result{}, measurementFailure("resource_measurement_changed", errMeasurementChanged).WithContext(ctx, "cleanup.scratch_revision", "")
+	}
 	key := store.ReceiptKey{Scope: "resources.cleanup", Actor: scope.Actor, Key: execution}
 	claim, err := s.Store.LookupReceipt(ctx, key)
 	if err != nil {
@@ -434,7 +450,7 @@ func (s *Service) Apply(ctx context.Context, scope Scope, plan Plan, execution s
 		return Result{}, fail("resource_execution_expired")
 	}
 	if claim.Outcome != store.ReceiptOrphaned {
-		fresh, err := s.Plan(ctx, scope, ids)
+		fresh, err := s.plan(ctx, scope, ids, pressure != nil)
 		if err != nil {
 			return Result{}, err
 		}
@@ -493,7 +509,7 @@ func (s *Service) Apply(ctx context.Context, scope Scope, plan Plan, execution s
 			out.Items = append(out.Items, row)
 			continue
 		}
-		fresh, err := s.inspect(ctx, scope, r.ID)
+		fresh, err := s.inspectFor(ctx, scope, r.ID, "", pressure != nil)
 		if err != nil {
 			return Result{}, err
 		}
@@ -533,7 +549,7 @@ func (s *Service) applyRemovalLocked(ctx context.Context, scope Scope, item Insp
 	if err := s.FS.Remove(ctx, r, item.Snapshot.Digest); err != nil {
 		row.Reason = "remove_failed"
 	} else {
-		row.Outcome, row.Reason = "removed", "completed_owned_scratch"
+		row.Outcome, row.Reason = "removed", item.Decision.Reason
 		row.LogicalBytes, row.AllocatedBytes, row.AllocationKnown = item.Snapshot.Logical, item.Snapshot.Allocated, item.Snapshot.AllocationKnown
 	}
 	return row, s.finishRemovalLocked(ctx, r, execution, scope.Actor, row)
@@ -604,7 +620,7 @@ func (s *Service) prepareRemovalLocked(ctx context.Context, scope Scope, item In
 			return "", err
 		}
 	}
-	if _, err := s.mark(ctx, r, execution, scope.Actor, "removing", "completed_owned_scratch"); err != nil {
+	if _, err := s.mark(ctx, r, execution, scope.Actor, "removing", item.Decision.Reason); err != nil {
 		return "", err
 	}
 	if s.Fault != nil {
@@ -614,7 +630,7 @@ func (s *Service) prepareRemovalLocked(ctx context.Context, scope Scope, item In
 	}
 	// A fresh owner read after the intent catches readers or protection
 	// changes between planning and the actual filesystem operation.
-	check, err := s.inspectFor(ctx, scope, r.ID, execution)
+	check, err := s.inspectFor(ctx, scope, r.ID, execution, item.Decision.Reason == taskresource.ScratchBudgetPressure)
 	if err != nil || check.Decision.Outcome != "eligible" || check.Snapshot.Digest != item.Snapshot.Digest || check.Manifest != item.Manifest {
 		reason := "resource_changed_before_remove"
 		if taskresource.IsProcessTableFailure(check.Decision.Reason) {
@@ -812,6 +828,130 @@ func (s *Service) Usage() taskresource.Usage {
 func (s *Service) CacheOverTarget() bool {
 	u := s.Usage()
 	return u.Known && u.LargestCache > s.policy().CacheBytes
+}
+
+type scratchAccounting struct {
+	total    int64
+	revision uint64
+}
+
+func (s *Service) scratchAccountingCurrent(revision uint64) bool {
+	s.statsMu.Lock()
+	defer s.statsMu.Unlock()
+	return s.usageChange == nil && s.admissionRevision == revision
+}
+
+// measureRegisteredScratch counts only registered scratch. The dashboard and
+// admission measurements keep their existing log and legacy accounting.
+func (s *Service) measureRegisteredScratch(ctx context.Context, candidates *[]taskresource.Resource) (scratchAccounting, error) {
+	s.statsMu.Lock()
+	sample := scratchAccounting{revision: s.admissionRevision}
+	changing := s.usageChange != nil
+	s.statsMu.Unlock()
+	changed := func() error {
+		return measurementFailure("resource_measurement_changed", errMeasurementChanged).WithContext(ctx, "cleanup.scratch_measure", "")
+	}
+	if changing {
+		return scratchAccounting{}, changed()
+	}
+	for after := ""; ; {
+		rows, next, err := s.Store.TaskResourcePage(ctx, after, taskresource.PageRowsLimit, true)
+		if err != nil {
+			return scratchAccounting{}, measurementFailure("resource_measurement_unknown", err).WithContext(ctx, "cleanup.scratch_registry", "")
+		}
+		for _, r := range rows {
+			if r.Class != taskresource.Scratch {
+				continue
+			}
+			snapshot, err := s.FS.Measure(ctx, r)
+			if err != nil {
+				return scratchAccounting{}, measurementFailure("resource_measurement_unknown", err).WithContext(ctx, "cleanup.scratch_measure", r.ID)
+			}
+			size := snapshot.Logical
+			if snapshot.AllocationKnown {
+				size = snapshot.Allocated
+			}
+			if size < 0 || sample.total > math.MaxInt64-size {
+				return scratchAccounting{}, measurementFailure("resource_measurement_unknown", resourcefs.ErrUnsafe).WithContext(ctx, "cleanup.scratch_measure", r.ID)
+			}
+			sample.total += size
+			if candidates != nil && !r.Pinned && r.Manifest != "" {
+				*candidates = append(*candidates, r)
+			}
+		}
+		if next == "" {
+			break
+		}
+		after = next
+	}
+	if err := ctx.Err(); err != nil {
+		return scratchAccounting{}, err
+	}
+	if !s.scratchAccountingCurrent(sample.revision) {
+		return scratchAccounting{}, changed()
+	}
+	return sample, nil
+}
+
+// ReclaimScratchPressure is background maintenance after the ordinary sweep.
+// Each sample and candidate has a deadline inside the caller's sweep deadline.
+func (s *Service) ReclaimScratchPressure(ctx context.Context, budget time.Duration) error {
+	if !s.ready() {
+		return fail("resource_service_unavailable")
+	}
+	measure := func(candidates *[]taskresource.Resource) (scratchAccounting, error) {
+		sample, cancel := context.WithTimeout(ctx, budget)
+		defer cancel()
+		return s.measureRegisteredScratch(sample, candidates)
+	}
+	var candidates []taskresource.Resource
+	sample, err := measure(&candidates)
+	if err != nil || sample.total <= s.policy().ScratchTotal {
+		return err
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		return a.CreatedAt < b.CreatedAt || (a.CreatedAt == b.CreatedAt && a.ID < b.ID)
+	})
+	scope := Scope{Actor: "daemon", AllProjects: true, Inspect: true, Reclaim: true}
+	for _, r := range candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		item, cancel := context.WithTimeout(ctx, budget)
+		result, err := s.reclaimScratchCandidate(item, scope, r.ID, sample)
+		cancel()
+		if err != nil {
+			return err
+		}
+		if len(result.Items) == 0 {
+			continue
+		}
+		row := result.Items[0]
+		if row.Outcome == "removed" || row.Reason == "remove_failed" || result.OutcomeUnknown {
+			sample, err = measure(nil)
+			if err != nil || sample.total <= s.policy().ScratchTotal {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *Service) reclaimScratchCandidate(ctx context.Context, scope Scope, id string, sample scratchAccounting) (Result, error) {
+	plan, err := s.plan(ctx, scope, []string{id}, true)
+	if ctx.Err() != nil {
+		return Result{}, nil
+	}
+	if err != nil || plan.Items[0].Decision.Outcome != "eligible" {
+		return Result{}, err
+	}
+	result, err := s.apply(ctx, scope, plan, uuid.NewString(), &sample)
+	var failure Failure
+	if errors.As(err, &failure) && failure.Code == "resource_plan_changed" {
+		return Result{}, nil
+	}
+	return result, err
 }
 
 // Sweep uses the exact same plans and executor as an authorized Bot. It visits
