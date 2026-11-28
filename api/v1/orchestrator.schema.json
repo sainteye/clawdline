@@ -310,7 +310,7 @@
         "value": { "description": "What that setting was set to: the linger in seconds, `-1` when it is off, or one of close_tab's three words.", "type": "string" },
         "ends": { "description": "What each way of ending does to this tab — the same rows, in the same order, that CHILD.md states for the child.", "type": "array", "items": { "$ref": "#/$defs/BrokerTabEnd" } },
         "applied": { "$ref": "#/$defs/BrokerTabEnd" },
-        "close_at": { "description": "When the close `applied` asks for falls due, in Unix seconds; absent when no close is owed. It is the rule's deadline and not an observation — whether the close was made is in the task's `task.child.linger.*` events — so a tab still open well past it is the thing worth looking into.", "type": "integer" }
+        "close_at": { "description": "When the close falls due, in Unix seconds. For a child linger it is present only while its stored deadline is still owed. The task's `task.child.linger.*` events record what happened.", "type": "integer" }
       }
     },
     "BrokerDispatchResult": {

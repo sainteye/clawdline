@@ -70,6 +70,11 @@ export class ClawdlineClient {
   tasks(): Promise<import("@clawdline/contract").TaskList> {
     return this.get(routes.tasks)
   }
+
+  childTaskRecord(id: string, machine?: string): Promise<import("@clawdline/contract").ChildTaskRecord> {
+    const owner = machine ? `?machine=${encodeURIComponent(machine)}` : ""
+    return this.get(`${routes.tasks}/${encodeURIComponent(id)}/record${owner}`)
+  }
   board(): Promise<BoardSnapshot> {
     return this.get(routes.board)
   }

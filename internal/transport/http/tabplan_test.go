@@ -1,16 +1,20 @@
 package http
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // What a task's end does to its child's tab used to be readable only in the
@@ -21,6 +25,91 @@ import (
 
 func brokerWith(linger time.Duration) *orchestrator.Broker {
 	return &orchestrator.Broker{ChildLinger: func() time.Duration { return linger }}
+}
+
+func TestChildLingerDeadlineAndRecordSurviveTheStreamTransition(t *testing.T) {
+	p := &pane{s: session.Session{ID: "%1", Backend: session.BackendTmux,
+		Assistant: session.AssistantClaude, State: session.StateIdle}}
+	s, server := streamServer(t, p)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	id := "7ab00002-0000-4000-8000-000000000002"
+	end := time.Now().Truncate(time.Second)
+	deadline := end.Add(3 * time.Minute)
+	r := orchestrator.Record{ID: id, Title: "Completed task", Assistant: "claude",
+		State: orchestrator.StateSuccess, CreatedAt: end.Add(-time.Minute), FinishedAt: end,
+		ChildTerminalID: "%1", ChildBackend: "tmux", Result: &taskdir.Result{Summary: "Retained after closing"}}
+	_, err := s.broker.Store.CreateBrokerTaskTx(ctx, store.BrokerRow{ID: id, State: string(r.State),
+		Assistant: r.Assistant, CreatedAt: r.CreatedAt, Record: r.Encode()}, nil, nil, func(tx *store.Tx) error {
+		return tx.PutLinger(store.Linger{Task: id, Pane: r.ChildTerminalID, Backend: r.ChildBackend,
+			Deadline: deadline, CreatedAt: end})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Changing the setting applies to other tasks, not to a close already owed.
+	s.broker.ChildLinger = func() time.Duration { return -time.Second }
+	readDetail := func(want int64) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		path := "/v1/orchestrator/tasks/" + id
+		s.orchestratorTaskRoute(w, httptest.NewRequest(http.MethodGet, path, nil))
+		var body contract.BrokerTaskEnvelope
+		if err := json.Unmarshal(w.Body.Bytes(), &body); w.Code != http.StatusOK || err != nil {
+			t.Fatalf("task detail: %d %s (%v)", w.Code, w.Body.String(), err)
+		}
+		if body.Task.Tab == nil || body.Task.Tab.CloseAt != want {
+			t.Errorf("task detail close_at: %s, want %d", w.Body.String(), want)
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	stream := bufio.NewScanner(res.Body)
+	readRow := func(want int64) {
+		t.Helper()
+		for stream.Scan() {
+			if stream.Text() != "event: orchestrator" || !stream.Scan() {
+				continue
+			}
+			var frame struct{ Tasks []map[string]any }
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(stream.Text(), "data: ")), &frame); err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range frame.Tasks {
+				if row["id"] != id {
+					continue
+				}
+				at, _ := row["lingerCloseAt"].(float64)
+				if int64(at) != want || row["childHistory"] != true {
+					t.Errorf("stream record: %v, want deadline %d and retained entry", row, want)
+				}
+				return
+			}
+		}
+		t.Fatalf("no orchestrator frame for %s: %v", id, stream.Err())
+	}
+	readDetail(deadline.Unix())
+	readRow(deadline.Unix())
+	if _, err := s.broker.Store.TakeLinger(ctx, id, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	readDetail(0)
+	readRow(0)
+	w := httptest.NewRecorder()
+	path := "/v1/orchestrator/tasks/" + id + "/record"
+	s.orchestratorTaskRoute(w, httptest.NewRequest(http.MethodGet, path, nil))
+	var retained contract.ChildTaskRecord
+	if err := json.Unmarshal(w.Body.Bytes(), &retained); w.Code != http.StatusOK || err != nil ||
+		retained.ID != id || retained.Summary != r.Result.Summary || retained.FinishedAt != end.Unix() {
+		t.Fatalf("retained child record: %d %s (%v)", w.Code, w.Body.String(), err)
+	}
 }
 
 // Three ends, three different answers.
@@ -44,7 +133,7 @@ func TestTheTabPlanNamesThisTasksRule(t *testing.T) {
 		closeAt int64
 	}{
 		{"it ended normally", ended(orchestrator.Record{}, orchestrator.StateSuccess), linger,
-			contract.BrokerTabRuleChildLinger, true, "closed about 180 seconds after it ends", end.Add(linger).Unix()},
+			contract.BrokerTabRuleChildLinger, true, "closed about 180 seconds after it ends", 0},
 		{"it timed out", ended(orchestrator.Record{}, orchestrator.StateTimeout), linger,
 			contract.BrokerTabRuleUnfinishedLeftOpen, false, "left open", 0},
 		{"its schedule says close_tab: always", ended(scheduled, orchestrator.StateFailure), linger,
@@ -52,7 +141,7 @@ func TestTheTabPlanNamesThisTasksRule(t *testing.T) {
 	}
 	answers := map[contract.BrokerTabRule]bool{}
 	for _, c := range cases {
-		tab := brokerTab(brokerWith(c.linger).TabPolicy(c.r))
+		tab := brokerTab(brokerWith(c.linger).TabPolicy(context.Background(), c.r))
 		if tab.Applied == nil {
 			t.Errorf("%s: a task that ended carries no rule", c.name)
 			continue
@@ -82,7 +171,7 @@ func TestTheTabPlanNamesThisTasksRule(t *testing.T) {
 // guess. A key that is absent is checked on the bytes, because that is what a
 // reader gets.
 func TestARunningTasksTabPlanNamesNoRuleYet(t *testing.T) {
-	tab := brokerTab(brokerWith(3 * time.Minute).TabPolicy(
+	tab := brokerTab(brokerWith(3*time.Minute).TabPolicy(context.Background(),
 		orchestrator.Record{State: orchestrator.StateBriefed, ChildTerminalID: "%1"}))
 	raw, err := json.Marshal(tab)
 	if err != nil {
@@ -130,7 +219,7 @@ func TestTheTabRulesAndTheContractNameTheSameRules(t *testing.T) {
 			for _, end := range ends {
 				r := shape
 				r.State = end
-				tab := brokerTab(b.TabPolicy(r))
+				tab := brokerTab(b.TabPolicy(context.Background(), r))
 				for _, e := range append(tab.Ends, *tab.Applied) {
 					reached[e.Rule] = true
 				}

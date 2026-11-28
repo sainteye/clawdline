@@ -408,6 +408,16 @@ func ownOpenedIdentity(terminal, assistant string, opened, briefed int64, byTerm
 func ownTaskLinks(row *contract.TaskRow, t orchestrator.Record, screen []ownrecords.OnScreen) {
 	if t.ChildTerminalID != "" || t.ChildBackend != "" {
 		row.Child = &contract.TaskChild{TerminalID: t.ChildTerminalID, Backend: t.ChildBackend}
+		if t.KeepsChildRecord() && t.ChildConversationID != "" {
+			row.Child.SessionID = t.ChildConversationID
+			for _, shown := range screen {
+				if shown.TerminalID == t.ChildTerminalID && shown.ConversationID != "" &&
+					(shown.ConversationID != t.ChildConversationID || shown.Assistant != t.Assistant) {
+					row.Child.TerminalID = ""
+					break
+				}
+			}
+		}
 	}
 	switch {
 	case t.Root != nil:

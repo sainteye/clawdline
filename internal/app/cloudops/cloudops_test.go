@@ -542,6 +542,12 @@ func TestEveryOperationIsAnsweredAsItself(t *testing.T) {
 		session: machine, name: "read:req-work-v2-item",
 		method: "GET", path: "/v1/work/v2/items/w1",
 	}, {
+		word: "child-task-record",
+		body: map[string]any{"type": "child-task-record", "session": machine,
+			"request": "req-child-record", "id": "10000000-0000-4000-8000-000000000002"},
+		session: machine, name: "read:req-child-record",
+		method: "GET", path: "/v1/orchestrator/tasks/10000000-0000-4000-8000-000000000002/record",
+	}, {
 		word: "work.v2.gate-export",
 		body: map[string]any{"type": "work.v2.gate-export", "session": machine,
 			"request": "req-gate-export", "id": "w1"},

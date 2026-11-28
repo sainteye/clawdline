@@ -68,7 +68,7 @@ export interface CloudSessions {
 /**
  * One task as the machine published it, plus the machine it came from.
  *
- * It is not a `TaskRow`: the machine cuts the record to the nine paths a viewer
+ * It is not a `TaskRow`: the machine cuts the record to the paths a viewer
  * reads before it goes out (`internal/transport/cloud/tasklist.go`
  * `cloudTaskFields`), so most of the contract's fields are simply not there.
  * Typed as what it is — an object with a machine on it — so nothing here reads
@@ -1058,13 +1058,8 @@ export class RelayReader {
         this.only(url, path)
         return await this.machineRead(init?.signal, method, path, "project-worktree-lifecycle", { project })
       }
-      const schedule = scheduleDetailID(path)
-      if (schedule) {
-        // `?machine=` is the machine the list said the row is on: a schedule
-        // lives on the machine that runs it, which need not be this page's.
-        const q = this.only(url, path, "machine")
-        return await this.machineRead(init?.signal, method, path, "schedule", { id: schedule }, q.machine || undefined)
-      }
+      const brokerRecord = this.brokerRecordRead(url, method, path, init?.signal)
+      if (brokerRecord) return await brokerRecord
       const agent = sessionAgent(path)
       if (agent) {
         const q = this.only(url, path, "limit", "before")
@@ -2344,6 +2339,15 @@ export class RelayReader {
     }
   }
 
+  private brokerRecordRead(url: URL, method: string, path: string, signal?: AbortSignal | null): Promise<Response> | null {
+    const child = /^\/v1\/orchestrator\/tasks\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/record$/u.exec(path)
+    const id = child?.[1] ?? scheduleDetailID(path)
+    if (!id) return null
+    // The record belongs to the machine named by the list that supplied it.
+    const { machine } = this.only(url, path, "machine")
+    return this.machineRead(signal, method, path, child ? "child-task-record" : "schedule", { id }, machine || undefined)
+  }
+
   /**
    * One carried read, asked of the machine this page is reading.
    *
@@ -3396,7 +3400,7 @@ function consoleRow(row: CloudRow): SessionRow {
  * that is discovered by something breaking. So: `store` is `unknown`, because
  * this page has not read the machine's task store and cannot say how fresh it
  * is; `source` is `stale`, which is the honest word for what this is — the
- * machine's published projection, nine paths of each row rather than the row,
+ * machine's published projection of each row,
  * with no reading of the other store behind it. It is not `current`, because
  * this console did not read the machine, and it is not `missing`, because the
  * rows are real. A page drawing this number now knows not to call it the whole

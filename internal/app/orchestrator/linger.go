@@ -166,10 +166,8 @@ type TabPolicy struct {
 	// which one applies is still the task's to decide by how it ends.
 	Decided bool
 	Applied TabEnd
-	// CloseAt is when the close Applied asks for falls due, zero when none is
-	// owed. It is the rule's deadline and not an observation: whether the
-	// close was made is the linger's own events (task.child.linger.*), and a
-	// tab still open well past this is the thing worth looking into.
+	// CloseAt is when the close falls due. For a child linger, it comes from
+	// the pending store row and is zero once that row has been consumed.
 	CloseAt time.Time
 }
 
@@ -239,17 +237,36 @@ func tabPolicyOf(r Record, linger time.Duration) TabPolicy {
 	if r.State.Terminal() {
 		p.Decided = true
 		p.Applied = TabEnd{End: r.State, Plan: tabPolicy(r, r.State, linger)}
-		if p.Applied.Plan.Close && !r.FinishedAt.IsZero() {
+		if p.Applied.Plan.Close && p.Applied.Plan.Rule != TabRuleLinger && !r.FinishedAt.IsZero() {
 			p.CloseAt = r.FinishedAt.Add(p.Applied.Plan.After)
 		}
 	}
 	return p
 }
 
-// TabPolicy is this task's tab policy under the linger this broker is running
-// with: what GET /v1/orchestrator/tasks/{id} answers, from the one value.
-func (b *Broker) TabPolicy(r Record) TabPolicy {
-	return tabPolicyOf(r, b.childLinger())
+// KeepsChildRecord reports whether an unscheduled child that reached a verdict
+// has a record to show after its tab goes away.
+func (r Record) KeepsChildRecord() bool {
+	return r.ScheduleID == "" && r.ChildTerminalID != "" && !r.FinishedAt.IsZero() &&
+		(r.State == StateSuccess || r.State == StateFailure)
+}
+
+// TabPolicy answers the current rules and the stored deadline of a pending
+// child close. A later settings change cannot move or cancel that deadline.
+func (b *Broker) TabPolicy(ctx context.Context, r Record) TabPolicy {
+	linger := b.childLinger()
+	if b.Store != nil && r.KeepsChildRecord() {
+		if pending, err := b.Store.Lingers(ctx); err == nil {
+			for _, row := range pending {
+				if row.Task == r.ID {
+					p := tabPolicyOf(r, row.Deadline.Sub(row.CreatedAt))
+					p.CloseAt = row.Deadline
+					return p
+				}
+			}
+		}
+	}
+	return tabPolicyOf(r, linger)
 }
 
 // TabPlanSentence is one plan in words — the same words in the task's answer
@@ -537,6 +554,7 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 		if err != nil {
 			continue
 		}
+		b.taskListChanged()
 		b.lingers.forget(l.Task)
 		if iterm && step == lingerClose {
 			itermTaken = true

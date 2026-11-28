@@ -80,6 +80,7 @@
         "attached": { "type": "boolean" },
         "briefedAt": { "type": "integer" },
         "child": { "$ref": "#/$defs/TaskChild" },
+        "childHistory": { "description": "The finished unscheduled child's task record can be opened after its terminal goes away.", "type": "boolean" },
         "claims": { "type": "array", "items": { "type": "string" } },
         "claims_declared": { "type": "boolean" },
         "created": { "description": "Unix seconds.", "type": "integer" },
@@ -90,6 +91,7 @@
         "id": { "type": "string" },
         "isolation": { "type": "string" },
         "kind": { "type": "string" },
+        "lingerCloseAt": { "description": "Pending automatic close deadline for this child, in Unix seconds, from the broker's linger row.", "type": "integer" },
 		"callback_intent": { "description": "A callback's declared purpose: wait or heavy. Absent for children and callbacks made before intent was recorded.", "type": "string", "enum": ["wait", "heavy"] },
         "model": { "type": "string" },
         "permission": { "type": "string" },
@@ -107,6 +109,19 @@
         "usage": { "$ref": "#/$defs/TaskUsage" },
         "workItemId": { "type": "string" },
         "workPhase": { "type": "string" }
+      }
+    },
+    "ChildTaskRecord": {
+      "description": "The readable outcome of a finished unscheduled child, retained independently of its terminal.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "state", "finishedAt"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "state": { "$ref": "#/$defs/TaskState" },
+        "finishedAt": { "type": "integer" },
+        "summary": { "type": "string" }
       }
     },
     "TaskList": {

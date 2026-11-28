@@ -10,6 +10,7 @@ func init() {
 		op{name: "session-boards.change"},
 		// MARK: reads with a local capability
 		op{name: "sessions.list", read: true},
+		op{name: "child-task-record", read: true},
 
 		op{name: "skills", read: true},
 

@@ -46,6 +46,7 @@ export const CARRIED = {
   // The capacity block on Settings (`pages/settings/CapacityBlock.tsx`), which
   // every capacity push names: a machine read with no parameter.
   capacity: "GET /v1/capacity",
+  "child-task-record": "GET /v1/orchestrator/tasks/{id}/record",
   // The Browser block on Settings (`pages/settings/BrowserSettingsBlock.tsx`):
   // every browser action agents took, narrowed by Session, site and day.
   "chrome-audit": "GET /v1/browser/audit",

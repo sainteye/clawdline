@@ -1,4 +1,5 @@
 import type { MachineSessionProjection, ProjectedSession } from "./all-machine-sessions.js"
+import type { ChildTaskReference } from "../session/ChildTaskHistory.js"
 import { SESSION_INVENTORY_ID as INVENTORY } from "../legacy/js/net/client.js"
 
 // The machine restates its Cloud status every 240 seconds; the existing viewer
@@ -12,6 +13,25 @@ export interface StatusProjectionClient {
 
 export function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
+}
+
+export function descriptorChildTasks(client: StatusProjectionClient | null, machine: string, nowMs = Date.now()): ChildTaskReference[] {
+  const snapshot = record(client?.orchestratorSnapshots?.get(machine))
+  if (!snapshot || !Number.isFinite(snapshot.at) || Math.abs(nowMs - Number(snapshot.at) * 1000) > STATUS_FRESH_MS ||
+    !Array.isArray(snapshot.tasks)) return []
+  const tasks: ChildTaskReference[] = []
+  for (const value of snapshot.tasks) {
+    const task = record(value)
+    if (task?.childHistory !== true || (task.state !== "success" && task.state !== "failure") ||
+      typeof task.id !== "string" || typeof task.title !== "string" || typeof task.finishedAt !== "number" ||
+      !Number.isSafeInteger(task.finishedAt) || task.finishedAt <= 0) continue
+    const terminalId = record(task.child)?.terminalId
+    tasks.push({ id: task.id, title: task.title, state: task.state, finishedAt: task.finishedAt, childHistory: true,
+      child: typeof terminalId === "string" ? { terminalId } : undefined,
+      lingerCloseAt: typeof task.lingerCloseAt === "number" && Number.isSafeInteger(task.lingerCloseAt) && task.lingerCloseAt > 0
+        ? task.lingerCloseAt : undefined })
+  }
+  return tasks
 }
 
 /** The same signed machine descriptor already supplies task roots to the single-machine list. */

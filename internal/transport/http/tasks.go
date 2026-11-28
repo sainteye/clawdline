@@ -99,6 +99,19 @@ func (s *Server) tasksPayload(ctx context.Context, cursor, limit int) (contract.
 	}
 	own := s.ownTaskRows(window.Unreadable, append(window.Live, window.Finished...), s.screen(ctx))
 	rows, page := ownrecords.TaskPage(own, cursor, limit)
+	lingers, err := s.broker.Store.Lingers(ctx)
+	if err != nil {
+		return contract.TaskList{}, err
+	}
+	deadlines := make(map[string]int64, len(lingers))
+	for _, linger := range lingers {
+		deadlines[linger.Task] = linger.Deadline.Unix()
+	}
+	for i := range rows {
+		if rows[i].ChildHistory {
+			rows[i].LingerCloseAt = deadlines[rows[i].ID]
+		}
+	}
 	// TaskPage counted only the finished rows it was given; the page is of
 	// all of them.
 	end := int(page.Cursor) + len(rows) - int(page.Unfinished)
@@ -157,6 +170,7 @@ func (s *Server) ownTaskRows(unreadable []orchestrator.Unreadable, records []orc
 			CallbackIntent: callbackIntentOf(t),
 			ScheduleID:     t.ScheduleID,
 			Persona:        t.Persona,
+			ChildHistory:   t.KeepsChildRecord(),
 		}
 		if !t.FinishedAt.IsZero() {
 			row.FinishedAt = t.FinishedAt.Unix()

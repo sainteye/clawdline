@@ -59,6 +59,8 @@ func (s *Server) orchestratorTaskRoute(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case action == "" && r.Method == http.MethodGet:
 		s.brokerTaskDetail(w, r, id)
+	case action == "record" && r.Method == http.MethodGet:
+		s.childTaskRecord(w, r, id)
 	case action == "inflight" && r.Method == http.MethodGet:
 		s.brokerInflightForTask(w, r, id)
 	case action == "progress" && r.Method == http.MethodPost:
@@ -231,6 +233,26 @@ func (s *Server) brokerTaskDetail(w http.ResponseWriter, r *http.Request, id str
 			Reason: orchestrator.WhyArtifactRetention, RetentionSeconds: taskresource.ArtifactRetentionSecondsLimit}
 	}
 	writeJSON(w, contract.BrokerTaskEnvelope{Task: row})
+}
+
+func (s *Server) childTaskRecord(w http.ResponseWriter, r *http.Request, id string) {
+	task, _, err := s.broker.Record(r.Context(), id)
+	if err != nil {
+		writeBrokerError(w, err)
+		return
+	}
+	if !task.KeepsChildRecord() {
+		writeRefusal(w, http.StatusNotFound, "not_found", "No finished child task record.")
+		return
+	}
+	reply := contract.ChildTaskRecord{ID: task.ID, Title: task.Title,
+		State: contract.TaskState(task.State), FinishedAt: task.FinishedAt.Unix()}
+	if task.Result != nil {
+		reply.Summary = task.Result.Summary
+	} else {
+		reply.Summary = task.Verdict
+	}
+	writeJSON(w, reply)
 }
 
 func (s *Server) brokerProgress(w http.ResponseWriter, r *http.Request, id string) {
@@ -1132,7 +1154,7 @@ func (s *Server) brokerTaskRow(ctx context.Context, r orchestrator.Record) contr
 	// What this task's end does to its child's tab, so that "is this tab still
 	// being open normal or not" is answered here rather than only inside the
 	// child's own CHILD.md (linger.go).
-	row.Tab = brokerTab(s.broker.TabPolicy(r))
+	row.Tab = brokerTab(s.broker.TabPolicy(ctx, r))
 	if r.Root != nil {
 		row.Root = &contract.BrokerRoot{
 			SessionID:  r.Root.SessionID,

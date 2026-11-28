@@ -10,7 +10,7 @@ import type { MachineSessionProjection, SessionContent, SessionDestination, Mach
 // @ts-expect-error -- Node's type-stripping runner loads the source in its focused test.
 import { destinationAvailable, destinationKey } from "./all-machine-sessions.ts"
 // @ts-expect-error -- Node's type-stripping runner loads the source in its focused test.
-import { descriptorParents, record, STATUS_FRESH_MS, statusGapTarget, statusInventoryIDs, statusPassTransition, statusProjection } from "./status-projection.ts"
+import { descriptorChildTasks, descriptorParents, record, STATUS_FRESH_MS, statusGapTarget, statusInventoryIDs, statusPassTransition, statusProjection } from "./status-projection.ts"
 import type { CloudClientHandle } from "./copied.js"
 
 function listIcon(value: unknown): Icon | undefined {
@@ -446,6 +446,7 @@ export function statusSource(current: () => StatusClient | null,
   const readMachine = async (machineID: string, signal: AbortSignal, fresh = false): Promise<MachineSessionProjection> =>
     withoutClosed(machineID, await readRawMachine(machineID, signal, fresh))
   return {
+    childTasks: machineID => descriptorChildTasks(current(), machineID),
     confirmedClosed(destination) {
       const key = destinationKey(destination)
       const pass = statusProjection(current(), destination.machineID).snapshotGeneration

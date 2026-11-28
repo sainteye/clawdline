@@ -8,6 +8,7 @@ import { assistantComposeAdmits, assistantStateCurrent, assistantProtocolOwned, 
 import { assistantFactsMachine, useAssistantFacts, useAssistantQueues } from "./assistant-facts.js"
 import { catalogWord, currentCatalogTag } from "../catalog.js"
 import type { Icon, ScanSource, SessionAgent, SessionRow, SessionShell, TaskRow } from "@clawdline/contract"
+import { ChildCloseNotice } from "./ChildTaskHistory.js"
 import {
   useEffect,
   useLayoutEffect,
@@ -441,6 +442,7 @@ export function Detail({
                 <WorkflowProfileHeader row={row} machine={readerMachine} />
                 {detailSub(row, projectedCoordinatorBound)}
               </span>
+              {row && <ChildCloseNotice at={L.taskOfChild(row.id)?.lingerCloseAt} />}
             </span>
           </button>
         </div>
