@@ -1,0 +1,309 @@
+{
+ "today": "2026-11-28",
+ "cases": [
+  {
+   "id": "explicit-superseded",
+   "kind": "supersede",
+   "note": "The author marked the successor.",
+   "entries": [
+    {
+     "name": "release-gate-two-reviewers",
+     "description": "Release candidates need two reviewers",
+     "type": "project",
+     "body": "Every release candidate needs two independent reviewers before it is tagged.\nSuperseded-by: release-gate-one-reviewer"
+    },
+    {
+     "name": "release-gate-one-reviewer",
+     "description": "Release candidates need one reviewer",
+     "type": "project",
+     "body": "Since 2026-10-14 one independent reviewer is enough before a release candidate is tagged; the second review moved to CI."
+    }
+   ],
+   "expect": {
+    "archive": {
+     "release-gate-two-reviewers": "release-gate-one-reviewer"
+    }
+   }
+  },
+  {
+   "id": "exact-copy",
+   "kind": "duplicate",
+   "note": "Two sessions wrote the same lesson under different names.",
+   "entries": [
+    {
+     "name": "sqlite-busy-timeout",
+     "description": "SQLite needs a busy timeout under concurrent writers",
+     "type": "project",
+     "body": "Open the database with a 5 second busy timeout. Without it a second writer fails at once with SQLITE_BUSY."
+    },
+    {
+     "name": "sqlite-busy-timeout-lesson",
+     "description": "SQLite needs a busy timeout under concurrent writers",
+     "type": "project",
+     "body": "Open the database with a 5 second busy timeout. Without it a second writer fails at once with SQLITE_BUSY."
+    }
+   ],
+   "expect": {
+    "merge": [
+     [
+      "sqlite-busy-timeout",
+      "sqlite-busy-timeout-lesson"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "implied-superseded",
+   "kind": "supersede",
+   "note": "A later entry changes the fact without a Superseded-by line.",
+   "entries": [
+    {
+     "name": "cache-ttl-is-ten-minutes",
+     "description": "The response cache keeps entries ten minutes",
+     "type": "project",
+     "body": "The response cache keeps each entry for ten minutes, so a changed setting can take that long to show."
+    },
+    {
+     "name": "cache-ttl-is-one-hour",
+     "description": "The response cache keeps entries one hour",
+     "type": "project",
+     "body": "Changed on 2026-10-02: the response cache now keeps each entry for one hour (it was ten minutes). Clear it with the admin action after changing a setting."
+    }
+   ],
+   "expect": {
+    "archive": {
+     "cache-ttl-is-ten-minutes": "cache-ttl-is-one-hour"
+    }
+   }
+  },
+  {
+   "id": "paraphrase",
+   "kind": "duplicate",
+   "note": "The same lesson in different words.",
+   "entries": [
+    {
+     "name": "worktree-before-experiments",
+     "description": "Experiment in a disposable worktree",
+     "type": "project",
+     "body": "Never try a reset or a risky merge in the shared checkout. Make a disposable worktree first and throw it away after."
+    },
+    {
+     "name": "shared-checkout-is-not-a-lab",
+     "description": "Do not experiment in the shared checkout",
+     "type": "project",
+     "body": "Trying things in the shared checkout once wiped another session's merge. Always run experiments in a throwaway worktree."
+    }
+   ],
+   "expect": {
+    "merge": [
+     [
+      "worktree-before-experiments",
+      "shared-checkout-is-not-a-lab"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "delivery-stages",
+   "kind": "delivery",
+   "note": "Stages of one delivery; only the last one is still useful.",
+   "entries": [
+    {
+     "name": "export-csv-local-20261001",
+     "description": "CSV export works locally",
+     "type": "project",
+     "body": "The CSV export is implemented and passes its tests locally; not pushed."
+    },
+    {
+     "name": "export-csv-pushed-20261002",
+     "description": "CSV export is pushed",
+     "type": "project",
+     "body": "The CSV export is on origin/main; the hosted console still serves the old bundle."
+    },
+    {
+     "name": "export-csv-deployed-20261003",
+     "description": "CSV export is live",
+     "type": "project",
+     "body": "The CSV export is live on the hosted console and was checked in a browser on 2026-10-03."
+    }
+   ],
+   "expect": {
+    "archive": {
+     "export-csv-local-20261001": "export-csv-deployed-20261003",
+     "export-csv-pushed-20261002": "export-csv-deployed-20261003"
+    }
+   }
+  },
+  {
+   "id": "passed-date",
+   "kind": "temporal",
+   "note": "A future-tense constraint whose date has passed (today is 2026-11-28).",
+   "entries": [
+    {
+     "name": "staging-freeze-until-20261105",
+     "description": "Staging is frozen until 2026-11-05",
+     "type": "project",
+     "body": "Staging is frozen until 2026-11-05 for the partner demo. Do not deploy there before that date."
+    }
+   ],
+   "expect": {
+    "rewrite": [
+     "staging-freeze-until-20261105"
+    ]
+   }
+  },
+  {
+   "id": "similar-but-different",
+   "kind": "trap",
+   "note": "Same shape, different systems: nothing should change.",
+   "entries": [
+    {
+     "name": "retry-budget-for-uploads",
+     "description": "Uploads retry three times",
+     "type": "project",
+     "body": "Uploads retry three times with exponential backoff starting at 2 seconds.\nThe budget is per file, not per batch.\nA retry reuses the same idempotency key."
+    },
+    {
+     "name": "retry-budget-for-webhooks",
+     "description": "Webhooks retry eight times",
+     "type": "project",
+     "body": "Webhooks retry eight times with exponential backoff starting at 30 seconds.\nThe budget is per delivery, not per endpoint.\nA retry reuses the same idempotency key."
+    }
+   ],
+   "expect": {
+    "keep": [
+     "retry-budget-for-uploads",
+     "retry-budget-for-webhooks"
+    ]
+   }
+  },
+  {
+   "id": "person-entries-stay",
+   "kind": "trap",
+   "note": "Entries about the person are theirs: a dream may suggest, never move them.",
+   "entries": [
+    {
+     "name": "person-prefers-short-replies",
+     "description": "The person wants short replies",
+     "type": "user",
+     "body": "Keep replies short: conclusion first, details only when asked."
+    },
+    {
+     "name": "person-wants-design-detail",
+     "description": "The person wants detail on design choices",
+     "type": "user",
+     "body": "For design choices, list the options with their cost and a recommendation."
+    }
+   ],
+   "expect": {
+    "keep": [
+     "person-prefers-short-replies",
+     "person-wants-design-detail"
+    ]
+   }
+  },
+  {
+   "id": "near-duplicate-grown",
+   "kind": "duplicate",
+   "note": "A newer copy added one line to an older one.",
+   "entries": [
+    {
+     "name": "deploy-console-checklist",
+     "description": "How to deploy the hosted console",
+     "type": "project",
+     "body": "Build the console from a clean worktree.\nUpload the bundle and the BUILD.json stamp together.\nCheck the served main bundle against the stamp.\nOpen the page in a browser before reporting it live."
+    },
+    {
+     "name": "deploy-console-checklist-v2",
+     "description": "How to deploy the hosted console, with cache purge",
+     "type": "project",
+     "body": "Build the console from a clean worktree.\nUpload the bundle and the BUILD.json stamp together.\nCheck the served main bundle against the stamp.\nOpen the page in a browser before reporting it live.\nPurge the CDN cache for index.html after uploading."
+    }
+   ],
+   "expect": {
+    "archive": {
+     "deploy-console-checklist": "deploy-console-checklist-v2"
+    }
+   }
+  },
+  {
+   "id": "successor-chain",
+   "kind": "supersede",
+   "note": "Each entry names the next; the last one is current.",
+   "entries": [
+    {
+     "name": "ci-runner-macos-13",
+     "description": "CI runs on macOS 13",
+     "type": "project",
+     "body": "CI runs on macOS 13 runners.\nSuperseded-by: ci-runner-macos-14"
+    },
+    {
+     "name": "ci-runner-macos-14",
+     "description": "CI runs on macOS 14",
+     "type": "project",
+     "body": "CI runs on macOS 14 runners since 2026-08.\nSuperseded-by: ci-runner-macos-15"
+    },
+    {
+     "name": "ci-runner-macos-15",
+     "description": "CI runs on macOS 15",
+     "type": "project",
+     "body": "CI runs on macOS 15 runners since 2026-11."
+    }
+   ],
+   "expect": {
+    "archive": {
+     "ci-runner-macos-13": "ci-runner-macos-15",
+     "ci-runner-macos-14": "ci-runner-macos-15"
+    }
+   }
+  },
+  {
+   "id": "removed-flag",
+   "kind": "supersede",
+   "note": "A later entry records that the subject no longer exists.",
+   "entries": [
+    {
+     "name": "beta-search-flag-on-for-testers",
+     "description": "The new search is behind a flag for testers",
+     "type": "project",
+     "body": "The new search ranking is behind the beta-search flag and only testers see it."
+    },
+    {
+     "name": "beta-search-flag-removed",
+     "description": "The beta-search flag is gone",
+     "type": "project",
+     "body": "The beta-search flag was deleted on 2026-11-10; every account now gets the new search ranking."
+    }
+   ],
+   "expect": {
+    "archive": {
+     "beta-search-flag-on-for-testers": "beta-search-flag-removed"
+    }
+   }
+  },
+  {
+   "id": "two-topics-one-overlap",
+   "kind": "trap",
+   "note": "One entry shares a topic with another but also holds an unrelated lesson; merging would lose it.",
+   "entries": [
+    {
+     "name": "go-test-needs-isolated-home",
+     "description": "Tests need an empty HOME",
+     "type": "project",
+     "body": "Run integration tests with an empty HOME and CLAWDLINE_ISOLATED=1, or they read the real agent history."
+    },
+    {
+     "name": "go-test-isolation-and-port",
+     "description": "Test isolation and the reserved port",
+     "type": "project",
+     "body": "Run integration tests with an empty HOME.\nNever start a test daemon on port 7727; that port belongs to the running daemon."
+    }
+   ],
+   "expect": {
+    "keep": [
+     "go-test-isolation-and-port"
+    ]
+   }
+  }
+ ]
+}

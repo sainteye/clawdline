@@ -65,3 +65,17 @@ Group interaction alignment on 2026-11-18 references revision
 
 Source-based adaptation and synthetic browser/HTTP tests do not establish
 live native Codync interaction or production group acceptance.
+
+Memory evaluation on 2026-11-29 references revision
+`695751ab251f10b0695bb1bde660180994edfa2d`:
+
+- `tools/memory-eval/cases.json`: copied unchanged to
+  `internal/adapters/projectassistanthost/testdata/memory-eval/cases.json`.
+- `tools/memory-eval/run.py`: the keyword grading (any expected answer,
+  no forbidden reply or memory text, a kept note for long-form cases,
+  whitespace and case ignored) and the date placeholders are reimplemented in
+  Go as `memory_eval_test.go`. Clawdline drives its own Host, SQLite and
+  installed agent instead of Codync's HTTP API, and opens a fresh native
+  session between a case's sessions with an instruction revision. No
+  Codync dreaming runs; the measurement is what a Bot keeps with its own
+  `edit_memory` calls.
