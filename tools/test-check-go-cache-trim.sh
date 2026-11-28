@@ -22,6 +22,11 @@ printf 'go %s\n' "$*" >> "$CALLS"
 if [ "$1" = test ] && [ "${FAIL_TESTS:-0}" = 1 ]; then exit 7; fi
 exit 0
 MOCK
+cat > "$scratch/bin/pgrep" <<'MOCK'
+#!/bin/bash
+[ "$#" -eq 3 ] && [ "$1" = -f ] && [ "$2" = -- ] && [ "$3" = ' go-cache trim' ] || exit 2
+[ "${TRIM_RUNNING:-0}" = 1 ]
+MOCK
 cat > "$scratch/fake-clawdline" <<'MOCK'
 #!/bin/bash
 if [ "$#" -eq 0 ] || [ "$*" = go-cache ]; then
@@ -29,13 +34,18 @@ if [ "$#" -eq 0 ] || [ "$*" = go-cache ]; then
   exit 2
 fi
 if [ "$1 ${2:-}" = 'go-cache trim' ]; then
-  sleep "${TRIM_SLEEP:-0}"
+  if [ "${TRIM_HOLD:-0}" = 1 ]; then
+    if ! IFS= read -r -t 10 release < "$TRIM_GATE" || [ "$release" != returned ]; then
+      echo 'the check did not return before the trim needed to finish' >&2
+      exit 8
+    fi
+  fi
   printf 'trim GOCACHE=%s\n' "${GOCACHE:-}" >> "$CALLS"
   exit "${TRIM_EXIT:-0}"
 fi
 exit 2
 MOCK
-chmod +x "$scratch/bin/go" "$scratch/fake-clawdline"
+chmod +x "$scratch/bin/go" "$scratch/bin/pgrep" "$scratch/fake-clawdline"
 export PATH="$scratch/bin:$PATH" TMPDIR="$scratch" CALLS="$scratch/calls" REAL_GO="$real_go" HOME="$scratch/home"
 unset GOCACHE XDG_CACHE_HOME CLAWDLINE_HEAVY CLAWDLINE_CALLBACK_TASK_ID CLAWDLINE_CHECK_GO_CACHE_TRIM XDG_DATA_HOME
 cd "$scratch/repo"
@@ -54,12 +64,15 @@ no_trim() { sleep 0.5; if grep -q '^trim ' "$CALLS"; then echo "unexpected trim 
 export CLAWDLINE="$scratch/fake-clawdline"
 
 # A passing check trims once; a slow trim does not hold check.sh or its output pipe.
+export TRIM_GATE="$scratch/trim-gate"
+mkfifo "$TRIM_GATE"
 : > "$CALLS"
-began=$SECONDS
-out=$(TRIM_SLEEP=3 bash tools/check.sh --quick ./internal/example)
-[ $((SECONDS - began)) -lt 3 ] || { echo 'check.sh waited for the trim' >&2; exit 1; }
+exec 9<> "$TRIM_GATE"
+out=$(TRIM_HOLD=1 bash tools/check.sh --quick ./internal/example)
+printf 'returned\n' >&9
 grep -q 'DEVELOPMENT CHECK ONLY' <<<"$out"
-wait_for_trim 1
+wait_for_trim 1 || { cat "$scratch/clawdline-go-cache-trim.log" >&2; exit 1; }
+exec 9>&-
 grep -Fxq 'trim GOCACHE=' "$CALLS"
 
 # A failing check keeps its own status and still trims; a failed trim changes nothing.
@@ -76,6 +89,7 @@ wait_for_trim 1
 : > "$CALLS"; CLAWDLINE_HEAVY=held bash tools/check.sh --quick ./internal/example > /dev/null; no_trim heavy
 : > "$CALLS"; CLAWDLINE_CHECK_GO_CACHE_TRIM=0 bash tools/check.sh --quick ./internal/example > /dev/null; no_trim opted-out
 : > "$CALLS"; TRIM_CAPABILITY=0 bash tools/check.sh --quick ./internal/example > /dev/null; no_trim capability
+: > "$CALLS"; TRIM_RUNNING=1 bash tools/check.sh --quick ./internal/example > /dev/null; no_trim active-trim
 
 if [ -z "${CHECK_TRIM_E2E_BIN:-}" ]; then
   echo 'check go-cache trim wiring: ok (set CHECK_TRIM_E2E_BIN to a built clawdline for the budget run)'
