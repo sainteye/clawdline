@@ -132,6 +132,7 @@ var generatedDecoders = map[string]genDecoder{
 	"project-assistants.dev-server-start":         genDecodeProjectAssistantsDevServerStart,
 	"project-assistants.dev-server-stop":          genDecodeProjectAssistantsDevServerStop,
 	"project-assistants.dev-servers":              genDecodeProjectAssistantsDevServers,
+	"project-assistants.dream-undo":               genDecodeProjectAssistantsDreamUndo,
 	"project-assistants.edit":                     genDecodeProjectAssistantsEdit,
 	"project-assistants.events":                   genDecodeProjectAssistantsEvents,
 	"project-assistants.export":                   genDecodeProjectAssistantsExport,
@@ -3649,6 +3650,33 @@ func genDecodeProjectAssistantsDevServers(b body) (plan, LocalRequest, bool) {
 	req := LocalRequest{Method: "GET", Path: path}
 	req.Query = b.genQuery(map[string]genValue{"machine_id": genValue{from: "key.machine_id"}})
 	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsDreamUndo is the `project-assistants.dream-undo` row's decode.
+func genDecodeProjectAssistantsDreamUndo(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "command", "dream_id", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("command", genRule{kind: "object", properties: map[string]genRule{"content_hash": genRule{kind: "string"}, "idempotency_key": genRule{kind: "string", nonEmpty: true, checks: []func(string) bool{genRequestName}, sameAs: "request"}, "key": genRule{kind: "object", properties: map[string]genRule{"bot_id": genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}, "machine_id": genRule{kind: "string", nonEmpty: true}}, required: []string{"bot_id", "machine_id"}, closed: true}, "operation": genRule{kind: "string", enum: []string{"memory_save"}}}, required: []string{"content_hash", "idempotency_key", "key", "operation"}, closed: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("dream_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := actionPlan(b, false)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b.genAt("command.key.bot_id"))) + "/memory/dream-undo"
+	req := LocalRequest{Method: "POST", Path: path}
+	req.Header = asDevice()
+	if v, sent := b.genSource(genValue{from: "command.idempotency_key"}); sent {
+		req.Header["Idempotency-Key"] = genText(v)
+	}
+	req.Body = b.genFields(map[string]genValue{"command": genValue{from: "command"}, "dream_id": genValue{from: "dream_id"}})
 	return p, req, true
 }
 

@@ -3185,6 +3185,131 @@
     {"op":"project-assistants.dev-server-stop","kind":"command","write_gate":true,"console":"carried","console_route":"captured Bot source POST /v1/project-assistants/{key.bot_id}/dev-servers/{id}/stop","console_seam":"client","local":{"method":"POST","device":true,"headers":["Idempotency-Key"]},"special":["guard","partial_answer","shaped_answer"],"example":{"key":{"machine_id":"source-one","bot_id":"bot-one"},"id":"server-one","fingerprint":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","attempt":"attempt-one","revision":2,"idempotency_key":"stable-dev-server-stop","session":"__clawdline_machine__","request":"stable-dev-server-stop"},"shapes":[{"body":["attempt","fingerprint","id","idempotency_key","key","request","revision","session"],"path":"/v1/project-assistants/{key.bot_id}/dev-servers/{id}/stop","local_body":["attempt","fingerprint","id","idempotency_key","key","revision"]}],"decode":{"reply":"action","fields":{"key":{"type":"object","properties":{"machine_id":{"type":"string","non_empty":true},"bot_id":{"type":"string","checks":["pa_bot_id"]}},"required":["bot_id","machine_id"],"closed":true},"id":{"type":"string","checks":["pa_bot_id"]},"fingerprint":{"type":"string","non_empty":true},"attempt":{"type":"string"},"revision":{"type":"integer","min":0,"max":9007199254740991,"copies":{"max":"cloud.MaxSafeInteger"}},"idempotency_key":{"type":"string","non_empty":true,"same_as":"request","checks":["request_name"]}},"route":{"path":"/v1/project-assistants/{key.bot_id}/dev-servers/{id}/stop","headers":{"Idempotency-Key":{"from":"idempotency_key"}},"body":{"fields":{"key":{"from":"key"},"id":{"from":"id"},"fingerprint":{"from":"fingerprint"},"attempt":{"from":"attempt"},"revision":{"from":"revision"},"idempotency_key":{"from":"idempotency_key"}}}}}},
     {"op":"project-assistants.dev-servers","kind":"read","write_gate":false,"console":"carried","console_route":"captured Bot source GET /v1/project-assistants/{key.bot_id}/dev-servers","console_seam":"client","local":{"method":"GET","device":true},"special":["content_read","partial_answer","shaped_answer"],"example":{"key":{"machine_id":"source-one","bot_id":"bot-one"},"session":"__clawdline_machine__","request":"stable-dev-servers"},"shapes":[{"body":["key","request","session"],"path":"/v1/project-assistants/{key.bot_id}/dev-servers","query":["machine_id"]}],"decode":{"reply":"machine","fields":{"key":{"type":"object","properties":{"machine_id":{"type":"string","non_empty":true},"bot_id":{"type":"string","checks":["pa_bot_id"]}},"required":["bot_id","machine_id"],"closed":true}},"route":{"path":"/v1/project-assistants/{key.bot_id}/dev-servers","query":{"machine_id":{"from":"key.machine_id"}}}}},
     {
+      "op": "project-assistants.dream-undo",
+      "kind": "command",
+      "write_gate": true,
+      "console": "carried",
+      "console_route": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/memory/dream-undo",
+      "console_seam": "client",
+      "local": {
+        "method": "POST",
+        "device": true,
+        "headers": [
+          "Idempotency-Key"
+        ]
+      },
+      "special": [
+        "guard",
+        "partial_answer",
+        "shaped_answer"
+      ],
+      "example": {
+        "dream_id": "dream-run",
+        "command": {
+          "key": {
+            "machine_id": "source-one",
+            "bot_id": "機器人 α"
+          },
+          "operation": "memory_save",
+          "idempotency_key": "stable-dream-undo",
+          "content_hash": ""
+        },
+        "session": "__clawdline_machine__",
+        "request": "stable-dream-undo"
+      },
+      "shapes": [
+        {
+          "body": [
+            "command",
+            "dream_id",
+            "request",
+            "session"
+          ],
+          "path": "/v1/project-assistants/{command.key.bot_id}/memory/dream-undo",
+          "local_body": [
+            "command",
+            "dream_id"
+          ]
+        }
+      ],
+      "decode": {
+        "reply": "action",
+        "fields": {
+          "command": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "object",
+                "properties": {
+                  "machine_id": {
+                    "type": "string",
+                    "non_empty": true
+                  },
+                  "bot_id": {
+                    "type": "string",
+                    "checks": [
+                      "pa_bot_id"
+                    ]
+                  }
+                },
+                "required": [
+                  "bot_id",
+                  "machine_id"
+                ],
+                "closed": true
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "memory_save"
+                ]
+              },
+              "idempotency_key": {
+                "type": "string",
+                "non_empty": true,
+                "same_as": "request",
+                "checks": [
+                  "request_name"
+                ]
+              },
+              "content_hash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "content_hash",
+              "idempotency_key",
+              "key",
+              "operation"
+            ],
+            "closed": true
+          },
+          "dream_id": {
+            "type": "string",
+            "non_empty": true
+          }
+        },
+        "route": {
+          "path": "/v1/project-assistants/{command.key.bot_id}/memory/dream-undo",
+          "headers": {
+            "Idempotency-Key": {
+              "from": "command.idempotency_key"
+            }
+          },
+          "body": {
+            "fields": {
+              "command": {
+                "from": "command"
+              },
+              "dream_id": {
+                "from": "dream_id"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "op": "project-assistants.edit",
       "kind": "command",
       "write_gate": true,

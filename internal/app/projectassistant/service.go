@@ -904,6 +904,27 @@ func (s *Service) Forget(ctx context.Context, request ForgetRequest) (pa.MemoryR
 	return s.opts.Memory.Forget(ctx, request)
 }
 
+// UndoDream reverses one kept dream run for the person, with the same write
+// authority as forgetting.
+func (s *Service) UndoDream(ctx context.Context, command pa.Command, id string) (pa.MemoryRevision, error) {
+	a, err := s.authorize(ctx, command.Key, true)
+	if err != nil {
+		return pa.MemoryRevision{}, err
+	}
+	st, ok := s.opts.Repository.(DreamStore)
+	if !ok || id == "" {
+		return pa.MemoryRevision{}, serviceFailure(pa.Unsupported, "dream_undo")
+	}
+	command, err = canonicalCommand(command, pa.MemorySaveOperation, a.PrincipalID, struct{ Undo string }{id})
+	if err != nil {
+		return pa.MemoryRevision{}, err
+	}
+	if _, err = s.authorizeEffect(ctx, command.Key, true, a); err != nil {
+		return pa.MemoryRevision{}, err
+	}
+	return UndoDream(ctx, st, command, id)
+}
+
 func (s *Service) SaveMemory(ctx context.Context, request MemoryWrite) (pa.MemoryRevision, error) {
 	a, err := s.authorize(ctx, request.Command.Key, true)
 	if err != nil {

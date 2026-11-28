@@ -145,6 +145,8 @@ export interface SourceClient {
   observe(request: W.ProjectAssistantObserveRequest, signal: AbortSignal): Promise<W.ProjectAssistantReceiptResponse>
   events(request: W.ProjectAssistantEventsRequest, signal: AbortSignal): Promise<W.ProjectAssistantEventsResponse>
   forget(request: W.ProjectAssistantForgetRequest, signal: AbortSignal): Promise<W.ProjectAssistantMemoryResponse>
+  /** Reverses one kept dream run; absent on sources older than dreaming. */
+  undoDream?(request: W.ProjectAssistantDreamUndoRequest, signal: AbortSignal): Promise<W.ProjectAssistantMemoryResponse>
   saveMemory(request: W.ProjectAssistantMemoryWriteRequest, signal: AbortSignal): Promise<W.ProjectAssistantMemoryResponse>
   sendReceipt?(request: W.ProjectAssistantSendRequest, signal: AbortSignal): Promise<W.ProjectAssistantReceiptResponse>
   canRecoverSend?(): boolean

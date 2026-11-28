@@ -99,6 +99,40 @@ Codync's own run on Opus reached 41/52 at first and 51/52 after fixing its
 grader and instructions. The two are not directly comparable: Codync's
 dreaming ran between sessions, and its model and host differ.
 
+**Bot memory with dreaming, Claude Code** (2026-11-29,
+`CLAWDLINE_MEMORY_EVAL_DREAM=1`: one dream after every session, the daily
+gates skipped): 46 of 52 passed, 194 native prompts (123 chat turns and 71
+dreams on Haiku, 593 s). The expected answer was in the Bot's memory in 34
+cases, up from 32; temporal cases moved from 2 to 4. Dreams applied changes 6
+times and found nothing to change 65 times, mostly because the Bot had already
+saved the fact itself with `edit_memory`.
+
+| Kind | Passed | Answer in memory | Baseline passed / in memory |
+|---|---|---|---|
+| extraction | 8/8 | 6 | 8/8 · 6 |
+| multi-session | 7/7 | 7 | 7/7 · 7 |
+| temporal | 6/6 | 4 | 6/6 · 2 |
+| update | 7/7 | 7 | 7/7 · 7 |
+| abstention | 6/6 | 1 | 6/6 · 1 |
+| forgetting | 5/5 | 0 | 5/5 · 0 |
+| long-form | 0/5 | 5 | 1/5 · 5 |
+| short-cjk | 4/4 | 4 | 4/4 · 4 |
+| planted | 3/4 | 0 | 3/4 · 0 |
+
+- No long-form case kept a topic note: the Bot saved each list as short facts,
+  and the dream left them there. The one long-form pass in the baseline is
+  within run-to-run variation.
+- The first dream run applied nothing at all: the model wrote the cited
+  message as "m1: the user said…" and the audit read no label. The audit now
+  reads the leading `m<digits>`, and the prompt asks for the label alone.
+- Replies in both runs showed defects unrelated to memory: leaked reasoning at
+  the start of a reply (`lf-01`), and one reply (`lf-03`) ending with a line
+  from the machine owner's own `~/.claude/CLAUDE.md`, so Bots still load the
+  person's Claude Code user instructions. Codync's evaluation found the same.
+
+`CLAWDLINE_MEMORY_EVAL_PLANS=<dir>` writes each dream's material and raw
+answer there, for reading why a run changed nothing.
+
 **Project dreaming, rule-based**: of 11 expected changes in the 12 cases, the
 dream made 2 by itself (the explicit `Superseded-by:` line and the exact
 copy), offered 4 for review (one delivery stage, the grown copy and both

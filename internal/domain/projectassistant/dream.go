@@ -140,7 +140,7 @@ Memory records the person: who they are, their people, preferences, standing req
 Memory is short facts (one per line, always in the Bot's context) and topic notes (a title and summary in context, the body read on demand) for detail that matters only when its topic comes up: a person's story, a list, an itinerary, a health history.
 
 Rules:
-- Each add, update and append quotes the user's own words exactly, from one user message, and names it ("m3"). Words from the Bot don't count. A bare yes or ok doesn't either.
+- Each add, update and append quotes the user's own words exactly, from one user message, and names it in "message" with the label alone ("m3"). Words from the Bot don't count. A bare yes or ok doesn't either.
 - Write each fact as one short, self-contained line in the language the user writes in. Today is ` + today + `: turn relative dates into absolute ones.
 - Don't add what memory already says. When a fact changed, "update" that entry with the new fact instead of adding another.
 - Never update or review an entry marked (user's own words).
@@ -264,8 +264,8 @@ func DreamSubstantive(quote string) bool {
 // cite finds the message a change quotes and checks the quote is the
 // person's own substantive words in it.
 func dreamCite(messages []DreamMessage, quote, label string) error {
-	n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(label), "m"))
-	if err != nil || n < 1 || n > len(messages) {
+	n := dreamLabel(label)
+	if n < 1 || n > len(messages) {
 		return fmt.Errorf("it cites no message")
 	}
 	m := messages[n-1]
@@ -288,11 +288,27 @@ func dreamCite(messages []DreamMessage, quote, label string) error {
 
 // DreamCitedMessage is the transcript id a change quotes, for provenance.
 func DreamCitedMessage(messages []DreamMessage, label string) string {
-	n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(label), "m"))
-	if err != nil || n < 1 || n > len(messages) {
+	n := dreamLabel(label)
+	if n < 1 || n > len(messages) {
 		return ""
 	}
 	return messages[n-1].ID
+}
+
+// dreamLabel reads the message number a change names. Models sometimes add
+// an explanation after the label ("m1: the user said…"); only the leading
+// "m<digits>" counts.
+func dreamLabel(label string) int {
+	label = strings.TrimPrefix(strings.TrimSpace(label), "m")
+	end := 0
+	for end < len(label) && label[end] >= '0' && label[end] <= '9' {
+		end++
+	}
+	n, err := strconv.Atoi(label[:end])
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 func dreamText(text string) error {

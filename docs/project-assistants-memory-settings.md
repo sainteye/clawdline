@@ -61,9 +61,9 @@ receives it as a `<shared_memory>` block ahead of its own memory
 (`SharedMemoryOpening`, sent from `sendAttemptPrompt`). The existing Bot memory send/forget barrier therefore remains
 the only assembled-memory authority. No shared entry is copied into SQLite,
 and no stale shared summary can restore a forgotten Bot entry. Existing
-external-copy limitations still apply. Idle dreaming remains separately
-scheduled work; this feature creates no background model job, Dreams result
-or global native-memory reader. Native automatic memory stays disabled under
+external-copy limitations still apply. Dreaming is its own daily job
+([dreaming](project-assistants-dreaming.md)); this view only reads its runs.
+There is no global native-memory reader. Native automatic memory stays disabled under
 the existing admission policy.
 
 ## Native settings and execution
@@ -131,7 +131,7 @@ Read-only reference: CodyNC `9f67eb09084db61b3cca9c84a11bc03df9de29b7`.
 | Editor | `BotEditorView.tsx`, `AgentModelPicker.tsx` | Primary Agent, model/options, completion notification, existing team switch; fixed Project and existing approvals |
 | Login profile | `LoginProfileRow.tsx`; `host/src/hub/bots.rs` and `agent/login_profiles` | Default login remains in place; managed account slots now have guarded source selection and native lifecycle ports; encrypted API-key profiles use the dedicated login-secret route (API 82) |
 | Plugins/network | CodyNC editor's plugin lists and `NetworkSwitches` | Selected application text skills and configured HTTP connectors are enforced separately; independent native tools remain inherited and true remote reachability remains open |
-| Dreams/native memory | CodyNC memory opening and optional native-memory reader | Explicitly different policy: dreaming deferred; global native-memory reading not authorized |
+| Dreams/native memory | CodyNC memory opening and optional native-memory reader | Daily dreaming with undo ([dreaming](project-assistants-dreaming.md)); global native-memory reading not authorized |
 
 ## Compatibility, capacity and verification
 
@@ -344,10 +344,10 @@ This is not an erasure claim for every historical fact. Existing human history
 and independently saved exports are separate;
 no provider conversation file is deleted. Forget still invalidates unsafe
 opaque resume and dependent routine progress. The Project shared-memory view
-remains read-only and is not added to model context. Dreams and a full note
-version-history browser remain deferred. The Memory panel shows its Dreams tab
-only when a source returns a dream history (`view.dreams`); no source writes
-one yet, so the tab is hidden.
+remains read-only and is not added to model context. A full note version-history
+browser remains deferred. The Memory panel shows its Dreams tab only when a
+source returns a dream history (`view.dreams`); the Bot store does, from
+[dreaming](project-assistants-dreaming.md)'s kept runs, with undo.
 
 The migration from core schema 11 to 12 keeps existing Bot JSON/history bytes
 unchanged. Store-level `Restore` and `RestoreArchive` tests cover supported

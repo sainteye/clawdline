@@ -40,7 +40,9 @@ type Options struct {
 	// Both lead setup and quota checks use source-owned local observations.
 	DefaultLeadAgent func(time.Time) pa.Agent
 	LeadTimeZone     string
-	LeadQuotaNear    func(pa.Bot, time.Time) bool
+	// Dream runs a Bot memory dream's model call; nil leaves dreaming off.
+	Dream         app.DreamPropose
+	LeadQuotaNear func(pa.Bot, time.Time) bool
 	// ServerLaunch is an optional owned-process fixture; production uses the source launcher.
 	ServerLaunch func(context.Context, servers.Spec, pa.ProjectResolution) (servers.Process, error)
 	// ServerAdopt is the matching optional fixture for adopting a running
@@ -571,6 +573,9 @@ func (h *Host) StartBackgroundWork() {
 	h.routineStop = stop
 	h.routineDone = make(chan struct{})
 	go h.routineTick(tickCtx, h.routineDone)
+	if h.o.Dream != nil {
+		go h.dreamTick(tickCtx)
+	}
 	go func() {
 		h.resumeInterrupted(tickCtx)
 		h.reconcileSettledWork(tickCtx)

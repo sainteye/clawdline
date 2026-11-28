@@ -6610,6 +6610,14 @@ export interface ProjectAssistantDispatchedWork {
 }
 
 /**
+ * Undo one kept dream run: put back what it changed and take out what it added.
+ */
+export interface ProjectAssistantDreamUndoRequest {
+  command: ProjectAssistantCommand
+  dream_id: string
+}
+
+/**
  * Editable Bot settings as the editor read them, copied from the Bot.
  */
 export interface ProjectAssistantEditBase {

@@ -36,7 +36,10 @@ func TestDreamKeepsOnlyChangesQuotingThePersonsOwnWords(t *testing.T) {
 			t.Errorf("rejection %d = %q, want %q", i, rejected[i], why)
 		}
 	}
-	if DreamCitedMessage(dreamChat, "m1") != "u1" {
+	if kept, _ := AuditDream(nil, dreamChat, nil, DreamPlan{Add: []DreamAdd{{Text: "Lives in Taichung", Quote: "I live in Taichung now", Message: "m5：the user moved"}}}); len(kept.Add) != 1 {
+		t.Fatal("a label followed by an explanation still names its message")
+	}
+	if DreamCitedMessage(dreamChat, "m1") != "u1" || DreamCitedMessage(dreamChat, "m12x") != "" {
 		t.Fatal("provenance must name the transcript message")
 	}
 }

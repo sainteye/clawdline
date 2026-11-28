@@ -12,7 +12,7 @@ globalThis.document??={getElementById:()=>null,querySelector:()=>null,querySelec
 // The composer shares the browser recorder; rendering does not open it.
 globalThis.location??=new URL("http://synthetic.invalid/")
 globalThis.window??={document:globalThis.document,location:globalThis.location,navigator:globalThis.navigator,matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){}}),addEventListener(){},removeEventListener(){}}
-const {outputFiles}=await build({stdin:{contents:'export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,withPermissionRecovery} from "./Chat";export {Trace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {ChatSkeleton} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce} from "./UnsentRetry";export {ContextUsage} from "./ContextUsage";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
+const {outputFiles}=await build({stdin:{contents:'export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,withPermissionRecovery} from "./Chat";export {Trace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce} from "./UnsentRetry";export {ContextUsage} from "./ContextUsage";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
 const compiled={exports:{}}
 // The browser bridge owns singleton clocks. Keep their lifetime inside this SSR fixture.
 const importedTimers=[],nativeTimers={setTimeout:globalThis.setTimeout,setInterval:globalThis.setInterval}
@@ -279,6 +279,20 @@ test("memory offers Dreams only when the source keeps a dream history",()=>{
     const tab=`>${w.memoryDreams}</button>`
     assert.ok(!render(MemoryPanel,{...props,value:view()}).includes(tab))
     assert.ok(render(MemoryPanel,{...props,value:view({runs:[]})}).includes(tab))
+  }
+})
+test("a kept dream offers Undo once, and only where the source can undo",()=>{
+  const key={machine_id:"m",bot_id:"b"},project={machine_id:"m",project_id:"p"}
+  const runs=[{id:"r1",at:"2026-11-28T12:00:00Z",added:["Allergic to peanuts"],archived:[],notes:[]},{id:"r0",at:"2026-11-27T12:00:00Z",added:["Old"],archived:[],notes:[],undone:true}]
+  const value={contract_version:"1",source_epoch:"e",view:{bot:{key,project,name:"Scout"},conversation_id:"c",layers:[],memory:{key,project,revision:1,forgotten_through:0,forgotten_count:0},dreams:{runs}}}
+  for(const language of ["en","zh-Hant"]){
+    const w=words(language),props={value,enabled:true,w,onSave:async()=>{},onForget:async()=>{},onRefresh:async()=>{},onClose:()=>{},readDetail:async()=>{throw new Error("unused")}}
+    // The Dreams tab renders only once chosen; render the list directly.
+    const {MemoryDreamsList}=compiled.exports
+    const html=render(MemoryDreamsList,{history:value.view.dreams,w,onUndo:async()=>{}})
+    assert.equal(html.split(`>${w.memoryDreamsUndo}</button>`).length-1,1)
+    assert.ok(html.includes(w.memoryDreamsUndone))
+    assert.ok(!render(MemoryDreamsList,{history:value.view.dreams,w}).includes(`>${w.memoryDreamsUndo}</button>`))
   }
 })
 test("memory opens with placeholders and a close button before its read answers",()=>{

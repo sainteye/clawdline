@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "englishContentKeys": 15021,
-  "riskKeys": 6348,
-  "nonRiskCount": 8673,
+  "englishContentKeys": 15029,
+  "riskKeys": 6352,
+  "nonRiskCount": 8677,
   "groups": [
     {
       "name": "acp / other",
@@ -6403,7 +6403,7 @@
     },
     {
       "name": "projectAssistants / other",
-      "count": 782,
+      "count": 784,
       "sources": [
         null
       ],
@@ -6715,6 +6715,7 @@
         "projectAssistants.markingRead",
         "projectAssistants.memory",
         "projectAssistants.memoryAuthorBot",
+        "projectAssistants.memoryAuthorDream",
         "projectAssistants.memoryAuthorHuman",
         "projectAssistants.memoryBot",
         "projectAssistants.memoryCardContext",
@@ -6732,6 +6733,7 @@
         "projectAssistants.memoryDreamsArchived",
         "projectAssistants.memoryDreamsNotes",
         "projectAssistants.memoryDreamsUnavailable",
+        "projectAssistants.memoryDreamsUndoFailed",
         "projectAssistants.memoryDreamsUndone",
         "projectAssistants.memoryEditNote",
         "projectAssistants.memoryFacts",
@@ -8686,7 +8688,7 @@
     },
     {
       "name": "transparency / other",
-      "count": 248,
+      "count": 250,
       "sources": [
         "src/pages/transparency/catalog.json"
       ],
@@ -8700,6 +8702,8 @@
         "transparency.card.board.effect",
         "transparency.card.board.how",
         "transparency.card.board.title",
+        "transparency.card.bot-dreaming.summary",
+        "transparency.card.bot-dreaming.title",
         "transparency.card.bot-interrupted-turn-review.how",
         "transparency.card.bot-interrupted-turn-review.summary",
         "transparency.card.bot-interrupted-turn-review.title",

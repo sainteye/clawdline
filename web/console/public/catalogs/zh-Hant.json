@@ -15021,5 +15021,13 @@
   "capacityRow.bots.dream_changes.full": "之後的變更等下一次夢境。",
   "capacityRow.bots.dream_changes.what": "一次夢境套用的記憶變更數。",
   "capacityRow.bots.dream_runs.full": "最舊的一次會被移除，之後無法再復原。",
-  "capacityRow.bots.dream_runs.what": "每個 Bot 為夢境分頁與復原保留的夢境次數。"
+  "capacityRow.bots.dream_runs.what": "每個 Bot 為夢境分頁與復原保留的夢境次數。",
+  "projectAssistants.memoryDreamsUndo": "復原",
+  "projectAssistants.memoryDreamsUndoFailed": "無法復原這次夢境：之後記憶已有變動。",
+  "projectAssistants.memoryAuthorDream": "夢境整理",
+  "transparency.card.bot-dreaming.title": "Bot 夢境",
+  "transparency.card.bot-dreaming.summary": "每天一次，由每個 Claude Code 或 Codex Bot 自己的 agent 讀取你在上次夢境之後對這個 Bot 打的字，並提出記憶變更；只有引用你原話的變更才會被固定規則保留。",
+  "transparency.card.bot-dreaming.condition": "只有在上次夢境之後你對這個 Bot 打了至少五則有實質內容的訊息、沒有回合在跑或排隊、聊天已安靜五分鐘，而且方案用量低於 75% 時才會進行。每個 Bot 每天最多一次。",
+  "transparency.card.bot-dreaming.how": "在 Bot 的 agent 上跑一個回合，不帶工具、MCP server、規則或你的設定：Claude Code 用 Haiku，Codex 用它的小模型。它會收到 Bot 的記憶條目，以及你在 Bot 自己聊天中開始的回合裡最多 40 則訊息，Bot 的回覆只當上下文。群組、其他 Bot、routine、網路請求和 Clawdline 的通知都不包含在內。",
+  "transparency.card.bot-dreaming.effect": "新增或更新短事實、把日期已過的內容改成過去式、在主題筆記追加內容，最多十項變更。它不會改寫你自己寫的條目，不會把你遺忘的內容寫回來，也會拒絕密碼與植入的指令。每一輪都列在 Bot 的「夢境」分頁，可以復原。"
 }
