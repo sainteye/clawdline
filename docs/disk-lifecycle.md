@@ -9,12 +9,12 @@ filesystem before and after a cleanup to measure what it actually released.
 
 ## What the broker can currently reclaim
 
-The task reclaimer in `internal/app/orchestrator/reclaim.go` checks a terminal
-task record, its exact broker-owned path, the grace period, and positive
+The legacy task reclaimer in `internal/app/orchestrator/reclaim.go` checks a terminal
+task record, its exact broker-owned path, the default 24-hour grace period, and positive
 evidence that the owner left, accepted saved results and an unchanged protected-output
 manifest. It rechecks the scratch tree, owner and open readers after recording
-intent. All terminal outcomes keep scratch for at least 24 hours. Missing output
-proof, nested repositories and uncertain linked trees keep the scratch for review.
+intent. Missing output proof, nested repositories and uncertain linked trees
+keep the scratch for review.
 Only then does it remove the task's `work/`.
 `CHILD.md` and `result.json` remain evidence for the Root; `artifacts/` follows
 the retention below. Go
@@ -22,6 +22,11 @@ modules downloaded into `work/` may have read-only directories; the removal
 prepares directories under that proved scratch path for deletion and leaves
 shared module caches and symlink targets alone. A failed removal remains a
 `kept` decision with `remove_failed` and can be reconsidered on a later sweep.
+
+Registered scratch is normally retained for 24 hours. When its measured total
+exceeds 16 GiB, background maintenance can reclaim it earlier if the task has
+ended and all other reclamation checks pass. See the registered scratch policy
+below for the required evidence.
 
 ### Task artifacts expire after 30 days (decided 2026-11-23)
 
