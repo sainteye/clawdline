@@ -38,6 +38,7 @@ export function DispatchedWorkStrip({links, work, ownProjectID, background, onOp
   const parts = [
     counts.running > 0 ? w.dispatchedStripRunning.replace("{count}", String(counts.running)) : "",
     counts.needsYou > 0 ? w.dispatchedStripNeedsYou.replace("{count}", String(counts.needsYou)) : "",
+    counts.awaitingDispatcher ? w.dispatchedStripAwaitingDispatcher.replace("{count}", String(counts.awaitingDispatcher)) : "",
   ].filter(Boolean)
   return <div className="pa-dispatched" data-open={open || undefined}>
     <div className="pa-dispatched-line">

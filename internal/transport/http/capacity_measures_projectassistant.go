@@ -10,6 +10,14 @@ import (
 	"time"
 )
 
+func botWorkContinuationsMeasure() capacity.Reading {
+	return capacity.Reading{Known: true, Note: "per-task continuation count, enforced from the durable round"}
+}
+
+func botWorkDispatcherWaitMeasure() capacity.Reading {
+	return capacity.Reading{Known: true, Note: "per-report wait ceiling, enforced from the durable report time and task deadline"}
+}
+
 func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.Reading {
 	usage := func() (app.RuntimeUsage, bool) {
 		p := &s.projectAssistants
@@ -320,11 +328,13 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 			}
 			return capacity.Reading{Known: true, Used: int64(h.ConfigurationUsage()), Note: "currently owned disposable native configuration probes"}
 		},
-		"bots.config_cache_entries":   configCache(false),
-		"bots.config_cache_seconds":   configCache(true),
-		"bots.dispatch_rules":         s.botDispatchRulesMeasure,
-		capacity.BotsWorkMessageBytes: pure,
-		"bots.login_profiles":         s.loginProfileMeasure,
+		"bots.config_cache_entries":     configCache(false),
+		"bots.config_cache_seconds":     configCache(true),
+		"bots.dispatch_rules":           s.botDispatchRulesMeasure,
+		capacity.BotsWorkMessageBytes:   pure,
+		capacity.BotsWorkContinuations:  botWorkContinuationsMeasure,
+		capacity.BotsWorkDispatcherWait: botWorkDispatcherWaitMeasure,
+		"bots.login_profiles":           s.loginProfileMeasure,
 		"bots.login_secret_targets": func() capacity.Reading {
 			p := &s.projectAssistants
 			p.mu.RLock()

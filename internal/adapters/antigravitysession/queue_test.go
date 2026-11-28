@@ -87,6 +87,30 @@ func TestARevokedOperationIsNotQueued(t *testing.T) {
 	}
 }
 
+func TestABoundWorkCorrectionMustReachTheNativeProcess(t *testing.T) {
+	h, row, dir := fixture(t)
+	ctx := t.Context()
+	if err := h.Send(ctx, row, "first"); err != nil {
+		t.Fatal(err)
+	}
+	var busy *Error
+	if err := h.SendBoundProtocol(ctx, row, "refused correction", nil); !errors.As(err, &busy) || !busy.BusyBeforeWrite() {
+		t.Fatalf("bound correction was queued or failed ambiguously: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	idleHost(t, h, row)
+	if err := h.SendBoundProtocol(ctx, row, "correction", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return readFile(t, filepath.Join(dir, "prompts")) == "prompt\nprompt\n" })
+	idleHost(t, h, row)
+	if got := strings.Join(userTurns(t, h, row), ","); got != "first,correction" {
+		t.Fatalf("native messages = %q", got)
+	}
+}
+
 func TestAFullGeminiQueueRefusesBeforeAccepting(t *testing.T) {
 	h, row, _ := fixture(t)
 	if err := h.Send(context.Background(), row, "first"); err != nil {

@@ -104,7 +104,8 @@ const (
 	TabRuleSpawnFailed = "spawn_failed"
 	// Owned workers have no terminal to leave open for inspection. Their
 	// timeout records an exact stop/join effect with the settlement.
-	TabRuleOwnedTimeout = "owned_timeout_closed"
+	TabRuleOwnedTimeout    = "owned_timeout_closed"
+	TabRuleAssistantReview = "bot_work_closed"
 )
 
 // The three values of a schedule's close_tab (domain/schedule.CloseTab), as a
@@ -132,8 +133,9 @@ type TabEnd struct {
 // The two settings a task's tab rules come from, named wherever the policy is
 // read so that a reader knows which one to change.
 const (
-	TabSettingLinger   = "orchestrator_child_linger"
-	TabSettingCloseTab = "close_tab"
+	TabSettingLinger          = "orchestrator_child_linger"
+	TabSettingCloseTab        = "close_tab"
+	TabSettingAssistantReview = "bot_work_continuation"
 )
 
 // tabEndStates are the ends a task that started can reach, in the order both
@@ -186,6 +188,9 @@ func (r Record) scheduleCloseTab() string {
 // ended (lingerStepFor): the rule says when a close is owed, never that it
 // may be forced.
 func tabPolicy(r Record, end State, linger time.Duration) TabPlan {
+	if r.AssistantReview != nil && (end == StateSuccess || end == StateFailure || end == StateTimeout) {
+		return TabPlan{Rule: TabRuleAssistantReview, Close: r.AssistantReview.EndReason != assistantReviewSessionEnded}
+	}
 	if r.ChildBackend == "owned" && end == StateTimeout {
 		return TabPlan{Rule: TabRuleOwnedTimeout, Close: true}
 	}
@@ -231,6 +236,9 @@ func tabPolicyOf(r Record, linger time.Duration) TabPolicy {
 	if r.ScheduleID != "" {
 		p.Setting, p.Value = TabSettingCloseTab, r.scheduleCloseTab()
 	}
+	if r.AssistantReview != nil {
+		p.Setting, p.Value = TabSettingAssistantReview, "true"
+	}
 	for _, end := range tabEndStates {
 		p.Ends = append(p.Ends, TabEnd{End: end, Plan: tabPolicy(r, end, linger)})
 	}
@@ -275,6 +283,8 @@ func TabPlanSentence(p TabPlan) string {
 	switch {
 	case p.Rule == TabRuleOwnedTimeout:
 		return "stopped when its timeout expires; history is retained"
+	case p.Rule == TabRuleAssistantReview && p.Close:
+		return "stopped when the dispatcher closes the task or its deadline expires"
 	case p.Rule == TabRuleCancelled:
 		return "stopped and closed when it is cancelled"
 	case p.Close && p.After > 0:
@@ -291,7 +301,7 @@ func TabPlanSentence(p TabPlan) string {
 // owes no linger.
 func (b *Broker) lingerFor(r Record, now time.Time) (store.Linger, bool) {
 	plan := tabPolicy(r, r.State, b.childLinger())
-	if !plan.Close || r.State == StateSpawnFailed || r.State == StateCancelled || (r.ChildBackend == "owned" && r.State == StateTimeout) || r.ChildTerminalID == "" || (r.ChildBackend != "owned" && b.Launcher == nil) {
+	if !plan.Close || plan.Rule == TabRuleAssistantReview || r.State == StateSpawnFailed || r.State == StateCancelled || (r.ChildBackend == "owned" && r.State == StateTimeout) || r.ChildTerminalID == "" || (r.ChildBackend != "owned" && b.Launcher == nil) {
 		return store.Linger{}, false
 	}
 	l := store.Linger{Task: r.ID, Backend: r.ChildBackend, Pane: r.ChildTerminalID,

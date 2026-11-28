@@ -372,6 +372,7 @@ Generated from typed refusal calls in the current Go source. It lists directly d
 | `voice_model_install_failed` | `internal/transport/http/voice_setup.go` |
 | `voice_realtime_disabled` | `internal/transport/http/voice_live.go` |
 | `voice_realtime_failed` | `internal/transport/http/voice_live.go` |
+| `work_report_round` | `internal/transport/http/orchestrator.go` |
 | `worktree_lifecycle_busy` | `internal/transport/http/projects.go` |
 | `worktree_lifecycle_failed` | `internal/transport/http/projects.go` |
 | `worktree_remove_failed` | `internal/transport/http/projects.go` |

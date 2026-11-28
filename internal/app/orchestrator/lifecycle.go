@@ -130,28 +130,71 @@ func (b *Broker) Accept(ctx context.Context, id, secret string) (Record, error) 
 // Now this does exactly what the beat would do a few seconds later, and says
 // plainly when there is nothing to collect.
 func (b *Broker) Complete(ctx context.Context, id, secret string) error {
+	return b.complete(ctx, id, secret, 0)
+}
+
+func (b *Broker) CompleteReport(ctx context.Context, id, secret string, round int) error {
+	if round < 1 || round > pa.MaxWorkContinuations+1 {
+		return refuse(http.StatusBadRequest, "work_report_round", "The report round is outside the allowed range. / 回報輪次超出允許範圍。")
+	}
+	return b.complete(ctx, id, secret, round)
+}
+
+func (b *Broker) complete(ctx context.Context, id, secret string, round int) error {
 	r, _, err := b.Authenticate(ctx, id, secret)
 	if err != nil {
 		return err
 	}
+	if round > 0 {
+		if r.AssistantReview == nil {
+			return refuse(http.StatusConflict, "work_continuation_disabled", "This task does not accept round reports. / 此任務不接受逐輪回報。")
+		}
+		if r.Result != nil && r.Result.ReportRound >= round {
+			return nil
+		}
+		if r.expectedReportRound() != round {
+			return refuse(http.StatusConflict, "work_report_round", "The given round is not active. / 指定輪次目前不在執行中。")
+		}
+	}
 	if r.State.Terminal() {
 		return refuse(http.StatusConflict, "already_done", "That task already finished.")
 	}
+	if r.awaitingDispatcher() && r.AssistantReview.Pending == "" {
+		return nil
+	}
 	settled, err := b.collect(ctx, r)
 	switch {
+	case round > 0 && errors.Is(err, errAlreadyTerminal):
+		current, _, readErr := b.Record(ctx, id)
+		if readErr != nil {
+			return readErr
+		}
+		if current.Result != nil && current.Result.ReportRound >= round {
+			return nil
+		}
+		return refuse(http.StatusConflict, "already_done", "The task ended before this report was collected. / 任務已在收取本次回報前結束。")
 	case settled, errors.Is(err, errAlreadyTerminal):
 		// The beat may have collected the same file a moment ago; either way
 		// the file this caller wrote is what the record now says.
 		return nil
 	case errors.Is(err, taskdir.ErrNoResult):
+		if round > 0 {
+			return refuse(http.StatusConflict, "work_report_missing", "No report for this active round was collected. / 未收取本輪回報。")
+		}
 		return refuse(http.StatusConflict, "result_not_written",
 			"There is no result.json to collect. It is the completion signal: validate it and rename it "+
 				"into place first; this route only asks for it to be collected now rather than on the next beat.")
 	case errors.Is(err, errResultNotAuthentic):
+		if round > 0 {
+			return refuse(http.StatusConflict, "result_rejected", "The report does not match the task, credential or round. / 回報與任務、憑證或輪次不符。")
+		}
 		return refuse(http.StatusConflict, "result_rejected",
 			"result.json is there but is not this task's: its protocol, task_id, status or task_secret "+
 				"does not match. Nothing was settled.")
 	case errors.Is(err, errResultUnreadable):
+		if round > 0 {
+			return refuse(http.StatusConflict, "result_unreadable", "The round report could not be read. / 無法讀取此輪回報。")
+		}
 		return refuse(http.StatusConflict, "result_unreadable",
 			"result.json is there but is not readable JSON. Nothing was settled.")
 	}

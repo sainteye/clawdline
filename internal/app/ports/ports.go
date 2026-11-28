@@ -214,6 +214,12 @@ type ProtocolSessionHost interface {
 	SendProtocol(context.Context, session.Session, string, func() error) error
 }
 
+// BoundProtocolSessionHost sends directly to an already-running native
+// process. Queue admission and reopening a process cannot satisfy this call.
+type BoundProtocolSessionHost interface {
+	SendBoundProtocol(context.Context, session.Session, string, func() error) error
+}
+
 // ProtocolPictureHost sends text and kept picture files as one native prompt
 // whose pictures are protocol image blocks, never typed paths.
 type ProtocolPictureHost interface {

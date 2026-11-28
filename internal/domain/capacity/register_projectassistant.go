@@ -1,6 +1,10 @@
 package capacity
 
-import pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+import (
+	"time"
+
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+)
 
 const (
 	// One offline Bot recovery input; reject before parsing or creating a target.
@@ -218,6 +222,12 @@ func projectAssistantBounds() []Entry {
 		{Name: BotsWorkMessageBytes, Class: Buffer, Unit: Bytes, Limit: pa.MaxWorkMessageBytes, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/projectassistant.MaxWorkMessageBytes"}},
+		{Name: BotsWorkContinuations, Class: Buffer, Unit: Rows, Limit: pa.MaxWorkContinuations, AtLimit: Refuse,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/projectassistant.MaxWorkContinuations"}},
+		{Name: BotsWorkDispatcherWait, Class: Cache, Unit: Seconds, Limit: int64(pa.WorkDispatcherWaitLimit / time.Second), AtLimit: Expire,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/projectassistant.WorkDispatcherWaitLimit"}},
 		{Name: BotsUserMessageBytes, Class: Buffer, Unit: Bytes, Limit: pa.MaxUserMessageBytes, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/projectassistant.MaxUserMessageBytes"}},

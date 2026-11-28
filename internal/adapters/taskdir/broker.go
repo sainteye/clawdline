@@ -177,6 +177,7 @@ type Result struct {
 	TaskID              string          `json:"task_id"`
 	Secret              string          `json:"task_secret"`
 	Status              string          `json:"status"`
+	ReportRound         int             `json:"report_round,omitempty"`
 	Summary             string          `json:"summary"`
 	Symbols             []string        `json:"symbols,omitempty"`
 	Artifacts           []string        `json:"artifacts,omitempty"`
@@ -363,7 +364,15 @@ func writeOwned(path string, body []byte) error {
 // a child that wrote something unreadable has not delivered and must not be
 // recorded as having failed for a reason nobody can read.
 func (r Root) ReadResult(id string) (Result, []byte, error) {
-	path := filepath.Join(r.Path(id), "result.json")
+	return r.readResult(id, "result.json")
+}
+
+func (r Root) ReadReport(id string, round int) (Result, []byte, error) {
+	return r.readResult(id, reportFileName(round))
+}
+
+func (r Root) readResult(id, name string) (Result, []byte, error) {
+	path := filepath.Join(r.Path(id), name)
 	body, err := readBounded(path, resultLimit)
 	if err != nil {
 		if os.IsNotExist(err) {

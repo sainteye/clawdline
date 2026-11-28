@@ -70,14 +70,24 @@ var settingKeys = map[string]struct {
 		},
 		takes: "a number of tokens from 50000 to 1000000, or off",
 	},
-	"planning_gate":                 {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
-	"browser_enabled":               {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
-	"browser_notify_new_site":       {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
-	"verify_gate":                   {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
-	"update_auto_apply":             {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
-	"push_on_deploy":                {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
-	"push_on_waiting":               {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
-	"orchestrator_agent_notify":     {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
+	"planning_gate":             {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
+	"browser_enabled":           {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
+	"browser_notify_new_site":   {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
+	"verify_gate":               {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
+	"update_auto_apply":         {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
+	"push_on_deploy":            {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
+	"push_on_waiting":           {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
+	"orchestrator_agent_notify": {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
+	"bot_work_continuation": {
+		parse: parseSettingBool,
+		show: func(raw json.RawMessage) string {
+			if len(raw) == 0 || string(raw) == "null" {
+				return "off"
+			}
+			return showSettingBool(raw)
+		},
+		takes: "on/off or true/false",
+	},
 	"push_on_board_decision":        {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
 	"push_on_board_done":            {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
 	"push_on_schedule_failure":      {parse: parseSettingBool, show: showSettingBool, takes: "on/off or true/false"},
@@ -209,7 +219,7 @@ func settingTakes(key, english string) string {
 		return cliCopy("core", "setting.takes_model", english)
 	case "claude_auto_compact_window":
 		return cliCopy("core", "setting.takes_tokens", english)
-	case "planning_gate", "verify_gate":
+	case "planning_gate", "verify_gate", "bot_work_continuation":
 		return cliCopy("core", "setting.takes_bool", english)
 	case "product_language":
 		return cliCopy("core", "setting.takes_language", english)

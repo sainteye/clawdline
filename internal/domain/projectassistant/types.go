@@ -628,12 +628,13 @@ const (
 	WorkAccepted WorkState = "accepted"
 	// WorkWaitingForPerson is a started worker whose first screen holds a
 	// dialog, such as a folder trust question, that only the person answers.
-	WorkWaitingForPerson WorkState = "waiting_for_person"
-	WorkExecuting        WorkState = "executing"
-	WorkFailed           WorkState = "failed"
-	WorkCompleted        WorkState = "completed"
-	WorkLanded           WorkState = "landed"
-	WorkUnknown          WorkState = "unknown"
+	WorkWaitingForPerson   WorkState = "waiting_for_person"
+	WorkAwaitingDispatcher WorkState = "awaiting_dispatcher"
+	WorkExecuting          WorkState = "executing"
+	WorkFailed             WorkState = "failed"
+	WorkCompleted          WorkState = "completed"
+	WorkLanded             WorkState = "landed"
+	WorkUnknown            WorkState = "unknown"
 )
 
 type WorkLink struct {
@@ -644,19 +645,24 @@ type WorkLink struct {
 	BoardItemID string `json:"board_item_id"`
 	// BotRequestID is the Bot request card the task works on, when the
 	// dispatch named one (docs/bot-request-cards.md §8.1).
-	BotRequestID    string    `json:"bot_request_id,omitempty"`
-	State           WorkState `json:"state"`
-	ResultMessageID string    `json:"result_message_id"`
-	LandingCommit   string    `json:"landing_commit"`
-	Title           string    `json:"title,omitempty"`
-	DeliveryCommit  string    `json:"delivery_commit,omitempty"`
-	LandingTarget   string    `json:"landing_target,omitempty"`
-	WorkerTerminal  string    `json:"worker_terminal,omitempty"`
-	WorkerSession   string    `json:"worker_session,omitempty"`
-	TargetProjectID string    `json:"target_project_id,omitempty"`
-	Project         string    `json:"project,omitempty"`
-	StartedAt       time.Time `json:"started_at,omitzero"`
-	FinishedAt      time.Time `json:"finished_at,omitzero"`
+	BotRequestID        string    `json:"bot_request_id,omitempty"`
+	State               WorkState `json:"state"`
+	ResultMessageID     string    `json:"result_message_id"`
+	ContinuationEnabled bool      `json:"continuation_enabled,omitempty"`
+	ReportRound         int       `json:"report_round,omitempty"`
+	ReportStatus        string    `json:"report_status,omitempty"`
+	ReviewDeadline      time.Time `json:"review_deadline,omitzero"`
+	ReviewEndReason     string    `json:"review_end_reason,omitempty"`
+	LandingCommit       string    `json:"landing_commit"`
+	Title               string    `json:"title,omitempty"`
+	DeliveryCommit      string    `json:"delivery_commit,omitempty"`
+	LandingTarget       string    `json:"landing_target,omitempty"`
+	WorkerTerminal      string    `json:"worker_terminal,omitempty"`
+	WorkerSession       string    `json:"worker_session,omitempty"`
+	TargetProjectID     string    `json:"target_project_id,omitempty"`
+	Project             string    `json:"project,omitempty"`
+	StartedAt           time.Time `json:"started_at,omitzero"`
+	FinishedAt          time.Time `json:"finished_at,omitzero"`
 	// Landing is the broker's landing state for the task (pending, landed,
 	// incorporated, abandoned, nothing_to_land); empty when the task has no
 	// landing record yet or the source is older.
@@ -777,10 +783,11 @@ type BackgroundWork struct {
 // work currently executing. NeedsYou is waiting for the person, and Delivered
 // is finished work whose landing is still owed (Unsettled).
 type DispatchedWork struct {
-	Running   int64 `json:"running"`
-	Executing int64 `json:"executing"`
-	NeedsYou  int64 `json:"needs_you"`
-	Delivered int64 `json:"delivered"`
+	Running            int64 `json:"running"`
+	Executing          int64 `json:"executing"`
+	NeedsYou           int64 `json:"needs_you"`
+	AwaitingDispatcher int64 `json:"awaiting_dispatcher,omitempty"`
+	Delivered          int64 `json:"delivered"`
 }
 
 // MaxCompletionWakeRetrySeconds is how long the broker keeps retrying to hand

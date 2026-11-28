@@ -292,7 +292,18 @@ func (s *Server) brokerComplete(w http.ResponseWriter, r *http.Request, id strin
 	if secret == "" {
 		secret = body.Secret
 	}
-	if err := s.broker.Complete(r.Context(), id, secret); err != nil {
+	var err error
+	if r.URL.Query().Has("report_round") {
+		round, parseErr := strconv.Atoi(r.URL.Query().Get("report_round"))
+		if parseErr != nil || round < 1 {
+			writeAuthRefusal(w, http.StatusBadRequest, "work_report_round", "Provide a positive report round. / 請提供正整數回報輪次。")
+			return
+		}
+		err = s.broker.CompleteReport(r.Context(), id, secret, round)
+	} else {
+		err = s.broker.Complete(r.Context(), id, secret)
+	}
+	if err != nil {
 		writeBrokerError(w, err)
 		return
 	}
