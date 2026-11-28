@@ -3,6 +3,7 @@ package projectassistantstore
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"reflect"
@@ -178,7 +179,7 @@ func (s *Store) Forget(ctx context.Context, in app.ForgetRequest) (pa.MemoryRevi
 			a.Entries[id] = e
 		}
 		return nil
-	})
+	}, purgeForgottenDreams(ctx, in.Command.Key))
 }
 func contains(ids []string, id string) bool {
 	for _, x := range ids {
@@ -188,7 +189,7 @@ func contains(ids []string, id string) bool {
 	}
 	return false
 }
-func (s *Store) changeMemory(ctx context.Context, cmd pa.Command, change func(*aggregate) error) (pa.MemoryRevision, error) {
+func (s *Store) changeMemory(ctx context.Context, cmd pa.Command, change func(*aggregate) error, within ...func(*sql.Tx, aggregate) error) (pa.MemoryRevision, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return pa.MemoryRevision{}, err
@@ -256,6 +257,11 @@ func (s *Store) changeMemory(ctx context.Context, cmd pa.Command, change func(*a
 	r := pa.Receipt{Command: cmd, ID: eventID, State: pa.EffectDelivered, ResourceID: a.Bot.Key.BotID, EventSeq: seq}
 	if err = writeReceipt(ctx, tx, r); err != nil {
 		return old, err
+	}
+	for _, write := range within {
+		if err = write(tx, a); err != nil {
+			return old, err
+		}
 	}
 	return a.Memory, s.commitRoster(ctx, tx, cmd.Key.MachineID)
 }

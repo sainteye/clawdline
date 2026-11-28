@@ -1523,7 +1523,7 @@ func deleteBotFacts(ctx context.Context, tx *sql.Tx, key pa.BotKey) error {
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return failure(pa.NotFound, "bot")
 	}
-	for _, table := range []string{"project_assistant_bot_facts", "project_assistant_handoff_cards", "project_assistant_handoff_receipts", "project_assistant_reactions", "project_assistant_events", "project_assistant_receipts", "project_assistant_routines", "project_assistant_routine_runs", "project_assistant_routine_hooks"} {
+	for _, table := range []string{"project_assistant_bot_facts", "project_assistant_handoff_cards", "project_assistant_handoff_receipts", "project_assistant_reactions", "project_assistant_events", "project_assistant_receipts", "project_assistant_routines", "project_assistant_routine_runs", "project_assistant_routine_hooks", "project_assistant_bot_dreams", "project_assistant_bot_dream_state"} {
 		if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE machine=? AND bot=?`, key.MachineID, key.BotID); err != nil {
 			return err
 		}

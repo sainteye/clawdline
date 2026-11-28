@@ -135,6 +135,11 @@
 | `bots.dispatch_rules` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.dispatch_seconds` | 3600 | `seconds` | `refuse` | `diagnostics, sender` | — |
 | `bots.dispatched_strip_rows` | 5 | `rows` | `coalesce` | `diagnostics, sender` | — |
+| `bots.dream_changes` | 10 | `rows` | `coalesce` | `diagnostics` | — |
+| `bots.dream_message_characters` | 4000 | `characters` | `coalesce` | `diagnostics` | — |
+| `bots.dream_messages` | 40 | `rows` | `coalesce` | `diagnostics` | — |
+| `bots.dream_reply_characters` | 1000 | `characters` | `coalesce` | `diagnostics` | — |
+| `bots.dream_runs` | 60 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `bots.error_kind_bytes` | 40 | `bytes` | `refuse` | `diagnostics` | — |
 | `bots.event_rows` | 256 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.exchange_excerpt_characters` | 1000 | `characters` | `coalesce` | `diagnostics, sender` | — |

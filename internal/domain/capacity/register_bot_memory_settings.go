@@ -31,6 +31,13 @@ func memorySettingsBounds() []Entry {
 		{Name: "bots.config_choices", Class: Buffer, Unit: Rows, Limit: pa.MaxConfigurationChoices, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxConfigurationChoices"}},
 		{Name: "bots.config_value_bytes", Class: Buffer, Unit: Bytes, Limit: pa.MaxConfigurationValueBytes, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxConfigurationValueBytes"}},
 		{Name: "bots.memory_preview", Class: Buffer, Unit: Characters, Limit: pa.MaxMemoryPreviewRunes, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxMemoryPreviewRunes"}},
+		// Dreaming (docs/project-assistants-dreaming.md): what one daily run
+		// reads and changes, and how many runs the Dreams view keeps for undo.
+		{Name: "bots.dream_messages", Class: Buffer, Unit: Rows, Limit: pa.MaxDreamMessages, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxDreamMessages"}},
+		{Name: "bots.dream_message_characters", Class: Buffer, Unit: Characters, Limit: pa.MaxDreamMessageRunes, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxDreamMessageRunes"}},
+		{Name: "bots.dream_reply_characters", Class: Buffer, Unit: Characters, Limit: pa.MaxDreamReplyRunes, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxDreamReplyRunes"}},
+		{Name: "bots.dream_changes", Class: Buffer, Unit: Rows, Limit: pa.MaxDreamChanges, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxDreamChanges"}},
+		{Name: "bots.dream_runs", Class: Journal, Unit: Rows, Limit: pa.MaxDreamRuns, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxDreamRuns"}},
 	}
 }
 

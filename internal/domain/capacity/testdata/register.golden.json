@@ -2612,6 +2612,101 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.dream_changes",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 10,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxDreamChanges"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.dream_message_characters",
+    "Class": "buffer",
+    "Unit": "characters",
+    "Limit": 4000,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxDreamMessageRunes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.dream_messages",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 40,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxDreamMessages"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.dream_reply_characters",
+    "Class": "buffer",
+    "Unit": "characters",
+    "Limit": 1000,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxDreamReplyRunes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.dream_runs",
+    "Class": "journal",
+    "Unit": "rows",
+    "Limit": 60,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxDreamRuns"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.error_kind_bytes",
     "Class": "buffer",
     "Unit": "bytes",
