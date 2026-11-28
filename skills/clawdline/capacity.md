@@ -325,6 +325,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `callback.per_machine` | 16 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `callback.per_root` | 8 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `callback.tail_bytes` | 8192 | `bytes` | `evict_oldest` | `diagnostics` | — |
+| `cloud.bot_follow_waiters` | 16 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `cloud.browser_invite_history` | 8 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `cloud.browser_invite_name_characters` | 64 | `characters` | `refuse` | `diagnostics` | — |
 | `cloud.browser_invite_request_bytes` | 1024 | `bytes` | `refuse` | `diagnostics` | — |

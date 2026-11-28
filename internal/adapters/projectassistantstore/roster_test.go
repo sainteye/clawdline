@@ -385,3 +385,63 @@ func TestRosterKeepsCompactionAndLetsMemoryProposalsWaitQuietly(t *testing.T) {
 		}
 	}
 }
+
+func TestChatWakeupsFollowOnlyCommittedChangesToTheSubscribedConversation(t *testing.T) {
+	db, store, _ := testDB(t)
+	key := pa.BotKey{MachineID: "machine", BotID: "selected"}
+	fence := pa.Fence{Key: key, ConversationID: "conversation"}
+	watch := func(key pa.BotKey, conversation string) <-chan struct{} {
+		t.Helper()
+		wake, closeWatch, err := store.SubscribeChat(key, conversation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(closeWatch)
+		return wake
+	}
+	selected := watch(key, fence.ConversationID)
+	other := watch(pa.BotKey{MachineID: key.MachineID, BotID: "other"}, fence.ConversationID)
+	old := watch(key, "old")
+	empty := func(wake <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-wake:
+			t.Fatal("an unexpected change woke the conversation")
+		default:
+		}
+	}
+	commit := func(kind pa.EventKind, rollback bool) {
+		t.Helper()
+		ctx := captureChatChanges(testContext)
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		event := pa.Event{Fence: fence, Kind: kind}
+		recordChatChange(ctx, aggregate{}, event)
+		recordChatChange(ctx, aggregate{}, event)
+		empty(selected)
+		if rollback {
+			if err := tx.Rollback(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err = store.commitRoster(ctx, tx, key.MachineID); (err != nil) != rollback {
+			t.Fatalf("commit returned %v, rollback=%v", err, rollback)
+		}
+	}
+	commit(pa.MessageCreated, true)
+	empty(selected)
+	commit(pa.TraceUpdated, false)
+	empty(selected)
+	commit(pa.MessageCreated, false)
+	select {
+	case <-selected:
+	default:
+		t.Fatal("the committed message did not wake this conversation")
+	}
+	empty(selected)
+	empty(other)
+	empty(old)
+}

@@ -920,6 +920,9 @@ func TestHostColdStartRetiresExpiredLegacyPermissionWithoutResending(t *testing.
 	f := newHostFixture(t)
 	f.o.Reader = f.st.ProjectAssistantReader()
 	f.o.ReadViewByteLimit = cloudops.ReadPlaintextBytesLimit
+	// Seed the crashed process's history without starting recovery in that Host.
+	// Its asynchronous startup work must not claim the fixture before replacement.
+	f.o.DeferBackgroundStart = true
 	f.start(t)
 	f.enable(t)
 	b := f.create(t, "bot")
@@ -935,6 +938,7 @@ func TestHostColdStartRetiresExpiredLegacyPermissionWithoutResending(t *testing.
 	}
 	// The old process did not get to run its shutdown handler.
 	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.o.DeferBackgroundStart = false
 	f.start(t)
 	f.enable(t)
 	s, err := f.h.Service()

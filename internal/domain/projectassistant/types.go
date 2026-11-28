@@ -860,6 +860,16 @@ const (
 	FeatureDisabled     EventKind = "feature_disabled"
 )
 
+// WakesChat identifies events that warrant reading before the normal cadence.
+func WakesChat(kind EventKind) bool {
+	switch kind {
+	case MessageCreated, TurnUpdated, PermissionOffered, PermissionAnswered:
+		return true
+	default:
+		return false
+	}
+}
+
 // RetainedTraceCategories are the only trace categories a turn keeps once it
 // is no longer its Bot's active turn: a delegated request's reply and the
 // marker that a turn ended without a visible reply. Every other trace —

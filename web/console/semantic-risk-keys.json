@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "englishKeys": 15009,
+  "englishKeys": 15011,
   "counts": {
     "negation": 3769,
-    "state": 2562,
+    "state": 2563,
     "permission": 882,
     "deletion": 361,
     "uncertainty": 589
   },
-  "unionCount": 6344,
+  "unionCount": 6345,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -4120,6 +4120,7 @@
       "capacityRow.callback.per_root.full",
       "capacityRow.callback.per_root.what",
       "capacityRow.callback.tail_bytes.what",
+      "capacityRow.cloud.bot_follow_waiters.full",
       "capacityRow.cloud.browser_invite_history.full",
       "capacityRow.cloud.browser_invite_history.what",
       "capacityRow.cloud.browser_invite_name_characters.full",
@@ -8846,6 +8847,7 @@
     "capacityRow.callback.per_root.what",
     "capacityRow.callback.tail_bytes.full",
     "capacityRow.callback.tail_bytes.what",
+    "capacityRow.cloud.bot_follow_waiters.full",
     "capacityRow.cloud.browser_invite_history.full",
     "capacityRow.cloud.browser_invite_history.what",
     "capacityRow.cloud.browser_invite_name_characters.full",

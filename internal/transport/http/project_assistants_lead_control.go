@@ -33,7 +33,7 @@ var leadBotWrites = map[string]pa.Operation{
 
 func leadBotReadable(action string) bool {
 	switch action {
-	case "list", "get", "view", "history", "events", "send-receipt", "rules", "memory-view", "configuration", "extensions", "login-profiles", "network-settings", "handoff-card",
+	case "list", "get", "view", "view-follow", "history", "events", "send-receipt", "rules", "memory-view", "configuration", "extensions", "login-profiles", "network-settings", "handoff-card",
 		"routines", "routine-runs", "routine-preview", "server-list", "server-logs", "groups", "group-history", "team-plans":
 		return true
 	default:

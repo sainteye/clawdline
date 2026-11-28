@@ -236,6 +236,7 @@ func exchangeApply(ctx context.Context, tx *sql.Tx, a *aggregate, m app.Mutation
 }
 
 func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.Exchange, error) {
+	ctx = captureChatChanges(ctx)
 	x := q.Exchange
 	if x.Source.Key != q.SourceFence.Key || x.Source.Key == x.Target.Key || x.Project != q.SourceFence.Project || x.Target.Key.MachineID != x.Source.Key.MachineID || x.ID == "" || x.Revision != 1 || x.Outcome != pa.ExchangeQueued || x.SourceTurnID != q.SourceTurnID || x.RequestTurnID == "" || x.RequestWorkerID != "" {
 		return x, failure(pa.ScopeDenied, "exchange_admission")
@@ -392,9 +393,33 @@ func (s *Store) StartExchange(ctx context.Context, fence pa.Fence, turn, id stri
 	return tx.Commit()
 }
 
+func applyExchangeOutcome(x *pa.Exchange, turn pa.Turn, text string, at time.Time) error {
+	switch turn.State {
+	case pa.TurnSucceeded:
+		x.Outcome = pa.ExchangeCompleted
+		x.Reply = pa.CollaborationReply(text)
+		if x.Reply != "" {
+			x.ReplyAt = at
+		}
+	case pa.TurnUnknown:
+		x.Outcome = pa.ExchangeUnknown
+	case pa.TurnCancelled:
+		x.Outcome = pa.ExchangeCancelled
+	case pa.TurnFailed:
+		x.Outcome = pa.ExchangeFailed
+	default:
+		return failure(pa.Invalid, "exchange_completion")
+	}
+	if turn.Failure != nil {
+		x.Detail = string(turn.Failure.Code) + ":" + turn.Failure.Field
+	}
+	return nil
+}
+
 // FinishExchange commits terminal target facts, surviving projections, the
 // source reply queue and delivery CAS together. It never waits on an actor.
 func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string) (pa.Exchange, error) {
+	ctx = captureChatChanges(ctx)
 	if m.Turn == nil || m.Turn.ExchangeID == "" {
 		return pa.Exchange{}, failure(pa.Invalid, "exchange_finish")
 	}
@@ -443,24 +468,8 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 			return x, failure(pa.StaleVersion, "request_completion")
 		}
 		at := m.Bot.UpdatedAt
-		switch t.State {
-		case pa.TurnSucceeded:
-			x.Outcome = pa.ExchangeCompleted
-			x.Reply = pa.CollaborationReply(text)
-			if x.Reply != "" {
-				x.ReplyAt = at
-			}
-		case pa.TurnUnknown:
-			x.Outcome = pa.ExchangeUnknown
-		case pa.TurnCancelled:
-			x.Outcome = pa.ExchangeCancelled
-		case pa.TurnFailed:
-			x.Outcome = pa.ExchangeFailed
-		default:
-			return x, failure(pa.Invalid, "exchange_completion")
-		}
-		if t.Failure != nil {
-			x.Detail = string(t.Failure.Code) + ":" + t.Failure.Field
+		if err = applyExchangeOutcome(&x, t, text, at); err != nil {
+			return x, err
 		}
 		// A question the recipient asked the person keeps the exchange open
 		// for the person instead of replying to the requester; any other
@@ -652,6 +661,7 @@ func (s *Store) HasPendingExchangeReply(ctx context.Context, key pa.BotKey) (boo
 // Promotion is only a local transfer from a durable completed result into
 // available chat queue space. It cannot repeat the recipient invocation.
 func (s *Store) PromoteExchangeReply(ctx context.Context, key pa.BotKey, at time.Time) (bool, error) {
+	ctx = captureChatChanges(ctx)
 	unlock := s.lock(key)
 	defer unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -702,6 +712,7 @@ func (s *Store) PromoteExchangeReply(ctx context.Context, key pa.BotKey, at time
 // Explicit Stop drops source replies which had no queue space yet.
 // The completed payload survives in both the exchange and historical notices.
 func (s *Store) DropExchangeReplies(ctx context.Context, key pa.BotKey, at time.Time) error {
+	ctx = captureChatChanges(ctx)
 	unlock := s.lock(key)
 	defer unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -776,6 +787,7 @@ func repliesToSource(outcome pa.ExchangeOutcome) bool {
 // outstanding request turn, may post; a hidden worker posts into the chat of
 // the Bot that owns it. Nothing reaches the requester or another chat.
 func (s *Store) PostPeerNote(ctx context.Context, q app.PeerNote) (pa.Message, error) {
+	ctx = captureChatChanges(ctx)
 	x, err := s.Exchange(ctx, q.Caller.Key, q.ExchangeID)
 	if err != nil {
 		return pa.Message{}, err

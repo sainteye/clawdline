@@ -1413,6 +1413,8 @@
   "capacityRow.callback.per_root.what": "How many of those handed-off commands one top-level Session may have running at once. It stops one conversation from filling this machine with background commands.",
   "capacityRow.callback.tail_bytes.full": "This is a ceiling on one read. Only the last lines that fit go into the finish notice; the rest of the output stays in the log file for anyone who wants it. Nothing for you to do.",
   "capacityRow.callback.tail_bytes.what": "How much of the end of a finished background command's log is read to tell the Session how it went. Reading only the end keeps that finish notice short.",
+  "capacityRow.cloud.bot_follow_waiters.full": "If the machine is busy, another open Bot conversation uses its regular refresh. Session reads and commands keep their own capacity.",
+  "capacityRow.cloud.bot_follow_waiters.what": "How many Cloud Bot conversations can wait for new messages on this machine at the same time.",
   "capacityRow.cloud.browser_invite_history.full": "The oldest finished invitation is forgotten first; admitted browsers stay admitted.",
   "capacityRow.cloud.browser_invite_history.what": "Finished browser invitations this machine still shows.",
   "capacityRow.cloud.browser_invite_name_characters.full": "A longer name is refused and the browser is shown as Browser.",

@@ -404,6 +404,7 @@ func (s *Store) commit(ctx context.Context, m app.Mutation) (pa.Receipt, error) 
 // the aggregate is persisted and before the transaction commits. extra is
 // not called when the command was already committed (a replay).
 func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(context.Context, *sql.Tx, aggregate) error) (pa.Receipt, error) {
+	ctx = captureChatChanges(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return pa.Receipt{}, err

@@ -1578,6 +1578,10 @@
     "Note": true
   },
   {
+    "Name": "cloud.bot_follow_waiters",
+    "Known": true
+  },
+  {
     "Name": "cloud.browser_invite_history",
     "Known": true,
     "Note": true

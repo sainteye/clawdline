@@ -110,6 +110,9 @@ func appendEvent(ctx context.Context, tx *sql.Tx, a aggregate, e pa.Event) (int6
 		return 0, err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE project_assistant_events SET data=? WHERE seq=?`, data, seq)
+	if err == nil {
+		recordChatChange(ctx, a, e)
+	}
 	return seq, err
 }
 

@@ -45,6 +45,16 @@ func NewReadViews(db *sql.DB) (*ViewStore, error) {
 	return s, nil
 }
 
+// ChatChanged checks two indexed positions after an idle wait. Other Bots
+// advancing the machine frontier do not require rebuilding this view.
+func (s *ViewStore) ChatChanged(ctx context.Context, h app.ReadViewHead) (bool, error) {
+	const statement = `SELECT coalesce((SELECT version FROM project_assistant_bots WHERE machine=?1 AND bot=?2),-1)<>?3
+		OR EXISTS(SELECT 1 FROM project_assistant_events WHERE machine=?1 AND bot=?2 AND seq>?4)`
+	var changed bool
+	err := s.borrowedDB.QueryRowContext(ctx, statement, h.Key.MachineID, h.Key.BotID, h.BotVersion, h.EventFrontier).Scan(&changed)
+	return changed, err
+}
+
 func (s *ViewStore) Read(ctx context.Context, q app.ReadViewQuery) (app.ReadView, error) {
 	out := app.ReadView{Mode: q.Request.Mode, SourceEpoch: s.sourceEpoch, Items: []app.ReadViewItem{}}
 	if err := pa.CheckReadViewRequest(q.Request); err != nil {

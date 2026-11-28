@@ -870,6 +870,26 @@ admission, fanout, or each one-way network hop. Browser and source clocks are in
 compare intervals measured on one clock. The records omit Bot identifiers, conversation
 identifiers, message content, cursor values, and credentials.
 
+#### Following an open Bot chat
+
+API 132 advertises `project-assistants.view-follow` for an open conversation.
+It uses the same scoped event cursor, bounded event page and publication
+authority as `project-assistants.view`. The daemon subscribes to the exact
+Bot and conversation before reading. Committed messages, permissions and
+turn changes can wake the request. Trace-only activity keeps the regular
+cadence. The wait holds neither a SQLite transaction nor a regular Cloud read
+worker. At expiry, an indexed check for a changed Bot version or a newer
+event avoids rebuilding an unchanged page. Both wait time and admission are
+registered in the capacity inventory. A full wait lane answers by request
+name, using the existing typed Cloud busy response.
+
+The browser holds one such request per open chat. A snapshot request,
+navigation or a foreground refresh can preempt the wait. Pending event pages
+still drain using the ordinary cursor. Each followed page goes through the
+same identity and event checks as a polled page. Older sources and a refused
+wait retain the ordinary cursor refresh. This addition uses the existing
+relay request and reply channels.
+
 ### 9.6 本機 broker 的 typed 拒絕
 
 遠端派工會得到本機 orchestrator 原本就有的那組 typed error：`workspace_busy`、`over_capacity`、

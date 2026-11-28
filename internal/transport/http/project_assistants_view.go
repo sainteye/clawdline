@@ -86,7 +86,11 @@ func (h *projectAssistantHTTP) readView(r *http.Request, route paHTTPRoute) (any
 		return nil, err
 	}
 	read := botreadtrace.Measure(r.Context(), "view")
-	result, err := h.options.Service.View(r.Context(), request)
+	load := h.options.Service.View
+	if route.action == "view-follow" {
+		load = h.options.Service.FollowView
+	}
+	result, err := load(r.Context(), request)
 	read()
 	if err != nil {
 		return nil, paReadViewFailure(err, "view_query")

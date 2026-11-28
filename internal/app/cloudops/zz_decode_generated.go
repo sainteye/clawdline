@@ -191,6 +191,7 @@ var generatedDecoders = map[string]genDecoder{
 	"project-assistants.tower-floors":             genDecodeProjectAssistantsTowerFloors,
 	"project-assistants.upload":                   genDecodeProjectAssistantsUpload,
 	"project-assistants.view":                     genDecodeProjectAssistantsView,
+	"project-assistants.view-follow":              genDecodeProjectAssistantsViewFollow,
 	"project-assistants.visibility":               genDecodeProjectAssistantsVisibility,
 	"project-codegraph":                           genDecodeProjectCodegraph,
 	"project-codegraph-build":                     genDecodeProjectCodegraphBuild,
@@ -5585,6 +5586,39 @@ func genDecodeProjectAssistantsView(b body) (plan, LocalRequest, bool) {
 	path := "/v1/project-assistants/" + segment(genText(b.genAt("key.bot_id"))) + "/view"
 	req := LocalRequest{Method: "GET", Path: path}
 	req.Query = b.genQuery(map[string]genValue{"after_seq": genValue{from: "after_seq"}, "conversation_id": genValue{from: "conversation_id"}, "cursor": genValue{from: "cursor"}, "defer_trace_count": genValue{from: "defer_trace_count", ifTrue: "true"}, "exchange_excerpts": genValue{from: "exchange_excerpts", ifTrue: "true"}, "machine_id": genValue{from: "key.machine_id"}, "mode": genValue{from: "mode"}, "page_size": genValue{from: "page_size"}, "source_epoch": genValue{from: "source_epoch"}, "team_cards": genValue{from: "team_cards", ifTrue: "true"}})
+	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsViewFollow is the `project-assistants.view-follow` row's decode.
+func genDecodeProjectAssistantsViewFollow(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "after_seq", "conversation_id", "key", "page_size", "request", "session", "source_epoch"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("after_seq", genRule{kind: "integer", min: genInt(0), max: genInt(9007199254740991)}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("conversation_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("key", genRule{kind: "object", properties: map[string]genRule{"bot_id": genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}, "machine_id": genRule{kind: "string", nonEmpty: true}}, required: []string{"bot_id", "machine_id"}, closed: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("page_size", genRule{kind: "integer", min: genInt(1), max: genInt(256)}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("source_epoch", genRule{kind: "string"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b.genAt("key.bot_id"))) + "/view-follow"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"after_seq": genValue{from: "after_seq"}, "conversation_id": genValue{from: "conversation_id"}, "cursor": genValue{constant: ""}, "defer_trace_count": genValue{constant: "true"}, "machine_id": genValue{from: "key.machine_id"}, "mode": genValue{constant: "events"}, "page_size": genValue{from: "page_size"}, "source_epoch": genValue{from: "source_epoch"}, "team_cards": genValue{constant: "true"}})
 	req.Header = asDevice()
 	return p, req, true
 }

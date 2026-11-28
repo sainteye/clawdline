@@ -70,6 +70,7 @@ func projectAssistantOperationCases() []operationCase {
 		{"send-receipt", "GET", "/bot/send-receipt", map[string]any{"machine_id": "mac-01", "bot_id": "bot", "conversation_id": "chat", "idempotency_key": "c6000001-0000-4000-8000-000000000001"}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat", "idempotency_key": "c6000001-0000-4000-8000-000000000001"}},
 		{"history", "GET", "/bot/messages", map[string]any{"key": key, "conversation_id": "chat", "before_seq": 3, "page_size": 2}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat", "before_seq": "3", "page_size": "2"}},
 		{"view", "GET", "/bot/view", map[string]any{"key": key, "conversation_id": "chat", "mode": "snapshot", "source_epoch": "", "cursor": "", "after_seq": 0, "page_size": 100}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat", "mode": "snapshot", "source_epoch": "", "cursor": "", "after_seq": "0", "page_size": "100"}},
+		{"view-follow", "GET", "/bot/view-follow", map[string]any{"key": key, "conversation_id": "chat", "source_epoch": "epoch", "after_seq": 3, "page_size": 2}, map[string]string{"machine_id": "mac-01", "conversation_id": "chat", "mode": "events", "source_epoch": "epoch", "cursor": "", "after_seq": "3", "page_size": "2", "team_cards": "true", "defer_trace_count": "true"}},
 		{"events", "GET", "/bot/events", map[string]any{"key": key, "after_seq": 3, "page_size": 2}, map[string]string{"machine_id": "mac-01", "after_seq": "3", "page_size": "2"}},
 		{"create", "POST", "", map[string]any{"settings": map[string]any{"target": map[string]any{"machine_id": "mac-01", "project_id": "project"}, "name": "Name", "appearance": appearance, "agent": "codex", "permission_policy": "ask", "instructions": "", "role_snapshot_ref": ""}}, nil},
 		{"edit", "PATCH", "/bot", map[string]any{"settings": map[string]any{"expected_version": 1, "name": "Name", "appearance": appearance, "instructions": ""}}, nil},
@@ -139,7 +140,7 @@ func projectAssistantRows(t *testing.T) []cloudvocab.Operation {
 			out = append(out, row)
 		}
 	}
-	if len(out) != 89 {
+	if len(out) != 90 {
 		t.Fatalf("Bot vocabulary has %d words", len(out))
 	}
 	return out

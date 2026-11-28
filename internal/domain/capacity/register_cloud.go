@@ -3,6 +3,8 @@ package capacity
 // cloudBounds is every registered row named cloud.*. The cloud.health_*
 // rows are declared in register_connection_health.go, and the
 // cloud.health_store_* rows in register_healthjournal.go.
+const MaximumCloudBotFollowWaiters = 16
+
 func cloudBounds() []Entry {
 	return append(append(append(append(append(connectionHealthBounds(), cloudServiceMonitoringBounds()...), healthJournalBounds()...), healthUploadBounds()...), healthSealedBounds()...), append(healthInvestigationBounds(), []Entry{
 		{Name: "cloud.persona_display_cache", Class: Cache, Unit: Rows, Limit: 1, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
@@ -214,6 +216,8 @@ func cloudBounds() []Entry {
 			Sources: []string{"internal/transport/cloud.CloudLaneRefusalsLimit",
 				"internal/transport/cloud.(*Link).runService:chan(refusalDepth)"},
 		},
+		{Name: CloudBotFollowWaiters, Class: Buffer, Unit: Rows, Limit: MaximumCloudBotFollowWaiters, AtLimit: Refuse,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.MaximumCloudBotFollowWaiters", "internal/transport/cloud.(*Link).runService:chan(capacity.MaximumCloudBotFollowWaiters)"}},
 		{
 			// Eight workers execute reads while a separate FIFO absorbs finite
 			// viewer bursts. A full worker pool does not refuse an ordinary read;

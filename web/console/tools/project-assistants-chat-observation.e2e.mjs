@@ -22,7 +22,8 @@ async function testBrowser(){
   throw Error("No installed headless shell. This harness installs nothing.")
 }
 const files=new Map(),traffic=[],results=[]
-let decisionAttempts=0,sendAttempts=0,finished=false,heldPermission
+let decisionAttempts=0,sendAttempts=0,finished=false,heldPermission,finishedAt
+const follows=scenario==="follow"||scenario==="follow-busy"
 let sent=false,started=false,failReads=scenario==="read-failure",holdNextSnapshot=false,releaseHeld,held=false
 for(const name of ["current"]){
   const contents=(await readFile(fixture,"utf8")).replaceAll('"../../src/',JSON.stringify(path.join(root,"src/")).slice(0,-1))
@@ -35,7 +36,8 @@ const server=createServer(async(req,res)=>{
     if(url.pathname==="/finish"){
       await fetch(cloud+"/finish",{method:"POST"})
       finished=true
-      if(heldPermission)heldPermission.finishedAt=performance.now()
+      finishedAt=performance.now()
+      if(heldPermission)heldPermission.finishedAt=finishedAt
       res.writeHead(204);res.end();return
     }
     if(url.pathname==="/control"){
@@ -53,7 +55,13 @@ const server=createServer(async(req,res)=>{
         envelope.page_size=1
         raw=JSON.stringify(envelope)
       }
-      const record={word:envelope.type,mode:envelope.mode,acceptedAt:performance.now()};traffic.push(record)
+      const follow=envelope.type==="project-assistants.view-follow"
+      const record={word:envelope.type,mode:follow?"events":envelope.mode,acceptedAt:performance.now()};traffic.push(record)
+      if(follow&&scenario==="follow-busy"){
+        record.status=429;record.returnedAt=performance.now()
+        res.writeHead(429,{"Content-Type":"application/json"})
+        res.end(JSON.stringify({error:{code:"cloud_ingress_busy"}}));return
+      }
       if(scenario==="restart-held-mobile"&&envelope.type==="project-assistants.send")record.request=envelope.request
       if((sent||scenario==="restart-review-mobile")&&failReads&&envelope.type==="project-assistants.view"){
         record.status=503;record.returnedAt=performance.now();res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({body:{contract_version:"project-assistants.v1",error:{code:"pa_offline",field:"fixture_read",retry_after_seconds:0}}}));return
@@ -97,7 +105,7 @@ const server=createServer(async(req,res)=>{
         holdNextSnapshot=false;held=true
         await new Promise(resolve=>releaseHeld=resolve);held=false
       }
-      if(scenario==="slow-permissions"&&started&&!heldPermission&&envelope.mode==="permissions"){
+      if((scenario==="slow-permissions"||scenario==="follow")&&started&&!heldPermission&&envelope.mode==="permissions"){
         heldPermission=record
         await new Promise(resolve=>setTimeout(resolve,6500))
       }
@@ -141,7 +149,7 @@ try{
   await send("Page.enable",{},sessionId);await send("Runtime.enable",{},sessionId)
   const mobile=["hidden-zh-mobile","read-failure","cleanup-timeout","quota-card","decision-card","decision-recovery","interrupted-exchange","restart-held-mobile","restart-review-mobile","restart-review-clear-mobile"].includes(scenario),lang=mobile?"zh-Hant":"en"
   await send("Emulation.setDeviceMetricsOverride",{width:mobile?390:1280,height:mobile?844:800,deviceScaleFactor:1,mobile},sessionId)
-  await send("Page.navigate",{url:origin+"/?lang="+lang},sessionId)
+  await send("Page.navigate",{url:origin+"/?lang="+lang+(follows?"&follow=1":"")},sessionId)
   await until(sessionId,"!!document.querySelector('[data-bot-key]')")
   if(scenario==="restart-review-mobile"){
     await evaluate(sessionId,"[...document.querySelectorAll('[data-bot-key]')].find(row=>row.innerText.includes('Synthetic Bot')).click()")
@@ -308,10 +316,15 @@ try{
   if(scenario==="event-backlog"){
     await until(sessionId,"window.chatObservation.phases.some(p=>p.phase==='returned'&&p.mode==='snapshot'&&p.head?.current_fence.generation>=2)")
   }
-  if(scenario==="slow-permissions"){
+  if(scenario==="slow-permissions"||scenario==="follow"){
     const deadline=Date.now()+5000
     while(!heldPermission&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,20))
     assert.ok(heldPermission,"the permission response must be held before the Bot finishes")
+  }
+  if(follows){
+    const deadline=Date.now()+2000
+    while(!traffic.some(p=>p.word==="project-assistants.view-follow")&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,20))
+    assert.ok(traffic.some(p=>p.word==="project-assistants.view-follow"),"a capable chat must arm its event wait")
   }
   if(scenario==="busy")await evaluate(sessionId,"window.chatObservation.visibility('hidden')")
   if(scenario==="leave"||scenario==="revoke"){
@@ -415,6 +428,21 @@ try{
     assert.ok(next,"the chat must read events after the Bot finishes")
     console.log(JSON.stringify({eventAfterFinishMs:next.acceptedAt-heldPermission.finishedAt,replyVisibleAfterFinishMs:visibleAt-heldPermission.finishedAt,permissionAnsweredBeforeEvents:heldPermission.returnedAt<=next.acceptedAt}))
     assert.ok(!heldPermission.returnedAt||next.acceptedAt<heldPermission.returnedAt,"the pending permission response must not block delivery of a Bot reply")
+  }
+  if(scenario==="follow"){
+    const response=traffic.find(p=>p.word==="project-assistants.view-follow"&&p.returnedAt>=finishedAt)
+    assert.equal(response?.status,200,"the waiting event read must deliver the new reply")
+    assert.ok(response.acceptedAt<=finishedAt,"the browser must already be waiting before the Bot finishes")
+    const visibleMs=visibleAt-finishedAt
+    console.log(JSON.stringify({followReplyVisibleMs:visibleMs,followReplyHTTPMs:response.returnedAt-finishedAt}))
+    assert.ok(visibleMs<1500,"a new reply must wake the waiting read before the fallback cadence")
+  }
+  if(scenario==="follow-busy"){
+    const follow=traffic.find(p=>p.word==="project-assistants.view-follow")
+    const fallback=traffic.find(p=>p.word==="project-assistants.view"&&p.mode==="events"&&p.acceptedAt>follow.returnedAt)
+    assert.equal(follow.status,429)
+    assert.equal(fallback?.status,200,"a full follow lane must leave regular event reads usable")
+    assert.equal(traffic.filter(p=>p.word==="project-assistants.view-follow").length,1,"a busy lane must not cause a retry loop")
   }
   if(scenario==="late-message"){
     const terminal=traffic.find(p=>p.terminal&&p.delayedAssistantRows>0)

@@ -135,6 +135,7 @@ func (s *Server) cloudCapacityMeasures() map[string]func() capacity.Reading {
 			}
 			return r
 		},
+		capacity.CloudBotFollowWaiters: s.cloudBotFollowMeasure,
 		capacity.CloudReadQueue: func() capacity.Reading {
 			line, ok := cloudLines.Load(s.cfg.Dir)
 			if !ok {
@@ -294,4 +295,16 @@ func (s *Server) cloudCapacityMeasures() map[string]func() capacity.Reading {
 	}
 
 	return out
+}
+
+func (s *Server) cloudBotFollowMeasure() capacity.Reading {
+	line, ok := cloudLines.Load(s.cfg.Dir)
+	if !ok {
+		return capacity.Reading{Known: true}
+	}
+	reader, ok := line.(interface{ BotFollowReading() capacity.Reading })
+	if !ok {
+		return capacity.Unmeasured("this Cloud line does not report its Bot follow lane")
+	}
+	return reader.BotFollowReading()
 }
