@@ -1,0 +1,65 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createRequire } from "node:module"
+import { fileURLToPath } from "node:url"
+import { build } from "esbuild"
+import React from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+
+const {outputFiles}=await build({stdin:{contents:'export {ThreadBrief} from "./ThreadBrief";export {ChatJump,followsAfterResize,unseenCount} from "./ChatJump";export {BackgroundStop} from "./BackgroundTasks";export {WorkingIndicator} from "./WorkingIndicator";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
+const compiled={exports:{}}
+// The Markdown renderer's legacy imports look up page elements once at load.
+globalThis.document??={getElementById:()=>null,querySelector:()=>null,addEventListener(){}}
+new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
+const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,WorkingIndicator,words}=compiled.exports
+const zh=words("zh-Hant"),en=words("en"),render=(c,p)=>renderToStaticMarkup(React.createElement(c,p))
+const ref=value=>({current:value})
+
+test("a thread's brief renders its Markdown instead of showing the markup", () => {
+  const html=render(ThreadBrief,{text:"**需求**\n\n- `message_work` 只能送給還在跑的任務",w:zh})
+  assert.match(html,/交辦內容/)
+  assert.match(html,/<strong>需求<\/strong>/)
+  assert.match(html,/<li>/)
+  assert.match(html,/<code>message_work<\/code>/)
+  assert.doesNotMatch(html,/\*\*/)
+  assert.doesNotMatch(html,/<details/)
+})
+
+test("a timeline that no longer overflows counts as read to the newest end", () => {
+  assert.equal(followsAfterResize(false,{scrollHeight:600,clientHeight:600}),true)
+  assert.equal(followsAfterResize(false,{scrollHeight:601,clientHeight:600}),true)
+  assert.equal(followsAfterResize(false,{scrollHeight:1400,clientHeight:600}),false)
+  assert.equal(followsAfterResize(true,{scrollHeight:1400,clientHeight:600}),true)
+})
+
+test("only messages after the reader left the end are counted as new", () => {
+  assert.equal(unseenCount([1,2,3],null),0)
+  assert.equal(unseenCount([1,2,3],3),0)
+  assert.equal(unseenCount([1,2,3,4,5],3),2)
+  // Earlier pages loaded above the reader are older, not new.
+  assert.equal(unseenCount([-2,-1,0,1,2,3,4],3),1)
+})
+
+test("the jump control names how many new messages wait below", () => {
+  const props=unseen=>({shown:true,working:false,unseen,scroll:ref(null),followingRef:ref(false),setFollowing(){},w:zh})
+  assert.match(render(ChatJump,props(0)),/跳到最新訊息/)
+  assert.match(render(ChatJump,props(0)),/data-fresh="off"/)
+  const fresh=render(ChatJump,props(2))
+  assert.match(fresh,/2 則新訊息/)
+  assert.match(fresh,/data-fresh="on"/)
+  assert.match(render(ChatJump,{...props(3),w:en}),/3 new/)
+})
+
+test("the thread header's stop button says what it does", () => {
+  const labeled=render(BackgroundStop,{action(){},labeled:true,w:zh})
+  assert.match(labeled,/>停止<\/span>/)
+  assert.match(labeled,/aria-label="停止背景任務"/)
+  assert.doesNotMatch(render(BackgroundStop,{action(){},w:zh}),/>停止<\/span>/)
+})
+
+test("inside a thread the working line leaves the elapsed time to the header", () => {
+  const turn={id:"t",state:"executing",started_at:new Date(Date.now()-26_000).toISOString()}
+  const props={turn,activity:"mcp__clawdline__dispatch_work",w:zh,animated:false}
+  assert.match(render(WorkingIndicator,props),/pa-working-time/)
+  assert.doesNotMatch(render(WorkingIndicator,{...props,showTime:false}),/pa-working-time/)
+})

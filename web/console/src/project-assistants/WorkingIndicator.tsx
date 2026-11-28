@@ -4,8 +4,8 @@ import { elapsed, rowActivity } from "./working"
 import type { Words } from "./words"
 import { ThinkingOrb } from "./ThinkingOrb"
 
-export function WorkingIndicator({turn,activity,subject,steps,stopStatus,w,animated=true,waiting=turn.state==="waiting_permission"}:{
-  turn:W.ProjectAssistantReadTurnSummary;activity:string;subject?:string;steps?:(expanded:boolean)=>ReactNode;stopStatus?:string;w:Words;animated?:boolean;waiting?:boolean
+export function WorkingIndicator({turn,activity,subject,steps,stopStatus,w,animated=true,showTime=true,waiting=turn.state==="waiting_permission"}:{
+  showTime?:boolean;turn:W.ProjectAssistantReadTurnSummary;activity:string;subject?:string;steps?:(expanded:boolean)=>ReactNode;stopStatus?:string;w:Words;animated?:boolean;waiting?:boolean
 }) {
   const [now,setNow]=useState(Date.now())
   const [expanded,setExpanded]=useState(false)
@@ -25,7 +25,7 @@ export function WorkingIndicator({turn,activity,subject,steps,stopStatus,w,anima
     return()=>clearInterval(timer)
   },[animated])
   const text=stopStatus||(waiting?w.waiting_permission:rowActivity(activity,w)||w.running)
-  const time=elapsed(turn.started_at,now)
+  const time=showTime?elapsed(turn.started_at,now):""
   return <details className="pa-working-steps pa-flow-disclosure" onToggle={event=>{
     const open=event.currentTarget.open
     if(open)setOpened(true)

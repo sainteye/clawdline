@@ -4517,11 +4517,11 @@
       "sources": [
         {
           "path": "web/console/src/project-assistants/Chat.tsx",
-          "line": 1762
+          "line": 1742
         },
         {
           "path": "web/console/src/project-assistants/words.ts",
-          "line": 545
+          "line": 548
         },
         {
           "path": "internal/app/projectassistant/submit.go",
@@ -6068,10 +6068,10 @@
     "web/console/src/pages/settings/window/CopilotSettingsCard.tsx": "479471d65347218dce04ad9b46362949cdefaacb79e18df6e51e2e742706fa30",
     "web/console/src/pages/settings/window/VoiceSettingsCards.tsx": "32de6b0297b15177cfd41a8318f69df854bd8b2fbba72178ea796ceec20be028",
     "web/console/src/project-assistants/ArtifactRename.tsx": "fcb22ccbfbfc6fd863e34e26e0b5ef619f20ff7100aa5e088aadec8e6266cf3e",
-    "web/console/src/project-assistants/BackgroundTasks.tsx": "e0a274a21788687a383bb02c6824bf47b60cb6469619cd59474d410863a8c1aa",
+    "web/console/src/project-assistants/BackgroundTasks.tsx": "12cf94dff0afd4c862af39a582f5000a3304ea44a097c1c70ff688563a825f5d",
     "web/console/src/project-assistants/BotSettings.tsx": "0236e06b378851dc837494915fb69c32f269e1c41cc5de8de3533cf96e301f10",
     "web/console/src/project-assistants/BotVoicePanel.tsx": "0c7f1098add45c5a5bfd64c4e2d4cc41cac9411230a3923c60500736fb58e2fe",
-    "web/console/src/project-assistants/Chat.tsx": "a3fd83159fef2a354dfcc622b2a18eee492d5fc70a702c4bdf541d7193885cf2",
+    "web/console/src/project-assistants/Chat.tsx": "7797bcd9b432a94068a24c1a136b19b766c18843de93cdd8bf9d6dfdd5eb2b22",
     "web/console/src/project-assistants/ChatRows.tsx": "189ba089ca53cf9b2577a39be3f3e2aad4f33cf2fb988a410c60f727a065bf3a",
     "web/console/src/project-assistants/DecisionCard.tsx": "4f30d4fabb759ea206c598852946e199ca4dc56b21f6e632c1a4a2d44c351340",
     "web/console/src/project-assistants/DevServers.tsx": "ae64b0c9073bcc573d47f78fae1e38d7dd4fa8341f6d2f74ec7ca951c6e06e4a",
@@ -6097,7 +6097,7 @@
     "web/console/src/project-assistants/routine-hook-intent.ts": "6959ca55d245759c6648ce14cd73d115e8b66bb9c9c8d9ff6cc78458744ab5d8",
     "web/console/src/project-assistants/routine-intent.ts": "13fb3182cddbad2de04e5c53436b34d2308298100cd5b189bb6e93198a799d40",
     "web/console/src/project-assistants/useDevServerObservation.ts": "8ca7acadd1b2fdcb23240f66a7a14c71fbd2a955d564f4610a24f65bebe25200",
-    "web/console/src/project-assistants/words.ts": "1c9c07ec2c074e24a0a9b0fbe0f1c0b31f1b5dbb78a68c4aa903019d7059c573",
+    "web/console/src/project-assistants/words.ts": "0072660020bd0530d00c9233cccef600597df7edf51e8684462b7a406fa74f15",
     "web/console/src/realtime/CopilotToolHistory.tsx": "fd648f783f34009cecbc0cd7a962ff9174f22dd15a011c43e1c19bc84be85382",
     "web/console/src/realtime/RealtimeCopilotModal.tsx": "4dbadb7d79141202fd145ab2f3b01e0fddedcd2b99204cf5aa4637ddf779be5e",
     "web/console/src/realtime/copilot-call-control.ts": "3841de45dd35e21ef17b7865ca1ff07babccb612559d446be0ec28cbaf26b3a5",

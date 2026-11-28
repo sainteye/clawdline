@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "englishContentKeys": 14997,
+  "englishContentKeys": 15001,
   "riskKeys": 6343,
-  "nonRiskCount": 8654,
+  "nonRiskCount": 8658,
   "groups": [
     {
       "name": "acp / other",
@@ -6392,7 +6392,7 @@
     },
     {
       "name": "projectAssistants / other",
-      "count": 775,
+      "count": 779,
       "sources": [
         null
       ],
@@ -6431,6 +6431,8 @@
         "projectAssistants.backToGroup",
         "projectAssistants.backgroundBack",
         "projectAssistants.backgroundBrief",
+        "projectAssistants.backgroundBriefLess",
+        "projectAssistants.backgroundBriefMore",
         "projectAssistants.backgroundCompose",
         "projectAssistants.backgroundConcurrency",
         "projectAssistants.backgroundCount",
@@ -6444,6 +6446,7 @@
         "projectAssistants.backgroundStop",
         "projectAssistants.backgroundStopConfirm",
         "projectAssistants.backgroundStopEffects",
+        "projectAssistants.backgroundStopShort",
         "projectAssistants.backgroundThreads",
         "projectAssistants.backgroundWorking",
         "projectAssistants.botCreated",
@@ -6664,6 +6667,7 @@
         "projectAssistants.instructions",
         "projectAssistants.interactive",
         "projectAssistants.jump",
+        "projectAssistants.jumpUnseen",
         "projectAssistants.jumpWorking",
         "projectAssistants.landed",
         "projectAssistants.leadCheckAgain",

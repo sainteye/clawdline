@@ -45,7 +45,7 @@ export function BackgroundDuration({task}: {task: BackgroundTask}) {
   return <time dateTime={`PT${duration}S`}>{Math.floor(duration / 60)}:{String(duration % 60).padStart(2,"0")}</time>
 }
 
-export function BackgroundStop({action, disabled, w}: {action: () => void; disabled?: boolean; w: Words}) {
+export function BackgroundStop({action, disabled, labeled, w}: {action: () => void; disabled?: boolean; labeled?: boolean; w: Words}) {
   const [confirming, setConfirming] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -60,8 +60,9 @@ export function BackgroundStop({action, disabled, w}: {action: () => void; disab
     }
   }, [confirming])
   return <>
-    <button ref={button} type="button" className="pa-background-stop" aria-label={w.backgroundStop} title={w.backgroundStop} disabled={disabled} onClick={()=>setConfirming(true)}>
+    <button ref={button} type="button" className="pa-background-stop" data-labeled={labeled||undefined} aria-label={w.backgroundStop} title={w.backgroundStop} disabled={disabled} onClick={()=>setConfirming(true)}>
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>
+      {labeled&&<span aria-hidden="true">{w.backgroundStopShort}</span>}
     </button>
     {confirming&&<dialog ref={dialog} className="pa-roster-confirm" aria-label={w.backgroundStopConfirm}
       onCancel={event=>{event.preventDefault();setConfirming(false)}}>

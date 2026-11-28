@@ -68,6 +68,8 @@ import { Trace,traceLabel,visibleTrace,workingCategory } from "./Trace"
 import { activityOf, chatMood, liveActivity, rosterMood } from "./working"
 import {FallbackProgress} from "./FallbackProgress"
 import { WorkingTransition } from "./WorkingTransition"
+import { ChatJump, followAfterResize, useUnseen } from "./ChatJump"
+import { ThreadBrief } from "./ThreadBrief"
 import { botWorkspaceName, providerSetupFailure, readOnlyReason, settingsReadOnlyReason } from "./source-errors"
 import { TurnInterruption, TurnReviewNotice, useTurnReviewDismissal } from "./TurnInterruption"
 import { RuleList } from "./RuleList"
@@ -257,28 +259,6 @@ function memoryReceiptRenderer(memory:ReadonlyMap<string,ChatPermissionCard>,nam
     const card=memory.get(id)
     return card&&<MemoryProposalReceipt key={card.identity} summary={card.summary} offer={card.offer} name={name} onDetail={()=>readDetail(id,card.summary.detail_cursor)} w={w}/>
   }
-}
-
-function ChatJump({shown,working,scroll,followingRef,setFollowing,w}:{
-  shown:boolean;working:boolean;scroll:RefObject<HTMLDivElement|null>;
-  followingRef:RefObject<boolean>;setFollowing:(following:boolean)=>void;w:Words
-}) {
-  const onJump=()=>{
-    followingRef.current=true
-    setFollowing(true)
-    const el=scroll.current
-    if(el){
-      el.scrollTop=el.scrollHeight
-      el.focus({preventScroll:true})
-    }
-  }
-  return <div className="tx-jump pa-jump" data-end="bottom" data-shown={shown?"on":"off"} data-fresh="off">
-    <button type="button" className="tx-jump-go" tabIndex={shown?0:-1} aria-hidden={!shown||undefined} title={w.jump} aria-label={working?`${w.jump} · ${w.jumpWorking}`:undefined} onClick={onJump}>
-      <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>
-      <span>{w.jump}</span>
-      {working&&<span className="pa-jump-working"><span className="pa-background-mark" data-active="" aria-hidden="true"/>{w.jumpWorking}</span>}
-    </button>
-  </div>
 }
 
 function ChatErrorLine({error,errorField,memoryError,checkingUpdates,retry,release,releaseRiskID,busy,enabled,w}:{
@@ -773,7 +753,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   useEffect(()=>{
     const el=scroll.current,content=el?.firstElementChild
     if(!el||!content||typeof ResizeObserver==="undefined")return
-    const observer=new ResizeObserver(()=>{if(restored.current&&followingRef.current)el.scrollTop=el.scrollHeight})
+    const observer=new ResizeObserver(()=>{if(restored.current)followAfterResize(el,followingRef,setFollowing)})
     observer.observe(content)
     return()=>observer.disconnect()
   },[!!data])
@@ -1895,7 +1875,7 @@ ${currentDraft}`:submitted)
     const offer=detail&&"fence" in detail&&samePermission(detail,card)&&detail.state!=="pending"?detail:card
     return <PermissionCard offer={offer} enabled={enabled&&currentPermission(offer,head)&&permissionRows.current.some(row=>row.id===offer.id)} onAnswer={answer} context={permissionContext} machine={permissionMachine} w={w}/>
   }
-  const jump={shown:!following&&!queueEditorOpen,working:backgroundRunning,scroll,followingRef,setFollowing,w}
+  const jump={shown:!following&&!queueEditorOpen,working:backgroundRunning,unseen:useUnseen(following,messages),scroll,followingRef,setFollowing,w}
   // While a turn runs, a new message waits behind it: it is sent, and then queued, at the end of the conversation.
   const sendingBubble=sending!==null&&!confirmed&&<article key={localSend||pendingSend?.intent.command.idempotency_key} data-local-entrance={!!localSend||undefined} className="pa-message pa-mine pa-sending" aria-live="polite">
     {!hideProvisionalText&&<p>{sending}</p>}
@@ -1915,10 +1895,10 @@ ${currentDraft}`:submitted)
     </div>}
     {thread?<header className="pa-chat-header pa-thread-header">
       <button ref={identityButton} type="button" className="pa-circle" onClick={onBack} aria-label={w.backgroundBack}>‹</button>
-      <div className="pa-thread-heading"><h2>{thread.title}</h2><small><span>{backgroundTaskLabel(thread,w)}</span>
-        <BackgroundDuration task={thread}/>{projectName&&<span title={projectName}>{projectName}</span>}
+      <div className="pa-thread-heading"><h2>{thread.title}</h2><small><span className="pa-thread-state" data-state={thread.state}>{backgroundTaskLabel(thread,w)}</span>
+        <BackgroundDuration task={thread}/>
       </small></div>
-      {data?.conversation.active_turn_id&&<BackgroundStop w={w} key={data.conversation.active_turn_id} disabled={!enabled||!canWrite(data.source)||!!currentStop||busy} action={()=>void stop()}/>}
+      {data?.conversation.active_turn_id&&<BackgroundStop labeled w={w} key={data.conversation.active_turn_id} disabled={!enabled||!canWrite(data.source)||!!currentStop||busy} action={()=>void stop()}/>}
     </header>:<header className="pa-chat-header">
       <button className="pa-circle pa-chat-back" data-show-back={showBack||undefined} onClick={()=>{flush();onBack()}} aria-label={backLabel??w.back} title={backLabel??w.back}>‹</button>
       <h2 className="pa-chat-heading">
@@ -1939,7 +1919,7 @@ ${currentDraft}`:submitted)
     {!thread&&<BotVoicePanel bot={bot} language={language} call={botVoice}/>}
     {!thread&&<BotCallBar call={call} state={callState} name={bot.name} language={language} realtime={realtimeCall}/>}
     <div className="pa-chat-scroll" ref={scroll} onScroll={onScroll} onFocus={markVisible} tabIndex={0} aria-label={w.compose+" "+bot.name}>
-      <div className="pa-chat-content">{brief&&<details className="pa-thread-brief"><summary>{w.backgroundBrief}</summary><p>{brief.text}</p></details>}{chatSkeleton&&<ChatSkeleton label={w.chatLoading}/>}{data?.source.access==="history_only"&&<p role="status">{w.history_only}</p>}
+      <div className="pa-chat-content">{brief&&<ThreadBrief text={brief.text} w={w}/>}{chatSkeleton&&<ChatSkeleton label={w.chatLoading}/>}{data?.source.access==="history_only"&&<p role="status">{w.history_only}</p>}
       {!leadSetup.blocked&&showLeadStarter({thread:!!thread,lead:!!bot.lead,loaded:!!data,writable:enabled&&!unknown&&!legacyLocked,messages:timeline.length,earlier:!!more,sending:sending!==null,queued:parts.queued.length,draft:text})&&<LeadStarter w={w} onChoose={value=>{changeText(value);scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")?.focus()}}/>}
       {!!more&&<button className="pa-pill" disabled={earlierLoading} aria-busy={earlierLoading||undefined} onClick={()=>void earlier()}>{earlierLoading?w.earlierLoading:w.earlier}</button>}<ChatRows renderExchangeWork={renderExchangeWork} requestAbove={work=>{const card=requests.above.get(work.id);return card&&<BotRequestLine card={card} w={w} onOpen={setOpenRequest}/>}} onOpenBot={onOpenBot} renderExchangeDecision={renderExchangeDecision} renderExchangeMemory={renderExchangeMemory} mentions={mentions} roster={[bot,...(roster??[])]} artifactComposer={artifactComposer} arrivals={motion.arrivals} onArrivalEnd={motion.finish} afterMessage={afterMessage} renderPermission={renderTeamPermission} renderMemoryCard={memoryReceiptRenderer(memoryHistory,bot.name,readPermissionDetails,w)} dismissActionsKey={infoOpen?infoTab:""} browserTraces={[...Object.values(details).filter((value):value is W.ProjectAssistantTrace=>"text" in value),...Object.values(observedBrowserTraces)]} onOpenBrowser={browserAvailable&&canReadActions?setBrowserOpener:undefined} source={source} botKey={key} attachmentURL={id=>source.attachmentURL?.(key,id)??null} turns={turns} timeline={chatMemoryTimeline(timeline,chatTimeline,memoryHistory,!!more,brief?.id)} onOpenWork={onOpenWork} onQuote={thread?undefined:m=>{setQuote(m.id);view.quotes.set(draftKey,m.id);scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")?.focus()}} w={w} language={language}/>{!activeTurn&&sendingBubble}
       {pendingRows.map(row=>{
@@ -1973,7 +1953,7 @@ ${currentDraft}`:submitted)
         <TurnInterruption key={turn.id} turn={turn} w={w}
           onProgress={turn===restartInterruption&&messages.some(message=>message.id===turn.message_id)?()=>viewHandoffHistory(turn.message_id):undefined}/>)}
       <FallbackProgress primary={bot.agent} turn={activeTurn??turns.find(t=>t.attempts?.length)} w={w}/>
-      <WorkingTransition turn={visibleTurn} activity={currentActivity} subject={workingSubject(visibleTurn,timeline,w)} stopStatus={stopText} waiting={mood==="needsInput"} live={live} ready={!!data} w={w}
+      <WorkingTransition showTime={!thread} turn={visibleTurn} activity={currentActivity} subject={workingSubject(visibleTurn,timeline,w)} stopStatus={stopText} waiting={mood==="needsInput"} live={live} ready={!!data} w={w}
         steps={liveSteps.length?expanded=><Trace inline expanded={expanded} summaries={liveSteps} details={details} more={liveTraceTurn===moreTraceTurn} onMore={loadMoreTraces}
           onDetail={readTraceDetail} w={w}/>:undefined}/>
       {stopText&&!visibleTurn&&<p className="pa-turn" role="status">{stopText}</p>}
@@ -2093,7 +2073,7 @@ ${currentDraft}`:submitted)
       {leadSetup.show&&leadSetupBot&&<LeadSetup setup={leadSetup} w={w} choose={agent=>editBot({
         expected_version:leadSetupBot.version, name:leadSetupBot.name, appearance:leadSetupBot.appearance, instructions:leadSetupBot.instructions.text, agent,
       },leadSetupBot)}/>}
-      <Composer key={draftKey} mentions={mentions} plain={!!thread} call={callStart.canStart?{label:callStart.label,disabled:!callStart.ready,start:callStart.start}:undefined} callActive={call.active||botVoice.active} text={legacyLocked?"":text} onText={changeText} onSend={()=>void send()} onStop={!thread&&data?.conversation.active_turn_id?()=>void stop():undefined} stopDisabled={!enabled||!!currentStop} stopBusy={currentStop==="sending"} disabled={!enabled||unknown||legacyLocked} draftEditable={!thread&&!unknown&&!legacyLocked&&(reconnecting||canTryText)} sendTextDuringRecovery={canTryText} sendBlocked={readingImages>0||leadSetup.blocked||filesLost||(!skipMissing&&(missingPictures>0||missingFiles>0))||editingHandoff||handoff.busy||!!handoff.error} busy={busy} quote={!legacyLocked&&quote?messages.find(m=>m.id===quote)?.text??w.quoteMissing:undefined} onClearQuote={()=>{setQuote("");view.quotes.delete(draftKey)}} w={thread?{...w,compose:w.backgroundCompose}:w} images={images} onAttach={canAttach||canInput?attach:undefined} acceptFiles={canInput} onRemoveImage={id=>setImages(old=>old.filter(picture=>picture.id!==id))}
+      <Composer key={draftKey} mentions={mentions} plain={!!thread} call={callStart.canStart?{label:callStart.label,disabled:!callStart.ready,start:callStart.start}:undefined} callActive={call.active||botVoice.active} text={legacyLocked?"":text} onText={changeText} onSend={()=>void send()} onStop={!thread&&data?.conversation.active_turn_id?()=>void stop():undefined} stopDisabled={!enabled||!!currentStop} stopBusy={currentStop==="sending"} disabled={!enabled||unknown||legacyLocked} draftEditable={!thread&&!unknown&&!legacyLocked&&(reconnecting||canTryText)} sendTextDuringRecovery={canTryText} sendBlocked={readingImages>0||leadSetup.blocked||filesLost||(!skipMissing&&(missingPictures>0||missingFiles>0))||editingHandoff||handoff.busy||!!handoff.error} busy={busy} quote={!legacyLocked&&quote?messages.find(m=>m.id===quote)?.text??w.quoteMissing:undefined} onClearQuote={()=>{setQuote("");view.quotes.delete(draftKey)}} w={thread?{...w,compose:w.backgroundCompose.replace("{name}",bot.name)}:w} images={images} onAttach={canAttach||canInput?attach:undefined} acceptFiles={canInput} onRemoveImage={id=>setImages(old=>old.filter(picture=>picture.id!==id))}
         onReplaceImage={(id,url)=>setImages(old=>old.map(picture=>picture.id===id?{...picture,url}:picture))} files={files} onRemoveFile={id=>{const next=files.filter(f=>f.id!==id);setFiles(next);rememberFiles(!!next.length)}} uploading={uploading} onCancelUpload={()=>uploadControl.current?.abort()}/>
     </div>
     </div>
