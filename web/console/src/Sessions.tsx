@@ -9,7 +9,6 @@ import { client } from "./client.js"
 import { detailSessionName } from "./brand-mark.js"
 import * as L from "./legacy/bridge.js"
 import { Row } from "./session/List.js"
-import { ChildTaskHistory } from "./session/ChildTaskHistory.js"
 import { visualBranches, visualDepths, visualParents } from "./session/order.js"
 import { Detail } from "./session/Detail.js"
 import { indexMessageSenders } from "./session/message-source.js"
@@ -400,7 +399,6 @@ export function SessionsPage({
                   onOpen={onOpen}
                 /> }))} />
             </ul>
-            <ChildTaskHistory tasks={tasks ?? []} liveTerminals={new Set(rows.map(row => row.id))} filter={filter} />
             <div className={statusFilter !== "all" && !skeleton && offlineAt !== "empty" ? "session-state-empty-wrap" : emptyClass} id="list-empty" hidden={!skeleton && !empty}>
               {statusFilter !== "all" && !skeleton && offlineAt !== "empty" ? (
                 <SessionStateEmpty filter={statusFilter} incomplete={scanIncomplete} onReset={() => onStatusFilter?.("all")} />

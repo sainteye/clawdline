@@ -1,0 +1,9 @@
+.child-close-notice {
+  display: block;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.row > .child-close-notice { grid-column: 2; }

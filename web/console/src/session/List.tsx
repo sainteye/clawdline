@@ -1,5 +1,5 @@
 import { SessionBoardLead } from "./SessionBoards.js"
-import { ChildCloseNotice } from "./ChildTaskHistory.js"
+import { ChildCloseNotice } from "./ChildCloseNotice.js"
 import { TerminalGlyph } from "./TerminalGlyph.js"
 import { catalogFormat } from "../catalog.js"
 import { catalogWord } from "../catalog.js"

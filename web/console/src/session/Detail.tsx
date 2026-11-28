@@ -8,7 +8,7 @@ import { assistantComposeAdmits, assistantStateCurrent, assistantProtocolOwned, 
 import { assistantFactsMachine, useAssistantFacts, useAssistantQueues } from "./assistant-facts.js"
 import { catalogWord, currentCatalogTag } from "../catalog.js"
 import type { Icon, ScanSource, SessionAgent, SessionRow, SessionShell, TaskRow } from "@clawdline/contract"
-import { ChildCloseNotice } from "./ChildTaskHistory.js"
+import { ChildCloseNotice } from "./ChildCloseNotice.js"
 import {
   useEffect,
   useLayoutEffect,
