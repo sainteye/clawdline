@@ -317,8 +317,8 @@ export function replyInputPreference(bot:Pick<W.ProjectAssistantBot,"reply_input
 export function steerFallback(turn:Pick<W.ProjectAssistantReadTurnSummary,"state"|"steer_fallback">|undefined):string {
   return turn?.state==="queued"&&typeof turn.steer_fallback==="string"?turn.steer_fallback:""
 }
-export function queuedSendNow(source:{canSendNow?:()=>boolean},turn:W.ProjectAssistantReadTurnSummary|undefined,active:W.ProjectAssistantReadTurnSummary|undefined):boolean {
-  return turn?.state==="queued"&&active?.state==="running"&&source.canSendNow?.()===true
+export function queuedSendNow(source:{canSendNow?:()=>boolean},turn:W.ProjectAssistantReadTurnSummary|undefined,active:W.ProjectAssistantReadTurnSummary|undefined,steeringRefusedTurn=""):boolean {
+  return turn?.state==="queued"&&active?.state==="running"&&active.id!==steeringRefusedTurn&&source.canSendNow?.()===true
 }
 type FallbackWords={steerFallbackAgent:string;steerFallbackImages:string;steerFallbackPermission:string;steerFallbackTurnEnded:string;steerFallbackScope:string;steerFallbackQueued:string}
 /** The short reason shown under a message the source put back in the queue. */

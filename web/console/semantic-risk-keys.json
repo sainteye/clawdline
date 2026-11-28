@@ -2,7 +2,7 @@
   "version": 1,
   "englishKeys": 15003,
   "counts": {
-    "negation": 3770,
+    "negation": 3769,
     "state": 2562,
     "permission": 883,
     "deletion": 361,
@@ -3613,7 +3613,6 @@
       "transparency.card.persistent-bot-selected-extensions.effect",
       "transparency.card.persistent-bot-selected-extensions.how",
       "transparency.card.persistent-bot-steering.condition",
-      "transparency.card.persistent-bot-steering.effect",
       "transparency.card.persistent-bot-team-charter.how",
       "transparency.card.persistent-bot-team.effect",
       "transparency.card.persistent-bot-team.how",

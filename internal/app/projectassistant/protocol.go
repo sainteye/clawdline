@@ -376,8 +376,11 @@ type SteeringSession interface {
 type SteerOutcome string
 
 const (
-	SteerJoined SteerOutcome = "injected"
-	SteerNext   SteerOutcome = "promptRequired"
+	SteerJoined            SteerOutcome = "injected"
+	SteerNext              SteerOutcome = "promptRequired"
+	SteerDeferred          SteerOutcome = "later"
+	SteerImagesUnsupported SteerOutcome = "images_unsupported"
+	SteerPermissionPending SteerOutcome = "permission_pending"
 )
 
 type PendingPrompt interface {

@@ -868,12 +868,12 @@ func TestACPSteeringCarriesWholeInputOnlyWhenReady(t *testing.T) {
 		code pa.ErrorCode
 	}{
 		{mode: "steer-image", want: app.SteerJoined},
-		{mode: "steer-image-rejected", want: app.SteerNext},
+		{mode: "steer-image-rejected", want: app.SteerImagesUnsupported},
 		{mode: "steer-no-image", code: pa.Unsupported},
 		{mode: "steer-image-unverified", code: pa.Unsupported},
 		{mode: "steer-unsupported", code: pa.Unsupported},
-		{mode: "steer-permission", want: app.SteerNext},
-		{mode: "steer-later", want: app.SteerNext},
+		{mode: "steer-permission", want: app.SteerPermissionPending},
+		{mode: "steer-later", want: app.SteerDeferred},
 	} {
 		t.Run(tt.mode, func(t *testing.T) {
 			permission := make(chan struct{}, 1)
