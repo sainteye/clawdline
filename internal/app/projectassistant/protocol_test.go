@@ -72,3 +72,40 @@ func TestArtifactQuoteCarriesStableIdentityAndCurrentTitle(t *testing.T) {
 		t.Fatalf("quote=%+v err=%v", quote, err)
 	}
 }
+
+// A note the hidden worker posted while handling another Bot's request has no
+// turn in this Bot's chat; quoting it was refused as pa_context_stale.
+func TestQuotingATurnlessPeerNoteOrdersItAgainstTheForget(t *testing.T) {
+	f := newRuntimeFixture(t)
+	fence := pa.Fence{Key: f.key, Project: f.scope, ConversationID: "chat", BindingID: "old", Generation: 1}
+	note := pa.Message{ID: "peer-note-x-1", Fence: fence, Kind: pa.AssistantMessage, Text: "While handling Atlas's request: I could not edit the charter."}
+	created := pa.Event{Seq: 20, Kind: pa.MessageCreated, Message: &note}
+	forget := func(seq, through int64) pa.Event {
+		return pa.Event{Seq: seq, Kind: pa.MemoryChanged, Memory: &pa.MemoryRevision{Revision: through, ForgottenThrough: through}}
+	}
+	for _, test := range []struct {
+		name   string
+		events []pa.Event
+		change func(*pa.MemoryRevision)
+		code   pa.ErrorCode
+	}{
+		{"nothing_forgotten", []pa.Event{created}, func(*pa.MemoryRevision) {}, ""},
+		{"written_after_forget", []pa.Event{forget(10, 2), created}, func(m *pa.MemoryRevision) { m.Revision, m.ForgottenThrough = 2, 2 }, ""},
+		{"written_before_forget", []pa.Event{created, forget(30, 2)}, func(m *pa.MemoryRevision) { m.Revision, m.ForgottenThrough = 2, 2 }, pa.ContextStale},
+		{"forget_event_missing", []pa.Event{created}, func(m *pa.MemoryRevision) { m.Revision, m.ForgottenThrough = 2, 2 }, pa.ContextStale},
+		{"creation_event_missing", nil, func(*pa.MemoryRevision) {}, pa.ContextStale},
+		{"forgotten_id", []pa.Event{created}, func(m *pa.MemoryRevision) { m.ForgottenSourceIDs = []string{note.ID} }, pa.ContextStale},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			memory := f.memory.current
+			test.change(&memory)
+			quote, err := resolvePromptQuote(Export{Messages: []pa.Message{note}, Events: test.events}, note.ID, fence, memory)
+			if pa.Code(err) != test.code {
+				t.Fatalf("wanted %q got %v", test.code, err)
+			}
+			if test.code == "" && (quote == nil || quote.Text != note.Text) {
+				t.Fatalf("quote=%+v", quote)
+			}
+		})
+	}
+}

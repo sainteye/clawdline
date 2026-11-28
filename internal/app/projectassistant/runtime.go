@@ -691,6 +691,19 @@ func resolvePromptQuote(export Export, id string, fence pa.Fence, memory pa.Memo
 	if message.Fence.Key != fence.Key || message.Fence.Project != fence.Project || message.Fence.ConversationID != fence.ConversationID {
 		return nil, runtimeFailure(pa.ScopeDenied, "quote")
 	}
+	if message.TurnID == "" {
+		// Clawdline wrote this message outside any of this Bot's turns, such
+		// as a note from the hidden worker that handled another Bot's request.
+		// No turn's memory revision vouches for it, so its own creation event
+		// must come after the forget that set the current boundary.
+		if slices.Contains(memory.ForgottenSourceIDs, message.ID) {
+			return nil, runtimeFailure(pa.ContextStale, "forgotten_quote")
+		}
+		if !createdAfterForget(export.Events, message.ID, memory.ForgottenThrough) {
+			return nil, runtimeFailure(pa.ContextStale, "quote_provenance")
+		}
+		return promptQuoteText(export, *message, fence)
+	}
 	var source *pa.Turn
 	for i := range export.Turns {
 		t := export.Turns[i]
@@ -723,6 +736,29 @@ func resolvePromptQuote(export Export, id string, fence pa.Fence, memory pa.Memo
 	if source.MemoryRevision > memory.Revision {
 		return nil, runtimeFailure(pa.ContextStale, "quote_memory_revision")
 	}
+	return promptQuoteText(export, *message, fence)
+}
+
+// createdAfterForget reports whether the message's creation event follows
+// the memory change that first reached forgottenThrough. Missing events
+// prove nothing, so they answer false once anything was forgotten.
+func createdAfterForget(events []pa.Event, messageID string, forgottenThrough int64) bool {
+	created, forgot := int64(0), int64(0)
+	for _, e := range events {
+		switch {
+		case e.Kind == pa.MessageCreated && e.Message != nil && e.Message.ID == messageID && created == 0:
+			created = e.Seq
+		case e.Kind == pa.MemoryChanged && e.Memory != nil && e.Memory.ForgottenThrough >= forgottenThrough && forgot == 0:
+			forgot = e.Seq
+		}
+	}
+	if created == 0 {
+		return false
+	}
+	return forgottenThrough <= 0 || forgot > 0 && created > forgot
+}
+
+func promptQuoteText(export Export, message pa.Message, fence pa.Fence) (*PromptQuote, error) {
 	if message.Output != nil && message.Output.ArtifactID != "" {
 		id := message.Output.ArtifactID
 		title := message.Output.Name
