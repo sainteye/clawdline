@@ -214,12 +214,12 @@ web/console/src/session/Command.tsx	1	0	0
 web/console/src/session/Composer.tsx	13	0	4
 web/console/src/session/Detail.tsx	16	0	0
 web/console/src/session/FirstTour.tsx	1	0	0
-web/console/src/session/GitPanel.tsx	4	0	1
+web/console/src/session/GitPanel.tsx	3	0	0
 web/console/src/session/HeaderOptions.tsx	2	0	0
 web/console/src/session/ITermConsentDialog.tsx	2	0	0
 web/console/src/session/ImageMarkup.tsx	3	0	0
 web/console/src/session/Interventions.tsx	7	0	3
-web/console/src/session/LazyEntryBody.tsx	2	0	1
+web/console/src/session/LazyEntryBody.tsx	1	0	0
 web/console/src/session/List.tsx	7	0	0
 web/console/src/session/MenuHandoffNotice.tsx	2	0	0
 web/console/src/session/NativeTerminalPanel.tsx	1	0	1
@@ -235,7 +235,7 @@ web/console/src/session/SessionStateFilter.tsx	1	0	0
 web/console/src/session/SessionToolbar.tsx	1	0	0
 web/console/src/session/ShellPanel.tsx	3	1	1
 web/console/src/session/SkillUse.tsx	11	0	0
-web/console/src/session/Snippets.tsx	12	0	3
+web/console/src/session/Snippets.tsx	11	0	2
 web/console/src/session/Start.tsx	6	0	1
 web/console/src/session/StartProgress.tsx	2	0	0
 web/console/src/session/Starting.tsx	1	0	0

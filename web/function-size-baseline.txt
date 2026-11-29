@@ -95,7 +95,7 @@ web/console/src/session/Detail.tsx	Tools	182	50
 web/console/src/session/ImageMarkup.tsx	ImageMarkup	203	36
 web/console/src/session/Interventions.tsx	useInterventions	298	83
 web/console/src/session/SessionBoards.tsx	BoardMessages	144	31
-web/console/src/session/Snippets.tsx	Sheet	559	179
+web/console/src/session/Snippets.tsx	Sheet	543	175
 web/console/src/session/Start.tsx	StartSheet	154	32
 web/console/src/session/Start.tsx	draw	115	37
 web/console/src/session/Todos.tsx	Todos	185	30

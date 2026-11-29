@@ -4,6 +4,7 @@ import { useChannel } from "../bus/use-channel.ts"
 import { useModalBackdrop } from "../modal-backdrop.js"
 import { ActionProgress, ActionSpinner } from "../ui/ActionProgress.js"
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react"
+import { identityOf, useRead, type ReadState } from "../reads/hooks.js"
 import { focusModalContainer } from "../modal-focus.js"
 import { createPortal } from "react-dom"
 import type { SessionRow, TranscriptPage } from "@clawdline/contract"
@@ -175,6 +176,35 @@ export function Snippets({ row, steward = false, machine }: { row: SessionRow | 
   )
 }
 
+type PlaybookPreview = { id: string; body: string; name: string; version: string }
+type PlaybookSourceCheck = { status: "ready" | "unavailable"; preview: PlaybookPreview | null }
+
+/** A Playbook drawn from a file is checked against that file; one whose scope conflicts is not read. */
+function playbookSourceKey(playbook: Snippet | null): string | null {
+  const source = playbook?.source
+  if (!playbook || !source || !playbook.project && source.scope === "project") return null
+  return identityOf(playbook)
+}
+
+function playbookSourceStatusOf(playbook: Snippet | null, check: ReadState<PlaybookSourceCheck>): "checking" | "ready" | "unavailable" | "scope" {
+  const source = playbook?.source
+  if (!playbook || !source) return "ready"
+  if (!playbook.project && source.scope === "project") return "scope"
+  return check.status === "ready" ? check.data?.status ?? "ready" : "checking"
+}
+
+async function checkPlaybookSource(playbook: Snippet): Promise<PlaybookSourceCheck> {
+  const source = playbook.source!
+  try {
+    const answer = await readProjectFile(source.place_id, source.file_id)
+    if (!playbookSourceMatches({ source }, answer.file)) return { status: "unavailable", preview: null }
+    return { status: "ready", preview: { id: playbook.id, name: playbookSourceTitle(answer.file), version: answer.version,
+      body: playbookSourceText(answer.file).body } }
+  } catch {
+    return { status: "unavailable", preview: null }
+  }
+}
+
 /**
  * The last answer for each session, so an open has something to draw at once.
  *
@@ -205,8 +235,6 @@ function Sheet({ row, steward, machine: machineProp, request = null, onClose }: 
   const [playbookDeleting, setPlaybookDeleting] = useState(false)
   const [playbookDeleteArmed, setPlaybookDeleteArmed] = useState(false)
   const [playbookEditorArmed, setPlaybookEditorArmed] = useState(false)
-  const [playbookSourceStatus, setPlaybookSourceStatus] = useState<"checking" | "ready" | "unavailable" | "scope">("checking")
-  const [playbookPreview, setPlaybookPreview] = useState<{ id: string; body: string; name: string; version: string } | null>(null)
   const [projectUnresolved, setProjectUnresolved] = useState(false)
   const [answer, setAnswer] = useState<SnippetAnswer | null>(answered[row.id] ?? null)
   const [loading, setLoading] = useState(!answered[row.id])
@@ -262,22 +290,17 @@ function Sheet({ row, steward, machine: machineProp, request = null, onClose }: 
     setPlaybookDeleteArmed(false)
   }, [selectedPlaybook?.id, tab])
 
-  useEffect(() => {
-    const source = currentPlaybook?.source
-    setPlaybookPreview(null)
-    if (!currentPlaybook || !source) { setPlaybookSourceStatus("ready"); return }
-    if (!currentPlaybook.project && source.scope === "project") { setPlaybookSourceStatus("scope"); return }
-    let live = true
-    setPlaybookSourceStatus("checking")
-    readProjectFile(source.place_id, source.file_id).then((answer) => {
-      if (!live) return
-      if (!playbookSourceMatches({ source }, answer.file)) { setPlaybookSourceStatus("unavailable"); return }
-      setPlaybookPreview({ id: currentPlaybook.id, name: playbookSourceTitle(answer.file), version: answer.version,
-        body: playbookSourceText(answer.file).body })
-      setPlaybookSourceStatus("ready")
-    }).catch(() => { if (live) setPlaybookSourceStatus("unavailable") })
-    return () => { live = false }
-  }, [currentPlaybook])
+  // The selected Playbook's source file, checked again whenever the list is
+  // answered again; Start writes what it found when that differs.
+  const sourceAsk = playbookSourceKey(currentPlaybook)
+  const sourceCheck = useRead(sourceAsk, () => checkPlaybookSource(currentPlaybook!))
+  const sourceAsked = useRef(sourceAsk)
+  sourceAsked.current = sourceAsk
+  const playbookSourceStatus = playbookSourceStatusOf(currentPlaybook, sourceCheck)
+  const playbookPreview = sourceCheck.data?.preview ?? null
+  const setPlaybookPreview = (preview: PlaybookPreview) => {
+    if (sourceAsked.current === playbookSourceKey(currentPlaybook)) sourceCheck.replace((at) => ({ status: at?.status ?? "ready", preview }))
+  }
 
   const startPlaybook = async (onSent?: () => void): Promise<SnippetsOutcome> => {
     if (error || !currentPlaybook || (projectUnresolved && (!!currentPlaybook.project || !!currentPlaybook.builtin)) || launching.current) return "not_ready"
