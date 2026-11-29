@@ -379,6 +379,9 @@ func (s *heavySlot) acquire(req contract.LeaseRequest, deadline time.Time, wait 
 		a, err := s.b.requestContext(ctx, "POST", "/v1/orchestrator/leases", nil, req, "")
 		timedOut := retryingMeasurement && (ctx.Err() == context.DeadlineExceeded || !d.now().Before(deadline))
 		cancel()
+		if err != nil && retryingMeasurement {
+			s.abandonUnconfirmedRetry()
+		}
 		var reply contract.LeaseReply
 		_ = json.Unmarshal(a.Body, &reply)
 		if timedOut {
@@ -386,8 +389,6 @@ func (s *heavySlot) acquire(req contract.LeaseRequest, deadline time.Time, wait 
 				s.held = true
 				s.release()
 				s.b = nil
-			} else if err != nil {
-				s.abandonUnconfirmedRetry()
 			}
 			return s.acquireTimedOut(wait)
 		}

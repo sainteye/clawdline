@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -279,6 +280,66 @@ func TestHeavyReleasesARecoveredLeaseThatArrivesAfterMaxWait(t *testing.T) {
 	want := []string{"/v1/orchestrator/leases", "/v1/orchestrator/leases", "/v1/orchestrator/leases/release"}
 	if got := paths(s); code != heavyExitTimedOut || len(h.ran) != 0 || !slices.Equal(got, want) {
 		t.Fatalf("exit %d, ran %v, requests %v, want %v", code, h.ran, got, want)
+	}
+}
+
+func TestHeavyReleasesAnUnconfirmedRecoveryGrantBeforeMaxWait(t *testing.T) {
+	var requests atomic.Int32
+	var held atomic.Bool
+	s, b := newStandIn(t, func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/v1/orchestrator/leases":
+			switch requests.Add(1) {
+			case 1:
+				return 503, `{"error":{"code":"resource_measurement_changed","message":"Try again shortly.","retry_after":3}}`
+			case 2:
+				held.Store(true)
+				return 200, `{"ok":true,"state":"granted","lease_id":"first"}`
+			default:
+				if held.Load() {
+					return 200, `{"ok":true,"state":"queued","position":1}`
+				}
+				return 200, `{"ok":true,"state":"granted","lease_id":"next"}`
+			}
+		case "/v1/orchestrator/leases/cancel":
+			return 404, `{"error":{"code":"not_queued","message":"This request is not waiting."}}`
+		case "/v1/orchestrator/leases/release":
+			held.Store(false)
+			return 200, `{}`
+		case "/v1/orchestrator/leases/renew":
+			return 200, `{}`
+		default:
+			t.Errorf("unexpected request: %s", r.URL)
+			return 400, `{}`
+		}
+	})
+	transport := b.client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	var asks atomic.Int32
+	b.client.Transport = heavyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		resp, err := transport.RoundTrip(r)
+		if err == nil && r.URL.Path == "/v1/orchestrator/leases" && asks.Add(1) == 2 {
+			resp.Body.Close()
+			return nil, io.ErrUnexpectedEOF
+		}
+		return resp, err
+	})
+	h := &heavyHarness{}
+	deps := h.deps(b, map[string]string{"CODEX_THREAD_ID": thinConversation})
+	if code := runHeavy(heavyOptions{wait: 30 * time.Second}, []string{"clang", "source.c"}, deps); code != 1 || len(h.ran) != 0 {
+		t.Fatalf("uncertain grant: exit %d, ran %v", code, h.ran)
+	}
+	want := []string{"/v1/orchestrator/leases", "/v1/orchestrator/leases", "/v1/orchestrator/leases/cancel", "/v1/orchestrator/leases/release"}
+	if got := paths(s); !slices.Equal(got, want) {
+		t.Errorf("cleanup requests %v, want %v", got, want)
+	}
+	next := &heavyHarness{}
+	deps = next.deps(b, map[string]string{"CODEX_THREAD_ID": thinConversation})
+	deps.requestID = "a5000000-0000-4000-8000-000000000002"
+	if code := runHeavy(heavyOptions{wait: time.Second}, []string{"clang", "source.c"}, deps); code != 0 || len(next.ran) != 1 {
+		t.Fatalf("the next build could not acquire the freed lease: exit %d, ran %v", code, next.ran)
 	}
 }
 
