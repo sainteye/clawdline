@@ -14,7 +14,8 @@
  * - `usePoll(read, intervalMs, options)` — one route read on an interval, with
  *   backoff, deadlines and failure kinds (`useFleet.ts`, `poll.ts`).
  * - `useRead(key, read, { everyMs, keep })` — a read keyed by its inputs: a new key
- *   or `refresh()` aborts the read that is out and the newest answer wins;
+ *   or `refresh()` aborts the read that is out and the newest answer wins,
+ *   and `replace(data)` shows what a write answered without reading again;
  *   with `everyMs` it is read again that long after each answer, never while
  *   the page is hidden. A null key reads nothing.
  * - `useEvery(everyMs, fn, running)` — call a loader the component already has
@@ -110,7 +111,7 @@ export function useRead<T>(
   key: string | null,
   read: Reader<T>,
   options: ReadPace = {},
-): ReadState<T> & { refresh: () => void } {
+): ReadState<T> & { refresh: () => void; replace: (data: T) => void } {
   const [state, setState] = useState<ReadState<T>>(idleReadState)
   const [reader, setReader] = useState<KeyedRead<T> | null>(null)
   const latest = useRef(read)
@@ -129,12 +130,13 @@ export function useRead<T>(
   }, [reader, key, everyMs, keep])
 
   const refresh = useCallback(() => reader?.refresh(), [reader])
+  const replace = useCallback((data: T) => reader?.replace(data), [reader])
   const shown: ReadState<T> = state.key === key
     ? state
     : key === null
       ? { ...idleReadState<T>(), data: keep ? state.data : undefined }
       : { key, status: "loading", data: keep ? state.data : undefined, error: undefined, reading: false }
-  return { ...shown, refresh }
+  return { ...shown, refresh, replace }
 }
 
 const identities = new WeakMap<object, number>()

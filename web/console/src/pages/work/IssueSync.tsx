@@ -8,6 +8,7 @@ import {
 } from "./api.js"
 import { failureKey, readyChoice as complete, type IssueSyncDraft } from "./issue-sync-logic.js"
 import "./issue-sync.css"
+import { useRead } from "../../reads/hooks.js"
 
 /**
  * Issue sync on the Board (docs/issue-sync.md). The person opts an item in
@@ -27,21 +28,16 @@ export function IssueSyncField({ id, value, disabled, onChange }: {
   disabled?: boolean
   onChange: (next: IssueSyncDraft | null) => void
 }) {
-  const [github, setGitHub] = useState<GitHubConnection | null>(null)
-  const [jira, setJira] = useState<JiraConnection | null>(null)
-  const [projects, setProjects] = useState<JiraProject[] | null>(null)
   const provider = value?.provider
-  useEffect(() => {
-    if (!provider) return
-    let live = true
-    if (provider === "github") void readGitHubConnection().then((c) => { if (live) setGitHub(c) }, () => {})
-    else void readJiraConnection().then((c) => {
-      if (!live) return
-      setJira(c)
-      if (c.state === "connected") void readJiraProjects().then((p) => { if (live) setProjects(p.projects) }, () => {})
-    }, () => {})
-    return () => { live = false }
-  }, [provider])
+  // Each provider keeps what it last answered while the other one is chosen.
+  const github = useRead<GitHubConnection>(provider === "github" ? "github" : null, () => readGitHubConnection(), { keep: true }).data ?? null
+  const jiraRead = useRead<{ connection: JiraConnection; projects: JiraProject[] | null }>(provider && provider !== "github" ? "jira" : null, async () => {
+    const connection = await readJiraConnection()
+    const projects = connection.state === "connected" ? await readJiraProjects().then((p) => p.projects, () => null) : null
+    return { connection, projects }
+  }, { keep: true })
+  const jira = jiraRead.data?.connection ?? null
+  const projects = jiraRead.data?.projects ?? null
   const account = provider === "github"
     ? github?.state === "connected" ? `@${github.login}` : ""
     : jira?.state === "connected" ? jira.account || jira.email || "" : ""
@@ -202,25 +198,18 @@ export function JiraAuthorize({ draft, onDone, onCancel }: {
   onDone: (choice: IssueSyncChoice) => void
   onCancel: () => void
 }) {
-  const [connected, setConnected] = useState(false)
+  const [connectedHere, setConnected] = useState(false)
   const [site, setSite] = useState("https://")
   const [email, setEmail] = useState("")
   const [token, setToken] = useState("")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState("")
-  const [projects, setProjects] = useState<JiraProject[] | null>(null)
   const [target, setTarget] = useState<IssueSyncDraft>(draft ?? { provider: "jira" })
-  useEffect(() => {
-    let live = true
-    void readJiraConnection().then((c) => { if (live && c.state === "connected") setConnected(true) }, () => {})
-    return () => { live = false }
-  }, [])
-  useEffect(() => {
-    if (!connected || !draft) return
-    let live = true
-    void readJiraProjects().then((p) => { if (live) setProjects(p.projects) }, (e) => { if (live) setFailure(failureWords(e)) })
-    return () => { live = false }
-  }, [connected, draft])
+  const connection = useRead("jira", () => readJiraConnection())
+  const connected = connectedHere || connection.data?.state === "connected"
+  const projectsRead = useRead(connected && draft ? "jira-projects" : null, () => readJiraProjects())
+  const projects = projectsRead.data?.projects ?? null
+  const shownFailure = failure || (projectsRead.status === "failed" ? failureWords(projectsRead.error) : "")
   // A div, not a form: this panel sits inside the create and assign forms.
   const submit = () => {
     if (busy || !site.trim() || !email.trim() || !token.trim()) return
@@ -250,7 +239,7 @@ export function JiraAuthorize({ draft, onDone, onCancel }: {
   return <section className="issue-sync-auth" role="group" aria-labelledby="issue-sync-jira-choose">
     <h3 id="issue-sync-jira-choose">{nextWord("issueAuthJiraChoose")}</h3>
     {projects && <JiraTargetPicker id="issue-sync-auth" projects={projects} value={target} onChange={setTarget} />}
-    {failure && <p className="work-note" role="alert">{failure}</p>}
+    {shownFailure && <p className="work-note" role="alert">{shownFailure}</p>}
     <div className="work-actions">
       <button className="chip on" type="button" disabled={!ready} onClick={() => { if (ready) onDone(ready) }}>{nextWord("issueAuthContinue")}</button>
       <button className="chip" type="button" onClick={onCancel}>{nextWord("issueAuthCancel")}</button>
@@ -288,15 +277,14 @@ export function IssueSyncBadge({ item, onChanged }: { item: Pick<WorkV2Item, "id
 
 /** Settings: this machine's GitHub and Jira connections. */
 export function IssueTrackersBlock({ shown }: { shown: boolean }) {
-  const [github, setGitHub] = useState<GitHubConnection | null>(null)
-  const [jira, setJira] = useState<JiraConnection | null>(null)
+  const githubRead = useRead<GitHubConnection>(shown ? "github" : null, () => readGitHubConnection(), { keep: true })
+  const jiraRead = useRead<JiraConnection>(shown ? "jira" : null, () => readJiraConnection(), { keep: true })
+  const github = githubRead.data ?? null
+  const jira = jiraRead.data ?? null
   const [connecting, setConnecting] = useState<"github" | "jira" | null>(null)
-  const [failure, setFailure] = useState("")
-  const refresh = useCallback(() => {
-    void readGitHubConnection().then(setGitHub, (e) => setFailure(failureWords(e)))
-    void readJiraConnection().then(setJira, (e) => setFailure(failureWords(e)))
-  }, [])
-  useEffect(() => { if (shown) refresh() }, [shown, refresh])
+  const [actionFailure, setFailure] = useState("")
+  const failure = actionFailure || [githubRead, jiraRead].filter((read) => read.status === "failed").map((read) => failureWords(read.error))[0] || ""
+  const refresh = () => { githubRead.refresh(); jiraRead.refresh() }
   if (!shown) return null
   const row = (provider: "github" | "jira", account: string, connected: boolean, disconnect: () => Promise<unknown>) =>
     <div className="issue-trackers-row">

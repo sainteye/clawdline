@@ -8,6 +8,7 @@ import { pushShape, sendPushTest, startPush, subscribePush, togglePush } from ".
 import { legacyState } from "../legacy/overlay-bridge.js"
 import type { PageModule } from "./types.js"
 import { Switch } from "./settings/Switch.js"
+import { useRead } from "../reads/hooks.js"
 import "./notifications/notifications.css"
 
 const notificationsEn = {
@@ -156,27 +157,21 @@ function current(snapshot: Partial<SettingsSnapshot>, key: Preference): boolean 
 function NotificationsPage({ shown }: { shown: boolean }) {
   const sound=useSyncExternalStore(subscribeBotCompletionSound,botCompletionSoundEnabled)
   const push = useSyncExternalStore(subscribePush, pushShape)
-  const [settings, setSettings] = useState<Partial<SettingsSnapshot> | null>(null)
   const [pending, setPending] = useState<Preference | null>(null)
-  const [error, setError] = useState("")
+  const [writeError, setError] = useState("")
+  // Kept while hidden; showing the page again reads with the last answer on screen.
+  const read = useRead<Partial<SettingsSnapshot>>(shown ? "notification-settings" : null, () => readNotificationSettings(), { keep: true })
+  const settings = read.data ?? null
+  const error = writeError || (read.status === "failed" ? settingsFailureSentence(read.error) : "")
 
-  useEffect(() => {
-    if (!shown) return
-    startPush()
-    let live = true
-    void readNotificationSettings().then((answer) => {
-      if (live) { setSettings(answer); setError("") }
-    }, (cause: unknown) => { if (live) setError(settingsFailureSentence(cause)) })
-    return () => { live = false }
-  }, [shown])
+  useEffect(() => { if (shown) { startPush(); setError("") } }, [shown])
 
   const change = async (key: Preference) => {
     if (!settings || pending) return
     setPending(key)
     setError("")
     try {
-      const answer = await writeNotificationSettings({ [key]: !current(settings, key) } as Partial<SettingsRequest>)
-      setSettings(answer)
+      read.replace(await writeNotificationSettings({ [key]: !current(settings, key) } as Partial<SettingsRequest>))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
