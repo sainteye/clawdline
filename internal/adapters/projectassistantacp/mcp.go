@@ -512,6 +512,7 @@ func (s *ownedMCPServer) request(ctx context.Context, f frame) (any, error) {
 		}
 		value, err := s.callTool(ctx, q.Name, q.Arguments)
 		if err != nil {
+			logToolRefusal(q.Name, err)
 			return mcpFailureResult(q.Name, q.Arguments, err), nil
 		}
 		result := mcpToolResult(value, false)
@@ -1635,4 +1636,16 @@ func (s *ownedMCPServer) questionTool(ctx context.Context, name string, argument
 		return map[string]string{"state": "delivered"}, nil
 	}
 	return nil, refusal(pa.Invalid, "mcp_tool")
+}
+
+// logToolRefusal writes one daemon log line for every refused Bot tool call,
+// so a permission rule that stops a Bot can be checked afterwards instead of
+// being visible only inside that Bot's conversation.
+func logToolRefusal(tool string, err error) {
+	field := ""
+	var failure *pa.Failure
+	if errors.As(err, &failure) {
+		field = failure.Field
+	}
+	log.Printf("refusal: bot tool %s %s field=%s", tool, pa.Code(err), field)
 }

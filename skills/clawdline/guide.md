@@ -1466,15 +1466,14 @@ stay with their boards.
 Archiving removes the group from the live list and leaves a read-only record
 for 30 days. Members retain access to the archived record.
 
-On API 91 and later, the current Lead of an active message board can close
-another enrolled Session in the same Project after its work is complete. Run
-`clawdline session close --dry-run --terminal <id>` to audit it. A Lead's
-audit names `board_lead` as its authority. When it reports `safe`, use
-`clawdline session close --terminal <id>`. The daemon rechecks the live
-identity, role, membership and outstanding work at close time. A working,
-waiting or unknown Session stays open. The close requires a matching audit
-version and cannot be forced. Archiving or transferring the board revokes its
-former Lead's authority through that board.
+Any agent on this machine may close another Session whose work is complete;
+no board role, Epic or other relation is needed. Run
+`clawdline session close --dry-run --terminal <id>` to audit it; the audit
+names `agent` as its authority (`self` for your own Session). When it reports
+`safe`, use `clawdline session close --terminal <id>`. The daemon rechecks the
+live identity and outstanding work at close time. A working, waiting or
+unknown Session stays open. The close requires a matching audit version and
+cannot be forced.
 
 
 Create and post return an ID and, for a post, its saved sequence. Retry with
@@ -2447,8 +2446,7 @@ clawdline item assign <child id> (--terminal <terminal id> | --new [--assistant 
   declare the parent Epic done until every child is `done` or `cancelled`: `epic_children_open`
   names how many remain. Create no Board item other than the Epic's children.
 - **A completed child does not close its independent Feature Root Session.** For every Root opened
-  by the Epic with `--assign-new`, use `clawdline session close --dry-run --terminal <id>` (it answers
-  `closing as epic_owner` only for a Root this Epic opened) to read its `closeability`; do not infer ownership from a label or terminal position,
+  by the Epic with `--assign-new`, use `clawdline session close --dry-run --terminal <id>` to read its `closeability`; do not infer ownership from a label or terminal position,
   and do not treat `clawdline session report` as closure. After the child reaches `done`, ask that
   Root's owner to audit its own tasks, landings, notices, to-dos, and worktree, then complete its
   close report. Obtain an attestation only through a route supported by the current daemon;

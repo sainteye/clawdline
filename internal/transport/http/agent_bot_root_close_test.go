@@ -61,9 +61,9 @@ func botRootRefusal(err error) string {
 	return ""
 }
 
-// A Bot closes the Session of a Root it opened only through the agent
-// close's audit: never while it works, never by naming another Root, and
-// the close leaves the Root Assignment's closure receipt.
+// A Bot closes the Session of a Root it opened through the ordinary agent
+// close: never while it works, never a terminal that now runs another Root,
+// and the close leaves the Root Assignment's closure receipt.
 func TestABotClosesItsRootOnlyWhenTheAuditSaysSafe(t *testing.T) {
 	s, target, _ := sessionItemServer(t)
 	target.s.PID = os.Getpid()
@@ -76,8 +76,8 @@ func TestABotClosesItsRootOnlyWhenTheAuditSaysSafe(t *testing.T) {
 	}
 	wrong := a
 	wrong.ID = other.ID
-	if code := botRootRefusal(s.closeBotRoot(t.Context(), wrong)); code != "close_not_yours" {
-		t.Fatalf("another Root's id on this pane = %q, want close_not_yours", code)
+	if code := botRootRefusal(s.closeBotRoot(t.Context(), wrong)); code != "session_not_found" {
+		t.Fatalf("another Root's id on this pane = %q, want session_not_found", code)
 	}
 	target.s.State, target.screen = session.StateWorking, "✻ Working…"
 	if code := botRootRefusal(s.closeBotRoot(t.Context(), a)); code != "close_blocked" {

@@ -1,23 +1,24 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
-	sb "github.com/sainteye/clawdline/internal/domain/sessionboard"
 )
 
 func agentCloseCode(t *testing.T, s *Server, method, path, body string) (int, string, []byte) {
@@ -40,17 +41,25 @@ func TestAnAgentCannotForceAClose(t *testing.T) {
 	}
 }
 
-func TestAnAgentClosesOnlyItself(t *testing.T) {
+// Another agent reads a Session's closeability as "agent" and may close it
+// only with that exact reading; a working, unproven Session stays open.
+func TestAnotherAgentClosesOnlyWhatItsAuditRead(t *testing.T) {
 	s, _ := ownTodoServer(t)
-	status, code, _ := agentCloseCode(t, s, http.MethodGet,
+	status, _, body := agentCloseCode(t, s, http.MethodGet,
 		"/v1/work/v2/agent/sessions/pane-4/closeability?session_id=20000000-0000-4000-8000-000000000009", "")
-	if status != http.StatusForbidden || code != "close_not_yours" {
-		t.Fatalf("another Session's close: %d %s", status, code)
+	var audit agentCloseAudit
+	if status != http.StatusOK || json.Unmarshal(body, &audit) != nil || audit.Authority != "agent" || audit.State == "safe" {
+		t.Fatalf("another Session's audit: %d %s", status, body)
 	}
-	status, code, _ = agentCloseCode(t, s, http.MethodPost, "/v1/work/v2/agent/sessions/pane-4/close",
+	status, code, _ := agentCloseCode(t, s, http.MethodPost, "/v1/work/v2/agent/sessions/pane-4/close",
 		`{"session_id":"20000000-0000-4000-8000-000000000009"}`)
-	if status != http.StatusForbidden || code != "close_not_yours" {
-		t.Fatalf("another Session's close: %d %s", status, code)
+	if status != http.StatusConflict || (code != "close_not_proven" && code != "closeability_unknown") {
+		t.Fatalf("close without the read version: %d %s", status, code)
+	}
+	request, _ := json.Marshal(agentCloseRequest{SessionID: "20000000-0000-4000-8000-000000000009", ExpectedCloseabilityVersion: audit.Version})
+	status, code, _ = agentCloseCode(t, s, http.MethodPost, "/v1/work/v2/agent/sessions/pane-4/close", string(request))
+	if status != http.StatusConflict || (code != "close_blocked" && code != "closeability_unknown") {
+		t.Fatalf("close of a working Session: %d %s", status, code)
 	}
 }
 
@@ -195,57 +204,36 @@ func TestAnAgentClosesAPaneWhoseNameNeedsEscaping(t *testing.T) {
 	}
 }
 
-type boardCloseHost struct {
+type peerCloseHost struct {
 	*pane
-	lead session.Session
+	peer session.Session
 }
 
-func (h *boardCloseHost) Inventory(context.Context) (session.Inventory, error) {
-	return session.Inventory{Complete: true, Sessions: []session.Session{h.s, h.lead}}, nil
+func (h *peerCloseHost) Inventory(context.Context) (session.Inventory, error) {
+	return session.Inventory{Complete: true, Sessions: []session.Session{h.s, h.peer}}, nil
 }
 
-func TestMessageBoardLeadClosesOnlyAnAuditedCurrentMember(t *testing.T) {
+// Any agent may close a finished Session, with no board, Epic or Lead
+// relation to it: the audit decides, rechecked inside the terminal lane.
+func TestAnyAgentClosesAnAuditedSafeSession(t *testing.T) {
 	s, target, _ := sessionItemServer(t)
 	target.s.PID = os.Getpid()
-	lead := target.s
-	lead.ID = "pane-5"
-	lead.ConversationID = "20000000-0000-4000-8000-000000000009"
-	host := &boardCloseHost{pane: target, lead: lead}
+	peer := target.s
+	peer.ID = "pane-5"
+	peer.ConversationID = "20000000-0000-4000-8000-000000000009"
+	host := &peerCloseHost{pane: target, peer: peer}
 	hosts := []ports.TerminalHost{host}
 	s.terminals, s.inventory.Terminals, s.inventory.Screen = hosts, hosts, host
-	project := projects.ProjectID(target.s.CWD)
-	leadActor := sb.Actor{ID: string(lead.Assistant) + ":" + lead.ConversationID, Label: "Lead"}
-	targetActor := sb.Actor{ID: string(target.s.Assistant) + ":" + target.s.ConversationID, Label: "Member"}
-	change := func(actor sb.Actor, cmd sb.Command, key string) sb.Result {
-		t.Helper()
-		out, err := s.store.ChangeSessionBoard(t.Context(), project, actor, targetActor, cmd, key, time.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-	create := func(name string) string {
-		t.Helper()
-		return change(leadActor, sb.Command{Action: "create", Name: name, Text: "Shared work"}, name).ID
-	}
-	board := create("First board")
 
 	const base = "/v1/work/v2/agent/sessions/pane-4"
-	audit := func(want int) agentCloseAudit {
-		t.Helper()
-		status, code, payload := agentCloseCode(t, s, http.MethodGet, base+"/closeability?session_id="+lead.ConversationID, "")
-		if status != want {
-			t.Fatalf("audit status = %d %s, want %d: %s", status, code, want, payload)
-		}
-		var got agentCloseAudit
-		if err := json.Unmarshal(payload, &got); err != nil {
-			t.Fatal(err)
-		}
-		return got
+	status, code, payload := agentCloseCode(t, s, http.MethodGet, base+"/closeability?session_id="+peer.ConversationID, "")
+	var current agentCloseAudit
+	if status != http.StatusOK || json.Unmarshal(payload, &current) != nil || current.Authority != "agent" || current.State != "safe" {
+		t.Fatalf("peer audit: %d %s %s", status, code, payload)
 	}
 	close := func(version string, wantStatus int, wantCode string) {
 		t.Helper()
-		request, err := json.Marshal(agentCloseRequest{SessionID: lead.ConversationID, ExpectedCloseabilityVersion: version})
+		request, err := json.Marshal(agentCloseRequest{SessionID: peer.ConversationID, ExpectedCloseabilityVersion: version})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -254,43 +242,42 @@ func TestMessageBoardLeadClosesOnlyAnAuditedCurrentMember(t *testing.T) {
 			t.Fatalf("close returned %d %s, want %d %s: %s", status, code, wantStatus, wantCode, payload)
 		}
 	}
-
-	audit(http.StatusForbidden)
-	change(targetActor, sb.Command{Action: "join", Board: board}, "")
-	current := audit(http.StatusOK)
-	if current.Authority != "board_lead" || current.State != "safe" || current.Version == "" {
-		t.Fatalf("board Lead's audit: %+v", current)
-	}
-	close("", http.StatusConflict, "close_not_proven")
 	close("stale-audit", http.StatusConflict, "close_not_proven")
 	target.s.State, target.screen = session.StateWorking, "✻ Working…"
 	close(current.Version, http.StatusConflict, "close_blocked")
 	target.s.State, target.screen = session.StateIdle, ""
-
-	change(leadActor, sb.Command{Action: "archive", Board: board}, "")
-	close(current.Version, http.StatusForbidden, "close_not_yours")
-	// A fresh active board restores authority until the role transfers.
-	board = create("Second board")
-	change(targetActor, sb.Command{Action: "join", Board: board}, "")
-	current = audit(http.StatusOK)
-	change(leadActor, sb.Command{Action: "transfer", Board: board, Target: targetActor.ID}, "")
-	close(current.Version, http.StatusForbidden, "close_not_yours")
 	if target.closeCalls != 0 || s.closes.count() != 0 {
-		t.Fatal("a delegated refusal closed or scheduled a close")
+		t.Fatal("a refused peer close closed or scheduled a close")
 	}
-
-	newAuditPath := "/v1/work/v2/agent/sessions/pane-5"
-	status, code, payload := agentCloseCode(t, s, http.MethodGet, newAuditPath+"/closeability?session_id="+target.s.ConversationID, "")
-	var inherited agentCloseAudit
-	if status != http.StatusOK || json.Unmarshal(payload, &inherited) != nil || inherited.Authority != "board_lead" || inherited.State != "safe" {
-		t.Fatalf("transferred Lead: %d %s %s", status, code, payload)
-	}
-	request, err := json.Marshal(agentCloseRequest{SessionID: target.s.ConversationID, ExpectedCloseabilityVersion: inherited.Version})
-	if err != nil {
-		t.Fatal(err)
-	}
-	status, code, payload = agentCloseCode(t, s, http.MethodPost, newAuditPath+"/close", string(request))
-	if status != http.StatusOK || target.closeCalls != 1 || s.closes.count() != 0 {
-		t.Fatalf("safe delegated close: %d %s %s; close calls = %d", status, code, payload, target.closeCalls)
+	close(current.Version, http.StatusOK, "")
+	if target.closeCalls != 1 || s.closes.count() != 0 {
+		t.Fatalf("safe peer close: close calls = %d", target.closeCalls)
 	}
 }
+
+// Every refused request leaves a daemon log line with its code, so a
+// permission rule can be checked afterwards, even through a wrapping writer.
+func TestARefusalIsLoggedWithItsCode(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	rec := httptest.NewRecorder()
+	cw := &countingWriter{ResponseWriter: rec, stats: &routeStats{}}
+	writeRefusal(wrappedWriter{cw}, http.StatusConflict, "close_blocked", "This Session still has unfinished work.")
+	logRefusal(httptest.NewRequest(http.MethodPost, "/x", nil), "POST /x", "local", cw.statusOr(), cw.refusal)
+	logRefusal(httptest.NewRequest(http.MethodGet, "/y", nil), "GET /y", "device", http.StatusForbidden, "")
+	logRefusal(httptest.NewRequest(http.MethodGet, "/z", nil), "GET /z", "local", http.StatusOK, "")
+	got := buf.String()
+	for _, want := range []string{"refusal: 409 close_blocked POST POST /x caller=local", "refusal: 403 - GET GET /y caller=device"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("log lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "/z") {
+		t.Errorf("an answered request was logged as a refusal:\n%s", got)
+	}
+}
+
+type wrappedWriter struct{ http.ResponseWriter }
+
+func (w wrappedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

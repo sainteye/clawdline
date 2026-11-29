@@ -10,7 +10,7 @@ import (
 
 const workContinuationDescription = "Round reports wake review. In awaiting_dispatcher, use message_work."
 
-const mcpMessageWorkDescription = "Guide your work Session: task_id, text (8,192 UTF-8 bytes max), idempotency_key. The worker sees it as guidance, not as the user's authorization. From awaiting_dispatcher it resumes the same Session and worktree. To close, send only task_id, close: true and report_round (1 for a Root you opened; it closes only when its Session is safe to close). Repeating close checks its stop receipt. Reuse the same key on uncertain delivery. Delivered means the worker's input took the text."
+const mcpMessageWorkDescription = "Guide your work Session: task_id, text (8,192 UTF-8 bytes max), idempotency_key. The worker sees it as guidance, not as the user's authorization. From awaiting_dispatcher it resumes the same Session and worktree. To close, send task_id and close: true; it closes a child or a Root you opened once it is safe to close. Repeating close checks its stop receipt. Reuse the same key on uncertain delivery. Delivered means the worker's input took the text."
 
 func mcpMessageWorkTool() any {
 	text := map[string]any{"type": "string", "minLength": 1}
@@ -19,8 +19,8 @@ func mcpMessageWorkTool() any {
 		"oneOf": []any{
 			map[string]any{"required": []string{"text", "idempotency_key"}, "properties": map[string]any{"close": map[string]any{"const": false}},
 				"not": map[string]any{"required": []string{"report_round"}}},
-			map[string]any{"required": []string{"close", "report_round"}, "properties": map[string]any{"close": map[string]any{"const": true}},
-				"not": map[string]any{"anyOf": []any{map[string]any{"required": []string{"text"}}, map[string]any{"required": []string{"idempotency_key"}}}}},
+			map[string]any{"required": []string{"close"}, "properties": map[string]any{"close": map[string]any{"const": true}},
+				"not": map[string]any{"required": []string{"text"}}},
 		},
 		"properties": map[string]any{
 			"task_id":         text,
@@ -44,14 +44,20 @@ func (s *ownedMCPServer) messageWork(ctx context.Context, arguments json.RawMess
 		return nil, refusal(pa.Invalid, "mcp_message_work")
 	}
 	if q.Close {
-		if q.Text != nil || q.ID != nil || q.Round == nil || *q.Round < 1 || *q.Round > pa.MaxWorkContinuations+1 {
+		// An idempotency key is accepted and ignored: a close is idempotent
+		// by itself. A missing report_round closes the current round.
+		round := 0
+		if q.Round != nil {
+			round = *q.Round
+		}
+		if q.Text != nil || round < 0 || round > pa.MaxWorkContinuations+1 {
 			return nil, refusal(pa.Invalid, "mcp_message_work")
 		}
 		tools, ok := s.tools.(app.WorkCloseTools)
 		if !ok {
 			return nil, refusal(pa.Unsupported, "work_continuation")
 		}
-		return tools.CloseWork(ctx, q.TaskID, *q.Round)
+		return tools.CloseWork(ctx, q.TaskID, round)
 	}
 	if q.ID == nil || *q.ID == "" || q.Text == nil || q.Round != nil {
 		return nil, refusal(pa.Invalid, "mcp_message_work")
