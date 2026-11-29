@@ -82,7 +82,7 @@ var settingKeys = map[string]struct {
 		parse: parseSettingBool,
 		show: func(raw json.RawMessage) string {
 			if len(raw) == 0 || string(raw) == "null" {
-				return "off"
+				return "on"
 			}
 			return showSettingBool(raw)
 		},

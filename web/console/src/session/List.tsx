@@ -125,7 +125,7 @@ export function ProjectedRow({ title, sessionID, machineID, machineName, assista
       : <div className="state">{state === "working" && <canvas className="spin" aria-hidden="true" />}
         <span>{stateLabel}</span><RunningAgents count={runningAgents} />{freshness && <span className="session-activity">{freshness}</span>}
         {attention && <span className="session-attention"><span className="session-attention-dot" /></span>}</div>}
-    {lingerCloseAt && <ChildCloseNotice at={lingerCloseAt} id={lingerNoticeId} />}
+    {lingerCloseAt && <ChildCloseNotice at={lingerCloseAt} id={lingerNoticeId} botWork={!!botDispatch} />}
     {identity.pending ? <p className="machine-registration" role="status">{nextWord("machineSessionPendingShort")}</p> : null}
     {onArchive && <SwipeAction kind="archive" title={shownTitle} hidden={!swiped} onClick={onArchive} />}
     {onClose && <SwipeAction kind="close" title={shownTitle} hidden={!swiped} onClick={onClose} />}
@@ -522,7 +522,7 @@ export function Row({
         </span>
       </div>
       <StateLine row={row} role={role} />
-      {place.lingerCloseAt && <ChildCloseNotice at={place.lingerCloseAt} />}
+      {place.lingerCloseAt && <ChildCloseNotice at={place.lingerCloseAt} botWork={!!row.bot_dispatch} />}
       {row.machine_scope && !bound ? (
         <p className="machine-registration" role="status">{nextWord("machineSessionPendingRow")}</p>
       ) : null}

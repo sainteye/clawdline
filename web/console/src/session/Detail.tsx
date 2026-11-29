@@ -442,7 +442,7 @@ export function Detail({
                 <WorkflowProfileHeader row={row} machine={readerMachine} />
                 {detailSub(row, projectedCoordinatorBound)}
               </span>
-              {row && <ChildCloseNotice at={L.taskOfChild(row.id)?.lingerCloseAt} />}
+              {row && <ChildCloseNotice at={L.taskOfChild(row.id)?.lingerCloseAt} botWork={!!row.bot_dispatch} />}
             </span>
           </button>
         </div>

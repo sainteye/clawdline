@@ -21,19 +21,21 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
-func TestBotWorkReportKeepsTheWorkerLiveOnlyWhenEnabled(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
+func TestBotWorkReportCanContinueByDefault(t *testing.T) {
+	for _, disabled := range []bool{false, true} {
 		name := "default"
-		if enabled {
-			name = "enabled"
+		if disabled {
+			name = "disabled"
 		}
 		t.Run(name, func(t *testing.T) {
 			b, ctx, _, q, _ := assistantBrokerFixture(t)
-			if enabled {
-				if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": true}); err != nil {
+			if disabled {
+				if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": false}); err != nil {
 					t.Fatal(err)
 				}
 			}
+			worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}
+			b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
 			var wakes []pa.WorkLink
 			b.AssistantWorkCompleted = func(_ context.Context, snapshot AssistantWorkSnapshot) error {
 				wakes = append(wakes, snapshot.Link)
@@ -51,39 +53,50 @@ func TestBotWorkReportKeepsTheWorkerLiveOnlyWhenEnabled(t *testing.T) {
 			if _, err := b.Accept(ctx, id, secret); err != nil {
 				t.Fatal(err)
 			}
-			draft := map[string]any{"task_id": id, "clawdline_protocol": 1, "status": "success", "summary": "First result"}
-			name := "result.json"
-			if enabled {
-				name = "report-1.json"
-				draft["report_round"] = 1
-			}
-			draft["task_secret"] = secret
-			body, err := json.Marshal(draft)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(b.Tasks.Path(id), name), body, 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := b.Complete(ctx, id, secret); err != nil {
-				t.Fatal(err)
-			}
 			r, _, err := b.Record(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := pa.WorkCompleted
-			if enabled {
-				want = "awaiting_dispatcher"
+			brief, err := os.ReadFile(filepath.Join(b.Tasks.Path(id), "CHILD.md"))
+			if err != nil {
+				t.Fatal(err)
 			}
-			if r.State.Terminal() == enabled || len(wakes) != 1 || wakes[0].State != want {
-				t.Fatalf("state = %s, review turns = %+v; want %s", r.State, wakes, want)
-			}
-			if !enabled {
-				if _, err := b.AssistantMessageWork(ctx, q.Actor, id, "Try again.", "after-report"); pa.Code(err) != pa.Expired {
-					t.Fatalf("legacy completed task: %v", err)
+			if strings.Contains(string(brief), "--report-round 1") {
+				sendAssistantRoundReport(t, b, ctx, r, secret, 1)
+			} else {
+				body, err := json.Marshal(map[string]any{"task_id": id, "clawdline_protocol": Protocol, "status": "success", "summary": "First result", "task_secret": secret})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(b.Tasks.Path(id), "result.json"), body, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.Complete(ctx, id, secret); err != nil {
+					t.Fatal(err)
 				}
 			}
+			var typed string
+			b.Type = func(_ context.Context, terminal, text string) error {
+				if terminal != worker.ID {
+					t.Fatalf("typed to %s, want %s", terminal, worker.ID)
+				}
+				typed = text
+				return nil
+			}
+			reply, err := b.AssistantMessageWork(ctx, q.Actor, id, "Try again.", "after-report")
+			if disabled {
+				var failure *pa.Failure
+				if !errors.As(err, &failure) || failure.Code != pa.Expired || failure.Field != "work_finished" ||
+					typed != "" || len(wakes) != 1 || wakes[0].State != pa.WorkCompleted {
+					t.Fatalf("disabled continuation: %+v %v; published %+v", reply, err, wakes)
+				}
+				return
+			}
+			if err != nil || reply.Stage != StageDelivered || !strings.Contains(typed, "--report-round 2") ||
+				len(wakes) != 1 || wakes[0].State != pa.WorkAwaitingDispatcher || wakes[0].WorkerSession != worker.ConversationID {
+				t.Fatalf("message after default report: %+v %v; typed %q; published %+v", reply, err, typed, wakes)
+			}
+			sendAssistantRoundReport(t, b, ctx, r, secret, 2)
 		})
 	}
 }
@@ -359,7 +372,7 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	restarted.Live = func(context.Context) []session.Session { return nil }
 	restarted.Pass(ctx)
 	s, err = restarted.AssistantStatus(ctx, q.Actor, r.ID)
-	if err != nil || s.Link.State != pa.WorkFailed || s.Link.ReviewEndReason != assistantReviewSessionEnded ||
+	if err != nil || s.Link.State != pa.WorkCompleted || s.Link.ReviewEndReason != assistantReviewSessionEnded ||
 		s.Link.WorkerSession != worker.ConversationID || s.Link.ReportRound != 1 || reviews != 1 {
 		t.Fatalf("closed worker: %+v, reviews = %d, err = %v", s, reviews, err)
 	}
@@ -390,7 +403,8 @@ func TestBotWorkReviewDeadlineClosesTheWorkerAndKeepsItsBranch(t *testing.T) {
 	}
 	r, _, err = b.Record(ctx, r.ID)
 	closed := b.Launcher.(*recordingLauncher).closed
-	if err != nil || r.State != StateTimeout || r.Landing == nil || r.Landing.State != LandingPending ||
+	if err != nil || r.State != StateSuccess || r.AssistantReview.EndReason != assistantReviewTimeout ||
+		r.Landing == nil || r.Landing.State != LandingPending ||
 		len(closed) != 1 || closed[0] != [2]string{worker.ID, ChildSessionName(r.ID)} {
 		t.Fatalf("expired: %+v, closes %v, error %v", r, closed, err)
 	}

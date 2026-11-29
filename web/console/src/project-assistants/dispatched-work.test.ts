@@ -98,6 +98,16 @@ test("a reported Session stays in the strip while waiting for its Bot", () => {
   assert.equal(dispatchedCount(row({dispatched_work:summary})), 1)
 })
 
+test("a report identifies when the deadline or round limit blocks follow-ups", () => {
+  const deadline = Date.parse("2026-11-29T01:30:00Z")
+  const link = {id:"review", task_id:"review", state:"awaiting_dispatcher", report_round:1,
+    review_deadline:new Date(deadline).toISOString()} as W.ProjectAssistantWorkLink
+  const row = dispatchedRows([link])[0]
+  assert.equal(dispatchedReason(row, w, deadline - 1), "等待派工者")
+  assert.equal(dispatchedReason(row, w, deadline), "Session 已達期限。")
+  assert.equal(dispatchedReason({...row, link:{...link, report_round:4}}, w, deadline - 1), "已達續辦次數上限")
+})
+
 test("every listed state says in plain words what it waits for", () => {
   const reasonOf = (state: string) => dispatchedReason(dispatchedRows([{id:"x", task_id:"x", state} as W.ProjectAssistantWorkLink])[0], w)
   assert.equal(reasonOf("waiting_for_person"), "等你回答分身的問題")

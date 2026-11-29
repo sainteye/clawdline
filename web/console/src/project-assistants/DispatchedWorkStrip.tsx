@@ -28,7 +28,8 @@ export function DispatchedWorkStrip({links, work, ownProjectID, background, onOp
   const [now, setNow] = useState(Date.now)
   const [open, setOpen] = useState(false)
   const {counts, rows: shown, more, showWorking} = dispatchedStrip(links, work)
-  const ticking = shown.some(row => row.kind === "running" && row.link.started_at)
+  const ticking = shown.some(row => row.kind === "running" && row.link.started_at ||
+    open && row.kind === "awaitingDispatcher" && Date.parse(row.link.review_deadline ?? "") > now)
   useEffect(() => {
     if (!ticking) return
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -59,7 +60,7 @@ export function DispatchedWorkStrip({links, work, ownProjectID, background, onOp
             const body = <>
               <span className="pa-dispatched-mark" aria-hidden="true"/>
               <span className="pa-dispatched-text"><strong>{row.link.title || row.link.task_id}</strong>
-                <small>{dispatchedReason(row, w)}{project ? ` · ${project}` : ""}{other && <span className="pa-dispatched-other">{w.dispatchedOtherProject}</span>}
+                <small>{dispatchedReason(row, w, Math.max(now, Date.now()))}{project ? ` · ${project}` : ""}{other && <span className="pa-dispatched-other">{w.dispatchedOtherProject}</span>}
                   {!openable && <span className="pa-dispatched-unopenable"> · {w.dispatchedNoSession}</span>}</small></span>
               {time && <time>{time}</time>}
             </>

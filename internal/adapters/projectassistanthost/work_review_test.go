@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -76,18 +75,39 @@ func workTurns(t *testing.T, n *nativeFixture) (wakes, results int) {
 	return wakes, results
 }
 
+func reportBotWorkRound(t *testing.T, b *orchestrator.Broker, taskID, summary string, round int) {
+	t.Helper()
+	dir := b.Tasks.Path(taskID)
+	_, secret, err := taskdir.LoadCredential(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := json.Marshal(map[string]any{
+		"clawdline_protocol": 1, "task_id": taskID, "status": "success", "summary": summary,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, fmt.Sprintf("report-%d.json.tmp", round))
+	if err := os.WriteFile(path, draft, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := taskdir.FinishReport(dir, round); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.CompleteReport(t.Context(), taskID, secret, round); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
 	n := startNative(t, func(f *hostFixture) {
 		b := f.o.Broker
-		if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": true}); err != nil {
-			t.Fatal(err)
-		}
 		b.Live = func(context.Context) []session.Session {
 			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}}
 		}
 	})
 	ctx, b := t.Context(), n.f.o.Broker
-	setWorkReview(t, n.f, n.bot.Key, "off")
 	link := dispatchUnrequested(t, n, "round-reports")
 	dir := b.Tasks.Path(link.TaskID)
 	_, secret, err := taskdir.LoadCredential(dir)
@@ -100,22 +120,7 @@ func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
 	b.Pass(ctx) // Bind the terminal to its native conversation.
 	for round := 1; round <= 2; round++ {
 		summary := fmt.Sprintf("Worker report %d.", round)
-		draft, err := json.Marshal(map[string]any{
-			"clawdline_protocol": 1, "task_id": link.TaskID, "status": "success", "summary": summary,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(dir, fmt.Sprintf("report-%d.json.tmp", round))
-		if err := os.WriteFile(path, draft, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := taskdir.FinishReport(dir, round); err != nil {
-			t.Fatal(err)
-		}
-		if err := b.CompleteReport(ctx, link.TaskID, secret, round); err != nil {
-			t.Fatal(err)
-		}
+		reportBotWorkRound(t, b, link.TaskID, summary, round)
 		tools := fixtureReceive(t, n.openedTools)
 		review := fixtureReceive(t, n.f.p.sessions)
 		wake := fixtureReceive(t, n.f.p.sent)
@@ -202,16 +207,22 @@ func TestWorkReviewOffPublishesOnlyUnlessRequested(t *testing.T) {
 		turn, err := n.f.h.store.Turn(ctx, n.bot.Key, n.prompt.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
-	if _, err := n.f.o.Broker.Settle(ctx, quiet.TaskID, orchestrator.StateFailure, "", &taskdir.Result{Status: "failure", Summary: "Quiet result."}); err != nil {
-		t.Fatal(err)
+	b := n.f.o.Broker
+	for _, task := range []string{quiet.TaskID, requested.TaskID} {
+		_, secret, err := taskdir.LoadCredential(b.Tasks.Path(task))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.Accept(ctx, task, secret); err != nil {
+			t.Fatal(err)
+		}
 	}
+	reportBotWorkRound(t, b, quiet.TaskID, "Quiet result.", 1)
 	fixtureEventually(t, func() bool { _, results := workTurns(t, n); return results == 1 })
 	if wakes, _ := workTurns(t, n); wakes != 0 || n.f.p.opens.Load() != 1 {
 		t.Fatalf("an unrequested task woke a Bot whose review is off: wakes=%d opens=%d", wakes, n.f.p.opens.Load())
 	}
-	if _, err := n.f.o.Broker.Settle(ctx, requested.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Requested result."}); err != nil {
-		t.Fatal(err)
-	}
+	reportBotWorkRound(t, b, requested.TaskID, "Requested result.", 1)
 	wake := fixtureReceive(t, n.f.p.sent)
 	if pa.WorkCompletionTask(wake.Turn) != requested.TaskID {
 		t.Fatalf("an explicit request did not wake the Bot: %+v", wake.Turn)

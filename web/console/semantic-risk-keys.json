@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "englishKeys": 15029,
+  "englishKeys": 15032,
   "counts": {
     "negation": 3774,
-    "state": 2565,
+    "state": 2567,
     "permission": 882,
     "deletion": 363,
     "uncertainty": 589
   },
-  "unionCount": 6352,
+  "unionCount": 6354,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -6043,6 +6043,7 @@
       "projectAssistants.workDeliveryCompleted",
       "projectAssistants.workFailure_briefing_not_submitted",
       "projectAssistants.workFailure_restarted",
+      "projectAssistants.workFollowUpClosed",
       "projectAssistants.workLandingPending",
       "projectAssistants.workOpenSession",
       "projectAssistants.workReviewQueued",
@@ -6064,6 +6065,7 @@
       "resourceCoordination.observed_state",
       "session.attentionAria",
       "session.attentionText",
+      "session.botWorkFinished",
       "session.childClosePending",
       "settings.cloudAccountFailed",
       "settings.cloudAccountOpen",
@@ -13748,6 +13750,7 @@
     "projectAssistants.workFailure_could_not_open",
     "projectAssistants.workFailure_dialog_unanswered",
     "projectAssistants.workFailure_restarted",
+    "projectAssistants.workFollowUpClosed",
     "projectAssistants.workLandingPending",
     "projectAssistants.workNoSteps",
     "projectAssistants.workOpenSession",
@@ -13810,6 +13813,7 @@
     "resourceCoordination.unknown",
     "session.attentionAria",
     "session.attentionText",
+    "session.botWorkFinished",
     "session.childClosePending",
     "settings.cloudAccountFailed",
     "settings.cloudAccountMissing",

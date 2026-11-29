@@ -77,17 +77,18 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		// the briefing itself.
 		return Relayed{}, assistantFailure(pa.Offline, "work_not_running")
 	}
-	target, ok := b.sessionByTerminal(ctx, r.ChildTerminalID)
-	if !ok || !target.IsAssistant() {
-		return Relayed{}, assistantFailure(pa.Offline, "work_session")
-	}
+	rd := b.read(ctx)
+	target, ok := rd.session(r.ChildTerminalID)
 	if r.AssistantReview != nil {
-		if r.assistantReviewExpired(b.now()) {
+		if r.assistantReviewExpired(b.now()) || assistantWorkerGone(rd, r) {
 			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
 		}
 		if !sameAssistantWorkSession(r, target) {
 			return Relayed{}, assistantFailure(pa.Offline, "work_session")
 		}
+	}
+	if !ok || !target.IsAssistant() {
+		return Relayed{}, assistantFailure(pa.Offline, "work_session")
 	}
 	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
 		return Relayed{}, assistantFailure(pa.CapacityFull, "work_session_menu")

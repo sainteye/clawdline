@@ -5,6 +5,8 @@ import {hasExecutingDispatch} from "./working.ts"
 
 /** Mirrors capacity.MaximumBotDispatchedStripRows (bots.dispatched_strip_rows). */
 export const DispatchedStripRows = 5
+/** Mirrors projectassistant.MaxWorkContinuations (bots.work_continuations). */
+const MaxWorkContinuations = 3
 
 export type DispatchedKind = "needsYou" | "running" | "queued" | "awaitingDispatcher"
 export type DispatchedRow = {link: W.ProjectAssistantWorkLink; kind: DispatchedKind}
@@ -68,11 +70,21 @@ export function dispatchedMoreLabel(shownCount: number, more: number, w: Words) 
   return template.replace("{count}", String(more))
 }
 
-export function dispatchedReason(row: DispatchedRow, w: Words) {
+export function workFollowUpLabel(link: W.ProjectAssistantWorkLink, w: Words, now: number) {
+  if (link.state === "awaiting_dispatcher") {
+    const deadline = Date.parse(link.review_deadline ?? "")
+    if (deadline <= now) return w.workReportTimedOut
+    if ((link.report_round ?? 0) > MaxWorkContinuations) return w.workFollowUpLimit
+    return w.awaiting_dispatcher
+  }
+  return undefined
+}
+
+export function dispatchedReason(row: DispatchedRow, w: Words, now = Date.now()) {
   switch (row.kind) {
     case "needsYou": return w.dispatchedStateNeedsYou
     case "running": return w.dispatchedStateRunning
     case "queued": return w.dispatchedStateQueued
-    case "awaitingDispatcher": return w.awaiting_dispatcher
+    case "awaitingDispatcher": return workFollowUpLabel(row.link, w, now)
   }
 }
