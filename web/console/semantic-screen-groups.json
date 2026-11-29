@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "englishContentKeys": 15029,
-  "riskKeys": 6352,
-  "nonRiskCount": 8677,
+  "englishContentKeys": 15041,
+  "riskKeys": 6358,
+  "nonRiskCount": 8683,
   "groups": [
     {
       "name": "acp / other",
@@ -640,7 +640,7 @@
     },
     {
       "name": "capacityRow / other",
-      "count": 840,
+      "count": 844,
       "sources": [
         null
       ],
@@ -1211,6 +1211,10 @@
         "capacityRow.iterm.stall_section_bytes.what",
         "capacityRow.memory.archive_entries.what",
         "capacityRow.memory.description_bytes.what",
+        "capacityRow.memory.dream_runs.what",
+        "capacityRow.memory.dream_state_bytes.full",
+        "capacityRow.memory.dream_state_bytes.what",
+        "capacityRow.memory.dream_suggestions.what",
         "capacityRow.memory.entry_bytes.what",
         "capacityRow.memory.group_description_bytes.what",
         "capacityRow.memory.groups.what",
@@ -7208,7 +7212,7 @@
     },
     {
       "name": "projectMemory / other",
-      "count": 39,
+      "count": 40,
       "sources": [
         null
       ],
@@ -7223,6 +7227,7 @@
         "projectMemory.closeDetail",
         "projectMemory.count",
         "projectMemory.detail",
+        "projectMemory.dreamSuggested",
         "projectMemory.duplicate",
         "projectMemory.entries",
         "projectMemory.feedback",
@@ -8688,7 +8693,7 @@
     },
     {
       "name": "transparency / other",
-      "count": 250,
+      "count": 251,
       "sources": [
         "src/pages/transparency/catalog.json"
       ],
@@ -8851,6 +8856,7 @@
         "transparency.card.playbook.condition",
         "transparency.card.playbook.effect",
         "transparency.card.playbook.title",
+        "transparency.card.project-memory-dreaming.title",
         "transparency.card.report.condition",
         "transparency.card.report.how",
         "transparency.card.report.title",

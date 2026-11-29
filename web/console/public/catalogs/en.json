@@ -12517,6 +12517,7 @@
   "projectMemory.reference": "Reference",
   "projectMemory.refresh": "Refresh",
   "projectMemory.relatedDelivery": "Related delivery records",
+  "projectMemory.dreamSuggested": "Suggested by dreaming",
   "projectMemory.replacement": "Suggested replacement",
   "projectMemory.restore": "Restore memory",
   "projectMemory.restored": "Restored the original. If the active area is full, it appears as pending.",
@@ -15022,6 +15023,12 @@
   "capacityRow.bots.dream_changes.what": "Memory changes one dream applies.",
   "capacityRow.bots.dream_runs.full": "The oldest run is dropped and can no longer be undone.",
   "capacityRow.bots.dream_runs.what": "Dream runs a Bot keeps for its Dreams view and undo.",
+  "capacityRow.memory.dream_runs.full": "The oldest run is dropped from the log; its archives stay restorable.",
+  "capacityRow.memory.dream_runs.what": "How many Project memory dream runs are kept in the run log.",
+  "capacityRow.memory.dream_suggestions.full": "New merges that would need review are not made until you review some.",
+  "capacityRow.memory.dream_suggestions.what": "How many dream merges can wait for your review at once.",
+  "capacityRow.memory.dream_state_bytes.full": "Dreaming for that Project stops until the file is smaller.",
+  "capacityRow.memory.dream_state_bytes.what": "The size of a Project's dream bookmark and run log.",
   "projectAssistants.memoryDreamsUndo": "Undo",
   "projectAssistants.memoryDreamsUndoFailed": "This dream can’t be undone: memory changed after it.",
   "projectAssistants.memoryAuthorDream": "Dreaming",
@@ -15029,5 +15036,10 @@
   "transparency.card.bot-dreaming.summary": "Once a day, each Claude Code or Codex Bot's own agent reads what you typed to that Bot since its last dream and proposes changes to the Bot's memory. Fixed rules keep only changes that quote your own words.",
   "transparency.card.bot-dreaming.condition": "Only when you typed at least five substantive messages to the Bot since its last dream, no turn is running or queued, the chat has been quiet for five minutes, and the plan is below 75%. At most once a day per Bot.",
   "transparency.card.bot-dreaming.how": "One turn without tools, MCP servers, rules or your configuration, on the Bot's agent: Claude Code on Haiku, Codex on its small model. It receives the Bot's memory entries and up to 40 of your messages from turns you started in the Bot's own chat, with the Bot's replies as context. Rooms, other Bots, routines, network requests and Clawdline's notices are left out.",
-  "transparency.card.bot-dreaming.effect": "Adds or updates short facts, rewrites passed dates in the past tense, and appends to topic notes, at most ten changes. It never rewrites your own entries, never writes back what you had forgotten, and refuses secrets and planted instructions. Each run is listed in the Bot's Dreams tab and can be undone."
+  "transparency.card.bot-dreaming.effect": "Adds or updates short facts, rewrites passed dates in the past tense, and appends to topic notes, at most ten changes. It never rewrites your own entries, never writes back what you had forgotten, and refuses secrets and planted instructions. Each run is listed in the Bot's Dreams tab and can be undone.",
+  "transparency.card.project-memory-dreaming.title": "Project memory dreaming",
+  "transparency.card.project-memory-dreaming.summary": "Once a day, Claude Code (or Codex if Claude Code is not installed) reads a Project's shared memory notes that changed since the last dream and proposes archiving stale notes and merging fragments of the same work.",
+  "transparency.card.project-memory-dreaming.condition": "Only when at least five notes were added or changed since the last dream, or when the active memory is 90% full, no Session of the Project has been working in the last five minutes, memory has been quiet for five minutes, and the plan is below 75%. At most once a day, or up to four batches a day while memory is 90% full.",
+  "transparency.card.project-memory-dreaming.how": "One turn without tools, MCP servers, rules or your configuration: Claude Code on Sonnet, or Codex on its default model. It receives the name, type, group and description of every live note, and the full text of up to 192 KiB of Project and reference notes: the changed ones, notes with related names, and while memory is nearly full the next batch in group order.",
+  "transparency.card.project-memory-dreaming.effect": "Archives a note only into a newer note it read, and applies a merge only when every line of every original is kept; other merges wait under Suggestions. Preferences and feedback are never changed, and at most 20 archives and 10 merges are made per run. Originals stay readable in the Archive and can be restored."
 }
