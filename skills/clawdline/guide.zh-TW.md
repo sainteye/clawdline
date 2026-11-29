@@ -617,8 +617,8 @@ merge** 進 target。**merge 會自己記下 landing**，幾分鐘內：不要�
 列出還欠著的。用 `--claims ""` 派出、什麼都沒寫的 child，broker 會自己記 `nothing_to_land`。其他情況用
 `clawdline task land <task id> <state>`（`clawdline guide landing`）。
 
-**6. 結案報告**：找出原因需要深入調查時（直接觀察就確認的修正不需要）。在 `done` 之前加入：項目一旦
-`done` 就沒有持有者，這時送報告會回 `409 not_item_owner`。
+**6. 結案報告**：找出原因需要深入調查時（直接觀察就確認的修正不需要）。在 `done` 之前加入：`done` 的項目
+已經結案，這時送報告會回 `409 item_terminal`，要等人重開。
 
 ```sh
 clawdline item doc <item id> --role completion_report --title "Completion report" --body-file report.md
@@ -1597,7 +1597,7 @@ clawdline item propose --kind issue --title "…" --reason "…" --acceptance-fi
   --source-todo <your to-do id> [--project <id|directory>] < description.md
 ```
 
-來源是你負責的看板項目時，用 `--source-item <項目 id>` 取代 `--source-todo`。沒給 `--project` 時，
+來源是看板項目時，用 `--source-item <項目 id>` 取代 `--source-todo`。沒給 `--project` 時，
 以指令所在目錄為 Project。底層路由是：
 
 ```
@@ -1609,8 +1609,8 @@ POST /v1/work/v2/agent/proposals     (Idempotency-Key required)
 ```
 
 - `project_id` 是 `GET /v1/work/v2/agent/projects` 裡的某個 `id`，或 Project 的目錄。
-- 一定要有一個來源，而且必須是你自己的：這個 Session 負責的看板項目，或這個 Session 自己的待辦
-  （`proposal_source_required`、`proposal_source_invalid`）。從使用者要求而來的提案，要引用它來自
+- 一定要有一個來源：讓你發現這件事的看板項目或待辦，屬於哪個 Session 都可以
+  （`proposal_source_required`；來源不存在時回 `proposal_source_invalid`）。從使用者要求而來的提案，要引用它來自
   的那筆待辦——所以路徑是：使用者提出要求、你用 `clawdline todo add` 記下來（見下文）、再以那筆待辦
   的 id 提案。
 - 提案要用一般人能直接理解的白話（plain language）：`title` 說可感受到的結果，`description` 說會改什麼，`reason`
@@ -1744,7 +1744,7 @@ decision 必須存在（`decision_not_found`）、是這個 Session 開的（`de
 Epic 也跳過強制計劃。兩者皆開會先規劃再獨立驗證；只開規劃沿用一般 Merge 驗證；只開驗證會跳過規劃，
 但仍檢查固定候選提交；兩者皆關走一般流程。使用者不必在看板填寫驗收條件。受 gate 約束的項目若尚無
 驗收條件，負責 Session 在指派後、跨過 gate 前，用 `clawdline item acceptance <item id> --body-file <file>`
-寫入可觀察的 Markdown 條件。若人明確要求修改已寫入的驗收條件，用
+寫入可觀察的 Markdown 條件。若人透過 Clawdline 明確要求這個 Session 修改已寫入的驗收條件，用
 `clawdline item acceptance-revise <id> --run <message run> --expected-version <item version> --body-file <file>`；
 項目版本是 `clawdline item show <id>` 印出的 `item version N` 那一行（`item steps` 只印驗收版本）；訊息的 run 從
 `GET /v1/orchestrator/sessions/<conversation>/run` 讀。只根據該訊息提出的修改內容重寫完整文件。
@@ -1772,8 +1772,8 @@ brief 要寫明使用途徑。`--permission-mode full` 本身不會賦予瀏覽�
 `GET /v1/work/v2/items/<id>/gate-export` 並核對 manifest digest，再以該 digest 和項目版本確認
 `POST /v1/work/v2/items/<id>/gate-purge`。只清除符合條件的已結束詳情；總計、最新事實及稽核仍保留。
 
-**推進 phase。** 負責項目的 Session 自己把項目推過執行階段；別人不會替你推，turn receipt 或清掉
-condition 也不會。phase 不是 `…/edit` 的欄位（`phase_not_editable`）。每一步所說的事真的發生了，
+**推進 phase。** 負責項目的 Session 自己把項目推過執行階段。其他 Session 也可以推，關卡一樣；
+負責人不變，項目歷史會記下是誰推的。turn receipt 或清掉 condition 不會推動它。phase 不是 `…/edit` 的欄位（`phase_not_editable`）。每一步所說的事真的發生了，
 才執行那一步：
 
 ```
@@ -1818,7 +1818,7 @@ POST /v1/work/v2/agent/items/<id>/phase     (Idempotency-Key required)
 - `done` 會釋放你的指派，項目移到這個 Session 的「最近完成」。需要結案報告時（見下文）
   要在這之前加上。
 - 拒絕：`invalid_transition`（不是下一個 phase，或缺它要的證據）、`steps_incomplete`、
-  `not_item_owner`、`item_unassigned`、`item_terminal`（要由人重開）、`evidence_unknown`、
+  `session_required`（請求沒有指明 Session）、`item_unassigned`、`item_terminal`（要由人重開）、`evidence_unknown`、
   `direct_landing_not_applicable`、`invalid_landing_evidence`、`landing_project_not_found`、
   `landing_commit_unresolved`、
   `landing_target_unresolved`、`landing_not_on_target`、`landing_remote_unresolved`、
@@ -1867,11 +1867,11 @@ step 勾成完成。
 完成資訊維持空白，也不再阻擋 `done`。看板和 Session 會標示「已取消」，數量與完成分開。
 之後又需要做時，用 `clawdline item step-reopen <item id> <step id>`（對同一步驟的 `/reopen`
 送出 `POST` 與 `{"session_id"}`）恢復待辦，它會再次阻擋 `done`。
-這些路由沿用完成步驟的目前負責人、可選版本及冪等保護。已完成的步驟不能取消；已取消的步驟
+這些路由沿用完成步驟的未結案檢查、可選版本及冪等保護；項目未結案時任何 Session 都能用，歷史會記下是誰。已完成的步驟不能取消；已取消的步驟
 必須先恢復才能標記完成。兩個指令都不能修改已結案項目。取消和恢復都會留在項目歷史中。
 不可為了結案而取消尚未做完的工作，也不可把缺少核准解讀為取消。
 拒絕碼：`reason_required`、`reason_too_large`、`step_completed`、`step_cancelled`、
-`step_not_found`、`not_item_owner`、`version_conflict`。處理負責人或狀態衝突前先讀取目前項目，
+`step_not_found`、`session_required`、`item_terminal`、`version_conflict`。處理狀態衝突前先讀取目前項目，
 不要自行改成完成或取消。
 
 **自己把項目拆成 steps。** 你負責的項目還沒有 steps、而工作要分階段做——好幾個要各自驗證的改動，或
@@ -1971,8 +1971,8 @@ clawdline item doc <item id> --role completion_report --title "Completion report
   `clawdline item doc` 指令。
 - `clawdline item doc-delete <item id> <doc id>` 會刪掉項目不再需要的文件，空出位置
   （`POST /v1/work/v2/agent/items/<id>/documents/<doc id>/delete`，body 是
-  `{"expected_version", "session_id"}`，事件是 `document.deleted`）。只有擁有項目的 Session 能刪，
-  而且項目要還沒結束。`completion_report`、每一份 `plan_review`、每一份 review boundary 和最新的
+  `{"expected_version", "session_id"}`，事件是 `document.deleted`）。任何 Session 都能刪，
+  只要項目還沒結束。`completion_report`、每一份 `plan_review`、每一份 review boundary 和最新的
   `plan` 會保留（`document_kept`），因為 planning gate 會讀它們；被新計畫取代的舊 plan 可以刪。
   `clawdline item show` 會列出每份文件的 id。
 
@@ -2075,8 +2075,8 @@ clawdline item assign <child id> (--terminal <terminal id> | --new [--assistant 
 - **每個子項目合併後，Epic 仍由你負責追到結案。** 立即重讀該子項目與 `clawdline item steps <child id>`，
   確認所有步驟已完成；不能停在 `merging`。由子項目的負責 Session 以已同時在本機目標分支與
   `origin/main` 的確切 commit 附上 landing receipt，再依 deployment policy 附部署證據或不需部署理由，
-  依序推進 `deploying` → `done`。若子項目由你持有，就自己完成；若由其他 Session 持有，就立即追辦或依
-  授權改派，不能冒用其身分（`not_item_owner`）。有 broker completion 通知時接著 ACK，分類 worktree
+  依序推進 `deploying` → `done`。不論子項目是否由你持有，你都可以自己完成：
+  關卡相同、負責人不變，子項目的歷史會記下是你。有 broker completion 通知時接著 ACK，分類 worktree
   殘留，只清除已證明與 landing 相同（landed-identical）或屬於本任務的暫存內容；未 landing、混合或未知的內容保留並指明
   下一位負責者。所有子項目都 `done` 或 `cancelled` 後才可宣告上層 Epic 完成；否則
   `epic_children_open` 會寫明還有幾個未結束。除了 Epic 的子項目，不要建立其他看板項目。

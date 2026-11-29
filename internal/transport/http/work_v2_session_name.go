@@ -10,8 +10,8 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 )
 
-// agentNameItemSession lets a Root name only the new Session opened for its
-// current Board assignment. The naming choice comes from the Root's existing
+// agentNameItemSession names the new Session opened for an item's current
+// Board assignment; usually that Session names itself. The naming choice comes from the Root's existing
 // reasoning turn; this route starts no model or other external call.
 func (s *Server) agentNameItemSession(w http.ResponseWriter, r *http.Request, itemID string) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, workV2BodyLimit))
@@ -46,13 +46,13 @@ func (s *Server) agentNameItemSession(w http.ResponseWriter, r *http.Request, it
 		writeRefusal(w, http.StatusBadRequest, "session_required", "Name the owning Session's conversation id.")
 		return
 	}
-	named, err := s.workV2().NameOwnedSession(r.Context(), itemID, body.SessionID, title)
+	named, owner, err := s.workV2().NameOwnedSession(r.Context(), itemID, body.SessionID, title)
 	if err != nil {
 		s.writeWorkV2Error(w, err)
 		return
 	}
 	var display *string
-	if live, err := s.broker.LiveRootSession(r.Context(), body.SessionID); err == nil {
+	if live, err := s.broker.LiveRootSession(r.Context(), owner); err == nil {
 		shown := s.sessionDisplayLabel(r.Context(), live)
 		display = &shown
 	}

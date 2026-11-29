@@ -99,11 +99,12 @@ func TestThePersonMovesAnAssignedItemToAnotherSession(t *testing.T) {
 		t.Fatalf("previous owner notice = %q (all: %v)", toOld, sent)
 	}
 
-	_, err = s.workV2().Advance(ctx, v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: moved.Item.Version,
+	// Any Session may still move an open item on; that does not take the
+	// item back from its new owner (2026-11-29).
+	advanced, err := s.workV2().Advance(ctx, v.Item.ID, app.AdvanceWorkV2{ExpectedVersion: moved.Item.Version,
 		SessionID: p.s.ConversationID, Next: work.PhaseVerifying, Actor: p.s.ConversationID}, nil)
-	var refusal *app.WorkError
-	if !errors.As(err, &refusal) || refusal.Code != "not_item_owner" {
-		t.Fatalf("the previous owner moved the item on: %v", err)
+	if err != nil || advanced.Item.Phase != work.PhaseVerifying || advanced.Item.OwnerSession != moved.Item.OwnerSession {
+		t.Fatalf("the previous owner's advance: %+v %v", advanced.Item, err)
 	}
 }
 

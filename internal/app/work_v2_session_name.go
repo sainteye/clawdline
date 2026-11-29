@@ -12,12 +12,14 @@ import (
 )
 
 // NameOwnedSession changes the label of the Root this item's current
-// new-session assignment opened. The item, assignment and Root are checked
-// and changed in one transaction, so reassignment cannot pass between them.
-// It is first-write-only: a repeated name is a no-op and a different name is
-// a conflict. No receipt may replay a success after ownership was released.
-func (w *WorkSystemV2) NameOwnedSession(ctx context.Context, itemID, sessionID, title string) (orchestrator.RootAssignment, error) {
+// new-session assignment opened, and answers that Root's conversation id. Any
+// Session may send it; who sent it is not a gate (2026-11-29). The item,
+// assignment and Root are checked and changed in one transaction, so
+// reassignment cannot pass between them. It is first-write-only: a repeated
+// name is a no-op and a different name is a conflict.
+func (w *WorkSystemV2) NameOwnedSession(ctx context.Context, itemID, sessionID, title string) (orchestrator.RootAssignment, string, error) {
 	var named orchestrator.RootAssignment
+	var owner string
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		item, err := tx.Item(itemID)
 		if err != nil {
@@ -27,12 +29,14 @@ func (w *WorkSystemV2) NameOwnedSession(ctx context.Context, itemID, sessionID, 
 		if err != nil {
 			return err
 		}
-		if item.OwnerSession != sessionID || assignment.SessionID != sessionID || assignment.Mode != "new_session" ||
-			assignment.RootAssignment == "" || assignment.TerminalID == "" || assignment.State != "active" {
-			return workV2ErrorRaw(http.StatusConflict, "not_item_owner",
-				"Only the item's active new Session may name itself, and this request came from another Session. "+
-					"See the item's owner with `clawdline item show "+itemID+"`.")
+		if item.OwnerSession == "" || assignment.SessionID != item.OwnerSession ||
+			assignment.Mode != "new_session" || assignment.RootAssignment == "" || assignment.TerminalID == "" ||
+			assignment.State != "active" {
+			return workV2ErrorRaw(http.StatusConflict, "item_unassigned",
+				"This item has no active assignment that opened a new Session, so there is no Session to name. "+
+					"See its assignment with `clawdline item show "+itemID+"`.")
 		}
+		owner = assignment.SessionID
 		_, err = tx.UpdateOpened(store.TableRootAssignments, assignment.RootAssignment, func(opened store.Opened) (*store.Opened, []store.Event, error) {
 			if err := json.Unmarshal(opened.Record, &named); err != nil {
 				return nil, nil, workV2Error(http.StatusConflict, "root_assignment_unreadable", "The Root Assignment cannot be read.")
@@ -63,5 +67,5 @@ func (w *WorkSystemV2) NameOwnedSession(ctx context.Context, itemID, sessionID, 
 		}
 		return err
 	})
-	return named, mapWorkV2Error(err)
+	return named, owner, mapWorkV2Error(err)
 }

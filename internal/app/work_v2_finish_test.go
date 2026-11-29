@@ -148,9 +148,9 @@ func TestFinishNamesTheMissingNoteAndWritesNothing(t *testing.T) {
 		t.Fatalf("no deployment note: %s", got)
 	}
 	_, err := w.Finish(context.Background(), owned.Item.ID, FinishWorkV2{ExpectedVersion: owned.Item.Version,
-		SessionID: "session-b", Verification: "x", Deployment: "x", Actor: "session-b"}, nil)
-	if got := workErrorCode(t, err); got != "not_item_owner" {
-		t.Fatalf("another Session: %s", got)
+		SessionID: "", Verification: "x", Deployment: "x", Actor: ""}, nil)
+	if got := workErrorCode(t, err); got != "session_required" {
+		t.Fatalf("no Session named: %s", got)
 	}
 	after, err := w.Item(context.Background(), owned.Item.ID)
 	if err != nil || after.Item.Phase != work.PhaseImplementing || after.Item.Version != owned.Item.Version {

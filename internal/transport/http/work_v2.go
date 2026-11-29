@@ -323,10 +323,15 @@ func verifyWorkV2Candidate(ctx context.Context, g *gitadapter.Git, item app.Work
 		return nil, &app.WorkError{Status: http.StatusConflict, Code: "verification_tree_unreadable",
 			Message: "The candidate's Git tree could not be resolved."}
 	}
+	// The candidate binds the item's active assignment and cycle; the Session
+	// that registers it is its maker, which the checker's results go back to.
+	// That need not be the assigned owner (2026-11-29).
 	active := workV2ActiveOwner(item)
-	if active.ID == "" || active.SessionID != sessionID {
-		return nil, &app.WorkError{Status: http.StatusConflict, Code: "not_item_owner",
-			Message: app.NotItemOwnerMessage("register a verification candidate for", i.ID)}
+	if active.ID == "" || strings.TrimSpace(sessionID) == "" {
+		return nil, &app.WorkError{Status: http.StatusConflict, Code: "item_unassigned",
+			Message: "A verification candidate belongs to the item's active assignment, and this item has none, or the " +
+				"request named no Session. Assign it first, then run `clawdline item phase " + i.ID + " verifying` " +
+				"from the Session's worktree.", RawMessage: true}
 	}
 	return &contract.WorkGateCandidateReceipt{Repository: filepath.Clean(i.ProjectPath), Worktree: filepath.Clean(worktree),
 		Branch: branch, Commit: commit, Tree: tree, AssignmentID: active.ID, OwnerSessionID: sessionID,

@@ -56,11 +56,8 @@ func TestASupersededPlanCanBeDeletedToFreeAFullItem(t *testing.T) {
 	refusedAs(t, deleteDocument(w, &v, "session-a", boundary.ID), "document_kept")
 	refusedAs(t, deleteDocument(w, &v, "session-a", report.ID), "document_kept")
 	refusedAs(t, deleteDocument(w, &v, "session-a", "no-such-document"), "document_not_found")
-	if err := deleteDocument(w, &v, "session-b", plans[0].ID); err == nil {
-		t.Fatal("a Session that does not own the item deleted its document")
-	}
-
-	if err := deleteDocument(w, &v, "session-a", plans[0].ID); err != nil {
+	// A Session that does not own the item may delete what the gates do not read.
+	if err := deleteDocument(w, &v, "session-b", plans[0].ID); err != nil {
 		t.Fatalf("deleting a superseded plan: %v", err)
 	}
 	if _, err := writeDocument(t, w, &v, "spec", "Now it fits", "x"); err != nil {

@@ -206,11 +206,27 @@ func TestRootNamingIsFirstWriteOnlyAndChecksCurrentOwnershipOnEveryRequest(t *te
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if rec := nameBoardRoot(s, "Repair naming", "first"); rec.Code != http.StatusConflict || codeOf(t, rec) != "not_item_owner" {
+	if rec := nameBoardRoot(s, "Repair naming", "first"); rec.Code != http.StatusConflict || codeOf(t, rec) != "item_unassigned" {
 		t.Fatalf("old request after reassignment: %d %s", rec.Code, rec.Body)
 	}
 	if got := liveRowLabel(t, s, ctx, resumedRow("resumed-conversation")); got != "Repair naming" {
 		t.Fatalf("the original conversation lost its name: %q", got)
+	}
+}
+
+// Any Session may name the Session an item's assignment opened; the name
+// lands on that Root, not on the Session that sent it (2026-11-29).
+func TestAnotherSessionNamesTheRootAnItemOpened(t *testing.T) {
+	s, ctx := boardTitleFixture(t, "new_session")
+	rec := httptest.NewRecorder()
+	s.workV2Route(rec, agentWorkV2Request(http.MethodPost,
+		"/v1/work/v2/agent/items/10000000-0000-4000-8000-0000000000b1/session-name",
+		`{"session_id":"10000000-0000-4000-8000-0000000000c9","title":"Named by a coordinator"}`, "coordinator"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("another Session naming the Root: %d %s", rec.Code, rec.Body)
+	}
+	if got := liveRowLabel(t, s, ctx, resumedRow("resumed-conversation")); got != "Named by a coordinator" {
+		t.Fatalf("the opened Root reads %q", got)
 	}
 }
 
@@ -238,7 +254,7 @@ func TestRootNamingRejectsInvalidNamesAndExistingSessionAssignments(t *testing.T
 		t.Fatalf("invalid names changed the row: %q", got)
 	}
 	other, _ := boardTitleFixture(t, "existing_session")
-	if rec := nameBoardRoot(other, "Should not apply", "existing"); rec.Code != http.StatusConflict || codeOf(t, rec) != "not_item_owner" {
+	if rec := nameBoardRoot(other, "Should not apply", "existing"); rec.Code != http.StatusConflict || codeOf(t, rec) != "item_unassigned" {
 		t.Fatalf("existing Session: %d %s", rec.Code, rec.Body)
 	}
 }

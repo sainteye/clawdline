@@ -123,9 +123,6 @@ func (w *WorkSystemV2) EditDirectTodo(ctx context.Context, id, session, actor, t
 		if err != nil {
 			return err
 		}
-		if prev.SessionID != session {
-			return work.RefuseV2("todo_session_mismatch", "That to-do belongs to another Session.")
-		}
 		if exists, submitted, err := tx.FirstTodoSend(id); err != nil {
 			return err
 		} else if exists && !submitted {
@@ -183,9 +180,6 @@ func (w *WorkSystemV2) AddDirectTodoImage(ctx context.Context, id string, c AddD
 		if err != nil {
 			return err
 		}
-		if prev.SessionID != c.SessionID {
-			return work.RefuseV2("todo_session_mismatch", "That to-do belongs to another Session.")
-		}
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
 			return store.ErrConflict
 		}
@@ -240,6 +234,8 @@ const DirectTodoResendAfter = 2 * time.Minute
 // DirectTodoResendAfter has passed; once the Session has read its queue, the
 // person may remind it again while the row is still open.
 func CheckDirectTodoSend(td work.DirectTodoV2, session string, now time.Time) error {
+	// Send types the row into the terminal the route names, so the row must be
+	// that Session's: this is the delivery target, not an ownership rule.
 	if td.SessionID != session {
 		return workV2Error(http.StatusConflict, "todo_session_mismatch", "That to-do belongs to another Session.")
 	}
@@ -328,18 +324,16 @@ func (w *WorkSystemV2) MarkDirectTodoSent(ctx context.Context, id, session strin
 	return out, mapWorkV2Error(err)
 }
 
+// CompleteDirectTodo checks a to-do off. Any Session may complete any
+// Session's to-do on this machine; CompletedBy records who did (2026-11-29).
+// session names the queue the request was addressed through and gates
+// nothing; person is kept for callers that tell a person from an Agent.
 func (w *WorkSystemV2) CompleteDirectTodo(ctx context.Context, id, session, actor string, person bool, file TodoV2Filer) (work.DirectTodoV2, error) {
 	var out work.DirectTodoV2
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		prev, err := tx.DirectTodo(id)
 		if err != nil {
 			return err
-		}
-		if prev.SessionID != session {
-			return work.RefuseV2("todo_session_mismatch", "That to-do belongs to another Session.")
-		}
-		if !person && actor != session {
-			return work.RefuseV2("not_todo_owner", "An Agent may complete only its own Session to-do.")
 		}
 		if !prev.CompletedAt.IsZero() {
 			out = prev
@@ -379,6 +373,9 @@ func (w *WorkSystemV2) TakeDirectTodo(ctx context.Context, id, session string, f
 		if err != nil {
 			return err
 		}
+		// A take is this Session pulling the next row of the person's ordered
+		// queue for it, so only that queue's rows can be taken; completing,
+		// editing or reopening another Session's to-do is open to anyone.
 		if prev.SessionID != session {
 			return work.RefuseV2("todo_session_mismatch", "That to-do belongs to another Session.")
 		}
@@ -448,9 +445,6 @@ func (w *WorkSystemV2) ReopenDirectTodo(ctx context.Context, id, session string,
 		if err != nil {
 			return err
 		}
-		if prev.SessionID != session {
-			return work.RefuseV2("todo_session_mismatch", "That to-do belongs to another Session.")
-		}
 		if prev.CompletedAt.IsZero() {
 			out = prev
 			if file != nil {
@@ -460,7 +454,7 @@ func (w *WorkSystemV2) ReopenDirectTodo(ctx context.Context, id, session string,
 			}
 			return nil
 		}
-		if err := refuseSecondPlaybook(tx, session, prev.Text); err != nil {
+		if err := refuseSecondPlaybook(tx, prev.SessionID, prev.Text); err != nil {
 			return err
 		}
 		next := prev
