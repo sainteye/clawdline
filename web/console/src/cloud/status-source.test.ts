@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { pinnedQuestion, statusSource, STATUS_GAP_RETRY_MS } from "./status-source.ts"
 
 const machineID = "one"

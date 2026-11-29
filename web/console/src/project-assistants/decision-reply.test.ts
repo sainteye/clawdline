@@ -1,6 +1,5 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import {decisionReplyOf} from "./decision-reply.ts"
 
 // The person's answer to a decision card reads as that answer, not as the

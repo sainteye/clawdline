@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { activateCatalog, CATALOG_TAGS, resetCatalogForTest } from "../../catalog.ts"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { bindPromoForm, capturePromoLink, pendingPromoCode, redeemPromo, savePromoCode, clearPromoCode, promoWords } from "./promo.ts"
 
 function storage(): Storage {

@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { elapsedSpan, elapsedWords, liveWorkingLine } from "./working-clock.ts"
 
 test("the clock is found where the daemon finds it", () => {

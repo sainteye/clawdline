@@ -17,9 +17,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { SessionRow, TaskList, TaskRow } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { RelayReader, type CloudEvent, type CloudReadClient, type CloudRow } from "./relay-reader.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { arrangeSessions } from "../session/order.ts"
 import { taskShaping } from "../legacy/js/view/derive.js"
 import { S } from "../legacy/js/core/state.js"

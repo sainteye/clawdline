@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { seenThrough } from "./read-position.ts"
 test("a reply taller than the window counts as seen once its end is on screen",()=>{
   // The window shows 0–600; a 1,200 px reply starts above it and ends at 580.

@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node source tests and Vite share this module.
 import { videoLocatorFromLink } from "./video-preview-links.ts"
 import { documentHash } from "../legacy/js/net/document-links.js"
 import type { DocumentLocator } from "../legacy/documents-bridge.js"

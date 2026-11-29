@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for Node's type-strip runner.
 import { screenFailureWord, screenITermScanOff } from "./screen-state.ts"
 
 test("a gone session, read-only page, and lost transport give different next steps", () => {

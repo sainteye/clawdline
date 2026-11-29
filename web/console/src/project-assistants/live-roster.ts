@@ -1,10 +1,7 @@
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { authorized, errorCode, failure } from "./client.ts"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { validateRosterFrame, RosterStreamFailure } from "./roster-stream.ts"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { botIdentity, canRead, mergeRoster } from "./view-state.ts"
 
 // bots.roster_client_rows: includes removal revisions, so replay cannot

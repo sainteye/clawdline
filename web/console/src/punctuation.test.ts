@@ -5,9 +5,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import chinese from "../public/catalogs/zh-Hant.json" with { type: "json" }
 import french from "../public/catalogs/fr.json" with { type: "json" }
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { activateCatalog, catalogWord, resetCatalogForTest } from "./catalog.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogLabel, closingMark, colonMark, fullStop, labelled, listSeparator, openingMark, parenthesized, quotedTitle, wordGap } from "./punctuation.ts"
 
 function inLanguage(catalog: Record<string, string>, tag: Parameters<typeof activateCatalog>[1], run: () => void) {

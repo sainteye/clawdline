@@ -5,7 +5,6 @@
  * address: the root injects a source once the backend routes exist, and an
  * example source exists only in tests or an explicit development harness. */
 import type { HealthQuery, HealthSnapshot } from "./types.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { HealthContractError, parseHealthSnapshot } from "./parse.ts"
 
 export type HealthSource = {

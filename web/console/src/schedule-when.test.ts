@@ -2,9 +2,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 import { isTriggerOnly, scheduleNextLine, scheduleTimeZone, scheduleWhenFields } from "./schedule-when.ts"
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 import { recordBody } from "./cloud/schedule-move.ts"
 
 const words = { next: "Next", disabled: "Disabled", noNext: "No next run is scheduled.", triggerOnly: "Runs only by webhook or by hand" }

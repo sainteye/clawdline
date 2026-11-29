@@ -1,17 +1,10 @@
-// @ts-expect-error -- Node loads the source extension.
 import {inputMetadata} from "./inputs.ts"
-// @ts-expect-error -- Node strip-types source extension.
 import {outputMetadata} from "./outputs.ts"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { catalogWord } from "../catalog.ts"
-// @ts-expect-error -- Runtime enums use the generated source extension for Node's strip-types runner.
 import { ProjectAssistantAccessValues, ProjectAssistantAgentValues, ProjectAssistantShapeValues, ProjectAssistantPermissionPolicyValues, ProjectAssistantSourceStateValues, ProjectAssistantNativeMemoryModeValues, ProjectAssistantTurnStateValues, ProjectAssistantPermissionStateValues, ProjectAssistantMessageKindValues, ProjectAssistantWorkStateValues, ProjectAssistantEventKindValues, ProjectAssistantErrorCodeValues, ProjectAssistantReadViewModeValues } from "../../../contract/src/generated.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { failure } from "./client.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { sameConversation, sameFence, canRead } from "./view-state.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { DispatchedStripRows } from "./dispatched-work.ts"
 
 export type ReadScope = Pick<W.ProjectAssistantFence,"key"|"project"|"conversation_id">

@@ -2,9 +2,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-// @ts-expect-error -- Node loads the source extension.
 import {uploadInputs,loadInput,inputMetadata,type DraftInput} from "./inputs.ts"
-// @ts-expect-error -- Node loads the source extension.
 import {errorCode} from "./client.ts"
 
 const key={machine_id:"source",bot_id:"bot"},fence:W.ProjectAssistantFence={key,project:{machine_id:"source",project_id:"project",canonical_id:"canonical",kind:"repository"},conversation_id:"chat",binding_id:"binding",generation:1}

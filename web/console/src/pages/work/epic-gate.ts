@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node runs epic-gate.test.ts against this source file.
 import { catalogWord } from "../../catalog.ts"
 import type { WorkV2Document, WorkV2Item } from "./api.js"
 import { documentsNewestFirst } from "./completion-report-order.js"

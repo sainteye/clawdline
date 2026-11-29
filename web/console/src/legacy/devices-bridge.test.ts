@@ -11,9 +11,7 @@
 // answered more than the page asks would be testing something else.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts. It sits on one line because the directive answers for the line the path is on.
 import { DEVICES_ELEMENT_IDS, bindDevices, devicesLede, forgetLocalPlatform, localMachineKind, localMachines, offerForgetting, offerLastSeen, offerPairing, openMachinePairing, type DevicesPage, type MachineAnswer, setAccountMachines, setAccountRosterStatus, setMachineForgetting, setMachinePairing } from "./devices-bridge.ts"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts.
 import { nextWord } from "../next-strings.ts"
 
 /** One element, with the fields `view/devices.js` reads and writes. */

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { botWorkspaceName, capabilityHint, retryableSourceError, settingsReadOnlyReason, shownSourceError } from "./source-errors.ts"
 test("a machine without Bots is left out of the roster's errors, a real failure is not",()=>{
   assert.equal(shownSourceError("pa_unsupported"), false)
@@ -9,7 +8,6 @@ test("a machine without Bots is left out of the roster's errors, a real failure 
   assert.equal(shownSourceError("pa_offline"), true)
   assert.equal(shownSourceError("pa_revoked"), true)
 })
-// @ts-expect-error Node executes source extensions.
 import { readOnlyReason } from "./source-errors.ts"
 test("a Bot that cannot be changed says why",()=>{
   const w = { unavailable: "目前無法使用", history_only: "唯讀歷史", readOnlySource: "這台機器關閉了從 Clawdline Cloud 操作", loading: "正在載入" }
@@ -21,7 +19,6 @@ test("a Bot that cannot be changed says why",()=>{
   assert.equal(readOnlyReason({ ...ok, writable: false }, w), "這台機器關閉了從 Clawdline Cloud 操作")
   assert.equal(readOnlyReason(undefined, w), "正在載入")
 })
-// @ts-expect-error Node executes source extensions.
 import { botFailureText, botTurnOutcome } from "./source-errors.ts"
 test("a failed Bot action says what to do, never only its code",()=>{
   const w = { failRetry: "再按一次", failOffline: "連不上", failGeneric: "失敗了" } as Record<string,string>

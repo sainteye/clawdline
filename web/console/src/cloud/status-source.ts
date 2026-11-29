@@ -1,15 +1,11 @@
 import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment } from "../legacy/js/net/client.js"
 import type { AssistantSkill, Icon, SessionRow, TranscriptEntry } from "@clawdline/contract"
-// @ts-expect-error -- Node's type-stripping runner loads the source in its focused test.
 import { ProjectAssistantShapeValues } from "../../../contract/src/generated.ts"
 import type { ArtifactRef } from "../legacy/images-bridge.js"
-// @ts-expect-error -- Node's type-stripping runner loads the source in its focused test.
 import { menuFingerprint } from "../session/fingerprint.ts"
 import type { MachineSessionProjection, SessionContent, SessionDestination, MachineListPresentation, SessionOlderPage,
   SessionProjectionSource } from "./all-machine-sessions.js"
-// @ts-expect-error -- Node's type-stripping runner loads the source in its focused test.
 import { destinationAvailable, destinationKey } from "./all-machine-sessions.ts"
-// @ts-expect-error -- Node's type-stripping runner loads the source in its focused test.
 import { descriptorChildCloseDeadlines, descriptorParents, record, STATUS_FRESH_MS, statusGapTarget, statusInventoryIDs, statusPassTransition, statusProjection } from "./status-projection.ts"
 import type { CloudClientHandle } from "./copied.js"
 

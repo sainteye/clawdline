@@ -1,9 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import { botIdentity,draftIdentity,sameConversation,sameFence,canRead,canWrite,createViewState,mergeRoster } from "./view-state.ts"
-// @ts-expect-error Node executes source extensions.
 import * as viewStateModule from "./view-state.ts"
 const key={machine_id:"one",bot_id:"same"},project={machine_id:"one",project_id:"p",canonical_id:"repo",kind:"repository" as const}
 const scope={key,project,conversation_id:"c"}

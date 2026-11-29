@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's type-stripping runner loads the source directly.
 import { onMachineChanged, readingThrough } from "./machine-switch.ts"
 
 // Switching the machine this page reads tells whatever keeps something about

@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { sampleWorkflow, sampleWorkflowProposal } from "./charter-fixture.ts"
-// @ts-expect-error Node executes source extensions.
 import { labelWidth, layoutWorkflow, layoutWorkflowDiff, placeWorkflow, readingOrder, workflowDiff, workflowGeometry } from "./workflow-layout.ts"
 
 type Box = { x: number; y: number; width: number; height: number }

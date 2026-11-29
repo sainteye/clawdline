@@ -1,7 +1,6 @@
 // Previous and next in the picture preview: `node --test web/console/src/session/lightbox-steps.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `session/order.test.ts`.
 import { attachLightboxSteps, shareImageFromClick, saveImageFromClick, stepFrom, swipeStep } from "./lightbox-steps.ts"
 
 test("a step goes to the neighbour and stops at either end", () => {

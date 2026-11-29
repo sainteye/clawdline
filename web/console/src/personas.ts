@@ -1,6 +1,4 @@
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { builtinDisplay } from "./builtin-display.ts"
-// @ts-expect-error -- Node loads the source extension in focused behavior tests.
 import { personaDisplayCatalog } from "./cloud/persona-cache.ts"
 import type { Persona, PersonaCatalog } from "@clawdline/contract"
 

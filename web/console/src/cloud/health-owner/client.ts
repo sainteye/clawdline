@@ -10,13 +10,9 @@
  * This path reads Cloud's own routes, not the business relay, so a machine that is offline
  * still has its retained ciphertext listed and readable by a browser that holds the key.
  */
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { SealedError, openSealed, type SealedErrorCode } from "./crypto.ts"
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { signProof } from "./proof.ts"
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { decodeSnapshot, type OwnerSnapshot } from "./snapshot.ts"
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { proofIdentityOf, sealedKeyFor, type OwnerDiagnosticsSource } from "./source.ts"
 
 export const SEALED_LIST_PATH = "/v1/health/sealed"

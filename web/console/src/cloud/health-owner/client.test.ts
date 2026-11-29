@@ -1,11 +1,8 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-// @ts-expect-error -- Node's type-stripping runner loads the source directly.
 import { OwnerDiagnosticsStore, SEALED_LIST_PATH, SEALED_READ_PATH } from "./client.ts"
-// @ts-expect-error -- Node's type-stripping runner loads the source directly.
 import { SealedError, canonicalJSON } from "./crypto.ts"
-// @ts-expect-error -- Node's type-stripping runner loads the source directly.
 import { PROOF_PREFIX } from "./proof.ts"
 
 /*

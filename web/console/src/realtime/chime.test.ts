@@ -1,7 +1,6 @@
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
 
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { borrowAudioSession, playChime, primeChime } from "./chime.ts"
 
 class FakeContext extends EventTarget {

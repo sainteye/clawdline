@@ -1,9 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { DirectChannelLike, DirectPeerLike } from "./terminal-direct.js"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { DirectCarrier, samePublicIPv4 } from "./direct-carrier.ts"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { directHistory, failingSince, recordDirectAttempt, HISTORY_HOURS, HISTORY_MACHINES } from "./direct-history.ts"
 import { bytesBase64 } from "../legacy/js/net/cloud-crypto.js"
 

@@ -6,7 +6,6 @@ import type {
   LaneTick, Latency, LocationCode, Machine, Missing, OpenSpan, Probe, Queue, Ratio, RelayStage, Replacement,
   Saturation, SegmentRow, Services, SourceStatus, Trace, TraceStage,
 } from "./types.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { BASES, CERTAINTIES, FRESHNESS, GAP_REASONS, HEALTH_SCHEMA, INCIDENT_STATES, OUTCOMES, PROBE_RESULTS, QUALITIES, RECOVERY, SCOPES, SEGMENTS, SOURCE_KINDS, SPAN_STATES, STAGES, STAGE_STATES } from "./types.ts"
 
 /** List bounds the page renders. Proposed; the root registers them with the capacity contract. */

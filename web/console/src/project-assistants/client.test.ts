@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import {authorized,errorCode,command,type SourceClient} from "./client.ts"
 test("grant revocation rejects an operation both before execution and after a delayed response",async()=>{
   const source={machineID:"one",authorizationRevision:"grant"} as SourceClient

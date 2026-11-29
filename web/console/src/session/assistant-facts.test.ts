@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { AssistantFactsRequest, knowQueue, type AssistantFactsReading } from "./assistant-facts.ts"
 
 const at = 2000

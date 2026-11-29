@@ -1,10 +1,6 @@
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { localizedLiteralMap } from "../../catalog.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogFormat } from "../../catalog.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogWord } from "../../catalog.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { labelled, listSeparator } from "../../punctuation.ts"
 // What the unify preview shows, computed from the machine's plan and nothing
 // else (docs/project-files.md, Unify). Kept out of JSX so each picture can be

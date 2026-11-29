@@ -1,11 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { RELAY_BUSY_RETRIES, RELAY_BUSY_RETRY_MS, TerminalChannelTransport, freshTerminalConnection, type TerminalCloudClient, type TerminalEnvelope } from "./terminal-transport.ts"
 import { bytesBase64, base64Bytes, envelopeSigningBytes } from "../legacy/js/net/cloud-crypto.js"
-// @ts-expect-error -- the focused runner bundles TypeScript before Node executes it.
 import { TerminalObservation } from "./terminal-observation.ts"
-// @ts-expect-error -- the focused runner bundles TypeScript before Node executes it.
 import { until } from "./until.ts"
 import goReceipt from "./testdata/terminal-receipt-go.json" with { type: "json" }
 import type { DirectChannelLike, DirectPeerFactory, DirectPeerLike } from "./terminal-direct.js"

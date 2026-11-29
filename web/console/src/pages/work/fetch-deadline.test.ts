@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strips source TypeScript in the browser-free test.
 import { fetchWithDeadline } from "./fetch-deadline.ts"
 
 test("a hosted fetch that ignores abort cannot hold the project page forever", async () => {

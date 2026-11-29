@@ -3,7 +3,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 import { maskedWebhookURL } from "./schedule-webhook-url.ts"
 
 const token = "not-a-real-token-only-a-test-B0oJ"

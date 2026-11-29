@@ -1,6 +1,5 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-// @ts-expect-error -- Node executes the TypeScript source.
 import {callWorkEvidence,callProgress,deliveryQuestion} from './copilot-feedback.ts'
 const input={id:'request',call:'call',text:'Send this requirement to the Session.',planned:false,at:1}
 const state={id:'workspace',revision:1,plan_version:0,inputs:[input],tasks:[]}

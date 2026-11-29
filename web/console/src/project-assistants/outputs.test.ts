@@ -2,9 +2,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-// @ts-expect-error -- Node loads the source extension.
 import {INLINE_IMAGE_BYTES,inlineImageType,loadOutput,outputMetadata} from "./outputs.ts"
-// @ts-expect-error -- Node loads the source extension.
 import {errorCode} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}

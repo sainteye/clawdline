@@ -13,7 +13,6 @@
  * Such a key cannot be HKDF input, so `sealedKeyFor` answers `key_handover_required` rather
  * than falling back to anything: there is no second secret path and no automatic re-pairing.
  */
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { SealedError, deriveSealedKey, type SealedOpeningKey } from "./crypto.ts"
 import type { ProofIdentity } from "./proof.js"
 

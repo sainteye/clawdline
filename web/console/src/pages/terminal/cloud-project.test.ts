@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { CloudProjectReader, PROJECT_RETRY_MS, cloudTerminalMachine, decodeCloudPlaceID, projectReadFailure, projectRetryDelay, resolveCloudTerminalProject } from "./cloud-project.ts"
 
 // The copied client's spelling (cloud-client.js `cloudPlaceID`), written out here

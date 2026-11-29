@@ -1,11 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import chinese from "../../public/catalogs/zh-Hant.json" with { type: "json" }
-// @ts-expect-error Node executes source extensions.
 import { activateCatalog, catalogFormat, resetCatalogForTest } from "../catalog.ts"
-// @ts-expect-error Node executes source extensions.
 import { readsCurrentAt } from "./charter-api.ts"
-// @ts-expect-error Node executes source extensions.
 import { assignmentChange, changedPlaybooks, firstSentence, playbookReasonKey, playbookState, unreadByActivity } from "./charter-playbooks.ts"
 
 const reader = (bot_id: string, version: number, extra: Record<string, unknown> = {}) =>

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strips source TypeScript in the browser-free test.
 import { OpsError, createOps, deleteOps, listOps, readOpsSetup, requestOpsResolve, updateOpsEntry } from "./ops-api.ts"
 
 async function answering<T>(status: number, body: unknown, run: () => Promise<T>) {

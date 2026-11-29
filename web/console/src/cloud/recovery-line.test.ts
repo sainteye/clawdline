@@ -1,13 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner loads this source in its suite.
 import { keepConnectedRecovering } from "./recovery-line.ts"
 import type { CloudConnection, CloudSession, CloudUpdate } from "./copied.js"
-// @ts-expect-error -- Node's strip-types runner loads these sources in its suite.
 import { PendingSends } from "../session/pending.ts"
-// @ts-expect-error -- Node's strip-types runner loads this source in its suite.
 import { Sender } from "../session/sender.ts"
-// @ts-expect-error -- Node's strip-types runner loads this source in its suite.
 import { outcomeOf } from "../session/outcome.ts"
 
 function harness() {

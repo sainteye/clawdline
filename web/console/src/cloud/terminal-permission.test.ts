@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- the focused test runner bundles TypeScript before Node executes it.
 import { readTerminalPermissionDevice } from "./terminal-permission.ts"
 
 const api = "https://api.example.test"

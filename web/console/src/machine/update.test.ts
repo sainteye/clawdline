@@ -4,7 +4,6 @@ import type { UpdateStatus } from "@clawdline/contract"
 import {
   canStartUpdateAfterFresh, createUpdateReadStore, updateBannerVersion, UPDATE_READ_EVERY_MS,
   type UpdateRead, type UpdateReadEnvironment,
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 } from "./update-model.ts"
 
 function status(state: UpdateStatus["state"]): UpdateRead {

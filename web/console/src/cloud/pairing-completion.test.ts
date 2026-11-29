@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strips types from this source file in the test.
 import { machinePaired, watchMachinePaired } from "./pairing-completion.ts"
 
 test("a pairing completion names its machine and stops notifying an unmounted composer", () => {

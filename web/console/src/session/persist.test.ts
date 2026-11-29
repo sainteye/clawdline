@@ -3,9 +3,7 @@
 // The `.ts` imports are for node, as in `order.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { PendingSends, turnWords, type PendingSend, type SeenTurn } from "./pending.ts"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { Cards, INTERRUPTED, KEPT_CARDS, KEPT_CHARS, KEPT_MS, type CardStore } from "./persist.ts"
 
 const T0 = 1_789_800_000_000 // ms

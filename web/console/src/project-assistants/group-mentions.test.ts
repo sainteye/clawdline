@@ -1,7 +1,6 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
-// @ts-expect-error -- Node executes source extensions.
 import {draftGroupMentions,shownGroupMentions,sourceGroupMentions} from "./group-mentions.ts"
 
 type Fixture={members:{id:string;name:string}[];cases:{name:string;author?:string;text:string;marks:[string,string][];asked:string[]}[]}

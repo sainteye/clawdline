@@ -1,5 +1,4 @@
 /** A promo link carries a bearer code only in the fragment. Remove it before OAuth starts. */
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { catalogWord, catalogFormat } from "../../catalog.ts"
 import { failureSentence } from "../../legacy/js/core/failure-text.js"
 

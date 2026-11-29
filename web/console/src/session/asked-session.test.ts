@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error Node's strip-types runner imports this source without a build.
 import { askedSession } from "./asked-session.ts"
 
 test("a confirmed new Session opens while the last complete inventory is still old", () => {

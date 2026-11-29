@@ -1,11 +1,8 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { TERMINAL_REFUSAL_WORDS } from "./refusal-table.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { nextWord } from "../../next-strings.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { withCatalog } from "../../catalog-testing.ts"
 
 withCatalog("zh-Hant")

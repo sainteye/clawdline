@@ -1,9 +1,7 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node loads source extensions.
 import {fallbackProgress} from "./fallback-progress.ts"
-// @ts-expect-error -- Node loads source extensions.
 import {turnSummary,validateAttempts} from "./read-views.ts"
 
 const fence:W.ProjectAssistantFence={key:{machine_id:"machine",bot_id:"bot"},project:{machine_id:"machine",project_id:"project",canonical_id:"canonical",kind:"repository"},conversation_id:"chat",binding_id:"binding",generation:1}

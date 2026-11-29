@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { inCatalog } from "../catalog-testing.ts"
-// @ts-expect-error -- a `.ts` path, for Node's type-strip runner.
 import { nextWord } from "../next-strings.ts"
 
 test("an unrecognized session uses a short list label and keeps the explanation in detail", () => {

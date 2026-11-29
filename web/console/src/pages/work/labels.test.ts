@@ -1,13 +1,9 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { workProjectName, workWordIn } from "./words.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { proposalFoldShouldOpen } from "./fold.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { nextWord } from "../../next-strings.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { inCatalog } from "../../catalog-testing.ts"
 
 test("pending proposals open their controls on arrival without defeating a manual close", () => {

@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node runs the TypeScript source test directly.
 import { reading, supportsITermIntegration } from "./defaults.ts"
 // The sentence under the voice language picker:
 //   node --test web/console/src/pages/settings/window/copy.test.ts
@@ -6,9 +5,7 @@ import { afterEach, beforeEach, test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import chinese from "../../../../public/catalogs/zh-Hant.json" with { type: "json" }
-// @ts-expect-error -- Node runs the TypeScript source test directly.
 import { activateCatalog, resetCatalogForTest } from "../../../catalog.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { voiceLanguageSaid } from "./copy.ts"
 
 const said = (v: Partial<Parameters<typeof voiceLanguageSaid>[0]>) =>

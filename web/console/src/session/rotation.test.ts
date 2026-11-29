@@ -1,7 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import type { SessionInfo, SessionRow } from "@clawdline/contract"
-// @ts-expect-error -- Node strip-types runner loads source extensions.
 import { rotationReason } from "./rotation.ts"
 
 const now = 200000

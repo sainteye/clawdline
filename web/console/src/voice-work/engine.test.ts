@@ -1,6 +1,5 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-// @ts-expect-error -- Node executes the TypeScript source.
 import {VoiceWorkRuntime,workRequest,shortResult,type VoiceState,type VoiceTask} from './engine.ts'
 const state=():VoiceState=>({id:'workspace',revision:1,plan_version:0,inputs:[],tasks:[]})
 const task=(id:string):VoiceTask=>({id,text:id,tool:'get_session_summary',args:{session_id:id},sources:['input'],depends_on:[],priority:0,version:1,status:'running',action_key:'action:'+id})
@@ -65,9 +64,7 @@ test('a cancellation observed from another browser aborts the current executor',
  await tick();runtime.switchMachine()
 })
 
-// @ts-expect-error -- Node executes TypeScript source.
 import {WorkObservations} from './observations.ts'
-// @ts-expect-error -- Node executes TypeScript source.
 import {retryableTask} from './engine.ts'
 test('durable progress from another browser preserves every member and is spoken once',()=>{
  const observer=new WorkObservations(state())

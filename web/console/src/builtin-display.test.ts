@@ -3,11 +3,8 @@ import assert from "node:assert/strict"
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { builtinDisplay, builtinTeamDisplay } from "./builtin-display.ts"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { activateCatalog, CATALOG_TAGS, resetCatalogForTest } from "./catalog.ts"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { personaName, personaSummary } from "./personas.ts"
 import source from "./builtin-display-source.json" with { type: "json" }
 import { checkBuiltinDisplay } from "../tools/check-builtin-display.mjs"

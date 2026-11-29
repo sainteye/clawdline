@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { nextSettingsTab, settingsPanes } from "./navigation.ts"
 
 test("local settings expose each machine pane beside browser, work and status", () => {

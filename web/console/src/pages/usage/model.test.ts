@@ -1,8 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node runs source tests with type stripping.
 import { compactValue, dateRange, comparisonComplete, dailyValue, lineSegments, percentageChange, sampleLabel, selectedDay, shortDate, UsageRequestScope } from "./model.ts"
-// @ts-expect-error -- Node runs source tests with type stripping.
 import { readUsageOverview, UsageReadError, type UsageOverview, type UsageOverviewDay } from "./api.ts"
 
 const day: UsageOverviewDay = { date: "2026-10-12", tokens: 1200, dispatches: 2, duration_median_seconds: 90, duration_samples: 3, coverage: "complete" }
@@ -128,9 +126,7 @@ test("sample labels select the locale's singular form without changing CJK wordi
   assert.equal(sampleLabel(1, "ja", "{count} サンプル", "{count} サンプル"), "1 サンプル")
 })
 
-// @ts-expect-error -- Node runs source tests with type stripping.
 import { usageProjectOptions } from "./project-options.ts"
-// @ts-expect-error -- Node runs source tests with type stripping.
 import { sha256Hex } from "../../session/fingerprint.ts"
 
 test("usage project choices come from configured projects rather than Session history", () => {

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { nextMenuState } from "./menu-state.ts"
 test("Remove asks before deleting: its first press only moves the menu to the question", () => {
   assert.equal(nextMenuState("closed", "toggle"), "open")

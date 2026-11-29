@@ -1,5 +1,4 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import {errorCode} from "./client.ts"
 
 export interface ServerObservationState {

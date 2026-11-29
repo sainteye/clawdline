@@ -1,4 +1,3 @@
-// @ts-expect-error Node's strip-types test runner needs the source extension.
 import { filterHash, filtersFromHash } from "./model.ts"
 /** Public documentation needs no Cloud account or paired machine. */
 export function transparencyURL(language: string, hash = ""): string {

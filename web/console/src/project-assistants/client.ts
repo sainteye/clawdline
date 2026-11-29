@@ -2,7 +2,6 @@ import type { BotReadMode, BotReadObservation } from "./read-observation"
 import type {CapabilityGap} from "./source-errors"
 import type { WorkV2Item } from "../pages/work/api"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner loads the generated source extension.
 import {ProjectAssistantAgentValues} from "../../../contract/src/generated.ts"
 
 /** Notification routing selects a chat; the live Bot still supplies browser authority. */

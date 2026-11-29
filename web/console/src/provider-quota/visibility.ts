@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's source tests import the TypeScript module directly.
 import { QUOTA_VISIBLE_KEY, readQuotaVisible, saveQuotaVisible, type QuotaLayout } from "./model.ts"
 const read = () => ({ desktop: readQuotaVisible(undefined, "desktop"), mobile: readQuotaVisible(undefined, "mobile") })
 let current = read()

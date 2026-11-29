@@ -1,11 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { HandoverController, forgetHandovers, heldMasterKeyFor, loadHandover, takeIdentityPairing, saveHandover } from "./handover.ts"
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { sealedKeyFor } from "./source.ts"
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { IdentityPairingError } from "./identity-pair.ts"
 
 // An IndexedDB with one object store, kept in a Map outside every "page", so a second controller

@@ -1,7 +1,6 @@
 // Whether the page is the build being served: `node --test web/console/src/build-freshness.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `session/order.test.ts`.
 import { assetsNamed, isDifferentBuild } from "./build-freshness.ts"
 
 const INDEX = (main: string, tokens: string) => `

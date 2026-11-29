@@ -1,18 +1,12 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { TerminalChannelTransport, type TerminalCloudClient, type TerminalEnvelope } from "./terminal-transport.ts"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { CloudTerminalSession } from "./terminal-session.ts"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { TerminalObservation } from "./terminal-observation.ts"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { settled, until } from "./until.ts"
 import { bytesBase64, base64Bytes, envelopeSigningBytes, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
 import type { DirectChannelLike, DirectPeerLike } from "./terminal-direct.js"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { DirectLink } from "./terminal-direct.ts"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { DirectCarrier, directCarriers, type CarrierOffer, type CarrierClient } from "./direct-carrier.ts"
 import { StatusCloudClient } from "./status-client.js"
 

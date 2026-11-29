@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { DEFAULT_FONT_SCALE, FONT_SCALE_KEY, applyFontScale, parseFontScale, readFontScale, rememberFontScale, stepFontScale } from "./font-scale.ts"
 
 test("the saved text size accepts only values the controls can reach", () => {

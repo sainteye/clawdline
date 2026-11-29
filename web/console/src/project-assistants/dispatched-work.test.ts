@@ -1,13 +1,9 @@
 import type * as W from "@clawdline/contract"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { botRosterActivity, dispatchedCount, rosterMood } from "./working.ts"
-// @ts-expect-error Node executes source extensions.
 import { dispatchedRows, dispatchedCounts, dispatchedMoreLabel, dispatchedReason, dispatchedStrip, DispatchedStripRows } from "./dispatched-work.ts"
-// @ts-expect-error Node executes source extensions.
 import { eventTimeline, mergeTimeline } from "./read-views.ts"
-// @ts-expect-error Node executes source extensions.
 import { words } from "./words.ts"
 
 const w = words("zh-Hant")

@@ -7,9 +7,7 @@ import React from "react"
 import {renderToStaticMarkup} from "react-dom/server"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-// @ts-expect-error -- Node loads source extensions.
 import {loadExchangePage,loadExchangeBot,scopedExchange,exchangeOutcome,exchangeDelivery,exchangeEntries,mergeExchangeEntries} from "./exchanges.ts"
-// @ts-expect-error -- Node loads source extensions.
 import {errorCode,failure} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"requester"},peer={...key,bot_id:"responder"}

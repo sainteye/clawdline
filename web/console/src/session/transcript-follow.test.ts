@@ -1,8 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { appendedReadFrom, followingNow, FOLLOW_FAST_MS, FOLLOW_LATER_MS, FOLLOW_MS, FOLLOW_WINDOW_MS, joinAppended, MERGED_ROWS_LIMIT, SAFETY_MS, BLIND_MS, transcriptPace, olderTranscriptPage, readOlderRecovering, nativeHistoryChanged, readableTranscriptHistory } from "./transcript-follow.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { SharedTranscripts } from "./transcript-share.ts"
 
 import type { TranscriptPage } from "@clawdline/contract"

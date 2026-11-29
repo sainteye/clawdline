@@ -21,9 +21,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { CatalogCloudClient } from "./refusal-client.js"
 import { parseEnvelopeChannel } from "../legacy/js/net/cloud-crypto.js"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { RelayReader, type CloudReadClient } from "./relay-reader.ts"
-// @ts-expect-error -- Node runs this TypeScript source test directly.
 import { RelayWriter, writeRoute } from "./relay-writer.ts"
 
 const MACHINE = "mac-a"
@@ -204,7 +202,6 @@ test("a Cloud action distinguishes refusal before publish from a missing machine
   }
 })
 
-// @ts-expect-error -- Node executes TypeScript directly.
 import { newCloudSession } from "./copied.ts"
 import { CloudViewerSession } from "../legacy/js/net/cloud-boot.js"
 

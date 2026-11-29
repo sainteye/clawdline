@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import { agentName, fallbackChoices, fallbackEdit, fallbackModeSupported, MAX_FALLBACK_AGENTS, moveFallback, previousAgent } from "./fallback-settings.ts"
 
 test("fallback edits preserve off, configured and unfamiliar values until deliberately changed", () => {

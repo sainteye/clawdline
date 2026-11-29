@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { memoryOpener, showAfter, SkeletonDelayMs } from "./loading.ts"
 
 test("a placeholder appears only after the wait has lasted 150ms", t => {

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strips source TypeScript in the browser-free test.
 import { ProjectFileError, applyUnify, readUnifyPlan, saveProjectFile, fileAssistants } from "./project-files-api.ts"
 
 test("an unanswered Cloud save stays uncertain so the editor rereads before confirming it", async () => {

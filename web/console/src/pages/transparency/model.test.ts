@@ -1,7 +1,6 @@
 import { strict as assert } from "node:assert"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
-// @ts-expect-error Node's strip-types test runner needs the source extension.
 import { facets, filterHash, filtersFromHash, matches, toggleFilter } from "./model.ts"
 const cards = JSON.parse(readFileSync(new URL("./catalog.json", import.meta.url), "utf8")).cards
 const empty = () => filtersFromHash("")

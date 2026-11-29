@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node strip-types tests import the fixture source.
 import { performanceFixture } from "./performance-fixture.ts"
 /* Task-owned example answers for the connection-health fixture harness and the
  * module tests. Every id starts with `fixture`, nothing here came from Cloud or

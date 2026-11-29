@@ -1,7 +1,5 @@
 import type { ProjectAssistantBotSummary } from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import { botIdentity } from "./view-state.ts"
-// @ts-expect-error Node executes source extensions.
 import { orderedKeys } from "./roster-state.ts"
 
 export type RosterGroup = { key: string; kind: "pinned" | "project"; machineID: string; projectID: string; items: ProjectAssistantBotSummary[] }

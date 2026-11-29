@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strips the TypeScript source in this test runner.
 import { newestImageTiles } from "./image-read-order.ts"
 
 test("newest image requests go first even if the transcript is drawn oldest first", () => {

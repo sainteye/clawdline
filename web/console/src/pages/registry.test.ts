@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { drawerEntries, pageReady } from "./registry.ts"
 
 // A page may have an address without being somewhere the drawer sends people:

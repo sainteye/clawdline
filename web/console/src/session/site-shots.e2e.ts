@@ -10,7 +10,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { dirname, extname, join, normalize, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { SITE_CALLOUTS, SITE_LANG, SITE_SHOTS, STORY, calloutScript, inventedScreenshotScript, siteSuffix, type Callout } from "./site-shots.ts"
 
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist")

@@ -1,8 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner needs source extensions.
 import { dashboardFetch } from "./dashboard-reader.ts"
-// @ts-expect-error -- Node's strip-types runner needs source extensions.
 import { RelayReader, type CloudReadClient } from "./relay-reader.ts"
 
 test("inspecting another machine reads its usage without repointing the active reader", async () => {

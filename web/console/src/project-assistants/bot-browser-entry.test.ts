@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-// @ts-expect-error Node executes source extensions.
 import { botBrowserSupported, botOwnedBrowserTab, browserToolTrace, botReplyHasBrowser } from "./bot-browser-entry.ts"
 
 const trace=(category="tool_call",text="browser_command",turn_id="browser-turn"):W.ProjectAssistantTrace=>({category,text,turn_id,complete:true})

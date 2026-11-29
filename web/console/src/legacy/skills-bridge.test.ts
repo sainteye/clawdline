@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node source tests use the source extension.
 import { filterSkills, skillQuery, loadSkills, heldSkills } from "./skills-bridge.ts"
-// @ts-expect-error -- Node source tests use the source extension.
 import { commandCatalog, commandInvocation } from "./command-catalog.ts"
 
 test("all matches remain reachable and aliases and Chinese descriptions are searchable", () => {

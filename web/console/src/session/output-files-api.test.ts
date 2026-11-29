@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strip-types runs the source module.
 import { filterOutputs, outputCategory, outputSessionKey, outputChunk, outputListing, readOutput, shareOutputLink, type OutputFile } from "./output-files-api.ts"
 const file: OutputFile = { id: "a".repeat(64), name: "plan.md", path: "reports/plan.md", absolute_path: "/workspace/reports/plan.md", kind: "created", first_at: 1, updated_at: 2, updates: 2, bytes: 5, state: "available", media_type: "text/markdown", source: "native", anchor: 100 }
 const chunk = { id: file.id, name: file.name, media_type: file.media_type, total_bytes: 5, offset: 0, revision: "b".repeat(64), data: btoa("hello") }

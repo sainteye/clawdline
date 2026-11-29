@@ -2,7 +2,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { WorkV2Document } from "./api.js"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { EPIC_GATE_HINT, FEATURE_GATE_HINT, epicGate, epicGateDetailShown, epicGateShown, epicPlanDocuments, featureLike, isEpic, planGateHint, planReviewRequired } from "./epic-gate.ts"
 
 function document(id: string, role: WorkV2Document["role"], created_at: number): WorkV2Document {

@@ -2,7 +2,6 @@
 // `node --test web/console/src/session/voice-polish.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { dictatedFrom, polishWord, swapDictation } from "./voice-polish.ts"
 
 const raw = "好那就先這樣把我等一下再看。"
@@ -48,7 +47,6 @@ test("the last occurrence is swapped, because dictation appends", () => {
 })
 
 test("a dictation sent with the paper plane carries the pictures already in the box", async () => {
-  // @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
   const { dictationPictures } = await import("./voice-polish.ts")
   const urls = ["data:image/png;base64,AAAA", "data:image/jpeg;base64,BBBB"]
   assert.deepEqual(dictationPictures({ here: true, allowed: true, busy: false, urls }), { pictures: urls, hold: false })

@@ -1,6 +1,5 @@
 import type * as W from "@clawdline/contract"
 import type {Words} from "./words"
-// @ts-expect-error Node executes source extensions.
 import {hasExecutingDispatch} from "./working.ts"
 
 /** Mirrors capacity.MaximumBotDispatchedStripRows (bots.dispatched_strip_rows). */

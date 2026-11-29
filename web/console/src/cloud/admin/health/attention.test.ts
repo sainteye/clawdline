@@ -3,10 +3,8 @@
 // Every body below is synthetic.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node.
 import { ATTENTION_REASONS, attentionCount, attentionWatch, parseAttention, readAttention } from "./attention.ts"
 import { readFileSync } from "node:fs"
-// @ts-expect-error -- a `.ts` path, for node.
 import { healthWords } from "./words.ts"
 
 const INC = "hi_" + "a".repeat(32)

@@ -2,11 +2,8 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"
 import { importMasterSecret, importSenderPublicKey, openEnvelope, sealEnvelope } from "../legacy/js/net/cloud-crypto.js"
-// @ts-expect-error Node executes TypeScript directly.
 import { ViewerRekey, VIEWER_REKEY_COOLDOWN_MS } from "./viewer-rekey.ts"
-// @ts-expect-error Node executes TypeScript directly.
 import { sealRekeyAnswer, rekeyKeyID, rekeyCanonical, openRekeyAnswer } from "./rekey-crypto.ts"
-// @ts-expect-error Node executes TypeScript directly.
 import { storedPairing } from "./viewer-rekey-storage.test.ts"
 
 // Recorded AccountDO control shapes; operation identifiers are anonymized.
@@ -244,7 +241,6 @@ test("A's old group key alone provides neither a signing pin nor the ephemeral n
   const impostor=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"])
   const impostorOffer={...JSON.parse(offer),signature:""}
   // A knows ms-1, but a machine verifies the active viewer signing pin, never that key.
-  // @ts-expect-error Node executes TypeScript directly.
   const {signRekeyOffer}=await import("./rekey-crypto.ts")
   const signed=await signRekeyOffer(impostorOffer,impostor.privateKey,s.clock.now)
   await assert.rejects(s.answer(signed))

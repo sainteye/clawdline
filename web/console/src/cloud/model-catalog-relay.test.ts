@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import { ProjectAssistantSourceClient, capturedAssistantRelayFetch, modelCatalogRelayRequest, type AssistantGrant } from "./project-assistants.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { CARRIED } from "./carry-generated.ts"
 
 // The phone failure of 2026-11-25: Bots settings over Cloud chose Codex and its

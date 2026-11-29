@@ -1,7 +1,6 @@
 import { COPILOT_DEVSTACK, COPILOT_FLEET, COPILOT_MACHINES, COPILOT_OPEN, COPILOT_TITLE } from "../overlays/events.js"
 import type { CopilotFleetRow } from "./copilot-tools.js"
-import { OPEN_SNIPPETS } from "../legacy/snippets-bridge.js"
-import type { SnippetsOutcome } from "../session/snippets-request.js"
+import { SNIPPETS_REQUEST_WAITING, leaveSnippetsRequest, type SnippetsOutcome } from "../session/snippets-request.js"
 
 /** What a page answers when the copilot asks it to open a Session. */
 export interface CopilotOpenDetail {
@@ -54,11 +53,11 @@ export function machinesOnThisPage(): Promise<CopilotMachine[]> {
  */
 export async function openSnippetsOnThisPage(sessionID: string, request: { tab: "snippet" | "playbook"; playbook?: string; start?: boolean }, machineID?: string): Promise<SnippetsOutcome | "not_opened" | "timeout"> {
   if (!(await openOnThisPage(sessionID, machineID))) return "not_opened"
-  // The opened Session's detail mounts its sheet listener on the next frames.
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve("timeout"), COPILOT_OPEN_WAIT_MS)
-    document.dispatchEvent(new CustomEvent(OPEN_SNIPPETS, { detail: { ...request, answer: (outcome: SnippetsOutcome) => { clearTimeout(timer); resolve(outcome) } } }))
+    const finish = (outcome: SnippetsOutcome | "timeout") => { clearTimeout(timer); resolve(outcome) }
+    const takeBack = leaveSnippetsRequest(sessionID, { ...request, answer: finish }, () => finish("timeout"))
+    const timer = setTimeout(() => { takeBack(); resolve("timeout") }, COPILOT_OPEN_WAIT_MS)
+    document.dispatchEvent(new CustomEvent(SNIPPETS_REQUEST_WAITING))
   })
 }
 

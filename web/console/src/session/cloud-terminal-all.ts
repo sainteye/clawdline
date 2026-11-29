@@ -1,5 +1,4 @@
 import type { Terminal } from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types test runner loads the source path.
 import { decodeCloudPlaceID, type CloudPlaceRow } from "../pages/terminal/cloud-project.ts"
 
 export interface CloudTerminalMachine { id: string; name: string }

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { WORK_MILESTONES, workMilestones, workMilestonesShown, workMilestoneStates } from "./work-milestones.ts"
 
 test("work phases map to one shared five-stage progress reading", () => {

@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
-// @ts-expect-error -- Node's strip-types runner needs source extensions.
 import { HELP_SECTION_CHARS, HELP_SECTIONS, helpSections, searchHelp } from "./copilot-help.ts"
 
 const guide = new URL("../../../../docs/user/", import.meta.url)

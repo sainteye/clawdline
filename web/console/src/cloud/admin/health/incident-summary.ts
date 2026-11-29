@@ -9,9 +9,7 @@
  * Nothing is imported at run time except stored.ts and words.ts, so node's strip-types tests load it. */
 import type { Bundle, BundleFact } from "./stored.ts"
 import type { HealthSay, HealthWord } from "./words.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { isServiceSource, stageRole } from "./stored.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { HEALTH_WORD_TABLES, healthDuration, healthMs } from "./words.ts"
 
 export type IncidentInput = {

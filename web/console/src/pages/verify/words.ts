@@ -9,7 +9,6 @@
  * Holes are `{name}`, as the catalog's are.
  */
 
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogWord, currentCatalogTag, type CatalogTag } from "../../catalog.ts"
 
 const words = {

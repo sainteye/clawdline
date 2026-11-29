@@ -1,6 +1,5 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import {cleanRoutineTrigger,newRoutineTrigger,routineEventSources,validRoutineTrigger} from "./routine-events.ts"
 
 test("switching trigger kinds drops event fields and calendar fields",()=>{

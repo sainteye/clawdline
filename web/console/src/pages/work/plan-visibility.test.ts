@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- a `.ts` path, for node; see board-order.test.ts.
 import { visibleWorkItems } from "./plan-visibility.ts"
 
 const rows = [

@@ -2,7 +2,6 @@
 // `node --test --experimental-strip-types web/console/src/overlays/close-release.test.ts`
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `session/order.test.ts`.
 import { processRecovery, reconfirmableReading, refusedReasons, releasableItems } from "./close-release.ts"
 
 const mover = { kind: "session", self: true, person_needed: false }

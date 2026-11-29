@@ -1,12 +1,8 @@
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-// @ts-expect-error Node executes source extensions.
 import {botIdentity,canWrite} from "./view-state.ts"
-// @ts-expect-error Node executes source extensions.
 import {orderedKeys, type RosterOrder, type RosterState} from "./roster-state.ts"
-// @ts-expect-error Node executes source extensions.
 import {rosterShownState} from "./working.ts"
-// @ts-expect-error Node executes source extensions.
 import {projectKey,pinnedGroupKey} from "./roster-groups.ts"
 
 /** List projections are optional on older sources; never fetch a history per row. */

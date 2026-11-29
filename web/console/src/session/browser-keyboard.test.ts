@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node source tests use the source extension.
 import { BrowserInputQueue, BROWSER_INPUT_BYTES, BROWSER_INPUT_EDITS, type BrowserEdit } from "./browser-keyboard.ts"
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 const text = (value: string): BrowserEdit => ({ op: "type", args: { text: value } })

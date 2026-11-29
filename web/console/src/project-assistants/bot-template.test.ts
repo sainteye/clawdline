@@ -1,7 +1,6 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import {encodeBotTemplate,readableTemplate} from "./bot-template.ts"
 
 function fixture():W.ProjectAssistantGetResponse {

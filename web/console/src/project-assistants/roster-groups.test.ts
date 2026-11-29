@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { groupByProject } from "./roster-groups.ts"
 const bot = (id: string, machine: string, project: string) => ({ bot: { key: { machine_id: machine, bot_id: id }, project: { project_id: project } } })
 test("Bots gather under their Project, newest Project first, and keep their order inside it", () => {

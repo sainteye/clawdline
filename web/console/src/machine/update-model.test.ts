@@ -22,9 +22,7 @@ import {
   type UpdatePanelInput,
   type UpdateRead,
   type UpdateReadEnvironment,
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 } from "./update-model.ts"
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 import { nextWord } from "../next-strings.ts"
 
 function status(state: UpdateState): UpdateStatus {

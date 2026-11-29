@@ -1,7 +1,6 @@
 // What a failed write may have done: `node --test web/console/src/session/*.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { outcomeOf, sitsUnsubmitted, waitsOnQuestion, writeIsOff } from "./outcome.ts"
 
 // F3: "did not happen" has to be proved; everything else is "not known". The

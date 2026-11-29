@@ -1,9 +1,7 @@
 // The waiting card's markup: `node --test web/console/src/legacy/waiting-bridge.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `session/order.test.ts`.
 import { menuKey, waitingHTML, type WaitingModel } from "./waiting-bridge.ts"
-// @ts-expect-error -- a `.ts` path, for node; see `session/order.test.ts`.
 import { nextWord } from "../next-strings.ts"
 
 const unread: WaitingModel = {

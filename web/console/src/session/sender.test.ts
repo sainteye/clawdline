@@ -1,11 +1,8 @@
 // Sending a card's words, and sending them again: `node --test web/console/src/session/*.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { PendingSends, type SeenTurn } from "./pending.ts"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { postCard, Sender, type Posted } from "./sender.ts"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { outcomeOf } from "./outcome.ts"
 
 const T0 = 1_789_800_000_000

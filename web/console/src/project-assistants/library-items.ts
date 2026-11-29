@@ -1,5 +1,4 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node loads the source extension.
 import {sameConversation} from "./view-state.ts"
 
 export type LibraryItem =

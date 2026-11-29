@@ -5,7 +5,6 @@
 // sub-headings in one language, in order, each followed by a "- " list (the
 // last by one line). Any other shape is not one, and renders as before.
 
-// @ts-expect-error Node's strip-types runner loads source extensions.
 import { sectionParts, type CharterSection } from "./charter-text.ts"
 
 export type AskLanguage = "zh" | "en"

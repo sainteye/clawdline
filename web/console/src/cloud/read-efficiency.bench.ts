@@ -5,9 +5,7 @@ import { spawn } from "node:child_process"
 import { readFile, writeFile, mkdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
-// @ts-expect-error -- Node loads TypeScript source directly.
 import { RelayReader, type CloudIdentity, type CloudReadClient, type CloudRow } from "./relay-reader.ts"
-// @ts-expect-error -- Node loads TypeScript source directly.
 import { RelayWriter, writeRoute } from "./relay-writer.ts"
 import { failureFromMac } from "../legacy/js/net/cloud-failure.js"
 

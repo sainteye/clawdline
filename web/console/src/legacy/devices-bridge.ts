@@ -39,9 +39,7 @@
 // - `start` goes back to the Session list. The original then opens the Start
 //   sheet for the machine; this console has no Start sheet yet.
 import type { NextWord } from "../next-strings.js"
-// @ts-expect-error -- the `.ts` path lets Node's strip-types tests load the same module Vite bundles.
 import { nextWord } from "../next-strings.ts"
-// @ts-expect-error -- the `.ts` path lets Node's strip-types tests load this bridge without built JavaScript.
 import { sessionsFact } from "../cloud/unpaired-rows.ts"
 import { T } from "./js/core/i18n.js"
 import { LOCAL_SESSION_MACHINE } from "./js/session/selection.js"

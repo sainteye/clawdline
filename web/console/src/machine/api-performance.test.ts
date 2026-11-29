@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strip-types tests import source files.
 import { localQuantile, readLocalPerformance } from "./api-performance.ts"
 
 test("owner percentiles use merged counts and keep empty and overflow unavailable",()=>{

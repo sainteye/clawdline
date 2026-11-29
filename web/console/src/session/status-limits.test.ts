@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-// @ts-expect-error -- a `.ts` path, for node's strip-types runner.
 import { statusLimitCells, statusLimitRow, statusCreditCell } from "./status-limits.ts"
 
 const responsiveStyles = readFileSync(new URL("./git-status.css", import.meta.url), "utf8")

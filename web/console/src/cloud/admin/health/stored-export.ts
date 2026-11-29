@@ -5,7 +5,6 @@
 import type { HealthRoute } from "./route.ts"
 import type { StoredEvent, StoredGroup, StoredSource, Envelope } from "./stored.ts"
 import type { PartName, StoredState } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { heldEvents, partBody } from "./cloud.ts"
 
 export const STORED_EVIDENCE_SCHEMA = "clawdline.connection-evidence.stored/1-draft"

@@ -1,7 +1,6 @@
 // The string catalog's later attempts: `node --test web/console/src/strings-retry.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `session/order.test.ts`.
 import { RETRY_DELAYS_MS, retrying } from "./strings-retry.ts"
 
 /** A clock that never waits, and records what it was asked to wait for. */

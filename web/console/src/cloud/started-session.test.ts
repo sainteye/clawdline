@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node runs the source extension.
 import { observeStartedSession } from "./started-session.ts"
 import type { SessionDestination, SessionProjectionSource, MachineSessionProjection } from "./all-machine-sessions.js"
 

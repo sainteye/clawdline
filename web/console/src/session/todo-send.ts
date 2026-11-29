@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node runs todo-send.test.ts against this source file.
 import { catalogWord } from "../catalog.ts"
 /**
  * What the Send button on a direct to-do says, and whether it can be pressed.

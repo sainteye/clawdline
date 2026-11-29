@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner uses the source .ts extension.
 import { LIVE_PAGE_ROWS, POLL_MS, SkillFeed, type FeedClock } from "./skill-feed-core.ts"
 import type { SessionSkillSnapshot, SkillMoment } from "./skill-use.js"
 

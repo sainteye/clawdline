@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's strip-types runner resolves source .ts files.
 import { notificationAddress } from "./navigation.ts"
 
 test("a worker tap navigates only to this console's own Session address", () => {

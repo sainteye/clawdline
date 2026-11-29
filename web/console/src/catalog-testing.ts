@@ -5,7 +5,6 @@
 // with that language selected would.
 import { readFileSync } from "node:fs"
 import { afterEach, beforeEach } from "node:test"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { activateCatalog, resetCatalogForTest, type CatalogTag } from "./catalog.ts"
 
 type Catalog = Record<string, string>

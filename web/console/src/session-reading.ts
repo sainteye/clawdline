@@ -1,10 +1,7 @@
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogFormat } from "./catalog.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogWord } from "./catalog.ts"
 import type { BearingsSource, ScanSource, SessionRow } from "@clawdline/contract"
 import type { ReadState } from "./read-state.js"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { nextWord } from "./next-strings.ts"
 
 function ageWords(seconds: number): string {

@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-// @ts-expect-error -- Node's source runner uses the TypeScript extension.
 import { readPersonaDisplay, clearPersonaDisplayCache, PERSONA_DISPLAY_CACHE_KEY, canonicalPersonaCatalog } from "./persona-cache.ts"
 
 class Storage {

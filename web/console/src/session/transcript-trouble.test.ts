@@ -1,9 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { availableTranscript, TRANSCRIPT_QUIET_FAILURES, TRANSCRIPT_QUIET_MS, transcriptShow, type TranscriptRead } from "./transcript-trouble.ts"
 import type { TranscriptPage } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { Poller, type PollState, type ReadFailureKind } from "../poll.ts"
 
 function read(extra: Partial<TranscriptRead>): TranscriptRead {

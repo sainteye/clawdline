@@ -5,7 +5,6 @@ import assert from "node:assert/strict"
 import {
   campaignPhase, canIssue, checkCampaignDraft, checkCodeLimit, createCampaign, issueCode, listedFromOverview,
   loadCampaigns, loadCodes, pageWindow, parseCampaign, parseCampaignPage, revokeCampaign, revokeCode,
-  // @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts.
 } from "./promo-api.ts"
 
 const API = "https://api.example"

@@ -1,9 +1,6 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node's strip-types runner loads source extensions.
 import { failure } from "./client.ts"
-// @ts-expect-error Node's strip-types runner loads source extensions.
 import { readBotMetadata, readSource, type ReadScope } from "./read-views.ts"
-// @ts-expect-error Node's strip-types runner loads source extensions.
 import { canRead, sameBot } from "./view-state.ts"
 
 /** This renderer-owned format is a settings reference, not an import contract. */

@@ -1,6 +1,5 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import {botMentionQuery,botMentionSegments,decodeBotMentions,encodeBotMentions,insertBotMention} from "./bot-mentions.ts"
 
 test("a picked Bot reads as @Name in the editor and keeps its ID in the saved text",()=>{

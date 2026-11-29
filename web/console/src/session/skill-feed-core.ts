@@ -26,9 +26,7 @@
  */
 import type { SquadReceipt } from "../pages/squad/model.js"
 import type { Visibility } from "../poll.js"
-// @ts-expect-error -- Node loads the source extension in focused behavior tests.
 import { MAX_SQUAD_EVENT_CONVERSATIONS, squadEventIDValid } from "./skill-event-bounds.ts"
-// @ts-expect-error -- Node loads the source extension in focused behavior tests.
 import { SkillLedger, type SkillMoment } from "./skill-use.ts"
 
 export const POLL_MS = 3000

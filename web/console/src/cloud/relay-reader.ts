@@ -23,18 +23,14 @@
 // little of it this file reads, so the rules here run under `node --test`
 // without a page (`relay-reader.test.ts`).
 import type { CarriedWord, CarryTable } from "./carry.js"
-// @ts-expect-error -- Node loads the source extension in focused behavior tests.
 import { readPersonaDisplay } from "./persona-cache.ts"
-// @ts-expect-error -- Node loads the source extension in focused behavior tests.
 import { usageOverviewQuery } from "./carry.ts"
-// @ts-expect-error -- Node loads the source extension in focused behavior tests.
 import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
 import type { Health, SessionRow, SessionsSnapshot, TaskList, TaskRow, TranscriptPage } from "@clawdline/contract"
 import type { StreamHandle, StreamHandlers, StreamTransport } from "@clawdline/core"
 import type { CloudWriteClient, WriteHost, WriteRoute } from "./relay-writer.js"
 import type { MachineListPresentation, MachineSessionProjection, SessionDestination, SessionListPresentation } from "./all-machine-sessions.js"
 import { authenticatedRefusalKey } from "./refusal-client.js"
-// @ts-expect-error -- Node loads the source extension in focused behavior tests.
 import { MAX_SQUAD_EVENT_CONVERSATIONS, MAX_SQUAD_SNAPSHOT_CONVERSATIONS, squadEventIDValid } from "../session/skill-event-bounds.ts"
 import { SESSION_INVENTORY_ID, channelSegment } from "../legacy/js/net/client.js"
 

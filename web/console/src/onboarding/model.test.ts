@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node runs this source test directly.
 import { parseState, readLocal, surveyRequest, toggleTool, validAnswers } from "./model.ts"
 
 test("tools are exclusive only for not-started, and empty or unknown answers cannot be submitted", () => {

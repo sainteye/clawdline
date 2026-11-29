@@ -8,7 +8,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { SessionRow, TaskRow } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see above.
 import { arrangeSessions, compareSessions, groupUnderRoots, movedAt, rankOf, visualBranches, visualDepths, waitingKey } from "./order.ts"
 
 function row(id: string, state: string, label: string, extra: Partial<SessionRow> = {}): SessionRow {

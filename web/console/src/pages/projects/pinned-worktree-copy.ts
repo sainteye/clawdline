@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogWord, catalogWordLanguage } from "../../catalog.ts"
 import type { WorktreeSourceRow } from "../../legacy/projects-bridge.js"
 import sources from "./pinned-worktree-copy.json" with { type: "json" }

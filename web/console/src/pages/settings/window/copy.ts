@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogFormat, currentCatalogTag } from "../../../catalog.ts"
 /**
  * The native settings window's typed words. Original Swift copy and this
@@ -6,7 +5,6 @@ import { catalogFormat, currentCatalogTag } from "../../../catalog.ts"
  * maintained `public/catalogs/<tag>.json` files provide screen text in all
  * supported languages. The guarded Swift web catalog stays unchanged.
  */
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogWord } from "../../../catalog.ts"
 
 const ownWords = {

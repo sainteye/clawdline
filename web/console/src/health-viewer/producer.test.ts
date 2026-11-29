@@ -9,13 +9,9 @@
 // the way of the page.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- node runs the source TypeScript directly.
 import { ViewerHealthProducer, VIEWER_HEALTH_LIMITS } from "./producer.ts"
-// @ts-expect-error -- node runs the source TypeScript directly.
 import { startViewerHealth, stopViewerHealth } from "./install.ts"
-// @ts-expect-error -- node runs the source TypeScript directly.
 import { FakeCloud, parseViewerBody, refused } from "./fake-cloud.ts"
-// @ts-expect-error -- node runs the source TypeScript directly.
 import { VIEWER_ERRORS, VIEWER_STAGES } from "./record.ts"
 import { installViewerHealthObserver, viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
 import { keepConnected } from "../legacy/js/net/cloud-boot.js"

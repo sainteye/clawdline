@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import { watchBotViewing, BOT_VIEWING_REPEAT_MS } from "./bot-viewing.ts"
 
 function fakePage(visible: boolean, focused: boolean) {

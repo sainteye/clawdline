@@ -1,9 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-// @ts-expect-error Node executes TypeScript directly.
 import { CPaceParty } from "./cpace.ts"
-// @ts-expect-error Node executes TypeScript directly.
 import { BROWSER_AD, MACHINE_AD, confirmBody, cpaceInputs, deriveInviteKeys, joinBrowserInvite, openInvite, parseInviteCode, readHandover, sealInvite, InviteError } from "./browser-invite.ts"
 
 // Recorded from Go (internal/domain/cloud/browser_invite_test.go). Agreeing with it byte for

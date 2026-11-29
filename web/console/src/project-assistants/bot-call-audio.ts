@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { CallAudioError, type CallAudioSource, type CallFailure } from "./bot-call.ts"
 
 interface RecognitionResult {

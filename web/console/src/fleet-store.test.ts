@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { acceptSnapshot } from "../../core/src/fleet-accept.ts"
 
 /** What a list holds after each reading arrives, in order (`FleetStore.accept`). */

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { openingFor } from "./opening.ts"
 
 const two = [{ id: "mac", selectable: true }, { id: "linux", selectable: true }]

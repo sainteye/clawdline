@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { sheetRelease, sheetShouldClose, SheetCloseDistance } from "./sheet-swipe.ts"
 
 test("a sheet closes when dragged far enough or flicked, and never when pushed up", () => {

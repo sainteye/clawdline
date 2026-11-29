@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { HOLD_MS, MOVE_PX, HoldGesture } from "./hold-gesture.ts"
 
 /** A clock the test moves by hand, and an icon that records what was asked of it. */

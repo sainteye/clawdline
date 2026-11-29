@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogFormat, catalogWord } from "../../catalog.ts"
 import { T, fill } from "../../legacy/js/core/i18n.js"
 

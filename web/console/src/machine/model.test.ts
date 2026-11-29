@@ -1,9 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { MachineUsage, SessionRow } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { inCatalog } from "../catalog-testing.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { assignSlots, bytes, memorySegments, rows, SLOTS, MORE, sparkPoints, remember, verdict } from "./model.ts"
 
 const GB = 1024 * 1024 * 1024

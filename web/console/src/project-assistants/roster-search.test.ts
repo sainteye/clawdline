@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import {test} from "node:test"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node executes source extensions.
 import {matchesRosterQuery,snapshotRosterQuery} from "./roster-search.ts"
 
 const item={bot:{key:{machine_id:"studio",bot_id:"reader"},name:"Reading helper",project:{project_id:"project"}}} as W.ProjectAssistantBotSummary

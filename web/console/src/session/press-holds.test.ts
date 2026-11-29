@@ -1,7 +1,6 @@
 // A waiting card's press, from the tap until its question has gone: `node --test web/console/src/session/*.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { PressHolds, PRESS_SETTLED_MS } from "./press-holds.ts"
 
 const T0 = 1_789_800_000_000

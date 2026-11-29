@@ -2,11 +2,8 @@
 // `node --test --experimental-strip-types web/console/src/overlays/devstack-offer.test.ts`
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `session/order.test.ts`.
 import { devStackOffer, devStackWords } from "./devstack-offer.ts"
-// @ts-expect-error -- a `.ts` path, for node; see `legacy/devices-bridge.test.ts`.
 import { nextWord } from "../next-strings.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { inCatalog } from "../catalog-testing.ts"
 
 const lang = { documentElement: { lang: "en" } }

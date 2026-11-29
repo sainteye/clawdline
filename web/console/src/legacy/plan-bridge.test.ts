@@ -1,13 +1,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-// @ts-expect-error -- Node runs source tests with type stripping.
 import { activateCatalog, CATALOG_TAGS, resetCatalogForTest } from "../catalog.ts"
-// @ts-expect-error -- Node runs source tests with type stripping.
 import { catalogWord } from "../catalog.ts"
 import { planSimulationWords } from "./js/net/billing.js"
 import { planSimulationRows } from "./js/view/plan.js"
-// @ts-expect-error -- a `.ts` path for Node's test runner.
 import { bindPlan, PLAN_ELEMENT_IDS } from "./plan-bridge.ts"
 
 function page() {

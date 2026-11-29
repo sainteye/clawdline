@@ -2,7 +2,6 @@
 // `node --test --experimental-strip-types src/cloud/project-sync.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { syncSeamFor } from "./project-sync.ts"
 
 test("the seam reads the named machine, not the one on screen, through the client of the moment", async () => {

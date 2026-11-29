@@ -1,6 +1,5 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import {emptyRosterState, getRosterState, saveRosterState, pinRosterBot, moveRosterBot, reorderKeys, rosterStorageKey} from "./roster-state.ts"
 const store=()=>{const values=new Map<string,string>();return {getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value)}}}
 test("pinning and custom order survive reload, separated by authenticated account and machine/Bot identity",()=>{

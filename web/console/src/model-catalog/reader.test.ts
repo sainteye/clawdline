@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import { ModelCatalogReader, MODEL_CATALOG_MAX_POLLS } from "./reader.ts"
 
 type Agent = { agent: string; models: { value: string; name: string }[]; default_name: string; efforts: string[]; source: string; observed_at: string; refreshing: boolean; problem?: string }

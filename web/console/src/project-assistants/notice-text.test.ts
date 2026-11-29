@@ -1,9 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import { compactedNoticeText } from "./notice-text.ts"
-// @ts-expect-error Node executes source extensions.
 import { words } from "./words.ts"
 
 const notice = (text: string, ref?: W.ProjectAssistantNoticeRef, id = "compacted-t1") => ({id, kind: "notice" as const, text, notice: ref})

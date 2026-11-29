@@ -52,7 +52,7 @@ import { WorkIcon } from "../pages/work/WorkIcon.js"
 import { RefusalError } from "@clawdline/core"
 import { createDirectTodoV2 } from "../pages/work/api.js"
 import { playbookSendText, playbookTodoText } from "./playbook-run.js"
-import { snippetsRequestOf, type SnippetsOutcome, type SnippetsRequest } from "./snippets-request.js"
+import { SNIPPETS_REQUEST_WAITING, takeSnippetsRequest, type SnippetsOutcome, type SnippetsRequest } from "./snippets-request.js"
 import { playbookWord as W } from "../playbook-words.js"
 import { readProjectFile } from "../pages/projects/project-files-api.js"
 import { playbookSourceMatches, playbookSourceText, playbookSourceTitle } from "../playbook-source.js"
@@ -150,15 +150,24 @@ export function Snippets({ row, steward = false, machine }: { row: SessionRow | 
   }, [open, row])
 
   useEffect(() => {
-    const ask = (event: Event) => {
-      if (!row) return
+    if (!row) return
+    const show = (asked: SnippetsRequest | null) => {
       openedOn.current = row.id
-      // The voice copilot's ask, if any: a tab, and a Playbook to start.
-      setRequest(snippetsRequestOf(event))
+      setRequest(asked)
       setOpen(true)
     }
+    const ask = () => show(null)
+    const take = () => {
+      const asked = takeSnippetsRequest(row.id)
+      if (asked) show(asked)
+    }
+    take()
     document.addEventListener(OPEN_SNIPPETS, ask)
-    return () => document.removeEventListener(OPEN_SNIPPETS, ask)
+    document.addEventListener(SNIPPETS_REQUEST_WAITING, take)
+    return () => {
+      document.removeEventListener(OPEN_SNIPPETS, ask)
+      document.removeEventListener(SNIPPETS_REQUEST_WAITING, take)
+    }
   }, [row])
 
   return createPortal(

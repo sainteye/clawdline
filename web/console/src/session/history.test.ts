@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { TranscriptEntry, TranscriptPage } from "@clawdline/contract"
-// @ts-expect-error -- Node executes the source test with type stripping.
 import { joinTranscript, pendingHistoryPages } from "./history.ts"
 
 const entry = (text: string): TranscriptEntry => ({ role: "user", text })

@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node runs TypeScript source directly.
 import { shareMetadata, shareText, metadataHTML, metadataFields, SHARE_IMAGE, SHARE_IMAGES } from "./share-metadata.ts"
 import { publicResource, requestLocale, resolveMetadata } from "../../edge/worker.mjs"
 const id="sq_"+"a".repeat(40),path="/community/topics/"+id

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { BotCall, botCallSendID, isBotCallSend, handoffInputRefused, type CallAudioSource, type CallInput, type CallObservation, type CallPorts } from "./bot-call.ts"
 
 const fence: W.ProjectAssistantFence = {

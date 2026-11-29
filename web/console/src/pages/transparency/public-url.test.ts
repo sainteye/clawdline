@@ -1,6 +1,5 @@
 import { strict as assert } from "node:assert"
 import { test } from "node:test"
-// @ts-expect-error Node's strip-types test runner needs the source extension.
 import { transparencyURL } from "./public-url.ts"
 test("public links retain language and supported filters without Cloud session identifiers", () => {
   const url = new URL(transparencyURL("zh-Hant", "#page=transparency&scope=default&agents=codex&session=private&machine=private"))

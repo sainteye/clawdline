@@ -1,4 +1,3 @@
-// @ts-expect-error Node's strip-types tests use source extensions.
 import {playChime} from "../realtime/chime.ts"
 import type * as W from "@clawdline/contract"
 

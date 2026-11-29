@@ -1,5 +1,4 @@
 import type { Decision, WorkV2Item, WorkV2Status } from "./api.js"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { needsPerson } from "./board-card-facts.ts"
 
 type BoardItem = Pick<WorkV2Item, "id" | "kind" | "phase" | "area" | "closed_at" | "owner_session" | "condition" | "user_action" | "decision_id">

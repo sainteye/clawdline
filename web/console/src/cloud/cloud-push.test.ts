@@ -21,7 +21,6 @@ import {
   type CloudPushSeam,
   type PushMachineRow,
   type RecordStore,
-  // @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 } from "./cloud-push.ts"
 
 const API = "https://api.example.test"

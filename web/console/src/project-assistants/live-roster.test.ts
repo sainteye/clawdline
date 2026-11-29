@@ -3,11 +3,8 @@ import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-// @ts-expect-error -- Node executes source extensions.
 import {emptyLiveRoster,applyLiveRoster,liveRosterItems,followLiveRoster,createRosterReconnect,type LiveRosterUpdate} from "./live-roster.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {RosterStreamFailure} from "./roster-stream.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {errorCode} from "./client.ts"
 
 const request={machine_id:"machine"}

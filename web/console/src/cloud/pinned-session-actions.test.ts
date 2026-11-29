@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-// @ts-expect-error -- Node's type-stripping runner loads this source in the focused test.
 import { ACTION_STATUS_FRESH_MS, PinnedSessionActions, receiptPath, receiptStages, watchActionAvailability } from "./pinned-session-actions.ts"
 import type { ActionContext, ActionInput, ActionProjection, PinnedClient } from "./pinned-session-actions.js"
 

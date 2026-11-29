@@ -46,7 +46,6 @@ import * as ts from "typescript"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { scanAudits, selfCheckAudits, type AuditReport } from "./audit.ts"
 
 /** One place where a named refusal is turned into something a person sees. */

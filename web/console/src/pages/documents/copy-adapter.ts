@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogFormat, catalogRefusalDetail, catalogWord, catalogWordLanguage, currentCatalogTag } from "../../catalog.ts"
 import { describeFailure } from "../../legacy/js/core/failure-text.js"
 

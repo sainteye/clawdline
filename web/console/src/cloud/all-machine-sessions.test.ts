@@ -7,11 +7,8 @@ import {
   destinationKey, prependOlderPage, projectionRefreshAt, settleProjection, SessionDetailCache, shownDestinationKeys,
   SessionExecutionRecovery, supersedingDestination,
   type MachineSessionProjection, type ProjectedSession,
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 } from "./all-machine-sessions.ts"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { fleetRowsOf } from "../realtime/copilot-tools.ts"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { groupByProject, projectBatchSize } from "../realtime/copilot-reports.ts"
 
 const row = (machineID: string, sessionID: string, executionGeneration: string): ProjectedSession => ({

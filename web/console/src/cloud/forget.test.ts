@@ -10,7 +10,6 @@
 // rather than out of this build's memory of it.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { ROTATION_LAZY, ROUTING_STOPPED, afterForget, forgetMachine, honestyIsOurs } from "./forget.ts"
 
 const API = "https://api.example.test"

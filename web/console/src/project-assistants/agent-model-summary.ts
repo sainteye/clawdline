@@ -1,6 +1,5 @@
 import type * as W from "@clawdline/contract"
 import type {AgentModels} from "../model-catalog/reader"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import {catalogPicker,type PickerOption,type PickerStatus,type PickerWords} from "../model-catalog/picker.ts"
 
 type Option=W.ProjectAssistantConfigOption

@@ -1,9 +1,7 @@
 // `node --test web/console/src/session/place-routes.test.ts`
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { resumePath, startPath } from "./place-routes.ts"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { writeRoute } from "../cloud/relay-writer.ts"
 
 test("a start names its persona only after an assistant", () => {

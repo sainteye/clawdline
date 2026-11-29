@@ -1,11 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-// @ts-expect-error Node executes source extensions.
 import { ProjectAssistantSourceClient, assistantRelayRequest, type AssistantGrant } from "../cloud/project-assistants.ts"
-// @ts-expect-error Node executes source extensions.
 import { CharterRefusal, charterApiFor, charterProjectKey, charterSummaries, charterWorkflow, personalWorkspaceNames, playbookReaders, proposalKind, workflowProposals, workflowRefusalSubject } from "./charter-api.ts"
-// @ts-expect-error Node executes source extensions.
 import { createCharterFixture, samplePlaybooks, sampleWorkflow, sampleWorkflowProposal } from "./charter-fixture.ts"
 
 // The charter screens' every call, sent through a real captured source, must be

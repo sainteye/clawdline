@@ -1,6 +1,5 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import {followQuietRefresh} from "./quiet-refresh.ts"
 
 const flush=()=>new Promise<void>(r=>setImmediate(r))

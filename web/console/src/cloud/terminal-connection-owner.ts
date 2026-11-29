@@ -1,11 +1,7 @@
-// @ts-expect-error -- Node's strip-types runner loads this owner and its focused test.
 import { TerminalChannelTransport } from "./terminal-transport.ts"
-// @ts-expect-error -- Node's strip-types runner loads this owner and its focused test.
 import { CloudTerminalSession } from "./terminal-session.ts"
 import type { TerminalHost } from "./terminal-host.js"
-// @ts-expect-error -- Node's strip-types runner loads this owner and its focused test.
 import { terminalHost, watchTerminalHost } from "./terminal-host.ts"
-// @ts-expect-error -- Node's strip-types runner loads this owner and its focused test.
 import { TerminalObservation } from "./terminal-observation.ts"
 
 export const TERMINAL_IDLE_MS = 15_000

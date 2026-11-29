@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { compactFailureText, compactRefusalCode, followCompaction } from "./compact-status.ts"
-// @ts-expect-error Node executes source extensions.
 import { words } from "./words.ts"
 
 const zh = words("zh-Hant"), en = words("en")

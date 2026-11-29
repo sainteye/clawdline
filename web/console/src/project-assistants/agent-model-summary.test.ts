@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import { choiceLabel, choiceName, catalogRuntime, hasEffortOption, joinChoice, resolvedDefault, runtimeModelPicker, settingSummary, splitChoice } from "./agent-model-summary.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { paSelectStatus } from "../model-catalog/picker.ts"
 
 // The shapes Claude's ACP adapter 0.106.0 sends without the AIR recommended-value capability.

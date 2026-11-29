@@ -8,15 +8,10 @@ import assert from "node:assert/strict"
 import type { HealthRoute } from "./route.ts"
 import type { AggregatesBody } from "./aggregates.ts"
 import type { FixtureScenario } from "./fixture.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { AGGREGATE_BOUNDS, parseAggregates, stageElapsed, TREND_RANGES, trendLanes, trendWindow, viewerErrors } from "./aggregates.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { StoredContractError } from "./stored.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { HEALTH_UI_LIMITS, loadStored, planFor, readURL } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { healthHref, healthRoute, routeKey } from "./route.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { fixtureAnswer } from "./fixture.ts"
 
 const NOW = Date.parse("2026-10-20T12:34:56.000Z")

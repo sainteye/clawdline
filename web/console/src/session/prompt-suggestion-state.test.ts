@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { PromptSuggestion } from "@clawdline/contract"
-// @ts-expect-error -- Node runs the source test with type stripping.
 import { PromptSuggestionState } from "./prompt-suggestion-state.ts"
 
 const prompt = (id: string, at: number, extra: Partial<PromptSuggestion> = {}): PromptSuggestion => ({

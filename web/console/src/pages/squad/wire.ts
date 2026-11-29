@@ -1,6 +1,4 @@
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { builtinDisplay, builtinTeamDisplay } from "../../builtin-display.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogWord } from "../../catalog.ts"
 import type { Icon } from "@clawdline/contract"
 import type { Effective, SquadPersona, SquadProject, SquadSkill, SquadView } from "./model.js"
