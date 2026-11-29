@@ -102,6 +102,8 @@ jobs:
         run: |
           go vet ./...
           tools/test-go-ci.sh
+          # The transparency receipt lags between releases; a release must carry a reviewed one.
+          CLAWDLINE_RELEASE_TRANSPARENCY=1 go test -count=1 -run '^TestTransparencyReceiptIsCurrent$' ./internal/config
           bash tools/release/dmg.test.sh
           (cd web && npm ci --ignore-scripts && npm run check)
 

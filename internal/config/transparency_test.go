@@ -83,34 +83,40 @@ func transparencyInjectionSources(t *testing.T, root string) []string {
 	return paths
 }
 
-func TestTransparencyMatchesReviewedSourcesAndBothLanguages(t *testing.T) {
+func readTransparency(t *testing.T) (string, transparencyCatalog, map[string]map[string]string) {
+	t.Helper()
 	root := repoRoot(t)
-	read := func(path string) []byte {
-		t.Helper()
-		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
 	var catalog transparencyCatalog
-	if err := json.Unmarshal(read("web/console/src/pages/transparency/catalog.json"), &catalog); err != nil {
+	if err := json.Unmarshal(readRepoFile(t, root, "web/console/src/pages/transparency/catalog.json"), &catalog); err != nil {
 		t.Fatal(err)
 	}
-	if catalog.Schema != 1 || len(catalog.Cards) == 0 || len(catalog.SourceChecks) == 0 {
+	if catalog.Schema != 1 || len(catalog.Cards) == 0 {
 		t.Fatal("transparency inventory is absent or unsupported")
 	}
-	digest := func(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
-	for path, expected := range catalog.SourceChecks {
-		if digest(read(path)) != expected {
-			t.Errorf("%s changed: review the transparency explanation and both languages, then refresh its source receipt", path)
+	words := map[string]map[string]string{}
+	for _, lang := range []string{"en", "zh-Hant"} {
+		var catalogWords map[string]string
+		if err := json.Unmarshal(readRepoFile(t, root, "web/console/public/catalogs/"+lang+".json"), &catalogWords); err != nil {
+			t.Fatal(err)
 		}
+		words[lang] = catalogWords
 	}
-	for _, path := range transparencyInjectionSources(t, root) {
-		if _, ok := catalog.SourceChecks[path]; !ok {
-			t.Errorf("unregistered provider instruction producer: %s", path)
-		}
+	return root, catalog, words
+}
+
+func readRepoFile(t *testing.T, root, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+	if err != nil {
+		t.Fatal(err)
 	}
+	return b
+}
+
+// The structure is checked on every change; whether the explanations still
+// match the code is reviewed once per release (TestTransparencyReceiptIsCurrent).
+func TestTransparencyCardsAreCompleteInBothLanguages(t *testing.T) {
+	root, catalog, words := readTransparency(t)
 	seen := map[string]bool{}
 	for _, card := range catalog.Cards {
 		if seen[card.ID] || card.ID == "" {
@@ -121,18 +127,52 @@ func TestTransparencyMatchesReviewedSourcesAndBothLanguages(t *testing.T) {
 			t.Errorf("%s has no source", card.ID)
 		}
 		for _, source := range card.Sources {
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(source.Path))); err != nil {
+				t.Errorf("%s cites a missing source %s", card.ID, source.Path)
+			}
+		}
+		for lang, catalogWords := range words {
+			for _, field := range []string{"title", "condition", "summary", "how", "effect"} {
+				if strings.TrimSpace(catalogWords["transparency.card."+card.ID+"."+field]) == "" {
+					t.Errorf("%s: %s lacks %s", lang, card.ID, field)
+				}
+			}
+		}
+	}
+}
+
+// The release workflow sets CLAWDLINE_RELEASE_TRANSPARENCY=1. Between
+// releases the receipt is allowed to lag; `node tools/refresh-transparency.mjs
+// --pending` lists what the next release review must read.
+func TestTransparencyReceiptIsCurrent(t *testing.T) {
+	if os.Getenv("CLAWDLINE_RELEASE_TRANSPARENCY") != "1" {
+		t.Skip("the transparency receipt is reviewed at release; set CLAWDLINE_RELEASE_TRANSPARENCY=1")
+	}
+	root, catalog, words := readTransparency(t)
+	if len(catalog.SourceChecks) == 0 {
+		t.Fatal("transparency receipt has no source checks")
+	}
+	digest := func(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
+	for path, expected := range catalog.SourceChecks {
+		if digest(readRepoFile(t, root, path)) != expected {
+			t.Errorf("%s changed: review the transparency explanation and both languages, then refresh its source receipt", path)
+		}
+	}
+	for _, path := range transparencyInjectionSources(t, root) {
+		if _, ok := catalog.SourceChecks[path]; !ok {
+			t.Errorf("unregistered provider instruction producer: %s", path)
+		}
+	}
+	for _, card := range catalog.Cards {
+		for _, source := range card.Sources {
 			if _, ok := catalog.SourceChecks[source.Path]; !ok {
 				t.Errorf("%s has unreviewed source %s", card.ID, source.Path)
 			}
 		}
 	}
 	for _, lang := range []string{"en", "zh-Hant"} {
-		var words map[string]string
-		if err := json.Unmarshal(read("web/console/public/catalogs/"+lang+".json"), &words); err != nil {
-			t.Fatal(err)
-		}
 		reviewed := map[string]string{}
-		for key, value := range words {
+		for key, value := range words[lang] {
 			if strings.HasPrefix(key, "transparency.") || key == "codegraphView.sessionInstructions" {
 				reviewed[key] = value
 			}
@@ -143,13 +183,6 @@ func TestTransparencyMatchesReviewedSourcesAndBothLanguages(t *testing.T) {
 		}
 		if digest(encoded) != catalog.CopyChecks[lang] {
 			t.Errorf("%s transparency copy differs from its review receipt; verify both languages and refresh", lang)
-		}
-		for _, card := range catalog.Cards {
-			for _, field := range []string{"title", "condition", "summary", "how", "effect"} {
-				if strings.TrimSpace(words["transparency.card."+card.ID+"."+field]) == "" {
-					t.Errorf("%s: %s lacks %s", lang, card.ID, field)
-				}
-			}
 		}
 	}
 }

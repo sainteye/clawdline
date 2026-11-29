@@ -60,6 +60,12 @@ each step done. v2.2.0 was cut this way ([acceptance record](records/release-v2.
 1. **Choose the commit and version.** Everything to ship is merged on `main` and passed
    `tools/check.sh`; read the gate's `check:` line in its log, not the exit code of a wrapper
    around it. A new feature is a minor version (`vX.Y.0`), fixes only a patch.
+   **Review the transparency receipt** ([transparency.md](transparency.md)):
+   `node tools/refresh-transparency.mjs --pending` lists the sources and copy changed since the
+   last review. Read each one's history since the previous tag against the cards that cite it in
+   English and Taiwan Traditional Chinese, correct the cards, then run the script without
+   `--pending` and commit. The Release workflow refuses a stale receipt
+   (`CLAWDLINE_RELEASE_TRANSPARENCY=1`).
 2. **Write the release notes** at `docs/release-notes/<version>.md` and push them to `main`. List
    everything since the previous tag, not only your own work:
    `git log --oneline --first-parent <previous-tag>..HEAD`, then check which commits the previous
