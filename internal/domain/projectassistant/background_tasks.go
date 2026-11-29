@@ -33,6 +33,11 @@ type BackgroundTask struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
+// BackgroundBriefTurnID identifies the initial Bot-authored task in its thread.
+func BackgroundBriefTurnID(taskID string) string {
+	return taskID + "-initial"
+}
+
 func ValidateBackgroundBrief(title, brief string) error {
 	if title != strings.TrimSpace(title) || title == "" || strings.ContainsAny(title, "\r\n") || !utf8.ValidString(title) || utf8.RuneCountInString(title) > MaxNameRunes {
 		return &Failure{Code: Invalid, Field: "background_title"}

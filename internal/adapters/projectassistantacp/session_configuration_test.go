@@ -235,6 +235,7 @@ func TestEveryAgentAcknowledgesDirectUserTasksBeforeWork(t *testing.T) {
 				"one short sentence restating what you understood and what you'll do next",
 				"ask one clarifying question first",
 				"quick questions you can answer immediately, Bot-to-Bot turns, routines, or work-review turns",
+				"Continue from a decision-card answer within its scope and skip this acknowledgement unless the user also gives a new task.",
 				"For later messages, lead with the result",
 				"Skip progress narration and repeated messages",
 			} {

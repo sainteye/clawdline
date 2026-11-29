@@ -237,7 +237,7 @@ func newBackgroundWorker(parent aggregate, task pa.BackgroundTask, now time.Time
 	fence := pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID, BindingID: task.ID + "-binding", Generation: 1}
 	binding := pa.ExecutionBinding{Fence: fence, Agent: bot.Agent, LoginProfile: bot.LoginProfile, MemoryRevision: 1, InstructionRevision: bot.Instructions.Revision}
 	turn := pa.Turn{
-		ID: task.ID + "-initial", MessageID: task.ID + "-brief", Fence: fence,
+		ID: pa.BackgroundBriefTurnID(task.ID), MessageID: task.ID + "-brief", Fence: fence,
 		IdempotencyKey: task.ID, Origin: pa.UserOrigin, State: pa.TurnQueued,
 	}
 	if exchange != nil {

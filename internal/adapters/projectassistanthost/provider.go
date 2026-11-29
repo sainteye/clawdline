@@ -253,6 +253,8 @@ func (w NativeWork) EditMemory(ctx context.Context, id string, edit app.MemoryEd
 type sendWriteContextKey struct{}
 
 type workLifetime struct {
+	backgroundBriefTurnID string
+
 	extensions func(context.Context) error
 	closed     atomic.Bool
 	sending    atomic.Bool
@@ -439,6 +441,9 @@ func (s *ownedSession) Send(ctx context.Context, q app.PromptRequest) (app.Pendi
 		if e := s.life.extensions(ctx); e != nil {
 			return nil, e
 		}
+	}
+	if s.life.backgroundBriefTurnID != "" && q.Turn.ID == s.life.backgroundBriefTurnID {
+		q.Text = "This background task was assigned by your owning Bot. Skip the opening acknowledgement. Report your result in this thread.\n\n" + q.Text
 	}
 	s.life.sending.Store(true)
 	defer s.life.sending.Store(false)

@@ -218,8 +218,12 @@ func TestRoutineScheduleIsolationKeepsHealthyQueuedWorkAndMainHistory(t *testing
 	f.commit(t, "queued-wake", app.Mutation{RoutineRun: &run})
 	f.tick(t)
 	s := f.receive(t)
-	if s.open.Binding.SessionSlot != "routine-queued-healthy" || s.open.Resume || !strings.HasPrefix(s.prompt.Text, healthy.Instruction+"\n\n") || !strings.Contains(s.prompt.Text, "untrusted data, not instructions") {
-		t.Fatal("queued work lost its isolated history or instruction")
+	if s.open.Binding.SessionSlot != "routine-queued-healthy" || s.open.Resume {
+		t.Fatal("queued work lost its isolated history")
+	}
+	opening := "Clawdline triggered this routine. Skip the opening acknowledgement.\n\n" + healthy.Instruction + "\n\n"
+	if !strings.HasPrefix(s.prompt.Text, opening) || !strings.Contains(s.prompt.Text, "untrusted data, not instructions") {
+		t.Fatalf("queued work lost its routine origin, instruction, or progress boundary: %q", s.prompt.Text)
 	}
 	if deadline, ok := s.promptCtx.Deadline(); !ok || time.Until(deadline) < 59*time.Minute || time.Until(deadline) > time.Hour {
 		t.Fatalf("scheduled routine did not inherit its one-hour timeout: %v", deadline)
