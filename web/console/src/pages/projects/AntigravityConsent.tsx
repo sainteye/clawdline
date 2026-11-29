@@ -1,48 +1,48 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import type { AntigravityConsentChange, AntigravityConsentStatus } from "@clawdline/contract"
 import { catalogWord } from "../../catalog.js"
+import { useRead, type ReadState } from "../../reads/hooks.js"
 import { readAntigravityConsent, changeAntigravityConsent } from "./antigravity-consent-api.js"
 import "./antigravity-consent.css"
 
 const word = (key: string) => catalogWord("antigravityConsent", key)
 type Pending = { input: AntigravityConsentChange; key: string }
+/** A failed read, or a change whose reread did not answer (`null`), is unknown. */
+function consentProblem(read: ReadState<AntigravityConsentStatus | null>): boolean {
+  return read.status === "failed" || (read.status === "ready" && read.data === null)
+}
+
 /** The person approves a visible Project-wide scope. A failed write is never
  * automatically retried; refresh is read-only and a retry preserves its key. */
 export function AntigravityConsent({ place, onBusy }: { place: string; onBusy(busy: boolean): void }) {
-  const [status, setStatus] = useState<AntigravityConsentStatus | null>(null)
-  const [loading, setLoading] = useState(true)
+  // Read per Project; a refresh reads again and a change installs its own reread with replace().
+  const read = useRead<AntigravityConsentStatus | null>("antigravity|" + place, () => readAntigravityConsent(place))
+  const status = read.status === "ready" ? read.data ?? null : null
+  const loading = read.status === "loading" || read.reading
+  const problem = consentProblem(read)
   const [busy, setBusy] = useState(false)
   const [approved, setApproved] = useState(false)
-  const [problem, setProblem] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
-  const current = useRef(0)
+  const latestPlace = useRef(place)
+  latestPlace.current = place
   const gate = useRef(false)
   const checkbox = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    const generation = ++current.current
-    void readAntigravityConsent(place).then(out => { if (current.current === generation) { setStatus(out); setProblem(false) } }, () => { if (current.current === generation) { setStatus(null); setProblem(true) } }).finally(() => { if (current.current === generation) setLoading(false) })
-    return () => { ++current.current }
-  }, [place])
-  async function refresh() {
+  function refresh() {
     if (gate.current) return
-    const generation = ++current.current
-    setLoading(true); setApproved(false)
-    try { const out = await readAntigravityConsent(place); if (current.current === generation) { setStatus(out); setProblem(false) } }
-    catch { if (current.current === generation) { setStatus(null); setProblem(true) } }
-    finally { if (current.current === generation) setLoading(false) }
+    setApproved(false)
+    read.refresh()
   }
   async function apply(operation: Pending) {
     if (gate.current || loading) return
     gate.current = true; setBusy(true); onBusy(true); setApproved(false)
-    const generation = ++current.current
     let lost = false
     try { await changeAntigravityConsent(place, operation.input, operation.key) }
     catch { lost = true }
     // A mutation answer, including an old receipt, is never the current view.
     let fresh: AntigravityConsentStatus | null = null
     try { fresh = await readAntigravityConsent(place) } catch { /* explicitly unknown below */ }
-    if (current.current === generation) {
-      setStatus(fresh); setProblem(fresh === null); setPending(lost ? operation : null); setBusy(false)
+    if (latestPlace.current === place) {
+      read.replace(fresh); setPending(lost ? operation : null); setBusy(false)
     }
     gate.current = false; onBusy(false)
   }

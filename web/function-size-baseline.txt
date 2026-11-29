@@ -42,12 +42,12 @@ web/console/src/machine/update-model.ts	updatePanel	105	49
 web/console/src/onboarding/Survey.tsx	SurveyCoordinator	171	42
 web/console/src/overlays/action-confirm.ts	ActionConfirm.renderEnd	126	28
 web/console/src/overlays/info.ts	bindInfo	130	31
-web/console/src/pages/Squad.tsx	SquadPageView	745	179
+web/console/src/pages/Squad.tsx	SquadPageView	731	178
 web/console/src/pages/documents.tsx	DocumentsPageView	108	19
 web/console/src/pages/documents/copy-adapter.ts	adaptDocumentsCopy	114	43
 web/console/src/pages/documents/fullscreen.ts	bindDocumentFullscreen	106	17
 web/console/src/pages/ops.tsx	OpsPage	159	34
-web/console/src/pages/ops.tsx	OpsReader	139	24
+web/console/src/pages/ops.tsx	OpsReader	125	24
 web/console/src/pages/playbook.tsx	PlaybookPage	390	114
 web/console/src/pages/project-assistants.tsx	useProjectAssistantsHost	167	34
 web/console/src/pages/projects.tsx	ProjectsPageView	326	64
