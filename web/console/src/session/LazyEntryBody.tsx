@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
+import { useRead } from "../reads/hooks.js"
 import type { TranscriptEntry, TranscriptEntryDetail } from "@clawdline/contract"
 import { RefusalError } from "@clawdline/core"
 import { ActionSpinner } from "../ui/ActionProgress.js"
@@ -21,38 +22,29 @@ export async function readStoredEntry(sessionID: string, reference: string, sign
   return body.entry
 }
 
+/** The body is read while the fold is open, or for good once it has been read. */
+function entryKey(sessionID: string | undefined, asked: boolean): string | null {
+  return sessionID && asked ? "entry" : null
+}
+
 /** The parent keys this component by execution-bound reference, never by preview text. */
 export function LazyEntryBody({ sessionID, detail, open, preview = null, children }: {
   sessionID?: string; detail: TranscriptEntryDetail; open: boolean; preview?: ReactNode
   children: (entry: TranscriptEntry) => ReactNode
 }) {
-  const [entry, setEntry] = useState<TranscriptEntry | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
-  const flight = useRef<AbortController | null>(null)
-  const read = async () => {
-    if (!sessionID || entry || flight.current) return
-    const controller = new AbortController()
-    flight.current = controller; setBusy(true); setError("")
-    try {
-      const answer = await readStoredEntry(sessionID, detail.reference, controller.signal, detail.lineCount > 0)
-      if (!controller.signal.aborted) setEntry(answer)
-    } catch (error) {
-      if (!controller.signal.aborted) setError(failureSentence(error, { sentence: nextWord("toolResultFailed") }))
-    } finally {
-      if (flight.current === controller) { flight.current = null; setBusy(false) }
-    }
-  }
+  // A successfully read body is kept across close and never read again: once
+  // it is in, the key stays asked whether or not the fold is open.
+  const [kept, setKept] = useState(false)
+  const body = useRead(entryKey(sessionID, open || kept), (signal) => readStoredEntry(sessionID!, detail.reference, signal, detail.lineCount > 0))
+  const entry = body.status === "ready" ? body.data ?? null : null
   useEffect(() => {
-    if (open) void read()
-    else { flight.current?.abort(); flight.current = null; setBusy(false) }
-    // The reference is also the React key. Closing retains a successfully read body.
-  }, [open])
-  useEffect(() => () => flight.current?.abort(), [])
+    if (entry && !kept) setKept(true)
+  }, [entry, kept])
   if (!open) return preview
   if (entry) return children(entry)
+  const busy = body.status === "loading" || body.reading
   return <>{preview}
     {busy && <p className="tool-result-loading" role="status"><ActionSpinner />{nextWord("toolResultLoading")}</p>}
-    {error && <p className="tool-result-note" role="alert">{error} <button type="button" onClick={() => void read()}>{nextWord("toolResultRetry")}</button></p>}
+    {!busy && body.status === "failed" && <p className="tool-result-note" role="alert">{failureSentence(body.error, { sentence: nextWord("toolResultFailed") })} <button type="button" onClick={() => void body.refresh()}>{nextWord("toolResultRetry")}</button></p>}
   </>
 }

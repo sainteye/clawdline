@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useRead, type ReadState } from "../reads/hooks.js"
 import type { GitFileDiff, GitSnapshot, SessionRow } from "@clawdline/contract"
 import * as L from "../legacy/bridge.js"
 import { bodyHTML, gitSentence, readGit, readGitDiff } from "../legacy/git-bridge.js"
@@ -20,42 +21,16 @@ import { bodyHTML, gitSentence, readGit, readGitDiff } from "../legacy/git-bridg
 export function GitPanel({ row, open, onClose }: { row: SessionRow | null; open: boolean; onClose: (restore: boolean) => void }) {
   const T = L.strings
   const body = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<Panel>(emptyPanel())
-  // `ticket`: a reading is the current one only while nobody has asked again
-  // and the panel is still open on the same session.
+  // Each press of Refresh is a new reading, which blanks to loading as opening does.
+  const [asked, setAsked] = useState(0)
+  const git = useRead(gitKey(open, row, asked), () => readGit(row!.id).then(snapshotOf))
+  // The file the reader opened belongs to the snapshot it was opened in, so a
+  // refresh, a close or another session leaves it behind.
+  const [diff, setDiff] = useState<DiffPart>(noDiff)
+  const state = panelOf(git, diff, T.webGitFailed)
+  // `ticket`: a diff reading is the current one only while nobody has asked again.
   const ticket = useRef(0)
   const drawn = useRef<string | null>(null)
-
-  const load = (id: string) => {
-    const mine = ++ticket.current
-    setState({ ...emptyPanel(), loading: true })
-    readGit(id).then(
-      (data) => {
-        if (mine !== ticket.current) return
-        setState({ ...emptyPanel(), snapshot: data.git || { branch: "", head: "", ahead: 0, behind: 0, clean: true, files: [] } })
-      },
-      (e: unknown) => {
-        if (mine !== ticket.current) return
-        // Said by its code, never by the machine's English sentence, and never
-        // flattened into one (`gitSentence`): "無法讀取 Git 變更" was every
-        // refusal this panel had, including the one that was this console
-        // refusing its own request.
-        setState({ ...emptyPanel(), error: gitSentence(e, T.webGitFailed) })
-      },
-    )
-  }
-
-  // Opening is what asks. Closing raises the ticket, so a reading still in
-  // flight cannot draw into a panel that has gone.
-  useEffect(() => {
-    if (open && row) load(row.id)
-    else {
-      ticket.current += 1
-      setState(emptyPanel())
-    }
-    // The id is the subject; `load` reads everything else through refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, row?.id])
 
   // `follow`: the reader moved to another session, or left the detail. The
   // panel goes with them, and without taking focus back to a menu they are no
@@ -97,7 +72,7 @@ export function GitPanel({ row, open, onClose }: { row: SessionRow | null; open:
     >
       <div className="panel-view-head">
         <h2 id="git-title">{T.webGitTitle}</h2>
-        <button className="chip" id="git-refresh" type="button" onClick={() => row && load(row.id)}>
+        <button className="chip" id="git-refresh" type="button" onClick={() => { if (row) { ticket.current += 1; setAsked((n) => n + 1) } }}>
           {T.webGitRefresh}
         </button>
         <button className="chip" id="git-close" type="button" onClick={() => onClose(true)}>
@@ -114,19 +89,20 @@ export function GitPanel({ row, open, onClose }: { row: SessionRow | null; open:
           const path = target?.dataset.gitPath
           if (!path || !row) return
           if (state.openPath === path) {
-            setState((at) => ({ ...at, openPath: null, diffLoading: false, diffError: null, diff: null }))
+            setDiff(noDiff)
             return
           }
           const mine = ++ticket.current
-          setState((at) => ({ ...at, openPath: path, diffLoading: true, diffError: null, diff: null }))
+          const of = git.data
+          setDiff({ of, openPath: path, diffLoading: true, diffError: null, diff: null })
           readGitDiff(row.id, path).then(
             (data) => {
               if (mine !== ticket.current) return
-              setState((at) => ({ ...at, diffLoading: false, diff: data.diff }))
+              setDiff((at) => ({ ...at, diffLoading: false, diff: data.diff }))
             },
             (error: unknown) => {
               if (mine !== ticket.current) return
-              setState((at) => ({ ...at, diffLoading: false, diffError: gitSentence(error, T.webGitFailed) }))
+              setDiff((at) => ({ ...at, diffLoading: false, diffError: gitSentence(error, T.webGitFailed) }))
             },
           )
         }}
@@ -145,6 +121,27 @@ interface Panel {
   diff: GitFileDiff | null
 }
 
-function emptyPanel(): Panel {
-  return { loading: false, error: null, snapshot: null, openPath: null, diffLoading: false, diffError: null, diff: null }
+type DiffPart = Pick<Panel, "openPath" | "diffLoading" | "diffError" | "diff"> & { of?: GitSnapshot }
+const noDiff: DiffPart = { openPath: null, diffLoading: false, diffError: null, diff: null }
+
+function snapshotOf(data: { git?: GitSnapshot }): GitSnapshot {
+  return data.git || { branch: "", head: "", ahead: 0, behind: 0, clean: true, files: [] }
+}
+
+/** The snapshot is asked for while the panel is open on a session; each refresh is a new ask. */
+function gitKey(open: boolean, row: SessionRow | null, asked: number): string | null {
+  return open && row ? JSON.stringify([row.id, asked]) : null
+}
+
+/** The panel as the original drew it: the reading, and the diff opened in that same snapshot. */
+function panelOf(git: ReadState<GitSnapshot>, diff: DiffPart, failed: string): Panel {
+  const snapshot = git.status === "ready" ? git.data ?? null : null
+  // Said by its code, never by the machine's English sentence, and never
+  // flattened into one (`gitSentence`): "無法讀取 Git 變更" was every
+  // refusal this panel had, including the one that was this console
+  // refusing its own request.
+  const error = git.status === "failed" ? gitSentence(git.error, failed) : null
+  const opened = snapshot && diff.of === snapshot ? diff : noDiff
+  return { loading: git.status === "loading", error, snapshot, openPath: opened.openPath, diffLoading: opened.diffLoading,
+    diffError: opened.diffError, diff: opened.diff }
 }
