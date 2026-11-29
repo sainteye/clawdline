@@ -18,10 +18,9 @@ type AgentCaller struct {
 	Name      string
 	Assistant string
 	Directory string
-	// Work is the same execution-bound tool set the turn's MCP calls use, so
-	// an effect such as showing a picture lands in the Bot's own chat under
-	// the running turn's fence.
-	Work NativeWork
+	// Outputs is the running turn's own send_file, so a picture lands in the
+	// Bot's chat under that turn's fence exactly as the tool call would.
+	Outputs app.OutputTools
 }
 
 type agentEntry struct {
@@ -62,7 +61,7 @@ func (h *Host) registerAgent(id string, q app.OpenRequest, tools NativeWork, lif
 		agent = q.Bot.Agent
 	}
 	c.entries[id] = agentEntry{life: life, caller: AgentCaller{Key: q.Bot.Key, Name: q.Bot.Name,
-		Assistant: string(agent), Directory: q.Directory, Work: tools}}
+		Assistant: string(agent), Directory: q.Directory, Outputs: tools}}
 }
 
 // AgentCaller resolves a conversation id to the Bot whose agent is running a

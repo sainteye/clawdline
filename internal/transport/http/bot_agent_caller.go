@@ -11,6 +11,9 @@ import (
 // conversation id, read from the Bot host's in-memory registry. It is how a
 // `clawdline` command run by that agent is attributed to the Bot.
 func (s *Server) botAgentCaller(conversationID string) (projectassistanthost.AgentCaller, bool) {
+	if s.botAgents != nil {
+		return s.botAgents(conversationID)
+	}
 	s.projectAssistants.mu.RLock()
 	host := s.projectAssistants.host
 	s.projectAssistants.mu.RUnlock()

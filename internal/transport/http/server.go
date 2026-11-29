@@ -36,6 +36,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/machineusage"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/process"
+	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/projectlinks"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
@@ -70,6 +71,8 @@ type Server struct {
 	// recaps keeps each Session's forked recap (session_recaps.go).
 	recaps            *recapBook
 	projectAssistants projectAssistantServer
+	// botAgents replaces the Bot host's agent registry in tests; nil reads the host.
+	botAgents func(conversationID string) (projectassistanthost.AgentCaller, bool)
 	// The daemon's one model catalog (model_catalog.go). The two func fields
 	// are private fixture seams; production reads the installed agents.
 	modelCatalogOnce    sync.Once

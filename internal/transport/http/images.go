@@ -279,7 +279,7 @@ func (s *Server) sendBotImages(w http.ResponseWriter, r *http.Request, bot proje
 			writeRefusal(w, http.StatusInternalServerError, "encoding_failed", "No idempotency key could be made.")
 			return
 		}
-		shown, err := bot.Work.PublishOutput(r.Context(), "image-send-"+hex.EncodeToString(key), projectassistant.OutputRequest{Path: path})
+		shown, err := bot.Outputs.PublishOutput(r.Context(), "image-send-"+hex.EncodeToString(key), projectassistant.OutputRequest{Path: path})
 		if err != nil {
 			writeRefusal(w, http.StatusConflict, "bot_output_refused",
 				"The Bot's chat did not take "+filepath.Base(path)+": "+err.Error())
