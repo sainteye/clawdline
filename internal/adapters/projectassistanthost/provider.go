@@ -261,8 +261,8 @@ type workLifetime struct {
 	unregister func()
 	stop       func() bool
 	once       sync.Once
-	// sealed is cancelled by invalidate, so a browser command still waiting
-	// for its host is withdrawn when this execution ends.
+	// sealed ends with this provider execution. It revokes the signed work
+	// actor and cancels native operations that listen to it.
 	sealed context.Context
 	seal   context.CancelFunc
 }
@@ -274,6 +274,9 @@ func (l *workLifetime) insideSend(ctx context.Context) bool {
 }
 
 func (l *workLifetime) invalidate() {
+	if l.seal != nil {
+		l.seal()
+	}
 	if l.closed.Swap(true) {
 		return
 	}
@@ -281,11 +284,7 @@ func (l *workLifetime) invalidate() {
 	unregister, stop := l.unregister, l.stop
 	l.unregister = nil
 	l.stop = nil
-	seal := l.seal
 	l.mu.Unlock()
-	if seal != nil {
-		seal()
-	}
 	if stop != nil {
 		stop()
 	}

@@ -1,6 +1,8 @@
 package projectassistant
 
 import (
+	"context"
+	"crypto/rand"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +30,65 @@ type AssistantExecutionActor struct {
 	Operations   []ActorOperation
 	ExpiresAt    time.Time
 	Revoked      bool
+
+	turn *assistantActorTurn
+}
+
+type assistantActorTurn struct {
+	id       string
+	instance string
+	lifetime context.Context
+}
+
+// NewTurnExecutionActor prepares an unsigned actor for one native execution.
+// Its lifetime and instance are private and cannot be replaced on a signed copy.
+func NewTurnExecutionActor(fence Fence, operations []ActorOperation, id string, lifetime context.Context) AssistantExecutionActor {
+	return AssistantExecutionActor{
+		Fence: fence, Operations: slices.Clone(operations),
+		turn: &assistantActorTurn{id: id, instance: rand.Text(), lifetime: lifetime},
+	}
+}
+
+// TurnBinding identifies the durable turn and this particular native execution
+// in the signature, even if another execution opens for the same turn.
+func (a AssistantExecutionActor) TurnBinding() (id, instance string) {
+	if a.turn == nil {
+		return "", ""
+	}
+	return a.turn.id, a.turn.instance
+}
+
+// WorkContext keeps broker IO under the signed execution's cancellation tree
+// while carrying the calling request's deadline, cancellation and metadata.
+func (a AssistantExecutionActor) WorkContext(request context.Context) (context.Context, context.CancelFunc) {
+	if a.turn == nil {
+		return request, func() {}
+	}
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if deadline, ok := request.Deadline(); ok {
+		ctx, cancel = context.WithDeadline(a.turn.lifetime, deadline)
+	} else {
+		ctx, cancel = context.WithCancel(a.turn.lifetime)
+	}
+	stop := context.AfterFunc(request, cancel)
+	if request.Err() != nil {
+		cancel()
+	}
+	return turnWorkContext{Context: ctx, request: request}, func() { stop(); cancel() }
+}
+
+type turnWorkContext struct {
+	context.Context
+	request context.Context
+}
+
+func (c turnWorkContext) Value(key any) any {
+	// Preserve the cancellation parent's identity for derived contexts.
+	if value := c.Context.Value(key); value != nil {
+		return value
+	}
+	return c.request.Value(key)
 }
 
 func CheckActor(actor AssistantExecutionActor, current Fence, operation ActorOperation, now time.Time) error {
@@ -37,7 +98,14 @@ func CheckActor(actor AssistantExecutionActor, current Fence, operation ActorOpe
 	if actor.Revoked {
 		return fail(Revoked, "capability")
 	}
-	if !now.Before(actor.ExpiresAt) {
+	if actor.turn != nil {
+		if actor.turn.id == "" || actor.turn.lifetime == nil || actor.turn.lifetime.Done() == nil {
+			return fail(ScopeDenied, "capability")
+		}
+		if actor.turn.lifetime.Err() != nil {
+			return fail(Revoked, "native_work_lifetime")
+		}
+	} else if !now.Before(actor.ExpiresAt) {
 		return fail(Expired, "capability")
 	}
 	if err := CheckFence(actor.Fence, current); err != nil {

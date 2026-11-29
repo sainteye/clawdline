@@ -14527,7 +14527,7 @@
   "capacityRow.bots.mcp_write_ms.full": "An unfinished reply is not retried automatically.",
   "capacityRow.bots.mcp_write_ms.what": "Write budget for owned HTTP tool replies and native cleanup attempts.",
   "capacityRow.bots.turn_control_window_ms.full": "Maintenance finishes or reports an unknown result. Normal chat can keep running.",
-  "capacityRow.bots.turn_control_window_ms.what": "Default budget for Bot maintenance and signed Board work authority.",
+  "capacityRow.bots.turn_control_window_ms.what": "Default time limit for Bot maintenance.",
   "capacityRow.bots.user_message_bytes.full": "Send the text in parts or attach it as a file. The message has not been sent.",
   "capacityRow.bots.user_message_bytes.what": "Maximum text in one user message within the read transport budget.",
   "projectAssistants.backgroundConcurrency": "Background threads at once",

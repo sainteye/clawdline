@@ -84,10 +84,9 @@ type AssistantAuthorityOptions struct {
 	ResolveProject func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error)
 }
 
-// AssistantAuthority signs private, process-local capabilities. It holds no
-// actor cache, queue or second expiry policy. The host supplies an explicit
-// expiry from its registered turn deadline. Restart invalidates credentials;
-// accepted tasks remain durable and can be read using a newly issued actor.
+// AssistantAuthority signs private, process-local capabilities. Native actors
+// end with their execution; historical readers have an explicit expiry.
+// Restart invalidates credentials; accepted work remains durable.
 type AssistantAuthority struct {
 	o   AssistantAuthorityOptions
 	key [32]byte
@@ -111,15 +110,24 @@ func NewAssistantAuthority(o AssistantAuthorityOptions) (*AssistantAuthority, er
 // Issue is a host-only API. Never expose it as an operation accepting client
 // identities. CapabilityID is a credential, not the public ownership reference.
 func (a *AssistantAuthority) Issue(ctx context.Context, fence pa.Fence, operations []pa.ActorOperation, expires time.Time) (pa.AssistantExecutionActor, error) {
+	return a.issue(ctx, pa.AssistantExecutionActor{Fence: fence, Operations: slices.Clone(operations), ExpiresAt: expires})
+}
+
+// IssueForTurn signs the active turn and a particular provider execution.
+func (a *AssistantAuthority) IssueForTurn(ctx context.Context, fence pa.Fence, operations []pa.ActorOperation, turnID string, lifetime context.Context) (pa.AssistantExecutionActor, error) {
+	return a.issue(ctx, pa.NewTurnExecutionActor(fence, operations, turnID, lifetime))
+}
+
+func (a *AssistantAuthority) issue(ctx context.Context, actor pa.AssistantExecutionActor) (pa.AssistantExecutionActor, error) {
 	if a == nil || a.o.Current == nil || a.o.Clock == nil {
 		return pa.AssistantExecutionActor{}, assistantFailure(pa.ScopeDenied, "assistant_authority")
 	}
-	actor := pa.AssistantExecutionActor{Fence: fence, Operations: slices.Clone(operations), ExpiresAt: expires, CapabilityID: "issuing"}
-	if len(operations) == 0 {
+	actor.CapabilityID = "issuing"
+	if len(actor.Operations) == 0 {
 		return pa.AssistantExecutionActor{}, assistantFailure(pa.ScopeDenied, "actor_operation")
 	}
 	var current AssistantCurrent
-	for _, op := range operations {
+	for _, op := range actor.Operations {
 		var err error
 		if current, err = a.checkCurrent(ctx, actor, op); err != nil {
 			return pa.AssistantExecutionActor{}, err
@@ -131,13 +139,17 @@ func (a *AssistantAuthority) Issue(ctx context.Context, fence pa.Fence, operatio
 
 func (a *AssistantAuthority) signature(actor pa.AssistantExecutionActor, turnID string) string {
 	actor.CapabilityID = ""
-	if !slices.Contains(actor.Operations, pa.DispatchWork) {
+	boundTurn, instance := actor.TurnBinding()
+	if boundTurn != "" {
+		turnID = boundTurn
+	} else if !slices.Contains(actor.Operations, pa.DispatchWork) {
 		turnID = ""
 	}
 	body, _ := json.Marshal(struct {
-		Actor  pa.AssistantExecutionActor
-		TurnID string
-	}{actor, turnID})
+		Actor    pa.AssistantExecutionActor
+		TurnID   string
+		Instance string
+	}{actor, turnID, instance})
 	m := hmac.New(sha256.New, a.key[:])
 	_, _ = m.Write(body)
 	return hex.EncodeToString(m.Sum(nil))
@@ -168,7 +180,13 @@ func (a *AssistantAuthority) checkCurrent(ctx context.Context, actor pa.Assistan
 	// Execution revocation does not revoke an independently issued historical
 	// reader. A mixed dispatch/read credential retains execution checks and
 	// cannot silently downgrade itself after revocation or feature disable.
-	return c, checkCurrentState(c, op == pa.DispatchWork || slices.Contains(actor.Operations, pa.DispatchWork))
+	if err := checkCurrentState(c, op == pa.DispatchWork || slices.Contains(actor.Operations, pa.DispatchWork)); err != nil {
+		return c, err
+	}
+	if turnID, _ := actor.TurnBinding(); turnID != "" && turnID != c.ActiveTurnID {
+		return c, assistantFailure(pa.StaleVersion, "active_turn")
+	}
+	return c, nil
 }
 
 // currentWriter is the source's current view of a Bot that starts work now,
@@ -278,6 +296,15 @@ func AssistantRequestHash(q pa.WorkRequest) string {
 	return hex.EncodeToString(digest[:])
 }
 
+// recheckAssistantTurn verifies live ownership at the durable write boundary.
+func (b *Broker) recheckAssistantTurn(ctx context.Context, actor pa.AssistantExecutionActor) error {
+	if id, _ := actor.TurnBinding(); id == "" {
+		return nil
+	}
+	_, err := b.AssistantAuthority.verify(ctx, actor, pa.DispatchWork)
+	return err
+}
+
 func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (AssistantCurrent, error) {
 	c, err := b.AssistantAuthority.verify(ctx, q.Actor, pa.DispatchWork)
 	if err != nil {
@@ -377,7 +404,7 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 			}
 		}
 	}
-	return c, nil
+	return c, b.recheckAssistantTurn(ctx, q.Actor)
 }
 
 // assistantPersona hands a Bot's persona to the same admitPersona every other
@@ -419,6 +446,8 @@ func (b *Broker) DispatchAssistant(ctx context.Context, q pa.WorkRequest) (Dispa
 	if err != nil {
 		return Dispatched{}, err
 	}
+	ctx, done := q.Actor.WorkContext(ctx)
+	defer done()
 	if b.AssistantWorkChanged == nil || q.ContinueOnCompletion && b.AssistantWorkCompleted == nil {
 		return Dispatched{}, assistantFailure(pa.Disabled, "work_result_sink")
 	}
@@ -469,6 +498,8 @@ func (b *Broker) DispatchAssistantRoot(ctx context.Context, q pa.WorkRequest) (R
 	if err != nil {
 		return RootAssignment{}, false, err
 	}
+	ctx, done := q.Actor.WorkContext(ctx)
+	defer done()
 	// A Root reports to the person, not to a review turn, and a thread
 	// worker answering another Bot does not hand off whole ownership.
 	if q.ContinueOnCompletion || q.OwnerTurnID != "" || q.OwnerFence != (pa.Fence{}) {
@@ -481,7 +512,7 @@ func (b *Broker) DispatchAssistantRoot(ctx context.Context, q pa.WorkRequest) (R
 		owner.BotAppearance = c.BotAppearance
 	}
 	req := RootAssignmentRequest{RequestID: AssistantTaskID(q.Command), Assistant: c.Assistant, Model: c.Resolved.Model,
-		ProjectDir: c.Project.Directory, Label: title, Persona: q.Persona, Assignment: assistantRootAssignment(q, title, c.BotName), BotOwner: owner}
+		ProjectDir: c.Project.Directory, Label: title, Persona: q.Persona, Assignment: assistantRootAssignment(q, title, c.BotName), BotOwner: owner, assistantActor: &q.Actor}
 	a, replayed, err := b.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil {
 		var r Refusal

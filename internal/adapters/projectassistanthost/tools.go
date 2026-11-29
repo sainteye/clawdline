@@ -112,20 +112,17 @@ func (h *Host) openToolScope(openCtx context.Context, q app.OpenRequest) (*toolS
 	// Signing occurs only from this actual provider Open. Every turn reads,
 	// messages and closes the work its Bot dispatched; whether it may start
 	// new work is the dispatch admission's decision, not the credential's.
-	expires := deadline
-	if !bounded {
-		// An open prompt does not extend a signed Board capability.
-		expires = h.o.Clock().Add(h.o.Limits.ControlWindow())
-	}
+	life := &workLifetime{}
+	life.sealed, life.seal = context.WithCancel(openCtx)
 	// A turn the authority will not sign for (no active work policy, a turn
 	// it does not consider current) still runs as chat: the work tools then
 	// carry no capability and the broker refuses them, which is logged.
-	actor, err := a.Issue(openCtx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, expires)
+	actor, err := a.IssueForTurn(openCtx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, turnID, life.sealed)
 	if err != nil {
 		log.Printf("project assistant: turn %s runs without a work capability: %v", turnID, err)
 		actor = pa.AssistantExecutionActor{}
 	}
-	scope := &toolScope{h: h, openCtx: openCtx, q: q, deadline: deadline, bounded: bounded, taskOwner: taskOwner, c: c, turnID: turnID, turn: turn, r: r, b: b, actor: actor}
+	scope := &toolScope{h: h, openCtx: openCtx, q: q, deadline: deadline, bounded: bounded, taskOwner: taskOwner, c: c, turnID: turnID, turn: turn, r: r, b: b, actor: actor, life: life}
 	if turn.Origin == pa.BotRequestOrigin {
 		x, err := h.store.Exchange(openCtx, q.Bot.Key, turn.ExchangeID)
 		scope.peerSave = err == nil && x.AllowsRoutineCreation(q.Binding.Fence, turnID)
@@ -133,20 +130,17 @@ func (h *Host) openToolScope(openCtx context.Context, q app.OpenRequest) (*toolS
 	return scope, nil
 }
 
-// watchLifetime creates the lifetime that seals the tools, and the bound
-// and journal checks every tool call goes through.
+// watchLifetime connects execution cancellation to the checks each tool call uses.
 func (s *toolScope) watchLifetime() {
 	h, openCtx, q, deadline, bounded, turnID, r := s.h, s.openCtx, s.q, s.deadline, s.bounded, s.turnID, s.r
-	life := &workLifetime{}
-	s.life = life
-	life.sealed, life.seal = context.WithCancel(context.Background())
+	life := s.life
 	life.watching(context.AfterFunc(openCtx, life.invalidate))
 	bound := func(ctx context.Context) (context.Context, context.CancelFunc, error) {
 		life.used.Store(true)
 		if life.insideSend(ctx) {
 			return nil, nil, failure(pa.ExecutionEffectUnknown, "native_tool_during_send")
 		}
-		if life.closed.Load() || openCtx.Err() != nil {
+		if life.sealed.Err() != nil {
 			return nil, nil, failure(pa.Revoked, "native_work_lifetime")
 		}
 		var cancel context.CancelFunc
@@ -155,7 +149,7 @@ func (s *toolScope) watchLifetime() {
 		} else {
 			ctx, cancel = context.WithCancel(ctx)
 		}
-		stop := context.AfterFunc(openCtx, cancel)
+		stop := context.AfterFunc(life.sealed, cancel)
 		finish := func() { stop(); cancel() }
 		current, e := h.current(ctx, q.Bot.Key)
 		if e == nil && (!current.Feature.Enabled || current.BindingRevoked) {
@@ -167,7 +161,7 @@ func (s *toolScope) watchLifetime() {
 		if e == nil && (current.Fence != q.Binding.Fence || current.ActiveTurnID != turnID) {
 			e = failure(pa.StaleGeneration, "native_work_turn")
 		}
-		if e == nil && (life.closed.Load() || openCtx.Err() != nil || ctx.Err() != nil) {
+		if e == nil && (life.sealed.Err() != nil || ctx.Err() != nil) {
 			e = failure(pa.Revoked, "native_work_lifetime")
 		}
 		if e != nil {
@@ -182,7 +176,7 @@ func (s *toolScope) watchLifetime() {
 	invocation := &s.invocation
 	journal := func(ctx context.Context, tool string) error {
 		id := "host-" + q.Binding.Fence.BindingID + "-" + tool + "-" + strconv.FormatUint(invocation.Add(1), 10)
-		if life.closed.Load() || life.insideSend(ctx) || ctx.Err() != nil {
+		if life.sealed.Err() != nil || life.insideSend(ctx) || ctx.Err() != nil {
 			return failure(pa.Revoked, "native_work_journal_lifetime")
 		}
 		if tool == "teamAvailable" {
@@ -196,7 +190,7 @@ func (s *toolScope) watchLifetime() {
 
 // bindLeadTools gives a direct turn of the lead Bot the tools that manage other Bots.
 func (s *toolScope) bindLeadTools(tools *NativeWork) {
-	h, q, turn, turnID, r, taskOwner, life, bound, journal := s.h, s.q, s.turn, s.turnID, s.r, s.taskOwner, s.life, s.bound, s.journal
+	h, q, turn, turnID, r, taskOwner, bound, journal := s.h, s.q, s.turn, s.turnID, s.r, s.taskOwner, s.bound, s.journal
 	if h.o.ManageBots != nil && taskOwner.BotID == "" && pa.DirectUserTurn(turn) {
 		authorize := func(ctx context.Context, key pa.BotKey, write bool) (app.Authority, error) {
 			if key.MachineID != q.Bot.Key.MachineID {
@@ -227,8 +221,7 @@ func (s *toolScope) bindLeadTools(tools *NativeWork) {
 			if err != nil {
 				return nil, err
 			}
-			stop := context.AfterFunc(life.sealed, done)
-			defer func() { stop(); done() }()
+			defer done()
 			if _, err := authorize(ctx, q.Bot.Key, request.Method != "GET"); err != nil {
 				return nil, err
 			}
@@ -246,14 +239,13 @@ func (s *toolScope) bindLeadTools(tools *NativeWork) {
 
 // bindSourceApproval asks the person to approve a source action.
 func (s *toolScope) bindSourceApproval(tools *NativeWork) {
-	q, turnID, r, life, bound, journal := s.q, s.turnID, s.r, s.life, s.bound, s.journal
+	q, turnID, r, bound, journal := s.q, s.turnID, s.r, s.bound, s.journal
 	tools.approveSource = func(ctx context.Context, action pa.PermissionAction, options []pa.PermissionOption) (pa.PermissionOption, error) {
 		ctx, done, err := bound(ctx)
 		if err != nil {
 			return pa.PermissionOption{}, err
 		}
-		stop := context.AfterFunc(life.sealed, done)
-		defer func() { stop(); done() }()
+		defer done()
 		if err := journal(ctx, "source-approval"); err != nil {
 			return pa.PermissionOption{}, err
 		}
@@ -718,7 +710,7 @@ func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 
 // bindBrowserTools binds the browser tools, scoped to the binding that owns the tabs.
 func (s *toolScope) bindBrowserTools(tools *NativeWork) {
-	h, q, turn, life, bound, journal := s.h, s.q, s.turn, s.life, s.bound, s.journal
+	h, q, turn, bound, journal := s.h, s.q, s.turn, s.bound, s.journal
 	owner := BrowserOwner(q.Binding.Fence, q.Binding.ForgottenThrough)
 	browser := h.o.Browser
 	browserBound := func(ctx context.Context) (context.Context, context.CancelFunc, error) {
@@ -728,12 +720,7 @@ func (s *toolScope) bindBrowserTools(tools *NativeWork) {
 		if e := browserScope(q.Binding, turn); e != nil {
 			return nil, nil, e
 		}
-		ctx, done, e := bound(ctx)
-		if e != nil {
-			return nil, nil, e
-		}
-		stop := context.AfterFunc(life.sealed, done)
-		return ctx, func() { stop(); done() }, nil
+		return bound(ctx)
 	}
 	tools.browserStatus = func(ctx context.Context) (app.BrowserStatus, error) {
 		ctx, cancel, e := browserBound(ctx)

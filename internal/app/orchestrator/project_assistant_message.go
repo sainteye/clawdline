@@ -30,6 +30,8 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	if err != nil {
 		return Relayed{}, err
 	}
+	ctx, done := actor.WorkContext(ctx)
+	defer done()
 	if !IsTaskID(taskID) {
 		return Relayed{}, assistantFailure(pa.Invalid, "task_id")
 	}
@@ -140,8 +142,11 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		}
 		body = b.assistantRoundInstruction(r, round) + "\n\n" + body
 	}
-	answer, done, err := b.typeMessage(ctx, receipt, key, source, source.ID, target.ID, body, review)
-	recorded = done
+	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
+		return Relayed{}, err
+	}
+	answer, durable, err := b.typeMessage(ctx, receipt, key, source, source.ID, target.ID, body, review)
+	recorded = durable
 	return answer, err
 }
 

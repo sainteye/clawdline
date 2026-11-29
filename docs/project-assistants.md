@@ -211,10 +211,12 @@ enforced. Do not alter global settings, credentials or Project instruction files
 
 `AssistantExecutionActor` is a host-issued, server-resolved capability bound to
 source, canonical Project, Bot, Conversation, binding/generation, operation
-allowlist, expiration and revocation. It has no terminal/run/master credential.
-PA-05 authenticates the opaque capability and consults current revocation for
-every call; constructing the Go struct or sending its fields is not proof of
-authenticity. Capabilities are kept out of list responses and model arguments.
+allowlist and revocation. A native work capability lasts only for the active
+turn and the specific provider execution that received it. Closing or
+cancelling that execution revokes it. An independently issued historical
+reader still has a fixed expiry. The broker authenticates the capability and
+checks current authority for every call. Capabilities are kept out of list
+responses and model arguments and grant no terminal, run or master credential.
 
 The only operations are dispatch_work, read_work, propose_work and
 publish_message. Even an issuer-provided operation list cannot add human Board

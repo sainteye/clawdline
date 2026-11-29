@@ -778,6 +778,8 @@ type RootAssignmentRequest struct {
 	// parentage: the Root is still nobody's child. Omitted when empty, so
 	// the digest of every other request is unchanged.
 	BotOwner *RootBotOwner `json:"bot_owner,omitempty"`
+
+	assistantActor *pa.AssistantExecutionActor
 }
 
 // RootBotOwner records which Bot, turn and request opened a Root, so the
@@ -1051,6 +1053,12 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 		BriefPath: filepath.Join(dir, "ASSIGNMENT.md"), Persona: req.Persona, BriefLanguage: b.DisplayLanguage(),
 		BotOwner: req.BotOwner,
 	}
+	if req.assistantActor != nil {
+		if err := b.recheckAssistantTurn(ctx, *req.assistantActor); err != nil {
+			b.refundDispatch()
+			return RootAssignment{}, false, err
+		}
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "artifacts"), 0o700); err != nil {
 		b.refundDispatch()
 		return RootAssignment{}, false, refuseRaw(http.StatusServiceUnavailable, "persistence_failed", err.Error())
@@ -1070,6 +1078,12 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 	if err := writeFileSync(a.BriefPath, []byte(brief)); err != nil {
 		b.refundDispatch()
 		return RootAssignment{}, false, refuseRaw(http.StatusServiceUnavailable, "persistence_failed", err.Error())
+	}
+	if req.assistantActor != nil {
+		if err := b.recheckAssistantTurn(ctx, *req.assistantActor); err != nil {
+			b.refundDispatch()
+			return RootAssignment{}, false, err
+		}
 	}
 	if err := b.createOpened(ctx, store.TableRootAssignments, id, a.State, a, "root_assignment.accepted", now); err != nil {
 		b.refundDispatch()

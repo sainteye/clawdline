@@ -1,6 +1,7 @@
 package projectassistant
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,27 @@ func TestBotActorRejectsForgedScopesAndHumanOperations(t *testing.T) {
 		t.Fatal("anonymous actor accepted")
 	}
 }
+func TestTurnWorkContextCancelsTheWriteWhenTheExecutionEnds(t *testing.T) {
+	type requestKey struct{}
+	request, cancelRequest := context.WithTimeout(context.WithValue(context.Background(), requestKey{}, "request"), time.Minute)
+	defer cancelRequest()
+	lifetime, end := context.WithCancel(context.Background())
+	defer end()
+	actor := NewTurnExecutionActor(testFence(), []ActorOperation{DispatchWork}, "turn", lifetime)
+	effect, done := actor.WorkContext(request)
+	defer done()
+	tx, closeTx := context.WithCancel(effect)
+	defer closeTx()
+	deadline, _ := request.Deadline()
+	if got, ok := tx.Deadline(); !ok || !got.Equal(deadline) || tx.Value(requestKey{}) != "request" {
+		t.Fatal("binding to the execution lost request metadata")
+	}
+	end()
+	if tx.Err() != context.Canceled || request.Err() != nil {
+		t.Fatal("the execution ended without synchronously cancelling its write")
+	}
+}
+
 func TestWorkRequiresScopedActorAndDeclaredClaims(t *testing.T) {
 	f := testFence()
 	now := time.Now()
