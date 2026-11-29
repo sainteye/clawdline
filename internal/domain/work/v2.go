@@ -828,7 +828,7 @@ func EpicDoneGate(i ItemV2, next Phase, openChildren int64) error {
 // through this function.
 func AgentTransition(i ItemV2, next Phase, hasVerification, hasLanding, hasDeployment, noDeployment bool) error {
 	if i.OwnerSession == "" {
-		return RefuseV2("item_unassigned", "Only the owning Session can move execution.")
+		return RefuseV2("item_unassigned", "An item needs an assigned owner before its execution can move.")
 	}
 	if i.Phase.Terminal() {
 		return RefuseV2("item_terminal", "A person must reopen terminal work.")

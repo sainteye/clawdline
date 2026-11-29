@@ -905,7 +905,7 @@ func (w *WorkSystemV2) Edit(ctx context.Context, id string, c EditWorkV2, file W
 			if !c.Person && c.RevisionRun == nil && (strings.TrimSpace(prev.AcceptanceCriteria) != "" ||
 				(prev.Phase != work.PhaseAssigned && prev.Phase != work.PhaseImplementing)) {
 				return work.RefuseV2("acceptance_not_agent_editable",
-					"The owning Session may write missing acceptance criteria once, before verification; later revisions belong to the person.")
+					"An agent Session may write missing acceptance criteria once, before verification; later revisions belong to the person.")
 			}
 			switch prev.Phase {
 			case work.PhaseMerging, work.PhaseDeploying, work.PhaseDone:
