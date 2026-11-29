@@ -14527,7 +14527,7 @@
   "capacityRow.bots.mcp_write_ms.full": "未完成的回覆不會自動重試。",
   "capacityRow.bots.mcp_write_ms.what": "自有 HTTP 工具回覆與原生清理操作的寫入時限。",
   "capacityRow.bots.turn_control_window_ms.full": "維護操作會結束或回報結果未知，一般對話仍可繼續。",
-  "capacityRow.bots.turn_control_window_ms.what": "Bot 維護操作與簽署看板工作權限的預設時限。",
+  "capacityRow.bots.turn_control_window_ms.what": "Bot 維護操作的預設時限。",
   "capacityRow.bots.user_message_bytes.full": "可分段傳送或附上文字檔。這則訊息尚未送出。",
   "capacityRow.bots.user_message_bytes.what": "在讀取傳輸容量內，使用者單則訊息可容納的文字大小。",
   "projectAssistants.backgroundConcurrency": "背景工作並行數",

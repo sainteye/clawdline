@@ -234,6 +234,47 @@ func TestWorkReviewOffPublishesOnlyUnlessRequested(t *testing.T) {
 	}
 }
 
+func TestLongWorkReviewCanDispatchUntilItsTurnEnds(t *testing.T) {
+	var elapsed atomic.Int64
+	n := startNative(t, func(f *hostFixture) {
+		f.o.Limits.PromptTimeout = 0
+		f.o.Clock = func() time.Time { return time.Now().Add(time.Duration(elapsed.Load())) }
+	})
+	ctx := context.Background()
+	initial := dispatchUnrequested(t, n, "initial")
+	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to review."}); err != nil {
+		t.Fatal(err)
+	}
+	review := fixtureReceive(t, n.f.p.sessions)
+	wake := fixtureReceive(t, n.f.p.sent)
+	if pa.WorkCompletionTask(wake.Turn) != initial.TaskID {
+		t.Fatalf("review turn did not open: %+v", wake.Turn)
+	}
+	tools := review.q.Tools.(NativeWork)
+	elapsed.Store(int64(2 * n.f.o.Limits.ControlWindow()))
+	start := time.Now()
+	link, err := tools.Dispatch(ctx, "long-review", "Inspect the follow-up", "Read only.", []string{})
+	if err != nil || link.TaskID == "" || link.TurnID != wake.Turn.ID {
+		t.Fatalf("live review dispatch after the old deadline: %+v, %v", link, err)
+	}
+	t.Logf("synthetic review dispatch accepted and returned in %s", time.Since(start))
+	if _, err = tools.Status(ctx, link.TaskID); err != nil {
+		t.Fatalf("live review status after the old deadline: %v", err)
+	}
+
+	review.reply <- app.PromptResult{FinalText: "Review complete."}
+	fixtureEventually(t, func() bool {
+		turn, err := n.f.h.store.Turn(ctx, n.bot.Key, wake.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	if _, err = tools.Dispatch(ctx, "after-review", "Inspect another follow-up", "Read only.", []string{}); pa.Code(err) != pa.Revoked {
+		t.Fatalf("ended review dispatch: %v", err)
+	}
+	if _, err = tools.Status(ctx, link.TaskID); pa.Code(err) != pa.Revoked {
+		t.Fatalf("ended review status: %v", err)
+	}
+}
+
 func TestWorkReviewTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 	n := startNative(t, func(f *hostFixture) { f.o.Projects = peerFolders{fixtureResolver{f}} })
 	ctx := context.Background()

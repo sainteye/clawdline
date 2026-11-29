@@ -33,7 +33,7 @@ type RuntimeLimits struct {
 	CleanupSlowRetries int
 }
 
-// ControlWindow bounds maintenance and issued work authority independently of
+// ControlWindow bounds maintenance and supplies the default follow-up budget independently of
 // a production prompt. Embedded hosts may request a shorter operation budget.
 func (l RuntimeLimits) ControlWindow() time.Duration {
 	if l.PromptTimeout > 0 {

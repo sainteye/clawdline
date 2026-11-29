@@ -34,6 +34,9 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 	if b.CloseBotRoot == nil {
 		return pa.WorkLink{}, assistantFailure(pa.Unsupported, "root_close")
 	}
+	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
+		return pa.WorkLink{}, err
+	}
 	if err := b.CloseBotRoot(ctx, a); err != nil {
 		var refusal *BotRootCloseRefusal
 		if !errors.As(err, &refusal) {

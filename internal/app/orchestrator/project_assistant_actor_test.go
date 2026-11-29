@@ -456,6 +456,108 @@ func TestAssistantBrokerRejectsSymlinkAndDirectoryClaims(t *testing.T) {
 	}
 }
 
+func TestAssistantTurnCapabilityIsBoundToItsTurnAndExecution(t *testing.T) {
+	b, ctx, current, request, _ := assistantBrokerFixture(t)
+	authority := b.AssistantAuthority
+	ops := []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}
+	first, endFirst := context.WithCancel(ctx)
+	defer endFirst()
+	active, endActive := context.WithCancel(ctx)
+	defer endActive()
+
+	old, err := authority.IssueForTurn(ctx, current.Fence, ops, request.TurnID, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := authority.IssueForTurn(ctx, current.Fence, ops, request.TurnID, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.CapabilityID == reopened.CapabilityID {
+		t.Fatal("different executions received the same capability")
+	}
+	request.Actor = old
+	if err := b.ValidateAssistantWork(ctx, request); err != nil {
+		t.Fatalf("active execution refused: %v", err)
+	}
+
+	endFirst()
+	if err := b.ValidateAssistantWork(ctx, request); pa.Code(err) != pa.Revoked {
+		t.Fatalf("cancelled execution dispatched with the same active turn: %v", err)
+	}
+	if _, err := authority.verify(ctx, old, pa.ReadWork); pa.Code(err) != pa.Revoked {
+		t.Fatalf("cancelled execution read work: %v", err)
+	}
+	forged := reopened
+	forged.CapabilityID = old.CapabilityID
+	if _, err := authority.verify(ctx, forged, pa.ReadWork); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("old signature accepted with a different lifetime: %v", err)
+	}
+	request.Actor = reopened
+	if err := b.ValidateAssistantWork(ctx, request); err != nil {
+		t.Fatalf("cancelling one execution revoked the other: %v", err)
+	}
+
+	current.ActiveTurnID = "replacement"
+	request.TurnID = current.ActiveTurnID
+	if err := b.ValidateAssistantWork(ctx, request); pa.Code(err) != pa.StaleVersion {
+		t.Fatalf("old execution dispatched for a replacement turn: %v", err)
+	}
+	if _, err := authority.verify(ctx, reopened, pa.ReadWork); pa.Code(err) != pa.StaleVersion {
+		t.Fatalf("old execution read in a replacement turn: %v", err)
+	}
+	current.ActiveTurnID = ""
+	if _, err := authority.verify(ctx, reopened, pa.ReadWork); pa.Code(err) != pa.StaleVersion {
+		t.Fatalf("ended turn read work with an uncancelled lifetime: %v", err)
+	}
+}
+
+func TestAssistantDispatchDropsAdmissionWhenTheTurnEndsDuringValidation(t *testing.T) {
+	for _, mode := range []string{"", pa.DispatchModeRoot} {
+		name := string(mode)
+		if name == "" {
+			name = "child"
+		}
+		t.Run(name, func(t *testing.T) {
+			b, ctx, current, request, calls := assistantBrokerFixture(t)
+			lifetime, end := context.WithCancel(ctx)
+			defer end()
+			ops := []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}
+			var err error
+			request.Actor, err = b.AssistantAuthority.IssueForTurn(ctx, current.Fence, ops, request.TurnID, lifetime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			current.ProjectDispatchAllowed = true
+			request.TargetProject = current.Project.Scope
+			request.Choice.Mode = mode
+			reads := 0
+			b.AssistantAuthority.o.ResolveProject = func(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error) {
+				reads++
+				// The child resolves the target once before Dispatch and again at
+				// each of its two admission checks. The root has one entry check.
+				if mode == pa.DispatchModeRoot || reads == 3 {
+					end()
+				}
+				return current.Project, nil
+			}
+			if mode == pa.DispatchModeRoot {
+				_, _, err = b.DispatchAssistantRoot(ctx, request)
+			} else {
+				_, err = b.DispatchAssistant(ctx, request)
+			}
+			if err == nil || lifetime.Err() == nil {
+				t.Fatalf("dispatch did not refuse the revoked admission: %v (target reads=%d)", err, reads)
+			}
+			tasks, _, taskErr := b.Records(ctx)
+			roots, rootErr := b.RootAssignments(ctx)
+			if taskErr != nil || rootErr != nil || len(tasks) != 0 || len(roots) != 0 || calls.Load() != 0 {
+				t.Fatalf("revoked admission left tasks=%d/%v roots=%d/%v launches=%d", len(tasks), taskErr, len(roots), rootErr, calls.Load())
+			}
+		})
+	}
+}
+
 func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
 	b, ctx, c, q, calls := assistantBrokerFixture(t)
 	out, err := b.DispatchAssistant(ctx, q)
@@ -698,5 +800,43 @@ func TestAssistantBrokerAdmitsBotPersonaThroughTheBrokerCatalog(t *testing.T) {
 	q.Persona = "architect"
 	if _, err = b.DispatchAssistant(ctx, q); pa.Code(err) != pa.IdempotencyConflict {
 		t.Fatalf("same key with another persona = %v, want conflict", err)
+	}
+}
+
+func TestBotChildSettlementSurvivesCancellationAfterAdmission(t *testing.T) {
+	b, ctx, _, q, calls := assistantBrokerFixture(t)
+	execution, end := context.WithCancel(ctx)
+	defer end()
+	ops := []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}
+	issue := func(lifetime context.Context) pa.AssistantExecutionActor {
+		t.Helper()
+		actor, err := b.AssistantAuthority.IssueForTurn(ctx, q.Actor.Fence, ops, q.TurnID, lifetime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return actor
+	}
+	q.Actor = issue(execution)
+	id := AssistantTaskID(q.Command)
+	b.WorkUnitEdge = func(task, edge, state string, _ time.Time) {
+		if task == id && edge == "start" && state == string(StateQueued) {
+			end()
+		}
+	}
+	_, firstErr := b.DispatchAssistant(ctx, q)
+	record, _, err := b.Record(ctx, id)
+	if err != nil || record.State == StateQueued || execution.Err() == nil {
+		t.Fatalf("accepted child was not settled after cancellation: state=%q record error=%v dispatch error=%v", record.State, err, firstErr)
+	}
+	second, finish := context.WithCancel(ctx)
+	defer finish()
+	q.Actor = issue(second)
+	again, err := b.DispatchAssistant(ctx, q)
+	if err != nil || !again.Replayed || again.Record.ID != id || again.Record.State != record.State {
+		t.Fatalf("same key did not return the settled child: %+v %v", again, err)
+	}
+	all, _, err := b.Records(ctx)
+	if err != nil || len(all) != 1 || calls.Load() > 1 {
+		t.Fatalf("accepted children=%d, launches=%d, err=%v", len(all), calls.Load(), err)
 	}
 }

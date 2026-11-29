@@ -313,6 +313,61 @@ func TestOpenEndedNativeWorkStillRequiresBindingAndDispatchPolicy(t *testing.T) 
 	}
 }
 
+func TestFinishingOneBotTurnKeepsTheOtherBotsWorkCapability(t *testing.T) {
+	n := startNative(t, func(f *hostFixture) { f.o.Limits.PromptTimeout = 0 })
+	ctx := context.Background()
+	first := fixtureReceive(t, n.f.p.sessions)
+	other := n.f.create(t, "other")
+	if _, err := n.f.send(t, other, "Start another turn."); err != nil {
+		t.Fatal(err)
+	}
+	second := fixtureReceive(t, n.f.p.sessions)
+	prompt := fixtureReceive(t, n.f.p.sent)
+	first.reply <- app.PromptResult{FinalText: "Finished."}
+	fixtureEventually(t, func() bool {
+		turn, err := n.f.h.store.Turn(ctx, n.bot.Key, n.prompt.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	link, err := second.q.Tools.(NativeWork).Dispatch(ctx, "other-work", "Inspect the other result", "Read only.", []string{})
+	if err != nil || link.Fence.Key != other.Key || link.TurnID != prompt.Turn.ID {
+		t.Fatalf("the still-active Bot could not dispatch: %+v, %v", link, err)
+	}
+	if _, err := n.tools.Dispatch(ctx, "closed-work", "Inspect the first result", "Read only.", []string{}); pa.Code(err) != pa.Revoked {
+		t.Fatalf("the ended Bot acquired work authority from the other Bot: %v", err)
+	}
+}
+
+func TestConcurrentWorkInvalidationSealsBeforeEitherCallReturns(t *testing.T) {
+	sealed, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	var calls atomic.Int64
+	life := &workLifetime{sealed: sealed, seal: func() {
+		if calls.Add(1) == 1 {
+			close(first)
+			<-release
+		}
+		cancel()
+	}}
+	firstReturned := make(chan struct{})
+	go func() {
+		life.invalidate()
+		close(firstReturned)
+	}()
+	fixtureReceive(t, first)
+	life.invalidate()
+	if sealed.Err() != context.Canceled {
+		t.Fatal("the concurrent invalidation returned with a live capability")
+	}
+	select {
+	case <-firstReturned:
+		t.Fatal("the first invalidation passed the fixture barrier")
+	default:
+	}
+}
+
 func TestNativeWorkRegistrationCanceledBeforeOpenIsReclaimed(t *testing.T) {
 	f := newHostFixture(t)
 	started := make(chan NativeWork, 1)

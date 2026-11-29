@@ -43,7 +43,7 @@ internal/adapters/transcript/turns.go	claudeEntries	177	61
 internal/adapters/transcript/turns.go	decodeNotice	107	25
 internal/app/browserbridge/bridge.go	Bridge.run	153	52
 internal/app/orchestrator/callback.go	Broker.StartCallback	112	39
-internal/app/orchestrator/dispatch.go	Broker.Dispatch	213	72
+internal/app/orchestrator/dispatch.go	Broker.Dispatch	173	62
 internal/app/orchestrator/dispatch.go	Broker.spawn	122	28
 internal/app/orchestrator/draft.go	Broker.admitOwned	109	42
 internal/app/orchestrator/handoff_pack.go	Broker.writeHandoffPack	105	29

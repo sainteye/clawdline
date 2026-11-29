@@ -459,20 +459,26 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		return Dispatched{}, err
 	}
 	refund = false
+	return b.finishChildDispatch(ctx, record, cwd, req.Secret, hash, opening, warnings, ids)
+}
 
+func (b *Broker) finishChildDispatch(ctx context.Context, record Record, cwd, secret, hash string, opening func(), warnings []Warning, ids []int64) (Dispatched, error) {
 	// The task is durable, so the commitment it carries is real: the item
 	// this dispatch named goes onto the board now, rather than waiting for a
 	// person to say a second time what the dispatch already said (BD-4).
-	if err := b.commitNamedWork(ctx, record); err != nil {
+	namedWork, done := recordContext(ctx)
+	namedWorkErr := b.commitNamedWork(namedWork, record)
+	done()
+	if namedWorkErr != nil {
 		warnings = append(warnings, Warning{Code: "work_not_placed", Task: record.ID,
-			Message: "The work item this dispatch names could not be moved onto the board (" + err.Error() +
+			Message: "The work item this dispatch names could not be moved onto the board (" + namedWorkErr.Error() +
 				"); the board's sweep makes the same change from the same facts within a tick."})
 	}
 
 	// The checkout, now that the task that owes it is durable.
 	for _, res := range b.runRecorded(ctx, ids) {
 		if res.state != store.EffectDone {
-			settled, _ := b.Settle(ctx, record.ID, StateSpawnFailed, "Could not make the isolated checkout: "+res.outcome, nil)
+			settled, _ := b.settleChildOpeningFailure(ctx, record.ID, "Could not make the isolated checkout: "+res.outcome)
 			return Dispatched{Record: settled, Warnings: warnings}, nil
 		}
 	}
@@ -484,19 +490,21 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		// The caller's task.json is already there; failing to add CHILD.md is
 		// still a failure to brief, and a child told to read a file that is not
 		// there is worse than one that never started.
-		settled, _ := b.Settle(ctx, record.ID, StateSpawnFailed, "Could not write CHILD.md: "+err.Error(), nil)
+		settled, _ := b.settleChildOpeningFailure(ctx, record.ID, "Could not write CHILD.md: "+err.Error())
 		return Dispatched{Record: settled, Warnings: warnings}, nil
 	}
-	spawned := b.spawnWithGoCache(ctx, record, cwd, req.Secret, opening)
+	spawned := b.spawnWithGoCache(ctx, record, cwd, secret, opening)
 	if spawned.State == StateSpawnFailed {
-		settled, _ := b.Settle(ctx, record.ID, StateSpawnFailed, spawned.SpawnError, nil)
+		settled, _ := b.settleChildOpeningFailure(ctx, record.ID, spawned.SpawnError)
 		return Dispatched{Record: settled, Warnings: warnings}, nil
 	}
 	// What the spawn learned is applied to the record as it is **now**. The
 	// beat may already have moved it on — a progress note proves `briefed`
 	// while this request was still typing — and writing this copy back whole
 	// would put `spawning` over that proof.
-	record, err = b.mutate(ctx, record.ID, "task.spawned", func(r *Record) error {
+	outcome, cancel := recordContext(ctx)
+	defer cancel()
+	record, err := b.mutate(outcome, record.ID, "task.spawned", func(r *Record) error {
 		r.ChildTerminalID = spawned.ChildTerminalID
 		r.ChildBackend = spawned.ChildBackend
 		if spawned.ChildConversationID != "" {
@@ -529,7 +537,7 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	// Should this settlement not be written, the record already says
 	// Unbriefed and the beat settles it (runClocks).
 	if record.Unbriefed && record.State == StateSpawning {
-		settled, ids, err := b.settle(ctx, record.ID, StateSpawnFailed, unbriefedVerdict(record), nil,
+		settled, ids, err := b.settle(outcome, record.ID, StateSpawnFailed, unbriefedVerdict(record), nil,
 			b.closeChild(record, true)...)
 		if err == nil {
 			b.runRecorded(ctx, ids)
@@ -537,6 +545,12 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		}
 	}
 	return Dispatched{Record: record, Warnings: warnings}, nil
+}
+
+func (b *Broker) settleChildOpeningFailure(ctx context.Context, id, failure string) (Record, error) {
+	outcome, cancel := recordContext(ctx)
+	defer cancel()
+	return b.Settle(outcome, id, StateSpawnFailed, failure, nil)
 }
 
 // dispatchDraft is the record a dispatch starts from: a Bot door's

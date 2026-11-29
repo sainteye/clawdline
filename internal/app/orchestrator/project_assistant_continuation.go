@@ -219,6 +219,8 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
+	ctx, done := actor.WorkContext(ctx)
+	defer done()
 	if !IsTaskID(id) || round < 0 || round > pa.MaxWorkContinuations+1 {
 		return pa.WorkLink{}, assistantFailure(pa.Invalid, "work_report_round")
 	}
@@ -262,6 +264,9 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	}
 	if r.AssistantReview.Pending != "" && !r.AssistantReview.DeliveryUnknown {
 		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "work_continuation_pending")
+	}
+	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
+		return pa.WorkLink{}, err
 	}
 	stop := b.closeChild(r, r.ChildTerminalID != "")
 	settled, ids, err := b.settleGuarded(ctx, id, SettleState(r.Result.Status), "", nil, func(rec *Record) error {
