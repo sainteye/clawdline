@@ -155,23 +155,27 @@ release, or a whole feature handed off end to end).
   from the same Root queue nothing, and a queued duplicate finishes as
   `bot_already_told`. It fires once per Root, not once per report.
 - **Closing it.** Decided 2026-11-29, after a Bot could not close nine
-  finished Roots it had opened: `clawdline session close` from the Bot's own
-  agent answered `close_not_yours` (the caller is the Bot's agent
-  conversation, not the Root, an Epic owner or a board Lead), and
-  `clawdline send` from it answered `source_not_found`. The Bot now closes a
-  Root it opened with `message_work` `close: true`, naming the Root
-  Assignment id its work link carries (`report_round` is required by the
-  schema and ignored, since a Root has no review round).
+  finished Roots it had opened (`close_not_yours` from
+  `clawdline session close`, `source_not_found` from `clawdline send`, and
+  `message_work` close accepting child tasks only). The person decided that
+  the closeability audit, not the caller's relation to a Session, is what
+  keeps work open: any agent on the machine may close a Session the audit
+  proves `safe` (authority `self` for its own Session, `agent` otherwise),
+  never forced, with the exact audit version it read, rechecked inside the
+  terminal lane. The Epic owner, board Lead and Bot-owner exceptions are
+  gone. A Bot closes a Root it opened with `message_work` `close: true`
+  naming the Root Assignment id its work link carries; `report_round` and
+  an idempotency key are optional (a missing round closes the current one).
   `Broker.AssistantCloseWork` falls back to the Root Assignment when no task
-  has that id, checks the capability's fence against `bot_owner` (as
-  `ownsAssistantWork` does for a child), and calls `Broker.CloseBotRoot`.
-  The daemon's closer runs the agent close's closeability audit with a
-  `bot_owner` authority that holds only when the audited row's Root
-  Assignment is that one, closes only a `safe` Session after rechecking
-  inside the terminal lane, never forces, and records the Root Assignment
-  closure. `close_blocked` is `pa_read_only` field `root_close_blocked`; a
-  Session that changed during the close is `pa_context_stale`; a repeat
-  after the closure returns the closed link.
+  has that id, checks the capability's fence against `bot_owner` (so a Bot
+  closes only its own work through this tool), and calls
+  `Broker.CloseBotRoot`, which is the ordinary agent close plus a check that
+  the terminal still runs that Root, so the closure receipt lands on it.
+  `close_blocked` is `pa_read_only` field `root_close_blocked`.
+- **Refusals are logged.** Every HTTP refusal and every refused Bot tool
+  call writes one `refusal:` line to the daemon log with its code (and the
+  route and caller kind, or the tool and field), so a permission rule can be
+  checked against what actually fired.
 - **The Root's brief.** The ordinary five-section Root Assignment brief
   (objective = title, scope = brief, constraints, references, acceptance) plus
   an `OPENED BY A BOT` section: who opened it, that it is nobody's child and

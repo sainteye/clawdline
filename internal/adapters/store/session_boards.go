@@ -280,19 +280,6 @@ func (t *WorkV2Tx) TransferSessionBoards(project, from string, to sb.Actor, ids 
 	return nil
 }
 
-// SessionBoardLeadMayClose checks the current role and both memberships in one
-// Project. An archived board never delegates the power to close a Session.
-func (s *Store) SessionBoardLeadMayClose(ctx context.Context, project, lead, target string) (bool, error) {
-	var allowed bool
-	err := s.rd.QueryRowContext(ctx, `SELECT EXISTS (
-		SELECT 1 FROM session_boards b
-		JOIN session_board_members caller ON caller.board=b.id AND caller.actor=b.lead
-		JOIN session_board_members member ON member.board=b.id AND member.actor=?
-		WHERE b.project=? AND b.lead=? AND b.archived_at=0
-	)`, target, project, lead).Scan(&allowed)
-	return allowed, classify(err)
-}
-
 func boardMember(members []sb.Actor, id string) bool {
 	return slices.ContainsFunc(members, func(a sb.Actor) bool { return a.ID == id })
 }

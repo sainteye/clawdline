@@ -206,14 +206,15 @@ func (b *Broker) finishAssistantContinuation(ctx context.Context, e store.Effect
 	return err
 }
 
-// AssistantCloseWork settles a specific reported round. Repeating the same
-// close returns the stored outcome, including after a restart.
+// AssistantCloseWork settles a specific reported round, or the current one
+// when round is 0. Repeating the same close returns the stored outcome,
+// including after a restart.
 func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecutionActor, id string, round int) (pa.WorkLink, error) {
 	current, err := b.AssistantAuthority.verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
-	if !IsTaskID(id) || round < 1 || round > pa.MaxWorkContinuations+1 {
+	if !IsTaskID(id) || round < 0 || round > pa.MaxWorkContinuations+1 {
 		return pa.WorkLink{}, assistantFailure(pa.Invalid, "work_report_round")
 	}
 	r, _, err := b.Record(ctx, id)
@@ -229,6 +230,14 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	}
 	if !ownsAssistantWork(r.AssistantOwner, actor, current) {
 		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
+	}
+	if round == 0 {
+		switch {
+		case r.Result != nil && r.State.Terminal():
+			round = r.Result.ReportRound
+		case r.AssistantReview != nil:
+			round = r.AssistantReview.Round
+		}
 	}
 	closed := func(r Record) bool {
 		return r.State.Terminal() && r.AssistantReview != nil && r.AssistantReview.EndReason == assistantReviewClosed &&

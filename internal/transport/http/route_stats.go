@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -393,6 +394,7 @@ func (t *routeStats) countRoute(key, caller string, w http.ResponseWriter, r *ht
 			status = 500
 		}
 		op.Done(status, r.Context().Err() != nil || cw.writeFailed)
+		logRefusal(r, key, slot.kind, status, cw.refusal)
 		if panicValue != nil {
 			panic(panicValue)
 		}
@@ -442,6 +444,28 @@ type countingWriter struct {
 	stream      bool
 	operation   *apiperformance.Operation
 	writeFailed bool
+	// refusal is the code writeRefusal answered with, empty otherwise.
+	refusal string
+}
+
+func (c *countingWriter) ClawdlineRefusalCode(code string) {
+	if c.refusal == "" {
+		c.refusal = code
+	}
+}
+
+// logRefusal writes one daemon log line for every refused request: any
+// answer that carried a refusal code, and every 401 or 403 even without
+// one. Permission rules are checked against this log, so a refusal must
+// never be visible only to the caller that received it.
+func logRefusal(r *http.Request, key, caller string, status int, code string) {
+	if code == "" && status != http.StatusUnauthorized && status != http.StatusForbidden {
+		return
+	}
+	if code == "" {
+		code = "-"
+	}
+	log.Printf("refusal: %d %s %s %s caller=%s", status, code, r.Method, key, caller)
 }
 
 func (c *countingWriter) WriteHeader(status int) {

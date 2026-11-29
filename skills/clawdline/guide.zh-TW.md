@@ -1264,13 +1264,11 @@ POST 帶 `action` 與該動作的欄位：建立用 `name`、`text`（目的）�
 新板維持使用中，也保留原本的 Lead。留言和置頂摘要各自留在原板。
 解散後清單取消分組，紀錄保留 30 天供成員查閱。
 
-從 API 91 起，使用中留言板的現任 Lead 可以關閉同一 Project、同一留言板中已完成工作的 Session。
-先執行 `clawdline session close --dry-run --terminal <終端 ID>` 稽核。
-回應會列出 `board_lead` 權限。稽核為 `safe` 時，執行
-`clawdline session close --terminal <終端 ID>`。
-關閉前會重新核對對話身分、Lead、成員資格和未完成事項。
+這台機器上的任何 Agent 都可以關閉工作已完成的其他 Session，不需要留言板角色、Epic 或其他關係。
+先執行 `clawdline session close --dry-run --terminal <終端 ID>` 稽核，回應會列出 `agent` 權限（自己的 Session 為 `self`）。
+稽核為 `safe` 時，執行 `clawdline session close --terminal <終端 ID>`。
+關閉前會重新核對對話身分和未完成事項。
 工作中、等待回覆或稽核結果不明時，Session 會保持開啟。關閉須符合剛讀取的稽核版本，無法強制執行。
-留言板封存或 Lead 交接後，原 Lead 便失去透過該板行使的關閉權限。
 
 
 建立／留言會回傳 ID，留言另有儲存序號。重試同一筆時保留完全相同的內容及指令印出的
@@ -2081,8 +2079,7 @@ clawdline item assign <child id> (--terminal <terminal id> | --new [--assistant 
   下一位負責者。所有子項目都 `done` 或 `cancelled` 後才可宣告上層 Epic 完成；否則
   `epic_children_open` 會寫明還有幾個未結束。除了 Epic 的子項目，不要建立其他看板項目。
 - **子項目完成不等於獨立 Feature Root 的 Session 已關閉。** 對每個由 Epic `--assign-new` 開出的
-  Root，用 `clawdline session close --dry-run --terminal <id>` 讀它的 `closeability`
-  （只有本 Epic 開出的 Root 才會回 `closing as epic_owner`）；不要只靠標題或終端機排列猜測，也不要把 `clawdline session report` 當成關閉。
+  Root，用 `clawdline session close --dry-run --terminal <id>` 讀它的 `closeability`；不要只靠標題或終端機排列猜測，也不要把 `clawdline session report` 當成關閉。
   子項目 `done` 後立即請該 Root 負責人清點自己的未完成 task、landing、通知、待辦和工作樹，依
   `clawdline` 關閉流程完成報告。只有目前的 daemon 提供正式入口時才能建立關閉證明；已退役 Swift
   的路由不算可用入口。若證明或受保護的關閉操作尚未實作，記錄產品阻礙與下一位負責者，並保留

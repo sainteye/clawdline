@@ -156,7 +156,7 @@ func TestTheSweepDropsAnExpiredTurn(t *testing.T) {
 func TestTheSweepDropsAPaneThatHoldsAnotherConversation(t *testing.T) {
 	now := time.Unix(1000, 0)
 	c := scheduled(t, &now)
-	f := &sweepFake{refusal: &agentCloseRefusal{http.StatusForbidden, "close_not_yours", "not yours"}}
+	f := &sweepFake{audit: blockedAudit("%84", "agent", working("%84"))}
 	c.sweep(context.Background(), f.do())
 	if len(f.closed) != 0 || c.count() != 0 || len(f.why) != 1 || f.why[0] != "conversation_changed" {
 		t.Fatalf("another conversation: closed %v, waiting %d, why %v", f.closed, c.count(), f.why)

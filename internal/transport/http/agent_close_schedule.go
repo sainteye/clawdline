@@ -164,8 +164,6 @@ func (c *closeSchedule) sweep(ctx context.Context, do closeSweep) {
 			if expired {
 				drop("expired", nil)
 			}
-		case refusal != nil && refusal.code == "close_not_yours":
-			drop("conversation_changed", nil)
 		case refusal != nil:
 			drop(refusal.code, nil)
 		case audit.Authority != "self":

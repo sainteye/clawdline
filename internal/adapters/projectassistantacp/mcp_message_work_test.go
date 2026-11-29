@@ -30,12 +30,14 @@ func (t messageWorkTestTools) MessageWork(_ context.Context, taskID, text, key s
 	return pa.WorkMessageReceipt{TaskID: taskID, IdempotencyKey: key, Stage: pa.WorkMessageDelivered, AcceptedAt: time.Unix(10, 0), DeliveredAt: time.Unix(11, 0)}, nil
 }
 
-func TestOwnedMCPMessageWorkClosesOnlyTheNamedRound(t *testing.T) {
+// A close names the task and nothing else is required: report_round and an
+// idempotency key may come along, and a missing round closes the current one.
+// Text with a close is ambiguous and refused.
+func TestOwnedMCPMessageWorkCloseNeedsOnlyTheTask(t *testing.T) {
 	var closed []string
 	f := newMCPFixture(t, messageWorkTestTools{closed: &closed})
 	f.initialize(t)
 	for _, args := range []map[string]any{
-		{"task_id": "owned-task", "close": true},
 		{"task_id": "owned-task", "close": true, "report_round": 2, "text": "ambiguous"},
 		{"task_id": "owned-task", "close": true, "report_round": pa.MaxWorkContinuations + 2},
 	} {
@@ -44,12 +46,18 @@ func TestOwnedMCPMessageWorkClosesOnlyTheNamedRound(t *testing.T) {
 			t.Fatalf("accepted %v: %s", args, body)
 		}
 	}
-	_, body := f.post(t, mcpCall("message_work", map[string]any{"task_id": "owned-task", "close": true, "report_round": 2}), nil)
-	if !bytes.Contains(body, []byte(`"isError":false`)) || !bytes.Contains(body, []byte(`\"state\":\"completed\"`)) {
-		t.Fatalf("close result: %s", body)
+	for _, args := range []map[string]any{
+		{"task_id": "owned-task", "close": true},
+		{"task_id": "owned-task", "close": true, "idempotency_key": "close-1"},
+		{"task_id": "owned-task", "close": true, "report_round": 2},
+	} {
+		_, body := f.post(t, mcpCall("message_work", args), nil)
+		if !bytes.Contains(body, []byte(`"isError":false`)) || !bytes.Contains(body, []byte(`\"state\":\"completed\"`)) {
+			t.Fatalf("close %v: %s", args, body)
+		}
 	}
-	if len(closed) != 1 || closed[0] != "owned-task/2" {
-		t.Fatalf("closed %v", closed)
+	if want := []string{"owned-task/0", "owned-task/0", "owned-task/2"}; fmt.Sprint(closed) != fmt.Sprint(want) {
+		t.Fatalf("closed %v, want %v", closed, want)
 	}
 }
 
