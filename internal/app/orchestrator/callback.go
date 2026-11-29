@@ -328,21 +328,8 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 	if err := b.checkNamedWork(ctx, record); err != nil {
 		return Dispatched{}, err
 	}
-	// A running Bot agent's callback belongs to the Bot: no terminal is
-	// typed into, and its end is a work-completion wake in the Bot's chat.
-	if bot, ok := b.botRoot(ctx, record.Root); ok {
-		owner, err := b.botCallbackOwner(ctx, bot, req)
-		if err != nil {
-			return Dispatched{}, err
-		}
-		record.Root, record.AssistantOwner = nil, owner
-	} else {
-		rootTerminal, err := b.resolveRoot(ctx, record.Root)
-		if err != nil {
-			return Dispatched{}, err
-		}
-		record.RootTerminalID = rootTerminal
-		record.Callback.CallingSessionID = rootTerminal
+	if err := b.bindCallbackCaller(ctx, &record, req); err != nil {
+		return Dispatched{}, err
 	}
 
 	live, err := b.liveTasks(ctx)
@@ -355,8 +342,7 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 			continue
 		}
 		all++
-		if other.Root != nil && other.Root.SessionID == root.SessionID ||
-			other.AssistantOwner != nil && record.AssistantOwner != nil && other.AssistantOwner.Fence.Key == record.AssistantOwner.Fence.Key {
+		if sameCallbackCaller(other, record) {
 			mine++
 		}
 	}
@@ -407,6 +393,36 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 		now = record
 	}
 	return Dispatched{Record: now, Warnings: warnings}, nil
+}
+
+// bindCallbackCaller records who the callback wakes: the caller's terminal,
+// or, for a running Bot agent, the Bot itself. A Bot's callback types into
+// no terminal; its end is a work-completion wake in the Bot's chat.
+func (b *Broker) bindCallbackCaller(ctx context.Context, record *Record, req CallbackRequest) error {
+	if bot, ok := b.botRoot(ctx, record.Root); ok {
+		owner, err := b.botCallbackOwner(ctx, bot, req)
+		if err != nil {
+			return err
+		}
+		record.Root, record.AssistantOwner = nil, owner
+		return nil
+	}
+	rootTerminal, err := b.resolveRoot(ctx, record.Root)
+	if err != nil {
+		return err
+	}
+	record.RootTerminalID = rootTerminal
+	record.Callback.CallingSessionID = rootTerminal
+	return nil
+}
+
+// sameCallbackCaller is whether a live callback counts against this one's
+// per-caller limit: the same root conversation, or the same Bot.
+func sameCallbackCaller(other, record Record) bool {
+	if other.AssistantOwner != nil && record.AssistantOwner != nil {
+		return other.AssistantOwner.Fence.Key == record.AssistantOwner.Fence.Key
+	}
+	return other.Root != nil && record.Root != nil && other.Root.SessionID == record.Root.SessionID
 }
 
 // botCallbackOwner makes a callback the Bot's work, from the source's own

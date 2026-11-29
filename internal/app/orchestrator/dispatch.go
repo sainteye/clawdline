@@ -152,22 +152,9 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 			"secret must be 64 hex characters.")
 	}
 
-	var record Record
-	if req.assistant != nil {
-		record = req.assistant.record
-		err = nil
-	} else {
-		record, err = b.readDraftAs(req.TaskID, req.Schedule != nil, req.Detached)
-	}
+	record, err := b.dispatchDraft(req)
 	if err != nil {
 		return Dispatched{}, err
-	}
-	if req.Schedule != nil {
-		record.ScheduleID = req.Schedule.ID
-		record.Investigation = req.Schedule.Investigation
-		record.ScheduleTitle = truncate(req.Schedule.Title, rootLabelLimit)
-		record.ScheduleCloseTab = req.Schedule.CloseTab
-		record.ScheduleArchiveConversation = req.Schedule.ArchiveConversation
 	}
 	// Fixed before anything is arbitrated, so the arbitration below asks the
 	// same question of this task that it asks of every live one (D21).
@@ -550,6 +537,24 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		}
 	}
 	return Dispatched{Record: record, Warnings: warnings}, nil
+}
+
+// dispatchDraft is the record a dispatch starts from: a Bot door's
+// validated draft, or the caller's task.json with a schedule's fields.
+func (b *Broker) dispatchDraft(req DispatchRequest) (Record, error) {
+	if req.assistant != nil {
+		return req.assistant.record, nil
+	}
+	record, err := b.readDraftAs(req.TaskID, req.Schedule != nil, req.Detached)
+	if err != nil || req.Schedule == nil {
+		return record, err
+	}
+	record.ScheduleID = req.Schedule.ID
+	record.Investigation = req.Schedule.Investigation
+	record.ScheduleTitle = truncate(req.Schedule.Title, rootLabelLimit)
+	record.ScheduleCloseTab = req.Schedule.CloseTab
+	record.ScheduleArchiveConversation = req.Schedule.ArchiveConversation
+	return record, nil
 }
 
 func (b *Broker) resolveRoot(ctx context.Context, root *RootRef) (string, error) {

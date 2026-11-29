@@ -834,8 +834,8 @@ reads it.
 
 Run by a Bot's own agent during its turn, `clawdline dispatch` is that Bot's `dispatch_work`: the
 child is the Bot's work, in the Bot's Project, under the same admission (the turn's dispatch
-permission, exact-file claims), shown in the Bot's chat strip, and its end reaches the Bot's chat
-as the tool's would. Title, brief, claims and persona come from the command; the Bot's dispatch
+permission, writes named as exact files), shown in the Bot's chat strip, and its end reaches the Bot's chat
+as the tool's would. Title, brief, writes and persona come from the command; the Bot's dispatch
 settings choose the assistant, model and timeout. The printed task id is the Bot's; `--task-id`
 is the retry key. Once the turn has ended the command answers `bot_turn_ended`; a conversation
 no Session or running Bot turn has is still `root_unresolved`.

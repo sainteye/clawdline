@@ -729,8 +729,8 @@ child 的 assistant 預設跟你一樣，`--assistant` 可以改；project 預�
 輸出裡，token 的讀法跟其他 thin command 一樣。
 
 由 Bot 自己的 agent 在執行中的那一輪裡執行時，`clawdline dispatch` 就是這個 Bot 的 `dispatch_work`：
-child 是 Bot 的工作，在 Bot 的 Project 裡，走同一套准入（這一輪的派工權限、只限確切檔案的 claims），
-顯示在 Bot 聊天室的工作列，結束時也像工具派出的工作一樣回到 Bot 的聊天室。標題、brief、claims 和
+child 是 Bot 的工作，在 Bot 的 Project 裡，走同一套准入（這一輪的派工權限、writes 只能寫確切的檔案），
+顯示在 Bot 聊天室的工作列，結束時也像工具派出的工作一樣回到 Bot 的聊天室。標題、brief、writes 和
 persona 取自指令；assistant、model 和 timeout 由 Bot 的派工設定決定。印出的 task id 是 Bot 的那一筆；
 `--task-id` 是重送用的 key。這一輪結束後再執行會回 `bot_turn_ended`；沒有任何 Session 或執行中 Bot
 回合的 conversation，仍然回 `root_unresolved`。
