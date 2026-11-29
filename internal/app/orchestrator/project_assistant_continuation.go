@@ -217,6 +217,13 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		return pa.WorkLink{}, assistantFailure(pa.Invalid, "work_report_round")
 	}
 	r, _, err := b.Record(ctx, id)
+	if isNotFound(err) {
+		// A Root has no task record: its work link carries the Root
+		// Assignment id as task_id (AssistantRootLink).
+		if a, rootErr := b.RootAssignmentByID(ctx, id); rootErr == nil {
+			return b.assistantCloseRoot(ctx, actor, current, a)
+		}
+	}
 	if err != nil {
 		return pa.WorkLink{}, err
 	}

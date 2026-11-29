@@ -1,0 +1,61 @@
+package orchestrator
+
+import (
+	"context"
+	"errors"
+
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+)
+
+// BotRootCloseRefusal is the closeability audit's answer when a Bot asked to
+// close a Root it opened and the Session was not proved safe to close.
+type BotRootCloseRefusal struct {
+	// Code is the audit's refusal: close_blocked, closeability_unknown,
+	// close_not_proven, session_not_found or close_inventory_unavailable.
+	Code string
+}
+
+func (e *BotRootCloseRefusal) Error() string { return "bot root close refused: " + e.Code }
+
+// assistantCloseRoot closes a Root this Bot opened through dispatch_work.
+// The report round is a child's review turn and does not apply: a Root has
+// no review, so the closeability audit alone decides, exactly as it does
+// for an Epic owner closing a Root it opened. The Bot can never force it.
+func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecutionActor, current AssistantCurrent, a RootAssignment) (pa.WorkLink, error) {
+	if a.BotOwner == nil || !ownsAssistantWork(&AssistantOwner{Fence: a.BotOwner.Fence}, actor, current) {
+		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
+	}
+	if a.Closure != nil {
+		return AssistantRootLink(a), nil
+	}
+	if a.Executor == nil || a.Executor.TerminalID == "" {
+		return pa.WorkLink{}, assistantFailure(pa.Unsupported, "root_not_opened")
+	}
+	if b.CloseBotRoot == nil {
+		return pa.WorkLink{}, assistantFailure(pa.Unsupported, "root_close")
+	}
+	if err := b.CloseBotRoot(ctx, a); err != nil {
+		var refusal *BotRootCloseRefusal
+		if !errors.As(err, &refusal) {
+			return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close")
+		}
+		switch refusal.Code {
+		case "session_not_found":
+			// Already gone: the closure receipt, if any, is read below.
+		case "close_blocked":
+			return pa.WorkLink{}, assistantFailure(pa.ReadOnly, "root_close_blocked")
+		case "close_not_proven":
+			return pa.WorkLink{}, assistantFailure(pa.ContextStale, "root_closeability")
+		default:
+			return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_closeability")
+		}
+	}
+	closed, err := b.RootAssignmentByID(ctx, a.ID)
+	if err != nil {
+		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close")
+	}
+	if closed.Closure == nil {
+		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close_unconfirmed")
+	}
+	return AssistantRootLink(closed), nil
+}

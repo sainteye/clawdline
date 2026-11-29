@@ -34,7 +34,8 @@ type agentCloseAudit struct {
 	State      string                 `json:"state"`
 	Version    string                 `json:"version"`
 	Reasons    []contract.CloseReason `json:"reasons"`
-	// Authority is why this caller may close it: self, epic_owner, or board_lead.
+	// Authority is why this caller may close it: self, epic_owner, board_lead,
+	// or bot_owner (a Bot closing a Root it opened, agent_bot_root_close.go).
 	Authority      string          `json:"authority"`
 	RootAssignment string          `json:"-"`
 	Target         session.Session `json:"-"`
@@ -166,7 +167,15 @@ func (s *Server) scheduleOwnClose(w http.ResponseWriter, r *http.Request, body a
 // checks the caller may close it, and adds what the Session list does not
 // carry: completion notices of its children it has not acknowledged.
 func (s *Server) agentAuditClose(ctx context.Context, caller, terminal string) (agentCloseAudit, *agentCloseRefusal) {
-	if caller == "" {
+	return s.auditCloseFor(ctx, caller, "", terminal)
+}
+
+// auditCloseFor is agentAuditClose with one more possible authority: a
+// botRoot names the Root Assignment a verified Bot opened, and admits the
+// close only when that Root's Session is this terminal. The broker has
+// already checked the Bot's capability against the Root's bot_owner.
+func (s *Server) auditCloseFor(ctx context.Context, caller, botRoot, terminal string) (agentCloseAudit, *agentCloseRefusal) {
+	if caller == "" && botRoot == "" {
 		return agentCloseAudit{}, &agentCloseRefusal{http.StatusBadRequest, "session_id_required",
 			"Name the calling Session's conversation as session_id."}
 	}
@@ -200,6 +209,13 @@ func (s *Server) agentAuditClose(ctx context.Context, caller, terminal string) (
 	switch {
 	case target.ConversationID != "" && target.ConversationID == caller:
 		authority = "self"
+	case botRoot != "":
+		if row.RootAssignment == nil || row.RootAssignment.ID != botRoot {
+			return agentCloseAudit{}, &agentCloseRefusal{http.StatusForbidden, "close_not_yours",
+				"Only the Session itself, its owning Epic, or the Lead of a message board it belongs to can close it."}
+		}
+		authority = "bot_owner"
+		target.ExpectedStart = liveOf(target).ProcessStart
 	case row.EpicParent != nil && row.EpicParent.OwnerSessionID == caller:
 		// A Feature Root opened by this Epic owner. Whether its item is done,
 		// or now held by another Session, is the closeability's to say: an

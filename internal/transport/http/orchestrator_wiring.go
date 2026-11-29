@@ -137,7 +137,9 @@ func newBroker(s *Server) *orchestrator.Broker {
 			return s.freshReading(ctx)
 		},
 		MessageSourceLabel: s.publishedSessionLabel,
-		Fault:              beatFault(),
+		// A Bot closes a Root it opened through the agent close's audit.
+		CloseBotRoot: s.closeBotRoot,
+		Fault:        beatFault(),
 		// Every line the broker types — a briefing, a completion notice, a
 		// relayed message — goes through the same Actions.Send a person's send
 		// does, and so through that terminal's one lane (D22): the broker and a
