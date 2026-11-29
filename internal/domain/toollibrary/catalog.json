@@ -2571,6 +2571,201 @@
       ]
     },
     {
+      "id": "cursor--plugins",
+      "repo_url": "https://github.com/cursor/plugins",
+      "owner": "cursor",
+      "repo": "plugins",
+      "name": {
+        "en": "pstack",
+        "zh-Hant": "pstack 工程流程"
+      },
+      "summary": {
+        "en": "poteto's engineering workflow: playbook routing, design-first architecture, adversarial review and proof by running code.",
+        "zh-Hant": "poteto 的工程流程：依任務選劇本、先定架構、對抗式審查，並以實際執行證明成果。"
+      },
+      "category_id": "workflow",
+      "category": {
+        "en": "Optional development workflows",
+        "zh-Hant": "選用開發流程"
+      },
+      "recommendation": {
+        "en": "Select Poteto in Settings → Workflow for everyday rigor; add individual Skills such as Blast Radius or Interrogate when a task needs them.",
+        "zh-Hant": "日常要求嚴謹時在「設定 → 工作流程」選 Poteto；任務需要時再加入「影響範圍」「對抗式審查」等個別技能。"
+      },
+      "recommendation_tier": "optional",
+      "icon": {
+        "url": "https://raw.githubusercontent.com/cursor/plugins/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack/assets/logo.png",
+        "kind": "project",
+        "source_url": "https://github.com/cursor/plugins/blob/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack/assets/logo.png",
+        "asset": "/tool-library/cursor--plugins.png"
+      },
+      "source_commit": "c742dd61706fbacc1b95f1a20b7b988cf096ce6c",
+      "license": "MIT",
+      "license_evidence": [
+        {
+          "path": "pstack/LICENSE",
+          "source_url": "https://github.com/cursor/plugins/blob/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack/LICENSE",
+          "sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e",
+          "license": "MIT"
+        }
+      ],
+      "skills": [
+        {
+          "id": "cursor--plugins--poteto-mode",
+          "native_name": "poteto-mode",
+          "name": {
+            "en": "pstack Workflow (poteto-mode)",
+            "zh-Hant": "pstack 完整流程（poteto-mode）"
+          },
+          "purpose": {
+            "en": "Route a non-trivial task to one of 23 playbooks (bug fix, feature, refactoring, perf, investigation) and verify the result.",
+            "zh-Hant": "把較大的任務分派到 23 套劇本之一（除錯、功能、重構、效能、調查），並驗證成果。"
+          },
+          "path": "pstack/skills/poteto-mode/SKILL.md",
+          "mode": "framework",
+          "requirements": [
+            {
+              "en": "Reads its playbooks and principle files from the same plugin; Clawdline already bundles an adaptation as the Poteto workflow in Settings → Workflow.",
+              "zh-Hant": "會讀取同一外掛內的劇本與原則檔；Clawdline 已在「設定 → 工作流程」內建 Poteto 改編版。"
+            }
+          ],
+          "source_url": "https://github.com/cursor/plugins/blob/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack/skills/poteto-mode/SKILL.md",
+          "sha256": "ee1848c973a112026f09ba12ea7a13c1654006e7bf170d1c34bf5d5816bc439b",
+          "source_bytes": 21670,
+          "review_status": "entry_metadata_verified",
+          "dependency_review_status": "not_reviewed",
+          "license": "MIT"
+        },
+        {
+          "id": "cursor--plugins--architect",
+          "native_name": "architect",
+          "name": {
+            "en": "Architect First",
+            "zh-Hant": "先畫架構"
+          },
+          "purpose": {
+            "en": "Settle types, signatures and module boundaries before writing code that crosses a function boundary.",
+            "zh-Hant": "寫跨函式邊界的程式前，先定好型別、簽名與模組邊界。"
+          },
+          "path": "pstack/skills/architect/SKILL.md",
+          "mode": "instruction",
+          "requirements": [
+            {
+              "en": "Spawns parallel subagents; upstream defaults name Cursor model slugs, which other hosts replace with their own models.",
+              "zh-Hant": "會平行啟動子代理；上游預設指定 Cursor 的模型代號，其他主機需換成自己可用的模型。"
+            }
+          ],
+          "source_url": "https://github.com/cursor/plugins/blob/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack/skills/architect/SKILL.md",
+          "sha256": "31f8e97a52bfa5432edd61f68ade2a8632ef0bacbc2d2a6802d7a0e6821944ac",
+          "source_bytes": 5469,
+          "review_status": "entry_metadata_verified",
+          "dependency_review_status": "not_reviewed",
+          "license": "MIT"
+        },
+        {
+          "id": "cursor--plugins--blast-radius",
+          "native_name": "blast-radius",
+          "name": {
+            "en": "Blast Radius",
+            "zh-Hant": "影響範圍"
+          },
+          "purpose": {
+            "en": "Find what a small-looking change could break elsewhere and prove the key safety fact by running real code.",
+            "zh-Hant": "找出看似很小的改動可能在別處弄壞什麼，並用實際執行證明它安全的關鍵前提。"
+          },
+          "path": "pstack/skills/blast-radius/SKILL.md",
+          "mode": "instruction",
+          "requirements": [],
+          "source_url": "https://github.com/cursor/plugins/blob/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack/skills/blast-radius/SKILL.md",
+          "sha256": "2e10745b97f5862323dcda3b29ca60d56b5c3c98e37020085d26b48efbe0a436",
+          "source_bytes": 3856,
+          "review_status": "entry_metadata_verified",
+          "dependency_review_status": "not_reviewed",
+          "license": "MIT"
+        },
+        {
+          "id": "cursor--plugins--interrogate",
+          "native_name": "interrogate",
+          "name": {
+            "en": "Interrogate",
+            "zh-Hant": "對抗式審查"
+          },
+          "purpose": {
+            "en": "Have adversaries try to break a diff or design; keep only findings a run reproduces.",
+            "zh-Hant": "讓多個審查者嘗試弄壞一份 diff 或設計，只保留實際跑得出來的問題。"
+          },
+          "path": "pstack/skills/interrogate/SKILL.md",
+          "mode": "instruction",
+          "requirements": [
+            {
+              "en": "Spawns parallel subagents; upstream defaults name Cursor model slugs, which other hosts replace with their own models.",
+              "zh-Hant": "會平行啟動子代理；上游預設指定 Cursor 的模型代號，其他主機需換成自己可用的模型。"
+            },
+            {
+              "en": "Each adversary works in its own worktree; review cost grows with the number of reviewers.",
+              "zh-Hant": "每個審查者使用各自的 worktree；費用隨審查者數量增加。"
+            }
+          ],
+          "source_url": "https://github.com/cursor/plugins/blob/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack/skills/interrogate/SKILL.md",
+          "sha256": "3f3c2e9b8cf6b180dba9f32a4aff85e5691b09805232468e37a0ba45437a9984",
+          "source_bytes": 2314,
+          "review_status": "entry_metadata_verified",
+          "dependency_review_status": "not_reviewed",
+          "license": "MIT"
+        },
+        {
+          "id": "cursor--plugins--correct",
+          "native_name": "correct",
+          "name": {
+            "en": "Correct Repeated Mistakes",
+            "zh-Hant": "根治重複錯誤"
+          },
+          "purpose": {
+            "en": "Turn mistakes agents keep repeating into structure, types, lints or tests that fail on the real past mistake.",
+            "zh-Hant": "把代理反覆犯的錯改成架構、型別、lint 或測試，並證明它能抓到過去真實發生的錯。"
+          },
+          "path": "pstack/skills/correct/SKILL.md",
+          "mode": "instruction",
+          "requirements": [],
+          "source_url": "https://github.com/cursor/plugins/blob/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack/skills/correct/SKILL.md",
+          "sha256": "e347045d00c967a0b831ef883cc6ac79d21329aa10b5968637df95de7febf0ba",
+          "source_bytes": 2478,
+          "review_status": "entry_metadata_verified",
+          "dependency_review_status": "not_reviewed",
+          "license": "MIT"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "upstream_documentation",
+          "url": "https://github.com/cursor/plugins/blob/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack/README.md",
+          "observed_at": "2026-11-29",
+          "scope": "project_readme",
+          "sha256": "7209937a990b0fee0c16702b8f9e8d75737627f99611cc04ac3a27408f6a23d3",
+          "note": {
+            "en": "Reviewed the pinned pstack 0.15.36 README and the selected entries. Clawdline's bundled Poteto workflow adapts poteto-mode from this same revision; that adaptation is not a measured benefit.",
+            "zh-Hant": "已檢閱固定版本 pstack 0.15.36 的 README 與選用入口。Clawdline 內建的 Poteto 工作流程改編自同一版本的 poteto-mode；這不代表已量測到效益。"
+          }
+        }
+      ],
+      "integration_kind": "workflow",
+      "status": "recommended",
+      "limitations": [
+        {
+          "en": "Selected entry files and the pstack license were fetched at the pinned commit and hashed. The plugin also holds playbooks, principles and other Skills; a pinned entry alone is not a complete import bundle.",
+          "zh-Hant": "已讀取並雜湊固定 commit 的選用入口與 pstack 授權檔；外掛另含劇本、原則與其他技能，單一入口檔不等於完整匯入套件。"
+        },
+        {
+          "en": "Upstream targets Cursor: model routing, Bugbot, automations and PR-stack landing are Cursor or GitHub specific. In Clawdline, Project landing rules and the selected workflow take precedence.",
+          "zh-Hant": "上游以 Cursor 為主：模型分派、Bugbot、自動化與 PR 堆疊落地屬於 Cursor 或 GitHub 專屬功能；在 Clawdline 中以專案落地規則與已選工作流程為準。"
+        },
+        {
+          "en": "Architect and Interrogate start several subagents and cost accordingly.",
+          "zh-Hant": "先畫架構與對抗式審查會啟動多個子代理，費用隨之增加。"
+        }
+      ]
+    },
+    {
       "id": "affaan-m--ecc",
       "repo_url": "https://github.com/affaan-m/ECC",
       "owner": "affaan-m",

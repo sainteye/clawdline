@@ -5,8 +5,8 @@ are stored in the machine SQLite database, shared by its paired readers. Writes
 require Send permission or the machine credential. This is a collection of source
 metadata; it never establishes that a tool is installed or enabled.
 
-The compiled recommendation snapshot contains 39 public projects, including three
-web libraries, one evaluation framework and one desktop application, 64 verified Skill entry paths and fourteen categories. English and Taiwan Traditional Chinese
+The compiled recommendation snapshot contains 40 public projects, including three
+web libraries, one evaluation framework and one desktop application, 69 verified Skill entry paths and fourteen categories. English and Taiwan Traditional Chinese
 names, purposes, requirements and limitations accompany commit and entry SHA-256
 metadata. Historical ranking evidence retains its original kind, date and scope.
 Bundled icons distinguish official project assets from owner avatars; custom
@@ -118,6 +118,15 @@ Existing category IDs were kept, so saved projects and links still resolve;
 Each added source is pinned to a 40-hex commit with the hashed license file and
 the SHA-256 and byte count of every entry. Icons are owner avatars. Dependency
 closure is not reviewed.
+
+- **Optional development workflows** (`workflow`) adds
+  [pstack](https://github.com/cursor/plugins/tree/c742dd61706fbacc1b95f1a20b7b988cf096ce6c/pstack)
+  (MIT) at the same revision the bundled Poteto workflow adapts. Its five
+  entries are poteto-mode plus the Skills worth calling directly: Architect,
+  Blast Radius, Interrogate and Correct. The 8 KiB project bound keeps the rest
+  of the plugin out of the card. Upstream model slugs, Bugbot,
+  automations and PR-stack landing are Cursor or GitHub specific; Project landing
+  rules and the selected workflow take precedence.
 
 ## Web libraries
 
