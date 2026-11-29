@@ -1089,6 +1089,10 @@ func writeBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) {
 		}
 		body[k] = v
 	}
+	if ref.RetryAfterSeconds > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(ref.RetryAfterSeconds))
+		body["retry_after"] = ref.RetryAfterSeconds
+	}
 	status := ref.Status
 	if status == 0 {
 		status = http.StatusInternalServerError

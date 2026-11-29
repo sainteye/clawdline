@@ -436,7 +436,7 @@ func (b *Broker) Acquire(ctx context.Context, req LeaseRequest) (LeaseAnswer, er
 		if err == nil && preparing != nil {
 			ready, prepErr := b.preparedResourceLease(ctx, req, *preparing)
 			if prepErr != nil {
-				_, _ = b.moveOwnerLease(ctx, LeaseOwner{Resource: req.Resource, RequestID: req.RequestID}, "refused")
+				b.dropRefusedResourceWaiter(ctx, req, prepErr)
 				return LeaseAnswer{}, prepErr
 			}
 			if !ready {

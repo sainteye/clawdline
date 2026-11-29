@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"net/http"
 	"sync"
 	"time"
 
@@ -25,6 +26,7 @@ type resourcePreparationState struct {
 	cancel   context.CancelFunc
 	done     chan struct{}
 	closed   bool
+	retry    *resourcePreparationRetry
 	// receipts counts the preparation receipts this broker has written. A
 	// poll notes it before reading receipts; a different count when it goes
 	// to start a preparation means one finished in between, and the next
@@ -34,12 +36,33 @@ type resourcePreparationState struct {
 	// receipts and decided to start a preparation, before it does.
 	beforeRestart func()
 }
+
+// The worker hands a temporary failure to the next matching poll in memory.
+// Only a prepared ticket or a final refusal belongs in the durable receipt.
+type resourcePreparationRetry struct {
+	requestID   string
+	requestedAt int64
+	identity    string
+	refusal     Refusal
+}
+
 type resourcePreparationResult struct {
 	RequestedAt int64                         `json:"requested_at"`
 	Identity    string                        `json:"identity"`
 	At          int64                         `json:"at"`
 	Ticket      taskresources.AdmissionTicket `json:"ticket"`
 	Refusal     *Refusal                      `json:"refusal,omitempty"`
+}
+
+func isChangedMeasurementRefusal(err error) bool {
+	ref, ok := err.(Refusal)
+	return ok && ref.Status == http.StatusServiceUnavailable && ref.Code == taskresource.MeasurementChangedCode
+}
+
+func (b *Broker) dropRefusedResourceWaiter(ctx context.Context, req LeaseRequest, err error) {
+	if !isChangedMeasurementRefusal(err) {
+		_, _ = b.moveOwnerLease(ctx, LeaseOwner{Resource: req.Resource, RequestID: req.RequestID}, "refused")
+	}
 }
 
 func preparationIdentity(w store.LeaseRow) string {
@@ -77,12 +100,11 @@ func (b *Broker) preparedResourceLease(ctx context.Context, req LeaseRequest, w 
 		if json.Unmarshal(e.Payload, &r) != nil {
 			return false, refuse(507, "resource_receipt_unknown", "Managed resource service is unavailable.")
 		}
-		if r.Identity == preparationIdentity(w) {
-			if r.Refusal != nil {
-				return false, *r.Refusal
-			}
+		identity := preparationIdentity(w)
+		if r.Identity == identity && r.Refusal != nil && !isChangedMeasurementRefusal(*r.Refusal) {
+			return false, *r.Refusal
 		}
-		if r.RequestedAt == w.RequestedAt.Unix() && r.Identity == preparationIdentity(w) {
+		if r.Refusal == nil && r.RequestedAt == w.RequestedAt.Unix() && r.Identity == identity {
 			state := &b.resourcePreparation
 			state.mu.Lock()
 			if state.granting != "" {
@@ -103,19 +125,24 @@ func (b *Broker) preparedResourceLease(ctx context.Context, req LeaseRequest, w 
 	if hook := b.resourcePreparation.beforeRestart; hook != nil {
 		hook()
 	}
-	b.startResourcePreparation(ctx, w, seen)
-	return false, nil
+	return false, b.pollResourcePreparation(ctx, w, seen)
 }
 
-// startResourcePreparation starts the one preparation for w, unless one is
-// running, a grant is in progress, or a receipt was written after the poll
-// that asks noted seen.
-func (b *Broker) startResourcePreparation(ctx context.Context, w store.LeaseRow, seen uint64) {
+// pollResourcePreparation consumes any temporary failure for w or starts the
+// one worker if the poll can still act on the receipt state it observed.
+func (b *Broker) pollResourcePreparation(ctx context.Context, w store.LeaseRow, seen uint64) error {
 	state := &b.resourcePreparation
 	state.mu.Lock()
+	if retry := state.retry; retry != nil && retry.requestID == w.RequestID {
+		state.retry = nil
+		if retry.requestedAt == w.RequestedAt.Unix() && retry.identity == preparationIdentity(w) {
+			state.mu.Unlock()
+			return retry.refusal
+		}
+	}
 	if state.closed || state.running || state.granting != "" || state.receipts != seen {
 		state.mu.Unlock()
-		return
+		return nil
 	}
 	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), reclaimDeadline)
 	run = taskresources.WithCallback(taskresources.WithCaller(run, "heavy.acquire", w.RequestID), w.CallbackTaskID)
@@ -161,6 +188,14 @@ func (b *Broker) startResourcePreparation(ctx context.Context, w store.LeaseRow,
 		if !present {
 			return
 		}
+		if result.Refusal != nil && isChangedMeasurementRefusal(*result.Refusal) {
+			state.mu.Lock()
+			if run.Err() == nil {
+				state.retry = &resourcePreparationRetry{w.RequestID, result.RequestedAt, result.Identity, *result.Refusal}
+			}
+			state.mu.Unlock()
+			return
+		}
 		body, _ := json.Marshal(result)
 		if err := b.Store.Append(rec, store.Event{Kind: "resource.preparation.finished", Subject: w.RequestID, Payload: body}); err != nil {
 			log.Printf("resource preparation receipt unavailable: %v", err)
@@ -172,6 +207,7 @@ func (b *Broker) startResourcePreparation(ctx context.Context, w store.LeaseRow,
 		state.receipts++
 		state.mu.Unlock()
 	}()
+	return nil
 }
 
 // An abandoned poll must not occupy the one preparation worker for the whole
@@ -207,6 +243,9 @@ func (b *Broker) cancelResourcePreparation(id string) {
 	state := &b.resourcePreparation
 	state.mu.Lock()
 	defer state.mu.Unlock()
+	if state.retry != nil && state.retry.requestID == id {
+		state.retry = nil
+	}
 	if state.running && state.request == id && state.cancel != nil {
 		state.cancel()
 	}

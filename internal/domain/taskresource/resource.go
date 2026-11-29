@@ -34,6 +34,13 @@ const (
 // when a managed change overlaps accounting.
 const AdmissionMeasurementAttemptsLimit = 2
 
+// MeasurementRetrySecondsLimit paces a new request after concurrent changes
+// exhausted the admission scan attempts.
+const MeasurementRetrySecondsLimit = 5
+
+// MeasurementChangedCode is the transient storage admission refusal.
+const MeasurementChangedCode = "resource_measurement_changed"
+
 type Class string
 
 const (

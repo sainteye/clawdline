@@ -9,6 +9,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -25,6 +27,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
 func heavyConversation(getenv func(string) string) string {
@@ -361,16 +364,40 @@ type heavySlot struct {
 // the slot is its own.
 func (s *heavySlot) acquire(req contract.LeaseRequest, deadline time.Time, wait time.Duration, d heavyDeps, tryHandoff func(string) bool) int {
 	queued := false
+	retryingMeasurement := false
 	since := d.now()
 	for {
-		a, err := s.b.request("POST", "/v1/orchestrator/leases", nil, req, "")
+		ctx := context.Background()
+		cancel := func() {}
+		if retryingMeasurement {
+			remaining := deadline.Sub(d.now())
+			if remaining <= 0 {
+				return s.acquireTimedOut(wait)
+			}
+			ctx, cancel = context.WithTimeout(ctx, remaining)
+		}
+		a, err := s.b.requestContext(ctx, "POST", "/v1/orchestrator/leases", nil, req, "")
+		timedOut := retryingMeasurement && (ctx.Err() == context.DeadlineExceeded || !d.now().Before(deadline))
+		cancel()
+		if err != nil && retryingMeasurement {
+			s.abandonUnconfirmedRetry()
+		}
+		var reply contract.LeaseReply
+		_ = json.Unmarshal(a.Body, &reply)
+		if timedOut {
+			if a.ok() && reply.State == "granted" {
+				s.held = true
+				s.release()
+				s.b = nil
+			}
+			return s.acquireTimedOut(wait)
+		}
 		if err != nil {
 			s.say(cliCopy("misc", "heavy.admission_unconfirmed", "the compile request could not be confirmed (%v); the command was not run"), err)
 			s.cancel()
 			return 1
 		}
-		var reply contract.LeaseReply
-		_ = json.Unmarshal(a.Body, &reply)
+		pause, retryMessage := heavyMeasurementRetry(a)
 		switch {
 		case a.ok() && reply.State == "granted":
 			if queued {
@@ -403,6 +430,12 @@ func (s *heavySlot) acquire(req contract.LeaseRequest, deadline time.Time, wait 
 					wait, heavyExitTimedOut)
 				queued = true
 			}
+		case pause > 0:
+			retryingMeasurement = true
+			if !queued {
+				s.say("%s", retryMessage)
+				queued = true
+			}
 		default:
 			code, message := a.refusal()
 			if queued {
@@ -411,18 +444,43 @@ func (s *heavySlot) acquire(req contract.LeaseRequest, deadline time.Time, wait 
 			s.say(cliCopy("misc", "heavy.slot_refused_stop", "the compile slot was refused (%d %s: %s); the command was not run"), a.Status, code, message)
 			return 1
 		}
-		if !d.now().Before(deadline) {
-			s.say(cliCopy("misc", "heavy.slot_timed_out", "waited %s (--max-wait) for the compile slot without getting it; the command was not run (exit %d)"),
-				wait, heavyExitTimedOut)
-			s.cancel()
-			return heavyExitTimedOut
+		remaining := deadline.Sub(d.now())
+		if remaining <= 0 {
+			return s.acquireTimedOut(wait)
 		}
-		pause := d.poll
-		if r := time.Duration(reply.RetryAfterSeconds) * time.Second; r > pause {
-			pause = r
+		if pause == 0 {
+			pause = max(d.poll, time.Duration(reply.RetryAfterSeconds)*time.Second)
+		}
+		if retryingMeasurement {
+			pause = min(pause, remaining)
 		}
 		d.sleep(pause)
 	}
+}
+
+func heavyMeasurementRetry(a answer) (time.Duration, string) {
+	if a.Status != http.StatusServiceUnavailable {
+		return 0, ""
+	}
+	var reply struct {
+		Error struct {
+			Code       string `json:"code"`
+			RetryAfter int64  `json:"retry_after"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(a.Body, &reply) != nil || reply.Error.Code != taskresource.MeasurementChangedCode ||
+		reply.Error.RetryAfter <= 0 || reply.Error.RetryAfter > math.MaxInt64/int64(time.Second) {
+		return 0, ""
+	}
+	_, message := a.refusal()
+	return time.Duration(reply.Error.RetryAfter) * time.Second, message
+}
+
+func (s *heavySlot) acquireTimedOut(wait time.Duration) int {
+	s.say(cliCopy("misc", "heavy.slot_timed_out", "waited %s (--max-wait) for the compile slot without getting it; the command was not run (exit %d)"),
+		wait, heavyExitTimedOut)
+	s.cancel()
+	return heavyExitTimedOut
 }
 
 // keepAlive renews the slot while the command runs. A lost lease is said and
@@ -484,6 +542,16 @@ func (s *heavySlot) cancel() {
 		return
 	}
 	_, _ = s.b.request("POST", "/v1/orchestrator/leases/cancel", nil, s.owner(""), "")
+	s.b = nil
+}
+
+// The retry may have acquired a lease just before its response timed out.
+func (s *heavySlot) abandonUnconfirmedRetry() {
+	a, err := s.b.request("POST", "/v1/orchestrator/leases/cancel", nil, s.owner(""), "")
+	if code, _ := a.refusal(); err != nil || code == "not_queued" {
+		s.held = true
+		s.release()
+	}
 	s.b = nil
 }
 
