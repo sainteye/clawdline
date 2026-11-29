@@ -141,3 +141,16 @@ test("without keep a new key starts empty; with keep it shows the last answer un
   await h.settle()
   assert.equal(h.state().data, "for c")
 })
+
+test("with keep a pause keeps the last answer, and showing again reads with it on screen", async () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"), { keep: true })
+  h.reads[0].resolve("one")
+  await h.settle()
+  h.r.set(null, h.reader("a"), { keep: true })
+  assert.equal(h.state().status, "idle")
+  assert.equal(h.state().data, "one")
+  h.r.set("a", h.reader("a"), { keep: true })
+  assert.equal(h.reads.length, 2)
+  assert.equal(h.state().data, "one")
+})

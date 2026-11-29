@@ -17,8 +17,9 @@
  *   then is made once when the page is seen again.
  * - A null key reads nothing and says so (`idle`).
  * - With `keep`, a new key keeps showing the last answer while its own first
- *   read is out (`status` is `loading`), for a view where several sources
- *   are read together and adding one should not blank the others.
+ *   read is out (`status` is `loading`), and a null key keeps it while
+ *   nothing is read: for a view where adding a source should not blank the
+ *   others, or a tab that pauses its reads while it is not shown.
  */
 import type { Visibility } from "../poll.ts"
 
@@ -104,7 +105,7 @@ export class KeyedRead<T> {
     this.cancelTimer()
     this.parked = false
     if (key === null) {
-      this.emit(idleReadState<T>())
+      this.emit({ ...idleReadState<T>(), data: keep ? this.state.data : undefined })
       return
     }
     this.emit({ key, status: "loading", data: keep ? this.state.data : undefined, error: undefined, reading: false })

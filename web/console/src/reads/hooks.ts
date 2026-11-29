@@ -98,7 +98,7 @@ export function useRead<T>(
   const shown: ReadState<T> = state.key === key
     ? state
     : key === null
-      ? idleReadState<T>()
+      ? { ...idleReadState<T>(), data: keep ? state.data : undefined }
       : { key, status: "loading", data: keep ? state.data : undefined, error: undefined, reading: false }
   return { ...shown, refresh }
 }

@@ -1,6 +1,6 @@
 import { catalogFormat } from "../../catalog.js"
 import { catalogWord } from "../../catalog.js"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import type { CapacityEntry, CapacityPanel } from "@clawdline/contract"
 import * as L from "../../legacy/bridge.js"
 import { headerReadDiagnostics } from "../../cloud/relay-reader.js"
@@ -18,6 +18,7 @@ import {
 } from "./capacity.js"
 import "./capacity.css"
 import { capacityExplanation } from "./capacity-help.js"
+import { useRead } from "../../reads/hooks.js"
 
 /** How often an open Settings page reads the register again. */
 const POLL_MS = 15_000
@@ -47,8 +48,9 @@ const POLL_MS = 15_000
  * when it is not.
  */
 export function CapacityBlock({ shown }: { shown: boolean }) {
-  const [panel, setPanel] = useState<CapacityPanel | null>(null)
-  const [failure, setFailure] = useState("")
+  const capacity = useRead<CapacityPanel>(shown ? "capacity" : null, () => readCapacity(), { everyMs: POLL_MS, keep: true })
+  const panel = capacity.data ?? null
+  const failure = capacity.status === "failed" ? L.failureSentence(capacity.error, catalogWord("literal", "aff43bfb749b")) : ""
   const [all, setAll] = useState(false)
   const [diagnosticStatus, setDiagnosticStatus] = useState("")
 
@@ -63,27 +65,6 @@ export function CapacityBlock({ shown }: { shown: boolean }) {
       setDiagnosticStatus(catalogWord("literal", "ec06934bf3cc"))
     }
   }
-
-  useEffect(() => {
-    if (!shown) return
-    let live = true
-    const read = () =>
-      readCapacity()
-        .then((next) => {
-          if (!live) return
-          setPanel(next)
-          setFailure("")
-        })
-        .catch((error: unknown) => {
-          if (live) setFailure(L.failureSentence(error, catalogWord("literal", "aff43bfb749b")))
-        })
-    void read()
-    const timer = setInterval(read, POLL_MS)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [shown])
 
   const rows = panel ? [...panel.capacity.entries].sort(bySeverity) : []
   const loud = rows.filter((r) => r.state !== "ok")
