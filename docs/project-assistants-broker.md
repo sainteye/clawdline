@@ -165,6 +165,28 @@ release, or a whole feature handed off end to end).
   closure. `close_blocked` is `pa_read_only` field `root_close_blocked`; a
   Session that changed during the close is `pa_context_stale`; a repeat
   after the closure returns the closed link.
+- **The Bot's agent as a CLI caller.** Decided 2026-11-29 with the same
+  incident: the Bot's agent runs `clawdline` commands with the machine
+  credential and its own native session id in `CLAUDE_CODE_SESSION_ID` /
+  `CODEX_THREAD_ID`, and no terminal row has that id. The Host keeps an
+  in-memory registry (`projectassistanthost/agent_callers.go`): each owned
+  provider open records the native session id with the Bot's key, name,
+  agent, folder and the turn's own output tools, and the entry ends with the
+  turn's work lifetime. `Broker.BotAgent` reads it; `Broker.LiveCaller` and
+  `LiveRootCaller` fall back to it only after the terminal lookup answers
+  `session_not_found`, and return a row with the Bot's name and no terminal
+  id. Accepted on the caller side only: `clawdline send` (sender), notes
+  (source, with an explicit `--target`), session to-dos, and
+  `clawdline image send`, which with no `--target` sends the conversation
+  and, for a Bot, shows the pictures through the turn's `send_file`. Kept:
+  anything that types into the caller or hands it a tab. `dispatch` and
+  `callback` keep `root_unresolved`, because their completion notice is
+  typed into the Root's terminal and a CLI caller carries no authenticated
+  Bot command for the work-completion wake; the refusal names
+  `dispatch_work`. `clawdline handoff` answers `sender_is_bot` and names
+  `dispatch_work` in Root mode. The browser route still refuses
+  (`project-assistants-browser.md`); Board relays need the person's run, which
+  a Bot turn does not have. An unknown conversation is refused as before.
 - **The Root's brief.** The ordinary five-section Root Assignment brief
   (objective = title, scope = brief, constraints, references, acceptance) plus
   an `OPENED BY A BOT` section: who opened it, that it is nobody's child and

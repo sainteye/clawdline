@@ -1505,7 +1505,8 @@ Do not pick an existing Session from the address book and `send` it your state; 
 own work and does not become the owner of yours.
 
 - `to_session` is a **terminal id**: a message follows the tab you meant, not a conversation.
-  `from_session` is your terminal or conversation id (the command fills it in).
+  `from_session` is your terminal or conversation id (the command fills it in). A Bot's own agent,
+  inside a running turn, is a sender under the Bot's name; it is never a recipient, since it has no terminal.
 - Text only, at most 100,000 characters. There is no `images` field: one sent is silently dropped.
 - `ok` means the bytes reached a composer, not that anybody read them.
 - It can take tens of seconds: the daemon reads every session on the machine before it types (about
@@ -1536,7 +1537,9 @@ It stores the pictures as shown in your own Session, and the console draws them 
 reply your Session writes into its record after they are stored** — usually the message that ran
 the command, since Claude Code records it after the command starts, otherwise the next one.
 Nothing has to be written into it. It is
-`POST /v1/artifacts/images` with `{"images": [{"path": …}], "terminal": "<your terminal id>"}`.
+`POST /v1/artifacts/images` with `{"images": [{"path": …}], "conversation": "<your conversation id>"}`,
+or `"terminal"` with `--target`. Run by a Bot's own agent, it shows the pictures in the Bot's chat
+as `send_file` cards under the running turn instead; each must be inside the Bot's working directory.
 
 - **Stored is not seen.** The command answering is not the person seeing the pictures. They appear
   once that reply is in the record; `GET /v1/transcript?session=<terminal id>` then lists them in that
