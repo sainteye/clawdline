@@ -16,7 +16,8 @@ import (
 const AssistantWorkMessageSourcePrefix = "bot-work:"
 
 // AssistantMessageWork types a Bot's message into the composer of a work
-// Session that this Bot conversation dispatched and that is still running.
+// Session this Bot, or another Bot of its Project, dispatched and whose
+// Session is still open. A finished task's open Session is resumed by it.
 //
 // The task record decides everything the model may not: the owner, the
 // target terminal and the label. The model supplies only the task id, the
@@ -44,7 +45,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		return Relayed{}, err
 	}
 	owner := r.AssistantOwner
-	if !ownsAssistantWork(owner, actor, current) {
+	if !ownsAssistantWork(owner, actor) {
 		return Relayed{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 
@@ -69,19 +70,35 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		}
 	}()
 
-	switch {
-	case r.State.Terminal():
-		return Relayed{}, assistantFailure(pa.Expired, "work_finished")
-	case r.State != StateBriefed || r.ChildTerminalID == "":
+	finished := r.State.Terminal()
+	if !finished && (r.State != StateBriefed || r.ChildTerminalID == "") {
 		// Before the worker signs for its briefing, typing would land in
 		// the briefing itself.
 		return Relayed{}, assistantFailure(pa.Offline, "work_not_running")
 	}
-	target, ok := b.sessionByTerminal(ctx, r.ChildTerminalID)
-	if !ok || !target.IsAssistant() {
+	var target session.Session
+	ok := false
+	if r.ChildTerminalID != "" {
+		target, ok = b.sessionByTerminal(ctx, r.ChildTerminalID)
+	}
+	if finished {
+		// A finished task's own work Session that is still open is resumed
+		// by the message. One that is gone, replaced or being closed by the
+		// broker stays out of reach.
+		if !ok || !sameAssistantWorkSession(r, target) {
+			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
+		}
+		closing, err := b.Store.Effects(ctx, EffectCloseChild, r.ID)
+		if err != nil {
+			return Relayed{}, storeError(err)
+		}
+		if len(closing) != 0 {
+			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
+		}
+	} else if !ok || !target.IsAssistant() {
 		return Relayed{}, assistantFailure(pa.Offline, "work_session")
 	}
-	if r.AssistantReview != nil {
+	if r.AssistantReview != nil && !finished {
 		if r.assistantReviewExpired(b.now()) {
 			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
 		}
@@ -105,7 +122,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	source := messageSource{ID: AssistantWorkMessageSourcePrefix + taskID, Assistant: sender, Label: name + " (dispatcher)"}
 	body := AssistantWorkMessageBody(name, text)
 	var review *Record
-	if r.AssistantReview != nil {
+	if r.AssistantReview != nil && !finished {
 		review = &r
 		round := r.AssistantReview.Round
 		if r.awaitingDispatcher() {

@@ -59,29 +59,23 @@ type AssistantCurrent struct {
 	SharedSettings pa.SharedSettings
 	DispatchAgents []pa.DispatchAgentOption
 	Resolved       pa.ResolvedDispatch
-	// WorkOwner is the Bot conversation whose dispatched work this execution
-	// may also read and message. The host sets it only for a Bot's private
-	// thread worker answering another Bot's request, to the durable owner of
-	// that worker. It is zero otherwise and never comes from a model.
+	// WorkOwner is the Bot conversation a private thread worker dispatches
+	// for: the host resolves it to the durable owner of that worker, so the
+	// work and its notice belong to the owner's main chat. It is zero for a
+	// Bot's own chat and never comes from a model.
 	WorkOwner pa.Fence
 }
 
-// ownsAssistantWork reports whether the verified actor may act on work this
-// owner dispatched: its own conversation, or the one the host resolved as
-// the owner of the actor's thread worker on the same machine.
-func ownsAssistantWork(owner *AssistantOwner, actor pa.AssistantExecutionActor, current AssistantCurrent) bool {
+// ownsAssistantWork reports whether the verified actor may read, message or
+// close work this owner dispatched: any conversation of any Bot in the same
+// Project on the same machine, the owner's own conversations included.
+// Another Project or another machine never may.
+func ownsAssistantWork(owner *AssistantOwner, actor pa.AssistantExecutionActor) bool {
 	if owner == nil {
 		return false
 	}
-	same := func(f pa.Fence) bool {
-		return f.Key == owner.Fence.Key && f.Project == owner.Fence.Project && f.ConversationID == owner.Fence.ConversationID
-	}
-	if same(actor.Fence) {
-		return true
-	}
-	delegated := current.WorkOwner
-	return delegated.Key.BotID != "" && delegated.ConversationID != "" &&
-		delegated.Key.MachineID == actor.Fence.Key.MachineID && delegated.Project == actor.Fence.Project && same(delegated)
+	o, a := owner.Fence, actor.Fence
+	return o.Key.MachineID != "" && o.Key.MachineID == a.Key.MachineID && o.Project == a.Project
 }
 
 type AssistantAuthorityOptions struct {
@@ -194,9 +188,9 @@ func (a *AssistantAuthority) checkCurrent(ctx context.Context, actor pa.Assistan
 		if err = c.Feature.CheckWrite(); err != nil {
 			return c, err
 		}
-		if !(c.DispatchAllowed && c.Fence.Project.Kind == pa.RepositoryProject) && !c.ProjectDispatchAllowed && !c.ProjectDispatchAskable {
-			return c, assistantFailure(pa.ScopeDenied, "dispatch_policy")
-		}
+		// Whether this turn may start work is decided at dispatch admission
+		// (checkAssistantRequest). Reading, messaging and closing work the
+		// Bot already dispatched need no worktree ability.
 		if c.ActiveTurnID == "" {
 			return c, assistantFailure(pa.StaleVersion, "active_turn")
 		}
@@ -276,13 +270,12 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 	}
 	var workOwner pa.Fence
 	if q.OwnerTurnID != "" || q.OwnerFence != (pa.Fence{}) {
-		// Only a thread worker answering another Bot hands its work to the
-		// main chat the host resolved for it, and only for plain work in
-		// that Project: Board items, completion turns and other Projects
-		// still need the person's own turn.
+		// Only a private thread worker hands its work to the main chat the
+		// host resolved for it, and only inside that Project: another
+		// Project still needs the person's own turn and its card.
 		owner := c.WorkOwner
 		if owner.Key.BotID == "" || q.OwnerTurnID == "" || q.OwnerFence.Key != owner.Key || q.OwnerFence.Project != owner.Project ||
-			q.OwnerFence.ConversationID != owner.ConversationID || q.BoardItemID != "" || q.ContinueOnCompletion || q.TargetProject != (pa.ProjectScope{}) {
+			q.OwnerFence.ConversationID != owner.ConversationID || q.TargetProject != (pa.ProjectScope{}) {
 			return c, assistantFailure(pa.ScopeDenied, "work_owner")
 		}
 		workOwner = owner
@@ -621,8 +614,7 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 // of the historical execution generation. The supplied actor must itself be
 // current. It never creates, resumes, respawns or lands a task.
 func (b *Broker) AssistantStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (AssistantWorkSnapshot, error) {
-	current, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork)
-	if err != nil {
+	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
 		return AssistantWorkSnapshot{}, err
 	}
 	if !IsTaskID(taskID) {
@@ -632,7 +624,7 @@ func (b *Broker) AssistantStatus(ctx context.Context, actor pa.AssistantExecutio
 	if err != nil {
 		return AssistantWorkSnapshot{}, err
 	}
-	if !ownsAssistantWork(r.AssistantOwner, actor, current) {
+	if !ownsAssistantWork(r.AssistantOwner, actor) {
 		return AssistantWorkSnapshot{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	return AssistantWorkSnapshotOf(r), nil

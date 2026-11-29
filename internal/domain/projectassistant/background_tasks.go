@@ -20,7 +20,7 @@ func (b Bot) BackgroundConcurrency() int {
 	return b.BackgroundThreads
 }
 
-// BackgroundTask belongs to the Bot that received the user's message. Its
+// BackgroundTask belongs to the Bot whose turn started it. Its
 // brief and source message remain available when the worker's turn changes.
 type BackgroundTask struct {
 	ID              string    `json:"id"`
@@ -43,11 +43,10 @@ func ValidateBackgroundBrief(title, brief string) error {
 	return nil
 }
 
-// CanDelegateBackground limits the tool to an active, ordinary chat turn.
-// Instructions and model text never select that authority.
+// CanDelegateBackground admits background work from any running turn of
+// this machine. A request from another machine starts nothing here.
 func CanDelegateBackground(turn Turn) bool {
-	return turn.Room == nil && turn.RoutineRunID == "" && turn.Network == nil &&
-		(turn.Origin == UserOrigin || turn.Origin == "") &&
+	return turn.Network == nil && turn.Origin != NetworkRequestOrigin &&
 		(turn.State == TurnRunning || turn.State == TurnWaitingPermission)
 }
 

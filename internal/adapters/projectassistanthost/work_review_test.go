@@ -14,11 +14,13 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // dispatchUnrequested dispatches without continue_on_completion and lets the
@@ -238,11 +240,28 @@ func TestWorkReviewTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 	if _, err := tools.DispatchToProject(ctx, "other", "Inspect elsewhere", "Read only.", []string{}, "other"); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "dispatch_project_direct" {
 		t.Fatalf("review turn cross-Project dispatch: %v", err)
 	}
-	if _, err := tools.DispatchWithCompletion(ctx, "callback", "Inspect the result", "Read only.", []string{}, "", "", ""); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "work_completion_origin" {
-		t.Fatalf("review turn completion callback: %v", err)
+	// A review turn may ask for its own completion turn.
+	if link, err := tools.DispatchWithCompletion(ctx, "callback", "Inspect the result again", "Read only.", []string{}, "", "", ""); err != nil || link.TaskID == "" {
+		t.Fatalf("review turn completion callback: %+v %v", link, err)
 	}
+	// Any Board item of the Project may be linked; one the Board does not hold is refused.
 	if _, err := tools.DispatchWithBoard(ctx, "board", "Inspect the result", "Read only.", []string{}, "", "", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "board_item_id" {
 		t.Fatalf("review turn Board dispatch: %v", err)
+	}
+	// A Board item no message ever named is linked from this review turn.
+	initialRecord, _, err := n.f.o.Broker.Record(ctx, initial.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	item := work.ItemV2{ID: "b2222222-2222-4222-8222-222222222222", ProjectID: n.bot.Project.ProjectID, ProjectPath: initialRecord.ProjectDir,
+		Kind: work.KindIssue, Title: "Keep the review evidence", Phase: work.PhaseImplementing, OwnerSession: "board-owner",
+		DeploymentPolicy: work.DeployAgentDecides, CreatedBy: "person", CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
+	if err = n.f.o.Broker.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error { return tx.CreateItem(item, "person", "{}") }); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := tools.DispatchWithBoard(ctx, "board-real", "Inspect the result", "Read only.", []string{}, "", "", item.ID); err != nil || link.BoardItemID != item.ID {
+		t.Fatalf("review turn linked a Board item of its Project: %+v %v", link, err)
 	}
 	for _, project := range []string{"own", ""} {
 		link, err := tools.DispatchToProject(ctx, "review-read", "Inspect the result", "Read only.", []string{}, project)

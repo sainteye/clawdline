@@ -8,8 +8,8 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-const workStatusDescription = "Read a work receipt owned by this execution; it cannot grant human approval. " +
-	"Use task_id for an explicit status question or receipt recovery. End your turn while work runs; the daemon brings back the result automatically. A repeated check for a running task returns work_completion_pending: end the turn. After dispatch_work answered pa_outcome_unknown without a task_id, give the same idempotency_key instead: " +
+const workStatusDescription = "Read work this Bot or another Bot of its Project dispatched; it cannot grant human approval. " +
+	"Use task_id for an explicit status question or receipt recovery. End your turn while work runs; the daemon brings back the result automatically. After dispatch_work answered pa_outcome_unknown without a task_id, give the same idempotency_key instead: " +
 	"state accepted returns the task_id and work; not_accepted means safe_to_resend_same_key, so resend the same key and content once; " +
 	"undetermined is unsafe to resend. An unknown key returns pa_not_found. In awaiting_dispatcher, the worker waits until review_deadline. Use message_work to resume it or close report_round."
 

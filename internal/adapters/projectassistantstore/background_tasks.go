@@ -55,7 +55,12 @@ func (s *Store) AdmitBackgroundTask(ctx context.Context, command pa.Command, tas
 	if a.Conversation.ActiveTurnID != turn.ID || turn.Fence != task.Fence || a.Bindings[task.Fence.BindingID].Revoked {
 		return pa.BackgroundTask{}, failure(pa.StaleGeneration, "background_origin")
 	}
-	if a.BackgroundOwner != nil || !pa.CanDelegateBackground(turn) {
+	if a.BackgroundOwner != nil {
+		// One level of background owners: StartBackgroundTask never starts
+		// work a thread worker queued, so it would wait forever.
+		return pa.BackgroundTask{}, failure(pa.ScopeDenied, "background_worker")
+	}
+	if !pa.CanDelegateBackground(turn) {
 		return pa.BackgroundTask{}, failure(pa.ScopeDenied, "background_origin")
 	}
 	task.OriginMessageID = turn.MessageID

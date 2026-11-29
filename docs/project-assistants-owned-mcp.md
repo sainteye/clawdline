@@ -22,7 +22,8 @@ that already allow dispatch. The result returns to the dispatching Bot's main
 chat, including when automatic work review is off. In local request, reply and
 review turns, an explicit name or path that resolves to the Bot's own Project
 works the same way. A direct user turn is required to name a different
-Project, link a Board item or request `continue_on_completion`.
+Project (the cross-Project card). Linking a Board item and requesting
+`continue_on_completion` work on any turn.
 
 During a direct user turn, the designated Lead can set `project` on
 `dispatch_work` to a unique registered repository folder name or absolute
@@ -118,10 +119,11 @@ existing Cloud JSON parser. This narrow profile accepts string/integer RPC IDs.
 
 ## Linking a dispatch to a Board item
 
-When the person's current direct message explicitly names the full ID of an
-existing Board item, use `board_item_id` on `dispatch_work`. The Host checks the
-original message and the Broker checks the item against the destination
-Project. The task links to the item without changing the item's assignment or
+Any turn may set `board_item_id` on `dispatch_work` to the full ID of an
+existing Board item. The Broker checks the item against the destination
+Project; an item the Board does not hold, or one of another Project, is
+`pa_scope_denied`/`board_item_id`. Until 2026-11-29 the Host also required the
+ID to appear in the person's current direct message. The task links to the item without changing the item's assignment or
 phase. The chat's work card reads independent verification from that linked
 item and displays the exact candidate separately from the worker's commit and
 the Broker's confirmed landing. Opening the worker requires its original
@@ -130,17 +132,25 @@ terminal and conversation to still match the live Session.
 ## Messaging dispatched work
 
 `message_work` lets a Bot correct or add to a work Session it dispatched while
-that Session is still running. The model supplies only `task_id`, `text` and
+that Session is still open. The model supplies only `task_id`, `text` and
 `idempotency_key`; it never names a terminal, sender or identity. The Host
-binds the execution's signed actor, which needs the dispatch operation, and
-`Broker.AssistantMessageWork` reads the task record to decide the rest:
+binds the execution's signed actor. Every turn gets that actor, whatever its
+Project kind or dispatch policy: reading, messaging and closing work need no
+worktree ability, and only `dispatch_work` admission checks whether the turn
+may start new work. `Broker.AssistantMessageWork` reads the task record to
+decide the rest:
 
-- The task's `AssistantOwner` must match this Bot, Project and conversation,
-  otherwise `pa_scope_denied`/`work_owner`.
+- The task's `AssistantOwner` must be a Bot of the actor's Project on the
+  same machine: any conversation of the dispatching Bot, or any other Bot of
+  that Project. Another Project or machine is `pa_scope_denied`/`work_owner`.
+  `work_status`, `work_receipt` and `close` use the same rule.
 - The task must be briefed (the worker signed for its briefing) and its
   terminal must still be a live assistant Session. A queued or spawning task
-  answers `pa_offline`/`work_not_running`; a finished, failed or cancelled task
-  answers `pa_expired`/`work_finished`.
+  answers `pa_offline`/`work_not_running`. A finished, failed or cancelled
+  task whose own work Session (same terminal and conversation) is still open
+  receives the message, which resumes that Session; when the Session is gone,
+  replaced, or being closed by the broker, it answers
+  `pa_expired`/`work_finished`.
 - Text is at most `bots.work_message_bytes` (8,192 UTF-8 bytes), refused
   before acceptance with `pa_capacity_full`/`text`.
 
@@ -184,16 +194,19 @@ always comes from the task record and the background-task row, never from the
 model. The actor itself is still the worker's, signed for its live peer turn,
 so the capability ends with that turn.
 
-- `work_status` and `message_work` reach work this same Bot dispatched.
-- Work another Bot dispatched is refused as
-  `pa_scope_denied`/`work_dispatched_by_another_bot`: ask that Bot instead.
+- `work_status` and `message_work` reach work any Bot of the same Project on
+  this machine dispatched. Until 2026-11-29 work of another Bot was refused as
+  `pa_scope_denied`/`work_dispatched_by_another_bot`.
 - `message_work` text is prefixed with
   "轉述 <requesting Bot> 的請求／relaying a request from <requesting Bot>:", after
   the broker's dispatcher header, so the worker reads a peer's relayed request,
   not the person's authorization. A request from another machine names
   "another Bot". The prefix counts toward the 8,192-byte limit.
-- A background thread that is not answering another Bot still has no reach
-  into its owner's work; `message_work` there answers
+- Since 2026-11-29 every background thread turn, not only one answering
+  another Bot, keeps `dispatch_work`, routines, team tools, `list_bots`,
+  `message_bot`, `message_work` and `close`. Its owner is resolved the same way
+  on every turn, and its dispatched work belongs to the owner's main chat.
+  Before, those tools were removed and `message_work` answered
   `pa_scope_denied`/`message_work_from_main_chat`.
 
 Since 2026-11-24 a peer-request turn on this machine (`bot_request`) can also
@@ -205,7 +218,7 @@ the person had to repeat the request in that Bot's own chat.
 - `dispatch_work` dispatches into the recipient's own Project only. Another
   Project needs the person's card, which a peer turn cannot show, so it is
   refused as `pa_scope_denied`/`dispatch_project_direct`. Board items and
-  `continue_on_completion` still need a direct user turn.
+  `continue_on_completion` are accepted on any turn since 2026-11-29.
 - The browser owner is derived from the worker's own conversation, so the
   turn reaches only the tabs it opened, never the main chat's.
 - A request from another machine (`network_request`) still has neither.
@@ -475,3 +488,29 @@ captured turn, and late permission requests receive a cancelled outcome. A
 native prompt response seals the same permission lifetime. A cancelled client
 cannot be reused for another prompt or promote a late successful result;
 the runtime opens a new execution-owned client for its next turn.
+
+## Rules removed on 2026-11-29
+
+The person decided that a Bot tool keeps a refusal only for a documented,
+safety-critical reason. These refusals had none and were removed; every
+remaining refusal still writes a `refusal:` line to the daemon log.
+
+| Removed refusal | Before | Now |
+|---|---|---|
+| `pa_scope_denied`/`dispatch_policy` on reads | No actor was signed unless the turn could dispatch, so `work_status`, `message_work`, `close` and work receipts failed in a personal workspace or a turn without dispatch ability | Every turn is signed; only `dispatch_work` admission checks dispatch ability |
+| `pa_expired`/`work_finished` for an open Session | A finished task, and a reported round after 15 minutes, refused messages | A finished task's own open work Session is resumed by `message_work`; the post-report wait is 24 hours, capped by the task deadline |
+| Background thread tool stripping, `message_work_from_main_chat` | Background threads lost dispatch, routines, team, `list_bots`, `message_bot`, `message_work` and `close` | They keep them; the owner is resolved on every turn |
+| `work_owner` for another conversation or Bot of the Project, `work_dispatched_by_another_bot` | Only the dispatching conversation (or a peer thread's resolved owner) reached the work | Any Bot of the same Project on the same machine; another Project or machine is still refused |
+| `restart_continuation_tools`, `lead_call_tools` | Every tool refused on those turns | Tools behave as on any turn |
+| `background_origin` for non-user turns | `add_work` only from a direct user turn | Any running turn on this machine; a request from another machine is still refused |
+| `board_item_id` not named in the message, `work_completion_origin` | Board links and `continue_on_completion` needed the person's current message | Any turn; the Broker still checks the item belongs to the destination Project |
+| `work_completion_pending` | A second `work_status` of a running task in one turn was refused | An ordinary read |
+| `reaction_origin` | `react` only on a direct user turn | Any turn; the reaction lands on the message the turn answers |
+
+Kept, with their reasons: a background thread worker cannot queue background
+work of its own (`background_worker`), because the queue starts only tasks a
+main chat owns and a worker's would wait forever; cross-Project dispatch still
+needs the person's card on their own turn; requests from another machine
+(`network_*`, `peer_dispatch`) start nothing here; Root mode, dispatch mode,
+claims symlink checks, connector selection, the Lead role, memory edits from
+other Bots' turns, and capability, fence and revocation checks are unchanged.

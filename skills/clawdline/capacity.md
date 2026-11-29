@@ -273,7 +273,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `bots.unscanned_census_gap_ms` | 10000 | `milliseconds` | `refuse` | `diagnostics, sender` | — |
 | `bots.user_message_bytes` | 524288 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.work_continuations` | 3 | `rows` | `refuse` | `diagnostics, sender` | — |
-| `bots.work_dispatcher_wait_seconds` | 900 | `seconds` | `expire` | `diagnostics, sender` | — |
+| `bots.work_dispatcher_wait_seconds` | 86400 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `bots.work_message_bytes` | 8192 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.activity_picture_bytes` | 98304 | `bytes` | `refuse` | `diagnostics` | — |
 | `browser.activity_picture_rows` | 40 | `rows` | `evict_oldest` | `diagnostics` | — |

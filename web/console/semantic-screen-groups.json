@@ -1,8 +1,8 @@
 {
   "version": 1,
   "englishContentKeys": 15029,
-  "riskKeys": 6352,
-  "nonRiskCount": 8677,
+  "riskKeys": 6354,
+  "nonRiskCount": 8675,
   "groups": [
     {
       "name": "acp / other",
@@ -8688,7 +8688,7 @@
     },
     {
       "name": "transparency / other",
-      "count": 250,
+      "count": 248,
       "sources": [
         "src/pages/transparency/catalog.json"
       ],
@@ -8798,7 +8798,6 @@
         "transparency.card.notice.title",
         "transparency.card.persistent-bot-api-key.summary",
         "transparency.card.persistent-bot-api-key.title",
-        "transparency.card.persistent-bot-background-tasks.condition",
         "transparency.card.persistent-bot-background-tasks.summary",
         "transparency.card.persistent-bot-background-tasks.title",
         "transparency.card.persistent-bot-fallback.summary",
@@ -8843,7 +8842,6 @@
         "transparency.card.persistent-bot-voice.title",
         "transparency.card.persistent-bot-work-completion.summary",
         "transparency.card.persistent-bot-work-completion.title",
-        "transparency.card.persistent-bot-work-message.how",
         "transparency.card.persistent-bot-work-message.summary",
         "transparency.card.persistent-bot-work-message.title",
         "transparency.card.persistent-bots.summary",
