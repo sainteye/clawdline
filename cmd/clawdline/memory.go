@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/memory"
@@ -62,6 +63,51 @@ func memoryCommand(args []string) {
 	os.Exit(runMemory(args, os.Stdin, os.Stdout, os.Stderr, openMemoryDaemon))
 }
 
+// memoryClassificationFlags are the two optional, mutually exclusive ways an
+// entry says how it is kept.
+func memoryClassificationFlags(fs *flag.FlagSet) (enforcedBy, needsJudgment *string) {
+	return fs.String("enforced-by", "", memoryCopy("flag_enforced_by", "optional: the check (test, lint, guard or hook) that enforces the entry")),
+		fs.String("needs-judgment", "", memoryCopy("flag_needs_judgment", "optional: why the entry cannot be checked mechanically"))
+}
+
+// memoryFlagGiven is whether any of names was set on the command line, even
+// to an empty value.
+func memoryFlagGiven(fs *flag.FlagSet, names ...string) bool {
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || slices.Contains(names, f.Name) })
+	return given
+}
+
+// memoryFlagMisuse is the usage mistake of a flag given to a command it is
+// not for, or empty.
+func memoryFlagMisuse(verb string, groupGiven, classificationGiven bool) string {
+	writes := verb == "add" || verb == "update"
+	switch {
+	case groupGiven && !writes && verb != "list":
+		return memoryCopy("group_flag_for", "--group is for list, add and update")
+	case classificationGiven && !writes:
+		return memoryCopy("classification_flag_for", "--enforced-by and --needs-judgment are for add and update")
+	}
+	return ""
+}
+
+// keepMemoryFields copies onto an update what its command line left out:
+// the entry's current group, its current classification, or both.
+func keepMemoryFields(entry *memory.Entry, current []byte, groupGiven, classificationGiven bool, stderr io.Writer) int {
+	var e contract.ProjectMemoryEntry
+	if json.Unmarshal(current, &e) != nil {
+		fmt.Fprintln(stderr, memoryCopy("show_unreadable_update", "clawdline memory update: the daemon's answer was not readable"))
+		return memoryExitUnknown
+	}
+	if !groupGiven {
+		entry.Group = e.Group
+	}
+	if !classificationGiven {
+		entry.EnforcedBy, entry.NeedsJudgment = e.EnforcedBy, e.NeedsJudgment
+	}
+	return memoryExitOK
+}
+
 // memoryDaemon is the daemon a command talks to; a test hands one in.
 type memoryDaemon interface {
 	request(method, path string, query url.Values, body any, key string) (answer, error)
@@ -89,8 +135,7 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 	fromClaude := fs.Bool("from-claude", false, memoryCopy("flag_from_claude", "import Claude Code's auto-memory for this Project"))
 	apply := fs.Bool("apply", false, memoryCopy("flag_apply", "copy the entries the import listed"))
 	group := fs.String("group", "", memoryCopy("flag_group", "the group an entry is filed under, or the group to list"))
-	enforcedBy := fs.String("enforced-by", "", memoryCopy("flag_enforced_by", "optional: the check (test, lint, guard or hook) that enforces the entry"))
-	needsJudgment := fs.String("needs-judgment", "", memoryCopy("flag_needs_judgment", "optional: why the entry cannot be checked mechanically"))
+	enforcedBy, needsJudgment := memoryClassificationFlags(fs)
 	// A name may come before the flags (`show foo --json`) as well as after.
 	var positional []string
 	for len(rest) > 0 {
@@ -103,12 +148,8 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 			rest = rest[1:]
 		}
 	}
-	groupGiven := false
-	classificationGiven := false
-	fs.Visit(func(f *flag.Flag) {
-		groupGiven = groupGiven || f.Name == "group"
-		classificationGiven = classificationGiven || f.Name == "enforced-by" || f.Name == "needs-judgment"
-	})
+	groupGiven := memoryFlagGiven(fs, "group")
+	classificationGiven := memoryFlagGiven(fs, "enforced-by", "needs-judgment")
 	usage := func(msg string) int {
 		fmt.Fprintf(stderr, memoryCopy("usage_error", "clawdline memory %s: %s\n\n%s\n"), verb, msg, memoryCopy("usage", memoryUsage))
 		return memoryExitUsage
@@ -143,11 +184,8 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 	if verb != "import" && *apply {
 		return usage(memoryCopy("apply_for_import", "--apply is for import"))
 	}
-	if groupGiven && verb != "list" && verb != "add" && verb != "update" {
-		return usage(memoryCopy("group_flag_for", "--group is for list, add and update"))
-	}
-	if classificationGiven && verb != "add" && verb != "update" {
-		return usage(memoryCopy("classification_flag_for", "--enforced-by and --needs-judgment are for add and update"))
+	if misuse := memoryFlagMisuse(verb, groupGiven, classificationGiven); misuse != "" {
+		return usage(misuse)
 	}
 	if *group != "" && !memory.ValidName(*group) {
 		fmt.Fprintf(stderr, memoryCopy("group_refused", "clawdline memory %s: refused: %q is not a group (lowercase letters, digits and single hyphens)\n"), verb, *group)
@@ -321,16 +359,8 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 			if code != memoryExitOK {
 				return code
 			}
-			var current contract.ProjectMemoryEntry
-			if json.Unmarshal(a.Body, &current) != nil {
-				fmt.Fprintln(stderr, memoryCopy("show_unreadable_update", "clawdline memory update: the daemon's answer was not readable"))
-				return memoryExitUnknown
-			}
-			if !groupGiven {
-				entry.Group = current.Group
-			}
-			if !classificationGiven {
-				entry.EnforcedBy, entry.NeedsJudgment = current.EnforcedBy, current.NeedsJudgment
+			if code := keepMemoryFields(&entry, a.Body, groupGiven, classificationGiven, stderr); code != memoryExitOK {
+				return code
 			}
 		}
 		a, code := call(method, path, wire(entry))

@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "englishContentKeys": 15041,
-  "riskKeys": 6358,
-  "nonRiskCount": 8683,
+  "englishContentKeys": 15043,
+  "riskKeys": 6359,
+  "nonRiskCount": 8684,
   "groups": [
     {
       "name": "acp / other",
@@ -640,7 +640,7 @@
     },
     {
       "name": "capacityRow / other",
-      "count": 844,
+      "count": 845,
       "sources": [
         null
       ],
@@ -1210,6 +1210,7 @@
         "capacityRow.iterm.stall_cooldown_seconds.what",
         "capacityRow.iterm.stall_section_bytes.what",
         "capacityRow.memory.archive_entries.what",
+        "capacityRow.memory.classification_bytes.what",
         "capacityRow.memory.description_bytes.what",
         "capacityRow.memory.dream_runs.what",
         "capacityRow.memory.dream_state_bytes.full",

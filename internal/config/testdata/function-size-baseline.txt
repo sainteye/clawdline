@@ -9,7 +9,7 @@ cmd/clawdline/item.go	sessionItem	303	101
 cmd/clawdline/main.go	main	142	66
 cmd/clawdline/main.go	serve	102	22
 cmd/clawdline/main.go	startCloudLine	110	27
-cmd/clawdline/memory.go	runMemory	293	95
+cmd/clawdline/memory.go	runMemory	292	95
 cmd/clawdline/opsdocs.go	runOps	196	61
 cmd/clawdline/playbook.go	runPlaybook	103	33
 cmd/clawdline/setup.go	runSetup	132	40

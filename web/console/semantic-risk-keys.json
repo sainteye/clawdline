@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "englishKeys": 15041,
+  "englishKeys": 15043,
   "counts": {
     "negation": 3779,
-    "state": 2567,
+    "state": 2568,
     "permission": 882,
     "deletion": 363,
     "uncertainty": 589
   },
-  "unionCount": 6358,
+  "unionCount": 6359,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -4422,6 +4422,7 @@
       "capacityRow.iterm.viewer_concurrent.what",
       "capacityRow.iterm.viewer_open_seconds.full",
       "capacityRow.iterm.viewer_open_seconds.what",
+      "capacityRow.memory.classification_bytes.full",
       "capacityRow.memory.description_bytes.full",
       "capacityRow.memory.dream_runs.full",
       "capacityRow.memory.entries.full",
@@ -9376,6 +9377,7 @@
     "capacityRow.log.daemon.full",
     "capacityRow.log.daemon.what",
     "capacityRow.memory.archive_entries.full",
+    "capacityRow.memory.classification_bytes.full",
     "capacityRow.memory.description_bytes.full",
     "capacityRow.memory.dream_runs.full",
     "capacityRow.memory.dream_suggestions.full",

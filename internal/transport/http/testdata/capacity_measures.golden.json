@@ -3555,6 +3555,11 @@
     "Note": true
   },
   {
+    "Name": "memory.classification_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "memory.description_bytes",
     "Known": true,
     "Note": true
