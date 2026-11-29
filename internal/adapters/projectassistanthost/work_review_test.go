@@ -253,6 +253,49 @@ func TestWorkReviewTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 	review.reply <- app.PromptResult{FinalText: "Dispatched the review."}
 }
 
+// A review turn alone has no person authority, but once the person steers a
+// message into it the reply is upgraded (2026-11-29): it may then open a Root
+// and ask to be told when work it dispatches ends.
+func TestPersonSteeringUpgradesAWorkReviewTurn(t *testing.T) {
+	n := startNative(t, func(f *hostFixture) { f.p.steerOutcome, f.p.steered = app.SteerJoined, make(chan string, 4) })
+	ctx := context.Background()
+	n.f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	initial := dispatchUnrequested(t, n, "initial")
+	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to integrate."}); err != nil {
+		t.Fatal(err)
+	}
+	review := fixtureReceive(t, n.f.p.sessions)
+	wake := fixtureReceive(t, n.f.p.sent)
+	if pa.WorkCompletionTask(wake.Turn) != initial.TaskID {
+		t.Fatalf("not a review turn for the initial task: %+v", wake.Turn)
+	}
+	tools := review.q.Tools.(NativeWork)
+	rootCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{Mode: pa.DispatchModeRoot})
+	var refused *pa.Failure
+	if _, err := tools.Dispatch(rootCtx, "root-before", "Integrate", "Merge and install dev.", []string{}); !errors.As(err, &refused) || refused.Field != "dispatch_root_origin" {
+		t.Fatalf("a review turn opened a Root before the person joined it: %v", err)
+	}
+	joined, err := n.f.send(t, n.bot, "integrate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := fixtureReceive(t, n.f.p.steered); text != "Hello integrate" {
+		t.Fatalf("steered %q", text)
+	}
+	fixtureEventually(t, func() bool {
+		turn, err := n.f.h.store.Turn(ctx, n.bot.Key, joined.ResourceID)
+		return err == nil && turn.State == pa.TurnSucceeded && turn.JoinedTurnID == wake.Turn.ID
+	})
+	link, err := tools.Dispatch(rootCtx, "root-after", "Integrate", "Merge and install dev.", []string{})
+	if err != nil || link.TaskID == "" || link.TurnID != wake.Turn.ID {
+		t.Fatalf("the upgraded review turn could not open a Root: %+v, %v", link, err)
+	}
+	if _, err := tools.DispatchWithCompletion(ctx, "callback", "Inspect the result", "Read only.", []string{}, "", "", ""); err != nil {
+		t.Fatalf("the upgraded review turn could not ask to be told: %v", err)
+	}
+	review.reply <- app.PromptResult{FinalText: "Opened the Root."}
+}
+
 // The first wait for a person is the task's one review; its later settlement
 // publishes the result and queues nothing more.
 func TestWorkWaitingForAPersonIsTheOnlyReview(t *testing.T) {

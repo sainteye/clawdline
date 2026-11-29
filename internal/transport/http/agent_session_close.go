@@ -14,8 +14,8 @@ import (
 //
 // The paired-device routes (`/v1/sessions`, `…/close`) stay a person's. This
 // is the machine credential's way to the same guarded close, and it is
-// restricted to the Session itself, its owning Epic, or a current Lead of an
-// active message board it belongs to. An agent cannot force a close.
+// open to any agent on this machine for a Session its audit proves safe. An
+// agent cannot force a close.
 //
 //	GET  /v1/work/v2/agent/sessions/<terminal>/closeability?session_id=<caller>
 //	POST /v1/work/v2/agent/sessions/<terminal>/close
@@ -34,8 +34,7 @@ type agentCloseAudit struct {
 	State      string                 `json:"state"`
 	Version    string                 `json:"version"`
 	Reasons    []contract.CloseReason `json:"reasons"`
-	// Authority is why this caller may close it: self, epic_owner, board_lead,
-	// or bot_owner (a Bot closing a Root it opened, agent_bot_root_close.go).
+	// Authority is self for the caller's own Session, agent for any other.
 	Authority      string          `json:"authority"`
 	RootAssignment string          `json:"-"`
 	Target         session.Session `json:"-"`
@@ -102,7 +101,7 @@ func (s *Server) agentCloseSession(w http.ResponseWriter, r *http.Request, termi
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(closeRefusalWire("closeability_unknown", "What this Session owes could not be read clearly enough to close it.", audit.Reasons))
 		return
-	case (audit.Authority == "board_lead" || body.ExpectedCloseabilityVersion != "") && body.ExpectedCloseabilityVersion != audit.Version:
+	case (audit.Authority == "agent" || body.ExpectedCloseabilityVersion != "") && body.ExpectedCloseabilityVersion != audit.Version:
 		writeRefusal(w, http.StatusConflict, "close_not_proven",
 			"The Session changed since it was read. Read its closeability again before closing.")
 		return
@@ -112,12 +111,12 @@ func (s *Server) agentCloseSession(w http.ResponseWriter, r *http.Request, termi
 	actions := s.closeActions(r)
 	var closed session.Session
 	var err error
-	if audit.Authority == "board_lead" {
+	if audit.Authority == "agent" {
 		// Recheck after the terminal lane is ours. A role, membership, turn, or
 		// terminal can change while waiting behind another operation.
 		guarded := app.WithOperationCheck(ctx, func() error {
 			next, refusal := s.agentAuditClose(ctx, body.SessionID, terminal)
-			if refusal != nil || next.Authority != "board_lead" || next.Version != audit.Version ||
+			if refusal != nil || next.Authority != "agent" || next.Version != audit.Version ||
 				next.State != string(contract.CloseabilityStateSafe) {
 				return app.Refusal{Code: "close_not_proven", Detail: "The Session changed since it was read. Read its closeability again before closing."}
 			}
@@ -163,19 +162,18 @@ func (s *Server) scheduleOwnClose(w http.ResponseWriter, r *http.Request, body a
 	_ = json.NewEncoder(w).Encode(contract.ActionResult{OK: true, ID: sc.Terminal, Action: "close_scheduled"})
 }
 
-// agentAuditClose reads one Session's closeability from a fresh inventory,
-// checks the caller may close it, and adds what the Session list does not
-// carry: completion notices of its children it has not acknowledged.
+// agentAuditClose reads one Session's closeability from a fresh inventory
+// and adds what the Session list does not carry: completion notices of its
+// children it has not acknowledged, and its children's unfinished work.
+//
+// Any caller on this machine may close a Session the audit proves safe
+// (decided 2026-11-29): the audit, not the caller's relation to the
+// Session, is what keeps unfinished work open, and a close is never forced.
+// The caller's own Session is "self", so its close can wait for the turn
+// it is running; any other caller is "agent" and closes only the exact
+// execution and closeability version it read.
 func (s *Server) agentAuditClose(ctx context.Context, caller, terminal string) (agentCloseAudit, *agentCloseRefusal) {
-	return s.auditCloseFor(ctx, caller, "", terminal)
-}
-
-// auditCloseFor is agentAuditClose with one more possible authority: a
-// botRoot names the Root Assignment a verified Bot opened, and admits the
-// close only when that Root's Session is this terminal. The broker has
-// already checked the Bot's capability against the Root's bot_owner.
-func (s *Server) auditCloseFor(ctx context.Context, caller, botRoot, terminal string) (agentCloseAudit, *agentCloseRefusal) {
-	if caller == "" && botRoot == "" {
+	if caller == "" {
 		return agentCloseAudit{}, &agentCloseRefusal{http.StatusBadRequest, "session_id_required",
 			"Name the calling Session's conversation as session_id."}
 	}
@@ -205,33 +203,13 @@ func (s *Server) auditCloseFor(ctx context.Context, caller, botRoot, terminal st
 		return agentCloseAudit{}, &agentCloseRefusal{http.StatusConflict, "close_inventory_unavailable",
 			"A fresh Session inventory did not complete. Try again after the next scan."}
 	}
-	authority := ""
-	switch {
-	case target.ConversationID != "" && target.ConversationID == caller:
-		authority = "self"
-	case botRoot != "":
-		if row.RootAssignment == nil || row.RootAssignment.ID != botRoot {
-			return agentCloseAudit{}, &agentCloseRefusal{http.StatusForbidden, "close_not_yours",
-				"Only the Session itself, its owning Epic, or the Lead of a message board it belongs to can close it."}
-		}
-		authority = "bot_owner"
-		target.ExpectedStart = liveOf(target).ProcessStart
-	case row.EpicParent != nil && row.EpicParent.OwnerSessionID == caller:
-		// A Feature Root opened by this Epic owner. Whether its item is done,
-		// or now held by another Session, is the closeability's to say: an
-		// item it still owns and has not finished blocks below.
-		authority = "epic_owner"
-	default:
-		allowed, err := s.boardLeadMayClose(ctx, inv, caller, target)
-		if err != nil {
+	authority := "self"
+	if target.ConversationID == "" || target.ConversationID != caller {
+		if target.ConversationID == "" || !currentExecution(target, inv) {
 			return agentCloseAudit{}, &agentCloseRefusal{http.StatusConflict, "closeability_unknown",
 				"What this Session owes could not be read clearly enough to close it."}
 		}
-		if !allowed {
-			return agentCloseAudit{}, &agentCloseRefusal{http.StatusForbidden, "close_not_yours",
-				"Only the Session itself, its owning Epic, or the Lead of a message board it belongs to can close it."}
-		}
-		authority = "board_lead"
+		authority = "agent"
 		target.ExpectedStart = liveOf(target).ProcessStart
 	}
 	c := row.Closeability
@@ -246,21 +224,6 @@ func (s *Server) auditCloseFor(ctx context.Context, caller, botRoot, terminal st
 		TerminalID: terminal, State: string(agentCloseState(c.State, reasons)), Version: c.Version,
 		Reasons: reasons, Authority: authority, RootAssignment: rootAssignment, Target: target,
 	}, nil
-}
-
-func (s *Server) boardLeadMayClose(ctx context.Context, inv session.Inventory, caller string, target session.Session) (bool, error) {
-	if s.store == nil || target.ConversationID == "" || !currentExecution(target, inv) {
-		return false, nil
-	}
-	lead, project, ok := s.sessionBoardActor(ctx, inv, caller, false)
-	if !ok {
-		return false, nil
-	}
-	member, targetProject, ok := s.sessionBoardActor(ctx, inv, string(target.Assistant)+":"+target.ConversationID, true)
-	if !ok || targetProject != project {
-		return false, nil
-	}
-	return s.store.SessionBoardLeadMayClose(ctx, project, lead.ID, member.ID)
 }
 
 // unacknowledgedCloseReasons is every child completion the Session has not

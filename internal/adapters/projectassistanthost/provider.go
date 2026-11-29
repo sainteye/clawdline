@@ -666,14 +666,15 @@ func (s *ownedSession) UnconfirmedProcesses() []int {
 
 // dispatchScope checks the request card scope of a dispatch_work call, then
 // its mode: a Root is whole ownership handed to an independent Session, so
-// only a turn the person started, or the holder of a person-rooted request
-// card working on that card, may open one.
-func dispatchScope(ctx context.Context, cards botRequestStore, bot string, turn pa.Turn, botRequestID string) error {
+// only a turn with the person's authority (one they started or steered into,
+// pa.PersonMessageIDs), or the holder of a person-rooted request card working
+// on that card, may open one.
+func dispatchScope(ctx context.Context, cards botRequestStore, bot string, turn pa.Turn, person bool, botRequestID string) error {
 	cardScoped, err := botRequestDispatchScope(ctx, cards, nil, bot, turn, botRequestID)
 	if err != nil {
 		return err
 	}
-	if mode := pa.DispatchChoiceFrom(ctx).Mode; mode != "" && (mode != pa.DispatchModeRoot || !directUserTurn(turn) && !cardScoped) {
+	if mode := pa.DispatchChoiceFrom(ctx).Mode; mode != "" && (mode != pa.DispatchModeRoot || !person && !cardScoped) {
 		return failure(pa.ScopeDenied, "dispatch_root_origin")
 	}
 	return nil

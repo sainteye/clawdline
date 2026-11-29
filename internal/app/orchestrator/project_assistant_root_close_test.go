@@ -27,8 +27,8 @@ func TestBotClosesARootItOpened(t *testing.T) {
 			Assistant: session.Assistant(got.Assistant), ConversationID: rootConversation}
 		return b.RecordRootClosure(ctx, got.ID, sess, "close", false)
 	}
-	for range 2 {
-		link, err := b.AssistantCloseWork(ctx, q.Actor, a.ID, 1)
+	for _, round := range []int{0, 1} {
+		link, err := b.AssistantCloseWork(ctx, q.Actor, a.ID, round)
 		if err != nil {
 			t.Fatalf("close = %v", err)
 		}

@@ -365,6 +365,12 @@ func personMessage(s Submission) bool {
 	return s.AuthorityCheck != nil && !s.Notice && s.Room == nil && s.Network == nil && !s.Compact && !s.LeadCall
 }
 
+// workReport is the review notice of dispatched work (WakeWorkCompletion).
+func workReport(s Submission) bool {
+	return s.AuthorityCheck != nil && s.Notice && s.Room == nil && s.Network == nil && !s.Compact && !s.LeadCall &&
+		strings.HasPrefix(s.Command.IdempotencyKey, pa.WorkCompletionPrefix)
+}
+
 // reconcileLostWorkerLocked records running rows that no worker owns as
 // unknown (WorkerLostField). The caller holds a.mu with a.working false, so
 // no prompt of this runtime can be executing them.

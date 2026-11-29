@@ -86,14 +86,20 @@ func (r *Engine) SendNow(ctx context.Context, q SendNowRequest) (pa.Receipt, err
 	return r.steerQueuedLocked(ctx, a, bot, c, q.Command, t, nil, nil)
 }
 
-// trySteerFollowUpLocked runs only after admitting a person's message. Its
-// original receipt remains replayable; the turn records the steering result.
-// A Bot steers unless the person chose to queue. Clawdline's own notices,
+// trySteerFollowUpLocked runs only after admitting a person's message or a
+// work report. Its original receipt remains replayable; the turn records the
+// steering result. A Bot steers unless the person chose to queue.
+//
+// A work report steers too (decided 2026-11-29 by the person, as an
+// experiment): one reply can take several reports instead of one turn each.
+// It keeps its own receipt key, so it is still told once; when the agent
+// takes it, its queued turn ends joined, and when the reply has just ended it
+// stays queued and runs in its own turn as before. Clawdline's other notices,
 // other Bots' requests, rooms, compaction, handoffs, decisions and restart
 // continuations always queue.
 func (r *Engine) trySteerFollowUpLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, m pa.Message, s Submission) {
 	if bot.ReplyInput.Effective() != pa.ReplyInputSteer || c.ActiveTurnID == "" || a.session == nil ||
-		!personMessage(s) || s.Message.Handoff != nil || s.Decision != nil || s.RestartSource != "" {
+		!personMessage(s) && !workReport(s) || s.Message.Handoff != nil || s.Decision != nil || s.RestartSource != "" {
 		return
 	}
 	// Admission is durable. Losing the caller no longer decides whether the

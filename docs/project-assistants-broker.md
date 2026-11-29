@@ -122,10 +122,17 @@ release, or a whole feature handed off end to end).
   A retry replays that Root Assignment receipt and opens nothing; the same key
   with different content is `pa_idempotency_conflict`, because the request
   digest covers the `bot_owner` record including `AssistantRequestHash`.
-- **Authority.** The host admits mode root only on a turn the person started
-  (`directUserTurn`) or, for a request card, a handoff-woken turn of the
-  card's holder working on that card (`botRequestDispatchScope`); anything
-  else is `pa_scope_denied` field `dispatch_root_origin`. A thread worker
+- **Authority.** The host admits mode root only on a turn with the person's
+  authority (`pa.PersonMessageIDs`: a turn they started, or any turn of the
+  Bot's own chat they steered a message into) or, for a request card, a
+  handoff-woken turn of the card's holder working on that card
+  (`botRequestDispatchScope`); anything else is `pa_scope_denied` field
+  `dispatch_root_origin`. Amended 2026-11-29 by the person: a work report
+  they joined could not open the Root they asked for in it, and they had to
+  send the request again as its own turn. The same upgrade applies to
+  `continue_on_completion`, a Board item named in a joined message, and
+  dispatch into another Project. Tools bound when the turn opened (Lead
+  controls, team charters, reactions) still follow the turn's origin. A thread worker
   answering another Bot cannot open one. The destination rules are the
   child's: the Bot's own Project directly, another Project only through the
   existing permission card. No approval card is added for the Bot's own
@@ -148,23 +155,27 @@ release, or a whole feature handed off end to end).
   from the same Root queue nothing, and a queued duplicate finishes as
   `bot_already_told`. It fires once per Root, not once per report.
 - **Closing it.** Decided 2026-11-29, after a Bot could not close nine
-  finished Roots it had opened: `clawdline session close` from the Bot's own
-  agent answered `close_not_yours` (the caller is the Bot's agent
-  conversation, not the Root, an Epic owner or a board Lead), and
-  `clawdline send` from it answered `source_not_found`. The Bot now closes a
-  Root it opened with `message_work` `close: true`, naming the Root
-  Assignment id its work link carries (`report_round` is required by the
-  schema and ignored, since a Root has no review round).
+  finished Roots it had opened (`close_not_yours` from
+  `clawdline session close`, `source_not_found` from `clawdline send`, and
+  `message_work` close accepting child tasks only). The person decided that
+  the closeability audit, not the caller's relation to a Session, is what
+  keeps work open: any agent on the machine may close a Session the audit
+  proves `safe` (authority `self` for its own Session, `agent` otherwise),
+  never forced, with the exact audit version it read, rechecked inside the
+  terminal lane. The Epic owner, board Lead and Bot-owner exceptions are
+  gone. A Bot closes a Root it opened with `message_work` `close: true`
+  naming the Root Assignment id its work link carries; `report_round` and
+  an idempotency key are optional (a missing round closes the current one).
   `Broker.AssistantCloseWork` falls back to the Root Assignment when no task
-  has that id, checks the capability's fence against `bot_owner` (as
-  `ownsAssistantWork` does for a child), and calls `Broker.CloseBotRoot`.
-  The daemon's closer runs the agent close's closeability audit with a
-  `bot_owner` authority that holds only when the audited row's Root
-  Assignment is that one, closes only a `safe` Session after rechecking
-  inside the terminal lane, never forces, and records the Root Assignment
-  closure. `close_blocked` is `pa_read_only` field `root_close_blocked`; a
-  Session that changed during the close is `pa_context_stale`; a repeat
-  after the closure returns the closed link.
+  has that id, checks the capability's fence against `bot_owner` (so a Bot
+  closes only its own work through this tool), and calls
+  `Broker.CloseBotRoot`, which is the ordinary agent close plus a check that
+  the terminal still runs that Root, so the closure receipt lands on it.
+  `close_blocked` is `pa_read_only` field `root_close_blocked`.
+- **Refusals are logged.** Every HTTP refusal and every refused Bot tool
+  call writes one `refusal:` line to the daemon log with its code (and the
+  route and caller kind, or the tool and field), so a permission rule can be
+  checked against what actually fired.
 - **The Root's brief.** The ordinary five-section Root Assignment brief
   (objective = title, scope = brief, constraints, references, acceptance) plus
   an `OPENED BY A BOT` section: who opened it, that it is nobody's child and
@@ -270,7 +281,15 @@ instruction from the user, and names the task ID, title and state; the result
 summary is the quoted message. Starting a new native session keeps the
 Bot's dispatched work in the same conversation. An eligible review can use
 the result summary without loading the previous native session's history.
-The turn is a host notice and carries no user authorization. A review turn
+The turn is a host notice and carries no user authorization until the person
+steers a message into it (see Opening a Root). Since 2026-11-29 a review first
+steers into a reply that is already running, under the person's steering
+rules (`trySteerFollowUpLocked`): the Bot's reply-input choice, permission
+cards, agent support and a just-ended reply all leave it queued, and joined it
+ends `succeeded` with `joined_turn_id` and no prompt of its own. Its receipt
+key is unchanged, so it is still told once. Joined into a person's reply, the
+report shares that reply's authority, as the person chose. This is an
+experiment: before it, every report waited for a turn of its own. A review turn
 that dispatches again extends a chain. At the routine follow-up limit
 (`bots.follow_up_chain`, 24) the host writes one notice in the chat under the
 same receipt. The Bot reply uses the ordinary conversation queue. The task ID keys its send receipt, so a retry of callback delivery

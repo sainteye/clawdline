@@ -512,6 +512,7 @@ func (s *ownedMCPServer) request(ctx context.Context, f frame) (any, error) {
 		}
 		value, err := s.callTool(ctx, q.Name, q.Arguments)
 		if err != nil {
+			logToolRefusal(q.Name, err)
 			return mcpFailureResult(q.Name, q.Arguments, err), nil
 		}
 		result := mcpToolResult(value, false)
@@ -1249,7 +1250,7 @@ func mcpTools() []any {
 				"description": "A short Session title in the user's language. Name the concrete result of this task, e.g. Keep draft messages after reconnecting. Keep credentials and private details out of the title."},
 			"brief":                  text(),
 			"continue_on_completion": map[string]any{"type": "boolean", "description": "Only in a direct user turn. Requests a completion turn even if automatic work review is off. The result is published in chat either way."},
-			"mode":                   map[string]any{"type": "string", "enum": []string{"child", pa.DispatchModeRoot}, "description": "Optional. child (default) opens bounded work that returns a branch for review. root opens an independently owned Root Session for integration, release, or a whole feature the user hands off end to end: it may merge, push, deploy and record landings under the repository's ordinary rules, and it is nobody's child. Only a turn the user started, or a request card you hold, may open a Root. Claims may be empty; continue_on_completion is not used. Its report arrives in this chat when it runs clawdline session report."},
+			"mode":                   map[string]any{"type": "string", "enum": []string{"child", pa.DispatchModeRoot}, "description": "Optional. child (default) opens bounded work that returns a branch for review. root opens an independently owned Root Session for integration, release, or a whole feature the user hands off end to end: it may merge, push, deploy and record landings under the repository's ordinary rules, and it is nobody's child. Only a turn the user started or sent a message into, or a request card you hold, may open a Root. Claims may be empty; continue_on_completion is not used. Its report arrives in this chat when it runs clawdline session report."},
 			"bot_request_id":         map[string]any{"type": "string", "description": "Optional full card ID or unique prefix of at least eight characters. You must participate in the card. In a handoff notice turn, name the card that woke the turn. In a private peer-request thread, the owning Bot can supply this membership for its own Project."},
 			"board_item_id":          map[string]any{"type": "string", "description": "Optional UUID of the existing Board item explicitly named in the user's current message. Links this task for evidence without assigning or moving the item."},
 			"claims":                 map[string]any{"type": "array", "items": text(), "description": "Exact files to change, relative to the destination. For read-only child work, use an empty array and state the no-write scope in the brief. Omit project to use your own Project."},
@@ -1635,4 +1636,16 @@ func (s *ownedMCPServer) questionTool(ctx context.Context, name string, argument
 		return map[string]string{"state": "delivered"}, nil
 	}
 	return nil, refusal(pa.Invalid, "mcp_tool")
+}
+
+// logToolRefusal writes one daemon log line for every refused Bot tool call,
+// so a permission rule that stops a Bot can be checked afterwards instead of
+// being visible only inside that Bot's conversation.
+func logToolRefusal(tool string, err error) {
+	field := ""
+	var failure *pa.Failure
+	if errors.As(err, &failure) {
+		field = failure.Field
+	}
+	log.Printf("refusal: bot tool %s %s field=%s", tool, pa.Code(err), field)
 }

@@ -5542,7 +5542,7 @@
       ],
       "original": [
         "When the user asks you to open a work Session or delegate work to a named Project, use dispatch_work with project set to the exact, unique registered repository folder name or its absolute registered path. For investigation only, pass claims: [] and include the no-write scope in the brief. Ask which Project if the destination is ambiguous. Report the receipt accurately and let the result return to this chat. 當使用者要求在指定 Project 開工作階段或派工到該 Project 時，請用 dispatch_work，在 project 填入已登錄且唯一的儲存庫資料夾名稱或絕對路徑。只調查時將 claims 設為空陣列，並在任務說明寫明範圍。若有多個同名 Project，請確認使用者指定哪一個。依派工收據回報，結果會回到這個對話。",
-        "\"mode\":                   map[string]any{\"type\": \"string\", \"enum\": []string{\"child\", pa.DispatchModeRoot}, \"description\": \"Optional. child (default) opens bounded work that returns a branch for review. root opens an independently owned Root Session for integration, release, or a whole feature the user hands off end to end: it may merge, push, deploy and record landings under the repository's ordinary rules, and it is nobody's child. Only a turn the user started, or a request card you hold, may open a Root. Claims may be empty; continue_on_completion is not used. Its report arrives in this chat when it runs clawdline session report. 選填。child（預設）開啟有範圍的工作，交回分支供審查。root 開啟獨立負責的 Root 工作階段，用於整合、發版，或使用者交給它從頭到尾負責的整個功能：可依儲存庫一般規則合併、推送、部署與記錄落地，它不是任何人的子任務。只有使用者本人開始的回合、或你持有的交辦卡能開 Root。claims 可為空陣列，不使用 continue_on_completion。它執行 clawdline session report 時，回報會回到這個聊天。\"},"
+        "\"mode\":                   map[string]any{\"type\": \"string\", \"enum\": []string{\"child\", pa.DispatchModeRoot}, \"description\": \"Optional. child (default) opens bounded work that returns a branch for review. root opens an independently owned Root Session for integration, release, or a whole feature the user hands off end to end: it may merge, push, deploy and record landings under the repository's ordinary rules, and it is nobody's child. Only a turn the user started or sent a message into, or a request card you hold, may open a Root. Claims may be empty; continue_on_completion is not used. Its report arrives in this chat when it runs clawdline session report. 選填。child（預設）開啟有範圍的工作，交回分支供審查。root 開啟獨立負責的 Root 工作階段，用於整合、發版，或使用者交給它從頭到尾負責的整個功能：可依儲存庫一般規則合併、推送、部署與記錄落地，它不是任何人的子任務。只有使用者本人開始或插話過的回合、或你持有的交辦卡能開 Root。claims 可為空陣列，不使用 continue_on_completion。它執行 clawdline session report 時，回報會回到這個聊天。\"},"
       ],
       "locations": [
         "Designated Lead instructions",
@@ -5920,12 +5920,12 @@
     "internal/adapters/projectassistantacp/installation_grok.go": "7a64168a0f86d4da1a96bc6ea04d6a926a01db4589624f840a4f6f748b21efa3",
     "internal/adapters/projectassistantacp/installation_isolation.go": "7501d4f47b0db00c0a2eb010708421b5fb9ec2cd6e68afbe8517d5e0a11faff7",
     "internal/adapters/projectassistantacp/login_profiles.go": "68a8f9c3054b707839c3ceb51df28df7261b7fb77e4a077f050135423bf62795",
-    "internal/adapters/projectassistantacp/mcp.go": "ba96bfff4c7b4f1fbe20675f18dae325768463e975be94c87a314587860e9951",
+    "internal/adapters/projectassistantacp/mcp.go": "cdd1c2d110aea57161f84a1476ef861cbd52b4510041ad76451c9398fe09ce24",
     "internal/adapters/projectassistantacp/mcp_charter_lead.go": "5a74c9d8e67a41da9ce2fc605a68620e3663f58199ce4ac393ed7f8f0f272042",
     "internal/adapters/projectassistantacp/mcp_devserver_publication.go": "f9a4a033dc98823e871f5e6003a3af8ffc46ae9889191a347482795ff74ccb9c",
     "internal/adapters/projectassistantacp/mcp_devservers.go": "f80014cabe3b4e96fe936e7c6a964fca6fb9921a27f7f34b3ccd4526b39826ad",
     "internal/adapters/projectassistantacp/mcp_extensions.go": "8ad8c15815e6781cc2578b4abf4b04e361800bdd1b2415d31d7c301cc5cf6cd4",
-    "internal/adapters/projectassistantacp/mcp_message_work.go": "edef869ed148da0e4e6db6affb06869a42ad18ea503eeb4db254c93f47c4a76d",
+    "internal/adapters/projectassistantacp/mcp_message_work.go": "7b8fc93fde488c7404c40d2ce9f3dbf6e2c1db692cc9f78f61c8b3feb76ef655",
     "internal/adapters/projectassistantacp/mcp_playbooks.go": "d9e9293336b548b336c4357e9e37f746242144d538b05d129f9aa6daf62a7381",
     "internal/adapters/projectassistantacp/mcp_stdio.go": "bdab87c552a4a7a0fc2ea267819a7d368d5b16300960dee802b7dddc761d9c2c",
     "internal/adapters/projectassistantacp/mcp_work_receipt.go": "0e38810726fbd78dee77d200c2d7b8d06c650b6a26d39cce7a8f56ab49edb090",
@@ -5950,15 +5950,15 @@
     "internal/adapters/projectassistanthost/devservers_human.go": "9e48dd5991c435e73c2d577ad5fbc6c28a287597e39172adacc1e4f0dbe24484",
     "internal/adapters/projectassistanthost/devservers_ports.go": "3c1a12ecd6dda4701ee14d53660a4004a6a831d3692e0e100cc84d77990fb394",
     "internal/adapters/projectassistanthost/dream.go": "e194182d50552a605d15528262c39eb2a67cf31abd1b364be91ac67961d6861f",
-    "internal/adapters/projectassistanthost/host.go": "f4098d5a643f6520ac8e7b153a4dc405403a64f402ea2233016f02bc7cca61d4",
+    "internal/adapters/projectassistanthost/host.go": "6a95d2ec7784c9a8e2ea3fb8b1d47030e527795317e6c71346fe791bdaeef94e",
     "internal/adapters/projectassistanthost/lead.go": "4c81c3ab8d5311da0e5745a560c6ce75e8575eb5fa1014d9d5d64fc0b8878819",
     "internal/adapters/projectassistanthost/native_context.go": "6be9e6243d6cc78563f9834d68b65baf3f3595b99e1f67b78f165e675b79bbf2",
     "internal/adapters/projectassistanthost/network.go": "29a68c55761811b7203a47de62c77283786d84ee5a5ec1e3fdd123159b08190e",
     "internal/adapters/projectassistanthost/network_assistant.go": "a0f77103768d3ff4968b662c4ecbb1a55980903e3099c01b7ca2b05493ceed62",
-    "internal/adapters/projectassistanthost/provider.go": "f828e28e45b1ccc464d5abd2dd4375e31b374d581c0f6551045025c12de2cef2",
+    "internal/adapters/projectassistanthost/provider.go": "51e343d57e4b4e4aac93a2da1f861d2f72980f207ba54513e638396baa04299c",
     "internal/adapters/projectassistanthost/provider_message.go": "6e976626f0de173508051bd5ec00041e20a7e52b95dadaa9a9487534baed5497",
     "internal/adapters/projectassistanthost/source_rules.go": "35e5a77f6777e076896b0598556bcb2b6cdb8c56f4da40f128eedbc86955e292",
-    "internal/adapters/projectassistanthost/tools.go": "044967a6460e2293147079eea4dd805689bc8ec61e53a32098652a0e0155aa5b",
+    "internal/adapters/projectassistanthost/tools.go": "9b5ce1e9855d1e6f04006884a68edd19aad8e2b3a7a099934df3af94dcaf12d1",
     "internal/adapters/projectassistanthost/work_completion.go": "8db421812154a09a73ebd977c61d70d753a6cc4e9d041838f43ce3e74d5350ca",
     "internal/adapters/projectassistantstore/artifact_titles.go": "0756e386db0567c41d9bcaa7cefd0f8a352da07269d05d977db0e2b44699299c",
     "internal/adapters/projectassistantstore/background_tasks.go": "6c09e63ecdc339f5c93957c7ebe90ac7e4cd3b346a2e3d158c3b9becb7167e9e",
@@ -6047,10 +6047,10 @@
     "internal/app/projectassistant/restart.go": "d1bc28469c94bfe7d03f20dafcaeac83bb41d536376d06ab58744f073fd72968",
     "internal/app/projectassistant/routines.go": "09f99eea215ff6ba8bf3250a0dc167d711e10f1d23c05635ca1c0acbf7e32eb7",
     "internal/app/projectassistant/routines_human.go": "77d54c38f89d1c132d54ecfbce80fa530e219cbaadbf18d7b13072b1a93d45ca",
-    "internal/app/projectassistant/runtime.go": "d41ede17c85e74d78766c3165e5274a1d07de2f0051e38c0bb7fbd74ed14fe85",
+    "internal/app/projectassistant/runtime.go": "a95a94b5e82d3b6bdafd6cd72bfd29fda84253f82f771f7c37397a873d2ae274",
     "internal/app/projectassistant/runtime_groups.go": "83b7086262a37a790fd26d053afffc49c98acb7147e76afeff4778aa4d2d6b97",
     "internal/app/projectassistant/runtime_source_permissions.go": "f94b363d047ffdb17874928e21f43fc5402b2ab18b5a8cb05f483d39454ac7fa",
-    "internal/app/projectassistant/send_now.go": "89d258ba518c0140941e9b86d7ef88da54b641d4c4cb6db9ae7fd302e7d2a06f",
+    "internal/app/projectassistant/send_now.go": "75e35afad0defe5b0b60098d780f258af50366b89e90d22291f043a70e55bffe",
     "internal/app/projectassistant/service_routines.go": "47b4f2ab953551938f828229ff837d77c8361bed25aafdaa653c5be943a3eed3",
     "internal/app/projectassistant/service_team_call.go": "7ee303d4a9608080703e66c78b437c50f9319349e2fae59ce2247c5a36f6c322",
     "internal/app/projectassistant/session_handoff.go": "e6ad16367728f30464b0859e89c3ce50f02bb73302855035ee664e9e55145bec",
@@ -6090,7 +6090,7 @@
     "internal/productcopy/board.go": "710c175d79d8f607a2081dd6c444f3c7d64609535336cbc580f681174970527d",
     "internal/productcopy/board/en.json": "f4967f52facd28c4d6424ed5b0c9697b9ae0d974e7d7dcef55216495f5ff210d",
     "internal/productcopy/board/zh-Hant.json": "197520abf323850bec3a75605ca7bf973333f2dd678bea6d92862cee409083b5",
-    "internal/transport/http/agent_session_close.go": "adcffb66dab1c21aee3e4053398035c581921e2f0c6966734967c3dfd78ee221",
+    "internal/transport/http/agent_session_close.go": "f76e9cb918cea0d1ebe3899f5528d9c40813b35e3bc491be5b4a775286e4f84f",
     "internal/transport/http/antigravity_history.go": "af3efe40f4214a0df012df5ff47904df2e228bfde3011f7ca72cb92bfd5a45ce",
     "internal/transport/http/antigravity_launch_store.go": "319151bb3f53a8ea0d145bd0222b66d822a96b00ae34ac0c11a6c36ba3d1b23d",
     "internal/transport/http/antigravity_managed_hooks.go": "09ee4349f3132962773ff0f0e44b923b038a98eb1d271f2a92608a4e2c751698",
@@ -6134,8 +6134,8 @@
     "internal/transport/http/workflow_launch.go": "f6dc924a3d838802e5d1a8966ca6cebdcc596ab675f426de228870f7d49b61f5",
     "skills/LICENSE.pstack": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e",
     "skills/clawdline/SKILL.md": "183b9bdf039ab028fb9f9b958c5461608e1a864442f667252a8fd6d63d43dfaf",
-    "skills/clawdline/guide.md": "e366aa2fad96e4badc5a7d29404cc0e6717b922aab50ba9c75c5aa665ddf469c",
-    "skills/clawdline/guide.zh-TW.md": "ee98b08f60f71c7120e311250662414f56e9708daa34e3097c9cb0526fd02742",
+    "skills/clawdline/guide.md": "4d93fb1ad086673a2eca9169b24919bca61fbc2293004c90308c18bf7528a27a",
+    "skills/clawdline/guide.zh-TW.md": "c8dcedb7c5c833a678cb2ed848640d560da866464724dda565eef8579a0e6da9",
     "skills/evidence-debugging/SKILL.md": "12bf03169a4af65212d4d84c69c56174c38046a398f240348ba6065c8caaceab",
     "skills/evidence-review/SKILL.md": "fd4c584fae5ba58d03250faad1e1219894548343502ca43fb360d313262ea5f6",
     "skills/poteto-workflow.md": "1f79f4a2f12be7603e44466c49462991dc6afa5fe72171bf290e47a3818452e4",
@@ -6217,7 +6217,7 @@
     "web/console/src/voice-work/runtime.ts": "a6430b11883766ff1f41eb0b78cea36a6600a6713b7466fce0ef6a386fa20fa7"
   },
   "copyChecks": {
-    "en": "586b4658e02180ffe2fa311319b424512da91bcab1cc201647754898b113570d",
-    "zh-Hant": "3132b8e153fe82f68879c74f622f24909b23cefea02deaa8fb4e0e65ed216d48"
+    "en": "54cb1036cca3a702329ffcfb957c50821c8613a79d85857e9986a58dda4b1fb4",
+    "zh-Hant": "b2c67cb4d95ffa5aea01aabb2a1ef006c999b5ed3640545efe574f590148dda0"
   }
 }

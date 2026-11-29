@@ -160,6 +160,10 @@ func TestOnlyThePersonsMessagesSteer(t *testing.T) {
 		change func(*Submission)
 	}{
 		{name: "host notice", change: func(s *Submission) { s.Notice, s.AuthorityCheck = true, nil }},
+		{name: "host notice with a grant", change: func(s *Submission) { s.Notice = true }},
+		{name: "work report without a grant", change: func(s *Submission) {
+			s.Notice, s.AuthorityCheck, s.Command.IdempotencyKey = true, nil, pa.WorkCompletionPrefix+"task"
+		}},
 		{name: "no sender authority", change: func(s *Submission) { s.AuthorityCheck = nil }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -187,6 +191,75 @@ func TestOnlyThePersonsMessagesSteer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A work report joins the running reply instead of waiting for a turn of
+// its own (2026-11-29): its queued turn ends joined, and the report text is
+// what reached the agent. A Bot set to queue keeps reports queued too, and a
+// reply that just ended leaves the report to run in its own turn.
+func TestWorkReportSteersIntoTheRunningReply(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		preference pa.ReplyInput
+		outcome    SteerOutcome
+		wantJoined bool
+		wantWrites int32
+	}{
+		{name: "steering Bot", outcome: SteerJoined, wantJoined: true, wantWrites: 1},
+		{name: "Bot set to queue", preference: pa.ReplyInputQueue, outcome: SteerJoined},
+		{name: "reply just ended", outcome: SteerNext, wantWrites: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newRuntimeFixture(t)
+			f.store.bot.ReplyInput = tt.preference
+			native := &atomic.Int32{}
+			var got PromptRequest
+			f.provider.wrap = func(s *runtimeSession) ProviderSession {
+				return &recordingSteer{steerSession: steerSession{runtimeSession: s, native: native, outcome: tt.outcome}, got: &got}
+			}
+			first, err := f.submit(t, "first", "first")
+			if err != nil {
+				t.Fatal(err)
+			}
+			receivePrompt(t, f.provider)
+			report := Submission{
+				Command: pa.Command{Key: f.key, Operation: pa.SendOperation, IdempotencyKey: pa.WorkCompletionPrefix + "task", ContentHash: strings.Repeat("d", 64)},
+				Message: pa.SendMessage{Fence: f.fence(), Text: "work report"}, Notice: true,
+				Feature: pa.FeatureState{Enabled: true}, Source: f.source, AuthorityCheck: func(context.Context) error { return nil },
+			}
+			receipt, err := f.r.Submit(t.Context(), report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn := f.turn(t, receipt.ResourceID)
+			if native.Load() != tt.wantWrites {
+				t.Fatalf("native steers %d, want %d", native.Load(), tt.wantWrites)
+			}
+			if tt.wantJoined {
+				if turn.State != pa.TurnSucceeded || turn.JoinedTurnID != first.ResourceID || got.Text != "work report" || got.Turn.ID != first.ResourceID {
+					t.Fatalf("report did not join the running reply: %+v, steered %+v", turn, got)
+				}
+				replay, err := f.r.Submit(t.Context(), report)
+				if err != nil || replay != receipt || native.Load() != 1 {
+					t.Fatalf("a replayed report must not reach the agent again: %+v, native %d, %v", replay, native.Load(), err)
+				}
+				return
+			}
+			if turn.State != pa.TurnQueued || turn.JoinedTurnID != "" {
+				t.Fatalf("report must keep its own turn: %+v", turn)
+			}
+		})
+	}
+}
+
+type recordingSteer struct {
+	steerSession
+	got *PromptRequest
+}
+
+func (s *recordingSteer) Steer(ctx context.Context, in PromptRequest) (SteerOutcome, error) {
+	*s.got = in
+	return s.steerSession.Steer(ctx, in)
 }
 
 func (s *steerSession) SupportsSteering(images bool) bool {

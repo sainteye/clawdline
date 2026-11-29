@@ -40,6 +40,7 @@ func writeRefusalWithSource(w http.ResponseWriter, status int, code, detail stri
 		key = fixedRefusalKey(detail)
 	}
 	markFixedRefusalKey(w, key)
+	markRefusalCode(w, code)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(contract.Refusal{Error: code, Detail: detail, DetailKey: key})
@@ -60,6 +61,24 @@ func markFixedRefusalKey(w http.ResponseWriter, key string) {
 	}
 }
 
+// markRefusalCode names the refusal a handler answered with to the route's
+// counting writer, which logs every refused request (route_stats.go), so a
+// refusal is visible to whoever checks the daemon log and not only to the
+// caller that received it. It looks through wrapping writers.
+func markRefusalCode(w http.ResponseWriter, code string) {
+	for w != nil && code != "" {
+		if c, ok := w.(interface{ ClawdlineRefusalCode(string) }); ok {
+			c.ClawdlineRefusalCode(code)
+			return
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = u.Unwrap()
+	}
+}
+
 // writeRefusalAbout is writeRefusal for a refusal that can name what it was
 // pointed at: a route this daemon does not own.
 func writeRefusalAbout(w http.ResponseWriter, status int, code, detail string, about contract.Refusal) {
@@ -74,6 +93,7 @@ func writeRefusalAboutWithSource(w http.ResponseWriter, status int, code, detail
 		about.DetailKey = productcopy.HTTPRefusalKey(detail)
 	}
 	markFixedRefusalKey(w, about.DetailKey)
+	markRefusalCode(w, code)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(about)

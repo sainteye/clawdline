@@ -37,3 +37,25 @@ func DirectUserTurn(turn Turn) bool {
 	return turn.ID != "" && (turn.Origin == UserOrigin || turn.Origin == "") &&
 		turn.Room == nil && turn.Network == nil && turn.RoutineRunID == ""
 }
+
+// PersonMessageIDs lists the person's messages that give a turn the person's
+// authority: the message that started a direct turn, and every person
+// message Send now joined into it. Decided 2026-11-29 by the person: once
+// they steer into a reply, that reply is upgraded whatever started it, so a
+// work report they joined can do what they asked for in it. A room, network
+// or routine turn is not upgraded. An empty result means no person authority.
+func PersonMessageIDs(turn Turn, turns []Turn) []string {
+	if turn.ID == "" || turn.Room != nil || turn.Network != nil || turn.RoutineRunID != "" {
+		return nil
+	}
+	var ids []string
+	if DirectUserTurn(turn) {
+		ids = append(ids, turn.MessageID)
+	}
+	for _, joined := range turns {
+		if joined.JoinedTurnID == turn.ID && joined.ID != turn.ID && joined.State == TurnSucceeded && DirectUserTurn(joined) {
+			ids = append(ids, joined.MessageID)
+		}
+	}
+	return ids
+}
