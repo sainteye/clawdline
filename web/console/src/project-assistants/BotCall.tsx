@@ -5,6 +5,7 @@ import { BotCall, type CallPorts, type CallState } from "./bot-call"
 import { botCallAudioAvailable, browserCallAudio, browserCallAudioReady } from "./bot-call-audio"
 import type { useBotVoice } from "./BotVoicePanel"
 import { botCallWords } from "./bot-call-words"
+import { useRead } from "../reads/hooks.js"
 import "./bot-call.css"
 
 export function useBotCall(ports: Pick<CallPorts, "current" | "submit">) {
@@ -36,29 +37,25 @@ export function useBotCall(ports: Pick<CallPorts, "current" | "submit">) {
   return { call, state }
 }
 
+const audioReadKey = (language: string) => botCallAudioAvailable() ? language : null
+
 /** Whether, and how, this chat can place a call from the composer's trailing button. */
 export function useBotCallStart({call, available, ready, name, language, greeting=false, shortcut=0, realtime}: {
   call: BotCall; available: boolean; ready: boolean; name: string; language: string; greeting?: boolean; shortcut?: number; realtime?: ReturnType<typeof useBotVoice>
 }) {
   const w = botCallWords(language)
-  const [readyLanguage,setReadyLanguage] = useState<string|null>(null)
+  // Read per language, and again whenever the browser's voices change.
+  const audio = useRead(audioReadKey(language), () => browserCallAudioReady(language))
+  const rereadAudio = audio.refresh
   useEffect(() => {
     if (!botCallAudioAvailable()) return
-    let current = true
-    const update = () => void browserCallAudioReady(language).then(ready => {
-      if (current) setReadyLanguage(ready ? language : null)
-    })
-    update()
-    window.speechSynthesis.addEventListener("voiceschanged", update)
-    return () => {
-      current = false
-      window.speechSynthesis.removeEventListener("voiceschanged", update)
-    }
-  }, [language])
+    window.speechSynthesis.addEventListener("voiceschanged", rereadAudio)
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", rereadAudio)
+  }, [rereadAudio])
   // Availability is what the browser and settings allow; readiness is this moment's
   // chat (caught up, nothing sending). Only availability decides whether the button
   // shows, so a send in flight disables it instead of hiding it.
-  const canStart = available && (!!realtime || readyLanguage === language)
+  const canStart = available && (!!realtime || audio.data === true)
   const startable = canStart && ready && !call.active && !realtime?.active
   const label = `${w.start} · ${name}`
   const started = useRef(0)

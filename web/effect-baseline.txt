@@ -125,7 +125,7 @@ web/console/src/project-assistants/ArtifactWorkspace.tsx	2	0	0
 web/console/src/project-assistants/BackgroundTasks.tsx	2	0	0
 web/console/src/project-assistants/BotAvatar.tsx	1	0	0
 web/console/src/project-assistants/BotBrowser.tsx	2	0	1
-web/console/src/project-assistants/BotCall.tsx	4	0	1
+web/console/src/project-assistants/BotCall.tsx	4	0	0
 web/console/src/project-assistants/BotCreate.tsx	1	0	1
 web/console/src/project-assistants/BotManage.tsx	1	0	0
 web/console/src/project-assistants/BotMentionField.tsx	1	0	0
@@ -139,7 +139,7 @@ web/console/src/project-assistants/BotSidePanel.tsx	3	0	0
 web/console/src/project-assistants/BotTemplate.tsx	1	0	1
 web/console/src/project-assistants/BotVoicePanel.tsx	2	0	0
 web/console/src/project-assistants/Bots.tsx	20	0	4
-web/console/src/project-assistants/BotsSettingsModal.tsx	8	0	3
+web/console/src/project-assistants/BotsSettingsModal.tsx	7	0	1
 web/console/src/project-assistants/CharterAsk.tsx	1	0	0
 web/console/src/project-assistants/CharterPage.tsx	8	0	3
 web/console/src/project-assistants/CharterPlaybooks.tsx	3	0	0
@@ -164,7 +164,6 @@ web/console/src/project-assistants/MemoryPanel.tsx	5	0	0
 web/console/src/project-assistants/MessageMenu.tsx	2	0	0
 web/console/src/project-assistants/MessageReactions.tsx	2	0	0
 web/console/src/project-assistants/NetworkSettings.tsx	1	0	0
-web/console/src/project-assistants/NetworkSettingsPanel.tsx	1	0	1
 web/console/src/project-assistants/NewSessionStatusRow.tsx	4	0	0
 web/console/src/project-assistants/OutputCard.tsx	3	0	1
 web/console/src/project-assistants/OutputLibrary.tsx	2	0	1
@@ -175,7 +174,7 @@ web/console/src/project-assistants/PaSelect.tsx	4	0	0
 web/console/src/project-assistants/PermissionCard.tsx	1	0	1
 web/console/src/project-assistants/RosterActionDialog.tsx	1	0	0
 web/console/src/project-assistants/RoutineHook.tsx	2	0	0
-web/console/src/project-assistants/Routines.tsx	5	0	2
+web/console/src/project-assistants/Routines.tsx	4	0	1
 web/console/src/project-assistants/RuntimeSettings.tsx	2	0	1
 web/console/src/project-assistants/ThinkingOrb.tsx	1	0	0
 web/console/src/project-assistants/ThreadBrief.tsx	2	0	0
@@ -185,10 +184,8 @@ web/console/src/project-assistants/WorkResultCard.tsx	2	0	1
 web/console/src/project-assistants/WorkingIndicator.tsx	1	0	0
 web/console/src/project-assistants/WorkingTransition.tsx	2	0	0
 web/console/src/project-assistants/bot-viewing.ts	0	1	0
-web/console/src/project-assistants/footer-spacing.fixture.tsx	1	0	1
 web/console/src/project-assistants/message-arrivals.ts	1	0	0
 web/console/src/project-assistants/message-focus.ts	1	0	0
-web/console/src/project-assistants/motion-surfaces.fixture.tsx	1	0	1
 web/console/src/project-assistants/roster-feedback.ts	2	0	0
 web/console/src/project-assistants/tower/BotTower.tsx	9	0	1
 web/console/src/project-assistants/tower/TowerAllowCard.tsx	1	0	1

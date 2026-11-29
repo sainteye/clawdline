@@ -18,6 +18,7 @@ import {RoutineHook} from "./RoutineHook"
 import {afterSurfaceExit} from "./surface-motion"
 import {routineWord as tr} from "./routine-words"
 import {currentCatalogTag} from "../catalog"
+import {identityOf,useRead} from "../reads/hooks.js"
 import {macKeyboard} from "../shortcuts"
 import "./routine-schedule.css"
 type Props={source:SourceClient;bot:W.ProjectAssistantBot;enabled:boolean;w:Words;storageKey:string;mentions?:readonly BotMentionCandidate[]}
@@ -105,33 +106,44 @@ function nextCalendarTime(calendar:RoutineCalendarDraft,zone:string,now=Date.now
 type SchedulePreviewScope={source:SourceClient;bot:W.ProjectAssistantBot}
 type SchedulePreviewResult={inputs:string;next?:string;error?:string;invalid?:boolean}
 
-function useCronPreview({source,bot}:SchedulePreviewScope, enabled:boolean, expression:string, zone:string) {
-  const {machine_id,bot_id}=bot.key
-  const {project_id,canonical_id,kind}=bot.project
-  const conversation_id=bot.conversation_id
+const previewDelayMs=220
+const previewPause=(signal:AbortSignal)=>new Promise<void>((resolve,reject)=>{
+  if(signal.aborted){reject(signal.reason);return}
+  const timer=window.setTimeout(resolve,previewDelayMs)
+  signal.addEventListener("abort",()=>{window.clearTimeout(timer);reject(signal.reason)},{once:true})
+})
+
+function previewReadKey({source,bot}:SchedulePreviewScope,enabled:boolean,expression:string,zone:string){
+  if(!enabled||!expression.trim()||!zone.trim()||!source.canRoutinePreview?.()||!source.routinePreview)return null
+  const {machine_id,bot_id}=bot.key,{project_id,canonical_id,kind}=bot.project
+  return JSON.stringify([identityOf(source),machine_id,bot_id,project_id,canonical_id,kind,bot.conversation_id,expression,zone])
+}
+
+/** The next due time, asked a moment after the person stops typing; a refusal is part of the answer. */
+async function readCronPreview({source,bot}:SchedulePreviewScope,expression:string,zone:string,signal:AbortSignal):Promise<SchedulePreviewResult>{
+  await previewPause(signal)
+  const {machine_id,bot_id}=bot.key,{project_id,canonical_id,kind}=bot.project,inputs=JSON.stringify([expression,zone])
+  try{
+    const answer=await source.routinePreview!({
+      key:{machine_id,bot_id},project:{machine_id,project_id,canonical_id,kind},conversation_id:bot.conversation_id,
+      expression,time_zone:zone,
+    },signal)
+    const next=new Intl.DateTimeFormat(currentCatalogTag(),{...(zone==="host"?{}:{timeZone:zone}),dateStyle:"medium",timeStyle:"short"}).format(Date.parse(answer.next_due))
+    return {inputs,next}
+  }catch(error){
+    if(signal.aborted)throw error
+    const field=(error as Partial<W.ProjectAssistantErrorResponse>|null)?.error?.field
+    const invalid=errorCode(error)==="pa_invalid"&&["routine_time_zone","routine_cron","routine_cron_future","routine_preview_input"].includes(field??"")
+    const key=invalid?(field==="routine_time_zone"?"invalidTimeZone":field==="routine_cron_future"?"cronNoNext":"invalidCron"):"previewUnavailable"
+    return {inputs,invalid,error:tr(key)}
+  }
+}
+
+function useCronPreview(scope:SchedulePreviewScope, enabled:boolean, expression:string, zone:string) {
   const inputs=JSON.stringify([expression,zone])
-  const [result,setResult]=useState<SchedulePreviewResult>()
-  useEffect(()=>{
-    if(!enabled||!expression.trim()||!zone.trim()||!source.canRoutinePreview?.()||!source.routinePreview)return
-    const controller=new AbortController()
-    const timer=window.setTimeout(()=>{
-      void source.routinePreview!({
-        key:{machine_id,bot_id},project:{machine_id,project_id,canonical_id,kind},conversation_id,
-        expression,time_zone:zone,
-      },controller.signal).then(answer=>{
-        if(controller.signal.aborted)return
-        const next=new Intl.DateTimeFormat(currentCatalogTag(),{...(zone==="host"?{}:{timeZone:zone}),dateStyle:"medium",timeStyle:"short"}).format(Date.parse(answer.next_due))
-        setResult({inputs,next})
-      }).catch(error=>{
-        if(controller.signal.aborted)return
-        const field=(error as Partial<W.ProjectAssistantErrorResponse>|null)?.error?.field
-        const invalid=errorCode(error)==="pa_invalid"&&["routine_time_zone","routine_cron","routine_cron_future","routine_preview_input"].includes(field??"")
-        const key=invalid?(field==="routine_time_zone"?"invalidTimeZone":field==="routine_cron_future"?"cronNoNext":"invalidCron"):"previewUnavailable"
-        setResult({inputs,invalid,error:tr(key)})
-      })
-    },220)
-    return ()=>{window.clearTimeout(timer);controller.abort()}
-  },[source,enabled,machine_id,bot_id,project_id,canonical_id,kind,conversation_id,inputs,expression,zone])
+  // The last answer stays on hand and is shown again whenever its inputs are.
+  const read=useRead(previewReadKey(scope,enabled,expression,zone),signal=>readCronPreview(scope,expression,zone,signal),{keep:true})
+  const result=read.data
   return enabled&&result?.inputs===inputs?result:undefined
 }
 
