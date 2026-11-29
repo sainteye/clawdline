@@ -20,6 +20,7 @@ import { supportWord as w, supportError, type SupportWord } from "./words.js"
 import { LANGUAGE_NAMES, SUPPORT_LOCALES, TOPICS, REQUEST_TYPES, helpRoute, helpAccess, translationState, conversationView, githubAvatarSource,
   type RequestType, type SupportLocale, type Question, type Faq, type Article, type Sources, type HelpRoute } from "./model.js"
 import "./support.css"
+import { useEvery } from "../reads/hooks.js"
 
 type Call = <T>(path: string, method?: string, body?: unknown, key?: string) => Promise<T>
 type Navigation = (path: string) => void
@@ -245,7 +246,8 @@ function Thread(p:BodyProps) {
   const [body,setBody]=useState(""),[url,setUrl]=useState(""),[version,setVersion]=useState(""),mutation=useMutation(p.call, (p.account?.id ?? "anonymous") + ":" + p.route.page + ":" + (p.route.id ?? "") + ":" + p.locale)
   const images=useSupportImages(p.call,p.apiOrigin,p.account!.id+":"+p.route.id)
   const stateMutation=useMutation(p.call,p.account!.id+":"+p.route.page+":"+p.route.id+":state:"+p.locale)
-  useEffect(()=>{const refresh=()=>{if(!document.hidden&&!mutation.locked&&!stateMutation.locked)read.refresh()};const timer=setInterval(refresh,SUPPORT_UI_LIMITS.refreshMs);window.addEventListener("focus",refresh);return()=>{clearInterval(timer);window.removeEventListener("focus",refresh)}},[mutation.locked,stateMutation.locked])
+  useEvery(SUPPORT_UI_LIMITS.refreshMs,()=>{if(!mutation.locked&&!stateMutation.locked)read.refresh()})
+  useEffect(()=>{const refresh=()=>{if(!document.hidden&&!mutation.locked&&!stateMutation.locked)read.refresh()};window.addEventListener("focus",refresh);return()=>window.removeEventListener("focus",refresh)},[mutation.locked,stateMutation.locked])
   useEffect(()=>{if(!admin&&q?.unread&&q.messages?.length){let active=true;void p.call<{question:Question}>(path+"/read","POST",{message_id:q.messages.at(-1)!.id},requestKey()).then(a=>{if(active)read.replace(a)},()=>{});return()=>{active=false}}},[q?.messages?.at(-1)?.id,admin])
   const submit=async(e:FormEvent)=>{e.preventDefault();if(!q)return;try{const image_ids=admin?[]:await images.upload();await mutation.run<{question:Question}>(admin?path:path+"/messages",admin?{action:"reply",expected_revision:q.revision,body,locale:q.reply_locale,sources:[{url,revision:version}]}:{expected_revision:q.revision,body,image_ids,source_language:p.locale,reply_locale:p.locale},a=>{p.onSaved();read.replace(a);setBody("");images.clear()})}catch{/* Image errors retain the follow-up. */}}
   const conversation=conversationView(q?.messages)

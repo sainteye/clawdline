@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useReducer, useRef } from "react"
 import type { HealthQuery } from "./types"
 import { HEALTH_REFRESH_MS, healthReducer, initialHealthState, loadHealth, type HealthSource, type HealthState } from "./source"
+import { useEvery } from "../../../reads/hooks.js"
 
 export function useHealth(source: HealthSource, query: HealthQuery, live: boolean, everyMs = HEALTH_REFRESH_MS): { state: HealthState; refresh: () => void } {
   const [state, dispatch] = useReducer(healthReducer, initialHealthState)
@@ -33,11 +34,7 @@ export function useHealth(source: HealthSource, query: HealthQuery, live: boolea
     }
   }, [key, run])
 
-  useEffect(() => {
-    if (!live) return
-    const id = setInterval(run, everyMs)
-    return () => clearInterval(id)
-  }, [live, run, everyMs])
+  useEvery(everyMs, run, live)
 
   return { state, refresh: run }
 }

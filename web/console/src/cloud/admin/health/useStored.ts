@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useReducer, useRef } from "react"
 import { emptyStored, HEALTH_UI_LIMITS, loadStored, olderRead, planFor, runReads, storedReducer, type Refusal, type StoredState } from "./cloud"
 import { routeKey, type HealthRoute } from "./route"
+import { useEvery } from "../../../reads/hooks.js"
 
 export function useStored(get: typeof fetch, apiOrigin: string, route: HealthRoute): { state: StoredState; refresh: () => void; loadOlder: () => void; loadOlderIncidents: () => void; refuse: (r: Refusal) => void } {
   const key = routeKey(route)
@@ -42,11 +43,7 @@ export function useStored(get: typeof fetch, apiOrigin: string, route: HealthRou
   }, [key, run])
 
   const live = route.scope.until === null
-  useEffect(() => {
-    if (!live) return
-    const id = setInterval(run, HEALTH_UI_LIMITS.refreshMs)
-    return () => clearInterval(id)
-  }, [live, run, key])
+  useEvery(HEALTH_UI_LIMITS.refreshMs, run, live)
 
   const loadOlder = useCallback(() => {
     const s = stateRef.current

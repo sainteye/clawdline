@@ -8,6 +8,7 @@ import { browserCall } from "./browser-call.js"
 import { followsRelay } from "../client.js"
 import "../setup/setup.css"
 import "./browser-setup.css"
+import { useEvery } from "../reads/hooks.js"
 
 /**
  * The browser setup guide: what browser use is for, Clawdline's own Chrome
@@ -269,12 +270,11 @@ function Prepare({ onBack, onConnected }: { onBack: () => void; onConnected: () 
 
   useEffect(() => {
     void read()
-    const timer = window.setInterval(() => {
-      setNow(Date.now())
-      if (!document.hidden) void read()
-    }, POLL_MS)
-    return () => window.clearInterval(timer)
   }, [read])
+  useEvery(POLL_MS, () => {
+    setNow(Date.now())
+    void read()
+  })
 
   const waiting = waitingSince > 0
   useEffect(() => {
