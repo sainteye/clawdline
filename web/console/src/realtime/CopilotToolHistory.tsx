@@ -1,6 +1,7 @@
 import {WORK_POLL_MS} from '../voice-work/engine.js'
 import {useEffect,useState,type ReactNode} from 'react'
 import {nextWord} from '../next-strings.js'
+import {useNow} from '../reads/hooks.js'
 import {historySummary,type CallOperation,type OperationOutcome} from './copilot-history.js'
 
 const OUTCOMES:Record<OperationOutcome,Parameters<typeof nextWord>[0]>={running:'copilotHistoryRunning',done:'copilotToolDone',queued:'copilotToolQueued',asked:'copilotToolAsked',many:'copilotToolMany',failed:'copilotToolFailed',cancelled:'copilotHistoryCancelled',cached:'copilotHistoryCached',fallback:'copilotHistorySourceFallback',unavailable:'copilotHistoryUnavailable',unknown:'copilotHistoryUnknown'}
@@ -9,14 +10,11 @@ const seconds=(ms:number)=>(ms/1000).toFixed(1)
 
 /** Both the persistent trail and expanded diagnostics read these same operation IDs. */
 export function CopilotToolHistory({records,diagnostic=false,actions}:{records:readonly CallOperation[];diagnostic?:boolean;actions?:ReactNode}){
- const [now,setNow]=useState(()=>performance.now())
  const running=records.some(row=>row.outcome==='running')
  // Reuse the workspace's registered refresh interval; recording is event-driven.
- useEffect(()=>{
-  if(!running)return
-  const timer=setInterval(()=>setNow(performance.now()),WORK_POLL_MS)
-  return()=>clearInterval(timer)
- },[running])
+ // The shared clock only says when to draw again: offsets are on performance time.
+ useNow(WORK_POLL_MS,running)
+ const now=performance.now()
  if(!records.length&&!actions)return null
  const current=records.map(row=>row.outcome==='running'?{...row,ms:Math.max(0,now-row.offset),ended:now}:row)
  const stats=historySummary(current)
