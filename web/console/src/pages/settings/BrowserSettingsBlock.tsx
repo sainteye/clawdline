@@ -1,7 +1,7 @@
 import { BrowserPolicyRows } from "./BrowserPolicyRows.js"
 import type { SessionRow } from "@clawdline/contract"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { usePace } from "../../reads/hooks.js"
+import { usePace, useRead } from "../../reads/hooks.js"
 import { sessionName } from "../../brand-mark.js"
 import { S } from "../../legacy/js/core/state.js"
 import * as L from "../../legacy/bridge.js"
@@ -45,6 +45,19 @@ const OP_WORDS: Record<string, NextWord> = {
 
 function failed(lead: NextWord, error: unknown): string {
   return nextWord(lead, { reason: L.failureSentence(error, { fallback: (error as Error)?.message || "" }) })
+}
+
+type Known = { sessions: string[]; sites: string[] }
+
+/** `before` with every Session and site in `rows` added; the same object when none is new. */
+function withKnown(before: Known, rows: BrowserAuditRow[] | undefined): Known {
+  const sessions = new Set(before.sessions), sites = new Set(before.sites)
+  for (const row of rows ?? []) {
+    if (row.conversation) sessions.add(row.conversation)
+    if (row.site) sites.add(row.site)
+  }
+  return sessions.size === before.sessions.length && sites.size === before.sites.length
+    ? before : { sessions: [...sessions], sites: [...sites].sort() }
 }
 
 /** The first second of the chosen range, or 0 for every row. */
@@ -124,9 +137,7 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
   const [settings, setSettings] = useState<ChromeSettings | null>(null)
   const [status, setStatus] = useState<BrowserStatus | null>(null)
   const [auditOpen, setAuditOpen] = useState(false)
-  const [audit, setAudit] = useState<BrowserAudit | null>(null)
   const [readError, setReadError] = useState("")
-  const [auditError, setAuditError] = useState("")
   const [said, setSaid] = useState("")
   const [busy, setBusy] = useState<SettingKey | "policy" | "stop" | null>(null)
   const [retry, setRetry] = useState(0)
@@ -135,10 +146,9 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
   const [range, setRange] = useState<Range>("week")
   // Every Session and site seen in any answer since the block opened, so
   // choosing one does not empty the other choices out of their lists.
-  const [known, setKnown] = useState<{ sessions: string[]; sites: string[] }>({ sessions: [], sites: [] })
+  const [known, setKnown] = useState<Known>({ sessions: [], sites: [] })
   const generation = useRef(0)
   const statusPace = usePace(STATUS_MS, shown)
-  const auditPace = usePace(AUDIT_MS, shown && auditOpen)
 
   useEffect(() => {
     if (!shown) return
@@ -160,31 +170,14 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
 
   useEffect(() => { if (!shown) setAuditOpen(false) }, [shown])
 
+  // A new filter or a retry reads afresh with nothing drawn; the open dialog reads again on its pace.
+  const auditRead = useRead<BrowserAudit>(shown && auditOpen ? JSON.stringify([conversation, site, range, retry]) : null,
+    (signal) => readBrowserAudit({ conversation, site, since: sinceOf(range), limit: AUDIT_ROWS }, signal), { everyMs: AUDIT_MS })
+  const audit = auditRead.data ?? null
+  const auditError = auditRead.status === "failed" ? failed("browserAuditReadFailed", auditRead.error) : ""
   useEffect(() => {
-    if (!shown || !auditOpen) return
-    let live = true
-    const controller = new AbortController()
-    setAudit(null); setAuditError("")
-    const read = () => readBrowserAudit({ conversation, site, since: sinceOf(range), limit: AUDIT_ROWS }, controller.signal).then(
-      (value) => {
-        if (!live) return
-        setAudit(value); setAuditError("")
-        setKnown((before) => {
-          const sessions = new Set(before.sessions), sites = new Set(before.sites)
-          for (const row of value.rows ?? []) {
-            if (row.conversation) sessions.add(row.conversation)
-            if (row.site) sites.add(row.site)
-          }
-          return sessions.size === before.sessions.length && sites.size === before.sites.length
-            ? before : { sessions: [...sessions], sites: [...sites].sort() }
-        })
-      },
-      (error) => { if (live && !controller.signal.aborted) setAuditError(failed("browserAuditReadFailed", error)) },
-    )
-    void read()
-    auditPace.current = () => { void read() }
-    return () => { live = false; controller.abort(); auditPace.current = () => {} }
-  }, [shown, auditOpen, retry, conversation, site, range])
+    if (auditRead.data) setKnown((before) => withKnown(before, auditRead.data?.rows))
+  }, [auditRead.data])
 
   const save = async (key: SettingKey) => {
     if (!settings || busy) return

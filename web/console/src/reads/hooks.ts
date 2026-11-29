@@ -41,7 +41,9 @@
  * 1014 effects and 52 `setInterval` calls in 44 files, and the second 1006
  * effects and 22 `setInterval` calls in 20 files, all in non-React modules or
  * polls that must run while hidden. The third moved 33 one-shot reads onto
- * `useRead`, leaving 975 effects. Listeners, DOM work and synchronisation stay effects: those are
+ * `useRead`, leaving 975 effects. The fourth (2026-11-30) added `replace`
+ * and moved 46 more reads, leaving 946 effects, 203 of them starting
+ * asynchronous work in 112 files. Listeners, DOM work and synchronisation stay effects: those are
  * what effects are for. `web/console/tools/check-effects.mjs` keeps the
  * per-file counts from growing.
  */
@@ -114,23 +116,35 @@ export function useRead<T>(
 ): ReadState<T> & { refresh: () => void; replace: (data: T) => void } {
   const [state, setState] = useState<ReadState<T>>(idleReadState)
   const [reader, setReader] = useState<KeyedRead<T> | null>(null)
+  // refresh and replace go through this, so the pair a first render hands out
+  // (before the effect below has made the reader) works for good.
+  const current = useRef<KeyedRead<T> | null>(null)
   const latest = useRef(read)
   latest.current = read
   const everyMs = options.everyMs ?? 0
   const keep = !!options.keep
+  const asked = useRef({ key, everyMs, keep })
+  asked.current = { key, everyMs, keep }
 
   useEffect(() => {
     const next = new KeyedRead<T>({ onChange: setState, visibility: documentVisibility() })
+    current.current = next
+    // The first key is asked for here, so a refresh or replace made by an
+    // effect of the same commit (a listener added at mount) already has it.
+    next.set(asked.current.key, (signal) => latest.current(signal), { everyMs: asked.current.everyMs, keep: asked.current.keep })
     setReader(next)
-    return () => next.stop()
+    return () => {
+      next.stop()
+      if (current.current === next) current.current = null
+    }
   }, [])
 
   useEffect(() => {
     reader?.set(key, (signal) => latest.current(signal), { everyMs, keep })
   }, [reader, key, everyMs, keep])
 
-  const refresh = useCallback(() => reader?.refresh(), [reader])
-  const replace = useCallback((data: T) => reader?.replace(data), [reader])
+  const refresh = useCallback(() => current.current?.refresh(), [])
+  const replace = useCallback((data: T) => current.current?.replace(data), [])
   const shown: ReadState<T> = state.key === key
     ? state
     : key === null

@@ -7,6 +7,7 @@ import { htmlPreviewSource } from "../legacy/js/view/document-html.js"
 import { DOCUMENT_MAX_BYTES } from "../legacy/js/net/document-links.js"
 import { openImagePreview } from "../legacy/images-bridge.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
+import { useRead } from "../reads/hooks.js"
 import { filterOutputs, outputCategory, outputSessionKey, readOutput, readOutputs, shareOutputLink, type OutputFile, type OutputListing } from "./output-files-api.js"
 import "./output-files.css"
 
@@ -41,33 +42,21 @@ export function OutputFiles({ row, machine, open, onClose, trigger }: {
   row: SessionRow | null; machine?: string | null; open: boolean; onClose(): void; trigger: React.RefObject<HTMLButtonElement | null>
 }) {
   const identity = outputSessionKey(row ? { ...row, machine: machine ?? undefined } : null)
-  const [data, setData] = useState<OutputListing | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState("")
+  // One index per opened identity; closing or another Session drops it.
+  const listing = useRead<OutputListing>(open && row ? identity : null, (signal) => readOutputs(row!.id, signal))
+  const data = listing.data ?? null
+  const loading = listing.status === "loading" || listing.reading
+  const error = listing.status === "failed" && !listing.reading ? errorWord(listing.error) : ""
+  const load = listing.refresh
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("all")
   const [selected, setSelected] = useState<OutputFile | null>(null)
   const close = useRef<HTMLButtonElement>(null)
-  const request = useRef<AbortController | null>(null)
   const lastPhase = useRef(row?.state)
   const owner = useRef(crypto.randomUUID())
-  const current = useRef(identity)
-  current.current = identity
-  const load = () => {
-    if (!row) return
-    request.current?.abort()
-    const abort = new AbortController(), mine = identity
-    request.current = abort; setLoading(true); setError("")
-    void readOutputs(row.id, abort.signal).then(value => {
-      if (!abort.signal.aborted && mine === current.current) setData(value)
-    }, caught => {
-      if (!abort.signal.aborted && mine === current.current) setError(errorWord(caught))
-    }).finally(() => { if (!abort.signal.aborted && mine === current.current) setLoading(false) })
-  }
   useEffect(() => {
-    setData(null); setError(""); setQuery(""); setFilter("all"); setSelected(null)
+    setQuery(""); setFilter("all"); setSelected(null)
     if (!open || !row) return
-    load()
     historyOpen("sessionOutputs", owner.current)
     const pop = (event: PopStateEvent) => {
       if (history.state?.sessionOutputs === owner.current) return
@@ -75,7 +64,6 @@ export function OutputFiles({ row, machine, open, onClose, trigger }: {
     }
     window.addEventListener("popstate", pop, true)
     return () => {
-      request.current?.abort()
       historyClose("sessionOutputs", owner.current)
       window.removeEventListener("popstate", pop, true)
     }

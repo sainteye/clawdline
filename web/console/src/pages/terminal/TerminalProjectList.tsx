@@ -1,5 +1,6 @@
 import { LoadingSkeleton } from "../../LoadingSkeleton.js"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useState } from "react"
+import { useRead } from "../../reads/hooks.js"
 import type { Terminal } from "@clawdline/contract"
 import { nextWord } from "../../next-strings.js"
 import {
@@ -50,6 +51,22 @@ function errorWords(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+type ProjectTerminals = { unavailable: string | null; detail: string | null; listing: Listing }
+const noTerminals: ProjectTerminals = { unavailable: null, detail: null, listing: { kind: "loading" } }
+
+/** This machine's terminal capability and one project's terminals, each settled on its own. */
+async function readProjectTerminals(project: string): Promise<ProjectTerminals> {
+  // refusal-ok: a machine whose diagnostics cannot be read is not called unable; the list below still refuses `terminal_unsupported` in words if it is.
+  const [machine, list] = await Promise.allSettled([readTerminalMachine(), listTerminals(project, TAB)])
+  return {
+    unavailable: machine.status === "fulfilled" ? unavailableWords(machine.value.capability) : null,
+    detail: machine.status === "fulfilled" ? unavailableDetail(machine.value.capability) : null,
+    listing: list.status === "fulfilled"
+      ? { kind: "rows", rows: list.value.terminals }
+      : { kind: "failed", why: errorWords(list.reason), code: list.reason instanceof TerminalRequestError ? list.reason.code : "" },
+  }
+}
+
 /** A first size for a new shell, from this window; the controller's fit corrects it at once. */
 export function firstSize(): { cols: number; rows: number } {
   const w = typeof window === "undefined" ? 1024 : window.innerWidth
@@ -67,30 +84,13 @@ export function TerminalProjectList({ project, label, shown, headingLevel = 2 }:
   headingLevel?: 2 | 3
 }) {
   const hosted = hostedConsole()
-  const [listing, setListing] = useState<Listing>({ kind: "loading" })
-  const [unavailable, setUnavailable] = useState<string | null>(null)
-  const [detail, setDetail] = useState<string | null>(null)
+  // Read on every arrival; until the answer the list says it is reading, and the
+  // machine's note stays as the last answer had it.
+  const read = useRead<ProjectTerminals>(shown && !hosted && project ? "terminals:" + project : null, () => readProjectTerminals(project), { keep: true })
+  const { unavailable, detail } = read.data ?? noTerminals
+  const listing: Listing = read.data && read.status !== "loading" ? read.data.listing : { kind: "loading" }
   const [opening, setOpening] = useState(false)
   const [openFailed, setOpenFailed] = useState("")
-  const ticket = useRef(0)
-
-  const load = useCallback(async () => {
-    if (hosted || !project) return
-    const mine = ++ticket.current
-    // refusal-ok: a machine whose diagnostics cannot be read is not called unable; the list below still refuses `terminal_unsupported` in words if it is.
-    const [machine, list] = await Promise.allSettled([readTerminalMachine(), listTerminals(project, TAB)])
-    if (mine !== ticket.current) return
-    setUnavailable(machine.status === "fulfilled" ? unavailableWords(machine.value.capability) : null)
-    setDetail(machine.status === "fulfilled" ? unavailableDetail(machine.value.capability) : null)
-    if (list.status === "fulfilled") setListing({ kind: "rows", rows: list.value.terminals })
-    else setListing({ kind: "failed", why: errorWords(list.reason), code: list.reason instanceof TerminalRequestError ? list.reason.code : "" })
-  }, [hosted, project])
-
-  useEffect(() => {
-    if (!shown) return
-    setListing({ kind: "loading" })
-    void load()
-  }, [shown, load])
 
   if (hosted) return <p className="terminal-note" role="note">{nextWord("terminalCloudUseHostedEntry")}</p>
 

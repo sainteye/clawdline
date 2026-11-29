@@ -6,7 +6,7 @@ import { Block, Chip, Note } from "../../pages/settings/window/controls.js"
 import { PairingQr } from "../../pages/settings/window/PairingQr.js"
 import type { CloudPairing } from "../../pages/settings/cloud.js"
 import "./handover.css"
-import { useEvery } from "../../reads/hooks.js"
+import { useEvery, useRead } from "../../reads/hooks.js"
 
 /*
  * This machine's half of the identity handover, in the local Settings window under the pairing
@@ -54,10 +54,22 @@ function grouped(code: string): string {
   return code.length === 6 ? code.slice(0, 3) + " " + code.slice(3) : code
 }
 
+const IDLE: IdentityPairingState = { phase: "idle" }
+const readState = () => call("GET", PATH)
+const failure = (error: unknown) => error instanceof Error ? error.message : String(error)
+
 export function IdentityHandoverBlock() {
-  const [state, setState] = useState<IdentityPairingState>({ phase: "idle" })
-  const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState("")
+  // The first read is the block's own; every later answer, polled or pressed, replaces it.
+  const read = useRead("identity-pairing", readState)
+  const state = read.data ?? IDLE
+  const latest = useRef(read)
+  latest.current = read
+  const setState = useCallback((next: IdentityPairingState) => latest.current.replace(next), [])
+  const [pressing, setBusy] = useState(false)
+  const busy = pressing || read.status === "loading"
+  // Null until a button is pressed; from then on the press speaks, not the first read.
+  const [pressSaid, setSaid] = useState<string | null>(null)
+  const said = pressSaid ?? (read.status === "failed" ? failure(read.error) : "")
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
 
@@ -69,12 +81,11 @@ export function IdentityHandoverBlock() {
       (error: unknown) => {
         if (!mounted.current) return
         setBusy(false)
-        setSaid(error instanceof Error ? error.message : String(error))
+        setSaid(failure(error))
       },
     )
   }, [])
 
-  useEffect(() => { run(() => call("GET", PATH)) }, [run])
   useEvery(IDENTITY_STATE_POLL_MS, () => {
     void call("GET", PATH).then((next) => { if (mounted.current) setState(next) }, () => undefined)
   }, live(state.phase))

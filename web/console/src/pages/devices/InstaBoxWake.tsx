@@ -1,24 +1,27 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { nextWord } from "../../next-strings.js"
+import { useRead } from "../../reads/hooks.js"
 
 import {
   instaBoxProviderPath, instaBoxRequest, instaBoxWakePath, instaBoxWakeReason,
   readInstaBoxBinding, wakeInstaBox, type InstaBoxBinding,
 } from "../../cloud/instabox-wake.js"
 
+type KeyStatus = { configured: boolean; hint: string | null }
+
 export function InstaBoxKey({ origin, onChange }: { origin: string; onChange?: () => void }) {
-  const [status, setStatus] = useState<{ configured: boolean; hint: string | null } | null>(null)
+  // The key's status, read for each origin; the last one stays until the next answers, and a change installs its own.
+  const statusRead = useRead<KeyStatus>("instabox-key|" + origin, (signal) => instaBoxRequest<KeyStatus>(origin, instaBoxProviderPath, "GET", undefined, signal), { keep: true })
+  const status = statusRead.data ?? null
+  const setStatus = statusRead.replace
   const [key, setKey] = useState("")
-  const [message, setMessage] = useState("")
+  // A change's own sentence; until there is one, a failed read says why.
+  // It belongs to the origin it was said for; a new origin's failed read speaks again.
+  const [said, setSaid] = useState<{ origin: string; text: string } | null>(null)
+  const setMessage = (text: string) => setSaid({ origin, text })
+  const message = said?.origin === origin ? said.text : statusRead.status === "failed" ? instaBoxWakeReason(statusRead.error) : ""
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
-
-  useEffect(() => {
-    const read = new AbortController()
-    void instaBoxRequest<NonNullable<typeof status>>(origin, instaBoxProviderPath, "GET", undefined, read.signal)
-      .then(setStatus, (error) => { if (!read.signal.aborted) setMessage(instaBoxWakeReason(error)) })
-    return () => read.abort()
-  }, [origin])
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -32,7 +35,7 @@ export function InstaBoxKey({ origin, onChange }: { origin: string; onChange?: (
     setBusy(true)
     setMessage("")
     try {
-      const next = await instaBoxRequest<NonNullable<typeof status>>(origin, instaBoxProviderPath, method, data)
+      const next = await instaBoxRequest<KeyStatus>(origin, instaBoxProviderPath, method, data)
       setStatus(next)
       setKey("")
       setMessage(next.configured && next.hint ? nextWord("msInstaKeySaved", { hint: next.hint }) : nextWord("msInstaKeyRemoved"))
@@ -66,19 +69,16 @@ export function InstaBoxWake({ origin, machine, online, linkOnly = false }: {
   linkOnly?: boolean
 }) {
   const path = instaBoxWakePath(machine)
-  const [binding, setBinding] = useState<InstaBoxBinding | null>(null)
+  // Read again when the machine or its presence changes; the last binding stays until the next answer, and a failure is quiet.
+  const bindingRead = useRead<InstaBoxBinding>([origin, machine, online].join("|"), (signal) => readInstaBoxBinding(origin, machine, signal), { keep: true })
+  const binding = bindingRead.data ?? null
+  const setBinding = bindingRead.replace
   const [choices, setChoices] = useState<MachineChoice[] | null>(null)
   const [selected, setSelected] = useState("")
   const [editing, setEditing] = useState(false)
   const [state, setState] = useState<"idle" | "checking" | "binding" | "waking" | "accepted" | "schedule-webhooks">("idle")
   const [message, setMessage] = useState("")
   const pending = useRef(false)
-
-  useEffect(() => {
-    const read = new AbortController()
-    void readInstaBoxBinding(origin, machine, read.signal).then(setBinding, () => {})
-    return () => read.abort()
-  }, [origin, machine, online])
 
   async function act(action: "checking" | "binding" | "waking") {
     if (!binding || pending.current) return

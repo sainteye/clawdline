@@ -8,7 +8,7 @@ web/console/src/bar/Bar.tsx	Bar	261	71
 web/console/src/cloud/CloudGate.tsx	CloudGate	1200	296
 web/console/src/cloud/CloudGate.tsx	GateCard	103	77
 web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	341	116
-web/console/src/cloud/PairPanel.tsx	PairPanel	327	132
+web/console/src/cloud/PairPanel.tsx	PairPanel	316	130
 web/console/src/cloud/admin/AdminGate.tsx	AdminGate	105	52
 web/console/src/cloud/admin/health/fixture.ts	fixtureAnswer	65	48
 web/console/src/cloud/project-assistants.ts	assistantRelayRequest	205	133
@@ -42,12 +42,12 @@ web/console/src/machine/update-model.ts	updatePanel	105	49
 web/console/src/onboarding/Survey.tsx	SurveyCoordinator	171	42
 web/console/src/overlays/action-confirm.ts	ActionConfirm.renderEnd	126	28
 web/console/src/overlays/info.ts	bindInfo	130	31
-web/console/src/pages/Squad.tsx	SquadPageView	745	179
+web/console/src/pages/Squad.tsx	SquadPageView	731	178
 web/console/src/pages/documents.tsx	DocumentsPageView	108	19
 web/console/src/pages/documents/copy-adapter.ts	adaptDocumentsCopy	114	43
 web/console/src/pages/documents/fullscreen.ts	bindDocumentFullscreen	106	17
 web/console/src/pages/ops.tsx	OpsPage	159	34
-web/console/src/pages/ops.tsx	OpsReader	139	24
+web/console/src/pages/ops.tsx	OpsReader	125	24
 web/console/src/pages/playbook.tsx	PlaybookPage	390	114
 web/console/src/pages/project-assistants.tsx	useProjectAssistantsHost	167	34
 web/console/src/pages/projects.tsx	ProjectsPageView	326	64
@@ -60,7 +60,7 @@ web/console/src/pages/projects/ProjectUnify.tsx	ProjectUnify	103	26
 web/console/src/pages/schedules.tsx	Schedule	838	185
 web/console/src/pages/schedules.tsx	ScheduleHistory	517	115
 web/console/src/pages/schedules.tsx	Schedules	265	62
-web/console/src/pages/settings/BrowserSettingsBlock.tsx	BrowserSettingsBlock	136	36
+web/console/src/pages/settings/BrowserSettingsBlock.tsx	BrowserSettingsBlock	110	32
 web/console/src/pages/settings/window/SettingsWindow.tsx	SettingsWindow	323	140
 web/console/src/pages/terminal/CloudTerminalPage.tsx	CloudTerminalPage	411	111
 web/console/src/pages/terminal/TerminalView.tsx	TerminalView	394	97
@@ -90,7 +90,7 @@ web/console/src/session/BrowserComposer.tsx	BrowserComposer	130	37
 web/console/src/session/BrowserPanel.tsx	BrowserPanel	251	101
 web/console/src/session/BrowserViewport.tsx	BrowserViewport	138	34
 web/console/src/session/Composer.tsx	Composer	598	176
-web/console/src/session/Detail.tsx	Detail	182	63
+web/console/src/session/Detail.tsx	Detail	173	61
 web/console/src/session/Detail.tsx	Tools	182	50
 web/console/src/session/ImageMarkup.tsx	ImageMarkup	203	36
 web/console/src/session/Interventions.tsx	useInterventions	298	83
@@ -104,7 +104,7 @@ web/console/src/session/Waiting.tsx	Waiting	206	64
 web/console/src/session/lightbox-steps.ts	attachLightboxSteps	123	21
 web/console/src/session/live-dictation.ts	connectLiveDictation	101	29
 web/console/src/session/video-preview.ts	bindVideoPreview	202	37
-web/console/src/setup/SetupGuide.tsx	Guide	181	50
+web/console/src/setup/SetupGuide.tsx	Guide	180	50
 web/console/src/support/images.tsx	useSupportImages	118	27
 web/console/src/tool-library/ToolLibrary.tsx	ToolLibrary	149	53
 web/console/src/view-plugins/Frame.tsx	PluginFrame	107	18

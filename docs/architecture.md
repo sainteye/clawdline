@@ -183,7 +183,7 @@ several answers into one map, or own an object URL.
 `web/console/tools/check-effects.mjs` keeps both counts per file from growing against
 `web/effect-baseline.txt`, together with a third: effects that start asynchronous work (an
 await, a promise continuation, an AbortController or an async function, directly or through a
-function of the same file). That was 249 effects in 135 files on 2026-11-29. A file not listed
+function of the same file). That was 249 effects in 135 files on 2026-11-29. The fourth migration (2026-11-30) gave `useRead` a `replace(data)` for a write's answer and moved 46 more reads, leaving 946 effects, 203 of them asynchronous in 112 files. A file not listed
 may have effects but no `setInterval` and no asynchronous effect, and `--tighten` only lowers
 counts and records new files at their effect count. Until then a new file could add hand-written
 reads freely, which is how the second way of reading kept gaining copies.

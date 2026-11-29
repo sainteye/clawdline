@@ -1,6 +1,7 @@
 import { catalogWord } from "../../catalog.js"
 import { labelled } from "../../punctuation.js"
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
+import { useRead, type ReadState } from "../../reads/hooks.js"
 import type { WorkGateSettingsSnapshot } from "@clawdline/contract"
 import * as L from "../../legacy/bridge.js"
 import { readWorkGateSettings, writeWorkGateSettings } from "./api.js"
@@ -34,30 +35,25 @@ function mode(planning: boolean, verification: boolean): { label: string; descri
   }
 }
 
+/** What the status line says as a read starts (nothing) and when it fails; otherwise what it said. */
+function readSaid(read: ReadState<WorkGateSettingsSnapshot>, before: string): string {
+  if (read.reading) return ""
+  return read.status === "failed" ? L.failureSentence(read.error, catalogWord("literal", "b505f585baf9")) : before
+}
+
 /** The two machine-wide defaults that future successful Board assignments capture. */
 export function GateSettingsBlock({ shown }: { shown: boolean }) {
-  const [snapshot, setSnapshot] = useState<WorkGateSettingsSnapshot | null>(null)
-  const [busy, setBusy] = useState<GateKey | "read" | null>(null)
+  // Read on every arrival; the last answer stays drawn while it is read again.
+  const gates = useRead<WorkGateSettingsSnapshot>(shown ? "work-gate-settings" : null, () => readWorkGateSettings(), { keep: true })
+  const snapshot = gates.data ?? null
+  const setSnapshot = gates.replace
+  const [writing, setBusy] = useState<GateKey | null>(null)
+  const busy: GateKey | "read" | null = writing ?? (gates.reading ? "read" : null)
   const [said, setSaid] = useState("")
 
-  const read = useCallback(() => {
-    setBusy("read")
-    setSaid("")
-    void readWorkGateSettings().then(
-      (answer) => {
-        setSnapshot(answer)
-        setBusy(null)
-      },
-      (error: unknown) => {
-        setBusy(null)
-        setSaid(L.failureSentence(error, catalogWord("literal", "b505f585baf9")))
-      },
-    )
-  }, [])
-
   useEffect(() => {
-    if (shown) read()
-  }, [shown, read])
+    setSaid((before) => readSaid(gates, before))
+  }, [gates.reading, gates.status, gates.error])
 
   const commit = (key: GateKey) => {
     if (!snapshot || busy) return
@@ -121,7 +117,7 @@ export function GateSettingsBlock({ shown }: { shown: boolean }) {
           <span>{current.description}</span>
         </div>
       ) : (
-        <button className="chip" type="button" disabled={busy === "read"} onClick={read}>
+        <button className="chip" type="button" disabled={busy === "read"} onClick={gates.refresh}>
           {catalogWord("literal", "a0747c50f20b")}
         </button>
       )}

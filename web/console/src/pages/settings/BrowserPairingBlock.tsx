@@ -1,7 +1,7 @@
 import "./workflow-settings.css"
 import "./window/window.css"
 import { useEffect, useRef, useState } from "react"
-import { useEvery } from "../../reads/hooks.js"
+import { useEvery, useRead } from "../../reads/hooks.js"
 import { catalogWord } from "../../catalog.js"
 import { failureSentence } from "../../refusals/refusal-text.js"
 import { nativePairing, nativePairingAvailable, type NativePairingReply } from "../../cloud/native-pairing.js"
@@ -11,21 +11,21 @@ import type { CloudPairing } from "./cloud.js"
 
 const word = (key: string) => catalogWord("browserPairing", key)
 
+const readStatus = () => nativePairing({ kind: "status" })
+
 /** A website entry to the local handover, still confirmed by the owning Mac. */
 export function BrowserPairingBlock({ shown, onPair }: { shown: boolean; onPair?: () => void }) {
   const available = nativePairingAvailable()
-  const [machine, setMachine] = useState<NativePairingReply | null>(null)
+  // Read on every arrival; the last answer stays drawn while hidden and while it is read again.
+  const statusRead = useRead<NativePairingReply>(shown && available ? "native-pairing-status" : null, readStatus, { keep: true })
+  const machine = statusRead.data ?? null
   const [pairing, setPairing] = useState<CloudPairing | null>(null)
   const [code, setCode] = useState("")
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState("")
   useEffect(() => {
-    if (!shown || !available) return
-    let live = true
-    void nativePairing({ kind: "status" }).then(value => { if (live) setMachine(value) },
-      error => { if (live) setSaid(failureSentence(error, word("failed"))) })
-    return () => { live = false }
-  }, [shown, available])
+    if (statusRead.status === "failed") setSaid(failureSentence(statusRead.error, word("failed")))
+  }, [statusRead.status, statusRead.error])
   const pairingPace = useRef(() => {})
   const pairingWaits = shown && !!pairing && (pairing.phase === "waiting" || pairing.phase === "sealing")
   useEffect(() => {

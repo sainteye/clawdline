@@ -15,6 +15,7 @@ import { ACTIVE_SKILL_BYTES, activeSkillBytes, makeSkill, sameSkill, skillInputE
 import { RoleIconUpdate } from "./squad/RoleIconEditor.js"
 import { PersonaCreator } from "./squad/PersonaCreator.js"
 import { forgetPersonas } from "../personas.js"
+import { identityOf, useRead } from "../reads/hooks.js"
 import "../page-skeleton.css"
 import "./squad/squad.css"
 import "../page-bar.css"
@@ -146,6 +147,11 @@ function phoneLayout(): boolean {
   return matchMedia("(max-width: 760px)").matches
 }
 
+/** One read of the import dialog's sources: a new source, scope or reload reads again. */
+function sourceListKey(api: SquadAPI, scope: string, source: string, reload: number): string {
+  return [identityOf(api), scope, source, reload].join("|")
+}
+
 function SquadPageView({ shown, api = squadApi }: { shown: boolean; api?: SquadAPI }) {
   const [scope, setScope] = useState("")
   const [reading, setReading] = useState<SquadReadState>({ kind: "loading" })
@@ -163,10 +169,7 @@ function SquadPageView({ shown, api = squadApi }: { shown: boolean; api?: SquadA
   const [importSource, setImportSource] = useState<"project" | "claude-code" | "codex">("project")
   const [importAttachedFiles, setImportAttachedFiles] = useState<NonNullable<SkillTransaction["skill"]["files"]>>([])
   const [skillDialogOpen, setSkillDialogOpen] = useState(false)
-  const [sourceRows, setSourceRows] = useState<SkillSourceRow[]>([])
-  const [sourceLoading, setSourceLoading] = useState(false)
   const [sourceReload, setSourceReload] = useState(0)
-  const [sourceError, setSourceError] = useState("")
   const [sourceSearch, setSourceSearch] = useState("")
   const [selectedSourceID, setSelectedSourceID] = useState("")
   const [sourceFolderError, setSourceFolderError] = useState("")
@@ -208,7 +211,6 @@ function SquadPageView({ shown, api = squadApi }: { shown: boolean; api?: SquadA
   const skillDrafts = useRef<Record<string, { name: string; purpose: string; content: string; mode: "create" | "import"; kind: "text" | "folder"; source: typeof importSource; sourceID: string; files: typeof importAttachedFiles }>>({})
   const skillTransaction = useRef<SkillTransaction | null>(null)
   const restoringImportDraft = useRef(false)
-  const sourceRequest = useRef(0)
   const sourceDetailRequest = useRef(0)
   const skillGlobalAtOpen = useRef("")
   const packOpener = useRef<HTMLElement | null>(null)
@@ -272,20 +274,17 @@ function SquadPageView({ shown, api = squadApi }: { shown: boolean; api?: SquadA
   }, [skillError])
   useEffect(() => { if (skillCloseConfirm) skillKeepButton.current?.focus() }, [skillCloseConfirm])
 
+  // The import dialog's source list, read again for each source, scope and reload.
+  const sourceRead = useRead<SkillSourceRow[]>(skillDialogOpen && skillMode === "import" ? sourceListKey(api, scope, importSource, sourceReload) : null, () => api.skillSources(scope, importSource))
+  const sourceRows = sourceRead.data ?? []
+  const sourceLoading = sourceRead.status === "loading"
+  const sourceError = sourceRead.status === "failed" ? errorDetail(sourceRead.error) : ""
   useEffect(() => {
     if (!skillDialogOpen || skillMode !== "import") return
-    const mine = ++sourceRequest.current
-    const preserveDraft = restoringImportDraft.current
-    setSourceRows([]); setSourceError(""); setSourceLoading(true); setSourceDetailLoading(false)
-    if (!preserveDraft) {
+    setSourceDetailLoading(false)
+    if (!restoringImportDraft.current) {
       setSelectedSourceID(""); setNewSkillName(""); setNewSkillPurpose(""); setNewSkillContent(""); setImportAttachedFiles([]); setSourceFolderError("")
     }
-    void api.skillSources(scope, importSource).then((rows) => {
-      if (mine === sourceRequest.current) setSourceRows(rows)
-    }, (error) => {
-      if (mine === sourceRequest.current) setSourceError(errorDetail(error))
-    }).finally(() => { if (mine === sourceRequest.current) setSourceLoading(false) })
-    return () => { sourceRequest.current++ }
   }, [api, skillDialogOpen, skillMode, scope, importSource, sourceReload])
 
   useEffect(() => {

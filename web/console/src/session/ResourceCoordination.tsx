@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useRead } from "../reads/hooks.js"
 import { catalogWord } from "../catalog.js"
 import { fetchWithDeadline } from "../pages/work/fetch-deadline.js"
 
@@ -34,26 +34,26 @@ const word = (key: string) => catalogWord("resourceCoordination", key)
 const at = (seconds: number | undefined) => seconds ? new Date(seconds * 1000).toLocaleString() : word("unknown")
 const state = (value: string) => word(value === "observed" ? "observed_state" : value)
 
+/** Every coordination reading at once; one that fails is named, never thrown. */
+async function readAll(): Promise<{ data: Readings; failed: string[] }> {
+  const entries = Object.entries(paths) as [keyof Readings, string][]
+  const results = await Promise.allSettled(entries.map(([, path]) => read(path)))
+  const data: Readings = {}
+  const failed: string[] = []
+  results.forEach((result, i) => {
+    const name = entries[i][0]
+    if (result.status === "fulfilled") (data as Record<string, unknown>)[name] = result.value
+    else failed.push(name)
+  })
+  return { data, failed }
+}
+const noReadings = { data: {} as Readings, failed: [] as string[] }
+
 export function ResourceCoordination({ onBack, onAsk }: { onBack: () => void; onAsk: () => void }) {
-  const [data, setData] = useState<Readings>({})
-  const [failed, setFailed] = useState<string[]>([])
-  const [busy, setBusy] = useState(true)
-  const load = async () => {
-    setBusy(true)
-    const entries = Object.entries(paths) as [keyof Readings, string][]
-    const results = await Promise.allSettled(entries.map(([, path]) => read(path)))
-    const next: Readings = {}
-    const errors: string[] = []
-    results.forEach((result, i) => {
-      const name = entries[i][0]
-      if (result.status === "fulfilled") (next as Record<string, unknown>)[name] = result.value
-      else errors.push(name)
-    })
-    setData(next)
-    setFailed(errors)
-    setBusy(false)
-  }
-  useEffect(() => { void load() }, [])
+  const reading = useRead("resource-coordination", readAll)
+  const { data, failed } = reading.data ?? noReadings
+  const busy = reading.status === "loading" || reading.reading
+  const load = reading.refresh
   const sessions = data.sessions?.sessions ?? []
   const leases = data.leases?.leases ?? []
   const waits = data.waits?.waits ?? []
