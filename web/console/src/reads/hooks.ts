@@ -17,6 +17,9 @@
  *   or `refresh()` aborts the read that is out and the newest answer wins;
  *   with `everyMs` it is read again that long after each answer, never while
  *   the page is hidden. A null key reads nothing.
+ * - `useEvery(everyMs, fn, running)` — call a loader the component already has
+ *   on a pace: never while the page is hidden, and once when it is seen
+ *   again. `fn` is read from the latest render; no dependency list.
  * - `useNow(intervalMs, running)` — the time, for relative times and
  *   stopwatches; one shared timer per interval for the whole page, stopped
  *   while the page is hidden.
@@ -30,8 +33,9 @@
  * 34 `setInterval` clocks, 104 one-shot reads that set state from a promise,
  * 20 subscriptions to a store or the bus, 119 window or document listeners,
  * 174 DOM work (focus, measuring, scrolling, observers), 28 timeouts, and 529
- * that synchronise state or do something else. 51 `setInterval` calls sat in
- * 44 files. Listeners, DOM work and synchronisation stay effects: those are
+ * that synchronise state or do something else. 84 `setInterval` calls (bare
+ * or `window.`) sat in 69 files; the first migration onto these hooks left
+ * 1018 effects and 61 `setInterval` calls in 50 files. Listeners, DOM work and synchronisation stay effects: those are
  * what effects are for. `web/console/tools/check-effects.mjs` keeps the
  * per-file counts from growing.
  */
@@ -64,6 +68,20 @@ export function useNow(intervalMs: number, running = true): number {
   const now = useSyncExternalStore(running ? watch : noWatch, snapshot, snapshot)
   if (running) frozen.current = now
   return now
+}
+
+/**
+ * `fn` every `everyMs` while `running` and the page is shown, plus once when a
+ * hidden page is seen again. It has a timer of its own, counted from when it
+ * started, so a poll does not fire early to match somebody else's.
+ */
+export function useEvery(everyMs: number, fn: () => void, running = true): void {
+  const latest = useRef(fn)
+  latest.current = fn
+  useEffect(() => {
+    if (!running) return
+    return new SharedClock({ visibility: documentVisibility() }).watch(everyMs, () => latest.current())
+  }, [everyMs, running])
 }
 
 /**

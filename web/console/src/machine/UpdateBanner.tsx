@@ -9,6 +9,7 @@ import { canRestartStagedApp, restartStagedApp } from "./restart-app.js"
 import { INSTALL_COMMAND, UPDATE_BANNER_DISMISSED_KEY, buildName, devReleaseSentence, devStrip, updateBannerVersion, updatePanel } from "./update-model.js"
 import { UpdateChangelog } from "./UpdateChangelog.js"
 import "./update.css"
+import { useEvery } from "../reads/hooks.js"
 
 function dismissedVersion(key: string): string | null {
   try {
@@ -68,11 +69,7 @@ function MachineUpdateBanner({ dismissalKey, embedded }: { dismissalKey: string;
     if (completed && availableVersion && availableVersion !== target) setCompleted(false)
   }, [completed, availableVersion, target])
 
-  useEffect(() => {
-    if (!following) return
-    const timer = setInterval(() => void refreshUpdate(), 2_000)
-    return () => clearInterval(timer)
-  }, [following])
+  useEvery(2_000, () => void refreshUpdate(), following)
 
   useEffect(() => {
     if (!following || read?.kind !== "status") return

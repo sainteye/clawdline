@@ -23,6 +23,7 @@ import {
 import { opsWord as W, type OpsWord } from "./ops/words.js"
 import "../page-skeleton.css"
 import "./ops/ops.css"
+import { useEvery } from "../reads/hooks.js"
 
 type Dialog = "markdown" | "file" | "link" | "collection" | null
 const PHONE = "(max-width: 640px)"
@@ -255,11 +256,7 @@ function OpsPage({ shown }: { shown: boolean }) {
   // The agent's answer to a resolve request arrives with no event: while a link
   // is being read, read the list again (console.ops_resolving_poll_seconds).
   const resolving = awaitsAgent(list?.entries ?? [])
-  useEffect(() => {
-    if (!shown || !place || !resolving) return
-    const timer = setInterval(() => { if (!document.hidden) void refresh(place) }, OPS_RESOLVING_POLL_MS)
-    return () => clearInterval(timer)
-  }, [shown, place?.id, resolving, refresh])
+  useEvery(OPS_RESOLVING_POLL_MS, () => { if (place) void refresh(place) }, shown && !!place && resolving)
 
   useEffect(() => {
     if (!menuOpen) return

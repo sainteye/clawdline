@@ -22,6 +22,7 @@ import {
 } from "./update-model.js"
 import { UpdateChangelog } from "./UpdateChangelog.js"
 import "./update.css"
+import { useEvery } from "../reads/hooks.js"
 
 /** An RFC3339 time as the reader's own clock and language print it. */
 function when(iso: string): string {
@@ -131,11 +132,9 @@ export function UpdatePanel({ shown }: { shown: boolean }) {
   // Read on arrival, and again at the pace the view asks for while the page is
   // shown or an update is being followed.
   useEffect(() => {
-    if (!shown && !following) return
-    void refreshUpdate()
-    const timer = setInterval(() => void refreshUpdate(), view.everyMs)
-    return () => clearInterval(timer)
-  }, [shown, following, view.everyMs])
+    if (shown || following) void refreshUpdate()
+  }, [shown, following])
+  useEvery(view.everyMs, () => void refreshUpdate(), shown || following)
 
   // Arrived by 「前往設定更新」: land on the panel once it is drawn, and again
   // whenever the same link is followed while the page is open.

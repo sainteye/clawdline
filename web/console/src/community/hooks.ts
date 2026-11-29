@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { requestKey, SupportFailure, SUPPORT_UI_LIMITS } from "../support/api.js"
+import { useEvery } from "../reads/hooks.js"
 export type CommunityCall = <T>(path:string,method?:string,body?:unknown,key?:string)=>Promise<T>
 export function useCommunityRead<T>(path:string|null,call:CommunityCall) {
   const [state,setState]=useState<{path:string|null;data:T|null;error:string|null;loading:boolean}>({path:null,data:null,error:null,loading:false})
@@ -12,11 +13,11 @@ export function useCommunityRead<T>(path:string|null,call:CommunityCall) {
     void call<T>(path).then(data=>{if(active)setState({path,data,error:null,loading:false})},e=>{if(active)setState(s=>({path,data:s.path===path?s.data:null,error:e instanceof SupportFailure?e.code:"community_unavailable",loading:false}))})
     return()=>{active=false}
   },[path,call,revision])
+  useEvery(SUPPORT_UI_LIMITS.refreshMs,refresh)
   useEffect(()=>{
     const update=()=>{if(!document.hidden)refresh()}
-    const timer=setInterval(update,SUPPORT_UI_LIMITS.refreshMs)
     window.addEventListener("focus",update)
-    return()=>{clearInterval(timer);window.removeEventListener("focus",update)}
+    return()=>window.removeEventListener("focus",update)
   },[path,refresh])
   return {data:state.path===path?state.data:null,error:state.path===path?state.error:null,loading:!!path&&(state.path!==path||state.loading),refresh,
     replace:(data:T)=>setState(s=>s.path===path?{...s,data,error:null,loading:false}:s)}
