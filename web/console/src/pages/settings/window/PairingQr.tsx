@@ -5,6 +5,7 @@ import { QR_QUIET, encodeQr, qrPath, type QrCode } from "./qr.js"
 import { catalogWord } from "../../../catalog.js"
 import { nextWord } from "../../../next-strings.js"
 import { showModalWithoutChoice } from "../../../modal-focus.js"
+import { useNow } from "../../../reads/hooks.js"
 
 /**
  * The pairing QR: the link drawn as a code a phone can read off this screen,
@@ -174,14 +175,7 @@ function lapsedInvitation(pairing: CloudPairing, now: number): string {
 
 /** Now, ticking twice a second while `running`, so a countdown never skips a second. */
 function useClock(running: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!running) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 500)
-    return () => clearInterval(timer)
-  }, [running])
-  return now
+  return useNow(500, running)
 }
 
 /** The code at a whole number of pixels per module, as large as the column allows up to the cap. */

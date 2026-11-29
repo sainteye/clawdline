@@ -91,7 +91,7 @@ test("a null key aborts and reads nothing", () => {
 
 test("with everyMs the next read waits from the last answer, and none is made while hidden", async () => {
   const h = harness()
-  h.r.set("a", h.reader("a"), 30_000)
+  h.r.set("a", h.reader("a"), { everyMs: 30_000 })
   assert.equal(h.timer(), null, "no timer while the first read is out")
   h.reads[0].resolve("one")
   await h.settle()
@@ -108,7 +108,7 @@ test("with everyMs the next read waits from the last answer, and none is made wh
 
 test("stop aborts the read that is out and drops its answer", async () => {
   const h = harness()
-  h.r.set("a", h.reader("a"), 1_000)
+  h.r.set("a", h.reader("a"), { everyMs: 1_000 })
   const before = h.state()
   h.r.stop()
   assert.equal(h.reads[0].signal.aborted, true)
@@ -123,4 +123,21 @@ test("a reader that throws synchronously is a failed read, not a crash", async (
   h.r.set("a", () => { throw new Error("bad input") })
   await h.settle()
   assert.equal(h.state().status, "failed")
+})
+
+test("without keep a new key starts empty; with keep it shows the last answer until its own", async () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"))
+  h.reads[0].resolve("for a")
+  await h.settle()
+  h.r.set("b", h.reader("b"))
+  assert.equal(h.state().data, undefined)
+  h.reads[1].resolve("for b")
+  await h.settle()
+  h.r.set("c", h.reader("c"), { keep: true })
+  assert.equal(h.state().status, "loading")
+  assert.equal(h.state().data, "for b")
+  h.reads[2].resolve("for c")
+  await h.settle()
+  assert.equal(h.state().data, "for c")
 })

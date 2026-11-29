@@ -13,6 +13,7 @@ import {
   realtimeCopilot,
   type RealtimeCopilotState,
 } from './realtime-copilot.js'
+import { useNow } from "../reads/hooks.js"
 
 /** One stable reader, so the orb is not woken by every render. */
 const readCallLevels = () => realtimeCopilot.readLevels()
@@ -28,7 +29,6 @@ interface Props {
 
 export const RealtimeCopilotModal: React.FC<Props> = ({ open, onClose, onMinimize }) => {
   const [copilotState, setCopilotState] = useState<RealtimeCopilotState>(realtimeCopilot.getState())
-  const [now, setNow] = useState(Date.now)
   const [demoOpen, setDemoOpen] = useState(false)
   const [orbSize, setOrbSize] = useState(112)
   const drag = useRef<{ y: number; size: number } | null>(null)
@@ -47,12 +47,7 @@ export const RealtimeCopilotModal: React.FC<Props> = ({ open, onClose, onMinimiz
     })
   }, [])
 
-  useEffect(() => {
-    if (!open || copilotState.status !== 'connected' || copilotState.cost?.live) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), WORK_POLL_MS)
-    return () => clearInterval(timer)
-  }, [open, copilotState.status, copilotState.cost?.live])
+  const now = useNow(WORK_POLL_MS, open && copilotState.status === 'connected' && !copilotState.cost?.live)
 
   const isConnected = copilotState.status === 'connected'
   const isConnecting = copilotState.status === 'connecting'

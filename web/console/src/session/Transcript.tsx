@@ -78,6 +78,7 @@ import { VideoCards } from "./VideoCards.js"
 import { ToolOutput, ToolResult, foldsToolOutput } from "./ToolResult.js"
 import { AsyncQuestion } from "./AsyncQuestion.js"
 import { NativeToolRun, nativeRunLength } from "./NativeToolActivity.js"
+import { useNow } from "../reads/hooks.js"
 import { ToolRow, ToolRunToggle } from "./ToolPresentation.js"
 import { transcriptSkillCards, useSessionSkills } from "./SkillUse.js"
 
@@ -967,12 +968,7 @@ function WorkingLine({ line }: { line: string }) {
 
 /** The callback can still be running after the provider's turn becomes idle. */
 function HeavyWorkLine({ reason, startedAt }: { reason: string; startedAt?: number }) {
-  const [now, setNow] = useState(() => Date.now() / 1000)
-  useEffect(() => {
-    if (!startedAt) return
-    const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000)
-    return () => window.clearInterval(timer)
-  }, [startedAt])
+  const now = useNow(1000, !!startedAt) / 1000
   const elapsed = startedAt ? elapsedWords(now - startedAt) : ""
   return (
     <div className="tx-working tx-heavy" role="status">

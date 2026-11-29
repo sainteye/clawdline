@@ -89,6 +89,7 @@ import {
   type WorkV2Status,
   type SessionWorkV2,
 } from "./api.js"
+import { useNow } from "../../reads/hooks.js"
 import {
   assignmentChoiceRows,
   assignmentChoices,
@@ -161,10 +162,10 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   const [createDraft, setCreateDraft] = useState<NewWorkItemDraft>({})
   const [createdItem, setCreatedItem] = useState<WorkV2Item | null>(null)
   const [openedItem, setOpenedItem] = useState<WorkV2Card | null>(null)
+  const nowSeconds = Math.floor(useNow(60_000, shown) / 1000)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState("")
   const [busy, setBusy] = useState("")
-  const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000))
   const loadGeneration = useRef(0)
   const answeredDecisionIDs = useRef(new Set<string>())
   const submittingDecisionIDs = useRef(new Set<string>())
@@ -274,11 +275,6 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     return () => window.clearTimeout(timer)
   }, [searchInput])
   useEffect(() => { if (shown) rearrange.current = true }, [shown])
-  useEffect(() => {
-    if (!shown) return
-    const timer = window.setInterval(() => setNowSeconds(Math.floor(Date.now() / 1000)), 60_000)
-    return () => window.clearInterval(timer)
-  }, [shown])
   useEffect(() => {
     if (!shown && !creating && !createdItem && !openedItem) return
     void load()

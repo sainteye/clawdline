@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import type * as W from "@clawdline/contract"
 import { currentCatalogTag } from "../../catalog.js"
 import { currentCloudMachineID } from "../../cloud/machine-switch.js"
@@ -7,6 +7,7 @@ import { botOf, botRequestFetcher, boundBotRequests, readBotWorkShown, sortBotRe
 import { requestOpenBot, useBotDirectory, useBotSource } from "../../project-assistants/open-bot.js"
 import { words } from "../../project-assistants/words.js"
 import "./bot-work.css"
+import { useNow } from "../../reads/hooks.js"
 
 /**
  * Board → "Bot work": the Bot request cards, outside every Board column and
@@ -30,11 +31,7 @@ export function BotWorkSection({ project, items, onOpenItem }: {
   const io = useMemo(() => boundBotRequests(fetcher), [source, machine])
   const { reading, refresh } = useBotRequests({ enabled: machine === null || !!fetcher, read: io.list })
   const [open, setOpen] = useState<W.BotRequestView>()
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  const now = useNow(60_000)
   if (reading.state === "hidden") return null
   const cards = reading.state === "ready" ? sortBotRequests(reading.cards.filter((card) => !project || card.project_id === project)) : []
   const holder = open && botOf(open.baton.bot, bots)

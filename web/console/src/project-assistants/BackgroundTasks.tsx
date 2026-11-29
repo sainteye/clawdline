@@ -4,6 +4,7 @@ import {BotAvatar} from "./BotAvatar"
 import {rowActivity} from "./working"
 import type {Words} from "./words"
 import "./background-tasks.css"
+import { useNow } from "../reads/hooks.js"
 
 export type BackgroundTask = W.ProjectAssistantBackgroundTaskSummary
 type OpenTask = (task: BackgroundTask, button: HTMLButtonElement) => void
@@ -32,13 +33,8 @@ export function backgroundTaskLabel(task: BackgroundTask, w: Words) {
 }
 
 export function BackgroundDuration({task}: {task: BackgroundTask}) {
-  const [now, setNow] = useState(Date.now)
   const live = liveBackgroundTask(task) && task.state !== "waiting" && !!task.started_at && !task.ended_at
-  useEffect(() => {
-    if (!live) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [live])
+  const now = useNow(1000, live)
   if (!task.started_at || task.state === "waiting") return null
   const end = task.ended_at ? Date.parse(task.ended_at) : now
   const duration = Math.max(0, Math.floor((end - Date.parse(task.started_at)) / 1000))

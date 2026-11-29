@@ -25,6 +25,7 @@ import {
   type PairAgentProgress,
   type PairAgentReply,
 } from "./pair-agent.js"
+import { useNow } from "../reads/hooks.js"
 
 /**
  * What the gate was asked to pair, and from where.
@@ -136,7 +137,6 @@ export function PairPanel(props: {
   // Where the AI task is, from the shell's events, and when it was handed.
   const [progress, setProgress] = useState<PairAgentProgress | null>(null)
   const [startedAt, setStartedAt] = useState<number | null>(restored?.taskID ? restored.startedAt : null)
-  const [now, setNow] = useState(() => Date.now())
   // Other methods stay folded during assisted pairing; an explicit manual start opens them.
   const [manualOpen, setManualOpen] = useState(state.phase === "waiting" && !restored)
   const [assistantOverride, setAssistantOverride] = useState<PairAssistant | null>(null)
@@ -244,12 +244,7 @@ export function PairPanel(props: {
     return () => clearTimeout(timer)
   }, [following, agentExpected, progress?.stage])
   const running = following && progress?.stage !== "done" && progress?.stage !== "failed"
-  useEffect(() => {
-    if (!running) return
-    setNow(Date.now())
-    const tick = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(tick)
-  }, [running])
+  const now = useNow(1000, running)
 
   const selectedHelper = props.onAgentStart ? props.helpers?.find((machine) => machine.id === helperID) ?? props.helpers?.[0] : undefined
   const quotaHelper = !sameMac && asked && selectedHelper?.readsQuota ? selectedHelper.id : null

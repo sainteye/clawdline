@@ -31,6 +31,7 @@ import { CharterRosterEntry } from "./CharterRosterRow"
 import type { CharterSummary } from "./charter-api"
 import "./roster-controls.css"
 import { HeldCountsScope } from "./HeldCards"
+import { useNow } from "../reads/hooks.js"
 export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],current,readerID,onRead,groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter}: {
   /** Each Project's charter by projectKey; a Project with one shows it as the section's first row. */
   charters?:ReadonlyMap<string,CharterSummary>;selectedCharter?:string|null;onOpenCharter?:(summary:CharterSummary)=>void;
@@ -93,13 +94,9 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
   const order=rosterState.order??"default"
   const defaultLayout=sorting||order!=="machine"
   const shown = items.filter(i => !machine || i.bot.key.machine_id === machine)
-  const [,tickClock]=useState(Date.now)
   const showingBots=!tower&&shown.length>0
-  useEffect(()=>{
-    if(!showingBots)return
-    const timer=window.setInterval(()=>tickClock(Date.now()),60_000)
-    return()=>window.clearInterval(timer)
-  },[showingBots])
+  // The rows' relative times move once a minute.
+  useNow(60_000,showingBots)
   const endDrag = () => gesture.cancel()
   const entryFor=(key:string)=>[...root.current?.querySelectorAll<HTMLElement>(".pa-roster-entry")??[]].find(row=>row.dataset.rosterDropKey===key)
   const pin=(key:string,pinned:boolean)=>{update(pinRosterBot(rosterState,key,pinned));requestAnimationFrame(()=>entryFor(key)?.querySelector<HTMLButtonElement>(".pa-bot-row")?.focus({preventScroll:true}))}

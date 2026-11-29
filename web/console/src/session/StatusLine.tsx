@@ -11,6 +11,7 @@ import { conversationNotStarted } from "./readiness.js"
 import { readGit } from "../legacy/git-bridge.js"
 import { currentModelRow } from "../model-catalog/match.js"
 import "./status-line-deploy.css"
+import { useNow } from "../reads/hooks.js"
 
 /**
  * The status line under the open conversation — the original's `footer#status-line`.
@@ -311,15 +312,8 @@ function deployChip(row: ProjectLink | null, progress: number | null, drawn: boo
  * nothing — there is nobody to move it for.
  */
 function useDeployProgress(row: ProjectLink | null): number | null {
-  const [, tick] = useState(0)
   const known = deployProgress(row) !== null
-  useEffect(() => {
-    if (!row || row.state !== "running" || !known) return
-    const id = window.setInterval(() => {
-      if (!document.hidden) tick((n) => n + 1)
-    }, 1000)
-    return () => window.clearInterval(id)
-  }, [row, row?.label, row?.startedAt, known])
+  useNow(1000, !!row && row.state === "running" && known)
   return deployProgress(row)
 }
 

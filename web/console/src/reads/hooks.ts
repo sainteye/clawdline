@@ -6,12 +6,14 @@
  * answer that arrives after a newer ask, skip its timer while the page is
  * hidden and keep its dependency list in step with what it reads; every copy
  * that forgot one of those was a bug, and the next copy was made from it.
- * Each hook here keeps those rules in one place, tested without React
- * (`poll.ts`, `reads/keyed-read.ts`, `reads/clock.ts`).
+ * Each hook keeps those rules in one place, tested without React
+ * (`poll.ts`, `reads/keyed-read.ts`, `reads/clock.ts`). This file exports the
+ * last three; the first two live where they were written, and this file does
+ * not re-export them so that importing a clock does not load the client.
  *
  * - `usePoll(read, intervalMs, options)` — one route read on an interval, with
  *   backoff, deadlines and failure kinds (`useFleet.ts`, `poll.ts`).
- * - `useRead(key, read, { everyMs })` — a read keyed by its inputs: a new key
+ * - `useRead(key, read, { everyMs, keep })` — a read keyed by its inputs: a new key
  *   or `refresh()` aborts the read that is out and the newest answer wins;
  *   with `everyMs` it is read again that long after each answer, never while
  *   the page is hidden. A null key reads nothing.
@@ -36,11 +38,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { documentVisibility } from "../poll.js"
 import { SharedClock } from "./clock.js"
-import { idleReadState, KeyedRead, type Reader, type ReadState } from "./keyed-read.js"
+import { idleReadState, KeyedRead, type ReadPace, type Reader, type ReadState } from "./keyed-read.js"
 
-export { usePoll } from "../useFleet.js"
-export { useChannel } from "../bus/use-channel.js"
-export type { ReadState, ReadStatus, Reader } from "./keyed-read.js"
+export type { ReadPace, ReadState, ReadStatus, Reader } from "./keyed-read.js"
 
 let pageClock: SharedClock | null = null
 function clock(): SharedClock {
@@ -59,10 +59,9 @@ const noWatch = () => () => {}
 export function useNow(intervalMs: number, running = true): number {
   const frozen = useRef<number | null>(null)
   const watch = useCallback((fn: () => void) => clock().watch(intervalMs, fn), [intervalMs])
-  const now = useSyncExternalStore(
-    running ? watch : noWatch,
-    () => (running ? clock().read(intervalMs) : (frozen.current ??= Date.now())),
-  )
+  // A server render (and the node tests that use one) draws the same time.
+  const snapshot = () => (running ? clock().read(intervalMs) : (frozen.current ??= Date.now()))
+  const now = useSyncExternalStore(running ? watch : noWatch, snapshot, snapshot)
   if (running) frozen.current = now
   return now
 }
@@ -76,13 +75,14 @@ export function useNow(intervalMs: number, running = true): number {
 export function useRead<T>(
   key: string | null,
   read: Reader<T>,
-  options: { everyMs?: number } = {},
+  options: ReadPace = {},
 ): ReadState<T> & { refresh: () => void } {
   const [state, setState] = useState<ReadState<T>>(idleReadState)
   const [reader, setReader] = useState<KeyedRead<T> | null>(null)
   const latest = useRef(read)
   latest.current = read
   const everyMs = options.everyMs ?? 0
+  const keep = !!options.keep
 
   useEffect(() => {
     const next = new KeyedRead<T>({ onChange: setState, visibility: documentVisibility() })
@@ -91,16 +91,34 @@ export function useRead<T>(
   }, [])
 
   useEffect(() => {
-    reader?.set(key, (signal) => latest.current(signal), everyMs)
-  }, [reader, key, everyMs])
+    reader?.set(key, (signal) => latest.current(signal), { everyMs, keep })
+  }, [reader, key, everyMs, keep])
 
   const refresh = useCallback(() => reader?.refresh(), [reader])
   const shown: ReadState<T> = state.key === key
     ? state
     : key === null
       ? idleReadState<T>()
-      : { key, status: "loading", data: undefined, error: undefined, reading: false }
+      : { key, status: "loading", data: keep ? state.data : undefined, error: undefined, reading: false }
   return { ...shown, refresh }
+}
+
+const identities = new WeakMap<object, number>()
+let identitiesGiven = 0
+
+/**
+ * A number that stays the same for the same object, for a `useRead` key when
+ * what is read depends on a client or reader function that has no name of its
+ * own: a new client is a new key, and the same one is not.
+ */
+export function identityOf(value: object | null | undefined): string {
+  if (!value) return "-"
+  let id = identities.get(value)
+  if (id === undefined) {
+    id = ++identitiesGiven
+    identities.set(value, id)
+  }
+  return "#" + id
 }
 
 /** A module's own state: `get()` answers now, `subscribe` says when it changed. */
@@ -113,5 +131,5 @@ export interface Store<T> {
 export function useStore<T>(store: Store<T>): T {
   const subscribe = useCallback((fn: () => void) => store.subscribe(fn), [store])
   const get = useCallback(() => store.get(), [store])
-  return useSyncExternalStore(subscribe, get)
+  return useSyncExternalStore(subscribe, get, get)
 }

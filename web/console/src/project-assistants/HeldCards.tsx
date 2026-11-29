@@ -5,6 +5,7 @@ import type {SourceClient} from "./client"
 import type {BotDirectoryState} from "./open-bot"
 import type {Words} from "./words"
 import "./held-cards.css"
+import { useRead } from "../reads/hooks.js"
 
 /** What a press on a held card asks for; the chat decides how each is carried out. */
 export type HeldCardAction = "retry" | "handoff" | "complete" | "view"
@@ -161,28 +162,24 @@ export const heldKey = (machine: string, bot: string) => JSON.stringify([machine
  * showing old numbers as current.
  */
 export function useHeldCounts(sources: readonly SourceClient[]): ReadonlyMap<string, HeldCount> {
-  const [counts, setCounts] = useState<Record<string, ReadonlyMap<string, HeldCount>>>({})
-  const [tick, setTick] = useState(0)
   const identity = sources.map(source => source.machineID + "|" + source.authorizationRevision).join(",")
-  useEffect(() => {
-    const control = new AbortController()
-    for (const source of sources) {
-      const fetcher = botRequestFetcher(source)
-      if (!fetcher) continue
-      void readBotRequests({state: "open"}, control.signal, fetcher).then(
-        cards => { if (!control.signal.aborted) setCounts(old => ({...old, [source.machineID]: heldCounts(cards ?? [])})) },
-        () => { if (!control.signal.aborted) setCounts(old => { const next = {...old}; delete next[source.machineID]; return next }) },
-      )
-    }
-    return () => control.abort()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identity, tick])
-  useEffect(() => {
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") setTick(value => value + 1) }, 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  const read = useRead(identity, signal => readHeldCounts(sources, signal), {everyMs: 30_000, keep: true})
+  const counts = read.data ?? {}
   const out = new Map<string, HeldCount>()
   for (const source of sources) for (const [bot, count] of counts[source.machineID] ?? []) out.set(heldKey(source.machineID, bot), count)
+  return out
+}
+
+/** Each source's held counts; a source whose read fails is left out rather than shown with old numbers. */
+async function readHeldCounts(sources: readonly SourceClient[], signal: AbortSignal): Promise<Record<string, ReadonlyMap<string, HeldCount>>> {
+  const out: Record<string, ReadonlyMap<string, HeldCount>> = {}
+  await Promise.all(sources.map(async source => {
+    const fetcher = botRequestFetcher(source)
+    if (!fetcher) return
+    try {
+      out[source.machineID] = heldCounts(await readBotRequests({state: "open"}, signal, fetcher) ?? [])
+    } catch { /* left out: see above */ }
+  }))
   return out
 }
 

@@ -16,6 +16,9 @@
  *   settled. Nothing is read while the page is hidden; a read that came due
  *   then is made once when the page is seen again.
  * - A null key reads nothing and says so (`idle`).
+ * - With `keep`, a new key keeps showing the last answer while its own first
+ *   read is out (`status` is `loading`), for a view where several sources
+ *   are read together and adding one should not blank the others.
  */
 import type { Visibility } from "../poll.ts"
 
@@ -38,6 +41,13 @@ export interface ReadState<T> {
 }
 
 export type Reader<T> = (signal: AbortSignal) => Promise<T>
+
+export interface ReadPace {
+  /** Read again this long after each answer; 0 or absent reads once. */
+  everyMs?: number
+  /** On a new key, keep the last answer until the new one arrives. */
+  keep?: boolean
+}
 
 export interface KeyedReadOptions<T> {
   onChange: (state: ReadState<T>) => void
@@ -79,7 +89,7 @@ export class KeyedRead<T> {
    * the pace, so a caller may pass a new closure on every render; a different
    * key starts over.
    */
-  set(key: string | null, read: Reader<T>, everyMs = 0): void {
+  set(key: string | null, read: Reader<T>, { everyMs = 0, keep = false }: ReadPace = {}): void {
     this.reader = read
     const paced = everyMs !== this.everyMs
     this.everyMs = everyMs
@@ -97,7 +107,7 @@ export class KeyedRead<T> {
       this.emit(idleReadState<T>())
       return
     }
-    this.emit({ key, status: "loading", data: undefined, error: undefined, reading: false })
+    this.emit({ key, status: "loading", data: keep ? this.state.data : undefined, error: undefined, reading: false })
     this.start()
   }
 
