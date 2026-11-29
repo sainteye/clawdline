@@ -5927,7 +5927,7 @@
     "internal/adapters/projectassistantstore/background_tasks.go": "2bf560c26db7109fb592df901736c505018b0f1d5ae3ac486f514117b56e80fe",
     "internal/adapters/projectassistantstore/charter_bot_playbooks.go": "f07d00c2624a934712af9b5a4bffdb911d322732a48e04cca89fcb2e91c99a6b",
     "internal/adapters/projectassistantstore/charter_lead.go": "9ea6b77fc82156fc8b0e6536c1af25638556aadad12d8325548bdea96cb3ee33",
-    "internal/adapters/projectassistantstore/collaboration.go": "84b18fe41a8f2fcda234d0251326ebb10aa0ece4187d2acc2b2f1a66a0574b3b",
+    "internal/adapters/projectassistantstore/collaboration.go": "11a037c8e68ad75d3b3b41207fe15d2175702ead6ec7557fcad28983a4c0e6cf",
     "internal/adapters/projectassistantstore/decisions_withdraw.go": "396292a96ba9477e96023726a05d150960e11ae63a508cd4e56ebd21c32a90e0",
     "internal/adapters/projectassistantstore/dream.go": "0124fad2cded3c4f1ac068648c21183317626d4ecb158b2b96a521b04a8abe85",
     "internal/adapters/projectassistantstore/fallback.go": "aa7f1cd40905992cce640e6ab6460e8d374785fffd95a33b7b8554f5146d80bd",
