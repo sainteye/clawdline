@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import * as L from "../legacy/bridge.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
@@ -246,14 +246,19 @@ function Benefits({ onLater, onNext }: { onLater: () => void; onNext: () => void
   )
 }
 
+const readIsolatedSetup = () => browserCall<Setup>("GET", "/v1/browser/setup?browser_mode=isolated")
+
 /**
  * Open Clawdline's Chrome and wait for its extension. The daemon answers
  * `browser_chromium_missing` when there is no Chromium to open; a Chrome that
  * is already open on that profile opens one more window, which is harmless.
  */
 function Prepare({ onBack, onConnected }: { onBack: () => void; onConnected: () => void }) {
-  const [setup, setSetup] = useState<Setup | null>(null)
-  const [readError, setReadError] = useState<unknown>(null)
+  // Read on opening and every two seconds while shown; an answer survives a failed read.
+  const setupRead = useRead("isolated", readIsolatedSetup, { everyMs: POLL_MS })
+  const setup = setupRead.data ?? null
+  const readError: unknown = setupRead.status === "failed" ? setupRead.error : null
+  const read = setupRead.refresh
   const [launchError, setLaunchError] = useState<unknown>(null)
   const [missing, setMissing] = useState(false)
   const [launching, setLaunching] = useState(false)
@@ -261,18 +266,7 @@ function Prepare({ onBack, onConnected }: { onBack: () => void; onConnected: () 
   const [now, setNow] = useState(() => Date.now())
   const moved = useRef(false)
 
-  const read = useCallback(() => browserCall<Setup>("GET", "/v1/browser/setup?browser_mode=isolated").then(
-    (answer) => { setSetup(answer); setReadError(null); return answer },
-    (error: unknown) => { setReadError(error); return null },
-  ), [])
-
-  useEffect(() => {
-    void read()
-  }, [read])
-  useEvery(POLL_MS, () => {
-    setNow(Date.now())
-    void read()
-  })
+  useEvery(POLL_MS, () => setNow(Date.now()))
 
   const waiting = waitingSince > 0
   useEffect(() => {
@@ -289,7 +283,7 @@ function Prepare({ onBack, onConnected }: { onBack: () => void; onConnected: () 
       await browserCall("POST", "/v1/browser/launch", {})
       setWaitingSince(Date.now())
       setNow(Date.now())
-      void read()
+      read()
     } catch (error) {
       if (refusalCode(error) === "browser_chromium_missing") setMissing(true)
       else setLaunchError(error)

@@ -214,13 +214,13 @@ web/console/src/session/BackgroundStrip.tsx	2	0	0
 web/console/src/session/BrowserActivity.tsx	2	0	1
 web/console/src/session/BrowserComposer.tsx	2	0	0
 web/console/src/session/BrowserPanel.tsx	7	0	3
-web/console/src/session/BrowserSetup.tsx	4	0	2
+web/console/src/session/BrowserSetup.tsx	3	0	1
 web/console/src/session/BrowserViewport.tsx	2	0	0
 web/console/src/session/ChildCloseNotice.tsx	1	0	0
 web/console/src/session/CloudAllTerminalList.tsx	4	0	1
 web/console/src/session/Command.tsx	1	0	0
 web/console/src/session/Composer.tsx	13	0	4
-web/console/src/session/Detail.tsx	16	0	1
+web/console/src/session/Detail.tsx	16	0	0
 web/console/src/session/FirstTour.tsx	1	0	0
 web/console/src/session/GitPanel.tsx	4	0	1
 web/console/src/session/HeaderOptions.tsx	2	0	0
@@ -231,10 +231,9 @@ web/console/src/session/LazyEntryBody.tsx	2	0	1
 web/console/src/session/List.tsx	7	0	0
 web/console/src/session/MenuHandoffNotice.tsx	2	0	0
 web/console/src/session/NativeTerminalPanel.tsx	1	0	1
-web/console/src/session/OutputFiles.tsx	7	0	4
+web/console/src/session/OutputFiles.tsx	7	0	2
 web/console/src/session/PersonaBot.tsx	2	0	0
 web/console/src/session/RemotePermissions.tsx	1	0	0
-web/console/src/session/ResourceCoordination.tsx	1	0	1
 web/console/src/session/Restore.tsx	4	0	2
 web/console/src/session/RoleRow.tsx	1	0	0
 web/console/src/session/RotationNotice.tsx	3	0	0
