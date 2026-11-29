@@ -59,6 +59,15 @@ func memoryBounds() []Entry {
 			Sources:   []string{"internal/adapters/memory.nameByteLimit"},
 		},
 		{
+			// One entry's optional enforced_by or needs_judgment line: the
+			// name of the check that enforces it, or why it needs judgment.
+			Name: MemoryClassificationBytes, Class: Buffer, Unit: Bytes,
+			Limit: 256, AtLimit: Refuse,
+			Told:      []Channel{Diagnostics, Sender},
+			EvictedBy: Daemon,
+			Sources:   []string{"internal/adapters/memory.ClassificationByteLimit"},
+		},
+		{
 			// <state dir>/memory/<repo key>/GROUPS.json: the groups an
 			// entry may be filed under. The index a launch carries names
 			// every group, so the bound is what fits in it with room for

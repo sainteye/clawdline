@@ -431,6 +431,9 @@ Project）。type 是 `user`、`feedback`、`project`、`reference` 其中之一
 `MEMORY.md` 直接連到的項目是常駐項目；它連到的子索引變成一個 group，說明取自子索引的 description，
 子索引連到的每筆項目都歸入該 group；索引檔本身從不匯入成項目；哪裡都沒連到的項目以常駐項目匯入，
 並在計畫裡列出名稱。
+項目可以選填它靠什麼維持：`--enforced-by <check>` 寫明執行它的測試、lint、守衛或 hook，或
+`--needs-judgment <reason>` 說明為什麼無法機械檢查。最多擇一，兩個都不填也可以。`update` 沒給這兩個
+旗標時保留原值，給空值則清除。能寫成機械規則的教訓，先把檢查做出來，再在這裡寫上它的名稱。
 
 
 **Playbook（儲存的啟動訊息）。** 任何 Project 的 Agent 都可使用

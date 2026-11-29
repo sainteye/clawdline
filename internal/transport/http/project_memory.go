@@ -122,7 +122,8 @@ func (s *Server) projectMemoryRoute(w http.ResponseWriter, r *http.Request, plac
 			contract.ProjectMemoryEntry
 			Revision string `json:"revision"`
 		}{contract.ProjectMemoryEntry{Name: e.Name, Description: e.Description,
-			Type: contract.ProjectMemoryType(e.Type), Group: e.Group, Body: e.Body}, memory.EntryRevision(e)})
+			Type: contract.ProjectMemoryType(e.Type), Group: e.Group, Body: e.Body,
+			EnforcedBy: e.EnforcedBy, NeedsJudgment: e.NeedsJudgment}, memory.EntryRevision(e)})
 	case one && r.Method == http.MethodDelete:
 		outcome, err := store.Forget(key, name)
 		if err != nil {
@@ -136,14 +137,15 @@ func (s *Server) projectMemoryRoute(w http.ResponseWriter, r *http.Request, plac
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&in); err != nil || dec.Decode(new(any)) != io.EOF {
 			writeRefusal(w, http.StatusBadRequest, "bad_request",
-				`Send {"name", "description", "type", "group", "body"} as one JSON object; "group" may be left out.`)
+				`Send {"name", "description", "type", "group", "body", "enforced_by", "needs_judgment"} as one JSON object; "group", "enforced_by" and "needs_judgment" may be left out.`)
 			return
 		}
 		if one && in.Name != name {
 			writeRefusal(w, http.StatusBadRequest, "bad_request", "The entry's name must be the one in the path.")
 			return
 		}
-		e := memory.Entry{Name: in.Name, Description: in.Description, Type: memory.Type(in.Type), Group: in.Group, Body: in.Body}
+		e := memory.Entry{Name: in.Name, Description: in.Description, Type: memory.Type(in.Type), Group: in.Group, Body: in.Body,
+			EnforcedBy: in.EnforcedBy, NeedsJudgment: in.NeedsJudgment}
 		var outcome memory.Outcome
 		var err error
 		if one {

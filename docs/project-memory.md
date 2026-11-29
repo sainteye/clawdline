@@ -19,6 +19,8 @@ Project is given its index at launch, whichever assistant it runs.
   metadata:
     type: user | feedback | project | reference
     group: kebab-case-slug        # only for an entry filed in a group
+    enforced_by: TestName         # optional: the check that enforces the entry
+    needs_judgment: why           # optional, instead: why it cannot be checked mechanically
   ---
 
   The body.
@@ -26,6 +28,13 @@ Project is given its index at launch, whichever assistant it runs.
 
   A name is lowercase letters, digits and single hyphens, at most 64 bytes (it is also the file
   name). The description is one line of at most 512 bytes; the body at most 64 KiB.
+- **Classification (optional).** `enforced_by` names the deterministic check (a test, lint, guard
+  or hook) that enforces the entry; `needs_judgment` says why it cannot be checked mechanically.
+  Each is one line of at most 256 bytes, and an entry carrying both is refused with
+  `memory_entry_invalid`. Neither is required, and absent means "not classified": every entry
+  written before the field existed reads, lists and rewrites byte-identically. The direction is
+  that a lesson that can be a check becomes one, and the prose entry names it; whether to require
+  the field was deliberately left open (2026-11-29) so it does not become a new trap.
 - **Groups.** An entry with no `group` is *resident*; the index lists it by name. An entry with a
   `group` is listed by `clawdline memory list --group <slug>`, and the index gives the whole group
   one line. A group's one-line "read this when …" description lives in `GROUPS.json` beside the
@@ -67,8 +76,8 @@ Project is given its index at launch, whichever assistant it runs.
 ```sh
 clawdline memory list   [--group <slug>] [--project <dir>] [--json]
 clawdline memory show   <name> [--project <dir>] [--json]
-clawdline memory add    --name <n> --description <d> --type <t> [--group <slug>] [--body-file <f>] [--project <dir>]
-clawdline memory update --name <n> --description <d> --type <t> [--group <slug>] [--body-file <f>] [--project <dir>]
+clawdline memory add    --name <n> --description <d> --type <t> [--group <slug>] [--enforced-by <check> | --needs-judgment <reason>] [--body-file <f>] [--project <dir>]
+clawdline memory update --name <n> --description <d> --type <t> [--group <slug>] [--enforced-by <check> | --needs-judgment <reason>] [--body-file <f>] [--project <dir>]
 clawdline memory forget <name> [--project <dir>]
 clawdline memory dream  [--project <dir>] [--json]
 clawdline memory restore <name> [--project <dir>]
@@ -81,7 +90,9 @@ clawdline memory import --from-claude [--apply] [--project <dir>]
 prints that group's live entries. An unknown slug is refused with exit 1. The route's `PUT`
 replaces the whole entry, group included; the CLI's `update` without `--group` first reads the
 entry and keeps its group, so changing a description never moves an entry, and `--group ""` makes
-it resident again.
+it resident again. The classification is kept the same way: an `update` without `--enforced-by`
+or `--needs-judgment` keeps the entry's current one, either flag replaces it as a whole, and an
+empty value clears it.
 `--project` defaults to the current directory's git top-level. Without `--body-file` the body is
 read from standard input, which must not be a terminal. Name, type and description are checked
 before the daemon is asked. Exit 0 is done, 1 refused, 2 a usage mistake, 3 unknown (the daemon did

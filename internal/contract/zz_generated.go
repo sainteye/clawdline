@@ -8107,10 +8107,21 @@ type ProjectMemoryEntry struct {
 	Body        string `json:"body"`
 	Description string `json:"description"`
 
+	// Optional: the deterministic check (a test, lint, guard or hook) that enforces
+	// the entry, one line of at most 256 bytes. Absent or empty means not classified;
+	// refused with memory_entry_invalid together with needs_judgment. PUT replaces it,
+	// so an absent field clears it.
+	EnforcedBy string `json:"enforced_by,omitempty"`
+
 	// A group set with PUT /v1/projects/:id/memory-groups/:slug; absent or empty for a
 	// resident entry. An unknown group is refused with memory_group_not_found.
 	Group string `json:"group,omitempty"`
 	Name  string `json:"name"`
+
+	// Optional: why the entry cannot be checked mechanically, one line of at most 256
+	// bytes. Absent or empty means not classified; refused with memory_entry_invalid
+	// together with enforced_by. PUT replaces it, so an absent field clears it.
+	NeedsJudgment string `json:"needs_judgment,omitempty"`
 
 	// Read-only revision used when reviewing an entry.
 	Revision string            `json:"revision,omitempty"`

@@ -321,3 +321,54 @@ func TestProjectMemoryManagementSearchesAndReviewsTheSelectedProject(t *testing.
 		t.Fatalf("merged replacement: %d %s", got.Code, got.Body.String())
 	}
 }
+
+// The optional classification travels over the wire both ways, PUT replaces
+// it, and the two forms together are refused with memory_entry_invalid.
+func TestProjectMemoryEntryCarriesTheCheckThatEnforcesIt(t *testing.T) {
+	s := projectCloudStandIn(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
+		req.Header.Set("X-Clawdline-Orchestrator", s.machine)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		out := httptest.NewRecorder()
+		s.handler.ServeHTTP(out, req)
+		return out
+	}
+	base := "/v1/projects/" + s.place + "/memory"
+	both := `{"name":"both-forms","description":"invented","type":"feedback","body":"Invented.\n","enforced_by":"TestX","needs_judgment":"why"}`
+	if out := request("POST", base, both); out.Code != 400 || !strings.Contains(out.Body.String(), "memory_entry_invalid") {
+		t.Fatalf("both forms: %d %s", out.Code, out.Body.String())
+	}
+	entry := `{"name":"bounds-registered","description":"invented","type":"feedback","body":"Invented.\n","enforced_by":"TestEveryBoundIsRegistered"}`
+	if out := request("POST", base, entry); out.Code != 201 {
+		t.Fatalf("add: %d %s", out.Code, out.Body.String())
+	}
+	show := func() contract.ProjectMemoryEntry {
+		t.Helper()
+		var e contract.ProjectMemoryEntry
+		if out := request("GET", base+"/bounds-registered", ""); out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &e) != nil {
+			t.Fatalf("show: %d %s", out.Code, out.Body.String())
+		}
+		return e
+	}
+	if e := show(); e.EnforcedBy != "TestEveryBoundIsRegistered" || e.NeedsJudgment != "" {
+		t.Fatalf("shown: %+v", e)
+	}
+	judged := `{"name":"bounds-registered","description":"invented","type":"feedback","body":"Invented.\n","needs_judgment":"a person decides"}`
+	if out := request("PUT", base+"/bounds-registered", judged); out.Code != 200 {
+		t.Fatalf("update: %d %s", out.Code, out.Body.String())
+	}
+	if e := show(); e.EnforcedBy != "" || e.NeedsJudgment != "a person decides" {
+		t.Fatalf("after update: %+v", e)
+	}
+	plain := `{"name":"bounds-registered","description":"invented","type":"feedback","body":"Invented.\n"}`
+	if out := request("PUT", base+"/bounds-registered", plain); out.Code != 200 {
+		t.Fatalf("clear: %d %s", out.Code, out.Body.String())
+	}
+	if out := request("GET", base+"/bounds-registered", ""); strings.Contains(out.Body.String(), "needs_judgment") || strings.Contains(out.Body.String(), "enforced_by") {
+		t.Fatalf("an unclassified entry still answers a classification: %s", out.Body.String())
+	}
+}

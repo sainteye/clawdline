@@ -644,6 +644,8 @@
         "type": { "$ref": "#/$defs/ProjectMemoryType" },
         "group": { "description": "A group set with PUT /v1/projects/:id/memory-groups/:slug; absent or empty for a resident entry. An unknown group is refused with memory_group_not_found.", "type": "string" },
         "body": { "description": "Markdown, at most 64 KiB.", "type": "string" },
+        "enforced_by": { "description": "Optional: the deterministic check (a test, lint, guard or hook) that enforces the entry, one line of at most 256 bytes. Absent or empty means not classified; refused with memory_entry_invalid together with needs_judgment. PUT replaces it, so an absent field clears it.", "type": "string" },
+        "needs_judgment": { "description": "Optional: why the entry cannot be checked mechanically, one line of at most 256 bytes. Absent or empty means not classified; refused with memory_entry_invalid together with enforced_by. PUT replaces it, so an absent field clears it.", "type": "string" },
         "revision": { "description": "Read-only revision used when reviewing an entry.", "type": "string" }
       }
     },

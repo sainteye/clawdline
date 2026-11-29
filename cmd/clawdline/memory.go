@@ -36,8 +36,10 @@ const memoryUsage = `usage:
   clawdline memory list   [--group <slug>] [--project <dir>] [--json]
   clawdline memory show   <name> [--project <dir>] [--json]
   clawdline memory add    --name <name> --description <one line> --type user|feedback|project|reference
-                          [--group <slug>] [--body-file <file>] [--project <dir>]     (the body is read from stdin without --body-file)
-  clawdline memory update --name <name> --description <one line> --type <type> [--group <slug>] [--body-file <file>] [--project <dir>]
+                          [--group <slug>] [--enforced-by <check> | --needs-judgment <reason>]
+                          [--body-file <file>] [--project <dir>]     (the body is read from stdin without --body-file)
+  clawdline memory update --name <name> --description <one line> --type <type> [--group <slug>]
+                          [--enforced-by <check> | --needs-judgment <reason>] [--body-file <file>] [--project <dir>]
   clawdline memory forget <name> [--project <dir>]
   clawdline memory dream  [--project <dir>] [--json]
   clawdline memory restore <name> [--project <dir>]
@@ -47,7 +49,10 @@ const memoryUsage = `usage:
 
 An entry without --group is resident: the index every launched session is given
 lists it by name. An entry in a group is listed by ` + "`clawdline memory list --group <slug>`" + `;
-the index gives the group one line. --project defaults to the current directory's
+the index gives the group one line. Optionally, --enforced-by names the test,
+lint, guard or hook that enforces the entry, or --needs-judgment says why it
+cannot be checked mechanically; give at most one. An update without either keeps
+the entry's current one, and an empty value clears it. --project defaults to the current directory's
 Git top level. A linked worktree is the Project it was made from, so a dispatched
 child reads its Project's memory.`
 
@@ -84,6 +89,8 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 	fromClaude := fs.Bool("from-claude", false, memoryCopy("flag_from_claude", "import Claude Code's auto-memory for this Project"))
 	apply := fs.Bool("apply", false, memoryCopy("flag_apply", "copy the entries the import listed"))
 	group := fs.String("group", "", memoryCopy("flag_group", "the group an entry is filed under, or the group to list"))
+	enforcedBy := fs.String("enforced-by", "", memoryCopy("flag_enforced_by", "optional: the check (test, lint, guard or hook) that enforces the entry"))
+	needsJudgment := fs.String("needs-judgment", "", memoryCopy("flag_needs_judgment", "optional: why the entry cannot be checked mechanically"))
 	// A name may come before the flags (`show foo --json`) as well as after.
 	var positional []string
 	for len(rest) > 0 {
@@ -97,7 +104,11 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 		}
 	}
 	groupGiven := false
-	fs.Visit(func(f *flag.Flag) { groupGiven = groupGiven || f.Name == "group" })
+	classificationGiven := false
+	fs.Visit(func(f *flag.Flag) {
+		groupGiven = groupGiven || f.Name == "group"
+		classificationGiven = classificationGiven || f.Name == "enforced-by" || f.Name == "needs-judgment"
+	})
 	usage := func(msg string) int {
 		fmt.Fprintf(stderr, memoryCopy("usage_error", "clawdline memory %s: %s\n\n%s\n"), verb, msg, memoryCopy("usage", memoryUsage))
 		return memoryExitUsage
@@ -135,6 +146,9 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 	if groupGiven && verb != "list" && verb != "add" && verb != "update" {
 		return usage(memoryCopy("group_flag_for", "--group is for list, add and update"))
 	}
+	if classificationGiven && verb != "add" && verb != "update" {
+		return usage(memoryCopy("classification_flag_for", "--enforced-by and --needs-judgment are for add and update"))
+	}
 	if *group != "" && !memory.ValidName(*group) {
 		fmt.Fprintf(stderr, memoryCopy("group_refused", "clawdline memory %s: refused: %q is not a group (lowercase letters, digits and single hyphens)\n"), verb, *group)
 		return memoryExitRefused
@@ -152,7 +166,8 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 			fmt.Fprintf(stderr, memoryCopy("operation_error", "clawdline memory %s: %v\n"), verb, err)
 			return memoryExitUsage
 		}
-		entry = memory.Entry{Name: *name, Description: *description, Type: memory.Type(*kind), Group: *group, Body: body}
+		entry = memory.Entry{Name: *name, Description: *description, Type: memory.Type(*kind), Group: *group, Body: body,
+			EnforcedBy: *enforcedBy, NeedsJudgment: *needsJudgment}
 		// Refused here, before the daemon is asked, with the store's words.
 		if err := memory.Validate(entry); err != nil {
 			fmt.Fprintf(stderr, memoryCopy("operation_refused", "clawdline memory %s: refused: %v\n"), verb, err)
@@ -196,7 +211,8 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 	}
 	wire := func(e memory.Entry) contract.ProjectMemoryEntry {
 		return contract.ProjectMemoryEntry{Name: e.Name, Description: e.Description,
-			Type: contract.ProjectMemoryType(e.Type), Group: e.Group, Body: e.Body}
+			Type: contract.ProjectMemoryType(e.Type), Group: e.Group, Body: e.Body,
+			EnforcedBy: e.EnforcedBy, NeedsJudgment: e.NeedsJudgment}
 	}
 	fetch := func() (contract.ProjectMemoryList, []byte, int) {
 		a, code := call(http.MethodGet, base, nil)
@@ -289,7 +305,7 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 			return memoryExitOK
 		}
 		io.WriteString(stdout, memory.Format(memory.Entry{Name: e.Name, Description: e.Description,
-			Type: memory.Type(e.Type), Group: e.Group, Body: e.Body}))
+			Type: memory.Type(e.Type), Group: e.Group, Body: e.Body, EnforcedBy: e.EnforcedBy, NeedsJudgment: e.NeedsJudgment}))
 		return memoryExitOK
 	case "add", "update":
 		method, path := http.MethodPost, base
@@ -297,8 +313,10 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 			method, path = http.MethodPut, base+"/"+url.PathEscape(entry.Name)
 		}
 		// An update without --group keeps the entry where it is; only
-		// `--group ""` makes it resident again.
-		if verb == "update" && !groupGiven {
+		// `--group ""` makes it resident again. Likewise an update without
+		// --enforced-by or --needs-judgment keeps the entry's classification;
+		// either flag replaces it as a whole, and an empty value clears it.
+		if verb == "update" && (!groupGiven || !classificationGiven) {
 			a, code := call(http.MethodGet, path, nil)
 			if code != memoryExitOK {
 				return code
@@ -308,7 +326,12 @@ func runMemory(args []string, stdin io.Reader, stdout, stderr io.Writer, open fu
 				fmt.Fprintln(stderr, memoryCopy("show_unreadable_update", "clawdline memory update: the daemon's answer was not readable"))
 				return memoryExitUnknown
 			}
-			entry.Group = current.Group
+			if !groupGiven {
+				entry.Group = current.Group
+			}
+			if !classificationGiven {
+				entry.EnforcedBy, entry.NeedsJudgment = current.EnforcedBy, current.NeedsJudgment
+			}
 		}
 		a, code := call(method, path, wire(entry))
 		if code != memoryExitOK {

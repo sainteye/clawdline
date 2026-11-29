@@ -730,6 +730,7 @@
 | `leases.queue` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `log.daemon` | 10485760 | `bytes` | `rotate` | `diagnostics, notice` | — |
 | `memory.archive_entries` | 512 | `rows` | `refuse` | `diagnostics, health` | — |
+| `memory.classification_bytes` | 256 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `memory.description_bytes` | 512 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `memory.dream_runs` | 30 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `memory.dream_state_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics` | — |
