@@ -50,6 +50,15 @@ const PAIR_PROGRESS_WORD = {
   attention: "cloudPairBackgroundAttention",
 } as const
 
+const readLocalPairing = () => localPairing({})
+const readNativeStatus = () => nativePairing({ kind: "status" })
+/** The native app's answer names the machine and its name; the local helper's names only the machine. */
+function localIdentity(local: Awaited<ReturnType<typeof localPairing>> | undefined,
+  native: Awaited<ReturnType<typeof nativePairing>> | undefined): { localMachine: string; localName: string } {
+  if (native?.machine_id) return { localMachine: native.machine_id, localName: native.machine_name || "" }
+  return { localMachine: local?.ok ? local.machineID : "", localName: "" }
+}
+
 export function PairingProgressButton({ status, onShow }: { status: PairProgressStatus; onShow: () => void }) {
   const resume = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => { resume.current?.focus({ preventScroll: true }) }, [])
@@ -119,8 +128,10 @@ export function PairPanel(props: {
   const { request, state, nameOf, onBegin, onStop, onAgain, onClose, onPaired, device, onScan, onMismatch, visible = true, onHide } = props
   const T = L.strings
   const restored = props.restoredHelper
-  const [localMachine, setLocalMachine] = useState("")
-  const [localName, setLocalName] = useState("")
+  // Which machine this app is on, asked of both native owners once per panel.
+  const localRead = useRead("local-pairing", readLocalPairing)
+  const nativeRead = useRead(nativePairingAvailable() ? "native-pairing-status" : null, readNativeStatus)
+  const { localMachine, localName } = localIdentity(localRead.data, nativeRead.data)
   const [mismatched, setMismatched] = useState(false)
   const [localBusy, setLocalBusy] = useState(false)
   const [localError, setLocalError] = useState("")
@@ -327,14 +338,6 @@ export function PairPanel(props: {
     autoHelper.current = null
     void startAgent(queued.helper, asked, queued.assistant)
   }, [state.phase, state.phase === "waiting" ? state.fragment : "", asked?.id])
-  useEffect(() => {
-    let active = true
-    void localPairing({}).then((reply) => { if (active && reply.ok) setLocalMachine(reply.machineID) })
-    if (nativePairingAvailable()) void nativePairing({ kind: "status" }).then(reply => {
-      if (active && reply.machine_id) { setLocalMachine(reply.machine_id); setLocalName(reply.machine_name || "") }
-    }, () => {})
-    return () => { active = false }
-  }, [])
   useEffect(() => () => { attempt.current++; localAttempt.current++ }, [])
 
   const localAvailable = !!asked && asked.id === localMachine

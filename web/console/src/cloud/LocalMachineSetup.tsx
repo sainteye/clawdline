@@ -1,23 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { useEvery } from "../reads/hooks.js"
+import { useEvery, useRead } from "../reads/hooks.js"
 import { catalogWord } from "../catalog.js"
 import { nativePairing, nativePairingAvailable, type NativePairingReply } from "./native-pairing.js"
 
 const word = (key: string) => catalogWord("browserPairing", key)
+const readStatus = () => nativePairing({ kind: "status" })
+const failureCode = (reason: unknown) => String((reason as { code?: string } | null)?.code || "connection_failed")
 
 /** The native owner can connect an unregistered machine before this viewer has a key. */
 export function LocalMachineSetup({ onPair, children }: { onPair?: (machine: { id: string; name: string }) => void; children?: ReactNode }) {
-  const [status, setStatus] = useState<NativePairingReply | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
   const available = nativePairingAvailable()
-  useEffect(() => {
-    if (!available) return
-    let live = true
-    void nativePairing({ kind: "status" }).then(value => { if (live) setStatus(value) },
-      reason => { if (live) setError(String(reason?.code || "connection_failed")) })
-    return () => { live = false }
-  }, [available])
+  // The native owner's status, read once; every later answer replaces it.
+  const read = useRead(available ? "native-pairing-status" : null, readStatus)
+  const status = read.data ?? null
+  const setStatus = read.replace
+  const [busy, setBusy] = useState(false)
+  const [said, setError] = useState("")
+  const error = said || (read.status === "failed" ? failureCode(read.error) : "")
   const waiting = status?.connection?.phase === "waiting"
   const poll = useRef<() => void>(() => {})
   useEffect(() => {
