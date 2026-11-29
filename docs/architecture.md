@@ -173,7 +173,10 @@ behind them, on 2026-11-29, found 883 `useEffect` and 159 `useLayoutEffect` call
 `setInterval` calls in 69 files: 66 effects were interval polls or clocks, 104 one-shot reads, 20
 store or bus subscriptions, and the rest DOM listeners, DOM work, timeouts and state
 synchronisation, which stay effects. The first migration moved 37 clocks, polls and subscriptions
-onto the hooks, leaving 1014 effects and 52 `setInterval` calls in 44 files.
+onto the hooks, leaving 1014 effects and 52 `setInterval` calls in 44 files; the second moved 30
+more component polls and clocks and two one-shot reads, leaving 1006 effects and 22 `setInterval`
+calls in 20 files. Those 22 sit in non-React modules (injected-timer models, classes, imperative
+bridges and DOM clocks) or in polls that must run while hidden or stop themselves mid-read.
 `web/console/tools/check-effects.mjs` keeps both counts per file from growing against
 `web/effect-baseline.txt`; a file not listed may have effects but no `setInterval`, and
 `--tighten` only lowers counts and records new files at their effect count.

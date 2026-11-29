@@ -5,9 +5,9 @@
 # listed counts and records new files at their effect count.
 web/console/src/App.tsx	28	0
 web/console/src/ModuleRecovery.tsx	2	0
-web/console/src/NewBuild.tsx	1	1
+web/console/src/NewBuild.tsx	1	0
 web/console/src/Sessions.tsx	17	0
-web/console/src/bar/Bar.tsx	10	1
+web/console/src/bar/Bar.tsx	9	0
 web/console/src/bar/fleet.ts	1	0
 web/console/src/bus/use-channel.ts	1	0
 web/console/src/cloud/CloudGate.tsx	34	0
@@ -15,10 +15,10 @@ web/console/src/cloud/CloudSessionSheets.tsx	2	0
 web/console/src/cloud/DeviceLimitPanel.tsx	2	0
 web/console/src/cloud/FleetInstaBoxWake.tsx	2	0
 web/console/src/cloud/FleetSessionList.tsx	16	0
-web/console/src/cloud/FleetUpdateNotice.tsx	1	1
-web/console/src/cloud/FleetUpdateRow.tsx	1	2
+web/console/src/cloud/FleetUpdateNotice.tsx	1	0
+web/console/src/cloud/FleetUpdateRow.tsx	1	1
 web/console/src/cloud/JoinPage.tsx	3	0
-web/console/src/cloud/LocalMachineSetup.tsx	2	1
+web/console/src/cloud/LocalMachineSetup.tsx	2	0
 web/console/src/cloud/PairPanel.tsx	16	1
 web/console/src/cloud/PairScanner.tsx	1	0
 web/console/src/cloud/PeerAccessPage.tsx	2	0
@@ -30,7 +30,7 @@ web/console/src/cloud/admin/health/attention-view.tsx	1	0
 web/console/src/cloud/admin/health/incident-screens.tsx	2	0
 web/console/src/cloud/admin/health/investigation-view.tsx	1	0
 web/console/src/cloud/admin/health/performance-notifications.tsx	1	0
-web/console/src/cloud/admin/health/performance-view.tsx	1	1
+web/console/src/cloud/admin/health/performance-view.tsx	1	0
 web/console/src/cloud/admin/health/useHealth.ts	1	0
 web/console/src/cloud/admin/health/useStored.ts	1	0
 web/console/src/cloud/health-owner/IdentityHandoverBlock.tsx	2	0
@@ -45,11 +45,11 @@ web/console/src/codegraph/SigmaGraph.tsx	2	0
 web/console/src/community/Community.tsx	2	0
 web/console/src/community/hooks.ts	4	0
 web/console/src/doctor/DoctorBlock.tsx	2	0
-web/console/src/door/Door.tsx	9	2
+web/console/src/door/Door.tsx	9	1
 web/console/src/legacy/js/core/visibility.js	0	1
 web/console/src/legacy/projects-bridge.ts	0	1
 web/console/src/legacy/voice-bridge.ts	0	1
-web/console/src/machine/LocalAPIPerformance.tsx	1	1
+web/console/src/machine/LocalAPIPerformance.tsx	1	0
 web/console/src/machine/MachineDashboard.tsx	2	0
 web/console/src/machine/SkillBanner.tsx	1	0
 web/console/src/machine/UpdateBanner.tsx	2	0
@@ -63,7 +63,7 @@ web/console/src/overlays/Overlays.tsx	2	0
 web/console/src/pages/Squad.tsx	13	0
 web/console/src/pages/archive.tsx	2	0
 web/console/src/pages/devices.tsx	6	0
-web/console/src/pages/devices/AccountMachines.tsx	6	1
+web/console/src/pages/devices/AccountMachines.tsx	6	0
 web/console/src/pages/devices/BrowserInvites.tsx	3	0
 web/console/src/pages/devices/CloudMachineSetup.tsx	1	0
 web/console/src/pages/devices/CloudTerminalPermission.tsx	1	0
@@ -75,7 +75,7 @@ web/console/src/pages/notifications.tsx	1	0
 web/console/src/pages/ops.tsx	14	0
 web/console/src/pages/plan.tsx	1	0
 web/console/src/pages/playbook.tsx	10	0
-web/console/src/pages/project-assistants.tsx	11	1
+web/console/src/pages/project-assistants.tsx	11	0
 web/console/src/pages/projects.tsx	13	0
 web/console/src/pages/projects/AntigravityConsent.tsx	1	0
 web/console/src/pages/projects/ProjectDevStack.tsx	1	0
@@ -89,9 +89,9 @@ web/console/src/pages/projects/ProjectUnify.tsx	3	0
 web/console/src/pages/schedules.tsx	3	2
 web/console/src/pages/settings.tsx	4	0
 web/console/src/pages/settings/BoardBlock.tsx	1	0
-web/console/src/pages/settings/BrowserPairingBlock.tsx	2	1
+web/console/src/pages/settings/BrowserPairingBlock.tsx	2	0
 web/console/src/pages/settings/BrowserPolicyRows.tsx	1	0
-web/console/src/pages/settings/BrowserSettingsBlock.tsx	4	2
+web/console/src/pages/settings/BrowserSettingsBlock.tsx	4	0
 web/console/src/pages/settings/DefaultModelsBlock.tsx	1	0
 web/console/src/pages/settings/GateSettingsBlock.tsx	1	0
 web/console/src/pages/settings/IntegrationSettingsBlock.tsx	1	0
@@ -100,7 +100,7 @@ web/console/src/pages/settings/WorkflowSettingsBlock.tsx	2	0
 web/console/src/pages/settings/window/CopilotSettingsCard.tsx	2	0
 web/console/src/pages/settings/window/DispatchPolicyPane.tsx	1	0
 web/console/src/pages/settings/window/PairingQr.tsx	5	0
-web/console/src/pages/settings/window/SettingsWindow.tsx	7	2
+web/console/src/pages/settings/window/SettingsWindow.tsx	7	0
 web/console/src/pages/settings/window/VoiceSettingsCards.tsx	2	0
 web/console/src/pages/terminal/CloudTerminalPage.tsx	15	0
 web/console/src/pages/terminal/PasteField.tsx	1	0
@@ -120,7 +120,7 @@ web/console/src/pages/work/IssueSync.tsx	6	0
 web/console/src/pages/work/ReferencePictures.tsx	1	0
 web/console/src/pages/work/TokenBill.tsx	2	0
 web/console/src/pages/work/VoiceTextarea.tsx	1	0
-web/console/src/pages/work/WorkV2.tsx	16	1
+web/console/src/pages/work/WorkV2.tsx	16	0
 web/console/src/pages/work/board-motion.ts	2	0
 web/console/src/pages/work/useReferenceImage.ts	2	0
 web/console/src/project-assistants/ArtifactRename.tsx	2	0
@@ -144,7 +144,7 @@ web/console/src/project-assistants/BotVoicePanel.tsx	3	0
 web/console/src/project-assistants/Bots.tsx	20	0
 web/console/src/project-assistants/BotsSettingsModal.tsx	8	0
 web/console/src/project-assistants/CharterAsk.tsx	1	0
-web/console/src/project-assistants/CharterPage.tsx	9	1
+web/console/src/project-assistants/CharterPage.tsx	9	0
 web/console/src/project-assistants/CharterPlaybooks.tsx	3	0
 web/console/src/project-assistants/CharterWorkflow.tsx	2	0
 web/console/src/project-assistants/Chat.tsx	27	0
@@ -156,7 +156,7 @@ web/console/src/project-assistants/ConnectorCredential.tsx	1	0
 web/console/src/project-assistants/ContextMenu.tsx	1	0
 web/console/src/project-assistants/DecisionCard.tsx	4	0
 web/console/src/project-assistants/DevServers.tsx	5	0
-web/console/src/project-assistants/ExchangePanel.tsx	5	1
+web/console/src/project-assistants/ExchangePanel.tsx	4	0
 web/console/src/project-assistants/ExtensionSettings.tsx	1	0
 web/console/src/project-assistants/FallbackSettings.tsx	1	0
 web/console/src/project-assistants/GroupMessageRow.tsx	1	0
@@ -188,7 +188,7 @@ web/console/src/project-assistants/ThinkingOrb.tsx	1	0
 web/console/src/project-assistants/ThreadBrief.tsx	2	0
 web/console/src/project-assistants/Trace.tsx	2	0
 web/console/src/project-assistants/UnsentRetry.tsx	1	0
-web/console/src/project-assistants/WorkResultCard.tsx	2	1
+web/console/src/project-assistants/WorkResultCard.tsx	2	0
 web/console/src/project-assistants/WorkingIndicator.tsx	1	0
 web/console/src/project-assistants/WorkingTransition.tsx	2	0
 web/console/src/project-assistants/bot-viewing.ts	0	1
@@ -205,7 +205,7 @@ web/console/src/project-assistants/useDevServerObservation.ts	2	0
 web/console/src/project-assistants/useHandoffCard.ts	2	0
 web/console/src/project-assistants/useRosterDrag.ts	2	0
 web/console/src/project-assistants/useRosterState.ts	1	0
-web/console/src/provider-quota/QuotaBar.tsx	6	1
+web/console/src/provider-quota/QuotaBar.tsx	5	0
 web/console/src/reads/clock.ts	0	1
 web/console/src/reads/hooks.ts	3	0
 web/console/src/realtime/CopilotDemoFilm.tsx	1	0
@@ -213,7 +213,6 @@ web/console/src/realtime/CopilotDockView.tsx	2	0
 web/console/src/realtime/CopilotNotice.tsx	1	0
 web/console/src/realtime/CopilotOrb.tsx	2	0
 web/console/src/realtime/CopilotQuestions.tsx	2	0
-web/console/src/realtime/CopilotToolHistory.tsx	1	1
 web/console/src/realtime/DevStackModal.tsx	1	0
 web/console/src/realtime/RealtimeCopilotModal.tsx	1	0
 web/console/src/realtime/copilot-meter.ts	0	1
@@ -221,8 +220,8 @@ web/console/src/realtime/realtime-copilot.ts	0	2
 web/console/src/session/BackgroundStrip.tsx	2	0
 web/console/src/session/BrowserActivity.tsx	2	0
 web/console/src/session/BrowserComposer.tsx	2	0
-web/console/src/session/BrowserPanel.tsx	9	1
-web/console/src/session/BrowserSetup.tsx	5	1
+web/console/src/session/BrowserPanel.tsx	9	0
+web/console/src/session/BrowserSetup.tsx	5	0
 web/console/src/session/BrowserViewport.tsx	2	0
 web/console/src/session/ChildCloseNotice.tsx	1	0
 web/console/src/session/CloudAllTerminalList.tsx	4	0
@@ -253,7 +252,7 @@ web/console/src/session/SessionToolbar.tsx	1	0
 web/console/src/session/ShellPanel.tsx	3	1
 web/console/src/session/SkillUse.tsx	11	0
 web/console/src/session/Snippets.tsx	12	0
-web/console/src/session/Start.tsx	6	1
+web/console/src/session/Start.tsx	6	0
 web/console/src/session/StartProgress.tsx	2	0
 web/console/src/session/Starting.tsx	1	0
 web/console/src/session/StatusLine.tsx	6	0

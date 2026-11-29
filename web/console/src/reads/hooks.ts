@@ -35,7 +35,9 @@
  * 174 DOM work (focus, measuring, scrolling, observers), 28 timeouts, and 529
  * that synchronise state or do something else. 84 `setInterval` calls (bare
  * or `window.`) sat in 69 files; the first migration onto these hooks left
- * 1014 effects and 52 `setInterval` calls in 44 files. Listeners, DOM work and synchronisation stay effects: those are
+ * 1014 effects and 52 `setInterval` calls in 44 files, and the second 1006
+ * effects and 22 `setInterval` calls in 20 files, all in non-React modules or
+ * polls that must run while hidden. Listeners, DOM work and synchronisation stay effects: those are
  * what effects are for. `web/console/tools/check-effects.mjs` keeps the
  * per-file counts from growing.
  */
