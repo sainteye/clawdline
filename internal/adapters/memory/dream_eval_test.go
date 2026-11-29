@@ -83,7 +83,8 @@ func scoreDream(c dreamEvalCase, plan DreamPlan) dreamEvalScore {
 	}
 	for _, pair := range c.Expect.Merge {
 		expected[pair[0]], expected[pair[1]] = true, true
-		auto := archived[pair[0]] == pair[1] || archived[pair[1]] == pair[0]
+		auto := archived[pair[0]] == pair[1] || archived[pair[1]] == pair[0] ||
+			archived[pair[0]] != "" && archived[pair[0]] == archived[pair[1]]
 		_, a := reviewed[pair[0]]
 		_, b := reviewed[pair[1]]
 		tally(auto, a || b)

@@ -160,7 +160,9 @@ func (s *Store) PlanDream(key string) (DreamPlan, error) {
 	if err != nil {
 		return DreamPlan{}, err
 	}
-	return planDream(entries, stamp), nil
+	plan := planDream(entries, stamp)
+	plan.Review = append(plan.Review, mindReview(dir, entries)...)
+	return plan, nil
 }
 
 func planDream(entries []Entry, stamp dreamStamp) DreamPlan {

@@ -39,5 +39,23 @@ func (s *Server) memoryCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: int64(n), Note: "groups in the Project with the most"}
 		},
 		capacity.MemoryGroupDescriptionBytes: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-write guard"} },
+		// Model dreaming: the fullest Project's run log, waiting suggestions
+		// and state file.
+		"memory.dream_runs": s.mindReading(func(runs, _, _ int) (int, string) { return runs, "dream runs kept by the Project with the most" }),
+		"memory.dream_suggestions": s.mindReading(func(_, waiting, _ int) (int, string) {
+			return waiting, "dream suggestions waiting in the Project with the most"
+		}),
+		"memory.dream_state_bytes": s.mindReading(func(_, _, size int) (int, string) { return size, "largest dream state file" }),
+	}
+}
+
+func (s *Server) mindReading(pick func(runs, suggestions, bytes int) (int, string)) func() capacity.Reading {
+	return func() capacity.Reading {
+		runs, suggestions, bytes, err := s.memoryStore().MindMost()
+		if err != nil {
+			return capacity.Unmeasured(err.Error())
+		}
+		n, note := pick(runs, suggestions, bytes)
+		return capacity.Reading{Known: true, Used: int64(n), Note: note}
 	}
 }

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Refresh only after reviewing changed sources and both language versions.
+// The receipt is reviewed and refreshed once per release (docs/releasing.md).
+// --pending lists what differs from the receipt and writes nothing.
 import fs from "node:fs"
 import path from "node:path"
 import { createHash } from "node:crypto"
@@ -7,6 +9,8 @@ import { fileURLToPath } from "node:url"
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const catalogPath = path.join(root, "web/console/src/pages/transparency/catalog.json")
 const catalog = JSON.parse(fs.readFileSync(catalogPath, "utf8"))
+const pending = process.argv.includes("--pending")
+const before = { sources: catalog.sourceChecks || {}, copy: catalog.copyChecks || {} }
 const hash = value => createHash("sha256").update(value).digest("hex")
 const sources = new Set(catalog.cards.flatMap(card => card.sources.map(source => source.path)))
 for (const file of [
@@ -46,6 +50,17 @@ for (const lang of ["en", "zh-Hant"]) {
   // Go encoding/json's HTML escaping, used by the repository guard.
   const encoded = JSON.stringify(reviewed).replace(/[<>&\u2028\u2029]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"))
   catalog.copyChecks[lang] = hash(encoded)
+}
+if (pending) {
+  const lines = []
+  for (const [file, sum] of Object.entries(catalog.sourceChecks)) {
+    if (!(file in before.sources)) lines.push(`added    ${file}`)
+    else if (before.sources[file] !== sum) lines.push(`changed  ${file}`)
+  }
+  for (const file of Object.keys(before.sources)) if (!(file in catalog.sourceChecks)) lines.push(`removed  ${file}`)
+  for (const [lang, sum] of Object.entries(catalog.copyChecks)) if (before.copy[lang] !== sum) lines.push(`copy     ${lang}`)
+  console.log(lines.length ? lines.join("\n") : "The transparency receipt matches this tree.")
+  process.exit(0)
 }
 fs.writeFileSync(catalogPath, JSON.stringify(catalog, null, 2) + "\n")
 console.log(`Transparency review receipt: ${sources.size} sources and both languages. Review content before committing.`)
