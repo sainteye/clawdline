@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -397,9 +398,14 @@ func (b *Broker) LiveSession(ctx context.Context, conversationID string) (sessio
 // BotCaller is the Bot whose own agent runs under a conversation id. It has
 // no terminal: a route may accept it as a caller, never type into it.
 type BotCaller struct {
+	Key       pa.BotKey
 	Name      string
 	Assistant string
 	Directory string
+	// Dispatch is the running turn's own dispatch_work: `clawdline dispatch`
+	// from the Bot's agent goes through the same admission, receipt and
+	// chat link as the tool call. Nil: the turn has no dispatch tool.
+	Dispatch func(ctx context.Context, id, title, brief string, claims []string, persona string) (pa.WorkLink, error)
 }
 
 // botCaller is a running Bot agent as the caller side of a route: a Session

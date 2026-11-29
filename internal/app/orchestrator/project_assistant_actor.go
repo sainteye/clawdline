@@ -168,34 +168,55 @@ func (a *AssistantAuthority) checkCurrent(ctx context.Context, actor pa.Assistan
 	// Execution revocation does not revoke an independently issued historical
 	// reader. A mixed dispatch/read credential retains execution checks and
 	// cannot silently downgrade itself after revocation or feature disable.
-	write := op == pa.DispatchWork || slices.Contains(actor.Operations, pa.DispatchWork)
+	return c, checkCurrentState(c, op == pa.DispatchWork || slices.Contains(actor.Operations, pa.DispatchWork))
+}
+
+// currentWriter is the source's current view of a Bot that starts work now,
+// under the same checks a dispatch credential is held to, for a caller the
+// daemon itself resolved to that Bot (a running Bot agent's CLI command).
+func (a *AssistantAuthority) currentWriter(ctx context.Context, key pa.BotKey) (AssistantCurrent, error) {
+	if a == nil || a.o.Current == nil {
+		return AssistantCurrent{}, assistantFailure(pa.Disabled, "assistant_authority")
+	}
+	c, err := a.o.Current(ctx, key)
+	if err != nil {
+		return c, err
+	}
+	if c.Fence.Key != key {
+		return c, assistantFailure(pa.ScopeDenied, "bot")
+	}
+	return c, checkCurrentState(c, true)
+}
+
+func checkCurrentState(c AssistantCurrent, write bool) error {
+	var err error
 	if c.BindingRevoked && write {
-		return c, assistantFailure(pa.Revoked, "binding")
+		return assistantFailure(pa.Revoked, "binding")
 	}
 	if c.Source.MachineID != c.Fence.Key.MachineID {
-		return c, assistantFailure(pa.ScopeDenied, "source")
+		return assistantFailure(pa.ScopeDenied, "source")
 	}
 	if err = pa.CheckSource(c.Source, write); err != nil {
-		return c, err
+		return err
 	}
 	if err = pa.ValidateTarget(pa.ProjectSelection{MachineID: c.Fence.Project.MachineID, ProjectID: c.Fence.Project.ProjectID}, c.Project); err != nil {
-		return c, err
+		return err
 	}
 	if c.Project.Scope != c.Fence.Project {
-		return c, assistantFailure(pa.ScopeDenied, "canonical_project")
+		return assistantFailure(pa.ScopeDenied, "canonical_project")
 	}
 	if write {
 		if err = c.Feature.CheckWrite(); err != nil {
-			return c, err
+			return err
 		}
 		// Whether this turn may start work is decided at dispatch admission
 		// (checkAssistantRequest). Reading, messaging and closing work the
 		// Bot already dispatched need no worktree ability.
 		if c.ActiveTurnID == "" {
-			return c, assistantFailure(pa.StaleVersion, "active_turn")
+			return assistantFailure(pa.StaleVersion, "active_turn")
 		}
 	}
-	return c, nil
+	return nil
 }
 
 // AssistantOwner contains only public provenance. It grants no execution or

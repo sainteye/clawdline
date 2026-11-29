@@ -189,13 +189,25 @@ release, or a whole feature handed off end to end).
   id. Accepted on the caller side only: `clawdline send` (sender), notes
   (source, with an explicit `--target`), session to-dos, and
   `clawdline image send`, which with no `--target` sends the conversation
-  and, for a Bot, shows the pictures through the turn's `send_file`. Kept:
-  anything that types into the caller or hands it a tab. `dispatch` and
-  `callback` keep `root_unresolved`, because their completion notice is
-  typed into the Root's terminal and a CLI caller carries no authenticated
-  Bot command for the work-completion wake; the refusal names
-  `dispatch_work`. `clawdline handoff` answers `sender_is_bot` and names
-  `dispatch_work` in Root mode. The browser route still refuses
+  and, for a Bot, shows the pictures through the turn's `send_file`.
+  `clawdline dispatch` and `clawdline callback` (decided 2026-11-29, task
+  d49ebeda) make the Bot their owner instead of a terminal. The broker
+  routes a brief whose `root.session_id` is a running Bot agent's (and no
+  live terminal's) to that turn's own `dispatch_work` through the
+  registry entry (`AgentCaller.Dispatch`), with the CLI task id as the
+  idempotency key: the same turn fence, person-authority and claims
+  admission, Engine receipt, chat link and work-completion wake as the tool;
+  the Bot's dispatch settings choose agent, model and timeout, and the
+  CLI's unused draft directory is removed. A callback's `AssistantOwner` is
+  built from `AssistantAuthority`'s current view of the Bot key (fence,
+  active turn, the write checks a dispatch credential meets), with
+  `continue_on_completion`, so no notice is typed and its end wakes the
+  Bot's chat. A turn that has ended answers `bot_turn_ended`; a Bot
+  admission refusal is `bot_dispatch_refused` with its code and field; an
+  unknown conversation is still `root_unresolved`. Kept: anything that types
+  into the caller or hands it a tab. `clawdline handoff` answers
+  `sender_is_bot` and names `dispatch_work` in Root mode, because a handoff
+  hands its receiver a tab. The browser route still refuses
   (`project-assistants-browser.md`); Board relays need the person's run, which
   a Bot turn does not have. An unknown conversation is refused as before.
 - **The Root's brief.** The ordinary five-section Root Assignment brief

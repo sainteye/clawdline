@@ -2,6 +2,9 @@ package orchestrator
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -324,12 +328,9 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 	if err := b.checkNamedWork(ctx, record); err != nil {
 		return Dispatched{}, err
 	}
-	rootTerminal, err := b.resolveRoot(ctx, record.Root)
-	if err != nil {
+	if err := b.bindCallbackCaller(ctx, &record, req); err != nil {
 		return Dispatched{}, err
 	}
-	record.RootTerminalID = rootTerminal
-	record.Callback.CallingSessionID = rootTerminal
 
 	live, err := b.liveTasks(ctx)
 	if err != nil {
@@ -341,7 +342,7 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 			continue
 		}
 		all++
-		if other.Root != nil && other.Root.SessionID == root.SessionID {
+		if sameCallbackCaller(other, record) {
 			mine++
 		}
 	}
@@ -392,6 +393,63 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 		now = record
 	}
 	return Dispatched{Record: now, Warnings: warnings}, nil
+}
+
+// bindCallbackCaller records who the callback wakes: the caller's terminal,
+// or, for a running Bot agent, the Bot itself. A Bot's callback types into
+// no terminal; its end is a work-completion wake in the Bot's chat.
+func (b *Broker) bindCallbackCaller(ctx context.Context, record *Record, req CallbackRequest) error {
+	if bot, ok := b.botRoot(ctx, record.Root); ok {
+		owner, err := b.botCallbackOwner(ctx, bot, req)
+		if err != nil {
+			return err
+		}
+		record.Root, record.AssistantOwner = nil, owner
+		return nil
+	}
+	rootTerminal, err := b.resolveRoot(ctx, record.Root)
+	if err != nil {
+		return err
+	}
+	record.RootTerminalID = rootTerminal
+	record.Callback.CallingSessionID = rootTerminal
+	return nil
+}
+
+// sameCallbackCaller is whether a live callback counts against this one's
+// per-caller limit: the same root conversation, or the same Bot.
+func sameCallbackCaller(other, record Record) bool {
+	if other.AssistantOwner != nil && record.AssistantOwner != nil {
+		return other.AssistantOwner.Fence.Key == record.AssistantOwner.Fence.Key
+	}
+	return other.Root != nil && record.Root != nil && other.Root.SessionID == record.Root.SessionID
+}
+
+// botCallbackOwner makes a callback the Bot's work, from the source's own
+// current view of the Bot (fence, active turn), never from the request. Its
+// command hashes what runs, so a resend of the same id is the same work.
+func (b *Broker) botCallbackOwner(ctx context.Context, bot BotCaller, req CallbackRequest) (*AssistantOwner, error) {
+	if b.AssistantWorkChanged == nil || b.AssistantWorkCompleted == nil {
+		return nil, refuse(http.StatusUnprocessableEntity, "bot_dispatch_unavailable",
+			"The Bot host is not running, so a Bot's callback has nobody to wake; nothing was started.")
+	}
+	c, err := b.AssistantAuthority.currentWriter(ctx, bot.Key)
+	if err != nil {
+		return nil, botAgentRefusal(err)
+	}
+	body, _ := json.Marshal(struct {
+		Title string
+		Argv  []string
+		Dir   string
+	}{req.Title, req.Argv, req.Dir})
+	digest := sha256.Sum256(body)
+	hash := hex.EncodeToString(digest[:])
+	owner := &AssistantOwner{Fence: c.Fence, BotName: c.BotName, TurnID: c.ActiveTurnID, RequestHash: hash, ContinueOnCompletion: true,
+		Command: pa.Command{Key: c.Fence.Key, Operation: pa.DispatchOperation, IdempotencyKey: "callback-" + req.TaskID, ContentHash: hash}}
+	if pa.ValidateAppearance(c.BotAppearance) == nil {
+		owner.BotAppearance = c.BotAppearance
+	}
+	return owner, nil
 }
 
 // The two callback effects find out from the callback's task directory whether
@@ -540,7 +598,7 @@ func (b *Broker) settleCallbackExit(ctx context.Context, id string, exit *int, s
 		head = "outcome unknown: the command ended while no daemon was watching it and wrote no exit status; it was not run again"
 	}
 	why := callbackVerdict(head, callbackFiles{r.Dir})
-	_, _, err = b.settleWith(ctx, id, state, why, nil, func(x *Record) {
+	_, ids, err := b.settleWith(ctx, id, state, why, nil, func(x *Record) {
 		if x.Callback != nil {
 			x.Callback.Exit, x.Callback.Signal = exit, signal
 		}
@@ -549,6 +607,8 @@ func (b *Broker) settleCallbackExit(ctx context.Context, id string, exit *int, s
 		// The beat tries again from the exit file on its next pass.
 		return
 	}
+	// A Bot's callback owes its work-completion wake now, as Settle runs it.
+	b.runRecorded(ctx, ids)
 }
 
 // tendCallback is the beat's look at one live callback. It answers true when
