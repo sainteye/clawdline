@@ -7,6 +7,7 @@ import {
   listProjectMemory, ProjectMemoryError, readProjectDream, readProjectMemory, restoreProjectMemory, reviewProjectMemory, searchProjectMemory,
 } from "./project-memory-api.js"
 import "./project-memory.css"
+import { useRead } from "../../reads/hooks.js"
 
 export const memoryWord = (key: string) => catalogWord("projectMemory", key)
 const memoryFormat = (key: string, values: (string | number)[]) => catalogFormat("projectMemory", key, values)
@@ -44,14 +45,8 @@ export function ProjectMemory({ project, onState }: {
   const [tab, setTab] = useState<Tab>("entries")
   const [query, setQuery] = useState("")
   const [submitted, setSubmitted] = useState("")
-  const [matching, setMatching] = useState<Set<string>>()
-  const [searchError, setSearchError] = useState("")
-  const [overview, setOverview] = useState<Overview>()
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState("")
   const [detailError, setDetailError] = useState("")
   const [notice, setNotice] = useState("")
-  const [refresh, setRefresh] = useState(0)
   const [selected, setSelected] = useState<Selection>()
   const [detail, setDetail] = useState<Detail>()
   const [draft, setDraft] = useState<Draft>()
@@ -61,27 +56,18 @@ export function ProjectMemory({ project, onState }: {
   const heading = useRef<HTMLHeadingElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => {
-    const abort = new AbortController()
-    setLoading(true)
-    setLoadError("")
-    void Promise.all([listProjectMemory(project, abort.signal), readProjectDream(project, abort.signal)])
-      .then(([list, dream]) => { if (!abort.signal.aborted) setOverview({ list, dream }) })
-      .catch(error => { if (!abort.signal.aborted) setLoadError(memoryError(error)) })
-      .finally(() => { if (!abort.signal.aborted) setLoading(false) })
-    return () => abort.abort()
-  }, [project, refresh])
-
-  useEffect(() => {
-    const abort = new AbortController()
-    setMatching(undefined)
-    setSearchError("")
-    if (!submitted) return
-    void searchProjectMemory(project, submitted, abort.signal)
-      .then(result => { if (!abort.signal.aborted) setMatching(new Set(result.matches)) })
-      .catch(error => { if (!abort.signal.aborted) setSearchError(memoryError(error)) })
-    return () => abort.abort()
-  }, [project, submitted, refresh])
+  const overviewRead = useRead<Overview>(project, async signal => {
+    const [list, dream] = await Promise.all([listProjectMemory(project, signal), readProjectDream(project, signal)])
+    return { list, dream }
+  })
+  const overview = overviewRead.data
+  const loading = overviewRead.status === "loading" || overviewRead.reading
+  const loadError = overviewRead.status === "failed" && !overviewRead.reading ? memoryError(overviewRead.error) : ""
+  const searchRead = useRead(submitted ? JSON.stringify([project, submitted]) : null,
+    async signal => new Set((await searchProjectMemory(project, submitted, signal)).matches))
+  const matching = searchRead.status === "ready" && !searchRead.reading ? searchRead.data : undefined
+  const searchError = searchRead.status === "failed" && !searchRead.reading ? memoryError(searchRead.error) : ""
+  const refresh = () => { overviewRead.refresh(); searchRead.refresh() }
 
   useEffect(() => {
     setDetail(undefined)
@@ -148,7 +134,7 @@ export function ProjectMemory({ project, onState }: {
       setDraft(undefined)
       setSelected(undefined)
       setNotice(memoryWord(review?.action === "merge" ? "merged" : review?.action === "archive" ? "archivedNotice" : review ? "kept" : "restored"))
-      setRefresh(value => value + 1)
+      refresh()
       if (opener.current?.isConnected) opener.current.focus()
     } catch (error) {
       setDetailError(memoryError(error))
@@ -198,7 +184,7 @@ export function ProjectMemory({ project, onState }: {
     <form className="project-memory-search" onSubmit={event => {
       event.preventDefault()
       const text = query.trim()
-      if (text && text === submitted) setRefresh(count => count + 1)
+      if (text && text === submitted) refresh()
       else setSubmitted(text)
     }}>
       <input type="search" aria-label={memoryWord("search")} placeholder={memoryWord("search")} value={query} onChange={event => {
@@ -206,7 +192,7 @@ export function ProjectMemory({ project, onState }: {
         if (!event.target.value.trim()) setSubmitted("")
       }} />
       <button type="submit" disabled={busy}>{memoryWord("searchAction")}</button>
-      <button type="button" disabled={busy || loading} onClick={() => setRefresh(value => value + 1)}>{memoryWord("refresh")}</button>
+      <button type="button" disabled={busy || loading} onClick={refresh}>{memoryWord("refresh")}</button>
     </form>
     {searchError && <p role="alert">{searchError}</p>}
     {searching && <p role="status">{memoryWord("searching")}</p>}

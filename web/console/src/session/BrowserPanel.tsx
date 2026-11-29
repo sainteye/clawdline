@@ -1,6 +1,6 @@
 import type { SessionRow } from "@clawdline/contract"
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useEvery } from "../reads/hooks.js"
+import { identityOf, useRead } from "../reads/hooks.js"
 import { followsRelay, mayWriteThroughCurrentTransport } from "../client.js"
 import { captureMachineFetch } from "../cloud/install.js"
 import { toast } from "../overlays/toast.js"
@@ -117,8 +117,6 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
   const [controlBusy, setControlBusy] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [reminded, setReminded] = useState(false)
-  const [audit, setAudit] = useState<Activity[]>([])
-  const [auditError, setAuditError] = useState<unknown>(null)
   const [statusTick, setStatusTick] = useState(0)
   // A tab the person opened from a phone should show the phone layout; an
   // older extension ignores the request at open, so it is switched here.
@@ -220,16 +218,10 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
   }, [open, relay, tabID, browserMode, scopeKey, shotTick, call])
 
   useEffect(() => { if (open) closeRef.current?.focus({ preventScroll: true }) }, [open])
-  useEffect(() => {
-    setAudit([]); setAuditError(null)
-    if (!open || !toolsOpen || !target) return
-    let alive = true
-    call<{rows:Activity[]}>("GET", "/v1/browser/audit?limit=200").then(
-      result => { if(alive)setAudit(result.rows ?? []) },
-      error => { if(alive)setAuditError(error) },
-    )
-    return () => { alive=false }
-  },[open,toolsOpen,call,target?.id,target?.conversation])
+  const auditRead = useRead(open && toolsOpen && target ? JSON.stringify([identityOf(call), target.id, target.conversation]) : null,
+    () => call<{rows:Activity[]}>("GET", "/v1/browser/audit?limit=200").then(result => result.rows ?? []))
+  const audit: Activity[] = auditRead.data ?? []
+  const auditError: unknown = auditRead.status === "failed" ? auditRead.error : null
   useEffect(() => {
     if (controlPending.current) { controlRevision.current++; controlPending.current = false }
     setToolsOpen(false); setBusy(false); setControlBusy(false); setActError(null)
@@ -562,25 +554,12 @@ function BrowserAddress({ url, person, busy, onNavigate }: {
  */
 export function useBrowserTab(row: SessionRow | null, hidden: boolean): boolean {
   const conversation = row?.sessionId ?? ""
-  const [has, setHas] = useState(false)
-  const tabPace = useRef(() => {})
-  useEffect(() => {
-    setHas(false)
-    if (!conversation || hidden) return
-    let alive = true
-    const read = () => {
-      if (document.hidden) return
-      defaultCall<Status>("GET", "/v1/browser/status?conversation=" + encodeURIComponent(conversation)).then(
-        (s) => { if (alive) setHas(!!s.status?.connected && s.status.tabs.some((t) => t.conversation === conversation)) },
-        () => { if (alive) setHas(false) },
-      )
-    }
-    read()
-    tabPace.current = read
-    return () => { alive = false; tabPace.current = () => {} }
-  }, [conversation, hidden])
-  useEvery(15_000, () => tabPace.current(), !!conversation && !hidden)
-  return has && !hidden
+  const has = useRead(conversation && !hidden ? conversation : null, () =>
+    defaultCall<Status>("GET", "/v1/browser/status?conversation=" + encodeURIComponent(conversation)).then(
+      (s) => !!s.status?.connected && s.status.tabs.some((t) => t.conversation === conversation),
+      () => false,
+    ), { everyMs: 15_000 })
+  return has.data === true && !hidden
 }
 
 export function BrowserChip({ onOpen }: { onOpen: () => void }) {

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react"
+import { useRead } from "../reads/hooks.js"
 import { createPortal } from "react-dom"
 import type { PageModule } from "./types.js"
 import { accountMachinesInstalled, bindDevices, devicesLede, offerForgetting, offerLastSeen, offerPairing, watchAccountMachines, watchMachineActions, type DevicesPage } from "../legacy/devices-bridge.js"
@@ -209,24 +210,19 @@ export const page: PageModule = { id: "devices", Component: DevicesPageView }
  * controls. Cloud status says whether invitations can work at all.
  */
 function LocalAccess({ shown }: { shown: boolean }) {
-  const [status, setStatus] = useState<{ name: string; cloud: boolean; owner: boolean } | null>(null)
-  useEffect(() => {
-    if (!shown) return
-    let live = true
-    const read = (path: string) => fetch(path, { cache: "no-store" })
+  // Kept while hidden, as the section was before; read again each time it is shown.
+  const status = useRead(shown ? "local-access" : null, async (signal) => {
+    const read = (path: string) => fetch(path, { cache: "no-store", signal })
       .then(async (res) => ({ status: res.status, body: res.ok ? await res.json() as Record<string, unknown> : {} }))
       .catch(() => ({ status: 0, body: {} as Record<string, unknown> }))
     // Only this machine's own key may invite; a browser signed in as a device of its own is
     // refused (403) and is told so instead of meeting the refusal at the button.
-    Promise.all([read("/v1/cloud/status"), read("/v1/cloud/browser-invites")]).then(([cloud, invites]) => {
-      if (!live) return
-      const body = cloud.body
-      const name = typeof body.machine_name === "string" ? body.machine_name : ""
-      setStatus({ name, cloud: body.enabled === true && typeof body.machine_id === "string" && body.machine_id !== "",
-        owner: invites.status !== 403 })
-    })
-    return () => { live = false }
-  }, [shown])
+    const [cloud, invites] = await Promise.all([read("/v1/cloud/status"), read("/v1/cloud/browser-invites")])
+    const body = cloud.body
+    const name = typeof body.machine_name === "string" ? body.machine_name : ""
+    return { name, cloud: body.enabled === true && typeof body.machine_id === "string" && body.machine_id !== "",
+      owner: invites.status !== 403 }
+  }, { keep: true }).data ?? null
   const source = useMemo(() => status
     ? { ...localAccessSource(status.name, status.cloud && status.owner, <SignedInBlock shown={shown} bare />),
       unavailableWord: status.owner ? "accessCloudOff" as const : "accessNotOwner" as const }
