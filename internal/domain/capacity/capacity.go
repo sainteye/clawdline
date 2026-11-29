@@ -426,6 +426,9 @@ const (
 	MemoryEntryBytes       = "memory.entry_bytes"
 	MemoryDescriptionBytes = "memory.description_bytes"
 	MemoryNameBytes        = "memory.name_bytes"
+	// MemoryClassificationBytes is one entry's optional enforced_by or
+	// needs_judgment line.
+	MemoryClassificationBytes = "memory.classification_bytes"
 	// How many groups one Project's memory holds, and the length of the
 	// one line that says when to read each.
 	MemoryGroups                = "memory.groups"

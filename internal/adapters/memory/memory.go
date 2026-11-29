@@ -64,6 +64,9 @@ const (
 	// GroupDescriptionByteLimit is the longest "read this when" line of a
 	// group.
 	GroupDescriptionByteLimit = 256
+	// ClassificationByteLimit is the longest enforced_by or needs_judgment
+	// line: a check's name or a short reason, one line.
+	ClassificationByteLimit = 256
 	// groupsFileReadLimit is the most of the groups file read: every group
 	// at its longest, JSON-escaped, with room to spare.
 	groupsFileReadLimit = 64 << 10
@@ -114,6 +117,12 @@ type Entry struct {
 	Body        string
 	Storage     Storage
 	Replacement string
+	// EnforcedBy names the deterministic check (a test, lint, guard or
+	// hook) that enforces the entry; NeedsJudgment says why the entry
+	// cannot be checked mechanically. Both are optional and at most one
+	// is set; neither means the entry is not classified.
+	EnforcedBy    string
+	NeedsJudgment string
 }
 
 // Group is a named set of entries a session reads when its description
@@ -161,12 +170,24 @@ func Validate(e Entry) error {
 		return fmt.Errorf("%w: the type is one of user, feedback, project, reference", ErrInvalid)
 	case e.Group != "" && !ValidName(e.Group):
 		return fmt.Errorf("%w: a group is lowercase letters, digits and single hyphens, at most %d bytes", ErrInvalid, nameByteLimit)
+	case e.EnforcedBy != "" && e.NeedsJudgment != "":
+		return fmt.Errorf("%w: an entry is either enforced by a check or needs judgment, not both", ErrInvalid)
+	case !validClassification(e.EnforcedBy):
+		return fmt.Errorf("%w: enforced_by is one line of at most %d bytes naming the check", ErrInvalid, ClassificationByteLimit)
+	case !validClassification(e.NeedsJudgment):
+		return fmt.Errorf("%w: needs_judgment is one line of at most %d bytes saying why", ErrInvalid, ClassificationByteLimit)
 	case strings.TrimSpace(e.Body) == "":
 		return fmt.Errorf("%w: the body is empty", ErrInvalid)
 	case len(e.Body) > EntryBodyLimit:
 		return fmt.Errorf("%w: the body is at most %d bytes", ErrInvalid, EntryBodyLimit)
 	}
 	return nil
+}
+
+// validClassification is an absent value, or one line of text within its
+// bound that is not only whitespace.
+func validClassification(v string) bool {
+	return v == "" || strings.TrimSpace(v) != "" && !strings.ContainsAny(v, "\r\n") && len(v) <= ClassificationByteLimit
 }
 
 // RepoKey is the directory name a repository's memory lives under, spelled
@@ -866,20 +887,35 @@ func readEntryData(path string) (string, error) {
 // Format is an entry as its file holds it.
 func Format(e Entry) string {
 	body := strings.Trim(e.Body, "\n")
-	description := e.Description
-	// Parse takes one pair of outer quotes off, and reads a lone `>` or `|`
-	// as a folded block; a description that opens like either is quoted so
-	// it reads back as it was written.
-	if strings.HasPrefix(description, `"`) || strings.HasPrefix(description, "'") ||
-		strings.HasPrefix(description, ">") || strings.HasPrefix(description, "|") {
-		description = `"` + description + `"`
-	}
 	group := ""
 	if e.Group != "" {
 		group = "\n  group: " + e.Group
 	}
-	return "---\nname: " + e.Name + "\ndescription: " + description +
+	if e.EnforcedBy != "" {
+		group += "\n  " + enforcedByKey + ": " + frontmatterValue(e.EnforcedBy)
+	}
+	if e.NeedsJudgment != "" {
+		group += "\n  " + needsJudgmentKey + ": " + frontmatterValue(e.NeedsJudgment)
+	}
+	return "---\nname: " + e.Name + "\ndescription: " + frontmatterValue(e.Description) +
 		"\nmetadata:\n  type: " + string(e.Type) + group + e.storageFields() + "\n---\n\n" + body + "\n"
+}
+
+// The frontmatter keys of an entry's optional classification.
+const (
+	enforcedByKey    = "enforced_by"
+	needsJudgmentKey = "needs_judgment"
+)
+
+// frontmatterValue is a one-line value as Format writes it. Parse takes one
+// pair of outer quotes off, and reads a lone `>` or `|` as a folded block; a
+// value that opens like either is quoted so it reads back as it was written.
+func frontmatterValue(v string) string {
+	if strings.HasPrefix(v, `"`) || strings.HasPrefix(v, "'") ||
+		strings.HasPrefix(v, ">") || strings.HasPrefix(v, "|") {
+		return `"` + v + `"`
+	}
+	return v
 }
 
 // Parse reads an entry file: this store's own, or one of Claude Code's
@@ -909,7 +945,8 @@ func Parse(text string) (Entry, error) {
 			continue
 		}
 		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-		if indented && k != "type" && k != "group" && k != storageKey && k != replacementKey {
+		if indented && k != "type" && k != "group" && k != storageKey && k != replacementKey &&
+			k != enforcedByKey && k != needsJudgmentKey {
 			continue
 		}
 		if v == ">" || v == "|" || v == ">-" || v == "|-" {
@@ -928,7 +965,8 @@ func Parse(text string) (Entry, error) {
 		}
 	}
 	e := Entry{Name: fields["name"], Description: fields["description"], Type: Type(fields["type"]),
-		Group: fields["group"], Body: strings.TrimLeft(body, "\n"), Storage: Storage(fields[storageKey]), Replacement: fields[replacementKey]}
+		Group: fields["group"], Body: strings.TrimLeft(body, "\n"), Storage: Storage(fields[storageKey]), Replacement: fields[replacementKey],
+		EnforcedBy: fields[enforcedByKey], NeedsJudgment: fields[needsJudgmentKey]}
 	if !e.validStorage() {
 		return Entry{}, fmt.Errorf("%w: unknown memory storage metadata", ErrInvalid)
 	}

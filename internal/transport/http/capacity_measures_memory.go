@@ -9,7 +9,7 @@ import (
 func (s *Server) memoryCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		// A Project's shared memory (docs/project-memory.md): the fullest
-		// Project's entries and groups, and four per-write guards.
+		// Project's entries and groups, and five per-write guards.
 		capacity.MemoryEntries: func() capacity.Reading {
 			n, suggestions, err := s.memoryStore().FullestProject()
 			if err != nil {
@@ -31,6 +31,9 @@ func (s *Server) memoryCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.MemoryEntryBytes:       func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-write guard"} },
 		capacity.MemoryDescriptionBytes: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-write guard"} },
 		capacity.MemoryNameBytes:        func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-write guard"} },
+		capacity.MemoryClassificationBytes: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "per-write guard"}
+		},
 		capacity.MemoryGroups: func() capacity.Reading {
 			n, err := s.memoryStore().MostGroups()
 			if err != nil {

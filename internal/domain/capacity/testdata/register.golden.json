@@ -14136,6 +14136,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "memory.classification_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 256,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/memory.ClassificationByteLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "memory.description_bytes",
     "Class": "buffer",
     "Unit": "bytes",

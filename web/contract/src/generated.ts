@@ -9422,11 +9422,26 @@ export interface ProjectMemoryEntry {
   description: string
 
   /**
+   * Optional: the deterministic check (a test, lint, guard or hook) that enforces
+   * the entry, one line of at most 256 bytes. Absent or empty means not classified;
+   * refused with memory_entry_invalid together with needs_judgment. PUT replaces
+   * it, so an absent field clears it.
+   */
+  enforced_by?: string
+
+  /**
    * A group set with PUT /v1/projects/:id/memory-groups/:slug; absent or empty for
    * a resident entry. An unknown group is refused with memory_group_not_found.
    */
   group?: string
   name: string
+
+  /**
+   * Optional: why the entry cannot be checked mechanically, one line of at most 256
+   * bytes. Absent or empty means not classified; refused with memory_entry_invalid
+   * together with enforced_by. PUT replaces it, so an absent field clears it.
+   */
+  needs_judgment?: string
 
   /**
    * Read-only revision used when reviewing an entry.

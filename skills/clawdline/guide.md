@@ -481,6 +481,10 @@ and `PUT /v1/projects/{place}/memory-groups/{slug}`. The import only reads Claud
 directory's `MEMORY.md`: an entry it links is resident, a sub-index it links becomes a group with
 the sub-index's description and every entry the sub-index links, an index is never imported as an
 entry, and an entry linked from nowhere is imported as resident and named in the plan.
+Optionally, an entry says how it is kept: `--enforced-by <check>` names the test, lint, guard or
+hook that enforces it, or `--needs-judgment <reason>` says why it cannot be checked mechanically.
+Give at most one; leaving both out is fine. An `update` without either keeps the current one, and
+an empty value clears it. When a lesson is a mechanical rule, make it a check first, then name it.
 
 
 **Playbooks (saved launch messages).** Agents in any Project can manage definitions with

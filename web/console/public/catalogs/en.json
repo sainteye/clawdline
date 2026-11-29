@@ -2189,6 +2189,8 @@
   "capacityRow.log.daemon.what": "The size of the Clawdline daemon's own log file, which records what it did and what went wrong. Without a ceiling it would keep growing on disk for as long as Clawdline runs.",
   "capacityRow.memory.archive_entries.full": "Further archiving pauses. You can restore or forget an archived entry to make room.",
   "capacityRow.memory.archive_entries.what": "Originals kept in one project’s reversible memory archive. Find them with clawdline memory dream.",
+  "capacityRow.memory.classification_bytes.full": "This is a ceiling on one line. An entry whose check name or reason is longer is refused before it is saved, and the Session is told; shorten the line.",
+  "capacityRow.memory.classification_bytes.what": "How long one project-memory entry's optional line may be: the name of the check that enforces it, or why it needs judgment.",
   "capacityRow.memory.description_bytes.full": "This is a ceiling on one description. An entry with a longer one is refused before it is saved, and the Session is told; shorten the description.",
   "capacityRow.memory.description_bytes.what": "How long one project-memory entry's one-line description may be. Every Session started in that project is given a list repeating each entry's description, so a long one costs every Session.",
   "capacityRow.memory.entries.full": "New entries are refused when both active memory and its waiting area are full. Saved entries stay available.",

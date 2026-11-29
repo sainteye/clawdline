@@ -73,7 +73,8 @@ func (f *fakeMemoryDaemon) request(method, path string, _ url.Values, body any, 
 	}
 	entryOf := func() memory.Entry {
 		e := body.(contract.ProjectMemoryEntry)
-		return memory.Entry{Name: e.Name, Description: e.Description, Type: memory.Type(e.Type), Group: e.Group, Body: e.Body}
+		return memory.Entry{Name: e.Name, Description: e.Description, Type: memory.Type(e.Type), Group: e.Group, Body: e.Body,
+			EnforcedBy: e.EnforcedBy, NeedsJudgment: e.NeedsJudgment}
 	}
 	if name == "-dream" && method == http.MethodGet {
 		plan, err := f.store.PlanDream(key)
@@ -107,7 +108,8 @@ func (f *fakeMemoryDaemon) request(method, path string, _ url.Values, body any, 
 		if err != nil {
 			return storeRefusal(err)
 		}
-		return reply(200, contract.ProjectMemoryEntry{Name: e.Name, Description: e.Description, Type: contract.ProjectMemoryType(e.Type), Group: e.Group, Body: e.Body})
+		return reply(200, contract.ProjectMemoryEntry{Name: e.Name, Description: e.Description, Type: contract.ProjectMemoryType(e.Type), Group: e.Group, Body: e.Body,
+			EnforcedBy: e.EnforcedBy, NeedsJudgment: e.NeedsJudgment})
 	case method == http.MethodPut:
 		outcome, err := f.store.Update(key, entryOf())
 		if err != nil {
@@ -171,6 +173,52 @@ func TestMemoryCommandsAddListShowUpdateForget(t *testing.T) {
 	}
 	if code, out, _ := f.run("", "list"); code != 0 || !strings.Contains(out, "No shared memory") {
 		t.Fatalf("empty list: %d %q", code, out)
+	}
+}
+
+// --enforced-by and --needs-judgment are optional: show prints the one an
+// entry has, an update without either keeps it, an empty value clears it,
+// and both together are refused before the daemon is asked.
+func TestMemoryCommandsClassifyAnEntryOptionally(t *testing.T) {
+	f := newFakeMemoryDaemon(t)
+	add := []string{"add", "--name", "bounds-registered", "--description", "an invented lesson", "--type", "feedback",
+		"--enforced-by", "TestEveryBoundIsRegistered"}
+	if code, out, errs := f.run("Invented body.\n", add...); code != 0 || out != "bounds-registered: created\n" {
+		t.Fatalf("add: %d %q %q", code, out, errs)
+	}
+	shows := func(want string) {
+		t.Helper()
+		code, out, errs := f.run("", "show", "bounds-registered")
+		if code != 0 || !strings.Contains(out, "metadata:\n  type: feedback\n"+want+"---\n") {
+			t.Fatalf("show: %d %q %q, want metadata ending %q", code, out, errs, want)
+		}
+	}
+	shows("  enforced_by: TestEveryBoundIsRegistered\n")
+	update := []string{"update", "--name", "bounds-registered", "--description", "changed", "--type", "feedback"}
+	if code, out, errs := f.run("Changed body.\n", update...); code != 0 || out != "bounds-registered: updated\n" {
+		t.Fatalf("update without the flag: %d %q %q", code, out, errs)
+	}
+	shows("  enforced_by: TestEveryBoundIsRegistered\n")
+	if code, _, errs := f.run("Changed body.\n", append(update, "--needs-judgment", "a person reads the tone")...); code != 0 {
+		t.Fatalf("switch to needs-judgment: %d %q", code, errs)
+	}
+	shows("  needs_judgment: a person reads the tone\n")
+	if code, _, errs := f.run("Changed body.\n", append(update, "--needs-judgment", "")...); code != 0 {
+		t.Fatalf("clear: %d %q", code, errs)
+	}
+	shows("")
+
+	f.calls = nil
+	both := []string{"add", "--name", "both-forms", "--description", "d", "--type", "feedback",
+		"--enforced-by", "TestX", "--needs-judgment", "why"}
+	if code, _, errs := f.run("body", both...); code != memoryExitRefused || !strings.Contains(errs, "memory_entry_invalid") {
+		t.Fatalf("both forms: %d %q", code, errs)
+	}
+	if code, _, errs := f.run("", "list", "--enforced-by", "TestX"); code != memoryExitUsage || !strings.Contains(errs, "--enforced-by and --needs-judgment are for add and update") {
+		t.Fatalf("a classification on list: %d %q", code, errs)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("refused commands asked the daemon %v", f.calls)
 	}
 }
 

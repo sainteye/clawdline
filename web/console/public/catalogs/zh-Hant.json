@@ -2189,6 +2189,8 @@
   "capacityRow.log.daemon.what": "Clawdline daemon 自己的紀錄檔大小，記錄它做了什麼、哪裡出錯。不設上限的話，只要 Clawdline 開著，它就會在磁碟上一直長大。",
   "capacityRow.memory.archive_entries.full": "歸檔區滿了就暫停歸檔。你可以還原或忘記已歸檔的記憶來騰出空間。",
   "capacityRow.memory.archive_entries.what": "單一專案可還原的原始記憶數量。用 clawdline memory dream 查詢。",
+  "capacityRow.memory.classification_bytes.full": "這是單行文字的上限。檢查名稱或理由太長的條目在存檔前就會被拒絕，對話會收到通知；把那一行縮短即可。",
+  "capacityRow.memory.classification_bytes.what": "專案共享記憶每則條目的選填說明最多多長：執行這條規則的檢查名稱，或為什麼需要判斷。",
   "capacityRow.memory.description_bytes.full": "這是單一說明的上限。說明太長的條目在存檔前就會被拒絕，對話會收到通知；把說明縮短即可。",
   "capacityRow.memory.description_bytes.what": "專案共享記憶每則條目的一行說明最多多長。在那個專案開的每個對話都會拿到一份列出每則說明的索引，一行太長，每個對話都要多讀。",
   "capacityRow.memory.entries.full": "活躍記憶和待整理區都滿了時，會拒絕新增。已儲存的記憶仍可查詢。",
