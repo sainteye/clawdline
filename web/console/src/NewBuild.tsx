@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useEvery } from "./reads/hooks.js"
 import { isDifferentBuild } from "./build-freshness.js"
 import { nextWord } from "./next-strings.js"
 import "./build-freshness.css"
@@ -24,6 +25,7 @@ import "./build-freshness.css"
  */
 export function NewBuild() {
   const [stale, setStale] = useState(false)
+  const wake = useRef<() => void>(() => {})
 
   useEffect(() => {
     if (stale) return
@@ -52,15 +54,14 @@ export function NewBuild() {
       if (isDifferentBuild(served, running)) setStale(true)
     }
 
-    const wake = () => void look()
-    document.addEventListener("visibilitychange", wake)
-    const clock = window.setInterval(wake, 3_600_000)
+    wake.current = () => void look()
     return () => {
       dropped = true
-      document.removeEventListener("visibilitychange", wake)
-      window.clearInterval(clock)
+      wake.current = () => {}
     }
   }, [stale])
+  // Hourly, and whenever the page is seen again; `look` keeps a minute apart.
+  useEvery(3_600_000, () => wake.current(), !stale)
 
   return (
     <div className="new-build" role="status" hidden={!stale}>

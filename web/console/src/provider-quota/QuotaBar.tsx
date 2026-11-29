@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useNow } from "../reads/hooks.js"
 import type { ProviderQuotaRow, ProviderQuotaSnapshot, ProviderQuotaWindow } from "@clawdline/contract"
 import { client } from "../client.js"
 import { nextWord } from "../next-strings.js"
@@ -163,8 +164,7 @@ function QuotaReading({ scope, machineName, offline, mobile, apiLevel }: { scope
   const rows = visibleQuotaRows((polling.data ?? saved)?.providers ?? [])
   const shown = rows
   const more = rows.length - shown.length
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
-  useEffect(() => { const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000); return () => clearInterval(timer) }, [])
+  const now = Math.floor(useNow(60_000) / 1000)
   useEffect(() => {
     if (expanded && dialog.current && !dialog.current.open) dialog.current.showModal()
     if (!expanded && dialog.current?.open) dialog.current.close()
@@ -178,7 +178,6 @@ function QuotaReading({ scope, machineName, offline, mobile, apiLevel }: { scope
     manual.current = { before: polling.data ?? saved, supported: apiLevel === undefined || apiLevel >= 115, started: false, failuresBefore: polling.failures }
     setFeedback("")
     setRefreshing(true)
-    setNow(Math.floor(Date.now() / 1000))
     polling.poke()
   }
   const stale = (row: ProviderQuotaRow) => offline || !!polling.error || !!saved || quotaStale(row, now)

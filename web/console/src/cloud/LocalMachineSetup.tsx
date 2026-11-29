@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEvery } from "../reads/hooks.js"
 import { catalogWord } from "../catalog.js"
 import { nativePairing, nativePairingAvailable, type NativePairingReply } from "./native-pairing.js"
 
@@ -18,6 +19,7 @@ export function LocalMachineSetup({ onPair, children }: { onPair?: (machine: { i
     return () => { live = false }
   }, [available])
   const waiting = status?.connection?.phase === "waiting"
+  const poll = useRef<() => void>(() => {})
   useEffect(() => {
     if (!waiting) return
     let live = true
@@ -29,9 +31,10 @@ export function LocalMachineSetup({ onPair, children }: { onPair?: (machine: { i
         if (live) { setStatus(value); setError("") }
       }, reason => { if (live) setError(String(reason?.code || "connection_failed")) }).finally(() => { pending = false })
     }
-    const timer = setInterval(read, 2000)
-    return () => { live = false; clearInterval(timer) }
+    poll.current = read
+    return () => { live = false; poll.current = () => {} }
   }, [waiting])
+  useEvery(2000, () => poll.current(), waiting)
   if (!available) return children ?? null
   if (!status) return error ? <div role="region" aria-label={word("connect")}>
     <p role="status">{word("connectFailed")} ({error})</p>

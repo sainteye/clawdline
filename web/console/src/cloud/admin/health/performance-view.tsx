@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { StatusIcon } from "../../../ui/StatusIcon.js"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEvery } from "../../../reads/hooks.js"
 import type { ConnectionHealthProps } from "./ConnectionHealth"
 import { healthHref } from "./route"
 import { healthWords, type HealthSay } from "./words"
@@ -22,6 +23,9 @@ export function PerformanceScreen({ route, go, apiOrigin, get, fixture, onRefuse
   const [held, setHeld] = useState<Held>({ reader: get, key, body: null, failed: false, loading: true })
   const [revision, setRevision] = useState(0)
   const ctl = useRef<AbortController | null>(null)
+  const pace = useRef<() => void>(() => {})
+  // A live window re-reads on a pace, never while hidden; `run` skips while one is out.
+  useEvery(PERFORMANCE_LIMITS.refreshMs, () => pace.current(), until === null)
   const refresh = useCallback(() => setRevision(v => v + 1), [])
   useEffect(() => {
     let alive = true
@@ -45,12 +49,12 @@ export function PerformanceScreen({ route, go, apiOrigin, get, fixture, onRefuse
       else run()
     }
     run()
-    const timer = until === null ? setInterval(run, PERFORMANCE_LIMITS.refreshMs) : null
+    pace.current = run
     const revalidate = () => { ctl.current?.abort(); ctl.current = null; setHeld({ reader: get, key, body: null, failed: false, loading: true }); run() }
     document.addEventListener("visibilitychange", visibility)
     window.addEventListener("focus", revalidate)
     window.addEventListener("storage", revalidate)
-    return () => { alive = false; ctl.current?.abort(); ctl.current = null; if (timer) clearInterval(timer); document.removeEventListener("visibilitychange", visibility); window.removeEventListener("focus", revalidate); window.removeEventListener("storage", revalidate) }
+    return () => { alive = false; ctl.current?.abort(); ctl.current = null; pace.current = () => {}; document.removeEventListener("visibilitychange", visibility); window.removeEventListener("focus", revalidate); window.removeEventListener("storage", revalidate) }
   }, [get, apiOrigin, hours, until, key, revision, onRefused])
   const state = held.reader === get && held.key === key ? held : { reader: get, key, body: null, failed: false, loading: true }
   const data = state.body

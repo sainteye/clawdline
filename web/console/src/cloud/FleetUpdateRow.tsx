@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useEvery } from "../reads/hooks.js"
 import type { CloudMachine } from "./copied.js"
 import type { CloudReadClient } from "./relay-reader.js"
 import { nextWord } from "../next-strings.js"
@@ -13,6 +14,9 @@ export function FleetUpdateRow({ client, machine, appVersion }: {
   appVersion?: string
 }) {
   const [read, setRead] = useState<UpdateRead | null>(null)
+  const follow = useRef<() => void>(() => {})
+  // While an update is being applied, the row follows it; never while hidden.
+  useEvery(UPDATE_FOLLOW_EVERY_MS, () => follow.current())
   useEffect(() => {
     setRead(null)
     if (!client || machine.pairing !== "paired" || machine.freshness !== "current") return
@@ -30,14 +34,14 @@ export function FleetUpdateRow({ client, machine, appVersion }: {
       },
     )
     const stop = store.subscribe(() => { if (active) setRead(store.current()) })
-    const follow = setInterval(() => {
+    follow.current = () => {
       const current = store.current()
       if (current?.kind === "status" && applyMoving(current.status)) void store.refresh()
-    }, UPDATE_FOLLOW_EVERY_MS)
+    }
     return () => {
       active = false
+      follow.current = () => {}
       stop()
-      clearInterval(follow)
     }
   }, [client, machine.id, machine.pairing, machine.freshness])
 

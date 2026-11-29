@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useEvery } from "../reads/hooks.js"
 import { client } from "../client"
 import { catalogFormat } from "../catalog"
 import { nextWord } from "../next-strings"
@@ -11,6 +12,9 @@ export function LocalAPIPerformance({ get = globalThis.fetch }: { get?: typeof f
   const [hours,setHours]=useState<1|6|24|168>(1),[until,setUntil]=useState<number|null>(null),[refresh,setRefresh]=useState(0)
   const [held,setHeld]=useState<{key:string;data:LocalPerformance|null;error:string|null;loading:boolean}>({key:"",data:null,error:null,loading:true})
   const key=`${hours}|${until??"now"}`
+  const pace=useRef<()=>void>(()=>{})
+  // A live window re-reads on a pace, never while hidden; `run` skips while one is out.
+  useEvery(LOCAL_PERFORMANCE_LIMITS.refreshMs,()=>pace.current(),until===null)
   useEffect(()=>{
     let alive=true,ctl:AbortController|null=null
     const run=()=>{
@@ -24,10 +28,10 @@ export function LocalAPIPerformance({ get = globalThis.fetch }: { get?: typeof f
     }
     const visible=()=>{if(document.hidden){ctl?.abort();ctl=null;setHeld({key,data:null,error:null,loading:true})}else run()}
     const revalidate=()=>{ctl?.abort();ctl=null;setHeld({key,data:null,error:null,loading:true});run()}
-    run();const timer=until===null?setInterval(run,LOCAL_PERFORMANCE_LIMITS.refreshMs):null
+    run();pace.current=run
     document.addEventListener("visibilitychange",visible)
     window.addEventListener("focus",revalidate);window.addEventListener("storage",revalidate)
-    return()=>{alive=false;ctl?.abort();if(timer)clearInterval(timer);document.removeEventListener("visibilitychange",visible);window.removeEventListener("focus",revalidate);window.removeEventListener("storage",revalidate)}
+    return()=>{alive=false;ctl?.abort();pace.current=()=>{};document.removeEventListener("visibilitychange",visible);window.removeEventListener("focus",revalidate);window.removeEventListener("storage",revalidate)}
   },[key,hours,until,refresh,get])
   const state=held.key===key?held:{key,data:null,error:null,loading:true},data=state.data
   const completed = data?.totals.completed ?? 0
