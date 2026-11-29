@@ -73,7 +73,8 @@ export function towerBots(items: readonly W.ProjectAssistantBotSummary[], now: n
 }
 
 /** How a Bot overseeing its helpers waits: a slow breath, a glance toward the
- * portal now and then, and three dots filling in above its head. A pure
+ * portal now and then, and three dots filling in beside its head on the
+ * portal side. A pure
  * function of time, and nothing at all while it walks or motion is still. */
 export function oversight(mood: TowerMood, moving: boolean, now: number, still: boolean, seed: number, toward = 0): { breath: number, glance: number, dots: number } | undefined {
   if (mood !== "oversee" || still || moving) return undefined

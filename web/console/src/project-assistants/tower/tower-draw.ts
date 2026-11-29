@@ -29,7 +29,7 @@ export interface DrawBot {
   lead?: boolean
   /** Neon outline (the default) or a body filled with its colour's gradient. */
   style?: TowerStyle
-  /** Which way the portal is, -1 left or 1 right; 0 when this floor has none. */
+  /** Which way the portal is, -1 left or 1 right; 0 when the scene has none (a section view). */
   toward?: number
 }
 
