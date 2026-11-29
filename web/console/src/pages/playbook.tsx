@@ -17,7 +17,8 @@ import { playbookWord as W } from "../playbook-words.js"
 import { playbookSourceMatches, playbookSourceText, playbookSourceTitle } from "../playbook-source.js"
 import { Mark } from "../session/List.js"
 import type { SessionRow } from "@clawdline/contract"
-import { listOps, type OpsEntry } from "./ops/ops-api.js"
+import { listOps } from "./ops/ops-api.js"
+import { useRead } from "../reads/hooks.js"
 import { insertOpsIds, opsReferences, typeWord, displayName } from "./ops/ops-model.js"
 import { opsWord } from "./ops/words.js"
 
@@ -72,7 +73,6 @@ function PlaybookPage({ shown }: { shown: boolean }) {
   const projectPicker = useRef<HTMLDivElement>(null)
   const editor = useRef<HTMLDivElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
-  const [opsEntries, setOpsEntries] = useState<OpsEntry[] | null>(null)
   const [opsOpen, setOpsOpen] = useState(false)
   const [opsPicked, setOpsPicked] = useState<string[]>([])
   const [opsError, setOpsError] = useState("")
@@ -169,13 +169,9 @@ function PlaybookPage({ shown }: { shown: boolean }) {
 
   // A Project Playbook can name Ops documents; read that Project's Ops once per opened draft.
   const draftOpen = !!draft
-  useEffect(() => {
-    setOpsEntries(null); setOpsOpen(false)
-    if (!draftOpen || globalView || !place) return
-    let live = true
-    listOps(place.id).then((answer) => { if (live) setOpsEntries(answer.entries) }).catch(() => { if (live) setOpsEntries(null) })
-    return () => { live = false }
-  }, [draftOpen, globalView, place?.id])
+  const opsRead = useRead(draftOpen && !globalView && place ? place.id : null, () => listOps(place!.id))
+  const opsEntries = opsRead.status === "ready" ? opsRead.data!.entries : null
+  useEffect(() => { setOpsOpen(false) }, [draftOpen, globalView, place?.id])
   const closeOps = () => { setOpsOpen(false); setOpsPicked([]); setOpsError("") }
   useEffect(() => {
     if (!opsOpen) return

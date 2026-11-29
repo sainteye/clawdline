@@ -66,12 +66,12 @@ web/console/src/pages/devices/BrowserInvites.tsx	3	0	1
 web/console/src/pages/devices/CloudMachineSetup.tsx	1	0	0
 web/console/src/pages/devices/InstaBoxWake.tsx	2	0	2
 web/console/src/pages/devices/MachineAccess.tsx	2	0	0
-web/console/src/pages/devices/SignedInBlock.tsx	1	0	1
+web/console/src/pages/devices/SignedInBlock.tsx	1	0	0
 web/console/src/pages/documents.tsx	4	0	0
 web/console/src/pages/notifications.tsx	1	0	0
 web/console/src/pages/ops.tsx	14	0	5
 web/console/src/pages/plan.tsx	1	0	1
-web/console/src/pages/playbook.tsx	10	0	4
+web/console/src/pages/playbook.tsx	10	0	3
 web/console/src/pages/project-assistants.tsx	11	0	3
 web/console/src/pages/projects.tsx	13	0	0
 web/console/src/pages/projects/AntigravityConsent.tsx	1	0	1
@@ -205,7 +205,7 @@ web/console/src/realtime/CopilotDemoFilm.tsx	1	0	0
 web/console/src/realtime/CopilotDockView.tsx	2	0	0
 web/console/src/realtime/CopilotNotice.tsx	1	0	0
 web/console/src/realtime/CopilotOrb.tsx	2	0	0
-web/console/src/realtime/CopilotQuestions.tsx	2	0	1
+web/console/src/realtime/CopilotQuestions.tsx	2	0	0
 web/console/src/realtime/DevStackModal.tsx	1	0	0
 web/console/src/realtime/RealtimeCopilotModal.tsx	1	0	0
 web/console/src/realtime/copilot-meter.ts	0	1	0
