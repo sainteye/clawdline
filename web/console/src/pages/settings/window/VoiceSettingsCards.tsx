@@ -1,15 +1,30 @@
 import { nextWord } from "../../../next-strings.js"
-import { useCallback, useEffect, useRef, useState } from "react"
-import { asMachineNeedsUpdate, type MachineNeedsUpdate } from "@clawdline/core"
+import { useEffect, useRef, useState } from "react"
+import { asMachineNeedsUpdate } from "@clawdline/core"
 import { followsRelay } from "../../../client.js"
 import { captureMachineFetch } from "../../../cloud/install.js"
 import { onMachineChanged } from "../../../cloud/machine-switch.js"
 import { NeedsUpdate } from "../../../machine/NeedsUpdate.js"
+import { identityOf, useRead } from "../../../reads/hooks.js"
 import { readVoiceSettings, writeVoiceSettings, type VoiceSettingsSnapshot, type VoiceSettingsValues } from "../api.js"
 import { Chip, Note, PopUp, Row, Switch } from "./controls.js"
 import { W, fill } from "./copy.js"
 import { settingsFailureSentence } from "./failure.js"
 import { cleanVocabulary, validTerm, VOICE_VOCABULARY_RUNES, VOICE_VOCABULARY_TERMS } from "./vocabulary.js"
+
+const unanswered = new Promise<never>(() => {})
+
+/** The voice settings of `machine`; once another machine is shown, no answer at all, as if it had not arrived. */
+const readMachineVoiceSettings = (machine: ReturnType<typeof captureMachineFetch>) => readVoiceSettings().then(
+  (answer) => machine.current() ? answer : unanswered,
+  (error: unknown) => machine.current() ? Promise.reject(error) : unanswered,
+)
+
+/** What a failed read says: a machine from before the route needs an update; anything else is a sentence. */
+const readFailure = (error: unknown) => {
+  const update = asMachineNeedsUpdate(error)
+  return update ? { update, sentence: "" } : { update: null, sentence: settingsFailureSentence(error) }
+}
 
 /**
  * The LLM cleanup and personal vocabulary cards (docs/voice.md).
@@ -21,54 +36,45 @@ import { cleanVocabulary, validTerm, VOICE_VOCABULARY_RUNES, VOICE_VOCABULARY_TE
  * instead of drawing controls that cannot save.
  */
 export function VoiceSettingsCards({ shown }: { shown: boolean }) {
-  const [snapshot, setSnapshot] = useState<VoiceSettingsSnapshot | null>(null)
-  const [failure, setFailure] = useState("")
-  const [outdated, setOutdated] = useState<MachineNeedsUpdate | null>(null)
+  const [writeFailure, setWriteFailure] = useState("")
   const [term, setTerm] = useState("")
   const [termSaid, setTermSaid] = useState("")
   const [pending, setPending] = useState<VoiceSettingsValues>({})
 
-  const reads = useRef(0)
-  const read = useCallback(() => {
-    const request = ++reads.current
-    const machine = captureMachineFetch()
-    setSnapshot(null)
-    setPending({})
-    setFailure("")
-    setOutdated(null)
-    void readVoiceSettings().then(
-      (answer) => {
-        if (machine.current() && reads.current === request) setSnapshot(answer)
-      },
-      (error: unknown) => {
-        if (!machine.current() || reads.current !== request) return
-        setSnapshot(null)
-        const update = asMachineNeedsUpdate(error)
-        if (update) { setOutdated(update); return }
-        setFailure(settingsFailureSentence(error))
-      },
-    )
-  }, [])
-
-  useEffect(() => {
-    if (shown) {
-      read()
-    }
-  }, [shown, read])
-
   // A Cloud console switches machines in place; the cards then belong to the
   // other machine and are read again rather than kept from the first one.
-  useEffect(() => (shown ? onMachineChanged(read) : undefined), [shown, read])
+  const [machine, setMachine] = useState(captureMachineFetch)
+  // Followed while hidden too (it reads nothing then), so an arrival never asks a machine no longer shown.
+  useEffect(() => onMachineChanged(() => setMachine(captureMachineFetch())), [])
+  // The machine is in the key, so one machine's answer, or a write's, never lands under another's.
+  const key = shown ? `voice-settings:${identityOf(machine)}` : null
+  const keyRef = useRef(key)
+  keyRef.current = key
+  const settings = useRead(key, () => readMachineVoiceSettings(machine))
+  const snapshot = settings.status === "ready" ? settings.data ?? null : null
+  const failed = settings.status === "failed" ? readFailure(settings.error) : null
+  const outdated = failed?.update ?? null
+  const failure = failed ? failed.sentence : writeFailure
+  // Every read starts the cards over; a write that was out for the one before is dropped.
+  const reads = useRef(0)
+  useEffect(() => {
+    if (key === null) return
+    setPending({})
+    setWriteFailure("")
+    return () => { reads.current++ }
+  }, [key])
 
   const change = (keys: VoiceSettingsValues): Promise<void> => {
-    const machine = captureMachineFetch()
+    const writing = captureMachineFetch()
     const request = reads.current
+    const startedKey = keyRef.current
+    const stale = () => !writing.current() || reads.current !== request || keyRef.current !== startedKey
     setPending((prior) => ({ ...prior, ...keys }))
-    setFailure("")
+    setWriteFailure("")
     return writeVoiceSettings(keys).then(
       (answer) => {
-        if (!machine.current() || reads.current !== request) return
-        setSnapshot(answer)
+        if (stale()) return
+        settings.replace(answer)
         setPending((prior) => {
           const next = { ...prior }
           for (const key of Object.keys(keys)) delete next[key as keyof VoiceSettingsValues]
@@ -76,13 +82,13 @@ export function VoiceSettingsCards({ shown }: { shown: boolean }) {
         })
       },
       (error: unknown) => {
-        if (!machine.current() || reads.current !== request) return
+        if (stale()) return
         setPending((prior) => {
           const next = { ...prior }
           for (const key of Object.keys(keys)) delete next[key as keyof VoiceSettingsValues]
           return next
         })
-        setFailure(settingsFailureSentence(error))
+        setWriteFailure(settingsFailureSentence(error))
         throw error
       },
     )

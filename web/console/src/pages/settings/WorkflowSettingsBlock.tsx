@@ -4,6 +4,7 @@ import { catalogFormat, catalogWord } from "../../catalog.js"
 import * as L from "../../legacy/bridge.js"
 import { captureMachineFetch } from "../../cloud/install.js"
 import { onMachineChanged } from "../../cloud/machine-switch.js"
+import { identityOf, useRead, type ReadState } from "../../reads/hooks.js"
 import { readWorkflowSettings, writeWorkflowSettings } from "./api.js"
 import { Switch } from "./Switch.js"
 import "./workflow-settings.css"
@@ -14,13 +15,25 @@ const codexPermissions = ["full", "auto_review", "native"] as const
 const terminals = ["auto", "iterm", "iterm_native", "tmux"] as const
 const word = (key: string) => catalogWord("workflowSettings", key)
 
+type MachineFetch = ReturnType<typeof captureMachineFetch>
+const unanswered = new Promise<never>(() => {})
+
+/** The settings of `target`; once another machine is shown, no answer at all, as if it had not arrived. */
+const readTargetSettings = (target: MachineFetch) => readWorkflowSettings(target.fetch).then(
+  value => target.current() ? value : unanswered,
+  error => target.current() ? Promise.reject(error) : unanswered,
+)
+
+/** A new machine, a retry or another arrival draws nothing until its answer; a hidden block keeps what it drew. */
+const drawnSnapshot = (read: ReadState<WorkflowSettingsSnapshot>) =>
+  read.status === "ready" || read.status === "idle" ? read.data ?? null : null
+
 export function WorkflowSettingsBlock({ shown, codexOnly = false, machine }: {
   shown: boolean
   codexOnly?: boolean
   machine?: ReturnType<typeof captureMachineFetch>
 }) {
-  const [snapshot, setSnapshot] = useState<WorkflowSettingsSnapshot | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [said, setSaid] = useState("")
   const [open, setOpen] = useState<Key | null>(null)
   const [retry, setRetry] = useState(0)
@@ -28,34 +41,38 @@ export function WorkflowSettingsBlock({ shown, codexOnly = false, machine }: {
   const [activeMachine, setActiveMachine] = useState(captureMachineFetch)
   const target = machine ?? activeMachine
   useEffect(() => onMachineChanged(() => setActiveMachine(captureMachineFetch())), [])
+  // The machine is in the key: an answer, or a save, for one machine is never drawn under another.
+  const key = shown ? `workflow-settings:${identityOf(target)}:${retry}` : null
+  const keyRef = useRef(key)
+  keyRef.current = key
+  const read = useRead(key, () => readTargetSettings(target), { keep: true })
+  const snapshot = drawnSnapshot(read)
+  const busy = read.status === "loading" || saving
+  // A failed read says so; nothing can be saved until it is read again.
+  const shownSaid = read.status === "failed" ? L.failureSentence(read.error, word("readFailed")) : said
   useEffect(() => {
-    if (!shown) return
-    let live = true
-    setSnapshot(null)
-    setBusy(true)
-    setSaid("")
-    void readWorkflowSettings(target.fetch).then(
-      value => { if (live && target.current()) { setSnapshot(value); setBusy(false) } },
-      error => { if (live && target.current()) { setSaid(L.failureSentence(error, word("readFailed"))); setBusy(false) } },
-    )
-    return () => { live = false; generation.current++ }
-  }, [shown, retry, target])
+    setSaving(false)
+    if (key !== null) setSaid("")
+    return () => { generation.current++ }
+  }, [key])
 
   const save = async (change: Partial<WorkflowSettingsRequest>) => {
     if (!snapshot || busy || !target.current()) return
     const started = generation.current
-    setBusy(true)
+    const startedKey = keyRef.current
+    const fresh = () => started === generation.current && startedKey === keyRef.current && target.current()
+    setSaving(true)
     setSaid("")
     try {
       const saved = await writeWorkflowSettings(change, target.fetch)
-      if (started === generation.current && target.current()) {
-        setSnapshot(saved)
+      if (fresh()) {
+        read.replace(saved)
         setSaid(word("saved"))
       }
     } catch (error) {
-      if (started === generation.current && target.current()) setSaid(L.failureSentence(error, word("saveFailed")))
+      if (fresh()) setSaid(L.failureSentence(error, word("saveFailed")))
     } finally {
-      if (started === generation.current && target.current()) setBusy(false)
+      if (fresh()) setSaving(false)
     }
   }
 
@@ -125,7 +142,7 @@ export function WorkflowSettingsBlock({ shown, codexOnly = false, machine }: {
       </div>
     })}
     {!codexOnly && shown && <ToolSuggestionsSetting />}
-    <p className="said" role="status" aria-live="polite">{said}</p>
+    <p className="said" role="status" aria-live="polite">{shownSaid}</p>
     {!snapshot && !busy && <button type="button" className="chip" onClick={() => setRetry(value => value + 1)}>{word("retry")}</button>}
   </div>
 }
