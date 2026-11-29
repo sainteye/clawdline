@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { assignFloors, crowd, TowerZoneShown, floorOfBot, leadPlace, leadPoint, projectOf, idleMood, slotPoint, strollPoint, towerBots, towerMood, towerSummary, TowerRecentMs, TowerSleepMs, waitingList, activeWork, portalHelpers } from "./tower-state.ts"
+import { assignFloors, crowd, TowerZoneShown, floorOfBot, leadPlace, leadPoint, projectOf, idleMood, slotPoint, strollPoint, towerBots, towerMood, towerSummary, TowerRecentMs, TowerSleepMs, waitingList, activeWork, portalHelpers, oversight } from "./tower-state.ts"
 import { words } from "../words.ts"
 
 const now = Date.parse("2026-11-20T12:00:00Z")
@@ -185,4 +185,26 @@ test("a crowded zone draws its first three and counts the rest, keeping who need
   const lead = crowd(bots, b => b.item.bot.key.bot_id === "a" ? undefined : "z", 3)
   assert.ok(lead.shown.some(b => b.item.bot.key.bot_id === "a"))
   assert.equal(lead.extra.get("z")!.length, 2)
+})
+
+test("a Bot waits visibly only while its helpers run, and not with motion reduced", () => {
+  const dispatched = { running: 2, executing: 2, needs_you: 0, delivered: 0 }
+  const waiting = towerBots([bot("a", { dispatched_work: dispatched, active_work: 2 })], now, w, true)[0]
+  assert.equal(waiting.mood, "oversee")
+  const frames = [0, 400, 800, 1200, 1600].map(t => oversight(waiting.mood, false, now + t, false, waiting.seed, 1))
+  assert.ok(frames.every(Boolean), "an overseeing Bot has no waiting pose")
+  assert.ok(new Set(frames.map(f => f!.dots)).size > 1, "the waiting dots do not advance")
+  assert.ok(new Set(frames.map(f => f!.breath.toFixed(3))).size > 1, "the waiting Bot does not breathe")
+  // Looking toward the portal: the glance never points away from it.
+  const glances = Array.from({ length: 48 }, (_, i) => oversight("oversee", false, now + i * 100, false, waiting.seed, -1)!.glance)
+  assert.ok(glances.some(g => g < 0) && glances.every(g => g <= 0), "the glance does not follow the portal")
+  assert.equal(oversight(waiting.mood, false, now, true, waiting.seed, 1), undefined, "reduced motion still animates")
+  assert.equal(oversight(waiting.mood, true, now, false, waiting.seed, 1), undefined, "a walking Bot keeps its waiting pose")
+  // The helpers finished: the same Bot is idle and has no waiting pose.
+  const done = towerBots([bot("a", { dispatched_work: { ...dispatched, running: 0, executing: 0 }, active_work: 0 })], now, w, true)[0]
+  assert.notEqual(done.mood, "oversee")
+  assert.equal(oversight(done.mood, false, now, false, done.seed, 1), undefined)
+  // Dispatched work hidden by the person's setting: no waiting either.
+  const hidden = towerBots([bot("a", { dispatched_work: dispatched, active_work: 2 })], now, w, false)[0]
+  assert.equal(oversight(hidden.mood, false, now, false, hidden.seed, 1), undefined)
 })

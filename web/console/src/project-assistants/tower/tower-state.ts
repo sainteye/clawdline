@@ -53,7 +53,7 @@ export function idleMood(activityAt: string, now: number): "recent" | "idle" | "
 export function towerMood(item: W.ProjectAssistantBotSummary, now: number, w: Record<string, string>, showDispatched = false): { mood: TowerMood, caption: string, live: boolean } {
   const shown = rosterActivity(item, w) as { state: string, caption: string, live: boolean }
   // A Bot otherwise idle while its dispatched Sessions run stands at its desk
-  // overseeing them, still, facing the portal where its helpers are drawn.
+  // overseeing them, waiting on the portal where its helpers are drawn.
   if (showDispatched && shown.state === "idle" && rosterShownState(item, true) === "waitingOnWork") {
     const running = item.dispatched_work?.running ?? 0
     return { mood: "oversee", caption: (w.rosterWaitingOnWork ?? "").replace("{count}", String(running)), live: shown.live }
@@ -70,6 +70,22 @@ export function towerBots(items: readonly W.ProjectAssistantBotSummary[], now: n
     const key = botIdentity(item.bot.key) as string, m = towerMood(item, now, w, showDispatched)
     return { key, item, mood: m.mood, zone: zoneOf[m.mood], caption: m.caption, unread: item.unread_count > 0, live: m.live, seed: seedOf(key), work: activeWork(item), lead: item.bot.lead === true }
   }).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+}
+
+/** How a Bot overseeing its helpers waits: a slow breath, a glance toward the
+ * portal now and then, and three dots filling in above its head. A pure
+ * function of time, and nothing at all while it walks or motion is still. */
+export function oversight(mood: TowerMood, moving: boolean, now: number, still: boolean, seed: number, toward = 0): { breath: number, glance: number, dots: number } | undefined {
+  if (mood !== "oversee" || still || moving) return undefined
+  const breath = (Math.sin(now / 650 + seed) + 1) / 2
+  // Out of every 4.8 s, about 1.6 s looking toward the portal, eased in and out.
+  const f = ((now + seed * 53) % 4800) / 4800, look = f < .34 ? Math.sin(f / .34 * Math.PI) : 0
+  return { breath, glance: Math.sign(toward) * Math.min(1, look * 1.6), dots: Math.floor(((now + seed * 31) % 2400) / 600) }
+}
+
+/** Which way a Bot at `at` faces to see the portal: -1 left, 1 right, 0 none on this floor. */
+export function towardPortal(portal: readonly [number, number] | undefined, at: readonly [number, number]): number {
+  return portal ? Math.sign(portal[0] - at[0]) : 0
 }
 
 /** A count the source may omit (older daemons) or garble; only a whole number counts. */

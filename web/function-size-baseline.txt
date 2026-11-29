@@ -81,7 +81,7 @@ web/console/src/project-assistants/Routines.tsx	RoutinePanel	224	87
 web/console/src/project-assistants/fixtures.ts	fixtureSource	511	137
 web/console/src/project-assistants/read-views.ts	readView	162	75
 web/console/src/project-assistants/tower/BotTower.tsx	BotTower	363	108
-web/console/src/project-assistants/tower/tower-draw.ts	drawBot	173	36
+web/console/src/project-assistants/tower/tower-draw.ts	drawBot	163	32
 web/console/src/project-assistants/useRosterDrag.ts	useRosterDrag	226	48
 web/console/src/provider-quota/QuotaBar.tsx	QuotaReading	102	46
 web/console/src/realtime/realtime-copilot.ts	RealtimeCopilotClient.handleRealtimeEvent	193	71

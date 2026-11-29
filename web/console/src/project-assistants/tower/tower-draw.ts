@@ -1,6 +1,6 @@
 import type { ProjectAssistantShape } from "@clawdline/contract"
 import { avatarPaths, avatarLights, palette } from "../avatar-paths"
-import type { TowerMood } from "./tower-state"
+import { oversight, type TowerMood } from "./tower-state"
 
 const paths = new Map<string, Path2D>()
 const pathOf = (shape: string) => {
@@ -29,23 +29,49 @@ export interface DrawBot {
   lead?: boolean
   /** Neon outline (the default) or a body filled with its colour's gradient. */
   style?: TowerStyle
+  /** Which way the portal is, -1 left or 1 right; 0 when this floor has none. */
+  toward?: number
 }
 
 export type TowerStyle = "neon" | "gradient"
 
 const Gold = "#e3bc6b"
 
+type Waiting = ReturnType<typeof oversight>
+
+/** How far the body lifts, squashes and tilts this frame. */
+function bodyPose(mood: TowerMood, moving: boolean, now: number, still: boolean, size: number, waiting: Waiting) {
+  let lift = 0, sx = 1, sy = 1, rot = 0
+  if (waiting) lift = waiting.breath * size * .035
+  else if (!still) {
+    if (moving) { const p = Math.abs(Math.sin(now / 120)); lift = p * size * .2; sy = 1 - .1 * (1 - p); sx = 1 + .08 * (1 - p) }
+    else if (mood === "work") { rot = Math.sin(now / 170) * .06; lift = Math.abs(Math.sin(now / 170)) * size * .04 }
+    else if (mood === "wait") lift = Math.abs(Math.sin(now / 260)) * size * .14
+    else if (mood === "recent") lift = Math.abs(Math.sin(now / 900)) * size * .05
+  }
+  return { lift, sx, sy, rot }
+}
+
+const glanceOf = (waiting: Waiting) => waiting ? waiting.glance : 0
+
+/** Waiting on helpers: three small pixels beside the head, on the portal's
+ * side, fill in one by one. Above the head they hid under the name tag. */
+function drawWaitingDots(g: CanvasRenderingContext2D, x: number, top: number, size: number, fill: string, alpha: number, dots: number, toward = 0) {
+  const px = Math.max(2, Math.round(size * .06)), gap = px * 1.8, side = toward < 0 ? -1 : 1
+  g.save(); g.fillStyle = fill
+  for (let i = 0; i < 3; i++) {
+    g.globalAlpha = alpha * (i < dots ? .9 : .2)
+    g.fillRect(Math.round(x + side * (size * .5 + i * gap) - px / 2), Math.round(top - size * .78), px, px)
+  }
+  g.restore()
+}
+
 /** One neon BR-06 Bot standing on (x, y) in canvas pixels; size is its height. */
 export function drawBot(g: CanvasRenderingContext2D, b: DrawBot, x: number, y: number, size: number, moving: boolean, now: number, still: boolean, dpr: number, alpha = 1) {
   const color = (palette as readonly string[]).includes(b.color) ? b.color : palette[0]
   const glow = avatarLights[color as typeof palette[number]]?.[1] ?? color
-  let lift = 0, sx = 1, sy = 1, rot = 0
-  if (!still) {
-    if (moving) { const p = Math.abs(Math.sin(now / 120)); lift = p * size * .2; sy = 1 - .1 * (1 - p); sx = 1 + .08 * (1 - p) }
-    else if (b.mood === "work") { rot = Math.sin(now / 170) * .06; lift = Math.abs(Math.sin(now / 170)) * size * .04 }
-    else if (b.mood === "wait") lift = Math.abs(Math.sin(now / 260)) * size * .14
-    else if (b.mood === "recent") lift = Math.abs(Math.sin(now / 900)) * size * .05
-  }
+  const waiting = oversight(b.mood, moving, now, still, b.seed, b.toward)
+  const { lift, sx, sy, rot } = bodyPose(b.mood, moving, now, still, size, waiting)
   const sleeping = b.mood === "sleep", dim = sleeping ? .7 : b.mood === "idle" ? .9 : 1
   // A pool of the Bot's own light on the floor, brighter while it works, so it
   // stands in the scene rather than on top of the picture. Asleep, none.
@@ -100,9 +126,9 @@ export function drawBot(g: CanvasRenderingContext2D, b: DrawBot, x: number, y: n
   if (sleeping) { g.moveTo(30, 55); g.lineTo(42, 55); g.moveTo(57, 55); g.lineTo(69, 55) }
   else {
     const blink = !still && (Math.floor(now / 120) + b.seed) % 42 === 0
-    const top = b.mood === "wait" ? 37 : 40, len = blink ? 1 : 15
-    g.moveTo(36, top + (15 - len) / 2); g.lineTo(36, top + (15 + len) / 2)
-    g.moveTo(63, top + (15 - len) / 2); g.lineTo(63, top + (15 + len) / 2)
+    const top = b.mood === "wait" ? 37 : 40, len = blink ? 1 : 15, ex = glanceOf(waiting) * 5
+    g.moveTo(36 + ex, top + (15 - len) / 2); g.lineTo(36 + ex, top + (15 + len) / 2)
+    g.moveTo(63 + ex, top + (15 - len) / 2); g.lineTo(63 + ex, top + (15 + len) / 2)
   }
   g.stroke()
   if (b.lead) {
@@ -132,6 +158,7 @@ export function drawBot(g: CanvasRenderingContext2D, b: DrawBot, x: number, y: n
     }
     g.restore()
   }
+  if (waiting) drawWaitingDots(g, x, y - lift, size, lighten(color, .35), alpha, waiting.dots, b.toward)
   if (b.mood === "wait") {
     const s = Math.max(10, size * .3)
     g.save(); g.globalAlpha = alpha; g.fillStyle = "#e39567"; g.fillRect(x + size * .25, y - lift - size - s * .9, s, s)

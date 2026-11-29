@@ -195,7 +195,7 @@
 .project-assistants .pa-tower-card button:focus-visible { outline:2px solid #e39567;outline-offset:1px; }
 @media(max-width:700px) { .project-assistants .pa-tower-card-open { min-height:40px; } }
 /* Floor arrangement: the waiting list's panel, one row of floor keys per Project. */
-.project-assistants .pa-tower-floorset .pa-tower-floorset-hint { margin:0;padding:0 12px 8px;color:#99999f;font-weight:500;font-size:11px; }
+.project-assistants .pa-tower-floorset .pa-tower-floorset-hint,.project-assistants .pa-tower-helpers > .pa-tower-floorset-hint { margin:0;padding:0 12px 8px;color:#99999f;font-weight:500;font-size:11px; }
 .project-assistants .pa-tower-floorset li > div[role="group"] { display:grid;grid-template-columns:repeat(4,1fr);gap:4px; }
 .project-assistants .pa-tower-floorset li > div[role="group"] button { padding:0; }
 .project-assistants .pa-tower-floorset li > div[role="group"] button[aria-pressed="true"] { color:#120a10;background:#e39567;box-shadow:none; }

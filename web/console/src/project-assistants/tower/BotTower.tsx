@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { useDispatchedWorkShown } from "../dispatched-work-preference"
 import type * as W from "@clawdline/contract"
 import type { Words } from "../words"
-import { assignFloors, crowd, floorOfBot, leadPlace, portalHelpers, projectOf, slotPoint, strollPoint, towerBots, towerSummary, waitingList, TowerZoneShown, type TowerBot, type TowerMood, type TowerZone } from "./tower-state"
+import { assignFloors, crowd, floorOfBot, leadPlace, portalHelpers, towardPortal, projectOf, slotPoint, strollPoint, towerBots, towerSummary, waitingList, TowerZoneShown, type TowerBot, type TowerMood, type TowerZone } from "./tower-state"
 import { ramenScene, sectionScene, towerFloors, type TowerScene } from "./tower-scene"
 import { drawBot, type TowerStyle } from "./tower-draw"
 import { TowerAllowCard, type TowerAllow } from "./TowerAllowCard"
@@ -316,7 +316,7 @@ export default function BotTower({ items, w, language, paused = false, highlight
         return { b, at, moving: true }
       }).sort((a, z) => a.at[1] - z.at[1])
       for (const { b, at, moving } of placed) {
-        drawBot(g, { shape: b.item.bot.appearance?.shape ?? "blob", color: (b.item.bot.appearance?.color ?? "").toLowerCase(), mood: b.mood, seed: b.seed, lead: b.lead, style: look }, at[0] * k, at[1] * k, size * k, moving, t, still, dpr, b.live ? 1 : .55)
+        drawBot(g, { shape: b.item.bot.appearance?.shape ?? "blob", color: (b.item.bot.appearance?.color ?? "").toLowerCase(), mood: b.mood, seed: b.seed, lead: b.lead, style: look, toward: towardPortal(portal, at) }, at[0] * k, at[1] * k, size * k, moving, t, still, dpr, b.live ? 1 : .55)
         const button = buttons.current.get(b.key)
         if (button) {
           button.style.left = `${(at[0] - size / 2) / scene.width * 100}%`
