@@ -569,6 +569,14 @@ func (b *Broker) resolveRootSession(ctx context.Context, root *RootRef) (session
 		return session.Session{}, refuse(http.StatusConflict, "conversation_ambiguous",
 			"More than one live process of the declared assistant proves root.session_id; no owner was selected."+tail)
 	}
+	if _, bot := b.botCaller(ctx, root.SessionID); bot {
+		// Kept: a completion notice is typed into the Root's terminal, and a
+		// Bot's agent has none. The Bot's own dispatch_work carries the
+		// authenticated Bot command its completion wake is delivered under.
+		return session.Session{}, refuse(http.StatusUnprocessableEntity, "root_unresolved",
+			"root.session_id is a Bot's own agent, which has no terminal for a completion notice. "+
+				"Dispatch from the Bot with its dispatch_work tool; the result arrives in its chat.")
+	}
 	return session.Session{}, refuse(http.StatusUnprocessableEntity, "root_unresolved",
 		"root.session_id did not resolve to one live process-bound session; completion notification, "+
 			"grouping and close cascade are not guaranteed."+tail)

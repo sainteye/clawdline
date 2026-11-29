@@ -377,6 +377,31 @@ func badHandoffRaw(message string) error {
 
 // OpenHandoff is the route. The order of the refusals is the Swift app's, so a
 // caller correcting one at a time meets them in the same sequence.
+// handoffSender is the one live terminal handing its work over. A Bot's own
+// agent has no terminal and no Session work to hand over; it opens a Root
+// with its dispatch_work tool instead.
+func (b *Broker) handoffSender(ctx context.Context, from string) (session.Session, error) {
+	sender, err := b.terminalFor(ctx, from, "")
+	var ref Refusal
+	if err == nil || !errors.As(err, &ref) {
+		return sender, err
+	}
+	switch ref.Code {
+	case "conversation_not_found":
+		if _, bot := b.botCaller(ctx, from); bot {
+			return session.Session{}, refuse(http.StatusConflict, "sender_is_bot",
+				"That conversation is a Bot's own agent, which has no Session work to hand over. "+
+					"Open the Root with the Bot's dispatch_work tool in Root mode; its delivery arrives in the Bot's chat.")
+		}
+		return session.Session{}, refuse(http.StatusNotFound, "sender_not_found",
+			"No live session is bound to that conversation id; a handoff is sent by a session that is here.")
+	case "conversation_ambiguous":
+		return session.Session{}, refuse(http.StatusConflict, "sender_ambiguous",
+			"More than one live session claims that conversation id; none was chosen.")
+	}
+	return session.Session{}, err
+}
+
 func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, bool, error) {
 	if len(req.ID) != 36 || !uuidShape.MatchString(req.ID) {
 		return Handoff{}, false, badHandoff("handoff_id must be a lowercase UUID.")
@@ -402,19 +427,8 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 		return Handoff{}, false, refuse(http.StatusBadRequest, "from_session_invalid",
 			"from_session is at most 200 characters.")
 	}
-	sender, err := b.terminalFor(ctx, from, "")
+	sender, err := b.handoffSender(ctx, from)
 	if err != nil {
-		var ref Refusal
-		if errors.As(err, &ref) {
-			switch ref.Code {
-			case "conversation_not_found":
-				return Handoff{}, false, refuse(http.StatusNotFound, "sender_not_found",
-					"No live session is bound to that conversation id; a handoff is sent by a session that is here.")
-			case "conversation_ambiguous":
-				return Handoff{}, false, refuse(http.StatusConflict, "sender_ambiguous",
-					"More than one live session claims that conversation id; none was chosen.")
-			}
-		}
 		return Handoff{}, false, err
 	}
 	// A plain handoff from the role's holder would leave the crown behind

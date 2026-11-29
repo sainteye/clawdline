@@ -1296,7 +1296,8 @@ envelope。
 把你的狀態傳給它；那個 Session 仍做它自己的工作，不會變成你這份工作的負責人。
 
 - `to_session` 是 **terminal id**：訊息跟著你指定的那個分頁走，不是跟著 conversation 走。
-  `from_session` 是你的 terminal id 或 conversation id（指令會幫你填）。
+  `from_session` 是你的 terminal id 或 conversation id（指令會幫你填）。Bot 自己的 agent 在執行中的那一輪裡
+  也能當寄件者，以 Bot 的名字送出；它不能當收件者，因為它沒有 terminal。
 - 只能送文字，最多 100,000 字元。沒有 `images` 欄位：送了也會被默默丟掉。
 - `ok` 的意思是位元組送到了某個輸入框，不代表有人讀了。
 - 可能要幾十秒：daemon 打字之前會先讀過整台機器的 session（2026-09-19 在一台 Mac 上量到每次 relay 約
@@ -1322,7 +1323,9 @@ clawdline image send /absolute/path.png [more.png …]
 它會把圖片存成「在你自己的 Session 裡顯示」，console 會把它們畫在**圖片存好之後、你的 Session 第一則寫進紀錄的
 回覆**底下——通常就是執行這個指令的那則訊息（Claude Code 在指令開始後才把它寫進紀錄），不然就是下一則。
 回覆裡不需要寫任何東西。它就是 `POST /v1/artifacts/images`，body 為
-`{"images": [{"path": …}], "terminal": "<你的 terminal id>"}`。
+`{"images": [{"path": …}], "conversation": "<你的 conversation id>"}`；用 `--target` 時則是 `"terminal"`。
+由 Bot 自己的 agent 執行時，圖片改以 `send_file` 卡片顯示在 Bot 的聊天室、目前這一輪底下；每張圖都必須在
+Bot 的工作目錄裡。
 
 - **存好不等於看到。** 指令有回應，不代表使用者已經看到圖。圖會在那則回覆寫進紀錄後出現；之後
   `GET /v1/transcript?session=<terminal id>` 會在那則回覆的 `artifacts` 裡列出它們。要在談到這些圖
