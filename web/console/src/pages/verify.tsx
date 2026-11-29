@@ -16,6 +16,7 @@ import {
 import { comparisonNotes, comparisonRows, dueWords, splitRows, tally } from "./verify/model.js"
 import { language, verifyWord, type VerifyWord } from "./verify/words.js"
 import "./verify/verify.css"
+import { useEvery } from "../reads/hooks.js"
 
 /**
  * 驗收: what was changed and waits for someone to look again
@@ -109,14 +110,12 @@ function VerifyPageView({ shown }: { shown: boolean }) {
   }, [listShown])
 
   useEffect(() => {
-    if (!shown) return
-    void load()
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load()
-      tick((n) => n + 1)
-    }, REFRESH_MS)
-    return () => clearInterval(timer)
+    if (shown) void load()
   }, [shown, load])
+  useEvery(REFRESH_MS, () => {
+    void load()
+    tick((n) => n + 1)
+  }, shown)
 
   useLayoutEffect(() => {
     if (shown && !detail) title.current?.focus({ preventScroll: true })

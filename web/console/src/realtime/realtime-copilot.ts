@@ -730,6 +730,11 @@ export class RealtimeCopilotClient {
     return this.state
   }
 
+  /** The same state, under the name `useStore` (`reads/hooks.ts`) reads. */
+  get(): RealtimeCopilotState {
+    return this.state
+  }
+
   /** Only phase names and elapsed time enter the journal; no SDP, key or content. */
   private connectionStage(phase: ConnectionPhase) {
     if (!this.connectionStarted) return

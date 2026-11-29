@@ -21,6 +21,7 @@ import { showModalWithoutChoice } from "../modal-focus.js"
 import { localPlatform } from "../legacy/devices-bridge.js"
 import { completionChange, parseSkipped, readSetup, setupChip, setupItems, type SetupItem, type SetupReading } from "./progress.js"
 import "./setup.css"
+import { useEvery } from "../reads/hooks.js"
 
 /**
  * The setup guide: a button beside the connection light that counts the three
@@ -114,9 +115,8 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
   // while somebody is pairing.
   useEffect(() => {
     void refresh()
-    const timer = setInterval(() => void refresh(), open ? OPEN_READ_MS : IDLE_READ_MS)
-    return () => clearInterval(timer)
   }, [open, refresh])
+  useEvery(open ? OPEN_READ_MS : IDLE_READ_MS, () => void refresh())
 
   useEffect(() => {
     readBrowserSettings().then(takeSettings, () => setSettings(null))
@@ -223,11 +223,7 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
     }, fail)
   }, [screen, configured, status, signIn])
 
-  useEffect(() => {
-    if (screen !== "app" || login?.phase !== "waiting") return
-    const timer = setInterval(() => void readCloudLogin().then(setLogin, () => undefined), OPEN_READ_MS)
-    return () => clearInterval(timer)
-  }, [screen, login?.phase])
+  useEvery(OPEN_READ_MS, () => void readCloudLogin().then(setLogin, () => undefined), screen === "app" && login?.phase === "waiting")
 
   // After sign-in, the rest of the app step runs by itself: the line, then
   // the app's own invitation, each asked for once.

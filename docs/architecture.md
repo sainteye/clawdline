@@ -157,6 +157,27 @@ the voice page's call button, which asks `COPILOT_OPEN` without a Session and ha
 responder. Events named `clawdline-*` (setup guide, browser setup, pairing, the bar, Bot sound
 preferences) are outside the guard and still use plain DOM events.
 
+Reading, polling, ticking and subscribing go through shared hooks rather than an effect written
+in each component, because an effect that reads has to abort on unmount and on a new input, drop
+an answer that arrives after a newer ask, skip its timer while the page is hidden and keep its
+dependency list right, and each new copy was made from the nearest old one.
+`web/console/src/reads/hooks.ts` lists them: `usePoll` (`useFleet.ts`) for a route read with
+backoff and deadlines; `useRead(key, read, { everyMs, keep })` for a read keyed by its inputs,
+where a new key or a refresh aborts the read that is out and the newest answer wins
+(`reads/keyed-read.ts`); `useEvery` to call a loader a component already has on a pace;
+`useNow(intervalMs, running)` for relative times and stopwatches, one timer per interval for the
+whole page (`reads/clock.ts`); `useStore` for a module that keeps its own state, bound with
+`useSyncExternalStore`; and `useChannel` for the bus. None of their timers runs while the page is
+hidden; a read or tick that came due then is made once when the page is seen again. The survey
+behind them, on 2026-11-29, found 883 `useEffect` and 159 `useLayoutEffect` calls and 84
+`setInterval` calls in 69 files: 66 effects were interval polls or clocks, 104 one-shot reads, 20
+store or bus subscriptions, and the rest DOM listeners, DOM work, timeouts and state
+synchronisation, which stay effects. The first migration moved 37 clocks, polls and subscriptions
+onto the hooks, leaving 1014 effects and 52 `setInterval` calls in 44 files.
+`web/console/tools/check-effects.mjs` keeps both counts per file from growing against
+`web/effect-baseline.txt`; a file not listed may have effects but no `setInterval`, and
+`--tighten` only lowers counts and records new files at their effect count.
+
 A port is one thing the platform does: `TerminalHost` (list, open, send, interrupt, close,
 reveal, read the screen), `ProcessHost`, `ScreenHost`, `KeyHost` and others
 (`internal/app/ports/ports.go`). A platform capability is answered by name before anything is

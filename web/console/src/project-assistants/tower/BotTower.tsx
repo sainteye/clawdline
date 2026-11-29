@@ -13,6 +13,7 @@ import { placeFloor, placedFloors, readFloors, FloorError, type FloorDoc } from 
 import { TowerFloorsPanel, type FloorRow } from "./TowerFloorsPanel"
 import { ProjectMark } from "../ProjectMark"
 import "./tower.css"
+import { useNow } from "../../reads/hooks.js"
 
 export interface BotTowerProps {
   items: readonly W.ProjectAssistantBotSummary[]
@@ -95,10 +96,10 @@ function place(scene: TowerScene, b: TowerBot, index: number, now: number, still
 }
 
 export default function BotTower({ items, w, language, paused = false, highlight = null, projectName, projectIcon, onSelect, sources, current, loading = false }: BotTowerProps) {
-  const [tick, setTick] = useState(() => Date.now())
   const reduced = useReducedMotion()
   const [visible, setVisible] = useState(true)
   const [pageShown, setPageShown] = useState(() => typeof document === "undefined" || !document.hidden)
+  const tick = useNow(RecomputeMs, !paused && pageShown)
   const sceneRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null), viewRef = useRef<HTMLDivElement>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const menuRef = useRef<HTMLButtonElement>(null)
@@ -249,11 +250,6 @@ export default function BotTower({ items, w, language, paused = false, highlight
     })
   }, [building])
 
-  useEffect(() => {
-    if (paused || !pageShown) return
-    const id = setInterval(() => setTick(Date.now()), RecomputeMs)
-    return () => clearInterval(id)
-  }, [paused, pageShown])
   useEffect(() => {
     const change = () => setPageShown(!document.hidden)
     document.addEventListener("visibilitychange", change)

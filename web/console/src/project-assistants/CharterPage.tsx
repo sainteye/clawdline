@@ -11,6 +11,7 @@ import { changedCharterSections, charterSections, replaceCharterSection, section
 import { charterFormat, charterNames, charterProblem, charterWord } from "./charter-words"
 import type { Words } from "./words"
 import "./charter.css"
+import { useEvery } from "../reads/hooks.js"
 
 // One Project's team charter where a chat would be: the sections as cards,
 // each editable in place; the lead's pending proposals as diffs; and, in a
@@ -72,11 +73,9 @@ function useCharterDocument(api: CharterApi, project: CharterProject, opened: nu
   useEffect(() => {
     setDoc(null); setNotice(null); setAwaiting(null)
     void reload()
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void reload() }, refreshMs)
-    const shown = () => { if (document.visibilityState === "visible") void reload() }
-    document.addEventListener("visibilitychange", shown)
-    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", shown) }
   }, [reload])
+  // On a pace while shown, and once on coming back to the page.
+  useEvery(refreshMs, () => void reload())
   // Opening the charter that is already open rereads it.
   const first = useRef(opened)
   useEffect(() => { if (opened !== first.current) void reload() }, [opened])

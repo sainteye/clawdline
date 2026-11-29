@@ -3,11 +3,11 @@ import type * as W from "@clawdline/contract"
 import { elapsed, rowActivity } from "./working"
 import type { Words } from "./words"
 import { ThinkingOrb } from "./ThinkingOrb"
+import { useNow } from "../reads/hooks.js"
 
 export function WorkingIndicator({turn,activity,subject,steps,stopStatus,w,animated=true,showTime=true,waiting=turn.state==="waiting_permission"}:{
   showTime?:boolean;turn:W.ProjectAssistantReadTurnSummary;activity:string;subject?:string;steps?:(expanded:boolean)=>ReactNode;stopStatus?:string;w:Words;animated?:boolean;waiting?:boolean
 }) {
-  const [now,setNow]=useState(Date.now())
   const [expanded,setExpanded]=useState(false)
   const [opened,setOpened]=useState(false)
   const scroller=useRef<HTMLDivElement>(null),content=useRef<HTMLDivElement>(null),follow=useRef(true)
@@ -19,11 +19,7 @@ export function WorkingIndicator({turn,activity,subject,steps,stopStatus,w,anima
     observer.observe(body)
     return()=>observer.disconnect()
   },[expanded,turn.id])
-  useEffect(()=>{
-    if(!animated)return
-    const timer=setInterval(()=>setNow(Date.now()),1000)
-    return()=>clearInterval(timer)
-  },[animated])
+  const now=useNow(1000,animated)
   const text=stopStatus||(waiting?w.waiting_permission:rowActivity(activity,w)||w.running)
   const time=showTime?elapsed(turn.started_at,now):""
   return <details className="pa-working-steps pa-flow-disclosure" onToggle={event=>{

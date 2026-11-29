@@ -1,4 +1,4 @@
-import {useEffect, useState, type ReactNode} from "react"
+import {useState, type ReactNode} from "react"
 import type * as W from "@clawdline/contract"
 import {CloneMark} from "./BotRow"
 import {dispatchedMoreLabel, dispatchedReason, dispatchedStrip} from "./dispatched-work"
@@ -6,6 +6,7 @@ import {ThinkingOrb} from "./ThinkingOrb"
 import {elapsed} from "./working"
 import type {Words} from "./words"
 import "./dispatched-work.css"
+import { useNow } from "../reads/hooks.js"
 
 type OpenWork = (link: W.ProjectAssistantWorkLink, view?: "session") => void
 
@@ -25,15 +26,10 @@ export function DispatchedWorkStrip({links, work, ownProjectID, background, onOp
   links: readonly W.ProjectAssistantWorkLink[]; work?: W.ProjectAssistantDispatchedWork; ownProjectID?: string; background?: ReactNode
   onOpen?: OpenWork; w: Words
 }) {
-  const [now, setNow] = useState(Date.now)
   const [open, setOpen] = useState(false)
   const {counts, rows: shown, more, showWorking} = dispatchedStrip(links, work)
   const ticking = shown.some(row => row.kind === "running" && row.link.started_at)
-  useEffect(() => {
-    if (!ticking) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [ticking])
+  const now = useNow(1000, ticking)
   if (!shown.length && !more) return <>{background}</>
   const parts = [
     counts.running > 0 ? w.dispatchedStripRunning.replace("{count}", String(counts.running)) : "",

@@ -9,6 +9,7 @@ import { assistantLabel } from "./antigravity-ui.js"
 import { paintGrid } from "../legacy/screen-bridge.js"
 import { FOLLOW_MS } from "./transcript-follow.js"
 import "./native-terminal.css"
+import { useEvery } from "../reads/hooks.js"
 
 const word = (key: string) => catalogWord("nativeTerminal",key)
 const keys = [["up","↑"],["down","↓"],["left","←"],["right","→"],["enter","Enter"],["escape","Esc"],["tab","Tab"],["shift+tab","Shift+Tab"],["backspace","⌫"],["delete","Delete"],["home","Home"],["end","End"],["pageup","PgUp"],["pagedown","PgDn"]] as const
@@ -54,10 +55,10 @@ export function NativeTerminalPanel({row,open,onClose}:{row:SessionRow|null;open
   setFrame(null);setDraft("");setBusy(false);setBlocked(false);setFailure("")
   if(!open || !id)return
   void read()
-  const timer=setInterval(()=>{if(document.visibilityState!=="hidden")void read()},FOLLOW_MS)
   region.current?.focus({preventScroll:true})
-  return()=>{epoch.current++;clearInterval(timer)}
+  return()=>{epoch.current++}
  },[open,id,row?.execution_generation])
+ useEvery(FOLLOW_MS,()=>void read(),open&&!!id)
 
  const input=async (fields:{key:string}|{text:string})=>{
   const before=held.current

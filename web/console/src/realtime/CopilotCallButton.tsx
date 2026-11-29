@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react"
 import { nextWord } from "../next-strings.js"
 import { realtimeCopilot } from "./realtime-copilot.js"
 import { copilotDock } from "./copilot-dock.js"
+import { useStore } from "../reads/hooks.js"
 
 /**
  * The voice copilot's call button beside the Session list's other actions.
@@ -9,8 +9,8 @@ import { copilotDock } from "./copilot-dock.js"
  * page's root (`CopilotDockView`), so a call outlasts this toolbar.
  */
 export function CopilotCallButton() {
-  const [active, setActive] = useState(false)
-  useEffect(() => realtimeCopilot.subscribe((s) => setActive(s.status === "connected" || s.status === "connecting")), [])
+  const { status } = useStore(realtimeCopilot)
+  const active = status === "connected" || status === "connecting"
   const label = nextWord(active ? "copilotInCall" : "copilotCall")
   return <button className={`start copilot-call${active ? " in-call" : ""}`} id="copilot-call" type="button"
     title={label} aria-label={label} aria-pressed={active} onClick={() => {

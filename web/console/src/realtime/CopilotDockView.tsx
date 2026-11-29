@@ -6,8 +6,9 @@ import { RealtimeCopilotModal } from "./RealtimeCopilotModal.js"
 import {CopilotProgress} from './CopilotProgress.js'
 import { CopilotNotice } from "./CopilotNotice.js"
 import { DevStackModal } from "./DevStackModal.js"
-import { bubbleSide, copilotDock, firstPoint, isTap, restingPoint, type DockMode, type Insets, type Point } from "./copilot-dock.js"
+import { bubbleSide, copilotDock, firstPoint, isTap, restingPoint, type Insets, type Point } from "./copilot-dock.js"
 import "./realtime.css"
+import { useStore } from "../reads/hooks.js"
 
 const POSITION_KEY = "clawdline.copilot.bubble"
 
@@ -54,11 +55,9 @@ function savePoint(p: Point) {
  * the root, so opening a Session or another page never takes the call away.
  */
 export function CopilotDockView() {
-  const [mode, setMode] = useState<DockMode>(copilotDock.get())
-  const [call, setCall] = useState<RealtimeCopilotState>(realtimeCopilot.getState())
-  useEffect(() => copilotDock.subscribe(setMode), [])
+  const mode = useStore(copilotDock)
+  const call = useStore(realtimeCopilot)
   useEffect(() => realtimeCopilot.subscribe((s) => {
-    setCall(s)
     if (s.status === "disconnected" || s.status === "error") copilotDock.callEnded()
   }), [])
   const inCall = call.status === "connected" || call.status === "connecting"

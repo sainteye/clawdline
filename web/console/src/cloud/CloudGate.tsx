@@ -78,6 +78,7 @@ import {
 } from "./pair-pending.js"
 import { readPairProgress, writePairProgress, type PairHelperFollow, type PairProgress, type PairProgressStatus } from "./pair-progress.js"
 import { PairingOverlay, PairingProgressButton, type PairDevice, type PairRequest, type PairTarget } from "./PairPanel.js"
+import { useEvery } from "../reads/hooks.js"
 import { FleetUpdateRow } from "./FleetUpdateRow.js"
 import { FleetUpdateNotice } from "./FleetUpdateNotice.js"
 import { readPairAgentComparison, type PairAgentProgress, type PairAgentReply } from "./pair-agent.js"
@@ -783,11 +784,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   // machines were quiet too went on showing a closed laptop as there. This is
   // arithmetic on what the page already decrypted; it sends nothing.
   const anyCurrent = machineList.phase === "ready" && machineList.machines.some((machine) => machine.freshness === "current")
-  useEffect(() => {
-    if (!anyCurrent) return
-    const timer = setInterval(listMachines, MACHINE_PRESENCE_RECHECK_MS)
-    return () => clearInterval(timer)
-  }, [anyCurrent, listMachines])
+  useEvery(MACHINE_PRESENCE_RECHECK_MS, listMachines, anyCurrent)
 
   const retryMachineList = useCallback(() => {
     setMachineList({ phase: "loading" })

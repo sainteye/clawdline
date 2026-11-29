@@ -6,6 +6,7 @@ import { Block, Chip, Note } from "../../pages/settings/window/controls.js"
 import { PairingQr } from "../../pages/settings/window/PairingQr.js"
 import type { CloudPairing } from "../../pages/settings/cloud.js"
 import "./handover.css"
+import { useEvery } from "../../reads/hooks.js"
 
 /*
  * This machine's half of the identity handover, in the local Settings window under the pairing
@@ -74,13 +75,9 @@ export function IdentityHandoverBlock() {
   }, [])
 
   useEffect(() => { run(() => call("GET", PATH)) }, [run])
-  useEffect(() => {
-    if (!live(state.phase)) return
-    const timer = setInterval(() => {
-      void call("GET", PATH).then((next) => { if (mounted.current) setState(next) }, () => undefined)
-    }, IDENTITY_STATE_POLL_MS)
-    return () => clearInterval(timer)
-  }, [state.phase])
+  useEvery(IDENTITY_STATE_POLL_MS, () => {
+    void call("GET", PATH).then((next) => { if (mounted.current) setState(next) }, () => undefined)
+  }, live(state.phase))
 
   const begin = () => run(() => call("POST", PATH))
   const decide = (approve: boolean) => run(() => call("POST", PATH + "/decision", { pairing_id: state.pairing_id, approve }))

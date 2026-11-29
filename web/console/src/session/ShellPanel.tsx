@@ -6,6 +6,7 @@ import { elapsedWords } from "./working-clock.js"
 import { catalogRefusalDetail } from "../catalog.js"
 import * as L from "../legacy/bridge.js"
 import { openShell, SHELL_BEAT_MS, SHELL_WINDOW_BYTES, stepShell, sticksToBottom, type ShellRead, type ShellView } from "./background.js"
+import { useNow } from "../reads/hooks.js"
 
 /**
  * `section#shell-panel`: what one background command has printed, in the
@@ -30,9 +31,9 @@ export function ShellPanel({ row, shell, onClose }: {
   shell: SessionShell | null
   onClose: (restore: boolean) => void
 }) {
-  const [now, setNow] = useState(() => Date.now() / 1000)
   const T = L.strings
   const open = !!row && !!shell
+  const now = useNow(SHELL_BEAT_MS, open) / 1000
   const [view, setView] = useState<ShellView | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const first = useRef(true)
@@ -108,12 +109,6 @@ export function ShellPanel({ row, shell, onClose }: {
     if (stick.current) el.scrollTop = el.scrollHeight
     if (!view.loading) first.current = false
   }, [view])
-
-  useEffect(() => {
-    if (!open) return
-    const timer = window.setInterval(() => setNow(Date.now() / 1000), SHELL_BEAT_MS)
-    return () => window.clearInterval(timer)
-  }, [open])
 
   useLayoutEffect(() => {
     if (!open) return

@@ -6,6 +6,7 @@ import { catalogWord } from "../catalog"
 import type { BrowserCall, BrowserPanelTarget } from "../session/browser-call"
 import { authorized, type SourceClient } from "./client"
 import { botBrowserSupported, botOwnedBrowserTab, type BotBrowserStatus } from "./bot-browser-entry"
+import { identityOf, useRead } from "../reads/hooks.js"
 
 export const botBrowserWord = (key: string) => catalogWord("botBrowser", key)
 // Load Session browser code only for an owned-tab entry or an explicit panel open.
@@ -14,30 +15,14 @@ const BrowserChip=lazy(()=>import("../session/BrowserPanel").then(module=>({defa
 
 /** The Session chip, with reads captured to this Bot's current source and conversation. */
 export function BotBrowserChip({source,current,bot,hidden,paused,onOpen}:{source:SourceClient;current:()=>readonly SourceClient[];bot:W.ProjectAssistantBot;hidden:boolean;paused:boolean;onOpen:(opener:HTMLButtonElement)=>void}) {
-  const [owned,setOwned]=useState<{source:SourceClient;conversation:string;tab:number}|null>(null)
   const chip=useRef<HTMLSpanElement>(null)
-  const suspended=useRef(paused);suspended.current=paused
-  const refresh=useRef<()=>void>(()=>{})
-  useEffect(()=>{
-    setOwned(null)
-    if(hidden||!botBrowserSupported(source))return
-    const controller=new AbortController();let inFlight=false
-    const read=async()=>{
-      if(document.hidden||suspended.current||inFlight)return
-      inFlight=true
-      try {
-        const status=await authorized(source,current,signal=>source.browser!<BotBrowserStatus>(bot.key,bot.conversation_id,"GET","/v1/browser/status",undefined,signal),controller.signal)
-        if(!controller.signal.aborted){const tab=botOwnedBrowserTab(status);setOwned(tab===null?null:{source,conversation:bot.conversation_id,tab})}
-      }catch{if(!controller.signal.aborted)setOwned(null)}
-      finally{inFlight=false}
-    }
-    refresh.current=read
-    void read()
-    const timer=window.setInterval(()=>void read(),15_000)
-    document.addEventListener("visibilitychange",read)
-    return()=>{controller.abort();refresh.current=()=>{};window.clearInterval(timer);document.removeEventListener("visibilitychange",read)}
-  },[source,current,bot.key.machine_id,bot.key.bot_id,bot.conversation_id,hidden])
-  useEffect(()=>{if(!paused)refresh.current()},[paused])
+  // While paused nothing is read and the tab last seen stays; resuming reads at once.
+  const target=hidden||!botBrowserSupported(source)?null:JSON.stringify([identityOf(source),identityOf(current),bot.key.machine_id,bot.key.bot_id,bot.conversation_id])
+  const status=useRead(paused?null:target,signal=>authorized(source,current,s=>source.browser!<BotBrowserStatus>(bot.key,bot.conversation_id,"GET","/v1/browser/status",undefined,s),signal)
+    .then(answer=>botOwnedBrowserTab(answer),()=>null).then(tab=>({target,source,conversation:bot.conversation_id,tab})),{everyMs:15_000,keep:true})
+  // A failed read is no tab, as an answer without one is.
+  const seen=status.data?.target===target?status.data:null
+  const owned=seen&&seen.tab!==null?{source:seen.source,conversation:seen.conversation,tab:seen.tab}:null
   if(hidden||owned?.source!==source||owned?.conversation!==bot.conversation_id||!botBrowserSupported(source))return null
   return <span ref={chip}><Suspense fallback={null}><BrowserChip onOpen={()=>{
     const opener=chip.current?.querySelector("button")

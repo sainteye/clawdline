@@ -9,6 +9,7 @@ import {
 import type {BotDirectoryState} from "./open-bot"
 import type {Words} from "./words"
 import "./bot-request.css"
+import { identityOf, useRead } from "../reads/hooks.js"
 
 const UNKNOWN_APPEARANCE: W.ProjectAssistantAppearance = {shape: "blob", color: "#9ca6b3"}
 
@@ -24,24 +25,14 @@ export type BotRequestReading =
 export function useBotRequests({enabled, bot, state, read = readBotRequests}: {
   enabled: boolean; bot?: string; state?: string; read?: typeof readBotRequests
 }): {reading: BotRequestReading; refresh: () => void} {
-  const [reading, setReading] = useState<BotRequestReading>(enabled ? {state: "loading"} : {state: "hidden"})
-  const [tick, setTick] = useState(0)
-  const refresh = useCallback(() => setTick(value => value + 1), [])
-  useEffect(() => {
-    if (!enabled) { setReading({state: "hidden"}); return }
-    const control = new AbortController()
-    void read({bot, state}, control.signal).then(
-      cards => { if (!control.signal.aborted) setReading(cards ? {state: "ready", cards} : {state: "hidden"}) },
-      () => { if (!control.signal.aborted) setReading({state: "failed"}) },
-    )
-    return () => control.abort()
-  }, [enabled, bot, state, read, tick])
-  useEffect(() => {
-    if (!enabled) return
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") refresh() }, 30_000)
-    return () => window.clearInterval(timer)
-  }, [enabled, refresh])
-  return {reading, refresh}
+  const key = enabled ? JSON.stringify([identityOf(read), bot ?? null, state ?? null]) : null
+  const cards = useRead(key, signal => read({bot, state}, signal), {everyMs: 30_000})
+  const reading: BotRequestReading =
+    cards.status === "idle" ? {state: "hidden"}
+    : cards.status === "loading" ? {state: "loading"}
+    : cards.status === "failed" ? {state: "failed"}
+    : cards.data ? {state: "ready", cards: cards.data} : {state: "hidden"}
+  return {reading, refresh: cards.refresh}
 }
 
 /** The state label: a dot for the light and the state in words, so colour is never the only signal. */

@@ -1,7 +1,7 @@
 import { useModalBackdrop } from "../modal-backdrop.js"
 import {CopilotToolHistory} from './CopilotToolHistory.js'
 import { CopilotQuestions } from './CopilotQuestions.js'
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react'
+import React, { useState, useRef, useLayoutEffect } from 'react'
 import { nextWord } from '../next-strings.js'
 import { BRAND_IMAGE } from '../brand-mark.js'
 import { formatDuration, formatUSD } from './copilot-cost.js'
@@ -11,8 +11,8 @@ import { CopilotNotice } from './CopilotNotice.js'
 import { CopilotDemoFilm } from './CopilotDemoFilm.js'
 import {
   realtimeCopilot,
-  type RealtimeCopilotState,
 } from './realtime-copilot.js'
+import { useNow, useStore } from "../reads/hooks.js"
 
 /** One stable reader, so the orb is not woken by every render. */
 const readCallLevels = () => realtimeCopilot.readLevels()
@@ -27,8 +27,7 @@ interface Props {
 }
 
 export const RealtimeCopilotModal: React.FC<Props> = ({ open, onClose, onMinimize }) => {
-  const [copilotState, setCopilotState] = useState<RealtimeCopilotState>(realtimeCopilot.getState())
-  const [now, setNow] = useState(Date.now)
+  const copilotState = useStore(realtimeCopilot)
   const [demoOpen, setDemoOpen] = useState(false)
   const [orbSize, setOrbSize] = useState(112)
   const drag = useRef<{ y: number; size: number } | null>(null)
@@ -41,18 +40,7 @@ export const RealtimeCopilotModal: React.FC<Props> = ({ open, onClose, onMinimiz
     if (box && following.current) box.scrollTop = box.scrollHeight
   }, [copilotState.lastTranscript, copilotState.lastAssistantSpeech, open])
 
-  useEffect(() => {
-    return realtimeCopilot.subscribe((state) => {
-      setCopilotState(state)
-    })
-  }, [])
-
-  useEffect(() => {
-    if (!open || copilotState.status !== 'connected' || copilotState.cost?.live) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), WORK_POLL_MS)
-    return () => clearInterval(timer)
-  }, [open, copilotState.status, copilotState.cost?.live])
+  const now = useNow(WORK_POLL_MS, open && copilotState.status === 'connected' && !copilotState.cost?.live)
 
   const isConnected = copilotState.status === 'connected'
   const isConnecting = copilotState.status === 'connecting'
