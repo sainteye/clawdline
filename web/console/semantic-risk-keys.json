@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "englishKeys": 15053,
+  "englishKeys": 15054,
   "counts": {
     "negation": 3779,
     "state": 2575,
     "permission": 882,
-    "deletion": 363,
+    "deletion": 364,
     "uncertainty": 590
   },
-  "unionCount": 6365,
+  "unionCount": 6366,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -7558,6 +7558,7 @@
       "projectAssistants.unverifiedRemove",
       "projectAssistants.unverifiedRemoveFailed",
       "projectMemory.confirmArchive",
+      "projectMemory.confirmArchiveOriginal",
       "projectMemory.discardDraft",
       "projectMemory.restore",
       "settings.settingsHooksLegacy",
@@ -13781,6 +13782,7 @@
     "projectAssistants.workVerificationUnavailable",
     "projectAssistants.writeNewMessage",
     "projectMemory.confirmArchive",
+    "projectMemory.confirmArchiveOriginal",
     "projectMemory.discardDraft",
     "projectMemory.emptyArchive",
     "projectMemory.emptyEntries",

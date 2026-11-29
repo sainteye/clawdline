@@ -123,6 +123,10 @@ type Entry struct {
 	// is set; neither means the entry is not classified.
 	EnforcedBy    string
 	NeedsJudgment string
+
+	// held preserves the storage value under the archive marker for older readers.
+	held   Storage
+	marked bool
 }
 
 // Group is a named set of entries a session reads when its description
@@ -454,7 +458,7 @@ func (s *Store) write(key string, e Entry, replace bool) (Outcome, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	e.Storage, e.Replacement = old.Storage, old.Replacement
+	e.Storage, e.Replacement, e.held, e.marked = old.Storage, old.Replacement, old.held, old.marked
 	if exists {
 		// Compare the persisted representation, including newline and
 		// frontmatter normalization, so the same request is a safe retry.
@@ -946,7 +950,7 @@ func Parse(text string) (Entry, error) {
 		}
 		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
 		if indented && k != "type" && k != "group" && k != storageKey && k != replacementKey &&
-			k != enforcedByKey && k != needsJudgmentKey {
+			k != enforcedByKey && k != needsJudgmentKey && k != archiveMarkKey {
 			continue
 		}
 		if v == ">" || v == "|" || v == ">-" || v == "|-" {
@@ -969,6 +973,15 @@ func Parse(text string) (Entry, error) {
 		EnforcedBy: fields[enforcedByKey], NeedsJudgment: fields[needsJudgmentKey]}
 	if !e.validStorage() {
 		return Entry{}, fmt.Errorf("%w: unknown memory storage metadata", ErrInvalid)
+	}
+	if mark, ok := fields[archiveMarkKey]; ok {
+		if mark != "true" {
+			return Entry{}, fmt.Errorf("%w: unknown memory archive marker", ErrInvalid)
+		}
+		e.held, e.marked = e.Storage, true
+		if !e.Storage.archived() {
+			e.Storage = archivedOriginal
+		}
 	}
 	return e, nil
 }

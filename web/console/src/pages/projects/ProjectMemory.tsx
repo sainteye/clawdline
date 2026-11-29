@@ -133,7 +133,7 @@ export function ProjectMemory({ project, onState }: {
       lastMutation.current = undefined
       setDraft(undefined)
       setSelected(undefined)
-      setNotice(memoryWord(review?.action === "merge" ? "merged" : review?.action === "archive" ? "archivedNotice" : review ? "kept" : "restored"))
+      setNotice(memoryWord(mutationNotice(review?.action)))
       refresh()
       if (opener.current?.isConnected) opener.current.focus()
     } catch (error) {
@@ -144,7 +144,7 @@ export function ProjectMemory({ project, onState }: {
     }
   }
 
-  function review(action: ProjectMemoryReview["action"]) {
+  function review(action: Exclude<ProjectMemoryReview["action"], "archive_original">) {
     if (!detail?.source.revision || !detail.replacement?.revision) return
     const input: ProjectMemoryReview = { action, expected: detail.source.revision }
     if (action !== "keep") {
@@ -212,6 +212,7 @@ export function ProjectMemory({ project, onState }: {
         {detail.replacement ? <MemoryComparison source={detail.source} replacement={detail.replacement} /> :
           <pre className="project-memory-body" tabIndex={0}>{detail.source.body}</pre>}
         {selected.archived && <button type="button" disabled={busy} onClick={() => void mutate()}>{memoryWord("restore")}</button>}
+        <ArchiveOriginalButton entry={detail.source} enabled={tab === "entries"} busy={busy} mutate={mutate} />
         {detail.replacement && detail.source.revision && detail.replacement.revision && <>
           {draft ? <form className="project-memory-merge" onSubmit={event => { event.preventDefault(); review("merge") }}>
             <label>{memoryWord("mergedBody")}<textarea rows={7} value={draft.body} disabled={busy}
@@ -243,11 +244,35 @@ export function ProjectMemory({ project, onState }: {
           aria-pressed={selected?.name === row.name} onClick={event => void open(tab === "archive"
             ? { name: row.name, archived: true } : { name: row.name, comparison: row }, event.currentTarget)}>
           <strong>{row.description ?? byName.get(row.name)?.description ?? row.name}</strong>
-          <span>{row.name} → {row.replacement}</span>
+          <span>{row.name}{row.replacement && <> → {row.replacement}</>}</span>
           <small>{memoryWord(reasons[row.reason] ?? "reviewed")}</small>
         </button></li>)}
       </ul> : <p role="status">{memoryWord(submitted ? "noMatches" : tab === "archive" ? "emptyArchive" : "emptySuggestions")}</p>)}
   </section>
+}
+
+function mutationNotice(action: ProjectMemoryReview["action"] | undefined) {
+  switch (action) {
+    case "archive":
+    case "archive_original": return "archivedNotice"
+    case "merge": return "merged"
+    case "keep": return "kept"
+    default: return "restored"
+  }
+}
+
+function ArchiveOriginalButton({ entry, enabled, busy, mutate }: {
+  entry: ProjectMemoryEntry; enabled: boolean; busy: boolean
+  mutate(review: ProjectMemoryReview): Promise<void>
+}) {
+  const expected = entry.revision
+  if (!enabled || !expected || (entry.type !== "project" && entry.type !== "reference")) return null
+  const archive = async () => {
+    if (await confirmAction(memoryWord("confirmArchiveOriginal"))) {
+      await mutate({ action: "archive_original", expected })
+    }
+  }
+  return <button type="button" disabled={busy} onClick={() => void archive()}>{memoryWord("archiveSource")}</button>
 }
 
 function MemoryComparison({ source, replacement }: { source: ProjectMemoryEntry; replacement: ProjectMemoryEntry }) {

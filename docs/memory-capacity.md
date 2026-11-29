@@ -47,7 +47,10 @@ the named entry is offered as the one to keep. Otherwise, the longer body is off
 
 A `near_duplicate` row is never archived by maintenance. To act on one, the person or Bot compares
 both originals and uses the existing review route (`POST /v1/projects/{place}/memory/{name}/review`
-with `archive`, `merge` or `keep`). Every archive remains restorable with `memory restore`. On a
+with `archive`, `merge` or `keep`). An entry that is obsolete with nothing to replace it is archived
+alone with `archive_original` ([project memory](project-memory.md#archiving-an-original-without-a-replacement)).
+That counts against the same 512-entry archive bound and adds no bound of its own. Every archive
+remains restorable with `memory restore`. On a
 read-only copy of a 1,152-entry Project, the whole plan took about 9 ms and found one
 near-duplicate pair.
 

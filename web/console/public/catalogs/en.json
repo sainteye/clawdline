@@ -12501,6 +12501,7 @@
   "projectMemory.chain": "Overlapping replacements",
   "projectMemory.closeDetail": "Close details",
   "projectMemory.confirmArchive": "Archive this original and keep the replacement as it is? You can restore the original later.",
+  "projectMemory.confirmArchiveOriginal": "Archive this memory? You can read it and restore it from the archive.",
   "projectMemory.count": "{arg0} / {arg1}",
   "projectMemory.detail": "Memory details",
   "projectMemory.discardDraft": "Discard the unsaved merged text?",
