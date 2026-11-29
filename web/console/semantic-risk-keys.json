@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "englishKeys": 15043,
+  "englishKeys": 15053,
   "counts": {
     "negation": 3779,
-    "state": 2571,
+    "state": 2575,
     "permission": 882,
     "deletion": 363,
-    "uncertainty": 589
+    "uncertainty": 590
   },
-  "unionCount": 6360,
+  "unionCount": 6365,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -3620,6 +3620,7 @@
       "transparency.card.persistent-bot-selected-extensions.effect",
       "transparency.card.persistent-bot-selected-extensions.how",
       "transparency.card.persistent-bot-steering.condition",
+      "transparency.card.persistent-bot-steering.effect",
       "transparency.card.persistent-bot-team-charter.how",
       "transparency.card.persistent-bot-team.effect",
       "transparency.card.persistent-bot-team.how",

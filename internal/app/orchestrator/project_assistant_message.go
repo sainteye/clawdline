@@ -97,6 +97,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		if r.assistantReviewExpired(b.now()) || assistantWorkerGone(rd, r) {
 			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
 		}
+		r = b.noteChildConversation(ctx, rd, r)
 		if !sameAssistantWorkSession(r, target) {
 			return Relayed{}, assistantFailure(pa.Offline, "work_session")
 		}

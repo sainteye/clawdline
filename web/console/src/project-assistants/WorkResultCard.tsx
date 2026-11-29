@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { useEvery } from "../reads/hooks.js"
+import { useEvery, useNow } from "../reads/hooks.js"
 import type { ProjectAssistantWorkLink } from "@clawdline/contract"
 import type { WorkV2Item } from "../pages/work/api"
 import { ChevronIcon } from "../ui/ChevronIcon.js"
@@ -61,14 +61,9 @@ export function WorkResultCard({ work, review, dispatch, language = "en", w, sou
   workRef.current = work
   const [visible, setVisible] = useState(false)
   const [reading, setReading] = useState<{ source: SourceClient; id: string; state: string; board?: WorkV2Item }>()
-  const [expiredDeadline, setExpiredDeadline] = useState<number>()
   const deadline = work.state === "awaiting_dispatcher" ? Date.parse(work.review_deadline ?? "") : NaN
-  useEffect(() => {
-    const remaining = deadline - Date.now()
-    if (!(remaining > 0)) return
-    const timer = setTimeout(() => setExpiredDeadline(deadline), remaining)
-    return () => clearTimeout(timer)
-  }, [deadline])
+  const currentTime = Date.now()
+  const now = useNow(1000, deadline > currentTime)
   const boardID = work.board_item_id
   const available = !!boardID && !!source?.workItem && source.current?.() !== false
   useEffect(() => {
@@ -123,7 +118,7 @@ export function WorkResultCard({ work, review, dispatch, language = "en", w, sou
   const failedDispatch = work.state === "failed" && !!work.failure_reason && work.turn_id?.startsWith("peer-dispatch-")
   const status = landed && work.landing_target ? w.workLandedIn.replace("{branch}", work.landing_target)
     : running ? w.workVerification : waiting || decision ? w.rosterBackgroundNeedsYou : unknown ? w.serverUnknown : failedDispatch ? w.peerDispatchFailed
-    : workFollowUpLabel(work, w, expiredDeadline === deadline ? deadline : Date.now()) ?? w[work.state]
+    : workFollowUpLabel(work, w, Math.max(now, currentTime)) ?? w[work.state]
   const hasWorker = !!onOpen && !!work.worker_terminal && !!work.worker_session
   const failure = work.state === "failed" && work.failure_reason ? w[`workFailure_${work.failure_reason}`]
     : work.review_end_reason === "timed_out" ? w.workReportTimedOut

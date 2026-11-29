@@ -20,6 +20,10 @@ func dispatchedWork(t *testing.T) (*Broker, context.Context, pa.WorkRequest, Rec
 	t.Helper()
 	b, ctx, current, q, _ := assistantBrokerFixture(t)
 	current.BotAgent = "claude"
+	b.AssistantWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { return nil }
+	b.Live = func(context.Context) []session.Session {
+		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}}
+	}
 	out, err := b.DispatchAssistant(ctx, q)
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +55,10 @@ func TestABotMessageReachesTheWorkSessionItDispatched(t *testing.T) {
 	}
 	if got.Stage != StageDelivered || got.AcceptedAt.IsZero() || got.At.IsZero() || got.Replayed {
 		t.Fatalf("answer %+v; want delivered with both moments", got)
+	}
+	bound, _, err := b.Record(ctx, r.ID)
+	if err != nil || bound.ChildConversationID != "worker-conversation" {
+		t.Fatalf("worker conversation was not bound before delivery: %q, %v", bound.ChildConversationID, err)
 	}
 	if len(*typed) != 1 || (*typed)[0].terminal != "%80" {
 		t.Fatalf("typed %+v; want one line in the worker's terminal", *typed)

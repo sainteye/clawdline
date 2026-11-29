@@ -13,6 +13,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 type peerWorkTools interface {
@@ -29,6 +30,9 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
 	f.o.Limits.MaxBots = 4
+	f.o.Broker.Live = func(context.Context) []session.Session {
+		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}}
+	}
 	var mu sync.Mutex
 	var typed []string
 	f.o.Broker.Type = func(_ context.Context, _, text string) error {
