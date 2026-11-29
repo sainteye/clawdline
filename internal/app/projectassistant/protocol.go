@@ -376,8 +376,11 @@ type SteeringSession interface {
 type SteerOutcome string
 
 const (
-	SteerJoined SteerOutcome = "injected"
-	SteerNext   SteerOutcome = "promptRequired"
+	SteerJoined            SteerOutcome = "injected"
+	SteerNext              SteerOutcome = "promptRequired"
+	SteerDeferred          SteerOutcome = "later"
+	SteerImagesUnsupported SteerOutcome = "images_unsupported"
+	SteerPermissionPending SteerOutcome = "permission_pending"
 )
 
 type PendingPrompt interface {
@@ -501,10 +504,11 @@ type PendingNativeCompaction interface {
 }
 
 type RuntimeUsage struct {
-	ActiveActors int
-	Processes    int
-	Sessions     []SessionUsage
-	Known        bool
+	ActiveActors        int
+	Processes           int
+	SteeringSettlements int
+	Sessions            []SessionUsage
+	Known               bool
 }
 
 // Event IDs are stable within a provider turn. Incoming calls have a separate

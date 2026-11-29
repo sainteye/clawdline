@@ -53,7 +53,6 @@ internal/app/orchestrator/leases.go	Broker.Acquire	139	35
 internal/app/orchestrator/lifecycle.go	Broker.land	137	52
 internal/app/projectassistant/routines.go	Engine.TickRoutines	113	30
 internal/app/projectassistant/runtime.go	Engine.finishOnceLocked	141	53
-internal/app/projectassistant/runtime.go	Engine.work	119	31
 internal/app/projectassistant/session_handoff.go	sessionContinuationBefore	116	42
 internal/app/proposals.go	Participation.Propose	171	55
 internal/app/schedules.go	ScheduleBook.build	107	38

@@ -138,6 +138,9 @@ func (r *Engine) stopPendingLocked(ctx context.Context, a *runtimeActor) error {
 	if a.cancel != nil {
 		a.cancel()
 	}
+	if err := r.retrySteeringLocked(ctx, a); err != nil {
+		return err
+	}
 	if err := QuiesceHistoryFor(ctx, r.o.Repository, r.o.Clock, r.o.ID, a.key, r.unknownField()); err != nil {
 		return err
 	}
@@ -385,6 +388,10 @@ func (r *Engine) shutdown(ctx context.Context, project *pa.ProjectSelection) err
 	r.mu.Lock()
 	if project == nil {
 		r.closed = true
+		if r.steeringRetry != nil {
+			r.steeringRetry.Stop()
+			r.steeringRetry = nil
+		}
 	} else {
 		r.disabled[*project] = true
 	}
@@ -419,7 +426,7 @@ func (r *Engine) shutdown(ctx context.Context, project *pa.ProjectSelection) err
 		changed := r.changed
 		r.mu.Unlock()
 		if !remaining {
-			return nil
+			return r.settleParkedSteeringForShutdown(ctx, project)
 		}
 		if unresolved {
 			return runtimeFailure(pa.ExecutionEffectUnknown, "owned_cleanup")
@@ -430,6 +437,38 @@ func (r *Engine) shutdown(ctx context.Context, project *pa.ProjectSelection) err
 			return errors.Join(runtimeFailure(pa.ExecutionEffectUnknown, "shutdown_pending"), ctx.Err())
 		}
 	}
+}
+
+// A released actor can still have a confirmed native answer awaiting storage.
+// Once the runtime is sealed, flush those answers before quiescing their queues.
+func (r *Engine) settleParkedSteeringForShutdown(ctx context.Context, project *pa.ProjectSelection) error {
+	r.mu.Lock()
+	var parked []*steeringSettlement
+	for _, pending := range r.steeringSettlements {
+		if pending == nil {
+			continue
+		}
+		if project != nil {
+			if pending.project.MachineID == project.MachineID && pending.project.ProjectID == project.ProjectID {
+				r.mu.Unlock()
+				return runtimeFailure(pa.OutcomeUnknown, "steering_settlement")
+			}
+			continue
+		}
+		parked = append(parked, pending)
+	}
+	r.mu.Unlock()
+	var err error
+	for _, pending := range parked {
+		a := &runtimeActor{key: pending.command.Key, steeringSettlement: pending}
+		a.mu.Lock()
+		err = errors.Join(err, r.stopPendingLocked(ctx, a))
+		a.mu.Unlock()
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return err
 }
 
 func (r *Engine) retryCleanup(a *runtimeActor) { r.retryCleanupWith(a, false) }

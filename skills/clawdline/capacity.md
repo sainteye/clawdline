@@ -262,6 +262,9 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `bots.skill_asset_files` | 256 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.stderr_bytes` | 65536 | `bytes` | `coalesce` | `diagnostics, sender` | — |
 | `bots.steer_answer_ms` | 15000 | `milliseconds` | `refuse` | `diagnostics, sender` | — |
+| `bots.steer_settlement_ms` | 5000 | `milliseconds` | `refuse` | `diagnostics` | — |
+| `bots.steer_settlement_retries` | 4 | `rows` | `refuse` | `diagnostics` | — |
+| `bots.steer_settlements` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.survey_ms` | 50 | `milliseconds` | `refuse` | `diagnostics, sender` | — |
 | `bots.tool_probe_bytes` | 4096 | `bytes` | `refuse` | `diagnostics` | — |
 | `bots.tool_probe_ms` | 10000 | `milliseconds` | `refuse` | `diagnostics, sender` | — |

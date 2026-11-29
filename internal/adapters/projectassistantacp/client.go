@@ -819,7 +819,7 @@ func (c *Client) resolve(f frame) {
 				x.err = &app.ProviderFailure{Reason: app.ProviderRateLimited, RPCCode: f.Error.Code, Cause: refusal(pa.Unsupported, "rpc_-32003")}
 			}
 			if p.steering && c.adapterVersion == CodexAdapterVersion && codexSteerImageRefusal(f.Error) {
-				x.err = errSteerNext
+				x.err = errSteerImagesUnsupported
 			}
 		}
 		p.ch <- x
@@ -1212,14 +1212,18 @@ func (c *Client) Steer(ctx context.Context, q app.PromptRequest) (app.SteerOutco
 	switch {
 	case errors.Is(err, errSteerNext):
 		return app.SteerNext, nil
+	case errors.Is(err, errSteerDeferred):
+		return app.SteerDeferred, nil
+	case errors.Is(err, errSteerPermissionPending):
+		return app.SteerPermissionPending, nil
 	case errors.Is(err, errWriteNotStarted):
 		return "", app.SteerRefused(err)
 	case err != nil:
 		return "", err
 	}
 	b, err := p.waitResult(ctx)
-	if errors.Is(err, errSteerNext) {
-		return app.SteerNext, nil
+	if errors.Is(err, errSteerImagesUnsupported) {
+		return app.SteerImagesUnsupported, nil
 	}
 	if err != nil {
 		var rpc *app.ProviderFailure
@@ -1234,11 +1238,9 @@ func (c *Client) Steer(ctx context.Context, q app.PromptRequest) (app.SteerOutco
 	if json.Unmarshal(b, &answer) != nil {
 		return "", refusal(pa.OutcomeUnknown, "steering_answer")
 	}
-	switch app.SteerOutcome(answer.Outcome) {
-	case app.SteerJoined:
-		return app.SteerJoined, nil
-	case app.SteerNext, "later":
-		return app.SteerNext, nil
+	switch outcome := app.SteerOutcome(answer.Outcome); outcome {
+	case app.SteerJoined, app.SteerNext, app.SteerDeferred:
+		return outcome, nil
 	default:
 		return "", refusal(pa.OutcomeUnknown, "steering_answer")
 	}
@@ -1255,7 +1257,12 @@ func codexSteerImageRefusal(err *rpcError) bool {
 	return err.Message == message || detail == message
 }
 
-var errSteerNext = errors.New("steering needs a later prompt")
+var (
+	errSteerNext              = errors.New("the active prompt ended before steering")
+	errSteerDeferred          = errors.New("the active prompt is sealed against steering")
+	errSteerPermissionPending = errors.New("a permission is pending before steering")
+	errSteerImagesUnsupported = errors.New("the model refused an image before steering")
+)
 
 // Check at the native writer, after waiting for the pipe. A permission the
 // reader has received still counts while its event is waiting for the actor.
@@ -1265,9 +1272,17 @@ func (c *Client) beforeSteer(turnID string) error {
 	if c.failure != nil {
 		return c.failure
 	}
-	if turnID == "" || c.turnID != turnID || c.promptID == "" || c.permissionsSealed ||
-		c.permissionInbox != 0 || len(c.permissions) != 0 {
+	if turnID == "" || c.turnID != turnID || c.promptID == "" {
 		return errSteerNext
+	}
+	if c.permissionsSealed {
+		if c.cancelled {
+			return errSteerDeferred
+		}
+		return errSteerNext
+	}
+	if c.permissionInbox != 0 || len(c.permissions) != 0 {
+		return errSteerPermissionPending
 	}
 	c.segmentClosed = true
 	return nil

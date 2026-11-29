@@ -2,12 +2,55 @@ package projectassistant
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
+
+func TestRestartRecoversPromptRequiredAfterTwoSettlementFailures(t *testing.T) {
+	injected := errors.New("promptRequired settlement unavailable")
+	var attempts atomic.Int32
+	f, _, queued, native := steerFaultFixture(t, SteerNext, func(store *runtimeStore, ctx context.Context, m Mutation) (pa.Receipt, error) {
+		if m.Command.Operation == pa.SendNowOperation && m.Command.IdempotencyKey == "now" && attempts.Add(1) <= 2 {
+			return pa.Receipt{}, injected
+		}
+		return store.Commit(ctx, m)
+	})
+	later, err := f.submit(t, "three", "three")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.sendNow("now", f.fence(), queued); !errors.Is(err, injected) {
+		t.Fatalf("Send now error = %v, want the injected write failure", err)
+	}
+	if err := f.r.CloseForRestart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	options := f.r.o
+	options.Clock = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	restarted, err := NewRuntime(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = restarted.Close(context.Background()) })
+	if err := restarted.Recover(t.Context(), f.key); err != nil {
+		t.Fatal(err)
+	}
+	if turn := f.turn(t, queued); turn.State == pa.TurnUnknown || turn.Steering {
+		t.Fatalf("promptRequired turn stayed blocked after restart: %+v", turn)
+	}
+	if next := receivePrompt(t, f.provider); next.Turn.ID != queued {
+		t.Fatalf("next standalone prompt = %s, want %s", next.Turn.ID, queued)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "second done"}
+	if next := receivePrompt(t, f.provider); next.Turn.ID != later.ResourceID || native.Load() != 1 {
+		t.Fatalf("later standalone prompt = %s, native steer calls = %d", next.Turn.ID, native.Load())
+	}
+}
 
 // A suggested-reply press is the person's own message, so it releases a queue
 // paused by a restart exactly as a typed follow-up does.

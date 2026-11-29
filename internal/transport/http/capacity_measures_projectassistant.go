@@ -389,6 +389,10 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 		capacity.BotsAutoSteer:            pure,
 		capacity.BotsRulesFileBytes:       pure,
 
+		capacity.BotsSteerSettlements:       count(steeringSettlementsUsed, "reserved native steer attempts and answers awaiting storage"),
+		capacity.BotsSteerSettlementTime:    unobserved,
+		capacity.BotsSteerSettlementRetries: unobserved,
+
 		// Group rooms: per-room-turn and per-prompt bounds hold no occupancy.
 		// Bots created by managers is a live count that no surface reads yet.
 		capacity.BotsGroupRounds:            pure,
@@ -425,6 +429,10 @@ func (s *Server) botDispatchRulesMeasure() capacity.Reading {
 		return capacity.Unmeasured("Bot dispatch rules cannot be read")
 	}
 	return capacity.Reading{Known: true, Used: used, Note: "largest saved dispatch permission rule count per Bot"}
+}
+
+func steeringSettlementsUsed(usage app.RuntimeUsage) int {
+	return usage.SteeringSettlements
 }
 
 // boundReading reports a Bot bound's largest use since start and how many

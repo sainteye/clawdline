@@ -283,8 +283,9 @@ function ChatErrorLine({error,errorField,memoryError,checkingUpdates,retry,relea
   if(!code)return null
   const field=error?errorField:memoryError?.field
   const cleanup=error==="pa_capacity_full"&&field==="owned_cleanup"
+  const settlement=error==="pa_capacity_full"&&field==="steering_settlement"
   return <div className="pa-chat-error" role="alert">
-    <span>{field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:providerSetupFailure(field,w)??(cleanup?w.sendCleanupPending:code==="cli_not_installed"?w.setup_cli_not_installed:code==="provider_version_unsupported"?w.setup_version_unsupported:failureSentence({code},{sentence:w.unavailable}))}</span>
+    <span>{field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:providerSetupFailure(field,w)??(cleanup?w.sendCleanupPending:settlement?w.steerSettlementFull:code==="cli_not_installed"?w.setup_cli_not_installed:code==="provider_version_unsupported"?w.setup_version_unsupported:failureSentence({code},{sentence:w.unavailable}))}</span>
     <button type="button" className="pa-pill" onClick={retry} disabled={checkingUpdates} aria-busy={checkingUpdates||undefined}>{memoryError||field==="read_deadline"?w.retry:w.refresh}</button>
     {cleanup&&<button type="button" className="pa-pill" title={w.releaseUnconfirmedRisk} aria-describedby={releaseRiskID} onClick={release} disabled={busy||!enabled} aria-busy={busy||undefined}>{w.releaseUnconfirmed}</button>}
     {cleanup&&<small id={releaseRiskID} className="pa-chat-error-risk">{w.releaseUnconfirmedRisk}</small>}
@@ -311,6 +312,36 @@ function dreamUndo(source:SourceClient,key:W.ProjectAssistantBotKey,mutate:(run:
     await mutate((_,signal)=>source.undoDream!({command:command(key,"memory_save"),dream_id:id},signal))
     await reopen()
   }:undefined
+}
+
+const refusedSteeringByView = new WeakMap<ViewState, Map<string, string>>()
+
+function refusedSteeringTurn(view: ViewState, scope: string) {
+  return refusedSteeringByView.get(view)?.get(scope)
+}
+
+function rememberSteeringRefusal(view: ViewState, scope: string, reply: string | undefined) {
+  if (!reply) return
+  let refused = refusedSteeringByView.get(view)
+  if (!refused) {
+    refused = new Map()
+    refusedSteeringByView.set(view, refused)
+  }
+  refused.set(scope, reply)
+}
+
+async function submitQueuedAction(
+  source: SourceClient, request: NonNullable<SourceClient["sendNow"]>, input: W.ProjectAssistantSendNowRequest,
+  signal: AbortSignal, refusal: {view: ViewState; scope: string; reply: string; valid: () => boolean},
+) {
+  try {
+    return await request.call(source,input,signal)
+  } catch (error) {
+    if (signal.aborted||!refusal.valid()) return null
+    if (input.command.operation!=="send_now"||!steeringRefused(error)) throw error
+    rememberSteeringRefusal(refusal.view,refusal.scope,refusal.reply)
+    return null
+  }
 }
 
 export function Chat({summary,source,current,accountKey,readerID,view,w,language,onBack,onBotChanged,onOpenBot,onOpenWork,onDeleted,onRead,onNewSession,newSessionCount,projectName,projectIcon,machineName,openedAt,showBack=false,backLabel,thread,editProfileRequest,roster,projectNameOf,projectIconOf,voiceShortcut,focusDecision,onDecisionFocused,focusMessage,onMessageFocused,pushed=false}:ChatProps) {
@@ -459,7 +490,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const scroll=useRef<HTMLDivElement>(null),alive=useRef(true),currentData=useRef(data),lastSeq=useRef(0),epoch=useRef("")
   const stopping=useRef(false),callViewFrontier=useRef(0)
   const [stopStatus,setStopStatus]=useState<{turn:string;state:"sending"|"acknowledged"|"unknown"}|null>(null)
-  const [queueAction,setQueueAction]=useState<{id:string;operation:"send_now"|"stop"}|null>(null)
+  const [queueAction,setQueueAction]=useState<{id:string;operation:"send_now"|"stop"}|null>(null),steeringScope=JSON.stringify([draftKey,scope.conversation_id,grant])
   const queueInFlight=useRef(false)
   const [queueEditor,setQueueEditor]=useState<{turnID:string;editID:string;text:string}|null>(null)
   const queueEditorInput=useRef<HTMLTextAreaElement>(null)
@@ -1299,12 +1330,10 @@ ${currentDraft}`:submitted)
     setQueueAction({id,operation})
     setBusy(true)
     try{
-      const result=await mutate((d,s)=>request.call(source,{command:command(key,operation),fence:fence(d),turn_id:turnID},s))
-      if(valid()){setReceipt(result.receipt);await refresh()}
-    }catch(e){
-      fail(e)
-      if(operation==="send_now"&&steeringRefused(e)&&valid())void refresh(true)
-    }
+      const result=await mutate((d,s)=>submitQueuedAction(source,request,{command:command(key,operation),fence:fence(d),turn_id:turnID},s,
+        {view,scope:steeringScope,reply:d.conversation.active_turn_id,valid}))
+      if(result&&valid()){setReceipt(result.receipt);await refresh()}
+    }catch(e){if((e as Error|null)?.name!=="AbortError")fail(e)}
     finally{
       queueInFlight.current=false
       if(valid()){setQueueAction(null);setBusy(false)}
@@ -2012,7 +2041,7 @@ ${currentDraft}`:submitted)
             onClick={()=>hold?setQueueEditor({turnID:queuedTurn.id,editID:hold,text:message.text}):void editQueued("begin",queuedTurn.id,"",message.text)}>
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>
           </button>}
-          {queuedTurn&&(source.canReplyInput?.()||!message.files?.length&&!message.attachments?.length)&&queuedSendNow(source,queuedTurn,activeTurn)&&
+          {queuedTurn&&(source.canReplyInput?.()||!message.files?.length&&!message.attachments?.length)&&queuedSendNow(source,queuedTurn,activeTurn,refusedSteeringTurn(view,steeringScope))&&
             <button type="button" className="pa-queued-action pa-queued-send" aria-label={w.sendNow} title={w.sendNow}
               disabled={!enabled||busy||queueEditBusy||!!hold} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"send_now")}>
               {pending==="send_now"?<span className="pa-send-spinner" aria-hidden="true"/>:"↳"}
