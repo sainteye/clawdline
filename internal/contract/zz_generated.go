@@ -8187,6 +8187,8 @@ const (
 var ProjectMemoryOutcomeValues = []ProjectMemoryOutcome{ProjectMemoryOutcomeCreated, ProjectMemoryOutcomeUpdated, ProjectMemoryOutcomeUnchanged, ProjectMemoryOutcomeForgotten}
 
 // Review one compared memory and, for archive or merge, its replacement.
+// archive_original archives the original alone: it takes only expected, the
+// revision read, and refuses replacement, expected_replacement and body.
 type ProjectMemoryReview struct {
 	Action string `json:"action"`
 

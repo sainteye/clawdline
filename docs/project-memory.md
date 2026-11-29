@@ -232,7 +232,46 @@ the same write access as other Project settings.
 | Route | Answer |
 |---|---|
 | `GET /v1/projects/{place}/memory-search?query=…` | `ProjectMemorySearch` contains the matching entry names. |
-| `POST /v1/projects/{place}/memory/{name}/review` | `ProjectMemoryReview` selects keep, archive, or merge. A stale comparison returns `memory_review_stale` (409). |
+| `POST /v1/projects/{place}/memory/{name}/review` | `ProjectMemoryReview` selects keep, archive, merge, or archive_original. A stale comparison returns `memory_review_stale` (409). |
+
+### Archiving an original without a replacement
+
+`archive_original` archives one Project or reference entry when nothing replaces it. The request
+carries the revision the caller read.
+
+```http
+POST /v1/projects/{place}/memory/{name}/review
+Content-Type: application/json
+
+{"action": "archive_original", "expected": "<revision from GET /v1/projects/{place}/memory/{name}>"}
+```
+
+| Case | Answer |
+|---|---|
+| The live entry still has that revision | 200 `updated`; the entry leaves the list and the launch index |
+| The same request again after it was archived | 200 `unchanged`, while the archived original still has the revision that was read |
+| The entry changed, was archived another way, or the revision differs | 409 `memory_review_stale` |
+| `replacement`, `expected_replacement` or `body` is nonempty, `expected` is empty, the archive marker would exceed the file size limit, or the entry is a user or feedback memory | 400 `memory_entry_invalid` |
+| The name is unknown | 404 `memory_entry_not_found` |
+| The archive already holds its bound | 409 `memory_full` |
+
+Nothing is written to any other entry. The file gains one indented line under its top-level
+`metadata:` line, `clawdline-archived-original: true`; every other header byte, its line endings
+and the body stay as they were. A header without a top-level `metadata:` line gains `metadata:`
+and the marker just before its closing `---`. The plan from `memory-dream` lists the entry as
+`archived_reviewed` with an empty replacement, so it appears in Archive. `memory show` still reads
+it by name, search still finds it, and `POST …/{name}/restore` removes the marker and returns it to
+the live set as retained, or to pending storage when the active set is full. A retry of an
+archive or an active restore rebuilds the index if the file change succeeded before the index
+write failed. If the retained storage metadata would push a large imported file past the
+read limit, restore refuses the change and leaves its archive readable.
+
+The marker is a separate line, not a `clawdline-storage` value, because older daemons refuse an
+unknown storage value and a reviewed archive without a replacement, but ignore unknown indented
+metadata. After a rollback an older daemon reads the original as a live entry, keeps reading
+every other archive as before, and keeps the marker through its own keep, restore and Dreaming
+metadata writes, so the archive is in effect again after an upgrade. Editing the entry with an
+older daemon rewrites the header and drops the marker, which restores it.
 
 ## Launch delivery
 

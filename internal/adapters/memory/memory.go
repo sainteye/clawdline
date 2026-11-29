@@ -123,6 +123,10 @@ type Entry struct {
 	// is set; neither means the entry is not classified.
 	EnforcedBy    string
 	NeedsJudgment string
+
+	// held preserves the storage value under the archive marker for older readers.
+	held   Storage
+	marked bool
 }
 
 // Group is a named set of entries a session reads when its description
@@ -454,7 +458,7 @@ func (s *Store) write(key string, e Entry, replace bool) (Outcome, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	e.Storage, e.Replacement = old.Storage, old.Replacement
+	e.Storage, e.Replacement, e.held, e.marked = old.Storage, old.Replacement, old.held, old.marked
 	if exists {
 		// Compare the persisted representation, including newline and
 		// frontmatter normalization, so the same request is a safe retry.
@@ -918,6 +922,21 @@ func frontmatterValue(v string) string {
 	return v
 }
 
+func memoryHeaderField(line string) (key, value string, indented, ok bool) {
+	indented = strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
+	key, value, ok = strings.Cut(strings.TrimSpace(line), ":")
+	key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+	if indented && key != "type" && key != "group" && key != storageKey && key != replacementKey &&
+		key != enforcedByKey && key != needsJudgmentKey && key != archiveMarkKey {
+		ok = false
+	}
+	return
+}
+
+func foldedHeaderValue(value string) bool {
+	return value == ">" || value == "|" || value == ">-" || value == "|-"
+}
+
 // Parse reads an entry file: this store's own, or one of Claude Code's
 // auto-memory files, whose `type` may also sit at the top level and whose
 // description may be quoted or folded over several lines.
@@ -938,18 +957,11 @@ func Parse(text string) (Entry, error) {
 	fields := map[string]string{}
 	lines := strings.Split(front, "\n")
 	for i := 0; i < len(lines); i++ {
-		line := lines[i]
-		indented := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
-		k, v, found := strings.Cut(strings.TrimSpace(line), ":")
+		k, v, indented, found := memoryHeaderField(lines[i])
 		if !found {
 			continue
 		}
-		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-		if indented && k != "type" && k != "group" && k != storageKey && k != replacementKey &&
-			k != enforcedByKey && k != needsJudgmentKey {
-			continue
-		}
-		if v == ">" || v == "|" || v == ">-" || v == "|-" {
+		if foldedHeaderValue(v) {
 			var parts []string
 			for i+1 < len(lines) && (strings.HasPrefix(lines[i+1], " ") || strings.HasPrefix(lines[i+1], "\t")) {
 				i++
@@ -969,6 +981,15 @@ func Parse(text string) (Entry, error) {
 		EnforcedBy: fields[enforcedByKey], NeedsJudgment: fields[needsJudgmentKey]}
 	if !e.validStorage() {
 		return Entry{}, fmt.Errorf("%w: unknown memory storage metadata", ErrInvalid)
+	}
+	if mark, ok := fields[archiveMarkKey]; ok {
+		if mark != "true" {
+			return Entry{}, fmt.Errorf("%w: unknown memory archive marker", ErrInvalid)
+		}
+		e.held, e.marked = e.Storage, true
+		if !e.Storage.archived() {
+			e.Storage = archivedOriginal
+		}
 	}
 	return e, nil
 }

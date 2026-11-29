@@ -1953,6 +1953,13 @@ test("Project memory review and restore keep their receipt keys and source machi
   assert.equal(reviewed.status, 200)
   assert.deepEqual(client.calls.pop(), ["_machineRequestAs", "review-1", "mac-a", "project-memory-review",
     { project: "p1", entry: "release-local", item }, "action"])
+  const original = { action: "archive_original", expected: "old" }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const archived = await reader.fetch(base + "/review", { ...post(original), headers: { "Idempotency-Key": "archive-original-1" } })
+    assert.equal(archived.status, 200)
+    assert.deepEqual(client.calls.pop(), ["_machineRequestAs", "archive-original-1", "mac-a", "project-memory-review",
+      { project: "p1", entry: "release-local", item: original }, "action"])
+  }
   const restore = await reader.fetch(base + "/restore", { method: "POST", headers: { "Idempotency-Key": "restore-1" } })
   assert.equal(restore.status, 200)
   assert.deepEqual(client.calls.pop(), ["_machineRequestAs", "restore-1", "mac-a", "project-memory-restore",

@@ -12503,6 +12503,7 @@
   "projectMemory.chain": "替代關係重疊",
   "projectMemory.closeDetail": "關閉詳情",
   "projectMemory.confirmArchive": "要歸檔這筆原文並沿用替代記憶嗎？之後仍可還原原文。",
+  "projectMemory.confirmArchiveOriginal": "要歸檔這筆記憶嗎？之後仍可在歸檔區閱讀與還原。",
   "projectMemory.count": "{arg0} / {arg1}",
   "projectMemory.detail": "記憶詳情",
   "projectMemory.discardDraft": "要捨棄尚未儲存的合併內容嗎？",

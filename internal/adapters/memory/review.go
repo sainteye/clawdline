@@ -64,6 +64,9 @@ func (s *Store) Review(key, name string, request ReviewRequest) (Outcome, error)
 	if err != nil {
 		return "", err
 	}
+	if request.Action == ArchiveOriginal {
+		return s.archiveOriginal(dir, key, name, request)
+	}
 	if request.Action != "keep" && request.Action != "archive" && request.Action != "merge" {
 		return "", ErrInvalid
 	}
@@ -134,6 +137,51 @@ func (s *Store) Review(key, name string, request ReviewRequest) (Outcome, error)
 	// Save the replacement first. If archiving fails, both records remain
 	// readable and the next review must compare the new replacement revision.
 	if err := writeStorage(dir, entry, archivedReviewed, target.Name); err != nil {
+		return "", err
+	}
+	return Updated, writeIndex(dir)
+}
+
+// ArchiveOriginal is the review action that archives one Project or
+// reference original without naming or writing a replacement.
+const ArchiveOriginal = "archive_original"
+
+// archiveOriginal archives the original the caller read, by revision, and
+// nothing else. A retry after a lost answer is Unchanged when the archived
+// original still has the revision the caller read; any other difference is
+// ErrReviewStale. Restore removes the marker again.
+func (s *Store) archiveOriginal(dir, key, name string, request ReviewRequest) (Outcome, error) {
+	if request.Expected == "" || request.Replacement != "" || request.ExpectedReplacement != "" || request.Body != "" {
+		return "", ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, err := s.Get(key, name)
+	if err != nil {
+		return "", err
+	}
+	if entry.Type != TypeProject && entry.Type != TypeReference {
+		return "", ErrInvalid
+	}
+	if entry.Storage == archivedOriginal {
+		live := entry
+		live.Storage, live.held, live.marked = entry.held, "", false
+		if EntryRevision(live) == request.Expected {
+			return Unchanged, writeIndex(dir)
+		}
+		return "", ErrReviewStale
+	}
+	if entry.Storage.archived() || EntryRevision(entry) != request.Expected {
+		return "", ErrReviewStale
+	}
+	entries, err := readEntries(dir, false)
+	if err != nil {
+		return "", err
+	}
+	if countStorage(entries).Archived >= ArchiveEntryLimit {
+		return "", fmt.Errorf("%w: the Project archive is full", ErrFull)
+	}
+	if err := markArchived(dir, entry); err != nil {
 		return "", err
 	}
 	return Updated, writeIndex(dir)

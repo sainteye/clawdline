@@ -718,12 +718,12 @@
       "properties": { "matches": { "type": "array", "items": { "type": "string" } } }
     },
     "ProjectMemoryReview": {
-      "description": "Review one compared memory and, for archive or merge, its replacement.",
+      "description": "Review one compared memory and, for archive or merge, its replacement. archive_original archives the original alone: it takes only expected, the revision read, and refuses replacement, expected_replacement and body.",
       "type": "object",
       "additionalProperties": false,
       "required": ["action", "expected"],
       "properties": {
-        "action": { "type": "string", "enum": ["keep", "archive", "merge"] },
+        "action": { "type": "string", "enum": ["keep", "archive", "merge", "archive_original"] },
         "expected": { "type": "string" },
         "replacement": { "type": "string" },
         "expected_replacement": { "type": "string" },

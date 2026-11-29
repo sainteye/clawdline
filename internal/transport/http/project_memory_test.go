@@ -372,3 +372,71 @@ func TestProjectMemoryEntryCarriesTheCheckThatEnforcesIt(t *testing.T) {
 		t.Fatalf("an unclassified entry still answers a classification: %s", out.Body.String())
 	}
 }
+func TestProjectMemoryArchivesAnOriginalAloneAndRestoresIt(t *testing.T) {
+	f := projectCloudStandIn(t)
+	base := "/v1/projects/" + f.place + "/memory"
+	request := func(method, path, body string, token bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "http://127.0.0.1:7757"+path, strings.NewReader(body))
+		if token {
+			req.Header.Set("X-Clawdline-Orchestrator", f.machine)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		out := httptest.NewRecorder()
+		f.handler.ServeHTTP(out, req)
+		return out
+	}
+	payload, _ := json.Marshal(contract.ProjectMemoryEntry{Name: "lone-original", Description: "an invented lesson", Type: "project", Body: "Invented evidence"})
+	if got := request("POST", base, string(payload), true); got.Code != 201 {
+		t.Fatalf("add: %d %s", got.Code, got.Body.String())
+	}
+	source := base + "/lone-original"
+	var read struct{ Revision, Body string }
+	got := request("GET", source, "", true)
+	if err := json.Unmarshal(got.Body.Bytes(), &read); err != nil || got.Code != 200 || read.Revision == "" {
+		t.Fatalf("read: %d %s %v", got.Code, got.Body.String(), err)
+	}
+	archive := func(review contract.ProjectMemoryReview, token bool) *httptest.ResponseRecorder {
+		data, _ := json.Marshal(review)
+		return request("POST", source+"/review", string(data), token)
+	}
+	if got := archive(contract.ProjectMemoryReview{Action: "archive_original", Expected: read.Revision}, false); got.Code < 400 {
+		t.Fatal("archived without a credential")
+	}
+	for _, bad := range []contract.ProjectMemoryReview{
+		{Action: "archive_original", Expected: read.Revision, Replacement: "lone-original"},
+		{Action: "archive_original", Expected: read.Revision, Body: "replacement text"},
+	} {
+		if got := archive(bad, true); got.Code != 400 || !strings.Contains(got.Body.String(), "memory_entry_invalid") {
+			t.Fatalf("%+v: %d %s", bad, got.Code, got.Body.String())
+		}
+	}
+	for _, want := range []string{"updated", "unchanged"} {
+		got := archive(contract.ProjectMemoryReview{Action: "archive_original", Expected: read.Revision}, true)
+		var answer contract.ProjectMemoryWriteAnswer
+		if err := json.Unmarshal(got.Body.Bytes(), &answer); err != nil || got.Code != 200 || string(answer.Outcome) != want {
+			t.Fatalf("archive, want %s: %d %s", want, got.Code, got.Body.String())
+		}
+	}
+	if got := archive(contract.ProjectMemoryReview{Action: "archive_original", Expected: "stale"}, true); got.Code != 409 || !strings.Contains(got.Body.String(), "memory_review_stale") {
+		t.Fatalf("stale: %d %s", got.Code, got.Body.String())
+	}
+	got = request("GET", source, "", true)
+	if got.Code != 200 || !strings.Contains(got.Body.String(), "Invented evidence") {
+		t.Fatalf("archived original unreadable: %d %s", got.Code, got.Body.String())
+	}
+	var dream contract.ProjectMemoryDream
+	got = request("GET", "/v1/projects/"+f.place+"/memory-dream", "", true)
+	if err := json.Unmarshal(got.Body.Bytes(), &dream); err != nil || len(dream.Archived) != 1 ||
+		dream.Archived[0].Name != "lone-original" || dream.Archived[0].Reason != "archived_reviewed" || dream.Archived[0].Replacement != "" {
+		t.Fatalf("dream: %d %s %v", got.Code, got.Body.String(), err)
+	}
+	if got := request("POST", source+"/restore", "", true); got.Code != 200 || !strings.Contains(got.Body.String(), "updated") {
+		t.Fatalf("restore: %d %s", got.Code, got.Body.String())
+	}
+	got = request("GET", base, "", true)
+	if got.Code != 200 || !strings.Contains(got.Body.String(), "lone-original") {
+		t.Fatalf("restored original is not listed: %d %s", got.Code, got.Body.String())
+	}
+}

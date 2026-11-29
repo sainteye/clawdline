@@ -21,6 +21,12 @@ const (
 	dreamFile      = "DREAM.json"
 	storageKey     = "clawdline-storage"
 	replacementKey = "clawdline-replacement"
+	// archiveMarkKey archives an original without naming a replacement. It
+	// is a separate indented metadata line because older readers refuse an
+	// unknown clawdline-storage value but skip unknown indented keys: after
+	// a downgrade the original reads as live again instead of breaking the
+	// store.
+	archiveMarkKey = "clawdline-archived-original"
 )
 
 type Storage string
@@ -32,11 +38,14 @@ const (
 	ArchivedDuplicate  Storage = "archived_duplicate"
 	ArchivedSuperseded Storage = "archived_superseded"
 	archivedReviewed   Storage = "archived_reviewed"
+	// archivedOriginal is only ever in memory: on disk it is the marker
+	// beside the stored value it replaces, never a clawdline-storage value.
+	archivedOriginal Storage = "archived_original"
 )
 
 func (s Storage) active() bool { return s == "" || s == retained }
 func (s Storage) archived() bool {
-	return s == ArchivedDuplicate || s == ArchivedSuperseded || s == archivedReviewed
+	return s == ArchivedDuplicate || s == ArchivedSuperseded || s == archivedReviewed || s == archivedOriginal
 }
 
 func (e Entry) IsPending() bool { return e.Storage == Pending || e.Storage == pendingRetained }
@@ -52,6 +61,9 @@ func (e Entry) validStorage() bool {
 }
 
 func (e Entry) storageFields() string {
+	if e.marked {
+		return Entry{Storage: e.held, Replacement: e.Replacement}.storageFields() + "\n  " + archiveMarkKey + ": true"
+	}
 	if e.Storage == "" {
 		return ""
 	}
@@ -187,7 +199,13 @@ func planDream(entries []Entry, stamp dreamStamp) DreamPlan {
 	targets := make(map[string]bool)
 	for _, e := range entries {
 		if e.Storage.archived() {
-			p.Archived = append(p.Archived, DreamChange{Name: e.Name, Replacement: e.Replacement, Reason: string(e.Storage), Description: e.Description})
+			// An original archived without a replacement is a reviewed
+			// archive to every reader of the plan; its replacement is empty.
+			reason := e.Storage
+			if reason == archivedOriginal {
+				reason = archivedReviewed
+			}
+			p.Archived = append(p.Archived, DreamChange{Name: e.Name, Replacement: e.Replacement, Reason: string(reason), Description: e.Description})
 			continue
 		}
 		byName[e.Name] = e
@@ -265,6 +283,11 @@ func (s *Store) Restore(key, name string) (Outcome, error) {
 		return "", err
 	}
 	if !entry.Storage.archived() {
+		if entry.Storage == retained {
+			// A previous restore may have committed the entry before its
+			// index write failed.
+			return Unchanged, writeIndex(dir)
+		}
 		return Unchanged, nil
 	}
 	entries, err := list(dir)
@@ -422,35 +445,83 @@ func writeStorage(dir string, entry Entry, storage Storage, replacement string) 
 	if current != entry {
 		return fmt.Errorf("%s changed during maintenance", entry.Name)
 	}
-	entry.Storage, entry.Replacement = storage, replacement
-	// Rewrite only the maintenance metadata in the header. Imported or
-	// hand-restored Markdown may contain whitespace or other metadata.
+	entry.Storage, entry.Replacement, entry.held, entry.marked = storage, replacement, "", false
+	return writeMemoryMetadata(path, withoutStorageFields(raw), entry.storageFields())
+}
+
+func withoutStorageFields(raw string) string {
 	lines := strings.SplitAfter(raw, "\n")
 	var output strings.Builder
 	output.WriteString(lines[0])
+	folded, omit := false, false
 	for i, line := range lines[1:] {
 		if strings.TrimRight(line, "\r\n") == "---" {
-			fields := entry.storageFields()
-			if strings.HasSuffix(lines[0], "\r\n") {
-				fields = strings.ReplaceAll(fields, "\n", "\r\n")
-			}
-			if len(fields) != 0 {
-				output.WriteString(fields[1:])
-				if strings.HasSuffix(lines[0], "\r\n") {
-					output.WriteString("\r\n")
-				} else {
-					output.WriteByte('\n')
-				}
-			}
-			for _, rest := range lines[i+1:] {
-				output.WriteString(rest)
-			}
-			return writeAtomic(path, []byte(output.String()))
+			return output.String() + strings.Join(lines[i+1:], "")
 		}
-		key, _, _ := strings.Cut(strings.TrimSpace(line), ":")
-		if strings.TrimSpace(key) != storageKey && strings.TrimSpace(key) != replacementKey {
+		key, value, indented, ok := memoryHeaderField(line)
+		if folded && indented {
+			if !omit {
+				output.WriteString(line)
+			}
+			continue
+		}
+		folded = ok && foldedHeaderValue(value)
+		omit = key == storageKey || key == replacementKey || key == archiveMarkKey
+		if !omit {
 			output.WriteString(line)
 		}
+	}
+	return raw
+}
+
+// markArchived adds the archive-original marker to entry's file and changes
+// nothing else: the body and every other header byte stay as they were. The
+// marker goes under the header's top-level metadata line; a header without
+// one gains `metadata:` just before its terminator, which also ends any
+// folded value above it.
+func markArchived(dir string, entry Entry) error {
+	path := filepath.Join(dir, entry.Name+".md")
+	raw, err := readEntryData(path)
+	if err != nil {
+		return err
+	}
+	current, err := Parse(raw)
+	if err != nil {
+		return err
+	}
+	if current != entry || entry.marked {
+		return fmt.Errorf("%s changed during review", entry.Name)
+	}
+	return writeMemoryMetadata(path, raw, "\n  "+archiveMarkKey+": true")
+}
+
+// Write under the top-level metadata key, before a folded field can consume
+// the new line. A missing key is appended at top level before the header ends.
+func writeMemoryMetadata(path, raw, fields string) error {
+	fields = strings.TrimPrefix(fields, "\n")
+	if fields == "" {
+		return writeAtomic(path, []byte(raw))
+	}
+	lines := strings.SplitAfter(raw, "\n")
+	eol := "\n"
+	if strings.HasSuffix(lines[0], "\r\n") {
+		eol = "\r\n"
+	}
+	fields = strings.ReplaceAll(fields, "\n", eol) + eol
+	for i := 1; i < len(lines); i++ {
+		line := strings.TrimRight(lines[i], "\r\n")
+		if line == "---" {
+			fields = "metadata:" + eol + fields
+		} else if strings.HasPrefix(line, "metadata:") && strings.TrimSpace(line[len("metadata:"):]) == "" {
+			i++
+		} else {
+			continue
+		}
+		if len(raw)+len(fields) > entryFileReadLimit {
+			return fmt.Errorf("%w: the memory metadata would exceed the file size limit", ErrInvalid)
+		}
+		body := strings.Join(lines[:i], "") + fields + strings.Join(lines[i:], "")
+		return writeAtomic(path, []byte(body))
 	}
 	return fmt.Errorf("%w: missing memory header terminator", ErrInvalid)
 }
