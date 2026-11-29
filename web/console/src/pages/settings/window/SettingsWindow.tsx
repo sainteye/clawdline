@@ -2,7 +2,7 @@ import { subscribe } from "../../../bus/bus.ts"
 import { CONFIG_RELOADED } from "../../../bus/channels.ts"
 import type { SettingsPane } from "../navigation.js"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { usePace } from "../../../reads/hooks.js"
+import { identityOf, usePace, useRead } from "../../../reads/hooks.js"
 import type { SettingsSnapshot, VoiceLanguage, VoiceSetup } from "@clawdline/contract"
 import {
   readBrowserSettings,
@@ -105,10 +105,6 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
     setRemoteMachineOnly(answer === MACHINE_ONLY)
     setCloud(answer === MACHINE_ONLY ? null : answer)
   }
-  // Where the voice language landed, asked of the daemon while the voice tab is
-  // open and again after every write — the General tab's language moves it too.
-  const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage | null>(null)
-  const [voiceSetupState, setVoiceSetupState] = useState<VoiceSetup | null>(null)
   const [voiceInstallBusy, setVoiceInstallBusy] = useState(false)
   const [voiceInstallSaid, setVoiceInstallSaid] = useState("")
   const [voiceCommandCopied, setVoiceCommandCopied] = useState(false)
@@ -155,24 +151,17 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
     return subscribe(CONFIG_RELOADED, () => read())
   }, [read])
 
+  // Where the voice language landed, asked of the daemon while the voice tab is
+  // open and again after every write — the General tab's language moves it too.
+  // Both answers stay drawn when the tab is left and while they are read again.
+  const voiceKey = VOICE_ENABLED && tab === voiceTab ? identityOf(snapshot) : null
+  const voiceLanguageRead = useRead<VoiceLanguage | null>(voiceKey, readVoiceLanguage, { keep: true })
+  const voiceLanguage = voiceLanguageRead.data ?? null
+  const voiceSetupRead = useRead<VoiceSetup>(voiceKey, readVoiceSetup, { keep: true })
+  const voiceSetupState = voiceSetupRead.data ?? null
   useEffect(() => {
-    if (!VOICE_ENABLED || tab !== voiceTab) return
-    let live = true
-    void readVoiceLanguage().then((language) => {
-      if (live) setVoiceLanguage(language)
-    })
-    void readVoiceSetup().then(
-      (setup) => {
-        if (live) setVoiceSetupState(setup)
-      },
-      (error: unknown) => {
-        if (live) setVoiceInstallSaid(settingsFailureSentence(error))
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [tab, snapshot, voiceTab])
+    if (voiceSetupRead.status === "failed") setVoiceInstallSaid(settingsFailureSentence(voiceSetupRead.error))
+  }, [voiceSetupRead.status, voiceSetupRead.error])
 
   // Two rhythms. A line that is merely up changes slowly and five seconds is
   // plenty; a pairing that is waiting is a person standing at two screens,
@@ -672,8 +661,7 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
       void (async () => {
         try {
           await installVoiceModel()
-          const setup = await readVoiceSetup()
-          setVoiceSetupState(setup)
+          voiceSetupRead.replace(await readVoiceSetup())
           setVoiceInstallSaid(W.voiceInstalledModel)
         } catch (error) {
           setVoiceInstallSaid(settingsFailureSentence(error))

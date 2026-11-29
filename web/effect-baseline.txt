@@ -89,12 +89,12 @@ web/console/src/pages/settings/DefaultModelsBlock.tsx	1	0	0
 web/console/src/pages/settings/GateSettingsBlock.tsx	1	0	0
 web/console/src/pages/settings/IntegrationSettingsBlock.tsx	1	0	0
 web/console/src/pages/settings/ShellBlocks.tsx	2	0	1
-web/console/src/pages/settings/WorkflowSettingsBlock.tsx	2	0	1
+web/console/src/pages/settings/WorkflowSettingsBlock.tsx	2	0	0
 web/console/src/pages/settings/window/CopilotSettingsCard.tsx	2	0	1
 web/console/src/pages/settings/window/DispatchPolicyPane.tsx	1	0	0
 web/console/src/pages/settings/window/PairingQr.tsx	5	0	0
-web/console/src/pages/settings/window/SettingsWindow.tsx	7	0	5
-web/console/src/pages/settings/window/VoiceSettingsCards.tsx	2	0	1
+web/console/src/pages/settings/window/SettingsWindow.tsx	7	0	4
+web/console/src/pages/settings/window/VoiceSettingsCards.tsx	2	0	0
 web/console/src/pages/terminal/CloudTerminalPage.tsx	15	0	4
 web/console/src/pages/terminal/PasteField.tsx	1	0	0
 web/console/src/pages/terminal/TerminalConnectionsDialog.tsx	2	0	1
