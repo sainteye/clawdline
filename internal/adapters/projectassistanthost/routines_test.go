@@ -226,7 +226,10 @@ func TestRoutineOnceAdmissionRollsBackAndDoesNotReplay(t *testing.T) {
 	}
 	main.reply <- app.PromptResult{}
 	routine := fixtureReceive(t, f.p.sessions)
-	fixtureReceive(t, f.p.sent)
+	prompt := fixtureReceive(t, f.p.sent)
+	if !strings.HasPrefix(prompt.Text, "Clawdline triggered this routine. Skip the opening acknowledgement.\n\n"+request.Instruction) {
+		t.Fatalf("routine could be mistaken for a direct user task: %q", prompt.Text)
+	}
 	if routine.q.Resume || routine.q.Binding.SessionSlot == "" {
 		t.Fatal("once used main session")
 	}

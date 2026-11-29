@@ -220,6 +220,37 @@ func TestDiscoveryCleanupUncertaintyKeepsTheManagedProfileHold(t *testing.T) {
 	}
 }
 
+func TestEveryAgentAcknowledgesDirectUserTasksBeforeWork(t *testing.T) {
+	for _, agent := range []pa.Agent{pa.ClaudeCode, pa.Codex, pa.Grok, pa.Gemini} {
+		t.Run(string(agent), func(t *testing.T) {
+			prompt, _ := openedInstructions(t, agent)
+			_, messages, found := strings.Cut(prompt, "\nMessages: ")
+			if !found {
+				t.Fatal("missing Messages guidance")
+			}
+			messages, _, _ = strings.Cut(messages, "\n")
+			for _, rule := range []string{
+				"When a turn starts with the user's own task instruction",
+				"call send_message before starting or delegating work",
+				"one short sentence restating what you understood and what you'll do next",
+				"ask one clarifying question first",
+				"quick questions you can answer immediately, Bot-to-Bot turns, routines, or work-review turns",
+				"Continue from a decision-card answer within its scope and skip this acknowledgement unless the user also gives a new task.",
+				"For later messages, lead with the result",
+				"Skip progress narration and repeated messages",
+			} {
+				if !strings.Contains(messages, rule) {
+					t.Errorf("Messages guidance is missing %q", rule)
+				}
+			}
+			if strings.Contains(messages, "Don't send just to acknowledge") {
+				t.Error("Messages guidance still discourages the first acknowledgement")
+			}
+			t.Log(messages)
+		})
+	}
+}
+
 func TestOnlyDesignatedLeadReceivesCoordinatorContext(t *testing.T) {
 	q := app.OpenRequest{Bot: pa.Bot{Name: "Synthetic assistant", Agent: pa.Codex}, Directory: t.TempDir()}
 	if strings.Contains(systemPrompt(q), "You are the lead assistant") {

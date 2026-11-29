@@ -138,6 +138,9 @@ func (h *Host) openToolScope(openCtx context.Context, q app.OpenRequest) (*toolS
 func (s *toolScope) watchLifetime() {
 	h, openCtx, q, deadline, bounded, turnID, r := s.h, s.openCtx, s.q, s.deadline, s.bounded, s.turnID, s.r
 	life := &workLifetime{}
+	if s.taskOwner.BotID != "" && pa.DirectUserTurn(s.turn) && turnID == pa.BackgroundBriefTurnID(q.Binding.Fence.ConversationID) {
+		life.backgroundBriefTurnID = turnID
+	}
 	s.life = life
 	life.sealed, life.seal = context.WithCancel(context.Background())
 	life.watching(context.AfterFunc(openCtx, life.invalidate))

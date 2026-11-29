@@ -62,6 +62,9 @@ func TestBackgroundWorkLetsChatContinueAndQuotesItsReport(t *testing.T) {
 	if worker.q.Bot.Key == bot.Key || !strings.Contains(brief.Text, task.Brief) {
 		t.Fatal("worker did not receive the assignment in its own session")
 	}
+	if !strings.HasPrefix(brief.Text, "This background task was assigned by your owning Bot. Skip the opening acknowledgement.") {
+		t.Fatalf("worker could mistake the assignment for a direct user task: %q", brief.Text)
+	}
 	if tools, ok := worker.q.Tools.(app.BackgroundTools); !ok || tools.BackgroundAvailable() {
 		t.Fatal("worker was able to delegate again")
 	}
@@ -126,6 +129,9 @@ func TestBackgroundWorkLetsChatContinueAndQuotesItsReport(t *testing.T) {
 	}
 	if reopened.q.Bot.Key != worker.q.Bot.Key || !strings.Contains(followUp.Text, "Check the second record again.") {
 		t.Fatal("follow-up did not reopen the existing worker thread")
+	}
+	if strings.Contains(followUp.Text, "Skip the opening acknowledgement") {
+		t.Fatalf("worker's direct user follow-up inherited the background brief instructions: %q", followUp.Text)
 	}
 	_, err = service.Stop(ctx, app.StopRequest{
 		Command: pa.Command{Key: worker.q.Bot.Key, Operation: pa.StopOperation, IdempotencyKey: "stop-follow-up"},
