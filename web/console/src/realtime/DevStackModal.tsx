@@ -3,7 +3,8 @@ import { createPortal } from "react-dom"
 import { catalogWord } from "../catalog.js"
 import { nextWord } from "../next-strings.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
-import { COPILOT_DEVSTACK } from "../overlays/index.js"
+import { COPILOT_DEVSTACK } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { Command } from "../session/Command.js"
 import { ProjectDevStack } from "../pages/projects/ProjectDevStack.js"
 import type { ProjectPlace } from "../pages/work/api.js"
@@ -22,18 +23,11 @@ export function DevStackModal() {
   const [place, setPlace] = useState<DevStackPlace | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
 
-  useEffect(() => {
-    const onAsk = (event: Event) => {
-      const detail = (event as CustomEvent<{ place?: DevStackPlace; answer?: (opened: boolean) => void }>).detail
-      if (!detail?.place?.id || !detail.answer) return
-      const answer = detail.answer
-      detail.answer = undefined
-      setPlace(detail.place)
-      answer(true)
-    }
-    document.addEventListener(COPILOT_DEVSTACK, onAsk)
-    return () => document.removeEventListener(COPILOT_DEVSTACK, onAsk)
-  }, [])
+  useChannel(COPILOT_DEVSTACK, (detail: { place?: DevStackPlace } | undefined) => {
+    if (!detail?.place?.id) return undefined
+    setPlace(detail.place)
+    return true
+  })
 
   useEffect(() => {
     if (place) showModalWithoutChoice(dialog.current)

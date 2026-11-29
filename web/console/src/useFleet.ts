@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { ClawdlineClient, FleetStore, RefusalError, TransportError, type FleetState } from "@clawdline/core"
-import { MENU_READ } from "./session/menu-follow.js"
+import { subscribe } from "./bus/bus.ts"
+import { MENU_READ } from "./bus/channels.ts"
 import { fleetTransport } from "./client.js"
 import {
   documentVisibility,
@@ -23,10 +24,9 @@ export function useFleet(client: ClawdlineClient): FleetState & { refresh: () =>
   const store = useMemo(() => new FleetStore(client, fleetTransport()), [client])
   useEffect(() => {
     void store.start()
-    const readMenu = () => { void store.refresh() }
-    document.addEventListener(MENU_READ, readMenu)
+    const offMenu = subscribe(MENU_READ, () => { void store.refresh() })
     return () => {
-      document.removeEventListener(MENU_READ, readMenu)
+      offMenu()
       store.stop()
     }
   }, [store])

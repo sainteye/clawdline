@@ -1,8 +1,7 @@
+import { publish } from "../../bus/bus.ts"
+import { TERMINAL_ROUTE } from "../../bus/channels.ts"
 import { requestPage } from "../../overlays/index.js"
 import { sessionsPageHash } from "../../page-route.js"
-
-/** Tells the Session page that its terminal address changed. */
-export const TERMINAL_ROUTE = "clawdline:terminal-route"
 
 /** The history entry a phone pushed for a terminal it opened, which closing it steps back over. */
 const STEPPED = "clawdlineTerminalStep"
@@ -17,7 +16,7 @@ function show(address: string, push: boolean): void {
     location.hash = address
   }
   requestPage({ page: "sessions", hash: false })
-  document.dispatchEvent(new CustomEvent(TERMINAL_ROUTE))
+  publish(TERMINAL_ROUTE)
 }
 
 /**
@@ -60,7 +59,7 @@ export function openNewTerminal(project: string): void {
   const stepped = phone() && !history.state?.[STEPPED]
   show(sessionsPageHash(true), stepped)
   creating = project
-  document.dispatchEvent(new CustomEvent(TERMINAL_ROUTE))
+  publish(TERMINAL_ROUTE)
 }
 
 /** The project a new terminal is being opened in, or "". */

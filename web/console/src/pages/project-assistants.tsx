@@ -1,3 +1,5 @@
+import { subscribe } from "../bus/bus.ts"
+import { OPEN_BOT } from "../bus/channels.ts"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react"
 import type * as W from "@clawdline/contract"
 import type { ConnectionLightState } from "../connection-state.js"
@@ -19,7 +21,7 @@ import { words } from "../project-assistants/words.js"
 import { errorCode, botFromFragment } from "../project-assistants/client.js"
 import {createCompletionTracker,startBotCompletionSound} from "../project-assistants/completion-sound.js"
 import { followLiveRoster } from "../project-assistants/live-roster.js"
-import { OPEN_BOT, openableBot, publishBotDirectory, type BotDirectoryState, type OpenBotRequest } from "../project-assistants/open-bot.js"
+import { openableBot, publishBotDirectory, type BotDirectoryState, type OpenBotRequest } from "../project-assistants/open-bot.js"
 
 const BADGE_REFRESH_MS = 15_000
 
@@ -252,15 +254,13 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
   const openRef = useRef(open)
   openRef.current = open
   useEffect(() => {
-    const follow = (event: Event) => {
-      const {key,opener:element} = (event as CustomEvent<OpenBotRequest>).detail
+    const follow = ({key,opener:element}: OpenBotRequest) => {
       if (openedRef.current) return
       // A Bot deleted, hidden or unreadable since the press was offered never opens another one.
       if (!openableBot(readableRef.current,key)) { toast(words(language).botUnavailable); return }
       openRef.current(element,key)
     }
-    window.addEventListener(OPEN_BOT,follow)
-    return () => window.removeEventListener(OPEN_BOT,follow)
+    return subscribe(OPEN_BOT,follow)
   },[language])
   // A notice may arrive before source metadata, or focus an already open app.
   const noticeOpened=useRef("")

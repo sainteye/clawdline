@@ -4,7 +4,7 @@ import { nextWord as W } from '../next-strings.js'
 import { CopilotSettingsCard } from './settings/window/CopilotSettingsCard.js'
 import {VoiceUsage} from './voice-assistant-usage.js'
 import { VoiceToolsCatalog } from './voice-assistant-tools.js'
-import { COPILOT_OPEN } from '../overlays/events.js'
+import { COPILOT_OPEN } from '../bus/channels.ts'
 import './voice-assistant.css'
 
 export type VoiceAssistantTab = 'settings' | 'tools' | 'usage'
@@ -45,7 +45,8 @@ function VoiceAssistant({ shown }: { shown: boolean }) {
         <button
           type="button"
           className="voice-work-call-btn"
-          onClick={() => document.dispatchEvent(new CustomEvent(COPILOT_OPEN))}
+          // No responder answers an ask without a Session (`bus/channels.ts`); kept as it was, see the bus guard's baseline.
+          onClick={() => document.dispatchEvent(new CustomEvent(COPILOT_OPEN.name))}
         >
           {W('voiceWorkCall')}
         </button>

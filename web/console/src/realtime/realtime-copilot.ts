@@ -4,7 +4,8 @@ import { CopilotSessionBoards } from './copilot-session-boards.js'
 import type { SessionBoardTarget } from '../session/SessionBoards.js'
 import { UNOPENED_MACHINE_HEADER, UNOPENED_READ_HEADER } from '../cloud/unopened-read.js'
 import { questionRequest, type CallQuestionID, type QuestionTarget } from './copilot-questions.js'
-import { SESSION_ADDRESS } from '../overlays/events.js'
+import { query, subscribe } from '../bus/bus.ts'
+import { COPILOT_SESSION_BOARDS, SESSION_ADDRESS } from '../bus/channels.ts'
 import { destinationFromFragment } from '../cloud/all-machine-sessions.js'
 import {SpokenSessions,SessionReportQueue,SESSION_REPORT_BATCH,sessionReportGuidance,sessionNamePosition,spokenName,continueReport,nextReport,remainingReport,type SessionReportPage,type SessionReference} from './copilot-reports.js'
 import {batchKey,batchProposal as makeBatchProposal,batchSpoken,continuationConsent,BATCH_GUIDANCE,type BatchProposal} from '../voice-work/continuation.js'
@@ -378,6 +379,7 @@ export class RealtimeCopilotClient {
   private focus: string | undefined
   /** Follows the Session the person opens on screen while a call is on (`followScreen`). */
   private onScreenChange = () => { void this.followScreen() }
+  private offAddress?: () => void
   private releaseAudioForeground?: () => void
   private onAudioForeground = () => {
     if (document.visibilityState === 'visible') this.meter.wake()
@@ -436,9 +438,8 @@ export class RealtimeCopilotClient {
   private boardVoiceTurn = 0
 
   private boardTargets():readonly SessionBoardTarget[] {
-    const detail:{targets?:readonly SessionBoardTarget[]}={}
-    document.dispatchEvent(new CustomEvent('clawdline:copilot-session-boards',{detail}))
-    return detail.targets??[]
+    const asked = query(COPILOT_SESSION_BOARDS)
+    return asked.status === 'answered' ? asked.value : []
   }
   private async boardTool(name: string, args: Record<string, unknown>) {
     const attempt = this.attempt
@@ -929,7 +930,8 @@ export class RealtimeCopilotClient {
     // told apart from one placed by a page loaded before the tool existed.
     if (!this.scope) {
       window.addEventListener('hashchange', this.onScreenChange)
-      window.addEventListener(SESSION_ADDRESS, this.onScreenChange)
+      // Once per call, as addEventListener with the same function was.
+      this.offAddress ??= subscribe(SESSION_ADDRESS, this.onScreenChange)
     }
     const callDocument = document
     callDocument.addEventListener('visibilitychange', this.onAudioForeground)
@@ -2209,7 +2211,8 @@ export class RealtimeCopilotClient {
     if(this.call.options.workEnabled && this.journalCall)void parkVoiceCall(this.journalCall).catch(error=>this.addLog('error',String(error)))
     this.speechContexts.clear();this.responseInputs.clear();this.activeConversationInput='';this.retriedUtterances.clear();this.lastRead=undefined;this.resetSessionReports()
     window.removeEventListener('hashchange', this.onScreenChange)
-    window.removeEventListener(SESSION_ADDRESS, this.onScreenChange)
+    this.offAddress?.()
+    this.offAddress = undefined
     this.releaseAudioForeground?.()
     this.releaseAudioForeground = undefined
     this.releaseWork?.();this.releaseWork=undefined;this.workUnsubscribe?.();this.workUnsubscribe=undefined

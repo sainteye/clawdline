@@ -1,3 +1,5 @@
+import { publish } from "../bus/bus.ts"
+import { OPEN_BOT } from "../bus/channels.ts"
 import { useMemo, useSyncExternalStore } from "react"
 import type * as W from "@clawdline/contract"
 import { botIdentity } from "./view-state.js"
@@ -5,10 +7,9 @@ import type { SourceClient } from "./client.js"
 
 /**
  * Another surface (the Sessions list's Bot dispatch frame) asks the Bots host
- * to open one Bot's chat by its stable key. The host owns the window, so the
- * request travels as a document event, like the other overlay requests.
+ * to open one Bot's chat by its stable key (`OPEN_BOT`). The host owns the
+ * window, so the request travels on a channel, like the other overlay requests.
  */
-export const OPEN_BOT = "clawdline:open-bot"
 export type OpenBotRequest = { key: W.ProjectAssistantBotKey; opener?: HTMLElement | null }
 
 /** The Bot a key opens: one that this client currently reads and that is not hidden. Never a name match. */
@@ -39,7 +40,7 @@ export function useBotOpenable(key: W.ProjectAssistantBotKey | undefined): boole
 }
 
 export function requestOpenBot(request: OpenBotRequest): void {
-  window.dispatchEvent(new CustomEvent<OpenBotRequest>(OPEN_BOT, { detail: request }))
+  publish(OPEN_BOT, request)
 }
 
 // The same reading with each Bot's name and avatar, for a surface outside the

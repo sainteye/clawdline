@@ -1,3 +1,5 @@
+import { subscribe } from "../bus/bus.ts"
+import { AGENT_SETUP_CHANGED } from "../bus/channels.ts"
 import { useEffect, useRef, useState } from "react"
 import * as L from "../legacy/bridge.js"
 import { nextWord } from "../next-strings.js"
@@ -1414,7 +1416,7 @@ export function StartSheet() {
     el("start-add-first").addEventListener("click", onAddProject)
     el("start-retry-places").addEventListener("click", onRetryPlaces)
     el("start-agent-setup").addEventListener("click", onAgentSetup)
-    window.addEventListener("clawdline:agent-setup-changed", onAgentChanged)
+    const offAgentChanged = subscribe(AGENT_SETUP_CHANGED, () => onAgentChanged())
     window.addEventListener("focus", onAgentChanged)
     el("start-edit-projects").addEventListener("click", onEditProjects)
     filter.addEventListener("input", onInput)
@@ -1434,7 +1436,7 @@ export function StartSheet() {
       el("start-add-first")?.removeEventListener("click", onAddProject)
       el("start-retry-places")?.removeEventListener("click", onRetryPlaces)
       el("start-agent-setup")?.removeEventListener("click", onAgentSetup)
-      window.removeEventListener("clawdline:agent-setup-changed", onAgentChanged)
+      offAgentChanged()
       window.removeEventListener("focus", onAgentChanged)
       el("start-edit-projects")?.removeEventListener("click", onEditProjects)
       filter.removeEventListener("input", onInput)

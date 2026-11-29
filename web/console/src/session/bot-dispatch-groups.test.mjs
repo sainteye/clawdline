@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs"
 
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export {renderBotDispatchGroups} from "./session/bot-dispatch-groups";export {publishBotDirectory,openableBot,requestOpenBot,OPEN_BOT} from "./project-assistants/open-bot";export {activateCatalog} from "./catalog"',
+    contents: 'export {renderBotDispatchGroups} from "./session/bot-dispatch-groups";export {publishBotDirectory,openableBot,requestOpenBot} from "./project-assistants/open-bot";export {OPEN_BOT} from "./bus/channels";export {activateCatalog} from "./catalog"',
     resolveDir: fileURLToPath(new URL("..", import.meta.url)), loader: "ts",
   },
   bundle: true, platform: "node", format: "cjs", packages: "external", write: false, jsx: "automatic",
@@ -58,7 +58,7 @@ test("a press asks the Bots host for exactly that Bot, and the host resolves by 
   const target = new EventTarget()
   globalThis.window = target
   globalThis.CustomEvent ??= class extends Event { constructor(type, init) { super(type); this.detail = init?.detail } }
-  target.addEventListener(OPEN_BOT, event => seen.push(event.detail.key))
+  target.addEventListener(OPEN_BOT.name, event => seen.push(event.detail.key))
   requestOpenBot({ key: atlas })
   delete globalThis.window
   assert.deepEqual(seen, [atlas])

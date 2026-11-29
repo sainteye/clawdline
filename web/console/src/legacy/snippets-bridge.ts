@@ -8,6 +8,8 @@
 // not copied — it builds its own DOM island on the body at import, through ids
 // React has not drawn yet — so `session/Snippets.tsx` owns the markup around the
 // list and the presses, and takes every answer from here.
+import { publish } from "../bus/bus.ts"
+import { COMPOSE_APPEND, OPEN_SNIPPETS, SNIPPET_PROJECT_KNOWN } from "../bus/channels.ts"
 import {
   byteLength as byteLengthOriginal,
   rememberSnippetProject as rememberSnippetProjectOriginal,
@@ -101,30 +103,22 @@ export interface SnippetMay {
   menu: boolean
 }
 
-/** How the `⋯` menu and the header's mark ask for the sheet (`overlays/events.ts`'s idiom). */
-export const OPEN_SNIPPETS = "clawdline:open-snippets"
-
-/** How the sheet puts text in the composer without owning it (`session/Composer.tsx` listens). */
-export const COMPOSE_APPEND = "clawdline:compose-append"
-
 /**
- * The machine has said which project a session is in.
+ * Say that `snippetProjectFor` has a new answer for the session on screen
+ * (`SNIPPET_PROJECT_KNOWN`).
  *
  * The original redraws the session header from inside the sheet
  * (`renderDetailHead`), because the header's mark is keyed by the *resolved*
  * project and only the read knows it. Here the header listens instead, so the
  * sheet still does not have to know how a header is built.
  */
-export const SNIPPET_PROJECT_KNOWN = "clawdline:snippet-project"
-
-/** Say that `snippetProjectFor` has a new answer for the session on screen. */
 export function announceSnippetProject(): void {
-  document.dispatchEvent(new CustomEvent(SNIPPET_PROJECT_KNOWN))
+  publish(SNIPPET_PROJECT_KNOWN)
 }
 
-/** `#session-snippets` and `#detail-snippets`: open the sheet on the session on screen. */
+/** `#session-snippets` and `#detail-snippets`: open the sheet on the session on screen (`OPEN_SNIPPETS`). */
 export function requestSnippets(): void {
-  document.dispatchEvent(new CustomEvent(OPEN_SNIPPETS))
+  publish(OPEN_SNIPPETS)
 }
 
 /**
@@ -137,7 +131,7 @@ export function requestSnippets(): void {
  */
 export function appendToComposer(text: string): void {
   if (!text) return
-  document.dispatchEvent(new CustomEvent(COMPOSE_APPEND, { detail: { text } }))
+  publish(COMPOSE_APPEND, { text })
 }
 
 export const snippetGroups = snippetGroupsOriginal as (

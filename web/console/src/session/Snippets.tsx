@@ -1,3 +1,6 @@
+import { publish } from "../bus/bus.ts"
+import { OPEN_SNIPPETS, PLAYBOOK_STARTED, SNIPPETS_REQUEST_WAITING } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { useModalBackdrop } from "../modal-backdrop.js"
 import { ActionProgress, ActionSpinner } from "../ui/ActionProgress.js"
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react"
@@ -9,7 +12,6 @@ import { nextWord } from "../next-strings.js"
 import * as L from "../legacy/bridge.js"
 import { userMessageEntries } from "../legacy/user-messages-bridge.js"
 import {
-  OPEN_SNIPPETS,
   announceSnippetProject,
   appendToComposer,
   failureSentence,
@@ -52,7 +54,7 @@ import { WorkIcon } from "../pages/work/WorkIcon.js"
 import { RefusalError } from "@clawdline/core"
 import { createDirectTodoV2 } from "../pages/work/api.js"
 import { playbookSendText, playbookTodoText } from "./playbook-run.js"
-import { SNIPPETS_REQUEST_WAITING, takeSnippetsRequest, type SnippetsOutcome, type SnippetsRequest } from "./snippets-request.js"
+import { takeSnippetsRequest, type SnippetsOutcome, type SnippetsRequest } from "./snippets-request.js"
 import { playbookWord as W } from "../playbook-words.js"
 import { readProjectFile } from "../pages/projects/project-files-api.js"
 import { playbookSourceMatches, playbookSourceText, playbookSourceTitle } from "../playbook-source.js"
@@ -149,26 +151,21 @@ export function Snippets({ row, steward = false, machine }: { row: SessionRow | 
     if (!row || row.id !== openedOn.current) setOpen(false)
   }, [open, row])
 
-  useEffect(() => {
+  const show = (asked: SnippetsRequest | null) => {
     if (!row) return
-    const show = (asked: SnippetsRequest | null) => {
-      openedOn.current = row.id
-      setRequest(asked)
-      setOpen(true)
-    }
-    const ask = () => show(null)
-    const take = () => {
-      const asked = takeSnippetsRequest(row.id)
-      if (asked) show(asked)
-    }
-    take()
-    document.addEventListener(OPEN_SNIPPETS, ask)
-    document.addEventListener(SNIPPETS_REQUEST_WAITING, take)
-    return () => {
-      document.removeEventListener(OPEN_SNIPPETS, ask)
-      document.removeEventListener(SNIPPETS_REQUEST_WAITING, take)
-    }
-  }, [row])
+    openedOn.current = row.id
+    setRequest(asked)
+    setOpen(true)
+  }
+  // Only this Session's request: the sheet of the previous Session may still be
+  // mounted when the copilot leaves one (`snippets-request.ts`).
+  const take = () => {
+    const asked = row ? takeSnippetsRequest(row.id) : null
+    if (asked) show(asked)
+  }
+  useEffect(take, [row])
+  useChannel(OPEN_SNIPPETS, () => show(null))
+  useChannel(SNIPPETS_REQUEST_WAITING, take)
 
   return createPortal(
     <div className="overlay" id="snippets" hidden={!open} {...listBackdrop}>
@@ -310,18 +307,18 @@ function Sheet({ row, steward, machine: machineProp, request = null, onClose }: 
       const created = await createDirectTodoV2(row.id, text)
       const card = pendingSends.add(row.id, playbookSendText(created.todo.id, text), [], Date.now(), false,
         typeof row.sessionId === "string" ? row.sessionId : undefined, created.todo.id)
-      document.dispatchEvent(new CustomEvent("clawdline:playbook-started"))
+      publish(PLAYBOOK_STARTED)
       onSent?.()
       onClose()
       await deliverUntilSeen(card)
-      document.dispatchEvent(new CustomEvent("clawdline:playbook-started"))
+      publish(PLAYBOOK_STARTED)
       return "started"
     } catch (e) {
       // The machine keeps one Playbook running per Session; nothing was written.
       if (e instanceof RefusalError && e.code === "playbook_running") { setPlaybookError(W("alreadyRunning")); return "already_running" }
       // A created row is durable even when the send was refused or its answer
       // was lost. The to-do fold shows it and offers Send without recreating it.
-      document.dispatchEvent(new CustomEvent("clawdline:playbook-started"))
+      publish(PLAYBOOK_STARTED)
       setPlaybookError(W("startUnknown"))
       return "start_unknown"
     } finally { launching.current = false; setStartingPlaybook(false) }

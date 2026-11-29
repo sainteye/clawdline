@@ -1,3 +1,5 @@
+import { OPEN_USER_MESSAGES } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { catalogWord } from "../catalog.js"
 import { focusModalContainer } from "../modal-focus.js"
 import {
@@ -17,7 +19,6 @@ import { usePoll } from "../useFleet.js"
 import * as L from "../legacy/bridge.js"
 import { sharedTranscripts } from "./transcript-share.js"
 import {
-  OPEN_USER_MESSAGES,
   filterUserMessages,
   userMessageEntries,
   userMessagePosition,
@@ -66,15 +67,11 @@ export function UserMessages({ row }: { row: SessionRow | null }) {
     if (!row || row.id !== openedOn.current) setOpen(false)
   }, [open, row])
 
-  useEffect(() => {
-    const ask = () => {
-      if (!row) return
-      openedOn.current = row.id
-      setOpen(true)
-    }
-    document.addEventListener(OPEN_USER_MESSAGES, ask)
-    return () => document.removeEventListener(OPEN_USER_MESSAGES, ask)
-  }, [row])
+  useChannel(OPEN_USER_MESSAGES, () => {
+    if (!row) return
+    openedOn.current = row.id
+    setOpen(true)
+  })
 
   return createPortal(
     <div className="overlay" id="user-messages" hidden={!open} onClick={() => setOpen(false)}>

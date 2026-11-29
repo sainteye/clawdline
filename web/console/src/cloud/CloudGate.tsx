@@ -21,7 +21,10 @@ import { machineManager } from "./machine-manager.js"
 import { createPortal, flushSync } from "react-dom"
 import type { SessionRow, ProjectAssistantWorkLink } from "@clawdline/contract"
 import App from "../App.js"
-import { CLOSE_EXECUTION_CHANGED, COPILOT_FLEET, COPILOT_MACHINES, COPILOT_OPEN, sessionAddressChanged } from "../overlays/events.js"
+import { sessionAddressChanged } from "../overlays/events.js"
+import { publish } from "../bus/bus.ts"
+import { CLOSE_EXECUTION_CHANGED, COPILOT_FLEET, COPILOT_MACHINES, COPILOT_OPEN, READ_EXECUTION_CHANGED } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { NAVIGATION_MARK } from "../brand-mark.js"
 import type { ConnectionLight } from "../connection-state.js"
 import * as L from "../legacy/bridge.js"
@@ -851,7 +854,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       classicStatus: true,
       onClosed: (destination) => liveSessionSource.confirmedClosed?.(destination),
       onExecutionChanged: (machineID, sessionID) => {
-        document.dispatchEvent(new CustomEvent("clawdline:read-execution-changed", { detail: { machineID, sessionID } }))
+        publish(READ_EXECUTION_CHANGED, { machineID, sessionID })
       },
       fleetTarget: () => fleetTargetRef.current,
       fleetPresentation: (target) => fleetPresentations.current.get(destinationKey(target)) ?? null,
@@ -1759,20 +1762,13 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       })
   }, [liveSessionSource])
 
-  useEffect(() => {
-    const recoverRead = (event: Event) => {
-      const detail = (event as CustomEvent<{ machineID: string; sessionID: string }>).detail
-      const target = fleetTargetRef.current
-      if (target && target.machineID === detail.machineID && target.sessionID === detail.sessionID)
-        void recoverExecution(target)
-    }
-    document.addEventListener("clawdline:read-execution-changed", recoverRead)
-    return () => document.removeEventListener("clawdline:read-execution-changed", recoverRead)
-  }, [recoverExecution])
+  useChannel(READ_EXECUTION_CHANGED, (detail) => {
+    const target = fleetTargetRef.current
+    if (target && target.machineID === detail.machineID && target.sessionID === detail.sessionID)
+      void recoverExecution(target)
+  })
 
-  useEffect(() => {
-    const recoverClose = (event: Event) => {
-      const detail = (event as CustomEvent<{ id?: string; kind?: "end" | "archive" }>).detail
+  useChannel(CLOSE_EXECUTION_CHANGED, (detail: { id?: string; kind?: "end" | "archive" } | undefined) => {
       const selected = fleetTargetRef.current
       if (!selected || selected.sessionID !== detail?.id || !client.current) return
       const connected = client.current
@@ -1787,10 +1783,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
         // execution, and only its next explicit press may close it.
         setFleetCloseIntent({ target: next, title: next.sessionID, kind: detail.kind === "archive" ? "archive" : "end", recovered: true })
       }).catch(() => setFleetReadAgain((count) => count + 1))
-    }
-    document.addEventListener(CLOSE_EXECUTION_CHANGED, recoverClose)
-    return () => document.removeEventListener(CLOSE_EXECUTION_CHANGED, recoverClose)
-  }, [liveSessionSource])
+  })
 
   // The fleet scope shows "所有機器" in the header rather than one machine's
   // name. Only the opened three-part target changes the original Session
@@ -1993,14 +1986,10 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
 
   // The voice copilot opening a Session on this page: the reading machine's
   // current execution of it, opened the way a started Session is.
-  useEffect(() => {
-    const onOpen = (event: Event) => {
-      const detail = (event as CustomEvent<{ sessionID: string; machineID?: string; conversationID?: string; answer?: (opened: boolean) => void }>).detail
+  useChannel(COPILOT_OPEN, (detail) => {
       // A Session from every machine's list names its machine; otherwise it is the reading one's.
       const machine = detail?.machineID || reader.current?.machine
-      if (!detail?.sessionID || !detail.answer || !machine) return
-      const answer = detail.answer
-      detail.answer = undefined
+      if (!detail?.sessionID || !machine) return undefined
       const signal = new AbortController().signal
       const findDestination = async () => {
         if (detail.conversationID) {
@@ -2013,17 +2002,14 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
           ? reading.rows.find(row => row.destination.sessionID === detail.sessionID && row.freshness === "current")?.destination
           : undefined
       }
-      void findDestination().then(destination => {
+      return findDestination().then(destination => {
         if (destination) {
           if (detail.conversationID && !fleetScopeRef.current) location.hash = destinationFragment(destination)
           else openStarted(destination)
         }
-        answer(!!destination)
-      }, () => answer(false))
-    }
-    document.addEventListener(COPILOT_OPEN, onOpen)
-    return () => document.removeEventListener(COPILOT_OPEN, onOpen)
-  }, [openStarted])
+        return !!destination
+      }, () => false)
+  })
 
   // The voice copilot asking where it may start a Session: the machines this
   // page offers, with whether each is online and which one it reads.
@@ -2032,28 +2018,14 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     id: machine.id, name: machine.name || machine.label || machine.id,
     online: machine.freshness === "current", current: machine.id === reading,
   }))
-  useEffect(() => {
-    const onAsk = (event: Event) => {
-      const detail = (event as CustomEvent<{ answer?: (machines: unknown[]) => void }>).detail
-      if (!detail?.answer) return
-      const answer = detail.answer
-      detail.answer = undefined
-      answer(copilotMachines.current)
-    }
-    document.addEventListener(COPILOT_MACHINES, onAsk)
-    return () => document.removeEventListener(COPILOT_MACHINES, onAsk)
-  }, [])
+  useChannel(COPILOT_MACHINES, () => copilotMachines.current)
 
   // The voice copilot asking for every machine's Sessions: on 所有機器 the
   // page's own list, each row with its machine and the display facts the same
   // per-machine read carried. Off that view, no answer, and the copilot reads
   // the reading machine's list as before.
-  useEffect(() => {
-    const onAsk = (event: Event) => {
-      const detail = (event as CustomEvent<{ answer?: (rows: unknown) => void }>).detail
-      if (!detail?.answer || !fleetScopeRef.current) return
-      const answer = detail.answer
-      detail.answer = undefined
+  useChannel(COPILOT_FLEET, () => {
+      if (!fleetScopeRef.current) return undefined
       const machines = copilotMachines.current
       const names = new Map(machines.map(m => [m.id, m.name]))
       const now = Date.now()
@@ -2068,11 +2040,8 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       const confirmedEmpty = readings.length === machines.length && readings.every(reading =>
         reading.kind === "ready" && reading.complete && !reading.rows.length &&
         now - reading.observedAt <= STATUS_FRESH_MS)
-      answer(rows.length || confirmedEmpty ? rows : { error: "voice_fleet_directory_unavailable" })
-    }
-    document.addEventListener(COPILOT_FLEET, onAsk)
-    return () => document.removeEventListener(COPILOT_FLEET, onAsk)
-  }, [])
+      return rows.length || confirmedEmpty ? rows : { error: "voice_fleet_directory_unavailable" }
+  })
 
   // The row the header names: the machine the console is reading, under the
   // account's own name for it. While the list is still arriving it is the row

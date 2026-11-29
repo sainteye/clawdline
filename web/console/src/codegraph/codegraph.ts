@@ -1,14 +1,14 @@
+import { publish } from "../bus/bus.ts"
+import { CODEGRAPH_OPEN } from "../bus/channels.ts"
 import type { CodeGraphView, CodeGraphBuildStatus } from "@clawdline/contract"
 import { catalogWord } from "../catalog.js"
 import { client } from "../client.js"
 import { RefusalError, isRefusal } from "@clawdline/core"
 
 export type CodeGraphTarget = { kind: "project" | "session"; id: string; label?: string }
-export const CODEGRAPH_OPEN = "clawdline:codegraph-open"
-export const CODEGRAPH_SETTING = "clawdline:codegraph-setting"
 export const graphWord = (key: string) => catalogWord("codegraphView", key)
 export function openCodeGraph(target: CodeGraphTarget): void {
- window.dispatchEvent(new CustomEvent(CODEGRAPH_OPEN, { detail: target }))
+ publish(CODEGRAPH_OPEN, target)
 }
 export async function readCodeGraph(target: CodeGraphTarget, signal: AbortSignal): Promise<CodeGraphView> {
  const path = `/v1/${target.kind === "project" ? "projects" : "sessions"}/${encodeURIComponent(target.id)}/codegraph`

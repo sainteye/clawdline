@@ -243,7 +243,7 @@ test("voice Board drafts are prefilled and still require the create confirmation
   const command = readFileSync(new URL("../../session/Command.tsx", import.meta.url), "utf8")
   const event = readFileSync(new URL("./new-item.ts", import.meta.url), "utf8")
   assert.match(command, /openNewWorkItem\(\{[\s\S]*projectID: draft\.place_id[\s\S]*project,[\s\S]*description: draft\.description/)
-  assert.match(event, /new CustomEvent<NewWorkItemDraft>/)
+  assert.match(event, /publish\(OPEN_NEW_WORK_ITEM, draft\)/)
   assert.match(source, /initialDraft=\{createDraft\}/)
   assert.match(source, /\[initialDraft\.project, \.\.\.places\]/)
   assert.match(source, pattern`\{${wordCall("語音已填入草稿；按「建立」前不會新增看板項目。")}\}`)

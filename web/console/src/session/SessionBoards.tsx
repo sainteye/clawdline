@@ -1,3 +1,6 @@
+import { publish, subscribe } from "../bus/bus.ts"
+import { SESSION_BOARD_CHANGED, SESSION_BOARD_INDEX_READ } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { ChevronIcon } from "../ui/ChevronIcon.js"
 import { createPortal } from "react-dom"
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
@@ -181,11 +184,8 @@ export function SessionBoardRows({ source, rows, candidates }: {
   return <BoardRows key={source.key} source={source} rows={rows} candidates={candidates} />
 }
 
-const boardChanged = "clawdline:session-board-changed"
-const boardIndexRead = "clawdline:session-board-index-read"
-
 function invalidateSessionBoards(key: string) {
-  window.dispatchEvent(new CustomEvent(boardChanged, { detail: key }))
+  publish(SESSION_BOARD_CHANGED, key)
 }
 
 function unreadFor(source: SessionBoardSource, board: Board) {
@@ -226,7 +226,7 @@ function useBoardList(source: SessionBoardSource, watchMessages = false) {
         setProblem(false)
         const source = current.current
         const unread = result.boards.reduce((count, board) => count + unreadFor(source, board), 0)
-        window.dispatchEvent(new CustomEvent(boardIndexRead, { detail: { key: source.key, unread } }))
+        publish(SESSION_BOARD_INDEX_READ, { key: source.key, unread })
       }
     } catch {
       if (!signal?.aborted) setProblem(true)
@@ -238,20 +238,17 @@ function useBoardList(source: SessionBoardSource, watchMessages = false) {
   useEffect(() => {
     const control = new AbortController()
     const read = () => { if (!document.hidden) void refresh(control.signal) }
-    const changed = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === source.key) read()
-    }
     read()
     const stopStatusRefresh = onStatusRefresh(read)
     window.addEventListener("focus", read)
     document.addEventListener("visibilitychange", read)
-    window.addEventListener(boardChanged, changed)
+    const offChanged = subscribe(SESSION_BOARD_CHANGED, (key) => { if (key === source.key) read() })
     return () => {
       control.abort()
       stopStatusRefresh()
       document.removeEventListener("visibilitychange", read)
       window.removeEventListener("focus", read)
-      window.removeEventListener(boardChanged, changed)
+      offChanged()
     }
   }, [refresh, source.key])
   const watch = watchMessages && boards.some(board => !board.archived_at)
@@ -372,14 +369,9 @@ export function SessionBoardDock({ targets }: { targets: readonly SessionBoardTa
   const [open, setOpen] = useState<string | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const [readings, setReadings] = useState<Record<string, number>>({})
-  useEffect(() => {
-    const read = (event: Event) => {
-      const { key, unread } = (event as CustomEvent<{ key: string; unread: number }>).detail
-      setReadings(current => current[key] === unread ? current : { ...current, [key]: unread })
-    }
-    window.addEventListener(boardIndexRead, read)
-    return () => window.removeEventListener(boardIndexRead, read)
-  }, [])
+  useChannel(SESSION_BOARD_INDEX_READ, ({ key, unread }) => {
+    setReadings(current => current[key] === unread ? current : { ...current, [key]: unread })
+  })
   const unread = targets.reduce((count, item) => count + (readings[item.source.key] ?? 0), 0)
   const label = unread ? `${t("sessionBoards")} · ${t("sessionBoardUnread", { count: unread })}` : t("sessionBoards")
   const close = () => {

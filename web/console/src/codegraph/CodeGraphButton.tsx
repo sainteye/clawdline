@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { readIntegrationSettings } from "../pages/settings/api.js"
-import { CODEGRAPH_SETTING, graphWord, openCodeGraph, type CodeGraphTarget } from "./codegraph.js"
+import { graphWord, openCodeGraph, type CodeGraphTarget } from "./codegraph.js"
+import { subscribe } from "../bus/bus.ts"
+import { CODEGRAPH_SETTING } from "../bus/channels.ts"
 
 export function CodeGraphButton({ target, shown = true }: { target: CodeGraphTarget; shown?: boolean }) {
  const [enabled, setEnabled] = useState(false)
@@ -11,9 +13,9 @@ export function CodeGraphButton({ target, shown = true }: { target: CodeGraphTar
   const read = () => { const mine = ++generation; void readIntegrationSettings(controller.signal).then(answer => {
    if (mine === generation && !controller.signal.aborted) setEnabled(answer.codegraph_enabled === true)
   }, () => { if (mine === generation && !controller.signal.aborted) setEnabled(false) }) }
-  const change = (event: Event) => {generation++;setEnabled((event as CustomEvent<boolean>).detail === true)}
-  read(); window.addEventListener("focus", read); window.addEventListener(CODEGRAPH_SETTING, change)
-  return () => { controller.abort(); window.removeEventListener("focus", read); window.removeEventListener(CODEGRAPH_SETTING, change) }
+  read(); window.addEventListener("focus", read)
+  const offSetting = subscribe(CODEGRAPH_SETTING, (on) => {generation++;setEnabled(on === true)})
+  return () => { controller.abort(); window.removeEventListener("focus", read); offSetting() }
  }, [shown, target.id])
  return enabled ? <button className="chip codegraph-open" type="button" onClick={() => openCodeGraph(target)}>{graphWord("open")}</button> : null
 }

@@ -6,24 +6,18 @@
  * refresh, a focus change, or a reload. The Board says so here after every
  * action the machine accepted, and the fold asks again at once.
  *
- * This file imports nothing, so a test can run it as it is.
+ * This file imports only the bus, so a test can run it as it is.
  */
 
-const WORK_ITEM_CHANGED = "clawdline:work-item-changed"
-
-function pageTarget(): EventTarget | null {
-  return typeof window === "undefined" ? null : window
-}
+import { publish, subscribe } from "../../bus/bus.ts"
+import { WORK_ITEM_CHANGED } from "../../bus/channels.ts"
 
 /** Say that an item changed. Only after the machine accepted the change. */
-export function announceWorkItemChanged(target: EventTarget | null = pageTarget()): void {
-  target?.dispatchEvent(new Event(WORK_ITEM_CHANGED))
+export function announceWorkItemChanged(target?: EventTarget): void {
+  publish(WORK_ITEM_CHANGED, undefined, target)
 }
 
 /** Run `changed` whenever an item changed through this page. Returns the stop. */
-export function onWorkItemChanged(changed: () => void, target: EventTarget | null = pageTarget()): () => void {
-  if (!target) return () => {}
-  const receive = () => changed()
-  target.addEventListener(WORK_ITEM_CHANGED, receive)
-  return () => target.removeEventListener(WORK_ITEM_CHANGED, receive)
+export function onWorkItemChanged(changed: () => void, target?: EventTarget): () => void {
+  return subscribe(WORK_ITEM_CHANGED, () => changed(), target)
 }

@@ -5,7 +5,6 @@ export interface Answers { reason: string; tools: string[]; source: string }
 export interface SurveyState { version: 1; revision: number; status: "new" | "shown" | "skipped" | "submitted"; answers: Answers | null }
 export interface LocalSurvey { respondent: string; state: SurveyState; dismissed: boolean; shownAt?: string; skippedAt?: string; submittedAt?: string; pending?: { key: string; body: Record<string, unknown> } }
 export const LOCAL_KEY = "clawdline.onboarding.v1"
-export const OPEN_SURVEY = "clawdline:open-survey"
 export function validAnswers(a: unknown): a is Answers {
   if (!a || typeof a !== "object") return false
   const x = a as Answers

@@ -1,3 +1,5 @@
+import { publish } from "../bus/bus.ts"
+import { VIDEO_PREVIEW_SLOT } from "../bus/channels.ts"
 import { readPublishedDocument, type DocumentLocator } from "../legacy/documents-bridge.js"
 import { videoPosterScore } from "./video-poster-quality.js"
 import { mountStreamingVideo } from "../legacy/js/net/video-stream-player.js"
@@ -15,7 +17,7 @@ export function takeVideoPreviewSlot(): (() => void) | null {
   return () => {
     if (released) return
     released = true; activeReads--
-    document.dispatchEvent(new Event("clawdline:video-preview-slot"))
+    publish(VIDEO_PREVIEW_SLOT)
   }
 }
 

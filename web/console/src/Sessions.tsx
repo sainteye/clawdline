@@ -38,7 +38,9 @@ import { openNewWorkItem } from "./pages/work/new-item.js"
 import { sessionsPageHash, sessionsTerminalMode, sessionsTerminalRoute, type TerminalRoute } from "./page-route.js"
 import { TerminalList } from "./session/TerminalList.js"
 import { TerminalPane } from "./pages/terminal/TerminalPane.js"
-import { TERMINAL_ROUTE, forgetNewTerminal, newTerminalProject } from "./pages/terminal/navigate.js"
+import { forgetNewTerminal, newTerminalProject } from "./pages/terminal/navigate.js"
+import { subscribe } from "./bus/bus.ts"
+import { TERMINAL_ROUTE } from "./bus/channels.ts"
 import { offlinePlacement, type MachineOffline } from "./session/machine-offline.js"
 import { machineSeenWord } from "./cloud/machine-seen.js"
 
@@ -160,11 +162,11 @@ export function SessionsPage({
     const onPop = () => { forgetNewTerminal(); onRoute() }
     window.addEventListener("hashchange", onRoute)
     window.addEventListener("popstate", onPop)
-    document.addEventListener(TERMINAL_ROUTE, onRoute)
+    const offRoute = subscribe(TERMINAL_ROUTE, onRoute)
     return () => {
       window.removeEventListener("hashchange", onRoute)
       window.removeEventListener("popstate", onPop)
-      document.removeEventListener(TERMINAL_ROUTE, onRoute)
+      offRoute()
     }
   }, [])
   const chooseTerminalMode = (next: boolean) => {

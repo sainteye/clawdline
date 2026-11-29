@@ -1,3 +1,5 @@
+import { BROWSER_TAKEOVER, SNIPPET_PROJECT_KNOWN } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { HeaderOptions, type HeaderOption } from "./HeaderOptions.js"
 import { ToolLibrary } from "../tool-library/ToolLibrary.js"
 import { localized, toolTarget, type ToolDraft } from "../tool-library/model.js"
@@ -25,7 +27,7 @@ import { toast, toastFailure } from "../overlays/toast.js"
 import * as L from "../legacy/bridge.js"
 import { requestDocuments } from "../legacy/documents-bridge.js"
 import { requestUserMessages } from "../legacy/user-messages-bridge.js"
-import { SNIPPET_PROJECT_KNOWN, requestSnippets, snippetProjectFor } from "../legacy/snippets-bridge.js"
+import { requestSnippets, snippetProjectFor } from "../legacy/snippets-bridge.js"
 import { askFocus, askInterrupt } from "../legacy/screen-bridge.js"
 import type { FleetDetailProblem } from "../cloud/all-machine-sessions.js"
 import { Transcript } from "./Transcript.js"
@@ -211,14 +213,10 @@ export function Detail({
   const [browserOpen, setBrowserOpen] = useState(false)
   const activityScope = JSON.stringify([readerMachine ?? null, row?.id ?? null, row?.execution_generation ?? null])
   const [nativeTerminalOpen,setNativeTerminalOpen] = useState(false)
-  useEffect(() => {
-    const open = (event: Event) => {
-      if ((event as CustomEvent<string>).detail !== row?.sessionId) return
-      setNativeTerminalOpen(false); setScreenOpen(false); setBrowserOpen(true)
-    }
-    window.addEventListener("clawdline:browser-takeover", open)
-    return () => window.removeEventListener("clawdline:browser-takeover", open)
-  }, [row?.sessionId])
+  useChannel(BROWSER_TAKEOVER, (conversation) => {
+    if (conversation !== row?.sessionId) return
+    setNativeTerminalOpen(false); setScreenOpen(false); setBrowserOpen(true)
+  })
 
   const actionsTrigger = useRef<HTMLButtonElement>(null)
   const [toolOpen, setToolOpen] = useState(false)
@@ -306,13 +304,9 @@ export function Detail({
   useEffect(() => {
     setResolvedProject("")
   }, [row?.id])
-  useEffect(() => {
-    if (!row) return
-    const look = () => setResolvedProject(snippetProjectFor(row.id)?.key ?? "")
-    look()
-    document.addEventListener(SNIPPET_PROJECT_KNOWN, look)
-    return () => document.removeEventListener(SNIPPET_PROJECT_KNOWN, look)
-  }, [row?.id])
+  const lookProject = () => { if (row) setResolvedProject(snippetProjectFor(row.id)?.key ?? "") }
+  useEffect(lookProject, [row?.id])
+  useChannel(SNIPPET_PROJECT_KNOWN, lookProject)
   const mark = useMemo<Mark | null>(
     () => row?.machine_scope || row?.coordinator ? BRAND_MARK : markForSession(row, resolvedProject),
     [row?.icon, row?.cwd, row?.machine_scope, row?.coordinator, resolvedProject],
