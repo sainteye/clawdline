@@ -19,7 +19,7 @@ web/console/src/cloud/FleetSessionList.tsx	16	0	5
 web/console/src/cloud/FleetUpdateNotice.tsx	1	0	1
 web/console/src/cloud/FleetUpdateRow.tsx	1	1	0
 web/console/src/cloud/JoinPage.tsx	3	0	1
-web/console/src/cloud/LocalMachineSetup.tsx	1	0	1
+web/console/src/cloud/LocalMachineSetup.tsx	1	0	0
 web/console/src/cloud/PairPanel.tsx	14	1	4
 web/console/src/cloud/PairScanner.tsx	1	0	0
 web/console/src/cloud/PeerAccessPage.tsx	1	0	0
@@ -259,9 +259,9 @@ web/console/src/session/working-clock.ts	0	1	0
 web/console/src/setup/SetupGuide.tsx	10	0	6
 web/console/src/support/HelpCenter.tsx	16	0	2
 web/console/src/support/images.tsx	3	0	0
-web/console/src/support/notifications.tsx	1	0	1
+web/console/src/support/notifications.tsx	1	0	0
 web/console/src/tool-library/ToolLibrary.tsx	3	0	1
-web/console/src/tool-library/ToolSuggestionsSetting.tsx	1	0	1
+web/console/src/tool-library/ToolSuggestionsSetting.tsx	1	0	0
 web/console/src/ui-language/ChoiceMenu.tsx	1	0	0
 web/console/src/ui/ProjectPicker.tsx	1	0	0
 web/console/src/ui/dock-motion.ts	1	0	0

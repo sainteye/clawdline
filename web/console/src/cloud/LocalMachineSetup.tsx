@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
-import { useEvery, useRead } from "../reads/hooks.js"
+import { useEffect, useState, type ReactNode } from "react"
+import { useRead } from "../reads/hooks.js"
 import { catalogWord } from "../catalog.js"
 import { nativePairing, nativePairingAvailable, type NativePairingReply } from "./native-pairing.js"
 
 const word = (key: string) => catalogWord("browserPairing", key)
 const readStatus = () => nativePairing({ kind: "status" })
+const readConnection = () => nativePairing({ kind: "connection-status" })
+const CONNECTION_READ_MS = 2000
 const failureCode = (reason: unknown) => String((reason as { code?: string } | null)?.code || "connection_failed")
 
 /** The native owner can connect an unregistered machine before this viewer has a key. */
@@ -18,22 +20,14 @@ export function LocalMachineSetup({ onPair, children }: { onPair?: (machine: { i
   const [said, setError] = useState("")
   const error = said || (read.status === "failed" ? failureCode(read.error) : "")
   const waiting = status?.connection?.phase === "waiting"
-  const poll = useRef<() => void>(() => {})
+  // While a connection waits for approval, its status is read two seconds after
+  // it started waiting and two seconds after each answer; each answer replaces
+  // the status and clears the error, and a failure says why.
+  const connection = useRead(waiting ? "native-pairing-connection-status" : null, readConnection, { delayMs: CONNECTION_READ_MS, everyMs: CONNECTION_READ_MS })
   useEffect(() => {
-    if (!waiting) return
-    let live = true
-    let pending = false
-    const read = () => {
-      if (pending) return
-      pending = true
-      void nativePairing({ kind: "connection-status" }).then(value => {
-        if (live) { setStatus(value); setError("") }
-      }, reason => { if (live) setError(String(reason?.code || "connection_failed")) }).finally(() => { pending = false })
-    }
-    poll.current = read
-    return () => { live = false; poll.current = () => {} }
-  }, [waiting])
-  useEvery(2000, () => poll.current(), waiting)
+    if (connection.error !== undefined) setError(failureCode(connection.error))
+    else if (connection.data !== undefined) { setStatus(connection.data); setError("") }
+  }, [connection.data, connection.error, setStatus])
   if (!available) return children ?? null
   if (!status) return error ? <div role="region" aria-label={word("connect")}>
     <p role="status">{word("connectFailed")} ({error})</p>
