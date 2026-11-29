@@ -3,53 +3,56 @@ import { catalogWord } from "../catalog.js"
 import { mayWriteThroughCurrentTransport } from "../client.js"
 import { captureMachineFetch } from "../cloud/install.js"
 import { Switch } from "../pages/settings/Switch.js"
+import { useRead, type ReadState } from "../reads/hooks.js"
 import "./tool-suggestions-setting.css"
 
 const word = (key: string) => catalogWord("integrationSettings", key)
 const setting = "tool_library_suggestions_enabled"
 
+type MachineFetch = ReturnType<typeof captureMachineFetch>
+
+async function requestSetting(target: MachineFetch, signal: AbortSignal, enabled?: boolean) {
+  const response = await target.fetch("/v1/settings/integrations", { signal, cache: "no-store", ...(enabled === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify({ [setting]: enabled }),
+  }) })
+  const answer = await response.json()
+  if (!target.current() || !response.ok) throw new Error("integration_unavailable")
+  return typeof answer?.[setting] === "boolean" ? answer[setting] as boolean : null
+}
+
+/** What the read says while nothing written has said more: nothing while it is out. */
+function readSentence(read: ReadState<boolean | null>): string {
+  if (read.status === "loading" || read.reading) return ""
+  if (read.status === "failed") return word("readFailed")
+  return read.status === "ready" && read.data === null ? word("unavailable") : ""
+}
+
 /** Both entry points write the same machine setting through a captured transport. */
 export function ToolSuggestionsSetting({ compact = false }: { compact?: boolean } = {}) {
   const id = useId()
   const connection = useRef(captureMachineFetch())
-  const [on, setOn] = useState<boolean | null>(null)
-  const [busy, setBusy] = useState(true)
-  const [said, setSaid] = useState("")
-  const [retry, setRetry] = useState(0)
+  // Read once on mount; retry reads again, and a toggle's answer replaces it.
+  const read = useRead("tool-suggestions-setting", (signal) => requestSetting(connection.current, signal))
+  const on = read.data ?? null
+  const [writing, setWriting] = useState(false)
+  const [wrote, setSaid] = useState("")
+  const said = wrote || readSentence(read)
+  const busy = writing || read.status === "loading" || read.reading
   const operation = useRef<AbortController | null>(null)
+  useEffect(() => () => operation.current?.abort(), [])
   const readOnly = !mayWriteThroughCurrentTransport()
-
-  async function request(signal: AbortSignal, enabled?: boolean) {
-    const target = connection.current
-    const response = await target.fetch("/v1/settings/integrations", { signal, cache: "no-store", ...(enabled === undefined ? {} : {
-      method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({ [setting]: enabled }),
-    }) })
-    const answer = await response.json()
-    if (!target.current() || !response.ok) throw new Error("integration_unavailable")
-    return typeof answer?.[setting] === "boolean" ? answer[setting] as boolean : null
-  }
-  useEffect(() => {
-    const abort = new AbortController()
-    operation.current = abort
-    setOn(null); setBusy(true); setSaid("")
-    void request(abort.signal).then(value => {
-      if (!abort.signal.aborted) { setOn(value); if (value === null) setSaid(word("unavailable")) }
-    }, () => { if (!abort.signal.aborted) setSaid(word("readFailed")) })
-      .finally(() => { if (!abort.signal.aborted) setBusy(false) })
-    return () => operation.current?.abort()
-  }, [retry])
 
   async function toggle() {
     if (on === null || busy || readOnly || !connection.current.current()) return
     const abort = new AbortController()
     operation.current = abort
-    setBusy(true); setSaid("")
+    setWriting(true); setSaid("")
     try {
-      const value = await request(abort.signal, !on)
-      if (!abort.signal.aborted) { setOn(value); setSaid(word(value === null ? "unavailable" : "saved")) }
+      const value = await requestSetting(connection.current, abort.signal, !on)
+      if (!abort.signal.aborted) { read.replace(value); setSaid(word(value === null ? "unavailable" : "saved")) }
     } catch { if (!abort.signal.aborted) setSaid(word("saveFailed")) }
-    finally { if (!abort.signal.aborted) setBusy(false) }
+    finally { if (!abort.signal.aborted) setWriting(false) }
   }
   const explanation = <><p id={id + "-description"}>{word("tool_library_suggestions_enabledDescription")}</p>
     <p>{word("tool_library_suggestions_enabledScope")}</p></>
@@ -62,6 +65,6 @@ export function ToolSuggestionsSetting({ compact = false }: { compact?: boolean 
     </div>
     {compact ? <details><summary>{word("moreAbout")}</summary>{explanation}</details> : explanation}
     {said && <p role="status" aria-live="polite">{said}</p>}
-    {!busy && on === null && <button type="button" onClick={() => setRetry(n => n + 1)}>{word("retry")}</button>}
+    {!busy && on === null && <button type="button" onClick={() => { setSaid(""); void read.refresh() }}>{word("retry")}</button>}
   </section>
 }
