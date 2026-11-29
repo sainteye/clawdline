@@ -1,22 +1,24 @@
-import {useCallback,useEffect,useRef,useState} from 'react'
+import {useEffect,useState} from 'react'
+import {useRead} from '../reads/hooks.js'
 import {onMachineChanged} from '../cloud/machine-switch.js'
 import {nextWord} from '../next-strings.js'
 import {formatUSD} from '../realtime/copilot-cost.js'
 import {readCopilotSettings,type CopilotSettingsSnapshot} from './settings/api.js'
 
+const readUsage=()=>readCopilotSettings().then(answer=>answer.usage)
+
 /** A separate page panel; entering it never starts a voice or model request. */
 export function VoiceUsage({shown}:{shown:boolean}) {
- const [history,setHistory]=useState<CopilotSettingsSnapshot['usage']>()
- const [failure,setFailure]=useState(false)
- const [loading,setLoading]=useState(true)
- const generation=useRef(0)
- const read=useCallback(()=>{
-  const serial=++generation.current
-  setLoading(true);setFailure(false);setHistory(undefined)
-  void readCopilotSettings().then(answer=>{if(serial===generation.current)setHistory(answer.usage)},()=>{if(serial===generation.current)setFailure(true)}).finally(()=>{if(serial===generation.current)setLoading(false)})
- },[])
- useEffect(()=>{if(shown)read();return()=>{generation.current++}},[shown,read])
- useEffect(()=>onMachineChanged(()=>{if(shown)read();else{generation.current++;setHistory(undefined);setLoading(true)}}),[shown,read])
+ // A machine switch is another machine's history: read again, from nothing.
+ const [machine,setMachine]=useState(0)
+ useEffect(()=>onMachineChanged(()=>setMachine(n=>n+1)),[])
+ const usage=useRead<CopilotSettingsSnapshot['usage']>(shown?'voice-usage:'+machine:null,readUsage)
+ // Each read, a refresh too, starts from nothing drawn, as the page always has.
+ const settled=!usage.reading&&(usage.status==='ready'||usage.status==='failed')
+ const history=settled&&usage.status==='ready'?usage.data:undefined
+ const failure=settled&&usage.status==='failed'
+ const loading=!settled
+ const read=usage.refresh
  return (
       <section className="voice-usage-history" aria-busy={loading}>
         <h2>{nextWord("copilotDailyTitle")}</h2>
