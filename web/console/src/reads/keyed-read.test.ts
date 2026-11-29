@@ -213,3 +213,20 @@ test("refresh resolves with the state its read settled to, or with the newer one
   const state = await superseded
   assert.equal(state.key, "b", "a refresh whose read was replaced does not hang")
 })
+
+test("a pace change for the same key while the first read waits keeps that wait", () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"), { delayMs: 250, everyMs: 5000 })
+  h.r.set("a", h.reader("a"), { delayMs: 250, everyMs: 0 })
+  assert.equal(h.timerMs(), 250, "the first read still comes after the delay")
+  h.fire()
+  assert.equal(h.reads.length, 1)
+})
+
+test("refresh after stop resolves at once", async () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"))
+  h.r.stop()
+  const state = await Promise.race([h.r.refresh(), new Promise((done) => setTimeout(() => done("hung"), 50))])
+  assert.notEqual(state, "hung")
+})

@@ -73,6 +73,8 @@ export class KeyedRead<T> {
   private reader: Reader<T> | null = null
   private everyMs = 0
   private delayMs = 0
+  /** The timer that is set is the first read's delay, not the pace. */
+  private delaying = false
   /** Callers of refresh() waiting for the next read to settle. */
   private waiters: ((state: ReadState<T>) => void)[] = []
   private control: AbortController | null = null
@@ -106,7 +108,7 @@ export class KeyedRead<T> {
     this.everyMs = everyMs
     this.delayMs = delayMs
     if (key === this.state.key) {
-      if (paced && this.timer !== null) {
+      if (paced && this.timer !== null && !this.delaying) {
         this.cancelTimer()
         this.schedule()
       }
@@ -121,8 +123,10 @@ export class KeyedRead<T> {
       return
     }
     this.emit({ key, status: "loading", data: keep ? this.state.data : undefined, error: undefined, reading: false })
-    if (this.delayMs > 0) this.later(this.delayMs)
-    else this.start()
+    if (this.delayMs > 0) {
+      this.later(this.delayMs)
+      this.delaying = true
+    } else this.start()
   }
 
   /**
@@ -131,7 +135,7 @@ export class KeyedRead<T> {
    * replaced it (a new key, a replace, a stop), so it never hangs.
    */
   refresh(): Promise<ReadState<T>> {
-    if (this.state.key === null) return Promise.resolve(this.state)
+    if (this.state.key === null || !this.reader) return Promise.resolve(this.state)
     const settled = new Promise<ReadState<T>>((resolve) => this.waiters.push(resolve))
     this.abort()
     this.cancelTimer()
@@ -213,6 +217,7 @@ export class KeyedRead<T> {
   private later(ms: number): void {
     this.timer = this.setTimer(() => {
       this.timer = null
+      this.delaying = false
       if (this.o.visibility?.hidden()) {
         this.parked = true
         return
@@ -224,6 +229,7 @@ export class KeyedRead<T> {
   private cancelTimer(): void {
     if (this.timer !== null) this.clearTimer(this.timer)
     this.timer = null
+    this.delaying = false
   }
 
   private visibilityChanged(): void {

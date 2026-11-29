@@ -335,7 +335,9 @@ export function BotsSettingsModal({ projects, onClose, machines, initialMachine,
   const catalogs = useModelCatalog(source)
   const close = () => { onClose(); (opener.current as HTMLElement | null)?.focus?.() }
   const backdrop = useModalBackdrop(close)
-  useEffect(() => { setError(""); setEditing(null) }, [source, attempt])
+  // A new source or retry discards the edit, as the read-in-effect did; a
+  // key alone would bring an abandoned edit back on A, then B, then A.
+  useEffect(() => { setError(""); setEditing(null); setEdited(null) }, [source, attempt])
   useEffect(() => { panel.current?.querySelector<HTMLElement>(".pa-bs-close")?.focus() }, [])
   const closeRef = useRef(close); closeRef.current = close
   useEffect(() => {

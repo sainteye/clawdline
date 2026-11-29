@@ -58,7 +58,7 @@ web/console/src/model-catalog/useModelCatalog.ts	1	0	0
 web/console/src/onboarding/Survey.tsx	8	0	3
 web/console/src/overlays/Overlays.tsx	2	0	0
 web/console/src/pages/Squad.tsx	13	0	3
-web/console/src/pages/archive.tsx	2	0	0
+web/console/src/pages/archive.tsx	2	0	1
 web/console/src/pages/devices.tsx	5	0	0
 web/console/src/pages/devices/AccountMachines.tsx	6	0	1
 web/console/src/pages/devices/BrowserInvites.tsx	3	0	1
