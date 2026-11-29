@@ -10,7 +10,7 @@ import (
 
 const workContinuationDescription = "Round reports wake review. In awaiting_dispatcher, use message_work."
 
-const mcpMessageWorkDescription = "Guide your work Session: task_id, text (8,192 UTF-8 bytes max), idempotency_key. The worker sees it as guidance, not as the user's authorization. From awaiting_dispatcher it resumes the same Session and worktree. To close, send only task_id, close: true and report_round (1 for a Root you opened; it closes only when its Session is safe to close). Repeating close checks its stop receipt. Reuse the same key on uncertain delivery. Delivered means the worker's input took the text."
+const mcpMessageWorkDescription = "Guide your work Session: task_id, text (8,192 bytes max), idempotency_key. Guidance, not as the user's authorization. From awaiting_dispatcher it resumes the same Session. To close, send only task_id, close: true and report_round (1 for a Root you opened; closes only when safe). Repeating close checks its stop receipt. Reuse the key on uncertain delivery. Delivered means it reached the worker's input."
 
 func mcpMessageWorkTool() any {
 	text := map[string]any{"type": "string", "minLength": 1}

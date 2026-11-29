@@ -5888,7 +5888,7 @@
     "internal/adapters/projectassistantacp/mcp_devserver_publication.go": "f9a4a033dc98823e871f5e6003a3af8ffc46ae9889191a347482795ff74ccb9c",
     "internal/adapters/projectassistantacp/mcp_devservers.go": "f80014cabe3b4e96fe936e7c6a964fca6fb9921a27f7f34b3ccd4526b39826ad",
     "internal/adapters/projectassistantacp/mcp_extensions.go": "8ad8c15815e6781cc2578b4abf4b04e361800bdd1b2415d31d7c301cc5cf6cd4",
-    "internal/adapters/projectassistantacp/mcp_message_work.go": "ab646ca76bb8de4c88d1a27affb54277bbb1f8b5f45cf38581b17eed9d4f8001",
+    "internal/adapters/projectassistantacp/mcp_message_work.go": "edef869ed148da0e4e6db6affb06869a42ad18ea503eeb4db254c93f47c4a76d",
     "internal/adapters/projectassistantacp/mcp_playbooks.go": "d9e9293336b548b336c4357e9e37f746242144d538b05d129f9aa6daf62a7381",
     "internal/adapters/projectassistantacp/mcp_stdio.go": "bdab87c552a4a7a0fc2ea267819a7d368d5b16300960dee802b7dddc761d9c2c",
     "internal/adapters/projectassistantacp/mcp_work_receipt.go": "0e38810726fbd78dee77d200c2d7b8d06c650b6a26d39cce7a8f56ab49edb090",
