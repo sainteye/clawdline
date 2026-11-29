@@ -1999,6 +1999,27 @@ test("desk: closing the session takes it out of the address", () =>
     await tab.until("closed, and the address with it", (s) => s.open === null && s.hash === "")
   }))
 
+// The menu rows ask App through the message bus (`bus/channels.ts`); `publish`
+// is synchronous, so the overlay is open and focused before `click()` returns.
+test("desk: the ⋯ menu opens Session info and the end confirmation with focus inside, within the press", () =>
+  inTab(DESK, async (tab) => {
+    await tab.go("/" + FRAGMENT[ITERM])
+    await tab.until("the session opens", (s) => s.open === ITERM)
+    const press = (row: string, overlay: string) => tab.run(`(() => {
+      document.getElementById("detail-actions-trigger").click()
+      document.getElementById(${JSON.stringify(row)}).click()
+      const overlay = document.getElementById(${JSON.stringify(overlay)})
+      return { shown: !overlay.hidden, focusInside: overlay.contains(document.activeElement), focus: document.activeElement?.id ?? "" }
+    })()`)
+    const info = await press("session-info", "info")
+    assert.deepEqual({ shown: info.shown, focusInside: info.focusInside }, { shown: true, focusInside: true }, `Session info focus: ${info.focus}`)
+    await tab.run(`document.getElementById("info-close").click()`)
+    const end = await press("session-end", "action-confirm")
+    assert.deepEqual({ shown: end.shown, focusInside: end.focusInside }, { shown: true, focusInside: true }, `confirmation focus: ${end.focus}`)
+    await tab.run(`document.getElementById("action-confirm-cancel").click()`)
+    assert.equal(await tab.run(`document.getElementById("action-confirm").hidden`), true)
+  }))
+
 test("phone: a tap puts the session in the address, and the back gesture returns to the list", () =>
   inTab(PHONE, async (tab) => {
     await tab.go("/")
