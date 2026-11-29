@@ -263,7 +263,8 @@ and the marker just before its closing `---`. The plan from `memory-dream` lists
 it by name, search still finds it, and `POST …/{name}/restore` removes the marker and returns it to
 the live set as retained, or to pending storage when the active set is full. A retry of an
 archive or an active restore rebuilds the index if the file change succeeded before the index
-write failed.
+write failed. If the retained storage metadata would push a large imported file past the
+read limit, restore refuses the change and leaves its archive readable.
 
 The marker is a separate line, not a `clawdline-storage` value, because older daemons refuse an
 unknown storage value and a reviewed archive without a replacement, but ignore unknown indented

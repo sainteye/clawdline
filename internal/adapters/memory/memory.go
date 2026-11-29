@@ -922,6 +922,21 @@ func frontmatterValue(v string) string {
 	return v
 }
 
+func memoryHeaderField(line string) (key, value string, indented, ok bool) {
+	indented = strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
+	key, value, ok = strings.Cut(strings.TrimSpace(line), ":")
+	key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+	if indented && key != "type" && key != "group" && key != storageKey && key != replacementKey &&
+		key != enforcedByKey && key != needsJudgmentKey && key != archiveMarkKey {
+		ok = false
+	}
+	return
+}
+
+func foldedHeaderValue(value string) bool {
+	return value == ">" || value == "|" || value == ">-" || value == "|-"
+}
+
 // Parse reads an entry file: this store's own, or one of Claude Code's
 // auto-memory files, whose `type` may also sit at the top level and whose
 // description may be quoted or folded over several lines.
@@ -942,18 +957,11 @@ func Parse(text string) (Entry, error) {
 	fields := map[string]string{}
 	lines := strings.Split(front, "\n")
 	for i := 0; i < len(lines); i++ {
-		line := lines[i]
-		indented := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
-		k, v, found := strings.Cut(strings.TrimSpace(line), ":")
+		k, v, indented, found := memoryHeaderField(lines[i])
 		if !found {
 			continue
 		}
-		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-		if indented && k != "type" && k != "group" && k != storageKey && k != replacementKey &&
-			k != enforcedByKey && k != needsJudgmentKey && k != archiveMarkKey {
-			continue
-		}
-		if v == ">" || v == "|" || v == ">-" || v == "|-" {
+		if foldedHeaderValue(v) {
 			var parts []string
 			for i+1 < len(lines) && (strings.HasPrefix(lines[i+1], " ") || strings.HasPrefix(lines[i+1], "\t")) {
 				i++

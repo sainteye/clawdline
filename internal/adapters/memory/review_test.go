@@ -208,7 +208,7 @@ func TestArchivingAnOriginalAloneKeepsItsBytesAndRestoreReturnsIt(t *testing.T) 
 	if result, err := s.Restore(testKey, "lone-original"); result != Updated || err != nil {
 		t.Fatalf("restore: %s %v", result, err)
 	}
-	restored := strings.Replace(original, "---\r\n\r\nBody", "  "+storageKey+": retained\r\n---\r\n\r\nBody", 1)
+	restored := strings.Replace(original, "metadata:\r\n", "metadata:\r\n  "+storageKey+": retained\r\n", 1)
 	if raw, _ := os.ReadFile(path); string(raw) != restored {
 		t.Fatalf("restored bytes:\n%q\nwant\n%q", raw, restored)
 	}
@@ -401,5 +401,75 @@ func TestArchiveLeavesAnOriginalReadableWhenItsHeaderHasNoRoomForAMarker(t *test
 	}
 	if got, err := s.Get(testKey, original.Name); err != nil || got != visible {
 		t.Fatalf("read after refusal: %v", err)
+	}
+}
+
+func TestRestorePreservesFoldedMemoryMetadata(t *testing.T) {
+	s := New(t.TempDir())
+	raw := "---\nname: folded-classification\ndescription: original\nmetadata:\n  type: reference\n  needs_judgment: >\n    Context is required.\n    clawdline-storage: it is evidence here.\n---\n\nOriginal body.\n"
+	path := writeRaw(t, s, "folded-classification", raw)
+	before, err := s.Get(testKey, "folded-classification")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Review(testKey, before.Name, ReviewRequest{Action: ArchiveOriginal, Expected: EntryRevision(before)}); err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := s.Restore(testKey, before.Name); err != nil || outcome != Updated {
+		t.Fatalf("restore: %s %v", outcome, err)
+	}
+	got, err := s.Get(testKey, before.Name)
+	if err != nil || got.Storage != retained || got.NeedsJudgment != before.NeedsJudgment || got.Body != before.Body {
+		t.Fatalf("restored storage=%q judgment=%q body=%q err=%v", got.Storage, got.NeedsJudgment, got.Body, err)
+	}
+	restored, err := os.ReadFile(path)
+	if err != nil || strings.Replace(string(restored), "  "+storageKey+": retained\n", "", 1) != raw {
+		t.Fatalf("restore changed other bytes: %q %v", restored, err)
+	}
+}
+
+func TestPendingRestoreAtTheFileLimitKeepsTheArchiveReadable(t *testing.T) {
+	s := New(t.TempDir())
+	entry := invented("archive-at-the-file-limit", TypeProject)
+	raw := Format(entry)
+	marker := "  " + archiveMarkKey + ": true\n"
+	extra := "imported-metadata: "
+	padding := strings.Repeat("x", entryFileReadLimit-len(marker)-len(raw)-len(extra)-1)
+	raw = strings.Replace(raw, "\nmetadata:\n", "\n"+extra+padding+"\nmetadata:\n", 1)
+	path := writeRaw(t, s, entry.Name, raw)
+	active := make([]Entry, EntryCountLimit)
+	for i := range active {
+		active[i] = invented(fmt.Sprintf("active-%04d", i), TypeProject)
+	}
+	seed(t, s, active...)
+	if outcome, err := s.Review(testKey, entry.Name, ReviewRequest{Action: ArchiveOriginal, Expected: EntryRevision(entry)}); err != nil || outcome != Updated {
+		t.Fatalf("archive: %s %v", outcome, err)
+	}
+	archived, err := os.ReadFile(path)
+	if err != nil || len(archived) != entryFileReadLimit {
+		t.Fatalf("archive should fit exactly: %d %v", len(archived), err)
+	}
+	if _, err := s.Restore(testKey, entry.Name); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected oversized pending restore refusal, got %v", err)
+	}
+	current, err := os.ReadFile(path)
+	if err != nil || string(current) != string(archived) {
+		t.Fatal("refused restore changed the archived bytes", err)
+	}
+	got, err := s.Get(testKey, entry.Name)
+	if err != nil || got.Storage != archivedOriginal || got.Body != entry.Body {
+		t.Fatalf("archive no longer readable: %q %v", got.Storage, err)
+	}
+	if _, err := s.List(testKey); err != nil {
+		t.Fatalf("memory list became unreadable: %v", err)
+	}
+	if err := os.Remove(filepath.Join(filepath.Dir(path), active[0].Name+".md")); err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := s.Restore(testKey, entry.Name); err != nil || outcome != Updated {
+		t.Fatalf("restore after freeing an active slot: %s %v", outcome, err)
+	}
+	if got, err := s.Get(testKey, entry.Name); err != nil || got.Storage != retained || got.Body != entry.Body {
+		t.Fatalf("restored original no longer readable: %q %v", got.Storage, err)
 	}
 }
