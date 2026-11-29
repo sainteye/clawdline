@@ -149,7 +149,7 @@ export function SurveyCoordinator({ account, eligible = false, productVersion = 
   }, [open, account?.id, state.status])
   const stamp = useRead(open && productVersion === "unknown" ? "build" : null, signal => fetch(new URL("BUILD.json", document.baseURI), { cache: "no-store", signal })
     .then(async response => { if (!response.ok) return undefined; const data = await response.json() as { stamp?: unknown }; return typeof data.stamp === "string" && /^[\w.+-]{1,80}$/.test(data.stamp) ? data.stamp : undefined }), { keep: true })
-  const build = (productVersion === "unknown" ? stamp.data : undefined) ?? productVersion
+  const build = stamp.data ?? productVersion
   function metadata() { return { locale: currentCatalogTag(), entry, product_version: build } }
   const dismiss = () => {
     request.current?.abort(); setBusy(false); hide(); setNotice(null)

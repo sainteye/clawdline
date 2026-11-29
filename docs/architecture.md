@@ -176,7 +176,10 @@ synchronisation, which stay effects. The first migration moved 37 clocks, polls 
 onto the hooks, leaving 1014 effects and 52 `setInterval` calls in 44 files; the second moved 30
 more component polls and clocks and two one-shot reads, leaving 1006 effects and 22 `setInterval`
 calls in 20 files. Those 22 sit in non-React modules (injected-timer models, classes, imperative
-bridges and DOM clocks) or in polls that must run while hidden or stop themselves mid-read.
+bridges and DOM clocks) or in polls that must run while hidden or stop themselves mid-read. The
+third moved 33 one-shot reads onto `useRead`, leaving 975 effects; the one-shot reads still
+written by hand also write state the person edits, chain writes or other side effects, merge
+several answers into one map, or own an object URL.
 `web/console/tools/check-effects.mjs` keeps both counts per file from growing against
 `web/effect-baseline.txt`; a file not listed may have effects but no `setInterval`, and
 `--tighten` only lowers counts and records new files at their effect count.

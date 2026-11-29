@@ -8,8 +8,7 @@ web/console/src/bar/Bar.tsx	Bar	261	71
 web/console/src/cloud/CloudGate.tsx	CloudGate	1200	296
 web/console/src/cloud/CloudGate.tsx	GateCard	103	77
 web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	341	116
-web/console/src/cloud/PairPanel.tsx	PairPanel	337	133
-web/console/src/cloud/PeerAccessPage.tsx	PeerAccessPage	108	28
+web/console/src/cloud/PairPanel.tsx	PairPanel	327	132
 web/console/src/cloud/admin/AdminGate.tsx	AdminGate	105	52
 web/console/src/cloud/admin/health/fixture.ts	fixtureAnswer	65	48
 web/console/src/cloud/project-assistants.ts	assistantRelayRequest	205	133
@@ -40,7 +39,7 @@ web/console/src/machine/MachineDashboard.tsx	MachineDashboard	66	41
 web/console/src/machine/UpdateBanner.tsx	MachineUpdateBanner	96	53
 web/console/src/machine/UpdatePanel.tsx	UpdatePanel	99	44
 web/console/src/machine/update-model.ts	updatePanel	105	49
-web/console/src/onboarding/Survey.tsx	SurveyCoordinator	177	42
+web/console/src/onboarding/Survey.tsx	SurveyCoordinator	171	42
 web/console/src/overlays/action-confirm.ts	ActionConfirm.renderEnd	126	28
 web/console/src/overlays/info.ts	bindInfo	130	31
 web/console/src/pages/Squad.tsx	SquadPageView	745	179
@@ -54,7 +53,7 @@ web/console/src/pages/project-assistants.tsx	useProjectAssistantsHost	167	34
 web/console/src/pages/projects.tsx	ProjectsPageView	326	64
 web/console/src/pages/projects/ProjectFiles.tsx	ProjectFiles	128	24
 web/console/src/pages/projects/ProjectFolderPicker.tsx	ProjectFolderPicker	157	40
-web/console/src/pages/projects/ProjectMemory.tsx	ProjectMemory	141	41
+web/console/src/pages/projects/ProjectMemory.tsx	ProjectMemory	123	39
 web/console/src/pages/projects/ProjectSetup.tsx	ProjectSetup	149	38
 web/console/src/pages/projects/ProjectSync.tsx	ProjectSync	126	29
 web/console/src/pages/projects/ProjectUnify.tsx	ProjectUnify	103	26
@@ -64,7 +63,7 @@ web/console/src/pages/schedules.tsx	Schedules	265	62
 web/console/src/pages/settings/BrowserSettingsBlock.tsx	BrowserSettingsBlock	136	36
 web/console/src/pages/settings/window/SettingsWindow.tsx	SettingsWindow	323	140
 web/console/src/pages/terminal/CloudTerminalPage.tsx	CloudTerminalPage	411	111
-web/console/src/pages/terminal/TerminalView.tsx	TerminalView	399	97
+web/console/src/pages/terminal/TerminalView.tsx	TerminalView	394	97
 web/console/src/pages/work/WorkV2.tsx	WorkCard	150	56
 web/console/src/pages/work/WorkV2.tsx	WorkV2Page	329	74
 web/console/src/project-assistants/BotCreate.tsx	BotCreate	150	47
@@ -75,7 +74,6 @@ web/console/src/project-assistants/Chat.tsx	Chat	2006	565
 web/console/src/project-assistants/ChatRows.tsx	ChatRows	85	48
 web/console/src/project-assistants/GroupRoom.tsx	GroupRoom	282	78
 web/console/src/project-assistants/ImageViewer.tsx	useImageZoom	170	45
-web/console/src/project-assistants/MemoryPanel.tsx	MemoryContent	111	34
 web/console/src/project-assistants/MessageReactions.tsx	MessageReactions	120	40
 web/console/src/project-assistants/OutputViewer.tsx	OutputViewer	126	39
 web/console/src/project-assistants/PaMenu.tsx	PaMenu	110	29
@@ -89,7 +87,7 @@ web/console/src/provider-quota/QuotaBar.tsx	QuotaReading	102	46
 web/console/src/realtime/realtime-copilot.ts	RealtimeCopilotClient.handleRealtimeEvent	193	71
 web/console/src/realtime/realtime-copilot.ts	RealtimeCopilotClient.start	257	56
 web/console/src/session/BrowserComposer.tsx	BrowserComposer	130	37
-web/console/src/session/BrowserPanel.tsx	BrowserPanel	263	102
+web/console/src/session/BrowserPanel.tsx	BrowserPanel	251	101
 web/console/src/session/BrowserViewport.tsx	BrowserViewport	138	34
 web/console/src/session/Composer.tsx	Composer	598	176
 web/console/src/session/Detail.tsx	Detail	182	63
