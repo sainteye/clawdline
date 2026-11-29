@@ -19,7 +19,7 @@
       "sources": [
         {
           "path": "internal/adapters/projects/launch.go",
-          "line": 261
+          "symbol": "noteInstructionPrefix"
         }
       ],
       "original": [
@@ -45,11 +45,11 @@
       "sources": [
         {
           "path": "internal/app/orchestrator/language.go",
-          "line": 55
+          "symbol": "Broker.SessionLanguage"
         },
         {
           "path": "internal/adapters/projects/claude_language.go",
-          "line": 88
+          "symbol": "BoardLanguageInstruction"
         }
       ],
       "original": [
@@ -74,11 +74,11 @@
       "sources": [
         {
           "path": "internal/adapters/projects/launch.go",
-          "line": 224
+          "symbol": "PersonaArgs"
         },
         {
           "path": "internal/adapters/projects/launch.go",
-          "line": 372
+          "symbol": "Admit"
         }
       ],
       "original": [
@@ -135,11 +135,11 @@
       "sources": [
         {
           "path": "internal/app/orchestrator/language.go",
-          "line": 55
+          "symbol": "Broker.SessionLanguage"
         },
         {
           "path": "internal/adapters/projects/claude_language.go",
-          "line": 122
+          "symbol": "ClaudeSetsLanguage"
         }
       ],
       "original": [
@@ -168,11 +168,11 @@
       "sources": [
         {
           "path": "internal/adapters/memory/memory.go",
-          "line": 753
+          "symbol": "RenderIndex"
         },
         {
           "path": "internal/transport/http/project_memory.go",
-          "line": 54
+          "symbol": "Server.memoryLaunchText"
         }
       ],
       "original": [
@@ -204,7 +204,7 @@
       "sources": [
         {
           "path": "internal/adapters/memory/memory.go",
-          "line": 753
+          "symbol": "RenderIndex"
         }
       ],
       "original": [
@@ -229,15 +229,15 @@
       "sources": [
         {
           "path": "web/console/src/session/Start.tsx",
-          "line": 97
+          "symbol": "assistants"
         },
         {
           "path": "internal/app/squad_launch.go",
-          "line": 21
+          "symbol": "preparedSquadLaunch"
         },
         {
           "path": "internal/adapters/squadfiles/launch.go",
-          "line": 130
+          "symbol": "PublishFor"
         }
       ],
       "original": [
@@ -273,15 +273,15 @@
       "sources": [
         {
           "path": "web/console/src/session/Start.tsx",
-          "line": 97
+          "symbol": "assistants"
         },
         {
           "path": "internal/app/squad_launch.go",
-          "line": 21
+          "symbol": "preparedSquadLaunch"
         },
         {
           "path": "internal/adapters/squadfiles/launch.go",
-          "line": 130
+          "symbol": "PublishFor"
         }
       ],
       "original": [
@@ -308,15 +308,15 @@
       "sources": [
         {
           "path": "web/console/src/session/Start.tsx",
-          "line": 97
+          "symbol": "assistants"
         },
         {
           "path": "internal/app/squad_launch.go",
-          "line": 21
+          "symbol": "preparedSquadLaunch"
         },
         {
           "path": "internal/adapters/squadfiles/launch.go",
-          "line": 130
+          "symbol": "PublishFor"
         }
       ],
       "original": [
@@ -341,12 +341,10 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/skillfile/skillfile.go",
-          "line": 15
+          "path": "internal/adapters/skillfile/skillfile.go"
         },
         {
-          "path": "skills/clawdline/SKILL.md",
-          "line": 1
+          "path": "skills/clawdline/SKILL.md"
         }
       ],
       "original": [
@@ -456,12 +454,10 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/skillfile/skillfile.go",
-          "line": 15
+          "path": "internal/adapters/skillfile/skillfile.go"
         },
         {
-          "path": "skills/clawdline/SKILL.md",
-          "line": 1
+          "path": "skills/clawdline/SKILL.md"
         }
       ],
       "original": [
@@ -573,15 +569,14 @@
       "sources": [
         {
           "path": "skills/sections.go",
-          "line": 37
+          "symbol": "sections"
         },
         {
-          "path": "skills/clawdline/guide.md",
-          "line": 1
+          "path": "skills/clawdline/guide.md"
         },
         {
           "path": "skills/skills.go",
-          "line": 25
+          "symbol": "files"
         }
       ],
       "original": [
@@ -880,27 +875,24 @@
       "sources": [
         {
           "path": "internal/app/orchestrator/handoffs.go",
-          "line": 860
+          "symbol": "assignmentFieldLimit"
         },
         {
           "path": "internal/transport/http/work_v2_brief.go",
-          "line": 118
+          "symbol": "workV2AssignmentBriefForItem"
         },
         {
           "path": "internal/transport/http/work_v2.go",
-          "line": 1219
+          "symbol": "Server.workV2PersonAction"
         },
         {
-          "path": "internal/productcopy/board.go",
-          "line": 1
+          "path": "internal/productcopy/board.go"
         },
         {
-          "path": "internal/productcopy/board/en.json",
-          "line": 1
+          "path": "internal/productcopy/board/en.json"
         },
         {
-          "path": "internal/productcopy/board/zh-Hant.json",
-          "line": 1
+          "path": "internal/productcopy/board/zh-Hant.json"
         }
       ],
       "original": [
@@ -1184,7 +1176,7 @@
       "sources": [
         {
           "path": "skills/clawdline/guide.md",
-          "line": 1459
+          "symbol": "8. Talk to another session"
         }
       ],
       "original": [
@@ -1217,7 +1209,7 @@
       "sources": [
         {
           "path": "internal/app/work_v2_todos.go",
-          "line": 257
+          "symbol": "DirectTodoSendText"
         }
       ],
       "original": [
@@ -1245,11 +1237,10 @@
       "sources": [
         {
           "path": "skills/clawdline/guide.md",
-          "line": 1735
+          "symbol": "10. The board"
         },
         {
-          "path": "internal/app/work_v2_todos.go",
-          "line": 1
+          "path": "internal/app/work_v2_todos.go"
         }
       ],
       "original": [
@@ -1282,11 +1273,10 @@
       "sources": [
         {
           "path": "internal/app/orchestrator/notice.go",
-          "line": 183
+          "symbol": "ShowCommand"
         },
         {
-          "path": "skills/clawdline/guide.md",
-          "line": 1
+          "path": "skills/clawdline/guide.md"
         }
       ],
       "original": [
@@ -1318,19 +1308,19 @@
       "sources": [
         {
           "path": "internal/app/orchestrator/brief.go",
-          "line": 70
+          "symbol": "announce"
         },
         {
           "path": "internal/app/orchestrator/child_guide.go",
-          "line": 26
+          "symbol": "ChildGuide"
         },
         {
           "path": "internal/app/orchestrator/policy.go",
-          "line": 116
+          "symbol": "Broker.childPolicy"
         },
         {
           "path": "internal/app/orchestrator/detached_pairing.go",
-          "line": 73
+          "symbol": "pairingAgentTemplate"
         }
       ],
       "original": [
@@ -2017,11 +2007,11 @@
       "sources": [
         {
           "path": "internal/domain/schedulewebhook/investigation.go",
-          "line": 234
+          "symbol": "InvestigationInstructions"
         },
         {
           "path": "internal/app/orchestrator/scheduled.go",
-          "line": 82
+          "symbol": "Broker.DispatchScheduled"
         }
       ],
       "original": [
@@ -2051,15 +2041,15 @@
       "sources": [
         {
           "path": "internal/app/orchestrator/handoffs.go",
-          "line": 315
+          "symbol": "Handoff"
         },
         {
           "path": "internal/app/orchestrator/handoff_pack.go",
-          "line": 54
+          "symbol": "Broker.writeHandoffPack"
         },
         {
           "path": "internal/transport/http/work_v2_brief.go",
-          "line": 189
+          "symbol": "Server.lastAssistantMessage"
         }
       ],
       "original": [
@@ -2090,11 +2080,11 @@
       "sources": [
         {
           "path": "internal/transport/http/coordinator.go",
-          "line": 248
+          "symbol": "machineStartBlock"
         },
         {
           "path": "internal/transport/http/coordinator.go",
-          "line": 271
+          "symbol": "ensureMachineWorkspace"
         }
       ],
       "original": [
@@ -2132,12 +2122,11 @@
       ],
       "sources": [
         {
-          "path": "web/console/src/cloud/instabox-setup.ts",
-          "line": 1
+          "path": "web/console/src/cloud/instabox-setup.ts"
         },
         {
           "path": "web/console/src/cloud/CloudSessionSheets.tsx",
-          "line": 100
+          "symbol": "CloudSessionSheets"
         }
       ],
       "original": [
@@ -2176,11 +2165,11 @@
       "sources": [
         {
           "path": "skills/clawdline/guide.md",
-          "line": 1160
+          "symbol": "6. Landing, and the other three kinds of work"
         },
         {
           "path": "cmd/clawdline/session.go",
-          "line": 79
+          "symbol": "sessionUsage"
         }
       ],
       "original": [
@@ -2284,7 +2273,7 @@
       "sources": [
         {
           "path": "skills/clawdline/guide.md",
-          "line": 1114
+          "symbol": "5a. Waiting on a long command: a callback"
         }
       ],
       "original": [
@@ -2370,11 +2359,10 @@
       "sources": [
         {
           "path": "skills/clawdline/guide.md",
-          "line": 454
+          "symbol": "Set up a Project's Clawdline display"
         },
         {
-          "path": "internal/transport/http/agent_session_close.go",
-          "line": 1
+          "path": "internal/transport/http/agent_session_close.go"
         }
       ],
       "original": [],
@@ -2398,7 +2386,7 @@
       "sources": [
         {
           "path": "internal/domain/snippet/default_playbook.go",
-          "line": 9
+          "symbol": "DefaultZeroReviewBody"
         }
       ],
       "original": [
@@ -2426,23 +2414,23 @@
       "sources": [
         {
           "path": "internal/adapters/projects/launch.go",
-          "line": 92
+          "symbol": "ShellQuoted"
         },
         {
           "path": "internal/adapters/projects/launch.go",
-          "line": 381
+          "symbol": "Admit"
         },
         {
           "path": "internal/app/start.go",
-          "line": 131
+          "symbol": "Starter.Place"
         },
         {
           "path": "internal/app/orchestrator/compact.go",
-          "line": 34
+          "symbol": "AutoCompactEnv"
         },
         {
           "path": "internal/adapters/nextconfig/nextconfig.go",
-          "line": 680
+          "symbol": "Settables"
         }
       ],
       "original": [],
@@ -2468,59 +2456,59 @@
       "sources": [
         {
           "path": "internal/adapters/projects/antigravity_context.go",
-          "line": 111
+          "symbol": "AntigravityContext.TurnReminder"
         },
         {
           "path": "internal/adapters/antigravitylaunch/response.go",
-          "line": 82
+          "symbol": "Store.PreInvocationResponse"
         },
         {
           "path": "internal/adapters/antigravitylaunch/store.go",
-          "line": 693
+          "symbol": "Store.capability"
         },
         {
           "path": "internal/adapters/antigravity/hook_service.go",
-          "line": 250
+          "symbol": "HookService.receive"
         },
         {
           "path": "internal/transport/http/antigravity_managed_hooks.go",
-          "line": 96
+          "symbol": "Server.managedAntigravityResponse"
         },
         {
           "path": "internal/transport/http/antigravity_launch_store.go",
-          "line": 14
+          "symbol": "Server.StartAntigravityLaunchStore"
         },
         {
           "path": "cmd/clawdline/main.go",
-          "line": 350
+          "symbol": "serve"
         },
         {
           "path": "internal/adapters/projects/launch.go",
-          "line": 224
+          "symbol": "PersonaArgs"
         },
         {
           "path": "internal/app/squad_launch.go",
-          "line": 78
+          "symbol": "Starter.startAntigravity"
         },
         {
           "path": "internal/adapters/transcript/antigravity_context.go",
-          "line": 95
+          "symbol": "VerifyAntigravityContextLoaded"
         },
         {
           "path": "internal/adapters/antigravitylaunch/context_proof.go",
-          "line": 64
+          "symbol": "Store.VerifyContextLoaded"
         },
         {
           "path": "internal/transport/http/antigravity_policy.go",
-          "line": 96
+          "symbol": "Server.currentAntigravityPolicy"
         },
         {
           "path": "internal/transport/http/antigravity_project_owner.go",
-          "line": 95
+          "symbol": "Server.publishAntigravityPolicy"
         },
         {
           "path": "internal/transport/http/antigravity_runtime.go",
-          "line": 147
+          "symbol": "Server.StartAntigravity"
         }
       ],
       "original": [
@@ -2597,31 +2585,31 @@
       "sources": [
         {
           "path": "internal/app/owned_context.go",
-          "line": 22
+          "symbol": "OwnedContext"
         },
         {
           "path": "internal/adapters/projects/antigravity_context.go",
-          "line": 88
+          "symbol": "AntigravityContext.Document"
         },
         {
           "path": "internal/adapters/antigravityprocess/client.go",
-          "line": 597
+          "symbol": "Client.SetConfigOptionChecked"
         },
         {
           "path": "internal/adapters/antigravitysession/host.go",
-          "line": 136
+          "symbol": "conversation"
         },
         {
           "path": "internal/adapters/antigravitysession/context.go",
-          "line": 48
+          "symbol": "LaunchContext.validate"
         },
         {
           "path": "internal/transport/http/antigravity_owned.go",
-          "line": 45
+          "symbol": "ownedAntigravityTerminal.Inventory"
         },
         {
           "path": "internal/transport/http/antigravity_history.go",
-          "line": 53
+          "symbol": "Server.pastOwnedAssistant"
         }
       ],
       "original": [
@@ -2684,99 +2672,80 @@
       "sources": [
         {
           "path": "internal/transport/http/integration_settings.go",
-          "line": 12
+          "symbol": "Server.integrationSettingsRoute"
         },
         {
           "path": "internal/app/start.go",
-          "line": 155
+          "symbol": "Starter.Start"
         },
         {
           "path": "internal/app/orchestrator/dispatch.go",
-          "line": 691
+          "symbol": "Broker.checkGeneration"
         },
         {
           "path": "internal/app/orchestrator/handoffs.go",
-          "line": 83
+          "symbol": "Broker.openSession"
         },
         {
           "path": "internal/adapters/projects/launch.go",
-          "line": 369
+          "symbol": "Admit"
         },
         {
-          "path": "skills/workflow.go",
-          "line": 1
+          "path": "skills/workflow.go"
         },
         {
-          "path": "skills/workflow-prefix.md",
-          "line": 1
+          "path": "skills/workflow-prefix.md"
         },
         {
-          "path": "skills/evidence-debugging/SKILL.md",
-          "line": 1
+          "path": "skills/evidence-debugging/SKILL.md"
         },
         {
-          "path": "skills/evidence-review/SKILL.md",
-          "line": 1
+          "path": "skills/evidence-review/SKILL.md"
         },
         {
-          "path": "internal/adapters/workflowlaunch/launch.go",
-          "line": 1
+          "path": "internal/adapters/workflowlaunch/launch.go"
         },
         {
-          "path": "internal/transport/http/workflow_launch.go",
-          "line": 1
+          "path": "internal/transport/http/workflow_launch.go"
         },
         {
-          "path": "internal/adapters/nextconfig/workflow.go",
-          "line": 1
+          "path": "internal/adapters/nextconfig/workflow.go"
         },
         {
-          "path": "internal/domain/workflow/snapshot.go",
-          "line": 1
+          "path": "internal/domain/workflow/snapshot.go"
         },
         {
-          "path": "internal/adapters/store/workflow.go",
-          "line": 1
+          "path": "internal/adapters/store/workflow.go"
         },
         {
-          "path": "skills/workflow_profiles.go",
-          "line": 1
+          "path": "skills/workflow_profiles.go"
         },
         {
-          "path": "skills/poteto-workflow.md",
-          "line": 1
+          "path": "skills/poteto-workflow.md"
         },
         {
-          "path": "skills/LICENSE.pstack",
-          "line": 1
+          "path": "skills/LICENSE.pstack"
         },
         {
-          "path": "internal/app/owned_context.go",
-          "line": 1
+          "path": "internal/app/owned_context.go"
         },
         {
-          "path": "internal/app/orchestrator/owned_child.go",
-          "line": 1
+          "path": "internal/app/orchestrator/owned_child.go"
         },
         {
-          "path": "internal/adapters/projects/antigravity_context.go",
-          "line": 1
+          "path": "internal/adapters/projects/antigravity_context.go"
         },
         {
-          "path": "internal/adapters/antigravitylaunch/store.go",
-          "line": 1
+          "path": "internal/adapters/antigravitylaunch/store.go"
         },
         {
-          "path": "internal/transport/http/antigravity_owned.go",
-          "line": 1
+          "path": "internal/transport/http/antigravity_owned.go"
         },
         {
-          "path": "internal/adapters/antigravitysession/context.go",
-          "line": 1
+          "path": "internal/adapters/antigravitysession/context.go"
         },
         {
-          "path": "internal/adapters/antigravitysession/history.go",
-          "line": 1
+          "path": "internal/adapters/antigravitysession/history.go"
         }
       ],
       "original": [
@@ -2841,147 +2810,118 @@
       "sources": [
         {
           "path": "internal/transport/http/integration_settings.go",
-          "line": 12
+          "symbol": "Server.integrationSettingsRoute"
         },
         {
           "path": "internal/app/start.go",
-          "line": 155
+          "symbol": "Starter.Start"
         },
         {
           "path": "internal/app/orchestrator/dispatch.go",
-          "line": 691
+          "symbol": "Broker.checkGeneration"
         },
         {
           "path": "internal/app/orchestrator/handoffs.go",
-          "line": 83
+          "symbol": "Broker.openSession"
         },
         {
           "path": "internal/adapters/projects/launch.go",
-          "line": 369
+          "symbol": "Admit"
         },
         {
           "path": "internal/adapters/codegraph/codegraph.go",
-          "line": 294
+          "symbol": "Inspect"
         },
         {
           "path": "cmd/clawdline/codegraph.go",
-          "line": 18
+          "symbol": "codegraphCommand"
         },
         {
-          "path": "internal/adapters/workflowlaunch/launch.go",
-          "line": 1
+          "path": "internal/adapters/workflowlaunch/launch.go"
         },
         {
-          "path": "internal/transport/http/workflow_launch.go",
-          "line": 1
+          "path": "internal/transport/http/workflow_launch.go"
         },
         {
-          "path": "internal/adapters/codegraph/build.go",
-          "line": 1
+          "path": "internal/adapters/codegraph/build.go"
         },
         {
-          "path": "internal/adapters/codegraph/service.go",
-          "line": 1
+          "path": "internal/adapters/codegraph/service.go"
         },
         {
-          "path": "internal/adapters/codegraph/bridge.cjs",
-          "line": 1
+          "path": "internal/adapters/codegraph/bridge.cjs"
         },
         {
-          "path": "internal/transport/http/codegraph.go",
-          "line": 1
+          "path": "internal/transport/http/codegraph.go"
         },
         {
-          "path": "internal/domain/workflow/snapshot.go",
-          "line": 1
+          "path": "internal/domain/workflow/snapshot.go"
         },
         {
-          "path": "internal/adapters/codegraph/runtime.go",
-          "line": 1
+          "path": "internal/adapters/codegraph/runtime.go"
         },
         {
-          "path": "internal/adapters/codegraph/runtime-lock.json",
-          "line": 1
+          "path": "internal/adapters/codegraph/runtime-lock.json"
         },
         {
-          "path": "internal/adapters/codegraph/view.go",
-          "line": 1
+          "path": "internal/adapters/codegraph/view.go"
         },
         {
-          "path": "internal/app/owned_context.go",
-          "line": 1
+          "path": "internal/app/owned_context.go"
         },
         {
-          "path": "internal/app/orchestrator/owned_child.go",
-          "line": 1
+          "path": "internal/app/orchestrator/owned_child.go"
         },
         {
-          "path": "internal/adapters/projects/antigravity_context.go",
-          "line": 1
+          "path": "internal/adapters/projects/antigravity_context.go"
         },
         {
-          "path": "internal/adapters/antigravitylaunch/store.go",
-          "line": 1
+          "path": "internal/adapters/antigravitylaunch/store.go"
         },
         {
-          "path": "internal/transport/http/antigravity_owned.go",
-          "line": 1
+          "path": "internal/transport/http/antigravity_owned.go"
         },
         {
-          "path": "internal/adapters/antigravitysession/context.go",
-          "line": 1
+          "path": "internal/adapters/antigravitysession/context.go"
         },
         {
-          "path": "internal/adapters/antigravitysession/history.go",
-          "line": 1
+          "path": "internal/adapters/antigravitysession/history.go"
         },
         {
-          "path": "internal/adapters/codegraph/source-types.json",
-          "line": 1
+          "path": "internal/adapters/codegraph/source-types.json"
         },
         {
-          "path": "web/console/src/overlays/info.ts",
-          "line": 1
+          "path": "web/console/src/overlays/info.ts"
         },
         {
-          "path": "web/console/src/session/Composer.tsx",
-          "line": 1
+          "path": "web/console/src/session/Composer.tsx"
         },
         {
-          "path": "web/console/src/codegraph/session-guidance.ts",
-          "line": 1
+          "path": "web/console/src/codegraph/session-guidance.ts"
         },
         {
-          "path": "internal/domain/codegraphguidance/instructions.json",
-          "line": 1
+          "path": "internal/domain/codegraphguidance/instructions.json"
         },
         {
-          "path": "internal/domain/codegraphguidance/guidance.go",
-          "line": 1
+          "path": "internal/domain/codegraphguidance/guidance.go"
         },
         {
-          "path": "internal/adapters/store/codegraph_guidance.go",
-          "line": 1
+          "path": "internal/adapters/store/codegraph_guidance.go"
         },
         {
-          "path": "internal/transport/http/codegraph_guidance.go",
-          "line": 1
+          "path": "internal/transport/http/codegraph_guidance.go"
         },
         {
-          "path": "web/console/src/session/sender.ts",
-          "line": 1
+          "path": "web/console/src/session/sender.ts"
         },
         {
-          "path": "web/console/src/session/pending.ts",
-          "line": 1
+          "path": "web/console/src/session/pending.ts"
         },
         {
-          "path": "web/console/src/session/persist.ts",
-          "line": 1
+          "path": "web/console/src/session/persist.ts"
         },
         {
-          "path": "web/console/src/cloud/relay-writer.ts",
-          "line": 1
+          "path": "web/console/src/cloud/relay-writer.ts"
         }
       ],
       "original": [
@@ -3027,23 +2967,21 @@
       "sources": [
         {
           "path": "internal/transport/http/session_auto_title.go",
-          "line": 15
+          "symbol": "Server.automaticOwnedTitle"
         },
         {
-          "path": "internal/transport/http/session_naming_context.go",
-          "line": 1
+          "path": "internal/transport/http/session_naming_context.go"
         },
         {
-          "path": "internal/adapters/antigravitysession/naming.go",
-          "line": 1
+          "path": "internal/adapters/antigravitysession/naming.go"
         },
         {
           "path": "internal/transport/http/grok_owned.go",
-          "line": 85
+          "symbol": "Server.grokHostOptions"
         },
         {
           "path": "internal/adapters/planner/planner.go",
-          "line": 264
+          "symbol": "Planner.SuggestPersona"
         }
       ],
       "original": [
@@ -3083,19 +3021,18 @@
       "sources": [
         {
           "path": "internal/transport/http/session_handoff_title.go",
-          "line": 31
+          "symbol": "Server.nameUntitledHandoff"
         },
         {
           "path": "internal/app/orchestrator/milestone_name.go",
-          "line": 21
+          "symbol": "MilestoneNamingText"
         },
         {
-          "path": "internal/transport/http/session_naming_context.go",
-          "line": 1
+          "path": "internal/transport/http/session_naming_context.go"
         },
         {
           "path": "internal/adapters/planner/planner.go",
-          "line": 297
+          "symbol": "namePrompt"
         }
       ],
       "original": [
@@ -3135,20 +3072,16 @@
       ],
       "sources": [
         {
-          "path": "internal/transport/http/voice_live.go",
-          "line": 1
+          "path": "internal/transport/http/voice_live.go"
         },
         {
-          "path": "web/console/src/session/live-dictation.ts",
-          "line": 1
+          "path": "web/console/src/session/live-dictation.ts"
         },
         {
-          "path": "web/console/src/legacy/voice-bridge.ts",
-          "line": 1
+          "path": "web/console/src/legacy/voice-bridge.ts"
         },
         {
-          "path": "web/console/src/pages/settings/window/VoiceSettingsCards.tsx",
-          "line": 1
+          "path": "web/console/src/pages/settings/window/VoiceSettingsCards.tsx"
         }
       ],
       "original": [
@@ -3178,11 +3111,10 @@
       "sources": [
         {
           "path": "internal/adapters/planner/polish.go",
-          "line": 66
+          "symbol": "polishPrompt"
         },
         {
-          "path": "internal/transport/http/voice_polish.go",
-          "line": 1
+          "path": "internal/transport/http/voice_polish.go"
         }
       ],
       "original": [
@@ -3213,11 +3145,11 @@
       "sources": [
         {
           "path": "internal/adapters/antigravitysession/continue.go",
-          "line": 19
+          "symbol": "ContinueText"
         },
         {
           "path": "internal/adapters/antigravitysession/host.go",
-          "line": 840
+          "symbol": "Host.sendProtocol"
         }
       ],
       "original": [
@@ -3242,11 +3174,11 @@
       "sources": [
         {
           "path": "internal/adapters/antigravitysession/turnend.go",
-          "line": 19
+          "symbol": "TurnEndInstruction"
         },
         {
           "path": "internal/transport/http/antigravity_owned.go",
-          "line": 98
+          "symbol": "Server.openOwnedAssistant"
         }
       ],
       "original": [
@@ -3274,15 +3206,15 @@
       "sources": [
         {
           "path": "internal/domain/toollibrary/library.go",
-          "line": 182
+          "symbol": "Prepared"
         },
         {
           "path": "web/console/src/session/Composer.tsx",
-          "line": 619
+          "symbol": "Composer"
         },
         {
           "path": "web/console/src/tool-library/model.ts",
-          "line": 56
+          "symbol": "decodeToolDraft"
         }
       ],
       "original": [
@@ -3314,11 +3246,11 @@
       "sources": [
         {
           "path": "internal/app/orchestrator/brief.go",
-          "line": 323
+          "symbol": "Broker.writeGateCheckerBrief"
         },
         {
           "path": "internal/domain/snippet/default_playbook.go",
-          "line": 26
+          "symbol": "ReviewAssessment"
         }
       ],
       "original": [
@@ -3347,16 +3279,13 @@
       ],
       "sources": [
         {
-          "path": "internal/domain/workflow/image_review.go",
-          "line": 1
+          "path": "internal/domain/workflow/image_review.go"
         },
         {
-          "path": "internal/adapters/workflowlaunch/launch.go",
-          "line": 1
+          "path": "internal/adapters/workflowlaunch/launch.go"
         },
         {
-          "path": "internal/transport/http/integration_settings.go",
-          "line": 1
+          "path": "internal/transport/http/integration_settings.go"
         }
       ],
       "original": [
@@ -3388,32 +3317,25 @@
       ],
       "sources": [
         {
-          "path": "internal/domain/workflow/browser_use.go",
-          "line": 1
+          "path": "internal/domain/workflow/browser_use.go"
         },
         {
-          "path": "internal/adapters/workflowlaunch/launch.go",
-          "line": 1
+          "path": "internal/adapters/workflowlaunch/launch.go"
         },
         {
-          "path": "internal/app/owned_context.go",
-          "line": 1
+          "path": "internal/app/owned_context.go"
         },
         {
-          "path": "internal/adapters/nextconfig/nextconfig.go",
-          "line": 1
+          "path": "internal/adapters/nextconfig/nextconfig.go"
         },
         {
-          "path": "internal/adapters/nextconfig/browser_mode.go",
-          "line": 1
+          "path": "internal/adapters/nextconfig/browser_mode.go"
         },
         {
-          "path": "internal/adapters/nextconfig/browser_policy.go",
-          "line": 1
+          "path": "internal/adapters/nextconfig/browser_policy.go"
         },
         {
-          "path": "internal/app/browserbridge/profiles.go",
-          "line": 1
+          "path": "internal/app/browserbridge/profiles.go"
         }
       ],
       "original": [
@@ -3452,19 +3374,18 @@
       "sources": [
         {
           "path": "web/console/src/session/RotationNotice.tsx",
-          "line": 12
+          "symbol": "useRotationNote"
         },
         {
           "path": "web/console/src/session/rotation.ts",
-          "line": 4
+          "symbol": "rotationReason"
         },
         {
           "path": "web/console/src/next-strings.ts",
-          "line": 273
+          "symbol": "words"
         },
         {
-          "path": "internal/transport/http/session_rotation.go",
-          "line": 3
+          "path": "internal/transport/http/session_rotation.go"
         }
       ],
       "original": [
@@ -3506,36 +3427,28 @@
       ],
       "sources": [
         {
-          "path": "internal/app/owned_context.go",
-          "line": 1
+          "path": "internal/app/owned_context.go"
         },
         {
-          "path": "internal/adapters/antigravityprocess/client.go",
-          "line": 1
+          "path": "internal/adapters/antigravityprocess/client.go"
         },
         {
-          "path": "internal/adapters/antigravitysession/host.go",
-          "line": 1
+          "path": "internal/adapters/antigravitysession/host.go"
         },
         {
-          "path": "internal/adapters/antigravitysession/context.go",
-          "line": 1
+          "path": "internal/adapters/antigravitysession/context.go"
         },
         {
-          "path": "internal/adapters/antigravitysession/grok.go",
-          "line": 1
+          "path": "internal/adapters/antigravitysession/grok.go"
         },
         {
-          "path": "internal/transport/http/grok_owned.go",
-          "line": 1
+          "path": "internal/transport/http/grok_owned.go"
         },
         {
-          "path": "internal/transport/http/antigravity_owned.go",
-          "line": 1
+          "path": "internal/transport/http/antigravity_owned.go"
         },
         {
-          "path": "internal/adapters/antigravityprocess/grok_routing.go",
-          "line": 1
+          "path": "internal/adapters/antigravityprocess/grok_routing.go"
         }
       ],
       "original": [
@@ -3563,71 +3476,60 @@
       "sources": [
         {
           "path": "internal/adapters/planner/voice_work.go",
-          "line": 29
+          "symbol": "voiceWorkPrompt"
         },
         {
           "path": "internal/transport/http/copilot_work.go",
-          "line": 168
+          "symbol": "Server.copilotWorkRoute"
         },
         {
-          "path": "web/console/src/voice-work/runtime.ts",
-          "line": 1
+          "path": "web/console/src/voice-work/runtime.ts"
         },
         {
-          "path": "web/console/src/voice-work/narrator.ts",
-          "line": 1
+          "path": "web/console/src/voice-work/narrator.ts"
         },
         {
           "path": "web/console/src/realtime/copilot-tools.ts",
-          "line": 607
+          "symbol": "COPILOT_TOOLS"
         },
         {
-          "path": "web/console/src/voice-work/observations.ts",
-          "line": 1
+          "path": "web/console/src/voice-work/observations.ts"
         },
         {
-          "path": "web/console/src/realtime/copilot-help-loader.ts",
-          "line": 1
+          "path": "web/console/src/realtime/copilot-help-loader.ts"
         },
         {
-          "path": "web/console/src/voice-work/engine.ts",
-          "line": 1
+          "path": "web/console/src/voice-work/engine.ts"
         },
         {
-          "path": "web/console/src/realtime/copilot-speech.ts",
-          "line": 1
+          "path": "web/console/src/realtime/copilot-speech.ts"
         },
         {
           "path": "web/console/src/realtime/realtime-copilot.ts",
-          "line": 665
+          "symbol": "RealtimeCopilotClient"
         },
         {
           "path": "web/console/src/realtime/copilot-feedback.ts",
-          "line": 43
+          "symbol": "ACTION_STATUS_GUIDANCE"
         },
         {
           "path": "web/console/src/voice-work/continuation.ts",
-          "line": 13
+          "symbol": "BATCH_GUIDANCE"
         },
         {
-          "path": "internal/domain/voicework/batch.go",
-          "line": 1
+          "path": "internal/domain/voicework/batch.go"
         },
         {
-          "path": "web/console/src/realtime/copilot-reports.ts",
-          "line": 1
+          "path": "web/console/src/realtime/copilot-reports.ts"
         },
         {
-          "path": "web/console/src/realtime/copilot-history.ts",
-          "line": 1
+          "path": "web/console/src/realtime/copilot-history.ts"
         },
         {
-          "path": "web/console/src/realtime/CopilotToolHistory.tsx",
-          "line": 1
+          "path": "web/console/src/realtime/CopilotToolHistory.tsx"
         },
         {
-          "path": "web/console/src/realtime/RealtimeCopilotModal.tsx",
-          "line": 1
+          "path": "web/console/src/realtime/RealtimeCopilotModal.tsx"
         }
       ],
       "original": [
@@ -3669,292 +3571,228 @@
       ],
       "sources": [
         {
-          "path": "internal/app/projectassistant/queue_edit.go",
-          "line": 1
+          "path": "internal/app/projectassistant/queue_edit.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/read_view_query.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/read_view_query.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/client.go",
-          "line": 577
+          "symbol": "Client.Send"
         },
         {
           "path": "internal/adapters/projectassistantacp/installation_gemini.go",
-          "line": 17
+          "symbol": "geminiAppDir"
         },
         {
-          "path": "internal/adapters/projectassistantacp/client_context.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/client_context.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/client_compaction.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/client_compaction.go"
         },
         {
           "path": "internal/app/projectassistant/submit.go",
-          "line": 442
+          "symbol": "Engine.submissionTurn"
         },
         {
-          "path": "internal/app/projectassistant/runtime.go",
-          "line": 1
+          "path": "internal/app/projectassistant/runtime.go"
         },
         {
-          "path": "internal/app/projectassistant/attempt.go",
-          "line": 1
+          "path": "internal/app/projectassistant/attempt.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/capabilities.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/capabilities.go"
         },
         {
-          "path": "internal/app/projectassistant/session_handoff.go",
-          "line": 1
+          "path": "internal/app/projectassistant/session_handoff.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 176
+          "symbol": "systemPrompt"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/installation.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/installation.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/installation_isolation.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/installation_isolation.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_host.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_host.go"
         },
         {
-          "path": "cmd/clawdline/project_assistants.go",
-          "line": 1
+          "path": "cmd/clawdline/project_assistants.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/installation_codex.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/installation_codex.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/model_configuration.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/model_configuration.go"
         },
         {
-          "path": "internal/app/projectassistant/configuration.go",
-          "line": 1
+          "path": "internal/app/projectassistant/configuration.go"
         },
         {
-          "path": "internal/app/projectassistant/memory_view.go",
-          "line": 1
+          "path": "internal/app/projectassistant/memory_view.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_memory_settings.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_memory_settings.go"
         },
         {
-          "path": "internal/adapters/botloginprofiles/registry.go",
-          "line": 1
+          "path": "internal/adapters/botloginprofiles/registry.go"
         },
         {
-          "path": "internal/adapters/botcapabilities/inventory.go",
-          "line": 1
+          "path": "internal/adapters/botcapabilities/inventory.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/login_profiles.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/login_profiles.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_extensions.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp_extensions.go"
         },
         {
-          "path": "internal/app/projectassistant/login_profiles.go",
-          "line": 1
+          "path": "internal/app/projectassistant/login_profiles.go"
         },
         {
-          "path": "internal/app/projectassistant/extensions.go",
-          "line": 1
+          "path": "internal/app/projectassistant/extensions.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_login_profiles.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_login_profiles.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/trace.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/trace.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/permission_action.go",
-          "line": 12
+          "symbol": "Client.handlePermission"
         },
         {
-          "path": "internal/domain/projectassistant/memory_notes.go",
-          "line": 1
+          "path": "internal/domain/projectassistant/memory_notes.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/memory_index.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/memory_index.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/memory_view.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/memory_view.go"
         },
         {
-          "path": "internal/app/projectassistant/memory_tools.go",
-          "line": 1
+          "path": "internal/app/projectassistant/memory_tools.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/schema.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/schema.go"
         },
         {
-          "path": "web/console/src/project-assistants/group-editor-order.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/group-editor-order.ts"
         },
         {
-          "path": "internal/app/projectassistant/topic_memory.go",
-          "line": 1
+          "path": "internal/app/projectassistant/topic_memory.go"
         },
         {
-          "path": "web/console/src/project-assistants/MemoryPanel.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/MemoryPanel.tsx"
         },
         {
-          "path": "internal/adapters/projectassistanthost/native_context.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/native_context.go"
         },
         {
-          "path": "internal/app/projectassistant/native_context.go",
-          "line": 1
+          "path": "internal/app/projectassistant/native_context.go"
         },
         {
-          "path": "cmd/clawdline/project_assistants_archive.go",
-          "line": 1
+          "path": "cmd/clawdline/project_assistants_archive.go"
         },
         {
-          "path": "internal/app/projectassistant/runtime_source_permissions.go",
-          "line": 1
+          "path": "internal/app/projectassistant/runtime_source_permissions.go"
         },
         {
-          "path": "internal/app/botdevserver/approval.go",
-          "line": 1
+          "path": "internal/app/botdevserver/approval.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/source_rules.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/source_rules.go"
         },
         {
-          "path": "internal/app/botdevserver/spec.go",
-          "line": 1
+          "path": "internal/app/botdevserver/spec.go"
         },
         {
-          "path": "internal/adapters/botdevserverstore/rules.go",
-          "line": 1
+          "path": "internal/adapters/botdevserverstore/rules.go"
         },
         {
-          "path": "internal/adapters/botdevserverstore/catalog.go",
-          "line": 1
+          "path": "internal/adapters/botdevserverstore/catalog.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_devservers.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp_devservers.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/devservers.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/devservers.go"
         },
         {
-          "path": "internal/app/botdevserver/revoke.go",
-          "line": 1
+          "path": "internal/app/botdevserver/revoke.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_devserver_publication.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp_devserver_publication.go"
         },
         {
-          "path": "internal/app/projectassistant/devservers.go",
-          "line": 1
+          "path": "internal/app/projectassistant/devservers.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/devservers_human.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/devservers_human.go"
         },
         {
-          "path": "web/console/src/project-assistants/DevServers.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/DevServers.tsx"
         },
         {
-          "path": "internal/adapters/projectassistantacp/tcp.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/tcp.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/process.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/process.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/tcp_darwin.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/tcp_darwin.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/tcp_linux.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/tcp_linux.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/tcp_unix.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/tcp_unix.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/tcp_other.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/tcp_other.go"
         },
         {
-          "path": "internal/app/botdevserver/listeners.go",
-          "line": 1
+          "path": "internal/app/botdevserver/listeners.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/devservers_ports.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/devservers_ports.go"
         },
         {
-          "path": "web/console/src/project-assistants/Chat.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/Chat.tsx"
         },
         {
-          "path": "web/console/src/project-assistants/dev-server-observation.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/dev-server-observation.ts"
         },
         {
-          "path": "web/console/src/project-assistants/useDevServerObservation.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/useDevServerObservation.ts"
         },
         {
-          "path": "internal/adapters/projectassistantstore/handoff_card.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/handoff_card.go"
         },
         {
-          "path": "internal/app/projectassistant/handoff_card.go",
-          "line": 1
+          "path": "internal/app/projectassistant/handoff_card.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/installation_grok.go",
-          "line": 19
+          "symbol": "installedGrok"
         },
         {
           "path": "internal/adapters/projectassistantacp/compaction.go",
-          "line": 103
+          "symbol": "compactKeep"
         },
         {
-          "path": "internal/app/projectassistant/restart.go",
-          "line": 10
+          "path": "internal/app/projectassistant/restart.go"
         },
         {
           "path": "internal/app/projectassistant/send_now.go",
-          "line": 130
+          "symbol": "Engine.trySteerFollowUpLocked"
         }
       ],
       "original": [
@@ -4041,23 +3879,19 @@
       "sources": [
         {
           "path": "internal/domain/projectassistant/dream.go",
-          "line": 136
+          "symbol": "DreamPrompt"
         },
         {
-          "path": "internal/app/projectassistant/dream.go",
-          "line": 1
+          "path": "internal/app/projectassistant/dream.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/dream.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/dream.go"
         },
         {
-          "path": "internal/adapters/planner/dream.go",
-          "line": 1
+          "path": "internal/adapters/planner/dream.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/dream.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/dream.go"
         }
       ],
       "original": [
@@ -4085,15 +3919,13 @@
       "sources": [
         {
           "path": "internal/adapters/memory/mind.go",
-          "line": 146
+          "symbol": "MindPrompt"
         },
         {
-          "path": "internal/transport/http/project_memory_mind.go",
-          "line": 1
+          "path": "internal/transport/http/project_memory_mind.go"
         },
         {
-          "path": "internal/adapters/planner/dream.go",
-          "line": 1
+          "path": "internal/adapters/planner/dream.go"
         }
       ],
       "original": [
@@ -4121,11 +3953,10 @@
       "sources": [
         {
           "path": "internal/adapters/planner/recap.go",
-          "line": 60
+          "symbol": "RecapPrompt"
         },
         {
-          "path": "internal/transport/http/session_recaps.go",
-          "line": 1
+          "path": "internal/transport/http/session_recaps.go"
         }
       ],
       "original": [
@@ -4154,59 +3985,48 @@
       "sources": [
         {
           "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 518
+          "symbol": "ownedMCPServer.request"
         },
         {
           "path": "internal/adapters/projectassistanthost/provider.go",
-          "line": 297
+          "symbol": "workLifetime.registered"
         },
         {
           "path": "internal/adapters/projectassistanthost/tools.go",
-          "line": 504
+          "symbol": "toolScope.bindRoutineTool"
         },
         {
-          "path": "internal/adapters/projectassistantstore/outputs.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/outputs.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_artifacts.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_artifacts.go"
         },
         {
-          "path": "web/console/src/project-assistants/OutputCard.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/OutputCard.tsx"
         },
         {
-          "path": "web/console/src/project-assistants/outputs.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/outputs.ts"
         },
         {
-          "path": "web/console/src/project-assistants/OutputViewer.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/OutputViewer.tsx"
         },
         {
-          "path": "internal/app/projectassistant/artifact_titles.go",
-          "line": 1
+          "path": "internal/app/projectassistant/artifact_titles.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/artifact_titles.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/artifact_titles.go"
         },
         {
-          "path": "web/console/src/project-assistants/ArtifactRename.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/ArtifactRename.tsx"
         },
         {
-          "path": "web/console/src/project-assistants/OutputLibrary.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/OutputLibrary.tsx"
         },
         {
-          "path": "web/console/src/project-assistants/library-items.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/library-items.ts"
         },
         {
-          "path": "web/console/src/project-assistants/ImageViewer.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/ImageViewer.tsx"
         }
       ],
       "original": [
@@ -4238,27 +4058,27 @@
       "sources": [
         {
           "path": "internal/app/projectassistant/send_now.go",
-          "line": 130
+          "symbol": "Engine.trySteerFollowUpLocked"
         },
         {
           "path": "internal/app/projectassistant/runtime.go",
-          "line": 510
+          "symbol": "Engine.work"
         },
         {
           "path": "internal/adapters/projectassistantacp/client.go",
-          "line": 1165
+          "symbol": "VerifiedImageSteering"
         },
         {
           "path": "internal/adapters/projectassistantstore/read_view_query.go",
-          "line": 231
+          "symbol": "viewTimelineSQL"
         },
         {
           "path": "web/console/src/project-assistants/BotSettings.tsx",
-          "line": 239
+          "symbol": "BotSettingsForm"
         },
         {
           "path": "web/console/src/project-assistants/Chat.tsx",
-          "line": 1326
+          "symbol": "Chat"
         }
       ],
       "original": [
@@ -4285,40 +4105,31 @@
       ],
       "sources": [
         {
-          "path": "internal/domain/projectassistant/inputs.go",
-          "line": 1
+          "path": "internal/domain/projectassistant/inputs.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/inputs.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/inputs.go"
         },
         {
-          "path": "internal/app/projectassistant/inputs.go",
-          "line": 1
+          "path": "internal/app/projectassistant/inputs.go"
         },
         {
-          "path": "internal/app/projectassistant/runtime.go",
-          "line": 1
+          "path": "internal/app/projectassistant/runtime.go"
         },
         {
-          "path": "internal/app/projectassistant/submit.go",
-          "line": 1
+          "path": "internal/app/projectassistant/submit.go"
         },
         {
-          "path": "internal/app/projectassistant/attempt.go",
-          "line": 1
+          "path": "internal/app/projectassistant/attempt.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/client.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/client.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_uploads.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_uploads.go"
         },
         {
-          "path": "web/console/src/project-assistants/inputs.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/inputs.ts"
         }
       ],
       "original": [
@@ -4345,108 +4156,82 @@
       ],
       "sources": [
         {
-          "path": "internal/app/projectassistant/routines.go",
-          "line": 1
+          "path": "internal/app/projectassistant/routines.go"
         },
         {
-          "path": "internal/app/projectassistant/runtime.go",
-          "line": 1
+          "path": "internal/app/projectassistant/runtime.go"
         },
         {
-          "path": "internal/app/projectassistant/submit.go",
-          "line": 1
+          "path": "internal/app/projectassistant/submit.go"
         },
         {
-          "path": "internal/app/projectassistant/attempt.go",
-          "line": 1
+          "path": "internal/app/projectassistant/attempt.go"
         },
         {
-          "path": "internal/app/projectassistant/lifecycle.go",
-          "line": 1
+          "path": "internal/app/projectassistant/lifecycle.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/provider.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/provider.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/tools.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/tools.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/session_configuration.go"
         },
         {
-          "path": "docs/user/embed.go",
-          "line": 1
+          "path": "docs/user/embed.go"
         },
         {
-          "path": "docs/user/bot-webhooks.md",
-          "line": 1
+          "path": "docs/user/bot-webhooks.md"
         },
         {
-          "path": "docs/user/bot-webhooks.zh-TW.md",
-          "line": 1
+          "path": "docs/user/bot-webhooks.zh-TW.md"
         },
         {
-          "path": "internal/adapters/projectassistantacp/native_history.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/native_history.go"
         },
         {
-          "path": "internal/domain/projectassistant/routine_schedule.go",
-          "line": 1
+          "path": "internal/domain/projectassistant/routine_schedule.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/routine_schema.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/routine_schema.go"
         },
         {
-          "path": "web/console/src/project-assistants/routine-intent.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/routine-intent.ts"
         },
         {
-          "path": "web/console/src/project-assistants/Routines.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/Routines.tsx"
         },
         {
-          "path": "internal/app/projectassistant/service_routines.go",
-          "line": 1
+          "path": "internal/app/projectassistant/service_routines.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_routine_hooks.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_routine_hooks.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_cloud_hooks.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_cloud_hooks.go"
         },
         {
-          "path": "internal/domain/projectassistant/routine_events.go",
-          "line": 1
+          "path": "internal/domain/projectassistant/routine_events.go"
         },
         {
-          "path": "internal/adapters/projectassistantwebhook/input.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantwebhook/input.go"
         },
         {
-          "path": "web/console/src/project-assistants/routine-events.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/routine-events.ts"
         },
         {
-          "path": "web/console/src/project-assistants/routine-hook-intent.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/routine-hook-intent.ts"
         },
         {
-          "path": "web/console/src/project-assistants/RoutineHook.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/RoutineHook.tsx"
         },
         {
-          "path": "web/console/src/cloud/project-assistants.ts",
-          "line": 1
+          "path": "web/console/src/cloud/project-assistants.ts"
         }
       ],
       "original": [
@@ -4489,52 +4274,40 @@
       ],
       "sources": [
         {
-          "path": "internal/app/projectassistant/fallback.go",
-          "line": 1
+          "path": "internal/app/projectassistant/fallback.go"
         },
         {
-          "path": "internal/app/projectassistant/runtime.go",
-          "line": 1
+          "path": "internal/app/projectassistant/runtime.go"
         },
         {
-          "path": "internal/app/projectassistant/submit.go",
-          "line": 1
+          "path": "internal/app/projectassistant/submit.go"
         },
         {
-          "path": "internal/app/projectassistant/attempt.go",
-          "line": 1
+          "path": "internal/app/projectassistant/attempt.go"
         },
         {
-          "path": "internal/app/projectassistant/provider_failure.go",
-          "line": 1
+          "path": "internal/app/projectassistant/provider_failure.go"
         },
         {
-          "path": "internal/app/projectassistant/session_handoff.go",
-          "line": 1
+          "path": "internal/app/projectassistant/session_handoff.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/provider.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/provider.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/tools.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/tools.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/fallback.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/fallback.go"
         },
         {
-          "path": "internal/domain/projectassistant/fallback.go",
-          "line": 1
+          "path": "internal/domain/projectassistant/fallback.go"
         },
         {
-          "path": "internal/app/projectassistant/fallback_ledger.go",
-          "line": 1
+          "path": "internal/app/projectassistant/fallback_ledger.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/fallback_error.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/fallback_error.go"
         }
       ],
       "original": [
@@ -4565,23 +4338,20 @@
       "sources": [
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 210
+          "symbol": "systemPrompt"
         },
         {
           "path": "internal/adapters/projectassistanthost/provider.go",
-          "line": 446
+          "symbol": "ownedSession.Send"
         },
         {
-          "path": "internal/adapters/projectassistanthost/background_tasks.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/background_tasks.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/background_tasks.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/background_tasks.go"
         },
         {
-          "path": "web/console/src/project-assistants/BackgroundTasks.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/BackgroundTasks.tsx"
         }
       ],
       "original": [
@@ -4612,19 +4382,18 @@
       "sources": [
         {
           "path": "web/console/src/project-assistants/Chat.tsx",
-          "line": 1788
+          "symbol": "Chat"
         },
         {
           "path": "web/console/src/project-assistants/words.ts",
-          "line": 548
+          "symbol": "en"
         },
         {
           "path": "internal/app/projectassistant/submit.go",
-          "line": 293
+          "symbol": "submitState.acknowledgeUnknown"
         },
         {
-          "path": "internal/app/projectassistant/attempt.go",
-          "line": 1
+          "path": "internal/app/projectassistant/attempt.go"
         }
       ],
       "original": [
@@ -4657,23 +4426,23 @@
       "sources": [
         {
           "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 856
+          "symbol": "ownedMCPServer.tool"
         },
         {
           "path": "internal/app/projectassistant/service_team_call.go",
-          "line": 45
+          "symbol": "TeamCoordinator.Call"
         },
         {
           "path": "internal/adapters/projectassistantstore/team.go",
-          "line": 18
+          "symbol": "Store.CommitManaged"
         },
         {
           "path": "internal/transport/http/project_assistants_host.go",
-          "line": 380
+          "symbol": "projectAssistantProjects"
         },
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 176
+          "symbol": "systemPrompt"
         }
       ],
       "original": [
@@ -4703,19 +4472,19 @@
       "sources": [
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 199
+          "symbol": "systemPrompt"
         },
         {
           "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 1093
+          "symbol": "mcpLeadBotTool"
         },
         {
           "path": "internal/adapters/projectassistanthost/tools.go",
-          "line": 195
+          "symbol": "toolScope.bindLeadTools"
         },
         {
           "path": "internal/transport/http/project_assistants_lead_control.go",
-          "line": 44
+          "symbol": "Server.manageBots"
         }
       ],
       "original": [
@@ -4744,16 +4513,13 @@
       ],
       "sources": [
         {
-          "path": "internal/domain/workflow/tool_library.go",
-          "line": 1
+          "path": "internal/domain/workflow/tool_library.go"
         },
         {
-          "path": "internal/adapters/workflowlaunch/launch.go",
-          "line": 1
+          "path": "internal/adapters/workflowlaunch/launch.go"
         },
         {
-          "path": "internal/transport/http/integration_settings.go",
-          "line": 1
+          "path": "internal/transport/http/integration_settings.go"
         }
       ],
       "original": [
@@ -4783,39 +4549,31 @@
       "sources": [
         {
           "path": "internal/app/projectassistant/routines.go",
-          "line": 464
+          "symbol": "routinePrompt"
         },
         {
-          "path": "internal/app/projectassistant/runtime.go",
-          "line": 1
+          "path": "internal/app/projectassistant/runtime.go"
         },
         {
-          "path": "internal/app/projectassistant/submit.go",
-          "line": 1
+          "path": "internal/app/projectassistant/submit.go"
         },
         {
-          "path": "internal/app/projectassistant/attempt.go",
-          "line": 1
+          "path": "internal/app/projectassistant/attempt.go"
         },
         {
-          "path": "internal/app/projectassistant/routines_human.go",
-          "line": 1
+          "path": "internal/app/projectassistant/routines_human.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp.go"
         },
         {
-          "path": "internal/domain/projectassistant/routine_progress.go",
-          "line": 1
+          "path": "internal/domain/projectassistant/routine_progress.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/routines.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/routines.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/memory.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/memory.go"
         }
       ],
       "original": [
@@ -4859,19 +4617,19 @@
       "sources": [
         {
           "path": "web/console/src/realtime/copilot-live.ts",
-          "line": 28
+          "symbol": "LIVE_PACING"
         },
         {
           "path": "web/console/src/realtime/realtime-copilot.ts",
-          "line": 379
+          "symbol": "RealtimeCopilotClient"
         },
         {
           "path": "web/console/src/realtime/copilot-tools.ts",
-          "line": 2663
+          "symbol": "openSessionTool"
         },
         {
           "path": "web/console/src/pages/settings/window/CopilotSettingsCard.tsx",
-          "line": 197
+          "symbol": "CopilotSettingsCard"
         }
       ],
       "original": [
@@ -4932,19 +4690,19 @@
       "sources": [
         {
           "path": "web/console/src/realtime/realtime-copilot.ts",
-          "line": 121
+          "symbol": "captureCopilotKey"
         },
         {
           "path": "web/console/src/realtime/copilot-tools.ts",
-          "line": 1406
+          "symbol": "sessionsSummary"
         },
         {
           "path": "web/console/src/realtime/copilot-reports.ts",
-          "line": 172
+          "symbol": "sessionReportGuidance"
         },
         {
           "path": "web/console/src/realtime/copilot-speech.ts",
-          "line": 2
+          "symbol": "SESSION_STATUS_SPEECH"
         }
       ],
       "original": [
@@ -4972,35 +4730,34 @@
       "sources": [
         {
           "path": "web/console/src/realtime/copilot-questions.ts",
-          "line": 30
+          "symbol": "questionRequest"
         },
         {
           "path": "web/console/src/realtime/realtime-copilot.ts",
-          "line": 621
+          "symbol": "RealtimeCopilotClient"
         },
         {
           "path": "web/console/src/realtime/copilot-tools.ts",
-          "line": 2221
+          "symbol": "explainReply"
         },
         {
           "path": "web/console/src/realtime/copilot-tools.ts",
-          "line": 1182
+          "symbol": "resolveRead"
         },
         {
           "path": "web/console/src/realtime/realtime-copilot.ts",
-          "line": 1905
+          "symbol": "RealtimeCopilotClient"
         },
         {
           "path": "web/console/src/realtime/copilot-live.ts",
-          "line": 101
+          "symbol": "LIVE_BACKEND_FLOW"
         },
         {
-          "path": "internal/transport/http/copilot_question.go",
-          "line": 1
+          "path": "internal/transport/http/copilot_question.go"
         },
         {
           "path": "web/console/src/realtime/copilot-cost.ts",
-          "line": 100
+          "symbol": "formatDuration"
         }
       ],
       "original": [
@@ -5026,23 +4783,23 @@
       "sources": [
         {
           "path": "web/console/src/realtime/copilot-github-changes.ts",
-          "line": 23
+          "symbol": "GITHUB_REPORT_GUIDANCE"
         },
         {
           "path": "web/console/src/realtime/copilot-tools.ts",
-          "line": 1798
+          "symbol": "githubChanges"
         },
         {
           "path": "web/console/src/realtime/copilot-live.ts",
-          "line": 103
+          "symbol": "liveBackendUpdate"
         },
         {
           "path": "internal/transport/http/copilot_github_changes.go",
-          "line": 16
+          "symbol": "Server.copilotGitHubChangesRoute"
         },
         {
           "path": "internal/adapters/githubissues/changes.go",
-          "line": 71
+          "symbol": "Client.RepositoryChanges"
         }
       ],
       "original": [
@@ -5069,16 +4826,15 @@
       ],
       "sources": [
         {
-          "path": "web/console/src/realtime/copilot-call-control.ts",
-          "line": 1
+          "path": "web/console/src/realtime/copilot-call-control.ts"
         },
         {
           "path": "web/console/src/realtime/realtime-copilot.ts",
-          "line": 489
+          "symbol": "RealtimeCopilotClient"
         },
         {
           "path": "web/console/src/realtime/copilot-meter.ts",
-          "line": 278
+          "symbol": "CallMeter"
         }
       ],
       "original": [
@@ -5111,28 +4867,22 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/botprofilevault/files.go",
-          "line": 1
+          "path": "internal/adapters/botprofilevault/files.go"
         },
         {
-          "path": "internal/adapters/botloginprofiles/registry.go",
-          "line": 1
+          "path": "internal/adapters/botloginprofiles/registry.go"
         },
         {
-          "path": "internal/adapters/botloginprofiles/secrets.go",
-          "line": 1
+          "path": "internal/adapters/botloginprofiles/secrets.go"
         },
         {
-          "path": "internal/app/projectassistant/login_profiles.go",
-          "line": 1
+          "path": "internal/app/projectassistant/login_profiles.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/login_profiles.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/login_profiles.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_login_profiles.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_login_profiles.go"
         }
       ],
       "original": [
@@ -5162,32 +4912,25 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/botcapabilities/inventory.go",
-          "line": 1
+          "path": "internal/adapters/botcapabilities/inventory.go"
         },
         {
-          "path": "internal/adapters/squadfiles/bot_skills.go",
-          "line": 1
+          "path": "internal/adapters/squadfiles/bot_skills.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_stdio.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp_stdio.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/extension_files.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/extension_files.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_extensions.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp_extensions.go"
         },
         {
-          "path": "internal/adapters/botconnectorvault/registry.go",
-          "line": 1
+          "path": "internal/adapters/botconnectorvault/registry.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_connector_credentials.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_connector_credentials.go"
         }
       ],
       "original": [
@@ -5216,96 +4959,73 @@
       ],
       "sources": [
         {
-          "path": "internal/app/projectassistant/collaboration.go",
-          "line": 1
+          "path": "internal/app/projectassistant/collaboration.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/network.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/network.go"
         },
         {
-          "path": "internal/app/botnetwork/service.go",
-          "line": 1
+          "path": "internal/app/botnetwork/service.go"
         },
         {
-          "path": "internal/adapters/botnetwork/store.go",
-          "line": 1
+          "path": "internal/adapters/botnetwork/store.go"
         },
         {
-          "path": "internal/domain/agenthandoff/bot_wire.go",
-          "line": 1
+          "path": "internal/domain/agenthandoff/bot_wire.go"
         },
         {
-          "path": "internal/domain/agenthandoff/bot_assistant.go",
-          "line": 1
+          "path": "internal/domain/agenthandoff/bot_assistant.go"
         },
         {
-          "path": "internal/app/projectassistant/network_settings.go",
-          "line": 1
+          "path": "internal/app/projectassistant/network_settings.go"
         },
         {
-          "path": "web/console/src/project-assistants/NetworkSettings.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/NetworkSettings.tsx"
         },
         {
-          "path": "internal/app/botnetwork/routes.go",
-          "line": 1
+          "path": "internal/app/botnetwork/routes.go"
         },
         {
-          "path": "internal/app/botnetwork/assistant.go",
-          "line": 1
+          "path": "internal/app/botnetwork/assistant.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/network_assistant.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/network_assistant.go"
         },
         {
-          "path": "internal/adapters/botnetwork/local_authority.go",
-          "line": 1
+          "path": "internal/adapters/botnetwork/local_authority.go"
         },
         {
-          "path": "internal/adapters/botnetwork/receipt_publication.go",
-          "line": 1
+          "path": "internal/adapters/botnetwork/receipt_publication.go"
         },
         {
-          "path": "internal/adapters/botnetwork/assistant_store.go",
-          "line": 1
+          "path": "internal/adapters/botnetwork/assistant_store.go"
         },
         {
-          "path": "internal/adapters/cloud/bot_network_api.go",
-          "line": 1
+          "path": "internal/adapters/cloud/bot_network_api.go"
         },
         {
-          "path": "internal/adapters/botnetwork/cloud.go",
-          "line": 1
+          "path": "internal/adapters/botnetwork/cloud.go"
         },
         {
-          "path": "internal/adapters/botnetwork/cloud_rail.go",
-          "line": 1
+          "path": "internal/adapters/botnetwork/cloud_rail.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_network_cloud.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_network_cloud.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_assistant_cloud.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_assistant_cloud.go"
         },
         {
-          "path": "internal/adapters/botnetwork/assistant_sealed.go",
-          "line": 1
+          "path": "internal/adapters/botnetwork/assistant_sealed.go"
         },
         {
-          "path": "internal/adapters/cloud/assistant_consent_api.go",
-          "line": 1
+          "path": "internal/adapters/cloud/assistant_consent_api.go"
         },
         {
-          "path": "internal/adapters/cloud/assistant_socket.go",
-          "line": 1
+          "path": "internal/adapters/cloud/assistant_socket.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_network_consent.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_network_consent.go"
         }
       ],
       "original": [
@@ -5332,15 +5052,15 @@
       "sources": [
         {
           "path": "web/console/src/realtime/copilot-session-boards.ts",
-          "line": 7
+          "symbol": "SESSION_BOARD_TOOLS"
         },
         {
           "path": "web/console/src/realtime/realtime-copilot.ts",
-          "line": 362
+          "symbol": "RealtimeCopilotClient"
         },
         {
           "path": "internal/transport/http/session_boards.go",
-          "line": 61
+          "symbol": "Server.sessionBoardsRoute"
         }
       ],
       "original": [
@@ -5363,15 +5083,15 @@
       "sources": [
         {
           "path": "web/console/src/project-assistants/bot-voice-tools.ts",
-          "line": 42
+          "symbol": "botVoiceScope"
         },
         {
           "path": "web/console/src/project-assistants/BotVoicePanel.tsx",
-          "line": 16
+          "symbol": "useBotVoice"
         },
         {
           "path": "web/console/src/realtime/realtime-copilot.ts",
-          "line": 1332
+          "symbol": "RealtimeCopilotClient"
         }
       ],
       "original": [
@@ -5403,27 +5123,25 @@
       "sources": [
         {
           "path": "internal/adapters/projectassistanthost/lead.go",
-          "line": 13
+          "symbol": "Host.ensureLead"
         },
         {
           "path": "internal/adapters/projectassistantstore/lead.go",
-          "line": 16
+          "symbol": "Store.LeadSetupNeeded"
         },
         {
           "path": "internal/adapters/projectassistantstore/roster.go",
-          "line": 211
+          "symbol": "replaceRosterLead"
         },
         {
           "path": "internal/app/projectassistant/attempt.go",
-          "line": 456
+          "symbol": "Engine.chooseAttemptBindingLocked"
         },
         {
-          "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/session_configuration.go"
         },
         {
-          "path": "internal/transport/http/project_assistants_host.go",
-          "line": 1
+          "path": "internal/transport/http/project_assistants_host.go"
         }
       ],
       "original": [
@@ -5454,59 +5172,51 @@
       "sources": [
         {
           "path": "internal/domain/projectassistant/charter.go",
-          "line": 92
+          "symbol": "CharterProposal"
         },
         {
-          "path": "internal/domain/projectassistant/charter_playbooks.go",
-          "line": 1
+          "path": "internal/domain/projectassistant/charter_playbooks.go"
         },
         {
-          "path": "internal/domain/projectassistant/charter_workflow.go",
-          "line": 1
+          "path": "internal/domain/projectassistant/charter_workflow.go"
         },
         {
-          "path": "internal/app/projectassistant/attempt.go",
-          "line": 1
+          "path": "internal/app/projectassistant/attempt.go"
         },
         {
           "path": "internal/app/projectassistant/session_handoff.go",
-          "line": 42
+          "symbol": "sharedMemoryDigest"
         },
         {
-          "path": "internal/adapters/projectassistanthost/charters.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/charters.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp_playbooks.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp_playbooks.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/charter_playbooks.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/charter_playbooks.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/charter_bot_playbooks.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/charter_bot_playbooks.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 193
+          "symbol": "systemPrompt"
         },
         {
           "path": "internal/adapters/projectassistantacp/mcp_charter_lead.go",
-          "line": 11
+          "symbol": "ownedMCPServer.manageProjectCharterTool"
         },
         {
           "path": "internal/adapters/projectassistanthost/charter_lead.go",
-          "line": 23
+          "symbol": "toolScope.bindLeadCharterTools"
         },
         {
           "path": "internal/adapters/projectassistantstore/charter_lead.go",
-          "line": 45
+          "symbol": "Store.SaveLeadCharter"
         }
       ],
       "original": [
@@ -5541,19 +5251,19 @@
       "sources": [
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 170
+          "symbol": "systemPrompt"
         },
         {
           "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 742
+          "symbol": "ownedMCPServer.tool"
         },
         {
           "path": "internal/adapters/projectassistanthost/host.go",
-          "line": 356
+          "symbol": "Host.current"
         },
         {
           "path": "internal/app/orchestrator/project_assistant_actor.go",
-          "line": 209
+          "symbol": "checkCurrentState"
         }
       ],
       "original": [
@@ -5583,20 +5293,18 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/projectassistantacp/mcp_message_work.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp_message_work.go"
         },
         {
-          "path": "internal/app/orchestrator/project_assistant_message.go",
-          "line": 1
+          "path": "internal/app/orchestrator/project_assistant_message.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 158
+          "symbol": "systemPrompt"
         },
         {
           "path": "internal/adapters/projectassistanthost/provider_message.go",
-          "line": 67
+          "symbol": "Host.peerDispatchRequester"
         }
       ],
       "original": [
@@ -5629,43 +5337,43 @@
       "sources": [
         {
           "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 158
+          "symbol": "systemPrompt"
         },
         {
           "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 793
+          "symbol": "ownedMCPServer.tool"
         },
         {
           "path": "internal/adapters/projectassistanthost/tools.go",
-          "line": 815
+          "symbol": "toolScope.bindDispatchTools"
         },
         {
           "path": "internal/domain/projectassistant/actor.go",
-          "line": 107
+          "symbol": "CheckActor"
         },
         {
           "path": "internal/adapters/projectassistantacp/mcp_work_receipt.go",
-          "line": 12
+          "symbol": "workStatusDescription"
         },
         {
           "path": "internal/app/orchestrator/brief.go",
-          "line": 118
+          "symbol": "Broker.ChildBrief"
         },
         {
           "path": "internal/app/orchestrator/assistant_work_completion.go",
-          "line": 17
+          "symbol": "EffectAssistantWorkWaiting"
         },
         {
           "path": "internal/adapters/projectassistanthost/work_completion.go",
-          "line": 11
+          "symbol": "Host.completeWork"
         },
         {
           "path": "internal/app/projectassistant/work_completion.go",
-          "line": 11
+          "symbol": "Engine.WakeWorkCompletion"
         },
         {
           "path": "web/console/src/project-assistants/WorkResultCard.tsx",
-          "line": 83
+          "symbol": "WorkResultCard"
         }
       ],
       "original": [
@@ -5695,80 +5403,65 @@
       ],
       "sources": [
         {
-          "path": "internal/app/projectassistant/collaboration.go",
-          "line": 1
+          "path": "internal/app/projectassistant/collaboration.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/provider.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/provider.go"
         },
         {
-          "path": "internal/adapters/projectassistanthost/tools.go",
-          "line": 1
+          "path": "internal/adapters/projectassistanthost/tools.go"
         },
         {
-          "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/mcp.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/collaboration.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/collaboration.go"
         },
         {
-          "path": "web/console/src/project-assistants/ChatRows.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/ChatRows.tsx"
         },
         {
-          "path": "web/console/src/project-assistants/ExchangePanel.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/ExchangePanel.tsx"
         },
         {
-          "path": "web/console/src/project-assistants/exchanges.ts",
-          "line": 1
+          "path": "web/console/src/project-assistants/exchanges.ts"
         },
         {
-          "path": "internal/adapters/projectassistantacp/session_configuration.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantacp/session_configuration.go"
         },
         {
-          "path": "internal/app/projectassistant/decisions.go",
-          "line": 1
+          "path": "internal/app/projectassistant/decisions.go"
         },
         {
-          "path": "web/console/src/project-assistants/DecisionCard.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/DecisionCard.tsx"
         },
         {
-          "path": "internal/app/projectassistant/runtime.go",
-          "line": 1
+          "path": "internal/app/projectassistant/runtime.go"
         },
         {
-          "path": "internal/app/projectassistant/submit.go",
-          "line": 1
+          "path": "internal/app/projectassistant/submit.go"
         },
         {
-          "path": "internal/app/projectassistant/attempt.go",
-          "line": 1
+          "path": "internal/app/projectassistant/attempt.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/decisions_withdraw.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/decisions_withdraw.go"
         },
         {
           "path": "internal/adapters/projectassistantacp/mcp.go",
-          "line": 1161
+          "symbol": "filterVisibleTools"
         },
         {
           "path": "internal/adapters/projectassistantstore/peer_request_actor.go",
-          "line": 40
+          "symbol": "Store.BotRequestChecklistParticipants"
         },
         {
           "path": "internal/domain/botrequest/botrequest.go",
-          "line": 546
+          "symbol": "Card.canCompleteChecklistEntry"
         },
         {
           "path": "internal/domain/projectassistant/collaboration.go",
-          "line": 120
+          "symbol": "Exchange.AllowsRoutineCreation"
         }
       ],
       "original": [
@@ -5813,36 +5506,29 @@
       ],
       "sources": [
         {
-          "path": "internal/adapters/projectassistantstore/group_views.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/group_views.go"
         },
         {
-          "path": "web/console/src/project-assistants/GroupMemberOutcome.tsx",
-          "line": 1
+          "path": "web/console/src/project-assistants/GroupMemberOutcome.tsx"
         },
         {
           "path": "internal/app/projectassistant/runtime_groups.go",
-          "line": 616
+          "symbol": "RoomDriver.ask"
         },
         {
-          "path": "internal/app/projectassistant/runtime.go",
-          "line": 1
+          "path": "internal/app/projectassistant/runtime.go"
         },
         {
-          "path": "internal/app/projectassistant/submit.go",
-          "line": 1
+          "path": "internal/app/projectassistant/submit.go"
         },
         {
-          "path": "internal/app/projectassistant/attempt.go",
-          "line": 1
+          "path": "internal/app/projectassistant/attempt.go"
         },
         {
-          "path": "internal/app/projectassistant/group_rooms.go",
-          "line": 1
+          "path": "internal/app/projectassistant/group_rooms.go"
         },
         {
-          "path": "internal/adapters/projectassistantstore/groups.go",
-          "line": 1
+          "path": "internal/adapters/projectassistantstore/groups.go"
         }
       ],
       "original": [
