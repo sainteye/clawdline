@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react"
 import { focusModalContainer } from "../modal-focus.js"
 import type { Snippet, PlaybookSource } from "../legacy/snippets-bridge.js"
 import { readProjectPlaces, type ProjectPlace } from "./work/api.js"
-import { listProjectFiles, readProjectFile, type ProjectFile } from "./projects/project-files-api.js"
+import { listProjectFiles, readProjectFile, type ProjectFile, type ProjectFileContent } from "./projects/project-files-api.js"
 import { createPlaybook, deletePlaybook, readReusableTextForMachine, SnippetFailure, updatePlaybook } from "../session/snippets-api.js"
 import type { PageModule } from "./types.js"
 import "../page-skeleton.css"
@@ -18,7 +18,7 @@ import { playbookSourceMatches, playbookSourceText, playbookSourceTitle } from "
 import { Mark } from "../session/List.js"
 import type { SessionRow } from "@clawdline/contract"
 import { listOps } from "./ops/ops-api.js"
-import { useRead } from "../reads/hooks.js"
+import { useRead, type ReadState } from "../reads/hooks.js"
 import { insertOpsIds, opsReferences, typeWord, displayName } from "./ops/ops-model.js"
 import { opsWord } from "./ops/words.js"
 
@@ -34,6 +34,26 @@ function GlobalMark() {
     <circle cx="12" cy="12" r="9" />
     <path d="M3 12h18M12 3c-2.5 2.4-4 5.6-4 9s1.5 6.6 4 9M12 3c2.5 2.4 4 5.6 4 9s-1.5 6.6-4 9" />
   </svg>
+}
+
+/** The linked source's current file, and whether it is still the source the draft names. */
+interface SourceChecked { source: PlaybookSource; answer: ProjectFileContent; matches: boolean }
+
+async function checkSource(source: PlaybookSource): Promise<SourceChecked> {
+  const answer = await readProjectFile(source.place_id, source.file_id)
+  return { source, answer, matches: playbookSourceMatches({ source }, answer.file) }
+}
+
+/** A linked draft's source is read again whenever its source, name or text changes. */
+function sourceCheckKey(draft: { body: string; source?: PlaybookSource | null } | null): string | null {
+  const source = draft?.source
+  return source ? JSON.stringify([source.file_id, source.place_id, source.name, draft.body]) : null
+}
+
+function sourceCheckOf(read: ReadState<SourceChecked>): "checking" | "matched" | "unavailable" {
+  if (read.status === "failed") return "unavailable"
+  if (read.status !== "ready") return "checking"
+  return read.data?.matches ? "matched" : "unavailable"
 }
 
 /** An independent Playbook owns its launch text; a linked one uses source-derived text. */
@@ -61,7 +81,6 @@ function PlaybookPage({ shown }: { shown: boolean }) {
   const [sourceVersion, setSourceVersion] = useState("")
   const [sourceError, setSourceError] = useState("")
   const [sourceBusy, setSourceBusy] = useState(false)
-  const [sourceCheck, setSourceCheck] = useState<"checking" | "matched" | "unavailable">("checking")
   const sourceRequest = useRef(0)
   const sourceReturnFocus = useRef<HTMLElement | null>(null)
   const sourceDialog = useRef<HTMLDivElement>(null)
@@ -196,21 +215,17 @@ function PlaybookPage({ shown }: { shown: boolean }) {
     closeOps()
   }
 
+  // The source's current text is merged into the draft it is linked to.
+  const sourceRead = useRead(sourceCheckKey(draft), () => checkSource(draft!.source!))
+  const sourceCheck = sourceCheckOf(sourceRead)
   useEffect(() => {
-    const source = draft?.source
-    if (!source) return
-    let live = true
-    setSourceCheck("checking")
-    readProjectFile(source.place_id, source.file_id).then((answer) => {
-      if (!live) return
-      const matches = playbookSourceMatches({ source }, answer.file)
-      setSourceCheck(matches ? "matched" : "unavailable")
-      if (matches) setDraft((current) => current?.source?.file_id === source.file_id && current.source.place_id === source.place_id
-        ? { ...current, body: launchTextFor(answer.file).body,
-            source: { ...current.source, scope: answer.file.source, name: playbookSourceTitle(answer.file), version: answer.version } } : current)
-    }).catch(() => { if (live) setSourceCheck("unavailable") })
-    return () => { live = false }
-  }, [draft?.source?.file_id, draft?.source?.place_id, draft?.source?.name, draft?.body])
+    const checked = sourceRead.data
+    if (!checked?.matches) return
+    const { source, answer } = checked
+    setDraft((current) => current?.source?.file_id === source.file_id && current.source.place_id === source.place_id
+      ? { ...current, body: launchTextFor(answer.file).body,
+          source: { ...current.source, scope: answer.file.source, name: playbookSourceTitle(answer.file), version: answer.version } } : current)
+  }, [sourceRead.data])
 
   useEffect(() => {
     if (!projectOpen) return

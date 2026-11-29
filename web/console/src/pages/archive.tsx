@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { ArchivedSession } from "@clawdline/contract"
 import { RefusalError } from "@clawdline/core"
 import { catalogRefusalDetail } from "../catalog.js"
@@ -9,6 +9,7 @@ import { Mark } from "../session/List.js"
 import { PersonaTag, usePersonas } from "../session/PersonaBot.js"
 import { sessionFragment } from "../session/address.js"
 import { assistantName } from "../session/restore-offer.js"
+import { useRead, type ReadState } from "../reads/hooks.js"
 import { archivedName, archivedWhen, entryLine, withoutRestored, type Outcome } from "./archive/model.js"
 import type { PageModule } from "./types.js"
 import "../page-skeleton.css"
@@ -59,43 +60,45 @@ function language(): string | undefined {
   return typeof document === "undefined" ? undefined : document.documentElement.lang || undefined
 }
 
+async function readArchived(): Promise<ArchivedSession[]> {
+  const answer = await client.archived()
+  return answer.sessions ?? []
+}
+
+/** A failed read names its failure in place of the list, as the page always did. */
+function listOf(read: ReadState<ArchivedSession[]>): ListState {
+  if (read.status === "failed") return { read: false, failure: L.failureSentence(read.error, nextWord("archiveUnreadable")) }
+  return read.data ? { read: true, sessions: read.data } : { read: false }
+}
+
+/** The list without one conversation, once it was restored or forgotten. */
+function without(conversation: string) {
+  return (sessions: ArchivedSession[] | undefined) => withoutRestored(sessions ?? [], conversation)
+}
+
 function ArchivePageView({ shown }: { shown: boolean }) {
   const T = L.strings
-  const [list, setList] = useState<ListState>({ read: false })
-  const [busy, setBusy] = useState(false)
+  // Read on every arrival: an archive made from the list a moment ago is the
+  // likeliest thing to look for here. The last list stays while it is read again.
+  const listRead = useRead(shown ? "archive" : null, readArchived, { keep: true })
+  const list = listOf(listRead)
+  const busy = listRead.reading || listRead.status === "loading"
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
   const [reopened, setReopened] = useState<Reopened[]>([])
   const [unknown, setUnknown] = useState(false)
   const [forgetting, setForgetting] = useState<string | null>(null)
   const [confirmForget, setConfirmForget] = useState<string | null>(null)
   const [forgetFailure, setForgetFailure] = useState<string | null>(null)
-  const ticket = useRef(0)
   const title = useRef<HTMLHeadingElement>(null)
   const personas = usePersonas()
 
-  const load = useCallback(async () => {
-    const mine = ++ticket.current
-    setBusy(true)
-    try {
-      const answer = await client.archived()
-      if (mine !== ticket.current) return
-      setList({ read: true, sessions: answer.sessions ?? [] })
-    } catch (e) {
-      if (mine !== ticket.current) return
-      setList({ read: false, failure: L.failureSentence(e, nextWord("archiveUnreadable")) })
-    } finally {
-      if (mine === ticket.current) setBusy(false)
-    }
-  }, [])
+  const load = () => void listRead.refresh()
 
-  // Read on every arrival: an archive made from the list a moment ago is the
-  // likeliest thing to look for here.
   useEffect(() => {
     if (!shown) return
     setReopened([])
     setUnknown(false)
-    void load()
-  }, [shown, load])
+  }, [shown])
 
   useLayoutEffect(() => {
     if (shown) title.current?.focus({ preventScroll: true })
@@ -111,7 +114,7 @@ function ArchivePageView({ shown }: { shown: boolean }) {
       const result = (answer.results ?? []).find((r) => r.conversation_id === conversation)
       if (result?.ok) {
         setOutcomes(({ [conversation]: _, ...rest }) => rest)
-        setList((l) => (l.read ? { read: true, sessions: withoutRestored(l.sessions, conversation) } : l))
+        listRead.replace(without(conversation))
         setReopened((r) => [{ conversation, name: archivedName(s), id: result.id }, ...r])
         return
       }
@@ -126,7 +129,7 @@ function ArchivePageView({ shown }: { shown: boolean }) {
       // rather than guessed at.
       setOutcomes(({ [conversation]: _, ...rest }) => rest)
       setUnknown(true)
-      void load()
+      load()
     }
   }
 
@@ -138,12 +141,12 @@ function ArchivePageView({ shown }: { shown: boolean }) {
     try {
       const answer = await client.forgetArchived(conversation, pressKey())
       if (!answer.ok || answer.conversation_id !== conversation) throw new Error("Unexpected archive answer")
-      setList((l) => l.read ? { read: true, sessions: withoutRestored(l.sessions, conversation) } : l)
+      listRead.replace(without(conversation))
       setConfirmForget(null)
     } catch (e) {
       setForgetFailure(L.failureSentence(e, nextWord("archiveForgetFailed")))
       // A lost answer may follow a completed write. Read the machine's record.
-      void load()
+      load()
     } finally {
       setForgetting(null)
     }
@@ -166,7 +169,7 @@ function ArchivePageView({ shown }: { shown: boolean }) {
     >
       <header className="board-head">
         <div className="work-head-tools">
-          <button className="board-button" id="archive-refresh" type="button" disabled={busy} onClick={() => void load()}>
+          <button className="board-button" id="archive-refresh" type="button" disabled={busy} onClick={load}>
             {busy ? T.webLoading : nextWord("archiveRefresh")}
           </button>
         </div>

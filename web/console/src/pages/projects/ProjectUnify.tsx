@@ -10,6 +10,7 @@ import {
   MARK_WORDS, actionPictures, actionSentence, conflictViews, mayApply, movesSummary, unifyColumns, unifyStatusLine, unknownReason,
   type ActionPicture, type SeenColumn,
 } from "./project-unify.js"
+import { useRead, type ReadState } from "../../reads/hooks.js"
 import "./project-unify.css"
 
 function describe(error: unknown): string {
@@ -116,6 +117,16 @@ function Preview({ plan }: { plan: ProjectUnifyPlan }) {
   </>
 }
 
+/** A plan that could not be read is no plan: the block says why instead. */
+function planOf(read: ReadState<ProjectUnifyPlan>): ProjectUnifyPlan | null {
+  return read.status === "failed" ? null : read.data ?? null
+}
+
+/** Why the plan could not be read, once that read has settled. */
+function loadErrorOf(read: ReadState<ProjectUnifyPlan>): string {
+  return read.status === "failed" && !read.reading ? describe(read.error) : ""
+}
+
 /**
  * The 「Claude 與 Codex 共用」 block in a Project's Settings and instructions:
  * one status line, and a preview that is itself the confirmation — apply is
@@ -128,40 +139,22 @@ function Preview({ plan }: { plan: ProjectUnifyPlan }) {
  * which says why.
  */
 export function ProjectUnify({ place, openRequest = 0 }: { place: ProjectPlace; openRequest?: number }) {
-  const [plan, setPlan] = useState<ProjectUnifyPlan | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [loadError, setLoadError] = useState("")
+  // The component is keyed by Project in its parent; the plan is read once for that identity.
+  const planRead = useRead("unify|" + place.id, () => readUnifyPlan(place.id))
+  const plan = planOf(planRead)
+  const loading = planRead.status === "loading" || planRead.reading
+  const loadError = loadErrorOf(planRead)
   const [applying, setApplying] = useState(false)
   const [notice, setNotice] = useState("")
   const [error, setError] = useState("")
   const [stopped, setStopped] = useState<Stopped | null>(null)
-  const serial = useRef(0)
   const dialog = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const statusLine = useRef<HTMLParagraphElement>(null)
   const pendingOpen = useRef(false)
 
-  const reload = async (): Promise<ProjectUnifyPlan | null> => {
-    const ticket = ++serial.current
-    setLoading(true); setLoadError("")
-    try {
-      const next = await readUnifyPlan(place.id)
-      if (ticket !== serial.current) return null
-      setPlan(next)
-      return next
-    } catch (reason) {
-      if (ticket === serial.current) { setPlan(null); setLoadError(describe(reason)) }
-      return null
-    } finally { if (ticket === serial.current) setLoading(false) }
-  }
-
-  useEffect(() => {
-    void reload()
-    return () => { serial.current++ }
-  // The component is keyed by Project in its parent; this effect runs once for that identity.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place.id])
+  const reload = async (): Promise<ProjectUnifyPlan | null> => planOf(await planRead.refresh())
 
   const open = () => {
     setNotice(""); setError(""); setStopped(null)
@@ -185,12 +178,10 @@ export function ProjectUnify({ place, openRequest = 0 }: { place: ProjectPlace; 
   const apply = async () => {
     if (!plan || !mayApply(plan) || applying) return
     const version = plan.version
-    const ticket = ++serial.current
     setApplying(true); setError(""); setStopped(null); setNotice(catalogWord("literal", "516617a04da2"))
     try {
       const answer = await applyUnify(place.id, version, crypto.randomUUID())
-      if (ticket !== serial.current) return
-      setPlan(answer.plan)
+      planRead.replace(answer.plan)
       if (answer.outcome === "stopped") {
         setNotice("")
         setStopped({ ran: answer.ran, failed: answer.failed, reason: describe(new ProjectFileError(answer.error ?? "unavailable", answer.detail ?? "")) })
@@ -199,7 +190,6 @@ export function ProjectUnify({ place, openRequest = 0 }: { place: ProjectPlace; 
         setNotice(catalogFormat("template", "e3650f6f3874", [answer.ran.length, line.text]))
       }
     } catch (reason) {
-      if (ticket !== serial.current) return
       if (reason instanceof ProjectFileError && reason.code === "plan_changed") {
         setNotice(catalogWord("literal", "70e41291ca36"))
         const next = await reload()

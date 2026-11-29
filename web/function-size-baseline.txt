@@ -48,15 +48,14 @@ web/console/src/pages/documents/copy-adapter.ts	adaptDocumentsCopy	114	43
 web/console/src/pages/documents/fullscreen.ts	bindDocumentFullscreen	106	17
 web/console/src/pages/ops.tsx	OpsPage	159	34
 web/console/src/pages/ops.tsx	OpsReader	125	24
-web/console/src/pages/playbook.tsx	PlaybookPage	390	114
+web/console/src/pages/playbook.tsx	PlaybookPage	380	110
 web/console/src/pages/project-assistants.tsx	useProjectAssistantsHost	167	34
 web/console/src/pages/projects.tsx	ProjectsPageView	326	64
 web/console/src/pages/projects/ProjectFiles.tsx	ProjectFiles	128	24
-web/console/src/pages/projects/ProjectFolderPicker.tsx	ProjectFolderPicker	157	40
+web/console/src/pages/projects/ProjectFolderPicker.tsx	ProjectFolderPicker	142	39
 web/console/src/pages/projects/ProjectMemory.tsx	ProjectMemory	110	35
 web/console/src/pages/projects/ProjectSetup.tsx	ProjectSetup	149	38
 web/console/src/pages/projects/ProjectSync.tsx	ProjectSync	126	29
-web/console/src/pages/projects/ProjectUnify.tsx	ProjectUnify	103	26
 web/console/src/pages/schedules.tsx	Schedule	838	185
 web/console/src/pages/schedules.tsx	ScheduleHistory	517	115
 web/console/src/pages/schedules.tsx	Schedules	265	62

@@ -9,9 +9,15 @@ import { hostedConsole } from "../terminal/api.js"
 import { nextWord } from "../../next-strings.js"
 import { notePlaces } from "../../session/first-run.js"
 import { projectFolderPath, validProjectFolderName } from "./project-folder-name.js"
+import { useRead } from "../../reads/hooks.js"
 import "./project-folder-picker.css"
 
 const word = (key: string) => catalogWord("projects", key)
+
+/** A daemon from before search refuses `q`; filtering the folder shown still helps. */
+function searchRefused(cause: unknown): boolean {
+  return cause instanceof RefusalError && cause.status === 400 && cause.code === "bad_request"
+}
 
 /** Browse or create a folder on the selected machine, then register it. */
 export function ProjectFolderPicker({ open, machine, onClose, onAdded }: {
@@ -36,28 +42,14 @@ export function ProjectFolderPicker({ open, machine, onClose, onAdded }: {
   // machine (or a daemon too old to search) filters the folder shown below.
   const [find, setFind] = useState("")
   const [searchOpen, setSearchOpen] = useState(false)
-  const [found, setFound] = useState<ProjectFolderSearch | null>(null)
-  const [findFailed, setFindFailed] = useState(false)
   const [deepFind, setDeepFind] = useState(true)
-  const findGeneration = useRef(0)
   const deep = deepFind && !machine && !hostedConsole()
   const findText = find.trim()
-  useEffect(() => {
-    const generation = ++findGeneration.current
-    setFound(null); setFindFailed(false)
-    if (!findText || !deep) return
-    const timer = window.setTimeout(() => {
-      searchProjectFolders(findText).then(answer => {
-        if (generation === findGeneration.current) setFound(answer)
-      }, cause => {
-        if (generation !== findGeneration.current) return
-        // A daemon from before search refuses `q`; filtering still helps.
-        if (cause instanceof RefusalError && cause.status === 400 && cause.code === "bad_request") setDeepFind(false)
-        else setFindFailed(true)
-      })
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [findText, deep])
+  // Searched 250 ms after the last keystroke.
+  const findRead = useRead<ProjectFolderSearch>(findText && deep ? "find|" + findText : null, () => searchProjectFolders(findText), { delayMs: 250 })
+  const found = findRead.status === "ready" ? findRead.data ?? null : null
+  const findFailed = findRead.status === "failed" && !searchRefused(findRead.error)
+  useEffect(() => { if (findRead.status === "failed" && searchRefused(findRead.error)) setDeepFind(false) }, [findRead.status, findRead.error])
   const filtered = !deep && findText && page
     ? page.folders.filter(folder => folder.name.toLowerCase().includes(findText.toLowerCase())) : null
 
@@ -78,7 +70,7 @@ export function ProjectFolderPicker({ open, machine, onClose, onAdded }: {
     const node = dialog.current
     if (!node) return
     setCreating(false); setName(""); setCreated(false); attempt.current = null
-    setFind(""); setSearchOpen(false); setFound(null); setFindFailed(false); setDeepFind(true)
+    setFind(""); setSearchOpen(false); setDeepFind(true)
     if (open) {
       showModalWithoutChoice(node)
       setPage(null); setTyped(""); setError("")
