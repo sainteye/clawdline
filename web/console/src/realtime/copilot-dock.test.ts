@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { BUBBLE_MARGIN, BUBBLE_SIZE, CopilotDock, bubbleSide, firstPoint, isTap, restingPoint } from "./copilot-dock.ts"
 
 const PHONE = { width: 375, height: 812 }

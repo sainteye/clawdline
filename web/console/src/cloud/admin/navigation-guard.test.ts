@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node loads the TypeScript source directly.
 import { guardCodeNavigation, mayLeaveCode } from "./navigation-guard.ts"
 
 test("leaving a one-time code waits for the actual answer", async () => {

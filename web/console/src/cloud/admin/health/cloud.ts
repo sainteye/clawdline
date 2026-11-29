@@ -10,16 +10,12 @@
  * clears everything held, so one account's evidence never shows under another.
  * Nothing is imported at run time, so node's strip-types tests load it as it is. */
 import type { HealthRoute } from "./route.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { windowBounds } from "./route.ts"
 import type { EventsBody, IncidentDetailBody, IncidentListBody, IncidentRow, OutcomesBody, OverviewBody, SourcesBody, StoredEvent } from "./stored.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { parseEvents, parseIncidentDetail, parseIncidentList, parseOutcomes, parseOverview, parseSources, StoredContractError, STORED_BOUNDS } from "./stored.ts"
 import type { ProbesBody } from "./probes.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { parseProbes } from "./probes.ts"
 import type { AggregatesBody, TrendRange } from "./aggregates.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { parseAggregates, trendWindow } from "./aggregates.ts"
 
 /** Bounds of one load. Registered as console.health_ui_* (internal/domain/capacity). */

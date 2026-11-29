@@ -165,21 +165,26 @@ function walk(dir, out) {
   }
 }
 
-export function scanWeb(ts, webDir) {
+/** Production source files of the named workspaces, sorted: repository-relative `path`, absolute `abs`. */
+export function scanWebFiles(webDir, workspaces = ["contract", "core", "console"]) {
   const repo = resolve(webDir, "..")
   const files = []
-  for (const ws of ["contract", "core", "console"]) {
+  for (const ws of workspaces) {
     const src = join(webDir, ws, "src")
     if (existsSync(src)) walk(src, files)
   }
+  return files.sort().map((abs) => ({ abs, path: relative(repo, abs).split(sep).join("/") }))
+}
+
+export function scanWeb(ts, webDir) {
   const imports = []
   const functions = new Map()
   let scanned = 0
-  for (const path of files.sort()) {
+  for (const { abs: path, path: repoRelative } of scanWebFiles(webDir)) {
     const text = readFileSync(path, "utf8")
     if (isGenerated(text)) continue
     scanned++
-    const r = scanSource(ts, relative(repo, path).split(sep).join("/"), relative(webDir, path).split(sep).join("/"), text)
+    const r = scanSource(ts, repoRelative, relative(webDir, path).split(sep).join("/"), text)
     imports.push(...r.imports)
     for (const [k, v] of r.functions) functions.set(k, v)
   }

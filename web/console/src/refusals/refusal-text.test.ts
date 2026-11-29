@@ -3,9 +3,7 @@ import assert from "node:assert/strict"
 import japanese from "../../public/catalogs/ja.json" with { type: "json" }
 import traditional from "../../public/catalogs/zh-Hant.json" with { type: "json" }
 import english from "../../public/catalogs/en.json" with { type: "json" }
-// @ts-expect-error -- Node runs the TypeScript source test directly.
 import { activateCatalog, resetCatalogForTest } from "../catalog.ts"
-// @ts-expect-error -- Node runs the TypeScript source test directly.
 import { failureSentence } from "./refusal-text.ts"
 
 test("a wire refusal uses its detail without losing the failure tag or acknowledgement", () => {

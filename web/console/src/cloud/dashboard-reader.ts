@@ -1,8 +1,5 @@
-// @ts-expect-error -- Node's strip-types runner needs source extensions.
 import { RelayReader, type CloudReadClient } from "./relay-reader.ts"
-// @ts-expect-error -- Node's strip-types runner needs source extensions.
 import { CARRY_TABLE } from "./carry.ts"
-// @ts-expect-error -- Node's strip-types runner needs source extensions.
 import { RelayWriter, writeRoute } from "./relay-writer.ts"
 
 /** A pinned read for inspection. Never install it as the console's active reader. */

@@ -1,14 +1,9 @@
-// @ts-expect-error -- Node's type-stripping tests resolve the source module.
 import { GITHUB_CHANGES_PATH, GITHUB_CHANGES_TOOL, GITHUB_REPORT_GUIDANCE, githubReportRange, localGitHubDate, type GitHubPreset } from './copilot-github-changes.ts'
-// @ts-expect-error -- Node tests load this TypeScript module directly.
 import {readBoardDirectory,boardMembership,querySessionBoards} from './copilot-board-queries.ts'
 import type {SessionBoardTarget} from '../session/SessionBoards.js'
 import type {OperationObserver} from './copilot-history.js'
-// @ts-expect-error -- Node's type-stripping tests resolve the source module.
 import { callControlGuidance } from './copilot-call-control.ts'
-// @ts-expect-error -- Node tests load this TypeScript module directly.
 import { machineCatalogSource } from '../model-catalog/machine.ts'
-// @ts-expect-error -- Node executes the TypeScript source in tool tests.
 import { SESSION_BOARD_TOOLS } from './copilot-session-boards.ts'
 import type { Icon } from '@clawdline/contract'
 /**
@@ -30,18 +25,12 @@ import type { Icon } from '@clawdline/contract'
  *   between them.
  */
 
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { UNOPENED_MACHINE_HEADER, UNOPENED_READ_HEADER } from "../cloud/unopened-read.ts"
-// @ts-expect-error -- Node's strip-types runner needs source extensions.
 import { helpContents, helpRead, type HelpSection } from "./copilot-help.ts"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { menuFingerprint } from "../session/fingerprint.ts"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { listSeparator } from '../punctuation.ts'
-// @ts-expect-error -- Node executes the TypeScript source in tests.
 import { COPILOT_SPEECH_GUIDANCE, COPILOT_WORK_DISABLED_GUIDANCE } from './copilot-speech.ts'
 
-// @ts-expect-error -- Node executes TypeScript sources directly in tests.
 import {SESSION_REPORT_SESSIONS,groupByProject,projectBatchSize,projectName,sessionNamePosition,sameReference,relativeSession,type SessionReference,type SpokenReference} from './copilot-reports.ts'
 
 /** Every content read names its Session on purpose: the copilot is opened inside another one. */

@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { laneOnScreen, laneOwesRead, scheduleRetryDelayMs, SCHEDULE_READ_DEADLINE_MS } from "./schedules-lane.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { HeldReads, READS_OUT_PER_TARGET } from "../poll.ts"
 
 test("a section with a box and no hidden ancestor is on screen", () => {

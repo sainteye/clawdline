@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { presentVoiceSource } from "./voice-source.ts"
 
 test("the voice source quietly names Linux while retaining the exact machine", () => {

@@ -1,7 +1,6 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node loads the source extension.
 import {libraryItems,libraryGroups,libraryRevision,resolvedLibraryTitle,mergeLibraryMessages} from "./library-items.ts"
 
 const fence={key:{machine_id:"machine",bot_id:"bot"},conversation_id:"chat",project:{machine_id:"machine",project_id:"project",canonical_id:"canonical",kind:"repository"},binding_id:"",generation:1} as W.ProjectAssistantFence

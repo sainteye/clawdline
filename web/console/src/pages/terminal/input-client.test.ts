@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { MAX_BATCH_BYTES, MAX_QUEUED_BYTES, RENEW_MS, TerminalInputClient } from "./input-client.ts"
 
 /** A clock that moves only when the test says so. */

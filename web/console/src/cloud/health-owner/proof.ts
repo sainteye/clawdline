@@ -2,7 +2,6 @@
  * The viewer proof Cloud requires before it returns or deletes sealed bytes (§13.3):
  * signed by this browser's registered Ed25519 device key, never by the master secret.
  */
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { base64Encode, canonicalJSON } from "./crypto.ts"
 
 export const READ_PROOF_SCHEMA = "clawdline.health-sealed-read/1"

@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's test runner loads TypeScript source.
 import { helpRoute,helpAccess,translationState,conversationView,githubAvatarSource,type Message,type Article } from "./model.ts"
 test("help routes remain independent of a machine or pairing",()=>{
  assert.deepEqual(helpRoute("/help/questions/sq_one"),{page:"thread",id:"sq_one"})

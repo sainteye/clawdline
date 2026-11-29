@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { base64Bytes } from "../legacy/js/net/cloud-crypto.js"
-// @ts-expect-error -- Node's strip-types runner loads the TypeScript source.
 import { DIRECT_CHUNK_MS, DIRECT_CHUNK_UNITS, DIRECT_LABEL, DIRECT_MESSAGE_BYTES, DIRECT_NEGOTIATE_MS, DIRECT_STUN, DirectLink, DirectReassembler, directAttemptRecorder, directAttemptStage, directCandidateCounts, directMessages, directSelectedPair, sealDirectOffer } from "./terminal-direct.ts"
 import type { DirectChannelLike, DirectPeerLike } from "./terminal-direct.js"
 import type { TerminalEnvelope } from "./terminal-transport.js"

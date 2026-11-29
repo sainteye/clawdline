@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strips the TypeScript source for this repository's tests.
 import { machineForAddress } from "./document-target.ts"
 
 test("a complete document link selects its machine before a remembered choice", () => {

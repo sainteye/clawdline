@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's type-stripping tests resolve the source module.
 import { SESSION_STATUS_SPEECH } from './copilot-speech.ts'
 
 /** Call-local identity and presentation state. No model, storage or write authority. */

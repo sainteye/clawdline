@@ -1,6 +1,5 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import {orderedGroupMembers} from "./group-editor-order.ts"
 const key=(bot_id:string)=>({machine_id:"machine",bot_id}),id=(bot_id:string)=>JSON.stringify(["machine",bot_id])
 const existing=[key("bob"),key("alice")],candidates=[key("alice"),key("charlie"),key("bob")]

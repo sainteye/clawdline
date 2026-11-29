@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- esbuild bundles the TypeScript source for Node's test runner.
 import { listViewerDevices, revokeViewerDevice } from "./viewer-devices.ts"
 
 const answer = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status })

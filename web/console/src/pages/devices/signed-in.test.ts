@@ -7,7 +7,6 @@
 // again agrees.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node's strip-types runner.
 import { devicePermission, grantOutcome, readSignedIn, revokeDevice, setDevicePermission } from "./signed-in.ts"
 
 type Call = { url: string; init?: RequestInit }

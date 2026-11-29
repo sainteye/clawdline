@@ -4,19 +4,12 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import english from "../../../public/catalogs/en.json" with { type: "json" }
-// @ts-expect-error -- Node runs this source test directly.
 import { resetCatalogForTest, type CatalogTag } from "../../catalog.ts"
-// @ts-expect-error -- Node runs this source test directly.
 import { localizedPlaybook, playbookWord, playbookWordFor } from "../../playbook-words.ts"
-// @ts-expect-error -- Node runs this source test directly.
 import { dictationStatus } from "../../pages/settings/window/copy.ts"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts.
 import { completeDays, loadOverview, parseOverview, trend } from "./api.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { ADMIN_ROUTES, ADMIN_NAV_ROUTES, adminNavPath, adminPath, adminRoute, adminWords, bootAdminCatalog, type AdminWord } from "./words.ts"
-// @ts-expect-error -- Node runs this source test directly.
 import { healthRoute } from "./health/route.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { demoOverview } from "./demo.ts"
 
 function body(over: Record<string, unknown> = {}) {

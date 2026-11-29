@@ -1,11 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 import { invalidScheduleErrorHTML, scheduleErrorCopy } from "./schedule-errors.ts"
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 import { nextWord } from "./next-strings.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { withCatalog } from "./catalog-testing.ts"
 
 withCatalog("zh-Hant")

@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { SessionRow } from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { onMachineChanged } from "../cloud/machine-switch.ts"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { STATUS_FRESH_MS } from "../cloud/status-projection.ts"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { ANTIGRAVITY_STATE_FRESH_MS, assistantQueuesInput, type AssistantFacts } from "./antigravity-ui.ts"
 
 export type AssistantFactsReading = { kind: "loading" | "error" | "stale" | "unknown" | "ready"; assistants: AssistantFacts[]; expiresAt?: number }

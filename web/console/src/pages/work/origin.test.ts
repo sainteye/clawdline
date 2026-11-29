@@ -2,7 +2,6 @@
 // `node --test --experimental-strip-types web/console/src/pages/work/origin.test.ts`.
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { clockOf, originLine, workOrigin } from "./words.ts"
 
 const at = Math.floor(new Date(2026, 8, 25, 9, 5).getTime() / 1000)

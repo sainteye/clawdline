@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { assignFloors, crowd, TowerZoneShown, floorOfBot, leadPlace, leadPoint, projectOf, idleMood, slotPoint, strollPoint, towerBots, towerMood, towerSummary, TowerRecentMs, TowerSleepMs, waitingList, activeWork, portalHelpers } from "./tower-state.ts"
-// @ts-expect-error Node executes source extensions.
 import { words } from "../words.ts"
 
 const now = Date.parse("2026-11-20T12:00:00Z")

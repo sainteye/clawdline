@@ -2,9 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import type { SessionRow } from "@clawdline/contract"
 import type { SessionWorkV2 } from "./api.js"
-// @ts-expect-error -- a `.ts` path is required by Node's native type stripping.
 import { ASSIGNMENT_SETTLE_MS, SessionListReader, readSessionListWith, sessionListFailureCode, assignmentCandidates, assignmentChoiceRows, assignmentChoices, assignmentChoicesWords, assistantName, sessionListComplete, awaitsAcceptance, rememberAssistant, rememberedAssistant, sessionActivityName, sessionWorkCounts, sessionWorkLabel, sessionWorkStateName } from "./session-assignment.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { withCatalog } from "../../catalog-testing.ts"
 
 withCatalog("zh-Hant")

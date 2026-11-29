@@ -1,10 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import { catalogPicker, paSelectStatus } from "./picker.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { isCurrentModel, currentModelRow } from "./match.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { machineCatalogSource } from "./machine.ts"
 
 const words = {

@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's test runner loads TypeScript source.
 import { supportCall, SupportFailure } from "./api.ts"
 test("a member mutation carries the same caller-owned key and body on an explicit retry",async()=>{
  const calls:{url:string;init:RequestInit}[]=[]

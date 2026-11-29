@@ -1,7 +1,6 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import {ServerObservation,type ServerObservationState} from "./dev-server-observation.ts"
 
 function deferred<T>(){

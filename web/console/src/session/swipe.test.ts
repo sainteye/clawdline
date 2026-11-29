@@ -7,7 +7,6 @@
 // whether a passive listener got the gesture at all.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { ACTION_WIDTH, actionWidth, archivable, BOTH_WIDTH, BUTTON_WIDTH, offsetFor, revealFor, richSessionSwipeActions, sessionSwipeActions, settleOpen, Swipes, type RevealWords } from "./swipe.ts"
 
 const WORDS: RevealWords = {

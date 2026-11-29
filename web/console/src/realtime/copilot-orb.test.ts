@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { QUIET, easeLook, frameDue, levelFromSamples, orbLook, orbPixelRatio, settled, smoothLevel } from "./copilot-orb.ts"
 
 const sine = (amplitude: number, n = 512) =>

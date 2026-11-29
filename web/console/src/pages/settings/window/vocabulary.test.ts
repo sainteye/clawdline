@@ -2,7 +2,6 @@
 // `node --test web/console/src/pages/settings/window/vocabulary.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { cleanVocabulary, validTerm, VOICE_VOCABULARY_TERMS } from "./vocabulary.ts"
 
 test("a hand-edited list is cleaned to what the daemon accepts", () => {

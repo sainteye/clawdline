@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { workV2CreateDecision } from "./create-decision.ts"
 
 const body = {

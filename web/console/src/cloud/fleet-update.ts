@@ -1,7 +1,6 @@
 import type { UpdateApplyState, UpdateState } from "@clawdline/contract"
 import type { CloudMachine } from "./copied.js"
 import type { CloudReadClient } from "./relay-reader.js"
-// @ts-expect-error -- Node runs source tests with type stripping.
 import { buildName, cachedUpdateAfterFreshFailure, classifyUpdateRead, type UpdateRead } from "../machine/update-model.ts"
 
 /**

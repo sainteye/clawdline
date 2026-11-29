@@ -1,5 +1,4 @@
 import type { TerminalCloudClient, RelayEvent } from "./terminal-transport.js"
-// @ts-expect-error -- Node's strip-types runner loads source paths.
 import { RECEIPT_MS } from "./terminal-session.ts"
 
 export interface TerminalConnectionRow {

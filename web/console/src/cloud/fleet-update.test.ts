@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node runs the source test with type stripping.
 import { fleetUpdateFacts, readFleetUpdate } from "./fleet-update.ts"
-// @ts-expect-error -- Node runs the source test with type stripping.
 import { createUpdateReadStore } from "../machine/update-model.ts"
 
 test("fleet updates ask only the named machine and preserve typed outcomes", async () => {

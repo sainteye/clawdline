@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node's strip-types test runner needs the source extension.
 import { deletePlaybook, createPlaybook, updatePlaybook } from "./snippets-api.ts"
 import english from "../../public/catalogs/en.json" with { type: "json" }
 import traditionalChinese from "../../public/catalogs/zh-Hant.json" with { type: "json" }

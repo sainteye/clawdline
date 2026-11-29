@@ -6,7 +6,6 @@ import {build} from "esbuild"
 import React from "react"
 import {renderToStaticMarkup} from "react-dom/server"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import {answeredMemoryRows,memoryCardsInSection} from "./chat-items.ts"
 
 // A Bot asked by another Bot to get the person's decision: the asked Bot (Beacon)

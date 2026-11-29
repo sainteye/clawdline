@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strips source TypeScript in this browser-free test.
 import { installVoiceModelAt, readVoiceSetupAt } from "./voice-setup-call.ts"
 
 async function withAnswer<T>(body: unknown, run: () => Promise<T>) {

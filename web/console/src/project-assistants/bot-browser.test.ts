@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import { ProjectAssistantSourceClient, assistantRelayRequest, capturedAssistantRelayFetch, type AssistantGrant } from "../cloud/project-assistants.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { botFromFragment } from "./client.ts"
 
 test("a Bot notice selects its chat without accepting a partial or ambiguous destination",()=>{

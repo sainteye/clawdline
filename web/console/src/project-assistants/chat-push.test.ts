@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import {chatEventDelay, chatPushSignal} from "./chat-push.ts"
 
 const summary=(over:Partial<W.ProjectAssistantBotSummary>={})=>({version:4,activity_at:"2026-11-25T00:00:00Z",unread_count:0,latest_message:"hi",status:"idle",activity:"",pending_permissions:0,...over}) as W.ProjectAssistantBotSummary

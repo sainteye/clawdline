@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for Node's strip-types test runner.
 import { isRefusal, RefusalError } from "../../../core/src/refusal.ts"
 import { failureSentence } from "../legacy/js/core/failure-text.js"
 

@@ -1,5 +1,4 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import {botIdentity} from "./view-state.ts"
 
 /** Retained members keep the room's order; new selections follow afterward. */

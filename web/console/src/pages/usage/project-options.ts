@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node runs source tests with type stripping.
 import { sha256Hex } from "../../session/fingerprint.ts"
 import type { ProjectPickerOption } from "../../ui/ProjectPicker.js"
 

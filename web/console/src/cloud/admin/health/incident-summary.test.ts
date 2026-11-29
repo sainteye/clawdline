@@ -5,9 +5,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { BundleFact } from "./stored.ts"
 import type { IncidentInput, IncidentReading } from "./incident-summary.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { eventWords, readIncident, stageWords } from "./incident-summary.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { healthWords } from "./words.ts"
 
 const en = healthWords("en")

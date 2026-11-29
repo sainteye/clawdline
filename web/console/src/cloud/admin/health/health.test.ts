@@ -5,13 +5,9 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { HealthQuery } from "./types.ts"
 import type { HealthTarget } from "./model.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { HEALTH_BOUNDS, HealthContractError, parseHealthSnapshot } from "./parse.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { buildEvidence, healthPath, healthTarget, keepSelection, latencyView, placeLane, rankIncidents, rateView, stageProgress, worstOutcome } from "./model.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { failureForStatus, healthReducer, HealthSourceError, httpHealthSource, initialHealthState, loadHealth } from "./source.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { HEALTH_WORD_TABLES, healthDuration, healthWords } from "./words.ts"
 
 const W = { start: "2026-10-20T09:00:00Z", end: "2026-10-20T10:00:00Z" }

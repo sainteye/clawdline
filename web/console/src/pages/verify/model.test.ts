@@ -4,9 +4,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import type { UsageCompactionComparison, UsageCompactionGroup, Verification } from "@clawdline/contract"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { comparisonNotes, comparisonRows, dueWords, splitRows, tally } from "./model.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { verifyWordIn, type VerifyWord } from "./words.ts"
 
 function row(id: string, fields: Partial<Verification> = {}): Verification {

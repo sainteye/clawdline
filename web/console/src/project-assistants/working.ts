@@ -1,9 +1,6 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import { botFailureText } from "./source-errors.ts"
-// @ts-expect-error Node executes source extensions.
 import { sessionReportLine } from "./session-report.ts"
-// @ts-expect-error Node executes source extensions.
 import { compactedNoticeText, legacyMemoryProposalTitle } from "./notice-text.ts"
 import type { Words } from "./words"
 

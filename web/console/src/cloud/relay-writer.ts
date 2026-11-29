@@ -33,15 +33,11 @@
 import type { CarriedWord } from "./carry.js"
 import { videoChunkAnswer } from "../legacy/js/net/video.js"
 import { VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "../legacy/js/net/document-links.js"
-// @ts-expect-error -- Node loads the source extension in focused behavior tests.
 import { usageOverviewQuery } from "./carry.ts"
 import type { CloudIdentity, CloudReadClient, CloudRow, SeamRow } from "./relay-reader.js"
 import { authenticatedRefusalKey } from "./refusal-client.js"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { machineCommands } from "./machine-commands.ts"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { isVoiceCall } from "./voice-call.ts"
 
 // One admitted request may wait behind one turn, and each turn may try two

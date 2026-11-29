@@ -9,19 +9,12 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { HealthRoute } from "./route.ts"
 import type { FixtureScenario } from "./fixture.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { hostLoss, parseProbes, PROBE_BOUNDS, probePageState, targetEvidence } from "./probes.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { parseAggregates, trendLanes } from "./aggregates.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { StoredContractError } from "./stored.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { HEALTH_UI_LIMITS, loadStored, planFor, readURL } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { healthHref, healthRoute, isProbeView, routeKey } from "./route.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { fixtureAnswer } from "./fixture.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { HEALTH_WORD_TABLES } from "./words.ts"
 
 const NOW = Date.parse("2026-10-20T12:34:56.000Z")

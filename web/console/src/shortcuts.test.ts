@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strip-types loads the source extension.
 import { matchShortcut, shortcutLabel, shortcutAria, macKeyboard } from "./shortcuts.ts"
 
 const key = (key: string, extra: Partial<KeyboardEvent> = {}) => ({

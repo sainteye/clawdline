@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { StreamHandlers } from "@clawdline/core"
-// @ts-expect-error -- Node executes source extensions.
 import { shareLocalEvents } from "./local-events.ts"
 
 test("fleet and screen listeners share one connection and catch up after a reopen", () => {

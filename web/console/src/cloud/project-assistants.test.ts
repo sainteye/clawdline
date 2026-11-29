@@ -2,20 +2,13 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import http from "node:http"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node executes source extensions.
 import { ProjectAssistantSourceClient, ProjectAssistantRegistry, assistantRelayRequest, cloudAssistantGrants, capturedAssistantRelayFetch, type AssistantGrant, type AssistantFetch, type AssistantRelayConnection } from "./project-assistants.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { command, errorCode } from "../project-assistants/client.ts"
-// @ts-expect-error -- Node executes source extensions.
 import * as clientModule from "../project-assistants/client.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {validLoginIntent} from "../project-assistants/login-profile-intent.ts"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"
-// @ts-expect-error -- Node executes source extensions.
 import { CARRIED } from "./carry-generated.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { RosterStreamFailure } from "../project-assistants/roster-stream.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { BotReadObservation } from "../project-assistants/read-observation.ts"
 
 test("Bot read diagnostics report the received response size with its sequence", () => {

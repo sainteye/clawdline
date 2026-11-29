@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { JUMP_AT_END_PX, atNewest, fromNewest, jumpOffered } from "./jump.ts"
 
 const box = (scrollTop: number, scrollHeight = 5000, clientHeight = 800) => ({ scrollTop, scrollHeight, clientHeight })

@@ -1,5 +1,4 @@
 /** Cross-machine writes never infer a destination from the selected console machine. */
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { machineCommands } from "./machine-commands.ts"
 export interface ActionDestination {
   machineID: string

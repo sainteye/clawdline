@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node runs TypeScript source directly.
 import { communityTitle, communityEntry, communityRoute, publicConversation, topicClosed, type PublicMessage } from "./model.ts"
 test("Issues and Ideas have independent routes and new discussions keep their selected type", () => {
   assert.equal(communityRoute("/community/issues").requestType, "issue")

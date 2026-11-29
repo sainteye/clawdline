@@ -126,6 +126,15 @@ Go, measured from the outermost function so that a component's handlers count to
 component; `?:` counts as a branch, and JSX is an expression. The 111 functions already over a
 limit are in `web/function-size-baseline.txt`; `--tighten` lowers and removes entries only.
 
+`web/console/tools/check-timer-workarounds.mjs` keeps the console from ordering its own work by
+waiting for the browser: two nested `requestAnimationFrame` calls, or a `setTimeout` callback
+with no delay, say "later" without saying what is awaited. The voice copilot waited two frames
+for a Session's sheet to mount its listener; it now leaves a request keyed by Session that the
+sheet takes when it mounts (`session/snippets-request.ts`). The 16 files that still did so on
+2026-11-29 are in `web/timer-workaround-baseline.txt`, whose counts may not grow. Most wait for
+the browser itself (a painted frame before a transition or a navigation snapshot, a revoked
+download URL); `cloud/CloudSessionSheets.tsx` still waits a frame for a page it navigated to.
+
 A port is one thing the platform does: `TerminalHost` (list, open, send, interrupt, close,
 reveal, read the screen), `ProcessHost`, `ScreenHost`, `KeyHost` and others
 (`internal/app/ports/ports.go`). A platform capability is answered by name before anything is

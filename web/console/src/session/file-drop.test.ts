@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's type-strip runner uses the source extension.
 import { droppedFiles, droppedReferences, quoteDroppedPath } from "./file-drop.ts"
 
 function drag(files: File[], uris = "", directories: string[] = []): DataTransfer {

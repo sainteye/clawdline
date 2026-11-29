@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { showLeadStarter } from "./lead-starter.ts"
-// @ts-expect-error Node executes source extensions.
 import { en, zhHant } from "./words.ts"
 
 const fresh = { thread: false, lead: true, loaded: true, writable: true, messages: 0, earlier: false, sending: false, queued: 0, draft: "" }

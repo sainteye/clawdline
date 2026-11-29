@@ -25,19 +25,12 @@ import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { RelayReader, type CloudIdentity, type CloudRow } from "./relay-reader.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { RelayWriter, writeRoute, type CloudWriteClient } from "./relay-writer.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { menuFingerprint } from "../session/fingerprint.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { outcomeOf } from "../session/outcome.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { PendingSends } from "../session/pending.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { PressHolds, postPress } from "../session/press-holds.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { Sender, postCard, readTranscript } from "../session/sender.ts"
 // The copied client's own failure constructors: a machine refusal reaches the
 // writer through these and nowhere else.

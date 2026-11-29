@@ -2,10 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
-// @ts-expect-error -- Node reads the TypeScript source in its strip-types test runner.
 import { connectLiveDictation, readDictationEngine, writeDictationEngine } from "./live-dictation.ts"
 
-// @ts-expect-error -- Node reads the TypeScript source in its strip-types test runner.
 import { startWhisperPreview } from "./whisper-preview.ts"
 
 test("read the selected engine from the active machine and recognize older daemons", async () => {

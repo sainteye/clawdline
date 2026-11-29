@@ -1,6 +1,5 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-// @ts-expect-error -- Node loads TypeScript directly.
 import {runCopilotTool,sessionUpdateEvent,type ToolDeps} from './copilot-tools.ts'
 import type {SessionBoardTarget,SessionMessageBoard} from '../session/SessionBoards.tsx'
 const rows=[{id:'%1',label:'Current lead',assistant:'codex',sessionId:'conversation-one',state:'idle'},{id:'%2',label:'Member',assistant:'codex',sessionId:'conversation-two',state:'idle'},{id:'%3',label:'Unassigned',assistant:'codex',sessionId:'conversation-three',state:'idle'}]

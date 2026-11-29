@@ -2,7 +2,6 @@
 // Provider reference snapshots are merged with metadata read by the daemon.
 // Choosing a row only fills its invocation; sending remains an explicit action.
 // File-backed metadata uses the daemon's five-minute freshness window.
-// @ts-expect-error -- Node source tests use the source extension.
 import { commandCatalog, commandDescription, commandInvocation, type MenuCommand } from "./command-catalog.ts"
 export { commandDescription, commandInvocation }
 

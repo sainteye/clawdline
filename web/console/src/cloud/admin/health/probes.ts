@@ -15,7 +15,6 @@
  * A list past the Cloud's own bounds is refused (`contract_bound`), never cut.
  * Nothing is imported at run time except stored.ts, so node's strip-types tests load it as it is. */
 import type { Envelope } from "./stored.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { parseEnvelope, StoredContractError, storedReaders } from "./stored.ts"
 
 const { shape, obj, id, idOrNull, instant, instantOrNull, int, nat, natOrNull, bool, oneOf, list } = storedReaders as typeof import("./stored").storedReaders

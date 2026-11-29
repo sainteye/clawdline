@@ -5,7 +5,6 @@
 // What the page draws is held in `session/archive.e2e.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `session/order.test.ts`.
 import { archivedName, archivedWhen, entryLine, withoutRestored, type Outcome } from "./model.ts"
 
 const words = (key: string, holes: Record<string, string> = {}) =>

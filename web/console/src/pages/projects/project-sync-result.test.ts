@@ -2,9 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   describeSyncResult, syncStateWord,
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 } from "./project-sync-result.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { withCatalog } from "../../catalog-testing.ts"
 
 withCatalog("zh-Hant")

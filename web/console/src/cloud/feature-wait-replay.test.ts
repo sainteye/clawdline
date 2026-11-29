@@ -24,7 +24,6 @@
 // evidence. Real timers, because the wait is one.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- node runs the source TypeScript directly.
 import { RelayReader, FEATURE_WAIT_MS, REMEMBERED_COMMANDS_CUT, machineWordPending, type CloudEvent, type CloudReadClient } from "./relay-reader.ts"
 
 const MACHINE = "mac-a"

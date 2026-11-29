@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { approvalChoices, withApproval } from "./approvals.ts"
 test("a new Bot starts in the agent's Auto mode, with Approve automatically last",()=>{
   const { choices, selected } = approvalChoices("claude", "ask", "", "Approve automatically", "Reads")

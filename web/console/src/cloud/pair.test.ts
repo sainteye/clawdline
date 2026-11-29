@@ -13,7 +13,6 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts. It sits on one line because the directive answers for the line the path is on.
 import { INVITATION_KEY, PairingRun, dropInvitation, invitationInHash, pairingAppLink, pairingCommand, pairingEnding, takeInvitation, watchInvitations, type OpenedPairing, type PairState, type PairStart, type PendingOffer } from "./pair.ts"
 
 const OFFER: PendingOffer = {

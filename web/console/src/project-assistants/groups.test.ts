@@ -1,9 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node executes source extensions.
 import { ProjectAssistantSourceClient, assistantRelayRequest, type AssistantGrant } from "../cloud/project-assistants.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { command, errorCode, provablyNotSent } from "./client.ts"
 
 const signal=()=>new AbortController().signal,key={machine_id:"machine",bot_id:"room"}

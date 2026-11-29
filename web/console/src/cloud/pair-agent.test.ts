@@ -11,7 +11,6 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts.
 import { defaultPairAssistant, pairAgentMatches, pairingOfferDigest, readPairAgentComparison, PAIR_AGENT_EVENT, PAIR_AGENT_HANDLER, agentOutcome, agentSaid, elapsedSaid, handPairToAgent, localPairing, listenPairAgent, pairAgentAvailable, progressSaid, readPairAgentEvent, type PairAgentReply } from "./pair-agent.ts"
 
 test("pairing defaults to Codex only when the helper has a spent Claude window and usable Codex quota", () => {

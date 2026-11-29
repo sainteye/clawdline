@@ -1,26 +1,17 @@
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { BotReadObservation, type BotReadMode } from "../project-assistants/read-observation.ts"
 import { base64Bytes } from "../legacy/js/net/cloud-crypto.js"
 import { isFailureCode, RELAY_CTL_MAX_BYTES } from "../legacy/js/net/cloud-failure.js"
 import type * as W from "@clawdline/contract"
 import type { CapabilityGap } from "../project-assistants/source-errors.ts"
 import type { CharterRequestBody, MemoryReadDetail, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { errorCode, failure, projectChoices, notSent, provablyNotSent } from "../project-assistants/client.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { readViewRequest, readView } from "../project-assistants/read-views.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { RosterSSEDecoder, validateRosterRequest, RosterStreamFailure } from "../project-assistants/roster-stream.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { createViewState, canRead } from "../project-assistants/view-state.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { rosterMood, rosterShownState, type BotMood } from "../project-assistants/working.ts"
 import type { CloudClientHandle, CloudMachine } from "./copied.js"
-// @ts-expect-error -- Node executes source extensions.
 import { machineCommands } from "./machine-commands.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {validRoutineTrigger, isHookTrigger} from "../project-assistants/routine-events.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {validRoutineHookAnswer} from "../project-assistants/routine-hook-intent.ts"
 import type { WorkV2Item } from "../pages/work/api.js"
 

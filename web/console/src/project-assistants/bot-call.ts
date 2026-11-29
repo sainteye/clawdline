@@ -1,5 +1,4 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { sameConversation, sameFence } from "./view-state.ts"
 
 export type CallFailure = "unsupported" | "language" | "microphone" | "audio" | "disconnected" | "sendFailed" | "sendUnknown"

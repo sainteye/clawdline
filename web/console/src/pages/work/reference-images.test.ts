@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { RefusalError } from "@clawdline/core/refusal"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { CLOUD_BUSY_BACKOFF_MS, createReferenceImageLoader, referenceImageURL } from "./reference-images.ts"
 
 /** A fetch whose answers the test hands out one at a time, counting what is open. */

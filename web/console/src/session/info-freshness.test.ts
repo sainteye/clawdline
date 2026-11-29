@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node's strip-types runner.
 import { conversationBecameKnown, factsMissConversation } from "./info-freshness.ts"
 
 test("a provider conversation appearing makes the pre-rollout answer stale", () => {

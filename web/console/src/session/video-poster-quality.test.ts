@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's source runner needs the TypeScript extension.
 import { videoPosterScore } from "./video-poster-quality.ts"
 
 const width = 64, height = 36

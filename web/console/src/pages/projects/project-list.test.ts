@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { activityUnknownScope, currentProjectSummary, localizePinnedProjectStatus, projectActivityWords, projectListWords, projectOpenLabel, replaceSuffix } from "./project-list.ts"
 
 test("an unavailable activity read says which number is missing without judging Project progress", () => {

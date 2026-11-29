@@ -1,6 +1,5 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import {routineEditBase} from "./routine-edit-base.ts"
 
 const opened={id:"r",version:3,name:"Check in",instruction:"Say hello",triggers:[{type:"schedule",calendar:"daily"}],timeout_seconds:600,enabled:true}

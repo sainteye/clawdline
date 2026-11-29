@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node runs this test against the source file directly.
 import { BOARD_DETAIL_KEY, readBoardDetailMode, writeBoardDetailMode } from "./board-detail-mode.ts"
 
 function memory() {

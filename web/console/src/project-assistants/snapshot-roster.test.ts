@@ -1,9 +1,7 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type {SourceClient} from "./client"
-// @ts-expect-error -- Node executes source extensions.
 import {readSnapshotRoster,serialSnapshotRefresh,followSnapshotRoster} from "./snapshot-roster.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {failure,errorCode} from "./client.ts"
 
 test("snapshot refresh replaces only loaded coverage using fresh query cursors",async()=>{

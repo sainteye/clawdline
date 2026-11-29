@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for Node's type-strip runner.
 import { readAnswer, readAnswered, readFailure, readReady, readValue } from "./read-state.ts"
 
 test("loading, authoritative empty, refusal, and no answer remain different states", () => {

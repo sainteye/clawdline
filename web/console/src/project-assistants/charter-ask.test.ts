@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { askPolicyFromText, insertAskRow, isAskSectionHeading, parseAskPolicy, removeAskRow, sectionAskPolicy, serializeAskPolicy, shownAskRows } from "./charter-ask.ts"
-// @ts-expect-error Node executes source extensions.
 import { charterSections, replaceCharterSection, sectionFromParts, sectionParts } from "./charter-text.ts"
 
 const canonical = "## 什麼要問你\n\n### 不用問，直接做\n\n- 已審的修正整合進 main\n- 推 GitHub\n\n### 一定要問\n\n- 公開 Release\n- 花錢\n\n### 例外狀況\n\n- 低於 NTD 5 的 API 呼叫不用先問\n\n### 怎麼問\n\n用 ask_person 問一次。"

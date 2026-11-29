@@ -1,12 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's behavior runner loads source extensions.
 import { codegraphInstructions,codegraphGuidanceStatus,codegraphIndexHint } from "./session-guidance.ts"
-// @ts-expect-error -- Node's behavior runner loads source extensions.
 import { PendingSends,turnWords } from "../session/pending.ts"
-// @ts-expect-error -- Node's behavior runner loads source extensions.
 import { postCard,postEnter,typedEnd } from "../session/sender.ts"
-// @ts-expect-error -- Node's behavior runner loads source extensions.
 import { Cards } from "../session/persist.ts"
 
 test("guidance receipts describe provision rather than model use",()=>{

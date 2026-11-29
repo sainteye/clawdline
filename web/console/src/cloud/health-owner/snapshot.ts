@@ -8,7 +8,6 @@
  * Nanosecond counts can exceed 2^53, so every int64 stays a decimal string here; it is never
  * turned into a Number. A missing count is `null` (unknown), never 0.
  */
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { SealedError } from "./crypto.ts"
 
 export const SNAPSHOT_SCHEMA = "clawdline.health-owner-diagnostics/1"

@@ -6,23 +6,14 @@ import { build } from "esbuild"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import type { SessionRow } from "@clawdline/contract"
-// @ts-expect-error -- Node's test runner resolves the TypeScript source.
 import { antigravitySlashDraft, assistantAdmits, assistantComposeAdmits, assistantLabel, assistantMenuAdmits, assistantProtocolOwned, assistantRolesAdmit, assistantTurnIncomplete, assistantTurnFailureCode, assistantTurnFailureWord, assistantUnavailable, isAssistant, sessionActionVisibility, type AssistantFacts } from "./antigravity-ui.ts"
-// @ts-expect-error -- Node's test runner resolves the TypeScript source.
 import { startedRow } from "./started-row.ts"
-// @ts-expect-error -- Node's test runner resolves the TypeScript source.
 import { startPath, resumePath } from "./place-routes.ts"
-// @ts-expect-error -- Node's test runner resolves the TypeScript source.
 import { nativeTerminalAvailable, nativeTerminalCommand } from "./native-terminal-command.ts"
-// @ts-expect-error -- Node's test runner resolves the TypeScript source.
 import { writeRoute } from "../cloud/relay-writer.ts"
-// @ts-expect-error -- Node's test runner resolves the TypeScript source.
 import { statusProjection } from "../cloud/status-projection.ts"
-// @ts-expect-error -- Node's test runner resolves the TypeScript source.
 import { statusSource } from "../cloud/status-source.ts"
-// @ts-expect-error -- Node's test runner resolves the TypeScript source.
 import { RelayReader } from "../cloud/relay-reader.ts"
-// @ts-expect-error -- Node's test runner resolves the TypeScript source.
 import { NEW_SESSION_ASSISTANTS } from "../pages/work/session-assignment.ts"
 import english from "../../public/catalogs/en.json" with { type: "json" }
 import chinese from "../../public/catalogs/zh-Hant.json" with { type: "json" }

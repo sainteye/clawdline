@@ -1,23 +1,15 @@
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { nativeTerminalAvailable } from "./native-terminal-command.ts"
 import test from "node:test"
 import { makeJSONFetch } from "@clawdline/core/refusal"
 import english from "../../public/catalogs/en.json" with { type: "json" }
 import chinese from "../../public/catalogs/zh-Hant.json" with { type: "json" }
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogRefusalDetail } from "../catalog.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { withCatalog } from "../catalog-testing.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { startPath, resumePath } from "./place-routes.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { writeRoute } from "../cloud/relay-writer.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { STATUS_FRESH_MS, statusProjection } from "../cloud/status-projection.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { pinnedQuestion } from "../cloud/status-source.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { antigravitySlashDraft, assistantAdmits, assistantComposeAdmits, assistantMenuAdmits, assistantStateCurrent, assistantLabel, assistantRolesAdmit, assistantQueuesInput, sessionActionVisibility, assistantUnavailable, isAssistant, type AssistantFacts } from "./antigravity-ui.ts"
 
 const active: AssistantFacts = { id: "antigravity", installed: true, authState: "ready", integrationState: "active",

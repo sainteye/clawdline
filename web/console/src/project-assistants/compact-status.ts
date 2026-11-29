@@ -1,5 +1,4 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node's strip-types runner loads source extensions.
 import { compactedNoticeText } from "./notice-text.ts"
 import type { Words } from "./words"
 

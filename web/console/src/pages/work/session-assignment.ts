@@ -1,12 +1,8 @@
-// @ts-expect-error -- Node tests load source TypeScript.
 import { stepIsOpen } from "./step-state.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogFormat } from "../../catalog.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogWord } from "../../catalog.ts"
 import type { Assistant, Scan, SessionRow } from "@clawdline/contract"
 import type { SessionWorkV2 } from "./api.js"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { workWord } from "./words.ts"
 
 export interface SessionWorkCounts {

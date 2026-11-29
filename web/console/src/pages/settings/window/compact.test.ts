@@ -2,7 +2,6 @@
 //   node --test web/console/src/pages/settings/window/compact.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { COMPACT_MAX, COMPACT_MIN, compactWindowText, compactWindowValue } from "./compact.ts"
 
 test("a value the file holds comes back from the field as itself", () => {

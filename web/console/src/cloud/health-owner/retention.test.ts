@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { createRetentionPoller, OWNER_RETENTION_LIMITS, retentionLines, senderReading, viewLines } from "./retention.ts"
 
 // What the Settings window may say about `cloud_health_owner_retention`, from the daemon's own

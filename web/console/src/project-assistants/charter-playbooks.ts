@@ -3,7 +3,6 @@
 // records, and what one charter version changed in the playbooks. No words
 // are looked up here; the screen turns the results into catalog text.
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node's strip-types runner loads source extensions.
 import { charterLineDiff, type DiffLine } from "./charter-text.ts"
 
 type Playbook = W.ProjectAssistantCharterPlaybook

@@ -8,17 +8,11 @@ import type { HealthRoute } from "./route.ts"
 import type { LoadOutcome, Read, StoredState } from "./cloud.ts"
 import type { FixtureScenario } from "./fixture.ts"
 import type { HealthScope } from "./route.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { parseEnvelope, parseEvents, parseOutcomes, parseOverview, parseSources, stageRole, StoredContractError, STORED_BOUNDS } from "./stored.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { emptyStored, failureFor, heldEvents, HEALTH_UI_LIMITS, loadStored, mayLoadOlder, olderRead, planFor, readURL, runReads, storedReducer } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { healthHref, healthRoute, healthScope, routeKey, windowBounds } from "./route.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { buildStoredEvidence, STORED_EVIDENCE_MAX_BYTES } from "./stored-export.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { fixtureAnswer } from "./fixture.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { HEALTH_WORD_TABLES } from "./words.ts"
 
 const NOW = Date.parse("2026-10-20T12:00:00.000Z")

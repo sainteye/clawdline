@@ -1,7 +1,5 @@
 /* Operations source copy and routes. The validated public catalog supplies displayed copy. */
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { bootCatalog, catalogWord } from "../../catalog.ts"
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { catalogURL, type StringsConfig } from "../strings.ts"
 
 export type AdminLocale = "en" | "zh-TW"

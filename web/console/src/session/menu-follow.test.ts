@@ -1,8 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node loads source extensions.
 import { MenuFollow } from "./menu-follow.ts"
-// @ts-expect-error -- Node loads source extensions.
 import { FOLLOW_MS, FOLLOW_WINDOW_MS } from "./transcript-follow.ts"
 
 test("a lost initial menu event is recovered by a read; only the new menu finishes follow", async () => {

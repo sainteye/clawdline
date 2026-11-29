@@ -2,9 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   actionPictures, conflictViews, driftCount, lineChanges, mayApply, movesSummary, unifyColumns, unifyStatusLine,
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 } from "./project-unify.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { withCatalog } from "../../catalog-testing.ts"
 
 withCatalog("zh-Hant")

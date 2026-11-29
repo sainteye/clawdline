@@ -10,7 +10,6 @@
  * adapter, which itself imports nothing, is imported at run time, so node's
  * strip-types tests load it as it is. */
 import type { Investigations } from "./investigations.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { parseInvestigations } from "./investigations.ts"
 
 export const STORED_SCHEMA_VERSION = 1

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-// @ts-expect-error -- Node strip-types reads the TypeScript source.
 import { decodeReport, supportBody } from "./model.ts"
 
 const fixture = () => JSON.parse(readFileSync(new URL("../../../../internal/adapters/doctor/testdata/report.json", import.meta.url), "utf8"))

@@ -2,11 +2,8 @@ import assert from "node:assert/strict"
 import test, { mock } from "node:test"
 import { RefusalError, TransportError } from "@clawdline/core/refusal"
 import type { SessionRow } from "@clawdline/contract"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { isTransientReadFailure, OneRead, readFailureReason, readWithOneRetry, TODO_REFRESH_MS, TODO_SAFETY_MS, todoHeaderState, TRANSIENT_READ_RETRY_MS, watchTodoRefresh, type RefreshEnvironment } from "./todo-refresh.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { sessionTodosReady } from "./readiness.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { announceWorkItemChanged, onWorkItemChanged } from "../pages/work/item-changed.ts"
 
 function row(extra: Partial<SessionRow>): SessionRow {

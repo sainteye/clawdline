@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { FOLLOW_MS, FOLLOW_FAST_MS, FOLLOW_LATER_MS, FOLLOW_WINDOW_MS } from "./transcript-follow.ts"
 
 export const MENU_FOLLOW = "clawdline:menu-follow"

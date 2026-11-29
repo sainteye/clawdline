@@ -6,7 +6,6 @@
  * English is the document's initial and final fallback language.
  */
 import english from "../../public/catalogs/en.json" with { type: "json" }
-// @ts-expect-error -- Node runs carry.test.ts against this source file directly.
 import { browserPreference, chooseTag, DEFAULT_TAG, validCatalog, type CatalogTag } from "../catalog.ts"
 
 export { DEFAULT_TAG }

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes the source file directly.
 import { decodeToolDraft, encodeToolDraft, filterProjects, localized, repositoryURL, sourceLink, toolMessage, toolTarget, visibleCategories, type Project, type ToolAttachment } from "./model.ts"
 
 test("tool attachments preserve a draft across reload and refuse another execution", () => {

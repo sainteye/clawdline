@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node runs source tests directly.
 import { demoVisits, parseVisits, readVisits, visitDailyAccounts, visitPath, visitHourlyValues } from "./visits.ts"
 test("accepts the separate browser/request units and preserves unknown comparisons",()=>{
  const data=demoVisits(30,1,new Date("2026-10-31T10:00:00Z"));data.previous_views=null

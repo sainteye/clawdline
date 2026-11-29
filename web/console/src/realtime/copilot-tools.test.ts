@@ -1,11 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { withMark, UPDATE_MARKS } from "./copilot-marks.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { CHILDREN_NOTE, ACTIVITY_TOTAL_CHARS, UPDATE_PAGES, rowOnScreen, screenFocusEvent, type UpdateMark, ASKS_A_RENAME, SMART_RENAME_SESSIONS, actionNotice as noticeOf, unbackedClaims as claimsOf, countSummary, durationPhrase, whenPhrase, BRIEF_RULE, LONG_RULE, adjustEvent, nextSpeed, choiceOf, progressOf, COPILOT_INSTRUCTIONS, REPLY_CHARS, COPILOT_TOOLS, readRecap, readCallHandover, sessionsSnapshot, SCREEN_READ_ATTEMPTS, activityOf, plainScreenText, runCopilotTool, sessionUpdateEvent, toolReplyEvents, type ToolDeps, instructionsFor, copilotRefusal, resolveSession, CONTENT_NOT_READ, actionNotice, unbackedClaims, toolTrace, microphoneProblem, fleetRowsOf } from "./copilot-tools.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { SpokenSessions } from "./copilot-reports.ts"
 
 // Rows in the shape `GET /v1/sessions` answers (the daemon's row and the Cloud
@@ -529,7 +526,6 @@ test("explain_session_reply says so when a Session has no reply to explain", asy
 })
 
 
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { menuFingerprint } from "../session/fingerprint.ts"
 
 test("a chosen option is pressed with the fingerprint of the question it answers", async () => {
@@ -2354,7 +2350,6 @@ test("a Cloud carried question is answered from its returned row without polling
 })
 
 test('voice boards preview exact membership and wait for a fresh explicit confirmation', async () => {
-  // @ts-expect-error -- Node executes the TypeScript source in tool tests.
   const { CopilotSessionBoards } = await import('./copilot-session-boards.ts')
   const voice = new CopilotSessionBoards()
   const write: unknown[] = []

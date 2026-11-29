@@ -4,10 +4,8 @@
  * known: an answer that never arrived is retried with the same key and body, never a new key.
  * Nothing is imported at run time except the loader's own helpers, so node's tests load it as is. */
 import type { Refusal, StoredFailure } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { errorInfo, failureFor, HEALTH_UI_LIMITS, healthGet, HealthReadBusy } from "./cloud.ts"
 import type { Investigation } from "./investigations.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { parseInvestigation } from "./investigations.ts"
 
 type Obj = Record<string, unknown>

@@ -1,10 +1,7 @@
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "../client"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { authorized, command, errorCode, failure, provablyNotSent } from "../client.ts"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { readView, type ReadScope } from "../read-views.ts"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { canWrite, permissionState, sameFence, samePermission } from "../view-state.ts"
 
 /** Why the tower cannot allow, or did not finish allowing. Each one is shown as

@@ -1,9 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import japanese from "../../../public/catalogs/ja.json" with { type: "json" }
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { activateCatalog, resetCatalogForTest } from "../../catalog.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { projectRefusalDetail } from "./refusal-detail.ts"
 
 test("a copied Project status shows the matching producer detail in its true language", () => {

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strips source TypeScript in the browser-free test.
 import { directLocalNetworkShown } from "./direct-local.ts"
 
 test("the same-network switch is shown only while direct connections are on", () => {

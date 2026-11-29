@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { DirectChannelLike, DirectPeerLike } from "../cloud/terminal-direct.js"
-// @ts-expect-error -- a `.ts` path, so Node's strip-types runner can load it.
 import { DirectCarrier, directCarrierHealthError } from "../cloud/direct-carrier.ts"
 import { bytesBase64 } from "../legacy/js/net/cloud-crypto.js"
 import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"

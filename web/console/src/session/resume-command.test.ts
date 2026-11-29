@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { resumeCommandQuery, resumeCommandPlace } from "./resume-command.ts"
 
 test("Claude and Codex resume invocations become picker searches", () => {

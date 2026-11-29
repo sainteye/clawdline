@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { catalogWord, currentCatalogTag } from "./catalog.ts"
 import source from "./builtin-display-source.json" with { type: "json" }
 

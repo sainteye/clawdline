@@ -1,9 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { SessionStatus, SessionStatusInventory } from "@clawdline/contract"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { statusGapTarget, statusPassTransition, statusProjection } from "./status-projection.ts"
-// @ts-expect-error -- the same runner, for the key the pinned read is asked again on.
 import { destinationAvailable, presentationPass } from "./all-machine-sessions.ts"
 
 /**

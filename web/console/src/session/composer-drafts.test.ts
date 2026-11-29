@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { browserDraftStorage, composerDraftKey, createComposerDrafts, type DraftStorage } from "./composer-drafts.ts"
 
 const row = (machine = "machine-a", sessionId = "conversation-a", execution_generation = "first") =>

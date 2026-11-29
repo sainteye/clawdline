@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node executes the TypeScript source in tests.
 import { COPILOT_SPEECH_GUIDANCE } from '../realtime/copilot-speech.ts'
 
 /** One owner for Realtime generation and audio playback. A generated response

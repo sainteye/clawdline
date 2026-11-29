@@ -2,7 +2,6 @@
 // The `.ts` import is for node, as in `order.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { PENDING_LIFETIME_MS, PendingSends, turnWords, type SeenTurn } from "./pending.ts"
 
 const T0 = 1_789_800_000_000 // ms

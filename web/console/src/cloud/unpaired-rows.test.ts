@@ -9,7 +9,6 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts.
 import { accountMachineForConfirmation, accountMachineNames, accountMachineRoster, devicesPageRows, machineIdentityFacts, sessionsFact, withAccountNames, withAccountRegistrations } from "./unpaired-rows.ts"
 
 const API = "https://api.example.test"

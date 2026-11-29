@@ -2,7 +2,6 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import english from "../public/catalogs/en.json" with { type: "json" }
-// @ts-expect-error -- Node runs this source test directly.
 import { activateCatalog, bootCatalog, browserPreference, catalogFormat, catalogRefusalDetail, chooseTag, currentCatalogTag, missingCatalogKeys, resetCatalogForTest, resolveTag, validCatalog } from "./catalog.ts"
 
 test("a refusal with no translated detail key retains the producer's English words", () => {

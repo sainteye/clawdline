@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { SAID_MS, StatusMessage, holderKey, isRegionKey, pasteRefusal, readClipboardPaste, withCtrl } from "./keys.ts"
 
 test("clipboard paste reports empty, denied, and lost control without sending", async () => {

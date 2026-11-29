@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { readAntigravityConsent, changeAntigravityConsent, consentStatus, consentRoute } from "./antigravity-consent-api.ts"
 const status = { phase: "disabled", revision: 3, scope: "project-and-linked-worktrees", hooks: "unknown" } as const
 const input = { action: "disable", revision: 2, scope: status.scope } as const

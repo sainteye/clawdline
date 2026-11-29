@@ -7,7 +7,6 @@
 // the Cloud stops the producer and clears what it held, and another account gets a fresh producer
 // rather than the old one's buffer.
 import type { ViewerHealthState } from "./producer.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { startViewerHealth, type ViewerHealthHandle } from "./install.ts"
 
 function buildFlag(): boolean {

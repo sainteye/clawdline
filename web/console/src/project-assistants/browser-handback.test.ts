@@ -1,7 +1,6 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type {BrowserCall} from "../session/browser-call"
-// @ts-expect-error Node executes source extensions.
 import {createBrowserHandback} from "../session/browser-handback.ts"
 
 function fixture() {

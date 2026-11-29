@@ -2,7 +2,6 @@
  * where a span sits, which stage was last proven, what the export carries.
  * No React, no fetch, no example data. */
 import type { HealthSnapshot, Incident, Lane, Latency, Outcome, Ratio, SourceStatus, SpanState, Stage, Trace } from "./types.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { OUTCOMES, STAGES } from "./types.ts"
 
 /** Below this many samples a p99 says too little to print. Proposal from the panel design §4. */

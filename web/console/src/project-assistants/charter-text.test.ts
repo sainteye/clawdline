@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { changedCharterSections, charterLineDiff, charterSections, charterTemplate, replaceCharterSection, sectionFromParts, sectionParts, shownCharterSection } from "./charter-text.ts"
 
 const doc = "Intro line\n\n## Who does what\n\n- Orbit: reviews\n\n## Asking you\n\nAsk before deploying.\n"

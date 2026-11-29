@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { IdentityPairingError, pairThisViewer } from "./identity-pair.ts"
 
 const b64url = (text: string) => Buffer.from(text).toString("base64url")

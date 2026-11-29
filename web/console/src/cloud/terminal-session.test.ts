@@ -1,14 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { TerminalControl, TerminalFrame } from "@clawdline/contract"
-// @ts-expect-error -- the test runner bundles this source file directly.
 import { CloudTerminalSession, type TerminalWire } from "./terminal-session.ts"
 import type { TerminalCarrier, TerminalChannelEvent, TerminalDirectOffer, TerminalEnvelope } from "./terminal-transport.js"
-// @ts-expect-error -- the focused runner bundles TypeScript before Node executes it.
 import { TerminalObservation } from "./terminal-observation.ts"
-// @ts-expect-error -- focused runner bundles the TypeScript source.
 import { terminalScreenHash } from "./terminal-delta.ts"
-// @ts-expect-error -- the focused runner bundles TypeScript before Node executes it.
 import { until } from "./until.ts"
 
 const terminalID = "trm_test"

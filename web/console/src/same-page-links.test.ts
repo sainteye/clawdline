@@ -7,7 +7,6 @@
 // pins which links the rule may touch and which it must leave alone.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts.
 import { followInPlace, samePageTarget } from "./same-page-links.ts"
 
 const HERE = { href: "https://app.clawdline.com/#page=sessions", origin: "https://app.clawdline.com", pathname: "/" }

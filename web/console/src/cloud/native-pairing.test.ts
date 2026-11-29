@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-// @ts-expect-error -- Node's strip-types runner loads this source directly.
 import { nativePairing, nativePairingAvailable } from "./native-pairing.ts"
 
 test("a plain browser has no access to a machine's native pairing credential", async () => {

@@ -1,7 +1,5 @@
 import type { DevStack, ProjectLink, ProjectServerSetup } from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogWord } from "../../catalog.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { ProjectFileError } from "./project-files-api.ts"
 
 export interface ProjectDevStackReply {

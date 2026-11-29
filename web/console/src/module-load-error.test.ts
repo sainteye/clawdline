@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { isModuleLoadError, observeModulePreloadErrors } from "./module-load-error.ts"
 
 test("a stale JavaScript chunk and a removed CSS dependency are recoverable module failures", () => {

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's source test runner needs the TypeScript extension.
 import { enterVideoHistory, closeVideoHistory } from "./video-history.ts"
 
 class BrowserHistory {
