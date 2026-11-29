@@ -118,41 +118,68 @@ async function agentWindow() {
   return null
 }
 
-// A mobile open starts on a blank page so the phone layout and user agent
-// are in place before the first request: a site that chooses its layout on
-// the server then sends its phone page from the start.
-async function openTab(url, layout, scopeKey) {
-  const first = layout === "mobile" ? "about:blank" : url
+const scopedTabURL = key => chrome.runtime.getURL("scoped-tab.html") + "#" + key
+
+async function createAgentTab(url) {
   const existing = await agentWindow()
-  let tab
-  let newWindow
   if (existing) {
-    tab = await chrome.tabs.create({ windowId: existing, url: first, active: true })
-  } else {
-    const w = await chrome.windows.create({ url: first, focused: false, width: 1280, height: 860 })
-    tab = w.tabs[0]
-    newWindow = w.id
+    const tab = await chrome.tabs.create({ windowId: existing, url, active: true })
+    return { tab }
   }
-  if (scopeKey || newWindow) {
+  const w = await chrome.windows.create({ url, focused: false, width: 1280, height: 860 })
+  return { tab: w.tabs[0], windowId: w.id }
+}
+
+// Chrome can finish tab creation after its calling worker stops. Give the
+// new tab a private URL that the next worker can match before it navigates.
+async function openTab(url, layout, scopeKey) {
+  const mobile = layout === "mobile"
+  const first = scopeKey ? scopedTabURL(scopeKey) : mobile ? "about:blank" : url
+  if (scopeKey) await chrome.storage.session.set({ [scopeKey]: "opening" })
+  let created
+  try {
+    created = await createAgentTab(first)
+  } catch (error) {
+    if (scopeKey) await chrome.storage.session.remove(scopeKey)
+    throw error
+  }
+  const { tab, windowId } = created
+  if (scopeKey || windowId) {
     const state = {}
     if (scopeKey) state[scopeKey] = tab.id
-    if (newWindow) state.agentWindowId = newWindow
+    if (windowId) state.agentWindowId = windowId
     try {
       await chrome.storage.session.set(state)
     } catch (error) {
-      if (scopeKey) await chrome.tabs.remove(tab.id)
+      if (scopeKey) {
+        await chrome.tabs.remove(tab.id)
+        await chrome.storage.session.remove(scopeKey)
+      }
       throw error
     }
   }
   await waitForLoad(tab.id)
-  if (layout === "mobile") {
+  if (mobile) {
     await ensureAttached(tab.id)
     await applyLayout(tab.id, "mobile")
+  }
+  if (scopeKey || mobile) {
     const loaded = waitForNavigation(tab.id)
     await chrome.tabs.update(tab.id, { url })
     await loaded
   }
   return tab.id
+}
+
+async function findScopedTab(key) {
+  const { [key]: stored } = await chrome.storage.session.get(key)
+  if (typeof stored === "number") return stored
+  const marker = scopedTabURL(key)
+  const staged = (await chrome.tabs.query({})).filter(tab => tab.url === marker || tab.pendingUrl === marker)
+  if (staged.length > 1 || (staged.length === 0 && stored === "opening")) {
+    throw new Error("The scoped tab's creation is unconfirmed")
+  }
+  return staged[0]?.id
 }
 
 // Waits for the next completed load only, never a page already complete.
@@ -364,7 +391,7 @@ async function tabURL(tabId) {
 async function run(c, scopeKey) {
   const a = c.args || {}
   if (c.op === "close_scoped") {
-    const { [scopeKey]: tab } = await chrome.storage.session.get(scopeKey)
+    const tab = await findScopedTab(scopeKey)
     if (tab) {
       try {
         await chrome.tabs.remove(tab)

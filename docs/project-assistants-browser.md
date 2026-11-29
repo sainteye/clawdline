@@ -61,7 +61,9 @@ requests and Bot replies answer `pa_scope_denied`.
 The Chrome worker advertises support for execution-owned tabs (extension
 0.5.2). An older worker needs the extension update before it can open tabs
 for a run. The bridge records the open identity before sending it. Chrome
-associates the identity with a tab as soon as it creates it. On completion,
+opens a private extension page carrying that identity, saves the association,
+then navigates to the requested site. A replacement worker can find the
+staging tab even when its create reply was lost. On completion,
 failure, cancellation, or timeout, the execution lifetime ends. The next
 eligible host poll closes the worker's tab by that original identity. This
 also covers a reply arriving late or a daemon restart before the open reply:
@@ -228,7 +230,10 @@ temporary Chrome profile. It observes the routine opening and reading a local
 page, then verifies through Chrome's tab inventory that the routine's tab
 closes after success and a pre-existing tab stays open. Set
 `CLAWDLINE_BROWSER_E2E_BIN` to a build of this tree and
-`CLAWDLINE_BROWSER_E2E_CHROMIUM` to Chrome for Testing.
+`CLAWDLINE_BROWSER_E2E_CHROMIUM` to Chrome for Testing. The extension worker
+suite also stops a real Chrome worker after tab creation and verifies that
+its replacement closes the staging tab while a tab at the same requested
+URL stays open.
 
 ## Remaining integration and acceptance
 
