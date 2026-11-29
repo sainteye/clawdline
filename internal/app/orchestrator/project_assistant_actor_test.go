@@ -802,3 +802,41 @@ func TestAssistantBrokerAdmitsBotPersonaThroughTheBrokerCatalog(t *testing.T) {
 		t.Fatalf("same key with another persona = %v, want conflict", err)
 	}
 }
+
+func TestBotChildSettlementSurvivesCancellationAfterAdmission(t *testing.T) {
+	b, ctx, _, q, calls := assistantBrokerFixture(t)
+	execution, end := context.WithCancel(ctx)
+	defer end()
+	ops := []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}
+	issue := func(lifetime context.Context) pa.AssistantExecutionActor {
+		t.Helper()
+		actor, err := b.AssistantAuthority.IssueForTurn(ctx, q.Actor.Fence, ops, q.TurnID, lifetime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return actor
+	}
+	q.Actor = issue(execution)
+	id := AssistantTaskID(q.Command)
+	b.WorkUnitEdge = func(task, edge, state string, _ time.Time) {
+		if task == id && edge == "start" && state == string(StateQueued) {
+			end()
+		}
+	}
+	_, firstErr := b.DispatchAssistant(ctx, q)
+	record, _, err := b.Record(ctx, id)
+	if err != nil || record.State == StateQueued || execution.Err() == nil {
+		t.Fatalf("accepted child was not settled after cancellation: state=%q record error=%v dispatch error=%v", record.State, err, firstErr)
+	}
+	second, finish := context.WithCancel(ctx)
+	defer finish()
+	q.Actor = issue(second)
+	again, err := b.DispatchAssistant(ctx, q)
+	if err != nil || !again.Replayed || again.Record.ID != id || again.Record.State != record.State {
+		t.Fatalf("same key did not return the settled child: %+v %v", again, err)
+	}
+	all, _, err := b.Records(ctx)
+	if err != nil || len(all) != 1 || calls.Load() > 1 {
+		t.Fatalf("accepted children=%d, launches=%d, err=%v", len(all), calls.Load(), err)
+	}
+}

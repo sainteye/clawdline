@@ -201,6 +201,17 @@ func openedTable(name string) (string, error) {
 
 // CreateOpened stores a new row with the events that announce it.
 func (s *Store) CreateOpened(ctx context.Context, table string, o Opened, events []Event) error {
+	return s.createOpened(ctx, table, o, events, nil)
+}
+
+// CreateOpenedWithReceipt commits the opened row, event and replay answer together.
+func (s *Store) CreateOpenedWithReceipt(ctx context.Context, table string, o Opened, events []Event, key ReceiptKey, answer ReceiptAnswer) error {
+	return s.createOpened(ctx, table, o, events, func(tx *sql.Tx) error {
+		return s.completeReceipt(ctx, tx, key, answer)
+	})
+}
+
+func (s *Store) createOpened(ctx context.Context, table string, o Opened, events []Event, receipt func(*sql.Tx) error) error {
 	name, err := openedTable(table)
 	if err != nil {
 		return err
@@ -219,7 +230,14 @@ func (s *Store) CreateOpened(ctx context.Context, table string, o Opened, events
 		if err := insertEvents(ctx, tx, events); err != nil {
 			return 0, err
 		}
-		return 1 + int64(len(events)), nil
+		n := 1 + int64(len(events))
+		if receipt != nil {
+			if err := receipt(tx); err != nil {
+				return 0, err
+			}
+			n++
+		}
+		return n, nil
 	})
 }
 

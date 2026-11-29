@@ -2,11 +2,13 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -275,5 +277,58 @@ func TestBotRootAwaitingDialogFailureNotifiesBotImmediately(t *testing.T) {
 	}
 	if link := AssistantRootLink(out); link.State != pa.WorkFailed || link.FailureReason != rootDialogClosedFailure {
 		t.Fatalf("failed dialog link = %+v, want failed with reason %q", link, rootDialogClosedFailure)
+	}
+}
+
+func TestBotRootReceiptAndSettlementSurviveCancellationAfterAdmission(t *testing.T) {
+	b, ctx, q, typed := assistantRootFixture(t)
+	execution, end := context.WithCancel(ctx)
+	defer end()
+	ops := []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}
+	issue := func(lifetime context.Context) pa.AssistantExecutionActor {
+		t.Helper()
+		actor, err := b.AssistantAuthority.IssueForTurn(ctx, q.Actor.Fence, ops, q.TurnID, lifetime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return actor
+	}
+	q.Actor = issue(execution)
+	var acceptedID string
+	b.EffectFault = func(point string, e store.Effect) {
+		if point == "root_assignment.accepted" && acceptedID == "" {
+			acceptedID = e.Subject
+			end()
+		}
+	}
+	_, _, firstErr := b.DispatchAssistantRoot(ctx, q)
+	second, finish := context.WithCancel(ctx)
+	defer finish()
+	q.Actor = issue(second)
+	again, replayed, err := b.DispatchAssistantRoot(ctx, q)
+	if err != nil || !replayed || again.ID != acceptedID {
+		t.Fatalf("same key did not replay the accepted root: first error=%v id=%q replayed=%v err=%v; accepted %q",
+			firstErr, again.ID, replayed, err, acceptedID)
+	}
+	all, err := b.RootAssignments(ctx)
+	if err != nil || len(all) != 1 || again.State == AssignmentAccepted || *typed > 1 {
+		t.Fatalf("roots=%d, state=%q, briefings=%d, err=%v", len(all), again.State, *typed, err)
+	}
+}
+
+func TestRootAdmissionRollsBackWithoutAClaimedReceipt(t *testing.T) {
+	b, ctx, _, _ := assistantRootFixture(t)
+	id := b.newID()
+	receipt := store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: b.newID()}
+	assignment := RootAssignment{ID: id, RequestID: receipt.Key, State: AssignmentAccepted}
+	if err := b.acceptRootAssignment(ctx, assignment, receipt, b.now()); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("admitting without a claimed receipt: %v", err)
+	}
+	if _, err := b.Store.ReadOpened(ctx, store.TableRootAssignments, id); !errors.Is(err, store.ErrNoOpened) {
+		t.Fatalf("root escaped the transaction rollback: %v", err)
+	}
+	events, err := b.Store.LatestEvents(ctx, "root_assignment.accepted", []string{id})
+	if err != nil || len(events) != 0 {
+		t.Fatalf("acceptance event escaped the transaction rollback: %d events, %v", len(events), err)
 	}
 }

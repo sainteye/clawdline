@@ -1085,44 +1085,59 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 			return RootAssignment{}, false, err
 		}
 	}
-	if err := b.createOpened(ctx, store.TableRootAssignments, id, a.State, a, "root_assignment.accepted", now); err != nil {
+	if err := b.acceptRootAssignment(ctx, a, receipt, now); err != nil {
 		b.refundDispatch()
 		return RootAssignment{}, false, storeError(err)
 	}
-	answer, _ := json.Marshal(map[string]string{"id": id})
-	if err := b.Store.CompleteReceipt(ctx, receipt, store.ReceiptAnswer{Status: http.StatusOK, Body: answer}); err == nil {
-		answered = true
-	}
+	answered = true
+	b.fault("root_assignment.accepted", store.Effect{Subject: id})
+	return b.finishRootAssignment(ctx, a, req, dir), false, nil
+}
 
+func (b *Broker) acceptRootAssignment(ctx context.Context, a RootAssignment, receipt store.ReceiptKey, now time.Time) error {
+	body, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	answer, _ := json.Marshal(map[string]string{"id": a.ID})
+	payload, _ := json.Marshal(map[string]any{"id": a.ID, "state": a.State})
+	return b.Store.CreateOpenedWithReceipt(ctx, store.TableRootAssignments,
+		store.Opened{ID: a.ID, State: a.State, Record: body, CreatedAt: now, UpdatedAt: now},
+		[]store.Event{{Kind: "root_assignment.accepted", Subject: a.ID, Payload: payload}},
+		receipt, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
+}
+
+func (b *Broker) finishRootAssignment(ctx context.Context, a RootAssignment, req RootAssignmentRequest, dir string) RootAssignment {
+	id := a.ID
 	model := req.Model
 	if model == "default" {
 		model = ""
 	}
 	opened, err := b.openSession(ctx, a.ProjectDir, sessionName("root", id), req.Assistant, model, req.Persona, []string{dir})
 	if err != nil {
-		out, _ := b.updateAssignment(ctx, id, "root_assignment.failed", func(x *RootAssignment) {
+		out, _ := b.recordAssignmentOutcome(ctx, id, "root_assignment.failed", func(x *RootAssignment) {
 			x.State, x.Failure = AssignmentFailed, "terminal_open_failed: "+err.Error()
 		})
-		return out, false, nil
+		return out
 	}
-	a, _ = b.updateAssignment(ctx, id, "root_assignment.terminal_opened", func(x *RootAssignment) {
+	a, _ = b.recordAssignmentOutcome(ctx, id, "root_assignment.terminal_opened", func(x *RootAssignment) {
 		x.State, x.Executor = AssignmentTerminalOpened, &opened
 	})
 	if err := b.waitComposerOrDialog(ctx, opened.TerminalID, req.Assistant, composerWait); err != nil {
 		if errors.Is(err, errShowingDialog) {
-			a, _ = b.updateAssignment(ctx, id, "root_assignment.awaiting_dialog", func(x *RootAssignment) {
+			a, _ = b.recordAssignmentOutcome(ctx, id, "root_assignment.awaiting_dialog", func(x *RootAssignment) {
 				x.State, x.AwaitingDialogSince = AssignmentAwaitingDialog, b.now().Unix()
 			})
-			return a, false, nil
+			return a
 		}
-		return b.failAssignment(ctx, id, "brief_failed: "+err.Error()), false, nil
+		return b.failAssignment(ctx, id, "brief_failed: "+err.Error())
 	}
 	if briefed, err := b.briefAssignment(ctx, a); err != nil {
 		a = b.failAssignment(ctx, id, "brief_failed: "+err.Error())
 	} else {
 		a = briefed
 	}
-	return a, false, nil
+	return a
 }
 
 // briefAssignment records the attempt, then types the line — the attempt is
@@ -1141,15 +1156,17 @@ func (b *Broker) briefAssignment(ctx context.Context, a RootAssignment) (RootAss
 	if err := b.typeLine(ctx, a.Executor.TerminalID, AssignmentLine(a.ID, a.BriefPath, a.BriefLanguage)); err != nil {
 		return a, err
 	}
-	out, _ := b.updateAssignment(ctx, a.ID, "root_assignment.briefed", func(x *RootAssignment) {
+	out, _ := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.briefed", func(x *RootAssignment) {
 		x.State, x.BriefedAt = AssignmentBriefed, b.now().Unix()
 	})
 	return out, nil
 }
 
 func (b *Broker) failAssignment(ctx context.Context, id, failure string) RootAssignment {
+	record, cancel := recordContext(ctx)
+	defer cancel()
 	var out RootAssignment
-	_, effectIDs, err := b.Store.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
+	_, effectIDs, err := b.Store.UpdateOpenedWithEffects(record, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
 		var a RootAssignment
 		if err := json.Unmarshal(o.Record, &a); err != nil {
 			return nil, nil, nil, err
@@ -1204,6 +1221,12 @@ func (b *Broker) RootAssignmentByID(ctx context.Context, id string) (RootAssignm
 			"A Root Assignment with this id is stored and cannot be read.", map[string]any{"id": id})
 	}
 	return a, nil
+}
+
+func (b *Broker) recordAssignmentOutcome(ctx context.Context, id, kind string, change func(*RootAssignment)) (RootAssignment, error) {
+	record, cancel := recordContext(ctx)
+	defer cancel()
+	return b.updateAssignment(record, id, kind, change)
 }
 
 func (b *Broker) updateAssignment(ctx context.Context, id, kind string, change func(*RootAssignment)) (RootAssignment, error) {
