@@ -122,10 +122,17 @@ release, or a whole feature handed off end to end).
   A retry replays that Root Assignment receipt and opens nothing; the same key
   with different content is `pa_idempotency_conflict`, because the request
   digest covers the `bot_owner` record including `AssistantRequestHash`.
-- **Authority.** The host admits mode root only on a turn the person started
-  (`directUserTurn`) or, for a request card, a handoff-woken turn of the
-  card's holder working on that card (`botRequestDispatchScope`); anything
-  else is `pa_scope_denied` field `dispatch_root_origin`. A thread worker
+- **Authority.** The host admits mode root only on a turn with the person's
+  authority (`pa.PersonMessageIDs`: a turn they started, or any turn of the
+  Bot's own chat they steered a message into) or, for a request card, a
+  handoff-woken turn of the card's holder working on that card
+  (`botRequestDispatchScope`); anything else is `pa_scope_denied` field
+  `dispatch_root_origin`. Amended 2026-11-29 by the person: a work report
+  they joined could not open the Root they asked for in it, and they had to
+  send the request again as its own turn. The same upgrade applies to
+  `continue_on_completion`, a Board item named in a joined message, and
+  dispatch into another Project. Tools bound when the turn opened (Lead
+  controls, team charters, reactions) still follow the turn's origin. A thread worker
   answering another Bot cannot open one. The destination rules are the
   child's: the Bot's own Project directly, another Project only through the
   existing permission card. No approval card is added for the Bot's own
@@ -270,7 +277,15 @@ instruction from the user, and names the task ID, title and state; the result
 summary is the quoted message. Starting a new native session keeps the
 Bot's dispatched work in the same conversation. An eligible review can use
 the result summary without loading the previous native session's history.
-The turn is a host notice and carries no user authorization. A review turn
+The turn is a host notice and carries no user authorization until the person
+steers a message into it (see Opening a Root). Since 2026-11-29 a review first
+steers into a reply that is already running, under the person's steering
+rules (`trySteerFollowUpLocked`): the Bot's reply-input choice, permission
+cards, agent support and a just-ended reply all leave it queued, and joined it
+ends `succeeded` with `joined_turn_id` and no prompt of its own. Its receipt
+key is unchanged, so it is still told once. Joined into a person's reply, the
+report shares that reply's authority, as the person chose. This is an
+experiment: before it, every report waited for a turn of its own. A review turn
 that dispatches again extends a chain. At the routine follow-up limit
 (`bots.follow_up_chain`, 24) the host writes one notice in the chat under the
 same receipt. The Bot reply uses the ordinary conversation queue. The task ID keys its send receipt, so a retry of callback delivery

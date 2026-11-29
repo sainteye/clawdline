@@ -848,25 +848,29 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 		if e != nil {
 			return pa.WorkLink{}, e
 		}
-		if e = dispatchScope(ctx, cards, q.Bot.Key.BotID, turn, botRequestID); e != nil {
+		// Read the turn's person authority now, not at open: a message the
+		// person steered in while this reply ran upgrades it.
+		exported, e := h.store.Export(ctx, q.Bot.Key)
+		if e != nil {
 			return pa.WorkLink{}, e
 		}
-		if continueOnCompletion && !directUserTurn(turn) {
+		persons := pa.PersonMessageIDs(turn, exported.Turns)
+		person := len(persons) > 0
+		if e = dispatchScope(ctx, cards, q.Bot.Key.BotID, turn, person, botRequestID); e != nil {
+			return pa.WorkLink{}, e
+		}
+		if continueOnCompletion && !person {
 			return pa.WorkLink{}, failure(pa.ScopeDenied, "work_completion_origin")
 		}
 		if actor.CapabilityID == "" {
 			return pa.WorkLink{}, failure(pa.ScopeDenied, "dispatch_policy")
 		}
 		if boardItemID != "" {
-			if !directUserTurn(turn) || !orchestrator.IsTaskID(boardItemID) {
+			if !person || !orchestrator.IsTaskID(boardItemID) {
 				return pa.WorkLink{}, failure(pa.ScopeDenied, "board_item_id")
 			}
-			exported, err := h.store.Export(ctx, q.Bot.Key)
-			if err != nil {
-				return pa.WorkLink{}, err
-			}
 			named := slices.ContainsFunc(exported.Messages, func(message pa.Message) bool {
-				return message.ID == turn.MessageID && message.Kind == pa.UserMessage &&
+				return slices.Contains(persons, message.ID) && message.Kind == pa.UserMessage &&
 					slices.Contains(strings.FieldsFunc(message.Text, func(r rune) bool {
 						return !(r == '-' || r >= 'a' && r <= 'f' || r >= '0' && r <= '9')
 					}), boardItemID)
@@ -887,7 +891,7 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 		var target pa.ProjectScope
 		if project != "" {
 			if !c.ProjectDispatchAllowed && !c.ProjectDispatchAskable {
-				if !directUserTurn(turn) {
+				if !person {
 					// The person must ask this Bot directly; no card is offered
 					// on a turn another Bot, a room or a routine started.
 					return pa.WorkLink{}, failure(pa.ScopeDenied, "dispatch_project_direct")

@@ -406,10 +406,13 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 			out.DispatchAllowed = allowed && resolved.Scope.Kind == pa.RepositoryProject
 			_, resolvesFolders := h.o.Projects.(app.TeamProjectResolver)
 			canResolve := allowed && resolvesFolders
-			out.ProjectDispatchAllowed = canResolve && b.Lead && pa.DirectUserTurn(active)
+			// A turn the person started, or steered into, carries their
+			// authority (pa.PersonMessageIDs).
+			person := len(pa.PersonMessageIDs(active, x.Turns)) > 0
+			out.ProjectDispatchAllowed = canResolve && b.Lead && person
 			// Another Bot asks the person first. Saved rules and once grants
 			// apply only to a turn the person started by talking to this Bot.
-			if out.ProjectDispatchAskable = canResolve && !b.Lead && directUserTurn(active); out.ProjectDispatchAskable {
+			if out.ProjectDispatchAskable = canResolve && !b.Lead && person; out.ProjectDispatchAskable {
 				rules, err := h.dispatchRules(ctx, key)
 				if err != nil {
 					return orchestrator.AssistantCurrent{}, err
