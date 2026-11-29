@@ -1337,6 +1337,8 @@
   "capacityRow.browser.profile_state_bytes.what": "限制設定檔對應、緊急停止與 Session 瀏覽器選擇紀錄的檔案大小，保留未知或新版格式。",
   "capacityRow.browser.result_bytes.full": "更大的結果會被拒絕，Agent 的指令會失敗並收到說明，避免單一巨大頁面塞滿這台電腦的記憶體。",
   "capacityRow.browser.result_bytes.what": "Chrome 擴充功能回傳的單一結果最大可以多大，通常截圖最大。",
+  "capacityRow.browser.scoped_tabs.full": "達到上限時會拒絕開啟新分頁。Chrome 確認分頁已關閉後，才會釋出名額。",
+  "capacityRow.browser.scoped_tabs.what": "每個 Chrome 設定檔可追蹤多少個仍在執行或等待清理的 Bot 排程與工作審查分頁。",
   "capacityRow.browser.session_choices.full": "達到 256 筆後拒絕新選擇；既有選擇與分頁保留，不會默默刪除紀錄。",
   "capacityRow.browser.session_choices.what": "跨 daemon 重啟保留各 Session 的瀏覽器選擇，包含使用者明確指定。",
   "capacityRow.browser.stdin_text_bytes.full": "超過時會在輸入任何內容之前就被拒絕，並通知 Agent。內容本身從不記錄。",

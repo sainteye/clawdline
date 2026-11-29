@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "englishKeys": 15053,
+  "englishKeys": 15055,
   "counts": {
     "negation": 3779,
-    "state": 2575,
+    "state": 2577,
     "permission": 882,
     "deletion": 363,
     "uncertainty": 590
   },
-  "unionCount": 6365,
+  "unionCount": 6367,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -4103,6 +4103,8 @@
       "capacityRow.browser.keyboard_pending_edits.what",
       "capacityRow.browser.pending_commands.full",
       "capacityRow.browser.result_bytes.full",
+      "capacityRow.browser.scoped_tabs.full",
+      "capacityRow.browser.scoped_tabs.what",
       "capacityRow.browser.session_choices.full",
       "capacityRow.browser.stdin_text_bytes.full",
       "capacityRow.browser.viewport_height.full",
@@ -8822,6 +8824,8 @@
     "capacityRow.browser.profile_state_bytes.full",
     "capacityRow.browser.profile_state_bytes.what",
     "capacityRow.browser.result_bytes.full",
+    "capacityRow.browser.scoped_tabs.full",
+    "capacityRow.browser.scoped_tabs.what",
     "capacityRow.browser.session_choices.full",
     "capacityRow.browser.stdin_text_bytes.full",
     "capacityRow.browser.viewport_height.full",

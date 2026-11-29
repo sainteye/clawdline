@@ -19,6 +19,9 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 				Command: func(context.Context, string, app.BrowserCommand) (app.BrowserResult, error) {
 					return app.BrowserResult{}, nil
 				},
+				ScopedCommand: func(context.Context, context.Context, string, app.BrowserCommand) (app.BrowserResult, error) {
+					return app.BrowserResult{}, nil
+				},
 			}
 		}
 		if hasNetwork {
@@ -33,10 +36,14 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 		if bgThread {
 			owner = pa.BotKey{MachineID: "m", BotID: "owner"}
 		}
+		turn := pa.Turn{Origin: origin}
+		if slot == "routine-1" {
+			turn.RoutineRunID = "1"
+		}
 		s := &toolScope{
 			h:         h,
 			q:         app.OpenRequest{Binding: pa.ExecutionBinding{SessionSlot: slot}},
-			turn:      pa.Turn{Origin: origin},
+			turn:      turn,
 			taskOwner: owner,
 			actor:     actor,
 			c:         orchestrator.AssistantCurrent{DispatchAllowed: hasDispatch},
@@ -94,9 +101,9 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 	})
 
 	t.Run("bot reply keeps message_bot for follow-up", func(t *testing.T) {
-		w := baseScope(pa.BotReplyOrigin, "", false, true, true, false)
+		w := baseScope(pa.BotReplyOrigin, "", true, true, true, false)
 		if w.ToolVisible("network_bot") || !w.ToolVisible("react") {
-			t.Errorf("bot reply should hide network_bot and keep react")
+			t.Errorf("bot reply should hide network_bot and browser tools and keep react")
 		}
 		if !w.ToolVisible("message_bot") || !w.ToolVisible("notify_person") {
 			t.Errorf("bot reply should keep message_bot and notify_person")
@@ -121,14 +128,14 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 		}
 	})
 
-	t.Run("isolated routine hides browser and follow_up but keeps cancel_follow_up", func(t *testing.T) {
+	t.Run("isolated routine advertises the browser and keeps cancel_follow_up", func(t *testing.T) {
 		w := baseScope(pa.HostNoticeOrigin, "routine-1", true, false, true, false)
-		for _, hidden := range []string{"browser_status", "browser_command", "follow_up"} {
+		for _, hidden := range []string{"follow_up"} {
 			if w.ToolVisible(hidden) {
 				t.Errorf("%q should be hidden in isolated routine", hidden)
 			}
 		}
-		for _, visible := range []string{"react", "cancel_follow_up", "save_progress", "read_progress", "notify_person", "send_message", "dispatch_work"} {
+		for _, visible := range []string{"browser_status", "browser_command", "react", "cancel_follow_up", "save_progress", "read_progress", "notify_person", "send_message", "dispatch_work"} {
 			if !w.ToolVisible(visible) {
 				t.Errorf("%q should remain visible in isolated routine", visible)
 			}

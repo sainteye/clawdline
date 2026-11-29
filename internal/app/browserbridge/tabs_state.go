@@ -17,13 +17,14 @@ import (
 const TabsFile = "browser-tabs.json"
 
 type tabsState struct {
-	Mode    string            `json:"mode,omitempty"`
-	Closing map[int]string    `json:"closing,omitempty"`
-	Stopped bool              `json:"stopped"`
-	Owner   map[string]string `json:"owner"`
-	Current map[string]int    `json:"current"`
-	Person  []int             `json:"person"`
-	Muted   []string          `json:"muted"`
+	Mode    string               `json:"mode,omitempty"`
+	Closing map[int]string       `json:"closing,omitempty"`
+	Scoped  map[string]scopedTab `json:"scoped,omitempty"`
+	Stopped bool                 `json:"stopped"`
+	Owner   map[string]string    `json:"owner"`
+	Current map[string]int       `json:"current"`
+	Person  []int                `json:"person"`
+	Muted   []string             `json:"muted"`
 }
 
 // saveTabs writes the control state atomically; the caller holds b.mu.
@@ -33,7 +34,7 @@ func (b *Bridge) saveTabs() (err error) {
 	if b.tabsPath == "" {
 		return nil
 	}
-	st := tabsState{Mode: b.mode, Closing: b.closing, Stopped: b.stopped, Owner: map[string]string{}, Current: b.current, Person: []int{}, Muted: []string{}}
+	st := tabsState{Mode: b.mode, Closing: b.closing, Scoped: b.scopedTabs, Stopped: b.stopped, Owner: map[string]string{}, Current: b.current, Person: []int{}, Muted: []string{}}
 	for t, c := range b.owner {
 		st.Owner[strconv.Itoa(t)] = c
 	}
@@ -84,6 +85,15 @@ func (b *Bridge) loadTabs(path string) (err error) {
 	var st tabsState
 	if err := json.Unmarshal(data, &st); err != nil {
 		return err
+	}
+	if len(st.Scoped) > MaxScopedTabs {
+		return StateWriteFailed
+	}
+	for id, tab := range st.Scoped {
+		if id == "" || tab.Owner == "" || tab.Tab < 0 {
+			return StateWriteFailed
+		}
+		b.scopedTabs[id] = tab
 	}
 	b.stopped = st.Stopped
 	if st.Mode == "user_chrome" {

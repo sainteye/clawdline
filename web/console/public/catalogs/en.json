@@ -1337,6 +1337,8 @@
   "capacityRow.browser.profile_state_bytes.what": "Bounds the file storing profile mapping, emergency stop and Session browser choices. Unknown or future state is preserved.",
   "capacityRow.browser.result_bytes.full": "A larger answer is refused and the agent's command fails with a message, so one huge page cannot fill this computer's memory.",
   "capacityRow.browser.result_bytes.what": "How large one answer from the Chrome extension may be. A screenshot is usually the largest.",
+  "capacityRow.browser.scoped_tabs.full": "New opens are refused at the limit. Chrome confirms a tab has closed before its slot is available again.",
+  "capacityRow.browser.scoped_tabs.what": "How many tabs per Chrome profile can be tracked for running or finishing Bot schedules and work reviews.",
   "capacityRow.browser.session_choices.full": "At 256 choices, a new choice is refused. Existing choices and tabs remain; records are not silently evicted.",
   "capacityRow.browser.session_choices.what": "Remembers one browser choice per Session, including explicit choices, across daemon restarts.",
   "capacityRow.browser.stdin_text_bytes.full": "Longer input is refused before anything is typed, and the agent is told. The text itself is never recorded.",

@@ -60,6 +60,29 @@ test("every successful type result is private even when focus classification is 
   }
 })
 
+test("a first scoped tab closes if saving the agent window and tab fails", async () => {
+  const live = new Set()
+  const listener = { addListener() {} }
+  const chrome = {
+    runtime: { onMessage: listener, connectNative: () => ({onMessage: listener, onDisconnect: listener, postMessage() {}}) },
+    debugger: { onDetach: listener },
+    storage: { session: {
+      get: async () => ({}),
+      set: async values => { if (values.agentWindowId) throw Error("storage unavailable") },
+    } },
+    tabs: { onRemoved: listener, remove: async id => live.delete(id) },
+    windows: { create: async () => {
+      live.add(47)
+      return { id: 9, tabs: [{ id: 47 }] }
+    } },
+  }
+  const openTab = runInNewContext(workerSource.replace(/^import .*$/m, "") + "\nopenTab", {
+    chrome, navigator: { userAgent: "test" }, setTimeout: () => {}, clearTimeout,
+  })
+  await assert.rejects(openTab("https://example.test/", "desktop", "scoped-tab-fixture"), /storage unavailable/)
+  assert.equal(live.size, 0)
+})
+
 const browser = process.env.CLAWDLINE_BROWSER_E2E_CHROMIUM
 
 test("type never discloses field text across focus boundaries", { skip: !browser, timeout: 90000 }, async (t) => {

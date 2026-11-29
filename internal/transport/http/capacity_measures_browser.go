@@ -37,6 +37,9 @@ func (s *Server) browserCapacityMeasures() map[string]func() capacity.Reading {
 			pending, _, _ := s.browsers().CapacityMaxima()
 			return capacity.Reading{Known: true, Used: int64(pending), Note: "largest per-profile queue"}
 		},
+		capacity.BrowserScopedTabs: func() capacity.Reading {
+			return capacity.Reading{Known: true, Used: int64(s.browsers().ScopedTabCount()), Note: "largest per-profile set of live and unsettled execution opens"}
+		},
 		capacity.BrowserAuditRows: func() capacity.Reading {
 			_, rows, _ := s.browsers().CapacityMaxima()
 			return capacity.Reading{Known: true, Used: int64(rows), Note: "largest per-profile audit"}

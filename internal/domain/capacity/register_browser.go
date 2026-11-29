@@ -7,6 +7,7 @@ const (
 	BrowserCloseReceipts     = "browser.close_receipt_rows"
 	BrowserCloseReceiptBytes = "browser.close_receipt_bytes"
 	BrowserPendingCommands   = "browser.pending_commands"
+	BrowserScopedTabs        = "browser.scoped_tabs"
 	BrowserAuditRows         = "browser.audit_rows"
 	BrowserArgBytes          = "browser.command_arg_bytes"
 	BrowserResultBytes       = "browser.result_bytes"
@@ -51,6 +52,9 @@ func browserBounds() []Entry {
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/app/browserbridge.MaxPendingCommands"},
 		},
+		{Name: BrowserScopedTabs, Class: Buffer, Unit: Rows, Limit: 32, AtLimit: Refuse,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"internal/app/browserbridge.MaxScopedTabs"}},
 		{
 			// What agents did in the browser, kept for the person to review.
 			// The oldest row goes first and the route reports how many went.

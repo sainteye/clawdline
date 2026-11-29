@@ -85,16 +85,18 @@ var agentOps = map[string]bool{
 
 // Command is one request handed to the host.
 type Command struct {
-	ID   string          `json:"id"`
-	Op   string          `json:"op"`
-	Tab  int             `json:"tab,omitempty"`
-	Args json.RawMessage `json:"args,omitempty"`
+	ID    string          `json:"id"`
+	Op    string          `json:"op"`
+	Tab   int             `json:"tab,omitempty"`
+	Args  json.RawMessage `json:"args,omitempty"`
+	Scope string          `json:"scope,omitempty"`
 	// Person marks the person's own command: the extension keeps no picture of it.
 	Person       bool `json:"person,omitempty"`
 	conversation string
 	// ctx is the caller's context. Poll never hands out a command whose
 	// caller was already cancelled; checking it takes no other lock.
-	ctx context.Context
+	ctx      context.Context
+	lifetime context.Context
 }
 
 // Result is the host's answer to one command.
@@ -127,8 +129,9 @@ type HostInfo struct {
 	// Folder is "stable" when Chrome loaded the stable extension folder,
 	// which picks up new releases at Chrome's next start, or "revision" for
 	// an older one-off folder (extension 0.4.0 or later says which).
-	Folder   string `json:"folder,omitempty"`
-	LastPoll int64  `json:"last_poll"`
+	Folder     string `json:"folder,omitempty"`
+	ScopedTabs string `json:"scoped_tabs,omitempty"`
+	LastPoll   int64  `json:"last_poll"`
 }
 
 // AuditRow is one recorded command.
@@ -181,6 +184,7 @@ type Bridge struct {
 	controlEpoch    map[int]uint64
 	person          map[int]bool   // tabs the person has taken over
 	owner           map[int]string // tab → conversation that opened it
+	scopedTabs      map[string]scopedTab
 	closing         map[int]string // outstanding destructive operations, bounded by owned tabs
 	current         map[string]int // conversation → the tab it last used
 	sites           map[string]map[string]bool
@@ -206,6 +210,7 @@ func New(onSite func(NewSite)) *Bridge {
 		withheld:     map[string]bool{},
 		mode:         "isolated",
 		closing:      map[int]string{},
+		scopedTabs:   map[string]scopedTab{},
 		wake:         make(chan struct{}),
 		person:       map[int]bool{},
 		controlEpoch: map[int]uint64{},
@@ -438,6 +443,9 @@ func (b *Bridge) SetStopped(on bool) error {
 	if err != nil {
 		b.stopped = true
 	}
+	if !b.stopped {
+		b.signal()
+	}
 	var dropped []Command
 	if b.stopped {
 		kept := b.queue[:0]
@@ -538,6 +546,9 @@ func (b *Bridge) setPersonControl(tab int, on bool, mode string, scope tabScope)
 	err := b.saveTabs()
 	if err != nil && !on {
 		b.person[tab] = true
+	}
+	if err == nil && was && !on {
+		b.signal()
 	}
 	b.mu.Unlock()
 	for _, c := range dropped {
@@ -777,10 +788,14 @@ func (b *Bridge) DoWithAdmission(ctx context.Context, conversation, op string, a
 // tabs it opened itself, in this profile: no foreign or unowned tab, no full
 // tab listing, and a cancelled caller's queued command is never handed out.
 func (b *Bridge) DoOwnedWithAdmission(ctx context.Context, owner, op string, args json.RawMessage, release func()) (json.RawMessage, error) {
+	return b.doOwnedWithAdmission(ctx, owner, op, args, nil, release)
+}
+
+func (b *Bridge) doOwnedWithAdmission(ctx context.Context, owner, op string, args json.RawMessage, lifetime context.Context, release func()) (json.RawMessage, error) {
 	var once sync.Once
 	unlock := func() { once.Do(release) }
 	defer unlock()
-	return b.run(ctx, owner, op, args, unlock, false, true)
+	return b.run(ctx, owner, op, args, unlock, false, true, lifetime)
 }
 
 // PersonOpenWithAdmission opens a new tab for a Session at the person's own
@@ -806,11 +821,11 @@ func (b *Bridge) PersonOpenWithAdmission(ctx context.Context, conversation, addr
 }
 
 func (b *Bridge) do(ctx context.Context, conversation, op string, args json.RawMessage, admitted func(), person bool) (json.RawMessage, error) {
-	return b.run(ctx, conversation, op, args, admitted, person, false)
+	return b.run(ctx, conversation, op, args, admitted, person, false, nil)
 }
 
-func (b *Bridge) run(ctx context.Context, conversation, op string, args json.RawMessage, admitted func(), person, strict bool) (value json.RawMessage, err error) {
-	if !agentOps[op] || conversation == "" || len(args) > MaxArgBytes || (person && op != "open") || (strict && op == "tabs") {
+func (b *Bridge) run(ctx context.Context, conversation, op string, args json.RawMessage, admitted func(), person, strict bool, lifetime context.Context) (value json.RawMessage, err error) {
+	if !agentOps[op] || conversation == "" || len(args) > MaxArgBytes || (person && op != "open") || (strict && op == "tabs") || (lifetime != nil && op == "release") {
 		return nil, BadRequest
 	}
 	var a struct {
@@ -825,6 +840,7 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	if args, err = checkedAgentArgs(op, args); err != nil {
 		return nil, err
 	}
+	scopedOpen := lifetime != nil && op == "open"
 	tab := a.Tab
 	var recorded Result
 	defer func() {
@@ -895,17 +911,31 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		b.mu.Unlock()
 		return nil, Cancelled
 	}
+	if lifetime != nil && lifetime.Err() != nil {
+		b.mu.Unlock()
+		return nil, Cancelled
+	}
+	if scopedOpen && b.host.ScopedTabs != "1" {
+		b.mu.Unlock()
+		return nil, SetupRequired
+	}
 	if len(b.queue) >= MaxPendingCommands {
 		b.mu.Unlock()
 		return nil, QueueFull
 	}
 	stopEpoch, controlEpoch, permissionEpoch := b.stopEpoch, b.controlEpoch[tab], b.permissionEpoch
 	ownerAtStart := b.owner[tab]
-	c := Command{ID: newID(), Op: op, Tab: tab, Args: args, conversation: conversation}
+	c := Command{ID: newID(), Op: op, Tab: tab, Args: args, conversation: conversation, lifetime: lifetime}
 	if strict {
 		c.ctx = ctx
 	}
+	if scopedOpen {
+		c.Op, c.Tab = scopedOpenOp, 0
+	}
 	if op == "close" {
+		if id := b.scopedOpenID(conversation, tab); id != "" {
+			c.Op, c.Scope = scopedCloseOp, id
+		}
 		b.closing[tab] = c.ID
 		if b.saveTabs() != nil {
 			delete(b.closing, tab)
@@ -944,14 +974,14 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 			break
 		}
 	}
-	if op == "close" && unsent {
+	if op == "close" && unsent && b.closing[tab] == c.ID {
 		delete(b.closing, tab)
 		b.saveTabs()
 	}
 	b.dropQueued(c.ID)
 	// An owned caller learns that its command never left the daemon. Once a
 	// host took it, the effect may have happened and the result stays a timeout.
-	if strict && unsent && !res.OK && ctx.Err() != nil {
+	if strict && unsent && !res.OK && (ctx.Err() != nil || lifetime != nil && lifetime.Err() != nil) {
 		res = Result{ID: c.ID, Tab: tab, Error: string(Cancelled)}
 	}
 	// A late answer cannot cross a stop or control handoff, even if control
@@ -965,7 +995,10 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	} else if tab != 0 && (b.person[tab] || b.controlEpoch[tab] != controlEpoch) && !(op == "close" && res.OK && res.Tab == tab) {
 		res = Result{ID: c.ID, Tab: tab, Error: string(PersonControlling)}
 	}
-	if res.OK && res.Tab != 0 {
+	if res.OK && lifetime != nil && lifetime.Err() != nil {
+		res = Result{ID: c.ID, Tab: tab, Error: string(TimedOut)}
+	}
+	if res.OK && res.Tab != 0 && !scopedOpen && c.Op != scopedCloseOp {
 		if op == "open" {
 			b.owner[res.Tab] = conversation
 			if person {
@@ -1037,7 +1070,7 @@ func checkedAgentArgs(op string, args json.RawMessage) (json.RawMessage, error) 
 // it names, or an ExtensionError carrying the text.
 func extensionFailure(op, message string) error {
 	switch Refusal(message) {
-	case Closing, Disabled, Stopped, PersonControlling, TimedOut, StateWriteFailed, SecretInputFailed, NoTab, QueueFull, Cancelled:
+	case Closing, Disabled, Stopped, PersonControlling, TimedOut, StateWriteFailed, SecretInputFailed, NoTab, QueueFull, Cancelled, SetupRequired, OtherSessionsTab:
 		return Refusal(message)
 	}
 	if strings.HasPrefix(message, string(OtherDebugger)) {
@@ -1077,7 +1110,7 @@ func (b *Bridge) Poll(ctx context.Context, info HostInfo) []Command {
 
 	info.LastPoll = b.now().Unix()
 	b.host = info
-	if len(b.queue) == 0 {
+	if len(b.queue) == 0 && !b.scopedCleanupReady(info) {
 		wake := b.wake
 		b.mu.Unlock()
 		timer := time.NewTimer(b.pollWait)
@@ -1094,17 +1127,31 @@ func (b *Bridge) Poll(ctx context.Context, info HostInfo) []Command {
 		return []Command{}
 	}
 	b.host.LastPoll = b.now().Unix()
-	out := make([]Command, 0, len(b.queue))
+	out := b.appendScopedCleanup(info, make([]Command, 0, len(b.queue)))
+	kept := b.queue[:0]
 	for _, c := range b.queue {
-		if c.ctx != nil && c.ctx.Err() != nil {
+		if (c.ctx != nil && c.ctx.Err() != nil) || (c.lifetime != nil && c.lifetime.Err() != nil) {
 			if _, waiting := b.waiting[c.ID]; waiting {
 				b.withheld[c.ID] = true
 			}
 			continue
 		}
+		if len(out) >= MaxPendingCommands {
+			kept = append(kept, c)
+			continue
+		}
+		if c.Op == scopedOpenOp {
+			if err := b.admitScopedOpen(info, c); err != nil {
+				select {
+				case b.waiting[c.ID] <- Result{ID: c.ID, Error: err.Error()}:
+				default:
+				}
+				continue
+			}
+		}
 		out = append(out, c)
 	}
-	b.queue = nil
+	b.queue = kept
 	b.mu.Unlock()
 	if out == nil {
 		out = []Command{}
@@ -1122,39 +1169,44 @@ func (b *Bridge) Deliver(results []Result) error {
 }
 
 func (b *Bridge) deliver(r Result) error {
-	var persistErr error
 	b.mu.Lock()
-	for tab, id := range b.closing {
-		if id != r.ID {
-			continue
-		}
-		// Only an actual host answer (or a queued cancellation) releases this
-		// reservation. The caller's timeout never passes through deliver.
-		owner, current, person, epoch := b.owner[tab], b.current[b.owner[tab]], b.person[tab], b.controlEpoch[tab]
-		delete(b.closing, tab)
-		if r.OK || (r.Tab == tab && r.Error == tabClosedMessage) {
-			b.forgetLocked(tab)
-			for other, conversation := range b.owner {
-				if conversation == owner && other > b.current[owner] {
-					b.current[owner] = other
+	r, scoped, cleanup, persistErr := b.deliverScoped(r)
+	if !scoped {
+		for tab, id := range b.closing {
+			if id != r.ID {
+				continue
+			}
+			// Only an actual host answer (or a queued cancellation) releases this
+			// reservation. The caller's timeout never passes through deliver.
+			owner, current, person, epoch := b.owner[tab], b.current[b.owner[tab]], b.person[tab], b.controlEpoch[tab]
+			delete(b.closing, tab)
+			if r.OK || (r.Tab == tab && r.Error == tabClosedMessage) {
+				b.forgetLocked(tab)
+				for other, conversation := range b.owner {
+					if conversation == owner && other > b.current[owner] {
+						b.current[owner] = other
+					}
 				}
 			}
-		}
-		if b.saveTabs() != nil {
-			// No ACK until the closure is durable. Keep the reservation so
-			// the same result can safely settle it on a later delivery.
-			b.closing[tab] = r.ID
-			if owner != "" {
-				b.owner[tab], b.current[owner] = owner, current
+			if b.saveTabs() != nil {
+				// No ACK until the closure is durable. Keep the reservation so
+				// the same result can safely settle it on a later delivery.
+				b.closing[tab] = r.ID
+				if owner != "" {
+					b.owner[tab], b.current[owner] = owner, current
+				}
+				b.person[tab], b.controlEpoch[tab] = person, epoch
+				persistErr = StateWriteFailed
+				r = Result{ID: r.ID, Tab: tab, Error: string(StateWriteFailed)}
 			}
-			b.person[tab], b.controlEpoch[tab] = person, epoch
-			persistErr = StateWriteFailed
-			r = Result{ID: r.ID, Tab: tab, Error: string(StateWriteFailed)}
+			break
 		}
-		break
 	}
 	ch := b.waiting[r.ID]
 	b.mu.Unlock()
+	if cleanup.Owner != "" {
+		b.record(cleanup.Owner, "close", cleanup.Tab, "", r)
+	}
 	if ch != nil {
 		select {
 		case ch <- r:

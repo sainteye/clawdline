@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
@@ -31,17 +32,28 @@ func (s *Server) projectAssistantBrowser() *projectassistanthost.BrowserAccess {
 			return out, ctx.Err()
 		},
 		Command: func(ctx context.Context, owner string, command app.BrowserCommand) (app.BrowserResult, error) {
-			policy, err := s.browserPolicy()
-			if err != nil {
-				return app.BrowserResult{}, browserFailure(browserbridge.StateWriteFailed)
-			}
-			value, err := s.browsers().DoOwned(ctx, owner, command.Op, command.Args, policy, command.Mode)
-			if err != nil {
-				return app.BrowserResult{}, browserFailure(err)
-			}
-			return app.BrowserResult{Value: value}, nil
+			return s.projectAssistantBrowserCommand(ctx, nil, owner, command)
 		},
+		ScopedCommand: s.projectAssistantBrowserCommand,
 	}
+}
+
+func (s *Server) projectAssistantBrowserCommand(ctx, lifetime context.Context, owner string, command app.BrowserCommand) (app.BrowserResult, error) {
+	policy, err := s.browserPolicy()
+	if err != nil {
+		return app.BrowserResult{}, browserFailure(browserbridge.StateWriteFailed)
+	}
+	profiles := s.browsers()
+	var value json.RawMessage
+	if lifetime == nil {
+		value, err = profiles.DoOwned(ctx, owner, command.Op, command.Args, policy, command.Mode)
+	} else {
+		value, err = profiles.DoScoped(ctx, lifetime, owner, command.Op, command.Args, policy, command.Mode)
+	}
+	if err != nil {
+		return app.BrowserResult{}, browserFailure(err)
+	}
+	return app.BrowserResult{Value: value}, nil
 }
 
 // browserFailure keeps the engine's typed code for the Bot, as the CLI route does.

@@ -49,6 +49,7 @@ type Profiles struct {
 	channels    map[string]*Bridge
 	primary     string
 	selected    map[string]SessionBrowser
+	scoped      map[string]SessionBrowser
 	stopped     bool
 	path        string
 	err         error
@@ -59,7 +60,7 @@ type Profiles struct {
 // Only the other profile uses a new directory. No old bytes are copied or
 // rewritten as a migration, and no Chrome installation is performed here.
 func OpenProfiles(dir string, onSite func(NewSite), legacy *Bridge) (*Profiles, error) {
-	h := &Profiles{channels: map[string]*Bridge{}, selected: map[string]SessionBrowser{}}
+	h := &Profiles{channels: map[string]*Bridge{}, selected: map[string]SessionBrowser{}, scoped: map[string]SessionBrowser{}}
 	if legacy == nil {
 		if dir == "" {
 			legacy = New(onSite)
@@ -221,6 +222,9 @@ func (h *Profiles) selection(conversation string, policy browserpolicy.Policy) S
 	if choice, ok := h.selected[conversation]; ok {
 		return choice
 	}
+	if choice, ok := h.scoped[conversation]; ok {
+		return choice
+	}
 	// Skip a disconnected Chrome only before this Session has admitted work.
 	// Remembered choices never fall through after a possibly executed action.
 	for _, mode := range policy.Order {
@@ -239,7 +243,7 @@ func (h *Profiles) selection(conversation string, policy browserpolicy.Policy) S
 }
 
 func (h *Profiles) DoSession(ctx context.Context, conversation, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit bool) (json.RawMessage, error) {
-	return h.doSession(ctx, conversation, op, args, policy, requested, explicit, false)
+	return h.doSession(ctx, conversation, op, args, policy, requested, explicit, false, nil)
 }
 
 // DoOwned runs one command for a Host-derived owner that is not a terminal
@@ -248,10 +252,17 @@ func (h *Profiles) DoSession(ctx context.Context, conversation, op string, args 
 // from its caller, acts only on tabs this owner opened in the chosen profile,
 // and never hands a host the command of a caller cancelled first.
 func (h *Profiles) DoOwned(ctx context.Context, owner, op string, args json.RawMessage, policy browserpolicy.Policy, requested string) (json.RawMessage, error) {
-	return h.doSession(ctx, owner, op, args, policy, requested, false, true)
+	return h.doSession(ctx, owner, op, args, policy, requested, false, true, nil)
 }
 
-func (h *Profiles) doSession(ctx context.Context, conversation, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit, strict bool) (json.RawMessage, error) {
+// DoScoped uses an execution lifetime in addition to the command's own
+// context. Each Chrome bridge keeps enough information to close its tabs even
+// if this process disappears before the lifetime can be cancelled.
+func (h *Profiles) DoScoped(ctx, lifetime context.Context, owner, op string, args json.RawMessage, policy browserpolicy.Policy, requested string) (json.RawMessage, error) {
+	return h.doSession(ctx, owner, op, args, policy, requested, false, true, lifetime)
+}
+
+func (h *Profiles) doSession(ctx context.Context, conversation, op string, args json.RawMessage, policy browserpolicy.Policy, requested string, explicit, strict bool, lifetime context.Context) (json.RawMessage, error) {
 	h.mu.Lock()
 	if h.err != nil {
 		h.mu.Unlock()
@@ -265,6 +276,15 @@ func (h *Profiles) doSession(ctx context.Context, conversation, op string, args 
 		h.mu.Unlock()
 		return nil, BadRequest
 	}
+	selections := h.selected
+	if lifetime != nil {
+		if lifetime.Err() != nil {
+			h.mu.Unlock()
+			return nil, Cancelled
+		}
+		selections = h.scoped
+	}
+	previous, exists := selections[conversation]
 	choice := h.selection(conversation, policy)
 	if requested != "" {
 		choice = SessionBrowser{Mode: requested, Explicit: explicit}
@@ -283,7 +303,7 @@ func (h *Profiles) doSession(ctx context.Context, conversation, op string, args 
 			return nil, PersonControlling
 		}
 	}
-	if previous, ok := h.selected[conversation]; !ok || previous.Mode != choice.Mode {
+	if !exists || previous.Mode != choice.Mode {
 		for _, b := range h.channels {
 			if err := b.SessionBusy(conversation); err != nil {
 				h.mu.Unlock()
@@ -304,17 +324,30 @@ func (h *Profiles) doSession(ctx context.Context, conversation, op string, args 
 		}
 	}
 	if choice.Mode == browserpolicy.Native && !choice.Explicit && requested == "" {
-		if _, exists := h.selected[conversation]; !exists {
+		if !exists {
 			h.mu.Unlock()
 			return nil, NativeTools
 		}
 	}
-	previous, exists := h.selected[conversation]
-	if !exists && len(h.selected) >= MaxSessionBrowsers {
+	if !exists && len(h.selected)+len(h.scoped) >= MaxSessionBrowsers {
 		h.mu.Unlock()
 		return nil, SessionChoicesFull
 	}
-	if !exists || previous != choice {
+	if lifetime != nil {
+		h.scoped[conversation] = choice
+		if !exists {
+			context.AfterFunc(lifetime, func() {
+				h.mu.Lock()
+				delete(h.scoped, conversation)
+				h.mu.Unlock()
+				for _, channel := range h.channels {
+					channel.mu.Lock()
+					channel.signal()
+					channel.mu.Unlock()
+				}
+			})
+		}
+	} else if !exists || previous != choice {
 		h.selected[conversation] = choice
 		if err := h.save(); err != nil {
 			if exists {
@@ -333,7 +366,7 @@ func (h *Profiles) doSession(ctx context.Context, conversation, op string, args 
 		return nil, NativeTools
 	}
 	if strict {
-		return b.DoOwnedWithAdmission(ctx, conversation, op, args, h.mu.Unlock)
+		return b.doOwnedWithAdmission(ctx, conversation, op, args, lifetime, h.mu.Unlock)
 	}
 	return b.DoWithAdmission(ctx, conversation, op, args, h.mu.Unlock)
 }
@@ -596,7 +629,21 @@ func (h *Profiles) SetMutedFor(t PersonTarget, conversation string, muted bool) 
 	return nil
 }
 
-func (h *Profiles) SelectionCount() int { h.mu.Lock(); defer h.mu.Unlock(); return len(h.selected) }
+func (h *Profiles) SelectionCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.selected) + len(h.scoped)
+}
+
+func (h *Profiles) ScopedTabCount() int {
+	count := 0
+	for _, b := range h.channels {
+		b.mu.Lock()
+		count = max(count, len(b.scopedTabs))
+		b.mu.Unlock()
+	}
+	return count
+}
 
 func (h *Profiles) SetPersonControl(mode string, tab int, person bool) error {
 	return h.SetPersonControlFor(PersonTarget{}, mode, tab, person)
