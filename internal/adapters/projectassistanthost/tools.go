@@ -713,7 +713,7 @@ func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 
 // bindBrowserTools binds the browser tools, scoped to the binding that owns the tabs.
 func (s *toolScope) bindBrowserTools(tools *NativeWork) {
-	h, q, turn, bound, journal := s.h, s.q, s.turn, s.bound, s.journal
+	h, q, turn, life, bound, journal := s.h, s.q, s.turn, s.life, s.bound, s.journal
 	owner := BrowserOwner(q.Binding.Fence, q.Binding.ForgottenThrough)
 	scoped := scopedBrowserTurn(turn)
 	if scoped {
