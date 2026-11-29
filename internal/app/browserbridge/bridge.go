@@ -840,7 +840,6 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	if args, err = checkedAgentArgs(op, args); err != nil {
 		return nil, err
 	}
-	scopedOpen := lifetime != nil && op == "open"
 	tab := a.Tab
 	var recorded Result
 	defer func() {
@@ -907,17 +906,9 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 			return nil, PersonControlling
 		}
 	}
-	if strict && ctx.Err() != nil {
+	if err := b.checkCommandLifetimeLocked(ctx, lifetime, op, strict); err != nil {
 		b.mu.Unlock()
-		return nil, Cancelled
-	}
-	if lifetime != nil && lifetime.Err() != nil {
-		b.mu.Unlock()
-		return nil, Cancelled
-	}
-	if scopedOpen && b.host.ScopedTabs != "1" {
-		b.mu.Unlock()
-		return nil, SetupRequired
+		return nil, err
 	}
 	if len(b.queue) >= MaxPendingCommands {
 		b.mu.Unlock()
@@ -925,23 +916,13 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	}
 	stopEpoch, controlEpoch, permissionEpoch := b.stopEpoch, b.controlEpoch[tab], b.permissionEpoch
 	ownerAtStart := b.owner[tab]
-	c := Command{ID: newID(), Op: op, Tab: tab, Args: args, conversation: conversation, lifetime: lifetime}
+	c, err := b.prepareCommandLocked(conversation, op, tab, args, lifetime)
+	if err != nil {
+		b.mu.Unlock()
+		return nil, err
+	}
 	if strict {
 		c.ctx = ctx
-	}
-	if scopedOpen {
-		c.Op, c.Tab = scopedOpenOp, 0
-	}
-	if op == "close" {
-		if id := b.scopedOpenID(conversation, tab); id != "" {
-			c.Op, c.Scope = scopedCloseOp, id
-		}
-		b.closing[tab] = c.ID
-		if b.saveTabs() != nil {
-			delete(b.closing, tab)
-			b.mu.Unlock()
-			return nil, StateWriteFailed
-		}
 	}
 	ch := make(chan Result, 1)
 	b.waiting[c.ID] = ch
@@ -998,7 +979,7 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	if res.OK && lifetime != nil && lifetime.Err() != nil {
 		res = Result{ID: c.ID, Tab: tab, Error: string(TimedOut)}
 	}
-	if res.OK && res.Tab != 0 && !scopedOpen && c.Op != scopedCloseOp {
+	if res.OK && res.Tab != 0 && c.Op != scopedOpenOp && c.Op != scopedCloseOp {
 		if op == "open" {
 			b.owner[res.Tab] = conversation
 			if person {
@@ -1052,6 +1033,37 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		return res.Value, nil
 	}
 	return nil, extensionFailure(op, res.Error)
+}
+
+func (b *Bridge) checkCommandLifetimeLocked(ctx, lifetime context.Context, op string, strict bool) error {
+	if strict && ctx.Err() != nil {
+		return Cancelled
+	}
+	if lifetime != nil && lifetime.Err() != nil {
+		return Cancelled
+	}
+	if lifetime != nil && op == "open" && b.host.ScopedTabs != "1" {
+		return SetupRequired
+	}
+	return nil
+}
+
+func (b *Bridge) prepareCommandLocked(conversation, op string, tab int, args json.RawMessage, lifetime context.Context) (Command, error) {
+	c := Command{ID: newID(), Op: op, Tab: tab, Args: args, conversation: conversation, lifetime: lifetime}
+	if lifetime != nil && op == "open" {
+		c.Op, c.Tab = scopedOpenOp, 0
+	}
+	if op == "close" {
+		if id := b.scopedOpenID(conversation, tab); id != "" {
+			c.Op, c.Scope = scopedCloseOp, id
+		}
+		b.closing[tab] = c.ID
+		if b.saveTabs() != nil {
+			delete(b.closing, tab)
+			return Command{}, StateWriteFailed
+		}
+	}
+	return c, nil
 }
 
 // checkedAgentArgs is what the extension receives: a click with a label or a
