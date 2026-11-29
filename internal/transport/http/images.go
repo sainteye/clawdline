@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/sessionfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	projectassistant "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -177,8 +179,14 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 		// The calling conversation: a Session's terminal shows the pictures
 		// under its reply; a Bot's running agent shows them in its own chat.
 		if s.broker != nil {
-			if who, e := s.broker.WhoAmI(ctx, conversation); e == nil {
+			who, e := s.broker.WhoAmI(ctx, conversation)
+			var ref orchestrator.Refusal
+			switch {
+			case e == nil:
 				session = who.TerminalID
+			case errors.As(e, &ref) && ref.Code != "conversation_not_found":
+				writeRefusal(w, ref.Status, ref.Code, ref.Message)
+				return
 			}
 		}
 		if session == "" {
