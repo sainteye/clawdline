@@ -623,31 +623,44 @@ async function askSession(place: ProjectPlace, id: string, terminal: string): Pr
 
 type DialogProps = { open: boolean; place: ProjectPlace; onClose: () => void; onCreated: (entry: OpsEntry | undefined, notice?: string) => void; returnTo: RefObject<HTMLElement | null> }
 
+/**
+ * A dialog's read that also says how it settled, as the dialog's own fields
+ * (a checkbox default, a message), unless a newer read replaced it.
+ */
+function settling<T>(read: () => Promise<T>, answered: (value: T) => void, failed: () => void) {
+  return async (signal: AbortSignal): Promise<T> => {
+    try {
+      const value = await read()
+      if (!signal.aborted) answered(value)
+      return value
+    } catch (cause) {
+      if (!signal.aborted) failed()
+      throw cause
+    }
+  }
+}
+
+/** The setup a new Markdown document is written under; a Git choice is read with its visibility. */
+async function readMarkdownSetup(placeId: string): Promise<OpsSetup> {
+  const answer = await readOpsSetup(placeId)
+  return needsGitChoice(answer) ? readOpsSetup(placeId, true) : answer
+}
+
 function MarkdownDialog({ open, place, onClose, onCreated, returnTo }: DialogProps) {
   const [name, setName] = useState("")
   const [content, setContent] = useState("")
-  const [setup, setSetup] = useState<OpsSetup | null>(null)
-  const [checking, setChecking] = useState(false)
   const [include, setInclude] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const ticket = useRef(0)
-
-  const readSetup = async () => {
-    const request = ++ticket.current
-    setChecking(true); setError("")
-    try {
-      let answer = await readOpsSetup(place.id)
-      if (needsGitChoice(answer)) answer = await readOpsSetup(place.id, true)
-      if (request !== ticket.current) return
-      setSetup(answer); setInclude(includeInGitDefault(answer.visibility))
-    } catch { if (request === ticket.current) setError(W("setupUnavailable")) }
-    finally { if (request === ticket.current) setChecking(false) }
-  }
+  // Read each time the dialog opens; each answer sets the Git checkbox's default.
+  const setupRead = useRead(open ? "setup|" + place.id : null, settling(() => readMarkdownSetup(place.id),
+    (answer) => setInclude(includeInGitDefault(answer.visibility)), () => setError(W("setupUnavailable"))))
+  const setup = setupRead.data ?? null
+  const checking = setupRead.status === "loading" || setupRead.reading
+  const readSetup = () => { setError(""); return setupRead.refresh() }
   useEffect(() => {
-    if (!open) { ticket.current++; return }
-    setName(""); setContent(""); setSetup(null); setError(""); setBusy(false)
-    void readSetup()
+    if (!open) return
+    setName(""); setContent(""); setError(""); setBusy(false)
   }, [open, place.id])
 
   const submit = async () => {
@@ -691,30 +704,42 @@ function MarkdownDialog({ open, place, onClose, onCreated, returnTo }: DialogPro
   </Modal>
 }
 
+/** One press in the folder browser; every press reads, even of the folder shown. */
+interface Browse { place: string; directory: string; press: number }
+const BROWSE_START: Browse = { place: "", directory: "", press: 0 }
+
+/** A listing names the folder it is of, as the machine said or as it was asked. */
+async function readListing(placeId: string, next: string) {
+  const answer = await listProjectDirectory(placeId, next)
+  return { directory: answer.directory ?? next, entries: answer.entries, truncated: answer.truncated }
+}
+
+/** An opened dialog starts at the Project's root; a press is a read of its own. */
+function browseAt(placeId: string, at: Browse): Browse {
+  return at.place === placeId ? at : { place: placeId, directory: "", press: 0 }
+}
+
 function FileDialog({ open, place, onClose, onCreated, returnTo }: DialogProps) {
-  const [directory, setDirectory] = useState("")
-  const [listing, setListing] = useState<TreeEntry[]>([])
-  const [truncated, setTruncated] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [at, setAt] = useState<Browse>(BROWSE_START)
   const [picked, setPicked] = useState<TreeEntry | null>(null)
   const [title, setTitle] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const ticket = useRef(0)
-
-  const browse = async (next: string) => {
-    const request = ++ticket.current
-    setLoading(true); setError(""); setPicked(null)
-    try {
-      const answer = await listProjectDirectory(place.id, next)
-      if (request !== ticket.current) return
-      setDirectory(answer.directory ?? next); setListing(answer.entries); setTruncated(answer.truncated)
-    } catch { if (request === ticket.current) setError(W("fileListUnavailable")) }
-    finally { if (request === ticket.current) setLoading(false) }
+  // The folder shown is the last one read; a failed press leaves it on screen.
+  const browsing = browseAt(place.id, at)
+  const listingRead = useRead(open ? [place.id, browsing.press, browsing.directory].join("|") : null,
+    settling(() => readListing(place.id, browsing.directory), () => {}, () => setError(W("fileListUnavailable"))), { keep: true })
+  const directory = listingRead.data?.directory ?? ""
+  const listing = listingRead.data?.entries ?? []
+  const truncated = listingRead.data?.truncated ?? false
+  const loading = listingRead.status === "loading" || listingRead.reading
+  const browse = (next: string) => {
+    setError(""); setPicked(null)
+    setAt((now) => ({ place: place.id, directory: next, press: browseAt(place.id, now).press + 1 }))
   }
   useEffect(() => {
-    if (!open) { ticket.current++; return }
-    setTitle(""); setBusy(false); void browse("")
+    if (!open) { setAt(BROWSE_START); return }
+    setTitle(""); setBusy(false); setError(""); setPicked(null)
   }, [open, place.id])
 
   const submit = async () => {

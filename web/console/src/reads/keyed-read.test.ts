@@ -177,3 +177,56 @@ test("replace keeps a paced read's rhythm from the write", () => {
   h.fire()
   assert.equal(h.reads.length, 2, "the next read is paced from the write")
 })
+
+test("replace with a function updates the answer on hand, so overlapping changes both apply", async () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"))
+  h.reads[0].resolve("x")
+  await h.settle()
+  h.r.replace((current) => (current ?? "") + "+1")
+  h.r.replace((current) => (current ?? "") + "+2")
+  assert.equal(h.state().data, "x+1+2")
+})
+
+test("with delayMs a new key is read only after that long, and a key that changes in the meantime restarts the wait", () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"), { delayMs: 250 })
+  assert.equal(h.reads.length, 0, "nothing is read at once")
+  assert.equal(h.state().status, "loading")
+  assert.equal(h.timerMs(), 250)
+  h.r.set("ab", h.reader("ab"), { delayMs: 250 })
+  h.fire()
+  assert.deepEqual(h.reads.map((read) => read.key), ["ab"], "only the last key is read")
+})
+
+test("refresh resolves with the state its read settled to, or with the newer one that replaced it", async () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"))
+  h.reads[0].resolve("first")
+  await h.settle()
+  const asked = h.r.refresh()
+  h.reads[1].resolve("second")
+  assert.equal((await asked).data, "second")
+  const superseded = h.r.refresh()
+  h.r.set("b", h.reader("b"))
+  h.reads[3].resolve("for b")
+  const state = await superseded
+  assert.equal(state.key, "b", "a refresh whose read was replaced does not hang")
+})
+
+test("a pace change for the same key while the first read waits keeps that wait", () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"), { delayMs: 250, everyMs: 5000 })
+  h.r.set("a", h.reader("a"), { delayMs: 250, everyMs: 0 })
+  assert.equal(h.timerMs(), 250, "the first read still comes after the delay")
+  h.fire()
+  assert.equal(h.reads.length, 1)
+})
+
+test("refresh after stop resolves at once", async () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"))
+  h.r.stop()
+  const state = await Promise.race([h.r.refresh(), new Promise((done) => setTimeout(() => done("hung"), 50))])
+  assert.notEqual(state, "hung")
+})

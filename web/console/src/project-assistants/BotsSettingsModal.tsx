@@ -296,6 +296,14 @@ function MemoryRow({ entry, projects, onChange, onDelete }: { entry: SharedMemor
   </li>
 }
 
+/** One read per source and per explicit retry; no source reads nothing. */
+const settingsKey = (source: SourceClient | undefined, attempt: number) => source ? identityOf(source) + "|" + attempt : null
+
+function settingsLoadError(source: SourceClient | undefined, read: { status: string; error: unknown }): string {
+  if (!source) return sharedSettingsProblem(failure("pa_unsupported"), false)
+  return read.status === "failed" ? sharedSettingsProblem(read.error, false) : ""
+}
+
 export type SettingsMachine = { source: SourceClient; name: string }
 
 type Tab = "dispatch" | "memory" | "charter"
@@ -311,25 +319,25 @@ export function BotsSettingsModal({ projects, onClose, machines, initialMachine,
   const [machine, setMachine] = useState(() => machines.find(m => m.source.machineID === initialMachine)?.source.machineID ?? machines[0]?.source.machineID ?? "")
   const chosen = machines.find(m => m.source.machineID === machine)
   const source = chosen?.source
-  const [reply, setReply] = useState<SharedSettingsReply>()
-  const [draft, setDraft] = useState<SharedSettings>()
-  const [loadError, setLoadError] = useState("")
+  const [attempt, setAttempt] = useState(0)
+  const key = settingsKey(source, attempt)
+  const read = useRead(key, signal => readSharedSettings(source!, signal))
+  const reply = read.data
+  const loadError = settingsLoadError(source, read)
+  // The person edits a copy of what was read: until an edit for this read, the copy is the answer.
+  const [edited, setEdited] = useState<{ key: string | null; draft: SharedSettings } | null>(null)
+  const draft = edited?.key === key ? edited.draft : reply?.settings
+  const setDraft = (next: SharedSettings) => setEdited({ key, draft: next })
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
-  const [attempt, setAttempt] = useState(0)
   const [tab, setTab] = useState<Tab>("dispatch")
   const [editing, setEditing] = useState<string | null>(null)
   const catalogs = useModelCatalog(source)
   const close = () => { onClose(); (opener.current as HTMLElement | null)?.focus?.() }
   const backdrop = useModalBackdrop(close)
-  useEffect(() => {
-    const control = new AbortController()
-    setReply(undefined); setDraft(undefined); setLoadError(""); setError(""); setEditing(null)
-    if (!source) { setLoadError(sharedSettingsProblem(failure("pa_unsupported"), false)); return }
-    readSharedSettings(source, control.signal).then(r => { if (!control.signal.aborted) { setReply(r); setDraft(r.settings) } },
-      e => { if (!control.signal.aborted) setLoadError(sharedSettingsProblem(e, false)) })
-    return () => control.abort()
-  }, [source, attempt])
+  // A new source or retry discards the edit, as the read-in-effect did; a
+  // key alone would bring an abandoned edit back on A, then B, then A.
+  useEffect(() => { setError(""); setEditing(null); setEdited(null) }, [source, attempt])
   useEffect(() => { panel.current?.querySelector<HTMLElement>(".pa-bs-close")?.focus() }, [])
   const closeRef = useRef(close); closeRef.current = close
   useEffect(() => {
@@ -348,7 +356,7 @@ export function BotsSettingsModal({ projects, onClose, machines, initialMachine,
     try {
       const clean = { ...draft, rules: draft.rules.filter(r => r.kind.trim()), memory: draft.memory.filter(m => m.text.trim()) }
       const next = await writeSharedSettings(source, clean)
-      setReply(next); setDraft(next.settings)
+      read.replace(next); setEdited(null)
       if (editing && !next.settings.rules.some(r => r.id === editing)) setEditing(null)
     } catch (e) { setError(sharedSettingsProblem(e, true)) }
     finally { setSaving(false) }
