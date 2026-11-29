@@ -67,8 +67,9 @@ export function IdentityHandoverBlock() {
   const setState = useCallback((next: IdentityPairingState) => latest.current.replace(next), [])
   const [pressing, setBusy] = useState(false)
   const busy = pressing || read.status === "loading"
-  const [pressSaid, setSaid] = useState("")
-  const said = pressSaid || (read.status === "failed" ? failure(read.error) : "")
+  // Null until a button is pressed; from then on the press speaks, not the first read.
+  const [pressSaid, setSaid] = useState<string | null>(null)
+  const said = pressSaid ?? (read.status === "failed" ? failure(read.error) : "")
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
 

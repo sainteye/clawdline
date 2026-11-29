@@ -16,8 +16,10 @@ export function InstaBoxKey({ origin, onChange }: { origin: string; onChange?: (
   const setStatus = statusRead.replace
   const [key, setKey] = useState("")
   // A change's own sentence; until there is one, a failed read says why.
-  const [said, setMessage] = useState<string | null>(null)
-  const message = said ?? (statusRead.status === "failed" ? instaBoxWakeReason(statusRead.error) : "")
+  // It belongs to the origin it was said for; a new origin's failed read speaks again.
+  const [said, setSaid] = useState<{ origin: string; text: string } | null>(null)
+  const setMessage = (text: string) => setSaid({ origin, text })
+  const message = said?.origin === origin ? said.text : statusRead.status === "failed" ? instaBoxWakeReason(statusRead.error) : ""
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
 

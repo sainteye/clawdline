@@ -461,12 +461,16 @@ const readMemorySwitch = (source: SourceClient, botID: string, signal: AbortSign
 /** The Bot's "use shared memory" switch: on by default, saved at once. */
 export function useSharedMemorySwitch(source: SourceClient | undefined, botID: string): { use: boolean; available: boolean; set: (use: boolean) => void } {
   // Until the settings answer (or when they cannot be read) the switch is on and unavailable.
-  const read = useRead(source ? identityOf(source) + "|" + botID : null, signal => readMemorySwitch(source!, botID, signal))
+  const key = source ? identityOf(source) + "|" + botID : null
+  const read = useRead(key, signal => readMemorySwitch(source!, botID, signal))
   const replace = read.replace
+  const shownKey = useRef(key)
+  shownKey.current = key
   const set = (use: boolean) => {
     if (!source) return
     replace(use)
-    setBotUsesSharedMemory(source, botID, use).catch(() => replace(!use))
+    // A failure rolls back only the Bot it was for, not one shown since.
+    setBotUsesSharedMemory(source, botID, use).catch(() => { if (shownKey.current === key) replace(!use) })
   }
   return { use: read.data ?? true, available: read.data !== undefined, set }
 }

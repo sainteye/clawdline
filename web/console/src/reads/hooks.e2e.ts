@@ -23,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 const PAGE = `
-import { createElement as h, useState } from "react"
+import { createElement as h, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { flushSync } from "react-dom"
 import { useNow, useRead } from "./hooks.ts"
@@ -45,10 +45,17 @@ function Reader({ id }) {
 // A component that keeps the functions its first render was handed, as a
 // useCallback with no dependencies or a listener added at mount does.
 let early = null
+let earlyReads = 0
 function Early() {
-  const r = useRead("early", () => Promise.resolve("read"))
+  const r = useRead("early", () => Promise.resolve("read " + ++earlyReads))
   if (!early) early = { refresh: r.refresh, replace: r.replace }
   return h("output", { id: "early" }, r.status + ":" + (r.data ?? ""))
+}
+// An effect of the mount commit replaces before the first read answers.
+function AtMount() {
+  const r = useRead("at-mount", () => new Promise(() => {}))
+  useEffect(() => { r.replace("at mount") }, [])
+  return h("output", { id: "at-mount" }, r.status + ":" + (r.data ?? ""))
 }
 let pick = null
 function App() {
@@ -57,7 +64,7 @@ function App() {
   return h("div", null,
     Array.from({ length: 40 }, (_, i) => h(Ago, { key: "m" + i, ms: 60000, i })),
     Array.from({ length: 3 }, (_, i) => h(Ago, { key: "s" + i, ms: 250, i })),
-    h(Reader, { id }), h(Early))
+    h(Reader, { id }), h(Early), h(AtMount))
 }
 const root = createRoot(document.getElementById("root"))
 flushSync(() => root.render(h(App)))
@@ -70,6 +77,8 @@ window.probe = {
   read: () => document.getElementById("read").textContent,
   early: () => document.getElementById("early").textContent,
   earlyReplace: (value) => early.replace(value),
+  earlyRefresh: () => early.refresh(),
+  atMount: () => document.getElementById("at-mount").textContent,
 }
 `
 
@@ -210,8 +219,15 @@ test("an answer for the previous key never replaces the current one", async () =
 
 test("the refresh and replace a first render was handed still work later", async () => {
   await pause(50)
-  assert.equal(await evaluate("probe.early()"), "ready:read")
+  assert.equal(await evaluate("probe.early()"), "ready:read 1")
   await evaluate("probe.earlyReplace('written')")
   await pause(50)
   assert.equal(await evaluate("probe.early()"), "ready:written", "a replace kept from the first render is not a no-op")
+  await evaluate("probe.earlyRefresh()")
+  await pause(50)
+  assert.equal(await evaluate("probe.early()"), "ready:read 2", "nor is a refresh")
+})
+
+test("a replace made by an effect of the mounting commit is kept", async () => {
+  assert.equal(await evaluate("probe.atMount()"), "ready:at mount")
 })

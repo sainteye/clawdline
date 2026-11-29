@@ -16,7 +16,7 @@ import {
 import { comparisonNotes, comparisonRows, dueWords, splitRows, tally } from "./verify/model.js"
 import { language, verifyWord, type VerifyWord } from "./verify/words.js"
 import "./verify/verify.css"
-import { useRead, type ReadState } from "../reads/hooks.js"
+import { useNow, useRead, type ReadState } from "../reads/hooks.js"
 
 /**
  * 驗收: what was changed and waits for someone to look again
@@ -73,6 +73,8 @@ function VerifyPageView({ shown }: { shown: boolean }) {
   // last list stays on screen while hidden and while the next read is out.
   const listRead = useRead(shown ? "verifications" : null, readHeld, { everyMs: REFRESH_MS, keep: true })
   const list = listOf(listRead)
+  // Time left moves on its own pace, even while a read hangs.
+  useNow(REFRESH_MS, shown)
   const busy = listRead.reading
   const load = listRead.refresh
   const [detail, setDetail] = useState<DetailState | null>(null)

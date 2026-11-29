@@ -21,10 +21,13 @@ async function readMonitoring(get:typeof fetch,origin:string,signal:AbortSignal)
 /** Separate consent for an existing revocable Admin notification device. */
 export function MonitoringNotifications({ get, origin, say }: { get: typeof fetch; origin: string; say: HealthSay }) {
   // One read per reader and origin; a toggle's answer replaces it.
-  const read=useRead(identityOf(get)+"|"+origin,signal=>readMonitoring(get,origin,signal))
+  const source=identityOf(get)+"|"+origin
+  const read=useRead(source,signal=>readMonitoring(get,origin,signal))
   const value=read.data??null,setValue=read.replace
-  const [toggleFailed,setFailed]=useState<string|null>(null),[busy,setBusy]=useState(false)
-  const failed=toggleFailed??(read.status==="failed"?monitorFailure(read.error):null)
+  // A toggle's failure belongs to the reader and origin it was made with.
+  const [toggleFailed,setFailedFor]=useState<{source:string;text:string}|null>(null),[busy,setBusy]=useState(false)
+  const setFailed=(text:string|null)=>setFailedFor(text===null?null:{source,text})
+  const failed=(toggleFailed?.source===source?toggleFailed.text:null)??(read.status==="failed"?monitorFailure(read.error):null)
   async function toggle(){
     if(!value||busy)return
     setBusy(true);setFailed(null)
