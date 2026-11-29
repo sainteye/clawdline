@@ -20,26 +20,22 @@ import { supportWord as w, supportError, type SupportWord } from "./words.js"
 import { LANGUAGE_NAMES, SUPPORT_LOCALES, TOPICS, REQUEST_TYPES, helpRoute, helpAccess, translationState, conversationView, githubAvatarSource,
   type RequestType, type SupportLocale, type Question, type Faq, type Article, type Sources, type HelpRoute } from "./model.js"
 import "./support.css"
-import { useEvery } from "../reads/hooks.js"
+import { identityOf, useEvery, useRead as useKeyedRead } from "../reads/hooks.js"
 
 type Call = <T>(path: string, method?: string, body?: unknown, key?: string) => Promise<T>
 type Navigation = (path: string) => void
+const readFailure = (error: unknown) => error instanceof SupportFailure ? error.code : "support_unavailable"
+/** A path read through the shared keyed read: a refresh keeps the data on screen, a failure clears it, a new path or client starts empty. */
 function useRead<T>(path: string | null, call: Call) {
-  const [state, setState] = useState<{ key: string | null; data: T | null; error: string | null; loading: boolean }>({ key: null, data: null, error: null, loading: false })
-  const [revision, refresh] = useState(0)
-  useEffect(() => {
-    if (!path) return
-    let active = true
-    // A refresh must retain mounted forms and their unsaved selections. A new path clears data.
-    setState(previous => previous.key === path ? { ...previous, error: null, loading: true } : { key: path, data: null, error: null, loading: true })
-    void call<T>(path).then(data => { if (active) setState({ key: path, data, error: null, loading: false }) }, e => {
-      if (active) setState({ key: path, data: null, error: e instanceof SupportFailure ? e.code : "support_unavailable", loading: false })
-    })
-    return () => { active = false }
-  }, [path, call, revision])
-  return { data: state.key === path ? state.data : null, error: state.key === path ? state.error : null,
-    loading: !!path && (state.key !== path || state.loading), refresh: () => refresh(n => n + 1),
-    replace: (data: T) => setState(s => s.key === path ? { ...s, data, error: null, loading: false } : s) }
+  const read = useKeyedRead<T>(path ? path + "|" + identityOf(call) : null, () => call<T>(path!))
+  // Listeners bound on an earlier render call these, so they reach the read of the latest one.
+  const latest = useRef(read)
+  latest.current = read
+  const refresh = useCallback(() => latest.current.refresh(), [])
+  const replace = useCallback((data: T) => latest.current.replace(data), [])
+  const failed = read.status === "failed"
+  return { data: failed ? null : read.data ?? null, error: failed && !read.reading ? readFailure(read.error) : null,
+    loading: !!path && (read.status === "loading" || read.reading), refresh, replace }
 }
 function useMutation(call: Call, scope: string) {
   const storageKey = "clawdline-support-pending:" + scope

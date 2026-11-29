@@ -21,7 +21,7 @@ import { showModalWithoutChoice } from "../modal-focus.js"
 import { localPlatform } from "../legacy/devices-bridge.js"
 import { completionChange, parseSkipped, readSetup, setupChip, setupItems, type SetupItem, type SetupReading } from "./progress.js"
 import "./setup.css"
-import { useEvery } from "../reads/hooks.js"
+import { useEvery, useRead } from "../reads/hooks.js"
 
 /**
  * The setup guide: a button beside the connection light that counts the three
@@ -45,6 +45,14 @@ const OPEN_READ_MS = 2_000
 type Screen = "welcome" | SetupItem | "done" | "local"
 
 type Settings = { mode: string; completedAt: number; appDevice: string; skipped: SetupItem[] }
+type SettingsSnapshot = { setup_mode?: string | null; setup_completed_at?: number | null;
+  setup_app_device?: string | null; setup_skipped?: string | null }
+
+const settingsOf = (snapshot: SettingsSnapshot): Settings => ({ mode: snapshot.setup_mode ?? "",
+  completedAt: snapshot.setup_completed_at ?? 0, appDevice: snapshot.setup_app_device ?? "", skipped: parseSkipped(snapshot.setup_skipped) })
+const readSettings = () => readBrowserSettings().then(settingsOf)
+const readPlatform = () => localPlatform()
+const readyOrNone = <T,>(read: { status: string; data: T | undefined }): T | null => read.status === "ready" ? read.data ?? null : null
 
 const PHONE_SITE = "app.clawdline.com"
 
@@ -65,7 +73,11 @@ export function SetupGuide({ autoOpen }: { autoOpen?: boolean }) {
 
 function Guide({ autoOpen }: { autoOpen?: boolean }) {
   const [status, setStatus] = useState<CloudStatus | MachineOnly | null | undefined>(undefined)
-  const [settings, setSettings] = useState<Settings | null>(null)
+  // The saved setup choices, read once; a save's answer replaces them, and a failed read is none.
+  const settingsRead = useRead("setup-settings", readSettings)
+  const settings = readyOrNone(settingsRead)
+  const settingsLatest = useRef(settingsRead)
+  settingsLatest.current = settingsRead
   const [screen, setScreen] = useState<Screen | null>(null)
   const [login, setLogin] = useState<CloudLogin | null>(null)
   const [running, setRunning] = useState(false)
@@ -82,8 +94,7 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
   // Whether this machine runs the macOS app, and so whether the app is one of
   // the items. Until the daemon says, nothing is counted: a reading without the
   // app would stamp a completion that the app's item then takes back.
-  const [platform, setPlatform] = useState<string | null | undefined>(undefined)
-  useEffect(() => { void localPlatform().then(setPlatform) }, [])
+  const platform = useRead("setup-platform", readPlatform).data
   const hasApp = inApp || platform === "darwin"
   const reading: SetupReading = useMemo(() => platform === undefined && !inApp
     ? { kind: "unknown" } : readSetup(status, hasApp, settings?.appDevice ?? "", settings?.skipped ?? []),
@@ -102,10 +113,7 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
     return answer
   }, [])
 
-  const takeSettings = (snapshot: { setup_mode?: string | null; setup_completed_at?: number | null;
-    setup_app_device?: string | null; setup_skipped?: string | null }) =>
-    setSettings({ mode: snapshot.setup_mode ?? "", completedAt: snapshot.setup_completed_at ?? 0,
-      appDevice: snapshot.setup_app_device ?? "", skipped: parseSkipped(snapshot.setup_skipped) })
+  const takeSettings = (snapshot: SettingsSnapshot) => settingsLatest.current.replace(settingsOf(snapshot))
 
   const saveSettings = useCallback((change: { setup_mode?: string; setup_completed_at?: number;
     setup_app_device?: string; setup_skipped?: string }) =>
@@ -117,10 +125,6 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
     void refresh()
   }, [open, refresh])
   useEvery(open ? OPEN_READ_MS : IDLE_READ_MS, () => void refresh())
-
-  useEffect(() => {
-    readBrowserSettings().then(takeSettings, () => setSettings(null))
-  }, [])
 
   // The day the button folds away is counted from the first reading with
   // everything paired, and starts again after something is unpaired.

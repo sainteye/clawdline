@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
+import { identityOf, useRead } from "../../reads/hooks.js"
 import { byteWords, nextWord } from "../../next-strings.js"
 import type { NextWord } from "../../next-strings.js"
 import { SealedError } from "./crypto.js"
@@ -165,21 +166,13 @@ function useStoreTick(): number {
 export function OwnerDiagnostics({ machineID }: { machineID: string }) {
   const source = useSyncExternalStore(watchOwnerDiagnosticsSource, ownerDiagnosticsSource, ownerDiagnosticsSource)
   useStoreTick()
-  const [loading, setLoading] = useState(false)
-  const [listError, setListError] = useState<string | null>(null)
+  // The list lives in the client's store; this read fills it, once per source and on each press.
+  const read = useRead(source ? "owner-diagnostics|" + identityOf(source) : null, () => ownerDiagnostics.refresh(source!))
+  const loading = read.status === "loading" || read.reading
+  const listError = read.status === "failed" && !read.reading ? refusalWords(read.error) : null
   const [opening, setOpening] = useState<string | null>(null)
   const [openErrors, setOpenErrors] = useState<Record<string, string>>({})
   const [said, setSaid] = useState<string | null>(null)
-
-  const refresh = useCallback(async () => {
-    if (!source) return
-    setLoading(true)
-    setListError(null)
-    try { await ownerDiagnostics.refresh(source) } catch (error) { setListError(refusalWords(error)) }
-    setLoading(false)
-  }, [source])
-
-  useEffect(() => { void refresh() }, [refresh])
 
   if (!source) return <p className="am-say">{nextWord("ownerDiagErrSignedOut")}</p>
   const list = ownerDiagnostics.snapshotList()
@@ -205,7 +198,7 @@ export function OwnerDiagnostics({ machineID }: { machineID: string }) {
     <div className="am-stack">
       <p className="am-say">{nextWord("ownerDiagLead")}</p>
       <div className="am-pair-buttons">
-        <button type="button" className="am-ghost am-small" onClick={() => void refresh()} disabled={loading}>{nextWord("ownerDiagRefresh")}</button>
+        <button type="button" className="am-ghost am-small" onClick={read.refresh} disabled={loading}>{nextWord("ownerDiagRefresh")}</button>
       </div>
       {loading && !list ? <p className="am-say" role="status">{nextWord("ownerDiagLoading")}</p> : null}
       {listError ? <p className="am-say" role="alert">{listError}</p> : null}

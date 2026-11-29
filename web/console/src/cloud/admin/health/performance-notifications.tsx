@@ -1,21 +1,30 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { identityOf, useRead } from "../../../reads/hooks.js"
 import type { HealthSay } from "./words"
 import { PERFORMANCE_LIMITS } from "./performance"
 
 /** Separate consent for an existing revocable Admin notification device. */
+type Monitoring={available:boolean;enabled:boolean}
+const monitorFailure=(error:unknown)=>error instanceof Error ? error.message : "monitor_unavailable"
+/** The consent as the Cloud holds it, bounded by the monitoring deadline. */
+async function readMonitoring(get:typeof fetch,origin:string,signal:AbortSignal):Promise<Monitoring|null>{
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),PERFORMANCE_LIMITS.timeoutMs),stop=()=>ctl.abort()
+  signal.addEventListener("abort",stop)
+  try{
+    const r=await get(origin+"/su/v1/health/performance/notifications",{credentials:"include",cache:"no-store",signal:ctl.signal})
+    if(!r.ok)throw new Error(`monitor_http_${r.status}`);const data=await r.json() as {available?:unknown;enabled?:unknown}
+    if(typeof data.available!=="boolean"||typeof data.enabled!=="boolean")throw new Error("monitor_contract")
+    return {available:data.available,enabled:data.enabled}
+  }finally{clearTimeout(timer);signal.removeEventListener("abort",stop)}
+}
+
+/** Separate consent for an existing revocable Admin notification device. */
 export function MonitoringNotifications({ get, origin, say }: { get: typeof fetch; origin: string; say: HealthSay }) {
-  const [value,setValue]=useState<{available:boolean;enabled:boolean}|null>(null),[failed,setFailed]=useState<string|null>(null),[busy,setBusy]=useState(false)
-  useEffect(()=>{
-    let alive=true
-    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),PERFORMANCE_LIMITS.timeoutMs)
-    setValue(null);setFailed(null)
-    void get(origin+"/su/v1/health/performance/notifications",{credentials:"include",cache:"no-store",signal:ctl.signal}).then(async r=>{
-      if(!r.ok)throw new Error(`monitor_http_${r.status}`);const data=await r.json() as {available?:unknown;enabled?:unknown}
-      if(typeof data.available!=="boolean"||typeof data.enabled!=="boolean")throw new Error("monitor_contract")
-      if(alive&&!ctl.signal.aborted)setValue({available:data.available,enabled:data.enabled})
-    }).catch(error=>{if(alive)setFailed(error instanceof Error ? error.message : "monitor_unavailable")}).finally(()=>clearTimeout(timer))
-    return()=>{alive=false;clearTimeout(timer);ctl.abort()}
-  },[get,origin])
+  // One read per reader and origin; a toggle's answer replaces it.
+  const read=useRead(identityOf(get)+"|"+origin,signal=>readMonitoring(get,origin,signal))
+  const value=read.data??null,setValue=read.replace
+  const [toggleFailed,setFailed]=useState<string|null>(null),[busy,setBusy]=useState(false)
+  const failed=toggleFailed??(read.status==="failed"?monitorFailure(read.error):null)
   async function toggle(){
     if(!value||busy)return
     setBusy(true);setFailed(null)
