@@ -715,9 +715,13 @@ func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 func (s *toolScope) bindBrowserTools(tools *NativeWork) {
 	h, q, turn, bound, journal := s.h, s.q, s.turn, s.bound, s.journal
 	owner := BrowserOwner(q.Binding.Fence, q.Binding.ForgottenThrough)
+	scoped := scopedBrowserTurn(turn)
+	if scoped {
+		owner = scopedBrowserOwner(q.Binding)
+	}
 	browser := h.o.Browser
 	browserBound := func(ctx context.Context) (context.Context, context.CancelFunc, error) {
-		if browser == nil || browser.Status == nil || browser.Command == nil {
+		if !browser.available(turn) {
 			return nil, nil, failure(pa.Disabled, "browser_tools")
 		}
 		if e := browserScope(q.Binding, turn); e != nil {
@@ -749,7 +753,13 @@ func (s *toolScope) bindBrowserTools(tools *NativeWork) {
 		// drop the Bot as owner, and the person could no longer reach the tab
 		// from the Bot's chat. Close still ends a tab the Bot is done with.
 		if command.Op == "release" {
+			if scoped {
+				return app.BrowserResult{Value: json.RawMessage(`{"kept":true,"closes_at_end":true}`)}, nil
+			}
 			return app.BrowserResult{Value: botTabKept}, nil
+		}
+		if scoped {
+			return browser.ScopedCommand(ctx, life.sealed, owner, command)
 		}
 		return browser.Command(ctx, owner, command)
 	}
@@ -970,7 +980,7 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 			hidden[n] = true
 		}
 	}
-	if h.o.Browser == nil || h.o.Browser.Status == nil || h.o.Browser.Command == nil || browserScope(q.Binding, turn) != nil {
+	if !h.o.Browser.available(turn) || browserScope(q.Binding, turn) != nil {
 		hide("browser_status", "browser_command")
 	}
 	if h.o.Network == nil || h.o.NetworkTransport == nil || pa.IsPeerRequest(turn.Origin) || turn.Origin == pa.BotReplyOrigin {

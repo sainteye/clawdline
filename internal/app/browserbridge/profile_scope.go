@@ -1,5 +1,7 @@
 package browserbridge
 
+import "strings"
+
 const (
 	SetupRequired      Refusal = "browser_setup_required"
 	NativeTools        Refusal = "browser_native_tools"
@@ -37,6 +39,9 @@ func (b *Bridge) knowsResult(id string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, ok := b.waiting[id]; ok {
+		return true
+	}
+	if _, ok := b.scopedTabs[strings.TrimPrefix(id, scopedClosePrefix)]; ok {
 		return true
 	}
 	for _, closing := range b.closing {

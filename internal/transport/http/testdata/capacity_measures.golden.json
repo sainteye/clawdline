@@ -1419,6 +1419,11 @@
     "Note": true
   },
   {
+    "Name": "browser.scoped_tabs",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "browser.session_choices",
     "Known": true
   },

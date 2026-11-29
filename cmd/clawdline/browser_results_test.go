@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -18,9 +19,24 @@ import (
 )
 
 func TestBrowserHostRetainsCloseResultUntilRestartedDaemonAcknowledges(t *testing.T) {
+	for _, operation := range []string{"close", "close_scoped"} {
+		t.Run(operation, func(t *testing.T) { testBrowserHostRetainsCloseResult(t, operation) })
+	}
+}
+
+func testBrowserHostRetainsCloseResult(t *testing.T, operation string) {
+	t.Helper()
 	state := t.TempDir()
 	t.Setenv("CLAWDLINE_NEXT_DIR", state)
-	if err := os.WriteFile(filepath.Join(state, browserbridge.TabsFile), []byte(`{"mode":"isolated","owner":{"5":"c1"},"current":{"c1":5}}`), 0600); err != nil {
+	tabs := map[string]any{"mode": "isolated", "owner": map[string]string{"5": "c1"}, "current": map[string]int{"c1": 5}}
+	if operation == "close_scoped" {
+		tabs["scoped"] = map[string]any{"open-scope": map[string]any{"owner": "c1", "tab": 5}}
+	}
+	savedTabs, err := json.Marshal(tabs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, browserbridge.TabsFile), savedTabs, 0600); err != nil {
 		t.Fatal(err)
 	}
 	bridge, err := browserbridge.Open(state, nil)
@@ -67,6 +83,10 @@ func TestBrowserHostRetainsCloseResultUntilRestartedDaemonAcknowledges(t *testin
 		n := calls
 		mu.Unlock()
 		if n == 1 {
+			raw, err := loadBrowserCloseResults(browserCloseSpoolPath(state, "isolated", filepath.Join(state, "profile")))
+			if err != nil || !bytes.Contains(raw, []byte(body.Results[0].ID)) {
+				t.Errorf("the close result had no durable receipt before post: %v", err)
+			}
 			// The close executed, but the service was unavailable before its ACK.
 			again, err := browserbridge.Open(state, nil)
 			if err != nil {
@@ -107,8 +127,8 @@ func TestBrowserHostRetainsCloseResultUntilRestartedDaemonAcknowledges(t *testin
 			if json.Unmarshal(raw, &msg) != nil || msg.Command.ID == "" {
 				continue
 			}
-			if msg.Command.Op != "close" {
-				t.Error("unexpected command")
+			if msg.Command.Op != operation || (operation == "close_scoped" && msg.Command.Scope != "open-scope") {
+				t.Errorf("unexpected command: %+v", msg.Command)
 				return
 			}
 			result, _ := json.Marshal(map[string]any{"results": []browserbridge.Result{{ID: msg.Command.ID, OK: true, Tab: 5}}})

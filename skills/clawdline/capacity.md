@@ -292,6 +292,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `browser.pending_commands` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `browser.profile_state_bytes` | 65536 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.result_bytes` | 6291456 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `browser.scoped_tabs` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `browser.session_choices` | 256 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `browser.stdin_text_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.viewport_height` | 2160 | `pixels` | `refuse` | `diagnostics, sender` | — |

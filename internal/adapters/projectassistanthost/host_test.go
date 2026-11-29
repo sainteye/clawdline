@@ -86,10 +86,11 @@ func (p *fixtureProvider) Open(_ context.Context, q app.OpenRequest, sink func(c
 }
 
 type fixtureSession struct {
-	p     *fixtureProvider
-	q     app.OpenRequest
-	sink  func(context.Context, app.ProtocolEvent) error
-	reply chan app.PromptResult
+	p          *fixtureProvider
+	q          app.OpenRequest
+	sink       func(context.Context, app.ProtocolEvent) error
+	reply      chan app.PromptResult
+	failPrompt bool
 }
 
 func (s *fixtureSession) SessionID() string { return "fake-native" }
@@ -103,6 +104,9 @@ func (s *fixtureSession) Wait(ctx context.Context) (app.PromptResult, error) {
 	}
 	select {
 	case q := <-s.reply:
+		if s.failPrompt {
+			return app.PromptResult{}, fmt.Errorf("fixture prompt failed")
+		}
 		return q, nil
 	case <-ctx.Done():
 		return app.PromptResult{}, ctx.Err()

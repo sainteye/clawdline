@@ -5717,6 +5717,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "browser.scoped_tabs",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 32,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/browserbridge.MaxScopedTabs"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "browser.session_choices",
     "Class": "idempotency",
     "Unit": "rows",

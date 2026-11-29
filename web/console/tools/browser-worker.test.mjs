@@ -60,6 +60,75 @@ test("every successful type result is private even when focus classification is 
   }
 })
 
+test("a first scoped tab closes if saving the agent window and tab fails", async () => {
+  const live = new Set()
+  const listener = { addListener() {} }
+  const chrome = {
+    runtime: { getURL: path => "chrome-extension://fixture/" + path, onMessage: listener, connectNative: () => ({onMessage: listener, onDisconnect: listener, postMessage() {}}) },
+    debugger: { onDetach: listener },
+    storage: { session: {
+      get: async () => ({}),
+      set: async values => { if (values.agentWindowId) throw Error("storage unavailable") },
+      remove: async () => {},
+    } },
+    tabs: { onRemoved: listener, remove: async id => live.delete(id) },
+    windows: { create: async () => {
+      live.add(47)
+      return { id: 9, tabs: [{ id: 47 }] }
+    } },
+  }
+  const openTab = runInNewContext(workerSource.replace(/^import .*$/m, "") + "\nopenTab", {
+    chrome, navigator: { userAgent: "test" }, setTimeout: () => {}, clearTimeout,
+  })
+  await assert.rejects(openTab("https://example.test/", "desktop", "scoped-tab-fixture"), /storage unavailable/)
+  assert.equal(live.size, 0)
+})
+
+test("a replacement worker closes the staged tab after its create reply is lost", async () => {
+  const useURL = "http://127.0.0.1/routine"
+  const tabs = new Map([[11, {id: 11, url: useURL}]])
+  const saved = {agentWindowId: 9}
+  const listener = {addListener() {}}
+  let created
+  const boundary = new Promise(resolve => { created = resolve })
+  const chrome = {
+    runtime: {getURL: path => "chrome-extension://fixture/" + path, onMessage: listener},
+    debugger: {onDetach: listener},
+    storage: {session: {
+      get: async key => ({[key]: saved[key]}),
+      set: async values => Object.assign(saved, values),
+      remove: async key => delete saved[key],
+    }},
+    tabs: {
+      onRemoved: listener,
+      query: async () => [...tabs.values()],
+      create: ({url}) => {
+        tabs.set(47, {id: 47, pendingUrl: url})
+        created()
+        return new Promise(() => {})
+      },
+      remove: async id => { tabs.delete(id) },
+    },
+    windows: {get: async id => ({id})},
+  }
+  const fromWorker = name => runInNewContext(
+    workerSource.replace(/^import .*$/m, "").replace(/loadedFolder\(\)\.then\(.*\)\.finally\(connect\)/, "") + "\n" + name,
+    {chrome, navigator: {userAgent: "test"}, setTimeout, clearTimeout},
+  )
+  const key = "scoped-tab-crash-fixture"
+  void fromWorker("openTab")(useURL, "desktop", key)
+  await boundary
+  const staged = tabs.get(47)
+  tabs.delete(47)
+  await assert.rejects(fromWorker("run")({op: "close_scoped"}, key), /creation is unconfirmed/)
+  assert.equal(saved[key], "opening")
+  tabs.set(47, staged)
+  const reply = await fromWorker("run")({op: "close_scoped"}, key)
+  assert.equal(reply.tab, 47)
+  assert.deepEqual([...tabs.keys()], [11])
+  assert.equal(saved[key], undefined)
+})
+
 const browser = process.env.CLAWDLINE_BROWSER_E2E_CHROMIUM
 
 test("type never discloses field text across focus boundaries", { skip: !browser, timeout: 90000 }, async (t) => {
@@ -89,6 +158,15 @@ test("type never discloses field text across focus boundaries", { skip: !browser
       onDisconnect: { addListener() {} },
       postMessage(msg) { for (const r of msg.results || []) { waiting.get(r.id)(r); waiting.delete(r.id) } }
     });
+    const createTab = chrome.tabs.create.bind(chrome.tabs);
+    chrome.tabs.create = async params => {
+      const tab = await createTab(params);
+      if (globalThis.cutScopedCreate && params.url.includes("scoped-tab.html#")) {
+        globalThis.stagedTab = tab.id;
+        return new Promise(() => {});
+      }
+      return tab;
+    };
     const send = chrome.debugger.sendCommand.bind(chrome.debugger);
     globalThis.race = "";
     chrome.debugger.sendCommand = async (source, method, params) => {
@@ -100,7 +178,7 @@ test("type never discloses field text across focus boundaries", { skip: !browser
     };
     ${workerSource}
     globalThis.command = c => new Promise(resolve => {
-      c.id = String(++next); waiting.set(c.id, resolve); receive({command:c});
+      c.id ??= String(++next); waiting.set(c.id, resolve); receive({command:c});
     });
     globalThis.pageEval = async (tab, expression) => {
       const r = await send({tabId:tab}, "Runtime.evaluate", {expression,returnByValue:true,awaitPromise:true});
@@ -178,7 +256,7 @@ test("type never discloses field text across focus boundaries", { skip: !browser
     if (!worker) await new Promise(resolve => setTimeout(resolve, 50))
   }
   assert.ok(worker, "extension worker started")
-  const {sessionId} = await send("Target.attachToTarget", {targetId: worker.targetId, flatten:true})
+  let {sessionId} = await send("Target.attachToTarget", {targetId: worker.targetId, flatten:true})
   await send("Runtime.enable", {}, sessionId)
   await send("Runtime.runIfWaitingForDebugger", {}, sessionId)
   const evaluate = async expression => {
@@ -353,6 +431,53 @@ test("type never discloses field text across focus boundaries", { skip: !browser
     }
     assert.equal((await command({op:"navigate",tab,args:{url}})).ok, false, "only person navigation uses this command")
     assert.equal(await page("location.href"), url)
+  })
+  await t.test("a stopped worker leaves a recoverable staging tab and preserves the same-site tab", async sub => {
+    const url = `http://127.0.0.1:${server.address().port}/layout?scoped-crash=1`
+    const person = await send("Target.createTarget", {url})
+    sub.after(() => send("Target.closeTarget", {targetId: person.targetId}))
+    const control = await send("Target.createTarget", {url: new URL("scoped-tab.html", worker.url).href})
+    sub.after(() => send("Target.closeTarget", {targetId: control.targetId}))
+    const {sessionId: pageSession} = await send("Target.attachToTarget", {targetId: control.targetId, flatten: true})
+    const scope = "chrome-worker-crash"
+    await evaluate(`globalThis.cutScopedCreate = true; void command(${JSON.stringify({id: scope, op: "open_scoped", args: {url}})}); true`)
+    const stagedURL = new URL("scoped-tab.html#scoped-tab-" + scope, worker.url).href
+    let staged
+    for (let i = 0; i < 60 && !staged; i++) {
+      staged = (await send("Target.getTargets")).targetInfos.find(target => target.url === stagedURL)
+      if (!staged) await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    assert.ok(staged, "Chrome created the uniquely staged tab before replying to the worker")
+    assert.ok(await evaluate("Number.isInteger(globalThis.stagedTab)"))
+    await send("Target.detachFromTarget", {sessionId})
+    await send("ServiceWorker.enable", {}, pageSession)
+    await send("ServiceWorker.stopAllWorkers", {}, pageSession)
+    let stopped = false
+    for (let i = 0; i < 60 && !stopped; i++) {
+      stopped = !(await send("Target.getTargets")).targetInfos.some(target => target.targetId === worker.targetId)
+      if (!stopped) await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    assert.ok(stopped, "Chrome stopped the first worker")
+    await send("Runtime.evaluate", {
+      expression: "chrome.runtime.sendMessage({type: 'status'}).catch(() => {})",
+      awaitPromise: true,
+    }, pageSession)
+    let replacement
+    for (let i = 0; i < 60 && !replacement; i++) {
+      replacement = (await send("Target.getTargets")).targetInfos.find(target => target.type === "service_worker" && target.url === worker.url && target.targetId !== worker.targetId)
+      if (!replacement) await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    assert.ok(replacement, "Chrome replaced the worker that lost the create reply")
+    ;({sessionId} = await send("Target.attachToTarget", {targetId: replacement.targetId, flatten: true}))
+    await send("Runtime.enable", {}, sessionId)
+    await send("Runtime.runIfWaitingForDebugger", {}, sessionId)
+    for (let i = 0; i < 60 && !await evaluate("globalThis.connected === true"); i++) await new Promise(resolve => setTimeout(resolve, 50))
+    const closed = await command({id: "cleanup-" + scope, op: "close_scoped", scope})
+    assert.equal(closed.ok, true, JSON.stringify(closed))
+    assert.ok(closed.tab > 0, "cleanup found a Chrome tab despite the absent create reply")
+    const remaining = (await send("Target.getTargets")).targetInfos
+    assert.ok(!remaining.some(target => target.targetId === staged.targetId), "created routine tab was removed")
+    assert.ok(remaining.some(target => target.targetId === person.targetId && target.url === url), "same-site person tab remained intact")
   })
 })
 

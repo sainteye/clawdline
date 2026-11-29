@@ -37,7 +37,7 @@ and implemented in `project_assistants_browser.go`.
   `browser_native_tools`, `browser_session_busy`, `browser_tab_closing`,
   `browser_timeout`, `browser_cancelled`, …) or `browser_page_error` with the
   extension's message.
-- `projectassistanthost.BrowserAccess{Status, Command}` takes the owner from
+- `projectassistanthost.BrowserAccess{Status, Command, ScopedCommand}` takes the owner from
   Host only.
 
 ## Owner
@@ -51,11 +51,27 @@ restarted turn keeps its tabs; another conversation, Project, Bot, machine or a
 forget does not reach them. The owner is a key, not a credential: authority
 comes from each call's `bound()` check.
 
-`browserScope` admits the person's main chat lane, host-notice turns and a Bot
-answering another Bot's `message_bot` on this machine; the owner comes from the
-turn's own conversation, so a peer request's thread worker reaches only the tabs
-it opened. A routine `SessionSlot`, a group room turn and any other turn origin
-answer `pa_scope_denied`.
+`browserScope` admits the person's main chat lane, scheduled runs, host notices,
+and a Bot answering another Bot's `message_bot` on this machine. A peer
+request's thread worker reaches only its own conversation's tabs. Scheduled
+runs and work-completion reviews derive a different owner from the execution's
+binding ID, so neither side can see or use the other's tabs. Room turns, remote
+requests and Bot replies answer `pa_scope_denied`.
+
+The Chrome worker advertises support for execution-owned tabs (extension
+0.5.2). An older worker needs the extension update before it can open tabs
+for a run. The bridge records the open identity before sending it. Chrome
+opens a private extension page carrying that identity, saves the association,
+then navigates to the requested site. A replacement worker can find the
+staging tab even when its create reply was lost. On completion,
+failure, cancellation, or timeout, the execution lifetime ends. The next
+eligible host poll closes the worker's tab by that original identity. This
+also covers a reply arriving late or a daemon restart before the open reply:
+loaded identities have no live execution. Cleanup waits if the person took
+over a tab, stopped the browser, or Chrome is disconnected. Chrome resolves
+repeated cleanup of the same identity as already closed. The daemon removes
+the record only after Chrome confirms cleanup, up to the registered
+per-profile limit.
 
 ## Engine rules for an owner
 
@@ -94,9 +110,11 @@ fields are `pa_invalid`. A screenshot answers a text caption plus a standard MCP
 `image` content (`image/jpeg`, base64 as the extension produced it). A result
 that would not fit the existing owned-MCP frame answers
 `browser_result_too_large`; nothing is truncated and no limit was raised.
-The Host answers `release` itself without reaching the browser: the tab stays
-owned by the Bot, so the person can still take it over from the Bot's chat, and
-the result tells the Bot to use `close` when it no longer needs the tab.
+The Host answers `release` itself without reaching the browser. A main-chat tab
+stays with the Bot so the person can still take it over from the Bot's chat.
+An execution-owned tab stays with its execution and is closed with the other
+tabs when that execution ends. The chat panel resolves the main conversation's
+owner, so it cannot show or take over execution-owned tabs.
 
 ## Verification
 
@@ -205,6 +223,17 @@ The normal-environment matrix passed all six panel modes, the first-tab open,
 and the stale/lost response cases, with six screenshots and no model requests.
 A physical device, an agent driving actual Chrome, and production Cloud still
 have separate acceptance below.
+
+`TestRoutineAgainstIsolatedChrome` uses the production HTTP server, Bot Host,
+browser bridge and native messaging worker with a scripted provider and a
+temporary Chrome profile. It observes the routine opening and reading a local
+page, then verifies through Chrome's tab inventory that the routine's tab
+closes after success and a pre-existing tab stays open. Set
+`CLAWDLINE_BROWSER_E2E_BIN` to a build of this tree and
+`CLAWDLINE_BROWSER_E2E_CHROMIUM` to Chrome for Testing. The extension worker
+suite also stops a real Chrome worker after tab creation and verifies that
+its replacement closes the staging tab while a tab at the same requested
+URL stays open.
 
 ## Remaining integration and acceptance
 

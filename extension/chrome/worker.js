@@ -18,6 +18,7 @@ let port = null
 let state = { host: "connecting", daemon: "unknown", since: Date.now() }
 const attached = new Set()
 const layouts = new Map()
+const scopedCommands = new Map()
 
 function setState(next) {
   state = { ...state, ...next, since: Date.now() }
@@ -28,7 +29,7 @@ function setState(next) {
 // registered worker after the folder's manifest changes (2026-11-15), so the
 // hello reports the code's version, not the manifest's. A test keeps it equal
 // to manifest.json.
-const WORKER_VERSION = "0.5.1"
+const WORKER_VERSION = "0.5.2"
 
 let loadedFolderKind = "revision"
 
@@ -54,7 +55,7 @@ function connect() {
   // releases at Chrome's next start, an older one-off folder needs a one-time
   // move. The folder is read once, before the first connection (a second,
   // later hello never reached the daemon on 2026-11-15).
-  port.postMessage({ hello: { version: WORKER_VERSION, browser: navigator.userAgent, folder: loadedFolderKind } })
+  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
   port.onMessage.addListener(onHostMessage)
   port.onDisconnect.addListener(() => {
     const error = chrome.runtime.lastError ? chrome.runtime.lastError.message : ""
@@ -71,9 +72,31 @@ async function onHostMessage(msg) {
   }
   if (!msg.command) return
   const c = msg.command
+  if (c.op !== "open_scoped" && c.op !== "close_scoped") return answerCommand(c)
+
+  // Chrome can receive cleanup while a cancelled open is still loading. It
+  // must resolve the same open's tab after creation, even without an open ACK.
+  const id = c.op === "open_scoped" ? c.id : c.scope
+  const active = scopedCommands.get(id) || {}
+  if (active[c.op]) return
+  const next = (async () => {
+    if (c.op === "close_scoped") await active.open_scoped?.catch(() => {})
+    await answerCommand(c, `scoped-tab-${id}`)
+  })()
+  active[c.op] = next
+  scopedCommands.set(id, active)
+  try {
+    await next
+  } finally {
+    delete active[c.op]
+    if (!active.open_scoped && !active.close_scoped) scopedCommands.delete(id)
+  }
+}
+
+async function answerCommand(c, scopeKey) {
   let result
   try {
-    const out = await run(c)
+    const out = await run(c, scopeKey)
     result = { id: c.id, ok: true, ...out }
   } catch (e) {
     const tab = c.tab || 0
@@ -95,29 +118,68 @@ async function agentWindow() {
   return null
 }
 
-// A mobile open starts on a blank page so the phone layout and user agent
-// are in place before the first request: a site that chooses its layout on
-// the server then sends its phone page from the start.
-async function openTab(url, layout) {
-  const first = layout === "mobile" ? "about:blank" : url
+const scopedTabURL = key => chrome.runtime.getURL("scoped-tab.html") + "#" + key
+
+async function createAgentTab(url) {
   const existing = await agentWindow()
-  let tab
   if (existing) {
-    tab = await chrome.tabs.create({ windowId: existing, url: first, active: true })
-  } else {
-    const w = await chrome.windows.create({ url: first, focused: false, width: 1280, height: 860 })
-    await chrome.storage.session.set({ agentWindowId: w.id })
-    tab = w.tabs[0]
+    const tab = await chrome.tabs.create({ windowId: existing, url, active: true })
+    return { tab }
+  }
+  const w = await chrome.windows.create({ url, focused: false, width: 1280, height: 860 })
+  return { tab: w.tabs[0], windowId: w.id }
+}
+
+// Chrome can finish tab creation after its calling worker stops. Give the
+// new tab a private URL that the next worker can match before it navigates.
+async function openTab(url, layout, scopeKey) {
+  const mobile = layout === "mobile"
+  const first = scopeKey ? scopedTabURL(scopeKey) : mobile ? "about:blank" : url
+  if (scopeKey) await chrome.storage.session.set({ [scopeKey]: "opening" })
+  let created
+  try {
+    created = await createAgentTab(first)
+  } catch (error) {
+    if (scopeKey) await chrome.storage.session.remove(scopeKey)
+    throw error
+  }
+  const { tab, windowId } = created
+  if (scopeKey || windowId) {
+    const state = {}
+    if (scopeKey) state[scopeKey] = tab.id
+    if (windowId) state.agentWindowId = windowId
+    try {
+      await chrome.storage.session.set(state)
+    } catch (error) {
+      if (scopeKey) {
+        await chrome.tabs.remove(tab.id)
+        await chrome.storage.session.remove(scopeKey)
+      }
+      throw error
+    }
   }
   await waitForLoad(tab.id)
-  if (layout === "mobile") {
+  if (mobile) {
     await ensureAttached(tab.id)
     await applyLayout(tab.id, "mobile")
+  }
+  if (scopeKey || mobile) {
     const loaded = waitForNavigation(tab.id)
     await chrome.tabs.update(tab.id, { url })
     await loaded
   }
   return tab.id
+}
+
+async function findScopedTab(key) {
+  const { [key]: stored } = await chrome.storage.session.get(key)
+  if (typeof stored === "number") return stored
+  const marker = scopedTabURL(key)
+  const staged = (await chrome.tabs.query({})).filter(tab => tab.url === marker || tab.pendingUrl === marker)
+  if (staged.length > 1 || (staged.length === 0 && stored === "opening")) {
+    throw new Error("The scoped tab's creation is unconfirmed")
+  }
+  return staged[0]?.id
 }
 
 // Waits for the next completed load only, never a page already complete.
@@ -326,10 +388,25 @@ async function tabURL(tabId) {
 
 // ---- commands ----
 
-async function run(c) {
+async function run(c, scopeKey) {
   const a = c.args || {}
-  if (c.op === "open") {
-    const tab = await openTab(a.url, a.viewport)
+  if (c.op === "close_scoped") {
+    const tab = await findScopedTab(scopeKey)
+    if (tab) {
+      try {
+        await chrome.tabs.remove(tab)
+      } catch (error) {
+        if (!String(error.message).startsWith("No tab with id:")) throw error
+      }
+      attached.delete(tab)
+      layouts.delete(tab)
+      await chrome.storage.session.remove(scopeKey)
+    }
+    const closedTab = tab || c.tab
+    return { tab: closedTab, value: { tab: closedTab, closed: true } }
+  }
+  if (c.op === "open" || c.op === "open_scoped") {
+    const tab = await openTab(a.url, a.viewport, scopeKey)
     const url = await tabURL(tab)
     const t = await chrome.tabs.get(tab)
     let picture

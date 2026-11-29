@@ -416,7 +416,7 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 			if m.Hello != nil {
 				infoMu.Lock()
 				for k, v := range m.Hello {
-					if k == "version" || k == "browser" || (k == "folder" && (v == "stable" || v == "revision")) {
+					if k == "version" || k == "browser" || (k == "scoped_tabs" && v == "1") || (k == "folder" && (v == "stable" || v == "revision")) {
 						info[k] = v
 					}
 				}
@@ -500,7 +500,9 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 				ID, Op string
 				Tab    int
 			}
-			if json.Unmarshal(c, &command) == nil && command.Op == "close" {
+			// Automatic scoped cleanup can be retried by its open identity.
+			// An explicit close still owes the original caller its receipt.
+			if json.Unmarshal(c, &command) == nil && (command.Op == "close" || command.Op == "close_scoped" && command.Tab > 0) {
 				closeMu.Lock()
 				if len(closes) >= maxBrowserCloseReceipts {
 					closeMu.Unlock()

@@ -21,6 +21,7 @@ import (
 type scriptedChrome struct {
 	b      *browserbridge.Bridge
 	next   int
+	scoped map[string]int
 	clicks map[int]int
 	text   map[int]string
 	ops    []string
@@ -34,8 +35,8 @@ func newScriptedChrome(t *testing.T, profiles *browserbridge.Profiles) *scripted
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	b.Poll(ctx, browserbridge.HostInfo{Mode: browserpolicy.Isolated, Version: "scripted"})
-	return &scriptedChrome{b: b, next: 30, clicks: map[int]int{}, text: map[int]string{}}
+	b.Poll(ctx, browserbridge.HostInfo{Mode: browserpolicy.Isolated, Version: "scripted", ScopedTabs: "1"})
+	return &scriptedChrome{b: b, next: 30, scoped: map[string]int{}, clicks: map[int]int{}, text: map[int]string{}}
 }
 
 // serve answers every queued command once.
@@ -43,15 +44,21 @@ func (c *scriptedChrome) serve(t *testing.T) int {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	commands := c.b.Poll(ctx, browserbridge.HostInfo{Mode: browserpolicy.Isolated, Version: "scripted"})
+	commands := c.b.Poll(ctx, browserbridge.HostInfo{Mode: browserpolicy.Isolated, Version: "scripted", ScopedTabs: "1"})
 	for _, command := range commands {
 		c.ops = append(c.ops, command.Op)
 		tab := command.Tab
 		var value any = map[string]bool{"ok": true}
 		switch command.Op {
-		case "open":
+		case "open", "open_scoped":
 			c.next++
 			tab = c.next
+			if command.Op == "open_scoped" {
+				c.scoped[command.ID] = tab
+			}
+		case "close_scoped":
+			tab = c.scoped[command.Scope]
+			delete(c.scoped, command.Scope)
 		case "click":
 			c.clicks[tab]++
 		case "type":
@@ -120,6 +127,10 @@ func browserFixture(t *testing.T) (*hostFixture, *browserbridge.Profiles, *scrip
 		},
 		Command: func(ctx context.Context, owner string, q app.BrowserCommand) (app.BrowserResult, error) {
 			v, err := profiles.DoOwned(ctx, owner, q.Op, q.Args, policy, q.Mode)
+			return app.BrowserResult{Value: v}, err
+		},
+		ScopedCommand: func(ctx, life context.Context, owner string, q app.BrowserCommand) (app.BrowserResult, error) {
+			v, err := profiles.DoScoped(ctx, life, owner, q.Op, q.Args, policy, q.Mode)
 			return app.BrowserResult{Value: v}, err
 		},
 	}
@@ -294,6 +305,110 @@ func TestBrowserOwnerSeparatesEveryAuthoritativeBoundary(t *testing.T) {
 	b.Key.BotID, b.ConversationID = "b", "xy"
 	if BrowserOwner(a, 0) == BrowserOwner(b, 0) {
 		t.Fatal("field boundaries collide")
+	}
+}
+
+func TestRoutineBrowserToolsAreVisibleAndCallable(t *testing.T) {
+	for _, end := range []string{"success", "failure", "cancel", "timeout"} {
+		t.Run(end, func(t *testing.T) {
+			f, profiles, chrome := browserFixture(t)
+			f.start(t)
+			f.enable(t)
+			b := f.create(t, "bot")
+			ctx := context.Background()
+			if _, err := f.send(t, b, "main"); err != nil {
+				t.Fatal(err)
+			}
+			main := fixtureReceive(t, f.p.sessions)
+			fixtureReceive(t, f.p.sent)
+			mainBrowser := browserToolsOf(t, main)
+			if result := chrome.run(t, mainBrowser, "open", `{"url":"https://main.example"}`); result.err != nil {
+				t.Fatal(result.err)
+			}
+			mainOwner := BrowserOwner(main.q.Binding.Fence, main.q.Binding.ForgottenThrough)
+			tools := main.q.Tools.(app.RoutineTools)
+			paused := false
+			timeout := int64(30)
+			if end == "timeout" {
+				timeout = 1
+			}
+			saved, err := tools.Routines(ctx, app.RoutineRequest{Action: "save", IdempotencyKey: "save", Name: "Browser fixture", Instruction: "Open a page", IntervalSeconds: 3600, TimeoutSeconds: timeout, Enabled: &paused})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = tools.Routines(ctx, app.RoutineRequest{Action: "test", IdempotencyKey: "test", ID: saved.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if err = f.h.engine.TickRoutines(ctx, b.Key); err != nil {
+				t.Fatal(err)
+			}
+			main.reply <- app.PromptResult{}
+			run := fixtureReceive(t, f.p.sessions)
+			prompt := fixtureReceive(t, f.p.sent)
+			if run.q.Binding.SessionSlot == "" {
+				t.Fatal("test did not start an isolated routine")
+			}
+			for _, name := range []string{"browser_status", "browser_command"} {
+				if !run.q.Tools.(interface{ ToolVisible(string) bool }).ToolVisible(name) {
+					t.Errorf("%s is missing from the routine tool list", name)
+				}
+			}
+			browser := browserToolsOf(t, run)
+			status, err := browser.BrowserStatus(ctx)
+			if err != nil || len(status.Tabs) != 0 {
+				t.Errorf("routine initial tabs = %+v, %v", status.Tabs, err)
+			}
+			if got := chrome.run(t, browser, "read", `{"tab":31}`); got.err != browserbridge.OtherSessionsTab {
+				t.Errorf("routine reading main chat tab = %v", got.err)
+			}
+			if got := chrome.run(t, browser, "open", `{"url":"https://routine.example"}`); got.err != nil {
+				t.Fatalf("routine open denied: %v", got.err)
+			}
+			status, err = browser.BrowserStatus(ctx)
+			if err != nil || len(status.Tabs) != 1 || status.Tabs[0].Tab != 32 {
+				t.Fatalf("routine's own tabs = %+v, %v", status.Tabs, err)
+			}
+			policy := browserpolicy.Policy{Order: []string{browserpolicy.Isolated, browserpolicy.UserChrome, browserpolicy.Native}, Automatic: map[string]bool{browserpolicy.Isolated: true, browserpolicy.UserChrome: false, browserpolicy.Native: false}}
+			_, mainStatus, _ := profiles.SelectedStatus(mainOwner, policy)
+			if len(mainStatus.Tabs) != 1 || mainStatus.Tabs[0].Tab != 31 {
+				t.Fatalf("main chat status contained routine tabs: %+v", mainStatus.Tabs)
+			}
+			if _, err = profiles.DoOwned(ctx, mainOwner, "read", json.RawMessage(`{"tab":32}`), policy, ""); err != browserbridge.OtherSessionsTab {
+				t.Fatalf("main chat reading routine tab = %v", err)
+			}
+
+			switch end {
+			case "success":
+				run.reply <- app.PromptResult{FinalText: "Opened."}
+			case "failure":
+				run.failPrompt = true
+				run.reply <- app.PromptResult{}
+			case "cancel":
+				service, err := f.h.Service()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = service.Stop(ctx, app.StopRequest{Command: pa.Command{Key: b.Key, Operation: pa.StopOperation, IdempotencyKey: "stop-browser"}, Fence: prompt.Turn.Fence, TurnID: prompt.Turn.ID}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fixtureEventually(t, func() bool {
+				chrome.serve(t)
+				return chrome.b.OwnerOf(32) == ""
+			})
+			if chrome.b.OwnerOf(31) != mainOwner || len(chrome.scoped) != 0 || chrome.ops[len(chrome.ops)-1] != "close_scoped" {
+				t.Fatalf("cleanup changed the main tab or left the routine tab behind: %v", chrome.ops)
+			}
+			fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
+			stored, err := f.h.store.Turn(ctx, b.Key, prompt.Turn.ID)
+			want := pa.TurnUnknown
+			if end == "success" {
+				want = pa.TurnSucceeded
+			}
+			if err != nil || stored.State != want {
+				t.Fatalf("routine state after %s = %s, want %s: %v", end, stored.State, want, err)
+			}
+		})
 	}
 }
 
