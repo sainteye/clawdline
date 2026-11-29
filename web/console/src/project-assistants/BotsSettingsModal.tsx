@@ -11,6 +11,7 @@ import { errorCode, failure, type SharedSettingsAnswer, type SharedSettingsDocum
 import { CharterSettings, type CharterSettingsRow } from "./CharterSettings"
 import type { CharterProject } from "./charter-api"
 import "./bots-settings.css"
+import { identityOf, useRead } from "../reads/hooks.js"
 
 // Machine-wide Bots settings: the default agent, dispatch rules and memory
 // shared by every Bot. The daemon document is the source of truth; this modal
@@ -72,23 +73,24 @@ export async function writeSharedSettings(source: SourceClient, settings: Shared
   return answer
 }
 
+const sharedSettingsKey = (source: SourceClient | undefined) => source?.sharedSettings ? identityOf(source) : null
+const readPeerDispatchCards = (source: SourceClient, signal: AbortSignal) =>
+  readSharedSettings(source, signal).then(answer => answer.settings.peer_dispatch_cards === true)
+
 export function usePeerDispatchCards(source: SourceClient | undefined): boolean {
-  const [setting, setSetting] = useState<{ source: SourceClient; enabled: boolean }>()
+  // A failed read shows the cards off; a save on this source replaces the read.
+  const read = useRead(sharedSettingsKey(source), signal => readPeerDispatchCards(source!, signal))
+  const replace = read.replace
   useEffect(() => {
     if (!source?.sharedSettings) return
-    const read = new AbortController()
     const saved = (changed: SourceClient, enabled: boolean) => {
       if (changed.machineID !== source.machineID || changed.authorizationRevision !== source.authorizationRevision) return
-      read.abort()
-      setSetting({ source, enabled })
+      replace(enabled)
     }
     displaySettingsListeners.add(saved)
-    void readSharedSettings(source, read.signal).then(answer => {
-      if (!read.signal.aborted) setSetting({ source, enabled: answer.settings.peer_dispatch_cards === true })
-    }, () => {})
-    return () => { read.abort(); displaySettingsListeners.delete(saved) }
-  }, [source])
-  return !!setting && setting.source === source && setting.enabled
+    return () => { displaySettingsListeners.delete(saved) }
+  }, [source, replace])
+  return read.data === true
 }
 
 /** Tab and Shift+Tab stay inside the dialog while it is open. */
@@ -453,19 +455,18 @@ export function sharedSettingsProjects(names: ReadonlyMap<string, string>, perso
   return [...out].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
 }
 
+const readMemorySwitch = (source: SourceClient, botID: string, signal: AbortSignal) =>
+  readSharedSettings(source, signal).then(r => !(r.settings.memory_opt_out ?? []).includes(botID))
+
 /** The Bot's "use shared memory" switch: on by default, saved at once. */
 export function useSharedMemorySwitch(source: SourceClient | undefined, botID: string): { use: boolean; available: boolean; set: (use: boolean) => void } {
-  const [state, setState] = useState<{ use: boolean; available: boolean }>({ use: true, available: false })
-  useEffect(() => {
-    const control = new AbortController()
-    setState({ use: true, available: false })
-    if (source) readSharedSettings(source, control.signal).then(r => { if (!control.signal.aborted) setState({ use: !(r.settings.memory_opt_out ?? []).includes(botID), available: true }) }, () => {})
-    return () => control.abort()
-  }, [botID, source])
+  // Until the settings answer (or when they cannot be read) the switch is on and unavailable.
+  const read = useRead(source ? identityOf(source) + "|" + botID : null, signal => readMemorySwitch(source!, botID, signal))
+  const replace = read.replace
   const set = (use: boolean) => {
     if (!source) return
-    setState({ use, available: true })
-    setBotUsesSharedMemory(source, botID, use).catch(() => setState({ use: !use, available: true }))
+    replace(use)
+    setBotUsesSharedMemory(source, botID, use).catch(() => replace(!use))
   }
-  return { ...state, set }
+  return { use: read.data ?? true, available: read.data !== undefined, set }
 }

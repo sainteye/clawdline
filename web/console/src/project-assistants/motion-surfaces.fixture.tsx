@@ -7,6 +7,7 @@ import {createViewState} from "./view-state"
 import {Chat} from "./Chat"
 import {FallbackSourceScope} from "./FallbackSettings"
 import {words} from "./words"
+import {useRead} from "../reads/hooks.js"
 import type * as W from "@clawdline/contract"
 import "./styles.css"
 
@@ -90,9 +91,8 @@ function App(){
   return <><main className="pane-list"><h1>Sessions</h1></main><footer aria-label="Status bar">{host.dock}</footer>{host.content}</>
 }
 function FailureChat(){
-  const [summary,setSummary]=React.useState<W.ProjectAssistantBotSummary>()
+  const summary=useRead<W.ProjectAssistantBotSummary>("motion",signal=>source.list(query,signal).then(page=>page.items[0])).data
   const language=new URL(location.href).searchParams.get("lang")??"en"
-  React.useEffect(()=>{void source.list(query,new AbortController().signal).then(page=>setSummary(page.items[0]))},[])
   return summary?<div className="project-assistants" style={{height:"100vh"}}><FallbackSourceScope source={source}><Chat summary={summary} source={source} current={()=>sources} accountKey="motion" view={registry.viewState} w={words(language)} language={language} onBack={()=>{}} onBotChanged={()=>{}}/></FallbackSourceScope></div>:null
 }
 createRoot(document.querySelector("#app")!).render(failureField?<FailureChat/>:<App/>)
