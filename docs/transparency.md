@@ -468,7 +468,8 @@ no added workflow prompt or compulsory stages. A previous skills opt-in keeps
 its Superpowers selection. The selected debugging/review content is unchanged;
 Poteto adds a bundled local pstack adaptation with task routing, verifiable units
 and evidence mapping. Poteto version 2 also reviews comments changed in the diff
-and considers formal verification for high-impact guarantees. Neither option
+and considers formal verification for high-impact guarantees. Version 3
+restates the previous reply in plain words when the person sends `bro`. Neither option
 grants additional authorization. Fresh roots
 seal a source/version/body/stage/tool-choice snapshot; owned children inherit it,
 and resume keeps its original context. Existing unsnapshotted conversations are
