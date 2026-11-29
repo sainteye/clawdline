@@ -46,6 +46,11 @@ func TestInstalledAgentsProjectDreamEval(t *testing.T) {
 	var rows []string
 	for _, c := range loadDreamEval(t) {
 		s := New(t.TempDir())
+		for slug, about := range c.Groups {
+			if _, err := s.SetGroup(mindKey, slug, about); err != nil {
+				t.Fatalf("%s: %v", c.ID, err)
+			}
+		}
 		var entries []Entry
 		for _, e := range c.Entries {
 			entry := Entry{Name: e.Name, Description: e.Description, Type: Type(e.Type), Group: e.Group, Body: e.Body}
@@ -54,7 +59,7 @@ func TestInstalledAgentsProjectDreamEval(t *testing.T) {
 			}
 			entries = append(entries, entry)
 		}
-		in := buildMind(entries, entries, MindState{}, false)
+		in := buildMind(entries, entries, MindState{}, false, c.Groups)
 		in.Key, in.Day, in.Material = mindKey, "2026-11-28", "Today: 2026-11-28\n\n"+in.Material
 		run, err := s.ApplyMind(in, ask(in), c.ID, time.Now(), false)
 		if err != nil {
@@ -71,8 +76,17 @@ func TestInstalledAgentsProjectDreamEval(t *testing.T) {
 				}
 			}
 		}
+		for _, m := range run.Rewritten {
+			if m.Applied {
+				plan.Archive = append(plan.Archive, DreamChange{Name: m.Sources[0], Replacement: m.Name})
+			}
+		}
+		regrouped := map[string]string{}
+		for _, g := range run.Regrouped {
+			regrouped[g.Name] = g.To
+		}
 		plan.Review = run.Review
-		score := scoreDream(c, plan)
+		score := scoreDream(c, plan, regrouped)
 		if len(score.Wrong) > 0 {
 			t.Errorf("%s: wrong moves %v", c.ID, score.Wrong)
 		}

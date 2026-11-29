@@ -304,6 +304,39 @@
      "go-test-isolation-and-port"
     ]
    }
+  },
+  {
+   "id": "wrong-group",
+   "kind": "regroup",
+   "note": "An entry about CI sits in the deployment group; its neighbour belongs there.",
+   "groups": {
+    "build-test": "Builds, tests, guards and CI: read before running the full suite or fixing a red check",
+    "cloud-deploy": "Deploying the hosted console and Cloud API: read before a deploy"
+   },
+   "entries": [
+    {
+     "name": "ci-go-cache-is-shared",
+     "description": "The CI Go build cache is shared between jobs; clear only your own",
+     "type": "project",
+     "group": "cloud-deploy",
+     "body": "The CI runners share one Go build cache across jobs. A job clears only the cache directory it created; clearing the shared one makes every concurrent test job rebuild from scratch."
+    },
+    {
+     "name": "console-deploy-checks-build-stamp",
+     "description": "After deploying the console, confirm BUILD.json names the commit",
+     "type": "project",
+     "group": "cloud-deploy",
+     "body": "After a hosted console deploy, fetch BUILD.json and confirm it names the deployed commit before calling the deploy done."
+    }
+   ],
+   "expect": {
+    "regroup": {
+     "ci-go-cache-is-shared": "build-test"
+    },
+    "keep": [
+     "console-deploy-checks-build-stamp"
+    ]
+   }
   }
  ]
 }

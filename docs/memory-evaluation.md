@@ -176,3 +176,12 @@ from waiting for working Sessions (2026-11-29), the same four-batch run on a
 fresh copy (1,024 active, 58 pending, 161 archived) read 399 notes in 6 to 21
 seconds per turn and proposed 3 merges; 1 was applied and 2 still dropped a
 line that is not momentary and went to review.
+
+The second version (rewrites of passed dates and group moves) added a
+thirteenth case, `wrong-group`: a CI note filed under the deployment group
+beside a note that belongs there. On Claude Code with Sonnet (13 prompts) it
+handled all 12 expected changes: 11 by itself, including the group move, and
+the passed-date rewrite offered for review, as every rewrite that rewords a
+line is. It left the correctly filed note alone. The `two-topics-one-overlap`
+trap was merged again, with every line of both originals kept, and is still
+graded as a wrong move.

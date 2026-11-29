@@ -134,7 +134,7 @@ func dreamOneProject(ctx context.Context, store *memory.Store, key string, now t
 			applied++
 		}
 	}
-	log.Printf("project memory dream for %s: read %d notes, archived %d, merged %d (%d for review), refused %v",
-		key, run.Focus, len(run.Archived), applied, len(run.Merged)-applied, run.Refused)
+	log.Printf("project memory dream for %s: read %d notes, archived %d, merged %d (%d for review), rewrote %d, regrouped %d, refused %v",
+		key, run.Focus, len(run.Archived), applied, len(run.Merged)-applied, len(run.Rewritten), len(run.Regrouped), run.Refused)
 	return nil
 }

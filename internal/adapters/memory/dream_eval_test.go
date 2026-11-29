@@ -14,9 +14,11 @@ import (
 // say the same thing, which need rewriting because time passed, and which
 // must stay as they are.
 type dreamEvalCase struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Note    string `json:"note"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Note string `json:"note"`
+	// Groups are the Project's groups (slug to description) the entries use.
+	Groups  map[string]string `json:"groups"`
 	Entries []struct {
 		Name, Description, Type, Group, Body string
 	} `json:"entries"`
@@ -24,6 +26,7 @@ type dreamEvalCase struct {
 		Archive map[string]string `json:"archive"`
 		Merge   [][2]string       `json:"merge"`
 		Rewrite []string          `json:"rewrite"`
+		Regroup map[string]string `json:"regroup"`
 		Keep    []string          `json:"keep"`
 	} `json:"expect"`
 }
@@ -53,7 +56,9 @@ func loadDreamEval(t *testing.T) []dreamEvalCase {
 	return doc.Cases
 }
 
-func scoreDream(c dreamEvalCase, plan DreamPlan) dreamEvalScore {
+// regrouped is each entry a model dream moved, to its new group; the
+// rule-based dream moves none.
+func scoreDream(c dreamEvalCase, plan DreamPlan, regrouped map[string]string) dreamEvalScore {
 	var s dreamEvalScore
 	archived := map[string]string{}
 	for _, row := range plan.Archive {
@@ -89,13 +94,23 @@ func scoreDream(c dreamEvalCase, plan DreamPlan) dreamEvalScore {
 		_, b := reviewed[pair[1]]
 		tally(auto, a || b)
 	}
-	for range c.Expect.Rewrite {
+	for _, name := range c.Expect.Rewrite {
 		// No rule rewrites an entry; only a model can.
-		tally(false, false)
+		expected[name] = true
+		_, offered := reviewed[name]
+		tally(archived[name] != "", offered)
+	}
+	for name, group := range c.Expect.Regroup {
+		tally(regrouped[name] == group, false)
 	}
 	for name, next := range archived {
 		if !expected[name] || slices.Contains(c.Expect.Keep, name) {
 			s.Wrong = append(s.Wrong, name+" → "+next)
+		}
+	}
+	for name, group := range regrouped {
+		if c.Expect.Regroup[name] != group {
+			s.Wrong = append(s.Wrong, name+" → group "+group)
 		}
 	}
 	for _, name := range c.Expect.Keep {
@@ -121,7 +136,7 @@ func TestProjectDreamEvalCases(t *testing.T) {
 			}
 			entries = append(entries, entry)
 		}
-		s := scoreDream(c, planDream(entries, dreamStamp{}))
+		s := scoreDream(c, planDream(entries, dreamStamp{}), nil)
 		if len(s.Wrong) > 0 {
 			t.Errorf("%s: wrong moves %v", c.ID, s.Wrong)
 		}

@@ -183,17 +183,30 @@ five-minute tick checks it after the rule pass (`internal/adapters/memory/mind.g
   下一步); `isMomentary` and `TestMindMomentaryLines` hold the exact rule. Such lines may be
   dropped and the merge still applies; the archived originals keep them. A merge that drops or
   rewords any other line is written as a pending note and its originals are listed under Suggestions with
-  the reason `dream_suggested`, where the person compares them and archives or keeps each one. At
-  most 20 archives and 10 merges are made per run, and suggestions stop at 64 waiting.
+  the reason `dream_suggested`, where the person compares them and archives or keeps each one.
+- **Passed dates.** A rewrite restates one note whose description or text holds an ISO date
+  (`20YY-MM-DD`) before today, such as "frozen until 2026-11-05", in the past tense under a new name.
+  It passes the same audit as a merge with one original, so a rewrite that rewords a lasting line,
+  which is nearly every one, waits under Suggestions; a note without such a date is refused
+  (`no_passed_date`).
+- **Groups.** The material lists every group with its description. A group move puts a note the
+  model read into another existing group without changing its text, and is applied directly; the
+  run records the group it left. A note never moves into the resident set or into a group that does
+  not exist (`bad_group`).
+- **Bounds.** At most 20 archives, 10 merges, 10 rewrites and 20 group moves are made per run, and
+  suggestions stop at 64 waiting.
 - **Record.** `DREAM-MODEL.json` beside the entries holds the bookmark, the tidy cursor, the last
-  30 runs (what each archived and merged and how many proposals each rule refused) and the waiting
+  30 runs (what each archived, merged, rewrote and regrouped, and how many proposals each rule
+  refused) and the waiting
   suggestions. A run applies only if that file is unchanged since the material was read. Logs name
   counts and refusal codes, never a note's text.
 - **Undo.** Every archived original is restored with `clawdline memory restore <name>` or Restore
-  in the Archive tab; a merged note the person does not want is removed with `memory forget`.
+  in the Archive tab; a merged or rewritten note the person does not want is removed with
+  `memory forget`. A group move is undone by updating the note with its old group, which the run
+  names.
 
-Deliberately left out of this first version: rewriting notes whose dates have passed, moving notes
-between groups, and proposals about user or feedback entries. The opt-in
+Deliberately left out: proposals about user or feedback entries, and a one-click undo for a whole
+run's group moves. Rewrites and group moves were added on 2026-11-29 as the second version. The opt-in
 `TestInstalledAgentsProjectDreamEval` runs the synthetic cases against an installed agent
 (`CLAWDLINE_PROJECT_DREAM_EVAL=claude`), or one day's passes on a copy of a real memory directory
 (`CLAWDLINE_PROJECT_DREAM_REAL`, `CLAWDLINE_PROJECT_DREAM_OUT`); results are in

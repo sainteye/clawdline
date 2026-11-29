@@ -358,3 +358,92 @@ func TestMindAppliesAMergeThatDropsOnlyMomentaryLines(t *testing.T) {
 		t.Fatalf("original = %+v, want archived with its text", got)
 	}
 }
+
+func rewritePlan(source, name, body string) MindPlan {
+	var p MindPlan
+	p.Rewrite = append(p.Rewrite, struct {
+		Source      string `json:"source"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Body        string `json:"body"`
+		Why         string `json:"why"`
+	}{source, name, "past " + source, body, "date passed"})
+	return p
+}
+
+// A rewrite needs a date before today in the note; one that rewords a line
+// waits for the person like any other merge that changes a lasting line.
+func TestMindRewritesOnlyANoteWhoseDatePassedAndListsIt(t *testing.T) {
+	s, dir := mindStore(t,
+		note("freeze-until", "Staging is frozen until 2020-01-05.\n"),
+		note("freeze-later", "Staging is frozen until 2099-01-05.\n"),
+		note("freeze-plain", "Staging is frozen.\n"),
+		note("other-b", "b\n"), note("other-c", "c\n"))
+	in := dueInput(t, s, dir)
+	plan := rewritePlan("freeze-until", "freeze-until-past", "Staging was frozen until 2020-01-05.\n")
+	plan.Rewrite = append(plan.Rewrite, rewritePlan("freeze-later", "freeze-later-past", "Staging was frozen until 2099-01-05.\n").Rewrite...)
+	plan.Rewrite = append(plan.Rewrite, rewritePlan("freeze-plain", "freeze-plain-past", "Staging was frozen.\n").Rewrite...)
+	run, err := s.ApplyMind(in, plan, "run-1", time.Now(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(run.Rewritten) != 1 || run.Rewritten[0].Name != "freeze-until-past" || run.Rewritten[0].Applied || run.Refused["no_passed_date"] != 2 {
+		t.Fatalf("run = %+v", run)
+	}
+	if len(run.Review) != 1 || run.Review[0].Name != "freeze-until" || run.Review[0].Replacement != "freeze-until-past" {
+		t.Fatalf("review = %+v", run.Review)
+	}
+	if got := mustGet(t, s, "freeze-until"); got.Storage.archived() {
+		t.Fatal("a rewrite that reworded a line archived its source")
+	}
+}
+
+func regroupPlan(name, group string) MindPlan {
+	var p MindPlan
+	p.Regroup = append(p.Regroup, struct {
+		Name  string `json:"name"`
+		Group string `json:"group"`
+		Why   string `json:"why"`
+	}{name, group, "subject"})
+	return p
+}
+
+// A group move needs an existing group other than the note's own and never
+// leaves a note resident; the text stays as it was.
+func TestMindRegroupsOnlyIntoAnotherExistingGroup(t *testing.T) {
+	s := New(t.TempDir())
+	for _, g := range []string{"build-test", "cloud-deploy"} {
+		if _, err := s.SetGroup(mindKey, g, "about "+g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ci := note("ci-cache", "CI shares one Go cache.\n")
+	ci.Group = "cloud-deploy"
+	stamp := note("deploy-stamp", "Check BUILD.json.\n")
+	stamp.Group = "cloud-deploy"
+	for _, e := range []Entry{ci, stamp, note("r-one", "1\n"), note("r-two", "2\n"), note("r-three", "3\n")} {
+		if _, err := s.Add(mindKey, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir, _ := s.Dir(mindKey)
+	in := dueInput(t, s, dir)
+	if !strings.Contains(in.Material, "build-test | about build-test") {
+		t.Fatal("the material does not list the groups")
+	}
+	plan := regroupPlan("ci-cache", "build-test")
+	for _, extra := range []MindPlan{regroupPlan("deploy-stamp", "cloud-deploy"), regroupPlan("r-one", "nowhere"), regroupPlan("r-two", ""), regroupPlan("ci-cache", "cloud-deploy")} {
+		plan.Regroup = append(plan.Regroup, extra.Regroup...)
+	}
+	run, err := s.ApplyMind(in, plan, "run-1", time.Now(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(run.Regrouped) != 1 || run.Regrouped[0] != (MindRegroup{Name: "ci-cache", From: "cloud-deploy", To: "build-test", Why: "subject"}) ||
+		run.Refused["bad_group"] != 3 || run.Refused["not_shown_or_changed"] != 1 {
+		t.Fatalf("run = %+v", run)
+	}
+	if got := mustGet(t, s, "ci-cache"); got.Group != "build-test" || got.Body != ci.Body || got.Storage.archived() {
+		t.Fatalf("moved note = %+v", got)
+	}
+}
