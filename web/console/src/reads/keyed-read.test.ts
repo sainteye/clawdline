@@ -154,3 +154,26 @@ test("with keep a pause keeps the last answer, and showing again reads with it o
   assert.equal(h.reads.length, 2)
   assert.equal(h.state().data, "one")
 })
+
+test("replace shows a write's answer at once and drops the read that was out", async () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"))
+  h.r.replace("written")
+  assert.equal(h.reads[0].signal.aborted, true, "the read that predates the write is aborted")
+  assert.deepEqual([h.state().status, h.state().data, h.state().reading], ["ready", "written", false])
+  h.reads[0].resolve("read before the write")
+  await h.settle()
+  assert.equal(h.state().data, "written")
+  h.r.set(null, h.reader("-"))
+  h.r.replace("for nothing")
+  assert.equal(h.state().data, undefined, "with no key there is nothing to replace")
+})
+
+test("replace keeps a paced read's rhythm from the write", () => {
+  const h = harness()
+  h.r.set("a", h.reader("a"), { everyMs: 1000 })
+  h.r.replace("written")
+  assert.equal(h.timerMs(), 1000)
+  h.fire()
+  assert.equal(h.reads.length, 2, "the next read is paced from the write")
+})

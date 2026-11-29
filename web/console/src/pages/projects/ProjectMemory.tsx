@@ -15,6 +15,16 @@ const memoryFormat = (key: string, values: (string | number)[]) => catalogFormat
 type Tab = "entries" | "suggestions" | "archive"
 type Selection = { name: string; comparison?: ProjectMemoryDreamChange; archived?: boolean }
 type Detail = { source: ProjectMemoryEntry; replacement?: ProjectMemoryEntry }
+
+const detailKey = (project: string, selected: Selection | undefined) =>
+  selected ? JSON.stringify([project, selected.name, selected.comparison?.replacement ?? null]) : null
+
+async function readDetail(project: string, selected: Selection, signal: AbortSignal): Promise<Detail> {
+  const comparison = selected.comparison
+  const [source, replacement] = await Promise.all([readProjectMemory(project, selected.name, signal),
+    comparison ? readProjectMemory(project, comparison.replacement, signal) : undefined])
+  return { source, replacement }
+}
 type Overview = { list: ProjectMemoryList; dream: ProjectMemoryDream }
 type Draft = { body: string; original: string }
 type Mutation = { name: string; key: string; review?: ProjectMemoryReview }
@@ -45,10 +55,9 @@ export function ProjectMemory({ project, onState }: {
   const [tab, setTab] = useState<Tab>("entries")
   const [query, setQuery] = useState("")
   const [submitted, setSubmitted] = useState("")
-  const [detailError, setDetailError] = useState("")
+  const [mutationError, setDetailError] = useState("")
   const [notice, setNotice] = useState("")
   const [selected, setSelected] = useState<Selection>()
-  const [detail, setDetail] = useState<Detail>()
   const [draft, setDraft] = useState<Draft>()
   const [busy, setBusy] = useState(false)
   const mutationLock = useRef(false)
@@ -69,18 +78,9 @@ export function ProjectMemory({ project, onState }: {
   const searchError = searchRead.status === "failed" && !searchRead.reading ? memoryError(searchRead.error) : ""
   const refresh = () => { overviewRead.refresh(); searchRead.refresh() }
 
-  useEffect(() => {
-    setDetail(undefined)
-    setDetailError("")
-    if (!selected) return
-    const abort = new AbortController()
-    const source = readProjectMemory(project, selected.name, abort.signal)
-    const replacement = selected.comparison && readProjectMemory(project, selected.comparison.replacement, abort.signal)
-    void Promise.all([source, replacement])
-      .then(([original, next]) => { if (!abort.signal.aborted) setDetail({ source: original, replacement: next }) })
-      .catch(error => { if (!abort.signal.aborted) setDetailError(memoryError(error)) })
-    return () => abort.abort()
-  }, [project, selected])
+  const detailRead = useRead<Detail>(detailKey(project, selected), signal => readDetail(project, selected!, signal))
+  const detail = detailRead.status === "ready" ? detailRead.data : undefined
+  const detailError = mutationError || (detailRead.status === "failed" ? memoryError(detailRead.error) : "")
 
   useEffect(() => {
     if (detail && heading.current) heading.current.focus()
@@ -96,7 +96,6 @@ export function ProjectMemory({ project, onState }: {
     if (mutationLock.current) return false
     if (dirty && !await confirmAction(memoryWord("discardDraft"))) return false
     setDraft(undefined)
-    setDetail(undefined)
     setSelected(undefined)
     setDetailError("")
     lastMutation.current = undefined

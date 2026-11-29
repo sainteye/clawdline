@@ -1,49 +1,42 @@
 import { graphWord } from "../../codegraph/codegraph.js"
 import { publish } from "../../bus/bus.ts"
 import { CODEGRAPH_SETTING } from "../../bus/channels.ts"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { catalogFormat, catalogWord } from "../../catalog.js"
 import * as L from "../../legacy/bridge.js"
 import { readIntegrationSettings, writeIntegrationSettings, type IntegrationSettingsSnapshot, type IntegrationSettingsRequest } from "./api.js"
 import { WORKFLOW_PROFILES, workflowName, workflowWord } from "../../session/workflow-profile.js"
 import { Switch } from "./Switch.js"
 import "./workflow-settings.css"
+import { useRead } from "../../reads/hooks.js"
 
 const keys = ["codegraph_enabled", "space_saving_images"] as const
 type Key = typeof keys[number] | "workflow_skills_enabled"
 const word = (key: string) => catalogWord("integrationSettings", key)
 
 export function IntegrationSettingsBlock({ shown }: { shown: boolean }) {
-  const [snapshot, setSnapshot] = useState<IntegrationSettingsSnapshot | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [saveSaid, setSaid] = useState("")
   const [open, setOpen] = useState<Key | null>(null)
-  const [retry, setRetry] = useState(0)
-  const generation = useRef(0)
-  useEffect(() => {
-    if (!shown) return
-    generation.current++
-    const controller = new AbortController()
-    let live = true
-    setSnapshot(null); setBusy(true); setSaid("")
-    void readIntegrationSettings(controller.signal).then(
-      value => { if (live) { setSnapshot(value); setBusy(false) } },
-      error => { if (live) { setSaid(L.failureSentence(error, word("readFailed"))); setBusy(false) } },
-    )
-    return () => { live = false; generation.current++; controller.abort() }
-  }, [shown, retry])
+  // Hidden, nothing is read; each showing reads afresh with nothing on screen.
+  const read = useRead<IntegrationSettingsSnapshot>(shown ? "integration-settings" : null, signal => readIntegrationSettings(signal))
+  const snapshot = read.data ?? null
+  const busy = saving || read.status === "loading" || read.reading
+  const said = read.status === "failed" && !read.reading ? L.failureSentence(read.error, word("readFailed")) : saveSaid
+  useEffect(() => { setSaid("") }, [shown])
 
   const save = async (change: IntegrationSettingsRequest) => {
     if (!snapshot || busy) return
-    const started = generation.current
-    setBusy(true); setSaid("")
+    setSaving(true); setSaid("")
     try {
       const saved = await writeIntegrationSettings(change)
       if ("codegraph_enabled" in change) publish(CODEGRAPH_SETTING, saved.codegraph_enabled === true)
-      if (started === generation.current) { setSnapshot(saved); setSaid("codegraph_enabled" in change ? graphWord("saved") : word("saved")) }
+      // Hidden by now, there is no key and this shows nothing.
+      read.replace(saved)
+      setSaid("codegraph_enabled" in change ? graphWord("saved") : word("saved"))
     }
-    catch (error) { if (started === generation.current) setSaid(L.failureSentence(error, word("saveFailed"))) }
-    finally { if (started === generation.current) setBusy(false) }
+    catch (error) { setSaid(L.failureSentence(error, word("saveFailed"))) }
+    finally { setSaving(false) }
   }
 
   return <div className="block settings-workflow settings-integrations" aria-busy={busy}>
@@ -104,6 +97,6 @@ export function IntegrationSettingsBlock({ shown }: { shown: boolean }) {
       </div>
     })}
     <p className="said" role="status" aria-live="polite">{said}</p>
-    {!snapshot && !busy && <button type="button" className="chip" onClick={() => setRetry(value => value + 1)}>{word("retry")}</button>}
+    {!snapshot && !busy && <button type="button" className="chip" onClick={read.refresh}>{word("retry")}</button>}
   </div>
 }

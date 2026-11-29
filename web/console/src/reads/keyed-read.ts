@@ -16,6 +16,8 @@
  *   settled. Nothing is read while the page is hidden; a read that came due
  *   then is made once when the page is seen again.
  * - A null key reads nothing and says so (`idle`).
+ * - `replace` shows what a write answered as the current key's data, so a
+ *   page that saves does not have to read again or keep a second copy.
  * - With `keep`, a new key keeps showing the last answer while its own first
  *   read is out (`status` is `loading`), and a null key keeps it while
  *   nothing is read: for a view where adding a source should not blank the
@@ -119,6 +121,21 @@ export class KeyedRead<T> {
     this.cancelTimer()
     this.parked = false
     this.start()
+  }
+
+  /**
+   * Show `data` as the current key's answer now: what a write answered is
+   * newer than any read that is out, so that read is dropped, and a paced
+   * read waits its interval from here. With no key there is nothing to
+   * replace.
+   */
+  replace(data: T): void {
+    if (this.state.key === null) return
+    this.abort()
+    this.cancelTimer()
+    this.parked = false
+    this.emit({ key: this.state.key, status: "ready", data, error: undefined, reading: false })
+    this.schedule()
   }
 
   stop(): void {
