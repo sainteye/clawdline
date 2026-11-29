@@ -6,7 +6,7 @@
 web/console/src/App.tsx	28	0
 web/console/src/ModuleRecovery.tsx	2	0
 web/console/src/NewBuild.tsx	1	1
-web/console/src/Sessions.tsx	17	2
+web/console/src/Sessions.tsx	17	0
 web/console/src/bar/Bar.tsx	10	1
 web/console/src/bar/fleet.ts	1	0
 web/console/src/bus/use-channel.ts	1	0
@@ -247,7 +247,7 @@ web/console/src/session/Restore.tsx	4	0
 web/console/src/session/RoleRow.tsx	1	0
 web/console/src/session/RotationNotice.tsx	3	0
 web/console/src/session/ScreenPanel.tsx	3	0
-web/console/src/session/SessionBoards.tsx	16	1
+web/console/src/session/SessionBoards.tsx	15	0
 web/console/src/session/SessionStateFilter.tsx	1	0
 web/console/src/session/SessionToolbar.tsx	1	0
 web/console/src/session/ShellPanel.tsx	3	1
@@ -256,9 +256,9 @@ web/console/src/session/Snippets.tsx	12	0
 web/console/src/session/Start.tsx	6	1
 web/console/src/session/StartProgress.tsx	2	0
 web/console/src/session/Starting.tsx	1	0
-web/console/src/session/StatusLine.tsx	8	2
+web/console/src/session/StatusLine.tsx	6	0
 web/console/src/session/TerminalGlyph.tsx	1	0
-web/console/src/session/TerminalList.tsx	2	1
+web/console/src/session/TerminalList.tsx	1	0
 web/console/src/session/Todos.tsx	5	0
 web/console/src/session/ToolResult.tsx	2	0
 web/console/src/session/Transcript.tsx	28	0

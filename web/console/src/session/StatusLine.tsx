@@ -11,7 +11,7 @@ import { conversationNotStarted } from "./readiness.js"
 import { readGit } from "../legacy/git-bridge.js"
 import { currentModelRow } from "../model-catalog/match.js"
 import "./status-line-deploy.css"
-import { useNow } from "../reads/hooks.js"
+import { useEvery, useNow } from "../reads/hooks.js"
 
 /**
  * The status line under the open conversation — the original's `footer#status-line`.
@@ -216,18 +216,7 @@ function useGitStatus(row: SessionRow | null): GitSnapshot | null {
     if (ended) load()
   }, [state, load])
 
-  useEffect(() => {
-    if (!id) return
-    const timer = window.setInterval(load, FRESH_MS)
-    const visible = () => {
-      if (!document.hidden) load()
-    }
-    document.addEventListener("visibilitychange", visible)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener("visibilitychange", visible)
-    }
-  }, [id, load])
+  useEvery(FRESH_MS, load, !!id)
 
   return answer?.id === id ? answer.git : null
 }
@@ -463,27 +452,13 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
     else load(true)
   }, [id, state, load])
 
-  useEffect(() => {
-    if (!id) return
-    const tick = window.setInterval(() => {
-      if (document.hidden) {
-        if (Date.now() >= nextAt.current && !owed.current) owed.current = "due"
-        return
-      }
-      if (Date.now() >= nextAt.current) load(false)
-    }, FRESH_MS)
-    const visible = () => {
-      if (document.hidden || !owed.current) return
-      if (owed.current === "force") load(true)
-      else if (Date.now() >= nextAt.current) load(false)
-      else owed.current = ""
-    }
-    document.addEventListener("visibilitychange", visible)
-    return () => {
-      window.clearInterval(tick)
-      document.removeEventListener("visibilitychange", visible)
-    }
-  }, [id, load])
+  // Never called while hidden; called once when the page is seen again, which
+  // is when a turn that ended out of sight is owed its forced read.
+  useEvery(FRESH_MS, () => {
+    if (owed.current === "force") load(true)
+    else if (Date.now() >= nextAt.current) load(false)
+    else owed.current = ""
+  }, !!id)
 
   if (!id) return null
   if (answer?.id === id) return answer.info

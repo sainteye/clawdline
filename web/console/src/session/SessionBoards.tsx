@@ -4,6 +4,7 @@ import { useChannel } from "../bus/use-channel.ts"
 import { ChevronIcon } from "../ui/ChevronIcon.js"
 import { createPortal } from "react-dom"
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
+import { useEvery } from "../reads/hooks.js"
 import { nextWord as t } from "../next-strings.js"
 import { client, followsRelay, mayWriteThroughCurrentTransport } from "../client.js"
 import { richText } from "../legacy/js/view/markdown.js"
@@ -235,8 +236,10 @@ function useBoardList(source: SessionBoardSource, watchMessages = false) {
       if (!signal?.aborted) setLoaded(true)
     }
   }, [])
+  const live = useRef<AbortController | null>(null)
   useEffect(() => {
     const control = new AbortController()
+    live.current = control
     const read = () => { if (!document.hidden) void refresh(control.signal) }
     read()
     const stopStatusRefresh = onStatusRefresh(read)
@@ -252,14 +255,7 @@ function useBoardList(source: SessionBoardSource, watchMessages = false) {
     }
   }, [refresh, source.key])
   const watch = watchMessages && boards.some(board => !board.archived_at)
-  useEffect(() => {
-    if (!watch) return
-    const control = new AbortController()
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refresh(control.signal)
-    }, 30_000)
-    return () => { window.clearInterval(timer); control.abort() }
-  }, [watch, refresh, source.key])
+  useEvery(30_000, () => { void refresh(live.current?.signal) }, watch)
   return { boards, problem, loaded, refresh }
 }
 
