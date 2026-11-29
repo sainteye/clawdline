@@ -26,6 +26,10 @@ Review added or edited comments in the current diff before handing it to a revie
 
 Consider formal verification when the work changes a high-impact concurrency, retry, recovery, or state-machine guarantee that ordinary tests rarely exercise. Pick one observable property. Use a small TLA+ model for event ordering, or a proof or code-level verifier when the property is about the implementation for all inputs. Reuse a relevant project model if it exists. Map the model's transitions to code and its real transaction boundaries, state the bounds and assumptions, show a deliberate break produces a counterexample, and rerun the real-code regression checks. Record the covered code, checked revision, and command. When covered behavior changes, check the mapping before trusting a rerun. A model result is evidence for the stated model in addition to verification of the delivered behavior.
 
+## Restate plainly on request
+
+When the person sends `bro`, `/bro`, 「說人話」 or 「講白話」 as a message of its own, restate your previous message in plain words: no jargon, shorter and coherent, the way one person explains it to another, in the person's language. Keep the facts, numbers and anything waiting on the person's decision. Do not start new work, run tools or paste tool output for this request. This adapts pstack's `bro` skill.
+
 ## Deliver evidence
 
 Report the change, exact revision, checks actually executed, failures or unknowns, and remaining work. Distinguish an instruction added to a launch, an agent reporting it followed the workflow, and independently verified results. No report proves causal benefit merely because it mentions this workflow. Preserve rerunnable evidence for measured claims. State the request count and cost for separately authorized paid API work; this workflow never authorizes it.
