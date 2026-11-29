@@ -1,5 +1,6 @@
 import { catalogWord } from "../../catalog.js"
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
+import { useRead, type ReadState } from "../../reads/hooks.js"
 import { RefusalError } from "@clawdline/core"
 import * as L from "../../legacy/bridge.js"
 import { nextWord } from "../../next-strings.js"
@@ -19,35 +20,26 @@ function modelOf(snapshot: DefaultModelsSnapshot | null, key: ModelKey): string 
   return String(snapshot[key] ?? "")
 }
 
+/** What the status line says as a read starts (nothing) and when it fails; otherwise what it said. */
+function readSaid(read: ReadState<DefaultModelsSnapshot>, before: string): string {
+  if (read.reading) return ""
+  return read.status === "failed" ? L.failureSentence(read.error, { fallback: nextWord("defaultModelsFailed") }) : before
+}
+
 /** Machine-wide defaults for sessions Clawdline opens, on every console. */
 export function DefaultModelsBlock({ shown }: { shown: boolean }) {
-  const [snapshot, setSnapshot] = useState<DefaultModelsSnapshot | null>(null)
-  const [busy, setBusy] = useState<ModelKey | "read" | null>(null)
+  // Read on every arrival; the last answer stays drawn while it is read again.
+  const defaults = useRead<DefaultModelsSnapshot>(shown ? "default-models" : null, () => readDefaultModels(), { keep: true })
+  const snapshot = defaults.data ?? null
+  const [writing, setBusy] = useState<ModelKey | null>(null)
+  const busy: ModelKey | "read" | null = writing ?? (defaults.reading ? "read" : null)
   const [said, setSaid] = useState("")
   const models = useMachineModelCatalog()
-
-  const accept = useCallback((answer: DefaultModelsSnapshot) => {
-    setSnapshot(answer)
-  }, [])
-
-  const read = useCallback(() => {
-    setBusy("read")
-    setSaid("")
-    void readDefaultModels().then(
-      (answer) => {
-        accept(answer)
-        setBusy(null)
-      },
-      (error: unknown) => {
-        setBusy(null)
-        setSaid(L.failureSentence(error, { fallback: nextWord("defaultModelsFailed") }))
-      },
-    )
-  }, [accept])
+  const accept = defaults.replace
 
   useEffect(() => {
-    if (shown) read()
-  }, [shown, read])
+    setSaid((before) => readSaid(defaults, before))
+  }, [defaults.reading, defaults.status, defaults.error])
 
   const commit = (key: ModelKey, value: string) => {
     const next = value.trim()
@@ -98,7 +90,7 @@ export function DefaultModelsBlock({ shown }: { shown: boolean }) {
       {picker("claude", "claude_default_model", nextWord("defaultClaudeModel"))}
       {picker("antigravity", "antigravity_default_model", catalogWord("next", "defaultAntigravityModel"))}
       {snapshot ? null : (
-        <button className="chip" type="button" disabled={busy === "read"} onClick={read}>
+        <button className="chip" type="button" disabled={busy === "read"} onClick={defaults.refresh}>
           {nextWord("defaultModelsRetry")}
         </button>
       )}
