@@ -25,3 +25,6 @@ web/*/dist/
 
 # Per-worktree incremental type-check output, reclaimed with the checkout.
 web/.clawdline-check.tsbuildinfo
+# Derived on demand by web/console/tools/semantic-risk-keys.mjs and group-semantic-keys.mjs
+web/console/semantic-risk-keys.json
+web/console/semantic-screen-groups.json
