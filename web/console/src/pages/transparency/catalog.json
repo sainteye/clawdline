@@ -3603,7 +3603,7 @@
         },
         {
           "path": "web/console/src/realtime/copilot-feedback.ts",
-          "line": 86
+          "line": 43
         },
         {
           "path": "web/console/src/voice-work/continuation.ts",
