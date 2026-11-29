@@ -81,13 +81,14 @@ function useCharterDocument(api: CharterApi, project: CharterProject, opened: nu
   useEffect(() => { if (opened !== first.current) void reload() }, [opened])
   useEffect(() => {
     if (!awaiting) return
-    if (proposals.some(item => !awaiting.known.includes(item.id))) { setAwaiting(null); return }
-    const timer = window.setInterval(() => {
-      if (Date.now() < awaiting.until) { void reload(); return }
-      setAwaiting(null); setNotice({ text: charterWord("waitingSlow"), tone: "ok" })
-    }, awaitingMs)
-    return () => window.clearInterval(timer)
-  }, [awaiting, proposals, reload])
+    if (proposals.some(item => !awaiting.known.includes(item.id))) setAwaiting(null)
+  }, [awaiting, proposals])
+  // Waiting for a proposal: reread on a short pace until it shows or time runs out.
+  useEvery(awaitingMs, () => {
+    if (!awaiting) return
+    if (Date.now() < awaiting.until) { void reload(); return }
+    setAwaiting(null); setNotice({ text: charterWord("waitingSlow"), tone: "ok" })
+  }, !!awaiting)
   const expectProposal = () => setAwaiting({ known: proposals.map(item => item.id), until: Date.now() + awaitingForMs })
   /** Runs one write; afterwards the page rereads, and a stale one says what moved. */
   const write = async (action: (signal: AbortSignal) => Promise<unknown>, done: (next: CharterDocument | null) => string, onConflict?: (current: CharterDocument | null, field: string) => string) => {

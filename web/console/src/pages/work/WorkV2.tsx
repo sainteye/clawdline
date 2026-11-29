@@ -89,7 +89,7 @@ import {
   type WorkV2Status,
   type SessionWorkV2,
 } from "./api.js"
-import { useNow } from "../../reads/hooks.js"
+import { useEvery, useNow } from "../../reads/hooks.js"
 import {
   assignmentChoiceRows,
   assignmentChoices,
@@ -278,9 +278,8 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   useEffect(() => {
     if (!shown && !creating && !createdItem && !openedItem) return
     void load()
-    const timer = setInterval(() => { if (document.visibilityState === "visible") void load() }, 30_000)
-    return () => clearInterval(timer)
   }, [shown, creating, createdItem?.id, openedItem?.id, load])
+  useEvery(30_000, () => void load(), shown || creating || !!createdItem || !!openedItem)
   useEffect(() => onOpenNewWorkItem((draft) => {
     setFailure("")
     setCreatedItem(null)

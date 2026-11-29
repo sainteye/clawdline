@@ -1,6 +1,7 @@
 import { subscribe } from "../bus/bus.ts"
 import { OPEN_BOT } from "../bus/channels.ts"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react"
+import { useEvery } from "../reads/hooks.js"
 import type * as W from "@clawdline/contract"
 import type { ConnectionLightState } from "../connection-state.js"
 import { onStatusRefresh } from "../status-refresh.js"
@@ -55,6 +56,7 @@ function useBadgeMetadata(opened:boolean,openedRef:{current:boolean},sources:rea
 function useBadgeRoster(sources:readonly HostSource[],opened:boolean,
   setMetadata:Dispatch<SetStateAction<BadgeMetadata>>,owns:(machineID:string)=>boolean,
   observeSource:(source:HostSource,items:readonly W.ProjectAssistantBotSummary[])=>void) {
+  const badgeRefresh=useRef(()=>{})
   useEffect(() => {
     const requests=new Map<HostSource,{control:AbortController;statusPending:boolean}>()
     const refreshSource=async(source:HostSource)=>{
@@ -106,14 +108,16 @@ function useBadgeRoster(sources:readonly HostSource[],opened:boolean,
       for(const source of sources)if(opened||!source.canRoster?.()||!source.subscribeRoster)void refreshSource(source)
     }
     refresh()
+    badgeRefresh.current=refresh
     const unsubscribe=onStatusRefresh(refresh)
-    const timer=!opened&&sources.some(source=>!source.canRoster?.()||!source.subscribeRoster)
-      ?window.setInterval(()=>{if(document.visibilityState==="visible")refresh()},BADGE_REFRESH_MS):undefined
     return ()=>{
-      unsubscribe();window.clearInterval(timer)
+      badgeRefresh.current=()=>{}
+      unsubscribe()
       for(const request of requests.values())request.control.abort()
     }
   },[sources,opened,observeSource,owns])
+  // Closed, a source without a live roster is read again on a pace.
+  useEvery(BADGE_REFRESH_MS,()=>badgeRefresh.current(),!opened&&sources.some(source=>!source.canRoster?.()||!source.subscribeRoster))
   useEffect(()=>{
     if(opened)return
     const control=new AbortController()

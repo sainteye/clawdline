@@ -1,6 +1,7 @@
 import "./workflow-settings.css"
 import "./window/window.css"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useEvery } from "../../reads/hooks.js"
 import { catalogWord } from "../../catalog.js"
 import { failureSentence } from "../../refusals/refusal-text.js"
 import { nativePairing, nativePairingAvailable, type NativePairingReply } from "../../cloud/native-pairing.js"
@@ -25,19 +26,22 @@ export function BrowserPairingBlock({ shown, onPair }: { shown: boolean; onPair?
       error => { if (live) setSaid(failureSentence(error, word("failed"))) })
     return () => { live = false }
   }, [shown, available])
+  const pairingPace = useRef(() => {})
+  const pairingWaits = shown && !!pairing && (pairing.phase === "waiting" || pairing.phase === "sealing")
   useEffect(() => {
-    if (!shown || !pairing || (pairing.phase !== "waiting" && pairing.phase !== "sealing")) return
+    if (!pairingWaits) return
     let live = true
     let pending = false
-    const timer = setInterval(() => {
+    pairingPace.current = () => {
       if (pending) return
       pending = true
       void nativePairing({ kind: "invitation-status" }).then(value => {
         if (live && value.pairing) setPairing(value.pairing)
       }, error => { if (live) setSaid(failureSentence(error, word("failed"))) }).finally(() => { pending = false })
-    }, 2000)
-    return () => { live = false; clearInterval(timer) }
-  }, [shown, pairing?.phase])
+    }
+    return () => { live = false; pairingPace.current = () => {} }
+  }, [pairingWaits, pairing?.phase])
+  useEvery(2000, () => pairingPace.current(), pairingWaits)
   const run = async (work: () => Promise<void>) => {
     if (busy) return
     setBusy(true)

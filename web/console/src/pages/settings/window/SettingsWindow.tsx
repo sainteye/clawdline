@@ -2,6 +2,7 @@ import { subscribe } from "../../../bus/bus.ts"
 import { CONFIG_RELOADED } from "../../../bus/channels.ts"
 import type { SettingsPane } from "../navigation.js"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useEvery } from "../../../reads/hooks.js"
 import type { SettingsSnapshot, VoiceLanguage, VoiceSetup } from "@clawdline/contract"
 import {
   readBrowserSettings,
@@ -173,6 +174,8 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
     }
   }, [tab, snapshot, voiceTab])
 
+  const cloudPace = useRef(() => {})
+  const loginPace = useRef(() => {})
   // The Cloud line, while the Remote ("遠端") tab is open. A line that is
   // reconnecting changes on its own, so this card is the one thing in this
   // window that is not simply a reading of the file — and it stops polling the
@@ -187,17 +190,18 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
       })
     }
     pass()
-    // Two rhythms. A line that is merely up changes slowly and five seconds is
+    cloudPace.current = pass
+    return () => {
+      live = false
+      cloudPace.current = () => {}
+    }
+  }, [tab, cloud?.pairing?.phase, embedded, remoteTab])
+  // Two rhythms. A line that is merely up changes slowly and five seconds is
     // plenty; a pairing that is waiting is a person standing at two screens,
     // and five seconds of "waiting…" after they finished is the whole of what
     // this card feels like.
-    const waiting = cloud?.pairing?.phase === "waiting" || cloud?.pairing?.phase === "sealing"
-    const timer = setInterval(pass, waiting ? 1_500 : 5_000)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [tab, cloud?.pairing?.phase, embedded, remoteTab])
+  const cloudWaiting = cloud?.pairing?.phase === "waiting" || cloud?.pairing?.phase === "sealing"
+  useEvery(cloudWaiting ? 1_500 : 5_000, () => cloudPace.current(), tab === remoteTab && !embedded)
 
   // The account sign-in, on the same Remote tab. Its index moves with the
   // input bar and voice tabs (remoteTab); a fixed 3 was the Remote tab only in
@@ -212,9 +216,10 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
       )
     }
     pass()
-    const timer = cloudLogin?.phase === "waiting" ? setInterval(pass, 2_000) : null
-    return () => { live = false; if (timer) clearInterval(timer) }
+    loginPace.current = pass
+    return () => { live = false; loginPace.current = () => {} }
   }, [tab, cloudLogin?.phase, remoteTab, embedded])
+  useEvery(2_000, () => loginPace.current(), tab === remoteTab && !embedded && cloudLogin?.phase === "waiting")
 
   /**
    * Write, then tell the shell. The Swift app's `apply()`: save the file and
