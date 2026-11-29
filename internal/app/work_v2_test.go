@@ -259,16 +259,28 @@ func TestWorkV2KeepsHumanAndAgentAuthoritiesSeparate(t *testing.T) {
 	}
 	title := "Agent refined title"
 	if _, err := w.Edit(context.Background(), v.Item.ID, EditWorkV2{ExpectedVersion: assigned.Item.Version,
-		Title: &title, Actor: "session-b", OwnerSession: "session-b"}, nil); err == nil {
-		t.Fatal("another Session edited the item")
+		Title: &title, Actor: "", OwnerSession: ""}, nil); workErrorCode(t, err) != "session_required" {
+		t.Fatalf("an agent edit that names no Session: %v", err)
 	}
+	// Any Session may edit an open item; the owner stays the assignment.
 	edited, err := w.Edit(context.Background(), v.Item.ID, EditWorkV2{ExpectedVersion: assigned.Item.Version,
-		Title: &title, Actor: "session-a", OwnerSession: "session-a"}, nil)
-	if err != nil || edited.Item.Title != title {
-		t.Fatalf("owner edit: %+v %v", edited, err)
+		Title: &title, Actor: "session-b", OwnerSession: "session-b"}, nil)
+	if err != nil || edited.Item.Title != title || edited.Item.OwnerSession != "session-a" {
+		t.Fatalf("another Session's edit: %+v %v", edited, err)
 	}
-	if _, err := w.Cancel(context.Background(), v.Item.ID, edited.Item.Version, "local", "no longer wanted", nil); err != nil {
+	cancelled, err := w.Cancel(context.Background(), v.Item.ID, edited.Item.Version, "local", "no longer wanted", nil)
+	if err != nil {
 		t.Fatal(err)
+	}
+	again := "After closing"
+	if _, err := w.Edit(context.Background(), v.Item.ID, EditWorkV2{ExpectedVersion: cancelled.Item.Version,
+		Title: &again, Actor: "session-a", OwnerSession: "session-a"}, nil); workErrorCode(t, err) != "item_terminal" {
+		t.Fatalf("an agent edited a closed item: %v", err)
+	}
+	// A person's edit is not an agent write and keeps its own rules.
+	if _, err := w.Edit(context.Background(), v.Item.ID, EditWorkV2{ExpectedVersion: cancelled.Item.Version,
+		Title: &again, Actor: "local", Person: true}, nil); err != nil {
+		t.Fatalf("the person's edit of a closed item: %v", err)
 	}
 }
 
@@ -422,12 +434,19 @@ func TestPlanningNeverBecomesExecutableAndProposalNeedsOwnedEvidence(t *testing.
 		strings.Contains(accepted.Item.Description, "Acceptance:") {
 		t.Fatalf("accepted proposal = %+v %v", accepted.Item, err)
 	}
-	_, err = w.Propose(context.Background(), work.ProposalV2{ProjectID: "p", ProjectPath: "/p", Kind: work.KindIssue,
-		Title: "Foreign", Description: "Not this owner's evidence", Reason: "No authority",
+	// Another Session may propose from what it saw on this Session's item.
+	foreign, err := w.Propose(context.Background(), work.ProposalV2{ProjectID: "p", ProjectPath: "/p", Kind: work.KindIssue,
+		Title: "Foreign", Description: "Seen on another Session's item", Reason: "Found while reviewing",
 		SuggestedAcceptance: "The person can see the result.", SessionID: "session-b", SourceWorkID: assigned.Item.ID})
+	if err != nil || foreign.SessionID != "session-b" || foreign.SourceWorkID != assigned.Item.ID {
+		t.Fatalf("a proposal from another Session's item: %+v %v", foreign, err)
+	}
+	_, err = w.Propose(context.Background(), work.ProposalV2{ProjectID: "p", ProjectPath: "/p", Kind: work.KindIssue,
+		Title: "Unfounded", Description: "Names nothing real", Reason: "No source",
+		SuggestedAcceptance: "The person can see the result.", SessionID: "session-b", SourceWorkID: newWorkID()})
 	var refusal *WorkError
 	if !errors.As(err, &refusal) || refusal.Code != "proposal_source_invalid" {
-		t.Fatalf("foreign proposal: %v", err)
+		t.Fatalf("a proposal whose source does not exist: %v", err)
 	}
 	_, err = w.Propose(context.Background(), work.ProposalV2{ProjectID: "p", ProjectPath: "/p", Kind: work.KindIssue,
 		Title: "Vague finish", Description: "Change the thing", Reason: "It matters",
@@ -475,13 +494,9 @@ func TestCompletionReportIsAnOwnedDocumentAndSurvivesCompletionProjections(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.AddDocument(context.Background(), v.Item.ID, AddDocumentV2{ExpectedVersion: owned.Item.Version,
-		SessionID: "session-b", Role: "completion_report", Title: "Completion report",
-		Body: "The root cause was an unstable freshness field."}, nil); err == nil {
-		t.Fatal("another Session added a completion report")
-	}
+	// The report may come from a Session that does not own the item.
 	reported, err := w.AddDocument(context.Background(), v.Item.ID, AddDocumentV2{ExpectedVersion: owned.Item.Version,
-		SessionID: "session-a", Role: "completion_report", Title: "Completion report",
+		SessionID: "session-b", Role: "completion_report", Title: "Completion report",
 		Body: "The root cause was an unstable freshness field."}, nil)
 	if err != nil || len(reported.Documents) != 1 || reported.Documents[0].Role != "completion_report" {
 		t.Fatalf("report: %+v %v", reported, err)
@@ -501,6 +516,12 @@ func TestCompletionReportIsAnOwnedDocumentAndSurvivesCompletionProjections(t *te
 	advance(work.PhaseMerging, "tests passed", nil, "")
 	advance(work.PhaseDeploying, "", &VerifiedLandingV2{Commit: "a", Target: "main", TargetCommit: "b", Remote: "origin", RemoteCommit: "c"}, "")
 	advance(work.PhaseDone, "", nil, "production deployment receipt")
+	// Done is closed: a report sent afterwards answers item_terminal.
+	_, err = w.AddDocument(context.Background(), v.Item.ID, AddDocumentV2{ExpectedVersion: AnyVersion,
+		SessionID: "session-a", Role: "spec", Title: "Late", Body: "too late"}, nil)
+	if workErrorCode(t, err) != "item_terminal" {
+		t.Fatalf("a document on a done item: %v", err)
+	}
 
 	listed, _, err := w.List(context.Background(), "", "", "all", "")
 	if err != nil || len(listed) != 1 || len(listed[0].Documents) != 1 {

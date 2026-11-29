@@ -85,6 +85,13 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A current message to the other Session that does not name the item.
+	s.runs().Now = func() time.Time { return issueAt }
+	otherImplicit, err := s.runs().Issue(context.Background(), otherSession, "local",
+		"Please revise the acceptance of this Issue to require a published note")
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.runs().Now = func() time.Time { return time.Now().Add(-25 * time.Hour) }
 	expired := issueTestRun(t, s, p, "Revise acceptance of this Issue")
 	s.runs().Now = func() time.Time { return time.Now() }
@@ -94,7 +101,9 @@ func TestAgentAcceptanceRevisionRequiresCurrentPersonsInstructionAndReplays(t *t
 		{"expired run", revisionBody(item.Version, owner, expired, "new"), "run_expired"},
 		{"unrelated message", revisionBody(item.Version, owner, invalid, "new"), "run_not_acceptance_instruction"},
 		{"other item", revisionBody(item.Version, owner, foreign, "new"), "run_not_acceptance_instruction"},
-		{"wrong owner", revisionBody(item.Version, otherSession.ConversationID, valid, "new"), "not_item_owner"},
+		// Another Session may revise, but only on the person's message to it.
+		{"owner's run from another Session", revisionBody(item.Version, otherSession.ConversationID, valid, "new"), "run_other_session"},
+		{"another Session's implicit run", revisionBody(item.Version, otherSession.ConversationID, otherImplicit.ID, "new"), "run_not_acceptance_instruction"},
 		{"stale version", revisionBody(item.Version-1, owner, valid, "new"), "version_conflict"},
 	}
 	for n, tc := range cases {

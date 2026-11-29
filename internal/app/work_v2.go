@@ -101,18 +101,63 @@ type WorkV2View struct {
 type WorkV2Filer func(WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool)
 type TodoV2Filer func(work.DirectTodoV2) (store.ReceiptKey, store.ReceiptAnswer, bool)
 
-// notItemOwner is the not_item_owner refusal: what was refused, why, and the
-// one command that shows who does own the item.
-func notItemOwner(action, id string) error {
-	return work.RefuseV2Raw("not_item_owner", NotItemOwnerMessage(action, id))
+// agentItemWrite is the state rule every agent write to an item passes: the
+// write names the Session it comes from, which the item's history records as
+// the actor, and the item is still open. Any Session may write any open item;
+// who owns it is the assignment, not a write gate (2026-11-29). A closed item
+// is the record a person closed, so changing it starts with a person
+// reopening it.
+func agentItemWrite(prev work.ItemV2, session, action string) error {
+	if strings.TrimSpace(session) == "" {
+		return work.RefuseV2Raw("session_required", "Name the Session that wants to "+action+" this item, so its "+
+			"history records who did it; `clawdline item` sends this terminal's conversation itself.")
+	}
+	if prev.Phase.Terminal() {
+		return work.RefuseV2Raw("item_terminal", "This item is closed, so nothing was changed; a person reopens it "+
+			"before a Session may "+action+" it. See its phase with `clawdline item show "+prev.ID+"`.")
+	}
+	return nil
 }
 
-// NotItemOwnerMessage is the not_item_owner text every route answers, so the
-// transport's own owner checks say the same thing.
-func NotItemOwnerMessage(action, id string) string {
-	return "Only the item's owning Session may " + action + " this item, and this request came from another " +
-		"Session, or the item is closed. See its owner and phase with `clawdline item show " + id + "`; if this " +
-		"Session is the owner, resend from its own terminal or with --conversation set to its conversation id."
+// revisionRunGate checks the person's message that authorizes an Agent's
+// acceptance revision: sent to the relaying Session, newer than the current
+// contract, and naming this item's acceptance.
+func revisionRunGate(tx *store.WorkV2Tx, prev work.ItemV2, c EditWorkV2) error {
+	if c.Person || strings.TrimSpace(prev.AcceptanceCriteria) == "" {
+		return work.RefuseV2("acceptance_revision_not_applicable", "This route revises an existing acceptance contract.")
+	}
+	// The person's message is the authority, so it must have been
+	// sent to the Session relaying it; that Session need not own
+	// the item (2026-11-29).
+	if err := work.RelayTo(*c.RevisionRun, c.OwnerSession, time.Time{}); err != nil {
+		return relayRefusal(err)
+	}
+	acceptanceAt, err := tx.AcceptanceChangedAt(prev)
+	if err != nil {
+		return workV2Error(http.StatusServiceUnavailable, "acceptance_history_unavailable", "The current acceptance version's source could not be checked; nothing changed.")
+	}
+	if !c.RevisionRun.At.After(acceptanceAt) {
+		return work.RefuseV2("run_before_acceptance", "That message predates the current acceptance state; ask the person for a new instruction.")
+	}
+	owned, err := tx.ActiveOwnedItemCount(prev.OwnerSession)
+	if err != nil {
+		return err
+	}
+	// "this Issue" names the item only for its owner, and only while
+	// the owner holds one; any other Session's message names it.
+	implicit := owned == 1 && c.OwnerSession == prev.OwnerSession
+	if !work.AcceptanceRevisionInstruction(c.RevisionRun.Excerpt, prev.ID, prev.Title, implicit) {
+		return work.RefuseV2("run_not_acceptance_instruction", "That message does not explicitly identify this item's acceptance revision.")
+	}
+	return nil
+}
+
+// agentEdit is agentItemWrite for Edit, which a person's editor also uses.
+func agentEdit(prev work.ItemV2, c EditWorkV2) error {
+	if c.Person {
+		return nil
+	}
+	return agentItemWrite(prev, c.OwnerSession, "edit")
 }
 
 // evidenceUnknown is the evidence_unknown refusal: a bound task whose record
@@ -725,8 +770,9 @@ type EditWorkV2 struct {
 	Actor          string
 	OwnerSession   string
 	Person         bool
-	// RevisionRun is a daemon-issued message from the person to the owning
-	// Root. Only the dedicated acceptance revision route sets it.
+	// RevisionRun is a daemon-issued message from the person to the Session
+	// relaying it (OwnerSession here). Only the dedicated acceptance revision
+	// route sets it.
 	RevisionRun *work.Run
 	// Base is what the person's editor started from. With it, the item
 	// version no longer decides: an agent's step, document, phase or gate
@@ -844,8 +890,8 @@ func (w *WorkSystemV2) Edit(ctx context.Context, id string, c EditWorkV2, file W
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
 			return store.ErrConflict
 		}
-		if !c.Person && (prev.OwnerSession == "" || prev.OwnerSession != c.OwnerSession || prev.Phase.Terminal()) {
-			return notItemOwner("edit", id)
+		if err := agentEdit(prev, c); err != nil {
+			return err
 		}
 		next := prev
 		if c.Title != nil {
@@ -866,25 +912,8 @@ func (w *WorkSystemV2) Edit(ctx context.Context, id string, c EditWorkV2, file W
 				return work.RefuseV2("acceptance_locked", "Acceptance criteria are locked once work enters merging.")
 			}
 			if c.RevisionRun != nil {
-				if c.Person || strings.TrimSpace(prev.AcceptanceCriteria) == "" {
-					return work.RefuseV2("acceptance_revision_not_applicable", "This route revises an existing acceptance contract.")
-				}
-				if err := work.RelayTo(*c.RevisionRun, prev.OwnerSession, time.Time{}); err != nil {
-					return relayRefusal(err)
-				}
-				acceptanceAt, err := tx.AcceptanceChangedAt(prev)
-				if err != nil {
-					return workV2Error(http.StatusServiceUnavailable, "acceptance_history_unavailable", "The current acceptance version's source could not be checked; nothing changed.")
-				}
-				if !c.RevisionRun.At.After(acceptanceAt) {
-					return work.RefuseV2("run_before_acceptance", "That message predates the current acceptance state; ask the person for a new instruction.")
-				}
-				owned, err := tx.ActiveOwnedItemCount(prev.OwnerSession)
-				if err != nil {
+				if err := revisionRunGate(tx, prev, c); err != nil {
 					return err
-				}
-				if !work.AcceptanceRevisionInstruction(c.RevisionRun.Excerpt, prev.ID, prev.Title, owned == 1) {
-					return work.RefuseV2("run_not_acceptance_instruction", "That message does not explicitly identify this item's acceptance revision.")
 				}
 			}
 			if c.RevisionRun != nil && strings.TrimSpace(*c.AcceptanceCriteria) == "" {
@@ -1675,8 +1704,8 @@ func (w *WorkSystemV2) Advance(ctx context.Context, id string, c AdvanceWorkV2, 
 // route has, and answers the item as written. Advance and Finish both use it,
 // so a step Finish takes is the step `item phase` would have taken.
 func (w *WorkSystemV2) advanceTx(tx *store.WorkV2Tx, id string, prev work.ItemV2, c AdvanceWorkV2) (work.ItemV2, []int64, error) {
-	if prev.OwnerSession != c.SessionID || c.SessionID == "" {
-		return work.ItemV2{}, nil, notItemOwner("advance", id)
+	if strings.TrimSpace(c.SessionID) == "" {
+		return work.ItemV2{}, nil, agentItemWrite(prev, c.SessionID, "advance")
 	}
 	rows, err := tx.Tasks(id)
 	if err != nil {
@@ -1769,12 +1798,12 @@ func (w *WorkSystemV2) advanceTx(tx *store.WorkV2Tx, id string, prev work.ItemV2
 		}
 		candidate := c.Candidate
 		if candidate == nil || c.RoundID == "" || c.AttemptID == "" || active.ID == "" ||
-			candidate.AssignmentID != active.ID || candidate.OwnerSessionID != prev.OwnerSession ||
+			candidate.AssignmentID != active.ID || candidate.OwnerSessionID != c.SessionID ||
 			candidate.Cycle != prev.Cycle || candidate.CriteriaVersion != prev.AcceptanceVersion ||
 			candidate.CriteriaDigest != prev.AcceptanceDigest || candidate.Commit == "" || candidate.Tree == "" {
 			return work.ItemV2{}, nil, work.RefuseV2Raw("verification_candidate_required",
-				"Entering verification needs the active owner's exact candidate receipt for this cycle and acceptance digest; "+
-					"none matches. From the owning Session's worktree, with the candidate committed, run "+
+				"Entering verification needs this Session's exact candidate receipt for the active assignment, cycle and "+
+					"acceptance digest; none matches. From this Session's worktree, with the candidate committed, run "+
 					"`clawdline item phase "+id+" verifying`: it registers the worktree, branch and HEAD commit itself.")
 		}
 		persona, err := tx.WorkGateCheckerPersona(prev)
@@ -2312,8 +2341,8 @@ func (w *WorkSystemV2) AddStep(ctx context.Context, id string, c AddStepV2, file
 		if !VersionHolds(c.ExpectedVersion, prev.Version) {
 			return store.ErrConflict
 		}
-		if prev.OwnerSession == "" || prev.OwnerSession != c.SessionID || prev.Phase.Terminal() {
-			return notItemOwner("add steps to", id)
+		if err := agentItemWrite(prev, c.SessionID, "add steps to"); err != nil {
+			return err
 		}
 		c.Title = strings.TrimSpace(c.Title)
 		if c.Title == "" {
@@ -2372,8 +2401,8 @@ func (w *WorkSystemV2) ChangeStep(ctx context.Context, id, stepID, session strin
 		if !VersionHolds(expected, prev.Version) {
 			return store.ErrConflict
 		}
-		if prev.OwnerSession == "" || prev.OwnerSession != session || prev.Phase.Terminal() {
-			return notItemOwner("change steps of", id)
+		if err := agentItemWrite(prev, session, "change steps of"); err != nil {
+			return err
 		}
 		step, err := tx.Step(stepID)
 		if err != nil || step.WorkID != id {

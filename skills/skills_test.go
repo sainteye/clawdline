@@ -582,7 +582,7 @@ func TestEpicGuidesKeepThePostMergeChildLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, want := range []string{"clawdline item steps <child id>", "merging", "origin/main",
-			"landing receipt", "deploying", "done", "not_item_owner", "ACK",
+			"landing receipt", "deploying", "done", "ACK",
 			"landed-identical", "epic_children_open"} {
 			if !bytes.Contains(epic, []byte(want)) {
 				t.Errorf("%s Epic guide omits post-merge obligation %q", language, want)
@@ -594,7 +594,7 @@ func TestEpicGuidesKeepThePostMergeChildLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"origin/main", "not_item_owner", "ACK", "landed-identical"} {
+		for _, want := range []string{"origin/main", "ACK", "landed-identical"} {
 			if !bytes.Contains(body, []byte(want)) {
 				t.Errorf("%s omits post-merge obligation %q", path, want)
 			}

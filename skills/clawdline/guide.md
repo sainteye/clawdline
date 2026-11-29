@@ -708,8 +708,8 @@ what is still owed. A child dispatched with `--claims ""` that wrote nothing is 
 (`clawdline guide landing`).
 
 **6. Completion report**, when finding the cause took substantial investigation (a direct,
-observed fix needs none). Add it before `done`: once the item is done it is unassigned, and the
-report answers `409 not_item_owner`.
+observed fix needs none). Add it before `done`: a done item is closed, and the report answers
+`409 item_terminal` until a person reopens it.
 
 ```sh
 clawdline item doc <item id> --role completion_report --title "Completion report" --body-file report.md
@@ -1861,7 +1861,7 @@ clawdline item propose --kind issue --title "…" --reason "…" --acceptance-fi
   --source-todo <your to-do id> [--project <id|directory>] < description.md
 ```
 
-`--source-item <item id>` replaces `--source-todo` for a Board item you own. Without `--project`,
+`--source-item <item id>` replaces `--source-todo` for a Board item. Without `--project`,
 the command's own directory is the Project. The route underneath:
 
 ```
@@ -1873,8 +1873,8 @@ POST /v1/work/v2/agent/proposals     (Idempotency-Key required)
 ```
 
 - `project_id` is an `id` from `GET /v1/work/v2/agent/projects`, or the Project's directory.
-- One source is required, and it must be yours: a Board item this Session owns, or one of this
-  Session's own to-dos (`proposal_source_required`, `proposal_source_invalid`). A proposal that
+- One source is required: the Board item or to-do that revealed the work, whichever Session it
+  belongs to (`proposal_source_required`; `proposal_source_invalid` when it does not exist). A proposal that
   came from something the person asked for cites the to-do it came from — so the path is: the
   person asks, you `clawdline todo add` it (below), and you propose from that to-do's id.
 - Write the proposal in plain language a person can understand directly: `title` names the outcome
@@ -2036,7 +2036,7 @@ verification; verification only skips planning but still checks the exact candid
 the ordinary lifecycle. The person need not fill acceptance on the Board. If a gated item arrives
 without it, write observable criteria with `clawdline item acceptance <item id> --body-file <file>`
 after assignment and before the gated transition. The owning Session may fill an empty contract
-once. When the person explicitly tells this owning Root through Clawdline to revise this item's
+once. When the person explicitly tells this Session through Clawdline to revise this item's
 acceptance, write the complete replacement Markdown to a file and run
 `clawdline item acceptance-revise <id> --run <message run> --expected-version <item version> --body-file <file>`.
 The item version is the `item version N` line `clawdline item show <id>` prints (`item steps`
@@ -2077,8 +2077,9 @@ the person first downloads `GET /v1/work/v2/items/<id>/gate-export`, verifies th
 then confirms `POST /v1/work/v2/items/<id>/gate-purge` with that digest and item version. Purge
 removes only eligible closed detail; aggregates, newest facts and audit remain.
 
-**Advancing the phase.** The owning Session moves its item through the execution phases itself;
-nobody else does, and a turn receipt or a cleared condition does not. The phase is not a field of
+**Advancing the phase.** The owning Session moves its item through the execution phases itself.
+Another Session may move it too, through the same gates; the owner stays assigned and the item's
+history names who moved it. A turn receipt or a cleared condition does not move it. The phase is not a field of
 `…/edit` (`phase_not_editable`). Run each transition when the work it names has actually happened:
 
 ```
@@ -2128,7 +2129,7 @@ POST /v1/work/v2/agent/items/<id>/phase     (Idempotency-Key required)
 - `done` releases your assignment and moves the item to the Session's recently done row. Add a
   completion report (below) before it when one is owed.
 - Refusals: `invalid_transition` (not a next phase, or its evidence is missing), `steps_incomplete`,
-  `not_item_owner`, `item_unassigned`, `item_terminal` (a person reopens it), `evidence_unknown`,
+  `session_required` (the request named no Session), `item_unassigned`, `item_terminal` (a person reopens it), `evidence_unknown`,
   `direct_landing_not_applicable`, `invalid_landing_evidence`, `landing_project_not_found`,
   `landing_commit_unresolved`,
   `landing_target_unresolved`, `landing_not_on_target`, `landing_remote_unresolved`,
@@ -2183,13 +2184,13 @@ its title, actor, time and reason, leaves completion facts empty, and no longer 
 The Board and Session views label it Cancelled and count it separately from completed work.
 Use `clawdline item step-reopen <item id> <step id>` (`POST` to the same step's `/reopen`
 with `{"session_id"}`) if it becomes needed again; the step blocks `done` again.
-These routes use the same active-owner, optional-version and idempotency protections as
-completion. A completed step cannot be cancelled; restore a cancelled step before completing it.
+These routes use the same open-item, optional-version and idempotency protections as
+completion; any Session may use them on an open item, and the history names it. A completed step cannot be cancelled; restore a cancelled step before completing it.
 Neither command changes a closed item. Cancellation and restoration remain in item history.
 Do not cancel unfinished work just to close an item, or interpret missing approval as cancellation.
 Refusals: `reason_required`, `reason_too_large`, `step_completed`, `step_cancelled`,
-`step_not_found`, `not_item_owner`, `version_conflict`. Read the current item before resolving
-an ownership or state conflict; do not silently complete or cancel it.
+`step_not_found`, `session_required`, `item_terminal`, `version_conflict`. Read the current item
+before resolving a state conflict; do not silently complete or cancel it.
 
 **Breaking your own item into steps.** When an item you own has no steps and the work is
 multi-stage — several changes that are verified separately, or more than one part of the system —
@@ -2310,8 +2311,8 @@ as it is, so a retry is safe. The old text is not kept; use a different title to
   `clawdline item doc` command that revises an existing document instead.
 - `clawdline item doc-delete <item id> <doc id>` deletes a document the item no longer needs and
   frees its place (`POST /v1/work/v2/agent/items/<id>/documents/<doc id>/delete`, body
-  `{"expected_version", "session_id"}`, event `document.deleted`). Only the owning Session can,
-  and only while the item is open. The `completion_report`, every `plan_review`, every review
+  `{"expected_version", "session_id"}`, event `document.deleted`). Any Session can, while the item
+  is open. The `completion_report`, every `plan_review`, every review
   boundary and the latest `plan` are kept (`document_kept`), because the planning gate reads them;
   an older plan is superseded and can go. `clawdline item show` lists each document's id.
 
@@ -2438,9 +2439,9 @@ clawdline item assign <child id> (--terminal <terminal id> | --new [--assistant 
   does not close the child, and `merging` is not a resting state. The child's owning Session must
   complete any remaining steps, record a landing receipt for the exact commit already reachable
   from the local target and `origin/main`, then advance `deploying` → `done` with deployment evidence
-  or a no-deployment reason matching its deployment policy. If you own the child, do those actions
-  yourself. If another Session owns it, follow up with that owner or use the authorized child
-  reassignment path; do not impersonate its owner (`not_item_owner`). ACK the broker completion
+  or a no-deployment reason matching its deployment policy. You may do those actions yourself
+  whether or not you own the child: the same gates apply, its owner stays assigned, and the child's
+  history names you. ACK the broker completion
   notice where one exists, then classify worktree residue and remove only proven landed-identical
   or task-temporary material. Keep unlanded, mixed, or unknown bytes for the next owner. Do not
   declare the parent Epic done until every child is `done` or `cancelled`: `epic_children_open`

@@ -69,7 +69,12 @@ and projects an assigned item into its owner's Session to-do panel.
 4. **One item has at most one owning Session at a time.** One Session may own several items.
 5. **The owning Agent advances execution.** It may edit the title and description, maintain
    documents and item-local steps, and request lifecycle transitions. It may not change Project,
-   kind or owner. It cannot cancel on its own initiative.
+   kind or owner. It cannot cancel on its own initiative. *(Amended 2026-11-29 by the person:)*
+   any other agent Session on this machine may do the same writes on an open item it does not own;
+   ownership is who is assigned, not a write gate. The item's history records the acting Session.
+   The safety gates stay: acceptance rules, verification authorization and decisions, landing
+   evidence, person-only routes. A closed (`done` or `cancelled`) item answers `item_terminal`
+   until a person reopens it, and an agent write that names no Session answers `session_required`.
 6. **The broker validates; it does not infer authorship.** Dispatches, landings, clocks, and task
    results never create, assign, defer, close, or delete a work item by themselves.
 7. **A Session responsibility is one row per work item, not one row per dispatch.** Child tasks are
@@ -293,8 +298,8 @@ Session assignment normally moves from `created` to `assigned` in one transactio
 | `created` | person, by creation | valid Project, executable kind, title and description |
 | `assigning` | person | durable new-Session assignment intent recorded before terminal I/O |
 | `assigned` | assignment service | exactly one resolved owner; opening/briefing outcome recorded |
-| `implementing` | owning Agent | owner identity matches; captured planning gate, when on, has plan and independent review |
-| `verifying` | owning Agent | when captured verification is on, a clean committed same-Project candidate is frozen and a checker round is queued |
+| `implementing` | any agent Session (§2 invariant 5) | the item has an active owner; captured planning gate, when on, has plan and independent review |
+| `verifying` | any agent Session | when captured verification is on, a clean committed same-Project candidate is frozen and a checker round is queued; the Session that registers it is the round's maker and receives its results |
 | `merging` | owning Agent | when captured verification is on, a live PASS or reasoned exact-candidate override; otherwise ordinary verification evidence |
 | `deploying` | owning Agent | broker landing, or a direct-Session receipt whose exact commit is contained by both the Project's local target and its remote-tracking target |
 | `done` | owning Agent | deployment evidence is valid, or deployment is explicitly not required; every item step is complete or cancelled |
@@ -612,9 +617,9 @@ After integrating each child, the Epic owner immediately rereads the child and i
 child's owning Session completes remaining steps and moves it beyond `merging`: it provides the
 exact landing commit already on the local target and `origin/main`, advances to `deploying`, then
 records deployment evidence or a no-deployment reason permitted by that child's policy and moves
-to `done`. An Epic owner who also owns the child can perform these writes; otherwise the owner
-follows up with or reassigns the child owner through the authorized path. `not_item_owner`
-prevents signing another Session's steps or phase. The Epic owner ACKs any broker completion
+to `done`. *(Amended 2026-11-29:)* the Epic owner may perform these writes itself on a child it
+does not own; every gate and evidence rule applies as it would to the child's owner, and the
+item's history names the Epic owner as the actor. The Epic owner ACKs any broker completion
 notice, inspects the landing receipt and worktree inventory, and prunes only proven landed-identical
 or task-temporary residue; unlanded, mixed, and unknown material stays preserved with a named next
 owner. The parent Epic remains open until all children are `done` or `cancelled`.
@@ -651,18 +656,20 @@ coordination to the new owner, whose `session_id` then passes the check.
 | Complete by hand (to `done` without evidence) | yes | no | no | no |
 | Reopen terminal work | yes | own just-completed `done` only, never a person's completion | no | no |
 | Change Project/kind/deployment policy | yes | may convert an unassigned Plan to an executable kind while claiming it on the person's message (§7.2) | no | no |
-| Edit title/description | yes | yes | no | no |
-| Edit acceptance Markdown | yes before merging | may fill empty criteria once while assigned or implementing; an Epic owner may revise a child's criteria through a reasoned escalation decision | no | no |
+| Edit title/description | yes | yes | yes, on an open item (§2 invariant 5) | no |
+| Edit acceptance Markdown | yes before merging | may fill empty criteria once while assigned or implementing; may revise existing criteria on the person's explicit message to it, relayed by its run; an Epic owner may revise a child's criteria through a reasoned escalation decision | the same fill-once and run-relayed revision rules; a message that does not name the item counts only for its owner | no |
 | Decide a verification escalation | yes when routed to the person | designated live parent Epic owner through the Agent route only | no | no |
 | Export and purge eligible verification detail | yes, in that order with matching digest and version | no | no | no |
-| Add/edit documents and steps | yes | yes | no | no |
+| Add/edit documents and steps | yes | yes | yes, on an open item | no |
 | Add/delete reference images | yes | no | no | no |
-| Advance/rewind execution phase | no | yes | no | validates only |
-| Create proposal | no | yes | yes, attributed to its root | no |
+| Advance/rewind execution phase | no | yes | yes, on an assigned open item; the owner stays | validates only |
+| Name the Session an item's assignment opened | no | yes, once | yes, the same once | no |
+| Create proposal | no | yes, from any Session's item or to-do | yes, attributed to its root | no |
 | Accept/reject/edit proposal | yes | no | no | no |
 | Create quick Session to-do | yes | yes, for itself, on the person's explicit request | no | no |
 | Send/Delete quick Session to-do | yes | no | no | no |
-| Complete quick Session to-do | yes | yes, for itself | no | no |
+| Complete quick Session to-do | yes | yes | yes, any Session's to-do; `completed_by` names it | no |
+| Take the next quick Session to-do (auto-take) | no | yes, the next row of its own queue | no | no |
 
 Person-only writes are served through device-authenticated routes requiring the send capability.
 They are not accepted merely because a request carries the orchestrator credential. Agent writes
@@ -676,9 +683,10 @@ creating another. Deployment policy remains person-editable on a nonterminal ite
 
 The current shared machine credential proves “a Session on this machine”, not which Session made
 the request. Until a per-Session capability exists, the thin CLI supplies the conversation id from
-the assistant environment and the server revalidates it against the live identity and active
-assignment. This is a cooperative ownership boundary, not a sandbox against a deliberately forged
-conversation id, and the wire must say so rather than claiming stronger isolation.
+the assistant environment and the server records it as the actor. Since 2026-11-29 it no longer
+gates which items a Session may write; it says who did it. This is a cooperative attribution
+boundary, not a sandbox against a deliberately forged conversation id, and the wire must say so
+rather than claiming stronger isolation.
 
 The owning Agent's own to-dos sit behind the same cooperative boundary. The rule that it writes
 them only when the person explicitly asked is carried by the guide, not enforced by the daemon; what

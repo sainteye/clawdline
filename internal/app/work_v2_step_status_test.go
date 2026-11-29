@@ -42,7 +42,7 @@ func TestCancelledStepsSettleWorkWithoutBecomingCompleted(t *testing.T) {
 	}{
 		{"session-a", " ", "reason_required", AnyVersion},
 		{"session-a", strings.Repeat("a", workV2CompletionReasonLimit+1), "reason_too_large", AnyVersion},
-		{"other-session", "No longer needed", "not_item_owner", AnyVersion},
+		{"", "No longer needed", "session_required", AnyVersion},
 		{"session-a", "No longer needed", "version_conflict", 1},
 	} {
 		_, err := w.ChangeStep(ctx, v.Item.ID, second.ID, tc.session, tc.version, "cancel", tc.reason, nil)

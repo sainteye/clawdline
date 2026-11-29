@@ -69,8 +69,8 @@ new-Session assignment leaves the child unassigned and the answer names `assignm
 After either child's work is merged, Session A rereads the child and its steps. The child's own
 Session completes any unfinished steps, proves the exact landing commit on the local target and
 `origin/main`, then moves `merging → deploying → done` with deployment evidence or a policy-valid
-no-deployment reason. Session A cannot sign Session B's steps or phase (`not_item_owner`); it must
-follow up or use authorized reassignment. It ACKs a broker completion notice when one exists and
+no-deployment reason. Since 2026-11-29 Session A may also sign Session B's steps or phase itself,
+through the same gates; the child's history names Session A. It ACKs a broker completion notice when one exists and
 classifies the worktree before pruning landed-identical or task-temporary residue, preserving
 unlanded, mixed, and unknown bytes. The parent Epic stays open until both children are terminal.
 
