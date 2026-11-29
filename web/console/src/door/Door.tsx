@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEvery } from "../reads/hooks.js"
 import App from "../App.js"
 import { BRAND_MARK } from "../brand-mark.js"
 import * as L from "../legacy/bridge.js"
@@ -108,15 +109,12 @@ export function DoorGate() {
     const again = () => {
       if (document.visibilityState === "visible") void check()
     }
-    document.addEventListener("visibilitychange", again)
     window.addEventListener("online", again)
-    const timer = window.setInterval(again, 30_000)
-    return () => {
-      document.removeEventListener("visibilitychange", again)
-      window.removeEventListener("online", again)
-      window.clearInterval(timer)
-    }
+    return () => window.removeEventListener("online", again)
   }, [check, drawn, take])
+  // The door alone reads health every thirty seconds while shown, and once
+  // when the page is seen again.
+  useEvery(30_000, () => { void check() }, !drawn)
 
   // The page is uncovered by App once it has its words; with the door in
   // front and no App, the door does it.

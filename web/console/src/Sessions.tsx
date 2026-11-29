@@ -6,6 +6,7 @@ import { catalogWord } from "./catalog.js"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react"
 import type { BearingsSource, RestorableSession, ScanSource, SessionRow, TaskList, TaskRow } from "@clawdline/contract"
 import { client } from "./client.js"
+import { useEvery } from "./reads/hooks.js"
 import { detailSessionName } from "./brand-mark.js"
 import * as L from "./legacy/bridge.js"
 import { Row } from "./session/List.js"
@@ -696,7 +697,6 @@ function useTasks(arrived: boolean, rows: SessionRow[], streamTasks: TaskList | 
   }, [streamTasks])
   useEffect(() => {
     if (!arrived || streamed) return
-    const LANE_MS = 10000
     const GAP_MS = 1500
     let alive = true
     let inFlight = false
@@ -745,26 +745,15 @@ function useTasks(arrived: boolean, rows: SessionRow[], streamTasks: TaskList | 
     }
     readRef.current = read
     read()
-    let lane: ReturnType<typeof setInterval> | null = document.hidden ? null : setInterval(read, LANE_MS)
-    const onVisibility = () => {
-      if (document.hidden) {
-        if (lane !== null) clearInterval(lane)
-        lane = null
-        return
-      }
-      if (lane !== null) return
-      lane = setInterval(read, LANE_MS)
-      if (Date.now() - last >= LANE_MS) read()
-    }
-    document.addEventListener("visibilitychange", onVisibility)
     return () => {
       alive = false
       readRef.current = () => {}
-      if (lane !== null) clearInterval(lane)
       if (timer !== null) clearTimeout(timer)
-      document.removeEventListener("visibilitychange", onVisibility)
     }
   }, [arrived, streamed])
+  // The lane's pace. Hidden, it does not read; seen again, it reads once,
+  // and `read` itself keeps reads at least GAP_MS apart.
+  useEvery(10_000, () => readRef.current())
   // The rows' shape: which sessions exist and what they are doing. A working
   // line that ticks every second is not a change of shape.
   const shape = rows.map((r) => `${r.id}:${r.state}:${r.work_state}`).join("|")

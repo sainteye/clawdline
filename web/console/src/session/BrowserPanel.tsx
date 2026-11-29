@@ -1,5 +1,6 @@
 import type { SessionRow } from "@clawdline/contract"
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEvery } from "../reads/hooks.js"
 import { followsRelay, mayWriteThroughCurrentTransport } from "../client.js"
 import { captureMachineFetch } from "../cloud/install.js"
 import { toast } from "../overlays/toast.js"
@@ -562,6 +563,7 @@ function BrowserAddress({ url, person, busy, onNavigate }: {
 export function useBrowserTab(row: SessionRow | null, hidden: boolean): boolean {
   const conversation = row?.sessionId ?? ""
   const [has, setHas] = useState(false)
+  const tabPace = useRef(() => {})
   useEffect(() => {
     setHas(false)
     if (!conversation || hidden) return
@@ -574,9 +576,10 @@ export function useBrowserTab(row: SessionRow | null, hidden: boolean): boolean 
       )
     }
     read()
-    const timer = window.setInterval(read, 15_000)
-    return () => { alive = false; window.clearInterval(timer) }
+    tabPace.current = read
+    return () => { alive = false; tabPace.current = () => {} }
   }, [conversation, hidden])
+  useEvery(15_000, () => tabPace.current(), !!conversation && !hidden)
   return has && !hidden
 }
 

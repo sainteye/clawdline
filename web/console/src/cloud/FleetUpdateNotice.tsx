@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useEvery } from "../reads/hooks.js"
 import type { CloudMachine } from "./copied.js"
 import type { CloudReadClient } from "./relay-reader.js"
 import { nextWord } from "../next-strings.js"
@@ -22,6 +23,9 @@ export function FleetUpdateNotice({ client, machine, onChoose }: {
 }) {
   const [read, setRead] = useState<UpdateRead | null>(null)
   const [dismissed, setDismissed] = useState(() => dismissedVersion(machine.id))
+  const check = useRef<() => void>(() => {})
+  // The pace and the read on being seen again; `refresh` skips while one is out.
+  useEvery(UPDATE_READ_EVERY_MS, () => check.current())
 
   useEffect(() => {
     setRead(null)
@@ -40,13 +44,11 @@ export function FleetUpdateNotice({ client, machine, onChoose }: {
     }
     const visible = () => { if (document.visibilityState !== "hidden") void refresh() }
     void refresh()
-    const timer = window.setInterval(() => void refresh(), UPDATE_READ_EVERY_MS)
-    document.addEventListener("visibilitychange", visible)
+    check.current = visible
     window.addEventListener("focus", visible)
     return () => {
       controller.abort()
-      window.clearInterval(timer)
-      document.removeEventListener("visibilitychange", visible)
+      check.current = () => {}
       window.removeEventListener("focus", visible)
     }
   }, [client, machine.id, machine.pairing, machine.freshness])

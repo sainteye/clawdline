@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { useEvery } from "../reads/hooks.js"
 import type { ProjectAssistantWorkLink } from "@clawdline/contract"
 import type { WorkV2Item } from "../pages/work/api"
 import { ChevronIcon } from "../ui/ChevronIcon.js"
@@ -68,6 +69,7 @@ export function WorkResultCard({ work, review, dispatch, language = "en", w, sou
     observer.observe(node.current)
     return () => observer.disconnect()
   }, [available])
+  const refreshNow = useRef(() => {})
   useEffect(() => {
     if (!visible || !available || !source) return
     let control: AbortController | undefined
@@ -85,10 +87,12 @@ export function WorkResultCard({ work, review, dispatch, language = "en", w, sou
       ).finally(() => { if (control === request) control = undefined })
     }
     refresh()
+    refreshNow.current = refresh
     const unsubscribe = onStatusRefresh(refresh)
-    const timer = work.state === "landed" ? undefined : window.setInterval(refresh, 30_000)
-    return () => { control?.abort(); unsubscribe(); window.clearInterval(timer) }
+    return () => { refreshNow.current = () => {}; control?.abort(); unsubscribe() }
   }, [source, available, visible, boardID, work.id, work.state, work.target_project_id])
+  // A landed result does not change; anything else is read again on a pace.
+  useEvery(30_000, () => refreshNow.current(), visible && available && !!source && work.state !== "landed")
 
   const item = available && reading?.source === source && reading?.id === boardID && reading?.state === work.state ? reading?.board : undefined
   const gate = item?.verification

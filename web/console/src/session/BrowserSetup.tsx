@@ -152,6 +152,7 @@ function UserChromeGuide({ onClose }: { onClose: () => void }) {
   const [prepared, setPrepared] = useState<PreparedExtension | null>(null)
   const [error, setError] = useState("")
   const [chrome, setChrome] = useState<ChromeState | null>(null)
+  const chromePace = useRef(() => {})
   useEffect(() => {
     let alive = true
     browserCall<PreparedExtension>("POST", "/v1/browser/prepare", {}).then(
@@ -164,9 +165,10 @@ function UserChromeGuide({ onClose }: { onClose: () => void }) {
         setChrome({ connected: profile?.connected, version: profile?.host?.version, folder: profile?.host?.folder, wanted: value.extension_version })
       }, () => {})
     void read()
-    const timer = window.setInterval(read, 2000)
-    return () => { alive = false; window.clearInterval(timer) }
+    chromePace.current = () => { void read() }
+    return () => { alive = false; chromePace.current = () => {} }
   }, [])
+  useEvery(2000, () => chromePace.current())
   const current = !!chrome?.connected && chrome.folder === "stable" && !!chrome.wanted && chrome.version === chrome.wanted
   const onStable = !!chrome?.connected && chrome.folder === "stable"
   const moving = !!chrome?.connected && !onStable

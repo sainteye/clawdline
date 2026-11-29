@@ -1,6 +1,7 @@
 import { BrowserPolicyRows } from "./BrowserPolicyRows.js"
 import type { SessionRow } from "@clawdline/contract"
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import { usePace } from "../../reads/hooks.js"
 import { sessionName } from "../../brand-mark.js"
 import { S } from "../../legacy/js/core/state.js"
 import * as L from "../../legacy/bridge.js"
@@ -136,6 +137,8 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
   // choosing one does not empty the other choices out of their lists.
   const [known, setKnown] = useState<{ sessions: string[]; sites: string[] }>({ sessions: [], sites: [] })
   const generation = useRef(0)
+  const statusPace = usePace(STATUS_MS, shown)
+  const auditPace = usePace(AUDIT_MS, shown && auditOpen)
 
   useEffect(() => {
     if (!shown) return
@@ -151,8 +154,8 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
       (error) => { if (live && !controller.signal.aborted) setReadError(failed("browserSettingsReadFailed", error)) },
     )
     void readStatus()
-    const timer = window.setInterval(() => { if (!document.hidden) void readStatus() }, STATUS_MS)
-    return () => { live = false; controller.abort(); window.clearInterval(timer) }
+    statusPace.current = () => { void readStatus() }
+    return () => { live = false; controller.abort(); statusPace.current = () => {} }
   }, [shown, retry])
 
   useEffect(() => { if (!shown) setAuditOpen(false) }, [shown])
@@ -179,8 +182,8 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
       (error) => { if (live && !controller.signal.aborted) setAuditError(failed("browserAuditReadFailed", error)) },
     )
     void read()
-    const timer = window.setInterval(() => { if (!document.hidden) void read() }, AUDIT_MS)
-    return () => { live = false; controller.abort(); window.clearInterval(timer) }
+    auditPace.current = () => { void read() }
+    return () => { live = false; controller.abort(); auditPace.current = () => {} }
   }, [shown, auditOpen, retry, conversation, site, range])
 
   const save = async (key: SettingKey) => {

@@ -1,6 +1,7 @@
 import { assistantStateCurrent } from "../session/antigravity-ui.js"
 import { assistantFactsMachine, useAssistantFacts } from "../session/assistant-facts.js"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useRead } from "../reads/hooks.js"
 import type { AssistantSkill, DevStacksReply, SessionRow } from "@clawdline/contract"
 import { antigravitySlashDraft, assistantComposeAdmits, assistantProtocolOwned, assistantLabel, assistantUnavailable } from "../session/antigravity-ui.js"
 import { currentCatalogTag, catalogWord } from "../catalog.js"
@@ -252,10 +253,13 @@ export default function Bar() {
   // Bumped when a catalog arrives, so the menu is drawn for the box as it is then.
   const [skillsArrived, setSkillsArrived] = useState(0)
   // `stackRows` and `stackCache`, as one answer: the list and its states.
-  const [stacks, setStacks] = useState<{ reply: DevStacksReply | null; failed: boolean }>({
-    reply: null,
-    failed: false,
-  })
+  // Read when the list opens, and again while it stays open; a failed read
+  // keeps the last list and says it failed.
+  const stacksRead = useRead(listMode === "stacks" ? "stacks" : null, () => readStacks(), { everyMs: STACKS_REFRESH_MS, keep: true })
+  const stacks = useMemo<{ reply: DevStacksReply | null; failed: boolean }>(
+    () => ({ reply: stacksRead.data ?? null, failed: stacksRead.status === "failed" }),
+    [stacksRead.data, stacksRead.status],
+  )
   const [keysShown, setKeysShown] = useState(KEYS_SHOWN_ON_SUMMON)
   const [text, setText] = useState("")
   // `stickyID` (`Controller`): the selection is an id, not an index, so a list
@@ -329,27 +333,6 @@ export default function Bar() {
     setSkillIndex((at) => clampSkillPickerIndex(at, matches.length))
   }, [text, skillTarget, skillAssistant, skillsArrived])
 
-  /** `refreshStacks()`: read when the list opens, and again while it stays open. */
-  const stacksOpen = listMode === "stacks"
-  useEffect(() => {
-    if (!stacksOpen) return
-    let live = true
-    const read = () => {
-      readStacks()
-        .then((reply) => {
-          if (live) setStacks({ reply, failed: false })
-        })
-        .catch(() => {
-          if (live) setStacks((was) => ({ reply: was.reply, failed: true }))
-        })
-    }
-    read()
-    const timer = setInterval(read, STACKS_REFRESH_MS)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [stacksOpen])
 
   /** `setHint(_:warn:)`: the footer says one thing for a moment and then goes back to itself. */
   const say = useCallback((said: string, warn: boolean) => {

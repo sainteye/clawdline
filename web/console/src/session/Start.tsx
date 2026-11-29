@@ -1,6 +1,7 @@
 import { subscribe } from "../bus/bus.ts"
 import { AGENT_SETUP_CHANGED } from "../bus/channels.ts"
 import { useEffect, useRef, useState } from "react"
+import { useEvery } from "../reads/hooks.js"
 import * as L from "../legacy/bridge.js"
 import { nextWord } from "../next-strings.js"
 import { focusModalContainer, showModalWithoutChoice } from "../modal-focus.js"
@@ -1311,6 +1312,11 @@ export function StartSheet() {
     openFolderPicker = () => setFolderOpen(true)
     return () => { openFolderPicker = null }
   }, [])
+  // An open sheet sees registrations made in another terminal; never read
+  // while the page is hidden, once when it is seen again.
+  useEvery(PLACES_REFRESH_MS, () => {
+    if (bound.current && !sheetHidden() && mode === "session" && !at && !machineOnly) load(true)
+  })
   const [removeTarget, setRemoveTarget] = useState<Place | null>(null)
   const [removeBusy, setRemoveBusy] = useState(false)
   const [removeError, setRemoveError] = useState("")
@@ -1423,11 +1429,7 @@ export function StartSheet() {
     list.addEventListener("scroll", onScroll, { passive: true })
     list.addEventListener("click", onList)
     document.addEventListener("keydown", onKey, true)
-    const placesRefresh = window.setInterval(() => {
-      if (!sheetHidden() && document.visibilityState === "visible" && mode === "session" && !at && !machineOnly) load(true)
-    }, PLACES_REFRESH_MS)
     return () => {
-      window.clearInterval(placesRefresh)
       bound.current = false
       start.removeEventListener("click", onOverlay)
       el("start-close")?.removeEventListener("click", onClose)

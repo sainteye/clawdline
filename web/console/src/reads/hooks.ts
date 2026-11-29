@@ -20,6 +20,8 @@
  * - `useEvery(everyMs, fn, running)` — call a loader the component already has
  *   on a pace: never while the page is hidden, and once when it is seen
  *   again. `fn` is read from the latest render; no dependency list.
+ * - `usePace(everyMs, running)` — `useEvery` for a loader an effect puts in
+ *   the returned ref's `.current`, when the effect still owns abort/pending.
  * - `useNow(intervalMs, running)` — the time, for relative times and
  *   stopwatches; one shared timer per interval for the whole page, stopped
  *   while the page is hidden.
@@ -35,7 +37,9 @@
  * 174 DOM work (focus, measuring, scrolling, observers), 28 timeouts, and 529
  * that synchronise state or do something else. 84 `setInterval` calls (bare
  * or `window.`) sat in 69 files; the first migration onto these hooks left
- * 1014 effects and 52 `setInterval` calls in 44 files. Listeners, DOM work and synchronisation stay effects: those are
+ * 1014 effects and 52 `setInterval` calls in 44 files, and the second 1006
+ * effects and 22 `setInterval` calls in 20 files, all in non-React modules or
+ * polls that must run while hidden. Listeners, DOM work and synchronisation stay effects: those are
  * what effects are for. `web/console/tools/check-effects.mjs` keeps the
  * per-file counts from growing.
  */
@@ -82,6 +86,17 @@ export function useEvery(everyMs: number, fn: () => void, running = true): void 
     if (!running) return
     return new SharedClock({ visibility: documentVisibility() }).watch(everyMs, () => latest.current())
   }, [everyMs, running])
+}
+
+/**
+ * `useEvery` for a loader that an effect builds: the effect keeps its abort
+ * and pending parts and puts the loader in `.current`; this paces it. Running
+ * should match the effect's own guard, so a stale loader is never paced.
+ */
+export function usePace(everyMs: number, running = true): { current: () => void } {
+  const pace = useRef<() => void>(() => {})
+  useEvery(everyMs, () => pace.current(), running)
+  return pace
 }
 
 /**

@@ -1,5 +1,6 @@
 import { LoadingSkeleton } from "../LoadingSkeleton.js"
 import { useEffect, useRef, useState, type MutableRefObject } from "react"
+import { useEvery, useRead } from "../reads/hooks.js"
 import type { Terminal } from "@clawdline/contract"
 import * as L from "../legacy/bridge.js"
 import { nextWord } from "../next-strings.js"
@@ -29,23 +30,21 @@ function dirTail(dir: string | undefined): string {
  * is in that terminal's own menu, so a row carries no buttons of its own.
  * Pulling the list down reads it at once, through `reloadRef`.
  */
+const noPlaces: ProjectPlace[] = []
+
 export function TerminalList({ shown, filter, openId = "", reloadRef }: {
   shown: boolean; filter: string; openId?: string; reloadRef?: MutableRefObject<(() => Promise<void>) | null>
 }) {
   const [rows, setRows] = useState<Terminal[]>([])
-  const [places, setPlaces] = useState<ProjectPlace[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [blocked, setBlocked] = useState("")
   const generation = useRef(0)
+  const readNow = useRef<() => unknown>(() => {})
   const hosted = hostedConsole()
 
-  useEffect(() => {
-    if (!shown || hosted) return
-    let live = true
-    void readProjectPlaces().then((page) => { if (live) setPlaces(page.places) }, () => undefined)
-    return () => { live = false }
-  }, [shown, hosted])
+  // A failed read leaves the names unresolved, as it always has.
+  const places = useRead(shown && !hosted ? "places" : null, () => readProjectPlaces(), { keep: true }).data?.places ?? noPlaces
 
   useEffect(() => {
     if (!shown || hosted) return
@@ -82,17 +81,17 @@ export function TerminalList({ shown, filter, openId = "", reloadRef }: {
       }
     }
     if (reloadRef) reloadRef.current = read
+    readNow.current = read
     void read()
-    const timer = setInterval(() => { void read() }, 2000)
-    const onVisible = () => { if (!document.hidden) void read() }
-    document.addEventListener("visibilitychange", onVisible)
     return () => {
       ++generation.current
+      readNow.current = () => {}
       controller?.abort()
-      clearInterval(timer)
-      document.removeEventListener("visibilitychange", onVisible)
     }
   }, [shown, hosted])
+  // Every two seconds while shown, never while hidden, once when seen again;
+  // `read` drops a tick while the last read is still out.
+  useEvery(2000, () => { void readNow.current() }, shown && !hosted)
 
   if (hosted) return <CloudAllTerminalList shown={shown} filter={filter} reloadRef={reloadRef} />
   if (blocked) return <p className="terminal-list-message" role="note">{blocked}</p>

@@ -1,5 +1,6 @@
 import { bindNativeModalBackdrop } from "../modal-backdrop.js"
 import {useEffect,useLayoutEffect,useRef,useState} from "react"
+import {useEvery} from "../reads/hooks.js"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
 import {errorCode} from "./client"
@@ -42,10 +43,8 @@ export function ExchangePanel({source,scope,reference,entries,roster,language,w,
     },error=>{if(!control.signal.aborted)setResult({request,error:errorCode(error)})})
     return()=>control.abort()
   },[source,request])
-  useEffect(()=>{
-    const timer=setInterval(()=>{if(source.current?.()===false||source.authorizationRevision!==revision)setRevoked(true)},3000)
-    return()=>clearInterval(timer)
-  },[source,revision])
+  // The render reads the same two facts; this only redraws a page left open.
+  useEvery(3000,()=>{if(source.current?.()===false||source.authorizationRevision!==revision)setRevoked(true)},!revoked)
   const error=revoked||source.current?.()===false||source.authorizationRevision!==revision?"pa_revoked":result?.request===request?result.error:undefined
   const readable=error!=="pa_revoked"&&error!=="pa_scope_denied"
   const loading=readable&&result?.request!==request

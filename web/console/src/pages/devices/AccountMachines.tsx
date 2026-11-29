@@ -1,6 +1,7 @@
 import { LoadingSkeleton } from "../../LoadingSkeleton.js"
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
+import { useEvery } from "../../reads/hooks.js"
 import { nextWord } from "../../next-strings.js"
 import type { NextWord } from "../../next-strings.js"
 import { accountRoster, readAccountMachines, watchAccountMachines } from "../../legacy/devices-bridge.js"
@@ -112,12 +113,11 @@ export function AccountMachines({ shown, onStart }: { shown: boolean; onStart: (
   useEffect(() => {
     if (!shown) return
     void load()
-    const stop = watchAccountMachines(() => { void load() })
-    // The road a machine's reads take changes without any list event, so the
-    // rows are re-read on a pace while the page is open.
-    const timer = setInterval(() => { void load(); redraw((n) => n + 1) }, MACHINE_LIST_POLL_MS)
-    return () => { stop(); clearInterval(timer) }
+    return watchAccountMachines(() => { void load() })
   }, [shown, load])
+  // The road a machine's reads take changes without any list event, so the
+  // rows are re-read on a pace while the page is open and shown.
+  useEvery(MACHINE_LIST_POLL_MS, () => { void load(); redraw((n) => n + 1) }, shown)
 
   const open = rows?.find((m) => m.id === openID) ?? null
   const retry = accountRoster().retry
