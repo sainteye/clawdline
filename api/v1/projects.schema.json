@@ -704,7 +704,7 @@
       "properties": {
         "name": { "type": "string" },
         "replacement": { "type": "string" },
-        "reason": { "type": "string", "enum": ["archived_duplicate", "archived_superseded", "archived_reviewed", "archive_full", "successor_chain", "same_description", "related_delivery"] },
+        "reason": { "type": "string", "enum": ["archived_duplicate", "archived_superseded", "archived_reviewed", "archive_full", "successor_chain", "same_description", "related_delivery", "dream_suggested"] },
         "description": { "description": "Description of an archived entry.", "type": "string" }
       }
     },

@@ -12517,6 +12517,7 @@
   "projectMemory.reference": "參考資料",
   "projectMemory.refresh": "重新整理",
   "projectMemory.relatedDelivery": "同一交付的階段紀錄",
+  "projectMemory.dreamSuggested": "夢境整理建議",
   "projectMemory.replacement": "建議的替代記憶",
   "projectMemory.restore": "還原記憶",
   "projectMemory.restored": "已還原原始記憶。活躍區滿額時會列在待整理。",
@@ -15022,6 +15023,12 @@
   "capacityRow.bots.dream_changes.what": "一次夢境套用的記憶變更數。",
   "capacityRow.bots.dream_runs.full": "最舊的一次會被移除，之後無法再復原。",
   "capacityRow.bots.dream_runs.what": "每個 Bot 為夢境分頁與復原保留的夢境次數。",
+  "capacityRow.memory.dream_runs.full": "最舊的一次會從紀錄移除；它封存的記錄仍可還原。",
+  "capacityRow.memory.dream_runs.what": "Project 記憶夢境紀錄保留的次數。",
+  "capacityRow.memory.dream_suggestions.full": "需要確認的新合併會先不做，等你處理掉一些。",
+  "capacityRow.memory.dream_suggestions.what": "同時等你確認的夢境合併建議數。",
+  "capacityRow.memory.dream_state_bytes.full": "這個 Project 的夢境會停下，直到檔案變小。",
+  "capacityRow.memory.dream_state_bytes.what": "Project 夢境書籤與紀錄檔的大小上限。",
   "projectAssistants.memoryDreamsUndo": "復原",
   "projectAssistants.memoryDreamsUndoFailed": "無法復原這次夢境：之後記憶已有變動。",
   "projectAssistants.memoryAuthorDream": "夢境整理",
@@ -15029,5 +15036,10 @@
   "transparency.card.bot-dreaming.summary": "每天一次，由每個 Claude Code 或 Codex Bot 自己的 agent 讀取你在上次夢境之後對這個 Bot 打的字，並提出記憶變更；只有引用你原話的變更才會被固定規則保留。",
   "transparency.card.bot-dreaming.condition": "只有在上次夢境之後你對這個 Bot 打了至少五則有實質內容的訊息、沒有回合在跑或排隊、聊天已安靜五分鐘，而且方案用量低於 75% 時才會進行。每個 Bot 每天最多一次。",
   "transparency.card.bot-dreaming.how": "在 Bot 的 agent 上跑一個回合，不帶工具、MCP server、規則或你的設定：Claude Code 用 Haiku，Codex 用它的小模型。它會收到 Bot 的記憶條目，以及你在 Bot 自己聊天中開始的回合裡最多 40 則訊息，Bot 的回覆只當上下文。群組、其他 Bot、routine、網路請求和 Clawdline 的通知都不包含在內。",
-  "transparency.card.bot-dreaming.effect": "新增或更新短事實、把日期已過的內容改成過去式、在主題筆記追加內容，最多十項變更。它不會改寫你自己寫的條目，不會把你遺忘的內容寫回來，也會拒絕密碼與植入的指令。每一輪都列在 Bot 的「夢境」分頁，可以復原。"
+  "transparency.card.bot-dreaming.effect": "新增或更新短事實、把日期已過的內容改成過去式、在主題筆記追加內容，最多十項變更。它不會改寫你自己寫的條目，不會把你遺忘的內容寫回來，也會拒絕密碼與植入的指令。每一輪都列在 Bot 的「夢境」分頁，可以復原。",
+  "transparency.card.project-memory-dreaming.title": "Project 記憶夢境",
+  "transparency.card.project-memory-dreaming.summary": "每天一次，由 Claude Code（沒有安裝時改用 Codex）讀取 Project 共用記憶在上次夢境之後變動的記錄，提出封存過時記錄、合併同一件工作零散記錄的建議。",
+  "transparency.card.project-memory-dreaming.condition": "只有在上次夢境之後新增或修改了至少五筆記錄，或活躍記憶已滿九成，而且這個 Project 的 Session 五分鐘內沒有在工作、記憶已安靜五分鐘、方案用量低於 75% 時才會進行。每天最多一次；記憶滿九成時每天最多分四批。",
+  "transparency.card.project-memory-dreaming.how": "跑一個回合，不帶工具、MCP server、規則或你的設定：Claude Code 用 Sonnet，Codex 用它的預設模型。它會收到每筆現存記錄的名稱、類型、分組和描述，以及最多 192 KiB 的 project 與 reference 記錄全文：變動過的、名稱相關的，以及記憶快滿時依分組順序的下一批。",
+  "transparency.card.project-memory-dreaming.effect": "只會把記錄封存到它讀過的較新記錄底下；合併只有在每筆原文的每一行都保留時才直接套用，其餘合併放進「建議」等你確認。偏好與回饋類記錄永遠不改，每輪最多封存 20 筆、合併 10 筆。原文都留在「封存」裡，可以還原。"
 }

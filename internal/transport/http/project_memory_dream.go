@@ -123,6 +123,7 @@ func (s *Server) maintainProjectMemory(ctx context.Context) {
 			if err != nil && ctx.Err() == nil {
 				log.Printf("project memory maintenance: %v", err)
 			}
+			s.dreamProjectMemory(ctx, now, func(key string) bool { return busy[key] })
 		}
 	}
 }

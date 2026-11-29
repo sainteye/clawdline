@@ -139,3 +139,31 @@ copy), offered 4 for review (one delivery stage, the grown copy and both
 links of the successor chain), and missed 5 (a change stated without a marker,
 a paraphrase, the other delivery stage, the passed date and the removed flag).
 It made no wrong move and suggested none of the entries that must stay.
+
+## Project model dream (2026-11-29)
+
+`TestInstalledAgentsProjectDreamEval` runs the model dream on the same twelve
+cases with a real installed agent (`CLAWDLINE_PROJECT_DREAM_EVAL=claude`, one
+Sonnet prompt per case, on the person's subscription). Measured on Claude Code
+with Sonnet: of 11 expected changes it made 10 by itself and missed one, the
+passed-date rewrite, which the first version deliberately does not do. In the
+`two-topics-one-overlap` trap it merged the two entries; the grader counts that
+as a wrong move. The audit applied it because the merged note kept every line
+of both originals, including the reserved-port lesson the case says a merge
+would lose, so nothing was lost, but the two topics now share one note. The
+case is left as written.
+
+`CLAWDLINE_PROJECT_DREAM_REAL` runs one day's batches on a copy of a real
+Project memory directory. On a copy of this repository's store (1,024 active,
+72 pending, 146 archived; four batches of about 385 KB of material each, 7 to
+21 seconds per Sonnet turn) the four batches read 397 notes, archived 12 and
+proposed 2 merges, both sent to review because they dropped a line. Afterwards
+the store held 1,024 active, 62 pending and 158 archived: the freed slots were
+taken by pending notes. Most notes the model read kept a lesson or a number
+no newer note has, so it left them, as the reviewers of the same store found
+by hand.
+
+That run also found a gap, now closed: a later batch archived the originals
+of a merge still waiting for review into the merged note, skipping the
+person. A suggestion now holds both its original and its merged note until the
+person decides (`TestMindALaterRunCannotSkipAWaitingSuggestion`).
