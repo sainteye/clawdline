@@ -16836,6 +16836,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "resources.measurement_retry_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 5,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/taskresource.MeasurementRetrySecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "resources.page_rows",
     "Class": "buffer",
     "Unit": "rows",

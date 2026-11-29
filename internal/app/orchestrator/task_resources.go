@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -399,8 +400,10 @@ func (b *Broker) AdmitHeavyResources(ctx context.Context) error {
 	}
 	message := "Managed storage could not be verified. Inspect resource diagnostics before retrying."
 	switch failure.Code {
-	case "resource_measurement_changed":
-		return refuseWith(503, failure.Code, message, extra)
+	case taskresource.MeasurementChangedCode:
+		ref := refuseWith(http.StatusServiceUnavailable, failure.Code, "Storage information changed during measurement. Try again shortly.", extra)
+		ref.RetryAfterSeconds = taskresource.MeasurementRetrySecondsLimit
+		return ref
 	case taskresource.ProcessTableStalled:
 		return refuseWith(503, failure.Code, "The process-table read is stuck. End the stuck lsof process or restart the daemon to recover.", extra)
 	case taskresource.ProcessTableTimeout:

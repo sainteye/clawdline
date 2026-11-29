@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
+	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 func TestManagedResourceHTTPRequiresMachineAuthorityAndReviewedPlan(t *testing.T) {
@@ -299,6 +301,7 @@ func TestResourceFailureHTTPDistinguishesLeaseAdmitCancellationAndMissingRecord(
 					Code       string                   `json:"code"`
 					Diagnostic taskresources.Diagnostic `json:"resource_diagnostic"`
 					Recorded   bool                     `json:"resource_diagnostic_recorded"`
+					RetryAfter int                      `json:"retry_after"`
 				} `json:"error"`
 			}
 			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
@@ -330,6 +333,9 @@ func TestResourceFailureHTTPDistinguishesLeaseAdmitCancellationAndMissingRecord(
 			case "churning admit":
 				if rec.Code != 503 || scans != taskresource.AdmissionMeasurementAttemptsLimit || d.Phase != "measure.revision" || d.Cause != "revision_changed" || !response.Error.Recorded || service.Usage().Known {
 					t.Fatalf("expected bounded concurrent-change failure, got HTTP %d, %d scans, %+v", rec.Code, scans, d)
+				}
+				if response.Error.RetryAfter != taskresource.MeasurementRetrySecondsLimit || rec.Header().Get("Retry-After") != strconv.Itoa(taskresource.MeasurementRetrySecondsLimit) {
+					t.Errorf("direct admission retry_after=%d Retry-After=%q", response.Error.RetryAfter, rec.Header().Get("Retry-After"))
 				}
 			default:
 				if d.Phase != "measure.legacy" || d.ResourceID != "" || !response.Error.Recorded {
@@ -486,6 +492,96 @@ func TestCompileHTTPReturnsQueuedWhileDiskPreparationContinues(t *testing.T) {
 	t.Logf("prepared and granted after %s with the same request identity", time.Since(begin))
 	resp = post("/v1/orchestrator/leases/release", `{"resource":"heavy_compile","request_id":"`+id+`"}`)
 	resp.Body.Close()
+}
+
+func TestCompileHTTPRepreparesAfterMeasurementChanged(t *testing.T) {
+	pane := shellPane(t.TempDir())
+	s, h, _, machine := wholeServer(t, pane, pane)
+	if err := s.broker.EnableTaskResources(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseTaskResources()
+	s.broker.AsyncResourceAdmission = true
+	service := s.broker.Resources
+	service.FreeSpace = func() (int64, error) { return 1 << 40, nil }
+	owner := taskresource.Owner{Kind: "task", ID: uuid.NewString(), Project: t.TempDir()}
+	service.Owner = func(context.Context, string, string) (taskresources.OwnerState, error) {
+		return taskresources.OwnerState{Owner: owner}, nil
+	}
+	var scans atomic.Int32
+	service.OtherUsage = func(ctx context.Context) (taskresource.Usage, error) {
+		if scans.Add(1) <= taskresource.AdmissionMeasurementAttemptsLimit {
+			_, err := service.Allocate(ctx, taskresources.Scope{Actor: "daemon", AllProjects: true, Publish: true}, owner.Kind, owner.ID, taskresource.Cache)
+			return taskresource.Usage{Known: true}, err
+		}
+		return taskresource.Usage{Known: true}, nil
+	}
+	id := uuid.NewString()
+	poll := func() (*httptest.ResponseRecorder, contract.LeaseReply) {
+		req := httptest.NewRequest("POST", "/v1/orchestrator/leases",
+			strings.NewReader(`{"resource":"heavy_compile","request_id":"`+id+`","holder":"synthetic revision change"}`))
+		req.Host = "127.0.0.1:7757"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Clawdline-Orchestrator", machine)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var lease contract.LeaseReply
+		if err := json.Unmarshal(rec.Body.Bytes(), &lease); err != nil {
+			t.Fatal(err)
+		}
+		return rec, lease
+	}
+	pollUntilSettled := func() *httptest.ResponseRecorder {
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			rec, lease := poll()
+			if rec.Code != 200 || lease.State != "queued" {
+				return rec
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("compile request did not settle", rec.Body)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if rec, lease := poll(); rec.Code != 200 || lease.State != "queued" {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	rec := pollUntilSettled()
+	var refusal struct {
+		Error struct {
+			Code       string `json:"code"`
+			Message    string `json:"message"`
+			DetailKey  string `json:"detail_key"`
+			RetryAfter int    `json:"retry_after"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil || rec.Code != 503 || refusal.Error.Code != "resource_measurement_changed" {
+		t.Fatal(rec.Code, rec.Body, err)
+	}
+	retryAfter := taskresource.MeasurementRetrySecondsLimit
+	if refusal.Error.RetryAfter != retryAfter || rec.Header().Get("Retry-After") != strconv.Itoa(retryAfter) {
+		t.Errorf("transient refusal lacks retry interval: header %q, body %s", rec.Header().Get("Retry-After"), rec.Body)
+	}
+	if detail := productcopy.HTTPRefusalText("zh-TW", refusal.Error.DetailKey, refusal.Error.Message); detail != "量測途中儲存資料有變動，請稍後重試。" {
+		t.Errorf("Traditional Chinese detail = %q", detail)
+	}
+	events, err := s.broker.Store.LatestEvents(context.Background(), "resource.preparation.finished", []string{id})
+	if err != nil || len(events) != 0 {
+		t.Errorf("transient refusal was stored as a finished preparation: %d receipts, %v", len(events), err)
+	}
+	views, err := s.broker.Leases(context.Background())
+	if err != nil || len(views) != 1 || views[0].Holder != nil || len(views[0].Queue) != 1 || views[0].Queue[0].RequestID != id {
+		t.Errorf("transient refusal lost the original waiter: %+v, %v", views, err)
+	}
+	if rec, lease := poll(); rec.Code != 200 || lease.State != "queued" {
+		t.Fatalf("same request failed to restart measurement: HTTP %d %s", rec.Code, rec.Body)
+	}
+	rec = pollUntilSettled()
+	var lease contract.LeaseReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &lease); err != nil || rec.Code != 200 || lease.State != "granted" || scans.Load() != taskresource.AdmissionMeasurementAttemptsLimit+1 {
+		t.Fatalf("same request after recovery: HTTP %d %s, %d scans, %v", rec.Code, rec.Body, scans.Load(), err)
+	}
 }
 
 func TestSharedGoAttachmentHTTPRequiresMachineAndClosedCallbackIdentity(t *testing.T) {

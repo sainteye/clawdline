@@ -423,7 +423,7 @@ func (s *Service) apply(ctx context.Context, scope Scope, plan Plan, execution s
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if pressure != nil && (!s.scratchAccountingCurrent(pressure.revision) || pressure.total <= s.policy().ScratchTotal) {
-		return Result{}, measurementFailure("resource_measurement_changed", errMeasurementChanged).WithContext(ctx, "cleanup.scratch_revision", "")
+		return Result{}, measurementFailure(taskresource.MeasurementChangedCode, errMeasurementChanged).WithContext(ctx, "cleanup.scratch_revision", "")
 	}
 	key := store.ReceiptKey{Scope: "resources.cleanup", Actor: scope.Actor, Key: execution}
 	claim, err := s.Store.LookupReceipt(ctx, key)
@@ -741,7 +741,7 @@ func (s *Service) measure(ctx context.Context) (taskresource.Usage, error) {
 		if ctx.Err() != nil {
 			return taskresource.Usage{}, measurementFailure("resource_measurement_unknown", ctx.Err()).WithContext(ctx, "measure.complete", "")
 		}
-		return taskresource.Usage{}, measurementFailure("resource_measurement_changed", errMeasurementChanged).WithContext(ctx, "measure.revision", "")
+		return taskresource.Usage{}, measurementFailure(taskresource.MeasurementChangedCode, errMeasurementChanged).WithContext(ctx, "measure.revision", "")
 	}
 	if err != nil {
 		return taskresource.Usage{}, err
@@ -849,7 +849,7 @@ func (s *Service) measureRegisteredScratch(ctx context.Context, candidates *[]ta
 	changing := s.usageChange != nil
 	s.statsMu.Unlock()
 	changed := func() error {
-		return measurementFailure("resource_measurement_changed", errMeasurementChanged).WithContext(ctx, "cleanup.scratch_measure", "")
+		return measurementFailure(taskresource.MeasurementChangedCode, errMeasurementChanged).WithContext(ctx, "cleanup.scratch_measure", "")
 	}
 	if changing {
 		return scratchAccounting{}, changed()

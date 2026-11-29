@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -183,6 +185,7 @@ func TestHeavyRefusalsNeverRunTheCommand(t *testing.T) {
 	}{
 		{400, "bad_lease"}, {403, "forbidden"}, {409, "lease_lost"},
 		{507, "resource_legacy_measurement_unknown"}, {507, "resource_cache_capacity"}, {500, "unexpected_refusal"},
+		{503, "resource_service_unavailable"}, {503, "resource_measurement_changed"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			s, b := newStandIn(t, func(r *http.Request) (int, string) {
@@ -199,6 +202,83 @@ func TestHeavyRefusalsNeverRunTheCommand(t *testing.T) {
 				t.Fatalf("stderr %q", h.stderr.String())
 			}
 		})
+	}
+}
+
+func TestHeavyRetriesChangedMeasurementWithinMaxWait(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		wait      time.Duration
+		grant     bool
+		wantExit  int
+		wantRuns  int
+		wantAsks  int
+		wantSleep []time.Duration
+	}{
+		{"granted", 10 * time.Second, true, 0, 1, 2, []time.Duration{3 * time.Second}},
+		{"timed out", 8 * time.Second, false, 75, 0, 3, []time.Duration{3 * time.Second, 3 * time.Second, 2 * time.Second}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CLAWDLINE_LANG", "en")
+			var asks atomic.Int32
+			s, b := newStandIn(t, func(r *http.Request) (int, string) {
+				if r.URL.Path != "/v1/orchestrator/leases" {
+					return 200, `{}`
+				}
+				if n := asks.Add(1); tc.grant && n == 2 {
+					return 200, `{"ok":true,"state":"granted","lease_id":"fixture"}`
+				}
+				return 503, `{"error":{"code":"resource_measurement_changed","message":"Storage information changed during measurement. Try again shortly.","retry_after":3}}`
+			})
+			h := &heavyHarness{}
+			code := runHeavy(heavyOptions{wait: tc.wait}, []string{"clang", "source.c"}, h.deps(b, nil))
+			t.Logf("heavy stderr:\n%s", &h.stderr)
+			if count := int(asks.Load()); code != tc.wantExit || len(h.ran) != tc.wantRuns || count != tc.wantAsks {
+				t.Fatalf("exit %d, ran %v, asks %d; want exit %d, runs %d, asks %d", code, h.ran, count, tc.wantExit, tc.wantRuns, tc.wantAsks)
+			}
+			if !slices.Equal(h.slept, tc.wantSleep) {
+				t.Fatalf("slept %v, want %v", h.slept, tc.wantSleep)
+			}
+			requests := s.requests()
+			for i := 1; i < tc.wantAsks; i++ {
+				if !bytes.Equal(requests[0].Body, requests[i].Body) {
+					t.Fatalf("lease request changed on retry %d", i)
+				}
+			}
+			last := requests[len(requests)-1].EscapedPath
+			if tc.grant && last != "/v1/orchestrator/leases/release" ||
+				!tc.grant && last != "/v1/orchestrator/leases/cancel" {
+				t.Fatalf("last request: %s", last)
+			}
+			lines := stderrLines(h)
+			if len(lines) != 2 || !strings.Contains(lines[0], "Storage information changed during measurement. Try again shortly.") ||
+				tc.grant && !strings.Contains(lines[1], "the compile slot is ours after 3s") ||
+				!tc.grant && !strings.Contains(lines[1], "the command was not run (exit 75)") {
+				t.Fatalf("stderr %q", &h.stderr)
+			}
+		})
+	}
+}
+
+func TestHeavyReleasesARecoveredLeaseThatArrivesAfterMaxWait(t *testing.T) {
+	var asks atomic.Int32
+	h := &heavyHarness{}
+	s, b := newStandIn(t, func(r *http.Request) (int, string) {
+		if r.URL.Path != "/v1/orchestrator/leases" {
+			return 200, `{}`
+		}
+		if asks.Add(1) == 1 {
+			return 503, `{"error":{"code":"resource_measurement_changed","message":"Try again shortly.","retry_after":3}}`
+		}
+		h.mu.Lock()
+		h.clock = h.clock.Add(8 * time.Second)
+		h.mu.Unlock()
+		return 200, `{"ok":true,"state":"granted","lease_id":"fixture"}`
+	})
+	code := runHeavy(heavyOptions{wait: 10 * time.Second}, []string{"clang", "source.c"}, h.deps(b, nil))
+	want := []string{"/v1/orchestrator/leases", "/v1/orchestrator/leases", "/v1/orchestrator/leases/release"}
+	if got := paths(s); code != heavyExitTimedOut || len(h.ran) != 0 || !slices.Equal(got, want) {
+		t.Fatalf("exit %d, ran %v, requests %v, want %v", code, h.ran, got, want)
 	}
 }
 

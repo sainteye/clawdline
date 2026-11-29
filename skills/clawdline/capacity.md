@@ -867,6 +867,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `resources.disk_reserve_bytes` | 2147483648 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `resources.disk_source_scan_files` | 2000000 | `rows` | `refuse` | `diagnostics` | — |
 | `resources.log_seconds` | 604800 | `seconds` | `rotate` | `diagnostics, sender` | — |
+| `resources.measurement_retry_seconds` | 5 | `seconds` | `coalesce` | `diagnostics, sender` | — |
 | `resources.page_rows` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `resources.process_table_reads` | 4 | `rows` | `refuse` | `diagnostics` | — |
 | `resources.process_table_seconds` | 10 | `seconds` | `refuse` | `diagnostics` | — |

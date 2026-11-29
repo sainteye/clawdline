@@ -275,11 +275,12 @@ func TestPreparationReturnsDurableHardCapacityRefusalWithoutHoldingLease(t *test
 		t.Fatal(a, err)
 	}
 	waitPreparationIdle(t, b)
-	if _, err := b.Acquire(ctx, req); refusalCode(err) != "disk_reserve_unavailable" {
-		t.Fatal(err)
-	}
-	if _, err := b.Acquire(ctx, req); refusalCode(err) != "disk_reserve_unavailable" {
-		t.Fatal("retry changed the durable refusal", err)
+	for attempt := 0; attempt < 2; attempt++ {
+		_, err := b.Acquire(ctx, req)
+		ref, ok := err.(Refusal)
+		if !ok || ref.Status != 507 || ref.Code != "disk_reserve_unavailable" {
+			t.Fatalf("attempt %d: expected the durable 507 refusal, got %v", attempt, err)
+		}
 	}
 	events, err := b.Store.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
 	if err != nil || len(events) != 1 {
@@ -289,4 +290,27 @@ func TestPreparationReturnsDurableHardCapacityRefusalWithoutHoldingLease(t *test
 	if err != nil || st.Holder != nil || len(st.Waiters) != 0 {
 		t.Fatal(st, err)
 	}
+}
+
+func TestPreparationIgnoresAnOlderMeasurementChangedReceipt(t *testing.T) {
+	b, ctx := newTestBroker(t)
+	enableTestResources(t, b)
+	b.AsyncResourceAdmission = true
+	req := LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "synthetic old measurement refusal"}
+	old := resourcePreparationResult{
+		Identity: preparationIdentity(store.LeaseRow{}),
+		Refusal:  &Refusal{Status: 503, Code: "resource_measurement_changed"},
+	}
+	payload, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Store.Append(ctx, store.Event{Kind: "resource.preparation.finished", Subject: req.RequestID, Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := b.Acquire(ctx, req); err != nil || a.State != "queued" {
+		t.Fatal("an old transient receipt prevented fresh preparation", a, err)
+	}
+	waitPreparationIdle(t, b)
+	preparedLease(t, b, ctx, req)
 }

@@ -14,6 +14,8 @@ type Refusal struct {
 	Status  int
 	Code    string
 	Message string
+	// RetryAfterSeconds sets both the Retry-After header and the body field.
+	RetryAfterSeconds int `json:",omitempty"`
 	// RawMessage means the message includes runtime or external content and
 	// must not gain a catalog key merely because its bytes match fixed copy.
 	RawMessage bool `json:"-"`

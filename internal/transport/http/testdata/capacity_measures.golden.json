@@ -4236,6 +4236,12 @@
     "WindowSeconds": true
   },
   {
+    "Name": "resources.measurement_retry_seconds",
+    "Known": true,
+    "Note": true,
+    "WindowSeconds": true
+  },
+  {
     "Name": "resources.page_rows",
     "Known": true,
     "Note": true
