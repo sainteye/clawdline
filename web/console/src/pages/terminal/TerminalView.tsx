@@ -5,6 +5,7 @@ import type { Terminal as XTerm } from "@xterm/xterm"
 import type { FitAddon } from "@xterm/addon-fit"
 import { quietFleetStream } from "../../client.js"
 import { localMachines } from "../../legacy/devices-bridge.js"
+import { useRead } from "../../reads/hooks.js"
 import { byteWords, nextWord } from "../../next-strings.js"
 import {
   TerminalRequestError,
@@ -122,7 +123,6 @@ export function TerminalView({ id, shown, label, onBack, onOpenNew }: {
   const [pasting, setPasting] = useState(false)
   const [nativePaste, setNativePaste] = useState(false)
   const [reader, setReader] = useState(false)
-  const [machine, setMachine] = useState("")
   const [opening, setOpening] = useState(false)
   // What the status line says about the last action goes away by itself
   // (keys.ts `StatusMessage`), so it is never read beside a later state.
@@ -134,17 +134,8 @@ export function TerminalView({ id, shown, label, onBack, onOpenNew }: {
   labelRef.current = label
 
   // ---- which machine: the name the Devices page gives it, or "this machine"
-  useEffect(() => {
-    let live = true
-    const fallback = nextWord("devicesThisMachine")
-    localMachines(fallback).then(
-      (a) => live && setMachine(String(a.machines[0]?.label ?? "") || fallback),
-      () => live && setMachine(fallback),
-    )
-    return () => {
-      live = false
-    }
-  }, [])
+  const machineRead = useRead("machine", () => localMachines(nextWord("devicesThisMachine")))
+  const machine = String(machineRead.data?.machines[0]?.label ?? "")
 
   // ---- the input client, one per terminal and tab
   useEffect(() => {

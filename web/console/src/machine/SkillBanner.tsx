@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { client, followsRelay } from "../client.js"
+import { useRead } from "../reads/hooks.js"
 import { nextWord } from "../next-strings.js"
 import { SKILL_BANNER_DISMISSED_KEY, skillOffer, skillResult, type SkillOffer, type SkillResult } from "./skill-model.js"
 import "./update.css"
@@ -43,19 +44,15 @@ async function call(method: string, path: string): Promise<{ status: number; par
  * wrong screen to change a computer's assistant configuration from.
  */
 export function SkillBanner() {
-  const [offer, setOffer] = useState<SkillOffer>({ kind: "none" })
+  const [relayed] = useState(followsRelay)
+  const offered = useRead(relayed ? null : "skill", async (): Promise<SkillOffer> => {
+    const answer = await call("GET", "/v1/skill")
+    return answer?.status === 200 ? skillOffer(answer.parsed, dismissedSignature()) : { kind: "none" }
+  })
+  const offer: SkillOffer = offered.data ?? { kind: "none" }
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState<SkillResult | null>(null)
   const [closed, setClosed] = useState(false)
-
-  useEffect(() => {
-    if (followsRelay()) return
-    let live = true
-    void call("GET", "/v1/skill").then((answer) => {
-      if (live && answer?.status === 200) setOffer(skillOffer(answer.parsed, dismissedSignature()))
-    })
-    return () => { live = false }
-  }, [])
 
   if (closed || (offer.kind === "none" && !result)) return null
 

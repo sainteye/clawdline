@@ -11,7 +11,10 @@ import { scheduleFleet } from "../../cloud/schedule-machines.js"
 import { readUsageOverview, UsageReadError, type UsageOverview } from "./api.js"
 import { compactValue, dateRange, comparisonComplete, dailyValue, lineSegments, percentageChange, sampleLabel, selectedDay, shortDate, UsageRequestScope, type UsageMetric } from "./model.js"
 import { usageWord as w } from "./words.js"
+import { useRead } from "../../reads/hooks.js"
 import "./usage.css"
+
+const noPlaces: ProjectPlace[] = []
 
 type ReadState = { state: "loading" } | { state: "error"; code: string } | { state: "ready"; data: UsageOverview }
 
@@ -26,7 +29,6 @@ export default function UsageOverviewPage({ shown }: { shown: boolean }) {
   const [days, setDays] = useState<7 | 28>(7)
   const [project, setProject] = useState("")
   const [options, setOptions] = useState<UsageOverview["project_options"]>([])
-  const [places, setPlaces] = useState<ProjectPlace[]>([])
   const [metric, setMetric] = useState<UsageMetric>("tokens")
   const [read, setRead] = useState<ReadState>({ state: "loading" })
   const [revision, setRevision] = useState(0)
@@ -36,16 +38,12 @@ export default function UsageOverviewPage({ shown }: { shown: boolean }) {
   const [visible, setVisible] = useState(() => !document.hidden)
 
   useEffect(() => {
-    const changed = () => { initialRead.current = true; scope.current.cancel(); setRead({ state: "loading" }); setProject(""); setOptions([]); setPlaces([]); setRevision(n => n + 1) }
+    const changed = () => { initialRead.current = true; scope.current.cancel(); setRead({ state: "loading" }); setProject(""); setOptions([]); setRevision(n => n + 1) }
     return onMachineChanged(changed)
   }, [])
-  useEffect(() => {
-    if (!shown) return
-    let current = true
-    // refusal-ok: Project marks are optional decoration; usage options and filtering remain available with placeholder marks.
-    void readProjectPlaces().then(page => { if (current) setPlaces(page.places) }).catch(() => { if (current) setPlaces([]) })
-    return () => { current = false }
-  }, [shown, revision])
+  // refusal-ok: Project marks are optional decoration; usage options and filtering remain available with placeholder marks.
+  const placesRead = useRead(shown ? `places:${revision}` : null, () => readProjectPlaces().then(page => page.places))
+  const places: ProjectPlace[] = placesRead.data ?? noPlaces
   useEffect(() => {
     const changed = () => setVisible(!document.hidden)
     document.addEventListener("visibilitychange", changed)

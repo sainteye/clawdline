@@ -1,27 +1,19 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import type { ProjectAssistantAgent, ProjectAssistantFirstRun, ProjectAssistantFirstRunAgent } from "@clawdline/contract"
 import { errorCode, type SourceClient } from "./client"
 import { settingsSaveFailure } from "./BotSettings"
 import { agentName } from "./fallback-settings"
 import type { Words } from "./words"
+import { identityOf, useRead } from "../reads/hooks.js"
 
 type Probe = { source: SourceClient; revision: number; result: ProjectAssistantFirstRun | null }
 
 export function useLeadSetup(source: SourceClient, eligible: boolean, agent?: ProjectAssistantAgent) {
   const active = eligible && source.canFirstRun?.() === true && !!source.firstRun
   const [revision, setRevision] = useState(0)
-  const [probe, setProbe] = useState<Probe>()
-  useEffect(() => {
-    if (!active) return
-    const control = new AbortController()
-    void source.firstRun!(control.signal).then(result => {
-      if (!control.signal.aborted) setProbe({ source, revision, result })
-    }).catch(() => {
-      if (!control.signal.aborted) setProbe({ source, revision, result: null })
-    })
-    return () => control.abort()
-  }, [active, revision, source])
-  const current = active && probe?.source === source && probe.revision === revision ? probe : undefined
+  const probe = useRead(active ? JSON.stringify([identityOf(source), revision]) : null, signal =>
+    source.firstRun!(signal).then((result): ProjectAssistantFirstRun | null => result, () => null))
+  const current: Probe | undefined = active && probe.status === "ready" ? { source, revision, result: probe.data ?? null } : undefined
   const rows = current?.result?.agents ?? []
   const selected = rows.find(row => row.agent === agent)
   const checking = active && !current

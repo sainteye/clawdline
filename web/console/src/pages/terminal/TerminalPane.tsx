@@ -10,6 +10,7 @@ import { TerminalView } from "./TerminalView.js"
 import { TerminalBackButton } from "./TerminalBackButton.js"
 import { CloudTerminalPage } from "./CloudTerminalPage.js"
 import { CloudTerminalSkeleton } from "./TerminalSkeleton.js"
+import { useRead } from "../../reads/hooks.js"
 import "./terminal.css"
 
 /**
@@ -32,8 +33,6 @@ export function TerminalPane({ route, create = false, shown }: {
   create?: boolean
   shown: boolean
 }) {
-  const [place, setPlace] = useState<{ asked: string; id: string; label: string } | "loading" | "failed">("loading")
-  const [again, setAgain] = useState(0)
   const hosted = hostedConsole()
   const [host, setHost] = useState<TerminalHost | null>(null)
   const [cloud, setCloud] = useState<ProjectReadState<ProjectPlacePage>>({ state: "loading" })
@@ -56,23 +55,14 @@ export function TerminalPane({ route, create = false, shown }: {
   }, [hosted, route.project, targetMachine])
   useEffect(() => { reader.current?.host(host) }, [host, route.project])
 
-  useEffect(() => {
-    if (hosted || !route.project) return
-    let live = true
-    setPlace((was) => (was !== "loading" && was !== "failed" && was.asked === route.project ? was : "loading"))
-    readProjectPlaces().then(
-      (page) => {
-        if (!live) return
-        const id = workProjectID(route.project, page.places)
-        const found = page.places.find((p) => p.id === id)
-        setPlace({ asked: route.project, id, label: found?.label ?? "" })
-      },
-      () => live && setPlace("failed"),
-    )
-    return () => {
-      live = false
-    }
-  }, [route.project, hosted, again])
+  // Local: which work project the address names; Retry reads it again.
+  const placeRead = useRead(hosted || !route.project ? null : route.project, async () => {
+    const asked = route.project
+    const page = await readProjectPlaces()
+    const id = workProjectID(asked, page.places)
+    return { asked, id, label: page.places.find((p) => p.id === id)?.label ?? "" }
+  })
+  const place = placeRead.status === "failed" ? (placeRead.reading ? "loading" : "failed") : placeRead.data ?? "loading"
 
   const known = typeof place === "object" && place.asked === route.project ? place : null
   // The machine of the last terminal host: while this pane's own Cloud line
@@ -112,7 +102,7 @@ export function TerminalPane({ route, create = false, shown }: {
       ) : place === "failed" ? note(
         <div className="terminal-note-row">
           <p className="terminal-note" role="alert">{nextWord("terminalProjectsFailed")}</p>
-          <button className="board-button" type="button" onClick={() => setAgain((n) => n + 1)}>{nextWord("terminalRetry")}</button>
+          <button className="board-button" type="button" onClick={placeRead.refresh}>{nextWord("terminalRetry")}</button>
         </div>)
         : !known ? note(<p className="terminal-note">{nextWord("terminalListLoading")}</p>)
           : !project ? note(<p className="terminal-note" role="alert">{nextWord("terminalProjectUnknown")}</p>)

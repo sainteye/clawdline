@@ -8,6 +8,7 @@ import {MessageMenu} from "./MessageMenu"
 import type {Words} from "./words"
 import {useDevServerObservation,serverObservationScope,type DevServerObservation} from "./useDevServerObservation"
 import type {ServerObservationState} from "./dev-server-observation"
+import {identityOf,useRead} from "../reads/hooks.js"
 import "./dev-servers.css"
 import "./message-reactions.css"
 
@@ -151,17 +152,14 @@ export function ServerRow({server,w,active,localSource,canRead,addressesAvailabl
 }
 
 function ServerLogs({source,bot,server,w,onClose}:{source:SourceClient;bot:W.ProjectAssistantBot;server:Server;w:Words;onClose:()=>void}){
-  const dialog=useRef<HTMLDialogElement>(null),[log,setLog]=useState<W.ProjectAssistantDevServerLog|null>(null),[error,setError]=useState(""),[tick,setTick]=useState(0)
+  const dialog=useRef<HTMLDialogElement>(null)
   useEffect(()=>{const node=dialog.current;showModalWithoutChoice(node);return()=>node?.close()},[])
-  useEffect(()=>{
-    const control=new AbortController();setLog(null);setError("")
-    void source.devServerLogs!(bot.key,server.id,control.signal).then(result=>{if(!control.signal.aborted){setLog(result.log??null)}}).catch(e=>{if(!control.signal.aborted)setError(errorCode(e))})
-    return()=>control.abort()
-  },[source,bot.key.machine_id,bot.key.bot_id,server.id,tick])
+  const logs=useRead(JSON.stringify([identityOf(source),bot.key.machine_id,bot.key.bot_id,server.id]),signal=>source.devServerLogs!(bot.key,server.id,signal).then(result=>result.log??null))
+  const error=logs.status==="failed"&&!logs.reading?errorCode(logs.error):"",log=logs.reading?null:logs.data??null
   return createPortal(<dialog ref={dialog} className="project-assistants pa-server-logs" data-modal-dismiss="true" aria-label={w.serverLogs+" · "+(server.name||server.command)} onCancel={event=>{event.preventDefault();onClose()}}>
     <header><h3>{server.name||server.command}</h3><button type="button" onClick={onClose}>{w.close}</button></header>
     <p className="pa-server-command"><code>{server.command}</code><br/>{server.folder}</p>
-    <button type="button" onClick={()=>setTick(t=>t+1)}>{w.serverRefresh}</button>
+    <button type="button" onClick={logs.refresh}>{w.serverRefresh}</button>
     {error?<p role="alert">{w.unavailable} ({error})</p>:!log?<p role="status">{w.loading}</p>:<>{log.truncated&&<p role="status">{w.serverLogTail}</p>}<pre>{log.text||w.serverLogEmpty}</pre></>}
   </dialog>,document.body)
 }

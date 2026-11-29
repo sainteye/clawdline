@@ -78,7 +78,7 @@ import { VideoCards } from "./VideoCards.js"
 import { ToolOutput, ToolResult, foldsToolOutput } from "./ToolResult.js"
 import { AsyncQuestion } from "./AsyncQuestion.js"
 import { NativeToolRun, nativeRunLength } from "./NativeToolActivity.js"
-import { useNow } from "../reads/hooks.js"
+import { useNow, useRead } from "../reads/hooks.js"
 import { ToolRow, ToolRunToggle } from "./ToolPresentation.js"
 import { transcriptSkillCards, useSessionSkills } from "./SkillUse.js"
 
@@ -2187,21 +2187,8 @@ function copyWithListNumbers(ev: ClipboardEvent<HTMLElement>) {
  */
 function useSession(id: string, row?: SessionRow): SessionRow | undefined {
   const shown = row ?? L.orderedRows().find((r) => r.id === id)
-  const [fetched, setFetched] = useState<SessionRow | undefined>(undefined)
-  const missing = !shown
-  useEffect(() => {
-    if (!missing) return
-    let alive = true
-    client
-      .sessions()
-      .then((snap) => {
-        if (alive) setFetched(snap.sessions.find((r) => r.id === id))
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [id, missing])
+  // Read the list only while the row is missing from the live one.
+  const fetched = useRead(shown ? null : id, () => client.sessions().then((snap) => snap.sessions.find((r) => r.id === id))).data
   return shown ?? fetched
 }
 

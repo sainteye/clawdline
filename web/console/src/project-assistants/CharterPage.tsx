@@ -11,7 +11,7 @@ import { changedCharterSections, charterSections, replaceCharterSection, section
 import { charterFormat, charterNames, charterProblem, charterWord } from "./charter-words"
 import type { Words } from "./words"
 import "./charter.css"
-import { useEvery } from "../reads/hooks.js"
+import { identityOf, useEvery, useRead } from "../reads/hooks.js"
 
 // One Project's team charter where a chat would be: the sections as cards,
 // each editable in place; the lead's pending proposals as diffs; and, in a
@@ -456,18 +456,14 @@ function CharterHistory({ api, project, doc, busy, language, onClose, onRestore,
   onClose: () => void; onRestore: (version: number) => void; nameOf: (botID: string) => string
 }) {
   const [selected, setSelected] = useState(doc.version)
-  const [old, setOld] = useState<{ now?: CharterVersion; before?: CharterVersion } | null>(null)
-  const [error, setError] = useState("")
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => { panel.current?.querySelector<HTMLElement>(".pa-charter-history-close")?.focus({ preventScroll: true }) }, [])
-  useEffect(() => {
-    const control = new AbortController()
-    setOld(null); setError("")
-    const read = (version: number) => version < 1 ? Promise.resolve(undefined) : api.read(project, version, control.signal).then(answer => answer.selected)
-    Promise.all([read(selected), read(selected - 1)]).then(([now, before]) => { if (!control.signal.aborted) setOld({ now, before }) },
-      problem => { if (!control.signal.aborted) setError(charterProblem(problem)) })
-    return () => control.abort()
-  }, [api, project.machine_id, project.project_id, selected, doc.version])
+  const versions = useRead(JSON.stringify([identityOf(api), project.machine_id, project.project_id, selected, doc.version]), signal => {
+    const read = (version: number) => version < 1 ? Promise.resolve(undefined) : api.read(project, version, signal).then(answer => answer.selected)
+    return Promise.all([read(selected), read(selected - 1)]).then(([now, before]): { now?: CharterVersion; before?: CharterVersion } => ({ now, before }))
+  })
+  const old = versions.status === "ready" ? versions.data ?? null : null
+  const error = versions.status === "failed" ? charterProblem(versions.error) : ""
   const date = new Intl.DateTimeFormat(language, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })
   const changes = old ? changedCharterSections(old.before?.text ?? "", old.now?.text ?? "") : []
   const playbooksChanged = !!old && changedPlaybooks(old.before?.playbooks ?? [], old.now?.playbooks ?? []).length > 0

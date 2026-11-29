@@ -1,4 +1,5 @@
-import {useEffect,useId,useState} from "react"
+import {useId} from "react"
+import {identityOf,useRead} from "../reads/hooks.js"
 import {builtinDisplay} from "../builtin-display"
 import type * as W from "@clawdline/contract"
 import {errorCode,type SourceClient} from "./client"
@@ -6,8 +7,8 @@ import type {Words} from "./words"
 import {ConnectorCredential} from "./ConnectorCredential"
 
 export function ExtensionSettings({source,bot,value,onChange,w,bare=false}:{bare?:boolean;source?:SourceClient;bot:W.ProjectAssistantBot;value:W.ProjectAssistantExtensionSelection;onChange:(v:W.ProjectAssistantExtensionSelection)=>void;w:Words}){
- const [catalog,setCatalog]=useState<W.ProjectAssistantExtensionCatalog|null>(null),[error,setError]=useState("")
- useEffect(()=>{const c=new AbortController();setCatalog(null);setError("");if(source?.canLoginProfiles?.()&&source.extensions)void source.extensions(bot.key,bot.conversation_id,c.signal).then(v=>{if(!c.signal.aborted)setCatalog(v.catalog)}).catch(e=>{if(!c.signal.aborted)setError(errorCode(e))});return()=>c.abort()},[source,bot.key.machine_id,bot.key.bot_id,bot.conversation_id,bot.agent])
+ const read=useRead(source?.canLoginProfiles?.()&&source.extensions?JSON.stringify([identityOf(source),bot.key.machine_id,bot.key.bot_id,bot.conversation_id,bot.agent]):null,signal=>source!.extensions!(bot.key,bot.conversation_id,signal).then(v=>v.catalog))
+ const catalog=read.data??null,error=read.status==="failed"?errorCode(read.error):""
  const purposeId=useId()
  const choose=(offer:W.ProjectAssistantExtensionOffer,on:boolean)=>{const field=offer.kind==="skill"?"skills":"connectors",refs=value[field].filter(r=>r.id!==offer.id);if(on)refs.push({id:offer.id,fingerprint:offer.fingerprint});onChange({...value,[field]:refs})}
  return <section className="pa-rules" aria-label={w.extensions}>{!bare&&<h3>{w.extensions}</h3>}<p className="pa-settings-note">{w.extensionScope}</p>

@@ -1,20 +1,18 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { useRead } from "../../reads/hooks.js"
 import { failureSentence } from "../../refusals/refusal-text.js"
 import { HourlyVisitChart } from "./HourlyVisitChart.js"
 import { demoVisits, readVisits, visitDailyAccounts, visitHourlyValues, VISIT_BOUNDS, type VisitGroup, type Visits } from "./visits.js"
 import type { Say } from "./words.js"
 
 export function VisitsOverview({ apiOrigin, demo, refreshToken, say, locale }: { apiOrigin: string; demo: boolean; refreshToken: string; say: Say; locale: string }) {
-  const [days,setDays]=useState(1), [page,setPage]=useState(1), [pagesPage,setPagesPage]=useState(1), [retry,setRetry]=useState(0)
-  const [state,setState]=useState<{kind:"loading"}|{kind:"failed";code:string}|{kind:"ready";data:Visits}>({kind:"loading"})
-  useEffect(()=>{
-    const abort=new AbortController(), timeout=setTimeout(()=>abort.abort("analytics_timeout"),VISIT_BOUNDS.readMs)
-    setState({kind:"loading"})
-    const data=demo?Promise.resolve(demoVisits(days,page)):readVisits(fetch,apiOrigin,days,page,abort.signal,pagesPage)
-    let active=true
-    void data.then(data=>{if(active)setState({kind:"ready",data})}).catch(error=>{if(active)setState({kind:"failed",code:error instanceof Error?error.message:"analytics_unavailable"})}).finally(()=>clearTimeout(timeout))
-    return()=>{active=false;clearTimeout(timeout);abort.abort()}
-  },[apiOrigin,demo,refreshToken,days,page,pagesPage,retry])
+  const [days,setDays]=useState(1), [page,setPage]=useState(1), [pagesPage,setPagesPage]=useState(1)
+  const read=useRead(JSON.stringify([apiOrigin,demo,refreshToken,days,page,pagesPage]),signal=>{
+    const abort=new AbortController(), timeout=setTimeout(()=>abort.abort("analytics_timeout"),VISIT_BOUNDS.readMs), stop=()=>abort.abort(signal.reason)
+    signal.addEventListener("abort",stop)
+    return (demo?Promise.resolve(demoVisits(days,page)):readVisits(fetch,apiOrigin,days,page,abort.signal,pagesPage)).finally(()=>{clearTimeout(timeout);signal.removeEventListener("abort",stop)})
+  })
+  const state:{kind:"loading"}|{kind:"failed";code:string}|{kind:"ready";data:Visits}=read.status==="ready"&&read.data?{kind:"ready",data:read.data}:read.status==="failed"&&!read.reading?{kind:"failed",code:read.error instanceof Error?read.error.message:"analytics_unavailable"}:{kind:"loading"}
   const n=new Intl.NumberFormat(locale), format=(v:number)=>n.format(v), seconds=(ms:number)=>say("visitsSeconds",{n:format(Math.round(ms/1000))})
   const label=(key:string)=>({reddit:"Reddit",github:"GitHub",google:"Google",bing:"Bing",hackernews:"Hacker News",producthunt:"Product Hunt",x:"X",direct:say("visitsDirect"),other:say("visitsOther"),none:say("visitsNoCampaign"),unknown:say("visitsUnknown"),desktop:say("visitsDesktop"),mobile:say("visitsMobile"),tablet:say("visitsTablet"),browser:say("visitsBrowser"),crawler:say("visitsCrawler"),ai:say("visitsAI")}[key]??key)
   const group=(title:string,rows:VisitGroup[],country=false)=> <section className="adm-panel adm-visit-distribution"><h3 className="adm-h3">{title}</h3>{rows.length?<table className="adm-table"><tbody>{rows.map(r=><tr key={r.key}><th scope="row">{country&&r.key!=="unknown"?new Intl.DisplayNames([locale],{type:"region"}).of(r.key)??r.key:label(r.key)}</th><td className="num">{format(r.views)}</td></tr>)}</tbody></table>:<p>{say("visitsEmpty")}</p>}</section>
@@ -22,7 +20,7 @@ export function VisitsOverview({ apiOrigin, demo, refreshToken, say, locale }: {
     <div className="adm-visit-heading"><div><h2 id="adm-visits-title" className="adm-h2">{say("visitsTitle")}</h2><p className="adm-fine">{say("visitsIntro")}</p></div>
       <label className="adm-visit-period">{say("visitsPeriod")}<select value={days} onChange={e=>{setDays(Number(e.target.value));setPage(1);setPagesPage(1)}}>{[1,7,30,90].map(d=><option key={d} value={d}>{d===1?say("visitsToday"):say("visitsDays",{n:d})}</option>)}</select></label>
     </div>
-    {state.kind==="loading"?<div className="adm-panel" role="status" aria-busy="true">{say("visitsLoading")}</div>:state.kind==="failed"?<div className="adm-panel" role="alert"><p>{failureSentence({code:state.code},say("visitsFailed"))}</p><button className="adm-btn" onClick={()=>setRetry(r=>r+1)}>{say("tryAgain")}</button></div>:<>
+    {state.kind==="loading"?<div className="adm-panel" role="status" aria-busy="true">{say("visitsLoading")}</div>:state.kind==="failed"?<div className="adm-panel" role="alert"><p>{failureSentence({code:state.code},say("visitsFailed"))}</p><button className="adm-btn" onClick={read.refresh}>{say("tryAgain")}</button></div>:<>
       <p className="adm-fine">{say("visitsCoverage",{time:state.data.started_at.slice(0,16).replace("T"," ")})}</p>
       <p className="adm-fine">{say("visitsHourlyNote")}</p>
       {state.data.hourly===undefined?<p className="adm-fine" role="status">{say("visitsHourlyUnavailable")}</p>:<div className="adm-visit-charts">{([
