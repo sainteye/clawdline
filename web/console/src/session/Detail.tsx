@@ -99,22 +99,6 @@ function suggestionsTitle(): string {
 }
 
 /**
- * The conversation, which is what this pane is for.
- *
- * In the original the transcript is the pane and the composer is under it, so a
- * person reads and answers without changing what they are looking at. That is
- * the arrangement being replicated, not a list with a detail popover.
- *
- * The header is `renderDetailHead` (`view/transcript.js`) and the markup is
- * `index.html`'s, element for element: the identity block is two buttons, the
- * mark (snippets) and the name (session info).
- *
- * `listUnknown` is the original's `listUnknown()` (`view/waits.js`): true while
- * the first list is still on its way, when the header says nothing rather than
- * "no session open". The list's loading state is not this file's to read, so the
- * page passes it; left out, the header behaves as if the list had arrived.
- */
-/**
  * Whether this conversation has outputs to open. Only a positive index answer
  * reveals the entrance; until then, a change in the existing Session feed
  * (its activity or state) rechecks it without adding a polling timer. The
@@ -131,6 +115,22 @@ function useOutputsKnown(row: SessionRow | null, identity: string): boolean {
   return known
 }
 
+/**
+ * The conversation, which is what this pane is for.
+ *
+ * In the original the transcript is the pane and the composer is under it, so a
+ * person reads and answers without changing what they are looking at. That is
+ * the arrangement being replicated, not a list with a detail popover.
+ *
+ * The header is `renderDetailHead` (`view/transcript.js`) and the markup is
+ * `index.html`'s, element for element: the identity block is two buttons, the
+ * mark (snippets) and the name (session info).
+ *
+ * `listUnknown` is the original's `listUnknown()` (`view/waits.js`): true while
+ * the first list is still on its way, when the header says nothing rather than
+ * "no session open". The list's loading state is not this file's to read, so the
+ * page passes it; left out, the header behaves as if the list had arrived.
+ */
 export function Detail({
   row,
   active,
