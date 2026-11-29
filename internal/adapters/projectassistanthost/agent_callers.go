@@ -1,6 +1,7 @@
 package projectassistanthost
 
 import (
+	"context"
 	"strings"
 	"sync"
 
@@ -21,6 +22,15 @@ type AgentCaller struct {
 	// Outputs is the running turn's own send_file, so a picture lands in the
 	// Bot's chat under that turn's fence exactly as the tool call would.
 	Outputs app.OutputTools
+	// work is the running turn's own tools; Dispatch reaches dispatch_work.
+	work NativeWork
+}
+
+// Dispatch is the running turn's dispatch_work with the request a
+// `clawdline dispatch` brief carries: the same turn fence, destination,
+// person-authority and claims admission, receipt and chat link as the tool.
+func (a AgentCaller) Dispatch(ctx context.Context, id, title, brief string, claims []string, persona string) (pa.WorkLink, error) {
+	return a.work.DispatchWithPersona(ctx, id, title, brief, claims, "", persona)
 }
 
 type agentEntry struct {
@@ -61,7 +71,7 @@ func (h *Host) registerAgent(id string, q app.OpenRequest, tools NativeWork, lif
 		agent = q.Bot.Agent
 	}
 	c.entries[id] = agentEntry{life: life, caller: AgentCaller{Key: q.Bot.Key, Name: q.Bot.Name,
-		Assistant: string(agent), Directory: q.Directory, Outputs: tools}}
+		Assistant: string(agent), Directory: q.Directory, Outputs: tools, work: tools}}
 }
 
 // AgentCaller resolves a conversation id to the Bot whose agent is running a

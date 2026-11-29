@@ -192,6 +192,14 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 			record.Gate.Attempt = req.Respawn.Generation
 		}
 	}
+	// A running Bot agent's `clawdline dispatch` is that Bot's dispatch_work:
+	// same admission, same receipt, the task in its chat strip and its end a
+	// work-completion wake in its chat. Its task.json says only what to do.
+	if req.assistant == nil && req.Schedule == nil && req.Respawn == nil && !req.InternalGate {
+		if bot, ok := b.botRoot(ctx, record.Root); ok {
+			return b.dispatchForBotAgent(ctx, req, record, bot)
+		}
+	}
 	// The line of work it is on, decided from what the dispatch carries
 	// (lines.go in the domain), so its root's to-do is made on that line in
 	// the same transaction as the task.
@@ -569,17 +577,74 @@ func (b *Broker) resolveRootSession(ctx context.Context, root *RootRef) (session
 		return session.Session{}, refuse(http.StatusConflict, "conversation_ambiguous",
 			"More than one live process of the declared assistant proves root.session_id; no owner was selected."+tail)
 	}
-	if _, bot := b.botCaller(ctx, root.SessionID); bot {
-		// Kept: a completion notice is typed into the Root's terminal, and a
-		// Bot's agent has none. The Bot's own dispatch_work carries the
-		// authenticated Bot command its completion wake is delivered under.
-		return session.Session{}, refuse(http.StatusUnprocessableEntity, "root_unresolved",
-			"root.session_id is a Bot's own agent, which has no terminal for a completion notice. "+
-				"Dispatch from the Bot with its dispatch_work tool; the result arrives in its chat.")
-	}
 	return session.Session{}, refuse(http.StatusUnprocessableEntity, "root_unresolved",
 		"root.session_id did not resolve to one live process-bound session; completion notification, "+
 			"grouping and close cascade are not guaranteed."+tail)
+}
+
+// botRoot is the running Bot agent a brief's root names: a conversation no
+// live terminal proves and the Bot host has registered for a turn now.
+func (b *Broker) botRoot(ctx context.Context, root *RootRef) (BotCaller, bool) {
+	if root == nil || b.BotAgent == nil || !isLowercaseUUID(root.SessionID) {
+		return BotCaller{}, false
+	}
+	bot, ok := b.BotAgent(ctx, root.SessionID)
+	if !ok || bot.Assistant == "" {
+		return BotCaller{}, false
+	}
+	_, err := b.terminalFor(ctx, root.SessionID, root.Assistant)
+	var ref Refusal
+	if err == nil || !errors.As(err, &ref) || ref.Code == "conversation_ambiguous" {
+		return BotCaller{}, false
+	}
+	return bot, true
+}
+
+// dispatchForBotAgent hands the CLI's brief to the Bot turn's dispatch_work
+// with the CLI task id as its idempotency key, so a resend is the same Bot
+// command. The Bot's dispatch settings choose agent, model and timeout; the
+// brief's are not used. The task id is the Bot's; the CLI's draft is removed.
+func (b *Broker) dispatchForBotAgent(ctx context.Context, req DispatchRequest, record Record, bot BotCaller) (Dispatched, error) {
+	if bot.Dispatch == nil {
+		return Dispatched{}, refuse(http.StatusUnprocessableEntity, "bot_dispatch_unavailable",
+			"This Bot turn has no dispatch tool, so its agent cannot dispatch; nothing was started.")
+	}
+	link, err := bot.Dispatch(ctx, req.TaskID, record.Title, record.Instructions, record.Claims, record.Persona)
+	if err != nil {
+		return Dispatched{}, botAgentRefusal(err)
+	}
+	r, _, err := b.Record(ctx, link.TaskID)
+	if err != nil {
+		return Dispatched{}, err
+	}
+	if r.ID != req.TaskID {
+		_ = os.RemoveAll(b.Tasks.Path(req.TaskID))
+	}
+	return Dispatched{Record: r, Warnings: quotaWarnings(r.Assistant, r.AssistantQuota)}, nil
+}
+
+// botAgentRefusal says a Bot admission's answer as a broker refusal, so the
+// CLI prints a code and the route logs it. A turn that is over is its own
+// code: the agent's command outlived the turn that may act as the Bot.
+func botAgentRefusal(err error) error {
+	var ref Refusal
+	if errors.As(err, &ref) {
+		return ref
+	}
+	var f *pa.Failure
+	if !errors.As(err, &f) {
+		return err
+	}
+	switch f.Code {
+	case pa.Revoked, pa.StaleGeneration, pa.StaleVersion:
+		return refuse(http.StatusConflict, "bot_turn_ended",
+			"The Bot turn this agent ran under has ended, so it no longer acts as the Bot; nothing was started.")
+	case pa.CapacityFull:
+		return refuseWith(http.StatusTooManyRequests, "over_capacity",
+			"All child slots for this Bot are busy; retry when one finishes.", map[string]any{"retry_after": max(f.RetryAfterSeconds, 60)})
+	}
+	return refuseRaw(http.StatusForbidden, "bot_dispatch_refused",
+		"The Bot's dispatch refused this: "+string(f.Code)+" ("+f.Field+"); nothing was started.")
 }
 
 const claimsMissingMessage = "This task declared no claims, so nothing reserves the paths it is about to write " +

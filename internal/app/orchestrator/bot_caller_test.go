@@ -2,7 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
@@ -84,20 +83,13 @@ func TestLiveCallerAdmitsARunningBotAgentWithoutATerminal(t *testing.T) {
 	}
 }
 
-// A completion notice is typed into the Root's terminal, which a Bot's agent
-// does not have, so dispatch and callback keep root_unresolved for it and
-// name the Bot's dispatch_work instead; a handoff names it too.
-func TestABotAgentIsToldToDispatchWithItsOwnTool(t *testing.T) {
+// A handoff hands the receiver a tab, which a Bot's agent cannot take over,
+// so it keeps sender_is_bot. Dispatch and callback route to the Bot's own
+// work instead (bot_agent_dispatch_test.go).
+func TestABotAgentHandoffIsRefusedByName(t *testing.T) {
 	b, _ := w2Broker(t, t.TempDir())
 	withBotAgent(b)
-	_, err := b.resolveRootSession(t.Context(), &RootRef{SessionID: botConversation, Assistant: "claude"})
-	if refusalCode(err) != "root_unresolved" {
-		t.Fatalf("Bot root answered %v", err)
-	}
-	if r, ok := err.(Refusal); !ok || !strings.Contains(r.Message, "dispatch_work") {
-		t.Fatalf("Bot root refusal does not name dispatch_work: %v", err)
-	}
-	_, _, err = b.OpenHandoff(t.Context(), HandoffRequest{ID: "30000000-0000-4000-8000-000000000001", FromSession: botConversation})
+	_, _, err := b.OpenHandoff(t.Context(), HandoffRequest{ID: "30000000-0000-4000-8000-000000000001", FromSession: botConversation})
 	if refusalCode(err) != "sender_is_bot" {
 		t.Fatalf("Bot handoff answered %v", err)
 	}
