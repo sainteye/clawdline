@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node source tests use the source extension.
 import { webAddress } from "./browser-address.ts"
 
 test("a bare host gains https and a web address is kept", () => {

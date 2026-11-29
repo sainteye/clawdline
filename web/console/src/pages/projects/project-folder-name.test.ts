@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's strip-types runner reads the source extension.
 import { projectFolderPath, validProjectFolderName } from "./project-folder-name.ts"
 
 test("a folder preview uses the selected machine's Unix or Windows root", () => {

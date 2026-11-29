@@ -1,10 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node's strip-types test runner needs the source extension.
 import { playbookCardText, playbookRunOf, playbookSendText, playbookTodoText } from "./playbook-run.ts"
-// @ts-expect-error Node's strip-types test runner needs the source extension.
 import { localizedPlaybook } from "../playbook-words.ts"
-// @ts-expect-error Node's strip-types test runner needs the source extension.
 import { activateCatalog, resetCatalogForTest } from "../catalog.ts"
 import english from "../../public/catalogs/en.json" with { type: "json" }
 import traditionalChinese from "../../public/catalogs/zh-Hant.json" with { type: "json" }

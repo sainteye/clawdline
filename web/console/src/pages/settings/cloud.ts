@@ -1,9 +1,6 @@
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogFormat } from "../../catalog.ts"
 import { client } from "../../client.js"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { remoteReading, type MachineOnly } from "./remote-reading.ts"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 export { MACHINE_ONLY, type MachineOnly } from "./remote-reading.ts"
 import { RefusalError, isRefusal } from "@clawdline/core"
 

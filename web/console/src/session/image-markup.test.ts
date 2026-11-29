@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's type-stripping runner resolves the source file itself.
 import { fitImage, imagePoint, markWidth, panView, zoomView, type MarkupLayout } from "./image-markup.ts"
 
 test("a pointer on a fitted preview maps back to original image pixels", () => {

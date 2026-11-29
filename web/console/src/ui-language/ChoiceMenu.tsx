@@ -1,5 +1,6 @@
 import { ChevronIcon } from "../ui/ChevronIcon.js"
 import { useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import "./choice-menu.css"
 
 export interface ChoiceOption { value: string; label: string; icon?: string; lang?: string }
@@ -33,7 +34,7 @@ export function ChoiceMenu({ value, options, label, disabled, onPick, compact = 
   return <div className={`choice-menu${compact ? " compact" : ""}`} ref={root}>
     <button id={id} ref={trigger} type="button" className="choice-menu-trigger" aria-label={label} aria-haspopup="listbox"
       aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}
-      onKeyDown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); const direction = event.key === "ArrowDown" ? 1 : -1; setTimeout(() => move(direction), 0) } }}>
+      onKeyDown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); const direction = event.key === "ArrowDown" ? 1 : -1; flushSync(() => setOpen(true)); move(direction) } }}>
       {selected.icon && <span className="choice-menu-icon" aria-hidden="true">{selected.icon}</span>}
       <span className="choice-menu-text" lang={selected.lang}>{selected.label}</span><span className="choice-menu-chevron" aria-hidden="true"><ChevronIcon /></span>
     </button>

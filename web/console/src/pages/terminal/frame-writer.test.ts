@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { TerminalFrame, TerminalModes } from "@clawdline/contract"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { cursorStyle, frameBytes, frameDeltaBytes, modeBytes } from "./frame-writer.ts"
 
 const ESC = "\x1b"

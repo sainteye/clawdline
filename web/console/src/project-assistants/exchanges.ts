@@ -1,11 +1,8 @@
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-// @ts-expect-error -- Node's strip-types runner loads source extensions.
 import {failure} from "./client.ts"
-// @ts-expect-error -- Node's strip-types runner loads source extensions.
 import {sameBot,sameConversation} from "./view-state.ts"
 
-// @ts-expect-error -- Node's strip-types runner loads source extensions.
 import {readBotMetadata,readSource,readView} from "./read-views.ts"
 
 export type ExchangeEntry = {exchange:W.ProjectAssistantExchange;seq:number;requestAt?:string;replyAt?:string}

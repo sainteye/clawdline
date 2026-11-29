@@ -18,7 +18,6 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"
 import { parseEnvelopeChannel } from "../legacy/js/net/cloud-crypto.js"
-// @ts-expect-error -- node runs the source TypeScript directly.
 import { RelayReader } from "./relay-reader.ts"
 
 const MACHINE = "mac-a"

@@ -1,10 +1,8 @@
 import { base64Bytes, bytesBase64, envelopeSigningBytes } from "../legacy/js/net/cloud-crypto.js"
 import type { TerminalFrame } from "@clawdline/contract"
 import type { TerminalObservation } from "./terminal-observation.js"
-// @ts-expect-error -- a `.ts` path, so Node's strip-types runner can load this file in its suite.
 import { DirectLink, browserDirectPeers, directAttemptRecorder, sealDirectOffer, type DirectPeerFactory } from "./terminal-direct.ts"
 import { viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
-// @ts-expect-error -- a `.ts` path, so Node's strip-types runner can load this file in its suite.
 import { TERMINAL_DELIBERATE_CLOSE, directCarrierHealthError } from "../health-viewer/direct-words.ts"
 
 export interface TerminalEnvelope {

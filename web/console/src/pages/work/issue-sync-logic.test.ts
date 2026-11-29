@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- a .ts path for Node's type-stripping test runner.
 import { failureKey, readyChoice } from "./issue-sync-logic.ts"
 
 test("a Jira choice waits for its project and issue type", () => {

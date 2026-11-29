@@ -2,9 +2,7 @@
 // `node --test web/console/src/cloud/schedule-move.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { askAgainBeforeRefusing, createdScheduleID, hookMoveRequest, movedRevision, moveSchedule, planScheduleMove, recordBody, refusedAsStaleRevision, refusedByOlderBinder, refusedByOlderTarget, retargetInstructions, targetBody, type MoveHook, type MoveRecord, type MovePlace } from "./schedule-move.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { answerSchedulePresence, choosesMachine, groupSchedules, noteScheduleMachineAnswered, publishScheduleFleet, recheckSchedulePresence, scheduleFleet, silentMachineWord, type ScheduleFleet } from "./schedule-machines.ts"
 
 const record: MoveRecord = {

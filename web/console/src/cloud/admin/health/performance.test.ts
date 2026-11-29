@@ -1,10 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strip-types tests import source files.
 import { parsePerformance, readPerformance, PERFORMANCE_LIMITS } from "./performance.ts"
-// @ts-expect-error -- Node strip-types tests import source files.
 import { performanceFixture } from "./performance-fixture.ts"
-// @ts-expect-error -- Node strip-types tests import source files.
 import { healthRoute, healthHref } from "./route.ts"
 
 test("service performance preserves missing, no traffic and stale evidence",()=>{

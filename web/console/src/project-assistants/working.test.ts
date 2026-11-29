@@ -1,9 +1,7 @@
 import type * as W from "@clawdline/contract"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error Node executes source extensions.
 import { activityOf, elapsed, rowActivity, rosterActivity, botRosterActivity, chatMood } from "./working.ts"
-// @ts-expect-error Node executes source extensions.
 import {words} from "./words.ts"
 const trace = (category: string, text: string) => ({ turn_id: "t", category, text, complete: false })
 test("a running Bot shows its latest tool call, or that it is writing",()=>{

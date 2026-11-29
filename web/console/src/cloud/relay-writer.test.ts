@@ -10,17 +10,13 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import type { TranscriptPage } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { RelayReader, TRANSCRIPT_EXPECT_MS, TRANSCRIPT_EXPECT_REREAD_MS, type CloudEvent, type CloudIdentity, type CloudRow } from "./relay-reader.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { CARRIED_READS, RelayWriter, writeRoute, type CloudWriteClient } from "./relay-writer.ts"
-// @ts-expect-error -- Node loads the actual voice tool with type stripping.
 import { runCopilotTool, toolTrace } from "../realtime/copilot-tools.ts"
 // The copied client's own failure constructor: what the machine's refusal really becomes.
 import { failureFromMac } from "../legacy/js/net/cloud-failure.js"
 import { CatalogCloudClient } from "./refusal-client.js"
 import japanese from "../../public/catalogs/ja.json" with { type: "json" }
-// @ts-expect-error -- Node runs the source test with type stripping.
 import { activateCatalog, catalogRefusalDetail, resetCatalogForTest } from "../catalog.ts"
 
 type Call = [string, ...unknown[]]

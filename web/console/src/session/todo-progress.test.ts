@@ -1,8 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { inCatalog } from "../catalog-testing.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { todoProgress, todoProgressLabel } from "./todo-progress.ts"
 
 const me = "c0ffee00-0000-4000-8000-000000000000"

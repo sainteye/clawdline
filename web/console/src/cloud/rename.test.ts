@@ -9,7 +9,6 @@
 // said over an answer that actually said so.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see forget.test.ts.
 import { NAME_MAX, renameMachine } from "./rename.ts"
 
 const API = "https://api.example.test"

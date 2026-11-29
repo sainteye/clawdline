@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { STATUS_FRESH_MS, statusProjection } from "./status-projection.ts"
 
 const INVENTORY = "__clawdline_inventory_v1__"

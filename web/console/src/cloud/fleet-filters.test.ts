@@ -1,9 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { SessionRow } from "@clawdline/contract"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { matchesFleetFilter } from "./fleet-filters.ts"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { matchesLocalStateFilter } from "../session/state-filter.ts"
 import type { ProjectedSession } from "./all-machine-sessions.js"
 

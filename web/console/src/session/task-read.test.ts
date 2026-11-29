@@ -2,7 +2,6 @@
 // `node --test web/console/src/session/*.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { TaskReadTrail, taskReadReason } from "./task-read.ts"
 
 /** The two failures `ClawdlineClient` rejects with (`core/src/refusal.ts`). */

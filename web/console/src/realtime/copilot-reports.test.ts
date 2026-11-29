@@ -1,6 +1,5 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-// @ts-expect-error -- Node runs the TypeScript source.
 import {nextReport,continueReport,SpokenSessions,SessionReportQueue,relativeSession,groupByProject,projectBatchSize,projectName,sessionBatchSize,sessionNamePosition,type SessionReportPage} from './copilot-reports.ts'
 const a={id:'one',label:'Browser keyboard',machine:'machine-a',conversation:'conversation-a'}
 const b={id:'two',label:'Voice workflow',machine:'machine-b',conversation:'conversation-b'}

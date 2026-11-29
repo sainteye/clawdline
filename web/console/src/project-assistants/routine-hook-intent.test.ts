@@ -1,8 +1,6 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import {performRoutineHook,routineScopeIdentity,validRoutineHookAnswer} from "./routine-hook-intent.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {readRoutineIntent} from "./routine-intent.ts"
 const key={machine_id:"synthetic",bot_id:"bot"},project={machine_id:"synthetic",project_id:"project",canonical_id:"canonical",kind:"repository" as const}
 const scope={key,project,conversation_id:"chat"}

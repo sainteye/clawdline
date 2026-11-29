@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node source tests use the source extension.
 import { nativeTerminalAvailable, nativeTerminalCommand } from "./native-terminal-command.ts"
 
 test("all slash commands, including future names, can continue in the same CLI",()=>{

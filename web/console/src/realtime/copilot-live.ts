@@ -1,6 +1,4 @@
-// @ts-expect-error -- Node's type-stripping tests resolve the source module.
 import { SESSION_STATUS_SPEECH } from './copilot-speech.ts'
-// @ts-expect-error -- Node's type-stripping tests resolve the source module.
 import {callControlGuidance} from './copilot-call-control.ts'
 /**
  * The voice copilot over GPT-Live (docs/voice.md, "GPT-Live calls").
@@ -17,7 +15,6 @@ import {callControlGuidance} from './copilot-call-control.ts'
  * 2026-11-15 (developers.openai.com/api/docs/guides/live-delegation and
  * live-conversations). Nothing here was checked against a live session yet.
  */
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { COPILOT_TOOLS, DEFAULT_SPEED, REPLY_CHARS, SPEEDS, briefingSection, extraSection, githubReportInstructions, instructionsFor, languageRule, originSection, type CallOptions } from './copilot-tools.ts'
 
 /** The backend model the machine opens a session with (copilot.LiveBackendModel). */

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { DirectTodoV2, SessionWorkV2 } from "../pages/work/api.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { retainCreatedTodos, showCreatedTodo } from "./todo-created.ts"
 
 const todo = (id: string, text = id): DirectTodoV2 => ({

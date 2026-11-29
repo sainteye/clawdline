@@ -1,6 +1,5 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import {decisionTraceBody,newDecisionAttempt} from "./decision-trace.ts"
 
 test("a decision trace carries identifiers only, never the reply text", () => {

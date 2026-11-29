@@ -1,6 +1,5 @@
 import type { ProjectedSession } from "./all-machine-sessions.js"
 
-// @ts-expect-error -- Node's type-stripping runner resolves the source .ts file.
 import { matchesCurrentSessionState, type SessionStateFilter } from "../session/state-filter.ts"
 export type FleetFilter = SessionStateFilter
 

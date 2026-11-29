@@ -1,15 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node executes source extensions.
 import { inCatalog } from "../catalog-testing.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { readView,readViewRequest,mergeTimeline,eventTimeline,turnSummary,replyInputPreference,steerFallback,steerFallbackReason,replyInputPatch,queuedSendNow } from "./read-views.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { en,zhHant as zh } from "./words.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { errorCode } from "./client.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { partitionMessages } from "./chat-items.ts"
 
 const key={machine_id:"synthetic",bot_id:"bot"}

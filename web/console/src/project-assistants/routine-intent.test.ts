@@ -3,7 +3,6 @@ import assert from "node:assert/strict"
 import {
   compileRoutineCalendar, editableRoutineTrigger, newRoutineTriggerDraft, readRoutineCalendar,
   readRoutineIntent, routineTriggerDraft, routineTriggerForSave, updateRoutineCalendar, type RoutineRepeat,
-// @ts-expect-error -- Node executes source extensions.
 } from "./routine-intent.ts"
 
 const key={machine_id:"synthetic-source",bot_id:"synthetic-bot"}

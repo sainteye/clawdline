@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test, { mock } from "node:test"
-// @ts-expect-error -- Node strips TypeScript for this focused test.
 import { beginTerminalClose, observeTerminalEnded, observeTerminalRunning, settleTerminalClose, terminalCloseState, TERMINAL_CLOSE_UNKNOWN_MS } from "./terminal-close-state.ts"
 
 test("a close outcome follows its exact machine, terminal, and request", () => {

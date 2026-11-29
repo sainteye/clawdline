@@ -5,9 +5,7 @@
  * never "nothing to do": an unknown schema, an unknown action, or a link that does
  * not point at one of this console's own incident screens is not shown as zero.
  * Nothing is imported at run time, so node's strip-types tests load it as it is. */
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { HEALTH_UI_LIMITS, healthGet, HealthReadBusy, retryAfterMs } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { INCIDENT_ID } from "./stored.ts"
 
 export const ATTENTION_SCHEMA = "clawdline.health_attention.v1"

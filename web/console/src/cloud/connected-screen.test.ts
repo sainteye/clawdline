@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { screenAfterConnected } from "./state.ts"
 
 test("a connected renewal leaves an open machine-management confirmation in place", () => {

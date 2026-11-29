@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's type-stripping runner loads the source directly.
 import { arrangeFleetRows, fleetWaitingKey } from "./fleet-order.ts"
 import type { ProjectedSession } from "./all-machine-sessions.js"
 

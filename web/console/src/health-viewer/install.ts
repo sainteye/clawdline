@@ -7,7 +7,6 @@
 // (`legacy/js/net/viewer-health-hook.js`); starting another stops the first,
 // and stopping clears what it held.
 import type { ViewerHealthOptions, ViewerHealthState, ViewerHealthStatus } from "./producer.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { ViewerHealthProducer } from "./producer.ts"
 import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
 

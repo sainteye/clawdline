@@ -1,9 +1,6 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { ProjectAssistantRosterFrameTypeValues, ProjectAssistantErrorCodeValues } from "../../../contract/src/generated.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { failure } from "./client.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { readSource, readBotMetadata } from "./read-views.ts"
 import { READ_PLAINTEXT_BYTES_LIMIT } from "../legacy/js/net/read-compression.js"
 

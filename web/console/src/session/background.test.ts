@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { SessionRow, SessionShell, ShellOutputReply } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { listRunningAgents, backgroundCounts, backgroundLine, backgroundLive, openShell, showsBackground, stepShell, sticksToBottom } from "./background.ts"
 
 const words = {

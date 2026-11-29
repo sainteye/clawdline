@@ -2,7 +2,6 @@
 // between reads: `node --test web/console/src/session/attention-reads.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { attentionReads, countMoveNeedsRead, unresolvedNoteCount } from "./attention-reads.ts"
 
 test("a Session the row says has no notes reads none of them", () => {

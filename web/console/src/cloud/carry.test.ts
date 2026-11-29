@@ -13,15 +13,10 @@ import { readFileSync, readdirSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { SessionInfo } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { ANSWERED_HERE, CARRIED, CARRY_TABLE, DEFERRED, DEFERRED_ASKED, MACHINE_ONLY, NO_MACHINE_ROUTE, usageOverviewQuery, machineOnly, notCarriedDetail, uncarried, uncarriedWordOf, words } from "./carry.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { RelayReader, type CloudIdentity, type CloudRow, type CloudSessions } from "./relay-reader.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { RelayWriter, writeRoute, type CloudWriteClient } from "./relay-writer.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { BUILTIN_TAG, DEFAULT_TAG, bundledCatalog, catalogTag, catalogURL } from "./strings.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { contextCell } from "../session/context.ts"
 
 const here = dirname(fileURLToPath(import.meta.url))

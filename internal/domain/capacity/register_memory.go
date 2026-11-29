@@ -25,6 +25,11 @@ func memoryBounds() []Entry {
 			EvictedBy: Person,
 			Sources:   []string{"internal/adapters/memory.ArchiveEntryLimit"},
 		},
+		// Model dreaming (docs/project-memory.md): the run log and the
+		// suggestions it keeps, and the file that holds them.
+		{Name: "memory.dream_runs", Class: Journal, Unit: Rows, Limit: 30, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/adapters/memory.MindRunLimit"}},
+		{Name: "memory.dream_suggestions", Class: Evidence, Unit: Rows, Limit: 64, AtLimit: Refuse, Told: []Channel{Diagnostics, Health}, EvictedBy: Person, Sources: []string{"internal/adapters/memory.MindReviewLimit"}},
+		{Name: "memory.dream_state_bytes", Class: Buffer, Unit: Bytes, Limit: 1 << 20, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/adapters/memory.mindFileReadLimit"}},
 		{
 			// One entry's body. An add or update past it is refused before
 			// anything is written; the request body and the file read are

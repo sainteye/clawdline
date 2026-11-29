@@ -5,7 +5,6 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { Coverage, StoredEvent, StoredGroup, StoredSource } from "./stored.ts"
 import type { PanelQuality } from "./timeline.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { axisOf, bottleneck, eventLanes, filterLoaded, groupLanes, problems, qualitySummary, seqLanes, sourceMarks, stageMatrix, traceLanes, windowBands } from "./timeline.ts"
 
 const FROM = Date.parse("2026-10-20T11:00:00.000Z")

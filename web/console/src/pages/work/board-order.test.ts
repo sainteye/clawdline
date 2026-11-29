@@ -1,7 +1,6 @@
 // The Board keeps what is on screen in place: `node --test web/console/src/pages/work/board-order.test.ts`.
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { arrangeWorkItems, workItemPlaces } from "./board-order.ts"
 
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id)

@@ -14156,6 +14156,64 @@
   },
   {
     "Register": "daemon",
+    "Name": "memory.dream_runs",
+    "Class": "journal",
+    "Unit": "rows",
+    "Limit": 30,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/memory.MindRunLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "memory.dream_state_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 1048576,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/memory.mindFileReadLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "memory.dream_suggestions",
+    "Class": "evidence",
+    "Unit": "rows",
+    "Limit": 64,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "health"
+    ],
+    "EvictedBy": "person",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/memory.MindReviewLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "memory.entries",
     "Class": "evidence",
     "Unit": "rows",

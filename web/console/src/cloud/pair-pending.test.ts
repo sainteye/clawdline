@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { CloudViewerSession } from "../legacy/js/net/cloud-boot.js"
-// @ts-expect-error -- a `.ts` path, for node's strip-types test runner.
 import { durablePairViewer, resumePendingPairing, type PairingScope, type PendingPairingStore } from "./pair-pending.ts"
 import type { PendingPairing } from "./copied.js"
 

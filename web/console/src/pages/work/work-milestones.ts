@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node runs work-milestones.test.ts against this source file.
 import { localizedLiteralList } from "../../catalog.ts"
 import type { WorkV2Phase } from "./api.js"
 

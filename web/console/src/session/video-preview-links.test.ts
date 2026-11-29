@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's source test runner needs the TypeScript extension.
 import { videoLocatorFromHash, videoLocatorFromLink } from "./video-preview-links.ts"
 import { documentHash } from "../legacy/js/net/document-links.js"
 

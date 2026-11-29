@@ -1,8 +1,5 @@
-// @ts-expect-error -- The Node test runner imports the same source as Vite.
 import { supportCall, SupportFailure } from "../support/api.ts"
-// @ts-expect-error -- The Node test runner imports the same source as Vite.
 import { SUPPORT_LOCALES, REQUEST_TYPES } from "../support/model.ts"
-// @ts-expect-error -- The Node test runner imports the same source as Vite.
 import { progressStages, type CommunityTopic, type PublicAuthor } from "./model.ts"
 type RecordValue = Record<string, unknown>
 const object = (v:unknown):v is RecordValue => !!v && typeof v === "object" && !Array.isArray(v)

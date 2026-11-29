@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node loads the TypeScript source directly.
 import { ScheduleRecovery, retainScheduleRows } from "./schedules-recovery.ts"
 
 test("the first failed list recovers when a Session answer proves the machine is reachable", () => {

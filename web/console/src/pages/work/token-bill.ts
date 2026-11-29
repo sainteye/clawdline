@@ -1,5 +1,4 @@
 import type { UsageBill, UsageCategory, UsageGap, UsageItem, UsageReason, UsageSession, UsageTokens } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, so Node's strip-types runner can load this file in token-bill.test.ts.
 import { workWordIn, type WorkWord } from "./words.ts"
 
 /*

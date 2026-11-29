@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner needs source extensions.
 import { DEMO_FILMS, demoFilmFor } from "./copilot-demo-films.ts"
 
 test("the demo film follows the console's language and the screen's width", () => {

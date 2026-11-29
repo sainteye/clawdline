@@ -1,10 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's strip-types runner loads the source directly.
 import { acquireTerminalConnection, invalidateTerminalConnections, TERMINAL_IDLE_MS } from "./terminal-connection-owner.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source directly.
 import { TerminalChannelTransport, type TerminalChannelEvent } from "./terminal-transport.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source directly.
 import { setTerminalHost } from "./terminal-host.ts"
 
 test("navigation, refresh and concurrent readers share one valid connection", async (t) => {

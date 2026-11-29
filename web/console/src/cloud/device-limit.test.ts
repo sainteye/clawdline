@@ -9,7 +9,6 @@
 // same ticket is given a session.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts.
 import { COPIED_TIER_FALLBACK, DeviceLimitRun, RECENT_USE_MS, byIdle, knownTier, readFailure, type DeviceLimitState } from "./device-limit.ts"
 import { CloudViewerSession } from "../legacy/js/net/cloud-boot.js"
 import { cloudViewerDeviceMetadata } from "../legacy/js/net/cloud-onboarding.js"

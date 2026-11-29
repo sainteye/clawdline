@@ -1,8 +1,6 @@
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import {failure} from "./client.ts"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import {readSource} from "./read-views.ts"
 
 /** The source owns the same registered 100 MiB/5 MiB/384 KiB bounds. */

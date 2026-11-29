@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's strip-types runner loads source paths.
 import { manageTerminalConnections } from "./terminal-connections.ts"
 import type { RelayEvent } from "./terminal-transport.js"
 

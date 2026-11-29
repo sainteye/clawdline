@@ -6,7 +6,6 @@
 // before the daemon ever saw it, and the write would be refused as unkeyed.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/relay-writer.test.ts.
 import { pressKey } from "./press-key.ts"
 
 test("two presses are two requests, each one a header value", () => {

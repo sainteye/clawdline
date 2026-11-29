@@ -1,9 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { WorkGateCompactRead, WorkGateRoundSummary } from "@clawdline/contract"
-// @ts-expect-error -- a .ts path for Node's type-stripping test runner.
 import { gateSnapshotText, gateStatus, roundStatus } from "./gate-status.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { withCatalog } from "../../catalog-testing.ts"
 
 withCatalog("zh-Hant")

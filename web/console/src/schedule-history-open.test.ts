@@ -3,7 +3,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 import { historyRecordFor, shouldOpenHistory } from "./schedule-history-open.ts"
 
 // Measured on 2026-09-27 against app.clawdline.com: with one schedule's sheet

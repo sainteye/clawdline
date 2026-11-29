@@ -1,6 +1,5 @@
 import { deepEqual, equal } from "node:assert/strict"
 import { test } from "node:test"
-// @ts-expect-error -- Node runs the source TypeScript test directly.
 import { clockExecutor, clockRule, clockScheduleRecord } from "./schedule-clock.ts"
 
 const form = {

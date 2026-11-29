@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's strip-types runner loads this module directly.
 import { TAB_CARRY_KEY, carriedClientID, type TabCarryScope } from "./tab-carry.ts"
 
 function tab(stored: Map<string, string> = new Map()) {

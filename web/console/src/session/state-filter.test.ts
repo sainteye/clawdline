@@ -1,7 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import type { SessionRow } from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner reads the source extension.
 import { matchesLocalStateFilter, stateFilterCounts } from "./state-filter.ts"
 const row = (extra: Partial<SessionRow> = {}): SessionRow => ({ state: "idle", ...extra } as SessionRow)
 

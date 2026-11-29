@@ -1,0 +1,20 @@
+# Console files that waited two animation frames, or set a timer without a
+# delay, when web/console/tools/check-timer-workarounds.mjs was written
+# (2026-11-29): path, count, tab-separated. A count may not grow; this list
+# only shrinks (--tighten).
+web/console/src/bar/main.tsx	1
+web/console/src/cloud/CloudSessionSheets.tsx	1
+web/console/src/cloud/admin/health/incident-screens.tsx	1
+web/console/src/cloud/admin/health/screens.tsx	1
+web/console/src/cloud/relay-reader.ts	1
+web/console/src/cloud/status-client.js	1
+web/console/src/doctor/DoctorBlock.tsx	1
+web/console/src/legacy/js/core/env.js	1
+web/console/src/project-assistants/Chat.tsx	1
+web/console/src/project-assistants/ImageViewer.tsx	1
+web/console/src/project-assistants/OutputViewer.tsx	1
+web/console/src/project-assistants/WorkingTransition.tsx	1
+web/console/src/session/Start.tsx	1
+web/console/src/session/lightbox-steps.ts	1
+web/console/src/session/skill-feed.ts	1
+web/console/src/view-plugins/bridge.ts	1

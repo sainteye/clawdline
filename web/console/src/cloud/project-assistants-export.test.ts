@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import { ProjectAssistantSourceClient, capturedAssistantRelayFetch, type AssistantGrant } from "./project-assistants.ts"
 
 test("downloaded Bot export retains stored routine and group fields through captured Cloud reads", async () => {

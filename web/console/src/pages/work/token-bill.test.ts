@@ -4,11 +4,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import type { UsageBill, UsageGap, UsageReason } from "@clawdline/contract"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { UsageCache, cardLine, formatCost, formatShare, formatTokens, gapWords, itemAbove, moneyOf, reasonWords, sessionReasonWords } from "./token-bill.ts"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { workWordIn } from "./words.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { pattern, wordCall } from "../../catalog-testing.ts"
 
 const card = readFileSync(new URL("./WorkV2.tsx", import.meta.url), "utf8")

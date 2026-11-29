@@ -3,7 +3,6 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import type { SessionMenu } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { menuFingerprint, sha256Hex } from "./fingerprint.ts"
 
 // The same menu `internal/domain/session/fingerprint_test.go` hashes, as the

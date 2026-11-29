@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-// @ts-expect-error -- Node's strip-types runner loads this source directly.
 import { ITermConsent, type ITermConsentTarget } from "./iterm-consent.ts"
 
 function fixture(value: boolean | undefined = false) {

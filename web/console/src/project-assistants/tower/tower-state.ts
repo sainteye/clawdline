@@ -1,7 +1,5 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { rosterActivity, rosterShownState } from "../working.ts"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { botIdentity } from "../view-state.ts"
 
 /** Where a Bot stands in the tower and why. The daemon's `status` decides the

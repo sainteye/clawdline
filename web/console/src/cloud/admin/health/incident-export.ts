@@ -11,9 +11,7 @@
  * and it closes the incident by review. It never says the incident recovered.
  * Nothing is imported at run time except the loader's own helpers, so node's tests load it as is. */
 import type { Refusal, StoredFailure } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { errorInfo, failureFor, HEALTH_UI_LIMITS, healthGet, HealthReadBusy } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { CONTENT_HASH, INCIDENT_ID, parseBundle, StoredContractError } from "./stored.ts"
 
 /** The Cloud's canonical form: keys sorted at every level, no spaces (its `canonicalJson`). */

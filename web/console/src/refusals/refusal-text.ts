@@ -1,6 +1,4 @@
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { catalogRefusalDetail, catalogWord, currentCatalogTag } from "../catalog.ts"
-// @ts-expect-error -- Node runs the TypeScript source directly.
 import { nextWord } from "../next-strings.ts"
 import { describeFailure } from "../legacy/js/core/failure-text.js"
 

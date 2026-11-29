@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's behavior runner loads source extensions.
 import { layoutGraph, graphSelection } from "./layout.ts"
 const nodes = [
  {id:"a",label:"Caller",file:"a.ts",location:"L1",community:"1"},

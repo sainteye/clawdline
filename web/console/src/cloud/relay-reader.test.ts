@@ -7,21 +7,14 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { SessionsSnapshot, TranscriptPage } from "@clawdline/contract"
 import { documentIdentityForSession } from "../legacy/js/net/document-links.js"
-// @ts-expect-error -- Node runs the source test with type stripping.
 import { arrangeSessions } from "../session/order.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { RelayReader, headerReadDiagnostics, statusActivity, ROW_RESTATE_MS, TRANSCRIPT_LINE_REREAD_MS, TRANSCRIPT_MAX_REUSE_MS, type CloudEvent, type CloudIdentity, type CloudReadClient, type CloudRow, type CloudSchedules, type CloudSnippets } from "./relay-reader.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { acceptSnapshot } from "../../../core/src/fleet-accept.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { fetchWithDeadline } from "../pages/work/fetch-deadline.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { SESSION_LIST_READ } from "../pages/work/session-assignment.ts"
 import { SESSION_INVENTORY_ID } from "../legacy/js/net/client.js"
 import { StatusCloudClient } from "./status-client.js"
-// @ts-expect-error -- Node runs the source test with type stripping.
 import { listRunningAgents, backgroundCounts, showsBackground } from "../session/background.ts"
-// @ts-expect-error -- Node runs the source test with type stripping.
 import { runCopilotTool } from "../realtime/copilot-tools.ts"
 
 test("Cloud restores provider work from the rich row when its display list omits agents", async () => {
@@ -2520,7 +2513,6 @@ test("a transcript generation refusal requests recovery without needing a diagno
 
 
 test("a pinned native Cloud conversation retains its binding and admits the current execution", async () => {
-  // @ts-expect-error -- Node tests resolve source extensions.
   const { assistantStateCurrent, assistantProtocolOwned, assistantComposeAdmits } = await import("../session/antigravity-ui.ts")
   const client = new FakeClient()
   const execution = "a".repeat(32), now = 1_000_000
@@ -2546,7 +2538,6 @@ test("a pinned native Cloud conversation retains its binding and admits the curr
 
 
 test("a native-looking title or another execution cannot supply a Cloud protocol binding", async () => {
-  // @ts-expect-error -- Node tests resolve source extensions.
   const { assistantProtocolOwned } = await import("../session/antigravity-ui.ts")
   for (const variant of ["missing_binding", "different_execution"] as const) {
     const client = new FakeClient(), execution = "a".repeat(32), now = 1_000_000

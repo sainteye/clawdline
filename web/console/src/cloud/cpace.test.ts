@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-// @ts-expect-error Node executes TypeScript directly.
 import { CPaceError, CPaceParty, generator, generatorString, lvCat, prependLen, scalarMultVfy, transcriptIR } from "./cpace.ts"
 
 // The same file internal/domain/cloud/cpace_test.go reads: the draft's vectors.

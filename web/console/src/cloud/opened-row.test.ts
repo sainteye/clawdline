@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { OPENED_ROW_QUIET_MS, openedRowShow } from "./opened-row.ts"
 
 test("an opened Session's row is on its way until the quiet stretch is over", () => {

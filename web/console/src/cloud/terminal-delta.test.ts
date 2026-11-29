@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- the focused runner bundles TypeScript source directly.
 import { reconstructTerminalDelta, terminalScreenHash, type TerminalDelta } from "./terminal-delta.ts"
 import type { TerminalFrame } from "@clawdline/contract"
 

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { carrierReading, machineLight } from "./carrier-state.ts"
 
 test("an open channel is the direct road, whatever else is known", () => {

@@ -1,5 +1,4 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node executes source extensions.
 import {newRoutineTrigger, validRoutineTrigger} from "./routine-events.ts"
 
 export const routineRepeats = ["hourly", "daily", "weekdays", "weekly", "custom"] as const

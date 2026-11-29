@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node loads the TypeScript module directly.
 import { addUsage, emptyCost, formatUSD, usageUSD, RATES } from "./copilot-cost.ts"
 
 // The second response of our first live run against gpt-realtime-mini.

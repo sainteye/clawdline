@@ -1,7 +1,6 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import {createCompletionTracker,startBotCompletionSound,setBotCompletionSound,botCompletionSoundEnabled} from "./completion-sound.ts"
 
 const row=(marker="",extra:Partial<W.ProjectAssistantBotSummary>={}):W.ProjectAssistantBotSummary=>({

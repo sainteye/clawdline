@@ -1,5 +1,4 @@
 import type { UsageCompactionComparison, Verification } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, so Node's strip-types runner can load this file in model.test.ts.
 import { verifyWordIn, type Language } from "./words.ts"
 
 /**

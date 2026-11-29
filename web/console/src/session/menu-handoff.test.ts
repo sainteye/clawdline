@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node source tests use the source extension.
 import { MENU_HANDOFF_GRACE_MS, menuHandoffDelay, unreadMenuSeen } from "./menu-handoff.ts"
 
 test("a question without options is not handed off before the grace window", () => {

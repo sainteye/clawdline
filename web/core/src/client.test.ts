@@ -9,7 +9,6 @@ registerHooks({ resolve(specifier, context, next) {
   }
   return next(specifier, context)
 } })
-// @ts-expect-error -- Node executes the TypeScript source.
 const { ClawdlineClient } = await import("./client.ts")
 
 test("native transcript cursors carry their held revision on both read directions", async () => {

@@ -1,7 +1,6 @@
 // When a direct to-do can be sent again: `node --test web/console/src/session/todo-send.test.ts`.
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { DIRECT_TODO_RESEND_AFTER_SECONDS, todoReceiptState, todoSend } from "./todo-send.ts"
 
 const at = 1_790_000_000

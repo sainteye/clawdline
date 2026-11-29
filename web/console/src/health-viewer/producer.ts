@@ -17,7 +17,6 @@
 // identical replay with its original receipt, a changed one with 409), and
 // records that arrive meanwhile wait for the next batch.
 import type { ViewerBatch, ViewerObservation, ViewerRecord } from "./record.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { MACHINE_ID, VIEWER_HEALTH_HEADER, VIEWER_HEALTH_HEADER_VALUE, VIEWER_INGEST_PATH, randomID, viewerRecord } from "./record.ts"
 
 /**

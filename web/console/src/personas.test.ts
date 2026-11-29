@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { Persona } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path is required by Node's native type stripping.
 import { headPersona, personaById, personasOfTeam, personaTeams, rowPersonaLine, shownTeam, suggestedPersonaForKind, switchTeam, teamsOffered, withTeams } from "./personas.ts"
 
 const icon = { accent: "#000000", cells: [["#000000"]] }
@@ -39,7 +38,7 @@ test("an item kind preselects only its unique catalog role", () => {
 
 test("a catalog that cannot be read is an empty one, read once", async () => {
   // A fresh module, so the one-read cache starts empty.
-  // @ts-expect-error -- a `.ts` path is required by Node's native type stripping.
+  // @ts-expect-error -- the query suffix makes a fresh module, which TypeScript cannot resolve.
   const fresh = (await import("./personas.ts?refused")) as typeof import("./personas.js")
   let reads = 0
   const refused = (async () => {
@@ -53,7 +52,7 @@ test("a catalog that cannot be read is an empty one, read once", async () => {
 })
 
 test("a catalog read that throws is an empty one", async () => {
-  // @ts-expect-error -- a `.ts` path is required by Node's native type stripping.
+  // @ts-expect-error -- the query suffix makes a fresh module, which TypeScript cannot resolve.
   const fresh = (await import("./personas.ts?offline")) as typeof import("./personas.js")
   const offline = (async () => {
     throw new TypeError("Failed to fetch")
@@ -63,7 +62,7 @@ test("a catalog read that throws is an empty one", async () => {
 })
 
 test("a transient catalog failure can recover without reloading the page", async () => {
-  // @ts-expect-error -- a `.ts` path is required by Node's native type stripping.
+  // @ts-expect-error -- the query suffix makes a fresh module, which TypeScript cannot resolve.
   const fresh = (await import("./personas.ts?recovers")) as typeof import("./personas.js")
   let reads = 0
   const read = (async () => {
@@ -88,7 +87,7 @@ test("a transient catalog failure can recover without reloading the page", async
 })
 
 test("a catalog read keeps only well-formed personas", async () => {
-  // @ts-expect-error -- a `.ts` path is required by Node's native type stripping.
+  // @ts-expect-error -- the query suffix makes a fresh module, which TypeScript cannot resolve.
   const fresh = (await import("./personas.ts?answered")) as typeof import("./personas.js")
   const answered = (async () =>
     new Response(JSON.stringify({ personas: [catalog[0], { id: "" }, null], license: "MIT" }), { status: 200 })) as typeof fetch
@@ -198,7 +197,7 @@ test("switching team keeps a choice when the new team holds it too", () => {
 })
 
 test("a named machine is read and held on its own, and a changed console drops both", async () => {
-  // @ts-expect-error -- a `.ts` path is required by Node's native type stripping.
+  // @ts-expect-error -- the query suffix makes a fresh module, which TypeScript cannot resolve.
   const fresh = (await import("./personas.ts?permachine")) as typeof import("./personas.js")
   const asked: string[] = []
   const answered = (async (url: string) => {
@@ -220,7 +219,7 @@ test("a named machine is read and held on its own, and a changed console drops b
 })
 
 test("a mounted fleet role rereads its catalog after switching the Cloud reader", async () => {
-  // @ts-expect-error -- a `.ts` path is required by Node's native type stripping.
+  // @ts-expect-error -- the query suffix makes a fresh module, which TypeScript cannot resolve.
   const fresh = (await import("./personas.ts?watch-after-switch")) as typeof import("./personas.js")
   const asked: string[] = []
   const shown: string[][] = []

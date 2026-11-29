@@ -1,6 +1,5 @@
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "../client"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import { authorized, errorCode, provablyNotSent } from "../client.ts"
 
 /** One machine's floor placements, as its source last answered them. */

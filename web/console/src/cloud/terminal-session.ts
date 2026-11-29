@@ -1,11 +1,8 @@
 import type { TerminalControl, TerminalFrame } from "@clawdline/contract"
 import { bytesBase64 } from "../legacy/js/net/cloud-crypto.js"
-// @ts-expect-error -- a `.ts` path, so Node's strip-types runner can load this file in terminal-session.test.ts.
 import { completeTerminalFrame, freshTerminalConnection, type TerminalCarrier, type TerminalChannelEvent, type TerminalDirectOffer, type TerminalEnvelope } from "./terminal-transport.ts"
 import type { TerminalObservation } from "./terminal-observation.js"
-// @ts-expect-error -- Node's strip-types runner loads this module directly.
 import { reconstructTerminalDelta, type TerminalDelta } from "./terminal-delta.ts"
-// @ts-expect-error -- Node's strip-types runner loads this module directly.
 import { DIRECT_BUSY_RETRY_MS, DIRECT_PAUSE_AFTER_FAILURES, DIRECT_PAUSE_MS, DIRECT_RETRY_MS } from "./terminal-direct.ts"
 
 export interface TerminalWire {

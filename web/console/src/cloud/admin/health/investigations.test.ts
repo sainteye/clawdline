@@ -5,15 +5,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { Investigation, Investigations } from "./investigations.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { INVESTIGATION_REASONS, liveInvestigation, parseInvestigations, reasonWords, startGate } from "./investigations.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { fetchDestinations, parseDestinations, startInvestigation, startRequestFor } from "./investigation-actions.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { parseIncidentDetail } from "./stored.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { FIXTURE_INCIDENTS, fixtureAnswer } from "./fixture.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { healthWords } from "./words.ts"
 
 const NOW = Date.parse("2026-10-20T12:00:00.000Z")

@@ -1,9 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { HandoverController, forgetHandovers, handoverDoneWord, handoverSigner, heldMasterKeyFor, watchIdentityPairing } from "./handover.ts"
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { IdentityPairingError } from "./identity-pair.ts"
 
 // A browser that signed in but never took a legacy `#pair=` link sits on the pairing screen. It

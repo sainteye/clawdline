@@ -2,7 +2,6 @@
 // (`cloud-client.js` `_publishAcknowledged`), with a fake start and a fake relay.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- node's strip-types runner imports the .ts file directly.
 import { ViewerHealthLifecycle, VIEWER_HEALTH_BUILD_FLAG } from "./lifecycle.ts"
 import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"

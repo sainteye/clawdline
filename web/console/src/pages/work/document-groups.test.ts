@@ -2,7 +2,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { WorkV2Document } from "./api.js"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { groupDocumentsByRole } from "./document-groups.ts"
 
 function document(id: string, role: string, created_at: number): WorkV2Document {

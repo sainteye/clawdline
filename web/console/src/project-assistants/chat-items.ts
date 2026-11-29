@@ -1,12 +1,9 @@
 // Adapted from Codync 234219ce, apps/desktop/src/renderer/views/thread/chat-items.ts.
 // Copyright 2026 Po Kai Lee and Codync contributors. Apache-2.0; see third_party/codync.
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import {mergeTimeline} from "./read-views.ts"
-// @ts-expect-error Node executes source extensions.
 import {chatTimeBreak} from "./chat-time.ts"
 import type { Words } from "./words"
-// @ts-expect-error Node executes source extensions.
 import {legacyMemoryProposalTitle} from "./notice-text.ts"
 
 // These option IDs are also understood by older sources.

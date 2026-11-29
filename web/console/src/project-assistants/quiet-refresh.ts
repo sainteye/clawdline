@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import {followSnapshotRoster, serialSnapshotRefresh} from "./snapshot-roster.ts"
 
 /** A background list read that never queues behind itself.

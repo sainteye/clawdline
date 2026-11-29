@@ -3560,6 +3560,21 @@
     "Note": true
   },
   {
+    "Name": "memory.dream_runs",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "memory.dream_state_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "memory.dream_suggestions",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "memory.entries",
     "Known": true,
     "Note": true

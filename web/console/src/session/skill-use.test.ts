@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner uses the source .ts extension.
 import { MomentQueue, SkillLedger, receiptBelongs, skillSummary, type SessionSkillSnapshot } from "./skill-use.ts"
 import type { SquadReceipt } from "../pages/squad/model.js"
 
@@ -127,7 +126,6 @@ test("moments in a burst are queued and the playing one is cut short", () => {
 })
 
 // ---- The list opened from a chip, and the words a live use says for a while ----
-// @ts-expect-error -- Node's strip-types runner uses the source .ts extension.
 import { SaidLine, SkillListFocus, skillWhen, SKILL_SAID_MS, SKILL_SAID_FADE_MS } from "./skill-use.ts"
 
 function fakeClock() {

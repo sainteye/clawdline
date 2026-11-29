@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { WorkV2Item, WorkV2Phase } from "./api.js"
-// @ts-expect-error -- Node's strip-types runner needs the source extension.
 import { boardReadStatus, desktopBoardItems } from "./desktop-board.ts"
 
 function item(id: string, values: Partial<WorkV2Item> = {}): WorkV2Item {

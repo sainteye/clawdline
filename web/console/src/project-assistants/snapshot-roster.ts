@@ -1,6 +1,5 @@
 import type * as W from "@clawdline/contract"
 import type {RosterFailure, SourceClient} from "./client"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import {authorized, failure} from "./client.ts"
 
 /** Refresh the loaded page coverage using fresh keyset cursors, then replace atomically. */

@@ -11,9 +11,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { writeRoute } from "./relay-writer.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { assistantRelayRequest } from "./project-assistants.ts"
 
 const here = dirname(fileURLToPath(import.meta.url))

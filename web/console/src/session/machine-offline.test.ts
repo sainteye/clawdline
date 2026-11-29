@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { offlinePlacement } from "./machine-offline.ts"
 
 test("a machine that is reporting changes nothing on its page", () => {

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { Terminal } from "@clawdline/contract"
-// @ts-expect-error -- Node strips TypeScript for this focused test.
 import { collectCloudTerminals, noticeCode, readCloudTerminalList, terminalListErrorKind, terminalListNotices, withTerminalListRetries, CLOUD_TERMINAL_LIST_RETRY_DELAYS_MS } from "./cloud-terminal-all.ts"
 
 test("a relay grant refusal retries one list read after renewal without retrying other errors", async () => {

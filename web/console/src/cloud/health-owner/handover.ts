@@ -14,7 +14,6 @@
  *   fails `stale` at its next await, an unanswered code comparison is answered "no", and a record
  *   written after the stop is deleted again.
  */
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { IdentityPairingError, pairThisViewer, type IdentityViewerResult } from "./identity-pair.ts"
 import { deleteHealthHandovers, loadHealthHandover, storeHealthHandover } from "../../legacy/js/net/cloud-crypto.js"
 import type { HeldMasterKey } from "./source.js"

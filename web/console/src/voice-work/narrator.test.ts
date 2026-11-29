@@ -1,6 +1,5 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-// @ts-expect-error -- Node executes the TypeScript source.
 import {WorkNarrator} from './narrator.ts'
 test('prepared results wait for generation and actual audio playback to finish',()=>{
  const sent:Record<string,unknown>[]=[];const n=new WorkNarrator(e=>sent.push(e),()=> 'zh-Hant')

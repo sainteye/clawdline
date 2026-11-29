@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's source test runner needs the TypeScript extension.
 import { videoCardsInMarkup } from "./video-card-links.ts"
 const oldDocument = globalThis.document
 // The renderer also imports the legacy DOM registry; rendering itself is pure.

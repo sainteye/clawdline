@@ -1,7 +1,6 @@
 // The info card's reset moment: `node --test web/console/src/session/*.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { resetWhen } from "./reset-when.ts"
 
 const minutes = (n: number) => `in ${n} min`

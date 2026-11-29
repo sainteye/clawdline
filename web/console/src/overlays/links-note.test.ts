@@ -9,11 +9,8 @@
 // person these sentences are for reads the second one.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see `session/order.test.ts`.
 import { deployQuietNote, deployWhyWord, repositoryNote } from "./links-note.ts"
-// @ts-expect-error -- a `.ts` path, for node; see `legacy/devices-bridge.test.ts`.
 import { nextWord } from "../next-strings.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { inCatalog } from "../catalog-testing.ts"
 
 

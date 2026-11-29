@@ -19,7 +19,6 @@
  * Nothing account-scoped is copied: no account id reaches these shapes.
  * Nothing is imported at run time except stored.ts, so node's strip-types tests load it. */
 import type { Coverage, GroupOutcome, RecordOutcome, StoredEvent, StoredGroup, StoredQuality, StoredSource, StageRole } from "./stored.ts"
-// @ts-expect-error -- a `.ts` path, so node's strip-types tests can import this module.
 import { isServiceSource, QUALITY, STAGE_ORDER, stageRole } from "./stored.ts"
 
 /* ---- the axis ---------------------------------------------------------------- */

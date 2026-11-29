@@ -1,5 +1,4 @@
 import type { PendingSend, PendingSends } from "./pending.js"
-// @ts-expect-error -- Node's strip-types runner loads the source extension.
 import { KEPT_CARDS } from "./persist.ts"
 
 /** Explicitly queued inputs stay in this browser's existing persisted cards. */

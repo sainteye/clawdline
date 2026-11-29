@@ -1,11 +1,8 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-// @ts-expect-error -- Node's type-stripping runner loads the source directly.
 import { SealedError, attachmentID, canonicalJSON, deriveSealedKey, hex, openSealed, sha256Hex } from "./crypto.ts"
-// @ts-expect-error -- Node's type-stripping runner loads the source directly.
 import { decodeSnapshot, exportSnapshot, evidenceGaps } from "./snapshot.ts"
-// @ts-expect-error -- Node's type-stripping runner loads the source directly.
 import { sealedKeyFor } from "./source.ts"
 
 // The committed synthetic vector (private contract §13.7), shared with the Go writer.

@@ -1,11 +1,8 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import {conversations,conversationSections,orderedConversationSections,firstCallableBot,groupConversationKey,groupLastSpeaker,groupPreviewMembers,type GroupRosterEntry,type RosterRoom} from "./roster-conversations.ts"
-// @ts-expect-error Node executes source extensions.
 import {emptyRosterState,pinRosterBot,moveRosterBot} from "./roster-state.ts"
-// @ts-expect-error Node executes source extensions.
 import {rosterShownState} from "./working.ts"
 const key=(bot_id:string,machine_id="m")=>({machine_id,bot_id})
 const live={fresh:true,state:"online",readable:true,access:"interactive"}

@@ -4,7 +4,6 @@ import {
   sendProblem, untitledLinkHost, displayName, awaitsAgent, changedStatus,
   IntentKeys, buildTree, checkFileName, checkLinkUrl, filterCounts, includeInGitDefault, insertOpsIds, markdownName,
   needsGitChoice, opsIdsIn, opsReferences, phoneRows, resolveView, sameProjectSessions, statusView, typeWord, visibilityWord,
-// @ts-expect-error -- Node strips source TypeScript in the browser-free test.
 } from "./ops-model.ts"
 
 const id = (n: number) => `ope_${n.toString(16).padStart(24, "0")}`

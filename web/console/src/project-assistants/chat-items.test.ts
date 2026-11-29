@@ -1,9 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error Node executes source extensions.
 import { buildChat,buildTimelineChat,isSendingAdmitted,mergeMessages,partitionMessages,placeTurn,queueAhead,queuedLabel,workingSubject } from "./chat-items.ts"
-// @ts-expect-error Node executes source extensions.
 import {admittedReceipt,admittedMessage,sendAcknowledgement,ChatObservation} from "./chat-observation.ts"
 const message=(id:string,seq:number,kind:W.ProjectAssistantMessageKind="assistant",at="2026-11-12T00:00:00Z")=>({id,seq,kind,at,text:id}) as W.ProjectAssistantMessage
 test("an accepted send is replaced only by its own source turn and message",()=>{

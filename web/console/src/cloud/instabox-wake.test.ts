@@ -2,7 +2,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-// @ts-expect-error -- a `.ts` path, for node; see cloud/forget.test.ts.
 import { instaBoxWakeReasonWord } from "./instabox-wake-reason.ts"
 
 const catalog = (locale: string) =>

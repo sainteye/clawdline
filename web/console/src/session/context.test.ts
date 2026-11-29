@@ -1,7 +1,6 @@
 // The status line's context cell: `node --test web/console/src/session/*.test.ts`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { contextCell } from "./context.ts"
 
 test("an exact window names both sides in the tooltip", () => {

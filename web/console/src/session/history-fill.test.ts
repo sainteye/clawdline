@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes the source test with type stripping.
 import { FlingGuard, FLING_GAP_MS, FLING_HOLD_MS, HistoryFill, HISTORY_FILL_PAGES, firstFillCover, heldReadingTop, historyAdvanced } from "./history-fill.ts"
 
 const empty = { cursor: 100, contentHeight: 600, viewportHeight: 600, loading: false, failed: false }

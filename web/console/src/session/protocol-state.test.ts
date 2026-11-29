@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { SessionProtocol } from "@clawdline/contract"
-// @ts-expect-error -- node's strip-types runner.
 import { protocolStateHTML } from "./protocol-state.ts"
 
 const escape = (text:string) => text.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;")

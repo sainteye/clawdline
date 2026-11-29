@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node source tests use the source extension.
 import { commandCatalog, commandDescription, commandInvocation, nativeDefinitions } from "./command-catalog.ts"
 
 test("both complete snapshots produce distinct invocations and translated descriptions", () => {

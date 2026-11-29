@@ -16,11 +16,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-// @ts-expect-error -- Node loads the source extension.
 import { canonicalPersonaCatalog } from "./persona-cache.ts"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"
 import { parseEnvelopeChannel } from "../legacy/js/net/cloud-crypto.js"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { RelayReader, type CloudReadClient } from "./relay-reader.ts"
 
 const MACHINE = "mac-a"

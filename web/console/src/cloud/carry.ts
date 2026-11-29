@@ -45,7 +45,6 @@
 // Only the generated lists are imported here, and they import nothing, so both
 // the console and `node --test` read this file as it is.
 
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { CARRIED, DEFERRED, NO_MACHINE_ROUTE } from "./carry-generated.ts"
 import type { CloudWord } from "./carry-generated.js"
 

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner uses the source .ts extension.
 import { ReceiptGate, visiblePersonas, type SquadReceipt, type SquadView } from "./model.ts"
 
 const field = <T>(value: T) => ({ global: value, value, source: "default" as const, present: false, version: 1 })

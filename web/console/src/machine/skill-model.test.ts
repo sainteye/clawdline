@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for Node's strip-types test runner.
 import { skillOffer, skillResult } from "./skill-model.ts"
 
 const reading = (claude: string, codex: string, outcomes: [string?, string?] = []) => ({

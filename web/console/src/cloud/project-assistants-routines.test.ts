@@ -1,9 +1,7 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node executes source extensions.
 import {ProjectAssistantSourceClient,assistantRelayRequest,type AssistantGrant} from "./project-assistants.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {command,errorCode} from "../project-assistants/client.ts"
 
 const key={machine_id:"synthetic-source",bot_id:"bot alpha"},project:W.ProjectAssistantProjectScope={machine_id:key.machine_id,project_id:"project",canonical_id:"canonical",kind:"repository"}

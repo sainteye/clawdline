@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { startedRow } from "./started-row.ts"
 
 test("a confirmed pane opens before inventory without inventing permission to close it", () => {

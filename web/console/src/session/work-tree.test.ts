@@ -1,7 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { SessionRow } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { agentDisplayName, agentModelName, runningAgentCount, workTree } from "./work-tree.ts"
 
 const row = {

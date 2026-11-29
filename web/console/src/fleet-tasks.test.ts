@@ -2,7 +2,6 @@ import test from "node:test"
 import assert from "node:assert/strict"
 // The frame reader is what decides whether the session page may stop reading
 // the task list itself: a frame that is not a list must leave it reading.
-// @ts-expect-error -- a `.ts` path, for node; nothing in it is imported at run time.
 import { taskListFrame } from "../../core/src/task-frame.ts"
 
 test("an orchestrator frame with a task list is taken whole", () => {

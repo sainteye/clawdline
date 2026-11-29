@@ -1,9 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { DirectChannelLike, DirectPeerLike } from "../cloud/terminal-direct.js"
-// @ts-expect-error -- a `.ts` path, so Node's strip-types runner can load it.
 import { TerminalChannelTransport, freshTerminalConnection, type TerminalCloudClient } from "../cloud/terminal-transport.ts"
-// @ts-expect-error -- a `.ts` path, so Node's strip-types runner can load it.
 import { DirectCarrier } from "../cloud/direct-carrier.ts"
 import { installViewerHealthObserver } from "../legacy/js/net/viewer-health-hook.js"
 

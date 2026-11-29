@@ -4,9 +4,7 @@ import assert from "node:assert/strict"
 import {
   BotRequestRefused, actorName, botRequestFetcher, cardFrom, checklistProgress, heldCards, heldCounts, stalledWords, handoffHistory, lastUpdated, linkRequestID, noteParts, placeBotRequests,
   progressLabel, progressOf, readBotRequests, readBotWorkShown, readsBotRequests, refusalWords, sortBotRequests, writeBotRequest, writeBotWorkShown,
-  // @ts-expect-error Node executes source extensions.
 } from "./bot-request.ts"
-// @ts-expect-error Node executes source extensions.
 import { words } from "./words.ts"
 
 const w = words("zh-Hant"), en = words("en")

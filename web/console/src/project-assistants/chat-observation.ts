@@ -1,5 +1,4 @@
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node's strip-types runner uses source extensions.
 import {sameBot,sameConversation} from "./view-state.ts"
 
 export function admittedReceipt(receipt:W.ProjectAssistantReceipt|null|undefined) {

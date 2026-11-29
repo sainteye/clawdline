@@ -21,7 +21,7 @@ type Mutation = { name: string; key: string; review?: ProjectMemoryReview }
 const reasons: Record<string, string> = {
   archived_duplicate: "duplicate", archived_superseded: "superseded", archived_reviewed: "reviewed",
   same_description: "sameDescription", successor_chain: "chain", archive_full: "archiveFull",
-  related_delivery: "relatedDelivery",
+  related_delivery: "relatedDelivery", dream_suggested: "dreamSuggested",
 }
 const kinds: Record<ProjectMemorySummary["type"], string> = {
   user: "preferences", feedback: "feedback", project: "projectNotes", reference: "reference",

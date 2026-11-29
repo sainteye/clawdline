@@ -1,4 +1,3 @@
-// @ts-expect-error Node executes TypeScript directly.
 import { openRekeyAnswer, signRekeyOffer, REKEY_LIFETIME_MS_LIMIT } from "./rekey-crypto.ts"
 import type { RekeyAuthority, RekeyOffer } from "./rekey-crypto.ts"
 

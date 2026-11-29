@@ -21,7 +21,6 @@
 // kept as evidence.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- node runs the source TypeScript directly.
 import { RelayReader, type CloudEvent, type CloudReadClient, type CloudRow } from "./relay-reader.ts"
 
 const MACHINE = "mac-a"

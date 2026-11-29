@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { currentOffer, OFFERS, offerFeatures, offerFor } from "./offers.ts"
 
 test("only Free and Pro are offered, with the limits the pricing page prints", () => {

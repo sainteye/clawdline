@@ -1,10 +1,7 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node executes source extensions.
 import {ProjectAssistantSourceClient,assistantRelayRequest,type AssistantGrant} from "./project-assistants.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {errorCode,provablyNotSent} from "../project-assistants/client.ts"
-// @ts-expect-error -- Node executes source extensions.
 import {newRoutineTrigger} from "../project-assistants/routine-events.ts"
 const key={machine_id:"one",bot_id:"bot"},project={machine_id:"one",project_id:"project",canonical_id:"canonical",kind:"repository" as const}
 const fence={key,project,conversation_id:"chat",binding_id:"binding",generation:1}

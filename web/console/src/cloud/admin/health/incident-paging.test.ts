@@ -5,11 +5,8 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { HealthRoute } from "./route.ts"
 import type { StoredState } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { emptyStored, heldIncidents, HEALTH_UI_LIMITS, loadStored, mayLoadOlderIncidents, olderRead, planFor, runReads, storedReducer } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { healthRoute, routeKey } from "./route.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { fixtureAnswer } from "./fixture.ts"
 
 const NOW = Date.parse("2026-10-20T12:00:00.000Z")

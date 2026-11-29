@@ -1,10 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { closeLiveSession, liveBackendUsage, LIVE_NOTE_CHARS, LiveTranscript, liveBackendUSD, liveCost, liveReadNotes, clipRecap, liveUpdatesText, newShare, LIVE_NEWS_SHARE, liveTokens, liveContextPieces, liveReportNote, LIVE_APPEND_TOKENS, liveBackendUpdate, liveFunctionCall, liveInstructions, livePacingInstructions, livePacingUpdate, liveNote, liveToolReply } from "./copilot-live.ts"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { formatDuration } from "./copilot-cost.ts"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { COPILOT_TOOLS } from "./copilot-tools.ts"
 
 test("the live model gets a short persona that hands every Session question to the backend", () => {

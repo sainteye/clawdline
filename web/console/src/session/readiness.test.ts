@@ -1,7 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import type { SessionRow } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see order.test.ts.
 import { conversationNotStarted } from "./readiness.ts"
 import { sessionWorkStateHTML, projectSessionWorkState } from "../legacy/js/view/derive.js"
 

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- `.ts` paths let Node's strip-types runner execute this test.
 import { arriveAtDetail, detailHash, detailInHash, enterDetail, leaveDetail, type DetailHistory } from "./page-detail.ts"
 
 /** A history with entries and a cursor, as a browser's same-document steps behave. */

@@ -1,8 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node loads TypeScript source.
 import { communityCall } from "./api.ts"
-// @ts-expect-error -- Node loads TypeScript source.
 import { SupportFailure } from "../support/api.ts"
 const topic={id:"sq_"+"a".repeat(40),title:"A usage question",request_type:"question",topic:"other",state:"answered",revision:3,source_language:"en",reply_locale:"en",author:{display_name:"Member",avatar_url:null},progress:null,reply_count:1,created_at:"2026-01-01T00:00:00Z",updated_at:"2026-01-01T01:00:00Z",messages:[{id:"sm_one",kind:"member",author:{display_name:"Member",avatar_url:null},body:"Question",at:"2026-01-01T00:00:00Z",locale:"en",sources:[],images:[]}]}
 const response=(value:unknown)=>async()=>new Response(JSON.stringify(value),{status:200,headers:{"content-type":"application/json"}})

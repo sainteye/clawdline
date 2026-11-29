@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strips source TypeScript in the browser-free test.
 import { MACHINE_ONLY, remoteReading } from "./remote-reading.ts"
 
 const answer = (status: number, body: unknown = { detail: "x" }) =>

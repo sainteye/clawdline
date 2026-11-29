@@ -2,7 +2,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { RestorableSession, RestorableSessions } from "@clawdline/contract"
-// @ts-expect-error -- a `.ts` path, for node; see `order.test.ts`.
 import { allOpened, allTicked, liveOwesOffer, offerShape, offerWasAnswered, outcomeLine, outcomes, readOffer, restoreBatches, restoreBody, rowName, RESTORE_BATCH, RestoreRefusal, sendDismissAll, sendRestore } from "./restore-offer.ts"
 
 function session(id: string, extra: Partial<RestorableSession> = {}): RestorableSession {

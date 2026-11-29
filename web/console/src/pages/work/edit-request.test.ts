@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { WorkV2Item } from "./api.js"
-// @ts-expect-error -- a `.ts` path is required by Node's native type stripping.
 import { WORK_V2_EDIT_BASE_API_LEVEL, editWorkV2Body } from "./edit-request.ts"
 
 const opened = { id: "w1", version: 4, title: "Old title", description: "Old text" } as WorkV2Item

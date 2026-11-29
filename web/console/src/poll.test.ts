@@ -1,6 +1,5 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { HELD_READ_LOST_MS, HeldReads, Poller, READS_OUT_PER_TARGET, type PollState } from "./poll.ts"
 
 /** A poller whose reads are settled by hand and whose timer is one slot. */

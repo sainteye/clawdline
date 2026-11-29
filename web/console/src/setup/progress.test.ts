@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { CloudStatus, CloudViewer } from "../pages/settings/cloud.js"
-// @ts-expect-error -- Node's strip-types test runner needs the source extension.
 import { completionChange, parseSkipped, readSetup, setupChip, SETUP_FOLD_AFTER_SECONDS, SETUP_ITEMS } from "./progress.ts"
 
 const status = (devices: CloudViewer[], extra: Partial<CloudStatus> = {}): CloudStatus => ({

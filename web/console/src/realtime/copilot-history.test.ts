@@ -1,6 +1,5 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-// @ts-expect-error -- Node executes source TypeScript in tests.
 import {CallHistory,historySummary,type CallOperation} from './copilot-history.ts'
 
 test('start and completion update one call-owned operation and keep more than fifty observations',()=>{

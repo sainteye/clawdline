@@ -1,10 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- node loads TypeScript directly.
 import { runReads, healthGet, HealthReadBusy, retryAfterMs } from "./cloud.ts"
-// @ts-expect-error -- node loads TypeScript directly.
 import { readAttention, attentionWatch } from "./attention.ts"
-// @ts-expect-error -- node loads TypeScript directly.
 import { fixtureAnswer } from "./fixture.ts"
 
 test("page reads and attention share admission even against the previous two-slot API", async () => {

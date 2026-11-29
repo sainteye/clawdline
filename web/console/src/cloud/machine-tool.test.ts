@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- node's type-stripping runner resolves the source .ts file.
 import { HOLD_MS, toolMovesConsole, toolPlan } from "./machine-tool.ts"
 
 const pressed = { machineID: "linux", action: "start" as const, at: 1000 }

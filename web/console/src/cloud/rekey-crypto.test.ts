@@ -1,7 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,writeFileSync} from 'node:fs'
-// @ts-expect-error Node executes TypeScript directly.
 import {signRekeyOffer,verifyRekeyOffer,sealRekeyAnswer,openRekeyAnswer,rekeyCanonical,rekeyKeyID} from './rekey-crypto.ts'
 const b=(s:string)=>new Uint8Array(Buffer.from(s,'base64'))
 const enc=(n:number)=>Buffer.alloc(32,n).toString('base64')

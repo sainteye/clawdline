@@ -1,4 +1,3 @@
-// @ts-expect-error -- Node's strip-types runner loads this source in its suite.
 import { keepConnected, type CloudConnection, type CloudSession, type CloudUpdate } from "./copied.ts"
 
 // The copied connection loop uses these same two limits. Reuse them for its

@@ -1,6 +1,5 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node source tests use the source extension.
 import { extensionCurrent } from "./browser-extension.ts"
 
 test("an extension older than 0.3.0, or one that does not say, needs an update", () => {

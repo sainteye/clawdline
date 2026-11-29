@@ -1,9 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-// @ts-expect-error -- Node executes source extensions.
 import { validateRosterFrame, RosterSSEDecoder, RosterStreamFailure } from "./roster-stream.ts"
-// @ts-expect-error -- Node executes source extensions.
 import { errorCode } from "./client.ts"
 
 const q: W.ProjectAssistantRosterRequest = { machine_id:"one", project_id:"project" }

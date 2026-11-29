@@ -6,15 +6,10 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { FixtureScenario } from "./fixture.ts"
 import type { HealthRoute } from "./route.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { parseBundle, parseEvents, parseIncidentDetail, parseIncidentList, StoredContractError } from "./stored.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { emptyStored, HEALTH_UI_LIMITS, loadStored, olderRead, planFor, readURL, runReads, storedReducer } from "./cloud.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { acknowledgeIncident, canonicalJson, fetchIncidentExport, readCapped, sha256Hex, verifyExport } from "./incident-export.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { healthHref, healthRoute, routeKey } from "./route.ts"
-// @ts-expect-error -- a `.ts` path, for node.
 import { FIXTURE_INCIDENTS, fixtureAnswer } from "./fixture.ts"
 
 const NOW = Date.parse("2026-10-20T12:00:00.000Z")

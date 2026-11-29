@@ -1,5 +1,4 @@
 import type { Snippet, SnippetAnswer, SnippetControls, PlaybookSource } from "../legacy/snippets-bridge.js"
-// @ts-expect-error -- Node's strip-types runner loads this source in its test suite.
 import { localizedPlaybook } from "../playbook-words.ts"
 
 /**

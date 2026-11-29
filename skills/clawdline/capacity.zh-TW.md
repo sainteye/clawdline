@@ -731,6 +731,9 @@
 | `log.daemon` | 10485760 | `bytes` | `rotate` | `diagnostics, notice` | — |
 | `memory.archive_entries` | 512 | `rows` | `refuse` | `diagnostics, health` | — |
 | `memory.description_bytes` | 512 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `memory.dream_runs` | 30 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `memory.dream_state_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics` | — |
+| `memory.dream_suggestions` | 64 | `rows` | `refuse` | `diagnostics, health` | — |
 | `memory.entries` | 1152 | `rows` | `refuse` | `diagnostics, sender, health, notice` | — |
 | `memory.entry_bytes` | 65536 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `memory.group_description_bytes` | 256 | `bytes` | `refuse` | `diagnostics, sender` | — |

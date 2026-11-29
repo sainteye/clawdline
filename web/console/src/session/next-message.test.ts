@@ -1,10 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- Node strip-types uses source extensions.
 import { PendingSends, turnWords } from "./pending.ts"
-// @ts-expect-error -- Node strip-types uses source extensions.
 import { Cards, KEPT_CARDS } from "./persist.ts"
-// @ts-expect-error -- Node strip-types uses source extensions.
 import { NextMessages } from "./next-message.ts"
 
 test("busy Gemini inputs queue, survive reload and send once after an allowed idle observation", () => {

@@ -2,7 +2,6 @@
  * The table is strict: `zhTW` must name every English key (TypeScript enforces it).
  * The page reads the public catalog (`health.<key>`, kept in step with these tables
  * by tools/check-source-catalog.mjs); tests pass an explicit locale to read a table. */
-// @ts-expect-error -- Node's strip-types tests import this module directly.
 import { catalogWord } from "../../../catalog.ts"
 
 const en = {

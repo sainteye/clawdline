@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- the focused runner bundles TypeScript before Node executes it.
 import { TerminalObservation, terminalStageLine } from "./terminal-observation.ts"
 
 function clock(...times: number[]): () => number {

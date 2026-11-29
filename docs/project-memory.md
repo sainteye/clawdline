@@ -110,7 +110,9 @@ client's add still works; the CLI and the daemon ship as one binary, and an olde
 ## Dreaming and recovery
 
 The daemon checks every five minutes. The first pass and weekly reviews wait for five minutes
-without a memory write and yield to recently observed working Sessions of that Project. At 820
+without a memory write. Since 2026-11-29 they no longer yield to working Sessions: in a repository
+where some Session is always at work the pass did not run for a whole day, and the store's lock and
+revision checks already keep a pass from overwriting a concurrent edit. At 820
 live entries or more, a changed store can run before the weekly review. The daemon records the
 last successful pass and the input fingerprint in `DREAM.json`, so an unchanged store under
 pressure does not run every tick. A preview from `clawdline memory dream` is read-only.
@@ -137,6 +139,54 @@ The design follows [CodyNC's idle and near-full Dreaming loop](https://github.co
 and [its preservation of lines moved out of launch memory](https://github.com/leepokai/Codync/blob/9b47189739216b405416b334b9ada5b5b28176c1/host/crates/memory/src/dream/notes.rs).
 Clawdline uses deterministic local rules for its shared Project store and keeps originals in the
 same files. Their current score on synthetic cases is in [memory evaluation](memory-evaluation.md). The normal add path does not wait for a Dreaming run.
+
+### Model dreaming
+
+The rules above only find candidates; deciding whether two notes say the same thing needs reading
+them. On 2026-11-28 the person decided that a model makes that judgement, at most once a local day,
+and only when there is enough new material (`dreaming-uses-llm-daily-with-threshold`). The same
+five-minute tick checks it after the rule pass (`internal/adapters/memory/mind.go`,
+`internal/transport/http/project_memory_mind.go`).
+
+- **When.** At least `MindMinChanged` (5) entries were written since the newest write the last run
+  read, or the active set holds 90% of its bound. The store must have been quiet for five minutes
+  and Claude Code's plan usage must be below 75% (the bound Bot dreaming uses). A day takes one run, or up to `MindTidyRuns` (4) batches
+  while the active set stays at 90% or more, so a full store drains over a few days. A failed run
+  waits an hour before the next attempt.
+- **Which model.** One Claude Code `-p` turn on Sonnet with no tools, MCP servers, rules or the
+  person's configuration; Codex `exec --ephemeral` on its default model when Claude Code is not
+  installed. The prompt is `MindPrompt`, shown in full on the transparency page.
+- **Material.** The name, type, group and description of every live entry, then the full text of
+  at most `MindBodyBudget` (192 KiB) of Project and reference entries: the changed ones, up to three
+  live entries of the same type and group whose names share their first two words, and while the
+  store is nearly full the next batch in group and name order, continuing where the last batch
+  stopped. User and feedback entries are never shown in full and never changed.
+- **What is applied.** An archive needs both notes to be ones the model read in full, unchanged
+  since, of the same type; it is an ordinary reviewed archive into the successor. A merge needs 2
+  to 8 such notes of one type and group, a new valid name and a valid entry. It is applied, its
+  originals archived into the merged note, only when every line of every original survives in the
+  merged text after list markers, heading marks and spacing are ignored, apart from momentary lines.
+  A momentary line, decided by the person on 2026-11-29, is at most 160 characters and names a
+  process, tab, callback, Note, terminal, lease or sequence identity with a digit in it, carries a
+  UUID, or says something was waiting for, awaiting, not yet done or a next step (等待、尚未、待確認、
+  下一步); `isMomentary` and `TestMindMomentaryLines` hold the exact rule. Such lines may be
+  dropped and the merge still applies; the archived originals keep them. A merge that drops or
+  rewords any other line is written as a pending note and its originals are listed under Suggestions with
+  the reason `dream_suggested`, where the person compares them and archives or keeps each one. At
+  most 20 archives and 10 merges are made per run, and suggestions stop at 64 waiting.
+- **Record.** `DREAM-MODEL.json` beside the entries holds the bookmark, the tidy cursor, the last
+  30 runs (what each archived and merged and how many proposals each rule refused) and the waiting
+  suggestions. A run applies only if that file is unchanged since the material was read. Logs name
+  counts and refusal codes, never a note's text.
+- **Undo.** Every archived original is restored with `clawdline memory restore <name>` or Restore
+  in the Archive tab; a merged note the person does not want is removed with `memory forget`.
+
+Deliberately left out of this first version: rewriting notes whose dates have passed, moving notes
+between groups, and proposals about user or feedback entries. The opt-in
+`TestInstalledAgentsProjectDreamEval` runs the synthetic cases against an installed agent
+(`CLAWDLINE_PROJECT_DREAM_EVAL=claude`), or one day's passes on a copy of a real memory directory
+(`CLAWDLINE_PROJECT_DREAM_REAL`, `CLAWDLINE_PROJECT_DREAM_OUT`); results are in
+[memory evaluation](memory-evaluation.md).
 
 ## Managing memory in Projects
 

@@ -1,14 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-// @ts-expect-error -- a `.ts` path, for Node's strip-types test runner.
 import { asMachineNeedsUpdate, machineNeedsUpdate, makeJSONFetch, RefusalError, MACHINE_NEEDS_UPDATE_CODES } from "../../../core/src/refusal.ts"
-// @ts-expect-error -- a `.ts` path, for Node's strip-types test runner.
 import { machineVersionFromHealth, needsUpdateWords, sameMachineVersion, SETTINGS_UPDATE_HREF } from "./needs-update-model.ts"
-// @ts-expect-error -- a `.ts` path, for Node's strip-types test runner.
 import { pageNeedsUpdate } from "../pages/registry.ts"
-// @ts-expect-error -- a `.ts` path, for Node's strip-types test runner.
 import { RelayReader, type CloudReadClient } from "../cloud/relay-reader.ts"
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 import { nextWord } from "../next-strings.ts"
 
 // The daemon's answer to a route it has no handler for (`writeNoSuchRoute`,

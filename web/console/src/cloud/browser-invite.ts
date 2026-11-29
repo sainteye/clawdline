@@ -8,7 +8,6 @@
 // handover, then claim the invited session with a signature. Cloud sees two
 // CPace messages and two AES-GCM blobs; the secret never leaves this page.
 
-// @ts-expect-error Node's test runner needs the source extension.
 import { CPaceParty, lvCat } from "./cpace.ts"
 
 export const INVITE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"

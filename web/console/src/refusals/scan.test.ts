@@ -9,13 +9,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { LEGACY_CORRECTIONS } from "../legacy/corrections.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { sessionsFact } from "../cloud/unpaired-rows.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { KNOWN_NEGATIVE, KNOWN_POSITIVE, scanConsole, scanSource, selfCheck } from "./scan.ts"
-// @ts-expect-error -- a `.ts` path, for node; see session/order.test.ts.
 import { AUDIT_EXPECTATIONS, scanAudits, selfCheckAudits, sourceRisks } from "./audit.ts"
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")

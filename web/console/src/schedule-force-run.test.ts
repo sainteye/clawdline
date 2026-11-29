@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-// @ts-expect-error -- a `.ts` path for node's type-stripping test runner.
 import { runScheduleWithForce } from "./schedule-force-run.ts"
 
 test("schedule_active can be confirmed into exactly one forced retry", async () => {

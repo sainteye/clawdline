@@ -1,6 +1,5 @@
 import type { SessionRow, TaskRow } from "@clawdline/contract"
 import type { ProjectedSession } from "./all-machine-sessions.js"
-// @ts-expect-error -- Node's type-stripping runner uses the source in its focused test.
 import { arrangeSessions, visualBranches, visualDepths, visualParents, waitingKey, type OrderHold } from "../session/order.ts"
 
 export function fleetWaitingKey(rows: readonly ProjectedSession[]): string {
