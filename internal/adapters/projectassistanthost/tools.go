@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -116,9 +117,13 @@ func (h *Host) openToolScope(openCtx context.Context, q app.OpenRequest) (*toolS
 		// An open prompt does not extend a signed Board capability.
 		expires = h.o.Clock().Add(h.o.Limits.ControlWindow())
 	}
+	// A turn the authority will not sign for (no active work policy, a turn
+	// it does not consider current) still runs as chat: the work tools then
+	// carry no capability and the broker refuses them, which is logged.
 	actor, err := a.Issue(openCtx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, expires)
 	if err != nil {
-		return nil, err
+		log.Printf("project assistant: turn %s runs without a work capability: %v", turnID, err)
+		actor = pa.AssistantExecutionActor{}
 	}
 	scope := &toolScope{h: h, openCtx: openCtx, q: q, deadline: deadline, bounded: bounded, taskOwner: taskOwner, c: c, turnID: turnID, turn: turn, r: r, b: b, actor: actor}
 	if turn.Origin == pa.BotRequestOrigin {

@@ -5921,7 +5921,7 @@
     "internal/adapters/projectassistanthost/provider.go": "d9005acea5d93aa62c359d688ce289b0a6c10a8772e24a8ac5c645b293b9bb7b",
     "internal/adapters/projectassistanthost/provider_message.go": "6882187122d3d24768a21293c5dd1ef23ee19fa19ed814521b07f0d2c1d28dd9",
     "internal/adapters/projectassistanthost/source_rules.go": "35e5a77f6777e076896b0598556bcb2b6cdb8c56f4da40f128eedbc86955e292",
-    "internal/adapters/projectassistanthost/tools.go": "914620e320fca5c04eb652893d3816b332f39e65d12eb58219594f2a64340954",
+    "internal/adapters/projectassistanthost/tools.go": "574abc30d64554317bfda699f06619e53add1a156aa87f89c3c8e4fd4de93b27",
     "internal/adapters/projectassistanthost/work_completion.go": "8db421812154a09a73ebd977c61d70d753a6cc4e9d041838f43ce3e74d5350ca",
     "internal/adapters/projectassistantstore/artifact_titles.go": "0756e386db0567c41d9bcaa7cefd0f8a352da07269d05d977db0e2b44699299c",
     "internal/adapters/projectassistantstore/background_tasks.go": "2bf560c26db7109fb592df901736c505018b0f1d5ae3ac486f514117b56e80fe",
