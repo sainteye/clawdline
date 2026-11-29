@@ -48,7 +48,7 @@ web/console/src/pages/documents/copy-adapter.ts	adaptDocumentsCopy	114	43
 web/console/src/pages/documents/fullscreen.ts	bindDocumentFullscreen	106	17
 web/console/src/pages/ops.tsx	OpsPage	159	34
 web/console/src/pages/ops.tsx	OpsReader	139	24
-web/console/src/pages/playbook.tsx	PlaybookPage	400	115
+web/console/src/pages/playbook.tsx	PlaybookPage	390	114
 web/console/src/pages/project-assistants.tsx	useProjectAssistantsHost	167	34
 web/console/src/pages/projects.tsx	ProjectsPageView	326	64
 web/console/src/pages/projects/ProjectFiles.tsx	ProjectFiles	128	24

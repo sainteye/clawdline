@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useRead } from "../../reads/hooks.js"
 import type { PairedDevice } from "@clawdline/contract"
 import { failureSentence } from "../../legacy/bridge.js"
 import { nextWord } from "../../next-strings.js"
@@ -41,7 +42,10 @@ function when(unix: number): string {
  * are the Cloud's, and `clawdline cloud devices` is their list.
  */
 export function SignedInBlock({ shown, bare = false }: { shown: boolean; bare?: boolean }) {
-  const [state, setState] = useState<SignedIn | null>(null)
+  // Kept while hidden; showing the block again reads with the last answer on screen.
+  const read = useRead<SignedIn>(shown ? "signed-in" : null, () => readSignedIn(), { keep: true })
+  const state = read.data ?? null
+  const setState = read.replace
   const [asking, setAsking] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState("")
@@ -53,11 +57,6 @@ export function SignedInBlock({ shown, bare = false }: { shown: boolean; bare?: 
     if (!shown) return
     setAsking(null)
     setSaid("")
-    let live = true
-    readSignedIn().then((next) => live && setState(next))
-    return () => {
-      live = false
-    }
   }, [shown])
 
 

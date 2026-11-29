@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ProjectMark } from '../project-assistants/ProjectMark.js'
 import { nextWord } from '../next-strings.js'
 import { CALL_QUESTIONS, type CallQuestionID, type QuestionTarget } from './copilot-questions.js'
+import { identityOf, useRead } from '../reads/hooks.js'
 
 interface Props {
   compact?: boolean
@@ -12,32 +13,32 @@ interface Props {
   send: (id: CallQuestionID, text: string, target: QuestionTarget) => Promise<void>
 }
 
+const defaultTarget = (answer: { targets: QuestionTarget[]; current?: string } | undefined) =>
+  answer?.targets.some(row => row.id === answer.current) ? answer.current! : ''
+const readFailure = (error: unknown) => String((error as { message?: unknown } | null)?.message ?? error)
+
 /** Complete questions teach the spoken vocabulary while remaining one-tap inputs. */
 export function CopilotQuestions({ ready, targets, send, compact=false, continueReport }: Props) {
   const [open, setOpen] = useState(false)
   const [group, setGroup] = useState<'overview' | 'updates' | 'understand' | 'decisions'>('overview')
-  const [rows, setRows] = useState<QuestionTarget[]>([])
-  const [selected, setSelected] = useState('')
+  // Each opening reads the targets afresh; a new targets function is a new read.
+  const read = useRead(open ? identityOf(targets) : null, () => targets())
+  const rows = read.data?.targets ?? []
+  // Until the person picks one, the Session the answer named is selected.
+  const [picked_, setSelected] = useState<string | null>(null)
+  const selected = picked_ ?? defaultTarget(read.data)
   const [choosing, setChoosing] = useState(false)
   const picker = useRef<HTMLDivElement>(null)
   const chooseButton = useRef<HTMLButtonElement>(null)
-  const [loading, setLoading] = useState(false)
+  const loading = read.status === 'loading'
   const [sending, setSending] = useState(false)
-  const [error, setError] = useState('')
+  const [sendError, setError] = useState('')
+  const error = sendError || (read.status === 'failed' ? readFailure(read.error) : '')
   const busy = useRef(false)
   useEffect(() => {
     if (!open) return
-    let current = true
-    setChoosing(false)
-    setLoading(true); setError(''); setRows([])
-    void targets().then(result => {
-      if (!current) return
-      setRows(result.targets)
-      setSelected(result.targets.some(row => row.id === result.current) ? result.current! : '')
-    }).catch(error => { if (current) setError(String(error.message ?? error)) })
-      .finally(() => { if (current) setLoading(false) })
-    return () => { current = false }
-  }, [open, targets])
+    setChoosing(false); setSelected(null); setError('')
+  }, [open])
   useEffect(() => {
     if (!choosing) return
     const outside = (event: PointerEvent) => { if (!picker.current?.contains(event.target as Node)) setChoosing(false) }
