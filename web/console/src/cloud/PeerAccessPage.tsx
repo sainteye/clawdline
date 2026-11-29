@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useRead } from "../reads/hooks.js"
 import { nextWord } from "../next-strings.js"
 import { failureSentence } from "../refusals/refusal-text.js"
 import type { CloudClientHandle } from "./copied.js"
@@ -20,11 +21,8 @@ export function PeerAccessPage({ machines, current, active = true }: {
   current: () => CloudClientHandle | null
   active?: boolean
 }) {
-  const [readings, setReadings] = useState<Record<string, Reading>>({})
-  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState("")
   const [message, setMessage] = useState("")
-  const [revision, setRevision] = useState(0)
   const [now, setNow] = useState(Date.now())
   const machineKey = machines.map((machine) =>
     [machine.id, machine.name, machine.freshness, machine.paired].join(":")).join("\0")
@@ -52,18 +50,15 @@ export function PeerAccessPage({ machines, current, active = true }: {
       return { kind: "ready", snapshot, fingerprint: answer.local_fingerprint }
     } catch { return { kind: "unavailable", reason: "unreadable" } }
   }
+  const peers = useRead(active ? machineKey : null, async () =>
+    Object.fromEntries(await Promise.all(machines.map(async (machine) => [machine.id, await read(machine)] as const))))
+  const readings: Record<string, Reading> = peers.data ?? {}
+  const loading = peers.status !== "ready" || peers.reading
   useEffect(() => {
-    if (!active) return
-    let cancelled = false
-    setLoading(true)
-    void Promise.all(machines.map(async (machine) => [machine.id, await read(machine)] as const))
-      .then((rows) => { if (!cancelled) { setReadings(Object.fromEntries(rows)); setNow(Date.now()); setLoading(false) } })
-    return () => { cancelled = true }
-  }, [active, machineKey, revision])
-  useEffect(() => {
+    setNow(Date.now())
     const timeout = window.setTimeout(() => setNow(Date.now()), STATUS_FRESH_MS + 100)
     return () => window.clearTimeout(timeout)
-  }, [readings])
+  }, [peers.data])
 
   const name = (machine: FleetMachine) => usable(machine.name, machine.id)
     ? machine.name : nextWord("cloudPeerMachineUnnamed", { number: String(machines.indexOf(machine) + 1) })
@@ -143,7 +138,7 @@ export function PeerAccessPage({ machines, current, active = true }: {
       }
     } catch (error) {
       setMessage(failureSentence(error, nextWord("cloudPeerMachineChangeFailed")))
-    } finally { setBusy(""); setRevision((value) => value + 1) }
+    } finally { setBusy(""); peers.refresh() }
   }
   return <div className="cloud-peer-access-sheet">
     <header className="cloud-peer-access-header"><h1 id="peer-access-title">{nextWord("cloudPeerAccessNav")}</h1>
@@ -151,7 +146,7 @@ export function PeerAccessPage({ machines, current, active = true }: {
     <div className="cloud-peer-access-section-head"><div><h2>{nextWord("cloudPeerMachineList")}</h2>
       <p>{nextWord("cloudPeerMachineHint")}</p></div>
       <button className="peer-secondary" type="button" disabled={loading || !!busy}
-        onClick={() => setRevision((value) => value + 1)}>{nextWord("cloudPeerAccessRefresh")}</button></div>
+        onClick={() => peers.refresh()}>{nextWord("cloudPeerAccessRefresh")}</button></div>
     {loading && <p role="status">{nextWord("cloudPeerAccessLoading")}</p>}
     {!loading && pairs.length === 0 && <p className="cloud-peer-access-empty">{nextWord("cloudPeerMachineNeedsTwo")}</p>}
     {!loading && <div className="cloud-peer-machine-list">{pairs.map(({ first, second }) => {
