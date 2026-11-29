@@ -268,7 +268,7 @@ func TestARefusalIsLoggedWithItsCode(t *testing.T) {
 	logRefusal(httptest.NewRequest(http.MethodGet, "/y", nil), "GET /y", "device", http.StatusForbidden, "")
 	logRefusal(httptest.NewRequest(http.MethodGet, "/z", nil), "GET /z", "local", http.StatusOK, "")
 	got := buf.String()
-	for _, want := range []string{"refusal: 409 close_blocked POST POST /x caller=local", "refusal: 403 - GET GET /y caller=device"} {
+	for _, want := range []string{"refusal: 409 close_blocked POST /x caller=local", "refusal: 403 - GET /y caller=device"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("log lacks %q:\n%s", want, got)
 		}

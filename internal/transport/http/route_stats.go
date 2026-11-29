@@ -465,7 +465,7 @@ func logRefusal(r *http.Request, key, caller string, status int, code string) {
 	if code == "" {
 		code = "-"
 	}
-	log.Printf("refusal: %d %s %s %s caller=%s", status, code, r.Method, key, caller)
+	log.Printf("refusal: %d %s %s caller=%s", status, code, key, caller)
 }
 
 func (c *countingWriter) WriteHeader(status int) {
