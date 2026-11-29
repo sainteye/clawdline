@@ -349,7 +349,8 @@ func (r *Engine) prepareMutation(ctx context.Context, bot pa.Bot, m Mutation) (M
 
 func (r *Engine) checkPlainMessageFence(ctx context.Context, submission Submission, current pa.Fence) error {
 	m := submission.Message
-	if submission.Notice || submission.Network != nil || submission.Room != nil || submission.AuthorityCheck == nil ||
+	plainText := submission.SessionRelay || (!submission.Notice && submission.AuthorityCheck != nil)
+	if !plainText || submission.Network != nil || submission.Room != nil ||
 		m.Handoff != nil || len(m.Attachments) > 0 || len(m.UploadIDs) > 0 {
 		return pa.CheckSendFence(m.Fence, current)
 	}

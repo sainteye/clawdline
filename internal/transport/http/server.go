@@ -742,6 +742,7 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/orchestrator/inventory"}, s.brokerInventory},
 		{Route{"*", "/v1/orchestrator/inflight"}, s.brokerInflight},
 		{Route{"*", "/v1/orchestrator/messages"}, s.brokerMessages},
+		{Route{"*", "/v1/orchestrator/bot-messages"}, s.sessionBotMessages},
 		{Route{"*", "/v1/orchestrator/session-boards"}, s.sessionBoardsRoute},
 		{Route{"*", "/v1/orchestrator/session-boards/inbox"}, s.sessionBoardInbox},
 		{Route{"*", "/v1/orchestrator/whoami"}, s.brokerWhoAmI},

@@ -75,7 +75,8 @@ import (
 // Bot request cards, their person actions and the daemon's stalled light carried over Cloud arrive at API 130.
 // Bot charter Playbook proposals and conflict history arrive at API 131.
 // The change-driven Bot event read and its Cloud word arrive at API 132.
-const APILevel = 132
+// Local Sessions can discover and message their Project's Bots at API 133.
+const APILevel = 133
 
 // Route is one pattern this daemon registers. Method is "*" for a handler
 // that judges the method itself, which today is every one of them: Go's mux

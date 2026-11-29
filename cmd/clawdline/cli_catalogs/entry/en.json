@@ -33,6 +33,7 @@
   "main_retired_command": "clawdline %s: retired. Work is dispatched through the broker only — POST /v1/orchestrator/tasks, and a schedule's run goes the same way — and a landing is recorded with POST /v1/orchestrator/tasks/<id>/landing.\n",
   "main_s_delivered_to_s": "%s: delivered to %s\n",
   "main_send_to_terminal_text_relay_a": "  send --to <terminal> [text…]  relay a message into another session's composer",
+  "main_send_to_bot": "  send --list-bots | send --bot <id> [text…]  find or message a Bot in your Project",
   "main_session_report_summary_sentence_record_this": "  session report --summary <sentence>   record this session's finished turn: delivered, awaiting approval",
   "main_setting_get_set_key_value_product": "  setting <get|set> <key> <value>   product_language, planning_gate, verify_gate, or claude_auto_compact_window",
   "main_setting_with_auto_apply": "  setting <get|set> <key> <value>   product_language, update_auto_apply, planning_gate, verify_gate, or claude_auto_compact_window",

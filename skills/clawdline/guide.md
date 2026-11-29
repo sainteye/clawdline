@@ -1516,6 +1516,25 @@ This is `POST /v1/orchestrator/messages` with `{from_session, to_session, text}`
 `Idempotency-Key`. The daemon types it into the recipient's composer inside a
 `<clawdline-message>` envelope that names you as the source.
 
+**Send to a Bot.** A live Session can look up and message visible Bots in
+the same local Project. Linked Git worktrees share the parent Project.
+
+- Find the Bot with `clawdline send --list-bots --query "Bot name"`.
+- Send with `clawdline send --bot <Bot ID> "A short update with enough context"`.
+
+Use the returned `id`. If the directory returns `next_cursor`, pass it as
+`--cursor` with the same name filter. Send only the text the Bot needs.
+The daemon uses the Session title as the sender, places the message in the
+Bot's chat and queues it for the Bot. The message carries the Session's
+authority. It cannot grant new permissions on the person's behalf.
+`stage: accepted` and `turn_id` confirm durable queue admission. The Bot
+answers in its own chat. Retry an uncertain send to the same Bot with the
+same text and printed `--key`. Reusing that key with changed text fails.
+Use this channel directly when the person asks you to relay an update to a
+Bot. API 133 uses GET and POST on `/v1/orchestrator/bot-messages`. GET takes
+`from_session` and optional `query` and `cursor`. POST takes
+`{from_session, to_bot, text}` and an `Idempotency-Key`.
+
 **A message is not a handoff.** When the person asks you to hand your work over, run
 `clawdline handoff --summary <file>` (`clawdline guide landing`): it opens a new Session to receive it.
 Do not pick an existing Session from the address book and `send` it your state; that Session keeps its
@@ -1523,7 +1542,7 @@ own work and does not become the owner of yours.
 
 - `to_session` is a **terminal id**: a message follows the tab you meant, not a conversation.
   `from_session` is your terminal or conversation id (the command fills it in). A Bot's own agent,
-  inside a running turn, is a sender under the Bot's name; it is never a recipient, since it has no terminal.
+  inside a running turn, can send under the Bot's name. To address a Bot, use `--bot`.
 - Text only, at most 100,000 characters. There is no `images` field: one sent is silently dropped.
 - `ok` means the bytes reached a composer, not that anybody read them.
 - It can take tens of seconds: the daemon reads every session on the machine before it types (about

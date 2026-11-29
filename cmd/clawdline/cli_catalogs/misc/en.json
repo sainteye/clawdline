@@ -170,6 +170,8 @@
   "relay.usage_clawdline_notify_title_1_80_c.83c8c10c": "usage: clawdline notify --title <1–80 characters> --body <1–500 characters> [--session terminal] [--port n]",
   "relay.usage_clawdline_s_port_n.e0024b64": "usage: clawdline %s [--port n]\n",
   "relay.usage_clawdline_send_to_terminal_id.5473b1c8": "usage: clawdline send --to <terminal id> [--from id] [--key k] [--port n] [text…]",
+  "relay.usage_bot_send": "       clawdline send --bot <Bot ID> [--from id] [--key k] [--port n] [text…]",
+  "relay.usage_bot_list": "       clawdline send --list-bots [--query name] [--cursor cursor] [--from id] [--port n]",
   "task_cancel.clawdline_task_cancel.7ae32955": "clawdline task cancel:",
   "task_cancel.clawdline_task_cancel_s_nothing_was.71ff8294": "clawdline task cancel: %s Nothing was cancelled.\n",
   "task_cancel.clawdline_task_cancel_the_daemon_an.44be6b5a": "clawdline task cancel: the daemon answered without the task it cancelled",

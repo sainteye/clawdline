@@ -33,6 +33,7 @@
   "main_retired_command": "clawdline %s：已停用。工作僅透過 broker 派發 — POST /v1/orchestrator/tasks，排程執行也採用相同方式 — 落地結果則透過 POST /v1/orchestrator/tasks/<id>/landing 記錄。\n",
   "main_s_delivered_to_s": "%s：已送達 %s\n",
   "main_send_to_terminal_text_relay_a": "  send --to <terminal> [text…]  將訊息轉送至另一個工作階段的輸入框",
+  "main_send_to_bot": "  send --list-bots | send --bot <id> [text…]  查找同一個 Project 的 Bot 或傳訊給它",
   "main_session_report_summary_sentence_record_this": "  session report --summary <sentence>   記錄此工作階段已完成的回合：已交付、待核准",
   "main_setting_get_set_key_value_product": "  setting <get|set> <key> <value>   product_language、planning_gate、verify_gate 或 claude_auto_compact_window",
   "main_setting_with_auto_apply": "  setting <get|set> <key> <value>   設定 product_language、update_auto_apply、planning_gate、verify_gate 或 claude_auto_compact_window",

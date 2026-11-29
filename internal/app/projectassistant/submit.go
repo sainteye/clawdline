@@ -302,7 +302,7 @@ func (st *submitState) acknowledgeUnknown(waiting int) error {
 				st.acknowledge = append(st.acknowledge, t)
 			}
 		}
-	case review:
+	case review, s.SessionRelay:
 		// A dispatched task's review waits behind the unknown turn; the
 		// person or a declined restart continuation releases the queue.
 	case waiting == 0:
@@ -353,6 +353,9 @@ func (r *Engine) admitSubmissionLocked(ctx context.Context, a *runtimeActor, st 
 		if err = s.AuthorityCheck(ctx); err != nil {
 			return err
 		}
+	}
+	if s.SessionRelay && st.bot.Hidden {
+		return runtimeFailure(pa.NotFound, "recipient_bot")
 	}
 	if len(st.files) > 0 && st.bot.Instructions.Revision != st.owner.Revision {
 		return runtimeFailure(pa.StaleVersion, "upload_configuration")

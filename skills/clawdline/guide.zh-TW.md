@@ -1306,13 +1306,29 @@ clawdline send --to <terminal id> "text"        # or text on stdin
 `Idempotency-Key`。daemon 會把它打進收件者的輸入框，外面包一層標明你是來源的 `<clawdline-message>`
 envelope。
 
+**傳話給 Bot。** 存活的 Session 可以查找同一台機器、同一個 Project 裡
+可見的 Bot。Git worktree 和原始 checkout 共用 Project。
+
+- 執行 `clawdline send --list-bots --query "Bot 名稱"` 查找 Bot。
+- 執行 `clawdline send --bot <Bot ID> "附上必要脈絡的簡短更新"` 傳話。
+
+使用查詢回傳的 `id`。若有 `next_cursor`，下一頁加上 `--cursor` 並沿用
+同一個名稱篩選。只傳 Bot 需要的文字。訊息會以 Session 標題標明來源，
+存進 Bot 的聊天室並排隊處理。這則訊息無法代表使用者核准新的權限。
+`stage: accepted` 與 `turn_id` 代表訊息已存入佇列，Bot 會在自己的聊天室
+回覆。結果不確定時，沿用同一個 Bot ID、原文和指令印出的 `--key`。
+同一把 key 換文字會遭拒。使用者請你轉達給 Bot 時，可以直接用這條管道。
+API 133 使用 `/v1/orchestrator/bot-messages`。GET 帶 `from_session`，
+可選 `query` 和 `cursor`。POST 帶 `{from_session, to_bot, text}` 和
+`Idempotency-Key`。
+
 **傳話不是交接。** 使用者要你把工作交出去時，執行 `clawdline handoff --summary <file>`
 （`clawdline guide landing`）：它會開一個新的 Session 來接手。不要從通訊錄挑一個既有 Session，再用 `send`
 把你的狀態傳給它；那個 Session 仍做它自己的工作，不會變成你這份工作的負責人。
 
 - `to_session` 是 **terminal id**：訊息跟著你指定的那個分頁走，不是跟著 conversation 走。
   `from_session` 是你的 terminal id 或 conversation id（指令會幫你填）。Bot 自己的 agent 在執行中的那一輪裡
-  也能當寄件者，以 Bot 的名字送出；它不能當收件者，因為它沒有 terminal。
+  也能以 Bot 的名字送出。要傳給 Bot 時，使用 `--bot`。
 - 只能送文字，最多 100,000 字元。沒有 `images` 欄位：送了也會被默默丟掉。
 - `ok` 的意思是位元組送到了某個輸入框，不代表有人讀了。
 - 可能要幾十秒：daemon 打字之前會先讀過整台機器的 session（2026-09-19 在一台 Mac 上量到每次 relay 約

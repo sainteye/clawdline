@@ -403,6 +403,11 @@
     },
     {
       "method": "*",
+      "pattern": "/v1/orchestrator/bot-messages",
+      "guide": "send"
+    },
+    {
+      "method": "*",
       "pattern": "/v1/orchestrator/session-boards",
       "guide": "send",
       "goal": "docs/user/sessions.md"

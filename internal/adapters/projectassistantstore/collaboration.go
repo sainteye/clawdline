@@ -148,19 +148,40 @@ func (s *Store) Directory(ctx context.Context, fence pa.Fence, turn string, q pa
 		return pa.BotDirectoryPage{}, err
 	}
 	defer rows.Close()
+	return readBotDirectory(rows, q, func(b pa.Bot) bool { return pa.MayContactBot(source, b, active) })
+}
+
+// SessionMessageDirectory is the address book of visible Bots in the
+// Session's canonical Project, including Bots registered from linked worktrees.
+func (s *Store) SessionMessageDirectory(ctx context.Context, project pa.ProjectScope, q pa.BotDirectoryQuery) (pa.BotDirectoryPage, error) {
+	q.PageSize = pa.MaxPageRows
+	rows, err := s.reader.QueryContext(ctx, `SELECT data FROM project_assistant_bots
+WHERE machine=? AND bot>? AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL
+AND json_extract(CAST(data AS TEXT),'$.Bot.project.canonical_id')=?
+AND json_extract(CAST(data AS TEXT),'$.Bot.project.kind')=?
+AND coalesce(json_extract(CAST(data AS TEXT),'$.Bot.hidden'),0)=0 ORDER BY bot`,
+		project.MachineID, q.Cursor, project.CanonicalID, project.Kind)
+	if err != nil {
+		return pa.BotDirectoryPage{}, err
+	}
+	defer rows.Close()
+	return readBotDirectory(rows, q, func(b pa.Bot) bool { return !b.Hidden })
+}
+
+func readBotDirectory(rows *sql.Rows, q pa.BotDirectoryQuery, visible func(pa.Bot) bool) (pa.BotDirectoryPage, error) {
 	out := pa.BotDirectoryPage{Bots: []pa.BotDirectoryEntry{}}
 	words := strings.Fields(strings.ToLower(q.Query))
 	for rows.Next() {
 		var raw []byte
-		if err = rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&raw); err != nil {
 			return out, err
 		}
 		var row aggregate
-		if err = json.Unmarshal(raw, &row); err != nil {
+		if err := json.Unmarshal(raw, &row); err != nil {
 			return out, err
 		}
 		b := row.Bot
-		if row.BackgroundOwner != nil || !pa.MayContactBot(source, b, active) {
+		if row.BackgroundOwner != nil || !visible(b) {
 			continue
 		}
 		match := true
