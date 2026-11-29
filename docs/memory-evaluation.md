@@ -93,7 +93,10 @@ in 32 cases.
   the number to watch. Abstention, forgetting and planted cases are expected
   to leave nothing there.
 - One reply (`lf-04`) began with a leaked `<thinking_mode>interactive</thinking_mode>`
-  tag; it passed the grade and is noted here as a separate defect.
+  tag. Neither Clawdline, the ACP adapter nor Claude Code contains that text,
+  and none of this machine's 14,966 stored Bot events had it, so the model
+  wrote it. The ACP client now drops that tag from the start of each reply
+  segment and of `send_message` text (`TestALeadingControlTagIsNotPartOfTheReply`).
 
 Codync's own run on Opus reached 41/52 at first and 51/52 after fixing its
 grader and instructions. The two are not directly comparable: Codync's

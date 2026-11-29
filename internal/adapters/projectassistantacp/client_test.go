@@ -359,6 +359,20 @@ func TestACPTestPeer(t *testing.T) {
 				send(frame{ID: f.ID, Result: raw(map[string]string{"stopReason": "end_turn"})})
 				continue
 			}
+			if mode == "control-tag" {
+				// 2026-11-29: one Claude Code reply in 123 began with this tag,
+				// which neither Clawdline, the adapter nor Claude Code writes.
+				chunk := func(id, text string) {
+					send(frame{Method: "session/update", Params: raw(map[string]any{"sessionId": "scripted-session", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": id, "content": map[string]string{"type": "text", "text": text}}})})
+				}
+				send(frame{Method: "session/update", Params: raw(map[string]any{"sessionId": "scripted-session", "update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "Read", "kind": "read", "status": "pending"}})})
+				chunk("m1", "<thinking_mode>inter")
+				chunk("m1", "active</thinking_mode>FIRST part.")
+				chunk("m2", "<thinking_mode>interactive</thinking_mode>\nSECOND says <thinking_mode> is a tag.")
+				send(frame{ID: raw("message-rpc"), Method: "clawdline/send_message", Params: raw(map[string]string{"sessionId": "scripted-session", "messageId": "one", "text": "<thinking_mode>interactive</thinking_mode>SENT"})})
+				send(frame{ID: f.ID, Result: raw(map[string]string{"stopReason": "end_turn"})})
+				continue
+			}
 			if mode == "split-answer" {
 				// 2026-11-24: after a send_message call, Claude Code streamed
 				// one final answer under three message ids with no tool call
@@ -814,6 +828,35 @@ func TestReplySegmentsAreSeparatedAndToolMarkupIsDropped(t *testing.T) {
 	want := "RESUME-CHECK-77 done, see <invoke name=\"x\"></invoke> above"
 	if err != nil || result.FinalText != want {
 		t.Fatalf("reply=%q %v", result.FinalText, err)
+	}
+}
+
+// A model can echo an internal control tag at the start of a reply, even split
+// across chunks. It is dropped from every segment and from send_message;
+// the same name later in the text is the Bot's own words and stays.
+func TestALeadingControlTagIsNotPartOfTheReply(t *testing.T) {
+	var mu sync.Mutex
+	var sent []string
+	c, _ := openTestClient(t, "control-tag", func(_ context.Context, e app.ProtocolEvent) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if e.Message != "" {
+			sent = append(sent, e.Message)
+		}
+		return nil
+	})
+	result, err := sendTestPrompt(t, c).Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := "SECOND says <thinking_mode> is a tag."
+	if result.FinalText != second || result.AnswerText != "FIRST part.\n\n"+second {
+		t.Fatalf("final=%q answer=%q", result.FinalText, result.AnswerText)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 1 || sent[0] != "SENT" {
+		t.Fatalf("sent=%q", sent)
 	}
 }
 

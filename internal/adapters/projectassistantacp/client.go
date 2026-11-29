@@ -723,6 +723,7 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 	cancelled := p.rpc.c.cancelled
 	p.rpc.c.turnID = ""
 	p.rpc.c.mu.Unlock()
+	result.Text = withoutControlTag(result.Text)
 	if result.Text != "" {
 		answer = result.Text
 	} else {
@@ -977,7 +978,7 @@ func (c *Client) handle(f frame) error {
 			return refusal(pa.Invalid, "send_message")
 		}
 		e := c.event("message-" + p.ID)
-		e.Message = p.Text
+		e.Message = withoutControlTag(p.Text)
 		if err := c.sink(c.ctx, e); err != nil {
 			return err
 		}
@@ -1116,9 +1117,35 @@ func memoryUpdate(memory string) string {
 // a reply. Markup inside a segment with other text is left alone.
 var toolMarkup = regexp.MustCompile(`^(?s)(<function_calls>\s*)?(<invoke name="[^"]+">.*?</invoke>\s*)+(</function_calls>)?$`)
 
+// controlTag matches an internal control tag a model can echo at the very
+// start of a reply. On 2026-11-29 one Claude Code reply in 123 began with
+// <thinking_mode>interactive</thinking_mode>; neither Clawdline, the adapter
+// nor Claude Code 2.1.332 contains that text, so the model wrote it. Only
+// this tag with a one-word value, and only at the start, is removed.
+var controlTag = regexp.MustCompile(`^\s*<thinking_mode>[A-Za-z_-]{1,32}</thinking_mode>\s*`)
+
+// withoutControlTag drops leading control tags from a reply. A reply that
+// is nothing else is kept, so a tag never turns a reply into no reply.
+func withoutControlTag(text string) string {
+	rest := text
+	for m := controlTag.FindStringIndex(rest); m != nil; m = controlTag.FindStringIndex(rest) {
+		rest = rest[m[1]:]
+	}
+	if strings.TrimSpace(rest) == "" {
+		return text
+	}
+	return rest
+}
+
 // closeSegment ends the current reply segment, dropping it when it is only
-// tool-call markup. The caller holds c.mu.
+// tool-call markup and dropping a leading control tag. The caller holds c.mu.
 func (c *Client) closeSegment() {
+	if c.segmentStart <= len(c.partial) {
+		if seg := withoutControlTag(c.partial[c.segmentStart:]); len(seg) != len(c.partial)-c.segmentStart {
+			c.partial = c.partial[:c.segmentStart] + seg
+			c.answerStart = min(c.answerStart, len(c.partial))
+		}
+	}
 	if c.segmentStart <= len(c.partial) && toolMarkup.MatchString(strings.TrimSpace(c.partial[c.segmentStart:])) {
 		c.partial = strings.TrimRight(c.partial[:c.segmentStart], "\n")
 		c.segmentStart = len(c.partial)
