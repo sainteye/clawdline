@@ -31,9 +31,9 @@ web/console/src/cloud/admin/health/incident-screens.tsx	2	0
 web/console/src/cloud/admin/health/investigation-view.tsx	1	0
 web/console/src/cloud/admin/health/performance-notifications.tsx	1	0
 web/console/src/cloud/admin/health/performance-view.tsx	1	1
-web/console/src/cloud/admin/health/useHealth.ts	2	1
-web/console/src/cloud/admin/health/useStored.ts	2	1
-web/console/src/cloud/health-owner/IdentityHandoverBlock.tsx	3	1
+web/console/src/cloud/admin/health/useHealth.ts	1	0
+web/console/src/cloud/admin/health/useStored.ts	1	0
+web/console/src/cloud/health-owner/IdentityHandoverBlock.tsx	2	0
 web/console/src/cloud/health-owner/IdentityHandoverDialog.tsx	1	0
 web/console/src/cloud/health-owner/OwnerDiagnostics.tsx	2	0
 web/console/src/cloud/health-owner/OwnerRetentionBlock.tsx	1	0
@@ -144,7 +144,7 @@ web/console/src/project-assistants/BotVoicePanel.tsx	3	0
 web/console/src/project-assistants/Bots.tsx	20	0
 web/console/src/project-assistants/BotsSettingsModal.tsx	8	0
 web/console/src/project-assistants/CharterAsk.tsx	1	0
-web/console/src/project-assistants/CharterPage.tsx	9	2
+web/console/src/project-assistants/CharterPage.tsx	9	1
 web/console/src/project-assistants/CharterPlaybooks.tsx	3	0
 web/console/src/project-assistants/CharterWorkflow.tsx	2	0
 web/console/src/project-assistants/Chat.tsx	27	0
@@ -222,7 +222,7 @@ web/console/src/session/BackgroundStrip.tsx	2	0
 web/console/src/session/BrowserActivity.tsx	2	0
 web/console/src/session/BrowserComposer.tsx	2	0
 web/console/src/session/BrowserPanel.tsx	9	1
-web/console/src/session/BrowserSetup.tsx	5	2
+web/console/src/session/BrowserSetup.tsx	5	1
 web/console/src/session/BrowserViewport.tsx	2	0
 web/console/src/session/ChildCloseNotice.tsx	1	0
 web/console/src/session/CloudAllTerminalList.tsx	4	0
@@ -238,7 +238,7 @@ web/console/src/session/Interventions.tsx	7	0
 web/console/src/session/LazyEntryBody.tsx	2	0
 web/console/src/session/List.tsx	7	0
 web/console/src/session/MenuHandoffNotice.tsx	2	0
-web/console/src/session/NativeTerminalPanel.tsx	1	1
+web/console/src/session/NativeTerminalPanel.tsx	1	0
 web/console/src/session/OutputFiles.tsx	7	0
 web/console/src/session/PersonaBot.tsx	2	0
 web/console/src/session/RemotePermissions.tsx	1	0
@@ -274,8 +274,8 @@ web/console/src/session/use-pull-to-refresh.ts	1	0
 web/console/src/session/use-swipe.ts	1	0
 web/console/src/session/workflow-profile-header.tsx	1	0
 web/console/src/session/working-clock.ts	0	1
-web/console/src/setup/SetupGuide.tsx	13	2
-web/console/src/support/HelpCenter.tsx	17	1
+web/console/src/setup/SetupGuide.tsx	12	0
+web/console/src/support/HelpCenter.tsx	17	0
 web/console/src/support/images.tsx	3	0
 web/console/src/support/notifications.tsx	1	0
 web/console/src/tool-library/ToolLibrary.tsx	3	0

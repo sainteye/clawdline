@@ -106,7 +106,7 @@ web/console/src/session/Waiting.tsx	Waiting	206	64
 web/console/src/session/lightbox-steps.ts	attachLightboxSteps	123	21
 web/console/src/session/live-dictation.ts	connectLiveDictation	101	29
 web/console/src/session/video-preview.ts	bindVideoPreview	202	37
-web/console/src/setup/SetupGuide.tsx	Guide	186	51
+web/console/src/setup/SetupGuide.tsx	Guide	181	50
 web/console/src/support/images.tsx	useSupportImages	118	27
 web/console/src/tool-library/ToolLibrary.tsx	ToolLibrary	149	53
 web/console/src/view-plugins/Frame.tsx	PluginFrame	107	18

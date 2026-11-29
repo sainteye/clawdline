@@ -172,8 +172,8 @@ hidden; a read or tick that came due then is made once when the page is seen aga
 behind them, on 2026-11-29, found 883 `useEffect` and 159 `useLayoutEffect` calls and 84
 `setInterval` calls in 69 files: 66 effects were interval polls or clocks, 104 one-shot reads, 20
 store or bus subscriptions, and the rest DOM listeners, DOM work, timeouts and state
-synchronisation, which stay effects. The first migration moved 28 clocks, polls and subscriptions
-onto the hooks, leaving 1018 effects and 61 `setInterval` calls in 50 files.
+synchronisation, which stay effects. The first migration moved 37 clocks, polls and subscriptions
+onto the hooks, leaving 1014 effects and 52 `setInterval` calls in 44 files.
 `web/console/tools/check-effects.mjs` keeps both counts per file from growing against
 `web/effect-baseline.txt`; a file not listed may have effects but no `setInterval`, and
 `--tighten` only lowers counts and records new files at their effect count.
