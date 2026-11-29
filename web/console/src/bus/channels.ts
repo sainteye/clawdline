@@ -77,8 +77,8 @@ export const SESSION_BOARD_CHANGED = channel<string>("clawdline:session-board-ch
 export const SESSION_BOARD_INDEX_READ = channel<{ key: string; unread: number }>("clawdline:session-board-index-read", { target: "window" })
 /** A menu transition was sent to this Session; its transcript follows. */
 export const MENU_FOLLOW = channel<string>("clawdline:menu-follow")
-/** Read the fleet again after a menu transition. */
-export const MENU_READ = channel("clawdline:menu-read")
+/** A menu key reached this Session (`legacy/waiting-bridge.ts`); the fleet reads again. The detail is its id. */
+export const MENU_READ = channel<string>("clawdline:menu-read")
 /** The reading machine's relay saw a Session's execution change. */
 export const READ_EXECUTION_CHANGED = channel<{ machineID: string; sessionID: string }>("clawdline:read-execution-changed")
 /** The waiting card drew a selection (`session/Waiting.tsx`). */

@@ -1,3 +1,5 @@
+import { subscribe } from "../../../bus/bus.ts"
+import { CONFIG_RELOADED } from "../../../bus/channels.ts"
 import type { SettingsPane } from "../navigation.js"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { SettingsSnapshot, VoiceLanguage, VoiceSetup } from "@clawdline/contract"
@@ -149,8 +151,7 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
   useEffect(() => {
     read()
     ask({ kind: "state" })
-    window.addEventListener("clawdline:config-reloaded", read)
-    return () => window.removeEventListener("clawdline:config-reloaded", read)
+    return subscribe(CONFIG_RELOADED, () => read())
   }, [read])
 
   useEffect(() => {

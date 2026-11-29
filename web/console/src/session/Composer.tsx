@@ -1,3 +1,6 @@
+import { publish } from "../bus/bus.ts"
+import { COMPOSE_APPEND, MENU_FOLLOW } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { decodeToolDraft, encodeToolDraft, toolMessage, type ToolAttachment, type ToolDraft } from "../tool-library/model.js"
 import { shortcutAria } from "../shortcuts.js"
 import type { AssistantFactsReading } from "./assistant-facts.js"
@@ -16,7 +19,6 @@ import { createShots, carriesFiles, carriesPicture } from "../legacy/shots-bridg
 import { composerDraftKey, composerDrafts } from "./composer-drafts.js"
 import * as V from "../legacy/voice-bridge.js"
 import { dictatedFrom, dictationPictures, polishWord, swapDictation, type Dictated } from "./voice-polish.js"
-import { COMPOSE_APPEND } from "../legacy/snippets-bridge.js"
 import { interventionTarget, sameInterventionTarget, type InterventionTarget } from "./intervention-composer.js"
 import {
   clampSkillPickerIndex,
@@ -34,7 +36,6 @@ import { canOpenMachinePairing, openMachinePairing } from "../legacy/devices-bri
 import { watchMachinePaired } from "../cloud/pairing-completion.js"
 import { writeIsOff } from "./outcome.js"
 import { deliverUntilSeen, pendingSends, nextMessages, queueSessionInputInBrowser } from "./send.js"
-import { MENU_FOLLOW } from "./menu-follow.js"
 import { Waiting } from "./Waiting.js"
 import { ImageMarkup } from "./ImageMarkup.js"
 import { usePromptSuggestion } from "./prompt-suggestions.js"
@@ -617,14 +618,10 @@ export function Composer({
   // (`session/Snippets.tsx`). Same function dictation uses, through the same
   // `sink`, so the two cannot join their text to what is there by two rules —
   // and like dictation it stops here, because nothing but the send button sends.
-  useEffect(() => {
-    const appended = (event: Event) => {
-      const text = (event as CustomEvent<{ text?: unknown }>).detail?.text
-      if (typeof text === "string" && text) sink.current(text)
-    }
-    document.addEventListener(COMPOSE_APPEND, appended)
-    return () => document.removeEventListener(COMPOSE_APPEND, appended)
-  }, [])
+  useChannel(COMPOSE_APPEND, (detail: { text?: unknown } | undefined) => {
+    const text = detail?.text
+    if (typeof text === "string" && text) sink.current(text)
+  })
 
   useEffect(() => {
     if (!draftReady || !suggestedDraft || !sameInterventionTarget(suggestedDraft.target, interventionDestination.current) || !msg.current) return
@@ -774,7 +771,7 @@ export function Composer({
       if (writeIsOff(code)) setBlocked({ machine, code })
       if (!code) {
         if (/^\/[^\s/]+(?:\s|$)/.test(said) && !pictures.length && (row.assistant === "codex" || row.assistant === "claude"))
-          document.dispatchEvent(new CustomEvent(MENU_FOLLOW, { detail: row.id }))
+          publish(MENU_FOLLOW, row.id)
         onSent?.()
         if (nativeTerminalCommand(said,row.assistant,row.backend,pictures.length)) onNativeTerminal?.()
       }

@@ -1,0 +1,6 @@
+# Console files that still used raw DOM events for console messages when
+# web/console/tools/check-raw-events.mjs was written (2026-11-29): path,
+# count, tab-separated. A count may not grow; this list only shrinks
+# (--tighten). voice-assistant.tsx: its call button asks COPILOT_OPEN with
+# no Session, which no responder has ever answered; kept as it was.
+web/console/src/pages/voice-assistant.tsx	1

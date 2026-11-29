@@ -1,3 +1,5 @@
+import { publish } from "../bus/bus.ts"
+import { VIDEO_PREVIEW_PAUSE, VIDEO_PREVIEW_SLOT } from "../bus/channels.ts"
 import { catalogFormat, catalogWord } from "../catalog.js"
 import { mountVideo } from "../legacy/js/net/video.js"
 import { failureSentence } from "../legacy/js/core/failure-text.js"
@@ -61,7 +63,7 @@ export function bindVideoPreview(doc: Document, read: ReadVideo): () => void {
     doc.body.style.overflow = overflow
     if (posterURL) { win.URL.revokeObjectURL(posterURL); posterURL = null }
     body.style.backgroundImage = ""
-    doc.dispatchEvent(new Event("clawdline:video-preview-slot"))
+    publish(VIDEO_PREVIEW_SLOT, undefined, doc)
     restoreFocus()
   }
   const dismiss = () => {
@@ -148,7 +150,7 @@ export function bindVideoPreview(doc: Document, read: ReadVideo): () => void {
       showModalWithoutChoice(dialog)
     }
     if (push) enterVideoHistory(win.history, step)
-    doc.dispatchEvent(new Event("clawdline:video-preview-pause"))
+    publish(VIDEO_PREVIEW_PAUSE, undefined, doc)
     void load()
   }
   const click = (event: MouseEvent) => {

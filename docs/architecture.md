@@ -135,6 +135,28 @@ sheet takes when it mounts (`session/snippets-request.ts`). The 16 files that st
 the browser itself (a painted frame before a transition or a navigation snapshot, a revoked
 download URL); `cloud/CloudSessionSheets.tsx` still waits a frame for a page it navigated to.
 
+Console parts that do not import each other talk through one typed message bus,
+`web/console/src/bus/`. Every channel is declared once in `bus/channels.ts` with its name, its
+target (`document` or `window`), its detail type and, for a question, its answer type; callers
+import the channel, never the string. `publish` dispatches synchronously, so an overlay opened by
+a press takes focus inside that press, and a cancelable channel reports a veto. `request` asks one
+receiver and returns `answered`, `no_listener` (nobody claimed it during the dispatch), `timeout`
+or `failed`; `query` is the same question answered before the call returns. A keyed `mailbox`
+holds a request for a receiver that may not be mounted yet: only the matching key takes it, once,
+a newer request supersedes an older one and a timeout withdraws it. The Snippet sheet's voice
+request uses it (`session/snippets-request.ts`). Components listen with `useChannel`, which keeps
+the latest handler without resubscribing; non-React code uses `subscribe` and `respond`. The bus
+rides on DOM events rather than an in-memory registry because `dispatchEvent` is synchronous and
+isolates a throwing listener, and because the names stay the wire: the macOS shell dispatches
+`clawdline:config-reloaded` and `clawdline:agent-setup-changed` on `window`, and end-to-end tests
+dispatch raw events. All 39 `clawdline:*` names that existed on 2026-11-29 were moved onto it.
+`web/console/tools/check-raw-events.mjs` keeps them there: outside `bus/`, a production file may
+not construct a `CustomEvent`, construct an `Event` with a `clawdline:` name, or add or remove a
+listener for one. What remained is in `web/raw-event-baseline.txt`, whose counts may not grow:
+the voice page's call button, which asks `COPILOT_OPEN` without a Session and has never had a
+responder. Events named `clawdline-*` (setup guide, browser setup, pairing, the bar, Bot sound
+preferences) are outside the guard and still use plain DOM events.
+
 A port is one thing the platform does: `TerminalHost` (list, open, send, interrupt, close,
 reveal, read the screen), `ProcessHost`, `ScreenHost`, `KeyHost` and others
 (`internal/app/ports/ports.go`). A platform capability is answered by name before anything is

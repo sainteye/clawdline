@@ -1,3 +1,5 @@
+import { publish, subscribe } from "../bus/bus.ts"
+import { MENU_FOLLOW, RENDERED } from "../bus/channels.ts"
 import { assistantMenuAdmits, type AssistantFacts } from "./antigravity-ui.js"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { captureMachineFetch } from "../cloud/install.js"
@@ -12,7 +14,7 @@ import * as L from "../legacy/bridge.js"
 import { askInterrupt } from "../legacy/screen-bridge.js"
 import { menuKey, pressKey, rereadSession, waitingHTML, type KeyFailure } from "../legacy/waiting-bridge.js"
 import { nextWord } from "../next-strings.js"
-import { MenuFollow, MENU_FOLLOW } from "./menu-follow.js"
+import { MenuFollow } from "./menu-follow.js"
 import { FOLLOW_MS } from "./transcript-follow.js"
 import { menuFingerprint } from "./fingerprint.js"
 import { outcomeOf } from "./outcome.js"
@@ -189,7 +191,7 @@ export function Waiting({ row, write, onScreen, assistantFacts }: { row: Session
     // A line on its way came or went with that write: the clock follows it.
     turnPendingSpinners()
     if (!want) return
-    document.dispatchEvent(new CustomEvent("clawdline:rendered"))
+    publish(RENDERED)
   }
 
   useLayoutEffect(render)
@@ -220,14 +222,14 @@ export function Waiting({ row, write, onScreen, assistantFacts }: { row: Session
         } finally { ask.busy = false }
       }, redraw)
     }
-    const start = (ev: Event) => {
+    const start = (id: string) => {
       const open = current.current.row
-      if (!open || (ev as CustomEvent<string>).detail !== open.id) return
+      if (!open || id !== open.id) return
       follow.current.start(open.id, open.execution_generation, "", Date.now())
       tick()
     }
     const timer = setInterval(tick, FOLLOW_MS)
-    document.addEventListener(MENU_FOLLOW, start)
+    const offFollow = subscribe(MENU_FOLLOW, start)
     document.addEventListener("visibilitychange", tick)
     const click = (ev: MouseEvent) => {
       const target = ev.target as Element | null
@@ -386,7 +388,7 @@ export function Waiting({ row, write, onScreen, assistantFacts }: { row: Session
     el.addEventListener("click", click)
     return () => {
       el.removeEventListener("click", click)
-      document.removeEventListener(MENU_FOLLOW, start)
+      offFollow()
       document.removeEventListener("visibilitychange", tick)
       clearInterval(timer)
       follow.current.active = null

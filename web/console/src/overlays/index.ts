@@ -6,15 +6,6 @@ export { RoleDetail } from "./role-detail.js"
 export { ActionConfirm, hostConfirm } from "./action-confirm.js"
 export { SessionFacts } from "./facts.js"
 export {
-  GO_PAGE,
-  COPILOT_OPEN,
-  COPILOT_TITLE,
-  COPILOT_MACHINES,
-  COPILOT_FLEET,
-  COPILOT_DEVSTACK,
-  BEFORE_PAGE_CHANGE,
-  OPEN_CONFIRM,
-  OPEN_INFO,
   getClosingId,
   requestConfirm,
   requestInfo,

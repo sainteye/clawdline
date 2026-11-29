@@ -1,3 +1,5 @@
+import { subscribe } from "../bus/bus.ts"
+import { VIDEO_PREVIEW_PAUSE, VIDEO_PREVIEW_SLOT } from "../bus/channels.ts"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { catalogWord } from "../catalog.js"
 import type { DocumentLocator } from "../legacy/documents-bridge.js"
@@ -43,12 +45,11 @@ function VideoCard({ href, locator }: { href: string; locator: DocumentLocator }
       else pause()
     })
     observer.observe(node)
-    document.addEventListener("clawdline:video-preview-slot", attempt)
-    document.addEventListener("clawdline:video-preview-pause", pause)
+    const offSlot = subscribe(VIDEO_PREVIEW_SLOT, () => attempt())
+    const offPause = subscribe(VIDEO_PREVIEW_PAUSE, () => pause())
     return () => {
       cancelled = true; observer.disconnect(); pause()
-      document.removeEventListener("clawdline:video-preview-slot", attempt)
-      document.removeEventListener("clawdline:video-preview-pause", pause)
+      offSlot(); offPause()
       videoCardPosters.delete(node)
       if (url) URL.revokeObjectURL(url)
     }

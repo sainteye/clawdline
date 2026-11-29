@@ -1,4 +1,6 @@
-import { CODEGRAPH_SETTING, graphWord } from "../../codegraph/codegraph.js"
+import { graphWord } from "../../codegraph/codegraph.js"
+import { publish } from "../../bus/bus.ts"
+import { CODEGRAPH_SETTING } from "../../bus/channels.ts"
 import { useEffect, useRef, useState } from "react"
 import { catalogFormat, catalogWord } from "../../catalog.js"
 import * as L from "../../legacy/bridge.js"
@@ -37,7 +39,7 @@ export function IntegrationSettingsBlock({ shown }: { shown: boolean }) {
     setBusy(true); setSaid("")
     try {
       const saved = await writeIntegrationSettings(change)
-      if ("codegraph_enabled" in change) window.dispatchEvent(new CustomEvent(CODEGRAPH_SETTING, {detail: saved.codegraph_enabled === true}))
+      if ("codegraph_enabled" in change) publish(CODEGRAPH_SETTING, saved.codegraph_enabled === true)
       if (started === generation.current) { setSnapshot(saved); setSaid("codegraph_enabled" in change ? graphWord("saved") : word("saved")) }
     }
     catch (error) { if (started === generation.current) setSaid(L.failureSentence(error, word("saveFailed"))) }

@@ -1,7 +1,9 @@
+import { publish, subscribe } from "../bus/bus.ts"
+import { OPEN_SURVEY } from "../bus/channels.ts"
 import { bindNativeModalBackdrop } from "../modal-backdrop.js"
 import { useEffect, useRef, useState } from "react"
 import { currentCatalogTag } from "../catalog.js"
-import { LOCAL_KEY, OPEN_SURVEY, REASONS, SOURCES, TOOLS, readLocal, surveyRequest, toggleTool, validAnswers, type Answers, type LocalSurvey, type SurveyState } from "./model.js"
+import { LOCAL_KEY, REASONS, SOURCES, TOOLS, readLocal, surveyRequest, toggleTool, validAnswers, type Answers, type LocalSurvey, type SurveyState } from "./model.js"
 import { surveyWord as w, type SurveyWord } from "./words.js"
 import "./survey.css"
 
@@ -123,8 +125,7 @@ export function SurveyCoordinator({ account, eligible = false, productVersion = 
       if (account) void readCloud()
       else setOpen(true)
     }
-    addEventListener(OPEN_SURVEY, onOpen)
-    return () => removeEventListener(OPEN_SURVEY, onOpen)
+    return subscribe(OPEN_SURVEY, onOpen)
   }, [account?.id, origin])
   useEffect(() => {
     const node = dialog.current
@@ -204,5 +205,5 @@ export function SurveyCoordinator({ account, eligible = false, productVersion = 
   </>
 }
 export function SurveySettingsLink() {
-  return <div className="survey-settings"><strong>{w("settings")}</strong><button type="button" className="survey-secondary" onClick={() => dispatchEvent(new Event(OPEN_SURVEY))}>{w("edit")}</button></div>
+  return <div className="survey-settings"><strong>{w("settings")}</strong><button type="button" className="survey-secondary" onClick={() => publish(OPEN_SURVEY)}>{w("edit")}</button></div>
 }

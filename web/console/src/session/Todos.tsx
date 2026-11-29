@@ -1,3 +1,5 @@
+import { PLAYBOOK_STARTED } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { useModalBackdrop } from "../modal-backdrop.js"
 import { ActionProgress, ActionSpinner } from "../ui/ActionProgress.js"
 import { LoadingSkeleton } from "../LoadingSkeleton.js"
@@ -142,11 +144,7 @@ export function Todos({ row, onReplySent, onCompose }: { row: SessionRow | null;
   /** Ask again; `fresh` when the answer must postdate something just done. */
   const refresh = useCallback((fresh = false) => reader.current?.ask(fresh) ?? Promise.resolve(), [])
 
-  useEffect(() => {
-    const started = () => { void refresh(true) }
-    document.addEventListener("clawdline:playbook-started", started)
-    return () => document.removeEventListener("clawdline:playbook-started", started)
-  }, [refresh])
+  useChannel(PLAYBOOK_STARTED, () => { void refresh(true) })
 
   if (!row) return null
   const openTodos = page?.direct_todos.filter((todo) => !todo.completed_at) ?? []

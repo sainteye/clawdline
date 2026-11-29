@@ -1,7 +1,8 @@
+import { OPEN_DOCUMENTS } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { useEffect, useLayoutEffect, useRef } from "react"
 import type { PageModule } from "./types.js"
 import {
-  OPEN_DOCUMENTS,
   bindDocuments,
   documentIdentityForSession,
   documentLocatorFromHash,
@@ -140,23 +141,19 @@ function DocumentsPageView({ shown }: { shown: boolean }) {
   // event because the menu row is drawn by a component that does not own this
   // page. The menu closes itself before this runs, as `SessionActions.close()`
   // does there.
-  useEffect(() => {
-    const open = (ev: Event) => {
-      const bound = page.current
-      const id = (ev as CustomEvent<DocumentsRequest>).detail?.id
-      if (!bound || !id) return
-      let identity
-      try {
-        identity = documentIdentityForSession(publishedRows(), id)
-      } catch (error) {
-        bound.openSessionError(error)
-        return
-      }
-      bound.openSession(identity)
+  useChannel(OPEN_DOCUMENTS, (request: DocumentsRequest | undefined) => {
+    const bound = page.current
+    const id = request?.id
+    if (!bound || !id) return
+    let identity
+    try {
+      identity = documentIdentityForSession(publishedRows(), id)
+    } catch (error) {
+      bound.openSessionError(error)
+      return
     }
-    document.addEventListener(OPEN_DOCUMENTS, open)
-    return () => document.removeEventListener(OPEN_DOCUMENTS, open)
-  }, [])
+    bound.openSession(identity)
+  })
 
   useLayoutEffect(() => {
     if (shown === was.current) return

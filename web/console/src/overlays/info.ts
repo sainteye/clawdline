@@ -3,9 +3,10 @@ import { codegraphGuidanceStatus, codegraphIndexHint, codegraphInstructions, leg
 import { captureMachineFetch } from "../cloud/install.js"
 import { newRequestID } from "../session/pending.js"
 import { readIntegrationSettings } from "../pages/settings/api.js"
-import { CODEGRAPH_SETTING, graphWord, openCodeGraph, readCodeGraph } from "../codegraph/codegraph.js"
+import { graphWord, openCodeGraph, readCodeGraph } from "../codegraph/codegraph.js"
+import { publish, subscribe } from "../bus/bus.ts"
+import { CODEGRAPH_SETTING, MENU_FOLLOW } from "../bus/channels.ts"
 import type { CodeGraphView, ProjectLink, SessionInfo, SessionLimits, SessionModel } from "@clawdline/contract"
-import { MENU_FOLLOW } from "../session/menu-follow.js"
 import { client } from "../client.js"
 import * as L from "../legacy/bridge.js"
 import { smartTitle as requestSmartTitle } from "../legacy/command-bridge.js"
@@ -998,7 +999,7 @@ export const Info = {
     if (!id || data?.session?.assistant !== "codex" || !canOpenCodexPicker()) return
     Info.close()
     client.send(id, "/model", pressKey("model-picker")).then(() => {
-      if (host.openId() === id) document.dispatchEvent(new CustomEvent(MENU_FOLLOW, { detail: id }))
+      if (host.openId() === id) publish(MENU_FOLLOW, id)
     }).catch((e) => toast(why(e)))
   },
 
@@ -1217,8 +1218,8 @@ export function bindInfo(): () => void {
   // The role section needs the catalog; a card open when it arrives draws again.
   void loadPersonas()
   const offPersonas = onPersonas(() => draw())
-  const onCodeGraphSetting = (event: Event) => {const version=++codegraphSettingRead;codegraphEnabled = (event as CustomEvent<boolean>).detail === true; forgetCodeGraphIndex(); draw(); if (codegraphEnabled && forId && !hidden()) loadCodeGraphIndex(forId, version)}
-  window.addEventListener(CODEGRAPH_SETTING, onCodeGraphSetting)
+  const onCodeGraphSetting = (enabled: boolean) => {const version=++codegraphSettingRead;codegraphEnabled = enabled === true; forgetCodeGraphIndex(); draw(); if (codegraphEnabled && forId && !hidden()) loadCodeGraphIndex(forId, version)}
+  const offCodeGraphSetting = subscribe(CODEGRAPH_SETTING, onCodeGraphSetting)
   overlay.addEventListener("click", onOverlay)
   sheet.addEventListener("click", onSheet)
   close.addEventListener("click", onClose)
@@ -1229,7 +1230,7 @@ export function bindInfo(): () => void {
   body.addEventListener("keydown", onKeyDown)
   return () => {
     offPersonas()
-    window.removeEventListener(CODEGRAPH_SETTING, onCodeGraphSetting)
+    offCodeGraphSetting()
     overlay.removeEventListener("click", onOverlay)
     sheet.removeEventListener("click", onSheet)
     close.removeEventListener("click", onClose)

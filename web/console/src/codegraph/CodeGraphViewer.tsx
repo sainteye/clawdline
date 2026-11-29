@@ -1,3 +1,6 @@
+import { subscribe } from "../bus/bus.ts"
+import { CODEGRAPH_OPEN, CODEGRAPH_SETTING } from "../bus/channels.ts"
+import { useChannel } from "../bus/use-channel.ts"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { RefusalError } from "@clawdline/core"
@@ -5,7 +8,7 @@ import type { CodeGraphView } from "@clawdline/contract"
 import { catalogFormat, currentCatalogTag } from "../catalog.js"
 import { failureSentence } from "../legacy/bridge.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
-import { CODEGRAPH_OPEN, CODEGRAPH_SETTING, graphWord as w, readCodeGraph, buildCodeGraph, buildFailureWord, type CodeGraphTarget } from "./codegraph.js"
+import { graphWord as w, readCodeGraph, buildCodeGraph, buildFailureWord, type CodeGraphTarget } from "./codegraph.js"
 import { graphSelection, layoutGraph } from "./layout.js"
 import SigmaGraph, { GRAPH_COLORS } from "./SigmaGraph.js"
 import { WorkingIndicator } from "../ui/WorkingIndicator.js"
@@ -24,18 +27,13 @@ export function CodeGraphViewer() {
  const [selected, setSelected] = useState("")
  const dialog = useRef<HTMLDialogElement>(null)
  const opener = useRef<HTMLElement | null>(null)
- useEffect(() => {
-  const open = (event: Event) => {
-   const next = (event as CustomEvent<CodeGraphTarget>).detail
-   if (!next?.id || !["project", "session"].includes(next.kind)) return
-   opener.current = document.activeElement as HTMLElement | null
-   setView(null); setError(""); setSearch(""); setGroup("*"); setSelected(""); setTarget(next)
-   setRefresh(value => value + 1)
-   showModalWithoutChoice(dialog.current)
-  }
-  window.addEventListener(CODEGRAPH_OPEN, open)
-  return () => window.removeEventListener(CODEGRAPH_OPEN, open)
- }, [])
+ useChannel(CODEGRAPH_OPEN, (next: CodeGraphTarget | undefined) => {
+  if (!next?.id || !["project", "session"].includes(next.kind)) return
+  opener.current = document.activeElement as HTMLElement | null
+  setView(null); setError(""); setSearch(""); setGroup("*"); setSelected(""); setTarget(next)
+  setRefresh(value => value + 1)
+  showModalWithoutChoice(dialog.current)
+ })
  useEffect(() => {
   if (!target) return
   const controller = new AbortController()
@@ -51,11 +49,11 @@ export function CodeGraphViewer() {
    }catch(reason){if(!controller.signal.aborted){setError(failureSentence(reason,w("failed")));setBusy(false)}}
   }
   void load()
-  const off = (event: Event) => { if ((event as CustomEvent<boolean>).detail !== true) {
+  const off = (enabled: boolean) => { if (enabled !== true) {
    controller.abort();clearTimeout(timer);buildRequest.current?.abort();setStarting(false);setView(null);setBusy(false);setError(w("disabled"))
   } }
-  window.addEventListener(CODEGRAPH_SETTING, off)
-  return () => { controller.abort();clearTimeout(timer);buildRequest.current?.abort();window.removeEventListener(CODEGRAPH_SETTING, off) }
+  const offSetting = subscribe(CODEGRAPH_SETTING, off)
+  return () => { controller.abort();clearTimeout(timer);buildRequest.current?.abort();offSetting() }
  }, [target, refresh])
  const positions = useMemo(() => layoutGraph(view?.nodes ?? []), [view?.nodes])
  const filtered = useMemo(() => graphSelection(positions, view?.links ?? [], search, group), [positions, view?.links, search, group])

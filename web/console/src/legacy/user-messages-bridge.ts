@@ -7,6 +7,8 @@
 // is not copied — it builds its own DOM island on the body at import, through
 // ids React has not drawn yet — so `session/UserMessages.tsx` owns the markup
 // and the clicks, and takes every answer from here.
+import { publish } from "../bus/bus.ts"
+import { OPEN_USER_MESSAGES } from "../bus/channels.ts"
 import {
   copyForUserMessages,
   filterUserMessages as filterUserMessagesOriginal,
@@ -15,12 +17,9 @@ import {
 } from "./js/view/user-messages-data.js"
 import type { TranscriptEntry } from "@clawdline/contract"
 
-/** How the `⋯` menu asks for the sheet without owning it (`overlays/events.ts`'s idiom). */
-export const OPEN_USER_MESSAGES = "clawdline:open-user-messages"
-
 /** `#session-user-messages`: open "my messages" for the session on screen. */
 export function requestUserMessages(): void {
-  document.dispatchEvent(new CustomEvent(OPEN_USER_MESSAGES))
+  publish(OPEN_USER_MESSAGES)
 }
 
 /** The words the sheet needs before the catalog lands; this module's own table. */

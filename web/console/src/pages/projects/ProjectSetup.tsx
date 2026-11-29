@@ -12,7 +12,8 @@ import { failureSentence } from "../../legacy/bridge.js"
 import { Command } from "../../session/Command.js"
 import { Mark } from "../../session/List.js"
 import { readProjectPlaces, type ProjectPlace } from "../work/api.js"
-import { BEFORE_PAGE_CHANGE } from "../../overlays/index.js"
+import { BEFORE_PAGE_CHANGE } from "../../bus/channels.ts"
+import { useChannel } from "../../bus/use-channel.ts"
 import { ProjectFiles } from "./ProjectFiles.js"
 import { AntigravityConsent } from "./AntigravityConsent.js"
 import { ProjectUnify } from "./ProjectUnify.js"
@@ -126,23 +127,19 @@ export function ProjectSetup({ shown, ref }: { shown: boolean; ref?: Ref<Project
     else void allowed.then(answer => { if (answer) dialog.current?.close() })
   }, [mayLeave])
 
-  useEffect(() => {
-    const beforePageChange = (event: Event) => {
-      if (!dialog.current?.open || !(filesState.current.dirty || filesState.current.busy || consentBusy.current)) return
-      // Page changes are synchronous vetoes. Resume the requested destination
-      // only after the asynchronous decision, without bypassing other guards.
-      event.preventDefault()
-      const retry = (event as CustomEvent<{ retry?: () => void }>).detail?.retry
-      void Promise.resolve(mayLeave()).then(allowed => {
-        if (!allowed || !retry) return
-        filesState.current = { dirty: false, busy: false }
-        dialog.current?.close()
-        retry()
-      })
-    }
-    document.addEventListener(BEFORE_PAGE_CHANGE, beforePageChange)
-    return () => document.removeEventListener(BEFORE_PAGE_CHANGE, beforePageChange)
-  }, [mayLeave])
+  useChannel(BEFORE_PAGE_CHANGE, (detail: { retry?: () => void } | undefined, event) => {
+    if (!dialog.current?.open || !(filesState.current.dirty || filesState.current.busy || consentBusy.current)) return
+    // Page changes are synchronous vetoes. Resume the requested destination
+    // only after the asynchronous decision, without bypassing other guards.
+    event.preventDefault()
+    const retry = detail?.retry
+    void Promise.resolve(mayLeave()).then(allowed => {
+      if (!allowed || !retry) return
+      filesState.current = { dirty: false, busy: false }
+      dialog.current?.close()
+      retry()
+    })
+  })
 
   const load = useCallback(async () => {
     setLoading(true)

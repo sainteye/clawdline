@@ -64,16 +64,13 @@ import { scanRecovering, sessionCountState, sessionReadingChinese, totalSessionW
 import type { MachineOffline } from "./session/machine-offline.js"
 import { CopilotDockView } from "./realtime/CopilotDockView.js"
 import { sessionAddressChanged } from "./overlays/events.js"
+import { publish } from "./bus/bus.ts"
+import { BEFORE_PAGE_CHANGE, COPILOT_OPEN, COPILOT_SESSION_BOARDS, COPILOT_TITLE, GO_PAGE, OPEN_CONFIRM, OPEN_INFO } from "./bus/channels.ts"
+import { useChannel } from "./bus/use-channel.ts"
 import {
   ActionConfirm,
-  BEFORE_PAGE_CHANGE,
-  GO_PAGE,
-  COPILOT_OPEN,
-  COPILOT_TITLE,
   Info,
   RoleDetail,
-  OPEN_CONFIRM,
-  OPEN_INFO,
   Overlays,
   closeKeys,
   getClosingId,
@@ -443,9 +440,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
   // so coming back to it writes that session's address, not the page's.
   const go = (to: Page, options?: { hash?: boolean }) => {
     if (!knowsHere(to) || to === pageRef.current) return false
-    if (!document.dispatchEvent(new CustomEvent(BEFORE_PAGE_CHANGE, {
-      cancelable: true, detail: { from: pageRef.current, to, retry: () => goRef.current(to) },
-    }))) return false
+    if (!publish(BEFORE_PAGE_CHANGE, { from: pageRef.current, to, retry: () => goRef.current(to) })) return false
     pageRef.current = to
     setPage(to)
     if (focusCloudSessions && to !== "sessions") onLeaveCloudSessions?.()
@@ -654,16 +649,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
     ...target,
     preferredLead: (!fleetList || (fleetTarget && target.machine === fleetTarget.machineID)) ? currentLead : undefined,
   }))
-  const copilotBoardTargets = useRef(boardTargets)
-  copilotBoardTargets.current = boardTargets
-  useEffect(() => {
-    const read = (event: Event) => {
-      const detail = (event as CustomEvent<{ targets?: readonly SessionBoardTarget[] }>).detail
-      detail.targets = copilotBoardTargets.current
-    }
-    document.addEventListener("clawdline:copilot-session-boards", read)
-    return () => document.removeEventListener("clawdline:copilot-session-boards", read)
-  }, [])
+  useChannel(COPILOT_SESSION_BOARDS, () => boardTargets)
 
 
   const openStarted = (answer: StartAnswer, place: StartPlaceRow | null, finish: () => boolean): boolean => {
@@ -867,68 +853,39 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
   // this way because `main.js` does, and because writing the address is a
   // same-document navigation that the phone's back gesture below cannot tell
   // from a gesture.
-  useEffect(() => {
-    const onGo = (ev: Event) => {
-      const want = (ev as CustomEvent<PageRequest | undefined>).detail
-      if (!want?.page || !knows(want.page)) return
-      goRef.current(want.page, { hash: want.hash })
-    }
-    document.addEventListener(GO_PAGE, onGo)
-    return () => document.removeEventListener(GO_PAGE, onGo)
-  }, [])
+  useChannel(GO_PAGE, (want: PageRequest | undefined) => {
+    if (!want?.page || !knows(want.page)) return
+    goRef.current(want.page, { hash: want.hash })
+  })
 
   // The voice copilot renamed a Session: the same refresh Session info's
   // rename gives (2026-11-13), on the local page and on Cloud alike.
-  useEffect(() => {
-    const onTitle = (event: Event) => {
-      const detail = (event as CustomEvent<{ sessionID: string; title: string }>).detail
-      if (!detail?.sessionID || typeof detail.title !== "string") return
-      layoutRef.current.receiveTitle(detail.sessionID, detail.title)
-      layoutRef.current.titleSaved?.(detail.sessionID, detail.title)
-      layoutRef.current.refresh()
-    }
-    document.addEventListener(COPILOT_TITLE, onTitle)
-    return () => document.removeEventListener(COPILOT_TITLE, onTitle)
-  }, [])
+  useChannel(COPILOT_TITLE, (detail) => {
+    if (!detail?.sessionID || typeof detail.title !== "string") return
+    layoutRef.current.receiveTitle(detail.sessionID, detail.title)
+    layoutRef.current.titleSaved?.(detail.sessionID, detail.title)
+    layoutRef.current.refresh()
+  })
 
   // The voice copilot opening a Session on the page it runs in. On Cloud,
   // CloudGate answers instead: it resolves the Session's current execution.
-  const openSessionRef = useRef(openSession)
-  openSessionRef.current = openSession
-  useEffect(() => {
-    if (cloudSessions || fleetList) return undefined
-    const onOpen = (event: Event) => {
-      const detail = (event as CustomEvent<{ sessionID: string; conversationID?: string; answer?: (opened: boolean) => void }>).detail
-      if (!detail?.sessionID || !detail.answer) return
-      const known = rowsRef.current.some((r) => r.id === detail.sessionID &&
-        (!detail.conversationID || r.sessionId === detail.conversationID))
-      if (known) openSessionRef.current(detail.sessionID)
-      const answer = detail.answer
-      detail.answer = undefined
-      answer(known)
-    }
-    document.addEventListener(COPILOT_OPEN, onOpen)
-    return () => document.removeEventListener(COPILOT_OPEN, onOpen)
-  }, [!!cloudSessions, !!fleetList])
+  useChannel(COPILOT_OPEN, (detail) => {
+    if (cloudSessions || fleetList || !detail?.sessionID) return undefined
+    const known = rowsRef.current.some((r) => r.id === detail.sessionID &&
+      (!detail.conversationID || r.sessionId === detail.conversationID))
+    if (known) openSession(detail.sessionID)
+    return known
+  })
 
-  useEffect(() => {
-    const onInfo = () => {
-      if (openRef.current) Info.open()
-    }
-    const onConfirm = (ev: Event) => {
-      const ask = (ev as CustomEvent<ConfirmRequest | undefined>).detail
-      ActionConfirm.open(ask?.kind || "end", ask?.id, ask?.opener, undefined, {
-        subject: ask?.subject,
-        focus: ask?.focus,
-      })
-    }
-    document.addEventListener(OPEN_INFO, onInfo)
-    document.addEventListener(OPEN_CONFIRM, onConfirm)
-    return () => {
-      document.removeEventListener(OPEN_INFO, onInfo)
-      document.removeEventListener(OPEN_CONFIRM, onConfirm)
-    }
-  }, [])
+  useChannel(OPEN_INFO, () => {
+    if (openRef.current) Info.open()
+  })
+  useChannel(OPEN_CONFIRM, (ask: ConfirmRequest | undefined) => {
+    ActionConfirm.open(ask?.kind || "end", ask?.id, ask?.opener, undefined, {
+      subject: ask?.subject,
+      focus: ask?.focus,
+    })
+  })
   useEffect(() => {
     const onPop = (event: PopStateEvent) => {
       if (assistants.openedRef.current || plugins.openedRef.current) return

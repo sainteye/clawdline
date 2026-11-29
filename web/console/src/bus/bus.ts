@@ -71,7 +71,7 @@ let detached: EventTarget | null = null
 /** Where a channel's events travel: its page object, or one shared private target off the page. */
 export function targetOf(ch: ChannelBase): EventTarget {
   const page = (globalThis as Record<string, unknown>)[ch.target] as EventTarget | undefined
-  if (page && typeof page.dispatchEvent === "function" && typeof page.addEventListener === "function") return page
+  if (page && typeof page.addEventListener === "function") return page
   return detached ??= new EventTarget()
 }
 

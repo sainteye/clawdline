@@ -1,8 +1,5 @@
 import { FOLLOW_MS, FOLLOW_FAST_MS, FOLLOW_LATER_MS, FOLLOW_WINDOW_MS } from "./transcript-follow.ts"
 
-export const MENU_FOLLOW = "clawdline:menu-follow"
-export const MENU_READ = "clawdline:menu-read"
-
 /** A read follows a menu transition, never a second keystroke. */
 export class MenuFollow {
   private clock: () => number

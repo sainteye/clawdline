@@ -1,3 +1,5 @@
+import { publish } from "../bus/bus.ts"
+import { OPEN_DOCUMENTS } from "../bus/channels.ts"
 import { loadVideo } from "./js/net/video.js"
 import { isVideoPath } from "./js/net/document-links.js"
 // The Documents page's way into its copied modules.
@@ -106,9 +108,6 @@ export const DOCUMENTS_ELEMENTS: Record<string, string> = {
   menu: "session-documents",
 }
 
-/** How the `⋯` menu asks for this page without importing it (`overlays/events.ts`'s idiom). */
-export const OPEN_DOCUMENTS = "clawdline:open-documents"
-
 /** One session's documents, named the way the row names it. */
 export interface DocumentsRequest {
   /** The session row's id; the page resolves the identity from the published list. */
@@ -117,7 +116,7 @@ export interface DocumentsRequest {
 
 /** `#session-documents`: open the Documents page on this session. */
 export function requestDocuments(id: string): void {
-  document.dispatchEvent(new CustomEvent<DocumentsRequest>(OPEN_DOCUMENTS, { detail: { id } }))
+  publish(OPEN_DOCUMENTS, { id })
 }
 
 /**
