@@ -13,9 +13,12 @@
  *
  * - `usePoll(read, intervalMs, options)` — one route read on an interval, with
  *   backoff, deadlines and failure kinds (`useFleet.ts`, `poll.ts`).
- * - `useRead(key, read, { everyMs, keep })` — a read keyed by its inputs: a new key
+ * - `useRead(key, read, { everyMs, keep, delayMs })` — a read keyed by its inputs: a new key
  *   or `refresh()` aborts the read that is out and the newest answer wins,
- *   and `replace(data)` shows what a write answered without reading again;
+ *   and `replace(data)` shows what a write answered without reading again
+ *   (a function of the answer on hand, when changes can overlap); `refresh()`
+ *   resolves with the state it settled to; `delayMs` waits before a new
+ *   key's first read, so a key typed into a search box is debounced;
  *   with `everyMs` it is read again that long after each answer, never while
  *   the page is hidden. A null key reads nothing.
  * - `useEvery(everyMs, fn, running)` — call a loader the component already has
@@ -113,7 +116,7 @@ export function useRead<T>(
   key: string | null,
   read: Reader<T>,
   options: ReadPace = {},
-): ReadState<T> & { refresh: () => void; replace: (data: T) => void } {
+): ReadState<T> & { refresh: () => Promise<ReadState<T>>; replace: (data: T | ((current: T | undefined) => T)) => void } {
   const [state, setState] = useState<ReadState<T>>(idleReadState)
   const [reader, setReader] = useState<KeyedRead<T> | null>(null)
   // refresh and replace go through this, so the pair a first render hands out
@@ -123,15 +126,17 @@ export function useRead<T>(
   latest.current = read
   const everyMs = options.everyMs ?? 0
   const keep = !!options.keep
-  const asked = useRef({ key, everyMs, keep })
-  asked.current = { key, everyMs, keep }
+  const delayMs = options.delayMs ?? 0
+  const asked = useRef({ key, everyMs, keep, delayMs })
+  asked.current = { key, everyMs, keep, delayMs }
 
   useEffect(() => {
     const next = new KeyedRead<T>({ onChange: setState, visibility: documentVisibility() })
     current.current = next
     // The first key is asked for here, so a refresh or replace made by an
     // effect of the same commit (a listener added at mount) already has it.
-    next.set(asked.current.key, (signal) => latest.current(signal), { everyMs: asked.current.everyMs, keep: asked.current.keep })
+    const { key: first, ...pace } = asked.current
+    next.set(first, (signal) => latest.current(signal), pace)
     setReader(next)
     return () => {
       next.stop()
@@ -140,11 +145,11 @@ export function useRead<T>(
   }, [])
 
   useEffect(() => {
-    reader?.set(key, (signal) => latest.current(signal), { everyMs, keep })
-  }, [reader, key, everyMs, keep])
+    reader?.set(key, (signal) => latest.current(signal), { everyMs, keep, delayMs })
+  }, [reader, key, everyMs, keep, delayMs])
 
-  const refresh = useCallback(() => current.current?.refresh(), [])
-  const replace = useCallback((data: T) => current.current?.replace(data), [])
+  const refresh = useCallback(() => current.current?.refresh() ?? Promise.resolve(idleReadState<T>()), [])
+  const replace = useCallback((data: T | ((current: T | undefined) => T)) => current.current?.replace(data), [])
   const shown: ReadState<T> = state.key === key
     ? state
     : key === null

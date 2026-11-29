@@ -50,6 +50,11 @@ export interface ReadPace {
   everyMs?: number
   /** On a new key, keep the last answer until the new one arrives. */
   keep?: boolean
+  /**
+   * Wait this long before a new key's first read; a key that changes in the
+   * meantime restarts the wait, which makes a search box debounce.
+   */
+  delayMs?: number
 }
 
 export interface KeyedReadOptions<T> {
@@ -67,6 +72,9 @@ export class KeyedRead<T> {
   private state: ReadState<T> = idleReadState<T>()
   private reader: Reader<T> | null = null
   private everyMs = 0
+  private delayMs = 0
+  /** Callers of refresh() waiting for the next read to settle. */
+  private waiters: ((state: ReadState<T>) => void)[] = []
   private control: AbortController | null = null
   private timer: unknown = null
   /** A timed read came due while hidden. */
@@ -92,10 +100,11 @@ export class KeyedRead<T> {
    * the pace, so a caller may pass a new closure on every render; a different
    * key starts over.
    */
-  set(key: string | null, read: Reader<T>, { everyMs = 0, keep = false }: ReadPace = {}): void {
+  set(key: string | null, read: Reader<T>, { everyMs = 0, keep = false, delayMs = 0 }: ReadPace = {}): void {
     this.reader = read
     const paced = everyMs !== this.everyMs
     this.everyMs = everyMs
+    this.delayMs = delayMs
     if (key === this.state.key) {
       if (paced && this.timer !== null) {
         this.cancelTimer()
@@ -108,19 +117,27 @@ export class KeyedRead<T> {
     this.parked = false
     if (key === null) {
       this.emit({ ...idleReadState<T>(), data: keep ? this.state.data : undefined })
+      this.release()
       return
     }
     this.emit({ key, status: "loading", data: keep ? this.state.data : undefined, error: undefined, reading: false })
-    this.start()
+    if (this.delayMs > 0) this.later(this.delayMs)
+    else this.start()
   }
 
-  /** Read the current key again now; a read that is out is replaced. */
-  refresh(): void {
-    if (this.state.key === null) return
+  /**
+   * Read the current key again now; a read that is out is replaced. The
+   * promise resolves with the state that read settles to, or with whatever
+   * replaced it (a new key, a replace, a stop), so it never hangs.
+   */
+  refresh(): Promise<ReadState<T>> {
+    if (this.state.key === null) return Promise.resolve(this.state)
+    const settled = new Promise<ReadState<T>>((resolve) => this.waiters.push(resolve))
     this.abort()
     this.cancelTimer()
     this.parked = false
     this.start()
+    return settled
   }
 
   /**
@@ -129,18 +146,21 @@ export class KeyedRead<T> {
    * read waits its interval from here. With no key there is nothing to
    * replace.
    */
-  replace(data: T): void {
+  replace(data: T | ((current: T | undefined) => T)): void {
     if (this.state.key === null) return
     this.abort()
     this.cancelTimer()
     this.parked = false
-    this.emit({ key: this.state.key, status: "ready", data, error: undefined, reading: false })
+    const next = typeof data === "function" ? (data as (current: T | undefined) => T)(this.state.data) : data
+    this.emit({ key: this.state.key, status: "ready", data: next, error: undefined, reading: false })
+    this.release()
     this.schedule()
   }
 
   stop(): void {
     this.abort()
     this.cancelTimer()
+    this.release()
     this.unwatch?.()
     this.unwatch = null
     this.reader = null
@@ -169,7 +189,14 @@ export class KeyedRead<T> {
     if (this.control !== control || control.signal.aborted) return
     this.control = null
     this.emit(next)
+    this.release()
     this.schedule()
+  }
+
+  private release(): void {
+    const waiting = this.waiters
+    this.waiters = []
+    for (const resolve of waiting) resolve(this.state)
   }
 
   private abort(): void {
@@ -179,6 +206,11 @@ export class KeyedRead<T> {
 
   private schedule(): void {
     if (!this.everyMs || this.state.key === null) return
+    this.later(this.everyMs)
+  }
+
+  /** Read once `ms` from now, or when the page is seen again if it is hidden then. */
+  private later(ms: number): void {
     this.timer = this.setTimer(() => {
       this.timer = null
       if (this.o.visibility?.hidden()) {
@@ -186,7 +218,7 @@ export class KeyedRead<T> {
         return
       }
       this.start()
-    }, this.everyMs)
+    }, ms)
   }
 
   private cancelTimer(): void {
