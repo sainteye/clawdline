@@ -207,7 +207,7 @@ func systemPrompt(q app.OpenRequest) string {
 		}
 	}
 	if tools, ok := q.Tools.(app.BackgroundTools); ok && tools.BackgroundAvailable() {
-		lines = append(lines, "", "Background work: When add_work is available in your own chat, use it for research or analysis that will take time. Give the worker a short title and a self-contained brief, confirm the handoff in chat, then finish this turn so it can start. Answer quick questions in chat. A background worker reports by replying in its own thread.")
+		lines = append(lines, "", "Background work: When add_work is available, use it for research or analysis that will take time. Give the worker a short title and a self-contained brief, confirm the handoff in chat, then finish this turn so it can start. Answer quick questions in chat. A background worker reports by replying in its own thread.")
 	}
 	if text := strings.TrimSpace(q.Bot.Instructions.Text); text != "" {
 		lines = append(lines, "", "Standing instructions from the user:", text)

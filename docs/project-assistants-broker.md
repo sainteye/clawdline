@@ -247,10 +247,9 @@ explicitly, whatever the setting, when answering the current request depends on
 the worker's result. For a long build, test or
 external wait, the brief gives the isolated work Session the command and
 asks it to use the existing [command callback](broker.md#callbacks-waiting-without-a-turn-2026-10-06).
-Once the dispatch is accepted, the Bot ends its turn. The same native turn
-may read a running task's status once. A repeat returns
-`work_completion_pending`; receipt reconciliation by the original dispatch
-key and later human status questions remain available.
+Once the dispatch is accepted, the Bot ends its turn. `work_status` is an
+ordinary read; until 2026-11-29 a second read of a running task in the same
+turn answered `work_completion_pending`.
 
 Worker settlement records a `bot.work.completed` outbox effect in the same
 transaction. Every terminal state — success, failure, timeout, cancellation and

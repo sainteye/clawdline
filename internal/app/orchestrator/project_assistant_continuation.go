@@ -227,7 +227,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
-	if !ownsAssistantWork(r.AssistantOwner, actor, current) {
+	if !ownsAssistantWork(r.AssistantOwner, actor) {
 		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	closed := func(r Record) bool {

@@ -4535,7 +4535,7 @@
         }
       ],
       "original": [
-        "\", \"Background work: When add_work is available in your own chat, use it for research or analysis that will take time. Give the worker a short title and a self-contained brief, confirm the handoff in chat, then finish this turn so it can start. Answer quick questions in chat. A background worker reports by replying in its own thread."
+        "\", \"Background work: When add_work is available, use it for research or analysis that will take time. Give the worker a short title and a self-contained brief, confirm the handoff in chat, then finish this turn so it can start. Answer quick questions in chat. A background worker reports by replying in its own thread."
       ],
       "locations": [
         "Owned Bot tool discovery and prompt guidance",
@@ -5883,21 +5883,21 @@
     "internal/adapters/projectassistantacp/installation_grok.go": "7a64168a0f86d4da1a96bc6ea04d6a926a01db4589624f840a4f6f748b21efa3",
     "internal/adapters/projectassistantacp/installation_isolation.go": "7501d4f47b0db00c0a2eb010708421b5fb9ec2cd6e68afbe8517d5e0a11faff7",
     "internal/adapters/projectassistantacp/login_profiles.go": "68a8f9c3054b707839c3ceb51df28df7261b7fb77e4a077f050135423bf62795",
-    "internal/adapters/projectassistantacp/mcp.go": "ba96bfff4c7b4f1fbe20675f18dae325768463e975be94c87a314587860e9951",
+    "internal/adapters/projectassistantacp/mcp.go": "3621b231c3990f8648aaede3d218aaff674d24483ced0890197e3f01c7d862f1",
     "internal/adapters/projectassistantacp/mcp_charter_lead.go": "5a74c9d8e67a41da9ce2fc605a68620e3663f58199ce4ac393ed7f8f0f272042",
     "internal/adapters/projectassistantacp/mcp_devserver_publication.go": "f9a4a033dc98823e871f5e6003a3af8ffc46ae9889191a347482795ff74ccb9c",
     "internal/adapters/projectassistantacp/mcp_devservers.go": "f80014cabe3b4e96fe936e7c6a964fca6fb9921a27f7f34b3ccd4526b39826ad",
     "internal/adapters/projectassistantacp/mcp_extensions.go": "8ad8c15815e6781cc2578b4abf4b04e361800bdd1b2415d31d7c301cc5cf6cd4",
-    "internal/adapters/projectassistantacp/mcp_message_work.go": "edef869ed148da0e4e6db6affb06869a42ad18ea503eeb4db254c93f47c4a76d",
+    "internal/adapters/projectassistantacp/mcp_message_work.go": "d7191c42c422413c6a88d97312e20c6043357d242532193b564e1491138c0949",
     "internal/adapters/projectassistantacp/mcp_playbooks.go": "d9e9293336b548b336c4357e9e37f746242144d538b05d129f9aa6daf62a7381",
     "internal/adapters/projectassistantacp/mcp_stdio.go": "bdab87c552a4a7a0fc2ea267819a7d368d5b16300960dee802b7dddc761d9c2c",
-    "internal/adapters/projectassistantacp/mcp_work_receipt.go": "0e38810726fbd78dee77d200c2d7b8d06c650b6a26d39cce7a8f56ab49edb090",
+    "internal/adapters/projectassistantacp/mcp_work_receipt.go": "b8d9402b13855ee204b1852055bd1efe8e83af8b8070114c55c36ab572e8acb1",
     "internal/adapters/projectassistantacp/model_configuration.go": "c846597ed1d80ba642caba47aaba92d66888783487a70dd3796246283d8bbbf1",
     "internal/adapters/projectassistantacp/native_history.go": "e2d008abb4d86c00b12cf8e809ffc6c6dc8432de6481c11b0ec69a09ab5c4310",
     "internal/adapters/projectassistantacp/permission_action.go": "f9b9e7a0b119a7244541c06bbabbe2f0bbb981afdecbf16bdb1b171c8ed2c624",
     "internal/adapters/projectassistantacp/process.go": "932e133a7b94de9e73e4f9472b4ad4526ca318c9db8bccc73bf40b883caefcc1",
     "internal/adapters/projectassistantacp/routine_schema.go": "b2f1377c4621d557f10fc0981e0f682e0f741e0f42136e7f3bd7d8582d0f6490",
-    "internal/adapters/projectassistantacp/session_configuration.go": "1d5d522663fdf84aeab8ee5832316c82dd3d7efb853b237ca1fea6fc977996b2",
+    "internal/adapters/projectassistantacp/session_configuration.go": "fab3a7a8431e21089232a0c66856c54f5229e7bbc13d13ffcfc8c78975b091ec",
     "internal/adapters/projectassistantacp/tcp.go": "7e6752c2f4ae6c7ace382853ebf0ae257bf10278a909a16ae0603c548522b30a",
     "internal/adapters/projectassistantacp/tcp_darwin.go": "a2bce0740704ba649ce41fcd7198d3e956273fb0725c52cf837eebb09fb05616",
     "internal/adapters/projectassistantacp/tcp_linux.go": "9848170c19f9cae199b6bf234ba47bfdd69020b6c46beb555aa23570a0f1990b",
@@ -5913,18 +5913,18 @@
     "internal/adapters/projectassistanthost/devservers_human.go": "9e48dd5991c435e73c2d577ad5fbc6c28a287597e39172adacc1e4f0dbe24484",
     "internal/adapters/projectassistanthost/devservers_ports.go": "3c1a12ecd6dda4701ee14d53660a4004a6a831d3692e0e100cc84d77990fb394",
     "internal/adapters/projectassistanthost/dream.go": "e194182d50552a605d15528262c39eb2a67cf31abd1b364be91ac67961d6861f",
-    "internal/adapters/projectassistanthost/host.go": "f4098d5a643f6520ac8e7b153a4dc405403a64f402ea2233016f02bc7cca61d4",
+    "internal/adapters/projectassistanthost/host.go": "8a70fed7afcb51affd38ca6b100faf593afb5da6c238bf822a6b946b48df418d",
     "internal/adapters/projectassistanthost/lead.go": "4c81c3ab8d5311da0e5745a560c6ce75e8575eb5fa1014d9d5d64fc0b8878819",
     "internal/adapters/projectassistanthost/native_context.go": "6be9e6243d6cc78563f9834d68b65baf3f3595b99e1f67b78f165e675b79bbf2",
     "internal/adapters/projectassistanthost/network.go": "29a68c55761811b7203a47de62c77283786d84ee5a5ec1e3fdd123159b08190e",
     "internal/adapters/projectassistanthost/network_assistant.go": "a0f77103768d3ff4968b662c4ecbb1a55980903e3099c01b7ca2b05493ceed62",
     "internal/adapters/projectassistanthost/provider.go": "f828e28e45b1ccc464d5abd2dd4375e31b374d581c0f6551045025c12de2cef2",
-    "internal/adapters/projectassistanthost/provider_message.go": "6e976626f0de173508051bd5ec00041e20a7e52b95dadaa9a9487534baed5497",
+    "internal/adapters/projectassistanthost/provider_message.go": "6882187122d3d24768a21293c5dd1ef23ee19fa19ed814521b07f0d2c1d28dd9",
     "internal/adapters/projectassistanthost/source_rules.go": "35e5a77f6777e076896b0598556bcb2b6cdb8c56f4da40f128eedbc86955e292",
-    "internal/adapters/projectassistanthost/tools.go": "044967a6460e2293147079eea4dd805689bc8ec61e53a32098652a0e0155aa5b",
+    "internal/adapters/projectassistanthost/tools.go": "916f668aa8863f89390738ff0ed90623bef51500896e946176767df08d947bfd",
     "internal/adapters/projectassistanthost/work_completion.go": "8db421812154a09a73ebd977c61d70d753a6cc4e9d041838f43ce3e74d5350ca",
     "internal/adapters/projectassistantstore/artifact_titles.go": "0756e386db0567c41d9bcaa7cefd0f8a352da07269d05d977db0e2b44699299c",
-    "internal/adapters/projectassistantstore/background_tasks.go": "6c09e63ecdc339f5c93957c7ebe90ac7e4cd3b346a2e3d158c3b9becb7167e9e",
+    "internal/adapters/projectassistantstore/background_tasks.go": "2bf560c26db7109fb592df901736c505018b0f1d5ae3ac486f514117b56e80fe",
     "internal/adapters/projectassistantstore/charter_bot_playbooks.go": "f07d00c2624a934712af9b5a4bffdb911d322732a48e04cca89fcb2e91c99a6b",
     "internal/adapters/projectassistantstore/charter_lead.go": "9ea6b77fc82156fc8b0e6536c1af25638556aadad12d8325548bdea96cb3ee33",
     "internal/adapters/projectassistantstore/collaboration.go": "84b18fe41a8f2fcda234d0251326ebb10aa0ece4187d2acc2b2f1a66a0574b3b",
@@ -5981,8 +5981,8 @@
     "internal/app/orchestrator/owned_child.go": "ad3ebe2a58603655745c2d21b46b16e3afb4d42a3d0d2e151308108b9f5b57f8",
     "internal/app/orchestrator/policy.go": "f165e3bbc9b3c96b60a9a14de6b7cbd942eed6146771a4cd59ae2c7a4385624f",
     "internal/app/orchestrator/policy_projection.go": "964d5d2db030ae7a489bfc00d393c68c74d8aaef05be70c3dd489cf45191d925",
-    "internal/app/orchestrator/project_assistant_actor.go": "6bcf97e6244685366185e6d81cca61607b3ffbdd5b6b2829808b678edff64b96",
-    "internal/app/orchestrator/project_assistant_message.go": "44cb70380ebd5fe6a50e26daca722fd5d74fed53755992f32deffc7ff50884f8",
+    "internal/app/orchestrator/project_assistant_actor.go": "c30b76ee940f6b2e5c64dd63d2b4fb6484659a99353574cff4de34ac34007e23",
+    "internal/app/orchestrator/project_assistant_message.go": "0d2011e5ebd2c960891d6bd6b45b9d44427381d5862e2be65ed976617c6d872c",
     "internal/app/orchestrator/scheduled.go": "2555cdca780f69a4e7d3123ed34b5e5138e74932275c2e503b6214ac80481bbf",
     "internal/app/orchestrator/session_pause.go": "779e6d86ac295c0e5064015e3e5422190ec77b3036b1227d24910109a162a4b7",
     "internal/app/owned_context.go": "e509fed28f92238ee7095e992f4e99ea8fb6c5ba86d9060c3b7bfa8644c05bfd",
@@ -6179,7 +6179,7 @@
     "web/console/src/voice-work/runtime.ts": "a6430b11883766ff1f41eb0b78cea36a6600a6713b7466fce0ef6a386fa20fa7"
   },
   "copyChecks": {
-    "en": "ed59051d84cd6c48d13a05bb263de1932acb8ebaadcb601949e3948a9f8cf5bc",
-    "zh-Hant": "35e9c3544b819f42d62be8ce3b6afd5ab1cd29061cd3ae8fd447da9c5ab37f31"
+    "en": "c5e5c0a0f265c043650276b87e8a00e589515532a39a773e7ed7055f83450c68",
+    "zh-Hant": "e0e7aaa4ef903b3d92f7a4e0cd3406340a308c07cb7890967062649e1e251175"
   }
 }

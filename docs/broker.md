@@ -96,7 +96,8 @@ and `report_round` for that report. Replaying the same close returns the
 settled record.
 
 Each task allows three continuations. After a report, the worker waits up to
-15 minutes, capped by the original task deadline. Closing settles the task
+24 hours, capped by the original task deadline, which usually ends the wait
+first (until 2026-11-29 the wait was 15 minutes). Closing settles the task
 with the last report's outcome. A deadline or a confirmed loss of the
 worker ends the task while retaining its last report. The existing landing
 ledger and worktree reclamation take over when the task ends. A report alone

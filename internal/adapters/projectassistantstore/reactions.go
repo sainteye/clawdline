@@ -85,7 +85,7 @@ func (s *Store) React(ctx context.Context, w app.ReactionWrite) (pa.Receipt, err
 		if w.NativeBot == nil || a.Bot.Mode != w.NativeBot.Mode || a.Bot.PermissionPolicy != w.NativeBot.PermissionPolicy || a.Bot.Agent != w.NativeBot.Agent || a.Bot.LoginProfile != w.NativeBot.LoginProfile || a.Bot.Instructions != w.NativeBot.Instructions || a.Bot.FallbackAgents != w.NativeBot.FallbackAgents || a.Bot.FallbackSteps != w.NativeBot.FallbackSteps || !pa.SameRuntimeSettings(a.Bot.RuntimeSettings, w.NativeBot.RuntimeSettings) || !pa.SameExtensions(a.Bot.Extensions, w.NativeBot.Extensions) {
 			return pa.Receipt{}, failure(pa.Revoked, "reaction_native_configuration")
 		}
-		if !ok || t.State != pa.TurnRunning || t.Fence != w.Fence || a.Conversation.ActiveTurnID != t.ID || a.Conversation.BindingID != w.Fence.BindingID || a.Conversation.Generation != w.Fence.Generation || t.MessageID != target.ID || (t.Origin != pa.UserOrigin && t.Origin != "") || t.Room != nil || t.Network != nil || w.Actor.Kind != "bot" || w.Actor.Bot == nil || *w.Actor.Bot != a.Bot.Key {
+		if !ok || t.State != pa.TurnRunning || t.Fence != w.Fence || a.Conversation.ActiveTurnID != t.ID || a.Conversation.BindingID != w.Fence.BindingID || a.Conversation.Generation != w.Fence.Generation || t.MessageID != target.ID || w.Actor.Kind != "bot" || w.Actor.Bot == nil || *w.Actor.Bot != a.Bot.Key {
 			return pa.Receipt{}, failure(pa.ScopeDenied, "reaction_native_turn")
 		}
 	} else if w.Actor.Kind != "human" || w.Actor.Bot != nil {

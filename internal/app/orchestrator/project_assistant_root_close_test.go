@@ -62,13 +62,13 @@ func TestBotRootCloseIsOwnedAndNeverForced(t *testing.T) {
 		t.Fatalf("a blocked close recorded a closure: %+v %v", stored.Closure, err)
 	}
 	if _, err := b.updateAssignment(ctx, a.ID, "test.other_owner", func(x *RootAssignment) {
-		x.BotOwner.Fence.ConversationID = "another-chat"
+		x.BotOwner.Fence.Project.ProjectID = "another-project"
 	}); err != nil {
 		t.Fatal(err)
 	}
 	calls = 0
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, a.ID, 1); pa.Code(err) != pa.ScopeDenied {
-		t.Fatalf("another conversation's Root = %v, want scope denied", err)
+		t.Fatalf("another Project's Root = %v, want scope denied", err)
 	}
 	if calls != 0 {
 		t.Fatalf("closer ran for a Root this Bot does not own")

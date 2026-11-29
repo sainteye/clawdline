@@ -520,8 +520,25 @@ func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
 		t.Fatalf("expired history credential: %v", err)
 	}
 	b.AssistantAuthority.o.Clock = time.Now
+	// Every Bot of the Project on this machine reads the work, in any of its
+	// conversations; it never was the credential's business which one.
 	for name, alter := range map[string]func(){
-		"other Bot":     func() { c.Fence.Key.BotID = "other" },
+		"other Bot":          func() { c.Fence.Key.BotID = "other" },
+		"other conversation": func() { c.Fence.ConversationID = "other" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			*c = base
+			alter()
+			reader, e := b.AssistantAuthority.Issue(ctx, c.Fence, []pa.ActorOperation{pa.ReadWork}, time.Now().Add(time.Hour))
+			if e != nil {
+				t.Fatal(e)
+			}
+			if _, e = b.AssistantStatus(ctx, reader, out.Record.ID); e != nil {
+				t.Fatalf("a Bot of the same Project could not read the work: %v", e)
+			}
+		})
+	}
+	for name, alter := range map[string]func(){
 		"other Project": func() { c.Fence.Project.ProjectID = "other"; c.Project.Scope = c.Fence.Project },
 		"other source": func() {
 			c.Fence.Key.MachineID = "other"
@@ -529,7 +546,6 @@ func TestAssistantBrokerHistoryReadSurvivesExecutionRevocation(t *testing.T) {
 			c.Project.Scope = c.Fence.Project
 			c.Source.MachineID = "other"
 		},
-		"other conversation": func() { c.Fence.ConversationID = "other" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			*c = base

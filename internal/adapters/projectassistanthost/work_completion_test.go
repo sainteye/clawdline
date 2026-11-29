@@ -35,8 +35,9 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 	if pa.RestartSourceTurn(recovery.Turn) != n.prompt.Turn.ID || !recoverySession.q.Resume || !recoverySession.q.RestartReadOnly {
 		t.Fatalf("the source turn did not resume in its original session: %+v", recovery)
 	}
-	if _, err = recoverySession.q.Tools.Dispatch(ctx, "new-dispatch", "Should stay read-only", "Try dispatching.", nil); pa.Code(err) != pa.ReadOnly {
-		t.Fatalf("the recovery turn dispatched work: %v", err)
+	// The resumed turn keeps its tools: it reads the work it dispatched.
+	if read, err := recoverySession.q.Tools.(NativeWork).Status(ctx, link.TaskID); err != nil || read.TaskID != link.TaskID {
+		t.Fatalf("the recovery turn could not read its own work: %+v %v", read, err)
 	}
 
 	broker := f.o.Broker
@@ -102,9 +103,9 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 	if _, err := n.tools.Status(ctx, link.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	var failure *pa.Failure
-	if _, err := n.tools.Status(ctx, link.TaskID); !errors.As(err, &failure) || failure.Code != pa.ReadOnly || failure.Field != "work_completion_pending" {
-		t.Fatalf("repeated status query was not deferred to callback: %v", err)
+	// A second look in the same turn is an ordinary read.
+	if _, err := n.tools.Status(ctx, link.TaskID); err != nil {
+		t.Fatalf("repeated status query: %v", err)
 	}
 	session.reply <- app.PromptResult{FinalText: "Handed off."}
 	fixtureEventually(t, func() bool {
