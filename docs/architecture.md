@@ -181,8 +181,12 @@ third moved 33 one-shot reads onto `useRead`, leaving 975 effects; the one-shot 
 written by hand also write state the person edits, chain writes or other side effects, merge
 several answers into one map, or own an object URL.
 `web/console/tools/check-effects.mjs` keeps both counts per file from growing against
-`web/effect-baseline.txt`; a file not listed may have effects but no `setInterval`, and
-`--tighten` only lowers counts and records new files at their effect count.
+`web/effect-baseline.txt`, together with a third: effects that start asynchronous work (an
+await, a promise continuation, an AbortController or an async function, directly or through a
+function of the same file). That was 249 effects in 135 files on 2026-11-29. A file not listed
+may have effects but no `setInterval` and no asynchronous effect, and `--tighten` only lowers
+counts and records new files at their effect count. Until then a new file could add hand-written
+reads freely, which is how the second way of reading kept gaining copies.
 
 A port is one thing the platform does: `TerminalHost` (list, open, send, interrupt, close,
 reveal, read the screen), `ProcessHost`, `ScreenHost`, `KeyHost` and others

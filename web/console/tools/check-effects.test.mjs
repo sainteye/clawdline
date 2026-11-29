@@ -25,6 +25,7 @@ test("effects, however they are reached, and timers on the page are counted", ()
   assert.deepEqual(effectsIn(ts, "Clock.tsx", CLOCK), {
     effects: ["3: useEffect", "8: useLayoutEffect"],
     intervals: ["5: setInterval"],
+    asyncEffects: [],
   })
 })
 
@@ -50,8 +51,50 @@ test("a file that lost effects asks for --tighten, which lowers and never raises
   const now = found("web/a/Clock.tsx", CLOCK)
   assert.match(effectProblems(now, baseline).join("\n"), /web\/a\/Gone.tsx: baseline 2 effects .* lower it with --tighten/)
   assert.match(effectProblems(now, baseline).join("\n"), /web\/a\/Clock.tsx: baseline 5 effects/)
-  assert.deepEqual(tightenedBaseline(now, baseline), ["web/a/Clock.tsx\t2\t1"])
+  assert.deepEqual(tightenedBaseline(now, baseline), ["web/a/Clock.tsx\t2\t1\t0"])
   const lower = parseEffectBaseline("web/a/Clock.tsx\t1\t0\n")
-  assert.deepEqual(tightenedBaseline(now, lower), ["web/a/Clock.tsx\t1\t0"], "a listed count is never raised")
-  assert.deepEqual(tightenedBaseline(found("web/a/New.tsx", CLOCK), new Map()), ["web/a/New.tsx\t2\t0"], "a new file starts at its effects, never at an interval")
+  assert.deepEqual(tightenedBaseline(now, lower), ["web/a/Clock.tsx\t1\t0\t0"], "a listed count is never raised")
+  assert.deepEqual(tightenedBaseline(found("web/a/New.tsx", CLOCK), new Map()), ["web/a/New.tsx\t2\t0\t0"], "a new file starts at its effects, never at an interval or a read")
+})
+
+// A page that read its row by hand before 2026-11-29, and one that reached
+// the read through a loader it defined.
+const READ = `export function Row({id}) {
+  const [row, setRow] = useState(null)
+  useEffect(() => {
+    const control = new AbortController()
+    fetch("/v1/rows/" + id, {signal: control.signal}).then((r) => r.json()).then(setRow)
+    return () => control.abort()
+  }, [id])
+  useEffect(() => { document.title = String(id) }, [id])
+  return row
+}`
+const LOADER = `export function Rows() {
+  const load = useCallback(async () => { setRows(await api.rows()) }, [])
+  useEffect(() => { load() }, [load])
+  useLayoutEffect(() => { measure() }, [])
+  function measure() {}
+}`
+
+test("an effect that starts a read is counted, directly or through a loader of the same file", () => {
+  assert.deepEqual(effectsIn(ts, "Row.tsx", READ).asyncEffects, ["3: useEffect starts asynchronous work"])
+  assert.deepEqual(effectsIn(ts, "Rows.tsx", LOADER).asyncEffects, ["3: useEffect starts asynchronous work"])
+  assert.deepEqual(effectsIn(ts, "Clock.tsx", CLOCK).asyncEffects, [], "a clock and an empty layout effect start no request")
+})
+
+test("a new file may not start a read in an effect, and a listed file may not add one", () => {
+  const fresh = effectProblems(found("web/a/Row.tsx", READ), new Map())
+  assert.equal(fresh.length, 1)
+  assert.match(fresh[0], /1 effects start asynchronous work in a file the baseline does not list; an effect may not start a read/)
+  const listed = effectProblems(found("web/a/Row.tsx", READ), parseEffectBaseline("web/a/Row.tsx\t2\t0\t0\n"))
+  assert.match(listed.join("\n"), /1 effects start asynchronous work, baseline 0/)
+  assert.deepEqual(effectProblems(found("web/a/Row.tsx", READ), parseEffectBaseline("web/a/Row.tsx\t2\t0\t1\n")), [])
+})
+
+test("--tighten records a row's asynchronous effects once and never raises them", () => {
+  const before = parseEffectBaseline("web/a/Row.tsx\t2\t0\n")
+  assert.deepEqual(effectProblems(found("web/a/Row.tsx", READ), before), [], "a row without the column allows any number")
+  assert.deepEqual(tightenedBaseline(found("web/a/Row.tsx", READ), before), ["web/a/Row.tsx\t2\t0\t1"])
+  assert.deepEqual(tightenedBaseline(found("web/a/Row.tsx", READ), parseEffectBaseline("web/a/Row.tsx\t2\t0\t0\n")), ["web/a/Row.tsx\t2\t0\t0"])
+  assert.deepEqual(tightenedBaseline(found("web/a/New.tsx", READ), new Map()), ["web/a/New.tsx\t2\t0\t0"], "a new file is never recorded with a read")
 })
