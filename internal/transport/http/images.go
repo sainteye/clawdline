@@ -2,17 +2,22 @@ package http
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
+	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/adapters/sessionfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	projectassistant "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
@@ -147,13 +152,17 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(body, &fields) != nil || fields["images"] == nil || len(fields) > 2 ||
-		(len(fields) == 2 && fields["terminal"] == nil) {
-		writeRefusal(w, http.StatusBadRequest, "bad_request", "The closed body takes images, and a terminal.")
+		(len(fields) == 2 && fields["terminal"] == nil && fields["conversation"] == nil) {
+		writeRefusal(w, http.StatusBadRequest, "bad_request", "The closed body takes images, and a terminal or a conversation.")
 		return
 	}
-	var session string
+	var session, conversation string
 	if raw := fields["terminal"]; raw != nil && (json.Unmarshal(raw, &session) != nil || session == "") {
 		writeRefusal(w, http.StatusBadRequest, "bad_request", "terminal is a Session's terminal id.")
+		return
+	}
+	if raw := fields["conversation"]; raw != nil && (json.Unmarshal(raw, &conversation) != nil || conversation == "") {
+		writeRefusal(w, http.StatusBadRequest, "bad_request", "conversation is the calling conversation id.")
 		return
 	}
 	policy := s.pictures.store.Policy
@@ -164,6 +173,25 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
+	if conversation != "" {
+		// The calling conversation: a Session's terminal shows the pictures
+		// under its reply; a Bot's running agent shows them in its own chat.
+		if s.broker != nil {
+			if who, e := s.broker.WhoAmI(ctx, conversation); e == nil {
+				session = who.TerminalID
+			}
+		}
+		if session == "" {
+			bot, ok := s.botAgentCaller(conversation)
+			if !ok {
+				writeRefusal(w, http.StatusNotFound, "session_not_found",
+					"No Session or running Bot agent on this machine has that conversation id.")
+				return
+			}
+			s.sendBotImages(w, r, bot, paths)
+			return
+		}
+	}
 	var shown artifacts.Shown
 	var outputCWD, outputConversation string
 	if session != "" {
@@ -237,6 +265,30 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.recordPictures(ctx, len(stored))
+	writeJSON(w, out)
+}
+
+// sendBotImages shows the pictures in the Bot's own chat through the running
+// turn's send_file, so each is a card under that turn exactly as if the agent
+// had called the tool. The answer names no terminal: there is none.
+func (s *Server) sendBotImages(w http.ResponseWriter, r *http.Request, bot projectassistanthost.AgentCaller, paths []string) {
+	out := contract.ImageStoreResult{OK: true, At: time.Now().Unix(), Artifacts: []contract.StoredImage{}}
+	for _, path := range paths {
+		key := make([]byte, 16)
+		if _, err := rand.Read(key); err != nil {
+			writeRefusal(w, http.StatusInternalServerError, "encoding_failed", "No idempotency key could be made.")
+			return
+		}
+		shown, err := bot.Work.PublishOutput(r.Context(), "image-send-"+hex.EncodeToString(key), projectassistant.OutputRequest{Path: path})
+		if err != nil {
+			writeRefusal(w, http.StatusConflict, "bot_output_refused",
+				"The Bot's chat did not take "+filepath.Base(path)+": "+err.Error())
+			return
+		}
+		out.Artifacts = append(out.Artifacts, contract.StoredImage{ID: shown.ArtifactID, ByteCount: shown.Bytes})
+	}
+	out.Note = "Shown in " + bot.Name + "'s chat."
+	s.recordPictures(r.Context(), len(out.Artifacts))
 	writeJSON(w, out)
 }
 

@@ -157,7 +157,7 @@ func (s *Server) agentCreateHumanIntervention(w http.ResponseWriter, r *http.Req
 		writeRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
 		return
 	}
-	source, err := s.broker.LiveSession(r.Context(), body.SourceConversation)
+	source, err := s.broker.LiveCaller(r.Context(), body.SourceConversation)
 	if err != nil {
 		release()
 		s.writeHumanInterventionIdentityError(w, err)
@@ -250,7 +250,7 @@ func (s *Server) agentManageHumanInterventions(w http.ResponseWriter, r *http.Re
 		writeRefusal(w, http.StatusServiceUnavailable, "session_unresolved", "The live Session registry is unavailable.")
 		return
 	}
-	if _, err := s.broker.LiveSession(r.Context(), body.SourceConversation); err != nil {
+	if _, err := s.broker.LiveCaller(r.Context(), body.SourceConversation); err != nil {
 		s.writeHumanInterventionIdentityError(w, err)
 		return
 	}

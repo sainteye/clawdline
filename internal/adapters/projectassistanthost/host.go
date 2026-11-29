@@ -126,6 +126,8 @@ type Host struct {
 	authority             *orchestrator.AssistantAuthority
 	bridge                *app.BrokerWorkBridge
 	grants                dispatchGrants
+	// agents are the Bots whose agent is running a turn, by native session id.
+	agents agentCallers
 }
 
 // directUserTurn is a turn the person started by talking to this Bot, not a

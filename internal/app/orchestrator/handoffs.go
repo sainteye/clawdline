@@ -408,6 +408,12 @@ func (b *Broker) OpenHandoff(ctx context.Context, req HandoffRequest) (Handoff, 
 		if errors.As(err, &ref) {
 			switch ref.Code {
 			case "conversation_not_found":
+				if _, bot := b.botCaller(ctx, from); bot {
+					return Handoff{}, false, refuse(http.StatusConflict, "sender_is_bot",
+						"That conversation is a Bot's own agent. A handoff gives a Session's own work to a new Root and "+
+							"closes nothing of the Bot's; open the Root with the Bot's dispatch_work tool in Root mode, "+
+							"whose delivery arrives in the Bot's chat.")
+				}
 				return Handoff{}, false, refuse(http.StatusNotFound, "sender_not_found",
 					"No live session is bound to that conversation id; a handoff is sent by a session that is here.")
 			case "conversation_ambiguous":
