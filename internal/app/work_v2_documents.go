@@ -81,8 +81,8 @@ func (w *WorkSystemV2) addDocument(tx *store.WorkV2Tx, id string, c AddDocumentV
 		if !VersionHolds(c.ExpectedVersion, prev.Version) && !retry {
 			return store.ErrConflict
 		}
-		if prev.OwnerSession == "" || prev.OwnerSession != c.SessionID || prev.Phase.Terminal() {
-			return notItemOwner("add documents to", id)
+		if err := agentItemWrite(prev, c.SessionID, "add documents to"); err != nil {
+			return err
 		}
 		c.Title, c.Body, c.Reference = strings.TrimSpace(c.Title), strings.TrimSpace(c.Body), strings.TrimSpace(c.Reference)
 		if c.Title == "" || (c.Body == "" && c.Reference == "") {
@@ -157,7 +157,7 @@ func (w *WorkSystemV2) addDocument(tx *store.WorkV2Tx, id string, c AddDocumentV
 	return out, err
 }
 
-// DeleteDocument removes one document from an item its Session owns, so an
+// DeleteDocument removes one document from an open item, so an
 // item that reached WorkV2DocumentLimit can take documents again. It keeps
 // what a gate or the finish reads: the completion_report, every plan_review,
 // every review boundary, and the latest plan, whose position against the
@@ -173,8 +173,8 @@ func (w *WorkSystemV2) DeleteDocument(ctx context.Context, id, docID, session st
 		if !VersionHolds(expected, prev.Version) {
 			return store.ErrConflict
 		}
-		if prev.OwnerSession == "" || prev.OwnerSession != session || prev.Phase.Terminal() {
-			return notItemOwner("delete documents of", id)
+		if err := agentItemWrite(prev, session, "delete documents of"); err != nil {
+			return err
 		}
 		doc, latestPlan, found, err := tx.ItemDocument(id, docID)
 		if err != nil {
@@ -227,7 +227,7 @@ const PlanReviewTitle = "Plan review"
 // It is safe to call more than once, and safe beside a manual `item doc` for
 // the same task: whichever comes second answers the document the first
 // wrote. Any refusal is typed (plan_review_task_*, *_plan_required,
-// not_item_owner, ...) and leaves the item unchanged, so the manual command
+// item_terminal, ...) and leaves the item unchanged, so the manual command
 // stays the way to record the review.
 func (w *WorkSystemV2) AddPlanReviewFromTask(ctx context.Context, taskID string) (WorkV2View, error) {
 	var out WorkV2View

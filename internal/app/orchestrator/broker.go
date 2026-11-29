@@ -57,6 +57,9 @@ type Broker struct {
 	// AssistantRootClosed tells the Bot that opened a Root when the Root closes
 	// without a delivery report so its work link stops counting as running.
 	AssistantRootClosed func(context.Context, AssistantRootClosure) error
+	// BotAgent names the Bot whose own agent is running a turn under a
+	// conversation id that no terminal proves. Nil admits no Bot caller.
+	BotAgent func(ctx context.Context, conversationID string) (BotCaller, bool)
 	// CloseBotRoot closes the Session of a Root a Bot opened, through the
 	// same closeability audit an Epic owner's close passes, never forced.
 	// A refusal is a *BotRootCloseRefusal. Nil: a Bot cannot close a Root.

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "englishContentKeys": 15043,
-  "riskKeys": 6358,
-  "nonRiskCount": 8685,
+  "riskKeys": 6360,
+  "nonRiskCount": 8683,
   "groups": [
     {
       "name": "acp / other",
@@ -2779,7 +2779,6 @@
         "http.19b46aaeea31d2eb",
         "http.19ba3cbaf2bbda0c",
         "http.1b5e8f62b5d97634",
-        "http.1ba23813c702b4dd",
         "http.1c0e79cedc7afa03",
         "http.1c201747b1ba7b2f",
         "http.1c713ef2f5fafb46",
@@ -3297,6 +3296,7 @@
         "http.f81797aebf2597fd",
         "http.f99b89f4d5f80622",
         "http.f9eef542df793588",
+        "http.fa2bc2218e84d001",
         "http.fa3d4c731592c371",
         "http.fa69ab023c1ffbce",
         "http.faa13e433e23fd7e",
@@ -8694,7 +8694,7 @@
     },
     {
       "name": "transparency / other",
-      "count": 252,
+      "count": 250,
       "sources": [
         "src/pages/transparency/catalog.json"
       ],
@@ -8804,7 +8804,6 @@
         "transparency.card.notice.title",
         "transparency.card.persistent-bot-api-key.summary",
         "transparency.card.persistent-bot-api-key.title",
-        "transparency.card.persistent-bot-background-tasks.condition",
         "transparency.card.persistent-bot-background-tasks.summary",
         "transparency.card.persistent-bot-background-tasks.title",
         "transparency.card.persistent-bot-fallback.summary",
@@ -8849,7 +8848,6 @@
         "transparency.card.persistent-bot-voice.title",
         "transparency.card.persistent-bot-work-completion.summary",
         "transparency.card.persistent-bot-work-completion.title",
-        "transparency.card.persistent-bot-work-message.how",
         "transparency.card.persistent-bot-work-message.summary",
         "transparency.card.persistent-bot-work-message.title",
         "transparency.card.persistent-bots.summary",

@@ -23,9 +23,9 @@ type peerWorkTools interface {
 }
 
 // A Bot answering another Bot's message_bot runs in a private thread worker.
-// That turn still reads and adds to the work this same Bot dispatched from its
-// own chat, and still cannot reach the work any other Bot dispatched.
-func TestPeerRequestTurnReachesOnlyItsOwnBotsDispatchedWork(t *testing.T) {
+// That turn reads and adds to the work this same Bot dispatched from its own
+// chat, and to work any other Bot of the same Project dispatched.
+func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
 	f.o.Limits.MaxBots = 4
@@ -147,16 +147,9 @@ func TestPeerRequestTurnReachesOnlyItsOwnBotsDispatchedWork(t *testing.T) {
 		t.Fatalf("the worker cannot tell the message relays another Bot's request: %+v", m)
 	}
 
-	// Lens's work stays Lens's, even from inside Atlas's peer-request turn.
-	var refused *pa.Failure
-	if _, err = peer.Status(ctx, foreign.TaskID); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "work_dispatched_by_another_bot" {
-		t.Fatalf("work_status reached another Bot's work: %v", err)
-	}
-	if _, err = peer.MessageWork(ctx, foreign.TaskID, "Not yours.", "spec-2"); !errors.As(err, &refused) || refused.Field != "work_dispatched_by_another_bot" {
-		t.Fatalf("message_work reached another Bot's work: %v", err)
-	}
-	if n := len(relayed()); n != 1 {
-		t.Fatalf("a refused message was typed: %d", n)
+	// Lens works in the same Project, so its work is in reach too.
+	if read, err := peer.Status(ctx, foreign.TaskID); err != nil || read.TaskID != foreign.TaskID {
+		t.Fatalf("work_status on another Bot's work in the same Project: %+v, %v", read, err)
 	}
 	worker.reply <- app.PromptResult{FinalText: "Passed the spec to my running task."}
 }
@@ -447,9 +440,6 @@ func TestPeerRequestTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 		if _, err = tools.DispatchToProject(ctx, "peer-"+folder, "Elsewhere", "Read only.", []string{}, folder); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "dispatch_project_direct" {
 			t.Fatalf("a peer-request turn dispatched into project %q: %v", folder, err)
 		}
-	}
-	if _, err = tools.DispatchWithCompletion(ctx, "peer-callback", "Shots", "Read only.", []string{}, "", "", ""); !errors.As(err, &refused) || refused.Field != "work_completion_origin" {
-		t.Fatalf("a peer-request turn asked for a completion turn: %v", err)
 	}
 
 	const title, brief = "Take acceptance screenshots", "Read only: take 390px screenshots, change nothing."

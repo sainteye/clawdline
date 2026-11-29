@@ -1,0 +1,108 @@
+package orchestrator
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/domain/session"
+)
+
+// botConversation is the native session id of a Bot's agent: what its shell
+// commands carry in CLAUDE_CODE_SESSION_ID. No terminal claims it.
+const botConversation = "20000000-0000-4000-8000-000000000001"
+
+func withBotAgent(b *Broker) {
+	b.BotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
+		if conversation != botConversation {
+			return BotCaller{}, false
+		}
+		return BotCaller{Name: "Scout", Assistant: "claude", Directory: "/repo"}, true
+	}
+}
+
+// `clawdline send` from a Bot's agent answered source_not_found: its agent is
+// no terminal row. A running Bot agent is now the sender, under its own name
+// and conversation; an unknown conversation is still refused.
+func TestABotAgentSendsAsTheBot(t *testing.T) {
+	b, _ := w2Broker(t, t.TempDir())
+	withBotAgent(b)
+	b.MessageSourceLabel = func(session.Session) string {
+		t.Fatal("a Bot sender has no published Session title to read")
+		return ""
+	}
+	typed := 0
+	b.Type = func(_ context.Context, terminal, text string) error {
+		message, ok := transcript.SessionMessage(text, 1)
+		if !ok || terminal != w2Target || message.SourceConversation != botConversation ||
+			message.Source != "Scout" || message.SourceAssistant != "claude" {
+			t.Fatalf("unexpected sender or target: %v %q %+v", ok, terminal, message)
+		}
+		typed++
+		return nil
+	}
+	if _, err := b.Relay(t.Context(), Message{From: botConversation, To: w2Target, Text: "ready"}, "k"); err != nil {
+		t.Fatal(err)
+	}
+	if typed != 1 {
+		t.Fatalf("typed %d time(s)", typed)
+	}
+	_, err := b.Relay(t.Context(), Message{From: "20000000-0000-4000-8000-000000000099", To: w2Target, Text: "ready"}, "k2")
+	if refusalCode(err) != "source_not_found" {
+		t.Fatalf("unknown sender answered %v", err)
+	}
+	// The Bot is never a target: nothing can be typed into it.
+	_, err = b.Relay(t.Context(), Message{From: w2Source, To: botConversation, Text: "ready"}, "k3")
+	if refusalCode(err) != "target_not_found" {
+		t.Fatalf("a Bot target answered %v", err)
+	}
+}
+
+func TestLiveCallerAdmitsARunningBotAgentWithoutATerminal(t *testing.T) {
+	b, _ := w2Broker(t, t.TempDir())
+	withBotAgent(b)
+	for _, resolve := range []func(context.Context, string) (session.Session, error){b.LiveCaller, b.LiveRootCaller} {
+		s, err := resolve(t.Context(), botConversation)
+		if err != nil || s.ID != "" || s.ConversationID != botConversation || s.Label != "Scout" ||
+			s.Assistant != session.AssistantClaude || s.CWD != "/repo" {
+			t.Fatalf("Bot caller: %+v %v", s, err)
+		}
+		if _, err := resolve(t.Context(), "20000000-0000-4000-8000-000000000099"); refusalCode(err) != "session_not_found" {
+			t.Fatalf("unknown caller answered %v", err)
+		}
+		if s, err := resolve(t.Context(), rootConversation); err != nil || s.ID != w2Source {
+			t.Fatalf("a terminal Session resolved to %+v %v", s, err)
+		}
+	}
+	// A route that types into its caller still needs a terminal.
+	if _, err := b.LiveSession(t.Context(), botConversation); refusalCode(err) != "session_not_found" {
+		t.Fatalf("LiveSession admitted a Bot: %v", err)
+	}
+	if _, err := b.WhoAmI(t.Context(), botConversation); refusalCode(err) != "conversation_not_found" {
+		t.Fatalf("whoami named a terminal for a Bot: %v", err)
+	}
+}
+
+// A completion notice is typed into the Root's terminal, which a Bot's agent
+// does not have, so dispatch and callback keep root_unresolved for it and
+// name the Bot's dispatch_work instead; a handoff names it too.
+func TestABotAgentIsToldToDispatchWithItsOwnTool(t *testing.T) {
+	b, _ := w2Broker(t, t.TempDir())
+	withBotAgent(b)
+	_, err := b.resolveRootSession(t.Context(), &RootRef{SessionID: botConversation, Assistant: "claude"})
+	if refusalCode(err) != "root_unresolved" {
+		t.Fatalf("Bot root answered %v", err)
+	}
+	if r, ok := err.(Refusal); !ok || !strings.Contains(r.Message, "dispatch_work") {
+		t.Fatalf("Bot root refusal does not name dispatch_work: %v", err)
+	}
+	_, _, err = b.OpenHandoff(t.Context(), HandoffRequest{ID: "30000000-0000-4000-8000-000000000001", FromSession: botConversation})
+	if refusalCode(err) != "sender_is_bot" {
+		t.Fatalf("Bot handoff answered %v", err)
+	}
+	_, _, err = b.OpenHandoff(t.Context(), HandoffRequest{ID: "30000000-0000-4000-8000-000000000002", FromSession: "20000000-0000-4000-8000-000000000099"})
+	if refusalCode(err) != "sender_not_found" {
+		t.Fatalf("unknown handoff sender answered %v", err)
+	}
+}

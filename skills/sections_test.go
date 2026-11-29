@@ -418,9 +418,9 @@ func TestTheFeatureRootPathIsShortAndComplete(t *testing.T) {
 				t.Errorf("%s: the feature-root part still names %q", lang, gone)
 			}
 		}
-		// After `done` the item is unassigned and a completion report from
-		// the Session that closed it answers 409 not_item_owner (seen on five
-		// items, 2026-10-02), so the path reaches the report before `done`.
+		// After `done` the item is closed and a completion report answers
+		// 409 (not_item_owner on five items, 2026-10-02; item_terminal since
+		// 2026-11-29), so the path reaches the report before `done`.
 		report := strings.Index(string(part), "--role completion_report")
 		done := strings.Index(string(part), "phase <item id> done")
 		if report < 0 || done < 0 || report > done {

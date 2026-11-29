@@ -5,11 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -73,7 +73,6 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 	s.bindBackgroundTool(&tools)
 	s.bindDispatchTools(&tools)
 	s.bindWorkStatusTools(&tools)
-	s.restrictBackgroundThread(&tools)
 	s.computeToolVisibility(&tools)
 	return s.life, tools, nil
 }
@@ -110,19 +109,21 @@ func (h *Host) openToolScope(openCtx context.Context, q app.OpenRequest) (*toolS
 	if r == nil || a == nil || b == nil {
 		return nil, failure(pa.Disabled, "native_work")
 	}
-	// Signing occurs only from this actual provider Open. The authority may
-	// refuse dispatch while chat remains usable under a missing work policy.
-	var actor pa.AssistantExecutionActor
-	if c.DispatchAllowed || c.ProjectDispatchAllowed || c.ProjectDispatchAskable {
-		expires := deadline
-		if !bounded {
-			// An open prompt does not extend a signed Board capability.
-			expires = h.o.Clock().Add(h.o.Limits.ControlWindow())
-		}
-		actor, err = a.Issue(openCtx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, expires)
-		if err != nil {
-			return nil, err
-		}
+	// Signing occurs only from this actual provider Open. Every turn reads,
+	// messages and closes the work its Bot dispatched; whether it may start
+	// new work is the dispatch admission's decision, not the credential's.
+	expires := deadline
+	if !bounded {
+		// An open prompt does not extend a signed Board capability.
+		expires = h.o.Clock().Add(h.o.Limits.ControlWindow())
+	}
+	// A turn the authority will not sign for (no active work policy, a turn
+	// it does not consider current) still runs as chat: the work tools then
+	// carry no capability and the broker refuses them, which is logged.
+	actor, err := a.Issue(openCtx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, expires)
+	if err != nil {
+		log.Printf("project assistant: turn %s runs without a work capability: %v", turnID, err)
+		actor = pa.AssistantExecutionActor{}
 	}
 	scope := &toolScope{h: h, openCtx: openCtx, q: q, deadline: deadline, bounded: bounded, taskOwner: taskOwner, c: c, turnID: turnID, turn: turn, r: r, b: b, actor: actor}
 	if turn.Origin == pa.BotRequestOrigin {
@@ -135,18 +136,12 @@ func (h *Host) openToolScope(openCtx context.Context, q app.OpenRequest) (*toolS
 // watchLifetime creates the lifetime that seals the tools, and the bound
 // and journal checks every tool call goes through.
 func (s *toolScope) watchLifetime() {
-	h, openCtx, q, deadline, bounded, turn, turnID, r := s.h, s.openCtx, s.q, s.deadline, s.bounded, s.turn, s.turnID, s.r
+	h, openCtx, q, deadline, bounded, turnID, r := s.h, s.openCtx, s.q, s.deadline, s.bounded, s.turnID, s.r
 	life := &workLifetime{}
 	s.life = life
 	life.sealed, life.seal = context.WithCancel(context.Background())
 	life.watching(context.AfterFunc(openCtx, life.invalidate))
 	bound := func(ctx context.Context) (context.Context, context.CancelFunc, error) {
-		if pa.RestartSourceTurn(turn) != "" {
-			return nil, nil, failure(pa.ReadOnly, "restart_continuation_tools")
-		}
-		if pa.IsLeadCallTurn(turn) {
-			return nil, nil, failure(pa.ScopeDenied, "lead_call_tools")
-		}
 		life.used.Store(true)
 		if life.insideSend(ctx) {
 			return nil, nil, failure(pa.ExecutionEffectUnknown, "native_tool_during_send")
@@ -270,8 +265,9 @@ func (s *toolScope) bindSourceApproval(tools *NativeWork) {
 func (s *toolScope) bindChatTools(tools *NativeWork) {
 	h, q, turn, bound, journal, invocation := s.h, s.q, s.turn, s.bound, s.journal, &s.invocation
 	tools.react = func(ctx context.Context, emoji, to string) (pa.Receipt, error) {
-		if (turn.Origin != pa.UserOrigin && turn.Origin != "") || turn.Room != nil || turn.Network != nil || to != "" {
-			return pa.Receipt{}, failure(pa.ScopeDenied, "reaction_origin")
+		if to != "" {
+			// A reaction always lands on the message this turn answers.
+			return pa.Receipt{}, failure(pa.Invalid, "reaction_target")
 		}
 		ctx, cancel, e := bound(ctx)
 		if e != nil {
@@ -854,30 +850,16 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 		if e != nil {
 			return pa.WorkLink{}, e
 		}
-		persons := pa.PersonMessageIDs(turn, exported.Turns)
-		person := len(persons) > 0
+		person := len(pa.PersonMessageIDs(turn, exported.Turns)) > 0
 		if e = dispatchScope(ctx, cards, q.Bot.Key.BotID, turn, person, botRequestID); e != nil {
 			return pa.WorkLink{}, e
 		}
-		if continueOnCompletion && !person {
-			return pa.WorkLink{}, failure(pa.ScopeDenied, "work_completion_origin")
-		}
-		if actor.CapabilityID == "" {
+		if !c.DispatchAllowed && !c.ProjectDispatchAllowed && !c.ProjectDispatchAskable {
 			return pa.WorkLink{}, failure(pa.ScopeDenied, "dispatch_policy")
 		}
-		if boardItemID != "" {
-			if !person || !orchestrator.IsTaskID(boardItemID) {
-				return pa.WorkLink{}, failure(pa.ScopeDenied, "board_item_id")
-			}
-			named := slices.ContainsFunc(exported.Messages, func(message pa.Message) bool {
-				return slices.Contains(persons, message.ID) && message.Kind == pa.UserMessage &&
-					slices.Contains(strings.FieldsFunc(message.Text, func(r rune) bool {
-						return !(r == '-' || r >= 'a' && r <= 'f' || r >= '0' && r <= '9')
-					}), boardItemID)
-			})
-			if !named {
-				return pa.WorkLink{}, failure(pa.ScopeDenied, "board_item_id")
-			}
+		// The broker admits any Board item of the destination Project.
+		if boardItemID != "" && !orchestrator.IsTaskID(boardItemID) {
+			return pa.WorkLink{}, failure(pa.Invalid, "board_item_id")
 		}
 		if project != "" && (turn.Origin == pa.BotRequestOrigin || turn.Origin == pa.BotReplyOrigin || pa.WorkCompletionTask(turn) != "") {
 			// Use the same target and receipt hash as an omitted project
@@ -936,7 +918,8 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 		hash := sha256.Sum256(payload)
 		command := pa.Command{Key: q.Bot.Key, Operation: pa.DispatchOperation, IdempotencyKey: id, ContentHash: hex.EncodeToString(hash[:])}
 		request := pa.WorkRequest{Actor: actor, Command: command, TurnID: turnID, Title: title, Brief: brief, Claims: slices.Clone(claims), TargetProject: target, Persona: persona, BoardItemID: boardItemID, BotRequestID: botRequestID, ContinueOnCompletion: continueOnCompletion, Choice: choice}
-		if taskOwner.BotID != "" && turn.Origin == pa.BotRequestOrigin {
+		if taskOwner.BotID != "" {
+			// A private thread worker dispatches for its owner's main chat.
 			return h.dispatchPeerWork(ctx, r, c.WorkOwner, turn, request)
 		}
 		return r.DispatchWork(ctx, request)
@@ -946,32 +929,17 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 // bindWorkStatusTools binds the tools that observe and message dispatched work.
 func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 	h, q, turn, b, actor, bound, journal := s.h, s.q, s.turn, s.b, s.actor, s.bound, s.journal
-	// One turn gets one observation of a running task. Further observations
-	// belong to the completion callback or a later status question.
-	var workStatusMu sync.Mutex
-	pendingWorkSeen := make(map[string]struct{})
 	tools.status = func(ctx context.Context, taskID string) (pa.WorkLink, error) {
 		ctx, cancel, e := bound(ctx)
 		if e != nil {
 			return pa.WorkLink{}, e
 		}
 		defer cancel()
-		if actor.CapabilityID == "" {
-			return pa.WorkLink{}, failure(pa.ScopeDenied, "dispatch_policy")
-		}
-		workStatusMu.Lock()
-		defer workStatusMu.Unlock()
-		if _, seen := pendingWorkSeen[taskID]; seen {
-			return pa.WorkLink{}, failure(pa.ReadOnly, "work_completion_pending")
-		}
 		if e = journal(ctx, "status"); e != nil {
 			return pa.WorkLink{}, e
 		}
 		link, e := b.Status(ctx, actor, taskID)
-		if e == nil && (link.ResultMessageID == "" || link.State == pa.WorkExecuting) {
-			pendingWorkSeen[taskID] = struct{}{}
-		}
-		return link, peerWorkRefusal(turn, e)
+		return link, e
 	}
 	tools.messageWork = messageWorkTool(turn, actor, b, bound, journal, func(ctx context.Context) string {
 		return h.peerRequester(ctx, q.Bot.Key, turn)
@@ -982,14 +950,11 @@ func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 			return pa.WorkLink{}, e
 		}
 		defer cancel()
-		if actor.CapabilityID == "" {
-			return pa.WorkLink{}, failure(pa.ScopeDenied, "dispatch_policy")
-		}
 		if e = journal(ctx, "message_work"); e != nil {
 			return pa.WorkLink{}, e
 		}
 		link, e := b.CloseWork(ctx, actor, taskID, round)
-		return link, peerWorkRefusal(turn, e)
+		return link, e
 	}
 	tools.workReceipt = func(ctx context.Context, idempotencyKey string) (app.WorkReceipt, error) {
 		ctx, cancel, e := bound(ctx)
@@ -997,9 +962,6 @@ func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 			return app.WorkReceipt{}, e
 		}
 		defer cancel()
-		if actor.CapabilityID == "" {
-			return app.WorkReceipt{}, failure(pa.ScopeDenied, "dispatch_policy")
-		}
 		if e = journal(ctx, "status"); e != nil {
 			return app.WorkReceipt{}, e
 		}
@@ -1007,36 +969,11 @@ func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 	}
 }
 
-// restrictBackgroundThread removes the tools a background thread may not use.
-func (s *toolScope) restrictBackgroundThread(tools *NativeWork) {
-	turn, taskOwner := s.turn, s.taskOwner
-	if taskOwner.BotID != "" {
-		if !s.peerSave {
-			tools.routines = nil
-		}
-		if turn.Origin != pa.BotRequestOrigin {
-			tools.dispatch = nil
-		}
-		if !pa.IsPeerRequest(turn.Origin) {
-			// A thread answering another Bot reaches its owner's work through
-			// the broker's resolved owner; other background threads do not.
-			tools.messageWork = mainChatOnlyMessageWork
-			tools.closeWork = func(context.Context, string, int) (pa.WorkLink, error) {
-				return pa.WorkLink{}, failure(pa.ScopeDenied, "message_work_from_main_chat")
-			}
-		}
-		tools.teamAvailable = nil
-		tools.team = nil
-		tools.listBots = nil
-		tools.messageBot = nil
-	}
-}
-
 // computeToolVisibility hides MCP tools from tools/list that are unconditionally
 // unavailable or refused at call time for this turn's capabilities and origin,
 // saving prompt schema tokens without relaxing any call-time Host enforcement.
 func (s *toolScope) computeToolVisibility(tools *NativeWork) {
-	h, q, turn, taskOwner, actor := s.h, s.q, s.turn, s.taskOwner, s.actor
+	h, q, turn := s.h, s.q, s.turn
 	hidden := make(map[string]bool)
 	hide := func(names ...string) {
 		for _, n := range names {
@@ -1048,9 +985,6 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	}
 	if h.o.Network == nil || h.o.NetworkTransport == nil || pa.IsPeerRequest(turn.Origin) || turn.Origin == pa.BotReplyOrigin {
 		hide("network_bot")
-	}
-	if (turn.Origin != pa.UserOrigin && turn.Origin != "") || turn.Room != nil || turn.Network != nil {
-		hide("react")
 	}
 	if pa.IsPeerRequest(turn.Origin) {
 		hide("send_file", "publish_artifact")
@@ -1066,7 +1000,7 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 		"save_progress", "read_progress", "routine_hook", "routine_webhook_status",
 		"rotate_routine_hook", "follow_up", "cancel_follow_up",
 	}
-	if tools.routines == nil || taskOwner.BotID != "" {
+	if tools.routines == nil {
 		hide("list_routines")
 	}
 	if tools.routines == nil || pa.IsPeerRequest(turn.Origin) {
@@ -1085,14 +1019,8 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	if tools.messageBot == nil || pa.IsPeerRequest(turn.Origin) {
 		hide("message_bot")
 	}
-	if tools.dispatch == nil || actor.CapabilityID == "" || turn.Origin == pa.NetworkRequestOrigin {
+	if !s.c.DispatchAllowed && !s.c.ProjectDispatchAllowed && !s.c.ProjectDispatchAskable || turn.Origin == pa.NetworkRequestOrigin {
 		hide("dispatch_work")
-	}
-	if actor.CapabilityID == "" {
-		hide("work_status")
-	}
-	if actor.CapabilityID == "" || (taskOwner.BotID != "" && !pa.IsPeerRequest(turn.Origin)) {
-		hide("message_work")
 	}
 	if pa.IsPeerRequest(turn.Origin) && !tools.memoryCard {
 		hide("edit_memory")

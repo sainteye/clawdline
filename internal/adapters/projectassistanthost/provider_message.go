@@ -15,9 +15,9 @@ var _ app.WorkMessageTools = NativeWork{}
 var _ app.WorkCloseTools = NativeWork{}
 
 // messageWorkTool binds message_work to the execution's own signed actor. The
-// broker then decides from the task record whether this conversation, or the
-// Bot that owns this peer-request thread, owns a running work Session; the
-// model never supplies a terminal, an owner or an identity.
+// broker then decides from the task record whether this Bot, or another Bot
+// of its Project on this machine, dispatched a work Session that is still
+// open; the model never supplies a terminal, an owner or an identity.
 //
 // On a turn answering another Bot, the text is prefixed with who asked, so the
 // worker reads a relayed request from a peer rather than its dispatcher's own
@@ -33,36 +33,14 @@ func messageWorkTool(turn pa.Turn, actor pa.AssistantExecutionActor, b *app.Brok
 			return pa.WorkMessageReceipt{}, e
 		}
 		defer cancel()
-		if actor.CapabilityID == "" {
-			return pa.WorkMessageReceipt{}, failure(pa.ScopeDenied, "dispatch_policy")
-		}
 		if pa.IsPeerRequest(turn.Origin) {
 			text = relayedWorkMessage(requester(ctx), text)
 		}
 		if e = journal(ctx, "message_work"); e != nil {
 			return pa.WorkMessageReceipt{}, e
 		}
-		receipt, e := b.Message(ctx, actor, taskID, text, key)
-		return receipt, peerWorkRefusal(turn, e)
+		return b.Message(ctx, actor, taskID, text, key)
 	}
-}
-
-// peerWorkRefusal tells a Bot answering another Bot why a task is out of
-// reach: only work this Bot itself dispatched is, so the next step is to ask
-// the Bot that dispatched it. Every other answer passes through unchanged.
-func peerWorkRefusal(turn pa.Turn, err error) error {
-	var f *pa.Failure
-	if pa.IsPeerRequest(turn.Origin) && errors.As(err, &f) && f.Code == pa.ScopeDenied && f.Field == "work_owner" {
-		return failure(pa.ScopeDenied, "work_dispatched_by_another_bot")
-	}
-	return err
-}
-
-// mainChatOnlyMessageWork answers message_work on a Bot's background thread
-// that is not answering another Bot. The work belongs to the Bot's own chat,
-// so the refusal names where to send the message from instead.
-func mainChatOnlyMessageWork(context.Context, string, string, string) (pa.WorkMessageReceipt, error) {
-	return pa.WorkMessageReceipt{}, failure(pa.ScopeDenied, "message_work_from_main_chat")
 }
 
 // relayedWorkMessage names the Bot whose request the dispatcher passes on. A
@@ -96,9 +74,8 @@ func (h *Host) peerDispatchRequester(ctx context.Context, key pa.BotKey, turn pa
 }
 
 // peerWorkOwner resolves a private thread worker to the conversation of the
-// Bot that durably owns it, the one that dispatched that Bot's work. A Bot's
-// own chat, a missing owner or a changed Project resolves to nothing, which
-// leaves the broker comparing the actor's own conversation only.
+// Bot that durably owns it, the chat its dispatched work belongs to. A Bot's
+// own chat, a missing owner or a changed Project resolves to nothing.
 func peerWorkOwner(ctx context.Context, st *featurestore.Store, worker pa.Bot) pa.Fence {
 	owner, err := st.BackgroundOwner(ctx, worker.Key)
 	if err != nil || owner.BotID == "" || owner.MachineID != worker.Key.MachineID {

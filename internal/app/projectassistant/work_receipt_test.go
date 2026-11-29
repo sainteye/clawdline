@@ -90,8 +90,9 @@ func TestWorkReceiptStaysUndeterminedWhenBrokerAdmissionIsUnknown(t *testing.T) 
 	}
 }
 
-// Another Bot's key lives in another namespace; a task of this Bot owned by
-// another conversation answers exactly like a key never used.
+// Another Bot's key lives in another namespace. Another conversation of this
+// Bot reads its receipt; a task of this Bot recorded under another Project
+// answers exactly like a key never used.
 func TestWorkReceiptRefusesKeysThisDispatcherDoesNotOwn(t *testing.T) {
 	bridge, _, _, current, q, _ := newBridgeFixture(t)
 	ctx := context.Background()
@@ -102,6 +103,7 @@ func TestWorkReceiptRefusesKeysThisDispatcherDoesNotOwn(t *testing.T) {
 	if pa.Code(unused) != pa.NotFound {
 		t.Fatalf("unused key: %v", unused)
 	}
+	base := *current
 	moved := q.Actor.Fence
 	moved.ConversationID = "another-chat"
 	current.Fence = moved
@@ -109,7 +111,18 @@ func TestWorkReceiptRefusesKeysThisDispatcherDoesNotOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, foreign := bridge.Receipt(ctx, other, q.Command.IdempotencyKey)
+	if got, err := bridge.Receipt(ctx, other, q.Command.IdempotencyKey); err != nil || got.State != WorkReceiptAccepted {
+		t.Fatalf("another conversation of the Bot: %+v %v", got, err)
+	}
+	*current = base
+	elsewhere := q.Actor.Fence
+	elsewhere.Project.ProjectID = "another-project"
+	current.Fence, current.Project.Scope = elsewhere, elsewhere.Project
+	foreignActor, err := bridge.o.Broker.AssistantAuthority.Issue(ctx, elsewhere, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, foreign := bridge.Receipt(ctx, foreignActor, q.Command.IdempotencyKey)
 	if pa.Code(foreign) != pa.NotFound || foreign.Error() != unused.Error() {
 		t.Fatalf("foreign owner %v differs from unused %v", foreign, unused)
 	}

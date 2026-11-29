@@ -47,7 +47,7 @@ internal/app/orchestrator/dispatch.go	Broker.Dispatch	219	72
 internal/app/orchestrator/dispatch.go	Broker.spawn	122	28
 internal/app/orchestrator/draft.go	Broker.admitOwned	109	42
 internal/app/orchestrator/handoff_pack.go	Broker.writeHandoffPack	105	29
-internal/app/orchestrator/handoffs.go	Broker.OpenHandoff	135	44
+internal/app/orchestrator/handoffs.go	Broker.OpenHandoff	128	41
 internal/app/orchestrator/handoffs.go	Broker.openSession	108	36
 internal/app/orchestrator/leases.go	Broker.Acquire	139	35
 internal/app/orchestrator/lifecycle.go	Broker.land	137	52
@@ -61,7 +61,7 @@ internal/app/terminals/stream.go	Watch.run	141	43
 internal/app/usage_overview.go	UsageLedger.Overview	150	39
 internal/app/work_units.go	FoldWorkUnit	166	52
 internal/app/work_v2.go	WorkSystemV2.Assign	122	46
-internal/app/work_v2.go	WorkSystemV2.Edit	120	49
+internal/app/work_v2.go	WorkSystemV2.Edit	109	44
 internal/app/work_v2.go	WorkSystemV2.advanceTx	127	49
 internal/app/work_v2_gates.go	WorkSystemV2.DecideWorkGate	105	39
 internal/domain/voicework/work.go	State.ApplyPlan	127	44

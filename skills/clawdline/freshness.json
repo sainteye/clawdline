@@ -25,8 +25,8 @@
       "translation": "45a5df51d5f62166bca593e4b915a4c4f4181bad403fb6a74bc74935a441c63b"
     },
     "feature-root": {
-      "source": "bdf62901d3d00c51519a4b076f428857e77e72c6d21c918e539ffe98b9a0f52c",
-      "translation": "6da454dbc9478a917a451f4dce7ea2e5a5bb10708789bf70a88efd49cc1fa340"
+      "source": "cfe86dc51ad6bd77f4aff0dd791a47db93e8a59242b2898bd09f3ce32d27b26d",
+      "translation": "5f19d41a3226b49805f475819228f1fe7cf5114410c9834cf8021727e2cbfed8"
     },
     "inventory": {
       "source": "6a7e56bf93678a64930e11616e15134645a8c25544fd6f6dd1a8aebdb8bd901f",
@@ -57,8 +57,8 @@
       "translation": "cffcfc3446e375e24711f97fa326c9074f6c99eda6b26b556d203cb217ddcf26"
     },
     "send": {
-      "source": "a1ac80ac24ee63d5dc3aaf263345fbd67bfbc95dce51d198153f26a0736beb71",
-      "translation": "6ab0528c07416c2882e6f2a7594b3029a5ddf124e810cd58e50cf453b2ed6f49"
+      "source": "1b16ef8f7447e536a3cf7d49e1714f4588bb6ecab47c0129562ef30f170ba5c0",
+      "translation": "5f4f0de027237cb0485b527a32b04c410ff4fa5ff2d211f53817509d667e6c0b"
     },
     "notify": {
       "source": "ff16a882ba8051bc9195e82e06d8944dd63f25d98ac84e3bf18813b1246eb618",
@@ -69,12 +69,12 @@
       "translation": "a311521fe5ef4ed1dff53397204cd454dc57d464511629c24f08268ba6f4f218"
     },
     "board": {
-      "source": "3aeb03c18fa30be14738720125bc59393e323bc1c2957a5bd6158793ed90452a",
-      "translation": "eb93994f34d6901829084a6e2f4bc1b24d73fa4b63465712404bfa5717809eef"
+      "source": "0ec1761991dd77dc9640e49b8c84a947808ddafa82a403fc995127289f6ef87a",
+      "translation": "20825b73696b3f9d29ae2cfe8cadc6a6f2735c2eb3f87bebdcad6be5b763b15e"
     },
     "epic": {
-      "source": "300cfb1d17d4b9dc9a51c4b2f96511d6887605873c4ef22498a3fbc508792b40",
-      "translation": "1193d0f82dd42f273796237e9b75bc3cd97f105bfbc6c0e96ef827ddae70792f"
+      "source": "964c8b0336fe1e65127214959916e7438345d520dbb19f6195421b646422e8c2",
+      "translation": "de0cf38b4418e913fbd13331737ec402d7b472a9c228f441711b63a014cf9ed9"
     },
     "coordination": {
       "source": "a74954b5c113541a901e34d7b0f596e70052befbcdda74252f3995f0117cf01a",

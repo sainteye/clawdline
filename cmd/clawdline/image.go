@@ -55,22 +55,6 @@ func sendImages(stdout, stderr io.Writer, b *broker, target, from string, paths 
 			fmt.Fprintln(stderr, cliCopy("misc", "image.name_a_session", "clawdline image send: run it inside a Session, or name one with --target. Nothing was sent."))
 			return 2
 		}
-		who, err := b.request(http.MethodGet, "/v1/orchestrator/whoami", url.Values{"conversation_id": {from}}, nil, "")
-		if err != nil {
-			fmt.Fprintln(stderr, cliCopy("misc", "image.failed", "clawdline image send:"), err)
-			return 1
-		}
-		if !who.ok() {
-			return report(stdout, stderr, "image send (whoami)", who)
-		}
-		var id struct {
-			TerminalID string `json:"terminal_id"`
-		}
-		if json.Unmarshal(who.Body, &id) != nil || id.TerminalID == "" {
-			fmt.Fprintln(stderr, cliCopy("misc", "image.whoami_no_terminal", "clawdline image send: whoami answered without a terminal id. Nothing was sent."))
-			return 1
-		}
-		target = id.TerminalID
 	}
 	images := make([]map[string]string, 0, len(paths))
 	for _, p := range paths {
@@ -81,7 +65,13 @@ func sendImages(stdout, stderr io.Writer, b *broker, target, from string, paths 
 		}
 		images = append(images, map[string]string{"path": abs})
 	}
-	a, err := b.request(http.MethodPost, "/v1/artifacts/images", nil, map[string]any{"images": images, "terminal": target}, "")
+	// Without --target the daemon resolves the calling conversation: a
+	// Session's terminal, or the chat of a Bot whose agent ran this command.
+	request := map[string]any{"images": images, "terminal": target}
+	if target == "" {
+		request = map[string]any{"images": images, "conversation": from}
+	}
+	a, err := b.request(http.MethodPost, "/v1/artifacts/images", nil, request, "")
 	if err != nil {
 		fmt.Fprintln(stderr, cliCopy("misc", "image.failed", "clawdline image send:"), err)
 		return 1
@@ -91,11 +81,20 @@ func sendImages(stdout, stderr io.Writer, b *broker, target, from string, paths 
 	}
 	var out struct {
 		OutputIndexError string `json:"output_index_error"`
+		Terminal         string `json:"terminal"`
 		Artifacts        []struct {
 			ID string `json:"id"`
 		} `json:"artifacts"`
 	}
 	_ = json.Unmarshal(a.Body, &out)
+	if out.Terminal == "" && target == "" {
+		for _, art := range out.Artifacts {
+			fmt.Fprintln(stdout, art.ID)
+		}
+		fmt.Fprintf(stdout, cliCopy("misc", "image.shown_in_bot_chat", "Shown %d picture(s) in this Bot's own chat, each as a card under the running turn.\n"), len(out.Artifacts))
+		return 0
+	}
+	target = out.Terminal
 	if out.OutputIndexError != "" {
 		fmt.Fprintln(stderr, cliCopy("misc", "image.output_index_failed", "The pictures were stored, but their original paths could not be indexed. Register them later with clawdline output add."))
 	}

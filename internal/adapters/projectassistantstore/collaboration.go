@@ -139,6 +139,10 @@ func (s *Store) Directory(ctx context.Context, fence pa.Fence, turn string, q pa
 	if err != nil {
 		return pa.BotDirectoryPage{}, err
 	}
+	source, err := contactSource(ctx, tx, a)
+	if err != nil {
+		return pa.BotDirectoryPage{}, err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT data FROM project_assistant_bots WHERE machine=? AND bot>? AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL ORDER BY bot`, fence.Key.MachineID, q.Cursor)
 	if err != nil {
 		return pa.BotDirectoryPage{}, err
@@ -156,7 +160,7 @@ func (s *Store) Directory(ctx context.Context, fence pa.Fence, turn string, q pa
 			return out, err
 		}
 		b := row.Bot
-		if a.BackgroundOwner != nil || row.BackgroundOwner != nil || !pa.MayContactBot(a.Bot, b, active) {
+		if row.BackgroundOwner != nil || !pa.MayContactBot(source, b, active) {
 			continue
 		}
 		match := true
@@ -276,7 +280,11 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 	if a.Bot.Version != q.SourceVersion || b.Bot.Version != q.TargetVersion {
 		return x, failure(pa.StaleVersion, "exchange_bot")
 	}
-	if a.Bot.Project != x.Project || b.Bot.Project != x.DestinationProject() || b.BackgroundOwner != nil || !pa.MayContactBot(a.Bot, b.Bot, t) || a.Conversation.ID != x.Source.ConversationID || b.Conversation.ID != x.Target.ConversationID || x.Hops != t.Hops+1 {
+	source, err := contactSource(ctx, tx, a)
+	if err != nil {
+		return x, err
+	}
+	if a.Bot.Project != x.Project || b.Bot.Project != x.DestinationProject() || b.BackgroundOwner != nil || !pa.MayContactBot(source, b.Bot, t) || a.Conversation.ID != x.Source.ConversationID || b.Conversation.ID != x.Target.ConversationID || x.Hops != t.Hops+1 {
 		return x, failure(pa.ScopeDenied, "exchange_project")
 	}
 	var total, sender int
@@ -847,4 +855,19 @@ func (s *Store) PostPeerNote(ctx context.Context, q app.PeerNote) (pa.Message, e
 		return pa.Message{}, err
 	}
 	return m.Messages[0], s.commitRoster(ctx, tx, x.Project.MachineID)
+}
+
+// contactSource is the Bot whose contacts a caller may reach: the caller
+// itself, or for a private background worker, the Bot that owns it. A worker
+// is hidden only from directories; it messages the Bots its owner may, and
+// replies still return to the worker's own conversation.
+func contactSource(ctx context.Context, tx *sql.Tx, a aggregate) (pa.Bot, error) {
+	if a.BackgroundOwner == nil {
+		return a.Bot, nil
+	}
+	owner, err := load(ctx, tx, *a.BackgroundOwner)
+	if err != nil {
+		return pa.Bot{}, err
+	}
+	return owner.Bot, nil
 }

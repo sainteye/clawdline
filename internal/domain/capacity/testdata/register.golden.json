@@ -5348,7 +5348,7 @@
     "Name": "bots.work_dispatcher_wait_seconds",
     "Class": "cache",
     "Unit": "seconds",
-    "Limit": 900,
+    "Limit": 86400,
     "WarnAt": 0,
     "AtLimit": "expire",
     "Deviation": "",

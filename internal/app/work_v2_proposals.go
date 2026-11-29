@@ -28,16 +28,16 @@ func (w *WorkSystemV2) Propose(ctx context.Context, p work.ProposalV2) (work.Pro
 	}
 	p.State, p.CreatedAt, p.Version = "pending", w.now(), 1
 	err := w.Store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
+		// The source may be any Session's item or to-do: it records what
+		// revealed the work, not who may propose it (2026-11-29).
 		if p.SourceWorkID != "" {
-			item, err := tx.Item(p.SourceWorkID)
-			if err != nil || item.OwnerSession != p.SessionID {
-				return work.RefuseV2("proposal_source_invalid", "The source item is not owned by this Session.")
+			if _, err := tx.Item(p.SourceWorkID); err != nil {
+				return work.RefuseV2("proposal_source_invalid", "The source item does not exist.")
 			}
 		}
 		if p.SourceTodoID != "" {
-			td, err := tx.DirectTodo(p.SourceTodoID)
-			if err != nil || td.SessionID != p.SessionID {
-				return work.RefuseV2("proposal_source_invalid", "The source to-do does not belong to this Session.")
+			if _, err := tx.DirectTodo(p.SourceTodoID); err != nil {
+				return work.RefuseV2("proposal_source_invalid", "The source to-do does not exist.")
 			}
 		}
 		return tx.CreateProposal(p)

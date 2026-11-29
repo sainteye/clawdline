@@ -50,8 +50,8 @@ func loadHTTPRefusals() {
 		}
 		httpRefusalBaseline[key] = true
 	}
-	if len(httpRefusalBaseline) != 1184 {
-		panic(fmt.Errorf("embedded HTTP refusal baseline has %d keys, want 1184", len(httpRefusalBaseline)))
+	if len(httpRefusalBaseline) != 1182 {
+		panic(fmt.Errorf("embedded HTTP refusal baseline has %d keys, want 1182", len(httpRefusalBaseline)))
 	}
 	httpRefusalLocales = make(map[string]map[string]string)
 	for _, language := range Languages[1:] {

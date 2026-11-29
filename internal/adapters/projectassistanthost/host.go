@@ -126,6 +126,8 @@ type Host struct {
 	authority             *orchestrator.AssistantAuthority
 	bridge                *app.BrokerWorkBridge
 	grants                dispatchGrants
+	// agents are the Bots whose agent is running a turn, by native session id.
+	agents agentCallers
 }
 
 // directUserTurn is a turn the person started by talking to this Bot, not a
@@ -394,7 +396,9 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 			break
 		}
 	}
-	if out.ActiveTurnID != "" && pa.IsPeerRequest(active.Origin) {
+	if out.ActiveTurnID != "" {
+		// A private thread worker dispatches for its owner's main chat on
+		// every turn, not only when it answers another Bot.
 		out.WorkOwner = peerWorkOwner(ctx, st, b)
 	}
 	if h.o.DispatchPolicy != nil {

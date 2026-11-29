@@ -406,6 +406,7 @@ func (p *ownedProvider) Open(ctx context.Context, q app.OpenRequest, sink func(c
 		life.invalidate()
 		return nil, failure(pa.ExecutionEffectUnknown, "missing_session")
 	}
+	p.h.registerAgent(session.SessionID(), q, tools, life)
 	return wrapSession(session, life), nil
 }
 

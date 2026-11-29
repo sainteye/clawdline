@@ -150,6 +150,11 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 			found++
 		}
 	}
+	if found == 0 {
+		if bot, ok := b.botCaller(ctx, m.From); ok {
+			source, found = bot, 1
+		}
+	}
 	if found != 1 {
 		return Relayed{}, refuse(http.StatusNotFound, "source_not_found",
 			"No current assistant session has that terminal or conversation id.")
@@ -167,7 +172,7 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 	}
 
 	label := ""
-	if b.MessageSourceLabel != nil {
+	if b.MessageSourceLabel != nil && source.ID != "" {
 		label = b.MessageSourceLabel(source)
 	}
 	if label == "" {
@@ -182,7 +187,11 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 	if source.ConversationID != "" {
 		sourceID = session.MessageConversationPrefix + source.ConversationID
 	}
-	answer, ok, err := b.typeMessage(ctx, receipt, key, messageSource{ID: sourceID, Assistant: string(source.Assistant), Label: label}, source.ID, target.ID, m.Text, nil)
+	from := source.ID
+	if from == "" {
+		from = sourceID
+	}
+	answer, ok, err := b.typeMessage(ctx, receipt, key, messageSource{ID: sourceID, Assistant: string(source.Assistant), Label: label}, from, target.ID, m.Text, nil)
 	recorded = ok
 	return answer, err
 }
@@ -383,6 +392,57 @@ func (b *Broker) LiveSession(ctx context.Context, conversationID string) (sessio
 		return session.Session{}, err
 	}
 	return s, nil
+}
+
+// BotCaller is the Bot whose own agent runs under a conversation id. It has
+// no terminal: a route may accept it as a caller, never type into it.
+type BotCaller struct {
+	Name      string
+	Assistant string
+	Directory string
+}
+
+// botCaller is a running Bot agent as the caller side of a route: a Session
+// row with the Bot's conversation, assistant, folder and name and no
+// terminal id. Only a conversation that no live terminal claims reaches it.
+func (b *Broker) botCaller(ctx context.Context, conversationID string) (session.Session, bool) {
+	if b.BotAgent == nil || !isLowercaseUUID(conversationID) {
+		return session.Session{}, false
+	}
+	bot, ok := b.BotAgent(ctx, conversationID)
+	if !ok || bot.Assistant == "" {
+		return session.Session{}, false
+	}
+	return session.Session{ConversationID: conversationID, Assistant: session.Assistant(bot.Assistant),
+		CWD: bot.Directory, Label: bot.Name}, true
+}
+
+// LiveCaller is LiveSession for the side of a route that only says who is
+// asking: a live Session, or a Bot whose agent is running a turn under that
+// conversation. The Bot's row has no terminal id, so a route that must type
+// into the caller or hand it a tab keeps using LiveSession.
+func (b *Broker) LiveCaller(ctx context.Context, conversationID string) (session.Session, error) {
+	s, err := b.LiveSession(ctx, conversationID)
+	var r Refusal
+	if err != nil && errors.As(err, &r) && r.Code == "session_not_found" {
+		if bot, ok := b.botCaller(ctx, conversationID); ok {
+			return bot, nil
+		}
+	}
+	return s, err
+}
+
+// LiveRootCaller is LiveRootSession that also admits a running Bot agent,
+// which is never a Clawdline child.
+func (b *Broker) LiveRootCaller(ctx context.Context, conversationID string) (session.Session, error) {
+	s, err := b.LiveRootSession(ctx, conversationID)
+	var r Refusal
+	if err != nil && errors.As(err, &r) && r.Code == "session_not_found" {
+		if bot, ok := b.botCaller(ctx, conversationID); ok {
+			return bot, nil
+		}
+	}
+	return s, err
 }
 
 // LiveRootSession additionally requires Root work ownership for to-dos and

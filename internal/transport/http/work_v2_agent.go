@@ -556,7 +556,7 @@ func (s *Server) agentTakeSessionTodo(w http.ResponseWriter, r *http.Request, co
 			"This daemon has no broker to say which Session owns that conversation; nothing was taken.")
 		return
 	}
-	if _, err := s.broker.LiveRootSession(r.Context(), conversation); err != nil {
+	if _, err := s.broker.LiveRootCaller(r.Context(), conversation); err != nil {
 		release()
 		if ref, typed := err.(orchestrator.Refusal); typed {
 			if ref.RawMessage {
@@ -612,7 +612,7 @@ func (s *Server) agentAddSessionTodos(w http.ResponseWriter, r *http.Request, co
 			"This daemon has no broker to say which Session owns that conversation; nothing was added.")
 		return
 	}
-	if _, err := s.broker.LiveRootSession(r.Context(), conversation); err != nil {
+	if _, err := s.broker.LiveRootCaller(r.Context(), conversation); err != nil {
 		release()
 		if ref, typed := err.(orchestrator.Refusal); typed {
 			if ref.RawMessage {
