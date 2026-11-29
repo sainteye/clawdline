@@ -123,7 +123,7 @@ export async function selectWeb(paths, root) {
   const tests = files.filter(p => p.startsWith('web/console/') && /\.test\.(ts|mjs)$/.test(p));
   // Catalogs, configuration and fixtures can be read without an import. Keep
   // their runtime coverage broad rather than guess about those dependencies.
-  if (paths.some(p => p.startsWith('web/') && !/^web\/console\/public\/(catalogs|strings|view-plugins)\//.test(p) && !['web/console/semantic-risk-keys.json','web/console/semantic-screen-groups.json'].includes(p) && (!/\.(ts|tsx|js|mjs|css)$/.test(p) || !files.includes(p)))) return { tests, broad: true };
+  if (paths.some(p => p.startsWith('web/') && !/^web\/console\/public\/(catalogs|strings|view-plugins)\//.test(p) && (!/\.(ts|tsx|js|mjs|css)$/.test(p) || !files.includes(p)))) return { tests, broad: true };
   const configFile = ts.readConfigFile(join(root, 'web/console/tsconfig.json'), ts.sys.readFile);
   if (configFile.error) throw new Error('unreadable TypeScript configuration');
   const config = ts.parseJsonConfigFileContent(configFile.config, ts.sys, join(root, 'web/console'));

@@ -309,8 +309,8 @@ elif [ "$web" = scoped ]; then
   check "web: incremental type-check" sh -c 'cd web && node node_modules/typescript/bin/tsc --noEmit -p console --incremental --tsBuildInfoFile .clawdline-check.tsbuildinfo'
   check "web: source catalog" node web/console/tools/check-source-catalog.mjs
   check "web: catalogs" node web/console/tools/check-catalogs.mjs
-  check "web: semantic risk keys" node web/console/tools/semantic-risk-keys.mjs --check
-  check "web: semantic screen groups" node web/console/tools/group-semantic-keys.mjs --check
+  check "web: semantic risk keys" node web/console/tools/semantic-risk-keys.mjs
+  check "web: semantic screen groups" node web/console/tools/group-semantic-keys.mjs
   check "web: refusal copy" node web/console/tools/check-refusal-text.mjs
   check "web: code shape" node tools/check-web-code-shape.mjs
   check "web: core and contract alone" sh -c 'cd web && node node_modules/typescript/bin/tsc --noEmit -p core && node node_modules/typescript/bin/tsc --noEmit -p contract'

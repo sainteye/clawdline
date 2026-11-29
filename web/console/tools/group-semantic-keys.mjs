@@ -1,12 +1,15 @@
-// Reproducible screen/flow inventory for catalog entries outside the semantic risk union.
+// Reproducible screen/flow inventory for catalog entries outside the semantic
+// risk union. Like the risk inventory it is derived on demand and not
+// committed; `--out <file>` writes it for a reviewer to read.
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { readEnglish, semanticRiskInventory } from "./semantic-risk-keys.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const read = name => JSON.parse(fs.readFileSync(path.join(root, name), "utf8"))
-const english = read("public/catalogs/en.json")
-const risk = new Set(read("semantic-risk-keys.json").union)
+const english = readEnglish()
+const risk = new Set(semanticRiskInventory(english).union)
 const sourceByKey = new Map()
 for (const file of ["literal-inventory.json", "visible-inventory.json", "template-inventory.json"]) {
   for (const item of read(file)) if (!sourceByKey.has(item.id)) sourceByKey.set(item.id, item.file)
@@ -78,11 +81,6 @@ const result = {
     name: group.name, count: group.keys.length, sources: [...group.sources].sort(), keys: group.keys,
   })),
 }
-const serialized = JSON.stringify(result, null, 2) + "\n"
-const target = path.join(root, "semantic-screen-groups.json")
-if (process.argv.includes("--write")) fs.writeFileSync(target, serialized)
-if (process.argv.includes("--check") && fs.readFileSync(target, "utf8") !== serialized) {
-  console.error("semantic-screen-groups.json is out of date")
-  process.exitCode = 1
-}
+const out = process.argv.indexOf("--out")
+if (out > 0) fs.writeFileSync(process.argv[out + 1], JSON.stringify(result, null, 2) + "\n")
 console.log(JSON.stringify({ groups: result.groups.length, risk: result.riskKeys, nonRisk: result.nonRiskCount }))

@@ -99,8 +99,6 @@ test('runtime scope excludes type-only imports and generated validation inventor
   write('web/console/tools/fixture.mjs','export {};');write('web/core/src/index.ts','export {};');write('web/contract/src/index.ts','export {};');
   let got=await selectWeb(['web/console/src/types.ts'],root);
   assert.deepEqual(got.tests,['web/console/src/reader.test.mjs','web/console/src/runtime.test.ts']);
-  got=await selectWeb(['web/console/semantic-risk-keys.json'],root);
-  assert.deepEqual(got.tests,['web/console/src/reader.test.mjs']);
   const pkg={Dir:join(root,'internal/transport/http'),ImportPath:'m/http',TestGoFiles:['routes_test.go']};
   write('internal/transport/http/routes_test.go','package http\nfunc TestRouteTable(t *testing.T) {}\n');
   assert.deepEqual(selectGoRuns(['internal/transport/http/server.go'],[pkg],root,['m/http']),[{package:'m/http',pattern:'^(TestRouteTable)$'}]);
