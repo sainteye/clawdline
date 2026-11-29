@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "../LoadingSkeleton.js"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import type { Verification, VerificationCriterionState, VerificationData } from "@clawdline/contract"
 import * as L from "../legacy/bridge.js"
 import { BackButton, PageBar, RefreshButton } from "../PageBar.js"
@@ -16,7 +16,7 @@ import {
 import { comparisonNotes, comparisonRows, dueWords, splitRows, tally } from "./verify/model.js"
 import { language, verifyWord, type VerifyWord } from "./verify/words.js"
 import "./verify/verify.css"
-import { useEvery } from "../reads/hooks.js"
+import { useRead, type ReadState } from "../reads/hooks.js"
 
 /**
  * 驗收: what was changed and waits for someone to look again
@@ -53,33 +53,34 @@ function when(seconds: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+type Held = { rows: Verification[]; at: number; heldSince: number }
+
+/** The daemon's list and its clock, with when this page received them. */
+async function readHeld(): Promise<Held> {
+  const answer = await readVerifications()
+  return { rows: answer.verifications, at: answer.at, heldSince: Date.now() }
+}
+
+/** A failed read names its failure, even over an earlier list. */
+function listOf(read: ReadState<Held>): ListState {
+  if (read.status === "failed") return { read: false, failure: failureOf(read.error) }
+  return read.data ? { read: true, ...read.data } : { read: false }
+}
+
 function VerifyPageView({ shown }: { shown: boolean }) {
   const T = L.strings
-  const [list, setList] = useState<ListState>({ read: false })
+  // Read on arrival and again REFRESH_MS after each answer while shown; the
+  // last list stays on screen while hidden and while the next read is out.
+  const listRead = useRead(shown ? "verifications" : null, readHeld, { everyMs: REFRESH_MS, keep: true })
+  const list = listOf(listRead)
+  const busy = listRead.reading
+  const load = listRead.refresh
   const [detail, setDetail] = useState<DetailState | null>(null)
   // The open record is the address's (`#page=verify&id=…`), so the browser's
   // Back and this page's own back control close it alike.
   const [openId, openAddress, closeAddress] = useDetailAddress("verify", shown)
-  const [busy, setBusy] = useState(false)
   const [showClosed, setShowClosed] = useState(false)
-  const [, tick] = useState(0)
-  const ticket = useRef(0)
   const title = useRef<HTMLHeadingElement>(null)
-
-  const load = useCallback(async () => {
-    const mine = ++ticket.current
-    setBusy(true)
-    try {
-      const answer = await readVerifications()
-      if (mine !== ticket.current) return
-      setList({ read: true, rows: answer.verifications, at: answer.at, heldSince: Date.now() })
-    } catch (e) {
-      if (mine !== ticket.current) return
-      setList({ read: false, failure: failureOf(e) })
-    } finally {
-      if (mine === ticket.current) setBusy(false)
-    }
-  }, [])
 
   const open = useCallback(async (id: string) => {
     setDetail({ id })
@@ -109,13 +110,6 @@ function VerifyPageView({ shown }: { shown: boolean }) {
     if (listShown && page.current) page.current.scrollTop = listScroll.current
   }, [listShown])
 
-  useEffect(() => {
-    if (shown) void load()
-  }, [shown, load])
-  useEvery(REFRESH_MS, () => {
-    void load()
-    tick((n) => n + 1)
-  }, shown)
 
   useLayoutEffect(() => {
     if (shown && !detail) title.current?.focus({ preventScroll: true })
@@ -127,7 +121,7 @@ function VerifyPageView({ shown }: { shown: boolean }) {
   const changed = (row: Verification | null) => {
     if (row) setDetail((d) => (d && d.id === row.id ? { ...d, row } : d))
     else closeAddress()
-    void load()
+    load()
   }
 
   return (
@@ -143,7 +137,7 @@ function VerifyPageView({ shown }: { shown: boolean }) {
         <PageBar
           back={detail ? <BackButton className="verify-back" label={verifyWord("back")} onClick={closeAddress} /> : null}
           refresh={<RefreshButton id="verify-refresh" label={busy ? T.webLoading : verifyWord("refresh")} busy={busy}
-            onClick={() => { void load(); if (detail) void open(detail.id) }} />}
+            onClick={() => { load(); if (detail) void open(detail.id) }} />}
         />
         {detail ? (
           <Detail state={detail} now={now} onChanged={changed} onReopen={open} />

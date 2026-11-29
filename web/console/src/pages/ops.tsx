@@ -23,7 +23,7 @@ import {
 import { opsWord as W, type OpsWord } from "./ops/words.js"
 import "../page-skeleton.css"
 import "./ops/ops.css"
-import { useEvery } from "../reads/hooks.js"
+import { useEvery, useRead } from "../reads/hooks.js"
 
 type Dialog = "markdown" | "file" | "link" | "collection" | null
 const PHONE = "(max-width: 640px)"
@@ -387,14 +387,29 @@ function OpsPage({ shown }: { shown: boolean }) {
 
 // ---------------------------------------------------------------- reader
 
+type OpsText = { content: string | null; version: string }
+
+/** A ready file's text is read once per entry; anything else has none to read. */
+function contentKey(place: ProjectPlace, entry: OpsEntry): string | null {
+  return entry.kind === "file" && entry.status === "ready" ? place.id + "|" + entry.id : null
+}
+
+async function readOpsText(place: string, id: string): Promise<OpsText> {
+  const answer = await readOpsEntry(place, id)
+  return { content: answer.content ?? null, version: answer.version ?? "" }
+}
+
 function OpsReader({ notice, place, entry, list, sessions, allSessions, sessionsFailed, phone, onBack, onChanged, onRemoved }: {
   notice: string; place: ProjectPlace; entry: OpsEntry; list: OpsList; sessions: SessionRow[]; allSessions: SessionRow[]; sessionsFailed: boolean
   phone: boolean; onBack: () => void; onChanged: (entry?: OpsEntry) => Promise<void>; onRemoved: () => Promise<void>
 }) {
-  const [content, setContent] = useState<string | null>(null)
-  const [version, setVersion] = useState("")
-  const [reading, setReading] = useState(false)
-  const [readError, setReadError] = useState("")
+  // Kept while the entry is not ready, so a passing status does not blank the text on screen.
+  const text = useRead(contentKey(place, entry), () => readOpsText(place.id, entry.id), { keep: true })
+  const content = text.data?.content ?? null
+  const version = text.data?.version ?? ""
+  const reading = text.reading
+  const readError = text.status === "failed" && !text.reading ? W("contentUnavailable") : ""
+  const read = text.refresh
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState("")
   const [conflict, setConflict] = useState(false)
@@ -406,16 +421,6 @@ function OpsReader({ notice, place, entry, list, sessions, allSessions, sessions
   const status = statusView(entry)
   const sessionLabel = (id: string) => { const row = allSessions.find((candidate) => candidate.id === id); return row ? sessionName(row) : id }
 
-  const read = useCallback(async () => {
-    if (entry.kind !== "file" || entry.status !== "ready") return
-    setReading(true); setReadError("")
-    try {
-      const answer = await readOpsEntry(place.id, entry.id)
-      setContent(answer.content ?? null); setVersion(answer.version ?? "")
-    } catch { setReadError(W("contentUnavailable")) }
-    finally { setReading(false) }
-  }, [place.id, entry.id, entry.status])
-  useEffect(() => { void read() }, [read])
   useEffect(() => { if (phone) heading.current?.focus() }, [])
 
   const patch = async (body: Parameters<typeof updateOpsEntry>[2], signature: string, fallback: OpsWord = "saveRefused"): Promise<string | null> => {
@@ -441,7 +446,7 @@ function OpsReader({ notice, place, entry, list, sessions, allSessions, sessions
     try {
       const answer = await updateOpsEntry(place.id, entry.id, { content: draft, expected_version: version }, keys.key(signature))
       keys.settle(signature)
-      setContent(draft); setVersion(answer.version ?? version); setEditing(false); setConflict(false); setMessage(W("saved"))
+      text.replace({ content: draft, version: answer.version ?? version }); setEditing(false); setConflict(false); setMessage(W("saved"))
       await onChanged(answer.entry)
     } catch (cause) {
       if (cause instanceof OpsError && cause.code === "file_changed") { keys.settle(signature); setConflict(true) }
@@ -451,8 +456,7 @@ function OpsReader({ notice, place, entry, list, sessions, allSessions, sessions
   const loadLatest = async (keepDraft: boolean) => {
     setBusy("latest"); setMessage("")
     try {
-      const answer = await readOpsEntry(place.id, entry.id)
-      setContent(answer.content ?? null); setVersion(answer.version ?? "")
+      text.replace(await readOpsText(place.id, entry.id))
       setConflict(false)
       if (keepDraft) setMessage(W("latestLoaded"))
       else { setEditing(false); setDraft("") }
@@ -564,7 +568,7 @@ function OpsReader({ notice, place, entry, list, sessions, allSessions, sessions
 
     {entry.kind === "file" && entry.status === "ready" && <div className="ops-content">
       {reading && <LoadingSkeleton id="OPS-02" kind="text" label={W("loading")} />}
-      {readError && <p role="alert" className="ops-error">{readError} <button type="button" onClick={() => void read()}>{W("reload")}</button></p>}
+      {readError && <p role="alert" className="ops-error">{readError} <button type="button" onClick={read}>{W("reload")}</button></p>}
       {editing ? <form className="ops-editor" onSubmit={(event) => { event.preventDefault(); void save() }}>
         <label className="ops-field">{W("editLabel")}<textarea value={draft} rows={18} onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation() }} /></label>

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react"
 import { clock, strings } from "../../legacy/bridge.js"
 import { catalogWord } from "../../catalog.js"
 import { nextWord } from "../../next-strings.js"
 import { LoadingSkeleton } from "../../LoadingSkeleton.js"
+import { useRead } from "../../reads/hooks.js"
 import type { ProjectPlace } from "../work/api.js"
 import { readProjectDevStack, type ProjectDevStackReply } from "./project-devstack-api.js"
 import "./project-devstack.css"
@@ -18,35 +18,17 @@ function openable(url: string): boolean {
   return /^https?:\/\//i.test(url || "")
 }
 
+function devStackFailure(err: unknown): string {
+  return (err as { message?: string } | null)?.message || catalogWord("literal", "7f523f32a2c0")
+}
+
 export function ProjectDevStack({ place, onAsk }: { place: ProjectPlace; onAsk(request: string): void }) {
-  const [data, setData] = useState<ProjectDevStackReply | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
-  const serial = useRef(0)
-
-  const reload = async () => {
-    const ticket = ++serial.current
-    setLoading(true)
-    setError("")
-    try {
-      const reply = await readProjectDevStack(place.id)
-      if (ticket === serial.current) setData(reply)
-    } catch (err: any) {
-      if (ticket === serial.current) {
-        setError(err.message || catalogWord("literal", "7f523f32a2c0"))
-      }
-    } finally {
-      if (ticket === serial.current) setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    void reload()
-    return () => {
-      serial.current++
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place.id])
+  // Read per Project; the last answer stays on screen while the next is read.
+  const read = useRead<ProjectDevStackReply>("devstack|" + place.id, () => readProjectDevStack(place.id), { keep: true })
+  const data = read.data ?? null
+  const loading = read.status === "loading" || read.reading
+  const error = read.status === "failed" && !read.reading ? devStackFailure(read.error) : ""
+  const reload = read.refresh
 
   if (loading && !data) {
     return (
@@ -61,7 +43,7 @@ export function ProjectDevStack({ place, onAsk }: { place: ProjectPlace; onAsk(r
       <div className="project-devstack">
         <p role="alert">
           {error}{" "}
-          <button type="button" onClick={() => void reload()}>
+          <button type="button" onClick={reload}>
             {nextWord("devStackRefresh")}
           </button>
         </p>
@@ -90,7 +72,7 @@ export function ProjectDevStack({ place, onAsk }: { place: ProjectPlace; onAsk(r
           <p>{nextWord("devStackSectionDesc")}</p>
         </div>
         <div className="project-devstack-actions">
-          <button type="button" disabled={loading} onClick={() => void reload()}>
+          <button type="button" disabled={loading} onClick={reload}>
             {nextWord("devStackRefresh")}
           </button>
         </div>
