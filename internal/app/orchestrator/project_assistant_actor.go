@@ -582,7 +582,7 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 		}
 	case StateBriefed:
 		s.Link.State = pa.WorkExecuting
-		if r.awaitingDispatcher() {
+		if r.awaitingDispatcher() && r.AssistantReview.Pending == "" {
 			s.Link.State = pa.WorkAwaitingDispatcher
 			s.Link.ReviewDeadline = r.assistantReviewDeadline().UTC()
 		}

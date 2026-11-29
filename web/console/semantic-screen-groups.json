@@ -6408,7 +6408,7 @@
     },
     {
       "name": "projectAssistants / other",
-      "count": 784,
+      "count": 785,
       "sources": [
         null
       ],
@@ -7177,6 +7177,7 @@
         "projectAssistants.version",
         "projectAssistants.work",
         "projectAssistants.workEvidence",
+        "projectAssistants.workFollowUpLimit",
         "projectAssistants.workLandedIn",
         "projectAssistants.workLanding",
         "projectAssistants.workReportSessionEnded",

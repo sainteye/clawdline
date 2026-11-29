@@ -36,8 +36,8 @@ func (b *Broker) assistantContinuationEnabled() bool {
 	if err != nil {
 		return false
 	}
-	enabled, _ := values.Bool("bot_work_continuation")
-	return enabled
+	enabled, configured := values.Bool("bot_work_continuation")
+	return !configured || enabled
 }
 
 func (r Record) awaitingDispatcher() bool {
@@ -82,6 +82,11 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 	}
 	if result.ReportRound != round || !b.authentic(ctx, r, result) {
 		return false, errResultNotAuthentic
+	}
+	// A fast worker can report before the next inventory pass. Record its
+	// conversation before a review turn can immediately send a follow-up.
+	if r.ChildConversationID == "" {
+		r = b.noteChildConversation(ctx, b.read(ctx), r)
 	}
 	result.Secret = ""
 	var head branchHead
@@ -321,14 +326,19 @@ func (b *Broker) tendAssistantReview(ctx context.Context, rd reading, r Record) 
 	if expired {
 		state, reason, why = StateTimeout, assistantReviewTimeout, "The work Session reached its deadline. / 工作 Session 已達期限。"
 	}
+	if r.awaitingDispatcher() && r.AssistantReview.Pending == "" {
+		state, why = SettleState(r.Result.Status), ""
+	}
 	var stop []store.Effect
 	if expired {
 		stop = b.closeChild(r, r.ChildTerminalID != "")
 	}
 	_, ids, err := b.settleGuarded(ctx, r.ID, state, why, nil, func(current *Record) error {
-		if expired && !current.assistantReviewExpired(b.now()) ||
-			!expired && (current.AssistantReview.Round != r.AssistantReview.Round ||
-				current.ChildConversationID != r.ChildConversationID || current.ChildTerminalID != r.ChildTerminalID) {
+		if current.AssistantReview.Round != r.AssistantReview.Round ||
+			current.AssistantReview.Pending != r.AssistantReview.Pending ||
+			current.awaitingDispatcher() != r.awaitingDispatcher() ||
+			current.ChildConversationID != r.ChildConversationID || current.ChildTerminalID != r.ChildTerminalID ||
+			expired && !current.assistantReviewExpired(b.now()) {
 			return errAssistantReviewChanged
 		}
 		current.AssistantReview.EndReason = reason

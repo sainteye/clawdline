@@ -140,8 +140,8 @@
 }
 .project-assistants .pa-chat-surface .pa-session-report details[open] .pa-session-report-line { display:none; }
 .project-assistants .pa-chat-surface .pa-session-report details[open] summary .control-chevron { transform:rotate(90deg); }
-.project-assistants .pa-chat-surface .pa-session-report details>p {
-  margin:0;padding:10px 12px 12px;border-top:1px solid var(--pa-line);white-space:pre-wrap;
+.project-assistants .pa-chat-surface .pa-session-report details>.pa-markdown {
+  padding:10px 12px 12px;border-top:1px solid var(--pa-line);
 }
 .project-assistants .pa-chat-surface .pa-work-task {
   --pa-work-tone:var(--pa-dim);

@@ -549,8 +549,12 @@ func runCloseChild(ctx context.Context, b *Broker, e store.Effect) effectResult 
 		return b.runCloseOwnedChild(ctx, e, c)
 	}
 	if c.WorkConversation != "" {
-		if target, ok := b.sessionByTerminal(ctx, c.Pane); ok && target.ConversationID != "" && target.ConversationID != c.WorkConversation {
+		target, ok := b.sessionByTerminal(ctx, c.Pane)
+		if ok && target.ConversationID != "" && target.ConversationID != c.WorkConversation {
 			return effectResult{state: store.EffectDone, outcome: "work_session_replaced"}
+		}
+		if c.Backend == "iterm" && (!ok || target.ConversationID == "") {
+			return effectResult{state: store.EffectFailed, outcome: "work_session_unconfirmed"}
 		}
 	}
 	if b.Launcher == nil {

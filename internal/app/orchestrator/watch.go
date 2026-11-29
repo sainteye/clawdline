@@ -566,6 +566,9 @@ func (b *Broker) closeChild(r Record, present bool) []store.Effect {
 		if _, ok := b.Launcher.(itermCloser); !ok {
 			return nil
 		}
+		if r.AssistantReview != nil && r.ChildConversationID == "" {
+			return nil
+		}
 		c = closeChildEffect{Backend: "iterm", Pane: r.ChildTerminalID, Before: b.now().Unix()}
 	default:
 		return nil

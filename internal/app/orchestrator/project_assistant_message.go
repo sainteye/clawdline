@@ -76,11 +76,8 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		// the briefing itself.
 		return Relayed{}, assistantFailure(pa.Offline, "work_not_running")
 	}
-	var target session.Session
-	ok := false
-	if r.ChildTerminalID != "" {
-		target, ok = b.sessionByTerminal(ctx, r.ChildTerminalID)
-	}
+	rd := b.read(ctx)
+	target, ok := rd.session(r.ChildTerminalID)
 	if finished {
 		// A finished task's own work Session that is still open is resumed
 		// by the message. One that is gone, replaced or being closed by the
@@ -95,16 +92,17 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		if len(closing) != 0 {
 			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
 		}
-	} else if !ok || !target.IsAssistant() {
-		return Relayed{}, assistantFailure(pa.Offline, "work_session")
 	}
 	if r.AssistantReview != nil && !finished {
-		if r.assistantReviewExpired(b.now()) {
+		if r.assistantReviewExpired(b.now()) || assistantWorkerGone(rd, r) {
 			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
 		}
 		if !sameAssistantWorkSession(r, target) {
 			return Relayed{}, assistantFailure(pa.Offline, "work_session")
 		}
+	}
+	if !ok || !target.IsAssistant() {
+		return Relayed{}, assistantFailure(pa.Offline, "work_session")
 	}
 	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
 		return Relayed{}, assistantFailure(pa.CapacityFull, "work_session_menu")

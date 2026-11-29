@@ -79,16 +79,16 @@ conversation. Of 241 extra copies, 111 came before the root had reached the firs
 
 ## Keeping a Bot-dispatched work Session open
 
-`clawdline setting set bot_work_continuation on` enables round reports for
-new child Sessions opened by Bots. The setting defaults to off. The broker
-records the choice at dispatch, so a settings change or daemon restart does
-not alter an existing task's report protocol.
+New child Sessions opened by Bots use round reports by default.
+`clawdline setting set bot_work_continuation off` disables round reports for
+future dispatches. The broker records the choice at dispatch, so a settings
+change or daemon restart does not alter an existing task's report protocol.
 
 The worker writes `report-1.json.tmp` and runs `clawdline task finish
 --report-round 1 <task dir>`. The broker collects the signed report and
 `work_status` returns `awaiting_dispatcher`, its `report_round`, and its
-`review_deadline`. The Bot receives a review turn for each current report
-on this opt-in path, including when its ordinary work review setting is off.
+`review_deadline`. The report appears in the Bot chat. Automatic review turns
+follow the Bot's work review setting or the dispatch's `continue_on_completion` request.
 It can call `message_work` with the original task ID, text, and an idempotency
 key to reuse that Session and worktree. That message tells the worker which
 round to report next. The Bot can also use `message_work` with `close: true`

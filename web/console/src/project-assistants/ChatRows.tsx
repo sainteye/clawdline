@@ -204,7 +204,7 @@ export function ChatRows({requestAbove,onOpenBot,renderExchangeDecision,renderEx
       {item.message.text&&!item.message.output&&(
         item.message.kind==="work"?<details>
           <summary><span className="pa-session-report-head"><span>{w.sessionReport}</span>{sessionReportLine(item.message.text)&&<span className="pa-session-report-line">{sessionReportLine(item.message.text)}</span>}</span><ChevronIcon direction="right"/></summary>
-          <p>{item.message.text}</p>
+          <BotMessageMarkdown text={item.message.text} w={w}/>
         </details>:item.message.kind==="assistant"?<BotMessageMarkdown text={item.message.text} w={w}/>:
           foldedMessageBody(item.message,w)??<p>{item.dispatch?peerDispatchNoticeText(item.dispatch,w):item.message.kind==="notice"&&item.message.text.startsWith("[Clawdline restarted")?w.resumedNotice:compactedNoticeText(item.message,w)??<BotMentionText text={item.message.text} candidates={mentions}/>}</p>
       )}

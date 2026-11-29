@@ -321,7 +321,7 @@ async function boundedChecks(page,origin,language,width,shot,log) {
     await messageText(example.followUp).waitFor()
     const report=chat.locator("summary").filter({hasText:exactText(example.report)})
     await report.click()
-    await chat.getByText(example.raw,{exact:true}).waitFor()
+    await chat.getByText(example.raw.split("\n")[0],{exact:true}).waitFor()
     await shot("session-report-with-task",chat)
     await noLegacy()
   }
@@ -330,34 +330,39 @@ async function boundedChecks(page,origin,language,width,shot,log) {
   }
   const sessionReports=async()=>{
     const label=zh?"Session 回報":"Session report"
-    const raw="Browser check complete.\n\n- Settings saved\n- Mobile follow-up: "+"a".repeat(160)+"\n<script>ignored</script>"
-    await fresh(({raw,label})=>{
-      window.botsFixture.a.emitMessage(label)
+    const code="adr/0001-record-decisions.md\nadr/0002-use-worktrees.md\nadr/0003-keep-receipts.md"
+    const raw=(zh?"已檢查工作樹中的決策紀錄。":"Checked the decisions in the worktree.")+"\n\n```text\n"+code+"\n```"
+    await fresh(raw=>{
+      document.getElementById("voice-owner").hidden=true
       window.botsFixture.a.emitMessage(raw,"work")
-    },{raw,label})
+    },raw)
     await open();await ready()
-    const report=chat.locator("details").filter({hasText:raw})
-    const header=report.locator("summary").filter({hasText:exactText(label)})
+    const report=chat.locator(".pa-session-report details")
+    const header=report.locator("summary")
     await header.waitFor({timeout:5000})
-    await messageText(label).waitFor()
-    const body=report.locator("p")
+    await header.getByText(label,{exact:true}).waitFor()
+    const body=report.locator(".pa-markdown")
     assert.equal(await body.isVisible(),false)
     if(width<701)await header.click()
     else {await header.focus();await page.keyboard.press("Enter")}
     await body.waitFor()
-    assert.equal(await body.textContent(),raw)
-    assert.equal(await body.locator("script").count(),0)
+    assert.equal((await body.locator("pre.code").textContent()).trim(),code)
+    assert.equal((await body.textContent()).includes("```"),false)
     assert.equal(await body.evaluate(el=>el.scrollWidth<=el.clientWidth),true)
     await shot("session-report-open")
     await header.click()
     assert.equal(await body.isVisible(),false)
     const live="Second Session report received"
-    await page.evaluate(text=>window.botsFixture.a.emitMessage(text,"work"),live)
-    await chat.locator("details").filter({hasText:live}).locator("summary").waitFor()
+    await page.evaluate(text=>window.botsFixture.a.emitMessage(text+"\n\n<script>ignored</script>","work"),live)
+    const liveReport=report.filter({has:page.locator("summary").filter({hasText:live})})
+    await liveReport.locator("summary").click()
+    const liveBody=liveReport.locator(".pa-markdown")
+    await liveBody.getByText("<script>ignored</script>",{exact:true}).waitFor()
+    assert.equal(await liveBody.locator("script").count(),0)
     await noLegacy()
   }
   if(process.env.BOTS_READ_RACE==="report"){
-    await sessionReports();all.push(...await log());return ["saved and live Session reports, source label, disclosure and literal content"]
+    await sessionReports();all.push(...await log());return ["saved and live Session reports, disclosure and fenced Markdown"]
   }
   if(process.env.BOTS_BACKGROUND_THREADS_ONLY){
     await fresh(()=>{window.botsFixture.a.bots[0].background_threads=3})
@@ -886,7 +891,7 @@ try {
     const browser=await engine.launch({headless:true,...(engine.name()==="chromium"?{args:["--disable-features=OmniboxEverywhere"]}:{})}),name=`${engine.name()}-${width}-${language}`
     const page=await browser.newPage({viewport:{width,height:width===1440?960:width===1280?800:844},reducedMotion:"reduce",hasTouch:!!(process.env.BOTS_WORK_PROGRESS_ONLY||process.env.BOTS_ATTACHMENTS_ONLY)&&width<701})
     // The settings-only fixture has no daemon for chat presence or voice.
-    if(process.env.BOTS_BACKGROUND_THREADS_ONLY)await page.addInitScript(()=>{
+    if(process.env.BOTS_BACKGROUND_THREADS_ONLY||process.env.BOTS_READ_RACE==="report")await page.addInitScript(()=>{
       Object.defineProperty(document,"hasFocus",{value:()=>false})
       Object.defineProperty(navigator,"mediaDevices",{value:undefined})
     })

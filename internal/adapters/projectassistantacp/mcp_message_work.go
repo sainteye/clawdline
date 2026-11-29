@@ -8,7 +8,7 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-const workContinuationDescription = "Round reports wake review. In awaiting_dispatcher, use message_work."
+const workContinuationDescription = "In awaiting_dispatcher, use message_work to resume or close."
 
 const mcpMessageWorkDescription = "Guide your work Session: task_id, text (8,192 UTF-8 bytes max), idempotency_key. The worker sees it as guidance, not as the user's authorization. From awaiting_dispatcher, or after the task finished while its Session is still open, it resumes the same Session. To close, send task_id and close: true; it closes a child or a Root you opened once it is safe to close. Repeating close checks its stop receipt. Reuse the same key on uncertain delivery. Delivered means the worker's input took the text."
 

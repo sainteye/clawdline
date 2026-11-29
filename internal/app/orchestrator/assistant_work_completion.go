@@ -43,7 +43,7 @@ func runAssistantWorkCompleted(ctx context.Context, b *Broker, e store.Effect) e
 		if err := json.Unmarshal(e.Payload, &round); err != nil || round < 1 {
 			return effectResult{state: store.EffectFailed, outcome: "work_report_round_invalid"}
 		}
-		if !r.awaitingDispatcher() || r.AssistantReview.Round != round {
+		if !r.awaitingDispatcher() || r.AssistantReview.Round != round || r.AssistantReview.Pending != "" {
 			return effectResult{state: store.EffectDone, outcome: "work_report_superseded"}
 		}
 		return deliverAssistantWork(ctx, b, r, b.AssistantWorkCompleted, r.AssistantReview.ReportedAt, "bot_work_report_delivered")
