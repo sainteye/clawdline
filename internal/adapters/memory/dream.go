@@ -510,6 +510,9 @@ func markArchived(dir string, entry Entry) error {
 		default:
 			continue
 		}
+		if len(raw)+len(insert) > entryFileReadLimit {
+			return fmt.Errorf("%w: the archive marker would exceed the memory file size limit", ErrInvalid)
+		}
 		body := strings.Join(lines[:at], "") + insert + strings.Join(lines[at:], "")
 		return writeAtomic(path, []byte(body))
 	}

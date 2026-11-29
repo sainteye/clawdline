@@ -378,3 +378,28 @@ func TestRetryingAnOriginalArchiveRepairsItsIndex(t *testing.T) {
 		t.Fatalf("retry did not rebuild the index: %s %v", text, err)
 	}
 }
+
+func TestArchiveLeavesAnOriginalReadableWhenItsHeaderHasNoRoomForAMarker(t *testing.T) {
+	s := New(t.TempDir())
+	original := invented("imported-with-full-header", TypeReference)
+	raw := Format(original)
+	extra := "imported-metadata: "
+	padding := strings.Repeat("x", entryFileReadLimit-len(raw)-len(extra)-1)
+	raw = strings.Replace(raw, "\nmetadata:\n", "\n"+extra+padding+"\nmetadata:\n", 1)
+	path := writeRaw(t, s, original.Name, raw)
+	visible, err := s.Get(testKey, original.Name)
+	if err != nil {
+		t.Fatalf("read before archive: %v", err)
+	}
+	request := ReviewRequest{Action: ArchiveOriginal, Expected: EntryRevision(visible)}
+	if _, err := s.Review(testKey, original.Name, request); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("archive crossing the file limit: %v", err)
+	}
+	stored, err := os.ReadFile(path)
+	if err != nil || string(stored) != raw {
+		t.Fatalf("unsuccessful archive changed the original: %v", err)
+	}
+	if got, err := s.Get(testKey, original.Name); err != nil || got != visible {
+		t.Fatalf("read after refusal: %v", err)
+	}
+}
