@@ -3,6 +3,7 @@ import { OPEN_SURVEY } from "../bus/channels.ts"
 import { bindNativeModalBackdrop } from "../modal-backdrop.js"
 import { useEffect, useRef, useState } from "react"
 import { currentCatalogTag } from "../catalog.js"
+import { useRead } from "../reads/hooks.js"
 import { LOCAL_KEY, REASONS, SOURCES, TOOLS, readLocal, surveyRequest, toggleTool, validAnswers, type Answers, type LocalSurvey, type SurveyState } from "./model.js"
 import { surveyWord as w, type SurveyWord } from "./words.js"
 import "./survey.css"
@@ -77,7 +78,6 @@ export function SurveyCoordinator({ account, eligible = false, productVersion = 
   account?: { id: string; apiOrigin: string }; eligible?: boolean; productVersion?: string; localApiOrigin?: string;
 }) {
   const local = useRef<LocalSurvey | null>(null)
-  const [build, setBuild] = useState(productVersion)
   const [state, setState] = useState<SurveyState>(INITIAL)
   const [open, setOpen] = useState(false)
   const [edited, setEdited] = useState(false)
@@ -147,14 +147,9 @@ export function SurveyCoordinator({ account, eligible = false, productVersion = 
       .then(saved => { if (!controller.signal.aborted) setState(saved) }).catch(() => {})
     return () => controller.abort()
   }, [open, account?.id, state.status])
-  useEffect(() => {
-    if (!open || productVersion !== "unknown") return
-    const controller = new AbortController()
-    void fetch(new URL("BUILD.json", document.baseURI), { cache: "no-store", signal: controller.signal })
-      .then(async response => { if (!response.ok) return; const data = await response.json() as { stamp?: unknown }; if (!controller.signal.aborted && typeof data.stamp === "string" && /^[\w.+-]{1,80}$/.test(data.stamp)) setBuild(data.stamp) })
-      .catch(() => {})
-    return () => controller.abort()
-  }, [open, productVersion])
+  const stamp = useRead(open && productVersion === "unknown" ? "build" : null, signal => fetch(new URL("BUILD.json", document.baseURI), { cache: "no-store", signal })
+    .then(async response => { if (!response.ok) return undefined; const data = await response.json() as { stamp?: unknown }; return typeof data.stamp === "string" && /^[\w.+-]{1,80}$/.test(data.stamp) ? data.stamp : undefined }), { keep: true })
+  const build = stamp.data ?? productVersion
   function metadata() { return { locale: currentCatalogTag(), entry, product_version: build } }
   const dismiss = () => {
     request.current?.abort(); setBusy(false); hide(); setNotice(null)

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { useRead } from "../reads/hooks.js"
 import { REASONS, SOURCES, TOOLS } from "./model.js"
 import { surveyWord as w, type SurveyWord } from "./words.js"
 import "./statistics.css"
@@ -38,21 +39,15 @@ export function SurveyStatistics({ apiOrigin, demo = false, refreshToken }: { ap
     return { from: from.toISOString().slice(0, 10), until: until.toISOString().slice(0, 10), scope: "cloud", locale: "", product_version: "", entry: "" }
   })
   const [query, setQuery] = useState(() => new URLSearchParams(Object.entries(filters).filter(([,v]) => v)).toString())
-  const [reading, setReading] = useState<{ status: "loading" | "failed" | "ready"; stats?: Statistics }>({ status: "loading" })
-  const [refresh, setRefresh] = useState(0)
-  useEffect(() => {
-    if (demo) return
-    const abort = new AbortController(); setReading({ status: "loading" })
-    void fetch(apiOrigin + "/su/v1/onboarding/statistics?" + query, { credentials: "include", cache: "no-store", signal: abort.signal })
-      .then(async res => { if (!res.ok) throw new Error("unavailable"); return parseStatistics(await res.json()) })
-      .then(stats => { if (!abort.signal.aborted) setReading({ status: "ready", stats }) })
-      .catch(() => { if (!abort.signal.aborted) setReading({ status: "failed" }) })
-    return () => abort.abort()
-  }, [apiOrigin, query, refresh, demo, refreshToken])
+  // A new query, origin or token reads again; Apply and Retry read the same query again.
+  const read = useRead(demo ? null : JSON.stringify([apiOrigin, query, refreshToken ?? null]), signal =>
+    fetch(apiOrigin + "/su/v1/onboarding/statistics?" + query, { credentials: "include", cache: "no-store", signal })
+      .then(async res => { if (!res.ok) throw new Error("unavailable"); return parseStatistics(await res.json()) }))
+  const reading = { status: read.status === "loading" || read.reading ? "loading" : read.status, stats: read.data }
   if (demo) return <p>{w("demo")}</p>
   const s = reading.stats
   return <div className="survey-stats"><p>{w("statsIntro")}</p>
-    <form className="survey-filters" onSubmit={e => { e.preventDefault(); setQuery(new URLSearchParams(Object.entries(filters).filter(([,v]) => v)).toString()); setRefresh(r => r + 1) }}>
+    <form className="survey-filters" onSubmit={e => { e.preventDefault(); const next = new URLSearchParams(Object.entries(filters).filter(([,v]) => v)).toString(); if (next === query) read.refresh(); else setQuery(next) }}>
       <label>{w("from")}<input type="date" required value={filters.from} onChange={e => setFilters({ ...filters, from: e.target.value })} /></label>
       <label>{w("until")}<input type="date" required value={filters.until} onChange={e => setFilters({ ...filters, until: e.target.value })} /></label>
       <label>{w("respondents")}<select value={filters.scope} onChange={e => setFilters({ ...filters, scope: e.target.value })}><option value="cloud">{w("cloud")}</option><option value="local_browser">{w("local")}</option></select></label>
@@ -61,7 +56,7 @@ export function SurveyStatistics({ apiOrigin, demo = false, refreshToken }: { ap
       <label>{w("entry")}<select value={filters.entry} onChange={e => setFilters({ ...filters, entry: e.target.value })}><option value="">{w("any")}</option><option value="onboarding">{w("onboarding")}</option><option value="settings">{w("settingsEntry")}</option></select></label>
       <button type="submit" className="adm-btn">{w("apply")}</button>
     </form>
-    {reading.status === "loading" ? <p role="status">{w("loading")}</p> : reading.status === "failed" ? <p role="alert">{w("statsFailed")} <button className="adm-btn" onClick={() => setRefresh(r => r + 1)}>{w("retry")}</button></p> : s ? <>
+    {reading.status === "loading" ? <p role="status">{w("loading")}</p> : reading.status === "failed" ? <p role="alert">{w("statsFailed")} <button className="adm-btn" onClick={read.refresh}>{w("retry")}</button></p> : s ? <>
       <p className="survey-stats-basis">{w(query.includes("scope=local_browser") ? "localBasis" : "cloudBasis")}</p>
       <div className="survey-metrics">{[
         ["shown", s.shown], ["submitted", s.submitted], ["skipped", s.skipped],

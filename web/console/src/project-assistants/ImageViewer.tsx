@@ -4,6 +4,7 @@ import type {SourceClient} from "./client"
 import {errorCode} from "./client"
 import {loadOutput} from "./outputs"
 import {useModalBackdrop} from "../modal-backdrop.js"
+import {identityOf,useRead} from "../reads/hooks.js"
 import type {Words} from "./words"
 
 /**
@@ -17,7 +18,7 @@ import type {Words} from "./words"
  */
 export function ImageViewer({message,source,w,picture,onClose}:{message:W.ProjectAssistantMessage;source:SourceClient;w:Words;picture:Blob|null;onClose:()=>void}) {
   const output=message.output!
-  const [blob,setBlob]=useState<Blob|null>(picture),[url,setURL]=useState(""),[error,setError]=useState(""),[attempt,setAttempt]=useState(0)
+  const [url,setURL]=useState("")
   const close=useRef<HTMLButtonElement>(null)
   const backdrop=useModalBackdrop(onClose)
   const stage=useImageZoom(onClose)
@@ -27,16 +28,12 @@ export function ImageViewer({message,source,w,picture,onClose}:{message:W.Projec
     document.addEventListener("keydown",escape)
     return()=>document.removeEventListener("keydown",escape)
   },[onClose])
-  useEffect(()=>{
-    if(blob)return
-    const control=new AbortController()
-    setError("")
+  // Only a tap before the thumbnail arrived reads the picture; Retry reads it again.
+  const loaded=useRead(picture?null:JSON.stringify([identityOf(source),message.fence.key,message.fence.conversation_id,message.id,output.id]),signal=>{
     const request={key:message.fence.key,conversation_id:message.fence.conversation_id,message_id:message.id,id:output.id,artifact_id:"",offset:0}
-    void loadOutput(source,request,control.signal).then(result=>{
-      if(!control.signal.aborted&&source.current?.()!==false)setBlob(result.blob)
-    },e=>{if(!control.signal.aborted)setError(errorCode(e))})
-    return()=>control.abort()
-  },[blob,source,message,output.id,attempt])
+    return loadOutput(source,request,signal).then(result=>source.current?.()!==false?result.blob:null)
+  })
+  const blob=picture??loaded.data??null,error=!blob&&loaded.status==="failed"&&!loaded.reading?errorCode(loaded.error):""
   useEffect(()=>{
     if(!blob)return
     const made=URL.createObjectURL(blob)
@@ -58,7 +55,7 @@ export function ImageViewer({message,source,w,picture,onClose}:{message:W.Projec
       </header>
       <div className="pa-image-viewer-stage" ref={stage}>
         {url?<img src={url} alt={output.name} draggable={false}/>:
-          error?<p role="alert">{w.outputFailed} ({error}) <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></p>:
+          error?<p role="alert">{w.outputFailed} ({error}) <button type="button" onClick={loaded.refresh}>{w.retry}</button></p>:
           <span className="pa-send-spinner pa-image-viewer-spinner" role="status" aria-label={w.openingOutput}/>}
       </div>
     </div>

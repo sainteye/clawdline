@@ -4,7 +4,7 @@ import { useChannel } from "../bus/use-channel.ts"
 import { ChevronIcon } from "../ui/ChevronIcon.js"
 import { createPortal } from "react-dom"
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
-import { useEvery } from "../reads/hooks.js"
+import { useEvery, useRead } from "../reads/hooks.js"
 import { nextWord as t } from "../next-strings.js"
 import { client, followsRelay, mayWriteThroughCurrentTransport } from "../client.js"
 import { richText } from "../legacy/js/view/markdown.js"
@@ -160,13 +160,7 @@ export function sessionBoardActor(assistant: string | undefined, conversation: s
 }
 
 export function useLocalSessionBoards(enabled: boolean): SessionBoardSource | undefined {
-  const [level, setLevel] = useState(0)
-  useEffect(() => {
-    if (!enabled || followsRelay()) return
-    let current = true
-    void client.health().then(health => { if (current) setLevel(health.api_level ?? 0) }).catch(() => {})
-    return () => { current = false }
-  }, [enabled])
+  const level = useRead(enabled && !followsRelay() ? "health" : null, () => client.health().then(health => health.api_level ?? 0)).data ?? 0
   const older = useMemo(() => ({ ...local, get writable() { return local.writable },
     readInbox: level >= 91 ? local.readInbox : undefined, readThreads: undefined }), [level])
   return enabled && level >= 87 && !followsRelay() ? (level >= 107 ? local : older) : undefined

@@ -5,6 +5,7 @@ import {OutputViewer} from "./OutputViewer"
 import {ImageViewer} from "./ImageViewer"
 import {ArtifactIcon,type ArtifactComposerAccess} from "./ArtifactWorkspace"
 import {artifactFrame,inlineImageType,loadOutput} from "./outputs"
+import {identityOf,useRead} from "../reads/hooks"
 import type {Words} from "./words"
 
 export function OutputCard({message,source,w,artifactComposer}:{message:W.ProjectAssistantMessage;source:SourceClient;w:Words;artifactComposer?:ArtifactComposerAccess}) {
@@ -25,7 +26,6 @@ export function OutputCard({message,source,w,artifactComposer}:{message:W.Projec
 function ArtifactPreview({message,source,enabled}:{message:W.ProjectAssistantMessage;source:SourceClient;enabled:boolean}){
   const box=useRef<HTMLSpanElement>(null)
   const [visible,setVisible]=useState(false)
-  const [preview,setPreview]=useState<{source:SourceClient;revision:string;token:string;html:string}|null>(null)
   const output=message.output!,revision=source.authorizationRevision
   const token=JSON.stringify([message.fence.key,message.id,output.artifact_id,output.sha256])
   useEffect(()=>{
@@ -38,19 +38,9 @@ function ArtifactPreview({message,source,enabled}:{message:W.ProjectAssistantMes
     observer.observe(element)
     return()=>observer.disconnect()
   },[visible,enabled])
-  useEffect(()=>{
-    if(!visible||!enabled)return
-    const control=new AbortController()
-    const request={key:message.fence.key,conversation_id:message.fence.conversation_id,message_id:message.id,id:"",artifact_id:output.artifact_id,offset:0}
-    void loadOutput(source,request,control.signal).then(({blob})=>blob.text()).then(html=>{
-      if(!control.signal.aborted&&source.current?.()!==false)setPreview({source,revision,token,html})
-    },()=>{
-      // refusal-ok: The thumbnail is decorative. Opening the card shows any source refusal in the full viewer.
-      if(!control.signal.aborted)setPreview(null)
-    })
-    return()=>control.abort()
-  },[source,revision,token,visible,enabled])
-  const html=enabled&&source.current?.()!==false&&preview?.source===source&&preview.revision===revision&&preview.token===token?preview.html:undefined
+  // refusal-ok: The thumbnail is decorative. Opening the card shows any source refusal in the full viewer.
+  const preview=useRead(visible&&enabled?JSON.stringify([identityOf(source),revision,token,message.fence.conversation_id]):null,signal=>loadOutput(source,{key:message.fence.key,conversation_id:message.fence.conversation_id,message_id:message.id,id:"",artifact_id:output.artifact_id,offset:0},signal).then(({blob})=>blob.text()))
+  const html=enabled&&source.current?.()!==false?preview.data:undefined
   const frame=useMemo(()=>html===undefined?undefined:artifactFrame(html),[html])
   return <span className="pa-artifact-preview" ref={box} aria-hidden="true">
     {frame&&<iframe tabIndex={-1} title="" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={frame}/>}

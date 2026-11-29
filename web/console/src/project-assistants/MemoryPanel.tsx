@@ -8,6 +8,7 @@ import { MemoryRelated } from "./MemoryBrowser"
 import { ChevronIcon } from "../ui/ChevronIcon.js"
 import type { Words } from "./words"
 import { LoadingSkeleton } from "../LoadingSkeleton"
+import { identityOf, useRead } from "../reads/hooks.js"
 import "./topic-memory.css"
 
 export const projectMemoryPageSize=25
@@ -70,24 +71,15 @@ function MemoryContent({value,embedded=false,working=false,pendingText,pendingSo
   const detailSequence = useRef(0)
   const detailHeading = useRef<HTMLHeadingElement>(null), detailOpener = useRef<HTMLButtonElement>(null)
   const [pageRequest,setPageRequest]=useState({page:1})
-  const [projectPage,setProjectPage]=useState<{request:typeof pageRequest;layer?:W.ProjectAssistantMemoryLayer;error?:string}|null>(null)
-  const readProjectPageRef=useRef(readProjectPage)
-  readProjectPageRef.current=readProjectPage
   const pagedProject=layer==="project"&&!!readProjectPage
-  useEffect(()=>{
-    const readPage=readProjectPageRef.current
-    if(!pagedProject||!readPage)return
-    const control=new AbortController()
-    void readPage(value.source_epoch,{...pageRequest,page_size:projectMemoryPageSize},control.signal).then(
-      layer=>{if(!control.signal.aborted)setProjectPage({request:pageRequest,layer})},
-      error=>{if(!control.signal.aborted)setProjectPage({request:pageRequest,error:errorCode(error)})}
-    )
-    return()=>control.abort()
-  },[pagedProject,value.source_epoch,pageRequest])
-  const currentProjectPage=projectPage?.request===pageRequest?projectPage:null
+  // A new `pageRequest` object (a page change or a retry of the same page) is a new read.
+  const projectPage=useRead(pagedProject?JSON.stringify([value.source_epoch,identityOf(pageRequest)]):null,
+    signal=>readProjectPage!(value.source_epoch,{...pageRequest,page_size:projectMemoryPageSize},signal),{keep:true})
+  const currentProjectPage:{layer?:W.ProjectAssistantMemoryLayer;error?:string}|null=projectPage.status==="ready"?{layer:projectPage.data}
+    :projectPage.status==="failed"?{error:errorCode(projectPage.error)}:null
   const shown=pagedProject?currentProjectPage?.layer:value.view.layers.find(item=>item.layer===layer)
   const pageLoading=pagedProject&&!currentProjectPage
-  const pageTotal=Math.max(1,Math.ceil((projectPage?.layer?.used??0)/projectMemoryPageSize))
+  const pageTotal=Math.max(1,Math.ceil(((projectPage.status==="failed"?undefined:projectPage.data)?.used??0)/projectMemoryPageSize))
   const snapshot=JSON.stringify([layer,value.source_epoch,shown?.revision,pagedProject?pageRequest.page:undefined])
   const detail = read?.snapshot === snapshot ? read.detail : undefined
   const reading = read?.snapshot === snapshot && !read.detail

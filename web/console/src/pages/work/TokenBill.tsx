@@ -2,6 +2,7 @@ import { LoadingSkeleton } from "../../LoadingSkeleton.js"
 import { catalogWord } from "../../catalog.js"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import type { UsageBill, UsageComposition, UsageGap, UsageItem, UsageSession, UsageTokens } from "@clawdline/contract"
+import { identityOf, useRead } from "../../reads/hooks.js"
 import { readItemUsage, readSessionUsage } from "./api.js"
 import { failureWords, when } from "./shared.js"
 import { language, workWord } from "./words.js"
@@ -34,19 +35,13 @@ type Reading<T> = { phase: "idle" | "loading" } | { phase: "ready"; value: T } |
 
 /** One cached reading of `id`, asked for when `wanted`, and again when `version` changes. */
 function useUsage<T>(cache: UsageCache<T>, id: string, wanted: boolean, version: unknown = 0) {
-  const [reading, setReading] = useState<Reading<T>>({ phase: "idle" })
-  const [ask, setAsk] = useState(0)
-  useEffect(() => {
-    if (!id || !wanted) return
-    let live = true
-    setReading((was) => was.phase === "ready" ? was : { phase: "loading" })
-    cache.get(id, ask > 0).then(
-      (value) => { if (live) setReading({ phase: "ready", value }) },
-      (e: unknown) => { if (live) setReading({ phase: "failed", words: failureWords(e) }) },
-    )
-    return () => { live = false }
-  }, [cache, id, wanted, version, ask])
-  return { reading, retry: () => setAsk((n) => n + 1) }
+  // Once retried, every later ask skips the cache, as the retry counter did.
+  const forced = useRef(false)
+  const read = useRead(id && wanted ? JSON.stringify([identityOf(cache), id, version]) : null, () => cache.get(id, forced.current), { keep: true })
+  const reading: Reading<T> = read.status === "failed" ? { phase: "failed", words: failureWords(read.error) }
+    : read.data !== undefined ? { phase: "ready", value: read.data }
+    : { phase: read.status === "loading" ? "loading" : "idle" }
+  return { reading, retry: () => { forced.current = true; read.refresh() } }
 }
 
 /** Whether the element has come on screen once; true at once where nothing can tell. */

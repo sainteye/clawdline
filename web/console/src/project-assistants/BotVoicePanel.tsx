@@ -7,6 +7,7 @@ import { sameConversation, sameFence } from "./view-state"
 import { botVoiceScope, type BotVoicePorts, type BotVoiceObservation } from "./bot-voice-tools"
 import { BotAvatar } from "./BotAvatar"
 import { botCallWords } from "./bot-call-words"
+import { useRead } from "../reads/hooks.js"
 import "../realtime/realtime.css"
 
 export function browserBotVoiceAvailable() {
@@ -15,7 +16,6 @@ export function browserBotVoiceAvailable() {
 
 export function useBotVoice(ports: BotVoicePorts, enabled: boolean) {
   const latest = useRef(ports)
-  const [configured, setConfigured] = useState<boolean | null>(null)
   const [state, setState] = useState<RealtimeCopilotState | null>(null)
   const [muted, setMuted] = useState(false)
   const running = useRef<{
@@ -28,16 +28,11 @@ export function useBotVoice(ports: BotVoicePorts, enabled: boolean) {
   } | null>(null)
   const active = state?.status === "connecting" || state?.status === "connected"
 
-  useEffect(() => {
-    if (!enabled) return
-    if (!browserBotVoiceAvailable()) { setConfigured(false); return }
-    const controller = new AbortController()
-    void fetch("/v1/settings/copilot", { headers: { [VOICE_CALL_HEADER]: "1" }, signal: controller.signal })
-      .then(async response => response.ok && (await response.json()).key_set === true)
-      .then(ready => { if (!controller.signal.aborted) setConfigured(ready) })
-      .catch(() => { if (!controller.signal.aborted) setConfigured(false) })
-    return () => controller.abort()
-  }, [enabled])
+  const voiceKey = enabled && browserBotVoiceAvailable() ? "copilot-key" : null
+  const voice = useRead(voiceKey, signal => fetch("/v1/settings/copilot", { headers: { [VOICE_CALL_HEADER]: "1" }, signal })
+    .then(async response => response.ok && (await response.json()).key_set === true)
+    .catch(() => false), { keep: true })
+  const configured: boolean | null = enabled && !voiceKey ? false : voice.data ?? null
 
   useLayoutEffect(() => {
     latest.current = ports

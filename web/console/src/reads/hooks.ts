@@ -39,7 +39,8 @@
  * or `window.`) sat in 69 files; the first migration onto these hooks left
  * 1014 effects and 52 `setInterval` calls in 44 files, and the second 1006
  * effects and 22 `setInterval` calls in 20 files, all in non-React modules or
- * polls that must run while hidden. Listeners, DOM work and synchronisation stay effects: those are
+ * polls that must run while hidden. The third moved 33 one-shot reads onto
+ * `useRead`, leaving 975 effects. Listeners, DOM work and synchronisation stay effects: those are
  * what effects are for. `web/console/tools/check-effects.mjs` keeps the
  * per-file counts from growing.
  */

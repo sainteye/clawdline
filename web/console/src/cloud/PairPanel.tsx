@@ -25,7 +25,7 @@ import {
   type PairAgentProgress,
   type PairAgentReply,
 } from "./pair-agent.js"
-import { useNow } from "../reads/hooks.js"
+import { identityOf, useNow, useRead } from "../reads/hooks.js"
 
 /**
  * What the gate was asked to pair, and from where.
@@ -140,7 +140,6 @@ export function PairPanel(props: {
   // Other methods stay folded during assisted pairing; an explicit manual start opens them.
   const [manualOpen, setManualOpen] = useState(state.phase === "waiting" && !restored)
   const [assistantOverride, setAssistantOverride] = useState<PairAssistant | null>(null)
-  const [quotaRead, setQuotaRead] = useState<{ helper: string; snapshot: unknown } | null>(null)
   const [helperFlow, setHelperFlow] = useState(!!restored)
   const [helperID, setHelperID] = useState(restored?.helperID ?? "")
   const [runningHelper, setRunningHelper] = useState(restored?.helperID ?? "")
@@ -249,17 +248,12 @@ export function PairPanel(props: {
   const selectedHelper = props.onAgentStart ? props.helpers?.find((machine) => machine.id === helperID) ?? props.helpers?.[0] : undefined
   const quotaHelper = !sameMac && asked && selectedHelper?.readsQuota ? selectedHelper.id : null
   const readQuota = props.readHelperQuota
-  const quotaPending = !assistantOverride && !!(quotaHelper && readQuota) && quotaRead?.helper !== quotaHelper
+  const quotaRead = useRead(quotaHelper && readQuota ? JSON.stringify([identityOf(readQuota), quotaHelper]) : null,
+    () => readQuota!(quotaHelper!))
+  const quotaPending = !assistantOverride && quotaRead.status === "loading"
   const assistant = assistantOverride ?? defaultPairAssistant(
-    quotaRead?.helper === quotaHelper ? quotaRead.snapshot : null, Math.floor(Date.now() / 1000),
+    quotaRead.status === "ready" ? quotaRead.data : null, Math.floor(Date.now() / 1000),
   )
-  useEffect(() => {
-    if (!quotaHelper || !readQuota) return
-    let active = true
-    const settle = (snapshot: unknown) => { if (active) setQuotaRead({ helper: quotaHelper, snapshot }) }
-    void readQuota(quotaHelper).then(settle, () => settle(null))
-    return () => { active = false }
-  }, [quotaHelper, readQuota])
 
   async function prepareHelper(target: { id: string; name: string }, launch: () => void) {
     if (waking.current) return

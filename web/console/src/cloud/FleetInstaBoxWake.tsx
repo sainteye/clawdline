@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { nextWord } from "../next-strings.js"
+import { useRead } from "../reads/hooks.js"
 import { instaBoxWakeReason, readInstaBoxBinding, wakeInstaBox } from "./instabox-wake.js"
 
 type WakeState = { kind: "idle" | "waking" | "accepted" } | { kind: "failed"; message: string }
@@ -9,20 +10,14 @@ export function FleetInstaBoxWake({ machine, origin, onWakeAvailability }: {
   origin: string
   onWakeAvailability?: (machine: string, ready: boolean) => void
 }) {
-  const [bindingReady, setBindingReady] = useState(false)
+  const binding = useRead(JSON.stringify([origin, machine]), (signal) => readInstaBoxBinding(origin, machine, signal))
+  const bindingReady = binding.data?.configured === true && binding.data?.credential_ready === true
   const [wake, setWake] = useState<WakeState>({ kind: "idle" })
   const pending = useRef<AbortController | null>(null)
 
-  useEffect(() => {
-    const read = new AbortController()
-    void readInstaBoxBinding(origin, machine, read.signal).then((binding) => {
-      if (!read.signal.aborted) setBindingReady(binding.configured === true && binding.credential_ready === true)
-    }, () => {})
-    return () => {
-      read.abort()
-      pending.current?.abort()
-      pending.current = null
-    }
+  useEffect(() => () => {
+    pending.current?.abort()
+    pending.current = null
   }, [machine, origin])
 
   useEffect(() => {

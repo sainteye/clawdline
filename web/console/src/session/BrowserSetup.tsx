@@ -8,7 +8,7 @@ import { browserCall } from "./browser-call.js"
 import { followsRelay } from "../client.js"
 import "../setup/setup.css"
 import "./browser-setup.css"
-import { useEvery } from "../reads/hooks.js"
+import { useEvery, useRead } from "../reads/hooks.js"
 
 /**
  * The browser setup guide: what browser use is for, Clawdline's own Chrome
@@ -90,13 +90,9 @@ export function BrowserSetup({ onClose, requestedMode }: { onClose: () => void; 
   const [enabled, setEnabled] = useState(true)
   const [notify, setNotify] = useState(true)
   const [connected, setConnected] = useState(false)
-  const [mode, setMode] = useState<string | null>(null)
-  const [modeError, setModeError] = useState<unknown>(null)
-  useEffect(() => {
-    let alive = true
-    void browserCall<Setup>("GET", "/v1/browser/setup" + (requestedMode ? "?browser_mode=" + requestedMode : "")).then(value => { if (alive) setMode(requestedMode ?? value.mode ?? "isolated") }, error => { if (alive) setModeError(error) })
-    return () => { alive = false }
-  }, [requestedMode])
+  const setup = useRead(requestedMode ?? "", () => browserCall<Setup>("GET", "/v1/browser/setup" + (requestedMode ? "?browser_mode=" + requestedMode : "")).then(value => requestedMode ?? value.mode ?? "isolated"))
+  const mode: string | null = setup.data ?? null
+  const modeError: unknown = setup.status === "failed" ? setup.error : null
   useEffect(() => { showModalWithoutChoice(dialog.current) }, [])
   const at = step === "done" ? STEPS.length : STEPS.indexOf(step)
   return (

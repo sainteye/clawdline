@@ -7,6 +7,7 @@ import { failureSentence } from "../refusals/refusal-text.js"
 import { richText } from "../legacy/js/view/markdown.js"
 import { buildName, canStartUpdateAfterFresh } from "./update-model.js"
 import { checkUpdateNow, currentUpdateRead } from "./update.js"
+import { useRead } from "../reads/hooks.js"
 import "./update-changelog.css"
 
 /** Public release copy is informational; only the daemon's signed check authorizes installation. */
@@ -29,9 +30,6 @@ export function UpdateChangelog({ latest, onClose, onConfirm }: {
   onConfirm: () => void
 }) {
   const [reviewed, setReviewed] = useState(latest)
-  const [notes, setNotes] = useState<string | null>(null)
-  const [failed, setFailed] = useState("")
-  const [attempt, setAttempt] = useState(0)
   const [checking, setChecking] = useState(false)
   const [notice, setNotice] = useState("")
   const dialog = useRef<HTMLDialogElement>(null)
@@ -48,16 +46,11 @@ export function UpdateChangelog({ latest, onClose, onConfirm }: {
     return () => { active.current = false; stop(); opener?.focus() }
   }, [onClose])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    setNotes(null)
-    setFailed("")
-    void releaseChangelog(version, controller.signal).then(
-      text => { if (!controller.signal.aborted) setNotes(text) },
-      (error: unknown) => { if (!controller.signal.aborted) setFailed(failureSentence(error, nextWord("updateChangelogFailed"))) },
-    )
-    return () => controller.abort()
-  }, [version, attempt])
+  // A replaced manifest with the same tag is a new key, so its notes are read afresh.
+  const changelog = useRead(JSON.stringify([version, reviewed.stamp]), signal => releaseChangelog(version, signal))
+  const notes = changelog.status === "ready" ? changelog.data ?? null : null
+  const failed = changelog.status === "failed" && !changelog.reading
+    ? failureSentence(changelog.error, nextWord("updateChangelogFailed")) : ""
 
   const confirm = async () => {
     if (confirming.current || (!notes && !failed)) return
@@ -73,11 +66,9 @@ export function UpdateChangelog({ latest, onClose, onConfirm }: {
     }
     const fresh = checked.status.latest
     if (fresh.version !== reviewed.version || fresh.stamp !== reviewed.stamp) {
-      setReviewed(fresh)
-      setNotes(null)
-      setNotice(nextWord("updateChangelogChanged"))
       // Even a replaced manifest with the same tag needs another explicit confirmation.
-      setAttempt(value => value + 1)
+      setReviewed(fresh)
+      setNotice(nextWord("updateChangelogChanged"))
       return
     }
     onConfirm()
@@ -93,7 +84,7 @@ export function UpdateChangelog({ latest, onClose, onConfirm }: {
     <div className="update-changelog-body" aria-busy={!notes && !failed}>
       {notes ? <div className="update-changelog-copy" dangerouslySetInnerHTML={{ __html: richText(notes) }} />
         : <p role="status">{failed || nextWord("updateChangelogLoading")}</p>}
-      {failed && <button className="chip" type="button" onClick={() => setAttempt(value => value + 1)}>{nextWord("updateChangelogRetry")}</button>}
+      {failed && <button className="chip" type="button" onClick={changelog.refresh}>{nextWord("updateChangelogRetry")}</button>}
     </div>
     <a href={"https://github.com/sainteye/clawdline/releases/tag/" + encodeURIComponent(version)} target="_blank" rel="noopener noreferrer">{nextWord("updateChangelogOriginal")}</a>
     {notice && <p className="update-changelog-notice" role="status">{notice}</p>}
