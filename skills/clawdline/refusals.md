@@ -27,6 +27,7 @@ Generated from typed refusal calls in the current Go source. It lists directly d
 | `board_store_unreadable` | `internal/transport/http/board_settings.go` |
 | `board_unavailable` | `internal/transport/http/board.go` |
 | `body_too_large` | `internal/transport/http/body.go`, `internal/transport/http/decision_trace.go`, `internal/transport/http/ops_documents.go`, `internal/transport/http/project_files.go`, `internal/transport/http/project_memory.go`, `internal/transport/http/project_sync.go`, `internal/transport/http/projects.go`, `internal/transport/http/session_restore.go`, `internal/transport/http/snippets.go`, `internal/transport/http/squad.go`, `internal/transport/http/squad_packages.go`, `internal/transport/http/squad_role_draft.go`, `internal/transport/http/tool_library.go`, `internal/transport/http/work.go`, `internal/transport/http/work_v2.go`, `internal/transport/http/work_v2_session_name.go` |
+| `bot_output_refused` | `internal/transport/http/images.go` |
 | `bot_request_unavailable` | `internal/transport/http/bot_request_http.go` |
 | `broker_unavailable` | `internal/transport/http/cloud_agent.go` |
 | `browser_bad_request` | `internal/transport/http/browser.go`, `internal/transport/http/browser_launch.go`, `internal/transport/http/settings.go` |

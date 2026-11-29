@@ -18,11 +18,11 @@ func withBotAgent(b *Broker) {
 		if conversation != botConversation {
 			return BotCaller{}, false
 		}
-		return BotCaller{Name: "Atlas", Assistant: "claude", Directory: "/repo"}, true
+		return BotCaller{Name: "Scout", Assistant: "claude", Directory: "/repo"}, true
 	}
 }
 
-// Atlas's `clawdline send --to %1705` answered source_not_found: its agent is
+// `clawdline send` from a Bot's agent answered source_not_found: its agent is
 // no terminal row. A running Bot agent is now the sender, under its own name
 // and conversation; an unknown conversation is still refused.
 func TestABotAgentSendsAsTheBot(t *testing.T) {
@@ -36,7 +36,7 @@ func TestABotAgentSendsAsTheBot(t *testing.T) {
 	b.Type = func(_ context.Context, terminal, text string) error {
 		message, ok := transcript.SessionMessage(text, 1)
 		if !ok || terminal != w2Target || message.SourceConversation != botConversation ||
-			message.Source != "Atlas" || message.SourceAssistant != "claude" {
+			message.Source != "Scout" || message.SourceAssistant != "claude" {
 			t.Fatalf("unexpected sender or target: %v %q %+v", ok, terminal, message)
 		}
 		typed++
@@ -64,7 +64,7 @@ func TestLiveCallerAdmitsARunningBotAgentWithoutATerminal(t *testing.T) {
 	withBotAgent(b)
 	for _, resolve := range []func(context.Context, string) (session.Session, error){b.LiveCaller, b.LiveRootCaller} {
 		s, err := resolve(t.Context(), botConversation)
-		if err != nil || s.ID != "" || s.ConversationID != botConversation || s.Label != "Atlas" ||
+		if err != nil || s.ID != "" || s.ConversationID != botConversation || s.Label != "Scout" ||
 			s.Assistant != session.AssistantClaude || s.CWD != "/repo" {
 			t.Fatalf("Bot caller: %+v %v", s, err)
 		}

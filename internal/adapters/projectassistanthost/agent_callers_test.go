@@ -13,12 +13,12 @@ func TestAgentCallerLivesAsLongAsTheTurn(t *testing.T) {
 	h := &Host{}
 	const id = "20000000-0000-4000-8000-000000000001"
 	life := &workLifetime{}
-	q := app.OpenRequest{Bot: pa.Bot{Key: pa.BotKey{MachineID: "m", BotID: "atlas"}, Name: "Atlas", Agent: pa.ClaudeCode},
+	q := app.OpenRequest{Bot: pa.Bot{Key: pa.BotKey{MachineID: "m", BotID: "scout"}, Name: "Scout", Agent: pa.ClaudeCode},
 		Binding: pa.ExecutionBinding{Agent: pa.Codex}, Directory: "/repo"}
 	h.registerAgent(id, q, NativeWork{}, life)
 
 	got, ok := h.AgentCaller(id)
-	if !ok || got.Name != "Atlas" || got.Key.BotID != "atlas" || got.Assistant != "codex" || got.Directory != "/repo" || got.Outputs == nil {
+	if !ok || got.Name != "Scout" || got.Key.BotID != "scout" || got.Assistant != "codex" || got.Directory != "/repo" || got.Outputs == nil {
 		t.Fatalf("running agent: %+v %v", got, ok)
 	}
 	if _, ok := h.AgentCaller("20000000-0000-4000-8000-000000000099"); ok {

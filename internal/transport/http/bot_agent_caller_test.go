@@ -28,7 +28,7 @@ func (o *botOutputs) PublishOutput(_ context.Context, id string, q app.OutputReq
 }
 func (o *botOutputs) ListArtifacts(context.Context) ([]app.ArtifactInfo, error) { return nil, nil }
 
-// botAgentServer is the note fixture with Atlas's agent running a turn.
+// botAgentServer is the note fixture with A Bot's agent running a turn.
 func botAgentServer(t *testing.T) (*Server, *botOutputs) {
 	t.Helper()
 	s, _, _ := humanInterventionTestServer(t)
@@ -37,13 +37,13 @@ func botAgentServer(t *testing.T) (*Server, *botOutputs) {
 		if conversation != botAgentConversation {
 			return projectassistanthost.AgentCaller{}, false
 		}
-		return projectassistanthost.AgentCaller{Name: "Atlas", Assistant: "claude", Directory: t.TempDir(), Outputs: outputs}, true
+		return projectassistanthost.AgentCaller{Name: "Scout", Assistant: "claude", Directory: t.TempDir(), Outputs: outputs}, true
 	}
 	s.broker.BotAgent = s.brokerBotAgent
 	return s, outputs
 }
 
-// Atlas's agent was refused session_not_found for a note and
+// A Bot's agent was refused session_not_found for a note and
 // session_unresolved-style errors for its to-dos; both are now its own.
 func TestABotAgentWritesNotesAndToDosAsTheBot(t *testing.T) {
 	s, _ := botAgentServer(t)
@@ -56,7 +56,7 @@ func TestABotAgentWritesNotesAndToDosAsTheBot(t *testing.T) {
 	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &answer) != nil {
 		t.Fatalf("Bot note: %d %s", created.Code, created.Body)
 	}
-	if answer.Note.SourceLabel != "Atlas" || answer.Note.SourceConversation != botAgentConversation {
+	if answer.Note.SourceLabel != "Scout" || answer.Note.SourceConversation != botAgentConversation {
 		t.Fatalf("note not attributed to the Bot: %+v", answer.Note)
 	}
 	listed := httptest.NewRecorder()
