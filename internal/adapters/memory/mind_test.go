@@ -140,7 +140,7 @@ func TestMindAppliesAMergeThatKeepsEveryLineAndListsOneThatDropsALine(t *testing
 	s, dir := mindStore(t,
 		note("ship-plan", "- plan step one\n- lesson: measure first\n"),
 		note("ship-done", "Shipped 1.2.\nLesson: keep the receipt.\n"),
-		note("tour-one", "tour fact A\ntour PID 4242\n"),
+		note("tour-one", "tour fact A\ntour fact C\n"),
 		note("tour-two", "tour fact B\n"),
 		note("misc-a", "misc\n"))
 	in := dueInput(t, s, dir)
@@ -289,7 +289,7 @@ func TestMindTidyBatchesWalkGroupsAcrossRuns(t *testing.T) {
 }
 
 func TestMindALaterRunCannotSkipAWaitingSuggestion(t *testing.T) {
-	s, dir := mindStore(t, note("trip-one", "fact A\nNote 5dbf waiting\n"), note("trip-two", "fact B\n"), note("c-1", "1\n"), note("c-2", "2\n"), note("c-3", "3\n"))
+	s, dir := mindStore(t, note("trip-one", "fact A\nfact C\n"), note("trip-two", "fact B\n"), note("c-1", "1\n"), note("c-2", "2\n"), note("c-3", "3\n"))
 	in := dueInput(t, s, dir)
 	run, err := s.ApplyMind(in, mergePlan("trip-all", "fact A\nfact B\n", "trip-one", "trip-two"), "run-1", time.Now(), false)
 	if err != nil || len(run.Review) != 2 {
@@ -324,4 +324,37 @@ func mustGet(t *testing.T, s *Store, name string) Entry {
 		t.Fatal(err)
 	}
 	return e
+}
+
+func TestMindMomentaryLines(t *testing.T) {
+	for line, want := range map[string]bool{
+		"Chrome tab 1234567890 stays open": true,
+		"Note " + strings.Join([]string{"aaaaaaaa", "bbbb", "cccc", "dddd", "eeeeeeeeeeee"}, "-") + " resolved": true,
+		"daemon PID 4242 on 127.0.0.1:54441":                          true,
+		"Waiting for the user to sign in.":                            true,
+		"尚未部署到正式環境。":                                                  true,
+		"Note the deadline before you start.":                         false,
+		"A queue keeps pending messages until they are acknowledged.": false,
+		"Run tests with an empty HOME, or they read real history.":    false,
+		"Waiting for CI is not a pass: " + strings.Repeat("read every job and its raw log before calling a run cancelled; ", 3): false,
+	} {
+		if got := isMomentary(mindLine(line)); got != want {
+			t.Errorf("isMomentary(%q) = %v, want %v", line, got, want)
+		}
+	}
+}
+
+func TestMindAppliesAMergeThatDropsOnlyMomentaryLines(t *testing.T) {
+	s, dir := mindStore(t,
+		note("pilot-start", "bwrap needs CODEX_HOME=HOME/.codex.\nDaemon PID 4242, tab 1234567890.\n"),
+		note("pilot-login", "Device code failed: TCP refused before TLS.\nWaiting for the user to sign in.\n"),
+		note("e-1", "1\n"), note("e-2", "2\n"), note("e-3", "3\n"))
+	in := dueInput(t, s, dir)
+	run, err := s.ApplyMind(in, mergePlan("pilot-history", "bwrap needs CODEX_HOME=HOME/.codex.\nDevice code failed: TCP refused before TLS.\n", "pilot-start", "pilot-login"), "run-1", time.Now(), false)
+	if err != nil || len(run.Merged) != 1 || !run.Merged[0].Applied {
+		t.Fatalf("run = %+v %v", run, err)
+	}
+	if got := mustGet(t, s, "pilot-start"); got.Replacement != "pilot-history" || !strings.Contains(got.Body, "PID 4242") {
+		t.Fatalf("original = %+v, want archived with its text", got)
+	}
 }

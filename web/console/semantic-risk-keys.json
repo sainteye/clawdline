@@ -2,13 +2,13 @@
   "version": 1,
   "englishKeys": 15041,
   "counts": {
-    "negation": 3779,
-    "state": 2567,
+    "negation": 3778,
+    "state": 2568,
     "permission": 882,
     "deletion": 363,
     "uncertainty": 589
   },
-  "unionCount": 6358,
+  "unionCount": 6357,
   "categories": {
     "negation": [
       "acp.notConnected",
@@ -3629,7 +3629,6 @@
       "transparency.card.persistent-bots.effect",
       "transparency.card.persistent-bots.how",
       "transparency.card.playbook.summary",
-      "transparency.card.project-memory-dreaming.condition",
       "transparency.card.project-memory-dreaming.effect",
       "transparency.card.project-memory-dreaming.how",
       "transparency.card.project-memory-dreaming.summary",
@@ -6241,6 +6240,7 @@
       "transparency.card.persistent-bots.how",
       "transparency.card.playbook.how",
       "transparency.card.playbook.summary",
+      "transparency.card.project-memory-dreaming.effect",
       "transparency.card.report.summary",
       "transparency.card.session-recap.effect",
       "transparency.card.session-recap.summary",
@@ -14276,7 +14276,6 @@
     "transparency.card.persistent-bots.how",
     "transparency.card.playbook.how",
     "transparency.card.playbook.summary",
-    "transparency.card.project-memory-dreaming.condition",
     "transparency.card.project-memory-dreaming.effect",
     "transparency.card.project-memory-dreaming.how",
     "transparency.card.project-memory-dreaming.summary",

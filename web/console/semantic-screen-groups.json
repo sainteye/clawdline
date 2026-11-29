@@ -1,8 +1,8 @@
 {
   "version": 1,
   "englishContentKeys": 15041,
-  "riskKeys": 6358,
-  "nonRiskCount": 8683,
+  "riskKeys": 6357,
+  "nonRiskCount": 8684,
   "groups": [
     {
       "name": "acp / other",
@@ -8693,7 +8693,7 @@
     },
     {
       "name": "transparency / other",
-      "count": 251,
+      "count": 252,
       "sources": [
         "src/pages/transparency/catalog.json"
       ],
@@ -8856,6 +8856,7 @@
         "transparency.card.playbook.condition",
         "transparency.card.playbook.effect",
         "transparency.card.playbook.title",
+        "transparency.card.project-memory-dreaming.condition",
         "transparency.card.project-memory-dreaming.title",
         "transparency.card.report.condition",
         "transparency.card.report.how",

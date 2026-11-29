@@ -5897,7 +5897,7 @@
     "internal/adapters/codegraph/view.go": "06e470cce95ba9f95553d4f618e53df5157479832f5ec50dfa2617ebe55c9289",
     "internal/adapters/githubissues/changes.go": "abd6c1156faf1adda193a1a2f9a28e62971ad81336fa2837344d69ce662da7ea",
     "internal/adapters/memory/memory.go": "236f15e80e79d72f060ac487ed74f57fc25c775897028fd4c775fa2164346c46",
-    "internal/adapters/memory/mind.go": "2b95b3bdb453b73cd85425ffbe8bd5948b7d96abd65a0306a2d5ad0bd28efba8",
+    "internal/adapters/memory/mind.go": "73c98fb5cf2543d159df479a80dfa5f4eb99f0b5d2bdac6e2d1295e04b3d022e",
     "internal/adapters/nextconfig/browser_mode.go": "042c8a8abfebcfc6537d2720023443e98a2088032502bb119d4e5e5988f3e90e",
     "internal/adapters/nextconfig/browser_policy.go": "62039a6f023460a6ffa71ee7ee1d548694c8fa74e7327e4971c7ea2eab0ff77c",
     "internal/adapters/nextconfig/nextconfig.go": "1271f543558052264a3ee8e2cfee4a66ba3b109e6aba6d43bd4e4a799f00638f",
@@ -6217,7 +6217,7 @@
     "web/console/src/voice-work/runtime.ts": "a6430b11883766ff1f41eb0b78cea36a6600a6713b7466fce0ef6a386fa20fa7"
   },
   "copyChecks": {
-    "en": "54cb1036cca3a702329ffcfb957c50821c8613a79d85857e9986a58dda4b1fb4",
-    "zh-Hant": "b2c67cb4d95ffa5aea01aabb2a1ef006c999b5ed3640545efe574f590148dda0"
+    "en": "4b17f729afbf6790231a63f6dd31de131fc2b387b1272122b6f9224372e30728",
+    "zh-Hant": "ac273094a837ae9380521f7c1e72855b166e805a71a78f519cdab962b8a17d71"
   }
 }

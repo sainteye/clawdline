@@ -13,7 +13,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/memory"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func (s *Server) projectMemoryDreamRoute(w http.ResponseWriter, r *http.Request, placeID, name, action string) {
@@ -101,29 +100,25 @@ func (s *Server) projectMemoryDreamRoute(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, plan)
 }
 
+// maintainProjectMemory runs the rule pass and then the model dream. Neither
+// waits for working Sessions: the person decided on 2026-11-29 that a
+// repository with Sessions always at work must still get its memory tidied,
+// and both passes write only entries unchanged since they read them. Both
+// still wait for five minutes without a memory write.
 func (s *Server) maintainProjectMemory(ctx context.Context) {
 	ticker := time.NewTicker(memory.DreamQuietTime)
 	defer ticker.Stop()
+	idle := func(string) bool { return false }
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			busy := map[string]bool{}
-			if inv, ok := s.readings.Held(); ok {
-				for _, current := range inv.Sessions {
-					if current.State == session.StateWorking && now.Sub(current.Observation.ObservedAt) <= memory.DreamQuietTime {
-						if key, ok := memory.KeyFor(current.CWD); ok {
-							busy[key] = true
-						}
-					}
-				}
-			}
-			err := s.memoryStore().MaintainDreams(ctx, now, func(key string) bool { return busy[key] })
+			err := s.memoryStore().MaintainDreams(ctx, now, idle)
 			if err != nil && ctx.Err() == nil {
 				log.Printf("project memory maintenance: %v", err)
 			}
-			s.dreamProjectMemory(ctx, now, func(key string) bool { return busy[key] })
+			s.dreamProjectMemory(ctx, now, idle)
 		}
 	}
 }

@@ -167,3 +167,9 @@ That run also found a gap, now closed: a later batch archived the originals
 of a merge still waiting for review into the merged note, skipping the
 person. A suggestion now holds both its original and its merged note until the
 person decides (`TestMindALaterRunCannotSkipAWaitingSuggestion`).
+
+After the person allowed merges to drop momentary lines and stopped dreaming
+from waiting for working Sessions (2026-11-29), the same four-batch run on a
+fresh copy (1,024 active, 58 pending, 161 archived) read 399 notes in 6 to 21
+seconds per turn and proposed 3 merges; 1 was applied and 2 still dropped a
+line that is not momentary and went to review.

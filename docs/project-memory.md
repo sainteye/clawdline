@@ -110,7 +110,9 @@ client's add still works; the CLI and the daemon ship as one binary, and an olde
 ## Dreaming and recovery
 
 The daemon checks every five minutes. The first pass and weekly reviews wait for five minutes
-without a memory write and yield to recently observed working Sessions of that Project. At 820
+without a memory write. Since 2026-11-29 they no longer yield to working Sessions: in a repository
+where some Session is always at work the pass did not run for a whole day, and the store's lock and
+revision checks already keep a pass from overwriting a concurrent edit. At 820
 live entries or more, a changed store can run before the weekly review. The daemon records the
 last successful pass and the input fingerprint in `DREAM.json`, so an unchanged store under
 pressure does not run every tick. A preview from `clawdline memory dream` is read-only.
@@ -147,9 +149,8 @@ five-minute tick checks it after the rule pass (`internal/adapters/memory/mind.g
 `internal/transport/http/project_memory_mind.go`).
 
 - **When.** At least `MindMinChanged` (5) entries were written since the newest write the last run
-  read, or the active set holds 90% of its bound. The store must have been quiet for five minutes,
-  no Session of the Project may have been working in that time, and Claude Code's plan usage must be
-  below 75% (the bound Bot dreaming uses). A day takes one run, or up to `MindTidyRuns` (4) batches
+  read, or the active set holds 90% of its bound. The store must have been quiet for five minutes
+  and Claude Code's plan usage must be below 75% (the bound Bot dreaming uses). A day takes one run, or up to `MindTidyRuns` (4) batches
   while the active set stays at 90% or more, so a full store drains over a few days. A failed run
   waits an hour before the next attempt.
 - **Which model.** One Claude Code `-p` turn on Sonnet with no tools, MCP servers, rules or the
@@ -164,8 +165,13 @@ five-minute tick checks it after the rule pass (`internal/adapters/memory/mind.g
   since, of the same type; it is an ordinary reviewed archive into the successor. A merge needs 2
   to 8 such notes of one type and group, a new valid name and a valid entry. It is applied, its
   originals archived into the merged note, only when every line of every original survives in the
-  merged text after list markers, heading marks and spacing are ignored. A merge that drops or
-  rewords a line is written as a pending note and its originals are listed under Suggestions with
+  merged text after list markers, heading marks and spacing are ignored, apart from momentary lines.
+  A momentary line, decided by the person on 2026-11-29, is at most 160 characters and names a
+  process, tab, callback, Note, terminal, lease or sequence identity with a digit in it, carries a
+  UUID, or says something was waiting for, awaiting, not yet done or a next step (等待、尚未、待確認、
+  下一步); `isMomentary` and `TestMindMomentaryLines` hold the exact rule. Such lines may be
+  dropped and the merge still applies; the archived originals keep them. A merge that drops or
+  rewords any other line is written as a pending note and its originals are listed under Suggestions with
   the reason `dream_suggested`, where the person compares them and archives or keeps each one. At
   most 20 archives and 10 merges are made per run, and suggestions stop at 64 waiting.
 - **Record.** `DREAM-MODEL.json` beside the entries holds the bookmark, the tidy cursor, the last

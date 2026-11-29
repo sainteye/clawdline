@@ -288,8 +288,8 @@ func (s *Store) Restore(key, name string) (Outcome, error) {
 	return Updated, nil
 }
 
-// MaintainDreams checks each Project independently. Busy is based on the
-// daemon's observed Project sessions. Recent memory activity also postpones
+// MaintainDreams checks each Project independently, skipping those busy
+// says to. Recent memory activity also postpones
 // a pass, and an unchanged near-full store waits for its next weekly review.
 func (s *Store) MaintainDreams(ctx context.Context, now time.Time, busy func(string) bool) error {
 	keys, err := s.projectKeys()
