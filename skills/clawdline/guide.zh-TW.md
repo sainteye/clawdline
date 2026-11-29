@@ -728,6 +728,13 @@ child 的 assistant 預設跟你一樣，`--assistant` 可以改；project 預�
 它是一個等到 child 建好才回答的請求，所以一次等完就好（§2「等一個跑很久的指令」）。secret 不會出現在 argv、`task.json` 或
 輸出裡，token 的讀法跟其他 thin command 一樣。
 
+由 Bot 自己的 agent 在執行中的那一輪裡執行時，`clawdline dispatch` 就是這個 Bot 的 `dispatch_work`：
+child 是 Bot 的工作，在 Bot 的 Project 裡，走同一套准入（這一輪的派工權限、只限確切檔案的 claims），
+顯示在 Bot 聊天室的工作列，結束時也像工具派出的工作一樣回到 Bot 的聊天室。標題、brief、claims 和
+persona 取自指令；assistant、model 和 timeout 由 Bot 的派工設定決定。印出的 task id 是 Bot 的那一筆；
+`--task-id` 是重送用的 key。這一輪結束後再執行會回 `bot_turn_ended`；沒有任何 Session 或執行中 Bot
+回合的 conversation，仍然回 `root_unresolved`。
+
 `--persona <id>` 讓 child 以內建角色（persona）開啟（`task.json` 的 `persona`）；這個版本沒有的 id 會在
 本機就被拒絕。任何 kind 都不會自動套用角色，`plan_review` 也一樣：要審查員就自己寫 `code-reviewer`。
 這個 build 有哪些 id 看 `GET /v1/personas`；角色是什麼，見 §10 的 Epic 段落（`clawdline guide epic`）。
@@ -842,6 +849,7 @@ task 最多兩次。
 | 429 | `squad_launch_capacity` | 還在等 Session 身分的角色啟動太多；稍後再試 |
 | 429 | `rate_limited` | 十分鐘內派工次數太多 |
 | 422 / 409 | `root_unresolved`、`conversation_ambiguous` | 你的 conversation id 對不到任何活著的 session，或對到不只一個。把它修好；不要改走 detached |
+| 409 / 403 / 422 | `bot_turn_ended`、`bot_dispatch_refused`、`bot_dispatch_unavailable` | 由 Bot 的 agent 執行時：那一輪已經結束；Bot 的 `dispatch_work` 准入拒絕了它（訊息會寫原因）；或那一輪沒有派工工具。什麼都沒開始 |
 | 403 | `session_actor_required` | 以角色開啟的 root 必須從自己的 Session、帶它的 squad capability 派工 |
 | 403 | `session_scope_mismatch` | 這裡也會檢查：根 Session 的 Project 與它的角色快照不符 |
 | 503 | `squad_policy_unavailable` | 讀不到角色指派設定；什麼都還沒開始 |
@@ -919,6 +927,10 @@ clawdline callback --title "CI is green on <sha>" --timeout 45m -- gh run watch 
 `<clawdline-notice>`，body 是
 `callback <id 前 8 碼> finished: success (exit 0 after 6m) — run clawdline task show <id>`；`task show`
 印出它怎麼結束——exit status 與輸出的最後幾行——並關掉通知，跟 child 完全一樣。
+
+由 Bot 自己的 agent 在執行中的那一輪裡執行時，callback 改成 Bot 的工作：不會打字進任何 terminal，
+callback 顯示在 Bot 聊天室的工作列；指令結束時結果放進 Bot 的聊天室，並喚醒 Bot 跑一次審查回合。這一輪
+結束後再執行會回 `bot_turn_ended`。
 
 保留登記回應中的 callback id。通知到達後，對該 id 執行一次 `task show`，依已結束的紀錄處理：成功才
 進行下一步整合或發佈；失敗先查 exit status 與輸出；逾時先確認停止前可能已執行的部分。結果不明的

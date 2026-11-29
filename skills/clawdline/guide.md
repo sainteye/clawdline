@@ -832,6 +832,14 @@ when the child exists, so wait for it once (§2, "Waiting on a long command"). T
 never in argv, in `task.json` or in what it prints, and the token is read as every thin command
 reads it.
 
+Run by a Bot's own agent during its turn, `clawdline dispatch` is that Bot's `dispatch_work`: the
+child is the Bot's work, in the Bot's Project, under the same admission (the turn's dispatch
+permission, exact-file claims), shown in the Bot's chat strip, and its end reaches the Bot's chat
+as the tool's would. Title, brief, claims and persona come from the command; the Bot's dispatch
+settings choose the assistant, model and timeout. The printed task id is the Bot's; `--task-id`
+is the retry key. Once the turn has ended the command answers `bot_turn_ended`; a conversation
+no Session or running Bot turn has is still `root_unresolved`.
+
 For a review that may need retrying, choose a lowercase UUID before the first call and pass it
 as `--task-id` on every attempt. The command keeps a private copy of the original dispatch
 intent beside `task.json`, so an identical retry can resend even after the daemon rewrites the
@@ -964,6 +972,7 @@ for it to finish or time out while it holds a slot and its writes: `clawdline ta
 | 429 | `squad_launch_capacity` | Too many persona launches are still waiting for their Session; try again later |
 | 429 | `rate_limited` | Too many dispatches in ten minutes |
 | 422 / 409 | `root_unresolved`, `conversation_ambiguous` | Your conversation id matches no live session, or more than one. Fix it; do not switch to detached |
+| 409 / 403 / 422 | `bot_turn_ended`, `bot_dispatch_refused`, `bot_dispatch_unavailable` | Run by a Bot's agent: its turn has ended; the Bot's `dispatch_work` admission refused it (the message names the reason); or that turn has no dispatch tool. Nothing was started |
 | 403 | `session_actor_required` | A root opened with a role must dispatch with its own Session's squad capability, from that Session |
 | 403 | `session_scope_mismatch` | Also here: the root Session's Project does not match its role snapshot |
 | 503 | `squad_policy_unavailable` | The role assignment settings could not be read; nothing was started |
@@ -1054,6 +1063,11 @@ types a `<clawdline-notice>` whose body reads
 `callback <first 8 of id> finished: success (exit 0 after 6m) — run clawdline task show <id>`; `task show`
 prints how it ended — its exit status and the last lines of its output — and closes the notice,
 exactly as for a child.
+
+Run by a Bot's own agent during its turn, the callback is the Bot's work instead: nothing is
+typed into a terminal, the callback shows in the Bot's chat strip, and when the command exits its
+result lands in the Bot's chat and wakes the Bot for one review turn. A turn that has ended
+answers `bot_turn_ended`.
 
 Keep the callback id from the registration response. On the notice, read that id with `task show`
 once and act on the settled record: success permits the next integration or release step; failure
