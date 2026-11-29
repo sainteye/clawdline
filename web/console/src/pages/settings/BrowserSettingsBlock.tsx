@@ -1,7 +1,7 @@
 import { BrowserPolicyRows } from "./BrowserPolicyRows.js"
 import type { SessionRow } from "@clawdline/contract"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { useEvery } from "../../reads/hooks.js"
+import { usePace } from "../../reads/hooks.js"
 import { sessionName } from "../../brand-mark.js"
 import { S } from "../../legacy/js/core/state.js"
 import * as L from "../../legacy/bridge.js"
@@ -137,8 +137,8 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
   // choosing one does not empty the other choices out of their lists.
   const [known, setKnown] = useState<{ sessions: string[]; sites: string[] }>({ sessions: [], sites: [] })
   const generation = useRef(0)
-  const statusPace = useRef(() => {})
-  const auditPace = useRef(() => {})
+  const statusPace = usePace(STATUS_MS, shown)
+  const auditPace = usePace(AUDIT_MS, shown && auditOpen)
 
   useEffect(() => {
     if (!shown) return
@@ -157,7 +157,6 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
     statusPace.current = () => { void readStatus() }
     return () => { live = false; controller.abort(); statusPace.current = () => {} }
   }, [shown, retry])
-  useEvery(STATUS_MS, () => statusPace.current(), shown)
 
   useEffect(() => { if (!shown) setAuditOpen(false) }, [shown])
 
@@ -186,7 +185,6 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
     auditPace.current = () => { void read() }
     return () => { live = false; controller.abort(); auditPace.current = () => {} }
   }, [shown, auditOpen, retry, conversation, site, range])
-  useEvery(AUDIT_MS, () => auditPace.current(), shown && auditOpen)
 
   const save = async (key: SettingKey) => {
     if (!settings || busy) return
