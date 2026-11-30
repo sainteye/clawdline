@@ -96,7 +96,7 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		botFactReadIndexes[8],
 		`CREATE TABLE IF NOT EXISTS project_assistant_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, machine TEXT NOT NULL, bot TEXT NOT NULL, event_id TEXT NOT NULL, data BLOB NOT NULL, UNIQUE(machine,event_id))`,
 		`CREATE INDEX IF NOT EXISTS project_assistant_event_bot ON project_assistant_events(machine,bot,seq)`,
-		`CREATE INDEX IF NOT EXISTS project_assistant_event_bot_traces ON project_assistant_events(machine,bot,seq) WHERE json_extract(CAST(data AS TEXT),'$.kind')='trace_updated'`,
+		eventBotTracesIndex,
 		`CREATE INDEX IF NOT EXISTS project_assistant_event_machine ON project_assistant_events(machine,seq)`,
 		`CREATE TABLE IF NOT EXISTS project_assistant_roster_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, machine TEXT NOT NULL, bot TEXT NOT NULL, project TEXT NOT NULL, conversation TEXT NOT NULL, generation INTEGER NOT NULL, binding TEXT NOT NULL, removed INTEGER NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS project_assistant_roster_machine ON project_assistant_roster_changes(machine,seq)`,

@@ -71,9 +71,21 @@ const projectAssistantWordParts = [
   table("src/project-assistants/tower-words.ts", "export { towerWordsEn as sourceEn, towerWordsZhHant as sourceZh }", "en", ["towerWordsEn", "towerWordsZhHant"]),
   table("src/project-assistants/chat-words.ts", "export { chatWordsEn as sourceEn, chatWordsZhHant as sourceZh }", "en", ["chatWordsEn", "chatWordsZhHant"]),
 ]
+function mergeWordParts(parts, field) {
+  const merged = {}
+  for (const part of parts) {
+    for (const [key, value] of Object.entries(part[field])) {
+      if (Object.hasOwn(merged, key)) {
+        throw new Error(`duplicate projectAssistants.${key} across split word tables`)
+      }
+      merged[key] = value
+    }
+  }
+  return merged
+}
 const projectAssistants = {
-  sourceEn: Object.assign({}, ...projectAssistantWordParts.map((part) => part.sourceEn)),
-  sourceZh: Object.assign({}, ...projectAssistantWordParts.map((part) => part.sourceZh)),
+  sourceEn: mergeWordParts(projectAssistantWordParts, "sourceEn"),
+  sourceZh: mergeWordParts(projectAssistantWordParts, "sourceZh"),
 }
 
 // `english: false` where the table's "English" column is already translated

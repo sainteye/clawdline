@@ -23,7 +23,11 @@ type requestReadingKey struct{}
 // synchronous target lookups within the same request reuse it while it stays
 // within InventoryTTL.
 func WithRequestReading(ctx context.Context, inv session.Inventory) context.Context {
-	return context.WithValue(ctx, requestReadingKey{}, &requestReading{inv: inv, at: time.Now()})
+	at := inv.ObservedAt
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return context.WithValue(ctx, requestReadingKey{}, &requestReading{inv: inv, at: at})
 }
 
 // WithoutRequestReading clears any request-scoped reading so a caller that

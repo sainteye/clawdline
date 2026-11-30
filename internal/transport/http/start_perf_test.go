@@ -89,6 +89,60 @@ func TestServerSignInCheckCachesOnlyProvenSignedIn(t *testing.T) {
 	if got := calls(); got != 5 {
 		t.Fatalf("calls after binary replacement = %d, want 5", got)
 	}
+
+	// Codex credential file change & CODEX_HOME switch invalidate cache;
+	// exit-0 with empty/unknown output must never be cached.
+	codexHome := filepath.Join(dir, "codex-a")
+	if err := os.MkdirAll(codexHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	authFile := filepath.Join(codexHome, "auth.json")
+	if err := os.WriteFile(authFile, []byte(`{"token":"a"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", codexHome)
+
+	writeCLI("codex", `exit 0`)
+	if s.assistantNeedsSignIn(context.Background(), projects.AssistantCodex) {
+		t.Fatal("unknown exit-0 codex should remain launchable")
+	}
+	if s.assistantNeedsSignIn(context.Background(), projects.AssistantCodex) {
+		t.Fatal("unknown exit-0 codex should remain launchable")
+	}
+	if got := calls(); got != 7 {
+		t.Fatalf("empty exit-0 codex was cached: calls = %d, want 7", got)
+	}
+
+	writeCLI("codex", `echo 'Logged in using ChatGPT' >&2; exit 0`)
+	if s.assistantNeedsSignIn(context.Background(), projects.AssistantCodex) {
+		t.Fatal("signed-in codex should be launchable")
+	}
+	if s.assistantNeedsSignIn(context.Background(), projects.AssistantCodex) {
+		t.Fatal("cached signed-in codex should be launchable")
+	}
+	if got := calls(); got != 8 {
+		t.Fatalf("codex signed-in cache miss: calls = %d, want 8", got)
+	}
+
+	// Removing auth.json (logout) invalidates the cache even with identical binary.
+	if err := os.Remove(authFile); err != nil {
+		t.Fatal(err)
+	}
+	if s.assistantNeedsSignIn(context.Background(), projects.AssistantCodex) {
+		t.Fatal("re-probed codex should match script")
+	}
+	if got := calls(); got != 9 {
+		t.Fatalf("auth.json removal did not invalidate codex cache: calls = %d, want 9", got)
+	}
+
+	// Switching CODEX_HOME invalidates the cache.
+	t.Setenv("CODEX_HOME", filepath.Join(dir, "codex-b"))
+	if s.assistantNeedsSignIn(context.Background(), projects.AssistantCodex) {
+		t.Fatal("re-probed codex in new CODEX_HOME should match script")
+	}
+	if got := calls(); got != 10 {
+		t.Fatalf("CODEX_HOME change did not invalidate codex cache: calls = %d, want 10", got)
+	}
 }
 
 func TestOwnedStartWakesSessionListImmediately(t *testing.T) {

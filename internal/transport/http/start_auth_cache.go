@@ -20,10 +20,35 @@ import (
 // never cached so signing in lets the next start proceed immediately.
 const MaxSignInCheckAgeSeconds = 300
 
+type fileStatStamp struct {
+	exists bool
+	size   int64
+	mod    int64
+}
+
+func statStamp(path string) fileStatStamp {
+	if path == "" {
+		return fileStatStamp{}
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return fileStatStamp{}
+	}
+	return fileStatStamp{exists: true, size: st.Size(), mod: st.ModTime().UnixNano()}
+}
+
+// signInBinaryStamp identifies both the assistant binary and the active
+// profile/credential files visible on disk. Note: macOS Keychain-backed OAuth
+// tokens have no stat-able file, so Keychain logout still relies on the TTL
+// or the CLI's own prompt if started before expiry.
 type signInBinaryStamp struct {
-	path string
-	size int64
-	mod  int64
+	path      string
+	size      int64
+	mod       int64
+	home      string
+	configDir string
+	credA     fileStatStamp
+	credB     fileStatStamp
 }
 
 type signInCacheEntry struct {
@@ -90,11 +115,36 @@ func resolveAssistantBinary(assistant string) (string, signInBinaryStamp) {
 	if path == "" {
 		return "", signInBinaryStamp{}
 	}
-	st, err := os.Stat(path)
-	if err != nil {
-		return path, signInBinaryStamp{path: path}
+	home, _ := os.UserHomeDir()
+	stamp := signInBinaryStamp{path: path, home: home}
+	if st, err := os.Stat(path); err == nil {
+		stamp.size = st.Size()
+		stamp.mod = st.ModTime().UnixNano()
 	}
-	return path, signInBinaryStamp{path: path, size: st.Size(), mod: st.ModTime().UnixNano()}
+	if assistant == projects.AssistantCodex {
+		codexHome := os.Getenv("CODEX_HOME")
+		if codexHome == "" && home != "" {
+			codexHome = filepath.Join(home, ".codex")
+		}
+		stamp.configDir = codexHome
+		if codexHome != "" {
+			stamp.credA = statStamp(filepath.Join(codexHome, "auth.json"))
+			stamp.credB = statStamp(filepath.Join(codexHome, "config.toml"))
+		}
+	} else {
+		claudeDir := os.Getenv("CLAUDE_CONFIG_DIR")
+		if claudeDir == "" && home != "" {
+			claudeDir = filepath.Join(home, ".claude")
+		}
+		stamp.configDir = claudeDir
+		if claudeDir != "" {
+			stamp.credA = statStamp(filepath.Join(claudeDir, ".credentials.json"))
+		}
+		if home != "" {
+			stamp.credB = statStamp(filepath.Join(home, ".claude.json"))
+		}
+	}
+	return path, stamp
 }
 
 func assistantHasDirectCredentials(assistant string) bool {
@@ -125,10 +175,10 @@ func probeAssistantSignIn(parent context.Context, assistant, path string) (needs
 		return false, false
 	}
 	if assistant == projects.AssistantCodex {
-		if err == nil {
-			return false, true
-		}
 		combined := strings.TrimSpace(stdout.String() + stderr.String())
+		if err == nil {
+			return false, strings.Contains(strings.ToLower(combined), "logged in")
+		}
 		return combined == "Not logged in", false
 	}
 	raw := bytes.TrimSpace(stdout.Bytes())

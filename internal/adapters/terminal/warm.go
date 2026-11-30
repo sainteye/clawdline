@@ -179,16 +179,41 @@ func (w *WarmShells) takeValidated(ctx context.Context, bin TmuxChoice, cwd stri
 	return shell, true
 }
 
-func (w *WarmShells) putBack(cwd string, shell warmShell) {
+func (w *WarmShells) putBack(ctx context.Context, bin TmuxChoice, cwd string, shell warmShell) {
 	if w == nil || cwd == "" {
 		return
 	}
 	key := warmKey(cwd)
 	w.mu.Lock()
-	if _, exists := w.shells[key]; !exists {
+	_, exists := w.shells[key]
+	if !exists {
 		w.shells[key] = shell
 	}
 	w.mu.Unlock()
+	if exists {
+		killPane(ctx, bin, shell.pane)
+	}
+}
+
+// killMovedOrWarmPane closes pane only when tmux confirms it is either still
+// marked @clawdline_warm or sitting in sessionName — cleaning up after a
+// partial chained move/mark failure without touching unrelated panes.
+func killMovedOrWarmPane(ctx context.Context, bin TmuxChoice, pane, sessionName string) {
+	ctx = context.WithoutCancel(ctx)
+	out, err := runTmux(ctx, bin, "display-message", "-p", "-t", pane, "#{pane_id} #{?@clawdline_warm,1,0} #{session_name}")
+	if err != nil {
+		return
+	}
+	f := strings.SplitN(strings.TrimRight(out, "\n"), " ", 3)
+	if len(f) != 3 || f[0] != pane {
+		return
+	}
+	if f[1] != "1" && (sessionName == "" || f[2] != sessionName) {
+		return
+	}
+	if _, err := runTmux(ctx, bin, "kill-pane", "-t", pane); err != nil {
+		log.Printf("tmux: the partial warm shell %s could not be closed: %v", pane, err)
+	}
 }
 
 // take answers the warm pane for cwd, already moved to target (a session id
@@ -205,9 +230,9 @@ func (w *WarmShells) take(ctx context.Context, bin TmuxChoice, cwd, target strin
 	}
 	env, err := runTmux(ctx, bin,
 		"move-window", "-s", shell.pane, "-t", target+":", ";",
-		"set-option", "-p", "-u", "-t", shell.pane, "@clawdline_warm", ";",
 		"set-option", "-p", "-t", shell.pane, "@clawdline_managed", "1", ";",
-		"show-environment", "-t", shell.pane)
+		"show-environment", "-t", shell.pane, ";",
+		"set-option", "-p", "-u", "-t", shell.pane, "@clawdline_warm")
 	if err != nil {
 		log.Printf("tmux: a warm shell could not be moved to %s: %v", target, err)
 		killPane(ctx, bin, shell.pane)
@@ -227,26 +252,26 @@ func (w *WarmShells) takeForSession(ctx context.Context, bin TmuxChoice, cwd, na
 	if !ok {
 		return "", "", false, nil
 	}
-	out, said, err := runTmuxSaid(ctx, bin, "", "new-session", "-d", "-s", name, "-P", "-F", "#{pane_id}", "sleep", "30")
+	out, said, err := runTmuxSaid(ctx, bin, "", "new-session", "-d", "-s", name, "-c", cwd, "-P", "-F", "#{pane_id}", "sleep", "30")
 	if err != nil {
-		w.putBack(cwd, shell)
+		w.putBack(ctx, bin, cwd, shell)
 		return "", "", false, err
 	}
 	dummy, err := newPaneID(out, said)
 	if err != nil {
-		w.putBack(cwd, shell)
+		w.putBack(ctx, bin, cwd, shell)
 		return "", "", false, err
 	}
 	env, err := runTmux(ctx, bin,
 		"move-window", "-s", shell.pane, "-t", "="+name+":", ";",
 		"kill-pane", "-t", dummy, ";",
-		"set-option", "-p", "-u", "-t", shell.pane, "@clawdline_warm", ";",
 		"set-option", "-p", "-t", shell.pane, "@clawdline_managed", "1", ";",
-		"show-environment", "-t", shell.pane)
+		"show-environment", "-t", shell.pane, ";",
+		"set-option", "-p", "-u", "-t", shell.pane, "@clawdline_warm")
 	if err != nil {
 		log.Printf("tmux: a warm shell could not be moved to new session %s: %v", name, err)
 		_, _ = runTmux(context.WithoutCancel(ctx), bin, "kill-pane", "-t", dummy)
-		killPane(ctx, bin, shell.pane)
+		killMovedOrWarmPane(ctx, bin, shell.pane, name)
 		return "", "", false, nil
 	}
 	return shell.pane, env, true, nil

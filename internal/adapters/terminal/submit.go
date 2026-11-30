@@ -568,7 +568,7 @@ func waitUntilClearedOrDue(ctx context.Context, in input, confirmed, text string
 		}
 		spent += step
 		now, ok := in.screen(ctx)
-		if !ok || !(stillHolds(confirmed, now) || heldInComposer(now, text)) {
+		if ok && !(stillHolds(confirmed, now) || heldInComposer(now, text)) {
 			return now, false
 		}
 	}
