@@ -38,6 +38,10 @@ type Options struct {
 	// PromptAccepted runs outside conversation locks immediately after a user prompt is accepted.
 	// It shares the host lifetime and job; callers must not create a work queue.
 	PromptAccepted func(context.Context, session.Session)
+	// OnQuota runs outside conversation locks after an explicit /usage or /quota
+	// metadata read settles, allowing the daemon's shared quota service to publish
+	// the same reading across the footer and every Gemini Session.
+	OnQuota func(*contract.SessionLimits, error)
 	// InactivityTimeout sets how long a session can remain in StateWorking without receiving
 	// any session/update or permission offer before the watchdog cancels the turn and settles to idle.
 	// Open tools and permission offers pause the watchdog.
@@ -1312,17 +1316,6 @@ func (h *Host) HistoryConnections() int {
 		return 0
 	}
 	return h.store.db.Stats().OpenConnections
-}
-
-// Facts are provider observations, not inferred prices or cumulative spend.
-type Facts struct {
-	Model    string
-	Models   []contract.SessionModel
-	Effort   string
-	Efforts  []string
-	Limits   *contract.SessionLimits
-	Context  *antigravityacp.ContextUsage
-	Protocol *contract.SessionProtocol
 }
 
 // noteOffer is called under h.mu; a nil or older offer is ignored.

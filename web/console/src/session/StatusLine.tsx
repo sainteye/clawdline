@@ -12,6 +12,7 @@ import { readGit } from "../legacy/git-bridge.js"
 import { currentModelRow } from "../model-catalog/match.js"
 import "./status-line-deploy.css"
 import { useEvery, useNow } from "../reads/hooks.js"
+import { onStatusRefresh } from "../status-refresh.js"
 
 /**
  * The status line under the open conversation — the original's `footer#status-line`.
@@ -71,14 +72,16 @@ export function StatusLine({
   const drawn = useRef(false)
   if (row) drawn.current = true
   const info = useSessionInfo(row)
-  // Grok is supplied by this pinned Session's machine. Never overlay an
-  // assistant-only reading from a previously selected machine or account.
-  const reading = row?.assistant === "grok" ? info?.limits : row ? (info ? overlayMachineLimits(info) : machineLimits(row.assistant)) : null
+  // Grok and Gemini are supplied by this pinned Session's machine. Never overlay
+  // an assistant-only reading from a previously selected machine or account.
+  const pinnedAccountQuota = row?.assistant === "grok" || row?.assistant === "antigravity"
+  const reading = pinnedAccountQuota ? info?.limits : row ? (info ? overlayMachineLimits(info) : machineLimits(row.assistant)) : null
+  const accountSource = row?.assistant === "grok" ? nextWord("infoGrokAccountQuota") : nextWord("quotaAccountScope")
   const limitCells = statusLimitRow(reading, { unknown: T.webInfoUnknown, limits: T.webInfoLimits,
     credits: { name: nextWord("quotaCredits"), inUse: nextWord("quotaCreditsInUse"),
       balance: (balance) => nextWord("quotaCreditBalance", { balance }),
       explain: nextWord("quotaCreditsExplain", { provider: assistantLabel(row?.assistant) }) },
-    ...(row?.assistant === "grok" ? { stale: nextWord("quotaStale"), source: nextWord("infoGrokAccountQuota") + (reading?.at ? " " + nextWord("quotaUpdated", { time: L.clock(reading.at) }) : "") } : {}),
+    ...(pinnedAccountQuota ? { stale: nextWord("quotaStale"), source: accountSource + (reading?.at ? " " + nextWord("quotaUpdated", { time: L.clock(reading.at) }) : "") } : {}),
   })
   const deploy = runningDeploy(info)
   const progress = useDeployProgress(deploy)
@@ -415,6 +418,16 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
         if (from === current.current) setAnswer({ id: from, info })
       }),
     [],
+  )
+
+  useEffect(
+    () =>
+      onStatusRefresh(() => {
+        if (!current.current) return
+        if (document.hidden) owed.current = "force"
+        else load(true)
+      }),
+    [load],
   )
 
   // effect-exception(needs-hook): The info read goes through the SessionFacts cache (peek, force) and owes a read while hidden, which useRead cannot express without changing request timing on every Session page.

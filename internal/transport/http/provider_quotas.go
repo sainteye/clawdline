@@ -26,30 +26,49 @@ func renewGrokSignIn(ctx context.Context) error {
 	return grok.Renew(ctx, installation.Path)
 }
 
+func nativeGeminiWindows(reading *contract.SessionLimits) []providerquota.Window {
+	windows := []providerquota.Window{}
+	if reading == nil {
+		return windows
+	}
+	for _, w := range reading.Windows {
+		window := providerquota.Window{Name: w.Name, UsedPercent: w.UsedPercent}
+		if w.ResetsAt != 0 {
+			reset := w.ResetsAt
+			window.ResetsAt = &reset
+		}
+		windows = append(windows, window)
+	}
+	return windows
+}
+
+func (s *Server) recordNativeGeminiQuota(reading *contract.SessionLimits, err error) {
+	problem := ""
+	if err != nil {
+		problem = "unavailable"
+	}
+	s.providerQuotaReader().RecordGemini(time.Now(), nativeGeminiWindows(reading), problem)
+}
+
 func (s *Server) providerQuotaReader() *providerquota.Service {
 	s.providerQuotaOnce.Do(func() {
 		if s.providerQuotaService == nil {
 			home, _ := os.UserHomeDir()
 			s.providerQuotaService = providerquota.New(home, quotaReader())
 			s.providerQuotaService.WithGrokRenewal(renewGrokSignIn)
-			if host := s.antigravitySessions.Load(); host != nil {
-				s.providerQuotaService.WithGemini(func(ctx context.Context) ([]providerquota.Window, string) {
+			s.providerQuotaService.WithGeminiSource(func() func(context.Context) ([]providerquota.Window, string) {
+				host := s.antigravitySessions.Load()
+				if host == nil {
+					return nil
+				}
+				return func(ctx context.Context) ([]providerquota.Window, string) {
 					reading, err := host.AccountQuota(ctx)
 					if err != nil {
 						return nil, "unavailable"
 					}
-					windows := []providerquota.Window{}
-					for _, w := range reading.Windows {
-						window := providerquota.Window{Name: w.Name, UsedPercent: w.UsedPercent}
-						if w.ResetsAt != 0 {
-							reset := w.ResetsAt
-							window.ResetsAt = &reset
-						}
-						windows = append(windows, window)
-					}
-					return windows, ""
-				})
-			}
+					return nativeGeminiWindows(reading), ""
+				}
+			})
 		}
 	})
 	return s.providerQuotaService
@@ -74,11 +93,21 @@ func (s *Server) providerQuotas(w http.ResponseWriter, r *http.Request) {
 // Both full and summary Session Info read the responding machine's account
 // cache. No browser-side provider cache can substitute another machine's row.
 func (s *Server) grokSessionLimits(now time.Time) *contract.SessionLimits {
-	return grokLimits(s.providerQuotaReader().Grok(now), now)
+	return providerQuotaLimits("Grok", s.providerQuotaReader().Grok(now), now)
+}
+
+// Gemini Session Info and summary share the same account quota service as the
+// global footer, avoiding per-conversation drift or duplicate provider reads.
+func (s *Server) geminiSessionLimits(now time.Time) *contract.SessionLimits {
+	return providerQuotaLimits("Gemini", s.providerQuotaReader().Gemini(now), now)
 }
 
 func grokLimits(row providerquota.Row, now time.Time) *contract.SessionLimits {
-	out := &contract.SessionLimits{Detail: "Grok", ReadAtMs: now.UnixMilli(), Windows: []contract.SessionLimitWindow{}, Stale: row.Stale || row.Problem != ""}
+	return providerQuotaLimits("Grok", row, now)
+}
+
+func providerQuotaLimits(detail string, row providerquota.Row, now time.Time) *contract.SessionLimits {
+	out := &contract.SessionLimits{Detail: detail, ReadAtMs: now.UnixMilli(), Windows: []contract.SessionLimitWindow{}, Stale: row.Stale || row.Problem != ""}
 	if row.ObservedAt != nil {
 		out.At = *row.ObservedAt
 		age := max(int64(0), now.Unix()-out.At)
@@ -93,6 +122,9 @@ func grokLimits(row providerquota.Row, now time.Time) *contract.SessionLimits {
 		v := contract.SessionLimitWindow{Name: w.Name, UsedPercent: w.UsedPercent, Hit: w.UsedPercent >= 100}
 		if w.ResetsAt != nil {
 			v.ResetsAt = *w.ResetsAt
+			if *w.ResetsAt <= now.Unix() {
+				out.Stale = true
+			}
 		}
 		out.Windows = append(out.Windows, v)
 	}

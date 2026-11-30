@@ -344,3 +344,65 @@ func TestGrokSessionReadSharesCacheWithoutRefreshingOtherProviders(t *testing.T)
 		t.Fatal("logout retained account", got)
 	}
 }
+
+func TestGeminiSessionReadSharesCacheDynamicSourceAndRecordUpdates(t *testing.T) {
+	home := t.TempDir()
+	var hostReady atomic.Bool
+	var hits atomic.Int64
+	started, gate := make(chan struct{}), make(chan struct{})
+	s := New(home, nil).WithGeminiSource(func() func(context.Context) ([]Window, string) {
+		if !hostReady.Load() {
+			return nil
+		}
+		return func(ctx context.Context) ([]Window, string) {
+			if hits.Add(1) == 1 {
+				close(started)
+				<-gate
+			}
+			return []Window{{Name: "5h", UsedPercent: 100}, {Name: "7d", UsedPercent: 61}}, ""
+		}
+	})
+	s.getenv = func(string) string { return "" }
+	s.client.Transport = transportFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("Gemini read refreshed Grok or legacy HTTP API")
+		return response(500, ""), nil
+	})
+	now := time.Now()
+	// Before the native host attaches, a read stays absent without poisoning the slot.
+	if before := s.Gemini(now); len(before.Windows) != 0 || before.Problem != "not_signed_in" || hits.Load() != 0 {
+		t.Fatalf("before host=%+v hits=%d", before, hits.Load())
+	}
+	hostReady.Store(true)
+	s.Gemini(now)
+	<-started
+	for i := 0; i < 10; i++ {
+		s.Gemini(now)
+	}
+	close(gate)
+	waitFinished(t, s)
+	got := s.Gemini(now)
+	all := s.Snapshot(now)
+	if hits.Load() != 1 || got.Source != "provider_cli" || len(got.Windows) != 2 || got.Windows[1].UsedPercent != 61 {
+		t.Fatalf("gemini=%+v hits=%d", got, hits.Load())
+	}
+	if all.Providers[0].ObservedAt == nil || got.ObservedAt == nil || *all.Providers[0].ObservedAt != *got.ObservedAt || all.Providers[0].Windows[1].UsedPercent != 61 {
+		t.Fatalf("footer and session diverged: footer=%+v session=%+v", all.Providers[0], got)
+	}
+	if len(all.Providers[1].Windows) != 0 {
+		t.Fatalf("Gemini read touched Grok: %+v", all.Providers[1])
+	}
+	// Explicit /usage or /quota publishes into the same shared slot immediately.
+	later := now.Add(time.Minute)
+	s.RecordGemini(later, []Window{{Name: "5h", UsedPercent: 80}, {Name: "7d", UsedPercent: 64}}, "")
+	afterSession := s.Gemini(later)
+	afterFooter := s.Snapshot(later).Providers[0]
+	if hits.Load() != 1 || afterSession.Windows[1].UsedPercent != 64 || afterFooter.Windows[1].UsedPercent != 64 || *afterSession.ObservedAt != later.Unix() || *afterFooter.ObservedAt != later.Unix() {
+		t.Fatalf("recorded update did not sync: session=%+v footer=%+v hits=%d", afterSession, afterFooter, hits.Load())
+	}
+	// Failed explicit read preserves the last known windows marked stale.
+	s.RecordGemini(later.Add(time.Second), nil, "unavailable")
+	failed := s.Gemini(later.Add(time.Second))
+	if !failed.Stale || failed.Problem != "unavailable" || len(failed.Windows) != 2 || failed.Windows[1].UsedPercent != 64 {
+		t.Fatalf("failed record lost last good windows: %+v", failed)
+	}
+}

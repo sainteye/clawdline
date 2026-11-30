@@ -103,6 +103,15 @@ type ManualCheck = {
   failuresBefore: number
 }
 
+function manualRefreshOutcome(check: ManualCheck, snapshot: ProviderQuotaSnapshot): { message: string; bad: boolean; notify: boolean } {
+  const result = quotaRefreshResult(check.before, snapshot)
+  if (!check.supported) return { message: nextWord("quotaRefreshOlder"), bad: false, notify: result === "updated" || result === "partial" }
+  if (result === "updated") return { message: nextWord("quotaRefreshUpdated"), bad: false, notify: true }
+  if (result === "partial") return { message: nextWord("quotaRefreshPartial"), bad: true, notify: true }
+  if (result === "failed") return { message: nextWord("quotaRefreshFailed"), bad: true, notify: false }
+  return { message: nextWord("quotaRefreshUnchanged"), bad: false, notify: false }
+}
+
 function QuotaReading({ scope, machineName, offline, mobile, apiLevel }: { scope: string; machineName?: string; offline: boolean; mobile: boolean; apiLevel?: number }) {
   const offlineRef = useRef(offline); offlineRef.current = offline
   const dialog = useRef<HTMLDialogElement>(null)
@@ -127,12 +136,9 @@ function QuotaReading({ scope, machineName, offline, mobile, apiLevel }: { scope
       if (offlineRef.current) throw new Error("offline")
       const snapshot = await client.providerQuotas(explicit && check.supported)
       if (check && !snapshot.updating) {
-        const result = quotaRefreshResult(check.before, snapshot)
-        if (!check.supported) finish(nextWord("quotaRefreshOlder"))
-        else if (result === "updated") finish(nextWord("quotaRefreshUpdated"))
-        else if (result === "partial") finish(nextWord("quotaRefreshPartial"), true)
-        else if (result === "failed") finish(nextWord("quotaRefreshFailed"), true)
-        else finish(nextWord("quotaRefreshUnchanged"))
+        const outcome = manualRefreshOutcome(check, snapshot)
+        if (outcome.notify) requestStatusRefresh()
+        finish(outcome.message, outcome.bad)
       } else if (check && manual.current === check && !check.before) {
         check.before = snapshot
       }

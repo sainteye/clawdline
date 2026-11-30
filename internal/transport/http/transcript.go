@@ -659,9 +659,6 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 	}
 	if item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol {
 		if h := s.ownedHost(item.Assistant); h != nil {
-			if item.Assistant == session.AssistantAntigravity && r.URL.Query().Get("parts") != "summary" {
-				_ = h.RefreshQuota(ctx, item)
-			}
 			if facts, err := h.Facts(item); err == nil {
 				info.Session.Model = facts.Model
 				info.Session.Effort = facts.Effort
@@ -731,6 +728,8 @@ func (s *Server) sessionInfoRoute(w http.ResponseWriter, r *http.Request, id str
 	}
 	if item.Assistant == session.AssistantGrok {
 		info.Limits = s.grokSessionLimits(time.Now())
+	} else if item.Assistant == session.AssistantAntigravity {
+		info.Limits = s.geminiSessionLimits(time.Now())
 	}
 	writeJSON(w, contract.SessionInfoReply{Info: info})
 }

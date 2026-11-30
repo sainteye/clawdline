@@ -73,6 +73,11 @@ all browsers on that daemon. Each fetch has a ten-second deadline, with no autom
 and respects a longer `Retry-After`. The one exception is Grok: when its server rejects a token
 before the stated expiry, the refresh runs one renewal and one retried fetch, so a complete Grok
 refresh can take longer than ten seconds. The native reader replaces the legacy credential/API path when configured.
+Gemini and Grok Session Info (full and summary) and Status Line read this same
+`providerquota.Service` account slot rather than maintaining per-conversation quota caches, so the
+footer and every Session on the machine report the same windows, timestamps and staleness without
+cross-machine browser overlays. Explicit `/usage` or `/quota` commands inside a Gemini Session
+publish their observation back into that shared Gemini slot.
 Both refresh buttons use `GET /v1/provider-quotas/refresh` (`provider-quotas-refresh` over Cloud,
 API level 115). It rereads local records immediately and lets each provider check run when its
 cooldown permits. Codex updates when its CLI writes

@@ -416,7 +416,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	summaryResponse := httptest.NewRecorder()
 	s.sessionInfoRoute(summaryResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info?parts=summary", nil), answer.ID)
 	var summary contract.SessionInfoReply
-	if summaryResponse.Code != 200 || json.Unmarshal(summaryResponse.Body.Bytes(), &summary) != nil || len(summary.Info.Models) != 2 || summary.Info.Limits == nil || len(summary.Info.Limits.Windows) != 0 {
+	if summaryResponse.Code != 200 || json.Unmarshal(summaryResponse.Body.Bytes(), &summary) != nil || len(summary.Info.Models) != 2 || summary.Info.Limits == nil {
 		t.Fatalf("summary=%s", summaryResponse.Body.String())
 	}
 	if p := summary.Info.Protocol; p == nil || p.Phase != "prompt_pending" || p.RequestID == "" || p.CompletedAt != 0 || p.StopReason != "" {
@@ -425,20 +425,14 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if summary.Info.Session.Model != "synthetic-pro" || summary.Info.Session.Effort != "medium" || !reflect.DeepEqual(summary.Info.Efforts, []string{"medium", "high"}) {
 		t.Fatalf("summary native config=%s", summaryResponse.Body.String())
 	}
-	if _, err := os.Stat(filepath.Join(dir, "usage")); !os.IsNotExist(err) {
-		t.Fatal("summary queried provider quota")
-	}
 	// The provider has emitted text, but its prompt response is still held.
-	// A full info read must preserve unknown quota without starting /usage.
+	// Reading full info reads the shared account quota without borrowing the busy conversation.
 	busyResponse := httptest.NewRecorder()
 	s.sessionInfoRoute(busyResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info", nil), answer.ID)
 	var busyInfo contract.SessionInfoReply
 	if busyResponse.Code != 200 || json.Unmarshal(busyResponse.Body.Bytes(), &busyInfo) != nil ||
-		busyInfo.Info.Limits == nil || len(busyInfo.Info.Limits.Windows) != 0 || busyInfo.Info.Limits.UnknownReason != contract.AssistantUnknownReasonNoReading {
+		busyInfo.Info.Limits == nil || busyInfo.Info.Protocol == nil || busyInfo.Info.Protocol.Phase != "prompt_pending" {
 		t.Fatalf("busy quota=%d %s", busyResponse.Code, busyResponse.Body.String())
-	}
-	if _, err := os.Stat(filepath.Join(dir, "usage")); !os.IsNotExist(err) {
-		t.Fatal("busy info queried provider quota")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "release-turn"), nil, 0600); err != nil {
 		t.Fatal(err)
@@ -447,7 +441,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Acceptance, transcript text, and the completed native response are
-	// distinct events. Read until the sender releases its in-flight operation;
+	// distinct events. Wait for the shared account quota reading to settle;
 	// the fixture's usage receipt below still requires exactly one /usage.
 	infoResponse := httptest.NewRecorder()
 	var info contract.SessionInfoReply
@@ -496,15 +490,30 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if strings.Contains(capacityResponse.Body.String(), "synthetic HTTP input") || strings.Contains(summaryResponse.Body.String(), "synthetic HTTP input") {
 		t.Fatal("raw protocol content leaked into a public summary")
 	}
-	readAt := info.Info.Limits.ReadAtMs
+	observedAt := info.Info.Limits.At
 	summaryResponse = httptest.NewRecorder()
 	s.sessionInfoRoute(summaryResponse, httptest.NewRequest(http.MethodGet, "/v1/sessions/fixture/info?parts=summary", nil), answer.ID)
-	if json.Unmarshal(summaryResponse.Body.Bytes(), &summary) != nil || summary.Info.Limits.ReadAtMs != readAt {
-		t.Fatal("summary fabricated quota freshness")
+	if json.Unmarshal(summaryResponse.Body.Bytes(), &summary) != nil || summary.Info.Limits.At != observedAt || len(summary.Info.Limits.Windows) != 2 || summary.Info.Limits.Windows[0].UsedPercent != 38 {
+		t.Fatalf("summary diverged from full info: %s", summaryResponse.Body.String())
+	}
+	footerResponse := httptest.NewRecorder()
+	s.providerQuotas(footerResponse, httptest.NewRequest(http.MethodGet, "/v1/provider-quotas", nil))
+	var footerSnap contract.ProviderQuotaSnapshot
+	if footerResponse.Code != 200 || json.Unmarshal(footerResponse.Body.Bytes(), &footerSnap) != nil {
+		t.Fatalf("footer quota=%d %s", footerResponse.Code, footerResponse.Body.String())
+	}
+	var geminiFooter *contract.ProviderQuotaRow
+	for i := range footerSnap.Providers {
+		if footerSnap.Providers[i].ID == "gemini" {
+			geminiFooter = &footerSnap.Providers[i]
+		}
+	}
+	if geminiFooter == nil || geminiFooter.ObservedAt == 0 || geminiFooter.ObservedAt != observedAt || len(geminiFooter.Windows) != 2 || geminiFooter.Windows[0].UsedPercent != 38 {
+		t.Fatalf("footer diverged from session info: %+v", geminiFooter)
 	}
 	usage, _ := os.ReadFile(filepath.Join(dir, "usage"))
 	if string(usage) != "usage\n" {
-		t.Fatalf("full info quota calls=%q", usage)
+		t.Fatalf("shared account quota ran /usage more than once: %q", usage)
 	}
 	page = s.transcriptPage(answer.ID, inv.Sessions[0], 20)
 	if len(page.Entries) != 2 || page.Entries[1].Text != "synthetic HTTP reply" {
@@ -653,6 +662,9 @@ func TestNativeGeminiAccountQuotaReachesFooterWithoutAUserConversation(t *testin
 		}
 	})
 	s := &Server{}
+	// Initialize the quota service before the native host attaches to guard
+	// against startup-order drift back to retired Gemini CLI credentials.
+	_ = s.providerQuotaReader().Inspect(time.Now())
 	s.antigravitySessions.Store(h)
 	read := func() contract.ProviderQuotaSnapshot {
 		rec := httptest.NewRecorder()

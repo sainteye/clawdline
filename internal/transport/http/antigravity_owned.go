@@ -348,7 +348,7 @@ func (s *Server) StartAntigravitySessions(ctx context.Context) (func(), error) {
 	if err := s.resolveOwnedAntigravityExecutable(ctx, &cfg.Executable, &cfg.Args); err != nil {
 		return nil, err
 	}
-	h, err := antigravitysession.New(ctx, antigravitysession.Options{Executable: cfg.Executable, AccountDir: cfg.AccountDir, Args: cfg.Args, StateDir: filepath.Join(s.cfg.Dir, "antigravity-sessions"), NewSessionMode: "yolo", RawTrace: cfg.RawTrace, TurnComplete: s.automaticOwnedTitle, PromptAccepted: s.automaticOwnedTitle})
+	h, err := antigravitysession.New(ctx, antigravitysession.Options{Executable: cfg.Executable, AccountDir: cfg.AccountDir, Args: cfg.Args, StateDir: filepath.Join(s.cfg.Dir, "antigravity-sessions"), NewSessionMode: "yolo", RawTrace: cfg.RawTrace, TurnComplete: s.automaticOwnedTitle, PromptAccepted: s.automaticOwnedTitle, OnQuota: s.recordNativeGeminiQuota})
 	if err != nil {
 		return nil, err
 	}
@@ -415,6 +415,7 @@ func (s *Server) startDefaultAntigravitySessionsLocked(probeCtx context.Context)
 		NewSessionMode: "yolo",
 		TurnComplete:   s.automaticOwnedTitle,
 		PromptAccepted: s.automaticOwnedTitle,
+		OnQuota:        s.recordNativeGeminiQuota,
 	})
 	if err != nil {
 		return err

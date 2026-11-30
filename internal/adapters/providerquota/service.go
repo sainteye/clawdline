@@ -57,15 +57,15 @@ type slot struct {
 // own refresh before the account is called reauth_required; Clawdline never exchanges
 // or writes the refresh token itself.
 type Service struct {
-	home     string
-	local    *limits.Reader
-	client   *http.Client
-	mu       sync.Mutex
-	slots    [CacheLimit]slot
-	readFile func(string) ([]byte, error)
-	getenv   func(string) string
-	gemini   func(context.Context) ([]Window, string)
-	renew    func(context.Context) error
+	home         string
+	local        *limits.Reader
+	client       *http.Client
+	mu           sync.Mutex
+	slots        [CacheLimit]slot
+	readFile     func(string) ([]byte, error)
+	getenv       func(string) string
+	geminiSource func() func(context.Context) ([]Window, string)
+	renew        func(context.Context) error
 }
 
 func New(home string, local *limits.Reader) *Service {
@@ -77,8 +77,26 @@ func New(home string, local *limits.Reader) *Service {
 // WithGemini selects the daemon's authenticated native quota reader before the
 // service is published. It replaces the retired personal Gemini CLI API path.
 func (s *Service) WithGemini(read func(context.Context) ([]Window, string)) *Service {
-	s.gemini = read
+	if read == nil {
+		s.geminiSource = nil
+		return s
+	}
+	return s.WithGeminiSource(func() func(context.Context) ([]Window, string) { return read })
+}
+
+// WithGeminiSource resolves the daemon's authenticated native quota reader on
+// each check, so a host attached after service creation replaces legacy reads
+// cleanly without a startup race.
+func (s *Service) WithGeminiSource(resolve func() func(context.Context) ([]Window, string)) *Service {
+	s.geminiSource = resolve
 	return s
+}
+
+func (s *Service) geminiReader() func(context.Context) ([]Window, string) {
+	if s.geminiSource == nil {
+		return nil
+	}
+	return s.geminiSource()
 }
 
 // ErrRenewalUnavailable means the CLI could not be asked to renew this time.
@@ -154,6 +172,49 @@ func (s *Service) snapshot(now time.Time, mayCheck, manual bool) Snapshot {
 	return out
 }
 
+// Gemini shares the global bar's account cache, cooldown and identity invalidation.
+// A Session read must not refresh another provider or launch a user conversation.
+func (s *Service) Gemini(now time.Time) Row {
+	row, _ := s.provider(now, 0, "gemini", "Gemini", true)
+	return row
+}
+
+// RecordGemini publishes an explicit native Gemini reading (such as /usage or
+// /quota) into the shared account slot so the footer and every Gemini Session
+// read the same observation.
+func (s *Service) RecordGemini(now time.Time, windows []Window, problem string) {
+	if s.geminiReader() == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := &s.slots[0]
+	if v.row.ID == "" || v.identity != "native" {
+		v.generation++
+		v.row = baseRow("gemini", "Gemini", "provider_cli")
+		v.identity = "native"
+	} else if v.busy {
+		// Prevent an older in-flight background fetch from overwriting this newer reading.
+		v.generation++
+	}
+	v.next = now.Add(RefreshSecondsLimit * time.Second)
+	if problem != "" {
+		v.row.Problem = problem
+		v.row.Stale = len(v.row.Windows) > 0
+		return
+	}
+	if len(windows) == 0 {
+		v.row.Problem = "no_reading"
+		v.row.Stale = len(v.row.Windows) > 0
+		return
+	}
+	v.row.Windows = append([]Window{}, windows...)
+	at := now.Unix()
+	v.row.ObservedAt = &at
+	v.row.Problem = ""
+	v.row.Stale = false
+}
+
 // Grok shares the global bar's account cache, cooldown and identity invalidation.
 // A Session read must not refresh another provider or launch an agent.
 func (s *Service) Grok(now time.Time) Row {
@@ -164,8 +225,12 @@ func (s *Service) Grok(now time.Time) Row {
 func (s *Service) provider(now time.Time, i int, id, label string, refresh bool) (Row, bool) {
 	var cred credential
 	var problem string
+	var nativeGemini func(context.Context) ([]Window, string)
 	source := "provider_api"
-	if id == "gemini" && s.gemini != nil {
+	if id == "gemini" {
+		nativeGemini = s.geminiReader()
+	}
+	if id == "gemini" && nativeGemini != nil {
 		cred.identity = "native"
 		source = "provider_cli"
 	} else if refresh {
@@ -190,7 +255,7 @@ func (s *Service) provider(now time.Time, i int, id, label string, refresh bool)
 		v.busy = true
 		v.next = now.Add(RefreshSecondsLimit * time.Second)
 		generation := v.generation
-		go s.refresh(i, id, cred, generation, renewFirst)
+		go s.refresh(i, id, cred, generation, renewFirst, nativeGemini)
 	}
 	row := v.row
 	row.Windows = append([]Window{}, row.Windows...)
@@ -218,7 +283,7 @@ func (s *Service) renewed(id string) (credential, string) {
 	return c, problem
 }
 
-func (s *Service) refresh(index int, id string, c credential, generation uint64, renewFirst bool) {
+func (s *Service) refresh(index int, id string, c credential, generation uint64, renewFirst bool, nativeGemini func(context.Context) ([]Window, string)) {
 	original := c.identity
 	var windows []Window
 	var problem string
@@ -230,13 +295,13 @@ func (s *Service) refresh(index int, id string, c credential, generation uint64,
 	}
 	if problem == "" {
 		ctx, cancel := context.WithTimeout(context.Background(), RequestSecondsLimit*time.Second)
-		windows, problem, retry = s.fetch(ctx, id, c)
+		windows, problem, retry = s.fetch(ctx, id, c, nativeGemini)
 		cancel()
 		// A token the server rejected before its stated expiry gets one renewal and one retry.
 		if problem == "reauth_required" && !renewedOnce && c.renewable && s.canRenew(id) {
 			if c, problem = s.renewed(id); problem == "" {
 				ctx, cancel := context.WithTimeout(context.Background(), RequestSecondsLimit*time.Second)
-				windows, problem, retry = s.fetch(ctx, id, c)
+				windows, problem, retry = s.fetch(ctx, id, c, nativeGemini)
 				cancel()
 			}
 		}
@@ -434,10 +499,10 @@ func (s *Service) request(ctx context.Context, method, url string, c credential,
 	}
 	return b, "", time.Time{}
 }
-func (s *Service) fetch(ctx context.Context, id string, c credential) ([]Window, string, time.Time) {
+func (s *Service) fetch(ctx context.Context, id string, c credential, nativeGemini func(context.Context) ([]Window, string)) ([]Window, string, time.Time) {
 	if id == "gemini" {
-		if s.gemini != nil {
-			windows, problem := s.gemini(ctx)
+		if nativeGemini != nil {
+			windows, problem := nativeGemini(ctx)
 			return windows, problem, time.Time{}
 		}
 		b, p, r := s.request(ctx, "POST", "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist", c, `{"metadata":{"ideType":"GEMINI_CLI","pluginType":"GEMINI"}}`)

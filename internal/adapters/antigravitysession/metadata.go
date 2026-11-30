@@ -11,10 +11,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/antigravityacp"
 	"github.com/sainteye/clawdline/internal/adapters/antigravityprocess"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
+
+// Facts are provider observations, not inferred prices or cumulative spend.
+type Facts struct {
+	Model    string
+	Models   []contract.SessionModel
+	Effort   string
+	Efforts  []string
+	Limits   *contract.SessionLimits
+	Context  *antigravityacp.ContextUsage
+	Protocol *contract.SessionProtocol
+}
 
 // beginMetadata shares the sender's single in-flight operation, without
 // manufacturing a working model turn. Shutdown owns cancellation and joins jobs.
@@ -310,11 +322,16 @@ func (h *Host) RefreshQuota(ctx context.Context, s session.Session) error {
 		if err != nil {
 			reading = unknownQuota(contract.AssistantUnknownReasonUnreadable)
 		}
+		published := false
 		c.mu.Lock()
 		if !c.hidden && !c.stopping && opCtx.Err() == nil {
 			c.quota = reading
+			published = true
 		}
 		c.mu.Unlock()
+		if published && h.opts.OnQuota != nil {
+			h.opts.OnQuota(reading, err)
+		}
 		return err
 	}
 	if _, err = h.Resume(ctx, s.CWD, s.ConversationID); err != nil {
@@ -330,11 +347,16 @@ func (h *Host) RefreshQuota(ctx context.Context, s session.Session) error {
 	if err == nil {
 		reading = parseQuota(text, time.Now())
 	}
+	published := false
 	c.mu.Lock()
 	if !c.hidden && !c.stopping && opCtx.Err() == nil {
 		c.quota = reading
+		published = true
 	}
 	c.mu.Unlock()
+	if published && h.opts.OnQuota != nil {
+		h.opts.OnQuota(reading, err)
+	}
 	return err
 }
 

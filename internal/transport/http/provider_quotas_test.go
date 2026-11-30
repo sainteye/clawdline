@@ -174,4 +174,93 @@ func TestGrokLimitsKeepMeasuredZeroStalenessAndUnknownDistinct(t *testing.T) {
 	if got = grokLimits(row, now); len(got.Windows) != 0 || got.UnknownReason != "no_reading" {
 		t.Fatal(got)
 	}
+	passedReset := now.Unix() - 10
+	row = providerquota.Row{ID: "gemini", ObservedAt: &at, Windows: []providerquota.Window{{Name: "7d", UsedPercent: 61, ResetsAt: &passedReset}}}
+	if got = providerQuotaLimits("Gemini", row, now); !got.Stale || len(got.Windows) != 1 || got.Windows[0].UsedPercent != 61 {
+		t.Fatalf("passed reset must mark limits stale: %+v", got)
+	}
+}
+
+func TestGeminiSessionInfoAndFooterShareOneSourceOfTruth(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	p := &pane{s: session.Session{ID: "%21", Assistant: session.AssistantAntigravity, Backend: session.BackendTmux, State: session.StateIdle}}
+	s := paneServer(t, p)
+	var reads int
+	var mu sync.Mutex
+	reset := time.Now().Add(2 * time.Hour).Unix()
+	s.providerQuotaService = providerquota.New(home, nil).WithGemini(func(context.Context) ([]providerquota.Window, string) {
+		mu.Lock()
+		reads++
+		mu.Unlock()
+		return []providerquota.Window{
+			{Name: "5h", UsedPercent: 100, ResetsAt: &reset},
+			{Name: "7d", UsedPercent: 61, ResetsAt: &reset},
+		}, ""
+	})
+	readFooter := func() contract.ProviderQuotaRow {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.providerQuotas(rec, httptest.NewRequest("GET", "/v1/provider-quotas", nil))
+		var snap contract.ProviderQuotaSnapshot
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil {
+			t.Fatalf("footer: %d %s", rec.Code, rec.Body.String())
+		}
+		for _, r := range snap.Providers {
+			if r.ID == "gemini" {
+				return r
+			}
+		}
+		t.Fatalf("gemini row missing: %+v", snap)
+		return contract.ProviderQuotaRow{}
+	}
+	readInfo := func(parts string) *contract.SessionLimits {
+		t.Helper()
+		path := "/v1/sessions/fixture/info"
+		if parts != "" {
+			path += "?parts=" + parts
+		}
+		rec := httptest.NewRecorder()
+		s.sessionInfoRoute(rec, httptest.NewRequest("GET", path, nil), "%21")
+		var got contract.SessionInfoReply
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+			t.Fatalf("info %s: %d %s", parts, rec.Code, rec.Body.String())
+		}
+		return got.Info.Limits
+	}
+	footer := readFooter()
+	deadline := time.Now().Add(2 * time.Second)
+	for len(footer.Windows) == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+		footer = readFooter()
+	}
+	if len(footer.Windows) != 2 || footer.Windows[1].UsedPercent != 61 || footer.ObservedAt == 0 {
+		t.Fatalf("footer=%+v", footer)
+	}
+	for _, parts := range []string{"summary", "all"} {
+		q := readInfo(parts)
+		if q == nil || len(q.Windows) != 2 || q.Windows[0].Name != "5h" || q.Windows[0].UsedPercent != 100 || !q.Windows[0].Hit || q.Windows[1].Name != "7d" || q.Windows[1].UsedPercent != 61 || q.At != footer.ObservedAt || q.Stale {
+			t.Fatalf("%s diverged from footer=%+v got=%+v", parts, footer, q)
+		}
+	}
+	// An explicit /usage observation updates the shared slot for both footer and Session Info.
+	s.recordNativeGeminiQuota(&contract.SessionLimits{Windows: []contract.SessionLimitWindow{
+		{Name: "5h", UsedPercent: 100, Hit: true, ResetsAt: reset},
+		{Name: "7d", UsedPercent: 64, ResetsAt: reset},
+	}}, nil)
+	footer = readFooter()
+	if len(footer.Windows) != 2 || footer.Windows[1].UsedPercent != 64 {
+		t.Fatalf("footer missed recorded update: %+v", footer)
+	}
+	for _, parts := range []string{"summary", "all"} {
+		q := readInfo(parts)
+		if q == nil || len(q.Windows) != 2 || q.Windows[1].UsedPercent != 64 || q.At != footer.ObservedAt {
+			t.Fatalf("%s missed recorded update: footer=%+v got=%+v", parts, footer, q)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if reads != 1 {
+		t.Fatalf("duplicate native Gemini quota reads: %d", reads)
+	}
 }
