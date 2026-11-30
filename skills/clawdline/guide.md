@@ -1535,6 +1535,14 @@ Bot. API 133 uses GET and POST on `/v1/orchestrator/bot-messages`. GET takes
 `from_session` and optional `query` and `cursor`. POST takes
 `{from_session, to_bot, text}` and an `Idempotency-Key`.
 
+**Manage a Bot from its source computer.** Use `clawdline bot list` to find
+existing Bots, or `clawdline bot create --personal --name "Verification Bot" --agent codex`
+to create a Bot in its own workspace. Use `--project <id>` for a registered
+Project ID from `clawdline project list --json`. Use the exact Bot ID with
+`show`, `rename`, `hide`, `unhide` or `delete --confirm`. Rename needs the
+current `version` from `show`. API 134 uses the local orchestrator token.
+See `clawdline bot --help` and `docs/bots.md`.
+
 **A message is not a handoff.** When the person asks you to hand your work over, run
 `clawdline handoff --summary <file>` (`clawdline guide landing`): it opens a new Session to receive it.
 Do not pick an existing Session from the address book and `send` it your state; that Session keeps its

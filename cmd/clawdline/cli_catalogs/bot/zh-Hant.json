@@ -1,0 +1,16 @@
+{
+  "main_help": "  bot <list|show|create|rename|hide|unhide|delete>   管理這台機器的 Bot",
+  "usage": "用法：clawdline bot <list|show|create|rename|hide|unhide|delete> [選項]",
+  "list": "  list [--query <名稱>] [--limit <筆數>] [--cursor <next_cursor>]",
+  "show": "  show <Bot ID>",
+  "create": "  create (--personal | --project <ID>) --name <名稱> --agent <claude|codex|gemini|grok> [--instructions-file <路徑|->]",
+  "rename": "  rename --name <名稱> --version <目前版本> <Bot ID>",
+  "visibility": "  hide | unhide <Bot ID>",
+  "delete": "  delete --confirm <Bot ID>   永久刪除這個 Bot 和它的對話",
+  "options": "將旗標放在 Bot ID 前面。每個操作都接受 --port。建立、改名、隱藏和取消隱藏時可用 --key 原樣重送。輸出為 JSON。",
+  "projects": "用 clawdline project list --json 查詢已登錄的 Project ID。",
+  "unreadable": "服務程式沒有傳回相符的 Bot 管理結果。",
+  "instructions": "指示須為 UTF-8，且最多 %d 位元組。",
+  "check_delete": "刪除結果不明。請用 clawdline bot show 查詢同一個 Bot ID。",
+  "retry": "結果不明。請在同一個 Bot 來源以印出的 --key 和原選項重送。"
+}

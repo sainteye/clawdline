@@ -9580,6 +9580,15 @@ const (
 // SessionAgentUnknownReasonValues is every value the contract allows, in contract order.
 var SessionAgentUnknownReasonValues = []SessionAgentUnknownReason{SessionAgentUnknownReasonNoRecord, SessionAgentUnknownReasonUnreadable, SessionAgentUnknownReasonUnrecognized}
 
+type SessionBotCreate struct {
+	Agent        ProjectAssistantAgent `json:"agent"`
+	Instructions string                `json:"instructions"`
+	Name         string                `json:"name"`
+
+	// A registered Project ID, or empty for a new personal workspace.
+	ProjectID string `json:"project_id"`
+}
+
 // The Bot that dispatched this Session, from the broker's matching task record.
 type SessionBotDispatch struct {
 	Appearance *ProjectAssistantAppearance `json:"appearance,omitempty"`
@@ -9605,6 +9614,36 @@ type SessionBotDispatchProject struct {
 
 	// The Project's display name.
 	Name string `json:"name"`
+}
+
+type SessionBotPage struct {
+	Items      []SessionBotProfile `json:"items"`
+	MachineID  string              `json:"machine_id"`
+	NextCursor string              `json:"next_cursor"`
+}
+
+type SessionBotProfile struct {
+	Agent   ProjectAssistantAgent        `json:"agent"`
+	Hidden  bool                         `json:"hidden"`
+	Key     ProjectAssistantBotKey       `json:"key"`
+	Lead    bool                         `json:"lead"`
+	Name    string                       `json:"name"`
+	Project ProjectAssistantProjectScope `json:"project"`
+	Version int64                        `json:"version"`
+}
+
+type SessionBotRename struct {
+	ExpectedVersion int64  `json:"expected_version"`
+	Name            string `json:"name"`
+}
+
+type SessionBotResult struct {
+	Bot       SessionBotProfile `json:"bot"`
+	ReceiptID string            `json:"receipt_id,omitempty"`
+}
+
+type SessionBotVisibility struct {
+	Hidden bool `json:"hidden"`
 }
 
 // Who this session is parked on, and who is parked on it. Absent when neither.

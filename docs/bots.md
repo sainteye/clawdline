@@ -55,6 +55,47 @@ restore|export --database FILE …` is an offline recovery command: it exports o
 Bot's archive or restores one into an explicitly named new database file, never
 the daemon's own.
 
+## Manage Bots from a Session
+
+`clawdline bot` manages the running local daemon's Bot source. Run it on the
+computer that owns the Bot, including when the Bot is visible through
+app.clawdline.com. The daemon needs API level 134 or later. The commands print
+JSON on stdout. List and show return Bot IDs, names, Projects, Agents,
+visibility and versions, including hidden Bots. List supports a name filter
+and an opaque page cursor.
+
+```sh
+clawdline bot list --query "Verification"
+clawdline bot create --personal --name "Verification Bot" --agent codex
+clawdline project list --json
+clawdline bot create --project <project-id> --name "Project Helper" --agent codex
+clawdline bot show <bot-id>
+clawdline bot rename --name "New Name" --version <version-from-show> <bot-id>
+clawdline bot hide <bot-id>
+clawdline bot unhide <bot-id>
+clawdline bot delete --confirm <bot-id>
+```
+
+Create sets the permission policy to Ask. It saves the Bot, with optional
+instructions from `--instructions-file <path|->`, without starting a model
+turn. A Project Bot uses a registered Project ID. Each personal Bot gets a
+new personal workspace. Rename changes the name only, and the version check
+protects changes made elsewhere. Deleting permanently removes the Bot and
+its conversation, memory and settings. Its Project files stay.
+
+For create, rename, hide and unhide, repeat an uncertain write on the same
+source with the original options and the `--key` printed on stderr. The
+create key determines the Bot ID, so an exact retry while the Bot exists
+finds the original Bot. For an uncertain deletion, check the original Bot ID
+with `clawdline bot show`. Use `clawdline bot --help` for the options.
+
+The CLI uses the machine's orchestrator token on
+`/v1/orchestrator/bots`. Its GET lists by `query`, `cursor` and
+`page_size`, or shows one exact `bot_id`. POST creates. PATCH renames,
+PUT sets visibility and DELETE removes the `bot_id` named in the query.
+Writes carry an `Idempotency-Key`. The console keeps its device grants and
+uses the same Bot service and store.
+
 ## Bots settings: dispatch rules and memory for every Bot
 
 The gear above the Bots list opens **Bots settings** as a modal (full screen at phone width) with a

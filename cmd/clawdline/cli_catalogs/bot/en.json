@@ -1,0 +1,16 @@
+{
+  "main_help": "  bot <list|show|create|rename|hide|unhide|delete>   manage Bots on this machine",
+  "usage": "Usage: clawdline bot <list|show|create|rename|hide|unhide|delete> [options]",
+  "list": "  list [--query <name>] [--limit <rows>] [--cursor <next_cursor>]",
+  "show": "  show <bot-id>",
+  "create": "  create (--personal | --project <id>) --name <name> --agent <claude|codex|gemini|grok> [--instructions-file <path|->]",
+  "rename": "  rename --name <name> --version <current-version> <bot-id>",
+  "visibility": "  hide | unhide <bot-id>",
+  "delete": "  delete --confirm <bot-id>   permanently deletes this Bot and its conversation",
+  "options": "Place flags before the Bot ID. Every action accepts --port. For create, rename, hide and unhide, use --key for an exact retry. Output is JSON.",
+  "projects": "Find registered Project IDs with clawdline project list --json.",
+  "unreadable": "The daemon did not return a matching Bot management response.",
+  "instructions": "Instructions must be UTF-8 and at most %d bytes.",
+  "check_delete": "The deletion result is uncertain. Check the same Bot ID with clawdline bot show.",
+  "retry": "The result is uncertain. Retry on the same Bot source with the printed --key and the original options."
+}

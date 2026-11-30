@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "session-bots.v1",
+  "title": "Local Session Bot management",
+  "$defs": {
+    "SessionBotCreate": {
+      "type": "object",
+      "required": ["name", "agent", "project_id", "instructions"],
+      "properties": {
+        "name": {"type": "string"},
+        "agent": {"$ref": "project-assistants.v1#/$defs/ProjectAssistantAgent"},
+        "project_id": {"type": "string", "description": "A registered Project ID, or empty for a new personal workspace."},
+        "instructions": {"type": "string"}
+      }
+    },
+    "SessionBotRename": {
+      "type": "object",
+      "required": ["name", "expected_version"],
+      "properties": {
+        "name": {"type": "string"},
+        "expected_version": {"type": "integer"}
+      }
+    },
+    "SessionBotVisibility": {
+      "type": "object",
+      "required": ["hidden"],
+      "properties": {
+        "hidden": {"type": "boolean"}
+      }
+    },
+    "SessionBotProfile": {
+      "type": "object",
+      "required": ["key", "name", "agent", "project", "hidden", "lead", "version"],
+      "properties": {
+        "key": {"$ref": "project-assistants.v1#/$defs/ProjectAssistantBotKey"},
+        "name": {"type": "string"},
+        "agent": {"$ref": "project-assistants.v1#/$defs/ProjectAssistantAgent"},
+        "project": {"$ref": "project-assistants.v1#/$defs/ProjectAssistantProjectScope"},
+        "hidden": {"type": "boolean"},
+        "lead": {"type": "boolean"},
+        "version": {"type": "integer"}
+      }
+    },
+    "SessionBotPage": {
+      "type": "object",
+      "required": ["machine_id", "items", "next_cursor"],
+      "properties": {
+        "machine_id": {"type": "string"},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/SessionBotProfile"}},
+        "next_cursor": {"type": "string"}
+      }
+    },
+    "SessionBotResult": {
+      "type": "object",
+      "required": ["bot"],
+      "properties": {
+        "bot": {"$ref": "#/$defs/SessionBotProfile"},
+        "receipt_id": {"type": "string"}
+      }
+    }
+  }
+}

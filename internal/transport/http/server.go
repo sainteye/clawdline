@@ -742,7 +742,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/orchestrator/inventory"}, s.brokerInventory},
 		{Route{"*", "/v1/orchestrator/inflight"}, s.brokerInflight},
 		{Route{"*", "/v1/orchestrator/messages"}, s.brokerMessages},
-		{Route{"*", "/v1/orchestrator/bot-messages"}, s.sessionBotMessages},
 		{Route{"*", "/v1/orchestrator/session-boards"}, s.sessionBoardsRoute},
 		{Route{"*", "/v1/orchestrator/session-boards/inbox"}, s.sessionBoardInbox},
 		{Route{"*", "/v1/orchestrator/whoami"}, s.brokerWhoAmI},
@@ -792,20 +791,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/strings"}, s.strings},
 		{Route{"*", "/v1/settings"}, s.settingsRoute},
 		{Route{"*", "/v1/settings/browser"}, s.settingsRoute},
-		{Route{"*", "/v1/settings/project-assistants"}, s.projectAssistantSettingsRoute},
-		{Route{"POST", "/v1/bot-network/consents/"}, s.botNetworkConsentRoute},
-		{Route{"*", "/v1/project-assistants"}, s.projectAssistantsRoute},
-		{Route{"*", "/v1/project-assistants/"}, s.projectAssistantsRoute},
-		{Route{"POST", "/hooks/routines/"}, s.routineHooksRoute},
-		{Route{"*", "/v1/project-assistants/status"}, s.projectAssistantsRoute},
-		{Route{"*", "/v1/project-assistants/shared-settings"}, s.projectAssistantSharedSettingsRoute},
-		{Route{"GET", "/v1/project-assistants/roster-events"}, s.projectAssistantsRoute},
-		{Route{"GET", "/v1/project-assistants/first-run"}, s.projectAssistantFirstRun},
-		{Route{"*", "/v1/project-assistant-targets"}, s.projectAssistantTargetsRoute},
-		{Route{"*", "/v1/project-assistant-floors"}, s.projectAssistantFloorsRoute},
-		{Route{"*", "/v1/project-assistant-shared-settings"}, s.projectAssistantMachineSettingsRoute},
-		{Route{"*", "/v1/project-assistant-charters"}, s.projectAssistantChartersRoute},
-		{Route{"*", "/v1/project-assistant-charters/"}, s.projectAssistantChartersRoute},
 		{Route{"*", "/v1/settings/dispatch-policy"}, s.dispatchPolicySettings},
 		{Route{"*", "/v1/notification-rules"}, s.notificationRulesRoute},
 		{Route{"*", "/v1/settings/notifications"}, s.notificationSettingsRoute},
@@ -886,7 +871,7 @@ func (s *Server) routeTable() []route {
 		// (push.go). Read-level, as in the Swift app.
 		{Route{"*", "/v1/push/"}, s.pushRoute},
 	}...)
-	return table
+	return append(table, s.projectAssistantRoutes()...)
 }
 
 // health is the first route this daemon owns. It answers for itself and says so,

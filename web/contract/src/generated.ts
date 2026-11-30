@@ -11198,6 +11198,17 @@ export type SessionAgentUnknownReason =
 
 export const SessionAgentUnknownReasonValues: readonly SessionAgentUnknownReason[] = ["no_record", "unreadable", "unrecognized"] as const
 
+export interface SessionBotCreate {
+  agent: ProjectAssistantAgent
+  instructions: string
+  name: string
+
+  /**
+   * A registered Project ID, or empty for a new personal workspace.
+   */
+  project_id: string
+}
+
 /**
  * The Bot that dispatched this Session, from the broker's matching task record.
  */
@@ -11237,6 +11248,36 @@ export interface SessionBotDispatchProject {
    * The Project's display name.
    */
   name: string
+}
+
+export interface SessionBotPage {
+  items: SessionBotProfile[]
+  machine_id: string
+  next_cursor: string
+}
+
+export interface SessionBotProfile {
+  agent: ProjectAssistantAgent
+  hidden: boolean
+  key: ProjectAssistantBotKey
+  lead: boolean
+  name: string
+  project: ProjectAssistantProjectScope
+  version: number
+}
+
+export interface SessionBotRename {
+  expected_version: number
+  name: string
+}
+
+export interface SessionBotResult {
+  bot: SessionBotProfile
+  receipt_id?: string
+}
+
+export interface SessionBotVisibility {
+  hidden: boolean
 }
 
 /**

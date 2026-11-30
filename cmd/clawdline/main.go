@@ -101,8 +101,8 @@ func main() {
 		os.Exit(2)
 	}
 	switch os.Args[1] {
-	case "project-assistants":
-		os.Exit(projectAssistantsCommand(context.Background(), os.Args[2:], config.Load().Dir, os.Stdout, os.Stderr))
+	case "bot", "project-assistants":
+		botEntryCommand(os.Args[1], os.Args[2:])
 	case "provider":
 		os.Exit(providerObserveCommand(context.Background(), os.Args[2:], config.Load().Dir, os.Stdin, os.Stdout, os.Stderr))
 	case "serve":
@@ -727,6 +727,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_secret_run", "  secret run <note-id> -- <command> [args...]   feed a one-time Secret Handoff to a tool"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_item_add_claim_name_child_assign", "  item <add|claim|name|child|assign|show|steps|step-add|step-done|doc|phase>   Board items, a Root's own name, steps, documents and phase"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_send_to_terminal_text_relay_a", "  send --to <terminal> [text…]  relay a message into another session's composer"))
+	fmt.Fprintln(os.Stderr, cliCopy("bot", "main_help", "  bot <list|show|create|rename|hide|unhide|delete>   manage Bots on this machine"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_send_to_bot", "  send --list-bots | send --bot <id> [text…]  find or message a Bot in your Project"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_notify_title_t_body_b_push", "  notify --title <t> --body <b>   push a notification to the person"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_landings_assistants_every_landing_still_owed", "  landings | assistants         every landing still owed (--work-id: every landing recorded for one item); what each assistant's account has left"))

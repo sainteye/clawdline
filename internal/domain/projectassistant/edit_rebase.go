@@ -6,6 +6,58 @@ import (
 	"strings"
 )
 
+type EditBot struct {
+	// NameOnly preserves the saved appearance and instructions in a versioned rename.
+	NameOnly        bool                `json:"name_only,omitempty"`
+	Roster          *RosterEdit         `json:"roster,omitempty"`
+	Extensions      *ExtensionSelection `json:"extensions,omitempty"`
+	LoginProfile    *string             `json:"login_profile,omitempty"`
+	Agent           Agent               `json:"agent,omitempty"`
+	RuntimeSettings *RuntimeSettings    `json:"runtime_settings,omitempty"`
+	Notify          string              `json:"notify,omitempty"`
+	WorkReview      string              `json:"work_review,omitempty"`
+	ReplyInput      ReplyInput          `json:"reply_input,omitempty"`
+	FallbackAgents  *[]Agent            `json:"fallback_agents,omitempty"`
+	FallbackSteps   *[]FallbackStep     `json:"fallback_steps,omitempty"`
+	ExpectedVersion int64               `json:"expected_version"`
+	Name            string              `json:"name"`
+	Appearance      Appearance          `json:"appearance"`
+	Instructions    string              `json:"instructions"`
+	// An empty policy leaves the permission setting as it is, so a console
+	// older than this setting cannot reset it.
+	PermissionPolicy PermissionPolicy `json:"permission_policy,omitempty"`
+	Mode             string           `json:"mode,omitempty"`
+	// ManageTeam nil leaves the switch as it is, so an older console cannot
+	// reset it; only the person's edit reaches this field.
+	ManageTeam        *bool `json:"manage_team,omitempty"`
+	BackgroundThreads int   `json:"background_threads,omitempty"`
+	// Base is the settings the editor started from. With it, a save conflicts
+	// only on a field both this edit and another writer changed; without it
+	// (older clients) ExpectedVersion must equal the Bot's version.
+	Base *EditBase `json:"base,omitempty"`
+	// OverwriteConflicts keeps this edit's value for every conflicting field.
+	OverwriteConflicts bool `json:"overwrite_conflicts,omitempty"`
+}
+
+// EditBase holds the editable settings as the editor read them, in stored form.
+type EditBase struct {
+	Name              string
+	Appearance        Appearance
+	Instructions      string
+	Agent             Agent
+	PermissionPolicy  PermissionPolicy
+	Mode              string
+	RuntimeSettings   RuntimeSettings
+	LoginProfile      string
+	Extensions        ExtensionSelection
+	FallbackAgents    []Agent
+	FallbackSteps     []FallbackStep
+	Notify            string
+	ReplyInput        ReplyInput `json:",omitempty"`
+	BackgroundThreads int
+	ManageTeam        bool
+}
+
 // SettingsConflictPrefix starts the field of a pa_stale_version refusal that
 // names settings changed both by this edit and elsewhere, for example
 // "settings.instructions,name". Older clients still read the code as stale.

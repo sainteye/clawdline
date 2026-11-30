@@ -1322,6 +1322,13 @@ API 133 使用 `/v1/orchestrator/bot-messages`。GET 帶 `from_session`，
 可選 `query` 和 `cursor`。POST 帶 `{from_session, to_bot, text}` 和
 `Idempotency-Key`。
 
+**在 Bot 來源電腦上管理 Bot。** 用 `clawdline bot list` 查找現有 Bot。
+用 `clawdline bot create --personal --name "驗證用 Bot" --agent codex` 建立有自己工作區的 Bot。
+要建立在已登錄的 Project 裡，從 `clawdline project list --json` 取得 ID 並使用
+`--project <id>`。用確切的 Bot ID 執行 `show`、`rename`、`hide`、`unhide` 或
+`delete --confirm`。改名要帶 `show` 回傳的目前 `version`。API 134 使用本機的
+orchestrator token。詳見 `clawdline bot --help` 與 `docs/bots.md`。
+
 **傳話不是交接。** 使用者要你把工作交出去時，執行 `clawdline handoff --summary <file>`
 （`clawdline guide landing`）：它會開一個新的 Session 來接手。不要從通訊錄挑一個既有 Session，再用 `send`
 把你的狀態傳給它；那個 Session 仍做它自己的工作，不會變成你這份工作的負責人。
