@@ -91,7 +91,7 @@ func sendImages(stdout, stderr io.Writer, b *broker, target, from string, paths 
 		for _, art := range out.Artifacts {
 			fmt.Fprintln(stdout, art.ID)
 		}
-		fmt.Fprintf(stdout, cliCopy("misc", "image.shown_in_bot_chat", "Shown %d picture(s) in this Bot's own chat, each as a card under the running turn.\n"), len(out.Artifacts))
+		fmt.Fprintf(stdout, cliCopy("misc", "image.shown_in_bot_chat", "Shown %d picture(s) in this Bot turn's conversation. Use the printed output IDs to refer to the pictures.\n"), len(out.Artifacts))
 		return 0
 	}
 	target = out.Terminal

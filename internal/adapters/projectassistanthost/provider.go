@@ -54,6 +54,7 @@ func (p *lazyProvider) Open(ctx context.Context, q app.OpenRequest, sink func(co
 // NativeWork carries private functions only. There is no serializable actor,
 // credential or arbitrary-Fence signing entry point in the composition callback.
 type NativeWork struct {
+	peerRequest     bool
 	background      func(context.Context, string, string, string) (pa.BackgroundTask, error)
 	serverAvailable func(context.Context) error
 	servers         func(context.Context, app.DevServerRequest) (app.DevServerResult, error)

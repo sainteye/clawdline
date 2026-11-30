@@ -1,6 +1,7 @@
 package projectassistant
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -170,6 +171,32 @@ func CheckCollaborationRequest(q BotMessageRequest, origin TurnOrigin, hops int)
 	}
 	if len(q.Text) > MaxCollaborationRequestBytes {
 		return fail(CapacityFull, "bot_request_bytes")
+	}
+	return nil
+}
+
+// PeerPictureMediaType is the raster formats a local request may publish in
+// its conversation. The output name also selects the viewer's media type.
+func PeerPictureMediaType(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	default:
+		return ""
+	}
+}
+
+func CheckPeerPicture(t Turn, o Output) error {
+	if t.Origin != BotRequestOrigin || t.ExchangeID == "" || t.Room != nil ||
+		o.ArtifactID != "" || o.Quiet || o.Bytes <= 0 || o.Bytes > MaxAttachmentBytes ||
+		PeerPictureMediaType(o.Name) == "" {
+		return fail(ScopeDenied, "bot_request_output")
 	}
 	return nil
 }

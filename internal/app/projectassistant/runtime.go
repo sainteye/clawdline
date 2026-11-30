@@ -1109,11 +1109,8 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 		// A room or a hidden background worker has no chat the person reads.
 		return runtimeFailure(pa.ScopeDenied, "notify_person_scope")
 	}
-	if pa.IsPeerRequest(t.Origin) && (e.Message != "" || e.Output != nil) {
-		if t.Origin != pa.BotRequestOrigin || e.Output != nil || e.Permission != nil || e.Trace != nil {
-			return runtimeFailure(pa.ScopeDenied, "bot_request_tools")
-		}
-		return r.postPeerNote(ctx, t, e)
+	if handled, err := r.peerPublication(ctx, t, e); handled {
+		return err
 	}
 	cmd := r.command(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
 	if rec, err := r.replay(ctx, cmd, pa.SendOperation); err != nil {
@@ -1135,8 +1132,8 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 			}
 		}
 		msg := pa.Message{ID: "explicit-" + t.ID + "-" + e.ID, Fence: e.Fence, TurnID: t.ID, Kind: pa.AssistantMessage, Text: e.Message, Output: e.Output, At: r.o.Clock(), Attachments: pictures}
-		if e.ForPerson {
-			msg.ForPerson = pa.ForPersonFlag(true)
+		if e.ForPerson || t.Origin == pa.BotRequestOrigin {
+			msg.ForPerson = pa.ForPersonFlag(e.ForPerson)
 		}
 		m.Messages = []pa.Message{msg}
 		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.MessageCreated, Message: &msg})

@@ -65,6 +65,7 @@
   "session.clawdline_session_close_the_closeability_answer_could_not": "clawdline session close：無法讀取可關閉性回應。未關閉任何 Session。",
   "session.clawdline_session_close_whoami_answered_without_a_terminal": "clawdline session close：whoami 未回傳終端機 ID。未關閉任何 Session。",
   "session.clawdline_session_report": "clawdline session report:",
+  "session.bot_turn_receipt": "Clawdline 會在這輪 Bot 回合結束時記錄結果。如果你持有請求卡，請用 bot_request_done 完成該卡片。",
   "session.clawdline_session_report_cannot_tell_which_conversation_this": "clawdline session report：無法判定此對話：以下環境變數均未設定：%s。",
   "session.clawdline_session_report_s_nothing_was_reported": "clawdline session report：%s 未回報。\n",
   "session.clawdline_session_report_summary_is_required_one_concrete": "clawdline session report：必須提供 --summary，以一句具體話說明已送達的成果",

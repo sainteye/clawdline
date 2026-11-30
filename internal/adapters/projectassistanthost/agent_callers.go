@@ -15,10 +15,11 @@ import (
 // command act as the Bot on the caller side of a Session route. It never
 // names a terminal, so nothing can be typed into it.
 type AgentCaller struct {
-	Key       pa.BotKey
-	Name      string
-	Assistant string
-	Directory string
+	Key         pa.BotKey
+	Name        string
+	Assistant   string
+	Directory   string
+	PeerRequest bool
 	// Outputs is the running turn's own send_file, so a picture lands in the
 	// Bot's chat under that turn's fence exactly as the tool call would.
 	Outputs app.OutputTools
@@ -71,7 +72,7 @@ func (h *Host) registerAgent(id string, q app.OpenRequest, tools NativeWork, lif
 		agent = q.Bot.Agent
 	}
 	c.entries[id] = agentEntry{life: life, caller: AgentCaller{Key: q.Bot.Key, Name: q.Bot.Name,
-		Assistant: string(agent), Directory: q.Directory, Outputs: tools, work: tools}}
+		Assistant: string(agent), Directory: q.Directory, PeerRequest: tools.peerRequest, Outputs: tools, work: tools}}
 }
 
 // AgentCaller resolves a conversation id to the Bot whose agent is running a

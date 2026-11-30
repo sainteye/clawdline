@@ -1368,6 +1368,10 @@ conversation.
 
 - **Only for a finished turn.** Not for partial work, a diagnosis, a blocker or a question back to
   the person. A child never sends it (`409 child_session`).
+- **Terminal Root Sessions only.** The Bot runtime records the Bot turn when it ends. If you hold
+  a request card, call `bot_request_done` to complete the card once its checklist is settled.
+  A running Bot's `session report` explains this and exits successfully without writing a Session
+  receipt. Its `whoami` lookup returns `409 bot_turn_has_no_terminal`.
 - The command finds your conversation from `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`,
   or the daemon-published `CLAWDLINE_PROTOCOL_SESSION_FILE` for an owned Gemini conversation
   (`--conversation` otherwise), asks `GET /v1/orchestrator/whoami` for the terminal, and posts
@@ -1582,8 +1586,11 @@ reply your Session writes into its record after they are stored** — usually th
 the command, since Claude Code records it after the command starts, otherwise the next one.
 Nothing has to be written into it. It is
 `POST /v1/artifacts/images` with `{"images": [{"path": …}], "conversation": "<your conversation id>"}`,
-or `"terminal"` with `--target`. Run by a Bot's own agent, it shows the pictures in the Bot's chat
-as `send_file` cards under the running turn instead; each must be inside the Bot's working directory.
+or `"terminal"` with `--target`. Run by a Bot's own agent, it shows the pictures in that turn's
+conversation as `send_file` cards. Each file must be inside the Bot's working directory. For
+a same-machine Bot request, the card is in the request's work thread, or in the handling Bot's
+chat if the turn ran there. These request turns can publish PNG, JPEG, GIF and WebP pictures,
+up to 12 MiB each. Cite the printed output IDs and filenames in the reply to the requesting Bot.
 
 - **Stored is not seen.** The command answering is not the person seeing the pictures. They appear
   once that reply is in the record; `GET /v1/transcript?session=<terminal id>` then lists them in that

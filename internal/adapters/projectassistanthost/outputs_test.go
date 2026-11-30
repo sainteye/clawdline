@@ -3,12 +3,16 @@ package projectassistanthost
 import (
 	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	store "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -87,6 +91,150 @@ func TestOutputToolsUseCurrentTurnAndDurableIdempotency(t *testing.T) {
 		if m.Output != nil && m.Output.ID == "stale" {
 			t.Fatal("stale card")
 		}
+	}
+}
+
+func TestPeerRequestPublishesPictureInItsThreadAndReferencesItInTheReply(t *testing.T) {
+	ctx := t.Context()
+	f := newHostFixture(t)
+	f.o.Outputs = store.Outputs{Dir: t.TempDir()}
+	f.o.Reader = f.st.ProjectAssistantReader()
+	f.o.ReadViewByteLimit = cloudops.ReadPlaintextBytesLimit
+	f.start(t)
+	f.enable(t)
+	requester, recipient := f.create(t, "requester"), f.create(t, "recipient")
+	if _, err := f.send(t, requester, "Ask for a picture."); err != nil {
+		t.Fatal(err)
+	}
+	sender := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	x, err := sender.q.Tools.(askingTools).MessageBot(ctx, pa.BotMessageRequest{
+		TargetBotID: recipient.Key.BotID, Text: "Show the result.", IdempotencyKey: "picture",
+	})
+	if err != nil || x.RequestWorkerID == "" {
+		t.Fatalf("exchange = %+v, %v", x, err)
+	}
+	sender.reply <- app.PromptResult{FinalText: "I asked for the picture."}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, requester.Key, x.SourceTurnID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	f.h.tickBackgroundTasks(ctx)
+	worker := fixtureReceive(t, f.p.sessions)
+	prompt := fixtureReceive(t, f.p.sent)
+	tools := worker.q.Tools.(app.OutputTools)
+	var picture bytes.Buffer
+	if err = png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(worker.q.Directory, "result.png")
+	if err = os.WriteFile(path, picture.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	q := app.OutputRequest{Path: path}
+	out, err := tools.PublishOutput(ctx, "picture", q)
+	if err != nil || out.ID == "" {
+		t.Fatalf("peer picture was not published: %+v, %v", out, err)
+	}
+	if retry, err := tools.PublishOutput(ctx, "picture", q); err != nil || retry != out {
+		t.Fatalf("retry = %+v, %v", retry, err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.png")
+	if err = os.WriteFile(outside, picture.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	disguised := filepath.Join(worker.q.Directory, "disguised.png")
+	if err = os.WriteFile(disguised, []byte("<html>not a picture</html>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		label, field string
+		q            app.OutputRequest
+	}{
+		{"html", "bot_request_output", app.OutputRequest{Path: disguised, HTML: true, Title: "Report"}},
+		{"other-file", "bot_request_output", app.OutputRequest{Path: disguised, Name: "report.txt"}},
+		{"disguised", "bot_request_picture_type", app.OutputRequest{Path: disguised}},
+		{"outside", "output_path", app.OutputRequest{Path: outside}},
+	} {
+		if _, err := tools.PublishOutput(ctx, tc.label, tc.q); err == nil || !strings.HasSuffix(err.Error(), ": "+tc.field) {
+			t.Errorf("%s = %v, want %s", tc.label, err, tc.field)
+		}
+	}
+	t.Run("symlink", func(t *testing.T) {
+		link := filepath.Join(worker.q.Directory, "link.png")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Skip("symlink not available", err)
+		}
+		if _, err := tools.PublishOutput(ctx, "symlink", app.OutputRequest{Path: link}); pa.Code(err) != pa.ScopeDenied {
+			t.Fatalf("peer turn followed a symlink: %v", err)
+		}
+	})
+	if _, err := worker.q.Tools.(askingTools).MessageBot(ctx, pa.BotMessageRequest{
+		TargetBotID: requester.Key.BotID, Text: "Send an unsolicited message.", IdempotencyKey: "cross-chat",
+	}); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("peer turn sent to a Bot: %v", err)
+	}
+	worker.reply <- app.PromptResult{FinalText: "See result.png, output ID " + out.ID + ", in the request thread."}
+	follow := fixtureReceive(t, f.p.sessions)
+	inbound := fixtureReceive(t, f.p.sent)
+	if !strings.Contains(inbound.Text, out.ID) {
+		t.Fatalf("requester did not receive the reference: %q", inbound.Text)
+	}
+	follow.reply <- app.PromptResult{FinalText: "The picture is in the request thread."}
+
+	key := x.Recipient().Key
+	var published []pa.Message
+	for _, m := range chatTexts(t, f, key) {
+		if m.Output != nil {
+			published = append(published, m)
+		}
+	}
+	if len(published) != 1 {
+		t.Fatalf("request-thread publications: %+v", published)
+	}
+	m := published[0]
+	if m.Kind != pa.AssistantMessage || pa.CountsAsUnread(m, key) || m.TurnID != prompt.Turn.ID ||
+		m.Fence != prompt.Turn.Fence || *m.Output != out {
+		t.Fatalf("picture lost request ownership: %+v", m)
+	}
+	s, err := f.h.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.View(ctx, pa.ReadViewRequest{Key: key, ConversationID: m.Fence.ConversationID, Mode: pa.ReadViewSnapshot, PageSize: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range view.View.Items {
+		found = found || row.Message != nil && row.Message.ID == m.ID && row.Message.Output != nil && row.Message.Output.ID == out.ID
+	}
+	if !found {
+		t.Fatal("the work thread snapshot did not render a row for the published picture")
+	}
+	read, err := s.Output(ctx, key, m.Fence.ConversationID, m.ID, out.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.o.Outputs.Chunk(ctx, key, read.Output, 0)
+	if err != nil || !bytes.Equal(got, picture.Bytes()) {
+		t.Fatalf("request picture bytes: %d, %v", len(got), err)
+	}
+	if _, err = s.Output(ctx, requester.Key, requester.ConversationID, m.ID, out.ID, ""); pa.Code(err) != pa.NotFound {
+		t.Fatalf("the requester could resolve another chat's file by ID: %v", err)
+	}
+	denied := s.WithAuthority(func(_ context.Context, k pa.BotKey, _ bool) (app.Authority, error) {
+		if k != recipient.Key {
+			t.Fatalf("output read did not check the thread owner's authority: %v", k)
+		}
+		return app.Authority{}, failure(pa.Revoked, "reader")
+	})
+	if _, err = denied.Output(ctx, key, m.Fence.ConversationID, m.ID, out.ID, ""); pa.Code(err) != pa.Revoked {
+		t.Fatalf("unauthorized reader reached the work thread picture: %v", err)
+	}
+	f.revoked.Store(true)
+	if err = read.Check(ctx); err == nil {
+		t.Fatal("an output read could publish after the thread owner's authority was revoked")
 	}
 }
 

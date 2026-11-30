@@ -78,8 +78,26 @@ func TestLiveCallerAdmitsARunningBotAgentWithoutATerminal(t *testing.T) {
 	if _, err := b.LiveSession(t.Context(), botConversation); refusalCode(err) != "session_not_found" {
 		t.Fatalf("LiveSession admitted a Bot: %v", err)
 	}
-	if _, err := b.WhoAmI(t.Context(), botConversation); refusalCode(err) != "conversation_not_found" {
-		t.Fatalf("whoami named a terminal for a Bot: %v", err)
+	if _, err := b.WhoAmI(t.Context(), botConversation); refusalCode(err) != BotTurnHasNoTerminal {
+		t.Fatalf("whoami did not identify the Bot turn: %v", err)
+	}
+	if _, err := b.WhoAmI(t.Context(), "20000000-0000-4000-8000-000000000099"); refusalCode(err) != "conversation_not_found" {
+		t.Fatalf("whoami misidentified the unknown conversation: %v", err)
+	}
+}
+
+func TestABotHandlingAPeerRequestCannotRelayToASession(t *testing.T) {
+	b, _ := w2Broker(t, t.TempDir())
+	b.BotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
+		return BotCaller{Assistant: "claude", PeerRequest: true}, conversation == botConversation
+	}
+	b.Type = func(context.Context, string, string) error {
+		t.Fatal("a peer request reached the Session's keyboard")
+		return nil
+	}
+	_, err := b.Relay(t.Context(), Message{From: botConversation, To: w2Target, Text: "ready"}, "peer-relay")
+	if refusalCode(err) != "bot_request_relay" {
+		t.Fatalf("peer request relay: %v", err)
 	}
 }
 
