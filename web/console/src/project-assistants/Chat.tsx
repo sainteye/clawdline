@@ -7,7 +7,7 @@ import {BACKOFF} from "../session/transcript-follow"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
 import { useCommittedReadPaint } from "./chat-read-paint"
-import { ChatDropTarget, useChatFileDrop } from "./chat-file-drop"
+import { ChatDropTarget } from "./chat-file-drop"
 import { useBackgroundTasks } from "./chat-background-tasks"
 import { type ChatMutate } from "./chat-outcome"
 import { ChatQueue, useQueueActions, useQueueState } from "./chat-queue"
@@ -18,18 +18,20 @@ import type { ChatReader } from "./chat-reader"
 import { answerPermission } from "./chat-permission-answer"
 import { compactConversation, useTurnStop } from "./chat-turn-controls"
 import { useChatRead } from "./chat-read"
-import { checkHeldReceipts, clearHeldAttachments, discardHeldSend, pauseComposerDraft, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
+import { useChatActivity } from "./chat-activity"
+import { useChatStatus } from "./chat-status"
+import { useChatAttachments } from "./chat-attachments"
+import { useSendJournal, clearHeldAttachments, discardHeldSend, pauseComposerDraft, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
 import { useReadCursor } from "./chat-read-cursor"
 import { readEarlier } from "./chat-history"
 import { preflightWrite } from "./chat-preflight"
 export { withPermissionRecovery } from "./chat-permission-answer"
-import { authorized, command, errorCode, failure, pictureDataURL } from "./client"
+import { authorized, command, errorCode, failure } from "./client"
 import { botIdentity, canRead, canWrite, currentPermission, draftIdentity, permissionDeadline, sameBot, sameConversation, type HeldOutcome, type ViewState } from "./view-state"
 import { decisionReplyOf } from "./decision-reply"
-import { answeredMemoryRows, isSendingAdmitted, memoryCardsInSection, partitionMessages, workingSubject } from "./chat-items"
+import { answeredMemoryRows, memoryCardsInSection, partitionMessages, workingSubject } from "./chat-items"
 import type { ChatPermissionSummary } from "./chat-items"
-import { admittedReceipt, admittedMessage, admittedRow, ChatObservation } from "./chat-observation"
-import {useMessageArrivals} from "./message-arrivals"
+import { admittedReceipt, ChatObservation } from "./chat-observation"
 import {browserViewingPage, localViewingReport, watchBotViewing} from "./bot-viewing"
 import {hostedConsole} from "../pages/terminal/api"
 import {failureSentence} from "../legacy/js/core/failure-text.js"
@@ -37,21 +39,16 @@ import {ChatFollow} from "./chat-follow"
 import {agentName} from "./fallback-settings"
 import { BotAvatar } from "./BotAvatar"
 import { DispatchedWorkStrip } from "./DispatchedWorkStrip"
-import { BotRequestDetail, BotRequestLine, useBotRequests } from "./BotRequestCard"
-import { placeBotRequests, readsBotRequests } from "./bot-request"
-import { ChatHeldCards, useBotRequestIO } from "./HeldCards"
-import { useBotDirectory } from "./open-bot"
-import { useDispatchedWorkShown } from "./dispatched-work-preference"
+import { BotRequestDetail, BotRequestLine } from "./BotRequestCard"
+import { ChatHeldCards } from "./HeldCards"
 import { AgentBadge } from "./AgentMark"
 import "./chat-presentation.css"
 import { LeadStarter } from "./LeadStarter"
 import { showLeadStarter } from "./lead-starter"
 import { LeadSetup, useLeadSetup } from "./LeadSetup"
 import {BotSidePanel,type BotInfoTab} from "./BotSidePanel"
-import {DevServers,DevServerTitle,serverTitle} from "./DevServers"
-import {useDevServerObservation} from "./useDevServerObservation"
+import { DevServers, DevServerTitle } from "./DevServers"
 import { BotSettings } from "./BotSettings"
-import { toast } from "../overlays/toast"
 import { BotTemplate } from "./BotTemplate"
 import { TeamApprovals } from "./Groups"
 import { Routines } from "./Routines"
@@ -59,13 +56,11 @@ import { MemoryPanel } from "./MemoryPanel"
 import {OutputLibrary} from "./OutputLibrary"
 import type {ArtifactComposerAccess,ArtifactSendResult} from "./ArtifactWorkspace"
 import { ChatRows } from "./ChatRows"
-import { exchangeEntries, type ExchangeScope } from "./exchanges"
 import { HandoffCard } from "./HandoffCard"
 import { handoffWords } from "./handoff-card-words"
 import { useHandoffCard } from "./useHandoffCard"
-import { MAX_INPUT_BYTES, type DraftInput } from "./inputs"
 import { Composer } from "./Composer"
-import { loadSendAttachments, sendAttachmentKey, type SendAttachments } from "./send-attachments"
+import { sendAttachmentKey, type SendAttachments } from "./send-attachments"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { BotCallBar, useBotCall, useBotCallStart } from "./BotCall"
 import { BotVoicePanel, useBotVoice } from "./BotVoicePanel"
@@ -76,38 +71,26 @@ import { DecisionCard, decisionsUnderCapsules, isMemoryProposal, MemoryProposalR
 import { decisionFollowUp, type DecisionFollowUp } from "./decision-focus"
 import { useChatDecisionFocus } from "./useChatDecisionFocus"
 import { useMessageFocus } from "./message-focus"
-import { Trace,traceLabel,workingCategory } from "./Trace"
-import { chatMood, liveActivity, rosterMood } from "./working"
+import { Trace } from "./Trace"
+import { liveActivity } from "./working"
 import {FallbackProgress} from "./FallbackProgress"
 import { WorkingTransition } from "./WorkingTransition"
 import { ChatJump, followAfterResize, useUnseen } from "./ChatJump"
 import { ThreadBrief } from "./ThreadBrief"
 import { botWorkspaceName, providerSetupFailure, readOnlyReason, settingsReadOnlyReason } from "./source-errors"
-import { TurnInterruption, TurnReviewNotice, useTurnReviewDismissal } from "./TurnInterruption"
+import { TurnInterruption, TurnReviewNotice } from "./TurnInterruption"
 import { RuleList } from "./RuleList"
 import { BotManage } from "./BotManage"
 import { ProjectMark } from "./ProjectMark"
 import { botMentionCandidates } from "./BotMentionField"
-import { canMarkConversationRead } from "./conversation-read"
 import type { Words } from "./words"
 import { ChatSkeleton, useShowAfter } from "./PaLoading"
 import { UnsentActions, unsentDiscardKind } from "./UnsentRetry"
 import { BackgroundCapsule, BackgroundHandoff, BackgroundDuration, BackgroundList, BackgroundStop, backgroundTaskLabel, liveBackgroundTask, type BackgroundTask } from "./BackgroundTasks"
 import { BotBrowser, BotBrowserChip, botBrowserWord } from "./BotBrowser"
-import { botBrowserSupported } from "./bot-browser-entry"
 
 export {EventRefreshMs,PushedEventFallbackMs} from "./chat-push"
 
-function backgroundWorkPlacement(tasks: BackgroundTask[], timeline: readonly W.ProjectAssistantReadViewItem[], scope?: ExchangeScope) {
-  const backgroundRunning=tasks.some(liveBackgroundTask)
-  const running=tasks.filter(task=>task.state==="active"||task.state==="waiting_permission")
-  // Incoming requests can run in a hidden worker, leaving the parent turn idle.
-  if(!scope||!running.length)return {backgroundRunning,capsuleTasks:tasks,exchangeRunning:false}
-  const entries=exchangeEntries(timeline.flatMap(row=>row.message?[row.message]:[]),scope)
-  const incomingIDs=new Set(entries.filter(({exchange})=>!sameBot(exchange.source.key,scope.key)).map(({exchange})=>exchange.id))
-  const inlineIDs=new Set(running.filter(task=>incomingIDs.has(task.id)).map(task=>task.id))
-  return {backgroundRunning,capsuleTasks:tasks.filter(task=>!inlineIDs.has(task.id)),exchangeRunning:inlineIDs.size>0}
-}
 
 
 
@@ -191,19 +174,6 @@ function ChatErrorLine({error,errorField,memoryError,checkingUpdates,retry,relea
   </div>
 }
 
-function useChatBotRequests(source:SourceClient,bot:W.ProjectAssistantBot,roster:ChatProps["roster"],enabled:boolean) {
-  const {machine_id:machineID,bot_id:botID}=bot.key
-  const {bots:directoryBots,state:botDirectoryState}=useBotDirectory(machineID)
-  const requestBots=useMemo(()=>{
-    const ownRoster=roster?.filter(item=>item.key.machine_id===machineID)??[]
-    const byID=new Map([...directoryBots,...ownRoster,bot].map(item=>[item.key.bot_id,item]))
-    return [...byID.values()]
-  },[directoryBots,roster,bot,machineID])
-  const requestIO=useBotRequestIO(source)
-  const requestReading=useBotRequests({enabled:enabled&&!!requestIO&&readsBotRequests(source),bot:botID,read:requestIO?.list})
-  const requestCards=requestReading.reading.state==="ready"?requestReading.reading.cards:undefined
-  return {requestIO,requestReading,requestCards,requestBots,botDirectoryState}
-}
 
 /** The memory panel's dream undo, where the source can undo a dream. */
 function dreamUndo(source:SourceClient,key:W.ProjectAssistantBotKey,mutate:(run:(fence:unknown,signal:AbortSignal)=>Promise<unknown>)=>Promise<unknown>,reopen:()=>Promise<unknown>){
@@ -368,81 +338,10 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     adoptBot:bot=>setData(old=>old?{...old,bot}:old),onBotChanged,onSaved:()=>{setSettingsRevision(n=>n+1);setSettings(false)},w})
   const {exporting,exportError,exportBot}=useBotExport(source,current,key,valid,reads)
   const marker="clawdline.bot-inputs."+draftKey
-  const [files,setFiles]=useState<DraftInput[]>([]),[filesLost,setFilesLost]=useState(()=>{try{return localStorage.getItem(marker)==="selected"}catch{return true}})
-  const [uploading,setUploading]=useState(""),[fileError,setFileError]=useState("")
-  const uploadControl=useRef<AbortController|null>(null)
-  const rememberFiles=(selected:boolean)=>{try{if(selected)localStorage.setItem(marker,"selected");else localStorage.removeItem(marker)}catch{setDraftDurable(false)}}
-  const canInput=!thread&&!!source.canInputs?.()&&!!source.upload
-  const recovering=recoveringID?view.heldOutcomes.find(draftKey,recoveringID):undefined
-  const missingPictures=Math.max(0,(recovering?.pictures??0)-images.length)
-  const missingFiles=Math.max(0,(recovering?.files?.length??0)-files.length)
-  const composerState=useRef({text,quote,images,files})
-  composerState.current={text,quote,images,files}
-  const [skipMissing,setSkipMissing]=useState(false)
-  const [recoveryNotice,setRecoveryNotice]=useState("")
-  const setRecovery=(id:string)=>{
-    view.stage(recoveryKey,id);view.flush(recoveryKey);setRecoveringID(id);setSkipMissing(false)
-  }
-  const pausedAssets=useRef<SendAttachments|null>(null)
+  const {attach,canAttach,canInput,composerState,dragHandlers,dropTarget,fileError,files,filesLost,imageReads,missingFiles,missingPictures,pausedAssets,readingImages,recovering,recoveryNotice,rememberFiles,setFileError,setFiles,setFilesLost,setRecovery,setRecoveryNotice,setSkipMissing,setUploading,skipMissing,uploadControl,uploading}=useChatAttachments({attachmentsFor,busy,clearPendingAttachments,data,draftKey,enabled,entryDraft,error,fail,images,legacyBlocked,marker,messages,quote,receipt,reconnecting,recoveringID,recoveryKey,repaintJournal,scope,setDraftDurable,setImages,setQuote,setRecoveringID,setSending,setUnknown,source,text,thread,timeline,unknown,valid,view,w})
   const pauseComposer=()=>pauseComposerDraft(sendCtx())
   const resumeComposer=()=>resumeComposerDraft(sendCtx())
   const restoreSend=(held:HeldOutcome)=>restoreSendDraft(sendCtx(),held)
-  const mountedRecovery=useRef(recovering)
-  // effect-exception(edited-state): Restores a recovered send's attachments into the composer the person is editing.
-  useEffect(()=>{
-    const held=mountedRecovery.current
-    if(!held)return
-    const intent=held.intent as W.ProjectAssistantSendRequest
-    if(!sameConversation(intent.fence,scope))return
-    const edited=entryDraft.text
-    void loadSendAttachments(attachmentsFor(held)).then(assets=>{
-      if(!valid()||view.draft(recoveryKey)!==intent.command.idempotency_key||view.draft(draftKey)!==edited)return
-      if(intent.quote_message_id)view.quotes.set(draftKey,intent.quote_message_id)
-      setQuote(intent.quote_message_id);setImages(old=>old.length?old:assets?.images??[]);setFiles(old=>old.length?old:assets?.files??[])
-      setFilesLost(false)
-    }).catch(()=>{})
-  },[draftKey,valid])
-  const addFiles=(selected:readonly File[])=>{
-    if(!canInput||busy||unknown||legacyBlocked())return false
-    if(selected.some(f=>f.size>MAX_INPUT_BYTES)){setFileError(w.inputLimits);return false}
-    if(selected.some(f=>!f.name||f.name==="."||f.name===".."||/[\/\\\p{Cc}]/u.test(f.name)||new TextEncoder().encode(f.name).length>128)){setFileError(w.invalidFileName);return false}
-    const next=[...files,...selected.map(file=>({file,id:crypto.randomUUID()}))];setFiles(next);setFileError("");setFilesLost(false);rememberFiles(true);return true
-  }
-  const canAttach=!thread&&!!source.pictures?.()
-  const [readingImages,setReadingImages]=useState(0),imageReads=useRef(0)
-  const attachmentsEnabled=(canAttach||canInput)&&enabled&&!unknown&&!busy&&!legacyBlocked()
-  const attach=(selected:readonly File[])=>{
-    if(!attachmentsEnabled||!valid())return
-    const pictures:File[]=[],regular:File[]=[]
-    for(const file of selected){
-      const image=pictureFile(file)
-      if(image) pictures.push(image)
-      else regular.push(file)
-    }
-    if(regular.some(file=>!!file.webkitRelativePath)){setFileError(w.foldersUnsupported);return}
-    if((pictures.length&&!canAttach)||(regular.length&&!canInput)){setFileError(w.filesUnavailable);return}
-    if(regular.length&&!addFiles(regular))return
-    if(!pictures.length)return
-    setFileError("");setReadingImages(++imageReads.current)
-    // Large photos are downscaled here, before they become part of a send.
-    void Promise.all(pictures.map(pictureDataURL)).then(urls=>{
-      if(!valid())return
-      const added=urls.map(url=>({id:crypto.randomUUID(),url}))
-      setImages(old=>[...old,...added])
-    })
-      .catch(fail)
-      .finally(()=>{const pending=--imageReads.current;if(valid())setReadingImages(pending)})
-  }
-  const {dropTarget,dragHandlers}=useChatFileDrop({thread:!!thread,canAttach,canInput,
-    offline:reconnecting||error==="pa_offline"||!!data&&data.source.state==="offline",
-    readOnly:!enabled||unknown||legacyBlocked(),busy,accepting:attachmentsEnabled},w,attach,()=>setFileError(w.foldersUnsupported))
-  useEffect(()=>{
-    const held=view.heldOutcomes.get(draftKey)
-    if(!held||held.intent.command.operation!=="send"||!admittedMessage(held.intent as W.ProjectAssistantSendRequest,held.receipt,messages))return
-    view.heldOutcomes.settle(draftKey,held.intent.command.idempotency_key,null)
-    clearPendingAttachments(held)
-    setSending(null);setUnknown(false);repaintJournal()
-  },[timeline,receipt,view,draftKey])
   // The host resolves quotes within the conversation and checks memory access
   // when it admits the message, even while this view is catching up.
   const textOnlyDraft=images.length===0&&files.length===0&&handoff.card?.state!=="draft"
@@ -453,36 +352,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const sendInFlight=useRef(false)
   const send=(additional?:{message?:W.ProjectAssistantMessage;text:string}):Promise<ArtifactSendResult>=>sendMessage(sendCtx(),additional)
 
-  const pendingRows=view.heldOutcomes.aside(draftKey).filter(row=>
-    !isBotCallSend(row.intent.command.idempotency_key)&&sameConversation(row.intent.fence,scope))
-  const pendingKey=JSON.stringify(pendingRows.map(attachmentsFor))
-  // effect-exception(other): Loads each pending row's stored attachments into a per-key map as each answers; useRead has one answer per key.
-  useEffect(()=>{
-    let active=true
-    for(const row of pendingRows){
-      const storageKey=attachmentsFor(row)
-      if(pendingAttachments[storageKey]!==undefined)continue
-      void loadSendAttachments(storageKey).catch(()=>undefined).then(value=>{
-        if(active)setPendingAttachments(old=>({...old,[storageKey]:value??null}))
-      })
-    }
-    return()=>{active=false}
-  },[pendingKey,draftKey])
-  useEffect(()=>{
-    for(const row of pendingRows){
-      if(!admittedReceipt(row.receipt)||!messages.some(m=>m.kind==="user"&&m.turn_id===row.receipt?.resource_id&&sameConversation(m.fence,scope)))continue
-      const id=row.intent.command.idempotency_key
-      view.heldOutcomes.settleAside(draftKey,id);clearPendingAttachments(row);repaintJournal()
-    }
-  },[timeline,journalRevision,draftKey])
-  // effect-exception(write): Checks send receipts and retries unadmitted sends.
-  useEffect(()=>{
-    if(!enabled||busy||retrying||document.visibilityState==="hidden")return
-    const control=new AbortController()
-    reads.current.add(control)
-    void checkHeldReceipts(sendCtx(),control)
-    return()=>{control.abort();reads.current.delete(control)}
-  },[enabled,busy,retrying,head?.event_frontier,pendingKey,journalRevision,receiptCheckRevision,draftKey,source,current,valid])
+  // Built when a send step runs, after this render has declared everything it names.
+  const sendCtx=():SendContext=>({assetKey,attachmentsFor,busy,call,canTryText,changeText,clearPendingAttachments,composerState,current,currentData,draftKey,editingHandoff,enabled,fail,fence,files,filesLost,flush,followingRef,handoff,headRef,imageReads,images,key,leadSetup,legacyBlocked,messages,missingFiles,missingPictures,mutate,observation,pauseComposer,paused,pausedAssets,pausedKey,pendingAttachments,pendingRows,quote,read,reads,recovering,recoveringID,recoveryKey,refresh,rememberFiles,repaintJournal,request,retryInFlight,retrySend,retrying,scope,scroll,sendAuthorityLost,sendBaselineSeq,sendInFlight,setBusy,setDiscardFailed,setDraftDurable,setError,setFileError,setFiles,setFilesLost,setFollowing,setImages,setLocalSend,setPaused,setPendingAttachments,setQuote,setReceipt,setRecovery,setRecoveryNotice,setRetrying,setSending,setSkipMissing,setText,setUnknown,setUploading,skipMissing,source,text,thread,uncertain,unknown,uploadControl,valid,view,w})
+  const {pendingRows}=useSendJournal({attachmentsFor,busy,clearPendingAttachments,current,draftKey,enabled,head,journalRevision,messages,pendingAttachments,reads,receiptCheckRevision,repaintJournal,retrying,scope,sendCtx,setPendingAttachments,source,timeline,valid,view})
   const retrySend=(held:HeldOutcome)=>retryHeldSend(sendCtx(),held)
   /** Removes one provisional send from this device's journal. */
   const discardSend=(held:HeldOutcome)=>discardHeldSend(sendCtx(),held)
@@ -614,102 +486,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const callStart=useBotCallStart({call,name:bot.name,language,greeting,shortcut:voiceShortcut,realtime:realtimeCall,
     available:!thread&&!leadSetup.blocked&&botVoice.configured!==null,
     ready:realtimeCall?canVoiceCall:canCall})
-  const visibleTurn=activeTurn?.state==="waiting_permission"&&pendingPermissionCount===0?undefined:activeTurn
-  const showDispatched=useDispatchedWorkShown()
-  // Bot request cards (docs/bot-request-cards.md §9): read for this Bot from the local daemon only.
-  // Cards are read from the Bot's own machine: this daemon, or that machine over Cloud.
-  const {requestIO,requestReading,requestCards,requestBots,botDirectoryState}=useChatBotRequests(source,bot,roster,!thread)
-  const [openRequest,setOpenRequest]=useState<W.BotRequestView&{mode?:"view"|"handoff"|"complete"}>()
-  const ownMood=live?(data?chatMood(data.source,visibleTurn,pendingApprovals,thread||recoveryRequired?[]:head?.background_tasks):rosterMood(summary)):"idle"
-  const mood=ownMood==="idle"&&live&&showDispatched&&rosterMood(summary,true)==="waitingOnWork"?"waitingOnWork":ownMood
-  const queuedIDs=new Set(parts.queued.map(message=>message.id)),chatTimeline=timeline.filter(row=>!row.message||!queuedIDs.has(row.message.id))
-  const liveTraceTurn=live?visibleTurn?.id:undefined
-  const requests=useMemo(()=>placeBotRequests(requestCards??[],chatTimeline.flatMap(row=>row.work?[row.work]:[])),[requestCards,timeline,parts.queued])
-  const pendingSend=view.heldOutcomes.get(draftKey)
-  const sendingAccepted=pendingSend?.intent.command.operation==="send"&&admittedReceipt(pendingSend.receipt)
-  const confirmed=sendingAccepted?admittedRow(pendingSend!.intent as W.ProjectAssistantSendRequest,pendingSend!.receipt,messages):undefined
-  // A matching body before the receipt is ambiguous. Keep the sending status
-  // visible without drawing two copies of the text or treating it as admitted.
-  const hideProvisionalText=isSendingAdmitted(sending,messages,sendBaselineSeq.current)
-  const motion=useMessageArrivals({items:messages,ready:!!data&&!recoveryRequired,following,seq:m=>m.seq,id:m=>m.id,
-    skip:m=>queuedIDs.has(m.id)||m.id===confirmed?.id||m.kind==="notice"})
-  const traceGroups=new Map<string,W.ProjectAssistantReadTraceSummary[]>()
-  for(const row of traceSummaries){
-    const rows=traceGroups.get(row.turn_id)??[]
-    rows.push(row);traceGroups.set(row.turn_id,rows)
-  }
-  const turnAnchors=new Map<string,string>()
-  for(const message of messages){
-    if(!queuedIDs.has(message.id)&&(message.kind==="user"||message.kind==="assistant"&&!turnAnchors.has(message.turn_id)))turnAnchors.set(message.turn_id,message.id)
-  }
-  const liveSteps=liveTraceTurn?traceGroups.get(liveTraceTurn)??[]:[]
-  const latestStep=liveSteps.find(row=>workingCategory(row.category))
-  const currentActivity=liveTraceTurn?activity[liveTraceTurn]||(latestStep?traceLabel(latestStep.category,w):""):""
-  const currentStop=stopStatus&&stopStatus.turn===data?.conversation.active_turn_id?stopStatus.state:undefined
-  const stopText=currentStop==="sending"?w.stopSending:currentStop==="acknowledged"?w.stopAcknowledged:currentStop==="unknown"?w.stopUnconfirmed:undefined
-  const moreTraceTurn=traceMore?traceSummaries.at(-1)?.turn_id:undefined
-  const moreOrphanTraces=!!moreTraceTurn&&moreTraceTurn!==liveTraceTurn&&!turnAnchors.has(moreTraceTurn)
-  const loadMoreTraces=()=>void collection("traces",traceMore).catch(readFailed)
-  const afterMessage=(message:W.ProjectAssistantMessage)=>{
-    const rows=traceGroups.get(message.turn_id)
-    if(!rows?.length||message.turn_id===liveTraceTurn||turnAnchors.get(message.turn_id)!==message.id)return
-    const more=message.turn_id===moreTraceTurn
-    return <div className="pa-turn-trace" data-trace-turn={message.turn_id}>
-      <Trace summaries={rows} incomplete={more} details={details} more={more} onMore={loadMoreTraces}
-        onDetail={readTraceDetail} onPreview={readTracePreview} w={w}/></div>
-  }
-  const orphanTraces=traceSummaries.filter(row=>row.turn_id!==liveTraceTurn&&!turnAnchors.has(row.turn_id))
-  const queuedCount=head?.queued_turn_count??0
-  const unknownCount=head?.unknown_turn_count??0
-  const restartMessages=new Map(messages.filter(message=>message.notice?.key==="restart_continuation").map(message=>[message.turn_id,message]))
-  const restartTurn=turns.find(turn=>restartMessages.has(turn.id)&&["queued","accepted","running","waiting_permission"].includes(turn.state))
-  const restartNotice=restartTurn?restartMessages.get(restartTurn.id):undefined
-  const restartInterruption=turns.find(turn=>turn.state==="unknown"&&(turn.failure_field==="restart"||turn.failure_field==="restart_confirmed"))
-  const userTurns=new Set(messages.filter(message=>message.kind==="user").map(message=>message.turn_id))
-  const restartWaitingCount=turns.filter(turn=>["queued","accepted"].includes(turn.state)&&userTurns.has(turn.id)).length
+  const {afterMessage,botDirectoryState,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,openRequest,orphanTraces,pendingSend,queuedCount,requestBots,requestCards,requestIO,requestReading,requests,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,setOpenRequest,showDispatched,stopText,unknownCount,visibleTurn}=useChatActivity({activeTurn,activity,bot,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,roster,sendBaselineSeq,sending,source,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w})
   const queuePaused=queuedCount>0&&unknownCount>0&&!restartNotice
-  const requestTurnReview=async()=>{
-    const result=await send({text:w.turnReviewPrompt})
-    if(valid()&&result.state==="accepted")toast(w.turnReviewAccepted)
-    if(valid()&&result.state==="refused"&&["pa_stale_version","pa_stale_generation"].includes(result.code??""))void refresh(true)
-    return result.state
-  }
-  const {showTurnReview,clearTurnReview}=useTurnReviewDismissal({draftKey,head,turns,restartInterruption,visible:!thread&&!restartNotice&&!reconnecting})
-  const canRequestTurnReview=enabled&&!unknown&&!busy&&!legacyBlocked()&&!call.active&&!activeTurn
-    &&!editingHandoff&&!handoff.busy&&!handoff.error&&handoff.card?.state!=="draft"
-  const taskRows=head?.background_tasks
-  const tasks=thread||recoveryRequired?[]:taskRows??[]
-  const {backgroundRunning,capsuleTasks,exchangeRunning}=backgroundWorkPlacement(tasks,chatTimeline,head?.current_fence)
-  const exchangeReplyTurns=new Set(messages.flatMap(message=>message.exchange&&message.turn_id===message.exchange.reply_turn_id?[message.turn_id]:[]))
-  // A snapshot includes the last finished turn alongside the active one.
-  const visibleInterruptions=turns.filter(turn=>!["queued","accepted","running","waiting_permission"].includes(turn.state)
-    &&(turn.state!=="succeeded"||!activeTurn&&!exchangeRunning)
-    &&turn.failure_field!=="restart_resumed"&&!(restartNotice&&turn.id===restartInterruption?.id)
-    &&!(turn.state==="cancelled"&&(!turn.failure_code&&!turn.started_at||exchangeReplyTurns.has(turn.id))))
-  const queueLimited=queuedCount>turns.filter(turn=>turn.state==="queued"||turn.state==="accepted").length
-  const waitingTurn=!visibleTurn&&live?turns.find(turn=>(turn.state==="accepted"||turn.state==="queued")&&messages.at(-1)?.id===turn.message_id):undefined
-  const browserAvailable=!thread&&botBrowserSupported(source)
-  const canReadActions=!!data&&!recoveryRequired&&source.current?.()!==false&&canMarkConversationRead(data.source)
-  // Closed details read only when the conversation actually moves; the open panel follows every chat read.
-  const servers=useDevServerObservation({source,bot,enabled,active:!thread&&canReadActions&&!browserOpener&&!templateOpener,pulse:infoOpen&&infoTab==="details"?head:head?.event_frontier})
-  const serverLabel=serverTitle(servers.state,w)
-  const legacyLocked=legacyBlocked()
-  const legacyProblem=view.unverifiedDrafts.problem(draftKey)
-  const legacyRows=view.unverifiedDrafts.history(draftKey,scope)
-  const legacyDrafts=legacyLocked&&!legacyRows.length&&entryDraft.text?[entryDraft]:legacyRows
-  const canEditLegacy=enabled&&!busy&&!unknown&&!legacyLocked&&!call.active&&!text&&!quote&&!images.length&&!files.length&&!filesLost
-  const editLegacyDraft=(draft:{text:string;quote:string})=>{
-    if(!canEditLegacy||!valid())return
-    changeText(draft.text)
-    if(draft.quote){setQuote(draft.quote);view.quotes.set(draftKey,draft.quote)}
-    flush()
-    scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")?.focus()
-  }
-  const removeLegacyDraft=()=>{
-    if(!valid())return
-    setLegacyRemoveFailed(!view.unverifiedDrafts.dismiss(draftKey,scope))
-    repaintJournal()
-  }
+  const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,data,draftKey,editingHandoff,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,send,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
   const {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping:backgroundStopping,outcomes:backgroundOutcomes,error:backgroundError}=useBackgroundTasks({
     source,current,bot,identity,enabled,valid,recovering:()=>recovery.current,refresh:()=>refresh(),taskRows,openDetails:()=>openInfo("details"),identityButton,w})
   const renderExchangeWork=(exchangeID:string,sender:W.ProjectAssistantBot|undefined,name:string)=>{
@@ -762,7 +541,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
           discardFailed={discardFailed===pendingSend.intent.command.idempotency_key} onDiscard={()=>discardSend(pendingSend)} w={w} language={language}/>
       : <small><span className="pa-send-spinner" aria-hidden="true"/>{w.sending}</small>}
   </article>
-  const sendCtx=():SendContext=>({assetKey,attachmentsFor,busy,call,canTryText,changeText,clearPendingAttachments,composerState,current,currentData,draftKey,editingHandoff,enabled,fail,fence,files,filesLost,flush,followingRef,handoff,headRef,imageReads,images,key,leadSetup,legacyBlocked,messages,missingFiles,missingPictures,mutate,observation,pauseComposer,paused,pausedAssets,pausedKey,pendingAttachments,pendingRows,quote,read,reads,recovering,recoveringID,recoveryKey,refresh,rememberFiles,repaintJournal,request,retryInFlight,retrySend,retrying,scope,scroll,sendAuthorityLost,sendBaselineSeq,sendInFlight,setBusy,setDiscardFailed,setDraftDurable,setError,setFileError,setFiles,setFilesLost,setFollowing,setImages,setLocalSend,setPaused,setPendingAttachments,setQuote,setReceipt,setRecovery,setRecoveryNotice,setRetrying,setSending,setSkipMissing,setText,setUnknown,setUploading,skipMissing,source,text,thread,uncertain,unknown,uploadControl,valid,view,w})
   return <section className={`pa-chat-layout pa-chat-surface${infoOpen?" pa-info-open":""}`} aria-label={thread?.title??bot.name}><div className="pa-chat" inert={!!browserOpener} data-reconnecting={reconnecting||undefined}
     {...dragHandlers} data-file-drag={dropTarget?(dropTarget.refusal?"refused":"ready"):undefined}>
     {dropTarget&&<ChatDropTarget refusal={dropTarget.refusal} canInput={canInput} w={w}/>}
@@ -939,13 +717,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   </section>
 }
 
-function pictureFile(file:File) {
-  if(file.type.startsWith("image/"))return file
-  if(file.type)return null
-  const ext=file.name.split(".").pop()?.toLowerCase()
-  const mime=ext==="jpg"||ext==="jpeg"?"image/jpeg":ext==="png"||ext==="gif"||ext==="webp"?`image/${ext}`:null
-  return mime?new File([file],file.name,{type:mime,lastModified:file.lastModified}):null
-}
 
 function compactBlockFor(enabled:boolean,agent:string,working:boolean,session:boolean):CompactBlock{
   if(!enabled)return "readOnly"

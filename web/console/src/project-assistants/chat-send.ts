@@ -16,11 +16,11 @@ import { uploadInputs, type DraftInput } from "./inputs"
 import { clearSendAttachments, loadSendAttachments, saveSendAttachments, type SendAttachments } from "./send-attachments"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { useBotCall } from "./BotCall"
-import { botCallSendID, handoffInputRefused, type CallInput } from "./bot-call"
+import { botCallSendID, handoffInputRefused, isBotCallSend, type CallInput } from "./bot-call"
 import type { Words } from "./words"
 import { retryAllowed, retryOnce, type RetryFailure, type RetryOutcome } from "./UnsentRetry"
 
-import type { Dispatch, RefObject, SetStateAction } from "react"
+import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "react"
 
 export const TURN_REVIEW_PREFIX = "review-interrupted-"
 export const sendReplay = new WeakMap<HeldOutcome,{source:SourceClient;origin:ChatObservation}>()
@@ -489,4 +489,63 @@ export async function sendMessage(ctx:SendContext,additional?:{message?:W.Projec
     if(row)void refresh(!accepted)
   }
   return accepted?{state:"accepted",turn:answer!.resource_id}:{state:unresolved?"unknown":"refused",code}
+}
+
+export interface SendJournalInputs {
+  attachmentsFor: (held: HeldOutcome) => string
+  busy: boolean
+  clearPendingAttachments: (held: HeldOutcome) => void
+  current: () => readonly SourceClient[]
+  draftKey: string
+  enabled: boolean
+  head: W.ProjectAssistantReadViewHead | null
+  journalRevision: number
+  messages: W.ProjectAssistantMessage[]
+  pendingAttachments: Record<string, SendAttachments | null>
+  reads: RefObject<Set<AbortController>>
+  receiptCheckRevision: number
+  repaintJournal: () => void
+  retrying: string
+  scope: Pick<W.ProjectAssistantFence,"key"|"project"|"conversation_id">
+  sendCtx: () => SendContext
+  setPendingAttachments: Dispatch<SetStateAction<Record<string, SendAttachments | null>>>
+  source: SourceClient
+  timeline: W.ProjectAssistantReadViewItem[]
+  valid: () => boolean
+  view: ViewState
+}
+
+export function useSendJournal(c:SendJournalInputs) {
+  const {attachmentsFor,busy,clearPendingAttachments,current,draftKey,enabled,head,journalRevision,messages,pendingAttachments,reads,receiptCheckRevision,repaintJournal,retrying,scope,sendCtx,setPendingAttachments,source,timeline,valid,view}=c
+  const pendingRows=view.heldOutcomes.aside(draftKey).filter(row=>
+    !isBotCallSend(row.intent.command.idempotency_key)&&sameConversation(row.intent.fence,scope))
+  const pendingKey=JSON.stringify(pendingRows.map(attachmentsFor))
+  // effect-exception(other): Loads each pending row's stored attachments into a per-key map as each answers; useRead has one answer per key.
+  useEffect(()=>{
+    let active=true
+    for(const row of pendingRows){
+      const storageKey=attachmentsFor(row)
+      if(pendingAttachments[storageKey]!==undefined)continue
+      void loadSendAttachments(storageKey).catch(()=>undefined).then(value=>{
+        if(active)setPendingAttachments(old=>({...old,[storageKey]:value??null}))
+      })
+    }
+    return()=>{active=false}
+  },[pendingKey,draftKey])
+  useEffect(()=>{
+    for(const row of pendingRows){
+      if(!admittedReceipt(row.receipt)||!messages.some(m=>m.kind==="user"&&m.turn_id===row.receipt?.resource_id&&sameConversation(m.fence,scope)))continue
+      const id=row.intent.command.idempotency_key
+      view.heldOutcomes.settleAside(draftKey,id);clearPendingAttachments(row);repaintJournal()
+    }
+  },[timeline,journalRevision,draftKey])
+  // effect-exception(write): Checks send receipts and retries unadmitted sends.
+  useEffect(()=>{
+    if(!enabled||busy||retrying||document.visibilityState==="hidden")return
+    const control=new AbortController()
+    reads.current.add(control)
+    void checkHeldReceipts(sendCtx(),control)
+    return()=>{control.abort();reads.current.delete(control)}
+  },[enabled,busy,retrying,head?.event_frontier,pendingKey,journalRevision,receiptCheckRevision,draftKey,source,current,valid])
+  return {pendingRows}
 }

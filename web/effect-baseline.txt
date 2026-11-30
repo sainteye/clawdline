@@ -142,7 +142,7 @@ web/console/src/project-assistants/CharterAsk.tsx	1	0	0
 web/console/src/project-assistants/CharterPage.tsx	8	0	3
 web/console/src/project-assistants/CharterPlaybooks.tsx	3	0	0
 web/console/src/project-assistants/CharterWorkflow.tsx	2	0	0
-web/console/src/project-assistants/Chat.tsx	15	0	3
+web/console/src/project-assistants/Chat.tsx	10	0	0
 web/console/src/project-assistants/ChatJump.tsx	1	0	0
 web/console/src/project-assistants/ChatModel.tsx	1	0	0
 web/console/src/project-assistants/ChatRows.tsx	2	0	2
@@ -182,6 +182,7 @@ web/console/src/project-assistants/WorkResultCard.tsx	2	0	1
 web/console/src/project-assistants/WorkingIndicator.tsx	1	0	0
 web/console/src/project-assistants/WorkingTransition.tsx	2	0	0
 web/console/src/project-assistants/bot-viewing.ts	0	1	0
+web/console/src/project-assistants/chat-attachments.ts	2	0	1
 web/console/src/project-assistants/chat-background-tasks.ts	2	0	0
 web/console/src/project-assistants/chat-collections.ts	1	0	1
 web/console/src/project-assistants/chat-file-drop.tsx	1	0	0
@@ -190,6 +191,7 @@ web/console/src/project-assistants/chat-queue.tsx	1	0	0
 web/console/src/project-assistants/chat-read-cursor.ts	1	0	1
 web/console/src/project-assistants/chat-read-paint.ts	2	0	0
 web/console/src/project-assistants/chat-read.ts	3	0	1
+web/console/src/project-assistants/chat-send.ts	3	0	2
 web/console/src/project-assistants/message-arrivals.ts	1	0	0
 web/console/src/project-assistants/message-focus.ts	1	0	0
 web/console/src/project-assistants/roster-feedback.ts	2	0	0
