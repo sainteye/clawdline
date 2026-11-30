@@ -159,33 +159,54 @@ func (l Launcher) openPane(ctx context.Context, create []string, cwd, command, r
 	// so the choice is made here without it (homeSession); with no warm
 	// session the call is exactly what it was.
 	newWindow := len(create) > 0 && create[0] == "new-window"
+	newSessionName := ""
+	if len(create) >= 4 && create[0] == "new-session" && create[2] == "-s" {
+		newSessionName = create[3]
+	}
 	id := ""
+	sessionEnv := ""
+	warmManaged := false
 	if newWindow {
 		target, ok := homeSession(ctx, bin)
 		switch {
 		case !ok:
 			create = []string{"new-session", "-d", "-s", startedSessionName, "-P", "-F", "#{pane_id}"}
+			newSessionName = startedSessionName
 		case target != "":
-			if warm, took := l.Warm.take(ctx, bin, cwd, target); took {
-				id = warm
+			if warm, env, took := l.Warm.take(ctx, bin, cwd, target); took {
+				id, sessionEnv, warmManaged = warm, env, true
 			}
 			create = append(append([]string{}, create...), "-t", target+":")
 		}
-		if l.Warm != nil {
-			defer func() {
-				go func() {
-					// After the assistant has had its moment: a second shell
-					// reading rc files beside it would slow the start it follows.
-					time.Sleep(warmReplenishDelay)
-					ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-					defer cancel()
-					l.Warm.Replenish(ctx, bin, cwd)
-				}()
-			}()
+	}
+	if id == "" && newSessionName != "" {
+		warm, env, took, sessionErr := l.Warm.takeForSession(ctx, bin, cwd, newSessionName)
+		if sessionErr != nil {
+			if sessionErr.Error() == "" {
+				return "", Failure{Message: refused}
+			}
+			return "", Failure{Message: sessionErr.Error()}
+		}
+		if took {
+			id, sessionEnv, warmManaged = warm, env, true
 		}
 	}
-	if err := clearTmuxAssistantIdentity(ctx, bin); err != nil {
-		return "", Failure{Message: err.Error()}
+	if (newWindow || newSessionName != "") && l.Warm != nil && cwd != "" {
+		defer func() {
+			go func() {
+				// After the assistant has had its moment: a second shell
+				// reading rc files beside it would slow the start it follows.
+				time.Sleep(warmReplenishDelay)
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+				defer cancel()
+				l.Warm.Replenish(ctx, bin, cwd)
+			}()
+		}()
+	}
+	if !warmManaged {
+		if err := clearTmuxAssistantIdentity(ctx, bin); err != nil {
+			return "", Failure{Message: err.Error()}
+		}
 	}
 	if id == "" {
 		args := append(append([]string{}, create...), l.paneLocale(ctx)...)
@@ -204,14 +225,14 @@ func (l Launcher) openPane(ctx context.Context, create []string, cwd, command, r
 			return "", Failure{Message: err.Error()}
 		}
 	}
-	if _, err := runTmux(ctx, bin, "set-option", "-p", "-t", id, "@clawdline_managed", "1"); err != nil {
-		l.discard(ctx, bin, id)
-		return "", Failure{Message: "tmux could not mark the new Clawdline pane: " + err.Error()}
-	}
-	sessionEnv, err := runTmux(ctx, bin, "show-environment", "-t", id)
-	if err != nil {
-		l.discard(ctx, bin, id)
-		return "", Failure{Message: "tmux could not inspect the new pane's environment: " + err.Error()}
+	if !warmManaged {
+		sessionEnv, err = runTmux(ctx, bin,
+			"set-option", "-p", "-t", id, "@clawdline_managed", "1", ";",
+			"show-environment", "-t", id)
+		if err != nil {
+			l.discard(ctx, bin, id)
+			return "", Failure{Message: "tmux could not prepare the new Clawdline pane: " + err.Error()}
+		}
 	}
 	var stale []string
 	for _, line := range strings.Split(sessionEnv, "\n") {

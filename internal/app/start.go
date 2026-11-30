@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"sync"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -201,12 +202,7 @@ func (s Starter) Start(ctx context.Context, place projects.Place, assistant, mod
 	if !placeIsDirectory(place.Path) {
 		return Started{}, notFound("No place named that")
 	}
-	// Each fact asked once and held: asking twice is a second subprocess that
-	// may by then answer differently.
-	itermOpen, _ := s.Launcher.ITermRunning(ctx)
-	reach := projects.TmuxReach(s.Launcher.TmuxReach(ctx))
-	choice := s.Terminal()
-	plan := projects.ChoosePlan(choice, itermOpen, reach)
+	choice, plan := s.chooseTerminalPlan(ctx)
 	launchArgs := projects.UpdateCheckArgs(assistant)
 	if assistant == projects.AssistantCodex && resume == "" && s.CodexSessionPermission != nil {
 		launchArgs = append(launchArgs, projects.CodexSessionPermissionArgs(s.CodexSessionPermission())...)
@@ -365,4 +361,36 @@ func openRefusal(err error, app string) StartRefusal {
 func placeIsDirectory(path string) bool {
 	st, err := os.Stat(path)
 	return err == nil && st.IsDir()
+}
+
+// chooseTerminalPlan asks only what the configured terminal choice can branch
+// on, and probes iTerm2 and tmux in parallel when auto needs both.
+func (s Starter) chooseTerminalPlan(ctx context.Context) (projects.TerminalChoice, projects.PlanKind) {
+	choice := s.Terminal()
+	var itermOpen bool
+	var reach projects.TmuxReach
+	switch choice {
+	case projects.TerminalTmux:
+		reach = projects.TmuxReach(s.Launcher.TmuxReach(ctx))
+	case projects.TerminalITermNative:
+		itermOpen, _ = s.Launcher.ITermRunning(ctx)
+	case projects.TerminalITerm:
+		itermOpen, _ = s.Launcher.ITermRunning(ctx)
+		if itermOpen {
+			reach = projects.TmuxReach(s.Launcher.TmuxReach(ctx))
+		}
+	default:
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			itermOpen, _ = s.Launcher.ITermRunning(ctx)
+		}()
+		go func() {
+			defer wg.Done()
+			reach = projects.TmuxReach(s.Launcher.TmuxReach(ctx))
+		}()
+		wg.Wait()
+	}
+	return choice, projects.ChoosePlan(choice, itermOpen, reach)
 }

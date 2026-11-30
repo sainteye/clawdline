@@ -8,8 +8,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -467,10 +465,12 @@ func (s *Server) startPlace(w http.ResponseWriter, r *http.Request, id, assistan
 			return
 		}
 		writeJSON(w, contract.PlaceStarted{OK: true, ID: made.ID, Backend: contract.BackendOwned, Assistant: assistant, Model: model, Persona: made.Persona, Place: place.ID, CWD: place.Path, At: time.Now().Unix()})
-		s.lists().startConfirmed(made.ID)
+		if ready := s.lists().startConfirmed(made.ID); ready != nil {
+			go ready()
+		}
 		return
 	}
-	if assistantNeedsSignIn(ctx, assistant) {
+	if s.assistantNeedsSignIn(ctx, assistant) {
 		name := "Claude Code"
 		if assistant == projects.AssistantCodex {
 			name = "Codex"
@@ -505,51 +505,15 @@ func (s *Server) startPlace(w http.ResponseWriter, r *http.Request, id, assistan
 // A known signed-out CLI needs a guided retry before opening its tmux pane.
 // Unknown answers from older CLIs are left to the regular start path.
 func assistantNeedsSignIn(parent context.Context, assistant string) bool {
-	if projects.OwnedAssistant(assistant) {
+	if projects.OwnedAssistant(assistant) || assistantHasDirectCredentials(assistant) {
 		return false // Auth remains unknown; never probe Claude instead.
 	}
-	if assistant == projects.AssistantClaude && (os.Getenv("ANTHROPIC_API_KEY") != "" ||
-		os.Getenv("ANTHROPIC_AUTH_TOKEN") != "" || os.Getenv("CLAUDE_CODE_USE_BEDROCK") != "" ||
-		os.Getenv("CLAUDE_CODE_USE_VERTEX") != "" || os.Getenv("CLAUDE_CODE_USE_FOUNDRY") != "") ||
-		assistant == projects.AssistantCodex && os.Getenv("OPENAI_API_KEY") != "" {
-		return false
-	}
-	name := "claude"
-	args := []string{"auth", "status", "--json"}
-	if assistant == projects.AssistantCodex {
-		name, args = "codex", []string{"login", "status"}
-	}
-	path, err := exec.LookPath(name)
-	if err != nil {
-		home, _ := os.UserHomeDir()
-		for _, dir := range []string{home + "/.local/bin", home + "/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"} {
-			candidate := filepath.Join(dir, name)
-			if st, statErr := os.Stat(candidate); statErr == nil && st.Mode()&0111 != 0 {
-				path = candidate
-				break
-			}
-		}
-	}
+	path, _ := resolveAssistantBinary(assistant)
 	if path == "" {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, path, args...)
-	command.Env = append(os.Environ(), "LC_ALL=C")
-	output, err := command.CombinedOutput()
-	if ctx.Err() != nil {
-		return false
-	}
-	if assistant == projects.AssistantCodex {
-		return err != nil && strings.TrimSpace(string(output)) == "Not logged in"
-	}
-	var status struct {
-		LoggedIn    *bool  `json:"loggedIn"`
-		APIProvider string `json:"apiProvider"`
-	}
-	return json.Unmarshal(output, &status) == nil && status.APIProvider == "firstParty" &&
-		status.LoggedIn != nil && !*status.LoggedIn
+	needs, _ := probeAssistantSignIn(parent, assistant, path)
+	return needs
 }
 
 func (s *Server) resumePlace(w http.ResponseWriter, r *http.Request, id, assistant, conversation, persona string) {
@@ -564,8 +528,15 @@ func (s *Server) resumePlace(w http.ResponseWriter, r *http.Request, id, assista
 	defer release()
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	starter := s.starter(s.readForStart(ctx))
-	place, ok := starter.Place(ctx, id)
+	place, ok := s.projectReaders().places.RegisteredForStart(id)
+	var reading startReading
+	if !ok {
+		reading = s.readForStart(ctx)
+	}
+	starter := s.starter(reading)
+	if !ok {
+		place, ok = starter.Place(ctx, id)
+	}
 	if !ok {
 		log.Printf("audit place.resume place=%.64s ok=0 why=not_found", id)
 		writePlaceRefusal(w, http.StatusNotFound, "not_found", "No place named that", "")
@@ -600,9 +571,18 @@ func (s *Server) resumePlace(w http.ResponseWriter, r *http.Request, id, assista
 	}
 	log.Printf("audit place.resume place=%s cwd=%q assistant=%s session=%s persona=%s ok=1 id=%s",
 		place.ID, place.Path, assistant, conversation, persona, made.ID)
+	isTmux := made.Backend == string(session.BackendTmux)
+	if isTmux {
+		s.inventory.Held.OpenedTmux(made.ID)
+		s.launchHolds().opened(made.ID)
+	}
 	writeJSON(w, contract.PlaceResumed{OK: true, ID: made.ID, Backend: contract.Backend(made.Backend),
 		Assistant: assistant, Persona: persona, Place: place.ID, CWD: place.Path, Session: conversation,
 		Attach: made.Attach, At: time.Now().Unix()})
+	ready := s.lists().startConfirmed(made.ID)
+	if isTmux {
+		s.screens.ObserveTmuxLaunch(made.ID, session.Assistant(assistant), ready)
+	}
 }
 
 func (s *Server) pastRoute(w http.ResponseWriter, r *http.Request, id, assistant string) {

@@ -2269,6 +2269,8 @@
   "capacityRow.places.setup_readers.what": "Clawdline 為專案清單的設定狀態標示，最多同時讀幾個專案的設定檔。若某次讀取卡住（例如受保護的資料夾），不會擴大成一堆卡住的讀取。",
   "capacityRow.places.setup_wait_seconds.full": "時間到時，清單會先顯示，部分標示暫時空著；之後重新整理就會補上。你不用做任何事。",
   "capacityRow.places.setup_wait_seconds.what": "專案清單最多等多久新的設定狀態讀取，時間到就先回覆已有的部分。受保護的資料夾可能讓開檔一直卡著，清單不該跟著卡住。",
+  "capacityRow.places.sign_in_check_age_seconds.full": "時間一到，下次啟動 Session 時會重新檢查助手 CLI 的登入狀態。未登入的結果絕不快取，登入後下次啟動就會立刻放行。",
+  "capacityRow.places.sign_in_check_age_seconds.what": "啟動新 Session 時，已確認登入的 Claude Code 或 Codex 狀態會沿用多久才重新執行 CLI 登入檢查。",
   "capacityRow.planreview.blocking_listed.full": "這是單則訊息的上限。其餘的會寫成「還有 N 個」，完整審查結果仍保留在審查任務裡；不會遺失任何東西。",
   "capacityRow.planreview.blocking_listed.what": "Feature 或 Epic 的計畫審查有阻擋性問題、工作因此被擋下時，訊息裡會點名幾個問題。只點名幾個，就算審查找出幾十個，訊息仍讀得下去。",
   "capacityRow.projectfiles.file_bytes.full": "更大的檔案會標示為「太大」，在這裡無法打開或儲存。請用你自己的編輯器修改。",

@@ -226,6 +226,9 @@ type Server struct {
 	// projectKeys holds each working directory's Project key for the
 	// session list's `project_key` (project_keys.go).
 	projectKeys projectKeyCache
+	// signInChecks caches proven signed-in CLI probes per binary stamp
+	// (start_auth_cache.go) so repeated Session starts skip redundant subprocesses.
+	signInChecks signInCheckCache
 	// turns keeps each working session's turn start steady across readings,
 	// so `working_since` is a change only when a new turn starts (sessions.go).
 	turns workingClock

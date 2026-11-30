@@ -2269,6 +2269,8 @@
   "capacityRow.places.setup_readers.what": "How many projects' setup files Clawdline reads at the same time for the project list's setup badges. If one read stalls, for example on a protected folder, it can't multiply into many stuck reads.",
   "capacityRow.places.setup_wait_seconds.full": "When time is up the list appears with some badges missing; they fill in on a later refresh. Nothing for you to do.",
   "capacityRow.places.setup_wait_seconds.what": "How long the project list waits for new setup badge readings before answering with what it has. A protected folder can make a file open wait indefinitely, and the list shouldn't hang with it.",
+  "capacityRow.places.sign_in_check_age_seconds.full": "When time is up the next Session start checks the assistant CLI's sign-in status again. Signed-out results are never cached, so signing in lets the next start proceed right away.",
+  "capacityRow.places.sign_in_check_age_seconds.what": "How long a confirmed signed-in check for Claude Code or Codex is reused before running the CLI's status command again when starting a new Session.",
   "capacityRow.planreview.blocking_listed.full": "This is a ceiling on one message. The rest are counted as and N more, and the full review stays on the review task; nothing is lost.",
   "capacityRow.planreview.blocking_listed.what": "How many blocking problems from a plan review are named when work on a Feature or Epic is held back until the plan is fixed. Naming a few keeps the message readable even when a review found dozens.",
   "capacityRow.projectfiles.file_bytes.full": "A larger file is shown as too large and can't be opened or saved there. Edit it in your own editor.",
