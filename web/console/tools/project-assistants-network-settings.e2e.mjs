@@ -77,8 +77,8 @@ async function waitHeld(){for(let n=0;n<100&&!held;n++)await new Promise(r=>setT
 try{
  await connect()
  for(const language of ["en","zh-Hant"]){
-  const zh=language!=="en",settings=zh?"Bot 設定":"Bot settings",title=zh?"Bot 連線對象":"Bot reachability",unavailable=zh?"這個來源尚未設定連線服務。":"This source has no configured reachability service.";
-  await browser("open",origin+"/?lang="+language);await browser("viewport",zh?"mobile":"desktop");await waitText(settings);await browser("click",settings);await openSection(zh?"網路存取":"Network access");await waitLabel(title);await waitText(unavailable);
+  const zh=language!=="en",settings=zh?"Bot 設定":"Bot settings",title=zh?"Bot 連線對象":"Bot reachability",unavailable=zh?"這個來源尚未設定連線服務。":"This source has no configured reachability service.",account=zh?"這台機器還沒連接 Cloud 帳號，所以這些開關還不能打開。":"This machine is not connected to a Cloud account, so these switches stay off.";
+  await browser("open",origin+"/?lang="+language);await browser("viewport",zh?"mobile":"desktop");await waitText(settings);await browser("click",settings);await openSection(zh?"網路存取":"Network access");await waitLabel(title);await waitText(unavailable).catch(()=>waitText(account));
   assert.equal(await evaluate('document.querySelectorAll(".pa-network-settings [role=switch]").length'),0,"unconfigured source offers no working switch");
   await evaluate('document.querySelector(".pa-network-settings").scrollIntoView({block:"center"})');
   await browser("screenshot","--out",path.join(artifacts,language+"-network-unavailable.jpg"));await writeFile(path.join(artifacts,language+"-network-unavailable.html"),await evaluate("document.documentElement.outerHTML"));

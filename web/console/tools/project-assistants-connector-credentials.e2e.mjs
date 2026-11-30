@@ -79,7 +79,7 @@ try{
   await connect()
   for(const language of ["en","zh-Hant"]){
     const zh=language!=="en",settings=zh?"Bot 設定":"Bot settings",save=zh?"儲存":"Save";
-    await browser("open",origin+"/?lang="+language);await browser("viewport",zh?"mobile":"desktop");await waitText(settings);await browser("click",settings);await openSection(zh?"應用程式技能與連接器":"Application skills and connectors");await waitText("Owned folder fixture");
+    await browser("open",origin+"/?lang="+language);await browser("viewport",zh?"mobile":"desktop");await waitText(settings);await browser("click",settings);await openSection(zh?"應用程式技能與連接器":"Application skills and connectors");await browser("click",zh?"顯示未使用的":"Show unused");await waitText("Owned folder fixture");
     // Application selections are labelled switches; press only the ones still off.
     for(const name of ["Owned folder fixture","fixture-connector"]){const sel=`.pa-settings-group button[role="switch"][aria-label=${JSON.stringify(name)}]`;await pressAt(`()=>document.querySelector(${JSON.stringify(sel+'[aria-checked="false"]')})`);assert.equal(await evaluate(`document.querySelector(${JSON.stringify(sel)})?.getAttribute("aria-checked")`),"true",name+" switch is on")}
     await browser("click",save);await waitText("Settings saved");await browser("click",settings);await openSection(zh?"應用程式技能與連接器":"Application skills and connectors");await waitText(zh?"輸入或更換連接器憑證":"Enter or replace connector credential");

@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"sync"
 	"time"
@@ -198,12 +199,31 @@ func (s *Server) botNetworkAccount(context.Context) (string, error) {
 	}
 	return n.identity.AccountID, nil
 }
+func networkCapabilityReason(err error) string {
+	var f *pa.Failure
+	if errors.As(err, &f) && f.Field != "" {
+		return f.Field
+	}
+	return "bot_cloud_unavailable"
+}
+
 func (s *Server) botNetworkCapabilities(ctx context.Context, account, machine string) pa.NetworkCapabilities {
-	result := pa.NetworkCapabilities{Peer: pa.NetworkCapability{State: pa.NetworkUnavailable, Reason: "bot_cloud_unavailable"}, Assistants: pa.NetworkCapability{State: pa.NetworkUnavailable, Reason: "assistant_unconfigured"}}
+	result := pa.NetworkCapabilities{Peer: pa.NetworkCapability{State: pa.NetworkUnavailable, Reason: "bot_cloud_unconfigured"}, Assistants: pa.NetworkCapability{State: pa.NetworkUnavailable, Reason: "assistant_unconfigured"}}
 	s.projectAssistants.mu.RLock()
 	n := s.projectAssistants.network
 	s.projectAssistants.mu.RUnlock()
-	if n == nil || account != n.identity.AccountID || machine != n.identity.MachineID || n.current(ctx) != nil {
+	if n == nil {
+		return result
+	}
+	if account != n.identity.AccountID || machine != n.identity.MachineID {
+		result.Peer.Reason = "bot_cloud_identity"
+		return result
+	}
+	if err := n.current(ctx); err != nil {
+		result.Peer.Reason = networkCapabilityReason(err)
+		if result.Peer.Reason == "bot_cloud_disabled" {
+			result.Peer.State = pa.NetworkSetupRequired
+		}
 		return result
 	}
 	n.mu.Lock()
@@ -211,6 +231,8 @@ func (s *Server) botNetworkCapabilities(ctx context.Context, account, machine st
 	n.mu.Unlock()
 	if ready {
 		result.Peer = pa.NetworkCapability{State: pa.NetworkReady}
+	} else {
+		result.Peer.Reason = "bot_cloud_connecting"
 	}
 	if n.assistant != nil {
 		result.Assistants = n.assistant.capability(ctx)

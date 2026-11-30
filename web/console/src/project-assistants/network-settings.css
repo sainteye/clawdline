@@ -4,3 +4,5 @@
 .pa-network-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .8rem; border-top: 1px solid var(--border); }
 .pa-network-row > div { min-width: 0; }
 .pa-network-row > button { flex-shrink: 0; }
+.pa-network-setup { display:flex; flex-direction:column; align-items:flex-start; gap:8px; }
+.pa-network-setup a { color:#e39567; }
