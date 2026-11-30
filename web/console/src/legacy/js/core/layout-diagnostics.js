@@ -117,7 +117,7 @@ function activeElement() {
     if (!el) return null;
     return {
         tag: el.tagName || "", id: el.id || "", type: el.type || "",
-        editable: !!el.isContentEditable,
+        editable: !!el.isContentEditable || el.matches("textarea:read-write, input:read-write"),
         inList: !!(el.closest && el.closest(".pane-list")),
         inDetail: !!(el.closest && el.closest(".pane-detail"))
     };

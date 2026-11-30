@@ -2738,10 +2738,10 @@ test("Clawdfather's icon opens the Snippet / Playbook sheet on its own tab, and 
       // A press puts the words in the box and sends nothing.
       await tab.press(".clawdfather-custom-pick")
       assert.equal(await tab.run(`document.getElementById('snippets')?.hidden`), true)
-      assert.match(await tab.run(`document.getElementById('msg')?.textContent`), /Clean every landed worktree/)
+      assert.match(await tab.run(`document.getElementById('msg')?.value`), /Clean every landed worktree/)
       await tab.press("#detail-snippets")
       await tab.press(`${rows}:nth-child(2)`)
-      assert.match(await tab.run(`document.getElementById('msg')?.textContent`), /整理這台機器目前各 Session/)
+      assert.match(await tab.run(`document.getElementById('msg')?.value`), /整理這台機器目前各 Session/)
 
       // The other two tabs are the same ones every Session has; a Clawdfather action is not a snippet.
       await tab.press("#detail-snippets")

@@ -5,7 +5,7 @@ import { decodeToolDraft, encodeToolDraft, toolMessage, type ToolAttachment, typ
 import { shortcutAria } from "../shortcuts.js"
 import type { AssistantFactsReading } from "./assistant-facts.js"
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
-import type { ReactNode, RefObject } from "react"
+import type { ReactNode } from "react"
 import type { AssistantSkill, SessionRow } from "@clawdline/contract"
 import { antigravitySlashDraft, assistantComposeAdmits, assistantProtocolOwned, assistantLabel, assistantUnavailable, assistantStateCurrent, type AssistantFacts } from "./antigravity-ui.js"
 import { currentCatalogTag, catalogWord } from "../catalog.js"
@@ -39,7 +39,7 @@ import { deliverUntilSeen, pendingSends, nextMessages, queueSessionInputInBrowse
 import { Waiting } from "./Waiting.js"
 import { ImageMarkup } from "./ImageMarkup.js"
 import { usePromptSuggestion } from "./prompt-suggestions.js"
-import "./prompt-suggestions.css"
+import "./composer-field.css"
 import { ComposerBox } from "./ComposerBox.js"
 import { voiceSource } from "./voice-source.js"
 import "./voice-source.css"
@@ -51,16 +51,14 @@ import { commandCatalog } from "../legacy/command-catalog.js"
 import { nativeTerminalAvailable, nativeTerminalCommand } from "./native-terminal-command.js"
 import { droppedFiles, droppedReferences, nativeDroppedPaths } from "./file-drop.js"
 import { resumeCommandQuery } from "./resume-command.js"
-import { composerBoxClass, createComposerCompositionHandlers, shouldRefreshKeyboardBar } from "./composer-ime.js"
+import { createComposerCompositionHandlers } from "./composer-ime.js"
 
 /**
  * The composer, as the original's `form#composer` is built.
  *
  * Same seven children in the same order — `.waiting`, `.shots`, `.voice`,
  * `.skill-menu`, `.box`, `input#pick`, `.why` — and inside the box the same four:
- * `button.attach`, `button.mic`, `div#msg.msg` and `button.send`. The message box
- * is a `contenteditable` div, as it is there; `legacy/composer.css` sizes it by
- * that element and nothing else (see the note on `.composer .msg` there).
+ * `button.attach`, `button.mic`, the message field and `button.send`.
  *
  * What this daemon cannot do is still drawn, switched off, rather than left out:
  * a row that is missing reads as something the reader misremembered.
@@ -93,8 +91,6 @@ import { composerBoxClass, createComposerCompositionHandlers, shouldRefreshKeybo
  * reason; a completed pairing or an explicit retry opens it again.
  *
  * `hasKeyboard` and `words` come from the copied modules through the bridge.
- * `useKeyboardBar` below is still a local rendering of `input/edges.js`, which
- * is not among the copied modules.
  */
 export function Composer({
   row,
@@ -136,7 +132,7 @@ export function Composer({
 }) {
   const T = L.strings
   const allowPictures = !remote || remote.allowPictures
-  const msg = useRef<HTMLDivElement>(null)
+  const msg = useRef<HTMLTextAreaElement>(null)
   const send = useRef<HTMLButtonElement>(null)
   const [text, setText] = useState("")
   const [tool, setTool] = useState<ToolAttachment | null>(null)
@@ -161,7 +157,7 @@ export function Composer({
       if (!draft.durable) warnDraft()
       const decoded = decodeToolDraft(draft.text)
       toolAttachment.current = decoded.attachment; setTool(decoded.attachment)
-      msg.current.textContent = decoded.text
+      msg.current.value = decoded.text
       setText(decoded.text)
       setDraftReady(true)
     }).catch(() => {
@@ -233,7 +229,6 @@ export function Composer({
   rowRef.current = row
 
   const composing = useRef(false)
-  useKeyboardBar(msg, composing)
 
   useEffect(() => {
     const dialog = voiceInstallDialog.current
@@ -287,7 +282,7 @@ export function Composer({
   useEffect(() => {
     const draft = remote?.restoreDraft
     if (!draftReady || !draft || !msg.current) return
-    msg.current.textContent = draft.text
+    msg.current.value = draft.text
     setText(draft.text)
     saveText(draft.text)
     if (allowPictures) Shots.restore(draft.images)
@@ -310,10 +305,7 @@ export function Composer({
     const paste = (ev: ClipboardEvent) => {
       if (!open.current.on || !open.current.allowPictures) return
       if (document.activeElement === document.getElementById("filter")) return
-      // The box runs first and takes anything with words in it; a paste
-      // already spoken for is left alone.
-      if (ev.defaultPrevented) return
-      if (!carriesPicture(ev.clipboardData)) return
+      if (ev.defaultPrevented || !carriesPicture(ev.clipboardData)) return
       ev.preventDefault()
       Shots.add(ev.clipboardData?.files, say)
     }
@@ -390,21 +382,20 @@ export function Composer({
     if (!sendWidth.current.px) sendWidth.current.px = button.offsetWidth
   })
 
-  /** What is in the box, as text. `innerText`, so line breaks survive; a non-breaking space becomes an ordinary one. */
-  const rawText = () => msg.current?.textContent
-    ? String(msg.current.innerText || "").replace(/\u00A0/g, " ") : ""
+  const rawText = () => msg.current?.value ?? ""
   const changed = () => {
     promptSuggestion.dismiss()
-    setText(rawText())
-    saveText(rawText())
+    const draft = rawText()
+    setText(draft)
+    saveText(draft)
     setFailure("")
     skillsChanged()
   }
-  const ime = createComposerCompositionHandlers({ composing, element: () => msg.current, readText: rawText, onChanged: changed, onStart: promptSuggestion.dismiss })
+  const ime = createComposerCompositionHandlers({ composing, onChanged: changed, onStart: promptSuggestion.dismiss })
 
   const acceptPromptSuggestion = (): boolean => {
     const el = msg.current
-    if (!ghost || !el || composing.current || (el.textContent ?? "") !== "" || !on || inFlight.current) return false
+    if (!ghost || !el || composing.current || el.value !== "" || !on || inFlight.current) return false
     const accepted = promptSuggestion.take(ghost.id ?? "")
     if (!accepted) return false
     el.focus({ preventScroll: true })
@@ -477,7 +468,7 @@ export function Composer({
     const skill = skills.shown ? selectedSkill(skills.matches, at) : null
     const el = msg.current
     if (!skill || !el) return false
-    el.textContent = commandInvocation(skill, remote?.assistant ?? row?.assistant) + " "
+    el.value = commandInvocation(skill, remote?.assistant ?? row?.assistant) + " "
     setText(rawText())
     saveText(rawText())
     setFailure("")
@@ -494,37 +485,19 @@ export function Composer({
 
   const caretToEnd = () => {
     const el = msg.current
-    const selection = window.getSelection()
-    if (!el || !selection) return
-    const range = document.createRange()
-    range.selectNodeContents(el)
-    range.collapse(false)
-    selection.removeAllRanges()
-    selection.addRange(range)
+    if (el) el.setSelectionRange(el.value.length, el.value.length)
   }
 
-  /** Text in at the caret through the browser's own edit, so Undo knows about it; the range is the fallback. */
+  // Preserve the browser's undo history for programmatic insertions where supported.
   const insertText = (value: string) => {
     const el = msg.current
     if (!el || !value) return
-    const selection = window.getSelection()
-    const plain = !!selection && selection.isCollapsed && value.indexOf("\n") < 0
-    const before = plain ? (el.textContent ?? "").length : -1
     try {
-      if (document.execCommand?.("insertText", false, value) && (!plain || (el.textContent ?? "").length !== before)) return
+      if (document.activeElement === el && document.execCommand?.("insertText", false, value)) return
     } catch {
-      /* the range, then */
+      // Some browsers reject the command from a beforeinput handler.
     }
-    if (!selection || !selection.rangeCount) return
-    const range = selection.getRangeAt(0)
-    if (!el.contains(range.commonAncestorContainer)) return
-    range.deleteContents()
-    const node = document.createTextNode(value)
-    range.insertNode(node)
-    range.setStartAfter(node)
-    range.collapse(true)
-    selection.removeAllRanges()
-    selection.addRange(range)
+    el.setRangeText(value, el.selectionStart, el.selectionEnd, "end")
   }
 
   /**
@@ -534,9 +507,8 @@ export function Composer({
    * heard the wrong thing is then a typo rather than an incident. Only the
    * separate send control (`sendDictation`) delivers words unread, because
    * the person chose that for this message. The join rule is the
-   * copied `core/compose-text.js`, so a sentence dictated after a typed one is
-   * a sentence and not one long word, and a box holding the `<br>` a browser
-   * left behind does not get a leading space.
+   * copied `core/compose-text.js`, so dictation joins a typed sentence without
+   * running the words together.
    */
   const appendMsg = (said: string) => {
     const el = msg.current
@@ -547,7 +519,7 @@ export function Composer({
       caretToEnd()
       insertText(V.appendGap(had) + said)
     } else {
-      el.textContent = V.appendedText(had, said)
+      el.value = V.appendedText(had, said)
     }
     changed()
     // The box scrolls at 140px and a dictated paragraph is longer than that.
@@ -685,7 +657,7 @@ export function Composer({
   const submit = async () => {
     // A picture still shrinking is part of this message and has not arrived
     // yet; Return comes through here as well as the button.
-    if (inFlight.current || Shots.busy()) return
+    if (composing.current || inFlight.current || Shots.busy()) return
     if (!remote && row?.assistant === "antigravity" && !protocolOwned && !assistantStateCurrent(row)) return
     const resumeQuery = toolAttachment.current ? null : resumeCommandQuery(rawText(), remote?.assistant ?? row?.assistant, Shots.urls().length)
     if (resumeQuery !== null && (row || remote)) {
@@ -696,7 +668,7 @@ export function Composer({
           machine: { id: remote?.machineID || owner!.id, name: owner?.label || remote!.machineID },
         } : {}),
       })
-      if (msg.current) msg.current.textContent = ""
+      if (msg.current) msg.current.value = ""
       toolAttachment.current = null; setTool(null)
       setText("")
       saveText("")
@@ -729,7 +701,7 @@ export function Composer({
         setFailure(nextWord("sendQueueFull"))
         return
       }
-      if (msg.current) msg.current.textContent = ""
+      if (msg.current) msg.current.value = ""
       toolAttachment.current = null; setTool(null)
       setText("")
       saveText("")
@@ -748,7 +720,7 @@ export function Composer({
     // have been delivered. They move to a card at the end of the transcript
     // instead (`pending.ts`), which says it is sending, that the Mac has it, or
     // that it did not go — and then keeps them, with a way to send them again.
-    if (msg.current) msg.current.textContent = ""
+    if (msg.current) msg.current.value = ""
     if (document.activeElement === msg.current) caretToEnd()
     toolAttachment.current = null; setTool(null)
     setText("")
@@ -845,12 +817,10 @@ export function Composer({
       {dictated && <div className="voice-polish" data-status={dictated.status === "applied" ? "applied" : "fallback"} role="status">
         <span className="voice-polish-tag">{polishWord(dictated)}</span>
         {dictated.raw && <button type="button" onClick={() => {
-          // Read and written the way appendMsg writes dictation in: as
-          // innerText, so the line breaks of a multi-line draft survive.
           const el = msg.current
           const next = el ? swapDictation(rawText(), dictated) : null
           if (!el || !next) { setDictated(null); return }
-          el.textContent = next.text
+          el.value = next.text
           changed()
           setDictated(next.dictated)
         }}>{dictated.showing === "polished" ? catalogWord("voicePolish", "showRaw") : catalogWord("voicePolish", "showPolished")}</button>}
@@ -947,71 +917,60 @@ export function Composer({
             <rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor"></rect>
           </svg>
         </button>
-        {/* Uncontrolled: React renders no children here, so it never rewrites
-            what is being typed. Only the attributes follow state, and React
-            writes an attribute only when it changes — the same reason the
-            original compares before it writes (`setAttr`). */}
-        <div
-          ref={msg}
-          className={composerBoxClass(text, composing.current)}
-          id="msg"
-          aria-keyshortcuts={shortcutAria("compose")}
-          role="textbox"
-          aria-multiline="true"
-          autoCapitalize="none"
-          spellCheck={false}
-          enterKeyHint={keyboard ? "send" : "enter"}
-          data-placeholder={ghost?.text ?? placeholder}
-          data-prompt-suggestion={ghost?.id ?? undefined}
-          aria-autocomplete="inline"
-          aria-description={ghost ? catalogWord("promptSuggestion", "acceptHint") + " " + ghost.text : undefined}
-          aria-label={placeholder}
-          contentEditable={on ? (PLAINTEXT_ONLY ? "plaintext-only" : "true") : "false"}
-          suppressContentEditableWarning
-          onInput={(e) => ime.onInput(e.nativeEvent as InputEvent)}
-          onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd} onBlur={ime.onBlur}
-          onPaste={(e) => {
-            const pasted = e.clipboardData?.getData("text/plain") || ""
-            // A picture goes to the document's handler; anything else with
-            // words in it stays here.
-            if (carriesPicture(e.clipboardData) || !pasted) return
-            e.preventDefault()
-            insertText(pasted)
-            changed()
-          }}
-          onKeyUp={e => { if (e.key === " ") modifiedSpace.current = false }}
-          onKeyDown={(e) => {
-            modifiedSpace.current = e.key === " " && (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey)
-            // Not while an input method is mid-word: Return there accepts the candidate.
-            if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return
-            // The menu's keys, before anything else sees them (`SkillPicker`).
-            if (e.key === "ArrowDown" && moveSkill(1)) return e.preventDefault()
-            if (e.key === "ArrowUp" && moveSkill(-1)) return e.preventDefault()
-            if (e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && acceptSkill()) return e.preventDefault()
-            if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
-              (e.key === "Tab" || e.key === " ") && acceptPromptSuggestion()) return e.preventDefault()
-            if (e.key === "Escape" && ghost) {
-              e.preventDefault(); promptSuggestion.dismiss(); return
-            }
-            if (e.key === "Escape" && skills.shown) {
-              e.preventDefault()
-              hideSkills()
-              return
-            }
-            if (e.key !== "Enter" || e.shiftKey) return
-            if (resumeCommandQuery(rawText(), remote?.assistant ?? row?.assistant, Shots.urls().length) !== null) {
+        <div className="msg-field">
+          <div className="msg-size" aria-hidden="true">{text}{"\u200b"}</div>
+          {ghost && <span className="msg-suggestion" aria-hidden="true">{ghost.text}</span>}
+          {/* The native field owns its value, caret and marked text during IME composition. */}
+          <textarea
+            ref={msg}
+            className="msg"
+            id="msg"
+            rows={1}
+            aria-keyshortcuts={shortcutAria("compose")}
+            autoCapitalize="none"
+            enterKeyHint={keyboard ? "send" : "enter"}
+            placeholder={placeholder}
+            data-prompt-suggestion={ghost?.id ?? undefined}
+            aria-autocomplete="inline"
+            aria-description={ghost ? catalogWord("promptSuggestion", "acceptHint") + " " + ghost.text : undefined}
+            aria-label={placeholder}
+            disabled={!on}
+            onInput={(e) => ime.onInput(e.nativeEvent as InputEvent)}
+            onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd} onBlur={ime.onBlur}
+            onKeyUp={e => { if (e.key === " ") modifiedSpace.current = false }}
+            onKeyDown={(e) => {
+              modifiedSpace.current = e.key === " " && (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey)
+              // Not while an input method is mid-word: Return there accepts the candidate.
+              if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return
+              // The menu's keys, before anything else sees them (`SkillPicker`).
+              if (e.key === "ArrowDown" && moveSkill(1)) return e.preventDefault()
+              if (e.key === "ArrowUp" && moveSkill(-1)) return e.preventDefault()
+              if (e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && acceptSkill()) return e.preventDefault()
+              if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+                (e.key === "Tab" || e.key === " ") && acceptPromptSuggestion()) return e.preventDefault()
+              if (e.key === "Escape" && ghost) {
+                e.preventDefault(); promptSuggestion.dismiss(); return
+              }
+              if (e.key === "Escape" && skills.shown) {
+                e.preventDefault()
+                hideSkills()
+                return
+              }
+              if (e.key !== "Enter" || e.shiftKey) return
+              if (resumeCommandQuery(rawText(), remote?.assistant ?? row?.assistant, Shots.urls().length) !== null) {
+                e.preventDefault()
+                void submit()
+                return
+              }
+              // Return chooses on every keyboard, a touch screen's included.
+              if (acceptSkill()) return e.preventDefault()
+              // On a touch screen Return is a new line and the button is how you send.
+              if (!L.keyboard()) return
               e.preventDefault()
               void submit()
-              return
-            }
-            // Return chooses on every keyboard, a touch screen's included.
-            if (acceptSkill()) return e.preventDefault()
-            // On a touch screen Return is a new line and the button is how you send.
-            if (!L.keyboard()) return
-            e.preventDefault()
-            void submit()
-          }}
-        ></div>
+            }}
+          />
+        </div>
         <button
           ref={send}
           className="send"
@@ -1103,62 +1062,3 @@ export function Composer({
     </>
   )
 }
-
-/**
- * `input/edges.js` `keyboardBar`: while the box has the focus, nothing else on
- * the page is in the tab order, so the `^ v` arrows iOS draws over the keyboard
- * cannot jump the writer out of their message. Every tab stop gets
- * `tabindex="-1"` on focus and its own value back on blur. The original repeats
- * the pass after each render; here that is a watch on the document's children
- * for as long as the focus stays, since other components render on their own.
- */
-function useKeyboardBar(msg: RefObject<HTMLDivElement | null>, composing: RefObject<boolean>) {
-  useEffect(() => {
-    const box = msg.current
-    if (!box) return
-    let moved: [Element, string | null][] | null = null
-    let watch: MutationObserver | null = null
-    const offstage = () => {
-      moved = moved ? moved.filter(([el]) => document.contains(el)) : []
-      for (const el of document.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")) {
-        if (el === box || el.getAttribute("tabindex") === "-1") continue
-        moved.push([el, el.getAttribute("tabindex")])
-        el.setAttribute("tabindex", "-1")
-      }
-    }
-    const onstage = () => {
-      watch?.disconnect()
-      watch = null
-      for (const [el, was] of moved ?? []) {
-        if (was === null) el.removeAttribute("tabindex")
-        else el.setAttribute("tabindex", was)
-      }
-      moved = null
-    }
-    const focus = () => {
-      offstage()
-      watch ??= new MutationObserver((records) => {
-        if (document.activeElement === box && shouldRefreshKeyboardBar(box, records, composing.current)) offstage()
-      })
-      watch.observe(document.body, { childList: true, subtree: true })
-    }
-    box.addEventListener("focus", focus)
-    box.addEventListener("blur", onstage)
-    return () => {
-      box.removeEventListener("focus", focus)
-      box.removeEventListener("blur", onstage)
-      onstage()
-    }
-  }, [msg, composing])
-}
-
-/** Whether this browser takes `contenteditable="plaintext-only"`. The property throws where it does not. */
-const PLAINTEXT_ONLY = (() => {
-  const probe = document.createElement("div")
-  try {
-    probe.contentEditable = "plaintext-only"
-  } catch {
-    return false
-  }
-  return probe.contentEditable === "plaintext-only"
-})()

@@ -1,0 +1,49 @@
+.composer .msg-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  position: relative;
+  display: grid;
+}
+.composer textarea.msg {
+  grid-area: 1 / 1;
+  width: 100%;
+  resize: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  field-sizing: content;
+}
+.composer textarea.msg::placeholder, .composer .msg-suggestion { color: var(--faint); }
+.composer textarea.msg[data-prompt-suggestion]::placeholder { color: transparent; }
+.composer .msg-suggestion {
+  position: absolute;
+  inset: 5px 0 auto;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.composer .msg-size { display: none; }
+
+@supports not (field-sizing: content) {
+  .composer .msg-size {
+    display: block;
+    grid-area: 1 / 1;
+    min-width: 0;
+    min-height: 30px;
+    max-height: 140px;
+    padding: 5px 0;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    overflow: hidden;
+    visibility: hidden;
+  }
+  .composer textarea.msg { height: 100%; }
+}
+
+@media (pointer: coarse) {
+  .composer .msg-size, .composer .msg-suggestion { font-size: 16px; }
+}

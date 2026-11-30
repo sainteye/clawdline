@@ -560,11 +560,11 @@ test("a resume with no role chosen sends the route it always sent", async () => 
 async function compose(tab: Tab, text: string): Promise<void> {
   await tab.run(`(async () => {
     const end = Date.now() + 5000;
-    while (!document.querySelector('#msg[contenteditable="true"], #msg[contenteditable="plaintext-only"]')) {
+    while (!document.querySelector('textarea#msg:enabled')) {
       if (Date.now() > end) throw Error('composer not ready: '+document.querySelector('#msg')?.outerHTML+'; '+document.body.innerText.slice(-1800));
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    const box = document.querySelector('#msg'); box.textContent = ${JSON.stringify(text)};
+    const box = document.querySelector('#msg'); box.value = ${JSON.stringify(text)};
     box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
   })()`)
 }
@@ -581,7 +581,7 @@ for (const assistant of ["claude", "codex"]) {
       const seen = await tab.until("the resume command opens the native Clawdline picker", state => state.pasts.length === 2)
       assert.ok(seen.wide <= 390)
       assert.equal(await tab.run(`document.querySelector('#start').hidden`), false)
-      assert.equal(await tab.run(`document.querySelector('#msg').textContent`), "")
+      assert.equal(await tab.run(`document.querySelector('#msg').value`), "")
       assert.deepEqual(commandSends, [])
       assert.deepEqual(resumes, [], "opening the modal does not restore anything")
       assert.deepEqual(commandPastReads, [`/v1/places/place-api/sessions/${assistant}`])
@@ -695,7 +695,7 @@ for (const assistant of ["claude", "codex"]) {
    for (const command of commands) {
     await compose(tab, '/')
     await tab.run(`Array.from(document.querySelectorAll('#skill-menu .skill-option')).find(node=>node.querySelector('.command').textContent===${JSON.stringify(command)}).click()`)
-    assert.equal(await tab.run(`document.querySelector('#msg').textContent`), command + ' ')
+    assert.equal(await tab.run(`document.querySelector('#msg').value`), command + ' ')
    }
    assert.deepEqual(commandSends, [], 'choosing metadata never executes a command')
    await compose(tab, '/')
@@ -762,16 +762,16 @@ for (const assistant of ["claude", "codex"]) {
    await compose(tab,"/")
    await tab.click('.native-terminal-shortcut button')
    await tab.run(`(async()=>{const end=Date.now()+5000;while(document.querySelector('#native-terminal')?.hidden!==false){if(Date.now()>end)throw Error('manual Terminal did not open');await new Promise(r=>setTimeout(r,20))}})()`)
-   assert.equal(await tab.run(`document.querySelector('#msg').textContent`),"/")
+   assert.equal(await tab.run(`document.querySelector('#msg').value`),"/")
    assert.equal(await tab.run(`document.querySelector('#session-todos').getBoundingClientRect().height`),0)
    assert.deepEqual(commandSends,[])
    assert.deepEqual(nativeRequests,[])
    await tab.click('#native-terminal .panel-view-head button')
-   assert.equal(await tab.run(`document.querySelector('#msg').textContent`),"/")
+   assert.equal(await tab.run(`document.querySelector('#msg').value`),"/")
    await compose(tab,"/future-provider-command value")
    await tab.click('.native-terminal-shortcut button')
    await tab.click('#native-terminal .panel-view-head button')
-   assert.equal(await tab.run(`document.querySelector('#msg').textContent`),"/future-provider-command value")
+   assert.equal(await tab.run(`document.querySelector('#msg').value`),"/future-provider-command value")
    await compose(tab,"ordinary text")
    assert.equal(await tab.run(`document.querySelector('.native-terminal-shortcut')`),null)
    await compose(tab,"$skill")

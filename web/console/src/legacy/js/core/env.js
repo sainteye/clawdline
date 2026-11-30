@@ -84,14 +84,9 @@ export function hasKeyboard() {
      * Whether anything at all holds the caret.
      *
      * A keyboard needs something focused to type into, and nothing else on iOS shrinks the
-     * visible viewport — so with the focus on the document body the override has no business
-     * being set whatever the numbers say. Deliberately the loose test rather than "is this a
-     * text field": the composer is a `div` that is only made `contenteditable` once the Mac
-     * says this device may write, and a check that named the tags it knew about would have
-     * gone quietly wrong there — the keyboard would be up, the override would be refused, and
-     * the box being typed into would sit under the keyboard again. Nothing is lost by being
-     * broad, because a button taking focus does not shrink anything and the size test below
-     * still has to agree.
+     * visible viewport for a text field — so with the focus on the document body the override
+     * has no business being set. Keep the override while focus moves between controls during an
+     * open keyboard transition, as long as the viewport is still short.
      */
     function focused() {
         var el = document.activeElement;
@@ -158,9 +153,20 @@ export function hasKeyboard() {
     // rotation, a window drag and a browser toolbar sliding away are what these are for.
     window.addEventListener("resize", apply);
     window.addEventListener("orientationchange", apply);
-    // The field losing the caret is the keyboard going away, and it is the one moment iOS is
-    // reliably quiet about: the view is back to full height before `visualViewport` has said so.
-    document.addEventListener("focusout", recheck);
+    var focusMeasurement;
+    document.addEventListener("focusin", function (event) {
+        var field = event.target;
+        if (!field.isContentEditable && !field.matches("textarea:read-write, input:read-write")) return;
+        // The first viewport event can arrive before focus. WebKit can also report the new height
+        // late in the keyboard animation, so sample once after it settles even without an event.
+        apply();
+        clearTimeout(focusMeasurement);
+        focusMeasurement = setTimeout(apply, 650);
+    });
+    document.addEventListener("focusout", function () {
+        clearTimeout(focusMeasurement);
+        recheck();
+    });
     // And coming back to a page that was left with the keyboard up. **Nothing is replayed on the
     // way in**: iOS put the keyboard away while this page was in the background and no event is
     // waiting for it here, so a page that only listened would go on laying itself out for a

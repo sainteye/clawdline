@@ -166,9 +166,9 @@ class Browser {
   }
 }
 
-interface Seen { send: boolean; message: boolean; text: string; wide: number; logos: number; options: number }
+interface Seen { send: boolean; editable: boolean; message: boolean; text: string; wide: number; logos: number; options: number }
 const PROBE = `(() => ({ send: !!document.querySelector('#send') && !document.querySelector('#send').disabled,
-  editor: document.querySelector('#msg')?.outerHTML, why: document.querySelector('#why')?.textContent, message: !!document.querySelector('#msg'), text: document.body.innerText, wide: document.documentElement.scrollWidth,
+  editable: !!document.querySelector('textarea#msg:enabled'), why: document.querySelector('#why')?.textContent, message: !!document.querySelector('#msg'), text: document.body.innerText, wide: document.documentElement.scrollWidth,
   logos: document.querySelectorAll('.assistant-logo').length, options: document.querySelectorAll('#waiting .opt:not(:disabled)').length }))()`
 
 class Tab {
@@ -196,7 +196,7 @@ class Tab {
   }
 
   async draft(text: string): Promise<void> {
-    await this.until("editor accepts input", s => String((s as any).editor).includes('contenteditable="plaintext-only"') || String((s as any).editor).includes('contenteditable="true"'))
+    await this.until("editor accepts input", s => s.editable)
     // A fresh isolated profile opens the real first-run wizard. Dismiss it
     // through its public close control before typing into the page behind it.
     await this.run(`document.querySelector('.setup-dialog[open] .setup-x')?.click()`)
@@ -326,7 +326,7 @@ for (const [label, width, height, mobile] of [["phone", 390, 844, true], ["deskt
      // A new selection forces an independently owned inventory read even within the same second.
      await tab.go("/?case=" + blocked + "#session=fixture-alpha")
      await tab.until(blocked + " keeps send disabled", s => s.message && !s.send)
-     await tab.run(`document.querySelector('#msg').textContent='Synthetic draft';document.querySelector('#msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
+     await tab.run(`document.querySelector('#msg').value='Synthetic draft';document.querySelector('#msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
      seen = await tab.until(blocked + " keeps the draft blocked", s => !s.send)
      assert.ok(seen.wide <= width); if (blocked.includes("menu")) assert.equal(seen.options, 0)
      if (["required", "error", "unverified-menu"].includes(blocked)) await tab.shot(`antigravity-${label}-${theme}-${lang}-${blocked}`)
@@ -470,7 +470,7 @@ test("Owned observations do not cancel a slower readiness read", {timeout:30000}
  const tab=await Tab.open(browser,390,844,true)
  try {
   await tab.go("/?observation-refresh=1#session=fixture-alpha")
-  await tab.until("fresh owned execution becomes editable while observations continue", s=>s.message && String((s as any).editor).includes('contenteditable="plaintext-only"') && s.text.includes("synthetic-flash-high"),7000)
+  await tab.until("fresh owned execution becomes editable while observations continue", s=>s.editable && s.text.includes("synthetic-flash-high"),7000)
   await tab.draft("One observed execution")
   await tab.until("slower readiness response enables exactly this execution",s=>s.send,7000)
   await tab.click("#send")

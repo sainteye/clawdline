@@ -337,7 +337,7 @@ class Tab {
       const box = document.getElementById("msg")
       if (!box) throw new Error("no box")
       box.focus()
-      box.textContent = ${JSON.stringify(said)}
+      box.value = ${JSON.stringify(said)}
       box.dispatchEvent(new InputEvent("input", { bubbles: true }))
     })()`)
     await this.until("the words are in the box and the send takes a press", (s) => s.ready)

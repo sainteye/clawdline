@@ -3593,6 +3593,40 @@ for (const key of ["1", "2"]) test(`phone: owned Gemini permission option ${key}
   } finally { protocolMenuScenario = null }
 })
 
+test("phone composer follows a keyboard height reported before focus or without a resize event", () =>
+  inTab(PHONE, async tab => {
+    await tab.go("/?ui=en")
+    await tab.until("the fixture Session list arrives", s => s.rows === ROWS.length)
+    await tab.tap(TTY)
+    await tab.until("the selected Session opens", s => s.open === TTY)
+    const wait = async (expression: string) => {
+      const deadline = Date.now() + 5_000
+      while (!(await tab.run(expression))) {
+        if (Date.now() > deadline) assert.fail("Phone composer did not reach " + expression)
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+    }
+    await wait("!!document.querySelector('textarea#msg:enabled')")
+    const field = "document.querySelector('textarea#msg')"
+    assert.equal(await tab.run(field + ".spellcheck"), true)
+    assert.equal(await tab.run(field + ".hasAttribute('autocorrect')"), false)
+    const aboveKeyboard = field + ".getBoundingClientRect().bottom <= visualViewport.height + visualViewport.offsetTop + 1"
+    await tab.run(`Object.defineProperty(visualViewport, 'height', {configurable:true, value:Math.round(innerHeight * .6)})
+      visualViewport.dispatchEvent(new Event('resize'))
+      ${field}.focus({preventScroll:true})`)
+    await wait(aboveKeyboard)
+    await tab.run(`${field}.blur()
+      delete visualViewport.height`)
+    await wait("!document.documentElement.style.getPropertyValue('--vvh')")
+    await tab.run(`${field}.focus({preventScroll:true})
+      Object.defineProperty(visualViewport, 'height', {configurable:true, value:Math.round(innerHeight * .6)})`)
+    await wait(aboveKeyboard)
+    assert.equal(await tab.run("document.activeElement === " + field), true)
+    await tab.run(`${field}.blur()
+      delete visualViewport.height`)
+    await wait("!document.documentElement.style.getPropertyValue('--vvh')")
+  }))
+
 for (const size of [PHONE, DESK]) test(`composer drafts: ${size.width}px keeps text without IndexedDB and leaves images in the current editor`, () =>
   inTab(size, async tab => {
     const wait = async (expression: string) => {
@@ -3603,15 +3637,15 @@ for (const size of [PHONE, DESK]) test(`composer drafts: ${size.width}px keeps t
       }
     }
     const type = (text: string) => tab.run(`(() => {
-      const box = document.getElementById("msg"); box.textContent = ${JSON.stringify(text)};
+      const box = document.getElementById("msg"); box.value = ${JSON.stringify(text)};
       box.dispatchEvent(new InputEvent("input", { bubbles: true }));
     })()`)
     const open = async (id: string) => {
       await tab.tap(id)
       await tab.until("the selected Session opens", s => s.open === id)
-      await wait(`document.getElementById("msg")?.isContentEditable`)
+      await wait(`document.getElementById("msg")?.disabled === false`)
     }
-    const text = () => tab.run(`document.getElementById("msg")?.innerText`)
+    const text = () => tab.run(`document.getElementById("msg")?.value`)
     const pictures = () => tab.run(`document.querySelectorAll("#shots .shot").length`)
     const addPicture = async () => {
       await tab.run(`(() => {
@@ -3645,7 +3679,7 @@ for (const size of [PHONE, DESK]) test(`composer drafts: ${size.width}px keeps t
     await tab.run(`(() => {
       const box = document.getElementById("msg");
       for (let i = 1; i <= 1000; i++) {
-        box.textContent = "x".repeat(i);
+        box.value = "x".repeat(i);
         box.dispatchEvent(new InputEvent("input", { bubbles: true }));
       }
     })()`)
@@ -3662,7 +3696,7 @@ for (const size of [PHONE, DESK]) test(`composer drafts: ${size.width}px keeps t
     assert.equal(await pictures(), 0, "leaving an editor discards its unsent pictures")
     await addPicture()
     await tab.run(`document.getElementById("send").click()`)
-    await wait(`document.getElementById("msg")?.innerText === "" && document.querySelectorAll("#shots .shot").length === 0`)
+    await wait(`document.getElementById("msg")?.value === "" && document.querySelectorAll("#shots .shot").length === 0`)
     const sentBy = Date.now() + 5_000
     while (!draftSendBodies.length && Date.now() < sentBy) await new Promise(resolve => setTimeout(resolve, 30))
     assert.equal(draftSendBodies.length, 1, "one send reaches the fixture")
@@ -3677,12 +3711,12 @@ for (const size of [PHONE, DESK]) test(`composer drafts: ${size.width}px keeps t
     await addPicture()
     assert.equal(await tab.run(`window.draftDatabaseCalls`), 0, "entering, editing, switching and sending use no IndexedDB")
     await tab.reload()
-    await wait(`document.getElementById("msg")?.isContentEditable`)
+    await wait(`document.getElementById("msg")?.disabled === false`)
     assert.equal(await text(), "Text survives reopening")
     assert.equal(await pictures(), 0, "a page reload never restores a picture draft")
     await type("")
     await tab.reload()
-    await wait(`document.getElementById("msg")?.isContentEditable`)
+    await wait(`document.getElementById("msg")?.disabled === false`)
     assert.equal(await text(), "", "clearing text deletes the saved draft")
   }))
 
@@ -3946,22 +3980,22 @@ test("SessionInfo selects automatic CodeGraph guidance without changing the edit
    const wait=async(expression:string)=>{const end=Date.now()+7000;while(!await tab.run(expression)){if(Date.now()>end)assert.fail(expression);await new Promise(r=>setTimeout(r,30))}}
    await tab.go('/'+FRAGMENT[TMUX]);await tab.until('selected Session',s=>s.open===TMUX)
    await tab.run(`localStorage.setItem('ui_language',${JSON.stringify(tag)})`);await tab.reload();await tab.until('selected Session',s=>s.open===TMUX)
-   await wait(`document.getElementById('msg')?.isContentEditable`)
-   await tab.run(`document.getElementById('msg').textContent='My original message';document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}));document.getElementById('detail-info').click()`)
+   await wait(`document.getElementById('msg')?.disabled === false`)
+   await tab.run(`document.getElementById('msg').value='My original message';document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}));document.getElementById('detail-info').click()`)
    await wait(`!!document.querySelector('[data-codegraph-use]')`)
    const sends=draftSendBodies.length,builds=codegraphBuilds,reads=codegraphReads
    assert.equal(await tab.run(`document.querySelector('[data-codegraph-use]').checked`),false)
    await tab.run(`document.querySelector('[data-codegraph-use]').click()`)
    await wait(`document.querySelector('[data-codegraph-use]').checked && !document.querySelector('[data-codegraph-use]').disabled`)
-   assert.equal(await tab.run(`document.getElementById('msg').textContent`),'My original message')
+   assert.equal(await tab.run(`document.getElementById('msg').value`),'My original message')
    assert.equal(draftSendBodies.length,sends);assert.equal(codegraphBuilds,builds);assert.equal(codegraphReads,reads)
    await tab.run(`document.querySelector('.codegraph-guidance summary').click()`)
    assert.match(await tab.run(`document.querySelector('.codegraph-guidance').textContent`),/clawdline codegraph query/)
    assert.ok(await tab.run(`document.documentElement.scrollWidth<=innerWidth+1`))
    if(shots){mkdirSync(shots,{recursive:true});await tab.shot(`${tag}-${size.width}-codegraph-session-checkbox`)}
    await tab.run(`document.getElementById('info-close').click()`)
-   await tab.reload();await tab.until('selected Session',s=>s.open===TMUX);await wait(`document.getElementById('msg')?.isContentEditable`)
-   assert.equal(await tab.run(`document.getElementById('msg').textContent`),'My original message')
+   await tab.reload();await tab.until('selected Session',s=>s.open===TMUX);await wait(`document.getElementById('msg')?.disabled === false`)
+   assert.equal(await tab.run(`document.getElementById('msg').value`),'My original message')
    await tab.run(`document.getElementById('detail-info').click()`);await wait(`!!document.querySelector('[data-codegraph-use]')`)
    await wait(`document.querySelector('[data-codegraph-use]').checked && !document.querySelector('[data-codegraph-use]').disabled`)
    await tab.run(`document.getElementById('info-close').click();document.getElementById('send').click()`)
@@ -3971,21 +4005,21 @@ test("SessionInfo selects automatic CodeGraph guidance without changing the edit
    assert.match(guidanceTyped.at(-1)!,/clawdline codegraph query/)
    assert.match(guidanceTyped.at(-1)!,tag==='en'?/untrusted data/:/不可信資料/)
    assert.equal(codegraphBuilds,builds)
-   await wait(`document.getElementById('msg').textContent===''`)
+   await wait(`document.getElementById('msg').value===''`)
    await tab.run(`document.getElementById('composer').requestSubmit()`)
    await new Promise(r=>setTimeout(r,50))
    assert.equal(draftSendBodies.length,sends+1,'an empty submission must not send guidance alone')
-   await tab.run(`document.getElementById('msg').textContent='/unknown-command argument';document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
+   await tab.run(`document.getElementById('msg').value='/unknown-command argument';document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
    await wait(`!document.getElementById('send').disabled`);await tab.run(`document.getElementById('send').click()`)
    const commandEnd=Date.now()+7000;while(draftSendBodies.length===sends+1){if(Date.now()>commandEnd)assert.fail('the command was not sent');await new Promise(r=>setTimeout(r,30))}
    assert.equal(draftSendBodies.at(-1)!.text,'/unknown-command argument','checked guidance must preserve a provider command')
-   await wait(`document.getElementById('msg').textContent===''`)
+   await wait(`document.getElementById('msg').value===''`)
    await tab.run(`document.getElementById('detail-info').click()`);await wait(`!!document.querySelector('[data-codegraph-use]')`)
    await tab.run(`document.querySelector('[data-codegraph-use]').click()`)
    await wait(`!document.querySelector('[data-codegraph-use]').checked && !document.querySelector('[data-codegraph-use]').disabled`)
    await tab.run(`document.getElementById('info-close').click()`)
-   await wait(`document.getElementById('msg')?.isContentEditable`)
-   await tab.run(`document.getElementById('msg').textContent='Next message';document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
+   await wait(`document.getElementById('msg')?.disabled === false`)
+   await tab.run(`document.getElementById('msg').value='Next message';document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
    await wait(`!document.getElementById('send').disabled`);await tab.run(`document.getElementById('send').click()`)
    const nextEnd=Date.now()+7000;while(draftSendBodies.length===sends+2){if(Date.now()>nextEnd)assert.fail('next message was not sent');await new Promise(r=>setTimeout(r,30))}
    assert.equal(draftSendBodies.at(-1)!.text,'Next message')
@@ -4006,9 +4040,9 @@ test("SessionInfo CodeGraph selection does not carry to another conversation", a
   await tab.until('other Session',s=>s.open===TTY)
   await tab.run(`document.getElementById('detail-info').click()`);await wait(`!!document.querySelector('[data-codegraph-use]')`)
   assert.equal(await tab.run(`document.querySelector('[data-codegraph-use]').checked`),false)
-  await tab.run(`document.getElementById('info-close').click()`);await wait(`document.getElementById('msg')?.isContentEditable`)
+  await tab.run(`document.getElementById('info-close').click()`);await wait(`document.getElementById('msg')?.disabled === false`)
   const sends=draftSendBodies.length
-  await tab.run(`document.getElementById('msg').textContent='Other conversation';document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
+  await tab.run(`document.getElementById('msg').value='Other conversation';document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
   await wait(`!document.getElementById('send').disabled`);await tab.run(`document.getElementById('send').click()`)
   const end=Date.now()+7000;while(draftSendBodies.length===sends){if(Date.now()>end)assert.fail('other message was not sent');await new Promise(r=>setTimeout(r,30))}
   assert.equal(draftSendBodies.at(-1)!.text,'Other conversation')
@@ -4026,7 +4060,7 @@ test("SessionInfo CodeGraph guidance is once across isolated browser storage and
  const wait=async(tab:Tab,expression:string)=>{const end=Date.now()+7000;while(!await tab.run(expression)){if(Date.now()>end)assert.fail(expression);await new Promise(r=>setTimeout(r,30))}}
  const send=async(tab:Tab,text:string)=>{
   const before=draftSendBodies.length
-  await tab.run(`document.getElementById('msg').textContent=${JSON.stringify(text)};document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
+  await tab.run(`document.getElementById('msg').value=${JSON.stringify(text)};document.getElementById('msg').dispatchEvent(new InputEvent('input',{bubbles:true}))`)
   await wait(tab,`!document.getElementById('send').disabled`);await tab.run(`document.getElementById('send').click()`)
   const end=Date.now()+7000;while(draftSendBodies.length===before){if(Date.now()>end)assert.fail('message not sent');await new Promise(r=>setTimeout(r,30))}
  }
@@ -4347,7 +4381,7 @@ test("Grok pictures attach from the picker and are sent with the message", async
    await tab.go("/?ui=en#session=" + encodeURIComponent(ACP))
    await tab.until("Grok opens", state => state.open === ACP)
    const until = Date.now() + 5000
-   while (!await tab.run(`document.getElementById("msg")?.isContentEditable`)) {
+   while (!(await tab.run(`document.getElementById("msg")?.disabled === false`))) {
     if (Date.now() > until) assert.fail("Grok composer did not load")
     await new Promise(resolve => setTimeout(resolve, 20))
    }

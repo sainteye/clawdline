@@ -276,7 +276,7 @@ test("Remote Control sends images and exact permission answers on desktop and ph
     while(Date.now()<deadline && !await run(`document.querySelector("#why")?.textContent.includes("Remote Control") && document.body.innerText.includes("Remote history fixture")`))await new Promise(r=>setTimeout(r,50))
     assert.match(await run(`document.querySelector("#why")?.textContent??document.body.innerText`),/Remote Control/)
     assert.match(await run(`document.body.innerText`),/Remote history fixture/)
-    assert.equal(await run(`document.querySelector("#msg")?.isContentEditable`),true)
+    assert.equal(await run(`document.querySelector("#msg")?.disabled === false`),true)
     assert.equal(await run(`document.querySelector("#attach")?.disabled`),false)
     assert.equal(await run(`document.querySelector("#send")?.disabled`),true)
     await run(`document.querySelector("#detail-actions-trigger").click()`)
@@ -306,7 +306,7 @@ test("Remote Control sends images and exact permission answers on desktop and ph
     assert.equal(await run(`document.querySelectorAll("#shots .shot").length`),1,"pasted image must be ready before submitting")
     const prior=remoteWrites
     const text="RC UI fixture "+width
-    await run(`(() => {const box=document.querySelector("#msg");box.textContent=${JSON.stringify(text)};box.dispatchEvent(new Event("input",{bubbles:true}));})()`)
+    await run(`(() => {const box=document.querySelector("#msg");box.value=${JSON.stringify(text)};box.dispatchEvent(new Event("input",{bubbles:true}));})()`)
     const sendReady=Date.now()+3000
     while(Date.now()<sendReady && await run(`document.querySelector("#send").disabled`))await new Promise(r=>setTimeout(r,30))
     assert.equal(await run(`document.querySelector("#send").disabled`),false)

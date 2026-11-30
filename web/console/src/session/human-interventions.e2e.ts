@@ -587,7 +587,7 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
         if (Date.now() > deadline) assert.fail("composer did not load")
         await new Promise((r) => setTimeout(r, 50))
       }
-      await run(`document.querySelector("#msg").textContent = "Existing draft."; document.querySelector(".human-interventions-head").click()`)
+      await run(`document.querySelector("#msg").value = "Existing draft."; document.querySelector(".human-interventions-head").click()`)
       while (!(await run(`!!document.querySelector(".human-intervention-option")`))) {
         if (Date.now() > deadline) assert.fail("suggestion did not load")
         await new Promise((r) => setTimeout(r, 50))
@@ -598,11 +598,11 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
       await run(`document.querySelector(".human-intervention-option").focus()`)
       await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }, id)
       await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, id)
-      while (!(await run(`document.querySelector("#msg").textContent.includes("Tuesday works for me.")`))) {
+      while (!(await run(`document.querySelector("#msg").value.includes("Tuesday works for me.")`))) {
         if (Date.now() > deadline) assert.fail("suggestion did not enter composer")
         await new Promise((r) => setTimeout(r, 50))
       }
-      assert.match(await run(`document.querySelector("#msg").textContent`), /^Existing draft\..*Tuesday works for me\./s)
+      assert.match(await run(`document.querySelector("#msg").value`), /^Existing draft\..*Tuesday works for me\./s)
       assert.equal(await run(`document.activeElement?.id`), "msg")
       assert.equal(await run(`document.querySelector(".human-interventions-head").getAttribute("aria-expanded")`), "false")
       assert.equal(await run(`!!document.querySelector(".human-interventions-dot")`), true)
@@ -711,7 +711,7 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
         await until(`!!document.querySelector(".human-intervention-resolve") && !document.querySelector(".human-intervention-option").disabled`)
       }
       // A double tap, and a second suggestion while the first is on its way, send one message.
-      await run(`document.getElementById("msg").textContent = "Existing draft."`)
+      await run(`document.getElementById("msg").value = "Existing draft."`)
       await fetch(origin + "/__fixture/send-delay?ms=600")
       await run(`(() => { const options = document.querySelectorAll(".human-intervention-option"); options[0].click(); options[0].click(); options[1].click() })()`)
       await until(`document.querySelector(".human-interventions-status")?.textContent === "正在送出回覆…"`)
@@ -723,7 +723,7 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
       assert.equal(sendRequests, 1)
       assert.match(sentTexts[0], /^Tuesday works for me\.\n\n\(Clawdline 便條 10000000-0000-4000-8000-000000000032：「Choose a release day」；待回覆事項：Choose a date\.\)$/)
       assert.deepEqual(sentBeforeResolve, [1], "the note is resolved only after the reply was sent")
-      assert.equal(await run(`document.getElementById("msg").textContent`), "Existing draft.", "the composer's own text is untouched")
+      assert.equal(await run(`document.getElementById("msg").value`), "Existing draft.", "the composer's own text is untouched")
       await until(`!document.querySelector(".human-interventions-dot")`)
       if (shots) { const { data } = await browser.send("Page.captureScreenshot", { format: "png" }, id); writeFileSync(join(shots, name + "-sent.png"), Buffer.from(data, "base64")) }
       assert.equal(await run(`document.querySelector(".human-interventions-recent .human-intervention-stage").textContent`), "已處理")
@@ -742,7 +742,7 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
       assert.equal(await run(`document.querySelector(".human-intervention-stage").textContent`), "待處理")
       assert.deepEqual(sentBeforeResolve, [1], "a failed send resolves nothing")
       assert.equal(sentTexts.length, 1)
-      assert.equal(await run(`document.getElementById("msg").textContent`), "Existing draft.")
+      assert.equal(await run(`document.getElementById("msg").value`), "Existing draft.")
       // Retrying the tap sends it.
       await fetch(origin + "/__fixture/fail-sends?on=0")
       await until(`!document.querySelector(".human-intervention-option").disabled`)
@@ -773,7 +773,7 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
       await until(`!document.querySelector(".human-interventions-dot")`)
       assert.equal(sentTexts.length, 4)
       await until(`!!document.getElementById("msg")`)
-      assert.equal(await run(`document.getElementById("msg").textContent`), "Existing draft.")
+      assert.equal(await run(`document.getElementById("msg").value`), "Existing draft.")
 
       await reopen()
       await run(`fetch("/__fixture/fail-reads?on=1")`)
@@ -821,11 +821,11 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
       assert.equal(await run(`document.querySelector(".human-intervention-drafts h4").textContent`), "建議回覆")
       assert.equal(await run(`document.querySelector(".human-intervention-option span").textContent`), "Choose a date.")
       await run(`document.querySelector(".human-intervention-option").click()`)
-      await until(`document.getElementById("msg").textContent.includes("Choose a date.")`)
+      await until(`document.getElementById("msg").value.includes("Choose a date.")`)
       assert.equal(await run(`!!document.querySelector(".human-interventions-dot")`), true)
       assert.equal(sentTexts.length, 0)
       assert.equal(sendRequests, 0)
-      assert.match(await run(`document.getElementById("msg").textContent`), /^Choose a date\.\n\n\(Clawdline 便條 10000000-0000-4000-8000-000000000032/)
+      assert.match(await run(`document.getElementById("msg").value`), /^Choose a date\.\n\n\(Clawdline 便條 10000000-0000-4000-8000-000000000032/)
     } finally { await browser.send("Target.closeTarget", { targetId }) }
   })
   test(name + ": a document link opens its text directly", async () => {
@@ -1001,7 +1001,7 @@ test("Secret Handoff pastes one-line and multi-line values without sending them 
     await until(`document.querySelector(".secret-handoff-received")?.textContent?.includes("已收到機密值")`)
     assert.deepEqual(handoffValues, ["SAFE_ONE_LINE_FIXTURE"])
     assert.equal(sentTexts.some((text) => text.includes("SAFE_ONE_LINE_FIXTURE")), false)
-    assert.equal(await run(`document.querySelector("#msg")?.textContent?.includes("SAFE_ONE_LINE_FIXTURE")`), false)
+    assert.equal(await run(`document.querySelector("#msg")?.value?.includes("SAFE_ONE_LINE_FIXTURE")`), false)
     await until(`document.querySelector(".human-interventions-head")?.getAttribute("aria-expanded") === "false"`)
     await run(`document.querySelector(".human-interventions-head").click()`)
     await until(`!!document.querySelector(".secret-handoff-received")`)
@@ -1080,12 +1080,12 @@ test("async question options send once with context and preserve the composer's 
     await browser.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, id)
     const mark = browser.loadCount; await browser.send("Page.navigate", { url: origin + "/#session=" + SESSION }, id); await browser.loaded(id, mark)
     await until(`document.querySelectorAll('.async-question-option').length === 2 && !!document.querySelector('#msg')`)
-    await run(`document.querySelector('#msg').textContent = 'Keep this draft'; document.querySelectorAll('.async-question-option')[1].click(); document.querySelectorAll('.async-question-option')[0].click()`)
+    await run(`document.querySelector('#msg').value = 'Keep this draft'; document.querySelectorAll('.async-question-option')[1].click(); document.querySelectorAll('.async-question-option')[0].click()`)
     await until(`Array.from(document.querySelectorAll('.async-question-option')).every(b => b.disabled)`)
     await until(`document.querySelector('.async-question [role=status]')?.textContent`)
     assert.equal(sendRequests, 1)
     assert.deepEqual(sentTexts, ["Choose a release day\n\nWednesday"])
-    assert.equal(await run(`document.querySelector('#msg').textContent`), "Keep this draft")
+    assert.equal(await run(`document.querySelector('#msg').value`), "Keep this draft")
     assert.equal(await run(`document.documentElement.scrollWidth <= 390`), true)
     // Blocking Claude questions keep their terminal picker, without message buttons.
     await fetch(origin + "/__fixture/question?tool=AskUserQuestion")
@@ -1145,7 +1145,7 @@ for (const width of [1280, 390]) {
     const until = async (expression: string) => {
       const deadline = Date.now() + 8000
       while (!(await run(expression))) {
-        if (Date.now() > deadline) assert.fail("native prompt did not reach " + expression + ": " + JSON.stringify(await run(`({text:document.getElementById('msg')?.textContent, inner:document.getElementById('msg')?.innerText,html:document.getElementById('msg')?.innerHTML,placeholder:document.getElementById('msg')?.dataset.placeholder,active:document.activeElement?.id})`)))
+        if (Date.now() > deadline) assert.fail("native prompt did not reach " + expression + ": " + JSON.stringify(await run(`({text:document.getElementById('msg')?.value,placeholder:document.querySelector('.msg-suggestion')?.textContent,active:document.activeElement?.id})`)))
         await new Promise(resolve => setTimeout(resolve, 25))
       }
     }
@@ -1164,9 +1164,9 @@ for (const width of [1280, 390]) {
       await browser.send("Page.navigate", { url: `${origin}/?ui=zh-Hant#session=${SESSION}` }, id)
       await browser.loaded(id, mark)
       await until(`!!document.querySelector('#msg[data-prompt-suggestion]')`)
-      const empty = `document.getElementById('msg').textContent`
+      const empty = `document.getElementById('msg').value`
       assert.equal(await run(empty), "")
-      assert.equal(await run(`document.getElementById('msg').dataset.placeholder`), "Run the fixture tests")
+      assert.equal(await run(`document.querySelector('.msg-suggestion')?.textContent`), "Run the fixture tests")
       if (shots) { const { data } = await browser.send("Page.captureScreenshot", { format: "png" }, id); writeFileSync(join(shots, `native-prompt-placeholder-${width}.png`), Buffer.from(data, "base64")) }
 
       assert.equal(await run(`document.querySelector('.composer button.send').disabled`), true)
@@ -1181,29 +1181,29 @@ for (const width of [1280, 390]) {
       assert.equal(await run(empty), "", "Shift+Tab must keep keyboard navigation")
       await run(`document.getElementById('msg').focus()`)
       await key("Tab")
-      await until(`document.getElementById('msg').textContent === 'Run the fixture tests'`)
+      await until(`document.getElementById('msg').value === 'Run the fixture tests'`)
       assert.equal(sendRequests, 0)
       assert.equal(await run(`document.getElementById('msg').getAttribute('aria-label')`), label)
       await run(`document.execCommand('undo')`)
-      await until(`document.getElementById('msg').textContent === ''`)
+      await until(`document.getElementById('msg').value === ''`)
       assert.equal(await run(`document.getElementById('msg').hasAttribute('data-prompt-suggestion')`), false)
 
       await fetch(origin + "/__fixture/native-prompt?clear=1")
       await fetch(origin + "/__fixture/native-prompt?text=Inspect%20the%20new%20result")
-      await until(`document.getElementById('msg').dataset.placeholder === 'Inspect the new result'`)
+      await until(`document.querySelector('.msg-suggestion')?.textContent === 'Inspect the new result'`)
       await run(`document.getElementById('msg').focus()`)
       await key(" ")
-      await until(`document.getElementById('msg').textContent === 'Inspect the new result'`)
+      await until(`document.getElementById('msg').value === 'Inspect the new result'`)
       assert.equal(sendRequests, 0)
       await browser.send("Input.insertText", { text: " " }, id)
-      assert.equal(await run(`document.getElementById('msg').textContent.replace(/\u00a0/g, ' ')`), "Inspect the new result ", "ordinary Space in a draft remains text")
+      assert.equal(await run(`document.getElementById('msg').value.replace(/\u00a0/g, ' ')`), "Inspect the new result ", "ordinary Space in a draft remains text")
       await run(`document.execCommand('selectAll'); document.execCommand('delete')`)
 
       await fetch(origin + "/__fixture/native-prompt?clear=1")
       await fetch(origin + "/__fixture/native-prompt?text=Soft%20keyboard%20completion")
-      await until(`document.getElementById('msg').dataset.placeholder === 'Soft keyboard completion'`)
+      await until(`document.querySelector('.msg-suggestion')?.textContent === 'Soft keyboard completion'`)
       await run(`document.getElementById('msg').dispatchEvent(new InputEvent('beforeinput', {bubbles:true,cancelable:true,inputType:'insertText',data:' '}))`)
-      await until(`document.getElementById('msg').textContent === 'Soft keyboard completion'`)
+      await until(`document.getElementById('msg').value === 'Soft keyboard completion'`)
       assert.equal(sendRequests, 0)
       await run(`document.execCommand('selectAll'); document.execCommand('delete')`)
 
