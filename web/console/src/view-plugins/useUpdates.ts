@@ -66,6 +66,7 @@ export function useViewUpdates(blocked: boolean) {
     })
     running.current = result; return result
   }, [])
+  // effect-exception(write): Foreground update checks that apply updates, on focus and visibility.
   useEffect(() => {
     const controller = new AbortController(); life.current = controller
     const foreground = () => { if (document.visibilityState === "visible") void check() }
@@ -73,6 +74,7 @@ export function useViewUpdates(blocked: boolean) {
     window.addEventListener("focus", foreground); document.addEventListener("visibilitychange", foreground)
     return () => { controller.abort(); running.current = null; window.removeEventListener("focus", foreground); document.removeEventListener("visibilitychange", foreground) }
   }, [check])
+  // effect-exception(write): Reruns the update check, which applies updates, when blocking ends.
   useEffect(() => { if (!blocked) void check() }, [blocked, check])
   return { catalog, states, checking, failure, checkedAt, check }
 }

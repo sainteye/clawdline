@@ -129,6 +129,7 @@ export function PromoManagement({ overview, apiOrigin, say, locale, search, go, 
     }
   }, [apiOrigin])
 
+  // effect-exception(edited-state): The first page shares one paged loader with paging and post-write reloads that keep rows while refreshing and fall back to the overview's rows.
   useEffect(() => {
     void readList(0, false)
     return () => { generation.current++ }
@@ -527,6 +528,7 @@ function CampaignDetail({ id, row, full, apiOrigin, say, locale, n, go, notice, 
     else setCodes({ kind: "failed", code: result.code, offset })
   }, [apiOrigin, id])
 
+  // effect-exception(edited-state): The first code page shares one paged loader with paging and post-write reloads that keep rows while refreshing.
   useEffect(() => {
     void readCodes(0, false)
     return () => { generation.current++ }

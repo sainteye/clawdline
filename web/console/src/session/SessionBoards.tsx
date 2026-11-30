@@ -231,6 +231,7 @@ function useBoardList(source: SessionBoardSource, watchMessages = false) {
     }
   }, [])
   const live = useRef<AbortController | null>(null)
+  // effect-exception(needs-hook): The board list rereads on status refresh, focus, visibility and a bus channel with in-flight dedupe, and publishes the unread index; useRead has no external-trigger reread.
   useEffect(() => {
     const control = new AbortController()
     live.current = control
@@ -728,6 +729,7 @@ function BoardMessages({ source, id, indexedBoard, tools, refreshIndex, candidat
     }
     finally { if (!request.signal.aborted) setReading(false) }
   }, [id, onRead, unreadSince])
+  // effect-exception(edited-state): Message pages are merged into earlier pages and reloaded after the person's posts and actions.
   useEffect(() => { void load(); return () => controller.current?.abort() }, [load])
   const b = page?.board
   const personas = usePersonas(source.machine)
@@ -988,6 +990,7 @@ function BoardThreadReplies({ source, board, thread, from, unreadSince, renderPo
       if (!controller.signal.aborted) setReading(false)
     }
   }, [board, thread.root])
+  // effect-exception(edited-state): Thread reads move by cursor (earlier, more, jump) and replace one result the person pages through.
   useEffect(() => {
     void load(from ? { from } : {}, from)
     return () => request.current?.abort()

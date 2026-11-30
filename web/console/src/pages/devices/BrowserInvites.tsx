@@ -70,6 +70,7 @@ export function PairCard({ machineKey, machineName, ask, available, unavailableW
   useEffect(() => { setInvite(null); setSaid(null) }, [machineKey])
 
   // A live invitation is read every two seconds while this page shows it.
+  // effect-exception(other): A chain of status reads, each two seconds after the last answer or action, that keeps running while the page is hidden, stops after one failed read, and calls onChanged on admission; a paced useRead would pause when hidden and keep reading after a failure.
   useEffect(() => {
     if (!invite || !LIVE.has(invite.phase) || !ask) return
     const timer = setTimeout(async () => {

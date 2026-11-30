@@ -1237,6 +1237,7 @@ export class RealtimeCopilotClient {
     switch (event.type) {
       case 'session.started':
         this.liveStarted = Date.now()
+        // effect-exception(timer): The realtime call class updates its live cost every second while a call runs.
         this.liveTicker ??= setInterval(() => this.updateLiveCost(), 1000)
         dc.send(JSON.stringify({
           type: 'session.update',
@@ -2004,6 +2005,7 @@ export class RealtimeCopilotClient {
         // The call's length and cost are shown from the start and move every second.
         this.liveStarted = Date.now()
         clearInterval(this.liveTicker)
+        // effect-exception(timer): The realtime call class restarts its live cost ticker when a call resumes.
         this.liveTicker = setInterval(() => this.updateLiveCost(), 1000)
         this.updateLiveCost()
         void this.configureLive()

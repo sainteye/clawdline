@@ -37,6 +37,7 @@ export class SharedClock {
   constructor(o: ClockOptions = {}) {
     this.now = o.now ?? Date.now
     this.visibility = o.visibility
+    // effect-exception(timer): This is the shared clock behind useNow and useEvery; every component clock runs on it.
     this.setTimer = o.setTimer ?? ((fn, ms) => setInterval(fn, ms))
     this.clearTimer = o.clearTimer ?? ((handle) => clearInterval(handle as ReturnType<typeof setInterval>))
   }

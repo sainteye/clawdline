@@ -112,6 +112,7 @@ export interface RefreshEnvironment {
  */
 export function browserRefreshEnvironment(onWorkChanged: RefreshEnvironment["onWorkChanged"]): RefreshEnvironment {
   return {
+    // effect-exception(timer): The default timer handed to watchTodoRefresh, which skips hidden ticks and is tested with an injected environment.
     setInterval: (run, ms) => window.setInterval(run, ms),
     clearInterval: (handle) => window.clearInterval(handle as number),
     visible: () => document.visibilityState === "visible",

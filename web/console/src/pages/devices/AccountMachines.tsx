@@ -110,6 +110,7 @@ export function AccountMachines({ shown, onStart }: { shown: boolean; onStart: (
     }
   }, [])
 
+  // effect-exception(stream): Subscribes to account-machine list events and rereads on each one; the same loader is also a refresh callback for the Cloud setup dialog.
   useEffect(() => {
     if (!shown) return
     void load()

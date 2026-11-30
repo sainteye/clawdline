@@ -356,6 +356,7 @@ function Sheet({ row, steward, machine: machineProp, request = null, onClose }: 
     answeredRequest.current = true
     request?.answer?.(outcome)
   }
+  // effect-exception(write): It answers the voice copilot's request and may start a Playbook.
   useEffect(() => {
     if (!request || answeredRequest.current || loading) return
     if (!request.playbook) { tell("opened"); return }
@@ -422,6 +423,7 @@ function Sheet({ row, steward, machine: machineProp, request = null, onClose }: 
 
   // The sheet is shown first and filled behind: paint what was last answered for
   // this session, then read again.
+  // effect-exception(other): The sheet first paints the module-cached answer for this Session and resolves its Project in the same ticketed read; useRead cannot seed from that cache.
   useEffect(() => {
     focusModalContainer(sheet.current)
     void refresh({ keepScroll: !!answered[row.id] })

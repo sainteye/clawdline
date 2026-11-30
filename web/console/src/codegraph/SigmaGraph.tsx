@@ -17,6 +17,7 @@ export default function SigmaGraph({ nodes, links, visible, selected, onSelect }
   const repaint = useRef<() => void>(() => {})
   const [state, setState] = useState("loading")
   const [zoom, setZoom] = useState(1)
+  // effect-exception(dynamic-import): Imports sigma and graphology on demand and owns the renderer.
   useEffect(() => {
     const element = container.current
     if (!element) return

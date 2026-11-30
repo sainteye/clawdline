@@ -32,6 +32,7 @@ export function useStored(get: typeof fetch, apiOrigin: string, route: HealthRou
     })
   }, [get, apiOrigin])
 
+  // effect-exception(edited-state): A reducer state shared with older-page and incident-page loads on the same in-flight guard, with rate-limit retry spacing.
   useEffect(() => {
     dispatch({ type: "reset", key })
     retryAt.current = 0

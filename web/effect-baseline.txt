@@ -4,6 +4,9 @@
 # setInterval, effects that start asynchronous work (added the same day),
 # tab-separated. A count may not grow; --tighten only lowers listed counts
 # and records new files at their effect count, with no interval or read.
+# Each asynchronous effect and setInterval left also carries an
+# `// effect-exception(<category>): <reason>` line above it
+# (web/console/tools/check-effects.mjs --list shows them).
 web/console/src/App.tsx	28	0	3
 web/console/src/ModuleRecovery.tsx	2	0	0
 web/console/src/NewBuild.tsx	1	0	1

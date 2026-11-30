@@ -238,6 +238,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
     return () => { document.removeEventListener("pointerdown", closeOutside); document.removeEventListener("keydown", closeOnEscape) }
   }, [projectOpen])
 
+  // effect-exception(edited-state): The Project list answer picks the selected Project and may switch to the global view, both of which the person changes, and shares loading and error state with the rows read.
   useEffect(() => {
     if (!shown) return
     let live = true
@@ -271,6 +272,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
     } catch { setError(W("playbookUnavailable")); return false }
   }
 
+  // effect-exception(edited-state): Rows and skills share loading and error state with the Project read and with saves, and refresh() rewrites them after each write.
   useEffect(() => {
     if (!shown || (!place && !globalView)) return
     let live = true

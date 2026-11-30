@@ -46,6 +46,7 @@ export function TerminalList({ shown, filter, openId = "", reloadRef }: {
   // A failed read leaves the names unresolved, as it always has.
   const places = useRead(shown && !hosted ? "places" : null, () => readProjectPlaces(), { keep: true }).data?.places ?? noPlaces
 
+  // effect-exception(needs-hook): It polls on a fixed 2 s clock that drops a tick while a read is out, skips its mount read while the page is hidden, and a pull while a read is out returns at once without asking again; useRead paces from each answer, reads hidden at mount and its refresh replaces the read that is out.
   useEffect(() => {
     if (!shown || hosted) return
     const mine = ++generation.current

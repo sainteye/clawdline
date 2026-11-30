@@ -113,6 +113,7 @@ export function HelpCenter({ declared }: { declared: string }) {
       finally { started.current = null }
     })()
   }, [session, config])
+  // effect-exception(boot): Boots the admin catalog and starts the support session once per config.
   useEffect(() => { void bootAdminCatalog(config, document.baseURI).then(() => { setCatalogReady(true); languageChanged(x => x + 1); document.documentElement.classList.remove("booting") }); start() }, [config, start])
   useEffect(() => { const changed = () => setAddress(location.pathname + location.search); window.addEventListener("popstate", changed); return () => window.removeEventListener("popstate", changed) }, [])
   const go = useCallback(async (path: string) => {
@@ -250,6 +251,7 @@ function Thread(p:BodyProps) {
   const images=useSupportImages(p.call,p.apiOrigin,p.account!.id+":"+p.route.id)
   const stateMutation=useMutation(p.call,p.account!.id+":"+p.route.page+":"+p.route.id+":state:"+p.locale)
   useThreadRefresh(read.refresh,mutation.locked||stateMutation.locked)
+  // effect-exception(write): Marks the thread's last message read and installs the answer.
   useEffect(()=>{if(!admin&&q?.unread&&q.messages?.length){let active=true;void p.call<{question:Question}>(path+"/read","POST",{message_id:q.messages.at(-1)!.id},requestKey()).then(a=>{if(active)read.replace(a)},()=>{});return()=>{active=false}}},[q?.messages?.at(-1)?.id,admin])
   const submit=async(e:FormEvent)=>{e.preventDefault();if(!q)return;try{const image_ids=admin?[]:await images.upload();await mutation.run<{question:Question}>(admin?path:path+"/messages",admin?{action:"reply",expected_revision:q.revision,body,locale:q.reply_locale,sources:[{url,revision:version}]}:{expected_revision:q.revision,body,image_ids,source_language:p.locale,reply_locale:p.locale},a=>{p.onSaved();read.replace(a);setBody("");images.clear()})}catch{/* Image errors retain the follow-up. */}}
   const conversation=conversationView(q?.messages)

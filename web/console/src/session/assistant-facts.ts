@@ -59,6 +59,7 @@ export function useAssistantFacts(machine = "", execution = "", observedAt = 0, 
   const observation = useRef(observedAt); observation.current = observedAt
   const refresh = useRef<(() => void) | null>(null)
   const validUntil = useRef(0)
+  // effect-exception(stream): Assistant facts follow online/offline and visibility events and expire on their own timer, with no poll.
   useEffect(() => {
     if (!enabled) return
     const owner = new AssistantFactsRequest()

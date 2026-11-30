@@ -50,6 +50,7 @@ export default function UsageOverviewPage({ shown }: { shown: boolean }) {
     return () => document.removeEventListener("visibilitychange", changed)
   }, [])
   useEffect(() => { if (shown) title.current?.focus({ preventScroll: true }) }, [shown])
+  // effect-exception(edited-state): It stops on document hide and reads again when the document is seen, which useRead does not do without everyMs, and its answer replaces Project options that outlive each read and are emptied by a machine switch with an initial-read flag.
   useEffect(() => {
     if (!shown || !visible) { scope.current.cancel(); return }
     const request = scope.current

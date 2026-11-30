@@ -82,6 +82,7 @@ export function runWorkingClock(element: HTMLElement, line: string, since: numbe
   const start = () => {
     if (timer !== undefined) return
     paint()
+    // effect-exception(timer): Paints the working clock into the DOM every second, outside React.
     timer = setInterval(paint, 1000)
   }
   const stop = () => {

@@ -121,6 +121,7 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
 
   // This machine's devices: once a minute behind the header, every two seconds
   // while somebody is pairing.
+  // effect-exception(needs-hook): The status read is paced by useEvery, which also reads on every return to the page; useRead's everyMs reads on return only when a read came due while hidden, so the 1 min idle pace would read less, and refresh() is shared with writes that await its answer.
   useEffect(() => {
     void refresh()
   }, [open, refresh])
@@ -128,6 +129,7 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
 
   // The day the button folds away is counted from the first reading with
   // everything paired, and starts again after something is unpaired.
+  // effect-exception(write): Saves the completion stamp when the reading says it changed.
   useEffect(() => {
     if (!settings) return
     const change = completionChange(reading, settings.completedAt, Math.floor(Date.now() / 1000))
@@ -218,6 +220,7 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
     asked.current.login = true
     startCloudLogin(replace).then(setLogin, fail)
   }, [])
+  // effect-exception(write): Reads the login once and starts a device sign-in when none is complete or waiting.
   useEffect(() => {
     if (screen !== "app" || configured || asked.current.login || status === undefined) return
     asked.current.login = true
@@ -231,6 +234,7 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
 
   // After sign-in, the rest of the app step runs by itself: the line, then
   // the app's own invitation, each asked for once.
+  // effect-exception(write): Drives the app step: switches the line on and begins the app's pairing.
   useEffect(() => {
     if (!running || !cloud) return
     if (goal === "browser" && lineUp) { setRunning(false); show("browser"); return }
@@ -257,6 +261,7 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
 
   // The device that answered the app's invitation is the app, whatever name
   // its Cloud tab registered under years ago (`progress.ts` deviceItem).
+  // effect-exception(write): Saves the app's device once its invitation is paired.
   useEffect(() => {
     const pairing = cloud?.pairing
     const device = pairing?.viewer_device_id
@@ -266,6 +271,7 @@ function Guide({ autoOpen }: { autoOpen?: boolean }) {
   }, [cloud?.pairing, settings, saveSettings])
 
   // The browser and phone steps each hold one invitation while they are shown.
+  // effect-exception(write): Begins one pairing invitation per shown browser or phone step.
   useEffect(() => {
     if (screen !== "browser" && screen !== "phone") return
     if (screen === "browser" && done.browser) return

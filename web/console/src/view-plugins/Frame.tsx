@@ -42,6 +42,7 @@ export function PluginFrame({ grant, source, language, onClose, onNavigate, onFa
   const contextRef = useRef<() => void>(() => {})
   const w = pluginWords(language)
   const label = grant.pkg.manifest.name[language] || grant.pkg.manifest.name[language.startsWith("zh") ? "zh-Hant" : "en"] || grant.pkg.manifest.name.en
+  // effect-exception(stream): Owns the plugin iframe bridge and its message channel.
   useEffect(() => {
     const node = frame.current!
     let alive = true, accepted = false, reading = grant.initial, bridge: ReturnType<typeof pluginBridge> | null = null

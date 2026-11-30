@@ -349,6 +349,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   // Their exact upper cursor preserves the held window while the tail moves.
   const olderRefreshBusy = useRef(false)
   const olderRefreshFailed = useRef("")
+  // effect-exception(edited-state): Unfinished older history pages are reread and merged into the held paged window while keeping the reading place.
   useEffect(() => {
     if (agentId || !data || !earlier || olderRefreshBusy.current || olderRefreshFailed.current === data.signature) return
     const pending = pendingHistoryPages(earlier, data)
@@ -463,6 +464,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   // Empty raw-record windows and compact tool groups may leave no scrollbar.
   // Fill after layout without requiring a scroll gesture. The per-opening
   // budget survives polling and resizes; only the person can restart it.
+  // effect-exception(other): DOM measurement that loads older history when the window has no scrollbar.
   useEffect(() => {
     const scroll = document.getElementById("tx-scroll")
     const box = document.getElementById("tx")
@@ -522,6 +524,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
       scroll.removeEventListener("wheel", wheel)
     }
   }, [hasData])
+  // effect-exception(other): Scroll listeners that load older history as the reader approaches the top.
   useEffect(() => {
     const scroll = document.getElementById("tx-scroll")
     if (!scroll || !olderCursor) return

@@ -46,6 +46,7 @@ export function useCharterView(input: CharterViewInput) {
   const [charters, setCharters] = useState<ReadonlyMap<string, CharterSummary>>(new Map())
   const [reads, setReads] = useState(0)
   const refresh = useCallback(() => setReads(n => n + 1), [])
+  // effect-exception(other): Charter summaries from every source are merged per machine as each answers; one combined read would delay every machine to the slowest, and hooks cannot be called per source.
   useEffect(() => {
     const control = new AbortController()
     for (const source of sources) {

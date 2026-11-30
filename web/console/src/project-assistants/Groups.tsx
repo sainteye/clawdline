@@ -86,6 +86,7 @@ export function Groups({sources,items,projectNames,projectIcons,query="",machine
   const [revision,refresh]=useState(0)
   const supported=sources.filter(s=>s.canGroups?.()&&s.groups)
   const roster=rosterNotice(items),notice=useRosterNotice(roster)
+  // effect-exception(stream): Reads on roster notices and a fallback pace through followQuietRefresh, merging per source.
   useEffect(()=>{
     const control=new AbortController()
     const load=async()=>{
@@ -260,6 +261,7 @@ export function TeamApprovals({sources,bots,roster=""}:{sources:readonly SourceC
   const current=()=>live.current
   const managers=bots.filter(b=>(b.lead||b.manage_team)&&sources.some(s=>s.machineID===b.key.machine_id&&s.canGroups?.()&&s.teamPlans))
   const ids=managers.map(b=>JSON.stringify([b.key,b.version])).join("|"),notice=useRosterNotice(roster)
+  // effect-exception(stream): Reads team plans on roster notices and a fallback pace through followQuietRefresh; answers also remove cards.
   useEffect(()=>{
     if(!managers.length){setCards([]);return}
     const control=new AbortController()

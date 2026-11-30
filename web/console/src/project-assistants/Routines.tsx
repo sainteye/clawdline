@@ -293,6 +293,7 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
     if(id)setHistory(old=>({id,page:{...answer,runs:cursor&&old?.id===id?[...old.page.runs,...answer.runs]:answer.runs}}))
     else setPage(old=>({...answer,definitions:cursor&&old?[...old.definitions,...answer.definitions]:answer.definitions}))
   }
+  // effect-exception(boot): Mount restores the routine journal from sessionStorage, and the paged list read is reused by every action.
   useEffect(()=>{
     mounted.current=true
     const stored=readRoutineIntent({getItem:key=>sessionStorage.getItem(key)},durableKey,bot)

@@ -308,6 +308,7 @@ export default function Bar() {
    */
   const skillTarget = current?.id ?? null
   const skillAssistant = current?.assistant
+  // effect-exception(edited-state): The skills catalog load fills a module cache that is filtered by the text the person is typing.
   useEffect(() => {
     const q = skillTarget ? skillQuery(text, skillAssistant) : null
     if (q === null || !skillTarget) {

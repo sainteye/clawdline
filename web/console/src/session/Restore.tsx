@@ -73,12 +73,14 @@ export function useRestoreOffer(live: boolean): { offer: RestorableSessions | nu
   // one of the two is enough; a line that came back after dropping is read
   // (`liveOwesOffer`).
   const wasLive = useRef(false)
+  // effect-exception(needs-hook): The restore offer is reread when the line comes back, throttled, and a failure keeps or drops the offer by its kind; useRead has neither a throttle nor error-dependent retention.
   useEffect(() => {
     if (!live) return
     const firstTime = !wasLive.current
     wasLive.current = true
     if (liveOwesOffer({ firstTime, answered: answered.current })) refresh()
   }, [live, refresh])
+  // effect-exception(needs-hook): It rereads on focus and visibility with a minimum gap, which useRead has no option for.
   useEffect(() => {
     refresh()
     const onVisible = () => {

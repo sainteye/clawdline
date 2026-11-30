@@ -27,6 +27,7 @@ export function NewBuild() {
   const [stale, setStale] = useState(false)
   const wake = useRef<() => void>(() => {})
 
+  // effect-exception(boot): Reload check for a new build, gated on visibility and a one-minute spacing, that stops once it finds one.
   useEffect(() => {
     if (stale) return
     let dropped = false

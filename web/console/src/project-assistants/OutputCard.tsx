@@ -63,6 +63,7 @@ function ImagePreview({message,source,enabled,onPicture}:{message:W.ProjectAssis
     observer.observe(element)
     return()=>observer.disconnect()
   },[visible,enabled])
+  // effect-exception(object-url): Owns and revokes the thumbnail's object URL and reports the blob to the parent.
   useEffect(()=>{
     if(!visible||!enabled)return
     const control=new AbortController()

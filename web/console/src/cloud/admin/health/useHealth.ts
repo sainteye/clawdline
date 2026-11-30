@@ -25,6 +25,7 @@ export function useHealth(source: HealthSource, query: HealthQuery, live: boolea
     })
   }, [source])
 
+  // effect-exception(edited-state): A reducer owns the start/result/reset state and run() skips while one is out, shared with the pace and manual refresh.
   useEffect(() => {
     dispatch({ type: "reset" })
     run()

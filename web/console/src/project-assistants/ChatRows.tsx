@@ -231,6 +231,7 @@ function useExchangeParticipants(source:SourceClient|undefined,roster:readonly W
   const revision=source?.authorizationRevision
   const [result,setResult]=useState<{source:SourceClient;revision:string;bots:W.ProjectAssistantBot[]}|null>(null)
   const loaded=result&&result.source===source&&result.revision===revision&&source?.current?.()!==false?result.bots:[]
+  // effect-exception(other): Publishes each resolved exchange participant as it arrives, accumulating onto the previous answer.
   useEffect(()=>{
     if(!source||revision===undefined||missing==="[]")return
     const control=new AbortController()
@@ -256,6 +257,7 @@ export function BotPicture({id,localURL,source,botKey,w}:{id:string;localURL:str
   const [result,setResult]=useState<{source:SourceClient;id:string;machine:string;bot:string;url?:string;error?:string}|null>(null)
   const [attempt,setAttempt]=useState(0)
   const machine=botKey?.machine_id??"",bot=botKey?.bot_id??""
+  // effect-exception(object-url): Owns and revokes the picture's object URL.
   useEffect(()=>{
     if(localURL||!source?.attachment||!machine||!bot)return
     const controller=new AbortController();let objectURL:string|undefined

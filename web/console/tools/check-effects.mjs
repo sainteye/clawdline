@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// web/console/tools/check-effects.mjs [--tighten] — reads, polls, clocks and
+// web/console/tools/check-effects.mjs [--tighten | --list] — reads, polls, clocks and
 // subscriptions go through the shared hooks, so the console's count of
 // hand-written effects and timers only goes down.
 //
@@ -25,6 +25,13 @@
 // a new file could add any number of them.
 // --tighten lowers counts, removes files that have none, and records files
 // not yet listed at what they have; it never raises a listed count.
+//
+// Since 2026-11-30 every effect that starts asynchronous work and every
+// setInterval also names why it is not a shared hook, on the line above it:
+// `// effect-exception(<category>): <reason>` (EXCEPTION_CATEGORIES). One
+// without it, with an unknown category or no reason, or an exception with
+// nothing under it, is red. The counts above still only fall, so the
+// exceptions can only go away. --list prints them all for review.
 //
 // Production files under web/console/src only.
 // Exit: 0 clean, 1 a violation, 2 could not check.
@@ -166,6 +173,61 @@ export function effectProblems(found, baseline) {
   return problems
 }
 
+/**
+ * What may stay in an effect or a setInterval, named on the line above it:
+ * `// effect-exception(<category>): <reason>`. A read is not among them.
+ */
+export const EXCEPTION_CATEGORIES = {
+  write: "a write or other change the effect exists to make",
+  stream: "a stream, subscription or listener",
+  boot: "a one-time startup or registration side effect",
+  "dynamic-import": "loading a module",
+  "object-url": "owning an object URL",
+  "hidden-poll": "a poll that must run while the page is hidden",
+  "edited-state": "a read merged into state that writes or the person also change",
+  "needs-hook": "a read whose timing useRead cannot express without changing requests",
+  timer: "a timer inside a non-React module, class or shared clock",
+  other: "anything else, said in the reason",
+}
+const EXCEPTION = /^\s*\/\/ effect-exception\(([^)]*)\):(.*)$/
+
+/**
+ * Each asynchronous effect and setInterval of one file, judged by the line
+ * above it: an exception with a known category and a reason, or a problem.
+ * An exception line with nothing under it is stale.
+ */
+export function exceptionProblems(path, text, lines) {
+  const source = text.split("\n")
+  const problems = []
+  const covered = new Set()
+  const check = (entry, what) => {
+    const line = Number(entry.split(":")[0])
+    covered.add(line - 1)
+    const above = EXCEPTION.exec(source[line - 2] ?? "")
+    if (!above) {
+      problems.push(`${path}:${line}: ${what} has no exception; ${what.startsWith("a setInterval") ? HOOKS : READS}. If it is not a read, say why on the line above: // effect-exception(<${Object.keys(EXCEPTION_CATEGORIES).join("|")}>): <reason>`)
+      return
+    }
+    const [, category, reason] = above
+    if (!(category in EXCEPTION_CATEGORIES)) problems.push(`${path}:${line - 1}: unknown category "${category}"; use one of ${Object.keys(EXCEPTION_CATEGORIES).join(", ")}`)
+    if (reason.trim().length < 12) problems.push(`${path}:${line - 1}: the exception needs a reason, in a sentence`)
+  }
+  for (const entry of lines.asyncEffects ?? []) check(entry, "an effect that starts asynchronous work")
+  for (const entry of lines.intervals) check(entry, "a setInterval")
+  source.forEach((text, index) => {
+    if (EXCEPTION.test(text) && !covered.has(index + 1)) problems.push(`${path}:${index + 1}: an exception with no asynchronous effect or setInterval under it; delete it`)
+  })
+  return problems
+}
+
+/** Every exception in the console, for review: path, line, category, reason. */
+export function exceptionList(path, text) {
+  return text.split("\n").flatMap((line, index) => {
+    const found = EXCEPTION.exec(line)
+    return found ? [`${path}\t${index + 1}\t${found[1]}\t${found[2].trim()}`] : []
+  })
+}
+
 /** The baseline --tighten writes: listed counts lowered, never raised; unlisted files recorded. */
 export function tightenedBaseline(found, baseline) {
   const rows = []
@@ -192,9 +254,18 @@ function main() {
     process.exit(2)
   }
   const found = new Map()
+  const exceptions = []
+  const listed = []
   for (const file of files) {
-    const lines = effectsIn(ts, file.path, readFileSync(file.abs, "utf8"))
+    const text = readFileSync(file.abs, "utf8")
+    const lines = effectsIn(ts, file.path, text)
     if (lines.effects.length || lines.intervals.length) found.set(file.path, lines)
+    exceptions.push(...exceptionProblems(file.path, text, lines))
+    listed.push(...exceptionList(file.path, text))
+  }
+  if (process.argv.includes("--list")) {
+    console.log(listed.join("\n"))
+    return
   }
   const baseline = parseEffectBaseline(baselineText)
   if (process.argv.includes("--tighten")) {
@@ -202,7 +273,7 @@ function main() {
     writeFileSync(baselinePath, [...header, ...tightenedBaseline(found, baseline), ""].join("\n"))
     return
   }
-  const problems = effectProblems(found, baseline)
+  const problems = [...effectProblems(found, baseline), ...exceptions]
   if (problems.length) {
     console.error(problems.join("\n"))
     process.exit(1)

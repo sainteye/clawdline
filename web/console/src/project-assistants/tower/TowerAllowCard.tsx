@@ -40,6 +40,7 @@ export function TowerAllowCard({ item, allow, attempted, w, onChat }: { item: W.
       setPhase(sent === "allowed" ? { kind: "allowed", waiting } : sent ? { kind: "refused", reason: sent, waiting } : { kind: "ready", waiting })
     }, error => { if (live.current && !c.signal.aborted && (error as Error)?.name !== "AbortError") setPhase({ kind: "refused", reason: reasonOf(error) }) })
   }
+  // effect-exception(edited-state): The answer becomes one phase of a state machine the send also drives, classified against the module-level attempted map at answer time, and a reread shows the reading phase in place of the refusal; useRead would draw a failed state while rereading.
   useEffect(() => { live.current = true; read(); return () => { live.current = false; control.current?.abort() } }, [])
   const send = async (waiting: Waiting) => {
     if (phase.kind !== "ready" || attempted.has(waiting.offer.id)) return

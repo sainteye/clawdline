@@ -202,6 +202,7 @@ export function Waiting({ row, write, onScreen, assistantFacts }: { row: Session
     if (missing && row && !follow.current.active) follow.current.start(row.id, row.execution_generation, "", Date.now(), false)
   }, [row?.id, row?.execution_generation, missing])
 
+  // effect-exception(stream): The waiting menu follower subscribes to the menu-follow channel and visibility, and rereads the Session on its own clock.
   useEffect(() => {
     const el = box.current
     if (!el) return
@@ -228,6 +229,7 @@ export function Waiting({ row, write, onScreen, assistantFacts }: { row: Session
       follow.current.start(open.id, open.execution_generation, "", Date.now())
       tick()
     }
+    // effect-exception(timer): Follows the waiting Session's progress on a fixed beat shared with menu and visibility triggers.
     const timer = setInterval(tick, FOLLOW_MS)
     const offFollow = subscribe(MENU_FOLLOW, start)
     document.addEventListener("visibilitychange", tick)

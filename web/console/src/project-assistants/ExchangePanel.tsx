@@ -34,6 +34,7 @@ export function ExchangePanel({source,scope,reference,entries,roster,language,w,
     return()=>{node?.close();if(previous instanceof HTMLElement&&previous.isConnected)previous.focus({preventScroll:true})}
   },[])
   useLayoutEffect(()=>{if(closing&&dialog.current)return afterSurfaceExit(dialog.current,onClose)},[closing,onClose])
+  // effect-exception(edited-state): Appends exchange pages by cursor and merges entries; useRead has no paging.
   useEffect(()=>{
     const control=new AbortController()
     void loadExchangePage(source,scope,reference,control.signal,request.next).then(page=>{

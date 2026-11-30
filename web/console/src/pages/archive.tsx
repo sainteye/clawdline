@@ -90,6 +90,7 @@ function ArchivePageView({ shown }: { shown: boolean }) {
 
   // Read on every arrival: an archive made from the list a moment ago is the
   // likeliest thing to look for here.
+  // effect-exception(edited-state): Restore and forget remove entries with functional updates that can overlap; replace() takes a value, not an updater, so concurrent removals would be lost.
   useEffect(() => {
     if (!shown) return
     setReopened([])

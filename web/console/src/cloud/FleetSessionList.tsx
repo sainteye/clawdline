@@ -101,6 +101,7 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
   }, [refreshFeedback])
   useEffect(() => () => { refreshCompletion.current?.resolve() }, [])
   const previousTarget = useRef(target)
+  // effect-exception(write): Asks the source to republish the target's status; the answer arrives through the existing subscription.
   useEffect(() => {
     if (!target || !source?.refreshSessionStatus) return
     const abort = new AbortController()
@@ -109,6 +110,7 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
     void source.refreshSessionStatus(target, abort.signal).catch(() => undefined)
     return () => abort.abort()
   }, [source, target && destinationKey(target)])
+  // effect-exception(stream): Subscribes to attention reads to republish the target's status.
   useEffect(() => {
     if (!target || !source?.refreshSessionStatus) return
     return onAttentionRead((sessionID) => {
@@ -170,6 +172,7 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
     else machineDialog.current?.close()
   }, [machineAction])
 
+  // effect-exception(stream): Per-machine reads merged into one readings map with a source subscription and refresh-feedback timing.
   useEffect(() => {
     if (!source) {
       if (refreshFeedback === "loading") setRefreshFeedback("failed")
@@ -241,6 +244,7 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
     }
   }, [source, manualRefresh, machines.map((machine) => machine.id + ":" + machine.freshness).join("\0")])
 
+  // effect-exception(edited-state): Rereads machines at deadlines computed from the readings and merges each answer into that map.
   useEffect(() => {
     if (!source) return
     const deadlines = Object.entries(readings).flatMap(([machineID, reading]) => {
@@ -278,6 +282,7 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
       ? [{ machineID: machine.id, pass: presentationPass(reading.value) }] : []
   })
   const passesKey = presentationMachines.map(({ machineID, pass }) => machineID + ":" + pass).join("\0")
+  // effect-exception(edited-state): Presentation workers fill ref caches per machine pass and report through callbacks.
   useEffect(() => {
     if (!source?.readMachinePresentations) return
     const currentKeys = shownDestinationKeys(machines.map((machine) => {

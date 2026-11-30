@@ -28,6 +28,7 @@ export function BrowserPairingBlock({ shown, onPair }: { shown: boolean; onPair?
   }, [statusRead.status, statusRead.error])
   const pairingPace = useRef(() => {})
   const pairingWaits = shown && !!pairing && (pairing.phase === "waiting" || pairing.phase === "sealing")
+  // effect-exception(needs-hook): The invitation poll's answer changes pairing.phase, which is part of its own trigger, and invite() writes the same state; useEvery's fixed clock would become a pace counted from each answer under useRead.
   useEffect(() => {
     if (!pairingWaits) return
     let live = true

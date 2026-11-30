@@ -232,6 +232,7 @@ function OpsPage({ shown }: { shown: boolean }) {
     }
   }, [])
 
+  // effect-exception(edited-state): The Project list answer chooses the selected Project (remembered or first) the person can change, and shares the loading flag and error message with the Ops list read, which clears them.
   useEffect(() => {
     if (!shown) return
     let live = true
@@ -246,6 +247,7 @@ function OpsPage({ shown }: { shown: boolean }) {
     return () => { live = false }
   }, [shown])
 
+  // effect-exception(other): The Ops list loader announces status changes for screen readers, resets the selection on each Project, returns its answer to writes that await it, and is paced by useEvery while an agent resolves.
   useEffect(() => {
     if (!shown || !place) return
     rememberPlace(place.id)

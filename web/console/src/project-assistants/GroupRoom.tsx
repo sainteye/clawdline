@@ -147,6 +147,7 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
       }
     }finally{if(before)setPaging(false)}
   }
+  // effect-exception(stream): Follows the group room through followSnapshotRoster with a serial queue shared with paging.
   useEffect(()=>{
     if(!active)return
     const controller=new AbortController();control.current=controller

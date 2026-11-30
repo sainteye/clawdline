@@ -167,6 +167,7 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
   }
 
   useEffect(()=>{setStatus(null);setStatusError(null);setActError(null)},[call])
+  // effect-exception(edited-state): The status poll drops answers while a control write is pending or after the control revision moved, which useRead cannot express without changing what is shown after takeover and handback.
   useEffect(() => {
     if (!open) return
     let alive = true
@@ -186,6 +187,7 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
     return () => { alive = false; timer.stop() }
   }, [open, relay, conversation, statusTick, call])
 
+  // effect-exception(edited-state): The screenshot poll keeps the previous shot per scope, bumps the status read on a lost tab and is retriggered by the person's own navigate/viewport/reload writes.
   useEffect(() => {
     setReminded(false)
     setShotRecord((record) => record?.scope === scopeKey ? record : null)
@@ -304,6 +306,7 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
     nativeKeyboard.current?.close()
     if (await ensureControl()) await act("reload", {})
   }
+  // effect-exception(write): It switches the browser viewport to mobile once, which is a write to the browser.
   useEffect(() => {
     if (!writable || !wantPhone.current || !shot || !person) return
     wantPhone.current = false

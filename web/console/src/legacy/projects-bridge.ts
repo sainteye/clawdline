@@ -168,6 +168,7 @@ export function bindProjects(doc: Document, navigate: (name: string) => void, ad
     const generation = ++worktreeProgressGeneration
     let reading = false
     let finished = false
+    // effect-exception(timer): The legacy projects bridge polls worktree progress until it finishes, outside React.
     const timer = setInterval(async () => {
       if (reading || finished || generation !== worktreeProgressGeneration ||
           elements["project-worktree-lifecycle"]?.hidden) return

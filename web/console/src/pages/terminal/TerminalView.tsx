@@ -155,6 +155,7 @@ export function TerminalView({ id, shown, label, onBack, onOpenNew }: {
   }, [id])
 
   // ---- what the terminal is
+  // effect-exception(edited-state): The metadata read resets several states and merges control with what the stream has already set (setControl(was => was ?? t.control)).
   useEffect(() => {
     let live = true
     setMeta(null)
@@ -229,6 +230,7 @@ export function TerminalView({ id, shown, label, onBack, onOpenNew }: {
   }, [id, setSaid])
 
   // ---- xterm.js, loaded on first use
+  // effect-exception(dynamic-import): It imports xterm.js, mounts it and binds paste and key handlers.
   useEffect(() => {
     let disposed = false
     let unfollow = () => {}
@@ -320,6 +322,7 @@ export function TerminalView({ id, shown, label, onBack, onOpenNew }: {
   }, [reader, loaded])
 
   // ---- the stream
+  // effect-exception(stream): It holds the terminal's EventSource stream with reconnects.
   useEffect(() => {
     if (!shown) return
     // This page's stream is the connection it holds; the session list reads
@@ -414,6 +417,7 @@ export function TerminalView({ id, shown, label, onBack, onOpenNew }: {
   }, [control, setSaid])
 
   // ---- the lease follows what the terminal says
+  // effect-exception(write): It acquires the terminal lease once when nobody holds it.
   useEffect(() => {
     const c = input.current
     if (!c || !control || status !== "running" || autoAcquired.current) return
@@ -440,11 +444,13 @@ export function TerminalView({ id, shown, label, onBack, onOpenNew }: {
     if (asking) cancelButton.current?.focus()
   }, [asking])
 
+  // effect-exception(write): It proposes a resize to the machine (or refits the font) when this tab starts or stops holding the terminal.
   useEffect(() => {
     if (holding) proposeSize()
     else fitViewerFont()
   }, [holding, proposeSize, fitViewerFont])
 
+  // effect-exception(write): A ResizeObserver proposes a resize to the machine (or refits the font) when the box changes size.
   useLayoutEffect(() => {
     const box = scroller.current
     if (!box || typeof ResizeObserver === "undefined") return

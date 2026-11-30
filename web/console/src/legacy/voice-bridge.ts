@@ -599,6 +599,7 @@ function begin(
   knock()
   // Four times a second. The count is in whole seconds, and a one-second timer
   // drawing a one-second number lands visibly late about half the time.
+  // effect-exception(timer): A 250 ms audio level beat in the non-React voice bridge.
   ticker = setInterval(() => beat(mine), 250)
   document.addEventListener("visibilitychange", backgrounded)
   window.addEventListener("pagehide", stop)

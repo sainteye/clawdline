@@ -114,6 +114,7 @@ export function ProjectFiles({ place, onState }: { place: ProjectPlace; onState(
     } finally { if (ticket === serial.current) setLoading(false) }
   }
 
+  // effect-exception(edited-state): The list read shares its serial and loading flag with file reads and saves, and arrival resets the selection and draft the person edits.
   useEffect(() => {
     setList(null); setSelected(""); setContent(null); setDraft(""); setEditing(false); setNotice(""); setError("")
     void reloadList()

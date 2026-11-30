@@ -145,6 +145,7 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
     )
   }, [embedded])
 
+  // effect-exception(edited-state): The settings read resets the person's draft, is re-run by the config-reloaded subscription in the same effect, and shares the status line with writes.
   useEffect(() => {
     read()
     ask({ kind: "state" })
@@ -174,6 +175,7 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
   // window that is not simply a reading of the file — and it stops polling the
   // moment the tab is left, because a settings window nobody is looking at
   // should ask this daemon nothing.
+  // effect-exception(edited-state): The Cloud status poll feeds takeCloud, which merges with what pairing and sign-out actions install, on usePace's fixed clock at a pace that depends on the pairing phase.
   useEffect(() => {
     if (tab !== remoteTab || embedded) return
     let live = true
@@ -193,6 +195,7 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
   // The account sign-in, on the same Remote tab. Its index moves with the
   // input bar and voice tabs (remoteTab); a fixed 3 was the Remote tab only in
   // the Mac app with both on, so a browser never read the sign-in at all.
+  // effect-exception(edited-state): The sign-in poll's state is also set by sign-in actions and its failure goes to a setup line those actions share; its fixed-clock pace would become a pace from each answer.
   useEffect(() => {
     if (tab !== remoteTab || embedded) return
     let live = true
@@ -240,6 +243,7 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
 
   // The shell's answers. A reading replaces what the page believed about the
   // machine; a recording is the one thing the page asked for and could not do.
+  // effect-exception(stream): It subscribes to the shell's state, hotkey and app-chosen events and writes settings from the listeners.
   useEffect(() => {
     const stop = [
       listen<ShellState>(STATE_EVENT, (next) => {

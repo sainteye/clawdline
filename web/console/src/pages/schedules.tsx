@@ -697,6 +697,7 @@ const Schedules = (() => {
         }
         return
       }
+      // effect-exception(timer): The schedules page's module-level lane restarts its poll when the page is seen again; it pauses itself while hidden.
       if (lane === null) lane = setInterval(look, LANE_MS)
       if (readState === "failed") lastRefreshAt = null
       look()
@@ -736,6 +737,7 @@ const Schedules = (() => {
       if (started) { look(); return }
       started = true
       beginWhenAuthed(0)
+      // effect-exception(timer): The schedules page's module-level lane starts its poll on first show unless the page is hidden.
       if (!pageHidden()) lane = setInterval(look, LANE_MS)
       watchVisibility()
       // The hosted gate learns the account's machines after this lane may have

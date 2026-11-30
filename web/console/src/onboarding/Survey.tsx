@@ -99,6 +99,7 @@ export function SurveyCoordinator({ account, eligible = false, productVersion = 
     if (!account) { local.current = readLocal({ getItem: key => { try { return localStorage.getItem(key) } catch { return null } } }); setState(local.current.state); pending.current = local.current.pending ?? null; persist() }
     return () => { active.current = false; request.current?.abort() }
   }, [account?.id])
+  // effect-exception(edited-state): The survey read opens the dialog as a side effect, and its state is shared with exposure, skip and submit writes.
   useEffect(() => {
     if (!account) return
     if (!eligible) { hide(); return }
@@ -119,6 +120,7 @@ export function SurveyCoordinator({ account, eligible = false, productVersion = 
     } catch { if (!controller.signal.aborted) setNotice(w("unavailable")) }
     finally { if (active.current && !controller.signal.aborted) setBusy(false) }
   }
+  // effect-exception(stream): Subscribes to the bus channel that opens the survey.
   useEffect(() => {
     const onOpen = () => {
       setEntry("settings"); setNotice(null); setError(null)
@@ -140,6 +142,7 @@ export function SurveyCoordinator({ account, eligible = false, productVersion = 
     persist()
   }, [open, account?.id])
   // Record exposure only after the form is actually visible. StrictMode and other browsers deduplicate on the server.
+  // effect-exception(write): Records the survey's exposure once it is visible.
   useEffect(() => {
     if (!open || !account || state.status !== "new") return
     const controller = new AbortController()

@@ -47,6 +47,7 @@ export function PermissionCard({summary,offer:loaded,enabled,onDetail,onAnswer,c
     catch(error){setDetailError(errorCode(error));setDetailState("failed")}
     finally{reading.current=false}
   }
+  // effect-exception(other): Asks the parent's onDetail to install the offer in the parent's state; the effect only starts it when the card needs it.
   useEffect(()=>{
     if((expanded||team)&&state==="pending"&&!offer&&detailState==="idle")void load()
   },[expanded,team,state,offer,detailState])

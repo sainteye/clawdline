@@ -151,6 +151,7 @@ export function Composer({
     toast(catalogWord("composerDraft", "storageUnavailable"), true)
   }
   const [{ Shots, shotsHTML, subscribeShots, shotsVersion }] = useState(() => createShots())
+  // effect-exception(edited-state): A layout effect on every Session page that writes the stored draft into the editable box before paint and owns the pagehide/visibility flush; moving the read into useRead's passive effect would change when the draft appears and when the request starts.
   useLayoutEffect(() => {
     alive.current = true
     let current = true
@@ -255,6 +256,7 @@ export function Composer({
   const cardsVersion = useSyncExternalStore(pendingSends.subscribe, pendingSends.getVersion)
   const terminalShortcut = !remote && row && onNativeTerminal && nativeTerminalCommand("/help", row.assistant, row.backend) &&
     (text.trimStart().startsWith("/") || pendingSends.of(row.id).some(card => nativeTerminalCommand(card.text, row.assistant, row.backend, card.pictures.length)))
+  // effect-exception(write): It delivers a queued protocol-owned message card.
   useEffect(() => {
     if (!protocolOwned || !row) return
     const observation = row.source?.freshness === "current" && row.source.observed_at
@@ -280,6 +282,7 @@ export function Composer({
   const open = useRef({ on, allowPictures })
   open.current = { on, allowPictures }
 
+  // effect-exception(write): It restores a returned draft into the editor and saves it.
   useEffect(() => {
     const draft = remote?.restoreDraft
     if (!draftReady || !draft || !msg.current) return
@@ -298,6 +301,7 @@ export function Composer({
 
   // `input/shots.js`, the foot of the file: a paste anywhere on the page, and
   // a drag onto the whole detail pane.
+  // effect-exception(other): Paste and drag listeners that add pictures; the async work starts in event handlers, not as a read.
   useEffect(() => {
     const say = (text: string, bad: boolean) => toast(text, bad)
     // Paste, because copying a screenshot and pressing paste is how this is

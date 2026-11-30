@@ -137,6 +137,7 @@ export class VoiceWorkRuntime {
     const control=new AbortController();this.active.set(task.id,control)
     const current=()=>generation===this.generation
     const deadline=setTimeout(()=>control.abort(new Error('voice_work_execution_timeout')),WORK_EXECUTION_MS)
+    // effect-exception(timer): The voice work engine's heartbeat while a session is live, outside React.
     const heartbeat=setInterval(()=>{
       if(current()) void this.deps.request({action:'heartbeat',runner}).catch(()=>undefined)
     },WORK_HEARTBEAT_MS)

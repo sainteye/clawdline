@@ -1338,6 +1338,7 @@ export function StartSheet() {
     } catch (cause) { setRemoveError(L.failureSentence(cause)) }
     finally { setRemoveBusy(false) }
   }
+  // effect-exception(boot): One-shot binding of the start sheet's DOM listeners.
   useEffect(() => {
     if (bound.current) return
     bound.current = true

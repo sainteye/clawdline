@@ -53,6 +53,7 @@ export function browserViewingPage(): ViewingPage {
       }
     },
     every(ms, tick) {
+      // effect-exception(timer): A module clock that reports which Bot conversation is being viewed, outside React.
       const id = window.setInterval(tick, ms)
       return () => window.clearInterval(id)
     },

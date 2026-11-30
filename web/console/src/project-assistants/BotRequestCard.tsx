@@ -171,6 +171,7 @@ export function BotRequestDetail({card: listed, bots, botDirectoryState = "ready
       if (alive.current) setHistory("failed")
     }
   }, [listed.id, read])
+  // effect-exception(edited-state): The card is replaced by writes and conflict rereads, the history state survives an events-less write answer, and each answer notifies the opener.
   useEffect(() => { void reread() }, [reread])
 
   const open = card.state === "open", waiting = progressOf(card) === "waiting"

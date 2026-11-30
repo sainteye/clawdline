@@ -176,6 +176,7 @@ export interface RetentionTimers {
 const realTimers: RetentionTimers = {
   setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout: (h) => globalThis.clearTimeout(h as ReturnType<typeof globalThis.setTimeout>),
+  // effect-exception(timer): The default timer of a non-React retention module whose schedule is tested with injected timers.
   setInterval: (fn, ms) => globalThis.setInterval(fn, ms),
   clearInterval: (h) => globalThis.clearInterval(h as ReturnType<typeof globalThis.setInterval>),
 }

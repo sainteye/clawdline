@@ -150,6 +150,7 @@ export default function BotTower({ items, w, language, paused = false, highlight
   const floorSourceKey = floorSources.map(s => `${s.machineID}:${s.authorizationRevision}`).join(",")
   const loadFloors = (source: SourceClient, signal: AbortSignal) => readFloors(source, current ?? (() => sourceRef.current ?? []), towerFloors.length, signal)
     .then(doc => { if (!signal.aborted) setDocs(m => new Map(m).set(doc.machine, doc)) })
+  // effect-exception(other): Each machine's floors are merged into one map as each source answers; one combined read would delay every machine to the slowest, and hooks cannot be called per source.
   useEffect(() => {
     const c = new AbortController()
     // Re-read when the panel opens, so a choice starts from the machine's floors.

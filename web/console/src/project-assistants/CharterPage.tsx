@@ -55,6 +55,7 @@ function useCharterDocument(api: CharterApi, project: CharterProject, opened: nu
   const [notice, setNotice] = useState<Notice | null>(null)
   const [busy, setBusy] = useState(false)
   const life = useRef(new AbortController())
+  // effect-exception(other): Owns the abort signal shared by the charter's reads and writes for one Project.
   useEffect(() => { const control = new AbortController(); life.current = control; return () => control.abort() }, [project.machine_id, project.project_id])
   const reload = useCallback(async () => {
     const signal = life.current.signal
@@ -70,6 +71,7 @@ function useCharterDocument(api: CharterApi, project: CharterProject, opened: nu
     setDoc(next.value); setLoadError("")
     return next.value
   }, [api, project.machine_id, project.project_id])
+  // effect-exception(edited-state): One reload fans four settled reads into five states and applies the readers, proposals and conflicts parts even when the charter part is refused; a single useRead answer would either drop those parts or need its reader to merge into its own last answer.
   useEffect(() => {
     setDoc(null); setNotice(null); setAwaiting(null)
     void reload()
@@ -78,6 +80,7 @@ function useCharterDocument(api: CharterApi, project: CharterProject, opened: nu
   useEvery(refreshMs, () => void reload())
   // Opening the charter that is already open rereads it.
   const first = useRef(opened)
+  // effect-exception(edited-state): Rereads the same multi-part charter reload when it is opened again; it belongs with that reload.
   useEffect(() => { if (opened !== first.current) void reload() }, [opened])
   useEffect(() => {
     if (!awaiting) return

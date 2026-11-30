@@ -50,6 +50,7 @@ export function BotBrowser({source,current,bot,writable,reason,onClose,onStale}:
     try{await handback.exit();onClose()}catch(error){setExitError(exitFailure(error));setClosing(false)}
   }
   const reload=useRef(onStale);reload.current=onStale
+  // effect-exception(write): Its cleanup hands the browser back (exit) after StrictMode's replay check, a write tied to the panel's lifetime.
   useEffect(()=>()=>{
     // StrictMode replays effects while this same panel is still connected.
     queueMicrotask(()=>{

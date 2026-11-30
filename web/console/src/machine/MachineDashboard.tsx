@@ -77,6 +77,7 @@ export function MachineDashboard({ sessions, onClose, onClawdfather, readUsage =
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
 
+  // effect-exception(edited-state): Usage poll appends every answer to CPU and memory histories, stops on an unsupported reader, and while hidden waits for its next tick rather than reading on return.
   useEffect(() => {
     if (pane !== "resources") return
     let alive = true

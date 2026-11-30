@@ -34,6 +34,7 @@ export function CodeGraphViewer() {
   setRefresh(value => value + 1)
   showModalWithoutChoice(dialog.current)
  })
+ // effect-exception(needs-hook): Self-scheduling poll whose interval depends on the answer (1 s while building, else 5 s), merged with the previous graph and cut off by the setting broadcast.
  useEffect(() => {
   if (!target) return
   const controller = new AbortController()

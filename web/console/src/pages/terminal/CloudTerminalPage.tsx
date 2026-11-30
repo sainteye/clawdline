@@ -140,6 +140,7 @@ export function CloudTerminalPage({ project, channelProject, machine, label, id,
       closeMessage.current?.focus()
   }, [closeRecord])
 
+  // effect-exception(stream): It acquires a terminal connection lease, subscribes to its snapshots and takes control, with its own retry timer.
   useEffect(() => {
     if (!shown || !host || !channelProject) return
     let live = true
@@ -198,6 +199,7 @@ export function CloudTerminalPage({ project, channelProject, machine, label, id,
     if (snapshot.frame) { setFirstFramePending(false); setFrameTimedOut(false) }
   }, [snapshot.frame])
 
+  // effect-exception(dynamic-import): It imports xterm.js, mounts it on the screen element and binds keyboard and paste handlers.
   useEffect(() => {
     if (!id || !screen.current || !shown) return
     let cancelled = false
@@ -256,6 +258,7 @@ export function CloudTerminalPage({ project, channelProject, machine, label, id,
   // session refuses raises the notice beside the screen. A disabled screen swallowed keys unsaid.
   useEffect(() => { if (snapshot.canType) setKeyRefused(null) }, [snapshot.canType])
   useEffect(() => { if (terminal.current) terminal.current.options.screenReaderMode = reader }, [reader])
+  // effect-exception(write): A ResizeObserver sends the proposed terminal size to the machine.
   useEffect(() => {
     const box = screen.current?.parentElement
     if (!box || !session || !snapshot.canType || typeof ResizeObserver === "undefined") return
@@ -297,6 +300,7 @@ export function CloudTerminalPage({ project, channelProject, machine, label, id,
   // A new terminal asked for from the start sheet: once this column has the
   // machine's channel, and only once, so a reconnect never opens a second.
   const asked = useRef(false)
+  // effect-exception(write): It opens a new terminal once when the start sheet asked for one.
   useEffect(() => {
     if (!create || id || !session || loading || asked.current) return
     asked.current = true
