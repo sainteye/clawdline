@@ -706,8 +706,8 @@ func applyTurnMutation(a *aggregate, m app.Mutation, t pa.Turn) error {
 			return failure(pa.ContextStale, "turn_capture")
 		}
 		retryNotStarted := m.RoutineNotStarted && m.RoutineRun != nil && m.RoutineRun.ID == t.RoutineRunID && old.State == pa.TurnRunning && t.State == pa.TurnQueued && m.RoutineRun.NotStartedProved && m.RoutineRun.State == pa.TurnQueued && len(old.Attempts) == 0
-		steerUnknown := old.State == pa.TurnQueued && old.Steering && t.State == pa.TurnUnknown && !t.Steering
-		if old.State != t.State && !pa.CanTransition(old.State, t.State) && !retryNotStarted && !steerUnknown {
+		routineRetry := old.State == pa.TurnRunning && t.State == pa.TurnQueued
+		if !pa.TurnMoveAllowed(old, t) || routineRetry && !retryNotStarted {
 			return failure(pa.StaleVersion, "turn_state")
 		}
 		// The running turn may end while the agent answers a steer, so a

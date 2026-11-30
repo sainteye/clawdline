@@ -8,7 +8,7 @@ A follow-up that arrives while a Bot's turn is running can be steered into that 
 
 The temporal property **SteersSettle** says every steer eventually settles, assuming storage eventually recovers and the settlement retry runs. A crash and the person's acknowledgement of an unknown turn are not assumed.
 
-This model is the first part of item B (the follow-up state redesign). It checks the rules of the code at the checked revision. The later single transition table must keep these properties.
+This model is part of item B (the follow-up state redesign). Every change to a turn's lifecycle fields now goes through one method in [`transition.go`](../../../internal/domain/projectassistant/transition.go), checked against `TurnMoveAllowed`, the table the store also applies; `TestOnlyTheTransitionFileWritesTurnLifecycleFields` refuses a direct write elsewhere.
 
 ## Code correspondence and bounds
 
@@ -16,9 +16,9 @@ Code correspondence checked at `70da3f090`.
 
 | Model step | Code |
 | --- | --- |
-| `StartSteer` | [`steerQueuedLocked`](../../../internal/app/projectassistant/send_now.go) commits `Steering=true` with the `runtime-steer-start` receipt before any native call. A failed commit writes nothing, which the model leaves as no step. |
+| `StartSteer` | [`commitSteerStartLocked`](../../../internal/app/projectassistant/send_now_start.go) commits `Turn.StartSteer` with the `runtime-steer-start` receipt before any native call. A failed commit writes nothing, which the model leaves as no step. |
 | `Native` | [`steerWhileUnlocked`](../../../internal/app/projectassistant/send_now.go) makes the one native call; `applyOutcome` maps `injected` to joined, `promptRequired` and `later` to next, `SteerNotSent` to refused. An ambiguous error is `lost`: the agent may have consumed the input. |
-| `Settle` | [`settleSteeringOnceLocked`](../../../internal/app/projectassistant/send_now.go) writes the answer in one mutation: joined → succeeded with `JoinedTurnID`; next or refused → queued with a fallback reason; lost → unknown/`steer_unknown` (since `c5bfabf0e`). |
+| `Settle` | [`settleSteeringOnceLocked`](../../../internal/app/projectassistant/send_now.go) writes the answer in one mutation through `Turn.SettleSteer`: joined → succeeded with `JoinedTurnID`; next or refused → queued with a fallback reason; lost → unknown/`steer_unknown` through `Turn.Finish` (since `c5bfabf0e`). `TurnMoveAllowed` admits queued → unknown only from a steering turn. |
 | `SettleReplyLost`, `ClearSettled` | The same write lands but its reply is lost; the next pass finds the turn no longer queued with `Steering` and replays the receipt or drops the settlement. |
 | Weak fairness of `Settle` | The worker's bounded `retrySteeringLocked`, then `parkSteeringLocked` and `resumeParkedSteering`, which start a worker again while a settlement is parked. |
 | `ClearLostOnFailedWrite` | The code before `c5bfabf0e`: the lost-answer branch wrote unknown directly and cleared the settlement whether or not the write succeeded. Enabled only by `LostClearsOnFailedWrite`. |

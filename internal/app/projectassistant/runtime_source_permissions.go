@@ -201,7 +201,11 @@ func (r *Engine) requestSourcePermission(ctx context.Context, q SourcePermission
 	}
 	entry := &sourcePermission{request: q, ready: make(chan struct{}), requestDone: ctx.Done(), teamDecision: teamDecision, offer: pa.PermissionOffer{AnchorMessageSeq: anchor, ID: id, NativeRequestID: id, Fence: q.Fence, TurnID: q.TurnID, Action: &q.Action, Options: q.Options, ExpiresAt: deadline, State: pa.PermissionPending}}
 	a.sourcePermissions[id] = entry
-	turn.State = pa.TurnWaitingPermission
+	if turn, err = turn.WaitForPermission(); err != nil {
+		delete(a.sourcePermissions, id)
+		a.mu.Unlock()
+		return pa.PermissionOption{}, err
+	}
 	command := r.command(a.key, pa.SendOperation, id, entry.offer)
 	_, err = r.mutate(ctx, bot, Mutation{Command: command, Turn: &turn, Permissions: []pa.PermissionOffer{entry.offer}, Receipt: pa.Receipt{State: pa.EffectAccepted, ResourceID: id}, Events: []pa.Event{{Fence: q.Fence, Kind: pa.PermissionOffered, Permission: &entry.offer}, {Fence: q.Fence, Kind: pa.TurnUpdated, Turn: &turn}}})
 	if err == nil {
@@ -290,7 +294,10 @@ func (r *Engine) answerSourcePermission(ctx context.Context, a *runtimeActor, bo
 		}
 	}
 	if a.pendingPermissions <= 1 {
-		turn.State = pa.TurnRunning
+		var err error
+		if turn, err = turn.ResumeAfterPermission(); err != nil {
+			return pa.Receipt{}, err
+		}
 	}
 	receipt, err := r.mutate(ctx, bot, Mutation{Command: q.Command, Turn: &turn, Permissions: []pa.PermissionOffer{offer}, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: offer.ID}, Events: []pa.Event{{Fence: offer.Fence, Kind: pa.PermissionAnswered, Permission: &offer}, {Fence: offer.Fence, Kind: pa.TurnUpdated, Turn: &turn}}})
 	if err != nil {
@@ -345,7 +352,7 @@ func (r *Engine) abandonSourcePermission(a *runtimeActor, entry *sourcePermissio
 		remaining--
 	}
 	if a.turnID == stored.TurnID && turn.Fence == stored.Fence && turn.State == pa.TurnWaitingPermission && remaining == 0 {
-		turn.State = pa.TurnRunning
+		turn, _ = turn.ResumeAfterPermission()
 		updated = &turn
 		events = append(events, pa.Event{Fence: turn.Fence, Kind: pa.TurnUpdated, Turn: &turn})
 	}

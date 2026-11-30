@@ -127,7 +127,7 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 		}
 		if q.Action == "begin" {
 			editID = r.o.ID()
-			turn.QueueEditID = editID
+			turn = turn.BeginQueueEdit(editID)
 		} else {
 			m.Text = q.Text
 			ids := make([]string, 0, len(m.Files))
@@ -138,10 +138,10 @@ func (r *Engine) EditQueue(ctx context.Context, q QueueEditRequest, check func(c
 				return pa.Receipt{}, err
 			}
 			edited = &m
-			turn.QueueEditID = ""
+			turn = turn.EndQueueEdit()
 		}
 	case "cancel":
-		turn.QueueEditID = ""
+		turn = turn.EndQueueEdit()
 	default:
 		return pa.Receipt{}, runtimeFailure(pa.Invalid, "queue_edit")
 	}

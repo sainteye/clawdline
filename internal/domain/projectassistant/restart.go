@@ -36,12 +36,6 @@ func QueuedChatRestartWork(turn Turn) bool {
 		(turn.Origin == UserOrigin || turn.Origin == "") && turn.Room == nil && turn.Network == nil && turn.DecisionExchangeID == "" && turn.RoutineRunID == ""
 }
 
-func (t Turn) AcknowledgeUnknown() Turn {
-	t.State = TurnFailed
-	t.Failure = &Failure{Code: ExecutionEffectUnknown, Field: "acknowledged"}
-	return t
-}
-
 // HeldAutomaticWork is queued automatic work a person's message that
 // released a restart hold may run ahead of: a host notice such as a work
 // review, or another Bot's request or reply. It never names the person's own
