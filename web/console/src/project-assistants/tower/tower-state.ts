@@ -58,6 +58,18 @@ export function towerMood(item: W.ProjectAssistantBotSummary, now: number, w: Re
     const running = item.dispatched_work?.running ?? 0
     return { mood: "oversee", caption: (w.rosterWaitingOnWork ?? "").replace("{count}", String(running)), live: shown.live }
   }
+  // Background threads are this Bot's own work, whatever the dispatched-work
+  // setting: with its chat quiet it oversees them too, rather than standing
+  // still beside a card that says they are running.
+  const background = item.background_work
+  const threads = background ? Math.max(0, background.working) + Math.max(0, background.waiting) : 0
+  if (shown.state === "idle" && shown.live && threads > 0) {
+    const counts = [
+      background!.working > 0 ? (w.rosterBackgroundWorking ?? "").replace("{count}", String(background!.working)) : "",
+      background!.waiting > 0 ? (w.rosterBackgroundWaiting ?? "").replace("{count}", String(background!.waiting)) : "",
+    ].filter(Boolean)
+    return { mood: "oversee", caption: counts.join(" · "), live: true }
+  }
   if (shown.state === "needsInput") return { mood: "wait", caption: shown.caption, live: shown.live }
   if (shown.state === "working") return { mood: "work", caption: shown.caption, live: shown.live }
   if (shown.state === "error") return { mood: "error", caption: shown.caption, live: shown.live }

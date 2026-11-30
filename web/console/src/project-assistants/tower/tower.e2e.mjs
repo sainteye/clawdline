@@ -60,12 +60,14 @@ async function towerChecks(page, width, language, shot) {
     localStorage.clear()
     const { a, b, open } = window.botsFixture
     for (const source of [a, b]) {
-      const working = source.bots[2]
+      const working = source.bots[2], threads = source === a ? source.bots[3] : undefined
       const list = source.list.bind(source)
       source.list = async (...args) => {
         const result = await list(...args)
+        // A quiet chat with two background threads still running.
         return { ...result, items: result.items.map(item => item.bot.key.bot_id === working.key.bot_id
-          ? { ...item, status: "working", activity: "thinking" } : item) }
+          ? { ...item, status: "working", activity: "thinking" }
+          : item.bot.key.bot_id === threads?.key.bot_id ? { ...item, background_work: { working: 2, waiting: 0, needs_input: 0 }, active_work: 2 } : item) }
       }
       const bot = source.bots[5]
       await source.markRead({
@@ -107,6 +109,11 @@ async function towerChecks(page, width, language, shot) {
   await assertWorkingTag()
   assert.equal(await workingTag.getByText(w.thinking, { exact: true }).isVisible(), true, "a working Bot's current activity is hidden on the floor")
   await shot("tower-working-tags-off")
+  // A Bot whose chat is quiet while its background threads run waits at a desk
+  // with the overseeing pose, not resting in the lounge.
+  const overseeing = scene.locator('.pa-tower-bot[data-mood="oversee"]').first()
+  await overseeing.waitFor()
+  assert.equal(await overseeing.locator(".pa-tower-tip").getByText(w.towerMoodOversee).isVisible(), true, "a Bot overseeing background threads has no pinned tag saying so with tags off")
   const unreadBadge = scene.locator(".pa-tower-bot").getByText(w.towerMoodUnread, { exact: true }).first()
   assert.equal(await unreadBadge.isVisible(), true, "a Bot with a new reply has no visible badge with name tags off")
   if (!phone) {
@@ -124,9 +131,12 @@ async function towerChecks(page, width, language, shot) {
   // Twelve Bots on two machines' Projects: the building is offered.
   await menu.click()
   if (!phone) {
-    const hud = await box(page.locator(".pa-hud-facts"))
-    assert.equal(overlap(hud, await box(menu)), false, "the menu button covers the HUD")
-    assert.equal(overlap(hud, await box(controls)), false, "the open controls cover the HUD")
+    // The chips, not their wrapping row: a second row of chips stretches the
+    // row's box under the controls without anything being covered.
+    const chips = await Promise.all((await page.locator(".pa-hud-facts > .pa-hud-chip").all()).map(box))
+    const menuBox = await box(menu), controlsBox = await box(controls)
+    assert.equal(chips.some(c => overlap(c, menuBox)), false, "the menu button covers the HUD")
+    assert.equal(chips.some(c => overlap(c, controlsBox)), false, "the open controls cover the HUD")
   }
   const chooseBuilding = page.getByRole("button", { name: w.towerLayoutBuilding, exact: true })
   await chooseBuilding.click()

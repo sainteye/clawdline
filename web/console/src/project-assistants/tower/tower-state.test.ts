@@ -208,3 +208,16 @@ test("a Bot waits visibly only while its helpers run, and not with motion reduce
   const hidden = towerBots([bot("a", { dispatched_work: dispatched, active_work: 2 })], now, w, false)[0]
   assert.equal(oversight(hidden.mood, false, now, false, hidden.seed, 1), undefined)
 })
+
+test("a Bot whose chat is quiet oversees its running background threads, then rests", () => {
+  const busy = towerBots([bot("a", { background_work: { working: 2, waiting: 0, needs_input: 0 }, active_work: 2 })], now, w, false)[0]
+  assert.equal(busy.mood, "oversee", "background threads do not depend on the dispatched-work setting")
+  assert.equal(busy.zone, "desk")
+  assert.ok(oversight(busy.mood, false, now, false, busy.seed, 1), "an overseeing Bot has no waiting pose")
+  assert.equal(oversight(busy.mood, false, now, true, busy.seed, 1), undefined, "reduced motion still animates")
+  // Its own turn still outranks the threads, and a cached source never animates.
+  assert.equal(towerBots([bot("a", { status: "working", background_work: { working: 1, waiting: 0, needs_input: 0 } })], now, w)[0].mood, "work")
+  assert.notEqual(towerBots([bot("a", { source: { ...live, fresh: false }, background_work: { working: 1, waiting: 0, needs_input: 0 } })], now, w)[0].mood, "oversee")
+  // The threads finished: the daemon omits the counts and the Bot rests again.
+  assert.equal(towerBots([bot("a", { active_work: 0 })], now, w)[0].mood, "recent")
+})

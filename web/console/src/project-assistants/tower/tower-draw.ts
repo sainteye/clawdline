@@ -57,7 +57,7 @@ const glanceOf = (waiting: Waiting) => waiting ? waiting.glance : 0
 /** Waiting on helpers: three small pixels beside the head, on the portal's
  * side, fill in one by one. Above the head they hid under the name tag. */
 function drawWaitingDots(g: CanvasRenderingContext2D, x: number, top: number, size: number, fill: string, alpha: number, dots: number, toward = 0) {
-  const px = Math.max(2, Math.round(size * .06)), gap = px * 1.8, side = toward < 0 ? -1 : 1
+  const px = Math.max(2, Math.round(size * .08)), gap = px * 1.8, side = toward < 0 ? -1 : 1
   g.save(); g.fillStyle = fill
   for (let i = 0; i < 3; i++) {
     g.globalAlpha = alpha * (i < dots ? .9 : .2)
