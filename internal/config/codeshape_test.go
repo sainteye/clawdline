@@ -38,6 +38,17 @@ import (
 // Generated files are skipped. Every GOOS file is read, not only this
 // machine's, so a Windows-only file cannot hide an edge.
 //
+// Files: a production file over maxFileLines lines is one every agent must
+// read a large part of before changing it, and the place parallel work
+// collides. Those over the limit when this guard was written are in
+// testdata/file-size-baseline.txt with their line count, which is a ceiling:
+// the file may not grow past it, and a new file may not pass the limit.
+// Unlike a function, a file that shrinks below its ceiling does not fail,
+// because nearly every edit of a large file changes its length and a list
+// that had to follow each one would be the hand-synced list this repository
+// already removed once. A listed file that is gone or now fits the limit
+// must have its line removed.
+//
 // After a refactor shrinks something, run the guard with
 // CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1 to rewrite both lists. That mode only
 // removes entries and lowers numbers; it never adds or raises one, so growing
@@ -46,6 +57,7 @@ import (
 const (
 	maxFunctionStatements = 100
 	maxFunctionBranches   = 40
+	maxFileLines          = 1000
 )
 
 const tightenShapeBaselines = "CLAWDLINE_TIGHTEN_SHAPE_BASELINES"
@@ -158,13 +170,14 @@ func measureFile(rel string, f *ast.File, into map[string]functionSize) {
 type codeShape struct {
 	edges     map[string]bool // "from to", forbidden-layer edges only
 	functions map[string]functionSize
+	lines     map[string]int // production file -> its line count
 	files     int
 }
 
 func scanCodeShape(t *testing.T, root string) codeShape {
 	t.Helper()
 	module := modulePath(t, root)
-	shape := codeShape{edges: map[string]bool{}, functions: map[string]functionSize{}}
+	shape := codeShape{edges: map[string]bool{}, functions: map[string]functionSize{}, lines: map[string]int{}}
 	fset := token.NewFileSet()
 	for _, top := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d os.DirEntry, err error) error {
@@ -194,6 +207,11 @@ func scanCodeShape(t *testing.T, root string) codeShape {
 			}
 			rel = filepath.ToSlash(rel)
 			shape.files++
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			shape.lines[rel] = strings.Count(string(src), "\n")
 			pkg := filepath.ToSlash(filepath.Dir(rel))
 			from := layerOf(pkg)
 			for _, imp := range f.Imports {
@@ -355,6 +373,80 @@ func functionProblems(found map[string]functionSize, baseline []string) (problem
 	}
 	sort.Strings(fresh)
 	return append(problems, fresh...), tightened
+}
+
+// fileProblems compares production file lengths with their ceilings.
+// tightened is the baseline with gone or fitting files removed and every
+// ceiling lowered to the file's current length.
+func fileProblems(found map[string]int, baseline []string) (problems, tightened []string) {
+	listed := map[string]bool{}
+	for _, line := range baseline {
+		f := strings.Split(line, "\t")
+		if len(f) != 2 {
+			problems = append(problems, "a file baseline line is not path<TAB>lines: "+line)
+			continue
+		}
+		ceiling, err := strconv.Atoi(f[1])
+		if err != nil {
+			problems = append(problems, "a file baseline line has a non-number: "+line)
+			continue
+		}
+		if listed[f[0]] {
+			problems = append(problems, "listed twice in the file baseline: "+f[0])
+			continue
+		}
+		listed[f[0]] = true
+		now, ok := found[f[0]]
+		switch {
+		case !ok:
+			problems = append(problems, "the file baseline names a file that is gone, take its line out: "+f[0])
+			continue
+		case now <= maxFileLines:
+			problems = append(problems, fmt.Sprintf("%s now has %d lines, within the limit of %d; take its line out of the file baseline", f[0], now, maxFileLines))
+			continue
+		case now > ceiling:
+			problems = append(problems, fmt.Sprintf("%s grew to %d lines; its ceiling is %d. Put the new code in a file of its own, named for what it owns, instead of adding it here",
+				f[0], now, ceiling))
+		}
+		tightened = append(tightened, fmt.Sprintf("%s\t%d", f[0], min(ceiling, now)))
+	}
+	var fresh []string
+	for path, n := range found {
+		if n > maxFileLines && !listed[path] {
+			fresh = append(fresh, fmt.Sprintf("%s has %d lines; a file may have at most %d. Split it by what each part owns",
+				path, n, maxFileLines))
+		}
+	}
+	sort.Strings(fresh)
+	return append(problems, fresh...), tightened
+}
+
+func TestFilesDoNotGrowPastTheirSize(t *testing.T) {
+	root := repoRoot(t)
+	shape := scanCodeShape(t, root)
+	if len(shape.lines) < 500 {
+		t.Fatalf("the scan counted %d production files; it is not reading the tree", len(shape.lines))
+	}
+	path := filepath.Join(root, "internal", "config", "testdata", "file-size-baseline.txt")
+	header, baseline := baselineLines(t, path)
+	problems, tightened := fileProblems(shape.lines, baseline)
+	if os.Getenv(tightenShapeBaselines) == "1" {
+		writeBaseline(t, path, header, tightened)
+		t.Logf("rewrote %s with %d files", path, len(tightened))
+		return
+	}
+	for _, p := range problems {
+		t.Error(p)
+	}
+}
+
+func TestAFileGuardRefusesGrowthAndANewLongFileButNotAShrink(t *testing.T) {
+	found := map[string]int{"a.go": 1500, "b.go": 1200, "c.go": 1001, "d.go": 900}
+	problems, tightened := fileProblems(found, []string{"a.go\t1400", "b.go\t1300", "d.go\t1100", "gone.go\t2000"})
+	assertProblems(t, problems, []string{"a.go grew to 1500 lines; its ceiling is 1400", "d.go now has 900 lines", "names a file that is gone", "c.go has 1001 lines"})
+	if want := []string{"a.go\t1400", "b.go\t1200"}; strings.Join(tightened, ",") != strings.Join(want, ",") {
+		t.Errorf("tightened = %q, want %q", tightened, want)
+	}
 }
 
 func TestLayersImportOnlyDownward(t *testing.T) {

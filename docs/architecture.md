@@ -116,6 +116,14 @@ and a shrunken or removed one must be updated. After a refactor, run the guard w
 `CLAWDLINE_TIGHTEN_SHAPE_BASELINES=1` to lower and remove entries. That mode never adds or
 raises one. Both guards run in the uncached repository-copy guards of every `tools/check.sh`.
 
+`TestFilesDoNotGrowPastTheirSize` limits a production file to 1,000 lines. The 52 Go files over
+it on 2026-11-30 are listed with a ceiling in `internal/config/testdata/file-size-baseline.txt`:
+a listed file may not grow past its ceiling and a new file may not pass the limit. Unlike the
+function list, a shrink does not fail. Nearly every edit of a large file changes its length, and a
+list that had to follow each edit would repeat the hand-synced catalog line numbers removed on
+2026-11-29. A listed file that is gone or fits the limit must leave the list; the tighten mode
+also lowers each ceiling to the current length.
+
 `tools/check-web-code-shape.mjs` applies the same two ratchets to the console's TypeScript and
 runs with the web checks. `web/contract` imports nothing outside itself; `web/core` imports only
 itself and `@clawdline/contract`, with no stylesheet or bundler query import and no
@@ -125,6 +133,8 @@ console's tsconfig, which includes the DOM, ever compiled them. Functions have t
 Go, measured from the outermost function so that a component's handlers count toward the
 component; `?:` counts as a branch, and JSX is an expression. The 111 functions already over a
 limit are in `web/function-size-baseline.txt`; `--tighten` lowers and removes entries only.
+The same file ceiling applies: the 26 console files over 1,000 lines on 2026-11-30 are in
+`web/file-size-baseline.txt`.
 
 `web/console/tools/check-timer-workarounds.mjs` keeps the console from ordering its own work by
 waiting for the browser: two nested `requestAnimationFrame` calls, or a `setTimeout` callback

@@ -23,6 +23,16 @@
 // must be lowered or removed. --tighten rewrites the baseline but only removes
 // entries and lowers numbers, so growth is a hand edit visible in review.
 //
+// Files: a production file over MAX_FILE_LINES lines is one every agent must
+// read a large part of before changing it, and where parallel work collides.
+// Those over it when this guard was written are in web/file-size-baseline.txt
+// with a ceiling: the file may not grow past it, and a new file may not pass
+// the limit. A shrink does not fail, because nearly every edit of a large file
+// changes its length and a list that followed each one would be another
+// hand-synced list. A listed file that is gone or now fits must leave the
+// list; --tighten also lowers each ceiling to the current length.
+// internal/config/codeshape_test.go applies the same rule to Go.
+//
 // Production files only: *.test.*, *.e2e.* and generated files are skipped.
 //
 // Exit: 0 clean, 1 a violation, 2 could not check.
@@ -33,6 +43,7 @@ import { fileURLToPath } from "node:url"
 
 export const MAX_STATEMENTS = 100
 export const MAX_BRANCHES = 40
+export const MAX_FILE_LINES = 1000
 
 const here = dirname(fileURLToPath(import.meta.url))
 const SOURCE = /\.(?:ts|tsx|mts|js|jsx|mjs)$/
@@ -179,16 +190,18 @@ export function scanWebFiles(webDir, workspaces = ["contract", "core", "console"
 export function scanWeb(ts, webDir) {
   const imports = []
   const functions = new Map()
+  const lines = new Map()
   let scanned = 0
   for (const { abs: path, path: repoRelative } of scanWebFiles(webDir)) {
     const text = readFileSync(path, "utf8")
     if (isGenerated(text)) continue
     scanned++
+    lines.set(repoRelative, text.split("\n").length - 1)
     const r = scanSource(ts, repoRelative, relative(webDir, path).split(sep).join("/"), text)
     imports.push(...r.imports)
     for (const [k, v] of r.functions) functions.set(k, v)
   }
-  return { imports, functions, scanned }
+  return { imports, functions, lines, scanned }
 }
 
 const over = (s) => s.statements > MAX_STATEMENTS || s.branches > MAX_BRANCHES
@@ -229,6 +242,33 @@ export function functionProblems(found, baseline) {
   return { problems: problems.concat(fresh.sort()), tightened }
 }
 
+/** Compares production file lengths with their ceilings; tightened only removes and lowers. */
+export function fileProblems(found, baseline) {
+  const problems = []
+  const tightened = []
+  const listed = new Set()
+  for (const line of baseline) {
+    const f = line.split("\t")
+    const ceiling = Number(f[1])
+    if (f.length !== 2 || !Number.isInteger(ceiling)) {
+      problems.push(`a file baseline line is not path<TAB>lines: ${line}`)
+      continue
+    }
+    if (listed.has(f[0])) { problems.push(`listed twice in the file baseline: ${f[0]}`); continue }
+    listed.add(f[0])
+    const now = found.get(f[0])
+    if (now === undefined) { problems.push(`the file baseline names a file that is gone, take its line out: ${f[0]}`); continue }
+    if (now <= MAX_FILE_LINES) { problems.push(`${f[0]} now has ${now} lines, within the limit of ${MAX_FILE_LINES}; take its line out of the file baseline`); continue }
+    if (now > ceiling) problems.push(`${f[0]} grew to ${now} lines; its ceiling is ${ceiling}. Put the new code in a file of its own, named for what it owns, instead of adding it here`)
+    tightened.push(`${f[0]}\t${Math.min(ceiling, now)}`)
+  }
+  const fresh = []
+  for (const [path, n] of found) {
+    if (n > MAX_FILE_LINES && !listed.has(path)) fresh.push(`${path} has ${n} lines; a file may have at most ${MAX_FILE_LINES}. Split it by what each part owns`)
+  }
+  return { problems: problems.concat(fresh.sort()), tightened }
+}
+
 export function readBaseline(path) {
   const header = []
   const lines = []
@@ -246,6 +286,7 @@ function main() {
   const webAt = args.indexOf("--web")
   const webDir = resolve(webAt >= 0 && args[webAt + 1] ? args[webAt + 1] : join(here, "..", "web"))
   const baselineFile = join(webDir, "function-size-baseline.txt")
+  const fileBaselineFile = join(webDir, "file-size-baseline.txt")
   let ts
   try {
     ts = loadTypeScript(webDir)
@@ -253,29 +294,34 @@ function main() {
     console.error(`check-web-code-shape: cannot load typescript from ${webDir} (${err.message}); run: cd web && npm run deps`)
     return 2
   }
-  const { imports, functions, scanned } = scanWeb(ts, webDir)
+  const { imports, functions, lines: fileLines, scanned } = scanWeb(ts, webDir)
   if (scanned < 300 || functions.size < 2000) {
     console.error(`check-web-code-shape: read ${scanned} files and ${functions.size} functions; it is not reading the tree`)
     return 2
   }
-  if (!existsSync(baselineFile)) {
-    console.error(`check-web-code-shape: ${baselineFile} is missing`)
-    return 2
+  for (const file of [baselineFile, fileBaselineFile]) {
+    if (!existsSync(file)) {
+      console.error(`check-web-code-shape: ${file} is missing`)
+      return 2
+    }
   }
   const { header, lines } = readBaseline(baselineFile)
   const { problems, tightened } = functionProblems(functions, lines)
+  const fileBaseline = readBaseline(fileBaselineFile)
+  const files = fileProblems(fileLines, fileBaseline.lines)
   const tighten = args.includes("--tighten")
   if (tighten) {
     writeFileSync(baselineFile, header.join("\n") + "\n" + tightened.sort().join("\n") + "\n")
-    console.log(`check-web-code-shape: rewrote ${relative(process.cwd(), baselineFile)} with ${tightened.length} functions`)
+    writeFileSync(fileBaselineFile, fileBaseline.header.join("\n") + "\n" + files.tightened.sort().join("\n") + "\n")
+    console.log(`check-web-code-shape: rewrote ${relative(process.cwd(), baselineFile)} with ${tightened.length} functions and ${relative(process.cwd(), fileBaselineFile)} with ${files.tightened.length} files`)
   }
-  const all = imports.map((p) => "layer: " + p).concat(tighten ? [] : problems)
+  const all = imports.map((p) => "layer: " + p).concat(tighten ? [] : problems.concat(files.problems))
   for (const p of all) console.error(p)
   if (all.length) {
     console.error(`check-web-code-shape: ${all.length} problem(s); see the header of tools/check-web-code-shape.mjs`)
     return 1
   }
-  console.log(`check-web-code-shape: ${scanned} files, ${functions.size} functions, ${lines.length} on the size baseline`)
+  console.log(`check-web-code-shape: ${scanned} files, ${functions.size} functions, ${lines.length} on the function baseline, ${fileBaseline.lines.length} on the file baseline`)
   return 0
 }
 

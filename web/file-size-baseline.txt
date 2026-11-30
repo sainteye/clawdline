@@ -1,0 +1,30 @@
+# Production console files over 1000 lines when the file guard was written,
+# and the line count each may not grow past: tools/check-web-code-shape.mjs.
+# A shrink does not fail. Remove a line when its file is gone or fits;
+# --tighten lowers every ceiling to the current length.
+web/console/src/App.tsx	1583
+web/console/src/cloud/CloudGate.tsx	3231
+web/console/src/cloud/admin/health/words.ts	2529
+web/console/src/cloud/project-assistants.ts	1236
+web/console/src/cloud/relay-reader.ts	3526
+web/console/src/cloud/relay-writer.ts	3047
+web/console/src/cloud/status-client.js	1737
+web/console/src/legacy/js/net/cloud-boot.js	1475
+web/console/src/legacy/js/net/cloud-client.js	4771
+web/console/src/legacy/js/net/cloud-viewer-events.js	1096
+web/console/src/legacy/voice-bridge.ts	1606
+web/console/src/next-strings.ts	6727
+web/console/src/overlays/info.ts	1243
+web/console/src/pages/schedules.tsx	3051
+web/console/src/pages/settings/window/SettingsWindow.tsx	1501
+web/console/src/pages/work/WorkV2.tsx	1773
+web/console/src/project-assistants/Chat.tsx	2198
+web/console/src/project-assistants/words.ts	2288
+web/console/src/realtime/copilot-tools.ts	3470
+web/console/src/realtime/realtime-copilot.ts	2410
+web/console/src/session/Composer.tsx	1164
+web/console/src/session/Detail.tsx	1257
+web/console/src/session/SessionBoards.tsx	1066
+web/console/src/session/Snippets.tsx	1151
+web/console/src/session/Start.tsx	1562
+web/console/src/session/Transcript.tsx	2217
