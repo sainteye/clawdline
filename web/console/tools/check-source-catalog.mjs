@@ -64,8 +64,17 @@ const promo = table("src/pages/plan/promo.ts", "export { promoSourceWords as sou
 const planSimulation = table("src/legacy/js/net/billing.js", "export { planSimulationSourceWords as sourceWords }", "en", ["simulationEn", "simulationZh", "planSimulationSourceWords"]).sourceWords
 const transcript = table("src/session/Transcript.tsx", "export { planWords as sourceWords }", "en", ["planWords"]).sourceWords
 const botRoutineControls = table("src/project-assistants/routine-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
-const projectAssistants = table("src/project-assistants/words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
-const networkSetupWords = table("src/project-assistants/network-setup-words.ts", "export { networkSetupEn as sourceEn, networkSetupZhHant as sourceZh }", "en", ["networkSetupEn", "networkSetupZhHant"])
+const projectAssistantWordParts = [
+  table("src/project-assistants/settings-words.ts", "export { settingsWordsEn as sourceEn, settingsWordsZhHant as sourceZh }", "en", ["settingsWordsEn", "settingsWordsZhHant"]),
+  table("src/project-assistants/requests-words.ts", "export { requestWordsEn as sourceEn, requestWordsZhHant as sourceZh }", "en", ["requestWordsEn", "requestWordsZhHant"]),
+  table("src/project-assistants/operations-words.ts", "export { operationWordsEn as sourceEn, operationWordsZhHant as sourceZh }", "en", ["operationWordsEn", "operationWordsZhHant"]),
+  table("src/project-assistants/tower-words.ts", "export { towerWordsEn as sourceEn, towerWordsZhHant as sourceZh }", "en", ["towerWordsEn", "towerWordsZhHant"]),
+  table("src/project-assistants/chat-words.ts", "export { chatWordsEn as sourceEn, chatWordsZhHant as sourceZh }", "en", ["chatWordsEn", "chatWordsZhHant"]),
+]
+const projectAssistants = {
+  sourceEn: Object.assign({}, ...projectAssistantWordParts.map((part) => part.sourceEn)),
+  sourceZh: Object.assign({}, ...projectAssistantWordParts.map((part) => part.sourceZh)),
+}
 
 // `english: false` where the table's "English" column is already translated
 // copy (settings carries Chinese, the bar one word for both), so only the key
@@ -84,7 +93,7 @@ const domains = [
   { name: "botExchange", en: botExchange.sourceEn, zh: botExchange.sourceZh, english: true },
   { name: "botRoutineControls", en: botRoutineControls.sourceEn, zh: botRoutineControls.sourceZh, english: true },
   { name: "viewPlugins", en: pluginTable(viewPlugins.sourceEn), zh: pluginTable(viewPlugins.sourceZh), english: true },
-  { name: "projectAssistants", en: { ...projectAssistants.sourceEn, ...networkSetupWords.sourceEn }, zh: { ...projectAssistants.sourceZh, ...networkSetupWords.sourceZh }, english: true },
+  { name: "projectAssistants", en: projectAssistants.sourceEn, zh: projectAssistants.sourceZh, english: true },
   { name: "survey", en: survey.en, zh: survey.zh, english: true },
   { name: "promo", en: promo.en, zh: promo["zh-Hant"], english: true },
   { name: "planSimulation", en: planSimulation.en, zh: planSimulation["zh-Hant"], english: true },
