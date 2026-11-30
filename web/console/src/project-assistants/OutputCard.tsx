@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from "react"
+import {byteWords} from "../byte-words.js"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
 import {OutputViewer} from "./OutputViewer"
@@ -17,7 +18,7 @@ export function OutputCard({message,source,w,artifactComposer}:{message:W.Projec
     {output.artifact_id?<><ArtifactPreview message={message} source={source} enabled={enabled}/>
       <button type="button" disabled={!enabled} onClick={()=>setOpen(true)}><span className="pa-artifact-card-footer"><ArtifactIcon size={29}/>
         <span><strong>{output.name}</strong><small>{w.artifact}</small></span></span></button></>:
-      <button type="button" disabled={!enabled} onClick={()=>setOpen(true)}>{image&&<ImagePreview message={message} source={source} enabled={enabled} onPicture={setPicture}/>}<strong>{output.name}</strong><small>{w.sharedFile} · {output.bytes.toLocaleString()} B</small></button>}
+      <button type="button" disabled={!enabled} onClick={()=>setOpen(true)}>{image&&<ImagePreview message={message} source={source} enabled={enabled} onPicture={setPicture}/>}<strong>{output.name}</strong><small>{w.sharedFile} · {byteWords(output.bytes)}</small></button>}
     {open&&image&&<ImageViewer message={message} source={source} w={w} picture={picture} onClose={close}/>}
     {open&&!image&&<OutputViewer artifactComposer={artifactComposer} item={{kind:"output",key:output.artifact_id||output.id,message}} source={source} w={w} onClose={close}/>}
   </div>
