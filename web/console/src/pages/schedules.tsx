@@ -62,8 +62,8 @@ import {
   type ScheduleRecord,
   type ScheduleRun,
 } from "../legacy/schedules-bridge.js"
-import { clockExecutor, clockRule, clockScheduleRecord, type ScheduleClock } from "../cloud/schedule-clock.js"
-import { scheduleWebhookManagement } from "../cloud/schedule-webhooks.js"
+import { clockScheduleRecord, type ScheduleClock } from "../cloud/schedule-clock.js"
+import { saveTimedCloudSchedule, scheduleClockSaveError, scheduleWebhookManagement } from "../cloud/schedule-webhooks.js"
 import {
   choosesMachine,
   groupSchedules,
@@ -1743,8 +1743,7 @@ const Schedule = (() => {
       .catch((e: ScheduleFailureLike) => {
         creating = false
         const code = e?.code || (e instanceof Error ? e.message : "")
-        said(code.startsWith("instabox_clock") || code === "invalid_schedule_clock"
-          ? nextWord("scheduleClockSaveFailed") : why(e, editing ? T().webRequestFailed : T().webScheduleFailed))
+        said(scheduleClockSaveError(code) ?? why(e, editing ? T().webRequestFailed : T().webScheduleFailed))
         paint()
       })
   }
@@ -1767,24 +1766,15 @@ const Schedule = (() => {
       return answer
     }
 
-    const rule = clockRule(payload)
-    const local = clockExecutor(payload)
-    if (id) {
-      const hook = await management.clockBinding(target, id, savedClock?.hook_id ?? editRecord?.webhook_hook_id)
-      const answer = await scheduleApi.updateSchedule(id, local, ownerMachine)
-      await management.saveClock(hook, id, rule, payload.enabled)
-      return answer
-    }
-
-    // Keep the same local idempotency key if the machine's answer was lost.
-    // Once the executor exists, Save resumes from that id instead of creating another.
-    const answer = await scheduleApi.createSchedule(local, clockDraftKey ??= uuid())
-    if (!answer.schedule?.id) throw new Error("instabox_clock_schedule_missing")
-    editingId = answer.schedule.id
-    ownerMachine = machine
-    const hook = await management.clockBinding(target, editingId)
-    await management.saveClock(hook, editingId, rule, payload.enabled)
-    return answer
+    return saveTimedCloudSchedule(management, target, payload, {
+      record: editRecord, hook: savedClock?.hook_id,
+      createKey: () => clockDraftKey ??= uuid(),
+      remember: (record) => {
+        editRecord = record
+        editingId = record.id
+        ownerMachine = machine
+      },
+    })
   }
 
   /** A refusal of a move, before anything was written, as the sentence to act on. */

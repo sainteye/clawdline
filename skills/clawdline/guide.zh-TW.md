@@ -1106,6 +1106,9 @@ child、detached task 或 handoff 假裝成 Root 指派。
 body）與 `DELETE /v1/orchestrator/schedules/<id>`（以 JSON body 送出兩個證據欄位）。
 `POST /v1/orchestrator/schedules/<id>/run` 會立即執行一次。回報成功前，要把建立或修改後的排程讀回來。
 
+由 Clawdline Cloud 計時的排程，請在 Clawdline Cloud 的排程編輯器變更執行時間，主機端只負責執行。
+若本機儲存回傳 `schedule_cloud_clock` 或 `schedule_clock_unavailable`，原本的計時設定仍然有效。
+
 沒有 `via` 時，orchestrator token 仍只能操作一次性的 `on` 排程。捏造、過期或屬於其他 Session 的 run
 分別回 `run_unknown`、`run_expired`、`run_other_session`；授權格式錯誤回
 `invalid_user_authorization`。使用者若直接在 terminal 打字，就沒有 run：請他透過 Clawdline 送出這項

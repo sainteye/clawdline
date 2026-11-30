@@ -101,7 +101,7 @@ func (b *ScheduleBook) Beat(ctx context.Context) Pulse {
 
 	for _, h := range inv.valid {
 		s := h.s
-		if !s.Enabled {
+		if !s.Enabled || h.f.CloudClock {
 			continue
 		}
 		fire := s.When.LatestFire(now, b.scheduleLoc(s))
@@ -160,7 +160,7 @@ func (b *ScheduleBook) fireOne(ctx context.Context, decided schedule.Schedule, f
 	if err != nil {
 		return false
 	}
-	if !ok || fresh.s.Stale(fire) {
+	if !ok || fresh.f.CloudClock || fresh.s.Stale(fire) {
 		why := "retimed"
 		if !ok {
 			why = "removed"

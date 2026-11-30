@@ -1,7 +1,12 @@
 import { InstaBoxRequestError, instaBoxRequest, instaBoxWakePath, readInstaBoxBinding } from "./instabox-wake.js"
-import type { ScheduleClock, ScheduleClockRule } from "./schedule-clock.js"
+import { clockExecutor, clockRule, type ScheduleClock, type ScheduleClockRule } from "./schedule-clock.js"
+import { catalogWord } from "../catalog.js"
+import { nextWord } from "../next-strings.js"
 import {
   ScheduleWebhookClient,
+  scheduleApi,
+  type ScheduleBody,
+  type ScheduleRecord,
   type ScheduleWebhookClientAPI,
   type ScheduleWebhookHook,
 } from "../legacy/schedules-bridge.js"
@@ -140,4 +145,42 @@ export function installScheduleWebhookManagement(options: {
 
 export function scheduleWebhookManagement(): ScheduleWebhookManagement | null {
   return installed
+}
+
+// The daemon gives up its clock before Cloud can arm a new rule. Keep the
+// executor ID as soon as create answers so any interrupted save resumes there.
+export async function saveTimedCloudSchedule(
+  management: ScheduleWebhookManagement,
+  target: string,
+  payload: ScheduleBody,
+  draft: {
+    record: ScheduleRecord | null
+    hook?: string
+    createKey: () => string
+    remember: (record: ScheduleRecord) => void
+  },
+) {
+  const rule = clockRule(payload)
+  let executor = draft.record
+  let answer
+  if (!executor) {
+    answer = await scheduleApi.createSchedule(clockExecutor(payload), draft.createKey())
+    if (!answer.schedule?.id) throw new Error("instabox_clock_schedule_missing")
+    executor = answer.schedule
+    draft.remember(executor)
+  }
+  if (!answer || executor.cloud_clock_supported) {
+    const local = clockExecutor(payload, executor.cloud_clock_supported)
+    const saved = await scheduleApi.updateSchedule(executor.id, local, target)
+    answer ??= saved
+  }
+  const hook = await management.clockBinding(target, executor.id, draft.hook ?? executor.webhook_hook_id)
+  await management.saveClock(hook, executor.id, rule, payload.enabled)
+  return answer
+}
+
+export function scheduleClockSaveError(code: string): string | undefined {
+  if (code === "schedule_cloud_clock") return catalogWord("ui", "scheduleClockOwnedByCloud")
+  if (code === "schedule_clock_unavailable") return catalogWord("ui", "scheduleClockVerifyFailed")
+  if (code.startsWith("instabox_clock") || code === "invalid_schedule_clock") return nextWord("scheduleClockSaveFailed")
 }

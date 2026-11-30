@@ -198,3 +198,40 @@ func TestWebhookCreationUsesOnlyThisMachineAndNeverRecoversAReplaySecret(t *test
 		}
 	}
 }
+
+func TestScheduleClockOwnershipUsesTheBoundMachineAndAnExplicitAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		fields  map[string]any
+		managed bool
+		unknown bool
+	}{
+		{name: "ordinary webhook", fields: map[string]any{"clock_managed": false}},
+		{name: "public Cloud clock", fields: map[string]any{"clock_managed": true}, managed: true},
+		{name: "older Cloud clock-only hook", fields: map[string]any{"clock_only": true}, managed: true},
+		{name: "older Cloud public hook", unknown: true},
+		{name: "another machine's clock", fields: map[string]any{"clock_managed": true, "machine_id": "other"}, unknown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/v1/schedule-webhooks/swh_test" ||
+					r.Header.Get("Authorization") != "Bearer machine-secret" {
+					t.Errorf("unexpected ownership request: %v %v", r.Method, r.URL)
+				}
+				hook := map[string]any{"hook_id": "swh_test", "machine_id": "machine"}
+				for key, value := range tc.fields {
+					hook[key] = value
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"schema": "clawdline.schedule_webhook.management.v1", "hook": hook,
+				})
+			}))
+			defer server.Close()
+			client := NewScheduleWebhookClient(server.URL, "machine-secret")
+			managed, err := client.ScheduleClockManaged(context.Background(), "machine", "swh_test")
+			if managed != tc.managed || (err != nil) != tc.unknown {
+				t.Fatalf("ownership: managed=%v, err=%v", managed, err)
+			}
+		})
+	}
+}

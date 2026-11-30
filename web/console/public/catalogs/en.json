@@ -13844,6 +13844,8 @@
   "ui.unsupportedAgentHint": "This saved Agent language is not one of the interface languages. Choose a supported interface language above if needed.",
   "ui.unsupportedHint": "The saved interface language is not available. Choose one of the supported languages.",
   "ui.unsupportedValue": "Unsupported saved choice: {value}",
+  "ui.scheduleClockOwnedByCloud": "Open this schedule in Clawdline Cloud to change when it runs.",
+  "ui.scheduleClockVerifyFailed": "This machine could not verify who keeps time for this schedule. Retry when Clawdline Cloud is available.",
   "ui.workItemCreated": "Work item created",
   "verify.accept": "Accept",
   "verify.accepted": "Accepted",
