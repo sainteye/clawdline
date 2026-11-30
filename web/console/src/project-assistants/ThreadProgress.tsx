@@ -60,14 +60,14 @@ export function ThreadProgress({ steps, details, onDetail, stop, onAddMessage, n
 
   return <section className="pa-thread-progress" aria-label={w.threadProgress} data-stuck={facts.stuck || undefined}>
     <header className="pa-thread-progress-now">
-      {facts.stuck
-        ? <span className="pa-thread-progress-badge" role="status">{w.threadStuck}</span>
-        : <ThinkingOrb size={16} state="working" color="var(--pa-accent, currentColor)"/>}
-      <div className="pa-thread-progress-text">
+      <span className="pa-thread-progress-label">
+        {facts.stuck
+          ? <span className="pa-thread-progress-badge" role="status">{w.threadStuck}</span>
+          : <ThinkingOrb size={14} state="working" color="var(--pa-accent, currentColor)"/>}
         <small>{w.threadNow}</small>
-        <strong>{current?.text ?? (facts.current ? w.threadStepLoading : w.threadStarting)}</strong>
-        {intent && <span className="pa-thread-progress-intent">{intent.text}</span>}
-      </div>
+      </span>
+      <strong>{current?.text ?? (facts.current ? w.threadStepLoading : w.threadStarting)}</strong>
+      {intent && <span className="pa-thread-progress-intent">{intent.text}</span>}
     </header>
     <p className="pa-thread-progress-meta">{meta.join(" · ")}</p>
     {facts.stuck && <div className="pa-thread-progress-stuck">
