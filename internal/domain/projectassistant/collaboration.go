@@ -81,6 +81,17 @@ type Exchange struct {
 	CreateRoutine bool `json:"create_routine,omitempty"`
 	// PauseRoutines grants a read and pause of the recipient's own routines.
 	PauseRoutines bool `json:"pause_routines,omitempty"`
+	// Notes are what the recipient said in the request's thread while it
+	// worked, such as how it reads the request before starting. They are
+	// bounded by MaxPeerNotesPerRequest and shown to both participants.
+	Notes []ExchangeNote `json:"notes,omitempty"`
+}
+
+// ExchangeNote is one message the recipient sent into a request's thread.
+type ExchangeNote struct {
+	ID   string    `json:"id"`
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
 }
 
 // DestinationProject preserves the shared scope on exchanges stored before

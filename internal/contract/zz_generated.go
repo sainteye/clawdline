@@ -5803,10 +5803,14 @@ type ProjectAssistantEventsResponse struct {
 }
 
 type ProjectAssistantExchange struct {
-	Delivery      string                           `json:"delivery,omitempty"`
-	Detail        string                           `json:"detail,omitempty"`
-	Hops          int64                            `json:"hops"`
-	ID            string                           `json:"id"`
+	Delivery string `json:"delivery,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+	Hops     int64  `json:"hops"`
+	ID       string `json:"id"`
+
+	// What the recipient said in the request's thread while working, such as how it
+	// reads the request before starting.
+	Notes         []ProjectAssistantExchangeNote   `json:"notes,omitempty"`
 	Outcome       string                           `json:"outcome"`
 	Project       ProjectAssistantProjectScope     `json:"project"`
 	Reply         string                           `json:"reply,omitempty"`
@@ -5825,6 +5829,12 @@ type ProjectAssistantExchange struct {
 type ProjectAssistantExchangeEndpoint struct {
 	ConversationID string                 `json:"conversation_id"`
 	Key            ProjectAssistantBotKey `json:"key"`
+}
+
+type ProjectAssistantExchangeNote struct {
+	At   string `json:"at"`
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }
 
 // Internal binding identity is safe to expose; native_session_id must be

@@ -821,7 +821,7 @@ func (s *Store) PostPeerNote(ctx context.Context, q app.PeerNote) (pa.Message, e
 	if err != nil {
 		return pa.Message{}, err
 	}
-	u := s.lockExchange(q.Caller.Key, x.Target.Key)
+	u := s.lockExchange(q.Caller.Key, x.Source.Key, x.Target.Key)
 	defer u()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -834,12 +834,12 @@ func (s *Store) PostPeerNote(ctx context.Context, q app.PeerNote) (pa.Message, e
 	if x.RequestTurnID != q.TurnID || !x.Outstanding() || x.Recipient().Key != q.Caller.Key || x.DestinationProject() != q.Caller.Project {
 		return pa.Message{}, failure(pa.ScopeDenied, "peer_note")
 	}
+	var worker aggregate
 	if x.RequestWorkerID != "" {
-		w, err := load(ctx, tx, q.Caller.Key)
-		if err != nil {
+		if worker, err = load(ctx, tx, q.Caller.Key); err != nil {
 			return pa.Message{}, err
 		}
-		if w.BackgroundOwner == nil || *w.BackgroundOwner != x.Target.Key {
+		if worker.BackgroundOwner == nil || *worker.BackgroundOwner != x.Target.Key {
 			return pa.Message{}, failure(pa.ScopeDenied, "peer_note")
 		}
 	}
@@ -850,18 +850,29 @@ func (s *Store) PostPeerNote(ctx context.Context, q app.PeerNote) (pa.Message, e
 	if owner.Bot.Project != x.DestinationProject() || owner.Conversation.ID != x.Target.ConversationID {
 		return pa.Message{}, failure(pa.ScopeDenied, "peer_note")
 	}
-	note := pa.Message{ID: q.ID, Fence: exchangeFence(owner), Kind: pa.AssistantMessage, Text: q.Text, At: q.At, PeerExchangeID: x.ID}
+	// A note for the person goes to the owner's own chat. Anything else the
+	// recipient says belongs to the request's thread: the worker's
+	// conversation when the request runs in one, and the exchange record
+	// both participants' panels read.
+	dest := owner
+	if x.RequestWorkerID != "" && !q.ForPerson {
+		dest = worker
+	}
+	note := pa.Message{ID: q.ID, Fence: exchangeFence(dest), Kind: pa.AssistantMessage, Text: q.Text, At: q.At, PeerExchangeID: x.ID}
+	if dest.Bot.Key == worker.Bot.Key {
+		note.TurnID = q.TurnID
+	}
 	if q.ForPerson {
 		note.ForPerson = pa.ForPersonFlag(true)
 	}
-	m := exchangeMutation(owner, q.ID, q.At, nil, []pa.Message{note})
+	m := exchangeMutation(dest, q.ID, q.At, nil, []pa.Message{note})
 	if p, e := receipt(ctx, tx, m.Command); e != nil {
 		return pa.Message{}, e
 	} else if p != nil {
 		return m.Messages[0], nil
 	}
 	prefix, sent := "peer-note-"+x.ID+"-", 0
-	for _, msg := range owner.Messages {
+	for _, msg := range append(owner.Messages, worker.Messages...) {
 		if strings.HasPrefix(msg.ID, prefix) {
 			sent++
 		}
@@ -869,13 +880,48 @@ func (s *Store) PostPeerNote(ctx context.Context, q app.PeerNote) (pa.Message, e
 	if !pa.PeerNoteFits(sent) {
 		return pa.Message{}, failure(pa.CapacityFull, "peer_notes")
 	}
-	if err = exchangeApply(ctx, tx, &owner, m); err != nil {
+	if err = exchangeApply(ctx, tx, &dest, m); err != nil {
 		return pa.Message{}, err
 	}
-	if err = s.tellPerson(ctx, tx, owner, owner.addressed); err != nil {
-		return pa.Message{}, err
+	if !q.ForPerson {
+		prior := x.Revision
+		x.Revision++
+		x.Notes = append(x.Notes, pa.ExchangeNote{ID: q.ID, Text: q.Text, At: q.At})
+		if err = exchangeWrite(ctx, tx, x, prior); err != nil {
+			return pa.Message{}, err
+		}
+		// Each participant's chat card reads the newest exchange snapshot,
+		// so the requester and the owner see the note while work goes on.
+		if err = s.noticeExchangeNote(ctx, tx, x, x.Source, "-note-source-"+q.ID, q.At); err != nil {
+			return pa.Message{}, err
+		}
+		if err = s.noticeExchangeNote(ctx, tx, x, x.Target, "-note-target-"+q.ID, q.At); err != nil {
+			return pa.Message{}, err
+		}
+	}
+	if dest.Bot.Key == owner.Bot.Key {
+		if err = s.tellPerson(ctx, tx, owner, owner.addressed); err != nil {
+			return pa.Message{}, err
+		}
 	}
 	return m.Messages[0], s.commitRoster(ctx, tx, x.Project.MachineID)
+}
+
+// noticeExchangeNote records the exchange with its new note in one
+// participant's chat as a structured notice, the same way its admission and
+// completion are recorded there.
+func (s *Store) noticeExchangeNote(ctx context.Context, tx *sql.Tx, x pa.Exchange, party pa.ExchangeEndpoint, suffix string, at time.Time) error {
+	a, err := load(ctx, tx, party.Key)
+	if err != nil {
+		return err
+	}
+	if a.Conversation.ID != party.ConversationID {
+		// The participant has since started a fresh conversation; its
+		// earlier exchange is read from the panel instead.
+		return nil
+	}
+	m := exchangeMutation(a, x.ID+suffix, at, nil, []pa.Message{exchangeNotice(a, x, x.ID+suffix, x.Request, "", at)})
+	return exchangeApply(ctx, tx, &a, m)
 }
 
 // contactSource is the Bot whose contacts a caller may reach: the caller

@@ -126,6 +126,10 @@ test("rendered chat offers the exchange action only for its captured Bot; panel 
   const long=render({...refused,exchange:{...refused.exchange,reply:"x".repeat(400)}},peer,"en",[own,target])
   assert.match(long,new RegExp(`pa-exchange-summary">${"x".repeat(160)}…<`))
   assert.ok(!render(crossProject,key,"en",[target]).includes("pa-exchange-summary"))
+  // Before the reply, both chats preview how the recipient said it will handle the request.
+  const planned={...crossProject,exchange:{...crossProject.exchange,outcome:"sent",reply:undefined,revision:2,notes:[{id:"peer-note-1",text:"I will check CI first.\nThen fix the red job.",at:"2026-11-30T00:00:00Z"}]}}
+  assert.match(render(planned,key,"en",[target]),/class="pa-exchange-summary">I will check CI first\. Then fix the red job\.</)
+  assert.match(render({...planned,fence:incoming.fence},peer,"en",[own,target]),/class="pa-exchange-summary">I will check CI first\./)
   assert.match(render(message),/aria-label="Messaged Unknown Bot"/)
   assert.match(render(message,key,"zh-Hant-TW"),/aria-label="已傳訊息給 未知的 Bot"/)
   assert.ok(!render(message).includes("Review requested"))

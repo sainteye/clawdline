@@ -6836,6 +6836,12 @@ export interface ProjectAssistantExchange {
   detail?: string
   hops: number
   id: string
+
+  /**
+   * What the recipient said in the request's thread while working, such as how it
+   * reads the request before starting.
+   */
+  notes?: ProjectAssistantExchangeNote[]
   outcome: string
   project: ProjectAssistantProjectScope
   reply?: string
@@ -6854,6 +6860,12 @@ export interface ProjectAssistantExchange {
 export interface ProjectAssistantExchangeEndpoint {
   conversation_id: string
   key: ProjectAssistantBotKey
+}
+
+export interface ProjectAssistantExchangeNote {
+  at: string
+  id: string
+  text: string
 }
 
 /**

@@ -885,6 +885,9 @@ func paWireExchange(x pa.Exchange) contract.ProjectAssistantExchange {
 	if !x.ReplyAt.IsZero() {
 		out.ReplyAt = x.ReplyAt.UTC().Format(time.RFC3339Nano)
 	}
+	for _, n := range x.Notes {
+		out.Notes = append(out.Notes, contract.ProjectAssistantExchangeNote{ID: n.ID, Text: n.Text, At: n.At.UTC().Format(time.RFC3339Nano)})
+	}
 	if x.TargetProject != (pa.ProjectScope{}) {
 		project := paWireProjectScope(x.TargetProject)
 		out.TargetProject = &project

@@ -56,3 +56,16 @@ test("the exchange shows a delayed reply's own time but skips markers during a b
   assert.deepEqual([...html.matchAll(/<time[^>]* datetime="([^"]+)"/gi)].map(match=>match[1]),[requestAt,replyAt])
   assert.ok(html.indexOf("Please review")<html.indexOf(replyAt)&&html.indexOf(replyAt)<html.indexOf("Reviewed"))
 })
+
+test("the recipient's plan before it starts reads between the request and its reply",async()=>{
+  const {ExchangePanel,words}=await panel()
+  const noteAt="2026-11-23T00:20:00Z"
+  const x={...exchange("one",atlas,beacon,"Please review","Reviewed"),request_at:at,reply_at:"2026-11-23T00:50:00Z",
+    notes:[{id:"peer-note-one-1",text:"I will read the diff first, then run the tests.",at:noteAt}]}
+  const html=renderToStaticMarkup(React.createElement(ExchangePanel,{source:{authorizationRevision:"grant"} as never,
+    scope:{key:atlas,project,conversation_id:"atlas-chat"},reference:x,entries:[{exchange:x,seq:1}],roster:[bot(atlas,"Atlas"),bot(beacon,"Beacon")],language:"en",w:words("en"),onClose:()=>{}}))
+  assert.deepEqual(speakers(html),["Atlas:left","Beacon:right","Beacon:right"])
+  const plan=html.indexOf("I will read the diff first")
+  assert.ok(html.indexOf("Please review")<plan&&plan<html.indexOf("Reviewed"))
+  assert.ok(html.indexOf(noteAt)<plan)
+})

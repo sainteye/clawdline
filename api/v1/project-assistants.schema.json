@@ -3875,6 +3875,13 @@
         },
         "hops": {
           "type": "integer"
+        },
+        "notes": {
+          "type": "array",
+          "description": "What the recipient said in the request's thread while working, such as how it reads the request before starting.",
+          "items": {
+            "$ref": "#/$defs/ProjectAssistantExchangeNote"
+          }
         }
       },
       "required": [
@@ -3888,6 +3895,27 @@
         "outcome",
         "revision",
         "hops"
+      ]
+    },
+    "ProjectAssistantExchangeNote": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "at"
       ]
     },
     "ProjectAssistantExportRoutineTrigger": {

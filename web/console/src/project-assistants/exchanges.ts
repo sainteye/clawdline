@@ -14,7 +14,8 @@ const endpoint=(v:W.ProjectAssistantExchangeEndpoint)=>!!v&&!!v.key&&text(v.key.
 
 /** Validate both participants before any request, reply or diagnostic can be published. */
 export function scopedExchange(x:W.ProjectAssistantExchange,scope:ExchangeScope):W.ProjectAssistantExchange {
-  if(!x||!text(x.id)||!endpoint(x.source)||!endpoint(x.target)||!text(x.source_turn_id)||!text(x.request_turn_id)||typeof x.request!=="string"||typeof x.outcome!=="string"||!Number.isSafeInteger(x.revision)||x.revision<1||!Number.isSafeInteger(x.hops)||x.hops<1||x.hops>8||[x.reply,x.detail,x.delivery,x.reply_turn_id,x.request_at,x.reply_at].some(v=>v!==undefined&&typeof v!=="string"))throw failure("pa_invalid")
+  if(!x||!text(x.id)||!endpoint(x.source)||!endpoint(x.target)||!text(x.source_turn_id)||!text(x.request_turn_id)||typeof x.request!=="string"||typeof x.outcome!=="string"||!Number.isSafeInteger(x.revision)||x.revision<1||!Number.isSafeInteger(x.hops)||x.hops<1||x.hops>8||[x.reply,x.detail,x.delivery,x.reply_turn_id,x.request_at,x.reply_at].some(v=>v!==undefined&&typeof v!=="string")||
+    x.notes!==undefined&&(!Array.isArray(x.notes)||x.notes.some(n=>!n||!text(n.id)||typeof n.text!=="string"||!text(n.at))))throw failure("pa_invalid")
   const destination = x.target_project ?? x.project
   if(!projectScope(x.project)||!projectScope(destination)||x.project.machine_id!==scope.key.machine_id||destination.machine_id!==scope.key.machine_id||x.source.key.machine_id!==scope.key.machine_id||x.target.key.machine_id!==scope.key.machine_id||sameBot(x.source.key,x.target.key)||
     !(sameConversation({...x.source,project:x.project},scope)||sameConversation({...x.target,project:destination},scope)))throw failure("pa_scope_denied")

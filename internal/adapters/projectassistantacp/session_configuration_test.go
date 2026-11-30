@@ -234,7 +234,8 @@ func TestEveryAgentAcknowledgesDirectUserTasksBeforeWork(t *testing.T) {
 				"call send_message before starting or delegating work",
 				"one short sentence restating what you understood and what you'll do next",
 				"ask one clarifying question first",
-				"quick questions you can answer immediately, Bot-to-Bot turns, routines, or work-review turns",
+				"Do it for another Bot's task request too.",
+				"Skip it for quick questions, Bot replies, routines, or work-review turns",
 				"Continue from a decision-card answer within its scope and skip this acknowledgement unless the user also gives a new task.",
 				"For later messages, lead with the result",
 				"Skip progress narration and repeated messages",
@@ -242,6 +243,9 @@ func TestEveryAgentAcknowledgesDirectUserTasksBeforeWork(t *testing.T) {
 				if !strings.Contains(messages, rule) {
 					t.Errorf("Messages guidance is missing %q", rule)
 				}
+			}
+			if strings.Contains(messages, "Bot-to-Bot turns") {
+				t.Error("Messages guidance still exempts Bot requests from the acknowledgement")
 			}
 			if strings.Contains(messages, "Don't send just to acknowledge") {
 				t.Error("Messages guidance still discourages the first acknowledgement")
