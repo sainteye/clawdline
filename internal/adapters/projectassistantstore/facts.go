@@ -1,7 +1,6 @@
 package projectassistantstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -112,62 +111,44 @@ func persistFacts(ctx context.Context, tx *sql.Tx, key pa.BotKey, next map[factK
 			return err
 		}
 	}
-	for k := range stored {
-		if _, ok := next[k]; ok {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection=? AND member=?`, key.MachineID, key.BotID, k.collection, k.member); err != nil {
-			return err
-		}
-	}
-	// A stable order keeps the statements of one commit reproducible.
-	keys := make([]factKey, 0, len(next))
-	for k := range next {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i].collection != keys[j].collection {
-			return keys[i].collection < keys[j].collection
-		}
-		return keys[i].member < keys[j].member
-	})
-	for _, k := range keys {
-		r := next[k]
-		if old, ok := stored[k]; ok && old.ord == r.ord && bytes.Equal(old.data, r.data) {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO project_assistant_bot_facts(machine,bot,collection,member,ord,data) VALUES(?,?,?,?,?,?)
- ON CONFLICT(machine,bot,collection,member) DO UPDATE SET ord=excluded.ord,data=excluded.data`, key.MachineID, key.BotID, k.collection, k.member, r.ord, r.data); err != nil {
-			return err
-		}
-	}
-	return nil
+	return persistFactsWithStored(ctx, tx, key, next, stored)
 }
 
 type factReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-// loadFacts fills the collections of a from its stored members.
+// loadFacts fills the collections of a from its stored members. It scans the
+// clustered primary key without ORDER BY so SQLite never spills BLOB payloads
+// into a temp B-tree, then sorts only Messages by (ord, member) in Go.
 func loadFacts(ctx context.Context, r factReader, key pa.BotKey, a *aggregate) error {
-	rows, err := r.QueryContext(ctx, `SELECT collection,member,data FROM project_assistant_bot_facts WHERE machine=? AND bot=? ORDER BY collection,ord,member`, key.MachineID, key.BotID)
+	rows, err := r.QueryContext(ctx, `SELECT collection,member,ord,data FROM project_assistant_bot_facts WHERE machine=? AND bot=?`, key.MachineID, key.BotID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	a.Turns, a.Bindings, a.Permissions, a.WorkLinks = map[string]pa.Turn{}, map[string]pa.ExecutionBinding{}, map[string]pa.PermissionOffer{}, map[string]pa.WorkLink{}
 	a.Messages = nil
+	a.loadedFacts = map[factKey]factRow{}
+	type orderedMessage struct {
+		ord    int64
+		member string
+		msg    pa.Message
+	}
+	var ordered []orderedMessage
 	for rows.Next() {
 		var collection, member string
+		var ord int64
 		var data []byte
-		if err = rows.Scan(&collection, &member, &data); err != nil {
+		if err = rows.Scan(&collection, &member, &ord, &data); err != nil {
 			return err
 		}
+		a.loadedFacts[factKey{collection, member}] = factRow{ord: ord, data: data}
 		switch collection {
 		case factMessages:
 			var m pa.Message
 			err = json.Unmarshal(data, &m)
-			a.Messages = append(a.Messages, m)
+			ordered = append(ordered, orderedMessage{ord: ord, member: member, msg: m})
 		case factTurns:
 			var v pa.Turn
 			err = json.Unmarshal(data, &v)
@@ -191,7 +172,22 @@ func loadFacts(ctx context.Context, r factReader, key pa.BotKey, a *aggregate) e
 			return err
 		}
 	}
-	return rows.Err()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if len(ordered) > 0 {
+		sort.Slice(ordered, func(i, j int) bool {
+			if ordered[i].ord != ordered[j].ord {
+				return ordered[i].ord < ordered[j].ord
+			}
+			return ordered[i].member < ordered[j].member
+		})
+		a.Messages = make([]pa.Message, len(ordered))
+		for i, item := range ordered {
+			a.Messages[i] = item.msg
+		}
+	}
+	return nil
 }
 
 // inlineCollections names the members a Bot row held before schema 17.
