@@ -36,7 +36,9 @@ func ownChatTurnSQL(id string) string {
 }
 
 const roomTurnsCTE = `, room_turns AS MATERIALIZED (
- SELECT t.key id FROM a,fact_turns t WHERE t.type='object' AND json_type(t.value,'$.room')='object'
+ SELECT t.member id FROM project_assistant_bot_facts t
+ WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
+ AND json_type(CAST(t.data AS TEXT),'$.room')='object'
 ) `
 
 // Unqueue is the intentional cancellation of a turn that never started and
@@ -50,9 +52,11 @@ func ownChatMessageSQL(id string) string {
 }
 
 const withdrawnTurnsCTE = `, withdrawn_turns AS MATERIALIZED (
- SELECT t.key id FROM a,fact_turns t WHERE t.type='object'
- AND json_extract(t.value,'$.state')='cancelled' AND json_extract(t.value,'$.failure') IS NULL
- AND json_extract(t.value,'$.started_at') IS NULL
+ SELECT t.member id FROM project_assistant_bot_facts t
+ WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
+ AND json_extract(CAST(t.data AS TEXT),'$.state')='cancelled'
+ AND json_extract(CAST(t.data AS TEXT),'$.failure') IS NULL
+ AND json_extract(CAST(t.data AS TEXT),'$.started_at') IS NULL
 ) `
 
 func ownChatEventSQL(event string) string {

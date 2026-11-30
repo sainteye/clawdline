@@ -233,10 +233,12 @@ func viewTurn(raw string, h app.ReadViewHead) (app.ReadTurnSummary, error) {
 func viewSnapshot(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h app.ReadViewHead, bot pa.Bot, rawBytes *int) (*app.ReadSnapshot, error) {
 	out := &app.ReadSnapshot{Bot: bot, PendingTurns: []app.ReadTurnSummary{}, QueuedMessages: []pa.Message{}}
 	statement := strings.TrimSuffix(viewAggregateSQL, " ") + `, pending AS MATERIALIZED (
- SELECT ` + viewTurnProjection("t.value") + ` j,json_extract(t.value,'$.message_id') message_id,t.key id
- FROM a,fact_turns t WHERE t.type='object'
- AND ` + ownChatTurnSQL("t.key") + `
- AND json_extract(t.value,'$.state') IN ('accepted','queued','running','waiting_permission')
+ SELECT ` + viewTurnProjection("CAST(t.data AS TEXT)") + ` j,json_extract(CAST(t.data AS TEXT),'$.message_id') message_id,t.member id
+ FROM a,project_assistant_bot_facts t
+ WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
+ AND ` + ownChatTurnSQL("t.member") + `
+ AND json_extract(CAST(t.data AS TEXT),'$.state') IN ` + openTurnStatesSQL + `
+ AND json_extract(CAST(t.data AS TEXT),'$.state') IN ('accepted','queued','running','waiting_permission')
 ), matched AS MATERIALIZED (
  SELECT p.j,p.id,m.value m,m.ord anchor FROM pending p
  LEFT JOIN fact_messages m ON m.member=p.message_id
@@ -310,39 +312,11 @@ SELECT CASE WHEN spent<=? THEN j END,CASE WHEN spent<=? THEN m END
 		out.PendingTurns = append(out.PendingTurns, turns[i])
 		out.QueuedMessages = append(out.QueuedMessages, messages[i])
 	}
-	// Join on scalar message positions so SQLite can look up each turn's
-	// anchor without walking the complete message array for each turn. An
-	// interrupted restart can still block the queue behind newer messages.
-	statement = strings.TrimSuffix(viewAggregateSQL, " ") + `, message_positions AS NOT MATERIALIZED (
- SELECT m.member id,m.ord anchor FROM fact_messages m
-), terminal AS MATERIALIZED (
- SELECT ` + viewTurnProjection("t.value") + ` j,m.anchor,t.key id
- FROM a,fact_turns t
- LEFT JOIN message_positions m ON m.id=json_extract(t.value,'$.message_id')
- WHERE t.type='object' AND ` + ownChatTurnSQL("t.key") + `
- AND ` + viewBoundFenceSQL("t.value") + ` ORDER BY CASE WHEN json_extract(t.value,'$.state')='unknown'
- AND json_extract(t.value,'$.failure.field') IN ('restart','restart_confirmed') THEN 0 ELSE 1 END,
- anchor DESC,id COLLATE BINARY DESC LIMIT 1
-)
-SELECT CASE WHEN length(CAST(j AS BLOB))<=? THEN j END FROM terminal WHERE json_extract(j,'$.state') IN ('succeeded','failed','cancelled','unknown')`
-	var last sql.NullString
-	lastTurn := botreadtrace.Measure(ctx, "sqlite_last_turn")
-	err = tx.QueryRowContext(ctx, statement, h.Key.MachineID, h.Key.BotID, q.ByteLimit-*rawBytes).Scan(&last)
-	lastTurn()
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	lastSummary, err := viewLastTurn(ctx, tx, q, h, rawBytes)
+	if err != nil {
 		return nil, err
 	}
-	if err == nil {
-		if !last.Valid {
-			return nil, failure(pa.CapacityFull, "read_view_snapshot_bytes")
-		}
-		*rawBytes += len(last.String)
-		summary, err := viewTurn(last.String, h)
-		if err != nil {
-			return nil, err
-		}
-		out.LastTurn = &summary
-	}
+	out.LastTurn = lastSummary
 	activeLinks, err := viewSnapshotActiveWork(ctx, tx, q, h, rawBytes)
 	if err != nil {
 		return nil, err
@@ -364,14 +338,15 @@ func viewSnapshotActiveWork(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery
 		return nil, nil
 	}
 	statement := strings.TrimSuffix(viewAggregateSQL, " ") + withdrawnTurnsCTE + `, ranked AS MATERIALIZED (
- SELECT w.key id,w.value j,
-  CASE WHEN json_extract(w.value,'$.state')='waiting_for_person' THEN 0 ELSE 1 END pri,
-  CASE WHEN julianday(json_extract(w.value,'$.started_at')) IS NULL THEN 1 ELSE 0 END undated,
-  julianday(json_extract(w.value,'$.started_at')) started_jd
- FROM a,fact_work_links w
- WHERE w.type='object' AND json_extract(w.value,'$.state') IN ` + activeWorkLinkStatesSQL + `
-  AND ` + ownChatMessageSQL("json_extract(w.value,'$.turn_id')") + `
- ORDER BY pri,undated,started_jd ASC,w.key COLLATE BINARY ASC
+ SELECT w.member id,CAST(w.data AS TEXT) j,
+  CASE WHEN json_extract(CAST(w.data AS TEXT),'$.state')='waiting_for_person' THEN 0 ELSE 1 END pri,
+  CASE WHEN julianday(json_extract(CAST(w.data AS TEXT),'$.started_at')) IS NULL THEN 1 ELSE 0 END undated,
+  julianday(json_extract(CAST(w.data AS TEXT),'$.started_at')) started_jd
+ FROM a,project_assistant_bot_facts w
+ WHERE w.machine=?1 AND w.bot=?2 AND w.collection='WorkLinks'
+  AND json_extract(CAST(w.data AS TEXT),'$.state') IN ` + activeWorkLinkStatesSQL + `
+  AND ` + ownChatMessageSQL("json_extract(CAST(w.data AS TEXT),'$.turn_id')") + `
+ ORDER BY pri,undated,started_jd ASC,w.member COLLATE BINARY ASC
  LIMIT ?
 ), budgeted AS (
  SELECT id,j,pri,undated,started_jd,
@@ -649,12 +624,21 @@ func (s *ViewStore) permissions(ctx context.Context, tx *sql.Tx, q app.ReadViewQ
 	// Keep the live proposal count on the first page even with an extensive
 	// history. The summary only exposes the receipt choice, never the fact.
 	statement := strings.TrimSuffix(viewAggregateSQL, " ") + `, offers AS NOT MATERIALIZED (
- SELECT p.key id,p.value,
- CASE WHEN json_extract(p.value,'$.state')='answered' THEN 2 WHEN ` + viewMemoryProposalSQL + ` THEN 0 ELSE 1 END priority
- FROM a,fact_permissions p WHERE p.type='object' AND
- ((json_extract(p.value,'$.state')='pending' AND (NOT (` + viewMemoryProposalSQL + `) OR ` + rosterOpenDecisionSQL("p.value") + `))
- OR (json_extract(p.value,'$.state')='answered' AND json_extract(p.value,'$.kind')='decision' AND ` + viewMemoryProposalSQL + `))
- AND ` + viewPermissionFenceSQL("p.value") + `
+ SELECT p.member id,CAST(p.data AS TEXT) value,
+ CASE WHEN coalesce(json_extract(CAST(p.data AS TEXT),'$.decision.memory'),'')<>'' THEN 0 ELSE 1 END priority
+ FROM a,project_assistant_bot_facts p
+ WHERE p.machine=?1 AND p.bot=?2 AND p.collection='Permissions'
+ AND json_extract(CAST(p.data AS TEXT),'$.state')='pending'
+ AND (NOT (coalesce(json_extract(CAST(p.data AS TEXT),'$.decision.memory'),'')<>'') OR ` + rosterOpenDecisionSQL("CAST(p.data AS TEXT)") + `)
+ AND ` + viewPermissionFenceSQL("CAST(p.data AS TEXT)") + `
+ UNION ALL
+ SELECT p.member id,CAST(p.data AS TEXT) value,2 priority
+ FROM a,project_assistant_bot_facts p
+ WHERE p.machine=?1 AND p.bot=?2 AND p.collection='Permissions'
+ AND json_extract(CAST(p.data AS TEXT),'$.state')='answered'
+ AND json_extract(CAST(p.data AS TEXT),'$.kind')='decision'
+ AND coalesce(json_extract(CAST(p.data AS TEXT),'$.decision.memory'),'')<>''
+ AND ` + viewPermissionFenceSQL("CAST(p.data AS TEXT)") + `
 ), candidates AS MATERIALIZED (
  SELECT id,priority,json_object('id',id,'fence',json_extract(value,'$.fence'),
  'turn_id',json_extract(value,'$.turn_id'),'state',json_extract(value,'$.state'),
