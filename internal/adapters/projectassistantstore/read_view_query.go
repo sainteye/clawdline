@@ -204,13 +204,16 @@ const viewTimelineCTE = `, page_floor AS MATERIALIZED (
  json_set(m.value,'$.output.name',coalesce((SELECT json_extract(t.value,'$.title') FROM json_each(a.j,'$.ArtifactTitles') t WHERE t.key=json_extract(m.value,'$.output.artifact_id')),json_extract(m.value,'$.output.name')),
  '$.output.title_version',coalesce((SELECT json_extract(t.value,'$.version') FROM json_each(a.j,'$.ArtifactTitles') t WHERE t.key=json_extract(m.value,'$.output.artifact_id')),1)) ELSE m.value END j,
  m.member id,m.ord anchor
- FROM a,fact_messages m WHERE m.ord>=(SELECT floor FROM page_floor)
+ FROM a,fact_messages m WHERE m.ord>=(SELECT floor FROM page_floor) AND (?4=0 OR m.ord<=?5)
 ), turns AS NOT MATERIALIZED (
  SELECT key id,value j,json_extract(value,'$.message_id') message_id FROM fact_turns
 ), timeline AS (
  SELECT anchor,0 kind,id,j FROM messages UNION ALL
- SELECT m.anchor,1,w.key,w.value FROM a,fact_work_links w
- JOIN turns t ON t.id=json_extract(w.value,'$.turn_id') JOIN messages m ON m.id=t.message_id
+ SELECT m.anchor,1,w.member,CAST(w.data AS TEXT) FROM a,messages m
+ CROSS JOIN project_assistant_bot_facts t ON t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
+  AND CAST(json_extract(CAST(t.data AS TEXT),'$.message_id') AS TEXT)=m.id
+ CROSS JOIN project_assistant_bot_facts w ON w.machine=?1 AND w.bot=?2 AND w.collection='WorkLinks'
+  AND CAST(json_extract(CAST(w.data AS TEXT),'$.turn_id') AS TEXT)=t.member
 ) `
 
 // Hydrate exchange notices from the matched durable record inside the timeline
@@ -219,9 +222,11 @@ func viewTimelineSQL() string {
 	return strings.TrimSuffix(viewAggregateSQL, " ") + withdrawnTurnsCTE + viewTimelineCTE + `, candidates AS NOT MATERIALIZED (
  SELECT anchor,kind,id,j FROM timeline
  UNION ALL
- SELECT json_extract(p.value,'$.anchor_message_seq'),2,p.key,p.value FROM a,fact_permissions p
- WHERE ?3 AND json_extract(p.value,'$.anchor_message_seq')>0
- AND json_extract(p.value,'$.action.tool_kind') IN ('team_create','team_update')
+ SELECT json_extract(CAST(p.data AS TEXT),'$.anchor_message_seq'),2,p.member,CAST(p.data AS TEXT)
+ FROM a,project_assistant_bot_facts p
+ WHERE ?3 AND p.machine=?1 AND p.bot=?2 AND p.collection='Permissions'
+ AND json_extract(CAST(p.data AS TEXT),'$.anchor_message_seq')>0
+ AND json_extract(CAST(p.data AS TEXT),'$.action.tool_kind') IN ('team_create','team_update')
 ), bounded AS MATERIALIZED (
  SELECT anchor,kind,id,candidates.j FROM a,candidates
  WHERE ` + ownChatMessageSQL("json_extract(candidates.j,'$.turn_id')") + ` AND (?4=0 OR (anchor,kind,id COLLATE BINARY)<(?5,?6,?7 COLLATE BINARY))
@@ -277,12 +282,18 @@ func viewTraceCTE() string {
  ` + viewTraceSourceSQL() + `
 ), trace_refs AS MATERIALIZED (
  SELECT DISTINCT turn_id,binding_id,generation FROM traces
+), valid_bindings AS MATERIALIZED (
+ SELECT b.key id,json_extract(b.value,'$.fence.generation') generation FROM a,fact_bindings b
+ WHERE CASE WHEN b.type='object' THEN b.key=json_extract(b.value,'$.fence.binding_id')
+ AND ` + viewFenceSQL("b.value", false) + ` ELSE 0 END
 ), trace_turns AS MATERIALIZED (
- SELECT t.key id,json_extract(t.value,'$.fence.binding_id') binding_id,json_extract(t.value,'$.fence.generation') generation
- FROM a,fact_turns t
- WHERE CASE WHEN t.type!='object' THEN 0
- WHEN (t.key,json_extract(t.value,'$.fence.binding_id'),json_extract(t.value,'$.fence.generation')) IN (SELECT turn_id,binding_id,generation FROM trace_refs)
- THEN ` + viewBoundFenceSQL("t.value") + ` ELSE 0 END
+ SELECT t.member id,r.binding_id,r.generation
+ FROM a,trace_refs r
+ CROSS JOIN project_assistant_bot_facts t ON t.machine=?1 AND t.bot=?2 AND t.collection='Turns' AND t.member=r.turn_id
+ WHERE json_extract(CAST(t.data AS TEXT),'$.fence.binding_id')=r.binding_id
+ AND json_extract(CAST(t.data AS TEXT),'$.fence.generation')=r.generation
+ AND ` + viewFenceSQL("CAST(t.data AS TEXT)", false) + `
+ AND ((r.generation=0 AND r.binding_id='') OR (r.binding_id,r.generation) IN (SELECT id,generation FROM valid_bindings))
 ), latest AS MATERIALIZED (
  SELECT seq,CASE WHEN coalesce(json_extract(j,'$.id'),'')!='' THEN first_seq ELSE seq END anchor,j FROM traces WHERE rn=1
 ), summary AS MATERIALIZED (
@@ -297,11 +308,19 @@ const viewMemoryProposalSQL = `coalesce(json_extract(p.value,'$.decision.memory'
 
 func viewCounts(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h *app.ReadViewHead) error {
 	statement := viewAggregateSQL + `SELECT
- (SELECT count(*) FROM a,fact_turns WHERE type='object' AND json_extract(value,'$.state')='unknown'),
- (SELECT count(*) FROM a,fact_turns t WHERE t.type='object'
- AND json_extract(t.value,'$.state') IN ('accepted','queued') AND ` + ownChatTurnSQL("t.key") + `),
- (SELECT count(*) FROM a,fact_permissions p WHERE p.type='object' AND json_extract(p.value,'$.state')='pending' AND ` + viewPermissionFenceSQL("p.value") + `
- AND (NOT (` + viewMemoryProposalSQL + `) OR ` + rosterOpenDecisionSQL("p.value") + `))`
+ (SELECT count(*) FROM project_assistant_bot_facts t
+  WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
+  AND json_extract(CAST(t.data AS TEXT),'$.state') IN ` + openTurnStatesSQL + `
+  AND json_extract(CAST(t.data AS TEXT),'$.state')='unknown'),
+ (SELECT count(*) FROM project_assistant_bot_facts t
+  WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
+  AND json_extract(CAST(t.data AS TEXT),'$.state') IN ` + openTurnStatesSQL + `
+  AND json_extract(CAST(t.data AS TEXT),'$.state') IN ('accepted','queued') AND ` + ownChatTurnSQL("t.member") + `),
+ (SELECT count(*) FROM a,project_assistant_bot_facts p
+  WHERE p.machine=?1 AND p.bot=?2 AND p.collection='Permissions'
+  AND json_extract(CAST(p.data AS TEXT),'$.state')='pending'
+  AND ` + viewPermissionFenceSQL("CAST(p.data AS TEXT)") + `
+  AND (NOT (coalesce(json_extract(CAST(p.data AS TEXT),'$.decision.memory'),'')<>'') OR ` + rosterOpenDecisionSQL("CAST(p.data AS TEXT)") + `))`
 	counts := botreadtrace.Measure(ctx, "sqlite_turn_counts")
 	err := tx.QueryRowContext(ctx, statement, h.Key.MachineID, h.Key.BotID).Scan(&h.UnknownTurnCount, &h.QueuedTurnCount, &h.PendingPermissionCount)
 	counts()
@@ -329,12 +348,18 @@ func viewCounts(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h *app.Rea
  ` + viewTraceSourceSQL() + `
 ), trace_refs AS MATERIALIZED (
  SELECT DISTINCT turn_id,binding_id,generation FROM traces
+), valid_bindings AS MATERIALIZED (
+ SELECT b.key id,json_extract(b.value,'$.fence.generation') generation FROM a,fact_bindings b
+ WHERE CASE WHEN b.type='object' THEN b.key=json_extract(b.value,'$.fence.binding_id')
+ AND ` + viewFenceSQL("b.value", false) + ` ELSE 0 END
 ), trace_turns AS MATERIALIZED (
- SELECT t.key id,json_extract(t.value,'$.fence.binding_id') binding_id,json_extract(t.value,'$.fence.generation') generation
- FROM a,fact_turns t
- WHERE CASE WHEN t.type!='object' THEN 0
- WHEN (t.key,json_extract(t.value,'$.fence.binding_id'),json_extract(t.value,'$.fence.generation')) IN (SELECT turn_id,binding_id,generation FROM trace_refs)
- THEN ` + viewBoundFenceSQL("t.value") + ` ELSE 0 END
+ SELECT t.member id,r.binding_id,r.generation
+ FROM a,trace_refs r
+ CROSS JOIN project_assistant_bot_facts t ON t.machine=?1 AND t.bot=?2 AND t.collection='Turns' AND t.member=r.turn_id
+ WHERE json_extract(CAST(t.data AS TEXT),'$.fence.binding_id')=r.binding_id
+ AND json_extract(CAST(t.data AS TEXT),'$.fence.generation')=r.generation
+ AND ` + viewFenceSQL("CAST(t.data AS TEXT)", false) + `
+ AND ((r.generation=0 AND r.binding_id='') OR (r.binding_id,r.generation) IN (SELECT id,generation FROM valid_bindings))
 ), steps AS (
  SELECT 1 FROM traces GROUP BY turn_id,step
 ) SELECT (SELECT count(*) FROM steps),coalesce(sum(CASE WHEN valid

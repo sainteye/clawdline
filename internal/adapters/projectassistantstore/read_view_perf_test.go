@@ -82,7 +82,27 @@ func TestTraceQueriesUseTraceEventPartialIndex(t *testing.T) {
 	}
 	stmt := viewTraceCTE() + ` SELECT total,bad FROM summary`
 	plan := explainPlanDetails(t, db, stmt, e.Bot.Key.MachineID, e.Bot.Key.BotID, e.Bot.Key.MachineID, e.Bot.Key.BotID)
-	if !strings.Contains(plan, "project_assistant_event_bot_traces") {
-		t.Fatalf("expected traces query to use partial index project_assistant_event_bot_traces, got:\n%s", plan)
+	for _, want := range []string{
+		"project_assistant_event_bot_traces",
+		"project_assistant_bot_fact_room_turns",
+	} {
+		if !strings.Contains(plan, want) {
+			t.Fatalf("expected traces query to use %s, got:\n%s", want, plan)
+		}
+	}
+
+	timelinePlan := explainPlanDetails(t, db, viewTimelineSQL(),
+		e.Bot.Key.MachineID, e.Bot.Key.BotID, true, false, 0, 0, "", 21,
+		e.Bot.Key.MachineID, e.Bot.Key.BotID, e.Bot.Key.BotID, 1<<20, 1<<20, 1<<20, 1<<20)
+	for _, want := range []string{
+		"project_assistant_bot_fact_room_turns (machine=? AND bot=? AND collection=? AND <expr>=?)",
+		"project_assistant_bot_fact_withdrawn_turns (machine=? AND bot=? AND collection=? AND <expr>=?)",
+		"project_assistant_bot_fact_turn_message (machine=? AND bot=? AND collection=? AND <expr>=?)",
+		"project_assistant_bot_fact_work_turn (machine=? AND bot=? AND collection=? AND <expr>=?)",
+		"project_assistant_bot_fact_team_perms (machine=? AND bot=? AND collection=? AND <expr>=?)",
+	} {
+		if !strings.Contains(timelinePlan, want) {
+			t.Fatalf("expected timeline query to use %s, got:\n%s", want, timelinePlan)
+		}
 	}
 }
