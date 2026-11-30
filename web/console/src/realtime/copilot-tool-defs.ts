@@ -358,17 +358,78 @@ export const COPILOT_TOOLS = [
   },
 ] as const
 
+/** A tool's name as the definitions spell it: the keys `TOOL_ROUTE` must cover, no more, no fewer. */
+export type CopilotToolName = (typeof COPILOT_TOOLS)[number]['name']
+
+/**
+ * How a managed call (`workEnabled`) treats each tool:
+ *
+ * - `read`: answered at once; the closed immediate read path.
+ * - `action`: view navigation and conversational messages, run at once.
+ * - `board`: the Session message board's call-local plan, offered to the
+ *   call and applied by `CopilotSessionBoards`, never immediate.
+ * - `work`: every other mutation, refused at once and submitted through the
+ *   durable work list, where it is confirmed.
+ */
+export type ToolRoute = 'read' | 'action' | 'board' | 'work'
+
+/**
+ * Every tool's route. A tool added to `COPILOT_TOOLS` without a route here,
+ * or a route for a tool that is not defined, fails the type check at this
+ * table, so a new tool cannot fall into the work list by omission. The route
+ * lives beside the definitions, not in them: `COPILOT_TOOLS` is sent as it is
+ * to the Realtime API and to the machine as tool contracts.
+ */
+const TOOL_ROUTE = {
+  list_session_boards: 'read',
+  get_session_board: 'read',
+  prepare_session_board: 'board',
+  confirm_session_board: 'board',
+  get_session_github_changes: 'read',
+  get_status_briefing: 'read',
+  list_sessions: 'read',
+  get_sessions_summary: 'read',
+  get_session_recap: 'read',
+  get_session_summary: 'read',
+  get_session_activity: 'read',
+  explain_session_reply: 'read',
+  get_session_screen: 'read',
+  open_session: 'action',
+  answer_session_question: 'action',
+  get_session_updates: 'read',
+  get_session_notes: 'read',
+  list_snippets: 'read',
+  open_snippets: 'action',
+  run_snippet: 'work',
+  clawdline_help: 'read',
+  // Opening a Project's Dev Stack tab with `open: true` is not a read (`immediateVoiceRead`).
+  get_devstack_links: 'read',
+  set_speaking_speed: 'work',
+  set_answer_length: 'work',
+  get_call_status: 'read',
+  end_call: 'action',
+  smart_rename_sessions: 'work',
+  close_session: 'work',
+  list_machines: 'read',
+  list_projects: 'read',
+  start_session: 'work',
+  send_message_to_session: 'action',
+} as const satisfies Record<CopilotToolName, ToolRoute>
+
+/** The route of a tool the model named; undefined for a name no definition has. */
+function routeOf(name: string): ToolRoute | undefined {
+  return Object.hasOwn(TOOL_ROUTE, name) ? TOOL_ROUTE[name as CopilotToolName] : undefined
+}
+
 /** Closed immediate read path. Changes stay owned by the durable executor. */
-const IMMEDIATE_READS = new Set([GITHUB_CHANGES_TOOL.name,'list_session_boards','get_session_board','get_call_status','get_status_briefing','list_sessions','get_sessions_summary','get_session_recap','get_session_summary','get_session_activity','explain_session_reply','get_session_screen','get_session_updates','get_session_notes','list_snippets','clawdline_help','get_devstack_links','list_machines','list_projects'])
 export function immediateVoiceRead(name:string,args:Record<string,unknown>):boolean {
-  return IMMEDIATE_READS.has(name) && !(name==='get_devstack_links' && args.open===true)
+  return routeOf(name)==='read' && !(name==='get_devstack_links' && args.open===true)
 }
 /** View navigation and conversational messages run directly; other mutations use the work list. */
-const IMMEDIATE_ACTIONS = new Set(['open_session','open_snippets','end_call','send_message_to_session','answer_session_question'])
-export function immediateVoiceAction(name:string):boolean { return IMMEDIATE_ACTIONS.has(name) }
+export function immediateVoiceAction(name:string):boolean { return routeOf(name)==='action' }
 export const CALL_WORK_TOOLS = [
-  ...SESSION_BOARD_TOOLS.filter(tool=>!IMMEDIATE_READS.has(tool.name)),
-  ...COPILOT_TOOLS.filter(tool=>IMMEDIATE_READS.has(tool.name)||IMMEDIATE_ACTIONS.has(tool.name)),
+  ...COPILOT_TOOLS.filter(tool=>TOOL_ROUTE[tool.name]==='board'),
+  ...COPILOT_TOOLS.filter(tool=>TOOL_ROUTE[tool.name]==='read'||TOOL_ROUTE[tool.name]==='action'),
   {type:'function',name:'get_voice_work',description:'Read the saved voice requests, pending tasks and planning errors. Use this before discussing work progress or retrying a failed request.',parameters:{type:'object',properties:{}}},
   {type:'function',name:'queue_voice_work',description:'Submit saved input IDs as continuing work when the person asks for an action, a multi-step task, or ongoing tracking. Do not queue an ordinary question that immediate read tools can answer. Use only the exact input IDs supplied by the application; never invent or rewrite the request. Mutations still require confirmation in the work list.',parameters:{type:'object',properties:{input_ids:{type:'array',items:{type:'string'}}},required:['input_ids']}},
   {type:'function',name:'retry_voice_work',description:'Retry the exact failed saved input IDs only when the person explicitly asks to retry. Read get_voice_work first. Never retry automatically or approve a mutation.',parameters:{type:'object',properties:{input_ids:{type:'array',items:{type:'string'}}},required:['input_ids']}},
