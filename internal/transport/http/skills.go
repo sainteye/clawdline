@@ -36,7 +36,7 @@ func (s *Server) sessionSkillsRoute(w http.ResponseWriter, r *http.Request, id s
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	item, err := s.actions().Find(ctx, id)
+	item, err := s.actions().FindForRead(ctx, id)
 	if err != nil {
 		writeActionRefusal(w, err)
 		return

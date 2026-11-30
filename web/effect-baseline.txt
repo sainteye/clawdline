@@ -257,10 +257,11 @@ web/console/src/session/TerminalGlyph.tsx	1	0	0
 web/console/src/session/TerminalList.tsx	1	0	1
 web/console/src/session/Todos.tsx	5	0	0
 web/console/src/session/ToolResult.tsx	2	0	0
-web/console/src/session/Transcript.tsx	27	0	3
+web/console/src/session/Transcript.tsx	26	0	3
 web/console/src/session/UserMessages.tsx	4	0	0
 web/console/src/session/VideoCards.tsx	1	0	1
 web/console/src/session/Waiting.tsx	6	1	1
+web/console/src/session/accepted-poke.ts	2	0	0
 web/console/src/session/assistant-facts.ts	2	0	1
 web/console/src/session/board-avatars.tsx	1	0	0
 web/console/src/session/prompt-suggestions.ts	2	0	1

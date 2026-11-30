@@ -94,7 +94,7 @@ func (s *Server) documentsRoute(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	item, err := s.actions().Find(ctx, sessionID)
+	item, err := s.actions().FindForRead(ctx, sessionID)
 	if err != nil || item.CWD == "" {
 		// One refusal for "no such session", "no such task" and "no such file".
 		// A device that may read this session's documents learns nothing from

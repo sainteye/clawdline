@@ -540,3 +540,45 @@ func TestSubmitDoesNotPressAScreenThatNoLongerHoldsTheText(t *testing.T) {
 		}
 	}
 }
+
+// When the composer clears promptly after Enter, submit returns on the early
+// check instead of sleeping the full 250 ms nudge window.
+func TestSubmitReturnsEarlyOnceComposerClears(t *testing.T) {
+	text := "hello world prompt"
+	in := &fakeInput{screens: []string{composerScreen(""), composerScreen(text), composerScreen("")}}
+	start := time.Now()
+	if err := submit(context.Background(), in, text, time.Second); err != nil {
+		t.Fatalf("submit failed: %v", err)
+	}
+	if took := time.Since(start); took >= 180*time.Millisecond {
+		t.Fatalf("submit waited %v after composer cleared, want < 180ms", took)
+	}
+	if n := strings.Count(strings.Join(in.events, "|"), "enter"); n != 1 {
+		t.Fatalf("got %d Enter(s), want 1: %v", n, in.events)
+	}
+}
+
+// Even with early-clear checks, a composer still holding the text waits the
+// full first nudge pause before a second Enter is pressed.
+func TestSubmitWaitsFullNudgePauseBeforeSecondEnter(t *testing.T) {
+	text := "hello world prompt"
+	// 1 before + 1 confirmed + 3 checks inside first 250ms pause + 1 cleared after 2nd Enter.
+	in := &fakeInput{screens: []string{
+		composerScreen(""),
+		composerScreen(text),
+		composerScreen(text),
+		composerScreen(text),
+		composerScreen(text),
+		composerScreen(""),
+	}}
+	start := time.Now()
+	if err := submit(context.Background(), in, text, time.Second); err != nil {
+		t.Fatalf("submit failed: %v", err)
+	}
+	if took := time.Since(start); took < nudgePauses[0] {
+		t.Fatalf("second Enter fired too early at %v, want >= %v", took, nudgePauses[0])
+	}
+	if n := strings.Count(strings.Join(in.events, "|"), "enter"); n != 2 {
+		t.Fatalf("got %d Enter(s), want 2: %v", n, in.events)
+	}
+}

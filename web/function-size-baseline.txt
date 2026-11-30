@@ -98,7 +98,7 @@ web/console/src/session/Snippets.tsx	Sheet	543	175
 web/console/src/session/Start.tsx	StartSheet	154	32
 web/console/src/session/Start.tsx	draw	115	37
 web/console/src/session/Todos.tsx	Todos	185	30
-web/console/src/session/Transcript.tsx	TranscriptOf	436	123
+web/console/src/session/Transcript.tsx	TranscriptOf	428	122
 web/console/src/session/Waiting.tsx	Waiting	206	64
 web/console/src/session/lightbox-steps.ts	attachLightboxSteps	123	21
 web/console/src/session/live-dictation.ts	connectLiveDictation	101	29

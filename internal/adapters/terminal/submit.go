@@ -523,11 +523,8 @@ func submit(ctx context.Context, in input, text string, window time.Duration) er
 	enters := 1
 	for look := 0; ; look++ {
 		pause := nudgePauses[min(look, len(nudgePauses)-1)]
-		if !rest(ctx, pause) {
-			return nil
-		}
-		now, ok := in.screen(ctx)
-		if !ok || !(stillHolds(confirmed, now) || heldInComposer(now, text)) {
+		now, stillHeld := waitUntilClearedOrDue(ctx, in, confirmed, text, pause)
+		if !stillHeld {
 			return nil
 		}
 		if look >= len(nudgePauses) {
@@ -545,6 +542,41 @@ func submit(ctx context.Context, in input, text string, window time.Duration) er
 		enters++
 		confirmed = now
 	}
+}
+
+const postEnterCheckFloor = 40 * time.Millisecond
+
+// waitUntilClearedOrDue polls the screen at short intervals inside pause so a
+// prompt that cleared right after Enter returns promptly instead of sleeping
+// the entire 250 ms nudge window, while never pressing a nudge Enter before
+// the full pause has elapsed.
+func waitUntilClearedOrDue(ctx context.Context, in input, confirmed, text string, pause time.Duration) (string, bool) {
+	if pause <= postEnterCheckFloor {
+		if !rest(ctx, pause) {
+			return "", false
+		}
+		now, ok := in.screen(ctx)
+		return now, ok && (stillHolds(confirmed, now) || heldInComposer(now, text))
+	}
+	spent := time.Duration(0)
+	for _, step := range []time.Duration{postEnterCheckFloor, 60 * time.Millisecond} {
+		if spent+step >= pause {
+			break
+		}
+		if !rest(ctx, step) {
+			return "", false
+		}
+		spent += step
+		now, ok := in.screen(ctx)
+		if !ok || !(stillHolds(confirmed, now) || heldInComposer(now, text)) {
+			return now, false
+		}
+	}
+	if !rest(ctx, pause-spent) {
+		return "", false
+	}
+	now, ok := in.screen(ctx)
+	return now, ok && (stillHolds(confirmed, now) || heldInComposer(now, text))
 }
 
 // heldInComposer is whether a screen is still a framed composer — Claude

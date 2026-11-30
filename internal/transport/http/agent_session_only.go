@@ -52,10 +52,16 @@ func (s *Server) refuseOrdinaryShell(w http.ResponseWriter, r *http.Request) boo
 		}
 		assistant, err = item.IsAssistant(), readErr
 	} else {
-		item, findErr := actions.Find(ctx, id)
+		inv := actions.FreshReading(ctx)
+		*r = *r.WithContext(app.WithRequestReading(r.Context(), inv))
+		item, findErr := actions.Find(r.Context(), id)
 		// A pane this daemon launched moments ago is still its login shell;
 		// the write waits for the assistant instead (launch_hold.go).
+		wasAssistant := findErr == nil && item.IsAssistant()
 		item, findErr = s.awaitLaunchedAssistant(ctx, actions, id, item, findErr)
+		if !wasAssistant && findErr == nil && item.IsAssistant() {
+			*r = *r.WithContext(app.WithoutRequestReading(r.Context()))
+		}
 		assistant, err = item.IsAssistant(), findErr
 	}
 	if err != nil || assistant {
