@@ -47,3 +47,6 @@
 .project-assistants .pa-exchange-entry:hover { background:var(--pa-line); color:var(--pa-ink,currentColor); }
 @media (max-width:480px){ .pa-exchange-panel { width:calc(100vw - 16px); height:calc(100dvh - 16px); border-radius:19px; } }
 @media (prefers-reduced-motion:reduce){ .pa-exchange-panel,.pa-exchange-entry { transition:none; } }
+.project-assistants .pa-peer-note-source { display:block; margin:0 0 4px; padding:0; border:0; background:none; font:inherit; font-size:12px; color:var(--pa-dim); text-align:start; }
+.project-assistants button.pa-peer-note-source { cursor:pointer; }
+.project-assistants button.pa-peer-note-source:hover { color:var(--pa-ink,currentColor); }

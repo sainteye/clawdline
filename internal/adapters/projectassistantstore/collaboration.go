@@ -850,7 +850,7 @@ func (s *Store) PostPeerNote(ctx context.Context, q app.PeerNote) (pa.Message, e
 	if owner.Bot.Project != x.DestinationProject() || owner.Conversation.ID != x.Target.ConversationID {
 		return pa.Message{}, failure(pa.ScopeDenied, "peer_note")
 	}
-	note := pa.Message{ID: q.ID, Fence: exchangeFence(owner), Kind: pa.AssistantMessage, Text: q.Text, At: q.At}
+	note := pa.Message{ID: q.ID, Fence: exchangeFence(owner), Kind: pa.AssistantMessage, Text: q.Text, At: q.At, PeerExchangeID: x.ID}
 	if q.ForPerson {
 		note.ForPerson = pa.ForPersonFlag(true)
 	}

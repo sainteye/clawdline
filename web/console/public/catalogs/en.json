@@ -529,6 +529,8 @@
   "botExchange.from": "Message from",
   "botExchange.to": "Messaged",
   "botExchange.waiting": "Waiting for {name}…",
+  "botExchange.peerNote": "While handling {name}'s request",
+  "botExchange.peerNoteUnknown": "While handling another Bot's request",
   "botHandoff.adopted": "The source accepted this handoff with your message.",
   "botHandoff.cancel": "Cancel",
   "botHandoff.changed": "This handoff changed. Check the current summary before sending.",

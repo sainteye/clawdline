@@ -1030,6 +1030,10 @@
         },
         "decision_reply": {
           "$ref": "#/$defs/ProjectAssistantDecisionReply"
+        },
+        "peer_exchange_id": {
+          "type": "string",
+          "description": "The Bot request during which this Bot wrote the message to its own person; the console names the requesting Bot from that exchange."
         }
       },
       "required": [

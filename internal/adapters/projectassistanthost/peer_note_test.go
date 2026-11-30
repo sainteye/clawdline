@@ -81,8 +81,10 @@ func TestPeerRequestTellsTheRecipientsOwnChatWhenMemoryIsRefused(t *testing.T) {
 	for _, m := range chatTexts(t, f, b.Key) {
 		if m.Kind == pa.AssistantMessage && strings.Contains(m.Text, note) {
 			found++
-			if !strings.HasPrefix(m.Text, "處理 "+a.Name+" 的請求時／While handling "+a.Name+"'s request:\n") || m.Fence.ConversationID != b.ConversationID {
-				t.Fatalf("note is not marked or not in Lens's main chat: %+v", m)
+			// The text is only the Bot's words; the requester is named from
+			// the exchange in the reader's language, never baked into Text.
+			if m.Text != note || m.PeerExchangeID != x.ID || m.Fence.ConversationID != b.ConversationID {
+				t.Fatalf("note is not attributed to the exchange or not in Lens's main chat: %+v", m)
 			}
 		}
 	}
