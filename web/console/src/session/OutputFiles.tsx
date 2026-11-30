@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { SessionRow } from "@clawdline/contract"
 import { destinationFragment } from "../cloud/all-machine-sessions.js"
-import { nextWord } from "../next-strings.js"
+import { byteWords, nextWord } from "../next-strings.js"
 import { failureSentence } from "../legacy/js/core/failure-text.js"
 import { htmlPreviewSource } from "../legacy/js/view/document-html.js"
 import { DOCUMENT_MAX_BYTES } from "../legacy/js/net/document-links.js"
@@ -35,7 +35,6 @@ function errorWord(error: unknown): string {
   if (["unknown_command", "cloud_not_carried", "not_found", "read_only_channel"].includes(code ?? "")) return w("outputsUnsupported")
   return failureSentence(error, w("outputsFailed"))
 }
-const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
 /** One entrance on both layouts. Closing preserves the mounted conversation and draft. */
 export function OutputFiles({ row, machine, open, onClose, trigger }: {
@@ -157,7 +156,7 @@ function FileCard({ file, session, shareURL, onPreview }: { file: OutputFile; se
     {outputCategory(file) === "images" && <button type="button" className="output-thumb" disabled={file.state !== "available"} onClick={onPreview} aria-label={w("outputsPreviewName", { name: file.name })}>{url ? <img src={url} alt={file.name} /> : <span aria-hidden="true">▧</span>}</button>}
     <div className="output-file-name"><strong title={file.name}>{file.name}</strong><span className="output-kind" data-kind={file.kind}>{w(file.kind === "created" ? "outputsCreated" : file.kind === "modified" ? "outputsModified" : "outputsPublished")}</span></div>
     <p className="output-path" title={file.absolute_path}>{file.path}</p>
-    <p className="output-caption">{size(file.bytes)} · {(file.updated_at ? new Date(file.updated_at * 1000).toLocaleString() : w("outputsTimeUnknown"))} · {w("outputsUpdates", { count: file.updates })}</p>
+    <p className="output-caption">{byteWords(file.bytes)} · {(file.updated_at ? new Date(file.updated_at * 1000).toLocaleString() : w("outputsTimeUnknown"))} · {w("outputsUpdates", { count: file.updates })}</p>
     {file.state !== "available" && <p className="output-note">{w(file.state === "missing" ? "outputsMissing" : "outputsTooLarge")}</p>}
     <div className="output-actions">
       <button type="button" className="chip" disabled={file.state !== "available"} onClick={onPreview}>{w("outputsPreview")}</button>

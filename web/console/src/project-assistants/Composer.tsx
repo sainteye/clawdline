@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, t
 import { createPortal } from "react-dom"
 import * as V from "../legacy/voice-bridge.js"
 import * as L from "../legacy/bridge.js"
-import { nextWord } from "../next-strings.js"
+import { byteWords, nextWord } from "../next-strings.js"
 import { toast } from "../overlays/toast.js"
 import { voiceSource } from "../session/voice-source.js"
 import "../session/voice-source.css"
@@ -65,7 +65,7 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
         }
       }}/>,document.body,
     )}
-    {files.length>0&&<div className="pa-input-chips">{files.map(f=><span key={f.id}><span>{f.file.name} · {f.file.size.toLocaleString()} B</span><button type="button" aria-label={w.removeFile+" "+f.file.name} disabled={busy} onClick={()=>onRemoveFile?.(f.id)}>×</button></span>)}</div>}
+    {files.length>0&&<div className="pa-input-chips">{files.map(f=><span key={f.id}><span>{f.file.name} · {byteWords(f.file.size)}</span><button type="button" aria-label={w.removeFile+" "+f.file.name} disabled={busy} onClick={()=>onRemoveFile?.(f.id)}>×</button></span>)}</div>}
     {uploading&&<p role="status">{w.uploadingFiles} {uploading} <button type="button" onClick={onCancelUpload}>{w.cancel}</button></p>}
     <div className="voice pa-voice" role="status" hidden ref={voiceRow}/>
     {mention.picker}

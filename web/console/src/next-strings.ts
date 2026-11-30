@@ -9,6 +9,7 @@
  */
 
 import { catalogWord } from "./catalog.ts"
+export { byteWords } from "./byte-words.ts"
 
 const words = {
   en: {
@@ -6713,15 +6714,3 @@ export function nextWord(key: NextWord, holes: Record<string, string | number> =
   )
 }
 
-/** A byte count as a person reads it: 8 MB, 412.3 MB, 150 KB. */
-export function byteWords(n: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB"]
-  let value = n
-  let unit = 0
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024
-    unit++
-  }
-  const shown = unit === 0 || Number.isInteger(value) ? String(Math.round(value)) : value.toFixed(1)
-  return shown + " " + units[unit]
-}
