@@ -630,11 +630,6 @@
     "Note": true
   },
   {
-    "Name": "bots.dispatch_seconds",
-    "Known": true,
-    "Note": true
-  },
-  {
     "Name": "bots.dispatched_strip_rows",
     "Err": true
   },
@@ -1363,6 +1358,11 @@
   },
   {
     "Name": "bots.work_message_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.worker_idle_seconds",
     "Known": true,
     "Note": true
   },

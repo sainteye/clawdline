@@ -55,7 +55,6 @@ type AssistantCurrent struct {
 	// directory checks still apply to every claim.
 	AnyProjectFile bool
 	Assistant      string
-	TimeoutMinutes int
 	// SharedSettings and DispatchAgents come from the source machine; the
 	// request's Choice is resolved against them (explicit > rule > Assistant).
 	SharedSettings pa.SharedSettings
@@ -471,7 +470,7 @@ func (b *Broker) dispatchAssistant(ctx context.Context, q pa.WorkRequest, return
 	id := AssistantTaskID(q.Command)
 	protocol := Protocol
 	d := draft{Protocol: &protocol, TaskID: id, Kind: "implementation", Assistant: c.Assistant, ProjectDir: c.Project.Directory,
-		Title: assistantTaskTitle(q), Instructions: q.Brief, Claims: &q.Claims, Isolation: IsolationWorktree, TimeoutMinutes: &c.TimeoutMinutes, Persona: assistantPersona(q), Model: c.Resolved.Model}
+		Title: assistantTaskTitle(q), Instructions: q.Brief, Claims: &q.Claims, Isolation: IsolationWorktree, Persona: assistantPersona(q), Model: c.Resolved.Model}
 	if c.Resolved.Effort != "" {
 		d.ReasoningEffort, _ = json.Marshal(c.Resolved.Effort)
 	}
@@ -737,6 +736,21 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 			if s.Link.State == pa.WorkAwaitingDispatcher && r.Worktree != nil && r.Worktree.Head != r.Worktree.Base {
 				s.Link.DeliveryCommit = r.Worktree.Head
 			}
+		}
+	}
+	if r.State == StateFailure && r.botWorker() && r.Stalled() {
+		s.Link.ReviewEndReason = assistantWorkStalled
+	}
+	if r.State.Terminal() && r.botWorker() {
+		if r.Result != nil && r.Verdict != "" {
+			s.Link.ResultMessageID = "work-result-" + r.ID + "-end"
+			s.Result = r.Verdict
+		}
+		if r.Preservation != nil {
+			s.Link.DeliveryCommit = r.Preservation.Commit
+			s.Link.ResultMessageID = "work-result-" + r.ID + "-end"
+			note := r.Preservation.summary()
+			s.Result = note + "\n\n" + truncate(s.Result, pa.MaxMessageBytes-len(note)-2)
 		}
 	}
 	return s

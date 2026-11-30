@@ -77,9 +77,8 @@ func (b *Broker) deliveryHead(ctx context.Context, w *Worktree) branchHead {
 // the settling write takes the write right (D08), and only for a live
 // isolated task, since a terminal one is not settled again. The count is how
 // many commits the branch carried past its base, 0 unless it carried any.
-func (b *Broker) settlement(ctx context.Context, id string) (branchHead, LandingSettlement, int) {
-	r, _, err := b.Record(ctx, id)
-	if err != nil || r.Worktree == nil || r.Worktree.Detached || r.State.Terminal() {
+func (b *Broker) settlement(ctx context.Context, r Record) (branchHead, LandingSettlement, int) {
+	if r.Worktree == nil || r.Worktree.Detached || r.State.Terminal() {
 		return branchHead{}, "", 0
 	}
 	settled, commits := b.branchSettlement(ctx, r.Worktree)

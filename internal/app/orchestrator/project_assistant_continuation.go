@@ -46,14 +46,10 @@ func (r Record) awaitingDispatcher() bool {
 }
 
 func (r Record) assistantReviewDeadline() time.Time {
-	deadline := r.Deadline()
-	if r.awaitingDispatcher() {
-		waitUntil := r.AssistantReview.ReportedAt.Add(pa.WorkDispatcherWaitLimit)
-		if deadline.IsZero() || waitUntil.Before(deadline) {
-			return waitUntil
-		}
+	if r.awaitingDispatcher() && r.AssistantReview.Pending == "" && !r.AssistantReview.ReportedAt.IsZero() {
+		return r.AssistantReview.ReportedAt.Add(pa.WorkDispatcherWaitLimit)
 	}
-	return deadline
+	return time.Time{}
 }
 
 func (r Record) assistantReviewExpired(now time.Time) bool {
@@ -329,7 +325,7 @@ func (b *Broker) tendAssistantReview(ctx context.Context, rd reading, r Record) 
 	}
 	state, reason, why := StateFailure, assistantReviewSessionEnded, "The work Session ended before the dispatcher closed the task. / 工作 Session 在派工者關閉任務前已結束。"
 	if expired {
-		state, reason, why = StateTimeout, assistantReviewTimeout, "The work Session reached its deadline. / 工作 Session 已達期限。"
+		state, reason, why = StateTimeout, assistantReviewTimeout, "The dispatcher review window expired. / 派工者的覆核期限已到。"
 	}
 	if r.awaitingDispatcher() && r.AssistantReview.Pending == "" {
 		state, why = SettleState(r.Result.Status), ""
@@ -350,6 +346,7 @@ func (b *Broker) tendAssistantReview(ctx context.Context, rd reading, r Record) 
 		return nil
 	}, stop...)
 	if err != nil {
+		logWorkerPreservationFailure(r.ID, err)
 		// This feature owns its deadlines even when this attempt loses a race.
 		return true, false
 	}

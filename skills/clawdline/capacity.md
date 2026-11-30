@@ -133,7 +133,6 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `bots.dispatch_model_bytes` | 64 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.dispatch_rule_agents` | 4 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.dispatch_rules` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
-| `bots.dispatch_seconds` | 3600 | `seconds` | `refuse` | `diagnostics, sender` | — |
 | `bots.dispatched_strip_rows` | 5 | `rows` | `coalesce` | `diagnostics, sender` | — |
 | `bots.dream_changes` | 10 | `rows` | `coalesce` | `diagnostics` | — |
 | `bots.dream_message_characters` | 4000 | `characters` | `coalesce` | `diagnostics` | — |
@@ -281,6 +280,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `bots.work_continuations` | 3 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.work_dispatcher_wait_seconds` | 86400 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `bots.work_message_bytes` | 8192 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `bots.worker_idle_seconds` | 3600 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `browser.activity_picture_bytes` | 98304 | `bytes` | `refuse` | `diagnostics` | — |
 | `browser.activity_picture_rows` | 40 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `browser.audit_rows` | 2000 | `rows` | `evict_oldest` | `diagnostics` | — |

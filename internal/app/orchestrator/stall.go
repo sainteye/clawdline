@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -86,6 +87,127 @@ func (r Record) Stalled() bool {
 type stallWatch struct {
 	mu   sync.Mutex
 	idle map[string]time.Time
+	work map[string]workerActivity
+}
+
+const assistantWorkStalled = "stalled"
+
+type workerActivity struct {
+	quietSince  time.Time
+	transcript  time.Time
+	acceptedAt  time.Time
+	reportRound int
+	gitAt       time.Time
+	gitState    string
+}
+
+func (w *stallWatch) worker(id string) workerActivity {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.work[id]
+}
+
+func (w *stallWatch) setWorker(id string, activity workerActivity) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if activity.quietSince.IsZero() {
+		delete(w.work, id)
+		return
+	}
+	if w.work == nil {
+		w.work = map[string]workerActivity{}
+	}
+	w.work[id] = activity
+}
+
+func (w *stallWatch) pruneWorkers(live []Record) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.work) == 0 {
+		return
+	}
+	ids := make(map[string]bool, len(live))
+	for _, r := range live {
+		ids[r.ID] = true
+	}
+	for id := range w.work {
+		if !ids[id] {
+			delete(w.work, id)
+		}
+	}
+}
+
+func workerStallCandidate(r Record) bool {
+	return r.botWorker() && r.State == StateBriefed && r.AwaitingDialogSince.IsZero() &&
+		(!r.awaitingDispatcher() || r.AssistantReview.DeliveryUnknown)
+}
+
+// The inventory owns transcript timestamps. The beat owns the uninterrupted
+// quiet interval, and starts it over after a restart or an unreadable pass.
+// A working spinner alone is not progress. A known dialog or callback is an
+// intentional wait, so it contributes no time to that interval.
+func (b *Broker) tendWorkerStall(ctx context.Context, rd reading, r Record, waitingOnCallback bool, p *Pulse) bool {
+	s, present := rd.session(r.ChildTerminalID)
+	if !workerStallCandidate(r) || !present || !sameAssistantWorkSession(r, s) || waitingOnCallback ||
+		s.Observation.Freshness == session.FreshnessUnverified || s.Observation.Freshness == session.FreshnessMissing ||
+		s.State == session.StateWaiting || (!s.Activity.Known() && s.State != session.StateIdle) {
+		b.stalls.setWorker(r.ID, workerActivity{})
+		return false
+	}
+	now := b.now()
+	a := b.stalls.worker(r.ID)
+	round := 0
+	if r.AssistantReview != nil {
+		round = r.expectedReportRound()
+	}
+	if a.quietSince.IsZero() || a.transcript != s.Activity.At || a.reportRound != round || a.acceptedAt != r.AcceptedAt {
+		a.quietSince, a.transcript, a.reportRound, a.acceptedAt = now, s.Activity.At, round, r.AcceptedAt
+	}
+	idle := time.Duration(capacity.MaximumBotWorkerIdleSeconds) * time.Second
+	due := now.Sub(a.quietSince) >= idle
+	// Avoid repeated Git scans while the transcript is moving. Always
+	// refresh an isolated checkout before deciding it has stalled.
+	scanGit := a.gitAt.IsZero() || now.Sub(a.quietSince) >= stallIdleLimit && now.Sub(a.gitAt) >= stallIdleLimit
+	if r.Worktree != nil && (due || scanGit) {
+		state, err := b.Git.WorktreeActivity(ctx, r.Worktree.Path)
+		if err != nil {
+			b.stalls.setWorker(r.ID, workerActivity{})
+			return false
+		}
+		if a.gitState != state {
+			a.quietSince, due = now, false
+		}
+		a.gitAt, a.gitState = now, state
+	}
+	b.stalls.setWorker(r.ID, a)
+	if !due {
+		return false
+	}
+	why := fmt.Sprintf("The worker stalled after %d minutes without observed progress. / 工作 Session 持續 %d 分鐘沒有可觀察到的進展，任務已結束。",
+		int(idle/time.Minute), int(idle/time.Minute))
+	_, ids, err := b.settleGuarded(ctx, r.ID, StateFailure, why, nil, func(current *Record) error {
+		if !workerStallCandidate(*current) || current.ChildTerminalID != r.ChildTerminalID ||
+			current.ChildConversationID != r.ChildConversationID || current.AcceptedAt != r.AcceptedAt ||
+			current.AssistantReview != nil && current.expectedReportRound() != round {
+			return errAssistantReviewChanged
+		}
+		if current.Stall == nil {
+			current.Stall = &Stall{}
+		}
+		current.Stall.ReportedAt = now
+		if current.AssistantReview != nil {
+			current.AssistantReview.EndReason = assistantWorkStalled
+		}
+		return nil
+	}, b.closeChild(r, present)...)
+	if err != nil {
+		logWorkerPreservationFailure(r.ID, err)
+		return false
+	}
+	b.stalls.setWorker(r.ID, workerActivity{})
+	p.Stalled++
+	b.runRecorded(ctx, ids)
+	return true
 }
 
 // since records one reading and answers since when the task has read idle

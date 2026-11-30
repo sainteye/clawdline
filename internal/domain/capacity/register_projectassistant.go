@@ -54,8 +54,8 @@ const (
 	MaximumBotRefreshMilliseconds            = 3000
 	// Live rows and removal revisions retained by one browser source.
 	MaximumBotRosterClientRows = 1000
-	// The longest isolated work one Bot dispatch may start.
-	MaximumBotDispatchSeconds = 3600
+	// The observed quiet interval before a Bot-dispatched worker is stalled.
+	MaximumBotWorkerIdleSeconds = 3600
 	// Installing the supplied ACP adapter with the person's npm on first use.
 	MaximumBotAdapterInstallSeconds = 300
 	// One `--version` observation of the person's Node or Claude Code.
@@ -316,9 +316,9 @@ func projectAssistantBounds() []Entry {
 		{Name: BotsEventRefresh, Class: Buffer, Unit: Milliseconds, Limit: MaximumBotRefreshMilliseconds, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/capacity.MaximumBotRefreshMilliseconds"}},
-		{Name: BotsDispatchSeconds, Class: Buffer, Unit: Seconds, Limit: MaximumBotDispatchSeconds, AtLimit: Refuse,
+		{Name: BotsWorkerIdleSeconds, Class: Cache, Unit: Seconds, Limit: MaximumBotWorkerIdleSeconds, AtLimit: Expire,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
-			Sources: []string{"internal/domain/capacity.MaximumBotDispatchSeconds"}},
+			Sources: []string{"internal/domain/capacity.MaximumBotWorkerIdleSeconds"}},
 		{Name: BotsAdapterInstallSeconds, Class: Buffer, Unit: Seconds, Limit: MaximumBotAdapterInstallSeconds, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/capacity.MaximumBotAdapterInstallSeconds"}},

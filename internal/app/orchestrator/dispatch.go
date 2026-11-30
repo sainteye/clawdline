@@ -413,7 +413,7 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		if err != nil {
 			return Dispatched{}, err
 		}
-		if filepath.Clean(current.Project.Directory) != record.ProjectDir || current.Assistant != record.Assistant || current.TimeoutMinutes != record.TimeoutMinutes {
+		if filepath.Clean(current.Project.Directory) != record.ProjectDir || current.Assistant != record.Assistant {
 			return Dispatched{}, assistantFailure(pa.StaleVersion, "dispatch_policy")
 		}
 	}
@@ -1653,12 +1653,33 @@ func (b *Broker) settleGuarded(ctx context.Context, id string, state State, why 
 func (b *Broker) settleOnce(ctx context.Context, id string, state State, why string, result *taskdir.Result,
 	before func(*Record) error, effects ...store.Effect) (Record, []int64, error) {
 	now := b.now()
+	original, _, err := b.Record(ctx, id)
+	if err != nil {
+		return Record{}, nil, err
+	}
+	if original.State.Terminal() {
+		return original, nil, errAlreadyTerminal
+	}
+	var saved *WorkPreservation
+	if original.botWorker() && original.Worktree != nil {
+		// Preflight the same guard the settlement checks again in the store.
+		// No Git operation runs under the store's write transaction.
+		if err := before(&original); err != nil {
+			return original, nil, err
+		}
+		run, cancel := effectContext(ctx)
+		saved, err = b.preserveBotWork(run, original)
+		cancel()
+		if err != nil {
+			return original, nil, workPreservationRefusal(err)
+		}
+	}
 	// What the delivery branch holds as the task ends, asked of git before the
 	// write right is taken (D08) and applied inside it only to the branch it
 	// was read from (D17, G17). What it carries past its base is asked in the
 	// same breath and kept on the landing, because this is the last moment
 	// anybody can act on the answer (LandingSettlement).
-	head, settled, commits := b.settlement(ctx, id)
+	head, settled, commits := b.settlement(ctx, original)
 	// And, for an isolated child that declared it writes nothing, what its
 	// own branch and checkout show it wrote — read here, outside the write
 	// right, because a read-only child owes no landing unless they show one.
@@ -1682,6 +1703,10 @@ func (b *Broker) settleOnce(ctx context.Context, id string, state State, why str
 		}
 		r.State = state
 		r.FinishedAt = now
+		if saved != nil {
+			r.Preservation = saved
+			extra["work_preservation"] = saved
+		}
 		if result != nil {
 			r.Result = result
 		} else if why != "" {

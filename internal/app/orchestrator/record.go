@@ -491,8 +491,9 @@ type Record struct {
 	// present only on a task that ended `cancelled` (cancel.go). The reason
 	// is the Verdict; this is what lets a resent cancel be answered as the
 	// one that already succeeded rather than as a conflict.
-	Cancellation *Cancellation `json:"cancellation,omitempty"`
-	Landing      *Landing      `json:"landing,omitempty"`
+	Cancellation *Cancellation     `json:"cancellation,omitempty"`
+	Landing      *Landing          `json:"landing,omitempty"`
+	Preservation *WorkPreservation `json:"work_preservation,omitempty"`
 	// Notice is the completion envelope, read from its own ledger
 	// (store/broker_notices.go) and never written with the record. It is here
 	// so that a reader holds one task as one value; the only way it changes
@@ -516,8 +517,7 @@ type Record struct {
 	// secret; a process that does not is one that restarted, and the task
 	// ends as unbriefed.
 	AwaitingDialogSince time.Time `json:"awaiting_dialog_since,omitempty"`
-	// Stall is the nudge and the report for a child that sat idle after its
-	// briefing without signing for it (stall.go). Nil for every other task.
+	// Stall records an unsigned child's nudge or a worker's idle settlement.
 	Stall *Stall `json:"stall,omitempty"`
 	// Briefing is how far the briefing's typing got, as the child's own
 	// screen showed it: seen arriving, Enter pressed, still held in the
@@ -719,7 +719,7 @@ func (r Record) Age(now time.Time) int {
 	return age
 }
 
-// Deadline is when this task is considered timed out: a wall clock started
+// Deadline is when a wall-clock task is considered timed out: a clock started
 // when the task was admitted (`created_at`), with no grace of any kind
 // (docs/design-decisions.md D12).
 //
@@ -729,11 +729,14 @@ func (r Record) Age(now time.Time) int {
 // Swift app's twenty-second restart grace belongs to closing a finished tab
 // (linger), never to this clock.
 func (r Record) Deadline() time.Time {
-	if r.TimeoutMinutes <= 0 {
+	if r.botWorker() || r.TimeoutMinutes <= 0 {
 		return time.Time{}
 	}
 	return r.CreatedAt.Add(time.Duration(r.TimeoutMinutes) * time.Minute)
 }
+
+// A Bot's command callback has its own explicitly requested deadline.
+func (r Record) botWorker() bool { return r.AssistantOwner != nil && r.Callback == nil }
 
 // Encode is the record as it is stored.
 func (r Record) Encode() json.RawMessage {

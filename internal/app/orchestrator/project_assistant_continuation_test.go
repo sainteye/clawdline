@@ -21,6 +21,59 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
+func TestBotReviewGetsItsFullWindowAfterLateReport(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	now := time.Now()
+	b.Clock = func() time.Time { return now }
+	r, secret, _ := startAssistantReview(t, b, ctx, q)
+	if _, err := b.mutate(ctx, r.ID, "test.legacy", func(r *Record) error {
+		r.TimeoutMinutes = 60
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(3 * time.Hour)
+	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
+	deadline := now.Add(pa.WorkDispatcherWaitLimit)
+	now = deadline.Add(-time.Second)
+	b.Pass(ctx)
+	link, err := b.AssistantStatus(ctx, q.Actor, r.ID)
+	if err != nil || link.Link.State != pa.WorkAwaitingDispatcher || !link.Link.ReviewDeadline.Equal(deadline) {
+		t.Fatalf("late report did not receive its full review window: %+v %v", link, err)
+	}
+	now = deadline
+	b.Pass(ctx)
+	link, err = b.AssistantStatus(ctx, q.Actor, r.ID)
+	if err != nil || link.Link.State != pa.WorkCompleted || link.Link.ReviewEndReason != assistantReviewTimeout {
+		t.Fatalf("review did not expire at its own deadline: %+v %v", link, err)
+	}
+}
+
+func TestBotReviewExpiryDoesNotFollowTheWorkerIntoANewRound(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	now := time.Now()
+	b.Clock = func() time.Time { return now }
+	r, secret, _ := startAssistantReview(t, b, ctx, q)
+	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
+	now = now.Add(pa.WorkDispatcherWaitLimit - time.Second)
+	b.Type = func(context.Context, string, string) error { return nil }
+	if receipt, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue the work.", "after-a-long-review"); err != nil || receipt.Stage != StageDelivered {
+		t.Fatalf("review could not continue before its deadline: %+v %v", receipt, err)
+	}
+	now = now.Add(2 * time.Second)
+	b.Pass(ctx)
+	link, err := b.AssistantStatus(ctx, q.Actor, r.ID)
+	if err != nil || link.Link.State != pa.WorkExecuting || !link.Link.ReviewDeadline.IsZero() {
+		t.Fatalf("previous review deadline followed the resumed worker: %+v %v", link, err)
+	}
+	sendAssistantRoundReport(t, b, ctx, r, secret, 2)
+	link, err = b.AssistantStatus(ctx, q.Actor, r.ID)
+	if err != nil || link.Link.State != pa.WorkAwaitingDispatcher ||
+		!link.Link.ReviewDeadline.Equal(now.Add(pa.WorkDispatcherWaitLimit)) {
+		t.Fatalf("new report did not receive a new full review window: %+v %v", link, err)
+	}
+}
+
 func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 	for _, disabled := range []bool{false, true} {
 		name := "default"

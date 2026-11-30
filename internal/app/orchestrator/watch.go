@@ -59,8 +59,7 @@ type Pulse struct {
 	// Nudged is how many children this pass typed their one nudge, for
 	// sitting idle after their briefing without signing (stall.go).
 	Nudged int
-	// Stalled is how many of those this pass ended and reported to their
-	// root, after the nudge did not start them. Each is also in SpawnFail.
+	// Stalled counts unsigned children and Bot workers ended for inactivity.
 	Stalled int
 	// Landed is how many pending landings this pass recorded as landed because
 	// their delivery branch had been merged into the target (landing_detect.go).
@@ -157,6 +156,13 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 		return p
 	}
 	p.Unreadable = len(bad)
+	b.stalls.pruneWorkers(live)
+	waitingOnCallback := map[[2]string]bool{}
+	for _, r := range live {
+		if r.Callback != nil && r.Root != nil {
+			waitingOnCallback[[2]string{r.Callback.CallingSessionID, r.Root.SessionID}] = true
+		}
+	}
 	for _, r := range live {
 		p.Watched++
 		// A callback has no tab, brief or result.json: its command's exit
@@ -190,6 +196,9 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 			continue
 		}
 		if b.runClocks(ctx, rd, r, &p) {
+			continue
+		}
+		if r.botWorker() && b.tendWorkerStall(ctx, rd, r, waitingOnCallback[[2]string{r.ChildTerminalID, r.ChildConversationID}], &p) {
 			continue
 		}
 		// After the clocks: a tab the spawn clock judged is not nudged.
@@ -566,14 +575,14 @@ func (b *Broker) closeChild(r Record, present bool) []store.Effect {
 		if _, ok := b.Launcher.(itermCloser); !ok {
 			return nil
 		}
-		if r.AssistantReview != nil && r.ChildConversationID == "" {
+		if r.botWorker() && r.ChildConversationID == "" {
 			return nil
 		}
 		c = closeChildEffect{Backend: "iterm", Pane: r.ChildTerminalID, Before: b.now().Unix()}
 	default:
 		return nil
 	}
-	if r.AssistantReview != nil {
+	if r.botWorker() {
 		c.WorkConversation = r.ChildConversationID
 	}
 	payload, _ := json.Marshal(c)

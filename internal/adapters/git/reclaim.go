@@ -86,36 +86,118 @@ func (s Snapshot) Dirty() bool { return s.Tree != s.HeadTree }
 // SnapshotCheckout reads a checkout's whole non-ignored state into a tree,
 // through a temporary index so the checkout's own index is never touched.
 func (g *Git) SnapshotCheckout(ctx context.Context, checkout string) (Snapshot, error) {
+	snap, _, err := g.snapshotCheckout(ctx, checkout, false)
+	return snap, err
+}
+
+// SnapshotWorkerCheckout also reads the live staging area. A force-added
+// file is tracked even if it is absent from HEAD and matches an ignore rule.
+func (g *Git) SnapshotWorkerCheckout(ctx context.Context, checkout string) (Snapshot, string, error) {
+	return g.snapshotCheckout(ctx, checkout, true)
+}
+
+func (g *Git) snapshotCheckout(ctx context.Context, checkout string, includeIndex bool) (Snapshot, string, error) {
 	head, err := g.safeString(ctx, checkout, nil, nil, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, "", err
 	}
 	headTree, err := g.safeString(ctx, checkout, nil, nil, "rev-parse", "--verify", head+"^{tree}")
 	if err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, "", err
+	}
+	staged := headTree
+	if includeIndex {
+		staged, err = g.indexTree(ctx, checkout, headTree)
+		if err != nil {
+			return Snapshot{}, "", err
+		}
 	}
 	dir, err := os.MkdirTemp("", "clawdline-snapshot-")
 	if err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, "", err
 	}
 	defer os.RemoveAll(dir)
 	env := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
 	if _, err := g.safe(ctx, checkout, env, nil, "read-tree", head); err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, "", err
 	}
 	if _, err := g.safe(ctx, checkout, env, nil, "add", "--all", "--", "."); err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, "", err
+	}
+	if staged != headTree {
+		if err := g.includeIndexAdditions(ctx, checkout, env, headTree, staged); err != nil {
+			return Snapshot{}, "", err
+		}
 	}
 	tree, err := g.safeString(ctx, checkout, env, nil, "write-tree")
 	if err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, "", err
 	}
-	return Snapshot{Head: head, HeadTree: headTree, Tree: tree}, nil
+	return Snapshot{Head: head, HeadTree: headTree, Tree: tree}, staged, nil
+}
+
+func (g *Git) includeIndexAdditions(ctx context.Context, checkout string, env []string, head, staged string) error {
+	added, err := g.safe(ctx, checkout, nil, nil, "diff", "--name-only", "--diff-filter=A", "--no-renames", "-z", head, staged, "--")
+	if err != nil || len(added) == 0 {
+		return err
+	}
+	root, err := os.OpenRoot(checkout)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var files bytes.Buffer
+	for path := range strings.SplitSeq(string(added), "\x00") {
+		if path == "" {
+			continue
+		}
+		info, err := root.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			files.WriteString(path)
+			files.WriteByte(0)
+		}
+	}
+	if files.Len() == 0 {
+		return nil
+	}
+	_, err = g.safe(ctx, checkout, env, files.Bytes(), "--literal-pathspecs", "add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul")
+	return err
 }
 
 // Tree is the tree a commit names.
 func (g *Git) Tree(ctx context.Context, repo, commit string) (string, error) {
 	return g.safeString(ctx, repo, nil, nil, "rev-parse", "--verify", "--end-of-options", commit+"^{tree}")
+}
+
+// indexTree snapshots the staged version through a copy of the live index.
+func (g *Git) indexTree(ctx context.Context, checkout, headTree string) (string, error) {
+	index, err := g.safeString(ctx, checkout, nil, nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return "", err
+	}
+	body, err := os.ReadFile(index)
+	if os.IsNotExist(err) {
+		return headTree, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "clawdline-index-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	copyPath := filepath.Join(dir, "index")
+	if err := os.WriteFile(copyPath, body, 0o600); err != nil {
+		return "", err
+	}
+	return g.safeString(ctx, checkout, []string{"GIT_INDEX_FILE=" + copyPath}, nil, "write-tree")
 }
 
 // reclaimIdentity is who a preservation commit says made it. Fixed, so the
@@ -127,7 +209,18 @@ var reclaimIdentity = []string{
 
 // CommitTree makes a commit of tree on top of parent, touching no ref.
 func (g *Git) CommitTree(ctx context.Context, repo, tree, parent, message string) (string, error) {
-	return g.safeString(ctx, repo, reclaimIdentity, nil, "commit-tree", tree, "-p", parent, "-m", message)
+	return g.safeString(ctx, repo, reclaimIdentity, nil, "commit-tree", "--no-gpg-sign", tree, "-p", parent, "-m", message)
+}
+
+// AdvanceBranch compares the old tip before advancing this exact branch ref.
+func (g *Git) AdvanceBranch(ctx context.Context, repo, branch, from, to string) error {
+	_, err := g.safe(ctx, repo, nil, nil, "update-ref", "--no-deref", "refs/heads/"+branch, to, from)
+	return err
+}
+
+// CommitMessage reads the message of a resolved commit.
+func (g *Git) CommitMessage(ctx context.Context, repo, commit string) (string, error) {
+	return g.readOnly(ctx, repo, "show", "-s", "--format=%B", commit, "--")
 }
 
 // ErrRefExists is a CreateRef that found the ref already there.

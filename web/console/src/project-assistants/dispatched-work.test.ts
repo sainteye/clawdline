@@ -100,7 +100,7 @@ test("a report identifies when the deadline or round limit blocks follow-ups", (
     review_deadline:new Date(deadline).toISOString()} as W.ProjectAssistantWorkLink
   const row = dispatchedRows([link])[0]
   assert.equal(dispatchedReason(row, w, deadline - 1), "等待派工者")
-  assert.equal(dispatchedReason(row, w, deadline), "Session 已達期限。")
+  assert.equal(dispatchedReason(row, w, deadline), "派工者的覆核期限已到。")
   assert.equal(dispatchedReason({...row, link:{...link, report_round:4}}, w, deadline - 1), "已達續辦次數上限")
 })
 

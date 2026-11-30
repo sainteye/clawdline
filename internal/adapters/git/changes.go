@@ -2,13 +2,82 @@ package git
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// WorktreeActivity fingerprints the current branch tip, index entries and
+// tracked or unignored files. ls-files reads the index without running content
+// filters. File timestamps distinguish successive edits to the same path.
+func (g *Git) WorktreeActivity(ctx context.Context, cwd string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, changesTimeout)
+	defer cancel()
+	head, err := g.readOnly(ctx, cwd, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	index, err := g.readOnly(ctx, cwd, "ls-files", "--stage", "-z")
+	if err != nil {
+		return "", err
+	}
+	untracked, err := g.readOnly(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	digest := sha256.New()
+	digest.Write([]byte(head))
+	digest.Write([]byte(index))
+	digest.Write([]byte(untracked))
+	addFile := func(path string) error {
+		if !filepath.IsLocal(path) {
+			return ErrFailed
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		info, err := root.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			digest.Write([]byte("\x00"))
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		digest.Write(strconv.AppendInt(nil, info.ModTime().UnixNano(), 10))
+		digest.Write(strconv.AppendInt([]byte{0}, info.Size(), 10))
+		digest.Write(strconv.AppendUint([]byte{0}, uint64(info.Mode()), 10))
+		digest.Write([]byte("\x00"))
+		return nil
+	}
+	for entry := range strings.SplitSeq(index, "\x00") {
+		if entry != "" {
+			_, path, _ := strings.Cut(entry, "\t")
+			if err := addFile(path); err != nil {
+				return "", err
+			}
+		}
+	}
+	for path := range strings.SplitSeq(untracked, "\x00") {
+		if path != "" {
+			if err := addFile(path); err != nil {
+				return "", err
+			}
+		}
+	}
+	return string(digest.Sum(nil)), nil
+}
 
 // The part of `git status` a person reading the Git panel needs, kept apart
 // from the process that obtains it — the same division the Swift app's
