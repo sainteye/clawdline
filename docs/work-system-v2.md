@@ -395,6 +395,8 @@ captures it with the verification setting. A captured planning-on Epic still nee
 criteria, a plan and an independent plan review before `assigned → implementing`; its existing
 two-review ceiling remains.
 
+Feature and Epic owner briefs include design and delivery guidance. For substantial work, record the core user action, data ownership and the costliest assumption in the existing plan or acceptance criteria. Exercise that assumption in the first working slice, keep one owner through integration, and plan final acceptance after construction. For each new restriction, name both a case that must be refused and a normal operation that must still succeed. The guidance rides in the brief regardless of the gate mode.
+
 Whether a Feature is independently reviewed is the person's decision, not the Agent's. A Feature
 carries a `review_required` switch, shown as **Needs independent review**, which defaults off. Like
 the deployment policy, the person sets it on create or later; the Agent may not. A Session's

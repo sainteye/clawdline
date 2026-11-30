@@ -1,0 +1,94 @@
+import { useEffect, useRef, useState, type RefObject } from "react"
+import type * as W from "@clawdline/contract"
+import type { SourceClient } from "./client"
+import { authorized, command, errorCode, failure } from "./client"
+import { botIdentity, canWrite } from "./view-state"
+import { readView } from "./read-views"
+import { liveBackgroundTask, type BackgroundStopOutcome, type BackgroundTask } from "./BackgroundTasks"
+import { memoryOutcomeUnknown } from "./chat-outcome"
+import type { Words } from "./words"
+
+export interface BackgroundTasksInput {
+  source: SourceClient
+  current: () => readonly SourceClient[]
+  bot: W.ProjectAssistantBot
+  /** Changes when the chat shows another Bot; a stop in flight is abandoned. */
+  identity: string
+  enabled: boolean
+  valid: () => boolean
+  recovering: () => boolean
+  refresh: () => Promise<void>
+  /** The background task rows of the latest head, when the head has them. */
+  taskRows: readonly BackgroundTask[] | undefined
+  openDetails: () => void
+  identityButton: RefObject<HTMLButtonElement | null>
+  w: Words
+}
+
+/**
+ * The chat's background threads: which one is open beside the chat, and
+ * stopping one. A stop reads the worker's own snapshot first so it names the
+ * turn that is running there, and its outcome stays shown until the task ends.
+ */
+export function useBackgroundTasks({source,current,bot,identity,enabled,valid,recovering,refresh,taskRows,openDetails,identityButton,w}:BackgroundTasksInput) {
+  const [selectedTask,setSelectedTask]=useState("")
+  const taskOpener=useRef<HTMLButtonElement|null>(null)
+  const [stopping,setStopping]=useState("")
+  const [outcomes,setOutcomes]=useState<Record<string,BackgroundStopOutcome>>({})
+  const stopControl=useRef<AbortController|null>(null)
+  const [error,setError]=useState("")
+  useEffect(()=>()=>stopControl.current?.abort(),[identity,source])
+  useEffect(()=>{
+    if(!taskRows)return
+    setOutcomes(old=>{
+      const pending=Object.entries(old)
+      const live=pending.filter(([id])=>taskRows.some(task=>task.id===id&&liveBackgroundTask(task)))
+      return pending.length===live.length?old:Object.fromEntries(live)
+    })
+  },[taskRows])
+  const openTask=(task:BackgroundTask,button:HTMLButtonElement)=>{
+    taskOpener.current=button
+    if(task.worker)setSelectedTask(task.id)
+    openDetails()
+  }
+  const closeTask=()=>{
+    setSelectedTask("")
+    requestAnimationFrame(()=>{const opener=taskOpener.current;if(opener?.getClientRects().length)opener.focus({preventScroll:true});else identityButton.current?.focus({preventScroll:true})})
+  }
+  const stopTask=async(task:BackgroundTask)=>{
+    const worker=task.worker
+    if(!worker||!source.view||!enabled||!valid()||recovering()||stopControl.current||outcomes[task.id])return
+    const control=new AbortController()
+    stopControl.current=control
+    setStopping(task.id);setError("")
+    const settle=(outcome:BackgroundStopOutcome)=>setOutcomes(old=>({...old,[task.id]:outcome}))
+    let attempted=false
+    try{
+      const query:W.ProjectAssistantReadViewRequest={key:worker,conversation_id:task.id,mode:"snapshot",source_epoch:"",cursor:"",after_seq:0,page_size:1}
+      const snapshot=readView(await authorized(source,current,signal=>source.view!(query,signal),control.signal),query,{key:worker,conversation_id:task.id,project:bot.project})
+      if(!canWrite(snapshot.source))throw failure("pa_read_only")
+      const turnID=snapshot.head.conversation.active_turn_id||snapshot.snapshot?.pending_turns.find(turn=>turn.state==="accepted"||turn.state==="queued")?.id
+      if(!turnID){if(valid())void refresh();return}
+      const action=command(worker,"stop")
+      const result=await authorized(source,current,signal=>{
+        attempted=true
+        return source.stop({command:action,fence:snapshot.head.current_fence,turn_id:turnID},signal)
+      },control.signal)
+      if(!valid())return
+      const {receipt}=result
+      if(result.contract_version!=="project-assistants.v1"||receipt?.command?.operation!=="stop"||
+        receipt.command.idempotency_key!==action.idempotency_key||botIdentity(receipt.command.key)!==botIdentity(worker)||receipt.resource_id!==turnID){
+        settle("unknown")
+      }else if(receipt.state==="failed")setError(w.failed)
+      else settle(receipt.state==="accepted"||receipt.state==="delivered"?"acknowledged":"unknown")
+      void refresh()
+    }catch(error){
+      if(valid()&&!control.signal.aborted){
+        if(attempted&&memoryOutcomeUnknown(error))settle("unknown")
+        else setError(errorCode(error))
+        void refresh()
+      }
+    }finally{stopControl.current=null;if(valid())setStopping("")}
+  }
+  return {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping,outcomes,error}
+}

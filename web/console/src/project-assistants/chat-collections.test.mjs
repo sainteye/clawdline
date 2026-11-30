@@ -1,0 +1,133 @@
+// The Bot chat's collection and detail readers and its permission answer,
+// driven with a stand-in read engine: no React, no browser.
+import assert from "node:assert/strict"
+import { createRequire } from "node:module"
+import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+import { build } from "esbuild"
+
+const {outputFiles}=await build({
+  stdin:{contents:'export {readCollection,readDetail} from "./chat-collections";export {answerPermission} from "./chat-permission-answer"',
+    resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},
+  bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"},
+})
+const compiled={exports:{}}
+new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
+const {readCollection,readDetail,answerPermission}=compiled.exports
+
+const key={machine_id:"m",bot_id:"b"},project={kind:"personal"}
+const fence=(generation=1)=>({key,project,conversation_id:"c",binding_id:"x",generation})
+const head=(generation=1,extra={})=>({current_fence:fence(generation),event_frontier:5,bot_version:1,pending_permission_count:1,conversation:{active_turn_id:"t"},...extra})
+const summary=(id,extra={})=>({id,fence:fence(),turn_id:"t",state:"pending",expires_at:"0001-01-01T00:00:00Z",tool_kind:"bash",title:id,detail_cursor:"d-"+id,...extra})
+const page=(items,extra={})=>({head:head(),items,has_more:false,next_cursor:"",source:{readable:true,access:"interactive",writable:true,state:"online",fresh:true},...extra})
+
+function engine(answers) {
+  const asked=[]
+  const reader={
+    headRef:{current:head()},epoch:{current:"e1"},lastSeq:{current:5},recovery:{current:false},
+    reads:{current:new Set()},collectionBusy:{current:new Map()},
+    valid:()=>true,
+    request:(mode,cursor="",size=100)=>({mode,cursor,page_size:size}),
+    read:async q=>{asked.push(q);const next=answers.shift();if(next instanceof Error)throw next;return typeof next==="function"?next(q,reader):next},
+    adoptHead:()=>{},readFailed:error=>{reader.failed=error},
+  }
+  return {reader,asked}
+}
+function rows() {
+  const held={
+    permissionRows:{current:[]},traceRows:{current:[]},detailRows:{current:{}},
+    collectionCursors:{current:{permissions:new Set(),traces:new Set()}},pendingCollections:{current:new Set()},
+    requestedTraceReferences:{current:new Map()},observed:{},
+  }
+  Object.assign(held,{
+    setPermissions:v=>{held.permissions=v},setPermissionMore:v=>{held.permissionMore=v},setPermissionsRead:v=>{held.permissionsRead=v},
+    setTraceSummaries:v=>{held.traces=v},setTraceMore:v=>{held.traceMore=v},setDetails:v=>{held.details=v},
+    setObservedBrowserTraces:update=>{held.observed=update(held.observed)},
+  })
+  return held
+}
+const item=s=>({permission_summary:s,anchor_message_seq:3})
+
+test("a first permissions page replaces the rows and a later page extends them", async () => {
+  const {reader,asked}=engine([page([item(summary("p1"))],{has_more:true,next_cursor:"k2"}),page([item(summary("p2"))])])
+  const held=rows()
+  assert.equal(await readCollection(reader,held,"permissions",""),true)
+  assert.deepEqual(held.permissions.map(row=>row.id),["p1"])
+  assert.equal(held.permissions[0].anchor_message_seq,3)
+  assert.equal(held.permissionMore,"k2")
+  assert.equal(held.permissionsRead,true)
+  await readCollection(reader,held,"permissions","k2")
+  assert.deepEqual(held.permissions.map(row=>row.id),["p1","p2"])
+  assert.deepEqual(asked.map(q=>q.cursor),["","k2"])
+  assert.equal(reader.collectionBusy.current.size,0,"the single-flight entry is released")
+})
+
+test("a page chain that repeats a cursor, or repeats a row, is refused", async () => {
+  const repeat=engine([page([item(summary("p1"))],{has_more:true,next_cursor:"k2"}),page([item(summary("p2"))],{has_more:true,next_cursor:"k3"}),
+    page([item(summary("p3"))],{has_more:true,next_cursor:"k2"})])
+  const held=rows()
+  await readCollection(repeat.reader,held,"permissions","")
+  await readCollection(repeat.reader,held,"permissions","k2")
+  await assert.rejects(readCollection(repeat.reader,held,"permissions","k3"),error=>error?.error?.code==="pa_invalid")
+  assert.deepEqual(held.permissions.map(row=>row.id),["p1","p2"],"a refused page adds nothing")
+  const twice=engine([page([item(summary("p1"))],{has_more:true,next_cursor:"k2"}),page([item(summary("p1"))])])
+  const other=rows()
+  await readCollection(twice.reader,other,"permissions","")
+  await assert.rejects(readCollection(twice.reader,other,"permissions","k2"),error=>error?.error?.code==="pa_invalid")
+})
+
+test("an answer from another generation is refused, and one that lands after an epoch change is dropped", async () => {
+  const moved=engine([page([item(summary("p1"))],{head:head(2)})])
+  await assert.rejects(readCollection(moved.reader,rows(),"permissions",""),error=>error?.error?.code==="pa_stale_generation")
+  const late=engine([(_,reader)=>{reader.epoch.current="e2";return page([item(summary("p1"))])}])
+  const held=rows()
+  assert.equal(await readCollection(late.reader,held,"permissions",""),undefined)
+  assert.equal(held.permissions,undefined,"nothing from the old epoch is shown")
+})
+
+test("nothing is read while a rebuild is required or the same collection is in flight", async () => {
+  const {reader,asked}=engine([])
+  reader.recovery.current=true
+  assert.equal(await readCollection(reader,rows(),"traces",""),undefined)
+  reader.recovery.current=false
+  reader.collectionBusy.current.set("traces",new AbortController())
+  assert.equal(await readCollection(reader,rows(),"traces",""),undefined)
+  assert.equal(asked.length,0)
+})
+
+test("a trace detail is kept only for the trace row it was asked for", async () => {
+  const trace={id:"r1",turn_id:"t",category:"tool",text:"ran"}
+  const {reader}=engine([page([{kind:"trace",id:"r1",trace}]),page([{kind:"trace",id:"r1",trace}])])
+  const held=rows()
+  held.traceRows.current=[{id:"r1",turn_id:"t",category:"tool",detail_cursor:"c1"}]
+  assert.equal(await readDetail(reader,held,"trace","r1","c1",true),true)
+  assert.deepEqual(held.details,{r1:trace})
+  assert.equal(held.requestedTraceReferences.current.get("r1"),"c1")
+  held.traceRows.current=[{id:"r1",turn_id:"t",category:"tool",detail_cursor:"c2"}]
+  held.details=undefined
+  assert.equal(await readDetail(reader,held,"trace","r1","c1",true),undefined,"a superseded reference is not shown")
+  assert.equal(held.details,undefined)
+})
+
+test("an answer is sent only for the card still shown, still pending, with an option it offered", async () => {
+  const option={id:"allow",kind:"allow_once",label:"Allow"}
+  const offer={...summary("p1"),options:[option],kind:"permission"}
+  const sent=[]
+  const context=(live)=>{
+    const {reader}=engine([page([{kind:"permission",permission:live}])])
+    const collections={detailRows:{current:{p1:offer}},permissionRows:{current:[summary("p1")]},setDetail:(id,value)=>{collections.detailRows.current[id]=value}}
+    return {source:{answer:async(intent)=>{sent.push(intent);return {contract_version:"project-assistants.v1",receipt:{state:"accepted",resource_id:"t2",command:{key,operation:"answer",idempotency_key:intent.command.idempotency_key}}}}},
+      botKey:key,reader,collections,teamCards:false,timelineRef:{current:[]},refresh:async()=>{},decided:()=>{},fence:()=>fence(),
+      mutate:async run=>run({bot:{key},conversation:{id:"c"},source:{readable:true,access:"interactive",writable:true,state:"online",fresh:true}},new AbortController().signal,page([]))}
+  }
+  await answerPermission(context(offer),offer,option)
+  assert.equal(sent.length,1)
+  assert.equal(sent[0].option_id,"allow")
+  assert.equal(sent[0].offer_id,"p1")
+
+  await assert.rejects(answerPermission(context({...offer,state:"answered"}),offer,option),error=>error?.error?.code==="pa_stale_generation")
+  await assert.rejects(answerPermission(context(offer),offer,{id:"never",kind:"reject_always",label:"Never"}),error=>error?.error?.code==="pa_scope_denied")
+  const hidden=context(offer);hidden.collections.detailRows.current={}
+  await assert.rejects(answerPermission(hidden,offer,option),error=>error?.error?.code==="pa_read_only")
+  assert.equal(sent.length,1,"no refused answer reached the source")
+})

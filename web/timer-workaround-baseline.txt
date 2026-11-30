@@ -10,10 +10,10 @@ web/console/src/cloud/relay-reader.ts	1
 web/console/src/cloud/status-client.js	1
 web/console/src/doctor/DoctorBlock.tsx	1
 web/console/src/legacy/js/core/env.js	1
-web/console/src/project-assistants/Chat.tsx	1
 web/console/src/project-assistants/ImageViewer.tsx	1
 web/console/src/project-assistants/OutputViewer.tsx	1
 web/console/src/project-assistants/WorkingTransition.tsx	1
+web/console/src/project-assistants/chat-read-paint.ts	1
 web/console/src/session/Start.tsx	1
 web/console/src/session/lightbox-steps.ts	1
 web/console/src/session/skill-feed.ts	1

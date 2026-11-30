@@ -10,6 +10,8 @@ Settings → Sessions and access → Integrations selects one managed main workf
 
 Poteto version 3 also answers `bro`, `/bro`, 「說人話」 or 「講白話」 by restating the previous reply without jargon, adapting pstack's `bro` skill; it starts no new work. Poteto reviews comments changed in the current diff and considers formal verification for high-impact concurrency, retry, recovery, and lifecycle guarantees. The [Bot work completion model](formal-verification/bot-work-completion/README.md) is a project-local example. Its model check complements the real-code regression tests and runs on demand.
 
+Poteto version 4 asks the owner to test the shared assumption when workarounds repeat, a rule spreads across callers, or two fixes fail for the same reason. The owner can reshape the affected code within the authorized scope and replay the original case. Changes to product behavior, permissions, or external contracts still use the existing decision path.
+
 When `workflow_profile` is absent, the old `workflow_skills_enabled=false` maps to `clawdline` and true maps to `superpowers`. Reads do not rewrite settings. Explicit profile selection wins. A legacy client write updates the explicit profile in the same atomic settings change; sending both selectors is refused. CodeGraph and unrelated settings are preserved.
 
 ## Frozen context and evidence

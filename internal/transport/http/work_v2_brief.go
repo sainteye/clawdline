@@ -57,7 +57,7 @@ func workV2CreateRule(id string, kind work.Kind, language ...string) string {
 // workV2RootConstraints is the Constraints of the Root Assignment a new
 // Session is opened with for an item.
 func workV2RootConstraints(id string, kind work.Kind, language ...string) string {
-	return workV2Instruction(language, "own", nil) + workV2CreateRule(id, kind, language...)
+	return workV2Instruction(language, "own", nil) + workV2DesignGuidance(kind, language...) + workV2CreateRule(id, kind, language...)
 }
 
 // workV2ParentNote is what the owner of an Epic's child is told about the
@@ -92,6 +92,13 @@ func workV2KindSteps(item work.ItemV2, language ...string) string {
 	return workV2StepsInstruction(item.ID, language...)
 }
 
+func workV2DesignGuidance(kind work.Kind, language ...string) string {
+	if kind == work.KindFeature || kind == work.KindEpic {
+		return workV2Instruction(language, "design_delivery", nil) + " "
+	}
+	return ""
+}
+
 func workV2GateModeInstruction(item work.ItemV2, language ...string) string {
 	if !item.HasGateSnapshot() {
 		return workV2Instruction(language, "gate_pending", nil)
@@ -119,7 +126,8 @@ func workV2AssignmentBriefForItem(item work.ItemV2, language ...string) string {
 	return workV2LanguageInstruction(language) + workV2AcceptanceBrief(item, language...) +
 		workV2Instruction(language, "assign", map[string]string{"id": item.ID, "title": item.Title}) + " " +
 		workV2CreateRule(item.ID, item.Kind, language...) + " " + workV2GateModeInstruction(item, language...) + " " +
-		workV2AgentAcceptanceInstruction(item, language...) + workV2KindSteps(item, language...) + " " +
+		workV2AgentAcceptanceInstruction(item, language...) + workV2DesignGuidance(item.Kind, language...) +
+		workV2KindSteps(item, language...) + " " +
 		workV2PhaseInstruction(item.ID, language...) + " " + workV2Instruction(language, "completion", nil)
 }
 
@@ -131,7 +139,7 @@ func workV2ReassignmentBriefForItem(item work.ItemV2, language ...string) string
 		workV2Instruction(language, "reassign", map[string]string{"id": item.ID, "title": item.Title}) + " " +
 		workV2TakeoverNote(item.Phase, language...) + " " + workV2CreateRule(item.ID, item.Kind, language...) + " " +
 		workV2GateModeInstruction(item, language...) + " " + workV2AgentAcceptanceInstruction(item, language...) +
-		workV2KindSteps(item, language...) + " " + workV2PhaseInstruction(item.ID, language...) + " " + workV2Instruction(language, "completion", nil)
+		workV2DesignGuidance(item.Kind, language...) + workV2KindSteps(item, language...) + " " + workV2PhaseInstruction(item.ID, language...) + " " + workV2Instruction(language, "completion", nil)
 }
 
 // workV2TakeoverNote says what a Session taking an item over from another one
