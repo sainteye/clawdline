@@ -85,5 +85,12 @@ both stamp-named stylesheets as CSS, and all nine advertised catalogs (English
 and Taiwan Traditional Chinese complete). Chrome loaded the styled console and
 the paired Mac's Session list over Cloud.
 
-The website download links live in the private Cloud service repository and
-were not changed here.
+Website Pages deployment `e5879119` serves Cloud source
+`4252f8d6ff28ca69a3465b7c3082a5f08e67e6b7`, which points `release.json` at the
+v3.3.0 DMG and imports the transparency page from the v3.3.0 release (76
+entries). All 83 post-deploy route checks passed. The English and Taiwan
+Traditional Chinese homepages and installation guides link to the v3.3.0 DMG,
+and GitHub serves it. The official installer still redirects to the reviewed pin
+`773e04fc`, whose public bytes match the repository script (SHA-256 prefix
+`65fd5f2d4aa57e4e`); install.sh and the release keys are unchanged since that
+pin. `cloud-health.py --strict` reported homepage, console, API and relay online.
