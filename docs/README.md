@@ -160,4 +160,4 @@ Start with the [task-based user index](user/README.md). It leads to a first Sess
 - `audits/`, `incidents/`, `experiments/`, `verification/`, `reports/`: dated audits, incident
   write-ups, experiments, verification evidence and HTML reports.
 - `plugins/`: the view-plugin format and source-port notes.
-- `formal-verification/`: a TLA+ model of Bot work completion.
+- `formal-verification/`: TLA+ models of Bot work completion and of a steered follow-up's settlement.
