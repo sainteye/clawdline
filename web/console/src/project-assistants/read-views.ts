@@ -78,6 +78,7 @@ function turn(t:W.ProjectAssistantReadTurnSummary,scope:ReadScope,current?:W.Pro
   if(t.origin!==undefined&&typeof t.origin!=="string"||t.released_restart!==undefined&&typeof t.released_restart!=="boolean")throw failure("pa_invalid")
   if(t.attempts!==undefined)validateAttempts(t.attempts,scope)
   if(t.state==="queued"&&t.steer_fallback!==undefined&&typeof t.steer_fallback!=="string")throw failure("pa_invalid")
+  if(t.steering!==undefined&&(typeof t.steering!=="boolean"||t.steering&&t.state!=="queued"))throw failure("pa_invalid")
 }
 function permissionSummary(p:W.ProjectAssistantReadPermissionSummary,scope:ReadScope,fence:W.ProjectAssistantFence) {
   if(!text(p.id)||!oneOf(p.state,permissionStates)||!date(p.expires_at)||!cursor(p.detail_cursor)||!p.detail_cursor||(p.title!==undefined&&typeof p.title!=="string")||(p.tool_kind!==undefined&&typeof p.tool_kind!=="string"))throw failure("pa_invalid")
@@ -112,6 +113,14 @@ export function readViewRequest(q:W.ProjectAssistantReadViewRequest):W.ProjectAs
   if(q.mode==="snapshot") {if(q.source_epoch||q.cursor||q.after_seq)throw failure("pa_invalid")}
   else if(!q.source_epoch||q.mode!=="events"&&q.after_seq||q.mode==="events"&&q.cursor||(q.mode==="history"||q.mode==="detail")&&!q.cursor||q.mode==="detail"&&q.page_size!==1)throw failure("pa_invalid")
   return q
+}
+
+function eventTurn(t:W.ProjectAssistantTurn,scope:ReadScope) {
+  if(!object(t)||!text(t.id)||!text(t.message_id)||!oneOf(t.state,states))throw failure("pa_invalid")
+  own(t.fence,scope)
+  if(t.failure!==undefined)sourceFailure(t.failure)
+  if(t.attempts!==undefined)validateAttempts(t.attempts,scope)
+  if(t.steering!==undefined&&(typeof t.steering!=="boolean"||t.steering&&t.state!=="queued"))throw failure("pa_invalid")
 }
 
 /** Refuse malformed or foreign successful envelopes before they can release a recovery latch. */
@@ -215,7 +224,7 @@ export function readView(answer:W.ProjectAssistantReadViewResponse,q:W.ProjectAs
       seq=e.seq;own(e.fence,scope)
       if(e.message)message(e.message,scope)
       eventWork(e.work,scope,row.anchor_message_seq,h.conversation.last_message_seq)
-      if(e.turn){const t=e.turn;if(!object(t)||!text(t.id)||!text(t.message_id)||!oneOf(t.state,states))throw failure("pa_invalid");own(t.fence,scope);if(t.failure!==undefined)sourceFailure(t.failure);if(t.attempts!==undefined)validateAttempts(t.attempts,scope)}
+      if(e.turn)eventTurn(e.turn,scope)
       if(e.permission){
         offer(e.permission,scope)
         if(row.anchor_message_seq&&(!q.team_cards||!teamPermission(e.permission)||row.anchor_message_seq>h.conversation.last_message_seq))throw failure("pa_invalid")
@@ -300,7 +309,7 @@ export function validateAttempts(attempts:W.ProjectAssistantAttemptFact[],scope:
   if(f.carry_after_seq!==undefined&&!integer(f.carry_after_seq))throw failure("pa_invalid")
  }
 }
-export function turnSummary(t:W.ProjectAssistantTurn):W.ProjectAssistantReadTurnSummary {return{steer_fallback:steerFallback(t)||undefined,id:t.id,fence:t.fence,message_id:t.message_id,state:t.state,failure_code:t.failure?.code??"",failure_field:t.failure?.field,started_at:t.started_at??"",queue_edit_id:t.queue_edit_id,attempts:t.attempts,...(t.origin?{origin:t.origin}:{}),...(t.released_restart?{released_restart:true}:{})}}
+export function turnSummary(t:W.ProjectAssistantTurn):W.ProjectAssistantReadTurnSummary {return{steer_fallback:steerFallback(t)||undefined,id:t.id,fence:t.fence,message_id:t.message_id,state:t.state,failure_code:t.failure?.code??"",failure_field:t.failure?.field,started_at:t.started_at??"",queue_edit_id:t.queue_edit_id,attempts:t.attempts,...(t.origin?{origin:t.origin}:{}),...(t.released_restart?{released_restart:true}:{}),...(t.steering&&t.state==="queued"?{steering:true}:{})}}
 
 /** A Bot steers unless the person explicitly chose to queue follow-ups. */
 export function replyInputPreference(bot:Pick<W.ProjectAssistantBot,"reply_input">):"queue"|"steer" {

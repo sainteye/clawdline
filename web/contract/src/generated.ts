@@ -8168,6 +8168,12 @@ export interface ProjectAssistantReadTurnSummary {
    * and show unrecognized reasons as queued.
    */
   steer_fallback?: string
+
+  /**
+   * True while this queued message is being sent into the running turn and the
+   * agent has not answered; Send now, edit and remove wait until it settles.
+   */
+  steering?: boolean
 }
 
 /**
@@ -8987,6 +8993,12 @@ export interface ProjectAssistantTurn {
    * and show unrecognized reasons as queued.
    */
   steer_fallback?: string
+
+  /**
+   * True while this queued message is being sent into the running turn and the
+   * agent has not answered; Send now, edit and remove wait until it settles.
+   */
+  steering?: boolean
 }
 
 export type ProjectAssistantTurnState =

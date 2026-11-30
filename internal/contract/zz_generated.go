@@ -7031,6 +7031,10 @@ type ProjectAssistantReadTurnSummary struct {
 	// Optional reason for a queued follow-up. Readers ignore it in all other states
 	// and show unrecognized reasons as queued.
 	SteerFallback string `json:"steer_fallback,omitempty"`
+
+	// True while this queued message is being sent into the running turn and the agent
+	// has not answered; Send now, edit and remove wait until it settles.
+	Steering bool `json:"steering,omitempty"`
 }
 
 // One SQL snapshot. Only a successful snapshot-mode response may replace the
@@ -7737,6 +7741,10 @@ type ProjectAssistantTurn struct {
 	// Optional reason for a queued follow-up. Readers ignore it in all other states
 	// and show unrecognized reasons as queued.
 	SteerFallback string `json:"steer_fallback,omitempty"`
+
+	// True while this queued message is being sent into the running turn and the agent
+	// has not answered; Send now, edit and remove wait until it settles.
+	Steering bool `json:"steering,omitempty"`
 }
 
 type ProjectAssistantTurnState string

@@ -1359,7 +1359,7 @@ ${currentDraft}`:submitted)
           onPreview={readTracePreview} w={w}/>}
       {!!activeTurn&&sendingBubble}
       <ChatQueue queued={parts.queued} turns={turns} queue={queue} actions={queueActions} thread={!!thread} source={source} view={view} steeringScope={steeringScope}
-        enabled={enabled} busy={busy} mentions={mentions} activeTurn={activeTurn} paused={queuePaused} w={w}/>
+        enabled={enabled} busy={busy} mentions={mentions} activeTurn={activeTurn} paused={queuePaused} language={language} w={w}/>
       {handoff.available&&<HandoffCard card={handoff.card} language={language} enabled={enabled&&!busy&&!unknown} busy={handoff.busy} error={handoff.error}
         onEdit={(ref,text)=>handoff.update("edit",ref,text)} onKeep={ref=>void handoff.update("keep",ref)}
         onHistory={viewHandoffHistory} onRefresh={()=>void handoff.refresh()} onEditing={setEditingHandoff}/>}

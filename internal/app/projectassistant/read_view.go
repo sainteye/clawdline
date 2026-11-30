@@ -61,14 +61,16 @@ type ReadTurnSummary struct {
 	Origin          pa.TurnOrigin
 	ReleasedRestart bool
 	SteerFallback   pa.SteerFallback
-	ID              string
-	Fence           pa.Fence
-	MessageID       string
-	State           pa.TurnState
-	FailureCode     pa.ErrorCode
-	FailureField    string
-	StartedAt       string
-	Attempts        []pa.AttemptFact
+	// Steering: a queued message being sent into the running turn.
+	Steering     bool
+	ID           string
+	Fence        pa.Fence
+	MessageID    string
+	State        pa.TurnState
+	FailureCode  pa.ErrorCode
+	FailureField string
+	StartedAt    string
+	Attempts     []pa.AttemptFact
 }
 
 type ReadSnapshot struct {

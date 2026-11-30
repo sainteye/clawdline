@@ -180,6 +180,7 @@ func paWireTurn(value pa.Turn) contract.ProjectAssistantTurn {
 	out.ReleasedRestart = value.ReleasedRestart
 	if value.State == pa.TurnQueued {
 		out.SteerFallback = string(value.SteerFallback)
+		out.Steering = value.Steering
 	}
 	if value.Failure != nil {
 		converted := paWireFailure(*value.Failure)

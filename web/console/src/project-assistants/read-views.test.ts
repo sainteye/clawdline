@@ -286,6 +286,19 @@ test("a queued turn's steer fallback reason survives the snapshot and live-turn 
   assert.equal(steerFallback(turnSummary(live)),"images_unsupported")
   assert.equal(steerFallback(turnSummary({...live,steer_fallback:undefined} as unknown as W.ProjectAssistantTurn)),"")
 })
+test("a queued turn being steered says so in snapshots and live turns; no other turn may",()=>{
+  const a=answer()
+  const queued={id:"queued",message_id:"later",fence,state:"queued" as const,failure_code:"",started_at:"",steering:true}
+  a.snapshot!.pending_turns=[queued as W.ProjectAssistantReadTurnSummary]
+  a.snapshot!.queued_messages=[{...message("later",601),kind:"user",turn_id:"queued"}]
+  a.head.conversation.last_message_seq=601
+  assert.equal(readView(a,request(),fence).snapshot!.pending_turns[0].steering,true)
+  rejects(b=>{b.snapshot!.pending_turns=[{...queued,steering:"yes"} as unknown as W.ProjectAssistantReadTurnSummary];b.snapshot!.queued_messages=[{...message("later",601),kind:"user",turn_id:"queued"}];b.head.conversation.last_message_seq=601})
+  rejects(b=>{b.snapshot!.pending_turns=[{...queued,state:"running",started_at:"2026-11-12T00:00:00Z"} as W.ProjectAssistantReadTurnSummary];b.head.conversation.active_turn_id="queued"})
+  const live={id:"queued",fence,message_id:"later",state:"queued",steering:true} as unknown as W.ProjectAssistantTurn
+  assert.equal(turnSummary(live).steering,true)
+  assert.equal(turnSummary({...live,steering:false}).steering,undefined)
+})
 test("send now appears for a default steering Bot's queued message without a fallback reason",()=>{
   const a=answer(),s=a.snapshot!
   const running:W.ProjectAssistantReadTurnSummary={id:"running",message_id:"input",fence,state:"running",failure_code:"",started_at:"2026-11-12T00:00:00Z"}

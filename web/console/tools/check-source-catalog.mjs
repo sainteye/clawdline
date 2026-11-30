@@ -75,9 +75,11 @@ const pluginTable = words => Object.fromEntries(Object.entries(words).flatMap(([
 const botExchange = table("src/project-assistants/exchange-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const botCall = table("src/project-assistants/bot-call-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const botHandoff = table("src/project-assistants/handoff-card-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
+const botQueue = table("src/project-assistants/queue-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const domains = [
   { name: "botCall", en: botCall.sourceEn, zh: botCall.sourceZh, english: true },
   { name: "botHandoff", en: botHandoff.sourceEn, zh: botHandoff.sourceZh, english: true },
+  { name: "botQueue", en: botQueue.sourceEn, zh: botQueue.sourceZh, english: true },
   { name: "botExchange", en: botExchange.sourceEn, zh: botExchange.sourceZh, english: true },
   { name: "botRoutineControls", en: botRoutineControls.sourceEn, zh: botRoutineControls.sourceZh, english: true },
   { name: "viewPlugins", en: pluginTable(viewPlugins.sourceEn), zh: pluginTable(viewPlugins.sourceZh), english: true },
