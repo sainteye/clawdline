@@ -110,3 +110,22 @@ func modelCatalogAnswer(catalogs []mc.Catalog) contract.ModelCatalogAnswer {
 	}
 	return out
 }
+
+// modelOffered checks a model against the agent's own catalog answer. Only
+// Antigravity is checked: its ACP answer is the list its launch selects from,
+// and a saved value outside it fails as model_not_offered after the child
+// opened. Other agents accept aliases their lists do not show. The read never
+// waits for an agent; without the agent's answer the model is admitted.
+func (s *Server) modelOffered(agent, model string) (bool, []string) {
+	if agent != mc.Antigravity {
+		return true, nil
+	}
+	c, err := s.modelCatalog().Read(agent)
+	if err != nil {
+		return true, nil
+	}
+	if offered, known := mc.Offers(c, model); known && !offered {
+		return false, mc.Values(c)
+	}
+	return true, nil
+}

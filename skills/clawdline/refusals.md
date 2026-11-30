@@ -201,6 +201,7 @@ Generated from typed refusal calls in the current Go source. It lists directly d
 | `mirror_capacity` | `internal/transport/http/project_sync.go` |
 | `mirror_source_mismatch` | `internal/transport/http/project_sync.go` |
 | `mirror_store_unavailable` | `internal/transport/http/project_sync.go` |
+| `model_not_offered` | `internal/transport/http/settings.go` |
 | `namer_out_of_quota` | `internal/transport/http/session_smart_title.go` |
 | `naming_failed` | `internal/transport/http/session_smart_title.go` |
 | `no_document` | `internal/transport/http/page.go` |

@@ -388,3 +388,29 @@ func TestNewConversationUsesModernMaximumOnlyWithAlwaysProceed(t *testing.T) {
 		})
 	}
 }
+
+// AGY lists "<model>-<effort>" composites in session/new's models and the
+// model and thinking level apart in its structured options. A saved default
+// such as "gemini-4-neon-high" is the former; dispatch must select it the way
+// an interactive start does instead of refusing it as not offered.
+func TestConfigureDispatchSplitsCompositeModelChoice(t *testing.T) {
+	t.Setenv("CLW_CONFIG_PEER", "yes")
+	t.Setenv("CLW_MODE_PEER", "yes")
+	h, row, dir := fixture(t)
+	if err := h.ConfigureDispatch(context.Background(), row, "synthetic-pro-high", "", "ask"); err != nil {
+		t.Fatal(err)
+	}
+	assertConfigWrites(t, dir, "mode=default\nmodel=synthetic-pro\nthinking_level=high\n")
+}
+
+func TestConfigureDispatchRefusesUnofferedCompositeBeforeWritingIt(t *testing.T) {
+	t.Setenv("CLW_CONFIG_PEER", "yes")
+	t.Setenv("CLW_MODE_PEER", "yes")
+	h, row, dir := fixture(t)
+	err := h.ConfigureDispatch(context.Background(), row, "synthetic-gone-high", "", "ask")
+	var typed *Error
+	if !errors.As(err, &typed) || typed.Code != "model_not_offered" {
+		t.Fatalf("error=%v", err)
+	}
+	assertConfigWrites(t, dir, "mode=default\n")
+}

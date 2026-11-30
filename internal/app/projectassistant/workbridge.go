@@ -156,6 +156,12 @@ func (b *BrokerWorkBridge) Dispatch(ctx context.Context, q pa.WorkRequest) (pa.W
 	}
 	accepted, err := b.o.Broker.DispatchAssistant(ctx, q)
 	if err != nil {
+		if ctx.Err() != nil {
+			// The caller left while the broker worked: the task may exist and
+			// be opening on its own lifetime. Name it so the Bot follows it
+			// with work_status instead of dispatching the same work again.
+			return pa.WorkLink{}, &pa.Failure{Code: pa.OutcomeUnknown, Field: "work_acceptance", TaskID: id}
+		}
 		return pa.WorkLink{}, bridgeBrokerFailure(err)
 	}
 	if accepted.Record.AssistantOwner == nil || accepted.Record.Worktree == nil || accepted.Record.Worktree.Path == "" {
@@ -163,7 +169,11 @@ func (b *BrokerWorkBridge) Dispatch(ctx context.Context, q pa.WorkRequest) (pa.W
 	}
 	// Status rereads the durable row rather than turning a launch response
 	// into completion evidence. Sync must commit before the link is returned.
-	return b.Status(ctx, q.Actor, id)
+	link, err := b.Status(ctx, q.Actor, id)
+	if err != nil && ctx.Err() != nil {
+		return link, &pa.Failure{Code: pa.OutcomeUnknown, Field: "work_not_persisted", TaskID: id}
+	}
+	return link, err
 }
 
 // SyncRootDelivery marks a Bot-opened Root delivered in the Bot's chat, with

@@ -99,6 +99,11 @@ func (s *Server) projectAssistantMachineSettingsWrite(r *http.Request) (machineS
 	if err != nil {
 		return machineSharedSettingsReply{}, err
 	}
+	if current, err := s.projectAssistantSharedSettings().Load(); err == nil {
+		if err = s.newDispatchModelsOffered(current, body.Settings); err != nil {
+			return machineSharedSettingsReply{}, err
+		}
+	}
 	saved, err := s.projectAssistantSharedSettings().Save(*body.ExpectedVersion, body.Settings)
 	if err != nil {
 		var f *pa.Failure

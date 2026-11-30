@@ -301,7 +301,8 @@ func newBroker(s *Server) *orchestrator.Broker {
 		AutoCompactWindow: func() int64 { return brokerAutoCompactWindow(s) },
 		// The same live-read rule as terminal and compaction: the next launch
 		// sees a saved default without restarting the daemon.
-		DefaultModel: func(assistant string) string { return brokerDefaultModel(s, assistant) },
+		DefaultModel:   func(assistant string) string { return brokerDefaultModel(s, assistant) },
+		ModelAdmission: orchestrator.ModelAdmission{ModelOffered: s.modelOffered},
 		DefaultReasoningEffort: func(assistant string) string {
 			values, err := nextconfig.Open(s.cfg.Dir).Read()
 			if err != nil {
