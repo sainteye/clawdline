@@ -626,6 +626,8 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `console.support_refresh_seconds` | 30 | `seconds` | `expire` | `diagnostics` | — |
 | `console.support_request_seconds` | 15 | `seconds` | `expire` | `diagnostics` | — |
 | `console.support_title_characters` | 160 | `rows` | `refuse` | `diagnostics` | — |
+| `console.thread_progress_recent_steps` | 3 | `rows` | `coalesce` | `diagnostics, sender` | — |
+| `console.thread_progress_stuck_seconds` | 300 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `console.transcript_backoff_seconds` | 30 | `seconds` | `expire` | `diagnostics` | — |
 | `console.transcript_fill_pages` | 32 | `rows` | `refuse` | `sender, diagnostics` | — |
 | `console.transcript_fling_gap_milliseconds` | 120 | `milliseconds` | `refuse` | `diagnostics` | — |

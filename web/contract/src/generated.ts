@@ -8208,7 +8208,17 @@ export interface ProjectAssistantReadTraceSummary {
    * Stable identity of the exact turn/category tuple.
    */
   id: string
+
+  /**
+   * When the step's first event was recorded; absent for undated history.
+   */
+  started_at?: string
   turn_id: string
+
+  /**
+   * When the step's latest event was recorded; absent for undated history.
+   */
+  updated_at?: string
 }
 
 export interface ProjectAssistantReadTurnSummary {

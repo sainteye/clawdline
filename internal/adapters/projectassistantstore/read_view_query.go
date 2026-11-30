@@ -269,7 +269,7 @@ func viewTraceSourceSQL() string {
 
 func viewTraceCTE() string {
 	return strings.TrimSuffix(viewAggregateSQL, " ") + `, traces AS MATERIALIZED (
- SELECT e.seq,json_extract(CAST(e.data AS TEXT),'$.trace') j,
+ SELECT e.seq,json_extract(CAST(e.data AS TEXT),'$.trace') j,json_extract(CAST(e.data AS TEXT),'$.at') at,
  json_extract(CAST(e.data AS TEXT),'$.trace.turn_id') turn_id,` + viewTraceStepSQL + ` step,
  json_extract(CAST(e.data AS TEXT),'$.fence.binding_id') binding_id,json_extract(CAST(e.data AS TEXT),'$.fence.generation') generation,
  json_type(CAST(e.data AS TEXT),'$.trace')='object'
@@ -278,7 +278,8 @@ func viewTraceCTE() string {
  AND json_type(CAST(e.data AS TEXT),'$.trace.text')='text'
  AND json_type(CAST(e.data AS TEXT),'$.trace.complete') IN ('true','false') valid,
  row_number() OVER(PARTITION BY json_extract(CAST(e.data AS TEXT),'$.trace.turn_id'),` + viewTraceStepSQL + ` ORDER BY e.seq DESC) rn,
- min(e.seq) OVER(PARTITION BY json_extract(CAST(e.data AS TEXT),'$.trace.turn_id'),` + viewTraceStepSQL + `) first_seq
+ min(e.seq) OVER(PARTITION BY json_extract(CAST(e.data AS TEXT),'$.trace.turn_id'),` + viewTraceStepSQL + `) first_seq,
+ first_value(json_extract(CAST(e.data AS TEXT),'$.at')) OVER(PARTITION BY json_extract(CAST(e.data AS TEXT),'$.trace.turn_id'),` + viewTraceStepSQL + ` ORDER BY e.seq) first_at
  ` + viewTraceSourceSQL() + `
 ), trace_refs AS MATERIALIZED (
  SELECT DISTINCT turn_id,binding_id,generation FROM traces
@@ -295,7 +296,8 @@ func viewTraceCTE() string {
  AND ` + viewFenceSQL("CAST(t.data AS TEXT)", false) + `
  AND ((r.generation=0 AND r.binding_id='') OR (r.binding_id,r.generation) IN (SELECT id,generation FROM valid_bindings))
 ), latest AS MATERIALIZED (
- SELECT seq,CASE WHEN coalesce(json_extract(j,'$.id'),'')!='' THEN first_seq ELSE seq END anchor,j FROM traces WHERE rn=1
+ SELECT seq,CASE WHEN coalesce(json_extract(j,'$.id'),'')!='' THEN first_seq ELSE seq END anchor,j,
+ CASE WHEN coalesce(json_extract(j,'$.id'),'')!='' THEN first_at ELSE at END started_at,at updated_at FROM traces WHERE rn=1
 ), summary AS MATERIALIZED (
  SELECT (SELECT count(*) FROM latest) total,
  coalesce((SELECT sum(CASE WHEN valid

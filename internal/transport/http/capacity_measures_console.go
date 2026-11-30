@@ -457,6 +457,12 @@ func withLocalConsoleCapacityMeasures(out map[string]func() capacity.Reading) ma
 	out["console.chat_offline_notice_grace_milliseconds"] = func() capacity.Reading {
 		return capacity.Reading{Known: true, Note: "per-Console Bot chat offline notice hold; daemon cannot observe a browser's timers"}
 	}
+	out["console.thread_progress_stuck_seconds"] = func() capacity.Reading {
+		return capacity.Reading{Known: true, Note: "per-browser thread page threshold; the daemon serves step times and does not judge staleness"}
+	}
+	out["console.thread_progress_recent_steps"] = func() capacity.Reading {
+		return capacity.Reading{Known: true, Note: "per-browser thread page list length; every step stays readable behind show all"}
+	}
 	out["console.local_fleet_stream_lease"] = func() capacity.Reading {
 		return capacity.Unmeasured("the browser's Web Locks manager owns the lease per origin; an open daemon event stream does not reveal its lock state")
 	}

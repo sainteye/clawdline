@@ -112,8 +112,15 @@ func paWireReadItem(v app.ReadViewItem) (contract.ProjectAssistantReadViewItem, 
 			DecisionKind: v.DecisionKind, MemoryExchangeID: v.MemoryExchangeID, SelectedOptionID: v.SelectedOptionID}
 	case v.Kind == app.ReadItemTraceSummary && v.TraceSummary != nil:
 		v := v.TraceSummary
-		out.TraceSummary = &contract.ProjectAssistantReadTraceSummary{ID: v.ID, TurnID: v.TurnID,
+		item := contract.ProjectAssistantReadTraceSummary{ID: v.ID, TurnID: v.TurnID,
 			Category: v.Category, Complete: v.Complete, DetailCursor: v.DetailCursor}
+		if !v.StartedAt.IsZero() {
+			item.StartedAt, err = paWireTime(v.StartedAt)
+		}
+		if err == nil && !v.UpdatedAt.IsZero() {
+			item.UpdatedAt, err = paWireTime(v.UpdatedAt)
+		}
+		out.TraceSummary = &item
 	case v.Kind == app.ReadItemPermission && v.Permission != nil:
 		var item contract.ProjectAssistantPermissionOffer
 		item, err = paWirePermissionOffer(*v.Permission)

@@ -6,12 +6,12 @@ import { build } from "esbuild"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-const {outputFiles}=await build({stdin:{contents:'export {ThreadBrief} from "./ThreadBrief";export {ChatJump,followsAfterResize,unseenCount} from "./ChatJump";export {BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel,HeaderThreads,headerThreadsLabel} from "./BackgroundTasks";export {WorkingIndicator} from "./WorkingIndicator";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
+const {outputFiles}=await build({stdin:{contents:'export {ThreadBrief} from "./ThreadBrief";export {ChatJump,followsAfterResize,unseenCount} from "./ChatJump";export {BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel,HeaderThreads,headerThreadsLabel} from "./BackgroundTasks";export {WorkingIndicator} from "./WorkingIndicator";export {words} from "./words";export {ThreadProgress} from "./ThreadProgress";export {plainStep,threadProgressBounds} from "./thread-progress"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
 const compiled={exports:{}}
 // The Markdown renderer's legacy imports look up page elements once at load.
 globalThis.document??={getElementById:()=>null,querySelector:()=>null,addEventListener(){}}
 new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
-const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel,HeaderThreads,headerThreadsLabel,WorkingIndicator,words}=compiled.exports
+const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel,HeaderThreads,headerThreadsLabel,WorkingIndicator,words,ThreadProgress,plainStep,threadProgressBounds}=compiled.exports
 const zh=words("zh-Hant"),en=words("en"),render=(c,p)=>renderToStaticMarkup(React.createElement(c,p))
 const ref=value=>({current:value})
 
@@ -104,4 +104,69 @@ test("the chat header counts the threads holding a slot and is silent without th
   assert.equal(headerThreadsLabel(tasks,en)," · Background threads running: 2")
   assert.equal(render(HeaderThreads,{tasks:[task("c","waiting"),task("d","failed")],openInfo(){}}),"")
   assert.equal(headerThreadsLabel([],en),"")
+})
+
+const progressNow=Date.parse("2026-11-30T10:10:00Z")
+const step=(id,category,complete,started,updated)=>({id,turn_id:"t1",category,complete,detail_cursor:id+"@1",started_at:started,updated_at:updated})
+const trace=(id,category,text,complete)=>({id,turn_id:"t1",category,text,complete})
+const progressSteps=[
+  step("s4","tool_call",false,"2026-11-30T10:08:30Z","2026-11-30T10:09:50Z"),
+  step("s3","tool_call",true,"2026-11-30T10:07:00Z","2026-11-30T10:07:40Z"),
+  step("s2","tool_call",true,"2026-11-30T10:05:00Z","2026-11-30T10:05:02Z"),
+  step("s1","plan",true,"2026-11-30T10:04:00Z","2026-11-30T10:04:00Z"),
+  step("s0","agent_message_chunk",true,"2026-11-30T10:03:00Z","2026-11-30T10:03:00Z"),
+]
+const progressDetails={
+  s4:trace("s4","tool_call","`go test ./internal/app/...`\nin_progress",false),
+  s3:trace("s3","tool_call","Edit `internal/app/run.go`\ncompleted\n+ added line",true),
+  s2:trace("s2","tool_call","Read /repo/internal/app/run.go\ncompleted",true),
+  s1:trace("s1","plan",JSON.stringify([{content:"Read the code",status:"completed"},{content:"Fix the stop path",status:"in_progress"}]),true),
+  s0:trace("s0","agent_message_chunk","先說打算怎麼做：先讀程式再修。",true),
+}
+
+test("a running thread's progress card says what it does now in plain words and lists the recent steps", () => {
+  const html=render(ThreadProgress,{steps:progressSteps,details:progressDetails,onDetail:async()=>true,now:progressNow,w:zh})
+  assert.match(html,/正在做/)
+  assert.match(html,/正在跑檢查 go test/)
+  assert.match(html,/計畫 1\/2 · Fix the stop path/)
+  assert.match(html,/已完成 4 步/)
+  assert.match(html,/這一步已 1 分 30 秒/)
+  assert.match(html,/最後動態 10 秒前/)
+  assert.match(html,/改了 run\.go/)
+  assert.match(html,/讀了 run\.go/)
+  assert.match(html,/看全部（5）/)
+  assert.doesNotMatch(html,/可能卡住/)
+  assert.doesNotMatch(html,/\.\/internal\/app\/\.\.\./,"the raw command stays out of the card")
+  assert.equal((html.match(/pa-thread-progress-step"/g)??[]).length,threadProgressBounds.recentSteps)
+})
+
+test("a thread quiet for more than five minutes is marked possibly stuck with a message and a stop", () => {
+  const quiet=progressNow+threadProgressBounds.stuckSeconds*1000+1000
+  const html=render(ThreadProgress,{steps:progressSteps,details:progressDetails,onDetail:async()=>true,now:quiet,onAddMessage(){},
+    stop:React.createElement(BackgroundStop,{labeled:true,action(){},w:zh}),w:zh})
+  assert.match(html,/data-stuck="true"/)
+  assert.match(html,/可能卡住/)
+  assert.match(html,/超過 5 分鐘沒有新動態/)
+  assert.match(html,/補充訊息/)
+  assert.match(html,/停止/)
+  const enHtml=render(ThreadProgress,{steps:progressSteps,details:progressDetails,onDetail:async()=>true,now:quiet,onAddMessage(){},w:en})
+  assert.match(enHtml,/May be stuck/)
+  assert.match(enHtml,/Add a message/)
+})
+
+test("undated steps never claim a time or call a thread stuck", () => {
+  const undated=progressSteps.map(({started_at,updated_at,...row})=>row)
+  const html=render(ThreadProgress,{steps:undated,details:progressDetails,onDetail:async()=>true,now:progressNow+3_600_000,w:en})
+  assert.match(html,/No step times recorded/)
+  assert.doesNotMatch(html,/May be stuck/)
+})
+
+test("each tool step is named by what it did, not by the command it ran", () => {
+  const say=(text,complete=true)=>plainStep(trace("x","tool_call",text,complete),en).text
+  assert.equal(say("Read /a/b/c.ts\ncompleted"),"Read c.ts")
+  assert.equal(say("Write `web/x.css`\ncompleted"),"Changed x.css")
+  assert.equal(say("`tools/check.sh --quick ./internal/x`\ncompleted\nok"),"Check check.sh passed")
+  assert.equal(say("`npm run check -- --x`\nfailed\nFAIL"),"Check npm run check failed")
+  assert.equal(say("`git status --short`\ncompleted"),"Ran git")
+  assert.equal(say("grep -rn foo\ncompleted"),"Searched the files")
 })

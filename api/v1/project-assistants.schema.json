@@ -3163,6 +3163,16 @@
         "detail_cursor": {
           "type": "string",
           "description": "Read reference for the complete current-fence trace."
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the step's first event was recorded; absent for undated history."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the step's latest event was recorded; absent for undated history."
         }
       },
       "required": [

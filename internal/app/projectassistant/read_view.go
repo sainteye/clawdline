@@ -105,6 +105,10 @@ type ReadTraceSummary struct {
 	Category     string
 	Complete     bool
 	DetailCursor string
+	// StartedAt is the step's first event; UpdatedAt its latest. Zero when the
+	// events carried no readable time.
+	StartedAt time.Time
+	UpdatedAt time.Time
 }
 
 type ReadItemKind string

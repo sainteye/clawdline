@@ -718,6 +718,17 @@ func viewPermissionFence(offer *pa.PermissionOffer, head app.ReadViewHead) error
 	return nil
 }
 
+// viewTraceTime reads an event's own timestamp. Events written before
+// timestamps existed, or with an unreadable one, leave the step undated so a
+// reader shows no time instead of a wrong one.
+func viewTraceTime(raw string) time.Time {
+	when, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return time.Time{}
+	}
+	return when
+}
+
 func traceStepID(t pa.Trace) string {
 	if t.ID != "" {
 		return t.ID
@@ -736,7 +747,8 @@ func (s *ViewStore) traces(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery,
 	// A step stays at its first event while its detail cursor follows the latest snapshot.
 	statement := viewTraceCTE() + `, candidates AS MATERIALIZED (
  SELECT anchor,seq,json_object('turn_id',json_extract(j,'$.turn_id'),'category',json_extract(j,'$.category'),
- 'complete',json_extract(j,'$.complete'),'id',coalesce(json_extract(j,'$.id'),'')) j
+ 'complete',json_extract(j,'$.complete'),'id',coalesce(json_extract(j,'$.id'),''),
+ 'started_at',coalesce(started_at,''),'updated_at',coalesce(updated_at,'')) j
  FROM latest WHERE (SELECT bad FROM summary)=0 AND (?=0 OR anchor<?) ORDER BY anchor DESC LIMIT ?
 ), budget AS (SELECT *,sum(length(CAST(j AS BLOB))) OVER(ORDER BY anchor DESC) spent FROM candidates)
 SELECT s.total,s.bad,CASE WHEN b.seq IS NOT NULL THEN 1 ELSE 0 END,
@@ -776,6 +788,8 @@ SELECT s.total,s.bad,CASE WHEN b.seq IS NOT NULL THEN 1 ELSE 0 END,
 			TurnID   string `json:"turn_id"`
 			Category string `json:"category"`
 			Complete int    `json:"complete"`
+			Started  string `json:"started_at"`
+			Updated  string `json:"updated_at"`
 		}
 		if json.Unmarshal([]byte(raw.String), &trace) != nil || trace.TurnID == "" || trace.Category == "" {
 			return failure(pa.Invalid, "read_view_trace")
@@ -787,7 +801,8 @@ SELECT s.total,s.bad,CASE WHEN b.seq IS NOT NULL THEN 1 ELSE 0 END,
 		id := viewTraceID(trace.TurnID, step)
 		detail, f := s.cursor(q, out.Head, viewPosition{Collection: "trace", Anchor: seq, ID: id})
 		item := app.ReadViewItem{ID: id, Kind: app.ReadItemTraceSummary, ObservedEventSeq: out.Head.EventFrontier, Failure: f}
-		item.TraceSummary = &app.ReadTraceSummary{ID: id, TurnID: trace.TurnID, Category: trace.Category, Complete: trace.Complete != 0, DetailCursor: detail}
+		item.TraceSummary = &app.ReadTraceSummary{ID: id, TurnID: trace.TurnID, Category: trace.Category, Complete: trace.Complete != 0, DetailCursor: detail,
+			StartedAt: viewTraceTime(trace.Started), UpdatedAt: viewTraceTime(trace.Updated)}
 		item.AfterCursor, item.CursorFailure = s.cursor(q, out.Head, viewPosition{Collection: "traces", Anchor: anchor, ID: id})
 		out.Items = append(out.Items, item)
 	}
