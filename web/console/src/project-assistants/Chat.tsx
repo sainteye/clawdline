@@ -15,6 +15,8 @@ import { memoryOutcomeUnknown } from "./chat-outcome"
 import { ChatQueue, useQueueActions, useQueueState } from "./chat-queue"
 import { useBotEdits, useBotExport } from "./chat-bot-edits"
 import { useChatMemory, type ChatLineFailure } from "./chat-memory"
+import { useChatCollections } from "./chat-collections"
+import type { ChatReader } from "./chat-reader"
 import { authorized, command, errorCode, errorField as refusalField, failure, pictureDataURL, provablyNotSent, sendBlockedByInterruptedTurn, steeringRefused, uncertainAfterSend } from "./client"
 import { botIdentity, canRead, canWrite, currentPermission, draftIdentity, permissionDeadline, sameBot, sameConversation, sameFence, type HeldOutcome, type ViewState } from "./view-state"
 import { decisionReplyOf } from "./decision-reply"
@@ -108,18 +110,6 @@ function backgroundWorkPlacement(tasks: BackgroundTask[], timeline: readonly W.P
   return {backgroundRunning,capsuleTasks:tasks.filter(task=>!inlineIDs.has(task.id)),exchangeRunning:inlineIDs.size>0}
 }
 
-type ChatCollection = "permissions" | "traces"
-
-function refreshChatCollections(modes: ChatCollection[], pending: Set<ChatCollection>,
-  busy: ReadonlyMap<string,AbortController>, collection: (mode:ChatCollection)=>Promise<unknown>, valid: ()=>boolean) {
-  // Keep timeline reads moving even when an auxiliary projection is slow.
-  for(const mode of modes)pending.add(mode)
-  for(const mode of pending){
-    if(busy.has(mode))continue
-    pending.delete(mode)
-    void collection(mode).catch(()=>{if(valid())pending.add(mode)})
-  }
-}
 
 function transientChatRead(error:unknown) {
   const code=errorCode(error)
@@ -235,9 +225,6 @@ function permissionSections(cards:ChatPermissionCard[],visible:ChatPermissionCar
   return {pendingMemory,memoryHistory,approvals,pendingApprovals:Math.max(0,pending-pendingMemory.length)}
 }
 
-function chatPermissionSummary(row:W.ProjectAssistantReadViewItem):ChatPermissionSummary {
-  return {...row.permission_summary!,anchor_message_seq:row.anchor_message_seq}
-}
 
 function chatMemoryTimeline(history:readonly W.ProjectAssistantReadViewItem[],timeline:readonly W.ProjectAssistantReadViewItem[],memory:ReadonlyMap<string,ChatPermissionCard>,hasEarlier:boolean,briefID?:string) {
   return [...(briefID?timeline.filter(row=>row.message?.id!==briefID):timeline),...answeredMemoryRows([...memory.values()],history,hasEarlier)]
@@ -327,27 +314,18 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const [snapshotActiveWork,setSnapshotActiveWork]=useState<W.ProjectAssistantWorkLink[]>([])
   const opening = useRef<{ at: number; trace?: string }>({at:openedAt ?? performance.now()})
   const prepareReadDisplay=useCommittedReadPaint(data,timeline)
-  const [permissionsRead,setPermissionsRead]=useState(false)
   // Each decision answered from this page and the turn its reply started.
   const [decisionTurns,setDecisionTurns]=useState<Record<string,string>>({}),decisionProgress=useRef<Record<string,DecisionFollowUp|undefined>>({})
   // A question this chat already shows is not also pushed while it is on
   // screen. Only the console served by this machine reports it.
   useEffect(()=>hostedConsole()?undefined:watchBotViewing(key.bot_id,scope.conversation_id,browserViewingPage(),localViewingReport),[key.bot_id,scope.conversation_id])
-  const [permissions,setPermissions]=useState<ChatPermissionSummary[]>([]),[turns,setTurns]=useState<W.ProjectAssistantReadTurnSummary[]>([]),[activity,setActivity]=useState<Record<string,string>>({})
+  const lent=useRef<ChatReader|null>(null)
+  const collections=useChatCollections(lent,source,recoveryRequired)
+  const {permissionsRead,permissions,permissionRows,observedBrowserTraces,traceSummaries,traceRows,details,detailRows,permissionMore,traceMore,
+    collection,readTraceDetail,readTracePreview,readPermissionDetails}=collections
+  const [turns,setTurns]=useState<W.ProjectAssistantReadTurnSummary[]>([]),[activity,setActivity]=useState<Record<string,string>>({})
   const [permissionTick,setPermissionTick]=useState(0)
-  const permissionRows=useRef(permissions)
   const collapsedPermissions=useRef(new Set<string>())
-  const [observedBrowserTraces,setObservedBrowserTraces]=useState<Record<string,W.ProjectAssistantTrace>>({})
-  const [traceSummaries,setTraceSummaries]=useState<W.ProjectAssistantReadTraceSummary[]>([])
-  const traceRows=useRef(traceSummaries)
-  const [details,setDetails]=useState<Record<string,W.ProjectAssistantPermissionOffer|W.ProjectAssistantTrace>>({})
-  const detailRows=useRef(details)
-  const requestedTraceReferences=useRef(new Map<string,string>())
-  const backgroundTraceReferences=useRef(new Map<string,string>())
-  const traceDetailTail=useRef(Promise.resolve())
-  const traceDetailReads=useRef(new Map<string,Promise<boolean|undefined>>())
-  const permissionDetailTail=useRef(Promise.resolve())
-  const [permissionMore,setPermissionMore]=useState(""),[traceMore,setTraceMore]=useState("")
   const [head,setHead]=useState<W.ProjectAssistantReadViewHead|null>(null),headRef=useRef(head)
   // The journal identifies the previous send independently of the entry draft.
   const heldAtMount=useRef(view.heldOutcomes.get(draftKey)).current,heldSendAtMount=heldAtMount?.intent.command.operation==="send"?heldAtMount.intent as W.ProjectAssistantSendRequest:null
@@ -401,11 +379,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   }
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null),eventControl=useRef<AbortController|null>(null),activeMutations=useRef(new Set<AbortController>())
   const reads=useRef(new Set<AbortController>()),collectionBusy=useRef(new Map<string,AbortController>()),historyCursors=useRef(new Set<string>())
-  const collectionCursors=useRef({permissions:new Set<string>(),traces:new Set<string>()})
-  const pendingCollections=useRef(new Set<"permissions"|"traces">())
   const lastRead=useRef(0),reading=useRef(false),restored=useRef(false),followingRef=useRef(true),sendBaselineSeq=useRef(0)
   const messages=timeline.flatMap(row=>row.message?[row.message]:[])
-  currentData.current=data;timelineRef.current=timeline;headRef.current=head;permissionRows.current=permissions;traceRows.current=traceSummaries;detailRows.current=details
+  currentData.current=data;timelineRef.current=timeline;headRef.current=head
   const fence=useCallback((d:W.ProjectAssistantGetResponse):W.ProjectAssistantFence=>({key:d.bot.key,project:d.bot.project,conversation_id:d.conversation.id,binding_id:d.conversation.binding_id,generation:d.conversation.generation}),[])
   const valid=useCallback(()=>alive.current&&current().some(s=>s===source&&s.machineID===key.machine_id&&s.authorizationRevision===grant),[source,current,grant,key.machine_id])
   const enabled=!recoveryRequired&&!!data&&canWrite(data.source)
@@ -433,10 +409,10 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   },[view,draftKey,scope])
   const lock=useCallback(()=>{
     view.recoveryRequired.add(draftKey);recovery.current=true;setRecoveryRequired(true)
-    activeMutations.current.forEach(control=>control.abort());setTurns([]);setPermissions([]);permissionRows.current=[];requestedTraceReferences.current.clear();backgroundTraceReferences.current.clear();setObservedBrowserTraces({});setTraceSummaries([]);traceRows.current=[];setDetails({});detailRows.current={};setPermissionMore("");setTraceMore("")
+    activeMutations.current.forEach(control=>control.abort());setTurns([]);collections.clear()
     for(const control of reads.current)control.abort()
     if(timer.current){clearTimeout(timer.current);timer.current=null}
-  },[view,draftKey])
+  },[view,draftKey,collections.clear])
   const scheduleRead=useCallback((delay:number,full=false)=>{
     if(timer.current!==null||!valid()||document.visibilityState==="hidden"&&!observation.active)return
     timer.current=follow.schedule(delay,full,()=>{timer.current=null;void refreshQueue.current(full)})
@@ -497,8 +473,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     activeMutations.current.forEach(control=>control.abort())
     for(const control of reads.current)control.abort()
     reads.current.clear();collectionBusy.current.clear()
-    collectionCursors.current={permissions:new Set(),traces:new Set()};historyCursors.current=new Set()
-    setPermissions([]);permissionRows.current=[];requestedTraceReferences.current.clear();backgroundTraceReferences.current.clear();setObservedBrowserTraces({});setTraceSummaries([]);traceRows.current=[];setDetails({});detailRows.current={};setPermissionMore("");setTraceMore("")
+    collections.restartCursors();historyCursors.current=new Set()
+    collections.clear()
     setTurns([...snapshot.pending_turns,...snapshot.last_turn?[snapshot.last_turn]:[]])
     setSnapshotActiveWork(snapshot.active_work_links??[])
     const queued=snapshot.queued_messages.map(message=>({id:message.id,kind:"message" as const,anchor_message_seq:message.seq,observed_event_seq:page.head.event_frontier,message}))
@@ -511,41 +487,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     view.recoveryRequired.delete(draftKey);recovery.current=false;setRecoveryRequired(false)
     return page
   },[read,request,valid,view,draftKey,scope,entryDraft,heldAtMount,archiveLegacyDraft,source,prepareReadDisplay])
-  const collection=useCallback(async(mode:"permissions"|"traces",cursor="")=>{
-    const before=headRef.current,capturedEpoch=epoch.current
-    if(!before||recovery.current||!valid()||collectionBusy.current.has(mode))return
-    const control=new AbortController();reads.current.add(control);collectionBusy.current.set(mode,control)
-    try{
-      const page=await read(request(mode,cursor),control.signal)
-      if(!valid()||control.signal.aborted||epoch.current!==capturedEpoch||!headRef.current||!sameFence(before.current_fence,headRef.current.current_fence)||recovery.current)return
-      // Let catch propagate this typed boundary before lock aborts the read.
-      // Aborting here would misclassify our own transition as external cancel.
-      if(!sameFence(page.head.current_fence,before.current_fence))throw failure("pa_stale_generation")
-      if(pendingCollections.current.has(mode)&&page.head.event_frontier<lastSeq.current)return
-      if(!cursor)collectionCursors.current[mode]=new Set()
-      const cursors=collectionCursors.current[mode]
-      if(page.has_more&&cursors.has(page.next_cursor))throw failure("pa_invalid")
-      if(cursor)cursors.add(cursor)
-      adoptHead(page)
-      if(mode==="permissions"){
-        const added=page.items.map(chatPermissionSummary)
-        const rows=new Map((cursor?permissionRows.current:[]).map(row=>[row.id,row]))
-        for(const row of added){
-          const prior=rows.get(row.id)
-          // An open suggestion can move into history between pages.
-          if(prior&&!(prior.state==="pending"&&row.state==="answered"&&isMemoryProposal(row)&&samePermission(prior,row)))throw failure("pa_invalid")
-          rows.set(row.id,row)
-        }
-        const merged=[...rows.values()]
-        permissionRows.current=merged;setPermissions(merged);setPermissionMore(page.next_cursor);setPermissionsRead(true)
-      }else{
-        const added=page.items.map(row=>row.trace_summary!)
-        const base=cursor?traceRows.current:[],ids=new Set(base.map(row=>row.id));if(added.some(row=>ids.has(row.id)))throw failure("pa_invalid");const rows=[...base,...added];traceRows.current=rows;setTraceSummaries(rows);setTraceMore(page.next_cursor)
-      }
-      return true
-    }catch(e){if(!control.signal.aborted&&valid())throw e}
-    finally{reads.current.delete(control);if(collectionBusy.current.get(mode)===control)collectionBusy.current.delete(mode)}
-  },[read,request,valid,adoptHead])
+  lent.current={headRef,epoch,lastSeq,recovery,reads,collectionBusy,valid,read,request,adoptHead,readFailed}
   refreshRun.current=async(manual)=>{
     if(!valid())return
     if(source.current?.()===false&&call.active)call.end("disconnected")
@@ -558,7 +500,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     let snapshotValidated=false,nextReadDelay=chatEventDelay(pushedRef.current,observation.active)
     eventControl.current=control
     const waiting=follow.take(control,rebuilding||manual||!!error)
-    const refreshCollections=(modes:ChatCollection[])=>refreshChatCollections(modes,pendingCollections.current,collectionBusy.current,collection,valid)
+    const refreshCollections=collections.refreshCollections
     const readSnapshot=async()=>{
       await recoverSnapshot(control.signal)
       if(!valid()||control.signal.aborted)return
@@ -590,13 +532,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
               setTurns(old=>placeTurn(old,turnSummary(event.turn!)))
             if(!sameFence(event.fence,page.head.current_fence))continue
             if(event.message?.kind==="assistant"&&event.message.turn_id){const id=event.message.turn_id;setActivity(old=>old[id]?{...old,[id]:""}:old)}
-            if(event.trace){if(browserToolTrace(event.trace)){const trace=event.trace;setObservedBrowserTraces(old=>({...old,[trace.turn_id]:trace}))}const now=visibleTrace(event.trace)?activityOf(event.trace):"",id=event.trace.turn_id;if(now)setActivity(old=>({...old,[id]:now}))}
-            if(event.permission&&event.permission.state!=="pending"&&detailRows.current[event.permission.id]){
-              const next={...detailRows.current},prior=next[event.permission.id]
-              if(event.permission.decision?.memory&&"fence" in prior&&samePermission(prior,event.permission))next[event.permission.id]=event.permission
-              else delete next[event.permission.id]
-              detailRows.current=next;setDetails(next)
-            }
+            if(event.trace){if(browserToolTrace(event.trace))collections.observeBrowserTrace(event.trace);const now=visibleTrace(event.trace)?activityOf(event.trace):"",id=event.trace.turn_id;if(now)setActivity(old=>({...old,[id]:now}))}
+            if(event.permission)collections.settlePermission(event.permission)
             if(event.kind==="feature_disabled"||event.source&&!canWrite(event.source))activeMutations.current.forEach(control=>control.abort())
           }
           // Another bounded page is already available. The idle cadence
@@ -1130,85 +1067,6 @@ ${currentDraft}`:submitted)
 
   const loadRules=useCallback((signal:AbortSignal)=>source.rules!(key,signal).then(r=>r.rules),[source,key])
 
-  const detail=async(kind:"permission"|"trace",id:string,reference:string,quiet=false)=>{
-    const captured=headRef.current,capturedEpoch=epoch.current
-    if(!captured||!valid()||recovery.current||collectionBusy.current.has(reference))return
-    const permission=kind==="permission"?permissionRows.current.find(p=>p.id===id&&p.detail_cursor===reference):undefined
-    if(kind==="permission"&&!permission)return
-    const control=new AbortController();reads.current.add(control);collectionBusy.current.set(reference,control)
-    try{
-      const page=await read(request("detail",reference,1),control.signal)
-      if(!valid()||control.signal.aborted||recovery.current||capturedEpoch!==epoch.current||!headRef.current||!sameFence(captured.current_fence,headRef.current.current_fence))return
-      if(!sameFence(page.head.current_fence,captured.current_fence))throw failure("pa_stale_generation")
-      const row=page.items[0]
-      if(!row||row.kind!==kind||kind==="permission"&&row.permission?.id!==id)throw failure("pa_invalid")
-      if(permission){
-        const current=permissionRows.current.find(p=>p.id===id)
-        if(!current||!samePermission(permission,current))return
-        if(!row.permission||!samePermission(current,row.permission))throw failure("pa_stale_generation")
-      }
-      if(kind==="trace"){
-        if(!row.trace)throw failure("pa_invalid")
-        if(row.trace.id&&row.id!==id)throw failure("pa_invalid")
-        if(traceRows.current.find(t=>t.id===id)?.detail_cursor!==reference)return
-        if(!traceRows.current.some(t=>t.id===id&&t.turn_id===row.trace?.turn_id&&t.category===row.trace?.category)){
-          if(quiet)return
-          throw failure("pa_stale_generation")
-        }
-      }
-      const prior=detailRows.current[id]
-      if(row.permission?.state==="pending"&&row.permission.decision?.memory&&prior&&"state" in prior&&prior.state==="answered"&&samePermission(prior,row.permission))return true
-      adoptHead(page);const next={...detailRows.current,[id]:row.permission??row.trace!};detailRows.current=next;setDetails(next)
-      if(row.trace){requestedTraceReferences.current.set(id,reference);if(browserToolTrace(row.trace)){const trace=row.trace;setObservedBrowserTraces(old=>({...old,[trace.turn_id]:trace}))}}
-      return true
-    }catch(e){
-      if(!control.signal.aborted&&valid()){
-        if(quiet&&kind==="permission")throw e
-        if(!quiet)readFailed(e)
-      }
-    }
-    finally{reads.current.delete(control);if(collectionBusy.current.get(reference)===control)collectionBusy.current.delete(reference)}
-    return false
-  }
-  const readTraceDetail=(row:W.ProjectAssistantReadTraceSummary)=>{
-    if(requestedTraceReferences.current.get(row.id)===row.detail_cursor&&detailRows.current[row.id])return Promise.resolve(true)
-    const pending=traceDetailReads.current.get(row.detail_cursor)
-    if(pending)return pending
-    const read=detail("trace",row.id,row.detail_cursor,true).finally(()=>traceDetailReads.current.delete(row.detail_cursor))
-    traceDetailReads.current.set(row.detail_cursor,read)
-    return read
-  }
-  const readTracePreview=(row:W.ProjectAssistantReadTraceSummary,signal:AbortSignal)=>{
-    const read=traceDetailTail.current.then(async()=>{
-      if(!signal.aborted&&traceRows.current.some(candidate=>candidate.detail_cursor===row.detail_cursor))return readTraceDetail(row)
-    })
-    traceDetailTail.current=read.then(()=>{},()=>{})
-    return read
-  }
-  const readPermissionDetails=(id:string,reference:string)=>{
-    const read=permissionDetailTail.current.then(async()=>await detail("permission",id,reference,true)===true)
-    permissionDetailTail.current=read.then(()=>{},()=>{})
-    return read
-  }
-  // Summaries contain no tool name. Read tool details serially within the existing
-  // bounded collection; leave thoughts and reply text behind the explicit Details action.
-  // effect-exception(other): Serial background trace-detail reads into refs, sharing one chain with the explicit Details action.
-  useEffect(()=>{
-    if(recoveryRequired||!botBrowserSupported(source))return
-    let cancelled=false
-    traceDetailTail.current=traceDetailTail.current.then(async()=>{
-      for(const row of traceSummaries){
-        if(cancelled||recovery.current)return
-        const value=detailRows.current[row.id]
-        if(!toolTraceCategory(row.category)||backgroundTraceReferences.current.get(row.id)===row.detail_cursor||requestedTraceReferences.current.get(row.id)===row.detail_cursor||value&&"text" in value&&browserToolTrace(value))continue
-        // A failed background read is retried only when the source supplies a
-        // new reference, or through the person's explicit Details action.
-        backgroundTraceReferences.current.set(row.id,row.detail_cursor)
-        await readTraceDetail(row)
-      }
-    })
-    return()=>{cancelled=true}
-  },[traceSummaries,details,recoveryRequired,source])
   const answer=async(offer:W.ProjectAssistantPermissionOffer,option:W.ProjectAssistantPermissionOption|null,text?:string,attempt?:string)=>{
     let attempted=false,sentAt=0,idempotency=""
     const trace=(phase:"request"|"settled"|"failed",code="")=>{if(attempt)traceDecision({attempt,phase,bot_id:key.bot_id,offer_id:offer.id,option:option?.id,idempotency_key:idempotency,code,ms:sentAt?performance.now()-sentAt:0})}
@@ -1239,8 +1097,7 @@ ${currentDraft}`:submitted)
       trace("settled",`${receipt.state}${valid()&&!recovery.current?"":"-unapplied"}`)
       if(valid()&&!recovery.current){
         if(displayed()){
-          const next={...detailRows.current,[offer.id]:{...offer,state:"answered" as const,selected_option_id:option?.id??"",...(offer.decision?{decision:{...offer.decision,answer_text:option?.label??text??""}}:{})}}
-          detailRows.current=next;setDetails(next)
+          collections.setDetail(offer.id,{...offer,state:"answered" as const,selected_option_id:option?.id??"",...(offer.decision?{decision:{...offer.decision,answer_text:option?.label??text??""}}:{})})
         }
         if(offer.kind==="decision"&&receipt.state!=="unknown")setDecisionTurns(old=>({...old,[offer.id]:receipt.resource_id}))
         void refresh()
