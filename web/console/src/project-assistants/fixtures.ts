@@ -83,6 +83,39 @@ function seedExchangeReview({language,at,bots,messages,backgroundTasks,fence,pus
   push({id:workerTurn.id,seq:0,at,version:contractVersion,kind:"turn_updated",fence:workerTurn.fence,turn:workerTurn})
 }
 
+const stepKey=(t:W.ProjectAssistantTrace)=>JSON.stringify([t.turn_id,t.id||t.category])
+// Like the store, a step with its own id is its own row; others share their category's row.
+const traceRowID=(t:W.ProjectAssistantTrace)=>`trace-${t.turn_id}-${t.id||t.category}`
+// Like the store: a step's first event dates it, its latest event dates its last change.
+function traceTimes(events:readonly W.ProjectAssistantEvent[],trace:W.ProjectAssistantTrace) {
+  const dated=events.filter(e=>e.trace&&stepKey(e.trace)===stepKey(trace)).map(e=>e.at)
+  return {started_at:trace.id?dated[0]:dated.at(-1),updated_at:dated.at(-1)}
+}
+// The store's detail cursor follows the step's latest snapshot, so a changed step is read again.
+const traceSeq=(events:readonly W.ProjectAssistantEvent[],trace:W.ProjectAssistantTrace)=>events.filter(e=>e.trace&&stepKey(e.trace)===stepKey(trace)).at(-1)?.seq??0
+
+/** The review seed's running thread: one recorded step at a time, then its end. */
+function threadControls({machineID,events,messages,backgroundTasks,fence,push,find}:{machineID:string;events:W.ProjectAssistantEvent[];
+  messages:Map<string,W.ProjectAssistantMessage[]>;backgroundTasks:Map<string,W.ProjectAssistantBackgroundTaskSummary[]>;
+  fence:(bot:W.ProjectAssistantBot)=>W.ProjectAssistantFence;push:(event:W.ProjectAssistantEvent)=>void;find:(key:W.ProjectAssistantBotKey)=>W.ProjectAssistantBot}) {
+  const worker=()=>find({machine_id:machineID,bot_id:"thread-exchange-layout-incoming"})
+  return {
+    threadStep(id:string,category:string,text:string,complete:boolean,time:string){
+      push({id:`thread-step-${id}-${events.length}`,seq:0,at:time,version:contractVersion,kind:"trace_updated",fence:fence(worker()),trace:{id,turn_id:"exchange-layout-worker",category,text,complete}})
+    },
+    finishThread(reply:string,time:string){
+      const bot=worker(),f=fence(bot)
+      const turn=[...events].reverse().find(e=>e.turn?.id==="exchange-layout-worker")!.turn!
+      push({id:"thread-finished",seq:0,at:time,version:contractVersion,kind:"turn_updated",fence:f,turn:{...turn,state:"succeeded",completed_at:time} as W.ProjectAssistantTurn})
+      const rows=messages.get(bot.key.bot_id)??[]
+      const message:W.ProjectAssistantMessage={id:"thread-reply",seq:rows.length+1,kind:"assistant",text:reply,at:time,fence:f,turn_id:turn.id,quote_message_id:""}
+      messages.set(bot.key.bot_id,[...rows,message])
+      push({id:"thread-reply-created",seq:0,at:time,version:contractVersion,kind:"message_created",fence:f,message})
+      for(const task of [...backgroundTasks.values()].flat())if(task.id===bot.conversation_id)Object.assign(task,{state:"succeeded",ended_at:time})
+    },
+  }
+}
+
 export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
   const project:W.ProjectAssistantProjectScope={machine_id:machineID,project_id:"project",canonical_id:"canonical",kind:"repository"}
   const at="2026-11-12T06:20:00Z"
@@ -143,7 +176,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
     const bot=find(r.key),f=fence(bot),own=events.filter(e=>sameBot(e.fence.key,r.key)),current=own.filter(e=>sameFence(e.fence,f))
     const offers=latest(current.flatMap(e=>e.permission?[e.permission]:[]),p=>p.id).filter(p=>p.state==="pending")
     const traces=latest(current.flatMap(e=>e.trace?[e.trace]:[]),traceKey)
-    const detailID=(trace:W.ProjectAssistantTrace)=>progressEnabled?traceKey(trace):`trace-${trace.turn_id}-${trace.category}`
+    const detailID=(trace:W.ProjectAssistantTrace)=>progressEnabled?traceKey(trace):traceRowID(trace)
     const turns=latest(own.flatMap(e=>e.turn?[e.turn]:[]),t=>t.id)
     const pending=turns.filter(t=>["accepted","queued","running","waiting_permission"].includes(t.state))
     const head:W.ProjectAssistantReadViewHead={key:bot.key,project:bot.project,conversation:conversation(bot),current_fence:f,bot_version:bot.version,memory_revision:memory.revision,event_frontier:seq,unknown_turn_count:turns.filter(t=>t.state==="unknown").length,queued_turn_count:pending.filter(t=>t.state==="queued"||t.state==="accepted").length,pending_permission_count:offers.length,background_tasks:backgroundTasks.get(bot.key.bot_id),trace_category_count:r.defer_trace_count&&r.mode!=="traces"?0:traces.length}
@@ -174,12 +207,12 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
           occurred_at:chunks[0].at,trace:{...trace,text:chunks.map(e=>e.trace!.text).join("")}}
       }).reverse(),"progress")
     }
-    else if(r.mode==="traces")paginate(traces.map((trace,i)=>({id:detailID(trace),kind:"trace_summary" as const,anchor_message_seq:0,observed_event_seq:seq,trace_summary:{id:detailID(trace),turn_id:trace.turn_id,category:trace.category,complete:trace.complete,detail_cursor:ref("trace",String(i))}})).reverse(),"traces")
+    else if(r.mode==="traces")paginate(traces.map((trace,i)=>({id:detailID(trace),kind:"trace_summary" as const,anchor_message_seq:0,observed_event_seq:seq,trace_summary:{id:detailID(trace),turn_id:trace.turn_id,category:trace.category,complete:trace.complete,detail_cursor:ref("trace",`${i}.${traceSeq(current,trace)}`),...traceTimes(current,trace)}})).reverse(),"traces")
     else{
       const prefix=`${readEpoch}:${generation}:`,parts=r.cursor.slice(prefix.length).split(":")
       if(!r.cursor.startsWith(prefix))throw failure("pa_cursor_expired")
       if(parts[0]==="permission"){const permission=offers.find(p=>p.id===decodeURIComponent(parts[1]));if(!permission)throw failure("pa_not_found");response.items=[{id:permission.id,kind:"permission",anchor_message_seq:0,observed_event_seq:seq,permission}]}
-      else{const trace=traces[Number(parts[1])];if(!trace)throw failure("pa_not_found");response.items=[{id:detailID(trace),kind:"trace",anchor_message_seq:0,observed_event_seq:seq,trace}]}
+      else{const trace=traces[Number.parseInt(parts[1],10)];if(!trace)throw failure("pa_not_found");response.items=[{id:detailID(trace),kind:"trace",anchor_message_seq:0,observed_event_seq:seq,trace}]}
     }
     return structuredClone(response)
   }
@@ -269,6 +302,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
     async export(r,s){if(legacyForbidden)throw new Error("huge legacy Export forbidden");if(exportGate)await exportGate;check("export",r,s);if(exportFailure!=="ok"&&sameBot(r,bots[0].key))throw failure(exportFailure);if(sameBot(r,bots[0].key))expiredCursor=false;const bot=find(r),revision={...memory,key:r},ownEvents=events.filter(e=>sameBot(e.fence.key,r));return{contract_version:contractVersion,schema_version:1,bot,conversation:conversation(bot),messages:messages.get(r.bot_id)??[],memory:revision,memory_entries:[],context:{memory:revision,provenance_complete:true,sources:[],text:""},bindings:[],permissions:ownEvents.flatMap(e=>e.permission?[e.permission]:[]),read_cursors:[],receipts:[...receipts.values()].filter(receipt=>sameBot(receipt.command.key,r)),turns:ownEvents.flatMap(e=>e.turn?[e.turn]:[]),work_links:[...new Map(ownEvents.flatMap(e=>e.work?[[e.work.id,e.work] as const]:[])).values()],events:ownEvents}},
   }
   return Object.assign(api,{configureProjects(options:{count?:number;failure?:W.ProjectAssistantErrorCode|null;invalid?:"duplicate"|"foreign"|"cursor"|"revision"|null}){if(options.count!==undefined){projectCount=options.count;projectRevision++}if("failure" in options)projectFailure=options.failure??null;if("invalid" in options)projectInvalid=options.invalid??null},
+    ...threadControls({machineID,events,messages,backgroundTasks,fence,push,find}),
     exchangeLayoutFixture:(language:string,review:boolean)=>seedExchangeLayout({language,at,bots,messages,backgroundTasks,fence,push},review),
     // A Codex Bot after its first turn: one compaction notice stored with a key,
     // one stored earlier in both languages, and the reading kept from that turn.

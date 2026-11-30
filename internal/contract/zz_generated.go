@@ -7060,8 +7060,14 @@ type ProjectAssistantReadTraceSummary struct {
 	DetailCursor string `json:"detail_cursor"`
 
 	// Stable identity of the exact turn/category tuple.
-	ID     string `json:"id"`
-	TurnID string `json:"turn_id"`
+	ID string `json:"id"`
+
+	// When the step's first event was recorded; absent for undated history.
+	StartedAt string `json:"started_at,omitempty"`
+	TurnID    string `json:"turn_id"`
+
+	// When the step's latest event was recorded; absent for undated history.
+	UpdatedAt string `json:"updated_at,omitempty"`
 }
 
 type ProjectAssistantReadTurnSummary struct {

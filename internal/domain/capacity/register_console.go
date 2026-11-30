@@ -23,7 +23,7 @@ const (
 
 // consoleBounds is every registered row named console.*.
 func baseConsoleBounds() []Entry {
-	return append(append(append(append(append(append(publicAnalyticsUIBounds(), connectionHealthUIBounds()...), servicePerformanceUIBounds()...), supportUIBounds()...), viewerHealthBounds()...), ownerRetentionBounds()...), []Entry{
+	return append(append(append(append(append(append(append(publicAnalyticsUIBounds(), connectionHealthUIBounds()...), servicePerformanceUIBounds()...), supportUIBounds()...), viewerHealthBounds()...), ownerRetentionBounds()...), threadProgressUIBounds()...), []Entry{
 		// The browser's exclusive Web Lock admits one background fleet SSE
 		// per local origin (client.ts). Other tabs use authenticated reads.
 		{Name: "console.local_fleet_stream_lease", Class: Buffer, Unit: Rows, Limit: 1, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
