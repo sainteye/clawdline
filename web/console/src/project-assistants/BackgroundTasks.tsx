@@ -165,9 +165,13 @@ export function BackgroundHandoff({task, sender, senderName, self, open, stop, s
   </button>
 }
 
+/** How many finished items "Recent" shows before the person asks for more. */
+export const RecentBackgroundPage = 5
+
 export function BackgroundList({tasks, workspace, open, section, slots, w}: {
   tasks: readonly BackgroundTask[]; workspace: string; open: OpenTask; section: "live" | "recent"; slots: number; w: Words
 }) {
+  const [recentShown, setRecentShown] = useState(RecentBackgroundPage)
   const active = tasks.filter(task => task.worker && (task.state === "active" || task.state === "waiting_permission"))
   const waiting = tasks.filter(task => task.state==="waiting")
   const recent = tasks.filter(task => task.worker && !liveBackgroundTask(task))
@@ -177,7 +181,9 @@ export function BackgroundList({tasks, workspace, open, section, slots, w}: {
       <span><strong>{task.title}</strong><small>{backgroundTaskLabel(task,w)}</small>{workspace&&task.worker&&<small title={workspace}>{workspace}</small>}</span>
       <BackgroundDuration task={task}/><span aria-hidden="true">›</span>
     </button>)
-  if(section==="recent")return recent.length>0?<section className="pa-background-list"><h3>{w.backgroundRecent}</h3><div>{rows(recent)}</div></section>:null
+  if(section==="recent")return recent.length>0?<section className="pa-background-list"><h3>{w.backgroundRecent}</h3><div>{rows(recent.slice(0,recentShown))}</div>
+    {recent.length>recentShown&&<button type="button" className="pa-background-more" onClick={()=>setRecentShown(recentShown+RecentBackgroundPage)}>{w.backgroundRecentMore}</button>}
+  </section>:null
   return <>
     {active.length>0&&<section className="pa-background-list"><h3>{w.backgroundThreads} <small>{active.length} / {slots}</small></h3>
       <div>{rows(active)}{Array.from({length:Math.max(0,slots-active.length)},(_,index)=><p className="pa-background-empty" key={index}>{w.backgroundFree}</p>)}</div>

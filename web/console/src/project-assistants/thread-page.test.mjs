@@ -6,12 +6,12 @@ import { build } from "esbuild"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-const {outputFiles}=await build({stdin:{contents:'export {ThreadBrief} from "./ThreadBrief";export {ChatJump,followsAfterResize,unseenCount} from "./ChatJump";export {BackgroundStop} from "./BackgroundTasks";export {WorkingIndicator} from "./WorkingIndicator";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
+const {outputFiles}=await build({stdin:{contents:'export {ThreadBrief} from "./ThreadBrief";export {ChatJump,followsAfterResize,unseenCount} from "./ChatJump";export {BackgroundStop,BackgroundList,RecentBackgroundPage} from "./BackgroundTasks";export {WorkingIndicator} from "./WorkingIndicator";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
 const compiled={exports:{}}
 // The Markdown renderer's legacy imports look up page elements once at load.
 globalThis.document??={getElementById:()=>null,querySelector:()=>null,addEventListener(){}}
 new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
-const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,WorkingIndicator,words}=compiled.exports
+const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,BackgroundList,RecentBackgroundPage,WorkingIndicator,words}=compiled.exports
 const zh=words("zh-Hant"),en=words("en"),render=(c,p)=>renderToStaticMarkup(React.createElement(c,p))
 const ref=value=>({current:value})
 
@@ -62,4 +62,18 @@ test("inside a thread the working line leaves the elapsed time to the header", (
   const props={turn,activity:"mcp__clawdline__dispatch_work",w:zh,animated:false}
   assert.match(render(WorkingIndicator,props),/pa-working-time/)
   assert.doesNotMatch(render(WorkingIndicator,{...props,showTime:false}),/pa-working-time/)
+})
+
+test("recent background work shows one page and offers to load more", () => {
+  const finished=count=>Array.from({length:count},(_,index)=>({id:`t${index}`,state:"succeeded",title:`Task ${index}`,worker:{machine_id:"m",bot_id:`w${index}`},started_at:"2026-11-30T00:00:00Z",ended_at:"2026-11-30T00:01:00Z"}))
+  const props=(tasks,w)=>({tasks,workspace:"clawdline",open(){},section:"recent",slots:3,w})
+  const long=render(BackgroundList,props(finished(12),zh))
+  assert.equal(long.match(/class="pa-background-row"/g).length,RecentBackgroundPage)
+  assert.match(long,/>Task 4</)
+  assert.doesNotMatch(long,/>Task 5</)
+  assert.match(long,/class="pa-background-more"[^>]*>載入更多</)
+  assert.match(render(BackgroundList,props(finished(12),en)),/>Load more</)
+  const short=render(BackgroundList,props(finished(RecentBackgroundPage),zh))
+  assert.equal(short.match(/class="pa-background-row"/g).length,RecentBackgroundPage)
+  assert.doesNotMatch(short,/pa-background-more/)
 })
