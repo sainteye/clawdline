@@ -87,6 +87,9 @@ export function ThreadProgress({ steps, details, onDetail, stop, onAddMessage, n
 }
 
 function ProgressStep({ id, step, w }: { id: string; step?: PlainStep; w: Words }) {
+  // Held in state: the card re-renders every second and an uncontrolled
+  // disclosure would not survive it.
+  const [open, setOpen] = useState(false)
   if (!step) return <li className="pa-thread-progress-step" data-trace-id={id}><span className="pa-thread-step-line">{w.threadStepLoading}</span></li>
   const state = step.outcome === "running" ? w.threadStepRunning : step.outcome === "failed" ? w.threadStepFailed : w.threadStepDone
   const line = <span className="pa-thread-step-line">
@@ -98,7 +101,7 @@ function ProgressStep({ id, step, w }: { id: string; step?: PlainStep; w: Words 
   if (!step.detail) return <li className="pa-thread-progress-step" data-trace-id={id} data-kind={step.kind}>{line}</li>
   const prose = step.kind === "thought" || step.kind === "message" || step.kind === "plan"
   return <li className="pa-thread-progress-step" data-trace-id={id} data-kind={step.kind}>
-    <details className="pa-flow-disclosure">
+    <details className="pa-flow-disclosure" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>{line}</summary>
       {prose
         ? <div className="pa-thread-step-detail pa-markdown" dangerouslySetInnerHTML={{ __html: richText(step.detail) }}/>

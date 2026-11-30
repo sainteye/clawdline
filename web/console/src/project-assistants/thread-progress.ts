@@ -65,11 +65,11 @@ export function plainStep(trace: ProjectAssistantTrace, w: Words): PlainStep {
   const done = toolOutcome(status, trace.complete, body)
   const plain = done === "passed" ? "done" : done
   const read = /^(?:read|open file|view|cat)\s+(.+)$/i.exec(title)
-  if (read) return { kind: "read", text: fill(w.threadStepRead, lastSegment(read[1])), outcome: plain }
+  if (read) return { kind: "read", text: fill(w.threadStepRead, lastSegment(read[1])), outcome: plain, detail: body || undefined }
   const change = /^(?:edit|multiedit|write|create|update|apply patch|patch|delete)\s+(.+)$/i.exec(title)
-  if (change) return { kind: "change", text: fill(w.threadStepChanged, lastSegment(change[1])), outcome: plain }
-  if (/^(?:grep|glob|find|search|rg)\b/i.test(title)) return { kind: "search", text: w.threadStepSearch, outcome: plain }
-  if (/^(?:web search|fetch|web fetch|browse|browser)\b/i.test(title)) return { kind: "web", text: w.threadStepWeb, outcome: plain }
+  if (change) return { kind: "change", text: fill(w.threadStepChanged, lastSegment(change[1])), outcome: plain, detail: body || undefined }
+  if (/^(?:grep|glob|find|search|rg)\b/i.test(title)) return { kind: "search", text: w.threadStepSearch, outcome: plain, detail: body || undefined }
+  if (/^(?:web search|fetch|web fetch|browse|browser)\b/i.test(title)) return { kind: "web", text: w.threadStepWeb, outcome: plain, detail: body || undefined }
   const shell = /^(?:`(.+)`|(?:shell|terminal|bash|command|run)[: ]+(.+))$/i.exec(title)
   if (shell) {
     const command = (shell[1] ?? shell[2] ?? "").trim()
