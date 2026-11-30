@@ -16,6 +16,10 @@ Divide substantial work into independently checkable units. Each unit names its 
 
 Delegate only independent, bounded work when the current authorization and repository rules allow it. Give each worker the goal, exact write scope, starting revision, required tools and acceptance criteria. Use the existing Clawdline child/worktree/claims protocol where required; inherit the task's frozen workflow. Review the returned changes yourself. Do not invent Cursor agents, unavailable control skills or different-model calls.
 
+## Reconsider repeated workarounds
+
+When a second workaround repeats the same shape, one rule must change in several places, or two fixes fail on the same assumption, name the assumption and test it before adding another exception. Trace who owns the state or decision and ask what shape would handle both cases if they had been known from the start. Within scope, make the smallest behavior-preserving restructure that removes the duplication or invalid state. Replay the original case and run a focused check on the affected surface. Use the existing approval path for changes to product behavior, permissions, or external contracts.
+
 ## Verify the delivered behavior
 
 For a defect, show that the reproducer fails before the fix and passes afterward. For a feature, make a verification map from each acceptance criterion to a test, real UI observation, artifact inspection or explicitly pending human judgment. Verify the actual surface: UI behavior in a browser, CLI behavior through its entry point, and deployment only at its authorized destination. Compilation alone does not establish behavior.
