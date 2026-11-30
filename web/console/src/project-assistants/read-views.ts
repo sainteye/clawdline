@@ -219,7 +219,7 @@ export function readView(answer:W.ProjectAssistantReadViewResponse,q:W.ProjectAs
       const e=row.event
       if(!text(e.id)||!integer(e.seq,1)||e.seq<=seq||e.seq!==row.observed_event_seq||e.version!=="project-assistants.v1"||!date(e.at)||!oneOf(e.kind,ProjectAssistantEventKindValues))throw failure("pa_invalid")
       const payloads=["bot","message","work","turn","permission","trace","source","memory","read"] as const
-      const expected={bot_created:"bot",bot_updated:"bot",message_created:"message",queued_message_edited:"message",artifact_renamed:"message",reactions_changed:"message",work_updated:"work",turn_updated:"turn",permission_offered:"permission",permission_answered:"permission",trace_updated:"trace",source_updated:"source",memory_changed:"memory",read_advanced:"read",feature_disabled:""}[e.kind]
+      const expected={bot_created:"bot",bot_updated:"bot",message_created:"message",queued_message_edited:"message",artifact_renamed:"message",files_deleted:"message",reactions_changed:"message",work_updated:"work",turn_updated:"turn",permission_offered:"permission",permission_answered:"permission",trace_updated:"trace",source_updated:"source",memory_changed:"memory",read_advanced:"read",feature_disabled:""}[e.kind]
       if(payloads.filter(k=>e[k]!==undefined).length!==(expected?1:0)||expected&&!(e as unknown as Record<string,unknown>)[expected])throw failure("pa_invalid")
       seq=e.seq;own(e.fence,scope)
       if(e.message)message(e.message,scope)
@@ -287,6 +287,12 @@ export function eventTimeline(rows:readonly W.ProjectAssistantReadViewItem[],eve
       next=next.map(r=>r.message?.id===e.message!.id&&e.seq>=r.observed_event_seq?{...r,observed_event_seq:e.seq,message:{...r.message,reactions:e.message!.reactions}}:r)
       continue
     }
+    if(e.kind==="files_deleted"&&e.message){
+      // Only the deleted marks change; the card's text, title and reactions stay.
+      const m=e.message
+      next=next.map(r=>r.message?.id===m.id&&e.seq>=r.observed_event_seq?{...r,observed_event_seq:e.seq,message:deletedFiles(r.message,m)}:r)
+      continue
+    }
     if(e.kind==="artifact_renamed"&&e.message?.output){
       const output=e.message.output
       next=next.map(r=>r.message?.output?.artifact_id===output.artifact_id&&e.seq>=r.observed_event_seq?{...r,observed_event_seq:e.seq,message:{...r.message,output:{...r.message.output,name:output.name,title_version:output.title_version}}}:r)
@@ -297,6 +303,16 @@ export function eventTimeline(rows:readonly W.ProjectAssistantReadViewItem[],eve
     if(e.work){const previous=next.find(r=>r.work?.id===e.work!.id);next=mergeTimeline([next,[{id:previous?.id??e.work.id,kind:"work",anchor_message_seq:row.anchor_message_seq||previous?.anchor_message_seq||0,observed_event_seq:e.seq,work:e.work}]])}
   }
   return next
+}
+
+/** Carry a files_deleted event's marks onto the loaded message without
+ * replacing anything else the reader already holds. */
+function deletedFiles(row:W.ProjectAssistantMessage,from:W.ProjectAssistantMessage):W.ProjectAssistantMessage {
+  const out={...row}
+  if(row.output&&from.output?.deleted)out.output={...row.output,deleted:true}
+  if(row.files&&from.files)out.files=row.files.map(f=>from.files!.some(d=>d.id===f.id&&d.deleted)?{...f,deleted:true}:f)
+  if(row.attachments&&from.attachments)out.attachments=row.attachments.map(a=>from.attachments!.some(d=>d.id===a.id&&d.deleted)?{...a,deleted:true}:a)
+  return out
 }
 
 export function validateAttempts(attempts:W.ProjectAssistantAttemptFact[],scope:ReadScope) {

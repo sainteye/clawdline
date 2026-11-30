@@ -4706,7 +4706,11 @@ type ProjectAssistantArtifactTitle struct {
 
 // A picture sent with a message, named by the SHA-256 of its stored bytes.
 type ProjectAssistantAttachment struct {
-	Bytes     int64  `json:"bytes"`
+	Bytes int64 `json:"bytes"`
+
+	// The person deleted this file from the Library; the message keeps naming it and
+	// the bytes are gone. Absent means false.
+	Deleted   bool   `json:"deleted,omitempty"`
 	ID        string `json:"id"`
 	MediaType string `json:"media_type"`
 }
@@ -5782,10 +5786,11 @@ const (
 	ProjectAssistantEventKindFeatureDisabled     ProjectAssistantEventKind = "feature_disabled"
 	ProjectAssistantEventKindArtifactRenamed     ProjectAssistantEventKind = "artifact_renamed"
 	ProjectAssistantEventKindReactionsChanged    ProjectAssistantEventKind = "reactions_changed"
+	ProjectAssistantEventKindFilesDeleted        ProjectAssistantEventKind = "files_deleted"
 )
 
 // ProjectAssistantEventKindValues is every value the contract allows, in contract order.
-var ProjectAssistantEventKindValues = []ProjectAssistantEventKind{ProjectAssistantEventKindBotCreated, ProjectAssistantEventKindBotUpdated, ProjectAssistantEventKindMessageCreated, ProjectAssistantEventKindQueuedMessageEdited, ProjectAssistantEventKindTurnUpdated, ProjectAssistantEventKindPermissionOffered, ProjectAssistantEventKindPermissionAnswered, ProjectAssistantEventKindWorkUpdated, ProjectAssistantEventKindMemoryChanged, ProjectAssistantEventKindReadAdvanced, ProjectAssistantEventKindTraceUpdated, ProjectAssistantEventKindSourceUpdated, ProjectAssistantEventKindFeatureDisabled, ProjectAssistantEventKindArtifactRenamed, ProjectAssistantEventKindReactionsChanged}
+var ProjectAssistantEventKindValues = []ProjectAssistantEventKind{ProjectAssistantEventKindBotCreated, ProjectAssistantEventKindBotUpdated, ProjectAssistantEventKindMessageCreated, ProjectAssistantEventKindQueuedMessageEdited, ProjectAssistantEventKindTurnUpdated, ProjectAssistantEventKindPermissionOffered, ProjectAssistantEventKindPermissionAnswered, ProjectAssistantEventKindWorkUpdated, ProjectAssistantEventKindMemoryChanged, ProjectAssistantEventKindReadAdvanced, ProjectAssistantEventKindTraceUpdated, ProjectAssistantEventKindSourceUpdated, ProjectAssistantEventKindFeatureDisabled, ProjectAssistantEventKindArtifactRenamed, ProjectAssistantEventKindReactionsChanged, ProjectAssistantEventKindFilesDeleted}
 
 // Durable source-local cursor, page size 1..256; expired cursor is
 // pa_cursor_expired and requires snapshot refresh.
@@ -6298,10 +6303,14 @@ type ProjectAssistantHistoryResponse struct {
 }
 
 type ProjectAssistantInputFile struct {
-	Bytes  int64  `json:"bytes"`
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Sha256 string `json:"sha256"`
+	Bytes int64 `json:"bytes"`
+
+	// The person deleted this file from the Library; the message keeps naming it and
+	// the bytes are gone. Absent means false.
+	Deleted bool   `json:"deleted,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Sha256  string `json:"sha256"`
 }
 
 type ProjectAssistantInputRequest struct {
@@ -6328,6 +6337,39 @@ type ProjectAssistantInstructions struct {
 	Revision        int64  `json:"revision"`
 	RoleSnapshotRef string `json:"role_snapshot_ref"`
 	Text            string `json:"text"`
+}
+
+// The person deletes the Library files of every message sent more than
+// older_than_days days ago, API 135. dry_run counts them and changes nothing.
+// Never automatic.
+type ProjectAssistantLibraryPruneRequest struct {
+	Command ProjectAssistantCommand `json:"command"`
+	DryRun  bool                    `json:"dry_run"`
+
+	// 1 to 3650.
+	OlderThanDays int64 `json:"older_than_days"`
+}
+
+// What a Library deletion marked deleted (files), the bytes it freed or would
+// free, files whose bytes could not be removed (failed; deleting again retries
+// them), and files left for another deletion (remaining).
+type ProjectAssistantLibraryPruneResult struct {
+	Bytes           int64                        `json:"bytes"`
+	ContractVersion string                       `json:"contract_version"`
+	Failed          int64                        `json:"failed"`
+	Files           int64                        `json:"files"`
+	Remaining       int64                        `json:"remaining"`
+	Usage           ProjectAssistantLibraryUsage `json:"usage"`
+}
+
+// What a Bot's stored Library files take on this machine's disk, API 135.
+type ProjectAssistantLibraryUsage struct {
+	// Bytes on disk, including upload records.
+	Bytes           int64  `json:"bytes"`
+	ContractVersion string `json:"contract_version"`
+
+	// Stored files, not counting upload records.
+	Files int64 `json:"files"`
 }
 
 // Captured source-local machine_id is required. The UI obtains one client per
@@ -6683,16 +6725,21 @@ const (
 	ProjectAssistantOperationConnectorCredential ProjectAssistantOperation = "connector-credential"
 	ProjectAssistantOperationNetworkSettings     ProjectAssistantOperation = "network-settings"
 	ProjectAssistantOperationReact               ProjectAssistantOperation = "react"
+	ProjectAssistantOperationLibraryPrune        ProjectAssistantOperation = "library-prune"
 )
 
 // ProjectAssistantOperationValues is every value the contract allows, in contract order.
-var ProjectAssistantOperationValues = []ProjectAssistantOperation{ProjectAssistantOperationCreate, ProjectAssistantOperationEdit, ProjectAssistantOperationSend, ProjectAssistantOperationStop, ProjectAssistantOperationSendNow, ProjectAssistantOperationQueueEdit, ProjectAssistantOperationRuleRemove, ProjectAssistantOperationDelete, ProjectAssistantOperationVisibility, ProjectAssistantOperationAnswer, ProjectAssistantOperationRead, ProjectAssistantOperationObserve, ProjectAssistantOperationForget, ProjectAssistantOperationMemorySave, ProjectAssistantOperationDispatch, ProjectAssistantOperationUpload, ProjectAssistantOperationRenameArtifact, ProjectAssistantOperationLoginProfile, ProjectAssistantOperationConnectorCredential, ProjectAssistantOperationNetworkSettings, ProjectAssistantOperationReact}
+var ProjectAssistantOperationValues = []ProjectAssistantOperation{ProjectAssistantOperationCreate, ProjectAssistantOperationEdit, ProjectAssistantOperationSend, ProjectAssistantOperationStop, ProjectAssistantOperationSendNow, ProjectAssistantOperationQueueEdit, ProjectAssistantOperationRuleRemove, ProjectAssistantOperationDelete, ProjectAssistantOperationVisibility, ProjectAssistantOperationAnswer, ProjectAssistantOperationRead, ProjectAssistantOperationObserve, ProjectAssistantOperationForget, ProjectAssistantOperationMemorySave, ProjectAssistantOperationDispatch, ProjectAssistantOperationUpload, ProjectAssistantOperationRenameArtifact, ProjectAssistantOperationLoginProfile, ProjectAssistantOperationConnectorCredential, ProjectAssistantOperationNetworkSettings, ProjectAssistantOperationReact, ProjectAssistantOperationLibraryPrune}
 
 type ProjectAssistantOutput struct {
 	ArtifactID string `json:"artifact_id"`
 	Bytes      int64  `json:"bytes"`
-	ID         string `json:"id"`
-	Name       string `json:"name"`
+
+	// The person deleted this file from the Library; the message keeps naming it and
+	// the bytes are gone. Absent means false.
+	Deleted bool   `json:"deleted,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
 
 	// An immutable Artifact revision that refreshes the existing chat card.
 	Quiet  bool   `json:"quiet,omitempty"`

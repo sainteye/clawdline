@@ -8,6 +8,7 @@ import * as clientModule from "../project-assistants/client.ts"
 import {validLoginIntent} from "../project-assistants/login-profile-intent.ts"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"
 import { CARRIED } from "./carry-generated.ts"
+import { libraryRelayRequest } from "./library-relay.ts"
 import { RosterStreamFailure } from "../project-assistants/roster-stream.ts"
 import { BotReadObservation } from "../project-assistants/read-observation.ts"
 
@@ -239,6 +240,36 @@ test("captured server relay keeps paired source authority and never repeats an u
   const readCount=calls.length
   await assert.rejects(reader.controlDevServer("stop",request,signal()),e=>errorCode(e)==="pa_read_only")
   assert.equal(calls.length,readCount)
+})
+test("Library space and deleting old files cross Cloud as their own words, behind API 135 and a writable grant", async () => {
+  const key = {machine_id:"one",bot_id:"bot-one"}
+  const names = ["status","library-usage","library-prune"].map(word=>"project-assistants."+word)
+  const calls:{word:string;body:Record<string,unknown>;ref?:string}[]=[]
+  const usage:W.ProjectAssistantLibraryUsage={contract_version:"project-assistants.v1",bytes:2048,files:3}
+  const connection={
+    machineDescriptor:()=>({machine:{commands:names}}),
+    async _machineRequest(_machine:string,word:string,body:Record<string,unknown>){calls.push({word,body});return word.endsWith(".status")?sourceStatus():usage},
+    async _machineRequestAs(ref:string,_machine:string,word:string,body:Record<string,unknown>){calls.push({word,body,ref});return {contract_version:"project-assistants.v1",files:2,bytes:1024,failed:0,remaining:0,usage}},
+  }
+  const transport=capturedAssistantRelayFetch("one",()=>connection,names)
+  const source=make(transport,{...grant(),apiLevel:135}).source
+  await source.status(signal())
+  assert.ok(source.canLibraryUsage()&&source.canLibraryPrune())
+  assert.deepEqual(await source.libraryUsage(key,signal()),usage)
+  const request:W.ProjectAssistantLibraryPruneRequest={command:command(key,"library-prune","stable-prune"),older_than_days:30,dry_run:false}
+  const result=await source.pruneLibrary(request,signal())
+  assert.equal(result.files,2)
+  assert.deepEqual(calls.slice(1).map(call=>call.word),["project-assistants.library-usage","project-assistants.library-prune"])
+  assert.deepEqual(calls[1].body,key)
+  assert.equal(calls[2].ref,"stable-prune")
+  assert.equal(calls[2].body.older_than_days,30)
+  const older=make(transport,{...grant(),apiLevel:134}).source
+  assert.equal(older.canLibraryUsage(),false)
+  assert.equal(make(transport,{...grant(),apiLevel:135,writable:false}).source.canLibraryPrune(),false)
+  assert.throws(()=>libraryRelayRequest("/v1/project-assistants/bot-one/library/usage?machine_id=one&extra=1"),e=>errorCode(e)==="pa_invalid")
+  assert.throws(()=>libraryRelayRequest("/v1/project-assistants/bot-one/library/prune",{method:"POST",body:JSON.stringify(request),headers:{"Idempotency-Key":"other"}}),e=>errorCode(e)==="pa_invalid")
+  assert.equal(libraryRelayRequest("/v1/project-assistants/bot-one/output?machine_id=one"),null)
+  assert.deepEqual(libraryRelayRequest("/v1/project-assistants/bot-one/library/usage?machine_id=one"),{word:"project-assistants.library-usage",kind:"read",fields:key,id:""})
 })
 const sourceStatus = (access: W.ProjectAssistantAccess = "interactive"): W.ProjectAssistantSourcesResponse => ({contract_version:"project-assistants.v1",sources:[{machine_id:"one",access,state:"online",fresh:true,readable:true,writable:access === "interactive",observed_at:"",capabilities:[],dev_servers_supported:true}]})
 const viewWire=():W.ProjectAssistantReadViewResponse=>{
@@ -655,7 +686,7 @@ test("generated PA errors survive the actual copied reply reader into the captur
 
 test("every Bot word is carried and read-only metadata retains action refs",async () => {
   const words=Object.keys(CARRIED).filter(word => word.startsWith("project-assistants."))
-  assert.deepEqual(words.sort(),["dev-servers","dev-server-logs","dev-server-start","dev-server-restart","dev-server-stop","dev-server-remove","handoff-card","handoff-card-write","react","network-settings","network-settings-save","connector-credential","connector-secret","memory-view","configuration","configuration-profile","extensions","login-profiles","login-profile","login-secret","rename-artifact","groups","group-history","group-create","group-edit","group-delete","group-react","group-send","group-stop","team-plans","team-answer","team-settings","tower-floors","tower-floor-save","charters","charter","charter-save","charter-restore","charter-remove","charter-readers","charter-proposals","charter-proposal-apply","charter-proposal-dismiss","charter-change-request","charter-conflicts","charter-conflict-resolve","charter-playbook-save","charter-playbook-remove","charter-workflow-save","shared-settings","shared-settings-save","routines","routine-runs","routine-save","routine-enabled","routine-delete","routine-test","routine-hook","routine-preview","input","upload","send-files","answer","attachment","send-pictures","create","delete","edit","events","export","forget","dream-undo","get","history","list","memory","observed","output","read","rule-remove","rules","send","send-now","send-receipt","status","stop","projects","view","view-follow","visibility","queue-edit"].map(word => "project-assistants."+word).sort())
+  assert.deepEqual(words.sort(),["library-usage","library-prune","dev-servers","dev-server-logs","dev-server-start","dev-server-restart","dev-server-stop","dev-server-remove","handoff-card","handoff-card-write","react","network-settings","network-settings-save","connector-credential","connector-secret","memory-view","configuration","configuration-profile","extensions","login-profiles","login-profile","login-secret","rename-artifact","groups","group-history","group-create","group-edit","group-delete","group-react","group-send","group-stop","team-plans","team-answer","team-settings","tower-floors","tower-floor-save","charters","charter","charter-save","charter-restore","charter-remove","charter-readers","charter-proposals","charter-proposal-apply","charter-proposal-dismiss","charter-change-request","charter-conflicts","charter-conflict-resolve","charter-playbook-save","charter-playbook-remove","charter-workflow-save","shared-settings","shared-settings-save","routines","routine-runs","routine-save","routine-enabled","routine-delete","routine-test","routine-hook","routine-preview","input","upload","send-files","answer","attachment","send-pictures","create","delete","edit","events","export","forget","dream-undo","get","history","list","memory","observed","output","read","rule-remove","rules","send","send-now","send-receipt","status","stop","projects","view","view-follow","visibility","queue-edit"].map(word => "project-assistants."+word).sort())
   const captured: {ref:string;word:string;fields:Record<string,unknown>}[]=[]
   const client={machineDescriptor:()=>({machine:{commands:words}}),async _machineRequestAs(ref:string,_machine:string,word:string,fields:Record<string,unknown>){captured.push({ref,word,fields});return {}}}
   const relay=capturedAssistantRelayFetch("one",() => client,words)

@@ -12,7 +12,7 @@ import (
 )
 
 func paWireInput(f pa.InputFile) contract.ProjectAssistantInputFile {
-	return contract.ProjectAssistantInputFile{ID: f.ID, Name: f.Name, Bytes: f.Bytes, Sha256: f.SHA256}
+	return contract.ProjectAssistantInputFile{ID: f.ID, Name: f.Name, Bytes: f.Bytes, Sha256: f.SHA256, Deleted: f.Deleted}
 }
 
 func (h *projectAssistantHTTP) uploadInput(w http.ResponseWriter, r *http.Request, route paHTTPRoute) (any, error) {

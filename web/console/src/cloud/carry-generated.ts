@@ -264,6 +264,8 @@ export const CARRIED = {
   "project-assistants.handoff-card-write": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/handoff-card",
   "project-assistants.history": "captured Bot source GET /v1/project-assistants/{key.bot_id}/messages",
   "project-assistants.input": "captured Bot source GET /v1/project-assistants/{bot_id}/input",
+  "project-assistants.library-prune": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/library/prune",
+  "project-assistants.library-usage": "captured Bot source GET /v1/project-assistants/{bot_id}/library/usage",
   "project-assistants.list": "captured Bot source GET /v1/project-assistants",
   "project-assistants.login-profile": "captured Bot source POST /v1/project-assistants/{bot_id}/login-profile",
   "project-assistants.login-profiles": "captured Bot source GET /v1/project-assistants/{bot_id}/login-profiles",

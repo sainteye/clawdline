@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { writeRoute } from "./relay-writer.ts"
 import { assistantRelayRequest } from "./project-assistants.ts"
+import { libraryRelayRequest } from "./library-relay.ts"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const tablePath = resolve(here, "../../../../internal/domain/cloudvocab/vocabulary.json")
@@ -79,7 +80,9 @@ test("every carried row's console route is parsed as its word", () => {
         if (query.size) path += "?"+query
         const {session:_session,request:_request,...fields} = example
         const method = row.local!.method
-        const parsed = assistantRelayRequest(path,{method,...(method !== "GET" ? {body:JSON.stringify(fields),...(id ? {headers:{"Idempotency-Key":id as string}} : {})} : {})})
+        // capturedAssistantRelayFetch asks the Library routes' parser first.
+        const parse = (input:string,init:RequestInit) => libraryRelayRequest(input,init) ?? assistantRelayRequest(input,init)
+        const parsed = parse(path,{method,...(method !== "GET" ? {body:JSON.stringify(fields),...(id ? {headers:{"Idempotency-Key":id as string}} : {})} : {})})
         assert.equal(parsed.word,row.op,`${row.op}: captured source parser`)
         assert.deepEqual(parsed.fields,fields,`${row.op}: complete request fields`)
         assert.equal(parsed.id,id ?? "",`${row.op}: stable command ref`)

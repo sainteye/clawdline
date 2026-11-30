@@ -14,6 +14,7 @@ export function OutputCard({message,source,w,artifactComposer}:{message:W.Projec
   const close=useCallback(()=>setOpen(false),[])
   const image=!!inlineImageType(output)
   const enabled=!!source.output&&source.canOutputs?.()!==false
+  if(output.deleted)return <DeletedFileCard name={output.name} w={w}/>
   return <div className={`pa-output-card${output.artifact_id?" pa-artifact-card":""}`}>
     {output.artifact_id?<><ArtifactPreview message={message} source={source} enabled={enabled}/>
       <button type="button" disabled={!enabled} onClick={()=>setOpen(true)}><span className="pa-artifact-card-footer"><ArtifactIcon size={29}/>
@@ -22,6 +23,11 @@ export function OutputCard({message,source,w,artifactComposer}:{message:W.Projec
     {open&&image&&<ImageViewer message={message} source={source} w={w} picture={picture} onClose={close}/>}
     {open&&!image&&<OutputViewer artifactComposer={artifactComposer} item={{kind:"output",key:output.artifact_id||output.id,message}} source={source} w={w} onClose={close}/>}
   </div>
+}
+
+/** A file the person deleted from the Library keeps its place in the chat, named, without its bytes. */
+export function DeletedFileCard({name,w}:{name:string;w:Words}){
+  return <div className="pa-output-card pa-file-deleted"><button type="button" disabled><strong>{name}</strong><small>{w.fileDeleted}</small></button></div>
 }
 
 function ArtifactPreview({message,source,enabled}:{message:W.ProjectAssistantMessage;source:SourceClient;enabled:boolean}){

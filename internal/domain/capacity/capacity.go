@@ -832,6 +832,8 @@ const (
 	BotsInputChunkBytes        = "bots.input_chunk_bytes"
 	BotsOutputBytes            = "bots.output_bytes"
 	BotsArtifactBytes          = "bots.artifact_bytes"
+	BotsLibraryPruneSeconds    = "bots.library_prune_seconds"
+	BotsLibraryPruneMessages   = "bots.library_prune_messages"
 	BotsOutputChunkBytes       = "bots.output_chunk_bytes"
 	BotsInlineImageBytes       = "bots.inline_image_bytes"
 	BotsAttachmentBytes        = "bots.attachment_bytes"

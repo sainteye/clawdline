@@ -919,6 +919,27 @@ finished or unfinished (at most 100 MiB each), are kept and never refuse a new
 upload. Taking back a queued message reclaims its inputs; deleting that
 Bot reclaims the entire private input namespace.
 
+Nothing reclaims a Bot's stored files on a schedule: there is no total, count or
+age limit and no automatic cleanup. The Library shows the space the Bot's
+pictures, inputs and outputs take on this machine
+(`GET /v1/project-assistants/{bot}/library/usage`), and the person can delete
+the files of every message sent more than N days ago, 1 to 3650
+(`POST /v1/project-assistants/{bot}/library/prune`, operation `library-prune`,
+API 135, Cloud words `project-assistants.library-usage` and
+`project-assistants.library-prune`). `dry_run` counts the files and the bytes
+that would be freed without changing anything. A real run first marks every
+file of those messages `deleted` in one commit and announces each changed
+message with a `files_deleted` event, so an open chat shows "File deleted"
+instead of a broken card; it then removes the bytes no shown message still
+names. A picture is stored once by digest, so one a newer message shows stays,
+and one sent again while the deletion runs is kept. A file whose bytes could not
+be removed is counted in `failed`; it stays marked and the next deletion removes
+it. One run rewrites at most 500 messages (`bots.library_prune_messages`);
+`remaining` counts the files left for another run. Messages whose turn is still
+queued or running, and group-room messages, are not touched. Deleted files are
+left out of the native output list and of model prompts, and their reads answer
+`pa_not_found`.
+
 Run the real HTTP/SQLite/owned-ACP input fixture with
 `go test ./internal/transport/http -run '^TestProjectAssistantInputOwnedHTTP$' -count=1`.
 Set the existing `PLAYWRIGHT_MODULE`, `PLAYWRIGHT_BROWSERS_PATH` and a task-owned

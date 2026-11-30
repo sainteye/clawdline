@@ -51,7 +51,7 @@ func validateStoredEvent(a aggregate, e pa.Event) error {
 				match = true
 			}
 		}
-	case pa.ArtifactRenamed:
+	case pa.ArtifactRenamed, pa.FilesDeleted:
 		for _, m := range a.Messages {
 			if m.Fence == f && reflect.DeepEqual(app.DisplayArtifactMessage(m, a.ArtifactTitles), *e.Message) {
 				match = true

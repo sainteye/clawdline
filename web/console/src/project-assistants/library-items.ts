@@ -6,13 +6,14 @@ export type LibraryItem =
   | {kind:"input";key:string;message:W.ProjectAssistantMessage;file:W.ProjectAssistantInputFile}
   | {kind:"picture";key:string;message:W.ProjectAssistantMessage;attachment:W.ProjectAssistantAttachment}
 
-/** One artifact row follows its latest publication; attachments retain their message scope. */
+/** One artifact row follows its latest publication; attachments retain their message scope.
+ * A file the person deleted leaves the Library; its chat card says it was deleted. */
 export function libraryItems(messages:readonly W.ProjectAssistantMessage[]):LibraryItem[] {
   const rows=new Map<string,LibraryItem>()
   for(const message of [...messages].sort((a,b)=>a.seq-b.seq)) {
-    if(message.output){const key="output:"+(message.output.artifact_id||message.output.id);rows.set(key,{key,kind:"output",message})}
-    for(const file of message.files??[]){const key=`input:${message.id}:${file.id}`;rows.set(key,{key,kind:"input",message,file})}
-    for(const attachment of message.attachments??[]){const key=`picture:${message.id}:${attachment.id}`;rows.set(key,{key,kind:"picture",message,attachment})}
+    if(message.output){const key="output:"+(message.output.artifact_id||message.output.id);if(message.output.deleted)rows.delete(key);else rows.set(key,{key,kind:"output",message})}
+    for(const file of message.files??[]){if(file.deleted)continue;const key=`input:${message.id}:${file.id}`;rows.set(key,{key,kind:"input",message,file})}
+    for(const attachment of message.attachments??[]){if(attachment.deleted)continue;const key=`picture:${message.id}:${attachment.id}`;rows.set(key,{key,kind:"picture",message,attachment})}
   }
   return [...rows.values()].sort((a,b)=>Date.parse(b.message.at)-Date.parse(a.message.at)||b.message.seq-a.message.seq||a.key.localeCompare(b.key))
 }
@@ -54,4 +55,14 @@ export function mergeLibraryMessages(previous:W.ProjectAssistantMessage[],incomi
     rows.set(message.id,message)
   }
   return [...rows.values()]
+}
+
+export const PRUNE_DAY_CHOICES=[7,30,90] as const
+export const PRUNE_MAX_DAYS=3650
+
+/** A custom day count the daemon accepts, or 0 for one it would refuse. */
+export function pruneDays(text:string):number {
+  if(!/^\d{1,4}$/.test(text.trim()))return 0
+  const days=Number(text.trim())
+  return days>=1&&days<=PRUNE_MAX_DAYS?days:0
 }

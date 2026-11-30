@@ -78,6 +78,12 @@ export interface SourceClient {
   configuration?(key:W.ProjectAssistantBotKey,conversation:string,agent:W.ProjectAssistantAgent,model:string,signal:AbortSignal,loginProfile?:string):Promise<W.ProjectAssistantConfigurationResponse>
   canRenameArtifact?(): boolean
   renameArtifact?(request:W.ProjectAssistantRenameArtifactRequest,signal:AbortSignal):Promise<W.ProjectAssistantReceiptResponse>
+  /** The Bot's Library space on its machine (API 135). */
+  canLibraryUsage?(): boolean
+  libraryUsage?(key:W.ProjectAssistantBotKey,signal:AbortSignal):Promise<W.ProjectAssistantLibraryUsage>
+  /** Deleting the Library files older than N days needs a writable grant (API 135). */
+  canLibraryPrune?(): boolean
+  pruneLibrary?(request:W.ProjectAssistantLibraryPruneRequest,signal:AbortSignal):Promise<W.ProjectAssistantLibraryPruneResult>
   /** Account-scoped identity for persisting uncertain metadata commands. */
   readonly intentAccount?: string
   canGroups?(): boolean

@@ -151,6 +151,8 @@ var generatedDecoders = map[string]genDecoder{
 	"project-assistants.handoff-card-write":       genDecodeProjectAssistantsHandoffCardWrite,
 	"project-assistants.history":                  genDecodeProjectAssistantsHistory,
 	"project-assistants.input":                    genDecodeProjectAssistantsInput,
+	"project-assistants.library-prune":            genDecodeProjectAssistantsLibraryPrune,
+	"project-assistants.library-usage":            genDecodeProjectAssistantsLibraryUsage,
 	"project-assistants.list":                     genDecodeProjectAssistantsList,
 	"project-assistants.login-profile":            genDecodeProjectAssistantsLoginProfile,
 	"project-assistants.login-profiles":           genDecodeProjectAssistantsLoginProfiles,
@@ -4210,6 +4212,60 @@ func genDecodeProjectAssistantsInput(b body) (plan, LocalRequest, bool) {
 	path := "/v1/project-assistants/" + segment(genText(b["bot_id"])) + "/input"
 	req := LocalRequest{Method: "GET", Path: path}
 	req.Query = b.genQuery(map[string]genValue{"conversation_id": genValue{from: "conversation_id"}, "id": genValue{from: "id"}, "machine_id": genValue{from: "machine_id"}, "message_id": genValue{from: "message_id"}, "offset": genValue{from: "offset"}})
+	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsLibraryPrune is the `project-assistants.library-prune` row's decode.
+func genDecodeProjectAssistantsLibraryPrune(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "command", "dry_run", "older_than_days", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("command", genRule{kind: "object", properties: map[string]genRule{"content_hash": genRule{kind: "string"}, "idempotency_key": genRule{kind: "string", nonEmpty: true, checks: []func(string) bool{genRequestName}, sameAs: "request"}, "key": genRule{kind: "object", properties: map[string]genRule{"bot_id": genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}, "machine_id": genRule{kind: "string", nonEmpty: true}}, required: []string{"bot_id", "machine_id"}, closed: true}, "operation": genRule{kind: "string", enum: []string{"library-prune"}}}, required: []string{"content_hash", "idempotency_key", "key", "operation"}, closed: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("dry_run", genRule{kind: "bool"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("older_than_days", genRule{kind: "integer", min: genInt(1), max: genInt(3650)}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := actionPlan(b, false)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b.genAt("command.key.bot_id"))) + "/library/prune"
+	req := LocalRequest{Method: "POST", Path: path}
+	req.Header = asDevice()
+	if v, sent := b.genSource(genValue{from: "command.idempotency_key"}); sent {
+		req.Header["Idempotency-Key"] = genText(v)
+	}
+	req.Body = b.genFields(map[string]genValue{"command": genValue{from: "command"}, "dry_run": genValue{from: "dry_run"}, "older_than_days": genValue{from: "older_than_days"}})
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsLibraryUsage is the `project-assistants.library-usage` row's decode.
+func genDecodeProjectAssistantsLibraryUsage(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "bot_id", "machine_id", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("bot_id", genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("machine_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b["bot_id"])) + "/library/usage"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"machine_id": genValue{from: "machine_id"}})
 	req.Header = asDevice()
 	return p, req, true
 }

@@ -1017,3 +1017,26 @@
 .project-assistants .pa-decision-handled span { flex:1 1 200px; }
 .project-assistants .pa-decision-handled button { min-height:44px; }
 @media (prefers-reduced-motion: reduce) { .project-assistants .pa-decision-spinner { animation:none;border-right-color:currentColor;opacity:.6; } .project-assistants .pa-decision[data-focused] { animation:none;box-shadow:0 0 0 3px var(--accent,#e39567); } }
+/* Library rows: a picture row leads with a small square thumbnail; the space
+   line and the delete-old-files form sit above the dated groups. */
+.pa-output-card.pa-library-row-thumb>button{flex-direction:row;align-items:center;gap:.75rem;padding:.6rem .75rem}
+.pa-library-thumb{flex:none;width:56px;height:56px;border-radius:8px;overflow:hidden;background:var(--pa-bg,#111)}
+.pa-library-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.pa-library-row-text{display:flex;flex-direction:column;gap:.35rem;min-width:0}
+.project-assistants .pa-library-head{flex-wrap:wrap;align-items:center;gap:4px}
+.pa-library-usage{margin-right:auto;color:var(--pa-dim);font-size:12px}
+.pa-library-prune{flex:1 0 100%;display:flex;flex-direction:column;gap:10px;margin:4px 0 12px;padding:12px;border:1px solid var(--pa-line);border-radius:12px;background:var(--pa-card)}
+.pa-library-prune fieldset{margin:0;padding:0;border:0;min-width:0}
+.pa-library-prune legend{margin-bottom:8px;font-size:13px}
+.pa-library-prune-choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:8px;align-items:center}
+.project-assistants .pa-library-prune-choices label{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;margin:0;box-sizing:border-box;padding:0 12px;border:1px solid var(--pa-line);border-radius:999px;font-size:13px;white-space:nowrap;cursor:pointer}
+.pa-library-prune-choices label:has(input:checked){border-color:#fafafa66;background:#ffffff12;color:#fafafa}
+.project-assistants .pa-library-prune-choices input[type=radio]{max-width:14px;max-height:14px;appearance:auto;flex:none;width:14px;height:14px;min-height:0;margin:0;padding:0;accent-color:#fafafa}
+.project-assistants .pa-library-prune-choices label.pa-library-prune-custom{grid-column:1/-1;justify-content:flex-start;border:0;padding:0;cursor:auto}
+.pa-library-prune-custom input{width:6em;min-height:32px}
+.pa-library-prune p{margin:0;font-size:13px;overflow-wrap:anywhere}
+.pa-library-prune p[role=alert]{color:var(--pa-danger,#f0a7a7)}
+.pa-library-prune-actions{display:flex;flex-wrap:wrap;gap:8px}
+.pa-library-prune-actions button{min-height:36px;padding:0 14px;border-radius:999px}
+.pa-library-prune-delete{border:1px solid #4a2c2c;background:transparent;color:var(--pa-danger,#f0a7a7)}
+.pa-output-card.pa-file-deleted>button{cursor:default;opacity:.7}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -37,7 +38,15 @@ func (s Attachments) Put(key pa.BotKey, mediaType string, data []byte) (pa.Attac
 		return a, failure(pa.Invalid, "attachment_store")
 	}
 	path := filepath.Join(dir, a.ID)
+	// A Library reclaim removes only pictures older than its start; finding
+	// this one already stored refreshes its time under the same lock.
+	pictureGate.Lock()
+	defer pictureGate.Unlock()
 	if info, err := os.Stat(path); err == nil && info.Size() == a.Bytes {
+		now := time.Now()
+		if err = os.Chtimes(path, now, now); err != nil {
+			return a, failure(pa.Invalid, "attachment_store")
+		}
 		return a, nil
 	}
 	f, err := os.CreateTemp(dir, ".attachment-")

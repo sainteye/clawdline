@@ -176,6 +176,8 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `bots.input_bytes` | 104857600 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.input_chunk_bytes` | 393216 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.instruction_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `bots.library_prune_messages` | 500 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `bots.library_prune_seconds` | 315360000 | `seconds` | `refuse` | `diagnostics, sender` | — |
 | `bots.login_probe_attempts` | 3 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.login_probe_backoff_milliseconds` | 400 | `milliseconds` | `refuse` | `diagnostics` | — |
 | `bots.login_profiles` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |

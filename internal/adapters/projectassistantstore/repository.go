@@ -429,6 +429,9 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 	if err = applyArtifactTitle(&a, m); err != nil {
 		return pa.Receipt{}, err
 	}
+	if err = applyLibraryDeletion(&a, m); err != nil {
+		return pa.Receipt{}, err
+	}
 	if err = applyRoutines(ctx, tx, a, m); err != nil {
 		return pa.Receipt{}, err
 	}

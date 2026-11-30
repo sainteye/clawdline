@@ -108,19 +108,22 @@ type Mutation struct {
 	StartFreshSession bool
 	DesignateLead     bool
 	ArtifactTitle     *pa.ArtifactDisplayTitle
-	AgentRest         *pa.AgentRest
-	ClearAgentRest    pa.Agent
-	ClearLoginProfile string
-	Routine           *pa.Routine
-	RotateRoutineHook bool
-	RoutineNotStarted bool
-	RoutineRun        *pa.RoutineRun
-	Command           pa.Command
-	ExpectedVersion   int64
-	Receipt           pa.Receipt
-	Bot               *pa.Bot
-	Conversation      *pa.Conversation
-	Turn              *pa.Turn
+	// DeleteLibraryFiles names messages whose files the person deleted from
+	// the Library; the store marks every file of each one deleted.
+	DeleteLibraryFiles []string
+	AgentRest          *pa.AgentRest
+	ClearAgentRest     pa.Agent
+	ClearLoginProfile  string
+	Routine            *pa.Routine
+	RotateRoutineHook  bool
+	RoutineNotStarted  bool
+	RoutineRun         *pa.RoutineRun
+	Command            pa.Command
+	ExpectedVersion    int64
+	Receipt            pa.Receipt
+	Bot                *pa.Bot
+	Conversation       *pa.Conversation
+	Turn               *pa.Turn
 	// AcknowledgeUnknown releases interrupted turns in the same commit as
 	// the new message. Their original receipts still describe the effects.
 	AcknowledgeUnknown []string

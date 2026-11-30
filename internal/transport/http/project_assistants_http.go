@@ -268,6 +268,9 @@ func paRoute(r *http.Request) (paHTTPRoute, error) {
 					}
 				}
 			}
+			if action := paLibraryAction(r.Method, parts); action != "" {
+				return paHTTPRoute{bot: bot, action: action}, nil
+			}
 			if r.Method == http.MethodGet && len(parts) == 3 && parts[1] == "attachments" && parts[2] != "" {
 				return paHTTPRoute{bot: bot, action: "attachment", offer: parts[2]}, nil
 			}
@@ -427,6 +430,9 @@ func (h *projectAssistantHTTP) handle(w http.ResponseWriter, r *http.Request) (a
 	}
 	if route.action == "connector-credential" || route.action == "connector-secret" {
 		return h.connectorCredential(w, r, route)
+	}
+	if route.action == "library-usage" || route.action == "library-prune" {
+		return h.library(w, r, route)
 	}
 	if r.Method == http.MethodGet {
 		return h.read(r, route)

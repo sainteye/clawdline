@@ -245,7 +245,7 @@ func paWireMessage(value pa.Message) (contract.ProjectAssistantMessage, error) {
 		out.Output = &o
 	}
 	for _, a := range value.Attachments {
-		out.Attachments = append(out.Attachments, contract.ProjectAssistantAttachment{ID: a.ID, MediaType: a.MediaType, Bytes: a.Bytes})
+		out.Attachments = append(out.Attachments, contract.ProjectAssistantAttachment{ID: a.ID, MediaType: a.MediaType, Bytes: a.Bytes, Deleted: a.Deleted})
 	}
 	convertedAt, err := paWireTime(value.At)
 	if err != nil {
@@ -896,7 +896,7 @@ func paWireExchange(x pa.Exchange) contract.ProjectAssistantExchange {
 }
 
 func paWireOutput(o pa.Output) contract.ProjectAssistantOutput {
-	return contract.ProjectAssistantOutput{ID: o.ID, Name: o.Name, Bytes: o.Bytes, Sha256: o.SHA256, ArtifactID: o.ArtifactID, TitleVersion: o.TitleVersion, Quiet: o.Quiet}
+	return contract.ProjectAssistantOutput{ID: o.ID, Name: o.Name, Bytes: o.Bytes, Sha256: o.SHA256, ArtifactID: o.ArtifactID, TitleVersion: o.TitleVersion, Quiet: o.Quiet, Deleted: o.Deleted}
 }
 
 func paDomainAgents(agents []contract.ProjectAssistantAgent) []pa.Agent {

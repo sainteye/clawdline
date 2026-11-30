@@ -95,6 +95,9 @@ func (s *Service) Input(ctx context.Context, key pa.BotKey, conversation, messag
 				}
 			}
 			for _, f := range m.Files {
+				if f.ID == id && f.Deleted {
+					return pa.InputFile{}, pa.Fence{}, serviceFailure(pa.NotFound, "input_deleted")
+				}
 				if f.ID == id {
 					return f, m.Fence, nil
 				}

@@ -490,6 +490,7 @@ type Attachment struct {
 	ID        string `json:"id"`
 	MediaType string `json:"media_type"`
 	Bytes     int64  `json:"bytes"`
+	Deleted   bool   `json:"deleted,omitempty"` // removed from the Library; see library.go
 }
 
 type PermissionOption struct {

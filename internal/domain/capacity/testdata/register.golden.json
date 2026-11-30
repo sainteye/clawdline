@@ -3407,6 +3407,46 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.library_prune_messages",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 500,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxLibraryPruneMessages"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.library_prune_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 315360000,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxLibraryPruneDays"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.login_probe_attempts",
     "Class": "buffer",
     "Unit": "rows",

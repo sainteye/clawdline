@@ -37,6 +37,8 @@ type Output struct {
 	ArtifactID   string `json:"artifact_id"`
 	RequestHash  string `json:"request_hash,omitempty"`
 	SnapshotID   string `json:"snapshot_id,omitempty"`
+	// Deleted marks a publication the person removed from the Library.
+	Deleted bool `json:"deleted,omitempty"`
 }
 
 func ValidateOutput(o Output) error {
