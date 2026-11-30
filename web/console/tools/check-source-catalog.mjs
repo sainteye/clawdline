@@ -65,6 +65,7 @@ const planSimulation = table("src/legacy/js/net/billing.js", "export { planSimul
 const transcript = table("src/session/Transcript.tsx", "export { planWords as sourceWords }", "en", ["planWords"]).sourceWords
 const botRoutineControls = table("src/project-assistants/routine-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const projectAssistants = table("src/project-assistants/words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
+const networkSetupWords = table("src/project-assistants/network-setup-words.ts", "export { networkSetupEn as sourceEn, networkSetupZhHant as sourceZh }", "en", ["networkSetupEn", "networkSetupZhHant"])
 
 // `english: false` where the table's "English" column is already translated
 // copy (settings carries Chinese, the bar one word for both), so only the key
@@ -83,7 +84,7 @@ const domains = [
   { name: "botExchange", en: botExchange.sourceEn, zh: botExchange.sourceZh, english: true },
   { name: "botRoutineControls", en: botRoutineControls.sourceEn, zh: botRoutineControls.sourceZh, english: true },
   { name: "viewPlugins", en: pluginTable(viewPlugins.sourceEn), zh: pluginTable(viewPlugins.sourceZh), english: true },
-  { name: "projectAssistants", en: projectAssistants.sourceEn, zh: projectAssistants.sourceZh, english: true },
+  { name: "projectAssistants", en: { ...projectAssistants.sourceEn, ...networkSetupWords.sourceEn }, zh: { ...projectAssistants.sourceZh, ...networkSetupWords.sourceZh }, english: true },
   { name: "survey", en: survey.en, zh: survey.zh, english: true },
   { name: "promo", en: promo.en, zh: promo["zh-Hant"], english: true },
   { name: "planSimulation", en: planSimulation.en, zh: planSimulation["zh-Hant"], english: true },

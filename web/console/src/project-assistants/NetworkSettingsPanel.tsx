@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react"
+import {useRef,useState} from "react"
 import type * as W from "@clawdline/contract"
 import {RefusalError} from "@clawdline/core"
 import {currentCatalogTag} from "../catalog"
@@ -6,7 +6,8 @@ import {MACHINE_ONLY,readCloudLogin,readCloudStatus,setCloudEnabled,startCloudLo
 import {command,errorCode,type SourceClient} from "./client"
 import {NetworkSettings,networkSetupAction} from "./NetworkSettings"
 import type {Words} from "./words"
-import {identityOf,useRead} from "../reads/hooks.js"
+import {identityOf,useEvery,useRead} from "../reads/hooks.js"
+import {failureSentence} from "../refusals/refusal-text.js"
 
 const networkReadKey=(source:SourceClient,bot:W.ProjectAssistantBot,supported:boolean)=>
  supported&&source.networkSettings?JSON.stringify([identityOf(source),bot.key.machine_id,bot.key.bot_id,bot.conversation_id]):null
@@ -21,19 +22,15 @@ export function NetworkSettingsPanel({source,bot,enabled,w,bare=false}:{bare?:bo
  const error=read.status==="failed"?errorCode(read.error):""
  const [setupBusy,setSetupBusy]=useState(false),[setupNote,setSetupNote]=useState(""),[cloudLogin,setCloudLogin]=useState<CloudLogin|null>(null)
  const setupEpoch=useRef(0),refresh=useRef(read.refresh);refresh.current=read.refresh
- useEffect(()=>{
-  if(cloudLogin?.phase!=="waiting")return
+ useEvery(2000,()=>{
   const epoch=setupEpoch.current
-  const timer=setInterval(()=>{
-   void readCloudLogin().then(async login=>{
-    if(epoch!==setupEpoch.current)return
-    setCloudLogin(login)
-    if(login.phase==="complete"){await setCloudEnabled(true).catch(()=>undefined);if(epoch===setupEpoch.current)void refresh.current()}
-    if(login.phase==="failed")setSetupNote(w.networkCloudFailed)
-   }).catch(()=>undefined)
-  },2000)
-  return ()=>clearInterval(timer)
- },[cloudLogin?.phase,w.networkCloudFailed])
+  void readCloudLogin().then(async login=>{
+   if(epoch!==setupEpoch.current)return
+   setCloudLogin(login)
+   if(login.phase==="complete"){await setCloudEnabled(true).catch(()=>undefined);if(epoch===setupEpoch.current)void refresh.current()}
+   if(login.phase==="failed")setSetupNote(w.networkCloudFailed)
+  }).catch(()=>undefined)
+ },cloudLogin?.phase==="waiting")
  const setup=async(action:""|"connect"|"enable"|"recheck")=>{
   const epoch=++setupEpoch.current
   setSetupBusy(true);setSetupNote("")
@@ -51,7 +48,7 @@ export function NetworkSettingsPanel({source,bot,enabled,w,bare=false}:{bare?:bo
    if(epoch===setupEpoch.current)await read.refresh()
   }catch(caught){
    if(epoch!==setupEpoch.current)return
-   setSetupNote(caught instanceof RefusalError&&caught.status===403?w.networkCloudMachine:w.networkCloudFailed)
+   setSetupNote(caught instanceof RefusalError&&caught.status===403?w.networkCloudMachine:failureSentence(caught,w.networkCloudFailed))
   }finally{if(epoch===setupEpoch.current)setSetupBusy(false)}
  }
  if(!supported)return null

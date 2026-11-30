@@ -428,7 +428,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 	}
 	notes := 0
 	for _, m := range bx.Messages {
-		if m.Kind == pa.AssistantMessage && strings.HasPrefix(m.ID, "peer-note-") && strings.HasSuffix(m.Text, "request:\nReviewing for review-a") {
+		if m.Kind == pa.AssistantMessage && strings.HasPrefix(m.ID, "peer-note-") && m.Text == "Reviewing for review-a" && m.PeerExchangeID == ax.Exchanges[0].ID {
 			notes++
 			continue
 		}
