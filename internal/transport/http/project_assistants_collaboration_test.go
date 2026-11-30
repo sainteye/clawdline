@@ -27,7 +27,8 @@ import (
 // or direct Go callback. Its HTTP tool calls exercise the actual admission.
 func TestCollaborationACPSubprocess(t *testing.T) {
 	role := os.Getenv("CLAWDLINE_REVIEW_PEER")
-	schedule := os.Getenv("CLAWDLINE_REVIEW_SCHEDULE") == "true"
+	routineAction := os.Getenv("CLAWDLINE_REVIEW_ROUTINE_ACTION")
+	schedule, pause := routineAction == "create", routineAction == "pause"
 	if role == "" {
 		return
 	}
@@ -138,7 +139,9 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 			rpc("notifications/initialized", nil, nil)
 			tools := string(rpc("tools/list", 2, map[string]any{}))
 			if strings.Contains(tools, `"name":"message_bot"`) != (role == "A") ||
-				strings.Contains(tools, `"name":"save_routine"`) != (role == "A" || schedule) {
+				strings.Contains(tools, `"name":"save_routine"`) != (role == "A" || schedule) ||
+				strings.Contains(tools, `"name":"enable_routine"`) != (role == "A" || pause) ||
+				role == "A" && !strings.Contains(tools, `"pause_routines"`) {
 				fail(29)
 			}
 			if role == "A" && strings.Contains(string(q.Params), "This is a correlated Bot reply") {
@@ -166,8 +169,13 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 					args["text"] = "Create a daily check at 18:30 in Asia/Taipei and review the synthetic state."
 					args["create_routine"] = true
 				}
+				if pause {
+					args["text"] = "Pause all of your saved routines."
+					args["pause_routines"] = true
+				}
 				var x, y pa.Exchange
-				if json.Unmarshal(call("message_bot", args, false), &x) != nil || x.Outcome != pa.ExchangeQueued || x.CreateRoutine != schedule {
+				if json.Unmarshal(call("message_bot", args, false), &x) != nil || x.Outcome != pa.ExchangeQueued ||
+					x.CreateRoutine != schedule || x.PauseRoutines != pause {
 					fail(31)
 				}
 				if json.Unmarshal(call("message_bot", args, false), &y) != nil || y.ID != x.ID {
@@ -192,6 +200,22 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 					if json.Unmarshal(result, &saved) != nil || saved.ID == "" {
 						fail(34)
 					}
+				}
+				if pause {
+					var list app.RoutineResult
+					if json.Unmarshal(call("list_routines", map[string]any{}, false), &list) != nil ||
+						len(list.Definitions) != 1 || list.Definitions[0].ID != "routine-to-pause" || !list.Definitions[0].Enabled {
+						fail(35)
+					}
+					args := map[string]any{"idempotency_key": "pause", "id": "routine-to-pause", "enabled": false}
+					var result app.RoutineResult
+					if json.Unmarshal(call("enable_routine", args, false), &result) != nil || result.ID != "routine-to-pause" {
+						fail(36)
+					}
+					args["enabled"] = true
+					call("enable_routine", args, true)
+				} else {
+					call("enable_routine", map[string]any{"idempotency_key": "ungranted", "id": "any", "enabled": false}, true)
 				}
 				pending = q.ID
 				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"jsonrpc": "2.0", "id": "review-permission", "method": "session/request_permission", "params": map[string]any{"sessionId": "review-peer-B", "options": []any{map[string]string{"optionId": "allow-review", "name": "Allow once", "kind": "allow_once"}}}})
@@ -263,12 +287,14 @@ func (p collaborationProjects) Resolve(_ context.Context, q pa.ProjectSelection)
 
 func TestCollaborationRealTCPMCPRequestAndReply(t *testing.T) {
 	for _, actors := range []int{1, 16} {
-		t.Run(fmt.Sprint("actors-", actors), func(t *testing.T) { collaborationRealTCPMCPRequestAndReply(t, actors, false) })
+		t.Run(fmt.Sprint("actors-", actors), func(t *testing.T) { collaborationRealTCPMCPRequestAndReply(t, actors, "") })
 	}
-	t.Run("delegated-routine", func(t *testing.T) { collaborationRealTCPMCPRequestAndReply(t, 1, true) })
+	t.Run("delegated-routine", func(t *testing.T) { collaborationRealTCPMCPRequestAndReply(t, 1, "create") })
+	t.Run("delegated-pause", func(t *testing.T) { collaborationRealTCPMCPRequestAndReply(t, 1, "pause") })
 }
 
-func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, schedule bool) {
+func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routineAction string) {
+	schedule, pause := routineAction == "create", routineAction == "pause"
 	if runtime.GOOS == "windows" {
 		t.Skip("native supervisor unavailable")
 	}
@@ -286,7 +312,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, schedul
 	provider := func() (app.Provider, error) {
 		configs := map[pa.Agent]acp.Configuration{}
 		for agent, role := range map[pa.Agent]string{pa.Codex: "A", pa.ClaudeCode: "B"} {
-			configs[agent] = acp.Configuration{Executable: exe, Arguments: []string{"-test.run=^TestCollaborationACPSubprocess$"}, Environment: []string{"CLAWDLINE_REVIEW_PEER=" + role, "CLAWDLINE_REVIEW_LOG=" + logPath, fmt.Sprint("CLAWDLINE_REVIEW_SCHEDULE=", schedule), "GORACE=atexit_sleep_ms=0"}}
+			configs[agent] = acp.Configuration{Executable: exe, Arguments: []string{"-test.run=^TestCollaborationACPSubprocess$"}, Environment: []string{"CLAWDLINE_REVIEW_PEER=" + role, "CLAWDLINE_REVIEW_LOG=" + logPath, "CLAWDLINE_REVIEW_ROUTINE_ACTION=" + routineAction, "GORACE=atexit_sleep_ms=0"}}
 		}
 		p, e := acp.NewProvider(acp.ProviderOptions{Configurations: configs, Limits: acp.Limits{RPCPending: 8, Notifications: 32, FrameBytes: 1 << 20, CaptureBytes: 1 << 20, StderrBytes: 1024, OwnedDescendants: 64, WriteTimeout: time.Second, CleanupTimeout: 2 * time.Second, RPCTimeout: 15 * time.Second, DescendantPoll: 10 * time.Millisecond}, Verify: func(_ context.Context, b pa.Bot, _ acp.Configuration) (pa.Capabilities, error) {
 			c := paServerCaps(b)
@@ -341,6 +367,9 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, schedul
 	cmd := pa.Command{Key: dKey, Operation: pa.CreateOperation, IdempotencyKey: "foreign-create", ContentHash: strings.Repeat("a", 64)}
 	if _, err = st.Commit(context.Background(), app.Mutation{Command: cmd, Bot: &b, Conversation: &c, Receipt: pa.Receipt{ID: "foreign-created", State: pa.EffectDelivered}}); err != nil {
 		t.Fatal(err)
+	}
+	if pause {
+		seedCollaborationRoutine(t, st, f.key)
 	}
 	f.key.BotID = "review-a"
 	_, admission := h.send(t, "request-review")
@@ -419,6 +448,11 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, schedul
 			bx.Routines[0].Triggers[0].TimeZone != "Asia/Taipei" {
 			t.Fatalf("routine was not saved in the recipient's chat: %+v", bx.Routines)
 		}
+	} else if pause {
+		if len(bx.Routines) != 1 || bx.Routines[0].Enabled || bx.Routines[0].Version != 2 ||
+			bx.Routines[0].ID != "routine-to-pause" || bx.Routines[0].ConversationID != bx.Conversation.ID {
+			t.Fatalf("routine was not paused in the recipient's chat: %+v", bx.Routines)
+		}
 	} else if len(bx.Routines) != 0 {
 		t.Fatalf("ordinary peer request saved a routine: %+v", bx.Routines)
 	}
@@ -490,4 +524,24 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, schedul
 		t.Fatal("reopen repeated native work", err, string(afterLog))
 	}
 	t.Logf("authenticated TCP create/send/permission/read-view/export + owned MCP + actual SQLite/Host reopen: A input=1 A reply=1 B request=1; exchanges=1 completed/delivered; A user=1 summary=1 B user/answer=0 Broker=0 vendor/model=0")
+}
+
+func seedCollaborationRoutine(t *testing.T, st *store.Store, key pa.BotKey) {
+	t.Helper()
+	ctx := context.Background()
+	bot, err := st.Bot(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := pa.Routine{ID: "routine-to-pause", Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID,
+		Name: "Daily check", Instruction: "Review the synthetic state", Enabled: true, Version: 1, TimeoutSeconds: 3600}
+	d, err = pa.SetRoutineSchedule(d, pa.Routine{}, []pa.RoutineTrigger{{Type: "interval", Seconds: 3600}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := pa.Command{Key: key, Operation: pa.EditOperation, IdempotencyKey: "setup-routine", ContentHash: strings.Repeat("b", 64)}
+	if _, err = st.Commit(ctx, app.Mutation{Command: cmd, ExpectedVersion: bot.Version, Routine: &d,
+		Receipt: pa.Receipt{ID: "setup-routine", State: pa.EffectDelivered, ResourceID: d.ID}}); err != nil {
+		t.Fatal(err)
+	}
 }

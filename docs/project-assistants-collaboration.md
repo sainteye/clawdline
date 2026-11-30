@@ -33,9 +33,11 @@ user bubble or ordinary assistant answer. Completion queues one typed source
 reply; its eventual normal answer is the source chat summary. Delivery does not
 assert observation or read acknowledgement.
 
-Request turns refuse chat publication, another Bot request, file/artifact
-publication and schedule mutations at the Host/Engine boundary. The one
-exception is a short note to the recipient's own person: `send_message` from a
+Request turns refuse ordinary chat publication, another Bot request and
+file/artifact publication at the Host/Engine boundary. Schedule changes require
+the direct user's explicit delegation of a timed routine creation or a pause
+(see [owned MCP](project-assistants-owned-mcp.md)). For a short note to the
+recipient's own person, `send_message` from a
 request turn posts into that Bot's main chat, marked as written while handling
 the request, bounded by `MaxPeerNotesPerRequest` (3) and `MaxPeerNoteBytes`
 (2000), registered as `bots.peer_notes_per_request` and `bots.peer_note_bytes`.

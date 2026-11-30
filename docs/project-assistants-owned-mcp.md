@@ -232,8 +232,15 @@ schedule, time zone and work instructions in the request. Clawdline records
 the grant on that exchange and advertises `save_routine` to the running
 recipient. The tool saves an interval, once or cron routine in the recipient
 Bot's own chat, including when a private thread handles the request. A retry
-with the same arguments returns the same routine ID. Other schedule changes
-and webhook or event trigger setup still use the Bot's own chat.
+with the same arguments returns the same routine ID.
+
+When the person explicitly asks to pause another Bot's routines, the Bot in
+that direct chat uses `message_bot` with `pause_routines: true` and names the
+routines (or asks for all). The exchange lets the recipient list and pause its
+own saved routines, including from a private worker. `enable_routine` accepts
+only `enabled: false` in this turn, with a durable receipt for each pause.
+Follow-up reminders, re-enabling, other schedule edits and webhook setup still
+use the Bot's own chat. An earlier failed exchange must be requested again.
 
 ### Following up an earlier request (`reply_to_exchange_id`)
 

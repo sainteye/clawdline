@@ -43,6 +43,7 @@ type toolScope struct {
 	journal    func(context.Context, string) error
 	invocation atomic.Uint64
 	peerSave   bool
+	peerPause  bool
 }
 
 func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime, NativeWork, error) {
@@ -125,7 +126,10 @@ func (h *Host) openToolScope(openCtx context.Context, q app.OpenRequest) (*toolS
 	scope := &toolScope{h: h, openCtx: openCtx, q: q, deadline: deadline, bounded: bounded, taskOwner: taskOwner, c: c, turnID: turnID, turn: turn, r: r, b: b, actor: actor, life: life}
 	if turn.Origin == pa.BotRequestOrigin {
 		x, err := h.store.Exchange(openCtx, q.Bot.Key, turn.ExchangeID)
-		scope.peerSave = err == nil && x.AllowsRoutineCreation(q.Binding.Fence, turnID)
+		if err == nil {
+			scope.peerSave = x.AllowsRoutineCreation(q.Binding.Fence, turnID)
+			scope.peerPause = x.AllowsRoutinePause(q.Binding.Fence, turnID)
+		}
 	}
 	return scope, nil
 }
@@ -485,13 +489,24 @@ func (s *toolScope) bindTeamTools(tools *NativeWork) {
 	}
 }
 
+func (s *toolScope) peerRoutineAvailable(action string) bool {
+	switch action {
+	case "list":
+		return s.taskOwner.BotID == "" || s.peerPause
+	case "save":
+		return s.peerSave
+	case "enable":
+		return s.peerPause
+	default:
+		return false
+	}
+}
+
 // bindRoutineTool binds the routine tool, which also reports a routine webhook's public status.
 func (s *toolScope) bindRoutineTool(tools *NativeWork) {
 	h, q, turn, turnID, r, bound, journal := s.h, s.q, s.turn, s.turnID, s.r, s.bound, s.journal
 	tools.routines = func(ctx context.Context, request app.RoutineRequest) (app.RoutineResult, error) {
-		canList := request.Action == "list" && s.taskOwner.BotID == ""
-		canSave := request.Action == "save" && s.peerSave
-		if pa.IsPeerRequest(turn.Origin) && !canList && !canSave {
+		if pa.IsPeerRequest(turn.Origin) && !s.peerRoutineAvailable(request.Action) {
 			return app.RoutineResult{}, failure(pa.ScopeDenied, "bot_request_tools")
 		}
 		ctx, cancel, e := bound(ctx)
@@ -969,6 +984,22 @@ func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 	}
 }
 
+func (s *toolScope) hideRoutineTools(tools *NativeWork, hide func(...string)) {
+	if tools.routines == nil || pa.IsPeerRequest(s.turn.Origin) {
+		hide("delete_routine", "test_run_routine", "save_progress", "read_progress",
+			"routine_hook", "routine_webhook_status", "rotate_routine_hook", "follow_up", "cancel_follow_up")
+		for action, name := range map[string]string{"list": "list_routines", "save": "save_routine", "enable": "enable_routine"} {
+			if tools.routines == nil || !s.peerRoutineAvailable(action) {
+				hide(name)
+			}
+		}
+	} else if s.q.Binding.SessionSlot != "" {
+		// Isolated routine runs refuse follow_up (routines.go), while cancel_follow_up
+		// remains callable for pending reminders owned by the same Bot.
+		hide("follow_up")
+	}
+}
+
 // computeToolVisibility hides MCP tools from tools/list that are unconditionally
 // unavailable or refused at call time for this turn's capabilities and origin,
 // saving prompt schema tokens without relaxing any call-time Host enforcement.
@@ -995,24 +1026,7 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	if turn.Origin == pa.NetworkRequestOrigin {
 		hide("send_message", "ask_person")
 	}
-	writeRoutineTools := []string{
-		"enable_routine", "delete_routine", "test_run_routine",
-		"save_progress", "read_progress", "routine_hook", "routine_webhook_status",
-		"rotate_routine_hook", "follow_up", "cancel_follow_up",
-	}
-	if tools.routines == nil {
-		hide("list_routines")
-	}
-	if tools.routines == nil || pa.IsPeerRequest(turn.Origin) {
-		hide(writeRoutineTools...)
-		if !s.peerSave {
-			hide("save_routine")
-		}
-	} else if q.Binding.SessionSlot != "" {
-		// Isolated routine runs refuse follow_up (routines.go), while cancel_follow_up
-		// remains callable for pending reminders owned by the same Bot.
-		hide("follow_up")
-	}
+	s.hideRoutineTools(tools, hide)
 	if tools.listBots == nil {
 		hide("list_bots")
 	}

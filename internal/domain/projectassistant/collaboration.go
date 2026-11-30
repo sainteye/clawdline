@@ -79,6 +79,8 @@ type Exchange struct {
 	Delivery string `json:"delivery,omitempty"`
 	// CreateRoutine grants the recipient one new timed routine for this request.
 	CreateRoutine bool `json:"create_routine,omitempty"`
+	// PauseRoutines grants a read and pause of the recipient's own routines.
+	PauseRoutines bool `json:"pause_routines,omitempty"`
 }
 
 // DestinationProject preserves the shared scope on exchanges stored before
@@ -118,7 +120,15 @@ func (x Exchange) Recipient() ExchangeEndpoint {
 }
 
 func (x Exchange) AllowsRoutineCreation(f Fence, turnID string) bool {
-	return x.CreateRoutine && x.Outcome == ExchangeSent && x.RequestTurnID == turnID &&
+	return x.CreateRoutine && x.matchesRequest(f, turnID)
+}
+
+func (x Exchange) AllowsRoutinePause(f Fence, turnID string) bool {
+	return x.PauseRoutines && x.matchesRequest(f, turnID)
+}
+
+func (x Exchange) matchesRequest(f Fence, turnID string) bool {
+	return x.Outcome == ExchangeSent && x.RequestTurnID == turnID &&
 		x.Recipient() == (ExchangeEndpoint{Key: f.Key, ConversationID: f.ConversationID}) &&
 		x.DestinationProject() == f.Project
 }
@@ -145,6 +155,7 @@ type BotMessageRequest struct {
 	// the same target. Without it the request carries no earlier round.
 	ReplyToExchangeID string `json:"reply_to_exchange_id,omitempty"`
 	CreateRoutine     bool   `json:"create_routine,omitempty"`
+	PauseRoutines     bool   `json:"pause_routines,omitempty"`
 }
 
 func CheckCollaborationRequest(q BotMessageRequest, origin TurnOrigin, hops int) error {
