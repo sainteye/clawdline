@@ -6,12 +6,12 @@ import { build } from "esbuild"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-const {outputFiles}=await build({stdin:{contents:'export {ThreadBrief} from "./ThreadBrief";export {ChatJump,followsAfterResize,unseenCount} from "./ChatJump";export {BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel} from "./BackgroundTasks";export {WorkingIndicator} from "./WorkingIndicator";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
+const {outputFiles}=await build({stdin:{contents:'export {ThreadBrief} from "./ThreadBrief";export {ChatJump,followsAfterResize,unseenCount} from "./ChatJump";export {BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel,HeaderThreads,headerThreadsLabel} from "./BackgroundTasks";export {WorkingIndicator} from "./WorkingIndicator";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
 const compiled={exports:{}}
 // The Markdown renderer's legacy imports look up page elements once at load.
 globalThis.document??={getElementById:()=>null,querySelector:()=>null,addEventListener(){}}
 new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
-const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel,WorkingIndicator,words}=compiled.exports
+const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel,HeaderThreads,headerThreadsLabel,WorkingIndicator,words}=compiled.exports
 const zh=words("zh-Hant"),en=words("en"),render=(c,p)=>renderToStaticMarkup(React.createElement(c,p))
 const ref=value=>({current:value})
 
@@ -90,4 +90,18 @@ test("a background card names a raw shell command instead of echoing it", () => 
   // A sentence the agent wrote about its work is still shown as written.
   for (const sentence of ["檢查返回鈕", "Reviewing the voice panel", "Re-reading the brief"])
     assert.equal(backgroundActivityLabel(sentence,en),sentence)
+})
+
+test("the chat header counts the threads holding a slot and is silent without them", () => {
+  const task=(id,state,worker=true)=>({id,title:id,state,worker:worker?{session_id:id}:undefined})
+  const tasks=[task("a","active"),task("b","waiting_permission"),task("c","waiting"),task("d","succeeded"),task("e","active",false)]
+  const html=render(HeaderThreads,{tasks,openInfo(){}})
+  assert.match(html,/>2<\/span>/)
+  assert.match(html,/data-working="true"/)
+  assert.match(html,/data-asking="true"/)
+  assert.match(html,/aria-hidden="true"/)
+  assert.equal(headerThreadsLabel(tasks,zh)," · 2 個執行緒執行中")
+  assert.equal(headerThreadsLabel(tasks,en)," · Background threads running: 2")
+  assert.equal(render(HeaderThreads,{tasks:[task("c","waiting"),task("d","failed")],openInfo(){}}),"")
+  assert.equal(headerThreadsLabel([],en),"")
 })
