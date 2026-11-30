@@ -25,3 +25,6 @@ export interface ChatReader {
   adoptHead: (page: W.ProjectAssistantReadViewResponse) => void
   readFailed: (error: unknown) => void
 }
+
+/** Rows in the chat's first snapshot, and in each history page a remote browser reads. */
+export const chatInitialPageRows = 20

@@ -19,6 +19,9 @@ import { useChatCollections } from "./chat-collections"
 import type { ChatReader } from "./chat-reader"
 import { answerPermission } from "./chat-permission-answer"
 import { compactConversation, useTurnStop } from "./chat-turn-controls"
+import { useReadCursor } from "./chat-read-cursor"
+import { readEarlier } from "./chat-history"
+import { chatInitialPageRows } from "./chat-reader"
 export { withPermissionRecovery } from "./chat-permission-answer"
 import { authorized, command, errorCode, errorField as refusalField, failure, pictureDataURL, provablyNotSent, sendBlockedByInterruptedTurn, steeringRefused, uncertainAfterSend } from "./client"
 import { botIdentity, canRead, canWrite, currentPermission, draftIdentity, permissionDeadline, sameBot, sameConversation, sameFence, type HeldOutcome, type ViewState } from "./view-state"
@@ -194,7 +197,6 @@ export interface ChatProps {
   /** The message a push about it opened this chat at, and the call that consumes it. */
   focusMessage?:string;onMessageFocused?:()=>void
 }
-const chatInitialPageRows = 20
 // A preflight before a write reads only the head and fence; its rows are discarded.
 const chatPreflightPageRows = 1
 
@@ -373,7 +375,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   }
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null),eventControl=useRef<AbortController|null>(null),activeMutations=useRef(new Set<AbortController>())
   const reads=useRef(new Set<AbortController>()),collectionBusy=useRef(new Map<string,AbortController>()),historyCursors=useRef(new Set<string>())
-  const lastRead=useRef(0),reading=useRef(false),restored=useRef(false),followingRef=useRef(true),sendBaselineSeq=useRef(0)
+  const restored=useRef(false),followingRef=useRef(true),sendBaselineSeq=useRef(0)
   const messages=timeline.flatMap(row=>row.message?[row.message]:[])
   currentData.current=data;timelineRef.current=timeline;headRef.current=head
   const fence=useCallback((d:W.ProjectAssistantGetResponse):W.ProjectAssistantFence=>({key:d.bot.key,project:d.bot.project,conversation_id:d.conversation.id,binding_id:d.conversation.binding_id,generation:d.conversation.generation}),[])
@@ -630,30 +632,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     observer.observe(content)
     return()=>observer.disconnect()
   },[!!data])
-  const markVisible=()=>{
-    if(thread)return
-    const el=scroll.current,d=currentData.current
-    if(!el||!d||!readerID||!valid()||recovery.current||reading.current||!canMarkConversationRead(d.source)||el.closest("[inert]")||document.visibilityState==="hidden"||!document.hasFocus())return
-    const rect=el.getBoundingClientRect()
-    const rows=[...el.querySelectorAll<HTMLElement>("[data-message-seq]")].map(row=>{const r=row.getBoundingClientRect();return{top:r.top,bottom:r.bottom,seq:Number(row.dataset.messageSeq)}})
-    const saved=summary.read_cursor,seq=seenThrough(rows,rect.top,rect.bottom)
-    const readSeq=saved.conversation_id===scope.conversation_id?saved.message_seq:0
-    if(seq<=Math.max(lastRead.current,readSeq))return
-    const control=new AbortController()
-    let advanced=false
-    reading.current=true;reads.current.add(control)
-    void markConversationRead(source,current,scope,readerID,control.signal,seq).then(cursor=>{
-      if(!valid()||control.signal.aborted)return
-      lastRead.current=cursor.message_seq;onRead?.()
-      advanced=true
-    }).catch(error=>{if(!control.signal.aborted)fail(error)}).finally(()=>{
-      reading.current=false;reads.current.delete(control)
-      // A newer message can enter the viewport while the preceding cursor is in flight.
-      if(advanced)markVisible()
-    })
-  }
-  // effect-exception(write): markVisible acknowledges the read cursor for messages in view.
-  useEffect(()=>{markVisible()},[messages,data])
+  const markVisible=useReadCursor({thread:!!thread,scroll,currentData,readerID,valid,recovering:()=>recovery.current,reads,summary,scope,source,current,fail,onRead,
+    changed:[messages,data]})
   useEffect(()=>{identityButton.current?.focus({preventScroll:true})},[identity])
   const onScroll=()=>{const el=scroll.current;if(!el)return;const end=el.scrollHeight-el.scrollTop-el.clientHeight<=1;followingRef.current=end;setFollowing(end);view.position.set(draftKey,{top:el.scrollTop,following:end});markVisible()}
   const mutate=async<T,>(operation:(d:W.ProjectAssistantGetResponse,s:AbortSignal,head:W.ProjectAssistantReadViewResponse)=>Promise<T>,{reportReadFailure=true,lifetime}:{reportReadFailure?:boolean;lifetime?:AbortSignal}={}):Promise<T>=>{
@@ -1029,33 +1009,7 @@ ${currentDraft}`:submitted)
     source,botKey:key,reader:lent.current!,collections,mutate,fence,teamCards,timelineRef,refresh,
     decided:(offerID,turnID)=>setDecisionTurns(old=>({...old,[offerID]:turnID}))},offer,option,text,attempt)
 
-  const earlier=async()=>{
-    const captured=headRef.current,capturedEpoch=epoch.current,cursor=more
-    if(!data||!cursor||!captured||recovery.current||collectionBusy.current.has("history"))return
-    const control=new AbortController();reads.current.add(control);collectionBusy.current.set("history",control)
-    const el=scroll.current,oldHeight=el?.scrollHeight??0,oldTop=el?.scrollTop??0
-    setEarlierLoading(true)
-    const trace=source.beginReadObservation?.("history",performance.now())
-    let adopted=false
-    try{
-      const page=await read(request("history",cursor,source.browserRemote?chatInitialPageRows:undefined),control.signal,trace)
-      if(!valid()||control.signal.aborted||epoch.current!==capturedEpoch||recovery.current)return
-      if(page.has_more&&historyCursors.current.has(page.next_cursor))throw failure("pa_invalid")
-      if(!headRef.current||!sameFence(captured.current_fence,headRef.current.current_fence))return
-      if(!sameFence(page.head.current_fence,captured.current_fence))throw failure("pa_stale_generation")
-      historyCursors.current.add(cursor)
-      const rows=mergeTimeline([timelineRef.current,page.items])
-      prepareReadDisplay(trace);adopted=true;timelineRef.current=rows;setTimeline(rows)
-      setMore(page.next_cursor)
-      requestAnimationFrame(()=>{if(el&&valid()&&epoch.current===capturedEpoch)el.scrollTop=oldTop+el.scrollHeight-oldHeight})
-    }catch(e){
-      trace?.finish(control.signal.aborted?"abandoned":"refused",errorCode(e))
-      if(!control.signal.aborted)readFailed(e)
-    }finally{
-      if(!adopted)trace?.finish("abandoned")
-      reads.current.delete(control);if(collectionBusy.current.get("history")===control)collectionBusy.current.delete("history");if(valid())setEarlierLoading(false)
-    }
-  }
+  const earlier=()=>readEarlier({source,reader:lent.current!,data,cursor:more,scroll,historyCursors,timelineRef,setTimeline,setMore,setEarlierLoading,prepareReadDisplay})
   const viewHandoffHistory=(bookmark?:string)=>{
     const timeline=scroll.current
     if(!timeline)return
