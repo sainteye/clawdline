@@ -2,11 +2,17 @@ package projectassistantacp
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/adapters/shellenv"
+	"github.com/sainteye/clawdline/internal/adapters/terminal/owned"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -33,6 +39,63 @@ func fakeTool(t *testing.T, dir, name, output string) {
 	script := "#!/bin/sh\necho '" + output + "'\n"
 	if e := os.WriteFile(filepath.Join(dir, name), []byte(script), 0700); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestClaudeBotLaunchesToolsFromZshRC(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("installed Bot agents require macOS or Linux")
+	}
+	shell, err := exec.LookPath("zsh")
+	if err != nil || inventoryUnavailable() {
+		t.Skip("requires zsh and process inventory")
+	}
+	home, state := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAWDLINE_NEXT_DIR", state)
+	t.Setenv("CLAWDLINE_ISOLATED", "1")
+	tools := filepath.Join(home, "custom-toolchain")
+	fakeTool(t, tools, "node", "v24.1.0")
+	fakeTool(t, tools, "npm", "10.0.0")
+	fakeTool(t, tools, "npx", "npx-fixture")
+	fakeTool(t, tools, "playwright", "playwright-fixture")
+	fakeTool(t, tools, "claude", MinimumClaudeCLIVersion)
+	rc := fmt.Sprintf("export PATH=%q:\"$PATH\"\nexport NODE_OPTIONS=fixture CLAUDE_CODE_DISABLE_AUTO_MEMORY=0\n", tools)
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0600); err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{"HOME": home, "USER": "fixture", "LOGNAME": "fixture", "SHELL": shell, "PATH": "/usr/bin:/bin"}
+	resolver := shellenv.New(owned.Machine{
+		Getenv: func(k string) string { return values[k] },
+		Shells: func() ([]byte, error) { return []byte(shell + "\n"), nil },
+	})
+	ctx := withToolPath(t.Context(), resolver)
+	found, err := findTools(ctx, home, "fixture", installedToolDirectories(ctx, home))
+	if err != nil || found.Node != filepath.Join(tools, "node") {
+		t.Fatalf("tool discovery missed the account shell PATH: %v", err)
+	}
+	adapter := filepath.Join(state, "fixture.sh")
+	body := "set -eu\n[ -z \"${NODE_OPTIONS+x}\" ]\n[ \"$CLAUDE_CODE_DISABLE_AUTO_MEMORY\" = 1 ]\nnode\nnpm\nnpx\nplaywright\n"
+	if err := os.WriteFile(adapter, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A shell stands in for the ACP adapter so this starts real child
+	// commands without installing dependencies or using a model account.
+	found.Node = "/bin/sh"
+	i := ClaudeInstallation{Adapter: adapter, tools: found}
+	config, cleanup, err := i.isolated(ctx, state, pa.Bot{Agent: pa.ClaudeCode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	process, err := StartProcess(ctx, ProcessOptions{Configuration: config, Directory: t.TempDir(), Limits: testLimits()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Close(context.Background())
+	output, err := io.ReadAll(process.stdout)
+	if err != nil || string(output) != "v24.1.0\n10.0.0\nnpx-fixture\nplaywright-fixture\n" {
+		t.Fatalf("Bot subprocess did not run the shell's tools with its own settings: %q (%v)", output, err)
 	}
 }
 

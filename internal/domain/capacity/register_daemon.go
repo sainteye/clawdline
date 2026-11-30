@@ -3,7 +3,9 @@ package capacity
 // daemonBounds is every registered row named audit.*, deploy.*, devices.*,
 // diagnostics.*, log.*, notification.*, push.*, settings.* and sse.*: the
 // daemon's own plumbing: audit, logs, devices, pushes, settings and streams.
-func daemonBounds() []Entry { return append(doctorBounds(), legacyDaemonBounds()...) }
+func daemonBounds() []Entry {
+	return append(append(doctorBounds(), shellEnvBounds()...), legacyDaemonBounds()...)
+}
 
 func legacyDaemonBounds() []Entry {
 	return append([]Entry{

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/ports"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -21,14 +22,15 @@ import (
 
 // InstalledProvider is the production factory for installed Bot agents. Construction is inert.
 func InstalledProvider(state string) app.Provider {
-	return InstalledProviderWithProfiles(state, nil)
+	return InstalledProviderWithProfiles(state, nil, nil)
 }
 
 type installedAgents struct {
-	claude *installedClaude
-	codex  *installedCodex
-	grok   *installedGrok
-	gemini *installedGemini
+	shellEnv ports.BotShellEnvironment
+	claude   *installedClaude
+	codex    *installedCodex
+	grok     *installedGrok
+	gemini   *installedGemini
 }
 
 func (p *installedAgents) pick(agent pa.Agent) (app.Provider, error) {
@@ -50,7 +52,7 @@ func (p *installedAgents) Capabilities(ctx context.Context, b pa.Bot) (pa.Capabi
 	if e != nil {
 		return pa.Capabilities{Key: b.Key, Project: b.Project, Agent: b.Agent, NativeMemory: pa.NativeMemoryUnknown}, e
 	}
-	return provider.Capabilities(ctx, b)
+	return provider.Capabilities(withToolPath(ctx, p.shellEnv), b)
 }
 
 func (p *installedAgents) Open(ctx context.Context, q app.OpenRequest, sink func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
@@ -58,7 +60,7 @@ func (p *installedAgents) Open(ctx context.Context, q app.OpenRequest, sink func
 	if e != nil {
 		return nil, e
 	}
-	return provider.Open(ctx, q, sink)
+	return provider.Open(withToolPath(ctx, p.shellEnv), q, sink)
 }
 
 // installedCodex follows CodyNC as installedClaude does: the person's codex
@@ -186,7 +188,7 @@ func (p *installedCodex) prepareWithAdapter(ctx context.Context, b pa.Bot, load 
 	if e != nil {
 		return Configuration{}, caps, none, e
 	}
-	path := filepath.Dir(i.tools.Node) + string(os.PathListSeparator) + nativePath
+	path := nativeToolPath(ctx, filepath.Dir(i.tools.Node))
 	base := []string{"HOME=" + home, "USER=" + account, "PATH=" + path, "LANG=C", "LC_ALL=C"}
 	base = append(base, env...)
 	on, e := codexMemoriesOn(ctx, i.tools.CLI, base)

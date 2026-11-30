@@ -37,7 +37,7 @@ func (s *Server) projectAssistantFirstRun(w http.ResponseWriter, r *http.Request
 	}
 	probe := s.projectAssistants.firstRunStatus
 	if probe == nil {
-		native := projectassistantacp.InstalledLoginNative{}
+		native := projectassistantacp.InstalledLoginNative{ShellEnv: s.botShellEnv}
 		probe = func(ctx context.Context, agent pa.Agent) (string, error) {
 			return native.Status(ctx, agent, nil)
 		}

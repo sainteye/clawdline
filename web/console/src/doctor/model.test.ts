@@ -26,6 +26,14 @@ test("imports refuse private fields, arbitrary provider text, paths and oversize
   assert.throws(() => supportBody(decodeReport(JSON.stringify(fixture())), "x".repeat(501)))
 })
 
+test("Bot shell diagnostics accept fixed fallback reasons and reject shell output", () => {
+  const r = fixture()
+  r.gaps.push("bot_shell_timeout")
+  assert.ok(decodeReport(JSON.stringify(r)).gaps.includes("bot_shell_timeout"))
+  r.gaps.push("bot_shell_/private/tool/bin")
+  assert.throws(() => decodeReport(JSON.stringify(r)))
+})
+
 test("a full retained history plus a Chinese description fits the private service's 12000-byte message", () => {
   const r = fixture()
   r.history = Array.from({ length: 24 }, (_, i) => ({ at: 1793200000 + i, provider: { ...r.providers[0], problem: "reauth_required", state: "failed" } }))

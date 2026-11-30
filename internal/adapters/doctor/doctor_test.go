@@ -4,12 +4,49 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
+	"github.com/sainteye/clawdline/internal/adapters/shellenv"
+	"github.com/sainteye/clawdline/internal/adapters/terminal/owned"
 )
+
+func TestDoctorBotShellEvidenceExcludesResolvedValuesAndOutput(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("account shell probe is available on macOS and Linux")
+	}
+	home := t.TempDir()
+	shell := filepath.Join(home, "zsh")
+	env := map[string]string{"HOME": home, "USER": "fixture", "LOGNAME": "fixture", "SHELL": shell, "PATH": "/usr/bin:/bin"}
+	resolver := shellenv.New(owned.Machine{
+		Getenv: func(k string) string { return env[k] },
+		Shells: func() ([]byte, error) { return []byte(shell + "\n"), nil },
+	})
+	for _, behavior := range []struct{ command, path, gap string }{
+		{"exec /bin/sh -c \"$4\"", "/synthetic-private-tool/bin", ""},
+		{"exit 42", "", "bot_shell_exit_failed"},
+	} {
+		source := "#!/bin/sh\nexport PATH=/synthetic-private-tool/bin\necho synthetic-private-output\necho synthetic-private-error >&2\n" + behavior.command + "\n"
+		if err := os.WriteFile(shell, []byte(source), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if resolver.Path(t.Context()) != behavior.path {
+			t.Fatal("fixture did not resolve the expected PATH")
+		}
+		var report Report
+		report.ObserveBotShell(resolver.Observe().State)
+		data, err := json.Marshal(report)
+		if err != nil || strings.Contains(string(data), "synthetic-private-") || strings.Contains(string(data), home) {
+			t.Fatal("shell environment values or output entered the diagnostic report")
+		}
+		if got := strings.Join(report.Gaps, ","); got != behavior.gap {
+			t.Fatalf("diagnostic reason = %q, want %q", got, behavior.gap)
+		}
+	}
+}
 
 func sample(at int64, issue string) providerquota.Snapshot {
 	return providerquota.Snapshot{At: at, Providers: []providerquota.Row{{ID: "claude", Source: "private-path", Label: "private-account", Problem: issue}}}

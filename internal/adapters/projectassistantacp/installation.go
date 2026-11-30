@@ -167,7 +167,7 @@ func setupAdapter(ctx context.Context, state string, spec adapterSpec) (ClaudeIn
 	if e != nil {
 		return i, e
 	}
-	tools, e := findToolsFor(ctx, home, account, SearchDirectories(home), spec)
+	tools, e := findToolsFor(ctx, home, account, installedToolDirectories(ctx, home), spec)
 	if e != nil {
 		return i, e
 	}
@@ -242,7 +242,7 @@ func readAdapter(ctx context.Context, state string, spec adapterSpec) (ClaudeIns
 	if e != nil {
 		return i, e
 	}
-	if i.tools, e = findToolsFor(ctx, home, account, SearchDirectories(home), spec); e != nil {
+	if i.tools, e = findToolsFor(ctx, home, account, installedToolDirectories(ctx, home), spec); e != nil {
 		return i, e
 	}
 	return i, nil

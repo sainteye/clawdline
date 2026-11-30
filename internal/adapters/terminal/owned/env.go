@@ -76,6 +76,13 @@ func (m Machine) getenv(key string) string {
 // paneEnv is the whole environment a new shell starts with, as KEY=VALUE, and
 // the shell to run.
 func (m Machine) paneEnv(ctx context.Context) (env []string, shell string) {
+	env, shell = m.LoginEnvironment(ctx)
+	return append(env, "LANG="+m.lang(ctx), "TERM=tmux-256color", "COLORTERM=truecolor"), shell
+}
+
+// LoginEnvironment gives a local shell the account environment and the same
+// shell selection as a terminal pane, before adding terminal-specific values.
+func (m Machine) LoginEnvironment(ctx context.Context) (env []string, shell string) {
 	values := map[string]string{}
 	for _, key := range passedThrough {
 		if v := m.getenv(key); v != "" {
@@ -95,11 +102,7 @@ func (m Machine) paneEnv(ctx context.Context) (env []string, shell string) {
 	}
 	values["SHELL"] = m.shell(ctx, values["SHELL"], values["USER"])
 	fill(values, "PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
-	values["LANG"] = m.lang(ctx)
-	values["TERM"] = "tmux-256color"
-	values["COLORTERM"] = "truecolor"
-
-	for _, key := range append(append([]string{}, passedThrough...), "LANG", "TERM", "COLORTERM") {
+	for _, key := range passedThrough {
 		if v, ok := values[key]; ok {
 			env = append(env, key+"="+v)
 		}

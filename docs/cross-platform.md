@@ -900,6 +900,22 @@ there is no oracle to compare against — what needs verifying there is somethin
 
 <!-- /section:fidelity -->
 
+<!-- section:bot-developer-tools owner:task-bbbbbbbb -->
+### 4.14 Bot developer tools
+
+`implemented` on macOS and Linux. The daemon starts the same account shell
+as a terminal Session and reads its developer tool path from an interactive
+login invocation without a TTY. Bash, zsh and fish use their own startup
+rules. A failed probe leaves the installed Bot's existing tool path in use.
+See [the environment decision](design-decisions.md#bot-tool-paths-follow-the-account-shell).
+
+`unsupported` on Windows for these installed Bot adapters. User and system
+environment variables come from the Windows process environment populated
+at sign-in or service startup. A POSIX shell probe would neither read those
+settings nor make the installed Bot protocols available on Windows.
+
+<!-- /section:bot-developer-tools -->
+
 ---
 
 ## 5. How "this machine can't do it" is presented: four rules

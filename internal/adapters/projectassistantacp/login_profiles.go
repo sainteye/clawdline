@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/ports"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -40,6 +41,7 @@ func profileHold(ctx context.Context, profiles app.LoginProfiles, b pa.Bot) (con
 // InstalledLoginNative runs only the two supported CLI account protocols.
 // stdout/stderr are never surfaced: browser callbacks stay native-owned.
 type InstalledLoginNative struct {
+	ShellEnv ports.BotShellEnvironment
 	// Resolve is a trusted composition seam for owned native fixtures, never HTTP input.
 	Resolve func(context.Context, pa.Agent, []string) (Configuration, error)
 }
@@ -48,7 +50,7 @@ func (n InstalledLoginNative) configuration(ctx context.Context, agent pa.Agent,
 	if n.Resolve != nil {
 		return n.Resolve(ctx, agent, env)
 	}
-	return loginConfiguration(ctx, agent, env)
+	return loginConfiguration(withToolPath(ctx, n.ShellEnv), agent, env)
 }
 func loginConfiguration(ctx context.Context, agent pa.Agent, env []string) (Configuration, error) {
 	home, user, e := nativeAccount()
@@ -61,11 +63,11 @@ func loginConfiguration(ctx context.Context, agent pa.Agent, env []string) (Conf
 	} else if agent != pa.ClaudeCode {
 		return Configuration{}, refusal(pa.Unsupported, "login_profile_agent")
 	}
-	tools, e := findToolsFor(withProfileEnvironment(ctx, env), home, user, SearchDirectories(home), spec)
+	tools, e := findToolsFor(withProfileEnvironment(ctx, env), home, user, installedToolDirectories(ctx, home), spec)
 	if e != nil {
 		return Configuration{}, e
 	}
-	base := []string{"HOME=" + home, "USER=" + user, "PATH=" + filepath.Dir(tools.Node) + string(os.PathListSeparator) + nativePath, "LANG=C", "LC_ALL=C", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"}
+	base := []string{"HOME=" + home, "USER=" + user, "PATH=" + nativeToolPath(ctx, filepath.Dir(tools.Node)), "LANG=C", "LC_ALL=C", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"}
 	return Configuration{Executable: tools.CLI, Environment: append(base, env...)}, nil
 }
 
@@ -141,12 +143,13 @@ func (n InstalledLoginNative) Status(ctx context.Context, agent pa.Agent, env []
 	return "unknown", refusal(pa.AuthProbeUnknown, "login_profile_status")
 }
 
-func InstalledProviderWithProfiles(state string, profiles app.LoginProfiles) app.Provider {
+func InstalledProviderWithProfiles(state string, profiles app.LoginProfiles, shell ports.BotShellEnvironment) app.Provider {
 	return &installedAgents{
-		claude: &installedClaude{state: state, profiles: profiles},
-		codex:  &installedCodex{state: state, profiles: profiles},
-		grok:   newInstalledGrok(state),
-		gemini: newInstalledGemini(state),
+		shellEnv: shell,
+		claude:   &installedClaude{state: state, profiles: profiles},
+		codex:    &installedCodex{state: state, profiles: profiles},
+		grok:     newInstalledGrok(state),
+		gemini:   newInstalledGemini(state),
 	}
 }
 

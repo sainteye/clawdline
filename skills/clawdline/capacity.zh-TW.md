@@ -698,6 +698,11 @@
 | `diagnostics.api_routes` | 128 | `rows` | `refuse` | `diagnostics` | — |
 | `diagnostics.api_snapshot` | 33554432 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.api_store` | 67108864 | `bytes` | `refuse` | `diagnostics` | — |
+| `diagnostics.bot_shell_cache_rows` | 1 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `diagnostics.bot_shell_cache_seconds` | 300 | `seconds` | `expire` | `diagnostics` | — |
+| `diagnostics.bot_shell_fish_config_entries` | 128 | `rows` | `refuse` | `diagnostics` | — |
+| `diagnostics.bot_shell_probe_bytes` | 65536 | `bytes` | `refuse` | `diagnostics` | — |
+| `diagnostics.bot_shell_probe_milliseconds` | 2000 | `milliseconds` | `expire` | `diagnostics` | — |
 | `diagnostics.doctor_checks` | 1 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `diagnostics.doctor_description_characters` | 500 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `diagnostics.doctor_history_bytes` | 32768 | `bytes` | `refuse` | `diagnostics, sender` | — |

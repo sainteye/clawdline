@@ -16,6 +16,21 @@ import (
 // (capacity.AreaOf), one reading per row.
 func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
 	out := map[string]func() capacity.Reading{
+		capacity.BotShellCacheRows: func() capacity.Reading {
+			return capacity.Reading{Known: true, Used: s.botShellObservation().Samples, Note: "latest account shell observation"}
+		},
+		capacity.BotShellCacheSeconds: func() capacity.Reading {
+			return capacity.Reading{Known: true, Used: int64(s.botShellObservation().Age.Seconds()), Note: "age of the latest observation, checked on the next Bot launch"}
+		},
+		capacity.BotShellFishConfigEntries: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "per-directory fingerprint scan ceiling; no listing is retained"}
+		},
+		capacity.BotShellProbeBytes: func() capacity.Reading {
+			return capacity.Reading{Known: true, Used: s.botShellObservation().Bytes, Note: "captured byte count of the latest shell probe"}
+		},
+		capacity.BotShellProbeMilliseconds: func() capacity.Reading {
+			return capacity.Reading{Known: true, Used: s.botShellObservation().Milliseconds, Note: "duration of the latest shell probe"}
+		},
 		"diagnostics.doctor_checks": func() capacity.Reading {
 			var used int64
 			if s.doctorBusy.Load() {

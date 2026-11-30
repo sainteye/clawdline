@@ -13502,6 +13502,101 @@
   },
   {
     "Register": "daemon",
+    "Name": "diagnostics.bot_shell_cache_rows",
+    "Class": "cache",
+    "Unit": "rows",
+    "Limit": 1,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/shellenv.CacheRowsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.bot_shell_cache_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 300,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/shellenv.CacheSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.bot_shell_fish_config_entries",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 128,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/shellenv.FishConfigEntriesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.bot_shell_probe_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 65536,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/shellenv.ProbeBytesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.bot_shell_probe_milliseconds",
+    "Class": "cache",
+    "Unit": "milliseconds",
+    "Limit": 2000,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/shellenv.ProbeMillisecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "diagnostics.doctor_checks",
     "Class": "buffer",
     "Unit": "rows",

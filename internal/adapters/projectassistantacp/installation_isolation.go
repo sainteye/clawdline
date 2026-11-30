@@ -14,9 +14,8 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-// nativePath lets native tools find the ordinary developer programs, as a
-// person's own terminal would. Nothing else is taken from the daemon's
-// environment: no API key, token, cloud credential or NODE_OPTIONS.
+// nativePath is the existing safe fallback when the account shell cannot
+// supply PATH. The agent's other variables are assembled explicitly.
 const nativePath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 func (i ClaudeInstallation) isolated(ctx context.Context, state string, b pa.Bot) (Configuration, func(), error) {
@@ -76,7 +75,7 @@ func (i ClaudeInstallation) isolatedWithHistory(ctx context.Context, state strin
 		return Configuration{}, none, refusal(pa.Invalid, "native_state")
 	}
 	environment := []string{
-		"HOME=" + home, "USER=" + account, "PATH=" + nativePath, "LANG=C", "LC_ALL=C", "TMPDIR=" + tmp,
+		"HOME=" + home, "USER=" + account, "PATH=" + nativeToolPath(ctx, ""), "LANG=C", "LC_ALL=C", "TMPDIR=" + tmp,
 		"CLAUDE_CODE_EXECUTABLE=" + i.tools.CLI, "CLAUDE_AGENT_ACP_PROTOCOL=v1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
 		"DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 	}

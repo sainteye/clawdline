@@ -65,7 +65,7 @@ func (p *installedGrok) prepare(ctx context.Context, b pa.Bot) (Configuration, p
 		Executable: info.Path,
 		Arguments:  []string{"--permission-mode", pa.NativeMode(b.Agent, b.Mode), "agent", "--no-leader", "stdio"},
 		Environment: []string{
-			"HOME=" + home, "GROK_HOME=" + account, "PATH=" + filepath.Dir(info.Path) + string(os.PathListSeparator) + nativePath,
+			"HOME=" + home, "GROK_HOME=" + account, "PATH=" + nativeToolPath(ctx, filepath.Dir(info.Path)),
 			"GROK_MEMORY=0", "LANG=C", "LC_ALL=C",
 		},
 	}, caps, nil
