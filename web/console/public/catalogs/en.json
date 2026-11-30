@@ -12504,6 +12504,7 @@
   "projectAssistants.workFollowUpLimit": "Follow-up limit reached",
   "projectAssistants.dispatchedStripAwaitingDispatcher": "{count} awaiting Bot review",
   "projectAssistants.backgroundRecentMore": "Load more",
+  "projectAssistants.voiceWillSendChat": "Sends as soon as it is transcribed. Stay in this chat until it does.",
   "projectFiles.antigravityInstructions": "Antigravity instructions",
   "projectFiles.applicability": "File applicability; Session context may differ.",
   "projectFiles.sharedInstructions": "Shared instructions",

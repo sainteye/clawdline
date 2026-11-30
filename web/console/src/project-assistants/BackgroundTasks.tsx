@@ -13,9 +13,11 @@ export function liveBackgroundTask(task: BackgroundTask) {
   return task.state === "waiting" || task.state === "active" || task.state === "waiting_permission"
 }
 
-// A raw shell line (Codex reports the command itself) can carry the person's home
-// directory and runs far wider than a phone; name the action instead of echoing it.
-const shellLine = /;|&&|\|\||\||(^|[\s'"=])(\/Users\/|\/home\/|~\/|[A-Za-z]:\\)/
+// A raw shell line (Codex reports the command itself, Claude its Bash input) can
+// carry the person's home directory and runs far wider than a phone; name the
+// action instead of echoing it. A command is recognised by its punctuation, a
+// path, a flag, or a leading program the agents actually run.
+const shellLine = /;|&&|\|\||\||(^|[\s'"=])(\/Users\/|\/home\/|~\/|[A-Za-z]:\\)|(^|\s)--?[A-Za-z]|^(?:\.{0,2}\/|(?:git|go|npm|npx|node|cd|ls|cat|sed|grep|rg|find|head|tail|curl|make|python3?|bash|sh|zsh|gh|clawdline|tools\/\S+)(?:\s|$))/
 
 export function backgroundActivityLabel(activity: string, w: Words) {
   const shown = rowActivity(activity,w)
