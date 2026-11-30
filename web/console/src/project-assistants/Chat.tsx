@@ -17,6 +17,9 @@ import { useBotEdits, useBotExport } from "./chat-bot-edits"
 import { useChatMemory, type ChatLineFailure } from "./chat-memory"
 import { useChatCollections } from "./chat-collections"
 import type { ChatReader } from "./chat-reader"
+import { answerPermission } from "./chat-permission-answer"
+import { compactConversation, useTurnStop } from "./chat-turn-controls"
+export { withPermissionRecovery } from "./chat-permission-answer"
 import { authorized, command, errorCode, errorField as refusalField, failure, pictureDataURL, provablyNotSent, sendBlockedByInterruptedTurn, steeringRefused, uncertainAfterSend } from "./client"
 import { botIdentity, canRead, canWrite, currentPermission, draftIdentity, permissionDeadline, sameBot, sameConversation, sameFence, type HeldOutcome, type ViewState } from "./view-state"
 import { decisionReplyOf } from "./decision-reply"
@@ -147,14 +150,6 @@ async function transmitChatSend(
   }catch(error){return {attempted,receipt,error}}
 }
 /** Re-read a stale permission view without replaying the answer. */
-export async function withPermissionRecovery<T>(run:()=>Promise<T>,current:()=>boolean,recover:()=>void):Promise<T> {
-  try{return await run()}
-  catch(error){
-    const code=errorCode(error)
-    if(current()&&(code==="pa_cursor_expired"||code==="pa_stale_generation"))recover()
-    throw error
-  }
-}
 
 function retryOnReentry(row:HeldOutcome,source:SourceClient,observation:ChatObservation,recovering:string) {
   const replay=sendReplay.get(row)
@@ -366,8 +361,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const legacyBlocked=()=>!!view.unverifiedDrafts.active(draftKey,scope)||!!view.unverifiedDrafts.problem(draftKey)
     || (entryUnknown.current&&!view.unverifiedDrafts.continuing(draftKey,scope))
   const scroll=useRef<HTMLDivElement>(null),alive=useRef(true),currentData=useRef(data),lastSeq=useRef(0),epoch=useRef("")
-  const stopping=useRef(false),callViewFrontier=useRef(0)
-  const [stopStatus,setStopStatus]=useState<{turn:string;state:"sending"|"acknowledged"|"unknown"}|null>(null)
+  const callViewFrontier=useRef(0)
   const queue=useQueueState(),steeringScope=JSON.stringify([draftKey,scope.conversation_id,grant])
   const refreshRun=useRef<(manual:boolean)=>Promise<void>>(async()=>{}),refreshQueue=useRef<(manual?:boolean)=>Promise<void>>(async()=>{})
   const follow=useMemo(()=>new ChatFollow(source),[source])
@@ -1021,45 +1015,9 @@ ${currentDraft}`:submitted)
     if(view.heldOutcomes.setAside(draftKey)){setUnknown(false);repaintJournal()}
   }
 
-  const stop=async(expectedTurn?:string,signal?:AbortSignal)=>{
-    const active=currentData.current?.conversation.active_turn_id
-    if(!active||expectedTurn&&expectedTurn!==active||signal?.aborted||stopping.current||stopStatus?.turn===active||busy||!valid()||recovery.current)return "stop_unavailable"
-    stopping.current=true;setBusy(true);setStopStatus({turn:active,state:"sending"})
-    const action=command(key,"stop")
-    let attempted=false
-    try{
-      const result=await mutate((d,s)=>{
-        if(signal?.aborted||d.conversation.active_turn_id!==active)throw failure("pa_stale_generation")
-        attempted=true
-        return source.stop({command:action,fence:fence(d),turn_id:active},s)
-      })
-      if(valid()){
-        setReceipt(result.receipt)
-        if(result.receipt.state==="failed"){setStopStatus(null);fail(new Error("Stop request failed"));return "stop_refused"}
-        setStopStatus({turn:active,state:result.receipt.state==="unknown"?"unknown":"acknowledged"})
-        void refresh()
-      }
-      return result.receipt.state==="unknown"?"stop_outcome_unknown":result.receipt.state
-    }catch(e){
-      const uncertain=attempted&&memoryOutcomeUnknown(e)
-      if(valid()&&uncertain)setStopStatus({turn:active,state:"unknown"})
-      else if(valid()){setStopStatus(null);fail(e)}
-      return uncertain?"stop_outcome_unknown":"stop_refused"
-    }finally{stopping.current=false;if(valid())setBusy(false)}
-  }
-
+  const {stop,stopStatus,releaseUnconfirmed}=useTurnStop({source,botKey:key,currentData,busy,setBusy,valid,recovering:()=>recovery.current,mutate,fence,
+    setReceipt,fail,clearError:()=>{setError("");setErrorField(undefined)},refresh})
   const releaseRiskID=`pa-release-risk-${key.bot_id}`
-  // Releases a Bot whose earlier Agent cleanup is unconfirmed; the earlier
-  // turn keeps its unknown outcome and nothing is sent again.
-  const releaseUnconfirmed=async()=>{
-    if(busy||!valid()||recovery.current)return
-    setBusy(true)
-    try{
-      await mutate((d,s)=>source.stop({command:command(key,"stop"),fence:fence(d),turn_id:"",release_unconfirmed:true},s))
-      if(valid()){setError("");setErrorField(undefined);void refresh()}
-    }catch(e){if(valid())fail(e)}
-    finally{if(valid())setBusy(false)}
-  }
 
   const queueActions=useQueueActions({queue,source,botKey:key,view,steeringScope,turns,busy,setBusy,valid,recovering:()=>recovery.current,
     mutate,fence,refresh,setReceipt,fail})
@@ -1067,52 +1025,9 @@ ${currentDraft}`:submitted)
 
   const loadRules=useCallback((signal:AbortSignal)=>source.rules!(key,signal).then(r=>r.rules),[source,key])
 
-  const answer=async(offer:W.ProjectAssistantPermissionOffer,option:W.ProjectAssistantPermissionOption|null,text?:string,attempt?:string)=>{
-    let attempted=false,sentAt=0,idempotency=""
-    const trace=(phase:"request"|"settled"|"failed",code="")=>{if(attempt)traceDecision({attempt,phase,bot_id:key.bot_id,offer_id:offer.id,option:option?.id,idempotency_key:idempotency,code,ms:sentAt?performance.now()-sentAt:0})}
-    const displayed=()=>detailRows.current[offer.id]===offer||teamCards&&timelineRef.current.some(row=>row.permission===offer)
-    try{
-      const result=await withPermissionRecovery(()=>mutate(async(d,s)=>{
-        if(!displayed())throw failure("pa_read_only")
-        const summary=permissionRows.current.find(p=>p.id===offer.id),capturedEpoch=epoch.current
-        if(!summary||!samePermission(summary,offer)||!currentPermission(summary,headRef.current)||headRef.current?.pending_permission_count===0)throw failure("pa_stale_generation")
-        if(permissionState(offer)==="expired"||permissionState(summary)==="expired")throw failure("pa_expired")
-        const page=await read(request("detail",summary.detail_cursor,1),s),live=page.items[0]?.permission
-        // The second read also has an effect fence; ignored cancellation grants no action.
-        if(!valid()||s.aborted||recovery.current||capturedEpoch!==epoch.current||!displayed())throw failure("pa_read_only")
-        if(!canWrite(page.source)||!headRef.current||!sameFence(page.head.current_fence,headRef.current.current_fence)||!sameFence(page.head.current_fence,fence(d)))throw failure("pa_stale_generation")
-        if(!live||!samePermission(live,offer))throw failure("pa_stale_generation")
-        if(permissionState(live)==="expired")throw failure("pa_expired")
-        if(live.kind==="decision"&&live.state==="answered")throw {contract_version:"project-assistants.v1",error:{code:"pa_stale_version",field:"decision_answered",retry_after_seconds:0}}
-        if(live.state!=="pending"||!currentPermission(live,page.head)||!currentPermission(live,headRef.current))throw failure("pa_stale_generation")
-        // Any option the agent offered, Always allow and Never included (Codync; decided 2026-11-14).
-        if(option?!live.options.some(o=>o.id===option.id&&o.kind===option.kind):live.kind!=="decision"||!text)throw failure("pa_scope_denied")
-        const intent:W.ProjectAssistantPermissionAnswerRequest={command:command(key,"answer"),fence:live.fence,offer_id:live.id,turn_id:live.turn_id,option_id:option?.id??"",...(text?{text}:{})}
-        attempted=true;sentAt=performance.now();idempotency=intent.command.idempotency_key;trace("request")
-        return source.answer(intent,s)
-      },{reportReadFailure:false}),valid,()=>void refresh())
-      const receipt=result?.receipt
-      if(result?.contract_version!=="project-assistants.v1"||!admittedReceipt(receipt)||!receipt?.resource_id||
-        !receipt.command?.key||!sameBot(receipt.command.key,key))throw failure("pa_outcome_unknown")
-      trace("settled",`${receipt.state}${valid()&&!recovery.current?"":"-unapplied"}`)
-      if(valid()&&!recovery.current){
-        if(displayed()){
-          collections.setDetail(offer.id,{...offer,state:"answered" as const,selected_option_id:option?.id??"",...(offer.decision?{decision:{...offer.decision,answer_text:option?.label??text??""}}:{})})
-        }
-        if(offer.kind==="decision"&&receipt.state!=="unknown")setDecisionTurns(old=>({...old,[offer.id]:receipt.resource_id}))
-        void refresh()
-      }
-    }catch(e){
-      const code=errorCode(e)
-      trace("failed",code||"unknown")
-      if(code==="pa_expired"||code==="pa_stale_version")void refresh()
-      // Only a request that left and may have taken effect is unknown; a
-      // typed refusal from the source keeps its code and field.
-      if(attempted&&code!=="pa_outcome_unknown"&&uncertainAfterSend(e))
-        throw failure("pa_outcome_unknown")
-      throw e
-    }
-  }
+  const answer=(offer:W.ProjectAssistantPermissionOffer,option:W.ProjectAssistantPermissionOption|null,text?:string,attempt?:string)=>answerPermission({
+    source,botKey:key,reader:lent.current!,collections,mutate,fence,teamCards,timelineRef,refresh,
+    decided:(offerID,turnID)=>setDecisionTurns(old=>({...old,[offerID]:turnID}))},offer,option,text,attempt)
 
   const earlier=async()=>{
     const captured=headRef.current,capturedEpoch=epoch.current,cursor=more
@@ -1206,22 +1121,7 @@ ${currentDraft}`:submitted)
     turns,messages,w,newSessionCount,activeTurnID:head?.conversation.active_turn_id,
     onClearContextUsage:clearHeadContextUsage,onRefresh:()=>void refresh(true)
   })
-  const compactNow=async()=>{
-    if(compacting)return
-    setCompactRequest({state:"sending"})
-    let turnID=""
-    try{
-      await mutate(async(d,s,page)=>{
-        if(d.conversation.active_turn_id||page.snapshot!.queued_messages.length||page.head.queued_turn_count||page.head.unknown_turn_count)throw failure("pa_capacity_full")
-        const intent:W.ProjectAssistantSendRequest={command:command(key,"send",`compact-${crypto.randomUUID()}`),fence:page.head.current_fence,text:"",quote_message_id:"",compact:true}
-        const result=await source.send(intent,s)
-        if(!sendAcknowledgement(result,intent)||!result.receipt.resource_id)throw failure("pa_outcome_unknown")
-        turnID=result.receipt.resource_id
-      })
-      if(valid())setCompactRequest({state:"running",turnID})
-    }catch(e){if(valid())setCompactRequest({state:"failed",code:compactRefusalCode(e)})}
-    finally{if(valid())void refresh(true)}
-  }
+  const compactNow=()=>compactConversation({source,botKey:key,mutate,valid,refresh},compacting,setCompactRequest)
   const callObservation=():BotVoiceObservation|null=>{
     const d=currentData.current,h=headRef.current
     if(!d||!h||!epoch.current||!valid()||recovery.current||error||source.current?.()===false
