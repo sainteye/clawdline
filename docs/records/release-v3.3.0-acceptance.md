@@ -77,8 +77,13 @@ All three installed App executables matched the signed App archive.
 
 ## Hosted console and website
 
-The hosted console build from the release commit passed its production
-declaration check. Deployment to `app.clawdline.com` was not performed in this
-turn; production served `926d72289`, an ancestor of the release. The website
-download links live in the private Cloud service repository and were not
-changed here.
+After the operator approved the deployment, Pages deployment `704a9d19` was
+published from the release commit; production had served `926d72289`, an
+ancestor. `tools/wait-hosted-console.sh` verified the `0c9738f03` stamp, the
+CloudGate branch in the served main bundle, the complete production declaration,
+both stamp-named stylesheets as CSS, and all nine advertised catalogs (English
+and Taiwan Traditional Chinese complete). Chrome loaded the styled console and
+the paired Mac's Session list over Cloud.
+
+The website download links live in the private Cloud service repository and
+were not changed here.
