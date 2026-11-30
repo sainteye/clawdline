@@ -78,7 +78,7 @@ web/console/src/project-assistants/OutputViewer.tsx	OutputViewer	126	39
 web/console/src/project-assistants/PaMenu.tsx	PaMenu	110	29
 web/console/src/project-assistants/Routines.tsx	RoutinePanel	224	87
 web/console/src/project-assistants/fixtures.ts	fixtureSource	511	137
-web/console/src/project-assistants/read-views.ts	readView	162	75
+web/console/src/project-assistants/read-views.ts	readView	155	72
 web/console/src/project-assistants/tower/BotTower.tsx	BotTower	363	108
 web/console/src/project-assistants/tower/tower-draw.ts	drawBot	163	32
 web/console/src/project-assistants/useRosterDrag.ts	useRosterDrag	226	48

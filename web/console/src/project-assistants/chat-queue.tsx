@@ -10,6 +10,7 @@ import { BotMentionText, type BotMentionCandidate } from "./BotMentionField"
 import { decodeBotMentions, encodeBotMentions } from "./bot-mentions"
 import type { ChatMutate } from "./chat-outcome"
 import type { Words } from "./words"
+import { queueWords } from "./queue-words"
 
 const refusedSteeringByView = new WeakMap<ViewState, Map<string, string>>()
 
@@ -156,24 +157,28 @@ export interface ChatQueueProps {
   mentions: BotMentionCandidate[]
   activeTurn: W.ProjectAssistantReadTurnSummary | undefined
   paused: boolean
+  language: string
   w: Words
 }
 
 /** The messages waiting behind the running turn, each with its edit, Send now and remove actions. */
-export function ChatQueue({queued,turns,queue,actions,thread,source,view,steeringScope,enabled,busy,mentions,activeTurn,paused,w}:ChatQueueProps) {
+export function ChatQueue({queued,turns,queue,actions,thread,source,view,steeringScope,enabled,busy,mentions,activeTurn,paused,language,w}:ChatQueueProps) {
   if(!queued.length)return null
+  const q=queueWords(language)
   const {editor:queueEditor,setEditor,editBusy}=queue
   const {editorOpen,editQueued,actOnQueued}=actions
   return <div className="pa-queue" role="list" aria-label={w.queued}>{queued.map(message=>{
     const queuedTurn=turns.find(turn=>turn.message_id===message.id&&turn.state==="queued")
     const pending=queue.action?.id===message.id?queue.action.operation:null
     const hold=queuedTurn?.queue_edit_id
+    // Being sent into the running reply: every action waits for the agent's answer.
+    const steering=!!queuedTurn?.steering
     const editable=!thread&&message.kind==="user"&&!decisionReplyOf(message)&&!!queuedTurn&&source.canEditQueue?.()&&!!source.editQueue
     const editor=editable&&queueEditor&&queueEditor.turnID===queuedTurn.id&&queueEditor.editID===hold?queueEditor:null
-    return <div className="pa-queued" role="listitem" data-editing={editor?true:undefined} key={message.id} aria-busy={pending?true:undefined}>
+    return <div className="pa-queued" role="listitem" data-editing={editor?true:undefined} data-steering={steering||undefined} key={message.id} aria-busy={pending||steering?true:undefined}>
       <div className="pa-queued-content">
         <span className="pa-queued-preview"><span className="pa-queued-label">{queuedLabel(message.id,turns,paused,w)} · </span><QueuedText message={message} mentions={mentions} w={w}/></span>
-        <small className="pa-queued-reason">{steerFallbackReason(steerFallback(queuedTurn),w)}</small>
+        <small className="pa-queued-reason" role={steering?"status":undefined}>{steering?q.steering:steerFallbackReason(steerFallback(queuedTurn),w)}</small>
         {editor&&<textarea className="pa-queued-editor" ref={queue.input} rows={1} cols={1}
           aria-label={w.editQueued} aria-description={w.queueHeld} value={decodeBotMentions(editor.text).display} disabled={!enabled||editBusy}
           onChange={event=>setEditor({...editor,text:encodeBotMentions(event.target.value,decodeBotMentions(editor.text).picks)})}/>}
@@ -191,19 +196,19 @@ export function ChatQueue({queued,turns,queue,actions,thread,source,view,steerin
         </button>
       </>:<>
         {editable&&<button className="pa-queued-action pa-queued-edit" type="button" aria-label={w.editQueued}
-          aria-description={hold?w.queueHeld:undefined} title={hold?`${w.editQueued} · ${w.queueHeld}`:w.editQueued}
-          disabled={!enabled||busy||editBusy||editorOpen}
+          aria-description={steering?q.steering:hold?w.queueHeld:undefined} title={steering?`${w.editQueued} · ${q.steering}`:hold?`${w.editQueued} · ${w.queueHeld}`:w.editQueued}
+          disabled={!enabled||busy||editBusy||editorOpen||steering}
           onClick={()=>hold?setEditor({turnID:queuedTurn.id,editID:hold,text:message.text}):void editQueued("begin",queuedTurn.id,"",message.text)}>
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>
         </button>}
         {queuedTurn&&(source.canReplyInput?.()||!message.files?.length&&!message.attachments?.length)&&queuedSendNow(source,queuedTurn,activeTurn,refusedSteeringTurn(view,steeringScope))&&
           <button type="button" className="pa-queued-action pa-queued-send" aria-label={w.sendNow} title={w.sendNow}
-            disabled={!enabled||busy||editBusy||!!hold} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"send_now")}>
+            disabled={!enabled||busy||editBusy||!!hold||steering} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"send_now")}>
             {pending==="send_now"?<span className="pa-send-spinner" aria-hidden="true"/>:"↳"}
           </button>}
         {queuedTurn&&source.canUnqueue?.()&&
-          <button type="button" className="pa-queued-action pa-queued-remove" aria-label={w.removeQueued} title={w.removeQueued}
-            disabled={!enabled||busy||editBusy} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"stop")}>
+          <button type="button" className="pa-queued-action pa-queued-remove" aria-label={w.removeQueued} title={steering?`${w.removeQueued} · ${q.steering}`:w.removeQueued}
+            disabled={!enabled||busy||editBusy||steering} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"stop")}>
             {pending==="stop"?<span className="pa-send-spinner" aria-hidden="true"/>:"×"}
           </button>}
       </>}</div>

@@ -219,7 +219,7 @@ func viewTurn(raw string, h app.ReadViewHead) (app.ReadTurnSummary, error) {
 	if err := viewCheckFence(turn.Fence, h, false); err != nil {
 		return app.ReadTurnSummary{}, err
 	}
-	summary := app.ReadTurnSummary{ID: turn.ID, Fence: turn.Fence, MessageID: turn.MessageID, State: turn.State, Attempts: turn.Attempts, QueueEditID: turn.QueueEditID, Origin: turn.Origin, ReleasedRestart: turn.ReleasedRestart, SteerFallback: turn.SteerFallback}
+	summary := app.ReadTurnSummary{ID: turn.ID, Fence: turn.Fence, MessageID: turn.MessageID, State: turn.State, Attempts: turn.Attempts, QueueEditID: turn.QueueEditID, Origin: turn.Origin, ReleasedRestart: turn.ReleasedRestart, SteerFallback: turn.SteerFallback, Steering: turn.State == pa.TurnQueued && turn.Steering}
 	if turn.StartedAt != nil {
 		summary.StartedAt = turn.StartedAt.UTC().Format(time.RFC3339)
 	}

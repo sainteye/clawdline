@@ -898,6 +898,10 @@
           "type": "string",
           "description": "Optional reason for a queued follow-up. Readers ignore it in all other states and show unrecognized reasons as queued."
         },
+        "steering": {
+          "type": "boolean",
+          "description": "True while this queued message is being sent into the running turn and the agent has not answered; Send now, edit and remove wait until it settles."
+        },
         "joined_turn_id": {
           "type": "string",
           "description": "The running turn this queued message was sent into with Send now; absent otherwise."
@@ -2907,6 +2911,10 @@
         "steer_fallback": {
           "type": "string",
           "description": "Optional reason for a queued follow-up. Readers ignore it in all other states and show unrecognized reasons as queued."
+        },
+        "steering": {
+          "type": "boolean",
+          "description": "True while this queued message is being sent into the running turn and the agent has not answered; Send now, edit and remove wait until it settles."
         },
         "queue_edit_id": {
           "type": "string"

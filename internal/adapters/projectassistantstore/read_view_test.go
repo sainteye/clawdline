@@ -172,6 +172,22 @@ func TestReadViewCarriesTheSteerFallbackOfAQueuedTurn(t *testing.T) {
 	}
 }
 
+// A queued message being steered says so, so the console can show it and
+// hold its actions. (The store refuses Steering on any other state.)
+func TestReadViewSaysWhenAQueuedTurnIsBeingSteered(t *testing.T) {
+	for _, steering := range []bool{true, false} {
+		e, _, _ := viewFixture(t, 1, 0, false)
+		e.Turns[0].State = pa.TurnQueued
+		e.Turns[0].StartedAt = nil
+		e.Turns[0].Steering = steering
+		_, _, views, _ := restoreViews(t, e)
+		v := readView(t, views, viewQuery(e.Bot))
+		if len(v.Snapshot.PendingTurns) != 1 || v.Snapshot.PendingTurns[0].Steering != steering {
+			t.Fatalf("steering = %+v, want %v", v.Snapshot.PendingTurns, steering)
+		}
+	}
+}
+
 func TestReadViewTreatsFutureSteerFallbackAsPlainQueued(t *testing.T) {
 	e, _, _ := viewFixture(t, 1, 0, false)
 	e.Turns[0].State = pa.TurnQueued
