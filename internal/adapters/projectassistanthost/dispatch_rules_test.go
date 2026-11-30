@@ -175,9 +175,11 @@ func TestAlwaysAllowSavesAVisibleRevocableBotToProjectRule(t *testing.T) {
 	ctx := context.Background()
 	done := dispatchToProject(n, "always")
 	answerDispatchCard(t, n, awaitDispatchCard(t, n, 1), dispatchAllowAlways)
-	if out := receiveDispatch(t, done); out.err != nil {
-		t.Fatalf("always: %+v", out)
+	first := receiveDispatch(t, done)
+	if first.err != nil {
+		t.Fatalf("always: %+v", first)
 	}
+	waitHostChildOpening(t, n.f.o.Broker, first.link.TaskID)
 	s, err := n.f.h.Service()
 	if err != nil {
 		t.Fatal(err)
@@ -196,17 +198,22 @@ func TestAlwaysAllowSavesAVisibleRevocableBotToProjectRule(t *testing.T) {
 		t.Fatalf("rule not visible: %+v", rules)
 	}
 	// The second dispatch to the same destination does not ask again.
-	if out := receiveDispatch(t, dispatchToProject(n, "always-2")); out.err != nil || len(dispatchCards(t, n)) != 1 {
-		t.Fatalf("saved rule asked again: %+v cards=%d", out, len(dispatchCards(t, n)))
+	second := receiveDispatch(t, dispatchToProject(n, "always-2"))
+	if second.err != nil || len(dispatchCards(t, n)) != 1 {
+		t.Fatalf("saved rule asked again: %+v cards=%d", second, len(dispatchCards(t, n)))
 	}
+	waitHostChildOpening(t, n.f.o.Broker, second.link.TaskID)
 	if err = s.RemoveRule(ctx, pa.Command{Key: n.bot.Key, Operation: pa.RuleRemoveOperation, IdempotencyKey: "remove-dispatch-rule"}, saved[0]); err != nil {
 		t.Fatal(err)
 	}
 	if left, err := n.f.h.dispatchRules(ctx, n.bot.Key); err != nil || len(left) != 0 {
 		t.Fatalf("revoked rule remains: %v %v", left, err)
 	}
-	dispatchToProject(n, "after-revoke")
-	awaitDispatchCard(t, n, 2)
+	revoked := dispatchToProject(n, "after-revoke")
+	answerDispatchCard(t, n, awaitDispatchCard(t, n, 2), dispatchDecline)
+	if out := receiveDispatch(t, revoked); pa.Code(out.err) != pa.Declined {
+		t.Fatalf("declined after revocation: %+v", out)
+	}
 }
 
 func TestUnansweredProjectDispatchCardNeverDispatches(t *testing.T) {

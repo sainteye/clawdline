@@ -287,7 +287,6 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 	}
 	f := newHostFixture(t)
 	f.o.Limits.PromptTimeout = 15 * time.Second
-	f.o.Limits.CleanupTimeout = 2 * time.Second
 	peerError := filepath.Join(t.TempDir(), "mcp-error")
 	env := []string{"CLAWDLINE_HOST_MCP_PEER=1", "GORACE=atexit_sleep_ms=0", "CLAWDLINE_TEST_MCP_ERROR=" + peerError}
 	resolver := leadDispatchResolver{fixtureResolver: fixtureResolver{f}}
@@ -307,7 +306,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 		t.Fatal(err)
 	}
 	f.o.Provider = func() (app.Provider, error) {
-		return acp.NewProvider(acp.ProviderOptions{Configurations: map[pa.Agent]acp.Configuration{pa.Codex: {Executable: executable, Arguments: []string{"-test.run=^TestHostOwnedMCPPeer$"}, Environment: env}}, Limits: acp.Limits{RPCPending: 8, Notifications: 32, FrameBytes: 1 << 20, CaptureBytes: 1 << 20, StderrBytes: 1024, OwnedDescendants: 64, WriteTimeout: time.Second, CleanupTimeout: 2 * time.Second, RPCTimeout: 10 * time.Second, DescendantPoll: 10 * time.Millisecond}, Verify: func(_ context.Context, b pa.Bot, _ acp.Configuration) (pa.Capabilities, error) {
+		return acp.NewProvider(acp.ProviderOptions{Configurations: map[pa.Agent]acp.Configuration{pa.Codex: {Executable: executable, Arguments: []string{"-test.run=^TestHostOwnedMCPPeer$"}, Environment: env}}, Limits: acp.Limits{RPCPending: 8, Notifications: 32, FrameBytes: 1 << 20, CaptureBytes: 1 << 20, StderrBytes: 1024, OwnedDescendants: 64, WriteTimeout: time.Second, CleanupTimeout: f.o.Limits.CleanupTimeout, RPCTimeout: 10 * time.Second, DescendantPoll: 10 * time.Millisecond}, Verify: func(_ context.Context, b pa.Bot, _ acp.Configuration) (pa.Capabilities, error) {
 			return pa.Capabilities{Key: b.Key, Project: b.Project, Agent: b.Agent, CLIVersion: "scripted", AdapterVersion: "scripted", Evidence: "Go peer only; no vendor admission", ReadOnlyEnforced: true, NativeMemory: pa.NativeMemoryDisabled, NativeMemoryVerified: true, SendMessage: true}, nil
 		}})
 	}
