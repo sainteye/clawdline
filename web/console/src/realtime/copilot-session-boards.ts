@@ -24,7 +24,7 @@ export const SESSION_BOARD_TOOLS = [
     description: 'Apply the exact prepared plan only when the person has just said “confirm message board” or 「確認留言板」 after hearing the plan. No arguments or changed details. If the machine returns an error, report it without claiming anything was saved.',
     parameters: { type: 'object', properties: {} },
   },
-]
+] as const
 
 type Plan = {
   sourceKey: string; command: SessionBoardCommand; request: string; preparedAt: number
