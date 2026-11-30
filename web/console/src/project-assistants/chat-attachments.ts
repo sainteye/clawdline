@@ -55,6 +55,10 @@ function attachFiles(c:AttachStep,selected:readonly File[]) {
     setImages(old=>[...old,...added])
   })
     .catch(fail)
+    .finally(()=>{
+      const pending=--imageReads.current
+      if(valid())setReadingImages(pending)
+    })
 }
 
 export interface ChatAttachmentsInputs {

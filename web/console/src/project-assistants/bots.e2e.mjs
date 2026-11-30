@@ -700,16 +700,19 @@ async function attachmentRecoveryChecks(page,origin,language,shot,log) {
     const ctx=canvas.getContext("2d")
     ctx.fillStyle="#2490ca";ctx.fillRect(0,0,80,60)
     const bytes=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"))
-    data.items.add(new File([bytes],"fixture.png"))
+    for(const number of [1,2,3])data.items.add(new File([bytes],`fixture-${number}.png`))
     node.dispatchEvent(new DragEvent("dragover",{bubbles:true,cancelable:true,dataTransfer:data}))
     const drop=new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:data})
     node.dispatchEvent(drop)
     return drop.defaultPrevented
   })
   assert.equal(dropped,true,"the Bot chat did not accept a dropped picture")
-  await page.waitForFunction(()=>document.querySelector(".pa-pictures img")?.naturalWidth===80)
-  assert.equal((await log()).filter(r=>r.method==="send").length,0,"dropping a picture sent a message")
-  const preview=chat.getByRole("button",{name:zh?"圖片預覽":"Image preview",exact:true})
+  const loadedImages=chat.locator(".pa-pictures img")
+  await page.waitForFunction(()=>[...document.querySelectorAll(".pa-pictures img")].filter(img=>img.naturalWidth===80).length===3)
+  const send=chat.locator(".pa-composer .pa-send")
+  assert.equal(await send.isEnabled(),true,"Send stays disabled after all three picture previews load")
+  assert.equal((await log()).filter(r=>r.method==="send").length,0,"dropping pictures sent a message")
+  const preview=chat.getByRole("button",{name:zh?"圖片預覽":"Image preview",exact:true}).first()
   const thumbnail=preview.locator("img")
   const original=await thumbnail.getAttribute("src")
   const markup=page.locator(".image-markup")
@@ -754,10 +757,13 @@ async function attachmentRecoveryChecks(page,origin,language,shot,log) {
   assert.equal(await editor.inputValue(),"First line\n")
   assert.equal((await log()).filter(r=>r.method==="send").length,0,"saving a mark sent the draft")
   await editor.fill("unknown")
-  await chat.locator(".pa-composer .pa-send").click()
+  const expectedPictures=await loadedImages.evaluateAll(images=>images.map(image=>image.src))
+  await send.click()
   const pending=chat.locator(".pa-chat-scroll .pa-unsent").first()
   await pending.waitFor()
-  const picture=(await log()).find(row=>row.method==="send").request.images[0]
+  const submittedPictures=(await log()).find(row=>row.method==="send").request.images
+  assert.deepEqual(submittedPictures,expectedPictures,"the send must include all three pictures in order")
+  const [picture]=submittedPictures
   assert.equal(picture,marked)
   assert.match(picture,/^data:image\/png;base64,/)
   assert.equal(await page.evaluate(async url=>{
@@ -781,7 +787,7 @@ async function attachmentRecoveryChecks(page,origin,language,shot,log) {
   assert.equal(writes.length,2)
   assert.deepEqual(writes[1].request,writes[0].request,"retry must keep the original picture and command ID")
   assert.equal(await editor.inputValue(),"A new draft")
-  return ["a new line does not send","zoom, circle, cancel, undo, and send marked pixels","drop attaches a picture without sending","uncertain send stays in the transcript","retry keeps the picture and command ID","a separate draft survives retry"]
+  return ["a new line does not send","zoom, circle, cancel, undo, and send marked pixels","all three picture previews load before one explicit send includes them in order","uncertain send stays in the transcript","retry keeps the pictures and command ID","a separate draft survives retry"]
 }
 
 // The composer's trailing button places the call while the box is empty; the live call's
@@ -890,8 +896,8 @@ try {
     const w=language==="en"?{allBots:"All Bots",select:"Select a Bot to start reading",more:"Load more",message:"Message",back:"Back to Bots",permission:"Permission request",always:"Always allow (unavailable)",allow:"Allow once",unknown:"Outcome unknown; no automatic retry",create:"Create Bot",name:"Name",submit:"Create",sessions:"Collapse Bots",earlier:"Earlier messages",refresh:"Check for updates"}:{allBots:"所有 Bots",select:"選擇一位 Bot 開始閱讀",more:"載入更多",message:"訊息",back:"返回 Bots",permission:"權限請求",always:"一律允許（不提供）",allow:"允許這次",unknown:"結果未知；不會自動重送",create:"新增 Bot",name:"名稱",submit:"建立",sessions:"收起 Bots",earlier:"較早的訊息",refresh:"檢查新訊息"}
     const browser=await engine.launch({headless:true,...(engine.name()==="chromium"?{args:["--disable-features=OmniboxEverywhere"]}:{})}),name=`${engine.name()}-${width}-${language}`
     const page=await browser.newPage({viewport:{width,height:width===1440?960:width===1280?800:844},reducedMotion:"reduce",hasTouch:!!(process.env.BOTS_WORK_PROGRESS_ONLY||process.env.BOTS_ATTACHMENTS_ONLY)&&width<701})
-    // The settings-only fixture has no daemon for chat presence or voice.
-    if(process.env.BOTS_BACKGROUND_THREADS_ONLY||process.env.BOTS_READ_RACE==="report")await page.addInitScript(()=>{
+    // These cases only exercise the synthetic source and do not need chat presence or voice.
+    if(process.env.BOTS_ATTACHMENTS_ONLY||process.env.BOTS_BACKGROUND_THREADS_ONLY||process.env.BOTS_READ_RACE==="report")await page.addInitScript(()=>{
       Object.defineProperty(document,"hasFocus",{value:()=>false})
       Object.defineProperty(navigator,"mediaDevices",{value:undefined})
     })
