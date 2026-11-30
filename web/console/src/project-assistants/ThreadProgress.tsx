@@ -1,6 +1,7 @@
 import type { ProjectAssistantPermissionOffer, ProjectAssistantReadTraceSummary, ProjectAssistantTrace } from "@clawdline/contract"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { richText } from "../legacy/js/view/markdown.js"
+import { BackgroundStop } from "./BackgroundTasks"
 import { ThinkingOrb } from "./ThinkingOrb"
 import { visibleTrace, workingCategory } from "./Trace"
 import { elapsedText, plainStep, progressFacts, threadProgressBounds, type PlainStep } from "./thread-progress"
@@ -108,4 +109,19 @@ function ProgressStep({ id, step, w }: { id: string; step?: PlainStep; w: Words 
         : <pre className="pa-thread-step-detail">{step.detail}</pre>}
     </details>
   </li>
+}
+
+/** The thread page's slot for the card: present only while a thread's turn runs. */
+export function ThreadLiveProgress({ thread, live, turn, activeTurn, writable, composer, stop, stopDisabled, ...card }: {
+  thread: boolean; live: boolean; turn?: string; activeTurn?: string; writable: boolean
+  steps: readonly Summary[]
+  details: Readonly<Record<string, ProjectAssistantTrace | ProjectAssistantPermissionOffer>>
+  onDetail: (row: Summary) => Promise<boolean | undefined>
+  composer: () => HTMLTextAreaElement | null | undefined
+  stop: () => void; stopDisabled: boolean; w: Words
+}) {
+  if (!thread || !live || !turn) return null
+  return <ThreadProgress key={turn} {...card}
+    onAddMessage={writable ? () => composer()?.focus() : undefined}
+    stop={activeTurn ? <BackgroundStop labeled w={card.w} key={activeTurn} disabled={stopDisabled} action={stop}/> : undefined}/>
 }

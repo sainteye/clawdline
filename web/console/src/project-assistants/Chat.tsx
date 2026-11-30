@@ -79,7 +79,7 @@ import {FallbackProgress} from "./FallbackProgress"
 import { WorkingTransition } from "./WorkingTransition"
 import { ChatJump, followAfterResize, useUnseen } from "./ChatJump"
 import { ThreadBrief } from "./ThreadBrief"
-import { ThreadProgress } from "./ThreadProgress"
+import { ThreadLiveProgress } from "./ThreadProgress"
 import { botWorkspaceName, providerSetupFailure, readOnlyReason, settingsReadOnlyReason } from "./source-errors"
 import { TurnInterruption, TurnReviewNotice } from "./TurnInterruption"
 import { RuleList } from "./RuleList"
@@ -480,7 +480,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const callStart=useBotCallStart({call,name:bot.name,language,greeting,shortcut:voiceShortcut,realtime:realtimeCall,
     available:!thread&&!leadSetup.blocked&&botVoice.configured!==null,
     ready:realtimeCall?canVoiceCall:canCall})
-  const {afterMessage,botDirectoryState,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,openRequest,orphanTraces,pendingSend,queuedCount,requestBots,requestCards,requestIO,requestReading,requests,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,setOpenRequest,showDispatched,stopText,unknownCount,visibleTurn}=useChatActivity({activeTurn,activity,bot,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,roster,sendBaselineSeq,sending,source,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w})
+  const {workingSteps,afterMessage,botDirectoryState,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,openRequest,orphanTraces,pendingSend,queuedCount,requestBots,requestCards,requestIO,requestReading,requests,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,setOpenRequest,showDispatched,stopText,unknownCount,visibleTurn}=useChatActivity({activeTurn,activity,bot,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,roster,sendBaselineSeq,sending,source,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w})
   const queuePaused=queuedCount>0&&unknownCount>0&&!restartNotice
   const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,data,draftKey,editingHandoff,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,send,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
   const {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping:backgroundStopping,outcomes:backgroundOutcomes,error:backgroundError}=useBackgroundTasks({
@@ -557,9 +557,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       </h2>
       <BotBrowserChip source={source} current={current} bot={bot} hidden={recoveryRequired} paused={!!browserOpener} onOpen={setBrowserOpener}/>
     </header>}
-    {thread&&live&&visibleTurn&&<ThreadProgress key={visibleTurn.id} steps={liveSteps} details={details} onDetail={readTraceDetail} w={w}
-      onAddMessage={enabled?()=>scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")?.focus():undefined}
-      stop={data?.conversation.active_turn_id?<BackgroundStop labeled w={w} key={data.conversation.active_turn_id} disabled={!enabled||!canWrite(data.source)||!!currentStop||busy} action={()=>void stop()}/>:undefined}/>}
+    <ThreadLiveProgress thread={!!thread} live={live} turn={visibleTurn?.id} activeTurn={data?.conversation.active_turn_id} steps={liveSteps} details={details} onDetail={readTraceDetail} w={w}
+      writable={enabled} composer={()=>scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")}
+      stopDisabled={!enabled||!data||!canWrite(data.source)||!!currentStop||busy} stop={()=>void stop()}/>
     {!reconnecting&&<ChatErrorLine error={error} errorField={errorField} memoryError={memoryError} checkingUpdates={checkingUpdates}
       retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>}
     {decisionHandled&&<div className="pa-decision-handled" role="status"><span>{w.decisionHandled}</span>
@@ -604,7 +604,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
           onProgress={turn===restartInterruption&&messages.some(message=>message.id===turn.message_id)?()=>viewHandoffHistory(turn.message_id):undefined}/>)}
       <FallbackProgress primary={bot.agent} turn={activeTurn??turns.find(t=>t.attempts?.length)} w={w}/>
       <WorkingTransition showTime={!thread} turn={visibleTurn} activity={currentActivity} subject={workingSubject(visibleTurn,timeline,w)} stopStatus={stopText} waiting={mood==="needsInput"} live={live} ready={!!data} w={w}
-        steps={liveSteps.length&&!thread?expanded=><Trace inline expanded={expanded} summaries={liveSteps} details={details} more={liveTraceTurn===moreTraceTurn} onMore={loadMoreTraces}
+        steps={workingSteps.length?expanded=><Trace inline expanded={expanded} summaries={workingSteps} details={details} more={liveTraceTurn===moreTraceTurn} onMore={loadMoreTraces}
           onDetail={readTraceDetail} w={w}/>:undefined}/>
       {stopText&&!visibleTurn&&<p className="pa-turn" role="status">{stopText}</p>}
       {queueLimited&&!queuePaused&&<p className="pa-turn" role="status">{w.queueLimited}</p>}

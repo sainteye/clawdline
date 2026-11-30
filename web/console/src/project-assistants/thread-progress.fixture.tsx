@@ -34,7 +34,7 @@ const details:Record<string,W.ProjectAssistantTrace>={
 function Page(){
   return <div className="project-assistants" style={{maxWidth:params.get("wide")?960:undefined,margin:"0 auto"}}>
     <div className="pa-chat pa-chat-surface">
-      <header className="pa-chat-header pa-thread-header"><div className="pa-thread-heading"><h2>修正背景停止</h2><small>{w.backgroundRunning??"執行中"}</small></div></header>
+      <header className="pa-chat-header pa-thread-header"><div className="pa-thread-heading"><h2>修正背景停止</h2><small>{w.backgroundWorking}</small></div></header>
       <ThreadProgress steps={steps} details={details} onDetail={async()=>true} w={w}
         onAddMessage={()=>document.querySelector<HTMLTextAreaElement>("textarea")?.focus()}
         stop={<BackgroundStop labeled w={w} action={()=>{document.body.dataset.stopped="1"}}/>}/>

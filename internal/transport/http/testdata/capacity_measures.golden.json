@@ -3054,6 +3054,16 @@
     "Note": true
   },
   {
+    "Name": "console.thread_progress_recent_steps",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "console.thread_progress_stuck_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "console.transcript_backoff_seconds",
     "Known": true,
     "Note": true

@@ -96,6 +96,8 @@ export function useChatActivity(c:ChatActivityInputs) {
     if(!queuedIDs.has(message.id)&&(message.kind==="user"||message.kind==="assistant"&&!turnAnchors.has(message.turn_id)))turnAnchors.set(message.turn_id,message.id)
   }
   const liveSteps=liveTraceTurn?traceGroups.get(liveTraceTurn)??[]:[]
+  // A thread page shows its live steps in the progress card instead of under the working line.
+  const workingSteps=thread?[]:liveSteps
   const latestStep=liveSteps.find(row=>workingCategory(row.category))
   const currentActivity=liveTraceTurn?activity[liveTraceTurn]||(latestStep?traceLabel(latestStep.category,w):""):""
   const currentStop=stopStatus&&stopStatus.turn===data?.conversation.active_turn_id?stopStatus.state:undefined
@@ -120,5 +122,5 @@ export function useChatActivity(c:ChatActivityInputs) {
   const restartInterruption=turns.find(turn=>turn.state==="unknown"&&(turn.failure_field==="restart"||turn.failure_field==="restart_confirmed"))
   const userTurns=new Set(messages.filter(message=>message.kind==="user").map(message=>message.turn_id))
   const restartWaitingCount=turns.filter(turn=>["queued","accepted"].includes(turn.state)&&userTurns.has(turn.id)).length
-  return {afterMessage,botDirectoryState,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,openRequest,orphanTraces,pendingSend,queuedCount,requestBots,requestCards,requestIO,requestReading,requests,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,setOpenRequest,showDispatched,stopText,unknownCount,visibleTurn}
+  return {workingSteps,afterMessage,botDirectoryState,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,openRequest,orphanTraces,pendingSend,queuedCount,requestBots,requestCards,requestIO,requestReading,requests,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,setOpenRequest,showDispatched,stopText,unknownCount,visibleTurn}
 }
