@@ -525,7 +525,7 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
                     actor: sessionBoardActor(row.assistant ?? presentation?.assistant,
                       status?.sessionId, title, status?.persona, presentation?.icon),
                     render: (board) => <ProjectedRow boardLead={board?.lead} boardAvatar={board?.avatar} key={destinationKey(row.destination)}
-                    title={title} icon={presentation?.icon} cwd={presentation?.cwd}
+                    title={title} icon={presentation?.icon}
                     machineScope={row.machineScope === true} coordinatorBound={row.coordinatorBound === true}
                     status={status} botDispatch={presentation?.botDispatch}
                     lingerCloseAt={childDeadline(row)}

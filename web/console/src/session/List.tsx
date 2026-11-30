@@ -17,6 +17,7 @@ import { retainedStateWords, sessionReadingChinese } from "../session-reading.js
 import { rowPersonaLine } from "../personas.js"
 import { paintRowSkills, useRowSkills } from "./SkillUse.js"
 import { usePersonas } from "./PersonaBot.js"
+import { assistantLabel } from "./antigravity-ui.js"
 import { listRunningAgents } from "./background.js"
 import { runWorkingClock } from "./working-clock.js"
 import "./list-density.css"
@@ -42,7 +43,10 @@ function RowIdentity({ title, icon, assistant, crown = false, bound = false, boa
   title: string; icon: SessionRow["icon"]; assistant?: SessionRow["assistant"]
   crown?: boolean; bound?: boolean; boardLead?: boolean; boardAvatar?: SessionRow["icon"] | null
 }) {
-  const who = assistant ? L.whoHTML(assistant) : ""
+  // The agent is the logo alone, so the title keeps the width; its name stays the
+  // logo's accessible name and hover title.
+  const who = assistant ? L.assistantLogoHTML(assistant) : ""
+  const whoName = assistant ? assistantLabel(assistant) : undefined
   const mark = boardAvatar === null
     ? <span className="mark session-board-unassigned" aria-hidden="true"><TerminalGlyph /></span>
     : <Mark icon={boardAvatar ?? icon} cellPx={boardAvatar && !boardLead ? 3 : 4} />
@@ -52,7 +56,8 @@ function RowIdentity({ title, icon, assistant, crown = false, bound = false, boa
     {bound && <span className="coordinator-identity">Clawdfather</span>}
     <div className="title" style={{ color: L.accentTint(icon?.accent) }}>
       <span className="label">{title}</span>{boardLead && <SessionBoardLead />}
-      <span className="who" hidden={!who} dangerouslySetInnerHTML={{ __html: who }} />
+      <span className="who" hidden={!who} role={who ? "img" : undefined} aria-label={who ? whoName : undefined}
+        title={who ? whoName : undefined} dangerouslySetInnerHTML={{ __html: who }} />
     </div>
   </>
 }
@@ -75,12 +80,12 @@ function SwipeAction({ kind, title, hidden, onClick, word, closeability, disable
 }
 
 /** Status-only rows keep the original list structure without inventing rich Session content. */
-export function ProjectedRow({ title, sessionID, machineID, machineName, assistant, state, stateLabel, icon, cwd,
+export function ProjectedRow({ title, sessionID, machineID, machineName, assistant, state, stateLabel, icon,
   machineScope = false, coordinatorBound = false, runningAgents, boardLead = false, boardAvatar, botDispatch,
   freshness, lastMovementAt, attention, open, selectionKey, depth, branchThrough, ancestorThrough, status, lingerCloseAt, swiped = false, onOpen, onClose, onArchive, consumePress }: {
   title: string; sessionID: string; machineID: string; machineName: string
   assistant?: "claude" | "codex" | "antigravity" | "grok"
-  icon?: SessionRow["icon"]; cwd?: string
+  icon?: SessionRow["icon"]
   machineScope?: boolean; coordinatorBound?: boolean; boardLead?: boolean; boardAvatar?: SessionRow["icon"] | null
   state: string; stateLabel: string; freshness: string; lastMovementAt?: number; attention: boolean; open: boolean
   depth: number; branchThrough: boolean; ancestorThrough: boolean
@@ -117,7 +122,6 @@ export function ProjectedRow({ title, sessionID, machineID, machineName, assista
     {ancestorThrough && <span className="tree-ancestor" aria-hidden="true" />}
     <RowIdentity title={cardTitle} icon={mark} assistant={assistant} crown={identity.crown} boardLead={boardLead} boardAvatar={boardAvatar} />
     <div className="meta">
-      {cwd && <span className="path">{L.path(cwd)}</span>}
       <RowActivity at={lastMovementAt ? lastMovementAt / 1000 : undefined} />
       {machineScope && coordinatorBound ? <span className="coordinator-chip" aria-hidden="true">Clawdfather</span> : null}</div>
     {status ? <StateLine row={{ ...status, id: sessionID, state } as SessionRow}
@@ -502,7 +506,6 @@ export function Row({
       {row.epic_parent && depth ? <span className="sr-only">{catalogWord("inline", "9ba541d50c44")}</span> : null}
       <RowIdentity title={listRowTitle(name, row.bot_dispatch)} icon={icon} assistant={row.assistant} crown={!!row.machine_scope || bound} bound={bound} boardLead={boardLead} boardAvatar={boardAvatar} />
       <div className="meta">
-        <span className="path">{L.path(row.cwd)}</span>
         <span className="tty">{row.backend === "claude_remote" ? "" : row.tty || row.backend || ""}</span>
         <RowActivity at={row.activity?.known ? row.activity.at : undefined} />
         {bound && (

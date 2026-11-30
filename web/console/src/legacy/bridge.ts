@@ -137,10 +137,6 @@ export function machineFor(row: SessionRow): { label: string; id: string; kind: 
 export function selectionKey(row: SessionRow): string | undefined {
   return (sessionSelectionKey(row) as string | null) ?? undefined
 }
-export function whoHTML(assistant: string | undefined): string {
-  if (!assistant || !(ASSISTANT_LOGOS as Record<string, unknown>)[assistant]) return ""
-  return `${assistantLogo(assistant)}<span>${assistantName(assistant)}</span>`
-}
 export function hasLogo(assistant: string | undefined): boolean {
   return !!assistant && !!(ASSISTANT_LOGOS as Record<string, unknown>)[assistant]
 }
