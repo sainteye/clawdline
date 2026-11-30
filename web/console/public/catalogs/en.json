@@ -12503,6 +12503,7 @@
   "projectAssistants.workFollowUpClosed": "Bot follow-ups are closed.",
   "projectAssistants.workFollowUpLimit": "Follow-up limit reached",
   "projectAssistants.dispatchedStripAwaitingDispatcher": "{count} awaiting Bot review",
+  "projectAssistants.backgroundRecentMore": "Load more",
   "projectFiles.antigravityInstructions": "Antigravity instructions",
   "projectFiles.applicability": "File applicability; Session context may differ.",
   "projectFiles.sharedInstructions": "Shared instructions",

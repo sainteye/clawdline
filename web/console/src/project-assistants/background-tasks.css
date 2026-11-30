@@ -101,6 +101,7 @@
 .pa-background-row > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .pa-background-row strong, .pa-background-row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pa-background-row + *, .pa-background-empty + * { border-top: 1px solid var(--pa-line); }
+.project-assistants .pa-background-more { display: block; margin: 8px auto 0; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--pa-accent, #8cb8ff); font: inherit; font-size: 14px; cursor: pointer; }
 .pa-background-empty { margin: 0; padding: 10px; color: var(--pa-dim); font-size: 13px; }
 .project-assistants .pa-chat-surface > .pa-thread-inspector { display: block; width: min(var(--pa-inspector-width),100%); height: 100%; min-height: 0; padding: 0; overflow: hidden; }
 .pa-thread-inspector > .pa-chat-layout { width: 100%; }
