@@ -177,6 +177,15 @@ a trigger-only schedule. At the scheduled time the Cloud worker submits a delive
 same durable queue and requests wake. New clock-only bindings have no public URL. An already
 bound Webhook can still trigger the same task with its current URL.
 
+The hosted editor reserves Cloud ownership in the machine's store when it writes the
+trigger-only executor, before arming the Cloud clock. An older editor or an authorized
+Session may still edit the task, but a save that tries to add a machine clock is refused with
+`schedule_cloud_clock`. Use the Cloud editor to change a Cloud schedule's time.
+For executors created before this reservation existed, the machine checks the
+bound hook with its own Cloud credential before accepting a new local clock. A
+public webhook can back either kind of schedule. The hook's ownership response must
+explicitly permit a local clock, or the save leaves the task as it was.
+
 The next time and latest delivery are visible in the hosted schedule list and history. A delayed
 occurrence can run only within its catch-up window, with a five-minute minimum for waking. On a
 backward clock change the first instance of a repeated local time wins. A skipped wall-clock

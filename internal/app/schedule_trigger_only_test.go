@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,4 +79,93 @@ func TestATriggerOnlyScheduleIsRunOnlyByHand(t *testing.T) {
 	if rows, _ := f.book.List(ctx); rows[0]["trigger_only"] != nil || rows[0]["next_fire"] == nil {
 		t.Fatalf("after a time was given back: %v", rows[0])
 	}
+}
+
+// The original Session edit was valid, but the executor was already bound
+// to a Cloud clock. A valid user authorization cannot grant a second clock.
+func TestABoundScheduleChecksItsClockBeforeTakingLocalTime(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		managed bool
+		err     error
+		code    string
+	}{
+		{name: "Cloud clock with a public hook", managed: true, code: "schedule_cloud_clock"},
+		{name: "Cloud unavailable", err: errors.New("offline"), code: "schedule_clock_unavailable"},
+		{name: "ordinary public hook"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := permissionFixture(t)
+			ctx := context.Background()
+			id := madeID(t, f.book.Create(ctx, triggerOnlyForm(), ScheduleAuthority{}))
+			hook := "swh_" + strings.Repeat("a", 26)
+			if err := f.st.BindScheduleWebhook(ctx, hook, id, "", f.at()); err != nil {
+				t.Fatal(err)
+			}
+			f.book.SetScheduleClockLookup(func(_ context.Context, received string) (bool, error) {
+				if received != hook {
+					t.Fatalf("looked up hook %q, want %q", received, hook)
+				}
+				return tc.managed, tc.err
+			})
+			body := formBody(map[string]any{"at": "18:00", "every_days": 3, "start": "2026-09-19", "time_zone": "UTC"})
+			delete(body, "days")
+			reply := f.book.Update(ctx, id, body, ScheduleAuthority{Run: "person-approved-run", Session: "relaying-session"})
+			if reply.Code != tc.code {
+				t.Fatalf("schedule update: %+v, want %q", reply, tc.code)
+			}
+			record, found, err := f.book.Detail(ctx, id)
+			if err != nil || !found || record["webhook_hook_id"] != hook {
+				t.Fatalf("schedule lost its binding: %v %v %v", found, err, record)
+			}
+			f.set(time.Date(2026, 9, 19, 20, 10, 0, 0, time.UTC))
+			pulse := f.book.Beat(ctx)
+			if tc.code == "" {
+				if record["next_fire"] == nil || pulse.Fired != 1 {
+					t.Fatalf("the ordinary schedule did not catch up: %+v %v", pulse, record)
+				}
+			} else if record["trigger_only"] != true || pulse.Fired != 0 {
+				t.Fatalf("a refused save left a local clock: %+v %v", pulse, record)
+			}
+		})
+	}
+}
+
+func TestACloudClockReservationSupersedesAnInFlightLocalSave(t *testing.T) {
+	f, _ := permissionFixture(t)
+	ctx := context.Background()
+	id := madeID(t, f.book.Create(ctx, triggerOnlyForm(), ScheduleAuthority{}))
+	if err := f.st.BindScheduleWebhook(ctx, "swh_"+strings.Repeat("a", 26), id, "", f.at()); err != nil {
+		t.Fatal(err)
+	}
+	f.book.SetScheduleClockLookup(func(context.Context, string) (bool, error) {
+		// Cloud's old reply races with the editor reserving the host executor.
+		body := triggerOnlyForm()
+		body["cloud_clock"] = true
+		if reply := f.book.Update(ctx, id, body, ScheduleAuthority{}); !reply.OK() {
+			t.Fatalf("Cloud reservation: %+v", reply)
+		}
+		return false, nil
+	})
+	if reply := f.book.Update(ctx, id, formBody(nil), ScheduleAuthority{}); reply.Code != "stale_write" {
+		t.Fatalf("the stale reply overwrote the Cloud reservation: %+v", reply)
+	}
+	f.book.SetScheduleClockLookup(nil)
+	if reply := f.book.Update(ctx, id, triggerOnlyForm(), ScheduleAuthority{Run: "edit only the executor"}); !reply.OK() {
+		t.Fatalf("a safe edit could not preserve the reservation: %+v", reply)
+	}
+	if reply := f.book.Update(ctx, id, formBody(nil), ScheduleAuthority{}); reply.Code != "schedule_cloud_clock" {
+		t.Fatalf("the durable Cloud reservation was lost without a Cloud connection: %+v", reply)
+	}
+	record, found, err := f.book.Detail(ctx, id)
+	if err != nil || !found || record["cloud_clock"] != true || record["next_fire"] != nil {
+		t.Fatalf("protected executor: %v, found=%v, err=%v", record, found, err)
+	}
+}
+
+func triggerOnlyForm() map[string]any {
+	body := formBody(map[string]any{"trigger_only": true})
+	delete(body, "at")
+	delete(body, "days")
+	return body
 }

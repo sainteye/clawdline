@@ -9118,21 +9118,27 @@ type ScheduleList struct {
 type ScheduleRecord struct {
 	// A Codex run's conversation is archived in Codex once Clawdline closes its tab.
 	// False on a file without the key.
-	ArchiveCodexConversation bool             `json:"archive_codex_conversation,omitempty"`
-	CatchUpHours             int64            `json:"catch_up_hours"`
-	CloseTab                 string           `json:"close_tab"`
-	Enabled                  bool             `json:"enabled"`
-	File                     string           `json:"file"`
-	FiredAt                  int64            `json:"fired_at,omitempty"`
-	ID                       string           `json:"id"`
-	LastMissedAt             int64            `json:"last_missed_at,omitempty"`
-	LastRun                  *ScheduleLastRun `json:"last_run,omitempty"`
-	NextFire                 int64            `json:"next_fire,omitempty"`
-	NotifyOnFailure          bool             `json:"notify_on_failure"`
-	Once                     bool             `json:"once,omitempty"`
-	Runs                     []ScheduleRun    `json:"runs"`
-	RunsMayBeTruncated       bool             `json:"runs_may_be_truncated,omitempty"`
-	Task                     ScheduleTask     `json:"task"`
+	ArchiveCodexConversation bool   `json:"archive_codex_conversation,omitempty"`
+	CatchUpHours             int64  `json:"catch_up_hours"`
+	CloseTab                 string `json:"close_tab"`
+
+	// True when Cloud owns this executor's timing.
+	CloudClock bool `json:"cloud_clock,omitempty"`
+
+	// This daemon can reserve Cloud ownership on update.
+	CloudClockSupported bool             `json:"cloud_clock_supported,omitempty"`
+	Enabled             bool             `json:"enabled"`
+	File                string           `json:"file"`
+	FiredAt             int64            `json:"fired_at,omitempty"`
+	ID                  string           `json:"id"`
+	LastMissedAt        int64            `json:"last_missed_at,omitempty"`
+	LastRun             *ScheduleLastRun `json:"last_run,omitempty"`
+	NextFire            int64            `json:"next_fire,omitempty"`
+	NotifyOnFailure     bool             `json:"notify_on_failure"`
+	Once                bool             `json:"once,omitempty"`
+	Runs                []ScheduleRun    `json:"runs"`
+	RunsMayBeTruncated  bool             `json:"runs_may_be_truncated,omitempty"`
+	Task                ScheduleTask     `json:"task"`
 
 	// The IANA zone whose wall clock when.at names. Absent on legacy schedules, which
 	// use the machine zone.
@@ -9162,13 +9168,17 @@ type ScheduleRequest struct {
 	// Archive a Codex run's conversation in Codex once Clawdline closes its tab. A
 	// create without the key turns it on for a Codex schedule; a save without it keeps
 	// what the file says. Other assistants ignore it.
-	ArchiveCodexConversation bool     `json:"archive_codex_conversation,omitempty"`
-	Assistant                string   `json:"assistant"`
-	At                       string   `json:"at,omitempty"`
-	CatchUpHours             int64    `json:"catch_up_hours,omitempty"`
-	CloseTab                 string   `json:"close_tab,omitempty"`
-	Days                     []string `json:"days,omitempty"`
-	Enabled                  bool     `json:"enabled,omitempty"`
+	ArchiveCodexConversation bool   `json:"archive_codex_conversation,omitempty"`
+	Assistant                string `json:"assistant"`
+	At                       string `json:"at,omitempty"`
+	CatchUpHours             int64  `json:"catch_up_hours,omitempty"`
+	CloseTab                 string `json:"close_tab,omitempty"`
+
+	// PATCH only. The Cloud schedule editor sets true with trigger_only to reserve
+	// Cloud ownership before arming its clock.
+	CloudClock bool     `json:"cloud_clock,omitempty"`
+	Days       []string `json:"days,omitempty"`
+	Enabled    bool     `json:"enabled,omitempty"`
 
 	// Positive calendar-day interval, paired with start and at; excludes days, on and
 	// trigger_only.
@@ -9286,9 +9296,11 @@ type ScheduleSaved struct {
 }
 
 type ScheduleSummary struct {
-	Enabled  bool   `json:"enabled"`
-	ID       string `json:"id"`
-	NextFire int64  `json:"next_fire,omitempty"`
+	// This daemon can reserve Cloud ownership on update.
+	CloudClockSupported bool   `json:"cloud_clock_supported,omitempty"`
+	Enabled             bool   `json:"enabled"`
+	ID                  string `json:"id"`
+	NextFire            int64  `json:"next_fire,omitempty"`
 
 	// The IANA zone whose wall clock the schedule uses.
 	TimeZone string `json:"time_zone,omitempty"`
