@@ -508,6 +508,7 @@
 | `console.bot_chat_pushed_fallback_milliseconds` | 15000 | `milliseconds` | `refuse` | `diagnostics` | — |
 | `console.carrier_receive_bytes` | 33554432 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `console.carrier_receive_rows` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `console.chat_offline_notice_grace_milliseconds` | 6000 | `milliseconds` | `expire` | `diagnostics` | — |
 | `console.closed_session_receipts` | 512 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `console.community_share_fetch_seconds` | 3 | `seconds` | `expire` | `diagnostics` | — |
 | `console.community_share_response_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics` | — |

@@ -142,6 +142,15 @@ func baseConsoleBounds() []Entry {
 			Sources: []string{"internal/domain/capacity.MaximumVideoPreviewMilliseconds"},
 		},
 		{
+			// chat-offline-notice.ts CHAT_OFFLINE_NOTICE_GRACE_MS: a Bot chat holds back
+			// "this computer can't be reached" this long, so a phone returning from the
+			// background or a Cloud reconnect that recovers within the chat's first two
+			// reconnect reads (2 s, then 4 s) is never shown. At the limit the hold
+			// expires and the notice is shown.
+			Name: "console.chat_offline_notice_grace_milliseconds", Class: Cache, Unit: Milliseconds,
+			Limit: 6000, AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+		},
+		{
 			// chat-push.ts PushedEventFallbackMs: a Bot chat whose live roster stream is
 			// connected reads on each roster change; this timer is only a fallback.
 			Name: "console.bot_chat_pushed_fallback_milliseconds", Class: Buffer, Unit: Milliseconds,

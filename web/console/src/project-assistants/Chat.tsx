@@ -72,6 +72,7 @@ import { DecisionCard, decisionsUnderCapsules, isMemoryProposal, MemoryProposalR
 import { decisionFollowUp, type DecisionFollowUp } from "./decision-focus"
 import { useChatDecisionFocus } from "./useChatDecisionFocus"
 import { useMessageFocus } from "./message-focus"
+import { passingOffline, useSettledChatError } from "./chat-offline-notice"
 import { Trace } from "./Trace"
 import { liveActivity } from "./working"
 import {FallbackProgress} from "./FallbackProgress"
@@ -163,12 +164,13 @@ function ChatErrorLine({error,errorField,memoryError,checkingUpdates,retry,relea
   release:()=>void;releaseRiskID:string;busy:boolean;enabled:boolean;w:Words
 }) {
   const code=error||memoryError?.code
-  if(!code)return null
   const field=error?errorField:memoryError?.field
+  const settled=useSettledChatError(code??"",field)
+  if(!code||!settled)return null
   const cleanup=error==="pa_capacity_full"&&field==="owned_cleanup"
   const settlement=error==="pa_capacity_full"&&field==="steering_settlement"
   return <div className="pa-chat-error" role="alert">
-    <span>{field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:providerSetupFailure(field,w)??(cleanup?w.sendCleanupPending:settlement?w.steerSettlementFull:code==="cli_not_installed"?w.setup_cli_not_installed:code==="provider_version_unsupported"?w.setup_version_unsupported:failureSentence({code},{sentence:w.unavailable}))}</span>
+    <span>{field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:providerSetupFailure(field,w)??(cleanup?w.sendCleanupPending:settlement?w.steerSettlementFull:code==="cli_not_installed"?w.setup_cli_not_installed:code==="provider_version_unsupported"?w.setup_version_unsupported:passingOffline(code,field)?w.offlineReconnecting:failureSentence({code},{sentence:w.unavailable}))}</span>
     <button type="button" className="pa-pill" onClick={retry} disabled={checkingUpdates} aria-busy={checkingUpdates||undefined}>{memoryError||field==="read_deadline"?w.retry:w.refresh}</button>
     {cleanup&&<button type="button" className="pa-pill" title={w.releaseUnconfirmedRisk} aria-describedby={releaseRiskID} onClick={release} disabled={busy||!enabled} aria-busy={busy||undefined}>{w.releaseUnconfirmed}</button>}
     {cleanup&&<small id={releaseRiskID} className="pa-chat-error-risk">{w.releaseUnconfirmedRisk}</small>}
