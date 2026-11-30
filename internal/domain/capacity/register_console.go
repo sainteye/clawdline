@@ -215,7 +215,7 @@ func baseConsoleBounds() []Entry {
 			Limit: 3000, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Person,
 		},
 		{
-			// LIST_LATEST_READS in realtime/copilot-tools.ts: how many group
+			// LIST_LATEST_READS exported by realtime/copilot-tools.ts: how many group
 			// Sessions' newest words one Session list carries, one transcript
 			// read each. Further Sessions are listed without them.
 			Name: "console.copilot_list_transcript_reads", Class: Buffer, Unit: Rows,
@@ -234,14 +234,14 @@ func baseConsoleBounds() []Entry {
 			Limit: 2500, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 		},
 		{
-			// RECAP_PAGES in realtime/copilot-tools.ts: how far back a Session
+			// RECAP_PAGES exported by realtime/copilot-tools.ts: how far back a Session
 			// recap pages; a longer Session is recapped from its recent part
 			// and the answer says so.
 			Name: "console.copilot_recap_pages", Class: Buffer, Unit: Rows,
 			Limit: 5, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
 		},
 		{
-			// REPLY_CHARS in realtime/copilot-tools.ts: how much of a Session's
+			// REPLY_CHARS exported by realtime/copilot-tools.ts: how much of a Session's
 			// last reply explain_session_reply hands the call; a longer reply
 			// keeps its beginning and end and says it was shortened.
 			Name: "console.copilot_reply_characters", Class: Buffer, Unit: Characters,
@@ -249,9 +249,9 @@ func baseConsoleBounds() []Entry {
 		},
 		// RECENT_REPLIES bounds an explicit read of assistant replies; tool rows do not count.
 		{Name: "console.copilot_recent_replies", Class: Buffer, Unit: Rows, Limit: 5, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon},
-		// KEPT_RECAP_SECONDS in realtime/copilot-tools.ts: how old a background
+		// KEPT_RECAP_SECONDS exported by realtime/copilot-tools.ts: how old a background
 		// recap on the Session list may be and still be read without a new fork.
-		// FRESH_RECAP_SECONDS in realtime/copilot-tools.ts: how old a recap may
+		// FRESH_RECAP_SECONDS exported by realtime/copilot-tools.ts: how old a recap may
 		// be when the person asks for the latest one; older ones are written now.
 		// LIVE_NOTE_CHARS in realtime/copilot-live.ts: how much of one Session's
 		// recap a GPT-Live call speaks at once from a read; the rest is cut.
@@ -274,14 +274,14 @@ func baseConsoleBounds() []Entry {
 		{Name: "console.copilot_idle_fallback_seconds", Class: Buffer, Unit: Seconds, Limit: 3600, AtLimit: Coalesce, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon},
 
 		{
-			// SMART_RENAME_SESSIONS in realtime/copilot-tools.ts: how many
+			// SMART_RENAME_SESSIONS exported by realtime/copilot-tools.ts: how many
 			// Sessions one smart_rename_sessions call names, one small model
 			// turn each; a longer list is refused and asked to be split.
 			Name: "console.copilot_smart_rename_sessions", Class: Buffer, Unit: Rows,
 			Limit: 6, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Daemon,
 		},
 		{
-			// UPDATE_PAGES in realtime/copilot-tools.ts: how many transcript
+			// UPDATE_PAGES exported by realtime/copilot-tools.ts: how many transcript
 			// pages get_session_updates reads back to find where the last
 			// report ended; further back, it reports the recent part and says so.
 			Name: "console.copilot_update_pages", Class: Buffer, Unit: Rows,
@@ -294,7 +294,7 @@ func baseConsoleBounds() []Entry {
 			Limit: 100, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 		},
 		{
-			// SCREEN_READ_ATTEMPTS in realtime/copilot-tools.ts: how many times
+			// SCREEN_READ_ATTEMPTS exported by realtime/copilot-tools.ts: how many times
 			// a pending screen capture is read again before the copilot says it
 			// timed out.
 			Name: "console.copilot_screen_reads", Class: Buffer, Unit: Rows,
