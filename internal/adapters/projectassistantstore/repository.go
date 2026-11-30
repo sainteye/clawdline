@@ -72,7 +72,9 @@ type aggregate struct {
 	RosterTrace *pa.Event `json:",omitempty"`
 	// addressed holds the messages this commit addressed to the person
 	// (stampForPerson); it is never stored.
-	addressed []addressedMessage
+	addressed   []addressedMessage
+	loadedFacts map[factKey]factRow
+	dirtyFacts  map[factKey]bool
 }
 
 func failure(code pa.ErrorCode, field string) error { return &pa.Failure{Code: code, Field: field} }
@@ -314,17 +316,16 @@ func writeReceipt(ctx context.Context, tx *sql.Tx, r pa.Receipt) error {
 	return err
 }
 func persist(ctx context.Context, tx *sql.Tx, a aggregate, expected int64) error {
-	data, err := json.Marshal(a)
-	if err != nil {
-		return err
-	}
-	facts, err := encodeFacts(a)
-	if err != nil {
-		return err
-	}
 	if expected == 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO project_assistant_bots(machine,bot,version,data) VALUES(?,?,?,?)`, a.Bot.Key.MachineID, a.Bot.Key.BotID, a.Bot.Version, data)
+		data, err := json.Marshal(a)
 		if err != nil {
+			return err
+		}
+		facts, err := encodeFacts(a)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO project_assistant_bots(machine,bot,version,data) VALUES(?,?,?,?)`, a.Bot.Key.MachineID, a.Bot.Key.BotID, a.Bot.Version, data); err != nil {
 			return err
 		}
 		if err = persistFacts(ctx, tx, a.Bot.Key, facts, true); err != nil {
@@ -332,21 +333,20 @@ func persist(ctx context.Context, tx *sql.Tx, a aggregate, expected int64) error
 		}
 		return appendRosterChange(ctx, tx, a, false)
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE project_assistant_bots SET version=?,data=? WHERE machine=? AND bot=? AND version=?`, a.Bot.Version, data, a.Bot.Key.MachineID, a.Bot.Key.BotID, expected)
+	if err := persistHead(ctx, tx, a, expected); err != nil {
+		return err
+	}
+	if a.dirtyFacts != nil && a.loadedFacts != nil {
+		return persistDirtyFacts(ctx, tx, a)
+	}
+	facts, err := encodeFacts(a)
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err == nil && n != 1 {
-		return failure(pa.StaleVersion, "bot")
+	if a.loadedFacts != nil {
+		return persistFactsWithStored(ctx, tx, a.Bot.Key, facts, a.loadedFacts)
 	}
-	if err != nil {
-		return err
-	}
-	if err = persistFacts(ctx, tx, a.Bot.Key, facts, false); err != nil {
-		return err
-	}
-	return appendRosterChange(ctx, tx, a, false)
+	return persistFacts(ctx, tx, a.Bot.Key, facts, false)
 }
 
 // appendEvents appends a commit's events, then deletes the process of the
@@ -392,6 +392,9 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 	if prior != nil {
 		return *prior, nil
 	}
+	if extra == nil && isEventOnlyMutation(m) {
+		return s.commitEventOnly(ctx, tx, m)
+	}
 	a, err := load(ctx, tx, m.Command.Key)
 	if m.ExpectedVersion == 0 {
 		if err == nil {
@@ -417,7 +420,7 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 	completed := !m.QuietCompletion && m.Turn != nil && pa.NotifiableCompletion(a.Bot, *m.Turn) && a.Turns[m.Turn.ID].State != pa.TurnSucceeded
 	closeDecisionsThePersonAnswered(a, &m)
 	opened := append(newlyPendingPermissions(a, m), newlyClosedPermissions(a, m)...)
-	if err = applyMutation(&a, m); err != nil {
+	if err = applyCommitMutation(&a, m); err != nil {
 		return pa.Receipt{}, err
 	}
 	if err = dropInterruptedBackgroundTasks(ctx, tx, m.Turn); err != nil {
@@ -443,16 +446,9 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 	if err = validateAggregate(a); err != nil {
 		return pa.Receipt{}, err
 	}
-	result := m.Receipt
-	if result.Command != (pa.Command{}) && result.Command != m.Command {
-		return pa.Receipt{}, failure(pa.ScopeDenied, "receipt_command")
-	}
-	result.Command = m.Command
-	if result.ID == "" {
-		return pa.Receipt{}, failure(pa.Invalid, "receipt_id")
-	}
-	if !validEffect(result.State) {
-		return pa.Receipt{}, failure(pa.Invalid, "receipt_state")
+	result, err := prepareReceipt(m)
+	if err != nil {
+		return pa.Receipt{}, err
 	}
 	syncMessageEvents(a, m.Events)
 	if err = appendEvents(ctx, tx, &a, m.Events, &result, wasActive); err != nil {
@@ -1320,7 +1316,7 @@ func (s *Store) MarkRead(ctx context.Context, cmd pa.Command, in pa.ReadCursor) 
 	if err != nil {
 		return pa.ReadCursor{}, err
 	}
-	a, err := load(ctx, tx, cmd.Key)
+	a, err := loadHead(ctx, tx, cmd.Key)
 	if err != nil {
 		return pa.ReadCursor{}, err
 	}
@@ -1337,6 +1333,18 @@ func (s *Store) MarkRead(ctx context.Context, cmd pa.Command, in pa.ReadCursor) 
 			return pa.ReadCursor{}, failure(pa.Invalid, "read_receipt")
 		}
 		return *event.Read, nil
+	}
+	if a.ReadCursors == nil {
+		a.ReadCursors = map[string]pa.ReadCursor{}
+	}
+	a.Bindings = map[string]pa.ExecutionBinding{}
+	if a.Conversation.BindingID != "" {
+		var binding pa.ExecutionBinding
+		if err = loadFactMember(ctx, tx, cmd.Key, factBindings, a.Conversation.BindingID, &binding); err == nil {
+			a.Bindings[a.Conversation.BindingID] = binding
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return pa.ReadCursor{}, err
+		}
 	}
 	old, ok := a.ReadCursors[in.ReaderID]
 	if !ok {
@@ -1357,7 +1365,7 @@ func (s *Store) MarkRead(ctx context.Context, cmd pa.Command, in pa.ReadCursor) 
 	if err != nil {
 		return old, err
 	}
-	if err = persist(ctx, tx, a, expected); err != nil {
+	if err = persistHead(ctx, tx, a, expected); err != nil {
 		return old, err
 	}
 	if err = writeReceipt(ctx, tx, pa.Receipt{Command: cmd, ID: "read/" + cmd.IdempotencyKey, State: pa.EffectRead, ResourceID: in.ReaderID, EventSeq: seq}); err != nil {
