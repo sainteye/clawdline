@@ -65,7 +65,7 @@ import { sendAttachmentKey, type SendAttachments } from "./send-attachments"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { BotCallBar, useBotCall, useBotCallStart } from "./BotCall"
 import { BotVoicePanel, useBotVoice } from "./BotVoicePanel"
-import type { BotVoiceAnswerResult, BotVoiceObservation } from "./bot-voice-tools"
+import { answerVoiceCallPermission, observeVoiceCall, voiceBackgroundStopper } from "./chat-voice-permissions"
 import { isBotCallSend, type CallInput } from "./bot-call"
 import { PermissionCard, permissionMachineLabel, permissionState, samePermission } from "./PermissionCard"
 import { DecisionCard, decisionsUnderCapsules, isMemoryProposal, MemoryProposalReceipt, memorySuggestionInChat } from "./DecisionCard"
@@ -87,7 +87,7 @@ import { botMentionCandidates } from "./BotMentionField"
 import type { Words } from "./words"
 import { ChatSkeleton, useShowAfter } from "./PaLoading"
 import { UnsentActions, unsentDiscardKind } from "./UnsentRetry"
-import { BackgroundCapsule, BackgroundHandoff, BackgroundDuration, BackgroundList, BackgroundStop, backgroundTaskLabel, liveBackgroundTask, type BackgroundTask } from "./BackgroundTasks"
+import { BackgroundCapsule, BackgroundHandoff, BackgroundDuration, BackgroundList, BackgroundStop, backgroundTaskLabel, type BackgroundTask } from "./BackgroundTasks"
 import { BotBrowser, BotBrowserChip, botBrowserWord } from "./BotBrowser"
 
 export {EventRefreshMs,PushedEventFallbackMs} from "./chat-push"
@@ -445,39 +445,18 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   })
   const compactNow=()=>compactConversation({source,botKey:key,mutate,valid,refresh},compacting,setCompactRequest)
   const voiceBackgroundStop=useRef<(task:W.ProjectAssistantBackgroundTaskSummary)=>Promise<BackgroundStopResult>>(async()=>"unavailable")
-  const callObservation=():BotVoiceObservation|null=>{
-    const d=currentData.current,h=headRef.current
-    if(!d||!h||!epoch.current||!valid()||recovery.current||error||source.current?.()===false
-      ||!canWrite(d.source)||document.hidden||!navigator.onLine||browserOpener||templateOpener
-      ||editingHandoff||handoff.mutating()||handoff.error||handoff.card?.state==="draft")return null
-    return {
-      owner:JSON.stringify([accountKey,readerID,grant,epoch.current]),
-      sourceEpoch:epoch.current,
-      fence:h.current_fence,activeTurn:h.conversation.active_turn_id,turns,
-      messages,
-      activity:h.conversation.active_turn_id?(activity[h.conversation.active_turn_id]||summary.activity):"",
-      background:(h.background_tasks??[]).filter(liveBackgroundTask),
-      permissions:permissionCards.filter(({summary,offer})=>!isMemoryProposal(summary,offer)&&currentPermission(summary,h)&&permissionState(offer??summary)==="pending")
-        .sort((a,b)=>a.summary.anchor_message_seq-b.summary.anchor_message_seq).map(({summary,offer})=>({id:summary.id,request:offer?.decision?.question||offer?.action?.title||summary.title||"",
-          options:offer?.options.map(option=>({id:option.id,label:option.label}))})),
-      moreHistory:!!more,
-      frontier:callViewFrontier.current,caughtUp:handoff.ready&&h.event_frontier<=callViewFrontier.current,
-    }
-  }
+  const callObservation=()=>observeVoiceCall({data:currentData.current,head:headRef.current,epoch:epoch.current,
+    blocked:!valid()||recovery.current||!!error||source.current?.()===false||document.hidden||!navigator.onLine||!!browserOpener||!!templateOpener
+      ||editingHandoff||handoff.mutating()||!!handoff.error||handoff.card?.state==="draft",
+    owner:[accountKey,readerID,grant],turns,messages,activity,entryActivity:summary.activity,permissions:permissionCards,
+    moreHistory:!!more,frontier:callViewFrontier.current,handoffReady:handoff.ready})
   const submitCall=(input:CallInput)=>submitCallSend(sendCtx(),input)
   const callView=callObservation()
   const {call,state:callState}=useBotCall({current:callObservation,submit:submitCall})
   callRef.current=call
   const canVoiceCall=!thread&&!leadSetup.blocked&&!!callView?.caughtUp
-  const answerCall=async(permission:string,option:string,signal:AbortSignal):Promise<BotVoiceAnswerResult>=>{
-    const offer=permissionCards.find(card=>card.summary.id===permission)?.offer
-    const choice=offer?.options.find(item=>item.id===option)
-    if(!offer||!choice||signal.aborted)return "unavailable"
-    try{await answer(offer,choice);return "answered"}
-    catch(e){const code=errorCode(e);return code==="pa_outcome_unknown"?"outcome_unknown":`failed:${code||"unknown"}`}
-  }
-  const botVoice=useBotVoice({current:callObservation,submit:submitCall,stop,answer:answerCall,
-    stopBackground:(task,signal)=>signal.aborted?Promise.resolve("unavailable"):voiceBackgroundStop.current(task),
+  const botVoice=useBotVoice({current:callObservation,submit:submitCall,stop,answer:(permission,option,signal)=>answerVoiceCallPermission(permissionCards,answer,permission,option,signal),
+    stopBackground:voiceBackgroundStopper(voiceBackgroundStop),
     memory:signal=>readMemory(signal,undefined,botMemoryPage)},!thread&&canWrite(data?.source??summary.source))
   const greeting=bot.lead&&(data?.source??summary.source).lead_call_supported===true
   const artifactDraftKey=(id:string)=>JSON.stringify(["artifact",draftKey,id])
