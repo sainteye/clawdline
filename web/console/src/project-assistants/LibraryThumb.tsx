@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react"
+import {identityOf,useRead} from "../reads/hooks"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
 import type {LibraryItem} from "./library-items"
@@ -37,21 +38,15 @@ export function LibraryThumb({token,load,source}:{token:string;load:(signal:Abor
     observer.observe(element)
     return()=>observer.disconnect()
   },[visible])
-  // effect-exception(object-url): Owns and revokes the thumbnail's object URL.
+  const read=useRead<Blob>(visible?identityOf(source)+" "+token:null,signal=>load(signal))
+  const blob=read.data
+  // Owns and revokes the thumbnail's object URL; a read that fails leaves the square empty.
   useEffect(()=>{
-    if(!visible)return
-    const control=new AbortController()
-    let made=""
-    setBroken(false)
-    void load(control.signal).then(blob=>{
-      if(control.signal.aborted||source.current?.()===false)return
-      made=URL.createObjectURL(blob);setURL(made)
-    },()=>{
-      // refusal-ok: The thumbnail is decorative. Opening the row shows any source refusal in the full viewer.
-      if(!control.signal.aborted)setURL("")
-    })
-    return()=>{control.abort();if(made)URL.revokeObjectURL(made);setURL("")}
-  },[source,token,visible])
+    if(!blob||source.current?.()===false)return
+    const made=URL.createObjectURL(blob)
+    setURL(made);setBroken(false)
+    return()=>{URL.revokeObjectURL(made);setURL("")}
+  },[blob,source])
   return <span className="pa-library-thumb" ref={box} aria-hidden="true">
     {url&&!broken&&<img src={url} alt="" draggable={false} decoding="async" onError={()=>setBroken(true)}/>}
   </span>

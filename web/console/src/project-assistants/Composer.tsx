@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import * as V from "../legacy/voice-bridge.js"
 import * as L from "../legacy/bridge.js"
@@ -20,7 +20,7 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
   const marking=images.find(picture=>picture.id===markingID)
   const empty=!text.trim()&&!images.length&&!files.length
   const sendable=!marking&&(!disabled||sendTextDuringRecovery)&&!busy&&!sendBlocked&&!callActive&&!empty
-  const {voice,mine,pressVoice}=useDictation({voiceRow,editor,text,onText,onSend,sendable,w})
+  const {voice,mine,pressVoice,rowRef}=useDictation({voiceRow,editor,text,onText,onSend,sendable,w})
   const recording=voice==="recording",voiceBusy=voice!=="off"
   const ready=sendable&&!voiceBusy
   const showStop=!!onStop&&empty&&!voiceBusy
@@ -67,7 +67,7 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
     )}
     {files.length>0&&<div className="pa-input-chips">{files.map(f=><span key={f.id}><span>{f.file.name} · {byteWords(f.file.size)}</span><button type="button" aria-label={w.removeFile+" "+f.file.name} disabled={busy} onClick={()=>onRemoveFile?.(f.id)}>×</button></span>)}</div>}
     {uploading&&<p role="status">{w.uploadingFiles} {uploading} <button type="button" onClick={onCancelUpload}>{w.cancel}</button></p>}
-    <div className="voice pa-voice" role="status" hidden ref={voiceRow}/>
+    <div className="voice pa-voice" role="status" hidden ref={rowRef}/>
     {mention.picker}
     <form className="pa-composer" onSubmit={e=>{e.preventDefault();if(ready&&!mention.isComposing())onSend()}}>
       {onAttach&&<><button type="button" className="pa-attach" aria-label={acceptFiles?w.attachFiles:w.attachPicture} title={acceptFiles?w.attachFiles:w.attachPicture} disabled={disabled||busy} onMouseDown={e=>e.preventDefault()} onClick={()=>picker.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -95,10 +95,13 @@ function useDictation({voiceRow,editor,text,onText,onSend,sendable,w}:{voiceRow:
   latest.current={text,onText,onSend}
   const voiceSend=useRef<string|null>(null)
   const [voice,setVoice]=useState<V.VoiceState>("off")
-  useEffect(()=>{
+  // The recorder writes into the voice row, so the row's lifetime is the recorder's: leaving cancels it.
+  const rowRef=useCallback((element:HTMLDivElement|null)=>{
+    voiceRow.current=element
+    if(!element)return
     gone.current=false
-    return ()=>{gone.current=true;if(mine.current&&V.busy())V.cancel()}
-  },[])
+    return ()=>{voiceRow.current=null;gone.current=true;if(mine.current&&V.busy())V.cancel()}
+  },[voiceRow])
   // Sent once the dictated words are this render's text; a box that cannot send keeps them to edit.
   useEffect(()=>{
     if(voiceSend.current===null||voiceSend.current!==text||voice!=="off")return
@@ -128,7 +131,7 @@ function useDictation({voiceRow,editor,text,onText,onSend,sendable,w}:{voiceRow:
     })
     if(!V.busy())mine.current=false
   }
-  return {voice,mine,pressVoice}
+  return {voice,mine,pressVoice,rowRef}
 }
 
 /** The draft with the given runs highlighted, for a room that reads @ by its own rule. */

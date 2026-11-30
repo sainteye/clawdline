@@ -420,18 +420,13 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
     [],
   )
 
-  useEffect(
-    () =>
-      onStatusRefresh(() => {
-        if (!current.current) return
-        if (document.hidden) owed.current = "force"
-        else load(true)
-      }),
-    [load],
-  )
-
-  // effect-exception(needs-hook): The info read goes through the SessionFacts cache (peek, force) and owes a read while hidden, which useRead cannot express without changing request timing on every Session page.
+  // effect-exception(needs-hook): The info read goes through the SessionFacts cache (peek, force) and owes a read while hidden, which useRead cannot express without changing request timing on every Session page. A manual status refresh forces the same read.
   useEffect(() => {
+    const stopRefresh = onStatusRefresh(() => {
+      if (!current.current) return
+      if (document.hidden) owed.current = "force"
+      else load(true)
+    })
     current.current = id
     conversationSeen.current = conversation
     ticket.current += 1
@@ -440,9 +435,10 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
     owed.current = ""
     const last = SessionFacts.peek(id)
     setAnswer(id && last ? { id, info: last } : null)
-    if (!id) return
+    if (!id) return stopRefresh
     if (document.hidden) owed.current = "due"
     else load(false)
+    return stopRefresh
     // Only a change of session starts this; `state` is read here as the
     // starting point and followed by the effect below.
   }, [id, load])
