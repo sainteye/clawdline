@@ -528,9 +528,10 @@ export default function BotTower({ items, w, language, paused = false, highlight
           {bots.map(b => {
             const mood = b.unread ? `${w[moodWord[b.mood]]}, ${w.towerMoodUnread}` : w[moodWord[b.mood]], project = projectName(b.item), when = ago(b.item.activity_at, now, language)
             const working = b.mood === "work", busy = working || b.mood === "wait" || b.mood === "error"
-            const pinned = working || tags
+            // A Bot overseeing its helpers is busy too: its tag stays, saying so.
+            const overseeing = b.mood === "oversee", pinned = working || overseeing || tags
             const label = w.towerBotLabel.replace("{name}", b.item.bot.name).replace("{state}", mood)
-            return <button key={b.key} type="button" className="pa-tower-bot" data-bot-key={b.key} data-mood={b.mood} data-pinned={pinned || undefined} data-compact={pinned && (section || !busy) || undefined} data-highlight={highlight === b.key || undefined} aria-label={label}
+            return <button key={b.key} type="button" className="pa-tower-bot" data-bot-key={b.key} data-mood={b.mood} data-pinned={pinned || undefined} data-compact={pinned && (section || !(busy || overseeing)) || undefined} data-highlight={highlight === b.key || undefined} aria-label={label}
               ref={el => { if (el) buttons.current.set(b.key, el); else buttons.current.delete(b.key) }}
               style={{ width: `${size / scene.width * 100}%`, height: `${(size + 6) / scene.height * 100}%` }}
               aria-expanded={picked === b.key} data-picked={picked === b.key || undefined}
@@ -538,8 +539,8 @@ export default function BotTower({ items, w, language, paused = false, highlight
               {b.unread && <span className="pa-tower-unread" aria-hidden="true">{w.towerMoodUnread}</span>}
               <span className="pa-tower-tip" aria-hidden="true">
                 <strong>{b.item.bot.name}</strong>
-                <span>{(working ? [mood, project] : [project, mood]).filter(Boolean).join(" · ")}</span>
-                {busy ? b.caption && <small>{b.caption}</small> : when && <small>{when}</small>}
+                <span>{(working || overseeing ? [mood, project] : [project, mood]).filter(Boolean).join(" · ")}</span>
+                {busy || overseeing ? b.caption && <small>{b.caption}</small> : when && <small>{when}</small>}
               </span>
             </button>
           })}
