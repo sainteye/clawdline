@@ -37,7 +37,10 @@ type steeringSettlement struct {
 	turnID, joinedTurnID string
 	effect               pa.EffectState
 	reason               pa.SteerFallback
-	parked, lostReply    bool // Engine.mu; carried across worker release
+	// lost: the agent may have consumed the input but its answer was lost.
+	// The turn settles as unknown/steer_unknown and is never sent again.
+	lost              bool
+	parked, lostReply bool // Engine.mu; carried across worker release
 }
 
 // checkQueueScope is the fence of an action on a turn already queued. Every
@@ -281,11 +284,12 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		// receipt identifies just the attempt that the agent refused.
 		result = r.steeringRefusal(command, t, attempt, result.reason)
 	} else if steerErr != nil {
-		latest, err := r.o.Repository.Turn(settleCtx, a.key, t.ID)
-		if err == nil && latest.State == pa.TurnQueued && latest.Steering {
-			err = r.finishLocked(settleCtx, a, latest, pa.TurnUnknown, "", runtimeFailure(pa.ExecutionEffectUnknown, pa.SteerUnknownField))
-		}
-		r.clearSteeringSettlement(a)
+		// Settled like every other answer: a failed write keeps the
+		// settlement for the worker's retry and park, so storage recovering
+		// later still releases the queue.
+		result.lost = true
+		r.saveSteeringSettlement(a, result)
+		_, err := r.settleSteeringLocked(settleCtx, a)
 		return pa.Receipt{}, errors.Join(steerErr, err)
 	}
 	if result.joinedTurnID == "" {
@@ -445,6 +449,13 @@ func (r *Engine) settleSteeringOnceLocked(ctx context.Context, a *runtimeActor) 
 		if prior != nil {
 			return *prior, nil
 		}
+		return pa.Receipt{}, nil
+	}
+	if result.lost {
+		if err := r.finishLocked(ctx, a, t, pa.TurnUnknown, "", runtimeFailure(pa.ExecutionEffectUnknown, pa.SteerUnknownField)); err != nil {
+			return pa.Receipt{}, err
+		}
+		r.clearSteeringSettlement(a)
 		return pa.Receipt{}, nil
 	}
 	t.Steering = false
