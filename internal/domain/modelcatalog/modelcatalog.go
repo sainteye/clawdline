@@ -119,3 +119,41 @@ const (
 	// and cleanup included.
 	MaxProbeSeconds = 90
 )
+
+// effortSuffixes are the effort words a saved model choice may carry after
+// "-" (Antigravity's legacy composite "gemini-4-neon-high") or "/" (Codex's
+// per-effort ACP values).
+var effortSuffixes = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// Offers reports whether c lists model: exactly, or as one of its models with
+// an effort word written after it. known is false unless c is the agent's own
+// non-empty answer; a native or empty list is not evidence that a model is
+// gone, so a caller refuses only when known is true and offered is false.
+func Offers(c Catalog, model string) (offered, known bool) {
+	if c.Source != Agent || len(c.Models) == 0 {
+		return true, false
+	}
+	listed := func(v string) bool {
+		return slices.ContainsFunc(c.Models, func(m Model) bool { return m.Value == v })
+	}
+	if listed(model) {
+		return true, true
+	}
+	for _, e := range effortSuffixes {
+		for _, sep := range []string{"-", "/"} {
+			if base, ok := strings.CutSuffix(model, sep+e); ok && base != "" && listed(base) {
+				return true, true
+			}
+		}
+	}
+	return false, true
+}
+
+// Values is every model value c lists, in its order.
+func Values(c Catalog) []string {
+	out := make([]string, 0, len(c.Models))
+	for _, m := range c.Models {
+		out = append(out, m.Value)
+	}
+	return out
+}

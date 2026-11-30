@@ -173,6 +173,18 @@ func (h *Host) ConfigureDispatch(ctx context.Context, row session.Session, model
 	}
 	c.mu.Lock()
 	effortID := c.effortConfigID()
+	if model != "" && c.structuredConfig {
+		// A saved choice may be the legacy composite ("gemini-4-neon-high")
+		// that AGY lists in session/new's models; its structured options name
+		// the model and the thinking level apart. Split it the way an
+		// interactive start does (selectInitialModel); an explicit effort wins.
+		if base, derived, ok := resolveModelChoice(model, c.models, c.efforts); ok {
+			model = base
+			if effort == "" {
+				effort = derived
+			}
+		}
+	}
 	c.mu.Unlock()
 	for _, selection := range []struct{ id, value string }{{"mode", mode}, {"model", model}, {effortID, effort}} {
 		if selection.value == "" {

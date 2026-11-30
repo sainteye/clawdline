@@ -205,17 +205,10 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 	if err := b.checkGraph(ctx, record); err != nil {
 		return Dispatched{}, err
 	}
-	// A machine that cannot open a child says so here, by name, before
-	// anything exists (capability.go, broker-design #43).
-	if projects.OwnedAssistant(record.Assistant) {
-		if !b.ownedChildAvailableFor(ctx, record.Assistant) {
-			return Dispatched{}, refuse(http.StatusUnprocessableEntity, "provider_permission_unsupported",
-				"Antigravity owned dispatch is unavailable.")
-		}
-	} else {
-		if err := b.checkChildCapability(ctx); err != nil {
-			return Dispatched{}, err
-		}
+	// A machine that cannot open this child says so here, by name, before
+	// anything exists (child_admission.go).
+	if err := b.checkChildLaunch(ctx, record); err != nil {
+		return Dispatched{}, err
 	}
 	if err := b.admitDispatch(); err != nil {
 		return Dispatched{}, err
@@ -493,7 +486,12 @@ func (b *Broker) finishChildDispatch(ctx context.Context, record Record, cwd, se
 		settled, _ := b.settleChildOpeningFailure(ctx, record.ID, "Could not write CHILD.md: "+err.Error())
 		return Dispatched{Record: settled, Warnings: warnings}, nil
 	}
-	spawned := b.spawnWithGoCache(ctx, record, cwd, secret, opening)
+	// The durable task, not the caller's request, owns its tab and briefing:
+	// a caller that hung up once left `spawn_failed` "context canceled" beside
+	// an open tab. A resend of the same task id replays this record.
+	spawnCtx, spawnDone := effectContext(ctx)
+	defer spawnDone()
+	spawned := b.spawnWithGoCache(spawnCtx, record, cwd, secret, opening)
 	if spawned.State == StateSpawnFailed {
 		settled, _ := b.settleChildOpeningFailure(ctx, record.ID, spawned.SpawnError)
 		return Dispatched{Record: settled, Warnings: warnings}, nil

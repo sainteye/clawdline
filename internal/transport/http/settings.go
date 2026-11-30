@@ -208,6 +208,16 @@ func (s *Server) defaultModelsRoute(w http.ResponseWriter, r *http.Request) {
 			writeRawRefusal(w, http.StatusBadRequest, refusal.code, refusal.message)
 			return
 		}
+		// A new default the agent's own list does not offer would fail every
+		// dispatch that uses it; refuse it here, naming what is offered. The
+		// value already saved is not rechecked, so other defaults stay editable.
+		if model, ok := changes["antigravity_default_model"].(string); ok && model != "" && model != s.savedDefaultModel(f, "antigravity_default_model") {
+			if offered, available := s.modelOffered(projects.AssistantAntigravity, model); !offered {
+				writeRawRefusal(w, http.StatusUnprocessableEntity, "model_not_offered",
+					"Antigravity does not offer "+model+"; available: "+strings.Join(available, ", "))
+				return
+			}
+		}
 		var (
 			v   nextconfig.Values
 			err error
@@ -225,6 +235,15 @@ func (s *Server) defaultModelsRoute(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET or POST")
 	}
+}
+
+func (s *Server) savedDefaultModel(f *nextconfig.File, key string) string {
+	v, err := f.Read()
+	if err != nil {
+		return ""
+	}
+	model, _ := v.String(key)
+	return model
 }
 
 // workGateSettingsRoute is the narrow settings surface carried to every

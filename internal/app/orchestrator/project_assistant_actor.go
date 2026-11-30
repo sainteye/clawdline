@@ -358,6 +358,11 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 	}
 	c.Resolved = resolved
 	c.Assistant = resolved.Assistant
+	// Refused before the Bridge writes its preparation receipt, naming what
+	// the assistant offers, so the Bot can correct the choice in one step.
+	if available, refused := b.modelNotOffered(c.Assistant, resolved.Model); refused {
+		return c, &pa.Failure{Code: pa.Invalid, Field: "model_not_offered", Allowed: strings.Join(available, ", ")}
+	}
 	if q.BoardItemID != "" {
 		if !IsTaskID(q.BoardItemID) {
 			return c, assistantFailure(pa.Invalid, "board_item_id")
