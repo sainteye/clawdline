@@ -43,9 +43,9 @@ import {
   nativeHistoryChanged,
   readableTranscriptHistory,
   SAFETY_MS,
-  TRAIL_MS,
   transcriptPace,
 } from "./transcript-follow.js"
+import { useTranscriptPokes } from "./accepted-poke.js"
 import { sharedTranscripts } from "./transcript-share.js"
 import * as L from "../legacy/bridge.js"
 import { ArtifactTiles, artifactTilesHTML, artifactsKey, type PictureSource } from "../legacy/images-bridge.js"
@@ -296,15 +296,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   const rowMoved = agentId
     ? agentRow && agentTimed ? `${agentRow.at}:${agentRow.state}` : ""
     : `${session?.activity?.at ?? ""}:${session?.activity?.reply_at ?? ""}:${session?.state ?? ""}`
-  const rowSeen = useRef(rowMoved)
-  const { poke } = poll
-  useEffect(() => {
-    if (rowMoved === rowSeen.current) return
-    rowSeen.current = rowMoved
-    poke()
-    const trail = setTimeout(poke, TRAIL_MS)
-    return () => clearTimeout(trail)
-  }, [rowMoved, poke])
+  useTranscriptPokes(rowMoved, cards, agentId, poll.poke)
   // The "my messages" sheet reads these same entries instead of its own poll.
   useEffect(() => {
     if (agentId || !data) return

@@ -18,11 +18,11 @@ web/console/src/overlays/info.ts	1243
 web/console/src/pages/schedules.tsx	3051
 web/console/src/pages/settings/window/SettingsWindow.tsx	1501
 web/console/src/pages/work/WorkV2.tsx	1773
-web/console/src/project-assistants/words.ts	2288
+web/console/src/project-assistants/words.ts	2285
 web/console/src/realtime/realtime-copilot.ts	2410
 web/console/src/session/Composer.tsx	1164
 web/console/src/session/Detail.tsx	1257
 web/console/src/session/SessionBoards.tsx	1066
 web/console/src/session/Snippets.tsx	1151
 web/console/src/session/Start.tsx	1562
-web/console/src/session/Transcript.tsx	2217
+web/console/src/session/Transcript.tsx	2209

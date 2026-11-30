@@ -48,7 +48,7 @@ func (s *Server) sessionAgentRoute(w http.ResponseWriter, r *http.Request, sessi
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	item, err := s.actions().Find(ctx, sessionID)
+	item, err := s.actions().FindForRead(ctx, sessionID)
 	if err != nil {
 		writeActionRefusal(w, err)
 		return

@@ -136,7 +136,7 @@ func (s *Server) awaitLaunchedAssistant(ctx context.Context, actions app.Actions
 			return item, err
 		case <-timer.C:
 		}
-		next, nextErr := actions.Find(ctx, id)
+		next, nextErr := actions.Find(app.WithoutRequestReading(ctx), id)
 		if nextErr != nil && ctx.Err() != nil {
 			return item, err
 		}

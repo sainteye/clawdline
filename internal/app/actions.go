@@ -233,19 +233,6 @@ func sourceName(source string) string {
 	return source
 }
 
-// read is a reading taken for this call. An action names a session and then
-// acts on it, so a held reading could refuse a tab opened a second ago as
-// absent, or type into one that has since gone.
-func (a Actions) read(ctx context.Context) session.Inventory {
-	if inv, ok := useTakenReading(ctx); ok {
-		return inv
-	}
-	if a.Reading != nil {
-		return a.Reading.Fresh(ctx)
-	}
-	return a.Inventory.Read(ctx)
-}
-
 // host returns the terminal that owns this session.
 //
 // **A row only the process table saw is driven by the backend that holds its
@@ -312,8 +299,8 @@ func (a Actions) Send(ctx context.Context, id, text string) (session.Session, er
 // SendBoundWork carries the worker identity through the terminal lane. It
 // rechecks the exact conversation and broker intent just before sending.
 func (a Actions) SendBoundWork(ctx context.Context, target session.Session, text string, before func(context.Context) error) error {
-	find := func() (session.Session, error) {
-		s, err := a.Find(ctx, target.ID)
+	find := func(c context.Context) (session.Session, error) {
+		s, err := a.Find(c, target.ID)
 		if err != nil {
 			return s, beforeTheFirstByte(err)
 		}
@@ -323,12 +310,12 @@ func (a Actions) SendBoundWork(ctx context.Context, target session.Session, text
 		}
 		return s, nil
 	}
-	s, err := find()
+	s, err := find(ctx)
 	if err != nil {
 		return err
 	}
 	checked := WithOperationCheck(ctx, func() error {
-		if _, err := find(); err != nil {
+		if _, err := find(WithoutRequestReading(ctx)); err != nil {
 			return err
 		}
 		return before(ctx)
@@ -395,7 +382,7 @@ func (a Actions) sendInput(ctx context.Context, s session.Session, text string, 
 	}
 	defer release()
 	if a.PendingTodoOwner != "" {
-		live, err := a.Find(ctx, s.ID)
+		live, err := a.Find(WithoutRequestReading(ctx), s.ID)
 		if err != nil {
 			return s, beforeTheFirstByte(err)
 		}
@@ -604,33 +591,34 @@ func (a Actions) SendWithPictures(ctx context.Context, id, text string, images [
 		return session.Session{}, Refusal{Code: "bad_request",
 			Detail: fmt.Sprintf("one message carries at most %d pictures", policy.MaxImagesPerMessage)}
 	}
+	// Resolve the target once for both Remote Control and local terminal sends.
+	s, err := a.Find(ctx, id)
+	if err != nil {
+		return session.Session{}, err
+	}
 	// RC images use native content blocks and never touch the pasteboard.
-	if remote, err := a.Find(ctx, id); err == nil && remote.Backend == session.BackendClaudeRemote {
+	if s.Backend == session.BackendClaudeRemote {
 		controls, ok := a.RemoteControl.(ports.ClaudeRemoteControls)
 		person, _ := ctx.Value(remoteControlUserKey{}).(bool)
 		if !ok || !person {
-			return remote, beforeTheFirstByte(Refusal{Code: "backend_unsupported", Detail: "Remote Control image submission is unavailable"})
+			return s, beforeTheFirstByte(Refusal{Code: "backend_unsupported", Detail: "Remote Control image submission is unavailable"})
 		}
-		if err := a.checkTodoProcess(remote); err != nil {
-			return remote, err
+		if err := a.checkTodoProcess(s); err != nil {
+			return s, err
 		}
-		release, err := a.turn(ctx, remote)
+		release, err := a.turn(ctx, s)
 		if err != nil {
-			return remote, err
+			return s, err
 		}
 		defer release()
-		if err := controls.SendRemoteImages(ctx, remote, text, images, func() error { return checkOperation(ctx) }); err != nil {
-			return remote, sendRefusal(remote, err)
+		if err := controls.SendRemoteImages(ctx, s, text, images, func() error { return checkOperation(ctx) }); err != nil {
+			return s, sendRefusal(s, err)
 		}
-		return remote, nil
+		return s, nil
 	}
 	if a.Pictures.Drops == nil {
 		return session.Session{}, Refusal{Code: "pictures_unavailable",
 			Detail: "this daemon was started without a place to keep pictures"}
-	}
-	s, err := a.Find(ctx, id)
-	if err != nil {
-		return session.Session{}, err
 	}
 	if err := a.checkTodoProcess(s); err != nil {
 		return s, err

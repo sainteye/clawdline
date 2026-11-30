@@ -226,7 +226,7 @@ func (s *Server) admitPinnedTarget(w http.ResponseWriter, r *http.Request, id st
 		// after this with the same pointer.
 		ctx := context.WithValue(r.Context(), pinAdmissionKey{}, admission)
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			ctx = app.WithTakenReading(ctx, inv)
+			ctx = app.WithRequestReading(ctx, inv)
 		}
 		*r = *r.WithContext(ctx)
 		return true

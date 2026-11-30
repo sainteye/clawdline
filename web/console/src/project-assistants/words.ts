@@ -1,3 +1,4 @@
+import { networkSetupEn, networkSetupZhHant } from "./network-setup-words.ts"
 /** PA-05 registers these keys as projectAssistants.<key> in both shipped catalogs. */
 export const en = {
   "serversTitle": "Dev servers",
@@ -280,20 +281,6 @@ export const en = {
   "networkAssistantsHint": "Connected assistants with account consent and this Bot’s scope can discover and message it.",
   "networkSetup": "Source setup or authenticated authorization is required.",
   "networkUnavailable": "This source has no configured reachability service.",
-  "networkCloudOff": "Cloud is turned off on this machine, so other computers cannot reach this Bot yet.",
-  "networkCloudEnable": "Turn on Cloud",
-  "networkCloudAccount": "This machine is not connected to a Cloud account, so these switches stay off.",
-  "networkCloudConnect": "Connect Cloud account",
-  "networkCloudWaiting": "Enter {code} in the browser to finish connecting.",
-  "networkCloudOpen": "Open the verification page",
-  "networkCloudConnecting": "This machine is connected to Cloud. The Bot reachability service is not up yet. The switches appear here once it is.",
-  "networkCloudRecheck": "Check again",
-  "networkCloudMachine": "This screen cannot connect Cloud for that machine. On that computer, open Clawdline settings, connect the Cloud account, and turn the line on.",
-  "networkCloudFailed": "This machine did not finish connecting. Try again.",
-  "networkAssistantMissing": "This machine has no cloud assistant connection. That is enrolled on the source machine, not from this Bot.",
-  "networkSavedInactive": "The saved preference is inactive while source support is unavailable.",
-  "networkSaving": "Saving reachability preference…",
-  "networkSaved": "Reachability preference saved.",
   "networkSaveFailed": "The source could not confirm this preference. Refresh before trying again.",
   "extensions": "Application skills and connectors",
   "connectorCredential": "Connector credential",
@@ -310,9 +297,6 @@ export const en = {
 
   "extensionScope": "Only these application-managed selections are added to this Bot. Independent Project and global native tools remain governed by their own configuration.",
   "extensionEmpty": "No supported application skills are installed.",
-  "extensionNoneOn": "This Bot has no application skills or connectors turned on.",
-  "extensionShowUnused": "Show unused",
-  "extensionHideUnused": "Show only the ones in use",
   "connectorEmpty": "No application-managed connectors are configured for this Project and Agent. Native global connectors are outside this selector.",
   "extensionChanged": "Definition changed; select it again to review the new version.",
   "extensionMissing": "A selected extension is no longer available.",
@@ -1155,8 +1139,9 @@ export const en = {
   "shape_cloud": "Cloud",
   "shape_teardrop": "Teardrop"
 } as const
-export type WordKey = keyof typeof en
-export const zhHant: Record<WordKey, string> = {
+type BaseWordKey = keyof typeof en
+export type WordKey = BaseWordKey | keyof typeof networkSetupEn
+export const zhHant: Record<BaseWordKey, string> = {
   "serversTitle": "開發伺服器",
   "serverRefresh": "重新整理",
   "serverStarting": "啟動中",
@@ -1437,20 +1422,6 @@ export const zhHant: Record<WordKey, string> = {
   "networkAssistantsHint": "已連接的助理須取得帳號同意及這個 Bot 的存取範圍，才能找到它並傳訊。",
   "networkSetup": "來源仍須完成設定或取得已驗證的授權。",
   "networkUnavailable": "這個來源尚未設定連線服務。",
-  "networkCloudOff": "這台機器的 Cloud 連線是關的，所以還不能開放給其他電腦。",
-  "networkCloudEnable": "開啟 Cloud 連線",
-  "networkCloudAccount": "這台機器還沒連接 Cloud 帳號，所以這些開關還不能打開。",
-  "networkCloudConnect": "連接 Cloud 帳號",
-  "networkCloudWaiting": "在瀏覽器輸入 {code} 以完成連接。",
-  "networkCloudOpen": "開啟驗證頁",
-  "networkCloudConnecting": "這台機器已經連上 Cloud。Bot 的連線服務還沒接通，接通後開關會出現在這裡。",
-  "networkCloudRecheck": "重新檢查",
-  "networkCloudMachine": "這個畫面不能替那台機器連接 Cloud。請在那台電腦的 Clawdline 設定裡連接 Cloud 帳號，再開啟連線。",
-  "networkCloudFailed": "這台機器沒有完成連接。請再試一次。",
-  "networkAssistantMissing": "這台機器還沒有連接雲端助理。這要在來源機器登記，不能在這個 Bot 裡單獨打開。",
-  "networkSavedInactive": "來源支援無法使用時，已儲存的偏好不會生效。",
-  "networkSaving": "正在儲存連線偏好…",
-  "networkSaved": "已儲存連線偏好。",
   "networkSaveFailed": "來源無法確認這次偏好設定。請重新整理後再試。",
   "extensions": "應用程式技能與連接器",
   "connectorCredential": "連接器憑證",
@@ -1467,9 +1438,6 @@ export const zhHant: Record<WordKey, string> = {
 
   "extensionScope": "只有勾選的應用程式擴充會加入這個 Bot。Project 與全域原生工具仍由各自的設定管理。",
   "extensionEmpty": "尚未安裝可用的應用程式技能。",
-  "extensionNoneOn": "這個 Bot 沒有啟用任何應用程式技能或連接器。",
-  "extensionShowUnused": "顯示未使用的",
-  "extensionHideUnused": "只顯示使用中的",
   "connectorEmpty": "這個 Project 與 Agent 尚未設定應用程式連接器。原生全域連接器不由這個選單控制。",
   "extensionChanged": "定義已變更；重新勾選以確認新版本。",
   "extensionMissing": "原先選擇的擴充已無法使用。",
@@ -2313,4 +2281,5 @@ export const zhHant: Record<WordKey, string> = {
   "shape_teardrop": "水滴"
 }
 export type Words = Record<WordKey, string>
-export function words(language = "en"): Words { return /^zh(?:-|$)/i.test(language) ? zhHant : en }
+const allEn: Words = { ...en, ...networkSetupEn }, allZhHant: Words = { ...zhHant, ...networkSetupZhHant }
+export function words(language = "en"): Words { return /^zh(?:-|$)/i.test(language) ? allZhHant : allEn }
