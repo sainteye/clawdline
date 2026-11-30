@@ -843,6 +843,16 @@
     "Note": true
   },
   {
+    "Name": "bots.library_prune_messages",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.library_prune_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.login_probe_attempts",
     "Known": true,
     "Note": true

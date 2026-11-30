@@ -1,7 +1,7 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-import {libraryItems,libraryGroups,libraryRevision,resolvedLibraryTitle,mergeLibraryMessages} from "./library-items.ts"
+import {libraryItems,libraryGroups,libraryRevision,resolvedLibraryTitle,mergeLibraryMessages,pruneDays} from "./library-items.ts"
 
 const fence={key:{machine_id:"machine",bot_id:"bot"},conversation_id:"chat",project:{machine_id:"machine",project_id:"project",canonical_id:"canonical",kind:"repository"},binding_id:"",generation:1} as W.ProjectAssistantFence
 const output=(id:string,artifact_id="")=>({id,artifact_id,name:id,bytes:1,sha256:"0".repeat(64)})
@@ -58,4 +58,18 @@ test("a delayed library history page cannot undo a newer title or carry it to a 
   assert.equal(libraryItems(delayed)[0].message.output!.name,"Renamed")
   const other={...original,fence:{...fence,conversation_id:"another-chat"}}
   assert.equal(mergeLibraryMessages([fresh],[other])[0].output!.name,"Old")
+})
+
+test("a deleted file leaves the Library, and a deleted latest artifact removes its row",()=>{
+  const kept=message("kept",1,"2026-11-14T10:00:00Z",{kind:"user",attachments:[{id:"live",bytes:1,media_type:"image/png"},{id:"gone",bytes:1,media_type:"image/png",deleted:true}],files:[{id:"file",name:"a.txt",bytes:1,sha256:"0".repeat(64),deleted:true}]})
+  const old=message("old",2,"2026-11-14T11:00:00Z",{output:{...output("v1","artifact"),deleted:true}})
+  const latest=message("new",3,"2026-11-14T12:00:00Z",{output:{...output("v2","artifact"),deleted:true}})
+  const shared=message("shared",4,"2026-11-14T13:00:00Z",{output:{...output("sent"),deleted:true}})
+  assert.deepEqual(libraryItems([kept,old,latest,shared]).map(i=>i.key),["picture:kept:live"])
+})
+
+test("a custom day count is a whole number of days the daemon accepts",()=>{
+  assert.equal(pruneDays("14"),14)
+  assert.equal(pruneDays(" 3650 "),3650)
+  for(const text of ["","0","3651","1.5","-3","7d","1e2"])assert.equal(pruneDays(text),0,text)
 })

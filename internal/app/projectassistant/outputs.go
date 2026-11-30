@@ -57,6 +57,9 @@ func (s *Service) Output(ctx context.Context, key pa.BotKey, conversation, messa
 	if found.Kind != pa.AssistantMessage || found.Fence.Key != key || found.Fence.ConversationID != conversation || found.Fence.Project != x.Bot.Project {
 		return OutputRead{}, serviceFailure(pa.ScopeDenied, "output_message")
 	}
+	if found.Output.Deleted {
+		return OutputRead{}, serviceFailure(pa.NotFound, "output_deleted")
+	}
 	if err = pa.ValidateOutput(*found.Output); err != nil {
 		return OutputRead{}, err
 	}
@@ -100,7 +103,10 @@ func PublishedOutputs(messages []pa.Message) []pa.Output {
 		}
 		if !seen[id] {
 			seen[id] = true
-			items = append(items, *o)
+			// A deleted publication hides every older version of it too.
+			if !o.Deleted {
+				items = append(items, *o)
+			}
 		}
 	}
 	return items

@@ -1532,7 +1532,7 @@ func (r *Engine) Disable(ctx context.Context, project pa.ProjectSelection) error
 
 func (r *Engine) promptFiles(ctx context.Context, input *pa.Message) ([]PromptFile, error) {
 	var files []PromptFile
-	for _, file := range input.Files {
+	for _, file := range pa.ShownFiles(input.Files) {
 		if r.o.Inputs == nil {
 			return nil, runtimeFailure(pa.Unsupported, "input_files")
 		}
@@ -1555,7 +1555,7 @@ func (r *Engine) images(key pa.BotKey, attachments []pa.Attachment) ([]PromptIma
 		return nil, runtimeFailure(pa.Unsupported, "attachments")
 	}
 	out := make([]PromptImage, 0, len(attachments))
-	for _, a := range attachments {
+	for _, a := range pa.ShownAttachments(attachments) {
 		data, err := r.o.Attachments.Read(key, a)
 		if err != nil {
 			return nil, runtimeFailure(pa.NotFound, "attachment")

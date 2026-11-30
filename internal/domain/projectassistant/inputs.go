@@ -16,6 +16,8 @@ type InputFile struct {
 	Name   string `json:"name"`
 	Bytes  int64  `json:"bytes"`
 	SHA256 string `json:"sha256"`
+	// Deleted marks a file the person removed from the Library.
+	Deleted bool `json:"deleted,omitempty"`
 }
 
 var uploadID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

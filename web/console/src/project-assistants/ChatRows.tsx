@@ -203,7 +203,7 @@ export function ChatRows({requestAbove,onOpenBot,renderExchangeDecision,renderEx
     </article>
     {afterMessage?.(item.message)}
   </Fragment>:<Fragment key={JSON.stringify([item.kind,item.id])}><article data-arrival={arrivals?.has(item.id)||undefined} onAnimationEnd={e=>{if(e.animationName==="pa-bubble-enter")onArrivalEnd?.(item.id)}} data-message-id={item.id} data-message-seq={item.message.seq} onClick={copyCodeFromMessage} tabIndex={0} onKeyDown={(e:React.KeyboardEvent)=>{if((e.key==="Enter"||e.key===" ")&&e.target===e.currentTarget){e.preventDefault();e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")?.click()}}} onContextMenu={e=>{e.preventDefault();e.currentTarget.querySelector<HTMLButtonElement>(".pa-message-more")?.click()}} className={`pa-message ${item.message.kind==="user"?"pa-mine":""} ${item.message.kind==="notice"?"pa-notice":""} ${item.message.kind==="work"?"pa-session-report":""} ${item.groupStart?"pa-group-start":""}`}>
-    <div className="pa-message-bubble"><PeerNoteSource message={item.message} messages={messages} exchanges={exchanges} scope={exchangeScope} participants={participants} source={source} words={exchangeWord} onOpen={setExchange}/>{source&&item.message.files?.map(file=><InputCard key={file.id} message={item.message} file={file} source={source} w={w}/>)}{item.message.quote_message_id&&<blockquote>{systemNotices.get(item.message.quote_message_id)??byID.get(item.message.quote_message_id)?.message?.text??w.quoteMissing}</blockquote>}{(item.message.attachments?.length??0)>0&&<div className="pa-message-pictures">{item.message.attachments!.map(a=><BotPicture key={a.id} id={a.id} localURL={attachmentURL?.(a.id)??null} source={source} botKey={botKey} w={w}/>)}</div>}{item.message.output&&source&&<OutputCard artifactComposer={artifactComposer} message={item.message.output.artifact_id?(artifacts.get(item.message.output.artifact_id)??item.message):item.message} source={source} w={w}/>}
+    <div className="pa-message-bubble"><PeerNoteSource message={item.message} messages={messages} exchanges={exchanges} scope={exchangeScope} participants={participants} source={source} words={exchangeWord} onOpen={setExchange}/>{source&&item.message.files?.map(file=><InputCard key={file.id} message={item.message} file={file} source={source} w={w}/>)}{item.message.quote_message_id&&<blockquote>{systemNotices.get(item.message.quote_message_id)??byID.get(item.message.quote_message_id)?.message?.text??w.quoteMissing}</blockquote>}{(item.message.attachments?.length??0)>0&&<div className="pa-message-pictures">{item.message.attachments!.map(a=><BotPicture key={a.id} id={a.id} deleted={a.deleted} localURL={attachmentURL?.(a.id)??null} source={source} botKey={botKey} w={w}/>)}</div>}{item.message.output&&source&&<OutputCard artifactComposer={artifactComposer} message={item.message.output.artifact_id?(artifacts.get(item.message.output.artifact_id)??item.message):item.message} source={source} w={w}/>}
       {item.message.text&&!item.message.output&&(
         item.message.kind==="work"?<details>
           <summary><span className="pa-session-report-head"><span>{w.sessionReport}</span>{sessionReportLine(item.message.text)&&<span className="pa-session-report-line">{sessionReportLine(item.message.text)}</span>}</span><ChevronIcon direction="right"/></summary>
@@ -256,22 +256,23 @@ function useExchangeParticipants(source:SourceClient|undefined,roster:readonly W
 }
 
 /** Each mounted picture owns its request; a source change discards late bytes. */
-export function BotPicture({id,localURL,source,botKey,w}:{id:string;localURL:string|null;source?:SourceClient;botKey?:W.ProjectAssistantBotKey;w:Words}){
+export function BotPicture({id,deleted=false,localURL,source,botKey,w}:{id:string;deleted?:boolean;localURL:string|null;source?:SourceClient;botKey?:W.ProjectAssistantBotKey;w:Words}){
   const [result,setResult]=useState<{source:SourceClient;id:string;machine:string;bot:string;url?:string;error?:string}|null>(null)
   const [attempt,setAttempt]=useState(0)
   const machine=botKey?.machine_id??"",bot=botKey?.bot_id??""
   // effect-exception(object-url): Owns and revokes the picture's object URL.
   useEffect(()=>{
-    if(localURL||!source?.attachment||!machine||!bot)return
+    if(deleted||localURL||!source?.attachment||!machine||!bot)return
     const controller=new AbortController();let objectURL:string|undefined
     setResult(null)
     void source.attachment({machine_id:machine,bot_id:bot},id,controller.signal).then(blob=>{
       if(!controller.signal.aborted){objectURL=URL.createObjectURL(blob);setResult({source,id,machine,bot,url:objectURL})}
     },error=>{if(!controller.signal.aborted)setResult({source,id,machine,bot,error:errorCode(error)})})
     return()=>{controller.abort();if(objectURL)URL.revokeObjectURL(objectURL)}
-  },[localURL,source,machine,bot,id,attempt])
+  },[deleted,localURL,source,machine,bot,id,attempt])
   const current=result?.source===source&&result?.id===id&&result?.machine===machine&&result?.bot===bot?result:null
   const url=localURL??current?.url
+  if(deleted)return <span className="pa-picture-missing pa-file-deleted" role="status">{w.fileDeleted}</span>
   return url?<a href={url} target="_blank" rel="noreferrer"><img src={url} alt={w.picture} loading="lazy"/></a>:<span className="pa-picture-missing" role="status">{current?.error?<>{w.pictureUnavailable} ({current.error}) <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></>:source?.attachment?w.pictureLoading:w.picture}</span>
 }
 

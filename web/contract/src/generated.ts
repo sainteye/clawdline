@@ -5518,6 +5518,12 @@ export interface ProjectAssistantArtifactTitle {
  */
 export interface ProjectAssistantAttachment {
   bytes: number
+
+  /**
+   * The person deleted this file from the Library; the message keeps naming it and
+   * the bytes are gone. Absent means false.
+   */
+  deleted?: boolean
   id: string
   media_type: string
 }
@@ -6811,8 +6817,9 @@ export type ProjectAssistantEventKind =
   | "feature_disabled"
   | "artifact_renamed"
   | "reactions_changed"
+  | "files_deleted"
 
-export const ProjectAssistantEventKindValues: readonly ProjectAssistantEventKind[] = ["bot_created", "bot_updated", "message_created", "queued_message_edited", "turn_updated", "permission_offered", "permission_answered", "work_updated", "memory_changed", "read_advanced", "trace_updated", "source_updated", "feature_disabled", "artifact_renamed", "reactions_changed"] as const
+export const ProjectAssistantEventKindValues: readonly ProjectAssistantEventKind[] = ["bot_created", "bot_updated", "message_created", "queued_message_edited", "turn_updated", "permission_offered", "permission_answered", "work_updated", "memory_changed", "read_advanced", "trace_updated", "source_updated", "feature_disabled", "artifact_renamed", "reactions_changed", "files_deleted"] as const
 
 /**
  * Durable source-local cursor, page size 1..256; expired cursor is
@@ -7360,6 +7367,12 @@ export interface ProjectAssistantHistoryResponse {
 
 export interface ProjectAssistantInputFile {
   bytes: number
+
+  /**
+   * The person deleted this file from the Library; the message keeps naming it and
+   * the bytes are gone. Absent means false.
+   */
+  deleted?: boolean
   id: string
   name: string
   sha256: string
@@ -7391,6 +7404,51 @@ export interface ProjectAssistantInstructions {
   revision: number
   role_snapshot_ref: string
   text: string
+}
+
+/**
+ * The person deletes the Library files of every message sent more than
+ * older_than_days days ago, API 135. dry_run counts them and changes nothing. Never
+ * automatic.
+ */
+export interface ProjectAssistantLibraryPruneRequest {
+  command: ProjectAssistantCommand
+  dry_run: boolean
+
+  /**
+   * 1 to 3650.
+   */
+  older_than_days: number
+}
+
+/**
+ * What a Library deletion marked deleted (files), the bytes it freed or would free,
+ * files whose bytes could not be removed (failed; deleting again retries them), and
+ * files left for another deletion (remaining).
+ */
+export interface ProjectAssistantLibraryPruneResult {
+  bytes: number
+  contract_version: string
+  failed: number
+  files: number
+  remaining: number
+  usage: ProjectAssistantLibraryUsage
+}
+
+/**
+ * What a Bot's stored Library files take on this machine's disk, API 135.
+ */
+export interface ProjectAssistantLibraryUsage {
+  /**
+   * Bytes on disk, including upload records.
+   */
+  bytes: number
+  contract_version: string
+
+  /**
+   * Stored files, not counting upload records.
+   */
+  files: number
 }
 
 /**
@@ -7768,12 +7826,19 @@ export type ProjectAssistantOperation =
   | "connector-credential"
   | "network-settings"
   | "react"
+  | "library-prune"
 
-export const ProjectAssistantOperationValues: readonly ProjectAssistantOperation[] = ["create", "edit", "send", "stop", "send_now", "queue_edit", "rule_remove", "delete", "visibility", "answer", "read", "observe", "forget", "memory_save", "dispatch", "upload", "rename-artifact", "login-profile", "connector-credential", "network-settings", "react"] as const
+export const ProjectAssistantOperationValues: readonly ProjectAssistantOperation[] = ["create", "edit", "send", "stop", "send_now", "queue_edit", "rule_remove", "delete", "visibility", "answer", "read", "observe", "forget", "memory_save", "dispatch", "upload", "rename-artifact", "login-profile", "connector-credential", "network-settings", "react", "library-prune"] as const
 
 export interface ProjectAssistantOutput {
   artifact_id: string
   bytes: number
+
+  /**
+   * The person deleted this file from the Library; the message keeps naming it and
+   * the bytes are gone. Absent means false.
+   */
+  deleted?: boolean
   id: string
   name: string
 

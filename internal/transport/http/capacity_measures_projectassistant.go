@@ -274,6 +274,8 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 		capacity.BotsArtifactTitleBytes:    pure,
 		capacity.BotsOutputBytes:           pure,
 		capacity.BotsArtifactBytes:         pure,
+		capacity.BotsLibraryPruneSeconds:   pure,
+		capacity.BotsLibraryPruneMessages:  pure,
 		capacity.BotsOutputChunkBytes:      pure,
 		capacity.BotsInlineImageBytes:      pure,
 		capacity.BotsOwnedDescendants:      unobserved,

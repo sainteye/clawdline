@@ -5,6 +5,7 @@ import type * as W from "@clawdline/contract"
 import type { CapabilityGap } from "../project-assistants/source-errors.ts"
 import type { CharterRequestBody, MemoryReadDetail, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"
 import { errorCode, failure, projectChoices, notSent, provablyNotSent } from "../project-assistants/client.ts"
+import { libraryRelayRequest, PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL } from "./library-relay.ts"
 import { readViewRequest, readView } from "../project-assistants/read-views.ts"
 import { RosterSSEDecoder, validateRosterRequest, RosterStreamFailure } from "../project-assistants/roster-stream.ts"
 import { createViewState, canRead } from "../project-assistants/view-state.ts"
@@ -572,6 +573,10 @@ export class ProjectAssistantSourceClient implements SourceClient {
   get intentAccount() { return this.grant.accountKey }
   canRenameArtifact() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_RENAME_API_LEVEL && this.currentGrant()?.writable===true }
   renameArtifact(r:W.ProjectAssistantRenameArtifactRequest,s:AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/artifacts/"+encodeURIComponent(r.artifact_id)+"/rename"),s,r,"POST",true,PROJECT_ASSISTANTS_RENAME_API_LEVEL) }
+  canLibraryUsage() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL }
+  canLibraryPrune() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL && this.currentGrant()?.writable===true }
+  libraryUsage(key:W.ProjectAssistantBotKey,s:AbortSignal) { this.key(key);return this.request<W.ProjectAssistantLibraryUsage>(endpoint(key,"/library/usage")+query({machine_id:key.machine_id}),s,undefined,"GET",true,PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL) }
+  pruneLibrary(r:W.ProjectAssistantLibraryPruneRequest,s:AbortSignal) { return this.request<W.ProjectAssistantLibraryPruneResult>(endpoint(r.command.key,"/library/prune"),s,r,"POST",true,PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL) }
   canOutputs() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL }
   output(r:W.ProjectAssistantOutputRequest,s:AbortSignal):Promise<W.ProjectAssistantOutputResponse> {
     this.key(r.key)
@@ -1107,7 +1112,7 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
     let request: ReturnType<typeof assistantRelayRequest>, client: AssistantRelayConnection | null
     // Everything before the encrypted request is a refusal that sent nothing.
     try {
-      request = modelCatalogRelayRequest(input,init) ?? assistantRelayRequest(input,init); client = current()
+      request = modelCatalogRelayRequest(input,init) ?? libraryRelayRequest(input,init) ?? assistantRelayRequest(input,init); client = current()
       if (!carried.includes(request.word)) return Response.json({error:{code:"cloud_not_carried"}},{status:501})
       if (!client) throw failure("pa_offline")
       if (init?.signal?.aborted) throw new DOMException("Aborted","AbortError")

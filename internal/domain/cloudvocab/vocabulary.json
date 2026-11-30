@@ -4734,6 +4734,200 @@
       }
     },
     {
+      "op": "project-assistants.library-prune",
+      "kind": "command",
+      "write_gate": true,
+      "console": "carried",
+      "console_route": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/library/prune",
+      "console_seam": "client",
+      "local": {
+        "method": "POST",
+        "device": true,
+        "headers": [
+          "Idempotency-Key"
+        ]
+      },
+      "special": [
+        "guard",
+        "partial_answer",
+        "shaped_answer"
+      ],
+      "example": {
+        "command": {
+          "key": {
+            "machine_id": "source-one",
+            "bot_id": "routine-fixture"
+          },
+          "operation": "library-prune",
+          "idempotency_key": "stable-library-prune",
+          "content_hash": ""
+        },
+        "session": "__clawdline_machine__",
+        "request": "stable-library-prune",
+        "older_than_days": 30,
+        "dry_run": true
+      },
+      "shapes": [
+        {
+          "body": [
+            "command",
+            "dry_run",
+            "older_than_days",
+            "request",
+            "session"
+          ],
+          "path": "/v1/project-assistants/{command.key.bot_id}/library/prune",
+          "local_body": [
+            "command",
+            "dry_run",
+            "older_than_days"
+          ]
+        }
+      ],
+      "decode": {
+        "reply": "action",
+        "fields": {
+          "command": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "object",
+                "properties": {
+                  "machine_id": {
+                    "type": "string",
+                    "non_empty": true
+                  },
+                  "bot_id": {
+                    "type": "string",
+                    "checks": [
+                      "pa_bot_id"
+                    ]
+                  }
+                },
+                "required": [
+                  "bot_id",
+                  "machine_id"
+                ],
+                "closed": true
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "library-prune"
+                ]
+              },
+              "idempotency_key": {
+                "type": "string",
+                "non_empty": true,
+                "same_as": "request",
+                "checks": [
+                  "request_name"
+                ]
+              },
+              "content_hash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "content_hash",
+              "idempotency_key",
+              "key",
+              "operation"
+            ],
+            "closed": true
+          },
+          "older_than_days": {
+            "type": "integer",
+            "min": 1,
+            "max": 3650
+          },
+          "dry_run": {
+            "type": "bool"
+          }
+        },
+        "route": {
+          "path": "/v1/project-assistants/{command.key.bot_id}/library/prune",
+          "headers": {
+            "Idempotency-Key": {
+              "from": "command.idempotency_key"
+            }
+          },
+          "body": {
+            "fields": {
+              "command": {
+                "from": "command"
+              },
+              "older_than_days": {
+                "from": "older_than_days"
+              },
+              "dry_run": {
+                "from": "dry_run"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "project-assistants.library-usage",
+      "kind": "read",
+      "write_gate": false,
+      "console": "carried",
+      "console_route": "captured Bot source GET /v1/project-assistants/{bot_id}/library/usage",
+      "console_seam": "client",
+      "local": {
+        "method": "GET",
+        "device": true
+      },
+      "special": [
+        "partial_answer",
+        "shaped_answer"
+      ],
+      "example": {
+        "machine_id": "source-one",
+        "bot_id": "機器人 α",
+        "session": "__clawdline_machine__",
+        "request": "stable-library-usage"
+      },
+      "shapes": [
+        {
+          "body": [
+            "bot_id",
+            "machine_id",
+            "request",
+            "session"
+          ],
+          "path": "/v1/project-assistants/{bot_id}/library/usage",
+          "query": [
+            "machine_id"
+          ]
+        }
+      ],
+      "decode": {
+        "reply": "machine",
+        "fields": {
+          "machine_id": {
+            "type": "string",
+            "non_empty": true
+          },
+          "bot_id": {
+            "type": "string",
+            "checks": [
+              "pa_bot_id"
+            ]
+          }
+        },
+        "route": {
+          "path": "/v1/project-assistants/{bot_id}/library/usage",
+          "query": {
+            "machine_id": {
+              "from": "machine_id"
+            }
+          }
+        }
+      }
+    },
+    {
       "op": "project-assistants.list",
       "kind": "read",
       "write_gate": false,

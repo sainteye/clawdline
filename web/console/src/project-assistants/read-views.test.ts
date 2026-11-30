@@ -244,6 +244,27 @@ test("artifact renames update earlier cards while stale rename events cannot dow
   assert.equal(eventTimeline([newer],[{id:event.id,kind:"event",anchor_message_seq:0,observed_event_seq:604,event}]).find(r=>r.id==="earlier")?.message?.output?.name,"Later title")
 })
 
+test("files_deleted marks an open chat's cards deleted and keeps the rest of the message",()=>{
+  const output:W.ProjectAssistantOutput={id:"publication",artifact_id:"artifact",name:"Renamed",bytes:9,sha256:"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",title_version:2}
+  const picture:W.ProjectAssistantAttachment={id:"a".repeat(64),media_type:"image/png",bytes:3}
+  const file:W.ProjectAssistantInputFile={id:"11111111-1111-4111-8111-111111111111",name:"notes.txt",bytes:4,sha256:"b".repeat(64)}
+  const card={...message("card",1),output},sent={...message("sent",2),attachments:[picture],files:[file]},other=message("other",3)
+  const wrap=(e:W.ProjectAssistantEvent):W.ProjectAssistantReadViewItem=>({id:e.id,kind:"event",anchor_message_seq:0,observed_event_seq:e.seq,event:e})
+  const base={version:"project-assistants.v1",fence:card.fence,at:card.at,kind:"files_deleted"} as const
+  const gone=eventTimeline([row(card),row(sent),row(other)],[
+    wrap({...base,id:"d1",seq:610,message:{...card,output:{...output,name:"Stale title",title_version:1,deleted:true}}}),
+    wrap({...base,id:"d2",seq:611,message:{...sent,attachments:[{...picture,deleted:true}],files:[{...file,deleted:true}]}}),
+  ])
+  const by=(id:string)=>gone.find(r=>r.id===id)!.message!
+  assert.equal(by("card").output?.deleted,true)
+  assert.equal(by("card").output?.name,"Renamed","a deletion never brings back an older title")
+  assert.equal(by("sent").attachments?.[0].deleted,true)
+  assert.equal(by("sent").files?.[0].deleted,true)
+  assert.equal(by("other").output,undefined)
+  assert.equal(card.output.deleted,undefined,"the loaded message is not mutated")
+  assert.deepEqual(eventTimeline([],[wrap({...base,id:"d3",seq:612,message:{...card,output:{...output,deleted:true}}})]),[],"an unloaded message stays unloaded")
+})
+
 test("reaction events preserve artifact titles, chips survive renames and unloaded targets stay unloaded",()=>{
  const reaction:W.ProjectAssistantReactionActor={id:"human-reader",kind:"human",name:"",revision:1,emojis:["👍"],own:true}
  const output:W.ProjectAssistantOutput={id:"publication",artifact_id:"artifact",name:"Renamed",bytes:0,sha256:"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",title_version:2}

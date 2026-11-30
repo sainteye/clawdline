@@ -402,6 +402,8 @@ test("one word, one list, and every route names a word the table carries", () =>
     "project-assistants.upload": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/upload",
     "project-assistants.send-files": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/messages",
     "project-assistants.rename-artifact": "captured Bot source POST /v1/project-assistants/{bot_id}/artifacts/{artifact_id}/rename",
+    "project-assistants.library-usage": "captured Bot source GET /v1/project-assistants/{bot_id}/library/usage",
+    "project-assistants.library-prune": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/library/prune",
     "project-assistants.output": "captured Bot source GET /v1/project-assistants/{bot_id}/output",
     "project-assistants.list": "captured Bot source GET /v1/project-assistants",
     "project-assistants.create": "captured Bot source POST /v1/project-assistants",
@@ -457,7 +459,7 @@ test("one word, one list, and every route names a word the table carries", () =>
   assert.equal(CARRIED["bot-request.cards"], "captured Bot source GET /v1/bot-request/cards")
   assert.equal(CARRIED["bot-request.write"], "captured Bot source POST /v1/bot-request/cards/{id}/{action}")
   assert.equal(CARRIED["child-task-record"], "GET /v1/orchestrator/tasks/{id}/record")
-  assert.equal(Object.keys(CARRIED).length, 351)
+  assert.equal(Object.keys(CARRIED).length, 353)
 })
 
 test("the Cloud coordination panel reads current leases, waits and pauses from its selected machine", async () => {

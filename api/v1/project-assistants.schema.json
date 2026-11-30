@@ -264,7 +264,8 @@
         "source_updated",
         "feature_disabled",
         "artifact_renamed",
-        "reactions_changed"
+        "reactions_changed",
+        "files_deleted"
       ],
       "description": "Each event has exactly the corresponding typed payload. trace_updated uses Trace; event sequences never count as unread messages."
     },
@@ -2052,6 +2053,84 @@
         "cursor"
       ]
     },
+    "ProjectAssistantLibraryUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a Bot's stored Library files take on this machine's disk, API 135.",
+      "properties": {
+        "contract_version": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer",
+          "description": "Bytes on disk, including upload records."
+        },
+        "files": {
+          "type": "integer",
+          "description": "Stored files, not counting upload records."
+        }
+      },
+      "required": [
+        "contract_version",
+        "bytes",
+        "files"
+      ]
+    },
+    "ProjectAssistantLibraryPruneRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The person deletes the Library files of every message sent more than older_than_days days ago, API 135. dry_run counts them and changes nothing. Never automatic.",
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/ProjectAssistantCommand"
+        },
+        "older_than_days": {
+          "type": "integer",
+          "description": "1 to 3650."
+        },
+        "dry_run": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command",
+        "older_than_days",
+        "dry_run"
+      ]
+    },
+    "ProjectAssistantLibraryPruneResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a Library deletion marked deleted (files), the bytes it freed or would free, files whose bytes could not be removed (failed; deleting again retries them), and files left for another deletion (remaining).",
+      "properties": {
+        "contract_version": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "remaining": {
+          "type": "integer"
+        },
+        "usage": {
+          "$ref": "#/$defs/ProjectAssistantLibraryUsage"
+        }
+      },
+      "required": [
+        "contract_version",
+        "files",
+        "bytes",
+        "failed",
+        "remaining",
+        "usage"
+      ]
+    },
     "ProjectAssistantReceiptResponse": {
       "type": "object",
       "additionalProperties": false,
@@ -2556,7 +2635,8 @@
         "login-profile",
         "connector-credential",
         "network-settings",
-        "react"
+        "react",
+        "library-prune"
       ]
     },
     "ProjectAssistantGetResponse": {
@@ -3320,6 +3400,10 @@
         },
         "bytes": {
           "type": "integer"
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "The person deleted this file from the Library; the message keeps naming it and the bytes are gone. Absent means false."
         }
       },
       "required": [
@@ -3495,6 +3579,10 @@
         "title_version": {
           "type": "integer",
           "description": "Display-title revision for artifacts; absent on older sources means 1."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "The person deleted this file from the Library; the message keeps naming it and the bytes are gone. Absent means false."
         }
       },
       "required": [
@@ -3592,6 +3680,10 @@
         },
         "sha256": {
           "type": "string"
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "The person deleted this file from the Library; the message keeps naming it and the bytes are gone. Absent means false."
         }
       },
       "required": [
