@@ -60,7 +60,7 @@ export function useBotVoice(ports: BotVoicePorts, enabled: boolean) {
     for (const permission of now.permissions) {
       if (call.permissions.has(permission.id)) continue
       call.permissions.add(permission.id)
-      call.client.scopedNotice("The Bot needs approval. Ask the person to review the approval card in chat.")
+      call.client.scopedNotice("The Bot needs approval. Read it with bot_status, explain it, and answer only with the option the person names.")
     }
   }, [ports, active, state?.connectionReady])
 
@@ -98,6 +98,8 @@ export function useBotVoice(ports: BotVoicePorts, enabled: boolean) {
       submit: input => latest.current.submit(input),
       memory: signal => latest.current.memory(signal),
       stop: (turn, signal) => latest.current.stop(turn, signal),
+      answer: (permission, option, signal) => latest.current.answer(permission, option, signal),
+      stopBackground: (task, signal) => latest.current.stopBackground(task, signal),
     })
     const client = new RealtimeCopilotClient({ ...scope, ready: signal => {
       if (!greeting) return

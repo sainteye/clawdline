@@ -9,7 +9,7 @@ import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
 import { useCommittedReadPaint } from "./chat-read-paint"
 import { ChatDropTarget } from "./chat-file-drop"
-import { useBackgroundTasks } from "./chat-background-tasks"
+import { useBackgroundTasks, type BackgroundStopResult } from "./chat-background-tasks"
 import { type ChatMutate } from "./chat-outcome"
 import { ChatQueue, useQueueActions, useQueueState } from "./chat-queue"
 import { useBotEdits, useBotExport } from "./chat-bot-edits"
@@ -65,7 +65,7 @@ import { sendAttachmentKey, type SendAttachments } from "./send-attachments"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { BotCallBar, useBotCall, useBotCallStart } from "./BotCall"
 import { BotVoicePanel, useBotVoice } from "./BotVoicePanel"
-import type { BotVoiceObservation } from "./bot-voice-tools"
+import type { BotVoiceAnswerResult, BotVoiceObservation } from "./bot-voice-tools"
 import { isBotCallSend, type CallInput } from "./bot-call"
 import { PermissionCard, permissionMachineLabel, permissionState, samePermission } from "./PermissionCard"
 import { DecisionCard, decisionsUnderCapsules, isMemoryProposal, MemoryProposalReceipt, memorySuggestionInChat } from "./DecisionCard"
@@ -444,6 +444,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     onClearContextUsage:clearHeadContextUsage,onRefresh:()=>void refresh(true)
   })
   const compactNow=()=>compactConversation({source,botKey:key,mutate,valid,refresh},compacting,setCompactRequest)
+  const voiceBackgroundStop=useRef<(task:W.ProjectAssistantBackgroundTaskSummary)=>Promise<BackgroundStopResult>>(async()=>"unavailable")
   const callObservation=():BotVoiceObservation|null=>{
     const d=currentData.current,h=headRef.current
     if(!d||!h||!epoch.current||!valid()||recovery.current||error||source.current?.()===false
@@ -457,7 +458,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       activity:h.conversation.active_turn_id?(activity[h.conversation.active_turn_id]||summary.activity):"",
       background:(h.background_tasks??[]).filter(liveBackgroundTask),
       permissions:permissionCards.filter(({summary,offer})=>!isMemoryProposal(summary,offer)&&currentPermission(summary,h)&&permissionState(offer??summary)==="pending")
-        .map(({summary,offer})=>({id:summary.id,options:offer?.options.map(option=>option.label)})),
+        .sort((a,b)=>a.summary.anchor_message_seq-b.summary.anchor_message_seq).map(({summary,offer})=>({id:summary.id,request:offer?.decision?.question||offer?.action?.title||summary.title||"",
+          options:offer?.options.map(option=>({id:option.id,label:option.label}))})),
       moreHistory:!!more,
       frontier:callViewFrontier.current,caughtUp:handoff.ready&&h.event_frontier<=callViewFrontier.current,
     }
@@ -467,7 +469,16 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const {call,state:callState}=useBotCall({current:callObservation,submit:submitCall})
   callRef.current=call
   const canVoiceCall=!thread&&!leadSetup.blocked&&!!callView?.caughtUp
-  const botVoice=useBotVoice({current:callObservation,submit:submitCall,stop,memory:signal=>readMemory(signal,undefined,botMemoryPage)},!thread&&canWrite(data?.source??summary.source))
+  const answerCall=async(permission:string,option:string,signal:AbortSignal):Promise<BotVoiceAnswerResult>=>{
+    const offer=permissionCards.find(card=>card.summary.id===permission)?.offer
+    const choice=offer?.options.find(item=>item.id===option)
+    if(!offer||!choice||signal.aborted)return "unavailable"
+    try{await answer(offer,choice);return "answered"}
+    catch(e){const code=errorCode(e);return code==="pa_outcome_unknown"?"outcome_unknown":`failed:${code||"unknown"}`}
+  }
+  const botVoice=useBotVoice({current:callObservation,submit:submitCall,stop,answer:answerCall,
+    stopBackground:(task,signal)=>signal.aborted?Promise.resolve("unavailable"):voiceBackgroundStop.current(task),
+    memory:signal=>readMemory(signal,undefined,botMemoryPage)},!thread&&canWrite(data?.source??summary.source))
   const greeting=bot.lead&&(data?.source??summary.source).lead_call_supported===true
   const artifactDraftKey=(id:string)=>JSON.stringify(["artifact",draftKey,id])
   const artifactComposer:ArtifactComposerAccess|undefined=thread?undefined:{
@@ -492,6 +503,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,data,draftKey,editingHandoff,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,send,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
   const {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping:backgroundStopping,outcomes:backgroundOutcomes,error:backgroundError}=useBackgroundTasks({
     source,current,bot,identity,enabled,valid,recovering:()=>recovery.current,refresh:()=>refresh(),taskRows,openDetails:()=>openInfo("details"),detailsOpen:infoOpen,closeDetails:()=>setInfoOpen(false),identityButton,w})
+  // The voice call is built before the background hook; it reaches this render's stop through the ref.
+  voiceBackgroundStop.current=stopTask
   const renderExchangeWork=(exchangeID:string,sender:W.ProjectAssistantBot|undefined,name:string)=>{
     const task=tasks.find(item=>item.id===exchangeID)
     return task&&<BackgroundHandoff task={task} sender={sender} senderName={name} self={bot} open={openTask} stop={task=>void stopTask(task)} stopping={backgroundStopping} outcomes={backgroundOutcomes} writable={enabled&&!!data&&canWrite(data.source)} w={w}/>
