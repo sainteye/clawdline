@@ -89,8 +89,8 @@ func TestBotRequestCreateNeedsAPersonRootedTurn(t *testing.T) {
 		t.Fatalf("network turn: got %v", err)
 	}
 	// A Bot-to-Bot request whose chain ends in a routine roots in no person.
-	look.turns["src"] = pa.Turn{ID: "src", MessageID: "m0", Origin: pa.HostNoticeOrigin}
-	look.exchanges["x1"] = pa.Exchange{ID: "x1", Source: pa.ExchangeEndpoint{Key: brBot("lead").Key, ConversationID: "c"}, SourceTurnID: "src"}
+	look.turns["src"] = pa.Turn{ID: "src", MessageID: "m0", Origin: pa.HostNoticeOrigin, Fence: pa.Fence{Key: brBot("lead").Key, ConversationID: "c"}}
+	look.exchanges["x1"] = pa.Exchange{ID: "x1", Source: pa.ExchangeEndpoint{Key: brBot("lead").Key, ConversationID: "c"}, SourceTurnID: "src", Target: pa.ExchangeEndpoint{Key: brBot("coo").Key}, RequestTurnID: "t2"}
 	peer := botRequestTurn{Bot: brBot("coo"), Conversation: "c2", Turn: pa.Turn{ID: "t2", MessageID: "m2", Origin: pa.BotRequestOrigin, ExchangeID: "x1"}}
 	if _, err := brCall(t, s, look, peer, "bot_request_create", create); br.CodeOf(err) != br.CodeNoAuthority {
 		t.Fatalf("chain to a host notice: got %v", err)
@@ -100,8 +100,8 @@ func TestBotRequestCreateNeedsAPersonRootedTurn(t *testing.T) {
 func TestBotRequestOnePersonMessageThroughTwoBotsIsOneCard(t *testing.T) {
 	s := brOpen(t)
 	look := fakeTurns{
-		turns:     map[string]pa.Turn{"t1": {ID: "t1", MessageID: "msg-1", Origin: pa.UserOrigin}},
-		exchanges: map[string]pa.Exchange{"x1": {ID: "x1", Source: pa.ExchangeEndpoint{Key: brBot("lead").Key, ConversationID: "c"}, SourceTurnID: "t1"}},
+		turns:     map[string]pa.Turn{"t1": {ID: "t1", MessageID: "msg-1", Origin: pa.UserOrigin, Fence: pa.Fence{Key: brBot("lead").Key, ConversationID: "c"}}},
+		exchanges: map[string]pa.Exchange{"x1": {ID: "x1", Source: pa.ExchangeEndpoint{Key: brBot("lead").Key, ConversationID: "c"}, SourceTurnID: "t1", Target: pa.ExchangeEndpoint{Key: brBot("coo").Key}, RequestTurnID: "t2"}},
 	}
 	lead := botRequestTurn{Bot: brBot("lead"), Conversation: "c", Turn: look.turns["t1"]}
 	coo := botRequestTurn{Bot: brBot("coo"), Conversation: "c2", Turn: pa.Turn{ID: "t2", MessageID: "m2", Origin: pa.BotRequestOrigin, ExchangeID: "x1"}}
@@ -127,6 +127,44 @@ func TestBotRequestOnePersonMessageThroughTwoBotsIsOneCard(t *testing.T) {
 	}
 	if len(second.Card.Chain) != 2 || second.Card.Authorities[0].MessageID != "msg-1" {
 		t.Fatalf("chain %v authority %+v", second.Card.Chain, second.Card.Authorities)
+	}
+}
+
+func TestPeerRootOriginRequiresAStoredLocalPersonRequest(t *testing.T) {
+	ctx := pa.WithDispatchChoice(t.Context(), pa.DispatchChoice{Mode: pa.DispatchModeRoot})
+	receiver, sender := brBot("receiver"), brBot("sender")
+	source := pa.Turn{ID: "source", MessageID: "person-message", Origin: pa.UserOrigin,
+		Fence: pa.Fence{Key: sender.Key, ConversationID: "chat"}}
+	request := pa.Turn{ID: "request", Origin: pa.BotRequestOrigin, ExchangeID: "exchange"}
+	exchange := pa.Exchange{ID: "exchange", Source: pa.ExchangeEndpoint{Key: sender.Key, ConversationID: "chat"},
+		Target: pa.ExchangeEndpoint{Key: receiver.Key}, SourceTurnID: source.ID, RequestTurnID: request.ID}
+	for _, tc := range []struct {
+		name   string
+		change func(*pa.Turn, *pa.Turn, *pa.Exchange)
+		allow  bool
+	}{
+		{"person", func(*pa.Turn, *pa.Turn, *pa.Exchange) {}, true},
+		{"bot-only", func(s, _ *pa.Turn, _ *pa.Exchange) { s.Origin = pa.BotReplyOrigin }, false},
+		{"routine", func(s, _ *pa.Turn, _ *pa.Exchange) { s.RoutineRunID = "routine" }, false},
+		{"other machine", func(_, _ *pa.Turn, x *pa.Exchange) { x.Source.Key.MachineID = "elsewhere" }, false},
+		{"network request", func(_, r *pa.Turn, _ *pa.Exchange) { r.Origin = pa.NetworkRequestOrigin }, false},
+		{"unrelated exchange", func(_, _ *pa.Turn, x *pa.Exchange) { x.RequestTurnID = "another" }, false},
+		{"source chat changed", func(_, _ *pa.Turn, x *pa.Exchange) { x.Source.ConversationID = "elsewhere" }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, r, x := source, request, exchange
+			tc.change(&s, &r, &x)
+			look := fakeTurns{turns: map[string]pa.Turn{s.ID: s}, exchanges: map[string]pa.Exchange{x.ID: x}}
+			proven := personRootedPeerRequest(ctx, look, receiver, r)
+			err := dispatchScope(ctx, nil, receiver.Key.BotID, r, proven, "")
+			if tc.allow && err != nil {
+				t.Fatalf("verified authority was refused: %v", err)
+			}
+			var f *pa.Failure
+			if !tc.allow && (!errors.As(err, &f) || f.Code != pa.ScopeDenied || f.Field != "dispatch_root_origin") {
+				t.Fatalf("unexpected refusal: %v", err)
+			}
+		})
 	}
 }
 
@@ -481,6 +519,9 @@ func TestBotRequestHandoffWakesOnceAndScopesDispatchToTheCard(t *testing.T) {
 	}
 	coo := botRequestTurn{Bot: brBot("coo"), Conversation: "c2", Turn: pa.Turn{ID: "t2", MessageID: "m2", Origin: pa.BotRequestOrigin, ExchangeID: "x1"}}
 	coo.Bot.Key.MachineID = n.bot.Key.MachineID
+	x := look.exchanges["x1"]
+	x.Target.Key, x.RequestTurnID = coo.Bot.Key, coo.Turn.ID
+	look.exchanges[x.ID] = x
 	out, err = botRequestTool(ctx, broker.Store, look, coo, n.bot.Key.MachineID, "v-coo", time.Now(), "bot_request_create", mustJSON(t, map[string]any{"idempotency_key": "coo", "title": "Ship it", "kind": "development"}))
 	if joined := brCreated(t, out, err); joined.ID != card.ID || len(joined.Chain) != 2 {
 		t.Fatalf("second Bot did not join the card: %+v", joined)

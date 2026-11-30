@@ -365,6 +365,25 @@ func fixtureEventually(t *testing.T, check func() bool) {
 	t.Fatal("fixture condition timed out")
 }
 
+func waitHostChildOpening(t *testing.T, b *orchestrator.Broker, id string) orchestrator.Record {
+	t.Helper()
+	var row orchestrator.Record
+	fixtureEventually(t, func() bool {
+		var err error
+		row, _, err = b.Record(t.Context(), id)
+		return err == nil && row.State != orchestrator.StateQueued
+	})
+	return row
+}
+
+func waitHostRootBrief(t *testing.T, b *orchestrator.Broker, id string) {
+	t.Helper()
+	fixtureEventually(t, func() bool {
+		a, err := b.RootAssignmentByID(t.Context(), id)
+		return err == nil && a.State == orchestrator.AssignmentBriefed
+	})
+}
+
 func TestHostDefaultOffAndMetadataNeverInitializeProvider(t *testing.T) {
 	f := newHostFixture(t)
 	f.start(t)

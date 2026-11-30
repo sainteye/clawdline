@@ -396,6 +396,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 			t.Fatalf("direct charter changes created proposals: %+v, %v", proposals, err)
 		}
 	}
+	waitHostChildOpening(t, f.o.Broker, link.TaskID)
 	if f.launcher.calls.Load() != 1 {
 		t.Fatal("native work replayed", f.launcher.calls.Load())
 	}

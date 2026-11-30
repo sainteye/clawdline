@@ -2,7 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -12,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
@@ -253,6 +253,13 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		}
 	}
 
+	// Capacity and claims share one live inventory across Bot dispatchers.
+	unlockAdmission := func() {}
+	if req.assistant != nil {
+		b.assistantMu.Lock()
+		unlockAdmission = sync.OnceFunc(b.assistantMu.Unlock)
+		defer unlockAdmission()
+	}
 	live, err := b.liveTasks(ctx)
 	if err != nil {
 		return Dispatched{}, err
@@ -367,51 +374,11 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		}
 	}
 
-	cwd := record.ProjectDir
-	var effects []store.Effect
-	if record.Isolation == IsolationWorktree {
-		var (
-			w    *Worktree
-			more []Warning
-		)
-		if record.Gate != nil {
-			w, more, err = b.planGateWorktree(ctx, record)
-		} else {
-			w, more, err = b.planWorktree(ctx, record)
-		}
-		if err != nil {
-			return Dispatched{}, err
-		}
-		// Made after the task is recorded, never before (G14): the checkout is
-		// an effect the task's creation owes, recorded with it as intent.
-		payload, _ := json.Marshal(worktreeEffect{Repository: w.Repository, Path: w.Path, Branch: w.Branch, Base: w.Base, Detached: w.Detached})
-		effects = append(effects, store.Effect{Kind: EffectWorktree, Subject: record.ID, Payload: payload})
-		warnings = append(warnings, more...)
-		record.Worktree = w
-		record.Repository = w.Repository
-		// The claims hold no lease in the shared tree — the work went
-		// somewhere else — and they are **kept**, unchanged, as the declared
-		// write set this branch lands (D21). The first version of this broker
-		// emptied them here and stored nothing in their place, while its own
-		// comment and the schema both said they were kept.
-		if len(record.Claims) > 0 {
-			warnings = append(warnings, Warning{
-				Code:  "claims_ignored_for_worktree",
-				Paths: sortedUnique(record.Claims),
-				Message: "Claims inside project_dir reserve nothing in the shared tree because this task uses an " +
-					"isolated worktree; they are kept as its declared_writes, the set its branch lands.",
-			})
-		}
-		source := w.Repository
-		if record.Gate != nil {
-			source = record.Gate.Candidate.Worktree
-		}
-		rel, relErr := filepath.Rel(source, record.ProjectDir)
-		if relErr != nil || strings.HasPrefix(rel, "..") {
-			rel = "."
-		}
-		cwd = filepath.Clean(filepath.Join(w.Path, rel))
+	record, cwd, effects, checkoutWarnings, err := b.planChildCheckout(ctx, record)
+	if err != nil {
+		return Dispatched{}, err
 	}
+	warnings = append(warnings, checkoutWarnings...)
 
 	// Opening a tab is a terminal write and takes a turn like every other one
 	// (D22). It is taken before the record is written, so a full machine is a
@@ -427,7 +394,11 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		}
 		opening = release
 	}
-	defer opening()
+	defer func() {
+		if opening != nil {
+			opening()
+		}
+	}()
 
 	record.CreatedAt = b.now()
 	record.Dir = b.Tasks.Path(record.ID)
@@ -452,6 +423,12 @@ func (b *Broker) Dispatch(ctx context.Context, req DispatchRequest) (Dispatched,
 		return Dispatched{}, err
 	}
 	refund = false
+	unlockAdmission()
+	if req.assistant != nil && req.assistant.returnOnAcceptance {
+		b.launchAcceptedChild(ctx, record, cwd, req.Secret, hash, opening, ids)
+		opening = nil // The launch owns the reserved terminal slot.
+		return Dispatched{Record: record, Warnings: warnings}, nil
+	}
 	return b.finishChildDispatch(ctx, record, cwd, req.Secret, hash, opening, warnings, ids)
 }
 

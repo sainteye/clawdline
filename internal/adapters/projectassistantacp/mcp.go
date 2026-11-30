@@ -1250,7 +1250,7 @@ func mcpTools() []any {
 				"description": "A short Session title in the user's language. Name the concrete result of this task, e.g. Keep draft messages after reconnecting. Keep credentials and private details out of the title."},
 			"brief":                  text(),
 			"continue_on_completion": map[string]any{"type": "boolean", "description": "Requests a completion turn even if automatic work review is off. The result is published in chat either way."},
-			"mode":                   map[string]any{"type": "string", "enum": []string{"child", pa.DispatchModeRoot}, "description": "Optional. child (default) opens bounded work that returns a branch for review. root opens an independently owned Root Session for integration, release, or a whole feature the user hands off end to end: it may merge, push, deploy and record landings under the repository's ordinary rules, and it is nobody's child. Only a turn the user started or sent a message into, or a request card you hold, may open a Root. Claims may be empty; continue_on_completion is not used. Its report arrives in this chat when it runs clawdline session report."},
+			"mode":                   map[string]any{"type": "string", "enum": []string{"child", pa.DispatchModeRoot}, "description": "Optional. child (default) opens bounded work that returns a branch for review. root opens an independently owned Root Session for integration, release, or a whole feature the user hands off end to end: it may merge, push, deploy and record landings under the repository's ordinary rules, and it is nobody's child. A user-authorized turn, a local Bot request with a verified chain to the user, or a request card you hold may open a Root. Claims may be empty; continue_on_completion is not used. Its report arrives in this chat when it runs clawdline session report."},
 			"bot_request_id":         map[string]any{"type": "string", "description": "Optional full card ID or unique prefix of at least eight characters. You must participate in the card. In a handoff notice turn, name the card that woke the turn. In a private peer-request thread, the owning Bot can supply this membership for its own Project."},
 			"board_item_id":          map[string]any{"type": "string", "description": "Optional UUID of an existing Board item of the destination Project. Links this task for evidence without assigning or moving the item."},
 			"claims":                 map[string]any{"type": "array", "items": text(), "description": "Exact files to change, relative to the destination. For read-only child work, use an empty array and state the no-write scope in the brief. Omit project to use your own Project."},
@@ -1468,43 +1468,6 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 			"custom_personas": "Use a namespaced ID from Settings, Squad, Custom team."}, true)
 	}
 	return mcpToolResult(result, true)
-}
-
-func dispatchRefusalReason(arguments json.RawMessage, code, field string) string {
-	switch field {
-	case "work_title":
-		if code == string(pa.Invalid) {
-			return dispatchTitleReason(arguments)
-		}
-	case "mcp_dispatch":
-		var q dispatchWorkArgs
-		if mcpDecode(arguments, &q) != nil {
-			return "Provide valid dispatch_work arguments, including idempotency_key, title, brief and claims."
-		}
-		switch {
-		case q.Claims == nil:
-			return "Add claims: [] for read-only work, or list the exact files to change."
-		case q.ID == "":
-			return "Add a stable idempotency_key."
-		case q.Brief == "":
-			return "Add a brief that states the scope of the work."
-		}
-	case "dispatch_project_direct":
-		return "Omit project to use your own repository Project. To use another Project, ask the user to request it directly in your chat."
-	case "dispatch_project":
-		if code == string(pa.Invalid) {
-			return "Omit project to use your own Project, or provide an exact registered repository folder name or absolute path."
-		}
-	case "dispatch_policy":
-		return "Dispatch requires an enabled policy and a repository Project. From a personal workspace, specify project in a direct user turn."
-	case "continue_on_completion":
-		return "Omit continue_on_completion. The work result still returns to your chat."
-	case "board_item_id":
-		return "Use the full UUID of a Board item in the destination Project, or omit board_item_id."
-	case "peer_dispatch":
-		return "Ask the user to request the work directly in your chat on this machine."
-	}
-	return ""
 }
 
 func browserFailureResult(err error) any {

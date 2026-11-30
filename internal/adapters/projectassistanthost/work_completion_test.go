@@ -77,6 +77,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 		wakes, results := workTurns(t, n)
 		return wakes == 1 && results == 1 && f.h.Usage().ActiveActors == 0
 	})
+	waitHostChildOpening(t, f.o.Broker, link.TaskID)
 	if f.launcher.calls.Load() != 1 || f.p.opens.Load() != 3 {
 		t.Fatalf("recovered dispatch duplicated work: workers=%d model turns=%d", f.launcher.calls.Load(), f.p.opens.Load())
 	}
@@ -92,8 +93,8 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	task, _, err := f.o.Broker.Record(ctx, link.TaskID)
-	if err != nil || task.AssistantOwner == nil || !task.AssistantOwner.ContinueOnCompletion || len(task.Claims) != 0 {
+	task := waitHostChildOpening(t, f.o.Broker, link.TaskID)
+	if task.AssistantOwner == nil || !task.AssistantOwner.ContinueOnCompletion || len(task.Claims) != 0 {
 		t.Fatalf("read-only callback was not recorded: %+v %v", task.AssistantOwner, err)
 	}
 	briefing, err := os.ReadFile(filepath.Join(task.Dir, "CHILD.md"))
@@ -184,6 +185,7 @@ func TestCompletedWorkRespectsForgottenOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitHostChildOpening(t, f.o.Broker, link.TaskID)
 	session.reply <- app.PromptResult{FinalText: "Waiting for the worker."}
 	fixtureEventually(t, func() bool {
 		turn, err := f.h.store.Turn(ctx, n.bot.Key, n.prompt.Turn.ID)

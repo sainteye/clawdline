@@ -126,14 +126,16 @@ release, or a whole feature handed off end to end).
   authority (`pa.PersonMessageIDs`: a turn they started, or any turn of the
   Bot's own chat they steered a message into) or, for a request card, a
   handoff-woken turn of the card's holder working on that card
-  (`botRequestDispatchScope`); anything else is `pa_scope_denied` field
-  `dispatch_root_origin`. Amended 2026-11-29 by the person: a work report
+  (`botRequestDispatchScope`). A local `message_bot` request can also open
+  a Root when its stored exchange and source turn trace to a person's
+  direct message. A Bot-only request answers `pa_scope_denied` with field
+  `dispatch_root_origin`; a request from another machine stays refused.
+  Amended 2026-11-29 by the person: a work report
   they joined could not open the Root they asked for in it, and they had to
   send the request again as its own turn. The same upgrade applies to
   `continue_on_completion`, a Board item named in a joined message, and
   dispatch into another Project. Tools bound when the turn opened (Lead
-  controls, team charters, reactions) still follow the turn's origin. A thread worker
-  answering another Bot cannot open one. The destination rules are the
+  controls, team charters, reactions) still follow the turn's origin. The destination rules are the
   child's: the Bot's own Project directly, another Project only through the
   existing permission card. No approval card is added for the Bot's own
   Project; the person sees the new Root Session open, as for a child.
@@ -142,8 +144,9 @@ release, or a whole feature handed off end to end).
   request card and Board item. It is provenance, not parentage: the record
   still has no task, secret, timeout, result or landing. The bridge persists
   `AssistantRootLink(a)` as a work link in the Bot's chat, so the chat strip
-  shows the Root like other work; its `task_id` is the Root Assignment id, and
-  `work_status` does not follow it.
+  shows the Root like other work. The owning Bot's main chat holds the link
+  for a peer-request worker. Its `task_id` is the Root Assignment id, and
+  the dispatcher's original idempotency key can recover it with `work_status`.
 - **Delivery notice.** `ReportSessionDeliveryWithEvidence` queues
   `bot.root.delivered` in the same append as the delivery receipt when the
   reporting terminal is an open, Bot-opened Root whose Bot has not been told.

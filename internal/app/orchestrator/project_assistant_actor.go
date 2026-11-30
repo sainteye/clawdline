@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -64,6 +66,8 @@ type AssistantCurrent struct {
 	// work and its notice belong to the owner's main chat. It is zero for a
 	// Bot's own chat and never comes from a model.
 	WorkOwner pa.Fence
+	// PeerRootAllowed is proven by the host from the active worker turn's local exchange chain.
+	PeerRootAllowed bool
 }
 
 // ownsAssistantWork reports whether the verified actor may read, message or
@@ -253,9 +257,10 @@ type AssistantOwner struct {
 }
 
 type assistantAdmission struct {
-	record  Record
-	actor   pa.AssistantExecutionActor
-	request pa.WorkRequest
+	record             Record
+	actor              pa.AssistantExecutionActor
+	request            pa.WorkRequest
+	returnOnAcceptance bool
 }
 
 // AssistantTaskID derives an opaque stable UUID from the command identity,
@@ -441,12 +446,19 @@ func assistantTaskTitle(q pa.WorkRequest) string {
 // validated draft, then enters Dispatch's existing claims/capacity/quota/
 // worktree/durable-before-spawn pipeline. No Session or user run is fabricated.
 func (b *Broker) DispatchAssistant(ctx context.Context, q pa.WorkRequest) (Dispatched, error) {
+	return b.dispatchAssistant(ctx, q, false)
+}
+
+// AcceptAssistant returns after the Bot task and its checkout intent are durable.
+func (b *Broker) AcceptAssistant(ctx context.Context, q pa.WorkRequest) (Dispatched, error) {
+	return b.dispatchAssistant(ctx, q, true)
+}
+
+func (b *Broker) dispatchAssistant(ctx context.Context, q pa.WorkRequest, returnOnAcceptance bool) (Dispatched, error) {
 	if q.Choice.Mode != "" {
 		// A Root never silently becomes a child: DispatchAssistantRoot owns it.
 		return Dispatched{}, assistantFailure(pa.Invalid, "dispatch_mode")
 	}
-	b.assistantMu.Lock()
-	defer b.assistantMu.Unlock()
 	c, err := b.checkAssistantRequest(ctx, q)
 	if err != nil {
 		return Dispatched{}, err
@@ -485,7 +497,7 @@ func (b *Broker) DispatchAssistant(ctx context.Context, q pa.WorkRequest) (Dispa
 	if err != nil {
 		return Dispatched{}, err
 	}
-	return b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: hex.EncodeToString(secret), Generation: inv.Generation, Offered: true, assistant: &assistantAdmission{record: r, actor: q.Actor, request: q}})
+	return b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: hex.EncodeToString(secret), Generation: inv.Generation, Offered: true, assistant: &assistantAdmission{record: r, actor: q.Actor, request: q, returnOnAcceptance: returnOnAcceptance}})
 }
 
 // DispatchAssistantRoot is dispatch_work's mode "root": the same source
@@ -494,30 +506,39 @@ func (b *Broker) DispatchAssistant(ctx context.Context, q pa.WorkRequest) (Dispa
 // is recorded as who opened it. The request id derives from the Bot's command,
 // so a retry replays the Root Assignment receipt and never opens twice.
 func (b *Broker) DispatchAssistantRoot(ctx context.Context, q pa.WorkRequest) (RootAssignment, bool, error) {
+	return b.dispatchAssistantRoot(ctx, q, false)
+}
+
+// AcceptAssistantRoot returns after the assignment and its receipt are durable.
+func (b *Broker) AcceptAssistantRoot(ctx context.Context, q pa.WorkRequest) (RootAssignment, bool, error) {
+	return b.dispatchAssistantRoot(ctx, q, true)
+}
+
+func (b *Broker) dispatchAssistantRoot(ctx context.Context, q pa.WorkRequest, returnOnAcceptance bool) (RootAssignment, bool, error) {
 	if q.Choice.Mode != pa.DispatchModeRoot {
 		return RootAssignment{}, false, assistantFailure(pa.Invalid, "dispatch_mode")
 	}
-	b.assistantMu.Lock()
-	defer b.assistantMu.Unlock()
 	c, err := b.checkAssistantRequest(ctx, q)
 	if err != nil {
 		return RootAssignment{}, false, err
 	}
 	ctx, done := q.Actor.WorkContext(ctx)
 	defer done()
-	// A Root reports to the person, not to a review turn, and a thread
-	// worker answering another Bot does not hand off whole ownership.
-	if q.ContinueOnCompletion || q.OwnerTurnID != "" || q.OwnerFence != (pa.Fence{}) {
+	if q.ContinueOnCompletion {
 		return RootAssignment{}, false, assistantFailure(pa.ScopeDenied, "dispatch_mode")
 	}
+	if c.WorkOwner.Key.BotID != "" && (!c.PeerRootAllowed || q.OwnerTurnID == "") {
+		return RootAssignment{}, false, assistantFailure(pa.ScopeDenied, "dispatch_root_origin")
+	}
 	title := assistantTaskTitle(q)
-	owner := &RootBotOwner{Fence: q.Actor.Fence, TurnID: q.TurnID, Command: q.Command, RequestHash: AssistantRequestHash(q),
-		BotName: c.BotName, BotRequestID: c.BotRequestID, BoardItemID: q.BoardItemID}
+	ownerFence, ownerTurn := q.Owner()
+	owner := &RootBotOwner{Fence: ownerFence, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q),
+		BotName: c.BotName, BotRequestID: c.BotRequestID, BoardItemID: q.BoardItemID, PeerDispatch: q.PeerDispatch}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		owner.BotAppearance = c.BotAppearance
 	}
 	req := RootAssignmentRequest{RequestID: AssistantTaskID(q.Command), Assistant: c.Assistant, Model: c.Resolved.Model,
-		ProjectDir: c.Project.Directory, Label: title, Persona: q.Persona, Assignment: assistantRootAssignment(q, title, c.BotName), BotOwner: owner, assistantActor: &q.Actor}
+		ProjectDir: c.Project.Directory, Label: title, Persona: q.Persona, Assignment: assistantRootAssignment(q, title, c.BotName), BotOwner: owner, assistantActor: &q.Actor, returnOnAcceptance: returnOnAcceptance}
 	a, replayed, err := b.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil {
 		var r Refusal
@@ -527,6 +548,60 @@ func (b *Broker) DispatchAssistantRoot(ctx context.Context, q pa.WorkRequest) (R
 		return RootAssignment{}, false, err
 	}
 	return a, replayed, nil
+}
+
+// AssistantDispatchReceipt reads the child task or Root Assignment for a
+// dispatch command's derived ID. The Root receipt maps it to the assignment ID.
+func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.AssistantExecutionActor, id string) (AssistantWorkSnapshot, RootAssignment, error) {
+	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
+		return AssistantWorkSnapshot{}, RootAssignment{}, err
+	}
+	snapshot, err := b.assistantTaskStatus(ctx, actor, id)
+	if !isNotFound(err) {
+		return snapshot, RootAssignment{}, err
+	}
+	a, err := b.assistantRootByRequest(ctx, actor, id)
+	return AssistantWorkSnapshot{}, a, err
+}
+
+func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantExecutionActor, id string) (RootAssignment, error) {
+	claim, err := b.Store.LookupReceipt(ctx, store.ReceiptKey{Scope: ScopeRootAssignments, Actor: "machine", Key: id})
+	if err != nil {
+		return RootAssignment{}, storeError(err)
+	}
+	if claim.Outcome == store.ReceiptMissing {
+		return RootAssignment{}, refuse(http.StatusNotFound, "not_found", "No Root Assignment receipt named that.")
+	}
+	if claim.Outcome != store.ReceiptReplay || claim.Answer.Status != http.StatusOK {
+		return RootAssignment{}, assistantFailure(pa.OutcomeUnknown, "root_receipt")
+	}
+	var answer struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(claim.Answer.Body, &answer) != nil || !IsTaskID(answer.ID) {
+		return RootAssignment{}, assistantFailure(pa.OutcomeUnknown, "root_receipt")
+	}
+	return b.assistantRootStatus(ctx, actor, answer.ID)
+}
+
+func (b *Broker) AssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (RootAssignment, error) {
+	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
+		return RootAssignment{}, err
+	}
+	return b.assistantRootStatus(ctx, actor, id)
+}
+
+func (b *Broker) assistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (RootAssignment, error) {
+	a, err := b.RootAssignmentByID(ctx, id)
+	if err != nil {
+		return RootAssignment{}, err
+	}
+	owner := a.BotOwner
+	if owner == nil || owner.Fence.Project != actor.Fence.Project ||
+		(owner.Fence.Key != actor.Fence.Key && owner.Command.Key != actor.Fence.Key) {
+		return RootAssignment{}, assistantFailure(pa.ScopeDenied, "work_owner")
+	}
+	return a, nil
 }
 
 // assistantRootAssignment fills the five Root Assignment sections from a Bot's
@@ -674,6 +749,10 @@ func (b *Broker) AssistantStatus(ctx context.Context, actor pa.AssistantExecutio
 	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
 		return AssistantWorkSnapshot{}, err
 	}
+	return b.assistantTaskStatus(ctx, actor, taskID)
+}
+
+func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (AssistantWorkSnapshot, error) {
 	if !IsTaskID(taskID) {
 		return AssistantWorkSnapshot{}, assistantFailure(pa.Invalid, "task_id")
 	}

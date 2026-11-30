@@ -13,12 +13,15 @@ import (
 type WorkReceiptState string
 
 const (
-	// WorkReceiptAccepted means the broker holds the task; TaskID and Link
-	// are the same facts work_status returns.
+	// WorkReceiptAccepted means the broker holds the task or Root Assignment.
 	WorkReceiptAccepted WorkReceiptState = "accepted"
 	// WorkReceiptNotAccepted means the bridge never prepared a broker call
 	// for this key, so resending the same key and content creates it once.
 	WorkReceiptNotAccepted WorkReceiptState = "not_accepted"
+	// WorkReceiptPreparing means this key's broker admission is in progress.
+	WorkReceiptPreparing WorkReceiptState = "preparing"
+	// WorkReceiptFailed means admission ended with a recorded refusal.
+	WorkReceiptFailed WorkReceiptState = "failed"
 	// WorkReceiptUndetermined means the facts cannot settle it yet; Reason
 	// says which, and a resend is not known to be safe.
 	WorkReceiptUndetermined WorkReceiptState = "undetermined"
@@ -44,8 +47,8 @@ type WorkReceiptTools interface {
 // actor. The Bot identity comes from the actor's fence, never from the model:
 // the derived task ID and every receipt row live in that Bot's own
 // namespace, so another Bot's key cannot address another Bot's work. A key
-// this Bot never used, and a task owned by another conversation or Project,
-// both answer the same typed pa_not_found without revealing which it was.
+// this Bot never used and a task owned by another Project both answer the
+// same typed pa_not_found.
 func (b *BrokerWorkBridge) Receipt(ctx context.Context, actor pa.AssistantExecutionActor, idempotencyKey string) (WorkReceipt, error) {
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	if idempotencyKey == "" {
@@ -54,25 +57,19 @@ func (b *BrokerWorkBridge) Receipt(ctx context.Context, actor pa.AssistantExecut
 	key := actor.Fence.Key
 	command := pa.Command{Key: key, Operation: pa.DispatchOperation, IdempotencyKey: idempotencyKey}
 	out := WorkReceipt{IdempotencyKey: idempotencyKey}
-	// Holding the dispatch lock proves no dispatch of this process is between
-	// its preparation receipt and the broker's admission while we read.
-	if !b.dispatchMu.TryLock() {
-		out.State, out.Reason = WorkReceiptUndetermined, "dispatch_in_progress"
-		return out, nil
-	}
-	defer b.dispatchMu.Unlock()
 	id := orchestrator.AssistantTaskID(command)
-	snapshot, err := b.o.Broker.AssistantStatus(ctx, actor, id)
+	b.mu.Lock()
+	_, preparing := b.preparing[id]
+	b.mu.Unlock()
+	snapshot, root, err := b.o.Broker.AssistantDispatchReceipt(ctx, actor, id)
 	switch {
 	case err == nil:
-		if snapshot.Owner.Command.Key != key || snapshot.Owner.Command.IdempotencyKey != idempotencyKey {
-			return WorkReceipt{}, bridgeFailure(pa.NotFound, "work_receipt")
+		owner, link := snapshot.Owner.Command, snapshot.Link
+		if root.BotOwner != nil {
+			owner, link = root.BotOwner.Command, orchestrator.AssistantRootLink(root)
 		}
-		link := snapshot.Link
-		if syncErr := b.Sync(ctx, snapshot); syncErr == nil {
-			if current, statusErr := b.o.Broker.AssistantStatus(ctx, actor, id); statusErr == nil {
-				link = current.Link
-			}
+		if owner.Key != key || owner.IdempotencyKey != idempotencyKey {
+			return WorkReceipt{}, bridgeFailure(pa.NotFound, "work_receipt")
 		}
 		out.State, out.TaskID, out.Link = WorkReceiptAccepted, link.TaskID, &link
 		return out, nil
@@ -86,7 +83,15 @@ func (b *BrokerWorkBridge) Receipt(ctx context.Context, actor pa.AssistantExecut
 		if pa.Code(err) != pa.OutcomeUnknown {
 			return WorkReceipt{}, err
 		}
+		if preparing {
+			out.State = WorkReceiptPreparing
+			return out, nil
+		}
 		out.State, out.Reason = WorkReceiptUndetermined, "broker_unreadable"
+		return out, nil
+	}
+	if preparing {
+		out.State = WorkReceiptPreparing
 		return out, nil
 	}
 	used, err := b.receiptExists(ctx, command)
@@ -99,10 +104,17 @@ func (b *BrokerWorkBridge) Receipt(ctx context.Context, actor pa.AssistantExecut
 		out.State, out.Reason = WorkReceiptUndetermined, "receipt_unreadable"
 		return out, nil
 	}
+	refused, err := b.receiptExists(ctx, pa.Command{Key: key, Operation: pa.DispatchOperation, IdempotencyKey: "bridge-failed-" + id})
+	if err != nil {
+		out.State, out.Reason = WorkReceiptUndetermined, "receipt_unreadable"
+		return out, nil
+	}
 	switch {
+	case refused:
+		out.State, out.Reason = WorkReceiptFailed, "work_admission_failed"
 	case prepared:
-		// The broker was asked and holds no task: it refused, or the call
-		// was cut off. Bridge.Dispatch never replays this, so neither do we.
+		// A preparation without a current owner or a durable answer may
+		// predate this daemon. It must never open another worker on resend.
 		out.State, out.Reason = WorkReceiptUndetermined, "broker_admission_unknown"
 	case used:
 		out.State, out.SafeToResend = WorkReceiptNotAccepted, true

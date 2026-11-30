@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -19,15 +20,49 @@ type WorkBridgeOptions struct {
 	Repository Repository
 	Broker     *orchestrator.Broker
 	Clock      func() time.Time
+	// LockProjection shares an active Bot's mutation lock for chat writes.
+	LockProjection func(pa.BotKey) func()
 }
 
 // BrokerWorkBridge owns only preparation receipts and source projections. The
 // broker owns task admission/effects; Runtime owns the original command receipt.
-// No queue, timer, model call or automatic unknown-effect replay lives here.
 type BrokerWorkBridge struct {
-	o          WorkBridgeOptions
-	dispatchMu sync.Mutex
-	syncMu     sync.Mutex
+	o WorkBridgeOptions
+	// Held only while looking up an admission or a projection lock.
+	mu          sync.Mutex
+	preparing   map[string]string
+	projections map[pa.BotKey]*workProjectionLock
+}
+
+type workProjectionLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (b *BrokerWorkBridge) lockProjection(key pa.BotKey) func() {
+	unlock := func() {}
+	if b.o.LockProjection != nil {
+		unlock = b.o.LockProjection(key)
+	}
+	b.mu.Lock()
+	p := b.projections[key]
+	if p == nil {
+		p = &workProjectionLock{}
+		b.projections[key] = p
+	}
+	p.refs++
+	b.mu.Unlock()
+	p.mu.Lock()
+	return func() {
+		p.mu.Unlock()
+		b.mu.Lock()
+		p.refs--
+		if p.refs == 0 {
+			delete(b.projections, key)
+		}
+		b.mu.Unlock()
+		unlock()
+	}
 }
 
 var _ WorkBridge = (*BrokerWorkBridge)(nil)
@@ -40,7 +75,7 @@ func NewWorkBridge(o WorkBridgeOptions) (*BrokerWorkBridge, error) {
 	if o.Repository == nil || o.Broker == nil || o.Broker.AssistantAuthority == nil || o.Clock == nil {
 		return nil, bridgeFailure(pa.Invalid, "work_bridge")
 	}
-	return &BrokerWorkBridge{o: o}, nil
+	return &BrokerWorkBridge{o: o, preparing: make(map[string]string), projections: make(map[pa.BotKey]*workProjectionLock)}, nil
 }
 
 func bridgeCommand(key pa.BotKey, id string, payload any) pa.Command {
@@ -81,99 +116,156 @@ func (b *BrokerWorkBridge) commit(ctx context.Context, bot pa.Bot, m Mutation) (
 }
 
 func (b *BrokerWorkBridge) Dispatch(ctx context.Context, q pa.WorkRequest) (pa.WorkLink, error) {
-	b.dispatchMu.Lock()
-	defer b.dispatchMu.Unlock()
 	if err := b.o.Broker.ValidateAssistantWork(ctx, q); err != nil {
 		return pa.WorkLink{}, bridgeBrokerFailure(err)
 	}
-	if q.Choice.Mode == pa.DispatchModeRoot {
-		// The Root Assignment receipt keyed on this command is the replay
-		// guard: a retry returns the same Root and opens nothing.
-		a, _, err := b.o.Broker.DispatchAssistantRoot(ctx, q)
-		if err != nil {
-			return pa.WorkLink{}, bridgeBrokerFailure(err)
-		}
-		b.syncMu.Lock()
-		defer b.syncMu.Unlock()
-		// Re-read the durable Root and existing WorkLink under syncMu so a
-		// concurrent close or replay never rewinds a terminal WorkLink.
-		latest, err := b.o.Broker.RootAssignmentByID(ctx, a.ID)
-		if err != nil {
-			return pa.WorkLink{}, err
-		}
-		if latest.BotOwner == nil {
-			return pa.WorkLink{}, bridgeFailure(pa.ScopeDenied, "work_snapshot")
-		}
-		export, err := b.o.Repository.Export(ctx, latest.BotOwner.Fence.Key)
-		if err != nil {
-			return pa.WorkLink{}, err
-		}
-		for i := range export.WorkLinks {
-			prev := export.WorkLinks[i]
-			if prev.ID == latest.ID && isTerminalWorkState(prev.State) {
-				return prev, nil
-			}
-		}
-		link := orchestrator.AssistantRootLink(latest)
-		return link, b.persistExportLink(ctx, export, latest.BotOwner.Fence, link, "", nil)
-	}
 	id := orchestrator.AssistantTaskID(q.Command)
-	// A task accepted before a crash is recovered from broker facts even if
-	// the source WorkLink transaction never happened. No launch is repeated.
-	if snapshot, err := b.o.Broker.AssistantStatus(ctx, q.Actor, id); err == nil {
-		if snapshot.Owner.Command != q.Command || snapshot.Owner.RequestHash != orchestrator.AssistantRequestHash(q) {
+	hash := orchestrator.AssistantRequestHash(q)
+	b.mu.Lock()
+	prior, inProgress := b.preparing[id]
+	if !inProgress {
+		b.preparing[id] = hash
+	}
+	b.mu.Unlock()
+	if inProgress {
+		if prior != hash {
 			return pa.WorkLink{}, bridgeFailure(pa.IdempotencyConflict, "work_command")
 		}
-		if err = b.Sync(ctx, snapshot); err != nil {
-			return pa.WorkLink{}, err
+		return pa.WorkLink{}, bridgeFailure(pa.OutcomeUnknown, "work_preparing")
+	}
+	defer func() {
+		b.mu.Lock()
+		delete(b.preparing, id)
+		b.mu.Unlock()
+	}()
+	// Recover prior acceptances before considering a new launch, across both modes.
+	snapshot, root, err := b.o.Broker.AssistantDispatchReceipt(ctx, q.Actor, id)
+	switch {
+	case err == nil && root.BotOwner != nil:
+		if root.BotOwner.Command != q.Command || root.BotOwner.RequestHash != hash {
+			return pa.WorkLink{}, bridgeFailure(pa.IdempotencyConflict, "work_command")
 		}
-		return snapshot.Link, nil
-	} else if !bridgeTaskMissing(err) {
+		return b.syncRootOpening(ctx, root.ID)
+	case err == nil:
+		if snapshot.Owner.Command != q.Command || snapshot.Owner.RequestHash != hash {
+			return pa.WorkLink{}, bridgeFailure(pa.IdempotencyConflict, "work_command")
+		}
+		return snapshot.Link, b.Sync(ctx, snapshot)
+	case !bridgeTaskMissing(err):
 		return pa.WorkLink{}, err
 	}
-	// This namespace is separate from Engine's q.Command. An Engine receipt
-	// written before the FIRST bridge call is expected and is not a replay.
-	prepare := bridgeCommand(q.Command.Key, "bridge-prepare-"+id, orchestrator.AssistantRequestHash(q))
+	prepare := bridgeCommand(q.Command.Key, "bridge-prepare-"+id, hash)
+	failed := bridgeCommand(q.Command.Key, "bridge-failed-"+id, hash)
+	if err := b.prepareDispatch(ctx, q, prepare, failed, id); err != nil {
+		return pa.WorkLink{}, err
+	}
+
+	if q.Choice.Mode == pa.DispatchModeRoot {
+		root, _, err := b.o.Broker.AcceptAssistantRoot(ctx, q)
+		if err != nil {
+			return pa.WorkLink{}, b.recordDispatchFailure(ctx, q, failed, id, err)
+		}
+		link, err := b.syncRootOpening(ctx, root.ID)
+		return dispatchProjectionResult(orchestrator.AssistantRootLink(root), link, err)
+	}
+	accepted, err := b.o.Broker.AcceptAssistant(ctx, q)
+	if err != nil {
+		return pa.WorkLink{}, b.recordDispatchFailure(ctx, q, failed, id, err)
+	}
+	snapshot = orchestrator.AssistantWorkSnapshotOf(accepted.Record)
+	return dispatchProjectionResult(snapshot.Link, snapshot.Link, b.Sync(ctx, snapshot))
+}
+
+// Preparation and refusal are immutable receipts, separate from Engine's
+// original command. The broker row always wins over either.
+func (b *BrokerWorkBridge) prepareDispatch(ctx context.Context, q pa.WorkRequest, prepare, failed pa.Command, id string) error {
 	prior, err := b.o.Repository.Receipt(ctx, prepare)
 	if err != nil {
-		return pa.WorkLink{}, err
-	}
-	if _, err = pa.DecideReplay(prepare, prior); err != nil {
-		return pa.WorkLink{}, err
+		return err
 	}
 	if prior != nil {
-		return pa.WorkLink{}, bridgeFailure(pa.OutcomeUnknown, "work_preparation")
+		refused, err := b.o.Repository.Receipt(ctx, failed)
+		if err != nil {
+			return err
+		}
+		if refused != nil {
+			return bridgeFailure(pa.ScopeDenied, "work_admission_failed")
+		}
+		return bridgeFailure(pa.OutcomeUnknown, "work_preparation")
 	}
+	return b.writeDispatchReceipt(ctx, q, prepare, pa.EffectUnknown, id)
+}
+
+func (b *BrokerWorkBridge) writeDispatchReceipt(ctx context.Context, q pa.WorkRequest, cmd pa.Command, state pa.EffectState, id string) error {
+	unlock := b.lockProjection(q.Command.Key)
+	defer unlock()
 	bot, err := b.o.Repository.Bot(ctx, q.Command.Key)
 	if err != nil {
-		return pa.WorkLink{}, err
+		return err
 	}
 	if bot.Project != q.Actor.Fence.Project || bot.ConversationID != q.Actor.Fence.ConversationID {
-		return pa.WorkLink{}, bridgeFailure(pa.ScopeDenied, "work_bot")
+		return bridgeFailure(pa.ScopeDenied, "work_bot")
 	}
-	if _, err = b.commit(ctx, bot, Mutation{Command: prepare, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: id}}); err != nil {
+	_, err = b.commit(ctx, bot, Mutation{Command: cmd, Receipt: pa.Receipt{State: state, ResourceID: id}})
+	return err
+}
+
+func (b *BrokerWorkBridge) recordDispatchFailure(ctx context.Context, q pa.WorkRequest, cmd pa.Command, id string, cause error) error {
+	// The accepting broker entry points only return errors before the opening
+	// starts. Keep an unreadable admission unknown; a refusal or a cancelled
+	// pre-admission operation can settle once the broker has returned.
+	var refusal orchestrator.Refusal
+	if ctx.Err() != nil || errors.As(cause, &refusal) && refusal.Status < http.StatusInternalServerError || pa.Code(cause) != pa.OutcomeUnknown {
+		outcome, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(capacity.MaximumBotCleanupMilliseconds)*time.Millisecond)
+		defer cancel()
+		if err := b.writeDispatchReceipt(outcome, q, cmd, pa.EffectFailed, id); err != nil {
+			return errors.Join(bridgeBrokerFailure(cause), err)
+		}
+	}
+	if ctx.Err() != nil {
+		return bridgeFailure(pa.OutcomeUnknown, "work_admission")
+	}
+	return bridgeBrokerFailure(cause)
+}
+
+func dispatchProjectionResult(accepted, projected pa.WorkLink, err error) (pa.WorkLink, error) {
+	if err != nil {
+		return accepted, &pa.Failure{Code: pa.OutcomeUnknown, Field: "work_not_persisted", TaskID: accepted.TaskID}
+	}
+	return projected, nil
+}
+
+// SyncRootOpening refreshes a Bot's chat after the detached opening attempt.
+func (b *BrokerWorkBridge) SyncRootOpening(ctx context.Context, id string) error {
+	_, err := b.syncRootOpening(ctx, id)
+	return err
+}
+
+func (b *BrokerWorkBridge) syncRootOpening(ctx context.Context, id string) (pa.WorkLink, error) {
+	a, err := b.o.Broker.RootAssignmentByID(ctx, id)
+	if err != nil {
 		return pa.WorkLink{}, err
 	}
-	accepted, err := b.o.Broker.DispatchAssistant(ctx, q)
+	if a.BotOwner == nil {
+		return pa.WorkLink{}, bridgeFailure(pa.ScopeDenied, "work_snapshot")
+	}
+	unlock := b.lockProjection(a.BotOwner.Fence.Key)
+	defer unlock()
+	a, err = b.o.Broker.RootAssignmentByID(ctx, id)
 	if err != nil {
-		if ctx.Err() != nil {
-			// The caller left while the broker worked: the task may exist and
-			// be opening on its own lifetime. Name it so the Bot follows it
-			// with work_status instead of dispatching the same work again.
-			return pa.WorkLink{}, &pa.Failure{Code: pa.OutcomeUnknown, Field: "work_acceptance", TaskID: id}
+		return pa.WorkLink{}, err
+	}
+	export, err := b.o.Repository.Export(ctx, a.BotOwner.Fence.Key)
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	for _, prev := range export.WorkLinks {
+		if prev.ID == id && isTerminalWorkState(prev.State) {
+			return prev, nil
 		}
-		return pa.WorkLink{}, bridgeBrokerFailure(err)
 	}
-	if accepted.Record.AssistantOwner == nil || accepted.Record.Worktree == nil || accepted.Record.Worktree.Path == "" {
-		return pa.WorkLink{}, &pa.Failure{Code: pa.OutcomeUnknown, Field: "work_acceptance", TaskID: id}
-	}
-	// Status rereads the durable row rather than turning a launch response
-	// into completion evidence. Sync must commit before the link is returned.
-	link, err := b.Status(ctx, q.Actor, id)
-	if err != nil && ctx.Err() != nil {
-		return link, &pa.Failure{Code: pa.OutcomeUnknown, Field: "work_not_persisted", TaskID: id}
-	}
-	return link, err
+	link := orchestrator.AssistantRootLink(a)
+	return link, b.persistExportLink(ctx, export, a.BotOwner.Fence, link, "", peerRootProjection(a))
 }
 
 // SyncRootDelivery marks a Bot-opened Root delivered in the Bot's chat, with
@@ -194,9 +286,9 @@ func (b *BrokerWorkBridge) SyncRootDelivery(ctx context.Context, d orchestrator.
 	if result == "" {
 		result = string(pa.WorkCompleted)
 	}
-	b.syncMu.Lock()
-	defer b.syncMu.Unlock()
-	return link, b.persistLink(ctx, a.BotOwner.Fence, link, result, nil)
+	unlock := b.lockProjection(a.BotOwner.Fence.Key)
+	defer unlock()
+	return link, b.persistLink(ctx, a.BotOwner.Fence, link, result, peerRootProjection(a))
 }
 
 func isTerminalWorkState(state pa.WorkState) bool {
@@ -241,8 +333,8 @@ func (b *BrokerWorkBridge) ReconcileRoot(ctx context.Context, assignmentID strin
 }
 
 func (b *BrokerWorkBridge) syncRootTerminal(ctx context.Context, a orchestrator.RootAssignment) error {
-	b.syncMu.Lock()
-	defer b.syncMu.Unlock()
+	unlock := b.lockProjection(a.BotOwner.Fence.Key)
+	defer unlock()
 	export, err := b.o.Repository.Export(ctx, a.BotOwner.Fence.Key)
 	if err != nil {
 		return err
@@ -282,7 +374,7 @@ func (b *BrokerWorkBridge) syncRootTerminal(ctx context.Context, a orchestrator.
 			}
 		}
 	}
-	return b.persistExportLink(ctx, export, a.BotOwner.Fence, link, result, nil)
+	return b.persistExportLink(ctx, export, a.BotOwner.Fence, link, result, peerRootProjection(a))
 }
 
 func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a orchestrator.RootAssignment) (string, time.Time) {
@@ -320,6 +412,13 @@ func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a orchestrat
 
 func (b *BrokerWorkBridge) Status(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (pa.WorkLink, error) {
 	snapshot, err := b.o.Broker.AssistantStatus(ctx, actor, taskID)
+	if bridgeTaskMissing(err) {
+		root, rootErr := b.o.Broker.AssistantRootStatus(ctx, actor, taskID)
+		if rootErr != nil {
+			return pa.WorkLink{}, rootErr
+		}
+		return b.syncRootOpening(ctx, root.ID)
+	}
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -333,8 +432,8 @@ func (b *BrokerWorkBridge) Status(ctx context.Context, actor pa.AssistantExecuti
 // route. It re-reads broker provenance and current state before writing. A
 // failed transaction leaves the broker facts queryable through Status.
 func (b *BrokerWorkBridge) Sync(ctx context.Context, snapshot orchestrator.AssistantWorkSnapshot) error {
-	b.syncMu.Lock()
-	defer b.syncMu.Unlock()
+	unlock := b.lockProjection(snapshot.Owner.Fence.Key)
+	defer unlock()
 	r, _, err := b.o.Broker.Record(ctx, snapshot.Link.TaskID)
 	if err != nil {
 		return err
@@ -343,20 +442,30 @@ func (b *BrokerWorkBridge) Sync(ctx context.Context, snapshot orchestrator.Assis
 		return bridgeFailure(pa.ScopeDenied, "work_snapshot")
 	}
 	snapshot = orchestrator.AssistantWorkSnapshotOf(r)
-	return b.persistLink(ctx, snapshot.Owner.Fence, snapshot.Link, snapshot.Result, &r)
+	return b.persistLink(ctx, snapshot.Owner.Fence, snapshot.Link, snapshot.Result, &peerWorkProjection{r.ID, r.AssistantOwner.PeerDispatch, r.CreatedAt.UTC()})
+}
+
+type peerWorkProjection struct {
+	requestID   string
+	attribution pa.PeerDispatchAttribution
+	createdAt   time.Time
+}
+
+func peerRootProjection(a orchestrator.RootAssignment) *peerWorkProjection {
+	return &peerWorkProjection{a.RequestID, a.BotOwner.PeerDispatch, time.Unix(a.CreatedAt, 0).UTC()}
 }
 
 // persistLink writes one broker-derived link, and its result message once,
-// into the owning Bot's chat. Callers hold syncMu.
-func (b *BrokerWorkBridge) persistLink(ctx context.Context, owner pa.Fence, link pa.WorkLink, result string, record *orchestrator.Record) error {
+// into the owning Bot's chat. Callers hold the owner's projection lock.
+func (b *BrokerWorkBridge) persistLink(ctx context.Context, owner pa.Fence, link pa.WorkLink, result string, peer *peerWorkProjection) error {
 	export, err := b.o.Repository.Export(ctx, owner.Key)
 	if err != nil {
 		return err
 	}
-	return b.persistExportLink(ctx, export, owner, link, result, record)
+	return b.persistExportLink(ctx, export, owner, link, result, peer)
 }
 
-func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export, owner pa.Fence, link pa.WorkLink, result string, record *orchestrator.Record) error {
+func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export, owner pa.Fence, link pa.WorkLink, result string, peer *peerWorkProjection) error {
 	var err error
 	if export.Bot.Project != owner.Project || export.Bot.ConversationID != owner.ConversationID {
 		return bridgeFailure(pa.ScopeDenied, "work_projection")
@@ -393,8 +502,8 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 				break
 			}
 		}
-	} else if record != nil && link.TurnID == PeerDispatchNoticePrefix+link.TaskID {
-		turn, message := peerDispatchNotice(export, owner, link.TurnID, link.TaskID, link.Title, record.AssistantOwner.PeerDispatch, record.CreatedAt.UTC(), "", "")
+	} else if peer != nil && link.TurnID == PeerDispatchNoticePrefix+peer.requestID {
+		turn, message := peerDispatchNotice(export, owner, link.TurnID, link.TaskID, link.Title, peer.attribution, peer.createdAt, "", "")
 		conversation.LastMessageSeq++
 		anchorSeq = conversation.LastMessageSeq
 		message.Seq = anchorSeq
@@ -429,4 +538,23 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 	}
 	_, err = b.commit(ctx, export.Bot, m)
 	return err
+}
+
+// LockWorkProjection coordinates a broker chat write with an active turn's
+// mutations. An inactive Bot does not need a model actor to receive a result.
+func (r *Engine) LockWorkProjection(key pa.BotKey) func() {
+	r.mu.Lock()
+	a := r.actors[key]
+	if a != nil {
+		a.users++
+	}
+	r.mu.Unlock()
+	if a == nil {
+		return func() {}
+	}
+	a.mu.Lock()
+	return func() {
+		a.mu.Unlock()
+		r.release(a)
+	}
 }

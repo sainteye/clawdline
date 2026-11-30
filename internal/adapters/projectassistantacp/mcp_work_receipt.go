@@ -11,7 +11,7 @@ import (
 const workStatusDescription = "Read work this Bot or another Bot of its Project dispatched; it cannot grant human approval. " +
 	"Use task_id for an explicit status question or receipt recovery. End your turn while work runs; the daemon brings back the result automatically. After dispatch_work answered pa_outcome_unknown without a task_id, give the same idempotency_key instead: " +
 	"state accepted returns the task_id and work; not_accepted means safe_to_resend_same_key, so resend the same key and content once; " +
-	"undetermined is unsafe to resend. An unknown key returns pa_not_found. In awaiting_dispatcher, the worker waits until review_deadline. Use message_work to resume it or close report_round."
+	"preparing means admission is still in progress; failed means admission ended in refusal; undetermined is unsafe to resend. An unknown key returns pa_not_found. In awaiting_dispatcher, the worker waits until review_deadline. Use message_work to resume it or close report_round."
 
 func mcpWorkStatusTool(tool func(string, string, map[string]any, ...string) any) any {
 	text := map[string]any{"type": "string", "minLength": 1}
@@ -36,4 +36,47 @@ func (s *ownedMCPServer) workStatus(ctx context.Context, arguments json.RawMessa
 		return nil, refusal(pa.Unsupported, "work_receipt")
 	}
 	return tools.WorkReceipt(ctx, q.Key)
+}
+
+func dispatchRefusalReason(arguments json.RawMessage, code, field string) string {
+	switch field {
+	case "work_title":
+		if code == string(pa.Invalid) {
+			return dispatchTitleReason(arguments)
+		}
+	case "mcp_dispatch":
+		var q dispatchWorkArgs
+		if mcpDecode(arguments, &q) != nil {
+			return "Provide valid dispatch_work arguments, including idempotency_key, title, brief and claims."
+		}
+		switch {
+		case q.Claims == nil:
+			return "Add claims: [] for read-only work, or list the exact files to change."
+		case q.ID == "":
+			return "Add a stable idempotency_key."
+		case q.Brief == "":
+			return "Add a brief that states the scope of the work."
+		}
+	case "dispatch_project_direct":
+		return "Omit project to use your own repository Project. To use another Project, ask the user to request it directly in your chat."
+	case "dispatch_project":
+		if code == string(pa.Invalid) {
+			return "Omit project to use your own Project, or provide an exact registered repository folder name or absolute path."
+		}
+	case "dispatch_policy":
+		return "Dispatch requires an enabled policy and a repository Project. From a personal workspace, specify project in a direct user turn."
+	case "continue_on_completion":
+		return "Omit continue_on_completion. The work result still returns to your chat."
+	case "board_item_id":
+		return "Use the full UUID of a Board item in the destination Project, or omit board_item_id."
+	case "dispatch_root_origin":
+		return "Ask the user to request a Root in your own chat, or use mode child for scoped work you will review yourself."
+	case "work_preparing":
+		return "Admission of this key is in progress. Read work_status with the original idempotency_key."
+	case "work_admission_failed":
+		return "This key has a recorded admission failure. Check why the original dispatch was refused before issuing another dispatch."
+	case "peer_dispatch":
+		return "Ask the user to request the work directly in your chat on this machine."
+	}
+	return ""
 }

@@ -11,6 +11,7 @@ import (
 
 type peerNoteTools interface {
 	SendMessage(context.Context, string, string) error
+	NotifyPerson(context.Context, string, string) error
 	EditMemory(context.Context, string, app.MemoryEdit) error
 }
 
@@ -58,11 +59,11 @@ func TestPeerRequestTellsTheRecipientsOwnChatWhenMemoryIsRefused(t *testing.T) {
 		t.Fatalf("peer edit_memory = %v, want the refusal this case reproduces", err)
 	}
 	note := "I could not delete the rule from memory: edit_memory was refused. Please tell me directly."
-	if err := tools.SendMessage(ctx, "memory-refused", note); err != nil {
-		t.Fatalf("send_message from the peer turn was refused: %v", err)
+	if err := tools.NotifyPerson(ctx, "memory-refused", note); err != nil {
+		t.Fatalf("notify_person from the peer turn was refused: %v", err)
 	}
-	if err := tools.SendMessage(ctx, "memory-refused", note); err != nil {
-		t.Fatalf("a retried send_message must be idempotent: %v", err)
+	if err := tools.NotifyPerson(ctx, "memory-refused", note); err != nil {
+		t.Fatalf("a retried notify_person must be idempotent: %v", err)
 	}
 	for i := 0; i < pa.MaxPeerNotesPerRequest-1; i++ {
 		if err := tools.SendMessage(ctx, "more-"+string(rune('a'+i)), "Short follow-up."); err != nil {
@@ -103,7 +104,7 @@ func TestPeerRequestTellsTheRecipientsOwnChatWhenMemoryIsRefused(t *testing.T) {
 	if !strings.Contains(stored.Reply, "edit_memory was refused") {
 		t.Fatalf("the requester's reply changed: %q", stored.Reply)
 	}
-	if err := tools.SendMessage(ctx, "late", "After the request finished."); err == nil {
-		t.Fatal("send_message after the request finished was accepted")
+	if err := tools.NotifyPerson(ctx, "late", "After the request finished."); err == nil {
+		t.Fatal("notify_person after the request finished was accepted")
 	}
 }
