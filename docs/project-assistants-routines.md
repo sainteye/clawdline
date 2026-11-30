@@ -131,6 +131,11 @@ Webhook/event triggers, follow-ups and safe retry are in
 [Routine events, follow-ups and safe retry](project-assistants-routine-events.md).
 
 
+Forgetting also tombstones the Bot's follow-up reminders. SQLite writes the
+deletion flag and the reminder record in the same transaction. Store setup
+repairs the flag on older reminders that were already tombstoned in their
+record, so they do not block listing the remaining routines.
+
 ## Routine list follows Codync's RoutinesView
 
 The Bot details list now matches Codync `apps/desktop/src/renderer/views/routines/RoutinesView.tsx`

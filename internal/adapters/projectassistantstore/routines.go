@@ -279,7 +279,7 @@ func clearRoutineProgress(ctx context.Context, tx *sql.Tx, a aggregate) error {
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_routines SET data=? WHERE machine=? AND bot=? AND id=?`, raw, d.Key.MachineID, d.Key.BotID, d.ID); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_routines SET deleted=?,data=? WHERE machine=? AND bot=? AND id=?`, d.Deleted, raw, d.Key.MachineID, d.Key.BotID, d.ID); err != nil {
 			return err
 		}
 	}

@@ -93,6 +93,12 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS project_assistant_roster_bot ON project_assistant_roster_changes(machine,bot,seq)`,
 		`INSERT INTO project_assistant_roster_changes(machine,bot,project,conversation,generation,binding,removed) SELECT b.machine,b.bot,json_extract(CAST(b.data AS TEXT),'$.Bot.project'),json_extract(CAST(b.data AS TEXT),'$.Conversation.id'),json_extract(CAST(b.data AS TEXT),'$.Conversation.generation'),json_extract(CAST(b.data AS TEXT),'$.Conversation.binding_id'),0 FROM project_assistant_bots b WHERE json_extract(CAST(b.data AS TEXT),'$.BackgroundOwner') IS NULL AND NOT EXISTS(SELECT 1 FROM project_assistant_roster_changes c WHERE c.machine=b.machine AND c.bot=b.bot)`,
 		`CREATE TABLE IF NOT EXISTS project_assistant_routines (machine TEXT NOT NULL, bot TEXT NOT NULL, id TEXT NOT NULL, deleted INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(machine,bot,id))`,
+		// Older forget operations tombstoned follow-ups only in the JSON.
+		// Restore the derived flag without rewriting a definition or its history.
+		`UPDATE project_assistant_routines SET deleted=1 WHERE deleted=0 AND
+		 CASE WHEN json_valid(CAST(data AS TEXT)) THEN
+		  json_extract(CAST(data AS TEXT),'$.follow_up')=1 AND json_extract(CAST(data AS TEXT),'$.deleted')=1
+		 ELSE 0 END`,
 		`CREATE TABLE IF NOT EXISTS project_assistant_routine_hooks (machine TEXT NOT NULL, bot TEXT NOT NULL, id TEXT NOT NULL, secret TEXT NOT NULL, PRIMARY KEY(machine,bot,id))`,
 		`CREATE TABLE IF NOT EXISTS project_assistant_routine_runs (machine TEXT NOT NULL, bot TEXT NOT NULL, id TEXT NOT NULL, routine TEXT NOT NULL, state TEXT NOT NULL, published INTEGER NOT NULL, finished TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(machine,bot,id))`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS project_assistant_routine_pending ON project_assistant_routine_runs(machine,bot,routine) WHERE state='queued'`,
