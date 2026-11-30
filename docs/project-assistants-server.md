@@ -116,13 +116,15 @@ history and memory live in a feature-owned directory per Bot, Project,
 conversation and revision. The production DispatchPolicy is fixed source
 policy (`projectAssistantDispatchPolicy`): any exact relative file inside the
 Bot's repository Project, a Claude worker by default (the saved default agent and
-dispatch rules may choose another; see `docs/bots.md`), the person's dispatch
-permission exactly as a Session's child gets it, and a timeout from
-`capacity.MaximumBotDispatchSeconds`. HTTP and model arguments cannot widen it,
-and the Broker still applies its path, symlink, worktree, quota and landing
-rules. Private fake-provider fixtures exercise lazy first Send, admission
-revocation, cancellation and Close deadlines without establishing native
-acceptance.
+dispatch rules may choose another; see `docs/bots.md`), and the person's dispatch
+permission exactly as a Session's child gets it. The broker watches worker
+activity independently of the time spent in the queue or in earlier rounds.
+`capacity.MaximumBotWorkerIdleSeconds` bounds an observed quiet interval.
+The dispatcher gets the separate post-report review window. Ended workers'
+uncommitted Git changes are preserved on their task branch or in recovery
+patches before settlement. The broker still applies its path, symlink,
+worktree, quota and landing rules. Private fake-provider fixtures exercise
+lazy first Send, admission revocation, cancellation and Close deadlines.
 
 ## Capacity, verification and removal
 

@@ -29,7 +29,7 @@ func assistantBrokerFixture(t *testing.T) (*Broker, context.Context, *AssistantC
 	scope := pa.ProjectScope{MachineID: key.MachineID, ProjectID: "project", CanonicalID: "canonical", Kind: pa.RepositoryProject}
 	c := &AssistantCurrent{Fence: pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "binding", Generation: 1},
 		Source: pa.SourceStatus{MachineID: key.MachineID, State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive}, Feature: pa.FeatureState{Enabled: true},
-		Project: pa.ProjectResolution{Scope: scope, Directory: repo, Current: true, Available: true}, ActiveTurnID: "turn", DispatchAllowed: true, AllowedClaims: []string{"a.go", "new.go"}, Assistant: "codex", TimeoutMinutes: 30}
+		Project: pa.ProjectResolution{Scope: scope, Directory: repo, Current: true, Available: true}, ActiveTurnID: "turn", DispatchAllowed: true, AllowedClaims: []string{"a.go", "new.go"}, Assistant: "codex"}
 	authority, err := NewAssistantAuthority(AssistantAuthorityOptions{Current: func(_ context.Context, k pa.BotKey) (AssistantCurrent, error) {
 		if k != c.Fence.Key {
 			return AssistantCurrent{}, assistantFailure(pa.ScopeDenied, "bot")

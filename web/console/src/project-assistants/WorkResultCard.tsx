@@ -123,6 +123,7 @@ export function WorkResultCard({ work, review, dispatch, language = "en", w, sou
   const hasWorker = !!onOpen && !!work.worker_terminal && !!work.worker_session
   const failure = work.state === "failed" && work.failure_reason ? w[`workFailure_${work.failure_reason}`]
     : work.review_end_reason === "timed_out" ? w.workReportTimedOut
+    : work.review_end_reason === "stalled" ? w.workWorkerStalled
     : work.review_end_reason === "session_ended" ? w.workReportSessionEnded
     : work.finished_at && work.worker_terminal ? w.workFollowUpClosed : undefined
   const dispatchTime = dispatch && Date.parse(dispatch.at)

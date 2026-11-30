@@ -200,7 +200,7 @@ release, or a whole feature handed off end to end).
   registry entry (`AgentCaller.Dispatch`), with the CLI task id as the
   idempotency key: the same turn fence, person-authority and claims
   admission, Engine receipt, chat link and work-completion wake as the tool;
-  the Bot's dispatch settings choose agent, model and timeout, and the
+  the Bot's dispatch settings choose the agent and model, and the
   CLI's unused draft directory is removed. A callback's `AssistantOwner` is
   built from `AssistantAuthority`'s current view of the Bot key (fence,
   active turn, the write checks a dispatch credential meets), with

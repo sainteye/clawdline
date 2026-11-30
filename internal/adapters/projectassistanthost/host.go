@@ -25,7 +25,6 @@ type DispatchPolicy struct {
 	AllowedClaims  []string
 	AnyProjectFile bool
 	Assistant      string
-	TimeoutMinutes int
 	// Shared and Agents feed dispatch rule resolution. Empty rules keep
 	// Assistant for every dispatch.
 	Shared pa.SharedSettings
@@ -407,7 +406,7 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 		if e == nil {
 			// Isolated work needs a repository worktree. Another Project kind
 			// keeps chat and never asks the authority for a dispatch actor.
-			allowed := p.Allowed && p.TimeoutMinutes > 0
+			allowed := p.Allowed
 			out.DispatchAllowed = allowed && resolved.Scope.Kind == pa.RepositoryProject
 			_, resolvesFolders := h.o.Projects.(app.TeamProjectResolver)
 			canResolve := allowed && resolvesFolders
@@ -430,7 +429,6 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 			out.AllowedClaims = append([]string(nil), p.AllowedClaims...)
 			out.AnyProjectFile = p.AnyProjectFile
 			out.Assistant = p.Assistant
-			out.TimeoutMinutes = p.TimeoutMinutes
 			out.SharedSettings = p.Shared
 			out.DispatchAgents = p.Agents
 		}

@@ -118,6 +118,31 @@ func (g *Git) Tree(ctx context.Context, repo, commit string) (string, error) {
 	return g.safeString(ctx, repo, nil, nil, "rev-parse", "--verify", "--end-of-options", commit+"^{tree}")
 }
 
+// IndexTree snapshots the staged version through a copy of the live index.
+func (g *Git) IndexTree(ctx context.Context, checkout, headTree string) (string, error) {
+	index, err := g.safeString(ctx, checkout, nil, nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return "", err
+	}
+	body, err := os.ReadFile(index)
+	if os.IsNotExist(err) {
+		return headTree, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "clawdline-index-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	copyPath := filepath.Join(dir, "index")
+	if err := os.WriteFile(copyPath, body, 0o600); err != nil {
+		return "", err
+	}
+	return g.safeString(ctx, checkout, []string{"GIT_INDEX_FILE=" + copyPath}, nil, "write-tree")
+}
+
 // reclaimIdentity is who a preservation commit says made it. Fixed, so the
 // commit does not depend on — or fail for want of — a person's git identity.
 var reclaimIdentity = []string{
@@ -127,7 +152,18 @@ var reclaimIdentity = []string{
 
 // CommitTree makes a commit of tree on top of parent, touching no ref.
 func (g *Git) CommitTree(ctx context.Context, repo, tree, parent, message string) (string, error) {
-	return g.safeString(ctx, repo, reclaimIdentity, nil, "commit-tree", tree, "-p", parent, "-m", message)
+	return g.safeString(ctx, repo, reclaimIdentity, nil, "commit-tree", "--no-gpg-sign", tree, "-p", parent, "-m", message)
+}
+
+// AdvanceBranch compares the old tip before advancing this exact branch ref.
+func (g *Git) AdvanceBranch(ctx context.Context, repo, branch, from, to string) error {
+	_, err := g.safe(ctx, repo, nil, nil, "update-ref", "--no-deref", "refs/heads/"+branch, to, from)
+	return err
+}
+
+// CommitMessage reads the message of a resolved commit.
+func (g *Git) CommitMessage(ctx context.Context, repo, commit string) (string, error) {
+	return g.readOnly(ctx, repo, "show", "-s", "--format=%B", commit, "--")
 }
 
 // ErrRefExists is a CreateRef that found the ref already there.

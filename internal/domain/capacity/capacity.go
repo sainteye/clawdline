@@ -820,7 +820,7 @@ const (
 	BotsSurvey                 = "bots.survey_ms"
 	BotsChatGap                = "bots.chat_gap_ms"
 	BotsEventRefresh           = "bots.refresh_ms"
-	BotsDispatchSeconds        = "bots.dispatch_seconds"
+	BotsWorkerIdleSeconds      = "bots.worker_idle_seconds"
 	BotsAdapterInstallSeconds  = "bots.adapter_install_seconds"
 	BotsToolProbe              = "bots.tool_probe_ms"
 	BotsToolProbeBytes         = "bots.tool_probe_bytes"

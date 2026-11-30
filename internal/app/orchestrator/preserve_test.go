@@ -1,0 +1,183 @@
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
+)
+
+func writeWorkerFile(t *testing.T, r Record, name, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(r.Worktree.Path, name), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkWorkerRecovery(t *testing.T, r Record, want string) {
+	t.Helper()
+	saved := r.Preservation
+	if saved == nil || saved.Branch != r.Worktree.Branch || saved.Commit == "" || r.Worktree.Head != saved.Commit {
+		t.Fatalf("missing recovery on the delivery branch: %+v, worktree %+v", saved, r.Worktree)
+	}
+	if got := packGit(t, r.Worktree.Repository, "show", saved.Branch+":a.go"); got != strings.TrimSpace(want) {
+		t.Fatalf("saved file = %q, want %q", got, want)
+	}
+	s := AssistantWorkSnapshotOf(r)
+	if !strings.Contains(s.Result, saved.Branch) || !strings.Contains(s.Result, saved.Commit) || s.Link.DeliveryCommit != saved.Commit {
+		t.Fatalf("dispatcher did not receive the recovery location: %+v", s)
+	}
+}
+
+func TestBotSettlementPreservesStagedAndWorkingChanges(t *testing.T) {
+	for _, name := range []string{"cancel", "review expiry", "dispatcher close", "session loss"} {
+		t.Run(name, func(t *testing.T) {
+			b, ctx, _, q, _ := assistantBrokerFixture(t)
+			now := time.Now()
+			b.Clock = func() time.Time { return now }
+			r, secret, _ := startAssistantReview(t, b, ctx, q)
+			if name != "cancel" {
+				sendAssistantRoundReport(t, b, ctx, r, secret, 1)
+			}
+			writeWorkerFile(t, r, "a.go", "staged work\n")
+			packGit(t, r.Worktree.Path, "add", "a.go")
+			writeWorkerFile(t, r, "a.go", "latest working file\n")
+			writeWorkerFile(t, r, "new.go", "untracked work\n")
+			var terminal AssistantWorkSnapshot
+			capture := func(_ context.Context, s AssistantWorkSnapshot) error {
+				if !s.Link.FinishedAt.IsZero() {
+					terminal = s
+					if got := packGit(t, r.Worktree.Repository, "show", r.Worktree.Branch+":a.go"); got != "latest working file" {
+						t.Errorf("dispatcher received a terminal result before work was saved: %q", got)
+					}
+				}
+				return nil
+			}
+			b.AssistantWorkCompleted, b.AssistantWorkChanged = capture, capture
+			wantState, endReason := StateSuccess, ""
+			switch name {
+			case "cancel":
+				wantState = StateCancelled
+				if _, err := b.CancelTask(ctx, r.ID, "duplicate", "test", CancelCaller{Person: true, Principal: "local"}); err != nil {
+					t.Fatal(err)
+				}
+			case "review expiry":
+				endReason = assistantReviewTimeout
+				now = now.Add(pa.WorkDispatcherWaitLimit)
+				b.Pass(ctx)
+			case "dispatcher close":
+				endReason = assistantReviewClosed
+				if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
+					t.Fatal(err)
+				}
+			case "session loss":
+				endReason = assistantReviewSessionEnded
+				b.Reading = func(context.Context) session.Inventory {
+					return session.Inventory{Sources: map[string]bool{"tmux": true}}
+				}
+				b.Pass(ctx)
+			}
+			current, _, err := b.Record(ctx, r.ID)
+			if err != nil || current.State != wantState || current.AssistantReview.EndReason != endReason {
+				t.Fatalf("end %s: state=%s review=%+v err=%v", name, current.State, current.AssistantReview, err)
+			}
+			checkWorkerRecovery(t, current, "latest working file")
+			commit := current.Preservation.Commit
+			if got := packGit(t, r.Worktree.Repository, "show", commit+"^:a.go"); got != "staged work" {
+				t.Errorf("original staged version is %q", got)
+			}
+			if got := packGit(t, r.Worktree.Repository, "show", commit+":new.go"); got != "untracked work" {
+				t.Errorf("untracked file is %q", got)
+			}
+			if !strings.Contains(terminal.Result, commit) || !strings.HasSuffix(terminal.Link.ResultMessageID, "-end") {
+				t.Errorf("terminal result didn't report the new recovery: %+v", terminal)
+			}
+		})
+	}
+}
+
+func TestBotSettlementSavesVerifiedPatchWhenBranchCannotAdvance(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	r, _, _ := startAssistantReview(t, b, ctx, q)
+	writeWorkerFile(t, r, "a.go", "keep these bytes\n")
+	snap, err := b.Git.SnapshotCheckout(ctx, r.Worktree.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(r.Worktree.Repository, ".git", "refs", "heads", filepath.FromSlash(r.Worktree.Branch)+".lock")
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := b.preserveBotWork(ctx, r)
+	if err != nil || first == nil || first.Patch == "" {
+		t.Fatalf("interrupted settlement did not publish a patch: %+v %v", first, err)
+	}
+	cancelled, err := b.CancelTask(ctx, r.ID, "test recovery", "patch", CancelCaller{Person: true, Principal: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := cancelled.Record.Preservation
+	if saved == nil || saved.Commit != "" || saved.Patch != first.Patch || saved.Base != snap.Head ||
+		cancelled.Record.Worktree.Head != snap.Head {
+		t.Fatalf("unexpected patch receipt: %+v / %+v", saved, cancelled.Record.Worktree)
+	}
+	patch, err := os.ReadFile(saved.Patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Git.ApplyToTree(ctx, r.Worktree.Repository, saved.Base, patch)
+	if err != nil || got != snap.Tree {
+		t.Fatalf("re-applying patch gave %s, want %s: %v", got, snap.Tree, err)
+	}
+	if report := AssistantWorkSnapshotOf(cancelled.Record); !strings.Contains(report.Result, saved.Patch) {
+		t.Fatalf("dispatcher cannot find the patch: %+v", report)
+	}
+}
+
+func TestBotSettlementLeavesWorkerOpenWhenSnapshotCannotBeSaved(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	r, _, _ := startAssistantReview(t, b, ctx, q)
+	writeWorkerFile(t, r, ".gitattributes", "*.go filter=unverified\n")
+	_, err := b.CancelTask(ctx, r.ID, "test recovery failure", "unsaved", CancelCaller{Person: true, Principal: "local"})
+	var refusal Refusal
+	if !errors.As(err, &refusal) || refusal.Code != "work_preservation_unavailable" {
+		t.Fatalf("unsafe snapshot did not produce a typed refusal: %v", err)
+	}
+	if current, _, err := b.Record(ctx, r.ID); err != nil || current.State.Terminal() || current.Preservation != nil {
+		t.Fatalf("settlement raced past preservation: %+v, %v", current, err)
+	}
+	if launcher := b.Launcher.(*recordingLauncher); len(launcher.closed) != 0 {
+		t.Fatalf("unsaved worker was closed: %v", launcher.closed)
+	}
+	if err := os.Remove(filepath.Join(r.Worktree.Path, ".gitattributes")); err != nil {
+		t.Fatal(err)
+	}
+	writeWorkerFile(t, r, "a.go", "safe to snapshot\n")
+	cancelled, err := b.CancelTask(ctx, r.ID, "test recovery failure", "unsaved", CancelCaller{Person: true, Principal: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkWorkerRecovery(t, cancelled.Record, "safe to snapshot")
+}
+
+func TestBotPreservationRetryFindsExistingWIPWithoutMovingTheBranch(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	r, _, _ := startAssistantReview(t, b, ctx, q)
+	writeWorkerFile(t, r, "a.go", "staged version\n")
+	packGit(t, r.Worktree.Path, "add", "a.go")
+	writeWorkerFile(t, r, "a.go", "working version\n")
+	first, err := b.preserveBotWork(ctx, r)
+	if err != nil || first == nil || first.Commit == "" {
+		t.Fatalf("interrupted first settlement did not save work: %+v, %v", first, err)
+	}
+	cancelled, err := b.CancelTask(ctx, r.ID, "resume settlement", "retry", CancelCaller{Person: true, Principal: "local"})
+	if err != nil || cancelled.Record.Preservation == nil || cancelled.Record.Preservation.Commit != first.Commit {
+		t.Fatalf("retry did not report the original WIP: %+v, %v", cancelled.Record.Preservation, err)
+	}
+}

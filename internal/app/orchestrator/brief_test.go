@@ -14,6 +14,20 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
+func TestBotBriefDescribesInactivityEvenWithLegacyTimeout(t *testing.T) {
+	b, _ := newTestBroker(t)
+	r := Record{Title: "Work through delivery", TimeoutMinutes: 60, AssistantOwner: &AssistantOwner{}}
+	brief := b.ChildBrief(r, b.Dir)
+	if !strings.Contains(brief, "without observed progress") || !strings.Contains(brief, "沒有可觀察到的進展") ||
+		strings.Contains(brief, "You have 60 minutes") || strings.Contains(brief, "Timeout: 60") {
+		t.Fatalf("worker briefing describes the wrong deadline:\n%s", brief)
+	}
+	r.Callback = &Callback{}
+	if r.Deadline().IsZero() {
+		t.Fatal("the Bot's explicit command callback lost its deadline")
+	}
+}
+
 type credentialLaunchRecorder struct {
 	openingLauncher
 	command string

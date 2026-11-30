@@ -2572,26 +2572,6 @@
   },
   {
     "Register": "daemon",
-    "Name": "bots.dispatch_seconds",
-    "Class": "buffer",
-    "Unit": "seconds",
-    "Limit": 3600,
-    "WarnAt": 0,
-    "AtLimit": "refuse",
-    "Deviation": "",
-    "Told": [
-      "diagnostics",
-      "sender"
-    ],
-    "EvictedBy": "daemon",
-    "Projects": false,
-    "QuietRecovery": false,
-    "Sources": [
-      "internal/domain/capacity.MaximumBotDispatchSeconds"
-    ]
-  },
-  {
-    "Register": "daemon",
     "Name": "bots.dispatched_strip_rows",
     "Class": "buffer",
     "Unit": "rows",
@@ -5499,6 +5479,26 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/projectassistant.MaxWorkMessageBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.worker_idle_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 3600,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.MaximumBotWorkerIdleSeconds"
     ]
   },
   {

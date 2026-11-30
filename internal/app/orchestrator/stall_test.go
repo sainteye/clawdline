@@ -2,14 +2,124 @@ package orchestrator
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
+
+func TestBotWorkerContinuesPastLegacyDeadlineWhileMakingProgress(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	now := time.Now()
+	b.Clock = func() time.Time { return now }
+	r, _, worker := startAssistantReview(t, b, ctx, q)
+	if r.TimeoutMinutes != 0 || !r.Deadline().IsZero() {
+		t.Fatalf("new dispatch carried a wall-clock deadline: %+v", r)
+	}
+	if _, err := b.mutate(ctx, r.ID, "test.legacy", func(r *Record) error {
+		r.TimeoutMinutes = 60
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	worker.State = session.StateWorking
+	worker.Activity = session.Activity{At: now, Evidence: session.EvidenceTranscript}
+	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+	b.Pass(ctx)
+	for _, signal := range []string{"transcript", "transcript", "file", "same file", "commit", "transcript"} {
+		now = now.Add(40 * time.Minute)
+		switch signal {
+		case "transcript":
+			worker.Activity.At = now
+		case "file", "same file":
+			path := filepath.Join(r.Worktree.Path, "a.go")
+			writeWorkerFile(t, r, "a.go", signal)
+			if err := os.Chtimes(path, now, now); err != nil {
+				t.Fatal(err)
+			}
+		case "commit":
+			packGit(t, r.Worktree.Path, "commit", "--allow-empty", "-m", "Finish an intermediate step")
+		}
+		b.Pass(ctx)
+		current, _, err := b.Record(ctx, r.ID)
+		if err != nil || current.State != StateBriefed || current.Stalled() {
+			t.Fatalf("worker ended despite %s progress after %v: state=%s, err=%v", signal, now.Sub(r.CreatedAt), current.State, err)
+		}
+	}
+}
+
+func TestBotWorkerStallsAfterObservedInactivity(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	now := time.Now()
+	b.Clock = func() time.Time { return now }
+	r, _, worker := startAssistantReview(t, b, ctx, q)
+	worker.State = session.StateWorking
+	worker.Activity = session.Activity{At: now, Evidence: session.EvidenceTranscript}
+	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+	dirty := "recovery from a stalled worker\n"
+	writeWorkerFile(t, r, "a.go", dirty)
+	b.Pass(ctx)
+	idle := time.Duration(capacity.MaximumBotWorkerIdleSeconds) * time.Second
+
+	// A known waiting screen and an incomplete reading each interrupt the
+	// observed quiet interval. Neither can count as a stall.
+	now = now.Add(idle)
+	worker.State = session.StateWaiting
+	b.Pass(ctx)
+	worker.State = session.StateWorking
+	b.Pass(ctx)
+	now = now.Add(idle)
+	worker.Observation.Freshness = session.FreshnessUnverified
+	b.Pass(ctx)
+	worker.Observation.Freshness = session.FreshnessCurrent
+	b.Pass(ctx)
+	now = now.Add(idle - time.Second)
+	if p := b.Pass(ctx); p.Stalled != 0 || p.TimedOut != 0 {
+		t.Fatalf("stall before an entire observed idle window: %+v", p)
+	}
+	now = now.Add(time.Second)
+	if p := b.Pass(ctx); p.Stalled != 1 || p.TimedOut != 0 {
+		t.Fatalf("quiet worker did not stall with a distinct outcome: %+v", p)
+	}
+	current, _, err := b.Record(ctx, r.ID)
+	if err != nil || current.State != StateFailure || !current.Stalled() ||
+		current.AssistantReview.EndReason != assistantWorkStalled || NoticeKind(current) != "task_stalled" {
+		t.Fatalf("wrong settlement for inactivity: %+v %v", current, err)
+	}
+	checkWorkerRecovery(t, current, dirty)
+}
+
+func TestBotWorkerCanWaitOnItsCallbackPastTheIdleWindow(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	now := time.Now()
+	b.Clock = func() time.Time { return now }
+	r, _, worker := startAssistantReview(t, b, ctx, q)
+	worker.State = session.StateIdle
+	worker.Activity = session.Activity{At: now, Evidence: session.EvidenceTranscript}
+	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+	b.Pass(ctx)
+	id := "5a110006-0000-4000-8000-000000000006"
+	callback := Record{Protocol: Protocol, ID: id, State: StateBriefed, Kind: TaskKindCallback,
+		Dir: t.TempDir(), CreatedAt: now, TimeoutMinutes: 240,
+		Root:     &RootRef{SessionID: worker.ConversationID},
+		Callback: &Callback{CallingSessionID: worker.ID},
+	}
+	if err := b.save(ctx, callback, "", "task.queued"); err != nil {
+		t.Fatal(err)
+	}
+	b.callbacks.put(id, 0)
+	now = now.Add(2 * time.Duration(capacity.MaximumBotWorkerIdleSeconds) * time.Second)
+	b.Pass(ctx)
+	current, _, err := b.Record(ctx, r.ID)
+	if err != nil || current.State != StateBriefed || current.Stalled() {
+		t.Fatalf("live callback did not suspend the worker's idle window: %+v %v", current, err)
+	}
+}
 
 // A child that was briefed and then sat still (stall.go).
 //

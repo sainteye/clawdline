@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/snippet"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
@@ -153,7 +154,12 @@ func (b *Broker) ChildBrief(r Record, cwd string) string {
 		w("- Work in %s. Deliverables: %s/artifacts/; temporary files:", cwd, dir)
 		w("  %s/work/ (temporary binaries/logs). Retention and safety checks apply.", dir)
 	}
-	if r.Root == nil && r.ScheduleID != "" {
+	if r.botWorker() {
+		w("- Work and verify through delivery. The broker can end this task after %d minutes without observed progress.",
+			capacity.MaximumBotWorkerIdleSeconds/60)
+		w("  請完成工作與驗證後再交付。若持續 %d 分鐘沒有可觀察到的進展，broker 可以結束任務。",
+			capacity.MaximumBotWorkerIdleSeconds/60)
+	} else if r.Root == nil && r.ScheduleID != "" {
 		// A scheduled run is not ended by its clock while it is still working
 		// (scheduled_run.go), so the clock is not a reason to cut the work short.
 		w("- The schedule expects this to take about %d minutes. That is not a deadline: while you are", r.TimeoutMinutes)
@@ -420,7 +426,9 @@ func writeTask(w func(string, ...any), r Record) {
 	w("")
 	w("- Title: %s", r.Title)
 	w("- Kind: %s", r.Kind)
-	w("- Timeout: %d minutes", r.TimeoutMinutes)
+	if !r.botWorker() {
+		w("- Timeout: %d minutes", r.TimeoutMinutes)
+	}
 	switch writes := r.Claims; {
 	case writes == nil:
 		w("- Declared writes: none were declared")
