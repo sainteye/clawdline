@@ -36,8 +36,8 @@ func TestBotRequestKeepsItsPathAndResolvesAVerdictCommit(t *testing.T) {
 	s := brOpen(t)
 	dir, head := brRepo(t)
 	look := fakeTurns{
-		turns:     map[string]pa.Turn{"t1": {ID: "t1", MessageID: "msg-1", Origin: pa.UserOrigin}},
-		exchanges: map[string]pa.Exchange{"x1": {ID: "x1", Source: pa.ExchangeEndpoint{Key: brBot("lead").Key, ConversationID: "c"}, SourceTurnID: "t1"}},
+		turns:     map[string]pa.Turn{"t1": {ID: "t1", MessageID: "msg-1", Origin: pa.UserOrigin, Fence: pa.Fence{Key: brBot("lead").Key, ConversationID: "c"}}},
+		exchanges: map[string]pa.Exchange{"x1": {ID: "x1", Source: pa.ExchangeEndpoint{Key: brBot("lead").Key, ConversationID: "c"}, SourceTurnID: "t1", Target: pa.ExchangeEndpoint{Key: brBot("rev").Key}, RequestTurnID: "t2"}},
 		bots:      map[pa.BotKey]pa.Bot{brBot("rev").Key: brBot("rev")},
 	}
 	lead := botRequestTurn{Bot: brBot("lead"), Conversation: "c", Turn: look.turns["t1"], Directory: dir}

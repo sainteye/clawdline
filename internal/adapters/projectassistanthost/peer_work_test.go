@@ -71,6 +71,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitHostChildOpening(t, f.o.Broker, link.TaskID)
 	_, secret, err := taskdir.LoadCredential(f.o.Broker.Tasks.Path(link.TaskID))
 	if err != nil || secret == "" {
 		t.Fatal("the worker cannot load its credential", err)
@@ -116,6 +117,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	if err != nil || x.RequestWorkerID == "" {
 		t.Fatalf("request was not assigned to Atlas's thread worker: %+v, %v", x, err)
 	}
+	waitHostChildOpening(t, f.o.Broker, foreign.TaskID)
 	asker.reply <- app.PromptResult{FinalText: "Asked Atlas."}
 	fixtureEventually(t, func() bool {
 		turn, err := f.h.store.Turn(ctx, lens.Key, x.SourceTurnID)
@@ -203,11 +205,17 @@ func TestPeerRequestTurnDispatchesAndUsesItsOwnBrowser(t *testing.T) {
 	if _, err = other.DispatchToProject(ctx, "peer-other", "Elsewhere", "Change only a.go.", []string{"a.go"}, "elsewhere"); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "dispatch_project_direct" {
 		t.Fatalf("a peer-request turn dispatched into another Project: %v", err)
 	}
-	// Whole ownership needs the person's own turn: a peer request cannot open a Root.
+	// The exchange traces to a person turn in the sender's chat.
 	rootCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{Mode: pa.DispatchModeRoot})
-	if _, err = peer.Dispatch(rootCtx, "peer-root", "Integrate the fix", "Merge and push the fix.", []string{}); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "dispatch_root_origin" {
-		t.Fatalf("a peer-request turn opened a Root: %v", err)
+	root, err := peer.Dispatch(rootCtx, "peer-root", "Integrate the fix", "Merge and push the fix.", []string{})
+	if err != nil || root.TaskID == "" || root.Fence.Key != atlas.Key {
+		t.Fatalf("the person-rooted request did not open a Root owned by Atlas: %+v %v", root, err)
 	}
+	if receipt, err := worker.q.Tools.(app.WorkReceiptTools).WorkReceipt(ctx, "peer-root"); err != nil || receipt.State != app.WorkReceiptAccepted || receipt.TaskID != root.TaskID {
+		t.Fatalf("request worker's Root receipt: %+v %v", receipt, err)
+	}
+	waitHostChildOpening(t, f.o.Broker, link.TaskID)
+	waitHostRootBrief(t, f.o.Broker, root.TaskID)
 
 	tools := browserToolsOf(t, worker)
 	if r := chrome.run(t, tools, "open", `{"url":"http://127.0.0.1:9/page"}`); r.err != nil {

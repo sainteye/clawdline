@@ -118,6 +118,9 @@ func (h *Host) dispatchPeerWork(ctx context.Context, r *app.Engine, owner pa.Fen
 	code, field := "dispatch_failed", ""
 	switch {
 	case errors.As(dispatchErr, &typed):
+		if typed.Code == pa.OutcomeUnknown {
+			return link, dispatchErr
+		}
 		code, field = string(typed.Code), typed.Field
 	case errors.As(dispatchErr, &refusal):
 		code = refusal.Code

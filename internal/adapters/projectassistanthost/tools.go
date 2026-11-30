@@ -866,7 +866,7 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 			return pa.WorkLink{}, e
 		}
 		person := len(pa.PersonMessageIDs(turn, exported.Turns)) > 0
-		if e = dispatchScope(ctx, cards, q.Bot.Key.BotID, turn, person, botRequestID); e != nil {
+		if e = dispatchScope(ctx, cards, q.Bot.Key.BotID, turn, person || c.PeerRootAllowed, botRequestID); e != nil {
 			return pa.WorkLink{}, e
 		}
 		if !c.DispatchAllowed && !c.ProjectDispatchAllowed && !c.ProjectDispatchAskable {

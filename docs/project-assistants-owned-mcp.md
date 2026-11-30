@@ -400,26 +400,30 @@ entry and native permission answers stay on the person's own surface.
 
 ## When a dispatch's outcome is unknown
 
-The broker derives a work task's ID from the Bot identity and the
-`dispatch_work` idempotency key, so the key alone can find the task again.
-After `pa_outcome_unknown` the Bot never invents a new key:
+The broker answers after it records the task or Root Assignment. The
+worktree, terminal launch and briefing run afterward. The Bot can look up the
+durable reply with its original `dispatch_work` idempotency key after
+`pa_outcome_unknown` or a caller timeout:
 
 - When the reply carries `task_id` (the broker accepted the task but the link
   was not persisted), it follows that task with `work_status(task_id)`.
 - Otherwise it calls `work_status(idempotency_key)`. The Host takes the Bot
   identity and conversation from its authenticated fence, never from the
-  model, and answers one of three states from the same receipt rows and broker
-  record that dispatch itself uses:
-  - `accepted`: `task_id` and the same `work` fields `work_status` returns.
+  model, and answers from the same receipt rows and broker records as dispatch:
+  - `preparing`: this key is currently being admitted.
+  - `accepted`: the durable `task_id` and the latest `work` state.
+    `work.started_at` records a launch. `work.state: executing` reflects that
+    the Root was briefed or the child signed in. An opening failure appears
+    as `work.state: failed`.
+  - `failed`: the broker did not admit this key and the bridge recorded the refusal.
   - `not_accepted` with `safe_to_resend_same_key: true`: the Engine receipt
     exists but the bridge never prepared a broker call. Resending the same key
     and content creates the task once.
-  - `undetermined` with a `reason`: `broker_admission_unknown` (the broker was
-    asked and holds no task; it refused or the call was cut off, and the
-    bridge never replays that), `dispatch_in_progress`, `broker_unreadable` or
+  - `undetermined` with a `reason`: `broker_admission_unknown` (a persisted
+    preparation with no durable answer), `broker_unreadable` or
     `receipt_unreadable`. A resend is not known to be safe.
-- A key this Bot never dispatched, and a task of this Bot owned by another
-  conversation or Project, both answer the same `pa_not_found`
+- A key this Bot never dispatched and a task of this Bot recorded under
+  another Project both answer the same `pa_not_found`
   (`work_receipt`). Another Bot's key lives in another Bot's namespace and can
   never address that Bot's work. A cross-Project dispatch whose permission
   card is unanswered or declined never wrote a receipt, so it also answers

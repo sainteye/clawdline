@@ -32,6 +32,13 @@ type bridgeRepository struct {
 	data           Export
 	receipts       map[string]pa.Receipt
 	failProjection bool
+	beforeCommit   func(Mutation)
+}
+
+func (r *bridgeRepository) setFailProjection(fail bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failProjection = fail
 }
 
 func (r *bridgeRepository) Bot(context.Context, pa.BotKey) (pa.Bot, error) {
@@ -60,6 +67,9 @@ func (r *bridgeRepository) Receipt(_ context.Context, c pa.Command) (*pa.Receipt
 	return nil, nil
 }
 func (r *bridgeRepository) Commit(_ context.Context, m Mutation) (pa.Receipt, error) {
+	if r.beforeCommit != nil {
+		r.beforeCommit(m)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if old, ok := r.receipts[m.Command.IdempotencyKey]; ok {
@@ -105,12 +115,18 @@ func (r *bridgeRepository) Commit(_ context.Context, m Mutation) (pa.Receipt, er
 type bridgeLauncher struct {
 	ports.Launcher
 	calls atomic.Int64
+	open  func(context.Context) error
 }
 
 func (*bridgeLauncher) ITermRunning(context.Context) (bool, error) { return false, nil }
 func (*bridgeLauncher) TmuxReach(context.Context) int              { return 2 }
-func (l *bridgeLauncher) NewTmuxSession(context.Context, string, string, string) (string, error) {
+func (l *bridgeLauncher) NewTmuxSession(ctx context.Context, _, _, _ string) (string, error) {
 	l.calls.Add(1)
+	if l.open != nil {
+		if err := l.open(ctx); err != nil {
+			return "", err
+		}
+	}
 	return "%80", nil
 }
 func (*bridgeLauncher) CloseTmuxSession(context.Context, string, string) (bool, error) {
@@ -182,6 +198,26 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	return bridge, broker, repository, current, q, launcher
 }
 
+func waitBridgeSpawn(t *testing.T, broker *orchestrator.Broker, id string) orchestrator.Record {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		r, _, err := broker.Record(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.State != orchestrator.StateQueued {
+			return r
+		}
+		select {
+		case <-time.After(time.Millisecond):
+		case <-ctx.Done():
+			t.Fatal("child opening did not settle")
+		}
+	}
+}
+
 func TestWorkBridgeKeepsRuntimeReceiptAndPersistsOneResultThroughLanding(t *testing.T) {
 	bridge, broker, repo, _, q, launcher := newBridgeFixture(t)
 	ctx := context.Background()
@@ -202,10 +238,10 @@ func TestWorkBridgeKeepsRuntimeReceiptAndPersistsOneResultThroughLanding(t *test
 	if len(x.WorkLinks) != 1 || len(x.Messages) != 0 {
 		t.Fatalf("link was not persisted %+v", x)
 	}
+	r := waitBridgeSpawn(t, broker, link.TaskID)
 	if _, err = bridge.Dispatch(ctx, q); err != nil || launcher.calls.Load() != 1 {
 		t.Fatalf("replay %v launches=%d", err, launcher.calls.Load())
 	}
-	r, _, _ := broker.Record(ctx, link.TaskID)
 	if err = os.WriteFile(filepath.Join(r.Worktree.Path, "a.go"), []byte("package a\n// ready\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -253,25 +289,24 @@ func TestWorkBridgeKeepsRuntimeReceiptAndPersistsOneResultThroughLanding(t *test
 func TestWorkBridgeRecoversAcceptedTaskAfterProjectionFailureAndRestart(t *testing.T) {
 	bridge, broker, repo, _, q, launcher := newBridgeFixture(t)
 	ctx := context.Background()
-	repo.failProjection = true
+	repo.setFailProjection(true)
 	if _, err := bridge.Dispatch(ctx, q); err == nil {
 		t.Fatal("source write failure was hidden")
 	}
 	id := orchestrator.AssistantTaskID(q.Command)
-	r, _, err := broker.Record(ctx, id)
-	if err != nil || r.AssistantOwner == nil {
-		t.Fatalf("broker acceptance lost %+v %v", r, err)
+	r := waitBridgeSpawn(t, broker, id)
+	if r.AssistantOwner == nil {
+		t.Fatalf("broker acceptance lost %+v", r)
 	}
 	x, _ := repo.Export(ctx, q.Command.Key)
 	if len(x.WorkLinks) != 0 {
 		t.Fatal("failed transaction left a link")
 	}
-	repo.failProjection = false
+	repo.setFailProjection(false)
 	restarted, err := NewWorkBridge(WorkBridgeOptions{Repository: repo, Broker: broker, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker.AssistantWorkChanged = restarted.Sync
 	link, err := restarted.Status(ctx, q.Actor, id)
 	if err != nil || link.TaskID != id {
 		t.Fatalf("status did not reconstruct %+v %v", link, err)
@@ -332,11 +367,13 @@ func TestWorkBridgeCarriesBrokerCapacityWithoutRawCopyOrReplay(t *testing.T) {
 	bridge, broker, repo, _, request, launcher := newBridgeFixture(t)
 	broker.MaxChildren = 1
 	ctx := context.Background()
-	if _, err := bridge.Dispatch(ctx, request); err != nil {
+	first, err := bridge.Dispatch(ctx, request)
+	if err != nil {
 		t.Fatal(err)
 	}
+	waitBridgeSpawn(t, broker, first.TaskID)
 	request.Command.IdempotencyKey = "second-work"
-	_, err := bridge.Dispatch(ctx, request)
+	_, err = bridge.Dispatch(ctx, request)
 	var failure *pa.Failure
 	if !errors.As(err, &failure) || failure.Code != pa.CapacityFull || failure.RetryAfterSeconds != 60 {
 		t.Fatalf("broker capacity lost its assistant code/retry metadata: %v", err)
@@ -344,8 +381,11 @@ func TestWorkBridgeCarriesBrokerCapacityWithoutRawCopyOrReplay(t *testing.T) {
 	if strings.Contains(err.Error(), "All child slots") {
 		t.Fatal("broker raw English copy escaped the typed boundary")
 	}
-	// A capacity refusal never makes an unknown preparation safe to replay.
-	if _, err = bridge.Dispatch(ctx, request); pa.Code(err) != pa.OutcomeUnknown {
+	failed, err := bridge.Receipt(ctx, request.Actor, request.Command.IdempotencyKey)
+	if err != nil || failed.State != WorkReceiptFailed || failed.SafeToResend {
+		t.Fatalf("capacity refusal receipt: %+v %v", failed, err)
+	}
+	if _, err = bridge.Dispatch(ctx, request); !errors.As(err, &failure) || failure.Field != "work_admission_failed" {
 		t.Fatalf("prepared dispatch retried automatically: %v", err)
 	}
 	rows, _, err := broker.Records(ctx)
@@ -371,7 +411,8 @@ func TestWorkBridgeBoardLinkCanArriveAfterAcceptance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r, _, err := broker.Record(ctx, link.TaskID)
+			r := waitBridgeSpawn(t, broker, link.TaskID)
+			link, err = bridge.Status(ctx, q.Actor, link.TaskID)
 			if err != nil {
 				t.Fatal(err)
 			}

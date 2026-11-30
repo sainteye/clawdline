@@ -474,6 +474,7 @@ func TestHostRealStoreBrokerProjectsOneWorkResultAndRecoversDisabledHistory(t *t
 	if e != nil {
 		t.Fatal(e)
 	}
+	r = waitHostChildOpening(t, f.o.Broker, r.ID)
 	if e = os.WriteFile(filepath.Join(r.Worktree.Path, "a.go"), []byte("package a\n// fixture delivered\n"), 0600); e != nil {
 		t.Fatal(e)
 	}

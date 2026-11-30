@@ -8,22 +8,14 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 )
 
-// A Root Assignment left at `terminal_opened`, or a handoff left at
-// `opening`, is one whose opening request never finished: both states last
-// only as long as OpenRootAssignment or OpenHandoff is running, which waits
-// composerWait (150 s) at most and touches the row as it goes. A daemon that
-// stopped in between left the row there with nothing to move it on — Epic
-// 914a2435 finding G6 found one that had sat at `terminal_opened` since
-// 2026-09-29, its Board item still claiming somebody was being briefed.
-//
-// So the beat judges a row unchanged in either state for longer than
-// OpeningStuckSecondsLimit failed, with a reason code of its own. The state is
-// read again inside the write: a row that moved on, or was touched, between
-// the list and the write is left as it is, and a row already failed is not in
-// either state, so a second pass finds nothing to do.
+// A Root Assignment left at `accepted` or `terminal_opened`, or a handoff left at
+// `opening`, can be in an active opening attempt. A daemon which stops
+// during the attempt can leave the row in place with no worker to advance it.
+// The beat fails rows unchanged for OpeningStuckSecondsLimit, checking state
+// and age again inside the write so a row that advanced is preserved.
 
 // OpeningStuckSecondsLimit is how long a Root Assignment may stay at
-// terminal_opened, or a handoff at opening, without a change before the beat
+// accepted or terminal_opened, or a handoff at opening, before the beat
 // judges it failed. Registered as capacity.OpeningStuckSeconds.
 const OpeningStuckSecondsLimit = 30 * 60
 
@@ -35,7 +27,8 @@ const (
 )
 
 const (
-	terminalOpenTimeoutFailure = ReasonTerminalOpenTimeout + ": the terminal was opened and the Feature Root was " +
+	assignmentLaunchUnknownFailure = ReasonTerminalOpenTimeout + ": there is no terminal receipt for the accepted Root"
+	terminalOpenTimeoutFailure     = ReasonTerminalOpenTimeout + ": the terminal was opened and the Feature Root was " +
 		"never briefed; nothing changed for 30 minutes, so the opening is over"
 	handoffOpenTimeoutFailure = ReasonHandoffOpenTimeout + ": the receiver was never given the handoff line; " +
 		"nothing changed for 30 minutes, so the opening is over"
@@ -54,7 +47,12 @@ func (b *Broker) failStuckOpenings(ctx context.Context) int {
 }
 
 func (b *Broker) failStuckAssignments(ctx context.Context) int {
-	rows, err := b.Store.ListOpenedIn(ctx, store.TableRootAssignments, AssignmentTerminalOpened, assignmentListLimit)
+	return b.failStuckAssignmentsIn(ctx, AssignmentAccepted, assignmentLaunchUnknownFailure) +
+		b.failStuckAssignmentsIn(ctx, AssignmentTerminalOpened, terminalOpenTimeoutFailure)
+}
+
+func (b *Broker) failStuckAssignmentsIn(ctx context.Context, state, reason string) int {
+	rows, err := b.Store.ListOpenedIn(ctx, store.TableRootAssignments, state, assignmentListLimit)
 	if err != nil {
 		return 0
 	}
@@ -67,11 +65,11 @@ func (b *Broker) failStuckAssignments(ctx context.Context) int {
 		changed := false
 		_, err := b.Store.UpdateOpened(ctx, store.TableRootAssignments, o.ID, func(cur store.Opened) (*store.Opened, []store.Event, error) {
 			var a RootAssignment
-			if cur.State != AssignmentTerminalOpened || !b.stuckOpening(cur.UpdatedAt) ||
-				json.Unmarshal(cur.Record, &a) != nil || a.State != AssignmentTerminalOpened {
+			if cur.State != state || !b.stuckOpening(cur.UpdatedAt) ||
+				json.Unmarshal(cur.Record, &a) != nil || a.State != state {
 				return nil, nil, nil
 			}
-			a.State, a.Failure = AssignmentFailed, terminalOpenTimeoutFailure
+			a.State, a.Failure = AssignmentFailed, reason
 			out, changed = a, true
 			body, _ := json.Marshal(a)
 			payload, _ := json.Marshal(map[string]any{"root_assignment": a.ID, "state": a.State,
@@ -83,6 +81,9 @@ func (b *Broker) failStuckAssignments(ctx context.Context) int {
 			continue
 		}
 		failed++
+		if out.BotOwner != nil && b.AssistantRootChanged != nil {
+			_ = b.AssistantRootChanged(ctx, out.ID)
+		}
 		if b.RootAssignmentSettled != nil {
 			b.RootAssignmentSettled(ctx, out)
 		}

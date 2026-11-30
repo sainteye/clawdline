@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -67,4 +68,44 @@ func (h *Host) rootDelivered(ctx context.Context, d orchestrator.AssistantRootDe
 // without reporting delivery. It never wakes a review turn.
 func (h *Host) rootClosed(ctx context.Context, c orchestrator.AssistantRootClosure) error {
 	return h.bridge.SyncRootClosure(ctx, c)
+}
+
+func (h *Host) connect() error {
+	if h.bridge != nil {
+		if h.o.Broker.AssistantAuthority != h.authority || h.o.Broker.AssistantWorkChanged == nil || h.o.Broker.AssistantWorkCompleted == nil {
+			return failure(pa.ScopeDenied, "broker_owner")
+		}
+		return nil
+	}
+	if h.o.Broker.AssistantAuthority != nil || h.o.Broker.AssistantWorkChanged != nil || h.o.Broker.AssistantWorkCompleted != nil {
+		return failure(pa.ScopeDenied, "broker_owner")
+	}
+	a, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{Current: h.current, ResolveProject: h.o.Projects.Resolve, Clock: h.o.Clock})
+	if err != nil {
+		return err
+	}
+	h.o.Broker.AssistantAuthority = a
+	b, err := app.NewWorkBridge(app.WorkBridgeOptions{Repository: h.store, Broker: h.o.Broker, Clock: h.o.Clock, LockProjection: h.lockWorkProjection})
+	if err != nil {
+		h.o.Broker.AssistantAuthority = nil
+		return err
+	}
+	h.authority, h.bridge = a, b
+	h.o.Broker.AssistantWorkChanged = b.Sync
+	h.o.Broker.AssistantWorkCompleted = h.completeWork
+	h.o.Broker.AssistantRootDelivered = h.rootDelivered
+	h.o.Broker.AssistantRootChanged = b.SyncRootOpening
+	h.o.Broker.AssistantRootClosed = h.rootClosed
+	h.o.Broker.BotRequestNotice = h.botRequestNotice
+	return nil
+}
+
+func (h *Host) lockWorkProjection(key pa.BotKey) func() {
+	h.mu.Lock()
+	r := h.engine
+	h.mu.Unlock()
+	if r == nil {
+		return func() {}
+	}
+	return r.LockWorkProjection(key)
 }
