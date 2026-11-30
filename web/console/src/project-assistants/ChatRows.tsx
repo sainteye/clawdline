@@ -91,9 +91,11 @@ function ExchangeCard({bot,name,outgoing,reference,words,onOpen,children}: {
 }) {
   const failed=["failed","cancelled","unknown"].includes(reference.outcome)
   // Bind each middle dot to the preceding text so it cannot start a wrapped line.
+  // Until the reply arrives, both chats preview what the recipient last said in the request's thread.
+  const note=reference.reply?undefined:reference.notes?.at(-1)?.text
   const preview=!outgoing&&reference.reply
     ?exchangeSummary({...reference,reply:exchangePreview(reference.reply)}).replaceAll(" · ","\u00a0· ")
-    :""
+    :note?exchangeSummary({...reference,reply:exchangePreview(note)}).replaceAll(" · ","\u00a0· "):""
   const direction=outgoing?words.to:words.from
   return <div className="pa-exchange-card">
     <button type="button" className="pa-exchange-entry" data-failed={failed||undefined} onClick={onOpen}

@@ -1,5 +1,5 @@
 import { bindNativeModalBackdrop } from "../modal-backdrop.js"
-import {useEffect,useLayoutEffect,useRef,useState} from "react"
+import {Fragment,useEffect,useLayoutEffect,useRef,useState} from "react"
 import {useEvery} from "../reads/hooks.js"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
@@ -90,6 +90,7 @@ export function ExchangePanel({source,scope,reference,entries,roster,language,w,
         return <section key={x.id} className="pa-exchange-record">
           {marker(x.request_at??requestAt)}
           {message(exchangeParticipant(x,"source"),x.request)}
+          {x.notes?.map(note=><Fragment key={note.id}>{marker(note.at)}{message(exchangeParticipant(x,"target"),note.text)}</Fragment>)}
           {x.reply&&<>{marker(x.reply_at??replyAt)}{message(exchangeParticipant(x,"target"),x.reply)}</>}
           {pending?<p className="pa-exchange-note" role="status">{words.waiting.replace("{name}",nameOf(exchangeParticipant(x,"target")))}</p>:
             x.outcome==="needs_person"?<p className="pa-exchange-note" role="status">{w.decisionWaiting.replace("{name}",nameOf(exchangeParticipant(x,"target")))}</p>:

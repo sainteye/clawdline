@@ -13,6 +13,13 @@ kept current. The rest of the page is kept as written. What shipped:
 - A `send_message` from a `bot_request` turn is no longer refused: it is posted
   as a peer note in the owner's chat (`postPeerNote` in
   `internal/app/projectassistant/runtime.go`).
+  Since 2026-11-30 that note belongs to the request's thread instead: for a
+  background worker it is a message in the worker conversation (the request
+  page the person opens), it is recorded in the exchange's `notes`, and both
+  participants' exchange cards preview it. Only `notify_person` still writes
+  to the owner's main chat. The recipient is told to send one such note with
+  its reading of the request and its plan before it starts
+  (`RequestAcknowledgementRule`).
 - The person's answer quotes the request and the Bot's question, not the
   exchange's reply (`DecisionPrompt`).
 - An offer has a fixed 24-hour lifetime (`MaxDecisionOfferSeconds`), and a

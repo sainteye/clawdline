@@ -616,3 +616,92 @@ func TestCrossWorkspaceCollaborationKeepsBothWorkspaceFences(t *testing.T) {
 		t.Fatalf("reply did not return to the sender: %+v %v", exchange, err)
 	}
 }
+
+// A recipient's word on how it will handle a request belongs to that
+// request's thread: the worker conversation the person opens, and the
+// exchange both chats' cards read. A note for the person still goes only to
+// the owner's own chat.
+func TestRequestThreadNotesReachBothParticipantsAndPersonNotesStayWithTheOwner(t *testing.T) {
+	_, s, _ := testDB(t)
+	sender := seed(t, s, "sender")
+	receiver := seed(t, s, "receiver")
+	collaborationActiveSource(t, s, sender)
+	collaborationActiveSource(t, s, receiver)
+	x, err := s.AdmitExchange(testContext, reviewAdmission(t, s, sender, receiver, "planned-exchange"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := s.StartBackgroundTask(testContext, receiver.Key, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := reviewStart(t, s, worker, x.RequestTurnID)
+	plan := "I read this as a review of the synthetic change; I will run its tests first."
+	if _, err = s.PostPeerNote(testContext, app.PeerNote{Caller: active.Fence, TurnID: active.ID, ExchangeID: x.ID, ID: "peer-note-" + x.ID + "-1", Text: plan, At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.PostPeerNote(testContext, app.PeerNote{Caller: active.Fence, TurnID: active.ID, ExchangeID: x.ID, ID: "peer-note-" + x.ID + "-2", Text: "Please approve the test run.", At: time.Now(), ForPerson: true}); err != nil {
+		t.Fatal(err)
+	}
+	private, err := s.Export(testContext, worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var thread []string
+	for _, m := range private.Messages {
+		if m.Kind == pa.AssistantMessage {
+			thread = append(thread, m.Text)
+			if m.TurnID != active.ID || m.PeerExchangeID != x.ID {
+				t.Fatalf("thread note lost its turn or request: %+v", m)
+			}
+		}
+	}
+	if !reflect.DeepEqual(thread, []string{plan}) {
+		t.Fatalf("request thread = %q, want only the plan", thread)
+	}
+	got, err := s.Exchange(testContext, sender.Key, x.ID)
+	if err != nil || len(got.Notes) != 1 || got.Notes[0].Text != plan || got.Revision != x.Revision+2 {
+		// +1 for the start, +1 for the note.
+		t.Fatalf("exchange did not record the plan once: %+v, %v", got, err)
+	}
+	for _, key := range []pa.BotKey{sender.Key, receiver.Key} {
+		chat, err := s.Export(testContext, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := chat.Messages[len(chat.Messages)-1]
+		if key == receiver.Key {
+			for _, m := range chat.Messages {
+				if m.Kind == pa.AssistantMessage && m.Text == plan {
+					t.Fatal("the plan was copied into the owner's chat as a message")
+				}
+			}
+			var person int
+			for _, m := range chat.Messages {
+				if m.Kind == pa.AssistantMessage && m.Text == "Please approve the test run." && m.ForPerson != nil {
+					person++
+				}
+			}
+			if person != 1 {
+				t.Fatalf("the person's note did not reach the owner's chat once: %d", person)
+			}
+			continue
+		}
+		if last.Kind != pa.NoticeMessage || last.Exchange == nil || len(last.Exchange.Notes) != 1 || last.Exchange.Notes[0].Text != plan {
+			t.Fatalf("requester's card does not carry the plan: %+v", last)
+		}
+	}
+	owner, err := s.Export(testContext, receiver.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card bool
+	for _, m := range owner.Messages {
+		if m.Kind == pa.NoticeMessage && m.Exchange != nil && len(m.Exchange.Notes) == 1 {
+			card = true
+		}
+	}
+	if !card {
+		t.Fatal("owner's card does not carry the plan")
+	}
+}
