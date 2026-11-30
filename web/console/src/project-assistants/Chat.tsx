@@ -79,6 +79,7 @@ import {FallbackProgress} from "./FallbackProgress"
 import { WorkingTransition } from "./WorkingTransition"
 import { ChatJump, followAfterResize, useUnseen } from "./ChatJump"
 import { ThreadBrief } from "./ThreadBrief"
+import { ThreadProgress } from "./ThreadProgress"
 import { botWorkspaceName, providerSetupFailure, readOnlyReason, settingsReadOnlyReason } from "./source-errors"
 import { TurnInterruption, TurnReviewNotice } from "./TurnInterruption"
 import { RuleList } from "./RuleList"
@@ -556,6 +557,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       </h2>
       <BotBrowserChip source={source} current={current} bot={bot} hidden={recoveryRequired} paused={!!browserOpener} onOpen={setBrowserOpener}/>
     </header>}
+    {thread&&live&&visibleTurn&&<ThreadProgress key={visibleTurn.id} steps={liveSteps} details={details} onDetail={readTraceDetail} w={w}
+      onAddMessage={enabled?()=>scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")?.focus():undefined}
+      stop={data?.conversation.active_turn_id?<BackgroundStop labeled w={w} key={data.conversation.active_turn_id} disabled={!enabled||!canWrite(data.source)||!!currentStop||busy} action={()=>void stop()}/>:undefined}/>}
     {!reconnecting&&<ChatErrorLine error={error} errorField={errorField} memoryError={memoryError} checkingUpdates={checkingUpdates}
       retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>}
     {decisionHandled&&<div className="pa-decision-handled" role="status"><span>{w.decisionHandled}</span>
@@ -600,7 +604,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
           onProgress={turn===restartInterruption&&messages.some(message=>message.id===turn.message_id)?()=>viewHandoffHistory(turn.message_id):undefined}/>)}
       <FallbackProgress primary={bot.agent} turn={activeTurn??turns.find(t=>t.attempts?.length)} w={w}/>
       <WorkingTransition showTime={!thread} turn={visibleTurn} activity={currentActivity} subject={workingSubject(visibleTurn,timeline,w)} stopStatus={stopText} waiting={mood==="needsInput"} live={live} ready={!!data} w={w}
-        steps={liveSteps.length?expanded=><Trace inline expanded={expanded} summaries={liveSteps} details={details} more={liveTraceTurn===moreTraceTurn} onMore={loadMoreTraces}
+        steps={liveSteps.length&&!thread?expanded=><Trace inline expanded={expanded} summaries={liveSteps} details={details} more={liveTraceTurn===moreTraceTurn} onMore={loadMoreTraces}
           onDetail={readTraceDetail} w={w}/>:undefined}/>
       {stopText&&!visibleTurn&&<p className="pa-turn" role="status">{stopText}</p>}
       {queueLimited&&!queuePaused&&<p className="pa-turn" role="status">{w.queueLimited}</p>}
