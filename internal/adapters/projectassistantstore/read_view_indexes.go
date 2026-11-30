@@ -13,20 +13,33 @@ import (
 
 const openTurnStatesSQL = `('accepted','queued','running','waiting_permission','unknown')`
 
+// safeJSONExtract and safeJSONType guard SQLite expression/partial indexes
+// against legacy non-JSON BLOB rows so a single corrupted record cannot block
+// schema installation or break unrelated Bots.
+func safeJSONExtract(col, path string) string {
+	return "CASE WHEN json_valid(CAST(" + col + " AS TEXT)) THEN json_extract(CAST(" + col + " AS TEXT),'" + path + "') END"
+}
+
+func safeJSONType(col, path string) string {
+	return "CASE WHEN json_valid(CAST(" + col + " AS TEXT)) THEN json_type(CAST(" + col + " AS TEXT),'" + path + "') END"
+}
+
+var eventBotTracesIndex = `CREATE INDEX IF NOT EXISTS project_assistant_event_bot_traces ON project_assistant_events(machine,bot,seq) WHERE ` + safeJSONExtract("data", "$.kind") + `='trace_updated'`
+
 // botFactReadIndexes keep Bot read-view queries proportional to the active set
 // or requested page rather than scanning every historical Turn, WorkLink, or
 // Permission JSON payload. Every name begins with project_assistant_bot_fact_
 // so schema migration tests treat them as additive fact indexes.
 var botFactReadIndexes = []string{
-	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_room_turns ON project_assistant_bot_facts(machine,bot,collection,json_type(CAST(data AS TEXT),'$.room'),member) WHERE collection='Turns' AND json_type(CAST(data AS TEXT),'$.room')='object'`,
-	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_withdrawn_turns ON project_assistant_bot_facts(machine,bot,collection,json_extract(CAST(data AS TEXT),'$.state'),member) WHERE collection='Turns' AND json_extract(CAST(data AS TEXT),'$.state')='cancelled' AND json_extract(CAST(data AS TEXT),'$.failure') IS NULL AND json_extract(CAST(data AS TEXT),'$.started_at') IS NULL`,
-	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_open_turns ON project_assistant_bot_facts(machine,bot,collection,json_extract(CAST(data AS TEXT),'$.state'),member) WHERE collection='Turns' AND json_extract(CAST(data AS TEXT),'$.state') IN ` + openTurnStatesSQL,
-	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_turn_message ON project_assistant_bot_facts(machine,bot,collection,CAST(json_extract(CAST(data AS TEXT),'$.message_id') AS TEXT),member) WHERE collection='Turns'`,
-	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_work_turn ON project_assistant_bot_facts(machine,bot,collection,CAST(json_extract(CAST(data AS TEXT),'$.turn_id') AS TEXT),member) WHERE collection='WorkLinks'`,
-	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_active_work ON project_assistant_bot_facts(machine,bot,collection,json_extract(CAST(data AS TEXT),'$.state'),member) WHERE collection='WorkLinks' AND json_extract(CAST(data AS TEXT),'$.state') IN ` + activeWorkLinkStatesSQL,
-	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_pending_perms ON project_assistant_bot_facts(machine,bot,collection,json_extract(CAST(data AS TEXT),'$.state'),member) WHERE collection='Permissions' AND json_extract(CAST(data AS TEXT),'$.state')='pending'`,
-	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_answered_memory_perms ON project_assistant_bot_facts(machine,bot,collection,json_extract(CAST(data AS TEXT),'$.state'),json_extract(CAST(data AS TEXT),'$.kind'),member) WHERE collection='Permissions' AND json_extract(CAST(data AS TEXT),'$.state')='answered' AND json_extract(CAST(data AS TEXT),'$.kind')='decision' AND coalesce(json_extract(CAST(data AS TEXT),'$.decision.memory'),'')<>''`,
-	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_team_perms ON project_assistant_bot_facts(machine,bot,collection,json_extract(CAST(data AS TEXT),'$.action.tool_kind'),member) WHERE collection='Permissions' AND json_extract(CAST(data AS TEXT),'$.anchor_message_seq')>0 AND json_extract(CAST(data AS TEXT),'$.action.tool_kind') IN ('team_create','team_update')`,
+	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_room_turns ON project_assistant_bot_facts(machine,bot,collection,` + safeJSONType("data", "$.room") + `,member) WHERE collection='Turns' AND ` + safeJSONType("data", "$.room") + `='object'`,
+	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_withdrawn_turns ON project_assistant_bot_facts(machine,bot,collection,` + safeJSONExtract("data", "$.state") + `,member) WHERE collection='Turns' AND ` + safeJSONExtract("data", "$.state") + `='cancelled' AND ` + safeJSONExtract("data", "$.failure") + ` IS NULL AND ` + safeJSONExtract("data", "$.started_at") + ` IS NULL`,
+	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_open_turns ON project_assistant_bot_facts(machine,bot,collection,` + safeJSONExtract("data", "$.state") + `,member) WHERE collection='Turns' AND ` + safeJSONExtract("data", "$.state") + ` IN ` + openTurnStatesSQL,
+	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_turn_message ON project_assistant_bot_facts(machine,bot,collection,CAST(` + safeJSONExtract("data", "$.message_id") + ` AS TEXT),member) WHERE collection='Turns'`,
+	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_work_turn ON project_assistant_bot_facts(machine,bot,collection,CAST(` + safeJSONExtract("data", "$.turn_id") + ` AS TEXT),member) WHERE collection='WorkLinks'`,
+	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_active_work ON project_assistant_bot_facts(machine,bot,collection,` + safeJSONExtract("data", "$.state") + `,member) WHERE collection='WorkLinks' AND ` + safeJSONExtract("data", "$.state") + ` IN ` + activeWorkLinkStatesSQL,
+	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_pending_perms ON project_assistant_bot_facts(machine,bot,collection,` + safeJSONExtract("data", "$.state") + `,member) WHERE collection='Permissions' AND ` + safeJSONExtract("data", "$.state") + `='pending'`,
+	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_answered_memory_perms ON project_assistant_bot_facts(machine,bot,collection,` + safeJSONExtract("data", "$.state") + `,` + safeJSONExtract("data", "$.kind") + `,member) WHERE collection='Permissions' AND ` + safeJSONExtract("data", "$.state") + `='answered' AND ` + safeJSONExtract("data", "$.kind") + `='decision' AND coalesce(` + safeJSONExtract("data", "$.decision.memory") + `,'')<>''`,
+	`CREATE INDEX IF NOT EXISTS project_assistant_bot_fact_team_perms ON project_assistant_bot_facts(machine,bot,collection,` + safeJSONExtract("data", "$.action.tool_kind") + `,member) WHERE collection='Permissions' AND ` + safeJSONExtract("data", "$.anchor_message_seq") + `>0 AND ` + safeJSONExtract("data", "$.action.tool_kind") + ` IN ('team_create','team_update')`,
 }
 
 // viewLastTurn selects the newest own-chat bound turn using the same priority
@@ -52,8 +65,8 @@ func viewLastTurn(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h app.Re
  LEFT JOIN project_assistant_bot_facts m ON m.machine=?1 AND m.bot=?2 AND m.collection='Messages'
  AND m.member=json_extract(CAST(t.data AS TEXT),'$.message_id')
  WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
- AND json_extract(CAST(t.data AS TEXT),'$.state') IN ` + openTurnStatesSQL + `
- AND json_extract(CAST(t.data AS TEXT),'$.state')='unknown'
+ AND ` + safeJSONExtract("t.data", "$.state") + ` IN ` + openTurnStatesSQL + `
+ AND ` + safeJSONExtract("t.data", "$.state") + `='unknown'
  AND json_extract(CAST(t.data AS TEXT),'$.failure.field') IN ('restart','restart_confirmed')
  AND ` + ownChatTurnSQL("t.member") + ` AND ` + viewBoundFenceSQL("CAST(t.data AS TEXT)") + `
  ORDER BY anchor DESC,id COLLATE BINARY DESC LIMIT 1
@@ -71,7 +84,7 @@ func viewLastTurn(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h app.Re
  AND EXISTS(
   SELECT 1 FROM project_assistant_bot_facts t
   WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
-  AND CAST(json_extract(CAST(t.data AS TEXT),'$.message_id') AS TEXT)=m.member
+  AND CAST(` + safeJSONExtract("t.data", "$.message_id") + ` AS TEXT)=m.member
   AND ` + ownChatTurnSQL("t.member") + ` AND ` + viewBoundFenceSQL("CAST(t.data AS TEXT)") + `
  )
  ORDER BY m.ord DESC LIMIT 1
@@ -79,7 +92,7 @@ func viewLastTurn(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h app.Re
  SELECT ` + viewTurnProjection("CAST(t.data AS TEXT)") + ` j,am.anchor,t.member id
  FROM a,anchor_msg am
  CROSS JOIN project_assistant_bot_facts t ON t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
- AND CAST(json_extract(CAST(t.data AS TEXT),'$.message_id') AS TEXT)=am.id
+ AND CAST(` + safeJSONExtract("t.data", "$.message_id") + ` AS TEXT)=am.id
  WHERE ` + ownChatTurnSQL("t.member") + ` AND ` + viewBoundFenceSQL("CAST(t.data AS TEXT)") + `
  ORDER BY t.member COLLATE BINARY DESC LIMIT 1
 )

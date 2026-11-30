@@ -237,8 +237,8 @@ func viewSnapshot(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h app.Re
  FROM a,project_assistant_bot_facts t
  WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
  AND ` + ownChatTurnSQL("t.member") + `
- AND json_extract(CAST(t.data AS TEXT),'$.state') IN ` + openTurnStatesSQL + `
- AND json_extract(CAST(t.data AS TEXT),'$.state') IN ('accepted','queued','running','waiting_permission')
+ AND ` + safeJSONExtract("t.data", "$.state") + ` IN ` + openTurnStatesSQL + `
+ AND ` + safeJSONExtract("t.data", "$.state") + ` IN ('accepted','queued','running','waiting_permission')
 ), matched AS MATERIALIZED (
  SELECT p.j,p.id,m.value m,m.ord anchor FROM pending p
  LEFT JOIN fact_messages m ON m.member=p.message_id
@@ -344,7 +344,7 @@ func viewSnapshotActiveWork(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery
   julianday(json_extract(CAST(w.data AS TEXT),'$.started_at')) started_jd
  FROM a,project_assistant_bot_facts w
  WHERE w.machine=?1 AND w.bot=?2 AND w.collection='WorkLinks'
-  AND json_extract(CAST(w.data AS TEXT),'$.state') IN ` + activeWorkLinkStatesSQL + `
+  AND ` + safeJSONExtract("w.data", "$.state") + ` IN ` + activeWorkLinkStatesSQL + `
   AND ` + ownChatMessageSQL("json_extract(CAST(w.data AS TEXT),'$.turn_id')") + `
  ORDER BY pri,undated,started_jd ASC,w.member COLLATE BINARY ASC
  LIMIT ?
@@ -628,16 +628,16 @@ func (s *ViewStore) permissions(ctx context.Context, tx *sql.Tx, q app.ReadViewQ
  CASE WHEN coalesce(json_extract(CAST(p.data AS TEXT),'$.decision.memory'),'')<>'' THEN 0 ELSE 1 END priority
  FROM a,project_assistant_bot_facts p
  WHERE p.machine=?1 AND p.bot=?2 AND p.collection='Permissions'
- AND json_extract(CAST(p.data AS TEXT),'$.state')='pending'
+ AND ` + safeJSONExtract("p.data", "$.state") + `='pending'
  AND (NOT (coalesce(json_extract(CAST(p.data AS TEXT),'$.decision.memory'),'')<>'') OR ` + rosterOpenDecisionSQL("CAST(p.data AS TEXT)") + `)
  AND ` + viewPermissionFenceSQL("CAST(p.data AS TEXT)") + `
  UNION ALL
  SELECT p.member id,CAST(p.data AS TEXT) value,2 priority
  FROM a,project_assistant_bot_facts p
  WHERE p.machine=?1 AND p.bot=?2 AND p.collection='Permissions'
- AND json_extract(CAST(p.data AS TEXT),'$.state')='answered'
- AND json_extract(CAST(p.data AS TEXT),'$.kind')='decision'
- AND coalesce(json_extract(CAST(p.data AS TEXT),'$.decision.memory'),'')<>''
+ AND ` + safeJSONExtract("p.data", "$.state") + `='answered'
+ AND ` + safeJSONExtract("p.data", "$.kind") + `='decision'
+ AND coalesce(` + safeJSONExtract("p.data", "$.decision.memory") + `,'')<>''
  AND ` + viewPermissionFenceSQL("CAST(p.data AS TEXT)") + `
 ), candidates AS MATERIALIZED (
  SELECT id,priority,json_object('id',id,'fence',json_extract(value,'$.fence'),

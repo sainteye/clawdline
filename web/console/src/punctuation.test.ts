@@ -90,7 +90,8 @@ test("no shown source puts a Chinese punctuation mark beside a catalog fragment"
       if (entry.isDirectory()) { if (name !== "legacy") walk(file); continue }
       if (!/\.tsx?$/u.test(name) || /\.(test|e2e)\.tsx?$/u.test(name)) continue
       // Per-language tables hold whole sentences in each language.
-      if (/(^|\/)(next-strings|([a-z0-9-]+-)?words|copy|punctuation)\.ts$/u.test(name)) continue
+      if (/(^|\/)(next-strings|words|copy|punctuation)\.ts$/u.test(name) ||
+        /^project-assistants\/(settings|requests|operations|tower|chat)-words\.ts$/u.test(name)) continue
       readFileSync(file, "utf8").split("\n").forEach((line, index) => {
         if (/^\s*(\*|\/\/|\/\*)/u.test(line)) return
         if (!/[　-〿＀-￯]/u.test(line)) return

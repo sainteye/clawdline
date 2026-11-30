@@ -38,8 +38,15 @@ func TestANewSessionTakesTheWarmShellOfItsDirectory(t *testing.T) {
 	if err != nil || strings.TrimSpace(managed) != "1" {
 		t.Fatalf("taken pane managed flag = %q, err = %v", strings.TrimSpace(managed), err)
 	}
-	got := strings.TrimSpace(readFile(t, out))
+	sessPath, err := runTmux(ctx, bin, "display-message", "-p", "-t", id, "#{session_path}")
+	if err != nil {
+		t.Fatalf("session_path: %v", err)
+	}
 	want, _ := filepath.EvalSymlinks(project)
+	if gotSess, _ := filepath.EvalSymlinks(strings.TrimSpace(sessPath)); gotSess != want {
+		t.Fatalf("session_path = %q, want %q", gotSess, want)
+	}
+	got := strings.TrimSpace(readFile(t, out))
 	if resolved, _ := filepath.EvalSymlinks(got); resolved != want {
 		t.Fatalf("the launch line ran in %q, not %q", got, want)
 	}
@@ -47,6 +54,45 @@ func TestANewSessionTakesTheWarmShellOfItsDirectory(t *testing.T) {
 		next := warmPanes(t, bin)
 		return len(next) == 1 && next[0] != id
 	})
+}
+
+func TestWarmPutBackClosesSupersededPaneAndPartialCleanupKillsMovedPane(t *testing.T) {
+	bin, _, dir := warmTmux(t)
+	ctx := context.Background()
+	project := filepath.Join(dir, "project")
+	if err := os.Mkdir(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	warm := NewWarmShells()
+	warm.Replenish(ctx, bin, project)
+	first := warmPanes(t, bin)
+	if len(first) != 1 {
+		t.Fatalf("initial warm panes: %v", first)
+	}
+	// Pop first, replenish a second warm shell into the same directory, then
+	// putBack the first — it must be closed rather than leaked outside MaxWarmShells.
+	shell, ok := warm.takeValidated(ctx, bin, project)
+	if !ok {
+		t.Fatal("takeValidated did not return initial warm shell")
+	}
+	warm.Replenish(ctx, bin, project)
+	warm.putBack(ctx, bin, project, shell)
+	after := warmPanes(t, bin)
+	if len(after) != 1 || after[0] == first[0] {
+		t.Fatalf("superseded warm pane leaked: first=%v after=%v", first, after)
+	}
+
+	// Simulate a partial takeForSession where the warm pane moved into a target
+	// session and lost @clawdline_warm before a subsequent command failed.
+	moved, err := runTmux(ctx, bin, "new-session", "-d", "-s", "partial-fail", "-c", project, "-P", "-F", "#{pane_id}", "/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	movedID := strings.TrimSpace(moved)
+	killMovedOrWarmPane(ctx, bin, movedID, "partial-fail")
+	if _, err := runTmux(ctx, bin, "has-session", "-t", "=partial-fail"); err == nil {
+		t.Fatal("partial-fail session still exists after killMovedOrWarmPane")
+	}
 }
 
 func TestNewSessionDuplicateNamePreservesWarmShell(t *testing.T) {

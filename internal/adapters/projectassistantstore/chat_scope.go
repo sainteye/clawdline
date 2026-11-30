@@ -35,10 +35,10 @@ func ownChatTurnSQL(id string) string {
 	return `NOT EXISTS(SELECT 1 FROM room_turns WHERE room_turns.id=` + id + `)`
 }
 
-const roomTurnsCTE = `, room_turns AS MATERIALIZED (
+var roomTurnsCTE = `, room_turns AS MATERIALIZED (
  SELECT t.member id FROM project_assistant_bot_facts t
  WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
- AND json_type(CAST(t.data AS TEXT),'$.room')='object'
+ AND ` + safeJSONType("t.data", "$.room") + `='object'
 ) `
 
 // Unqueue is the intentional cancellation of a turn that never started and
@@ -51,12 +51,12 @@ func ownChatMessageSQL(id string) string {
 	return ownChatTurnSQL(id) + ` AND NOT EXISTS(SELECT 1 FROM withdrawn_turns WHERE withdrawn_turns.id=` + id + `)`
 }
 
-const withdrawnTurnsCTE = `, withdrawn_turns AS MATERIALIZED (
+var withdrawnTurnsCTE = `, withdrawn_turns AS MATERIALIZED (
  SELECT t.member id FROM project_assistant_bot_facts t
  WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
- AND json_extract(CAST(t.data AS TEXT),'$.state')='cancelled'
- AND json_extract(CAST(t.data AS TEXT),'$.failure') IS NULL
- AND json_extract(CAST(t.data AS TEXT),'$.started_at') IS NULL
+ AND ` + safeJSONExtract("t.data", "$.state") + `='cancelled'
+ AND ` + safeJSONExtract("t.data", "$.failure") + ` IS NULL
+ AND ` + safeJSONExtract("t.data", "$.started_at") + ` IS NULL
 ) `
 
 func ownChatEventSQL(event string) string {

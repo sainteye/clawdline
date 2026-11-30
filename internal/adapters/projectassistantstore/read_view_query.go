@@ -194,7 +194,7 @@ SELECT version,valid AND json_type(j)='object'
 // below the cursor. Those messages are candidates themselves, so every row of
 // the page sits at or above it, and no older message needs to be read.
 // Parameters: ?4 a cursor is set, ?5 its anchor, ?8 the page size plus one.
-const viewTimelineCTE = `, page_floor AS MATERIALIZED (
+var viewTimelineCTE = `, page_floor AS MATERIALIZED (
  SELECT coalesce((SELECT m.ord FROM a,fact_messages m WHERE (?4=0 OR m.ord<?5)
  AND ` + "NOT EXISTS(SELECT 1 FROM room_turns WHERE room_turns.id=json_extract(m.value,'$.turn_id'))" + `
  AND NOT EXISTS(SELECT 1 FROM withdrawn_turns WHERE withdrawn_turns.id=json_extract(m.value,'$.turn_id'))
@@ -211,9 +211,9 @@ const viewTimelineCTE = `, page_floor AS MATERIALIZED (
  SELECT anchor,0 kind,id,j FROM messages UNION ALL
  SELECT m.anchor,1,w.member,CAST(w.data AS TEXT) FROM a,messages m
  CROSS JOIN project_assistant_bot_facts t ON t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
-  AND CAST(json_extract(CAST(t.data AS TEXT),'$.message_id') AS TEXT)=m.id
+  AND CAST(` + safeJSONExtract("t.data", "$.message_id") + ` AS TEXT)=m.id
  CROSS JOIN project_assistant_bot_facts w ON w.machine=?1 AND w.bot=?2 AND w.collection='WorkLinks'
-  AND CAST(json_extract(CAST(w.data AS TEXT),'$.turn_id') AS TEXT)=t.member
+  AND CAST(` + safeJSONExtract("w.data", "$.turn_id") + ` AS TEXT)=t.member
 ) `
 
 // Hydrate exchange notices from the matched durable record inside the timeline
@@ -225,8 +225,8 @@ func viewTimelineSQL() string {
  SELECT json_extract(CAST(p.data AS TEXT),'$.anchor_message_seq'),2,p.member,CAST(p.data AS TEXT)
  FROM a,project_assistant_bot_facts p
  WHERE ?3 AND p.machine=?1 AND p.bot=?2 AND p.collection='Permissions'
- AND json_extract(CAST(p.data AS TEXT),'$.anchor_message_seq')>0
- AND json_extract(CAST(p.data AS TEXT),'$.action.tool_kind') IN ('team_create','team_update')
+ AND ` + safeJSONExtract("p.data", "$.anchor_message_seq") + `>0
+ AND ` + safeJSONExtract("p.data", "$.action.tool_kind") + ` IN ('team_create','team_update')
 ), bounded AS MATERIALIZED (
  SELECT anchor,kind,id,candidates.j FROM a,candidates
  WHERE ` + ownChatMessageSQL("json_extract(candidates.j,'$.turn_id')") + ` AND (?4=0 OR (anchor,kind,id COLLATE BINARY)<(?5,?6,?7 COLLATE BINARY))
@@ -262,7 +262,7 @@ const viewTraceStepSQL = `coalesce(nullif(json_extract(CAST(e.data AS TEXT),'$.t
 
 func viewTraceSourceSQL() string {
 	return ` FROM a,project_assistant_events e
- WHERE e.machine=? AND e.bot=? AND json_extract(CAST(e.data AS TEXT),'$.kind')='trace_updated'
+ WHERE e.machine=? AND e.bot=? AND ` + safeJSONExtract("e.data", "$.kind") + `='trace_updated'
  AND ` + ownChatEventSQL("CAST(e.data AS TEXT)") + `
  AND ` + viewFenceSQL("CAST(e.data AS TEXT)", false)
 }
@@ -310,15 +310,15 @@ func viewCounts(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h *app.Rea
 	statement := viewAggregateSQL + `SELECT
  (SELECT count(*) FROM project_assistant_bot_facts t
   WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
-  AND json_extract(CAST(t.data AS TEXT),'$.state') IN ` + openTurnStatesSQL + `
-  AND json_extract(CAST(t.data AS TEXT),'$.state')='unknown'),
+  AND ` + safeJSONExtract("t.data", "$.state") + ` IN ` + openTurnStatesSQL + `
+  AND ` + safeJSONExtract("t.data", "$.state") + `='unknown'),
  (SELECT count(*) FROM project_assistant_bot_facts t
   WHERE t.machine=?1 AND t.bot=?2 AND t.collection='Turns'
-  AND json_extract(CAST(t.data AS TEXT),'$.state') IN ` + openTurnStatesSQL + `
-  AND json_extract(CAST(t.data AS TEXT),'$.state') IN ('accepted','queued') AND ` + ownChatTurnSQL("t.member") + `),
+  AND ` + safeJSONExtract("t.data", "$.state") + ` IN ` + openTurnStatesSQL + `
+  AND ` + safeJSONExtract("t.data", "$.state") + ` IN ('accepted','queued') AND ` + ownChatTurnSQL("t.member") + `),
  (SELECT count(*) FROM a,project_assistant_bot_facts p
   WHERE p.machine=?1 AND p.bot=?2 AND p.collection='Permissions'
-  AND json_extract(CAST(p.data AS TEXT),'$.state')='pending'
+  AND ` + safeJSONExtract("p.data", "$.state") + `='pending'
   AND ` + viewPermissionFenceSQL("CAST(p.data AS TEXT)") + `
   AND (NOT (coalesce(json_extract(CAST(p.data AS TEXT),'$.decision.memory'),'')<>'') OR ` + rosterOpenDecisionSQL("CAST(p.data AS TEXT)") + `))`
 	counts := botreadtrace.Measure(ctx, "sqlite_turn_counts")

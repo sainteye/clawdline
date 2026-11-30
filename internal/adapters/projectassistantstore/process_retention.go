@@ -24,7 +24,7 @@ func dropTurnProcess(ctx context.Context, tx *sql.Tx, key pa.BotKey, turn string
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM project_assistant_events WHERE machine=? AND bot=?
- AND json_extract(CAST(data AS TEXT),'$.kind')='trace_updated'
+ AND `+safeJSONExtract("data", "$.kind")+`='trace_updated'
  AND json_extract(CAST(data AS TEXT),'$.trace.turn_id')=?
  AND coalesce(json_extract(CAST(data AS TEXT),'$.trace.category'),'') NOT IN (`+retainedTraceSQL+`)
  AND seq<(SELECT max(seq) FROM project_assistant_events WHERE machine=?)`,
