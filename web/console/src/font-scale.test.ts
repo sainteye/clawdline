@@ -5,14 +5,17 @@ import { DEFAULT_FONT_SCALE, FONT_SCALE_KEY, applyFontScale, parseFontScale, rea
 test("the saved text size accepts only values the controls can reach", () => {
   assert.equal(parseFontScale("80"), 80)
   assert.equal(parseFontScale("130"), 130)
-  assert.equal(parseFontScale("125"), DEFAULT_FONT_SCALE)
+  assert.equal(parseFontScale("100"), 100)
+  assert.equal(parseFontScale("125"), 125)
   assert.equal(parseFontScale("large"), DEFAULT_FONT_SCALE)
-  assert.equal(parseFontScale(null), DEFAULT_FONT_SCALE)
+  assert.equal(parseFontScale(null), 125)
 })
 
 test("minus and plus stop at the advertised limits", () => {
   assert.equal(stepFontScale(100, -1), 90)
   assert.equal(stepFontScale(100, 1), 110)
+  assert.equal(stepFontScale(DEFAULT_FONT_SCALE, -1), 120)
+  assert.equal(stepFontScale(DEFAULT_FONT_SCALE, 1), 130)
   assert.equal(stepFontScale(80, -1), 80)
   assert.equal(stepFontScale(150, 1), 150)
 })

@@ -359,7 +359,7 @@ function SettingsPage({ shown }: { shown: boolean }) {
                 −
               </button>
               <output className="font-scale-value" aria-live="polite" aria-atomic="true">
-                {fontScale.percent}%
+                {Math.round(fontScale.percent * 100 / DEFAULT_FONT_SCALE)}%
               </output>
               <button
                 className="chip font-scale-button"

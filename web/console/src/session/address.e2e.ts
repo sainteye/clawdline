@@ -1397,19 +1397,21 @@ test("phone: Settings changes, remembers and restores the browser's text size", 
   const evidence = process.env.CLAWDLINE_FONT_SCREENSHOT_DIR || ""
   if (evidence) mkdirSync(evidence, { recursive: true })
 
+  const waitForSize = (tab: Tab, expected: string) => tab.run(`new Promise((resolve, reject) => {
+    const deadline = Date.now() + 5000
+    const read = () => {
+      const page = document.getElementById("settings")
+      const value = document.querySelector(".font-scale-value")?.textContent
+      if (page && !page.hidden && !document.documentElement.classList.contains("booting") && value === ${JSON.stringify(expected)}) return resolve(true)
+      if (Date.now() > deadline) return reject(new Error("expected text size " + ${JSON.stringify(expected)} + ", saw " + value))
+      setTimeout(read, 25)
+    }
+    read()
+  })`)
+
   await inTab(PHONE, async (tab) => {
     await tab.go("/#page=settings")
-    await tab.run(`new Promise((resolve, reject) => {
-      const deadline = Date.now() + 5000
-      const read = () => {
-        const page = document.getElementById("settings")
-        const value = document.querySelector(".font-scale-value")
-        if (page && !page.hidden && value?.textContent === "100%") return resolve(true)
-        if (Date.now() > deadline) return reject(new Error("the text-size setting did not appear"))
-        setTimeout(read, 25)
-      }
-      read()
-    })`)
+    await waitForSize(tab, "100%")
     const initial = await tab.run(`(() => {
       const title = document.getElementById("settings-font-scale-title")
       const smaller = document.getElementById("settings-font-scale-smaller")
@@ -1423,7 +1425,7 @@ test("phone: Settings changes, remembers and restores the browser's text size", 
         scrollsSideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       }
     })()`)
-    assert.equal(initial.adjust, "100%")
+    assert.equal(initial.adjust, "125%")
     assert.equal(initial.scrollsSideways, false)
     for (const control of initial.controls) {
       assert.ok(control.width >= 44, `a text-size control is only ${control.width}px wide`)
@@ -1434,13 +1436,14 @@ test("phone: Settings changes, remembers and restores the browser's text size", 
     await tab.press("Tab")
     assert.equal(await tab.run(`document.activeElement?.id`), "settings-font-scale-larger")
     await tab.run(`document.activeElement?.click()`)
-    assert.equal(await tab.run(`document.querySelector(".font-scale-value")?.textContent`), "110%")
+    assert.equal(await tab.run(`document.querySelector(".font-scale-value")?.textContent`), "104%")
     await tab.press("Tab")
     assert.equal(await tab.run(`document.activeElement?.id`), "settings-font-scale-reset")
 
     await tab.run(`(() => {
       const plus = document.getElementById("settings-font-scale-larger")
-      for (let percent = 120; percent <= 150; percent += 10) plus.click()
+      plus.click()
+      plus.click()
     })()`)
     const largest = await tab.run(`(() => {
       const page = document.getElementById("settings")
@@ -1460,7 +1463,7 @@ test("phone: Settings changes, remembers and restores the browser's text size", 
       }
     })()`)
     assert.deepEqual(largest, {
-      value: "150%",
+      value: "120%",
       stored: "150",
       adjust: "150%",
       titleHeight: largest.titleHeight,
@@ -1469,36 +1472,28 @@ test("phone: Settings changes, remembers and restores the browser's text size", 
       documentScrollsSideways: false,
       rowInsideViewport: true,
     })
-    assert.ok(largest.titleHeight > initial.titleHeight, "150% makes the setting's words visibly taller")
-    if (evidence) await tab.screenshot(join(evidence, "phone-390-text-150.png"))
+    assert.ok(largest.titleHeight > initial.titleHeight, "enlarging makes the setting's words visibly taller")
+    if (evidence) await tab.screenshot(join(evidence, "phone-390-text-120.png"))
 
     await tab.reload()
-    await tab.run(`new Promise((resolve, reject) => {
-      const deadline = Date.now() + 5000
-      const read = () => {
-        const value = document.querySelector(".font-scale-value")?.textContent
-        if (value === "150%") return resolve(true)
-        if (Date.now() > deadline) return reject(new Error("the remembered text size did not return: " + value))
-        setTimeout(read, 25)
-      }
-      read()
-    })`)
+    await waitForSize(tab, "120%")
     assert.equal(await tab.run(`getComputedStyle(document.body).webkitTextSizeAdjust`), "150%")
+    await tab.run(`document.getElementById("settings-font-scale-reset").click()`)
+    assert.equal(await tab.run(`document.querySelector(".font-scale-value")?.textContent`), "100%")
+    assert.equal(await tab.run(`getComputedStyle(document.body).webkitTextSizeAdjust`), "125%")
+
+    await tab.run(`localStorage.setItem("clawdline.font-scale", "100")`)
+    await tab.reload()
+    await waitForSize(tab, "80%")
+    assert.equal(await tab.run(`getComputedStyle(document.body).webkitTextSizeAdjust`), "100%")
+    assert.ok(await tab.run(`document.getElementById("settings-font-scale-title").getBoundingClientRect().height`) < initial.titleHeight,
+      "the new default makes the setting's words visibly taller than the old default")
     await tab.run(`document.getElementById("settings-font-scale-reset").click()`)
   })
 
   await inTab(DESK, async (tab) => {
     await tab.go("/#page=settings")
-    await tab.run(`new Promise((resolve, reject) => {
-      const deadline = Date.now() + 5000
-      const read = () => {
-        const value = document.querySelector(".font-scale-value")?.textContent
-        if (value === "100%") return resolve(true)
-        if (Date.now() > deadline) return reject(new Error("the desktop setting did not appear: " + value))
-        setTimeout(read, 25)
-      }
-      read()
-    })`)
+    await waitForSize(tab, "100%")
     const layout = await tab.run(`(() => ({
       scrollsSideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       background: getComputedStyle(document.body).backgroundColor,

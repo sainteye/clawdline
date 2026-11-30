@@ -5,8 +5,8 @@
  * header, composer and home-indicator clearance while larger text reflows.
  */
 body {
-  -webkit-text-size-adjust: var(--clawdline-font-scale, 100%);
-  text-size-adjust: var(--clawdline-font-scale, 100%);
+  -webkit-text-size-adjust: var(--clawdline-font-scale, 125%);
+  text-size-adjust: var(--clawdline-font-scale, 125%);
 }
 
 .font-scale-row {
