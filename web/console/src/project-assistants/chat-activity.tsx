@@ -91,15 +91,18 @@ export function useChatActivity(c:ChatActivityInputs) {
     const rows=traceGroups.get(row.turn_id)??[]
     rows.push(row);traceGroups.set(row.turn_id,rows)
   }
+  // A thread's brief is drawn as its own card, not as a message, so a trace anchored there would vanish.
+  const briefID=thread?messages.find(message=>message.seq===1)?.id:undefined
   const turnAnchors=new Map<string,string>()
   for(const message of messages){
-    if(!queuedIDs.has(message.id)&&(message.kind==="user"||message.kind==="assistant"&&!turnAnchors.has(message.turn_id)))turnAnchors.set(message.turn_id,message.id)
+    if(!queuedIDs.has(message.id)&&message.id!==briefID&&(message.kind==="user"||message.kind==="assistant"&&!turnAnchors.has(message.turn_id)))turnAnchors.set(message.turn_id,message.id)
   }
   const liveSteps=liveTraceTurn?traceGroups.get(liveTraceTurn)??[]:[]
   // A thread page shows its live steps in the progress card instead of under the working line.
   const workingSteps=thread?[]:liveSteps
   const latestStep=liveSteps.find(row=>workingCategory(row.category))
-  const currentActivity=liveTraceTurn?activity[liveTraceTurn]||(latestStep?traceLabel(latestStep.category,w):""):""
+  // On a thread page the progress card already names the current step.
+  const currentActivity=liveTraceTurn&&!thread?activity[liveTraceTurn]||(latestStep?traceLabel(latestStep.category,w):""):""
   const currentStop=stopStatus&&stopStatus.turn===data?.conversation.active_turn_id?stopStatus.state:undefined
   const stopText=currentStop==="sending"?w.stopSending:currentStop==="acknowledged"?w.stopAcknowledged:currentStop==="unknown"?w.stopUnconfirmed:undefined
   const moreTraceTurn=traceMore?traceSummaries.at(-1)?.turn_id:undefined

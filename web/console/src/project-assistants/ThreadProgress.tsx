@@ -63,7 +63,7 @@ export function ThreadProgress({ steps, details, onDetail, stop, onAddMessage, n
       <span className="pa-thread-progress-label">
         {facts.stuck
           ? <span className="pa-thread-progress-badge" role="status">{w.threadStuck}</span>
-          : <ThinkingOrb size={14} state="working" color="var(--pa-accent, currentColor)"/>}
+          : <ThinkingOrb size={14} state="working" color="var(--pa-dim)"/>}
         <small>{w.threadNow}</small>
       </span>
       <strong>{current?.text ?? (facts.current ? w.threadStepLoading : w.threadStarting)}</strong>
