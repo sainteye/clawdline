@@ -13,3 +13,9 @@ const paths = {
 export function rosterIcon(name:keyof typeof paths) {
   return <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>
 }
+
+/** The back arrow drawn inside a round header button, centred by its own box
+ *  rather than by where a text glyph happens to sit on its baseline. */
+export function BackChevron() {
+  return <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg>
+}

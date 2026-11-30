@@ -21,6 +21,10 @@ export interface BackgroundTasksInput {
   /** The background task rows of the latest head, when the head has them. */
   taskRows: readonly BackgroundTask[] | undefined
   openDetails: () => void
+  /** Whether the Bot's details panel is showing when a thread is opened. */
+  detailsOpen: boolean
+  /** Closes the details panel when a thread opened from the chat goes back. */
+  closeDetails: () => void
   identityButton: RefObject<HTMLButtonElement | null>
   w: Words
 }
@@ -30,9 +34,12 @@ export interface BackgroundTasksInput {
  * stopping one. A stop reads the worker's own snapshot first so it names the
  * turn that is running there, and its outcome stays shown until the task ends.
  */
-export function useBackgroundTasks({source,current,bot,identity,enabled,valid,recovering,refresh,taskRows,openDetails,identityButton,w}:BackgroundTasksInput) {
+export function useBackgroundTasks({source,current,bot,identity,enabled,valid,recovering,refresh,taskRows,openDetails,detailsOpen,closeDetails,identityButton,w}:BackgroundTasksInput) {
   const [selectedTask,setSelectedTask]=useState("")
   const taskOpener=useRef<HTMLButtonElement|null>(null)
+  // A thread opened from the chat itself goes back to the chat, not to the
+  // details panel that only opened to hold it.
+  const openedFromChat=useRef(false)
   const [stopping,setStopping]=useState("")
   const [outcomes,setOutcomes]=useState<Record<string,BackgroundStopOutcome>>({})
   const stopControl=useRef<AbortController|null>(null)
@@ -48,11 +55,13 @@ export function useBackgroundTasks({source,current,bot,identity,enabled,valid,re
   },[taskRows])
   const openTask=(task:BackgroundTask,button:HTMLButtonElement)=>{
     taskOpener.current=button
+    openedFromChat.current=!detailsOpen
     if(task.worker)setSelectedTask(task.id)
     openDetails()
   }
   const closeTask=()=>{
     setSelectedTask("")
+    if(openedFromChat.current){openedFromChat.current=false;closeDetails()}
     requestAnimationFrame(()=>{const opener=taskOpener.current;if(opener?.getClientRects().length)opener.focus({preventScroll:true});else identityButton.current?.focus({preventScroll:true})})
   }
   const stopTask=async(task:BackgroundTask)=>{

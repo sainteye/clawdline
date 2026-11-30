@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { BackChevron } from "./roster-icons"
 import { BotMessageMarkdown } from "./BotMessageMarkdown"
 import type * as W from "@clawdline/contract"
 import { charterPlaybooks, charterRefusal, charterRefusalCode, proposalKind, readsCurrentAt, shownReaders, type CharterApi, type CharterProject } from "./charter-api"
@@ -220,7 +221,7 @@ export function CharterPage({ api, project, projectName, opened = 0, narrow, sho
   return <section className={`pa-chat-layout pa-chat-surface pa-charter${panel ? " pa-info-open" : ""}`} aria-label={charterWord("title")}>
     <div className="pa-charter-main" inert={narrow && panel ? true : undefined}>
       <header className="pa-chat-header pa-charter-header">
-        <button type="button" className="pa-circle pa-chat-back" data-show-back={showBack || undefined} onClick={onBack} aria-label={w.back} title={w.back}>‹</button>
+        <button type="button" className="pa-circle pa-chat-back" data-show-back={showBack || undefined} onClick={onBack} aria-label={w.back} title={w.back}><BackChevron/></button>
         <h2 className="pa-chat-heading"><span className="pa-charter-pill"><CharterIcon size={14}/><span>{[charterWord("title"), projectName, doc ? charterFormat("version", doc.version) : ""].filter(Boolean).join(" · ")}</span></span></h2>
       </header>
       <div className="pa-charter-scroll">
