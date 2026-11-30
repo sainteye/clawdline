@@ -28,3 +28,6 @@ export interface ChatReader {
 
 /** Rows in the chat's first snapshot, and in each history page a remote browser reads. */
 export const chatInitialPageRows = 20
+
+/** A preflight before a write reads only the head and fence; its rows are discarded. */
+export const chatPreflightPageRows = 1

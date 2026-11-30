@@ -11,7 +11,7 @@ import type { BotReadObservation } from "./read-observation"
 import { useCommittedReadPaint } from "./chat-read-paint"
 import { ChatDropTarget, useChatFileDrop } from "./chat-file-drop"
 import { useBackgroundTasks } from "./chat-background-tasks"
-import { memoryOutcomeUnknown } from "./chat-outcome"
+import { memoryOutcomeUnknown, type ChatMutate } from "./chat-outcome"
 import { ChatQueue, useQueueActions, useQueueState } from "./chat-queue"
 import { useBotEdits, useBotExport } from "./chat-bot-edits"
 import { useChatMemory, type ChatLineFailure } from "./chat-memory"
@@ -21,7 +21,9 @@ import { answerPermission } from "./chat-permission-answer"
 import { compactConversation, useTurnStop } from "./chat-turn-controls"
 import { useReadCursor } from "./chat-read-cursor"
 import { readEarlier } from "./chat-history"
-import { chatInitialPageRows } from "./chat-reader"
+import { chatInitialPageRows, chatPreflightPageRows } from "./chat-reader"
+import { preflightWrite } from "./chat-preflight"
+import { applyActivity, eventPageEffects } from "./chat-events"
 export { withPermissionRecovery } from "./chat-permission-answer"
 import { authorized, command, errorCode, errorField as refusalField, failure, pictureDataURL, provablyNotSent, sendBlockedByInterruptedTurn, steeringRefused, uncertainAfterSend } from "./client"
 import { botIdentity, canRead, canWrite, currentPermission, draftIdentity, permissionDeadline, sameBot, sameConversation, sameFence, type HeldOutcome, type ViewState } from "./view-state"
@@ -197,8 +199,6 @@ export interface ChatProps {
   /** The message a push about it opened this chat at, and the call that consumes it. */
   focusMessage?:string;onMessageFocused?:()=>void
 }
-// A preflight before a write reads only the head and fence; its rows are discarded.
-const chatPreflightPageRows = 1
 
 // Chat rows show a short summary of each exchange; the panel reads its full text.
 function chatReadFlags(source:SourceClient,mode:W.ProjectAssistantReadViewMode,deferTraceCount:boolean):Partial<W.ProjectAssistantReadViewRequest> {
@@ -523,24 +523,17 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
         }else{
           adoptHead(page);observation.apply(page)
           const rows=eventTimeline(timelineRef.current,page.items);timelineRef.current=rows;setTimeline(rows)
-          for(const row of page.items){const event=row.event!
-            if(event.turn&&(event.turn.state==="queued"||sameFence(event.turn.fence,page.head.current_fence)))
-              setTurns(old=>placeTurn(old,turnSummary(event.turn!)))
-            if(!sameFence(event.fence,page.head.current_fence))continue
-            if(event.message?.kind==="assistant"&&event.message.turn_id){const id=event.message.turn_id;setActivity(old=>old[id]?{...old,[id]:""}:old)}
-            if(event.trace){if(browserToolTrace(event.trace))collections.observeBrowserTrace(event.trace);const now=visibleTrace(event.trace)?activityOf(event.trace):"",id=event.trace.turn_id;if(now)setActivity(old=>({...old,[id]:now}))}
-            if(event.permission)collections.settlePermission(event.permission)
-            if(event.kind==="feature_disabled"||event.source&&!canWrite(event.source))activeMutations.current.forEach(control=>control.abort())
-          }
+          const effects=eventPageEffects(page,before,deferTraceCount)
+          if(effects.turns.length)setTurns(old=>effects.turns.reduce((turns,next)=>placeTurn(turns,next),old))
+          if(effects.activity.length)setActivity(old=>applyActivity(old,effects.activity))
+          effects.browserTraces.forEach(collections.observeBrowserTrace)
+          effects.permissions.forEach(collections.settlePermission)
+          if(effects.abortWrites)activeMutations.current.forEach(control=>control.abort())
           // Another bounded page is already available. The idle cadence
           // resumes once observation reaches the end of the backlog.
           if(page.has_more)nextReadDelay=0
           lastSeq.current=page.next_seq;callViewFrontier.current=page.has_more?page.next_seq:page.head.event_frontier;setError("")
-          const modes:("permissions"|"traces")[]=[]
-          if(before.pending_permission_count!==page.head.pending_permission_count||page.items.some(row=>row.event?.permission))modes.push("permissions")
-          const traceChanged=page.items.some(row=>row.event?.trace)
-          if(traceChanged||!deferTraceCount&&before.trace_category_count!==page.head.trace_category_count)modes.push("traces")
-          refreshCollections(modes)
+          refreshCollections(effects.collections)
         }
       }
       readRecovered()
@@ -636,26 +629,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     changed:[messages,data]})
   useEffect(()=>{identityButton.current?.focus({preventScroll:true})},[identity])
   const onScroll=()=>{const el=scroll.current;if(!el)return;const end=el.scrollHeight-el.scrollTop-el.clientHeight<=1;followingRef.current=end;setFollowing(end);view.position.set(draftKey,{top:el.scrollTop,following:end});markVisible()}
-  const mutate=async<T,>(operation:(d:W.ProjectAssistantGetResponse,s:AbortSignal,head:W.ProjectAssistantReadViewResponse)=>Promise<T>,{reportReadFailure=true,lifetime}:{reportReadFailure?:boolean;lifetime?:AbortSignal}={}):Promise<T>=>{
-    const captured=currentData.current,capturedEpoch=epoch.current
-    if(recovery.current||!captured||!canWrite(captured.source)||!valid())throw failure("pa_read_only")
-    const control=lifetime?null:new AbortController()
-    if(control)activeMutations.current.add(control)
-    const currentView=()=>!recovery.current&&epoch.current===capturedEpoch&&(!!lifetime||valid())
-    try{return await authorized(source,current,async s=>{
-      let page:W.ProjectAssistantReadViewResponse
-      try{page=await read(request("snapshot","",chatPreflightPageRows),s)}catch(e){if(reportReadFailure&&!s.aborted)readFailed(e);throw e}
-      if(s.aborted||!currentView())throw failure("pa_read_only")
-      if(!canWrite(page.source))throw failure("pa_read_only")
-      const stale=page.source_epoch!==capturedEpoch?"pa_cursor_expired":!sameFence(fence(captured),page.head.current_fence)?"pa_stale_generation":null
-      if(stale){const error=failure(stale);if(reportReadFailure)readFailed(error);throw error}
-      if(valid())adoptHead(page)
-      const fresh:W.ProjectAssistantGetResponse={contract_version:page.contract_version,bot:page.snapshot!.bot,conversation:page.head.conversation,source:page.source}
-      // Preflight cannot replace the visible window or advance replay past unseen facts.
-      if(s.aborted||!currentView()||!headRef.current||!sameFence(page.head.current_fence,headRef.current.current_fence))throw failure("pa_read_only")
-      return operation(fresh,s,page)
-    },lifetime??control!.signal)}finally{if(control)activeMutations.current.delete(control)}
-  }
+  const mutate:ChatMutate=(operation,options)=>preflightWrite({reader:lent.current!,currentData,activeMutations,source,current,fence},operation,options)
   const [images,setImages]=useState<MarkupPicture[]>([])
   const {editBot,saveSettings,checkSettings,saveModel}=useBotEdits({source,botKey:key,mutate,valid,headRef,
     adoptBot:bot=>setData(old=>old?{...old,bot}:old),onBotChanged,onSaved:()=>{setSettingsRevision(n=>n+1);setSettings(false)},w})
