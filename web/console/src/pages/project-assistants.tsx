@@ -9,6 +9,7 @@ import { Bots } from "../project-assistants/Bots.js"
 import { browserBotVoiceAvailable } from "../project-assistants/BotVoicePanel"
 import { botCallAudioAvailable } from "../project-assistants/bot-call-audio.js"
 import { BotOrb } from "../project-assistants/BotOrb.js"
+import { useBotsWindowViewport } from "../project-assistants/window-viewport.js"
 import { canRead } from "../project-assistants/view-state.js"
 import { useDispatchedWorkShown } from "../project-assistants/dispatched-work-preference.js"
 import { ProjectAssistantRegistry, assistantBadge, PROJECT_ASSISTANTS_API_LEVEL } from "../cloud/project-assistants.js"
@@ -293,8 +294,8 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
     window.addEventListener("keydown",call)
     return()=>window.removeEventListener("keydown",call)
   },[hasReadableSource])
-  const [ox,oy] = windowOrigin.current.split(" ")
-  const content = opened ? <section data-page-view="project-assistants" aria-label="Bots" className="pa-window" data-closing={closing || undefined}
+  const [ox,oy] = windowOrigin.current.split(" "), panel = useBotsWindowViewport(opened)
+  const content = opened ? <section data-page-view="project-assistants" aria-label="Bots" className="pa-window" ref={panel} data-closing={closing || undefined}
     style={{position:"fixed",inset:0,zIndex:1000,height:"100dvh",["--pa-ox" as string]:ox,["--pa-oy" as string]:oy}}>
     <Bots key={entry} onRosterObserved={observeCompletions} onRosterUnavailable={registry.reportRosterScreen} sources={sources} connection={connection} language={language} accountKey={registry.accountKey} readerID={registry.readerID}
       viewState={registry.viewState} openBot={target ?? undefined} voiceShortcut={voiceShortcut} returnFocus={opener.current} manageHistory onClose={close}

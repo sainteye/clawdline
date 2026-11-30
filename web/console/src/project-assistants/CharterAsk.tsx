@@ -65,7 +65,7 @@ function AskRows({ tone, heading, items, onChange, first }: { tone: Tone; headin
         <textarea ref={node => { inputs.current[i] = node; fitRow(node) }} rows={1} value={item} aria-label={charterFormat("askRow", heading, i + 1)}
           onChange={event => { fitRow(event.target); onChange(rows.map((row, j) => j === i ? event.target.value.replace(/\s*\n+\s*/g, " ") : row)) }}
           onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
             if (event.key === "Enter") { event.preventDefault(); apply(insertAskRow(rows, i)) }
             else if (event.key === "Backspace" && item === "" && rows.length > 1) { event.preventDefault(); apply(removeAskRow(rows, i)) }
           }}/>

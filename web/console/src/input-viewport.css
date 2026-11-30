@@ -1,0 +1,10 @@
+:root {
+  --viewport-bottom: max(0px, calc(100dvh - var(--vvh, 100dvh) - var(--vvt, 0px)));
+}
+
+/* iOS zooms into small text fields on focus. Keep code-entry fields' own metrics. */
+@media (pointer: coarse) {
+  :root :is(textarea, input:is(:not([type]), [type="text"], [type="search"], [type="email"], [type="tel"], [type="url"], [type="password"])):read-write:not([autocomplete="one-time-code"]) {
+    font-size: max(16px, 1em);
+  }
+}

@@ -86,8 +86,11 @@ export function useQueueActions({queue,source,botKey,view,steeringScope,turns,bu
     const reveal=()=>input?.closest(".pa-queued")?.scrollIntoView({block:"nearest"})
     let frame=0
     const later=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(reveal)}
+    const scroller=input?.closest(".pa-chat-scroll")
+    const sizes=new ResizeObserver(later)
+    if(scroller)sizes.observe(scroller)
     reveal();viewport?.addEventListener("resize",later)
-    return()=>{cancelAnimationFrame(frame);viewport?.removeEventListener("resize",later)}
+    return()=>{sizes.disconnect();cancelAnimationFrame(frame);viewport?.removeEventListener("resize",later)}
   },[editorOpen])
   const editQueued=async(action:"begin"|"save"|"cancel",turnID:string,editID:string,text:string)=>{
     if(!source.editQueue||inFlight.current||busy||!valid()||recovering())return

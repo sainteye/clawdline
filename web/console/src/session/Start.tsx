@@ -1478,8 +1478,6 @@ export function StartSheet() {
               hidden
               autoComplete="off"
               autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
               data-1p-ignore=""
               data-lpignore="true"
               data-bwignore=""

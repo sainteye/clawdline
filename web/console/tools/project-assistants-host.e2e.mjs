@@ -44,7 +44,7 @@ export async function runHostAcceptance({artifacts,playwrightModule,engines=["ch
   try {
     for (const engine of engines) for (const width of widths) for (const lang of languages) {
       const browser = await playwright[engine].launch({headless:true})
-      const name = `${engine}-${width}-${lang}`, errors = [], page = await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"})
+      const name = `${engine}-${width}-${lang}`, errors = [], page = await browser.newPage({viewport:{width,height:900},hasTouch:width<700,reducedMotion:"reduce"})
       page.on("pageerror",error => errors.push(error.message))
       const w = lang === "en" ? {all:"All Bots",message:"Message",back:"Back to Bots",collapse:"Collapse Bots",select:"Select a Bot to start reading",openWork:"Open work",refresh:"Check for updates",more:"More actions"} : {all:"所有 Bots",message:"訊息",back:"返回 Bots",collapse:"收起 Bots",select:"選擇一位 Bot 開始閱讀",openWork:"查看任務",refresh:"檢查新訊息",more:"更多動作"}
       const row = (machine="studio") => page.locator(`button[data-bot-key='${JSON.stringify([machine,"bot-0"])}']`)
@@ -72,6 +72,35 @@ export async function runHostAcceptance({artifacts,playwrightModule,engines=["ch
         await shot("all-sources")
         await row().click()
         const editor = page.getByRole("textbox",{name:w.message,exact:true});await editor.waitFor()
+        if (width < 700) {
+          await editor.evaluate(node => {
+            node.blur()
+            node.focus({preventScroll:true})
+            Object.defineProperty(visualViewport,"height",{configurable:true,value:510})
+          })
+          await page.waitForFunction(() => document.querySelector(".pa-chat-footer").getBoundingClientRect().bottom <= visualViewport.offsetTop + visualViewport.height + 1)
+          assert.equal(await editor.evaluate(node => node === document.activeElement), true)
+          await page.evaluate(() => {document.activeElement.blur();delete visualViewport.height})
+          await page.waitForFunction(() => !document.documentElement.style.getPropertyValue("--vvh"))
+          const modal = await page.evaluateHandle(() => {
+            const dialog=document.createElement("dialog"),field=document.createElement("input")
+            dialog.style.cssText="width:280px;height:650px;overflow:auto;font-size:12px"
+            dialog.append(field)
+            document.body.append(dialog)
+            dialog.showModal()
+            field.blur()
+            field.focus({preventScroll:true})
+            Object.defineProperty(visualViewport,"height",{configurable:true,value:510})
+            return dialog
+          })
+          try {
+            assert.ok(await modal.evaluate(dialog=>parseFloat(getComputedStyle(dialog.querySelector("input")).fontSize)>=16))
+            await page.waitForFunction(dialog=>dialog.style.maxHeight==="510px"&&dialog.style.boxSizing==="border-box",modal)
+          } finally {
+            await modal.evaluate(dialog=>{dialog.close();dialog.remove();delete visualViewport.height})
+            await modal.dispose()
+          }
+        }
         await editor.fill("source-one draft")
         await page.locator(".pa-chat-scroll").focus()
         if (width > 700) {

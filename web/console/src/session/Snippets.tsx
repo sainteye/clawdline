@@ -956,7 +956,6 @@ function Sheet({ row, steward, machine: machineProp, request = null, onClose }: 
                 maxLength={200}
                 autoComplete="off"
                 autoCapitalize="sentences"
-                spellCheck={false}
                 ref={titleField}
                 value={draft.title}
                 data-1p-ignore=""
@@ -977,7 +976,6 @@ function Sheet({ row, steward, machine: machineProp, request = null, onClose }: 
                 id="snippet-body"
                 rows={6}
                 maxLength={4000}
-                spellCheck={false}
                 value={draft.body}
                 data-1p-ignore=""
                 data-lpignore="true"
@@ -1074,7 +1072,7 @@ function Sheet({ row, steward, machine: machineProp, request = null, onClose }: 
               data-1p-ignore="" data-lpignore="true" data-bwignore=""
               onChange={(event) => { setClawdfatherArmed(false); setClawdfatherDraft({ ...clawdfatherDraft, title: event.target.value }) }} /></div>
           <div className="block"><label className="field-label" htmlFor="clawdfather-editor-body">{clawdfatherWord("message")}</label>
-            <textarea className="find" id="clawdfather-editor-body" rows={6} maxLength={4000} spellCheck={false} value={clawdfatherDraft.body}
+            <textarea className="find" id="clawdfather-editor-body" rows={6} maxLength={4000} value={clawdfatherDraft.body}
               data-1p-ignore="" data-lpignore="true" data-bwignore=""
               onChange={(event) => { setClawdfatherArmed(false); setClawdfatherDraft({ ...clawdfatherDraft, body: event.target.value }) }} /></div>
           <p className="said" id="clawdfather-editor-said" role="status" aria-live="polite">{clawdfatherSaid}</p>

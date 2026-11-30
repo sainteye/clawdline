@@ -59,6 +59,25 @@ try{
      const prevented=await desk.editor.evaluate(el=>!el.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true,isComposing:true})))
      assert.equal(prevented,false);assert.deepEqual(await desk.sends(),["hello"])
     })
+    await check(`${engine} desktop: marked text stays in the editor until the candidate commits`,async()=>{
+     await desk.editor.fill("")
+     const drafts=()=>desk.page.evaluate(()=>window.composer.drafts)
+     const before=(await drafts()).length
+     const input=(value,isComposing)=>desk.editor.evaluate((el,[value,isComposing])=>{
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,value)
+      el.dispatchEvent(new InputEvent("input",{bubbles:true,data:value,inputType:"insertCompositionText",isComposing}))
+     },[value,isComposing])
+     await desk.editor.evaluate(el=>el.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true})))
+     await input("ㄓㄨˋ",true)
+     assert.equal(await desk.editor.inputValue(),"ㄓㄨˋ")
+     assert.equal((await drafts()).length,before)
+     await desk.editor.evaluate(el=>{
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,"注")
+      el.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true,data:"注"}))
+     })
+     assert.equal(await desk.editor.inputValue(),"注")
+     assert.deepEqual((await drafts()).slice(before),["注"])
+    })
     await check(`${engine} desktop: Enter picks the open @ mention instead of sending`,async()=>{
      await desk.editor.fill("");await desk.editor.pressSequentially("ask @Rev")
      await desk.page.getByRole("listbox").waitFor()

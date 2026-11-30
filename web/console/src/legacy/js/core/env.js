@@ -93,9 +93,42 @@ export function hasKeyboard() {
         return !!el && el !== document.body && el !== root;
     }
 
+    var dialogFrame;
+    var fittedDialog;
+    var dialogStyle;
+    function fitFocusedDialog() {
+        dialogFrame = undefined;
+        var height = root.style.getPropertyValue("--vvh");
+        var dialog = height && document.activeElement?.closest("dialog:modal");
+        if (fittedDialog && fittedDialog !== dialog) {
+            Object.assign(fittedDialog.style, dialogStyle);
+            fittedDialog = undefined;
+        }
+        if (!dialog) return;
+        if (!fittedDialog) {
+            fittedDialog = dialog;
+            var style = dialog.style;
+            dialogStyle = { top: style.top, bottom: style.bottom, maxHeight: style.maxHeight, maxWidth: style.maxWidth, boxSizing: style.boxSizing };
+        }
+        var top = root.style.getPropertyValue("--vvt");
+        // Size after focus has settled. The top layer can retain its old layout
+        // when only an inherited viewport variable changes in WebKit.
+        dialog.style.top = top;
+        dialog.style.bottom = Math.max(0, window.innerHeight - parseFloat(height) - parseFloat(top)) + "px";
+        dialog.style.boxSizing = "border-box";
+        dialog.style.maxHeight = height;
+        dialog.style.maxWidth = vv.width + "px";
+    }
+
+    function scheduleDialogFit() {
+        if (dialogFrame !== undefined || !fittedDialog && !root.style.getPropertyValue("--vvh")) return;
+        dialogFrame = requestAnimationFrame(fitFocusedDialog);
+    }
+
     function clear() {
         root.style.removeProperty("--vvh");
         root.style.removeProperty("--vvt");
+        scheduleDialogFit();
     }
 
     function apply() {
@@ -116,6 +149,7 @@ export function hasKeyboard() {
         if (shrunk) {
             root.style.setProperty("--vvh", seen + "px");
             root.style.setProperty("--vvt", vv.offsetTop + "px");
+            scheduleDialogFit();
         } else {
             // Removed rather than set to `100dvh`: the declaration's own fallback is that, and a
             // property that is present but "the same as the fallback" is one somebody later has

@@ -144,7 +144,7 @@ export function ProjectFolderPicker({ open, machine, onClose, onAdded }: {
         <label htmlFor="project-folder-name">{word("folderName")}</label>
         <input ref={nameInput} id="project-folder-name" className="project-folder-name" value={name}
           onChange={event => { setName(event.target.value); setError(""); attempt.current = null }}
-          disabled={busy} autoComplete="off" autoCapitalize="off" spellCheck={false}
+          disabled={busy} autoComplete="off" autoCapitalize="off"
           placeholder={word("folderNameExample")} aria-invalid={invalidName}
           aria-describedby={invalidName ? "project-folder-name-error" : undefined} />
         {invalidName && <p id="project-folder-name-error" role="alert">{word("folderNameInvalid")}</p>}
@@ -184,10 +184,10 @@ export function ProjectFolderPicker({ open, machine, onClose, onAdded }: {
         </div>
         <div id="project-folder-entry" className="project-folder-path-row">
           {searchOpen ? <input ref={searchInput} id="project-folder-search" type="search" value={find} onChange={event => setFind(event.target.value)}
-            disabled={busy} autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={64}
+            disabled={busy} autoComplete="off" autoCapitalize="off" maxLength={64}
             aria-describedby="project-folder-search-hint" /> : <>
             <input id="project-folder-path" value={typed} onChange={event => setTyped(event.target.value)}
-              disabled={busy} autoComplete="off" spellCheck={false} />
+              disabled={busy} autoComplete="off" />
             <button type="submit" disabled={busy || !typed}>{word("folderGo")}</button>
           </>}
         </div>

@@ -85,7 +85,7 @@ web/console/src/project-assistants/useRosterDrag.ts	useRosterDrag	226	48
 web/console/src/provider-quota/QuotaBar.tsx	QuotaReading	102	46
 web/console/src/realtime/realtime-copilot.ts	RealtimeCopilotClient.handleRealtimeEvent	193	71
 web/console/src/realtime/realtime-copilot.ts	RealtimeCopilotClient.start	257	56
-web/console/src/session/BrowserComposer.tsx	BrowserComposer	130	37
+web/console/src/session/BrowserComposer.tsx	BrowserComposer	129	37
 web/console/src/session/BrowserPanel.tsx	BrowserPanel	251	101
 web/console/src/session/BrowserViewport.tsx	BrowserViewport	138	34
 web/console/src/session/Composer.tsx	Composer	568	167

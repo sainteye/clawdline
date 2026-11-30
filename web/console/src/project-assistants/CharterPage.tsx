@@ -275,7 +275,7 @@ export function CharterPage({ api, project, projectName, opened = 0, narrow, sho
         <div className="pa-composer">
           <textarea ref={composer} rows={1} value={request} aria-label={charterWord("requestLabel")} placeholder={charterWord("requestPlaceholder")} disabled={busy}
             onChange={event => setRequest(event.target.value)}
-            onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendRequest() } }}/>
+            onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void sendRequest() } }}/>
           <button type="submit" className="pa-send" disabled={busy || !request.trim()} aria-label={charterWord("requestSend")} title={charterWord("requestSend")}>
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
           </button>
@@ -386,7 +386,7 @@ function SectionEditor({ n, editing, heading, readers, next, busy, full, onDraft
   const waiting = readers.filter(r => !r.running), running = readers.filter(r => r.running)
   const title = charterFormat("editSection", n)
   return <div className={`pa-charter-editor${full ? " pa-charter-editor-full" : ""}`} role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={title}
-    onKeyDown={event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.stopPropagation(); onCancel() } }}>
+    onKeyDown={event => { if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.stopPropagation(); onCancel() } }}>
     {full && <header className="pa-charter-editor-bar">
       <button type="button" onClick={onCancel}>{charterWord("cancel")}</button>
       <strong>{title}</strong>
@@ -394,7 +394,7 @@ function SectionEditor({ n, editing, heading, readers, next, busy, full, onDraft
     </header>}
     <div className="pa-charter-editor-body">
       {heading && <input className="pa-charter-title" type="text" value={editing.title} aria-label={charterFormat("titleText", n)} placeholder={heading}
-        onChange={event => onTitle(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); area.current?.focus() } }}/>}
+        onChange={event => onTitle(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); area.current?.focus() } }}/>}
       {editing.ask
         ? <AskPolicyEditor policy={editing.ask} onChange={onAsk}/>
         : <textarea ref={area} value={editing.draft} aria-label={charterFormat("sectionText", n)} onChange={event => onDraft(event.target.value)} rows={Math.min(16, Math.max(5, editing.draft.split("\n").length + 1))}/>}

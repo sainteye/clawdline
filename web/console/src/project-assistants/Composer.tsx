@@ -11,7 +11,7 @@ import { useBotMentions, type BotMentionCandidate } from "./BotMentionField"
 import type { Words } from "./words"
 
 export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDisabled=disabled,stopBusy=false,busy,quote,onClearQuote,w,images=[],onAttach,acceptFiles=false,onRemoveImage,onReplaceImage,files=[],onRemoveFile,uploading,onCancelUpload,sendBlocked=false,callActive=false,draftEditable=false,sendTextDuringRecovery=false,mentions,marks,call}: {plain?:boolean;text:string;onText:(s:string)=>void;onSend:()=>void;onStop?:()=>void;disabled:boolean;stopDisabled?:boolean;stopBusy?:boolean;busy:boolean;quote?:string;onClearQuote:()=>void;w:Words;images?:readonly MarkupPicture[];onAttach?:(files:readonly File[])=>void;acceptFiles?:boolean;onRemoveImage?:(id:MarkupPicture["id"])=>void;onReplaceImage?:(id:MarkupPicture["id"],url:string)=>void;files?:readonly {id:string;file:File}[];onRemoveFile?:(id:string)=>void;uploading?:string;onCancelUpload?:()=>void;sendBlocked?:boolean;callActive?:boolean;draftEditable?:boolean;sendTextDuringRecovery?:boolean;mentions?:readonly BotMentionCandidate[];marks?:(display:string)=>readonly {start:number;end:number}[];call?:{label:string;disabled:boolean;start:()=>void}}) {
-  const composing=useRef(false),picker=useRef<HTMLInputElement>(null)
+  const picker=useRef<HTMLInputElement>(null)
   const voiceRow=useRef<HTMLDivElement>(null),editor=useRef<HTMLTextAreaElement>(null)
   const mine=useRef(false),gone=useRef(false),latest=useRef({text,onText})
   latest.current={text,onText}
@@ -55,7 +55,7 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
   // Read on every key press, so a tablet that gains a trackpad changes without a reload.
   const keyDown=(event:KeyboardEvent<HTMLTextAreaElement>)=>{
     // Not while an input method is mid-word: Enter there accepts the candidate.
-    if(composing.current||event.nativeEvent.isComposing||event.keyCode===229)return
+    if(mention.isComposing()||event.nativeEvent.isComposing||event.keyCode===229)return
     if(mention.keyDown(event)||event.key!=="Enter"||event.shiftKey||event.altKey)return
     if(!event.metaKey&&!event.ctrlKey&&!L.keyboard())return
     event.preventDefault()
@@ -88,14 +88,14 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
     {uploading&&<p role="status">{w.uploadingFiles} {uploading} <button type="button" onClick={onCancelUpload}>{w.cancel}</button></p>}
     <div className="voice pa-voice" role="status" hidden ref={voiceRow}/>
     {mention.picker}
-    <form className="pa-composer" onSubmit={e=>{e.preventDefault();if(ready&&!composing.current)onSend()}}>
+    <form className="pa-composer" onSubmit={e=>{e.preventDefault();if(ready&&!mention.isComposing())onSend()}}>
       {onAttach&&<><button type="button" className="pa-attach" aria-label={acceptFiles?w.attachFiles:w.attachPicture} title={acceptFiles?w.attachFiles:w.attachPicture} disabled={disabled||busy} onMouseDown={e=>e.preventDefault()} onClick={()=>picker.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button>
         <input ref={picker} type="file" accept={acceptFiles?undefined:"image/png,image/jpeg,image/gif,image/webp"} multiple hidden onChange={e=>{onAttach([...(e.target.files??[])]);e.target.value=""}}/></>}
       {!plain&&<button type="button" className="pa-mic" aria-label={recording?L.strings.webVoiceStop:L.strings.webVoiceStart} title={recording?L.strings.webVoiceStop:L.strings.webVoiceStart} aria-pressed={recording} disabled={recording?false:disabled||busy||voiceBusy||callActive} onMouseDown={e=>e.preventDefault()} onClick={pressVoice}>
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{recording?<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>:<><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.75 11.75v.5a6.25 6.25 0 0 0 12.5 0v-.5M12 18.5V21"/></>}</svg>
       </button>}
-      <div className="pa-editor"><div className={mentions?.length?"pa-editor-mirror pa-mention-mirror":"pa-editor-mirror"} aria-hidden="true">{marks?markedRuns(mention.display,marks(mention.display)):mentions?.length?mention.marks:text+"​"}</div><textarea ref={editor} rows={1} enterKeyHint={L.keyboard()?"send":"enter"} aria-label={w.compose} placeholder={w.compose+"…"} {...mention.textareaProps} disabled={disabled&&!draftEditable}
-        onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}} onPaste={onAttach?paste:undefined}
+      <div className="pa-editor"><div className={mentions?.length?"pa-editor-mirror pa-mention-mirror":"pa-editor-mirror"} aria-hidden="true">{marks?markedRuns(mention.display,marks(mention.display)):mentions?.length?mention.marks:mention.display+"​"}</div><textarea ref={editor} rows={1} enterKeyHint={L.keyboard()?"send":"enter"} aria-label={w.compose} placeholder={w.compose+"…"} {...mention.textareaProps} disabled={disabled&&!draftEditable}
+        onPaste={onAttach?paste:undefined}
         onKeyDown={keyDown}/></div>
       {showCall&&call?<button type="button" className="pa-send" data-call aria-label={call.label} title={call.label}
         disabled={call.disabled||!!marking} onMouseDown={e=>e.preventDefault()} onClick={placeCall}>

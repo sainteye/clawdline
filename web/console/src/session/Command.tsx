@@ -549,12 +549,12 @@ export function CommandSheet() {
         <p className="say" id="command-say" role="status" aria-live="polite">{words.webCommandSay}</p>
         <div className="voice" id="command-voice" role="status" hidden></div>
         <div className="block command-input">
-          <textarea className="find heard" id="command-text" rows={5} placeholder={words.webCommandHeard} aria-label={words.webCommandHeard} autoComplete="off" autoCapitalize="sentences" spellCheck={false} data-1p-ignore="" data-lpignore="true" data-bwignore="" onInput={() => paint()}></textarea>
+          <textarea className="find heard" id="command-text" rows={5} placeholder={words.webCommandHeard} aria-label={words.webCommandHeard} autoComplete="off" autoCapitalize="sentences" data-1p-ignore="" data-lpignore="true" data-bwignore="" onInput={() => paint()}></textarea>
         </div>
         <div className="block draft" id="command-draft" hidden>
           <div className="row" id="command-with"></div>
           <ul className="places" id="command-list"></ul>
-          <textarea className="find" id="command-instructions" rows={4} aria-label={words.webCommandFirst} spellCheck={false} data-1p-ignore="" data-lpignore="true" data-bwignore=""></textarea>
+          <textarea className="find" id="command-instructions" rows={4} aria-label={words.webCommandFirst} data-1p-ignore="" data-lpignore="true" data-bwignore=""></textarea>
         </div>
         <p className="said" id="command-said" role="status" aria-live="polite"></p>
         <div className="buttons">

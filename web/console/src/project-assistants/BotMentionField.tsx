@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react"
+import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react"
 import type * as W from "@clawdline/contract"
 import { BotAvatar } from "./BotAvatar"
 import { AgentBadge, agentName } from "./AgentMark"
@@ -25,14 +25,15 @@ export function useBotMentions({text,onText,candidates,editor,w}:{text:string;on
   const listID=useId()
   const {display,picks}=decodeBotMentions(text)
   const [caret,setCaret]=useState<number|null>(null),[picked,setPicked]=useState(0),[dismissed,setDismissed]=useState<string|null>(null)
-  const pendingCaret=useRef<number|null>(null)
+  const pendingCaret=useRef<number|null>(null),composing=useRef(false)
+  const [marked,setMarked]=useState<string|null>(null)
   useLayoutEffect(()=>{
     const at=pendingCaret.current,el=editor.current
     if(at===null||!el)return
     pendingCaret.current=null
     el.focus({preventScroll:true});el.setSelectionRange(at,at);setCaret(at)
   })
-  const active=!!candidates?.length&&caret!==null?botMentionQuery(display,caret):null
+  const active=marked===null&&!!candidates?.length&&caret!==null?botMentionQuery(display,caret):null
   const query=active?.query.toLowerCase()??""
   const options=active&&dismissed!==display?(candidates??[]).filter(c=>c.name.toLowerCase().includes(query)||c.project.toLowerCase().includes(query)):[]
   const open=!!active&&dismissed!==display
@@ -44,18 +45,34 @@ export function useBotMentions({text,onText,candidates,editor,w}:{text:string;on
     setPicked(0)
     onText(encodeBotMentions(next.display,[...picks.filter(p=>p.name!==c.name),{id:c.id,name:c.name}]))
   }
-  const track=(e:SyntheticEvent<HTMLTextAreaElement>)=>setCaret(e.currentTarget.selectionStart===e.currentTarget.selectionEnd?e.currentTarget.selectionStart:null)
-  const change=(e:ChangeEvent<HTMLTextAreaElement>)=>{setPicked(0);setDismissed(null);track(e);onText(encodeBotMentions(e.target.value,picks))}
+  const track=(e:SyntheticEvent<HTMLTextAreaElement>)=>{
+    if(!composing.current)setCaret(e.currentTarget.selectionStart===e.currentTarget.selectionEnd?e.currentTarget.selectionStart:null)
+  }
+  const commit=(e:SyntheticEvent<HTMLTextAreaElement>)=>{
+    setPicked(0);setDismissed(null);track(e);onText(encodeBotMentions(e.currentTarget.value,picks))
+  }
+  const start=(e:CompositionEvent<HTMLTextAreaElement>)=>{composing.current=true;setMarked(e.currentTarget.value)}
+  const finish=(e:SyntheticEvent<HTMLTextAreaElement>)=>{
+    if(!composing.current)return
+    composing.current=false;setMarked(null);commit(e)
+  }
+  const change=(e:ChangeEvent<HTMLTextAreaElement>)=>{
+    // Echo marked text verbatim in the field. Encoding and publishing the draft
+    // during composition can overwrite the keyboard's selection.
+    if(composing.current||(e.nativeEvent as InputEvent).isComposing){composing.current=true;setMarked(e.currentTarget.value);return}
+    commit(e)
+  }
   /** True when the key belonged to the open @ list. */
   const keyDown=(e:KeyboardEvent<HTMLTextAreaElement>):boolean=>{
-    if(!open||e.nativeEvent.isComposing)return false
+    if(!open||composing.current||e.nativeEvent.isComposing||e.keyCode===229)return false
     if(e.key==="Escape"){e.preventDefault();setDismissed(display);return true}
     if(!options.length)return false
     if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();setPicked((index+(e.key==="ArrowDown"?1:options.length-1))%options.length);return true}
     if(e.key==="Tab"||e.key==="Enter"&&!e.shiftKey&&!e.repeat){e.preventDefault();choose(options[index]);return true}
     return false
   }
-  const textareaProps={value:display,onChange:change,onSelect:track,onClick:track,onKeyUp:track,onBlur:()=>setCaret(null),
+  const textareaProps={value:marked??display,onChange:change,onSelect:track,onClick:track,onKeyUp:track,
+    onCompositionStart:start,onCompositionEnd:finish,onBlur:(e:SyntheticEvent<HTMLTextAreaElement>)=>{finish(e);setCaret(null)},
     "aria-autocomplete":"list" as const,"aria-expanded":open&&options.length>0,"aria-controls":open&&options.length?listID:undefined,"aria-activedescendant":open&&options.length?`${listID}-${index}`:undefined}
   const picker:ReactNode=open?<div className="pa-mention-list" id={listID} role="listbox" aria-label={w.mentionBots}>
     <div className="pa-mention-heading" aria-hidden="true">{w.mentionBots}</div>
@@ -66,8 +83,8 @@ export function useBotMentions({text,onText,candidates,editor,w}:{text:string;on
     </button>):<p className="pa-mention-empty">{w.mentionNone}</p>}
   </div>:null
   /** Mirror content: highlights each intact @Name behind the transparent textarea text. */
-  const marks:ReactNode=<>{botMentionSegments(encodeBotMentions(display,picks)).map((s,i)=>typeof s==="string"?s:<mark key={i} className="pa-mention-mark">@{s.name}</mark>)}{"​"}</>
-  return {display,textareaProps,keyDown,picker,marks,open}
+  const marks:ReactNode=marked!==null?marked+"​":<>{botMentionSegments(encodeBotMentions(display,picks)).map((s,i)=>typeof s==="string"?s:<mark key={i} className="pa-mention-mark">@{s.name}</mark>)}{"​"}</>
+  return {display:marked??display,textareaProps,keyDown,picker,marks,open,isComposing:()=>composing.current}
 }
 
 /** Shows saved text with each picked Bot as an inline avatar chip. */

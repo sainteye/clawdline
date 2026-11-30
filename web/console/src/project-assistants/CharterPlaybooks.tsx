@@ -240,7 +240,7 @@ function PlaybookEditor({ title: initialTitle, text: initialText, bots: initialB
     void onSave(name, text, bots)
   }
   return <div className={`pa-charter-editor pa-charter-playbook-editor${full ? " pa-charter-editor-full" : ""}`} role={full ? "dialog" : "group"} aria-modal={full || undefined} aria-label={heading}
-    onKeyDown={event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); onCancel() } }}>
+    onKeyDown={event => { if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); onCancel() } }}>
     {full ? <header className="pa-charter-editor-bar">
       <button type="button" onClick={onCancel}>{charterWord("cancel")}</button>
       <strong>{heading}</strong>
@@ -249,7 +249,7 @@ function PlaybookEditor({ title: initialTitle, text: initialText, bots: initialB
     <div className="pa-charter-editor-body">
       {notice?.text && <p className="pa-charter-panel-notice" data-tone={notice.tone} role="status">{notice.text}</p>}
       <input ref={field} className="pa-charter-title" type="text" value={title} aria-label={charterWord("playbookTitleLabel")} placeholder={charterWord("playbookTitlePlaceholder")} aria-invalid={missing || undefined}
-        onChange={event => { setTitle(event.target.value); setMissing(false) }} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); area.current?.focus() } }}/>
+        onChange={event => { setTitle(event.target.value); setMissing(false) }} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); area.current?.focus() } }}/>
       {missing && <p className="pa-charter-hint" role="alert">{charterWord("playbookNeedTitle")}</p>}
       <textarea ref={area} value={text} aria-label={charterWord("playbookTextLabel")} onChange={event => setText(event.target.value)} rows={Math.min(16, Math.max(6, text.split("\n").length + 1))}/>
       <p className="pa-charter-hint">{charterWord("editHint")}</p>

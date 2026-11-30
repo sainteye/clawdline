@@ -699,7 +699,7 @@ export default function Bar() {
           value={text}
           placeholder={placeholder}
           aria-label={placeholder}
-          spellCheck={false}
+
           onChange={(ev) => setText(ev.target.value)}
         />
         {/* `MicButton`. Drawn, and inert: dictation in this window is

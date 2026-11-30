@@ -63,7 +63,7 @@ export function SessionToolbar({ filter, onFilter, terminalMode, onSessions, onT
         <svg className="session-mode-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
       </button>
       <input ref={inputRef} id="filter" type="search" name="q7f3" placeholder={placeholder ?? T.webFilterPlaceholder}
-        value={filter} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+        value={filter} autoComplete="off" autoCapitalize="off"
         data-1p-ignore="" data-lpignore="true" data-bwignore="" data-form-type="other"
         aria-label={label ?? T.webFilterLabel} onChange={(event) => onFilter(event.target.value)} />
       {menuOpen && <div id="session-mode-menu" className="session-mode-menu" role="menu" aria-label={nextWord("listModeChoose", { mode: current })}

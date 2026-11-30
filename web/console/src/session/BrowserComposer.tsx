@@ -12,6 +12,13 @@ const SHOWN = 200
 const shown = (text: string) => text.length > SHOWN ? text.slice(0, SHOWN) + "…" : text
 const readable = (field: PageField | null) => field && field.kind && field.kind !== "password" && typeof field.value === "string" ? field : null
 
+function browserEditingAction(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, composing: boolean, canDelete: boolean) {
+  event.stopPropagation()
+  if (composing || event.nativeEvent.isComposing || event.keyCode === 229) return
+  if (event.key === "Backspace" && canDelete) return "delete"
+  if (event.key === "Enter" && !event.shiftKey) return "send"
+}
+
 /** A local draft lives outside the sampled picture. No keystroke changes the
  * remote page until the person sends it; refreshes never replace this editor. */
 export function BrowserComposer({ keyboardRef, person, available, onPrepare, onSend, onDelete, onReadField }: {
@@ -110,23 +117,17 @@ export function BrowserComposer({ keyboardRef, person, available, onPrepare, onS
   }
   const props = {
     id: "browser-native-keyboard", className: "browser-composer-input", value: draft,
-    maxLength: BROWSER_INPUT_BYTES, autoComplete: "off", autoCorrect: "off", autoCapitalize: "off", spellCheck: false,
+    maxLength: BROWSER_INPUT_BYTES, autoComplete: "off", autoCapitalize: "off",
     "aria-label": nextWord("browserPanelNativeInput"), placeholder: nextWord("browserPanelDraftHint"),
     enterKeyHint: "send" as const,
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(event.currentTarget.value),
-    onCompositionStart: () => { composing.current = true }, onCompositionEnd: () => { composing.current = false },
+    onCompositionStart: () => { composing.current = true }, onCompositionEnd: () => { composing.current = false }, onBlur: () => composing.current = false,
     onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      event.stopPropagation()
-      // An empty draft has nothing left to delete here, so the keyboard's
-      // Backspace continues into the page field, exactly like Delete.
-      if (!event.nativeEvent.isComposing && !composing.current && event.key === "Backspace" && !draft && person && available) {
-        event.preventDefault(); onDelete(); return
-      }
-      // Enter sends, as in the chat composer; Shift+Enter keeps a new line
-      // for a multi-line page field. An IME's confirming Enter never sends.
-      if (!event.nativeEvent.isComposing && !composing.current && event.key === "Enter" && !event.shiftKey) {
-        event.preventDefault(); void send()
-      }
+      const action = browserEditingAction(event, composing.current, !draft && person && available)
+      if (!action) return
+      event.preventDefault()
+      if (action === "delete") onDelete()
+      else void send()
     },
   }
   const keep = (event: { preventDefault: () => void }) => event.preventDefault()
@@ -151,7 +152,7 @@ export function BrowserComposer({ keyboardRef, person, available, onPrepare, onS
     </div>}
     <div className="browser-composer-row">
       {kind === "password"
-        ? <input {...props} type="password" ref={element => { editor.current = element }} />
+        ? <input {...props} type="password" autoCorrect="off" spellCheck={false} ref={element => { editor.current = element }} />
         : <textarea {...props} rows={1} ref={element => { editor.current = element }} />}
       <button type="submit" className={sent ? "browser-composer-send browser-composer-sent" : "browser-composer-send"} aria-busy={pending ? "true" : undefined} onPointerDown={event => event.preventDefault()} disabled={!draft || pending || !available}>
         {pending ? <><span className="browser-send-spinner" aria-hidden="true" />{nextWord("browserPanelSending")}</> : sent ? <>✓ {nextWord(sent === "checked" ? "browserPanelChecked" : "browserPanelSent")}</> : nextWord("browserPanelSendText")}

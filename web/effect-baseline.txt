@@ -224,7 +224,7 @@ web/console/src/session/BrowserViewport.tsx	2	0	0
 web/console/src/session/ChildCloseNotice.tsx	1	0	0
 web/console/src/session/CloudAllTerminalList.tsx	4	0	1
 web/console/src/session/Command.tsx	1	0	0
-web/console/src/session/Composer.tsx	13	0	4
+web/console/src/session/Composer.tsx	12	0	4
 web/console/src/session/Detail.tsx	16	0	0
 web/console/src/session/FirstTour.tsx	1	0	0
 web/console/src/session/GitPanel.tsx	3	0	0

@@ -49,6 +49,7 @@ import "./ui/disclosure-motion.css"
 import "./ui/control-icons.css"
 import "./brand-handle.css"
 import "./font-scale.css"
+import "./input-viewport.css"
 
 import { restoreFontScale } from "./font-scale.js"
 import { captureCopilotKey } from "./realtime/realtime-copilot.js"

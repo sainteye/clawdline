@@ -22,6 +22,6 @@ web/console/src/realtime/realtime-copilot.ts	2410
 web/console/src/session/Composer.tsx	1064
 web/console/src/session/Detail.tsx	1257
 web/console/src/session/SessionBoards.tsx	1066
-web/console/src/session/Snippets.tsx	1151
-web/console/src/session/Start.tsx	1562
+web/console/src/session/Snippets.tsx	1149
+web/console/src/session/Start.tsx	1560
 web/console/src/session/Transcript.tsx	2209

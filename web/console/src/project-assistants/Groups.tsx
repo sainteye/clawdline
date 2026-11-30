@@ -234,7 +234,7 @@ export function GroupEditor({sources,bots,projectNames,projectIcons,current,grou
               {(candidates.length>0||!!needle)&&<input className="pa-group-search" type="search" value={query} aria-label={groupWord("groupSearchBots")} placeholder={groupWord("groupSearchBots")} onChange={e=>setQuery(e.target.value)}
                 onKeyDown={event=>{
                   const composing=event.nativeEvent.isComposing||event.keyCode===229
-                  if(event.key==="Enter"){event.preventDefault();if(!composing&&candidates[0])toggle(identity(candidates[0].key))}
+                  if(event.key==="Enter"&&!composing){event.preventDefault();if(candidates[0])toggle(identity(candidates[0].key))}
                   if(event.key==="Escape"&&!composing&&group){event.preventDefault();event.stopPropagation();setAdding(false);setQuery("")}
                 }}/>}
               {candidates.map(bot=><button type="button" key={identity(bot.key)} className="pa-group-member-row pa-group-candidate" aria-label={named("groupAddNamed",bot.name)} onClick={()=>toggle(identity(bot.key))}>
