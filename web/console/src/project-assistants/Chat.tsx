@@ -2,12 +2,19 @@ import { ContextMenu, type CompactBlock } from "./ContextMenu"
 import { ContextActionStatusRow, useContextActionStatus } from "./NewSessionStatusRow"
 import { compactRefusalCode } from "./compact-status"
 import { ChatModel, modelEdit } from "./ChatModel"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import "../session/jump.css"
 import {BACKOFF} from "../session/transcript-follow"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
 import type { BotReadObservation } from "./read-observation"
+import { useCommittedReadPaint } from "./chat-read-paint"
+import { ChatDropTarget, useChatFileDrop } from "./chat-file-drop"
+import { useBackgroundTasks } from "./chat-background-tasks"
+import { memoryOutcomeUnknown } from "./chat-outcome"
+import { ChatQueue, useQueueActions, useQueueState } from "./chat-queue"
+import { useBotEdits, useBotExport } from "./chat-bot-edits"
+import { useChatMemory, type ChatLineFailure } from "./chat-memory"
 import { authorized, command, errorCode, errorField as refusalField, failure, pictureDataURL, provablyNotSent, sendBlockedByInterruptedTurn, steeringRefused, uncertainAfterSend } from "./client"
 import { botIdentity, canRead, canWrite, currentPermission, draftIdentity, permissionDeadline, sameBot, sameConversation, sameFence, type HeldOutcome, type ViewState } from "./view-state"
 import { decisionReplyOf } from "./decision-reply"
@@ -119,39 +126,7 @@ function transientChatRead(error:unknown) {
   return code==="pa_offline"||code==="pa_cursor_expired"||code==="pa_stale_generation"
 }
 
-type ChatLineFailure = { code: ReturnType<typeof errorCode>; field: string }
 
-function useBotMemoryPanel(read: () => Promise<W.ProjectAssistantMemoryViewResponse>, revision: number | undefined, valid: () => boolean) {
-  const [memory, setMemory] = useState<W.ProjectAssistantMemoryViewResponse | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [timedOut, setTimedOut] = useState(false)
-  const [error, setError] = useState<ChatLineFailure | null>(null)
-  const shown = useRef(false)
-  const latest = useRef({read, valid})
-  latest.current = {read, valid}
-  const opener = useRef<ReturnType<typeof memoryOpener<W.ProjectAssistantMemoryViewResponse>> | null>(null)
-  const panel = opener.current ??= memoryOpener(() => latest.current.read(), {
-    open: open => { shown.current = open; if (!open) setMemory(null) },
-    loading: waiting => { if (waiting) setTimedOut(false); setLoading(waiting) },
-    loaded: value => {
-      if (!latest.current.valid()) return
-      setMemory(previous => previous && previous.view.memory.revision > value.view.memory.revision ? previous : value)
-      setError(null)
-    },
-    fail: (error, opening) => {
-      if (!latest.current.valid()) return
-      const failure = {code: errorCode(error), field: refusalField(error)}
-      if (opening && failure.field === "read_deadline") {
-        setTimedOut(true)
-        setError(previous => previous && failure)
-      } else setError(failure)
-    },
-  })
-  useEffect(() => {
-    if (shown.current) void panel.open()
-  }, [revision, panel])
-  return { memory, loading, timedOut, shown, panel, error }
-}
 
 // These facts belong to the page's journal rows. A full reload restores a row
 // for receipt lookup or manual retry, without borrowing the old page's grant.
@@ -314,36 +289,6 @@ function dreamUndo(source:SourceClient,key:W.ProjectAssistantBotKey,mutate:(run:
   }:undefined
 }
 
-const refusedSteeringByView = new WeakMap<ViewState, Map<string, string>>()
-
-function refusedSteeringTurn(view: ViewState, scope: string) {
-  return refusedSteeringByView.get(view)?.get(scope)
-}
-
-function rememberSteeringRefusal(view: ViewState, scope: string, reply: string | undefined) {
-  if (!reply) return
-  let refused = refusedSteeringByView.get(view)
-  if (!refused) {
-    refused = new Map()
-    refusedSteeringByView.set(view, refused)
-  }
-  refused.set(scope, reply)
-}
-
-async function submitQueuedAction(
-  source: SourceClient, request: NonNullable<SourceClient["sendNow"]>, input: W.ProjectAssistantSendNowRequest,
-  signal: AbortSignal, refusal: {view: ViewState; scope: string; reply: string; valid: () => boolean},
-) {
-  try {
-    return await request.call(source,input,signal)
-  } catch (error) {
-    if (signal.aborted||!refusal.valid()) return null
-    if (input.command.operation!=="send_now"||!steeringRefused(error)) throw error
-    rememberSteeringRefusal(refusal.view,refusal.scope,refusal.reply)
-    return null
-  }
-}
-
 export function Chat({summary,source,current,accountKey,readerID,view,w,language,onBack,onBotChanged,onOpenBot,onOpenWork,onDeleted,onRead,onNewSession,newSessionCount,projectName,projectIcon,machineName,openedAt,showBack=false,backLabel,thread,editProfileRequest,roster,projectNameOf,projectIconOf,voiceShortcut,focusDecision,onDecisionFocused,focusMessage,onMessageFocused,pushed=false}:ChatProps) {
   const teamCards=source.canTeamCards?.()===true
   const deferTraceCount=source.canDeferTraceCount?.()===true
@@ -353,12 +298,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const [recoveryRequired,setRecoveryRequired]=useState(()=>view.recoveryRequired.has(draftKey)),recovery=useRef(recoveryRequired)
   const [infoTab,setInfoTab]=useState<BotInfoTab>("details"),[infoOpen,setInfoOpen]=useState(false),[settingsRevision,setSettingsRevision]=useState(0)
   const memoryProposals=useRef<HTMLElement>(null)
-  const [selectedTask,setSelectedTask]=useState("")
-  const taskOpener=useRef<HTMLButtonElement|null>(null)
-  const [backgroundStopping,setBackgroundStopping]=useState("")
-  const [backgroundOutcomes,setBackgroundOutcomes]=useState<Record<string,BackgroundStopOutcome>>({})
-  const backgroundStopControl=useRef<AbortController|null>(null)
-  const [backgroundError,setBackgroundError]=useState("")
   const setSettings=(open:boolean)=>{if(open)setInfoTab("settings");setInfoOpen(open)}
   const openInfo=(tab:BotInfoTab)=>{setInfoTab(tab);setInfoOpen(true);if(tab==="details")servers.refresh();if(tab==="memory"&&!memoryShown.current)void memoryPanel.open()}
   const profileName=useRef<HTMLInputElement>(null),focusedProfile=useRef(0)
@@ -370,8 +309,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const [templateOpener,setTemplateOpener]=useState<HTMLButtonElement|null>(null)
   const [browserOpener,setBrowserOpener]=useState<HTMLButtonElement|null>(null)
   const [checkingUpdates,setCheckingUpdates]=useState(false)
-  const [exporting,setExporting]=useState(false)
-  const [exportError,setExportError]=useState("")
   const browserFocus=useRef<HTMLButtonElement|null>(null)
   useLayoutEffect(()=>{
     if(browserOpener){browserFocus.current=browserOpener;return}
@@ -389,44 +326,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const [timeline,setTimeline]=useState<W.ProjectAssistantReadViewItem[]>([]),timelineRef=useRef(timeline)
   const [snapshotActiveWork,setSnapshotActiveWork]=useState<W.ProjectAssistantWorkLink[]>([])
   const opening = useRef<{ at: number; trace?: string }>({at:openedAt ?? performance.now()})
-  const readyRead = useRef<BotReadObservation | undefined>(undefined)
-  const finishCommittedRead = useRef<(() => void) | undefined>(undefined)
-  useLayoutEffect(()=>{
-    const trace=readyRead.current
-    if (!data || !trace) return
-    readyRead.current=undefined
-    finishCommittedRead.current?.()
-    trace.mark("committed")
-    let frame=0
-    const finish=(paintOpportunity: boolean)=>{
-      cancelAnimationFrame(frame)
-      document.removeEventListener("visibilitychange",visibility)
-      window.removeEventListener("blur", committed)
-      window.removeEventListener("pagehide", committed)
-      finishCommittedRead.current=undefined
-      if(paintOpportunity)trace.mark("paint_opportunity")
-      trace.finish(paintOpportunity?"paint_opportunity":"committed")
-    }
-    const committed=()=>finish(false)
-    const visibility=()=>{if(document.visibilityState==="hidden")committed()}
-    finishCommittedRead.current=committed
-    if(document.visibilityState!=="visible"||!document.hasFocus()){committed();return}
-    document.addEventListener("visibilitychange",visibility)
-    window.addEventListener("blur", committed)
-    window.addEventListener("pagehide", committed)
-    // A rendering opportunity between callbacks, using the browser's clock.
-    frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>finish(true))})
-  },[data,timeline])
-  useLayoutEffect(()=>()=>{
-    finishCommittedRead.current?.()
-    readyRead.current?.finish("abandoned")
-  },[])
-  const prepareReadDisplay=useCallback((trace?:BotReadObservation)=>{
-    if(!trace)return
-    readyRead.current?.finish("abandoned")
-    trace.mark("ready")
-    readyRead.current=trace
-  },[])
+  const prepareReadDisplay=useCommittedReadPaint(data,timeline)
   const [permissionsRead,setPermissionsRead]=useState(false)
   // Each decision answered from this page and the turn its reply started.
   const [decisionTurns,setDecisionTurns]=useState<Record<string,string>>({}),decisionProgress=useRef<Record<string,DecisionFollowUp|undefined>>({})
@@ -490,14 +390,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const scroll=useRef<HTMLDivElement>(null),alive=useRef(true),currentData=useRef(data),lastSeq=useRef(0),epoch=useRef("")
   const stopping=useRef(false),callViewFrontier=useRef(0)
   const [stopStatus,setStopStatus]=useState<{turn:string;state:"sending"|"acknowledged"|"unknown"}|null>(null)
-  const [queueAction,setQueueAction]=useState<{id:string;operation:"send_now"|"stop"}|null>(null),steeringScope=JSON.stringify([draftKey,scope.conversation_id,grant])
-  const queueInFlight=useRef(false)
-  const [queueEditor,setQueueEditor]=useState<{turnID:string;editID:string;text:string}|null>(null)
-  const queueEditorInput=useRef<HTMLTextAreaElement>(null)
-  const [queueEditBusy,setQueueEditBusy]=useState(false)
-  const [queueEditError,setQueueEditError]=useState("")
-  const [memoryNoteDraft,setMemoryNoteDraft]=useState<MemoryNoteDraft|null>(null)
-  const memorySave=useRef<W.ProjectAssistantMemoryWriteRequest|null>(null),memoryForget=useRef<W.ProjectAssistantForgetRequest|null>(null)
+  const queue=useQueueState(),steeringScope=JSON.stringify([draftKey,scope.conversation_id,grant])
   const refreshRun=useRef<(manual:boolean)=>Promise<void>>(async()=>{}),refreshQueue=useRef<(manual?:boolean)=>Promise<void>>(async()=>{})
   const follow=useMemo(()=>new ChatFollow(source),[source])
   const refresh=useCallback((manual=false)=>{follow.interrupt();return refreshQueue.current(manual)},[follow])
@@ -795,7 +688,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     const el=scroll.current;if(!el||!data)return
     if(!restored.current){const saved=view.position.get(draftKey);el.scrollTop=saved?.following===false?saved.top:el.scrollHeight;followingRef.current=saved?.following??true;setFollowing(followingRef.current);restored.current=true}
     else if(followingRef.current)el.scrollTop=el.scrollHeight
-  },[messages,timeline,turns,queueEditor,data,draftKey,view])
+  },[messages,timeline,turns,queue.editor,data,draftKey,view])
   // The end of the conversation also grows without a new message: background work starting or
   // ending, the dispatched-work list opening. A reader at the newest end stays there; one who
   // scrolled up keeps their place, because content added below the viewport does not move it.
@@ -853,43 +746,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     },lifetime??control!.signal)}finally{if(control)activeMutations.current.delete(control)}
   }
   const [images,setImages]=useState<MarkupPicture[]>([])
-  const editBot=async(settings:W.ProjectAssistantEditSettings,original?:W.ProjectAssistantBot)=>{
-    const result=await mutate(({bot:fresh},signal)=>{
-      // A save that names its base is rebased by the source, field by field.
-      if(original&&!settings.base&&fresh.version!==original.version){
-        if(!sameEditableSettings(original,fresh))throw failure("pa_stale_version")
-        settings={...settings,expected_version:fresh.version}
-      }
-      return source.edit({command:command(key,"edit"),settings},signal)
-    })
-    if(!valid())throw failure("pa_outcome_unknown")
-    setData(old=>old?{...old,bot:result.bot}:old)
-    onBotChanged(result.bot)
-  }
-  const saveSettings=async(settings:W.ProjectAssistantEditSettings,original:W.ProjectAssistantBot)=>{
-    try{await editBot(settings,original)}catch(e){
-      // The editor shows an unknown outcome inline with its own check action; a toast would contradict a later check.
-      if(valid()&&errorCode(e)!=="pa_outcome_unknown")toast(w.settingsSaveFailed,true)
-      throw e
-    }
-    setSettingsRevision(n=>n+1)
-    setSettings(false)
-    toast(w.settingsSaved)
-  }
-  // Reconciliation reads the Bot through the same authorized, epoch- and fence-checked preflight as a write.
-  const checkSettings=async()=>{
-    const fresh=await mutate(async({bot},_,page)=>{
-      // A snapshot answered after a newer head was observed describes an older source; it neither confirms nor reverts.
-      const seen=headRef.current
-      if(!seen||page.head.event_frontier<seen.event_frontier||page.head.bot_version<seen.bot_version||bot.version<seen.bot_version)throw failure("pa_stale_version")
-      return bot
-    })
-    if(!valid())throw failure("pa_read_only")
-    setData(old=>old?{...old,bot:fresh}:old)
-    onBotChanged(fresh)
-    return fresh
-  }
-  const saveModel=(original:W.ProjectAssistantBot,model:string,overwrite=false)=>editBot(modelEdit(original,model,source.canSettingsBase?.()===true,overwrite),original)
+  const {editBot,saveSettings,checkSettings,saveModel}=useBotEdits({source,botKey:key,mutate,valid,headRef,
+    adoptBot:bot=>setData(old=>old?{...old,bot}:old),onBotChanged,onSaved:()=>{setSettingsRevision(n=>n+1);setSettings(false)},w})
+  const {exporting,exportError,exportBot}=useBotExport(source,current,key,valid,reads)
   const marker="clawdline.bot-inputs."+draftKey
   const [files,setFiles]=useState<DraftInput[]>([]),[filesLost,setFilesLost]=useState(()=>{try{return localStorage.getItem(marker)==="selected"}catch{return true}})
   const [uploading,setUploading]=useState(""),[fileError,setFileError]=useState("")
@@ -991,44 +850,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       .catch(fail)
       .finally(()=>{const pending=--imageReads.current;if(valid())setReadingImages(pending)})
   }
-  // Why a file drag cannot land here, in the person's words; "" when it can.
-  const dropRefusal=(transfer:DataTransfer)=>{
-    if(thread)return w.dropBlockedThread
-    if(!canAttach&&!canInput)return w.dropBlockedUnavailable
-    if(reconnecting||error==="pa_offline"||data&&data.source.state==="offline")return w.dropBlockedOffline
-    if(!enabled||unknown||legacyBlocked())return w.dropBlockedReadOnly
-    if(busy)return w.dropBlockedBusy
-    // Browsers expose each dragged file's type before the drop; an empty type is decided by name on drop.
-    if(!canInput&&Array.from(transfer.items??[]).some(item=>item.kind==="file"&&!!item.type&&!item.type.startsWith("image/")))return w.dropBlockedImagesOnly
-    return ""
-  }
-  const [dropTarget,setDropTarget]=useState<{refusal:string}|null>(null),dragDepth=useRef(0)
-  const showDropTarget=(transfer:DataTransfer)=>{const refusal=dropRefusal(transfer);setDropTarget(old=>old?.refusal===refusal?old:{refusal});return refusal}
-  const endFileDrag=useCallback(()=>{dragDepth.current=0;setDropTarget(null)},[])
-  useEffect(()=>{
-    if(!dropTarget)return
-    // A drag dropped elsewhere on the page or cancelled with Esc may not send the chat its last dragleave.
-    const key=(e:KeyboardEvent)=>{if(e.key==="Escape")endFileDrag()}
-    window.addEventListener("drop",endFileDrag,true);window.addEventListener("dragend",endFileDrag,true);window.addEventListener("keydown",key,true)
-    return ()=>{window.removeEventListener("drop",endFileDrag,true);window.removeEventListener("dragend",endFileDrag,true);window.removeEventListener("keydown",key,true)}
-  },[dropTarget,endFileDrag])
-  const dragHandlers={
-    onDragEnter:(e:DragEvent<HTMLDivElement>)=>{if(!fileDrag(e.dataTransfer))return;e.preventDefault();dragDepth.current++;showDropTarget(e.dataTransfer)},
-    onDragOver:(e:DragEvent<HTMLDivElement>)=>{if(!fileDrag(e.dataTransfer))return;e.preventDefault();e.dataTransfer.dropEffect=showDropTarget(e.dataTransfer)?"none":"copy"},
-    // Moving between children sends enter before leave, so the count never reaches zero mid-chat.
-    onDragLeave:(e:DragEvent<HTMLDivElement>)=>{if(!fileDrag(e.dataTransfer)||dragDepth.current===0)return;if(--dragDepth.current===0)setDropTarget(null)},
-    onDrop:(e:DragEvent<HTMLDivElement>)=>{endFileDrag();dropFiles(e)},
-  }
-  const dropFiles=(event:DragEvent<HTMLDivElement>)=>{
-    const transfer=event.dataTransfer
-    if(!fileDrag(transfer))return
-    event.preventDefault()
-    if(thread||!attachmentsEnabled)return
-    const items=Array.from(transfer.items??[])
-    if(items.some(item=>item.webkitGetAsEntry?.()?.isDirectory)){setFileError(w.foldersUnsupported);return}
-    const selected=Array.from(transfer.files)
-    attach(selected.length?selected:items.flatMap(item=>{const file=item.getAsFile();return file?[file]:[]}))
-  }
+  const {dropTarget,dragHandlers}=useChatFileDrop({thread:!!thread,canAttach,canInput,
+    offline:reconnecting||error==="pa_offline"||!!data&&data.source.state==="offline",
+    readOnly:!enabled||unknown||legacyBlocked(),busy,accepting:attachmentsEnabled},w,attach,()=>setFileError(w.foldersUnsupported))
   useEffect(()=>{
     const held=view.heldOutcomes.get(draftKey)
     if(!held||held.intent.command.operation!=="send"||!admittedMessage(held.intent as W.ProjectAssistantSendRequest,held.receipt,messages))return
@@ -1300,50 +1124,9 @@ ${currentDraft}`:submitted)
     finally{if(valid())setBusy(false)}
   }
 
-  const editQueued=async(action:"begin"|"save"|"cancel",turnID:string,editID:string,text:string)=>{
-    if(!source.editQueue||queueInFlight.current||busy||!valid()||recovery.current)return
-    queueInFlight.current=true
-    setQueueEditBusy(true)
-    setQueueEditError("")
-    const editCommand=command(key,"queue_edit")
-    try{
-      let original=text
-      const result=await mutate((d,s,page)=>{
-        const turn=page.snapshot!.pending_turns.find(row=>row.id===turnID&&row.state==="queued")
-        const message=page.snapshot!.queued_messages.find(row=>row.id===turn?.message_id)
-        if(!turn||!message||(turn.queue_edit_id??"")!==editID)throw failure("pa_stale_version")
-        original=message.text
-        return source.editQueue!({command:editCommand,fence:fence(d),turn_id:turnID,action,edit_id:editID,text:action==="save"?text:""},s)
-      })
-      if(!valid())return
-      const receipt=result.receipt
-      if(result.contract_version!=="project-assistants.v1"||receipt?.state!=="delivered"||!receipt.resource_id||
-        receipt.command?.idempotency_key!==editCommand.idempotency_key||receipt.command.operation!=="queue_edit"||
-        botIdentity(receipt.command.key)!==botIdentity(key)||action!=="begin"&&receipt.resource_id!==editID)throw failure("pa_outcome_unknown")
-      setQueueEditor(action==="begin"?{turnID,editID:receipt.resource_id,text:original}:null)
-    }catch(e){if(valid())setQueueEditError(errorCode(e))}
-    finally{
-      queueInFlight.current=false
-      if(valid()){setQueueEditBusy(false);void refresh(true)}
-    }
-  }
-
-  const actOnQueued=async(id:string,turnID:string,operation:"send_now"|"stop")=>{
-    const request=operation==="send_now"?source.sendNow:source.unqueue
-    if(!request||queueInFlight.current||busy||!valid()||recovery.current)return
-    queueInFlight.current=true
-    setQueueAction({id,operation})
-    setBusy(true)
-    try{
-      const result=await mutate((d,s)=>submitQueuedAction(source,request,{command:command(key,operation),fence:fence(d),turn_id:turnID},s,
-        {view,scope:steeringScope,reply:d.conversation.active_turn_id,valid}))
-      if(result&&valid()){setReceipt(result.receipt);await refresh()}
-    }catch(e){if((e as Error|null)?.name!=="AbortError")fail(e)}
-    finally{
-      queueInFlight.current=false
-      if(valid()){setQueueAction(null);setBusy(false)}
-    }
-  }
+  const queueActions=useQueueActions({queue,source,botKey:key,view,steeringScope,turns,busy,setBusy,valid,recovering:()=>recovery.current,
+    mutate,fence,refresh,setReceipt,fail})
+  const queueEditorOpen=queueActions.editorOpen
 
   const loadRules=useCallback((signal:AbortSignal)=>source.rules!(key,signal).then(r=>r.rules),[source,key])
 
@@ -1519,66 +1302,9 @@ ${currentDraft}`:submitted)
       card?.scrollIntoView({block:"start"});card?.focus({preventScroll:true})
     })
   }
-  const exportBot=async()=>{
-    const control=new AbortController()
-    reads.current.add(control);setExporting(true);setExportError("")
-    try{
-      const value=await authorized(source,current,s=>source.export(key,s),control.signal)
-      if(!valid()||control.signal.aborted)return
-      const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}))
-      const link=document.createElement("a")
-      link.href=url;link.download="bot-export.json";link.click();URL.revokeObjectURL(url)
-    }catch(error){if(valid()&&!control.signal.aborted)setExportError(errorCode(error))}
-    finally{reads.current.delete(control);if(valid())setExporting(false)}
-  }
-  const projectMemoryPages=source.canProjectMemoryPages?.()===true
-  const readMemory=async(signal:AbortSignal,detail?:import("./client").MemoryReadDetail,page?:import("./client").ProjectMemoryPage)=>{
-    if(!source.canMemorySettings?.()||!source.memoryView)throw failure("pa_unsupported")
-    const value=await authorized(source,current,s=>source.memoryView!(key,scope.conversation_id,s,detail,page),signal)
-    if(!valid()||!sameConversation({key:value.view.bot.key,project:value.view.bot.project,conversation_id:value.view.conversation_id},scope))throw failure("pa_scope_denied")
-    return value
-  }
-  const botMemoryPage=projectMemoryPages?{page:0,page_size:projectMemoryPageSize}:undefined
-  const {memory,loading:memoryLoading,timedOut:memoryTimedOut,shown:memoryShown,panel:memoryPanel,error:memoryError}=useBotMemoryPanel(
-    () => readMemory(new AbortController().signal,undefined,botMemoryPage), head?.memory_revision, valid)
-  const memoryOutcomeUnknown=(error:unknown)=>["unavailable","pa_outcome_unknown","execution_effect_unknown","pa_revoked"].includes(errorCode(error))||(error as Error)?.name==="AbortError"
-  const saveMemory=async(input:string|MemoryNoteDraft)=>{
-    const note=typeof input==="string"?null:input,text=typeof input==="string"?input:input.text
-    if(!memory||!text.trim())return
-    if(note&&!source.canTopicMemory?.())throw failure("pa_unsupported")
-    if(memoryForget.current)throw failure("pa_outcome_unknown")
-    // Keep the same request after an uncertain reply; a second click cannot
-    // turn one note into two entries or move it onto a newer revision.
-    let intent=memorySave.current
-    if(intent&&(intent.entry.text!==text||(intent.entry.kind??"")!==(note?"note":"")||(note&&(intent.entry.id!==note.entry_id||intent.entry.title!==note.title||intent.entry.summary!==note.summary||intent.expected_revision!==note.expected_revision))))throw failure("pa_outcome_unknown")
-    if(!intent){
-      const id=note?.entry_id??crypto.randomUUID(),revision=note?.expected_revision??memory.view.memory.revision
-      intent={command:command(key,"memory_save"),expected_revision:revision,entry:{id,key,project:memory.view.bot.project,text,revision,sources:[],forgotten:false,...(note?{kind:"note",title:note.title,summary:note.summary}:{})}}
-      memorySave.current=intent
-    }
-    const request=intent
-    let attempted=false
-    try{await mutate((_,signal)=>{attempted=true;return source.saveMemory(request,signal)})}
-    catch(error){if(!attempted||!memoryOutcomeUnknown(error))memorySave.current=null;throw error}
-    memorySave.current=null
-    await memoryPanel.open()
-  }
-  const forgetMemory=async(sourceIDs:string[])=>{
-    if(!memory||!sourceIDs.length)return
-    if(memorySave.current)throw failure("pa_outcome_unknown")
-    let intent=memoryForget.current
-    const ids=[...new Set(sourceIDs)].sort()
-    if(intent&&JSON.stringify(intent.source_ids)!==JSON.stringify(ids))throw failure("pa_outcome_unknown")
-    if(!intent){intent={command:command(key,"forget"),project:memory.view.bot.project,expected_revision:memory.view.memory.revision,source_ids:ids};memoryForget.current=intent}
-    const request=intent
-    let attempted=false
-    try{await mutate((_,signal)=>{attempted=true;return source.forget(request,signal)})}
-    catch(error){if(!attempted||!memoryOutcomeUnknown(error))memoryForget.current=null;throw error}
-    memoryForget.current=null
-    void handoff.refresh()
-    await memoryPanel.open()
-    void refresh(true)
-  }
+  const {projectMemoryPages,readMemory,botMemoryPage,memory,memoryLoading,memoryTimedOut,memoryShown,memoryPanel,memoryError,
+    saveMemory,forgetMemory,memorySave,memoryForget,memoryNoteDraft,setMemoryNoteDraft}=useChatMemory({source,current,botKey:key,scope,valid,mutate,
+    revision:head?.memory_revision,onForgotten:()=>void handoff.refresh(),refresh})
   // Opening a conversation draws chat-shaped placeholders after 150ms, until its first read answers.
   const chatSkeleton=useShowAfter(!data&&!error)
   const bot=data?.bot??summary.bot, parts=partitionMessages(messages,turns)
@@ -1771,17 +1497,6 @@ ${currentDraft}`:submitted)
         onDetail={readTraceDetail} onPreview={readTracePreview} w={w}/></div>
   }
   const orphanTraces=traceSummaries.filter(row=>row.turn_id!==liveTraceTurn&&!turnAnchors.has(row.turn_id))
-  const queueEditorOpen=!!queueEditor&&turns.some(turn=>turn.id===queueEditor.turnID&&turn.queue_edit_id===queueEditor.editID)
-  useLayoutEffect(()=>{
-    if(!queueEditorOpen)return
-    const input=queueEditorInput.current,viewport=window.visualViewport
-    input?.focus({preventScroll:true})
-    const reveal=()=>input?.closest(".pa-queued")?.scrollIntoView({block:"nearest"})
-    let frame=0
-    const later=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(reveal)}
-    reveal();viewport?.addEventListener("resize",later)
-    return()=>{cancelAnimationFrame(frame);viewport?.removeEventListener("resize",later)}
-  },[queueEditorOpen])
   const queuedCount=head?.queued_turn_count??0
   const unknownCount=head?.unknown_turn_count??0
   const restartMessages=new Map(messages.filter(message=>message.notice?.key==="restart_continuation").map(message=>[message.turn_id,message]))
@@ -1833,65 +1548,14 @@ ${currentDraft}`:submitted)
     setLegacyRemoveFailed(!view.unverifiedDrafts.dismiss(draftKey,scope))
     repaintJournal()
   }
-  const openTask=(task:BackgroundTask,button:HTMLButtonElement)=>{
-    taskOpener.current=button
-    if(task.worker)setSelectedTask(task.id)
-    openInfo("details")
-  }
+  const {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping:backgroundStopping,outcomes:backgroundOutcomes,error:backgroundError}=useBackgroundTasks({
+    source,current,bot,identity,enabled,valid,recovering:()=>recovery.current,refresh:()=>refresh(),taskRows,openDetails:()=>openInfo("details"),identityButton,w})
   const renderExchangeWork=(exchangeID:string,sender:W.ProjectAssistantBot|undefined,name:string)=>{
     const task=tasks.find(item=>item.id===exchangeID)
     return task&&<BackgroundHandoff task={task} sender={sender} senderName={name} self={bot} open={openTask} stop={task=>void stopTask(task)} stopping={backgroundStopping} outcomes={backgroundOutcomes} writable={enabled&&!!data&&canWrite(data.source)} w={w}/>
   }
 
   const selected=infoOpen?tasks.find(task=>task.id===selectedTask&&task.worker):undefined
-  const closeTask=()=>{
-    setSelectedTask("")
-    requestAnimationFrame(()=>{const opener=taskOpener.current;if(opener?.getClientRects().length)opener.focus({preventScroll:true});else identityButton.current?.focus({preventScroll:true})})
-  }
-  useEffect(()=>()=>backgroundStopControl.current?.abort(),[identity,source])
-  useEffect(()=>{
-    if(!taskRows)return
-    setBackgroundOutcomes(old=>{
-      const pending=Object.entries(old)
-      const live=pending.filter(([id])=>taskRows.some(task=>task.id===id&&liveBackgroundTask(task)))
-      return pending.length===live.length?old:Object.fromEntries(live)
-    })
-  },[taskRows])
-  const stopTask=async(task:BackgroundTask)=>{
-    const worker=task.worker
-    if(!worker||!source.view||!enabled||!valid()||recovery.current||backgroundStopControl.current||backgroundOutcomes[task.id])return
-    const control=new AbortController()
-    backgroundStopControl.current=control
-    setBackgroundStopping(task.id);setBackgroundError("")
-    const settle=(outcome:BackgroundStopOutcome)=>setBackgroundOutcomes(old=>({...old,[task.id]:outcome}))
-    let attempted=false
-    try{
-      const query:W.ProjectAssistantReadViewRequest={key:worker,conversation_id:task.id,mode:"snapshot",source_epoch:"",cursor:"",after_seq:0,page_size:1}
-      const snapshot=readView(await authorized(source,current,signal=>source.view!(query,signal),control.signal),query,{key:worker,conversation_id:task.id,project:bot.project})
-      if(!canWrite(snapshot.source))throw failure("pa_read_only")
-      const turnID=snapshot.head.conversation.active_turn_id||snapshot.snapshot?.pending_turns.find(turn=>turn.state==="accepted"||turn.state==="queued")?.id
-      if(!turnID){if(valid())void refresh();return}
-      const action=command(worker,"stop")
-      const result=await authorized(source,current,signal=>{
-        attempted=true
-        return source.stop({command:action,fence:snapshot.head.current_fence,turn_id:turnID},signal)
-      },control.signal)
-      if(!valid())return
-      const {receipt}=result
-      if(result.contract_version!=="project-assistants.v1"||receipt?.command?.operation!=="stop"||
-        receipt.command.idempotency_key!==action.idempotency_key||botIdentity(receipt.command.key)!==botIdentity(worker)||receipt.resource_id!==turnID){
-        settle("unknown")
-      }else if(receipt.state==="failed")setBackgroundError(w.failed)
-      else settle(receipt.state==="accepted"||receipt.state==="delivered"?"acknowledged":"unknown")
-      void refresh()
-    }catch(error){
-      if(valid()&&!control.signal.aborted){
-        if(attempted&&memoryOutcomeUnknown(error))settle("unknown")
-        else setBackgroundError(errorCode(error))
-        void refresh()
-      }
-    }finally{backgroundStopControl.current=null;if(valid())setBackgroundStopping("")}
-  }
   useLayoutEffect(()=>{
     if(!thread||!data||focusedThread.current===thread.id)return
     focusedThread.current=thread.id
@@ -1938,13 +1602,7 @@ ${currentDraft}`:submitted)
   </article>
   return <section className={`pa-chat-layout pa-chat-surface${infoOpen?" pa-info-open":""}`} aria-label={thread?.title??bot.name}><div className="pa-chat" inert={!!browserOpener} data-reconnecting={reconnecting||undefined}
     {...dragHandlers} data-file-drag={dropTarget?(dropTarget.refusal?"refused":"ready"):undefined}>
-    {dropTarget&&<div className="pa-drop-target" data-refused={dropTarget.refusal?true:undefined} role="status" aria-live="polite">
-      <div className="pa-drop-target-label">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{dropTarget.refusal?<><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></>:<><path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/></>}</svg>
-        <strong>{dropTarget.refusal?w.dropBlocked:canInput?w.dropAttach:w.dropAttachImages}</strong>
-        <span>{dropTarget.refusal||w.dropAttachHint}</span>
-      </div>
-    </div>}
+    {dropTarget&&<ChatDropTarget refusal={dropTarget.refusal} canInput={canInput} w={w}/>}
     {thread?<header className="pa-chat-header pa-thread-header">
       <button ref={identityButton} type="button" className="pa-circle" onClick={onBack} aria-label={w.backgroundBack}>‹</button>
       <div className="pa-thread-heading"><h2>{thread.title}</h2><small><span className="pa-thread-state" data-state={thread.state}>{backgroundTaskLabel(thread,w)}</span>
@@ -2015,51 +1673,8 @@ ${currentDraft}`:submitted)
         <Trace summaries={orphanTraces} details={details} incomplete={moreOrphanTraces} more={moreOrphanTraces} onMore={loadMoreTraces} onDetail={readTraceDetail}
           onPreview={readTracePreview} w={w}/>}
       {!!activeTurn&&sendingBubble}
-      {parts.queued.length>0&&<div className="pa-queue" role="list" aria-label={w.queued}>{parts.queued.map(message=>{
-      const queuedTurn=turns.find(turn=>turn.message_id===message.id&&turn.state==="queued")
-      const pending=queueAction?.id===message.id?queueAction.operation:null
-      const hold=queuedTurn?.queue_edit_id
-      const editable=!thread&&message.kind==="user"&&!decisionReplyOf(message)&&!!queuedTurn&&source.canEditQueue?.()&&!!source.editQueue
-      const editor=editable&&queueEditor&&queueEditor.turnID===queuedTurn.id&&queueEditor.editID===hold?queueEditor:null
-      return <div className="pa-queued" role="listitem" data-editing={editor?true:undefined} key={message.id} aria-busy={pending?true:undefined}>
-        <div className="pa-queued-content">
-          <span className="pa-queued-preview"><span className="pa-queued-label">{queuedLabel(message.id,turns,queuePaused,w)} · </span><QueuedText message={message} mentions={mentions} w={w}/></span>
-          <small className="pa-queued-reason">{steerFallbackReason(steerFallback(queuedTurn),w)}</small>
-          {editor&&<textarea className="pa-queued-editor" ref={queueEditorInput} rows={1} cols={1}
-            aria-label={w.editQueued} aria-description={w.queueHeld} value={decodeBotMentions(editor.text).display} disabled={!enabled||queueEditBusy}
-            onChange={event=>setQueueEditor({...editor,text:encodeBotMentions(event.target.value,decodeBotMentions(editor.text).picks)})}/>}
-        </div>
-        <div className="pa-queued-actions">{editor?<>
-          <button className="pa-queued-action" type="button" aria-label={w.save} title={w.save}
-            disabled={!enabled||busy||queueEditBusy||!editor.text.trim()&&!message.files?.length&&!message.attachments?.length}
-            onClick={()=>void editQueued("save",editor.turnID,editor.editID,editor.text)}>
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3.5 8 3 3 6-6"/></svg>
-          </button>
-          <button className="pa-queued-action" type="button" aria-label={w.queueKeepOriginal} title={w.queueKeepOriginal}
-            disabled={!enabled||busy||queueEditBusy}
-            onClick={()=>void editQueued("cancel",editor.turnID,editor.editID,"")}>
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>
-          </button>
-        </>:<>
-          {editable&&<button className="pa-queued-action pa-queued-edit" type="button" aria-label={w.editQueued}
-            aria-description={hold?w.queueHeld:undefined} title={hold?`${w.editQueued} · ${w.queueHeld}`:w.editQueued}
-            disabled={!enabled||busy||queueEditBusy||queueEditorOpen}
-            onClick={()=>hold?setQueueEditor({turnID:queuedTurn.id,editID:hold,text:message.text}):void editQueued("begin",queuedTurn.id,"",message.text)}>
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>
-          </button>}
-          {queuedTurn&&(source.canReplyInput?.()||!message.files?.length&&!message.attachments?.length)&&queuedSendNow(source,queuedTurn,activeTurn,refusedSteeringTurn(view,steeringScope))&&
-            <button type="button" className="pa-queued-action pa-queued-send" aria-label={w.sendNow} title={w.sendNow}
-              disabled={!enabled||busy||queueEditBusy||!!hold} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"send_now")}>
-              {pending==="send_now"?<span className="pa-send-spinner" aria-hidden="true"/>:"↳"}
-            </button>}
-          {queuedTurn&&source.canUnqueue?.()&&
-            <button type="button" className="pa-queued-action pa-queued-remove" aria-label={w.removeQueued} title={w.removeQueued}
-              disabled={!enabled||busy||queueEditBusy} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"stop")}>
-              {pending==="stop"?<span className="pa-send-spinner" aria-hidden="true"/>:"×"}
-            </button>}
-        </>}</div>
-      </div>
-    })}</div>}
+      <ChatQueue queued={parts.queued} turns={turns} queue={queue} actions={queueActions} thread={!!thread} source={source} view={view} steeringScope={steeringScope}
+        enabled={enabled} busy={busy} mentions={mentions} activeTurn={activeTurn} paused={queuePaused} w={w}/>
       {handoff.available&&<HandoffCard card={handoff.card} language={language} enabled={enabled&&!busy&&!unknown} busy={handoff.busy} error={handoff.error}
         onEdit={(ref,text)=>handoff.update("edit",ref,text)} onKeep={ref=>void handoff.update("keep",ref)}
         onHistory={viewHandoffHistory} onRefresh={()=>void handoff.refresh()} onEditing={setEditingHandoff}/>}
@@ -2112,7 +1727,7 @@ ${currentDraft}`:submitted)
       {!draftDurable&&<p role="status">{w.draftUnavailable}</p>}
       {filesLost&&<p role="alert">{w.filesLost} <button type="button" onClick={()=>{rememberFiles(false);setFilesLost(false)}}>{w.discardFiles}</button></p>}
       {fileError&&<p role="alert">{fileError}</p>}
-      {queueEditError&&<p role="alert">{w.queueEditFailed} ({queueEditError})</p>}
+      {queue.editError&&<p role="alert">{w.queueEditFailed} ({queue.editError})</p>}
       {!thread&&<ContextActionStatusRow compact={compact} freshSessionNotice={freshSessionNotice} w={w}
         onRetryCompact={()=>void compactNow()} onDismissCompact={()=>setCompactRequest(null)} onDismissFreshSession={dismissFreshSession}/>}
       {!thread&&data&&<div className="pa-chat-metadata">
@@ -2161,9 +1776,6 @@ ${currentDraft}`:submitted)
   </section>
 }
 
-function fileDrag(transfer:DataTransfer) {
-  return Array.from(transfer.types).includes("Files")||transfer.files.length>0
-}
 function pictureFile(file:File) {
   if(file.type.startsWith("image/"))return file
   if(file.type)return null
@@ -2179,12 +1791,6 @@ function compactBlockFor(enabled:boolean,agent:string,working:boolean,session:bo
   return session?null:"noSession"
 }
 
-/** A queued message's words: a decision card's answer on one line, else the text or its pictures. */
-function QueuedText({message,mentions,w}:{message:W.ProjectAssistantMessage;mentions:BotMentionCandidate[];w:Words}){
-  const reply=decisionReplyOf(message)
-  if(reply)return <><span className="pa-queued-decision">{w.decisionReplyLabel} · </span>{reply.answer}</>
-  return message.text?<BotMentionText text={message.text} candidates={mentions}/>:<>{queuedAttachments(message,w.heldPictures)}</>
-}
 
 function ChatWorkArea({tasks,appearance,open,stop,stopping,outcomes,writable,showDispatched,snapshotWork,timeline,work,ownProjectID,onOpenWork,w}:Parameters<typeof BackgroundCapsule>[0]&{
   showDispatched:boolean;snapshotWork:readonly W.ProjectAssistantWorkLink[];timeline:readonly W.ProjectAssistantReadViewItem[];work?:W.ProjectAssistantDispatchedWork;ownProjectID?:string
