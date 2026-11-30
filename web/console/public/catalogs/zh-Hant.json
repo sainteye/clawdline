@@ -13843,6 +13843,8 @@
   "ui.unsupportedAgentHint": "已存的 Agent 語言不在介面語言選項內；如需切換介面，請在上方重新選擇。",
   "ui.unsupportedHint": "已存的介面語言尚未提供，請重新選擇支援的語言。",
   "ui.unsupportedValue": "未支援的已存選項：{value}",
+  "ui.scheduleClockOwnedByCloud": "請在 Clawdline Cloud 開啟這筆排程，變更執行時間。",
+  "ui.scheduleClockVerifyFailed": "目前無法確認這筆排程由誰計時，請等 Clawdline Cloud 恢復連線後再試。",
   "ui.workItemCreated": "工作項目已建立",
   "verify.accept": "驗收通過",
   "verify.accepted": "已通過",

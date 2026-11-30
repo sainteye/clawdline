@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS schedule_files (
   first_seen  INTEGER NOT NULL DEFAULT 0,
   last_fire   INTEGER NOT NULL DEFAULT 0,
   last_missed INTEGER NOT NULL DEFAULT 0,
-  updated_at  INTEGER NOT NULL
+  updated_at  INTEGER NOT NULL,
+  cloud_clock INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS schedule_runs (
   task_id     TEXT    PRIMARY KEY,
@@ -65,7 +66,14 @@ CREATE INDEX IF NOT EXISTS schedule_webhook_deliveries_state
 `
 
 func openSchedules(db *sql.DB) error {
-	_, err := db.Exec(scheduleSchema)
+	if _, err := db.Exec(scheduleSchema); err != nil {
+		return err
+	}
+	hasClock, err := hasColumn(db, "schedule_files", "cloud_clock")
+	if err != nil || hasClock {
+		return err
+	}
+	_, err = db.Exec("ALTER TABLE schedule_files ADD COLUMN cloud_clock INTEGER NOT NULL DEFAULT 0")
 	return err
 }
 
@@ -78,6 +86,7 @@ type ScheduleFile struct {
 	// run was still working, or missed.
 	LastFire   time.Time
 	LastMissed time.Time
+	CloudClock bool
 }
 
 func unix(t time.Time) int64 {
@@ -117,7 +126,7 @@ func fromUnix(n int64) time.Time {
 // instant the clock ticked (docs/plan.md §3.2).
 func (s *Store) ScheduleFiles(ctx context.Context) ([]ScheduleFile, error) {
 	rows, err := s.rd.QueryContext(ctx,
-		`SELECT id, body, first_seen, last_fire, last_missed FROM schedule_files ORDER BY id ASC`)
+		`SELECT id, body, first_seen, last_fire, last_missed, cloud_clock FROM schedule_files ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +137,7 @@ func (s *Store) ScheduleFiles(ctx context.Context) ([]ScheduleFile, error) {
 		var f ScheduleFile
 		var body string
 		var seen, fire, missed int64
-		if err := rows.Scan(&f.ID, &body, &seen, &fire, &missed); err != nil {
+		if err := rows.Scan(&f.ID, &body, &seen, &fire, &missed, &f.CloudClock); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -204,6 +213,20 @@ func (s *Store) ReplaceScheduleFile(ctx context.Context, id string, body []byte)
 	return n > 0, nil
 }
 
+// SaveScheduleFile writes the task and its clock ownership together. Keeping ownership
+// outside the file lets an older daemon still read and run the trigger-only executor.
+func (s *Store) SaveScheduleFile(ctx context.Context, previous ScheduleFile, body []byte, cloudClock bool) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE schedule_files SET body = ?, updated_at = ?, cloud_clock = ?
+		  WHERE id = ? AND body = ? AND cloud_clock = ?`,
+		string(body), time.Now().Unix(), cloudClock, previous.ID, string(previous.Body), previous.CloudClock)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // DeleteScheduleFile removes a schedule. Its runs stay: they are tasks with
 // their own records, and removing a schedule is not cancelling its work. Its
 // webhook binding goes with it, in the same transaction: a moved schedule's
@@ -248,7 +271,7 @@ func (s *Store) MarkScheduleFire(ctx context.Context, id string, fire time.Time,
 // one state directory, or a timer and a manual run, cannot both claim it.
 func (s *Store) ClaimScheduleFire(ctx context.Context, id string, fire time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE schedule_files SET last_fire = ? WHERE id = ? AND last_fire < ?`, fire.Unix(), id, fire.Unix())
+		`UPDATE schedule_files SET last_fire = ? WHERE id = ? AND last_fire < ? AND cloud_clock = 0`, fire.Unix(), id, fire.Unix())
 	if err != nil {
 		return false, err
 	}

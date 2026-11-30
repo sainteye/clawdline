@@ -367,6 +367,22 @@ func TestASessionCanArrangeARepeatingScheduleOnAPersonsRun(t *testing.T) {
 		t.Fatalf("the person's change was refused: %d %s", updated.Code, updated.Body)
 	}
 
+	executor := dailySchedule(s.place, "Cloud executor", "10:30")
+	delete(executor, "at")
+	delete(executor, "days")
+	executor["trigger_only"] = true
+	executor["cloud_clock"] = true
+	reservation, _ := s.ask(t, 1, map[string]any{"type": "schedule-update", "session": cloudops.MachineReplySession,
+		"request": "reserve-cloud-clock", "id": made.Schedule.ID, "schedule": executor})
+	if !reservation.OK() {
+		t.Fatalf("the Cloud editor could not reserve its executor: %+v", reservation)
+	}
+	rewrite := s.orchestratorWrite(t, http.MethodPatch,
+		"/v1/orchestrator/schedules/"+made.Schedule.ID, "session-cron-set-local-clock", changed)
+	if rewrite.Code != http.StatusConflict || !strings.Contains(rewrite.Body.String(), "schedule_cloud_clock") {
+		t.Fatalf("the authorized Session took over a Cloud executor: %d %s", rewrite.Code, rewrite.Body)
+	}
+
 	proof := map[string]any{"session_id": conversation, "via": map[string]any{"run": run.ID}}
 	deleted := s.orchestratorWrite(t, http.MethodDelete,
 		"/v1/orchestrator/schedules/"+made.Schedule.ID, "session-cron-5", proof)

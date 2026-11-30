@@ -56,7 +56,7 @@ web/console/src/pages/projects/ProjectFolderPicker.tsx	ProjectFolderPicker	142	3
 web/console/src/pages/projects/ProjectMemory.tsx	ProjectMemory	110	35
 web/console/src/pages/projects/ProjectSetup.tsx	ProjectSetup	149	38
 web/console/src/pages/projects/ProjectSync.tsx	ProjectSync	126	29
-web/console/src/pages/schedules.tsx	Schedule	838	185
+web/console/src/pages/schedules.tsx	Schedule	827	182
 web/console/src/pages/schedules.tsx	ScheduleHistory	517	115
 web/console/src/pages/schedules.tsx	Schedules	265	62
 web/console/src/pages/settings/BrowserSettingsBlock.tsx	BrowserSettingsBlock	110	32

@@ -142,5 +142,13 @@
   "projects.setupViewSharingFor": {
     "en": "View Claude and Codex sharing for {arg0}",
     "zh-Hant": "檢視 {arg0} 的 Claude／Codex 共用"
+  },
+  "ui.scheduleClockOwnedByCloud": {
+    "en": "Open this schedule in Clawdline Cloud to change when it runs.",
+    "zh-Hant": "請在 Clawdline Cloud 開啟這筆排程，變更執行時間。"
+  },
+  "ui.scheduleClockVerifyFailed": {
+    "en": "This machine could not verify who keeps time for this schedule. Retry when Clawdline Cloud is available.",
+    "zh-Hant": "目前無法確認這筆排程由誰計時，請等 Clawdline Cloud 恢復連線後再試。"
   }
 }

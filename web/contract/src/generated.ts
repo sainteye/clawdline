@@ -10656,6 +10656,16 @@ export interface ScheduleRecord {
   archive_codex_conversation?: boolean
   catch_up_hours: number
   close_tab: string
+
+  /**
+   * True when Cloud owns this executor's timing.
+   */
+  cloud_clock?: boolean
+
+  /**
+   * This daemon can reserve Cloud ownership on update.
+   */
+  cloud_clock_supported?: boolean
   enabled: boolean
   file: string
   fired_at?: number
@@ -10706,6 +10716,12 @@ export interface ScheduleRequest {
   at?: string
   catch_up_hours?: number
   close_tab?: string
+
+  /**
+   * PATCH only. The Cloud schedule editor sets true with trigger_only to reserve
+   * Cloud ownership before arming its clock.
+   */
+  cloud_clock?: boolean
   days?: string[]
   enabled?: boolean
 
@@ -10863,6 +10879,10 @@ export interface ScheduleSaved {
 }
 
 export interface ScheduleSummary {
+  /**
+   * This daemon can reserve Cloud ownership on update.
+   */
+  cloud_clock_supported?: boolean
   enabled: boolean
   id: string
   next_fire?: number

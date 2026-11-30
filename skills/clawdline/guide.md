@@ -1282,6 +1282,10 @@ person explicitly asked for that change.
 `POST /v1/orchestrator/schedules/<id>/run` runs one now. Read the created or changed schedule back
 before reporting success.
 
+For a schedule timed by Clawdline Cloud, use the schedule editor in Clawdline Cloud to
+change when it runs. Its machine record is an executor. If a local save returns
+`schedule_cloud_clock` or `schedule_clock_unavailable`, it kept the existing timing.
+
 Without `via`, the orchestrator token remains limited to a one-time `on` schedule. An invented,
 expired, or other-session run is refused as `run_unknown`, `run_expired`, or `run_other_session`;
 malformed proof is `invalid_user_authorization`. If the person typed straight into a terminal,

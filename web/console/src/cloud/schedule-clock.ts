@@ -31,13 +31,14 @@ export function clockRule(payload: ScheduleBody): ScheduleClockRule {
 }
 
 /** Only the task is sent to the machine. This record can never fire on its clock. */
-export function clockExecutor(payload: ScheduleBody): ScheduleBody {
+export function clockExecutor(payload: ScheduleBody, reserveOwnership = false): ScheduleBody {
   const executor = { ...payload, trigger_only: true as const }
   delete executor.at
   delete executor.days
   delete executor.on
   delete executor.every_days
   delete executor.start
+  if (reserveOwnership) executor.cloud_clock = true
   return executor
 }
 

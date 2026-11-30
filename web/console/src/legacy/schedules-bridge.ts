@@ -125,6 +125,8 @@ export interface ScheduleRecord {
   time_zone?: string
   enabled?: boolean
   file?: string
+  cloud_clock?: boolean
+  cloud_clock_supported?: boolean
   /** `{ trigger_only: true }` alone for a schedule with no time. */
   when?: { every_days?: number; start?: string; at?: string; days?: string | string[]; on?: string; trigger_only?: boolean }
   task?: {
@@ -158,7 +160,7 @@ export interface ScheduleRecord {
 /** What create and save answer. */
 export interface ScheduleWriteAnswer {
   ok?: boolean
-  schedule?: { id: string; title?: string; enabled?: boolean; next_fire?: number; time_zone?: string }
+  schedule?: Pick<ScheduleRecord, "id" | "title" | "enabled" | "next_fire" | "time_zone" | "cloud_clock_supported">
   dispatch_enabled?: boolean
 }
 
@@ -174,6 +176,7 @@ export interface ScheduleBody {
   start?: string
   days?: string | string[]
   trigger_only?: true
+  cloud_clock?: true
   place_id: string | null
   assistant: string | null
   model: string
