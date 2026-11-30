@@ -68,7 +68,10 @@ type Broker struct {
 	// holder after a handoff, or an asking Bot after completion
 	// (bot_request_effects.go). The Bot host sets it.
 	BotRequestNotice func(context.Context, BotRequestNotice) error
-	assistantMu      sync.Mutex
+	// Serializes Bot child capacity and claims checks through durable creation.
+	assistantMu sync.Mutex
+	// AssistantRootChanged refreshes a Bot's work link after the opening attempt.
+	AssistantRootChanged func(context.Context, string) error
 	// SquadActorRequired makes agent dispatch prove the bound launch and root
 	// conversation. Production enables it; isolated broker tests can exercise
 	// legacy protocol behavior without a squad catalog.
@@ -1051,40 +1054,6 @@ func (b *Broker) Authenticate(ctx context.Context, id, secret string) (Record, s
 		return Record{}, "", credentialRefusal(err)
 	}
 	return r, hash, nil
-}
-
-// admitDispatch takes one ticket from the rate window, or refuses.
-func (b *Broker) admitDispatch() error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	now := b.now()
-	kept := b.dispatches[:0]
-	for _, at := range b.dispatches {
-		if now.Sub(at) < rateWindow {
-			kept = append(kept, at)
-		}
-	}
-	b.dispatches = kept
-	limit := b.machineChildren()
-	if limit < 10 {
-		limit = 10
-	}
-	if len(b.dispatches) >= limit {
-		return refuse(http.StatusTooManyRequests, "rate_limited",
-			"Too many dispatches; wait a few minutes.")
-	}
-	b.dispatches = append(b.dispatches, now)
-	return nil
-}
-
-// refundDispatch gives the ticket back when the dispatch did not happen. A
-// refusal that consumed a ticket punishes a caller for asking correctly.
-func (b *Broker) refundDispatch() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if n := len(b.dispatches); n > 0 {
-		b.dispatches = b.dispatches[:n-1]
-	}
 }
 
 // liveTasks is every task that has not reached a terminal state.

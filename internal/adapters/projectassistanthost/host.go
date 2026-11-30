@@ -400,6 +400,7 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 		// A private thread worker dispatches for its owner's main chat on
 		// every turn, not only when it answers another Bot.
 		out.WorkOwner = peerWorkOwner(ctx, st, b)
+		out.PeerRootAllowed = personRootedPeerRequest(ctx, st, b, active)
 	}
 	if h.o.DispatchPolicy != nil {
 		p, e := h.o.DispatchPolicy(ctx, key)
@@ -439,35 +440,6 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 
 // Called at composition time, never while the host broker is being rebound by
 // another owner. Once installed, disable/enable reuses these exact objects.
-func (h *Host) connect() error {
-	if h.bridge != nil {
-		if h.o.Broker.AssistantAuthority != h.authority || h.o.Broker.AssistantWorkChanged == nil || h.o.Broker.AssistantWorkCompleted == nil {
-			return failure(pa.ScopeDenied, "broker_owner")
-		}
-		return nil
-	}
-	if h.o.Broker.AssistantAuthority != nil || h.o.Broker.AssistantWorkChanged != nil || h.o.Broker.AssistantWorkCompleted != nil {
-		return failure(pa.ScopeDenied, "broker_owner")
-	}
-	a, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{Current: h.current, ResolveProject: h.o.Projects.Resolve, Clock: h.o.Clock})
-	if err != nil {
-		return err
-	}
-	h.o.Broker.AssistantAuthority = a
-	b, err := app.NewWorkBridge(app.WorkBridgeOptions{Repository: h.store, Broker: h.o.Broker, Clock: h.o.Clock})
-	if err != nil {
-		h.o.Broker.AssistantAuthority = nil
-		return err
-	}
-	h.authority, h.bridge = a, b
-	h.o.Broker.AssistantWorkChanged = b.Sync
-	h.o.Broker.AssistantWorkCompleted = h.completeWork
-	h.o.Broker.AssistantRootDelivered = h.rootDelivered
-	h.o.Broker.AssistantRootClosed = h.rootClosed
-	h.o.Broker.BotRequestNotice = h.botRequestNotice
-	return nil
-}
-
 func (h *Host) Enable(ctx context.Context) error {
 	if !h.transition.TryLock() {
 		return failure(pa.ExecutionEffectUnknown, "host_transition")

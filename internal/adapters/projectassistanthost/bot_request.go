@@ -97,13 +97,22 @@ func botRequestAuthority(ctx context.Context, look botTurnLookup, t botRequestTu
 		if err != nil {
 			return br.Authority{}, err
 		}
+		if x.Source.Key.MachineID != key.MachineID || x.Recipient().Key != key || x.RequestTurnID != cur.ID {
+			break
+		}
 		src, err := look.Turn(ctx, x.Source.Key, x.SourceTurnID)
 		if err != nil {
 			return br.Authority{}, err
 		}
+		if src.Fence.Key != x.Source.Key || src.Fence.ConversationID != x.Source.ConversationID {
+			break
+		}
+		if src.Room != nil || src.Network != nil || src.RoutineRunID != "" {
+			break
+		}
 		switch src.Origin {
 		case pa.UserOrigin, "":
-			if src.Room != nil || src.Network != nil || src.RoutineRunID != "" || src.MessageID == "" {
+			if src.MessageID == "" {
 				return br.Authority{}, &br.Refusal{Code: br.CodeNoAuthority, Field: "origin"}
 			}
 			return br.Authority{Bot: x.Source.Key.BotID, ConversationID: x.Source.ConversationID, TurnID: src.ID, MessageID: src.MessageID}, nil
@@ -114,6 +123,14 @@ func botRequestAuthority(ctx context.Context, look botTurnLookup, t botRequestTu
 		}
 	}
 	return br.Authority{}, &br.Refusal{Code: br.CodeNoAuthority, Field: "origin"}
+}
+
+func personRootedPeerRequest(ctx context.Context, look botTurnLookup, bot pa.Bot, turn pa.Turn) bool {
+	if turn.Origin != pa.BotRequestOrigin || turn.Room != nil || turn.Network != nil || turn.RoutineRunID != "" {
+		return false
+	}
+	_, err := botRequestAuthority(ctx, look, botRequestTurn{Bot: bot, Turn: turn})
+	return err == nil
 }
 
 type botRequestArgs struct {

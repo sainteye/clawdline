@@ -37,6 +37,7 @@ func dispatchUnrequested(t *testing.T, n *nativeFixture, id string) pa.WorkLink 
 		turn, err := n.f.h.store.Turn(ctx, n.bot.Key, n.prompt.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
+	waitHostChildOpening(t, n.f.o.Broker, link.TaskID)
 	return link
 }
 
@@ -211,6 +212,7 @@ func TestWorkReviewOffPublishesOnlyUnlessRequested(t *testing.T) {
 	})
 	b := n.f.o.Broker
 	for _, task := range []string{quiet.TaskID, requested.TaskID} {
+		waitHostChildOpening(t, b, task)
 		_, secret, err := taskdir.LoadCredential(b.Tasks.Path(task))
 		if err != nil {
 			t.Fatal(err)
@@ -694,6 +696,7 @@ func TestHostRepairsClosedBotRootAndSyncsLiveClosureWithoutReview(t *testing.T) 
 		if err != nil {
 			t.Fatalf("dispatch root %s: %v", key, err)
 		}
+		waitHostRootBrief(t, f.o.Broker, link.TaskID)
 		return link
 	}
 	liveRoot := dispatchRoot("root-live-close", "Live closed root")
@@ -785,6 +788,9 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 		link, err := n.tools.Dispatch(rootCtx, key, title, "Verify review findings.", []string{})
 		if err != nil {
 			t.Fatalf("dispatch root %s: %v", key, err)
+		}
+		if link.State == pa.WorkAccepted {
+			waitHostRootBrief(t, f.o.Broker, link.TaskID)
 		}
 		return link
 	}
