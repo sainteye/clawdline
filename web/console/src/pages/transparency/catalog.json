@@ -3489,7 +3489,7 @@
           "path": "web/console/src/voice-work/narrator.ts"
         },
         {
-          "path": "web/console/src/realtime/copilot-tools.ts",
+          "path": "web/console/src/realtime/copilot-tool-defs.ts",
           "symbol": "COPILOT_TOOLS"
         },
         {
@@ -4628,7 +4628,7 @@
           "symbol": "RealtimeCopilotClient"
         },
         {
-          "path": "web/console/src/realtime/copilot-tools.ts",
+          "path": "web/console/src/realtime/copilot-actions.ts",
           "symbol": "openSessionTool"
         },
         {
@@ -4697,7 +4697,7 @@
           "symbol": "captureCopilotKey"
         },
         {
-          "path": "web/console/src/realtime/copilot-tools.ts",
+          "path": "web/console/src/realtime/copilot-session-reads.ts",
           "symbol": "sessionsSummary"
         },
         {
@@ -4741,11 +4741,11 @@
           "symbol": "RealtimeCopilotClient"
         },
         {
-          "path": "web/console/src/realtime/copilot-tools.ts",
+          "path": "web/console/src/realtime/copilot-session-reads.ts",
           "symbol": "explainReply"
         },
         {
-          "path": "web/console/src/realtime/copilot-tools.ts",
+          "path": "web/console/src/realtime/copilot-rows.ts",
           "symbol": "resolveRead"
         },
         {
@@ -4790,7 +4790,7 @@
           "symbol": "GITHUB_REPORT_GUIDANCE"
         },
         {
-          "path": "web/console/src/realtime/copilot-tools.ts",
+          "path": "web/console/src/realtime/copilot-session-reads.ts",
           "symbol": "githubChanges"
         },
         {
