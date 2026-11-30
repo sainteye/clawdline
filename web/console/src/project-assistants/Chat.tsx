@@ -1,8 +1,7 @@
 import { ContextMenu, type CompactBlock } from "./ContextMenu"
 import { ContextActionStatusRow, useContextActionStatus } from "./NewSessionStatusRow"
-import { compactRefusalCode } from "./compact-status"
-import { ChatModel, modelEdit } from "./ChatModel"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { ChatModel } from "./ChatModel"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import "../session/jump.css"
 import {BACKOFF} from "../session/transcript-follow"
 import type * as W from "@clawdline/contract"
@@ -11,7 +10,7 @@ import type { BotReadObservation } from "./read-observation"
 import { useCommittedReadPaint } from "./chat-read-paint"
 import { ChatDropTarget, useChatFileDrop } from "./chat-file-drop"
 import { useBackgroundTasks } from "./chat-background-tasks"
-import { memoryOutcomeUnknown, type ChatMutate } from "./chat-outcome"
+import { type ChatMutate } from "./chat-outcome"
 import { ChatQueue, useQueueActions, useQueueState } from "./chat-queue"
 import { useBotEdits, useBotExport } from "./chat-bot-edits"
 import { useChatMemory, type ChatLineFailure } from "./chat-memory"
@@ -19,27 +18,27 @@ import { useChatCollections } from "./chat-collections"
 import type { ChatReader } from "./chat-reader"
 import { answerPermission } from "./chat-permission-answer"
 import { compactConversation, useTurnStop } from "./chat-turn-controls"
+import { checkHeldReceipts, clearHeldAttachments, discardHeldSend, pauseComposerDraft, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
 import { useReadCursor } from "./chat-read-cursor"
 import { readEarlier } from "./chat-history"
-import { chatInitialPageRows, chatPreflightPageRows } from "./chat-reader"
+import { chatInitialPageRows } from "./chat-reader"
 import { preflightWrite } from "./chat-preflight"
 import { applyActivity, eventPageEffects } from "./chat-events"
 export { withPermissionRecovery } from "./chat-permission-answer"
-import { authorized, command, errorCode, errorField as refusalField, failure, pictureDataURL, provablyNotSent, sendBlockedByInterruptedTurn, steeringRefused, uncertainAfterSend } from "./client"
+import { authorized, command, errorCode, errorField as refusalField, failure, pictureDataURL } from "./client"
 import { botIdentity, canRead, canWrite, currentPermission, draftIdentity, permissionDeadline, sameBot, sameConversation, sameFence, type HeldOutcome, type ViewState } from "./view-state"
 import { decisionReplyOf } from "./decision-reply"
-import { answeredMemoryRows, isSendingAdmitted, memoryCardsInSection, partitionMessages, placeTurn, queuedLabel, queuedAttachments, workingSubject } from "./chat-items"
+import { answeredMemoryRows, isSendingAdmitted, memoryCardsInSection, partitionMessages, placeTurn, workingSubject } from "./chat-items"
 import type { ChatPermissionSummary } from "./chat-items"
-import {admittedReceipt,admittedMessage,admittedRow,sendAcknowledgement,ChatObservation} from "./chat-observation"
+import { admittedReceipt, admittedMessage, admittedRow, ChatObservation } from "./chat-observation"
 import {useMessageArrivals} from "./message-arrivals"
 import {browserViewingPage, localViewingReport, watchBotViewing} from "./bot-viewing"
 import {hostedConsole} from "../pages/terminal/api"
 import {failureSentence} from "../legacy/js/core/failure-text.js"
-import {traceDecision} from "./decision-trace-send"
 import {serialSnapshotRefresh} from "./snapshot-roster"
 import {chatEventDelay,chatPushSignal} from "./chat-push"
 import {ChatFollow} from "./chat-follow"
-import { readView, mergeTimeline, eventTimeline, turnSummary, queuedSendNow, steerFallback, steerFallbackReason } from "./read-views"
+import { readView, mergeTimeline, eventTimeline } from "./read-views"
 import {agentName} from "./fallback-settings"
 import { BotAvatar } from "./BotAvatar"
 import { DispatchedWorkStrip } from "./DispatchedWorkStrip"
@@ -56,12 +55,12 @@ import { LeadSetup, useLeadSetup } from "./LeadSetup"
 import {BotSidePanel,type BotInfoTab} from "./BotSidePanel"
 import {DevServers,DevServerTitle,serverTitle} from "./DevServers"
 import {useDevServerObservation} from "./useDevServerObservation"
-import { BotSettings, sameEditableSettings } from "./BotSettings"
+import { BotSettings } from "./BotSettings"
 import { toast } from "../overlays/toast"
 import { BotTemplate } from "./BotTemplate"
 import { TeamApprovals } from "./Groups"
 import { Routines } from "./Routines"
-import { MemoryPanel, projectMemoryPageSize, type MemoryNoteDraft } from "./MemoryPanel"
+import { MemoryPanel } from "./MemoryPanel"
 import {OutputLibrary} from "./OutputLibrary"
 import type {ArtifactComposerAccess,ArtifactSendResult} from "./ArtifactWorkspace"
 import { ChatRows } from "./ChatRows"
@@ -69,21 +68,21 @@ import { exchangeEntries, type ExchangeScope } from "./exchanges"
 import { HandoffCard } from "./HandoffCard"
 import { handoffWords } from "./handoff-card-words"
 import { useHandoffCard } from "./useHandoffCard"
-import {uploadInputs,MAX_INPUT_BYTES,type DraftInput} from "./inputs"
+import { MAX_INPUT_BYTES, type DraftInput } from "./inputs"
 import { Composer } from "./Composer"
-import {clearSendAttachments,loadSendAttachments,saveSendAttachments,sendAttachmentKey,type SendAttachments} from "./send-attachments"
+import { loadSendAttachments, sendAttachmentKey, type SendAttachments } from "./send-attachments"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import { BotCallBar, useBotCall, useBotCallStart } from "./BotCall"
 import { BotVoicePanel, useBotVoice } from "./BotVoicePanel"
 import type { BotVoiceObservation } from "./bot-voice-tools"
-import { botCallSendID, isBotCallSend, handoffInputRefused, type CallInput } from "./bot-call"
+import { isBotCallSend, type CallInput } from "./bot-call"
 import { PermissionCard, permissionMachineLabel, permissionState, samePermission } from "./PermissionCard"
 import { DecisionCard, decisionsUnderCapsules, isMemoryProposal, MemoryProposalReceipt, memorySuggestionInChat } from "./DecisionCard"
 import { decisionFollowUp, type DecisionFollowUp } from "./decision-focus"
 import { useChatDecisionFocus } from "./useChatDecisionFocus"
 import { useMessageFocus } from "./message-focus"
-import { Trace,traceLabel,visibleTrace,workingCategory } from "./Trace"
-import { activityOf, chatMood, liveActivity, rosterMood } from "./working"
+import { Trace,traceLabel,workingCategory } from "./Trace"
+import { chatMood, liveActivity, rosterMood } from "./working"
 import {FallbackProgress} from "./FallbackProgress"
 import { WorkingTransition } from "./WorkingTransition"
 import { ChatJump, followAfterResize, useUnseen } from "./ChatJump"
@@ -92,18 +91,15 @@ import { botWorkspaceName, providerSetupFailure, readOnlyReason, settingsReadOnl
 import { TurnInterruption, TurnReviewNotice, useTurnReviewDismissal } from "./TurnInterruption"
 import { RuleList } from "./RuleList"
 import { BotManage } from "./BotManage"
-import { seenThrough } from "./read-position"
 import { ProjectMark } from "./ProjectMark"
-import { BotMentionText, botMentionCandidates, type BotMentionCandidate } from "./BotMentionField"
-import { decodeBotMentions, encodeBotMentions } from "./bot-mentions"
-import { canMarkConversationRead, markConversationRead } from "./conversation-read"
+import { botMentionCandidates } from "./BotMentionField"
+import { canMarkConversationRead } from "./conversation-read"
 import type { Words } from "./words"
 import { ChatSkeleton, useShowAfter } from "./PaLoading"
-import { UnsentActions, retryAllowed, retryOnce, unsentDiscardKind, type RetryFailure, type RetryOutcome } from "./UnsentRetry"
-import { memoryOpener } from "./loading"
-import { BackgroundCapsule, BackgroundHandoff, BackgroundDuration, BackgroundList, BackgroundStop, backgroundTaskLabel, liveBackgroundTask, type BackgroundStopOutcome, type BackgroundTask } from "./BackgroundTasks"
+import { UnsentActions, unsentDiscardKind } from "./UnsentRetry"
+import { BackgroundCapsule, BackgroundHandoff, BackgroundDuration, BackgroundList, BackgroundStop, backgroundTaskLabel, liveBackgroundTask, type BackgroundTask } from "./BackgroundTasks"
 import { BotBrowser, BotBrowserChip, botBrowserWord } from "./BotBrowser"
-import { botBrowserSupported, browserToolTrace, toolTraceCategory } from "./bot-browser-entry"
+import { botBrowserSupported } from "./bot-browser-entry"
 
 export {EventRefreshMs,PushedEventFallbackMs} from "./chat-push"
 
@@ -128,51 +124,9 @@ function transientChatRead(error:unknown) {
 
 // These facts belong to the page's journal rows. A full reload restores a row
 // for receipt lookup or manual retry, without borrowing the old page's grant.
-const sendReplay = new WeakMap<HeldOutcome,{source:SourceClient;origin:ChatObservation}>()
-const sendFailure = new WeakMap<HeldOutcome,RetryFailure>()
-
-async function transmitChatSend(
-  source:SourceClient, current:()=>readonly SourceClient[], intent:W.ProjectAssistantSendRequest,
-  prepare:(signal:AbortSignal)=>Promise<void>, rebind?: (signal:AbortSignal)=>Promise<boolean>,
-):Promise<{attempted:boolean;receipt:W.ProjectAssistantReceipt|null;error:unknown}> {
-  const signal=new AbortController().signal
-  let attempted=false, receipt:W.ProjectAssistantReceipt|null=null
-  const post=()=>authorized(source,current,async s=>{
-    attempted=true
-    const answer=await source.send(intent,s)
-    if(!sendAcknowledgement(answer,intent))throw failure("pa_outcome_unknown")
-    receipt=answer.receipt
-  },signal)
-  try{
-    await prepare(signal)
-    try{await post()}
-    catch(error){
-      const refusal=(error as Partial<W.ProjectAssistantErrorResponse>|null)?.error
-      if(receipt||refusal?.code!=="pa_stale_generation"||refusal.field!=="fence"||!await rebind?.(signal).catch(()=>false))throw error
-      await post()
-    }
-    return {attempted,receipt,error:undefined}
-  }catch(error){return {attempted,receipt,error}}
-}
-/** Re-read a stale permission view without replaying the answer. */
-
-function retryOnReentry(row:HeldOutcome,source:SourceClient,observation:ChatObservation,recovering:string) {
-  const replay=sendReplay.get(row)
-  return replay?.source===source&&replay.origin!==observation&&row.intent.command.idempotency_key!==recovering
-}
-
-function settledRetry(held:HeldOutcome,outcome:RetryOutcome):HeldOutcome {
-  if(outcome.kind==="admitted")return {...held,receipt:outcome.receipt}
-  const rejected=outcome.kind==="rejected"
-  const refusal=rejected?{code:"pa_declined",at:Date.now()}:outcome.failure
-  const row={...held,...(rejected||outcome.editable&&!retryAllowed(refusal)?{needsEdit:true}:{}),...(rejected?{superseded:true}:{})}
-  sendFailure.set(row,refusal)
-  return row
-}
 
 type PermissionViewCard={summary:W.ProjectAssistantReadPermissionSummary;offer?:W.ProjectAssistantPermissionOffer}
 
-const TURN_REVIEW_PREFIX = "review-interrupted-"
 
 export function pendingPermissionView(head:W.ProjectAssistantReadViewHead|null,cards:readonly PermissionViewCard[],now:number) {
   if(!head||head.pending_permission_count===0)return {count:0,nextDeadline:Infinity}
@@ -318,7 +272,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   useEffect(()=>hostedConsole()?undefined:watchBotViewing(key.bot_id,scope.conversation_id,browserViewingPage(),localViewingReport),[key.bot_id,scope.conversation_id])
   const lent=useRef<ChatReader|null>(null)
   const collections=useChatCollections(lent,source,recoveryRequired)
-  const {permissionsRead,permissions,permissionRows,observedBrowserTraces,traceSummaries,traceRows,details,detailRows,permissionMore,traceMore,
+  const {permissionsRead,permissions,permissionRows,observedBrowserTraces,traceSummaries,details,permissionMore,traceMore,
     collection,readTraceDetail,readTracePreview,readPermissionDetails}=collections
   const [turns,setTurns]=useState<W.ProjectAssistantReadTurnSummary[]>([]),[activity,setActivity]=useState<Record<string,string>>({})
   const [permissionTick,setPermissionTick]=useState(0)
@@ -354,11 +308,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const retryInFlight=useRef(false)
   const assetKey=(id:string,attempt?:string)=>sendAttachmentKey(draftKey,scope.conversation_id,id,attempt)
   const attachmentsFor=(held:HeldOutcome)=>assetKey(held.intent.command.idempotency_key,held.intent.command.client_attempt_id)
-  const clearPendingAttachments=(held:HeldOutcome)=>{
-    const saved=attachmentsFor(held)
-    if(valid())setPendingAttachments(old=>{if(!(saved in old))return old;const next={...old};delete next[saved];return next})
-    void clearSendAttachments(saved)
-  }
+  const clearPendingAttachments=(held:HeldOutcome)=>clearHeldAttachments(sendCtx(),held)
   const repaintJournal=()=>setJournalRevision(n=>n+1)
   const legacyBlocked=()=>!!view.unverifiedDrafts.active(draftKey,scope)||!!view.unverifiedDrafts.problem(draftKey)
     || (entryUnknown.current&&!view.unverifiedDrafts.continuing(draftKey,scope))
@@ -651,44 +601,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     view.stage(recoveryKey,id);view.flush(recoveryKey);setRecoveringID(id);setSkipMissing(false)
   }
   const pausedAssets=useRef<SendAttachments|null>(null)
-  const pauseComposer=()=>{
-    const {quote,images,files}=composerState.current
-    const text=view.draft(draftKey),recoveringID=view.draft(recoveryKey)
-    const present=!!(text||quote||images.length||files.length)
-    view.stage(pausedKey,present?JSON.stringify({text,quote,recoveringID,skipMissing,pictureCount:images.length,fileCount:files.length}):"")
-    view.flush(pausedKey);setPaused(present)
-    pausedAssets.current={images,files}
-    if(images.length||files.length)void saveSendAttachments(assetKey(pausedKey),{images,files}).catch(()=>setDraftDurable(false))
-    else void clearSendAttachments(assetKey(pausedKey))
-  }
-  const resumeComposer=async()=>{
-    const serialized=view.draft(pausedKey)
-    if(!serialized)return
-    let previous:{text:string;quote:string;recoveringID?:string;skipMissing?:boolean;pictureCount?:number;fileCount?:number}
-    try{previous=JSON.parse(serialized)}catch{return}
-    const assets=pausedAssets.current??await loadSendAttachments(assetKey(pausedKey)).catch(()=>null)
-    if(!valid()||view.draft(pausedKey)!==serialized)return
-    pauseComposer()
-    changeText(previous.text);setQuote(previous.quote)
-    if(previous.quote)view.quotes.set(draftKey,previous.quote);else view.quotes.delete(draftKey)
-    setImages(assets?.images??[]);setFiles(assets?.files??[]);setFilesLost((previous.pictureCount??0)>(assets?.images.length??0)||(previous.fileCount??0)>(assets?.files.length??0));rememberFiles(!!assets?.files.length)
-    const previousID=previous.recoveringID
-    setRecovery(previousID&&view.heldOutcomes.find(draftKey,previousID)?previousID:"")
-    setSkipMissing(!!previous.skipMissing);flush()
-  }
-  const restoreSend=(held:HeldOutcome)=>{
-    const intent=held.intent as W.ProjectAssistantSendRequest,id=intent.command.idempotency_key
-    const assets=pendingAttachments[attachmentsFor(held)]
-    if(busy||recoveringID||paused||!valid()||!sameConversation(intent.fence,scope))return
-    sendReplay.delete(held)
-    pauseComposer()
-    changeText(intent.text);setQuote(intent.quote_message_id)
-    if(intent.quote_message_id)view.quotes.set(draftKey,intent.quote_message_id);else view.quotes.delete(draftKey)
-    setImages(assets?.images??intent.images?.map(url=>({id:crypto.randomUUID(),url}))??[]);setFiles(assets?.files??[])
-    setFilesLost(false);rememberFiles(false);setFileError("");setRecoveryNotice("")
-    setRecovery(id);flush()
-    scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")?.focus()
-  }
+  const pauseComposer=()=>pauseComposerDraft(sendCtx())
+  const resumeComposer=()=>resumeComposerDraft(sendCtx())
+  const restoreSend=(held:HeldOutcome)=>restoreSendDraft(sendCtx(),held)
   const mountedRecovery=useRef(recovering)
   // effect-exception(edited-state): Restores a recovered send's attachments into the composer the person is editing.
   useEffect(()=>{
@@ -753,118 +668,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const sendAuthorityLost=["pa_revoked","pa_unpaired","pa_scope_denied","pa_unsupported","pa_disabled"].includes(error)&&!(error==="pa_unsupported"&&errorField==="steering")
   const canTryText=textOnlyDraft&&!thread&&!unknown&&!legacyBlocked()&&!sendAuthorityLost
   const sendInFlight=useRef(false)
-  const send=async(additional?:{message?:W.ProjectAssistantMessage;text:string}):Promise<ArtifactSendResult>=>{
-    const refused={state:"refused"} as const
-    const artifact=additional?.message
-    const review=!!additional&&!artifact
-    const plain=additional
-      ?!thread&&!sendAuthorityLost&&handoff.card?.state!=="draft"&&!!additional.text.trim()
-      :canTryText&&!!text.trim()
-    if(!valid()||leadSetup.blocked||call.active||busy||sendInFlight.current||imageReads.current>0||unknown||legacyBlocked()||(!additional&&(filesLost||(!skipMissing&&(missingPictures>0||missingFiles>0))))||editingHandoff||handoff.mutating()
-      ||(!additional&&!text.trim()&&images.length===0&&files.length===0)
-      ||handoff.error||(!plain&&!currentData.current))return refused
-    const earlier=view.heldOutcomes.get(draftKey)
-    if(earlier){
-      if(earlier.intent.command.operation!=="send"||!admittedReceipt(earlier.receipt))return refused
-      view.heldOutcomes.setAside(draftKey)
-    }
-    const handoffRef=handoff.card?.state==="draft"?handoff.card.ref:undefined
-    if(additional&&(!additional.text.trim()||handoffRef))return refused
-    if(artifact&&(!artifact.output?.artifact_id||!sameConversation(artifact.fence,scope)))return refused
-    const submitted=additional?.text??text,pictures=additional?[]:images,selected=additional?[]:files
-    const captured=headRef.current?.current_fence??(currentData.current?fence(currentData.current):{...scope,binding_id:"",generation:0})
-    const recovered=additional?undefined:recovering
-    const originalID=recovered?.intent.command.idempotency_key
-    const idempotencyKey=review?TURN_REVIEW_PREFIX+crypto.randomUUID():recovered&&!recovered.superseded?originalID:undefined
-    const sendCommand=command(key,"send",idempotencyKey)
-    if(recovered&&!recovered.superseded&&source.canRecoverSend?.())sendCommand.client_attempt_id=crypto.randomUUID()
-    const intent:W.ProjectAssistantSendRequest={command:sendCommand,fence:captured,text:submitted,quote_message_id:additional?artifact?.id??"":quote,...(handoffRef?{handoff:handoffRef}:{}),...(pictures.length?{images:pictures.map(picture=>picture.url)}:{})}
-    const id=intent.command.idempotency_key
-    sendBaselineSeq.current=messages.reduce((max,m)=>m.seq>max?m.seq:max,0)
-    sendInFlight.current=true;setBusy(true);setSending(submitted);setLocalSend(id);setReceipt(null)
-    followingRef.current=true;setFollowing(true)
-    const hold=(receipt:W.ProjectAssistantReceipt|null):HeldOutcome=>({intent,receipt,...(pictures.length?{pictures:pictures.length}:{}),...(selected.length?{files:selected.map(f=>f.file.name)}:{})})
-    // This send's own answer changes only its own journal entry: never a newer
-    // held send, and a send set aside stays aside. Then any Chat showing this
-    // Bot, including one opened after this one was left, is told once.
-    const land=(outcome:HeldOutcome|null)=>{
-      const replacement=outcome??(originalID===id?recovered:null)??null
-      if(view.heldOutcomes.settle(draftKey,id,replacement)==="active"&&replacement&&!admittedReceipt(replacement.receipt))view.heldOutcomes.setAside(draftKey)
-      if(!outcome&&(!replacement||attachmentsFor(replacement)!==attachmentsFor(hold(null))))clearPendingAttachments(hold(null))
-      if(outcome&&recovered&&attachmentsFor(recovered)!==attachmentsFor(outcome)){
-        if(originalID!==id)view.heldOutcomes.settleAside(draftKey,originalID!)
-        clearPendingAttachments(recovered)
-      }
-    }
-    const clearRecovery=()=>{
-      if(!recovered)return
-      view.stage(recoveryKey,"");view.flush(recoveryKey)
-      if(valid())setRecovery("")
-    }
-    const restore=()=>{
-      if(additional)return
-      const currentDraft=view.draft(draftKey)
-      if(currentDraft!==submitted)view.stage(draftKey,currentDraft?`${submitted}
-
-${currentDraft}`:submitted)
-      if(quote&&!view.quotes.get(draftKey))view.quotes.set(draftKey,quote)
-      if(selected.length)rememberFiles(true)
-      if(!valid())return
-      setText(view.draft(draftKey));setQuote(view.quotes.get(draftKey)??"");setImages(old=>old.length?old:pictures);setFiles(old=>old.length?old:selected)
-    }
-    // Journal at submission, before the attachment preflight can yield to navigation.
-    view.heldOutcomes.activate(draftKey,hold(null));view.heldOutcomes.beginTransport(draftKey,id)
-    if(!additional){changeText("");setImages([]);setQuote("");view.quotes.delete(draftKey);rememberFiles(false);view.flush(draftKey)}
-    const asset=attachmentsFor(hold(null)),assets={images:pictures,files:selected}
-    const saved=pictures.length||selected.length?saveSendAttachments(asset,assets).catch(()=>{if(valid())setDraftDurable(false)}):undefined
-    const prepare=async(lifetime:AbortSignal)=>{
-      const prepared=plain&&!review?undefined:mutate(async(d,s,page)=>{
-        if(review&&(page.head.unknown_turn_count===0||page.snapshot!.pending_turns.some(turn=>turn.state==="running"||turn.state==="waiting_permission")||
-          page.snapshot!.queued_messages.some(message=>message.notice?.key==="restart_continuation")))throw failure("pa_stale_version")
-        intent.fence=fence(d)
-        if(selected.length){
-          const upload=new AbortController();uploadControl.current=upload;const cancel=()=>upload.abort();s.addEventListener("abort",cancel,{once:true})
-          try{if(valid())setUploading("0%");intent.upload_ids=await uploadInputs(source,intent.fence,selected,upload.signal,(n,total)=>{if(valid()&&!upload.signal.aborted)setUploading((total?Math.floor(n*100/total):100)+"%")},d.bot.instructions.revision)}
-          finally{s.removeEventListener("abort",cancel);uploadControl.current=null;if(valid())setUploading("")}
-        }
-        view.heldOutcomes.set(draftKey,hold(null))
-      },{reportReadFailure:!review,lifetime})
-      try{await prepared}finally{await saved}
-    }
-    const rebind=plain&&!review?async(s:AbortSignal)=>{
-      const fresh=await read(request("snapshot","",chatPreflightPageRows),s)
-      if(!sameConversation(fresh.head.current_fence,scope)||sameFence(intent.fence,fresh.head.current_fence))return false
-      intent.fence=fresh.head.current_fence;view.heldOutcomes.set(draftKey,hold(null))
-      return true
-    }:undefined
-    const {receipt:answer,error:sendError,attempted}=await transmitChatSend(source,current,intent,prepare,rebind)
-    const accepted=admittedReceipt(answer),unresolved=answer?.state==="unknown"||!answer&&attempted&&uncertainAfterSend(sendError)
-    const code=answer?.state==="failed"?"pa_declined":errorCode(sendError)
-    const handoffRefused=(sendError as Partial<W.ProjectAssistantErrorResponse>|null)?.error?.field?.startsWith("handoff_")
-    const refusedSend=!accepted&&!unresolved&&!additional&&!recovered&&!handoffRefused
-      &&(attempted&&!provablyNotSent(sendError)||!valid())
-    const row=accepted||unresolved||refusedSend?hold(answer?.state==="failed"?null:answer):null
-    if(row&&unresolved&&!recovered&&!additional)sendReplay.set(row,{source,origin:observation})
-    if(row&&refusedSend){
-      const refusal:RetryFailure={code,at:Date.now(),initial:true,...(sendBlockedByInterruptedTurn(sendError)?{interrupted:true}:{})}
-      if(!retryAllowed(refusal)&&!refusal.interrupted)row.needsEdit=true
-      sendFailure.set(row,refusal)
-    }
-    land(row)
-    if(accepted||unresolved&&!recovered)clearRecovery()
-    if(!row||unresolved&&recovered)restore()
-    view.flush(draftKey)
-    view.heldOutcomes.endTransport(draftKey,id,answer);sendInFlight.current=false
-    if(valid()){
-      if(answer)observation.accept(answer)
-      setReceipt(answer);setUnknown(uncertain());setBusy(false);repaintJournal()
-      if(!accepted)setSending(null)
-      if(handoffRefused)handoff.conflict(code)
-      if(!row&&!review&&!handoffRefused)fail(sendError);else setError("")
-      if(row)void refresh(!accepted)
-    }
-    return accepted?{state:"accepted",turn:answer!.resource_id}:{state:unresolved?"unknown":"refused",code}
-  }
+  const send=(additional?:{message?:W.ProjectAssistantMessage;text:string}):Promise<ArtifactSendResult>=>sendMessage(sendCtx(),additional)
 
   const pendingRows=view.heldOutcomes.aside(draftKey).filter(row=>
     !isBotCallSend(row.intent.command.idempotency_key)&&sameConversation(row.intent.fence,scope))
@@ -893,78 +697,12 @@ ${currentDraft}`:submitted)
     if(!enabled||busy||retrying||document.visibilityState==="hidden")return
     const control=new AbortController()
     reads.current.add(control)
-    void (async()=>{
-      let received=false
-      try{
-        for(const row of pendingRows){
-          if(control.signal.aborted)break
-          if(row.superseded||admittedReceipt(row.receipt)||sendFailure.get(row)?.initial)continue
-          const intent=row.intent as W.ProjectAssistantSendRequest,id=intent.command.idempotency_key
-          if(view.heldOutcomes.transporting(draftKey,id))continue
-          const answer=source.sendReceipt&&source.canRecoverSend?.()!==false
-            ?await authorized(source,current,s=>source.sendReceipt!(intent,s),control.signal).catch(()=>null):null
-          if(control.signal.aborted||!valid()||view.heldOutcomes.find(draftKey,id)!==row)continue
-          const actual=answer?.receipt?.command?.client_attempt_id
-          if(!sendAcknowledgement(answer,{...intent,command:{...intent.command,client_attempt_id:actual}})||!admittedReceipt(answer.receipt)){
-            if(!retryOnReentry(row,source,observation,view.draft(recoveryKey)))continue
-            void retrySend(row)
-            break
-          }
-          const different=actual!==intent.command.client_attempt_id
-          const editing=view.draft(recoveryKey)===id
-          if(different&&intent.command.client_attempt_id&&!editing){
-            view.heldOutcomes.settle(draftKey,id,{...row,needsEdit:true,superseded:true})
-          }else{
-            view.heldOutcomes.settle(draftKey,id,{...row,receipt:answer.receipt})
-            if(editing){
-              const composer=composerState.current
-              const sentPictures=intent.images??pendingAttachments[attachmentsFor(row)]?.images.map(picture=>picture.url)??[]
-              const samePictures=sentPictures.length===(row.pictures??0)&&composer.images.length===sentPictures.length
-                &&composer.images.every((picture,index)=>picture.url===sentPictures[index])
-              const sameFiles=composer.files.length===(intent.upload_ids?.length??0)
-                &&composer.files.every((file,index)=>file.id===intent.upload_ids?.[index])
-              if(!different&&view.draft(draftKey)===intent.text&&composer.quote===intent.quote_message_id&&samePictures&&sameFiles){
-                changeText("");setQuote("");view.quotes.delete(draftKey);setImages([]);setFiles([]);rememberFiles(false);flush()
-              }else setRecoveryNotice(w.originalAlreadyReceived)
-              setRecovery("")
-            }
-          }
-          received=true
-        }
-        if(received){repaintJournal();void refresh(true)}
-      }finally{reads.current.delete(control)}
-    })()
+    void checkHeldReceipts(sendCtx(),control)
     return()=>{control.abort();reads.current.delete(control)}
   },[enabled,busy,retrying,head?.event_frontier,pendingKey,journalRevision,receiptCheckRevision,draftKey,source,current,valid])
-  const retrySend=async(held:HeldOutcome)=>{
-    const intent=held.intent as W.ProjectAssistantSendRequest,id=intent.command.idempotency_key
-    if(!enabled||busy||retryInFlight.current||!valid()||view.heldOutcomes.transporting(draftKey,id)||view.heldOutcomes.find(draftKey,id)!==held)return
-    const pictures=intent.images??pendingAttachments[attachmentsFor(held)]?.images.map(picture=>picture.url)??[]
-    if(pictures.length!==(held.pictures??0))return
-    retryInFlight.current=true;setRetrying(id);view.heldOutcomes.beginTransport(draftKey,id);sendReplay.delete(held)
-    const q={...intent,...(pictures.length?{images:pictures}:{})}
-    const outcome=await retryOnce(()=>authorized(source,current,s=>source.send(q,s),new AbortController().signal),
-      answer=>!sendAcknowledgement(answer,q)?null:admittedReceipt(answer.receipt)?answer.receipt:answer.receipt.state==="failed"?"rejected":null)
-    const accepted=outcome.kind==="admitted"?outcome.receipt:null
-    const replacement=settledRetry(held,outcome)
-    view.heldOutcomes.settle(draftKey,id,replacement)
-    retryInFlight.current=false;view.heldOutcomes.endTransport(draftKey,id,accepted)
-    if(valid()){
-      if(accepted)observation.accept(accepted)
-      setRetrying("");void refresh(true)
-    }
-  }
+  const retrySend=(held:HeldOutcome)=>retryHeldSend(sendCtx(),held)
   /** Removes one provisional send from this device's journal. */
-  const discardSend=(held:HeldOutcome)=>{
-    const id=held.intent.command.idempotency_key
-    if(retrying===id||view.heldOutcomes.transporting(draftKey,id)||view.heldOutcomes.find(draftKey,id)!==held)return
-    const active=view.heldOutcomes.get(draftKey)===held
-    if(!view.heldOutcomes.discard(draftKey,id)){setDiscardFailed(id);repaintJournal();return}
-    if(active){setSending(null);setUnknown(false)}
-    if(admittedReceipt(held.receipt))observation.stop(held.receipt!.resource_id)
-    setDiscardFailed("");clearPendingAttachments(held)
-    repaintJournal()
-  }
+  const discardSend=(held:HeldOutcome)=>discardHeldSend(sendCtx(),held)
   const leaveUnreadable=()=>{
     if(view.heldOutcomes.setAside(draftKey)){setUnknown(false);repaintJournal()}
   }
@@ -1068,52 +806,7 @@ ${currentDraft}`:submitted)
       frontier:callViewFrontier.current,caughtUp:handoff.ready&&h.event_frontier<=callViewFrontier.current,
     }
   }
-  const submitCall=async(input:CallInput)=>{
-    if(!handoff.ready||editingHandoff||handoff.mutating()||handoff.error||handoff.card?.state==="draft")return {state:"sendFailed" as const}
-    const intent:W.ProjectAssistantSendRequest={
-      command:command(key,"send",input.greeting?`lead-call-${input.callID}`:botCallSendID(input.callID)),
-      fence:input.fence,text:input.text,quote_message_id:"",...(input.greeting?{call_started:true}:{}),
-    }
-    const id=intent.command.idempotency_key
-    let attempted=false
-    const received:{answer:W.ProjectAssistantReceipt|null}={answer:null}
-    try{
-      await mutate(async(d,s,page)=>{
-        const idleRequired=input.greeting||!input.allowQueue
-        const waiting=d.conversation.active_turn_id||page.snapshot!.queued_messages.length||page.head.queued_turn_count
-        if(input.signal.aborted||!sameFence(input.fence,page.head.current_fence)||idleRequired&&waiting
-          ||page.head.unknown_turn_count||view.heldOutcomes.has(draftKey)||legacyBlocked())throw failure("pa_read_only")
-        view.heldOutcomes.set(draftKey,{intent,receipt:null});view.heldOutcomes.beginTransport(draftKey,id)
-        attempted=true
-        // Once the source might have admitted the turn, hangup only ends the
-        // audio lease. The original command still settles its own journal.
-        const result=await source.send(intent,s)
-        if(!sendAcknowledgement(result,intent))throw failure("pa_outcome_unknown")
-        received.answer=result.receipt
-      })
-    }catch(e){
-      if(attempted&&(handoffInputRefused(e)||input.greeting&&errorCode(e)==="pa_read_only")) {
-        view.heldOutcomes.settle(draftKey,id,null);view.heldOutcomes.endTransport(draftKey,id,null)
-        if(valid()){setReceipt(null);setUnknown(false);repaintJournal();void handoff.refresh()}
-        return {state:input.greeting&&errorCode(e)==="pa_read_only"?"skipped" as const:"sendFailed" as const}
-      }
-      if(!attempted||provablyNotSent(e)) {
-        if(attempted){view.heldOutcomes.settle(draftKey,id,null);view.heldOutcomes.endTransport(draftKey,id,null);repaintJournal()}
-        return {state:input.greeting?"skipped" as const:"sendFailed" as const}
-      }
-    }
-    const {answer}=received
-    const admitted=admittedReceipt(answer)
-    const hold=admitted||!answer||answer.state==="unknown"
-    view.heldOutcomes.settle(draftKey,id,hold?{intent,receipt:answer}:null)
-    view.heldOutcomes.endTransport(draftKey,id,answer)
-    if(answer)observation.accept(answer)
-    if(valid()){
-      repaintJournal();setReceipt(answer);setUnknown(uncertain());void refresh(true)
-    }
-    if(admitted&&answer)return {state:"admitted" as const,turn:answer.resource_id,eventSeq:answer.event_seq}
-    return {state:hold?"sendUnknown" as const:"sendFailed" as const}
-  }
+  const submitCall=(input:CallInput)=>submitCallSend(sendCtx(),input)
   const callView=callObservation()
   const {call,state:callState}=useBotCall({current:callObservation,submit:submitCall})
   const canVoiceCall=!thread&&!leadSetup.blocked&&!!callView?.caughtUp
@@ -1285,6 +978,7 @@ ${currentDraft}`:submitted)
           discardFailed={discardFailed===pendingSend.intent.command.idempotency_key} onDiscard={()=>discardSend(pendingSend)} w={w} language={language}/>
       : <small><span className="pa-send-spinner" aria-hidden="true"/>{w.sending}</small>}
   </article>
+  const sendCtx=():SendContext=>({assetKey,attachmentsFor,busy,call,canTryText,changeText,clearPendingAttachments,composerState,current,currentData,draftKey,editingHandoff,enabled,fail,fence,files,filesLost,flush,followingRef,handoff,headRef,imageReads,images,key,leadSetup,legacyBlocked,messages,missingFiles,missingPictures,mutate,observation,pauseComposer,paused,pausedAssets,pausedKey,pendingAttachments,pendingRows,quote,read,reads,recovering,recoveringID,recoveryKey,refresh,rememberFiles,repaintJournal,request,retryInFlight,retrySend,retrying,scope,scroll,sendAuthorityLost,sendBaselineSeq,sendInFlight,setBusy,setDiscardFailed,setDraftDurable,setError,setFileError,setFiles,setFilesLost,setFollowing,setImages,setLocalSend,setPaused,setPendingAttachments,setQuote,setReceipt,setRecovery,setRecoveryNotice,setRetrying,setSending,setSkipMissing,setText,setUnknown,setUploading,skipMissing,source,text,thread,uncertain,unknown,uploadControl,valid,view,w})
   return <section className={`pa-chat-layout pa-chat-surface${infoOpen?" pa-info-open":""}`} aria-label={thread?.title??bot.name}><div className="pa-chat" inert={!!browserOpener} data-reconnecting={reconnecting||undefined}
     {...dragHandlers} data-file-drag={dropTarget?(dropTarget.refusal?"refused":"ready"):undefined}>
     {dropTarget&&<ChatDropTarget refusal={dropTarget.refusal} canInput={canInput} w={w}/>}
