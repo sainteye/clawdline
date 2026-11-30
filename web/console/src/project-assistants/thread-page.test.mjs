@@ -6,12 +6,12 @@ import { build } from "esbuild"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-const {outputFiles}=await build({stdin:{contents:'export {ThreadBrief} from "./ThreadBrief";export {ChatJump,followsAfterResize,unseenCount} from "./ChatJump";export {BackgroundStop,BackgroundList,RecentBackgroundPage} from "./BackgroundTasks";export {WorkingIndicator} from "./WorkingIndicator";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
+const {outputFiles}=await build({stdin:{contents:'export {ThreadBrief} from "./ThreadBrief";export {ChatJump,followsAfterResize,unseenCount} from "./ChatJump";export {BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel} from "./BackgroundTasks";export {WorkingIndicator} from "./WorkingIndicator";export {words} from "./words"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
 const compiled={exports:{}}
 // The Markdown renderer's legacy imports look up page elements once at load.
 globalThis.document??={getElementById:()=>null,querySelector:()=>null,addEventListener(){}}
 new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)
-const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,BackgroundList,RecentBackgroundPage,WorkingIndicator,words}=compiled.exports
+const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,BackgroundList,RecentBackgroundPage,backgroundActivityLabel,WorkingIndicator,words}=compiled.exports
 const zh=words("zh-Hant"),en=words("en"),render=(c,p)=>renderToStaticMarkup(React.createElement(c,p))
 const ref=value=>({current:value})
 
@@ -76,4 +76,18 @@ test("recent background work shows one page and offers to load more", () => {
   const short=render(BackgroundList,props(finished(RecentBackgroundPage),zh))
   assert.equal(short.match(/class="pa-background-row"/g).length,RecentBackgroundPage)
   assert.doesNotMatch(short,/pa-background-more/)
+})
+
+test("a background card names a raw shell command instead of echoing it", () => {
+  for (const command of [
+    'git merge --no-ff -q lens/thread-back-returns -m "Merg…',
+    "npm test",
+    "go test ./internal/config",
+    "tools/check.sh --quick ./web",
+    "./run.sh",
+    "ls -la web",
+  ]) assert.equal(backgroundActivityLabel(command,zh),"正在執行指令",command)
+  // A sentence the agent wrote about its work is still shown as written.
+  for (const sentence of ["檢查返回鈕", "Reviewing the voice panel", "Re-reading the brief"])
+    assert.equal(backgroundActivityLabel(sentence,en),sentence)
 })

@@ -124,7 +124,7 @@ export interface VoiceJob {
    * whatever the page has to capture while it still can (the machine the
    * words go to, an audio unlock for the chime).
    */
-  beforeSend?: () => void
+  beforeSend?: () => void; /** What the row says while a sent take is read, where the Session's sentence does not fit. */ willSend?: string
   /** A Cloud composer can use the account's existing voice host. Dictation never sends to a Session. */
   transcribe?: (audio: string, rate: number) => Promise<VoiceAnswer>
   /** Message composers can use the machine's selected transcription engine. */
@@ -1366,7 +1366,7 @@ function show(): void {
     note.className = "note"
     note.textContent = state === "recoverable" ? nextWord(recording?.bytes ? "voiceRecoveryKept"
       : recording?.finished ? "voiceRecoveryEmpty" : "voiceRecoveryNoBytes")
-      : recording?.send ? nextWord("voiceWillSend")
+      : recording?.send ? (job.willSend ?? nextWord("voiceWillSend"))
       : state === "reading" ? S.webVoiceSlow : nextWord("voiceMicStopped")
     what.appendChild(said)
     what.appendChild(note)
@@ -1564,7 +1564,7 @@ function say(): void {
     said.textContent = fillWords(S.webVoiceReading, { n })
     const note = box.querySelector(".note")
     if (note) note.textContent = recording && !recording.complete ? nextWord("voicePartialWarning")
-      : recording?.send ? nextWord("voiceWillSend") : recording?.live && recording.retryWithWhisper ? "" : S.webVoiceSlow
+      : recording?.send ? (activeJob?.willSend ?? nextWord("voiceWillSend")) : recording?.live && recording.retryWithWhisper ? "" : S.webVoiceSlow
     if (recording && !recording.complete) box.setAttribute("data-slow", "1")
     // Twelve seconds of nothing has an explanation and it is worth giving.
     // Anything shorter does not, and a permanent line of it would be an

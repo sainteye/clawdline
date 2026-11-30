@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react"
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import * as V from "../legacy/voice-bridge.js"
 import * as L from "../legacy/bridge.js"
+import { nextWord } from "../next-strings.js"
 import { toast } from "../overlays/toast.js"
 import { voiceSource } from "../session/voice-source.js"
+import "../session/voice-source.css"
 import { ImageMarkup, type MarkupPicture } from "../session/ImageMarkup.js"
 import { encodeMarkedPicture } from "../legacy/shots-bridge.js"
 import "./bot-mentions.css"
@@ -13,34 +15,14 @@ import type { Words } from "./words"
 export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDisabled=disabled,stopBusy=false,busy,quote,onClearQuote,w,images=[],onAttach,acceptFiles=false,onRemoveImage,onReplaceImage,files=[],onRemoveFile,uploading,onCancelUpload,sendBlocked=false,callActive=false,draftEditable=false,sendTextDuringRecovery=false,mentions,marks,call}: {plain?:boolean;text:string;onText:(s:string)=>void;onSend:()=>void;onStop?:()=>void;disabled:boolean;stopDisabled?:boolean;stopBusy?:boolean;busy:boolean;quote?:string;onClearQuote:()=>void;w:Words;images?:readonly MarkupPicture[];onAttach?:(files:readonly File[])=>void;acceptFiles?:boolean;onRemoveImage?:(id:MarkupPicture["id"])=>void;onReplaceImage?:(id:MarkupPicture["id"],url:string)=>void;files?:readonly {id:string;file:File}[];onRemoveFile?:(id:string)=>void;uploading?:string;onCancelUpload?:()=>void;sendBlocked?:boolean;callActive?:boolean;draftEditable?:boolean;sendTextDuringRecovery?:boolean;mentions?:readonly BotMentionCandidate[];marks?:(display:string)=>readonly {start:number;end:number}[];call?:{label:string;disabled:boolean;start:()=>void}}) {
   const picker=useRef<HTMLInputElement>(null)
   const voiceRow=useRef<HTMLDivElement>(null),editor=useRef<HTMLTextAreaElement>(null)
-  const mine=useRef(false),gone=useRef(false),latest=useRef({text,onText})
-  latest.current={text,onText}
   const mention=useBotMentions({text,onText,candidates:mentions,editor,w})
   const [markingID,setMarkingID]=useState<MarkupPicture["id"]|null>(null)
   const marking=images.find(picture=>picture.id===markingID)
-  const [voice,setVoice]=useState<V.VoiceState>("off")
-  const recording=voice==="recording",voiceBusy=voice!=="off"
-  useEffect(()=>{
-    gone.current=false
-    return ()=>{gone.current=true;if(mine.current&&V.busy())V.cancel()}
-  },[])
-  const pressVoice=()=>{
-    const host=voiceRow.current
-    if(!host)return
-    if(V.busy()&&!mine.current){toast(L.strings.webVoiceInUse,true);return}
-    mine.current=true
-    V.press({host,composer:null,source:voiceSource,pickEngine:true,say:toast,
-      guard:()=>gone.current||!host.isConnected,
-      changed:next=>{mine.current=next!=="off";if(!gone.current)setVoice(next)},
-      sink:said=>{
-        if(gone.current||!said.trim())return
-        latest.current.onText(V.appendedText(latest.current.text,said.trim()))
-        editor.current?.focus({preventScroll:true})
-      },
-    })
-    if(!V.busy())mine.current=false
-  }
   const empty=!text.trim()&&!images.length&&!files.length
+  const sendable=!marking&&(!disabled||sendTextDuringRecovery)&&!busy&&!sendBlocked&&!callActive&&!empty
+  const {voice,mine,pressVoice}=useDictation({voiceRow,editor,text,onText,onSend,sendable,w})
+  const recording=voice==="recording",voiceBusy=voice!=="off"
+  const ready=sendable&&!voiceBusy
   const showStop=!!onStop&&empty&&!voiceBusy
   // Trailing button: stop > call > send. An empty box offers the call, as Codync does.
   const showCall=!showStop&&!!call&&empty&&!callActive
@@ -49,7 +31,6 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
     if(mine.current&&V.busy())V.cancel()
     call.start()
   }
-  const ready=!marking&&(!disabled||sendTextDuringRecovery)&&!busy&&!sendBlocked&&!callActive&&!voiceBusy&&!empty
   // Enter sends where there is a mouse and therefore probably a keyboard (`L.keyboard()`, the same
   // test the Session composer asks); on a touch screen Enter is a new line and the button sends.
   // Read on every key press, so a tablet that gains a trackpad changes without a reload.
@@ -105,6 +86,49 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
         disabled={showStop?stopDisabled||busy:!ready} onClick={showStop?onStop:undefined}>{showStop?(stopBusy?<span className="pa-send-spinner" aria-hidden="true"/>:null):"↑"}</button>}
     </form>
   </div>
+}
+
+/** The Bot composer's microphone: Stop writes the words into the box to edit, and the row's Send
+ *  sends them as soon as the box has them, as the Session composer does. One recorder on the page. */
+function useDictation({voiceRow,editor,text,onText,onSend,sendable,w}:{voiceRow:RefObject<HTMLDivElement|null>;editor:RefObject<HTMLTextAreaElement|null>;text:string;onText:(s:string)=>void;onSend:()=>void;sendable:boolean;w:Words}) {
+  const mine=useRef(false),gone=useRef(false),latest=useRef({text,onText,onSend})
+  latest.current={text,onText,onSend}
+  const voiceSend=useRef<string|null>(null)
+  const [voice,setVoice]=useState<V.VoiceState>("off")
+  useEffect(()=>{
+    gone.current=false
+    return ()=>{gone.current=true;if(mine.current&&V.busy())V.cancel()}
+  },[])
+  // Sent once the dictated words are this render's text; a box that cannot send keeps them to edit.
+  useEffect(()=>{
+    if(voiceSend.current===null||voiceSend.current!==text||voice!=="off")return
+    voiceSend.current=null
+    if(sendable)latest.current.onSend()
+  },[text,voice,sendable])
+  const pressVoice=()=>{
+    const host=voiceRow.current
+    if(!host)return
+    if(V.busy()&&!mine.current){toast(L.strings.webVoiceInUse,true);return}
+    mine.current=true
+    V.press({host,composer:null,source:voiceSource,pickEngine:true,say:toast,
+      guard:()=>gone.current||!host.isConnected,
+      changed:next=>{mine.current=next!=="off";if(!gone.current)setVoice(next)},
+      sink:said=>{
+        if(gone.current||!said.trim())return
+        latest.current.onText(V.appendedText(latest.current.text,said.trim()))
+        editor.current?.focus({preventScroll:true})
+      },
+      send:said=>{
+        if(gone.current){toast(nextWord("voiceSendFailed"),true);return}
+        if(!said.trim())return
+        voiceSend.current=V.appendedText(latest.current.text,said.trim())
+        latest.current.onText(voiceSend.current)
+      },
+      willSend:w.voiceWillSendChat,
+    })
+    if(!V.busy())mine.current=false
+  }
+  return {voice,mine,pressVoice}
 }
 
 /** The draft with the given runs highlighted, for a room that reads @ by its own rule. */

@@ -53,8 +53,10 @@
 .pa-background-handoff-party:last-child small { color: var(--pa-ink,currentColor); }
 .pa-background-handoff-unknown { width: 36px; height: 36px; border: 1.5px dashed var(--pa-line); border-radius: 12px; box-sizing: border-box; }
 .pa-background-handoff-line { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; font-size: 14px; }
-.pa-background-handoff-line strong { color: var(--pa-ink,currentColor); font-weight: 600; white-space: nowrap; }
-.pa-background-handoff-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Every word on the line can shrink: an activity is whatever the agent reported, and a long one
+   must end in an ellipsis inside the card rather than push the card, and the chat, off the screen. */
+.pa-background-handoff-line strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--pa-ink,currentColor); font-weight: 600; white-space: nowrap; }
+.pa-background-handoff-line span { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pa-background-handoff-line time { font-size: 13px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .pa-background-handoff > .pa-background-stop { align-self: end; margin-inline-end: 6px; margin-block-end: 4px; }
 .pa-background-handoff > .pa-background-stop-status { grid-column: 1 / -1; text-align: center; }

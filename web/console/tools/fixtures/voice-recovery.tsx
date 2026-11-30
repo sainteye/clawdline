@@ -150,7 +150,7 @@ function BotInput() {
   return <div className="project-assistants" style={{ padding: 12 }}>
     <button onClick={() => setMounted(false)}>Unmount input</button>
     <button onClick={() => setDisabled(old => !old)}>Toggle disabled</button>
-    {mounted && <BotComposer text={value} onText={setValue} onSend={() => { sends++ }} disabled={disabled} busy={false} onClearQuote={() => {}} w={botWords(lang)} onImages={() => {}} />}
+    {mounted && <BotComposer text={value} onText={setValue} onSend={() => { sends++ }} disabled={disabled} busy={false} onClearQuote={() => {}} w={botWords(lang)} onAttach={() => {}} />}
   </div>
 }
 document.documentElement.classList.remove("booting")

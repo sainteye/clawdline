@@ -199,6 +199,22 @@ test("Bots composer centers borderless controls and shares dictation recovery", 
         await page.getByRole("button", { name: "Unmount input", exact: true }).click(); await state("off")
         await page.evaluate(() => window.voiceFixture.succeed())
         assert.equal((await snapshot()).sends, 0, "late transcription cannot send after leaving the Bot")
+
+        // The row's Send ends the take and sends what it heard, as the Session composer does;
+        // the row has no separate Done, and Stop on the microphone keeps the words to edit.
+        await open(); await editor.fill(""); await mic.click(); await state("recording")
+        assert.equal(await page.locator(".pa-voice .send-now").count(), 1)
+        assert.equal(await page.locator(".pa-voice .go:not(.send-now)").count(), 0)
+        const rowShape = await page.locator(".pa-voice").evaluate(node => {
+          const row = node.getBoundingClientRect()
+          return { height: row.height, overflow: [...node.children].some(child => child.getBoundingClientRect().right > row.right + 0.5) }
+        })
+        assert.equal(rowShape.overflow, false, JSON.stringify(rowShape))
+        if (directory) await page.screenshot({ path: join(directory, `bots-send-now-${engine}-${lang}-${width}.png`) })
+        const before = (await snapshot()).sends
+        await page.locator(".pa-voice .send-now").click(); await state("off")
+        await page.waitForFunction(before => window.voiceFixture.snapshot().sends === before + 1, before)
+        assert.match(await editor.inputValue(), lang === "en" ? /recovered recording/ : /這段錄音已恢復/)
         assert.deepEqual(errors, [])
         results.push({ engine, lang, width, layout, recording: "stopped", retry: "same recording", unmount: "cancelled" })
         await page.close()
