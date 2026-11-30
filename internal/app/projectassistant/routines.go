@@ -512,7 +512,9 @@ func (r *Engine) retryRoutineNotStartedLocked(ctx context.Context, a *runtimeAct
 	run.RetryCount++
 	run.NotStartedProved = true
 	run.State = pa.TurnQueued
-	t.State = pa.TurnQueued
+	if t, err = t.RetryNotStarted(); err != nil {
+		return false, err
+	}
 	c := x.Conversation
 	if c.ActiveTurnID == t.ID {
 		c.ActiveTurnID = ""

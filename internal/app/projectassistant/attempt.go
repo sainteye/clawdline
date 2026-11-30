@@ -530,10 +530,9 @@ func (r *Engine) commitAttemptStartLocked(ctx context.Context, a *runtimeActor, 
 	s.roleChanged = s.resume && binding.LeadRole != leadRole
 	binding.LeadRole = leadRole
 	binding.InstructionRevision = bot.Instructions.Revision
-	t.State, t.SteerFallback = pa.TurnRunning, ""
-	started := r.o.Clock().UTC()
-	if t.StartedAt == nil {
-		t.StartedAt = &started
+	t, err = t.Start(r.o.Clock().UTC())
+	if err != nil {
+		return err
 	}
 	t.MemoryRevision = s.current.Revision
 	t.Instructions = bot.Instructions

@@ -30,7 +30,7 @@ internal/app/orchestrator/dispatch.go	1821
 internal/app/orchestrator/handoffs.go	1485
 internal/app/orchestrator/notice.go	1104
 internal/app/orchestrator/reclaim.go	1413
-internal/app/projectassistant/runtime.go	1620
+internal/app/projectassistant/runtime.go	1596
 internal/app/projectassistant/service.go	1121
 internal/app/proposals.go	1790
 internal/app/schedules.go	1440

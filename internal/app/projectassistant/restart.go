@@ -213,9 +213,10 @@ func (r *Engine) releaseDeclinedRestart(ctx context.Context, key pa.BotKey, pend
 		if interruptedPermission(t, x.Permissions) {
 			return false, nil
 		}
-		old := t
-		old.State = pa.TurnFailed
-		old.Failure = &pa.Failure{Code: pa.ExecutionEffectUnknown, Field: pa.RestartNotRepeatedField}
+		old, err := t.SettleUnknown(pa.RestartNotRepeatedField)
+		if err != nil {
+			return false, err
+		}
 		c := x.Conversation
 		if c.ActiveTurnID == t.ID {
 			c.ActiveTurnID = ""
@@ -331,12 +332,14 @@ func (r *Engine) restartQueueHead(ctx context.Context, key pa.BotKey, pending []
 		if err != nil {
 			return nil, false, err
 		}
-		old.State = pa.TurnFailed
-		old.Failure = &pa.Failure{Code: pa.ExecutionEffectUnknown, Field: pa.RestartResumedField}
+		settled, err := old.SettleUnknown(pa.RestartResumedField)
+		if err != nil {
+			return nil, false, err
+		}
 		_, err = r.mutate(ctx, bot, Mutation{
-			Command: r.command(key, pa.SendOperation, "runtime-restart-resolved-"+old.ID, resume.ID), Turn: &old,
+			Command: r.command(key, pa.SendOperation, "runtime-restart-resolved-"+old.ID, resume.ID), Turn: &settled,
 			Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: old.ID},
-			Events:  []pa.Event{{Fence: old.Fence, Kind: pa.TurnUpdated, Turn: &old}},
+			Events:  []pa.Event{{Fence: old.Fence, Kind: pa.TurnUpdated, Turn: &settled}},
 		})
 		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
 			return nil, err == nil, err

@@ -273,8 +273,10 @@ func quiesceTurn(ctx context.Context, repo Repository, clock func() time.Time, i
 	if t.Steering {
 		failureField = pa.SteerUnknownField
 	}
-	t.State, t.QueueEditID, t.Steering = state, "", false
-	t.Failure = &pa.Failure{Code: pa.ExecutionEffectUnknown, Field: failureField}
+	t, quiesceErr := t.Quiesce(state, pa.Failure{Code: pa.ExecutionEffectUnknown, Field: failureField})
+	if quiesceErr != nil {
+		return quiesceErr
+	}
 	conversation := x.Conversation
 	if conversation.ActiveTurnID == t.ID {
 		conversation.ActiveTurnID = ""

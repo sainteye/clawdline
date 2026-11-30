@@ -909,28 +909,9 @@ func (r *Engine) finishOnceLocked(ctx context.Context, a *runtimeActor, t pa.Tur
 			return err
 		}
 	}
-	wasSteering := t.Steering
-	t.State, t.QueueEditID, t.Steering, t.SteerFallback = state, "", false, ""
-	if cause != nil {
-		field := "execution"
-		if state == pa.TurnUnknown {
-			r.mu.Lock()
-			retained := a.retained
-			r.mu.Unlock()
-			field = r.unknownField()
-			if field == RestartField && restartOrigin(t) && !retained && a.session == nil && !a.opening && !wasSteering {
-				field = RestartConfirmedField
-			}
-		}
-		// Preserve a planned restart's recovery marker. Other interruptions
-		// retain allowlisted diagnostics without changing their effect state.
-		if field == "execution" {
-			field = executionFailureField(cause)
-		}
-		if state == pa.TurnUnknown && wasSteering {
-			field = pa.SteerUnknownField
-		}
-		t.Failure = &pa.Failure{Code: pa.Code(cause), Field: field}
+	failure := r.finishFailure(a, t, state, cause)
+	if t, err = t.Finish(state, failure); err != nil {
+		return err
 	}
 	if c.ActiveTurnID == t.ID {
 		c.ActiveTurnID = ""
@@ -1170,20 +1151,13 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	}
 	if e.Permission != nil {
 		count++
-		p := *e.Permission
-		if strings.HasPrefix(p.NativeRequestID, sourcePermissionPrefix) || strings.HasPrefix(p.ID, sourcePermissionPrefix) {
-			return runtimeFailure(pa.ScopeDenied, "source_permission_namespace")
+		p, waiting, err := offeredPermission(a, e, t)
+		if err != nil {
+			return err
 		}
-		if a.closing {
-			return runtimeFailure(pa.StaleGeneration, "permission_session")
-		}
-		if p.Fence != e.Fence || p.TurnID != t.ID || p.NativeRequestID == "" || p.ID == "" {
-			return runtimeFailure(pa.ScopeDenied, "permission")
-		}
-		p.State = pa.PermissionPending
 		m.Permissions = []pa.PermissionOffer{p}
 		permissionWaitStarted = t.State != pa.TurnWaitingPermission
-		t.State = pa.TurnWaitingPermission
+		t = waiting
 		m.Turn = &t
 		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.PermissionOffered, Permission: &p})
 	}
@@ -1422,7 +1396,9 @@ func (r *Engine) Answer(ctx context.Context, q AnswerRequest) (pa.Receipt, error
 	}
 	events := []pa.Event{{Fence: p.Fence, Kind: pa.PermissionAnswered, Permission: &p}}
 	if a.pendingPermissions == 0 {
-		t.State = pa.TurnRunning
+		if t, err = t.ResumeAfterPermission(); err != nil {
+			return receipt, err
+		}
 		events = append(events, pa.Event{Fence: p.Fence, Kind: pa.TurnUpdated, Turn: &t})
 	}
 	cmd := r.command(a.key, pa.AnswerOperation, "runtime-answer-"+p.ID, p)
