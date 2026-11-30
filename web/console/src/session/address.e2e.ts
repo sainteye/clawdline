@@ -1425,7 +1425,7 @@ test("phone: Settings changes, remembers and restores the browser's text size", 
         scrollsSideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       }
     })()`)
-    assert.equal(initial.adjust, "125%")
+    assert.equal(initial.adjust, "110%")
     assert.equal(initial.scrollsSideways, false)
     for (const control of initial.controls) {
       assert.ok(control.width >= 44, `a text-size control is only ${control.width}px wide`)
@@ -1436,14 +1436,13 @@ test("phone: Settings changes, remembers and restores the browser's text size", 
     await tab.press("Tab")
     assert.equal(await tab.run(`document.activeElement?.id`), "settings-font-scale-larger")
     await tab.run(`document.activeElement?.click()`)
-    assert.equal(await tab.run(`document.querySelector(".font-scale-value")?.textContent`), "104%")
+    assert.equal(await tab.run(`document.querySelector(".font-scale-value")?.textContent`), "109%")
     await tab.press("Tab")
     assert.equal(await tab.run(`document.activeElement?.id`), "settings-font-scale-reset")
 
     await tab.run(`(() => {
       const plus = document.getElementById("settings-font-scale-larger")
-      plus.click()
-      plus.click()
+      for (let i = 0; i < 4; i += 1) plus.click()
     })()`)
     const largest = await tab.run(`(() => {
       const page = document.getElementById("settings")
@@ -1463,7 +1462,7 @@ test("phone: Settings changes, remembers and restores the browser's text size", 
       }
     })()`)
     assert.deepEqual(largest, {
-      value: "120%",
+      value: "136%",
       stored: "150",
       adjust: "150%",
       titleHeight: largest.titleHeight,
@@ -1473,21 +1472,21 @@ test("phone: Settings changes, remembers and restores the browser's text size", 
       rowInsideViewport: true,
     })
     assert.ok(largest.titleHeight > initial.titleHeight, "enlarging makes the setting's words visibly taller")
-    if (evidence) await tab.screenshot(join(evidence, "phone-390-text-120.png"))
+    if (evidence) await tab.screenshot(join(evidence, "phone-390-text-136.png"))
 
     await tab.reload()
-    await waitForSize(tab, "120%")
+    await waitForSize(tab, "136%")
     assert.equal(await tab.run(`getComputedStyle(document.body).webkitTextSizeAdjust`), "150%")
     await tab.run(`document.getElementById("settings-font-scale-reset").click()`)
     assert.equal(await tab.run(`document.querySelector(".font-scale-value")?.textContent`), "100%")
-    assert.equal(await tab.run(`getComputedStyle(document.body).webkitTextSizeAdjust`), "125%")
+    assert.equal(await tab.run(`getComputedStyle(document.body).webkitTextSizeAdjust`), "110%")
 
-    await tab.run(`localStorage.setItem("clawdline.font-scale", "100")`)
+    await tab.run(`localStorage.setItem("clawdline.font-scale", "125")`)
     await tab.reload()
-    await waitForSize(tab, "80%")
-    assert.equal(await tab.run(`getComputedStyle(document.body).webkitTextSizeAdjust`), "100%")
-    assert.ok(await tab.run(`document.getElementById("settings-font-scale-title").getBoundingClientRect().height`) < initial.titleHeight,
-      "the new default makes the setting's words visibly taller than the old default")
+    await waitForSize(tab, "114%")
+    assert.equal(await tab.run(`getComputedStyle(document.body).webkitTextSizeAdjust`), "125%")
+    assert.ok(await tab.run(`document.getElementById("settings-font-scale-title").getBoundingClientRect().height`) > initial.titleHeight,
+      "a saved larger size still renders larger than the new default")
     await tab.run(`document.getElementById("settings-font-scale-reset").click()`)
   })
 

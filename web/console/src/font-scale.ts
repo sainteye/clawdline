@@ -5,8 +5,8 @@
  */
 export const FONT_SCALE_KEY = "clawdline.font-scale"
 // Keep these in browser units so previously saved sizes render as before.
-export const DEFAULT_FONT_SCALE = 125
-export const FONT_SCALE_STEPS = [80, 90, 100, 110, 120, DEFAULT_FONT_SCALE, 130, 140, 150] as const
+export const DEFAULT_FONT_SCALE = 110
+export const FONT_SCALE_STEPS = [80, 90, 100, DEFAULT_FONT_SCALE, 120, 125, 130, 140, 150] as const
 
 type StorageReader = Pick<Storage, "getItem">
 type StorageWriter = Pick<Storage, "setItem">
