@@ -13,6 +13,7 @@ func (c *Client) handlePermission(f frame) error {
 	var p struct {
 		SessionID string          `json:"sessionId"`
 		ToolCall  json.RawMessage `json:"toolCall"`
+		Meta      json.RawMessage `json:"_meta"`
 		Options   []struct {
 			OptionID string                  `json:"optionId"`
 			Name     string                  `json:"name"`
@@ -39,8 +40,12 @@ func (c *Client) handlePermission(f frame) error {
 	var tool struct {
 		ID string `json:"toolCallId"`
 	}
-	if c.agent == pa.Codex && offer.Action != nil && offer.Action.ToolKind == "execute" && strings.TrimSpace(offer.Action.Detail) == "" {
+	var meta struct {
+		MCPToolApproval bool `json:"is_mcp_tool_approval"`
+	}
+	if c.agent == pa.Codex && offer.Action != nil && offer.Action.ToolKind == "execute" {
 		_ = json.Unmarshal(p.ToolCall, &tool)
+		_ = json.Unmarshal(p.Meta, &meta)
 	}
 	options := make(map[string]pa.PermissionOption)
 	for _, option := range p.Options {
@@ -60,13 +65,9 @@ func (c *Client) handlePermission(f frame) error {
 		c.mu.Unlock()
 		return nil
 	}
-	if tool.ID != "" {
-		// The approval may refer to the command already reported for this tool.
-		prior := c.traceTools[tool.ID]
-		if prior.Status == "in_progress" || prior.Status == "pending" {
-			offer.Action.Detail = prior.ApprovalCommand
-			offer.Action.Shortened = offer.Action.Shortened || prior.ApprovalShortened
-		}
+	prior := c.traceTools[tool.ID]
+	if tool.ID != "" && (prior.Status == "in_progress" || prior.Status == "pending") && prior.Approval.mcp == meta.MCPToolApproval {
+		prior.Approval.fill(offer.Action)
 	}
 	c.permissions[id] = nativePermission{turnID: e.TurnID, id: append(json.RawMessage(nil), f.ID...), options: options}
 	c.mu.Unlock()
@@ -125,9 +126,6 @@ func permissionAction(params json.RawMessage) *pa.PermissionAction {
 // inputDetail is the part of a tool's input a person reads first: a shell
 // command, a plan, a URL, a path, else the input itself as compact JSON.
 func inputDetail(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" {
-		return ""
-	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) == nil {
 		for _, name := range []string{"command", "cmd", "plan", "url", "file_path", "path", "pattern", "query"} {
@@ -145,11 +143,64 @@ func inputDetail(raw json.RawMessage) string {
 			}
 		}
 	}
-	var compact strings.Builder
-	if b, e := json.Marshal(json.RawMessage(raw)); e == nil {
-		compact.Write(b)
+	return compactPermissionInput(raw)
+}
+
+func compactPermissionInput(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
 	}
-	return compact.String()
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// Codex ACP 2.6.0 puts a correlated MCP approval's tool and arguments on
+// tool_call. Keep bounded review input from that frame apart from tool output.
+type codexApprovalReview struct {
+	title, detail  string
+	mcp, shortened bool
+}
+
+func codexToolApprovalReview(u nativeTraceUpdate) codexApprovalReview {
+	var input struct {
+		Command   string          `json:"command"`
+		Server    string          `json:"server"`
+		Tool      string          `json:"tool"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if u.Kind != "execute" || json.Unmarshal(u.RawInput, &input) != nil {
+		return codexApprovalReview{}
+	}
+	mcp := input.Server != "" && input.Tool != ""
+	if !mcp && strings.TrimSpace(input.Command) == "" {
+		return codexApprovalReview{}
+	}
+	action := pa.PermissionAction{Detail: input.Command}
+	if mcp {
+		action.Title = "mcp." + input.Server + "." + input.Tool
+		action.Detail = compactPermissionInput(input.Arguments)
+	}
+	shorten(&action, capacity.MaximumBotPermissionActionBytes)
+	return codexApprovalReview{title: action.Title, detail: action.Detail, mcp: mcp, shortened: action.Shortened}
+}
+
+func (r codexApprovalReview) fill(action *pa.PermissionAction) {
+	addTitle := r.title != "" && strings.TrimSpace(action.Title) == ""
+	addDetail := r.detail != "" && strings.TrimSpace(action.Detail) == ""
+	if !addTitle && !addDetail {
+		return
+	}
+	if addTitle {
+		action.Title = r.title
+	}
+	if addDetail {
+		action.Detail = r.detail
+	}
+	action.Shortened = action.Shortened || r.shortened
+	shorten(action, capacity.MaximumBotPermissionActionBytes)
 }
 
 // shorten keeps the whole action within limit bytes: the title and detail
