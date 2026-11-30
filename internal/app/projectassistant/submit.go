@@ -3,6 +3,7 @@ package projectassistant
 import (
 	"context"
 	"strings"
+	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -23,7 +24,9 @@ type submitState struct {
 	unknown        []pa.Turn
 	recoverySource string
 	acknowledge    []pa.Turn
-	person         bool
+	// capabilities is how long the local capability check took.
+	capabilities time.Duration
+	person       bool
 }
 
 func (r *Engine) Submit(ctx context.Context, s Submission) (pa.Receipt, error) {
@@ -50,9 +53,13 @@ func (r *Engine) Submit(ctx context.Context, s Submission) (pa.Receipt, error) {
 			r.wakeExchangeReply(t)
 		}
 	}()
+	waiting := time.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return r.submitLocked(ctx, a, st)
+	admitting := time.Now()
+	receipt, err := r.submitLocked(ctx, a, st)
+	logSlowSubmit(s.Command.IdempotencyKey, admitting.Sub(waiting), st.capabilities, time.Since(admitting))
+	return receipt, err
 }
 
 // checkSubmission refuses a submission whose shape or sender cannot be
@@ -331,7 +338,9 @@ func (r *Engine) admitSubmissionLocked(ctx context.Context, a *runtimeActor, st 
 		}
 	}
 	// Capability admission is local evidence inspection, not a model request.
+	checking := time.Now()
 	caps, err := r.o.Provider.Capabilities(ctx, st.bot)
+	st.capabilities = time.Since(checking)
 	if err != nil {
 		return err
 	}
