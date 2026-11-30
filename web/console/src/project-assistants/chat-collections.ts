@@ -45,7 +45,7 @@ interface CollectionRows {
 }
 
 /** Reads one page of a collection; the first page replaces the rows, a later page extends them. */
-async function readCollection(reader:ChatReader,held:CollectionRows,mode:ChatCollection,cursor:string) {
+export async function readCollection(reader:ChatReader,held:CollectionRows,mode:ChatCollection,cursor:string) {
   const before=reader.headRef.current,capturedEpoch=reader.epoch.current
   if(!before||reader.recovery.current||!reader.valid()||reader.collectionBusy.current.has(mode))return
   const control=new AbortController();reader.reads.current.add(control);reader.collectionBusy.current.set(mode,control)
@@ -82,7 +82,7 @@ async function readCollection(reader:ChatReader,held:CollectionRows,mode:ChatCol
 }
 
 /** Reads one row's detail and keeps it only while the row it was asked for is still the one shown. */
-async function readDetail(reader:ChatReader,held:CollectionRows,kind:"permission"|"trace",id:string,reference:string,quiet:boolean) {
+export async function readDetail(reader:ChatReader,held:CollectionRows,kind:"permission"|"trace",id:string,reference:string,quiet:boolean) {
   const captured=reader.headRef.current,capturedEpoch=reader.epoch.current
   if(!captured||!reader.valid()||reader.recovery.current||reader.collectionBusy.current.has(reference))return
   const permission=kind==="permission"?held.permissionRows.current.find(p=>p.id===id&&p.detail_cursor===reference):undefined
