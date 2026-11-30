@@ -20,7 +20,6 @@ web/console/src/pages/settings/window/SettingsWindow.tsx	1501
 web/console/src/pages/work/WorkV2.tsx	1773
 web/console/src/project-assistants/Chat.tsx	2198
 web/console/src/project-assistants/words.ts	2288
-web/console/src/realtime/copilot-tools.ts	3470
 web/console/src/realtime/realtime-copilot.ts	2410
 web/console/src/session/Composer.tsx	1164
 web/console/src/session/Detail.tsx	1257

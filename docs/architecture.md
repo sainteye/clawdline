@@ -133,7 +133,7 @@ console's tsconfig, which includes the DOM, ever compiled them. Functions have t
 Go, measured from the outermost function so that a component's handlers count toward the
 component; `?:` counts as a branch, and JSX is an expression. The 111 functions already over a
 limit are in `web/function-size-baseline.txt`; `--tighten` lowers and removes entries only.
-The same file ceiling applies: the 26 console files over 1,000 lines on 2026-11-30 are in
+The same file ceiling applies: the 26 console files over 1,000 lines on 2026-11-30 (25 once the voice copilot tools were split the same day) are in
 `web/file-size-baseline.txt`.
 
 `web/console/tools/check-timer-workarounds.mjs` keeps the console from ordering its own work by
