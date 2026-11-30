@@ -1,6 +1,7 @@
 import type { ProjectAssistantPermissionOffer, ProjectAssistantReadTraceSummary, ProjectAssistantTrace } from "@clawdline/contract"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { richText } from "../legacy/js/view/markdown.js"
+import { useNow } from "../reads/hooks.js"
 import { BackgroundStop } from "./BackgroundTasks"
 import { ThinkingOrb } from "./ThinkingOrb"
 import { visibleTrace, workingCategory } from "./Trace"
@@ -21,14 +22,8 @@ export function ThreadProgress({ steps, details, onDetail, stop, onAddMessage, n
   now?: number
   w: Words
 }) {
-  const [tick, setTick] = useState(() => Date.now())
+  const tick = useNow(1000, fixedNow === undefined)
   const [all, setAll] = useState(false)
-  // effect-exception(other): A wall clock drives the elapsed and stuck labels.
-  useEffect(() => {
-    if (fixedNow !== undefined) return
-    const timer = setInterval(() => setTick(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [fixedNow])
   const now = fixedNow ?? tick
   const facts = progressFacts(steps, now, row => workingCategory(row.category))
   const shown = all ? facts.steps : facts.steps.slice(0, threadProgressBounds.recentSteps)
@@ -37,7 +32,6 @@ export function ThreadProgress({ steps, details, onDetail, stop, onAddMessage, n
   const read = useRef(onDetail)
   read.current = onDetail
   const signature = wanted.map(row => row.id + "\u0000" + row.detail_cursor).join("\u0001")
-  // effect-exception(other): Asks the parent's reader for each shown step whose snapshot changed.
   useEffect(() => {
     for (const row of wanted) {
       if (requested.current.get(row.id) === row.detail_cursor) continue
