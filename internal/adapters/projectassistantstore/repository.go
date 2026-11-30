@@ -120,32 +120,7 @@ func loadMember(ctx context.Context, r reader, key pa.BotKey, collection, member
 	if _, err := loadHead(ctx, r, key); err != nil {
 		return err
 	}
-	var data []byte
-	err := r.QueryRowContext(ctx, `SELECT data FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection=? AND member=?`, key.MachineID, key.BotID, collection, member).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return sql.ErrNoRows
-	}
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, v)
-}
-
-// ReadNativeContextFacts keeps optional chat status off the writer. Read the
-// live turn and its current binding from the same committed Bot version.
-func (s *Store) ReadNativeContextFacts(ctx context.Context, key pa.BotKey, turnID string) (app.NativeContextFacts, error) {
-	a, err := load(ctx, s.reader, key)
-	if err != nil {
-		return app.NativeContextFacts{}, err
-	}
-	facts := app.NativeContextFacts{Bot: a.Bot, Conversation: a.Conversation, Memory: a.Memory}
-	if turn, ok := a.Turns[turnID]; ok {
-		facts.Turn = &turn
-	}
-	if binding, ok := a.Bindings[a.Conversation.BindingID]; ok {
-		facts.Binding = &binding
-	}
-	return facts, nil
+	return loadFactMember(ctx, r, key, collection, member, v)
 }
 
 func (s *Store) Bot(ctx context.Context, key pa.BotKey) (pa.Bot, error) {

@@ -748,12 +748,16 @@ func viewTraceID(turn, category string) string {
 }
 
 func (s *ViewStore) traces(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, out *app.ReadView, p viewPosition) error {
+	defer botreadtrace.Measure(ctx, "sqlite_traces")()
 	// A step stays at its first event while its detail cursor follows the latest snapshot.
 	statement := viewTraceCTE() + `, candidates AS MATERIALIZED (
  SELECT anchor,seq,json_object('turn_id',json_extract(j,'$.turn_id'),'category',json_extract(j,'$.category'),
- 'complete',json_extract(j,'$.complete'),'id',coalesce(json_extract(j,'$.id'),'')) j FROM latest WHERE ?=0 OR anchor<? ORDER BY anchor DESC LIMIT ?
+ 'complete',json_extract(j,'$.complete'),'id',coalesce(json_extract(j,'$.id'),'')) j
+ FROM latest WHERE (SELECT bad FROM summary)=0 AND (?=0 OR anchor<?) ORDER BY anchor DESC LIMIT ?
 ), budget AS (SELECT *,sum(length(CAST(j AS BLOB))) OVER(ORDER BY anchor DESC) spent FROM candidates)
-SELECT anchor,seq,CASE WHEN spent<=? THEN j END FROM budget ORDER BY anchor DESC`
+SELECT s.total,s.bad,CASE WHEN b.seq IS NOT NULL THEN 1 ELSE 0 END,
+ coalesce(b.anchor,0),coalesce(b.seq,0),CASE WHEN b.spent<=? THEN b.j END
+ FROM summary s LEFT JOIN budget b ON 1=1 ORDER BY b.anchor DESC`
 	rows, err := tx.QueryContext(ctx, statement, out.Head.Key.MachineID, out.Head.Key.BotID, out.Head.Key.MachineID, out.Head.Key.BotID,
 		p.Anchor, p.Anchor, q.Request.PageSize+1, q.ByteLimit)
 	if err != nil {
@@ -761,14 +765,21 @@ SELECT anchor,seq,CASE WHEN spent<=? THEN j END FROM budget ORDER BY anchor DESC
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var total, bad, hasRow, anchor, seq int64
+		var raw sql.NullString
+		if err = rows.Scan(&total, &bad, &hasRow, &anchor, &seq, &raw); err != nil {
+			return err
+		}
+		if bad != 0 {
+			return failure(pa.ScopeDenied, "read_view_trace_turn")
+		}
+		out.Head.TraceCategoryCount = total
+		if hasRow == 0 {
+			continue
+		}
 		if len(out.Items) == q.Request.PageSize {
 			out.HasMore = true
 			break
-		}
-		var anchor, seq int64
-		var raw sql.NullString
-		if err = rows.Scan(&anchor, &seq, &raw); err != nil {
-			return err
 		}
 		if !raw.Valid {
 			out.Items = append(out.Items, viewRowFailure())

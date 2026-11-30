@@ -265,12 +265,31 @@ func viewTraceSourceSQL() string {
 func viewTraceCTE() string {
 	return strings.TrimSuffix(viewAggregateSQL, " ") + `, traces AS MATERIALIZED (
  SELECT e.seq,json_extract(CAST(e.data AS TEXT),'$.trace') j,
+ json_extract(CAST(e.data AS TEXT),'$.trace.turn_id') turn_id,` + viewTraceStepSQL + ` step,
  json_extract(CAST(e.data AS TEXT),'$.fence.binding_id') binding_id,json_extract(CAST(e.data AS TEXT),'$.fence.generation') generation,
+ json_type(CAST(e.data AS TEXT),'$.trace')='object'
+ AND json_type(CAST(e.data AS TEXT),'$.trace.turn_id')='text' AND json_extract(CAST(e.data AS TEXT),'$.trace.turn_id')!=''
+ AND json_type(CAST(e.data AS TEXT),'$.trace.category')='text' AND json_extract(CAST(e.data AS TEXT),'$.trace.category')!=''
+ AND json_type(CAST(e.data AS TEXT),'$.trace.text')='text'
+ AND json_type(CAST(e.data AS TEXT),'$.trace.complete') IN ('true','false') valid,
  row_number() OVER(PARTITION BY json_extract(CAST(e.data AS TEXT),'$.trace.turn_id'),` + viewTraceStepSQL + ` ORDER BY e.seq DESC) rn,
  min(e.seq) OVER(PARTITION BY json_extract(CAST(e.data AS TEXT),'$.trace.turn_id'),` + viewTraceStepSQL + `) first_seq
  ` + viewTraceSourceSQL() + `
+), trace_refs AS MATERIALIZED (
+ SELECT DISTINCT turn_id,binding_id,generation FROM traces
+), trace_turns AS MATERIALIZED (
+ SELECT t.key id,json_extract(t.value,'$.fence.binding_id') binding_id,json_extract(t.value,'$.fence.generation') generation
+ FROM a,fact_turns t
+ WHERE CASE WHEN t.type!='object' THEN 0
+ WHEN (t.key,json_extract(t.value,'$.fence.binding_id'),json_extract(t.value,'$.fence.generation')) IN (SELECT turn_id,binding_id,generation FROM trace_refs)
+ THEN ` + viewBoundFenceSQL("t.value") + ` ELSE 0 END
 ), latest AS MATERIALIZED (
  SELECT seq,CASE WHEN coalesce(json_extract(j,'$.id'),'')!='' THEN first_seq ELSE seq END anchor,j FROM traces WHERE rn=1
+), summary AS MATERIALIZED (
+ SELECT (SELECT count(*) FROM latest) total,
+ coalesce((SELECT sum(CASE WHEN valid
+ AND (turn_id,binding_id,generation) IN (SELECT id,binding_id,generation FROM trace_turns)
+ THEN 0 ELSE 1 END) FROM traces),0) bad
 ) `
 }
 
@@ -289,7 +308,9 @@ func viewCounts(ctx context.Context, tx *sql.Tx, q app.ReadViewQuery, h *app.Rea
 	if err != nil {
 		return err
 	}
-	if q.Request.Mode == pa.ReadViewProgress || q.Request.DeferTraceCount && q.Request.Mode != pa.ReadViewTraces {
+	// Traces mode computes and validates TraceCategoryCount in the same pass as
+	// the traces page so project_assistant_events is scanned once instead of twice.
+	if q.Request.Mode == pa.ReadViewProgress || q.Request.Mode == pa.ReadViewTraces || q.Request.DeferTraceCount {
 		return nil
 	}
 	var bad int64
