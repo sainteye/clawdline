@@ -12,6 +12,7 @@ import (
 	"time"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -291,6 +292,17 @@ func TestFallbackLedgerSQLiteEveryWriteFailureStopsAndSurvivesRestart(t *testing
 			}
 			p.results <- app.PromptResult{FinalText: "Scripted final"}
 			recoveryAwait(t, func() bool { return r.Usage().ActiveActors == 0 })
+			if boundary == "start" {
+				// A start that was never written is tried again, a cleanup
+				// retry delay apart, before it fails like any other start.
+				deadline := time.Now().Add(time.Duration(capacity.MaximumBotUnrecordedStartRetries+2) * time.Duration(capacity.MaximumBotCleanupFirstRetryMilliseconds) * time.Millisecond)
+				for time.Now().Before(deadline) {
+					if t, e := s.Turn(testContext, b.Key, accepted.ResourceID); e == nil && t.State != pa.TurnQueued {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
 			turn, err := s.Turn(testContext, b.Key, accepted.ResourceID)
 			wantState := pa.TurnUnknown
 			if boundary == "start" {

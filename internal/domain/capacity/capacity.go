@@ -841,6 +841,7 @@ const (
 	BotsSteerAnswer            = "bots.steer_answer_ms"
 	BotsAutoSteer              = "bots.auto_steer_ms"
 	BotsSteerSettlementRetries = "bots.steer_settlement_retries"
+	BotsUnrecordedStartRetries = "bots.unrecorded_start_retries"
 	BotsSteerSettlementTime    = "bots.steer_settlement_ms"
 	BotsSteerSettlements       = "bots.steer_settlements"
 	BotsRulesFileBytes         = "bots.rules_file_bytes"

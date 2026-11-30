@@ -90,6 +90,7 @@ type Engine struct {
 	waking              bool                              // Engine.mu: one waiter for actor capacity per runtime
 	steeringSettlements map[pa.BotKey]*steeringSettlement // Engine.mu; survives actor release
 	steeringRetry       *time.Timer                       // Engine.mu; one wake timer for parked settlements
+	startRetries        map[string]int                    // Engine.mu; unrecorded start retries by turn
 }
 
 type routineCompletion struct {
@@ -561,13 +562,10 @@ func (r *Engine) work(a *runtimeActor) {
 			latest, e := r.o.Repository.Turn(context.Background(), a.key, turn.ID)
 			// Shutdown can cancel the worker before it starts the turn.
 			preserveQueued := e == nil && (unstartedExchangeReply(latest) || pa.QueuedChatRestartWork(latest)) && a.lifetime.Err() != nil && r.unknownField() == RestartField
-			if e == nil {
-				retried, retryErr := r.retryRoutineNotStartedLocked(context.Background(), a, latest, err)
-				if retried || retryErr != nil {
-					a.working = false
-					a.mu.Unlock()
-					return
-				}
+			if e == nil && r.keptForRetryLocked(a, latest, err) {
+				a.working = false
+				a.mu.Unlock()
+				return
 			}
 			if e == nil && !preserveQueued && (latest.State == pa.TurnRunning || latest.State == pa.TurnWaitingPermission || latest.State == pa.TurnQueued) {
 				state := pa.TurnUnknown

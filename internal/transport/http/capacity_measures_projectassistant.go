@@ -392,6 +392,7 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 		capacity.BotsSteerSettlements:       count(steeringSettlementsUsed, "reserved native steer attempts and answers awaiting storage"),
 		capacity.BotsSteerSettlementTime:    unobserved,
 		capacity.BotsSteerSettlementRetries: unobserved,
+		capacity.BotsUnrecordedStartRetries: unobserved,
 
 		// Group rooms: per-room-turn and per-prompt bounds hold no occupancy.
 		// Bots created by managers is a live count that no surface reads yet.

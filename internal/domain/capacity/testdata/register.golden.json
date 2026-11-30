@@ -5343,6 +5343,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.unrecorded_start_retries",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 4,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.MaximumBotUnrecordedStartRetries"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.unscanned_census_gap_ms",
     "Class": "buffer",
     "Unit": "milliseconds",

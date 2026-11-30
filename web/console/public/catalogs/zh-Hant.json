@@ -1279,6 +1279,8 @@
   "capacityRow.bots.steer_settlement_ms.what": "每次復原時，Bot 補寫已確認的插話結果最多可花的時間。",
   "capacityRow.bots.steer_settlement_retries.full": "Bot 會保留結果，稍後仍可補寫。",
   "capacityRow.bots.steer_settlement_retries.what": "每次復原時，Bot 可嘗試補寫已確認的插話結果的次數上限。",
+  "capacityRow.bots.unrecorded_start_retries.full": "之後這則訊息會像其他無法開始的回合一樣標為失敗，讓持續的儲存問題被看見。",
+  "capacityRow.bots.unrecorded_start_retries.what": "訊息的開始無法寫入儲存時，Bot 重新嘗試開始的次數上限；超過後訊息標為失敗。這期間沒有任何內容送給代理。",
   "capacityRow.bots.steer_settlements.full": "手動插話會在送出前被拒絕。自動插話會繼續排隊。",
   "capacityRow.bots.steer_settlements.what": "正在嘗試插話或等待儲存插話結果的 Bot 數量上限。",
   "capacityRow.bots.survey_ms.full": "無法觀測時不得宣稱原生准入已驗證；觀測本身也不代表完整程序隔離。",

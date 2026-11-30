@@ -78,6 +78,10 @@ const (
 	MaximumBotSteerSettlementRetries      = 4
 	MaximumBotSteerSettlementMilliseconds = 5000
 	MaximumBotSteerSettlements            = 64
+	// A queued turn whose start was never written (storage failed, nothing
+	// sent) is tried again this many times, a cleanup retry delay apart,
+	// before it fails as any other start does.
+	MaximumBotUnrecordedStartRetries = 4
 	// The Project's Claude Code local settings, read to list and revoke the
 	// standing rules Always allow and Never leave there.
 	MaximumBotRulesFileBytes = 1 << 20
@@ -341,6 +345,9 @@ func projectAssistantBounds() []Entry {
 		{Name: BotsSteerSettlementRetries, Class: Buffer, Unit: Rows, Limit: MaximumBotSteerSettlementRetries, AtLimit: Refuse,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/capacity.MaximumBotSteerSettlementRetries"}},
+		{Name: BotsUnrecordedStartRetries, Class: Buffer, Unit: Rows, Limit: MaximumBotUnrecordedStartRetries, AtLimit: Refuse,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/capacity.MaximumBotUnrecordedStartRetries"}},
 		{Name: BotsSteerSettlementTime, Class: Buffer, Unit: Milliseconds, Limit: MaximumBotSteerSettlementMilliseconds, AtLimit: Refuse,
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/capacity.MaximumBotSteerSettlementMilliseconds"}},

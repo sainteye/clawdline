@@ -551,6 +551,12 @@ func (r *Engine) commitAttemptStartLocked(ctx context.Context, a *runtimeActor, 
 		s.routineRun.BindingID = binding.Fence.BindingID
 	}
 	_, err = r.mutate(ctx, bot, Mutation{Command: cmd, Conversation: &s.conversation, Binding: &s.binding, Turn: &s.turn, RoutineRun: s.routineRun, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: t.ID}, Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: &s.turn}}})
+	if err != nil && pa.Code(err) == pa.OutcomeUnknown {
+		return &startNotRecorded{err: err}
+	}
+	if err == nil {
+		r.startRecorded(t.ID)
+	}
 	return err
 }
 
