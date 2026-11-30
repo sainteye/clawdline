@@ -22,7 +22,7 @@ export function passingOffline(code: string, field?: string) {
 export function useSettledChatError(code: string, field?: string, graceMs = CHAT_OFFLINE_NOTICE_GRACE_MS) {
   const held = passingOffline(code, field)
   const [settled, setSettled] = useState("")
-  // effect-exception(other): The offline notice waits out a reconnect before it is shown.
+  // The offline notice waits out a reconnect before it is shown.
   useEffect(() => {
     if (!held) return
     const timer = setTimeout(() => setSettled(code), graceMs)

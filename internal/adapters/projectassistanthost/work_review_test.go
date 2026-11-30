@@ -365,9 +365,13 @@ func TestPersonSteeringUpgradesAWorkReviewTurn(t *testing.T) {
 	if err != nil || link.TaskID == "" || link.TurnID != wake.Turn.ID {
 		t.Fatalf("the upgraded review turn could not open a Root: %+v, %v", link, err)
 	}
-	if _, err := tools.DispatchWithCompletion(ctx, "callback", "Inspect the result", "Read only.", []string{}, "", "", ""); err != nil {
+	callback, err := tools.DispatchWithCompletion(ctx, "callback", "Inspect the result", "Read only.", []string{}, "", "", "")
+	if err != nil {
 		t.Fatalf("the upgraded review turn could not ask to be told: %v", err)
 	}
+	// Both openings create files in the test's directories; let them finish before teardown.
+	waitHostRootBrief(t, n.f.o.Broker, link.TaskID)
+	waitHostChildOpening(t, n.f.o.Broker, callback.TaskID)
 	review.reply <- app.PromptResult{FinalText: "Opened the Root."}
 }
 
@@ -491,13 +495,22 @@ func TestWorkReviewSurvivesNewSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bot, err := f.h.store.Bot(ctx, n.bot.Key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err = service.Edit(ctx, pa.Command{Key: bot.Key, Operation: pa.EditOperation, IdempotencyKey: "new-session-work-review"},
-		pa.EditBot{ExpectedVersion: bot.Version, Roster: &pa.RosterEdit{NewSession: true}}); err != nil {
-		t.Fatal(err)
+	// The dispatched child's opening can still move the Bot's version; the
+	// person's New session re-reads it the way the console does after a stale answer.
+	var bot pa.Bot
+	for attempt := 0; ; attempt++ {
+		if bot, err = f.h.store.Bot(ctx, n.bot.Key); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = service.Edit(ctx, pa.Command{Key: bot.Key, Operation: pa.EditOperation, IdempotencyKey: fmt.Sprintf("new-session-work-review-%d", attempt)},
+			pa.EditBot{ExpectedVersion: bot.Version, Roster: &pa.RosterEdit{NewSession: true}})
+		if err == nil {
+			break
+		}
+		if pa.Code(err) != pa.StaleVersion || attempt == 20 {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	const summary = "Worker finished after the Bot started a new session."
