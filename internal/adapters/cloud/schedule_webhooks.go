@@ -43,6 +43,35 @@ func (c ScheduleWebhookClient) Create(ctx context.Context, machineID, key string
 	return out, nil
 }
 
+// ScheduleClockManaged reads ownership using the credential of the machine
+// bound to the hook. An older Cloud can identify a clock-only hook, but its
+// omission of clock_managed cannot distinguish a public clock from a plain hook.
+func (c ScheduleWebhookClient) ScheduleClockManaged(ctx context.Context, machineID, hookID string) (bool, error) {
+	var out struct {
+		Schema string `json:"schema"`
+		Hook   struct {
+			ID           string `json:"hook_id"`
+			MachineID    string `json:"machine_id"`
+			ClockOnly    bool   `json:"clock_only"`
+			ClockManaged *bool  `json:"clock_managed"`
+		} `json:"hook"`
+	}
+	path := "/v1/schedule-webhooks/" + url.PathEscape(hookID)
+	if err := c.Client.getJSON(ctx, path, c.Credential, &out); err != nil {
+		return false, err
+	}
+	if out.Schema != "clawdline.schedule_webhook.management.v1" || out.Hook.ID != hookID || out.Hook.MachineID != machineID {
+		return false, fmt.Errorf("%w: invalid webhook ownership response", ErrIncompatible)
+	}
+	if out.Hook.ClockOnly {
+		return true, nil
+	}
+	if out.Hook.ClockManaged != nil {
+		return *out.Hook.ClockManaged, nil
+	}
+	return false, fmt.Errorf("%w: webhook ownership was not reported", ErrIncompatible)
+}
+
 // InvestigationBindingPurpose is the one purpose a machine may declare when it
 // activates a hook: it bound the hook to a trigger-only `health_investigation`
 // schedule. It names no schedule title, instruction or secret.

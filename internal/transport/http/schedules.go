@@ -121,6 +121,15 @@ type investigationActivator interface {
 func (s *Server) StartScheduleWebhooks(ctx context.Context, identity schedulewebhook.Identity, cloud schedulewebhook.Cloud, build string) <-chan struct{} {
 	book := s.scheduleBook()
 	book.Activate = cloud.Activate
+	var clockLookup func(context.Context, string) (bool, error)
+	if reader, ok := cloud.(interface {
+		ScheduleClockManaged(context.Context, string, string) (bool, error)
+	}); ok {
+		clockLookup = func(ctx context.Context, hook string) (bool, error) {
+			return reader.ScheduleClockManaged(ctx, identity.MachineID, hook)
+		}
+	}
+	book.SetScheduleClockLookup(clockLookup)
 	book.CreateWebhook = nil
 	if creator, ok := cloud.(interface {
 		Create(context.Context, string, string) (schedulewebhook.Created, error)

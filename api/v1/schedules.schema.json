@@ -84,6 +84,8 @@
       "required": ["catch_up_hours", "close_tab", "enabled", "file", "id", "notify_on_failure", "runs", "task", "title", "webhook_binding_availability", "when"],
       "properties": {
         "catch_up_hours": { "type": "integer" },
+        "cloud_clock": { "description": "True when Cloud owns this executor's timing.", "type": "boolean" },
+        "cloud_clock_supported": { "description": "This daemon can reserve Cloud ownership on update.", "type": "boolean" },
         "close_tab": { "type": "string" },
         "enabled": { "type": "boolean" },
         "file": { "type": "string" },
@@ -147,6 +149,7 @@
         "at": { "type": "string" },
         "catch_up_hours": { "type": "integer" },
         "close_tab": { "type": "string" },
+        "cloud_clock": { "description": "PATCH only. The Cloud schedule editor sets true with trigger_only to reserve Cloud ownership before arming its clock.", "type": "boolean" },
         "days": { "type": "array", "items": { "type": "string" } },
         "enabled": { "type": "boolean" },
         "instructions": { "type": "string" },
@@ -194,6 +197,7 @@
       "required": ["enabled", "id", "title"],
       "properties": {
         "enabled": { "type": "boolean" },
+        "cloud_clock_supported": { "description": "This daemon can reserve Cloud ownership on update.", "type": "boolean" },
         "id": { "type": "string" },
         "next_fire": { "type": "integer" },
         "time_zone": { "description": "The IANA zone whose wall clock the schedule uses.", "type": "string" },
