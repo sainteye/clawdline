@@ -94,3 +94,74 @@ func TestCodexApprovalRecoversCommandFromItsToolCall(t *testing.T) {
 		t.Errorf("completed command shown for a new sparse approval: %+v", completed.Action)
 	}
 }
+
+func TestCodexMCPApprovalShowsTheReferencedToolBeforeAnswering(t *testing.T) {
+	var offer *pa.PermissionOffer
+	c := &Client{
+		ctx: context.Background(), agent: pa.Codex, sessionID: "session", turnID: "turn",
+		permissions: make(map[string]nativePermission),
+		sink: func(_ context.Context, event app.ProtocolEvent) error {
+			if event.Permission != nil {
+				offer = event.Permission
+			}
+			return nil
+		},
+	}
+	send := func(method, id string, params map[string]any) {
+		t.Helper()
+		params["sessionId"] = "session"
+		if err := c.handle(frame{Method: method, ID: json.RawMessage(id), Params: raw(params)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update := func(payload string) { send("session/update", "", map[string]any{"update": json.RawMessage(payload)}) }
+	ask := func(id, call string, mcp bool) *pa.PermissionAction {
+		t.Helper()
+		params := map[string]any{
+			"toolCall": json.RawMessage(call),
+			"options":  json.RawMessage(`[{"optionId":"allow_once","name":"Allow","kind":"allow_once"},{"optionId":"allow_session","name":"Allow for this session","kind":"allow_always"},{"optionId":"allow_always","name":"Always allow","kind":"allow_always"},{"optionId":"cancel","name":"Cancel","kind":"reject_once"}]`),
+		}
+		if mcp {
+			params["_meta"] = map[string]bool{"is_mcp_tool_approval": true}
+		}
+		offer = nil
+		send("session/request_permission", id, params)
+		if offer == nil || offer.Action == nil || offer.NativeRequestID != id || len(offer.Options) != 4 {
+			t.Fatalf("permission request did not retain its action, RPC identity and choices: %+v", offer)
+		}
+		return offer.Action
+	}
+
+	// Codex ACP 2.6.0 sends the MCP name and arguments on tool_call. The correlated
+	// request contains only the tool ID, status and kind, plus request-level metadata.
+	const relevant = `{"toolCallId":"mcp-1","kind":"execute","status":"pending"}`
+	update(`{"sessionUpdate":"tool_call","toolCallId":"mcp-1","kind":"execute","status":"in_progress","title":"mcp.files.search","rawInput":{"server":"files","tool":"search","arguments":{"query":"fixture.txt","limit":2}}}`)
+	update(`{"sessionUpdate":"tool_call_update","toolCallId":"mcp-1","content":[{"type":"content","content":{"type":"text","text":"tool output must not appear on the approval"}}]}`)
+	update(`{"sessionUpdate":"tool_call","toolCallId":"mcp-2","kind":"execute","status":"in_progress","title":"mcp.files.read","rawInput":{"server":"files","tool":"read","arguments":{"path":"unrelated.txt"}}}`)
+	update(`{"sessionUpdate":"tool_call","toolCallId":"shell","kind":"execute","status":"in_progress","rawInput":{"command":"git status --short"}}`)
+
+	got := ask("71", relevant, true)
+	if got.Title != "mcp.files.search" || got.Detail != `{"query":"fixture.txt","limit":2}` {
+		t.Errorf("correlated MCP approval: %+v", got)
+	}
+	direct := ask("72", `{"toolCallId":"mcp-1","kind":"execute","status":"pending","title":"Specific request","rawInput":{"path":"review.txt"}}`, true)
+	if direct.Title != "Specific request" || direct.Detail != "review.txt" {
+		t.Errorf("direct request lost precedence: %+v", direct)
+	}
+	for _, mismatch := range []struct {
+		id, call string
+		mcp      bool
+	}{
+		{"73", relevant, false},
+		{"74", `{"toolCallId":"shell","kind":"execute","status":"pending"}`, true},
+		{"75", `{"toolCallId":"unseen","kind":"execute","status":"pending"}`, true},
+	} {
+		if got := ask(mismatch.id, mismatch.call, mismatch.mcp); got.Title != "" || got.Detail != "" {
+			t.Errorf("content leaked across tool identity or input type: %+v", got)
+		}
+	}
+	update(`{"sessionUpdate":"tool_call_update","toolCallId":"mcp-1","status":"completed"}`)
+	if got := ask("76", relevant, true); got.Title != "" || got.Detail != "" {
+		t.Errorf("completed tool supplied approval content: %+v", got)
+	}
+}

@@ -51,6 +51,7 @@ import { commandCatalog } from "../legacy/command-catalog.js"
 import { nativeTerminalAvailable, nativeTerminalCommand } from "./native-terminal-command.js"
 import { droppedFiles, droppedReferences, nativeDroppedPaths } from "./file-drop.js"
 import { resumeCommandQuery } from "./resume-command.js"
+import { composerBoxClass, createComposerCompositionHandlers, shouldRefreshKeyboardBar } from "./composer-ime.js"
 
 /**
  * The composer, as the original's `form#composer` is built.
@@ -231,7 +232,8 @@ export function Composer({
   const rowRef = useRef(row)
   rowRef.current = row
 
-  useKeyboardBar(msg)
+  const composing = useRef(false)
+  useKeyboardBar(msg, composing)
 
   useEffect(() => {
     const dialog = voiceInstallDialog.current
@@ -249,7 +251,6 @@ export function Composer({
     remote ? remote.state : row?.state, remote ? !!remote.hasMenu : !!row?.menu, protocolOwned)
   const on = draftReady && write && (remote ? remote.canSend : !!row) && providerOn
   const promptSuggestion = usePromptSuggestion(row, on && !remote, active)
-  const composing = useRef(false)
   const modifiedSpace = useRef(false)
   const ghost = !composing.current && !text && !shotsBusy && voice === "off" && !sending && !skills.shown && !Shots.count()
     ? promptSuggestion.candidate : null
@@ -399,6 +400,7 @@ export function Composer({
     setFailure("")
     skillsChanged()
   }
+  const ime = createComposerCompositionHandlers({ composing, element: () => msg.current, readText: rawText, onChanged: changed, onStart: promptSuggestion.dismiss })
 
   const acceptPromptSuggestion = (): boolean => {
     const el = msg.current
@@ -951,13 +953,12 @@ export function Composer({
             original compares before it writes (`setAttr`). */}
         <div
           ref={msg}
-          className={text.trim() ? "msg" : "msg blank"}
+          className={composerBoxClass(text, composing.current)}
           id="msg"
           aria-keyshortcuts={shortcutAria("compose")}
           role="textbox"
           aria-multiline="true"
           autoCapitalize="none"
-          autoCorrect="off"
           spellCheck={false}
           enterKeyHint={keyboard ? "send" : "enter"}
           data-placeholder={ghost?.text ?? placeholder}
@@ -967,9 +968,8 @@ export function Composer({
           aria-label={placeholder}
           contentEditable={on ? (PLAINTEXT_ONLY ? "plaintext-only" : "true") : "false"}
           suppressContentEditableWarning
-          onInput={changed}
-          onCompositionStart={() => { composing.current = true; promptSuggestion.dismiss() }}
-          onCompositionEnd={() => { composing.current = false }}
+          onInput={(e) => ime.onInput(e.nativeEvent as InputEvent)}
+          onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd} onBlur={ime.onBlur}
           onPaste={(e) => {
             const pasted = e.clipboardData?.getData("text/plain") || ""
             // A picture goes to the document's handler; anything else with
@@ -1112,7 +1112,7 @@ export function Composer({
  * the pass after each render; here that is a watch on the document's children
  * for as long as the focus stays, since other components render on their own.
  */
-function useKeyboardBar(msg: RefObject<HTMLDivElement | null>) {
+function useKeyboardBar(msg: RefObject<HTMLDivElement | null>, composing: RefObject<boolean>) {
   useEffect(() => {
     const box = msg.current
     if (!box) return
@@ -1137,8 +1137,8 @@ function useKeyboardBar(msg: RefObject<HTMLDivElement | null>) {
     }
     const focus = () => {
       offstage()
-      watch ??= new MutationObserver(() => {
-        if (document.activeElement === box) offstage()
+      watch ??= new MutationObserver((records) => {
+        if (document.activeElement === box && shouldRefreshKeyboardBar(box, records, composing.current)) offstage()
       })
       watch.observe(document.body, { childList: true, subtree: true })
     }
@@ -1149,7 +1149,7 @@ function useKeyboardBar(msg: RefObject<HTMLDivElement | null>) {
       box.removeEventListener("blur", onstage)
       onstage()
     }
-  }, [msg])
+  }, [msg, composing])
 }
 
 /** Whether this browser takes `contenteditable="plaintext-only"`. The property throws where it does not. */
