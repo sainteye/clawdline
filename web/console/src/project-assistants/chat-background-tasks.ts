@@ -8,6 +8,8 @@ import { liveBackgroundTask, type BackgroundStopOutcome, type BackgroundTask } f
 import { memoryOutcomeUnknown } from "./chat-outcome"
 import type { Words } from "./words"
 
+export type BackgroundStopResult = BackgroundStopOutcome | "failed" | "idle" | "unavailable"
+
 export interface BackgroundTasksInput {
   source: SourceClient
   current: () => readonly SourceClient[]
@@ -55,39 +57,44 @@ export function useBackgroundTasks({source,current,bot,identity,enabled,valid,re
     setSelectedTask("")
     requestAnimationFrame(()=>{const opener=taskOpener.current;if(opener?.getClientRects().length)opener.focus({preventScroll:true});else identityButton.current?.focus({preventScroll:true})})
   }
-  const stopTask=async(task:BackgroundTask)=>{
+  /** Resolves to what the stop achieved, so a caller never reports an unconfirmed stop as done. */
+  const stopTask=async(task:BackgroundTask):Promise<BackgroundStopResult>=>{
     const worker=task.worker
-    if(!worker||!source.view||!enabled||!valid()||recovering()||stopControl.current||outcomes[task.id])return
+    if(outcomes[task.id])return outcomes[task.id]
+    if(!worker||!source.view||!enabled||!valid()||recovering()||stopControl.current)return "unavailable"
     const control=new AbortController()
     stopControl.current=control
     setStopping(task.id);setError("")
-    const settle=(outcome:BackgroundStopOutcome)=>setOutcomes(old=>({...old,[task.id]:outcome}))
+    const settle=(outcome:BackgroundStopOutcome)=>{setOutcomes(old=>({...old,[task.id]:outcome}));return outcome}
     let attempted=false
     try{
       const query:W.ProjectAssistantReadViewRequest={key:worker,conversation_id:task.id,mode:"snapshot",source_epoch:"",cursor:"",after_seq:0,page_size:1}
       const snapshot=readView(await authorized(source,current,signal=>source.view!(query,signal),control.signal),query,{key:worker,conversation_id:task.id,project:bot.project})
       if(!canWrite(snapshot.source))throw failure("pa_read_only")
       const turnID=snapshot.head.conversation.active_turn_id||snapshot.snapshot?.pending_turns.find(turn=>turn.state==="accepted"||turn.state==="queued")?.id
-      if(!turnID){if(valid())void refresh();return}
+      if(!turnID){if(valid())void refresh();return "idle"}
       const action=command(worker,"stop")
       const result=await authorized(source,current,signal=>{
         attempted=true
         return source.stop({command:action,fence:snapshot.head.current_fence,turn_id:turnID},signal)
       },control.signal)
-      if(!valid())return
+      if(!valid())return attempted?"unknown":"unavailable"
       const {receipt}=result
+      let outcome:BackgroundStopResult
       if(result.contract_version!=="project-assistants.v1"||receipt?.command?.operation!=="stop"||
         receipt.command.idempotency_key!==action.idempotency_key||botIdentity(receipt.command.key)!==botIdentity(worker)||receipt.resource_id!==turnID){
-        settle("unknown")
-      }else if(receipt.state==="failed")setError(w.failed)
-      else settle(receipt.state==="accepted"||receipt.state==="delivered"?"acknowledged":"unknown")
+        outcome=settle("unknown")
+      }else if(receipt.state==="failed"){setError(w.failed);outcome="failed"}
+      else outcome=settle(receipt.state==="accepted"||receipt.state==="delivered"?"acknowledged":"unknown")
       void refresh()
+      return outcome
     }catch(error){
       if(valid()&&!control.signal.aborted){
         if(attempted&&memoryOutcomeUnknown(error))settle("unknown")
         else setError(errorCode(error))
         void refresh()
       }
+      return attempted&&memoryOutcomeUnknown(error)?"unknown":"failed"
     }finally{stopControl.current=null;if(valid())setStopping("")}
   }
   return {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping,outcomes,error}
