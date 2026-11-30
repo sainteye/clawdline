@@ -70,7 +70,10 @@ func (s *Server) resumeOwnedAssistant(w http.ResponseWriter, r *http.Request, id
 	defer release()
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	place, ok := s.starter(s.readForStart(ctx)).Place(ctx, id)
+	place, ok := s.projectReaders().places.RegisteredForStart(id)
+	if !ok {
+		place, ok = s.starter(s.readForStart(ctx)).Place(ctx, id)
+	}
 	if !ok {
 		writePlaceRefusal(w, http.StatusNotFound, "not_found", "No place named that", "")
 		return
@@ -92,4 +95,7 @@ func (s *Server) resumeOwnedAssistant(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	writeJSON(w, contract.PlaceResumed{OK: true, ID: row.ID, Backend: contract.BackendOwned, Assistant: assistant, Persona: row.Persona, Place: place.ID, CWD: place.Path, Session: conversation, At: time.Now().Unix()})
+	if ready := s.lists().startConfirmed(row.ID); ready != nil {
+		go ready()
+	}
 }

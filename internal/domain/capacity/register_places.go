@@ -94,5 +94,13 @@ func placesBounds() []Entry {
 			Limit: 60, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/http.MaxProjectSetupAgeSeconds"},
 		},
+		{
+			// Proven signed-in CLI checks (`claude auth status`, `codex login status`)
+			// are reused for this window per binary stamp so repeated starts skip
+			// redundant CLI probes. Signed-out and unknown results are never cached.
+			Name: "places.sign_in_check_age_seconds", Class: Cache, Unit: Seconds,
+			Limit: 300, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.MaxSignInCheckAgeSeconds"},
+		},
 	}
 }

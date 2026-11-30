@@ -55,6 +55,9 @@ func (s *Server) placesCapacityMeasures() map[string]func() capacity.Reading {
 		"places.setup_age_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "completed setup cache refresh age"}
 		},
+		"places.sign_in_check_age_seconds": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "positive sign-in check cache age"}
+		},
 		capacity.PlacesRegistered: func() capacity.Reading {
 			rows, err := s.projectReaders().registry.List()
 			if err != nil {

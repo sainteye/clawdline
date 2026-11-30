@@ -15048,6 +15048,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "places.sign_in_check_age_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 300,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.MaxSignInCheckAgeSeconds"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "planreview.blocking_listed",
     "Class": "buffer",
     "Unit": "rows",

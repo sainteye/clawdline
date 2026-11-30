@@ -3778,6 +3778,11 @@
     "Note": true
   },
   {
+    "Name": "places.sign_in_check_age_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "planreview.blocking_listed",
     "Known": true,
     "Note": true
