@@ -149,6 +149,7 @@ function UserChromeGuide({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("")
   const [chrome, setChrome] = useState<ChromeState | null>(null)
   const chromePace = useRef(() => {})
+  // effect-exception(write): It POSTs /v1/browser/prepare on opening the guide; the status read shares its lifetime.
   useEffect(() => {
     let alive = true
     browserCall<PreparedExtension>("POST", "/v1/browser/prepare", {}).then(

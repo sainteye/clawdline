@@ -249,6 +249,7 @@ function SquadPageView({ shown, api = squadApi }: { shown: boolean; api?: SquadA
     }
   }, [api])
 
+  // effect-exception(edited-state): The roster loader keeps the previous data only for the same scope, sets the selected persona and clears the notice on each answer, is called with an explicit scope by chooseScope, and is awaited by every write before its notice; keep and refresh cannot express the per-scope previous or the scope argument.
   useEffect(() => {
     if (shown && !wasShown.current) {
       currentScope.current = ""
@@ -287,6 +288,7 @@ function SquadPageView({ shown, api = squadApi }: { shown: boolean; api?: SquadA
     }
   }, [api, skillDialogOpen, skillMode, scope, importSource, sourceReload])
 
+  // effect-exception(edited-state): The import source's detail clears and then fills the editable skill fields, and a restored draft skips exactly one read through a ref the effect consumes, which a useRead key cannot express without reading when it did not.
   useEffect(() => {
     if (!skillDialogOpen || skillMode !== "import" || !selectedSourceID) return
     if (restoringImportDraft.current) { restoringImportDraft.current = false; return }
@@ -663,6 +665,7 @@ function SquadPageView({ shown, api = squadApi }: { shown: boolean; api?: SquadA
     finally { setBusy("") }
   }
 
+  // effect-exception(stream): A receipt event cursor that pages with backoff and feeds the skill-use animation queue, not a read into state.
   useEffect(() => {
     if (!shown || !dataRef.current) return
     let active = true

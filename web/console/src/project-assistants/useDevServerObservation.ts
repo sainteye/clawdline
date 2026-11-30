@@ -29,6 +29,7 @@ export function useDevServerObservation({source,bot,enabled,active=true,pulse}:{
   const writable=useRef(enabled),observing=useRef(active),held=useRef<Held|null>(null)
   writable.current=enabled;observing.current=active
   const [reading,setReading]=useState<{source:SourceClient;scope:string;value:ServerObservationState}>(()=>({source,scope,value:emptyServerObservation()}))
+  // effect-exception(stream): Creates a ServerObservation store that owns its reads, with a visibility listener.
   useEffect(()=>{
     if(!supported){held.current=null;setReading({source,scope,value:emptyServerObservation()});return}
     const key={machine_id:bot.key.machine_id,bot_id:bot.key.bot_id}

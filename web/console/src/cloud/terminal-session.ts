@@ -247,6 +247,7 @@ export class CloudTerminalSession {
       }
       this.flushEarlyFrame()
       this.maybeActivate()
+      // effect-exception(timer): A terminal session class checks its stream's freshness every second while it is open.
       if (!this.tick) this.tick = setInterval(() => this.checkFreshness(), 1_000)
     } catch (error) {
       fresh.key.fill(0)

@@ -729,6 +729,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     uninstallCloudPush.current = null
   }, [])
 
+  // effect-exception(boot): Boots the hosted catalog once per transport and lifts html.booting; it runs on every hosted page load.
   useEffect(() => {
     if (transport.kind === "misdeclared") {
       console.error("clawdline: " + transport.reason)
@@ -773,6 +774,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     )
   }, [])
 
+  // effect-exception(stream): Subscribes to the status-refresh signal that retries the line and relists machines.
   useEffect(() => onStatusRefresh(() => {
     line.current?.retry()
     listMachines()
@@ -795,6 +797,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   // restore pairing. Do not wait for the first ss/ or orch/ publication.
   const registeredPairingIDs = JSON.stringify([...registered.keys()].sort())
   const pairingRecoveryActive = SIGNED_IN.has(screen.at)
+  // effect-exception(stream): Watches stored machine pairings and relists machines when they change.
   useEffect(() => {
     const current = client.current
     if (!current || !pairingRecoveryActive) return
@@ -806,6 +809,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   // A schedule move asks which machines report in now before it calls one
   // offline (`cloud/schedule-machines.ts`): the list above is not drawn again
   // once a console is on screen, so the fleet it published can be old.
+  // effect-exception(boot): Registers the schedule presence answerer once for the gate's lifetime.
   useEffect(() => {
     answerSchedulePresence(async () => {
       const current = client.current
@@ -1174,6 +1178,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     recoveringPairing.current = recovery
   }, [keepPairHandover, keepPairProgress, pairingClaimed, pairingStore])
 
+  // effect-exception(other): Visibility, pageshow and online listeners that resume pairing recovery.
   useEffect(() => {
     if (!pairingRecoveryActive) return
     const resume = () => { if (!document.hidden) recoverPairing() }
@@ -1355,6 +1360,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   renameRef.current = rename
   const openPairingRef = useRef(openPairing)
   openPairingRef.current = openPairing
+  // effect-exception(boot): Registers the machine manager seam with callbacks for the gate's lifetime.
   useEffect(() => {
     if (transport.kind !== "cloud") return
     const busy = { kind: "unreadable", status: null, code: "busy" } as const
@@ -1787,6 +1793,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   // reader underneath, and `readerMachine` is what it changed it to, so the
   // header names that machine again the moment the fleet scope is left.
   // The exact s/ subscription is opened by the status source after admission.
+  // effect-exception(stream): Points the reader at the fleet target's machine and opens its detail, with execution recovery and closeDetail on cleanup.
   useEffect(() => {
     if (!fleetScope || !fleetTarget || !client.current || !consoleUp) return
     const key = destinationKey(fleetTarget)
@@ -1891,6 +1898,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   // Every-machine scope reads through an online machine while there is one
   // (`fleetReaderMachine`). An opened Session names its own machine instead.
   const fleetReader = fleetScope && !fleetTarget ? fleetReaderMachine(reading, scheduleMachines) : reading
+  // effect-exception(other): Points the page's reader at the fleet reader machine; a side effect on shared seams.
   useEffect(() => {
     if (!consoleUp || !fleetScope || fleetTarget || !client.current || !fleetReader || fleetReader === reading) return
     pointAt(fleetReader, client.current)

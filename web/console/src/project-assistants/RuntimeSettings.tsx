@@ -23,6 +23,7 @@ export function useBotConfiguration(source:SourceClient|undefined,bot:W.ProjectA
   const unavailable=!active?"":!source?.configuration?"pa_unsupported":
     loginProfile&&loginState!=="signed_in"?"pa_auth_rejected":""
   useEffect(()=>()=>controller.current?.abort(),[])
+  // effect-exception(needs-hook): Each read waits for the previous reply instead of aborting it (the source has one discovery slot); useRead has no serialised mode.
   useEffect(()=>{
     if(!active||unavailable||!source?.configuration)return
     let current=true

@@ -155,6 +155,7 @@ export function ProjectSetup({ shown, ref }: { shown: boolean; ref?: Ref<Project
     }
   }, [])
 
+  // effect-exception(other): Also closes the sheet when hidden, and the same places loader is called by the imperative open() handle, which reads even while the key would be unchanged.
   useEffect(() => {
     if (!shown) {
       restoreTrigger.current = false

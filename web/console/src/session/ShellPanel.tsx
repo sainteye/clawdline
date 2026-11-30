@@ -43,6 +43,7 @@ export function ShellPanel({ row, shell, onClose }: {
   const ticket = useRef(0)
   const key = open ? row.id + "\n" + shell.id : ""
 
+  // effect-exception(edited-state): Each answer is stepped into an accumulating shell view that decides itself when to stop polling and keeps the scroll anchor.
   useEffect(() => {
     if (!open) {
       ticket.current += 1
@@ -91,6 +92,7 @@ export function ShellPanel({ row, shell, onClose }: {
       if (document.visibilityState === "visible") void read()
     }
     void read()
+    // effect-exception(stream): The shell view's beat appends each answer to the open shell screen and stops when the shell says it is done.
     timer = window.setInterval(() => void read(), SHELL_BEAT_MS)
     document.addEventListener("visibilitychange", onVisible)
     return () => {

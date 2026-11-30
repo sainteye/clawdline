@@ -51,6 +51,7 @@ export function EmbeddedView({ source, language, pinned, hidden, onFullscreen, o
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
   useEffect(() => subscribePackages(() => setAttempt(n => n + 1)), [])
+  // effect-exception(other): Reads installed packages then the source, unpins a missing package and mints an instance id; side effects ride the read.
   useEffect(() => {
     const control = new AbortController()
     let alive = true

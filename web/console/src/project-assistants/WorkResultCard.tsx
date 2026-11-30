@@ -74,6 +74,7 @@ export function WorkResultCard({ work, review, dispatch, language = "en", w, sou
     return () => observer.disconnect()
   }, [available])
   const refreshNow = useRef(() => {})
+  // effect-exception(stream): Reads again on each status-refresh notice, skipping while a read is out, gated on visibility and intersection.
   useEffect(() => {
     if (!visible || !available || !source) return
     let control: AbortController | undefined

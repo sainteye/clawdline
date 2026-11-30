@@ -75,6 +75,7 @@ export function useViewPlugins(sources: readonly ViewSource[], language: string,
   useEffect(() => { if (!grant) { runtime.current?.control.abort(); runtime.current?.release?.(); runtime.current = null } }, [grant])
   useEffect(() => () => { runtime.current?.control.abort(); runtime.current?.release?.() }, [])
   const refresh = async () => { try { setRows(await installedPackages()) } catch (e) { setRows([]); setError(code(e)) } }
+  // effect-exception(stream): Subscribes to package changes, revoking the grant before rereading.
   useEffect(() => subscribePackages(() => {
     // A hint revokes the running grant immediately, before asynchronous storage verification.
     operations.current++; setGrant(null); setReview(null); setCompleted(null); setBusy(false); setLoading(false)

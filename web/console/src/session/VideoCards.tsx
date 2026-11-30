@@ -12,6 +12,7 @@ function VideoCard({ href, locator }: { href: string; locator: DocumentLocator }
   const link = useRef<HTMLAnchorElement>(null)
   const [poster, setPoster] = useState("")
   const [state, setState] = useState("loading")
+  // effect-exception(object-url): A poster is read when the card is visible, through shared preview slots, and owns its object URL.
   useEffect(() => {
     const node = link.current!
     let visible = false, done = false, cancelled = false

@@ -151,6 +151,7 @@ export function UpdatePanel({ shown }: { shown: boolean }) {
 
   // The new daemon answered healthy: if it serves a console this page is not,
   // load it. Asked once per update.
+  // effect-exception(boot): One-shot check for a new served console after an update, then a reload.
   useEffect(() => {
     if (looked.current || !shouldLookForNewConsole({ following, overCloud, read })) return
     looked.current = true

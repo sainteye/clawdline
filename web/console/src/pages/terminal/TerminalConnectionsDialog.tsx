@@ -23,6 +23,7 @@ export function TerminalConnectionsDialog({ host, machine, close, focusTarget }:
     } catch (failure) { setError((failure as { code?: string }).code ?? "terminal_send_failed") }
     finally { setBusy("") }
   }
+  // effect-exception(other): It opens the modal on mount and restores focus on close, and the list read shares one busy, error and selection state and one function with the disconnect write.
   useEffect(() => {
     const opener = focusTarget ?? document.activeElement as HTMLElement | null
     showModalWithoutChoice(dialog.current)

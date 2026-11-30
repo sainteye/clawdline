@@ -57,6 +57,7 @@ function useBadgeRoster(sources:readonly HostSource[],opened:boolean,
   setMetadata:Dispatch<SetStateAction<BadgeMetadata>>,owns:(machineID:string)=>boolean,
   observeSource:(source:HostSource,items:readonly W.ProjectAssistantBotSummary[])=>void) {
   const badgeRefresh=useRef(()=>{})
+  // effect-exception(edited-state): Per-source badge metadata merged across status, paged list and live roster reads, with refreshes from the status bus.
   useEffect(() => {
     const requests=new Map<HostSource,{control:AbortController;statusPending:boolean}>()
     const refreshSource=async(source:HostSource)=>{
@@ -118,6 +119,7 @@ function useBadgeRoster(sources:readonly HostSource[],opened:boolean,
   },[sources,opened,observeSource,owns])
   // Closed, a source without a live roster is read again on a pace.
   useEvery(BADGE_REFRESH_MS,()=>badgeRefresh.current(),!opened&&sources.some(source=>!source.canRoster?.()||!source.subscribeRoster))
+  // effect-exception(stream): Follows each source's live roster subscription while Bots is closed.
   useEffect(()=>{
     if(opened)return
     const control=new AbortController()
@@ -178,6 +180,7 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
   const observeSource=useCallback((source:typeof sources[number],items:readonly W.ProjectAssistantBotSummary[])=>{
     if(completion.current.observe(completionScope(source),items))sound.current?.play()
   },[completionScope])
+  // effect-exception(other): Reads the local daemon's sources once into the local registry module (local.sync), not into component state.
   useEffect(() => {
     if (cloud || supplied || apiLevel === undefined || apiLevel < PROJECT_ASSISTANTS_API_LEVEL) return
     const control = new AbortController(), transport = globalThis.fetch.bind(globalThis)

@@ -132,6 +132,7 @@ function FileCard({ file, session, shareURL, onPreview }: { file: OutputFile; se
   const card = useRef<HTMLElement>(null)
   const operation = useRef<AbortController | null>(null)
   const downloadURL = useRef<string | null>(null)
+  // effect-exception(object-url): A thumbnail is read when the card scrolls into view, through a shared serial queue, and owns its object URL.
   useEffect(() => {
     if (outputCategory(file) !== "images" || file.state !== "available" || !card.current) return
     const abort = new AbortController()
@@ -200,6 +201,7 @@ function OutputPreview({ file, session, onClose }: { file: OutputFile; session: 
     if (hash !== location.hash) history.replaceState(history.state, "", hash)
     onClose()
   }
+  // effect-exception(object-url): The preview dialog owns history, modal state and the object URL of the file it reads.
   useEffect(() => {
     const element = dialog.current!, opener = document.activeElement as HTMLElement | null
     showModalWithoutChoice(element); historyOpen("sessionOutputPreview", owner.current)

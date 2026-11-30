@@ -91,6 +91,7 @@ export function DoorGate() {
 
   // The catalog, as App reads it (the slot the daemon filled, else
   // /v1/strings): the door is drawn in the reader's words or not at all.
+  // effect-exception(boot): Boots the local catalog and the door's first health check once.
   useEffect(() => {
     void bootLocalCatalog().finally(() => setWords(true))
     void check()
@@ -100,6 +101,7 @@ export function DoorGate() {
   // lane, paused while the page is hidden, and the door hears that answer
   // (`health-feed.ts`) rather than asking the same route again. Only the door
   // alone, with no console behind it, reads for itself.
+  // effect-exception(stream): Hears health from the console's feed, or listens for online, depending on whether the console is drawn.
   useEffect(() => {
     if (drawn) {
       return onHealth((h) => {
@@ -170,6 +172,7 @@ function Door({ shown, password, onSignedIn }: { shown: boolean; password: boole
   const signedIn = useRef(onSignedIn)
   signedIn.current = onSignedIn
 
+  // effect-exception(other): Binds the door's DOM controller (layout effect).
   useLayoutEffect(() => {
     if (!host.current) return
     const bound = bindDoor(host.current, () => signedIn.current())
@@ -523,6 +526,7 @@ function bindDoor(host: HTMLElement, onSignedIn: () => void): DoorControl {
         els.left.textContent = m + ":" + (sec < 10 ? "0" : "") + sec
       }
       tick()
+      // effect-exception(timer): A DOM controller class ticks its own countdown, outside React.
       this.ticker = window.setInterval(tick, 1000)
     },
 

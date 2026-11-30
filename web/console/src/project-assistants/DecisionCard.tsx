@@ -69,6 +69,7 @@ function useDecisionDetail(summary:W.ProjectAssistantReadPermissionSummary,choic
   const [knownMemory,setKnownMemory]=useState("")
   const proposal=offer?.decision?.memory,memory=proposal||knownMemory
   useEffect(()=>{if(proposal)setKnownMemory(proposal)},[proposal])
+  // effect-exception(other): Asks the parent's onDetail to install the detail in the parent's state, deduplicated by reference; only the issue is local.
   useEffect(()=>{
     const isMemory=isMemoryProposal(summary,offer)
     const needsAnswer=isMemory&&summary.state==="answered"&&offer?.state!=="answered"
@@ -153,6 +154,7 @@ export function DecisionCard({summary,offer:loaded,enabled,onDetail,onAnswer,ask
     finally{restoreFleet?.();clearTimeout(slow);pending.current=false;setBusy(false)}
   }
   const checking=error?.kind==="check"&&checks!==null&&checks<DECISION_CHECK_DELAYS_MS.length
+  // effect-exception(write): Resends the answer on a check timer.
   useEffect(()=>{
     if(!checking||!choice||state!=="pending"||checks===null)return
     const option=choice.option===null?null:offer?.options.find(x=>x.id===choice.option)??null

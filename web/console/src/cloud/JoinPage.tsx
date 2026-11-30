@@ -40,6 +40,7 @@ export function JoinPage({ declared }: { declared: string }) {
   // The document starts behind `html.booting` (main.tsx) until its words arrive; this page owns
   // lifting it, as every other hosted page does. Without it the page stays blank.
   const [wordsReady, setWordsReady] = useState(false)
+  // effect-exception(boot): Boots the admin catalog once and lifts html.booting for the join page.
   useEffect(() => {
     void bootAdminCatalog(config, document.baseURI).catch(() => {}).finally(() => {
       setWordsReady(true)

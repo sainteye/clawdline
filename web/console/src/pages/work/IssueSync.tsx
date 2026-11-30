@@ -142,6 +142,7 @@ export function GitHubAuthorize({ onConnected, onCancel }: { onConnected: () => 
   const [attempt, setAttempt] = useState(0)
   const done = useRef(onConnected)
   done.current = onConnected
+  // effect-exception(write): It starts the GitHub device flow and polls the connection until it settles.
   useEffect(() => {
     let live = true
     let timer = 0

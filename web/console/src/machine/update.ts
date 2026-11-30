@@ -106,6 +106,7 @@ const store = createUpdateReadStore(readUpdate, {
     window.addEventListener("online", listener)
     return () => window.removeEventListener("online", listener)
   },
+  // effect-exception(timer): The default timer handed to the update model, which is tested with injected timers.
   setInterval: (listener, ms) => setInterval(listener, ms),
   clearInterval: (timer) => clearInterval(timer),
 })

@@ -275,6 +275,7 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     return () => window.clearTimeout(timer)
   }, [searchInput])
   useEffect(() => { if (shown) rearrange.current = true }, [shown])
+  // effect-exception(edited-state): The paged Board list is merged into items that writes, detail reads and paging also edit.
   useEffect(() => {
     if (!shown && !creating && !createdItem && !openedItem) return
     void load()
@@ -316,6 +317,7 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     if (workItemIsFull(item)) refreshDetail(item.id)
   }, [refreshDetail])
   const createdListedVersion = items.find((item) => item.id === createdItem?.id)?.version ?? 0
+  // effect-exception(edited-state): The created item's reread is merged by version into state that the create flow also sets.
   useEffect(() => {
     if (!createdItem || createdListedVersion <= createdItem.version) return
     let active = true
@@ -325,6 +327,7 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     return () => { active = false }
   }, [createdItem?.id, createdItem?.version, createdListedVersion])
   const listedVersion = items.find((item) => item.id === openedItem?.id)?.version ?? 0
+  // effect-exception(edited-state): refreshDetail merges the answer by version into the opened item and the listed items, both edited elsewhere.
   useEffect(() => {
     if (openedItem && (!workItemIsFull(openedItem) || listedVersion > openedItem.version)) refreshDetail(openedItem.id)
   }, [openedItem?.id, openedItem?.version, openedItem?.summary, listedVersion, refreshDetail])
@@ -334,6 +337,7 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   // along with the view; a failed one leaves the card as it was, and the next
   // opening sends it again.
   const seenPhase = openedItem && awaitsAcceptance(openedItem.phase) ? openedItem.phase : ""
+  // effect-exception(write): It sends the seen receipt for an item awaiting acceptance.
   useEffect(() => {
     if (!openedItem?.id || !seenPhase) return
     void markWorkV2Seen(openedItem.id, seenPhase).catch(() => undefined)
@@ -1374,6 +1378,7 @@ function SessionAssignmentPicker({ choices, onRetry, value, onChange, autoFocus 
     }))
   }, [sessions])
 
+  // effect-exception(edited-state): Opening the Session picker reads per-Session readings merged into a map and binds outside-click and Escape listeners in the same effect.
   useEffect(() => {
     if (!open) return
     void load()

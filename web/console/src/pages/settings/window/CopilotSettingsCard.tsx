@@ -40,6 +40,7 @@ export function CopilotSettingsCard({ shown }: { shown: boolean }) {
     )
   }, [])
 
+  // effect-exception(edited-state): Each read answer reseeds the edited extra-instructions field while write answers do not (replace() cannot tell them apart), and failure/outdated persist across re-reads until one succeeds.
   useEffect(() => { if (shown) { read(); setOnDevice(getStoredOpenAIKey()); setSaid("") } }, [shown, read])
   useEffect(() => (shown ? onMachineChanged(read) : undefined), [shown, read])
 

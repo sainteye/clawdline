@@ -50,6 +50,7 @@ export function NativeTerminalPanel({row,open,onClose}:{row:SessionRow|null;open
    setFailure(word("unavailable")+" ("+String((error as {code?:string}).code||"unanswered")+")")
   } finally {if(mine===epoch.current)reading.current=false}
  }
+ // effect-exception(edited-state): Frame reads share an epoch with the person's key and text input writes, which read again after each write and drop older frames.
  useEffect(()=>{
   epoch.current++;reading.current=false;working.current=false;held.current=null
   setFrame(null);setDraft("");setBusy(false);setBlocked(false);setFailure("")

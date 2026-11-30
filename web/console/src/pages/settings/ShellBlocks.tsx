@@ -48,6 +48,7 @@ export function ShellBlocks({ shown }: { shown: boolean }) {
   const recordingRef = useRef(false)
   recordingRef.current = recording
 
+  // effect-exception(stream): It subscribes to the shell's state and recording events and writes the recorded hotkey from the listener.
   useEffect(() => {
     if (!words) return
     const onState = (ev: Event) => {

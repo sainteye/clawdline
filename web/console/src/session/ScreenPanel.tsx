@@ -117,6 +117,7 @@ export function ScreenPanel({
    * once at once and then resumes; the lease lapsing meanwhile costs one
    * `pipe-pane` on that ask, which is what a lease is for.
    */
+  // effect-exception(stream): Reading the screen is the pipe lease and follows the local screen stream's revisions.
   useEffect(() => {
     if (!open || !active || !id) return
     const mineGeneration = generation.current
@@ -175,6 +176,7 @@ export function ScreenPanel({
    * It runs no faster than the interval the daemon itself named, because that
    * number is the machine's and not this page's.
    */
+  // effect-exception(hidden-poll): A second clock at the daemon-named interval for on-demand backends, ordered with the lease reads by a shared counter.
   useEffect(() => {
     if (!open || !active || !id || channel !== "on-demand") {
       polling.current = false

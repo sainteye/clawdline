@@ -105,6 +105,7 @@ export function ProjectSync({ shown, changed }: { shown: boolean; changed: () =>
     }
   }, [seam, reload, changed])
 
+  // effect-exception(write): After the first read on arrival it applies newer mirrors from other machines (applyProjectMirror), a write.
   useEffect(() => {
     if (!shown) {
       refreshed.current = false

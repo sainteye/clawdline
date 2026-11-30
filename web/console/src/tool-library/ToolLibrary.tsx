@@ -63,6 +63,7 @@ export function ToolLibrary({ row, machine, onClose, onPrepared }: {
     }, caught => { if (!abort.signal.aborted && mine === current.current) fail(caught) })
       .finally(() => { if (!abort.signal.aborted && mine === current.current) setLoading(false) })
   }
+  // effect-exception(other): Opens the dialog and runs the loader that retry and writes share, restoring focus on close.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null
     showModalWithoutChoice(dialog.current)

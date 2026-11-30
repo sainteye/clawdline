@@ -97,6 +97,7 @@ function VerifyPageView({ shown }: { shown: boolean }) {
   // A record opens at its top; the list comes back where it was left.
   const page = useRef<HTMLElement>(null)
   const listScroll = useRef(0)
+  // effect-exception(edited-state): Refresh and reopen blank the opened record to loading before reading it again (useRead's refresh keeps the shown answer), and the same layout effect saves and restores the list's scroll position by whether a record is held.
   useLayoutEffect(() => {
     const scroller = page.current
     if (openId) {

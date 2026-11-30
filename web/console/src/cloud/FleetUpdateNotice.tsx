@@ -27,6 +27,7 @@ export function FleetUpdateNotice({ client, machine, onChoose }: {
   // The pace and the read on being seen again; `refresh` skips while one is out.
   useEvery(UPDATE_READ_EVERY_MS, () => check.current())
 
+  // effect-exception(needs-hook): The read skips when the page is hidden at start and a focus read skips while one is out; useRead reads on key set even when hidden and refresh replaces the read that is out.
   useEffect(() => {
     setRead(null)
     if (!client || machine.pairing !== "paired" || machine.freshness !== "current") return

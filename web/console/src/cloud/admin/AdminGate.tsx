@@ -83,6 +83,7 @@ export function AdminGate({ declared }: { declared: string }) {
     if (catalogReady) document.documentElement.classList.remove("booting")
   }, [catalogReady])
 
+  // effect-exception(boot): Boots the admin catalog and locale once per config.
   useEffect(() => {
     let active = true
     void bootAdminCatalog(config, document.baseURI).then((selected) => {
@@ -153,6 +154,7 @@ export function AdminGate({ declared }: { declared: string }) {
     else await fetchOverview(null)
   }, [config, fetchOverview])
 
+  // effect-exception(boot): Starts the admin session (ensure, then overview) once; it writes a session before reading.
   useEffect(() => {
     void start()
     return () => {
@@ -295,6 +297,7 @@ function useAdminRoute() {
   const [moved, setMoved] = useState(0)
   const currentAddress = useRef(location.pathname + location.search)
 
+  // effect-exception(other): Popstate listener that guards leaving unsaved codes.
   useEffect(() => {
     // An address under /admin that names no page opens the overview in its place.
     if (where.route === null) {

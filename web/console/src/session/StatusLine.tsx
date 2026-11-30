@@ -203,6 +203,7 @@ function useGitStatus(row: SessionRow | null): GitSnapshot | null {
     )
   }, [id])
 
+  // effect-exception(needs-hook): On every Session page the git read skips while the page is hidden at mount, drops the answer on failure and keeps a fixed one-minute cadence; useRead reads hidden at mount and keeps data on failure.
   useEffect(() => {
     ticket.current += 1
     stateSeen.current = state
@@ -210,6 +211,7 @@ function useGitStatus(row: SessionRow | null): GitSnapshot | null {
     load()
   }, [id, load])
 
+  // effect-exception(needs-hook): A turn ending rereads git without resetting the fixed one-minute clock, which useRead's refresh would reset.
   useEffect(() => {
     const ended = stateSeen.current === "working" && state !== "working"
     stateSeen.current = state
@@ -415,6 +417,7 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
     [],
   )
 
+  // effect-exception(needs-hook): The info read goes through the SessionFacts cache (peek, force) and owes a read while hidden, which useRead cannot express without changing request timing on every Session page.
   useEffect(() => {
     current.current = id
     conversationSeen.current = conversation
@@ -435,6 +438,7 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
   // therefore commonly learns `sessionId` after the first `/info` answer has
   // already been cached. That answer honestly had no usage then, but it must
   // not remain on screen for the rest of the minute after the record appears.
+  // effect-exception(needs-hook): A newly known conversation forces a SessionFacts read or owes it while hidden.
   useEffect(() => {
     const refresh = conversationBecameKnown(conversationSeen.current, conversation)
     conversationSeen.current = conversation
@@ -443,6 +447,7 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
     else load(true)
   }, [id, conversation, load])
 
+  // effect-exception(needs-hook): A turn ending forces a SessionFacts read or owes it while hidden, without resetting the minute pace.
   useEffect(() => {
     if (!id) return
     const endedTurn = stateSeen.current === "working" && state !== "working"

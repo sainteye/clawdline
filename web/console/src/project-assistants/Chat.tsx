@@ -729,6 +729,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       }else readFailed(error)
     }finally{follow.release(control)}
   }
+  // effect-exception(stream): The chat's lifetime: serial refresh queue, held-outcome recovery, and visibility and pagehide listeners; Chat.tsx is kept minimal until its split.
   useEffect(()=>{
     alive.current=true;const control=new AbortController()
     refreshQueue.current=serialSnapshotRefresh(manual=>refreshRun.current(manual),control.signal)
@@ -827,6 +828,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       if(advanced)markVisible()
     })
   }
+  // effect-exception(write): markVisible acknowledges the read cursor for messages in view.
   useEffect(()=>{markVisible()},[messages,data])
   useEffect(()=>{identityButton.current?.focus({preventScroll:true})},[identity])
   const onScroll=()=>{const el=scroll.current;if(!el)return;const end=el.scrollHeight-el.scrollTop-el.clientHeight<=1;followingRef.current=end;setFollowing(end);view.position.set(draftKey,{top:el.scrollTop,following:end});markVisible()}
@@ -944,6 +946,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")?.focus()
   }
   const mountedRecovery=useRef(recovering)
+  // effect-exception(edited-state): Restores a recovered send's attachments into the composer the person is editing.
   useEffect(()=>{
     const held=mountedRecovery.current
     if(!held)return
@@ -1157,6 +1160,7 @@ ${currentDraft}`:submitted)
   const pendingRows=view.heldOutcomes.aside(draftKey).filter(row=>
     !isBotCallSend(row.intent.command.idempotency_key)&&sameConversation(row.intent.fence,scope))
   const pendingKey=JSON.stringify(pendingRows.map(attachmentsFor))
+  // effect-exception(other): Loads each pending row's stored attachments into a per-key map as each answers; useRead has one answer per key.
   useEffect(()=>{
     let active=true
     for(const row of pendingRows){
@@ -1175,6 +1179,7 @@ ${currentDraft}`:submitted)
       view.heldOutcomes.settleAside(draftKey,id);clearPendingAttachments(row);repaintJournal()
     }
   },[timeline,journalRevision,draftKey])
+  // effect-exception(write): Checks send receipts and retries unadmitted sends.
   useEffect(()=>{
     if(!enabled||busy||retrying||document.visibilityState==="hidden")return
     const control=new AbortController()
@@ -1404,6 +1409,7 @@ ${currentDraft}`:submitted)
   }
   // Summaries contain no tool name. Read tool details serially within the existing
   // bounded collection; leave thoughts and reply text behind the explicit Details action.
+  // effect-exception(other): Serial background trace-detail reads into refs, sharing one chain with the explicit Details action.
   useEffect(()=>{
     if(recoveryRequired||!botBrowserSupported(source))return
     let cancelled=false

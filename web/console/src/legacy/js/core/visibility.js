@@ -65,6 +65,7 @@ export function visibilityEnvironment(overrides) {
             };
         },
         now: overrides.now || function () { return Date.now(); },
+        // effect-exception(timer): This is the legacy hidden-aware interval itself; it skips work while the page is hidden.
         setInterval: overrides.setInterval || function (work, ms) { return setInterval(work, ms); },
         clearInterval: overrides.clearInterval || function (timer) { clearInterval(timer); },
         requestFrame: overrides.requestFrame || function (work) {

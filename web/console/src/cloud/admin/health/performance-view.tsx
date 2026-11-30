@@ -27,6 +27,7 @@ export function PerformanceScreen({ route, go, apiOrigin, get, fixture, onRefuse
   // A live window re-reads on a pace, never while hidden; `run` skips while one is out.
   useEvery(PERFORMANCE_LIMITS.refreshMs, () => pace.current(), until === null)
   const refresh = useCallback(() => setRevision(v => v + 1), [])
+  // effect-exception(needs-hook): Blanks and aborts on hide, and on focus or storage blanks and rereads; useRead has no blank-on-hide or revalidate-on-event option.
   useEffect(() => {
     let alive = true
     const run = () => {

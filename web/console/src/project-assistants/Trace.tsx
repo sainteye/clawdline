@@ -22,6 +22,7 @@ export function Trace({summaries,details,incomplete=false,more=false,inline=fals
 
   const eligible=summaries.filter(row=>workingCategory(row.category)||!inline&&!internalTrace(row.category))
   const signature=JSON.stringify(eligible.map(row=>row.detail_cursor))
+  // effect-exception(other): Asks the parent's onDetail per row and records each outcome in a per-row map.
   useEffect(()=>{
     if(!visible)return
     let cancelled=false
@@ -49,6 +50,7 @@ export function Trace({summaries,details,incomplete=false,more=false,inline=fals
   // before offering a disclosure. The rest of the details wait for expansion.
   const previewCursor=!inline&&!visible&&!ready.length&&!failed
     ?eligible.find(row=>settled[row.id]?.cursor!==row.detail_cursor)?.detail_cursor:undefined
+  // effect-exception(other): Asks the parent's onPreview for one row and records its outcome in the per-row map.
   useEffect(()=>{
     const {summaries,onPreview}=activeRead.current
     const row=summaries.find(item=>item.detail_cursor===previewCursor)

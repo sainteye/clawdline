@@ -25,6 +25,7 @@ export function useReferenceImage(id: string, name: string) {
   const releasePreview = useRef<(() => void) | null>(null)
   const readFull = useRef<() => Promise<string>>(() => Promise.reject(new Error("not mounted")))
 
+  // effect-exception(object-url): It owns the thumbnail's object URL and revokes it when the card goes.
   useEffect(() => {
     const stop = new AbortController()
     let objectURL = ""
@@ -43,6 +44,7 @@ export function useReferenceImage(id: string, name: string) {
 
   // The original is read once per card and kept until the card goes, so a
   // second press, or the red pen putting the original back, reads nothing.
+  // effect-exception(object-url): It owns the original's on-demand read and object URL and the preview it opened, revoked when the card goes.
   useEffect(() => {
     revision.current++
     alive.current = true

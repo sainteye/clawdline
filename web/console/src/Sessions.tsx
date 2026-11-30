@@ -695,6 +695,7 @@ function useTasks(arrived: boolean, rows: SessionRow[], streamTasks: TaskList | 
   useEffect(() => {
     if (streamTasks) setList(streamTasks.tasks ?? [])
   }, [streamTasks])
+  // effect-exception(needs-hook): Task-list reads coalesce with a 1.5 s minimum gap and a queued rerun on each row-shape change, which useRead's refresh (abort and restart) cannot express.
   useEffect(() => {
     if (!arrived || streamed) return
     const GAP_MS = 1500

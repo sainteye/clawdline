@@ -394,6 +394,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
 
   // The door starts this promise too. Its single result is a complete selected
   // catalog or the bundled English fallback, with lang and dir set first.
+  // effect-exception(boot): Boots the local catalog once and lifts html.booting and the brand focus when it lands; nothing is read into state.
   useEffect(() => {
     void bootLocalCatalog().finally(() => {
       document.documentElement.classList.remove("booting")
@@ -699,6 +700,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
       stepIntoDetail(fleetTarget.sessionID, listAddress() + destinationFragmentWithOutput(fleetTarget, location.hash), true, detailStep)
     } else if (!paneRef.current) setPane(true)
   }, [fleetList && fleetTarget ? destinationKey(fleetTarget) : null])
+  // effect-exception(other): Opens the fleet target's Session once its rich row arrives; navigation, not a read.
   useEffect(() => {
     if (!fleetList || !fleetTarget) { openedFleetKey.current = null; return }
     if (fleetReaderMachine !== fleetTarget.machineID) return
@@ -777,6 +779,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
   // gone, never by opening a default row in its place.
   const firstList = useRef(true)
   const pinnedPaneRef = useRef(plugins.pinnedPane); pinnedPaneRef.current = plugins.pinnedPane
+  // effect-exception(other): Reconciles the selection and opens the first Session after each list; navigation, not a read.
   useEffect(() => {
     if (selectedRef.current && !rows.some((r) => r.id === selectedRef.current)) setSelected(null)
     if (openRef.current && !rows.some((r) => r.id === openRef.current)) {

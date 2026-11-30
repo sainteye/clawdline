@@ -26,6 +26,7 @@ export function usePromptSuggestion(row: SessionRow | null, enabled: boolean, ac
     return value
   }
 
+  // effect-exception(stream): The suggestion read renews the screen lease and follows the local screen stream.
   useEffect(() => {
     if (!key || !row?.sessionId) { owner.current = null; setHeld(null); return }
     if (!active) return

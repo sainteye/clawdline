@@ -66,6 +66,7 @@ export function ProjectFolderPicker({ open, machine, onClose, onAdded }: {
     } finally { if (generation === browseGeneration.current) setBusy(false) }
   }
 
+  // effect-exception(edited-state): Opening the dialog shows it and browses; the answer sets the typed path field the person edits, and the browse shares its busy flag and generation with create, which installs and rereads the new folder.
   useEffect(() => {
     const node = dialog.current
     if (!node) return

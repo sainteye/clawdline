@@ -50,6 +50,7 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
   const latest=useRef({message,file,attachment,name,onResolved});latest.current={message,file,attachment,name,onResolved}
   useEffect(()=>{if(artifact)return;close.current?.focus();const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented&&!(e.target instanceof HTMLElement&&e.target.closest("form"))){e.stopImmediatePropagation();onClose()}};document.addEventListener("keydown",escape);return()=>document.removeEventListener("keydown",escape)},[onClose,artifact])
   useEffect(()=>()=>{tabURLs.current.forEach(url=>URL.revokeObjectURL(url))},[])
+  // effect-exception(object-url): Downloads with progress and owns the preview's object URL.
   useEffect(()=>{
     const control=new AbortController();active.current=control;setValue(null);setError("");setProgress(0);setCancelled(false)
     const {message,file,attachment,name,onResolved}=latest.current
@@ -80,6 +81,7 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
       else if(isPDF)previewURL=URL.createObjectURL(blob.slice(0,blob.size,"application/pdf"))
       setValue({blob,name:loadedName,html,links,pictureURL:picture?previewURL:"",pdfURL:isPDF?previewURL:"",markdown,output})
     })().catch(e=>{if(!control.signal.aborted)setError(errorCode(e))})
+    // effect-exception(object-url): Watches whether the output's source still exists and revokes the object URLs it owns when it does not.
     const timer=setInterval(()=>{if(source.current?.()===false){control.abort();if(previewURL)URL.revokeObjectURL(previewURL);tabURLs.current.forEach(url=>URL.revokeObjectURL(url));setValue(null);setError("pa_revoked")}},3000)
     return()=>{control.abort();clearInterval(timer);if(previewURL)URL.revokeObjectURL(previewURL)}
   },[source,kind,content,pdf,markdownFile,attempt])

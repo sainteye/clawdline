@@ -58,6 +58,7 @@ export function BotCreate({sources,current,onClose,onCreated,w}: {sources:readon
       }
     }finally{if(!control.signal.aborted&&selected.current===source&&id===sequence.current)setLoading(false)}
   }
+  // effect-exception(edited-state): The catalog accumulates cursor pages and re-picks the project and agent the person chose; useRead has one answer per key and no paging.
   useEffect(()=>{
     const control=new AbortController();lifetime.current=control
     setCatalog(null);setProject("");setOperation(null);void load()

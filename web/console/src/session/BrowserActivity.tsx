@@ -17,6 +17,7 @@ const activeFeeds = new WeakMap<BrowserCall, Map<string, ActivityFeed>>()
 export function useBrowserActivityFeed(conversation: string | undefined, call = browserCall, scope = "") {
   const key = conversation ? JSON.stringify([scope, conversation]) : null
   const [reading, setReading] = useState<{ key: string; call: BrowserCall; state: PollState<Action[]> } | null>(null)
+  // effect-exception(stream): It subscribes to a Poller shared by every reader of the same conversation and call, so the transcript and the Chrome panel make one request stream between them.
   useEffect(() => {
     if (!key || !conversation) return
     const feeds = activeFeeds.get(call) ?? new Map<string, ActivityFeed>()

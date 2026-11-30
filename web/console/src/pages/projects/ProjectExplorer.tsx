@@ -89,6 +89,7 @@ export function ProjectExplorer({ place }: { place: ProjectPlace }) {
     }
   }
 
+  // effect-exception(other): One loader fills a per-directory map of listings on demand; useRead holds one key at a time.
   useEffect(() => {
     generation.current++
     void load("")

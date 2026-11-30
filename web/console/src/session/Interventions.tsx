@@ -118,6 +118,7 @@ export function useInterventions(row: SessionRow | null, onReplySent?: () => voi
   // A Session with notes reads them as the page opens, so that opening the
   // panel shows the words and not a wait; a Session with none reads nothing,
   // and the head's dot and number are the row's own count.
+  // effect-exception(edited-state): The notes page is also replaced by the person's resolve/handoff actions through the same ticketed load.
   useEffect(() => {
     if (!destination || !needsNotes || hasPage) return
     void load(destination)
@@ -129,6 +130,7 @@ export function useInterventions(row: SessionRow | null, onReplySent?: () => voi
   // changed through this page. There is none while a counted row's panel is
   // closed — the count it would be read for is already arriving.
   const everyMs = lane === "none" ? null : lane === "safety" ? TODO_SAFETY_MS : TODO_REFRESH_MS
+  // effect-exception(needs-hook): The safety lane rereads through watchTodoRefresh on focus, visibility and Board changes as well as its interval; useRead has no focus or external-trigger reread.
   useEffect(() => {
     if (!destination || everyMs === null) return
     return watchTodoRefresh(() => { void load(destination) }, browserRefreshEnvironment(onWorkItemChanged), everyMs)
@@ -139,6 +141,7 @@ export function useInterventions(row: SessionRow | null, onReplySent?: () => voi
   // on the stream: a note written or resolved elsewhere is read when it moves,
   // not on the next tick.
   const seenCount = useRef(attentionCount)
+  // effect-exception(other): It rereads when the streamed attention count moves, through the same shared load the actions use.
   useEffect(() => {
     if (seenCount.current === attentionCount) return
     seenCount.current = attentionCount

@@ -15,6 +15,7 @@ export function LocalAPIPerformance({ get = globalThis.fetch }: { get?: typeof f
   const pace=useRef<()=>void>(()=>{})
   // A live window re-reads on a pace, never while hidden; `run` skips while one is out.
   useEvery(LOCAL_PERFORMANCE_LIMITS.refreshMs,()=>pace.current(),until===null)
+  // effect-exception(needs-hook): Blanks and aborts on hide, and on focus or storage blanks and rereads; useRead has no blank-on-hide or revalidate-on-event option.
   useEffect(()=>{
     let alive=true,ctl:AbortController|null=null
     const run=()=>{

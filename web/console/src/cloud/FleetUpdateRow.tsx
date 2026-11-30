@@ -30,6 +30,7 @@ export function FleetUpdateRow({ client, machine, appVersion }: {
         onPageShow: (fn) => { const restored = (event: PageTransitionEvent) => { if (event.persisted) fn() }; window.addEventListener("pageshow", restored); return () => window.removeEventListener("pageshow", restored) },
         onBlur: (fn) => { window.addEventListener("blur", fn); return () => window.removeEventListener("blur", fn) },
         onOnline: (fn) => { window.addEventListener("online", fn); return () => window.removeEventListener("online", fn) },
+        // effect-exception(timer): The default timer handed to the fleet update model, which paces itself and is tested with injected timers.
         setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (timer) => clearInterval(timer),
       },
     )

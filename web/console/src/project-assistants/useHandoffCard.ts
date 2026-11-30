@@ -43,6 +43,7 @@ export function useHandoffCard(source: SourceClient, current: () => readonly Sou
     }
   }, [])
 
+  // effect-exception(stream): Reads again on visibility and focus events, and the same reader is awaited after writes.
   useEffect(() => {
     if (!available) {
       write.current?.abort()

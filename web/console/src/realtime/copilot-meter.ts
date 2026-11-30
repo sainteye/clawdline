@@ -187,6 +187,7 @@ export class CallMeter {
             }
           }
           cycle()
+          // effect-exception(timer): The audio meter's ring animation cycle, outside React.
           timer = setInterval(cycle, RING_PERIOD_MS)
         }
         observe(prior)

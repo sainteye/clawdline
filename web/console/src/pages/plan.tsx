@@ -35,6 +35,7 @@ function PlanPageView({ shown }: { shown: boolean }) {
   const checkoutReturn = useRef(location.pathname === "/billing/done")
   const unbindPromo = useRef<(() => void) | null>(null)
 
+  // effect-exception(other): Binds and enters the copied legacy Plan module that owns the section's DOM, waiting for boot; not a read into React state.
   useLayoutEffect(() => {
     const origin = account?.apiOrigin ?? null
     if (!page.current || boundOrigin.current !== origin) {

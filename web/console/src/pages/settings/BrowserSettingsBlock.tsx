@@ -150,6 +150,7 @@ export function BrowserSettingsBlock({ shown }: { shown: boolean }) {
   const generation = useRef(0)
   const statusPace = usePace(STATUS_MS, shown)
 
+  // effect-exception(edited-state): The status poll runs on usePace's fixed clock and a failed poll leaves the shared error line set through later successes until a show or retry, which useRead's status would clear; the settings read shares that line's reset.
   useEffect(() => {
     if (!shown) return
     let live = true

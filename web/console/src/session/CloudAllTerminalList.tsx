@@ -93,6 +93,7 @@ export function CloudAllTerminalList({ shown, filter, reloadRef }: {
       if (mine === generation.current) setLoading(false)
     }
   }, [host, machineName, refresh])
+  // effect-exception(other): The Cloud terminal list is collected machine by machine with progressive partial rows and retries, which a single useRead answer cannot show.
   useEffect(() => {
     if (!shown) return
     void reload()

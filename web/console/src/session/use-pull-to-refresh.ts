@@ -16,6 +16,7 @@ export function usePullToRefresh(
   const [word, setWord] = useState<"pull" | "release" | "busy">("pull")
   const refreshRef = useRef(refresh)
   refreshRef.current = refresh
+  // effect-exception(other): Touch listeners for pull to refresh; the async work is the caller's refresh started by a gesture.
   useEffect(() => {
     const scroller = scrollRef.current
     const pad = padRef.current

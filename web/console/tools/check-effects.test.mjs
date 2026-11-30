@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 import { loadTypeScript } from "../../../tools/check-web-code-shape.mjs"
-import { effectProblems, effectsIn, parseEffectBaseline, tightenedBaseline } from "./check-effects.mjs"
+import { effectProblems, effectsIn, exceptionProblems, parseEffectBaseline, tightenedBaseline } from "./check-effects.mjs"
 
 const ts = loadTypeScript(resolve(dirname(fileURLToPath(import.meta.url)), "..", ".."))
 
@@ -97,4 +97,34 @@ test("--tighten records a row's asynchronous effects once and never raises them"
   assert.deepEqual(tightenedBaseline(found("web/a/Row.tsx", READ), before), ["web/a/Row.tsx\t2\t0\t1"])
   assert.deepEqual(tightenedBaseline(found("web/a/Row.tsx", READ), parseEffectBaseline("web/a/Row.tsx\t2\t0\t0\n")), ["web/a/Row.tsx\t2\t0\t0"])
   assert.deepEqual(tightenedBaseline(found("web/a/New.tsx", READ), new Map()), ["web/a/New.tsx\t2\t0\t0"], "a new file is never recorded with a read")
+})
+
+// A save in an effect, as SignedInBlock had before useRead.
+const SAVE = `export function Row({id}) {
+  const [row, setRow] = useState(null)
+  useEffect(() => { void save(id).then(setRow) }, [id])
+  return row
+}`
+const marked = (text, line, marker) => {
+  const lines = text.split("\n")
+  const indent = lines[line - 1].match(/^\s*/)[0]
+  lines.splice(line - 1, 0, indent + marker)
+  return lines.join("\n")
+}
+const exceptions = (text) => exceptionProblems("web/a/Row.tsx", text, effectsIn(ts, "web/a/Row.tsx", text))
+
+test("asynchronous work left in an effect or a setInterval names its exception on the line above", () => {
+  const missing = exceptions(SAVE)
+  assert.equal(missing.length, 1)
+  assert.match(missing[0], /web\/a\/Row.tsx:3: an effect that starts asynchronous work has no exception/)
+  assert.deepEqual(exceptions(marked(SAVE, 3, "// effect-exception(write): saving the row is the change this effect exists for")), [])
+  assert.match(exceptions(CLOCK).join("\n"), /web\/a\/Row.tsx:5: a setInterval has no exception/)
+  assert.deepEqual(exceptions(marked(CLOCK, 5, "// effect-exception(timer): a DOM clock that runs while hidden")), [])
+})
+
+test("an exception needs a known category and a reason, and one with nothing under it is stale", () => {
+  assert.match(exceptions(marked(SAVE, 3, "// effect-exception(later): we will fix it")).join("\n"), /unknown category "later"/)
+  assert.match(exceptions(marked(SAVE, 3, "// effect-exception(write):")).join("\n"), /needs a reason/)
+  const moved = marked(`export function Row() {\n  const r = useRead("row", read)\n  return r.data\n}`, 2, "// effect-exception(write): saving the row is the change")
+  assert.match(exceptions(moved).join("\n"), /web\/a\/Row.tsx:2: an exception with no asynchronous effect or setInterval under it; delete it/)
 })

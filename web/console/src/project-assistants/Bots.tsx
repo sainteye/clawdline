@@ -196,6 +196,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
     if(current().includes(source))await load(false,source)
   }
   const searchProjectNames=query?projectNames:null
+  // effect-exception(edited-state): Per-source snapshot roster loaders with cursor paging and merges into the shared pages map that the live roster also writes.
   useEffect(()=>{
     const control=new AbortController()
     const loaders=new Map<SourceClient,(append?:boolean)=>Promise<void>>(),pending=new Set<SourceClient>()
@@ -259,6 +260,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
       current().some(source=>source.machineID===id&&source.authorizationRevision===page.revision))))
     setMachine(was=>current().some(source=>source.machineID===was)?was:"")
   },[authorization,current])
+  // effect-exception(stream): Follows each snapshot roster on events with its own cadence through followSnapshotRoster.
   useEffect(()=>{
     if(selected)return
     const observers:AbortController[]=[]
@@ -275,6 +277,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
     }
     return()=>{for(const control of observers)control.abort()}
   },[selected,authorization,query,searchProjectNames,rosterRetry])
+  // effect-exception(stream): Subscribes to each live roster stream with reconnects.
   useEffect(()=>{
     const control=new AbortController()
     const reconnects=new Map<SourceClient,()=>void>()
@@ -300,6 +303,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
   useEffect(()=>{
     if(connection==="live")retryInterruptedRoster(current(),pagesRef.current,rosterReconnects.current,snapshotLoaders.current)
   },[connection,current])
+  // effect-exception(other): Project names from every source are merged into two maps as each source answers; one useRead per source is impossible for a dynamic source list, and one combined read would delay every source to the slowest.
   useEffect(()=>{
     const control=new AbortController()
     setProjectNames(new Map());setProjectIcons(new Map())

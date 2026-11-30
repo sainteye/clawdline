@@ -54,6 +54,7 @@ export function BoardBlock({ shown, goToPage }: { shown: boolean; goToPage: (nam
         setStatus(L.failureSentence(error, catalogWord("literal", "b253d8b3c409")))
       })
 
+  // effect-exception(other): It refreshes the shared board-mode store that the Board page also reads and sends its outcome to a status line that the toggle's write also sets; nothing is read into this component's state.
   useEffect(() => {
     if (shown) void refresh()
   }, [shown])

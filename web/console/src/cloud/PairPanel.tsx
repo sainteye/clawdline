@@ -216,6 +216,7 @@ export function PairPanel(props: {
   }, [phase, requestKey])
   const followed = agent !== null && agent !== "sending" && agent.ok && agent.mode === "agent" ? agent.taskID : ""
   const following = followed !== "" && startedAt !== null
+  // effect-exception(hidden-poll): Follows pairing helper progress on a 2 s setInterval with expiry and terminal-stage stop, or a stream listener; it keeps running while hidden.
   useEffect(() => {
     if (!followed) return
     if (runningHelper && props.onAgentStatus) {
@@ -241,6 +242,7 @@ export function PairPanel(props: {
         }).finally(() => { pending = false })
       }
       queueMicrotask(read)
+      // effect-exception(hidden-poll): Pairing progress is polled every 2 s even while the page is hidden, so a code accepted elsewhere is seen at once.
       const timer = setInterval(read, 2000)
       return () => { active = false; clearInterval(timer) }
     }
@@ -320,6 +322,7 @@ export function PairPanel(props: {
       if (attempt.current === generation) setAgent({ ok: false, error: error instanceof Error ? error.message : String(error) })
     }
   }
+  // effect-exception(write): Resumes a saved helper start with its original idempotency key.
   useEffect(() => {
     if (state.phase !== "waiting" || !asked || !resumeHelper.current || !props.onAgentStart) return
     let active = true
@@ -332,6 +335,7 @@ export function PairPanel(props: {
     })
     return () => { active = false }
   }, [state.phase, asked?.id])
+  // effect-exception(write): Starts the queued automatic helper for the waiting offer.
   useEffect(() => {
     const queued = autoHelper.current
     if (state.phase !== "waiting" || !asked || !queued) return
@@ -374,6 +378,7 @@ export function PairPanel(props: {
     if (!reply.ok) setLocalError(reply.error)
     else if (reply.comparison) setLocalProof(reply.comparison)
   }
+  // effect-exception(write): Finishes a requested local pairing with the waiting fragment.
   useEffect(() => {
     if (state.phase === "waiting" && localRequested.current) {
       localRequested.current = false

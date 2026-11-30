@@ -17,6 +17,7 @@ export function BotTemplate({opener,source,current,scope,available,w,onClose}: {
   const availableRef=useRef(available);availableRef.current=available
   const marker=useRef(crypto.randomUUID()).current
   const close=()=>{if(history.state?.paTemplate===marker)history.back();else closeRef.current()}
+  // effect-exception(other): The read shares the dialog's lifetime controller (pushState, showModal, focus) with the copy action, and both drive one state machine.
   useEffect(()=>{
     setPreview(null);setState("loading")
     const node=dialog.current!
