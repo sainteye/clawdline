@@ -19,6 +19,34 @@ export function liveBackgroundTask(task: BackgroundTask) {
 // path, a flag, or a leading program the agents actually run.
 const shellLine = /;|&&|\|\||\||(^|[\s'"=])(\/Users\/|\/home\/|~\/|[A-Za-z]:\\)|(^|\s)--?[A-Za-z]|^(?:\.{0,2}\/|(?:git|go|npm|npx|node|cd|ls|cat|sed|grep|rg|find|head|tail|curl|make|python3?|bash|sh|zsh|gh|clawdline|tools\/\S+)(?:\s|$))/
 
+/** Threads holding a slot: the same rows the details page counts as "Threads n / slots". */
+export function runningBackgroundThreads(tasks: readonly BackgroundTask[]) {
+  return tasks.filter(task => task.worker && (task.state === "active" || task.state === "waiting_permission"))
+}
+
+/** The count on the chat header's avatar corner while threads hold slots. It
+ *  sits over the avatar so it takes no width from the name, and a press opens
+ *  the details page where those threads are listed. */
+export function HeaderThreads({tasks, openInfo}: {tasks: readonly BackgroundTask[]; openInfo: (tab: "details") => void}) {
+  const running = runningBackgroundThreads(tasks)
+  if (!running.length) return null
+  const asking = running.some(task => task.state === "waiting_permission")
+  const working = running.some(task => task.state === "active")
+  return <span className="pa-header-threads" data-asking={asking||undefined} data-working={working||undefined} aria-hidden="true"
+    onClick={event => {event.stopPropagation();openInfo("details");revealThreadList(event.currentTarget)}}>{running.length}</span>
+}
+
+/** The header button's spoken addition while threads hold slots. */
+export function headerThreadsLabel(tasks: readonly BackgroundTask[], w: Words) {
+  const count = runningBackgroundThreads(tasks).length
+  return count ? " · " + w.headerThreads.replace("{count}", String(count)) : ""
+}
+
+/** Bring the details page's thread list into view once the panel has opened. */
+function revealThreadList(inside: Element | null) {
+  requestAnimationFrame(() => inside?.closest(".pa-chat-layout")?.querySelector(".pa-info-panel:not([hidden]) .pa-background-list")?.scrollIntoView({block:"nearest"}))
+}
+
 export function backgroundActivityLabel(activity: string, w: Words) {
   const shown = rowActivity(activity,w)
   return shown === activity && shellLine.test(activity) ? w.backgroundRunningCommand : shown
@@ -174,7 +202,7 @@ export function BackgroundList({tasks, workspace, open, section, slots, w}: {
   tasks: readonly BackgroundTask[]; workspace: string; open: OpenTask; section: "live" | "recent"; slots: number; w: Words
 }) {
   const [recentShown, setRecentShown] = useState(RecentBackgroundPage)
-  const active = tasks.filter(task => task.worker && (task.state === "active" || task.state === "waiting_permission"))
+  const active = runningBackgroundThreads(tasks)
   const waiting = tasks.filter(task => task.state==="waiting")
   const recent = tasks.filter(task => task.worker && !liveBackgroundTask(task))
   const rows = (group: readonly BackgroundTask[]) => group.map(task =>

@@ -12508,6 +12508,7 @@
   "projectAssistants.backgroundRecentMore": "Load more",
   "projectAssistants.voiceWillSendChat": "Sends as soon as it is transcribed. Stay in this chat until it does.",
   "projectAssistants.offlineReconnecting": "This computer can't be reached right now. Reconnecting…",
+  "projectAssistants.headerThreads": "Background threads running: {count}",
   "projectFiles.antigravityInstructions": "Antigravity instructions",
   "projectFiles.applicability": "File applicability; Session context may differ.",
   "projectFiles.sharedInstructions": "Shared instructions",
