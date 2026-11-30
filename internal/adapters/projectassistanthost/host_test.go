@@ -194,6 +194,11 @@ func newHostFixture(t *testing.T) *hostFixture {
 	dir := t.TempDir()
 	f.launcher = &fixtureLauncher{}
 	broker := f.broker(t, dir)
+	// Registered after every directory above, so it runs before their removal:
+	// a dispatched task that is still opening writes a worktree into them. On
+	// 2026-11-30 three tests each returned during an opening and failed their
+	// TempDir cleanup on macOS CI; this waits once here instead of in each test.
+	t.Cleanup(func() { waitFixtureOpenings(broker) })
 	// Functional SQLite cleanup uses the product budget; deadline faults opt in
 	// to a short limit in their own test instead of imposing it on every stop.
 	f.o = Options{Database: f.st.ProjectAssistantDatabase(), MachineID: "source", Projects: fixtureResolver{f}, Broker: broker, Clock: time.Now, ID: func() string { return fmt.Sprintf("host-%d", f.seq.Add(1)) }, Limits: app.RuntimeLimits{MaxBots: 4, PromptTimeout: 5 * time.Second, CleanupTimeout: time.Duration(capacity.MaximumBotCleanupMilliseconds) * time.Millisecond},
@@ -363,6 +368,29 @@ func fixtureEventually(t *testing.T, check func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("fixture condition timed out")
+}
+
+// waitFixtureOpenings returns when no task is still queued, or after a bound
+// that keeps a test which leaves one queued on purpose from hanging.
+func waitFixtureOpenings(b *orchestrator.Broker) {
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		rows, _, err := b.Records(context.Background())
+		if err != nil {
+			return
+		}
+		queued := false
+		for _, row := range rows {
+			if row.State == orchestrator.StateQueued {
+				queued = true
+				break
+			}
+		}
+		if !queued {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func waitHostChildOpening(t *testing.T, b *orchestrator.Broker, id string) orchestrator.Record {
