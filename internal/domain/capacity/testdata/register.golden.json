@@ -10088,6 +10088,23 @@
   },
   {
     "Register": "daemon",
+    "Name": "console.chat_offline_notice_grace_milliseconds",
+    "Class": "cache",
+    "Unit": "milliseconds",
+    "Limit": 6000,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
     "Name": "console.closed_session_receipts",
     "Class": "cache",
     "Unit": "rows",

@@ -4,6 +4,7 @@ import type { SourceClient } from "./client"
 import { seenThrough } from "./read-position"
 import { canMarkConversationRead, markConversationRead } from "./conversation-read"
 import type { Cell } from "./chat-reader"
+import { errorCode } from "./client"
 
 export interface ReadCursorInput {
   /** A background thread has no read cursor of its own. */
@@ -35,7 +36,8 @@ export function useReadCursor({thread,scroll,currentData,readerID,valid,recoveri
   const markVisible=()=>{
     if(thread)return
     const el=scroll.current,d=currentData.current
-    if(!el||!d||!readerID||!valid()||recovering()||reading.current||!canMarkConversationRead(d.source)||el.closest("[inert]")||document.visibilityState==="hidden"||!document.hasFocus())return
+    // A source the chat has not seen fresh refuses the write before sending it.
+    if(!el||!d||!readerID||!valid()||recovering()||reading.current||!canMarkConversationRead(d.source)||!d.source.fresh||el.closest("[inert]")||document.visibilityState==="hidden"||!document.hasFocus())return
     const rect=el.getBoundingClientRect()
     const rows=[...el.querySelectorAll<HTMLElement>("[data-message-seq]")].map(row=>{const r=row.getBoundingClientRect();return{top:r.top,bottom:r.bottom,seq:Number(row.dataset.messageSeq)}})
     const saved=summary.read_cursor,seq=seenThrough(rows,rect.top,rect.bottom)
@@ -48,7 +50,11 @@ export function useReadCursor({thread,scroll,currentData,readerID,valid,recoveri
       if(!valid()||control.signal.aborted)return
       lastRead.current=cursor.message_seq;onRead?.()
       advanced=true
-    }).catch(error=>{if(!control.signal.aborted)fail(error)}).finally(()=>{
+    }).catch(error=>{
+      // Acknowledging is housekeeping the person did not ask for: a machine that
+      // did not answer, or whose answer was lost, is asked again on the next read or scroll.
+      if(!control.signal.aborted&&!["pa_offline","pa_outcome_unknown"].includes(errorCode(error)))fail(error)
+    }).finally(()=>{
       reading.current=false;reads.current.delete(control)
       // A newer message can enter the viewport while the preceding cursor is in flight.
       if(advanced)markVisible()

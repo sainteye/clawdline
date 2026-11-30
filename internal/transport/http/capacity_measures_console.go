@@ -454,6 +454,9 @@ func withLocalConsoleCapacityMeasures(out map[string]func() capacity.Reading) ma
 			return capacity.Unmeasured("the browser tab times its waits between fleet stream reconnects; the daemon does not observe those waits")
 		}
 	}
+	out["console.chat_offline_notice_grace_milliseconds"] = func() capacity.Reading {
+		return capacity.Reading{Known: true, Note: "per-Console Bot chat offline notice hold; daemon cannot observe a browser's timers"}
+	}
 	out["console.local_fleet_stream_lease"] = func() capacity.Reading {
 		return capacity.Unmeasured("the browser's Web Locks manager owns the lease per origin; an open daemon event stream does not reveal its lock state")
 	}
