@@ -6528,16 +6528,20 @@ type ProjectAssistantMemoryWriteRequest struct {
 }
 
 type ProjectAssistantMessage struct {
-	At             string                          `json:"at"`
-	Attachments    []ProjectAssistantAttachment    `json:"attachments,omitempty"`
-	DecisionReply  *ProjectAssistantDecisionReply  `json:"decision_reply,omitempty"`
-	Exchange       *ProjectAssistantExchange       `json:"exchange,omitempty"`
-	Fence          ProjectAssistantFence           `json:"fence"`
-	Files          []ProjectAssistantInputFile     `json:"files,omitempty"`
-	ID             string                          `json:"id"`
-	Kind           ProjectAssistantMessageKind     `json:"kind"`
-	Notice         *ProjectAssistantNoticeRef      `json:"notice,omitempty"`
-	Output         *ProjectAssistantOutput         `json:"output,omitempty"`
+	At            string                         `json:"at"`
+	Attachments   []ProjectAssistantAttachment   `json:"attachments,omitempty"`
+	DecisionReply *ProjectAssistantDecisionReply `json:"decision_reply,omitempty"`
+	Exchange      *ProjectAssistantExchange      `json:"exchange,omitempty"`
+	Fence         ProjectAssistantFence          `json:"fence"`
+	Files         []ProjectAssistantInputFile    `json:"files,omitempty"`
+	ID            string                         `json:"id"`
+	Kind          ProjectAssistantMessageKind    `json:"kind"`
+	Notice        *ProjectAssistantNoticeRef     `json:"notice,omitempty"`
+	Output        *ProjectAssistantOutput        `json:"output,omitempty"`
+
+	// The Bot request during which this Bot wrote the message to its own person; the
+	// console names the requesting Bot from that exchange.
+	PeerExchangeID string                          `json:"peer_exchange_id,omitempty"`
 	QuoteMessageID string                          `json:"quote_message_id"`
 	Reactions      []ProjectAssistantReactionActor `json:"reactions,omitempty"`
 	Seq            int64                           `json:"seq"`

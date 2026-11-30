@@ -529,6 +529,8 @@
   "botExchange.from": "訊息來自",
   "botExchange.to": "已傳訊息給",
   "botExchange.waiting": "等待 {name}⋯",
+  "botExchange.peerNote": "處理 {name} 的請求時",
+  "botExchange.peerNoteUnknown": "處理另一個 Bot 的請求時",
   "botHandoff.adopted": "來源已將交接稿與你的訊息一起受理。",
   "botHandoff.cancel": "取消",
   "botHandoff.changed": "交接稿已變更，請先查看目前的摘要再送出。",

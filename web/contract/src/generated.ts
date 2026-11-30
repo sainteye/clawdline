@@ -7623,6 +7623,12 @@ export interface ProjectAssistantMessage {
   kind: ProjectAssistantMessageKind
   notice?: ProjectAssistantNoticeRef
   output?: ProjectAssistantOutput
+
+  /**
+   * The Bot request during which this Bot wrote the message to its own person; the
+   * console names the requesting Bot from that exchange.
+   */
+  peer_exchange_id?: string
   quote_message_id: string
   reactions?: ProjectAssistantReactionActor[]
   seq: number

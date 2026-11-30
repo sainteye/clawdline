@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"strings"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -362,7 +361,8 @@ const PeerNoteRule = "If you cannot do part of the request, a tool is refused or
 
 // postPeerNote delivers send_message from a turn answering another Bot into
 // the recipient's own main chat, never into the hidden worker thread or the
-// requester's chat. The text is marked with the requesting Bot's name.
+// requester's chat. The text is the Bot's own; the note carries the exchange
+// so each reader names the requester in its own language.
 func (r *Engine) postPeerNote(ctx context.Context, t pa.Turn, e ProtocolEvent) error {
 	if err := pa.ValidateMessage(e.Message); err != nil {
 		return err
@@ -382,17 +382,6 @@ func (r *Engine) postPeerNote(ctx context.Context, t pa.Turn, e ProtocolEvent) e
 	if err != nil {
 		return err
 	}
-	name := ""
-	if source, e := r.o.Repository.Bot(ctx, x.Source.Key); e == nil {
-		name = strings.TrimSpace(source.Name)
-	}
-	_, err = notes.PostPeerNote(ctx, PeerNote{Caller: e.Fence, TurnID: t.ID, ExchangeID: x.ID, ID: "peer-note-" + x.ID + "-" + e.ID, Text: peerNoteText(name, e.Message), At: r.o.Clock(), ForPerson: e.ForPerson})
+	_, err = notes.PostPeerNote(ctx, PeerNote{Caller: e.Fence, TurnID: t.ID, ExchangeID: x.ID, ID: "peer-note-" + x.ID + "-" + e.ID, Text: e.Message, At: r.o.Clock(), ForPerson: e.ForPerson})
 	return err
-}
-
-func peerNoteText(requester, text string) string {
-	if requester == "" {
-		return "處理另一個 Bot 的請求時／While handling another Bot's request:\n" + text
-	}
-	return "處理 " + requester + " 的請求時／While handling " + requester + "'s request:\n" + text
 }

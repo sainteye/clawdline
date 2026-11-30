@@ -431,6 +431,10 @@ type Message struct {
 	// to the person and so counts as unread; see CountsAsUnread. Absent only
 	// on messages written before this field existed.
 	ForPerson *bool `json:"for_person,omitempty"`
+	// PeerExchangeID names the Bot request during which this Bot wrote the
+	// message to its own person (notify_person). Text holds only the Bot's
+	// words; each reader names the requester in its own language.
+	PeerExchangeID string `json:"peer_exchange_id,omitempty"`
 }
 
 // NoticeCompacted is the key of the notice for a turn during which the agent

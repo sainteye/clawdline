@@ -78,7 +78,7 @@ func TestArtifactQuoteCarriesStableIdentityAndCurrentTitle(t *testing.T) {
 func TestQuotingATurnlessPeerNoteOrdersItAgainstTheForget(t *testing.T) {
 	f := newRuntimeFixture(t)
 	fence := pa.Fence{Key: f.key, Project: f.scope, ConversationID: "chat", BindingID: "old", Generation: 1}
-	note := pa.Message{ID: "peer-note-x-1", Fence: fence, Kind: pa.AssistantMessage, Text: "While handling Atlas's request: I could not edit the charter."}
+	note := pa.Message{ID: "peer-note-x-1", Fence: fence, Kind: pa.AssistantMessage, Text: "I could not edit the charter.", PeerExchangeID: "x"}
 	created := pa.Event{Seq: 20, Kind: pa.MessageCreated, Message: &note}
 	forget := func(seq, through int64) pa.Event {
 		return pa.Event{Seq: seq, Kind: pa.MemoryChanged, Memory: &pa.MemoryRevision{Revision: through, ForgottenThrough: through}}

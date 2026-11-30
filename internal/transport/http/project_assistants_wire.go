@@ -231,6 +231,7 @@ func paWireMessage(value pa.Message) (contract.ProjectAssistantMessage, error) {
 	out.Kind = contract.ProjectAssistantMessageKind(value.Kind)
 	out.Text = value.Text
 	out.QuoteMessageID = value.QuoteMessageID
+	out.PeerExchangeID = value.PeerExchangeID
 	out.Notice = paWireNotice(value.Notice)
 	if d := value.DecisionReply; d != nil {
 		out.DecisionReply = &contract.ProjectAssistantDecisionReply{OfferID: d.OfferID, Question: d.Question, Answer: d.Answer, SourceBotID: d.SourceBotID}
