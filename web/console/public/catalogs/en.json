@@ -1279,6 +1279,8 @@
   "capacityRow.bots.steer_settlement_ms.what": "How long the Bot can spend saving a known result from Send now during one recovery pass.",
   "capacityRow.bots.steer_settlement_retries.full": "The Bot keeps the result so a later retry can save it.",
   "capacityRow.bots.steer_settlement_retries.what": "How many times the Bot can try to save a known result from Send now during one recovery pass.",
+  "capacityRow.bots.unrecorded_start_retries.full": "The message then fails like any other turn that cannot start, so a storage problem that does not pass is visible.",
+  "capacityRow.bots.unrecorded_start_retries.what": "How many times the Bot tries again to start a message whose start could not be saved, before the message fails. Nothing was sent to the agent.",
   "capacityRow.bots.steer_settlements.full": "New manual attempts are refused before sending. Automatic follow-ups stay queued.",
   "capacityRow.bots.steer_settlements.what": "How many Bots can have a Send now attempt in flight or a result waiting to be saved.",
   "capacityRow.bots.survey_ms.full": "An unavailable survey prevents verified native admission; it never establishes complete containment.",

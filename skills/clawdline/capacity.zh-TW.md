@@ -273,6 +273,7 @@
 | `bots.tower_floors` | 4 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.tower_zone_shown` | 3 | `rows` | `coalesce` | `diagnostics, sender` | — |
 | `bots.turn_control_window_ms` | 600000 | `milliseconds` | `disconnect` | `diagnostics, sender` | — |
+| `bots.unrecorded_start_retries` | 4 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.unscanned_census_gap_ms` | 10000 | `milliseconds` | `refuse` | `diagnostics, sender` | — |
 | `bots.user_message_bytes` | 524288 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.work_continuations` | 3 | `rows` | `refuse` | `diagnostics, sender` | — |
