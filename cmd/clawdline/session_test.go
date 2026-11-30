@@ -115,6 +115,29 @@ func TestSessionReportAsksWhoamiThenCompletes(t *testing.T) {
 	}
 }
 
+func TestSessionReportLeavesABotTurnToTheBotRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		label, response, text string
+		status, code          int
+	}{
+		{"bot", `{"error":{"code":"bot_turn_has_no_terminal"}}`, "bot_request_done", http.StatusConflict, 0},
+		{"unknown", `{"error":{"code":"conversation_not_found"}}`, "conversation_not_found", http.StatusNotFound, 1},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			s, b := newStandIn(t, func(*http.Request) (int, string) { return tc.status, tc.response })
+			var out, errs bytes.Buffer
+			code := reportSession(&out, &errs, b, "Finished.", "", "",
+				envOf(map[string]string{"CODEX_THREAD_ID": thinConversation}))
+			if code != tc.code || !strings.Contains(out.String()+errs.String(), tc.text) {
+				t.Fatalf("exit %d: %s %s", code, out.String(), errs.String())
+			}
+			if seen := s.requests(); len(seen) != 1 || seen[0].EscapedPath != "/v1/orchestrator/whoami" {
+				t.Fatalf("caller tried to write a receipt: %+v", seen)
+			}
+		})
+	}
+}
+
 // After the receipt, the to-dos the person sent that are still open are said
 // on stderr with the command that completes each; the exit status is still 0.
 func TestSessionReportRemindsOfSentToDosStillOpen(t *testing.T) {

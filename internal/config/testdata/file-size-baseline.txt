@@ -14,7 +14,6 @@ internal/adapters/peerstore/store.go	1086
 internal/adapters/projectassistantacp/client.go	1303
 internal/adapters/projectassistantacp/mcp.go	1651
 internal/adapters/projectassistanthost/host.go	1108
-internal/adapters/projectassistanthost/tools.go	1048
 internal/adapters/projectassistantstore/repository.go	1689
 internal/adapters/projectfiles/unify.go	1062
 internal/adapters/projects/lifecycle.go	1413

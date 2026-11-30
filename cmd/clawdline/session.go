@@ -7,13 +7,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/sainteye/clawdline/internal/domain/session"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // `clawdline session report`: the root's own delivery receipt for a turn that
@@ -161,6 +163,10 @@ func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, convers
 			return 1
 		}
 		if !who.ok() {
+			if code, _ := who.refusal(); who.Status == http.StatusConflict && code == orchestrator.BotTurnHasNoTerminal {
+				fmt.Fprintln(stdout, cliCopy("workflow", "session.bot_turn_receipt", "Clawdline records this Bot turn when it ends. If you hold a request card, use bot_request_done to complete the card."))
+				return 0
+			}
 			return report(stdout, stderr, "session report (whoami)", who)
 		}
 		var id struct {

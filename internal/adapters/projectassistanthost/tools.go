@@ -6,10 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
-	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -55,7 +53,10 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 	turn := s.turn
 	// Only a same-machine exchange puts a card in this Bot's main chat. A
 	// request from another machine's Bot keeps memory refused outright.
-	tools := NativeWork{memoryCard: turn.Origin == pa.BotRequestOrigin || turn.Origin == pa.BotReplyOrigin}
+	tools := NativeWork{
+		peerRequest: pa.IsPeerRequest(turn.Origin),
+		memoryCard:  turn.Origin == pa.BotRequestOrigin || turn.Origin == pa.BotReplyOrigin,
+	}
 	s.bindLeadTools(&tools)
 	s.bindCharterTool(&tools)
 	s.bindLeadCharterTools(&tools)
@@ -545,117 +546,6 @@ func (s *toolScope) bindRoutineTool(tools *NativeWork) {
 	}
 }
 
-// bindOutputTool binds the tool that publishes a file or an HTML artifact into the chat.
-func (s *toolScope) bindOutputTool(tools *NativeWork) {
-	h, q, turn, turnID, r, bound, journal := s.h, s.q, s.turn, s.turnID, s.r, s.bound, s.journal
-	tools.output = func(ctx context.Context, id string, request app.OutputRequest) (pa.Output, error) {
-		if pa.IsPeerRequest(turn.Origin) {
-			return pa.Output{}, failure(pa.ScopeDenied, "bot_request_tools")
-		}
-		ctx, cancel, e := bound(ctx)
-		if e != nil {
-			return pa.Output{}, e
-		}
-		defer cancel()
-		if e = journal(ctx, "output"); e != nil {
-			return pa.Output{}, e
-		}
-		if id == "" || len(id) > pa.MaxNameRunes || request.Path == "" || !request.HTML && request.Notify != nil {
-			return pa.Output{}, failure(pa.Invalid, "output_request")
-		}
-		payload, _ := json.Marshal(struct {
-			Request app.OutputRequest
-			HTML    bool
-		}{request, request.HTML})
-		digest := sha256.Sum256(payload)
-		requestHash := hex.EncodeToString(digest[:])
-		identity := sha256.Sum256([]byte(turnID + "\x00" + id))
-		outputID := hex.EncodeToString(identity[:])
-		x, e := h.store.Export(ctx, q.Bot.Key)
-		if e != nil {
-			return pa.Output{}, e
-		}
-		for _, m := range x.Messages {
-			if m.Output != nil && m.Output.ID == outputID {
-				if m.Output.RequestHash != requestHash {
-					return pa.Output{}, failure(pa.IdempotencyConflict, "output_request")
-				}
-				return *m.Output, nil
-			}
-		}
-		name := request.Name
-		if name == "" {
-			name = filepath.Base(request.Path)
-		}
-		artifactID := ""
-		if request.HTML {
-			artifactID = request.Artifact
-			name = strings.TrimSpace(request.Title)
-			if artifactID != "" {
-				found := false
-				for _, o := range app.PublishedOutputs(x.DisplayMessages()) {
-					if o.ArtifactID == artifactID {
-						found = true
-						if name == "" {
-							name = o.Name
-						}
-						break
-					}
-				}
-				if !found {
-					return pa.Output{}, failure(pa.NotFound, "artifact")
-				}
-			} else {
-				artifactID = outputID
-			}
-		}
-		if request.HTML && !pa.ArtifactTitle(name) || !request.HTML && !pa.OutputName(name) {
-			return pa.Output{}, failure(pa.Invalid, "output_name")
-		}
-		check := func() error {
-			c, done, err := bound(ctx)
-			if err != nil {
-				return err
-			}
-			defer done()
-			return c.Err()
-		}
-		out, e := h.o.Outputs.Snapshot(ctx, q.Bot.Key, q.Directory, request.Path, request.HTML, check)
-		if e != nil {
-			return out, e
-		}
-		published := false
-		defer func() {
-			if !published {
-				// A lost SQL commit acknowledgement is not proof of rollback.
-				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.o.Limits.CleanupTimeout)
-				defer cancel()
-				saved, err := h.store.Export(cleanup, q.Bot.Key)
-				if err != nil {
-					return
-				}
-				for _, m := range saved.Messages {
-					if m.Output != nil && m.Output.SnapshotID == out.SnapshotID {
-						return
-					}
-				}
-				_ = h.o.Outputs.Discard(q.Bot.Key, out)
-			}
-		}()
-		out.ID, out.Name = outputID, name
-		out.ArtifactID = artifactID
-		out.Quiet = request.HTML && request.Artifact != "" && request.Notify != nil && !*request.Notify
-		out.RequestHash = requestHash
-		event := app.ProtocolEvent{ID: "output-" + id, Fence: q.Binding.Fence, TurnID: turnID, Message: name, Output: &out}
-		if e = h.prepareOutputEvent(ctx, turn.Room, &event, check); e != nil {
-			return pa.Output{}, e
-		}
-		e = r.Publish(ctx, event)
-		published = e == nil
-		return out, e
-	}
-}
-
 // bindMemoryTools binds the artifact listing and the memory tools.
 func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 	h, q, turn, turnID, r, bound, journal := s.h, s.q, s.turn, s.turnID, s.r, s.bound, s.journal
@@ -1017,7 +907,10 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	if h.o.Network == nil || h.o.NetworkTransport == nil || pa.IsPeerRequest(turn.Origin) || turn.Origin == pa.BotReplyOrigin {
 		hide("network_bot")
 	}
-	if pa.IsPeerRequest(turn.Origin) {
+	if turn.Origin == pa.BotRequestOrigin {
+		hide("publish_artifact")
+	}
+	if turn.Origin == pa.NetworkRequestOrigin {
 		hide("send_file", "publish_artifact")
 	}
 	if turn.Room != nil || (q.Bot.Hidden && !pa.IsPeerRequest(turn.Origin)) || turn.Origin == pa.NetworkRequestOrigin {

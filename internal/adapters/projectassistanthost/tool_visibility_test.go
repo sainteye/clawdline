@@ -88,12 +88,12 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 
 	t.Run("same-machine peer request hides forbidden tools", func(t *testing.T) {
 		w := baseScope(pa.BotRequestOrigin, "", true, true, true, false)
-		for _, hidden := range []string{"network_bot", "send_file", "publish_artifact", "message_bot", "save_routine", "follow_up", "cancel_follow_up", "save_progress"} {
+		for _, hidden := range []string{"network_bot", "publish_artifact", "message_bot", "save_routine", "follow_up", "cancel_follow_up", "save_progress"} {
 			if w.ToolVisible(hidden) {
 				t.Errorf("%q should be hidden in peer request", hidden)
 			}
 		}
-		for _, visible := range []string{"react", "list_routines", "read_webhook_guide", "browser_command", "dispatch_work", "ask_person", "notify_person", "edit_memory", "list_bots"} {
+		for _, visible := range []string{"react", "send_file", "list_routines", "read_webhook_guide", "browser_command", "dispatch_work", "ask_person", "notify_person", "edit_memory", "list_bots"} {
 			if !w.ToolVisible(visible) {
 				t.Errorf("%q should remain visible in same-machine peer request", visible)
 			}

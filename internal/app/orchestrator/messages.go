@@ -152,8 +152,12 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 		}
 	}
 	if found == 0 {
-		if bot, ok := b.botCaller(ctx, m.From); ok {
-			source, found = bot, 1
+		if bot, ok := b.runningBot(ctx, m.From); ok {
+			if bot.PeerRequest {
+				return Relayed{}, refuse(http.StatusForbidden, "bot_request_relay",
+					"A Bot handling another Bot's request cannot send a message to a Session.")
+			}
+			source, found = bot.callerSession(m.From), 1
 		}
 	}
 	if found != 1 {
@@ -348,6 +352,9 @@ type Identity struct {
 	ObservedAt     time.Time
 }
 
+// BotTurnHasNoTerminal identifies a native Bot turn on a terminal-only route.
+const BotTurnHasNoTerminal = "bot_turn_has_no_terminal"
+
 // WhoAmI resolves a conversation id to the one terminal that proves it.
 //
 // The route answers five fields and nothing else — no task, no role, no secret.
@@ -365,6 +372,13 @@ func (b *Broker) WhoAmI(ctx context.Context, conversationID string) (Identity, e
 	}
 	s, err := b.terminalFor(ctx, conversationID, "")
 	if err != nil {
+		var ref Refusal
+		if errors.As(err, &ref) && ref.Code == "conversation_not_found" {
+			if _, ok := b.runningBot(ctx, conversationID); ok {
+				return Identity{}, refuse(http.StatusConflict, BotTurnHasNoTerminal,
+					"This Bot turn is recorded by the Bot runtime when it ends.")
+			}
+		}
 		return Identity{}, err
 	}
 	return Identity{
@@ -398,10 +412,11 @@ func (b *Broker) LiveSession(ctx context.Context, conversationID string) (sessio
 // BotCaller is the Bot whose own agent runs under a conversation id. It has
 // no terminal: a route may accept it as a caller, never type into it.
 type BotCaller struct {
-	Key       pa.BotKey
-	Name      string
-	Assistant string
-	Directory string
+	Key         pa.BotKey
+	Name        string
+	Assistant   string
+	Directory   string
+	PeerRequest bool
 	// Dispatch is the running turn's own dispatch_work: `clawdline dispatch`
 	// from the Bot's agent goes through the same admission, receipt and
 	// chat link as the tool call. Nil: the turn has no dispatch tool.
@@ -412,15 +427,24 @@ type BotCaller struct {
 // row with the Bot's conversation, assistant, folder and name and no
 // terminal id. Only a conversation that no live terminal claims reaches it.
 func (b *Broker) botCaller(ctx context.Context, conversationID string) (session.Session, bool) {
-	if b.BotAgent == nil || !isLowercaseUUID(conversationID) {
+	bot, ok := b.runningBot(ctx, conversationID)
+	if !ok {
 		return session.Session{}, false
+	}
+	return bot.callerSession(conversationID), true
+}
+
+func (b *Broker) runningBot(ctx context.Context, conversationID string) (BotCaller, bool) {
+	if b.BotAgent == nil || !isLowercaseUUID(conversationID) {
+		return BotCaller{}, false
 	}
 	bot, ok := b.BotAgent(ctx, conversationID)
-	if !ok || bot.Assistant == "" {
-		return session.Session{}, false
-	}
+	return bot, ok && bot.Assistant != ""
+}
+
+func (bot BotCaller) callerSession(conversationID string) session.Session {
 	return session.Session{ConversationID: conversationID, Assistant: session.Assistant(bot.Assistant),
-		CWD: bot.Directory, Label: bot.Name}, true
+		CWD: bot.Directory, Label: bot.Name}
 }
 
 // LiveCaller is LiveSession for the side of a route that only says who is

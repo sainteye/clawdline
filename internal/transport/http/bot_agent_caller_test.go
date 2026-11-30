@@ -24,7 +24,7 @@ func (o *botOutputs) PublishOutput(_ context.Context, id string, q app.OutputReq
 		return pa.Output{}, &pa.Failure{Code: pa.Invalid, Field: "output_request"}
 	}
 	o.paths = append(o.paths, q.Path)
-	return pa.Output{ID: id, ArtifactID: "artifact-" + id, Bytes: 3}, nil
+	return pa.Output{ID: id, Bytes: 3}, nil
 }
 func (o *botOutputs) ListArtifacts(context.Context) ([]app.ArtifactInfo, error) { return nil, nil }
 
@@ -90,13 +90,12 @@ func TestABotAgentWritesNotesAndToDosAsTheBot(t *testing.T) {
 func TestABotAgentSendsImagesIntoItsOwnChat(t *testing.T) {
 	s, outputs := botAgentServer(t)
 	s.pictures.store = artifacts.NewStore(t.TempDir())
+	gate, _ := newGateFixture(t)
+	handler := gate.g.wrap(http.HandlerFunc(s.imagesRoute))
 	post := func(conversation string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]any{"conversation": conversation, "images": []map[string]string{{"path": "/repo/shot.png"}}})
-		req := httptest.NewRequest(http.MethodPost, "/v1/artifacts/images", strings.NewReader(string(body)))
-		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
-		rec := httptest.NewRecorder()
-		s.imagesRoute(rec, req)
-		return rec
+		return (call{path: "/v1/artifacts/images", body: string(body),
+			headers: map[string]string{machineHeader: gate.machine, "Content-Type": "application/json"}}).do(handler)
 	}
 	rec := post(botAgentConversation)
 	var out struct {
@@ -105,7 +104,8 @@ func TestABotAgentSendsImagesIntoItsOwnChat(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"artifacts"`
 	}
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil || out.Terminal != "" || len(out.Artifacts) != 1 {
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil || out.Terminal != "" ||
+		len(out.Artifacts) != 1 || !strings.HasPrefix(out.Artifacts[0].ID, "image-send-") {
 		t.Fatalf("Bot image send: %d %s", rec.Code, rec.Body)
 	}
 	if len(outputs.paths) != 1 || outputs.paths[0] != "/repo/shot.png" {
@@ -116,5 +116,37 @@ func TestABotAgentSendsImagesIntoItsOwnChat(t *testing.T) {
 	}
 	if len(outputs.paths) != 1 {
 		t.Fatalf("an unknown caller reached the Bot: %v", outputs.paths)
+	}
+}
+
+func TestWhoAmIDistinguishesLiveBotTerminalAndUnknownThroughTheGate(t *testing.T) {
+	s, _ := botAgentServer(t)
+	gate, _ := newGateFixture(t)
+	handler := gate.g.wrap(http.HandlerFunc(s.brokerWhoAmI))
+	for _, tc := range []struct {
+		label, conversation, expected string
+		status                        int
+	}{
+		{"Bot", botAgentConversation, "bot_turn_has_no_terminal", http.StatusConflict},
+		{"terminal", "10000000-0000-4000-8000-000000000001", "pane-source", http.StatusOK},
+		{"unknown", "20000000-0000-4000-8000-000000000099", "conversation_not_found", http.StatusNotFound},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			rec := (call{method: http.MethodGet, path: "/v1/orchestrator/whoami?conversation_id=" + tc.conversation,
+				headers: map[string]string{machineHeader: gate.machine}}).do(handler)
+			got := codeOf(t, rec)
+			if rec.Code == http.StatusOK {
+				var who struct {
+					TerminalID string `json:"terminal_id"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &who); err != nil {
+					t.Fatal(err)
+				}
+				got = who.TerminalID
+			}
+			if rec.Code != tc.status || got != tc.expected {
+				t.Fatalf("whoami = %d %s", rec.Code, rec.Body)
+			}
+		})
 	}
 }

@@ -28,6 +28,6 @@ func (s *Server) brokerBotAgent(_ context.Context, conversationID string) (orche
 	if !ok {
 		return orchestrator.BotCaller{}, false
 	}
-	return orchestrator.BotCaller{Key: bot.Key, Name: bot.Name, Assistant: bot.Assistant, Directory: bot.Directory,
+	return orchestrator.BotCaller{Key: bot.Key, Name: bot.Name, Assistant: bot.Assistant, Directory: bot.Directory, PeerRequest: bot.PeerRequest,
 		Dispatch: bot.Dispatch}, true
 }

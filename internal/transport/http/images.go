@@ -177,14 +177,14 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if conversation != "" {
 		// The calling conversation: a Session's terminal shows the pictures
-		// under its reply; a Bot's running agent shows them in its own chat.
+		// under its reply; a Bot's running agent shows them in that turn's conversation.
 		if s.broker != nil {
 			who, e := s.broker.WhoAmI(ctx, conversation)
 			var ref orchestrator.Refusal
 			switch {
 			case e == nil:
 				session = who.TerminalID
-			case errors.As(e, &ref) && ref.Code != "conversation_not_found":
+			case errors.As(e, &ref) && ref.Code != "conversation_not_found" && ref.Code != orchestrator.BotTurnHasNoTerminal:
 				writeRefusal(w, ref.Status, ref.Code, ref.Message)
 				return
 			}
@@ -196,7 +196,7 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 					"No Session or running Bot agent on this machine has that conversation id.")
 				return
 			}
-			s.sendBotImages(w, r, bot, paths)
+			s.sendBotImages(w, r.WithContext(ctx), bot, paths)
 			return
 		}
 	}
@@ -276,9 +276,8 @@ func (s *Server) imagesRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// sendBotImages shows the pictures in the Bot's own chat through the running
-// turn's send_file, so each is a card under that turn exactly as if the agent
-// had called the tool. The answer names no terminal: there is none.
+// sendBotImages uses the running turn's send_file to publish cards in its
+// conversation. It returns each card's output ID.
 func (s *Server) sendBotImages(w http.ResponseWriter, r *http.Request, bot projectassistanthost.AgentCaller, paths []string) {
 	out := contract.ImageStoreResult{OK: true, At: time.Now().Unix(), Artifacts: []contract.StoredImage{}}
 	for _, path := range paths {
@@ -293,9 +292,9 @@ func (s *Server) sendBotImages(w http.ResponseWriter, r *http.Request, bot proje
 				"The Bot's chat did not take "+filepath.Base(path)+": "+err.Error())
 			return
 		}
-		out.Artifacts = append(out.Artifacts, contract.StoredImage{ID: shown.ArtifactID, ByteCount: shown.Bytes})
+		out.Artifacts = append(out.Artifacts, contract.StoredImage{ID: shown.ID, ByteCount: shown.Bytes})
 	}
-	out.Note = "Shown in " + bot.Name + "'s chat."
+	out.Note = "Shown in the Bot turn's conversation."
 	s.recordPictures(r.Context(), len(out.Artifacts))
 	writeJSON(w, out)
 }

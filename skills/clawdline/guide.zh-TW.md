@@ -1186,6 +1186,9 @@ terminal 還掛著同一個 conversation 時顯示。
 
 - **只用在完成的 turn。** 做一半、只做了診斷、被擋住、正在反問使用者，都不要送。child 絕對不送
   （`409 child_session`）。
+- **只供終端機 Root Session 使用。** Bot 執行器會在回合結束時記錄結果。如果你持有請求卡，
+  請在檢查項目都處理完後呼叫 `bot_request_done` 完成卡片。執行中的 Bot 呼叫 `session report`
+  會看到這段說明並成功結束，不會寫入 Session 收據。其 `whoami` 查詢會回傳 `409 bot_turn_has_no_terminal`。
 - 指令從 `CLAUDE_CODE_SESSION_ID`、`CODEX_THREAD_ID`，或 daemon 為原生 Gemini 對話發布的
   `CLAWDLINE_PROTOCOL_SESSION_FILE` 找出你的 conversation（都沒有就用
   `--conversation`），向 `GET /v1/orchestrator/whoami` 問出 terminal，再把 `{"summary"}` 送到
@@ -1365,8 +1368,9 @@ clawdline image send /absolute/path.png [more.png …]
 回覆**底下——通常就是執行這個指令的那則訊息（Claude Code 在指令開始後才把它寫進紀錄），不然就是下一則。
 回覆裡不需要寫任何東西。它就是 `POST /v1/artifacts/images`，body 為
 `{"images": [{"path": …}], "conversation": "<你的 conversation id>"}`；用 `--target` 時則是 `"terminal"`。
-由 Bot 自己的 agent 執行時，圖片改以 `send_file` 卡片顯示在 Bot 的聊天室、目前這一輪底下；每張圖都必須在
-Bot 的工作目錄裡。
+由 Bot 自己的 agent 執行時，圖片會以 `send_file` 卡片顯示在目前這輪對話，每張圖都必須在 Bot 的工作目錄裡。
+同機 Bot 請求的卡片會放在該請求的工作串。如果回合直接在處理請求的 Bot 聊天室執行，卡片就會出現在該聊天室。
+這類請求回合可發布 PNG、JPEG、GIF 和 WebP，每張最多 12 MiB。回覆發起請求的 Bot 時，請引用印出的輸出 ID 和檔名。
 
 - **存好不等於看到。** 指令有回應，不代表使用者已經看到圖。圖會在那則回覆寫進紀錄後出現；之後
   `GET /v1/transcript?session=<terminal id>` 會在那則回覆的 `artifacts` 裡列出它們。要在談到這些圖

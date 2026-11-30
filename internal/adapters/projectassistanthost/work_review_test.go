@@ -275,6 +275,8 @@ func TestLongWorkReviewCanDispatchUntilItsTurnEnds(t *testing.T) {
 	if _, err = tools.Status(ctx, link.TaskID); pa.Code(err) != pa.Revoked {
 		t.Fatalf("ended review status: %v", err)
 	}
+	// The admitted dispatch can still be creating its worktree after the turn ends.
+	waitHostChildOpening(t, n.f.o.Broker, link.TaskID)
 }
 
 func TestWorkReviewTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {

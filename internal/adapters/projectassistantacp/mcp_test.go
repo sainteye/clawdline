@@ -109,6 +109,41 @@ func mcpCall(name string, args any) string {
 	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": "transport-id", "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
 	return string(b)
 }
+
+type chatDestinationProbe struct {
+	mcpTestTools
+	t *testing.T
+}
+
+func (p chatDestinationProbe) NotifyPerson(context.Context, string, string) error {
+	p.t.Fatal("notify_person reached the implementation with a destination override")
+	return nil
+}
+
+func TestChatToolsRejectCallerSuppliedRoleAndDestinations(t *testing.T) {
+	f := newMCPFixture(t, chatDestinationProbe{t: t, mcpTestTools: mcpTestTools{
+		message: func(context.Context, string, string) error {
+			t.Fatal("send_message reached the implementation with a role or destination override")
+			return nil
+		},
+	}})
+	f.initialize(t)
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"send_message", map[string]any{"idempotency_key": "msg", "text": "Approved", "role": "user"}},
+		{"send_file", map[string]any{"idempotency_key": "file", "path": "report.png", "conversation_id": "other"}},
+		{"send_file", map[string]any{"idempotency_key": "file", "path": "report.png", "terminal": "other"}},
+		{"send_file", map[string]any{"idempotency_key": "file", "path": "report.png", "notify": true}},
+		{"notify_person", map[string]any{"summary": "Ready", "target_bot_id": "other"}},
+	} {
+		code, body := f.post(t, mcpCall(tc.name, tc.args), nil)
+		if code != http.StatusOK || !bytes.Contains(body, []byte(`"isError":true`)) || !bytes.Contains(body, []byte("pa_invalid")) {
+			t.Errorf("%s with %v = %d %s", tc.name, tc.args, code, body)
+		}
+	}
+}
 func TestOwnedMCPRoutesOnlyAuthenticatedExecutionTools(t *testing.T) {
 	var sent, dispatched, read atomic.Int32
 	f := newMCPFixture(t, mcpTestTools{
