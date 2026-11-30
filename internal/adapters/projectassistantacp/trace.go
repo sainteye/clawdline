@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -12,12 +11,11 @@ import (
 // consecutive text/thought chunks share a segment; each tool keeps its own
 // title, status and latest nonempty output/diffs.
 type nativeToolTrace struct {
-	Title             string
-	Status            string
-	Output            string
-	Diffs             []pa.PermissionDiff
-	ApprovalCommand   string
-	ApprovalShortened bool
+	Title    string
+	Status   string
+	Output   string
+	Diffs    []pa.PermissionDiff
+	Approval codexApprovalReview
 }
 
 // The supplied codex-acp 2.6 adapter streams command output through these
@@ -97,6 +95,7 @@ func (c *Client) traceUpdate(u nativeTraceUpdate) error {
 		}
 		trace = pa.Trace{ID: "plan", TurnID: e.TurnID, Category: category, Text: string(text), Complete: allComplete}
 	case "tool_call", "tool_call_update":
+		hasNativeID := u.ToolCallID != ""
 		if category == "tool_call" {
 			c.traceSegment = pa.Trace{}
 		}
@@ -118,22 +117,19 @@ func (c *Client) traceUpdate(u nativeTraceUpdate) error {
 			c.traceTools = make(map[string]nativeToolTrace)
 		}
 		t := c.traceTools[u.ToolCallID]
-		if c.agent == pa.Codex && category == "tool_call" {
-			t.ApprovalCommand, t.ApprovalShortened = "", false
-			var input struct {
-				Command string `json:"command"`
-			}
-			if u.Kind == "execute" && json.Unmarshal(u.RawInput, &input) == nil && strings.TrimSpace(input.Command) != "" {
-				review := pa.PermissionAction{Detail: input.Command}
-				shorten(&review, capacity.MaximumBotPermissionActionBytes)
-				t.ApprovalCommand, t.ApprovalShortened = review.Detail, review.Shortened
-			}
-		}
 		if u.Title != "" {
 			t.Title = u.Title
 		}
 		if u.Status != "" {
 			t.Status = u.Status
+		}
+		if c.agent == pa.Codex {
+			switch {
+			case t.Status == "completed" || t.Status == "failed":
+				t.Approval = codexApprovalReview{}
+			case category == "tool_call" && hasNativeID && e.TurnID != "" && e.TurnID == c.turnID:
+				t.Approval = codexToolApprovalReview(u)
+			}
 		}
 		var blocks []struct {
 			Type    string `json:"type"`
