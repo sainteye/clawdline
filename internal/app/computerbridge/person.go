@@ -75,45 +75,56 @@ func (b *Bridge) RenewHumanLease(deviceID, panelID string, controlEpoch uint64) 
 	return *b.human, nil
 }
 
-func (b *Bridge) personGate(deviceID, panelID string, epoch uint64) func() error {
-	return func() error {
-		if err := b.controlLocked(deviceID, panelID, epoch); err != nil {
-			return err
-		}
-		if b.quarantined {
-			return computer.Refuse(computer.CodeDriverQuarantined, "the driver is quarantined")
-		}
-		return nil
+// personCaptureGate is shared by viewing and input. Callers hold b.mu.
+func (b *Bridge) personCaptureGate() error {
+	if b.settings.Stopped || b.stateError {
+		return computer.Refuse(computer.CodeStopped, "computer control is stopped")
 	}
+	if !b.settings.Enabled {
+		return computer.Refuse(computer.CodeDisabled, "computer control is off")
+	}
+	if b.quarantined {
+		return computer.Refuse(computer.CodeDriverQuarantined, "the driver is quarantined")
+	}
+	return nil
 }
 
-// PersonSnapshot captures the desktop for the controlling panel and returns
-// the snapshot epoch the next input must name.
+// PersonSnapshot captures the desktop without taking control.
 func (b *Bridge) PersonSnapshot(ctx context.Context, deviceID, panelID string) (computer.CallResponse, uint64, error) {
+	if deviceID == "" || panelID == "" {
+		return computer.CallResponse{}, 0, badRequest("a snapshot needs a device and a panel")
+	}
 	b.mu.Lock()
-	gate := b.personGate(deviceID, panelID, 0)
-	if err := gate(); err != nil {
+	if err := b.personCaptureGate(); err != nil {
 		b.mu.Unlock()
 		return computer.CallResponse{}, 0, err
 	}
 	epoch := b.controlEpoch
 	b.mu.Unlock()
 	req := computer.CallRequest{Tool: computer.ToolGetDesktopState, Args: map[string]json.RawMessage{}, Session: "clawdline-person-" + deviceID}
-	resp, err := b.dispatch(ctx, epoch, req, gate)
+	resp, err := b.dispatch(ctx, epoch, req, b.personCaptureGate)
 	if err != nil {
 		return computer.CallResponse{}, 0, err
 	}
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.personCaptureGate(); err != nil {
+		return computer.CallResponse{}, 0, err
+	}
+	if b.controlEpoch != epoch {
+		return computer.CallResponse{}, 0, computer.Refuse(computer.CodeEpochMismatch, "control changed during the capture")
+	}
 	b.snapshotEpoch++
-	se := b.snapshotEpoch
-	b.mu.Unlock()
-	return resp, se, nil
+	return resp, b.snapshotEpoch, nil
 }
 
 // PersonInput is one action from the controlling panel. It must name the
 // panel's control epoch and the snapshot it was aimed at, and it is never
 // recorded in plaintext.
 func (b *Bridge) PersonInput(ctx context.Context, deviceID, panelID string, controlEpoch, snapshotEpoch uint64, tool string, raw json.RawMessage) error {
+	if controlEpoch == 0 {
+		return computer.Refuse(computer.CodeEpochMismatch, "input needs the current control epoch")
+	}
 	if computer.IsReadOnly(tool) || !computer.IsAllowed(tool) {
 		return computer.Refuse(computer.CodeToolNotAllowed, "not a person input")
 	}
@@ -122,14 +133,21 @@ func (b *Bridge) PersonInput(ctx context.Context, deviceID, panelID string, cont
 		return err
 	}
 	b.mu.Lock()
-	gate := b.personGate(deviceID, panelID, controlEpoch)
+	gate := func() error {
+		if err := b.personCaptureGate(); err != nil {
+			return err
+		}
+		if err := b.controlLocked(deviceID, panelID, controlEpoch); err != nil {
+			return err
+		}
+		if snapshotEpoch != b.snapshotEpoch {
+			return computer.Refuse(computer.CodeTargetStale, "the screen changed; look again")
+		}
+		return nil
+	}
 	if err := gate(); err != nil {
 		b.mu.Unlock()
 		return err
-	}
-	if snapshotEpoch != b.snapshotEpoch {
-		b.mu.Unlock()
-		return computer.Refuse(computer.CodeTargetStale, "the screen changed; look again")
 	}
 	b.mu.Unlock()
 	req := computer.CallRequest{Tool: tool, Args: args, Session: "clawdline-person-" + deviceID}

@@ -105,6 +105,37 @@ func TestPrivateInputAudit(t *testing.T) {
 	}
 }
 
+func TestPersonCanWatchWhileAgentHoldsLock(t *testing.T) {
+	e := newEnv(t, nil)
+	e.enable(t, computer.AppPolicyAllApps)
+	agent, err := call(e, alice, "get_desktop_state", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var previous uint64
+	for range 2 {
+		_, epoch, err := e.b.PersonSnapshot(ctx, "viewer", "watch")
+		if err != nil || epoch <= previous {
+			t.Fatalf("watch epoch = %d after %d, err = %v", epoch, previous, err)
+		}
+		previous = epoch
+	}
+	wantCode(t, e.b.PersonInput(ctx, "viewer", "watch", e.b.Status().ControlEpoch, previous, "click", []byte(`{"x":1,"y":1}`)), computer.CodeEpochMismatch)
+	if status := e.b.Status(); status.Human != nil || status.Holder == nil || !status.Holder.Same(alice) {
+		t.Fatalf("watching changed the holder: %+v", status)
+	}
+	next, err := call(e, alice, "get_desktop_state", `{}`)
+	if err != nil || next.LockEpoch != agent.LockEpoch {
+		t.Fatalf("agent's next capture = %+v, err = %v", next, err)
+	}
+	if err := e.b.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = e.b.PersonSnapshot(ctx, "viewer", "watch")
+	wantCode(t, err, computer.CodeStopped)
+}
+
 func TestTakeoverPausesCapturesButNotMetadata(t *testing.T) {
 	e := newEnv(t, nil)
 	e.enable(t, computer.AppPolicyAllApps)
@@ -123,6 +154,7 @@ func TestTakeoverPausesCapturesButNotMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := e.b.Status().Human
+	wantCode(t, e.b.PersonInput(context.Background(), "dev", "panel", 0, se, "click", []byte(`{"x":1,"y":1}`)), computer.CodeEpochMismatch)
 	wantCode(t, e.b.PersonInput(context.Background(), "dev", "panel", h.ControlEpoch, se+1, "click", []byte(`{"x":1,"y":1}`)), computer.CodeTargetStale)
 	if err := e.b.PersonInput(context.Background(), "dev", "panel", h.ControlEpoch, se, "type_text", []byte(`{"text":"hunter2-person"}`)); err != nil {
 		t.Fatal(err)

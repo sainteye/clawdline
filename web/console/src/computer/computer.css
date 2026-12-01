@@ -25,7 +25,11 @@
 .computer-panel header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .computer-panel header h2 { margin: 0; font-size: 16px; }
 .computer-panel .chip { min-height: 44px; }
+.computer-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .computer-holder { margin: 0; color: var(--dim); overflow-wrap: anywhere; }
+.computer-panel .computer-read-error { margin: 0; padding: 8px 10px; border: 1px solid var(--bad); border-radius: 8px; color: var(--ink); overflow-wrap: anywhere; }
+.settings-computer .said.bad, .computer-panel .said.bad:not(.computer-read-error),
+.settings-computer .browser-stop:not(:hover), .computer-panel .browser-stop:not(:hover) { color: color-mix(in srgb, var(--bad) 70%, var(--ink)); }
 .computer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .computer-picture { position: relative; width: 100%; aspect-ratio: var(--computer-ratio, 16 / 10); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .computer-picture img { display: block; width: 100%; height: 100%; object-fit: contain; }

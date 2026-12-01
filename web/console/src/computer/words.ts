@@ -9,11 +9,20 @@ export function cw(key: ComputerWord, holes: Record<string, string | number> = {
   return catalogWord("computer", key).replace(/\{(\w+)\}/g, (all, name: string) => (name in holes ? String(holes[name]) : all))
 }
 
-/** Why a computer route said no, in words; the daemon's message when the code is new. */
-export function computerWhy(error: unknown): string {
-  const code = refusalCode(error)
+/** Show the same localized reason for a refusal in the panel and in the record. */
+export function computerRefusalReason(code: string): string {
   const id = `why.${code}` as ComputerWord
-  const said = code ? catalogWord("computer", id) : ""
+  const said = code ? cw(id) : ""
   if (said && said !== `computer.${id}`) return said
-  return (error as Error)?.message || code || String(error)
+  return cw("why.computer_failed")
+}
+
+export function computerWhy(error: unknown): string {
+  return computerRefusalReason(refusalCode(error))
+}
+
+/** Report an error after the panel that would have shown it was removed. */
+export function notifyHandbackFailure(error: unknown): void {
+  const message = cw("handbackFailed", { reason: computerWhy(error) })
+  void import("../overlays/toast.js").then(({ toast }) => toast(message, true))
 }

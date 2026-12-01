@@ -1,87 +1,141 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { captureMachineFetch } from "../cloud/install.js"
 import { computerApi, type ComputerFetch } from "./api.js"
-import { ComputerLive, pictureClick, type LiveState } from "./live.js"
-import { cw, computerWhy } from "./words.js"
+import { canSendInput, ComputerLive, pictureClick, type LiveState } from "./live.js"
+import { cw, computerWhy, notifyHandbackFailure } from "./words.js"
 import "./computer.css"
 
-/**
- * The live Computer panel shared by Sessions and Bots: who holds the
- * computer, its picture, and the person's take over, input, hand back and
- * emergency stop. Opening it claims nothing; only Take over does. Closing it
- * while in control hands the computer back.
- */
-export function ComputerPanel({ open, onClose, fetchFn }: { open: boolean; onClose: () => void; fetchFn?: ComputerFetch }) {
+/** The same live Computer panel in Sessions and Bots. Only Take over asks for a lease. */
+export function ComputerPanel({ open, onClose, fetchFn, opener }: {
+  open: boolean; onClose: () => void; fetchFn?: ComputerFetch; opener?: RefObject<HTMLElement | null>
+}) {
   const [state, setState] = useState<LiveState | null>(null)
   const [text, setText] = useState("")
   const live = useRef<ComputerLive | null>(null)
-  const panelID = useMemo(() => "panel-" + Math.random().toString(36).slice(2, 12), [])
+  const panel = useRef<HTMLElement>(null)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
-    const api = computerApi(fetchFn ?? captureMachineFetch().fetch)
-    const session = new ComputerLive(api, panelID, setState)
+    const host = panel.current
+    const focused = document.activeElement
+    const trigger = opener?.current ?? (focused instanceof HTMLElement ? focused : null)
+    let reported: unknown = null
+    const session = new ComputerLive(computerApi(fetchFn ?? captureMachineFetch().fetch), "panel-" + crypto.randomUUID(), (next) => {
+      if (live.current === session) setState(next)
+      else if (next.handbackError && next.handbackError !== reported) {
+        reported = next.handbackError
+        notifyHandbackFailure(reported)
+      }
+    })
     live.current = session
+    setState(session.state)
+    setText("")
+    host?.focus()
+
     const visibility = () => session.setVisible(document.visibilityState !== "hidden")
     document.addEventListener("visibilitychange", visibility)
+    visibility()
     session.start()
     return () => {
       document.removeEventListener("visibilitychange", visibility)
       live.current = null
       void session.close()
+      if (trigger?.isConnected && (host?.contains(document.activeElement) || document.activeElement === document.body)) {
+        trigger.focus({ preventScroll: true })
+      }
     }
-  }, [open, fetchFn, panelID])
+  }, [open, fetchFn, opener])
 
   if (!open) return null
   const s = state
   const status = s?.status ?? null
-  const controlling = (s?.controlEpoch ?? 0) > 0
+  const controlling = !!s?.controlEpoch
   const holder = controlling ? cw("holderYou") : status?.human ? cw("holderPerson")
     : status?.holder ? cw("holderAgent", { name: status.holder.display_name || `${status.holder.kind} ${status.holder.id.slice(0, 8)}` }) : cw("holderIdle")
   const shot = s?.snapshot ?? null
-  const busy = s?.busy ?? false
+  const acceptingInput = !!s && canSendInput(s)
+  const close = async () => {
+    const session = live.current
+    if (session && await session.close() && live.current === session) onClose()
+  }
   const send = (tool: string, args: Record<string, unknown>) => { void live.current?.input(tool, args) }
+  const sendText = async () => {
+    const value = text
+    const session = live.current
+    if (value && session && await session.input("type_text", { text: value }) && live.current === session) {
+      setText((draft) => draft === value ? "" : draft)
+    }
+  }
+  const handbackError = s?.handbackError
+  const stop = <button type="button" className="browser-stop" aria-busy={s?.stopping || undefined} disabled={s?.stopping}
+    onClick={() => void live.current?.stop()}>{cw("stop")}</button>
+  const stopFeedback = <>
+    {s?.stopping && <p className="said" role="status">{cw("stopping")}</p>}
+    {s?.stopError ? <p className="said bad" role="alert">{cw("stopFailed", { reason: computerWhy(s.stopError) })}</p> : null}
+  </>
 
-  return <section className="computer-panel" aria-labelledby={panelID + "-title"}>
+  return <section ref={panel} className="computer-panel" aria-label={cw("panelTitle")} tabIndex={-1} onKeyDown={(event) => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented) return
+    event.preventDefault()
+    event.stopPropagation()
+    void close()
+  }}>
     <header>
-      <h2 id={panelID + "-title"}>{cw("panelTitle")}</h2>
-      <button type="button" className="chip" onClick={onClose}>{cw("close")}</button>
+      <h2>{cw("panelTitle")}</h2>
+      <button type="button" className="chip" onClick={() => void close()}>{cw("close")}</button>
     </header>
-    {!status && !s?.readError && <p className="computer-holder" role="status">{cw("loading")}</p>}
-    {!status && s?.readError ? <p className="said bad" role="alert">{cw("readFailed", { reason: computerWhy(s.readError) })}</p> : null}
-    {status && <>
-      <p className="computer-holder" role="status" aria-live="polite">{holder}</p>
-      {status.stopped && <div className="browser-stopped" role="alert"><p>{cw("stoppedBanner")}</p>
-        <button type="button" className="chip" disabled={busy} onClick={() => void live.current?.resume()}>{cw("resume")}</button></div>}
-      {status.quarantined && <p className="said bad" role="alert">{cw("driverQuarantined")}</p>}
-      {!status.enabled && <p className="say">{cw("disabledPanel")}</p>}
+    {s?.closing ? <>
+      {handbackError ? <div role="alert" className="said bad">{cw("handbackFailed", { reason: computerWhy(handbackError) })}
+        <button type="button" className="chip" onClick={() => void close()}>{cw("retryHandback")}</button></div>
+        : <p role="status">{cw("handingBack")}</p>}
+      {!s.stopped && <>{stop}{stopFeedback}</>}
+    </> : s?.stopped ? <>
+      <div className="browser-stopped" role="alert"><p>{cw("stoppedBanner")}</p>
+        <button type="button" className="chip" disabled={s.busy} onClick={() => void live.current?.resume()}>{cw("resume")}</button></div>
+      {stopFeedback}
+      {s.actError ? <p className="said bad" role="alert">{cw("actFailed", { reason: computerWhy(s.actError) })}</p> : null}
+    </> : <>
+      {!status && !s?.readError && <p className="computer-holder" role="status">{cw("loading")}</p>}
+      {status && <p className="computer-holder" role="status">{holder}</p>}
+      {status?.quarantined && <p className="said bad" role="alert">{cw("driverQuarantined")}</p>}
+      {status?.enabled === false && <p className="say">{cw("disabledPanel")}</p>}
       <div className="computer-actions">
         {controlling
-          ? <button type="button" className="chip" disabled={busy} onClick={() => void live.current?.handBack()}>{cw("handBack")}</button>
-          : <button type="button" className="chip" disabled={busy || !status.enabled || status.stopped} onClick={() => void live.current?.takeOver()}>{cw("takeOver")}</button>}
-        {!status.stopped && <button type="button" className="browser-stop" disabled={busy} onClick={() => void live.current?.stop()}>{cw("stop")}</button>}
+          ? <button type="button" className="chip" onClick={() => void live.current?.handBack()}>{cw("handBack")}</button>
+          : handbackError
+            ? <button type="button" className="chip" onClick={() => void live.current?.handBack()}>{cw("retryHandback")}</button>
+            : <button type="button" className="chip" disabled={!status?.enabled || status.quarantined || s?.busy || s?.stopping || s?.handingBack}
+                onClick={() => void live.current?.takeOver()}>{cw(s?.handingBack ? "handingBack" : "takeOver")}</button>}
+        {stop}
       </div>
-      <div className="computer-picture" style={shot ? { ["--computer-ratio" as string]: `${shot.width} / ${shot.height}` } : undefined}>
+      {stopFeedback}
+      {s?.readError ? <p className="computer-read-error said bad" role="alert">
+        {cw(shot ? "stalePicture" : "readFailed", { reason: computerWhy(s.readError) })}</p> : null}
+      {status?.enabled && <div className="computer-picture" style={shot ? { ["--computer-ratio" as string]: `${shot.width} / ${shot.height}` } : undefined}>
         {shot ? <img src={`data:${shot.media_type || "image/png"};base64,${shot.image_base64}`} alt={cw("picture")} width={shot.width} height={shot.height} />
-          : <p>{s?.readError ? cw("readFailed", { reason: computerWhy(s.readError) }) : cw("noPicture")}</p>}
-        {shot && controlling && <button type="button" className="computer-hit" aria-label={cw("picture")}
-          onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); send("click", pictureClick(e.clientX, e.clientY, r, shot)) }} />}
-      </div>
+          : <p>{cw("noPicture")}</p>}
+        {shot && acceptingInput && <button type="button" className="computer-hit" tabIndex={-1} aria-label={cw("pictureClick")}
+          onClick={(event) => {
+            const point = pictureClick(event, event.currentTarget.getBoundingClientRect(), shot)
+            if (point) send("click", point)
+          }} />}
+      </div>}
       {controlling && shot && <>
-        <form className="computer-input" onSubmit={(e) => { e.preventDefault(); const value = text; setText(""); if (value) send("type_text", { text: value }) }}>
+        <form className="computer-input" onSubmit={(event) => { event.preventDefault(); void sendText() }}>
           <input type="text" aria-label={cw("typeLabel")} value={text} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
             onChange={(e) => setText(e.target.value)} />
-          <button type="submit" className="chip" disabled={busy}>{cw("send")}</button>
+          <button type="submit" className="chip" disabled={!acceptingInput || !text}>{cw("send")}</button>
         </form>
         <div className="computer-input">
-          <button type="button" className="chip" disabled={busy} onClick={() => send("press_key", { key: "Enter" })}>{cw("enter")}</button>
-          <button type="button" className="chip" disabled={busy} onClick={() => send("press_key", { key: "Tab" })}>{cw("tab")}</button>
-          <button type="button" className="chip" disabled={busy} onClick={() => send("press_key", { key: "Backspace" })}>{cw("backspace")}</button>
-          <button type="button" className="chip" disabled={busy} onClick={() => send("scroll", { dx: 0, dy: -5 })}>{cw("scrollUp")}</button>
-          <button type="button" className="chip" disabled={busy} onClick={() => send("scroll", { dx: 0, dy: 5 })}>{cw("scrollDown")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("press_key", { key: "Enter" })}>{cw("enter")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("press_key", { key: "Tab" })}>{cw("tab")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("press_key", { key: "Backspace" })}>{cw("backspace")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("scroll", { dx: 0, dy: -5 })}>{cw("scrollUp")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("scroll", { dx: 0, dy: 5 })}>{cw("scrollDown")}</button>
         </div>
       </>}
       {s?.actError ? <p className="said bad" role="alert">{cw("actFailed", { reason: computerWhy(s.actError) })}</p> : null}
+      {handbackError ? <p className="said bad" role="alert">{cw("handbackFailed", { reason: computerWhy(handbackError) })}</p> : null}
     </>}
   </section>
 }
