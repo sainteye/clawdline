@@ -15,7 +15,7 @@ func TestAnUnreadableBotDoesNotHideAnotherBotsCard(t *testing.T) {
 	fence := pa.Fence{Key: pa.BotKey{MachineID: "m", BotID: "xavia"}, Project: pa.ProjectScope{MachineID: "m", ProjectID: "p", CanonicalID: "/code/p"},
 		ConversationID: "chat-1", BindingID: "b1", Generation: 1}
 	a := aggregate{
-		Bot:          pa.Bot{Key: fence.Key},
+		Bot:          pa.Bot{Key: fence.Key, Lead: true},
 		Conversation: pa.Conversation{ID: "chat-1", BindingID: "b1"},
 		Bindings:     map[string]pa.ExecutionBinding{"b1": {Fence: fence, NativeSessionID: "native-1"}},
 		Permissions: map[string]pa.PermissionOffer{"card-1": {ID: "card-1", Fence: fence, Kind: pa.DecisionOfferKind, State: pa.PermissionResolved,
@@ -32,8 +32,18 @@ func TestAnUnreadableBotDoesNotHideAnotherBotsCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.DecisionAuthority(testContext, "m", "native-1", "card-1", now, time.Hour)
-	if err != nil || got.OfferID != "card-1" || got.BotID != "xavia" {
+	if err != nil || got.OfferID != "card-1" || got.BotID != "xavia" || !got.Lead {
 		t.Fatalf("the card behind an unreadable Bot = %+v, %v", got, err)
+	}
+	if _, err := s.DecisionAuthority(testContext, "other-machine", "native-1", "card-1", now, time.Hour); !isDecisionRefusal(err, pa.DecisionUnknown) {
+		t.Fatalf("another machine's card = %v", err)
+	}
+	if _, err := db.ExecContext(testContext, `UPDATE project_assistant_bots SET data=json_set(CAST(data AS TEXT),'$.Bot.lead',json('false')) WHERE machine='m' AND bot='xavia'`); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.DecisionAuthority(testContext, "m", "native-1", "card-1", now, time.Hour)
+	if err != nil || got.Lead {
+		t.Fatalf("a former lead's answered card = %+v, %v", got, err)
 	}
 	if _, err := s.DecisionAuthority(testContext, "m", "native-1", "card-2", now, time.Hour); !isDecisionRefusal(err, pa.DecisionUnknown) {
 		t.Fatalf("an unknown card beside an unreadable Bot = %v", err)

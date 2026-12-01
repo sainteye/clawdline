@@ -23,10 +23,9 @@ import (
 // finds the card itself, in this machine's Bot chats, and admits it only when
 // it is an ask_person question of that Bot's own, the person answered it in
 // the last day, and session_id is the current native session of the Bot chat
-// that asked it (pa.CheckDecisionAuthority). The item arrives unassigned in
-// the Bot's Project and records the card as its source; one card backs at
-// most as many items as one message does. All of this applies only while the
-// person's bot_decision_items setting is on (botDecisionItems).
+// that asked it (pa.CheckDecisionAuthority). The item arrives unassigned and
+// records the card as its source. The lead Bot names a Project on this
+// machine. Other Bots need bot_decision_items enabled and use their own Project.
 
 // decisionAuthorityByServer holds a test's stand-in for the Bot host lookup.
 var decisionAuthorityByServer sync.Map // *Server -> decisionAuthorityFunc
@@ -70,9 +69,8 @@ var decisionRefusals = map[string]string{
 	pa.DecisionExpired: "The person answered that question card more than a day ago; nothing was created. Ask again.",
 }
 
-// botDecisionItems is the person's bot_decision_items setting. Off, or
-// unreadable, the create route ignores via.decision exactly as it did before
-// the setting existed, and a body without a run is refused as run_unknown.
+// botDecisionItems is the person's setting for ordinary Project Bots.
+// An unreadable settings file leaves it off.
 func (s *Server) botDecisionItems() bool {
 	values, err := s.settingsFile().Read()
 	return err == nil && values.BotDecisionItems()
@@ -109,16 +107,29 @@ func (s *Server) agentCreateDecisionItem(w http.ResponseWriter, r *http.Request,
 			Message: "The Bot's question cards could not be read; nothing was created. Retry."})
 		return
 	}
-	catalog := s.workV2Projects(r.Context())
-	project, ok := catalog.resolve(req.project, auth.CanonicalID)
-	if !ok {
-		refuse(&app.WorkError{Status: http.StatusUnprocessableEntity, Code: "project_not_found", Message: workV2ProjectNotFound})
+	if !auth.Lead && !s.botDecisionItems() {
+		refuse(&app.WorkError{Status: http.StatusForbidden, Code: "bot_decision_items_disabled",
+			Message: "Board items from this Bot's question cards are off. Ask the person to enable them in Settings → Workflow, or file a proposal with `clawdline item propose`."})
 		return
 	}
-	// The card speaks for the Bot's own Project only, whatever the kind:
-	// CreateFromSession compares Projects only outside Planning, so a Plan
-	// naming another Project would otherwise be written there.
-	if project.Path != auth.CanonicalID {
+	defaultProject, projectHint := auth.CanonicalID, workV2ProjectNotFound
+	if auth.Lead {
+		defaultProject = ""
+		projectHint = "The lead Bot must specify the destination Project with --project. Use an id from `clawdline project list` or the Project's directory."
+	}
+	catalog := s.workV2Projects(r.Context())
+	project, ok := catalog.resolve(req.project, defaultProject)
+	if !ok {
+		code := "project_not_found"
+		if auth.Lead && strings.TrimSpace(req.project) == "" {
+			code = "project_required"
+		}
+		refuse(&app.WorkError{Status: http.StatusUnprocessableEntity, Code: code, Message: projectHint})
+		return
+	}
+	// Ordinary Bots are confined to their own Project even for Plans, which
+	// CreateFromSession also accepts from Sessions working elsewhere.
+	if !auth.Lead && project.Path != auth.CanonicalID {
 		refuse(&app.WorkError{Status: http.StatusConflict, Code: "project_mismatch",
 			Message: "That question card's Bot works in another Project; nothing was created. " +
 				"A Bot creates Board items only in its own Project."})
@@ -127,7 +138,7 @@ func (s *Server) agentCreateDecisionItem(w http.ResponseWriter, r *http.Request,
 	n.Run = work.Run{ID: auth.OfferID, Session: conversation, Principal: "bot_decision:" + auth.BotID,
 		At: auth.AnsweredAt, Excerpt: app.RunExcerptOf(auth.Answer)}
 	n.SessionID, n.SessionProject = conversation, auth.CanonicalID
-	n.Decision, n.BotID = auth.OfferID, auth.BotID
+	n.Decision, n.BotID, n.LeadBotDecision = auth.OfferID, auth.BotID, auth.Lead
 	n.ProjectID, n.ProjectPath = project.ID, project.Path
 	var answer []byte
 	_, err = s.workV2().CreateFromSession(r.Context(), n, func(v app.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer, bool) {

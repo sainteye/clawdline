@@ -220,5 +220,5 @@
   "flag.decision": "for add in a Bot chat: the id of your ask_person question card the person answered",
   "usage.add_decision": "                          [--decision <question card id>]   in a Bot chat, instead of --run and any --assign-*",
   "error.decision_alone": "clawdline %s: --decision is the whole authority: it takes no --run and no --assign-*. Nothing was created.\n",
-  "error.no_run_decision": " In a Bot chat, ask the person with ask_person and pass --decision <question card id> once they answer."
+  "error.no_run_decision": " In a Bot chat, ask the person with ask_person, then pass --decision <question card id> after they answer. Project Bots need Board items from question cards enabled in Settings → Workflow. The lead Bot instead needs an explicit --project."
 }

@@ -47,12 +47,11 @@ and projects an assigned item into its owner's Session to-do panel.
    *(Amended 2026-09-27:)* the owner Session of an Epic past its plan gate may also create Feature
    and Issue items under that Epic (§6.5): the person's assignment of the Epic is the authority, so
    no run is needed, and nothing else may be created that way.
-   *(Exception, 2026-11-26, only when the person has turned on the `bot_decision_items` setting;
-   off by default, and off this rule reads exactly as above:)* a Bot chat, which has no run, may
-   create an item on the person's answer to its own `ask_person` question card (§7.1, "A Bot's
-   question card"). The daemon finds and checks the card; the model's claim that the person agreed
-   authorizes nothing. The owner chose on 2026-11-26 that it ships off and is a switch the person
-   turns on in Settings → Workflow, locally or from a paired phone.
+   *(Exception, 2026-11-26, amended 2026-12-01):* a Bot chat can create an unassigned item
+   on the person's answer to its own `ask_person` question card (§7.1, "A Bot's question card").
+   The daemon verifies the card and the current Bot role. The lead Bot explicitly names a
+   Project on its machine. For other Bots, the person enables `bot_decision_items` in Settings →
+   Workflow (off by default), and the item belongs to the Bot's own Project.
 2. **Only a person assigns, reassigns, unassigns, deletes/cancels, completes by hand, or reopens an
    item, including actions a Session relays from that person's message.** An Agent may not
    appoint itself or another Session — except that an item created under §7.1 with
@@ -730,17 +729,13 @@ later assignment seeds nothing when steps exist, so no step is written twice. An
 Plan never seeds from its description, so a converted Plan carries only steps its owner adds. A Plan is created
 unassigned in Planning, as a person's would be.
 
-**A Bot's question card** *(added 2026-11-26; only while `bot_decision_items` is `true` in the
-settings file — absent, false or unreadable, the route ignores `via.decision` exactly as before,
-and a body with no run is refused `run_unknown`. The person switches it in Settings → Workflow, on
-this machine or from a paired phone: `bot_decision_items` is a key of `GET`/`POST /v1/settings/workflow`
-and of that route's Cloud carry, `workflow-settings-update`. It is one machine-wide setting rather
-than one per Bot because it lives in the settings file beside the other Board gates, and the card
-check already confines each item to the Bot that asked)*. A Bot chat
-is not a Session: nobody types into it
-through the send route, so it never has a run, and `clawdline item add` from a Bot answered
-`no_run` even when the person had just agreed on the Bot's decision card. A team charter that has a
-Bot open Board items for another Bot could not work. The Bot names its card instead of a run:
+**A Bot's question card.** A Bot chat uses the person's answer to an `ask_person` card as the
+source of an item. For ordinary Project Bots, the person enables `bot_decision_items` in
+Settings → Workflow, on this machine or a paired phone. It defaults to off. An ordinary Bot's
+answered card gets `bot_decision_items_disabled` when the setting is off or unreadable. The Bot
+can ask the person to turn it on or use `clawdline item propose`. The setting is available through
+`GET`/`POST /v1/settings/workflow` and the Cloud command `workflow-settings-update`.
+The Bot names its card instead of a run:
 
 ```
 POST /v1/work/v2/agent/items
@@ -756,8 +751,12 @@ one-day window as a run (`decision_expired`), and `session_id` is the current, u
 session of the Bot chat that asked it (`decision_other_conversation`: another Bot, another chat, or
 a session the person replaced with New session). A body naming both a run and a card is refused
 (`via_ambiguous`), and so is any `assign`: the item arrives unassigned for Atlas or the person to
-assign (`invalid_assignment`). The item belongs to the Bot's own Project (`project_mismatch`
-otherwise), is written with `created_by = user_via_bot_decision:<card>`, an `item.created` event
+assign (`invalid_assignment`). An ordinary Bot can create an item only in its own Project
+(`project_mismatch` otherwise). An ordinary personal workspace has no Board Project.
+The current lead Bot can create an item with its own answered card even with the setting off.
+It must use `--project <id|directory>` (`project_required` if omitted), and the destination must
+resolve in this machine's Project catalog. The item is written with
+`created_by = user_via_bot_decision:<card>`, an `item.created` event
 carrying `via_decision`, and `created_via` naming `decision_id`, `bot_id`, the answer's time and
 the start of the person's answer. One card backs at most five items, as one run does. Alternatives
 considered: issuing a run when the person answers a card was rejected because a run asserts a live

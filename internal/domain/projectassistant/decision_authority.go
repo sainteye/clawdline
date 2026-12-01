@@ -12,6 +12,7 @@ import (
 type DecisionAuthority struct {
 	OfferID         string
 	BotID           string
+	Lead            bool // Set by the store from the current role of the Bot that owns the card.
 	ConversationID  string
 	NativeSessionID string
 	// CanonicalID is the canonical key of the Project the Bot's chat is in.

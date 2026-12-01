@@ -220,5 +220,5 @@
   "flag.decision": "限 Bot 對話的 add：當事人已回答的 ask_person 決策卡 id",
   "usage.add_decision": "                          [--decision <決策卡 id>]   Bot 對話中使用，取代 --run，且不可搭配任何 --assign-*",
   "error.decision_alone": "clawdline %s：--decision 本身就是授權依據，不能再加 --run 或任何 --assign-*。未建立任何項目。\n",
-  "error.no_run_decision": " 在 Bot 對話中，請用 ask_person 詢問當事人，待對方回答後加上 --decision <決策卡 id>。"
+  "error.no_run_decision": " 在 Bot 對話中，請用 ask_person 詢問當事人，待對方回答後加上 --decision <決策卡 id>。Project Bot 須在「設定 → 工作流程」開啟決策卡建卡功能。大總管須明確指定 --project。"
 }

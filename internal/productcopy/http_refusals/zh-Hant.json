@@ -1388,5 +1388,7 @@
   "http.6de36a1deafc189c": "這個編譯請求已取消；請以新請求重新排隊。",
   "http.ff9f00ccebec851b": "這筆編譯租約已釋放；請使用新的請求重新排隊。",
   "http.08b20a21540ba2df": "closed 請求本文只能包含 from_session、to_session，以及 0…100000 個字元的 text。",
-  "http.3608b9b5acd39a67": "Session 訊息需要文字。"
+  "http.3608b9b5acd39a67": "Session 訊息需要文字。",
+  "http.9e1e2b5175776a33": "這個 Bot 的決策卡建卡功能目前關閉。請當事人到「設定 → 工作流程」開啟，或用 `clawdline item propose` 提交提案。",
+  "http.67355cb647f912e9": "大總管須用 --project 明確指定目標 Project。請使用 `clawdline project list` 顯示的 ID 或 Project 目錄。"
 }

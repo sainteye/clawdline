@@ -58,7 +58,12 @@ func (s *Store) DecisionAuthority(ctx context.Context, machine, conversation, of
 		if b, ok := a.Bindings[a.Conversation.BindingID]; ok {
 			current[a.Conversation.BindingID] = b
 		}
-		return pa.CheckDecisionAuthority(offer, true, current, answer, conversation, now, window)
+		authority, err := pa.CheckDecisionAuthority(offer, true, current, answer, conversation, now, window)
+		if err != nil {
+			return pa.DecisionAuthority{}, err
+		}
+		authority.Lead = a.Bot.Lead
+		return authority, nil
 	}
 	return pa.CheckDecisionAuthority(pa.PermissionOffer{}, false, nil, nil, conversation, now, window)
 }
