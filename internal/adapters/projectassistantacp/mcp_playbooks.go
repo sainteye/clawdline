@@ -87,6 +87,9 @@ func (s *ownedMCPServer) charterTools(ctx context.Context) []any {
 	if lead, ok := s.tools.(app.LeadCharterTools); ok && lead.LeadCharterAvailable(ctx) == nil {
 		list = append(list, mcpLeadCharterTool())
 	}
+	if lead, ok := s.tools.(app.LeadProjectMemoryTools); ok && lead.LeadProjectMemoryAvailable(ctx) == nil {
+		list = append(list, mcpLeadProjectMemoryTool())
+	}
 	if charter, ok := s.tools.(app.CharterTools); ok && charter.CharterProposalAvailable(ctx) == nil {
 		list = append(list, mcpCharterTool())
 		if _, ok := s.tools.(app.CharterWorkflowTools); ok {

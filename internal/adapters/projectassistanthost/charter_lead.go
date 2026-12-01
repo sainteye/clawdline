@@ -21,6 +21,22 @@ func (w NativeWork) ManageProjectCharter(ctx context.Context, q app.LeadCharterR
 	return w.manageProjectCharter(ctx, q)
 }
 
+// LeadProjectMemoryAvailable is LeadCharterAvailable for a turn whose Host
+// was given the shared memory store.
+func (w NativeWork) LeadProjectMemoryAvailable(ctx context.Context) error {
+	if w.manageProjectMemory == nil {
+		return failure(pa.ScopeDenied, "lead_user_turn")
+	}
+	return w.LeadCharterAvailable(ctx)
+}
+
+func (w NativeWork) ManageProjectMemory(ctx context.Context, q app.LeadProjectMemoryRequest) (app.LeadProjectMemoryResult, error) {
+	if w.manageProjectMemory == nil {
+		return app.LeadProjectMemoryResult{}, failure(pa.ScopeDenied, "lead_user_turn")
+	}
+	return w.manageProjectMemory(ctx, q)
+}
+
 func (s *toolScope) bindLeadCharterTools(tools *NativeWork) {
 	if !s.q.Bot.Lead || s.taskOwner.BotID != "" || !pa.DirectUserTurn(s.turn) {
 		return
@@ -82,9 +98,40 @@ func (s *toolScope) bindLeadCharterTools(tools *NativeWork) {
 		v, err := store.SaveLeadCharter(ctx, fence, turnID, q, s.h.o.Clock())
 		return app.LeadCharterResult{ProjectID: q.Project, Version: v.Version, State: "saved"}, err
 	}
+	if shared := s.h.o.SharedProjectMemory; shared != nil {
+		tools.manageProjectMemory = func(ctx context.Context, q app.LeadProjectMemoryRequest) (app.LeadProjectMemoryResult, error) {
+			ctx, done, err := s.bound(ctx)
+			if err != nil {
+				return app.LeadProjectMemoryResult{}, err
+			}
+			stop := context.AfterFunc(s.life.sealed, done)
+			defer func() { stop(); done() }()
+			if err := store.RequireLeadCharter(ctx, fence, turnID); err != nil {
+				return app.LeadProjectMemoryResult{}, err
+			}
+			if err := q.Validate(); err != nil {
+				return app.LeadProjectMemoryResult{}, err
+			}
+			id, resolved, err := resolveLeadProject(ctx, s.h.o.Projects, fence.Key.MachineID, q.Project, "project_memory_project")
+			if err != nil {
+				return app.LeadProjectMemoryResult{}, err
+			}
+			if err := s.journal(ctx, "manageProjectMemory"); err != nil {
+				return app.LeadProjectMemoryResult{}, err
+			}
+			return leadProjectMemory(shared, id, resolved.Directory, q)
+		}
+	}
 }
 
 func resolveLeadCharterProject(ctx context.Context, projects app.ProjectResolver, machine, project string) (string, error) {
+	id, _, err := resolveLeadProject(ctx, projects, machine, project, "charter_project")
+	return id, err
+}
+
+// resolveLeadProject is the registered Project the Lead named by ID, unique
+// folder name or path. A personal workspace is refused under field.
+func resolveLeadProject(ctx context.Context, projects app.ProjectResolver, machine, project, field string) (string, pa.ProjectResolution, error) {
 	target := pa.ProjectSelection{MachineID: machine, ProjectID: project}
 	resolved, err := projects.Resolve(ctx, target)
 	if pa.Code(err) == pa.NotFound {
@@ -94,18 +141,18 @@ func resolveLeadCharterProject(ctx context.Context, projects app.ProjectResolver
 		}
 	}
 	if err != nil {
-		return "", err
+		return "", resolved, err
 	}
 	if err := pa.ValidateTarget(target, resolved); err != nil {
-		return "", err
+		return "", resolved, err
 	}
 	if resolved.Scope.Kind == pa.PersonalWorkspace {
-		return "", failure(pa.ScopeDenied, "charter_project")
+		return "", resolved, failure(pa.ScopeDenied, field)
 	}
 	if err := pa.ValidateCharterProject(target.ProjectID); err != nil {
-		return "", err
+		return "", resolved, err
 	}
-	return target.ProjectID, nil
+	return target.ProjectID, resolved, nil
 }
 
 func leadCharterSnapshot(q app.LeadCharterRequest, v pa.CharterVersion) (app.LeadCharterResult, error) {

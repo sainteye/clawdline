@@ -161,7 +161,7 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 		Assistants:       netSource.assistantService(),
 		NetworkTransport: s.botNetworkTransport,
 		Extensions:       extensions, LoginProfiles: profileFactory, Database: s.store.ProjectAssistantDatabase(), Reader: s.store.ProjectAssistantReader(), MachineID: i.MachineID,
-		ReadViewByteLimit: cloudops.ReadPlaintextBytesLimit, ProjectMemory: s.projectAssistantProjectMemory,
+		ReadViewByteLimit: cloudops.ReadPlaintextBytesLimit, ProjectMemoryOptions: projectassistanthost.ProjectMemoryOptions{ProjectMemory: s.projectAssistantProjectMemory, SharedProjectMemory: s.memoryStore()},
 		Projects: projectAssistantProjects{s}, Broker: s.broker, Clock: clock, RoutineWebhookURL: s.findBotRoutineHookPublicURL,
 		DefaultLeadAgent: defaultLeadAgent, LeadTimeZone: projectAssistantHostTimeZone(), LeadQuotaNear: projectAssistantLeadQuotaNear, Dream: projectAssistantDream,
 		ID: projectAssistantID, Limits: limits, Authority: s.projectAssistantAuthority,
