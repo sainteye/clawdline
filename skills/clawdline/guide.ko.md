@@ -619,6 +619,8 @@ clawdline browser --help
 - The setting does not authorize installing software, changing the person's Chrome or spending
   money.
 
+## 9c. Computer control
+
 ## 10. 보드
 
 보드에는 보드 항목, Backlog, 각 세션의 자체 할 일 목록이라는 세 구조가 있으며, **무엇을 올릴지는 사람이 결정합니다.** 세션은 Clawdline을 통해 보내진 사람 자신의 메시지가 명시적으로 지시할 때만 보드 항목을 만듭니다. 그 외에는 제안합니다. 스스로 카드를 만들지 않습니다. 예외는 Epic 담당자입니다. 검토된 Epic 계획을 마친 뒤 Epic을 Feature와 Issue 항목으로 나누고 세션에 배정할 수 있습니다(`clawdline guide ko epic`).

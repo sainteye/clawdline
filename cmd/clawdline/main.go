@@ -322,7 +322,7 @@ func serve() {
 	// starts and whether or not Cloud is on (health.go).
 	// A stopping daemon stops it first, so the durable store is flushed and
 	// closed rather than abandoned mid-write.
-	cloudCtx, stopCloud := context.WithCancel(context.Background())
+	cloudCtx, stopCloud := computerShutdownContext(srv.CloseComputer)
 	defer stopCloud()
 	srv.StartVoiceWork(cloudCtx)
 	stopAPIPerformance := startLocalObservability(cloudCtx, srv)

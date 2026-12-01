@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"sync"
 
 	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
@@ -12,6 +13,21 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/computer"
 	clawhttp "github.com/sainteye/clawdline/internal/transport/http"
 )
+
+// computerShutdownContext closes the driver after canceling Cloud work. The
+// signal and HTTP failure paths can both stop the same daemon.
+func computerShutdownContext(closeComputer func() error) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var closeOnce sync.Once
+	return ctx, func() {
+		cancel()
+		closeOnce.Do(func() {
+			if err := closeComputer(); err != nil {
+				log.Print("computer: driver shutdown cleanup did not finish")
+			}
+		})
+	}
+}
 
 // cuaDriver is the computer.Driver port over the cua-driver client. It only
 // translates: the bridge owns policy, locking and quarantine.

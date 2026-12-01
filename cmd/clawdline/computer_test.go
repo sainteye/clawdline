@@ -154,3 +154,19 @@ func TestComputerDriverRefusalsAreKnownNotDelivered(t *testing.T) {
 		t.Fatalf("normalized %+v %v", res, err)
 	}
 }
+
+func TestComputerShutdownCancelsCloudAndClosesTheDriverOnce(t *testing.T) {
+	calls := 0
+	ctx, stop := computerShutdownContext(func() error {
+		calls++
+		return nil
+	})
+	if calls != 0 || ctx.Err() != nil {
+		t.Fatal("driver cleanup ran during startup")
+	}
+	stop()
+	stop()
+	if calls != 1 || ctx.Err() == nil {
+		t.Fatalf("shutdown left %d driver closes and context error %v", calls, ctx.Err())
+	}
+}

@@ -623,6 +623,8 @@ clawdline browser --help
 - The setting does not authorize installing software, changing the person's Chrome or spending
   money.
 
+## 9c. Computer control
+
 ## 10. O Board
 
 O Board tem três estruturas — itens do Board, o Backlog e a lista de tarefas de cada sessão — e **uma pessoa decide o que acontece nele**. Uma sessão cria um item do Board somente quando a própria mensagem da pessoa, enviada por meio de Clawdline, solicita; caso contrário, ele propõe. Nunca apresenta um cartão por iniciativa própria. A única exceção é o proprietário de uma Épica: após o plano revisado da Épica, ele pode dividir a Épica em itens de Recurso e Emissão e atribuí-los a Sessões (`clawdline guide pt-BR epic`).

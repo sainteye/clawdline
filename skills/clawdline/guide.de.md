@@ -1129,6 +1129,8 @@ clawdline browser --help
 - The setting does not authorize installing software, changing the person's Chrome or spending
   money.
 
+## 9c. Computer control
+
 ## 10. Das Board
 
 Das Board hat drei Strukturen – Board-Items, den Backlog und die eigene To-do-Liste jeder Session –, und

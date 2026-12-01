@@ -1006,6 +1006,8 @@ clawdline browser --help
 - The setting does not authorize installing software, changing the person's Chrome or spending
   money.
 
+## 9c. Computer control
+
 ## 10. Le tableau
 
 Le Board comporte trois structures : ses éléments, le Backlog et la liste personnelle de tâches de chaque session. **La personne décide de ce qui y entre.** Une session ne crée directement un élément Board que si le message de la personne, envoyé par Clawdline, le demande ; sinon, elle propose l'élément. Elle n'ajoute jamais une carte de sa propre initiative. Seule exception : le propriétaire d'un Epic peut, après révision du plan de cet Epic, décomposer l'Epic en éléments Feature et Issue, puis les affecter à des Sessions (`clawdline guide fr epic`).

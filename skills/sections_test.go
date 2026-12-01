@@ -267,7 +267,7 @@ func TestThePartsAreTheWholeGuide(t *testing.T) {
 func TestBothGuidesHaveTheSameSections(t *testing.T) {
 	want := map[string]string{"swift": "## 0.", "roles": "## 1.", "connect": "## 2.", "feature-root": "## 2a.", "inventory": "## 3.",
 		"dispatch": "## 4.", "running": "## 5.", "landing": "## 6.", "report": "## 7.", "send": "## 8.",
-		"notify": "## 9.", "browser": "## 9b.", "board": "## 10.", "coordination": "## 11.", "refused": "## 12.",
+		"notify": "## 9.", "browser": "## 9b.", "computer": "## 9c.", "board": "## 10.", "coordination": "## 11.", "refused": "## 12.",
 		"cloud": "### ", "project": "### ", "schedule": "### "}
 	for _, lang := range Topics() {
 		for _, name := range SectionNames() {

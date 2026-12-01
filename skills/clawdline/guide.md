@@ -1754,7 +1754,9 @@ clawdline browser --help
 - The setting does not authorize installing software, changing the person's Chrome or spending
   money.
 
-**Computer control.** When the person turns on computer control (Settings → Computer), a working
+## 9c. Computer control
+
+When the person turns on computer control (Settings → Computer), a working
 Session may drive allowed desktop apps with `clawdline computer` (`status`, `list-apps`,
 `list-windows`, `window-state --window ID`, `click --element TOKEN`, `type --element TOKEN <text>`,
 `press-key`, `hotkey`, `scroll`, `release --lock-epoch N`, `stop`, `audit`; `clawdline computer

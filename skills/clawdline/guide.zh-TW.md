@@ -1514,7 +1514,9 @@ clawdline browser --help
 - 除非使用者要求的正是那個動作，否則不要在瀏覽器裡購買、送出訊息、發布、刪除或接受條款。
 - 這個設定不授權安裝軟體、更改使用者的 Chrome 或花錢。
 
-**電腦操作。** 使用者在「設定 → 電腦」開啟電腦操作後，工作中的 Session 可以用 `clawdline computer`
+## 9c. 電腦操作
+
+使用者在「設定 → 電腦」開啟電腦操作後，工作中的 Session 可以用 `clawdline computer`
 操作允許的桌面 App（`status`、`list-apps`、`list-windows`、`window-state --window ID`、
 `click --element TOKEN`、`type --element TOKEN <text>`、`press-key`、`hotkey`、`scroll`、
 `release --lock-epoch N`、`stop`、`audit`；`clawdline computer --help`）。先在背景、先用

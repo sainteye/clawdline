@@ -622,6 +622,8 @@ clawdline browser --help
 - The setting does not authorize installing software, changing the person's Chrome or spending
   money.
 
+## 9c. Computer control
+
 ## 10. ボード
 
 ボードには 3 つの構造 (ボード項目、バックログ、各セッション独自の ToDo リスト) があり、**その内容を決定するのは人です**。セッションは、Clawdline 経由で送信されたその人自身のメッセージが指示した場合にのみボード アイテムを作成します。それ以外の場合は提案します。自らカードを提出することは決してありません。 1 つの例外はエピックの所有者です。エピックの計画をレビューした後、エピックを機能項目と問題項目に分割し、それらをセッション (`clawdline guide ja epic`) に割り当てることができます。

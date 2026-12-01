@@ -1050,6 +1050,8 @@ clawdline browser --help
 - The setting does not authorize installing software, changing the person's Chrome or spending
   money.
 
+## 9c. Computer control
+
 ## 10. 看板
 
 看板有三种结构：看板项目、Backlog，以及各 Session 自己的待办清单；

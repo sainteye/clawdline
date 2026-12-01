@@ -85,8 +85,12 @@
       "translation": "8336dc7413c187fd31b164d22352c81093304c5d3713e5a1ee9f8a0fc7b70fcb"
     },
     "browser": {
-      "source": "95ab42850ca3bbcd01af9b84f01056c18c66fca5e1647124bff7f515e6a88aed",
-      "translation": "7c429d4f9aa70d89ed9ef06df23cd649420c81ecfd8baea2fa87d82f25fc7710"
+      "source": "03f95a4dd411a18ee3bb0013c5bcc1b3731bee5b7480529f804708d51221594d",
+      "translation": "deebc53bb01acba7e24d51b5abcc9699832d4697395aa0bb437b010dc7e42469"
+    },
+    "computer": {
+      "source": "125a8b0c73cb27cb3e0433bcb56b1f8d128aa67c5df96ffa197233a1ad66d966",
+      "translation": "725c27cd0074ce2fd8571512a0af419fae8d6badfd33d1f00d4be386fc2e901a"
     }
   },
   "pt-BR": {

@@ -1158,6 +1158,8 @@ clawdline browser --help
 - The setting does not authorize installing software, changing the person's Chrome or spending
   money.
 
+## 9c. Computer control
+
 ## 10. El tablero
 
 El tablero tiene tres estructuras —los ítems del tablero, el Backlog y la lista de tareas pendientes
