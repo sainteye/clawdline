@@ -37,7 +37,6 @@
 .project-assistants .pa-settings-editor label,.project-assistants .pa-settings-editor .pa-settings-hint { margin:0; }
 .project-assistants .pa-settings-editor .pa-settings-hint { line-height:1.5; }
 
-.project-assistants .pa-routines-embedded { padding:0 0 20px; }
 
 /* Codync's agent entry: logo, Agent, model in use and its settings on one row. */
 .project-assistants .pa-agent-picker { display:flex;flex-direction:column;gap:10px;min-width:0; }

@@ -660,6 +660,15 @@
 .project-assistants .pa-info-tabs button { padding:6px 10px;border:0;background:transparent;font-size:13px; }
 .project-assistants .pa-info-tabs button[aria-selected="true"] { background:var(--pa-line); }
 .project-assistants .pa-info-content { min-width:0; }
+/* The details tab is one stack: its gap is the only space between blocks (servers, actions,
+   threads, Later, Routines, Recent), so a block that appears or disappears never leaves two
+   neighbours touching or doubly spaced. */
+.project-assistants .pa-info-stack:not([hidden]) { display:flex;flex-direction:column;gap:24px; }
+.project-assistants .pa-info-content .pa-info-stack > * { margin-block:0; }
+/* Every details block title carries one quiet mark of the same size and colour. */
+.project-assistants .pa-section-title { display:flex;align-items:center;gap:6px;min-width:0; }
+.project-assistants .pa-section-title .pa-section-icon { flex:none;color:var(--pa-dim); }
+.project-assistants .pa-section-title small { margin-inline-start:0; }
 .project-assistants .pa-info-content .pa-card { margin:12px 0 24px; }
 .project-assistants .pa-info-content .pa-form-body { margin-top:16px; }
 .project-assistants .pa-embedded-form { min-width:0; }

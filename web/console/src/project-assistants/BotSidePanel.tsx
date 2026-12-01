@@ -34,7 +34,7 @@ export function BotSidePanel({inactive,opener,bot,open,tab,onTab,onClose,childre
       if(next){event.preventDefault();onTab(next);panel.current?.querySelector<HTMLElement>(`[id="${id}-${next}"]`)?.focus()}
     }}>{label(value)}{value==="memory"&&pendingMemories>0&&<small className="pa-memory-tab-count">{w.memoryCardPending.replace("{count}",String(pendingMemories))}</small>}</button>)}</div>
     <div className="pa-info-content">
-      {editor&&(visited.some(value=>value==="details"||value==="settings")||open&&(tab==="details"||tab==="settings"))&&<section role="tabpanel" id={`${id}-${tab==="settings"?"settings":"details"}-panel`} aria-labelledby={`${id}-${tab==="settings"?"settings":"details"}`} hidden={tab!=="details"&&tab!=="settings"}>
+      {editor&&(visited.some(value=>value==="details"||value==="settings")||open&&(tab==="details"||tab==="settings"))&&<section role="tabpanel" className="pa-info-stack" id={`${id}-${tab==="settings"?"settings":"details"}-panel`} aria-labelledby={`${id}-${tab==="settings"?"settings":"details"}`} hidden={tab!=="details"&&tab!=="settings"}>
         {tab==="details"&&detailsActions}<div className="pa-info-editor" hidden={tab!=="settings"}>{editor}</div>{tab==="settings"?children.settings:children.details}
       </section>}
       {tabs.filter(value=>(!editor||value!=="details"&&value!=="settings")&&(visited.includes(value)||open&&tab===value)).map(value=><section key={value} role="tabpanel" id={`${id}-${value}-panel`} aria-labelledby={`${id}-${value}`} hidden={tab!==value}>{children[value]}</section>)}

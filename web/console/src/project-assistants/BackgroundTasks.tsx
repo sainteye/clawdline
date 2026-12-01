@@ -1,6 +1,7 @@
 import {useEffect, useId, useLayoutEffect, useRef, useState} from "react"
 import type * as W from "@clawdline/contract"
 import {BotAvatar} from "./BotAvatar"
+import {SectionIcon} from "./roster-icons"
 import {rowActivity} from "./working"
 import type {Words} from "./words"
 import "./background-tasks.css"
@@ -211,13 +212,13 @@ export function BackgroundList({tasks, workspace, open, section, slots, w}: {
       <span><strong>{task.title}</strong><small>{backgroundTaskLabel(task,w)}</small>{workspace&&task.worker&&<small title={workspace}>{workspace}</small>}</span>
       <BackgroundDuration task={task}/><span aria-hidden="true">›</span>
     </button>)
-  if(section==="recent")return recent.length>0?<section className="pa-background-list"><h3>{w.backgroundRecent}</h3><div>{rows(recent.slice(0,recentShown))}</div>
+  if(section==="recent")return recent.length>0?<section className="pa-background-list"><h3 className="pa-section-title"><SectionIcon name="recent"/>{w.backgroundRecent}</h3><div>{rows(recent.slice(0,recentShown))}</div>
     {recent.length>recentShown&&<button type="button" className="pa-background-more" onClick={()=>setRecentShown(recentShown+RecentBackgroundPage)}>{w.backgroundRecentMore}</button>}
   </section>:null
   return <>
-    {active.length>0&&<section className="pa-background-list"><h3>{w.backgroundThreads} <small>{active.length} / {slots}</small></h3>
+    {active.length>0&&<section className="pa-background-list"><h3 className="pa-section-title"><SectionIcon name="threads"/>{w.backgroundThreads} <small>{active.length} / {slots}</small></h3>
       <div>{rows(active)}{Array.from({length:Math.max(0,slots-active.length)},(_,index)=><p className="pa-background-empty" key={index}>{w.backgroundFree}</p>)}</div>
     </section>}
-    {waiting.length>0&&<section className="pa-background-list"><h3>{w.backgroundQueue}</h3><div>{rows(waiting)}</div></section>}
+    {waiting.length>0&&<section className="pa-background-list"><h3 className="pa-section-title"><SectionIcon name="queue"/>{w.backgroundQueue}</h3><div>{rows(waiting)}</div></section>}
   </>
 }

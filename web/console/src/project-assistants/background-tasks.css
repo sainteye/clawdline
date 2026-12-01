@@ -95,7 +95,6 @@
 .pa-background-capsule time, .pa-background-row time { font-variant-numeric: tabular-nums; }
 .project-assistants .pa-background-stop { border: 0; border-radius: 12px; background: transparent; color: var(--pa-dim); display: grid; place-items: center; padding: 0; flex: none; width: 38px; height: 38px; }
 .project-assistants .pa-background-stop:hover, .project-assistants .pa-background-row:hover { background: var(--pa-card); color: inherit; }
-.pa-background-list { margin-block: 16px 24px; }
 .pa-background-list h3 { font-size: 14px; margin: 0 0 8px; }
 .pa-background-list h3 small { color: var(--pa-dim); font-weight: 400; margin-inline-start: 4px; }
 .pa-background-list > div { border: 1px solid var(--pa-line); border-radius: 14px; overflow: hidden; }

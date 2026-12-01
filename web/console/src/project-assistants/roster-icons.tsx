@@ -14,6 +14,23 @@ export function rosterIcon(name:keyof typeof paths) {
   return <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>
 }
 
+/** The marks before the details tab's section titles: one line weight and size, so no block
+ *  reads as more important than its neighbours. Later's alarm clock rings, unlike the plain
+ *  clock each follow-up card shows for its own time. */
+const sectionPaths = {
+  servers:"M3 4h14v12H3V4Zm3 4 2 2-2 2m4 0h4",
+  threads:"M2 10h3l2.5-5 4 10 2.5-5H18",
+  queue:"M6 3h8M6 17h8M7 3c0 3.5 6 3.5 6 7s-6 3.5-6 7m6-14c0 3.5-6 3.5-6 7s6 3.5 6 7",
+  later:"M10 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm0 3v3l2 1.5M2.5 5.5 5 3m12.5 2.5L15 3",
+  routines:"M4.5 8.5A6 6 0 0 1 15 6m0-3v3h-3m3.5 5.5A6 6 0 0 1 5 14m0 3v-3h3",
+  recent:"M3 4h14v4H3V4Zm1.5 4v8h11V8M8 11h4",
+} as const
+export type SectionIconName = keyof typeof sectionPaths
+
+export function SectionIcon({name}:{name:SectionIconName}) {
+  return <svg className="pa-section-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={sectionPaths[name]}/></svg>
+}
+
 /** The back arrow drawn inside a round header button, centred by its own box
  *  rather than by where a text glyph happens to sit on its baseline. */
 export function BackChevron() {

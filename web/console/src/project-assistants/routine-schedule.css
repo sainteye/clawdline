@@ -99,6 +99,8 @@
 }
 .project-assistants .pa-routine-section-header { justify-content: space-between; margin-bottom: 8px; }
 .project-assistants .pa-routine-section-header h3 { font-size: 14px; margin: 0; }
+/* The 40px add button keeps its hit area without making this title row taller than its neighbours'. */
+.project-assistants .pa-routine-section-header .pa-routine-plus { margin-block: -10px; }
 .project-assistants .pa-routine-plus,
 .project-assistants .pa-routine-modal-header > button {
   display: grid;
@@ -207,9 +209,11 @@
 
 /* The routine list, as in Codync's RoutinesView: one outlined card per routine with its name,
    one summary line and a switch. Every other action is in the editor the row opens. */
-.project-assistants .pa-routine-group { margin-bottom: 18px; }
-.project-assistants .pa-routine-group-title { margin: 0 0 8px; padding-left: 2px; font-size: 14px; }
-.project-assistants .pa-routine-list { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.project-assistants .pa-routine-group-title { margin: 0 0 8px; font-size: 14px; }
+.project-assistants .pa-routine-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+/* Inside the Routines block one gap spaces its header, list and notices; the block ends at its last row. */
+.project-assistants .pa-routines-embedded { display: flex; flex-direction: column; gap: 8px; }
+.project-assistants .pa-routines.pa-routines-embedded > * { margin-block: 0; }
 .project-assistants .pa-routine-card {
   display: flex;
   align-items: center;

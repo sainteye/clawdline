@@ -1,4 +1,4 @@
-.project-assistants .pa-dev-servers { margin-bottom:20px;min-width:0; }
+.project-assistants .pa-dev-servers { min-width:0; }
 .project-assistants .pa-dev-servers>header,.pa-server-logs>header { display:flex;align-items:center;justify-content:space-between;gap:12px; }
 .project-assistants .pa-dev-servers>header>button { font-size:12px;color:var(--pa-dim);border:0;background:transparent; }
 .project-assistants .pa-dev-servers ul { list-style:none;padding:0;margin:0; }
