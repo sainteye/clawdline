@@ -336,6 +336,7 @@ func serve() {
 	}
 	defer stopCodeGraph()
 	defer srv.CloseTaskResources()
+	defer srv.CloseComputer()
 	defer srv.StopGitHub()
 	stopIssueSync := srv.StartIssueSync(cloudCtx)
 	defer stopIssueSync()

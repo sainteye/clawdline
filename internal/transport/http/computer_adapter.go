@@ -1,0 +1,167 @@
+package http
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"sync"
+
+	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
+	"github.com/sainteye/clawdline/internal/app/computerbridge"
+	"github.com/sainteye/clawdline/internal/domain/computer"
+)
+
+// cuaDriver is the computer.Driver port over the cua-driver client. It only
+// translates: the bridge owns policy, locking and quarantine.
+type cuaDriver struct {
+	client interface {
+		ListTools(ctx context.Context) ([]cuadriver.Tool, error)
+		Call(ctx context.Context, sessionID, name string, args json.RawMessage) (cuadriver.ToolResult, error)
+		QuarantineKill(ctx context.Context) error
+	}
+
+	// The client reports no process generation of its own, so the adapter
+	// counts one: every successful kill starts a new generation, and the
+	// driver is "running" once a call reached it after that.
+	mu      sync.Mutex
+	gen     uint64
+	running bool
+}
+
+func (d *cuaDriver) ListTools(ctx context.Context) ([]string, error) {
+	tools, err := d.client.ListTools(ctx)
+	if err != nil {
+		return nil, driverRefusal(err)
+	}
+	names := make([]string, 0, len(tools))
+	for _, t := range tools {
+		names = append(names, t.Name)
+	}
+	return names, nil
+}
+
+func (d *cuaDriver) Call(ctx context.Context, req computer.CallRequest) (computer.CallResponse, error) {
+	args, err := json.Marshal(req.Args)
+	if err != nil {
+		return computer.CallResponse{}, computer.Refuse(computer.CodeBadRequest, "the arguments could not be encoded")
+	}
+	res, err := d.client.Call(ctx, req.Session, req.Tool, args)
+	d.mu.Lock()
+	if err == nil || computer.CodeOf(driverRefusal(err)) == "" {
+		d.running = true
+	}
+	d.mu.Unlock()
+	if err != nil {
+		return computer.CallResponse{}, driverRefusal(err)
+	}
+	return normalizeToolResult(res)
+}
+
+// Close stops the driver process the client started, if any.
+func (d *cuaDriver) Close() error { return d.QuarantineKill(context.Background()) }
+
+func (d *cuaDriver) QuarantineKill(ctx context.Context) error {
+	err := d.client.QuarantineKill(ctx)
+	if err == nil {
+		d.mu.Lock()
+		d.gen++
+		d.running = false
+		d.mu.Unlock()
+	}
+	return err
+}
+
+func (d *cuaDriver) Status(context.Context) computer.DriverStatus {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st := computer.DriverStatus{State: computer.DriverStopped, Generation: d.gen}
+	if d.running {
+		st.State = computer.DriverRunning
+	}
+	return st
+}
+
+// driverRefusal turns the errors the client knows were not delivered into
+// typed refusals, so the bridge does not quarantine the driver for them. Any
+// other error is returned as it is: its delivery is unknown.
+func driverRefusal(err error) error {
+	switch {
+	case errors.Is(err, cuadriver.ErrDriverMissing):
+		return computer.Refuse(computer.CodeDriverMissing, "the computer driver is not installed")
+	case errors.Is(err, cuadriver.ErrDriverIntegrityFailed):
+		return computer.Refuse(computer.CodeDriverIntegrityFailed, "the installed computer driver failed its integrity check")
+	case errors.Is(err, cuadriver.ErrPlatformUnsupported):
+		return computer.Refuse(computer.CodePlatformUnsupported, "this desktop cannot be controlled")
+	case errors.Is(err, cuadriver.ErrToolNotOffered):
+		return computer.Refuse(computer.CodeToolNotAllowed, "the driver does not offer this tool")
+	case errors.Is(err, cuadriver.ErrDriverBusy):
+		return computer.Refuse(computer.CodeBusy, "the driver is answering another call")
+	case errors.Is(err, cuadriver.ErrDriverRefused):
+		return computer.Refuse(computer.CodeDriverUnavailable, "the driver refused the call")
+	}
+	return err
+}
+
+type mcpContent struct {
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+	Data     string `json:"data"`
+	MimeType string `json:"mimeType"`
+}
+
+// normalizeToolResult reads an MCP tool result into the bridge's shape: the
+// first text item that is a JSON object becomes Result (so listings and
+// window states reach the target binder as the wire shapes it reads), and
+// the first image becomes Image. Anything else is kept as the content list.
+func normalizeToolResult(res cuadriver.ToolResult) (computer.CallResponse, error) {
+	var out computer.CallResponse
+	texts := []string{}
+	for _, raw := range res.Content {
+		var c mcpContent
+		if json.Unmarshal(raw, &c) != nil {
+			continue
+		}
+		switch c.Type {
+		case "image":
+			if out.Image != nil || c.Data == "" {
+				continue
+			}
+			if base64.StdEncoding.DecodedLen(len(c.Data)) > computerbridge.MaxSnapshotBytes+3 {
+				return computer.CallResponse{}, computer.Refuse(computer.CodeResultTooLarge, "the captured picture is too large")
+			}
+			img, err := base64.StdEncoding.DecodeString(c.Data)
+			if err != nil {
+				return computer.CallResponse{}, computer.Refuse(computer.CodeTargetUnverified, "the captured picture could not be read")
+			}
+			out.Image = img
+		case "text":
+			if out.Result == nil && isJSONObject(c.Text) {
+				out.Result = json.RawMessage(c.Text)
+				continue
+			}
+			texts = append(texts, c.Text)
+		}
+	}
+	if out.Result == nil {
+		raw, _ := json.Marshal(map[string]any{"text": texts, "is_error": res.IsError})
+		out.Result = raw
+	}
+	if len(out.Result) > computerbridge.MaxResultBytes {
+		return computer.CallResponse{}, computer.Refuse(computer.CodeResultTooLarge, "the driver's answer is too large")
+	}
+	return out, nil
+}
+
+func isJSONObject(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case ' ', '\n', '\t', '\r':
+			continue
+		case '{':
+			return json.Valid([]byte(s))
+		}
+		return false
+	}
+	return false
+}

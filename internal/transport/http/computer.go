@@ -1,0 +1,589 @@
+package http
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
+	"github.com/sainteye/clawdline/internal/app/computerbridge"
+	"github.com/sainteye/clawdline/internal/domain/computer"
+)
+
+// computerState is the Server's computer-control bridge, built on first use,
+// and the seams tests and the Bot Host replace.
+type computerState struct {
+	mu      sync.Mutex
+	bridge  *computerbridge.Bridge
+	botLive func(computer.Actor) bool
+	// driver, platform, install and permission replace the cua-driver
+	// adapter and its setup calls; nil uses the real ones.
+	driver     computer.Driver
+	platform   func() cuadriver.Status
+	install    func(ctx context.Context, stateDir string) error
+	permission func(ctx context.Context, p cuadriver.Permission) error
+}
+
+// computerInstallTimeout bounds one driver install.
+const computerInstallTimeout = 3 * time.Minute
+
+func (s *Server) computerPlatform() cuadriver.Status {
+	s.computerCtl.mu.Lock()
+	f := s.computerCtl.platform
+	s.computerCtl.mu.Unlock()
+	if f != nil {
+		return f()
+	}
+	return cuadriver.PlatformStatus()
+}
+
+// computer is the one computer-control bridge on this daemon. The Bot Host
+// calls it directly; there is no Bot HTTP execution route.
+func (s *Server) computer() *computerbridge.Bridge {
+	s.computerCtl.mu.Lock()
+	defer s.computerCtl.mu.Unlock()
+	if s.computerCtl.bridge != nil {
+		return s.computerCtl.bridge
+	}
+	dir := s.cfg.Dir
+	driver := s.computerCtl.driver
+	if driver == nil {
+		driver = &cuaDriver{client: cuadriver.New(cuadriver.Options{StateDir: dir})}
+		s.computerCtl.driver = driver
+	}
+	platform := cuadriver.PlatformStatus
+	if s.computerCtl.platform != nil {
+		platform = s.computerCtl.platform
+	}
+	var stateDir string
+	if dir != "" {
+		stateDir = filepath.Join(dir, "computer")
+	}
+	s.computerCtl.bridge = computerbridge.New(computerbridge.Options{
+		StateDir: stateDir, Driver: driver, Liveness: computerLiveness{s},
+		Secret:   computer.FailClosedSecretVerifier{},
+		Platform: computerbridge.Platform{BackgroundPixelVerified: platform().BackgroundPixelVerified},
+	})
+	return s.computerCtl.bridge
+}
+
+// CloseComputer stops the driver process, if one was started.
+func (s *Server) CloseComputer() error {
+	s.computerCtl.mu.Lock()
+	b, d := s.computerCtl.bridge, s.computerCtl.driver
+	s.computerCtl.mu.Unlock()
+	if b == nil || d == nil {
+		return nil
+	}
+	return d.Close()
+}
+
+func (s *Server) computerRoutes() []route {
+	return []route{
+		{Route{"*", "/v1/computer/status"}, s.computerStatusRoute},
+		{Route{"*", "/v1/computer/commands"}, s.computerCommandRoute},
+		{Route{"*", "/v1/computer/preflight-secret"}, s.computerPreflightRoute},
+		{Route{"*", "/v1/computer/release"}, s.computerReleaseRoute},
+		{Route{"*", "/v1/computer/stop"}, s.computerStopRoute},
+		{Route{"*", "/v1/computer/resume"}, s.computerResumeRoute},
+		{Route{"*", "/v1/computer/control"}, s.computerControlRoute},
+		{Route{"*", "/v1/computer/settings"}, s.computerSettingsRoute},
+		{Route{"*", "/v1/computer/audit"}, s.computerAuditRoute},
+		{Route{"*", "/v1/computer/person/snapshot"}, s.computerPersonSnapshotRoute},
+		{Route{"*", "/v1/computer/person/input"}, s.computerPersonInputRoute},
+		{Route{"*", "/v1/computer/setup/request-permission"}, s.computerPermissionRoute},
+		{Route{"*", "/v1/computer/setup/install-driver"}, s.computerInstallRoute},
+	}
+}
+
+// computerRefusalStatus is the HTTP status of each refusal code.
+func computerRefusalStatus(code computer.RefusalCode) int {
+	switch code {
+	case computer.CodeBadRequest:
+		return http.StatusBadRequest
+	case computer.CodeDisabled, computer.CodeToolNotAllowed, computer.CodeAppNotAllowed,
+		computer.CodeForegroundNotAllowed, computer.CodeGrantExpired, computer.CodeLocalActionRequired:
+		return http.StatusForbidden
+	case computer.CodeStopped, computer.CodePersonControlling, computer.CodeBusy,
+		computer.CodeTargetStale, computer.CodeEpochMismatch, computer.CodeDriverQuarantined:
+		return http.StatusConflict
+	case computer.CodeQueueFull:
+		return http.StatusTooManyRequests
+	case computer.CodeTargetUnverified, computer.CodeResultTooLarge:
+		return http.StatusUnprocessableEntity
+	case computer.CodeTimeout:
+		return http.StatusGatewayTimeout
+	}
+	return http.StatusServiceUnavailable
+}
+
+func writeComputerError(w http.ResponseWriter, err error) {
+	var r *computer.RefusalError
+	if !errors.As(err, &r) {
+		r = computer.Refuse(computer.CodeDriverUnavailable, "computer control failed")
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(computerRefusalStatus(r.Code))
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "code": r.Code, "error": r.Message,
+		"holder_name": r.HolderName, "retry_after_seconds": r.RetryAfterSeconds, "detail": r.Detail})
+}
+
+func readComputerBody(w http.ResponseWriter, r *http.Request, limit int64, into any) bool {
+	if r.Method != http.MethodPost {
+		writeRawRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST only")
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	dec.DisallowUnknownFields()
+	if dec.Decode(into) != nil {
+		writeComputerError(w, computer.Refuse(computer.CodeBadRequest, "the request is not valid JSON for this route"))
+		return false
+	}
+	return true
+}
+
+func onlyGet(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		writeRawRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
+		return false
+	}
+	return true
+}
+
+// computerStatusView is GET /v1/computer/status.
+type computerStatusView struct {
+	OK              bool                   `json:"ok"`
+	Platform        cuadriver.Status       `json:"platform"`
+	Driver          computer.DriverStatus  `json:"driver"`
+	Enabled         bool                   `json:"enabled"`
+	Stopped         bool                   `json:"stopped"`
+	StateError      bool                   `json:"state_error"`
+	AppPolicyMode   computer.AppPolicyMode `json:"app_policy_mode"`
+	AllowedApps     int                    `json:"allowed_apps"`
+	AllowForeground bool                   `json:"allow_foreground"`
+	GrantExpiresAt  *time.Time             `json:"grant_expires_at,omitempty"`
+	Holder          *computer.Actor        `json:"holder,omitempty"`
+	Human           *computer.HumanControl `json:"human,omitempty"`
+	Quarantined     bool                   `json:"quarantined"`
+	Waiters         int                    `json:"waiters"`
+	AuditWriteFail  bool                   `json:"audit_write_failed"`
+}
+
+// The status and the audit take a person who may read, or a Session.
+func (s *Server) computerReader(w http.ResponseWriter, r *http.Request) (*computer.Actor, bool) {
+	if machineAuthed(r) {
+		conv := r.URL.Query().Get("conversation")
+		actor, err := s.computerSessionActor(r, conv)
+		if err != nil {
+			writeComputerError(w, err)
+			return nil, false
+		}
+		return &actor, true
+	}
+	_, ok := s.requireComputerPerson(w, r, computerRead)
+	return nil, ok
+}
+
+func (s *Server) computerStatusRoute(w http.ResponseWriter, r *http.Request) {
+	if !onlyGet(w, r) {
+		return
+	}
+	if _, ok := s.computerReader(w, r); !ok {
+		return
+	}
+	b := s.computer()
+	st := b.Status()
+	set := st.Settings
+	view := computerStatusView{OK: true, Platform: s.computerPlatform(), Driver: s.computerDriverStatus(r.Context()),
+		Enabled: set.Enabled, Stopped: set.Stopped, StateError: st.StateError, AppPolicyMode: set.AppPolicyMode,
+		AllowedApps: len(set.AllowedApps), AllowForeground: set.AllowForeground, GrantExpiresAt: set.GrantExpiresAt,
+		Holder: st.Holder, Human: st.Human, Quarantined: st.Quarantined, Waiters: st.Waiters, AuditWriteFail: st.AuditFailed}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, view)
+}
+
+func (s *Server) computerDriverStatus(ctx context.Context) computer.DriverStatus {
+	s.computerCtl.mu.Lock()
+	d := s.computerCtl.driver
+	s.computerCtl.mu.Unlock()
+	if d != nil {
+		return d.Status(ctx)
+	}
+	return computer.DriverStatus{State: computer.DriverStopped, Detail: "started on first command"}
+}
+
+type computerCommandRequest struct {
+	Conversation string          `json:"conversation"`
+	Tool         string          `json:"tool"`
+	Args         json.RawMessage `json:"args"`
+}
+
+func (s *Server) computerCommandRoute(w http.ResponseWriter, r *http.Request) {
+	var in computerCommandRequest
+	if !readComputerBody(w, r, computerbridge.MaxArgBytes+4096, &in) {
+		return
+	}
+	actor, err := s.computerSessionActor(r, in.Conversation)
+	if err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	res, err := s.computer().Call(r.Context(), actor, in.Tool, in.Args)
+	if err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	out := map[string]any{"ok": true, "lock_epoch": res.LockEpoch, "result": res.Result}
+	if len(res.Image) > 0 {
+		out["image_base64"] = base64.StdEncoding.EncodeToString(res.Image)
+		out["width"], out["height"] = res.Width, res.Height
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, out)
+}
+
+func (s *Server) computerPreflightRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Conversation   string `json:"conversation"`
+		AppCanonicalID string `json:"app_canonical_id,omitempty"`
+		WindowID       string `json:"window_id,omitempty"`
+		ElementToken   string `json:"element_token"`
+		SnapshotID     string `json:"snapshot_id,omitempty"`
+	}
+	if !readComputerBody(w, r, 4096, &in) {
+		return
+	}
+	actor, err := s.computerSessionActor(r, in.Conversation)
+	if err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	if err := s.computer().PreflightSecretInput(r.Context(), actor, computerbridge.SecretInput{ElementToken: in.ElementToken}); err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+func (s *Server) computerReleaseRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Conversation string `json:"conversation"`
+		LockEpoch    uint64 `json:"lock_epoch"`
+	}
+	if !readComputerBody(w, r, 1024, &in) {
+		return
+	}
+	actor, err := s.computerSessionActor(r, in.Conversation)
+	if err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	if err := s.computer().Release(actor, in.LockEpoch); err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// computerStopRoute is the emergency stop: a person who may operate, or a
+// live Session, may stop; nobody but the person resumes.
+func (s *Server) computerStopRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Conversation string `json:"conversation,omitempty"`
+	}
+	if !readComputerBody(w, r, 1024, &in) {
+		return
+	}
+	if machineAuthed(r) {
+		if _, err := s.computerSessionActor(r, in.Conversation); err != nil {
+			writeComputerError(w, err)
+			return
+		}
+	} else if _, ok := s.requireComputerPerson(w, r, computerOperate); !ok {
+		return
+	}
+	if err := s.computer().Stop(); err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "stopped": true})
+}
+
+func (s *Server) computerResumeRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ClearQuarantine bool `json:"clear_quarantine,omitempty"`
+	}
+	if !readComputerBody(w, r, 1024, &in) {
+		return
+	}
+	if _, ok := s.requireComputerPerson(w, r, computerOperate); !ok {
+		return
+	}
+	b := s.computer()
+	if in.ClearQuarantine {
+		if err := b.ClearQuarantine(r.Context()); err != nil {
+			writeComputerError(w, err)
+			return
+		}
+	}
+	set := b.Settings()
+	set.Stopped = false
+	if err := b.UpdateSettings(set); err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "stopped": false})
+}
+
+func (s *Server) computerControlRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Action       string `json:"action"`
+		PanelID      string `json:"panel_id"`
+		ControlEpoch uint64 `json:"control_epoch,omitempty"`
+	}
+	if !readComputerBody(w, r, 1024, &in) {
+		return
+	}
+	p, ok := s.requireComputerPerson(w, r, computerOperate)
+	if !ok {
+		return
+	}
+	b := s.computer()
+	var h computer.HumanControl
+	var err error
+	switch in.Action {
+	case "takeover":
+		h, err = b.TakeOver(p.device, in.PanelID)
+	case "handback":
+		err = b.HandBack(p.device, in.PanelID, in.ControlEpoch)
+	case "renew":
+		h, err = b.RenewHumanLease(p.device, in.PanelID, in.ControlEpoch)
+	default:
+		err = computer.Refuse(computer.CodeBadRequest, "action must be takeover, handback or renew")
+	}
+	if err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	out := map[string]any{"ok": true, "action": in.Action}
+	if in.Action != "handback" {
+		out["control"] = h
+	}
+	writeJSON(w, out)
+}
+
+// computerSettingsUpdate is POST /v1/computer/settings. Absent fields keep
+// their value; a grant is set by duration or instant, or cleared.
+type computerSettingsUpdate struct {
+	Enabled              *bool                   `json:"enabled,omitempty"`
+	AppPolicyMode        *computer.AppPolicyMode `json:"app_policy_mode,omitempty"`
+	AllowedApps          *[]string               `json:"allowed_apps,omitempty"`
+	AllowForeground      *bool                   `json:"allow_foreground,omitempty"`
+	GrantDurationMinutes *int                    `json:"grant_duration_minutes,omitempty"`
+	GrantExpiresAt       *time.Time              `json:"grant_expires_at,omitempty"`
+	ClearGrant           bool                    `json:"clear_grant,omitempty"`
+}
+
+// computerMaxGrantMinutes is the longest grant one save may set (a week).
+const computerMaxGrantMinutes = 7 * 24 * 60
+
+func (s *Server) computerSettingsRoute(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		if _, ok := s.requireComputerPerson(w, r, computerRead); !ok {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]any{"ok": true, "settings": s.computer().Settings()})
+		return
+	}
+	var in computerSettingsUpdate
+	if !readComputerBody(w, r, computerbridge.MaxSettingsBytes, &in) {
+		return
+	}
+	if _, ok := s.requireComputerPerson(w, r, computerOperate); !ok {
+		return
+	}
+	b := s.computer()
+	set := b.Settings()
+	if in.Enabled != nil {
+		set.Enabled = *in.Enabled
+	}
+	if in.AppPolicyMode != nil {
+		set.AppPolicyMode = *in.AppPolicyMode
+	}
+	if in.AllowedApps != nil {
+		set.AllowedApps = append([]string{}, (*in.AllowedApps)...)
+	}
+	if in.AllowForeground != nil {
+		set.AllowForeground = *in.AllowForeground
+	}
+	switch {
+	case in.ClearGrant:
+		set.GrantExpiresAt = nil
+	case in.GrantDurationMinutes != nil:
+		m := *in.GrantDurationMinutes
+		if m <= 0 || m > computerMaxGrantMinutes {
+			writeComputerError(w, computer.Refuse(computer.CodeBadRequest, "grant_duration_minutes must be 1 to "+strconv.Itoa(computerMaxGrantMinutes)))
+			return
+		}
+		t := time.Now().Add(time.Duration(m) * time.Minute)
+		set.GrantExpiresAt = &t
+	case in.GrantExpiresAt != nil:
+		t := *in.GrantExpiresAt
+		set.GrantExpiresAt = &t
+	}
+	if err := b.UpdateSettings(set); err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "settings": b.Settings()})
+}
+
+func (s *Server) computerAuditRoute(w http.ResponseWriter, r *http.Request) {
+	if !onlyGet(w, r) {
+		return
+	}
+	actor, ok := s.computerReader(w, r)
+	if !ok {
+		return
+	}
+	limit := computerbridge.MaxAuditPageRows
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			writeComputerError(w, computer.Refuse(computer.CodeBadRequest, "limit must be a positive number"))
+			return
+		}
+		if n < limit {
+			limit = n
+		}
+	}
+	rows := s.computer().Audit(actor, limit)
+	if rows == nil {
+		rows = []computerbridge.AuditRow{}
+	}
+	st := s.computer().Status()
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{"ok": true, "rows": rows, "limit": limit, "audit_write_failed": st.AuditFailed})
+}
+
+func (s *Server) computerPersonSnapshotRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		PanelID string `json:"panel_id"`
+	}
+	if !readComputerBody(w, r, 1024, &in) {
+		return
+	}
+	p, ok := s.requireComputerPerson(w, r, computerOperate)
+	if !ok {
+		return
+	}
+	resp, epoch, err := s.computer().PersonSnapshot(r.Context(), p.device, in.PanelID)
+	if err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	if len(resp.Image) > computerbridge.MaxSnapshotBytes {
+		writeComputerError(w, computer.Refuse(computer.CodeResultTooLarge, "the captured picture is too large"))
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{"ok": true, "image_base64": base64.StdEncoding.EncodeToString(resp.Image),
+		"media_type": "image/png", "width": resp.Width, "height": resp.Height, "snapshot_epoch": epoch})
+}
+
+func (s *Server) computerPersonInputRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		PanelID       string          `json:"panel_id"`
+		ControlEpoch  uint64          `json:"control_epoch"`
+		SnapshotEpoch uint64          `json:"snapshot_epoch"`
+		Tool          string          `json:"tool"`
+		Args          json.RawMessage `json:"args"`
+	}
+	if !readComputerBody(w, r, computerbridge.MaxArgBytes+4096, &in) {
+		return
+	}
+	p, ok := s.requireComputerPerson(w, r, computerOperate)
+	if !ok {
+		return
+	}
+	if err := s.computer().PersonInput(r.Context(), p.device, in.PanelID, in.ControlEpoch, in.SnapshotEpoch, in.Tool, in.Args); err != nil {
+		writeComputerError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// computerPermissionRoute opens a privacy pane. It only makes sense at the
+// machine, so a Cloud caller is told so with a typed refusal.
+func (s *Server) computerPermissionRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Permission cuadriver.Permission `json:"permission"`
+	}
+	if !readComputerBody(w, r, 1024, &in) {
+		return
+	}
+	p, ok := s.requireComputerPerson(w, r, computerOperate)
+	if !ok {
+		return
+	}
+	if p.remote {
+		writeComputerError(w, computer.Refuse(computer.CodeLocalActionRequired, "permission prompts open only at this machine"))
+		return
+	}
+	if in.Permission != cuadriver.Accessibility && in.Permission != cuadriver.ScreenRecording {
+		writeComputerError(w, computer.Refuse(computer.CodeBadRequest, "permission must be accessibility or screen_recording"))
+		return
+	}
+	s.computerCtl.mu.Lock()
+	ask := s.computerCtl.permission
+	s.computerCtl.mu.Unlock()
+	if ask == nil {
+		ask = cuadriver.RequestPermissions
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := ask(ctx, in.Permission); err != nil {
+		writeComputerError(w, driverRefusal(err))
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "permission": in.Permission})
+}
+
+func (s *Server) computerInstallRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct{}
+	if !readComputerBody(w, r, 256, &in) {
+		return
+	}
+	if _, ok := s.requireComputerPerson(w, r, computerOperate); !ok {
+		return
+	}
+	s.computerCtl.mu.Lock()
+	install := s.computerCtl.install
+	s.computerCtl.mu.Unlock()
+	if install == nil {
+		install = func(ctx context.Context, dir string) error {
+			return cuadriver.Install(ctx, cuadriver.InstallOptions{StateDir: dir})
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), computerInstallTimeout)
+	defer cancel()
+	if err := install(ctx, s.cfg.Dir); err != nil {
+		r := driverRefusal(err)
+		if computer.CodeOf(r) == "" {
+			rr := computer.Refuse(computer.CodeDriverUnavailable, "the driver could not be installed")
+			rr.Detail = err.Error()
+			r = rr
+		}
+		writeComputerError(w, r)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "installed": true})
+}

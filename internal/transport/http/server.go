@@ -93,12 +93,14 @@ type Server struct {
 	// browserRelaunched is the extension version the test Chrome was last
 	// relaunched for (browser_upkeep.go); guarded by browserMu.
 	browserRelaunched string
-	codegraphBuilder  *codegraph.Builder
-	githubMu          sync.Mutex
-	githubConn        *githubissues.Connection
-	jiraHTTP          *jiraissues.Client
-	issueSync         *issueSyncWorker
-	claudeRemote      interface {
+	// computerCtl is the computer-control bridge and its seams (computer.go).
+	computerCtl      computerState
+	codegraphBuilder *codegraph.Builder
+	githubMu         sync.Mutex
+	githubConn       *githubissues.Connection
+	jiraHTTP         *jiraissues.Client
+	issueSync        *issueSyncWorker
+	claudeRemote     interface {
 		SendRemote(context.Context, session.Session, string, func() error) error
 		Page(context.Context, session.Session, int, int64, int64, string) (contract.TranscriptPage, error)
 	}
@@ -726,6 +728,7 @@ func (s *Server) routeTable() []route {
 	}
 	table = append(table, s.participationRoutes()...)
 	table = append(table, s.browserRoutes()...)
+	table = append(table, s.computerRoutes()...)
 	table = append(table, []route{
 		{Route{"*", "/v1/orchestrator/schedules"}, s.schedules},
 		// One schedule, its save, its removal and its run; the Cloud bind
