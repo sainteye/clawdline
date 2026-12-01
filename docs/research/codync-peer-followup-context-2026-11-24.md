@@ -3,6 +3,16 @@
 Question: when one Bot asks another Bot a second time, why does the Clawdline recipient not see the
 previous request and reply, and what does Codync do?
 
+**Decision update (2026-12-01).** The person reversed the November 24 decision
+to keep Bot requests out of the recipient's main conversation by default as a
+product direction. The first pilot enables Lens as the only recipient and
+tests the Xavia → Lens path. The recipient uses its main conversation and
+chooses whether to answer immediately or pass the work to `add_work` or
+`dispatch_work`. The person's queued messages run first. There is no new
+per-recipient queue cap. The time budget is a prompt to delegate, with no
+automatic cancellation. The November source comparison below records the
+behavior observed at its pinned revisions.
+
 - Codync revision read: `leepokai/Codync` HEAD `9dae3e2bec9b91a4a42f85a943eb3983f95d0503`
   (2026-11-23, "Merge pull request #568 from leepokai/release/2.53.0").
 - Clawdline revision read: `f49bf1dfc9c13679018501ce563bb344011ffc86`.

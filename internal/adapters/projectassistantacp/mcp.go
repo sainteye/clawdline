@@ -755,7 +755,7 @@ func (s *ownedMCPServer) tool(ctx context.Context, name string, arguments json.R
 		if err != nil {
 			return nil, err
 		}
-		return map[string]string{"item_id": task.ID, "status": "waiting"}, nil
+		return backgroundWorkResult(task), nil
 	case "send_message":
 		var q struct {
 			ID   string `json:"idempotency_key"`
@@ -1096,10 +1096,19 @@ func mcpTeamTools() []any {
 	}
 }
 
+func backgroundWorkResult(task pa.BackgroundTask) map[string]string {
+	result := map[string]string{"item_id": task.ID, "status": "waiting"}
+	if task.ExchangeID != "" {
+		result["exchange_id"] = task.ExchangeID
+		result["exchange_outcome"] = string(pa.ExchangeWorking)
+	}
+	return result
+}
+
 func mcpBackgroundTool() map[string]any {
 	return map[string]any{
 		"name":        "add_work",
-		"description": "Put long research or analysis in this Bot's background queue so the chat can keep answering. The task starts separately after this turn and reports back. Put everything the worker needs in its brief. Reuse the same idempotency key after an uncertain response. For repository changes that require a worktree or a commit, use dispatch_work.",
+		"description": "Put long research or analysis in this Bot's background queue so the chat can keep answering. The task starts separately after this turn and reports back. Put everything the worker needs in its brief. Reuse the same idempotency key after an uncertain response. For repository changes that require a worktree or a commit, use dispatch_work. An exchange_outcome of working means the other Bot is still waiting for your final reply.",
 		"inputSchema": map[string]any{
 			"type": "object", "additionalProperties": false,
 			"properties": map[string]any{

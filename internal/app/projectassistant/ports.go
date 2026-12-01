@@ -162,6 +162,12 @@ type CollaborationRepository interface {
 	DropExchangeReplies(context.Context, pa.BotKey, time.Time) error
 }
 
+// PeerDispatchRepository identifies work whose result has its own fenced
+// Bot-request review, already admitted with the work projection.
+type PeerDispatchRepository interface {
+	PeerDispatchReview(context.Context, pa.WorkLink) (bool, error)
+}
+
 // PeerNoteRepository delivers a short message a Bot sends its own person
 // while it handles another Bot's request. The store admits it only into the
 // recipient's main chat, for the exchange's outstanding request turn.

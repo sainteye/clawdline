@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -145,5 +148,284 @@ func assertRefused(t *testing.T, where string, err error, code pa.ErrorCode, fie
 	ok := errors.As(err, &f)
 	if !ok || f.Code != code || f.Field != field {
 		t.Fatalf("%s: want %s %s, got %v", where, code, field, err)
+	}
+}
+
+func mainPeerFixture(t *testing.T) (*hostFixture, pa.Bot, pa.Bot) {
+	t.Helper()
+	f := newHostFixture(t)
+	f.o.DeferBackgroundStart = true
+	f.start(t)
+	f.enable(t)
+	from, target := f.create(t, "requester"), f.create(t, "pilot recipient")
+	t.Setenv("CLAWDLINE_BOT_MAIN_REQUESTS_PILOT", target.Key.MachineID+"/"+target.Key.BotID)
+	if err := (featurestore.Installer{}).Install(t.Context(), f.o.Database); err != nil {
+		t.Fatal(err)
+	}
+	return f, from, target
+}
+
+func TestMainPeerRequestRunsAfterLaterPersonMessage(t *testing.T) {
+	f, from, target := mainPeerFixture(t)
+	first, err := f.send(t, target, "Keep this turn open.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	sender, exchange, err := peerRequest(t, f, from, pa.BotMessageRequest{TargetBotID: target.Key.BotID, Text: "Peer request", IdempotencyKey: "pilot"})
+	if err != nil || !exchange.MainConversation || exchange.RequestWorkerID != "" {
+		t.Fatalf("pilot request did not use the main chat: %+v, %v", exchange, err)
+	}
+	finishTurn(t, f, sender, from.Key, exchange.SourceTurnID)
+	person, err := f.send(t, target, "Run this before the pending Bot request.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishTurn(t, f, active, target.Key, first.ResourceID)
+	next := fixtureReceive(t, f.p.sessions)
+	prompt := fixtureReceive(t, f.p.sent)
+	if prompt.Turn.ID != person.ResourceID {
+		t.Fatalf("a Bot request ran ahead of the person's message: %+v", prompt.Turn)
+	}
+	finishTurn(t, f, next, target.Key, person.ResourceID)
+	worker := fixtureReceive(t, f.p.sessions)
+	prompt = fixtureReceive(t, f.p.sent)
+	if worker.q.Bot.Key != target.Key || prompt.Turn.ID != exchange.RequestTurnID || !strings.Contains(prompt.Text, "within one minute") {
+		t.Fatalf("expected the opted-in request and prompt budget in the main chat: %+v", prompt)
+	}
+	worker.reply <- app.PromptResult{FinalText: "Direct final answer."}
+	finishPeerPilotReply(t, f, exchange, pa.ExchangeCompleted, "Direct final answer.")
+
+	ordinary := f.create(t, "another recipient")
+	sender, other, err := peerRequest(t, f, from, pa.BotMessageRequest{TargetBotID: ordinary.Key.BotID, Text: "Use the ordinary route.", IdempotencyKey: "ordinary"})
+	if err != nil || other.MainConversation || other.RequestWorkerID != "thread-"+other.ID {
+		t.Fatalf("the switch affected another recipient: %+v, %v", other, err)
+	}
+	finishTurn(t, f, sender, from.Key, other.SourceTurnID)
+}
+
+func beginPeerPilotWork(t *testing.T, f *hostFixture, from, target pa.Bot) (*fixtureSession, pa.Exchange) {
+	t.Helper()
+	sender, exchange, err := peerRequest(t, f, from, pa.BotMessageRequest{TargetBotID: target.Key.BotID, Text: "Investigate and report to me.", IdempotencyKey: "delegate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishTurn(t, f, sender, from.Key, exchange.SourceTurnID)
+	recipient := fixtureReceive(t, f.p.sessions)
+	prompt := fixtureReceive(t, f.p.sent)
+	if recipient.q.Bot.Key != target.Key || prompt.Turn.ID != exchange.RequestTurnID || prompt.Turn.Origin != pa.BotRequestOrigin {
+		t.Fatalf("expected recipient's peer turn, got %+v", prompt.Turn)
+	}
+	return recipient, exchange
+}
+
+func requirePeerWorkAcknowledged(t *testing.T, f *hostFixture, exchange pa.Exchange, work string) {
+	t.Helper()
+	saved, err := f.h.store.Exchange(t.Context(), exchange.Source.Key, exchange.ID)
+	if err != nil || saved.Outcome != pa.ExchangeWorking || saved.FollowUpWorkID != work || saved.ReplyTurnID != "" || saved.Delivery != "" {
+		t.Fatalf("acknowledgement settled, delivered, or failed to link work: %+v, %v", saved, err)
+	}
+	total, sender, err := f.h.store.CollaborationUsage(t.Context(), exchange.Source.Key.MachineID)
+	if err != nil || total != 1 || sender != 1 {
+		t.Fatalf("acknowledgement released quota: %d / %d, %v", total, sender, err)
+	}
+	export, err := f.h.store.Export(t.Context(), exchange.Source.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range export.Receipts {
+		if r.ID == exchange.ID+"-receipt" && r.State == pa.EffectAccepted {
+			return
+		}
+	}
+	t.Fatal("the requester's receipt did not remain accepted")
+}
+
+func finishPeerPilotReply(t *testing.T, f *hostFixture, exchange pa.Exchange, outcome pa.ExchangeOutcome, text string) {
+	t.Helper()
+	reply := fixtureReceive(t, f.p.sessions)
+	prompt := fixtureReceive(t, f.p.sent)
+	if reply.q.Bot.Key != exchange.Source.Key || prompt.Turn.Origin != pa.BotReplyOrigin ||
+		prompt.Turn.ExchangeID != exchange.ID || !strings.Contains(prompt.Text, text) {
+		t.Fatalf("unexpected correlated reply: %+v", prompt)
+	}
+	finishTurn(t, f, reply, exchange.Source.Key, prompt.Turn.ID)
+	export, err := f.h.store.Export(t.Context(), exchange.Source.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, turn := range export.Turns {
+		if turn.Origin == pa.BotReplyOrigin && turn.ExchangeID == exchange.ID {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one correlated reply, found %d", count)
+	}
+	saved, err := f.h.store.Exchange(t.Context(), exchange.Source.Key, exchange.ID)
+	if err != nil || saved.Outcome != outcome || saved.Delivery != "delivered" {
+		t.Fatalf("the outcome and receipt did not settle: %+v, %v", saved, err)
+	}
+	wantReceipt := pa.EffectDelivered
+	if outcome == pa.ExchangeUnknown {
+		wantReceipt = pa.EffectUnknown
+	}
+	settled := false
+	for _, receipt := range export.Receipts {
+		if receipt.ID == exchange.ID+"-receipt" && receipt.State == wantReceipt {
+			settled = true
+		}
+	}
+	if !settled {
+		t.Fatalf("expected the source receipt to settle as %s", wantReceipt)
+	}
+	total, _, err := f.h.store.CollaborationUsage(t.Context(), exchange.Source.Key.MachineID)
+	if err != nil || total != 0 {
+		t.Fatalf("final reply left outstanding work: %d, %v", total, err)
+	}
+}
+
+func TestMainPeerWorkAcknowledgementWaitsForOneReview(t *testing.T) {
+	f, from, target := mainPeerFixture(t)
+	recipient, exchange := beginPeerPilotWork(t, f, from, target)
+	tools := recipient.q.Tools.(app.BackgroundTools)
+	// Interrupt acknowledgement inside the transaction. The same tool call
+	// must be retryable and cannot leave a work item or release the exchange.
+	if _, err := f.o.Database.ExecContext(t.Context(), `CREATE TRIGGER fail_peer_work
+		BEFORE UPDATE OF working ON project_assistant_exchanges
+		WHEN NEW.working=1 BEGIN SELECT RAISE(ABORT, 'ack interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tools.AddBackgroundWork(t.Context(), "research", "Research", "Use the supplied material."); err == nil {
+		t.Fatal("injected acknowledgement failure was accepted")
+	}
+	saved, err := f.h.store.Exchange(t.Context(), target.Key, exchange.ID)
+	if err != nil || saved.Outcome != pa.ExchangeSent || saved.FollowUpWorkID != "" {
+		t.Fatalf("partially committed acknowledgement: %+v, %v", saved, err)
+	}
+	if _, err := f.o.Database.ExecContext(t.Context(), "DROP TRIGGER fail_peer_work"); err != nil {
+		t.Fatal(err)
+	}
+	task, err := tools.AddBackgroundWork(t.Context(), "research", "Research", "Use the supplied material.")
+	if err != nil || task.ExchangeID != exchange.ID {
+		t.Fatalf("work was not linked to the request: %+v, %v", task, err)
+	}
+	replayed, err := tools.AddBackgroundWork(t.Context(), "research", "Research", "Use the supplied material.")
+	if err != nil || replayed.ID != task.ID {
+		t.Fatalf("work retry admitted a duplicate: %+v, %v", replayed, err)
+	}
+	requirePeerWorkAcknowledged(t, f, exchange, task.ID)
+	finishTurn(t, f, recipient, target.Key, exchange.RequestTurnID)
+	requirePeerWorkAcknowledged(t, f, exchange, task.ID)
+	f.h.tickBackgroundTasks(t.Context())
+	worker := fixtureReceive(t, f.p.sessions)
+	workPrompt := fixtureReceive(t, f.p.sent)
+	if worker.q.Bot.Key.BotID != "thread-"+task.ID || workPrompt.Turn.Origin != pa.BotRequestOrigin ||
+		!strings.Contains(workPrompt.Text, task.Brief) {
+		t.Fatalf("wrong background work or authority: %+v", workPrompt)
+	}
+	worker.reply <- app.PromptResult{FinalText: "The worker's findings."}
+	reviewer := fixtureReceive(t, f.p.sessions)
+	review := fixtureReceive(t, f.p.sent)
+	if reviewer.q.Bot.Key != target.Key || review.Turn.PeerWorkID != task.ID || !strings.Contains(review.Text, "The worker's findings.") {
+		t.Fatalf("work did not wake the intended fenced review: %+v", review)
+	}
+	requirePeerWorkAcknowledged(t, f, exchange, task.ID)
+	reviewer.reply <- app.PromptResult{FinalText: "Reviewed final result."}
+	finishPeerPilotReply(t, f, exchange, pa.ExchangeCompleted, "Reviewed final result.")
+}
+
+func TestMainPeerWorkRestartReportsUnknownWithoutExecutingWork(t *testing.T) {
+	f, from, target := mainPeerFixture(t)
+	recipient, exchange := beginPeerPilotWork(t, f, from, target)
+	task, err := recipient.q.Tools.(app.BackgroundTools).AddBackgroundWork(t.Context(), "before-restart", "Research", "Do not replay this brief.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishTurn(t, f, recipient, target.Key, exchange.RequestTurnID)
+	requirePeerWorkAcknowledged(t, f, exchange, task.ID)
+	if err = f.h.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.o.Broker = f.broker(t, t.TempDir())
+	f.start(t)
+	f.enable(t)
+	f.h.StartBackgroundWork()
+	finishPeerPilotReply(t, f, exchange, pa.ExchangeUnknown, "Outcome: unknown")
+	f.h.tickBackgroundTasks(t.Context())
+	saved, err := f.h.store.Exchange(t.Context(), target.Key, exchange.ID)
+	if err != nil || saved.Outcome != pa.ExchangeUnknown || saved.FollowUpWorkID != task.ID || saved.Delivery != "delivered" {
+		t.Fatalf("working exchange did not settle durably after restart: %+v, %v", saved, err)
+	}
+	if got := f.p.opens.Load(); got != 3 {
+		t.Fatalf("expected sender, recipient and one interruption reply, got %d native opens", got)
+	}
+}
+
+func TestMainPeerDispatchReviewsOneBrokerResult(t *testing.T) {
+	t.Run("after the request turn", func(t *testing.T) { mainPeerDispatchReviewsOneBrokerResult(t, false) })
+	t.Run("before the request turn ends", func(t *testing.T) { mainPeerDispatchReviewsOneBrokerResult(t, true) })
+}
+
+func mainPeerDispatchReviewsOneBrokerResult(t *testing.T, early bool) {
+	t.Helper()
+	f, from, target := mainPeerFixture(t)
+	setWorkReview(t, f, target.Key, "off")
+	recipient, exchange := beginPeerPilotWork(t, f, from, target)
+	link, err := recipient.q.Tools.(peerWorkTools).Dispatch(t.Context(), "peer-dispatch", "Investigate",
+		"Inspect the available evidence and report the result.", []string{})
+	if err != nil || link.PeerExchangeID != exchange.ID || link.TurnID != exchange.RequestTurnID {
+		t.Fatalf("dispatch did not retain the originating exchange: %+v, %v", link, err)
+	}
+	requirePeerWorkAcknowledged(t, f, exchange, link.TaskID)
+	if !early {
+		finishTurn(t, f, recipient, target.Key, exchange.RequestTurnID)
+	}
+	waitHostChildOpening(t, f.o.Broker, link.TaskID)
+	if _, err = f.o.Broker.Settle(t.Context(), link.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Session report."}); err != nil {
+		t.Fatal(err)
+	}
+	if early {
+		requirePeerWorkAcknowledged(t, f, exchange, link.TaskID)
+		finishTurn(t, f, recipient, target.Key, exchange.RequestTurnID)
+	}
+	reviewer := fixtureReceive(t, f.p.sessions)
+	review := fixtureReceive(t, f.p.sent)
+	if reviewer.q.Bot.Key != target.Key || review.Turn.PeerWorkID != link.TaskID || review.Quote == nil || review.Quote.Text != "Session report." {
+		t.Fatalf("broker result did not reach the intended review: %+v", review)
+	}
+	record, _, err := f.o.Broker.Record(t.Context(), link.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.h.completeWork(t.Context(), orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
+		t.Fatal(err)
+	}
+	requirePeerWorkAcknowledged(t, f, exchange, link.TaskID)
+	reviewer.reply <- app.PromptResult{FinalText: "Broker result reviewed."}
+	finishPeerPilotReply(t, f, exchange, pa.ExchangeCompleted, "Broker result reviewed.")
+	if err = f.h.completeWork(t.Context(), orchestrator.AssistantWorkSnapshotOf(record)); err != nil {
+		t.Fatal(err)
+	}
+	export, err := f.h.store.Export(t.Context(), target.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(export.WorkLinks) != 1 || export.WorkLinks[0].PeerExchangeID != exchange.ID {
+		t.Fatalf("broker replay lost the persisted exchange link: %+v", export.WorkLinks)
+	}
+	count := 0
+	for _, turn := range export.Turns {
+		if turn.PeerWorkID == link.TaskID {
+			count++
+		}
+		if pa.WorkCompletionTask(turn) == link.TaskID {
+			t.Fatalf("broker replay created an ordinary review for the same result: %+v", turn)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one dispatch review, found %d", count)
 	}
 }

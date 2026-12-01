@@ -356,6 +356,10 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 	}
 	f.key.BotID = "review-b"
 	groupsManagerToggle(t, f, true)
+	if _, err = f.s.store.ProjectAssistantDatabase().ExecContext(t.Context(),
+		`UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE machine=? AND bot=?`, f.key.MachineID, f.key.BotID); err != nil {
+		t.Fatal(err)
+	}
 	// The foreign source is actual stored data, but cannot be selected by an
 	// owned tool whose sender machine is host bound.
 	st := store.New(f.s.store.ProjectAssistantDatabase())

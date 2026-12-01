@@ -134,6 +134,7 @@ export function exchangeSummary(exchange:W.ProjectAssistantExchange):string {
 }
 
 export function exchangeOutcome(value:string):"queued"|"sent"|"completed"|"failed"|"cancelled"|"unknown" {
+  if(value==="working")return "sent"
   return value==="queued"||value==="sent"||value==="completed"||value==="failed"||value==="cancelled"?value:"unknown"
 }
 export function exchangeDelivery(value:string|undefined):"waiting"|"queued"|"delivered"|"dropped"|"unknown" {

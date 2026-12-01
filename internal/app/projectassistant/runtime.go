@@ -375,18 +375,6 @@ func (r *Engine) checkPlainMessageFence(ctx context.Context, submission Submissi
 	return nil
 }
 
-// personMessage is the person's own input in their chat, checked against
-// their current grant. A host notice, room, network or compaction turn is not.
-func personMessage(s Submission) bool {
-	return s.AuthorityCheck != nil && !s.Notice && s.Room == nil && s.Network == nil && !s.Compact && !s.LeadCall
-}
-
-// workReport is the review notice of dispatched work (WakeWorkCompletion).
-func workReport(s Submission) bool {
-	return s.AuthorityCheck != nil && s.Notice && s.Room == nil && s.Network == nil && !s.Compact && !s.LeadCall &&
-		strings.HasPrefix(s.Command.IdempotencyKey, pa.WorkCompletionPrefix)
-}
-
 // reconcileLostWorkerLocked records running rows that no worker owns as
 // unknown (WorkerLostField). The caller holds a.mu with a.working false, so
 // no prompt of this runtime can be executing them.
@@ -467,7 +455,9 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 		}
 		if t.Origin == pa.BotRequestOrigin && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
 			if p, ok := r.o.Repository.(CollaborationRepository); ok {
-				if x, e := p.Exchange(ctx, key, t.ExchangeID); e == nil && x.RequestWorkerID == key.BotID && x.Outcome == pa.ExchangeQueued {
+				if x, e := p.Exchange(ctx, key, t.ExchangeID); e == nil &&
+					(x.RequestWorkerID == key.BotID && x.Outcome == pa.ExchangeQueued ||
+						x.FollowUpWorkerTurn(t) && x.Outcome == pa.ExchangeWorking) {
 					// The durable background slot was reserved before a provider began.
 					continue
 				}
@@ -560,6 +550,10 @@ func (r *Engine) work(a *runtimeActor) {
 			a.handoffAuthority = handoffInputAuthority{}
 		}
 		a.turnID = ""
+		if errors.Is(err, errPeerRequestYield) {
+			a.mu.Unlock()
+			continue
+		}
 		// Only an already completed routine awaiting its terminal commit keeps
 		// that success in memory. Unknown Open/Close still persists TurnUnknown.
 		if err != nil && a.completion == nil {
@@ -658,7 +652,8 @@ func (r *Engine) nextQueuedTurnLocked(a *runtimeActor) (turn *pa.Turn, changed b
 			blocked = true
 			break
 		}
-		if turn == nil && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
+		if (turn == nil || turn.MainPeerRequest && pa.DirectUserTurn(t)) &&
+			(t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
 			turn = &t
 		}
 	}

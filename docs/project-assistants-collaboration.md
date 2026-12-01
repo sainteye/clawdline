@@ -1,5 +1,40 @@
 # Persistent Bot review exchange
 
+## Main-conversation pilot (2026-12-01)
+
+On 2026-12-01 the person approved returning Bot-to-Bot requests to a single
+thread between the pair, with the recipient handling work in its main
+conversation. The first rollout is Xavia → Lens. The installed store opts in
+only the recipient's exact machine and Bot ID; the saved switch defaults off.
+New requests to other recipients use the `thread-*` execution path.
+An exchange keeps its admission route for its entire life, including through
+restart. Cross-machine requests keep their separate execution path.
+
+In the opted-in conversation, the person's queued messages run before queued
+Bot requests. Common requests should answer or delegate within one minute.
+The prompt gives that target as guidance; there is no timer that cuts off
+the answer or cancels the turn. The existing global and per-requester
+outstanding limits apply, with no additional limit per recipient.
+
+A short request can finish in that turn. Successful `add_work` or
+`dispatch_work` links one durable work item to the exchange and marks it
+`working`. The requester still has its accepted receipt, and the exchange
+still occupies both outstanding limits. The recipient's review turn uses
+the work result to produce the final correlated reply. An interrupted
+`working` exchange settles as unknown, and the work is never relaunched
+by that exchange's recovery. Bot-authored words confer no user authority
+in either turn, including for memory or root dispatch.
+
+Private installation configuration selects the pilot with
+`CLAWDLINE_BOT_MAIN_REQUESTS_PILOT=<machine-id>/<bot-id>` at startup.
+The setting is stored on the selected Bot row.
+
+For live acceptance, measure time from Xavia's send to Lens's acknowledgement.
+Send a person message while the request is queued and again while it is running,
+and record when each starts. Verify that background completion yields one
+correlated reply and exercise `send_file`, `add_work` and Session reporting
+from the relevant turns.
+
 This development source adds the minimal request/reply path between Bots on one machine.
 It is not installed-native, production Cloud, full team/group-room or release
 acceptance. The child sandbox initially blocked `/bin/ps`; Root reran the actual
@@ -60,8 +95,11 @@ Request/reply turns inherit hops; ordinary submissions reset them to zero.
 ## Format and restart boundary
 
 This section describes the original increment. The store is now at
-`SchemaVersion` 17, and the Installer accepts versions 1 through 16 plus the
+`SchemaVersion` 18, and the Installer accepts versions 1 through 17 plus the
 current one.
+
+Schema 18 adds the recipient switch and the working state, work ID and title
+columns. It preserves existing exchange rows and their `RequestWorkerID`.
 
 Schema 3 protects origins and exchange facts from schema-2 writers. Installer
 accepts v1/v2 and upgrades the metadata and additive DDL atomically, retaining

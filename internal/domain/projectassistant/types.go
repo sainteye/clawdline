@@ -13,7 +13,7 @@ import (
 const (
 	ContractVersion = "project-assistants.v1"
 	FixtureVersion  = 1
-	SchemaVersion   = 17
+	SchemaVersion   = 18
 	MaxNameRunes    = 128
 	// What a group works on, as Codync's group description: shown to the
 	// person and quoted to each member in its room prompt.
@@ -298,6 +298,9 @@ type Turn struct {
 	Network         *NetworkWork `json:"network,omitempty"`
 	Origin          TurnOrigin   `json:"origin,omitempty"`
 	ExchangeID      string       `json:"exchange_id,omitempty"`
+	MainPeerRequest bool         `json:"main_peer_request,omitempty"`
+	// PeerWorkID identifies the finished work this peer-request review is about.
+	PeerWorkID string `json:"peer_work_id,omitempty"`
 	// ExchangeSupplement is a peer-authored input admitted to an existing
 	// exchange's conversation. It has its own input and steering receipts.
 	ExchangeSupplement bool `json:"exchange_supplement,omitempty"`
@@ -600,11 +603,12 @@ const (
 )
 
 type WorkLink struct {
-	ID          string `json:"id"`
-	Fence       Fence  `json:"fence"`
-	TurnID      string `json:"turn_id"`
-	TaskID      string `json:"task_id"`
-	BoardItemID string `json:"board_item_id"`
+	ID             string `json:"id"`
+	Fence          Fence  `json:"fence"`
+	TurnID         string `json:"turn_id"`
+	TaskID         string `json:"task_id"`
+	PeerExchangeID string `json:"peer_exchange_id,omitempty"`
+	BoardItemID    string `json:"board_item_id"`
 	// BotRequestID is the Bot request card the task works on, when the
 	// dispatch named one (docs/bot-request-cards.md §8.1).
 	BotRequestID        string    `json:"bot_request_id,omitempty"`

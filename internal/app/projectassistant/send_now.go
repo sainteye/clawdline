@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -211,6 +212,8 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 	case t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID):
 		return staysQueued(pa.SteerFallbackScope)
 	case active.RoutineRunID != "" || active.Origin == pa.CompactOrigin:
+		return staysQueued(pa.SteerFallbackScope)
+	case active.MainPeerRequest && !pa.DirectUserTurn(t):
 		return staysQueued(pa.SteerFallbackScope)
 	}
 	// The agent belongs to the running chat. Do not inject input across the
@@ -627,4 +630,16 @@ func (r *Engine) kickLocked(a *runtimeActor) {
 	a.users++
 	r.mu.Unlock()
 	go r.work(a)
+}
+
+// personMessage is the person's own input in their chat, checked against
+// their current grant. A host notice, room, network or compaction turn is not.
+func personMessage(s Submission) bool {
+	return s.AuthorityCheck != nil && !s.Notice && s.Room == nil && s.Network == nil && !s.Compact && !s.LeadCall
+}
+
+// workReport is the review notice of dispatched work (WakeWorkCompletion).
+func workReport(s Submission) bool {
+	return s.AuthorityCheck != nil && s.Notice && s.Room == nil && s.Network == nil && !s.Compact && !s.LeadCall &&
+		strings.HasPrefix(s.Command.IdempotencyKey, pa.WorkCompletionPrefix)
 }

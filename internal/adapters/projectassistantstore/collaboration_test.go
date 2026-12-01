@@ -81,6 +81,9 @@ func seedTeamRecipient(t *testing.T, s *Store, id string) pa.Bot {
 		Receipt: pa.Receipt{ID: "team-recipient", State: pa.EffectDelivered}}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.db.ExecContext(testContext, `UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE machine=? AND bot=?`, b.Key.MachineID, b.Key.BotID); err != nil {
+		t.Fatal(err)
+	}
 	return b
 }
 

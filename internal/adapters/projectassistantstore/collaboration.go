@@ -78,10 +78,19 @@ func exchangeRead(ctx context.Context, r reader, machine, id string) (pa.Exchang
 }
 func (s *Store) Exchange(ctx context.Context, key pa.BotKey, id string) (pa.Exchange, error) {
 	x, err := exchangeRead(ctx, s.db, key.MachineID, id)
-	if err == nil && key != x.Source.Key && key != x.Target.Key && key != x.Recipient().Key {
-		err = failure(pa.ScopeDenied, "exchange")
+	if err != nil || key == x.Source.Key || key == x.Target.Key || key == x.Recipient().Key {
+		return x, err
 	}
-	return x, err
+	if key == x.FollowUpWorker() {
+		owner, err := s.BackgroundOwner(ctx, key)
+		if err != nil {
+			return x, err
+		}
+		if owner == x.Target.Key {
+			return x, nil
+		}
+	}
+	return x, failure(pa.ScopeDenied, "exchange")
 }
 
 func exchangeWrite(ctx context.Context, tx *sql.Tx, x pa.Exchange, prior int64) error {
@@ -93,7 +102,7 @@ func exchangeWrite(ctx context.Context, tx *sql.Tx, x pa.Exchange, prior int64) 
 		_, err = tx.ExecContext(ctx, `INSERT INTO project_assistant_exchanges(machine,id,source,target,outstanding,revision,data) VALUES(?,?,?,?,?,?,?)`, x.Project.MachineID, x.ID, x.Source.Key.BotID, x.Target.Key.BotID, x.Outstanding(), x.Revision, raw)
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE project_assistant_exchanges SET outstanding=?,revision=?,data=? WHERE machine=? AND id=? AND revision=?`, x.Outstanding(), x.Revision, raw, x.Project.MachineID, x.ID, prior)
+	res, err := tx.ExecContext(ctx, `UPDATE project_assistant_exchanges SET outstanding=?,revision=?,data=?,working=?,follow_up_work_id=?,follow_up_title=? WHERE machine=? AND id=? AND revision=?`, x.Outstanding(), x.Revision, raw, x.Outcome == pa.ExchangeWorking, x.FollowUpWorkID, x.FollowUpTitle, x.Project.MachineID, x.ID, prior)
 	if err != nil {
 		return err
 	}
@@ -239,6 +248,8 @@ func exchangeApply(ctx context.Context, tx *sql.Tx, a *aggregate, m app.Mutation
 	if err := applyMutation(a, m); err != nil {
 		return err
 	}
+	// A preceding work projection may still carry its own incremental keys.
+	a.dirtyFacts = nil
 	if err := applyAgentRest(ctx, tx, *a, m); err != nil {
 		return err
 	}
@@ -263,7 +274,7 @@ func exchangeApply(ctx context.Context, tx *sql.Tx, a *aggregate, m app.Mutation
 func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.Exchange, error) {
 	ctx = captureChatChanges(ctx)
 	x := q.Exchange
-	if x.Source.Key != q.SourceFence.Key || x.Source.Key == x.Target.Key || x.Project != q.SourceFence.Project || x.Target.Key.MachineID != x.Source.Key.MachineID || x.ID == "" || x.Revision != 1 || x.Outcome != pa.ExchangeQueued || x.SourceTurnID != q.SourceTurnID || x.RequestTurnID == "" || x.RequestWorkerID != "" {
+	if x.Source.Key != q.SourceFence.Key || x.Source.Key == x.Target.Key || x.Project != q.SourceFence.Project || x.Target.Key.MachineID != x.Source.Key.MachineID || x.ID == "" || x.Revision != 1 || x.Outcome != pa.ExchangeQueued || x.SourceTurnID != q.SourceTurnID || x.RequestTurnID == "" || x.RequestWorkerID != "" || x.FollowUpWorkID != "" || x.FollowUpTitle != "" {
 		return x, failure(pa.ScopeDenied, "exchange_admission")
 	}
 	u := s.lockExchange(x.Source.Key, x.Target.Key)
@@ -329,10 +340,13 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 	if sender >= pa.MaxCollaborationPerSender {
 		return x, failure(pa.CapacityFull, "bot_sender_outstanding")
 	}
+	if err = tx.QueryRowContext(ctx, `SELECT peer_requests_in_main FROM project_assistant_bots WHERE machine=? AND bot=?`, b.Bot.Key.MachineID, b.Bot.Key.BotID).Scan(&x.MainConversation); err != nil {
+		return x, err
+	}
 	x.RequestAt = q.At
 	x.Title = pa.BotRequestTitle(x.Title, x.Request)
 	var mb app.Mutation
-	if b.Bot.ManageTeam {
+	if x.MainConversation {
 		for _, turn := range b.Turns {
 			if turn.State == pa.TurnUnknown {
 				return x, failure(pa.OutcomeUnknown, "recipient_unknown")
@@ -344,7 +358,7 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 			f := exchangeFence(b)
 			b.Bindings[f.BindingID] = pa.ExecutionBinding{Fence: f, Agent: b.Bot.Agent, MemoryRevision: b.Memory.Revision, InstructionRevision: b.Bot.Instructions.Revision}
 		}
-		request := pa.Turn{ID: x.RequestTurnID, Fence: exchangeFence(b), MessageID: x.ID + "-request", State: pa.TurnQueued, Origin: pa.BotRequestOrigin, ExchangeID: x.ID, Hops: x.Hops, IdempotencyKey: x.ID}
+		request := pa.Turn{ID: x.RequestTurnID, Fence: exchangeFence(b), MessageID: x.ID + "-request", State: pa.TurnQueued, Origin: pa.BotRequestOrigin, ExchangeID: x.ID, Hops: x.Hops, IdempotencyKey: x.ID, MainPeerRequest: true}
 		mb = exchangeMutation(b, x.ID+"-admit-target", q.At, &request, []pa.Message{exchangeNotice(b, x, request.MessageID, x.Request, request.ID, q.At)})
 	} else {
 		x.RequestWorkerID = backgroundWorkerID(x.ID)
@@ -394,11 +408,18 @@ func (s *Store) StartExchange(ctx context.Context, fence pa.Fence, turn, id stri
 	if err != nil {
 		return err
 	}
-	if _, err = exchangeActive(b, fence, turn); err != nil {
+	t, err := exchangeActive(b, fence, turn)
+	if err != nil {
 		return err
 	}
+	if x.FollowUpWorkerTurn(t) && b.BackgroundOwner != nil && *b.BackgroundOwner == x.Target.Key {
+		if x.Outcome != pa.ExchangeWorking {
+			return failure(pa.StaleVersion, "peer_background_work")
+		}
+		return nil
+	}
 	if x.Recipient() != (pa.ExchangeEndpoint{Key: fence.Key, ConversationID: fence.ConversationID}) ||
-		x.DestinationProject() != fence.Project || x.RequestTurnID != turn || !x.Outstanding() {
+		x.DestinationProject() != fence.Project || !exchangeRequestTurn(x, t) || !x.Outstanding() {
 		return failure(pa.ScopeDenied, "exchange_start")
 	}
 	if x.RequestWorkerID == "" {
@@ -415,7 +436,7 @@ func (s *Store) StartExchange(ctx context.Context, fence pa.Fence, turn, id stri
 			return failure(pa.ScopeDenied, "exchange_recipient")
 		}
 	}
-	if x.Outcome == pa.ExchangeSent {
+	if x.Outcome == pa.ExchangeSent || x.Outcome == pa.ExchangeWorking {
 		return nil
 	}
 	a, err := load(ctx, tx, x.Source.Key)
@@ -490,6 +511,12 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 	}
 	t := *m.Turn
 	prior := x.Revision
+	if x.FollowUpWorkerTurn(t) && a.BackgroundOwner != nil && *a.BackgroundOwner == x.Target.Key {
+		if err = finishPeerWorker(ctx, tx, a, m, text); err != nil {
+			return x, err
+		}
+		return x, s.commitRoster(ctx, tx, x.Project.MachineID)
+	}
 	x.Revision++
 	if t.Origin == pa.BotReplyOrigin {
 		if x.Source.Key != a.Bot.Key || x.ReplyTurnID != t.ID || x.Delivery != "queued" {
@@ -503,13 +530,23 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 			return x, err
 		}
 	} else {
-		if t.Origin != pa.BotRequestOrigin || x.Recipient() != (pa.ExchangeEndpoint{Key: a.Bot.Key, ConversationID: a.Conversation.ID}) ||
-			x.DestinationProject() != a.Bot.Project || x.RequestTurnID != t.ID || !x.Outstanding() ||
+		if !exchangeRequestTurn(x, t) || x.Recipient() != (pa.ExchangeEndpoint{Key: a.Bot.Key, ConversationID: a.Conversation.ID}) ||
+			x.DestinationProject() != a.Bot.Project || !x.Outstanding() ||
 			x.RequestWorkerID != "" && (a.BackgroundOwner == nil || *a.BackgroundOwner != x.Target.Key) {
 			return x, failure(pa.StaleVersion, "request_completion")
 		}
 		at := m.Bot.UpdatedAt
+		if holdsWorkingRequest(a, x, t) {
+			x.Revision = prior
+			if err = holdWorkingRequest(ctx, tx, &a, m, x); err != nil {
+				return x, err
+			}
+			return x, s.commitRoster(ctx, tx, x.Project.MachineID)
+		}
 		if err = applyExchangeOutcome(&x, t, text, at); err != nil {
+			return x, err
+		}
+		if err = closePeerWork(ctx, tx, x); err != nil {
 			return x, err
 		}
 		// A question the recipient asked the person keeps the exchange open
@@ -529,42 +566,8 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 			withdrawDecision(&m, decision, pa.PermissionCancelled, at)
 			asked = false
 		}
-		b, e := load(ctx, tx, x.Source.Key)
-		if e != nil && pa.Code(e) != pa.NotFound {
-			return x, e
-		}
-		if e == nil && (b.Bot.Project != x.Project || b.Conversation.ID != x.Source.ConversationID) {
-			return x, failure(pa.ScopeDenied, "reply_source")
-		}
-		x.Delivery = "dropped"
-		if x.Outcome == pa.ExchangeNeedsPerson {
-			x.Delivery = ""
-		}
-		var reply *pa.Turn
-		if e == nil && repliesToSource(x.Outcome) {
-			x.Delivery = "queued"
-			x.ReplyTurnID = x.ID + "-reply-turn"
-			if collaborationQueueFull(b) {
-				// Completion has already happened. Retain the reply durably
-				// outside the chat queue until space becomes available.
-				x.Delivery = "waiting"
-			} else {
-				reply = exchangeReplyTurn(b, x)
-			}
-		}
-		if e == nil {
-			body := x.Reply
-			if body == "" {
-				body = x.Request
-			}
-			msgID, turnID := x.ID+"-result-source", ""
-			if reply != nil {
-				msgID, turnID = reply.MessageID, reply.ID
-			}
-			mb := exchangeMutation(b, x.ID+"-complete-source", at, reply, []pa.Message{exchangeNotice(b, x, msgID, body, turnID, at)})
-			if err = exchangeApply(ctx, tx, &b, mb); err != nil {
-				return x, err
-			}
+		if err = queueExchangeResult(ctx, tx, &x, at); err != nil {
+			return x, err
 		}
 		// Completion is a trace and structured notice, not an ordinary answer
 		// in the recipient's chat. Preserve pending permission closures.
@@ -628,7 +631,7 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 func cancelWaitingBackgroundExchanges(ctx context.Context, tx *sql.Tx, target aggregate, now time.Time) error {
 	key := target.Bot.Key
 	rows, err := tx.QueryContext(ctx, `SELECT task FROM project_assistant_background_tasks
-		WHERE machine=? AND bot=? AND state='waiting' AND json_extract(CAST(data AS TEXT),'$.exchange_id') IS NOT NULL`,
+		WHERE machine=? AND bot=? AND state='waiting' AND json_extract(CAST(data AS TEXT),'$.exchange_id') IS NOT NULL AND json_extract(CAST(data AS TEXT),'$.origin_turn_id')=''`,
 		key.MachineID, key.BotID)
 	if err != nil {
 		return err
@@ -843,7 +846,8 @@ func (s *Store) PostPeerNote(ctx context.Context, q app.PeerNote) (pa.Message, e
 	if x, err = exchangeRead(ctx, tx, q.Caller.Key.MachineID, q.ExchangeID); err != nil {
 		return pa.Message{}, err
 	}
-	if x.RequestTurnID != q.TurnID || !x.Outstanding() || x.Recipient().Key != q.Caller.Key || x.DestinationProject() != q.Caller.Project {
+	if q.TurnID != x.RequestTurnID && !(x.Outcome == pa.ExchangeWorking && q.TurnID == x.ReviewTurnID()) ||
+		!x.Outstanding() || x.Recipient().Key != q.Caller.Key || x.DestinationProject() != q.Caller.Project {
 		return pa.Message{}, failure(pa.ScopeDenied, "peer_note")
 	}
 	var worker aggregate

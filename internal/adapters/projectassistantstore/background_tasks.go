@@ -63,6 +63,20 @@ func (s *Store) AdmitBackgroundTask(ctx context.Context, command pa.Command, tas
 	if !pa.CanDelegateBackground(turn) {
 		return pa.BackgroundTask{}, failure(pa.ScopeDenied, "background_origin")
 	}
+	if turn.Origin == pa.BotRequestOrigin && turn.PeerWorkID == "" {
+		x, err := acknowledgePeerWork(ctx, tx, a, turn, task.ID, task.Title)
+		if err != nil {
+			return pa.BackgroundTask{}, err
+		}
+		if x.MainConversation {
+			if x.Outcome != pa.ExchangeWorking || x.FollowUpWorkID != task.ID {
+				return pa.BackgroundTask{}, failure(pa.StaleVersion, "peer_work_already_linked")
+			}
+			task.ExchangeID = x.ID
+		}
+	} else if turn.PeerWorkID != "" {
+		return pa.BackgroundTask{}, failure(pa.ScopeDenied, "peer_work_review")
+	}
 	task.OriginMessageID = turn.MessageID
 	if err = queueBackgroundTask(ctx, tx, task); err != nil {
 		return pa.BackgroundTask{}, err
@@ -169,7 +183,7 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 	var id, existingWorker string
 	err = tx.QueryRowContext(ctx, `SELECT task,worker FROM project_assistant_background_tasks
 		WHERE machine=? AND bot=? AND state='waiting'
-		AND (?='' OR json_extract(CAST(data AS TEXT),'$.exchange_id') IS NOT NULL)
+		AND (?='' OR (json_extract(CAST(data AS TEXT),'$.exchange_id') IS NOT NULL AND coalesce(json_extract(CAST(data AS TEXT),'$.origin_turn_id'),'')=''))
 		ORDER BY order_id LIMIT 1`, key.MachineID, key.BotID, parent.Conversation.ActiveTurnID).Scan(&id, &existingWorker)
 	if errors.Is(err, sql.ErrNoRows) {
 		return pa.BotKey{}, nil
@@ -186,7 +200,7 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 		return pa.BotKey{}, failure(pa.ScopeDenied, "background_parent")
 	}
 	var exchange *pa.Exchange
-	if task.ExchangeID != "" {
+	if task.ExchangeID != "" && task.OriginTurnID == "" {
 		x, err := exchangeRead(ctx, tx, key.MachineID, task.ExchangeID)
 		if err != nil {
 			return pa.BotKey{}, err
@@ -201,6 +215,18 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 		origin := parent.Turns[task.OriginTurnID]
 		if origin.State != pa.TurnSucceeded && origin.State != pa.TurnFailed {
 			return pa.BotKey{}, nil
+		}
+		if task.ExchangeID != "" {
+			x, err := exchangeRead(ctx, tx, key.MachineID, task.ExchangeID)
+			if err != nil {
+				return pa.BotKey{}, err
+			}
+			if x.Outcome != pa.ExchangeWorking || !x.MainConversation || x.FollowUpWorkID != task.ID ||
+				x.Target != (pa.ExchangeEndpoint{Key: key, ConversationID: parent.Conversation.ID}) ||
+				x.DestinationProject() != parent.Bot.Project || x.RequestTurnID != origin.ID {
+				return pa.BotKey{}, failure(pa.ScopeDenied, "peer_background_work")
+			}
+			exchange = &x
 		}
 	}
 	var worker pa.BotKey
@@ -276,7 +302,12 @@ func newBackgroundWorker(parent aggregate, task pa.BackgroundTask, now time.Time
 		IdempotencyKey: task.ID, Origin: pa.UserOrigin, State: pa.TurnQueued,
 	}
 	if exchange != nil {
-		turn.ID, turn.Origin, turn.ExchangeID, turn.Hops = exchange.RequestTurnID, pa.BotRequestOrigin, exchange.ID, exchange.Hops
+		turn.Origin, turn.ExchangeID, turn.Hops = pa.BotRequestOrigin, exchange.ID, exchange.Hops
+		if task.OriginTurnID == "" {
+			turn.ID = exchange.RequestTurnID
+		} else {
+			turn.PeerWorkID = task.ID
+		}
 	}
 	message := pa.Message{ID: turn.MessageID, Seq: 1, TurnID: turn.ID, Fence: fence, Kind: pa.UserMessage, Text: task.Brief, At: now, Exchange: exchange}
 	return aggregate{
@@ -304,7 +335,7 @@ func (a aggregate) backgroundTurnState() pa.TurnState {
 // worker's transaction. A terminal turn with queued input leaves work active.
 func projectBackgroundTurn(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation, previousTurnState pa.TurnState) error {
 	if a.BackgroundOwner == nil {
-		return nil
+		return projectPeerDispatch(ctx, tx, &a, m.WorkLinks)
 	}
 	owner := *a.BackgroundOwner
 	activityChanged := previousTurnState != a.backgroundTurnState()
@@ -363,6 +394,9 @@ func projectBackgroundTurn(ctx context.Context, tx *sql.Tx, a aggregate, m app.M
 	if err = noteBackgroundOwner(ctx, tx, owner); err != nil {
 		return err
 	}
+	if m.Turn.PeerWorkID == id {
+		return projectPeerBackgroundResult(ctx, tx, owner, *m.Turn, m.Messages, a.Bot.UpdatedAt)
+	}
 	if state != pa.TurnSucceeded || m.Turn.Origin == pa.BotRequestOrigin {
 		return nil
 	}
@@ -373,6 +407,22 @@ func projectBackgroundTurn(ctx context.Context, tx *sql.Tx, a aggregate, m app.M
 		}
 	}
 	return nil
+}
+
+func projectPeerBackgroundResult(ctx context.Context, tx *sql.Tx, key pa.BotKey, turn pa.Turn, messages []pa.Message, at time.Time) error {
+	x, err := exchangeRead(ctx, tx, key.MachineID, turn.ExchangeID)
+	if err != nil || x.Outcome != pa.ExchangeWorking {
+		return err
+	}
+	a, err := load(ctx, tx, key)
+	if err != nil {
+		return err
+	}
+	result := ""
+	if len(messages) != 0 {
+		result = messages[0].Text
+	}
+	return queuePeerWorkReview(ctx, tx, &a, x, app.PeerBackgroundReviewPrompt(x, turn.State, result), "", at)
 }
 
 func publishBackgroundReport(ctx context.Context, tx *sql.Tx, key pa.BotKey, taskID string, turn pa.Turn, reply pa.Message) error {

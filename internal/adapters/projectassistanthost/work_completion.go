@@ -23,6 +23,9 @@ func (h *Host) completeWork(ctx context.Context, completion orchestrator.Assista
 // completeLink queues the review turn for a persisted link, unless the Bot's
 // work review setting is off and the dispatch did not ask for one.
 func (h *Host) completeLink(ctx context.Context, link pa.WorkLink, requested, lastAttempt bool) error {
+	if handled, err := h.wakePeerDispatchReview(ctx, link); handled || err != nil {
+		return err
+	}
 	key := link.Fence.Key
 	if !requested {
 		x, err := h.store.Export(ctx, key)
@@ -52,6 +55,26 @@ func (h *Host) completeLink(ctx context.Context, link pa.WorkLink, requested, la
 	return err
 }
 
+func (h *Host) wakePeerDispatchReview(ctx context.Context, link pa.WorkLink) (bool, error) {
+	peer, err := h.store.PeerDispatchReview(ctx, link)
+	if err != nil || !peer {
+		return peer, err
+	}
+	runtime, err := h.runtime()
+	if err == nil {
+		_, err = runtime.WakePeerDispatchReview(ctx, link)
+	}
+	return true, err
+}
+
+func (h *Host) syncWork(ctx context.Context, completion orchestrator.AssistantWorkSnapshot) error {
+	if err := h.bridge.Sync(ctx, completion); err != nil {
+		return err
+	}
+	_, err := h.wakePeerDispatchReview(ctx, completion.Link)
+	return err
+}
+
 // rootDelivered tells the Bot that opened a Root that the Root reported
 // delivery: the result lands in its chat as the Root's report, and the
 // Bot's work review setting decides whether one review turn follows, as for
@@ -65,9 +88,15 @@ func (h *Host) rootDelivered(ctx context.Context, d orchestrator.AssistantRootDe
 }
 
 // rootClosed settles a Bot-opened Root's WorkLink when its Session closes
-// without reporting delivery. It never wakes a review turn.
+// without reporting delivery. A linked peer request still needs its final reply.
 func (h *Host) rootClosed(ctx context.Context, c orchestrator.AssistantRootClosure) error {
-	return h.bridge.SyncRootClosure(ctx, c)
+	if err := h.bridge.SyncRootClosure(ctx, c); err != nil {
+		return err
+	}
+	_, err := h.wakePeerDispatchReview(ctx, pa.WorkLink{
+		Fence: c.Owner.Fence, TurnID: c.Owner.TurnID, TaskID: c.AssignmentID, State: pa.WorkFailed,
+	})
+	return err
 }
 
 func (h *Host) connect() error {
@@ -91,7 +120,7 @@ func (h *Host) connect() error {
 		return err
 	}
 	h.authority, h.bridge = a, b
-	h.o.Broker.AssistantWorkChanged = b.Sync
+	h.o.Broker.AssistantWorkChanged = h.syncWork
 	h.o.Broker.AssistantWorkCompleted = h.completeWork
 	h.o.Broker.AssistantRootDelivered = h.rootDelivered
 	h.o.Broker.AssistantRootChanged = b.SyncRootOpening

@@ -5,6 +5,8 @@ package projectassistantstore
 import (
 	"context"
 	"database/sql"
+	"os"
+	"strings"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -15,6 +17,27 @@ type Installer struct{}
 var _ app.SchemaInstaller = Installer{}
 
 func (Installer) Version() int { return pa.SchemaVersion }
+
+// The pilot's identity comes from this installation's configuration.
+func configureMainRequestPilot(ctx context.Context, tx *sql.Tx) error {
+	value := os.Getenv("CLAWDLINE_BOT_MAIN_REQUESTS_PILOT")
+	if value == "" {
+		return nil
+	}
+	machine, bot, ok := strings.Cut(value, "/")
+	if !ok || machine == "" || bot == "" {
+		return failure(pa.Invalid, "main_request_pilot")
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE machine=? AND bot=? AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL`, machine, bot)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n != 1 {
+		return failure(pa.NotFound, "main_request_pilot")
+	}
+	return err
+}
 
 // Install is transactional, repeatable and leaves the host user_version alone.
 func (Installer) Install(ctx context.Context, db *sql.DB) error {
@@ -37,7 +60,7 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		if err = tx.QueryRowContext(ctx, `SELECT version FROM project_assistant_schema WHERE id=1`).Scan(&version); err != nil {
 			return err
 		}
-		if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11 && version != 12 && version != 13 && version != 14 && version != 15 && version != 16 && version != pa.SchemaVersion {
+		if version < 1 || version > pa.SchemaVersion {
 			return failure(pa.Unsupported, "schema_version")
 		}
 	}
@@ -120,6 +143,21 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	if err = addCharterPlaybookColumns(ctx, tx); err != nil {
+		return err
+	}
+	if err = addColumns(ctx, tx, "project_assistant_bots", []struct{ name, ddl string }{
+		{"peer_requests_in_main", `ALTER TABLE project_assistant_bots ADD COLUMN peer_requests_in_main INTEGER NOT NULL DEFAULT 0`},
+	}); err != nil {
+		return err
+	}
+	if err = addColumns(ctx, tx, "project_assistant_exchanges", []struct{ name, ddl string }{
+		{"working", `ALTER TABLE project_assistant_exchanges ADD COLUMN working INTEGER NOT NULL DEFAULT 0`},
+		{"follow_up_work_id", `ALTER TABLE project_assistant_exchanges ADD COLUMN follow_up_work_id TEXT NOT NULL DEFAULT ''`},
+		{"follow_up_title", `ALTER TABLE project_assistant_exchanges ADD COLUMN follow_up_title TEXT NOT NULL DEFAULT ''`},
+	}); err != nil {
+		return err
+	}
+	if err = configureMainRequestPilot(ctx, tx); err != nil {
 		return err
 	}
 	// V17 stores each Bot's messages, turns, bindings, permissions and work

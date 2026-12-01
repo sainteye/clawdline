@@ -71,7 +71,7 @@ func (s *Store) OfferDecision(ctx context.Context, fence pa.Fence, turnID string
 		if err != nil {
 			return pa.PermissionOffer{}, err
 		}
-		if !x.Outstanding() || x.RequestTurnID != t.ID || x.Recipient() != (pa.ExchangeEndpoint{Key: a.Bot.Key, ConversationID: a.Conversation.ID}) {
+		if !x.Outstanding() || !exchangeRequestTurn(x, t) || x.Recipient() != (pa.ExchangeEndpoint{Key: a.Bot.Key, ConversationID: a.Conversation.ID}) {
 			return pa.PermissionOffer{}, failure(pa.StaleVersion, "decision_exchange")
 		}
 		if x.RequestWorkerID != "" {

@@ -142,6 +142,17 @@ func (r *Engine) startAttemptLocked(ctx context.Context, a *runtimeActor, t pa.T
 	if a.stopped.Load() || ctx.Err() != nil {
 		return nil, runtimeFailure(pa.ExecutionEffectUnknown, "cancelled_before_start")
 	}
+	if t.MainPeerRequest && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
+		pending, err := r.o.Repository.PendingTurns(ctx, a.key)
+		if err != nil {
+			return nil, err
+		}
+		for _, candidate := range pending {
+			if pa.DirectUserTurn(candidate) && (candidate.State == pa.TurnQueued || candidate.State == pa.TurnAccepted) {
+				return nil, errPeerRequestYield
+			}
+		}
+	}
 	s := &attemptStart{turn: t}
 	if err := r.admitAttemptLocked(ctx, a, s, original); err != nil {
 		return nil, err
@@ -300,7 +311,20 @@ func (r *Engine) readAttemptInputLocked(ctx context.Context, a *runtimeActor, s 
 		return err
 	}
 	peerWorker := t.Origin == pa.BotRequestOrigin && input.Exchange != nil &&
-		input.Exchange.RequestWorkerID == a.key.BotID && input.Exchange.Recipient() == (pa.ExchangeEndpoint{Key: a.key, ConversationID: c.ID})
+		(input.Exchange.FollowUpWorkerTurn(t) ||
+			input.Exchange.RequestWorkerID == a.key.BotID && input.Exchange.Recipient() == (pa.ExchangeEndpoint{Key: a.key, ConversationID: c.ID}))
+	if t.MainPeerRequest && t.PeerWorkID != "" && s.current.ForgottenThrough > 0 {
+		found := false
+		for _, origin := range export.Turns {
+			if input.Exchange != nil && origin.ID == input.Exchange.RequestTurnID && origin.MemoryRevision >= s.current.ForgottenThrough {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return runtimeFailure(pa.ContextStale, "peer_work_origin")
+		}
+	}
 	if pa.IsPeerRequest(t.Origin) && (bot.Hidden && !peerWorker || len(input.Files) > 0 || len(input.Attachments) > 0) {
 		return runtimeFailure(pa.ScopeDenied, "collaboration_recipient")
 	}

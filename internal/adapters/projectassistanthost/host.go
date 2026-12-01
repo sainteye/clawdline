@@ -161,6 +161,9 @@ func New(ctx context.Context, o Options) (*Host, error) {
 		if err = h.makeService(); err != nil {
 			return nil, err
 		}
+		if err = h.store.RecoverWorkingExchanges(ctx, o.MachineID, o.Clock()); err != nil {
+			return nil, err
+		}
 		h.permissionRecovery = true
 	}
 	return h, nil

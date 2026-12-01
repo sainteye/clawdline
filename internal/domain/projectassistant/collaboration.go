@@ -41,6 +41,7 @@ type ExchangeOutcome string
 const (
 	ExchangeQueued    ExchangeOutcome = "queued"
 	ExchangeSent      ExchangeOutcome = "sent"
+	ExchangeWorking   ExchangeOutcome = "working"
 	ExchangeCompleted ExchangeOutcome = "completed"
 	ExchangeFailed    ExchangeOutcome = "failed"
 	ExchangeCancelled ExchangeOutcome = "cancelled"
@@ -76,16 +77,20 @@ type Exchange struct {
 	SourceTurnID    string           `json:"source_turn_id"`
 	RequestTurnID   string           `json:"request_turn_id"`
 	RequestWorkerID string           `json:"request_worker_id,omitempty"`
-	ReplyTurnID     string           `json:"reply_turn_id,omitempty"`
-	Request         string           `json:"request"`
-	Title           string           `json:"title,omitempty"`
-	Reply           string           `json:"reply,omitempty"`
-	RequestAt       time.Time        `json:"request_at,omitzero"`
-	ReplyAt         time.Time        `json:"reply_at,omitzero"`
-	Detail          string           `json:"detail,omitempty"`
-	Outcome         ExchangeOutcome  `json:"outcome"`
-	Revision        int64            `json:"revision"`
-	Hops            int              `json:"hops"`
+	// MainConversation is fixed at admission, independently of later setting edits.
+	MainConversation bool            `json:"main_conversation,omitempty"`
+	FollowUpWorkID   string          `json:"follow_up_work_id,omitempty"`
+	FollowUpTitle    string          `json:"follow_up_title,omitempty"`
+	ReplyTurnID      string          `json:"reply_turn_id,omitempty"`
+	Request          string          `json:"request"`
+	Title            string          `json:"title,omitempty"`
+	Reply            string          `json:"reply,omitempty"`
+	RequestAt        time.Time       `json:"request_at,omitzero"`
+	ReplyAt          time.Time       `json:"reply_at,omitzero"`
+	Detail           string          `json:"detail,omitempty"`
+	Outcome          ExchangeOutcome `json:"outcome"`
+	Revision         int64           `json:"revision"`
+	Hops             int             `json:"hops"`
 	// ReplyTo names the earlier exchange of the same pair this request
 	// follows up, as the requester chose it with reply_to_exchange_id.
 	ReplyTo string `json:"reply_to,omitempty"`
@@ -124,7 +129,7 @@ func (x Exchange) ParticipantProject(key BotKey) ProjectScope {
 	switch key {
 	case x.Source.Key:
 		return x.Project
-	case x.Target.Key, x.Recipient().Key:
+	case x.Target.Key, x.Recipient().Key, x.FollowUpWorker():
 		return x.DestinationProject()
 	default:
 		return ProjectScope{}
@@ -156,7 +161,7 @@ func (x Exchange) AllowsRoutinePause(f Fence, turnID string) bool {
 }
 
 func (x Exchange) matchesRequest(f Fence, turnID string) bool {
-	return x.Outcome == ExchangeSent && x.RequestTurnID == turnID &&
+	return (x.Outcome == ExchangeSent || x.Outcome == ExchangeWorking) && x.RequestTurnID == turnID &&
 		x.Recipient() == (ExchangeEndpoint{Key: f.Key, ConversationID: f.ConversationID}) &&
 		x.DestinationProject() == f.Project
 }
@@ -311,7 +316,27 @@ func QuoteRounds(chain []Exchange, source, target BotKey) (kept []Exchange, omit
 	return kept, len(kept) > 0 && kept[len(kept)-1].ReplyTo != ""
 }
 
-func (x Exchange) Outstanding() bool { return x.Outcome == ExchangeQueued || x.Outcome == ExchangeSent }
+func (x Exchange) Outstanding() bool {
+	return x.Outcome == ExchangeQueued || x.Outcome == ExchangeSent || x.Outcome == ExchangeWorking
+}
+
+func (x Exchange) ReviewTurnID() string {
+	return x.ID + "-work-review"
+}
+
+func (x Exchange) FollowUpWorker() BotKey {
+	if x.MainConversation && x.FollowUpWorkID != "" {
+		return BotKey{MachineID: x.Target.Key.MachineID, BotID: "thread-" + x.FollowUpWorkID}
+	}
+	return BotKey{}
+}
+
+func (x Exchange) FollowUpWorkerTurn(turn Turn) bool {
+	return turn.PeerWorkID != "" && turn.PeerWorkID == x.FollowUpWorkID &&
+		turn.Fence.Key == x.FollowUpWorker() && turn.Fence.ConversationID == turn.PeerWorkID &&
+		turn.Fence.Project == x.DestinationProject() && turn.Origin == BotRequestOrigin &&
+		turn.ExchangeID == x.ID && turn.ID == BackgroundBriefTurnID(turn.PeerWorkID)
+}
 
 // ReplyTruncatedMarker begins the line CollaborationReply appends when it had
 // to cut a reply, so every reader — the stored exchange, the requester's
@@ -409,6 +434,9 @@ func ReplyTruncated(reply string) bool {
 }
 
 func ValidateTurnOrigin(t Turn) error {
+	if (t.MainPeerRequest || t.PeerWorkID != "") && (t.Origin != BotRequestOrigin || t.Room != nil) {
+		return fail(Invalid, "peer_work_origin")
+	}
 	if (t.Origin == NetworkRequestOrigin) != (t.Network != nil) {
 		return fail(Invalid, "network_origin")
 	}

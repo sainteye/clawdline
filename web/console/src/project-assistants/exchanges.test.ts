@@ -102,6 +102,7 @@ test("closing the panel or changing the grant discards a late page",async()=>{
 
 test("known and future request/delivery states stay distinct regardless of final-looking reply text",()=>{
   for(const state of ["queued","sent","completed","failed","cancelled","unknown"] as const)assert.equal(exchangeOutcome(state),state)
+  assert.equal(exchangeOutcome("working"),"sent")
   assert.equal(exchangeOutcome("future"),"unknown")
   for(const state of ["waiting","queued","delivered","dropped"] as const)assert.equal(exchangeDelivery(state),state)
   assert.equal(exchangeDelivery(undefined),"unknown");assert.equal(exchangeDelivery("future"),"unknown")

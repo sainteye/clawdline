@@ -466,7 +466,7 @@ func (b *BrokerWorkBridge) persistLink(ctx context.Context, owner pa.Fence, link
 }
 
 func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export, owner pa.Fence, link pa.WorkLink, result string, peer *peerWorkProjection) error {
-	var err error
+	link = withPeerDispatchExchange(link, export.Turns)
 	if export.Bot.Project != owner.Project || export.Bot.ConversationID != owner.ConversationID {
 		return bridgeFailure(pa.ScopeDenied, "work_projection")
 	}
@@ -524,7 +524,7 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 			}
 		}
 		if !found {
-			if err = pa.ValidateMessage(result); err != nil {
+			if err := pa.ValidateMessage(result); err != nil {
 				return err
 			}
 			conversation.LastMessageSeq++
@@ -536,7 +536,7 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 	if len(m.Messages) > 0 {
 		m.Conversation = &conversation
 	}
-	_, err = b.commit(ctx, export.Bot, m)
+	_, err := b.commit(ctx, export.Bot, m)
 	return err
 }
 
@@ -557,4 +557,14 @@ func (r *Engine) LockWorkProjection(key pa.BotKey) func() {
 		a.mu.Unlock()
 		r.release(a)
 	}
+}
+
+func withPeerDispatchExchange(link pa.WorkLink, turns []pa.Turn) pa.WorkLink {
+	for _, turn := range turns {
+		if turn.ID == link.TurnID && turn.Fence == link.Fence && turn.MainPeerRequest && turn.PeerWorkID == "" {
+			link.PeerExchangeID = turn.ExchangeID
+			break
+		}
+	}
+	return link
 }

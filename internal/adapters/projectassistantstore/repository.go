@@ -857,7 +857,8 @@ func validateAggregate(a aggregate) error {
 		if msg.Exchange != nil {
 			x := msg.Exchange
 			self := pa.ExchangeEndpoint{Key: b.Key, ConversationID: c.ID}
-			worker := a.BackgroundOwner != nil && *a.BackgroundOwner == x.Target.Key && x.Recipient() == self
+			worker := a.BackgroundOwner != nil && *a.BackgroundOwner == x.Target.Key &&
+				(x.Recipient() == self || x.FollowUpWorkerTurn(a.Turns[msg.TurnID]))
 			if x.ParticipantProject(b.Key) != b.Project || x.Source != self && x.Target != self && !worker || x.Source.Key == x.Target.Key {
 				return failure(pa.ScopeDenied, "exchange_projection")
 			}
