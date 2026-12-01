@@ -526,8 +526,9 @@ func (b *Broker) ExecutorOf(taskID string) (Executor, bool) {
 
 // reading is the one reading of the machine a pass is decided against.
 type reading struct {
-	sessions map[string]session.Session
-	complete bool
+	inventory session.Inventory
+	sessions  map[string]session.Session
+	complete  bool
 	// sources is each source's own completeness, by backend name ("tmux",
 	// "iterm", "ps"). A question about one tab is answered by the source that
 	// owns it (D05 ③); nil means the reading did not say, which answers no
@@ -565,6 +566,8 @@ func (b *Broker) read(ctx context.Context) reading {
 		inv := b.Reading(ctx)
 		rows, out.complete = inv.Sessions, inv.Complete
 		out.sources = inv.Sources
+		inv.Sessions = nil // Presence is indexed once below.
+		out.inventory = inv
 	case b.Live != nil:
 		rows = b.Live(ctx)
 		out.complete = true

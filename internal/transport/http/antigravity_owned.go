@@ -37,12 +37,18 @@ func (p ownedAntigravityTerminal) Inventory(ctx context.Context) (session.Invent
 	for _, h := range p.server.ownedHosts() {
 		rows, err := h.Inventory(ctx)
 		if err != nil {
+			inv.Complete = false
 			return inv, err
 		}
 		inv.Complete = inv.Complete && rows.Complete
 		inv.Sessions = append(inv.Sessions, rows.Sessions...)
 	}
 	return inv, nil
+}
+
+// Owned sessions are managed even when external discovery is turned off.
+func (p ownedAntigravityTerminal) ManagedInventory(ctx context.Context) (session.Inventory, error) {
+	return p.Inventory(ctx)
 }
 func (p ownedAntigravityTerminal) Open(ctx context.Context, r ports.OpenRequest) (session.Session, error) {
 	if h := p.server.antigravitySessions.Load(); h != nil {

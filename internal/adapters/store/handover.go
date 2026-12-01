@@ -17,6 +17,12 @@ import (
 // broker fact: a linger is owed by the settlement that writes it, and a
 // reclamation is decided against the landing record (D01, D02).
 
+const pendingBotRootClosure = `state='briefed' AND json_valid(record)
+  AND json_extract(record,'$.bot_owner') IS NOT NULL
+  AND json_extract(record,'$.executor.terminal_id') <> ''
+  AND json_extract(record,'$.closure') IS NULL
+  AND coalesce(json_extract(record,'$.bot_owner.delivered_at'),0)=0`
+
 const handoverSchema = `
 CREATE TABLE IF NOT EXISTS broker_lingers (
   task_id    TEXT    PRIMARY KEY,
@@ -43,6 +49,8 @@ CREATE TABLE IF NOT EXISTS broker_root_assignments (
 CREATE INDEX IF NOT EXISTS broker_root_assignments_terminal
   ON broker_root_assignments(json_extract(record,'$.executor.terminal_id'), created_at DESC, id DESC)
   WHERE json_valid(record);
+CREATE INDEX IF NOT EXISTS broker_pending_bot_root_closures
+  ON broker_root_assignments(id) WHERE ` + pendingBotRootClosure + `;
 CREATE TABLE IF NOT EXISTS broker_reclaim (
   task_id  TEXT    NOT NULL,
   subject  TEXT    NOT NULL,
@@ -353,6 +361,29 @@ func (s *Store) PendingBoardHandoffs(ctx context.Context, limit int) ([]Opened, 
 		out = append(out, o)
 	}
 	return out, classify(rows.Err())
+}
+
+// PendingBotRootClosures pages only briefed and undelivered Bot Roots with an
+// executor and without a closure. Terminal history cannot crowd the page.
+func (s *Store) PendingBotRootClosures(ctx context.Context, after string, limit int) ([]json.RawMessage, string, error) {
+	if err := reading(); err != nil {
+		return nil, "", err
+	}
+	rows, err := s.rd.QueryContext(ctx, `SELECT id, record FROM broker_root_assignments
+	  WHERE id>? AND `+pendingBotRootClosure+` ORDER BY id LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, "", classify(err)
+	}
+	defer rows.Close()
+	var records []json.RawMessage
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&after, &raw); err != nil {
+			return nil, "", classify(err)
+		}
+		records = append(records, json.RawMessage(raw))
+	}
+	return records, after, classify(rows.Err())
 }
 
 func (s *Store) listOpened(ctx context.Context, table, state string, limit int) ([]Opened, error) {

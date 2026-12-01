@@ -537,3 +537,80 @@ func assertMirroredRootSettled(t *testing.T, f *hostFixture, teamKey, workerKey 
 		t.Fatalf("team Bot ReadView ActiveWorkLinks = %+v, want empty", view.View.Snapshot)
 	}
 }
+
+func TestBrokerReconcilesVanishedRootWorkLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		present  bool
+		complete bool
+		stale    bool
+		preBrief bool
+		wantGone bool
+	}{
+		{name: "current empty source", complete: true, wantGone: true},
+		{name: "offline executor still listed", present: true, complete: true},
+		{name: "unreadable source"},
+		{name: "stale empty source", complete: true, stale: true},
+		{name: "scan from before briefing", complete: true, preBrief: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			f, opener, worker, roots := openPeerRootsWithMirroredLinks(t, "vanished-root")
+			a := roots[0]
+			now := time.Unix(a.BriefedAt+2, 0)
+			f.o.Broker.Clock = func() time.Time { return now }
+			f.o.Broker.Reading = func(context.Context) session.Inventory {
+				inv := session.Inventory{ObservedAt: now, Sources: map[string]bool{"tmux": tc.complete}}
+				if tc.stale {
+					inv.Observation.Freshness = session.FreshnessUnverified
+				}
+				if tc.preBrief {
+					inv.ObservedAt = time.Unix(a.BriefedAt, 0)
+				}
+				if tc.present {
+					row := fixtureRootSession(a, now)
+					row.State = session.StateUnknown
+					inv.Sessions = append(inv.Sessions, row)
+				}
+				return inv
+			}
+			if got := botSummary(t, f, opener.Key); got.DispatchedWork == nil || got.DispatchedWork.Running != 1 {
+				t.Fatalf("before reconciliation, DispatchedWork = %+v, want Running=1", got.DispatchedWork)
+			}
+
+			f.o.Broker.Pass(ctx)
+			got, err := f.o.Broker.RootAssignmentByID(ctx, a.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.wantGone {
+				if got.Closure != nil {
+					t.Fatalf("unproven absence recorded closure %+v", got.Closure)
+				}
+				if summary := botSummary(t, f, opener.Key); summary.DispatchedWork == nil || summary.DispatchedWork.Running != 1 {
+					t.Fatalf("DispatchedWork = %+v, want Running=1", summary.DispatchedWork)
+				}
+				owner, err := f.h.store.Export(ctx, worker.Key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, link := range owner.WorkLinks {
+					if link.ID == a.ID && link.State == pa.WorkExecuting {
+						return
+					}
+				}
+				t.Fatalf("owner WorkLink %s did not stay executing", a.ID)
+				return
+			}
+			if got.Closure == nil || got.Closure.Method != "vanished" || got.Closure.Forced || got.Closure.Safe ||
+				got.BotOwner.DeliveredAt != 0 || got.State != orchestrator.AssignmentBriefed {
+				t.Fatalf("after disappearance, closure = %+v, delivery at = %d, state = %s", got.Closure, got.BotOwner.DeliveredAt, got.State)
+			}
+			assertMirroredRootSettled(t, f, opener.Key, worker.Key, a.ID, pa.WorkUnknown, pa.WorkUnknown)
+			f.o.Broker.Pass(ctx)
+			if n, err := f.o.Broker.Store.EventCount(ctx, "root_assignment.closed"); err != nil || n != 1 {
+				t.Fatalf("after repeated reconciliation, root closure events = %d, %v, want one", n, err)
+			}
+		})
+	}
+}

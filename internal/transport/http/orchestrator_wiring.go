@@ -136,6 +136,10 @@ func newBroker(s *Server) *orchestrator.Broker {
 		Reading: func(ctx context.Context) session.Inventory {
 			return s.freshReading(ctx)
 		},
+		OwnedRootAbsent: func(assistant session.Assistant, terminal string) bool {
+			h := s.ownedHost(assistant)
+			return h != nil && h.TerminalAbsent(terminal)
+		},
 		MessageSourceLabel: s.publishedSessionLabel,
 		// A Bot's own agent is a caller, never a terminal (bot_agent_caller.go).
 		BotAgent: s.brokerBotAgent,

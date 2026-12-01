@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"path/filepath"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -14,7 +15,14 @@ import (
 // launch identity the close route verified before taking the terminal away.
 // The store update and its event are one transaction; a repeat writes neither.
 func (b *Broker) RecordRootClosure(ctx context.Context, id string, closed session.Session, method string, forced bool) error {
-	if b == nil || b.Store == nil || id == "" || closed.ID == "" || (method != "close" && method != "archive" && method != "scheduled" && method != "automatic") {
+	if method != "close" && method != "archive" && method != "scheduled" && method != "automatic" {
+		return errors.New("root closure has no verified close method")
+	}
+	return b.recordRootClosure(ctx, id, closed, method, forced, 0)
+}
+
+func (b *Broker) recordRootClosure(ctx context.Context, id string, closed session.Session, method string, forced bool, openedAt int64) error {
+	if b == nil || b.Store == nil || id == "" || closed.ID == "" {
 		return errors.New("root closure has no verified assignment and close identity")
 	}
 	_, effectIDs, err := b.Store.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
@@ -29,8 +37,11 @@ func (b *Broker) RecordRootClosure(ctx context.Context, id string, closed sessio
 		if a.Closure != nil {
 			return nil, nil, nil, nil
 		}
+		if method == "vanished" && (a.BotOwner == nil || a.BotOwner.DeliveredAt != 0 || a.Executor.OpenedAt != openedAt) {
+			return nil, nil, nil, nil
+		}
 		a.Closure = &RootAssignmentClosure{TerminalID: closed.ID, ConversationID: closed.ConversationID,
-			Method: method, Forced: forced, Safe: !forced, ClosedAt: b.now().Unix()}
+			Method: method, Forced: forced, Safe: method != "vanished" && !forced, ClosedAt: b.now().Unix()}
 		body, err := json.Marshal(a)
 		if err != nil {
 			return nil, nil, nil, err
@@ -57,6 +68,66 @@ func (b *Broker) RecordRootClosure(ctx context.Context, id string, closed sessio
 		b.runRecorded(ctx, effectIDs)
 	}
 	return nil
+}
+
+// reconcileVanishedBotRoots uses the same inventory as the rest of the beat,
+// including on the first pass after daemon startup.
+func (b *Broker) reconcileVanishedBotRoots(ctx context.Context, rd reading) {
+	if !rd.hasCurrentInventory() {
+		return
+	}
+	after := ""
+	for {
+		records, next, err := b.Store.PendingBotRootClosures(ctx, after, assignmentListLimit)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Printf("orchestrator: cannot read Bot Roots for absence reconciliation: %v", err)
+			}
+			return
+		}
+		for _, raw := range records {
+			var a RootAssignment
+			if json.Unmarshal(raw, &a) != nil {
+				continue
+			}
+			if err := b.recordVanishedBotRoot(ctx, rd, a); err != nil && ctx.Err() == nil {
+				log.Printf("orchestrator: cannot record vanished Bot Root %s: %v", a.ID, err)
+			}
+		}
+		if len(records) < assignmentListLimit {
+			return
+		}
+		after = next
+	}
+}
+
+func (r reading) hasCurrentInventory() bool {
+	freshness := r.inventory.Observation.Freshness
+	return !r.inventory.ObservedAt.IsZero() && (freshness == "" || freshness == session.FreshnessCurrent)
+}
+
+func (b *Broker) recordVanishedBotRoot(ctx context.Context, rd reading, a RootAssignment) error {
+	if a.State != AssignmentBriefed || a.Executor == nil || a.Executor.TerminalID == "" ||
+		a.BotOwner == nil || a.BotOwner.DeliveredAt != 0 || a.Closure != nil || !rd.hasCurrentInventory() {
+		return nil
+	}
+	// A fresh caller can join an in-flight scan that started before this
+	// Root opened. The assignment stores only whole seconds.
+	if rd.inventory.ObservedAt.Unix() <= max(a.BriefedAt, a.Executor.OpenedAt) {
+		return nil
+	}
+	target := session.Session{ID: a.Executor.TerminalID, Backend: session.Backend(a.Executor.Backend), Assistant: session.Assistant(a.Assistant)}
+	if _, present := rd.session(target.ID); present {
+		return nil
+	}
+	source := session.OwningSource(target)
+	if proves, _ := rd.inventory.ProvesAbsence(source); !proves {
+		return nil
+	}
+	if source == "owned" && b.OwnedRootAbsent != nil && !b.OwnedRootAbsent(target.Assistant, target.ID) {
+		return nil
+	}
+	return b.recordRootClosure(ctx, a.ID, target, "vanished", false, a.Executor.OpenedAt)
 }
 
 // rootCleanup projects the current evidence without changing the assignment

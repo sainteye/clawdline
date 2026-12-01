@@ -216,6 +216,7 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 	// Feature Roots left at a dialog, briefed once somebody answered it
 	// (root_dialog.go).
 	p.RootDialogs = b.tendRootDialogs(ctx, rd)
+	b.reconcileVanishedBotRoots(ctx, rd)
 	p.HandoffBoards = b.tendHandoffBoards(ctx, rd)
 	p.StuckOpenings = b.failStuckOpenings(ctx)
 	p.Notices = b.PumpNotices(ctx)

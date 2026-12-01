@@ -44,7 +44,11 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 		}
 		switch refusal.Code {
 		case "session_not_found":
-			// Already gone: the closure receipt, if any, is read below.
+			// The audit also refuses a present terminal that belongs to another
+			// Root. Only an independent inventory read can prove absence.
+			if err := b.recordVanishedBotRoot(ctx, b.read(ctx), a); err != nil {
+				return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close")
+			}
 		case "close_blocked":
 			return pa.WorkLink{}, assistantFailure(pa.ReadOnly, "root_close_blocked")
 		case "close_not_proven":

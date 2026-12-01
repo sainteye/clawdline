@@ -107,6 +107,9 @@ type Broker struct {
 	// says it saw everything (observe.go). Nil falls back to Live, read as
 	// complete only when it is not empty.
 	Reading func(ctx context.Context) session.Inventory
+	// OwnedRootAbsent checks whether the provider behind a missing ACP row
+	// loaded its inventory and confirms the terminal is absent.
+	OwnedRootAbsent func(session.Assistant, string) bool
 	// Fault is a failure-injection seam, called at the top of every pass with
 	// the pass's number. Nil in production; set only from
 	// CLAWDLINE_NEXT_BEAT_FAULT, so the alarms this broker raises about its own

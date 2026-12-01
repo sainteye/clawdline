@@ -820,8 +820,8 @@ type RootAssignment struct {
 	BotOwner *RootBotOwner `json:"bot_owner,omitempty"`
 }
 
-// RootAssignmentClosure records a verified close of this assignment's exact
-// executor. A forced close is recorded, but is not completion evidence.
+// RootAssignmentClosure records a close or a proved absence of this
+// assignment's executor. Only a safe close supplies completion evidence.
 type RootAssignmentClosure struct {
 	TerminalID     string `json:"terminal_id"`
 	ConversationID string `json:"conversation_id,omitempty"`
