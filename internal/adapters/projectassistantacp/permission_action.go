@@ -72,7 +72,11 @@ func (c *Client) handlePermission(f frame) error {
 	c.permissions[id] = nativePermission{turnID: e.TurnID, id: append(json.RawMessage(nil), f.ID...), options: options}
 	c.mu.Unlock()
 	e.Permission = &offer
-	return c.sink(c.ctx, e)
+	err := c.sink(c.ctx, e)
+	if handled, writeErr := c.cancelReadOnlyPermission(id, f.ID, err); handled {
+		return writeErr
+	}
+	return err
 }
 
 // permissionAction reads what a native permission request asks to do, so the

@@ -138,39 +138,47 @@ func (r *Engine) appendAttempt(ctx context.Context, a *runtimeActor, t *pa.Turn,
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	// Native events may have appended facts while Open/Send/Wait ran. Reload
-	// rather than overwriting that evidence with the worker's older snapshot.
-	latest, err := r.o.Repository.Turn(ctx, a.key, t.ID)
-	if err != nil {
-		return err
+	for {
+		// Native events may have appended facts while Open/Send/Wait ran. Reload
+		// rather than overwriting that evidence with the worker's older snapshot.
+		latest, err := r.o.Repository.Turn(ctx, a.key, t.ID)
+		if err != nil {
+			return err
+		}
+		if latest.Fence != t.Fence || len(latest.Attempts) == 0 {
+			return runtimeFailure(pa.StaleGeneration, "attempt_fence")
+		}
+		f := latest.Attempts[len(latest.Attempts)-1]
+		f.Stage = stage
+		switch stage {
+		case pa.AttemptOpened:
+			f.Opened = true
+		case pa.AttemptSending:
+			f.SendStarted = true
+			f.Effect = "unknown"
+		case pa.AttemptSent:
+			f.SendReturned = true
+		case pa.AttemptAnswered:
+			f.AnswerObserved = true
+		case pa.AttemptClosed:
+			f.CleanupConfirmed = true
+		}
+		next := latest
+		next.Attempts = append(slices.Clone(latest.Attempts), f)
+		bot, err := r.o.Repository.Bot(ctx, a.key)
+		if err != nil {
+			return err
+		}
+		cmd := r.command(a.key, pa.SendOperation, "runtime-attempt-"+next.ID+"-"+strconv.Itoa(len(next.Attempts)), f)
+		_, err = r.mutate(ctx, bot, Mutation{Command: cmd, Turn: &next, Binding: binding, AgentRest: rest, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: next.ID}, Events: []pa.Event{{Fence: next.Fence, Kind: pa.TurnUpdated, Turn: &next}}})
+		if err == nil {
+			*t = next
+			return nil
+		}
+		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
+			return err
+		}
 	}
-	if latest.Fence != t.Fence || len(latest.Attempts) == 0 {
-		return runtimeFailure(pa.StaleGeneration, "attempt_fence")
-	}
-	*t = latest
-	f := t.Attempts[len(t.Attempts)-1]
-	f.Stage = stage
-	switch stage {
-	case pa.AttemptOpened:
-		f.Opened = true
-	case pa.AttemptSending:
-		f.SendStarted = true
-		f.Effect = "unknown"
-	case pa.AttemptSent:
-		f.SendReturned = true
-	case pa.AttemptAnswered:
-		f.AnswerObserved = true
-	case pa.AttemptClosed:
-		f.CleanupConfirmed = true
-	}
-	t.Attempts = append(slices.Clone(t.Attempts), f)
-	bot, err := r.o.Repository.Bot(ctx, a.key)
-	if err != nil {
-		return err
-	}
-	cmd := r.command(a.key, pa.SendOperation, "runtime-attempt-"+t.ID+"-"+strconv.Itoa(len(t.Attempts)), f)
-	_, err = r.mutate(ctx, bot, Mutation{Command: cmd, Turn: t, Binding: binding, AgentRest: rest, Receipt: pa.Receipt{State: pa.EffectExecuting, ResourceID: t.ID}, Events: []pa.Event{{Fence: t.Fence, Kind: pa.TurnUpdated, Turn: t}}})
-	return err
 }
 
 // Only this explicit provider guarantee can enter the no-send transition. It
@@ -311,39 +319,43 @@ func (r *Engine) holdAttempt(a *runtimeActor, turn pa.Turn, cause error, cleanup
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), r.o.Limits.CleanupTimeout)
 	defer cancel()
-	latest, err := r.o.Repository.Turn(ctx, a.key, turn.ID)
-	if err != nil {
-		return err
-	}
-	if latest.Fence != turn.Fence || len(latest.Attempts) == 0 {
-		return nil
-	}
-	f := latest.Attempts[len(latest.Attempts)-1]
-	if f.Stage == pa.AttemptClosed || f.Stage == pa.AttemptHeld {
-		return nil
-	}
-	f.Stage = pa.AttemptHeld
-	f.Effect = "unknown"
-	f.CleanupConfirmed = cleanup
-	var failure *ProviderFailure
-	if errors.As(cause, &failure) {
-		f.Reason = string(failure.Reason)
-	}
-	latest.Attempts = append(slices.Clone(latest.Attempts), f)
-	bot, err := r.o.Repository.Bot(ctx, a.key)
-	if err != nil {
-		return err
-	}
-	var rest *pa.AgentRest
-	if cleanup && terminalQuota(latest, cause) != nil {
-		rest, err = r.attemptRest(ctx, bot, latest)
+	for {
+		latest, err := r.o.Repository.Turn(ctx, a.key, turn.ID)
 		if err != nil {
 			return err
 		}
+		if latest.Fence != turn.Fence || len(latest.Attempts) == 0 {
+			return nil
+		}
+		f := latest.Attempts[len(latest.Attempts)-1]
+		if f.Stage == pa.AttemptClosed || f.Stage == pa.AttemptHeld {
+			return nil
+		}
+		f.Stage = pa.AttemptHeld
+		f.Effect = "unknown"
+		f.CleanupConfirmed = cleanup
+		var failure *ProviderFailure
+		if errors.As(cause, &failure) {
+			f.Reason = string(failure.Reason)
+		}
+		latest.Attempts = append(slices.Clone(latest.Attempts), f)
+		bot, err := r.o.Repository.Bot(ctx, a.key)
+		if err != nil {
+			return err
+		}
+		var rest *pa.AgentRest
+		if cleanup && terminalQuota(latest, cause) != nil {
+			rest, err = r.attemptRest(ctx, bot, latest)
+			if err != nil {
+				return err
+			}
+		}
+		cmd := r.command(a.key, pa.SendOperation, "runtime-held-"+turn.ID+"-"+f.Fence.BindingID, f)
+		_, err = r.mutate(ctx, bot, Mutation{Command: cmd, Turn: &latest, AgentRest: rest, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: turn.ID}, Events: []pa.Event{{Fence: latest.Fence, Kind: pa.TurnUpdated, Turn: &latest}}})
+		if !collaborationAggregateConflict(err) || ctx.Err() != nil {
+			return err
+		}
 	}
-	cmd := r.command(a.key, pa.SendOperation, "runtime-held-"+turn.ID+"-"+f.Fence.BindingID, f)
-	_, err = r.mutate(ctx, bot, Mutation{Command: cmd, Turn: &latest, AgentRest: rest, Receipt: pa.Receipt{State: pa.EffectUnknown, ResourceID: turn.ID}, Events: []pa.Event{{Fence: latest.Fence, Kind: pa.TurnUpdated, Turn: &latest}}})
-	return err
 }
 
 func knownFallbackReason(reason ProviderFailureReason) bool {

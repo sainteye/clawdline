@@ -3,6 +3,7 @@ package projectassistant
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -175,4 +176,59 @@ func (r *Engine) preserveDuringRestartLocked(a *runtimeActor, t pa.Turn) bool {
 		return !a.retained && a.session == nil
 	}
 	return unstartedExchangeReply(t) || pa.QueuedChatRestartWork(t) || pa.RestartRecoveryQueued(t)
+}
+
+func restartRejectOption(options []pa.PermissionOption) string {
+	for _, option := range options {
+		if !option.Allow && option.Kind == pa.RejectOnce && option.ID != "" {
+			return option.ID
+		}
+	}
+	for _, option := range options {
+		if !option.Allow && option.Kind == pa.RejectAlways && option.ID != "" {
+			return option.ID
+		}
+	}
+	return ""
+}
+
+// rejectRestartPermissionLocked denies a native permission request during a
+// read-only restart continuation without aborting the turn, so the model can
+// finish inspecting and reporting instead of landing in held_unknown.
+func (r *Engine) rejectRestartPermissionLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, t pa.Turn, e ProtocolEvent, locked *bool) error {
+	if e.Trace != nil || e.Message != "" {
+		return runtimeFailure(pa.Invalid, "incoming_payload")
+	}
+	p := *e.Permission
+	if strings.HasPrefix(p.NativeRequestID, sourcePermissionPrefix) || strings.HasPrefix(p.ID, sourcePermissionPrefix) {
+		return runtimeFailure(pa.ScopeDenied, "source_permission_namespace")
+	}
+	if p.Fence != e.Fence || p.TurnID != t.ID || p.NativeRequestID == "" || p.ID == "" {
+		return runtimeFailure(pa.ScopeDenied, "permission")
+	}
+	rejectID := restartRejectOption(p.Options)
+	if rejectID == "" {
+		return runtimeFailure(pa.ReadOnly, "restart_continuation")
+	}
+	if a.session == nil || a.closing || a.stopped.Load() {
+		return runtimeFailure(pa.StaleGeneration, "permission_session")
+	}
+	cmd := r.command(a.key, pa.SendOperation, pa.RuntimeEventCommandPrefix+t.ID+"-"+e.ID, e)
+	if rec, err := r.replay(ctx, cmd, pa.SendOperation); err != nil {
+		return err
+	} else if rec != nil {
+		return nil
+	}
+	m := Mutation{Command: cmd, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: e.ID}}
+	if !e.ToolDiscovery && observeAttempt(&t, true) {
+		m.Turn = &t
+		m.Events = append(m.Events, pa.Event{Fence: e.Fence, Kind: pa.TurnUpdated, Turn: &t})
+	}
+	if _, err := r.mutate(ctx, bot, m); err != nil {
+		return err
+	}
+	session := a.session
+	a.mu.Unlock()
+	*locked = false
+	return session.Answer(ctx, p.NativeRequestID, rejectID)
 }

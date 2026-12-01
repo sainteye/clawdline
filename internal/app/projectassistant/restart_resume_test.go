@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -198,5 +199,249 @@ func closeWithLegacyRestart(t *testing.T, f *runtimeFixture, id, field string) {
 	}
 	if err = f.r.CloseForRestart(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRestartContinuationDeniesNativePermissionAndSucceeds(t *testing.T) {
+	f := newRuntimeFixture(t)
+	f.store.mu.Lock()
+	f.store.bot.PermissionPolicy = pa.Approve
+	f.store.mu.Unlock()
+	rec, err := f.submit(t, "Inspect durable state and report", "restart-permission-deny")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	_ = restartEngine(t, f.r, f.key, nil)
+	continued := receivePrompt(t, f.provider)
+	if continued.Turn.ID != rec.ResourceID || continued.Turn.RestartAttempts != 1 {
+		t.Fatalf("unexpected continuation turn: %+v", continued.Turn)
+	}
+	s := f.provider.session()
+	// Normal read/tool trace during inspection.
+	if err := s.sink(t.Context(), ProtocolEvent{
+		ID: "trace-1", Fence: continued.Turn.Fence, TurnID: continued.Turn.ID,
+		Trace: &pa.Trace{ID: "tool-1", TurnID: continued.Turn.ID, Category: "tool_call", Text: "Read status", Complete: true},
+	}); err != nil {
+		t.Fatalf("tool trace failed: %v", err)
+	}
+	// A native permission request (such as Bash or ExitPlanMode in plan mode)
+	// must be denied in place without aborting the continuation, even for an
+	// Approve Bot.
+	offer := pa.PermissionOffer{
+		ID: "perm-1", Fence: continued.Turn.Fence, TurnID: continued.Turn.ID, NativeRequestID: "req-1",
+		ExpiresAt: time.Now().Add(time.Minute),
+		Options: []pa.PermissionOption{
+			{ID: "allow-once", Kind: pa.AllowOnce, Allow: true},
+			{ID: "allow-always", Kind: pa.AllowAlways, Allow: true},
+			{ID: "reject-once", Kind: pa.RejectOnce},
+		},
+	}
+	if err := s.sink(t.Context(), ProtocolEvent{ID: "perm-event-1", Fence: continued.Turn.Fence, TurnID: continued.Turn.ID, Permission: &offer}); err != nil {
+		t.Fatalf("permission during restart continuation failed: %v", err)
+	}
+	select {
+	case opt := <-s.answered:
+		if opt != "reject-once" {
+			t.Fatalf("restart continuation answered %q, want reject-once", opt)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("restart continuation did not answer the native permission request")
+	}
+	// A second permission request after ToolActivity is already true is also
+	// denied cleanly.
+	offer2 := offer
+	offer2.ID, offer2.NativeRequestID = "perm-2", "req-2"
+	if err := s.sink(t.Context(), ProtocolEvent{ID: "perm-event-2", Fence: continued.Turn.Fence, TurnID: continued.Turn.ID, Permission: &offer2}); err != nil {
+		t.Fatalf("second permission during restart continuation failed: %v", err)
+	}
+	select {
+	case opt := <-s.answered:
+		if opt != "reject-once" {
+			t.Fatalf("second restart continuation answer = %q, want reject-once", opt)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("restart continuation did not answer the second native permission request")
+	}
+	// A permission offer with no reject option is still refused as read-only
+	// and never approved.
+	allowOnly := offer
+	allowOnly.ID, allowOnly.NativeRequestID = "perm-allow-only", "req-allow-only"
+	allowOnly.Options = []pa.PermissionOption{{ID: "allow-once", Kind: pa.AllowOnce, Allow: true}}
+	if err := s.sink(t.Context(), ProtocolEvent{ID: "perm-event-allow-only", Fence: continued.Turn.Fence, TurnID: continued.Turn.ID, Permission: &allowOnly}); pa.Code(err) != pa.ReadOnly {
+		t.Fatalf("allow-only permission error = %v, want pa_read_only", err)
+	}
+	// Explicit send_message publication remains refused so recovery cannot
+	// duplicate external publications.
+	if err := s.sink(t.Context(), ProtocolEvent{ID: "msg-repeat", Fence: continued.Turn.Fence, TurnID: continued.Turn.ID, Message: "Duplicate note"}); pa.Code(err) != pa.ReadOnly {
+		t.Fatalf("explicit message during restart continuation error = %v, want pa_read_only", err)
+	}
+	// The continuation still finishes cleanly with its final reply.
+	s.reply <- PromptResult{FinalText: "Verified without repeating."}
+	awaitTurn(t, f, rec.ResourceID, pa.TurnSucceeded)
+	done := f.turn(t, rec.ResourceID)
+	if len(done.Attempts) == 0 {
+		t.Fatal("missing attempt ledger on restart continuation")
+	}
+	last := done.Attempts[len(done.Attempts)-1]
+	if !last.Restart || last.Stage != pa.AttemptClosed || !last.AnswerObserved || !last.CleanupConfirmed || !last.NativeActivity || !last.ToolActivity {
+		t.Fatalf("unexpected final attempt: %+v", last)
+	}
+	x, err := f.store.Export(t.Context(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(x.Permissions) != 0 {
+		t.Fatalf("restart continuation left permission offers behind: %+v", x.Permissions)
+	}
+	replies := 0
+	for _, m := range x.Messages {
+		if m.TurnID == rec.ResourceID && m.Kind == pa.AssistantMessage {
+			replies++
+			if m.Text != "Verified without repeating." {
+				t.Fatalf("unexpected reply text: %q", m.Text)
+			}
+		}
+	}
+	if replies != 1 {
+		t.Fatalf("assistant replies = %d, want 1", replies)
+	}
+}
+
+func TestRestartContinuationSurvivesAggregateConflictOnAnswer(t *testing.T) {
+	f := newRuntimeFixture(t)
+	rec, err := f.submit(t, "Inspect durable state", "restart-answer-conflict")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	if err := f.r.CloseForRestart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var conflicted atomic.Bool
+	o := f.r.o
+	o.Repository = &steerFaultStore{runtimeStore: f.store, commit: func(ctx context.Context, m Mutation) (pa.Receipt, error) {
+		if m.Turn != nil && len(m.Turn.Attempts) > 0 && m.Turn.Attempts[len(m.Turn.Attempts)-1].Stage == pa.AttemptAnswered && conflicted.CompareAndSwap(false, true) {
+			return pa.Receipt{}, runtimeFailure(pa.StaleVersion, "bot")
+		}
+		return f.store.Commit(ctx, m)
+	}}
+	r, err := NewRuntime(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(context.Background()) })
+	if err := r.Recover(t.Context(), f.key); err != nil {
+		t.Fatal(err)
+	}
+	continued := receivePrompt(t, f.provider)
+	if continued.Turn.ID != rec.ResourceID || continued.Turn.RestartAttempts != 1 {
+		t.Fatalf("unexpected continuation: %+v", continued.Turn)
+	}
+	s := f.provider.session()
+	if err := s.sink(t.Context(), ProtocolEvent{
+		ID: "trace-1", Fence: continued.Turn.Fence, TurnID: continued.Turn.ID,
+		Trace: &pa.Trace{ID: "tool-1", TurnID: continued.Turn.ID, Category: "tool_call", Text: "work_status", Complete: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.reply <- PromptResult{FinalText: "Verified after version conflict."}
+	awaitTurn(t, f, rec.ResourceID, pa.TurnSucceeded)
+	if !conflicted.Load() {
+		t.Fatal("injected aggregate conflict was never exercised")
+	}
+	done := f.turn(t, rec.ResourceID)
+	last := done.Attempts[len(done.Attempts)-1]
+	if !last.Restart || last.Stage != pa.AttemptClosed || !last.AnswerObserved || !last.CleanupConfirmed {
+		t.Fatalf("unexpected final attempt after conflict retry: %+v", last)
+	}
+}
+
+func TestRestartContinuationSurvivesMidContinuationDecisionAnswer(t *testing.T) {
+	f := newRuntimeFixture(t)
+	rec, err := f.submit(t, "Continue task after restart", "restart-decision-mid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	r := restartEngine(t, f.r, f.key, nil)
+	continued := receivePrompt(t, f.provider)
+	if continued.Turn.ID != rec.ResourceID || continued.Turn.RestartAttempts != 1 {
+		t.Fatalf("unexpected continuation: %+v", continued.Turn)
+	}
+	s := f.provider.session()
+	if err := s.sink(t.Context(), ProtocolEvent{
+		ID: "trace-1", Fence: continued.Turn.Fence, TurnID: continued.Turn.ID,
+		Trace: &pa.Trace{ID: "tool-1", TurnID: continued.Turn.ID, Category: "tool_call", Text: "Read", Complete: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Seed and answer a decision card while the continuation is running.
+	offer := pa.PermissionOffer{
+		ID: "decision-mid", NativeRequestID: "decision-mid", Kind: pa.DecisionOfferKind,
+		Fence: continued.Turn.Fence, State: pa.PermissionPending, ExpiresAt: time.Now().Add(time.Hour),
+		Decision: &pa.DecisionRequest{Question: "Proceed with option A?"},
+		Options:  []pa.PermissionOption{{ID: "decision-1", Label: "Option A", Kind: pa.AllowOnce}},
+	}
+	f.store.mu.Lock()
+	f.store.permissions[offer.ID] = offer
+	f.store.mu.Unlock()
+	resolved := offer
+	resolved.State, resolved.SelectedOptionID = pa.PermissionResolved, "decision-1"
+	d := *offer.Decision
+	d.AnswerText = "Option A"
+	resolved.Decision = &d
+	decisionRec, err := r.Submit(t.Context(), Submission{
+		Command:  pa.Command{Key: f.key, Operation: pa.SendOperation, IdempotencyKey: "decision-" + offer.ID, ContentHash: strings.Repeat("b", 64)},
+		Message:  pa.SendMessage{Fence: continued.Turn.Fence, Text: pa.DecisionPrompt(offer, "Option A")},
+		Decision: &resolved, Feature: pa.FeatureState{Enabled: true}, Source: f.source,
+		AuthorityCheck: func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatalf("decision submit mid-continuation failed: %v", err)
+	}
+	// The continuation still finishes cleanly, then the decision answer runs next.
+	s.reply <- PromptResult{FinalText: "Continuation verified."}
+	awaitTurn(t, f, rec.ResourceID, pa.TurnSucceeded)
+	done := f.turn(t, rec.ResourceID)
+	last := done.Attempts[len(done.Attempts)-1]
+	if !last.Restart || last.Stage != pa.AttemptClosed || !last.AnswerObserved || !last.CleanupConfirmed {
+		t.Fatalf("unexpected continuation attempt: %+v", last)
+	}
+	next := receivePrompt(t, f.provider)
+	if next.Turn.ID != decisionRec.ResourceID {
+		t.Fatalf("next turn = %s, want decision answer %s", next.Turn.ID, decisionRec.ResourceID)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "Decision handled."}
+	awaitTurn(t, f, decisionRec.ResourceID, pa.TurnSucceeded)
+}
+
+func TestRestartContinuationSecondInterruptionStillEndsUnknownRestart(t *testing.T) {
+	f := newRuntimeFixture(t)
+	rec, err := f.submit(t, "Long running inspection", "restart-second-interruption")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	r := restartEngine(t, f.r, f.key, nil)
+	continued := receivePrompt(t, f.provider)
+	if continued.Turn.ID != rec.ResourceID || continued.Turn.RestartAttempts != 1 {
+		t.Fatalf("unexpected continuation: %+v", continued.Turn)
+	}
+	if err := f.provider.session().sink(t.Context(), ProtocolEvent{
+		ID: "trace-1", Fence: continued.Turn.Fence, TurnID: continued.Turn.ID,
+		Trace: &pa.Trace{ID: "tool-1", TurnID: continued.Turn.ID, Category: "tool_call", Text: "Read", Complete: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = restartEngine(t, r, f.key, nil)
+	awaitTurn(t, f, rec.ResourceID, pa.TurnUnknown)
+	got := f.turn(t, rec.ResourceID)
+	if got.Failure == nil || got.Failure.Code != pa.ExecutionEffectUnknown || got.Failure.Field != RestartField {
+		t.Fatalf("second interruption failure = %+v, want execution_effect_unknown:restart", got.Failure)
+	}
+	last := got.Attempts[len(got.Attempts)-1]
+	if !last.Restart || last.Stage != pa.AttemptHeld || last.AnswerObserved || !last.CleanupConfirmed {
+		t.Fatalf("unexpected second interruption attempt: %+v", last)
 	}
 }

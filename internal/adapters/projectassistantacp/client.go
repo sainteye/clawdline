@@ -113,6 +113,7 @@ type Client struct {
 	// it replies, and its initialize declared both steering and images.
 	imageSteering     bool
 	sessionFailures   bool
+	restartReadOnly   bool
 	ownedMCP          *OwnedMCP
 	mcpMu             sync.Mutex
 	mcpRevoked        bool
@@ -147,6 +148,7 @@ func newClient(p *Process, l Limits, fence pa.Fence, sink func(context.Context, 
 }
 
 func (c *Client) initialize(ctx context.Context, q app.OpenRequest) error {
+	c.setRestartReadOnly(q.RestartReadOnly)
 	return c.initializeSession(ctx, q, false)
 }
 
@@ -969,20 +971,7 @@ func (c *Client) handle(f frame) error {
 	case "session/request_permission":
 		return c.handlePermission(f)
 	case "clawdline/send_message":
-		var p struct {
-			SessionID string `json:"sessionId"`
-			ID        string `json:"messageId"`
-			Text      string `json:"text"`
-		}
-		if len(f.ID) == 0 || json.Unmarshal(f.Params, &p) != nil || p.SessionID != c.SessionID() || p.ID == "" {
-			return refusal(pa.Invalid, "send_message")
-		}
-		e := c.event("message-" + p.ID)
-		e.Message = withoutControlTag(p.Text)
-		if err := c.sink(c.ctx, e); err != nil {
-			return err
-		}
-		return c.write(c.ctx, frame{ID: f.ID, Result: raw(map[string]bool{"sent": true})})
+		return c.handleSendMessage(f)
 	default:
 		// No host filesystem, terminal, browser or arbitrary MCP execution is
 		// granted by the client. Native tool enforcement is a separate admission.

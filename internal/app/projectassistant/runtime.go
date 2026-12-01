@@ -1074,8 +1074,13 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
 		return runtimeFailure(pa.StaleVersion, "incoming_turn")
 	}
-	if t.RestartAttempts > 0 && (e.Permission != nil || e.Message != "") {
-		return runtimeFailure(pa.ReadOnly, "restart_continuation")
+	if t.RestartAttempts > 0 {
+		if e.Message != "" {
+			return runtimeFailure(pa.ReadOnly, "restart_continuation")
+		}
+		if e.Permission != nil {
+			return r.rejectRestartPermissionLocked(ctx, a, bot, t, e, &locked)
+		}
 	}
 	pictures, err := roomOutputAttachment(t, e)
 	if err != nil {
