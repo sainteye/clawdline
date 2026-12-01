@@ -5648,7 +5648,7 @@
     "internal/adapters/projectassistantacp/permission_action.go": "a653cfb5941e059ee8b76fb896c3677474ab3201b9ac55619501d111ff92b543",
     "internal/adapters/projectassistantacp/process.go": "932e133a7b94de9e73e4f9472b4ad4526ca318c9db8bccc73bf40b883caefcc1",
     "internal/adapters/projectassistantacp/routine_schema.go": "b2f1377c4621d557f10fc0981e0f682e0f741e0f42136e7f3bd7d8582d0f6490",
-    "internal/adapters/projectassistantacp/session_configuration.go": "986733bbd2ff6464289990ca953a8d84c2fad6d3001a364d5d2586214a4e4a79",
+    "internal/adapters/projectassistantacp/session_configuration.go": "0cf7e9356b67a57d82b74d491ec8c463d45fc1f5a7e5ef7380c2e0e14505e247",
     "internal/adapters/projectassistantacp/tcp.go": "7e6752c2f4ae6c7ace382853ebf0ae257bf10278a909a16ae0603c548522b30a",
     "internal/adapters/projectassistantacp/tcp_darwin.go": "a2bce0740704ba649ce41fcd7198d3e956273fb0725c52cf837eebb09fb05616",
     "internal/adapters/projectassistantacp/tcp_linux.go": "9848170c19f9cae199b6bf234ba47bfdd69020b6c46beb555aa23570a0f1990b",
@@ -5940,5 +5940,5 @@
     "en": "69dda2182170ce9ab838fb768a50250d9daca47827ae5fc7899f6f814dd555c3",
     "zh-Hant": "193e97a7081c18c0a1d232c1eb9fdbca38f930e607c7b47a46a6492d7cf49dee"
   },
-  "reviewedCommit": "6fa293a6b6c2071986da1f88dce5d80e3d9a097d"
+  "reviewedCommit": "030d0c9ce7269f481aad828fe6b923d7c672a8e9"
 }
