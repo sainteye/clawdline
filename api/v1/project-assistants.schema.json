@@ -1446,7 +1446,49 @@
       "properties": {
         "working": { "type": "integer", "minimum": 0 },
         "waiting": { "type": "integer", "minimum": 0 },
-        "needs_input": { "type": "integer", "minimum": 0 }
+        "needs_input": { "type": "integer", "minimum": 0 },
+        "commands": { "type": "integer", "minimum": 0, "description": "Background commands the Bot's native Claude Code session started that are still running, also after its turn ended. Absent when none or the source is older." }
+      }
+    },
+    "ProjectAssistantBackgroundCommand": {
+      "type": "object",
+      "description": "One background command a Bot's native Claude Code session started, read from Claude Code's own transcript and output file as a Session's shells are. Running, or ended within bots.ended_command_seconds.",
+      "additionalProperties": false,
+      "required": ["id", "at", "ended"],
+      "properties": {
+        "id": { "type": "string", "description": "Claude Code's own id for it." },
+        "at": { "type": "integer", "description": "Unix seconds its output file last changed." },
+        "started_at": { "type": "integer", "description": "Unix seconds it went to the background. Absent when the transcript did not say." },
+        "command": { "type": "string", "description": "The command line on one line, clipped to 160 characters." },
+        "what": { "type": "string", "description": "The description written beside it." },
+        "doing": { "type": "string", "description": "The last line it printed, while running." },
+        "ended": { "type": "boolean" },
+        "exit_code": { "type": "integer", "description": "The code it exited with. Absent for 0 and for a stopped command; an ended command that is not stopped and has none exited with 0." },
+        "stopped": { "type": "boolean", "description": "It ended without an exit code: killed, or left behind by a native process that was replaced." }
+      }
+    },
+    "ProjectAssistantBackgroundCommandOutput": {
+      "type": "object",
+      "description": "The tail of one command's output file, at most sessions.shell_output_bytes.",
+      "additionalProperties": false,
+      "required": ["command", "text", "ended", "signature"],
+      "properties": {
+        "command": { "$ref": "#/$defs/ProjectAssistantBackgroundCommand" },
+        "text": { "type": "string" },
+        "truncated": { "type": "boolean" },
+        "ended": { "type": "boolean" },
+        "signature": { "type": "string", "description": "Changes whenever the file does." }
+      }
+    },
+    "ProjectAssistantBackgroundCommandsResponse": {
+      "type": "object",
+      "description": "GET /v1/project-assistants/{bot}/commands lists the Bot's background commands, newest first; GET /v1/project-assistants/{bot}/commands/{id}?bytes=N adds one command's output. Read-only.",
+      "additionalProperties": false,
+      "required": ["contract_version", "commands"],
+      "properties": {
+        "contract_version": { "type": "string" },
+        "commands": { "type": "array", "items": { "$ref": "#/$defs/ProjectAssistantBackgroundCommand" } },
+        "output": { "$ref": "#/$defs/ProjectAssistantBackgroundCommandOutput" }
       }
     },
     "ProjectAssistantDispatchedWork": {

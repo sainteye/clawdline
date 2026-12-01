@@ -172,6 +172,10 @@ export interface SourceClient {
   canRules?(): boolean
   /** Exact source-owned server rules require the complete server capability. */
   canSourceRules?(): boolean
+  /** A Bot's background commands (Claude Code's own shells), read-only. */
+  canCommands?(): boolean
+  commands?(key:W.ProjectAssistantBotKey,signal:AbortSignal):Promise<W.ProjectAssistantBackgroundCommandsResponse>
+  commandOutput?(key:W.ProjectAssistantBotKey,id:string,bytes:number,signal:AbortSignal):Promise<W.ProjectAssistantBackgroundCommandsResponse>
   canDevServers?(): boolean
   devServers?(key:W.ProjectAssistantBotKey,signal:AbortSignal):Promise<W.ProjectAssistantDevServersResponse>
   devServerLogs?(key:W.ProjectAssistantBotKey,id:string,signal:AbortSignal):Promise<W.ProjectAssistantDevServersResponse>

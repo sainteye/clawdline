@@ -6,6 +6,7 @@ import type { CapabilityGap } from "../project-assistants/source-errors.ts"
 import type { CharterRequestBody, MemoryReadDetail, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"
 import { errorCode, failure, projectChoices, notSent, provablyNotSent } from "../project-assistants/client.ts"
 import { libraryRelayRequest, PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL } from "./library-relay.ts"
+import { commandRelayRequest, commandRoute, PROJECT_ASSISTANTS_COMMANDS_API_LEVEL } from "./command-relay.ts"
 import { readViewRequest, readView } from "../project-assistants/read-views.ts"
 import { RosterSSEDecoder, validateRosterRequest, RosterStreamFailure } from "../project-assistants/roster-stream.ts"
 import { createViewState, canRead } from "../project-assistants/view-state.ts"
@@ -639,6 +640,9 @@ export class ProjectAssistantSourceClient implements SourceClient {
   canManage() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_MANAGE_API_LEVEL }
   canRules() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_RULES_API_LEVEL }
   canSourceRules() { try {this.check(this.lifetime.signal,false,true,PROJECT_ASSISTANTS_SOURCE_RULES_API_LEVEL);return true} catch {return false} }
+  canCommands() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_COMMANDS_API_LEVEL }
+  commands(key:W.ProjectAssistantBotKey,s:AbortSignal){this.key(key);return this.request<W.ProjectAssistantBackgroundCommandsResponse>(endpoint(key,"/commands")+query({machine_id:this.machineID}),s,undefined,"GET",true,PROJECT_ASSISTANTS_COMMANDS_API_LEVEL)}
+  commandOutput(key:W.ProjectAssistantBotKey,id:string,bytes:number,s:AbortSignal){this.key(key);return this.request<W.ProjectAssistantBackgroundCommandsResponse>(endpoint(key,"/commands/"+encodeURIComponent(id))+query({machine_id:this.machineID,bytes:String(bytes)}),s,undefined,"GET",true,PROJECT_ASSISTANTS_COMMANDS_API_LEVEL)}
   canDevServers() { return this.canSourceRules() }
   devServers(key:W.ProjectAssistantBotKey,s:AbortSignal){this.key(key);return this.request<W.ProjectAssistantDevServersResponse>(endpoint(key,"/dev-servers")+query({machine_id:this.machineID}),s,undefined,"GET",true,PROJECT_ASSISTANTS_SOURCE_RULES_API_LEVEL)}
   devServerLogs(key:W.ProjectAssistantBotKey,id:string,s:AbortSignal){this.key(key);return this.request<W.ProjectAssistantDevServersResponse>(endpoint(key,"/dev-servers/"+encodeURIComponent(id)+"/logs")+query({machine_id:this.machineID}),s,undefined,"GET",true,PROJECT_ASSISTANTS_SOURCE_RULES_API_LEVEL)}
@@ -845,6 +849,7 @@ export function charterRelayRequest(url: URL, method: string, init?: RequestInit
 
 // The two route families with their own vocabulary tables: browser tabs and team charters.
 function prefixedRelayRequest(url: URL, method: string, init?: RequestInit) {
+  if (commandRoute.test(url.pathname)) return commandRelayRequest(url, method, init)
   if (url.pathname.startsWith(botRequestPath+"/")) return botRequestRelayRequest(url, method, init)
   if (!url.pathname.startsWith("/v1/browser/")) return charterRelayRequest(url, method, init)
   return browserRelayRequest(url,method,init?.body?JSON.parse(String(init.body)):undefined,new Headers(init?.headers).get("Idempotency-Key")??"")
@@ -913,7 +918,7 @@ const memoryActions: Record<string, string> = { "/memory/forget": "forget", "/me
 
 export function assistantRelayRequest(input: string, init?: RequestInit) {
   const url = new URL(input,"http://source.invalid"), method = init?.method ?? "GET"
-  if(url.pathname.startsWith("/v1/browser/")||url.pathname===chartersPath||url.pathname.startsWith(chartersPath+"/")||url.pathname.startsWith(botRequestPath+"/"))return prefixedRelayRequest(url,method,init)
+  if(commandRoute.test(url.pathname)||url.pathname.startsWith("/v1/browser/")||url.pathname===chartersPath||url.pathname.startsWith(chartersPath+"/")||url.pathname.startsWith(botRequestPath+"/"))return prefixedRelayRequest(url,method,init)
   if (url.pathname === base+"/roster-events") throw failure("pa_unsupported")
   if (url.pathname === "/v1/projects" && method === "GET") return {word:"projects",kind:"read" as const,fields:{},id:""}
   if (url.pathname === "/v1/project-assistant-targets" && method === "GET") {

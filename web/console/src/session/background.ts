@@ -117,6 +117,8 @@ export interface ShellView {
   loading: boolean
   /** The last read failed for a reason other than the command being over. */
   error: string
+  /** How it ended, when the reader said (a Bot command's exit status). */
+  endedWord?: string
 }
 
 /** A panel just opened on a row, before anything has been read. */
@@ -124,9 +126,12 @@ export function openShell(meta: SessionShell): ShellView {
   return { meta, text: "", signature: "", ended: false, truncated: false, loading: true, error: "" }
 }
 
+/** One output read, with how the command ended when its reader knows. */
+export type ShellAnswer = ShellOutputReply & { endedWord?: string }
+
 /** What one read said: an answer, the command gone (404), or a failure. */
 export type ShellRead =
-  | { kind: "answer"; reply: ShellOutputReply }
+  | { kind: "answer"; reply: ShellAnswer }
   | { kind: "missing" }
   | { kind: "failed"; sentence: string }
 
@@ -162,6 +167,7 @@ export function stepShell(view: ShellView, read: ShellRead): ShellStep {
       truncated: !!reply.truncated,
       loading: false,
       error: "",
+      endedWord: reply.endedWord ?? view.endedWord,
     }
     return { view: next, repaint: moved || next.ended !== view.ended, poll: !reply.ended }
   }

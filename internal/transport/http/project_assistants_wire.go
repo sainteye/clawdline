@@ -458,7 +458,7 @@ func paWireBotSummary(value pa.BotSummary) (contract.ProjectAssistantBotSummary,
 	out.ActiveWork = value.ActiveWork
 	if work := value.BackgroundWork; work != nil {
 		out.BackgroundWork = &contract.ProjectAssistantBackgroundWork{
-			Working: work.Working, Waiting: work.Waiting, NeedsInput: work.NeedsInput,
+			Working: work.Working, Waiting: work.Waiting, NeedsInput: work.NeedsInput, Commands: work.Commands,
 		}
 	}
 	if work := value.DispatchedWork; work != nil {

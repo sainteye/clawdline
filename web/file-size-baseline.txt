@@ -5,7 +5,7 @@
 web/console/src/App.tsx	1583
 web/console/src/cloud/CloudGate.tsx	3231
 web/console/src/cloud/admin/health/words.ts	2529
-web/console/src/cloud/project-assistants.ts	1241
+web/console/src/cloud/project-assistants.ts	1246
 web/console/src/cloud/relay-reader.ts	3526
 web/console/src/cloud/relay-writer.ts	3047
 web/console/src/cloud/status-client.js	1737

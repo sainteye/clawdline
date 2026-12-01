@@ -124,7 +124,7 @@ func projectAssistantOperationCases() []operationCase {
 		c.body = body
 		out = append(out, c)
 	}
-	return append(append(out, projectAssistantGroupOperationCases()...), projectAssistantServerOperationCases()...)
+	return append(append(append(out, projectAssistantGroupOperationCases()...), projectAssistantServerOperationCases()...), projectAssistantCommandOperationCases()...)
 }
 
 func (f projectAssistantRouter) Do(ctx context.Context, req LocalRequest) (LocalResponse, error) {
@@ -143,7 +143,7 @@ func projectAssistantRows(t *testing.T) []cloudvocab.Operation {
 			out = append(out, row)
 		}
 	}
-	if len(out) != 93 {
+	if len(out) != 95 {
 		t.Fatalf("Bot vocabulary has %d words", len(out))
 	}
 	return out
@@ -904,4 +904,19 @@ func charterOperationCases() []operationCase {
 		"states":      []map[string]any{{"id": "open", "title": "Open", "bot_id": "", "kind": "start", "note": ""}, {"id": "done", "title": "Done", "bot_id": "", "kind": "done", "note": ""}},
 		"transitions": []map[string]any{{"from": "open", "to": "done", "label": "", "kind": "normal"}}}})
 	return rows
+}
+
+// A Bot's background commands are read-only: the list, and one command's
+// output tail within the Shell panel's window.
+func projectAssistantCommandOperationCases() []operationCase {
+	key := map[string]any{"machine_id": "mac-01", "bot_id": "bot"}
+	answer := `{"contract_version":"project-assistants.v1","commands":[]}`
+	return []operationCase{
+		{word: "project-assistants.commands", method: "GET", path: "/v1/project-assistants/bot/commands", query: map[string]string{"machine_id": "mac-01"},
+			session: MachineReplySession, name: "read:case-commands", answers: &router{body: answer},
+			body: map[string]any{"type": "project-assistants.commands", "session": MachineReplySession, "request": "case-commands", "key": key}},
+		{word: "project-assistants.command-output", method: "GET", path: "/v1/project-assistants/bot/commands/b0run1", query: map[string]string{"machine_id": "mac-01", "bytes": "65536"},
+			session: MachineReplySession, name: "read:case-command-output", answers: &router{body: answer},
+			body: map[string]any{"type": "project-assistants.command-output", "session": MachineReplySession, "request": "case-command-output", "key": key, "id": "b0run1", "bytes": 65536}},
+	}
 }

@@ -4753,6 +4753,59 @@ type ProjectAssistantAttemptFact struct {
 	ToolActivity bool `json:"tool_activity,omitempty"`
 }
 
+// One background command a Bot's native Claude Code session started, read from
+// Claude Code's own transcript and output file as a Session's shells are.
+// Running, or ended within bots.ended_command_seconds.
+type ProjectAssistantBackgroundCommand struct {
+	// Unix seconds its output file last changed.
+	At int64 `json:"at"`
+
+	// The command line on one line, clipped to 160 characters.
+	Command string `json:"command,omitempty"`
+
+	// The last line it printed, while running.
+	Doing string `json:"doing,omitempty"`
+	Ended bool   `json:"ended"`
+
+	// The code it exited with. Absent for 0 and for a stopped command; an ended
+	// command that is not stopped and has none exited with 0.
+	ExitCode int64 `json:"exit_code,omitempty"`
+
+	// Claude Code's own id for it.
+	ID string `json:"id"`
+
+	// Unix seconds it went to the background. Absent when the transcript did not say.
+	StartedAt int64 `json:"started_at,omitempty"`
+
+	// It ended without an exit code: killed, or left behind by a native process that
+	// was replaced.
+	Stopped bool `json:"stopped,omitempty"`
+
+	// The description written beside it.
+	What string `json:"what,omitempty"`
+}
+
+// The tail of one command's output file, at most sessions.shell_output_bytes.
+type ProjectAssistantBackgroundCommandOutput struct {
+	Command ProjectAssistantBackgroundCommand `json:"command"`
+	Ended   bool                              `json:"ended"`
+
+	// Changes whenever the file does.
+	Signature string `json:"signature"`
+	Text      string `json:"text"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+// GET /v1/project-assistants/{bot}/commands lists the Bot's background
+// commands, newest first; GET
+// /v1/project-assistants/{bot}/commands/{id}?bytes=N adds one command's output.
+// Read-only.
+type ProjectAssistantBackgroundCommandsResponse struct {
+	Commands        []ProjectAssistantBackgroundCommand      `json:"commands"`
+	ContractVersion string                                   `json:"contract_version"`
+	Output          *ProjectAssistantBackgroundCommandOutput `json:"output,omitempty"`
+}
+
 // One task in a Bot's background queue or recent history.
 type ProjectAssistantBackgroundTaskSummary struct {
 	Activity        string `json:"activity,omitempty"`
@@ -4769,6 +4822,9 @@ type ProjectAssistantBackgroundTaskSummary struct {
 }
 
 type ProjectAssistantBackgroundWork struct {
+	// Background commands the Bot's native Claude Code session started that are still
+	// running, also after its turn ended. Absent when none or the source is older.
+	Commands   int64 `json:"commands,omitempty"`
 	NeedsInput int64 `json:"needs_input"`
 	Waiting    int64 `json:"waiting"`
 	Working    int64 `json:"working"`

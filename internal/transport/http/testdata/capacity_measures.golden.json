@@ -659,6 +659,11 @@
     "Note": true
   },
   {
+    "Name": "bots.ended_command_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.error_kind_bytes",
     "Known": true,
     "Note": true

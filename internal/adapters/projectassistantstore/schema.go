@@ -88,6 +88,7 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		dreamRunsSchema,
 		handoffReceiptSchema,
 		backgroundTaskSchema,
+		runningCommandsSchema,
 		`CREATE UNIQUE INDEX IF NOT EXISTS project_assistant_background_worker ON project_assistant_background_tasks(machine,worker) WHERE worker<>''`,
 		`CREATE INDEX IF NOT EXISTS project_assistant_background_waiting ON project_assistant_background_tasks(machine,bot,state,order_id)`,
 		`CREATE TABLE IF NOT EXISTS project_assistant_connector_holds(source TEXT NOT NULL,bot TEXT NOT NULL,connector TEXT NOT NULL,scope TEXT NOT NULL,revision INTEGER NOT NULL,id TEXT NOT NULL,PRIMARY KEY(source,id))`,

@@ -50,6 +50,9 @@ type ServiceOptions struct {
 	Rules       RuleStore
 	SourceRules SourceRuleStore
 	DevServers  HumanDevServers
+	// Commands reads a Claude Code Bot's background commands; without it a
+	// Bot has none (commands.go).
+	Commands CommandReader
 	// Deleter removes a Bot's stored records; without it Delete is unsupported.
 	Deleter BotDeleter
 	// Groups and Rooms are optional; without them the group operations

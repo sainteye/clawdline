@@ -161,3 +161,16 @@ test("a Bot's own failure is not hidden by its background work, with or without 
   const asking={...failed,background_work:{working:0,waiting:0,needs_input:1}} as unknown as W.ProjectAssistantBotSummary
   assert.equal(botRosterActivity(asking,w).state,"needsInput")
 })
+
+test("a Bot whose turn ended while its command runs is working, and says the command runs",()=>{
+  const source={fresh:true,state:"online",readable:true,access:"interactive"}
+  const bot=(commands:number,status="working")=>({status,activity:"",pending_permissions:0,latest_message:"Started the install.",source,
+    background_work:{working:0,waiting:0,needs_input:0,commands}}) as unknown as W.ProjectAssistantBotSummary
+  for(const [locale,one,two] of [["en","1 background shell","2 background shells"],["zh-TW","1 個背景 shell","2 個背景 shell"]]){
+    const w=words(locale)
+    assert.deepEqual([rosterActivity(bot(1),w).state,rosterActivity(bot(1),w).caption],["working",one])
+    assert.equal(rosterActivity(bot(2),w).caption,two)
+    // Its last command exited: the daemon says idle again, and so does the row.
+    assert.deepEqual([rosterActivity(bot(0,"idle"),w).state,rosterActivity(bot(0,"idle"),w).caption],["idle","Started the install."])
+  }
+})

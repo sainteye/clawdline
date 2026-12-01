@@ -514,6 +514,10 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 				t.Fatal("migration did not create empty reaction metadata")
 			}
 			delete(after, "project_assistant_reactions")
+			if rows, exists := after["project_assistant_running_commands"]; !exists || len(rows) != 0 {
+				t.Fatal("migration did not create an empty running-command table")
+			}
+			delete(after, "project_assistant_running_commands")
 			for _, table := range []string{"project_assistant_connector_credentials", "project_assistant_connector_holds"} {
 				if len(after[table]) != 0 {
 					t.Fatal("migration manufactured connector credential authority", table)
@@ -560,7 +564,8 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 					strings.HasPrefix(statement, "CREATE INDEX project_assistant_event_bot_traces ON project_assistant_events(machine,bot,seq) ") {
 					continue
 				}
-				if strings.Contains(statement, "project_assistant_background_") || strings.Contains(statement, "project_assistant_bot_fact") || strings.HasPrefix(statement, "CREATE TABLE project_assistant_lead_setup ") {
+				if strings.Contains(statement, "project_assistant_background_") || strings.Contains(statement, "project_assistant_bot_fact") || strings.HasPrefix(statement, "CREATE TABLE project_assistant_lead_setup ") ||
+					strings.HasPrefix(statement, "CREATE TABLE project_assistant_running_commands ") {
 					continue
 				}
 

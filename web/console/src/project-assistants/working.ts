@@ -93,6 +93,13 @@ export function rowActivity(activity: string, w: Record<string, string>): string
   return activity
 }
 
+/** Background commands the Bot's native session left running, as a Session's strip counts its shells. */
+function commandsCaption(item: W.ProjectAssistantBotSummary, w: Record<string,string>): string {
+  const n = item.background_work?.commands
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0) return ""
+  return n === 1 ? w.rosterCommandsOne : (w.rosterCommandsMany ?? "").replace("{count}", String(n))
+}
+
 /** Source connection and unread are independent of the Bot's working state.
  * Older daemons retain their state-word fallback. Cached activity never animates. */
 export function rosterActivity(item: W.ProjectAssistantBotSummary, w: Record<string,string>) {
@@ -111,7 +118,7 @@ export function rosterActivity(item: W.ProjectAssistantBotSummary, w: Record<str
       : question!==undefined?w.decisionActivity.replace("{question}",question)
       : activity && !["waiting_permission","running","accepted","queued"].includes(activity)?activity:w.pending
   }
-  else if (shown === "working") caption = rowActivity(item.activity,w) || w.running
+  else if (shown === "working") caption = rowActivity(item.activity,w) || commandsCaption(item,w) || w.running
   else if (shown === "error") caption = item.failure ? botFailureText(item.failure.code,w) : w.failed
   return {state:shown,caption,live}
 }

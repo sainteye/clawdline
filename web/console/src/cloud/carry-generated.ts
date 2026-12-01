@@ -233,6 +233,10 @@ export const CARRIED = {
   "project-assistants.charter-save": "captured Bot source PUT /v1/project-assistant-charters/charter",
   "project-assistants.charter-workflow-save": "captured Bot source PUT /v1/project-assistant-charters/workflow",
   "project-assistants.charters": "captured Bot source GET /v1/project-assistant-charters",
+  // The Bot chat's command panel: the tail of one background command's output,
+  // polled while the panel is open.
+  "project-assistants.command-output": "captured Bot source GET /v1/project-assistants/{key.bot_id}/commands/{id}",
+  "project-assistants.commands": "captured Bot source GET /v1/project-assistants/{key.bot_id}/commands",
   "project-assistants.configuration": "captured Bot source GET /v1/project-assistants/{bot_id}/configuration",
   "project-assistants.configuration-profile": "captured Bot source GET /v1/project-assistants/{bot_id}/configuration",
   "project-assistants.connector-credential": "captured Bot source POST /v1/project-assistants/{bot_id}/connector-credential",

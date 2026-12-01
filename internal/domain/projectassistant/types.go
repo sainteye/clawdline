@@ -743,7 +743,22 @@ type BackgroundWork struct {
 	Working    int64 `json:"working"`
 	Waiting    int64 `json:"waiting"`
 	NeedsInput int64 `json:"needs_input"`
+	// Commands counts background commands the Bot's native Claude Code
+	// session started that are still running, also after its turn ended.
+	Commands int64 `json:"commands,omitempty"`
 }
+
+// MaxEndedCommandSeconds is how long a Bot's chat keeps showing a background
+// command after it ended, with its exit status; registered as
+// bots.ended_command_seconds.
+const MaxEndedCommandSeconds = 30 * 60
+
+// EndedCommandWindow is MaxEndedCommandSeconds as a duration.
+const EndedCommandWindow = MaxEndedCommandSeconds * time.Second
+
+// CommandWatchTicks is how many routine ticks pass between two readings of
+// every Bot's running background commands.
+const CommandWatchTicks = 3
 
 // DispatchedWork counts the broker Sessions a Bot dispatched, from its work
 // links. Running includes accepted and executing work. Executing counts only

@@ -686,7 +686,7 @@ test("generated PA errors survive the actual copied reply reader into the captur
 
 test("every Bot word is carried and read-only metadata retains action refs",async () => {
   const words=Object.keys(CARRIED).filter(word => word.startsWith("project-assistants."))
-  assert.deepEqual(words.sort(),["library-usage","library-prune","dev-servers","dev-server-logs","dev-server-start","dev-server-restart","dev-server-stop","dev-server-remove","handoff-card","handoff-card-write","react","network-settings","network-settings-save","connector-credential","connector-secret","memory-view","configuration","configuration-profile","extensions","login-profiles","login-profile","login-secret","rename-artifact","groups","group-history","group-create","group-edit","group-delete","group-react","group-send","group-stop","team-plans","team-answer","team-settings","tower-floors","tower-floor-save","charters","charter","charter-save","charter-restore","charter-remove","charter-readers","charter-proposals","charter-proposal-apply","charter-proposal-dismiss","charter-change-request","charter-conflicts","charter-conflict-resolve","charter-playbook-save","charter-playbook-remove","charter-workflow-save","shared-settings","shared-settings-save","routines","routine-runs","routine-save","routine-enabled","routine-delete","routine-test","routine-hook","routine-preview","input","upload","send-files","answer","attachment","send-pictures","create","delete","edit","events","export","forget","dream-undo","get","history","list","memory","observed","output","read","rule-remove","rules","send","send-now","send-receipt","status","stop","projects","view","view-follow","visibility","queue-edit"].map(word => "project-assistants."+word).sort())
+  assert.deepEqual(words.sort(),["library-usage","library-prune","commands","command-output","dev-servers","dev-server-logs","dev-server-start","dev-server-restart","dev-server-stop","dev-server-remove","handoff-card","handoff-card-write","react","network-settings","network-settings-save","connector-credential","connector-secret","memory-view","configuration","configuration-profile","extensions","login-profiles","login-profile","login-secret","rename-artifact","groups","group-history","group-create","group-edit","group-delete","group-react","group-send","group-stop","team-plans","team-answer","team-settings","tower-floors","tower-floor-save","charters","charter","charter-save","charter-restore","charter-remove","charter-readers","charter-proposals","charter-proposal-apply","charter-proposal-dismiss","charter-change-request","charter-conflicts","charter-conflict-resolve","charter-playbook-save","charter-playbook-remove","charter-workflow-save","shared-settings","shared-settings-save","routines","routine-runs","routine-save","routine-enabled","routine-delete","routine-test","routine-hook","routine-preview","input","upload","send-files","answer","attachment","send-pictures","create","delete","edit","events","export","forget","dream-undo","get","history","list","memory","observed","output","read","rule-remove","rules","send","send-now","send-receipt","status","stop","projects","view","view-follow","visibility","queue-edit"].map(word => "project-assistants."+word).sort())
   const captured: {ref:string;word:string;fields:Record<string,unknown>}[]=[]
   const client={machineDescriptor:()=>({machine:{commands:words}}),async _machineRequestAs(ref:string,_machine:string,word:string,fields:Record<string,unknown>){captured.push({ref,word,fields});return {}}}
   const relay=capturedAssistantRelayFetch("one",() => client,words)
@@ -1597,4 +1597,27 @@ test("a card write from a device that may only read is refused in the card's wor
   assert.deepEqual(await write.json(), {error:"bot_request_forbidden",detail:"device"})
   assert.ok(sent.every(path => !path.startsWith("/v1/bot-request/")), "the write never left")
   assert.equal((await fetcher("/v1/bot-request/cards?state=open")).ok, true)
+})
+
+test("a Bot's background commands are read through Cloud with their two read words, from API 136", async () => {
+  const key = {machine_id:"one",bot_id:"bot-one"}
+  const path = "/v1/project-assistants/bot-one/commands"
+  assert.deepEqual(assistantRelayRequest(path+"?machine_id=one"),{word:"project-assistants.commands",kind:"read",fields:{key},id:""})
+  assert.deepEqual(assistantRelayRequest(path+"/b2yfp7ejc?machine_id=one&bytes=65536"),{word:"project-assistants.command-output",kind:"read",fields:{key,id:"b2yfp7ejc",bytes:65536},id:""})
+  for (const suffix of ["?machine_id=one&bytes=1","/b2yfp7ejc?machine_id=one","/b2yfp7ejc?machine_id=one&bytes=-1","/b2yfp7ejc?machine_id=one&bytes=1&kill=1"]) {
+    assert.throws(()=>assistantRelayRequest(path+suffix),e=>errorCode(e)==="pa_invalid")
+  }
+  assert.throws(()=>assistantRelayRequest(path+"/b2yfp7ejc?machine_id=one&bytes=1",{method:"POST",body:"{}"}),e=>errorCode(e)==="pa_invalid")
+  for (const word of ["project-assistants.commands","project-assistants.command-output"]) assert.equal(word in CARRIED,true)
+  const names = ["project-assistants.commands","project-assistants.command-output"]
+  const calls:{word:string;body:Record<string,unknown>}[]=[]
+  const connection={machineDescriptor:()=>({machine:{commands:names}}),
+    async _machineRequest(_machine:string,word:string,body:Record<string,unknown>){calls.push({word,body});return {contract_version:"project-assistants.v1",commands:[]}}}
+  const source=make(capturedAssistantRelayFetch("one",()=>connection,names),{...grant(),apiLevel:136}).source
+  assert.equal(source.canCommands(),true)
+  await source.commands(key,signal())
+  await source.commandOutput(key,"b2yfp7ejc",65536,signal())
+  assert.deepEqual(calls.map(call=>call.word),names)
+  let older=0;const old=make(async()=>{older++;return Response.json({})},{...grant(),apiLevel:135}).source
+  assert.equal(old.canCommands(),false);await assert.rejects(old.commands(key,signal()),e=>errorCode(e)==="pa_unsupported");assert.equal(older,0)
 })

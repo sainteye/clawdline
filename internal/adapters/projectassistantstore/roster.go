@@ -360,6 +360,11 @@ func rosterSummary(ctx context.Context, tx *sql.Tx, key pa.BotKey, reader string
 	row.DispatchedWork = countDispatchedWork(slices.Values(links))
 	projectRosterActivity(a, &row)
 	addRosterBackground(&row, background)
+	running, err := runningCommandsOf(ctx, tx, key)
+	if err != nil {
+		return row, id, 0, err
+	}
+	addRosterCommands(&row, running)
 	id = app.RosterIdentity{Key: key, Project: a.Bot.Project, ConversationID: a.Conversation.ID, Generation: a.Conversation.Generation, BindingID: a.Conversation.BindingID}
 	return row, id, revision, nil
 }

@@ -2687,6 +2687,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.ended_command_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 1800,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxEndedCommandSeconds"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.error_kind_bytes",
     "Class": "buffer",
     "Unit": "bytes",

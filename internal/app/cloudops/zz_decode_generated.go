@@ -120,6 +120,8 @@ var generatedDecoders = map[string]genDecoder{
 	"project-assistants.charter-save":             genDecodeProjectAssistantsCharterSave,
 	"project-assistants.charter-workflow-save":    genDecodeProjectAssistantsCharterWorkflowSave,
 	"project-assistants.charters":                 genDecodeProjectAssistantsCharters,
+	"project-assistants.command-output":           genDecodeProjectAssistantsCommandOutput,
+	"project-assistants.commands":                 genDecodeProjectAssistantsCommands,
 	"project-assistants.configuration":            genDecodeProjectAssistantsConfiguration,
 	"project-assistants.configuration-profile":    genDecodeProjectAssistantsConfigurationProfile,
 	"project-assistants.connector-credential":     genDecodeProjectAssistantsConnectorCredential,
@@ -3249,6 +3251,54 @@ func genDecodeProjectAssistantsCharters(b body) (plan, LocalRequest, bool) {
 	path := "/v1/project-assistant-charters"
 	req := LocalRequest{Method: "GET", Path: path}
 	req.Query = b.genQuery(map[string]genValue{"machine_id": genValue{from: "machine_id"}})
+	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsCommandOutput is the `project-assistants.command-output` row's decode.
+func genDecodeProjectAssistantsCommandOutput(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "bytes", "id", "key", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("bytes", genRule{kind: "integer", min: genInt(1024), max: genInt(1048576)}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("key", genRule{kind: "object", properties: map[string]genRule{"bot_id": genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}, "machine_id": genRule{kind: "string", nonEmpty: true}}, required: []string{"bot_id", "machine_id"}, closed: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b.genAt("key.bot_id"))) + "/commands/" + segment(genText(b["id"]))
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"bytes": genValue{from: "bytes"}, "machine_id": genValue{from: "key.machine_id"}})
+	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsCommands is the `project-assistants.commands` row's decode.
+func genDecodeProjectAssistantsCommands(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "key", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("key", genRule{kind: "object", properties: map[string]genRule{"bot_id": genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}, "machine_id": genRule{kind: "string", nonEmpty: true}}, required: []string{"bot_id", "machine_id"}, closed: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b.genAt("key.bot_id"))) + "/commands"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"machine_id": genValue{from: "key.machine_id"}})
 	req.Header = asDevice()
 	return p, req, true
 }

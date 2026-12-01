@@ -16,7 +16,7 @@ import (
 
 func init() {
 	register(op{name: "project-assistants.attachment", read: true, shape: projectAssistantAttachmentReply, partial: projectAssistantFailure})
-	for _, word := range []string{"status", "projects", "list", "get", "history", "events", "export", "send-receipt", "view", "view-follow", "rules", "output", "input", "library-usage", "memory-view", "configuration", "configuration-profile", "login-profiles", "extensions", "network-settings", "handoff-card", "dev-servers", "dev-server-logs", "tower-floors", "shared-settings", "charters", "charter", "charter-readers", "charter-proposals", "charter-conflicts"} {
+	for _, word := range []string{"status", "projects", "list", "get", "history", "events", "export", "send-receipt", "view", "view-follow", "rules", "output", "input", "library-usage", "memory-view", "configuration", "configuration-profile", "login-profiles", "extensions", "network-settings", "handoff-card", "dev-servers", "dev-server-logs", "commands", "command-output", "tower-floors", "shared-settings", "charters", "charter", "charter-readers", "charter-proposals", "charter-conflicts"} {
 		register(op{name: "project-assistants." + word, read: true,
 			shape: projectAssistantReply, partial: projectAssistantFailure})
 	}

@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +54,9 @@ type shellRead struct {
 	signature string
 	ended     bool
 	last      string
+	// exit is the code an `[exited with code N]` marker names; nil for
+	// `[killed]` and for a command that has not ended.
+	exit *int
 }
 
 type announcements struct {
@@ -62,6 +67,20 @@ type announcements struct {
 type asked struct {
 	command string
 	what    string
+	// started is when Claude Code answered that the command went to the
+	// background: the announcing record's own timestamp.
+	started time.Time
+	// notice is Claude Code's task notification for the command, when one
+	// was written: the only ending a command left behind by a replaced
+	// process gets, since nothing writes a marker into its file.
+	notice *ending
+}
+
+// ending is what a task notification says about how a command finished.
+type ending struct {
+	at      time.Time
+	exit    *int
+	stopped bool
 }
 
 const (
@@ -78,6 +97,13 @@ const (
 
 	backgroundAnnouncement = "Command running in background with ID: "
 	backgroundFlag         = "run_in_background"
+	taskNotification       = "<task-notification>"
+)
+
+var (
+	noticeTaskID = regexp.MustCompile(`<task-id>([A-Za-z0-9]+)</task-id>`)
+	noticeStatus = regexp.MustCompile(`<status>([a-z_]+)</status>`)
+	noticeExit   = regexp.MustCompile(`\(exit code (-?[0-9]+)\)`)
 )
 
 func NewShells() *Shells {
@@ -153,7 +179,7 @@ func (s *Shells) Running(transcriptPath string) []session.Shell {
 	out := make([]session.Shell, 0, len(unfinished))
 	for _, sh := range unfinished {
 		was, ok := announced[sh.ID]
-		if !ok {
+		if !ok || was.notice != nil {
 			continue
 		}
 		sh.Command, sh.What = was.command, was.what
@@ -187,6 +213,7 @@ func (s *Shells) read(path, signature string) shellRead {
 		case last == "":
 		case isEnding(last):
 			out.ended = true
+			out.exit = exitCode(last)
 		default:
 			out.last = clipped(last)
 		}
@@ -203,6 +230,19 @@ func (s *Shells) read(path, signature string) shellRead {
 // a program's own log line can be bracketed too.
 func isEnding(line string) bool {
 	return (strings.HasPrefix(line, "[exited") && strings.HasSuffix(line, "]")) || line == "[killed]"
+}
+
+// exitCode is the code an ending marker names, when it names one.
+func exitCode(line string) *int {
+	rest, ok := strings.CutPrefix(line, "[exited with code ")
+	if !ok {
+		return nil
+	}
+	n, err := strconv.Atoi(strings.TrimSuffix(rest, "]"))
+	if err != nil {
+		return nil
+	}
+	return &n
 }
 
 // announced is every background command the transcript has announced, by id.
@@ -292,6 +332,9 @@ func (s *Shells) announced(path string) map[string]asked {
 				}
 			}
 		}
+		if bytes.Contains(line, []byte(taskNotification)) {
+			noteEnding(line, found)
+		}
 		if !bytes.Contains(line, []byte(backgroundAnnouncement)) {
 			continue
 		}
@@ -317,7 +360,9 @@ func (s *Shells) announced(path string) map[string]asked {
 				continue
 			}
 			call, _ := block.str("tool_use_id")
-			found[rest[:n]] = calls[call]
+			was := calls[call]
+			was.started = recordTime(rec)
+			found[rest[:n]] = was
 		}
 	}
 
@@ -325,6 +370,55 @@ func (s *Shells) announced(path string) map[string]asked {
 	s.starts[path] = announcements{offset: advanced, found: found}
 	s.mu.Unlock()
 	return found
+}
+
+// noteEnding records the ending a task notification reports for a command
+// already announced. Only Claude Code's own records carry one: the queued
+// notification and the user turn it becomes. A Bot's reply quoting the same
+// words is neither, and ends nothing.
+func noteEnding(line []byte, found map[string]asked) {
+	rec, ok := decodeObject(line)
+	if !ok {
+		return
+	}
+	var text string
+	switch t, _ := rec.str("type"); t {
+	case "queue-operation":
+		text, _ = rec.str("content")
+	case "user":
+		if message, ok := rec.object("message"); ok {
+			text, _ = message.str("content")
+		}
+	}
+	if !strings.HasPrefix(strings.TrimSpace(text), taskNotification) {
+		return
+	}
+	id, status := noticeTaskID.FindStringSubmatch(text), noticeStatus.FindStringSubmatch(text)
+	if id == nil || status == nil {
+		return
+	}
+	was, ok := found[id[1]]
+	if !ok || was.notice != nil {
+		return
+	}
+	end := &ending{at: recordTime(rec), stopped: status[1] != "completed" && status[1] != "failed"}
+	if code := noticeExit.FindStringSubmatch(text); code != nil && !end.stopped {
+		if n, err := strconv.Atoi(code[1]); err == nil {
+			end.exit = &n
+		}
+	}
+	was.notice = end
+	found[id[1]] = was
+}
+
+// recordTime is a transcript record's own timestamp, zero when it has none.
+func recordTime(rec object) time.Time {
+	ts, _ := rec.str("timestamp")
+	at, err := time.Parse(time.RFC3339Nano, ts)
+	if err != nil {
+		return time.Time{}
+	}
+	return at
 }
 
 func contentBlocks(rec object) []object {
@@ -477,5 +571,98 @@ func (s *Shells) Output(transcriptPath, id string, window int64) (ShellOutput, b
 	default:
 		out.Shell.Doing = clipped(last)
 	}
+	if was.notice != nil && !out.Ended {
+		out.Ended, out.Shell.Doing = true, ""
+	}
 	return out, true
+}
+
+// Command is one background command a transcript announced, still running
+// or recently ended, as a Bot's chat shows it.
+type Command struct {
+	session.Shell
+	// Started is when it went to the background; zero when the announcing
+	// record had no timestamp.
+	Started time.Time
+	Ended   bool
+	// ExitCode is the code it exited with, when Claude Code wrote one.
+	ExitCode *int
+	// Stopped is an ending without an exit code: killed, or left behind by
+	// a native process that was replaced.
+	Stopped bool
+}
+
+// Commands is every background command this transcript's session announced
+// whose output file is still there: running ones while they are believable,
+// ended ones for endedWindow after they ended, newest start first, at most
+// shellsShown.
+func (s *Shells) Commands(transcriptPath string, endedWindow time.Duration) []Command {
+	folder := s.Folder(transcriptPath)
+	if folder == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil
+	}
+	files := map[string]os.FileInfo{}
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".output")
+		if !ok || !ValidShellID(id) {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+			files[id] = info
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	if _, err := os.Stat(transcriptPath); err != nil {
+		return nil
+	}
+	now := s.Now()
+	var out []Command
+	for id, was := range s.announced(transcriptPath) {
+		info, ok := files[id]
+		if !ok {
+			continue
+		}
+		at := info.ModTime()
+		read := s.read(filepath.Join(folder, id+".output"), fmt.Sprintf("%d-%d", at.UnixNano(), info.Size()))
+		c := Command{Shell: session.Shell{ID: id, At: at, Command: was.command, What: was.what}, Started: was.started}
+		endedAt := at
+		switch {
+		case read.ended:
+			c.Ended, c.ExitCode, c.Stopped = true, read.exit, read.exit == nil
+		case was.notice != nil:
+			c.Ended, c.ExitCode, c.Stopped = true, was.notice.exit, was.notice.exit == nil
+			if !was.notice.at.IsZero() {
+				endedAt = was.notice.at
+			}
+		default:
+			c.Doing = read.last
+		}
+		if c.Ended && now.Sub(endedAt) >= endedWindow || !c.Ended && now.Sub(at) >= shellLiveWindow {
+			continue
+		}
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i].Started, out[j].Started
+		if a.IsZero() {
+			a = out[i].At
+		}
+		if b.IsZero() {
+			b = out[j].At
+		}
+		if !a.Equal(b) {
+			return a.After(b)
+		}
+		return out[i].ID < out[j].ID
+	})
+	if len(out) > shellsShown {
+		out = out[:shellsShown]
+	}
+	return out
 }

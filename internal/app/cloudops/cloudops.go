@@ -409,7 +409,7 @@ func (b Bridge) contentReadChannel(cmd Command) bool {
 
 func botContentReadWord(word string) bool {
 	switch word {
-	case "project-assistants.view", "project-assistants.list", "project-assistants.group-history", "project-assistants.groups", "project-assistants.history", "project-assistants.events", "project-assistants.attachment", "project-assistants.handoff-card", "project-assistants.dev-servers", "project-assistants.dev-server-logs", "project-assistants.memory-view", "project-assistants.get", "project-assistants.status":
+	case "project-assistants.view", "project-assistants.list", "project-assistants.group-history", "project-assistants.groups", "project-assistants.history", "project-assistants.events", "project-assistants.attachment", "project-assistants.handoff-card", "project-assistants.dev-servers", "project-assistants.dev-server-logs", "project-assistants.commands", "project-assistants.command-output", "project-assistants.memory-view", "project-assistants.get", "project-assistants.status":
 		return true
 	default:
 		return false

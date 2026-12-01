@@ -221,3 +221,9 @@ test("a Bot whose chat is quiet oversees its running background threads, then re
   // The threads finished: the daemon omits the counts and the Bot rests again.
   assert.equal(towerBots([bot("a", { active_work: 0 })], now, w)[0].mood, "recent")
 })
+
+test("a Bot whose command runs after its turn works in the tower and says so", () => {
+  const w = words("en"), now = Date.now()
+  const running = bot("a", { status: "working", activity: "", background_work: { working: 0, waiting: 0, needs_input: 0, commands: 1 } } as never)
+  assert.deepEqual([towerMood(running, now, w).mood, towerMood(running, now, w).caption], ["work", "1 background shell"])
+})

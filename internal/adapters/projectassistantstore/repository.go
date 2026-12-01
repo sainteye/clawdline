@@ -1099,8 +1099,13 @@ func (s *Store) ListForReader(ctx context.Context, q pa.ListBots, readerID strin
 	if err != nil {
 		return out, err
 	}
+	commands, err := runningCommandsOn(ctx, tx, q.MachineID)
+	if err != nil {
+		return out, err
+	}
 	for i := range out.Items {
 		addRosterBackground(&out.Items[i], background[out.Items[i].Bot.Key])
+		addRosterCommands(&out.Items[i], commands[out.Items[i].Bot.Key])
 	}
 	return out, tx.Commit()
 }

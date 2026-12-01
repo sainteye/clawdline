@@ -5,7 +5,7 @@ import { callbackWord } from "./callback-copy.js"
 import { elapsedWords } from "./working-clock.js"
 import { catalogRefusalDetail } from "../catalog.js"
 import * as L from "../legacy/bridge.js"
-import { openShell, SHELL_BEAT_MS, SHELL_WINDOW_BYTES, stepShell, sticksToBottom, type ShellRead, type ShellView } from "./background.js"
+import { openShell, SHELL_BEAT_MS, SHELL_WINDOW_BYTES, stepShell, sticksToBottom, type ShellAnswer, type ShellRead, type ShellView } from "./background.js"
 import { useNow } from "../reads/hooks.js"
 
 /**
@@ -25,11 +25,15 @@ import { useNow } from "../reads/hooks.js"
  * drops off that row at exactly the moment somebody is watching it land.
  *
  * There is no Stop button: killing a command is not this panel's job yet.
+ *
+ * A Bot's chat opens its commands here too: `row` is then the Bot, and `read`
+ * reads through the Bot's source (local or Cloud) instead of the Session route.
  */
-export function ShellPanel({ row, shell, onClose }: {
-  row: SessionRow | null
+export function ShellPanel({ row, shell, onClose, read: readOne }: {
+  row: Pick<SessionRow, "id"> | null
   shell: SessionShell | null
   onClose: (restore: boolean) => void
+  read?: (shellID: string) => Promise<ShellAnswer>
 }) {
   const T = L.strings
   const open = !!row && !!shell
@@ -69,7 +73,7 @@ export function ShellPanel({ row, shell, onClose }: {
       inFlight = true
       let said: ShellRead
       try {
-        said = { kind: "answer", reply: await readShell(sessionID, shell.id) }
+        said = { kind: "answer", reply: await (readOne ? readOne(shell.id) : readShell(sessionID, shell.id)) }
       } catch (e) {
         said = (e as { code?: string } | null)?.code === "not_found"
           ? { kind: "missing" }
@@ -147,7 +151,7 @@ export function ShellPanel({ row, shell, onClose }: {
               <span className="dot" />
               {meta.what ? <span>{meta.what}</span> : null}
               <span className="id">{meta.id}</span>
-              <span>{meta.kind === "callback" ? callbackWord(meta.state) : ended ? T.webShellEnded : T.webShellRunning}</span>
+              <span>{meta.kind === "callback" ? callbackWord(meta.state) : ended ? view?.endedWord || T.webShellEnded : T.webShellRunning}</span>
             </p>
             {meta.kind === "callback" && !ended && <p>{elapsedWords(now - (meta.started_at || meta.at))}</p>}
             {meta.directory && <p className="shell-cmd">{meta.directory}</p>}

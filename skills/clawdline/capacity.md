@@ -139,6 +139,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `bots.dream_messages` | 40 | `rows` | `coalesce` | `diagnostics` | — |
 | `bots.dream_reply_characters` | 1000 | `characters` | `coalesce` | `diagnostics` | — |
 | `bots.dream_runs` | 60 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `bots.ended_command_seconds` | 1800 | `seconds` | `expire` | `diagnostics` | — |
 | `bots.error_kind_bytes` | 40 | `bytes` | `refuse` | `diagnostics` | — |
 | `bots.event_rows` | 256 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.exchange_excerpt_characters` | 1000 | `characters` | `coalesce` | `diagnostics, sender` | — |

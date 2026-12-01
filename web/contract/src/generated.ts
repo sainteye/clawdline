@@ -5584,6 +5584,82 @@ export interface ProjectAssistantAttemptFact {
 }
 
 /**
+ * One background command a Bot's native Claude Code session started, read from
+ * Claude Code's own transcript and output file as a Session's shells are. Running,
+ * or ended within bots.ended_command_seconds.
+ */
+export interface ProjectAssistantBackgroundCommand {
+  /**
+   * Unix seconds its output file last changed.
+   */
+  at: number
+
+  /**
+   * The command line on one line, clipped to 160 characters.
+   */
+  command?: string
+
+  /**
+   * The last line it printed, while running.
+   */
+  doing?: string
+  ended: boolean
+
+  /**
+   * The code it exited with. Absent for 0 and for a stopped command; an ended
+   * command that is not stopped and has none exited with 0.
+   */
+  exit_code?: number
+
+  /**
+   * Claude Code's own id for it.
+   */
+  id: string
+
+  /**
+   * Unix seconds it went to the background. Absent when the transcript did not say.
+   */
+  started_at?: number
+
+  /**
+   * It ended without an exit code: killed, or left behind by a native process that
+   * was replaced.
+   */
+  stopped?: boolean
+
+  /**
+   * The description written beside it.
+   */
+  what?: string
+}
+
+/**
+ * The tail of one command's output file, at most sessions.shell_output_bytes.
+ */
+export interface ProjectAssistantBackgroundCommandOutput {
+  command: ProjectAssistantBackgroundCommand
+  ended: boolean
+
+  /**
+   * Changes whenever the file does.
+   */
+  signature: string
+  text: string
+  truncated?: boolean
+}
+
+/**
+ * GET /v1/project-assistants/{bot}/commands lists the Bot's background commands,
+ * newest first; GET /v1/project-assistants/{bot}/commands/{id}?bytes=N adds one
+ * command's output. Read-only.
+ */
+export interface ProjectAssistantBackgroundCommandsResponse {
+  commands: ProjectAssistantBackgroundCommand[]
+  contract_version: string
+  output?: ProjectAssistantBackgroundCommandOutput
+}
+
+/**
  * One task in a Bot's background queue or recent history.
  */
 export interface ProjectAssistantBackgroundTaskSummary {
@@ -5603,6 +5679,11 @@ export interface ProjectAssistantBackgroundTaskSummary {
 }
 
 export interface ProjectAssistantBackgroundWork {
+  /**
+   * Background commands the Bot's native Claude Code session started that are still
+   * running, also after its turn ended. Absent when none or the source is older.
+   */
+  commands?: number
   needs_input: number
   waiting: number
   working: number
