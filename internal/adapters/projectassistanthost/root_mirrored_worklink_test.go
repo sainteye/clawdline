@@ -147,16 +147,15 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		f.o.Broker.Clock = func() time.Time { return now }
 		f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{row} }
 
-		// Inject a failure on the first delivery effect attempt after owner+non-owner
-		// settlement is attempted, proving idempotent outbox retry settles both cleanly.
+		// Inject a failure before invoking the host delivery sink on attempt 1 to
+		// verify outbox retry converges both Bots (mid-settlement partial-write retry
+		// is covered directly in internal/app/projectassistant/work_receipt_test.go).
 		origDelivered := f.o.Broker.AssistantRootDelivered
 		attempts := 0
 		f.o.Broker.AssistantRootDelivered = func(ctx context.Context, d orchestrator.AssistantRootDelivery) error {
 			attempts++
 			if attempts == 1 {
-				// Simulate a transient failure before settling non-owner holders by
-				// failing after owner link is persisted (as if team Bot Commit failed).
-				return errors.New("injected transient team Bot settlement failure")
+				return errors.New("injected transient delivery effect failure")
 			}
 			return origDelivered(ctx, d)
 		}
@@ -190,6 +189,74 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		}
 		if attempts != 2 {
 			t.Fatalf("delivery attempts = %d, want 2", attempts)
+		}
+		assertMirroredRootSettled(t, f, opener.Key, worker.Key, a.ID, pa.WorkCompleted, pa.WorkCompleted)
+	})
+
+	t.Run("closing already delivered Root settles stuck mirrored team link immediately", func(t *testing.T) {
+		ctx := t.Context()
+		f, opener, worker, roots := openPeerRootsWithMirroredLinks(t, "close-old-del")
+		a := roots[0]
+		now := time.Now().UTC().Add(time.Minute)
+		f.o.Broker.Clock = func() time.Time { return now }
+
+		// Simulate an older binary having already delivered to owner (DeliveredAt > 0,
+		// owner link completed) while leaving the team Bot's mirrored link executing.
+		markOwnerLinkState(t, f, worker.Key, a.ID, pa.WorkCompleted, now)
+		markRootRowTerminal(t, f, a, now.Unix(), false, false)
+
+		row := fixtureRootSession(a, now)
+		if err := f.o.Broker.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
+			t.Fatal(err)
+		}
+		// Must settle immediately via EffectAssistantRootReconciled without needing restart,
+		// without waking another review turn, and without posting a work message in opener.
+		assertMirroredRootSettled(t, f, opener.Key, worker.Key, a.ID, pa.WorkCompleted, pa.WorkCompleted)
+		teamExport, err := f.h.store.Export(ctx, opener.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range teamExport.Messages {
+			if m.Kind == pa.WorkMessage {
+				t.Fatalf("team Bot unexpectedly received a work result message on close: %+v", m)
+			}
+		}
+		select {
+		case unexpected := <-f.p.sessions:
+			t.Fatalf("unexpected review turn woken on close of delivered Root: %s", unexpected.q.Bot.Key.BotID)
+		default:
+		}
+	})
+
+	t.Run("replaying SyncRootOpening on legacy delivered Root without result message settles both Bots", func(t *testing.T) {
+		ctx := t.Context()
+		f, opener, worker, roots := openPeerRootsWithMirroredLinks(t, "replay-del")
+		a := roots[0]
+		now := time.Now().UTC().Add(time.Minute)
+		f.o.Broker.Clock = func() time.Time { return now }
+
+		// Also verify a stale WorkUnknown on owner upgrades to WorkCompleted on replay.
+		markOwnerLinkState(t, f, worker.Key, a.ID, pa.WorkUnknown, now.Add(-time.Second))
+
+		// Rewrite broker_root_assignments to a pre-4051daf6 main-chat owner with
+		// DeliveredAt > 0 while worker's link is still executing (and has no result message).
+		a.BotOwner.Fence.Key, a.BotOwner.Fence.ConversationID = opener.Key, opener.ConversationID
+		a.BotOwner.TurnID = app.PeerDispatchNoticePrefix + a.RequestID
+		a.BotOwner.DeliveredAt = now.Unix()
+		a.BotOwner.DeliveryID = "legacy-report-1"
+		if _, err := f.o.Broker.Store.UpdateOpened(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+			var err error
+			o.Record, err = json.Marshal(a)
+			return &o, nil, err
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// SyncRootOpening runs ResolveRootOpener -> moves owner to worker -> must
+		// delegate to terminal reconciliation so missing result message is cleared
+		// instead of failing validateAggregate with pa_scope_denied: work_message.
+		if err := f.h.bridge.SyncRootOpening(ctx, a.ID); err != nil {
+			t.Fatalf("SyncRootOpening on legacy delivered Root failed: %v", err)
 		}
 		assertMirroredRootSettled(t, f, opener.Key, worker.Key, a.ID, pa.WorkCompleted, pa.WorkCompleted)
 	})

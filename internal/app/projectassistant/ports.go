@@ -169,9 +169,10 @@ type PeerDispatchRepository interface {
 }
 
 // WorkLinkLookupRepository finds every Bot on a machine that currently holds a
-// projected WorkLink for a given broker work item id (task or Root Assignment).
+// projected WorkLink for a given broker work item id (task or Root Assignment),
+// paginated strictly after the given bot id.
 type WorkLinkLookupRepository interface {
-	WorkLinkHolders(context.Context, string, string) ([]pa.BotKey, error)
+	WorkLinkHolders(ctx context.Context, machine, workID, after string) ([]pa.BotKey, error)
 }
 
 // PeerNoteRepository delivers a short message a Bot sends its own person

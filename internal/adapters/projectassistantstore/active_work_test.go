@@ -329,7 +329,7 @@ func TestWorkLinkHoldersListsEveryBotHoldingOneWorkID(t *testing.T) {
 	seedLink(team, "root-1")
 	seedLink(unrelated, "root-other")
 
-	got, err := s.WorkLinkHolders(testContext, owner.Key.MachineID, "root-1")
+	got, err := s.WorkLinkHolders(testContext, owner.Key.MachineID, "root-1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,14 @@ func TestWorkLinkHoldersListsEveryBotHoldingOneWorkID(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("WorkLinkHolders = %+v, want %+v", got, want)
 	}
-	if none, err := s.WorkLinkHolders(testContext, "other-machine", "root-1"); err != nil || len(none) != 0 {
+	page2, err := s.WorkLinkHolders(testContext, owner.Key.MachineID, "root-1", team.Key.BotID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(page2, []pa.BotKey{owner.Key}) {
+		t.Fatalf("WorkLinkHolders after %s = %+v, want [%+v]", team.Key.BotID, page2, owner.Key)
+	}
+	if none, err := s.WorkLinkHolders(testContext, "other-machine", "root-1", ""); err != nil || len(none) != 0 {
 		t.Fatalf("other machine holders = %+v %v, want empty", none, err)
 	}
 }

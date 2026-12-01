@@ -160,18 +160,18 @@ ORDER BY t.id LIMIT ?`, machine, after, pa.MaxPageRows)
 	return ids, rows.Err()
 }
 
-// WorkLinkHolders returns every Bot on machine that currently holds a projected
-// WorkLink with ID workID, using the (machine, collection, member) fact index.
-func (s *Store) WorkLinkHolders(ctx context.Context, machine, workID string) ([]pa.BotKey, error) {
+// WorkLinkHolders returns up to pa.MaxPageRows Bots on machine that currently
+// hold a projected WorkLink with ID workID, ordered strictly after bot id after.
+func (s *Store) WorkLinkHolders(ctx context.Context, machine, workID, after string) ([]pa.BotKey, error) {
 	if machine == "" || workID == "" {
 		return nil, nil
 	}
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT bot
 FROM project_assistant_bot_facts
-WHERE machine=? AND collection=? AND member=?
+WHERE machine=? AND collection=? AND member=? AND bot>?
 ORDER BY bot
-LIMIT ?`, machine, factWorkLinks, workID, pa.MaxPageRows)
+LIMIT ?`, machine, factWorkLinks, workID, after, pa.MaxPageRows)
 	if err != nil {
 		return nil, err
 	}

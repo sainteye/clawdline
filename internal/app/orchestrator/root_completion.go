@@ -40,8 +40,12 @@ func (b *Broker) RecordRootClosure(ctx context.Context, id string, closed sessio
 			return nil, nil, nil, err
 		}
 		var effects []store.Effect
-		if a.BotOwner != nil && a.BotOwner.DeliveredAt == 0 && b.AssistantRootClosed != nil {
-			effects = append(effects, store.Effect{Kind: EffectAssistantRootClosed, Subject: a.ID, Payload: payload})
+		if a.BotOwner != nil {
+			if a.BotOwner.DeliveredAt == 0 && b.AssistantRootClosed != nil {
+				effects = append(effects, store.Effect{Kind: EffectAssistantRootClosed, Subject: a.ID, Payload: payload})
+			} else if a.BotOwner.DeliveredAt != 0 && b.AssistantRootChanged != nil {
+				effects = append(effects, store.Effect{Kind: EffectAssistantRootReconciled, Subject: a.ID, Payload: payload})
+			}
 		}
 		return &store.Opened{ID: o.ID, State: o.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
 			[]store.Event{{Kind: "root_assignment.closed", Subject: id, Payload: payload}}, effects, nil
