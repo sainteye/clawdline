@@ -3,6 +3,7 @@ package projectassistant
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -29,6 +30,7 @@ const (
 	MaxRoutineFollowUpSeconds       = 30 * 24 * 60 * 60
 	MaxRoutineFollowUpChain         = 24
 	MaxRoutineFollowUpTokens        = 500
+	MaxRoutineFollowUpTitleRunes    = 40
 	MaxRoutineRetryAttempts         = 3
 	MaxRoutineRetryDelaySeconds     = 900
 )
@@ -36,8 +38,10 @@ const (
 // Routine belongs to one source Bot, canonical Project and conversation.
 // Legacy interval rows keep their cadence when read or edited.
 type Routine struct {
-	FollowUp         bool             `json:"follow_up,omitempty"`
-	FollowUpChain    int              `json:"follow_up_chain,omitempty"`
+	FollowUp      bool `json:"follow_up,omitempty"`
+	FollowUpChain int  `json:"follow_up_chain,omitempty"`
+	// Title is the follow-up's plain line for the person; older follow-ups have none.
+	Title            string           `json:"title,omitempty"`
 	MemoryRevision   int64            `json:"memory_revision,omitempty"`
 	ID               string           `json:"id"`
 	Key              BotKey           `json:"key"`
@@ -87,6 +91,9 @@ func ValidateRoutine(r Routine) error {
 		}
 	} else if r.FollowUpChain != 0 {
 		return &Failure{Code: Invalid, Field: "follow_up_chain"}
+	}
+	if r.Title != "" && (!r.FollowUp || !ValidRoutineFollowUpTitle(r.Title)) {
+		return &Failure{Code: Invalid, Field: "follow_up_title"}
 	}
 	if r.ID == "" || r.Key.MachineID == "" || r.Key.BotID == "" || r.Project.MachineID != r.Key.MachineID || r.Project.ProjectID == "" || r.Project.CanonicalID == "" || r.ConversationID == "" || r.Version < 1 {
 		return &Failure{Code: Invalid, Field: "routine_owner"}
@@ -140,4 +147,10 @@ func AdvanceRoutine(r Routine, now time.Time) time.Time {
 	}
 	step := time.Duration(r.IntervalSeconds) * time.Second
 	return r.NextDue.Add((now.Sub(r.NextDue)/step + 1) * step)
+}
+
+// ValidRoutineFollowUpTitle accepts one trimmed line of at most
+// MaxRoutineFollowUpTitleRunes characters.
+func ValidRoutineFollowUpTitle(title string) bool {
+	return title != "" && title == strings.TrimSpace(title) && !strings.ContainsAny(title, "\r\n") && utf8.RuneCountInString(title) <= MaxRoutineFollowUpTitleRunes
 }

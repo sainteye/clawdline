@@ -7102,6 +7102,7 @@ export interface ProjectAssistantExportRoutine {
   progress_revision?: number
   project: ProjectAssistantProjectScope
   timeout_seconds: number
+  title?: string
   triggers?: ProjectAssistantExportRoutineTrigger[]
   version: number
 }
@@ -8789,6 +8790,7 @@ export interface ProjectAssistantRoutineDefinition {
   progress?: string
   project: ProjectAssistantProjectScope
   timeout_seconds: number
+  title?: string
   triggers: ProjectAssistantRoutineTrigger[]
   version: number
 }

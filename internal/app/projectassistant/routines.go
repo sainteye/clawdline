@@ -185,6 +185,10 @@ func (r *Engine) prepareFollowUp(f pa.Fence, turnID string, q RoutineRequest, cm
 	if err := pa.ValidateRoutineProgress(note); err != nil {
 		return Mutation{}, err
 	}
+	title := strings.TrimSpace(q.Title)
+	if !pa.ValidRoutineFollowUpTitle(title) {
+		return Mutation{}, runtimeFailure(pa.Invalid, "follow_up_title")
+	}
 	pending, chain := 0, 0
 	for _, d := range x.Routines {
 		if routineFollowUpWaiting(d, x.RoutineRuns) {
@@ -212,11 +216,8 @@ func (r *Engine) prepareFollowUp(f pa.Fence, turnID string, q RoutineRequest, cm
 		return Mutation{}, runtimeFailure(pa.CapacityFull, "follow_up_chain")
 	}
 	now := r.o.Clock()
-	d := pa.Routine{ID: r.o.ID(), Key: f.Key, Project: f.Project, ConversationID: f.ConversationID, Name: note, Instruction: note, TimeoutSeconds: int64(r.o.Limits.ControlWindow() / time.Second), Enabled: true, Version: 1, FollowUp: true, FollowUpChain: chain, MemoryRevision: x.Memory.Revision}
-	// The displayed name is metadata; the complete bounded note remains instruction.
-	if len(d.Name) > pa.MaxRoutineNameBytes {
-		d.Name = "Follow-up / 後續追蹤"
-	}
+	d := pa.Routine{ID: r.o.ID(), Key: f.Key, Project: f.Project, ConversationID: f.ConversationID, Name: title, Title: title, Instruction: note, TimeoutSeconds: int64(r.o.Limits.ControlWindow() / time.Second), Enabled: true, Version: 1, FollowUp: true, FollowUpChain: chain, MemoryRevision: x.Memory.Revision}
+	// The title is the person's line; the complete bounded note remains instruction.
 	d, err := pa.SetRoutineSchedule(d, pa.Routine{}, []pa.RoutineTrigger{{Type: "once", At: now.Add(time.Duration(q.Minutes) * time.Minute).UnixMilli()}}, now)
 	if err != nil {
 		return Mutation{}, err

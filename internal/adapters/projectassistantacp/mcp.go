@@ -562,6 +562,9 @@ func (s *ownedMCPServer) callTool(ctx context.Context, name string, arguments js
 	if name == "manage_project_charter" {
 		return s.manageProjectCharterTool(ctx, arguments)
 	}
+	if name == "manage_project_memory" {
+		return s.manageProjectMemoryTool(ctx, arguments)
+	}
 	if name == "propose_charter_edit" {
 		return s.charterTool(ctx, arguments)
 	}
@@ -1220,7 +1223,7 @@ func mcpTools() []any {
 		tool("withdraw_question", "Withdraw one of your own waiting questions for the user before the user answers it, with a short reason the user sees on the card. Withdraw a question that is superseded by a newer one, duplicated, already settled by later information or your own work, or no longer needed; merge several into one new ask_person question when that is clearer. If another Bot was waiting on it, that Bot receives the withdrawal and your reason as its reply. You cannot answer a question, and memory cards cannot be withdrawn.", map[string]any{"question_id": text(), "reason": text()}, "question_id", "reason"),
 		tool("save_progress", "Replace this routine's entire factual progress note for its next isolated run. Empty content clears it. The cap is 2000 estimated tokens (one per CJK character, one per four others). Oversize, hidden text, prompt links, instructions and secrets are refused without truncation. Reuse the idempotency key on retry.", map[string]any{"idempotency_key": text(), "id": text(), "content": map[string]any{"type": "string"}}, "idempotency_key", "id", "content"),
 		tool("read_progress", "Read one of this Bot's routine progress notes. A routine run already receives its own note as untrusted data. Progress is separate from long-term memory.", map[string]any{"id": text()}, "id"),
-		tool("follow_up", "Set one reminder for your own main conversation. minutes is 1–43200; content states what to check and why (500 estimated tokens). Up to 10 may wait; a chain stops after 24 continuations without a human turn. Routine runs cannot set follow-ups.", map[string]any{"minutes": map[string]any{"type": "integer", "minimum": 1, "maximum": pa.MaxRoutineFollowUpSeconds / 60}, "content": text(), "idempotency_key": text()}, "minutes", "content", "idempotency_key"),
+		tool("follow_up", "Set one reminder for your own main conversation. minutes is 1–43200; title is what the user sees: one plain sentence in the user's language, 40 characters or fewer, no internal IDs or jargon; content is your own note on what to check and why (500 estimated tokens). Up to 10 may wait; a chain stops after 24 continuations without a human turn. Routine runs cannot set follow-ups.", map[string]any{"minutes": map[string]any{"type": "integer", "minimum": 1, "maximum": pa.MaxRoutineFollowUpSeconds / 60}, "title": map[string]any{"type": "string", "maxLength": pa.MaxRoutineFollowUpTitleRunes}, "content": text(), "idempotency_key": text()}, "minutes", "title", "content", "idempotency_key"),
 		tool("cancel_follow_up", "Cancel one waiting follow-up owned by this Bot. Reuse the idempotency key.", map[string]any{"id": text(), "idempotency_key": text()}, "id", "idempotency_key"),
 		tool("read_webhook_guide", "Read the Bot Webhook setup guide for GitHub, CI and other external senders, including how to find the public Cloud address. Works before any routine exists.", map[string]any{
 			"lang": map[string]any{"type": "string", "enum": []string{"en", "zh-Hant"}, "description": "Guide language. Defaults to en."},
@@ -1436,7 +1439,7 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 	code := string(pa.Code(err))
 	result := map[string]any{"code": code}
 	var field string
-	if name == "create_bot" || name == "update_bot" || name == "dispatch_work" || name == "manage_bots" || name == "manage_project_charter" || name == "message_work" || name == "work_status" || name == "propose_charter_edit" || name == "propose_charter_workflow" || name == "report_charter_conflict" || name == "read_playbooks" || name == "propose_playbook_edit" || name == "read_charter" {
+	if name == "create_bot" || name == "update_bot" || name == "dispatch_work" || name == "manage_bots" || name == "manage_project_charter" || name == "manage_project_memory" || name == "message_work" || name == "work_status" || name == "propose_charter_edit" || name == "propose_charter_workflow" || name == "report_charter_conflict" || name == "read_playbooks" || name == "propose_playbook_edit" || name == "read_charter" {
 		var failure *pa.Failure
 		if errors.As(err, &failure) {
 			field = failure.Field

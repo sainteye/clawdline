@@ -96,6 +96,7 @@ type NativeWork struct {
 	leadBotAvailable     func(context.Context) error
 	leadCharterAvailable func(context.Context) error
 	manageProjectCharter func(context.Context, app.LeadCharterRequest) (app.LeadCharterResult, error)
+	manageProjectMemory  func(context.Context, app.LeadProjectMemoryRequest) (app.LeadProjectMemoryResult, error)
 	playbookAccess       func(context.Context) error
 	readPlaybooks        func(context.Context, string) (app.PlaybookRead, error)
 	proposePlaybook      func(context.Context, app.PlaybookEdit) (pa.CharterProposal, error)

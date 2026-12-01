@@ -4128,6 +4128,9 @@
         "follow_up_chain": {
           "type": "integer"
         },
+        "title": {
+          "type": "string"
+        },
         "memory_revision": {
           "type": "integer"
         },
