@@ -3,7 +3,8 @@ import { createPortal } from "react-dom"
 import type * as W from "@clawdline/contract"
 import { authorized, command, errorCode, type SourceClient } from "./client"
 import { canRead, canWrite } from "./view-state"
-import { GroupEditor, TeamApprovals, groupWord, sameGroupProject } from "./Groups"
+import { GroupEditor, GroupFailureLine, TeamApprovals, groupFailure, groupWord, sameGroupProject } from "./Groups"
+import { useQuietOfflineRead } from "./chat-offline-notice"
 import { PaMenu } from "./PaSelect"
 import { BotAvatar } from "./BotAvatar"
 import { GroupActionIcon, GroupAvatar } from "./GroupAvatar"
@@ -26,11 +27,20 @@ import { pictureField, useRoomPictures } from "./room-pictures"
 const identity=(k:W.ProjectAssistantBotKey)=>JSON.stringify([k.machine_id,k.bot_id])
 const merge=(previous:W.ProjectAssistantRoomEntry[],incoming:W.ProjectAssistantRoomEntry[])=>[...new Map([...previous,...incoming].map(line=>[line.seq,line])).values()].sort((a,b)=>a.seq-b.seq)
 type Position={top:number;following:boolean;seq?:string;offset?:number}
+/** Where the room is scrolled, anchored to its first visible line so new lines above do not move it. */
+function roomPosition(el:HTMLElement|null,current:Position):Position {
+  if(!el)return current
+  const top=el.getBoundingClientRect().top
+  const first=[...el.querySelectorAll<HTMLElement>("[data-room-seq]")].find(row=>row.getBoundingClientRect().bottom>top)
+  return {...current,top:el.scrollTop,seq:first?.dataset.roomSeq,offset:first?first.getBoundingClientRect().top-top:undefined}
+}
 
 export function GroupRoom({source,current,group:initial,bots,projectNames,onClose,onChanged,active=true,onOpenMember}:{source:SourceClient;current:()=>readonly SourceClient[];group:W.ProjectAssistantGroup;bots:readonly W.ProjectAssistantBot[];projectNames:ReadonlyMap<string,string>;onClose:()=>void;onChanged:(group:W.ProjectAssistantGroup)=>void;active?:boolean;onOpenMember?:(key:W.ProjectAssistantBotKey)=>void}) {
   const [group,setGroup]=useState(initial),[page,setPage]=useState<W.ProjectAssistantGroupHistoryResponse|null>(null),[lines,setLines]=useState<W.ProjectAssistantRoomEntry[]>([]),[text,setText]=useState(""),[quote,setQuote]=useState<W.ProjectAssistantRoomEntry|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[unknown,setUnknown]=useState(false),[editing,setEditing]=useState<"edit"|"add"|null>(null),[deleting,setDeleting]=useState(false)
   const [membersOpen,setMembersOpen]=useState(false),[paging,setPaging]=useState(false),[following,setFollowing]=useState(true),[host,setHost]=useState<HTMLElement|null>(null)
   const [sending,setSending]=useState<W.ProjectAssistantGroupSendRequest|null>(null)
+  // A read the machine did not answer keeps the room on screen; the follow loop asks again.
+  const offlineRead=useQuietOfflineRead()
   const anchor=useRef<HTMLSpanElement>(null),room=useRef<HTMLElement>(null),memberToggle=useRef<HTMLButtonElement>(null),membersPanel=useRef<HTMLElement>(null),lastFocus=useRef<HTMLElement|null>(null),membersID=useId()
   const language=currentCatalogTag(),w=words(language),timeFormat=chatTimeFormat(language)
   const membersFocus=useRef<"panel"|"header"|null>(null)
@@ -106,13 +116,7 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
     })
     return()=>cancelAnimationFrame(frame)
   },[active,host,!!page])
-  const capturePosition=():Position=>{
-    const el=scroll.current
-    if(!el)return position.current
-    const top=el.getBoundingClientRect().top
-    const first=[...el.querySelectorAll<HTMLElement>("[data-room-seq]")].find(row=>row.getBoundingClientRect().bottom>top)
-    return {...position.current,top:el.scrollTop,seq:first?.dataset.roomSeq,offset:first?first.getBoundingClientRect().top-top:undefined}
-  }
+  const capturePosition=()=>roomPosition(scroll.current,position.current)
   useLayoutEffect(()=>{
     const el=scroll.current,saved=restore.current
     if(!active||!el||!saved)return
@@ -137,12 +141,16 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
       restore.current=capturePosition();linesRef.current=next
       setPage(old=>old&&old.room.revision>answer.room.revision?old:answer);setGroup(old=>answer.group.version>=old.version?answer.group:old);setLines(next)
       if(before||!moreRef.current||gap)rememberMore({before:answer.next_before_seq,hasMore:answer.has_more})
-      setError("")
+      setError("");offlineRead.answered()
       if(answer.group.deleted)changedRef.current(answer.group)
     }catch(e){
       if(!signal.aborted){
         observing.current=false
-        const code=errorCode(e);setError(code);setPage(null)
+        const code=errorCode(e)
+        // Returning from the background, Cloud may not have confirmed the
+        // machine yet; the follow loop reads again in EventRefreshMs.
+        if(offlineRead.failed(code))return
+        setError(code);setPage(null)
         if(["pa_revoked","pa_scope_denied","pa_unpaired"].includes(code)){control.current.abort();linesRef.current=[];setLines([])}
       }
     }finally{if(before)setPaging(false)}
@@ -263,7 +271,7 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
         </Fragment>
       })}
       {outcomes.map(outcome=><GroupMemberOutcome key={outcome.turn_id} outcome={outcome} w={w}/>)}
-      {!lines.length&&!sending&&<p role="status">{page?groupWord("groupEmpty"):error?groupWord("groupUnavailable"):w.chatLoading}</p>}
+      {!lines.length&&!sending&&<p role="status">{page?groupWord("groupEmpty"):error?groupFailure(error):w.chatLoading}</p>}
       {sending&&<article key={sending.command.idempotency_key} data-local-entrance className="pa-room-message pa-room-person pa-sending" aria-live="polite">
         {!lines.some(line=>line.kind==="person"&&line.seq>sentAfter.current&&line.text===sending.text)&&<div className="pa-room-bubble">{(sending.images?.length??0)>0&&<div className="pa-message-pictures">{sending.images!.map((url,index)=><img key={index} src={url} alt={w.picture}/>)}</div>}{sending.text}</div>}
         <small><span className="pa-send-spinner" aria-hidden="true"/>{groupWord("groupWorking")}</small>
@@ -279,7 +287,7 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
         disabled={!writable||unknown} stopDisabled={!writable||unknown} busy={busy} onClearQuote={()=>{}} w={w} mentions={candidates} marks={markDraft}
         images={pictures.images} onAttach={pictures.attachWhen(writable&&!unknown)} onRemoveImage={pictures.remove} onReplaceImage={pictures.replace}/>
       {deleting&&<div role="alert"><p>{groupWord("groupDeleteHint")}</p><button type="button" disabled={busy||unknown} onClick={()=>setDeleting(false)}>{groupWord("groupCancel")}</button><button type="button" disabled={busy||unknown} onClick={()=>void effect(async signal=>{const result=await source.deleteGroup!({command:command(group.key,"delete"),expected_version:group.version},signal);changedRef.current({...group,deleted:true});return result})}>{groupWord("groupDeleteConfirm")}</button></div>}
-      {(error||unknown)&&<p role="alert">{groupWord(unknown?"groupUnknown":"groupUnavailable")} {error&&`(${error})`}</p>}
+      <GroupFailureLine error={error} unknown={unknown} offline={offlineRead.settled}/>
     </footer>
     </div>
     <aside ref={membersPanel} id={membersID} hidden={!membersOpen} inert={!membersOpen} tabIndex={-1} className="pa-room-members pa-side-inspector" aria-label={groupWord("groupMembers")}>

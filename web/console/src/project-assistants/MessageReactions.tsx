@@ -9,6 +9,8 @@ import {BotAvatar} from "./BotAvatar"
 import {MessageMenu} from "./MessageMenu"
 
 const tr=(key:string)=>catalogWord("projectAssistants",key)
+/** A refused reaction in words; the code stays on data-failure-code. */
+const reactionFailure=(code:string,uncertain:boolean)=>tr(uncertain?"reactionUnknown":code==="pa_offline"?"offlineReconnecting":"reactionFailed")
 const refused=new Set(["pa_invalid","pa_scope_denied","pa_stale_version","pa_stale_generation","pa_read_only","pa_disabled","pa_unpaired","pa_unsupported","pa_not_found","pa_idempotency_conflict","pa_capacity_full"])
 const palette=["👍","❤️","😂","🎉","👀","✅"]
 type Intent=W.ProjectAssistantReactRequest|W.ProjectAssistantGroupReactRequest
@@ -132,7 +134,7 @@ export function MessageReactions(props:Target&ActionProps) {
    {shown.map(emoji=><button type="button" className="pa-reaction pa-reaction-own" key={emoji} aria-label={tr("removeReaction")+" "+emoji} title={tr("yourReaction")} disabled={!enabled||busy||!!held||blocked} data-pending={busy||!!held||undefined} onClick={()=>void send(emoji)}>{emoji}<span>{tr("youReaction")}</span></button>)}
    {other.flatMap(a=>a.emojis.map(emoji=><span className="pa-reaction" key={a.id+emoji} title={a.kind==="bot"?a.name:tr("otherReaction")}>{a.kind==="bot"&&a.appearance&&<BotAvatar appearance={a.appearance} size={18}/>} {emoji}<span>{a.kind==="bot"?a.name:tr("otherReaction")}</span></span>))}
    {busy&&<span className="pa-reaction-progress" role="status">{tr("reactionSaving")}</span>}
-   {error&&!busy&&<span className="pa-reaction-error" role="status">{held||blocked?tr("reactionUnknown"):tr("reactionFailed")} ({error}) {held&&<button type="button" disabled={!enabled||busy} onClick={()=>void send()}>{tr("retryReaction")}</button>}</span>}
+   {error&&!busy&&<span className="pa-reaction-error" role="status" data-failure-code={error}>{reactionFailure(error,!!held||blocked)} {held&&<button type="button" disabled={!enabled||busy} onClick={()=>void send()}>{tr("retryReaction")}</button>}</span>}
   </div>}
   <MessageMenu open={menu!==null&&!!hasMenu} anchor={anchor} label={tr("messageActions")} onClose={close}>
    {paletteVisible&&menu!=="more"&&<div className="pa-reaction-palette" role="group" aria-label={tr("chooseReaction")}>{palette.map(emoji=><button type="button" key={emoji} aria-label={tr("reactWith")+" "+emoji} aria-pressed={own?.emojis.includes(emoji)??false} disabled={!enabled||busy||!!held||blocked} onClick={()=>void send(emoji)}>{emoji}</button>)}</div>}
