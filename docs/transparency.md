@@ -6,6 +6,21 @@ The receipt in `web/console/src/pages/transparency/catalog.json` (`sourceChecks`
 
 The page describes a reviewed product revision, not a person's configuration. English and Taiwan Traditional Chinese share the website's language control. Original excerpts stay in their source language. Source links point to the imported product commit; the website build refuses an outdated content snapshot. Each catalog source is a path and, optionally, a `symbol`: a top-level Go or TypeScript declaration (`Type.Method` for a Go method) or a Markdown heading. The catalog never stores a line number; `web/console/src/pages/transparency/source-line.mjs` finds the line, and the website calls it on the files at the imported commit. A symbol that does not occur exactly once fails `source-line.test.mjs`. Until 2026-11-29 the catalog stored lines, which no check verified and which moved with every edit above them.
 
+Session browser guidance now tells an execution to close every tab it opened
+once the work and its verification are finished, unless the person controls
+that tab, is about to take it over, or asked to keep it. The same paragraph
+names `browser_extension_reload_required`: Chrome is connected, the extension
+is too old for a scheduled open, and the person follows the steps in
+Settings → Chrome. Reviewed the browser-use card in English and Taiwan
+Traditional Chinese against that prompt. A Bot's standing prompt and
+`browser_command` carry the same close-when-finished sentence, and the guide
+names the same refusal. Those cards still describe their own mechanisms, so
+only their source receipts are refreshed. A proved absence of a Bot Root is
+recorded without counting as delivery, and an inventory error stays
+incomplete; the handoff and provider cards do not claim otherwise. Refusal
+accounting for an unrecognized Bot tool does not change the tool contracts
+those cards describe.
+
 A Bot's work review can run after a new model session starts. The English
 and Taiwan Traditional Chinese work-completion explanations describe how
 the result returns to the same chat while the previous native history stays
