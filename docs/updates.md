@@ -286,6 +286,9 @@ clawdline dev install [--rev <commit>]     # inside a clawdline checkout
   use raise capacity notices and continue through background cleanup.
 - **Who can start it.** Only the CLI on this machine. The unsigned manifest is a local file the
   CLI hands the updater; no route takes one, so Cloud and a phone cannot install a dev build.
+  A Bot's native shell answers `bot_dev_install_requires_session` before creating a worktree.
+  Run the install from a Session with approval to restart. A Bot can use `clawdline callback`
+  for other commands that must outlive its turn.
   `BeginLocal` refuses a version that is not `-dev.` (`not_a_dev_build`).
 - **The way back.** `v1.0.7-dev.4c41b18` sorts before `v1.0.7`, and a dev build follows the stable
   channel (`ChannelFor`), so the release it went over reads as available: the ordinary signed

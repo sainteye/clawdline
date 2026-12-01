@@ -130,6 +130,7 @@
   "dev.not_release": "這個安裝沒有支援的 release 或 Linux 原始碼部署（current 是 %q）",
   "dev.already": "%s 已經在執行",
   "dev.building": "正在建置 %s（commit %s）…\n",
+  "dev.bot_requires_session": "請在已取得重啟核准的 Clawdline Session 執行 dev 安裝。其他需要跨 Bot 回合執行的指令請使用 clawdline callback。",
   "dev.build_failed": "建置失敗，沒有任何變動：%v",
   "dev.refused": "切換遭拒：%v",
   "dev.switch_failed": "切換沒有開始，%s 仍在執行：%v",

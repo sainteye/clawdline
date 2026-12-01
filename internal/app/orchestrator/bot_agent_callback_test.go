@@ -3,6 +3,8 @@
 package orchestrator
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -13,7 +15,7 @@ import (
 func TestABotAgentCallbackWakesTheBot(t *testing.T) {
 	b, ctx, current, _, completed := botAgentFixture(t)
 	id := "c0000000-0000-4000-8000-0000000000b1"
-	req := callbackRequest(t, id, "sh", "-c", "echo deployed")
+	req := callbackRequest(t, id, "sh", "-c", "while [ ! -f release ]; do sleep 0.05; done")
 	req.Root = RootRef{SessionID: botConversation, Assistant: "codex"}
 	out, err := b.StartCallback(ctx, req)
 	if err != nil {
@@ -23,6 +25,10 @@ func TestABotAgentCallbackWakesTheBot(t *testing.T) {
 	if o == nil || o.Fence != current.Fence || o.TurnID != current.ActiveTurnID || !o.ContinueOnCompletion ||
 		out.Record.Root != nil || out.Record.RootTerminalID != "" {
 		t.Fatalf("not the Bot's callback: %+v owner %+v", out.Record, o)
+	}
+	current.ActiveTurnID = ""
+	if err := os.WriteFile(filepath.Join(req.Dir, "release"), nil, 0600); err != nil {
+		t.Fatal(err)
 	}
 	r := settledWithin(t, b, ctx, id, 10*time.Second)
 	if r.State != StateSuccess || r.Notice != nil {

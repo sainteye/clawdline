@@ -78,6 +78,9 @@ func devInstall(stdout, stderr io.Writer, rev string, port int, r runner) int {
 		fmt.Fprintf(stderr, "clawdline dev install: "+format+"\n", a...)
 		return 1
 	}
+	if os.Getenv(config.BotNativeProcessEnv) == "1" {
+		return fail("bot_dev_install_requires_session: %s", cliCopy("ops", "dev.bot_requires_session", "Run dev install in a Clawdline Session with approval to restart. For other commands that must outlive a Bot turn, use clawdline callback."))
+	}
 	top, err := gitOutput("", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return fail(cliCopy("ops", "dev.not_checkout", "run it inside a clawdline checkout: %v"), err)

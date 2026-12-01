@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/sainteye/clawdline/internal/config"
 )
 
 func TestADevBuildIsNamedForTheReleaseItGoesOver(t *testing.T) {
@@ -32,6 +34,20 @@ func (r *sourceDevRunner) run(dir string, out, stderr io.Writer, name string, ar
 	r.calls = append(r.calls, dir+" "+name+" "+strings.Join(args, " "))
 	return r.err
 }
+
+func TestDevInstallFromABotNativeProcessRequiresASession(t *testing.T) {
+	t.Setenv(config.BotNativeProcessEnv, "1")
+	t.Chdir(t.TempDir())
+	r := &sourceDevRunner{}
+	var out, stderr bytes.Buffer
+	if code := devInstall(&out, &stderr, "HEAD", 0, r); code != 1 ||
+		!strings.Contains(stderr.String(), "bot_dev_install_requires_session") ||
+		!strings.Contains(stderr.String(), "clawdline callback") ||
+		out.Len() != 0 || len(r.calls) != 0 {
+		t.Fatalf("dev install returned %d, output %q, error %q, commands %v", code, out.String(), stderr.String(), r.calls)
+	}
+}
+
 func TestSourceDevUsesTheSameEntryAndPreservesDeploymentFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name, platform string

@@ -5,6 +5,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -49,6 +50,57 @@ func TestStoragePreparationOutlivesTheShortLeaseRequest(t *testing.T) {
 	leases, err := b.Leases(ctx)
 	if err != nil || len(leases) != 1 || leases[0].Holder != nil || len(leases[0].Queue) != 1 {
 		t.Fatal("preparation must persist a waiter without holding compilation", leases, err)
+	}
+}
+
+func TestNewCompileWaiterSurvivesStorageMaintenance(t *testing.T) {
+	b, ctx := newTestBroker(t)
+	enableTestResources(t, b)
+	b.AsyncResourceAdmission = true
+	now := time.Unix(1700000000, 123000000)
+	b.Clock = func() time.Time { return now }
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	releaseMaintenance := sync.OnceFunc(func() { close(release) })
+	maintenanceDone := make(chan error, 1)
+	go func() {
+		maintenanceDone <- b.Resources.Maintenance(ctx, func() error {
+			close(entered)
+			<-release
+			return nil
+		})
+	}()
+	<-entered
+	defer func() {
+		releaseMaintenance()
+		if err := <-maintenanceDone; err != nil {
+			t.Error(err)
+		}
+		waitPreparationIdle(t, b)
+	}()
+
+	req := LeaseRequest{Resource: ResourceCompile, RequestID: uuid.NewString(), Holder: "compile during storage maintenance"}
+	if answer, err := b.Acquire(ctx, req); err != nil || answer.HoldReason != "storage_preparing" {
+		t.Fatal(answer, err)
+	}
+	b.resourcePreparation.mu.Lock()
+	finished := b.resourcePreparation.done
+	b.resourcePreparation.mu.Unlock()
+	select {
+	case <-finished:
+		t.Fatal("the first liveness check cancelled a fresh persisted waiter")
+	case <-time.After(time.Duration(leaseRetry)*time.Second + 250*time.Millisecond):
+	}
+
+	releaseMaintenance()
+	waitPreparationIdle(t, b)
+	events, err := b.Store.LatestEvents(ctx, "resource.preparation.finished", []string{req.RequestID})
+	if err != nil || len(events) != 1 {
+		t.Fatal("the original worker did not prepare the lease", events, err)
+	}
+	if answer, err := b.Acquire(ctx, req); err != nil || answer.State != "granted" {
+		t.Fatal(answer, err)
 	}
 }
 

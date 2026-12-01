@@ -129,6 +129,7 @@
   "dev.not_release": "this installation has no supported release or Linux source deployment (current is %q)",
   "dev.already": "%s is already running",
   "dev.building": "building %s from %s…\n",
+  "dev.bot_requires_session": "Run dev install in a Clawdline Session with approval to restart. For other commands that must outlive a Bot turn, use clawdline callback.",
   "dev.build_failed": "the build failed, and nothing was changed: %v",
   "dev.refused": "the switch was refused: %v",
   "dev.switch_failed": "the switch did not start, and %s still runs: %v",

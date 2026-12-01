@@ -6,11 +6,13 @@ package projectassistantacp
 import (
 	"context"
 	"errors"
-	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"os"
 	"path/filepath"
+	"slices"
 
+	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/config"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -129,6 +131,7 @@ func (p *Provider) Open(ctx context.Context, q app.OpenRequest, sink func(contex
 		}
 		q.Extensions.Skills += guidance
 	}
+	c.Environment = append(slices.Clip(c.Environment), config.BotNativeProcessEnv+"=1")
 	proc, err := StartProcess(ctx, ProcessOptions{Configuration: c, Directory: q.Directory, Limits: p.o.Limits})
 	if err != nil {
 		// StartProcess can fail after an uncertain startup cleanup. Preserve

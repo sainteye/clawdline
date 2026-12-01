@@ -73,6 +73,13 @@ func preparationIdentity(w store.LeaseRow) string {
 	}{w.Session, w.CallbackTaskID, w.PID, w.ProcessStart.Unix()})
 }
 
+func samePreparationWaiter(current, original store.LeaseRow) bool {
+	// Lease rows round-trip through SQLite as Unix seconds.
+	return current.RequestID == original.RequestID &&
+		current.RequestedAt.Unix() == original.RequestedAt.Unix() &&
+		preparationIdentity(current) == preparationIdentity(original)
+}
+
 func (b *Broker) preparedResourceLease(ctx context.Context, req LeaseRequest, w store.LeaseRow) (bool, error) {
 	b.resourcePreparation.mu.Lock()
 	seen := b.resourcePreparation.receipts
@@ -180,7 +187,7 @@ func (b *Broker) pollResourcePreparation(ctx context.Context, w store.LeaseRow, 
 		}
 		present := false
 		for _, current := range st.Waiters {
-			if run.Err() == nil && current.RequestID == w.RequestID && current.RequestedAt.Unix() == w.RequestedAt.Unix() && preparationIdentity(current) == result.Identity && b.now().Sub(current.AskedAt) <= waiterSilence {
+			if run.Err() == nil && samePreparationWaiter(current, w) && b.now().Sub(current.AskedAt) <= waiterSilence {
 				present = true
 				break
 			}
@@ -226,7 +233,7 @@ func (b *Broker) watchResourcePreparation(ctx context.Context, cancel context.Ca
 			st, err := b.Store.Lease(ctx, ResourceCompile, compileKey)
 			present := false
 			for _, current := range st.Waiters {
-				if current.RequestID == w.RequestID && current.RequestedAt.Equal(w.RequestedAt) && preparationIdentity(current) == preparationIdentity(w) && b.now().Sub(current.AskedAt) <= waiterSilence {
+				if samePreparationWaiter(current, w) && b.now().Sub(current.AskedAt) <= waiterSilence {
 					present = true
 					break
 				}
