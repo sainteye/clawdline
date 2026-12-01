@@ -307,7 +307,7 @@ func (p *Publisher) publishStatuses(ctx context.Context, reading sessionReading,
 			"waiting_for": row["waiting_for"], "waiting_for_omitted": row["waiting_for_omitted"],
 			"background_reading": row["background_reading"], "background_omitted": row["background_omitted"],
 			"attention_count": row["attention_count"], "owed": row["owed"],
-			"acceptance": row["acceptance"], "disposition": row["disposition"],
+			"acceptance": row["acceptance"], "disposition": row["disposition"], "report_close": row["report_close"],
 			"coordination": row["coordination"],
 			// What the list titles the row by. A new child's label and
 			// Project can settle a pass after the Session first appears;

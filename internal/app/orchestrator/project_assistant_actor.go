@@ -744,6 +744,10 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 			}
 		}
 	}
+	if r.Result != nil {
+		s.Link.Close = r.Result.CloseDecision()
+		s.Link.CloseBlocker = WorkAutoCloseChildBlocker(r)
+	}
 	if r.State == StateFailure && r.botWorker() && r.Stalled() {
 		s.Link.ReviewEndReason = assistantWorkStalled
 	}

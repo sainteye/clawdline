@@ -191,7 +191,7 @@ internal/app/orchestrator.RespawnLimit # parameter: retries descending from one 
 internal/app/orchestrator.reclaimForeignLimit # page: foreign checkouts one sweep report names; the count is whole (W6, limits N11)
 internal/app/orchestrator.reclaimSweepLimit # parameter: subjects one reclamation sweep asks git about; the rest are the next sweep's (W6, broker-design #29)
 internal/app/orchestrator.rootLabelLimit # admission: a root label (limits N8's silent cut, C3)
-internal/app/orchestrator.sessionSummaryLimit # admission: a delivery receipt's sentence
+internal/domain/session.ReportTextLimit # admission: short delivery receipt text
 internal/app/orchestrator.stallIdleLimit # parameter: how long a briefed, unsigned child reads idle before its one nudge (limits: A child that stalls after its briefing)
 internal/app/orchestrator.stallReportLimit # parameter: how long it stays idle after the nudge before its root is told it stalled (limits: A child that stalls after its briefing)
 internal/app/orchestrator.summaryLimit # admission: a child summary, cut silently (limits N8: W2 stores it whole, D25)

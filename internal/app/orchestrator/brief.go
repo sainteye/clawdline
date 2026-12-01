@@ -230,6 +230,9 @@ func (b *Broker) writeChildReport(w func(string, ...any), r Record, dir string, 
 	w(`{"clawdline_protocol": 1,`)
 	w(` "task_id": %q,`, r.ID)
 	w(` "status": "success",`)
+	if r.botWorker() {
+		w(` "close": {"decision": "ready"},`)
+	}
 	w(` "summary": "<outcome>\n\n<verification>\n\n<remaining work, if any>",`)
 	w(` "symbols": ["<every name your change introduced>", "..."],`)
 	w(` "artifacts": ["artifacts/<file>", "..."],`)
@@ -246,6 +249,11 @@ func (b *Broker) writeChildReport(w func(string, ...any), r Record, dir string, 
 	w("```")
 	w("")
 	w(`- "status" is "failure" when you could not do it. `+"`last` is `pass`, `fail` or `skipped`; `scope` is one line of at most %d characters.", taskdir.VerificationScopeLimit)
+	if r.botWorker() {
+		w(`- Use "close":{"decision":"ready"} when your side is done. The dispatcher merges and the daemon checks safety.`)
+		w(`- Keep open with "close":{"decision":"keep","reason":"<plain language>"}. Add "until":"landing" only if landing is the sole condition. Omission means keep (not stated).`)
+		w("  做完請填 ready，由派工者合併。若須保留，填 keep 和原因；只等落地時加 until: landing。省略代表保留（未說明）。")
+	}
 	w("- Escape bullet line breaks with `\\n`.")
 	w("- `verification` is a placeholder. If you ran nothing, keep `skipped` or omit the field; never claim a pass.")
 	w("- If a shared dependency directory is not writable, keep changes here; commit if possible. Report `status: failure`, `verification.last: fail`; put the command to rerun and error in `verification.scope`, changed source paths in `artifacts`, and unverified work and commit state in `summary`.")

@@ -1226,6 +1226,8 @@
         "result_message_id": {
           "type": "string"
         },
+        "close": {"$ref": "common.schema.json#/$defs/SessionReportClose"},
+        "close_blocker": { "type": "string", "description": "Daemon close refusal code known at report time." },
         "auto_close": { "type": "boolean", "default": true, "description": "Whether a verified, landed work Session may close automatically." },
         "continuation_enabled": { "type": "boolean", "description": "Whether the work Session stays open between reports." },
         "report_round": { "type": "integer", "description": "The most recent round the work Session reported." },

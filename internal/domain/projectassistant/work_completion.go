@@ -12,7 +12,7 @@ func WorkCompletionTask(turn Turn) string {
 	if !ok {
 		return ""
 	}
-	task, _, _ := strings.Cut(id, "/report/")
+	task, _, _ := strings.Cut(id, "/")
 	return task
 }
 
@@ -23,3 +23,30 @@ func QueuedWorkCompletion(turn Turn) bool {
 // ReviewsWork reports the per-Bot default: every dispatched task queues one
 // review turn unless the person turned the setting off.
 func (b Bot) ReviewsWork() bool { return b.WorkReview != "off" }
+
+// WorkReportText presents the decision in the persisted Bot report itself.
+func WorkReportText(link WorkLink, summary string) string {
+	if link.Close.Decision == "" {
+		return summary
+	}
+	note := ""
+	switch {
+	case link.Close.Unstated:
+		note = "Close decision: keep — not stated. The agent did not state a decision. / 關閉決策：保留，未說明。"
+	case link.Close.Decision == "keep":
+		note = "Close decision: keep / 關閉決策：保留\n" + link.Close.Reason
+		if link.Close.Until == "landing" {
+			note += "\nRecheck on landing. / 落地時重新檢查。"
+		}
+	default:
+		note = "Close decision: ready / 關閉決策：可關閉"
+	}
+	if link.CloseBlocker != "" {
+		note += "\nAutomatic close blocked / 無法自動關閉: " + link.CloseBlocker
+	}
+	// Preserve the full decision even when the worker filled the Bot message budget.
+	if n := MaxMessageBytes - len(note) - len("\n\n"); len(summary) > n {
+		summary = strings.ToValidUTF8(summary[:n], "")
+	}
+	return summary + "\n\n" + note
+}

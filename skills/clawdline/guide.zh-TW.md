@@ -665,12 +665,10 @@ clawdline callback --title "The hosted console serves <sha>" --work-id <item id>
 clawdline item finish <item id> … --deployment "what went live, where, which version (callback <callback id>)"
 ```
 
-**8. 回報這個 turn**：`clawdline session report --summary "…"`（§7）。
+**8. 回報這個 turn**：`clawdline session report --summary "…" --close ready`（§7）。
 
-**9. 保留負責項目的 Session**：看板項目完成或取消，只會解除它的指派，不會結束原本負責的 Session。
-執行 `session report` 後，讓這個 Session 保持開啟，以便處理後續工作。不要只因項目到達 `done` 或
-`cancelled` 就執行 `clawdline session close`。使用者之後可以明確要求關閉。Agent 派出的 child 則由
-broker 在任務結束後，依 `clawdline guide child` 的 child 分頁規則另外關閉。
+**9. 讓 daemon 依回報處理。** Bot 開啟的 Root 若回報可關閉，會等落地、Bot 審查和安全檢查通過。看板
+項目完成或取消只會解除指派。
 
 **被拒絕時。** `version_conflict`：同一個指令再跑一次，它會重讀版本。`steps_incomplete`：還有 step
 沒勾。其他代碼：先看 §12，再看涵蓋它的那個部分。
@@ -1177,7 +1175,7 @@ clawdline task verification-note --port "$PORT" --key "readout-$TASK_ID" \
 動作：
 
 ```sh
-clawdline session report --summary "One concrete sentence about what was delivered."
+clawdline session report --summary "One concrete sentence about what was delivered." --close ready
 ```
 
 它會在你的 session 那一列畫一個勾：**已交付，等待驗收**。它比 landing 弱，也不代表有人 review 過。只有
@@ -1193,7 +1191,11 @@ terminal 還掛著同一個 conversation 時顯示。
   `CLAWDLINE_PROTOCOL_SESSION_FILE` 找出你的 conversation（都沒有就用
   `--conversation`），向 `GET /v1/orchestrator/whoami` 問出 terminal，再把 `{"summary"}` 送到
   `POST /v1/orchestrator/sessions/<terminal>/complete`。
-- summary 長度為 1–500 字元。舊式呼叫未帶 key 時，每次建立新收據，以最新的為準。
+- Session 可以結束時，填寫 `--close ready`。Bot 開啟的 Root 若有程式碼交付，可在乾淨的工作樹用
+  `--landed-commit <完整 SHA>` 提供落地提交。Daemon 會等 Bot 審查、落地證明、寬限期及安全檢查。
+- 仍需保留時，填寫 `--close keep --close-reason "<白話原因>"`。只有在等落地時，加上
+  `--close-until landing`。省略決策時，Bot 與 Session 清單會顯示保留（未說明）。續做後可在新回報更新。
+- 摘要與保留原因長度為 1–500 字元。舊式呼叫未帶 key 時，每次建立新收據，以最新的為準。
 - 大型 Git 交付使用 `clawdline session report --summary "…" --evidence-file <JSON>`。
   UTF-8 證據檔最多 256 KiB、4,096 筆完整提交識別碼，將完全相同的摘要綁定至通過的 Git
   交付閘門，以及基線和逐檔歸屬清單的 SHA-256。版本 1 格式與責任邊界見 `docs/session-delivery.md`。

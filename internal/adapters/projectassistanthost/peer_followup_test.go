@@ -421,7 +421,7 @@ func mainPeerDispatchReviewsOneBrokerResult(t *testing.T, early bool) {
 	}
 	reviewer := fixtureReceive(t, f.p.sessions)
 	review := fixtureReceive(t, f.p.sent)
-	if reviewer.q.Bot.Key != target.Key || review.Turn.PeerWorkID != link.TaskID || review.Quote == nil || review.Quote.Text != "Session report." {
+	if reviewer.q.Bot.Key != target.Key || review.Turn.PeerWorkID != link.TaskID || review.Quote == nil || !strings.HasPrefix(review.Quote.Text, "Session report.") {
 		t.Fatalf("broker result did not reach the intended review: %+v", review)
 	}
 	record, _, err := f.o.Broker.Record(t.Context(), link.TaskID)

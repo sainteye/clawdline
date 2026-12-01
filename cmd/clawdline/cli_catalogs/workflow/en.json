@@ -1,4 +1,8 @@
 {
+  "session.close": "ready or keep",
+  "session.close_reason": "why the Session needs to stay open",
+  "session.close_until": "landing, when it is the only remaining condition",
+  "session.close_invalid": "Use --close ready, or --close keep --close-reason <text> with optional --close-until landing.",
   "session.landed_commit": "full commit ID on main for the current checkout",
   "session.landed_commit_invalid": "Use the full commit ID with --landed-commit.",
   "session.evidence_file": "complete verified delivery evidence JSON file",

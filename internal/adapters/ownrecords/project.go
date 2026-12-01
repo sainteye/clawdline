@@ -113,14 +113,16 @@ func verifiedSessionLanding(l *Landing) bool {
 
 // Work is one row's work projection.
 type Work struct {
-	State        string
-	Provenance   string
-	Note         string
-	Since        int64
-	MovedBy      string
-	PersonNeeded *bool
-	Owed         *contract.WorkOwed
-	Disposition  *contract.WorkDisposition
+	ReportClose         *contract.SessionReportClose
+	ReportCloseFromTask bool
+	State               string
+	Provenance          string
+	Note                string
+	Since               int64
+	MovedBy             string
+	PersonNeeded        *bool
+	Owed                *contract.WorkOwed
+	Disposition         *contract.WorkDisposition
 	// Waiting is the live broker work owned by this Session, in store order.
 	// It is independent of the terminal state: a moving or unreadable
 	// terminal does not cancel its outstanding work.
@@ -265,6 +267,12 @@ func (s Snapshot) Work(l Live, terminalState string) Work {
 	}
 	state := projectWorkState(in)
 	out := Work{State: state, Provenance: "broker", Waiting: outstanding}
+	if own != nil {
+		out.ReportClose = own.ReportClose
+		out.ReportCloseFromTask = true
+	} else if delivery != nil {
+		out.ReportClose = delivery.ReportClose
+	}
 
 	if state != "milestone_complete" && state != "work_complete" {
 		return out

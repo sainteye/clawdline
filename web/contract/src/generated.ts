@@ -1957,6 +1957,7 @@ export interface BrokerRootCleanupEligibility {
  * produce `landed`.
  */
 export interface BrokerSessionDelivery {
+  close?: SessionReportClose
   created: boolean
 
   /**
@@ -1988,6 +1989,18 @@ export interface BrokerSessionDelivery {
    * open. Unknown is not zero.
    */
   open_todos_unknown: boolean
+}
+
+export interface BrokerSessionDeliveryLanding {
+  checkout: string
+  commit: string
+}
+
+export interface BrokerSessionReport {
+  close?: SessionReportClose
+  delivery_evidence?: string
+  landing?: BrokerSessionDeliveryLanding
+  summary: string
 }
 
 export interface BrokerSourceReading {
@@ -9253,6 +9266,12 @@ export interface ProjectAssistantWorkLink {
    */
   auto_close: boolean
   board_item_id: string
+  close?: SessionReportClose
+
+  /**
+   * Daemon close refusal code known at report time.
+   */
+  close_blocker?: string
 
   /**
    * Whether the work Session stays open between reports.
@@ -12199,6 +12218,30 @@ export interface SessionRecord {
   bytes: number
 }
 
+/**
+ * The reporting agent’s close decision. Omission means keep with reason not
+ * stated. A keep that explicitly names landing as its only remaining condition may
+ * be re-evaluated on verified integration.
+ */
+export interface SessionReportClose {
+  decision: string
+
+  /**
+   * Required for keep. Preserved as written.
+   */
+  reason?: string
+
+  /**
+   * Daemon projection of an omitted decision. Report authors omit this field.
+   */
+  unstated?: boolean
+
+  /**
+   * Optional for keep when verified landing is the only remaining condition.
+   */
+  until?: string
+}
+
 export interface SessionRotation {
   idleSecondsLimit: number
   recordBytesLimit: number
@@ -12338,6 +12381,7 @@ export interface SessionRow {
    */
   provider_block?: string
   recap?: SessionRecap
+  report_close?: SessionReportClose
   root_assignment?: RootAssignmentRecord
 
   /**

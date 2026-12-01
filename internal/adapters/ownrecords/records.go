@@ -6,6 +6,7 @@ import (
 	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // These are the Swift app's on-disk records, spelled as it writes them
@@ -64,7 +65,8 @@ type Task struct {
 	FinishedAt       *Seconds `json:"finished_at"`
 	ResultVerifiedAt *Seconds `json:"result_verified_at"`
 
-	BotDispatch *BotDispatch `json:"-"`
+	BotDispatch *BotDispatch         `json:"-"`
+	ReportClose *session.ReportClose `json:"-"`
 
 	// CallbackIntent is set only on this daemon's own callback records
 	// (orchestrator.Record.Callback): a command the root handed to the daemon
@@ -204,10 +206,11 @@ type Identity struct {
 // SessionDelivery is a session's own "this turn is delivered" receipt.
 type SessionDelivery struct {
 	Identity
-	Summary    string   `json:"summary"`
-	ReportedAt Seconds  `json:"reported_at"`
-	Settled    bool     `json:"settled"`
-	Landing    *Landing `json:"landing"`
+	Summary     string               `json:"summary"`
+	ReportedAt  Seconds              `json:"reported_at"`
+	ReportClose *session.ReportClose `json:"-"`
+	Settled     bool                 `json:"settled"`
+	Landing     *Landing             `json:"landing"`
 }
 
 // RootAssignment is an independently owned Feature Root.

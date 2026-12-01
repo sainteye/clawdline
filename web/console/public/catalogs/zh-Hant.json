@@ -12775,6 +12775,8 @@
   "resourceCoordination.waits": "檔案等待",
   "session.archiveCommand": "封存 Session",
   "session.attentionAria": "關注，待處理 {arg0} 筆便條",
+  "session.reportCloseKeep": "保留 Session：{arg0}",
+  "session.reportCloseNotStated": "未說明",
   "session.attentionText": "關注 · 待處理 {arg0}",
   "session.botWorkFinished": "已停止接收 Bot 的追加指示",
   "session.childCloseAt": "將於 {arg0} 自動關閉",

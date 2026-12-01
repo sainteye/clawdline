@@ -343,17 +343,27 @@ conversation. Both child tasks and independently owned Bot Roots keep the
 choice in their durable dispatch records. Ordinary Sessions and non-Bot Roots
 do not enter this sweep.
 
+Each authenticated report can request `"close":{"decision":"ready"}` or
+`"close":{"decision":"keep","reason":"…"}`. A missing decision means keep
+with the localized reason “not stated.” The Bot receives the decision in its
+work report, and the Session list shows why a Session was kept. An explicit
+keep remains in effect until a newer report replaces it. A keep that also
+specifies `"until":"landing"` authorizes re-evaluation once the required
+integration is proved. The reason stays verbatim. The daemon never infers
+permission from the wording of a reason.
+
 A child needs a successful report, a settled dispatcher review and a broker
 landing on `main`. An integrated round can settle after the exact dispatcher's
 review turn succeeds, or after the Bot has opted out of review and the dispatch
 did not request one. A pending correction, failed or unreadable review, or
-expired review keeps the Session open. Explicit `message_work close` finishes
-the child's review. The daemon still checks landing and safe closeability
-before it stops the worker.
+expired review keeps the Session open. A ready worker leaves merging to its
+dispatcher. Recording the landing makes the worker eligible for the same
+automatic close sweep. A successful, integrated review round settles through
+the existing broker path, without a `message_work close` call.
 
 A Root needs a current `clawdline session report`, delivery to the opening Bot
 and a settled review. A Root can name its full commit with
-`clawdline session report --summary "…" --landed-commit <full SHA>` from the
+`clawdline session report --summary "…" --close ready --landed-commit <full SHA>` from the
 clean delivery checkout. The daemon also accepts the Git head and checkout in
 structured delivery evidence or an exact Board landing recorded for the
 assignment and conversation. A summary alone supplies no Git identity. Both
@@ -371,9 +381,10 @@ also keeps the Session open. The viewer book holds 256 leases and treats
 overflow as an unknown audience for the lease interval.
 
 After a task change or Root report, one coalesced check can run on the existing
-broker beat, normally every five seconds. The fallback checks once per minute
-and requires at least two minutes since the receipt and last known Session
-activity. The first pass after a daemon restart waits two minutes for viewers
+broker beat, normally every five seconds. The fallback checks once per minute.
+Both paths honor a two-minute grace from the current report and, for children,
+from the landing receipt. This gives the dispatcher or viewer time for a
+follow-up. The fallback also requires two minutes of known inactivity. The first pass after a daemon restart waits two minutes for viewers
 to renew. Each pass rotates through candidates and attempts at most one,
 off the request path. Git runs only for the selected candidate, after the
 cheap filters. The guarded close rereads the audit and its version inside the
@@ -381,7 +392,10 @@ terminal lane, checks current Git ancestry and checkout state, and reads
 viewer evidence again before using the ordinary non-force close.
 
 The audit log records `session.auto_close_started`, `session.auto_closed`,
-or `session.auto_close_refused` with the work ID and reason. A restart
+or `session.auto_close_refused` with the work ID and reason. A refusal uses a
+stable code in the report or a durable Bot chat follow-up. Repeated checks
+of the same report and blocker do not produce another message or a model turn.
+A restart
 reconstructs candidates from durable task, report and landing records. It
 can retry the same verified execution or leave a missing or changed execution
 alone. The close leaves checkout removal to the ownership and occupancy rules

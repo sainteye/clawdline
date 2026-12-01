@@ -759,14 +759,11 @@ clawdline callback --title "The hosted console serves <sha>" --work-id <item id>
 clawdline item finish <item id> … --deployment "what went live, where, which version (callback <callback id>)"
 ```
 
-**8. Report the turn**: `clawdline session report --summary "…"` (§7).
+**8. Report the turn**: `clawdline session report --summary "…" --close ready` (§7).
 
-**9. Leave the owning Session open.** Completing or cancelling a Board item releases its assignment;
-it does not end the Session that owned it. After `session report`, leave the Session available for
-follow-up work. Do not run `clawdline session close` merely because the item reached `done` or
-`cancelled`. A person may explicitly ask to close the Session later. The broker separately closes
-an agent-dispatched child's tab after that child's task ends, under the child-tab rule in
-`clawdline guide child`.
+**9. Give the daemon time to act on the report.** A Bot-opened Root that reports ready can close
+after verified landing, Bot review and the safety checks. A Board item reaching `done` or
+`cancelled` only releases the assignment.
 
 **When something is refused.** `version_conflict`: run the same command again; it rereads the
 version. `steps_incomplete`: a step is still open. Any other code: §12, then the part that covers
@@ -1362,7 +1359,7 @@ When your turn is genuinely finished — the work done, verified and committed w
 make this your last action before the final answer:
 
 ```sh
-clawdline session report --summary "One concrete sentence about what was delivered."
+clawdline session report --summary "One concrete sentence about what was delivered." --close ready
 ```
 
 It draws one check on your session's row: **delivered, awaiting approval**. It is weaker than a
@@ -1380,7 +1377,13 @@ conversation.
   or the daemon-published `CLAWDLINE_PROTOCOL_SESSION_FILE` for an owned Gemini conversation
   (`--conversation` otherwise), asks `GET /v1/orchestrator/whoami` for the terminal, and posts
   `{"summary"}` to `POST /v1/orchestrator/sessions/<terminal>/complete`.
-- The summary is 1–500 characters. Legacy calls without a key create a new receipt; the newest counts.
+- Use `--close ready` when the Session can end. A Bot-opened Root with code can specify
+  `--landed-commit <full SHA>` from a clean checkout. The daemon waits for review, proven landing,
+  a grace period and its existing safety checks.
+- Use `--close keep --close-reason "<plain-language reason>"` when it needs to stay open.
+  Add `--close-until landing` only when landing is the sole condition. If omitted, the Bot
+  and the Session list show keep (not stated). A new report after resuming can change the decision.
+- The summary and keep reason are 1–500 characters. Legacy calls without a key create a new receipt; the newest counts.
 - For a large Git delivery, use `clawdline session report --summary "…" --evidence-file <JSON>`.
   The UTF-8 document (at most 256 KiB and 4,096 full commit IDs) binds the exact summary to a
   passed Git delivery check and the SHA-256 digests of its baseline and ownership manifest.

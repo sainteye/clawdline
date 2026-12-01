@@ -17,6 +17,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -172,16 +173,17 @@ type RootRef struct {
 // dropped: a broker that silently discards a field the protocol documents is
 // how a protocol stops being one.
 type Result struct {
-	InvestigationReport json.RawMessage `json:"investigation_report,omitempty"`
-	Protocol            int             `json:"clawdline_protocol"`
-	TaskID              string          `json:"task_id"`
-	Secret              string          `json:"task_secret"`
-	Status              string          `json:"status"`
-	ReportRound         int             `json:"report_round,omitempty"`
-	Summary             string          `json:"summary"`
-	Symbols             []string        `json:"symbols,omitempty"`
-	Artifacts           []string        `json:"artifacts,omitempty"`
-	Review              json.RawMessage `json:"review,omitempty"`
+	InvestigationReport json.RawMessage      `json:"investigation_report,omitempty"`
+	Protocol            int                  `json:"clawdline_protocol"`
+	TaskID              string               `json:"task_id"`
+	Secret              string               `json:"task_secret"`
+	Status              string               `json:"status"`
+	Close               *session.ReportClose `json:"close,omitempty"`
+	ReportRound         int                  `json:"report_round,omitempty"`
+	Summary             string               `json:"summary"`
+	Symbols             []string             `json:"symbols,omitempty"`
+	Artifacts           []string             `json:"artifacts,omitempty"`
+	Review              json.RawMessage      `json:"review,omitempty"`
 	// PairingComparison contains fingerprints observed over the helper's existing remote access.
 	PairingComparison json.RawMessage `json:"pairing_comparison,omitempty"`
 	Verify            *Verification   `json:"verification,omitempty"`
@@ -202,6 +204,32 @@ type Result struct {
 	// with the reason otherwise.
 	Carries    []string `json:"carries,omitempty"`
 	FinishedAt string   `json:"finished_at,omitempty"`
+}
+
+func (r Result) CloseDecision() session.ReportClose {
+	if r.Close == nil {
+		return session.EffectiveReportClose(session.ReportClose{})
+	}
+	return *r.Close
+}
+
+func decodeResult(body []byte, out *Result) error {
+	type resultFields Result
+	wire := struct {
+		*resultFields
+		Close json.RawMessage `json:"close"`
+	}{resultFields: (*resultFields)(out)}
+	if err := json.Unmarshal(body, &wire); err != nil {
+		return err
+	}
+	if len(wire.Close) != 0 {
+		close, err := session.ParseReportClose(wire.Close)
+		if err != nil {
+			return err
+		}
+		out.Close = &close
+	}
+	return nil
 }
 
 // Verification is the child's own account of what it ran.
@@ -381,7 +409,7 @@ func (r Root) readResult(id, name string) (Result, []byte, error) {
 		return Result{}, nil, err
 	}
 	var out Result
-	if err := json.Unmarshal(body, &out); err != nil {
+	if err := decodeResult(body, &out); err != nil {
 		return Result{}, body, err
 	}
 	return out, body, nil
@@ -413,7 +441,7 @@ func (r Root) ReadReady(id string) (Result, []byte, bool) {
 		return Result{}, nil, false
 	}
 	var out Result
-	if json.Unmarshal(body, &out) != nil {
+	if decodeResult(body, &out) != nil {
 		return Result{}, nil, false
 	}
 	return out, body, true

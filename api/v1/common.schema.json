@@ -4,6 +4,18 @@
   "title": "Shared wire vocabulary",
   "description": "Types more than one route speaks. A word that means the same thing in two places is defined once, so the two cannot drift apart.",
   "$defs": {
+    "SessionReportClose": {
+      "description": "The reporting agent’s close decision. Omission means keep with reason not stated. A keep that explicitly names landing as its only remaining condition may be re-evaluated on verified integration.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision"],
+      "properties": {
+        "decision": { "type": "string", "enum": ["ready", "keep"] },
+        "reason": { "type": "string", "description": "Required for keep. Preserved as written." },
+        "until": { "type": "string", "enum": ["landing"], "description": "Optional for keep when verified landing is the only remaining condition." },
+        "unstated": { "type": "boolean", "description": "Daemon projection of an omitted decision. Report authors omit this field." }
+      }
+    },
     "Evidence": {
       "description": "HOW a reading was obtained. Every observed field travels with one of these, because a structured event and a screen guess are different kinds of fact and a reader must be able to tell them apart.",
       "type": "string",

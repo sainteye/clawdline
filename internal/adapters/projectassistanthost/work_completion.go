@@ -3,7 +3,6 @@ package projectassistanthost
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -126,6 +125,7 @@ func (h *Host) connect() error {
 	h.o.Broker.AssistantRootDelivered = h.rootDelivered
 	h.o.Broker.AssistantRootChanged = b.SyncRootOpening
 	h.o.Broker.AssistantRootClosed = h.rootClosed
+	h.o.Broker.AssistantWorkCloseBlocked = b.SyncWorkCloseBlocked
 	h.o.Broker.BotRequestNotice = h.botRequestNotice
 	return nil
 }
@@ -157,10 +157,7 @@ func (h *Host) WorkReviewSettled(ctx context.Context, link pa.WorkLink, requeste
 	if err != nil || peer {
 		return false
 	}
-	key := pa.WorkCompletionPrefix + link.TaskID
-	if link.ReportRound > 0 {
-		key = fmt.Sprintf("%s/report/%d", key, link.ReportRound)
-	}
+	key := pa.WorkCompletionPrefix + app.WorkCompletionSuffix(link)
 	for _, turn := range x.Turns {
 		if turn.IdempotencyKey == key && pa.WorkCompletionTask(turn) == link.TaskID {
 			return turn.State == pa.TurnSucceeded

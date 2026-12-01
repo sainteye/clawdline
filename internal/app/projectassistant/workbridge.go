@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 type WorkBridgeOptions struct {
@@ -279,8 +281,11 @@ func (b *BrokerWorkBridge) SyncRootDelivery(ctx context.Context, d orchestrator.
 	if a.BotOwner == nil || a.BotOwner.Fence != d.Owner.Fence || a.BotOwner.Command != d.Owner.Command {
 		return pa.WorkLink{}, bridgeFailure(pa.ScopeDenied, "work_snapshot")
 	}
-	link := orchestrator.AssistantRootLink(a)
-	link.State, link.ResultMessageID = pa.WorkCompleted, "work-result-"+a.ID
+	link := orchestrator.RootDeliveryLink(orchestrator.AssistantRootLink(a), d.ID, session.EffectiveReportClose(d.Close))
+	link.State = pa.WorkCompleted
+	if link.AutoClose != nil && !*link.AutoClose && session.ReportCloseAllowsCheck(link.Close) {
+		link.CloseBlocker = "work_auto_close_disabled"
+	}
 	link.FinishedAt = d.At.UTC()
 	result := strings.TrimSpace(d.Summary)
 	if result == "" {
@@ -289,6 +294,37 @@ func (b *BrokerWorkBridge) SyncRootDelivery(ctx context.Context, d orchestrator.
 	unlock := b.lockProjection(a.BotOwner.Fence.Key)
 	defer unlock()
 	return link, b.persistLink(ctx, a.BotOwner.Fence, link, result, peerRootProjection(a))
+}
+
+// SyncWorkCloseBlocked appends a receipt-backed notice in the original Bot
+// conversation. Rechecking the same blocker does not queue a new model turn.
+func (b *BrokerWorkBridge) SyncWorkCloseBlocked(ctx context.Context, d orchestrator.WorkCloseBlocked) error {
+	link := d.Link
+	unlock := b.lockProjection(link.Fence.Key)
+	defer unlock()
+	export, err := b.o.Repository.Export(ctx, link.Fence.Key)
+	if err != nil {
+		return err
+	}
+	if export.Bot.Project != link.Fence.Project || export.Conversation.ID != link.Fence.ConversationID {
+		return bridgeFailure(pa.ScopeDenied, "work_projection")
+	}
+	command := bridgeCommand(link.Fence.Key, "bridge-work-close-blocked-"+d.ID, d)
+	conversation := export.Conversation
+	conversation.LastMessageSeq++
+	message := pa.Message{ID: "work-close-blocked-" + d.ID, Fence: link.Fence, TurnID: link.TurnID,
+		Seq: conversation.LastMessageSeq, Kind: pa.WorkMessage, At: d.At,
+		Text: fmt.Sprintf("Automatic close blocked for task %s. / 任務 %s 無法自動關閉。\nClose blocker / 關閉阻擋原因: %s", link.TaskID, link.TaskID, d.Code)}
+	for _, old := range export.Messages {
+		if old.ID == message.ID {
+			return nil
+		}
+	}
+	_, err = b.commit(ctx, export.Bot, Mutation{Command: command, Conversation: &conversation, Messages: []pa.Message{message},
+		Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: message.ID},
+		Events:  []pa.Event{{ID: "close-blocked", Fence: message.Fence, Kind: pa.MessageCreated, Message: &message}},
+	})
+	return err
 }
 
 func isTerminalWorkState(state pa.WorkState) bool {
@@ -524,6 +560,7 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 			}
 		}
 		if !found {
+			result = pa.WorkReportText(link, result)
 			if err := pa.ValidateMessage(result); err != nil {
 				return err
 			}

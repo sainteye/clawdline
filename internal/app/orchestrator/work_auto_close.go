@@ -5,15 +5,36 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 const workAutoCloseTarget = "refs/heads/main"
 
+// WorkAutoCloseChildBlocker describes cheap checks that can be included in the
+// report itself, before an idle sweep can inspect the live execution and Git.
+func WorkAutoCloseChildBlocker(r Record) string {
+	if r.Result == nil || !session.ReportCloseAllowsCheck(r.Result.CloseDecision()) {
+		return ""
+	}
+	switch {
+	case r.AssistantOwner != nil && r.AssistantOwner.AutoClose != nil && !*r.AssistantOwner.AutoClose:
+		return "work_auto_close_disabled"
+	case r.Result.Status != "success":
+		return "work_report_unsuccessful"
+	case r.awaitingDispatcher() || (r.AssistantReview != nil && r.AssistantReview.EndReason != assistantReviewClosed):
+		return "work_report_dispatcher_pending"
+	case r.Landing == nil || r.Landing.State != LandingLanded || r.Landing.Target != "main":
+		return "work_landing_pending"
+	default:
+		return ""
+	}
+}
+
 func WorkAutoCloseChildReady(r Record) bool {
 	return r.botWorker() && (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
-		r.State == StateSuccess && r.Result != nil && r.Result.Status == "success" &&
+		r.State == StateSuccess && r.Result != nil && r.Result.Status == "success" && session.ReportCloseAllowsCheck(r.Result.CloseDecision()) &&
 		(r.AssistantReview == nil || r.AssistantReview.EndReason == assistantReviewClosed) &&
 		r.Landing != nil && r.Landing.Target == "main" && r.Landing.State == LandingLanded && !r.Landing.At.IsZero()
 }
@@ -34,7 +55,7 @@ func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r Record) string {
 	if tip != landing.DeliveryHead {
 		return "work_branch_moved"
 	}
-	return b.proveCleanMainCheckout(ctx, w.Repository, w.Path, tip, landing.Commit, tip)
+	return b.proveCleanMainCheckout(ctx, w.Repository, w.Path, tip, landing.Commit)
 }
 
 // ProveWorkAutoCloseRoot accepts a named report checkout or the checkout in
@@ -111,7 +132,7 @@ func (b *Broker) proveCleanMainCheckout(ctx context.Context, repo, path, expecte
 	if err != nil || main == "" {
 		return "work_landing_unreadable"
 	}
-	for _, oid := range append(commits, head) {
+	for _, oid := range slices.Compact(append(commits, head)) {
 		if !WorkReportCommit(oid) {
 			return "work_landing_unknown"
 		}
@@ -131,7 +152,7 @@ func (b *Broker) proveCleanMainCheckout(ctx context.Context, repo, path, expecte
 func WorkAutoCloseReviewReady(r Record) bool {
 	return r.botWorker() && (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
 		r.awaitingDispatcher() && r.AssistantReview.Pending == "" && !r.AssistantReview.DeliveryUnknown &&
-		r.Result.Status == "success" && r.Worktree != nil && r.Worktree.Head != "" &&
+		r.Result.Status == "success" && session.ReportCloseAllowsCheck(r.Result.CloseDecision()) && r.Worktree != nil && r.Worktree.Head != "" &&
 		r.Worktree.Head != r.Worktree.Base
 }
 

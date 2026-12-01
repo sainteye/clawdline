@@ -7,6 +7,7 @@ import (
 	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // RootBotOwner records which Bot, turn and request opened a Root, so the
@@ -24,7 +25,9 @@ type RootBotOwner struct {
 	PeerDispatch  pa.PeerDispatchAttribution `json:"peer_dispatch,omitzero"`
 	// DeliveredAt is when the opening Bot accepted the delivery notice; it
 	// is set on the stored row only, never in a request.
-	DeliveredAt int64 `json:"delivered_at,omitempty"`
+	DeliveredAt   int64               `json:"delivered_at,omitempty"`
+	DeliveryID    string              `json:"delivery_id,omitempty"`
+	DeliveryClose session.ReportClose `json:"delivery_close,omitzero"`
 }
 
 func (b *Broker) launchAcceptedRoot(ctx context.Context, a RootAssignment, req RootAssignmentRequest, dir string) {
@@ -64,13 +67,23 @@ func AssistantRootLink(a RootAssignment) pa.WorkLink {
 	}
 	if a.BotOwner.DeliveredAt > 0 {
 		link.State = pa.WorkCompleted
-		link.ResultMessageID = "work-result-" + a.ID
+		link = RootDeliveryLink(link, a.BotOwner.DeliveryID, session.EffectiveReportClose(a.BotOwner.DeliveryClose))
 		link.FinishedAt = time.Unix(a.BotOwner.DeliveredAt, 0).UTC()
 	} else if a.State != AssignmentFailed && a.Closure != nil {
 		link.State = pa.WorkUnknown
 		if a.Closure.ClosedAt > 0 {
 			link.FinishedAt = time.Unix(a.Closure.ClosedAt, 0).UTC()
 		}
+	}
+	return link
+}
+
+// RootDeliveryLink binds the Bot result and its review to the same Root report.
+func RootDeliveryLink(link pa.WorkLink, id string, close session.ReportClose) pa.WorkLink {
+	link.RootReportID, link.Close = id, close
+	link.ResultMessageID = "work-result-" + link.ID
+	if id != "" {
+		link.ResultMessageID += "-" + id
 	}
 	return link
 }
@@ -84,5 +97,5 @@ func rootBotSection(owner RootBotOwner) string {
 	}
 	return "OPENED BY A BOT\nThe Bot " + name + " opened this Root for the person. You are an independently owned Root, not anybody's child: " +
 		"the ordinary Root rules in this repository's instruction files apply, including integrating, pushing and recording landings when your scope calls for it. " +
-		"When the work is finished and verified, run `clawdline session report --summary \"...\"`; that receipt is what tells " + name + ". If you landed code on main, add `--landed-commit <full SHA>` from the clean delivery checkout. If you already cleaned up that checkout, report from the clean Project checkout.\n\n"
+		"When the work is finished and verified, run `clawdline session report --summary \"...\" --close ready`; that receipt is what tells " + name + ". If you landed code on main, add `--landed-commit <full SHA>` from the clean delivery checkout. If you already cleaned up that checkout, report from the clean Project checkout. If the Session should stay open, use `--close keep --close-reason <text>`, with `--close-until landing` only if it is waiting solely for landing. Omission means keep (not stated). / 若須保留 Session，使用 `--close keep --close-reason <原因>`；只有在等落地時才加 `--close-until landing`。省略代表保留（未說明）。\n\n"
 }

@@ -129,6 +129,7 @@ export function ProjectedRow({ title, sessionID, machineID, machineName, assista
       : <div className="state">{state === "working" && <canvas className="spin" aria-hidden="true" />}
         <span>{stateLabel}</span><RunningAgents count={runningAgents} />{freshness && <span className="session-activity">{freshness}</span>}
         {attention && <span className="session-attention"><span className="session-attention-dot" /></span>}</div>}
+    <ReportCloseReason close={status?.report_close} />
     {lingerCloseAt && <ChildCloseNotice at={lingerCloseAt} id={lingerNoticeId} botWork={!!botDispatch} />}
     {identity.pending ? <p className="machine-registration" role="status">{nextWord("machineSessionPendingShort")}</p> : null}
     {onArchive && <SwipeAction kind="archive" title={shownTitle} hidden={!swiped} onClick={onArchive} />}
@@ -317,6 +318,12 @@ function stateLine(row: SessionRow): { html: string; shape: string } {
  * one, and then `stateLine`'s words. The role is written into the same markup
  * as the words so that it swipes with them and adds no line of its own.
  */
+function ReportCloseReason({ close }: { close: SessionRow["report_close"] }) {
+  if (close?.decision !== "keep") return null
+  const reason = close.unstated ? catalogWord("session", "reportCloseNotStated") : close.reason
+  return <p className="session-report-close">{catalogFormat("session", "reportCloseKeep", [reason ?? ""])}</p>
+}
+
 function StateLine({ row, role, suffix = "", runningAgents = listRunningAgents(row), machine = null }: { row: SessionRow; role: ReturnType<typeof rowPersonaLine>;
   suffix?: string; runningAgents?: number | null; machine?: string | null }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -525,6 +532,7 @@ export function Row({
         </span>
       </div>
       <StateLine row={row} role={role} />
+      <ReportCloseReason close={row.report_close} />
       {place.lingerCloseAt && <ChildCloseNotice at={place.lingerCloseAt} botWork={!!row.bot_dispatch} />}
       {row.machine_scope && !bound ? (
         <p className="machine-registration" role="status">{nextWord("machineSessionPendingRow")}</p>

@@ -12,8 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -511,21 +513,19 @@ type SessionDelivery struct {
 	Terminal string `json:"-"`
 	// Conversation is the one the receipt was bound to, which is what names
 	// the Session's direct to-dos.
-	Conversation    string    `json:"-"`
-	Summary         string    `json:"title"`
-	Scope           string    `json:"scope"`
-	Evidence        string    `json:"evidence"`
-	At              time.Time `json:"-"`
-	Created         bool      `json:"-"`
-	EvidenceSHA256  string    `json:"delivery_evidence_sha256,omitempty"`
-	EvidenceCommits int       `json:"delivery_evidence_commits,omitempty"`
+	Conversation    string              `json:"-"`
+	Summary         string              `json:"title"`
+	Close           session.ReportClose `json:"close"`
+	Scope           string              `json:"scope"`
+	Evidence        string              `json:"evidence"`
+	At              time.Time           `json:"-"`
+	Created         bool                `json:"-"`
+	EvidenceSHA256  string              `json:"delivery_evidence_sha256,omitempty"`
+	EvidenceCommits int                 `json:"delivery_evidence_commits,omitempty"`
 }
 
 // SessionDeliveryLanding names the commit and checkout to verify before an automatic close.
-type SessionDeliveryLanding struct {
-	Commit   string `json:"commit"`
-	Checkout string `json:"checkout"`
-}
+type SessionDeliveryLanding = contract.BrokerSessionDeliveryLanding
 
 // ReportSessionDelivery records that a session's current turn delivered.
 func (b *Broker) ReportSessionDelivery(ctx context.Context, terminalID, summary string) (SessionDelivery, error) {
@@ -537,6 +537,13 @@ func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminal
 	var proof SessionDeliveryLanding
 	if len(landing) > 0 {
 		proof = landing[0]
+	}
+	return b.ReportSessionDeliveryWithClose(ctx, terminalID, summary, evidence, proof, session.EffectiveReportClose(session.ReportClose{}))
+}
+
+func (b *Broker) ReportSessionDeliveryWithClose(ctx context.Context, terminalID, summary, evidence string, proof SessionDeliveryLanding, close session.ReportClose) (SessionDelivery, error) {
+	if close != session.EffectiveReportClose(session.ReportClose{}) && !session.ValidReportClose(close) {
+		return SessionDelivery{}, refuseRaw(http.StatusBadRequest, "work_close_invalid", "work_close_invalid")
 	}
 	if (proof.Commit != "" || proof.Checkout != "") && (!WorkReportCommit(proof.Commit) || !filepath.IsAbs(proof.Checkout)) {
 		return SessionDelivery{}, refuseRaw(http.StatusBadRequest, "work_landing_invalid", "work_landing_invalid")
@@ -560,8 +567,7 @@ func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminal
 			"No current assistant session named "+terminalID+".")
 	}
 	trimmed := strings.TrimSpace(summary)
-	if trimmed == "" || utf8.RuneCountInString(trimmed) > sessionSummaryLimit ||
-		strings.ContainsRune(trimmed, 0) {
+	if !session.ReportTextValid(trimmed) {
 		return SessionDelivery{}, refuse(http.StatusBadRequest, "bad_request",
 			"summary must be 1–500 characters without NUL.")
 	}
@@ -581,7 +587,12 @@ func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminal
 		}
 	}
 	at := b.now()
+	reportID := ""
+	if !close.Unstated {
+		reportID = uuid.NewString()
+	}
 	payload, _ := json.Marshal(map[string]any{
+		"report_id": reportID, "close": close,
 		"terminal": terminalID, "conversation": s.ConversationID,
 		"assistant": string(s.Assistant), "summary": trimmed, "at": at.Unix(),
 		"delivery_evidence": evidence, "delivery_evidence_sha256": digest,
@@ -593,7 +604,7 @@ func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminal
 		Language: b.notificationLanguage(), Tag: "session-delivery-" + terminalID,
 	})
 	effects := append([]store.Effect{{Kind: EffectSessionDeliveryPush, Subject: terminalID, Payload: push}},
-		b.rootDeliveryEffects(ctx, terminalID, trimmed, at)...)
+		b.rootDeliveryEffects(ctx, rootDeliveryPayload{Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close})...)
 	_, err = b.Store.AppendWithEffects(ctx, store.Event{
 		Kind: "session.delivered", Subject: terminalID, Payload: payload,
 	}, effects...)
@@ -606,6 +617,7 @@ func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminal
 		Terminal:       terminalID,
 		Conversation:   s.ConversationID,
 		Summary:        trimmed,
+		Close:          close,
 		Scope:          "session",
 		Evidence:       "authenticated_session_delivery",
 		At:             at,

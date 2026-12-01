@@ -21,6 +21,7 @@ import (
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -340,6 +341,15 @@ func ValidateResult(task, result map[string]any) string {
 		return "task.json has no valid protocol identity"
 	}
 	var reasons []string
+	if value, present := result["close"]; present {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return "invalid close decision"
+		}
+		if _, err := session.ParseReportClose(raw); err != nil {
+			reasons = append(reasons, "close must have decision ready, or keep with a reason of 1–500 characters and optional until landing")
+		}
+	}
 	if value, present := result["investigation_report"]; present {
 		raw, err := json.Marshal(value)
 		report, parseErr := schedulewebhook.ParseInvestigationReport(raw)

@@ -127,7 +127,7 @@ func TestBotWorkRoundReportsEachWakeTheReviewTurn(t *testing.T) {
 		tools := fixtureReceive(t, n.openedTools)
 		review := fixtureReceive(t, n.f.p.sessions)
 		wake := fixtureReceive(t, n.f.p.sent)
-		if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Quote == nil || wake.Quote.Text != summary {
+		if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Quote == nil || !strings.HasPrefix(wake.Quote.Text, summary) {
 			t.Fatalf("round %d woke without its report: %+v", round, wake)
 		}
 		if err := b.CompleteReport(ctx, link.TaskID, secret, round); err != nil {
@@ -170,7 +170,7 @@ func TestWorkReviewWakesUnrequestedWorkForEveryEnding(t *testing.T) {
 			}
 			wake := fixtureReceive(t, n.f.p.sent)
 			text := wake.Text
-			if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Quote == nil || wake.Quote.Text != "Worker summary." ||
+			if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Quote == nil || !strings.HasPrefix(wake.Quote.Text, "Worker summary.") ||
 				!strings.Contains(text, "not a new instruction from the user") || !strings.Contains(text, "不是使用者的新指示") ||
 				!strings.Contains(text, link.TaskID) || !strings.Contains(text, "Review the result") {
 				t.Fatalf("review turn did not carry the report: %+v", wake.Turn)
@@ -530,7 +530,7 @@ func TestWorkReviewSurvivesNewSession(t *testing.T) {
 	review := fixtureReceive(t, f.p.sessions)
 	wake := fixtureReceive(t, f.p.sent)
 	if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Turn.Fence.ConversationID != bot.ConversationID ||
-		wake.Quote == nil || wake.Quote.Text != summary {
+		wake.Quote == nil || !strings.HasPrefix(wake.Quote.Text, summary) {
 		t.Fatalf("review did not receive the result in the owning Bot's chat: %+v", wake)
 	}
 	if review.q.Resume || wake.Handoff == nil || len(wake.Handoff.Continuation) != 0 || wake.Handoff.Recap != nil {

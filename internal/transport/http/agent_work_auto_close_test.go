@@ -107,8 +107,9 @@ func autoCloseInsertTask(t *testing.T, s *Server, p *pane, repo, w, base string,
 	r := orchestrator.Record{ID: id, State: orchestrator.StateSuccess, Assistant: "claude",
 		CreatedAt: now, FinishedAt: now, ProjectDir: repo, Repository: repo,
 		ChildTerminalID: p.s.ID, ChildConversationID: p.s.ConversationID, ChildBackend: "tmux",
-		Result: &taskdir.Result{Status: "success"}, AssistantOwner: &orchestrator.AssistantOwner{},
-		Worktree: &orchestrator.Worktree{Repository: repo, Path: w, Branch: autoCloseBranch, Head: head, Base: base},
+		Result:         &taskdir.Result{Status: "success", Close: &session.ReportClose{Decision: "ready"}},
+		AssistantOwner: &orchestrator.AssistantOwner{Fence: pa.Fence{Key: pa.BotKey{BotID: "fixture-bot"}}},
+		Worktree:       &orchestrator.Worktree{Repository: repo, Path: w, Branch: autoCloseBranch, Head: head, Base: base},
 		Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: head,
 			DeliveryHead: head, Repo: repo, At: now}}
 	if edit != nil {
@@ -182,13 +183,43 @@ func TestWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 				tc.change(t, s, p, w)
 			}
 			autoCloseInsertTask(t, s, p, repo, w, base, tc.task)
-			s.workAutoClosePass(t.Context(), time.Now(), false)
+			var notices []orchestrator.WorkCloseBlocked
+			s.broker.AssistantWorkCloseBlocked = func(_ context.Context, d orchestrator.WorkCloseBlocked) error {
+				notices = append(notices, d)
+				return nil
+			}
+			s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 			kind, calls := "session.auto_close_refused", 0
 			if tc.want == "landed_and_safe" {
 				kind, calls = "session.auto_closed", 1
 			}
 			if reason := autoCloseReason(t, s, kind, p.s.ID); reason != tc.want || p.closeCalls != calls {
 				t.Fatalf("reason %q, close calls %d; want %q, %d", reason, p.closeCalls, tc.want, calls)
+			}
+			record, _, err := s.broker.Record(t.Context(), autoCloseTaskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := orchestrator.AssistantWorkSnapshotOf(record).Link
+			switch tc.name {
+			case "opted out":
+				if link.CloseBlocker != "work_auto_close_disabled" {
+					t.Fatalf("Bot report: %+v", link)
+				}
+			case "awaiting dispatcher":
+				if link.CloseBlocker != "work_report_dispatcher_pending" {
+					t.Fatalf("Bot report: %+v", link)
+				}
+			default:
+				if calls == 0 {
+					s.broker.Clock = func() time.Time { return time.Now().Add(time.Minute) }
+					s.broker.RecoverEffects(t.Context())
+					s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
+					s.broker.RecoverEffects(t.Context())
+					if len(notices) != 1 || notices[0].Code != tc.want {
+						t.Fatalf("Bot notices: %+v, want one notice of %q", notices, tc.want)
+					}
+				}
 			}
 			if _, err := os.Stat(filepath.Join(w, "work.txt")); err != nil {
 				t.Fatal("the close changed the checkout:", err)
@@ -201,8 +232,12 @@ func TestWorkAutoCloseRestartsWithDurableEvidenceAndRejectsReplacement(t *testin
 	s, p, repo, w, base := autoCloseFixture(t)
 	autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
 	autoCloseInsertTask(t, s, p, repo, w, base, nil)
-	p.closeErr = errors.New("injected failure after the guarded close started")
 	s.workAutoClosePass(t.Context(), time.Now(), false)
+	if p.closeCalls != 0 {
+		t.Fatal("the event-driven pass bypassed the report grace")
+	}
+	p.closeErr = errors.New("injected failure after the guarded close started")
+	s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 	if reason := autoCloseReason(t, s, "session.auto_close_started", p.s.ID); reason != "guarded" || p.closeCalls != 1 {
 		t.Fatalf("interrupted attempt: %q, %d", reason, p.closeCalls)
 	}
@@ -261,9 +296,38 @@ func TestWorkAutoCloseRootNeedsCurrentReportAndLanding(t *testing.T) {
 		t.Fatal("Root without a report closed")
 	}
 	proof := orchestrator.SessionDeliveryLanding{Commit: head, Checkout: w}
-	if _, err := s.broker.ReportSessionDeliveryWithEvidence(t.Context(), p.s.ID, "Finished.", "", proof); err != nil {
+	if _, err := s.broker.ReportSessionDeliveryWithEvidence(t.Context(), p.s.ID, "Old report.", "", proof); err != nil {
 		t.Fatal(err)
 	}
+	s.workAutoClosePass(t.Context(), now.Add(workAutoCloseIdleLimit), false)
+	if p.closeCalls != 0 {
+		t.Fatal("legacy Root report authorized a close")
+	}
+	if _, err := s.broker.ReportSessionDeliveryWithClose(t.Context(), p.s.ID, "Finished.", "", proof, session.ReportClose{Decision: "ready"}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.store.LatestEvents(t.Context(), eventSessionDelivered, []string{p.s.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report workRootCloseReport
+	if err := json.Unmarshal(events[p.s.ID].Payload, &report); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+		var assignment orchestrator.RootAssignment
+		if err := json.Unmarshal(o.Record, &assignment); err != nil {
+			return nil, nil, err
+		}
+		assignment.BotOwner.DeliveryID = report.ID
+		assignment.BotOwner.DeliveryClose = report.Close
+		assignment.BotOwner.DeliveredAt = report.At
+		o.Record, _ = json.Marshal(assignment)
+		return &o, nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now = time.Now().Add(workAutoCloseIdleLimit)
 	s.workAutoClosePass(t.Context(), now, false)
 	if reason := autoCloseReason(t, s, "session.auto_close_refused", p.s.ID); reason != "work_commit_not_on_main" {
 		t.Fatalf("unlanded Root refusal: %q", reason)
@@ -284,7 +348,7 @@ func TestWorkAutoCloseSettlesOnlyAnIntegratedReviewedRound(t *testing.T) {
 		r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
 		r.Result.ReportRound = 1
 	})
-	s.workAutoClosePass(t.Context(), time.Now(), false)
+	s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 	check := func() {
 		t.Helper()
 		r, _, err := s.broker.Record(t.Context(), c.id)
@@ -295,16 +359,128 @@ func TestWorkAutoCloseSettlesOnlyAnIntegratedReviewedRound(t *testing.T) {
 	check()
 	autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
 	s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return false }
-	s.workAutoClosePass(t.Context(), time.Now(), false)
+	s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 	check()
 	s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return true }
-	s.workAutoClosePass(t.Context(), time.Now(), false)
+	s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 	r, _, err := s.broker.Record(t.Context(), c.id)
 	if err != nil || r.Landing == nil || r.Landing.State != orchestrator.LandingLanded || p.closeCalls != 0 {
 		t.Fatalf("landed review: state %v, landing %+v, closes %d, error %v", r.State, r.Landing, p.closeCalls, err)
 	}
-	s.workAutoClosePass(t.Context(), time.Now(), false)
+	s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 	if p.closeCalls != 1 {
 		t.Fatal("settled reviewed Session was not subsequently closed")
+	}
+}
+
+func TestWorkAutoCloseKeepsReportedReasonAcrossRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		close    *session.ReportClose
+		didClose bool
+	}{
+		{name: "ready", close: &session.ReportClose{Decision: "ready"}, didClose: true},
+		{name: "explicit keep", close: &session.ReportClose{Decision: "keep", Reason: "  The person asked me to stay.  "}},
+		{name: "not stated"},
+		{name: "keep until landing", close: &session.ReportClose{Decision: "keep", Reason: "Waiting for merge.", Until: "landing"}, didClose: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, repo, w, base := autoCloseFixture(t)
+			autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+			c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+				r.Result.Close = tc.close
+				r.Result.Summary = "Delivered."
+			})
+			s.workAutoClosePass(t.Context(), c.ready.Add(workAutoCloseIdleLimit-time.Second), false)
+			if p.closeCalls != 0 {
+				t.Fatal("closed within grace")
+			}
+			if err := s.store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := store.Open(s.broker.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reopened.Close() })
+			s = &Server{store: reopened, broker: &orchestrator.Broker{
+				Store: reopened, Dir: s.broker.Dir, Tasks: taskdir.New(s.broker.Dir),
+			}}
+			autoCloseBind(s, autoClosePane{pane: p})
+			record, _, err := s.broker.Record(t.Context(), c.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := orchestrator.AssistantWorkSnapshotOf(record)
+			want := session.EffectiveReportClose(session.ReportClose{})
+			if tc.close != nil {
+				want = *tc.close
+			}
+			if got.Link.Close != want {
+				t.Fatalf("durable decision = %+v, want %+v", got.Link.Close, want)
+			}
+			line := pa.WorkReportText(got.Link, got.Result)
+			if !strings.Contains(line, want.Reason) || want.Unstated && !strings.Contains(line, "did not state a decision") {
+				t.Fatalf("Bot report = %q", line)
+			}
+			if !tc.didClose {
+				own := ownTasks([]orchestrator.Record{record}, map[string]ownrecords.Live{p.s.ID: liveOf(p.s)})
+				if len(own) != 1 || own[0].ReportClose == nil || *own[0].ReportClose != want {
+					t.Fatalf("Session list decision = %+v", own)
+				}
+			}
+			s.workAutoClosePass(t.Context(), c.ready.Add(workAutoCloseIdleLimit-time.Second), false)
+			if p.closeCalls != 0 {
+				t.Fatal("restart erased remaining grace")
+			}
+			s.workAutoClosePass(t.Context(), c.ready.Add(workAutoCloseIdleLimit), false)
+			if (p.closeCalls == 1) != tc.didClose {
+				t.Fatalf("close calls after grace: %d", p.closeCalls)
+			}
+		})
+	}
+}
+
+func TestWorkAutoCloseGitCost(t *testing.T) {
+	s, p, repo, w, base := autoCloseFixture(t)
+	autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+	c := autoCloseInsertTask(t, s, p, repo, w, base, nil)
+	p.closeErr = errors.New("keep fixture around for fallback measurement")
+	p.s.Activity = session.Activity{At: c.ready.Add(-workAutoCloseIdleLimit), Reason: session.ActivityRead}
+	for _, tc := range []struct {
+		name           string
+		now            time.Time
+		view, fallback bool
+	}{
+		{name: "within report grace", now: c.ready},
+		{name: "actively viewed", now: c.ready.Add(workAutoCloseIdleLimit), view: true},
+		{name: "event-driven eligible", now: c.ready.Add(workAutoCloseIdleLimit)},
+		{name: "fallback eligible", now: c.ready.Add(workAutoCloseIdleLimit + workAutoCloseSweepLimit), fallback: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trace := filepath.Join(t.TempDir(), "git.jsonl")
+			t.Setenv("GIT_TRACE2_EVENT", trace)
+			if tc.view {
+				s.workClose.view(p.s.ID, time.Now())
+				defer func() { s.workClose.viewers = nil }()
+			}
+			start := time.Now()
+			s.workAutoClosePass(t.Context(), tc.now, tc.fallback)
+			elapsed := time.Since(start)
+			body, err := os.ReadFile(trace)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			processes := strings.Count(string(body), `"event":"start"`)
+			checks := strings.Count(string(body), `"merge-base","--is-ancestor"`)
+			t.Logf("%d git processes, %d ancestry checks, %v", processes, checks, elapsed)
+			if tc.now.Equal(c.ready) || tc.view {
+				if checks != 0 {
+					t.Fatal("a cheap filter reached Git ancestry checks")
+				}
+			} else if checks == 0 {
+				t.Fatal("eligible pass never verified Git ancestry")
+			}
+		})
 	}
 }

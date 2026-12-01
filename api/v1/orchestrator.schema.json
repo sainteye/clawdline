@@ -480,12 +480,33 @@
         "consistency": { "type": "string" }
       }
     },
+    "BrokerSessionReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary"],
+      "properties": {
+        "summary": { "type": "string" },
+        "delivery_evidence": { "type": "string" },
+        "landing": { "$ref": "#/$defs/BrokerSessionDeliveryLanding" },
+        "close": {"$ref": "common.schema.json#/$defs/SessionReportClose"}
+      }
+    },
+    "BrokerSessionDeliveryLanding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "checkout"],
+      "properties": {
+        "commit": { "type": "string" },
+        "checkout": { "type": "string" }
+      }
+    },
     "BrokerSessionDelivery": {
       "description": "A root's own receipt: one sentence saying this turn delivered something. It produces the check that means `delivered, awaiting approval`, and can never produce `landed`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["created", "disposition", "ok", "open_todos", "open_todos_truncated", "open_todos_unknown"],
       "properties": {
+        "close": {"$ref": "common.schema.json#/$defs/SessionReportClose"},
         "delivery_evidence_sha256": {"type":"string", "description":"SHA-256 of the exact optional evidence document stored with session.delivered."},
         "delivery_evidence_commits": {"type":"integer", "description":"Number of full commit IDs in the adapter-verified evidence."},
         "ok": { "type": "boolean" },

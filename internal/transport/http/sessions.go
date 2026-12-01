@@ -885,45 +885,6 @@ type rowInput struct {
 	latestDeliveryErr error
 }
 
-// receiptSuperseded compares durable events, not the terminal's current
-// activity. A run belongs to this conversation and assistant; a resumed
-// conversation may have used another terminal before its current receipt.
-func receiptSuperseded(in rowInput, receipt *contract.WorkDisposition) (bool, bool) {
-	if in.latestRunErr != nil || in.latestDeliveryErr != nil {
-		return false, false
-	}
-	if in.latestRun.Seq == 0 || receipt == nil || receipt.Scope != "session" {
-		return false, true
-	}
-	var run struct {
-		Session   string `json:"session_id"`
-		Assistant string `json:"assistant"`
-		At        int64  `json:"at"`
-	}
-	if json.Unmarshal(in.latestRun.Payload, &run) != nil || run.Session != in.live.ConversationID ||
-		run.Assistant != in.live.Assistant {
-		return false, false
-	}
-	// The current daemon writes both facts into one event ledger. Its sequence
-	// distinguishes the order even when both timestamps share a second. A
-	// retired Swift receipt has no sequence; only a strictly later time wins.
-	if in.latestDelivery.Seq != 0 {
-		var delivered struct {
-			Conversation string `json:"conversation"`
-			Assistant    string `json:"assistant"`
-			At           int64  `json:"at"`
-		}
-		if json.Unmarshal(in.latestDelivery.Payload, &delivered) != nil {
-			return false, false
-		}
-		if delivered.Conversation == in.live.ConversationID && delivered.Assistant == in.live.Assistant &&
-			delivered.At == receipt.ReceiptAt {
-			return in.latestRun.Seq > in.latestDelivery.Seq, true
-		}
-	}
-	return run.At > receipt.ReceiptAt, true
-}
-
 var errBoardUnreadable = errors.New("board store is not open")
 
 // rowAcceptance is one conversation's answer from the fleet's Board reading.
@@ -1014,6 +975,11 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 	// evidence marked missing.
 	if in.ownErr == nil {
 		work := in.swift.Work(in.live, state)
+		currentReport := work.ReportCloseFromTask ||
+			(in.latestRunErr == nil && in.latestDeliveryErr == nil && in.latestRun.Seq <= in.latestDelivery.Seq)
+		if row.State == contract.SessionStateIdle && currentReport {
+			row.ReportClose = work.ReportClose
+		}
 		// This daemon's own peer waits are an input the Swift store does not
 		// hold; they rank where the Swift app's coordination waits do.
 		if work.State != "waiting_you" && ownWaitingOnPeer(item, in.owed) {

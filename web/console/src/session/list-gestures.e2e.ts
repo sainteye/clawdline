@@ -71,6 +71,7 @@ type ReadingScenario =
   | "session-gap"
   | "fleet-close"
   | "callback-owner"
+  | "report-close"
 let readingScenario: ReadingScenario = "normal"
 let callbackDone = false
 let botDispatchFixture = false
@@ -196,6 +197,17 @@ let spareMoved = MOVED.spare
 
 function rows(): Row[] {
   if (readingScenario === "fleet-close") return []
+  if (readingScenario === "report-close") return [
+    row(SAFE, "Waiting for a follow-up", safeCloseability(), 300, {
+      report_close: { decision: "keep", reason: "<exact>\nReason to stay." },
+    }),
+    row(BLOCKED, "Legacy report", blockedCloseability(), 200, {
+      report_close: { decision: "keep", reason: "not stated", unstated: true },
+    }),
+    row(UNKNOWN, "Ready report", unknownCloseability(), 100, {
+      report_close: { decision: "ready" },
+    }),
+  ]
   if (boardTreeFixture) return [
     row(NEEDS_ATTESTATION, boardReviewerTitle, needsAttestationCloseability(), 500, { persona: "clawdline.persona.test-reviewer" }),
     row(SAFE, "Lead", safeCloseability(), 350, { icon: { accent: "#715546", cells: [["#715546"]] } }),
@@ -1566,6 +1578,40 @@ test("a phone marks only the Session whose heavy callback is running", () =>
       readingScenario = "normal"
     }
   }))
+
+test("kept Session reports show the exact reason on phone and desktop", async () => {
+  readingScenario = "report-close"
+  try {
+    await inTab(async (tab) => {
+      for (const [language, size] of [["en", "phone"], ["zh-Hant", "desktop"]]) {
+        fixtureLanguage = language
+        if (size === "desktop") await tab.desktop()
+        await tab.go("/")
+        await tab.until("report decisions are visible", (state) => state.order.length === 3)
+        const expected = language === "en"
+          ? ["Keeping open: <exact>\nReason to stay.", "Keeping open: Not stated"]
+          : ["保留 Session：<exact>\nReason to stay.", "保留 Session：未說明"]
+        const labels = await tab.run(`new Promise((resolve, reject) => {
+          const deadline = Date.now() + 5000
+          const read = () => {
+            const labels = Array.from(document.querySelectorAll("#rows .session-report-close"), el => ({
+              text: el.textContent, width: el.getBoundingClientRect().width, count: el.children.length,
+            }))
+            if (labels[0]?.text === ${JSON.stringify(expected[0])}) return resolve(labels)
+            if (Date.now() > deadline) return reject(new Error(JSON.stringify({labels, lang: document.documentElement.lang})))
+            setTimeout(read, 50)
+          }
+          read()
+        })`) as { text: string; width: number; count: number }[]
+        assert.deepEqual(labels.map(({ text }) => text), expected)
+        assert.ok(labels.every(({ width, count }) => width > 0 && count === 0))
+      }
+    })
+  } finally {
+    readingScenario = "normal"
+    fixtureLanguage = "zh-Hant"
+  }
+})
 
 test("keyboard moves through focused options and Enter opens the highlighted Session on both layouts", () =>
   inTab(async (tab) => {

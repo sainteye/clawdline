@@ -51,7 +51,9 @@ type Broker struct {
 	AssistantAuthority     *AssistantAuthority
 	AssistantWorkChanged   func(context.Context, AssistantWorkSnapshot) error
 	AssistantWorkCompleted func(context.Context, AssistantWorkSnapshot) error
-	// AssistantRootDelivered tells the Bot that opened a Root, once, that the
+	// AssistantWorkCloseBlocked publishes a typed refusal to the dispatching Bot.
+	AssistantWorkCloseBlocked func(context.Context, WorkCloseBlocked) error
+	// AssistantRootDelivered tells the Bot that opened a Root that the
 	// Root reported delivery (handoffs.go). Nil queues no notice.
 	AssistantRootDelivered func(context.Context, AssistantRootDelivery) error
 	// AssistantRootClosed tells the Bot that opened a Root when the Root closes
@@ -434,8 +436,6 @@ const (
 	progressLimit    = 300
 	notifyTitleLimit = 80
 	notifyBodyLimit  = 500
-	// sessionSummaryLimit is the root delivery receipt's sentence.
-	sessionSummaryLimit = 500
 )
 
 func (b *Broker) now() time.Time {

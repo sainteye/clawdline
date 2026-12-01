@@ -1698,7 +1698,8 @@ type BrokerRootCleanupEligibility struct {
 // produces the check that means `delivered, awaiting approval`, and can never
 // produce `landed`.
 type BrokerSessionDelivery struct {
-	Created bool `json:"created"`
+	Close   *SessionReportClose `json:"close,omitempty"`
+	Created bool                `json:"created"`
 
 	// Number of full commit IDs in the adapter-verified evidence.
 	DeliveryEvidenceCommits int64 `json:"delivery_evidence_commits,omitempty"`
@@ -1719,6 +1720,18 @@ type BrokerSessionDelivery struct {
 	// The to-dos could not be read, so open_todos is empty without meaning none are
 	// open. Unknown is not zero.
 	OpenTodosUnknown bool `json:"open_todos_unknown"`
+}
+
+type BrokerSessionDeliveryLanding struct {
+	Checkout string `json:"checkout"`
+	Commit   string `json:"commit"`
+}
+
+type BrokerSessionReport struct {
+	Close            *SessionReportClose           `json:"close,omitempty"`
+	DeliveryEvidence string                        `json:"delivery_evidence,omitempty"`
+	Landing          *BrokerSessionDeliveryLanding `json:"landing,omitempty"`
+	Summary          string                        `json:"summary"`
 }
 
 type BrokerSourceReading struct {
@@ -7936,8 +7949,12 @@ type ProjectAssistantVisibilityRequest struct {
 
 type ProjectAssistantWorkLink struct {
 	// Whether a verified, landed work Session may close automatically.
-	AutoClose   bool   `json:"auto_close"`
-	BoardItemID string `json:"board_item_id"`
+	AutoClose   bool                `json:"auto_close"`
+	BoardItemID string              `json:"board_item_id"`
+	Close       *SessionReportClose `json:"close,omitempty"`
+
+	// Daemon close refusal code known at report time.
+	CloseBlocker string `json:"close_blocker,omitempty"`
 
 	// Whether the work Session stays open between reports.
 	ContinuationEnabled bool `json:"continuation_enabled,omitempty"`
@@ -10336,6 +10353,22 @@ type SessionRecord struct {
 	Bytes int64 `json:"bytes"`
 }
 
+// The reporting agent’s close decision. Omission means keep with reason not
+// stated. A keep that explicitly names landing as its only remaining condition
+// may be re-evaluated on verified integration.
+type SessionReportClose struct {
+	Decision string `json:"decision"`
+
+	// Required for keep. Preserved as written.
+	Reason string `json:"reason,omitempty"`
+
+	// Daemon projection of an omitted decision. Report authors omit this field.
+	Unstated bool `json:"unstated,omitempty"`
+
+	// Optional for keep when verified landing is the only remaining condition.
+	Until string `json:"until,omitempty"`
+}
+
 type SessionRotation struct {
 	IdleSecondsLimit int64 `json:"idleSecondsLimit"`
 	RecordBytesLimit int64 `json:"recordBytesLimit"`
@@ -10443,6 +10476,7 @@ type SessionRow struct {
 	// permission menu.
 	ProviderBlock  string                `json:"provider_block,omitempty"`
 	Recap          *SessionRecap         `json:"recap,omitempty"`
+	ReportClose    *SessionReportClose   `json:"report_close,omitempty"`
 	RootAssignment *RootAssignmentRecord `json:"root_assignment,omitempty"`
 
 	// Exact provider subagent count from the current Cloud status projection,

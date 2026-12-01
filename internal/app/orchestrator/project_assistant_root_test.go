@@ -471,3 +471,40 @@ func TestRootMessageRetryDuringWriteReplaysTheSameDelivery(t *testing.T) {
 		t.Fatalf("wrote %d times, want once", count)
 	}
 }
+
+func TestBotRootReceivesUpdatedExplicitCloseDecisions(t *testing.T) {
+	b, ctx, q, _ := assistantRootFixture(t)
+	now := time.Now().UTC()
+	b.Clock = func() time.Time { return now }
+	var told []AssistantRootDelivery
+	b.AssistantRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
+		told = append(told, d)
+		return nil
+	}
+	a, _, err := b.DispatchAssistantRoot(ctx, q)
+	if err != nil || a.Executor == nil {
+		t.Fatalf("open = %+v %v", a, err)
+	}
+	b.Live = func(context.Context) []session.Session {
+		return []session.Session{{ID: a.Executor.TerminalID, Assistant: session.AssistantCodex, ConversationID: rootConversation,
+			State: session.StateIdle, Evidence: session.EvidenceRegistry,
+			Observation: session.Observation{ObservedAt: now, Freshness: session.FreshnessCurrent}}}
+	}
+	decisions := []session.ReportClose{{Decision: "keep", Reason: "  Await a follow-up.\n  "}, {Decision: "ready"}}
+	for _, decision := range decisions {
+		out, err := b.ReportSessionDeliveryWithClose(ctx, a.Executor.TerminalID, "Verified.", "", SessionDeliveryLanding{}, decision)
+		if err != nil || out.Close != decision {
+			t.Fatalf("report = %+v %v", out, err)
+		}
+		now = now.Add(time.Minute)
+		b.RecoverEffects(ctx)
+	}
+	if len(told) != 2 || told[0].Close != decisions[0] || told[1].Close != decisions[1] ||
+		told[0].ID == "" || told[0].ID == told[1].ID {
+		t.Fatalf("Bot reports: %+v", told)
+	}
+	current, err := b.RootAssignmentByID(ctx, a.ID)
+	if err != nil || current.BotOwner.DeliveryID != told[1].ID || current.BotOwner.DeliveryClose != decisions[1] {
+		t.Fatalf("current Root report: %+v %v", current.BotOwner, err)
+	}
+}

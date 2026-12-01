@@ -65,7 +65,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	review := fixtureReceive(t, f.p.sent)
-	if pa.WorkCompletionTask(review.Turn) != link.TaskID || review.Quote == nil || review.Quote.Text != "Synthetic result retained." {
+	if pa.WorkCompletionTask(review.Turn) != link.TaskID || review.Quote == nil || !strings.HasPrefix(review.Quote.Text, "Synthetic result retained.") {
 		t.Fatalf("review did not quote the existing result: %+v", review)
 	}
 	reviewSession := fixtureReceive(t, f.p.sessions)
@@ -137,7 +137,7 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 	broker.RecoverEffects(ctx)
 	wake := fixtureReceive(t, f.p.sent)
 	wakeSession := fixtureReceive(t, f.p.sessions)
-	if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Quote == nil || wake.Quote.Text != "Worker could not complete." || !wakeSession.q.Resume {
+	if pa.WorkCompletionTask(wake.Turn) != link.TaskID || wake.Quote == nil || !strings.HasPrefix(wake.Quote.Text, "Worker could not complete.") || !wakeSession.q.Resume {
 		t.Fatalf("callback did not resume with the durable result: %+v", wake)
 	}
 	// Replaying the same durable completion while the continuation runs

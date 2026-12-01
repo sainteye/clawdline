@@ -257,7 +257,7 @@ func TestWorkBridgeKeepsRuntimeReceiptAndPersistsOneResultThroughLanding(t *test
 		t.Fatalf("completion %+v %v", link, err)
 	}
 	x, _ = repo.Export(ctx, q.Command.Key)
-	if len(x.Messages) != 1 || x.Messages[0].Kind != pa.WorkMessage || x.Messages[0].Text != summary {
+	if len(x.Messages) != 1 || x.Messages[0].Kind != pa.WorkMessage || !strings.HasPrefix(x.Messages[0].Text, summary+"\n\n") || !strings.Contains(x.Messages[0].Text, "did not state a decision") {
 		t.Fatalf("visible result %+v", x.Messages)
 	}
 	bridgeGit(t, r.Repository, "merge", "--ff-only", r.Worktree.Branch)

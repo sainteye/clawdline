@@ -1272,12 +1272,13 @@ func init() {
 	effectHandlers[EffectAssistantRootClosed] = effectHandler{idempotent: true, run: runAssistantRootClosed}
 }
 
-// AssistantRootDelivery is what the Bot host receives once per Bot-opened
-// Root: the first delivery report from that Root's own terminal.
+// AssistantRootDelivery carries a Bot-opened Root’s report to the Bot host.
 type AssistantRootDelivery struct {
 	AssignmentID string
 	Title        string
 	Summary      string
+	ID           string
+	Close        session.ReportClose
 	TerminalID   string
 	// At is when the Root reported, the same on every retry.
 	At    time.Time
@@ -1287,15 +1288,17 @@ type AssistantRootDelivery struct {
 }
 
 type rootDeliveryPayload struct {
-	Summary  string `json:"summary"`
-	Terminal string `json:"terminal"`
-	At       int64  `json:"at"`
+	Summary      string              `json:"summary"`
+	Terminal     string              `json:"terminal"`
+	Conversation string              `json:"conversation,omitempty"`
+	At           int64               `json:"at"`
+	ID           string              `json:"report_id,omitempty"`
+	Close        session.ReportClose `json:"close,omitzero"`
 }
 
 // rootDeliveryEffects names the notice a delivery report owes the Bot that
-// opened this terminal's Root. Only an open Root whose Bot has not yet been
-// told qualifies, and nothing is queued while no Bot host receives it.
-func (b *Broker) rootDeliveryEffects(ctx context.Context, terminalID, summary string, at time.Time) []store.Effect {
+// opened this terminal's Root. Legacy callers keep the original one-report behavior.
+func (b *Broker) rootDeliveryEffects(ctx context.Context, delivery rootDeliveryPayload) []store.Effect {
 	if b.AssistantRootDelivered == nil {
 		return nil
 	}
@@ -1305,10 +1308,10 @@ func (b *Broker) rootDeliveryEffects(ctx context.Context, terminalID, summary st
 		return nil
 	}
 	for _, a := range rows {
-		if a.BotOwner == nil || a.BotOwner.DeliveredAt != 0 || a.Closure != nil || a.Executor == nil || a.Executor.TerminalID != terminalID {
+		if a.BotOwner == nil || (a.BotOwner.DeliveredAt != 0 && delivery.ID == "") || a.Closure != nil || a.Executor == nil || a.Executor.TerminalID != delivery.Terminal {
 			continue
 		}
-		payload, _ := json.Marshal(rootDeliveryPayload{Summary: summary, Terminal: terminalID, At: at.Unix()})
+		payload, _ := json.Marshal(delivery)
 		return []store.Effect{{Kind: EffectAssistantRootDelivered, Subject: a.ID, Payload: payload}}
 	}
 	return nil
@@ -1325,12 +1328,23 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 	if a.BotOwner == nil {
 		return effectResult{state: store.EffectFailed, outcome: "root_not_bot_owned"}
 	}
-	if a.BotOwner.DeliveredAt != 0 {
-		// A second report from the same Root: the Bot was already told.
+	var p rootDeliveryPayload
+	if json.Unmarshal(e.Payload, &p) != nil {
+		return effectResult{state: store.EffectFailed, outcome: "work_report_unreadable"}
+	}
+	if a.BotOwner.DeliveredAt != 0 && (p.ID == "" || a.BotOwner.DeliveryID == p.ID) {
 		return effectResult{state: store.EffectDone, outcome: "bot_already_told"}
 	}
-	var p rootDeliveryPayload
-	_ = json.Unmarshal(e.Payload, &p)
+	if p.ID != "" {
+		events, err := b.Store.LatestEvents(ctx, "session.delivered", []string{p.Terminal})
+		if err != nil {
+			return effectResult{deferErr: err}
+		}
+		var latest rootDeliveryPayload
+		if json.Unmarshal(events[p.Terminal].Payload, &latest) != nil || latest.ID != p.ID || latest.Conversation != p.Conversation {
+			return effectResult{state: store.EffectDone, outcome: "work_report_superseded"}
+		}
+	}
 	since := time.Unix(p.At, 0)
 	sink := b.AssistantRootDelivered
 	if sink == nil {
@@ -1339,7 +1353,7 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 		}
 		return effectResult{deferErr: errors.New("Bot Root delivery host is unavailable")}
 	}
-	notice := AssistantRootDelivery{AssignmentID: a.ID, Title: a.Label, Summary: p.Summary, TerminalID: p.Terminal, At: since, Owner: *a.BotOwner,
+	notice := AssistantRootDelivery{AssignmentID: a.ID, Title: a.Label, Summary: p.Summary, ID: p.ID, Close: session.EffectiveReportClose(p.Close), TerminalID: p.Terminal, At: since, Owner: *a.BotOwner,
 		LastAttempt: b.now().Sub(since) >= pa.CompletionWakeRetryWindow}
 	if err := sink(HostContext(ctx), notice); err != nil {
 		if AssistantWorkRefused(pa.Code(err)) || notice.LastAttempt {
@@ -1348,11 +1362,13 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 		return effectResult{deferErr: err}
 	}
 	if _, err := b.updateAssignment(ctx, a.ID, "root_assignment.bot_told", func(x *RootAssignment) {
-		if x.BotOwner != nil && x.BotOwner.DeliveredAt == 0 {
+		if x.BotOwner != nil && x.BotOwner.DeliveryID == a.BotOwner.DeliveryID && x.BotOwner.DeliveredAt == a.BotOwner.DeliveredAt {
 			x.BotOwner.DeliveredAt = b.now().Unix()
+			x.BotOwner.DeliveryID = p.ID
+			x.BotOwner.DeliveryClose = notice.Close
 		}
 	}); err != nil {
-		log.Printf("orchestrator: Bot Root %s told, receipt not recorded: %v", a.ID, err)
+		return effectResult{deferErr: err}
 	}
 	return effectResult{state: store.EffectDone, outcome: "bot_root_delivery_told"}
 }

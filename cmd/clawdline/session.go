@@ -50,6 +50,9 @@ func sessionCommand(args []string) {
 	}
 	fs := flag.NewFlagSet("session report", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	closeDecision := fs.String("close", "", cliCopy("workflow", "session.close", "ready or keep"))
+	closeReason := fs.String("close-reason", "", cliCopy("workflow", "session.close_reason", "why the Session needs to stay open"))
+	closeUntil := fs.String("close-until", "", cliCopy("workflow", "session.close_until", "landing, when it is the only remaining condition"))
 	landed := fs.String("landed-commit", "", cliCopy("workflow", "session.landed_commit", "full commit ID on main for the current checkout"))
 	evidenceFile := fs.String("evidence-file", "", cliCopy("workflow", "session.evidence_file", "complete verified delivery evidence JSON file"))
 	summary := fs.String("summary", "", cliCopy("workflow", "session.one_concrete_sentence_at_most_500_characters", "one concrete sentence, at most 500 characters"))
@@ -79,7 +82,16 @@ func sessionCommand(args []string) {
 		}
 		landing = orchestrator.SessionDeliveryLanding{Commit: *landed, Checkout: cwd}
 	}
-	os.Exit(reportSessionEvidence(os.Stdout, os.Stderr, b, *summary, *conversation, *terminal, evidence, os.Getenv, landing))
+	var close *session.ReportClose
+	if *closeDecision != "" || *closeReason != "" || *closeUntil != "" {
+		raw, _ := json.Marshal(map[string]string{"decision": *closeDecision, "reason": *closeReason, "until": *closeUntil})
+		decision, err := session.ParseReportClose(raw)
+		if err != nil {
+			fail(errors.New(cliCopy("workflow", "session.close_invalid", "Use --close ready, or --close keep --close-reason <text> with optional --close-until landing.")))
+		}
+		close = &decision
+	}
+	os.Exit(reportSessionWithClose(os.Stdout, os.Stderr, b, *summary, *conversation, *terminal, evidence, os.Getenv, landing, close))
 }
 
 func sessionUsage() {
@@ -132,6 +144,14 @@ func readDeliveryEvidenceFile(path string) ([]byte, error) {
 }
 
 func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing ...orchestrator.SessionDeliveryLanding) int {
+	var proof orchestrator.SessionDeliveryLanding
+	if len(landing) != 0 {
+		proof = landing[0]
+	}
+	return reportSessionWithClose(stdout, stderr, b, summary, conversation, terminal, evidence, getenv, proof, nil)
+}
+
+func reportSessionWithClose(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing orchestrator.SessionDeliveryLanding, close *session.ReportClose) int {
 	var digest string
 	var commits int
 	if evidence != "" {
@@ -190,12 +210,15 @@ func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, convers
 	// One path segment: a tmux id such as %47 is otherwise read as an escape.
 	path := "/v1/orchestrator/sessions/" + url.PathEscape(terminal) + "/complete"
 	body := map[string]any{"summary": summary}
-	if len(landing) > 0 && landing[0].Commit != "" {
-		if !orchestrator.WorkReportCommit(landing[0].Commit) {
+	if landing.Commit != "" {
+		if !orchestrator.WorkReportCommit(landing.Commit) {
 			fmt.Fprintln(stderr, cliCopy("workflow", "session.landed_commit_invalid", "Use the full commit ID with --landed-commit."))
 			return 2
 		}
-		body["landing"] = landing[0]
+		body["landing"] = landing
+	}
+	if close != nil {
+		body["close"] = close
 	}
 	key := ""
 	if evidence != "" {
@@ -203,6 +226,10 @@ func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, convers
 		identity := terminal + "\x00" + conversation + "\x00" + digest
 		if p, ok := body["landing"]; ok {
 			raw, _ := json.Marshal(p)
+			identity += "\x00" + string(raw)
+		}
+		if close != nil {
+			raw, _ := json.Marshal(close)
 			identity += "\x00" + string(raw)
 		}
 		sum := sha256.Sum256([]byte(identity))

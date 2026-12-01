@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 const (
@@ -618,25 +620,28 @@ type WorkLink struct {
 	BoardItemID    string `json:"board_item_id"`
 	// BotRequestID is the Bot request card the task works on, when the
 	// dispatch named one (docs/bot-request-cards.md §8.1).
-	BotRequestID        string    `json:"bot_request_id,omitempty"`
-	State               WorkState `json:"state"`
-	ResultMessageID     string    `json:"result_message_id"`
-	ContinuationEnabled bool      `json:"continuation_enabled,omitempty"`
-	AutoClose           *bool     `json:"auto_close,omitempty"`
-	ReportRound         int       `json:"report_round,omitempty"`
-	ReportStatus        string    `json:"report_status,omitempty"`
-	ReviewDeadline      time.Time `json:"review_deadline,omitzero"`
-	ReviewEndReason     string    `json:"review_end_reason,omitempty"`
-	LandingCommit       string    `json:"landing_commit"`
-	Title               string    `json:"title,omitempty"`
-	DeliveryCommit      string    `json:"delivery_commit,omitempty"`
-	LandingTarget       string    `json:"landing_target,omitempty"`
-	WorkerTerminal      string    `json:"worker_terminal,omitempty"`
-	WorkerSession       string    `json:"worker_session,omitempty"`
-	TargetProjectID     string    `json:"target_project_id,omitempty"`
-	Project             string    `json:"project,omitempty"`
-	StartedAt           time.Time `json:"started_at,omitzero"`
-	FinishedAt          time.Time `json:"finished_at,omitzero"`
+	BotRequestID        string              `json:"bot_request_id,omitempty"`
+	State               WorkState           `json:"state"`
+	ResultMessageID     string              `json:"result_message_id"`
+	ContinuationEnabled bool                `json:"continuation_enabled,omitempty"`
+	AutoClose           *bool               `json:"auto_close,omitempty"`
+	Close               session.ReportClose `json:"close,omitzero"`
+	CloseBlocker        string              `json:"close_blocker,omitempty"`
+	RootReportID        string              `json:"root_report_id,omitempty"`
+	ReportRound         int                 `json:"report_round,omitempty"`
+	ReportStatus        string              `json:"report_status,omitempty"`
+	ReviewDeadline      time.Time           `json:"review_deadline,omitzero"`
+	ReviewEndReason     string              `json:"review_end_reason,omitempty"`
+	LandingCommit       string              `json:"landing_commit"`
+	Title               string              `json:"title,omitempty"`
+	DeliveryCommit      string              `json:"delivery_commit,omitempty"`
+	LandingTarget       string              `json:"landing_target,omitempty"`
+	WorkerTerminal      string              `json:"worker_terminal,omitempty"`
+	WorkerSession       string              `json:"worker_session,omitempty"`
+	TargetProjectID     string              `json:"target_project_id,omitempty"`
+	Project             string              `json:"project,omitempty"`
+	StartedAt           time.Time           `json:"started_at,omitzero"`
+	FinishedAt          time.Time           `json:"finished_at,omitzero"`
 	// Landing is the broker's landing state for the task (pending, landed,
 	// incorporated, abandoned, nothing_to_land); empty when the task has no
 	// landing record yet or the source is older.

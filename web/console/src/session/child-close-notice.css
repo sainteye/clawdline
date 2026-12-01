@@ -7,3 +7,12 @@
 }
 
 .row > .child-close-notice { grid-column: 2; }
+
+.row > .session-report-close {
+  grid-column: 2;
+  margin: 0;
+  color: var(--dim);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

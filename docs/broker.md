@@ -600,3 +600,17 @@ OT=$(cat /tmp/x/dir/orchestrator-token)
 Session turn receipts accept a short summary with separate complete Git evidence.
 See [Session delivery evidence](session-delivery.md) for the schema, adapter
 responsibility, bounded validation, acknowledgements and safe retries.
+
+## Bot work report close decisions
+
+A worker sets `close` in `result.json` or `report-N.json`. A Root sets it
+with `clawdline session report --close ready` or `--close keep --close-reason "…"`.
+The broker preserves the decision and the exact keep reason in its durable
+records. Older reports mean keep with an unstated reason. A child reports
+ready when its side is complete and leaves the merge to the dispatcher.
+
+The existing [automatic close sweep](session-closeability.md#automatic-close-after-bot-work-lands)
+owns all automatic closes in this flow. A later report can replace a keep
+decision. If landing is the only hold, set `"until":"landing"` in the report
+or `--close-until landing` in the CLI. The same sweep re-evaluates after
+integration, subject to dispatcher review, the grace period and safety proof.

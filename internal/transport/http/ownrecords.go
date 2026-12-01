@@ -11,6 +11,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // This daemon's own records, converted to the shape the session list's
@@ -179,6 +180,10 @@ func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Li
 		if owner := r.AssistantOwner; owner != nil {
 			t.BotDispatch = &ownrecords.BotDispatch{Key: owner.Fence.Key, Name: owner.BotName, Appearance: owner.BotAppearance}
 		}
+		if r.Result != nil && (r.AssistantReview == nil || r.AssistantReview.Pending == "") {
+			close := r.Result.CloseDecision()
+			t.ReportClose = &close
+		}
 		if r.Callback != nil {
 			t.CallbackIntent = r.Callback.Intent
 			if t.CallbackIntent == "" {
@@ -320,11 +325,8 @@ func (s *Server) ownDeliveries(ctx context.Context, lives []ownrecords.Live) ([]
 			continue
 		}
 		var p struct {
-			Terminal     string `json:"terminal"`
-			Conversation string `json:"conversation"`
-			Assistant    string `json:"assistant"`
-			Summary      string `json:"summary"`
-			At           int64  `json:"at"`
+			workRootCloseIdentity
+			Summary string `json:"summary"`
 		}
 		if json.Unmarshal(e.Payload, &p) != nil || p.Conversation == "" ||
 			p.Conversation != l.ConversationID || p.Assistant != l.Assistant {
@@ -332,11 +334,18 @@ func (s *Server) ownDeliveries(ctx context.Context, lives []ownrecords.Live) ([]
 		}
 		assistant, pid, conv := l.Assistant, l.PID, l.ConversationID
 		start := secondsOf(l.ProcessStart)
+		var close *session.ReportClose
+		if !p.ProcessStart.IsZero() && int64(p.PID) == l.PID && p.ProcessStart.Equal(l.ProcessStart) ||
+			p.ProcessStart.IsZero() && p.At > l.ProcessStart.Unix() && !l.ProcessStart.IsZero() {
+			decision := session.EffectiveReportClose(p.Close)
+			close = &decision
+		}
 		out = append(out, ownrecords.SessionDelivery{
 			Identity: ownrecords.Identity{TerminalID: l.TerminalID, TTY: l.TTY, Assistant: &assistant,
 				PID: &pid, ProcessStart: &start, ConversationID: &conv},
-			Summary:    p.Summary,
-			ReportedAt: ownrecords.Seconds(p.At),
+			Summary:     p.Summary,
+			ReportedAt:  ownrecords.Seconds(p.At),
+			ReportClose: close,
 		})
 	}
 	return out, nil

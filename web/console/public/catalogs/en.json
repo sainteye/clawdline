@@ -12775,6 +12775,8 @@
   "resourceCoordination.waits": "File waits",
   "session.archiveCommand": "Archive Session",
   "session.attentionAria": "Attention, {arg0} pending notes",
+  "session.reportCloseKeep": "Keeping open: {arg0}",
+  "session.reportCloseNotStated": "Not stated",
   "session.attentionText": "Attention · {arg0} pending",
   "session.botWorkFinished": "Bot follow-ups are closed",
   "session.childCloseAt": "Will close automatically at {arg0}",

@@ -694,6 +694,7 @@ func (s *Server) brokerSessionRoute(w http.ResponseWriter, r *http.Request) {
 		Summary  string                               `json:"summary"`
 		Evidence json.RawMessage                      `json:"delivery_evidence,omitempty"`
 		Landing  *orchestrator.SessionDeliveryLanding `json:"landing,omitempty"`
+		Close    json.RawMessage                      `json:"close,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -720,11 +721,11 @@ func (s *Server) brokerSessionRoute(w http.ResponseWriter, r *http.Request) {
 		payload, _ := json.Marshal(body)
 		s.receipted(w, r, store.ReceiptKey{Scope: "session-delivery", Actor: decodeSegment(terminal), Key: key}, requestDigest(payload),
 			func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
-				s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing)
+				s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing, body.Close)
 			})
 		return
 	}
-	s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing)
+	s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing, body.Close)
 }
 
 // brokerAssistants is GET /v1/orchestrator/assistants: what this Mac can say
