@@ -7,6 +7,31 @@ owners and different evidence. Their sizes overlap when one contains another;
 do not add them together as a disk total. Compare free space on the same
 filesystem before and after a cleanup to measure what it actually released.
 
+## Disk usage before a dev build
+
+`clawdline dev install` prints the storage report before building a release-based
+or Linux source dev install. Run `clawdline resources usage` from the checkout
+to print the same report on demand, even when the daemon is unavailable. The
+report reads file allocations where the filesystem supports them and falls back
+to apparent size. It labels incomplete measurements and leaves the build decision
+to the existing disk-reserve check. The report has a ten-second scan budget and
+uses the registered per-tree file bound. The byte thresholds are in the capacity
+tool register and trigger a warning.
+
+| Area | Owner and contents | Warning | Reclamation and manual command |
+| --- | --- | ---: | --- |
+| `task-resources-v1` | Resources service. Registered rebuildable caches, scratch, logs and protected outputs. | 32 GiB | Automatic upkeep uses the separate 16 GiB aggregate budgets for registered scratch and cache, a 4 GiB target per cache, retention and the reserve. Use `clawdline resources list` to identify a resource, `clawdline resources plan RESOURCE_UUID > plan.json` to review it, and `clawdline resources apply --plan plan.json --execution EXECUTION_UUID` to apply the reviewed plan with a new execution UUID. |
+| `tasks/` | Broker. Temporary `work/`, callback logs, task and result records, and artifacts. Only scratch and cache contents are assumed rebuildable. | 16 GiB | The broker sweeps after the 24-hour scratch grace and keeps saved results and artifacts through scratch cleanup. Separate artifact and log retention apply below. Preview with `clawdline resources reclaim`; run one real sweep with `clawdline resources reclaim --apply`. |
+| `worktrees/` | Broker and Git. A checkout can contain the only copy of edits or commits. | 8 GiB | The broker's periodic sweep checks the owner, open files, Git state, and landing or preservation proof. Preview with `clawdline resources reclaim`; run one real sweep with `clawdline resources reclaim --apply`. |
+| `root-worktrees/` | The Root checkout owner record and Git. A clean landed tree is reproducible from its commit. | 4 GiB | Run `tools/check-worktrees.sh` in the repository, then `tools/check-worktrees.sh --apply` for proved idle, landed checkouts. The broker has no automatic Root checkout sweep. |
+| System temporary worktrees | Only linked checkouts from this repository's Git inventory under `TMPDIR` or `/tmp`, excluding the two known worktree roots. Contents may be unique. | 4 GiB | Run `tools/check-worktrees.sh` to classify them. Unknown ownership requires manual proof and preservation before the owner can remove a checkout. For new command-scoped checkouts use `tools/check-worktrees.sh --ephemeral -- <command>`. |
+| `root-assignments/` | Broker. Briefs, handoffs and any files a Root wrote alongside them. Contents may be unique. | 1 GiB | The owner must review and preserve files before disposal. There is no general removal command for a raw assignment directory. New disposable storage can be registered with `clawdline resources allocate --owner-kind root --owner-id UUID --class scratch` and uses the managed-resource lifecycle. |
+
+The worktree audit can only measure temporary checkouts it can find through
+this repository's Git inventory. A missing inventory is unknown. A byte warning
+does not expire a task, grant access to another checkout, or shorten protected
+output retention.
+
 ## What the broker can currently reclaim
 
 The legacy task reclaimer in `internal/app/orchestrator/reclaim.go` checks a terminal
@@ -15,6 +40,8 @@ evidence that the owner left, accepted saved results and an unchanged protected-
 manifest. It rechecks the scratch tree, owner and open readers after recording
 intent. Missing output proof, nested repositories and uncertain linked trees
 keep the scratch for review.
+For a callback, the owner proof comes from its process group and run lock.
+The broker keeps lock metadata while legacy scratch still depends on it.
 Only then does it remove the task's `work/`.
 `CHILD.md` and `result.json` remain evidence for the Root; `artifacts/` follows
 the retention below. Go
@@ -86,7 +113,8 @@ one ([worktrees.md](worktrees.md)). Neither change adopts or removes what was
 already there.
 
 The worktree reclaimer refreshes the owner reading, Git registration, checkout
-snapshot, landing and target before removal. Uncommitted and untracked
+snapshot, landing and target before removal. Open files or an unreadable
+process inventory keep the checkout. Uncommitted and untracked
 non-ignored content is preserved as a branch and a proved patch. An unknown or
 active owner, unreadable Git state, nested repository, content filter, or
 unproved landing keeps the checkout. `tools/check-worktrees.sh` is the visible

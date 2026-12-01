@@ -5954,6 +5954,66 @@
   },
   {
     "Register": "tool",
+    "Name": "build.managed_resources_warning_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 34359738368,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "person",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.DevManagedResourcesBytesLimit"
+    ]
+  },
+  {
+    "Register": "tool",
+    "Name": "build.root_assignment_warning_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 1073741824,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "person",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.DevRootAssignmentsBytesLimit"
+    ]
+  },
+  {
+    "Register": "tool",
+    "Name": "build.root_worktree_warning_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 4294967296,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "person",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.DevRootWorktreesBytesLimit"
+    ]
+  },
+  {
+    "Register": "tool",
     "Name": "build.shared_go_cache_bytes",
     "Class": "cache",
     "Unit": "bytes",
@@ -6030,6 +6090,86 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/capacity.MaxSharedGoCacheScanFiles"
+    ]
+  },
+  {
+    "Register": "tool",
+    "Name": "build.storage_scan_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 10,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.DevStorageScanSecondsLimit"
+    ]
+  },
+  {
+    "Register": "tool",
+    "Name": "build.task_data_warning_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 17179869184,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "person",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.DevTaskDataBytesLimit"
+    ]
+  },
+  {
+    "Register": "tool",
+    "Name": "build.task_worktree_warning_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 8589934592,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "person",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.DevTaskWorktreesBytesLimit"
+    ]
+  },
+  {
+    "Register": "tool",
+    "Name": "build.temp_worktree_warning_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 4294967296,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "person",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/capacity.DevTempWorktreesBytesLimit"
     ]
   },
   {

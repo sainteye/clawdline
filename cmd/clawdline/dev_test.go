@@ -49,6 +49,11 @@ func TestDevInstallFromABotNativeProcessRequiresASession(t *testing.T) {
 }
 
 func TestSourceDevUsesTheSameEntryAndPreservesDeploymentFailures(t *testing.T) {
+	t.Setenv("CLAWDLINE_NEXT_DIR", t.TempDir())
+	t.Setenv("CLAWDLINE_ROOT_WORKTREES", "")
+	previous := commandLanguage
+	commandLanguage = "zh-Hant"
+	t.Cleanup(func() { commandLanguage = previous })
 	for _, tc := range []struct {
 		name, platform string
 		port           int
@@ -70,6 +75,13 @@ func TestSourceDevUsesTheSameEntryAndPreservesDeploymentFailures(t *testing.T) {
 			}
 			if tc.calls == 1 && r.calls[0] != "/repo bash /repo/tools/deploy-linux-user.sh --dev --rev abcdef1234567" {
 				t.Fatal(r.calls)
+			}
+			if tc.calls == 1 {
+				for _, want := range []string{"Clawdline 磁碟用量", "task-resources-v1", "tasks", "worktrees", "root-worktrees", "root-assignments", "用量未知", "未超過門檻", "clawdline resources reclaim --apply", "tools/check-worktrees.sh --apply"} {
+					if !strings.Contains(out.String(), want) {
+						t.Errorf("usage output missing %q in %s", want, out.String())
+					}
+				}
 			}
 			if tc.want != 0 && stderr.Len() == 0 {
 				t.Fatal("failure had no explanation")

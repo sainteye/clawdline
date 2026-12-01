@@ -109,6 +109,10 @@ text. Mark an opaque native build script with `tools/heavy.sh --compile <command
 an entire test/check script. Unknown commands run directly without a memory wait or callback.
 `--no-slot` remains an explicit request for a memory-only wait.
 
+`clawdline dev install` prints the six temporary-data usage thresholds before it
+builds. Run `clawdline resources usage` to repeat the reading and use the owning
+cleanup command in [disk lifecycle](disk-lifecycle.md).
+
 The previous broad build/test policy came from this incident:
 
 `tools/heavy.sh` (`clawdline heavy`) waits for the machine's one compile slot and available memory,

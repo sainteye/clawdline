@@ -13,6 +13,16 @@ import (
 // Its caller must supply an authoritative legacy boundary. Links are counted
 // by their own metadata and never followed to include a different owner.
 func LegacySize(ctx context.Context, path string) (int64, error) {
+	return measureTree(ctx, path, taskresource.FilesLimit)
+}
+
+// DevStorageSize returns bytes observed before an incomplete scan as well as
+// the error. The caller may report that lower bound, never infer an exact total.
+func DevStorageSize(ctx context.Context, path string) (int64, error) {
+	return measureTree(ctx, path, taskresource.DiskSourceScanFilesLimit)
+}
+
+func measureTree(ctx context.Context, path string, maxEntries int) (int64, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return 0, err
@@ -42,7 +52,7 @@ func LegacySize(ctx context.Context, path string) (int64, error) {
 			return err
 		}
 		count++
-		if count > taskresource.FilesLimit {
+		if count > maxEntries {
 			return ErrInventoryIncomplete
 		}
 		info, err := root.Lstat(path)

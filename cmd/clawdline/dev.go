@@ -111,6 +111,7 @@ func devInstall(stdout, stderr io.Writer, rev string, port int, r runner) int {
 		return fail(cliCopy("ops", "dev.already", "%s is already running"), version)
 	}
 
+	writeDevStorage(stdout, config.Dir(), top)
 	scratch, err := os.MkdirTemp("", "clawdline-dev-")
 	if err != nil {
 		return fail("%v", err)
@@ -177,6 +178,7 @@ func devSourceInstall(stdout, stderr io.Writer, top, commit, goos string, port i
 		fmt.Fprintln(stderr, cliCopy("ops", "dev.source_config", "source dev installation requires Linux and the configured service port; omit --port"))
 		return 1
 	}
+	writeDevStorage(stdout, config.Dir(), top)
 	if err := r.run(top, stdout, stderr, "bash", filepath.Join(top, "tools", "deploy-linux-user.sh"), "--dev", "--rev", commit); err != nil {
 		fmt.Fprintf(stderr, cliCopy("ops", "dev.source_failed", "dev deployment failed; inspect the deployment output for build or rollback status: %v\n"), err)
 		return 1

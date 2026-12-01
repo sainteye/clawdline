@@ -11,11 +11,16 @@ import (
 	"os"
 
 	"github.com/sainteye/clawdline/internal/app/taskresources"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
 func resourcesCommand(args []string) {
+	if len(args) == 1 && args[0] == "usage" {
+		writeDevStorage(os.Stdout, config.Dir(), "")
+		return
+	}
 	b, err := openBroker(0)
 	if err != nil {
 		fail(err)
@@ -28,10 +33,23 @@ func resourcesCommand(args []string) {
 func runResources(stdout, stderr io.Writer, b *broker, args []string) int {
 	usage := func() int {
 		fmt.Fprintln(stderr, cliCopy("misc", "resources.usage", "usage: clawdline resources list [--after ID] | allocate --owner-kind task|root --owner-id UUID --class cache|scratch|execution_log | plan UUID... | apply --plan FILE --execution UUID | publish UUID | pin --value=true|false UUID | measure | admit | use-go CALLBACK_UUID"))
+		fmt.Fprintln(stderr, cliCopy("misc", "resources.storage_usage", "       clawdline resources usage | reclaim [--apply]"))
 		return 2
 	}
 	if len(args) == 0 {
 		return usage()
+	}
+	if args[0] == "reclaim" {
+		apply := len(args) == 2 && args[1] == "--apply"
+		if len(args) != 1 && !apply {
+			return usage()
+		}
+		answer, err := b.request(http.MethodPost, "/v1/orchestrator/reclaim", nil, map[string]bool{"dry_run": !apply}, "")
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return report(stdout, stderr, "resources reclaim", answer)
 	}
 	fs := flag.NewFlagSet("resources", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
