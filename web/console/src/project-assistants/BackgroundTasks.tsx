@@ -63,6 +63,12 @@ export function backgroundTaskLabel(task: BackgroundTask, w: Words) {
   return w.unknown
 }
 
+function backgroundTaskSubtitle(task: BackgroundTask, w: Words) {
+  const activity = backgroundTaskLabel(task,w)
+  const sender = task.sender_name
+  return sender ? w.backgroundFromBot.replace(/\{(name|activity)\}/g,(_, key)=>key==="name"?sender:activity) : activity
+}
+
 export function BackgroundDuration({task}: {task: BackgroundTask}) {
   const live = liveBackgroundTask(task) && task.state !== "waiting" && !!task.started_at && !task.ended_at
   const now = useNow(1000, live)
@@ -134,8 +140,8 @@ export function BackgroundCapsule({tasks, appearance, open, stop, stopping, outc
   const row = (task: BackgroundTask, avatar: boolean) => <div className="pa-background-item" key={task.id}>
     <button type="button" className="pa-background-open" onClick={event => open(task,event.currentTarget)}>
       {avatar?<BotAvatar appearance={appearance} size={24} mood={taskMood(task)}/>:<span className="pa-background-mark" data-active={task.state==="active"||undefined} aria-hidden="true"/>}
-      <strong className="pa-background-activity">{backgroundTaskLabel(task,w)}</strong>
-      <span className="pa-background-title">{task.title}</span><BackgroundDuration task={task}/>
+      <strong className="pa-background-title">{task.title}</strong>
+      <span className="pa-background-activity">{backgroundTaskLabel(task,w)}</span><BackgroundDuration task={task}/>
     </button>
     {task.worker&&<BackgroundStop key={task.id} w={w} disabled={!writable||!!stopping||!!outcomes[task.id]} action={()=>stop(task)}/>}
     <StopStatus task={task} stopping={stopping} outcomes={outcomes} w={w}/>
@@ -173,8 +179,7 @@ export function BackgroundHandoff({task, sender, senderName, self, open, stop, s
     return () => window.clearTimeout(timer)
   }, [live, task.state])
   if (live || returning) {
-    const label = returning ? w.backgroundHandoffDone.replace("{name}", senderName) : backgroundTaskLabel(task,w)
-    const message = w.backgroundHandoffMessage.replace("{name}", senderName)
+    const label = returning ? w.backgroundHandoffDone.replace("{name}", senderName) : backgroundTaskSubtitle({...task,sender_name:task.sender_name||senderName},w)
     return <div className="pa-background-handoff" data-task-id={task.id} data-returning={returning||undefined}>
       <button type="button" className="pa-background-handoff-open" onClick={event => open(task,event.currentTarget)}>
         <span className="pa-background-handoff-cast" aria-hidden="true">
@@ -182,7 +187,7 @@ export function BackgroundHandoff({task, sender, senderName, self, open, stop, s
           <span className="pa-background-flow"><i/><i/><i/><i/></span>
           <span className="pa-background-handoff-party"><BotAvatar appearance={self.appearance} size={44} mood={returning?"idle":taskMood(task)}/><small>{self.name}</small></span>
         </span>
-        <span className="pa-background-handoff-line"><strong>{label}</strong>{!returning&&<span>{message}</span>}<BackgroundDuration task={task}/></span>
+        <span className="pa-background-handoff-line"><strong>{task.title}</strong><span>{label}</span><BackgroundDuration task={task}/></span>
       </button>
       {live&&task.worker&&<BackgroundStop key={task.id} w={w} disabled={!writable||!!stopping||!!outcomes[task.id]} action={()=>stop(task)}/>}
       <StopStatus task={task} stopping={stopping} outcomes={outcomes} w={w}/>
@@ -192,15 +197,15 @@ export function BackgroundHandoff({task, sender, senderName, self, open, stop, s
   const word = done ? w.backgroundHandoffDone : task.state === "cancelled" ? w.backgroundHandoffStopped : w.backgroundHandoffFailed
   return <button type="button" className="pa-background-handoff-done" data-task-id={task.id} data-state={task.state} disabled={!task.worker} onClick={event => open(task,event.currentTarget)}>
     <span className="pa-background-handoff-mark" aria-hidden="true">{done?"✓":"!"}</span>
-    <span>{word.replace("{name}", senderName)}</span><BackgroundDuration task={task}/><span aria-hidden="true">›</span>
+    <span className="pa-background-handoff-result"><strong>{task.title}</strong><small>{word.replace("{name}", senderName)}</small></span><BackgroundDuration task={task}/><span aria-hidden="true">›</span>
   </button>
 }
 
 /** How many finished items "Recent" shows before the person asks for more. */
 export const RecentBackgroundPage = 5
 
-export function BackgroundList({tasks, workspace, open, section, slots, w}: {
-  tasks: readonly BackgroundTask[]; workspace: string; open: OpenTask; section: "live" | "recent"; slots: number; w: Words
+export function BackgroundList({tasks, open, section, slots, w}: {
+  tasks: readonly BackgroundTask[]; open: OpenTask; section: "live" | "recent"; slots: number; w: Words
 }) {
   const [recentShown, setRecentShown] = useState(RecentBackgroundPage)
   const active = runningBackgroundThreads(tasks)
@@ -209,7 +214,7 @@ export function BackgroundList({tasks, workspace, open, section, slots, w}: {
   const rows = (group: readonly BackgroundTask[]) => group.map(task =>
     <button type="button" className="pa-background-row" key={task.id} onClick={event => open(task,event.currentTarget)}>
       <span className="pa-background-mark" data-active={task.state==="active"||undefined} aria-hidden="true"/>
-      <span><strong>{task.title}</strong><small>{backgroundTaskLabel(task,w)}</small>{workspace&&task.worker&&<small title={workspace}>{workspace}</small>}</span>
+      <span><strong>{task.title}</strong><small>{backgroundTaskSubtitle(task,w)}</small></span>
       <BackgroundDuration task={task}/><span aria-hidden="true">›</span>
     </button>)
   if(section==="recent")return recent.length>0?<section className="pa-background-list"><h3 className="pa-section-title"><SectionIcon name="recent"/>{w.backgroundRecent}</h3><div>{rows(recent.slice(0,recentShown))}</div>

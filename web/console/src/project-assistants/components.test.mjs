@@ -12,7 +12,7 @@ globalThis.document??={getElementById:()=>null,querySelector:()=>null,querySelec
 // The composer shares the browser recorder; rendering does not open it.
 globalThis.location??=new URL("http://synthetic.invalid/")
 globalThis.window??={document:globalThis.document,location:globalThis.location,navigator:globalThis.navigator,matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){}}),addEventListener(){},removeEventListener(){}}
-const {outputFiles}=await build({stdin:{contents:'export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,withPermissionRecovery} from "./Chat";export {Trace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce} from "./UnsentRetry";export {ContextUsage} from "./ContextUsage";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
+const {outputFiles}=await build({stdin:{contents:'export {BackgroundList,BackgroundCapsule,BackgroundHandoff} from "./BackgroundTasks";export {BotOrb} from "./BotOrb";export {DevServers,ServerRow,DevServerTitle,serverTitle,serverState,serverActions,serverControlRequest,serverAddresses,serverPortSummary,localServerSource,serverCopyFailure} from "./DevServers";export {BotRow} from "./BotRow";export {PaSelect} from "./PaSelect";export {PermissionCard} from "./PermissionCard";export {pendingPermissionView,withPermissionRecovery} from "./Chat";export {Trace} from "./Trace";export {readView} from "./read-views";export {ChatRows} from "./ChatRows";export {fixtureSource} from "./fixtures";export {words} from "./words";export {BotRoster} from "./BotRoster";export {MemoryPanel} from "./MemoryPanel";export {MemoryDreams as MemoryDreamsList} from "./MemoryDreams";export {ChatSkeleton} from "./PaLoading";export {UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce} from "./UnsentRetry";export {ContextUsage} from "./ContextUsage";export {assistantBadge,ProjectAssistantSourceClient} from "../cloud/project-assistants";export {DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES} from "./DecisionCard";export {retryAllowed} from "./UnsentRetry";export {uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent} from "./client"',resolveDir:fileURLToPath(new URL(".",import.meta.url)),loader:"ts"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic",loader:{".css":"empty"}})
 const compiled={exports:{}}
 // The browser bridge owns singleton clocks. Keep their lifetime inside this SSR fixture.
 const importedTimers=[],nativeTimers={setTimeout:globalThis.setTimeout,setInterval:globalThis.setInterval}
@@ -20,7 +20,7 @@ for(const kind of Object.keys(nativeTimers))globalThis[kind]=(...args)=>{const t
 try{new Function("require","module","exports",outputFiles[0].text)(createRequire(import.meta.url),compiled,compiled.exports)}
 finally{Object.assign(globalThis,nativeTimers)}
 after(()=>{for(const timer of importedTimers)clearTimeout(timer)})
-const {ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,withPermissionRecovery,Trace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,ContextUsage,assistantBadge}=compiled.exports
+const {BackgroundList,BackgroundCapsule,BackgroundHandoff,ProjectAssistantSourceClient,DecisionCard,decisionFailure,decisionFailureText,DECISION_ANSWER_BYTES,retryAllowed,uncertainAfterSend,pictureTarget,steeringRefused,provablyNotSent,errorCode,notSent,UnsentActions,UnsentStatusNote,unsentDiscardKind,retryOnce,BotRow,PaSelect,BotOrb,PermissionCard,pendingPermissionView,withPermissionRecovery,Trace,readView,ChatRows,fixtureSource,words,BotRoster,MemoryPanel,ChatSkeleton,ContextUsage,assistantBadge}=compiled.exports
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props))
 const timeline=messages=>messages.map(message=>({id:message.id,kind:"message",anchor_message_seq:message.seq,observed_event_seq:0,message}))
 test("fixed global entry is bilingual and has no microphone or model side effect",()=>{
@@ -654,4 +654,31 @@ test("large phone photos are downscaled before they are sent, small pictures kee
   assert.deepEqual(pictureTarget(1600,1200,4_000_000,"image/png"),{width:1600,height:1200,type:"image/jpeg"},"a heavy picture is re-encoded at its own size")
   assert.deepEqual(pictureTarget(3000,2000,900_000,"image/png"),{width:2048,height:1365,type:"image/png"},"a light screenshot stays PNG")
   assert.equal(pictureTarget(4000,3000,8_000_000,"image/gif"),null,"an animation keeps its frames")
+})
+
+test("thread surfaces show request titles separately from their senders", () => {
+  const source = fixtureSource()
+  const [self, sender] = source.bots
+  const w = words("zh-Hant")
+  const active = {
+    id:"peer", title:"核對裝置顯示", sender_name:sender.name, state:"active",
+    activity:"git status", worker:self.key, origin_message_id:"msg",
+    started_at:"2026-11-12T06:20:00Z",
+  }
+  const waiting = {id:"own", title:"整理查核紀錄", state:"waiting", origin_message_id:"msg-2"}
+  const done = {...active,id:"finished", title:"比較手機版面", state:"succeeded", ended_at:"2026-11-12T06:22:07Z"}
+  const props = {tasks:[active,waiting,done],open:()=>{},slots:3,w}
+  const live = render(BackgroundList,{...props,section:"live"})
+  assert.match(live, /<strong>核對裝置顯示<\/strong><small>Code review 派來・正在執行指令<\/small>/)
+  assert.match(live, /<strong>整理查核紀錄<\/strong><small>正在從聊天接手<\/small>/)
+  assert.doesNotMatch(live, /<small[^>]*>Project<\/small>/)
+  const recent = render(BackgroundList,{...props,section:"recent"})
+  assert.match(recent, /<strong>比較手機版面<\/strong><small>Code review 派來・完成<\/small>/)
+  assert.match(recent, /<time dateTime="PT127S">2:07<\/time><span aria-hidden="true">›<\/span>/i)
+  const actions = {open:()=>{},stop:()=>{},stopping:"",outcomes:{},writable:true,w}
+  assert.match(render(BackgroundCapsule,{...actions,tasks:[active],appearance:self.appearance}), /<strong class="pa-background-title">核對裝置顯示<\/strong>/)
+  for(const task of [active,done]){
+    const handoff=render(BackgroundHandoff,{...actions,task,sender,senderName:sender.name,self})
+    assert.ok(handoff.includes(`<strong>${task.title}</strong>`))
+  }
 })

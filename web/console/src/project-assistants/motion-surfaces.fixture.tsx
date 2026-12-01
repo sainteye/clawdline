@@ -7,12 +7,31 @@ import {createViewState} from "./view-state"
 import {Chat} from "./Chat"
 import {FallbackSourceScope} from "./FallbackSettings"
 import {words} from "./words"
+import {failure} from "./client"
 import {useRead} from "../reads/hooks.js"
 import type * as W from "@clawdline/contract"
 import "./styles.css"
 
 const source=fixtureSource("motion"),baseList=source.list.bind(source),baseView=source.view!.bind(source)
-const failureField=new URL(location.href).searchParams.get("failure")??""
+const params=new URL(location.href).searchParams
+const failureField=params.get("failure")??""
+const threadTitles=params.has("threadTitles")
+const projectCursors:string[]=[]
+if(threadTitles){
+  const projects=source.projects.bind(source)
+  let expired=params.has("expireProjectCursor")
+  source.projects=async(request,signal)=>{
+    projectCursors.push(request.cursor)
+    if(request.cursor&&expired){
+      expired=false
+      throw failure("pa_cursor_expired")
+    }
+    const original=await projects({...request,cursor:""},signal)
+    const first={...original.items[0],target:{...original.items[0].target,project_id:"earlier-project"},label:"Earlier Project"}
+    const real={...original.items[0],label:"clawdline"}
+    return {...original,items:[request.cursor?real:first],has_more:!request.cursor,next_cursor:request.cursor?"":"next-page"}
+  }
+}
 let phase:"idle"|"working"|"needsInput"|"error"=failureField?"error":"working",revision=1
 let background:"waiting"|"active"|"waiting_permission"|undefined,backgroundActivity=""
 let handoff:"active"|"succeeded"|undefined
@@ -38,6 +57,17 @@ source.view=async(r,s)=>{
       ...(background==="waiting"?{}:{started_at:new Date().toISOString(),worker:{...r.key,bot_id:"thread-fixture-background"}}),
     }]
   }
+  if(threadTitles){
+    const start=new Date(Date.now()-137000).toISOString()
+    const worker=(id:string)=>({...r.key,bot_id:"thread-"+id})
+    page.head.background_tasks=[
+      {id:"audit",title:"核對手機版執行緒的標題與狀態，並逐一檢查等待、允許及完成畫面是否正確顯示時間與開啟按鈕",sender_name:"測試窗口",state:"active",activity:"git status",started_at:start,worker:worker("audit"),origin_message_id:"motion-message"},
+      {id:"review",title:"確認第二頁的專案名稱",sender_name:"測試窗口",state:"active",activity:"git status",started_at:start,worker:worker("review"),origin_message_id:"motion-message"},
+      {id:"report",title:"整理驗收結果",state:"active",activity:"writing",started_at:start,worker:worker("report"),origin_message_id:"motion-message"},
+      {id:"waiting",title:"回查佇列項目",sender_name:"測試窗口",state:"waiting",origin_message_id:"motion-message"},
+      {id:"recent",title:"比對正式版的手機畫面",sender_name:"測試窗口",state:"succeeded",started_at:start,ended_at:new Date().toISOString(),worker:worker("recent"),origin_message_id:"motion-message"},
+    ]
+  }
   if(handoff){
     // Another Bot's message answered in a background thread.
     const peer=source.bots[1],at="2026-11-12T06:21:00Z",seq=page.head.conversation.last_message_seq+1
@@ -47,7 +77,7 @@ source.view=async(r,s)=>{
     const message:W.ProjectAssistantMessage={id:"fixture-exchange-request",seq,kind:"notice",text:exchange.request,at,fence:page.head.current_fence,turn_id:"",quote_message_id:"",exchange}
     page.head.conversation.last_message_seq=seq
     page.items=[...page.items,{id:message.id,kind:"message",anchor_message_seq:seq,observed_event_seq:page.head.event_frontier,message}]
-    page.head.background_tasks=[...(page.head.background_tasks??[]),{id:"fixture-exchange",title:peer.name,origin_message_id:message.id,state:handoff,
+    page.head.background_tasks=[...(page.head.background_tasks??[]),{id:"fixture-exchange",title:"Review today’s three cards",sender_name:peer.name,origin_message_id:message.id,state:handoff,
       started_at:new Date(Date.now()-192000).toISOString(),...(handoff==="active"?{activity:"writing"}:{ended_at:new Date().toISOString()}),worker:{...r.key,bot_id:"thread-fixture-exchange"}}]
   }
   if(page.snapshot){
@@ -82,6 +112,7 @@ const fixture={
   handoff(next:typeof handoff){handoff=next;return publish()},
   offline(){source.setState("offline");for(const disconnect of [...disconnects])disconnect()},
   subscribers:()=>listeners.size,
+  projectCursors:()=>projectCursors,
   writes:()=>source.log.filter(row=>["send","stop","answer","create"].includes(row.method)).length,
 }
 ;(window as unknown as {fixtureMotion:typeof fixture}).fixtureMotion=fixture

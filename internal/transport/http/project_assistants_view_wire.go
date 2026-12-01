@@ -33,7 +33,7 @@ func paWireBackgroundTasks(tasks []pa.BackgroundTaskSummary) []contract.ProjectA
 	out := make([]contract.ProjectAssistantBackgroundTaskSummary, 0, len(tasks))
 	for _, task := range tasks {
 		item := contract.ProjectAssistantBackgroundTaskSummary{
-			ID: task.ID, Title: task.Title, State: task.State, Activity: task.Activity, OriginMessageID: task.OriginMessageID,
+			ID: task.ID, Title: task.Title, SenderName: task.SenderName, State: task.State, Activity: task.Activity, OriginMessageID: task.OriginMessageID,
 		}
 		if task.Worker != nil {
 			key := paWireBotKey(*task.Worker)

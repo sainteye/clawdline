@@ -2852,6 +2852,7 @@
       "properties": {
         "id": {"type": "string"},
         "title": {"type": "string"},
+        "sender_name": {"type": "string", "description": "Sender name at admission for an incoming Bot request."},
         "activity": {"type": "string"},
         "state": {"type": "string", "enum": ["waiting", "active", "waiting_permission", "succeeded", "failed", "cancelled", "unknown"]},
         "worker": {"$ref": "#/$defs/ProjectAssistantBotKey"},
@@ -3936,6 +3937,10 @@
         },
         "reply_turn_id": {
           "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short task title, derived by the daemon from the request when omitted."
         },
         "request": {
           "type": "string"

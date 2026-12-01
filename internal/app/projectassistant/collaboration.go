@@ -111,7 +111,7 @@ func (r *Engine) admitBotLocked(ctx context.Context, a *runtimeActor, p Collabor
 	if err != nil {
 		return pa.Exchange{}, err
 	}
-	x := pa.Exchange{ID: r.o.ID(), Project: bot.Project, Source: pa.ExchangeEndpoint{Key: bot.Key, ConversationID: c.ID}, Target: pa.ExchangeEndpoint{Key: key, ConversationID: cTarget.ID}, SourceTurnID: turnID, RequestTurnID: r.o.ID(), Request: q.Text, Outcome: pa.ExchangeQueued, Revision: 1, Hops: t.Hops + 1, ReplyTo: q.ReplyToExchangeID, CreateRoutine: q.CreateRoutine, PauseRoutines: q.PauseRoutines}
+	x := pa.Exchange{ID: r.o.ID(), Project: bot.Project, Source: pa.ExchangeEndpoint{Key: bot.Key, ConversationID: c.ID}, Target: pa.ExchangeEndpoint{Key: key, ConversationID: cTarget.ID}, SourceTurnID: turnID, RequestTurnID: r.o.ID(), Request: q.Text, Title: q.Title, Outcome: pa.ExchangeQueued, Revision: 1, Hops: t.Hops + 1, ReplyTo: q.ReplyToExchangeID, CreateRoutine: q.CreateRoutine, PauseRoutines: q.PauseRoutines}
 	if target.Project != bot.Project {
 		x.TargetProject = target.Project
 	}

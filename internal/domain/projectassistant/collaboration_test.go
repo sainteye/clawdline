@@ -47,3 +47,40 @@ func TestCollaborationRequestPolicyAndReplyBoundary(t *testing.T) {
 		t.Fatal("user acquired exchange authority")
 	}
 }
+
+func TestBotRequestTitle(t *testing.T) {
+	for _, tc := range []struct {
+		title, text, want string
+	}{
+		{"Audit the upload queue", "Start from the newest report。Then check older reports.", "Audit the upload queue"},
+		{"", "  核對手機排版。然後回報。", "核對手機排版"},
+		{"", "檢查部署！追蹤結果", "檢查部署"},
+		{"", "Inspect the deck? Then report", "Inspect the deck"},
+		{"", "Check the queue. Report the count", "Check the queue"},
+		{"", "  檢查執行緒  \r\n附上畫面", "檢查執行緒"},
+		{"", "?! \nFirst task!", "First task"},
+		{"", "？", "？"},
+		{"", strings.Repeat("查", MaxNameRunes), strings.Repeat("查", MaxNameRunes)},
+		{"", strings.Repeat("查", MaxNameRunes+1) + "。Next", strings.Repeat("查", MaxNameRunes-1) + "…"},
+	} {
+		if got := BotRequestTitle(tc.title, tc.text); got != tc.want {
+			t.Errorf("BotRequestTitle(%q, %q) = %q, want %q", tc.title, tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestCollaborationRequestTitleIsOptionalAndBounded(t *testing.T) {
+	for _, title := range []string{"", strings.Repeat("查", MaxNameRunes)} {
+		q := BotMessageRequest{IdempotencyKey: "key", TargetBotID: "target", Text: "Review.", Title: title}
+		if err := CheckCollaborationRequest(q, UserOrigin, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, title := range []string{" ", "two\nlines", strings.Repeat("查", MaxNameRunes+1)} {
+		q := BotMessageRequest{IdempotencyKey: "key", TargetBotID: "target", Text: "Review.", Title: title}
+		err := CheckCollaborationRequest(q, UserOrigin, 0)
+		if refused, ok := err.(*Failure); !ok || refused.Code != Invalid || refused.Field != "bot_request_title" {
+			t.Errorf("invalid title %q: %v", title, err)
+		}
+	}
+}

@@ -164,7 +164,7 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 					call("message_bot", map[string]any{"idempotency_key": id, "target_bot_id": id, "text": "Review."}, true)
 				}
 				call("message_bot", map[string]any{"idempotency_key": "forged", "target_bot_id": "review-b", "text": "Review.", "sender_bot_id": "review-c"}, true)
-				args := map[string]any{"idempotency_key": "one-review", "target_bot_id": "review-b", "text": "Review this change; return a safety assessment."}
+				args := map[string]any{"idempotency_key": "one-review", "target_bot_id": "review-b", "title": "Assess the proposed change", "text": "Review this change; return a safety assessment."}
 				if schedule {
 					args["text"] = "Create a daily check at 18:30 in Asia/Taipei and review the synthetic state."
 					args["create_routine"] = true
@@ -175,7 +175,7 @@ func TestCollaborationACPSubprocess(t *testing.T) {
 				}
 				var x, y pa.Exchange
 				if json.Unmarshal(call("message_bot", args, false), &x) != nil || x.Outcome != pa.ExchangeQueued ||
-					x.CreateRoutine != schedule || x.PauseRoutines != pause {
+					x.CreateRoutine != schedule || x.PauseRoutines != pause || x.Title != args["title"] {
 					fail(31)
 				}
 				if json.Unmarshal(call("message_bot", args, false), &y) != nil || y.ID != x.ID {
@@ -392,7 +392,7 @@ func collaborationRealTCPMCPRequestAndReply(t *testing.T, maxActors int, routine
 	}
 	// A's tool response and original native turn must finish before B replies.
 	ax := paSoakAwait(t, f, admission.ResourceID, pa.TurnSucceeded)
-	if len(ax.Exchanges) != 1 || ax.Exchanges[0].Outcome != pa.ExchangeSent {
+	if len(ax.Exchanges) != 1 || ax.Exchanges[0].Outcome != pa.ExchangeSent || paWireExchange(ax.Exchanges[0]).Title != "Assess the proposed change" {
 		t.Fatalf("queued exchange: %+v", ax.Exchanges)
 	}
 	p := bx.Permissions[0]

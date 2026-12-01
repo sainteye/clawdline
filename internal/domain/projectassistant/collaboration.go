@@ -66,6 +66,7 @@ type Exchange struct {
 	RequestWorkerID string           `json:"request_worker_id,omitempty"`
 	ReplyTurnID     string           `json:"reply_turn_id,omitempty"`
 	Request         string           `json:"request"`
+	Title           string           `json:"title,omitempty"`
 	Reply           string           `json:"reply,omitempty"`
 	RequestAt       time.Time        `json:"request_at,omitzero"`
 	ReplyAt         time.Time        `json:"reply_at,omitzero"`
@@ -163,6 +164,7 @@ type BotMessageRequest struct {
 	IdempotencyKey string `json:"idempotency_key"`
 	TargetBotID    string `json:"target_bot_id"`
 	Text           string `json:"text"`
+	Title          string `json:"title,omitempty"`
 	// ReplyToExchangeID quotes an earlier finished exchange this Bot sent to
 	// the same target. Without it the request carries no earlier round.
 	ReplyToExchangeID string `json:"reply_to_exchange_id,omitempty"`
@@ -183,7 +185,40 @@ func CheckCollaborationRequest(q BotMessageRequest, origin TurnOrigin, hops int)
 	if len(q.Text) > MaxCollaborationRequestBytes {
 		return fail(CapacityFull, "bot_request_bytes")
 	}
+	if q.Title != "" && !validBackgroundTitle(q.Title) {
+		return fail(Invalid, "bot_request_title")
+	}
 	return nil
+}
+
+// BotRequestTitle gives untitled and older exchanges the same one-line title.
+// It uses the existing background title limit, including the final ellipsis.
+func BotRequestTitle(title, request string) string {
+	if title != "" {
+		return title
+	}
+	rest := strings.TrimSpace(request)
+	first := rest
+	if lineEnd := strings.IndexAny(rest, "\r\n"); lineEnd >= 0 {
+		first = strings.TrimSpace(rest[:lineEnd])
+	}
+	for rest != "" {
+		i := strings.IndexAny(rest, "。！？.!?\r\n")
+		if i < 0 {
+			first = strings.TrimSpace(rest)
+			break
+		}
+		if sentence := strings.TrimSpace(rest[:i]); sentence != "" {
+			first = sentence
+			break
+		}
+		_, size := utf8.DecodeRuneInString(rest[i:])
+		rest = strings.TrimSpace(rest[i+size:])
+	}
+	if utf8.RuneCountInString(first) > MaxNameRunes {
+		return strings.TrimSpace(string([]rune(first)[:MaxNameRunes-1])) + "…"
+	}
+	return first
 }
 
 // PeerPictureMediaType is the raster formats a local request may publish in

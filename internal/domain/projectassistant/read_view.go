@@ -100,6 +100,7 @@ func ExcerptExchange(m *Message) {
 		return
 	}
 	x := *m.Exchange
+	x.Title = BotRequestTitle(x.Title, x.Request)
 	m.Text, x.Request, x.Reply = excerptRunes(m.Text), excerptRunes(x.Request), excerptRunes(x.Reply)
 	m.Exchange = &x
 }

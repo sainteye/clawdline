@@ -136,7 +136,7 @@ web/console/src/project-assistants/BotSettings.tsx	1	0	0
 web/console/src/project-assistants/BotSidePanel.tsx	3	0	0
 web/console/src/project-assistants/BotTemplate.tsx	1	0	1
 web/console/src/project-assistants/BotVoicePanel.tsx	2	0	0
-web/console/src/project-assistants/Bots.tsx	20	0	4
+web/console/src/project-assistants/Bots.tsx	19	0	3
 web/console/src/project-assistants/BotsSettingsModal.tsx	7	0	0
 web/console/src/project-assistants/CharterAsk.tsx	1	0	0
 web/console/src/project-assistants/CharterPage.tsx	8	0	3

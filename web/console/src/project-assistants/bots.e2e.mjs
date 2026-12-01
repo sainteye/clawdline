@@ -48,8 +48,7 @@ async function catalogChecks(page,origin,language,shot,log) {
   await project().selectOption("project-1");await dialog.getByRole("combobox",{name:w.agent,exact:true}).selectOption("codex")
   assert.equal(await submit().isDisabled(),false)
   assert.equal((await metadata()).length,0,"metadata reads and selections start no model or mutation")
-  const firstRequests=(await log()).filter(row=>row.method==="projects")
-  assert.equal(firstRequests.every(row=>row.request.cursor===""),true,"no automatic page draining")
+  assert.equal(await project().locator('option[value="project-100"]').count(),0,"the creation picker waits for Load more")
   await shot("catalog-first-100")
   await dialog.getByRole("button",{name:w.more,exact:true}).click();await loaded(102)
   assert.equal(await project().inputValue(),"project-1")
@@ -154,7 +153,7 @@ async function catalogChecks(page,origin,language,shot,log) {
   assert.equal((await log()).filter(row=>row.method==="list").length,readsBeforeClose,"late create cannot publish onCreated after close")
   await shot("catalog-late-create-after-close")
   page.catalogRequests=[...allRequests,...await log()]
-  return ["101 registered Projects via manual pagination","same-label distinct IDs","metadata agents with unavailable native capabilities","no automatic drain or model invocation","first Send typed unavailable","initial/manual cursor/budget retry preserves form","revision/duplicate/foreign/repeated cursor refusal","late page after source change","late page after close","read-only metadata and fresh create gate","late revocation","effect fence after delayed status before host render","unknown create retains idempotency"]
+  return ["101 registered Projects via manual pagination","same-label distinct IDs","metadata agents with unavailable native capabilities","creation picker uses manual paging and starts no model","first Send typed unavailable","initial/manual cursor/budget retry preserves form","revision/duplicate/foreign/repeated cursor refusal","late page after source change","late page after close","read-only metadata and fresh create gate","late revocation","effect fence after delayed status before host render","unknown create retains idempotency"]
 }
 /** The real Chat is mounted against adversarial, bounded synthetic SourceClients. */
 async function boundedChecks(page,origin,language,width,shot,log) {

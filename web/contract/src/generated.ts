@@ -5591,6 +5591,11 @@ export interface ProjectAssistantBackgroundTaskSummary {
   ended_at?: string
   id: string
   origin_message_id: string
+
+  /**
+   * Sender name at admission for an incoming Bot request.
+   */
+  sender_name?: string
   started_at?: string
   state: string
   title: string
@@ -6862,6 +6867,11 @@ export interface ProjectAssistantExchange {
   source_turn_id: string
   target: ProjectAssistantExchangeEndpoint
   target_project?: ProjectAssistantProjectScope
+
+  /**
+   * Short task title, derived by the daemon from the request when omitted.
+   */
+  title?: string
 }
 
 export interface ProjectAssistantExchangeEndpoint {

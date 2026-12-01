@@ -88,7 +88,10 @@ func TestExcerptExchangeCutsWholeCharacters(t *testing.T) {
 	if utf8.RuneCountInString(m.Exchange.Request) != MaxExchangeExcerptRunes || m.Exchange.Reply != "short" {
 		t.Fatalf("exchange = %+v", m.Exchange)
 	}
-	if original.Request != long {
+	if m.Exchange.Title != strings.Repeat("交", MaxNameRunes-1)+"…" {
+		t.Fatalf("derived title: %q", m.Exchange.Title)
+	}
+	if original.Request != long || original.Title != "" {
 		t.Fatal("the caller's exchange was changed")
 	}
 	plain := Message{Text: long}

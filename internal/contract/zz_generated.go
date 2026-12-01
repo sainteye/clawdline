@@ -4755,14 +4755,17 @@ type ProjectAssistantAttemptFact struct {
 
 // One task in a Bot's background queue or recent history.
 type ProjectAssistantBackgroundTaskSummary struct {
-	Activity        string                  `json:"activity,omitempty"`
-	EndedAt         string                  `json:"ended_at,omitempty"`
-	ID              string                  `json:"id"`
-	OriginMessageID string                  `json:"origin_message_id"`
-	StartedAt       string                  `json:"started_at,omitempty"`
-	State           string                  `json:"state"`
-	Title           string                  `json:"title"`
-	Worker          *ProjectAssistantBotKey `json:"worker,omitempty"`
+	Activity        string `json:"activity,omitempty"`
+	EndedAt         string `json:"ended_at,omitempty"`
+	ID              string `json:"id"`
+	OriginMessageID string `json:"origin_message_id"`
+
+	// Sender name at admission for an incoming Bot request.
+	SenderName string                  `json:"sender_name,omitempty"`
+	StartedAt  string                  `json:"started_at,omitempty"`
+	State      string                  `json:"state"`
+	Title      string                  `json:"title"`
+	Worker     *ProjectAssistantBotKey `json:"worker,omitempty"`
 }
 
 type ProjectAssistantBackgroundWork struct {
@@ -5829,6 +5832,9 @@ type ProjectAssistantExchange struct {
 	SourceTurnID  string                           `json:"source_turn_id"`
 	Target        ProjectAssistantExchangeEndpoint `json:"target"`
 	TargetProject *ProjectAssistantProjectScope    `json:"target_project,omitempty"`
+
+	// Short task title, derived by the daemon from the request when omitted.
+	Title string `json:"title,omitempty"`
 }
 
 type ProjectAssistantExchangeEndpoint struct {

@@ -12583,6 +12583,7 @@
   "projectAssistants.threadStepFailed": "Failed",
   "projectAssistants.threadStepDone": "Done",
   "projectAssistants.threadStepLoading": "Loading step…",
+  "projectAssistants.backgroundFromBot": "From {name} · {activity}",
   "projectFiles.antigravityInstructions": "Antigravity instructions",
   "projectFiles.applicability": "File applicability; Session context may differ.",
   "projectFiles.sharedInstructions": "Shared instructions",

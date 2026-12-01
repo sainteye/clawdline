@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
 import type { ConnectionLightState } from "../connection-state"
 import type { RosterFailure, RosterScreenEvidence, SourceClient } from "./client"
-import { authorized, command, errorCode, projectChoices, botFromFragment } from "./client"
+import { authorized, command, errorCode, botFromFragment } from "./client"
 import { pushTarget } from "./decision-focus"
+import {useProjectCatalog} from "./project-catalog"
 import { markConversationRead, canMarkConversationRead, hasUnreadNews } from "./conversation-read"
 import { rosterIcon } from "./roster-icons"
 import { useRosterFeedback } from "./roster-feedback"
@@ -127,7 +128,6 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
   // The decision a push link names, for the chat it opens; the chat consumes it.
   const [decisionTarget,setDecisionTarget]=useState<{bot:string;id:string;message:string}|null>(null)
   const [livePending,setLivePending]=useState<Record<string,boolean>>({})
-  const [projectNames,setProjectNames]=useState(new Map<string,string>()),[projectIcons,setProjectIcons]=useState(new Map<string,W.Icon>())
   // Existing browser preferences still guide the voice shortcut.
   const leadPreferenceKey=JSON.stringify(["clawdline.defaultLead",accountKey??"local",readerID??""])
   const [preferredLead,setPreferredLead]=useState("")
@@ -138,6 +138,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
   sourceRef.current=sources;closeRef.current=onClose;selectRef.current=onSelectionChange
   const current=useCallback(()=>sourceRef.current,[])
   const authorization=sources.map(s=>JSON.stringify([s.machineID,s.authorizationRevision])).join("|")
+  const {projectNames,projectIcons}=useProjectCatalog(sources,current,authorization,connection,rosterRetry)
   const namespace=accountKey??authorization
   const view=useMemo(()=>{if(viewState)return viewState;try{return createViewState(window.localStorage)}catch{return createViewState()}},[viewState,namespace])
   const historyID=useRef(typeof crypto!=="undefined"?crypto.randomUUID():"")
@@ -303,13 +304,6 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
   useEffect(()=>{
     if(connection==="live")retryInterruptedRoster(current(),pagesRef.current,rosterReconnects.current,snapshotLoaders.current)
   },[connection,current])
-  // effect-exception(other): Project names from every source are merged into two maps as each source answers; one useRead per source is impossible for a dynamic source list, and one combined read would delay every source to the slowest.
-  useEffect(()=>{
-    const control=new AbortController()
-    setProjectNames(new Map());setProjectIcons(new Map())
-    for(const source of sources)void authorized(source,current,async s=>{const request={machine_id:source.machineID,cursor:"",page_size:100};return projectChoices(await source.projects(request,s),request)},control.signal).then(answer=>{if(!control.signal.aborted)setProjectNames(old=>{const next=new Map(old);for(const p of answer.items)next.set(JSON.stringify([source.machineID,p.target.project_id]),p.label);return next});setProjectIcons(old=>{const next=new Map(old);for(const p of answer.items)if(p.icon)next.set(JSON.stringify([source.machineID,p.target.project_id]),p.icon);return next})}).catch(()=>{})
-    return()=>control.abort()
-  },[authorization,current])
   const writeHistory=(bot:string|null,group:string|null,replace:boolean,charter:CharterProject|null=null)=>{
     const current=history.state
     const depth=current?.paView===historyID.current?(current.paDepth??1):1

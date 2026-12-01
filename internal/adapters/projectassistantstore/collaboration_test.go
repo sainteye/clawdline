@@ -705,3 +705,39 @@ func TestRequestThreadNotesReachBothParticipantsAndPersonNotesStayWithTheOwner(t
 		t.Fatal("owner's card does not carry the plan")
 	}
 }
+
+func TestPeerBackgroundTitlesInChatViews(t *testing.T) {
+	db, s, _ := testDB(t)
+	sender := seed(t, s, "sender")
+	receiver := seed(t, s, "receiver")
+	collaborationActiveSource(t, s, sender)
+	named := reviewAdmission(t, s, sender, receiver, "named-request")
+	named.Exchange.Title = "Review the pending changes"
+	if _, err := s.AdmitExchange(t.Context(), named); err != nil {
+		t.Fatal(err)
+	}
+	legacy := reviewAdmission(t, s, sender, receiver, "old-request")
+	legacy.Exchange.Request = "核對討論卡。請附上結果。"
+	if _, err := s.AdmitExchange(t.Context(), legacy); err != nil {
+		t.Fatal(err)
+	}
+	// Restore the persisted shape used before request titles were supported.
+	if _, err := db.ExecContext(t.Context(), `UPDATE project_assistant_background_tasks
+		SET data=json_remove(json_set(CAST(data AS TEXT),'$.title',?), '$.sender_name') WHERE machine=? AND bot=? AND task=?`,
+		sender.Name, receiver.Key.MachineID, receiver.Key.BotID, legacy.Exchange.ID); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	tasks, err := backgroundTaskSummaries(t.Context(), tx, receiver.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 2 || tasks[0].Title != "Review the pending changes" || tasks[1].Title != "核對討論卡" ||
+		tasks[0].SenderName != sender.Name || tasks[1].SenderName != sender.Name {
+		t.Fatalf("chat view tasks: %+v", tasks)
+	}
+}

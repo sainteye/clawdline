@@ -173,7 +173,7 @@ export function readView(answer:W.ProjectAssistantReadViewResponse,q:W.ProjectAs
     for(const task of h.background_tasks){
       if(!task||!text(task.id)||ids.has(task.id)||!text(task.title)||!text(task.origin_message_id)||
         !["waiting","active","waiting_permission","succeeded","failed","cancelled","unknown"].includes(task.state)||
-        task.activity!==undefined&&typeof task.activity!=="string"||task.started_at!==undefined&&!date(task.started_at)||task.ended_at!==undefined&&!date(task.ended_at))throw failure("pa_invalid")
+        task.activity!==undefined&&typeof task.activity!=="string"||task.sender_name!==undefined&&!text(task.sender_name)||task.started_at!==undefined&&!date(task.started_at)||task.ended_at!==undefined&&!date(task.ended_at))throw failure("pa_invalid")
       if(task.worker!==undefined&&(!key(task.worker)||task.worker.machine_id!==h.key.machine_id||task.worker.bot_id!=="thread-"+task.id||task.worker.bot_id===h.key.bot_id))throw failure("pa_scope_denied")
       ids.add(task.id)
     }

@@ -97,7 +97,16 @@ func TestMessageBotToolTellsTheRequesterWhereThePersonAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tools []struct{ Name, Description string }
+	var tools []struct {
+		Name, Description string
+		InputSchema       struct {
+			Properties map[string]struct {
+				Type                 string
+				MinLength, MaxLength int
+			}
+			Required []string
+		}
+	}
 	if err = json.Unmarshal(raw, &tools); err != nil {
 		t.Fatal(err)
 	}
@@ -105,10 +114,14 @@ func TestMessageBotToolTellsTheRequesterWhereThePersonAnswers(t *testing.T) {
 		if tool.Name != "message_bot" {
 			continue
 		}
-		for _, rule := range []string{"waiting for the user's decision", "Go to", "do not draft authorization text"} {
+		for _, rule := range []string{"waiting for the user's decision", "Go to", "do not draft authorization text", "one-sentence title naming the work"} {
 			if !strings.Contains(tool.Description, rule) {
 				t.Errorf("message_bot does not say %q", rule)
 			}
+		}
+		title := tool.InputSchema.Properties["title"]
+		if title.Type != "string" || title.MinLength != 1 || title.MaxLength != pa.MaxNameRunes || slices.Contains(tool.InputSchema.Required, "title") {
+			t.Errorf("message_bot must accept an optional bounded title: %+v", tool.InputSchema)
 		}
 		return
 	}

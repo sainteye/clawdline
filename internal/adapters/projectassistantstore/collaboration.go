@@ -292,7 +292,7 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 	if err != nil {
 		return x, err
 	}
-	if err = pa.CheckCollaborationRequest(pa.BotMessageRequest{IdempotencyKey: q.Command.IdempotencyKey, TargetBotID: x.Target.Key.BotID, Text: x.Request}, t.Origin, t.Hops); err != nil {
+	if err = pa.CheckCollaborationRequest(pa.BotMessageRequest{IdempotencyKey: q.Command.IdempotencyKey, TargetBotID: x.Target.Key.BotID, Text: x.Request, Title: x.Title}, t.Origin, t.Hops); err != nil {
 		return x, err
 	}
 	if (x.CreateRoutine || x.PauseRoutines) && !pa.DirectUserTurn(t) {
@@ -319,6 +319,7 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 		return x, failure(pa.CapacityFull, "bot_sender_outstanding")
 	}
 	x.RequestAt = q.At
+	x.Title = pa.BotRequestTitle(x.Title, x.Request)
 	var mb app.Mutation
 	if b.Bot.ManageTeam {
 		for _, turn := range b.Turns {
@@ -338,7 +339,7 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 		x.RequestWorkerID = backgroundWorkerID(x.ID)
 		notice := exchangeNotice(b, x, x.ID+"-request", x.Request, "", q.At)
 		task := pa.BackgroundTask{ID: x.ID, Fence: aggregateFence(b), ExchangeID: x.ID,
-			OriginMessageID: notice.ID, Title: a.Bot.Name, Brief: x.Request, CreatedAt: q.At}
+			OriginMessageID: notice.ID, Title: x.Title, SenderName: a.Bot.Name, Brief: x.Request, CreatedAt: q.At}
 		if err = queueBackgroundTask(ctx, tx, task); err != nil {
 			return x, err
 		}

@@ -429,7 +429,11 @@ func (s *Store) BackgroundQueues(ctx context.Context, machine string) ([]Backgro
 func backgroundTaskSummaries(ctx context.Context, tx *sql.Tx, key pa.BotKey) ([]pa.BackgroundTaskSummary, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT
 		t.task, t.worker, t.state, t.started_at, t.ended_at,
-		json_extract(CAST(t.data AS TEXT),'$.title'),
+		coalesce(json_extract(CAST(t.data AS TEXT),'$.title'), ''),
+		coalesce(json_extract(CAST(t.data AS TEXT),'$.sender_name'), ''),
+		CASE WHEN json_extract(CAST(t.data AS TEXT),'$.exchange_id') IS NOT NULL
+			AND coalesce(json_extract(CAST(t.data AS TEXT),'$.sender_name'), '')=''
+			THEN json_extract(CAST(t.data AS TEXT),'$.brief') END,
 		json_extract(CAST(t.data AS TEXT),'$.origin_message_id'),
 		`+backgroundWorkerTurnStateSQL+`,
 		CASE WHEN json_extract(CAST(b.data AS TEXT),'$.RosterTrace.trace.turn_id')=json_extract(CAST(b.data AS TEXT),'$.Conversation.active_turn_id')
@@ -449,10 +453,15 @@ func backgroundTaskSummaries(ctx context.Context, tx *sql.Tx, key pa.BotKey) ([]
 	for rows.Next() {
 		var task pa.BackgroundTaskSummary
 		var worker string
-		var active, traceJSON sql.NullString
+		var active, traceJSON, legacyRequest sql.NullString
 		if err = rows.Scan(&task.ID, &worker, &task.State, &task.StartedAt, &task.EndedAt,
-			&task.Title, &task.OriginMessageID, &active, &traceJSON); err != nil {
+			&task.Title, &task.SenderName, &legacyRequest, &task.OriginMessageID, &active, &traceJSON); err != nil {
 			return nil, err
+		}
+		// In older peer tasks the title column held the sender's name.
+		if legacyRequest.Valid {
+			task.SenderName = task.Title
+			task.Title = pa.BotRequestTitle("", legacyRequest.String)
 		}
 		if worker != "" {
 			task.Worker = &pa.BotKey{MachineID: key.MachineID, BotID: worker}

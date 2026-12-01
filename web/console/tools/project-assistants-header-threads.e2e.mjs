@@ -27,6 +27,65 @@ const layout=page=>page.evaluate(()=>{
   badge:badge&&{...box(badge),text:badge.textContent,ring:getComputedStyle(badge,'::after').animationName},label:identity.getAttribute('aria-label'),
   viewport:innerWidth,scroll:document.documentElement.scrollWidth}
 })
+async function phoneThreadTitles(browser, expired) {
+ const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,reducedMotion:"reduce"})
+ const errors=[]
+ page.on("pageerror",error=>errors.push(String(error)))
+ try {
+  await page.goto(origin+"/?lang=zh-Hant&threadTitles"+(expired?"&expireProjectCursor":""))
+  await page.locator(".pa-dock").click()
+  await page.locator(".pa-bot-row").filter({hasText:"Project assistant"}).click()
+  const header=page.locator(".pa-chat-identity-text .pa-row-project")
+  await page.waitForFunction(()=>document.querySelector(".pa-chat-identity-text .pa-row-project")?.textContent?.includes("clawdline"),{},{timeout:5000})
+  assert.match(await header.innerText(),/^clawdline · Claude Code$/)
+  await page.locator(".pa-chat-identity").click()
+  const panel=page.locator(".pa-info-panel:not([hidden])")
+  await panel.locator(".pa-background-row").first().waitFor()
+  assert.match(await panel.locator(".pa-info-identity").innerText(),/clawdline/)
+  assert.match(await panel.locator(".pa-background-list").first().locator("h3").innerText(),/執行緒\s+3 \/ 3/)
+  const rows=panel.locator(".pa-background-row")
+  assert.equal(await rows.count(),5)
+  assert.match(await rows.first().locator("strong").innerText(),/^核對手機版執行緒的標題/)
+  assert.equal(await rows.first().locator("small").innerText(),"測試窗口 派來・正在執行指令")
+  assert.equal(await rows.nth(2).locator("small").innerText(),"正在回覆…")
+  assert.match(await rows.nth(3).locator("small").innerText(),/^測試窗口 派來・/)
+  assert.equal(await rows.nth(4).locator("small").innerText(),"測試窗口 派來・完成")
+  assert.equal(await rows.locator("small").count(),5)
+  const measured=await rows.first().evaluate(row=>{
+   const title=row.querySelector("strong"),time=row.querySelector("time"),arrow=row.lastElementChild
+   const box=element=>element.getBoundingClientRect()
+   return {clamp:getComputedStyle(title).webkitLineClamp,clipped:title.scrollHeight>title.clientHeight,
+    time:time.textContent,arrow:arrow.textContent,timeFits:box(time).width>=time.scrollWidth-.5,
+    noWrap:getComputedStyle(time).whiteSpace==="nowrap",arrowWithinRow:box(arrow).left>=box(time).right&&box(arrow).right<=box(row).right,
+    width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth}
+  })
+  assert.equal(measured.clamp,"2")
+  assert.equal(measured.clipped,true)
+  assert.match(measured.time,/^\d+:\d\d$/)
+  assert.equal(measured.arrow,"›")
+  assert.ok(measured.timeFits&&measured.noWrap&&measured.arrowWithinRow)
+  assert.equal(measured.scrollWidth,390)
+  const cursors=await page.evaluate(()=>window.fixtureMotion.projectCursors())
+  assert.deepEqual(cursors,expired?["","next-page","","next-page"]:["","next-page"])
+  assert.deepEqual(errors,[])
+  if(!expired)await page.screenshot({path:path.join(artifacts,"bot-thread-titles-390x844.png")})
+  results.push({expired,cursors,...measured})
+ } finally {
+  await page.close()
+ }
+}
+if(process.argv.includes("--thread-titles")){
+ try{
+  const browser=await pw.chromium.launch({headless:true,channel:"chromium"})
+  try{
+   await phoneThreadTitles(browser,false)
+   await phoneThreadTitles(browser,true)
+  }finally{await browser.close()}
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
+ await writeFile(path.join(artifacts,"bot-thread-titles-evidence.json"),JSON.stringify(results,null,2)+"\n")
+ console.log("Phone thread titles and page-two project resolution passed, including cursor restart")
+ process.exit(0)
+}
 try{for(const engine of ['chromium','webkit']){
  const browser=await pw[engine].launch({headless:true})
  try{for(const [language,width,height,reducedMotion] of [['zh-Hant',390,844,'no-preference'],['zh-Hant',320,700,'reduce'],['en',1280,800,'no-preference']]){

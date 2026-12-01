@@ -29,6 +29,7 @@ type BackgroundTask struct {
 	ExchangeID      string    `json:"exchange_id,omitempty"`
 	OriginMessageID string    `json:"origin_message_id"`
 	Title           string    `json:"title"`
+	SenderName      string    `json:"sender_name,omitempty"`
 	Brief           string    `json:"brief"`
 	CreatedAt       time.Time `json:"created_at"`
 }
@@ -39,13 +40,18 @@ func BackgroundBriefTurnID(taskID string) string {
 }
 
 func ValidateBackgroundBrief(title, brief string) error {
-	if title != strings.TrimSpace(title) || title == "" || strings.ContainsAny(title, "\r\n") || !utf8.ValidString(title) || utf8.RuneCountInString(title) > MaxNameRunes {
+	if !validBackgroundTitle(title) {
 		return &Failure{Code: Invalid, Field: "background_title"}
 	}
 	if err := ValidateMessage(brief); err != nil {
 		return &Failure{Code: Code(err), Field: "background_brief"}
 	}
 	return nil
+}
+
+func validBackgroundTitle(title string) bool {
+	return title != "" && title == strings.TrimSpace(title) && !strings.ContainsAny(title, "\r\n") &&
+		utf8.ValidString(title) && utf8.RuneCountInString(title) <= MaxNameRunes
 }
 
 // CanDelegateBackground admits background work from any running turn of
@@ -60,6 +66,7 @@ func CanDelegateBackground(turn Turn) bool {
 type BackgroundTaskSummary struct {
 	ID              string
 	Title           string
+	SenderName      string
 	State           string
 	Activity        string
 	Worker          *BotKey
