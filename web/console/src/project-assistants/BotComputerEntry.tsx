@@ -31,3 +31,10 @@ export function BotComputerSettings({bot,enabled,apps,onEnabled,onApps}:{bot:W.P
     {open&&<ComputerPanel open onClose={()=>setOpen(false)}/>}
   </>
 }
+
+/** The Settings form's computer draft: its patch, whether it changed, and the row's props. */
+export function useBotComputerDraft(original:W.ProjectAssistantBot) {
+  const [enabled,setEnabled]=useState(original.computer_enabled??false),[apps,setApps]=useState((original.computer_allowed_apps??[]).join("\n"))
+  const patch=computerPatch(original,enabled,apps)
+  return {patch,changed:Object.keys(patch).length>0,props:{bot:original,enabled,apps,onEnabled:setEnabled,onApps:setApps}}
+}

@@ -21,7 +21,7 @@ import {settingsBase,settingsConflicts} from "./settings-conflicts"
 import {replyInputPatch,replyInputPreference} from "./read-views"
 import "./bot-settings.css"
 import { useSharedMemorySwitch } from "./BotsSettingsModal"
-import {BotComputerSettings,computerPatch} from "./BotComputerEntry"
+import {BotComputerSettings,useBotComputerDraft} from "./BotComputerEntry"
 
 
 export function settingsSaveFailure({code,field}:{code:string;field?:string},w:Words,conflict=w.fallbackSaveStale):string {
@@ -64,8 +64,7 @@ export function attemptedSettingsPersisted(attempted:W.ProjectAssistantEditSetti
   if(attempted.extensions!==undefined&&!same(attempted.extensions,bot.extensions??{skills:[],connectors:[]}))return false
   if(attempted.background_threads!==undefined&&attempted.background_threads!==(bot.background_threads??3))return false
   if(attempted.manage_team!==undefined&&attempted.manage_team!==(bot.manage_team??false))return false
-  if(attempted.computer_enabled!==undefined&&attempted.computer_enabled!==(bot.computer_enabled??false))return false
-  if(attempted.computer_allowed_apps!==undefined&&!same(attempted.computer_allowed_apps,bot.computer_allowed_apps??[]))return false
+  if(!same({e:attempted.computer_enabled??bot.computer_enabled??false,a:attempted.computer_allowed_apps??bot.computer_allowed_apps??[]},{e:bot.computer_enabled??false,a:bot.computer_allowed_apps??[]}))return false
   if(attempted.fallback_agents!==undefined&&!same(attempted.fallback_agents,bot.fallback_agents??[]))return false
   if(attempted.fallback_steps!==undefined&&!same(attempted.fallback_steps,bot.fallback_steps??(bot.fallback_agents??[]).map(agent=>({agent}))))return false
   return true
@@ -110,9 +109,7 @@ function BotSettingsForm({bot,onSave,onClose,w,enabled,reason="",rules,manage,da
   const [backgroundThreads,setBackgroundThreads]=useState(bot.background_threads??3)
   const [replyInput,setReplyInput]=useState(replyInputPreference(bot))
   const replyInputChanged=replyInput!==replyInputPreference(original)
-  const [workReview,setWorkReview]=useState(bot.work_review!=="off")
-  const [computerOn,setComputerOn]=useState(bot.computer_enabled??false),[computerApps,setComputerApps]=useState((bot.computer_allowed_apps??[]).join("\n"))
-  const computerChanged=Object.keys(computerPatch(original,computerOn,computerApps)).length>0
+  const [workReview,setWorkReview]=useState(bot.work_review!=="off"),computer=useBotComputerDraft(original)
   const sharedMemory=useSharedMemorySwitch(source,bot.key.bot_id)
   const [notify,setNotify]=useState(bot.notify!=="off"),[manageTeam,setManageTeam]=useState(bot.manage_team??false)
   const showTeamSetting=!(bot.lead&&source?.canLeadTeamDefault?.())
@@ -139,8 +136,7 @@ function BotSettingsForm({bot,onSave,onClose,w,enabled,reason="",rules,manage,da
         ...replyInputPatch(original,replyInput),
         ...(workReview!==(original.work_review!=="off")?{work_review:workReview?"on" as const:"off" as const}:{}),
         ...(backgroundThreads!==(original.background_threads??3)?{background_threads:backgroundThreads}:{}),
-        ...(teamChanged?{manage_team:manageTeam}:{}),
-        ...computerPatch(original,computerOn,computerApps)}
+        ...(teamChanged?{manage_team:manageTeam}:{}),...computer.patch}
     try{await onSave(settings,original)}catch(e){
       const code=errorCode(e),field=(e as Partial<W.ProjectAssistantErrorResponse>|null)?.error?.field
       setError({code,field})
@@ -180,7 +176,6 @@ function BotSettingsForm({bot,onSave,onClose,w,enabled,reason="",rules,manage,da
     if(has("notify"))setNotify(fresh.notify!=="off")
     if(has("background_threads"))setBackgroundThreads(fresh.background_threads??3)
     if(has("manage_team"))setManageTeam(fresh.manage_team??false)
-    if(all){setComputerOn(fresh.computer_enabled??false);setComputerApps((fresh.computer_allowed_apps??[]).join("\n"))}
   }
   const resolve=async(keepMine:boolean)=>{
     if(resolving||busy)return
@@ -202,7 +197,7 @@ function BotSettingsForm({bot,onSave,onClose,w,enabled,reason="",rules,manage,da
     setRuntime({model:"",options:{}})
     setApproval({permission_policy:approval.permission_policy})
   }
-  const dirty=computerChanged||replyInputChanged||workReview!==(original.work_review!=="off")||backgroundThreads!==(original.background_threads??3)||name!==original.name||JSON.stringify(appearance)!==JSON.stringify(original.appearance)||instructions!==original.instructions.text||agent!==original.agent||runtimeChanged||JSON.stringify(approval)!==JSON.stringify(original.mode?{permission_policy:original.permission_policy,mode:original.mode}:{permission_policy:original.permission_policy})||JSON.stringify(fallbacks)!==JSON.stringify(original.fallback_agents??[])||JSON.stringify(fallbackSteps)!==JSON.stringify(originalSteps)||notify!==(original.notify!=="off")||teamChanged||loginProfile!==(original.login_profile??"")||JSON.stringify(extensions)!==JSON.stringify(original.extensions??{skills:[],connectors:[]})
+  const dirty=computer.changed||replyInputChanged||workReview!==(original.work_review!=="off")||backgroundThreads!==(original.background_threads??3)||name!==original.name||JSON.stringify(appearance)!==JSON.stringify(original.appearance)||instructions!==original.instructions.text||agent!==original.agent||runtimeChanged||JSON.stringify(approval)!==JSON.stringify(original.mode?{permission_policy:original.permission_policy,mode:original.mode}:{permission_policy:original.permission_policy})||JSON.stringify(fallbacks)!==JSON.stringify(original.fallback_agents??[])||JSON.stringify(fallbackSteps)!==JSON.stringify(originalSteps)||notify!==(original.notify!=="off")||teamChanged||loginProfile!==(original.login_profile??"")||JSON.stringify(extensions)!==JSON.stringify(original.extensions??{skills:[],connectors:[]})
   const agentChoices:W.ProjectAssistantAgent[]=["claude","codex",...(agent==="grok"||source?.canGrok?.()?["grok" as const]:[]),...(agent==="antigravity"||source?.canGemini?.()?["antigravity" as const]:[])]
   const chain=selectedFallbacks?validSteps.map(step=>step.agent):validFallbacks
   // Titled groups with one row per control; long lists open on demand.
@@ -251,7 +246,7 @@ function BotSettingsForm({bot,onSave,onClose,w,enabled,reason="",rules,manage,da
           {bot.background_threads!==undefined&&<PaSelect label={w.backgroundConcurrency} value={String(backgroundThreads)}
             onChange={value=>setBackgroundThreads(Number(value))} options={[1,2,3,4,5,6].map(n=>({value:String(n),label:String(n)}))}/>}
           <ApprovalSelect agent={agent} policy={approval.permission_policy} mode={approval.mode} w={w} onChange={id=>setApproval(withApproval(id))}/>
-          <BotComputerSettings bot={original} enabled={computerOn} apps={computerApps} onEnabled={setComputerOn} onApps={setComputerApps}/>
+          <BotComputerSettings {...computer.props}/>
           {showTeamSetting&&switchRow(catalogWord("projectAssistants","teamManage"),!teamAvailable?capabilityHint(source,catalogWord("projectAssistants","teamUnavailable"),w):catalogWord("projectAssistants","teamManageHint"),manageTeam,!teamAvailable,setManageTeam)}
         </SettingsGroup>
         <SettingsGroup>
