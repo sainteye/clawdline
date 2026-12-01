@@ -810,7 +810,7 @@ func (s *Service) measureForAdmission(ctx context.Context) (taskresource.Usage, 
 	for range taskresource.AdmissionMeasurementAttemptsLimit {
 		var u taskresource.Usage
 		u, err = s.measure(ctx)
-		if !errors.Is(err, errMeasurementChanged) {
+		if !errors.Is(err, errMeasurementChanged) && !errors.Is(err, resourcefs.ErrAccountingChanged) {
 			return u, err
 		}
 	}

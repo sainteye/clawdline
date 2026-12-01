@@ -2,11 +2,15 @@ package resourcefs
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"math"
 
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
+
+// ErrAccountingChanged signals a disappeared entry inside an opened resource.
+var ErrAccountingChanged = errors.New("resource entry vanished during accounting")
 
 // VerifyRoot checks the daemon-owned boundary without walking its children.
 func (r *Root) VerifyRoot() error { return r.current() }
@@ -30,7 +34,7 @@ func (r *Root) Measure(ctx context.Context, resource taskresource.Resource) (Sna
 			return err
 		}
 		if walkErr != nil {
-			return walkErr
+			return accountingEntryError(path, walkErr)
 		}
 		out.Files++
 		if out.Files > taskresource.FilesLimit {
@@ -38,7 +42,7 @@ func (r *Root) Measure(ctx context.Context, resource taskresource.Resource) (Sna
 		}
 		st, err := dir.Lstat(path)
 		if err != nil {
-			return err
+			return accountingEntryError(path, err)
 		}
 		if !sameFilesystem(base, st) {
 			return ErrUnsafe
@@ -57,4 +61,11 @@ func (r *Root) Measure(ctx context.Context, resource taskresource.Resource) (Sna
 		return nil
 	})
 	return out, err
+}
+
+func accountingEntryError(path string, err error) error {
+	if path != "." && errors.Is(err, fs.ErrNotExist) {
+		return errors.Join(ErrAccountingChanged, err)
+	}
+	return err
 }

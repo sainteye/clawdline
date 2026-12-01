@@ -26,6 +26,47 @@ func ownedResource(t *testing.T) (*Root, taskresource.Resource) {
 	return root, r
 }
 
+func TestAccountingDistinguishesVanishedEntryFromMissingResource(t *testing.T) {
+	root, resource := ownedResource(t)
+	dir := filepath.Join(root.Path(), resource.ID)
+	entry := filepath.Join(dir, "!temporary")
+	if err := os.WriteFile(entry, []byte("temporary"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := &removeDuringAccounting{Context: t.Context(), remove: func() {
+		if err := os.Remove(entry); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	if _, err := root.Measure(ctx, resource); !errors.Is(err, ErrAccountingChanged) {
+		t.Fatalf("an entry vanished after enumeration: %v", err)
+	}
+	if _, err := root.Measure(t.Context(), resource); err != nil {
+		t.Fatalf("stable retry could not measure the resource: %v", err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := root.Measure(t.Context(), resource); err == nil || errors.Is(err, ErrAccountingChanged) {
+		t.Fatalf("missing registered resource classified as a changing entry: %v", err)
+	}
+}
+
+type removeDuringAccounting struct {
+	context.Context
+	remove func()
+	checks int
+}
+
+func (c *removeDuringAccounting) Err() error {
+	c.checks++
+	if c.checks == 2 {
+		c.remove() // The first child was enumerated and has yet to be statted.
+	}
+	return c.Context.Err()
+}
+
 func TestManagedResourceRemovalRejectsChangedSnapshotAndKeepsOtherRoots(t *testing.T) {
 	root, r := ownedResource(t)
 	ctx := context.Background()

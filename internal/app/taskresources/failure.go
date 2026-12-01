@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
@@ -89,6 +90,8 @@ func causeCode(err error) string {
 		return "store_busy"
 	case errors.Is(err, errMeasurementChanged):
 		return "revision_changed"
+	case errors.Is(err, resourcefs.ErrAccountingChanged):
+		return "entry_disappeared"
 	case err != nil:
 		return "read_failed"
 	default:
@@ -192,8 +195,11 @@ func measurementFailure(code string, cause error) Failure {
 			return source
 		}
 	}
-	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
+	switch {
+	case errors.Is(cause, context.Canceled), errors.Is(cause, context.DeadlineExceeded):
 		code = "resource_measurement_interrupted"
+	case errors.Is(cause, resourcefs.ErrAccountingChanged):
+		code = taskresource.MeasurementChangedCode
 	}
 	return Failure{Code: code, Cause: cause}
 }

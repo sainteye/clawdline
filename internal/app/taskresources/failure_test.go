@@ -10,8 +10,19 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
+
+func TestVanishedAccountingEntryKeepsItsRetryReason(t *testing.T) {
+	err := measurementFailure("resource_measurement_unknown", resourcefs.ErrAccountingChanged).
+		WithContext(t.Context(), "measure.resource", uuid.NewString())
+	diagnostic := err.Diagnostic()
+	if diagnostic.Code != taskresource.MeasurementChangedCode || diagnostic.Phase != "measure.resource" ||
+		diagnostic.Cause != "entry_disappeared" || !errors.Is(err, resourcefs.ErrAccountingChanged) {
+		t.Fatal(diagnostic, err)
+	}
+}
 
 func TestResourceLookupPreservesMissingCancellationDeadlineAndReadFailure(t *testing.T) {
 	for _, name := range []string{"missing", "canceled", "deadline", "read failure"} {
