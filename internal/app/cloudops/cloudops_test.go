@@ -1648,6 +1648,7 @@ func TestEveryOperationIsAnsweredAsItself(t *testing.T) {
 	}}
 
 	cases = append(cases, projectAssistantOperationCases()...)
+	cases = append(cases, computerOperationCases()...)
 	if len(cases) != len(Vocabulary()) {
 		t.Fatalf("the table covers %d words and the vocabulary has %d: %v",
 			len(cases), len(Vocabulary()), Vocabulary())

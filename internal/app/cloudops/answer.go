@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -310,6 +311,11 @@ func refusalOf(answer []byte) map[string]any {
 	}
 	if nested, ok := parsed["error"].(map[string]any); ok {
 		return nested
+	}
+	if code, _ := parsed["code"].(string); strings.HasPrefix(code, "computer_") {
+		if message, ok := parsed["error"].(string); ok {
+			return map[string]any{"code": code, "message": message}
+		}
 	}
 	code, ok := parsed["error"].(string)
 	if !ok || code == "" {

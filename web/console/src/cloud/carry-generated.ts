@@ -83,6 +83,28 @@ export const CARRIED = {
   // tab, and whether the person has taken one over.
   "chrome-tab-status": "GET /v1/browser/status",
   "codegraph-guidance": "POST /v1/sessions/{id}/codegraph-guidance",
+  // Read the computer activity audit with an optional page size.
+  "computer-audit": "GET /v1/computer/audit",
+  // Take over the desktop, renew its lease, or hand it back.
+  "computer-control": "POST /v1/computer/control",
+  // Deliver input bound to the person's takeover and snapshot.
+  "computer-person-input": "POST /v1/computer/person/input",
+  // Read one picture under the person's desktop takeover.
+  "computer-person-snapshot": "POST /v1/computer/person/snapshot",
+  // Resume computer control and optionally clear driver quarantine.
+  "computer-resume": "POST /v1/computer/resume",
+  // Read this machine's computer permission and app settings.
+  "computer-settings-read": "GET /v1/computer/settings",
+  // Update this machine's computer permission and app settings.
+  "computer-settings-write": "POST /v1/computer/settings",
+  // Install the machine's pinned computer driver.
+  "computer-setup-install-driver": "POST /v1/computer/setup/install-driver",
+  // Ask where to grant permission for computer control.
+  "computer-setup-request-permission": "POST /v1/computer/setup/request-permission",
+  // Read this machine's computer status and current control.
+  "computer-status": "GET /v1/computer/status",
+  // Stop all computer control on this machine.
+  "computer-stop": "POST /v1/computer/stop",
   "coordination.leases": "GET /v1/orchestrator/leases",
   "coordination.pauses": "GET /v1/orchestrator/pauses",
   "coordination.waits": "GET /v1/orchestrator/waits",

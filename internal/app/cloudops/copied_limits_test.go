@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
+	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
@@ -67,6 +68,7 @@ var copiedConstants = map[string]int64{
 	"projectassistant.MaxRoutinePreviewFieldBytes":   projectassistant.MaxRoutinePreviewFieldBytes,
 	"projectassistant.MaxReadViewCursorBytes":        projectassistant.MaxReadViewCursorBytes,
 	"browserbridge.MaxAuditRows":                     browserbridge.MaxAuditRows,
+	"computerbridge.MaxSettingsBytes":                computerbridge.MaxSettingsBytes,
 	"capacity.AntigravityConsentRequestBytesLimit":   capacity.AntigravityConsentRequestBytesLimit,
 	"ViewerEventsBatchBytesLimit":                    ViewerEventsBatchBytesLimit,
 	"SessionRowIDBytesLimit":                         SessionRowIDBytesLimit,

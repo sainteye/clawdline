@@ -11,10 +11,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/computer"
@@ -77,7 +79,8 @@ const computerConv = "20000000-0000-4000-8000-0000000000c1"
 func newComputerFixture(t *testing.T) *computerFixture {
 	t.Helper()
 	live := session.Session{ID: "pane-computer", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
-		ConversationID: computerConv, State: session.StateWorking, Label: "Computer test", PID: 7}
+		ConversationID: computerConv, State: session.StateWorking, Label: "Computer test", PID: 7,
+		Observation: session.Observation{ObservedAt: time.Now(), Freshness: session.FreshnessCurrent}}
 	p := &pane{s: live}
 	s := paneServer(t, p)
 	s.broker.Live = func(context.Context) []session.Session {
@@ -120,6 +123,90 @@ func newComputerFixture(t *testing.T) *computerFixture {
 		t.Fatal(err)
 	}
 	return f
+}
+
+func TestComputerSessionLivenessRequiresAFreshObservation(t *testing.T) {
+	f := newComputerFixture(t)
+	actor := computer.Actor{Kind: computer.ActorSession, ID: f.conv, Incarnation: sessionIncarnation("pane-computer", 7)}
+	liveness := computerLiveness{f.s}
+	if !liveness.IsLive(actor) {
+		t.Fatal("the fresh working Session was not live")
+	}
+	const lapse = computerbridge.HolderLapseSeconds * time.Second
+	for _, obs := range []session.Observation{
+		{ObservedAt: time.Now().Add(-lapse - time.Second), Freshness: session.FreshnessCurrent},
+		{ObservedAt: time.Now(), Freshness: session.FreshnessUnverified},
+		{Freshness: session.FreshnessCurrent},
+	} {
+		f.pane.mu.Lock()
+		f.pane.s.Observation = obs
+		f.pane.mu.Unlock()
+		if liveness.IsLive(actor) {
+			t.Errorf("working Session with observation %+v was live", obs)
+		}
+	}
+}
+
+func TestComputerStaleObservationLetsTheNextSessionAcquireTheLock(t *testing.T) {
+	f := newComputerFixture(t)
+	first := computer.Actor{Kind: computer.ActorSession, ID: f.conv, Incarnation: sessionIncarnation("pane-computer", 7)}
+	second := computer.Actor{Kind: computer.ActorSession, ID: "20000000-0000-4000-8000-0000000000c2", Incarnation: sessionIncarnation("pane-next", 8)}
+	f.pane.mu.Lock()
+	next := f.pane.s
+	f.pane.mu.Unlock()
+	next.ID, next.PID, next.ConversationID = "pane-next", 8, second.ID
+	f.s.broker.Live = func(context.Context) []session.Session {
+		f.pane.mu.Lock()
+		defer f.pane.mu.Unlock()
+		return []session.Session{f.pane.s, next}
+	}
+	b := f.s.computer()
+	settings := b.Settings()
+	settings.Enabled = true
+	if err := b.UpdateSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := b.Call(context.Background(), first, computer.ToolListApps, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pane.mu.Lock()
+	f.pane.s.Observation.ObservedAt = time.Now().Add(-(computerbridge.HolderLapseSeconds + 1) * time.Second)
+	f.pane.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	replacement, err := b.Call(ctx, second, computer.ToolListApps, json.RawMessage(`{}`))
+	if err != nil || replacement.LockEpoch <= listed.LockEpoch {
+		t.Fatalf("fresh Session did not acquire a new epoch: %d -> %d, %v", listed.LockEpoch, replacement.LockEpoch, err)
+	}
+}
+
+func TestComputerNotePersistsForALiveSession(t *testing.T) {
+	f := newComputerFixture(t)
+	const path = "/v1/work/v2/agent/human-interventions"
+	created := f.do(t, func(r *http.Request) {
+		f.asMachine()(r)
+		r.Header.Set("Idempotency-Key", "create-computer-note")
+	}, http.MethodPost, path, map[string]string{
+		"source_conversation": f.conv, "target_session": "pane-computer", "kind": "computer",
+		"title": "Take over the desktop", "summary": "A desktop dialog is open.",
+		"action": "Review the dialog and hand back control.", "reason": "The dialog needs a decision.",
+	})
+	var answer struct {
+		Note humanInterventionWire `json:"note"`
+	}
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &answer) != nil ||
+		answer.Note.ID == "" || answer.Note.Kind != "computer" || answer.Note.TargetConversation != f.conv {
+		t.Fatalf("create computer Note: %d %s", created.Code, created.Body)
+	}
+	listed := f.do(t, f.asConsole(), http.MethodGet, "/v1/work/v2/human-interventions/conversation:"+f.conv, nil)
+	var page struct {
+		Rows []humanInterventionWire `json:"rows"`
+	}
+	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &page) != nil || len(page.Rows) != 1 ||
+		page.Rows[0].ID != answer.Note.ID || page.Rows[0].Kind != "computer" {
+		t.Fatalf("list computer Note: %d %s", listed.Code, listed.Body)
+	}
 }
 
 type computerCaller func(r *http.Request)
@@ -168,18 +255,60 @@ func (f *computerFixture) cloud(t *testing.T, writable bool, grantErr error, met
 	if body != nil {
 		raw, _ = json.Marshal(body)
 	}
-	router := cloudtransport.Router{Handler: f.h, Authorize: cloudtransport.LocalAuthorizer(f.local, f.machine),
+	resp, err := f.cloudRouter(writable, grantErr).Do(context.Background(), cloudops.LocalRequest{Method: method, Path: path, Body: raw, Viewer: "web_viewer-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func (f *computerFixture) cloudRouter(writable bool, grantErr error) cloudtransport.Router {
+	return cloudtransport.Router{Handler: f.h, Authorize: cloudtransport.LocalAuthorizer(f.local, f.machine),
 		ViewerGrant: func(context.Context, string, string, ed25519.PublicKey) (cloud.AssistantViewerGrant, error) {
 			if grantErr != nil {
 				return cloud.AssistantViewerGrant{}, grantErr
 			}
 			return cloud.AssistantViewerGrant{PrincipalID: "principal:viewer", ReaderID: "reader:viewer", Writable: writable}, nil
 		}}
-	resp, err := router.Do(context.Background(), cloudops.LocalRequest{Method: method, Path: path, Body: raw, Viewer: "web_viewer-01"})
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestComputerCloudCarriesSnapshotAndLocalPermissionRefusal(t *testing.T) {
+	f := newComputerFixture(t)
+	bridge := cloudops.Bridge{MachineID: "machine-test", Router: f.cloudRouter(true, nil), AllowCommands: func() bool { return true }}
+	ask := func(word, item string) cloudops.Answer {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{"type": word, "item": json.RawMessage(item), "session": cloudops.MachineReplySession, "request": word})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bridge.Handle(context.Background(), cloudops.Command{Channel: "ctl/machine-test", Class: cloudops.ClassCtl, Sender: "web_viewer-01", Plaintext: raw})
 	}
-	return resp
+	for _, call := range []struct{ word, item string }{
+		{"computer-settings-write", `{"enabled":true}`},
+		{"computer-control", `{"action":"takeover","panel_id":"panel-cloud"}`},
+	} {
+		if reply := ask(call.word, call.item); !reply.OK() {
+			t.Fatalf("%s: %d %s", call.word, reply.Status, reply.Payload)
+		}
+	}
+	snapshot := ask("computer-person-snapshot", `{"panel_id":"panel-cloud"}`)
+	var reply struct {
+		Body struct {
+			Image  string `json:"image_base64"`
+			Media  string `json:"media_type"`
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+			Epoch  uint64 `json:"snapshot_epoch"`
+		} `json:"body"`
+	}
+	if !snapshot.OK() || json.Unmarshal(snapshot.Payload, &reply) != nil || reply.Body.Image != "cG5n" ||
+		reply.Body.Media != "image/png" || reply.Body.Width != 10 || reply.Body.Height != 10 || reply.Body.Epoch == 0 {
+		t.Fatalf("Cloud snapshot: %d %s", snapshot.Status, snapshot.Payload)
+	}
+	denied := ask("computer-setup-request-permission", `{"permission":"accessibility"}`)
+	if denied.Status != http.StatusForbidden || denied.Code != string(computer.CodeLocalActionRequired) || !denied.LocalRefused {
+		t.Fatalf("Cloud permission refusal: %d %s", denied.Status, denied.Payload)
+	}
 }
 
 func computerCode(t *testing.T, body []byte) string {

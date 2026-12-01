@@ -2750,6 +2750,9 @@ test("every read the writer carries is one it waits for", () => {
     ["/v1/browser/settings", "chrome-settings"],
     ["/v1/browser/audit", "chrome-audit"],
     ["/v1/browser/setup", "chrome-setup"],
+    ["/v1/computer/status", "computer-read"],
+    ["/v1/computer/settings", "computer-read"],
+    ["/v1/computer/audit", "computer-read"],
     ["/v1/doctor", "doctor"],
     ["/v1/settings/default-models", "default-models"],
     ["/v1/model-catalog", "machine-read"],
@@ -3732,6 +3735,61 @@ test("browser policy carries independent switches and profile-scoped reads over 
     assert.equal((await reader.fetch(path)).status, 400, path)
   }
   assert.equal(client.calls.length, before, "invalid scopes never reach the machine")
+})
+
+test("computer reads and controls stay on their Cloud machine", async () => {
+  const client = new FakeClient()
+  const { reader } = seam(client)
+  for (const [path, word, fields] of [
+    ["status", "computer-status", {}],
+    ["settings", "computer-settings-read", {}],
+    ["audit", "computer-audit", {}],
+    ["audit?limit=20", "computer-audit", { limit: 20 }],
+  ] as const) {
+    assert.equal((await reader.fetch(`/v1/computer/${path}`)).status, 200, path)
+    assert.deepEqual(client.calls.pop()?.slice(0, 5), ["_machineRequest", "mac-a", word, fields, "read"])
+  }
+  const snapshot = { image_base64: "cG5n", media_type: "image/png", width: 10, height: 10, snapshot_epoch: 2 }
+  client.machineAnswer = snapshot
+  for (const [path, word, item] of [
+    ["settings", "computer-settings-write", { enabled: true }],
+    ["control", "computer-control", { action: "takeover", panel_id: "panel-a" }],
+    ["stop", "computer-stop", {}],
+    ["resume", "computer-resume", { clear_quarantine: true }],
+    ["person/snapshot", "computer-person-snapshot", { panel_id: "panel-a" }],
+    ["person/input", "computer-person-input", { panel_id: "panel-a", control_epoch: 1, snapshot_epoch: 2, tool: "click", args: { x: 1, y: 1 } }],
+    ["setup/request-permission", "computer-setup-request-permission", { permission: "accessibility" }],
+    ["setup/install-driver", "computer-setup-install-driver", {}],
+  ] as const) {
+    const response = await reader.fetch(`/v1/computer/${path}`, post(item, { "Idempotency-Key": word }))
+    assert.equal(response.status, 200, path)
+    assert.deepEqual(client.calls.pop()?.slice(0, 6), ["_machineRequestAs", word, "mac-a", word, { item }, "action"])
+    if (path === "person/snapshot") {
+      assert.equal(response.headers.get("Cache-Control"), "no-store")
+      assert.deepEqual(await response.json(), snapshot)
+    }
+  }
+  for (const path of ["audit?limit=20&limit=21", "audit?limit=0", "audit?limit=1e2", "status?conversation=other"]) {
+    const response = await reader.fetch(`/v1/computer/${path}`)
+    assert.equal(response.status, 400, path)
+    assert.equal((await response.json()).code, "invalid_query")
+  }
+  const invalid = await reader.fetch("/v1/computer/stop", { method: "POST", body: "[]" })
+  assert.equal(invalid.status, 400)
+  assert.equal(client.calls.length, 0, "invalid requests never reach the machine")
+  assert.equal(writeRoute("POST", "/v1/computer/commands"), null)
+})
+
+test("computer permissions carry the machine's typed refusal over Cloud", async () => {
+  const client = new FakeClient()
+  const { reader } = seam(client)
+  const message = "permission prompts open only at this machine"
+  client.fail._machineRequestAs = Object.assign(new Error(message), { code: "computer_local_action_required", status: 403, layer: "mac_route" })
+  const result = await reader.fetch("/v1/computer/setup/request-permission", post({ permission: "accessibility" }, { "Idempotency-Key": "grant" }))
+  assert.equal(result.status, 403)
+  const body = await result.json()
+  assert.equal(body.code, "computer_local_action_required")
+  assert.equal(body.error, message)
 })
 
 

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/domain/computer"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -16,8 +17,8 @@ func sessionIncarnation(id string, pid int) string { return id + ":" + strconv.I
 
 // computerLiveness answers the bridge's liveness question. A Session is live
 // while the registry still binds its conversation to the same terminal and
-// process and the assistant is working; idle, waiting, unknown, gone or
-// unreadable is not live. A Bot is judged by the callback the Bot Host
+// process and a current observation shows the assistant working. A Bot is
+// judged by the callback the Bot Host
 // registers with SetComputerBotLiveness, and is not live without one.
 type computerLiveness struct{ s *Server }
 
@@ -47,7 +48,9 @@ func sessionLive(sess session.Session, actor computer.Actor) bool {
 	if actor.Incarnation != "" && sessionIncarnation(sess.ID, sess.PID) != actor.Incarnation {
 		return false
 	}
-	return sess.State == session.StateWorking
+	age := time.Since(sess.Observation.ObservedAt)
+	return sess.State == session.StateWorking && sess.Observation.Freshness == session.FreshnessCurrent &&
+		age >= 0 && age <= computerbridge.HolderLapseSeconds*time.Second
 }
 
 // SetComputerBotLiveness registers how a Bot actor's turn is judged live

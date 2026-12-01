@@ -1,39 +1,11 @@
 // The console's writes, carried to a machine across the relay.
 //
-// The console already knows how to act on a session: the composer POSTs
-// `/v1/sessions/<id>/send`, a waiting card POSTs `/key`, the start sheet POSTs
-// `/v1/places/<id>/start`, and so on — each against a daemon on its own
-// origin, each with the words and the states it shows while that is under way
-// (`session/pending.ts`, `Waiting.tsx`, `Start.tsx`). This file is the other
-// half of `relay-reader.ts`: it answers those same requests out of the copied
-// `CloudClient`, so every one of those screens keeps its own look and its own
-// words and does not learn that the machine is far away.
-//
-// Two rules decide everything here.
-//
-// **Only words the machine already has.** Each route is one command the machine
-// lists in its descriptor (`cloudops.Implemented()` on the Go daemon, carried
-// as `machine.commands`), spelled the way `net/cloud-client.js` spells it. A
-// route with no command behind it is refused by name, here, before anything is
-// sealed; a command this machine does not list is refused by the copied
-// client before it leaves (`cloud_feature_unavailable`). Nothing is invented.
-//
-// **A failure is an answer, not a silence.** A read that nobody answered
-// rejects its `fetch`, because the console draws that as "away" and polls
-// again. A write cannot be treated that way: the command may have reached the
-// machine and run, and the page must be able to say which of those it knows. So
-// every write settles with a typed refusal in the spelling the route's own
-// reader takes, carrying the code, the layer and the envelope's `ref`, and the
-// `outcome` this seam can vouch for (`outcomeOf` below): `not_done` only when
-// it can prove the envelope never reached the machine, `unknown` otherwise, and
-// none at all for a refusal from the machine's own route, whose code says it — as
-// the same refusal from a daemon on this machine does (`session/outcome.ts`).
-//
-// Nothing is imported at run time, so `node --test` loads it as it is.
+// The copied client checks the machine's advertised words before sending.
+// Refusals preserve whether a write was never sent or its outcome is unknown.
 import type { CarriedWord } from "./carry.js"
 import { videoChunkAnswer } from "../legacy/js/net/video.js"
 import { VIDEO_MAX_BYTES, VIDEO_CHUNK_BYTES } from "../legacy/js/net/document-links.js"
-import { usageOverviewQuery } from "./carry.ts"
+import { CARRIED, usageOverviewQuery } from "./carry.ts"
 import type { CloudIdentity, CloudReadClient, CloudRow, SeamRow } from "./relay-reader.js"
 import { authenticatedRefusalKey } from "./refusal-client.js"
 import { machineCommands } from "./machine-commands.ts"
@@ -256,6 +228,7 @@ export interface WriteHost {
  * report name.
  */
 export type WriteRoute =
+  | ComputerRoute
  | {op: "tool-library-write"; word: Carried<"tools.save" | "tools.prepare">}
  | {op:"native-terminal-screen";word:Carried<"native-terminal-screen">;session:string}
  | {op:"native-terminal-input";word:Carried<"native-terminal-input">;session:string}
@@ -426,6 +399,18 @@ export type WriteRoute =
  */
 type Carried<K extends CarriedWord> = K
 
+type ComputerWord = Extract<CarriedWord, `computer-${string}`>
+type ComputerRoute = { op: "computer-read"; word: ComputerWord } | { op: "computer-write"; word: ComputerWord }
+const COMPUTER_ROUTES = new Map<string, ComputerWord>(Object.entries(CARRIED).flatMap(([word, route]) =>
+  word.startsWith("computer-") ? [[route, word as ComputerWord] as const] : []))
+// The daemon allows three minutes for installation. Leave time for its relay reply.
+const COMPUTER_INSTALL_REPLY_TIMEOUT_MS = 190_000
+
+function computerRoute(method: "GET" | "POST", path: string): ComputerRoute | null {
+  const word = COMPUTER_ROUTES.get(`${method} ${path}`)
+  return word ? { op: method === "GET" ? "computer-read" : "computer-write", word } : null
+}
+
 /** The token ledger's three routes, by the path segment that names each (`GET /v1/usage/<kind>/<id>`). */
 const USAGE_WORD: Readonly<Record<string, Carried<"usage.session" | "usage.task" | "usage.item">>> = {
   sessions: "usage.session",
@@ -522,6 +507,7 @@ const HTTP_STATUS: Readonly<Record<string, number>> = {
  * refused at once, so nothing pressed during the gap is sent after it.
  */
 export const CARRIED_READS: ReadonlySet<WriteRoute["op"]> = new Set<WriteRoute["op"]>([
+  "computer-read",
   "native-terminal-screen",
   "voice-source",
   "work-v2-image",
@@ -742,7 +728,7 @@ export function writeRoute(method: string, path: string): WriteRoute | null {
         return /\.mp4$/i.test(path) ? { op: "video", word: "video", session: a, scope: "task", task: d, path } : { op: "document", word: "document", session: a, scope: "task", task: d, path }
       }
     }
-    return null
+    return computerRoute("GET", path)
   }
   // The three schedule writes that are not a POST. They are parsed before the
   // gate below rather than after it, because that gate is what said "this
@@ -1049,11 +1035,11 @@ export function writeRoute(method: string, path: string): WriteRoute | null {
     }
     return null
   }
-  return null
+  return computerRoute("POST", path)
 }
 
 /** A refusal body as the route's own reader takes it. */
-type Spelling = "flat" | "nested"
+type Spelling = "flat" | "nested" | "computer"
 
 /**
  * The spelling each route's reader parses. `ClawdlineClient` (the composer's
@@ -1254,7 +1240,8 @@ export class RelayWriter {
   async answer(route: WriteRoute, method: string, url: URL, init?: RequestInit): Promise<Response> {
     const started = this.now()
     const path = url.pathname
-    const spelling = spellingOf(route)
+    const computer = route.op === "computer-read" || route.op === "computer-write"
+    const spelling = computer ? "computer" : spellingOf(route)
     if (route.op === "uncarried") {
       return this.refuse(route, method, path, started, spelling, {
         code: "cloud_not_carried",
@@ -1290,7 +1277,7 @@ export class RelayWriter {
       }
     }
     try {
-      const body = await this.carry(client, route, url, init)
+      const body = await (computer ? this.carryComputer(client, route, url, init) : this.carry(client, route, url, init))
       const ms = this.now() - started
       if (route.op === "document") {
         this.host.note({ method, path, answer: "relay", word: route.word, ms })
@@ -1313,29 +1300,14 @@ export class RelayWriter {
       // whose body says what ran, what failed and the plan read again.
       if (route.op === "project-unify-apply" && isStoppedUnify(body)) return json(500, cleanAnswer(body))
       const response = json(200, cleanAnswer(body))
-      if (route.op === "api-performance" || route.op === "refusal-stats") response.headers.set("Cache-Control", "no-store")
+      if (computer || route.op === "api-performance" || route.op === "refusal-stats") response.headers.set("Cache-Control", "no-store")
       return response
     } catch (error) {
       return this.refuse(route, method, path, started, spelling, error as CloudFailureLike)
     }
   }
 
-  /**
-   * A start or a resume that names a persona (docs/personas.md).
-   *
-   * The copied client's `startPlace` and `resumePlace` spell the body without
-   * `persona` and cannot be taught it (they are hash-guarded copies), so this
-   * sends the same word with the same fields plus `persona`, to the machine the
-   * Project was read from, through the same generic they call. The press's own
-   * key is the request when the page sent one — as `resumePlace` carries it — so
-   * a retried press is the same request and opens nothing twice.
-   *
-   * A machine that does not list `personas` among its commands is a daemon from
-   * before them: its `start` and `resume` take an exact key set, so a seventh key
-   * would be refused as malformed after the envelope had already gone. It is
-   * refused here instead, before anything is sealed. A machine whose descriptor
-   * has not arrived is asked anyway, as the copied client asks it any word.
-   */
+  /** Carry the persona to the Project's machine under the caller's request key. */
   private asPersona(
     client: CloudWriteClient,
     word: "start" | "resume",
@@ -1359,7 +1331,24 @@ export class RelayWriter {
     return client._machineRequest(place.machine, word, body, "action")
   }
 
-  private async carry(client: CloudWriteClient, route: WriteRoute, url: URL, init?: RequestInit): Promise<unknown> {
+  private async carryComputer(client: CloudWriteClient, route: ComputerRoute, url: URL, init?: RequestInit): Promise<unknown> {
+    const fields: Record<string, unknown> = {}
+    for (const [key, value] of url.searchParams) {
+      if (route.word !== "computer-audit" || key !== "limit" || key in fields || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) <= 0) {
+        throw failure("invalid_query", "Only the computer audit accepts one positive page size.", 400)
+      }
+      fields.limit = Number(value)
+    }
+    if (route.op === "computer-write") {
+      const timeout = route.word === "computer-setup-install-driver" ? COMPUTER_INSTALL_REPLY_TIMEOUT_MS : undefined
+      return this.machineWorkV2(client, route.word, { item: await bodyOf(init, true) },
+        headerOf(init, "idempotency-key"), this.host.machine, init?.signal ?? undefined, timeout)
+    }
+    if (typeof client._machineRequest !== "function") throw failure("cloud_not_carried", route.word, 501)
+    return client._machineRequest(this.host.machine, route.word, fields, "read", undefined, { signal: init?.signal ?? undefined })
+  }
+
+  private async carry(client: CloudWriteClient, route: Exclude<WriteRoute, ComputerRoute>, url: URL, init?: RequestInit): Promise<unknown> {
     switch (route.op) {
       case "native-terminal-screen": {
         if (this.fleetTarget(route.session)) return this.pinnedRead(client, route.session, route.word, {}, init?.signal)
@@ -2565,14 +2554,14 @@ export class RelayWriter {
     throw refused ?? failure("cloud_machine_unsupported", "No machine here offers the voice copilot.", 501)
   }
 
-  private machineWorkV2(client: CloudWriteClient, word: CarriedWord, body: Record<string, unknown>, request: string, machine = this.host.machine, signal?: AbortSignal): Promise<unknown> {
+  private machineWorkV2(client: CloudWriteClient, word: CarriedWord, body: Record<string, unknown>, request: string, machine = this.host.machine, signal?: AbortSignal, timeout?: number): Promise<unknown> {
     if (request && typeof client._machineRequestAs === "function") {
-      return client._machineRequestAs(request, machine, word, body, "action", undefined, signal && { signal })
+      return client._machineRequestAs(request, machine, word, body, "action", timeout, signal && { signal })
     }
     if (typeof client._machineRequest !== "function") {
       return Promise.reject(failure("cloud_not_carried", word, 501))
     }
-    return client._machineRequest(machine, word, body, "action", undefined, signal && { signal })
+    return client._machineRequest(machine, word, body, "action", timeout, signal && { signal })
   }
 
   /**
@@ -2928,9 +2917,9 @@ export class RelayWriter {
     const body =
       spelling === "flat"
         ? { error: code, detail: message, route: path, ...fields }
-        : { error: { code, message, ...fields } }
+        : spelling === "computer" ? { ok: false, code, error: message, ...fields } : { error: { code, message, ...fields } }
     const response = json(status, body)
-    if (route.op === "api-performance" || route.op === "refusal-stats") response.headers.set("Cache-Control", "no-store")
+    if (spelling === "computer" || route.op === "api-performance" || route.op === "refusal-stats") response.headers.set("Cache-Control", "no-store")
     return response
   }
 }
@@ -3006,17 +2995,19 @@ function cleanAnswer(body: unknown): unknown {
   return rest
 }
 
-async function bodyOf(init?: RequestInit): Promise<Record<string, unknown>> {
+async function bodyOf(init?: RequestInit, objectOnly = false): Promise<Record<string, unknown>> {
   const raw = init?.body
   if (raw == null) return {}
   const text = typeof raw === "string" ? raw : await new Response(raw).text()
   if (!text) return {}
   try {
     const parsed = JSON.parse(text) as unknown
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>
   } catch {
     throw failure("bad_request", "that body is not JSON", 400)
   }
+  if (objectOnly) throw failure("bad_request", "This request needs a JSON object.", 400)
+  return {}
 }
 
 function headerOf(init: RequestInit | undefined, name: string): string {
