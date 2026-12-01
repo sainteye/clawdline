@@ -357,7 +357,7 @@ func (p *installedAgents) Configuration(ctx context.Context, bot pa.Bot, dir, mo
 	}
 	return provider.(interface {
 		Configuration(context.Context, pa.Bot, string, string) (pa.ConfigurationCatalog, error)
-	}).Configuration(ctx, bot, dir, model)
+	}).Configuration(withToolPath(ctx, p.shellEnv), bot, dir, model)
 }
 
 // Unknown discovery cleanup must keep the selected account's durable hold and

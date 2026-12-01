@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -173,6 +174,45 @@ func executable(path string) (string, bool) {
 // run npm from a developer's real installation.
 var SearchDirectories = toolDirectories
 
+type toolPathKey struct{}
+
+func withToolPath(ctx context.Context, resolver ports.BotShellEnvironment) context.Context {
+	if resolver == nil {
+		return ctx
+	}
+	if path := resolver.Path(ctx); path != "" {
+		return context.WithValue(ctx, toolPathKey{}, path)
+	}
+	return ctx
+}
+
+func nativeToolPath(ctx context.Context, first string) string {
+	path, _ := ctx.Value(toolPathKey{}).(string)
+	if path == "" {
+		path = nativePath
+	}
+	if first != "" {
+		return first + string(os.PathListSeparator) + path
+	}
+	return path
+}
+
+func installedToolDirectories(ctx context.Context, home string) []string {
+	path, _ := ctx.Value(toolPathKey{}).(string)
+	dirs := filepath.SplitList(path)
+	seen := make(map[string]bool, len(dirs))
+	for _, dir := range dirs {
+		seen[dir] = true
+	}
+	for _, dir := range SearchDirectories(home) {
+		if !seen[dir] {
+			dirs = append(dirs, dir)
+			seen[dir] = true
+		}
+	}
+	return dirs
+}
+
 // toolDirectories lists where installers put these programs. The daemon may
 // start from launchd with a minimal PATH, so the common per-user locations are
 // named explicitly; the person's PATH, when present, comes first.
@@ -224,7 +264,7 @@ func findTools(ctx context.Context, home, user string, dirs []string) (nativeToo
 func findToolsFor(ctx context.Context, home, user string, dirs []string, spec adapterSpec) (nativeTools, error) {
 	var t nativeTools
 	env := func(dir string) []string {
-		return append([]string{"HOME=" + home, "USER=" + user, "PATH=" + dir + string(os.PathListSeparator) + nativePath, "LANG=C", "LC_ALL=C"}, profileEnvironment(ctx)...)
+		return append([]string{"HOME=" + home, "USER=" + user, "PATH=" + nativeToolPath(ctx, dir), "LANG=C", "LC_ALL=C"}, profileEnvironment(ctx)...)
 	}
 	nodeOld, cliOld := false, false
 	for _, d := range dirs {
@@ -381,7 +421,7 @@ func installAdapterFor(ctx context.Context, state string, t nativeTools, home, u
 	cmd := exec.CommandContext(ctx, t.NPM, "ci", "--ignore-scripts", "--omit=dev", "--omit=optional",
 		"--no-audit", "--no-fund", "--loglevel=error", "--cache", cache)
 	cmd.Dir = build
-	cmd.Env = []string{"HOME=" + home, "USER=" + user, "PATH=" + filepath.Dir(t.Node) + string(os.PathListSeparator) + nativePath,
+	cmd.Env = []string{"HOME=" + home, "USER=" + user, "PATH=" + nativeToolPath(ctx, filepath.Dir(t.Node)),
 		"LANG=C", "LC_ALL=C", "TMPDIR=" + build, "npm_config_update_notifier=false"}
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = nil, &limitedBuffer{b: &stderr, left: capacity.MaximumBotStderrBytes}

@@ -25,6 +25,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/app/ports"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
@@ -113,7 +114,7 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 			if account == "" {
 				account = "local:" + i.MachineID
 			}
-			r, e := botloginprofiles.New(ctx, s.store.ProjectAssistantDatabase(), s.cfg.Dir, account, i.MachineID, projectassistantacp.InstalledLoginNative{})
+			r, e := botloginprofiles.New(ctx, s.store.ProjectAssistantDatabase(), s.cfg.Dir, account, i.MachineID, projectassistantacp.InstalledLoginNative{ShellEnv: s.botShellEnv})
 			if e == nil {
 				profiles = r
 			}
@@ -126,7 +127,7 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	provider := p.provider
 	if provider == nil {
 		provider = func() (app.Provider, error) {
-			return projectassistantacp.InstalledProviderWithProfiles(s.cfg.Dir, profiles), nil
+			return projectassistantacp.InstalledProviderWithProfiles(s.cfg.Dir, profiles, s.botShellEnv), nil
 		}
 	}
 	clock := p.clock
@@ -192,7 +193,24 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	return h, nil
 }
 
-// StartProjectAssistants performs the persisted opt-in/opt-out once at boot.
+// BootProjectAssistants installs the machine's shell reader before the Bot
+// host and HTTP requests can use it. Warming the resolver never blocks boot.
+func (s *Server) BootProjectAssistants(ctx context.Context, env ports.BotShellEnvironment) error {
+	s.botShellEnv = env
+	if env != nil {
+		go env.Path(ctx)
+	}
+	return s.StartProjectAssistants(ctx)
+}
+
+func (s *Server) botShellObservation() ports.BotShellObservation {
+	if s.botShellEnv == nil {
+		return ports.BotShellObservation{}
+	}
+	return s.botShellEnv.Observe()
+}
+
+// StartProjectAssistants applies the persisted opt-in/opt-out setting.
 // It constructs neither a provider nor an Engine, and an unpaired default-off
 // installation has no Host or feature schema at all.
 func (s *Server) StartProjectAssistants(ctx context.Context) error {

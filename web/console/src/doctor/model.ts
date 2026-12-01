@@ -5,6 +5,8 @@ export const DOCTOR_REPORT_BYTES = 8192
 const ids = ["claude", "codex", "gemini", "grok"]
 const problems = ["", "no_record", "no_reading", "unreadable", "too_old", "not_signed_in", "reauth_required", "invalid_response", "unavailable", "rate_limited"]
 const gaps = ["claude_auth_not_inspected", "upstream_claude_usage_not_observed", "history_only_when_quota_is_read", "browser_render_not_observed"]
+const botShellGaps = ["bot_shell_exit_failed", "bot_shell_invalid_output", "bot_shell_shell_missing", "bot_shell_timeout", "bot_shell_unsupported"]
+export function isBotShellGap(value: string) { return botShellGaps.includes(value) }
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
 const integer = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0
 const build = (v: unknown) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,95}$/.test(v)
@@ -28,7 +30,7 @@ export function decodeReport(text: string): DoctorReport {
     !Array.isArray(r.history) || r.history.length > 24 || !r.history.every(e => record(e) && keys(e, ["at", "provider"]) && integer(e.at) && provider(e.provider)) ||
     !record(r.coverage) || !keys(r.coverage, ["state", "dropped", "from", "through", "lost_unknown"]) || !["ok", "not_recorded", "unreadable", "write_failed"].includes(String(r.coverage.state)) || !integer(r.coverage.dropped) || typeof r.coverage.lost_unknown !== "boolean" ||
     (r.coverage.from !== undefined && !integer(r.coverage.from)) || (r.coverage.through !== undefined && !integer(r.coverage.through)) ||
-    !Array.isArray(r.gaps) || !r.gaps.every(g => gaps.includes(String(g)))) throw new Error("invalid_report")
+    !Array.isArray(r.gaps) || !r.gaps.every(g => typeof g === "string" && (gaps.includes(g) || isBotShellGap(g)))) throw new Error("invalid_report")
   return r as unknown as DoctorReport
 }
 

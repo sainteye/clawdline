@@ -6,6 +6,36 @@
 
 # 設計決定：唯一的實作依據
 
+## Bot tool paths follow the account shell
+
+The source daemon owns one in-memory shell observation for installed Claude
+Code, Codex, Gemini and Grok Bots. On macOS and Linux it uses the same account
+and shell selection as a terminal Session. It starts that shell as an interactive
+login shell in the account home with closed stdin, no TTY and `TERM=dumb`.
+A framed reply carries the shell's PATH. An effective zsh configuration
+directory, if reported, is used only to check startup-file changes.
+
+The daemon starts the first observation in the background during boot. Bot
+starts share an in-flight probe and wait up to two seconds. The next use checks
+modification times and sizes of the shell and its standard startup files,
+including fish configuration snippets. A changed fingerprint triggers a fresh
+probe. After five minutes the next use also refreshes results that depend on a
+sourced file or an entry beyond the fingerprint scan.
+
+The allowlist for Bot execution is PATH alone, in the account shell's order
+with absolute directories. Relative or empty entries would resolve inside the
+Bot's Project. The selected launcher or Node directory retains priority where
+the installation already pins it. Agent configuration, credentials, isolated
+data directories and temporary directories continue to come from the agent
+installation and its login profile. Tool-manager variables such as `NVM_DIR`
+and `ASDF_DIR` stay in the shell that initializes the tool path.
+
+A failed probe leaves the installation's existing tool search and fallback
+path available. Doctor reports a fixed fallback reason. The resolved path,
+configuration paths and shell output stay in memory and are excluded from
+daemon logs, Doctor report payloads, journals, health uploads and Cloud
+diagnostics. Windows has no shell probe. See [platform support](cross-platform.md#414-bot-developer-tools).
+
 Provider integration decisions remain in their linked registers. Antigravity
 [A07](antigravity-cli.md#decisions-and-alternatives) now binds policy inputs to
 actual runtime/Project owners and uses a closed enforcement strategy rather

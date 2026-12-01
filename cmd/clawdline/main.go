@@ -18,8 +18,10 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
+	"github.com/sainteye/clawdline/internal/adapters/shellenv"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/adapters/terminal/owned"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -342,7 +344,7 @@ func serve() {
 	if err := srv.AuthReady(); err != nil {
 		refuseToServe(1, err.Error())
 	}
-	if err := srv.StartProjectAssistants(cloudCtx); err != nil {
+	if err := srv.BootProjectAssistants(cloudCtx, shellenv.New(owned.Machine{})); err != nil {
 		log.Print("project assistants: startup remains fenced; inspect feature status and cleanup")
 	}
 	stopProjectAssistants := func() {

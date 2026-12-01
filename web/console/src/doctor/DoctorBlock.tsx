@@ -10,7 +10,7 @@ import { useSupportImages, SupportImagePicker } from "../support/images.js"
 import "../support/support.css"
 import { supportError } from "../support/words.js"
 import type { Question } from "../support/model.js"
-import { decodeReport, supportBody, DOCTOR_DESCRIPTION_CHARACTERS, DOCTOR_REPORT_BYTES } from "./model.js"
+import { decodeReport, isBotShellGap, supportBody, DOCTOR_DESCRIPTION_CHARACTERS, DOCTOR_REPORT_BYTES } from "./model.js"
 import "./doctor.css"
 
 const w = (key: string) => catalogWord("doctor", key)
@@ -103,6 +103,7 @@ function DoctorCheck({ collect, apiOrigin }: { collect: boolean; apiOrigin?: str
     {report && <>
       <p>{new Date(report.at * 1000).toLocaleString()} · Clawdline {report.version} · {report.os}/{report.arch}</p>
       <ul>{report.tools.map(t => <li key={t.id}>{t.id === "claude" ? "Claude Code" : "Codex"} · {t.version ?? w(t.state)}</li>)}</ul>
+      {report.gaps.filter(isBotShellGap).map(gap => <p key={gap}>{w(gap)}</p>)}
       <ul>{report.providers.map(p => <li key={p.id}><strong>{p.id}</strong> · {w(p.state)}{p.used_percent != null ? ` · ${Math.round(p.used_percent)}%` : ""}{p.problem ? ` · ${w(p.problem)}` : ""}</li>)}</ul>
       <p>{w("coverage")} {report.history.length} · {w("dropped")} {report.coverage.dropped} · {w(report.coverage.state)}{report.coverage.lost_unknown ? " · " + w("incomplete") : ""}</p>
       <p>{w("gaps")}</p>

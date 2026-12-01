@@ -61,7 +61,7 @@ func (p *installedGemini) prepare(ctx context.Context, bot pa.Bot) (Configuratio
 	config := Configuration{Executable: info.Path, Arguments: []string{
 		"acp", "--app-data-dir", geminiAppDir, "--process-per-session", "--sandbox", "--disable-telemetry",
 	}, Environment: []string{
-		"HOME=" + home, "PATH=" + filepath.Dir(info.Path) + string(os.PathListSeparator) + nativePath,
+		"HOME=" + home, "PATH=" + nativeToolPath(ctx, filepath.Dir(info.Path)),
 		"BROWSER=/usr/bin/false", "LANG=C", "LC_ALL=C",
 	}}
 	caps.CLIVersion, caps.AdapterVersion = info.Version, info.Version

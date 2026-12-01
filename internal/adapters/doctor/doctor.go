@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
+	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
@@ -376,6 +377,19 @@ func Probe(ctx context.Context, id string) Tool {
 	t.State, t.Version = "ok", m[1]
 	return t
 }
+
+// ObserveBotShell adds only fixed reason codes to the exportable report.
+func (r *Report) ObserveBotShell(state ports.BotShellState) {
+	switch state {
+	case ports.BotShellTimeout, ports.BotShellMissing, ports.BotShellExitFailed, ports.BotShellInvalid:
+		r.Gaps = append(r.Gaps, "bot_shell_"+string(state))
+	case ports.BotShellUnsupported:
+		if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+			r.Gaps = append(r.Gaps, "bot_shell_unsupported")
+		}
+	}
+}
+
 func Build(ctx context.Context, version string, snapshot providerquota.Snapshot, recorder *Recorder) Report {
 	r := Report{Schema: "clawdline.doctor/1", At: time.Now().Unix(), Version: SafeBuild(version), OS: runtime.GOOS, Arch: runtime.GOARCH,
 		Tools: []Tool{}, Providers: []Provider{}, Gaps: []string{"claude_auth_not_inspected", "upstream_claude_usage_not_observed", "history_only_when_quota_is_read", "browser_render_not_observed"}}

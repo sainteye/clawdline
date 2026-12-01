@@ -246,6 +246,7 @@ type Server struct {
 	doctorOnce           sync.Once
 	doctorRecorder       *doctor.Recorder
 	doctorBusy           atomic.Bool
+	botShellEnv          ports.BotShellEnvironment
 	providerQuotaOnce    sync.Once
 	providerQuotaService *providerquota.Service
 	// update is the update check behind GET /v1/update (update.go), made on

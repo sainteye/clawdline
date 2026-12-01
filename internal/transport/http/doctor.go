@@ -30,6 +30,7 @@ func (s *Server) doctorReport(w http.ResponseWriter, r *http.Request) {
 	defer s.doctorBusy.Store(false)
 	snapshot := s.providerQuotaReader().Inspect(time.Now())
 	report := doctor.Build(r.Context(), s.version, snapshot, s.doctorHistory())
+	report.ObserveBotShell(s.botShellObservation().State)
 	b, err := json.Marshal(report)
 	if err != nil || len(b) > doctor.ReportBytesLimit {
 		writeRefusal(w, http.StatusInternalServerError, "doctor_report_too_large", "The Doctor report exceeded its safe export limit.")
