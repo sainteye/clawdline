@@ -10328,7 +10328,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/computerbridge.MaxDriverDownloadBytes"
+      "internal/app/computerbridge.MaxDriverDownloadBytes",
+      "internal/adapters/cuadriver.MaxDownloadBytes"
     ]
   },
   {
@@ -10348,7 +10349,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/computerbridge.MaxDriverExtractBytes"
+      "internal/app/computerbridge.MaxDriverExtractBytes",
+      "internal/adapters/cuadriver.MaxExtractBytes"
     ]
   },
   {
@@ -10368,7 +10370,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/computerbridge.MaxDriverLineBytes"
+      "internal/app/computerbridge.MaxDriverLineBytes",
+      "internal/adapters/cuadriver.MaxResponseBytes"
     ]
   },
   {
