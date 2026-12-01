@@ -891,6 +891,18 @@ func (b *Broker) reclaimCheckout(ctx context.Context, rd reading, r Record, now 
 	decision := ReclaimDecision{Task: r.ID, Subject: ReclaimWorktree, Path: path, Bytes: bytes, Evidence: evidence}
 
 	onBranch := tipErr == nil && tip == snap.Head
+	if r.botWorker() {
+		if snap.Dirty() || !onBranch || r.Landing == nil || r.Landing.Target != "main" ||
+			r.Landing.DeliveryHead != snap.Head || !landedOnTarget(ctx, b, r, snap.Head, evidence) {
+			return kept(r, ReclaimWorktree, path, "bot_worktree_not_landed_clean", evidence)
+		}
+		decision.Reason = WhyLanded
+		if dryRun {
+			decision.Outcome = ReclaimWouldRemove
+			return decision
+		}
+		return b.removeCheckout(ctx, r, snap, decision)
+	}
 	if !snap.Dirty() && onBranch {
 		// Everything the checkout holds is a commit on the delivery branch,
 		// which stays. Landed and empty need nothing more; anything else also
@@ -961,28 +973,6 @@ func (b *Broker) keepRef(ctx context.Context, r Record, commit, tree string) err
 		return errors.New("the preservation branch " + PreservationBranch(r.ID) + " already holds something else")
 	}
 	return nil
-}
-
-// landedOnTarget is the landing proof a removal may rest on: the record says
-// landed, it names a target, and git answers that the checkout's commit is on
-// that target now.
-func landedOnTarget(ctx context.Context, b *Broker, r Record, head string, evidence map[string]any) bool {
-	if r.Landing == nil || r.Landing.State != LandingLanded || r.Landing.Target == "" {
-		return false
-	}
-	evidence["landing_state"] = r.Landing.State
-	evidence["landing_target"] = r.Landing.Target
-	evidence["landing_commit"] = r.Landing.Commit
-	on, err := b.Git.IsAncestor(ctx, r.Worktree.Repository, head, "refs/heads/"+r.Landing.Target)
-	if err != nil {
-		evidence["landing_proof"] = err.Error()
-		return false
-	}
-	evidence["head_on_target"] = on
-	if tc, err := b.Git.RefCommit(ctx, r.Worktree.Repository, "refs/heads/"+r.Landing.Target); err == nil {
-		evidence["target_commit"] = tc
-	}
-	return on
 }
 
 // PreservationBranch is where a reclaimed checkout's edits are kept.
@@ -1107,7 +1097,14 @@ func (b *Broker) removeCheckout(ctx context.Context, r Record, snap git.Snapshot
 	// up must not kill a removal halfway through.
 	rm, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeTimeout)
 	defer cancel()
-	if err := b.Git.RemoveWorktree(rm, r.Worktree.Repository, d.Path); err != nil {
+	remove := b.Git.RemoveWorktree
+	if r.botWorker() {
+		if code := b.ProveWorkAutoCloseChild(rm, r); code != "" {
+			return kept(r, ReclaimWorktree, d.Path, code, d.Evidence)
+		}
+		remove = b.Git.RemoveCleanWorktree
+	}
+	if err := remove(rm, r.Worktree.Repository, d.Path); err != nil {
 		d.Evidence["remove"] = err.Error()
 		return kept(r, ReclaimWorktree, d.Path, WhyRemoveFailed, d.Evidence)
 	}

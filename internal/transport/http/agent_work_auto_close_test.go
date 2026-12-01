@@ -1,0 +1,310 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/git"
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
+	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+)
+
+const autoCloseTaskID = "40000000-0000-4000-8000-000000000005"
+
+var autoCloseBranch = orchestrator.BranchName(autoCloseTaskID)
+
+type autoClosePane struct {
+	*pane
+	attached bool
+	unknown  bool
+}
+
+func (p autoClosePane) ForSession(context.Context, session.Session) (ports.Identity, bool) {
+	return ports.Identity{}, false
+}
+func (p autoClosePane) LastActivity(context.Context, session.Session) session.Activity {
+	return p.s.Activity
+}
+
+func (p autoClosePane) SessionAttached(context.Context, session.Session) (bool, bool) {
+	return p.attached, !p.unknown
+}
+
+type autoCloseCloud struct{ watching bool }
+
+func (c autoCloseCloud) Status() cloudtransport.Status { return cloudtransport.Status{Enabled: true} }
+func (c autoCloseCloud) MayHaveSessionViewers() bool   { return c.watching }
+
+func autoCloseGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func autoCloseFixture(t *testing.T) (*Server, *pane, string, string, string) {
+	t.Helper()
+	p := &pane{s: session.Session{ID: "pane-4", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
+		State: session.StateIdle, Evidence: session.EvidenceScreen, ConversationID: "10000000-0000-4000-8000-000000000004", PID: os.Getpid()}}
+	if ownrecords.ProcessStart(p.s.PID).IsZero() {
+		t.Skip("no observable process start on this platform")
+	}
+	s := paneServer(t, p)
+	autoCloseBind(s, autoClosePane{pane: p})
+	dir := t.TempDir()
+	autoCloseGit(t, dir, "init", "-b", "main")
+	autoCloseGit(t, dir, "commit", "--allow-empty", "-m", "Base")
+	repo, err := s.broker.Git.Toplevel(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := autoCloseGit(t, repo, "rev-parse", "HEAD")
+	w := filepath.Join(s.broker.WorktreeRoot(), orchestrator.RepoSlug(repo), autoCloseTaskID)
+	if err := os.MkdirAll(filepath.Dir(w), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	autoCloseGit(t, repo, "worktree", "add", "-b", autoCloseBranch, w, base)
+	if err := os.WriteFile(filepath.Join(w, "work.txt"), []byte("delivered\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	autoCloseGit(t, w, "add", "work.txt")
+	autoCloseGit(t, w, "commit", "-m", "Delivery")
+	p.s.CWD = w
+	return s, p, repo, w, base
+}
+
+func autoCloseBind(s *Server, p autoClosePane) {
+	s.cfg.Dir = s.broker.Dir
+	s.broker.Git = git.New()
+	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
+	s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return true }
+	s.inventory.Terminals = []ports.TerminalHost{p}
+	s.inventory.Identity = p
+	s.terminals = s.inventory.Terminals
+}
+
+func autoCloseInsertTask(t *testing.T, s *Server, p *pane, repo, w, base string, edit func(*orchestrator.Record)) workAutoCloseCandidate {
+	t.Helper()
+	id := autoCloseTaskID
+	head := autoCloseGit(t, w, "rev-parse", "HEAD")
+	now := time.Now()
+	r := orchestrator.Record{ID: id, State: orchestrator.StateSuccess, Assistant: "claude",
+		CreatedAt: now, FinishedAt: now, ProjectDir: repo, Repository: repo,
+		ChildTerminalID: p.s.ID, ChildConversationID: p.s.ConversationID, ChildBackend: "tmux",
+		Result: &taskdir.Result{Status: "success"}, AssistantOwner: &orchestrator.AssistantOwner{},
+		Worktree: &orchestrator.Worktree{Repository: repo, Path: w, Branch: autoCloseBranch, Head: head, Base: base},
+		Landing: &orchestrator.Landing{State: orchestrator.LandingLanded, Target: "main", Commit: head,
+			DeliveryHead: head, Repo: repo, At: now}}
+	if edit != nil {
+		edit(&r)
+	}
+	raw, _ := json.Marshal(r)
+	if _, err := s.store.CreateBrokerTask(t.Context(), store.BrokerRow{ID: id, Project: repo, Repository: repo,
+		Assistant: r.Assistant, State: string(r.State), Record: raw, CreatedAt: now, UpdatedAt: now}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return workAutoCloseCandidate{id: id, terminal: p.s.ID, conversation: p.s.ConversationID, ready: now}
+}
+
+func autoCloseReason(t *testing.T, s *Server, kind, id string) string {
+	t.Helper()
+	e, err := s.store.LatestEvents(t.Context(), kind, []string{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row struct{ Reason string }
+	_ = json.Unmarshal(e[id].Payload, &row)
+	return row.Reason
+}
+
+func TestWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		change     func(*testing.T, *Server, *pane, string)
+		task       func(*orchestrator.Record)
+		merge      bool
+	}{
+		{name: "landed", want: "landed_and_safe", merge: true},
+		{name: "unlanded despite stale receipt", want: "work_commit_not_on_main"},
+		{name: "dirty", want: "work_checkout_dirty", merge: true, change: func(t *testing.T, _ *Server, _ *pane, path string) {
+			if err := os.WriteFile(filepath.Join(path, "draft.txt"), []byte("keep\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "local console", want: "console_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *pane, _ string) {
+			s.workClose.view(p.s.ID, time.Now())
+		}},
+		{name: "cloud phone", want: "cloud_viewer_present_or_unknown", merge: true, change: func(t *testing.T, s *Server, _ *pane, _ string) {
+			cloudLines.Store(s.cfg.Dir, autoCloseCloud{watching: true})
+			t.Cleanup(func() { cloudLines.Delete(s.cfg.Dir) })
+		}},
+		{name: "native attachment", want: "terminal_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *pane, _ string) {
+			autoCloseBind(s, autoClosePane{pane: p, attached: true})
+		}},
+		{name: "native viewer unknown", want: "terminal_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *pane, _ string) {
+			autoCloseBind(s, autoClosePane{pane: p, unknown: true})
+		}},
+		{name: "review pending", want: "work_review_pending", merge: true, change: func(_ *testing.T, s *Server, _ *pane, _ string) {
+			s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return false }
+		}},
+		{name: "opted out", merge: true, task: func(r *orchestrator.Record) {
+			off := false
+			r.AssistantOwner.AutoClose = &off
+		}},
+		{name: "awaiting dispatcher", merge: true, task: func(r *orchestrator.Record) {
+			r.State = orchestrator.StateBriefed
+			r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt, Pending: "correction"}
+			r.Result.ReportRound = 1
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, repo, w, base := autoCloseFixture(t)
+			if tc.merge {
+				autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+			}
+			if tc.change != nil {
+				tc.change(t, s, p, w)
+			}
+			autoCloseInsertTask(t, s, p, repo, w, base, tc.task)
+			s.workAutoClosePass(t.Context(), time.Now(), false)
+			kind, calls := "session.auto_close_refused", 0
+			if tc.want == "landed_and_safe" {
+				kind, calls = "session.auto_closed", 1
+			}
+			if reason := autoCloseReason(t, s, kind, p.s.ID); reason != tc.want || p.closeCalls != calls {
+				t.Fatalf("reason %q, close calls %d; want %q, %d", reason, p.closeCalls, tc.want, calls)
+			}
+			if _, err := os.Stat(filepath.Join(w, "work.txt")); err != nil {
+				t.Fatal("the close changed the checkout:", err)
+			}
+		})
+	}
+}
+
+func TestWorkAutoCloseRestartsWithDurableEvidenceAndRejectsReplacement(t *testing.T) {
+	s, p, repo, w, base := autoCloseFixture(t)
+	autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+	autoCloseInsertTask(t, s, p, repo, w, base, nil)
+	p.closeErr = errors.New("injected failure after the guarded close started")
+	s.workAutoClosePass(t.Context(), time.Now(), false)
+	if reason := autoCloseReason(t, s, "session.auto_close_started", p.s.ID); reason != "guarded" || p.closeCalls != 1 {
+		t.Fatalf("interrupted attempt: %q, %d", reason, p.closeCalls)
+	}
+	if err := s.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := store.Open(s.broker.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reopened.Close() })
+	restarted := &Server{store: reopened, broker: &orchestrator.Broker{
+		Store: reopened, Dir: s.broker.Dir, Tasks: taskdir.New(s.broker.Dir),
+	}}
+	autoCloseBind(restarted, autoClosePane{pane: p})
+	p.closeErr = nil
+	original := p.s.ConversationID
+	p.s.ConversationID = "a different user conversation"
+	p.s.Activity = session.Activity{At: time.Now().Add(-workAutoCloseIdleLimit), Reason: session.ActivityRead}
+	now := time.Now().Add(workAutoCloseIdleLimit)
+	restarted.workAutoClosePass(t.Context(), now, true)
+	if p.closeCalls != 1 {
+		t.Fatal("restart closed a replacement conversation")
+	}
+	p.s.ConversationID = original
+	restarted.workAutoClosePass(t.Context(), now, true)
+	if reason := autoCloseReason(t, restarted, "session.auto_closed", p.s.ID); reason != "landed_and_safe" || p.closeCalls != 2 {
+		t.Fatalf("resumed close: %q, %d", reason, p.closeCalls)
+	}
+	if _, err := os.Stat(filepath.Join(w, "work.txt")); err != nil {
+		t.Fatal("work disappeared across restart:", err)
+	}
+}
+
+func TestWorkAutoCloseRootNeedsCurrentReportAndLanding(t *testing.T) {
+	s, p, repo, w, _ := autoCloseFixture(t)
+	a := botRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000009")
+	now := time.Now()
+	if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+		var r orchestrator.RootAssignment
+		if err := json.Unmarshal(o.Record, &r); err != nil {
+			return nil, nil, err
+		}
+		r.ProjectDir = repo
+		r.BriefedAt = ownrecords.ProcessStart(p.s.PID).Unix()
+		r.BotOwner.DeliveredAt = now.Unix()
+		o.Record, _ = json.Marshal(r)
+		return &o, nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	head := autoCloseGit(t, w, "rev-parse", "HEAD")
+	s.workAutoClosePass(t.Context(), now, false)
+	if p.closeCalls != 0 {
+		t.Fatal("Root without a report closed")
+	}
+	proof := orchestrator.SessionDeliveryLanding{Commit: head, Checkout: w}
+	if _, err := s.broker.ReportSessionDeliveryWithEvidence(t.Context(), p.s.ID, "Finished.", "", proof); err != nil {
+		t.Fatal(err)
+	}
+	s.workAutoClosePass(t.Context(), now, false)
+	if reason := autoCloseReason(t, s, "session.auto_close_refused", p.s.ID); reason != "work_commit_not_on_main" {
+		t.Fatalf("unlanded Root refusal: %q", reason)
+	}
+	autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+	s.workAutoClosePass(t.Context(), now, false)
+	stored, err := s.broker.RootAssignmentByID(t.Context(), a.ID)
+	if err != nil || stored.Closure == nil || !stored.Closure.Safe || stored.Closure.Forced || p.closeCalls != 1 {
+		t.Fatalf("Root receipt %+v, closes %d, err %v", stored.Closure, p.closeCalls, err)
+	}
+}
+
+func TestWorkAutoCloseSettlesOnlyAnIntegratedReviewedRound(t *testing.T) {
+	s, p, repo, w, base := autoCloseFixture(t)
+	c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+		r.State, r.Landing = orchestrator.StateBriefed, nil
+		r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+		r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+		r.Result.ReportRound = 1
+	})
+	s.workAutoClosePass(t.Context(), time.Now(), false)
+	check := func() {
+		t.Helper()
+		r, _, err := s.broker.Record(t.Context(), c.id)
+		if err != nil || r.State != orchestrator.StateBriefed || p.closeCalls != 0 {
+			t.Fatalf("open review was settled: state %v, closes %d, error %v", r.State, p.closeCalls, err)
+		}
+	}
+	check()
+	autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+	s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return false }
+	s.workAutoClosePass(t.Context(), time.Now(), false)
+	check()
+	s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return true }
+	s.workAutoClosePass(t.Context(), time.Now(), false)
+	r, _, err := s.broker.Record(t.Context(), c.id)
+	if err != nil || r.Landing == nil || r.Landing.State != orchestrator.LandingLanded || p.closeCalls != 0 {
+		t.Fatalf("landed review: state %v, landing %+v, closes %d, error %v", r.State, r.Landing, p.closeCalls, err)
+	}
+	s.workAutoClosePass(t.Context(), time.Now(), false)
+	if p.closeCalls != 1 {
+		t.Fatal("settled reviewed Session was not subsequently closed")
+	}
+}

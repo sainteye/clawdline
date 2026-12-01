@@ -132,6 +132,7 @@ func (s *Server) transcriptRoute(w http.ResponseWriter, r *http.Request) {
 		writeActionRefusal(w, err)
 		return
 	}
+	s.workClose.view(item.ID, time.Now())
 	if strings.HasPrefix(view, "tool-v1:") || strings.HasPrefix(view, "tool-v1z:") {
 		s.transcriptToolRead(w, r, id, item, view)
 		return

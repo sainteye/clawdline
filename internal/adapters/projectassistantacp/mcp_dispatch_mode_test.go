@@ -31,3 +31,20 @@ func TestDispatchWorkModeChoosesChildOrRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestDispatchWorkKeepsAnExplicitAutoCloseOptOut(t *testing.T) {
+	for _, option := range []string{"", `,"auto_close":true`, `,"auto_close":false`} {
+		_, ctx, err := decodeDispatchWork(context.Background(), []byte(`{"idempotency_key":"work","title":"Keep drafts","brief":"Change drafts","claims":[]`+option+`}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := pa.DispatchChoiceFrom(ctx).AutoClose
+		if option == `,"auto_close":false` {
+			if got == nil || *got {
+				t.Fatal("explicit false lost before dispatch")
+			}
+		} else if got != nil {
+			t.Fatal("default should keep existing dispatch fingerprints")
+		}
+	}
+}

@@ -345,5 +345,30 @@ func sessionBounds() []Entry {
 			Told: []Channel{Diagnostics, Log}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/http.maxScheduledCloseWait"},
 		},
+		{
+			Name: SessionWorkAutoCloseIdleSeconds, Class: Cache, Unit: Seconds, Limit: 120,
+			AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.workAutoCloseIdleLimit"},
+		},
+		{
+			Name: SessionWorkAutoCloseSweepSeconds, Class: Cache, Unit: Seconds, Limit: 60,
+			AtLimit: Expire, Told: []Channel{Diagnostics, Log}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.workAutoCloseSweepLimit"},
+		},
+		{
+			Name: SessionWorkAutoCloseAttempts, Class: Buffer, Unit: Rows, Limit: 1,
+			AtLimit: Coalesce, Told: []Channel{Diagnostics, Log}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.workAutoCloseAttemptLimit"},
+		},
+		{
+			Name: SessionWorkAutoCloseViewers, Class: Buffer, Unit: Rows, Limit: 256,
+			AtLimit: Refuse, Told: []Channel{Diagnostics, Log}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.workAutoCloseViewerLimit"},
+		},
+		{
+			Name: SessionWorkAutoCloseViewLeaseSeconds, Class: Cache, Unit: Seconds, Limit: 120,
+			AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.workAutoCloseViewLeaseLimit"},
+		},
 	}
 }

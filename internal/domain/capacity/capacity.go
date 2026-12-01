@@ -629,9 +629,14 @@ const (
 	// A Session's own close, asked during its turn and carried out when the
 	// turn ends: how many may wait at once, how many per terminal, and how
 	// long one waits for its turn to end.
-	SessionCloseScheduled            = "session.close_scheduled"
-	SessionCloseScheduledPerTerminal = "session.close_scheduled_per_terminal"
-	SessionCloseScheduledSeconds     = "session.close_scheduled_seconds"
+	SessionCloseScheduled                = "session.close_scheduled"
+	SessionCloseScheduledPerTerminal     = "session.close_scheduled_per_terminal"
+	SessionCloseScheduledSeconds         = "session.close_scheduled_seconds"
+	SessionWorkAutoCloseIdleSeconds      = "session.work_auto_close_idle_seconds"
+	SessionWorkAutoCloseSweepSeconds     = "session.work_auto_close_sweep_seconds"
+	SessionWorkAutoCloseAttempts         = "session.work_auto_close_attempts"
+	SessionWorkAutoCloseViewers          = "session.work_auto_close_viewers"
+	SessionWorkAutoCloseViewLeaseSeconds = "session.work_auto_close_view_lease_seconds"
 	// What a reassigned in-flight item's handoff pack copies out of the
 	// previous owner's worktrees.
 	HandoffWorktrees               = "handoff.worktrees"

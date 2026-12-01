@@ -20,6 +20,7 @@ type RootBotOwner struct {
 	BotAppearance pa.Appearance              `json:"bot_appearance,omitzero"`
 	BotRequestID  string                     `json:"bot_request_id,omitempty"`
 	BoardItemID   string                     `json:"board_item_id,omitempty"`
+	AutoClose     *bool                      `json:"auto_close,omitempty"`
 	PeerDispatch  pa.PeerDispatchAttribution `json:"peer_dispatch,omitzero"`
 	// DeliveredAt is when the opening Bot accepted the delivery notice; it
 	// is set on the stored row only, never in a request.
@@ -48,7 +49,7 @@ func AssistantRootLink(a RootAssignment) pa.WorkLink {
 		return pa.WorkLink{}
 	}
 	link := pa.WorkLink{ID: a.ID, TaskID: a.ID, Fence: a.BotOwner.Fence, TurnID: a.BotOwner.TurnID, Title: a.Label,
-		BoardItemID: a.BotOwner.BoardItemID, BotRequestID: a.BotOwner.BotRequestID, Project: filepath.Base(a.ProjectDir), State: pa.WorkAccepted}
+		BoardItemID: a.BotOwner.BoardItemID, AutoClose: a.BotOwner.AutoClose, BotRequestID: a.BotOwner.BotRequestID, Project: filepath.Base(a.ProjectDir), State: pa.WorkAccepted}
 	if a.Executor != nil {
 		link.WorkerTerminal = a.Executor.TerminalID
 		link.StartedAt = time.Unix(a.Executor.OpenedAt, 0).UTC()
@@ -83,5 +84,5 @@ func rootBotSection(owner RootBotOwner) string {
 	}
 	return "OPENED BY A BOT\nThe Bot " + name + " opened this Root for the person. You are an independently owned Root, not anybody's child: " +
 		"the ordinary Root rules in this repository's instruction files apply, including integrating, pushing and recording landings when your scope calls for it. " +
-		"When the work is finished and verified, run `clawdline session report --summary \"...\"`; that receipt is what tells " + name + ".\n\n"
+		"When the work is finished and verified, run `clawdline session report --summary \"...\"`; that receipt is what tells " + name + ". If you landed code on main, add `--landed-commit <full SHA>` from the clean delivery checkout. If you already cleaned up that checkout, report from the clean Project checkout.\n\n"
 }

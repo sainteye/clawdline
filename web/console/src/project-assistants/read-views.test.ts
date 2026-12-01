@@ -163,7 +163,7 @@ test("current-fence summaries have no answering capability; full details must ma
   assert.throws(()=>readView(detail,request("detail"),fence),e=>errorCode(e)==="pa_invalid")
 })
 test("live older pages never overwrite a newer old-generation work event and keep source tuple ordering",()=>{
-  const work:W.ProjectAssistantWorkLink={id:"work",turn_id:"turn",fence:{...fence,generation:1},board_item_id:"item",task_id:"task",state:"accepted",landing_commit:"",result_message_id:""}
+  const work:W.ProjectAssistantWorkLink={id:"work",turn_id:"turn",fence:{...fence,generation:1},board_item_id:"item",task_id:"task",state:"accepted",landing_commit:"",auto_close:true,result_message_id:""}
   const old:W.ProjectAssistantReadViewItem={id:"source-work-row",kind:"work",anchor_message_seq:3,observed_event_seq:602,work}
   const event:W.ProjectAssistantEvent={id:"work-event",seq:604,kind:"work_updated",fence:work.fence,work:{...work,state:"landed",landing_commit:"delivered"},at:"2026-11-12T00:00:00Z",version:"project-assistants.v1"}
   const live=eventTimeline([old],[{id:event.id,kind:"event",anchor_message_seq:0,observed_event_seq:604,event}])
@@ -179,7 +179,7 @@ test("live older pages never overwrite a newer old-generation work event and kee
 })
 test("timeline IDs are owned by kind while same-kind duplicate rows remain invalid",()=>{
   const a=answer(),m=message("shared",1)
-  const work:W.ProjectAssistantWorkLink={id:"other",fence,turn_id:"turn",board_item_id:"",task_id:"task",state:"accepted",landing_commit:"",result_message_id:""}
+  const work:W.ProjectAssistantWorkLink={id:"other",fence,turn_id:"turn",board_item_id:"",task_id:"task",state:"accepted",landing_commit:"",auto_close:true,result_message_id:""}
   a.items=[row(m),{id:work.id,kind:"work",work,anchor_message_seq:1,observed_event_seq:602}]
   assert.doesNotThrow(()=>readView(a,request(),fence),"distinct-ID control")
   a.items[1].id="shared";a.items[1].work!.id="shared"
@@ -191,7 +191,7 @@ test("work arriving live sorts after its source turn exactly as on reload",()=>{
   const earlier=row({...message("earlier",4),turn_id:"other"})
   const notice=row({...message("peer-dispatch-task",5),kind:"notice"})
   const later=row({...message("later",6),turn_id:"later"})
-  const work:W.ProjectAssistantWorkLink={id:"work",turn_id:"turn",fence,board_item_id:"",task_id:"task",state:"accepted",landing_commit:"",result_message_id:""}
+  const work:W.ProjectAssistantWorkLink={id:"work",turn_id:"turn",fence,board_item_id:"",task_id:"task",state:"accepted",landing_commit:"",auto_close:true,result_message_id:""}
   const event:W.ProjectAssistantEvent={id:"work-event",seq:604,kind:"work_updated",fence,work,at:"2026-11-12T00:00:00Z",version:"project-assistants.v1"}
   const live=eventTimeline([earlier,notice,later],[{id:event.id,kind:"event",anchor_message_seq:5,observed_event_seq:604,event}])
   assert.deepEqual(live.map(r=>r.id),["earlier","peer-dispatch-task","work","later"])
@@ -210,7 +210,7 @@ test("view requests enforce each mode and retain complete opaque cursors",()=>{
 test("timeline and control payloads validate their consumed primitives, enums and complete event kind",()=>{
   for(const field of ["id","text","turn_id","quote_message_id","at"]){rejects(a=>{(a.items[0].message as unknown as Record<string,unknown>)[field]=false})}
   rejects(a=>{a.items[0].message!.kind="system" as W.ProjectAssistantMessageKind})
-  const w:W.ProjectAssistantWorkLink={id:"work",turn_id:"turn",fence,state:"accepted",board_item_id:"item",task_id:"task",landing_commit:"",result_message_id:""}
+  const w:W.ProjectAssistantWorkLink={id:"work",turn_id:"turn",fence,state:"accepted",board_item_id:"item",task_id:"task",landing_commit:"",auto_close:true,result_message_id:""}
   for(const field of ["state","board_item_id","task_id","landing_commit","result_message_id"]){
     const a=answer();a.items=[{id:"work",kind:"work",anchor_message_seq:1,observed_event_seq:602,work:{...w}}]
     ;(a.items[0].work as unknown as Record<string,unknown>)[field]=field==="state"?"other":false
@@ -381,7 +381,7 @@ test("saving settings sends reply_input only when the switch moved from what the
   assert.deepEqual(replyInputPatch({...bot,reply_input:"queue"},"steer"),{reply_input:"steer"})
 })
 test("snapshot active_work_links accepts bounded active links and rejects inactive or excess entries",()=>{
-  const makeLink=(id:string,state:W.ProjectAssistantWorkState="executing"):W.ProjectAssistantWorkLink=>({id,fence,turn_id:"t",board_item_id:"",task_id:id,state,landing_commit:"",result_message_id:""})
+  const makeLink=(id:string,state:W.ProjectAssistantWorkState="executing"):W.ProjectAssistantWorkLink=>({id,fence,turn_id:"t",board_item_id:"",task_id:id,state,landing_commit:"",auto_close:true,result_message_id:""})
   const ok=answer()
   ok.snapshot!.active_work_links=[makeLink("w1","waiting_for_person"),makeLink("w2","executing"),makeLink("w3","accepted")]
   assert.deepEqual(readView(ok,request(),fence).snapshot!.active_work_links?.map(x=>x.id),["w1","w2","w3"])

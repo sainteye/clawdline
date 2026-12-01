@@ -4617,6 +4617,31 @@
     "Known": true
   },
   {
+    "Name": "session.work_auto_close_attempts",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "session.work_auto_close_idle_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "session.work_auto_close_sweep_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "session.work_auto_close_view_lease_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "session.work_auto_close_viewers",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "sessions.activity_reads",
     "Known": true,
     "Note": true

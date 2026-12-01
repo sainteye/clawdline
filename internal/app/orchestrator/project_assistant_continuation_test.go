@@ -203,7 +203,7 @@ func sendAssistantRoundReport(t *testing.T, b *Broker, ctx context.Context, r Re
 	}
 }
 
-func TestBotWorkContinuesOnTheSameWorkerAndClosesOnce(t *testing.T) {
+func TestBotWorkContinuesOnTheSameWorkerAndSettlesReviewOnce(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	var wakes []int
 	b.AssistantWorkCompleted = func(_ context.Context, snapshot AssistantWorkSnapshot) error {
@@ -266,11 +266,11 @@ func TestBotWorkContinuesOnTheSameWorkerAndClosesOnce(t *testing.T) {
 		t.Fatalf("settled close replay: %+v %v", link, err)
 	}
 	launcher := b.Launcher.(*recordingLauncher)
-	if len(wakes) != pa.MaxWorkContinuations+1 || len(launcher.closed) != 1 {
+	if len(wakes) != pa.MaxWorkContinuations+1 || len(launcher.closed) != 0 {
 		t.Fatalf("review turns %v, closes %v", wakes, launcher.closed)
 	}
-	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "After close", "closed"); pa.Code(err) != pa.Expired {
-		t.Fatalf("message to closed task: %v", err)
+	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "After review", "settled"); err != nil {
+		t.Fatalf("message to retained Session: %v", err)
 	}
 	after, _, err := b.Record(ctx, r.ID)
 	if err != nil || after.Landing == nil || after.Landing.State != LandingPending {
@@ -321,34 +321,18 @@ func TestBotWorkAnUnknownCorrectionCanBeConfirmedByTheNextReport(t *testing.T) {
 	}
 }
 
-type failingReviewStop struct{ *recordingLauncher }
-
-func (f failingReviewStop) CloseTmuxSession(ctx context.Context, pane, name string) (bool, error) {
-	_, _ = f.recordingLauncher.CloseTmuxSession(ctx, pane, name)
-	return false, errors.New("stop unconfirmed")
-}
-
-func TestBotWorkCloseReplayDoesNotClaimAStopThatFailed(t *testing.T) {
+func TestBotWorkCloseRequestSettlesWithoutStoppingUnlandedWorker(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
-	launcher := b.Launcher.(*recordingLauncher)
-	b.Launcher = failingReviewStop{launcher}
 	for range 2 {
 		link, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1)
-		var failure *pa.Failure
-		if !errors.As(err, &failure) || failure.Code != pa.OutcomeUnknown || failure.Field != "work_close_unconfirmed" {
-			t.Fatalf("unconfirmed stop: %+v %v", link, err)
+		if err != nil || link.State != pa.WorkCompleted || link.Landing != "pending" {
+			t.Fatalf("review settlement: %+v %v", link, err)
 		}
 	}
-	if len(launcher.closed) != 1 {
-		t.Fatalf("close tried again: %v", launcher.closed)
-	}
-	b.Reading = func(context.Context) session.Inventory {
-		return session.Inventory{Sources: map[string]bool{"tmux": true}}
-	}
-	if link, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil || link.State != pa.WorkCompleted {
-		t.Fatalf("later observation of stopped worker: %+v %v", link, err)
+	if closed := b.Launcher.(*recordingLauncher).closed; len(closed) != 0 {
+		t.Fatalf("settling review stopped an unlanded worker: %v", closed)
 	}
 }
 
@@ -434,9 +418,9 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	}
 }
 
-func TestBotWorkReviewDeadlineClosesTheWorkerAndKeepsItsBranch(t *testing.T) {
+func TestBotWorkReviewDeadlineLeavesTheUnlandedWorkerAndBranch(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
-	r, secret, worker := startAssistantReview(t, b, ctx, q)
+	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	pending := filepath.Join(r.Worktree.Path, "a.go")
 	if err := os.WriteFile(pending, []byte("package a\n// In progress.\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -458,7 +442,7 @@ func TestBotWorkReviewDeadlineClosesTheWorkerAndKeepsItsBranch(t *testing.T) {
 	closed := b.Launcher.(*recordingLauncher).closed
 	if err != nil || r.State != StateSuccess || r.AssistantReview.EndReason != assistantReviewTimeout ||
 		r.Landing == nil || r.Landing.State != LandingPending ||
-		len(closed) != 1 || closed[0] != [2]string{worker.ID, ChildSessionName(r.ID)} {
+		len(closed) != 0 {
 		t.Fatalf("expired: %+v, closes %v, error %v", r, closed, err)
 	}
 	if _, err := os.Stat(pending); err != nil {

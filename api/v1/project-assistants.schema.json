@@ -1226,6 +1226,7 @@
         "result_message_id": {
           "type": "string"
         },
+        "auto_close": { "type": "boolean", "default": true, "description": "Whether a verified, landed work Session may close automatically." },
         "continuation_enabled": { "type": "boolean", "description": "Whether the work Session stays open between reports." },
         "report_round": { "type": "integer", "description": "The most recent round the work Session reported." },
         "report_status": { "type": "string", "enum": ["success", "failure"], "description": "The worker's outcome for the reported round." },
@@ -1268,7 +1269,8 @@
         "board_item_id",
         "state",
         "result_message_id",
-        "landing_commit"
+        "landing_commit",
+        "auto_close"
       ]
     },
     "ProjectAssistantMemorySource": {

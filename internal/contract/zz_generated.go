@@ -7861,6 +7861,8 @@ type ProjectAssistantVisibilityRequest struct {
 }
 
 type ProjectAssistantWorkLink struct {
+	// Whether a verified, landed work Session may close automatically.
+	AutoClose   bool   `json:"auto_close"`
 	BoardItemID string `json:"board_item_id"`
 
 	// Whether the work Session stays open between reports.

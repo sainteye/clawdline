@@ -1,0 +1,172 @@
+package orchestrator
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"path/filepath"
+
+	"github.com/sainteye/clawdline/internal/domain/session"
+)
+
+const workAutoCloseTarget = "refs/heads/main"
+
+func WorkAutoCloseChildReady(r Record) bool {
+	return r.botWorker() && (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
+		r.State == StateSuccess && r.Result != nil && r.Result.Status == "success" &&
+		(r.AssistantReview == nil || r.AssistantReview.EndReason == assistantReviewClosed) &&
+		r.Landing != nil && r.Landing.Target == "main" && r.Landing.State == LandingLanded && !r.Landing.At.IsZero()
+}
+
+// ProveWorkAutoCloseChild checks the present checkout and branch, not just the
+// head kept by a past landing. A commit added since delivery is new work.
+func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r Record) string {
+	w, landing := r.Worktree, r.Landing
+	if b.Git == nil || w == nil || w.Detached || landing == nil || w.Repository == "" || w.Path == "" ||
+		w.Branch == "" || landing.Commit == "" || landing.DeliveryHead == "" ||
+		landing.Repo != w.Repository {
+		return "work_landing_unknown"
+	}
+	tip, err := b.Git.RefCommit(ctx, w.Repository, "refs/heads/"+w.Branch)
+	if err != nil || tip == "" {
+		return "work_branch_unreadable"
+	}
+	if tip != landing.DeliveryHead {
+		return "work_branch_moved"
+	}
+	return b.proveCleanMainCheckout(ctx, w.Repository, w.Path, tip, landing.Commit, tip)
+}
+
+// ProveWorkAutoCloseRoot accepts a named report checkout or the checkout in
+// structured delivery evidence. An exact Board landing is another receipt
+// when the assignment and conversation both identify it.
+func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a RootAssignment, row session.Session, commit, checkout, evidence string) string {
+	if b.Git == nil || a.ProjectDir == "" || row.CWD == "" {
+		return "work_checkout_unknown"
+	}
+	repo, err := b.Git.Toplevel(ctx, a.ProjectDir)
+	if err != nil {
+		return "work_checkout_unknown"
+	}
+	if code := b.proveCleanMainCheckout(ctx, repo, row.CWD, ""); code != "" {
+		return code
+	}
+	if commit != "" {
+		if !WorkReportCommit(commit) || !filepath.IsAbs(checkout) {
+			return "work_landing_unknown"
+		}
+		return b.proveCleanMainCheckout(ctx, repo, checkout, "", commit)
+	}
+	if evidence != "" {
+		var outer session.DeliveryEvidence
+		var receipt struct {
+			Root string `json:"root"`
+			Head string `json:"head"`
+		}
+		if json.Unmarshal([]byte(evidence), &outer) != nil || json.Unmarshal(outer.GitReceipt, &receipt) != nil ||
+			!filepath.IsAbs(receipt.Root) || !WorkReportCommit(receipt.Head) {
+			return "work_landing_unknown"
+		}
+		return b.proveCleanMainCheckout(ctx, repo, receipt.Root, "", receipt.Head)
+	}
+	if a.BotOwner.BoardItemID != "" {
+		landings, err := b.Store.RootLandings(ctx, a.BotOwner.BoardItemID)
+		if err != nil {
+			return "work_landing_unreadable"
+		}
+		for _, l := range landings {
+			if l.SessionID == row.ConversationID && l.Repository == repo && l.Target == "main" {
+				return b.proveCleanMainCheckout(ctx, repo, row.CWD, "", l.Commit)
+			}
+		}
+	}
+	return "work_landing_missing"
+}
+
+func WorkReportCommit(commit string) bool {
+	if len(commit) != 40 && len(commit) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(commit)
+	return err == nil
+}
+
+func (b *Broker) proveCleanMainCheckout(ctx context.Context, repo, path, expectedHead string, commits ...string) string {
+	gotRepo, err := b.Git.Toplevel(ctx, path)
+	if err != nil || gotRepo != repo {
+		return "work_checkout_unknown"
+	}
+	clean, known := b.Git.CleanForClose(ctx, path)
+	if !known {
+		return "work_checkout_unknown"
+	}
+	if !clean {
+		return "work_checkout_dirty"
+	}
+	head, err := b.Git.ResolveCommit(ctx, path, "HEAD")
+	if err != nil || (expectedHead != "" && head != expectedHead) {
+		return "work_checkout_head_changed"
+	}
+	main, err := b.Git.RefCommit(ctx, repo, workAutoCloseTarget)
+	if err != nil || main == "" {
+		return "work_landing_unreadable"
+	}
+	for _, oid := range append(commits, head) {
+		if !WorkReportCommit(oid) {
+			return "work_landing_unknown"
+		}
+		onMain, err := b.Git.IsAncestor(ctx, repo, oid, main)
+		if err != nil {
+			return "work_landing_unreadable"
+		}
+		if !onMain {
+			return "work_commit_not_on_main"
+		}
+	}
+	return ""
+}
+
+// WorkAutoCloseReviewReady identifies a report that can be checked for
+// integration and review completion without taking its terminal away.
+func WorkAutoCloseReviewReady(r Record) bool {
+	return r.botWorker() && (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
+		r.awaitingDispatcher() && r.AssistantReview.Pending == "" && !r.AssistantReview.DeliveryUnknown &&
+		r.Result.Status == "success" && r.Worktree != nil && r.Worktree.Head != "" &&
+		r.Worktree.Head != r.Worktree.Base
+}
+
+// SettleIntegratedWorkReview ends the review round after the host proves
+// that its review turn ended and Git proves the reported branch has landed.
+// The ordinary terminal settlement and landing detector still own the
+// durable task result and landing receipt.
+func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r Record) string {
+	if b.Git == nil || !WorkAutoCloseReviewReady(r) {
+		return "work_review_pending"
+	}
+	w := r.Worktree
+	tip, err := b.Git.RefCommit(ctx, w.Repository, "refs/heads/"+w.Branch)
+	if err != nil || tip != w.Head {
+		return "work_branch_moved"
+	}
+	if code := b.proveCleanMainCheckout(ctx, w.Repository, w.Path, w.Head); code != "" {
+		return code
+	}
+	out, ids, err := b.settleGuarded(ctx, r.ID, StateSuccess, "", nil, func(current *Record) error {
+		if !WorkAutoCloseReviewReady(*current) || r.AssistantReview.Round != current.AssistantReview.Round ||
+			r.Worktree.Head != current.Worktree.Head || r.ChildConversationID != current.ChildConversationID ||
+			r.ChildTerminalID != current.ChildTerminalID {
+			return errAssistantReviewChanged
+		}
+		current.AssistantReview.EndReason = assistantReviewClosed
+		return nil
+	})
+	if err != nil {
+		logWorkerPreservationFailure(r.ID, err)
+		return "work_review_changed"
+	}
+	b.runRecorded(ctx, ids)
+	// The detector applies the usual proof and correction rules before
+	// recording a landing. Without that receipt the close cannot proceed.
+	b.DetectLandingsFor(ctx, []string{out.ID})
+	return ""
+}

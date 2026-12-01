@@ -3,6 +3,7 @@ package projectassistanthost
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
@@ -137,4 +138,33 @@ func (h *Host) lockWorkProjection(key pa.BotKey) func() {
 		return func() {}
 	}
 	return r.LockWorkProjection(key)
+}
+
+// WorkReviewSettled proves that this exact work report has no pending review.
+// A missing or failed review is not an approval. Reviewing can be disabled
+// only when this dispatch did not itself request a review.
+func (h *Host) WorkReviewSettled(ctx context.Context, link pa.WorkLink, requested bool) bool {
+	x, err := h.store.Export(ctx, link.Fence.Key)
+	if err != nil || x.Conversation.ID != link.Fence.ConversationID {
+		return false
+	}
+	for _, turn := range x.Turns {
+		if turn.PeerWorkID == link.TaskID {
+			return turn.State == pa.TurnSucceeded
+		}
+	}
+	peer, err := h.store.PeerDispatchReview(ctx, link)
+	if err != nil || peer {
+		return false
+	}
+	key := pa.WorkCompletionPrefix + link.TaskID
+	if link.ReportRound > 0 {
+		key = fmt.Sprintf("%s/report/%d", key, link.ReportRound)
+	}
+	for _, turn := range x.Turns {
+		if turn.IdempotencyKey == key && pa.WorkCompletionTask(turn) == link.TaskID {
+			return turn.State == pa.TurnSucceeded
+		}
+	}
+	return !requested && !x.Bot.ReviewsWork()
 }

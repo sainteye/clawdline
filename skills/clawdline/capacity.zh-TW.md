@@ -944,6 +944,11 @@
 | `session.tool_preview_runes` | 240 | `characters` | `evict_oldest` | `diagnostics, sender` | — |
 | `session.transcript_delta_rows` | 1000 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `session.waiting_for` | 8 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `session.work_auto_close_attempts` | 1 | `rows` | `coalesce` | `diagnostics, log` | — |
+| `session.work_auto_close_idle_seconds` | 120 | `seconds` | `expire` | `diagnostics` | — |
+| `session.work_auto_close_sweep_seconds` | 60 | `seconds` | `expire` | `diagnostics, log` | — |
+| `session.work_auto_close_view_lease_seconds` | 120 | `seconds` | `expire` | `diagnostics` | — |
+| `session.work_auto_close_viewers` | 256 | `rows` | `refuse` | `diagnostics, log` | — |
 | `sessions.activity_reads` | 64 | `rows` | `refuse` | `diagnostics` | — |
 | `sessions.agent_rows` | 6 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `sessions.archive_restore_batch` | 20 | `rows` | `refuse` | `diagnostics, sender` | — |

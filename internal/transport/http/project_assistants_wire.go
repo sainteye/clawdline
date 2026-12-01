@@ -309,6 +309,7 @@ func paWireWorkLink(value pa.WorkLink) contract.ProjectAssistantWorkLink {
 	out.State = contract.ProjectAssistantWorkState(value.State)
 	out.ResultMessageID = value.ResultMessageID
 	out.ContinuationEnabled = value.ContinuationEnabled
+	out.AutoClose = value.AutoClose == nil || *value.AutoClose
 	out.ReportRound = int64(value.ReportRound)
 	out.ReportStatus = value.ReportStatus
 	out.ReviewEndReason = value.ReviewEndReason

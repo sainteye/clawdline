@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -335,6 +336,21 @@ func (t *Tmux) Close(ctx context.Context, s session.Session) error {
 		return Unsent{Why: "there is no tmux pane to close"}
 	}
 	return t.farewell().say(ctx, s)
+}
+
+// SessionAttached reports whether a native client is attached to this pane's session.
+func (t *Tmux) SessionAttached(ctx context.Context, s session.Session) (attached, known bool) {
+	t, s = t.sessionTarget(s)
+	if t == nil || s.ID == "" {
+		return false, false
+	}
+	out, err := t.call(ctx, "", "display-message", "-p", "-t", s.ID, "#{pane_id} #{session_attached}")
+	fields := strings.Fields(out)
+	if err != nil || len(fields) != 2 || fields[0] != s.ID {
+		return false, false
+	}
+	n, err := strconv.Atoi(fields[1])
+	return n > 0, err == nil && n >= 0
 }
 
 // farewell is Close's ladder on this backend's own steps.

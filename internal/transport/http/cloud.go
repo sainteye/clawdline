@@ -80,6 +80,7 @@ type CloudTaskLine interface {
 // committed — so it looks one key up and hands over a flag.
 func (s *Server) noteTaskListChanged() {
 	s.lists().tasks.invalidate()
+	s.workClose.changed()
 	line, ok := cloudLines.Load(s.cfg.Dir)
 	if !ok {
 		return
@@ -92,6 +93,8 @@ func (s *Server) noteTaskListChanged() {
 var cloudLines sync.Map // dir -> CloudLine
 
 type cloudUnavailable struct{}
+
+func (cloudUnavailable) MayHaveSessionViewers() bool { return true }
 
 func (cloudUnavailable) Status() cloudtransport.Status {
 	return cloudtransport.Status{Enabled: false, State: cloudtransport.StateOff}

@@ -547,6 +547,16 @@ func runCloseChild(ctx context.Context, b *Broker, e store.Effect) effectResult 
 	if err := json.Unmarshal(e.Payload, &c); err != nil {
 		return effectResult{state: store.EffectFailed, outcome: "unreadable effect: " + err.Error()}
 	}
+	if c.WorkConversation != "" {
+		r, _, err := b.Record(ctx, e.Subject)
+		if err != nil {
+			return effectResult{deferErr: err}
+		}
+		if r.botWorker() && r.AssistantReview != nil && (r.AssistantReview.EndReason == assistantReviewClosed ||
+			r.AssistantReview.EndReason == assistantReviewTimeout) {
+			return effectResult{state: store.EffectDone, outcome: "work_close_requires_audit"}
+		}
+	}
 	if c.Backend == "owned" {
 		return b.runCloseOwnedChild(ctx, e, c)
 	}

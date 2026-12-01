@@ -164,3 +164,31 @@ func TestAnUnwatchedPublisherStillSendsAChangedRowWithinOneProbe(t *testing.T) {
 			UnwatchedProbe, out.channels())
 	}
 }
+
+func TestMayHaveSessionViewersRequiresFreshEvidenceOfNoRelayViewers(t *testing.T) {
+	now := time.Now()
+	p := &Publisher{Now: func() time.Time { return now }}
+	if !p.mayHaveSessionViewers() {
+		t.Fatal("the relay has not reported an audience")
+	}
+	p.Acked("ss/machine/session", 0)
+	if p.mayHaveSessionViewers() {
+		t.Fatal("the latest relay status went to nobody")
+	}
+	now = now.Add(time.Second)
+	p.Acked("ss/machine/session", 1)
+	if !p.mayHaveSessionViewers() {
+		t.Fatal("the new viewer must keep the Session open")
+	}
+	now = now.Add(time.Second)
+	p.Acked("ss/machine/session", 0)
+	p.DirectWatching = func() bool { return true }
+	if !p.mayHaveSessionViewers() {
+		t.Fatal("a direct viewer must keep the Session open alongside an empty relay audience")
+	}
+	p.DirectWatching = nil
+	now = now.Add(Heartbeat + UnwatchedProbe + time.Second)
+	if !p.mayHaveSessionViewers() {
+		t.Fatal("an old empty audience cannot establish current absence")
+	}
+}

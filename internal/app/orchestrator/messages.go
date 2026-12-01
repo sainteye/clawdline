@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -519,13 +521,26 @@ type SessionDelivery struct {
 	EvidenceCommits int       `json:"delivery_evidence_commits,omitempty"`
 }
 
+// SessionDeliveryLanding names the commit and checkout to verify before an automatic close.
+type SessionDeliveryLanding struct {
+	Commit   string `json:"commit"`
+	Checkout string `json:"checkout"`
+}
+
 // ReportSessionDelivery records that a session's current turn delivered.
 func (b *Broker) ReportSessionDelivery(ctx context.Context, terminalID, summary string) (SessionDelivery, error) {
 	return b.ReportSessionDeliveryWithEvidence(ctx, terminalID, summary, "")
 }
 
 // ReportSessionDeliveryWithEvidence keeps the full document alongside the legacy sentence.
-func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminalID, summary, evidence string) (SessionDelivery, error) {
+func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminalID, summary, evidence string, landing ...SessionDeliveryLanding) (SessionDelivery, error) {
+	var proof SessionDeliveryLanding
+	if len(landing) > 0 {
+		proof = landing[0]
+	}
+	if (proof.Commit != "" || proof.Checkout != "") && (!WorkReportCommit(proof.Commit) || !filepath.IsAbs(proof.Checkout)) {
+		return SessionDelivery{}, refuseRaw(http.StatusBadRequest, "work_landing_invalid", "work_landing_invalid")
+	}
 	var digest string
 	var commits int
 	if evidence != "" {
@@ -570,6 +585,8 @@ func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminal
 		"terminal": terminalID, "conversation": s.ConversationID,
 		"assistant": string(s.Assistant), "summary": trimmed, "at": at.Unix(),
 		"delivery_evidence": evidence, "delivery_evidence_sha256": digest,
+		"landed_commit": proof.Commit, "landing_checkout": proof.Checkout,
+		"pid": s.PID, "process_start": ownrecords.ProcessStart(s.PID),
 	})
 	push, _ := json.Marshal(completionPush{
 		Terminal: terminalID, Conversation: s.ConversationID, After: at, Summary: trimmed,

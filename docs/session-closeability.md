@@ -334,3 +334,57 @@ Bounds (limits N71): one request per terminal (a repeat answers the same 202 and
 waiting at once (the 17th is refused `429 close_schedule_full`), and 15 minutes of waiting, after
 which a still-working terminal's request is dropped `expired`. The requests live in memory: a daemon
 restart drops them, and the agent or the person runs the close again.
+
+## Automatic close after Bot work lands
+
+`dispatch_work` accepts `auto_close`, which defaults to true, including on
+older dispatch records. Pass false to leave a work Session open for continued
+conversation. Both child tasks and independently owned Bot Roots keep the
+choice in their durable dispatch records. Ordinary Sessions and non-Bot Roots
+do not enter this sweep.
+
+A child needs a successful report, a settled dispatcher review and a broker
+landing on `main`. An integrated round can settle after the exact dispatcher's
+review turn succeeds, or after the Bot has opted out of review and the dispatch
+did not request one. A pending correction, failed or unreadable review, or
+expired review keeps the Session open. Explicit `message_work close` finishes
+the child's review. The daemon still checks landing and safe closeability
+before it stops the worker.
+
+A Root needs a current `clawdline session report`, delivery to the opening Bot
+and a settled review. A Root can name its full commit with
+`clawdline session report --summary "…" --landed-commit <full SHA>` from the
+clean delivery checkout. The daemon also accepts the Git head and checkout in
+structured delivery evidence or an exact Board landing recorded for the
+assignment and conversation. A summary alone supplies no Git identity. Both
+the live checkout and the reported checkout must belong to the Project and
+have clean heads on `main`. A newer run or a replaced execution invalidates a
+report. A pending Board acceptance also keeps the Session open.
+
+Local transcript and screen reads renew a two-minute viewing lease. The
+daemon also checks for a native tmux attachment. A Cloud relay connection with
+an active or unknown audience conservatively keeps the machine's work Sessions
+open. Its per-Session subscriber count can be stale when a phone is reading
+quietly. The daemon requires a recent receipt showing that no Cloud viewer is
+connected before it closes. A terminal backend with unknown native presence
+also keeps the Session open. The viewer book holds 256 leases and treats
+overflow as an unknown audience for the lease interval.
+
+After a task change or Root report, one coalesced check can run on the existing
+broker beat, normally every five seconds. The fallback checks once per minute
+and requires at least two minutes since the receipt and last known Session
+activity. The first pass after a daemon restart waits two minutes for viewers
+to renew. Each pass rotates through candidates and attempts at most one,
+off the request path. Git runs only for the selected candidate, after the
+cheap filters. The guarded close rereads the audit and its version inside the
+terminal lane, checks current Git ancestry and checkout state, and reads
+viewer evidence again before using the ordinary non-force close.
+
+The audit log records `session.auto_close_started`, `session.auto_closed`,
+or `session.auto_close_refused` with the work ID and reason. A restart
+reconstructs candidates from durable task, report and landing records. It
+can retry the same verified execution or leave a missing or changed execution
+alone. The close leaves checkout removal to the ownership and occupancy rules
+in [worktree cleanup](worktrees.md). The broker only removes Bot child
+checkouts it can prove landed on `main` and clean, and asks Git to remove
+them without force. Root checkouts keep their existing owner-record audit.

@@ -457,6 +457,7 @@ func (s *Server) StartBroker(ctx context.Context) {
 	// A Session's own close waiting for its turn to end, on the same beat;
 	// a pass with nothing waiting reads nothing.
 	go s.runScheduledCloses(ctx, tick)
+	go s.runWorkAutoClose(ctx, tick)
 }
 
 // StartWorkGateCoordinator starts after StartBroker so every durable checker

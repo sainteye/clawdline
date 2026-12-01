@@ -67,6 +67,7 @@ import (
 )
 
 type Server struct {
+	workClose        workAutoClose
 	questionAnalysis copilotQuestionBook
 	// recaps keeps each Session's forked recap (session_recaps.go).
 	recaps            *recapBook
@@ -473,6 +474,7 @@ func New(cfg config.Config) (*Server, error) {
 	srv.screens = app.NewScreens(hosts, terminal.NewPaneSignal(screenDir, terminal.NewTmux()),
 		srv.screenBus.publish)
 	srv.projectSync = srv.newProjectSync(mirror)
+	srv.workClose.reviewSettled = srv.workReviewSettled
 	return srv, nil
 }
 

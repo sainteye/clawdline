@@ -59,6 +59,7 @@ func (s *Server) sessionScreenRoute(w http.ResponseWriter, r *http.Request, id s
 		writeActionRefusal(w, err)
 		return
 	}
+	s.workClose.view(item.ID, time.Now())
 	item.ExpectedStart = ownrecords.ProcessStart(item.PID)
 	writeJSON(w, screenAnswerWire{Screen: wireScreen(s.screens.Read(item, time.Now()))})
 }

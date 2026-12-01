@@ -10,7 +10,7 @@ import (
 
 const workContinuationDescription = "In awaiting_dispatcher, use message_work to resume or close."
 
-const mcpMessageWorkDescription = "Guide a running Root or child work Session: task_id, text (8,192 UTF-8 bytes max), idempotency_key. The worker sees it as guidance, not as the user's authorization. From awaiting_dispatcher, or after the task finished while its Session is still open, it resumes the same Session. To close, send task_id and close: true; it closes a child or a Root you opened once it is safe to close. Repeating close checks its stop receipt. Reuse the same key and text to check the receipt. If the terminal write cannot be confirmed, check the Session before sending anything again. Delivered means the worker's input took the text."
+const mcpMessageWorkDescription = "Guide a running Root or child work Session: task_id, text (8,192 UTF-8 bytes max), idempotency_key. The worker sees it as guidance, not as the user's authorization. From awaiting_dispatcher, or after the task finished while its Session is still open, it resumes the same Session. After review and integration, send task_id and close: true. This finishes a child review and allows safe automatic close after landing if auto_close is enabled. For a Root you opened, it requests an audited close. Reuse the same key and text to check the receipt. If the terminal write cannot be confirmed, check the Session before sending anything again. Delivered means the worker's input took the text."
 
 func mcpMessageWorkTool() any {
 	text := map[string]any{"type": "string", "minLength": 1}

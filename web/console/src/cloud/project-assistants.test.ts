@@ -612,7 +612,7 @@ test("captured relay reads and actions never substitute the active machine and k
 
 test("Board reads keep source authority through an App remount and reject mismatched Projects",async () => {
   const registry = new ProjectAssistantRegistry("account","trusted-reader")
-  const work: W.ProjectAssistantWorkLink={id:"link",turn_id:"turn",board_item_id:"item",task_id:"task",state:"accepted",landing_commit:"",result_message_id:"",
+  const work: W.ProjectAssistantWorkLink={id:"link",turn_id:"turn",board_item_id:"item",task_id:"task",state:"accepted",landing_commit:"",auto_close:true,result_message_id:"",
     fence:{key,project:{machine_id:"one",project_id:"project",canonical_id:"canonical",kind:"repository"},conversation_id:"chat",binding_id:"binding",generation:1}}
   registry.sync([grant()],() => async () => Response.json({item:{id:"item",project:{id:"project"}}}))
   const captured = await registry.captureWorkItem(work,signal())

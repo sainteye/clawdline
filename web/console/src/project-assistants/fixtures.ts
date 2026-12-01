@@ -159,7 +159,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
   const push=(event:W.ProjectAssistantEvent)=>{events.push({...event,seq:++seq,id:event.id||crypto.randomUUID()})}
   const permissionBot=bots[1]
   push({id:"offer-event",seq:0,at,version:contractVersion,kind:"permission_offered",fence:fence(permissionBot),permission:{id:"permission-1",native_request_id:"request-1",turn_id:"turn-1",fence:fence(permissionBot),state:"pending",expires_at:"2099-01-01T00:00:00Z",selected_option_id:"",options:[{id:"yes",kind:"allow_once",label:"Allow once",allow:true,read_only:true},{id:"no",kind:"reject_once",label:"Deny",allow:false,read_only:true},{id:"always",kind:"allow_always",label:"Always",allow:true,read_only:true}]}})
-  push({id:"work-event",seq:0,at,version:contractVersion,kind:"work_updated",fence:fence(bots[0]),work:{id:"work-1",fence:fence(bots[0]),turn_id:"turn-1",board_item_id:"PA-01",task_id:"task-1",state:"accepted",landing_commit:"",result_message_id:""}})
+  push({id:"work-event",seq:0,at,version:contractVersion,kind:"work_updated",fence:fence(bots[0]),work:{id:"work-1",fence:fence(bots[0]),turn_id:"turn-1",board_item_id:"PA-01",task_id:"task-1",state:"accepted",landing_commit:"",auto_close:true,result_message_id:""}})
   push({id:"trace-event",seq:0,at,version:contractVersion,kind:"trace_updated",fence:fence(bots[0]),trace:{turn_id:"turn-1",category:"read",complete:true,text:"Reviewed the shared contract and split independent changes."}})
   const memory:W.ProjectAssistantMemoryRevision={key:bots[0].key,project,revision:1,forgotten_through:0,forgotten_source_ids:[]}
   let detailFailure:W.ProjectAssistantErrorCode|null=null,detailFenceChange=false
@@ -382,7 +382,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
       const f=fence(bots[0])
       push({id:crypto.randomUUID(),seq:0,at,version:contractVersion,kind:"work_updated",fence:f,work:{
         id:"work-1",fence:f,turn_id:"turn-1",board_item_id:"",
-        task_id:"synthetic-session-task-reference-123456",state,landing_commit:"",result_message_id:""
+        task_id:"synthetic-session-task-reference-123456",state,landing_commit:"",auto_close:true,result_message_id:""
       }})
     },
     emitMessage(text:string,kind:W.ProjectAssistantMessage["kind"]="assistant"){const bot=bots[0],rows=messages.get(bot.key.bot_id)??[];const message:W.ProjectAssistantMessage={id:crypto.randomUUID(),seq:rows.length+1,at,fence:fence(bot),kind,text,quote_message_id:"",turn_id:"after-snapshot"};messages.set(bot.key.bot_id,[...rows,message]);push({id:crypto.randomUUID(),seq:0,at,version:contractVersion,kind:"message_created",fence:fence(bot),message})},
@@ -391,7 +391,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
       generation++
       for(const kind of ["user","assistant","work"] as const){const message:W.ProjectAssistantMessage={id:crypto.randomUUID(),seq:rows.length+1,at,fence:oldFence,kind,text:`Saved previous execution ${kind}`,turn_id:"previous-turn",quote_message_id:""};rows.push(message);push({id:crypto.randomUUID(),seq:0,at,version:contractVersion,kind:"message_created",fence:oldFence,message})}
       messages.set(bot.key.bot_id,rows)
-      push({id:crypto.randomUUID(),seq:0,at,version:contractVersion,kind:"work_updated",fence:oldFence,work:{id:"work-1",fence:oldFence,turn_id:"turn-1",board_item_id:"PA-01",task_id:"task-1",state:"landed",landing_commit:"synthetic-landing",result_message_id:rows.at(-1)!.id}})
+      push({id:crypto.randomUUID(),seq:0,at,version:contractVersion,kind:"work_updated",fence:oldFence,work:{id:"work-1",fence:oldFence,turn_id:"turn-1",board_item_id:"PA-01",task_id:"task-1",state:"landed",landing_commit:"synthetic-landing",auto_close:true,result_message_id:rows.at(-1)!.id}})
     },
     holdEvents(){eventGate=new Promise(resolve=>{releaseEvents=resolve})},releaseEvents(){releaseEvents?.();eventGate=null;releaseEvents=null},
     failExport(){exportFailure="pa_offline"},
@@ -445,7 +445,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
         push({id:`trace-${i}`,seq:0,at,version:contractVersion,kind:"trace_updated",fence:f,trace:{turn_id:`collection-turn-${i}`,category:"read",complete:true,text:`Complete trace ${i}`}})
       }
     },
-    seedWork(state:W.ProjectAssistantWorkState){const bot=bots[0],f={...fence(bot),generation:0};push({id:crypto.randomUUID(),seq:0,at,version:contractVersion,kind:"work_updated",fence:f,work:{id:"late-work",fence:f,turn_id:"history-turn-1",board_item_id:"item",task_id:"task",state,landing_commit:state==="landed"?"newer-work-observation":"",result_message_id:""}})},
+    seedWork(state:W.ProjectAssistantWorkState){const bot=bots[0],f={...fence(bot),generation:0};push({id:crypto.randomUUID(),seq:0,at,version:contractVersion,kind:"work_updated",fence:f,work:{id:"late-work",fence:f,turn_id:"history-turn-1",board_item_id:"item",task_id:"task",state,landing_commit:state==="landed"?"newer-work-observation":"",auto_close:true,result_message_id:""}})},
     holdStop(){stopReply=new Promise(resolve=>{releaseStop=resolve})},
     releaseStop(state:W.ProjectAssistantEffectState){releaseStop?.(state);releaseStop=undefined;stopReply=undefined},
     seedWorkDetails(){

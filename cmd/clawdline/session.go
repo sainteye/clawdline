@@ -50,6 +50,7 @@ func sessionCommand(args []string) {
 	}
 	fs := flag.NewFlagSet("session report", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	landed := fs.String("landed-commit", "", cliCopy("workflow", "session.landed_commit", "full commit ID on main for the current checkout"))
 	evidenceFile := fs.String("evidence-file", "", cliCopy("workflow", "session.evidence_file", "complete verified delivery evidence JSON file"))
 	summary := fs.String("summary", "", cliCopy("workflow", "session.one_concrete_sentence_at_most_500_characters", "one concrete sentence, at most 500 characters"))
 	conversation := fs.String("conversation", "", cliCopy("workflow", "session.this_assistant_s_conversation_id_default_from_the", "this assistant's conversation id (default: from the environment)"))
@@ -70,7 +71,15 @@ func sessionCommand(args []string) {
 		}
 		evidence = string(raw)
 	}
-	os.Exit(reportSessionEvidence(os.Stdout, os.Stderr, b, *summary, *conversation, *terminal, evidence, os.Getenv))
+	var landing orchestrator.SessionDeliveryLanding
+	if *landed != "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			fail(err)
+		}
+		landing = orchestrator.SessionDeliveryLanding{Commit: *landed, Checkout: cwd}
+	}
+	os.Exit(reportSessionEvidence(os.Stdout, os.Stderr, b, *summary, *conversation, *terminal, evidence, os.Getenv, landing))
 }
 
 func sessionUsage() {
@@ -122,7 +131,7 @@ func readDeliveryEvidenceFile(path string) ([]byte, error) {
 	return raw, nil
 }
 
-func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string) int {
+func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing ...orchestrator.SessionDeliveryLanding) int {
 	var digest string
 	var commits int
 	if evidence != "" {
@@ -180,11 +189,23 @@ func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, convers
 	}
 	// One path segment: a tmux id such as %47 is otherwise read as an escape.
 	path := "/v1/orchestrator/sessions/" + url.PathEscape(terminal) + "/complete"
-	body := map[string]string{"summary": summary}
+	body := map[string]any{"summary": summary}
+	if len(landing) > 0 && landing[0].Commit != "" {
+		if !orchestrator.WorkReportCommit(landing[0].Commit) {
+			fmt.Fprintln(stderr, cliCopy("workflow", "session.landed_commit_invalid", "Use the full commit ID with --landed-commit."))
+			return 2
+		}
+		body["landing"] = landing[0]
+	}
 	key := ""
 	if evidence != "" {
 		body["delivery_evidence"] = evidence
-		sum := sha256.Sum256([]byte(terminal + "\x00" + conversation + "\x00" + digest))
+		identity := terminal + "\x00" + conversation + "\x00" + digest
+		if p, ok := body["landing"]; ok {
+			raw, _ := json.Marshal(p)
+			identity += "\x00" + string(raw)
+		}
+		sum := sha256.Sum256([]byte(identity))
 		key = "delivery-" + hex.EncodeToString(sum[:])
 	}
 	a, err := b.request(http.MethodPost, path, nil, body, key)

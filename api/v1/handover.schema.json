@@ -133,7 +133,7 @@
       "properties": {
         "terminal_id": { "type": "string" },
         "conversation_id": { "type": "string" },
-        "method": { "type": "string", "enum": ["close", "archive", "scheduled"] },
+        "method": { "type": "string", "enum": ["close", "archive", "scheduled", "automatic"] },
         "forced": { "type": "boolean" },
         "safe": { "type": "boolean" },
         "closed_at": { "type": "integer" }

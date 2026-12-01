@@ -1244,6 +1244,7 @@ func mcpTools() []any {
 			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": work.OutcomeTitleLimit,
 				"description": "A short Session title in the user's language. Name the concrete result of this task, e.g. Keep draft messages after reconnecting. Keep credentials and private details out of the title."},
 			"brief":                  text(),
+			"auto_close":             map[string]any{"type": "boolean", "default": true, "description": "Close the work Session when delivery and landing are verified and it is safe. Pass false to keep the Session open for follow-up."},
 			"continue_on_completion": map[string]any{"type": "boolean", "description": "Requests a completion turn even if automatic work review is off. The result is published in chat either way."},
 			"mode":                   map[string]any{"type": "string", "enum": []string{"child", pa.DispatchModeRoot}, "description": "Optional. child (default) opens bounded work that returns a branch for review. root opens an independently owned Root Session for integration, release, or a whole feature the user hands off end to end: it may merge, push, deploy and record landings under the repository's ordinary rules, and it is nobody's child. A user-authorized turn, a local Bot request with a verified chain to the user, or a request card you hold may open a Root. Claims may be empty; continue_on_completion is not used. Its report arrives in this chat when it runs clawdline session report."},
 			"bot_request_id":         map[string]any{"type": "string", "description": "Optional full card ID or unique prefix of at least eight characters. You must participate in the card. In a handoff notice turn, name the card that woke the turn. In a private peer-request thread, the owning Bot can supply this membership for its own Project."},
@@ -1498,6 +1499,7 @@ type dispatchWorkArgs struct {
 	Persona              string   `json:"persona"`
 	BoardItemID          string   `json:"board_item_id"`
 	ContinueOnCompletion bool     `json:"continue_on_completion"`
+	AutoClose            *bool    `json:"auto_close"`
 	Kind                 string   `json:"kind"`
 	Agent                string   `json:"agent"`
 	Model                string   `json:"model"`
@@ -1514,7 +1516,10 @@ func decodeDispatchWork(ctx context.Context, arguments []byte) (dispatchWorkArgs
 		return q, ctx, refusal(pa.Invalid, "mcp_dispatch")
 	}
 	q.Mode = dispatchMode(q.Mode)
-	ctx = pa.WithDispatchChoice(ctx, pa.DispatchChoice{Kind: q.Kind, Agent: q.Agent, Model: q.Model, Effort: q.Effort, Mode: q.Mode})
+	if q.AutoClose != nil && *q.AutoClose {
+		q.AutoClose = nil
+	}
+	ctx = pa.WithDispatchChoice(ctx, pa.DispatchChoice{Kind: q.Kind, Agent: q.Agent, Model: q.Model, Effort: q.Effort, Mode: q.Mode, AutoClose: q.AutoClose})
 	if q.BotRequestID != "" {
 		ctx = pa.WithBotRequest(ctx, q.BotRequestID)
 	}

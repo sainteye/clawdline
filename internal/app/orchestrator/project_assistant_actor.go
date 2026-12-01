@@ -252,6 +252,7 @@ type AssistantOwner struct {
 	TargetProject        pa.ProjectScope            `json:"target_project,omitzero"`
 	Persona              string                     `json:"persona,omitempty"`
 	ContinueOnCompletion bool                       `json:"continue_on_completion,omitempty"`
+	AutoClose            *bool                      `json:"auto_close,omitempty"`
 	PeerDispatch         pa.PeerDispatchAttribution `json:"peer_dispatch,omitzero"`
 }
 
@@ -481,7 +482,7 @@ func (b *Broker) dispatchAssistant(ctx context.Context, q pa.WorkRequest, return
 	r.WorkID = q.BoardItemID
 	r.BotRequestID = c.BotRequestID
 	ownerFence, ownerTurn := q.Owner()
-	r.AssistantOwner = &AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, PeerDispatch: q.PeerDispatch}
+	r.AssistantOwner = &AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch}
 	if b.AssistantWorkCompleted != nil && b.assistantContinuationEnabled() {
 		r.AssistantReview = &AssistantReview{Round: 1}
 	}
@@ -532,7 +533,7 @@ func (b *Broker) dispatchAssistantRoot(ctx context.Context, q pa.WorkRequest, re
 	title := assistantTaskTitle(q)
 	ownerFence, ownerTurn := q.Owner()
 	owner := &RootBotOwner{Fence: ownerFence, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q),
-		BotName: c.BotName, BotRequestID: c.BotRequestID, BoardItemID: q.BoardItemID, PeerDispatch: q.PeerDispatch}
+		BotName: c.BotName, BotRequestID: c.BotRequestID, BoardItemID: q.BoardItemID, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		owner.BotAppearance = c.BotAppearance
 	}
@@ -665,7 +666,7 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 	}
 	s := AssistantWorkSnapshot{Owner: *r.AssistantOwner, Link: pa.WorkLink{
 		ID: r.ID, TaskID: r.ID, Fence: r.AssistantOwner.Fence, TurnID: r.AssistantOwner.TurnID,
-		BoardItemID: r.WorkID, BotRequestID: r.BotRequestID, State: pa.WorkUnknown, Title: r.Title,
+		BoardItemID: r.WorkID, BotRequestID: r.BotRequestID, AutoClose: r.AssistantOwner.AutoClose, State: pa.WorkUnknown, Title: r.Title,
 		TargetProjectID: r.AssistantOwner.TargetProject.ProjectID,
 	}}
 	if r.ChildTerminalID != "" && r.ChildConversationID != "" {

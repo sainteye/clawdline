@@ -9143,6 +9143,10 @@ export interface ProjectAssistantVisibilityRequest {
 }
 
 export interface ProjectAssistantWorkLink {
+  /**
+   * Whether a verified, landed work Session may close automatically.
+   */
+  auto_close: boolean
   board_item_id: string
 
   /**

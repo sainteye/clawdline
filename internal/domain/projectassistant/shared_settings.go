@@ -108,7 +108,8 @@ type DispatchChoice struct {
 	// Mode is "" for an owned child (the default) or DispatchModeRoot for an
 	// independently owned Root Session (docs/project-assistants-broker.md,
 	// "Opening a Root"). Omitted when empty so earlier hashes are unchanged.
-	Mode string `json:"mode,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	AutoClose *bool  `json:"auto_close,omitempty"`
 }
 
 // DispatchModeRoot asks dispatch_work for an independently owned Root.

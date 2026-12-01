@@ -91,8 +91,13 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.ScheduleRunTranscriptHead: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-file read guard; no retained buffer"}
 		},
-		capacity.SessionWaitingFor:     waitTargetsReading,
-		capacity.SessionCloseScheduled: s.scheduledClosesReading,
+		capacity.SessionWaitingFor:                    waitTargetsReading,
+		capacity.SessionCloseScheduled:                s.scheduledClosesReading,
+		capacity.SessionWorkAutoCloseIdleSeconds:      func() capacity.Reading { return capacity.Reading{Known: true, Note: "fallback idle interval"} },
+		capacity.SessionWorkAutoCloseSweepSeconds:     func() capacity.Reading { return capacity.Reading{Known: true, Note: "fixed fallback cadence"} },
+		capacity.SessionWorkAutoCloseAttempts:         func() capacity.Reading { return capacity.Reading{Known: true, Note: "sequential attempts per pass"} },
+		capacity.SessionWorkAutoCloseViewers:          s.workClose.viewerReading,
+		capacity.SessionWorkAutoCloseViewLeaseSeconds: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-terminal console view clock"} },
 		capacity.SessionCloseScheduledPerTerminal: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-terminal guard: a repeat is the same request"}
 		},

@@ -207,7 +207,8 @@ func (b *Broker) finishAssistantContinuation(ctx context.Context, e store.Effect
 	return err
 }
 
-// AssistantCloseWork settles a specific reported round, or the current one
+// AssistantCloseWork settles a specific reported round so the audited close
+// can proceed after landing, or settles the current one
 // when round is 0. Repeating the same close returns the stored outcome,
 // including after a restart.
 func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecutionActor, id string, round int) (pa.WorkLink, error) {
@@ -247,7 +248,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 			r.Result != nil && r.Result.ReportRound == round
 	}
 	if closed(r) {
-		return b.assistantCloseResult(ctx, r)
+		return AssistantWorkSnapshotOf(r).Link, nil
 	}
 	if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
 		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
@@ -264,7 +265,6 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
 		return pa.WorkLink{}, err
 	}
-	stop := b.closeChild(r, r.ChildTerminalID != "")
 	settled, ids, err := b.settleGuarded(ctx, id, SettleState(r.Result.Status), "", nil, func(rec *Record) error {
 		if rec.assistantReviewExpired(b.now()) {
 			return assistantFailure(pa.Expired, "work_finished")
@@ -277,10 +277,10 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		}
 		rec.AssistantReview.EndReason = assistantReviewClosed
 		return nil
-	}, stop...)
+	})
 	if errors.Is(err, errAlreadyTerminal) {
 		if closed(settled) {
-			return b.assistantCloseResult(ctx, settled)
+			return AssistantWorkSnapshotOf(settled).Link, nil
 		}
 		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
 	}
@@ -288,22 +288,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		return pa.WorkLink{}, err
 	}
 	b.runRecorded(ctx, ids)
-	return b.assistantCloseResult(ctx, settled)
-}
-
-func (b *Broker) assistantCloseResult(ctx context.Context, r Record) (pa.WorkLink, error) {
-	effects, err := b.Store.Effects(ctx, EffectCloseChild, r.ID)
-	if err == nil {
-		for _, e := range effects {
-			if e.State == store.EffectDone && (e.Outcome == "closed" || e.Outcome == "work_session_replaced") {
-				return AssistantWorkSnapshotOf(r).Link, nil
-			}
-		}
-	}
-	if assistantWorkerGone(b.read(ctx), r) {
-		return AssistantWorkSnapshotOf(r).Link, nil
-	}
-	return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "work_close_unconfirmed")
+	return AssistantWorkSnapshotOf(settled).Link, nil
 }
 
 func assistantWorkerGone(rd reading, r Record) bool {
@@ -330,10 +315,6 @@ func (b *Broker) tendAssistantReview(ctx context.Context, rd reading, r Record) 
 	if r.awaitingDispatcher() && r.AssistantReview.Pending == "" {
 		state, why = SettleState(r.Result.Status), ""
 	}
-	var stop []store.Effect
-	if expired {
-		stop = b.closeChild(r, r.ChildTerminalID != "")
-	}
 	_, ids, err := b.settleGuarded(ctx, r.ID, state, why, nil, func(current *Record) error {
 		if current.AssistantReview.Round != r.AssistantReview.Round ||
 			current.AssistantReview.Pending != r.AssistantReview.Pending ||
@@ -344,7 +325,7 @@ func (b *Broker) tendAssistantReview(ctx context.Context, rd reading, r Record) 
 		}
 		current.AssistantReview.EndReason = reason
 		return nil
-	}, stop...)
+	})
 	if err != nil {
 		logWorkerPreservationFailure(r.ID, err)
 		// This feature owns its deadlines even when this attempt loses a race.

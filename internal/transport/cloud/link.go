@@ -954,9 +954,9 @@ func (l *Link) wire() error {
 // (`Publisher.Acked`). The publisher is built after the transport and before
 // the line starts, so every receipt finds it.
 func (l *Link) publicationAcked(frame adaptercloud.AckFrame) {
-	if l.publisher != nil {
+	if l.publisher != nil && frame.Status == adaptercloud.AckDelivered {
 		l.publisher.Acked(frame.Ch, frame.Fanout)
-		if frame.Status == adaptercloud.AckDelivered && mirroredStatusChannel(frame.Ch) {
+		if mirroredStatusChannel(frame.Ch) {
 			l.publisher.richRowAcked(frame.Ch, frame.Seq, frame.Fanout)
 		}
 	}

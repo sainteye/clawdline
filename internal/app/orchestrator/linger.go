@@ -190,7 +190,10 @@ func (r Record) scheduleCloseTab() string {
 // may be forced.
 func tabPolicy(r Record, end State, linger time.Duration) TabPlan {
 	if r.AssistantReview != nil && (end == StateSuccess || end == StateFailure || end == StateTimeout) {
-		return TabPlan{Rule: TabRuleAssistantReview, Close: r.AssistantReview.EndReason != assistantReviewSessionEnded}
+		return TabPlan{Rule: TabRuleAssistantReview}
+	}
+	if r.botWorker() && (end == StateSuccess || end == StateFailure) {
+		return TabPlan{Rule: TabRuleAssistantReview}
 	}
 	if r.ChildBackend == "owned" && end == StateTimeout {
 		return TabPlan{Rule: TabRuleOwnedTimeout, Close: true}
@@ -511,6 +514,9 @@ func (b *Broker) closeLingers(ctx context.Context, rd reading) int {
 			}
 		}
 		step, why := lingerStepFor(l, rd, b.lingers.seen(l.Task), r.Assistant)
+		if r.botWorker() || (present && r.ID == "") {
+			step, why = lingerLeave, "work_close_requires_audit"
+		}
 		if step == lingerClose && iterm && (itermTaken || b.lingers.quiet(now)) {
 			continue
 		}

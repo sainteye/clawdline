@@ -18346,6 +18346,104 @@
   },
   {
     "Register": "daemon",
+    "Name": "session.work_auto_close_attempts",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 1,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "log"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.workAutoCloseAttemptLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "session.work_auto_close_idle_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 120,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.workAutoCloseIdleLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "session.work_auto_close_sweep_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 60,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "log"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.workAutoCloseSweepLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "session.work_auto_close_view_lease_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 120,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.workAutoCloseViewLeaseLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "session.work_auto_close_viewers",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 256,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "log"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.workAutoCloseViewerLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "sessions.activity_reads",
     "Class": "buffer",
     "Unit": "rows",

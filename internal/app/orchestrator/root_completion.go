@@ -14,7 +14,7 @@ import (
 // launch identity the close route verified before taking the terminal away.
 // The store update and its event are one transaction; a repeat writes neither.
 func (b *Broker) RecordRootClosure(ctx context.Context, id string, closed session.Session, method string, forced bool) error {
-	if b == nil || b.Store == nil || id == "" || closed.ID == "" || (method != "close" && method != "archive" && method != "scheduled") {
+	if b == nil || b.Store == nil || id == "" || closed.ID == "" || (method != "close" && method != "archive" && method != "scheduled" && method != "automatic") {
 		return errors.New("root closure has no verified assignment and close identity")
 	}
 	_, effectIDs, err := b.Store.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {

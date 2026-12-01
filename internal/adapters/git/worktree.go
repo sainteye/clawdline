@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -65,6 +66,12 @@ func (g *Git) AddDetachedWorktree(ctx context.Context, repo, path, commit string
 // RemoveWorktree takes a checkout away, leaving the branch.
 func (g *Git) RemoveWorktree(ctx context.Context, repo, path string) error {
 	_, err := g.run(ctx, repo, "worktree", "remove", "--force", path)
+	return err
+}
+
+// RemoveCleanWorktree lets Git refuse a checkout that changes before removal.
+func (g *Git) RemoveCleanWorktree(ctx context.Context, repo, path string) error {
+	_, err := g.run(ctx, repo, "worktree", "remove", path)
 	return err
 }
 
@@ -187,11 +194,34 @@ func (g *Git) UpstreamEquivalents(ctx context.Context, repo, upstream, head, bas
 
 // Dirty reports uncommitted changes in a checkout, tracked or not.
 func (g *Git) Dirty(ctx context.Context, worktree string) (dirty bool, known bool) {
-	out, err := g.runIn(ctx, worktree, "status", "--porcelain")
+	out, err := g.runIn(ctx, worktree, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return false, false
 	}
 	return strings.TrimSpace(out) != "", true
+}
+
+// CleanForClose includes in-progress Git operations that a clean status can hide.
+func (g *Git) CleanForClose(ctx context.Context, checkout string) (clean, known bool) {
+	status, err := g.runIn(ctx, checkout, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil || status != "" {
+		return false, err == nil
+	}
+	paths, err := g.runIn(ctx, checkout, "rev-parse", "--path-format=absolute",
+		"--git-path", "MERGE_HEAD", "--git-path", "CHERRY_PICK_HEAD", "--git-path", "REVERT_HEAD",
+		"--git-path", "rebase-merge", "--git-path", "rebase-apply", "--git-path", "sequencer", "--git-path", "BISECT_START")
+	if err != nil || paths == "" {
+		return false, false
+	}
+	for _, path := range strings.Split(paths, "\n") {
+		if !filepath.IsAbs(path) {
+			return false, false
+		}
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			return false, err == nil
+		}
+	}
+	return true, true
 }
 
 // ResolveCommit turns a caller's text into the commit git says it names.

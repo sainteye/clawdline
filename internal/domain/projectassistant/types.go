@@ -615,6 +615,7 @@ type WorkLink struct {
 	State               WorkState `json:"state"`
 	ResultMessageID     string    `json:"result_message_id"`
 	ContinuationEnabled bool      `json:"continuation_enabled,omitempty"`
+	AutoClose           *bool     `json:"auto_close,omitempty"`
 	ReportRound         int       `json:"report_round,omitempty"`
 	ReportStatus        string    `json:"report_status,omitempty"`
 	ReviewDeadline      time.Time `json:"review_deadline,omitzero"`
