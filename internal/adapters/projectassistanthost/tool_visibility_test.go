@@ -65,7 +65,7 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 
 	t.Run("direct user without browser or network", func(t *testing.T) {
 		w := baseScope(pa.UserOrigin, "", false, false, true, false)
-		for _, hidden := range []string{"browser_status", "browser_command", "network_bot", "bot_request_read"} {
+		for _, hidden := range []string{"browser_status", "browser_command", "network_bot"} {
 			if w.ToolVisible(hidden) {
 				t.Errorf("%q should be hidden", hidden)
 			}

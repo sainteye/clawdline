@@ -25,7 +25,7 @@ internal/adapters/codegraph/view.go	View	118	28
 internal/adapters/memory/import.go	ReadClaude	125	41
 internal/adapters/projectassistantacp/client.go	Client.initializeSession	114	43
 internal/adapters/projectassistantacp/mcp.go	ownedMCPServer.ServeHTTP	133	34
-internal/adapters/projectassistantacp/mcp.go	ownedMCPServer.tool	226	89
+internal/adapters/projectassistantacp/mcp.go	ownedMCPServer.tool	221	87
 internal/adapters/projectassistanthost/devservers.go	Host.bindServerTools	181	54
 internal/adapters/projectassistantstore/collaboration.go	Store.FinishExchange	113	37
 internal/adapters/projectassistantstore/export.go	Store.Restore	144	64
@@ -36,7 +36,7 @@ internal/adapters/projects/launch.go	Admit	93	42
 internal/adapters/squadfiles/launch.go	PublishFor	105	32
 internal/adapters/store/events_retention.go	Store.pruneEvents	110	27
 internal/adapters/store/session_boards.go	changeSessionBoard	128	49
-internal/adapters/store/sqlite.go	Open	129	41
+internal/adapters/store/sqlite.go	Open	126	40
 internal/adapters/store/work_v2.go	openWorkV2	111	44
 internal/adapters/subagents/reader.go	Reader.readClaude	104	35
 internal/adapters/transcript/turns.go	claudeEntries	177	61

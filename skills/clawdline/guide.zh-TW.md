@@ -1184,8 +1184,7 @@ terminal 還掛著同一個 conversation 時顯示。
 
 - **只用在完成的 turn。** 做一半、只做了診斷、被擋住、正在反問使用者，都不要送。child 絕對不送
   （`409 child_session`）。
-- **只供終端機 Root Session 使用。** Bot 執行器會在回合結束時記錄結果。如果你持有請求卡，
-  請在檢查項目都處理完後呼叫 `bot_request_done` 完成卡片。執行中的 Bot 呼叫 `session report`
+- **只供終端機 Root Session 使用。** Bot 執行器會在回合結束時記錄結果。執行中的 Bot 呼叫 `session report`
   會看到這段說明並成功結束，不會寫入 Session 收據。其 `whoami` 查詢會回傳 `409 bot_turn_has_no_terminal`。
 - 指令從 `CLAUDE_CODE_SESSION_ID`、`CODEX_THREAD_ID`，或 daemon 為原生 Gemini 對話發布的
   `CLAWDLINE_PROTOCOL_SESSION_FILE` 找出你的 conversation（都沒有就用

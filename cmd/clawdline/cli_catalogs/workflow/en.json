@@ -71,7 +71,7 @@
   "session.clawdline_session_close_the_closeability_answer_could_not": "clawdline session close: the closeability answer could not be read. Nothing was closed.",
   "session.clawdline_session_close_whoami_answered_without_a_terminal": "clawdline session close: whoami answered without a terminal id. Nothing was closed.",
   "session.clawdline_session_report": "clawdline session report:",
-  "session.bot_turn_receipt": "Clawdline records this Bot turn when it ends. If you hold a request card, use bot_request_done to complete the card.",
+  "session.bot_turn_receipt": "Clawdline records this Bot turn when it ends.",
   "session.clawdline_session_report_cannot_tell_which_conversation_this": "clawdline session report: cannot tell which conversation this is: none of %s is set. ",
   "session.clawdline_session_report_s_nothing_was_reported": "clawdline session report: %s Nothing was reported.\n",
   "session.clawdline_session_report_summary_is_required_one_concrete": "clawdline session report: --summary is required: one concrete sentence about what was delivered",

@@ -15,7 +15,6 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	wire "github.com/sainteye/clawdline/internal/domain/agenthandoff"
-	br "github.com/sainteye/clawdline/internal/domain/botrequest"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -371,9 +370,9 @@ func (s *toolScope) bindChatTools(tools *NativeWork) {
 	}
 }
 
-// bindTeamTools binds the tools that reach the Bot's team, other Bots, the person and Bot requests.
+// bindTeamTools binds the tools that reach the Bot's team, other Bots, and the person.
 func (s *toolScope) bindTeamTools(tools *NativeWork) {
-	h, q, turn, turnID, r, bound, journal := s.h, s.q, s.turn, s.turnID, s.r, s.bound, s.journal
+	h, q, turnID, r, bound, journal := s.h, s.q, s.turnID, s.r, s.bound, s.journal
 	tools.teamAvailable = func(ctx context.Context) error {
 		ctx, cancel, e := bound(ctx)
 		if e != nil {
@@ -420,23 +419,8 @@ func (s *toolScope) bindTeamTools(tools *NativeWork) {
 			return pa.Exchange{}, e
 		}
 		defer cancel()
-		cards := h.botRequestCards()
-		named, e := resolveDispatchBotRequestID(ctx, cards)
-		if e != nil {
-			return pa.Exchange{}, e
-		}
-		if _, e = botRequestDispatchScope(ctx, cards, nil, q.Bot.Key.BotID, turn, named); e != nil {
-			return pa.Exchange{}, e
-		}
 		if e = journal(ctx, "messageBot"); e != nil {
 			return pa.Exchange{}, e
-		}
-		if named != "" {
-			// The recipient joins the card's chain before it is messaged, so
-			// the work it dispatches for the card is accepted (§7.1).
-			if _, e = cards.JoinBotRequestChain(ctx, named, q.Bot.Key.BotID, request.TargetBotID, h.o.Clock()); e != nil {
-				return pa.Exchange{}, botRequestStoreError(e)
-			}
 		}
 		return r.MessageBot(ctx, q.Binding.Fence, turnID, request)
 	}
@@ -471,33 +455,6 @@ func (s *toolScope) bindTeamTools(tools *NativeWork) {
 			return pa.PermissionOffer{}, e
 		}
 		return r.WithdrawQuestion(ctx, q.Binding.Fence, turnID, request)
-	}
-	// The card tools stay available in a Bot-to-Bot request (§7.2): a
-	// reviewer reached by message_bot can still record its verdict and hand
-	// the baton on. Creation checks its own person authority.
-	tools.botRequest = func(ctx context.Context, name string, arguments json.RawMessage) (any, error) {
-		if h.o.Broker == nil || h.o.Broker.Store == nil {
-			return nil, failure(pa.Unsupported, "bot_request_store")
-		}
-		ctx, cancel, e := bound(ctx)
-		if e != nil {
-			return nil, e
-		}
-		defer cancel()
-		if e = journal(ctx, "botRequest"); e != nil {
-			return nil, e
-		}
-		cardTurn := botRequestTurn{Bot: q.Bot, Conversation: q.Binding.Fence.ConversationID, Turn: turn, Directory: q.Directory}
-		if name == "bot_request_check" && turn.Origin == pa.BotRequestOrigin {
-			recipient, requester, err := h.store.BotRequestChecklistParticipants(ctx, q.Binding.Fence, turnID)
-			if err == nil {
-				cardTurn.ChecklistActor = br.Actor{Bot: recipient.Key.BotID, ChecklistProject: recipient.Project.ProjectID,
-					ChecklistRequester: requester.BotID, ChecklistOnly: s.taskOwner.BotID != ""}
-			} else if s.taskOwner.BotID != "" || pa.Code(err) != pa.ScopeDenied {
-				return nil, err
-			}
-		}
-		return botRequestTool(ctx, h.o.Broker.Store, h.store, cardTurn, q.Bot.Key.MachineID, h.o.ID(), h.o.Clock(), name, arguments)
 	}
 }
 
@@ -755,11 +712,6 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 		if turn.Origin == pa.NetworkRequestOrigin {
 			return pa.WorkLink{}, failure(pa.ScopeDenied, "peer_dispatch")
 		}
-		cards := h.botRequestCards()
-		botRequestID, e := resolveDispatchBotRequestID(ctx, cards)
-		if e != nil {
-			return pa.WorkLink{}, e
-		}
 		// Read the turn's person authority now, not at open: a message the
 		// person steered in while this reply ran upgrades it.
 		exported, e := h.store.Export(ctx, q.Bot.Key)
@@ -767,7 +719,7 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 			return pa.WorkLink{}, e
 		}
 		person := h.roomPersonAuthority(ctx, turn) || len(pa.PersonMessageIDs(turn, exported.Turns)) > 0
-		if e = dispatchScope(ctx, cards, q.Bot.Key.BotID, turn, person || c.PeerRootAllowed, botRequestID); e != nil {
+		if e = dispatchScope(ctx, person || c.PeerRootAllowed); e != nil {
 			return pa.WorkLink{}, e
 		}
 		if !c.DispatchAllowed && !c.ProjectDispatchAllowed && !c.ProjectDispatchAskable {
@@ -829,11 +781,10 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 			BoardItemID          string            `json:"board_item_id,omitempty"`
 			ContinueOnCompletion bool              `json:"continue_on_completion,omitempty"`
 			Choice               pa.DispatchChoice `json:"choice,omitzero"`
-			BotRequestID         string            `json:"bot_request_id,omitempty"`
-		}{q.Binding.Fence, turnID, brief, claims, title, target, persona, boardItemID, continueOnCompletion, choice, botRequestID})
+		}{q.Binding.Fence, turnID, brief, claims, title, target, persona, boardItemID, continueOnCompletion, choice})
 		hash := sha256.Sum256(payload)
 		command := pa.Command{Key: q.Bot.Key, Operation: pa.DispatchOperation, IdempotencyKey: id, ContentHash: hex.EncodeToString(hash[:])}
-		request := pa.WorkRequest{Actor: actor, Command: command, TurnID: turnID, Title: title, Brief: brief, Claims: slices.Clone(claims), TargetProject: target, Persona: persona, BoardItemID: boardItemID, BotRequestID: botRequestID, ContinueOnCompletion: continueOnCompletion, Choice: choice}
+		request := pa.WorkRequest{Actor: actor, Command: command, TurnID: turnID, Title: title, Brief: brief, Claims: slices.Clone(claims), TargetProject: target, Persona: persona, BoardItemID: boardItemID, ContinueOnCompletion: continueOnCompletion, Choice: choice}
 		if taskOwner.BotID != "" {
 			// A private thread worker dispatches for its owner's main chat.
 			return h.dispatchPeerWork(ctx, r, c.WorkOwner, turn, request)
@@ -942,9 +893,6 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	}
 	if pa.IsPeerRequest(turn.Origin) && !tools.memoryCard {
 		hide("edit_memory")
-	}
-	if h.o.Broker == nil || h.o.Broker.Store == nil {
-		hide("bot_request_read", "bot_request_create", "bot_request_handoff", "bot_request_check", "bot_request_verdict", "bot_request_wait_person", "bot_request_done")
 	}
 	if len(hidden) > 0 {
 		tools.hiddenTools = hidden

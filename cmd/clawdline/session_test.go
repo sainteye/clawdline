@@ -120,7 +120,7 @@ func TestSessionReportLeavesABotTurnToTheBotRuntime(t *testing.T) {
 		label, response, text string
 		status, code          int
 	}{
-		{"bot", `{"error":{"code":"bot_turn_has_no_terminal"}}`, "bot_request_done", http.StatusConflict, 0},
+		{"bot", `{"error":{"code":"bot_turn_has_no_terminal"}}`, "records this Bot turn", http.StatusConflict, 0},
 		{"unknown", `{"error":{"code":"conversation_not_found"}}`, "conversation_not_found", http.StatusNotFound, 1},
 	} {
 		t.Run(tc.label, func(t *testing.T) {

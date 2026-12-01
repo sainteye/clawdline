@@ -23,7 +23,6 @@ type RootBotOwner struct {
 	RequestHash   string                     `json:"request_hash"`
 	BotName       string                     `json:"bot_name,omitempty"`
 	BotAppearance pa.Appearance              `json:"bot_appearance,omitzero"`
-	BotRequestID  string                     `json:"bot_request_id,omitempty"`
 	BoardItemID   string                     `json:"board_item_id,omitempty"`
 	AutoClose     *bool                      `json:"auto_close,omitempty"`
 	PeerDispatch  pa.PeerDispatchAttribution `json:"peer_dispatch,omitzero"`
@@ -57,7 +56,7 @@ func AssistantRootLink(a RootAssignment) pa.WorkLink {
 		return pa.WorkLink{}
 	}
 	link := pa.WorkLink{ID: a.ID, TaskID: a.ID, Fence: a.BotOwner.Fence, TurnID: a.BotOwner.TurnID, Title: a.Label,
-		BoardItemID: a.BotOwner.BoardItemID, AutoClose: a.BotOwner.AutoClose, BotRequestID: a.BotOwner.BotRequestID, Project: filepath.Base(a.ProjectDir), State: pa.WorkAccepted}
+		BoardItemID: a.BotOwner.BoardItemID, AutoClose: a.BotOwner.AutoClose, Project: filepath.Base(a.ProjectDir), State: pa.WorkAccepted}
 	if a.Executor != nil {
 		link.WorkerTerminal = a.Executor.TerminalID
 		link.StartedAt = time.Unix(a.Executor.OpenedAt, 0).UTC()

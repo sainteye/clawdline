@@ -73,10 +73,9 @@ cannot run. See `docs/bots.md`, Bots settings.
 `dispatch_work` also takes an optional `mode`, `child` (the default) or `root`. `root` opens an
 independently owned Root Session for integration, release or a whole feature handed off end to
 end: it may merge, push, deploy and record landings under the repository's ordinary rules, and it
-is nobody's child. Only a turn the person started, or a Bot request card the caller holds, may open
-a Root; its claims may be empty and `continue_on_completion` is not used. Both `dispatch_work` and
-`message_bot` take an optional `bot_request_id`, the request card the call works on: the caller
-must be in that card's chain, and in a turn a card handoff woke it must be that card.
+is nobody's child. Only a turn with the person's authority (a direct message, a room assignment, or
+a local Bot request with a verified chain to the user) may open a Root; its claims may be empty and
+`continue_on_completion` is not used.
 
 Any Bot that may dispatch can also set `persona` on `dispatch_work`, with or
 without `project`, to start the work Session with a Session persona

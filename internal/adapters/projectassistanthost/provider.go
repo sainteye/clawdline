@@ -73,7 +73,6 @@ type NativeWork struct {
 	askPerson        func(context.Context, pa.AskPersonRequest) (pa.PermissionOffer, error)
 	listQuestions    func(context.Context) ([]pa.PendingQuestion, error)
 	withdrawQuestion func(context.Context, pa.WithdrawQuestionRequest) (pa.PermissionOffer, error)
-	botRequest       func(context.Context, string, json.RawMessage) (any, error)
 	routines         func(context.Context, app.RoutineRequest) (app.RoutineResult, error)
 	send             func(context.Context, string, string) error
 	notify           func(context.Context, string, string) error
@@ -680,17 +679,12 @@ func (s *ownedSession) UnconfirmedProcesses() []int {
 	return app.UnconfirmedProcessesOf(s.ProviderSession)
 }
 
-// dispatchScope checks the request card scope of a dispatch_work call, then
-// its mode: a Root is whole ownership handed to an independent Session, so
-// only a turn with the person's authority (a direct message, a room
-// assignment or a verified local request chain), or the holder of
-// a person-rooted request card working on that card, may open one.
-func dispatchScope(ctx context.Context, cards botRequestStore, bot string, turn pa.Turn, person bool, botRequestID string) error {
-	cardScoped, err := botRequestDispatchScope(ctx, cards, nil, bot, turn, botRequestID)
-	if err != nil {
-		return err
-	}
-	if mode := pa.DispatchChoiceFrom(ctx).Mode; mode != "" && (mode != pa.DispatchModeRoot || !person && !cardScoped) {
+// dispatchScope checks the dispatch_work mode: a Root is whole ownership
+// handed to an independent Session, so only a turn with the person's authority
+// (a direct message, a room assignment or a verified local request chain) may
+// open one.
+func dispatchScope(ctx context.Context, person bool) error {
+	if mode := pa.DispatchChoiceFrom(ctx).Mode; mode != "" && (mode != pa.DispatchModeRoot || !person) {
 		return failure(pa.ScopeDenied, "dispatch_root_origin")
 	}
 	return nil

@@ -33,27 +33,3 @@ func sameProjectPeerActor(ctx context.Context, r reader, a aggregate, turn pa.Tu
 	}
 	return owner.Bot, x.Source.Key, nil
 }
-
-func (s *Store) BotRequestChecklistParticipants(ctx context.Context, fence pa.Fence, turnID string) (pa.Bot, pa.BotKey, error) {
-	tx, err := s.reader.BeginTx(ctx, nil)
-	if err != nil {
-		return pa.Bot{}, pa.BotKey{}, err
-	}
-	defer tx.Rollback()
-	a, err := load(ctx, tx, fence.Key)
-	if err != nil {
-		return pa.Bot{}, pa.BotKey{}, err
-	}
-	turn, err := exchangeActive(a, fence, turnID)
-	if err != nil {
-		return pa.Bot{}, pa.BotKey{}, err
-	}
-	if turn.Origin != pa.BotRequestOrigin {
-		return pa.Bot{}, pa.BotKey{}, failure(pa.ScopeDenied, "bot_request_check")
-	}
-	recipient, source, err := sameProjectPeerActor(ctx, tx, a, turn, "bot_request_check")
-	if err == nil && (recipient.Hidden || recipient.Project != fence.Project) {
-		err = failure(pa.ScopeDenied, "bot_request_check")
-	}
-	return recipient, source, err
-}

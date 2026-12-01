@@ -26,9 +26,6 @@ import (
 // may come from model arguments or an HTTP request. DispatchAllowed is distinct
 // from native read-only permissions and from any human approval of Board work.
 type AssistantCurrent struct {
-	// BotRequestID is the card a dispatch attaches to after the broker
-	// followed merged_into; only checkAssistantRequest sets it.
-	BotRequestID  string
 	Fence         pa.Fence
 	Source        pa.SourceStatus
 	Feature       pa.FeatureState
@@ -298,9 +295,7 @@ func AssistantRequestHash(q pa.WorkRequest) string {
 		// Omitted when the actor owns the work, so earlier receipts keep their hash.
 		OwnerFence  pa.Fence `json:"owner_fence,omitzero"`
 		OwnerTurnID string   `json:"owner_turn_id,omitempty"`
-		// Omitted when empty so receipts written before Bot request cards keep their hash.
-		BotRequestID string `json:"bot_request_id,omitempty"`
-	}{q.Command, q.Actor.Fence, q.TurnID, q.Brief, q.Claims, q.Title, q.TargetProject, q.Persona, q.BoardItemID, q.ContinueOnCompletion, q.Choice, q.OwnerFence, q.OwnerTurnID, q.BotRequestID})
+	}{q.Command, q.Actor.Fence, q.TurnID, q.Brief, q.Claims, q.Title, q.TargetProject, q.Persona, q.BoardItemID, q.ContinueOnCompletion, q.Choice, q.OwnerFence, q.OwnerTurnID})
 	digest := sha256.Sum256(body)
 	return hex.EncodeToString(digest[:])
 }
@@ -325,7 +320,6 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 	if q.TurnID != c.ActiveTurnID {
 		return c, assistantFailure(pa.StaleVersion, "work_turn")
 	}
-	var workOwner pa.Fence
 	if q.OwnerTurnID != "" || q.OwnerFence != (pa.Fence{}) {
 		// Only a private thread worker hands its work to the main chat the
 		// host resolved for it, and only inside that Project: another
@@ -335,7 +329,6 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 			q.OwnerFence.ConversationID != owner.ConversationID || q.TargetProject != (pa.ProjectScope{}) {
 			return c, assistantFailure(pa.ScopeDenied, "work_owner")
 		}
-		workOwner = owner
 	}
 	if _, err = admitPersona(assistantPersona(q)); err != nil {
 		return c, assistantFailure(pa.Invalid, "persona")
@@ -380,13 +373,6 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 		if err != nil || item.ProjectID != c.Project.Scope.ProjectID || item.ProjectPath != c.Project.Directory {
 			return c, assistantFailure(pa.ScopeDenied, "board_item_id")
 		}
-	}
-	if q.BotRequestID != "" {
-		card, err := b.botRequestCard(ctx, q.BotRequestID, q.Actor.Fence.Key.BotID, workOwner)
-		if err != nil {
-			return c, err
-		}
-		c.BotRequestID = card
 	}
 	claims, err := admitClaims(q.Claims)
 	if err != nil {
@@ -484,7 +470,6 @@ func (b *Broker) dispatchAssistant(ctx context.Context, q pa.WorkRequest, return
 		return Dispatched{}, err
 	}
 	r.WorkID = q.BoardItemID
-	r.BotRequestID = c.BotRequestID
 	ownerFence, ownerTurn := q.Owner()
 	r.AssistantOwner = &AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch}
 	if b.AssistantWorkCompleted != nil && b.assistantContinuationEnabled() {
@@ -538,7 +523,7 @@ func (b *Broker) dispatchAssistantRoot(ctx context.Context, q pa.WorkRequest, re
 	title := assistantTaskTitle(q)
 	ownerFence, ownerTurn := q.Owner()
 	owner := &RootBotOwner{Fence: ownerFence, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q),
-		BotName: c.BotName, BotRequestID: c.BotRequestID, BoardItemID: q.BoardItemID, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch}
+		BotName: c.BotName, BoardItemID: q.BoardItemID, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		owner.BotAppearance = c.BotAppearance
 	}
@@ -615,15 +600,11 @@ func assistantRootAssignment(q pa.WorkRequest, title, bot string) Assignment {
 	if bot == "" {
 		bot = "the Bot"
 	}
-	constraints := "Follow this repository's instruction files and the ordinary Root rules. Review verdicts " + bot +
-		" recorded are shown on its request card; respect them."
+	constraints := "Follow this repository's instruction files and the ordinary Root rules."
 	if len(q.Claims) != 0 {
 		constraints += "\nFiles named by " + bot + ": " + strings.Join(q.Claims, ", ")
 	}
 	var refs []string
-	if q.BotRequestID != "" {
-		refs = append(refs, "Bot request card: "+q.BotRequestID)
-	}
 	if q.BoardItemID != "" {
 		refs = append(refs, "Board item: "+q.BoardItemID)
 	}
@@ -671,7 +652,7 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 	}
 	s := AssistantWorkSnapshot{Owner: *r.AssistantOwner, Link: pa.WorkLink{
 		ID: r.ID, TaskID: r.ID, Fence: r.AssistantOwner.Fence, TurnID: r.AssistantOwner.TurnID,
-		BoardItemID: r.WorkID, BotRequestID: r.BotRequestID, AutoClose: r.AssistantOwner.AutoClose, State: pa.WorkUnknown, Title: r.Title,
+		BoardItemID: r.WorkID, AutoClose: r.AssistantOwner.AutoClose, State: pa.WorkUnknown, Title: r.Title,
 		TargetProjectID: r.AssistantOwner.TargetProject.ProjectID,
 	}}
 	if r.ChildTerminalID != "" && r.ChildConversationID != "" {

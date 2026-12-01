@@ -20,17 +20,11 @@ func (s *ownedMCPServer) messageBotTool(ctx context.Context, arguments json.RawM
 	if !ok {
 		return botMessageResult{}, refusal(pa.Unsupported, "collaboration_tools")
 	}
-	var q struct {
-		pa.BotMessageRequest
-		BotRequestID string `json:"bot_request_id"`
-	}
+	var q pa.BotMessageRequest
 	if mcpDecode(arguments, &q) != nil {
 		return botMessageResult{}, refusal(pa.Invalid, "bot_message_arguments")
 	}
-	if q.BotRequestID != "" {
-		ctx = pa.WithBotRequest(ctx, q.BotRequestID)
-	}
-	x, err := tools.MessageBot(ctx, q.BotMessageRequest)
+	x, err := tools.MessageBot(ctx, q)
 	if err != nil {
 		return botMessageResult{}, err
 	}

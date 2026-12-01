@@ -131,7 +131,6 @@ web/console/src/project-assistants/BotMentionField.tsx	1	0	0
 web/console/src/project-assistants/BotMessageMarkdown.tsx	1	0	0
 web/console/src/project-assistants/BotOrb.tsx	1	0	0
 web/console/src/project-assistants/BotProjectPicker.tsx	2	0	0
-web/console/src/project-assistants/BotRequestCard.tsx	2	0	1
 web/console/src/project-assistants/BotRoster.tsx	3	0	0
 web/console/src/project-assistants/BotRosterReadAction.tsx	1	0	0
 web/console/src/project-assistants/BotSettings.tsx	1	0	0
@@ -157,7 +156,6 @@ web/console/src/project-assistants/ExchangePanel.tsx	4	0	1
 web/console/src/project-assistants/GroupMessageRow.tsx	1	0	0
 web/console/src/project-assistants/GroupRoom.tsx	7	0	1
 web/console/src/project-assistants/Groups.tsx	8	0	2
-web/console/src/project-assistants/HeldCards.tsx	3	0	0
 web/console/src/project-assistants/ImageViewer.tsx	4	0	0
 web/console/src/project-assistants/LibraryPrune.tsx	2	0	0
 web/console/src/project-assistants/LibraryThumb.tsx	2	0	0

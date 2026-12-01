@@ -1615,41 +1615,6 @@ test("an offline machine whose version was never read is offline, not too old", 
   await assert.rejects(make(async () => { calls++; return Response.json({}) }, online).source.sharedSettings(signal()), e => errorCode(e) === "pa_unsupported")
 })
 
-test("Bot request card paths become their three Cloud words, and a write keeps its key", () => {
-  assert.deepEqual(assistantRelayRequest("/v1/bot-request/cards?bot=atlas&state=open"), {word:"bot-request.cards",kind:"read",fields:{bot:"atlas",state:"open"},id:""})
-  assert.deepEqual(assistantRelayRequest("/v1/bot-request/cards"), {word:"bot-request.cards",kind:"read",fields:{},id:""})
-  assert.deepEqual(assistantRelayRequest("/v1/bot-request/cards/c%201"), {word:"bot-request.card",kind:"read",fields:{id:"c 1"},id:""})
-  const body = JSON.stringify({expected_version:3,idempotency_key:"press-1",reason:"Checked"})
-  assert.deepEqual(assistantRelayRequest("/v1/bot-request/cards/c1/complete",{method:"POST",body,headers:{"Idempotency-Key":"press-1"}}),
-    {word:"bot-request.write",kind:"action",fields:{expected_version:3,idempotency_key:"press-1",reason:"Checked",id:"c1",action:"complete"},id:"press-1"})
-  for (const [input, init] of [
-    ["/v1/bot-request/cards?state=paused", undefined],
-    ["/v1/bot-request/cards?bot=", undefined],
-    ["/v1/bot-request/cards?project=p", undefined],
-    ["/v1/bot-request/cards/c1/merge", {method:"POST",body,headers:{"Idempotency-Key":"press-1"}}],
-    ["/v1/bot-request/cards/c1/complete", {method:"POST",body,headers:{"Idempotency-Key":"press-2"}}],
-    ["/v1/bot-request/cards/c1/complete", {method:"POST",body:JSON.stringify({expected_version:0,idempotency_key:"k"}),headers:{"Idempotency-Key":"k"}}],
-    ["/v1/bot-request/cards/c1/complete", {method:"POST",body:JSON.stringify({expected_version:3,idempotency_key:"k",id:"c2"}),headers:{"Idempotency-Key":"k"}}],
-  ] as const) assert.throws(() => assistantRelayRequest(input, init as RequestInit | undefined), `${input} ${init?.body ?? ""}`)
-  assert.ok(["bot-request.cards","bot-request.card","bot-request.write"].every(word => word in CARRIED))
-})
-
-test("a card write from a device that may only read is refused in the card's words, and nothing is sent", async () => {
-  const sent: string[] = []
-  const live = {...grant(), apiLevel:130, writable:false}
-  const transport: AssistantFetch = async (path) => {
-    sent.push(path)
-    return Response.json(path.endsWith("/status") ? {contract_version:"project-assistants.v1",sources:[{machine_id:"one",state:"online",access:"interactive",readable:true,writable:false,fresh:true,observed_at:"",capabilities:[]}]} : {cards:[]})
-  }
-  const source = new ProjectAssistantSourceClient(live, transport, () => live)
-  const fetcher = source.botRequestFetch()
-  const write = await fetcher("/v1/bot-request/cards/c1/complete",{method:"POST",body:"{}",headers:{"Idempotency-Key":"k"}})
-  assert.equal(write.status, 403)
-  assert.deepEqual(await write.json(), {error:"bot_request_forbidden",detail:"device"})
-  assert.ok(sent.every(path => !path.startsWith("/v1/bot-request/")), "the write never left")
-  assert.equal((await fetcher("/v1/bot-request/cards?state=open")).ok, true)
-})
-
 test("a Bot's background commands are read through Cloud with their two read words, from API 136", async () => {
   const key = {machine_id:"one",bot_id:"bot-one"}
   const path = "/v1/project-assistants/bot-one/commands"

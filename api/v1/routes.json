@@ -49,11 +49,6 @@
     },
     {
       "method": "*",
-      "pattern": "/v1/bot-request/",
-      "since": 119
-    },
-    {
-      "method": "*",
       "pattern": "/v1/browser/activity",
       "since": 52
     },

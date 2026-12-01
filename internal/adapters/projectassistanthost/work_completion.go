@@ -128,7 +128,6 @@ func (h *Host) connect() error {
 	h.o.Broker.AssistantRootChanged = b.SyncRootOpening
 	h.o.Broker.AssistantRootClosed = h.rootClosed
 	h.o.Broker.AssistantWorkCloseBlocked = b.SyncWorkCloseBlocked
-	h.o.Broker.BotRequestNotice = h.botRequestNotice
 	return nil
 }
 

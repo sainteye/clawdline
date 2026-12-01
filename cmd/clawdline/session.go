@@ -193,7 +193,7 @@ func reportSessionWithClose(stdout, stderr io.Writer, b *broker, summary, conver
 		}
 		if !who.ok() {
 			if code, _ := who.refusal(); who.Status == http.StatusConflict && code == orchestrator.BotTurnHasNoTerminal {
-				fmt.Fprintln(stdout, cliCopy("workflow", "session.bot_turn_receipt", "Clawdline records this Bot turn when it ends. If you hold a request card, use bot_request_done to complete the card."))
+				fmt.Fprintln(stdout, cliCopy("workflow", "session.bot_turn_receipt", "Clawdline records this Bot turn when it ends."))
 				return 0
 			}
 			return report(stdout, stderr, "session report (whoami)", who)

@@ -1,6 +1,12 @@
 # Bot request cards
 
-Status: design approved by the person on 2026-11-24. Phases 1 and 2 (record, Bot tools,
+Status: **removed on 2026-12-02** at the person's request after the Bot team moved to single-Bot
+ownership (each Bot dispatches its own Root Session instead of handing cards between Bots). The
+Board "Bot work" section, held-card chat/roster UI, `bot_request_*` tools, `/v1/bot-request/*`
+routes, Cloud words and handoff notices were removed; this page stays as a historical record of the
+earlier design.
+
+Previously: design approved by the person on 2026-11-24. Phases 1 and 2 (record, Bot tools,
 notifications) and the console of phase 4 are built for the local daemon; split and merge (phase 3)
 and Cloud parity (phase 5) are not. §12 records what was built and what was not.
 

@@ -1,14 +1,8 @@
-import { useMemo, useState } from "react"
 import type * as W from "@clawdline/contract"
-import type { SourceClient } from "./client"
 import { type ViewState } from "./view-state"
 import { isSendingAdmitted } from "./chat-items"
 import { admittedReceipt, admittedRow } from "./chat-observation"
 import {useMessageArrivals} from "./message-arrivals"
-import { useBotRequests } from "./BotRequestCard"
-import { placeBotRequests, readsBotRequests } from "./bot-request"
-import { useBotRequestIO } from "./HeldCards"
-import { useBotDirectory } from "./open-bot"
 import { useDispatchedWorkShown } from "./dispatched-work-preference"
 import { Trace,traceLabel,workingCategory } from "./Trace"
 import { chatMood, rosterMood } from "./working"
@@ -16,25 +10,10 @@ import type { Words } from "./words"
 import type { RefObject } from "react"
 import type { ChatCollection, ChatDetail } from "./chat-collections"
 import type { StopStatus } from "./chat-turn-controls"
-import type { ChatProps } from "./Chat"
-function useChatBotRequests(source:SourceClient,bot:W.ProjectAssistantBot,roster:ChatProps["roster"],enabled:boolean) {
-  const {machine_id:machineID,bot_id:botID}=bot.key
-  const {bots:directoryBots,state:botDirectoryState}=useBotDirectory(machineID)
-  const requestBots=useMemo(()=>{
-    const ownRoster=roster?.filter(item=>item.key.machine_id===machineID)??[]
-    const byID=new Map([...directoryBots,...ownRoster,bot].map(item=>[item.key.bot_id,item]))
-    return [...byID.values()]
-  },[directoryBots,roster,bot,machineID])
-  const requestIO=useBotRequestIO(source)
-  const requestReading=useBotRequests({enabled:enabled&&!!requestIO&&readsBotRequests(source),bot:botID,read:requestIO?.list})
-  const requestCards=requestReading.reading.state==="ready"?requestReading.reading.cards:undefined
-  return {requestIO,requestReading,requestCards,requestBots,botDirectoryState}
-}
 
 export interface ChatActivityInputs {
   activeTurn: W.ProjectAssistantReadTurnSummary | undefined
   activity: Record<string, string>
-  bot: W.ProjectAssistantBot
   collection: (mode: ChatCollection, cursor?: string) => Promise<true | undefined>
   data: W.ProjectAssistantGetResponse | null
   details: Record<string, ChatDetail>
@@ -50,10 +29,8 @@ export interface ChatActivityInputs {
   readTraceDetail: (row: W.ProjectAssistantReadTraceSummary) => Promise<boolean | undefined>
   readTracePreview: (row: W.ProjectAssistantReadTraceSummary, signal: AbortSignal) => Promise<boolean | undefined>
   recoveryRequired: boolean
-  roster: readonly W.ProjectAssistantBot[] | undefined
   sendBaselineSeq: RefObject<number>
   sending: string | null
-  source: SourceClient
   stopStatus: StopStatus | null
   summary: W.ProjectAssistantBotSummary
   thread: W.ProjectAssistantBackgroundTaskSummary | undefined
@@ -66,18 +43,13 @@ export interface ChatActivityInputs {
 }
 
 export function useChatActivity(c:ChatActivityInputs) {
-  const {activeTurn,activity,bot,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,roster,sendBaselineSeq,sending,source,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w}=c
+  const {activeTurn,activity,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,sendBaselineSeq,sending,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w}=c
   const visibleTurn=activeTurn?.state==="waiting_permission"&&pendingPermissionCount===0?undefined:activeTurn
   const showDispatched=useDispatchedWorkShown()
-  // Bot request cards (docs/bot-request-cards.md §9): read for this Bot from the local daemon only.
-  // Cards are read from the Bot's own machine: this daemon, or that machine over Cloud.
-  const {requestIO,requestReading,requestCards,requestBots,botDirectoryState}=useChatBotRequests(source,bot,roster,!thread)
-  const [openRequest,setOpenRequest]=useState<W.BotRequestView&{mode?:"view"|"handoff"|"complete"}>()
   const ownMood=live?(data?chatMood(data.source,visibleTurn,pendingApprovals,thread||recoveryRequired?[]:head?.background_tasks):rosterMood(summary)):"idle"
   const mood=ownMood==="idle"&&live&&showDispatched&&rosterMood(summary,true)==="waitingOnWork"?"waitingOnWork":ownMood
   const queuedIDs=new Set(parts.queued.map(message=>message.id)),chatTimeline=timeline.filter(row=>!row.message||!queuedIDs.has(row.message.id))
   const liveTraceTurn=live?visibleTurn?.id:undefined
-  const requests=useMemo(()=>placeBotRequests(requestCards??[],chatTimeline.flatMap(row=>row.work?[row.work]:[])),[requestCards,timeline,parts.queued])
   const pendingSend=view.heldOutcomes.get(draftKey)
   const sendingAccepted=pendingSend?.intent.command.operation==="send"&&admittedReceipt(pendingSend.receipt)
   const confirmed=sendingAccepted?admittedRow(pendingSend!.intent as W.ProjectAssistantSendRequest,pendingSend!.receipt,messages):undefined
@@ -125,5 +97,5 @@ export function useChatActivity(c:ChatActivityInputs) {
   const restartInterruption=turns.find(turn=>turn.state==="unknown"&&(turn.failure_field==="restart"||turn.failure_field==="restart_confirmed"))
   const userTurns=new Set(messages.filter(message=>message.kind==="user").map(message=>message.turn_id))
   const restartWaitingCount=turns.filter(turn=>["queued","accepted"].includes(turn.state)&&userTurns.has(turn.id)).length
-  return {workingSteps,afterMessage,botDirectoryState,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,openRequest,orphanTraces,pendingSend,queuedCount,requestBots,requestCards,requestIO,requestReading,requests,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,setOpenRequest,showDispatched,stopText,unknownCount,visibleTurn}
+  return {workingSteps,afterMessage,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,orphanTraces,pendingSend,queuedCount,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,showDispatched,stopText,unknownCount,visibleTurn}
 }

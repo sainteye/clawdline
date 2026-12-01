@@ -2,7 +2,7 @@ package projectassistanthost
 
 import (
 	"context"
-	"encoding/json"
+
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -44,14 +44,6 @@ func (w NativeWork) WithdrawQuestion(ctx context.Context, q pa.WithdrawQuestionR
 	return w.withdrawQuestion(ctx, q)
 }
 
-// BotRequest runs one Bot request card tool for this turn.
-func (w NativeWork) BotRequest(ctx context.Context, tool string, arguments json.RawMessage) (any, error) {
-	if w.botRequest == nil {
-		return nil, failure(pa.Disabled, "bot_request_tools")
-	}
-	return w.botRequest(ctx, tool, arguments)
-}
-
 func (h *Host) CollaborationUsage(ctx context.Context) (int64, int64, error) {
 	h.mu.Lock()
 	s := h.store
@@ -60,4 +52,50 @@ func (h *Host) CollaborationUsage(ctx context.Context) (int64, int64, error) {
 		return 0, 0, failure(pa.Disabled, "collaboration_store")
 	}
 	return s.CollaborationUsage(ctx, h.o.MachineID)
+}
+
+type peerTurnLookup interface {
+	Turn(context.Context, pa.BotKey, string) (pa.Turn, error)
+	Exchange(context.Context, pa.BotKey, string) (pa.Exchange, error)
+}
+
+// personRootedPeerRequest reports whether a local Bot-to-Bot request turn
+// traces back through its exchange chain to a direct user turn within
+// MaxCollaborationHops.
+func personRootedPeerRequest(ctx context.Context, look peerTurnLookup, bot pa.Bot, turn pa.Turn) bool {
+	if turn.Origin != pa.BotRequestOrigin || turn.Room != nil || turn.Network != nil || turn.RoutineRunID != "" {
+		return false
+	}
+	key, cur := bot.Key, turn
+	for range pa.MaxCollaborationHops {
+		if cur.ExchangeID == "" {
+			return false
+		}
+		x, err := look.Exchange(ctx, key, cur.ExchangeID)
+		if err != nil {
+			return false
+		}
+		if x.Source.Key.MachineID != key.MachineID || x.Recipient().Key != key || x.RequestTurnID != cur.ID {
+			return false
+		}
+		src, err := look.Turn(ctx, x.Source.Key, x.SourceTurnID)
+		if err != nil {
+			return false
+		}
+		if src.Fence.Key != x.Source.Key || src.Fence.ConversationID != x.Source.ConversationID {
+			return false
+		}
+		if src.Room != nil || src.Network != nil || src.RoutineRunID != "" {
+			return false
+		}
+		switch src.Origin {
+		case pa.UserOrigin, "":
+			return src.MessageID != ""
+		case pa.BotRequestOrigin:
+			key, cur = x.Source.Key, src
+		default:
+			return false
+		}
+	}
+	return false
 }

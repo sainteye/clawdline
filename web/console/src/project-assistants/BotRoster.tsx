@@ -30,7 +30,6 @@ import { rosterIcon } from "./roster-icons"
 import { CharterRosterEntry } from "./CharterRosterRow"
 import type { CharterSummary } from "./charter-api"
 import "./roster-controls.css"
-import { HeldCountsScope } from "./HeldCards"
 import { useNow } from "../reads/hooks.js"
 export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],current,readerID,onRead,groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter}: {
   /** Each Project's charter by projectKey; a Project with one shows it as the section's first row. */
@@ -224,7 +223,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
       })}
     </>
   }
-  return <HeldCountsScope sources={sources}><aside ref={root} className="pa-roster pa-roster-compact" data-sorting={sorting||undefined} aria-label={w.allBots}>
+  return <aside ref={root} className="pa-roster pa-roster-compact" data-sorting={sorting||undefined} aria-label={w.allBots}>
     <Groups sources={sources} items={groupsItems??items} projectNames={projectNames} projectIcons={projectIcons} query={query} machine={machine} selected={selected} onOpenGroup={onOpenGroup} onSelectMember={item=>onSelect(item,true)} onGroupOpenChange={onGroupOpenChange} groupRoute={groupRoute} onGroupBack={onGroupBack}>
       {group=>{
         const createItems:PaMenuItem[]=[]
@@ -260,7 +259,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
         </>
       }}
     </Groups>
-  </aside></HeldCountsScope>
+  </aside>
 }
 
 function visibleRosterRooms(rows:readonly GroupRosterEntry[],awaitingBots:boolean):readonly GroupRosterEntry[] {

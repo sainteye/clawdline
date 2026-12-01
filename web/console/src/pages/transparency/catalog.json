@@ -5465,14 +5465,6 @@
           "symbol": "filterVisibleTools"
         },
         {
-          "path": "internal/adapters/projectassistantstore/peer_request_actor.go",
-          "symbol": "Store.BotRequestChecklistParticipants"
-        },
-        {
-          "path": "internal/domain/botrequest/botrequest.go",
-          "symbol": "Card.canCompleteChecklistEntry"
-        },
-        {
           "path": "internal/domain/projectassistant/collaboration.go",
           "symbol": "Exchange.AllowsRoutineCreation"
         }
@@ -5489,8 +5481,7 @@
         "\"mcp__clawdline__ask_person\", \"mcp__clawdline__list_questions\", \"mcp__clawdline__withdraw_question\"",
         "Saved at once (state saved), except while answering another Bot: then only append works, and the fact waits as a card in your Memory panel (state awaiting_person) until the user saves it. Save only lasting user preferences or recurring work rules for your future work. Keep one-off task status, test and acceptance text, and temporary observations in the current work record. Read your memory before saving a fact you might already know.",
         "Not saved yet: the proposal is waiting in your Memory panel. The user can save it later. Continue the collaboration without waiting, and do not call edit_memory again for it.",
-        "Keep the user's open questions few: before ask_person, and whenever a new request or new information arrives, call list_questions and withdraw_question every question that is superseded, duplicated, already settled by later information or your own work, or no longer needed, and merge related ones into one question; ask only what still truly needs the user.",
-        "Mark existing open steps done with evidence as a card participant in the same Project. The holder can also add or change entries. Pass card_id and expected_version, or cards to apply the same entries per card."
+        "Keep the user's open questions few: before ask_person, and whenever a new request or new information arrives, call list_questions and withdraw_question every question that is superseded, duplicated, already settled by later information or your own work, or no longer needed, and merge related ones into one question; ask only what still truly needs the user."
       ],
       "locations": [
         "Turn-bound owned MCP Bot directory and review tools",
@@ -5499,7 +5490,6 @@
         "Every agent's fixed Bot frame: when to use ask_person, and Claude Code's allowed owned tools",
         "A request turn's send_message, delivered only to the recipient's own main chat and marked with the requester",
         "A follow-up's earlier rounds of the same pair, quoted by Clawdline from stored exchanges into the recipient's request prompt",
-        "Checklist evidence on a same-Project Bot request card",
         "Recipient tool grant for a timed routine explicitly delegated from a direct user turn"
       ]
     },
@@ -5780,7 +5770,6 @@
     "internal/config/config.go": "25f547d482792bb8bc1cfef1ad6b9d8355d289104bf1f0842efe5002c7f6ab6c",
     "internal/domain/agenthandoff/bot_assistant.go": "d6598c29f1384edc5575329fa40a7bf5908b1f2f851b8ad1620d487a66462ab3",
     "internal/domain/agenthandoff/bot_wire.go": "bddd27e286f534321125bb4a175cedf3df19388bb2055c2d3e9ef420b84ad862",
-    "internal/domain/botrequest/botrequest.go": "7803477d545e6ec72a537cb132ef54a771ba27b2eab886246f2a87e9c82df2b4",
     "internal/domain/codegraphguidance/guidance.go": "51134ce9715502fb770248bc426ed8e819b9a1e67a3f55620a58ace6869526f4",
     "internal/domain/codegraphguidance/instructions.json": "9085696deeffafee39e64446ba41a16fd5c4b817dcf726f9fbccfbcb75922e12",
     "internal/domain/persona/argv.go": "2b318ab0462bdafb5be21c410d8dc0d5f5c2f7d1040cf206c510b38c89211871",

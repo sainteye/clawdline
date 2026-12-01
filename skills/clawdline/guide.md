@@ -1369,8 +1369,7 @@ conversation.
 
 - **Only for a finished turn.** Not for partial work, a diagnosis, a blocker or a question back to
   the person. A child never sends it (`409 child_session`).
-- **Terminal Root Sessions only.** The Bot runtime records the Bot turn when it ends. If you hold
-  a request card, call `bot_request_done` to complete the card once its checklist is settled.
+- **Terminal Root Sessions only.** The Bot runtime records the Bot turn when it ends.
   A running Bot's `session report` explains this and exits successfully without writing a Session
   receipt. Its `whoami` lookup returns `409 bot_turn_has_no_terminal`.
 - The command finds your conversation from `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`,

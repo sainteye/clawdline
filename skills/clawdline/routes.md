@@ -13,7 +13,6 @@ Generated from the registered routes and `api/v1/agent-routes.json`; API level: 
 | `*` | `/v1/board` | 1 | `clawdline guide board` | `docs/user/board.md` |
 | `*` | `/v1/board/tracks` | 1 | `clawdline guide board` | `docs/user/board.md` |
 | `POST` | `/v1/bot-network/consents/` | 86 | `clawdline guide project` | `docs/user/projects.md` |
-| `*` | `/v1/bot-request/` | 119 | `clawdline guide board` | `docs/user/board.md` |
 | `*` | `/v1/browser/activity` | 52 | `clawdline guide connect` | `docs/user/first-session.md` |
 | `*` | `/v1/browser/audit` | 50 | `clawdline guide connect` | `docs/user/first-session.md` |
 | `*` | `/v1/browser/commands` | 50 | `clawdline guide connect` | `docs/user/first-session.md` |
