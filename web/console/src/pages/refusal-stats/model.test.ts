@@ -4,6 +4,7 @@ import {
   filterRecentRows,
   mergeRefusalSummaries,
   parseRefusalSummary,
+  readRefusalStats,
   refusalStatsQuery,
   type RefusalSummary,
 } from "./model.ts"
@@ -145,6 +146,7 @@ test("mergeRefusalSummaries sums counts and preserves contributing machine names
 })
 
 test("refusalStatsQuery and filterRecentRows narrow accurately", () => {
+  assert.equal(refusalStatsQuery(24, ""), "/v1/refusal-stats?hours=24&recent_limit=200")
   assert.equal(refusalStatsQuery(168, "bot_tool", 50), "/v1/refusal-stats?hours=168&recent_limit=50&source=bot_tool")
   assert.equal(refusalStatsQuery(24, "", 100), "/v1/refusal-stats?hours=24&recent_limit=100")
   const rows = [
@@ -175,4 +177,22 @@ test("refusalStatsQuery and filterRecentRows narrow accurately", () => {
   assert.equal(filterRecentRows(rows, "atlas").length, 1)
   assert.equal(filterRecentRows(rows, "write_readonly").length, 1)
   assert.equal(filterRecentRows(rows, "nope").length, 0)
+})
+
+test("readRefusalStats classifies relay error codes accurately", async () => {
+  const mkFetch = (status: number, body: unknown): typeof fetch =>
+    (async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })) as typeof fetch
+
+  await assert.rejects(
+    readRefusalStats(mkFetch(400, { error: "unknown_command" }), "/v1/refusal-stats?hours=24", new AbortController().signal),
+    /refusal_stats_unsupported/,
+  )
+  await assert.rejects(
+    readRefusalStats(mkFetch(503, { error: "machine_offline" }), "/v1/refusal-stats?hours=24", new AbortController().signal),
+    /refusal_stats_offline/,
+  )
+  await assert.rejects(
+    readRefusalStats(mkFetch(403, { error: "forbidden" }), "/v1/refusal-stats?hours=24", new AbortController().signal),
+    /refusal_stats_refused/,
+  )
 })

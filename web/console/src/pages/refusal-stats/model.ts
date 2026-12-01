@@ -76,6 +76,7 @@ export interface MachineStatsTarget {
   id: string
   name: string
   online: boolean
+  clientKey?: string
   readStats: typeof fetch
 }
 
@@ -182,10 +183,25 @@ export function parseRefusalSummary(v: unknown): RefusalSummary {
   }
 }
 
-export function refusalStatsQuery(hours: RefusalHours, source: RefusalSource, recentLimit = 100): string {
+export function refusalStatsQuery(hours: RefusalHours, source: RefusalSource, recentLimit = 200): string {
   const q = new URLSearchParams({ hours: String(hours), recent_limit: String(recentLimit) })
   if (source) q.set("source", source)
   return `/v1/refusal-stats?${q.toString()}`
+}
+
+function refusalErrorCode(body: string): string {
+  if (!body) return ""
+  try {
+    const parsed = JSON.parse(body) as { error?: string | { code?: string }; code?: string }
+    if (typeof parsed.code === "string" && parsed.code) return parsed.code
+    if (typeof parsed.error === "string" && parsed.error) return parsed.error
+    if (parsed.error && typeof parsed.error === "object" && typeof parsed.error.code === "string") {
+      return parsed.error.code
+    }
+  } catch {
+    return ""
+  }
+  return ""
 }
 
 export async function readRefusalStats(
@@ -201,8 +217,14 @@ export async function readRefusalStats(
   try {
     const res = await get(url, { credentials: "same-origin", cache: "no-store", signal: ctl.signal })
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) throw new Error("refusal_stats_refused")
-      if (res.status === 404 || res.status === 501) throw new Error("refusal_stats_unsupported")
+      const code = refusalErrorCode(await res.text().catch(() => ""))
+      if (code === "unknown_command" || res.status === 404 || res.status === 501) {
+        throw new Error("refusal_stats_unsupported")
+      }
+      if (code === "machine_offline") throw new Error("refusal_stats_offline")
+      if (res.status === 401 || res.status === 403 || code === "forbidden" || code === "refusal_stats_owner_local") {
+        throw new Error("refusal_stats_refused")
+      }
       throw new Error("refusal_stats_unavailable")
     }
     const text = await res.text()

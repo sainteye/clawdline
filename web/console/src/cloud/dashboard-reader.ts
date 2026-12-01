@@ -12,7 +12,13 @@ export function dashboardFetch(machine: string, connected: () => CloudReadClient
   }, answer: (route, method, url, init) => words.answer(route, method, url, init) })
   return (input, init) => {
     const client = connected()
-    if (client) reader.attach(client)
+    if (!client) {
+      return Promise.resolve(new Response(JSON.stringify({ error: "cloud_disconnected" }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }))
+    }
+    reader.attach(client)
     return reader.fetch(input, init)
   }
 }

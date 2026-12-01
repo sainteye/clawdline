@@ -255,11 +255,14 @@ func (b Bridge) answer(cmd Command, p plan, o op, res LocalResponse) Answer {
 			answer := b.settle(p, res.Status, code, body, nil)
 			answer.Field = refusalField(body)
 			answer.Layer = layerRoute
+			answer.LocalRefused = res.Status >= 400
 			return answer
 		}
 	}
 	detail, _ := base["detail"].(map[string]any)
-	return b.settle(p, res.Status, code, nil, errorObject(base, code, layerRoute, cmd.Sequence, detail))
+	answer := b.settle(p, res.Status, code, nil, errorObject(base, code, layerRoute, cmd.Sequence, detail))
+	answer.LocalRefused = res.Status >= 400
+	return answer
 }
 
 // stoppedUnify is a unify apply that stopped part-way (`500` with

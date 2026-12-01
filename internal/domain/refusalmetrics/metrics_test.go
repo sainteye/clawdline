@@ -2,6 +2,7 @@ package refusalmetrics
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -145,5 +146,97 @@ func TestClassifyKind(t *testing.T) {
 	}
 	if got := ClassifyKind(SourceHTTP, 500, "internal"); got != KindError {
 		t.Fatalf("500 internal must be error, got %s", got)
+	}
+}
+
+func TestTimelineAndTotalsShareExactWindow(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)
+	rt := New(Options{Dir: dir, Now: func() time.Time { return now }})
+	defer rt.Close(context.Background())
+
+	// Events in the previous hour bucket (09:00) must not be counted in hours=1 at 10:30.
+	rt.Record(Event{At: now.Add(-60 * time.Minute), Source: SourceHTTP, Status: 403, Code: "forbidden", Target: "POST /v1/a", Caller: "device"})
+	rt.Record(Event{At: now.Add(-45 * time.Minute), Source: SourceHTTP, Status: 500, Code: "internal", Target: "POST /v1/b", Caller: "device"})
+	// Events in the current hour bucket (10:00) must be counted in both totals and timeline.
+	rt.Record(Event{At: now.Add(-15 * time.Minute), Source: SourceHTTP, Status: 403, Code: "forbidden", Target: "POST /v1/a", Caller: "device"})
+	rt.Record(Event{At: now.Add(-10 * time.Minute), Source: SourceHTTP, Status: 403, Code: "forbidden", Target: "POST /v1/a", Caller: "device"})
+	rt.Record(Event{At: now.Add(-5 * time.Minute), Source: SourceHTTP, Status: 500, Code: "internal", Target: "POST /v1/b", Caller: "device"})
+
+	sum, err := rt.Query(context.Background(), Filter{Hours: 1})
+	if err != nil {
+		t.Fatalf("Query failed: %v", err)
+	}
+	if len(sum.Timeline) != 1 {
+		t.Fatalf("expected 1 timeline point, got %d", len(sum.Timeline))
+	}
+	tlTotal := sum.Timeline[0].PermissionDenied + sum.Timeline[0].Error
+	if sum.Totals.Total != 3 || tlTotal != sum.Totals.Total {
+		t.Fatalf("expected totals=3 matching timeline=%d, got totals=%+v timeline=%+v", tlTotal, sum.Totals, sum.Timeline)
+	}
+	if len(sum.Recent) != 3 {
+		t.Fatalf("expected 3 recent rows in the same window, got %d", len(sum.Recent))
+	}
+}
+
+func TestBucketCapAndFullStoreRecovery(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	rt := New(Options{
+		Dir: dir,
+		Now: func() time.Time { return now },
+		Limit: func(name string) int64 {
+			switch name {
+			case "bucket_rows":
+				return 10
+			case "recent_rows":
+				return 10
+			case "store":
+				// Small enough to force SQLITE_FULL recovery when writing distinct buckets.
+				return 64 * 1024
+			default:
+				return 0
+			}
+		},
+	})
+	defer rt.Close(context.Background())
+
+	for i := 0; i < 40; i++ {
+		rt.Record(Event{
+			At:     now.Add(time.Duration(i-40) * time.Second),
+			Source: SourceHTTP,
+			Status: 403,
+			Code:   "forbidden",
+			Target: fmt.Sprintf("POST /v1/route/%03d", i),
+			Caller: "device",
+		})
+		if i%8 == 7 {
+			if _, err := rt.Query(context.Background(), Filter{Hours: 24}); err != nil {
+				t.Fatalf("Query at batch %d failed: %v", i, err)
+			}
+		}
+	}
+
+	// Write one final distinct event and verify it is persisted and store stays healthy.
+	rt.Record(Event{
+		At:     now,
+		Source: SourceHTTP,
+		Status: 500,
+		Code:   "latest_event",
+		Target: "POST /v1/latest",
+		Caller: "local",
+	})
+	sum, err := rt.Query(context.Background(), Filter{Hours: 24, RecentLimit: 10})
+	if err != nil {
+		t.Fatalf("final Query failed: %v", err)
+	}
+	if sum.StorageState != "ok" {
+		t.Fatalf("expected storage_state=ok after recovery, got %s (failures=%d)", sum.StorageState, sum.StoreFailures)
+	}
+	if len(sum.Recent) == 0 || sum.Recent[0].Code != "latest_event" {
+		t.Fatalf("expected latest_event recorded after cap/full pruning, got %+v", sum.Recent)
+	}
+	if got := rt.bucketRows.Load(); got > 10 {
+		t.Fatalf("expected bucket_rows <= 10, got %d", got)
 	}
 }

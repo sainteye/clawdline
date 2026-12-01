@@ -46,6 +46,7 @@ async function fetchSingleMachine(
   } catch (err) {
     const msg = err instanceof Error ? err.message : ""
     if (msg === "refusal_stats_unsupported") return { id: m.id, name: m.name, status: "unsupported" }
+    if (msg === "refusal_stats_offline") return { id: m.id, name: m.name, status: "offline" }
     if (msg === "refusal_stats_refused") return { id: m.id, name: m.name, status: "refused" }
     return { id: m.id, name: m.name, status: "failed" }
   }
@@ -63,25 +64,30 @@ export default function RefusalStatsView({ shown }: { shown: boolean }) {
   const [tab, setTab] = useState<ViewTab>("permissions")
   const [search, setSearch] = useState("")
 
+  const effectiveScope = useMemo(() => {
+    if (!fleetMachines || scope === "all") return "all"
+    return fleetMachines.some((m) => m.id === scope) ? scope : "all"
+  }, [fleetMachines, scope])
+
   const machineSignature = useMemo(
-    () => (fleetMachines ? fleetMachines.map((m) => `${m.id}:${m.online ? 1 : 0}`).join(",") : "local"),
+    () => (fleetMachines ? fleetMachines.map((m) => `${m.id}:${m.online ? 1 : 0}:${m.clientKey ?? ""}`).join(",") : "local"),
     [fleetMachines],
   )
-  const readKey = shown ? `${hours}|${source}|${scope}|${machineSignature}` : null
+  const readKey = shown ? `${hours}|${source}|${effectiveScope}|${machineSignature}` : null
 
   const read = useRead<LoadedStats>(
     readKey,
     async (signal) => {
-      const path = refusalStatsQuery(hours, source, 100)
+      const path = refusalStatsQuery(hours, source, 200)
       if (!fleetMachines) {
         const summary = await readRefusalStats(globalThis.fetch, client.url(path), signal)
         return { kind: "local", summary }
       }
-      const targets = scope === "all" ? fleetMachines : fleetMachines.filter((m) => m.id === scope)
+      const targets = effectiveScope === "all" ? fleetMachines : fleetMachines.filter((m) => m.id === effectiveScope)
       const outcomes = await Promise.all(targets.map((m) => fetchSingleMachine(m, path, signal)))
       return { kind: "fleet", outcomes }
     },
-    { keep: true },
+    { keep: false },
   )
 
   const loading = read.status === "loading" || read.reading
@@ -119,7 +125,7 @@ export default function RefusalStatsView({ shown }: { shown: boolean }) {
           <select
             className="refusal-select"
             aria-label={say("machineScope")}
-            value={scope}
+            value={effectiveScope}
             onChange={(e) => setScope(e.target.value)}
           >
             <option value="all">{say("allOnlineMachines")}</option>
@@ -184,14 +190,14 @@ export default function RefusalStatsView({ shown }: { shown: boolean }) {
           <SummaryCards summary={merged} />
           <TimelineChart points={merged.timeline} />
 
-          <div className="refusal-tabs" role="tablist" aria-label={say("viewTabs")}>
-            <button type="button" role="tab" className="refusal-btn" aria-selected={tab === "permissions"} aria-pressed={tab === "permissions"} onClick={() => setTab("permissions")}>
+          <div className="refusal-tabs" role="group" aria-label={say("viewTabs")}>
+            <button type="button" className="refusal-btn" aria-pressed={tab === "permissions"} onClick={() => setTab("permissions")}>
               {say("tabPermissions")} ({fmtNum(merged.totals.permission_denied)})
             </button>
-            <button type="button" role="tab" className="refusal-btn" aria-selected={tab === "errors"} aria-pressed={tab === "errors"} onClick={() => setTab("errors")}>
+            <button type="button" className="refusal-btn" aria-pressed={tab === "errors"} onClick={() => setTab("errors")}>
               {say("tabErrors")} ({fmtNum(merged.totals.error)})
             </button>
-            <button type="button" role="tab" className="refusal-btn" aria-selected={tab === "recent"} aria-pressed={tab === "recent"} onClick={() => setTab("recent")}>
+            <button type="button" className="refusal-btn" aria-pressed={tab === "recent"} onClick={() => setTab("recent")}>
               {say("tabRecent")} ({fmtNum(merged.recent.length)})
             </button>
           </div>
@@ -201,18 +207,18 @@ export default function RefusalStatsView({ shown }: { shown: boolean }) {
               title={say("permissionsHeading")}
               emptyText={say("emptyPermissions")}
               rows={merged.top_permissions}
-              showMachines={!!fleetMachines && scope === "all"}
+              showMachines={!!fleetMachines && effectiveScope === "all"}
             />
           ) : null}
 
           {tab === "errors" ? (
             <>
-              <CodeTable rows={merged.top_codes} showMachines={!!fleetMachines && scope === "all"} />
+              <CodeTable rows={merged.top_codes} showMachines={!!fleetMachines && effectiveScope === "all"} />
               <GroupTable
                 title={say("errorsDetailHeading")}
                 emptyText={say("emptyErrors")}
                 rows={merged.top_errors}
-                showMachines={!!fleetMachines && scope === "all"}
+                showMachines={!!fleetMachines && effectiveScope === "all"}
               />
             </>
           ) : null}
@@ -222,14 +228,15 @@ export default function RefusalStatsView({ shown }: { shown: boolean }) {
               rows={filteredRecent}
               search={search}
               onSearch={setSearch}
-              showMachine={!!fleetMachines && scope === "all"}
+              showMachine={!!fleetMachines && effectiveScope === "all"}
             />
           ) : null}
 
           <div className="refusal-meta">
             <span>{say("updatedAt")}: {fmtTime(merged.generated_at_ms)}</span>
-            <span>{say("retention")}: {Math.round(merged.retention_hours / 24)}d</span>
-            <span>{say("storageState")}: {merged.storage_state}</span>
+            <span>{say("retention")}: {Math.round(merged.retention_hours / 24)} {say("daysUnit")}</span>
+            <span>{say("storageState")}: {say(`storage_${merged.storage_state === "ok" || merged.storage_state === "degraded" || merged.storage_state === "unavailable" ? merged.storage_state : "unavailable"}`)}</span>
+            {fleetMachines && effectiveScope === "all" ? <span>{say("fleetTopNote")}</span> : null}
             {merged.dropped > 0 ? <span>{say("dropped")}: {fmtNum(merged.dropped)}</span> : null}
           </div>
         </>
@@ -275,7 +282,8 @@ function TimelineChart({ points }: { points: readonly RefusalTimelinePoint[] }) 
   const height = 140
   const padX = 24
   const usableW = width - padX * 2
-  const barW = Math.max(2, usableW / Math.max(1, points.length) - 1)
+  const step = usableW / Math.max(1, points.length)
+  const barW = Math.min(step, Math.max(0.8, step - 0.5))
   return (
     <section className="refusal-panel refusal-chart">
       <div className="refusal-panel-head">
@@ -425,6 +433,7 @@ function RecentTable({
         <input
           type="search"
           className="refusal-search"
+          aria-label={say("searchPlaceholder")}
           placeholder={say("searchPlaceholder")}
           value={search}
           onChange={(e) => onSearch(e.target.value)}

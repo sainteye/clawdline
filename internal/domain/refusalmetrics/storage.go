@@ -122,6 +122,42 @@ func hourFloorMS(ms int64) int64 {
 func (r *Runtime) flushBatch(db *sql.DB, path string, batch []Event) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(r.limits["query_seconds"])*time.Second)
 	defer cancel()
+	nowMS := r.now().UnixMilli()
+	for _, e := range batch {
+		if atMS := e.At.UnixMilli(); atMS > nowMS {
+			nowMS = atMS
+		}
+	}
+	// Prune in its own transaction before inserting so a full database can
+	// commit freed pages instead of rolling back pruning along with the insert.
+	if err := r.pruneStorage(ctx, db, nowMS, false); err != nil {
+		return err
+	}
+	if err := writeBatch(ctx, db, batch); err != nil {
+		if !isStorageFullErr(err) {
+			return err
+		}
+		if pruneErr := r.pruneStorage(ctx, db, nowMS, true); pruneErr != nil {
+			return err
+		}
+		if retryErr := writeBatch(ctx, db, batch); retryErr != nil {
+			return retryErr
+		}
+	}
+	_ = r.pruneStorage(ctx, db, nowMS, false)
+	r.refreshCounts(db, path)
+	return nil
+}
+
+func isStorageFullErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database or disk is full") || strings.Contains(msg, "sqlite_full")
+}
+
+func writeBatch(ctx context.Context, db *sql.DB, batch []Event) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -149,12 +185,8 @@ func (r *Runtime) flushBatch(db *sql.DB, path string, batch []Event) error {
 	}
 	defer insertRecent.Close()
 
-	var latestMS int64
 	for _, e := range batch {
 		atMS := e.At.UnixMilli()
-		if atMS > latestMS {
-			latestMS = atMS
-		}
 		hMS := hourFloorMS(atMS)
 		if _, err := upsert.ExecContext(ctx, hMS, e.Source, e.Kind, e.Status, e.Code, e.Target, e.Caller, e.Rule, atMS); err != nil {
 			return err
@@ -163,11 +195,16 @@ func (r *Runtime) flushBatch(db *sql.DB, path string, batch []Event) error {
 			return err
 		}
 	}
+	return tx.Commit()
+}
 
-	nowMS := r.now().UnixMilli()
-	if latestMS > nowMS {
-		nowMS = latestMS
+func (r *Runtime) pruneStorage(ctx context.Context, db *sql.DB, nowMS int64, emergency bool) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
+	defer func() { _ = tx.Rollback() }()
+
 	cutoffHourMS := hourFloorMS(nowMS) - (r.limits["hours"]-1)*3600*1000
 	if _, err := tx.ExecContext(ctx, `DELETE FROM refusal_buckets WHERE hour_ms < ?`, cutoffHourMS); err != nil {
 		return err
@@ -177,6 +214,9 @@ func (r *Runtime) flushBatch(db *sql.DB, path string, batch []Event) error {
 	}
 
 	maxRecent := r.limits["recent_rows"]
+	if emergency && maxRecent > 1 {
+		maxRecent = maxRecent / 2
+	}
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM refusal_recent
 		WHERE id NOT IN (SELECT id FROM refusal_recent ORDER BY id DESC LIMIT ?)
@@ -188,8 +228,17 @@ func (r *Runtime) flushBatch(db *sql.DB, path string, batch []Event) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM refusal_buckets`).Scan(&bucketCount); err != nil {
 		return err
 	}
-	if bucketCount > r.limits["bucket_rows"] {
-		excess := bucketCount - r.limits["bucket_rows"]
+	excess := bucketCount - r.limits["bucket_rows"]
+	if emergency && bucketCount > 0 {
+		drop := bucketCount / 4
+		if drop < 1 {
+			drop = 1
+		}
+		if drop > excess {
+			excess = drop
+		}
+	}
+	if excess > 0 {
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM refusal_buckets
 			WHERE rowid IN (SELECT rowid FROM refusal_buckets ORDER BY hour_ms ASC, last_at_ms ASC LIMIT ?)
@@ -197,12 +246,7 @@ func (r *Runtime) flushBatch(db *sql.DB, path string, batch []Event) error {
 			return err
 		}
 	}
-
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	r.refreshCounts(db, path)
-	return nil
+	return tx.Commit()
 }
 
 func (r *Runtime) refreshCounts(db *sql.DB, path string) {
@@ -223,13 +267,16 @@ func (r *Runtime) refreshCounts(db *sql.DB, path string) {
 func (r *Runtime) executeQuery(ctx context.Context, db *sql.DB, f Filter) (Summary, error) {
 	nowMS := r.now().UnixMilli()
 	untilMS := nowMS
-	fromMS := nowMS - int64(f.Hours)*3600*1000
-	fromHourMS := hourFloorMS(fromMS)
+	endHourMS := hourFloorMS(untilMS)
+	startHourMS := endHourMS - int64(f.Hours-1)*3600*1000
+	if startHourMS < 0 {
+		startHourMS = 0
+	}
 
 	out := Summary{
 		Schema:         1,
 		GeneratedAtMS:  nowMS,
-		FromMS:         fromMS,
+		FromMS:         startHourMS,
 		UntilMS:        untilMS,
 		Hours:          f.Hours,
 		Build:          r.build,
@@ -247,19 +294,19 @@ func (r *Runtime) executeQuery(ctx context.Context, db *sql.DB, f Filter) (Summa
 		Recent:         []RecentRow{},
 	}
 
-	whereSQL, args := buildBucketWhere(fromHourMS, f.Source, f.Kind)
+	whereSQL, args := buildBucketWhere(startHourMS, endHourMS, f.Source, f.Kind)
 	var err error
 	if err = queryTotals(ctx, db, whereSQL, args, &out.Totals); err != nil {
 		return Summary{}, err
 	}
 	if f.Kind == "" || f.Kind == KindPermissionDenied {
-		w, a := buildBucketWhere(fromHourMS, f.Source, KindPermissionDenied)
+		w, a := buildBucketWhere(startHourMS, endHourMS, f.Source, KindPermissionDenied)
 		if out.TopPermissions, err = queryGroupRows(ctx, db, w, append(a, topLimit)); err != nil {
 			return Summary{}, err
 		}
 	}
 	if f.Kind == "" || f.Kind == KindError {
-		w, a := buildBucketWhere(fromHourMS, f.Source, KindError)
+		w, a := buildBucketWhere(startHourMS, endHourMS, f.Source, KindError)
 		if out.TopErrors, err = queryGroupRows(ctx, db, w, append(a, topLimit)); err != nil {
 			return Summary{}, err
 		}
@@ -267,18 +314,18 @@ func (r *Runtime) executeQuery(ctx context.Context, db *sql.DB, f Filter) (Summa
 	if out.TopCodes, err = queryTopCodes(ctx, db, whereSQL, args); err != nil {
 		return Summary{}, err
 	}
-	if out.Timeline, err = queryTimeline(ctx, db, whereSQL, args, untilMS, f.Hours); err != nil {
+	if out.Timeline, err = queryTimeline(ctx, db, whereSQL, args, startHourMS, endHourMS, f.Hours); err != nil {
 		return Summary{}, err
 	}
-	if out.Recent, err = queryRecent(ctx, db, fromMS, f); err != nil {
+	if out.Recent, err = queryRecent(ctx, db, startHourMS, f); err != nil {
 		return Summary{}, err
 	}
 	return out, nil
 }
 
-func buildBucketWhere(fromHourMS int64, source, kind string) (string, []any) {
-	parts := []string{"hour_ms >= ?"}
-	args := []any{fromHourMS}
+func buildBucketWhere(startHourMS, endHourMS int64, source, kind string) (string, []any) {
+	parts := []string{"hour_ms >= ?", "hour_ms <= ?"}
+	args := []any{startHourMS, endHourMS}
 	if source != "" {
 		parts = append(parts, "source = ?")
 		args = append(args, source)
@@ -343,7 +390,7 @@ func queryTopCodes(ctx context.Context, db *sql.DB, whereSQL string, args []any)
 	return out, rows.Err()
 }
 
-func queryTimeline(ctx context.Context, db *sql.DB, whereSQL string, args []any, untilMS int64, hours int) ([]TimelinePoint, error) {
+func queryTimeline(ctx context.Context, db *sql.DB, whereSQL string, args []any, startHourMS, endHourMS int64, hours int) ([]TimelinePoint, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT hour_ms,
 		       COALESCE(SUM(CASE WHEN kind = 'permission_denied' THEN count ELSE 0 END), 0),
@@ -367,11 +414,6 @@ func queryTimeline(ctx context.Context, db *sql.DB, whereSQL string, args []any,
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	endHourMS := hourFloorMS(untilMS)
-	startHourMS := endHourMS - int64(hours-1)*3600*1000
-	if startHourMS < 0 {
-		startHourMS = 0
 	}
 	out := make([]TimelinePoint, 0, hours)
 	for h := startHourMS; h <= endHourMS; h += 3600 * 1000 {

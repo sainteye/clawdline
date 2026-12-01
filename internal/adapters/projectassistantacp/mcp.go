@@ -506,6 +506,7 @@ func (s *ownedMCPServer) request(ctx context.Context, f frame) (any, error) {
 			Meta      json.RawMessage `json:"_meta"`
 		}
 		if mcpDecode(f.Params, &q) != nil {
+			notifyToolRefusalObservers(s.botID, "(unknown_tool)", string(pa.Invalid), "mcp_tool")
 			return nil, refusal(pa.Invalid, "mcp_tool")
 		}
 		if q.Name == "browser_status" || q.Name == "browser_command" {
@@ -1628,5 +1629,9 @@ func logToolRefusal(botID, tool string, err error) {
 	}
 	code := pa.Code(err)
 	log.Printf("refusal: bot tool %s %s field=%s", tool, code, field)
-	notifyToolRefusalObservers(botID, tool, string(code), field)
+	recordedTool := tool
+	if field == "mcp_tool" {
+		recordedTool = "(unknown_tool)"
+	}
+	notifyToolRefusalObservers(botID, recordedTool, string(code), field)
 }

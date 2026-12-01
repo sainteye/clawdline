@@ -15284,5 +15284,10 @@
   "refusalStats.title": "權限與錯誤統計",
   "refusalStats.topCodesHeading": "最常發生的錯誤碼／拒絕碼",
   "refusalStats.updatedAt": "更新時間",
-  "refusalStats.viewTabs": "統計檢視切換"
+  "refusalStats.viewTabs": "統計檢視切換",
+  "refusalStats.daysUnit": "天",
+  "refusalStats.storage_ok": "正常",
+  "refusalStats.storage_degraded": "降級",
+  "refusalStats.storage_unavailable": "無法使用",
+  "refusalStats.fleetTopNote": "彙總自各機器已回傳的前 50 項排行"
 }

@@ -6643,6 +6643,8 @@ func genDecodeRefusalStats(b body) (plan, LocalRequest, bool) {
 		[]string{"type", "hours", "kind", "request", "session"},
 		[]string{"type", "hours", "kind", "request", "session", "source"},
 		[]string{"type", "hours", "recent_limit", "request", "session"},
+		[]string{"type", "hours", "recent_limit", "request", "session", "source"},
+		[]string{"type", "hours", "kind", "recent_limit", "request", "session"},
 		[]string{"type", "hours", "kind", "recent_limit", "request", "session", "source"},
 	) {
 		return plan{}, LocalRequest{}, false

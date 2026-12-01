@@ -1830,3 +1830,64 @@ func TestVoiceBatchContinuationCrossesTheCloudWriteGateWithExactVersions(t *test
 		t.Fatal(got)
 	}
 }
+
+func TestRefusalStatsSourceFilterAndLocalRefusedFlag(t *testing.T) {
+	// 1. Browser source/kind filters combined with recent_limit must decode and route cleanly.
+	for _, tc := range []struct {
+		name  string
+		body  map[string]any
+		wantQ map[string]string
+	}{
+		{
+			name:  "source+recent_limit",
+			body:  map[string]any{"type": "refusal-stats", "session": MachineReplySession, "request": "req-src", "hours": "24", "source": "bot_tool", "recent_limit": 200},
+			wantQ: map[string]string{"hours": "24", "source": "bot_tool", "recent_limit": "200"},
+		},
+		{
+			name:  "kind+recent_limit",
+			body:  map[string]any{"type": "refusal-stats", "session": MachineReplySession, "request": "req-kind", "hours": "168", "kind": "permission_denied", "recent_limit": 100},
+			wantQ: map[string]string{"hours": "168", "kind": "permission_denied", "recent_limit": "100"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &router{body: `{"schema":1}`}
+			b := open(r)
+			b.TranscriptAuthority = func(context.Context, string, ed25519.PublicKey) Authority { return contentReadAuthority(true) }
+			a := b.Handle(context.Background(), request(t, ClassCtl, tc.body))
+			if !a.OK() || len(r.seen) != 1 {
+				t.Fatalf("expected 200 OK, got status=%d code=%s seen=%d", a.Status, a.Code, len(r.seen))
+			}
+			got := r.last()
+			if got.Method != "GET" || got.Path != "/v1/refusal-stats" {
+				t.Fatalf("unexpected local request: %+v", got)
+			}
+			for k, want := range tc.wantQ {
+				if got.Query[k] != want {
+					t.Fatalf("query[%s]=%q want %q", k, got.Query[k], want)
+				}
+			}
+		})
+	}
+
+	// 2. Post-2xx bridge refusal (non-object body -> 502 read_failed) must NOT set LocalRefused,
+	// whereas a real local 403 refusal MUST set LocalRefused to avoid double-counting HTTP routes.
+	rShape := &router{status: 200, body: `["not-an-object"]`}
+	bShape := open(rShape)
+	bShape.TranscriptAuthority = func(context.Context, string, ed25519.PublicKey) Authority { return contentReadAuthority(true) }
+	aShape := bShape.Handle(context.Background(), request(t, ClassCtl, map[string]any{
+		"type": "refusal-stats", "session": MachineReplySession, "request": "req-shape", "hours": "24",
+	}))
+	if aShape.Status != 502 || aShape.Code != "read_failed" || aShape.LocalRefused {
+		t.Fatalf("expected 502 read_failed with LocalRefused=false, got status=%d code=%s localRefused=%v", aShape.Status, aShape.Code, aShape.LocalRefused)
+	}
+
+	rLocal := &router{status: 403, body: `{"error":"forbidden","message":"nope"}`}
+	bLocal := open(rLocal)
+	bLocal.TranscriptAuthority = func(context.Context, string, ed25519.PublicKey) Authority { return contentReadAuthority(true) }
+	aLocal := bLocal.Handle(context.Background(), request(t, ClassCtl, map[string]any{
+		"type": "refusal-stats", "session": MachineReplySession, "request": "req-local", "hours": "24",
+	}))
+	if aLocal.Status != 403 || aLocal.Code != "forbidden" || !aLocal.LocalRefused {
+		t.Fatalf("expected 403 forbidden with LocalRefused=true, got status=%d code=%s localRefused=%v", aLocal.Status, aLocal.Code, aLocal.LocalRefused)
+	}
+}

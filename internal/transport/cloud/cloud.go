@@ -241,7 +241,7 @@ func (s Service) Answer(ctx context.Context, request Inbound) (answer cloudops.A
 		s.ReadHandled()
 	}
 	if !answer.OK() || answer.Code != "" {
-		if s.OnRefusal != nil && answer.Layer != "mac_route" {
+		if s.OnRefusal != nil && !answer.LocalRefused {
 			s.OnRefusal(answer.Status, answer.Code, answer.Operation, answer.Layer, answer.Field)
 		}
 	}
@@ -445,7 +445,7 @@ func (s Service) Busy(ctx context.Context, request Inbound, limit int) (why stri
 		}()
 	}
 	if !answer.OK() || answer.Code != "" {
-		if s.OnRefusal != nil && answer.Layer != "mac_route" {
+		if s.OnRefusal != nil && !answer.LocalRefused {
 			s.OnRefusal(answer.Status, answer.Code, answer.Operation, answer.Layer, answer.Field)
 		}
 	}

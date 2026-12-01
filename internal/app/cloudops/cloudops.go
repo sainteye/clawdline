@@ -111,6 +111,9 @@ type Answer struct {
 	// Layer names where a refusal was decided (`mac_preflight`, `mac_route`,
 	// `mac_reply`, `mac_transport`), empty on success.
 	Layer string
+	// LocalRefused is true when a local HTTP handler already returned a >=400
+	// status, so transport-level refusal metrics avoid double-counting it.
+	LocalRefused bool
 	// Payload is the JSON object to seal. Empty when Session is empty.
 	Payload []byte
 	// Subject is the session the request was about, whether or not there is a

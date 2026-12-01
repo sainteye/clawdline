@@ -15284,5 +15284,10 @@
   "refusalStats.title": "Permissions & Error Stats",
   "refusalStats.topCodesHeading": "Most frequent error & refusal codes",
   "refusalStats.updatedAt": "Updated",
-  "refusalStats.viewTabs": "Statistics views"
+  "refusalStats.viewTabs": "Statistics views",
+  "refusalStats.daysUnit": "days",
+  "refusalStats.storage_ok": "Healthy",
+  "refusalStats.storage_degraded": "Degraded",
+  "refusalStats.storage_unavailable": "Unavailable",
+  "refusalStats.fleetTopNote": "Aggregated from each machine’s top 50 rows"
 }
