@@ -84,16 +84,6 @@ func restartOrigin(t pa.Turn) bool {
 		t.Room == nil && t.Network == nil && t.DecisionExchangeID == "" && t.RoutineRunID == ""
 }
 
-func restartNativeMode(agent pa.Agent) string {
-	switch agent {
-	case pa.ClaudeCode, pa.Gemini:
-		return "plan"
-	case pa.Codex:
-		return "read-only"
-	}
-	return ""
-}
-
 func restartSource(pending []pa.Turn) (pa.Turn, bool) {
 	var found pa.Turn
 	for _, t := range pending {
@@ -133,7 +123,7 @@ func (r *Engine) ResumeInterrupted(ctx context.Context, key pa.BotKey) error {
 		return err
 	}
 	task := pa.WorkCompletionTask(t)
-	if !restartOrigin(t) || t.StartedAt == nil || len(t.Attempts) > 0 || restartNativeMode(x.Bot.Agent) == "" ||
+	if !restartOrigin(t) || t.StartedAt == nil || len(t.Attempts) > 0 || pa.RestartSessionMode(x.Bot.Agent) == "" ||
 		interruptedPermission(t, x.Permissions) || openRestartTool(x, t) {
 		return r.declined(ctx, key, pending)
 	}

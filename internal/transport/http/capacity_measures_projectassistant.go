@@ -18,6 +18,10 @@ func botWorkDispatcherWaitMeasure() capacity.Reading {
 	return capacity.Reading{Known: true, Note: "per-report wait ceiling, enforced from the durable report time and task deadline"}
 }
 
+func botRestartAttemptsMeasure() capacity.Reading {
+	return capacity.Reading{Known: true, Note: "per-turn recovery ceiling, enforced from the durable restart count"}
+}
+
 func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.Reading {
 	usage := func() (app.RuntimeUsage, bool) {
 		p := &s.projectAssistants
@@ -129,6 +133,7 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 	}
 	measures := s.botRoutineHookCapacityMeasures()
 	for key, measure := range map[string]func() capacity.Reading{
+		capacity.BotsRestartAttempts:  botRestartAttemptsMeasure,
 		"bots.server_definitions":     serverCount(false),
 		"bots.server_processes":       serverCount(true),
 		"bots.server_spec_bytes":      pure,

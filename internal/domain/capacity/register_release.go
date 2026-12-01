@@ -172,6 +172,12 @@ func releaseBounds() []Entry {
 			Sources: []string{"internal/adapters/release/updater.AutoApplyRetrySecondsLimit"},
 		},
 		{
+			Name: ReleaseBotRestartWaitSeconds, Class: Buffer, Unit: Seconds,
+			Limit: 15, AtLimit: Refuse,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/adapters/release/updater.BotRestartWaitSecondsLimit"},
+		},
+		{
 			// Store snapshots taken before an update (VACUUM INTO). The oldest is
 			// removed when a new one is written.
 			Name: ReleaseBackupsKept, Class: Journal, Unit: Rows,

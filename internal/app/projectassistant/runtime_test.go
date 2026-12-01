@@ -1077,9 +1077,7 @@ func TestARestartResumesARecentInterruptedTurn(t *testing.T) {
 			t.Fatal(err)
 		}
 		receivePrompt(t, f.provider)
-		if err = f.r.CloseForRestart(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		closeWithLegacyRestart(t, f, rec.ResourceID, RestartConfirmedField)
 		options := f.r.o
 		options.Clock = func() time.Time { return time.Now().Add(age) }
 		restarted, err := NewRuntime(options)
@@ -1128,7 +1126,7 @@ func TestRestartContinuesBeforeQueuedHumanMessages(t *testing.T) {
 	if err = f.r.CloseForRestart(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	awaitTurn(t, f, original.ResourceID, pa.TurnUnknown)
+	awaitTurn(t, f, original.ResourceID, pa.TurnRunning)
 	awaitTurn(t, f, next.ResourceID, pa.TurnQueued)
 	r, err := NewRuntime(f.r.o)
 	if err != nil {
@@ -1139,10 +1137,10 @@ func TestRestartContinuesBeforeQueuedHumanMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	resumed := receivePrompt(t, f.provider)
-	if resumed.Text != resumePrompt {
+	if resumed.Turn.ID != original.ResourceID || !strings.HasPrefix(resumed.Text, restartOriginalPrompt) {
 		t.Fatalf("first prompt after restart = %q", resumed.Text)
 	}
-	awaitTurn(t, f, original.ResourceID, pa.TurnUnknown)
+	awaitTurn(t, f, original.ResourceID, pa.TurnRunning)
 	if err = r.Recover(t.Context(), f.key); err != nil {
 		t.Fatal(err)
 	}
@@ -1185,7 +1183,7 @@ func TestRestartDoesNotReplayAnInterruptedContinuation(t *testing.T) {
 		}
 		if boot == 0 {
 			q := receivePrompt(t, f.provider)
-			if pa.RestartSourceTurn(q.Turn) != original.ResourceID {
+			if q.Turn.ID != original.ResourceID || q.Turn.RestartAttempts != 1 {
 				t.Fatalf("wrong recovery turn: %+v", q.Turn)
 			}
 		}
@@ -1208,9 +1206,7 @@ func TestAStartResumesOnlyATurnTheShutdownCutOff(t *testing.T) {
 			t.Fatal(err)
 		}
 		receivePrompt(t, f.provider)
-		if err = QuiesceHistoryFor(context.Background(), f.store, time.Now, func() string { return fmt.Sprint(time.Now().UnixNano()) }, f.key, field); err != nil {
-			t.Fatal(err)
-		}
+		closeWithLegacyRestart(t, f, rec.ResourceID, field)
 		options := f.r.o
 		restarted, err := NewRuntime(options)
 		if err != nil {

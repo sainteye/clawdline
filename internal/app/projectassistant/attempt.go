@@ -142,7 +142,7 @@ func (r *Engine) startAttemptLocked(ctx context.Context, a *runtimeActor, t pa.T
 	if a.stopped.Load() || ctx.Err() != nil {
 		return nil, runtimeFailure(pa.ExecutionEffectUnknown, "cancelled_before_start")
 	}
-	if t.MainPeerRequest && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
+	if t.MainPeerRequest && !pa.RestartRecoveryQueued(t) && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
 		pending, err := r.o.Repository.PendingTurns(ctx, a.key)
 		if err != nil {
 			return nil, err
@@ -207,6 +207,13 @@ func (r *Engine) admitAttemptLocked(ctx context.Context, a *runtimeActor, s *att
 	if pa.IsLeadCallTurn(t) && !bot.Lead {
 		return runtimeFailure(pa.Revoked, "lead_call")
 	}
+	if pa.RestartRecoveryQueued(t) {
+		if allowed, err := r.restartExchangeCurrent(ctx, t); err != nil {
+			return err
+		} else if !allowed {
+			return runtimeFailure(pa.StaleVersion, "restart_exchange")
+		}
+	}
 	if t.Fence.Key != bot.Key || t.Fence.Project != bot.Project || t.Fence.ConversationID != c.ID || t.Fence.Generation > c.Generation {
 		return runtimeFailure(pa.ScopeDenied, "queued_fence")
 	}
@@ -240,9 +247,14 @@ func (r *Engine) readAttemptEnvironmentLocked(ctx context.Context, a *runtimeAct
 	if err != nil {
 		return err
 	}
-	step, err := r.selectStep(ctx, bot, t)
-	if err != nil {
-		return err
+	var step selectedFallbackStep
+	if pa.RestartRecoveryQueued(t) {
+		step = restartStep(bot, t)
+	} else {
+		step, err = r.selectStep(ctx, bot, t)
+		if err != nil {
+			return err
+		}
 	}
 	effective := bot
 	effective.Agent = step.Agent
@@ -338,7 +350,7 @@ func (r *Engine) readAttemptInputLocked(ctx context.Context, a *runtimeActor, s 
 		return err
 	}
 	mainID := c.MainBindingID
-	if mainID == "" {
+	if mainID == "" || pa.RestartRecoveryQueued(t) {
 		mainID = c.BindingID
 	}
 	binding, err := r.o.Repository.Binding(ctx, a.key, mainID)
@@ -404,7 +416,11 @@ func (r *Engine) readAttemptInputLocked(ctx context.Context, a *runtimeActor, s 
 	}
 	// The first prompt after an interrupted turn was settled unrepeated
 	// inspects what finished before it acts.
-	input.Text = restartPromptHeader(export, t, isolatedRoutine) + input.Text
+	if pa.RestartRecoveryQueued(t) {
+		input.Text = restartOriginalPrompt + "\n\n" + input.Text
+	} else {
+		input.Text = restartPromptHeader(export, t, isolatedRoutine) + input.Text
+	}
 	if isolatedRoutine && (binding.Agent != s.effective.Agent || binding.Revoked) {
 		return runtimeFailure(pa.Unsupported, "routine_effective_agent")
 	}
@@ -420,10 +436,21 @@ func (r *Engine) chooseAttemptBindingLocked(ctx context.Context, s *attemptStart
 	s.fromAgent = binding.Agent
 	var resumedFrom, carryKind string
 	var carryAfter int64
+	restarting := pa.RestartRecoveryQueued(t)
+	if restarting {
+		s.effective.Mode = pa.RestartSessionMode(agent)
+		if s.effective.Mode == "" {
+			return runtimeFailure(pa.Unsupported, "restart_mode")
+		}
+		s.effective.Extensions = pa.ExtensionSelection{}
+		if binding.Fence != t.Fence {
+			binding.NativeSessionID = ""
+		}
+	}
 	// Each configured identity keeps its own native conversation. A switch
 	// chooses only its newest confirmed-clean binding, never the active
 	// alternate's history. All execution authority is minted afresh below.
-	if s.handoffCard == nil && !s.isolatedRoutine && pa.HasFallbacks(bot) && (binding.Agent != agent || binding.LoginProfile != profile) {
+	if !restarting && s.handoffCard == nil && !s.isolatedRoutine && pa.HasFallbacks(bot) && (binding.Agent != agent || binding.LoginProfile != profile) {
 		carryKind = "recap"
 		if parked, seen, ok := parkedAttempt(s.export, t, agent, profile); ok {
 			binding = parked
@@ -456,12 +483,12 @@ func (r *Engine) chooseAttemptBindingLocked(ctx context.Context, s *attemptStart
 	}
 	// Every fresh process has a new generation. Unsafe native history is never
 	// loaded, including after forgetting or changing fixed instructions.
-	resume := s.handoffCard == nil && (len(t.Attempts) == 0 || resumedFrom != "") && !s.isolatedRoutine && decision == pa.ResumeExisting && binding.InstructionRevision == bot.Instructions.Revision
+	resume := s.handoffCard == nil && (restarting || len(t.Attempts) == 0 || resumedFrom != "") && !s.isolatedRoutine && decision == pa.ResumeExisting && binding.InstructionRevision == bot.Instructions.Revision
 	if sourceID := pa.RestartSourceTurn(t); sourceID != "" {
 		if !resume || !matchesRestartBinding(s.export, sourceID, binding) {
 			return runtimeFailure(pa.ResumeUnsupported, "restart_history")
 		}
-		s.effective.Mode = restartNativeMode(agent)
+		s.effective.Mode = pa.RestartSessionMode(agent)
 		if s.effective.Mode == "" {
 			return runtimeFailure(pa.Unsupported, "restart_mode")
 		}
@@ -564,7 +591,7 @@ func (r *Engine) commitAttemptStartLocked(ctx context.Context, a *runtimeActor, 
 	s.priorUsage = c.ContextUsage
 	c.ContextUsage = pa.ContextSample{}
 	c.MemoryRevision = s.current.Revision
-	if pa.HasFallbacks(bot) {
+	if pa.HasFallbacks(bot) || t.RestartAttempts > 0 {
 		t.Attempts = append(slices.Clone(t.Attempts), r.openingAttempt(s, bot, t))
 	}
 	s.bot, s.conversation, s.turn, s.binding = bot, c, t, binding
@@ -591,7 +618,7 @@ func (r *Engine) openingAttempt(s *attemptStart, bot pa.Bot, t pa.Turn) pa.Attem
 		ordinal = t.Attempts[len(t.Attempts)-1].Ordinal + 1
 	}
 	agent, profile := s.effective.Agent, s.effective.LoginProfile
-	attempt := pa.AttemptFact{Ordinal: ordinal, Agent: agent, LoginProfile: profile, Fence: t.Fence, Stage: pa.AttemptOpening, Effect: "unknown", ResumeBindingID: s.resumedFrom, CarryKind: s.carryKind, CarryAfterSeq: s.carryAfter}
+	attempt := pa.AttemptFact{Ordinal: ordinal, Agent: agent, LoginProfile: profile, Fence: t.Fence, Stage: pa.AttemptOpening, Effect: "unknown", ResumeBindingID: s.resumedFrom, CarryKind: s.carryKind, CarryAfterSeq: s.carryAfter, Restart: t.RestartAttempts > 0}
 	if t.Room != nil {
 		attempt.Fallback = agent != bot.Agent || profile != bot.LoginProfile
 		attempt.PrimaryRestReason = s.step.primaryRestReason
@@ -637,7 +664,8 @@ func (r *Engine) openNativeSession(ctx context.Context, a *runtimeActor, s *atte
 	if err != nil {
 		return nil, false, err
 	}
-	session, err := r.o.Provider.Open(ctx, OpenRequest{PrimaryAgent: s.bot.Agent, Bot: s.effective, Binding: s.binding, Directory: s.resolution.Directory, Resume: s.resume, RestartReadOnly: pa.RestartSourceTurn(t) != ""}, func(ctx context.Context, e ProtocolEvent) error { return r.incoming(ctx, a, e) })
+	readOnly := pa.RestartSourceTurn(t) != "" || t.RestartAttempts > 0
+	session, err := r.o.Provider.Open(ctx, OpenRequest{PrimaryAgent: s.bot.Agent, Bot: s.effective, Binding: s.binding, Directory: s.resolution.Directory, Resume: s.resume, RestartReadOnly: readOnly}, func(ctx context.Context, e ProtocolEvent) error { return r.incoming(ctx, a, e) })
 	if session != nil || !s.resume || s.isolatedRoutine || t.Origin == pa.CompactOrigin || pa.RestartSourceTurn(t) != "" || pa.Code(err) != pa.ResumeUnsupported {
 		return session, true, err
 	}
@@ -653,7 +681,7 @@ func (r *Engine) openNativeSession(ctx context.Context, a *runtimeActor, s *atte
 	if err != nil {
 		return nil, false, err
 	}
-	session, err = r.o.Provider.Open(ctx, OpenRequest{PrimaryAgent: s.bot.Agent, Bot: s.effective, Binding: s.binding, Directory: s.resolution.Directory, Resume: false}, func(ctx context.Context, e ProtocolEvent) error { return r.incoming(ctx, a, e) })
+	session, err = r.o.Provider.Open(ctx, OpenRequest{PrimaryAgent: s.bot.Agent, Bot: s.effective, Binding: s.binding, Directory: s.resolution.Directory, RestartReadOnly: readOnly}, func(ctx context.Context, e ProtocolEvent) error { return r.incoming(ctx, a, e) })
 	return session, true, err
 }
 
@@ -665,7 +693,7 @@ func (r *Engine) missingAttemptSession(a *runtimeActor, err error) error {
 	// quota. The host can separately prove Open was never entered; that fact
 	// permits releasing an unused slot but never entering fallback.
 	var notStarted *OpenNotStarted
-	if !errors.As(err, &notStarted) {
+	if !errors.As(err, &notStarted) && pa.Code(err) != pa.ResumeUnsupported {
 		r.retain(a, err)
 	}
 	return err
@@ -675,6 +703,9 @@ func (r *Engine) missingAttemptSession(a *runtimeActor, err error) error {
 // error: a routine refused before sending ends unstarted, and a refusal
 // proved safe moves on to the next configured identity.
 func (r *Engine) retryAfterRefusedOpen(ctx context.Context, a *runtimeActor, s *attemptStart, cleanup *attemptCleanup, err error) error {
+	if s.turn.RestartAttempts > 0 {
+		return err
+	}
 	if r.routineRefusedBeforeSend(ctx, a.key, s.turn, err) {
 		if closeErr := cleanup.close(); closeErr != nil {
 			return errors.Join(err, closeErr)
@@ -711,7 +742,11 @@ func (r *Engine) bindAttemptSession(ctx context.Context, a *runtimeActor, s *att
 	if a.stopped.Load() || ctx.Err() != nil {
 		return runtimeFailure(pa.ExecutionEffectUnknown, "stopped_before_send")
 	}
-	s.binding.NativeSessionID = session.SessionID()
+	nativeID := session.SessionID()
+	if s.turn.RestartAttempts > 0 && s.resume && nativeID != s.binding.NativeSessionID {
+		return runtimeFailure(pa.ScopeDenied, "native_session_id_changed")
+	}
+	s.binding.NativeSessionID = nativeID
 	cmd := r.command(a.key, pa.SendOperation, "runtime-bound-"+s.turn.ID+"-"+s.binding.Fence.BindingID, s.binding)
 	var err error
 	for {
@@ -874,7 +909,7 @@ func (r *Engine) claimAttemptHandoff(ctx context.Context, s *attemptStart, hando
 // output to the next configured identity; any other wait error is returned.
 func (r *Engine) continueAfterQuota(ctx context.Context, a *runtimeActor, s *attemptStart, cleanup *attemptCleanup, err error) error {
 	quota := terminalQuota(s.turn, err)
-	if quota == nil || !quota.NoOutput || a.stopped.Load() || ctx.Err() != nil {
+	if quota == nil || !quota.NoOutput || a.stopped.Load() || ctx.Err() != nil || s.turn.RestartAttempts > 0 {
 		return err
 	}
 	if closeErr := cleanup.close(); closeErr != nil {

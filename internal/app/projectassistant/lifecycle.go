@@ -233,6 +233,11 @@ pendingTurns:
 		if permissionWaitsOnly && !interruptedPermission(t, x.Permissions) {
 			continue
 		}
+		if field == RestartField && (interruptedChatTurn(t) || pa.RestartRecoveryQueued(t)) ||
+			permissionWaitsOnly && interruptedChatTurn(t) && !expiredRestartPermission(t, x.Permissions, clock()) {
+			// Startup owns the original turn and will retire its native permission cards.
+			continue
+		}
 		// A planned restart retains only the original queue identity whose
 		// execution has not started, or whose no-effect refusal was durably
 		// proved and cleaned up. Running/unknown work never takes this path.
@@ -363,12 +368,22 @@ func terminalPermissionState(offer pa.PermissionOffer, turnState pa.TurnState, n
 // cleanup policy and never detaches an outstanding Open/Close owner.
 func (r *Engine) Close(ctx context.Context) error { return r.shutdown(ctx, nil) }
 
-// CloseForRestart is Close for the daemon's own shutdown: a turn it cuts off
-// is recorded with RestartField, so the next start may resume it.
-func (r *Engine) CloseForRestart(ctx context.Context) error {
+// SealForRestart closes admission before the Host starts withdrawing its
+// dependencies. Existing workers see restart cancellation during that window.
+func (r *Engine) SealForRestart() {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.restarting = true
-	r.mu.Unlock()
+	r.closed = true
+	for _, a := range r.actors {
+		a.stop()
+	}
+	r.notifyLocked()
+}
+
+// CloseForRestart waits for owned cleanup during the daemon's own shutdown.
+func (r *Engine) CloseForRestart(ctx context.Context) error {
+	r.SealForRestart()
 	return r.shutdown(ctx, nil)
 }
 

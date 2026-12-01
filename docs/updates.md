@@ -252,6 +252,18 @@ on a Mac whose iTerm2 does not answer, that rule would otherwise wait for good. 
 (`release.auto_apply_retry_seconds`), so the update starts once the sessions are idle rather than
 at the next check hours later.
 
+Manual and automatic release updates, `dev install`, and Linux source
+deploys also inspect running Bot turns immediately before the switch. The
+updater checks committed SQLite state and waits up to 15 seconds
+(`release.bot_restart_wait_seconds`) for those turns to finish or record a
+native session eligible for recovery. It names each running Bot and turn and
+whether its binding is saved for recovery or it may be interrupted. When the
+wait expires, the switch proceeds. This check is a snapshot. New work can be
+admitted until shutdown, and both daemon versions must support same-turn
+recovery for the planned switch to preserve an in-flight turn. The
+[Bot runtime](project-assistants-runtime.md#resuming-after-a-restart) describes
+how the next daemon handles a recorded or missing native session.
+
 ## Dev builds: testing a commit on a release install
 
 A machine installed from a release can run a commit of this repository in place of its release, to

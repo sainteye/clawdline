@@ -232,6 +232,8 @@ type Env struct {
 	// HealthWaitSecondsLimit when shorter (tests).
 	Poll       time.Duration
 	HealthWait time.Duration
+	// BotRestartReport receives human-readable pre-restart diagnostics.
+	BotRestartReport func(string)
 	// SupervisorEnv is extra environment the supervisor is started with.
 	SupervisorEnv map[string]string
 }

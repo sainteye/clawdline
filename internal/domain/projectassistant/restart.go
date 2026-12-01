@@ -6,6 +6,41 @@ const RestartContinuationPrefix = "runtime-resume-"
 const RestartResumedField = "restart_resumed"
 const SteerUnknownField = "steer_unknown"
 
+// MaxTurnRestartAttempts bounds automatic recovery of one logical turn.
+const MaxTurnRestartAttempts = 1
+
+// RestartableChatTurn covers work whose ownership is durable in the Bot chat.
+// Room, routine, network and decision work have distinct execution contracts.
+func RestartableChatTurn(t Turn) bool {
+	if t.Room != nil || t.Network != nil || t.RoutineRunID != "" || t.DecisionExchangeID != "" || t.Steering {
+		return false
+	}
+	return DirectUserTurn(t) || IsLeadCallTurn(t) || t.Origin == BotRequestOrigin || t.Origin == BotReplyOrigin
+}
+
+// RestartRecoveryQueued keeps the original admission and start time visible.
+func RestartRecoveryQueued(t Turn) bool {
+	return t.State == TurnQueued && t.RestartAttempts > 0
+}
+
+// HasExecutionFence checks durable provenance. Only Fence can admit a new
+// execution or authorize a model or tool call.
+func (t Turn) HasExecutionFence(f Fence) bool {
+	return t.Fence == f || t.RestartAttempts > 0 && t.RestartFrom == f
+}
+
+// RestartSessionMode is the restricted native mode required for recovery.
+func RestartSessionMode(agent Agent) string {
+	switch agent {
+	case ClaudeCode, Gemini:
+		return "plan"
+	case Codex:
+		return "read-only"
+	default:
+		return ""
+	}
+}
+
 // RestartNotRepeatedField marks a turn a restart interrupted that was settled
 // without a continuation so the queue behind it could run. Its effect stays
 // unknown; it was never repeated.

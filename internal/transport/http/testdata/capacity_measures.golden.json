@@ -1008,6 +1008,11 @@
     "Note": true
   },
   {
+    "Name": "bots.restart_attempts",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.review_hops",
     "Known": true,
     "Note": true
@@ -4153,6 +4158,11 @@
   },
   {
     "Name": "release.boot_attempts",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "release.bot_restart_wait_seconds",
     "Known": true,
     "Note": true
   },

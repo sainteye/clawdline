@@ -196,6 +196,7 @@ func (e Env) Execute(ctx context.Context, p *Plan) error {
 	if err != nil {
 		return failed(err, CodeDownloadFailed)
 	}
+	e.WaitForBotRestart(ctx)
 	snapshot, err := e.Snapshot(from, to)
 	if err != nil {
 		return failed(err, CodeSnapshotFailed)

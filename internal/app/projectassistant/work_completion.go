@@ -170,7 +170,7 @@ func checkWorkCompletion(x Export, taskID, quoteID string, requireFinishedOrigin
 			}
 			// While the origin runs or is unknown, the review is queued
 			// behind it; the queue does not start it before the origin settles.
-			if !settled && turn.State != pa.TurnRunning && turn.State != pa.TurnWaitingPermission && turn.State != pa.TurnUnknown {
+			if !settled && turn.State != pa.TurnRunning && turn.State != pa.TurnWaitingPermission && turn.State != pa.TurnUnknown && !pa.RestartRecoveryQueued(turn) {
 				return runtimeFailure(pa.ContextStale, "work_completion_origin")
 			}
 			return nil

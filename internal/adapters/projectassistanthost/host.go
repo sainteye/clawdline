@@ -591,7 +591,7 @@ func (h *Host) resumeInterrupted(parent context.Context) {
 			}
 			for _, turn := range pending {
 				if turn.State == pa.TurnRunning || turn.State == pa.TurnWaitingPermission || turn.Steering ||
-					turn.State == pa.TurnUnknown || pa.IsLeadCallTurn(turn) ||
+					turn.State == pa.TurnUnknown || pa.IsLeadCallTurn(turn) || pa.RestartRecoveryQueued(turn) ||
 					pa.QueuedChatRestartWork(turn) && turn.Fence.BindingID != "" {
 					keys = append(keys, bot.Bot.Key)
 					break
@@ -689,9 +689,12 @@ func (h *Host) stop(ctx context.Context, closeHost bool) error {
 	ctx, cancel := context.WithTimeout(ctx, h.o.Limits.CleanupTimeout)
 	defer cancel()
 	h.mu.Lock()
+	r := h.engine
+	if closeHost && r != nil {
+		r.SealForRestart()
+	}
 	h.enabled = false
 	h.closed = h.closed || closeHost
-	r := h.engine
 	serverRegistry := h.serverRegistry
 	serverBoot := h.serverBoot
 	rooms := h.rooms

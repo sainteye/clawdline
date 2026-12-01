@@ -128,7 +128,9 @@ func (d *Daemon) Start(ctx context.Context, req Request) (*Plan, error) {
 		defer d.wg.Done()
 		// Not the request's context: the answer has gone, and the update
 		// carries its own bounds (DownloadTimeoutSecondsLimit and the rest).
-		if err := d.Env.Execute(context.Background(), plan); err != nil {
+		env := d.Env
+		env.BotRestartReport = func(line string) { d.logf("update %s: %s", plan.Manifest.Version, line) }
+		if err := env.Execute(context.Background(), plan); err != nil {
 			d.logf("update %s → %s stopped: %v", plan.From, plan.Manifest.Version, err)
 			return
 		}

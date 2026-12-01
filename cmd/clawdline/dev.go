@@ -153,6 +153,7 @@ func devInstall(stdout, stderr io.Writer, rev string, port int, r runner) int {
 	if err != nil {
 		return fail(cliCopy("ops", "dev.refused", "the switch was refused: %v"), err)
 	}
+	env.BotRestartReport = func(line string) { fmt.Fprintln(stdout, line) }
 	if err := env.Execute(context.Background(), plan); err != nil {
 		return fail(cliCopy("ops", "dev.switch_failed", "the switch did not start, and %s still runs: %v"), running, err)
 	}

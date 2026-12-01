@@ -78,11 +78,12 @@ type AttachmentReader interface {
 }
 
 type Engine struct {
-	o        RuntimeOptions
-	mu       sync.Mutex
-	actors   map[pa.BotKey]*runtimeActor
-	disabled map[pa.ProjectSelection]bool
-	closed   bool
+	o         RuntimeOptions
+	startedAt time.Time
+	mu        sync.Mutex
+	actors    map[pa.BotKey]*runtimeActor
+	disabled  map[pa.ProjectSelection]bool
+	closed    bool
 	// restarting marks the daemon's own shutdown (CloseForRestart).
 	restarting          bool
 	changed             chan struct{}
@@ -196,7 +197,7 @@ func NewRuntime(o RuntimeOptions) (*Engine, error) {
 	if o.Repository == nil || o.Memory == nil || o.WorkBridge == nil || o.ProjectResolver == nil || o.Provider == nil || o.Clock == nil || o.ID == nil || o.Authorize == nil || o.Limits.MaxBots < 1 || o.Limits.PromptTimeout < 0 || o.Limits.CleanupTimeout <= 0 {
 		return nil, runtimeFailure(pa.Invalid, "runtime_options")
 	}
-	return &Engine{o: o, actors: make(map[pa.BotKey]*runtimeActor), disabled: make(map[pa.ProjectSelection]bool), changed: make(chan struct{})}, nil
+	return &Engine{o: o, startedAt: o.Clock(), actors: make(map[pa.BotKey]*runtimeActor), disabled: make(map[pa.ProjectSelection]bool), changed: make(chan struct{})}, nil
 }
 
 func (r *Engine) acquire(key pa.BotKey) (*runtimeActor, error) {
@@ -375,39 +376,6 @@ func (r *Engine) checkPlainMessageFence(ctx context.Context, submission Submissi
 	return nil
 }
 
-// reconcileLostWorkerLocked records running rows that no worker owns as
-// unknown (WorkerLostField). The caller holds a.mu with a.working false, so
-// no prompt of this runtime can be executing them.
-func (r *Engine) reconcileLostWorkerLocked(ctx context.Context, key pa.BotKey) ([]pa.Turn, error) {
-	pending, err := r.o.Repository.PendingTurns(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	var lost []pa.Turn
-	for _, t := range pending {
-		if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
-			continue
-		}
-		x, e := r.o.Repository.Export(ctx, key)
-		if e != nil {
-			return lost, e
-		}
-		for _, current := range x.Turns {
-			if current.ID == t.ID {
-				t = current
-			}
-		}
-		if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
-			continue
-		}
-		if e = quiesceTurn(ctx, r.o.Repository, r.o.Clock, r.o.ID, key, x, t, WorkerLostField); e != nil {
-			return lost, e
-		}
-		lost = append(lost, t)
-	}
-	return lost, nil
-}
-
 // Recover normalizes interrupted durable work before waking the queue.
 func (r *Engine) Recover(ctx context.Context, key pa.BotKey) error {
 	if err := r.recover(ctx, key); err != nil {
@@ -435,7 +403,7 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 	defer r.release(a)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.working {
+	if a.working && a.turnID != "" {
 		return nil
 	}
 	if _, err := r.settleSteeringLocked(ctx, a); err != nil {
@@ -449,6 +417,11 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 		return err
 	}
 	for _, t := range pending {
+		if recovered, e := r.requeueInterruptedTurnLocked(ctx, a, t); e != nil {
+			return e
+		} else if recovered || pa.RestartRecoveryQueued(t) {
+			continue
+		}
 		if t.ExchangeSupplement && pa.QueuedChatRestartWork(t) {
 			// Recipient input that was admitted but never sent can still run.
 			continue
@@ -515,7 +488,7 @@ func (r *Engine) work(a *runtimeActor) {
 		}
 		if a.lostReply {
 			ctx, cancel := context.WithTimeout(a.lifetime, r.o.Limits.CleanupTimeout)
-			lost, _ := r.reconcileLostWorkerLocked(ctx, a.key)
+			lost, _ := r.reconcileLostWorkerLocked(ctx, a)
 			cancel()
 			a.lostReply = false
 			a.working = false
@@ -550,24 +523,19 @@ func (r *Engine) work(a *runtimeActor) {
 			a.handoffAuthority = handoffInputAuthority{}
 		}
 		a.turnID = ""
-		if errors.Is(err, errPeerRequestYield) {
-			a.mu.Unlock()
-			continue
-		}
 		// Only an already completed routine awaiting its terminal commit keeps
 		// that success in memory. Unknown Open/Close still persists TurnUnknown.
-		if err != nil && a.completion == nil {
+		if err != nil && a.completion == nil && !errors.Is(err, errPeerRequestYield) {
 			latest, e := r.o.Repository.Turn(context.Background(), a.key, turn.ID)
-			// Shutdown can cancel the worker before it starts the turn.
-			preserveQueued := e == nil && (unstartedExchangeReply(latest) || pa.QueuedChatRestartWork(latest)) && a.lifetime.Err() != nil && r.unknownField() == RestartField
+			preserve := e == nil && r.preserveDuringRestartLocked(a, latest)
 			if e == nil && r.keptForRetryLocked(a, latest, err) {
 				a.working = false
 				a.mu.Unlock()
 				return
 			}
-			if e == nil && !preserveQueued && (latest.State == pa.TurnRunning || latest.State == pa.TurnWaitingPermission || latest.State == pa.TurnQueued) {
+			if e == nil && !preserve && (latest.State == pa.TurnRunning || latest.State == pa.TurnWaitingPermission || latest.State == pa.TurnQueued) {
 				state := pa.TurnUnknown
-				if latest.State == pa.TurnQueued {
+				if latest.State == pa.TurnQueued && !pa.RestartRecoveryQueued(latest) {
 					state = pa.TurnFailed
 					if a.lifetime.Err() != nil {
 						state = pa.TurnCancelled
@@ -583,6 +551,9 @@ func (r *Engine) work(a *runtimeActor) {
 				var notStarted *routineNotStarted
 				if latest.RoutineRunID != "" && errors.As(err, &notStarted) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 					state = pa.TurnFailed
+				}
+				if state == pa.TurnUnknown && latest.RestartAttempts > 0 && !a.stopped.Load() {
+					err = runtimeFailure(pa.ExecutionEffectUnknown, RestartField)
 				}
 				if e = r.finishLocked(context.Background(), a, latest, state, "", err); e != nil {
 					// Reconcile the interrupted reply after the known steering result.
@@ -652,8 +623,11 @@ func (r *Engine) nextQueuedTurnLocked(a *runtimeActor) (turn *pa.Turn, changed b
 			blocked = true
 			break
 		}
-		if (turn == nil || turn.MainPeerRequest && pa.DirectUserTurn(t)) &&
+		if (turn == nil || turn.MainPeerRequest && !pa.RestartRecoveryQueued(*turn) && pa.DirectUserTurn(t)) &&
 			(t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
+			turn = &t
+		}
+		if pa.RestartRecoveryQueued(t) {
 			turn = &t
 		}
 	}
@@ -1099,6 +1073,9 @@ func (r *Engine) incomingOnce(ctx context.Context, a *runtimeActor, e ProtocolEv
 	}
 	if t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
 		return runtimeFailure(pa.StaleVersion, "incoming_turn")
+	}
+	if t.RestartAttempts > 0 && (e.Permission != nil || e.Message != "") {
+		return runtimeFailure(pa.ReadOnly, "restart_continuation")
 	}
 	pictures, err := roomOutputAttachment(t, e)
 	if err != nil {

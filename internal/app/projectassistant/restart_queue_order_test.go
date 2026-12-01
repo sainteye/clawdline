@@ -92,9 +92,7 @@ func TestAWorkReviewAfterADeclinedRestartIsReleased(t *testing.T) {
 		t.Fatal(err)
 	}
 	receivePrompt(t, f.provider)
-	if err = f.r.CloseForRestart(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	closeWithLegacyRestart(t, f, original.ResourceID, RestartConfirmedField)
 	awaitTurn(t, f, original.ResourceID, pa.TurnUnknown)
 	options := f.r.o
 	options.Clock = func() time.Time { return time.Now().Add(2 * time.Hour) }

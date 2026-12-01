@@ -220,6 +220,34 @@ func beginPeerPilotWork(t *testing.T, f *hostFixture, from, target pa.Bot) (*fix
 	return recipient, exchange
 }
 
+func TestMainPeerRestartContinuesBeforeQueuedPersonMessage(t *testing.T) {
+	f, from, target := mainPeerFixture(t)
+	worker, exchange := beginPeerPilotWork(t, f, from, target)
+	person, err := f.send(t, target, "Wait behind the interrupted request.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.h.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.start(t)
+	f.enable(t)
+	if err = f.h.Recover(t.Context(), target.Key); err != nil {
+		t.Fatal(err)
+	}
+	recovery := fixtureReceive(t, f.p.sessions)
+	prompt := fixtureReceive(t, f.p.sent)
+	if prompt.Turn.ID != exchange.RequestTurnID || prompt.Turn.RestartAttempts != 1 || !recovery.q.RestartReadOnly ||
+		!recovery.q.Resume || recovery.q.Binding.NativeSessionID != worker.SessionID() {
+		t.Fatalf("queued work passed the interrupted request: %+v", prompt.Turn)
+	}
+	waiting, err := f.h.store.Turn(t.Context(), target.Key, person.ResourceID)
+	if err != nil || waiting.State != pa.TurnQueued {
+		t.Fatalf("the person's message was lost during recovery: %+v, %v", waiting, err)
+	}
+}
+
 func requirePeerWorkAcknowledged(t *testing.T, f *hostFixture, exchange pa.Exchange, work string) {
 	t.Helper()
 	saved, err := f.h.store.Exchange(t.Context(), exchange.Source.Key, exchange.ID)

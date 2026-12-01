@@ -681,7 +681,9 @@ func applyTurnMutation(a *aggregate, m app.Mutation, t pa.Turn) error {
 		}
 		retryNotStarted := m.RoutineNotStarted && m.RoutineRun != nil && m.RoutineRun.ID == t.RoutineRunID && old.State == pa.TurnRunning && t.State == pa.TurnQueued && m.RoutineRun.NotStartedProved && m.RoutineRun.State == pa.TurnQueued && len(old.Attempts) == 0
 		routineRetry := old.State == pa.TurnRunning && t.State == pa.TurnQueued
-		if !pa.TurnMoveAllowed(old, t) || routineRetry && !retryNotStarted {
+		restart := (old.State == pa.TurnRunning || old.State == pa.TurnWaitingPermission) && pa.RestartRecoveryQueued(t) && t.RestartAttempts == old.RestartAttempts+1 && a.Conversation.ActiveTurnID == ""
+		if !pa.TurnMoveAllowed(old, t) || routineRetry && !retryNotStarted && !restart ||
+			(t.RestartAttempts != old.RestartAttempts || t.RestartFrom != old.RestartFrom) && !restart || restart && t.RestartFrom != old.Fence {
 			return failure(pa.StaleVersion, "turn_state")
 		}
 		// The running turn may end while the agent answers a steer, so a
@@ -691,6 +693,8 @@ func applyTurnMutation(a *aggregate, m app.Mutation, t pa.Turn) error {
 		if joined && (t.JoinedTurnID == t.ID || !found || target.StartedAt == nil || target.Fence.ConversationID != t.Fence.ConversationID) || !joined && t.JoinedTurnID != old.JoinedTurnID {
 			return failure(pa.ScopeDenied, "turn_joined")
 		}
+	} else if t.RestartAttempts != 0 || t.RestartFrom != (pa.Fence{}) {
+		return failure(pa.Invalid, "restart_attempts")
 	}
 	a.Turns[t.ID] = t
 	return nil
@@ -876,7 +880,7 @@ func validateAggregate(a aggregate) error {
 		}
 		if msg.TurnID != "" {
 			t, ok := a.Turns[msg.TurnID]
-			if !ok || t.Fence.Key != msg.Fence.Key || t.Fence.Project != msg.Fence.Project || t.Fence.ConversationID != msg.Fence.ConversationID || (msg.Kind != pa.UserMessage && t.MessageID != msg.ID && t.Fence != msg.Fence) || msg.Fence.Generation > t.Fence.Generation {
+			if !ok || t.Fence.Key != msg.Fence.Key || t.Fence.Project != msg.Fence.Project || t.Fence.ConversationID != msg.Fence.ConversationID || (msg.Kind != pa.UserMessage && t.MessageID != msg.ID && !t.HasExecutionFence(msg.Fence)) || msg.Fence.Generation > t.Fence.Generation {
 				return failure(pa.ScopeDenied, "message_turn")
 			}
 		}
@@ -953,7 +957,7 @@ func validateAggregate(a aggregate) error {
 			continue
 		}
 		t, ok := a.Turns[p.TurnID]
-		if !ok || t.Fence != p.Fence {
+		if !ok || !t.HasExecutionFence(p.Fence) || p.State == pa.PermissionPending && p.Fence != t.Fence {
 			return failure(pa.ScopeDenied, "permission_turn")
 		}
 	}
@@ -970,7 +974,7 @@ func validateAggregate(a aggregate) error {
 			return err
 		}
 		t, ok := a.Turns[w.TurnID]
-		if !ok || t.Fence != w.Fence {
+		if !ok || !t.HasExecutionFence(w.Fence) {
 			return failure(pa.ScopeDenied, "work_turn")
 		}
 		if w.ResultMessageID != "" && !ids[w.ResultMessageID] {

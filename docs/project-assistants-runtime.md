@@ -357,22 +357,40 @@ go test ./internal/transport/http -run '^TestHandoffCardBrowser$' -count=1
 
 ## Resuming after a restart
 
-Since 2026-11-14, as in Codync (host/src/agent/bot/mod.rs RESUME_PROMPT,
-STALE_RESUME_MS), a turn that a daemon restart cut off is still recorded as
-unknown. `ResumeInterrupted` admits one continuation ahead of any queue when
-no turn is running or waiting for permission, the turn's native cleanup was
-confirmed (`RestartConfirmedField`), it came from the person or a work
-completion (not a room, Network, decision exchange or routine), the Bot's agent
-has a supported restart mode, the turn holds no open permission or tool, its
-binding still matches and its message is less than an hour old. The
-continuation sends the agent Codync's resume prompt as a notice message. The
-notice acknowledges the unknown turn (its receipt stays unknown) and runs in
-the same native session when it can be loaded; the prompt tells the agent to
-finish without repeating a completed action. When the continuation is
-declined and messages wait behind confirmed interrupted turns,
-`releaseDeclinedRestart` settles those turns without repeating them: their
-receipts stay unknown, a notice says the turn was not repeated, and the queue
-drains without waiting for the person's next message.
+On daemon restart, an interrupted main-chat turn, Lead call or same-machine
+Bot request or reply is eligible for one recovery. A peer request in a
+`thread-*` background conversation keeps that worker and exchange. In a
+planned shutdown the worker closes its native process and leaves the active
+row for startup. Startup can also recover an active row left by an abrupt
+exit. It atomically re-queues the same turn ahead of later chat work, clears
+the old active fence, and retires the previous native permission channel.
+
+The next attempt receives a new execution fence. It loads the exact native
+session from the interrupted binding if it still matches the Bot's Agent,
+login, instructions, memory and session-reset boundary. A missing ID or a
+provider's explicit refusal to load that ID starts a fresh filtered session
+under the same turn. The prompt tells the Bot to inspect durable evidence and
+report verified progress or what remains open. Restart recovery uses the
+restricted native mode, retains read-only Bot tools and refuses new native
+permission offers, steers and explicit publications. The final answer still
+goes through the usual terminal transaction for the original turn or exchange.
+
+Admission, execution, delivery and later acknowledgement retain separate
+receipts. The recovery admission persists the old attempt's unknown effect.
+Completed turns and delivered replies are outside recovery. After the one
+recovery admission is used, another interruption yields
+`execution_effect_unknown:restart`. Explicit Stop drops pending work. Room,
+routine, Network, handoff and open decision work retain their existing
+settlement rules. Recovery requires a supported restricted native mode, so
+an Agent without one also leaves the interrupted outcome unknown.
+Expired permission waits are retired at cold start. A known provider answer
+whose terminal commit failed, or unresolved native-history maintenance, keeps
+the original outcome unknown for inspection.
+
+For older stores that already recorded `restart_confirmed`, and for legacy
+work-review recovery, `ResumeInterrupted` still handles the earlier
+notice-based continuation. That path preserves the original unknown receipt
+and can release a queue after a declined continuation.
 
 ## Darwin lifecycle preservation acceptance
 
