@@ -2478,6 +2478,105 @@
     "Note": true
   },
   {
+    "Name": "computer.allowlist_apps",
+    "Err": true
+  },
+  {
+    "Name": "computer.audit_page_rows",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.audit_row_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.audit_rows",
+    "Err": true
+  },
+  {
+    "Name": "computer.call_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.command_arg_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.driver_download_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.driver_extract_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.driver_line_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.holder_lapse_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.lock_wait_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.lock_waiters",
+    "Err": true
+  },
+  {
+    "Name": "computer.person_lease_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.person_poll_milliseconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.result_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.settings_bytes",
+    "Err": true
+  },
+  {
+    "Name": "computer.snapshot_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.snapshot_dimension",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.stdin_text_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.target_snapshots",
+    "Err": true
+  },
+  {
+    "Name": "computer.target_windows",
+    "Err": true
+  },
+  {
     "Name": "console.assistant_facts_read_milliseconds",
     "Known": true,
     "Note": true

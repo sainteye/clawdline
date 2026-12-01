@@ -1,0 +1,85 @@
+package computer
+
+import (
+	"errors"
+	"time"
+)
+
+func asRefusal(err error, out **RefusalError) bool { return errors.As(err, out) }
+
+// ActorKind is who drives the computer on the agent side.
+type ActorKind string
+
+const (
+	ActorSession ActorKind = "session"
+	ActorBot     ActorKind = "bot"
+)
+
+// Actor is one agent caller. TurnFence and Incarnation let liveness tell a
+// finished turn or a restarted Bot from the one that took the lock.
+type Actor struct {
+	Kind        ActorKind `json:"kind"`
+	ID          string    `json:"id"`
+	DisplayName string    `json:"display_name,omitempty"`
+	TurnFence   uint64    `json:"turn_fence,omitempty"`
+	Incarnation string    `json:"incarnation,omitempty"`
+}
+
+// Valid reports whether the actor names a known kind and an id.
+func (a Actor) Valid() bool {
+	return (a.Kind == ActorSession || a.Kind == ActorBot) && a.ID != ""
+}
+
+// Same reports whether two actors are the same caller in the same turn.
+func (a Actor) Same(b Actor) bool {
+	return a.Kind == b.Kind && a.ID == b.ID && a.TurnFence == b.TurnFence && a.Incarnation == b.Incarnation
+}
+
+// Name is what a refusal shows as the holder.
+func (a Actor) Name() string {
+	if a.DisplayName != "" {
+		return a.DisplayName
+	}
+	return string(a.Kind) + " " + a.ID
+}
+
+// HumanControl is a person who took the computer over from one panel.
+type HumanControl struct {
+	DeviceID         string    `json:"device_id"`
+	PanelID          string    `json:"panel_id"`
+	ControlEpoch     uint64    `json:"control_epoch"`
+	ControllingSince time.Time `json:"controlling_since"`
+	LeaseExpiresAt   time.Time `json:"lease_expires_at"`
+}
+
+// AppPolicyMode is how the global app policy reads AllowedApps.
+type AppPolicyMode string
+
+const (
+	AppPolicyAllowlist AppPolicyMode = "allowlist"
+	AppPolicyAllApps   AppPolicyMode = "all_apps"
+)
+
+// Settings is what the person granted. The zero value is off: disabled, an
+// allowlist with nothing on it, no foreground delivery.
+type Settings struct {
+	Enabled         bool          `json:"enabled"`
+	Stopped         bool          `json:"stopped"`
+	AppPolicyMode   AppPolicyMode `json:"app_policy_mode"`
+	AllowedApps     []string      `json:"allowed_apps"`
+	AllowForeground bool          `json:"allow_foreground"`
+	GrantExpiresAt  *time.Time    `json:"grant_expires_at,omitempty"`
+	UpdatedAt       time.Time     `json:"updated_at"`
+}
+
+// DefaultSettings is the off state a fresh install starts in.
+func DefaultSettings() Settings {
+	return Settings{AppPolicyMode: AppPolicyAllowlist, AllowedApps: []string{}}
+}
+
+// BotPolicy is one Bot's own grant. A non-empty AllowedApps intersects the
+// global allowlist, or in all_apps mode restricts the Bot to its own list.
+type BotPolicy struct {
+	Enabled     bool     `json:"enabled"`
+	AllowedApps []string `json:"allowed_apps"`
+}
