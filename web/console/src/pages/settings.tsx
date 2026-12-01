@@ -27,6 +27,7 @@ import { RemotePairingBlock } from "./settings/RemotePairingBlock.js"
 import { WorkflowSettingsBlock } from "./settings/WorkflowSettingsBlock.js"
 import { IntegrationSettingsBlock } from "./settings/IntegrationSettingsBlock.js"
 import { BrowserSettingsBlock } from "./settings/BrowserSettingsBlock.js"
+import { ComputerSettingsBlock } from "./settings/ComputerSettingsBlock.js"
 import { IssueTrackersBlock } from "./work/IssueSync.js"
 import { BoardBlock } from "./settings/BoardBlock.js"
 import { DoctorBlock } from "../doctor/DoctorBlock.js"
@@ -494,6 +495,7 @@ function SettingsPage({ shown }: { shown: boolean }) {
             in, new-site notifications, the record and the emergency stop. */}
         <div className="settings-pane" id="settings-pane-4" role="tabpanel" aria-labelledby="settings-tab-4" hidden={tab !== 4}>
           <BrowserSettingsBlock shown={shown && tab === 4} />
+          <ComputerSettingsBlock shown={shown && tab === 4} />
         </div>
         {cloud && <div className="settings-pane" id="settings-pane-5" role="tabpanel" aria-labelledby="settings-tab-5" hidden={tab !== 5}>
           {shown && tab === 5 && <RemotePairingBlock />}

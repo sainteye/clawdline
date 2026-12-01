@@ -45,6 +45,9 @@ import { menuHandoffDelay, unreadMenuSeen, type UnreadMenu } from "./menu-handof
 import { pendingSends } from "./send.js"
 import { ScreenPanel } from "./ScreenPanel.js"
 import { BrowserChip, BrowserPanel, useBrowserTab } from "./BrowserPanel.js"
+import { ComputerPanel } from "../computer/ComputerPanel.js"
+import { COMPUTER_TAKEOVER } from "../computer/channel.ts"
+import { cw } from "../computer/words.js"
 import { ShellPanel } from "./ShellPanel.js"
 import { BackgroundStrip } from "./BackgroundStrip.js"
 import { StatusLine } from "./StatusLine.js"
@@ -222,6 +225,8 @@ export function Detail({
     if (conversation !== row?.sessionId) return
     setNativeTerminalOpen(false); setScreenOpen(false); setBrowserOpen(true)
   })
+  const [computerOpen, setComputerOpen] = useState(false)
+  useChannel(COMPUTER_TAKEOVER, (conversation) => { if (conversation === row?.sessionId) setComputerOpen(true) })
 
   const actionsTrigger = useRef<HTMLButtonElement>(null)
   const [toolOpen, setToolOpen] = useState(false)
@@ -233,6 +238,7 @@ export function Detail({
   useEffect(() => {
     setScreenOpen(false)
     setBrowserOpen(false)
+    setComputerOpen(false)
     setNativeTerminalOpen(false)
   }, [row?.id,row?.execution_generation])
 
@@ -464,6 +470,7 @@ export function Detail({
             onNativeTerminal={openNativeTerminal}
             onScreen={() => {setNativeTerminalOpen(false);setBrowserOpen(false);setScreenOpen(true)}}
             onBrowser={() => {setNativeTerminalOpen(false);setScreenOpen(false);setGitOpen(false);setShellOpen(null);setBrowserOpen(true)}}
+            onComputer={() => setComputerOpen(true)}
             onOpenGit={() => setGitOpen(true)}
             onSuggestions={requestSnippets}
             onTools={() => setToolOpen(true)}
@@ -502,6 +509,7 @@ export function Detail({
           }
         }}
       />
+      <ComputerPanel open={computerOpen} onClose={() => setComputerOpen(false)} />
       <GitPanel row={row} open={gitOpen} onClose={closeGit} />
       <ShellPanel
         row={row}
@@ -743,6 +751,7 @@ function Tools({
   triggerRef,
   onScreen,
   onBrowser,
+  onComputer,
   onNativeTerminal,
   onOpenGit,
   onSuggestions,
@@ -756,6 +765,7 @@ function Tools({
   triggerRef: RefObject<HTMLButtonElement | null>
   onScreen: () => void
   onBrowser: () => void
+  onComputer: () => void
   onNativeTerminal: () => void
   onOpenGit: () => void
   onSuggestions: () => void
@@ -1136,6 +1146,10 @@ function Tools({
                 }}
               >
                 {nextWord("browserPanelMenu")}
+              </button>
+              <button id="session-computer" hidden={!row?.sessionId} type="button" role="menuitem"
+                onClick={() => { closeMenu(false); onComputer() }}>
+                {cw("openPanel")}
               </button>
               <button
                 id="session-open-terminal"

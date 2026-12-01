@@ -1,5 +1,7 @@
 import { publish } from "../bus/bus.ts"
 import { BROWSER_TAKEOVER } from "../bus/channels.ts"
+import { COMPUTER_TAKEOVER } from "../computer/channel.ts"
+import { cw } from "../computer/words.ts"
 import { shortcutAria, shortcutLabel } from "../shortcuts.js"
 import { ActionProgress, ActionSpinner } from "../ui/ActionProgress.js"
 import { catalogFormat } from "../catalog.js"
@@ -401,6 +403,7 @@ function InterventionCard({ note, disabled, sending, secretReceived, onReplace, 
         window.location.hash = documentHere.hash
       }}><WorkIcon name="file" />{catalogWord("inline", "740cf7e11430")}</a></p>}
     {note.kind === "browser" && !note.withdrawn && !note.resolved_at && <p><button type="button" className="chip" onClick={() => publish(BROWSER_TAKEOVER, note.target_conversation)}>{nextWord("browserPanelTakeOver")}</button></p>}
+    {note.kind === "computer" && !note.withdrawn && !note.resolved_at && <p><button type="button" className="chip" onClick={() => publish(COMPUTER_TAKEOVER, note.target_conversation)}>{cw("takeOverNote")}</button></p>}
     {note.detail && <details className="human-intervention-more"><summary>{catalogWord("inline", "61e5b2be1827")}</summary><div className="human-intervention-detail" dangerouslySetInnerHTML={{ __html: L.richTextHTML(note.detail) }} /></details>}
     {note.kind === "secret" && !note.resolved_at && (secretReceived && !replacingSecret
       ? <div className="secret-handoff-received" role="status"><WorkIcon name="check" /><span>{nextWord("secretHandoffReceived")}</span><button type="button" disabled={disabled} onClick={() => { onReplace(); setReplacingSecret(true) }}>{nextWord("secretHandoffReplace")}</button></div>
