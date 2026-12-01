@@ -19,6 +19,7 @@ import type { ChatReader } from "./chat-reader"
 import { answerPermission } from "./chat-permission-answer"
 import { compactConversation, useTurnStop } from "./chat-turn-controls"
 import { useChatRead } from "./chat-read"
+import { preemptChatRefresh } from "./chat-read-recovery"
 import { useChatActivity } from "./chat-activity"
 import { useChatStatus } from "./chat-status"
 import { useChatAttachments } from "./chat-attachments"
@@ -72,7 +73,7 @@ import { DecisionCard, decisionsUnderCapsules, isMemoryProposal, MemoryProposalR
 import { decisionFollowUp, type DecisionFollowUp } from "./decision-focus"
 import { useChatDecisionFocus } from "./useChatDecisionFocus"
 import { useMessageFocus } from "./message-focus"
-import { passingOffline, useSettledChatError } from "./chat-offline-notice"
+import { passingOffline, useChatErrorPending, useSettledChatError } from "./chat-offline-notice"
 import { Trace } from "./Trace"
 import { liveActivity } from "./working"
 import {FallbackProgress} from "./FallbackProgress"
@@ -280,13 +281,13 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const callRef=useRef<ReturnType<typeof useBotCall>["call"]|null>(null)
   const refreshRun=useRef<(manual:boolean)=>Promise<void>>(async()=>{}),refreshQueue=useRef<(manual?:boolean)=>Promise<void>>(async()=>{})
   const follow=useMemo(()=>new ChatFollow(source),[source])
-  const refresh=useCallback((manual=false)=>{follow.interrupt();return refreshQueue.current(manual)},[follow])
+  const timer=useRef<ReturnType<typeof setTimeout>|null>(null),eventControl=useRef<AbortController|null>(null),activeMutations=useRef(new Set<AbortController>())
+  const refresh=useCallback((manual=false)=>{preemptChatRefresh(manual,follow,eventControl);return refreshQueue.current(manual)},[follow])
   const pushedRef=useRef(pushed);pushedRef.current=pushed
   const checkForUpdates=async(retryMemory?:()=>Promise<void>)=>{
     setCheckingUpdates(true)
     try{await Promise.all([(!retryMemory||error)&&refresh(true),retryMemory?.()])}finally{setCheckingUpdates(false)}
   }
-  const timer=useRef<ReturnType<typeof setTimeout>|null>(null),eventControl=useRef<AbortController|null>(null),activeMutations=useRef(new Set<AbortController>())
   const reads=useRef(new Set<AbortController>()),collectionBusy=useRef(new Map<string,AbortController>()),historyCursors=useRef(new Set<string>())
   const restored=useRef(false),followingRef=useRef(true),sendBaselineSeq=useRef(0)
   const messages=timeline.flatMap(row=>row.message?[row.message]:[])
@@ -403,8 +404,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const {projectMemoryPages,readMemory,botMemoryPage,memory,memoryLoading,memoryTimedOut,memoryShown,memoryPanel,memoryError,
     saveMemory,forgetMemory,memorySave,memoryForget,memoryNoteDraft,setMemoryNoteDraft}=useChatMemory({source,current,botKey:key,scope,valid,mutate,
     revision:head?.memory_revision,onForgotten:()=>void handoff.refresh(),refresh})
-  // Opening a conversation draws chat-shaped placeholders after 150ms, until its first read answers.
-  const chatSkeleton=useShowAfter(!data&&!error)
+  // Opening a conversation draws chat-shaped placeholders after 150ms, until its first read answers or an error settles.
+  const chatSkeleton=useShowAfter(useChatErrorPending(error,errorField)&&!data)
   const bot=data?.bot??summary.bot, parts=partitionMessages(messages,turns)
   const mentions=botMentionCandidates(bot,roster,b=>b.project.kind==="personal"?w.personalWorkspace:projectNameOf?.(b)||w.unnamedProject,projectIconOf)
   const activeTurn=turns.find(turn=>turn.id===data?.conversation.active_turn_id&&(turn.state==="running"||turn.state==="waiting_permission"))
@@ -561,8 +562,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     <ThreadLiveProgress thread={!!thread} live={live} turn={visibleTurn?.id} activeTurn={data?.conversation.active_turn_id} steps={liveSteps} details={details} onDetail={readTraceDetail} w={w}
       writable={enabled} composer={()=>scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")}
       stopDisabled={!enabled||!data||!canWrite(data.source)||!!currentStop||busy} stop={()=>void stop()}/>
-    {!reconnecting&&<ChatErrorLine error={error} errorField={errorField} memoryError={memoryError} checkingUpdates={checkingUpdates}
-      retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>}
+    <ChatErrorLine error={error} errorField={errorField} memoryError={memoryError} checkingUpdates={checkingUpdates}
+      retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>
     {decisionHandled&&<div className="pa-decision-handled" role="status"><span>{w.decisionHandled}</span>
       <button type="button" className="pa-pill" onClick={dismissDecisionHandled}>{w.decisionHandledDismiss}</button></div>}
     {!thread&&requestCards&&<ChatHeldCards source={source} enabled={enabled} cards={requestCards} bot={key.bot_id} botName={bot.name} bots={requestBots} botDirectoryState={botDirectoryState} w={w}

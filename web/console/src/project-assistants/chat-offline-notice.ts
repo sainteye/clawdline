@@ -30,3 +30,8 @@ export function useSettledChatError(code: string, field?: string, graceMs = CHAT
   }, [held, code, graceMs])
   return !held || settled === code
 }
+
+export function useChatErrorPending(error: string, field?: string): boolean {
+  const settled = useSettledChatError(error, field)
+  return !error || !settled
+}

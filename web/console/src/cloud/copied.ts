@@ -112,7 +112,7 @@ export interface CloudClientHandle extends CloudReadClient {
   /** A request with a stable id, answered on the encrypted machine channel. */
   _machineRequestAs?(
     request: string, machine: string, word: string, body: Record<string, unknown>, kind: "read" | "action", timeoutMs?: number,
-    readOptions?: { signal?: AbortSignal; observeBotRead?: BotReadObservation["mark"] },
+    readOptions?: { signal?: AbortSignal; observeBotRead?: BotReadObservation["mark"]; probe?: boolean },
   ): Promise<unknown>
   /** Low-level encrypted command seam used by the original webhook binder. */
   _publishCommand(

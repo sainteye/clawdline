@@ -2012,3 +2012,29 @@ test("Bot reads use direct carrier on r/ when bot_direct_reads_v1 is advertised,
   superProto._read = origRead
  }
 })
+
+test("compressed Bot reads do not double cloud_read_timeout into a second read or poison compression capability", async () => {
+ const client = Object.create(StatusCloudClient.prototype)
+ client.machineDescriptor = () => ({ machine: { bot_read_compression_v1: true } })
+ let calls = 0
+ client._readRepresentation = async () => {
+  calls++
+  throw Object.assign(new Error("timed out"), { code: "cloud_read_timeout" })
+ }
+ await assert.rejects(
+  client._read({ machine: "m", session: "__clawdline_machine__" }, "project-assistants.view", { request: "bot-timeout" }, "read:bot-timeout", 15_000, {}),
+  { code: "cloud_read_timeout" },
+ )
+ assert.equal(calls, 1)
+ assert.equal(client.machineLacks?.get("m")?.has("bot-read-compression-v1") ?? false, false)
+})
+
+test("_machineImplements allows project-assistants.view before the live orchestrator snapshot arrives unless previously refused", () => {
+ const client = Object.create(StatusCloudClient.prototype)
+ client.orchestratorSnapshots = new Map()
+ client.machineDescriptors = new Map([["m", { machine: { commands: ["info"] } }]])
+ client.machineLacks = new Map()
+ assert.equal(client._machineImplements("m", "project-assistants.view"), "unknown")
+ client.machineLacks.set("m", new Set(["project-assistants.view"]))
+ assert.equal(client._machineImplements("m", "project-assistants.view"), "no")
+})
