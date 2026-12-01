@@ -71,13 +71,18 @@ installed BUILD named `e16a32c8f` and v3.4.0. All 8 Session IDs present before
 the switch remained. The App was staged for the next launch.
 
 Three minutes later another Session dev-installed `v3.4.0-dev.ea81c5c`, a newer
-main, so this machine no longer ran the public release at the time of writing.
+main. At the person's choice, `clawdline update --apply --version v3.4.0 --force`
+returned the machine to the public release: `healthy`, v3.4.0, `GET /` 200,
+BUILD `e16a32c8f`, and all 8 Session IDs present before that switch remained.
 
 ## Hosted console and website
 
-The hosted console was built from the release commit
-(`npm run build:cloud`, stamp `e16a32c8f`). It was not deployed in this
-delivery: production served `ffd914900`, an ancestor.
+The hosted console was built from the release commit (`npm run build:cloud`,
+stamp `e16a32c8f`), but the deploy callback's ancestry check refused it:
+another Session had already deployed `ea81c5cc6`, a descendant of the release
+commit. `tools/wait-hosted-console.sh e16a32c8f` then passed against production:
+the complete production declaration, both stamp-named stylesheets as CSS, and
+all nine catalogs (English and Taiwan Traditional Chinese complete).
 
 Website Pages deployment `7f76547f` serves Cloud source
 `145b4b6090ab5e5c918a2fcc50f92dc55f9487f1`. It points `release.json` at the
