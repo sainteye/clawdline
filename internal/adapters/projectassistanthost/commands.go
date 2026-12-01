@@ -32,10 +32,6 @@ func (c transcriptCommands) path(directory, id string) string {
 	return c.records.RecordPath(session.Session{Assistant: session.AssistantClaude, ConversationID: id, CWD: directory})
 }
 
-func (c transcriptCommands) Running(directory, id string) int {
-	return len(c.shells.Running(c.path(directory, id)))
-}
-
 func (c transcriptCommands) Commands(directory, id string) []app.BotCommand {
 	found := c.shells.Commands(c.path(directory, id), pa.EndedCommandWindow)
 	out := make([]app.BotCommand, 0, len(found))
@@ -64,7 +60,7 @@ func (c transcriptCommands) CommandOutput(directory, id, command string, window 
 }
 
 // refreshCommands records every listed Bot's running background commands.
-// A Bot with none costs one directory listing (transcript.Shells.Running).
+// A Bot without a running turn has none and reads no files.
 func (h *Host) refreshCommands(ctx context.Context, bots []pa.BotSummary) error {
 	h.mu.Lock()
 	s := h.service

@@ -19,11 +19,14 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-// The observed case: a Claude Code Bot started a long background command
-// (`clawdline dev install …`, waiting for a heavy slot) and ended its turn.
-// Its chat, the roster and the phone through Cloud must still say a command
-// is running, open its output read-only, and show how it exited once it has.
-func TestABotCommandThatOutlivesItsTurnShowsRunningUntilItExits(t *testing.T) {
+// A Claude Code Bot's native session lives for one turn: the engine closes
+// it when the turn ends, and Claude Code's background shells end with it,
+// often without writing any ending (observed 2026-12-01 on the dev build: a
+// Bot started a 15-minute loop, ended its turn, and the loop stopped after
+// its first line with nothing in the transcript). So the chat and the roster
+// show a command running only while the turn that started it runs, show how
+// it exited when it did, and show it stopped once its turn has ended.
+func TestABotCommandRunsWithItsTurnAndShowsHowItEnded(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -31,34 +34,44 @@ func TestABotCommandThatOutlivesItsTurnShowsRunningUntilItExits(t *testing.T) {
 	f := j.f
 	ctx := context.Background()
 
-	// The Bot's native Claude Code session, as its binding records it.
+	// Two Bots over the same native Claude Code session files: one whose
+	// turn that started the command is still running, one whose turn ended.
 	native := "native-command-session"
 	store := featurestore.New(f.s.store.ProjectAssistantDatabase())
-	x, err := store.Export(ctx, f.key)
+	template, err := store.Export(ctx, f.key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	x.Bot.Key.BotID, x.Bot.ConversationID, x.Bot.Agent = "command-bot", "command-conversation", pa.ClaudeCode
-	x.Conversation.Key, x.Conversation.ID = x.Bot.Key, x.Bot.ConversationID
-	x.Conversation.Generation, x.Conversation.BindingID, x.Conversation.ActiveTurnID = 1, "claude-binding", ""
-	x.Memory.Key = x.Bot.Key
-	x.Context.Memory = x.Memory
-	fence := pa.Fence{Key: x.Bot.Key, Project: x.Bot.Project, ConversationID: x.Bot.ConversationID, BindingID: "claude-binding", Generation: 1}
-	x.Bindings = []pa.ExecutionBinding{{Fence: fence, Agent: pa.ClaudeCode, NativeSessionID: native, MemoryRevision: 1, InstructionRevision: 1}}
 	now := time.Now().UTC()
-	// The turn that started the command has ended: its reply is the last
-	// message and nothing is active.
-	x.Messages = []pa.Message{
-		{ID: "ask", Fence: fence, Seq: 1, TurnID: "install", Kind: pa.UserMessage, Text: "install the dev build", At: now},
-		{ID: "reply", Fence: fence, Seq: 2, TurnID: "install", Kind: pa.AssistantMessage, Text: "Started the dev install in the background.", At: now},
+	turnStart := now.Add(-2 * time.Minute)
+	restore := func(id string, active bool) pa.BotKey {
+		t.Helper()
+		x := template
+		x.Bot.Key.BotID, x.Bot.ConversationID, x.Bot.Agent = id, id+"-conversation", pa.ClaudeCode
+		x.Conversation.Key, x.Conversation.ID = x.Bot.Key, x.Bot.ConversationID
+		x.Conversation.Generation, x.Conversation.BindingID, x.Conversation.ActiveTurnID = 1, "claude-binding", ""
+		x.Memory.Key = x.Bot.Key
+		x.Context.Memory = x.Memory
+		fence := pa.Fence{Key: x.Bot.Key, Project: x.Bot.Project, ConversationID: x.Bot.ConversationID, BindingID: "claude-binding", Generation: 1}
+		x.Bindings = []pa.ExecutionBinding{{Fence: fence, Agent: pa.ClaudeCode, NativeSessionID: native, MemoryRevision: 1, InstructionRevision: 1}}
+		x.Messages = []pa.Message{{ID: "ask", Fence: fence, Seq: 1, TurnID: "install", Kind: pa.UserMessage, Text: "install the dev build", At: turnStart}}
+		turn := pa.Turn{ID: "install", Fence: fence, MessageID: "ask", State: pa.TurnSucceeded, Instructions: x.Bot.Instructions, MemoryRevision: 1, IdempotencyKey: "send-install", StartedAt: &turnStart}
+		x.Conversation.LastMessageSeq = 1
+		if active {
+			turn.State, x.Conversation.ActiveTurnID = pa.TurnRunning, "install"
+		} else {
+			x.Messages = append(x.Messages, pa.Message{ID: "reply", Fence: fence, Seq: 2, TurnID: "install", Kind: pa.AssistantMessage, Text: "Started the dev install in the background.", At: now})
+			x.Conversation.LastMessageSeq = 2
+		}
+		x.Turns = []pa.Turn{turn}
+		x.Permissions, x.WorkLinks, x.Events, x.Receipts, x.ReadCursors = nil, nil, nil, nil, nil
+		if err := store.Restore(ctx, x); err != nil {
+			t.Fatal("restore the Claude Code Bot:", err)
+		}
+		return x.Bot.Key
 	}
-	x.Turns = []pa.Turn{{ID: "install", Fence: fence, MessageID: "ask", State: pa.TurnSucceeded, Instructions: x.Bot.Instructions, MemoryRevision: 1, IdempotencyKey: "send-install"}}
-	x.Conversation.LastMessageSeq = 2
-	x.Permissions, x.WorkLinks, x.Events, x.Receipts, x.ReadCursors = nil, nil, nil, nil, nil
-	if err = store.Restore(ctx, x); err != nil {
-		t.Fatal("restore the Claude Code Bot:", err)
-	}
-	key := x.Bot.Key
+	key := restore("command-bot", true)
+	ended := restore("ended-bot", false)
 
 	// Claude Code's own files for that session: the transcript announcing the
 	// background command, and its output file under /tmp/claude-<uid>.
@@ -96,7 +109,7 @@ func TestABotCommandThatOutlivesItsTurnShowsRunningUntilItExits(t *testing.T) {
 	}
 
 	host := f.s.projectAssistants.host
-	roster := func() (*contract.ProjectAssistantBackgroundWork, string) {
+	roster := func(key pa.BotKey) (*contract.ProjectAssistantBackgroundWork, string) {
 		t.Helper()
 		if err := host.RefreshCommands(ctx); err != nil {
 			t.Fatal("refresh:", err)
@@ -115,7 +128,7 @@ func TestABotCommandThatOutlivesItsTurnShowsRunningUntilItExits(t *testing.T) {
 		t.Fatalf("the Bot is not on the roster: %s", w.Body.Bytes())
 		return nil, ""
 	}
-	commands := func(suffix string) contract.ProjectAssistantBackgroundCommandsResponse {
+	commands := func(key pa.BotKey, suffix string) contract.ProjectAssistantBackgroundCommandsResponse {
 		t.Helper()
 		w := f.request(t, "GET", "/v1/project-assistants/"+key.BotID+"/commands"+suffix, f.local, nil)
 		paServerOK(t, w)
@@ -126,20 +139,33 @@ func TestABotCommandThatOutlivesItsTurnShowsRunningUntilItExits(t *testing.T) {
 		return got
 	}
 
-	// While it runs: the roster counts it, the chat lists it with its label
-	// and start, and its output opens.
-	// Its turn ended, yet the roster shows it working.
-	if work, status := roster(); work == nil || work.Commands != 1 || status != "working" {
+	// While its turn runs: the roster counts it, the chat lists it with its
+	// label and start, and its output opens.
+	if work, status := roster(key); work == nil || work.Commands != 1 || status != "working" {
 		t.Fatalf("roster while running = %+v %q, want working with one command", work, status)
 	}
-	list := commands("?machine_id=" + key.MachineID)
+	list := commands(key, "?machine_id="+key.MachineID)
 	if len(list.Commands) != 1 || list.Commands[0].ID != "b2yfp7ejc" || list.Commands[0].Ended ||
 		list.Commands[0].Command != "clawdline dev install --rev 107b44177" || list.Commands[0].StartedAt != started.Unix() {
 		t.Fatalf("chat list while running = %+v", list.Commands)
 	}
-	opened := commands("/b2yfp7ejc?machine_id=" + key.MachineID + "&bytes=4096")
+	opened := commands(key, "/b2yfp7ejc?machine_id="+key.MachineID+"&bytes=4096")
 	if opened.Output == nil || opened.Output.Ended || !strings.Contains(opened.Output.Text, "waiting for a build slot") {
 		t.Fatalf("output while running = %+v", opened.Output)
+	}
+
+	// Its turn ended and Claude Code wrote no ending: the native process and
+	// its shells are gone, so the command reads stopped, not running.
+	if work, status := roster(ended); work != nil && work.Commands != 0 || status != "idle" {
+		t.Fatalf("roster after the turn = %+v %q, want idle with no running command", work, status)
+	}
+	list = commands(ended, "?machine_id="+ended.MachineID)
+	if len(list.Commands) != 1 || !list.Commands[0].Ended || !list.Commands[0].Stopped {
+		t.Fatalf("chat list after the turn = %+v, want stopped", list.Commands)
+	}
+	opened = commands(ended, "/b2yfp7ejc?machine_id="+ended.MachineID+"&bytes=4096")
+	if opened.Output == nil || !opened.Output.Ended || !opened.Output.Command.Stopped || !strings.Contains(opened.Output.Text, "build slot") {
+		t.Fatalf("output after the turn = %+v, want its text, stopped", opened.Output)
 	}
 
 	// The phone reads the same through Cloud, as a read-only device.
@@ -169,15 +195,14 @@ func TestABotCommandThatOutlivesItsTurnShowsRunningUntilItExits(t *testing.T) {
 		t.Fatalf("Cloud command output = %s", raw)
 	}
 
-	// It exits: the roster returns to the Bot's own state, and the chat
-	// keeps the command with its exit status.
+	// It exits during its turn: the chat keeps it with its exit status.
 	if err = os.WriteFile(output, []byte("heavy: waiting for a build slot\ninstalled v3.3.0-dev.107b441\n\n[exited with code 0]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if work, status := roster(); work != nil && work.Commands != 0 || status != "idle" {
-		t.Fatalf("roster after exit = %+v %q, want idle with no running command", work, status)
+	if work, _ := roster(key); work != nil && work.Commands != 0 {
+		t.Fatalf("roster after exit = %+v, want no running command", work)
 	}
-	list = commands("?machine_id=" + key.MachineID)
+	list = commands(key, "?machine_id="+key.MachineID)
 	if len(list.Commands) != 1 || !list.Commands[0].Ended || list.Commands[0].Stopped || list.Commands[0].ExitCode != 0 {
 		t.Fatalf("chat list after exit = %+v, want ended with exit 0", list.Commands)
 	}

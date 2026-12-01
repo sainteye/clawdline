@@ -87,9 +87,9 @@ func runningCommandsOn(ctx context.Context, r interface {
 }
 
 // addRosterCommands shows running commands as the Bot's background work.
-// They are not work handed elsewhere, so ActiveWork does not count them. A
-// Bot whose turn ended while one still runs is working, not idle; a question
-// or a failure it shows keeps its place.
+// They are not work handed elsewhere, so ActiveWork does not count them.
+// They run only within the Bot's running turn, which already shows it
+// working.
 func addRosterCommands(summary *pa.BotSummary, running int64) {
 	if running <= 0 {
 		return
@@ -98,7 +98,4 @@ func addRosterCommands(summary *pa.BotSummary, running int64) {
 		summary.BackgroundWork = &pa.BackgroundWork{}
 	}
 	summary.BackgroundWork.Commands = running
-	if summary.Status == "idle" {
-		summary.Status, summary.Activity = "working", ""
-	}
 }

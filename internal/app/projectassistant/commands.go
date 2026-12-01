@@ -40,17 +40,40 @@ type BotCommandOutput struct {
 // by the Project directory it runs in and its native session ID.
 type CommandReader interface {
 	Commands(directory, nativeSessionID string) []BotCommand
-	Running(directory, nativeSessionID string) int
 	CommandOutput(directory, nativeSessionID, id string, window int64) (BotCommandOutput, bool)
 }
 
 // CommandRecords keeps how many background commands each Bot has running,
-// so the roster shows the Bot working while one runs after its turn ended.
+// so the roster can say a working Bot is running them.
 type CommandRecords interface {
 	SetRunningCommands(context.Context, pa.BotKey, int64) error
 }
 
-type nativeCommandSession struct{ directory, id string }
+// nativeCommandSession is one native session's files, and since when its
+// native process has been open: only while the Bot's active turn runs. The
+// engine opens a native session for a turn and closes it when the turn ends,
+// and Claude Code's background shells end with that process, often without
+// writing an ending.
+type nativeCommandSession struct {
+	directory, id string
+	live          bool
+	liveSince     time.Time
+}
+
+// commandClockSlack absorbs the difference between the turn's recorded start
+// and the transcript's timestamps for a command its own turn started.
+const commandClockSlack = 5 * time.Second
+
+// settled is the command as its native process allows: one without an ending
+// that started before the open process (or with none open) ended with the
+// process that started it, stopped without a code.
+func (n nativeCommandSession) settled(c BotCommand) BotCommand {
+	if c.Ended || n.live && (c.Started.IsZero() || !c.Started.Before(n.liveSince.Add(-commandClockSlack))) {
+		return c
+	}
+	c.Ended, c.Stopped, c.ExitCode, c.Doing = true, true, nil, ""
+	return c
+}
 
 // commandSessions are the native Claude Code sessions whose commands belong
 // to this Bot's chat: its current and main bindings, unrevoked. A Bot on
@@ -89,9 +112,16 @@ func (s *Service) commandSessions(ctx context.Context, bot pa.Bot) ([]nativeComm
 	if err != nil || resolved.Directory == "" || resolved.Scope != bot.Project {
 		return nil, nil
 	}
+	live, since := false, time.Time{}
+	if c.ActiveTurnID != "" {
+		if t, err := s.opts.Repository.Turn(ctx, bot.Key, c.ActiveTurnID); err == nil && t.StartedAt != nil &&
+			(t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission) {
+			live, since = true, *t.StartedAt
+		}
+	}
 	out := make([]nativeCommandSession, 0, len(natives))
 	for _, id := range natives {
-		out = append(out, nativeCommandSession{directory: resolved.Directory, id: id})
+		out = append(out, nativeCommandSession{directory: resolved.Directory, id: id, live: live, liveSince: since})
 	}
 	return out, nil
 }
@@ -112,7 +142,7 @@ func (s *Service) BotCommands(ctx context.Context, key pa.BotKey) ([]BotCommand,
 	out := []BotCommand{}
 	for _, n := range sessions {
 		for _, c := range s.opts.Commands.Commands(n.directory, n.id) {
-			out = append(out, labelled(c))
+			out = append(out, labelled(n.settled(c)))
 		}
 	}
 	return out, nil
@@ -134,7 +164,7 @@ func (s *Service) BotCommandOutput(ctx context.Context, key pa.BotKey, id string
 	}
 	for _, n := range sessions {
 		if out, ok := s.opts.Commands.CommandOutput(n.directory, n.id, id, window); ok {
-			out.Command = labelled(out.Command)
+			out.Command = labelled(n.settled(out.Command))
 			return out, nil
 		}
 	}
@@ -155,7 +185,14 @@ func (s *Service) RefreshRunningCommands(ctx context.Context, bot pa.Bot) error 
 	}
 	running := 0
 	for _, n := range sessions {
-		running += s.opts.Commands.Running(n.directory, n.id)
+		if !n.live {
+			continue
+		}
+		for _, c := range s.opts.Commands.Commands(n.directory, n.id) {
+			if !n.settled(c).Ended {
+				running++
+			}
+		}
 	}
 	return records.SetRunningCommands(ctx, bot.Key, int64(running))
 }

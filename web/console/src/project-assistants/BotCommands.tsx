@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
@@ -6,9 +6,9 @@ import type { Words } from "./words"
 import { ShellPanel } from "../session/ShellPanel.js"
 import { elapsedWords } from "../session/working-clock.js"
 import * as L from "../legacy/bridge.js"
-import { useNow } from "../reads/hooks.js"
+import { useNow, useRead } from "../reads/hooks.js"
 import "../session/background.css"
-import { BOT_COMMANDS_BEAT_MS, commandEnding, commandShell, readCommand } from "./bot-commands"
+import { commandEnding, commandShell, readCommand } from "./bot-commands"
 
 /**
  * The Bot's background commands at the end of its chat: one line for each,
@@ -26,29 +26,12 @@ export function BotCommands({ source, bot, running, w }: {
   const [opened, setOpened] = useState<W.SessionShell | null>(null)
   const strip = useRef<HTMLDivElement>(null)
   const supported = bot.agent === "claude" && source.canCommands?.() === true && !!source.commands && !!source.commandOutput
-  const [commands, setCommands] = useState<W.ProjectAssistantBackgroundCommand[]>([])
-  const live = commands.some(c => !c.ended)
-  const now = useNow(1000, live) / 1000
-  const subject = JSON.stringify([source.authorizationRevision, bot.key.machine_id, bot.key.bot_id])
-  // effect-exception(stream): A command printing into its file moves nothing on the event stream, so the list is read again while one runs.
-  useEffect(() => {
-    if (!supported) return
-    const control = new AbortController()
-    let timer: number | undefined
-    const read = () => {
-      if (document.visibilityState === "hidden") return
-      source.commands!(bot.key, control.signal).then(got => {
-        if (control.signal.aborted) return
-        setCommands(got.commands)
-        if (timer === undefined && got.commands.some(c => !c.ended)) timer = window.setInterval(read, BOT_COMMANDS_BEAT_MS)
-        if (timer !== undefined && !got.commands.some(c => !c.ended)) { window.clearInterval(timer); timer = undefined }
-      }, () => { /* an unreadable list shows nothing new */ })
-    }
-    read()
-    return () => { control.abort(); if (timer !== undefined) window.clearInterval(timer) }
-    // The subject and the roster's count are what change the list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supported, subject, running])
+  const subject = JSON.stringify([source.authorizationRevision, bot.key.machine_id, bot.key.bot_id, running])
+  // The roster's running count moves when a command starts or ends (the host
+  // reads them on its tick), and a new count reads the list again.
+  const list = useRead(supported ? subject : null, signal => source.commands!(bot.key, signal).then(got => got.commands), { keep: true })
+  const commands = list.data ?? []
+  const now = useNow(1000, commands.some(c => !c.ended)) / 1000
   if (!supported || !commands.length && !opened) return null
   const chat = strip.current?.closest("section.pa-chat-layout")
   return <div className="pa-commands" aria-label={L.strings.webShells} ref={strip}>

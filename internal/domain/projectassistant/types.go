@@ -749,7 +749,8 @@ type BackgroundWork struct {
 	Waiting    int64 `json:"waiting"`
 	NeedsInput int64 `json:"needs_input"`
 	// Commands counts background commands the Bot's native Claude Code
-	// session started that are still running, also after its turn ended.
+	// session started in its running turn that are still running. They end
+	// with the turn, when the engine closes the native session.
 	Commands int64 `json:"commands,omitempty"`
 }
 
