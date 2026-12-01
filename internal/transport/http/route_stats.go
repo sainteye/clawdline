@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
@@ -190,6 +191,7 @@ type routeStat struct {
 
 type routeStats struct {
 	performance atomic.Pointer[apiperformance.Runtime]
+	refusals    atomic.Pointer[refusalmetrics.Runtime]
 	since       time.Time
 	mu          sync.Mutex
 	routes      map[string]*routeStat
@@ -334,9 +336,25 @@ func millis(us uint32) float64 { return math.Round(float64(us)/10) / 100 }
 
 // callerSlot is where the gate's judgement of a request is left for the
 // counter outside it, which cannot read the context the gate builds.
-type callerSlot struct{ kind string }
+type callerSlot struct {
+	kind        string
+	auditCaller string
+	rule        string
+}
 
 type callerSlotKey struct{}
+
+func setGateCaller(r *http.Request, caller string) {
+	if slot, ok := r.Context().Value(callerSlotKey{}).(*callerSlot); ok && caller != "" {
+		slot.auditCaller = caller
+	}
+}
+
+func setGateRule(r *http.Request, rule string) {
+	if slot, ok := r.Context().Value(callerSlotKey{}).(*callerSlot); ok && rule != "" && slot.rule == "" {
+		slot.rule = rule
+	}
+}
 
 // countRoutes is the outermost layer: it sees every request, the gate's
 // refusals included, and keys it by what mux would match.
@@ -395,6 +413,24 @@ func (t *routeStats) countRoute(key, caller string, w http.ResponseWriter, r *ht
 		}
 		op.Done(status, r.Context().Err() != nil || cw.writeFailed)
 		logRefusal(r, key, slot.kind, status, cw.refusal)
+		if rt := t.refusals.Load(); rt != nil && (status >= 400 || cw.refusal != "") {
+			auditCaller := slot.auditCaller
+			if auditCaller == "" {
+				auditCaller = slot.kind
+			}
+			rule := slot.rule
+			if rule == "" {
+				rule = cw.rule
+			}
+			rt.Record(refusalmetrics.Event{
+				Source: refusalmetrics.SourceHTTP,
+				Status: status,
+				Code:   cw.refusal,
+				Target: key,
+				Caller: auditCaller,
+				Rule:   rule,
+			})
+		}
 		if panicValue != nil {
 			panic(panicValue)
 		}
@@ -446,11 +482,19 @@ type countingWriter struct {
 	writeFailed bool
 	// refusal is the code writeRefusal answered with, empty otherwise.
 	refusal string
+	// rule is the fixed rule tag or detail key associated with refusal.
+	rule string
 }
 
 func (c *countingWriter) ClawdlineRefusalCode(code string) {
 	if c.refusal == "" {
 		c.refusal = code
+	}
+}
+
+func (c *countingWriter) ClawdlineRefusalRule(rule string) {
+	if c.rule == "" {
+		c.rule = rule
 	}
 }
 

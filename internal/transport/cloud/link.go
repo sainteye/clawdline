@@ -248,9 +248,8 @@ type LinkOptions struct {
 	// lower a bound, as it may for the two above.
 	SpoolChannelBytes int
 	SpoolReceipts     int
-	// Health is the daemon's connection-health tracker, handed to the
-	// transport and used by the lanes. Nil records nothing.
-	Health *connectionhealth.Tracker
+	Health            *connectionhealth.Tracker
+	OnRefusal         func(status int, code, operation, layer, field string)
 }
 
 // Link is one machine's Cloud line.
@@ -894,6 +893,7 @@ func (l *Link) wire() error {
 		},
 		Transport: l.relay,
 		Log:       opts.Log,
+		OnRefusal: opts.OnRefusal,
 	}
 	l.mu.Lock()
 	l.publisher = &Publisher{

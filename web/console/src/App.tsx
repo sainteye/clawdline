@@ -58,6 +58,7 @@ import { startedRow } from "./session/started-row.js"
 import { askedSession } from "./session/asked-session.js"
 import type { StartAnswer, StartPlaceRow } from "./legacy/start-bridge.js"
 import { AdministratorSection } from "./cloud/admin/OperationsDashboardLink.js"
+import { RefusalStatsMachinesContext, sidebarPageTitle, type MachineStatsTarget } from "./pages/refusal-stats/context.js"
 import type { Attention } from "./cloud/admin/health/attention.js"
 import { SidebarIcon, type SidebarIconName } from "./SidebarIcon.js"
 import { scanRecovering, sessionCountState, sessionReadingChinese, totalSessionWords } from "./session-reading.js"
@@ -92,7 +93,7 @@ import {
  * stylesheet is that app's. The drawer is `input/sidebar.js` and the page
  * switch is `core/pages.js`, rule for rule.
  */
-type Page = "voice-assistant" | "usage" | "sessions" | "devices" | "projects" | "playbook" | "ops" | "plan" | "settings" | "notifications" | "work" | "verify" | "archive" | "squad" | "documents" | "peer-access" | "transparency"
+type Page = "voice-assistant" | "usage" | "sessions" | "devices" | "projects" | "playbook" | "ops" | "plan" | "settings" | "notifications" | "work" | "verify" | "archive" | "squad" | "documents" | "peer-access" | "transparency" | "refusal-stats"
 
 /** What became of a session the address asked for: see `openAsked`. */
 type Asked = "none" | "waiting" | "opened" | "gone"
@@ -111,7 +112,7 @@ const PAGES: { id: Page; nav: string; icon: SidebarIconName; key?: string; text?
   { id: "ops", nav: "nav-ops", icon: "ops", ready: false },
   { id: "plan", nav: "nav-plan", icon: "plan", key: "webPlan", ready: false },
   { id: "devices", nav: "nav-devices", icon: "devices", key: "webDevices", ready: false },
-  { id: "notifications", nav: "nav-notifications", icon: "notifications", ready: false },
+  { id: "notifications", nav: "nav-notifications", icon: "notifications", ready: false }, { id: "refusal-stats", nav: "nav-refusal-stats", icon: "verify", ready: false },
   { id: "transparency", nav: "nav-transparency", icon: "access", ready: false },
   { id: "settings", nav: "nav-settings", icon: "settings", key: "webSettings", ready: false },
 ]
@@ -245,7 +246,8 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
   cloudStartedRow = null, onCloudStartedObserved, cloudMachineOffline = null,
   fleetDetailProblem = null, onFleetDetailPending, onFleetClose, onOpenFleetSession, fleetActionIntent = null, onFleetActionIntentHandled,
   fleetCloseIntent = null, onFleetCloseIntentHandled,
-  quotaMachineName, hideSessionCounts = false, onChooseDashboardMachine, dashboardSource, dashboardRequested = false, onDashboardClosed, focusCloudSessions = false, onLeaveCloudSessions, onTitleSaved, confirmedTitle, projectAssistants, viewPluginSources, onOpenAssistantWork, assistantWorkIntent, onAssistantWorkOpened }: {
+  quotaMachineName, hideSessionCounts = false, onChooseDashboardMachine, dashboardSource, dashboardRequested = false, onDashboardClosed, focusCloudSessions = false, onLeaveCloudSessions, onTitleSaved, confirmedTitle, projectAssistants, viewPluginSources, onOpenAssistantWork, assistantWorkIntent, onAssistantWorkOpened, refusalStatsMachines = null }: {
+  refusalStatsMachines?: readonly MachineStatsTarget[] | null
   viewPluginSources?: readonly ViewSource[]
   projectAssistants?: ProjectAssistantRegistry | null
   onOpenAssistantWork?: (work: ProjectAssistantWorkLink) => void
@@ -306,8 +308,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
   // and says why, rather than missing (pages/registry.ts `pageNeedsUpdate`).
   const tooOld = (id: string) => pageNeedsUpdate(id, PAGE_MODULES, machineVersion.apiLevel)
   const offered = (id: string) => (id === "peer-access" ? !!cloudPeerAccess : ready(id) && !tooOld(id))
-  const knowsHere = (name: string): name is Page =>
-    pageAdmitted(name, { knows, peerAccess: !!cloudPeerAccess, operationsAccess: cloudOperationsAccess })
+  const knowsHere = (name: string): name is Page => pageAdmitted(name, { knows, peerAccess: !!cloudPeerAccess, operationsAccess: cloudOperationsAccess, localOwner: !cloudSessions && !fleetList && !onChooseDashboardMachine })
   const tooOldTitle = (id: string) => tooOld(id) ? nextWord("machineNeedsUpdate") : undefined
   const tooOldMark = (id: string) => tooOld(id) ? <small className="sidebar-needs-update"> · {nextWord("machineNeedsUpdateShort")}</small> : null
   const [page, setPage] = useState<Page>(() => location.pathname === "/billing/done"
@@ -1157,7 +1158,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
       aria-keyshortcuts={p.id === "sessions" ? shortcutAria("sessions") : undefined}
     >
       <SidebarIcon name={p.icon} />
-      {p.id === "voice-assistant" ? nextWord("voiceWorkTitle") : p.id === "usage" ? nextWord("usageOverview") : p.id === "notifications" ? nextWord("notificationNav") : p.id === "playbook" ? catalogWord("playbook", "playbook") : p.id === "ops" ? catalogWord("ops", "nav") : p.key ? T[p.key] : p.text}
+      {sidebarPageTitle(p, T)}
       {tooOldMark(p.id)}
       {p.id === "sessions" && <kbd className="sidebar-shortcut" aria-hidden="true">{shortcutLabel("sessions")}</kbd>}
     </button>
@@ -1330,11 +1331,10 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
             </button>}
             {sidebarPages.filter((p) => p.id === "notifications").map(sidebarPage)}
             {surveyAccount ? <a className="sidebar-item" id="nav-my-questions" href="/community/mine"><SidebarIcon name="questions" />{supportWord("communityMine")}</a> : null}
-            {sidebarPages.filter((p) => p.id === "plan").map(sidebarPage)}
-            {sidebarPages.filter((p) => p.id === "settings").map(sidebarPage)}
+            {sidebarPages.filter((p) => p.id === "plan" || (p.id === "refusal-stats" && !cloudOperationsAccess && !cloudSessions && !fleetList && !onChooseDashboardMachine) || p.id === "settings").map(sidebarPage)}
           </section>
           <AdministratorSection allowed={cloudOperationsAccess} attention={cloudOperationsAttention}>
-            {sidebarPages.filter((p) => p.id === "transparency").map(sidebarPage)}
+            {sidebarPages.filter((p) => p.id === "refusal-stats" || p.id === "transparency").map(sidebarPage)}
           </AdministratorSection>
           <div className="sidebar-shortcuts-entry">
             <button className="sidebar-item" id="nav-shortcuts" type="button" aria-haspopup="dialog"
@@ -1398,13 +1398,9 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
         data-page-view="peer-access" hidden={page !== "peer-access"} aria-labelledby="peer-access-title">
         {typeof cloudPeerAccess === "function" ? cloudPeerAccess(page === "peer-access") : cloudPeerAccess}
       </section>}
-      {Object.values(PAGE_MODULES).map(({ id, Component }) => (
-        // Mounted once opened and kept, as the original keeps its sections in
-        // the document and only hides them.
-        <ModuleLoadBoundary key={id} shown={page === id && knowsHere(id)} onSessions={() => { go("sessions") }}>
-          <Component shown={page === id && knowsHere(id)} />
-        </ModuleLoadBoundary>
-      ))}
+      <RefusalStatsMachinesContext.Provider value={refusalStatsMachines}>{Object.values(PAGE_MODULES).map(({ id, Component }) => (
+        <ModuleLoadBoundary key={id} shown={page === id && knowsHere(id)} onSessions={() => { go("sessions") }}><Component shown={page === id && knowsHere(id)} /></ModuleLoadBoundary>
+      ))}</RefusalStatsMachinesContext.Provider>
       {!surveyAccount ? <SurveyCoordinator /> : null}
       <QuotaBar mobileListShown={page === "sessions" && view === "list" && !machine}
         quotaScope={fleetReaderMachine} machineName={quotaMachineName} offline={!!cloudMachineOffline}

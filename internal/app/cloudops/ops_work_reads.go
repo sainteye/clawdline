@@ -240,6 +240,7 @@ func init() {
 		// the local route is; a read, since the route writes nothing.
 		op{name: "machine-usage", read: true},
 		op{name: "api-performance", read: true},
+		op{name: "refusal-stats", read: true},
 
 		// Whether this machine trails the cloud's latest build
 		// (docs/updates.md): machine-wide and parameterless, as the local

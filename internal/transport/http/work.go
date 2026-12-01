@@ -185,6 +185,7 @@ func writeWorkError(w http.ResponseWriter, err error) {
 	var we *app.WorkError
 	if errors.As(err, &we) {
 		if we.Current != nil {
+			markRefusalCode(w, we.Code)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(we.Status)
 			body := map[string]any{"error": we.Code, "detail": we.Message,
@@ -193,6 +194,7 @@ func writeWorkError(w http.ResponseWriter, err error) {
 				if key := fixedRefusalKey(we.Message); key != "" {
 					body["detail_key"] = key
 					markFixedRefusalKey(w, key)
+					markRefusalRule(w, key)
 				}
 			}
 			_ = json.NewEncoder(w).Encode(body)

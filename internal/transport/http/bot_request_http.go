@@ -250,6 +250,8 @@ func (s *Server) writeBotRequestError(w http.ResponseWriter, err error) {
 		case br.CodeNotFound:
 			status = http.StatusNotFound
 		}
+		markRefusalCode(w, ref.Code)
+		markRefusalRule(w, ref.Field)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		writeJSON(w, botRequestRefusal{Error: ref.Code, Detail: ref.Field, Version: ref.Version})

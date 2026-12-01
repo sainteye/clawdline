@@ -55,8 +55,10 @@ func refusalReference(root string) (map[string][]string, error) {
 				}
 				arg := -1
 				switch name {
-				case "writeRefusal", "writeRawRefusal", "writeAuthRefusal", "writeRawAuthRefusal", "writeRawRefusalAbout":
+				case "writeRefusal", "writeRawRefusal", "writeAuthRefusal", "writeRawAuthRefusal", "writeRawRefusalAbout", "refusalStatsRefusal":
 					arg = 2
+				case "refuseGate":
+					arg = 4
 				case "RefuseV2", "RefuseV2Raw":
 					arg = 0
 				}

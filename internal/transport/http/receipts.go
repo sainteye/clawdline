@@ -110,6 +110,10 @@ func (s *Server) receiptedFor(w http.ResponseWriter, r *http.Request, k store.Re
 		switch claim.Outcome {
 		case store.ReceiptNew:
 		case store.ReceiptReplay:
+			if claim.Answer.Status >= 400 {
+				markRefusalCode(w, extractRefusalCode(claim.Answer.Body))
+				markRefusalRule(w, "receipt_replay")
+			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("Idempotent-Replayed", "true")
 			w.WriteHeader(claim.Answer.Status)
@@ -134,6 +138,8 @@ func (s *Server) receiptedFor(w http.ResponseWriter, r *http.Request, k store.Re
 				"The daemon stopped while this request was being carried out, so whether it took effect is unknown. "+
 					"It was not repeated; look before asking again under a new key.")
 			_ = s.store.CompleteReceipt(context.WithoutCancel(ctx), k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()})
+			markRefusalCode(w, rec.refusalCode)
+			markRefusalRule(w, rec.refusalRule)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(rec.status)
 			_, _ = w.Write(rec.body.Bytes())
@@ -171,6 +177,8 @@ func (s *Server) receiptedFor(w http.ResponseWriter, r *http.Request, k store.Re
 		// still gets it, and a retry finds the reservation this process holds.
 		rec.header.Set("Idempotent-Unfiled", "true")
 	}
+	markRefusalCode(w, rec.refusalCode)
+	markRefusalRule(w, rec.refusalRule)
 	for key, vs := range rec.header {
 		w.Header()[key] = vs
 	}

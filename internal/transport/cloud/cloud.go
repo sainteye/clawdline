@@ -138,6 +138,9 @@ type Service struct {
 	// ReadHandled marks the end of local handling, before publication. A read
 	// worker uses it to distinguish route/authority time from spool/carrier time.
 	ReadHandled func()
+	// OnRefusal observes Cloud-layer refusals that were decided before a local
+	// HTTP handler ran (so they are not double-counted with countRoutes).
+	OnRefusal func(status int, code, operation, layer, field string)
 }
 
 // slowReadAnswer is how long a read may take, from arrival to its answer
@@ -236,6 +239,11 @@ func (s Service) Answer(ctx context.Context, request Inbound) (answer cloudops.A
 	handled()
 	if s.ReadHandled != nil {
 		s.ReadHandled()
+	}
+	if !answer.OK() || answer.Code != "" {
+		if s.OnRefusal != nil && answer.Layer != "mac_route" {
+			s.OnRefusal(answer.Status, answer.Code, answer.Operation, answer.Layer, answer.Field)
+		}
 	}
 	if !answer.Published() {
 		s.logf("cloud: %s answered nobody: session=%s status=%d code=%s sender=%s seq=%d",
@@ -435,6 +443,11 @@ func (s Service) Busy(ctx context.Context, request Inbound, limit int) (why stri
 			}
 			s.logBotRead(observation, request, answer, publication)
 		}()
+	}
+	if !answer.OK() || answer.Code != "" {
+		if s.OnRefusal != nil && answer.Layer != "mac_route" {
+			s.OnRefusal(answer.Status, answer.Code, answer.Operation, answer.Layer, answer.Field)
+		}
 	}
 	if !answer.Published() {
 		return "the request names no waiter a refusal may be published to (" + answer.Code + ")"

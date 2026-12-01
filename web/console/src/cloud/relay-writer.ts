@@ -39,6 +39,7 @@ import { authenticatedRefusalKey } from "./refusal-client.js"
 import { machineCommands } from "./machine-commands.ts"
 import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
 import { isVoiceCall } from "./voice-call.ts"
+import { machineHistoryCloudFields } from "./refusal-stats-query.ts"
 
 // One admitted request may wait behind one turn, and each turn may try two
 // 30-second CLIs. Ten seconds leaves the relay enough room to deliver either
@@ -357,7 +358,7 @@ export type WriteRoute =
   | { op: "board-command"; word: Carried<"board-command"> }
   // A machine-wide read with no parameter: the dashboard's usage, or the one model catalog.
   | { op: "machine-read"; word: Carried<"machine-usage" | "model-catalog"> }
-  | { op: "api-performance"; word: Carried<"api-performance"> }
+  | { op: "api-performance" | "refusal-stats"; word: Carried<"api-performance" | "refusal-stats"> }
   | { op: "update"; word: Carried<"update"> }
   | { op: "update-fresh"; word: Carried<"update-fresh"> }
   | { op: "update-apply"; word: Carried<"update-apply"> }
@@ -549,8 +550,7 @@ export const CARRIED_READS: ReadonlySet<WriteRoute["op"]> = new Set<WriteRoute["
   "notification-settings",
   "restorable",
   "archived",
-  "machine-read",
-  "api-performance",
+  "machine-read", "api-performance", "refusal-stats",
   "copilot-work",
   "update",
   "update-fresh",
@@ -578,7 +578,7 @@ export const CARRIED_READS: ReadonlySet<WriteRoute["op"]> = new Set<WriteRoute["
  * model picker on the page reads for every agent at once.
  */
 function machineReadRoute(head: string | undefined, a: string | undefined, length: number): WriteRoute | null {
-  if (head === "api-performance" && length === 1) return { op: "api-performance", word: "api-performance" }
+  if ((head === "api-performance" || head === "refusal-stats") && length === 1) return { op: head, word: head }
   if (head === "machine" && a === "usage" && length === 2) return { op: "machine-read", word: "machine-usage" }
   if (head === "model-catalog" && length === 1) return { op: "machine-read", word: "model-catalog" }
   return null
@@ -1313,7 +1313,7 @@ export class RelayWriter {
       // whose body says what ran, what failed and the plan read again.
       if (route.op === "project-unify-apply" && isStoppedUnify(body)) return json(500, cleanAnswer(body))
       const response = json(200, cleanAnswer(body))
-      if (route.op === "api-performance") response.headers.set("Cache-Control", "no-store")
+      if (route.op === "api-performance" || route.op === "refusal-stats") response.headers.set("Cache-Control", "no-store")
       return response
     } catch (error) {
       return this.refuse(route, method, path, started, spelling, error as CloudFailureLike)
@@ -1962,22 +1962,12 @@ export class RelayWriter {
         }
         return client._machineRequest(this.host.machine, route.word, body, "read")
       }
-      case "api-performance": {
-        const fields: Record<string, unknown> = { hours: "1" }
-        const seen = new Set<string>()
-        for (const [key, value] of url.searchParams) {
-          if (seen.has(key) || key !== "hours" && key !== "until") throw failure("invalid_query", "API history accepts one hours and one until value.", 400)
-          seen.add(key)
-          if (key === "hours") {
-            if (!["1", "6", "24", "168"].includes(value)) throw failure("invalid_query", "API history accepts hours=1, 6, 24 or 168.", 400)
-            fields.hours = value
-          } else {
-            if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw failure("invalid_query", "API history needs a Unix millisecond end.", 400)
-            fields.until = Number(value)
-          }
-        }
+      case "api-performance":
+      case "refusal-stats": {
+        const parsed = machineHistoryCloudFields(route.op, url.searchParams)
+        if ("error" in parsed) throw failure("invalid_query", parsed.error, 400)
         if (typeof client._machineRequest !== "function") throw failure("cloud_not_carried", route.word, 501)
-        return client._machineRequest(this.host.machine, route.word, fields, "read", undefined, { signal: init?.signal ?? undefined })
+        return client._machineRequest(this.host.machine, route.word, parsed.fields, "read", undefined, { signal: init?.signal ?? undefined })
       }
       case "usage-overview": {
         const body = usageOverviewQuery(url.searchParams)
@@ -2940,7 +2930,7 @@ export class RelayWriter {
         ? { error: code, detail: message, route: path, ...fields }
         : { error: { code, message, ...fields } }
     const response = json(status, body)
-    if (route.op === "api-performance") response.headers.set("Cache-Control", "no-store")
+    if (route.op === "api-performance" || route.op === "refusal-stats") response.headers.set("Cache-Control", "no-store")
     return response
   }
 }

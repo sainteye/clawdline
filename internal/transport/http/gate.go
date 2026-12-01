@@ -268,20 +268,20 @@ func machineAuthed(r *http.Request) bool { return accessOf(r).machine }
 
 func (g *gate) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/api-performance" {
+		if r.URL.Path == "/v1/api-performance" || r.URL.Path == "/v1/refusal-stats" {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 		// Before anything else, and before authentication: these are about
 		// who is allowed to be asking at all, not about who they are.
 		if msg := g.crossOriginRefusal(r); msg != "" {
-			writeAuthRefusal(w, http.StatusForbidden, "forbidden", msg)
+			refuseGate(w, r, "gate.cross_origin", http.StatusForbidden, "forbidden", msg)
 			return
 		}
 		// And before that again: a path that two readers can read as two
 		// different routes is refused here, whoever is asking. See readable
 		// path below — this is the clause the `%2F` bypass walked through.
 		if !readablePath(r.URL.EscapedPath()) {
-			writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "Could not read that request")
+			refuseGate(w, r, "gate.unreadable_path", http.StatusBadRequest, "bad_request", "Could not read that request")
 			return
 		}
 		p := routePath(r)
@@ -295,40 +295,40 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 		// shell's own, and is a paired device's all the same: neither this
 		// machine's local-token exemptions nor the orchestrator door apply.
 		device := judgedAsDevice(r) || g.viaTailscale(r)
-		machine := machineScoped(p) && !device &&
-			g.verifyMachine(r.Header.Get(machineHeader))
+		machineTokenOK := !device && g.verifyMachine(r.Header.Get(machineHeader))
+		machine := machineScoped(p) && machineTokenOK
 		verdict := g.permission(r)
 		if device {
 			verdict = notThisMachine(verdict)
 		}
+		setGateCaller(r, gateAuditCaller(r, machine, machineTokenOK, verdict, p))
 		if !openPath(p) && !machine && !taskSecretRoute(r.Method, p) && !verdict.Allowed {
 			if g.err != nil {
-				writeAuthRefusal(w, http.StatusServiceUnavailable, "store_unavailable",
-					"The device store could not be read, so nothing behind the gate is answered.")
+				refuseGate(w, r, "gate.store_unavailable", http.StatusServiceUnavailable, "store_unavailable", "The device store could not be read, so nothing behind the gate is answered.")
 				return
 			}
 			// A token this daemon does hold, on a route it does not open, is
 			// not "missing or not this daemon's": saying so sent a session on
 			// 2026-10-15 looking for a stale token file when the token was
 			// fine and /v1/diagnostics simply takes a device's credential.
-			if !device && g.verifyMachine(r.Header.Get(machineHeader)) {
-				writeAuthRefusal(w, http.StatusForbidden, "forbidden", machineScopeMessage)
+			if machineTokenOK {
+				refuseGate(w, r, "gate.machine_scope", http.StatusForbidden, "forbidden", machineScopeMessage)
 				return
 			}
-			writeAuthRefusal(w, http.StatusUnauthorized, "unauthorized", unauthorizedMessage)
+			refuseGate(w, r, "gate.unauthorized", http.StatusUnauthorized, "unauthorized", unauthorizedMessage)
 			return
 		}
 		// Dispatch rules may include a person's private instructions. A paired
 		// device's read token must not see them through a GET.
 		if p == "/v1/settings/dispatch-policy" && !(verdict.Allowed && verdict.Local) {
-			writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Only this machine may read its dispatch policy.")
+			refuseGate(w, r, "gate.dispatch_policy_local_only", http.StatusForbidden, "forbidden", "Only this machine may read its dispatch policy.")
 			return
 		}
 		// Reads are exempt from what follows: they are already gated by the
 		// token, and a page elsewhere cannot read the answer.
 		if isChange(r.Method) {
 			if !fromThisPage(r) {
-				writeAuthRefusal(w, http.StatusForbidden, "forbidden", "That request did not come from this page.")
+				refuseGate(w, r, "gate.origin_mismatch", http.StatusForbidden, "forbidden", "That request did not come from this page.")
 				return
 			}
 			policyPath := p
@@ -338,12 +338,11 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 				policyPath = ""
 			}
 			if status, code, msg := writePolicy(r.Method, policyPath, machine, verdict); status != 0 {
-				writeAuthRefusal(w, status, code, msg)
+				refuseGate(w, r, writePolicyRule(msg), status, code, msg)
 				return
 			}
 			if !gateEvidenceBody(r) && !jsonOrNothing(r) {
-				writeAuthRefusal(w, http.StatusUnsupportedMediaType, "unsupported_media_type",
-					"A change is sent as application/json.")
+				refuseGate(w, r, "gate.unsupported_media_type", http.StatusUnsupportedMediaType, "unsupported_media_type", "A change is sent as application/json.")
 				return
 			}
 		}
@@ -1010,6 +1009,7 @@ func writeAuthErrorWithSource(w http.ResponseWriter, status int, e contract.Auth
 		e.DetailKey = productcopy.HTTPRefusalKey(e.Message)
 	}
 	markFixedRefusalKey(w, e.DetailKey)
+	markRefusal(w, e.Code, e.DetailKey)
 	e.RequestID = requestID()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

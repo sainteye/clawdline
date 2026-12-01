@@ -14,7 +14,7 @@ export function bootAdminCatalog(config: StringsConfig | null, baseURI: string, 
 /** The operations pages, in the order the navigation lists them. */
 export const ADMIN_ROUTES = ["overview", "accounts", "promotions", "usage", "survey", "health"] as const
 export type AdminRoute = (typeof ADMIN_ROUTES)[number]
-export const ADMIN_NAV_ROUTES = ["overview", "accounts", "promotions", "usage", "survey", "monitoring", "health"] as const
+export const ADMIN_NAV_ROUTES = ["overview", "accounts", "promotions", "usage", "survey", "monitoring"] as const
 export type AdminNavRoute = (typeof ADMIN_NAV_ROUTES)[number]
 
 export function adminNavPath(route: AdminNavRoute): string {

@@ -1071,13 +1071,12 @@ func paWriteHTTPFailure(w http.ResponseWriter, err error) {
 		status = http.StatusInternalServerError
 	}
 	if failure.Code == pa.CapacityFull && failure.Field == paBodyTooLargeField {
-		// A body past its route's bound is refused the same way every time;
-		// waiting does not make it fit.
 		status = http.StatusRequestEntityTooLarge
 	}
 	if failure.Code == pa.CapacityFull && failure.RetryAfterSeconds > 0 {
 		w.Header().Set("Retry-After", strconv.FormatInt(failure.RetryAfterSeconds, 10))
 	}
+	markRefusal(w, string(failure.Code), failure.Field)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	writeJSON(w, contract.ProjectAssistantErrorResponse{ContractVersion: pa.ContractVersion, Error: paWireFailure(failure)})

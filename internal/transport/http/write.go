@@ -41,6 +41,7 @@ func writeRefusalWithSource(w http.ResponseWriter, status int, code, detail stri
 	}
 	markFixedRefusalKey(w, key)
 	markRefusalCode(w, code)
+	markRefusalRule(w, key)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(contract.Refusal{Error: code, Detail: detail, DetailKey: key})
@@ -79,6 +80,21 @@ func markRefusalCode(w http.ResponseWriter, code string) {
 	}
 }
 
+// markRefusalRule attaches a fixed rule tag or detail key for refusal statistics.
+func markRefusalRule(w http.ResponseWriter, rule string) {
+	for w != nil && rule != "" {
+		if c, ok := w.(interface{ ClawdlineRefusalRule(string) }); ok {
+			c.ClawdlineRefusalRule(rule)
+			return
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = u.Unwrap()
+	}
+}
+
 // writeRefusalAbout is writeRefusal for a refusal that can name what it was
 // pointed at: a route this daemon does not own.
 func writeRefusalAbout(w http.ResponseWriter, status int, code, detail string, about contract.Refusal) {
@@ -94,6 +110,7 @@ func writeRefusalAboutWithSource(w http.ResponseWriter, status int, code, detail
 	}
 	markFixedRefusalKey(w, about.DetailKey)
 	markRefusalCode(w, code)
+	markRefusalRule(w, about.DetailKey)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(about)

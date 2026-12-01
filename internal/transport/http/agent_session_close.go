@@ -90,13 +90,19 @@ func (s *Server) agentCloseSession(w http.ResponseWriter, r *http.Request, termi
 	}
 	switch {
 	case audit.State == string(contract.CloseabilityStateBlocked):
-		markFixedRefusalKey(w, fixedRefusalKey("This Session still has unfinished work."))
+		key := fixedRefusalKey("This Session still has unfinished work.")
+		markFixedRefusalKey(w, key)
+		markRefusalCode(w, "close_blocked")
+		markRefusalRule(w, key)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(closeRefusalWire("close_blocked", "This Session still has unfinished work.", audit.Reasons))
 		return
 	case audit.State != string(contract.CloseabilityStateSafe):
-		markFixedRefusalKey(w, fixedRefusalKey("What this Session owes could not be read clearly enough to close it."))
+		key := fixedRefusalKey("What this Session owes could not be read clearly enough to close it.")
+		markFixedRefusalKey(w, key)
+		markRefusalCode(w, "closeability_unknown")
+		markRefusalRule(w, key)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(closeRefusalWire("closeability_unknown", "What this Session owes could not be read clearly enough to close it.", audit.Reasons))

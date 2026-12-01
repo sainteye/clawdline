@@ -48,6 +48,7 @@ type ownedMCPServer struct {
 	server      *http.Server
 	listener    net.Listener
 	token       string
+	botID       string
 	tools       app.NativeTools
 	limits      Limits
 	slots       chan struct{}
@@ -82,7 +83,7 @@ func (c *Client) openMCP(parent context.Context, q app.OpenRequest) (OwnedMCP, e
 		return OwnedMCP{}, refusal(pa.Offline, "mcp_listener")
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &ownedMCPServer{ctx: ctx, cancel: cancel, listener: listener, token: hex.EncodeToString(secret[:]), tools: q.Tools, extensions: q.Extensions.Connectors, limits: c.l, slots: c.rpcSlots, done: make(chan struct{}), stopDone: make(chan struct{})}
+	s := &ownedMCPServer{ctx: ctx, cancel: cancel, listener: listener, token: hex.EncodeToString(secret[:]), botID: q.Bot.Key.BotID, tools: q.Tools, extensions: q.Extensions.Connectors, limits: c.l, slots: c.rpcSlots, done: make(chan struct{}), stopDone: make(chan struct{})}
 	s.stdio = make([]*connectorStdio, len(q.Extensions.Connectors))
 	for index, connector := range q.Extensions.Connectors {
 		if connector.Executable == "" {
@@ -512,7 +513,7 @@ func (s *ownedMCPServer) request(ctx context.Context, f frame) (any, error) {
 		}
 		value, err := s.callTool(ctx, q.Name, q.Arguments)
 		if err != nil {
-			logToolRefusal(q.Name, err)
+			logToolRefusal(s.botID, q.Name, err)
 			return mcpFailureResult(q.Name, q.Arguments, err), nil
 		}
 		result := mcpToolResult(value, false)
@@ -1616,11 +1617,13 @@ func (s *ownedMCPServer) questionTool(ctx context.Context, name string, argument
 // logToolRefusal writes one daemon log line for every refused Bot tool call,
 // so a permission rule that stops a Bot can be checked afterwards instead of
 // being visible only inside that Bot's conversation.
-func logToolRefusal(tool string, err error) {
+func logToolRefusal(botID, tool string, err error) {
 	field := ""
 	var failure *pa.Failure
 	if errors.As(err, &failure) {
 		field = failure.Field
 	}
-	log.Printf("refusal: bot tool %s %s field=%s", tool, pa.Code(err), field)
+	code := pa.Code(err)
+	log.Printf("refusal: bot tool %s %s field=%s", tool, code, field)
+	notifyToolRefusalObservers(botID, tool, string(code), field)
 }

@@ -192,7 +192,7 @@ export function AdminGate({ declared }: { declared: string }) {
     else void start()
   }, [start])
   const healthFetch = useMemo<typeof fetch>(() => (url, init) => fetch(url, init), [])
-  const navigationRoute = health?.screen === "M03" && health.performance ? "monitoring" : route
+  const navigationRoute: AdminNavRoute = route === "health" ? "monitoring" : route
   const pageTitle = say(`nav_${navigationRoute}`)
 
   useEffect(() => {

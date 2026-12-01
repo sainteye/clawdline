@@ -13828,6 +13828,241 @@
   },
   {
     "Register": "daemon",
+    "Name": "diagnostics.refusal_bucket_rows",
+    "Class": "observation",
+    "Unit": "rows",
+    "Limit": 50000,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Routine": true,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxBucketRows"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_field_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 128,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxFieldBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_hours",
+    "Class": "observation",
+    "Unit": "rows",
+    "Limit": 721,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Routine": true,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxHours"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_query_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 2097152,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxQueryBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_query_rows",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 200,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxQueryRows",
+      "internal/domain/refusalmetrics.topLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_query_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 2,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxQuerySeconds"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_queue",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 1024,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxQueue",
+      "internal/domain/refusalmetrics.New:chan(queue)"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_readers",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 2,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxReaders",
+      "internal/domain/refusalmetrics.New:chan(readers)"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_recent_rows",
+    "Class": "observation",
+    "Unit": "rows",
+    "Limit": 2000,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Routine": true,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxRecentRows"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_retention",
+    "Class": "observation",
+    "Unit": "seconds",
+    "Limit": 2595600,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Routine": true,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxRetentionSeconds"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_store",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 33554432,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxStoreBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.refusal_target_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 256,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/refusalmetrics.MaxTargetBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "diagnostics.report_bytes",
     "Class": "buffer",
     "Unit": "bytes",

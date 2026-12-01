@@ -609,6 +609,7 @@ func writeTerminalRefusal(w http.ResponseWriter, err error, viewer *terminalView
 	if !ok {
 		status = http.StatusInternalServerError
 	}
+	markRefusalCode(w, string(out.Error))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(out)

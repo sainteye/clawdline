@@ -1282,6 +1282,10 @@ func TestEveryOperationIsAnsweredAsItself(t *testing.T) {
 		body:    map[string]any{"type": "api-performance", "session": machine, "request": "req-performance", "hours": "1"},
 		session: machine, name: "read:req-performance", code: "read_transcript_unavailable", status: 503,
 	}, {
+		word:    "refusal-stats",
+		body:    map[string]any{"type": "refusal-stats", "session": machine, "request": "req-refusal-stats", "hours": "24"},
+		session: machine, name: "read:req-refusal-stats", code: "read_transcript_unavailable", status: 503,
+	}, {
 		// The dashboard behind the session counts: machine-wide and
 		// parameterless, as the local route is.
 		word:    "machine-usage",

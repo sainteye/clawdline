@@ -715,6 +715,18 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `diagnostics.doctor_report_bytes` | 8192 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `diagnostics.doctor_version_bytes` | 4096 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `diagnostics.doctor_version_seconds` | 3 | `seconds` | `expire` | `diagnostics, sender` | — |
+| `diagnostics.refusal_bucket_rows` | 50000 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `diagnostics.refusal_field_bytes` | 128 | `bytes` | `refuse` | `diagnostics` | — |
+| `diagnostics.refusal_hours` | 721 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `diagnostics.refusal_query_bytes` | 2097152 | `bytes` | `refuse` | `diagnostics` | — |
+| `diagnostics.refusal_query_rows` | 200 | `rows` | `refuse` | `diagnostics` | — |
+| `diagnostics.refusal_query_seconds` | 2 | `seconds` | `refuse` | `diagnostics` | — |
+| `diagnostics.refusal_queue` | 1024 | `rows` | `refuse` | `diagnostics` | — |
+| `diagnostics.refusal_readers` | 2 | `rows` | `refuse` | `diagnostics` | — |
+| `diagnostics.refusal_recent_rows` | 2000 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `diagnostics.refusal_retention` | 2595600 | `seconds` | `evict_oldest` | `diagnostics` | — |
+| `diagnostics.refusal_store` | 33554432 | `bytes` | `refuse` | `diagnostics` | — |
+| `diagnostics.refusal_target_bytes` | 256 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.report_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `diagnostics.route_latency_samples` | 256 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `diagnostics.route_stat_keys` | 512 | `rows` | `coalesce` | `diagnostics` | — |

@@ -304,7 +304,10 @@ func (s *Server) closeEvidence(w http.ResponseWriter, ctx context.Context, id, e
 			writeRefusal(w, http.StatusConflict, "close_not_proven", "The Session changed since it was shown. Read it again before closing.")
 			return false
 		case "close_blocked":
-			markFixedRefusalKey(w, fixedRefusalKey("This Session still has unfinished work."))
+			key := fixedRefusalKey("This Session still has unfinished work.")
+			markFixedRefusalKey(w, key)
+			markRefusalCode(w, "close_blocked")
+			markRefusalRule(w, key)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusConflict)
 			_ = json.NewEncoder(w).Encode(closeRefusalWire("close_blocked", "This Session still has unfinished work.", c.Reasons))
@@ -365,6 +368,8 @@ const rootCloseReceiptDetailKey = "http.7e63fd158afd2797"
 
 func writeRootCloseReceiptRefusal(w http.ResponseWriter) {
 	markFixedRefusalKey(w, rootCloseReceiptDetailKey)
+	markRefusalCode(w, "root_close_receipt_not_recorded")
+	markRefusalRule(w, rootCloseReceiptDetailKey)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusInternalServerError)
 	_ = json.NewEncoder(w).Encode(contract.Refusal{Error: "root_close_receipt_not_recorded",
@@ -644,13 +649,15 @@ func writeActionRefusal(w http.ResponseWriter, err error) {
 				Mover:       wireCloseMover(r.Mover, ""),
 			})
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
 		wire := closeRefusalWire(ref.Code, ref.Detail, reasons)
 		if ref.RawDetail || ref.Cause != nil {
 			wire = closeRefusalWireRaw(ref.Code, ref.Detail, reasons)
 		}
 		markFixedRefusalKey(w, wire.DetailKey)
+		markRefusalCode(w, ref.Code)
+		markRefusalRule(w, wire.DetailKey)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(wire)
 		return
 	}

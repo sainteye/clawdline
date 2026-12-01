@@ -134,6 +134,7 @@ func snippetLimits() snippet.Limits {
 }
 
 func writeSnippetRefusal(w http.ResponseWriter, ref *snippet.Refusal) {
+	markRefusalCode(w, ref.Code)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(ref.Status)
 	_ = json.NewEncoder(w).Encode(snippetRefusalWire{

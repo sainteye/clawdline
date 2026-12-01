@@ -238,6 +238,7 @@ var generatedDecoders = map[string]genDecoder{
 	"push-key":                                    genDecodePushKey,
 	"push-test":                                   genDecodePushTest,
 	"push-unsubscribe":                            genDecodePushUnsubscribe,
+	"refusal-stats":                               genDecodeRefusalStats,
 	"restorable-sessions":                         genDecodeRestorableSessions,
 	"restore-archived":                            genDecodeRestoreArchived,
 	"restore-sessions":                            genDecodeRestoreSessions,
@@ -6631,6 +6632,40 @@ func genDecodePushUnsubscribe(b body) (plan, LocalRequest, bool) {
 	req := LocalRequest{Method: "POST", Path: path}
 	req.Header = asDevice()
 	req.Body = b.genFields(map[string]genValue{"id": genValue{from: "id"}})
+	return p, req, true
+}
+
+// genDecodeRefusalStats is the `refusal-stats` row's decode.
+func genDecodeRefusalStats(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "hours", "request", "session"},
+		[]string{"type", "hours", "request", "session", "source"},
+		[]string{"type", "hours", "kind", "request", "session"},
+		[]string{"type", "hours", "kind", "request", "session", "source"},
+		[]string{"type", "hours", "recent_limit", "request", "session"},
+		[]string{"type", "hours", "kind", "recent_limit", "request", "session", "source"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("hours", genRule{kind: "string", enum: []string{"1", "6", "24", "168", "720"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("kind", genRule{kind: "string", enum: []string{"permission_denied", "error"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("recent_limit", genRule{kind: "integer", min: genInt(1), max: genInt(200)}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("source", genRule{kind: "string", enum: []string{"http", "bot_tool", "cloud"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/refusal-stats"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"hours": genValue{from: "hours"}, "kind": genValue{from: "kind"}, "recent_limit": genValue{from: "recent_limit"}, "source": genValue{from: "source"}})
 	return p, req, true
 }
 

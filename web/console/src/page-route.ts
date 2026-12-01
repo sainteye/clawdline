@@ -53,12 +53,13 @@ export function workProjectID(routeProject: string, projects: readonly WorkRoute
  *  administrator section, so a typed `#page=transparency` is no way in for anyone else. */
 export function pageAdmitted(
   name: string,
-  { knows, peerAccess, operationsAccess }: { knows: (name: string) => boolean; peerAccess: boolean; operationsAccess: boolean },
+  { knows, peerAccess, operationsAccess, localOwner = false }: { knows: (name: string) => boolean; peerAccess: boolean; operationsAccess: boolean; localOwner?: boolean },
 ): boolean {
   // Bots is admitted only by its enabled Session entry and owns nested history there.
   if (name === "project-assistants") return false
   if (name === "peer-access") return peerAccess
   if (name === "transparency") return operationsAccess && knows(name)
+  if (name === "refusal-stats") return (operationsAccess || localOwner) && knows(name)
   return knows(name)
 }
 

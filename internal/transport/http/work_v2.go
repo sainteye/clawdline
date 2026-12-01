@@ -472,7 +472,7 @@ func (s *Server) writeWorkV2Error(w http.ResponseWriter, err error) {
 	var we *app.WorkError
 	if errors.As(err, &we) {
 		if len(we.Fields) > 0 {
-			// A field conflict names its fields beside the ordinary refusal.
+			markRefusalCode(w, we.Code)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(we.Status)
 			_ = json.NewEncoder(w).Encode(struct {

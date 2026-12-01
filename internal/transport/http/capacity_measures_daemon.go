@@ -143,24 +143,42 @@ func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
 		},
 	}
 	for _, e := range capacity.Register() {
-		if !strings.HasPrefix(e.Name, "diagnostics.api_") {
+		if strings.HasPrefix(e.Name, "diagnostics.api_") {
+			name := strings.TrimPrefix(e.Name, "diagnostics.api_")
+			out[e.Name] = func() capacity.Reading {
+				rt := s.routeStatsTable().performance.Load()
+				if rt == nil {
+					_, err := os.Stat(filepath.Join(s.cfg.Dir, "api-performance", "history.sqlite"))
+					if errors.Is(err, os.ErrNotExist) {
+						return capacity.Reading{Known: true, Note: "monitoring has not started; no local history exists"}
+					}
+					return capacity.Unmeasured("owner-local API monitoring is not running")
+				}
+				n, known := rt.Usage(name)
+				if !known {
+					return capacity.Unmeasured("owner-local API storage is unavailable")
+				}
+				return capacity.Reading{Known: true, Used: n, Note: "owner-local operational aggregates; not uploaded"}
+			}
 			continue
 		}
-		name := strings.TrimPrefix(e.Name, "diagnostics.api_")
-		out[e.Name] = func() capacity.Reading {
-			rt := s.routeStatsTable().performance.Load()
-			if rt == nil {
-				_, err := os.Stat(filepath.Join(s.cfg.Dir, "api-performance", "history.sqlite"))
-				if errors.Is(err, os.ErrNotExist) {
-					return capacity.Reading{Known: true, Note: "monitoring has not started; no local history exists"}
+		if strings.HasPrefix(e.Name, "diagnostics.refusal_") {
+			name := strings.TrimPrefix(e.Name, "diagnostics.refusal_")
+			out[e.Name] = func() capacity.Reading {
+				rt := s.routeStatsTable().refusals.Load()
+				if rt == nil {
+					_, err := os.Stat(filepath.Join(s.cfg.Dir, "refusal-metrics", "history.sqlite"))
+					if errors.Is(err, os.ErrNotExist) {
+						return capacity.Reading{Known: true, Note: "refusal tracking has not started; no local history exists"}
+					}
+					return capacity.Unmeasured("owner-local refusal tracking is not running")
 				}
-				return capacity.Unmeasured("owner-local API monitoring is not running")
+				n, known := rt.Usage(name)
+				if !known {
+					return capacity.Unmeasured("owner-local refusal storage is unavailable")
+				}
+				return capacity.Reading{Known: true, Used: n, Note: "owner-local refusal aggregates; not uploaded"}
 			}
-			n, known := rt.Usage(name)
-			if !known {
-				return capacity.Unmeasured("owner-local API storage is unavailable")
-			}
-			return capacity.Reading{Known: true, Used: n, Note: "owner-local operational aggregates; not uploaded"}
 		}
 	}
 	return out

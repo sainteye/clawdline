@@ -78,6 +78,11 @@
     },
     {
       "method": "*",
+      "pattern": "/v1/refusal-stats",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
       "pattern": "/reports/",
       "guide": "report"
     },

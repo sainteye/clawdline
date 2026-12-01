@@ -11583,6 +11583,26 @@
       "decode": {"reply": "action", "fields": {"id": {"type": "string", "non_empty": true}}, "route": {"path": "/v1/push/unsubscribe", "body": {"fields": {"id": {"from": "id"}}}}}
     },
     {
+      "op": "refusal-stats",
+      "kind": "read",
+      "write_gate": false,
+      "console": "carried",
+      "console_route": "GET /v1/refusal-stats",
+      "console_seam": "writer",
+      "console_note": "Machine-owned permission-denial and error-code statistics read by its paired owner; no operator ingest or global machine selection.",
+      "local": {"method": "GET"},
+      "example": {"hours": "24", "kind": "permission_denied", "recent_limit": 50, "request": "req-refusal-stats", "session": "__clawdline_machine__", "source": "http"},
+      "shapes": [
+        {"body": ["hours", "request", "session"], "path": "/v1/refusal-stats", "query": ["hours"]},
+        {"body": ["hours", "request", "session", "source"], "path": "/v1/refusal-stats", "query": ["hours", "source"]},
+        {"body": ["hours", "kind", "request", "session"], "path": "/v1/refusal-stats", "query": ["hours", "kind"]},
+        {"body": ["hours", "kind", "request", "session", "source"], "path": "/v1/refusal-stats", "query": ["hours", "kind", "source"]},
+        {"body": ["hours", "recent_limit", "request", "session"], "path": "/v1/refusal-stats", "query": ["hours", "recent_limit"]},
+        {"body": ["hours", "kind", "recent_limit", "request", "session", "source"], "path": "/v1/refusal-stats", "query": ["hours", "kind", "recent_limit", "source"]}
+      ],
+      "decode": {"reply": "machine", "fields": {"hours": {"type": "string", "enum": ["1", "6", "24", "168", "720"]}, "source": {"type": "string", "enum": ["http", "bot_tool", "cloud"]}, "kind": {"type": "string", "enum": ["permission_denied", "error"]}, "recent_limit": {"type": "integer", "min": 1, "max": 200}}, "route": {"path": "/v1/refusal-stats", "query": {"hours": {"from": "hours"}, "source": {"from": "source"}, "kind": {"from": "kind"}, "recent_limit": {"from": "recent_limit"}}}}
+    },
+    {
       "op": "restorable-sessions",
       "kind": "read",
       "write_gate": false,

@@ -477,6 +477,8 @@ func writeVoiceFailure(w http.ResponseWriter, err error) {
 }
 
 func writeVoiceRefusal(w http.ResponseWriter, status int, code, detail, reason string) {
+	markRefusalCode(w, code)
+	markRefusalRule(w, reason)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(contract.VoiceRefusal{Error: code, Detail: detail, Reason: reason})

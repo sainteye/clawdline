@@ -1,0 +1,149 @@
+package refusalmetrics
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestRecordQueryPersistAndFilter(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 1, 12, 30, 0, 0, time.UTC)
+	rt := New(Options{Dir: dir, Build: "test-build", Now: func() time.Time { return now }})
+
+	rt.Record(Event{
+		At:     now.Add(-10 * time.Minute),
+		Source: SourceHTTP,
+		Status: 403,
+		Code:   "forbidden",
+		Target: "POST /v1/settings",
+		Caller: "device_readonly",
+		Rule:   "gate.write_readonly",
+	})
+	rt.Record(Event{
+		At:     now.Add(-5 * time.Minute),
+		Source: SourceHTTP,
+		Status: 403,
+		Code:   "forbidden",
+		Target: "POST /v1/settings",
+		Caller: "device_readonly",
+		Rule:   "gate.write_readonly",
+	})
+	rt.Record(Event{
+		At:      now.Add(-2 * time.Minute),
+		Source:  SourceBotTool,
+		Code:    "pa_invalid",
+		Target:  "message_work",
+		Caller:  "bot",
+		Rule:    "task_id",
+		Subject: "bot-atlas",
+	})
+	rt.Record(Event{
+		At:     now.Add(-1 * time.Minute),
+		Source: SourceCloud,
+		Status: 403,
+		Code:   "read_only_channel",
+		Target: "cloud:send",
+		Caller: "cloud",
+		Rule:   "mac_preflight",
+	})
+
+	sum, err := rt.Query(context.Background(), Filter{Hours: 24})
+	if err != nil {
+		t.Fatalf("Query failed: %v", err)
+	}
+	if sum.Totals.Total != 4 || sum.Totals.PermissionDenied != 3 || sum.Totals.Error != 1 {
+		t.Fatalf("unexpected totals: %+v", sum.Totals)
+	}
+	if sum.Totals.BySource[SourceHTTP] != 2 || sum.Totals.BySource[SourceBotTool] != 1 || sum.Totals.BySource[SourceCloud] != 1 {
+		t.Fatalf("unexpected by_source: %+v", sum.Totals.BySource)
+	}
+	if len(sum.TopPermissions) != 2 || sum.TopPermissions[0].Count != 2 || sum.TopPermissions[0].Rule != "gate.write_readonly" {
+		t.Fatalf("unexpected top_permissions: %+v", sum.TopPermissions)
+	}
+	if len(sum.TopErrors) != 1 || sum.TopErrors[0].Code != "pa_invalid" || sum.TopErrors[0].Target != "message_work" {
+		t.Fatalf("unexpected top_errors: %+v", sum.TopErrors)
+	}
+	if len(sum.Recent) != 4 || sum.Recent[0].Code != "read_only_channel" {
+		t.Fatalf("unexpected recent: %+v", sum.Recent)
+	}
+
+	// Filter by source=bot_tool
+	botSum, err := rt.Query(context.Background(), Filter{Hours: 24, Source: SourceBotTool})
+	if err != nil {
+		t.Fatalf("bot Query failed: %v", err)
+	}
+	if botSum.Totals.Total != 1 || len(botSum.Recent) != 1 || botSum.Recent[0].Subject != "bot-atlas" {
+		t.Fatalf("unexpected bot summary: %+v", botSum)
+	}
+
+	if err := rt.Close(context.Background()); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+
+	// Reopen from disk and confirm durability across daemon restart.
+	rt2 := New(Options{Dir: dir, Build: "test-build-2", Now: func() time.Time { return now }})
+	defer rt2.Close(context.Background())
+
+	reloaded, err := rt2.Query(context.Background(), Filter{Hours: 24})
+	if err != nil {
+		t.Fatalf("reloaded Query failed: %v", err)
+	}
+	if reloaded.Totals.Total != 4 || reloaded.Totals.PermissionDenied != 3 || reloaded.Totals.Error != 1 {
+		t.Fatalf("unexpected reloaded totals: %+v", reloaded.Totals)
+	}
+}
+
+func TestRetentionAndRecentPruning(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	rt := New(Options{
+		Dir: dir,
+		Now: func() time.Time { return now },
+		Limit: func(name string) int64 {
+			if name == "recent_rows" {
+				return 3
+			}
+			return 0
+		},
+	})
+	defer rt.Close(context.Background())
+
+	// Old event past 30d retention
+	rt.Record(Event{At: now.Add(-35 * 24 * time.Hour), Source: SourceHTTP, Status: 500, Code: "ancient", Target: "GET /v1/old", Caller: "local"})
+	for i := 0; i < 5; i++ {
+		rt.Record(Event{At: now.Add(time.Duration(i-5) * time.Minute), Source: SourceHTTP, Status: 400, Code: "bad_request", Target: "POST /v1/test", Caller: "device"})
+	}
+
+	sum, err := rt.Query(context.Background(), Filter{Hours: 720, RecentLimit: 50})
+	if err != nil {
+		t.Fatalf("Query failed: %v", err)
+	}
+	if sum.Totals.Total != 5 {
+		t.Fatalf("expected old event pruned and 5 retained, got %d", sum.Totals.Total)
+	}
+	if len(sum.Recent) != 3 {
+		t.Fatalf("expected recent rows capped at 3, got %d", len(sum.Recent))
+	}
+}
+
+func TestClassifyKind(t *testing.T) {
+	if got := ClassifyKind(SourceHTTP, 403, "something_custom"); got != KindPermissionDenied {
+		t.Fatalf("403 must be permission_denied, got %s", got)
+	}
+	if got := ClassifyKind(SourceHTTP, 401, "unauthorized"); got != KindPermissionDenied {
+		t.Fatalf("401 must be permission_denied, got %s", got)
+	}
+	if got := ClassifyKind(SourceBotTool, 0, "pa_scope_denied"); got != KindPermissionDenied {
+		t.Fatalf("pa_scope_denied must be permission_denied, got %s", got)
+	}
+	if got := ClassifyKind(SourceBotTool, 0, "pa_invalid"); got != KindError {
+		t.Fatalf("pa_invalid must be error, got %s", got)
+	}
+	if got := ClassifyKind(SourceCloud, 403, "read_only_channel"); got != KindPermissionDenied {
+		t.Fatalf("read_only_channel must be permission_denied, got %s", got)
+	}
+	if got := ClassifyKind(SourceHTTP, 500, "internal"); got != KindError {
+		t.Fatalf("500 internal must be error, got %s", got)
+	}
+}

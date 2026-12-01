@@ -123,6 +123,7 @@ func writeRoutineHookFailure(w http.ResponseWriter, err error) {
 			status, code = http.StatusConflict, "webhook_outcome_unknown"
 		}
 	}
+	markRefusalCode(w, code)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {

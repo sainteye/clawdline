@@ -549,6 +549,7 @@ func (s *Server) routeTable() []route {
 		// device, at read level, into two fixed files (diagnostics_report.go).
 		{Route{"POST", diagnosticReportRoute}, s.diagnosticsReport},
 		{Route{"*", "/v1/api-performance"}, s.apiPerformanceRoute},
+		{Route{"*", "/v1/refusal-stats"}, s.refusalStatsRoute},
 		{Route{"*", "/v1/capacity"}, s.capacityRoute},
 		// What the connection-health watchdog sees now and its journal
 		// (connection_health.go). This machine's own token, never via Cloud.

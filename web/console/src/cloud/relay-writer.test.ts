@@ -2766,6 +2766,7 @@ test("every read the writer carries is one it waits for", () => {
     ["/v1/sessions/archived", "archived"],
     ["/v1/machine/usage", "machine-read"],
     ["/v1/api-performance", "api-performance"],
+    ["/v1/refusal-stats", "refusal-stats"],
     ["/v1/update", "update"],
     ["/v1/update/fresh", "update-fresh"],
     ["/v1/verifications", "verification-read"],
@@ -2811,6 +2812,20 @@ test("a phone edits a custom notification rule on the chosen machine", async () 
   assert.equal((await reader.fetch("/v1/notification-rules", post({ action: "create", rule }))).status, 200)
   assert.deepEqual(client.calls.pop(), ["_machineRequest", "mac-a", "notification-rules-update", { changes: { action: "create", rule } }, "action"])
   assert.equal((await reader.fetch("/v1/notification-rules?all=1")).status, 501)
+})
+
+test("refusal stats read carries its filter parameters across Cloud relay", async () => {
+  const client = new FakeClient()
+  const { reader } = seam(client)
+  const res = await reader.fetch("/v1/refusal-stats?hours=168&source=bot_tool&kind=permission_denied&recent_limit=50")
+  assert.equal(res.status, 200)
+  assert.deepEqual(client.calls.pop(), [
+    "_machineRequest",
+    "mac-a",
+    "refusal-stats",
+    { hours: "168", source: "bot_tool", kind: "permission_denied", recent_limit: 50 },
+    "read",
+  ])
 })
 
 

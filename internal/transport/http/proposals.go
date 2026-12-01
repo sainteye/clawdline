@@ -606,6 +606,10 @@ func (s *Server) participationWrite(w http.ResponseWriter, r *http.Request, k st
 	replay, proceed := s.claimOnce(w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
 		store.ReceiptPolicy{}, "idempotency_key_reused")
 	if replay != nil {
+		if replay.Status >= 400 {
+			markRefusalCode(w, extractRefusalCode(replay.Body))
+			markRefusalRule(w, "receipt_replay")
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Idempotent-Replayed", "true")
 		w.WriteHeader(replay.Status)

@@ -117,3 +117,10 @@ test("a typed reach-page address opens it only for an administrator", () => {
   // An administrator cannot open a page this console does not have.
   assert.equal(pageAdmitted("transparency", { knows: () => false, peerAccess: false, operationsAccess: true }), false)
 })
+
+test("refusal-stats opens for an administrator or local machine owner only", () => {
+  const built = (name: string) => ["sessions", "refusal-stats"].includes(name)
+  assert.equal(pageAdmitted("refusal-stats", { knows: built, peerAccess: false, operationsAccess: false, localOwner: false }), false)
+  assert.equal(pageAdmitted("refusal-stats", { knows: built, peerAccess: false, operationsAccess: true, localOwner: false }), true)
+  assert.equal(pageAdmitted("refusal-stats", { knows: built, peerAccess: false, operationsAccess: false, localOwner: true }), true)
+})

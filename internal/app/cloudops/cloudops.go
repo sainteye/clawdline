@@ -108,6 +108,9 @@ type Answer struct {
 	// named; empty otherwise. Like Code it is already in the payload, and it
 	// is logged so a pa_invalid on this machine says which field it was.
 	Field string
+	// Layer names where a refusal was decided (`mac_preflight`, `mac_route`,
+	// `mac_reply`, `mac_transport`), empty on success.
+	Layer string
 	// Payload is the JSON object to seal. Empty when Session is empty.
 	Payload []byte
 	// Subject is the session the request was about, whether or not there is a
@@ -554,7 +557,7 @@ func (b Bridge) serveRead(ctx context.Context, cmd Command, parsed body, o op) A
 		return b.publish(cmd, plan, Refusal{Status: 400, Code: "unknown_command",
 			Message: "This machine does not know that Cloud command.", fixedCopy: true}, nil)
 	}
-	if o.name == "api-performance" {
+	if o.name == "api-performance" || o.name == "refusal-stats" {
 		// Machine history stays on the machine and crosses only to its verified
 		// paired reader. Recheck key, capability and revocation after the read.
 		if refusal, denied := b.authorizeTranscript(ctx, cmd.Sender, cmd.VerifiedKey); denied {

@@ -362,6 +362,9 @@ export const CARRIED = {
   "push-subscribe": "POST /v1/push/subscribe",
   "push-test": "POST /v1/push/test",
   "push-unsubscribe": "POST /v1/push/unsubscribe",
+  // Machine-owned permission-denial and error-code statistics read by its
+  // paired owner; no operator ingest or global machine selection.
+  "refusal-stats": "GET /v1/refusal-stats",
   // The sessions a reboot took away (docs/session-restore.md), offered where
   // the empty session list stands (`session/Restore.tsx`). The read is the
   // machine's; the two commands carry the sheet's press key as their request.

@@ -12,6 +12,7 @@ import { accessProblemAfterRead, readProblemIsTransient, readProblemOffersPairin
 import { toast } from "../overlays/toast.js"
 import { CloudReadProblem } from "./CloudReadProblem.js"
 import { dashboardFetch } from "./dashboard-reader.js"
+import { useConsoleMachines } from "../pages/refusal-stats/useCloudMachines.js"
 import { readMachineUsage } from "../machine/read.js"
 import { Start } from "../session/Start.js"
 import { SurveyCoordinator } from "../onboarding/Survey.js"
@@ -1682,9 +1683,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     },
     [machineList, names, registered, forgotten],
   )
-  const quickMachines = shown.phase === "ready" ? shown.machines.filter((machine) => machine.selectable) : []
-  // Decide before paint. React runs the opening effect after paint, so showing
-  // the picker while that effect chooses the fleet creates a visible flash.
+  const { quickMachines, refusalStatsMachines } = useConsoleMachines(shown, client)
   const opening = useMemo(() => {
     if (screen.at !== "machines" || managingMachines || rosterPending || rosterFailed || !who ||
       machineList.phase === "loading" || shown.phase !== "ready") return null
@@ -2393,7 +2392,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
         productVersion={transport.config.build || "unknown"} /> : null}
       {chosen && who && transport.kind === "cloud" && screen.at === "console" && (
         <CloudAccountContext.Provider value={{ apiOrigin: transport.config.apiOrigin, deviceID: who.device }}>
-          <App cloudOperationsAccess={operationsAccess} cloudOperationsAttention={operationsAttention} key={fleetScope ? "fleet" : reading ?? chosen.id} aside={aside} hideSessionCounts={fleetScope}
+          <App cloudOperationsAccess={operationsAccess} cloudOperationsAttention={operationsAttention} refusalStatsMachines={refusalStatsMachines} key={fleetScope ? "fleet" : reading ?? chosen.id} aside={aside} hideSessionCounts={fleetScope}
             cloudPairingProgress={pairingProgress}
             projectAssistants={assistantRegistry} viewPluginSources={viewSources}
             onOpenAssistantWork={openAssistantWork} assistantWorkIntent={assistantWorkIntent} onAssistantWorkOpened={assistantWorkOpened}

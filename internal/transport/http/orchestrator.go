@@ -1037,8 +1037,10 @@ func writeBrokerRefusal(w http.ResponseWriter, ref orchestrator.Refusal) {
 		if key := productcopy.HTTPRefusalKey(ref.Message); key != "" {
 			body["detail_key"] = key
 			markFixedRefusalKey(w, key)
+			markRefusalRule(w, key)
 		}
 	}
+	markRefusalCode(w, ref.Code)
 	for k, v := range ref.Extra {
 		// The envelope's own three keys are never overwritten by an extra: a
 		// refusal that could rename its own code is a refusal a caller cannot

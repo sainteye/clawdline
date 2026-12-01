@@ -325,7 +325,7 @@ func serve() {
 	cloudCtx, stopCloud := context.WithCancel(context.Background())
 	defer stopCloud()
 	srv.StartVoiceWork(cloudCtx)
-	stopAPIPerformance := srv.StartAPIPerformance(cloudCtx)
+	stopAPIPerformance := startLocalObservability(cloudCtx, srv)
 	defer stopAPIPerformance()
 	stopCodeGraph := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), connectionHealthStopTimeout)
@@ -447,6 +447,15 @@ func serve() {
 // a machine that was never enrolled must all leave a working local daemon
 // behind. Each of those is recorded where `/v1/cloud/status` can say it, which
 // is the difference between a quiet failure and a legible one.
+func startLocalObservability(ctx context.Context, srv *httptransport.Server) func() {
+	stopPerf := srv.StartAPIPerformance(ctx)
+	stopRefusals := srv.StartRefusalMetrics(ctx)
+	return func() {
+		stopRefusals()
+		stopPerf()
+	}
+}
+
 func startCloudLine(ctx context.Context, cfg config.Config, srv *httptransport.Server) func() {
 	ctx, stopAll := context.WithCancel(ctx)
 	admit := cloudAdmission(cfg.Dir)
@@ -467,6 +476,7 @@ func startCloudLine(ctx context.Context, cfg config.Config, srv *httptransport.S
 		// exactly the handler a paired browser on this machine's own network
 		// reaches — one set of permission checks, not two.
 		Handler:               srv.Handler(),
+		OnRefusal:             srv.RecordCloudRefusal,
 		TerminalService:       srv.CloudTerminalService,
 		TerminalProject:       srv.CloudTerminalProject,
 		PeerReceipts:          srv.PeerReceipts(),

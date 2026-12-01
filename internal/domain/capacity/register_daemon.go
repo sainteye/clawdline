@@ -138,5 +138,5 @@ func legacyDaemonBounds() []Entry {
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/http.MaxRouteLatencySamples"},
 		},
-	}, apiPerformanceBounds()...)
+	}, append(apiPerformanceBounds(), refusalMetricsBounds()...)...)
 }

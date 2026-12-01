@@ -165,16 +165,21 @@ func payload(name string, status int, body json.RawMessage, failure map[string]a
 // the body named no waiter this machine may safely settle — an older page's
 // send, a malformed read with no request id — and the caller records it.
 func (b Bridge) settle(p plan, status int, code string, ok json.RawMessage, failure map[string]any) Answer {
+	layer, _ := failure["layer"].(string)
 	if p.name == "" || p.session == "" {
-		return Answer{Status: status, Code: code, Subject: p.session}
+		return Answer{Status: status, Code: code, Layer: layer, Subject: p.session}
 	}
-	return Answer{Session: p.session, Name: p.name, Status: status, Code: code, Subject: p.session,
+	return Answer{Session: p.session, Name: p.name, Status: status, Code: code, Layer: layer, Subject: p.session,
 		Payload: payload(p.name, status, ok, failure)}
 }
 
 // notice is a refusal decided with no plan at all.
 func (b Bridge) notice(_ Command, r Refusal) Answer {
-	return Answer{Status: r.Status, Code: r.Code}
+	layer := r.Layer
+	if layer == "" {
+		layer = layerPreflight
+	}
+	return Answer{Status: r.Status, Code: r.Code, Layer: layer}
 }
 
 // refuse answers before any body was decoded, on the channel the request's own
@@ -249,6 +254,7 @@ func (b Bridge) answer(cmd Command, p plan, o op, res LocalResponse) Answer {
 		if body, ok := o.partial(res); ok {
 			answer := b.settle(p, res.Status, code, body, nil)
 			answer.Field = refusalField(body)
+			answer.Layer = layerRoute
 			return answer
 		}
 	}

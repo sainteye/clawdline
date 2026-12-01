@@ -54,9 +54,11 @@ var (
 
 // recorder keeps what a handler wrote so it can be filed under its key.
 type recorder struct {
-	header http.Header
-	status int
-	body   bytes.Buffer
+	header      http.Header
+	status      int
+	body        bytes.Buffer
+	refusalCode string
+	refusalRule string
 }
 
 func (r *recorder) Header() http.Header { return r.header }
@@ -71,12 +73,23 @@ func (r *recorder) Write(b []byte) (int, error) {
 	}
 	return r.body.Write(b)
 }
+func (r *recorder) ClawdlineRefusalCode(code string) {
+	if r.refusalCode == "" {
+		r.refusalCode = code
+	}
+}
+func (r *recorder) ClawdlineRefusalRule(rule string) {
+	if r.refusalRule == "" {
+		r.refusalRule = rule
+	}
+}
 
 func writePlaceRefusal(w http.ResponseWriter, status int, code, message, app string) {
 	writePlaceError(w, status, contract.PlaceError{Code: code, Message: message, App: app})
 }
 
 func writePlaceError(w http.ResponseWriter, status int, refusal contract.PlaceError) {
+	markRefusalCode(w, refusal.Code)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	enc := json.NewEncoder(w)

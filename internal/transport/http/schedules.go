@@ -425,6 +425,9 @@ func (s *Server) scheduleWebhookBindRoute(w http.ResponseWriter, r *http.Request
 		return
 	}
 	status, answer := s.scheduleBook().BindWebhook(r.Context(), requestID, hookID, scheduleID, replace, revision, "local")
+	if status >= 400 {
+		markRefusalCode(w, extractRefusalCode(answer))
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = w.Write(answer)

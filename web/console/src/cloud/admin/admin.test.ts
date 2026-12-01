@@ -238,14 +238,14 @@ test("each page has its own address, and an address names one page or none", () 
   assert.equal(adminRoute("/admin/healthy"), null)
 })
 
-test("the operations menu opens service performance directly without replacing connection health", () => {
+test("the operations menu keeps service monitoring while omitting connection health from navigation", () => {
   assert.ok(ADMIN_NAV_ROUTES.includes("monitoring"))
+  assert.ok(!(ADMIN_NAV_ROUTES as readonly string[]).includes("health"))
   const destination = new URL(adminNavPath("monitoring"), "https://example.test")
   assert.equal(adminRoute(destination.pathname), "health")
   const screen = healthRoute(destination.pathname, destination.search)
   assert.equal(screen?.screen, "M03")
   assert.ok(screen?.screen === "M03" && screen.performance)
-  assert.equal(adminNavPath("health"), "/admin/health")
   for (const locale of ["en", "zh-TW"] as const) {
     assert.ok(adminWords(locale)("nav_monitoring"))
     assert.ok(adminWords(locale)("hint_monitoring"))
