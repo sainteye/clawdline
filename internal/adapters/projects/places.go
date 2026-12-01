@@ -125,7 +125,7 @@ func (p *Places) RegisteredForStart(id string) (Place, bool) {
 			return Place{}, false
 		}
 		hidden, err := p.hiddenPaths()
-		if err != nil || hidden[storedPathKey(path)] {
+		if err != nil || hidden[PlaceDirectoryKey(path)] {
 			return Place{}, false
 		}
 		if !durableJudge(p.Managed)(path) && resolvedPath(path) != resolvedPath(home()) {
@@ -149,7 +149,7 @@ func (p *Places) hiddenPaths() (map[string]bool, error) {
 		return nil, err
 	}
 	for _, path := range paths {
-		hidden[storedPathKey(path)] = true
+		hidden[PlaceDirectoryKey(path)] = true
 	}
 	return hidden, nil
 }
@@ -178,7 +178,7 @@ func (p *Places) List(live []string, limit int) []Place {
 	if p.Registered != nil {
 		if rows, err := p.Registered(); err == nil {
 			for _, row := range rows {
-				registered[storedPathKey(row.Path)] = true
+				registered[PlaceDirectoryKey(row.Path)] = true
 				place := Place{ID: PlaceID(row.Path), Path: row.Path,
 					Label: p.label(row.Path), At: time.Unix(row.AddedAt, 0), ProjectKey: row.ProjectKey}
 				if !MayInspectInBackground(row.Path) {
@@ -211,14 +211,14 @@ func (p *Places) List(live []string, limit int) []Place {
 	// add used to succeed and then vanish from every list.
 	homeDir := resolvedPath(home())
 	chosenHome := func(path string) bool {
-		return registered[storedPathKey(path)] && resolvedPath(path) == homeDir
+		return registered[PlaceDirectoryKey(path)] && resolvedPath(path) == homeDir
 	}
 	ready := tidy(all, limit, isDirectory, func(path string) bool {
-		return !hidden[storedPathKey(path)] && !IsMachineWorkspace(p.MachineStateDir, path) &&
+		return !hidden[PlaceDirectoryKey(path)] && !IsMachineWorkspace(p.MachineStateDir, path) &&
 			(durable(path) || chosenHome(path))
 	})
 	for _, place := range deferred {
-		if !hidden[storedPathKey(place.Path)] {
+		if !hidden[PlaceDirectoryKey(place.Path)] {
 			ready = append(ready, place)
 		}
 	}

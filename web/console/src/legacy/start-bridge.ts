@@ -46,6 +46,7 @@ export interface StartPlaceRow {
   at?: number
   icon?: StartIcon
   machine?: string
+  projectId?: string
 }
 export type StartAssistantRow = Pick<StartAssistant, "id"> & Partial<StartAssistant>
 export interface StartPlacesAnswer {

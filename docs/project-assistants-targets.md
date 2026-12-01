@@ -1,7 +1,7 @@
 # Source-owned Bot Project choices
 
 API level 58 adds `GET /v1/project-assistant-targets`. A Bot creation form can
-read registered Project choices without using the deliberately empty legacy
+read Project choices without using the deliberately empty legacy
 `GET /v1/projects` catalog. The separate path reserves no Bot ID: `projects`
 remains a valid ID under `/v1/project-assistants/`.
 
@@ -11,8 +11,11 @@ provider readiness. It neither starts a provider nor enables the feature.
 
 ## Request and response
 
-The three query parameters below are required exactly once. An optional
-`include_gemini` parameter may appear once and must equal `true`. Unknown keys,
+The three query parameters below are required exactly once. The optional
+`include_gemini` and `include_known` parameters each appear at most once and
+must equal `true`. Consoles send `include_known` from API level 137. Older
+consoles continue to receive registered choices only, so every displayed
+option remains a valid kind of Bot target for those consoles. Unknown keys,
 duplicate keys, malformed query encoding and non-integer page sizes are refused.
 
 | Parameter | Meaning |
@@ -36,13 +39,13 @@ The generated DTOs are `ProjectAssistantProjectsRequest`,
 | `contract_version` | `project-assistants.v1`. |
 | `source` | The existing current source-status envelope, including actual read/write access. |
 | `agents` | `claude`, `codex` and `grok`, the configuration kinds accepted by Create; with `include_gemini=true`, every `ProjectAssistantAgentValues` entry, which adds `antigravity`. Earlier consoles reject a catalog with an unknown agent, so it is opt-in. These are not native capability evidence. |
-| `revision` | SHA-256 of the complete, stably sorted registered metadata snapshot. |
-| `items` | Complete `{target: {machine_id, project_id}, label, icon}` choices; `icon` is the Project icon resolved from the icon registry. |
+| `revision` | SHA-256 of the complete, stably sorted catalog and registry metadata snapshot. |
+| `items` | Complete `{target: {machine_id, project_id}, label, icon}` choices. A known unregistered row adds `eligibility: "not_registered"` and its registration `path`. |
 | `personal_workspace` | `true`: an empty Project choice creates a source-owned personal workspace. |
 | `next_cursor` | Continuation after the last returned choice; empty on the final page. |
 | `has_more` | Whether at least one actual choice remains in the same snapshot. |
 
-An empty registry returns `items: []`, `next_cursor: ""` and `has_more: false`.
+An empty catalog returns `items: []`, `next_cursor: ""` and `has_more: false`.
 A byte-limited page may contain fewer than `page_size` choices. Clients must
 follow `has_more` and `next_cursor`, preserve the target IDs for duplicate
 labels, and discard a partially collected snapshot when a cursor expires.
@@ -62,35 +65,53 @@ policy. A read-only device or viewer can read configuration choices on a
 visible source; its source envelope stays non-writable, and existing Create
 and native-turn admission continue to enforce their own write requirements.
 
-After the response has been encoded, the handler rereads the registry and
-revalidates current authority immediately before publication. A changed
-snapshot or changed principal, reader, authorization revision, feature or
-source policy refuses the entire response: a registry change returns
+After the response has been encoded, the handler rereads the registry,
+including hidden paths, and revalidates current authority immediately before
+publication. A changed registry, principal, reader, authorization revision,
+feature or source policy refuses the entire response. A registry change returns
 `pa_cursor_expired` with `project_registry_changed`, and an authority change
 returns `pa_revoked` with `source_authority_changed`. A missing local signing
 token returns `pa_revoked` with `cursor_key` before any page is built. This is an in-process publication
 fence, not a transaction with an external Cloud relay.
 
-## Registered metadata and continuation
+## Catalog ownership and continuation
 
-The only Project catalog input is
-`projects.OpenPlaceRegistry(...).List()`. Each choice uses `PlaceID(Path)` as
-its `project_id`, the current source machine as its `machine_id`, and a safe
-basename as its label. Equal labels with different IDs remain separate;
-linked worktrees remain separate choices. Invalid/ambiguous registry metadata
-is refused rather than collapsed or published partially. Hidden registry
-choices are absent. The existing `places.registered` capacity limits the
-visible snapshot; no cache, timeout or new row limit is introduced.
+The daemon joins its explicit place registry with the same bounded recent
+places read used by `GET /v1/places`. The registry owns whether a directory
+can be used to create a Bot. Its launch IDs and labels take precedence for
+matching entries. The Session start sheet and Projects page consume the
+`project_catalog` projection. The legacy `places` projection retains its
+recent order and size for Resume and clients using the older contract. The
+New Bot picker and Bot header/roster labels use the paged target projection.
 
-Listing does not enumerate a home directory, read provider/session history,
-read Project content, stat every registered path or establish canonical
-scope. A deleted directory can still be listed as saved metadata. Create and
-each native turn continue through the existing `projectAssistantProjects.Resolve`
-to recheck the selected ID, directory and canonical scope.
+Known directories come from the existing Claude/Codex history and live-session
+discovery. That reader already filters hidden paths, managed worktrees,
+scratch roots, non-directories and paths disallowed by
+`MayInspectInBackground`. The target handler adds no per-directory stat,
+repository discovery, canonical-scope lookup or new provider history reader.
+The registered-only form of the endpoint reads no provider history. A stale
+saved directory can remain in the catalog. Creation and every native turn
+still resolve the selected registry ID, directory and canonical scope again.
 
-Rows are sorted by Project ID. Revision hashing includes `Path`, `AddedAt` and
-`ProjectKey` for the complete registry snapshot, so reordering its file does
-not expire a cursor but adding, removing or changing metadata does.
+Each choice uses `PlaceID(Path)` and the current source machine. Equal labels
+and linked worktrees remain independent choices. Invalid or ambiguous registry
+metadata returns a typed refusal rather than a partial snapshot. The catalog
+uses the existing 512-entry registered capacity and 40-entry recent window.
+
+The browser follows every continuation, including Cloud-shortened pages, and
+restarts the read once from page one when a cursor expires. A known
+unregistered entry explains the reason and offers **Add as Project** to
+someone with write access. That action submits the existing `POST /v1/places`
+on the captured source. Cloud uses the existing `project-add` word and
+`maySend` gate. The result identifies the canonical registered directory by
+its launch ID so the picker can reload and select it, including when the
+registered spelling differs from the discovery path.
+
+Targets are sorted by Project ID. The revision includes the sorted registry
+metadata and the known choices offered in the snapshot. Changing live or
+history ordering alone does not expire a cursor if membership and labels
+stay equal. A directory newly registered, hidden or removed from the recent
+window changes the revision when the next page is read.
 
 The cursor contains a fixed cryptographic frame: the authority/snapshot
 binding digest, the last returned Project ID and an HMAC-SHA-256. The existing
@@ -130,8 +151,9 @@ No labels are truncated, no choices are skipped and no partially encoded
 Project content is sent. If even one complete choice or the empty metadata
 envelope cannot fit, the typed result is `pa_capacity_full`.
 
-Cloud operation registration and hosted consumption belong to the Cloud
-integration. This endpoint alone does not establish a usable hosted picker.
+The hosted projection uses the generated Cloud read shape for
+`project-assistants.projects`. The relay carries the encrypted request and
+reply through its existing routes.
 
 ## Verification and scope
 
@@ -158,6 +180,4 @@ The old Project catalog stays empty and `projects` remains a usable Bot ID.
 The design follows the separation of saved Bot configuration from first-send
 execution in Codync revision `234219cef2d3f991f0f7225ba89e3c99cdd34177`.
 Its folder browsing/provider-history mechanisms are not used as authority for
-this endpoint. This change performs zero model/provider calls, adds no
-dependency, and does not claim UI, production Cloud, native provider or release
-acceptance.
+this endpoint. Catalog and registration requests start no model or native provider.

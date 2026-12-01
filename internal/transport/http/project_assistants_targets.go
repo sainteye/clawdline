@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -81,36 +82,33 @@ func (s *Server) projectAssistantMachineAuthority(ctx context.Context, machine s
 	return authority, nil
 }
 
-// Only the explicit registry is read: no provider history, project content,
-// canonical scope resolution or per-directory stat belongs to this catalog.
-func (s *Server) projectAssistantTargetCatalog(machine string) ([]contract.ProjectAssistantProjectOption, string, error) {
-	choices, err := s.registeredProjectChoices()
+func (s *Server) paTargetsRegistry() (projectRegistrySnapshot, error) {
+	registry, err := s.readProjectRegistry()
 	switch {
 	case errors.Is(err, projects.ErrPlaceRegistryFull):
-		return nil, "", paHTTPFailure(pa.CapacityFull, "project_registry")
+		return registry, paHTTPFailure(pa.CapacityFull, "project_registry")
 	case errors.Is(err, errAmbiguousRegisteredProject):
-		return nil, "", paHTTPFailure(pa.ScopeDenied, "ambiguous_project")
+		return registry, paHTTPFailure(pa.ScopeDenied, "ambiguous_project")
 	case errors.Is(err, errInvalidRegisteredLabel):
-		return nil, "", paHTTPFailure(pa.StaleVersion, "project_label")
+		return registry, paHTTPFailure(pa.StaleVersion, "project_label")
 	case err != nil:
-		return nil, "", paHTTPFailure(pa.StaleVersion, "project_registry")
+		return registry, paHTTPFailure(pa.StaleVersion, "project_registry")
 	}
-	sort.Slice(choices, func(i, j int) bool { return choices[i].id < choices[j].id })
+	return registry, nil
+}
+
+func (s *Server) projectAssistantTargetCatalog(machine string, choices []contract.RegisteredProjectChoice) []contract.ProjectAssistantProjectOption {
 	items := make([]contract.ProjectAssistantProjectOption, 0, len(choices))
 	for _, choice := range choices {
 		grid, _ := s.icons.Resolve(choice.Path)
-		items = append(items, contract.ProjectAssistantProjectOption{Label: choice.Label, Icon: wireIcon(grid),
-			Target: contract.ProjectAssistantProjectSelection{MachineID: machine, ProjectID: choice.id}})
+		row := contract.ProjectAssistantProjectOption{Label: choice.Label, Icon: wireIcon(grid),
+			Target: contract.ProjectAssistantProjectSelection{MachineID: machine, ProjectID: choice.ID}}
+		if choice.Eligibility == contract.ProjectEligibilityNotRegistered {
+			row.Eligibility, row.Path = choice.Eligibility, choice.Path
+		}
+		items = append(items, row)
 	}
-	// Include every registered metadata field, even one not displayed as a
-	// label. Removing/re-registering or changing canonical metadata expires a
-	// cursor without claiming that the selected directory remains usable.
-	metadata, err := json.Marshal(choices)
-	if err != nil {
-		return nil, "", paHTTPFailure(pa.StaleVersion, "project_registry")
-	}
-	revision := sha256.Sum256(metadata)
-	return items, hex.EncodeToString(revision[:]), nil
+	return items
 }
 
 func paTargetsBinding(authority app.Authority, revision string) ([sha256.Size]byte, error) {
@@ -185,16 +183,21 @@ func (s *Server) projectAssistantTargetsReply(r *http.Request) ([]byte, error) {
 		return nil, paHTTPFailure(pa.Invalid, "route")
 	}
 	fields := []string{"machine_id", "cursor", "page_size"}
-	includeGemini := r.URL.Query().Has("include_gemini")
-	if includeGemini {
-		fields = append(fields, "include_gemini")
+	values := r.URL.Query()
+	flags := []string{"include_gemini", "include_known"}
+	for _, flag := range flags {
+		if values.Has(flag) {
+			fields = append(fields, flag)
+		}
 	}
 	query, err := paHTTPQuery(r, fields...)
 	if err != nil {
 		return nil, err
 	}
-	if includeGemini && query.Get("include_gemini") != "true" {
-		return nil, paHTTPFailure(pa.Invalid, "include_gemini")
+	for _, flag := range flags {
+		if query.Has(flag) && query.Get(flag) != "true" {
+			return nil, paHTTPFailure(pa.Invalid, flag)
+		}
 	}
 	size, err := paHTTPNumber(query, "page_size")
 	if err != nil || size < 1 || size > pa.MaxPageRows {
@@ -205,10 +208,28 @@ func (s *Server) projectAssistantTargetsReply(r *http.Request) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, revision, err := s.projectAssistantTargetCatalog(machine)
+	registry, err := s.paTargetsRegistry()
 	if err != nil {
 		return nil, err
 	}
+	var recent []projects.Place
+	if query.Has("include_known") {
+		// The same gated read as /v1/places. The target endpoint adds no
+		// project filesystem probes or canonical scope checks of its own.
+		recent = s.recentProjectPlaces(r.Context())
+	}
+	choices := projectCatalogChoices(registry, recent)
+	sort.Slice(choices, func(i, j int) bool { return choices[i].ID < choices[j].ID })
+	metadata, err := json.Marshal(struct {
+		Registry projectRegistrySnapshot
+		Choices  []contract.RegisteredProjectChoice
+	}{registry, choices})
+	if err != nil {
+		return nil, paHTTPFailure(pa.StaleVersion, "project_registry")
+	}
+	digest := sha256.Sum256(metadata)
+	revision := hex.EncodeToString(digest[:])
+	items := s.projectAssistantTargetCatalog(machine, choices)
 	binding, err := paTargetsBinding(authority, revision)
 	if err != nil {
 		return nil, err
@@ -229,7 +250,7 @@ func (s *Server) projectAssistantTargetsReply(r *http.Request) ([]byte, error) {
 	}
 	agents := []contract.ProjectAssistantAgent{contract.ProjectAssistantAgentClaude, contract.ProjectAssistantAgentCodex, contract.ProjectAssistantAgentGrok}
 	// Earlier consoles reject the entire catalog when they encounter an unknown agent.
-	if includeGemini {
+	if query.Has("include_gemini") {
 		agents = contract.ProjectAssistantAgentValues
 	}
 	response := contract.ProjectAssistantProjectsResponse{ContractVersion: pa.ContractVersion, Source: source,
@@ -269,18 +290,18 @@ func (s *Server) projectAssistantTargetsReply(r *http.Request) ([]byte, error) {
 	if s.projectAssistantTargetsBeforePublish != nil {
 		s.projectAssistantTargetsBeforePublish()
 	}
-	_, currentRevision, err := s.projectAssistantTargetCatalog(machine)
+	currentRegistry, err := s.paTargetsRegistry()
 	if err != nil {
 		return nil, err
 	}
-	if revision != currentRevision {
+	if !slices.Equal(registry.Choices, currentRegistry.Choices) || !slices.Equal(registry.Hidden, currentRegistry.Hidden) {
 		return nil, paHTTPFailure(pa.CursorExpired, "project_registry_changed")
 	}
 	current, err := s.projectAssistantTargetsAuthority(r.Context(), machine)
 	if err != nil {
 		return nil, err
 	}
-	currentBinding, err := paTargetsBinding(current, currentRevision)
+	currentBinding, err := paTargetsBinding(current, revision)
 	if err != nil {
 		return nil, err
 	}

@@ -810,6 +810,35 @@ test("Gemini catalog negotiation preserves older machines and gates changes",asy
   await assert.rejects(old.create(request,signal()),e=>errorCode(e)==="pa_unsupported")
   assert.equal(requests.length,2)
 })
+test("the captured Project catalog opts in by source API level and registers on that same machine", async () => {
+  const paths: string[] = []
+  const old = make(async path => { paths.push(path); return Response.json(catalog()) }, {...grant(), apiLevel:136}).source
+  const query = {...projectsRequest,include_known:true}
+  await old.projects(query,signal())
+  assert.deepEqual(assistantRelayRequest(paths[0]).fields,{...projectsRequest,include_gemini:true})
+
+  const requests:unknown[][] = []
+  const answer = catalog()
+  answer.items[1] = {...answer.items[1],eligibility:"not_registered",path:"/fixture/history-only"}
+  const carried = ["project-assistants.projects","project-add"]
+  const connection = {
+    machineDescriptor: () => ({machine:{commands:carried}}),
+    _machineRequest: async (...args:unknown[]) => { requests.push(args.slice(0,4)); return answer },
+    _machineRequestAs: async (...args:unknown[]) => {
+      requests.push(args.slice(1,5))
+      return {registered:true,places:[],added_place_ids:["canonical-project"]}
+    },
+  } as unknown as AssistantRelayConnection
+  const capable = {...grant(),apiLevel:137}
+  const modern = new ProjectAssistantSourceClient(capable,capturedAssistantRelayFetch("one",()=>connection,carried),()=>capable)
+  assert.equal((await modern.projects(query,signal())).items[1].eligibility,"not_registered")
+  assert.equal(await modern.registerProject("/fixture/history-only",signal()),"canonical-project")
+  assert.deepEqual(requests,[
+    ["one","project-assistants.projects",{...query,include_gemini:true},"read"],
+    ["one","project-add",{path:"/fixture/history-only"},"action"],
+  ])
+})
+
 test("Project catalogs accept fresh read-only metadata and require fresh interactive status for create",async()=>{
   let writes=0
   const response=catalog();response.source={...response.source,access:"history_only",writable:false}

@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
@@ -75,7 +78,9 @@ func paTargetsRows(t *testing.T, n int) []projects.RegisteredPlace {
 }
 
 func TestNewSessionAndBotUseTheSameRegisteredProjects(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	f := newPAServerFixture(t, true)
+	f.s.inventory = app.Inventory{}
 	f.enable(t)
 	rows := paTargetsRows(t, 45)
 	paTargetsRegistry(t, f, rows)
@@ -138,6 +143,113 @@ func TestNewSessionAndBotUseTheSameRegisteredProjects(t *testing.T) {
 	failed := readSessions()
 	if !failed.Unavailable {
 		t.Fatal("an unreadable registry was presented as empty")
+	}
+}
+
+func TestProjectAssistantTargetsKnownProjectRegistration(t *testing.T) {
+	home := placesHome(t)
+	f := newPAServerFixture(t, true)
+	f.s.inventory = app.Inventory{}
+	f.enable(t)
+	path := filepath.Join(home, "projects", "harbor-notes")
+	recordPlace(t, home, path)
+	id := projects.PlaceID(path)
+
+	session := f.request(t, "GET", "/v1/places", f.readonly, nil)
+	paServerOK(t, session)
+	var start struct {
+		Places  []struct{ ID string }
+		Catalog struct {
+			Places []struct{ ID, Eligibility string }
+		} `json:"project_catalog"`
+	}
+	if err := json.Unmarshal(session.Body.Bytes(), &start); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(start.Places, func(place struct{ ID string }) bool { return place.ID == id }) {
+		t.Fatal("fixture history directory must be visible in recent places")
+	}
+	found := false
+	for _, place := range start.Catalog.Places {
+		if place.ID == id && place.Eligibility == "not_registered" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("Session catalog omitted the known unregistered place and its reason")
+	}
+	legacy, _ := paTargetsRead(t, f, f.readonly, "", 100)
+	if len(legacy.Items) != 1 {
+		t.Fatal("legacy Bot list must contain only the saved Project")
+	}
+	readKnown := func() (path, eligibility string) {
+		t.Helper()
+		response := f.request(t, "GET", paTargetsURL(f.key.MachineID, "", 100)+"&include_known=true", f.readonly, nil)
+		paServerOK(t, response)
+		var answer struct {
+			Items []struct {
+				Target            contract.ProjectAssistantProjectSelection
+				Path, Eligibility string
+			}
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range answer.Items {
+			if row.Target.ProjectID == id {
+				return row.Path, row.Eligibility
+			}
+		}
+		t.Fatal("known Project missing from Bot catalog")
+		return "", ""
+	}
+	if got, reason := readKnown(); got != path || reason != "not_registered" {
+		t.Fatal("known Project must carry its registration path and reason")
+	}
+	pins := map[string]adaptercloud.PinnedDevice{
+		"catalog-reader":   f.pin(t, "catalog-reader", adaptercloud.ScopeReadOnly, true),
+		"catalog-operator": f.pin(t, "catalog-operator", adaptercloud.ScopeOperate, true),
+	}
+	bridge := cloudops.Bridge{MachineID: f.key.MachineID, Router: f.cloudRouter(), AllowCommands: func() bool { return true }}
+	bridge.Authority = func(_ context.Context, sender string, _ ed25519.PublicKey, write bool) cloudops.Authority {
+		pin, paired := pins[sender]
+		return cloudops.Authority{ClockReady: true, RosterReadable: true, RosterAllowsSender: paired,
+			WriteGateAllows: true, ViewerReadOnly: write && pin.Scope == adaptercloud.ScopeReadOnly}
+	}
+	ask := func(sender, word string, fields map[string]any) cloudops.Answer {
+		t.Helper()
+		fields["type"], fields["session"], fields["request"] = word, cloudops.MachineReplySession, word
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := base64.StdEncoding.DecodeString(pins[sender].PublicKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bridge.Handle(t.Context(), cloudops.Command{Channel: "ctl/" + f.key.MachineID,
+			Class: cloudops.ClassCtl, Sender: sender, VerifiedKey: ed25519.PublicKey(key), Sequence: 1, Plaintext: raw})
+	}
+	cloud := ask("catalog-reader", "project-assistants.projects", map[string]any{
+		"machine_id": f.key.MachineID, "cursor": "", "page_size": 100, "include_known": true,
+	})
+	if !cloud.OK() || !bytes.Contains(cloud.Payload, []byte(`"eligibility":"not_registered"`)) {
+		t.Fatal("read-only Cloud viewer cannot see the registration reason")
+	}
+	body := map[string][]string{"paths": {path}}
+	if denied := f.request(t, "POST", "/v1/places", f.readonly, body); denied.Code != 403 {
+		t.Fatalf("read-only device could register a Project: %d", denied.Code)
+	}
+	if denied := ask("catalog-reader", "project-add", map[string]any{"path": path}); denied.Status != 403 || denied.Code != "viewer_read_only" {
+		t.Fatalf("read-only Cloud viewer registration: %d (%s)", denied.Status, denied.Code)
+	}
+	added := ask("catalog-operator", "project-add", map[string]any{"path": path})
+	var confirmation struct{ Body contract.PlaceRegistryAnswer }
+	if !added.OK() || json.Unmarshal(added.Payload, &confirmation) != nil || !slices.Equal(confirmation.Body.AddedPlaceIds, []string{id}) {
+		t.Fatalf("Cloud registration did not return its canonical selection: %d (%s)", added.Status, added.Payload)
+	}
+	if got, reason := readKnown(); got != "" || reason != "" {
+		t.Fatal("a registered Project must appear once and become selectable")
 	}
 }
 

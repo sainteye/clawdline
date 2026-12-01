@@ -781,7 +781,7 @@ function load(background = false): void {
       said("")
       const catalog = startProjectCatalog(d)
       recentPlaces = catalog.recent
-      projectPlaces = catalog.registered
+      projectPlaces = catalog.projects
       projectCatalogUnavailable = catalog.unavailable
       assistants = d?.assistants ?? []
       if (!onMachine) notePlaces(projectCatalogUnavailable ? null : projectPlaces.length)

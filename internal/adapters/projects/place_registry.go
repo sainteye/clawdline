@@ -61,41 +61,51 @@ func (r *PlaceRegistry) Path() string { return filepath.Join(r.dir, PlaceRegistr
 // an empty list: losing every project because one edit is incomplete would be
 // indistinguishable from somebody intentionally removing them.
 func (r *PlaceRegistry) List() ([]RegisteredPlace, error) {
+	places, _, err := r.Snapshot()
+	return places, err
+}
+
+// Snapshot reads choices and explicit exclusions from the same registry document.
+func (r *PlaceRegistry) Snapshot() ([]RegisteredPlace, []string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	doc, err := r.readUnlocked()
-	return doc.Places, err
+	return doc.Places, doc.Hidden, err
 }
 
 // Hidden returns directories deliberately removed from the Project list.
 func (r *PlaceRegistry) Hidden() ([]string, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	doc, err := r.readUnlocked()
-	return doc.Hidden, err
+	_, hidden, err := r.Snapshot()
+	return hidden, err
 }
 
 // Add validates every directory before changing the file, then adds the new
 // rows as one atomic change. Re-adding a path is idempotent and keeps its
 // original time, so a setup script can safely be run again.
 func (r *PlaceRegistry) Add(paths []string, at time.Time) ([]RegisteredPlace, error) {
+	rows, _, err := r.AddWithIDs(paths, at)
+	return rows, err
+}
+
+// AddWithIDs also identifies the canonical directories selected by the write.
+func (r *PlaceRegistry) AddWithIDs(paths []string, at time.Time) ([]RegisteredPlace, []string, error) {
 	if at.Unix() <= 0 {
-		return nil, errors.New("the registration time must be after the Unix epoch")
+		return nil, nil, errors.New("the registration time must be after the Unix epoch")
 	}
 	canonical, err := canonicalDirectories(paths)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, path := range canonical {
 		if IsMachineWorkspace(r.dir, path) {
-			return nil, ErrMachineWorkspace
+			return nil, nil, ErrMachineWorkspace
 		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	doc, err := r.readUnlocked()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	current := doc.Places
 	seen := map[string]bool{}
@@ -117,13 +127,17 @@ func (r *PlaceRegistry) Add(paths []string, at time.Time) ([]RegisteredPlace, er
 		}
 	}
 	if r.limit > 0 && int64(len(current)+len(doc.Hidden)) > r.limit {
-		return nil, fmt.Errorf("%w: %d places would exceed %d", ErrPlaceRegistryFull, len(current)+len(doc.Hidden), r.limit)
+		return nil, nil, fmt.Errorf("%w: %d places would exceed %d", ErrPlaceRegistryFull, len(current)+len(doc.Hidden), r.limit)
 	}
 	doc.Places = current
 	if err := r.write(doc); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return current, nil
+	ids := make([]string, 0, len(canonical))
+	for _, path := range canonical {
+		ids = append(ids, PlaceID(path))
+	}
+	return current, ids, nil
 }
 
 // Remove hides the named directories from every Project source without

@@ -4,32 +4,32 @@ import type {ConnectionLightState} from "../connection-state"
 import {useRead} from "../reads/hooks"
 import {authorized,errorCode,errorField,failure,projectChoices,type SourceClient} from "./client"
 
-// The daemon admits at most this many registered Places (places.registered).
-// A Cloud byte budget can leave even a single nonempty row per page.
-const registeredPlacesLimit = 512
+// Registry capacity (places.registered) plus the daemon's recent-place window.
+const projectCatalogLimit = 512 + 40
 
 async function readProjectCatalog(source: SourceClient, current: () => readonly SourceClient[], signal: AbortSignal) {
   const items = new Map<string, W.ProjectAssistantProjectOption>()
   const cursors = new Set<string>()
-  let cursor = "", revision = ""
+  let cursor = "", snapshot: W.ProjectAssistantProjectsResponse | undefined
   do {
-    const request = { machine_id: source.machineID, cursor, page_size: 100 }
+    const request = { machine_id: source.machineID, cursor, page_size: 100, include_known: true }
     const page = await authorized(source, current, async s => projectChoices(await source.projects(request, s), request), signal)
-    if (revision && page.revision !== revision) throw failure("pa_cursor_expired")
-    revision = page.revision
+    if (snapshot && (page.revision !== snapshot.revision || page.personal_workspace !== snapshot.personal_workspace ||
+      JSON.stringify(page.agents) !== JSON.stringify(snapshot.agents))) throw failure("pa_cursor_expired")
+    snapshot = page
     for (const item of page.items) {
       if (items.has(item.target.project_id)) throw failure("pa_invalid")
       items.set(item.target.project_id, item)
     }
     cursor = page.next_cursor
-    if (items.size > registeredPlacesLimit || (cursor && items.size === registeredPlacesLimit)) throw failure("pa_capacity_full")
+    if (items.size > projectCatalogLimit || (cursor && items.size === projectCatalogLimit)) throw failure("pa_capacity_full")
     if (cursors.has(cursor)) throw failure("pa_invalid")
     cursors.add(cursor)
   } while (cursor)
-  return items
+  return { ...snapshot, items }
 }
 
-async function projectCatalog(source: SourceClient, current: () => readonly SourceClient[], signal: AbortSignal) {
+export async function projectCatalog(source: SourceClient, current: () => readonly SourceClient[], signal: AbortSignal) {
   try {
     return await readProjectCatalog(source, current, signal)
   } catch (error) {
@@ -57,7 +57,7 @@ export function useProjectCatalog(
     // A slow source must not delay the names from sources that already answered.
     await Promise.allSettled(readable.map(async source=>{
       const revision=source.authorizationRevision
-      const items=await projectCatalog(source,current,signal)
+      const {items}=await projectCatalog(source,current,signal)
       if(!signal.aborted)setProjectCatalogs(old=>new Map(old).set(source,{revision,items}))
     }))
   })

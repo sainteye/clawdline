@@ -417,7 +417,7 @@ func TestProjectAssistantInvalidEnvelopeNeverReachesLocal(t *testing.T) {
 				// A room line keeps either its text or its pictures: the example
 				// carries both, so either one alone is a declared shape.
 				optional := row.Op == "project-assistants.send-files" && key == "images" || row.Op == "project-assistants.group-send" && (key == "reply_to_author" || key == "quote" || key == "images" || key == "text") || row.Op == "project-assistants.login-profile" && key == "kind" || row.Op == "project-assistants.login-secret" && key == "kind"
-				if key == "handoff" || row.Op == "project-assistants.handoff-card-write" && key == "ref" || row.Op == "project-assistants.projects" && key == "include_gemini" || row.Op == "project-assistants.answer" && key == "text" {
+				if key == "handoff" || row.Op == "project-assistants.handoff-card-write" && key == "ref" || row.Op == "project-assistants.projects" && (key == "include_gemini" || key == "include_known") || row.Op == "project-assistants.answer" && key == "text" {
 					optional = true
 				}
 				if !optional {

@@ -4527,6 +4527,14 @@ type PlaceRefusal struct {
 	Error PlaceError `json:"error"`
 }
 
+// Registered places after a list, add or remove. A successful add includes the
+// launch IDs of the canonical directories it registered.
+type PlaceRegistryAnswer struct {
+	AddedPlaceIds []string                `json:"added_place_ids,omitempty"`
+	Places        []RegisteredPlaceRecord `json:"places"`
+	Registered    bool                    `json:"registered"`
+}
+
 // POST /v1/places/{id}/resume/[{assistant}/]{session}[/as/{persona}]: a
 // conversation this machine listed for that place, picked back up in a new
 // terminal. The persona form needs the assistant named. The same gate and
@@ -6950,14 +6958,21 @@ const (
 // ProjectAssistantProjectKindValues is every value the contract allows, in contract order.
 var ProjectAssistantProjectKindValues = []ProjectAssistantProjectKind{ProjectAssistantProjectKindRepository, ProjectAssistantProjectKindPlace, ProjectAssistantProjectKindPersonal}
 
-// A source-registered choice for Bot configuration. The label is metadata, not
-// proof that a directory or native provider is currently usable. Creation and
+// A source-owned catalog entry for Bot configuration. Known unregistered
+// directories are included only on request. The label is metadata, not proof
+// that a directory or native provider is currently usable. Creation and
 // execution resolve the selected ID again.
 type ProjectAssistantProjectOption struct {
+	Eligibility ProjectEligibility `json:"eligibility,omitempty"`
+
 	// The Project's mark as the new-Session sheet draws it; absent when the source has
 	// none.
-	Icon   *Icon                            `json:"icon,omitempty"`
-	Label  string                           `json:"label"`
+	Icon  *Icon  `json:"icon,omitempty"`
+	Label string `json:"label"`
+
+	// Registration path, only supplied for an unregistered directory when explicitly
+	// requested.
+	Path   string                           `json:"path,omitempty"`
 	Target ProjectAssistantProjectSelection `json:"target"`
 }
 
@@ -6981,12 +6996,15 @@ type ProjectAssistantProjectSelection struct {
 // row bound. The opaque cursor binds the source, principal, grant and complete
 // catalog revision; this does not read the retired /v1/projects catalog.
 type ProjectAssistantProjectsRequest struct {
-	Cursor    string `json:"cursor"`
-	MachineID string `json:"machine_id"`
-	PageSize  int64  `json:"page_size"`
+	Cursor string `json:"cursor"`
+
+	// Include known unregistered directories. Supported from API level 137.
+	IncludeKnown bool   `json:"include_known,omitempty"`
+	MachineID    string `json:"machine_id"`
+	PageSize     int64  `json:"page_size"`
 }
 
-// A complete-row page from one fresh registered-choice revision. Agent values
+// A complete-row page from one fresh Project catalog revision. Agent values
 // identify configuration kinds accepted by Create and do not assert CLI
 // installation, authentication or native readiness. A byte-limited page
 // advances only through complete returned choices.
@@ -8103,6 +8121,17 @@ const (
 // ProjectDeploySetupValues is every value the contract allows, in contract order.
 var ProjectDeploySetupValues = []ProjectDeploySetup{ProjectDeploySetupReady, ProjectDeploySetupMissing, ProjectDeploySetupAttention, ProjectDeploySetupNotApplicable}
 
+// Why a known directory needs another step before it can be selected as a Bot
+// target. Absent for registered Projects.
+type ProjectEligibility string
+
+const (
+	ProjectEligibilityNotRegistered ProjectEligibility = "not_registered"
+)
+
+// ProjectEligibilityValues is every value the contract allows, in contract order.
+var ProjectEligibilityValues = []ProjectEligibility{ProjectEligibilityNotRegistered}
+
 // Which way the git read failed, present only with `unreadable`. Four words
 // because what to do about each is different: install git, wait, look at the
 // repository.
@@ -8886,19 +8915,28 @@ type Refusal struct {
 	Route     string `json:"route,omitempty"`
 }
 
-// The complete registry for a new Session. An unreadable registry is distinct
-// from an empty one.
+type RegisteredPlaceRecord struct {
+	AddedAt    int64  `json:"added_at"`
+	Path       string `json:"path"`
+	ProjectKey string `json:"project_key,omitempty"`
+}
+
+// The complete registry joined with known recent directories. An unreadable
+// registry is distinct from an empty one.
 type RegisteredProjectCatalog struct {
 	Places      []RegisteredProjectChoice `json:"places"`
 	Unavailable bool                      `json:"unavailable,omitempty"`
 }
 
-// A machine's explicitly registered Project. The id names both the Bot target
-// and the Session launch directory on that machine.
+// A machine's registered Project or a directory observed by its recent places
+// reader. The id names the Session launch directory and, once registered, the
+// Bot target.
 type RegisteredProjectChoice struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Path  string `json:"path"`
+	Eligibility ProjectEligibility `json:"eligibility,omitempty"`
+	ID          string             `json:"id"`
+	Label       string             `json:"label"`
+	Path        string             `json:"path"`
+	ProjectID   string             `json:"projectId,omitempty"`
 }
 
 // Why nothing can be offered. `boot_unknown`: this machine cannot read its boot

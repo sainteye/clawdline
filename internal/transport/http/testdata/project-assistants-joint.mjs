@@ -296,6 +296,7 @@ for(const row of rows){
  if(suffix==="projects"){
   fields.machine_id="source-one"
   delete fields.include_gemini
+  delete fields.include_known
  }
  // Current examples include an optional API93 handoff. API60 must refuse it
  // before transport, then keep accepting the original unversioned send shape.

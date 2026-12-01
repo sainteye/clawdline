@@ -116,19 +116,47 @@
         }
       }
     },
+    "ProjectEligibility": {
+      "description": "Why a known directory needs another step before it can be selected as a Bot target. Absent for registered Projects.",
+      "type": "string",
+      "enum": ["not_registered"]
+    },
+    "RegisteredPlaceRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "added_at"],
+      "properties": {
+        "path": { "type": "string" },
+        "added_at": { "type": "integer" },
+        "project_key": { "type": "string" }
+      }
+    },
+    "PlaceRegistryAnswer": {
+      "description": "Registered places after a list, add or remove. A successful add includes the launch IDs of the canonical directories it registered.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["registered", "places"],
+      "properties": {
+        "registered": { "type": "boolean" },
+        "places": { "type": "array", "items": { "$ref": "#/$defs/RegisteredPlaceRecord" } },
+        "added_place_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "RegisteredProjectChoice": {
-      "description": "A machine's explicitly registered Project. The id names both the Bot target and the Session launch directory on that machine.",
+      "description": "A machine's registered Project or a directory observed by its recent places reader. The id names the Session launch directory and, once registered, the Bot target.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "label", "path"],
       "properties": {
         "id": { "type": "string" },
         "label": { "type": "string" },
-        "path": { "type": "string" }
+        "path": { "type": "string" },
+        "eligibility": { "$ref": "#/$defs/ProjectEligibility" },
+        "projectId": { "type": "string" }
       }
     },
     "RegisteredProjectCatalog": {
-      "description": "The complete registry for a new Session. An unreadable registry is distinct from an empty one.",
+      "description": "The complete registry joined with known recent directories. An unreadable registry is distinct from an empty one.",
       "type": "object",
       "additionalProperties": false,
       "required": ["places"],

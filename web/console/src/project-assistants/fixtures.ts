@@ -1,3 +1,4 @@
+import { fixtureProjectCatalog } from "./project-catalog.fixture"
 /** Synthetic source fixture. No HTTP, provider, recorder, real Session or model dependency. */
 import React from "react"
 import { createRoot } from "react-dom/client"
@@ -131,8 +132,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
   const conversation=(bot:W.ProjectAssistantBot):W.ProjectAssistantConversation=>({id:bot.conversation_id,key:bot.key,binding_id:"fixture-binding",generation,active_turn_id:"",last_message_seq:messages.get(bot.key.bot_id)?.length??0,memory_revision:1,version:1})
   const fence=(bot:W.ProjectAssistantBot):W.ProjectAssistantFence=>({key:bot.key,project:bot.project,conversation_id:bot.conversation_id,binding_id:"fixture-binding",generation})
   for(const bot of bots)messages.set(bot.key.bot_id,[{id:`${bot.key.bot_id}-user`,seq:1,kind:"user",text:"Help me plan the next tasks.",at,fence:fence(bot),turn_id:"turn-1",quote_message_id:""},{id:`${bot.key.bot_id}-reply`,seq:2,kind:"assistant",text:"I split the work into five tasks. First freeze the shared contract, then work in parallel.\nYou can give me the next task.",at,fence:fence(bot),turn_id:"turn-1",quote_message_id:""}])
-  let projectCount=1,projectRevision=1,projectFailure:W.ProjectAssistantErrorCode|null=null,projectInvalid:string|null=null,unknownCreate=false
-  let projectGate:Promise<void>|null=null,releaseProjects:(()=>void)|null=null
+  let unknownCreate=false
   let createGate:Promise<void>|null=null,releaseCreate:(()=>void)|null=null
   let statusGate:Promise<void>|null=null,releaseStatus:(()=>void)|null=null
   const created=new Set<string>()
@@ -148,6 +148,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
     if(state!=="online")throw failure(state==="revoked"?"pa_revoked":state==="unsupported"?"pa_unsupported":state==="unpaired"?"pa_unpaired":"pa_offline")
     if(write&&access!=="interactive")throw failure("pa_read_only")
   }
+  const catalog=fixtureProjectCatalog(machineID,status,check)
   const find=(key:W.ProjectAssistantBotKey)=>{const bot=bots.find(b=>sameBot(b.key,key));if(!bot)throw failure("pa_not_found");return bot}
   let decisionTurn="",decisionQuestion=""
   const receive=(cmd:W.ProjectAssistantCommand):W.ProjectAssistantReceipt=>{let r=receipts.get(cmd.idempotency_key);if(!r){r={id:crypto.randomUUID(),command:cmd,state:"accepted",event_seq:seq,resource_id:cmd.key.bot_id};receipts.set(cmd.idempotency_key,r)}return r}
@@ -219,23 +220,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
   const api:SourceClient={machineID,machineName:machineID,authorizationRevision:`${machineID}-grant-1`,
     canReadProgress:()=>progressEnabled,
     async status(signal){log.push({method:"status",machine:machineID,request:null});if(signal.aborted)throw new DOMException("Aborted","AbortError");const answer={contract_version:contractVersion,sources:[status()]};if(statusGate)await statusGate;return answer},
-    async projects(r,signal){
-      check("projects",r,signal)
-      if(r.machine_id!==machineID)throw failure("pa_scope_denied")
-      if(projectFailure)throw failure(projectFailure)
-      const offset=r.cursor?Number(r.cursor.split(":")[1]):0
-      if(r.cursor&&!r.cursor.startsWith(`${projectRevision}:`))throw failure("pa_cursor_expired")
-      const items=Array.from({length:projectCount},(_,i)=>({target:{machine_id:machineID,project_id:i?`project-${i}`:"project"},label:i<2?"Clawdline":`Project ${i+1}`})).slice(offset,offset+r.page_size)
-      const more=offset+items.length<projectCount
-      const answer:W.ProjectAssistantProjectsResponse={contract_version:contractVersion,source:status(),agents:["claude","codex","antigravity"],revision:String(projectRevision),items,next_cursor:more?`${projectRevision}:${offset+items.length}`:"",has_more:more}
-      if(projectInvalid==="foreign"&&items[0])items[0].target.machine_id="foreign"
-      if(projectInvalid==="duplicate"&&items[0])items.push(items[0])
-      if(projectInvalid==="cursor"){answer.next_cursor=r.cursor;answer.has_more=true}
-      if(projectInvalid==="revision"&&r.cursor)answer.revision="different"
-      // Deliberately ignore cancellation after capture to test the publication fence.
-      if(projectGate)await projectGate
-      return answer
-    },
+    projects:catalog.projects,registerProject:catalog.registerProject,
     async list(r,s){check("list",r,s);const matches=bots.filter(b=>!r.query||`${b.name} Clawdline ${summary(b).latest_message}`.toLowerCase().includes(r.query.toLowerCase()));const offset=Number(r.cursor||0);const items=matches.slice(offset,offset+3);return{contract_version:contractVersion,items:items.map(summary),sources:[status()],next_cursor:offset+3<matches.length?String(offset+3):""}},
     async output(r,s){
       check("output",r,s)
@@ -301,7 +286,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
     async saveMemory(r,s){check("saveMemory",r,s,true);return{contract_version:contractVersion,memory:{...memory,key:r.command.key}}},
     async export(r,s){if(legacyForbidden)throw new Error("huge legacy Export forbidden");if(exportGate)await exportGate;check("export",r,s);if(exportFailure!=="ok"&&sameBot(r,bots[0].key))throw failure(exportFailure);if(sameBot(r,bots[0].key))expiredCursor=false;const bot=find(r),revision={...memory,key:r},ownEvents=events.filter(e=>sameBot(e.fence.key,r));return{contract_version:contractVersion,schema_version:1,bot,conversation:conversation(bot),messages:messages.get(r.bot_id)??[],memory:revision,memory_entries:[],context:{memory:revision,provenance_complete:true,sources:[],text:""},bindings:[],permissions:ownEvents.flatMap(e=>e.permission?[e.permission]:[]),read_cursors:[],receipts:[...receipts.values()].filter(receipt=>sameBot(receipt.command.key,r)),turns:ownEvents.flatMap(e=>e.turn?[e.turn]:[]),work_links:[...new Map(ownEvents.flatMap(e=>e.work?[[e.work.id,e.work] as const]:[])).values()],events:ownEvents}},
   }
-  return Object.assign(api,{configureProjects(options:{count?:number;failure?:W.ProjectAssistantErrorCode|null;invalid?:"duplicate"|"foreign"|"cursor"|"revision"|null}){if(options.count!==undefined){projectCount=options.count;projectRevision++}if("failure" in options)projectFailure=options.failure??null;if("invalid" in options)projectInvalid=options.invalid??null},
+  return Object.assign(api,{useShortProjectPages:catalog.useShortProjectPages,configureProjects:catalog.configureProjects,
     ...threadControls({machineID,events,messages,backgroundTasks,fence,push,find}),
     exchangeLayoutFixture:(language:string,review:boolean)=>seedExchangeLayout({language,at,bots,messages,backgroundTasks,fence,push},review),
     // A Codex Bot after its first turn: one compaction notice stored with a key,
@@ -346,7 +331,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
       const refuse=async()=>{throw failure("pa_unsupported")}
       api.saveRoutine=refuse;api.enableRoutine=refuse;api.deleteRoutine=refuse;api.testRoutine=refuse
     },
-    holdProjects(){projectGate=new Promise(resolve=>{releaseProjects=resolve})},releaseProjects(){releaseProjects?.();projectGate=null;releaseProjects=null},unknownCreate(value:boolean){unknownCreate=value},
+    holdProjects:catalog.holdProjects,releaseProjects:catalog.releaseProjects,unknownCreate(value:boolean){unknownCreate=value},
     loseCreateReply(){lostCreateReply=true},
     async shareFixtureFile(name:string,content:string|Uint8Array){
       const bot=bots[0],rows=messages.get(bot.key.bot_id)??[],bytes=typeof content==="string"?new TextEncoder().encode(content):new Uint8Array(content)
@@ -543,6 +528,6 @@ export function mountFixture() {
     account(next:string){accountKey=next;hostGeneration++;paint()},
     remount(){hostGeneration++;paint()},open(){opened=true;paint()},revoke(){sourceList=[b];paint()},offline(){a.setState("offline");paint()},readOnly(){a.setState("online","history_only");sourceList=[Object.assign(Object.create(a),{authorizationRevision:"readonly-grant"}),b];paint()},shapes(){root.render(React.createElement("div",{className:"project-assistants fixture-shapes"},Object.keys(avatarPaths).map((shape,i)=>React.createElement("figure",{key:shape},React.createElement(BotAvatar,{appearance:{shape:shape as W.ProjectAssistantShape,color:palette[i]},size:92}),React.createElement("figcaption",null,shape))),React.createElement(BotOrb,{onOpen:()=>{},language})))}}
   const mount=()=>{Object.assign(window,{botsFixture:controls});paint()}
-  if(params.has("header")||params.has("exchange-layout"))void bootCatalog(tag=>`/catalog/${tag}.json`).then(mount)
+  if(params.has("header")||params.has("exchange-layout")||params.has("project-picker"))void bootCatalog(tag=>`/catalog/${tag}.json`).then(mount)
   else mount()
 }

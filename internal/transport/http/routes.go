@@ -79,7 +79,8 @@ import (
 // Local Sessions can manage Bot profiles at API 134.
 // A Bot's Library space, deleting its files older than N days, and their Cloud words arrive at API 135.
 // A Bot's background commands, their output and their Cloud words arrive at API 136.
-const APILevel = 136
+// Known directories in the shared Bot and Session Project catalog arrive at API 137.
+const APILevel = 137
 
 // Route is one pattern this daemon registers. Method is "*" for a handler
 // that judges the method itself, which today is every one of them: Go's mux

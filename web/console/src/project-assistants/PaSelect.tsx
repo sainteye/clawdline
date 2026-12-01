@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react"
 
-export interface PaOption { value:string; label:string; icon?:ReactNode; hint?:string; disabled?:boolean }
+export interface PaOption { value:string; label:string; icon?:ReactNode; hint?:string; disabled?:boolean; action?:{label:string;run:()=>void} }
 /** A line at the end of the list about the options themselves: still loading, failed (with a retry), or none to offer. */
 export interface PaSelectStatus { kind:"loading"|"error"|"empty"; text:string; retryLabel?:string; onRetry?:()=>void }
 
@@ -30,7 +30,8 @@ export function PaSelect({label,ariaLabel,value,options,onChange,placeholder="",
     const option=options[index]
     if(option?.disabled||button.current?.matches(":disabled"))return
     if(index===retry){status?.onRetry?.();return}
-    if(option)onChange(option.value)
+    if(option?.action)option.action.run()
+    else if(option)onChange(option.value)
     close()
   }
   useLayoutEffect(()=>{
@@ -78,6 +79,7 @@ export function PaSelect({label,ariaLabel,value,options,onChange,placeholder="",
         onPointerMove={()=>setActive(i)} onClick={()=>choose(i)}>
         {o.icon&&<span className="pa-select-icon">{o.icon}</span>}
         <span className="pa-select-text"><span>{o.label}</span>{o.hint&&<small>{o.hint}</small>}</span>
+        {o.action&&<span className="pa-select-action">{o.action.label}</span>}
         {o.value===value&&<svg className="pa-select-check" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>}
       </li>)}
       {status&&<li role="presentation" className="pa-select-status" data-kind={status.kind}>

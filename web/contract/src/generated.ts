@@ -5315,6 +5315,16 @@ export interface PlaceRefusal {
 }
 
 /**
+ * Registered places after a list, add or remove. A successful add includes the
+ * launch IDs of the canonical directories it registered.
+ */
+export interface PlaceRegistryAnswer {
+  added_place_ids?: string[]
+  places: RegisteredPlaceRecord[]
+  registered: boolean
+}
+
+/**
  * POST /v1/places/{id}/resume/[{assistant}/]{session}[/as/{persona}]: a
  * conversation this machine listed for that place, picked back up in a new
  * terminal. The persona form needs the assistant named. The same gate and replay as
@@ -8091,17 +8101,26 @@ export type ProjectAssistantProjectKind =
 export const ProjectAssistantProjectKindValues: readonly ProjectAssistantProjectKind[] = ["repository", "place", "personal"] as const
 
 /**
- * A source-registered choice for Bot configuration. The label is metadata, not
- * proof that a directory or native provider is currently usable. Creation and
- * execution resolve the selected ID again.
+ * A source-owned catalog entry for Bot configuration. Known unregistered
+ * directories are included only on request. The label is metadata, not proof that a
+ * directory or native provider is currently usable. Creation and execution resolve
+ * the selected ID again.
  */
 export interface ProjectAssistantProjectOption {
+  eligibility?: ProjectEligibility
+
   /**
    * The Project's mark as the new-Session sheet draws it; absent when the source
    * has none.
    */
   icon?: Icon
   label: string
+
+  /**
+   * Registration path, only supplied for an unregistered directory when explicitly
+   * requested.
+   */
+  path?: string
   target: ProjectAssistantProjectSelection
 }
 
@@ -8132,12 +8151,17 @@ export interface ProjectAssistantProjectSelection {
  */
 export interface ProjectAssistantProjectsRequest {
   cursor: string
+
+  /**
+   * Include known unregistered directories. Supported from API level 137.
+   */
+  include_known?: boolean
   machine_id: string
   page_size: number
 }
 
 /**
- * A complete-row page from one fresh registered-choice revision. Agent values
+ * A complete-row page from one fresh Project catalog revision. Agent values
  * identify configuration kinds accepted by Create and do not assert CLI
  * installation, authentication or native readiness. A byte-limited page advances
  * only through complete returned choices.
@@ -9448,6 +9472,15 @@ export type ProjectDeploySetup =
 export const ProjectDeploySetupValues: readonly ProjectDeploySetup[] = ["ready", "missing", "attention", "not_applicable"] as const
 
 /**
+ * Why a known directory needs another step before it can be selected as a Bot
+ * target. Absent for registered Projects.
+ */
+export type ProjectEligibility =
+    "not_registered"
+
+export const ProjectEligibilityValues: readonly ProjectEligibility[] = ["not_registered"] as const
+
+/**
  * Which way the git read failed, present only with `unreadable`. Four words because
  * what to do about each is different: install git, wait, look at the repository.
  */
@@ -10374,9 +10407,15 @@ export interface Refusal {
   route?: string
 }
 
+export interface RegisteredPlaceRecord {
+  added_at: number
+  path: string
+  project_key?: string
+}
+
 /**
- * The complete registry for a new Session. An unreadable registry is distinct from
- * an empty one.
+ * The complete registry joined with known recent directories. An unreadable
+ * registry is distinct from an empty one.
  */
 export interface RegisteredProjectCatalog {
   places: RegisteredProjectChoice[]
@@ -10384,13 +10423,16 @@ export interface RegisteredProjectCatalog {
 }
 
 /**
- * A machine's explicitly registered Project. The id names both the Bot target and
- * the Session launch directory on that machine.
+ * A machine's registered Project or a directory observed by its recent places
+ * reader. The id names the Session launch directory and, once registered, the Bot
+ * target.
  */
 export interface RegisteredProjectChoice {
+  eligibility?: ProjectEligibility
   id: string
   label: string
   path: string
+  projectId?: string
 }
 
 /**

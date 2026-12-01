@@ -23,6 +23,8 @@ import { makeJSONFetch } from "@clawdline/core/refusal"
 import { bindProjectsPage as bindProjectsPageOriginal } from "./js/view/projects.js"
 import { renderWorktreeRows } from "./js/view/worktrees.js"
 import { lifecyclePlace } from "./lifecycle-place"
+import type { StartPlacesAnswer } from "./start-bridge.js"
+import { startProjectCatalog } from "../session/start-project-catalog.js"
 
 let projectReadRefusal: unknown = null
 let projectReadAttempt = 0
@@ -133,7 +135,7 @@ const transport = {
     if (machine !== undefined && machine !== LOCAL_MACHINE) {
       return Promise.reject(Object.assign(new Error("This machine is not available."), { code: "machine_unavailable" }))
     }
-    return jsonFetch("/v1/places")
+    return jsonFetch<StartPlacesAnswer>("/v1/places")
   },
   projectWorktreeLifecycle: async (project: string) => {
     const answer = await jsonFetch("/v1/projects/" + encodeURIComponent(project) + "/worktrees")
@@ -207,7 +209,8 @@ export function bindProjects(doc: Document, navigate: (name: string) => void, ad
         projectReadRefusal = null
         try {
           const answer = await transport.places()
-          return { ...answer, places: (answer.places as Place[]).map(lifecyclePlace) }
+          const catalog = startProjectCatalog(answer)
+          return { ...answer, places: (catalog.unavailable ? catalog.recent : catalog.projects).map(lifecyclePlace) }
         } catch (error) {
           if (attempt === projectReadAttempt) projectReadRefusal = error
           throw error

@@ -11,7 +11,7 @@ web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	334	114
 web/console/src/cloud/PairPanel.tsx	PairPanel	316	130
 web/console/src/cloud/admin/AdminGate.tsx	AdminGate	105	52
 web/console/src/cloud/admin/health/fixture.ts	fixtureAnswer	65	48
-web/console/src/cloud/project-assistants.ts	assistantRelayRequest	205	133
+web/console/src/cloud/project-assistants.ts	assistantRelayRequest	202	130
 web/console/src/cloud/relay-reader.ts	RelayReader.answerFetch	406	176
 web/console/src/cloud/relay-reader.ts	RelayReader.snapshotReading	116	54
 web/console/src/cloud/relay-writer.ts	RelayWriter.carry	739	423
@@ -65,7 +65,7 @@ web/console/src/pages/terminal/CloudTerminalPage.tsx	CloudTerminalPage	411	111
 web/console/src/pages/terminal/TerminalView.tsx	TerminalView	394	97
 web/console/src/pages/work/WorkV2.tsx	WorkCard	150	56
 web/console/src/pages/work/WorkV2.tsx	WorkV2Page	329	74
-web/console/src/project-assistants/BotCreate.tsx	BotCreate	149	43
+web/console/src/project-assistants/BotCreate.tsx	BotCreate	114	31
 web/console/src/project-assistants/BotRoster.tsx	BotRoster	188	86
 web/console/src/project-assistants/BotSettings.tsx	BotSettingsForm	122	59
 web/console/src/project-assistants/Bots.tsx	Bots	388	122
@@ -77,7 +77,7 @@ web/console/src/project-assistants/MessageReactions.tsx	MessageReactions	120	39
 web/console/src/project-assistants/OutputViewer.tsx	OutputViewer	126	39
 web/console/src/project-assistants/PaMenu.tsx	PaMenu	110	29
 web/console/src/project-assistants/Routines.tsx	RoutinePanel	224	87
-web/console/src/project-assistants/fixtures.ts	fixtureSource	511	137
+web/console/src/project-assistants/fixtures.ts	fixtureSource	476	122
 web/console/src/project-assistants/read-views.ts	readView	155	72
 web/console/src/project-assistants/tower/BotTower.tsx	BotTower	363	108
 web/console/src/project-assistants/tower/tower-draw.ts	drawBot	163	32

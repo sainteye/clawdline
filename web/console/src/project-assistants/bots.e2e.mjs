@@ -17,12 +17,45 @@ if(chatOverride)plugins.push({name:"bounded-read-chat-baseline",setup(build){bui
 const bundle=await build({plugins,entryPoints:[path.join(dir,"fixtures.ts")],outfile:"project-assistants-fixture.js",bundle:true,write:false,format:"esm",platform:"browser",jsx:"automatic",define:{"process.env.NODE_ENV":'"development"'}})
 const content=new Map(bundle.outputFiles.map(f=>["/"+path.basename(f.path),f.text]))
 const html=await readFile(new URL("../../tools/fixtures/project-assistants.html",import.meta.url),"utf8")
-if(process.env.BOTS_ATTACHMENTS_ONLY){
+if(process.env.BOTS_ATTACHMENTS_ONLY||process.env.BOTS_PROJECT_PICKER_ONLY){
   content.set("/catalog/zh-Hant.json",await readFile(new URL("../../public/catalogs/zh-Hant.json",import.meta.url),"utf8"))
+}
+if(process.env.BOTS_ATTACHMENTS_ONLY){
   const shellStyles=await Promise.all(["tokens","base"].map(name=>readFile(new URL("../legacy/"+name+".css",import.meta.url),"utf8")))
   const stylesheet="/project-assistants-fixture.css"
   content.set(stylesheet,[...shellStyles,content.get(stylesheet)].join("\n"))
 }
+async function projectPickerChecks(page,origin,language,shot,log) {
+  const zh=language==="zh-Hant"
+  const create=zh?"新增 Bot":"Create Bot", addProject=zh?"加入 Projects":"Add as Project"
+  await page.goto(origin+"/?project-picker&lang="+language)
+  await page.waitForFunction(()=>!!window.botsFixture)
+  await page.evaluate(()=>{window.botsFixture.a.useShortProjectPages();window.botsFixture.open()})
+  await page.getByRole("button",{name:zh?"新增":"Add",exact:true}).click()
+  await page.getByRole("menuitem",{name:create,exact:true}).click()
+  await page.getByRole("dialog").getByRole("button",{name:"studio",exact:true}).click()
+  const dialog=page.getByRole("dialog",{name:create})
+  const picker=dialog.locator(".pa-select-button").first()
+  await picker.click()
+  const list=dialog.getByRole("listbox")
+  await list.getByRole("option",{name:"Project 102",exact:true}).waitFor({timeout:5000})
+  await list.getByRole("option",{name:"harbor-notes",exact:true}).waitFor()
+  await list.getByRole("option",{name:"plain-folder",exact:true}).waitFor()
+  const known=list.getByRole("option",{name:/history-only/})
+  assert.ok((await known.innerText()).includes(zh?"尚未登錄為 Project":"Not registered as a Project"))
+  assert.equal(await known.getAttribute("aria-selected"),"false")
+  assert.equal(await dialog.getByRole("button",{name:zh?"載入更多":"Load more",exact:true}).count(),0)
+  const pages=(await log()).filter(row=>row.machine==="studio"&&row.method==="projects").map(row=>row.request.cursor)
+  assert.ok(pages.includes("1:1")&&pages.includes("2:1")&&pages.includes("2:101"),JSON.stringify(pages))
+  await shot("project-picker")
+  await known.getByText(addProject,{exact:true}).click()
+  await page.waitForFunction(()=>document.querySelector('.pa-form-panel .pa-select-value')?.textContent==="history-only")
+  const writes=(await log()).filter(row=>row.method==="registerProject"||row.method==="create")
+  assert.deepEqual(writes,[{method:"registerProject",machine:"studio",request:"/fixture/history-only"}])
+  await shot("project-picker-registered")
+  return ["short intermediate page, stale cursor restart, final page, repository and plain folder, explicit registration and re-selection"]
+}
+
 // This matrix verifies injected metadata behavior; real transport/store acceptance is separate.
 async function catalogChecks(page,origin,language,shot,log) {
   const zh=language!=="en",w=zh?{create:"新增 Bot",submit:"建立",cancel:"取消",name:"名稱",machine:"機器",agent:"Agent",instructions:"固定指示",more:"載入更多",retry:"重試",search:"搜尋 Bot 或 Project",message:"訊息"}:{create:"Create Bot",submit:"Create",cancel:"Cancel",name:"Name",machine:"Machine",agent:"Agent",instructions:"Standing instructions",more:"Load more",retry:"Try again",search:"Search Bot or Project",message:"Message"}
@@ -894,7 +927,7 @@ try {
   for(const engine of [chromium,webkit].filter(e=>!process.env.BOTS_ENGINE||e.name()===process.env.BOTS_ENGINE))for(const width of (process.env.BOTS_WIDTH?[Number(process.env.BOTS_WIDTH)]:[390,1440]))for(const language of (process.env.BOTS_LANGUAGE?[process.env.BOTS_LANGUAGE]:["zh-Hant","en"])) {
     const w=language==="en"?{allBots:"All Bots",select:"Select a Bot to start reading",more:"Load more",message:"Message",back:"Back to Bots",permission:"Permission request",always:"Always allow (unavailable)",allow:"Allow once",unknown:"Outcome unknown; no automatic retry",create:"Create Bot",name:"Name",submit:"Create",sessions:"Collapse Bots",earlier:"Earlier messages",refresh:"Check for updates"}:{allBots:"所有 Bots",select:"選擇一位 Bot 開始閱讀",more:"載入更多",message:"訊息",back:"返回 Bots",permission:"權限請求",always:"一律允許（不提供）",allow:"允許這次",unknown:"結果未知；不會自動重送",create:"新增 Bot",name:"名稱",submit:"建立",sessions:"收起 Bots",earlier:"較早的訊息",refresh:"檢查新訊息"}
     const browser=await engine.launch({headless:true,...(engine.name()==="chromium"?{args:["--disable-features=OmniboxEverywhere"]}:{})}),name=`${engine.name()}-${width}-${language}`
-    const page=await browser.newPage({viewport:{width,height:width===1440?960:width===1280?800:844},reducedMotion:"reduce",hasTouch:!!(process.env.BOTS_WORK_PROGRESS_ONLY||process.env.BOTS_ATTACHMENTS_ONLY)&&width<701})
+    const page=await browser.newPage({viewport:{width,height:width===1440?960:width===1280?800:844},reducedMotion:"reduce",...(process.env.BOTS_PROJECT_PICKER_ONLY?{locale:language}:{}),hasTouch:!!(process.env.BOTS_WORK_PROGRESS_ONLY||process.env.BOTS_ATTACHMENTS_ONLY)&&width<701})
     // These cases only exercise the synthetic source and do not need chat presence or voice.
     if(process.env.BOTS_ATTACHMENTS_ONLY||process.env.BOTS_BACKGROUND_THREADS_ONLY||process.env.BOTS_READ_RACE==="report")await page.addInitScript(()=>{
       Object.defineProperty(document,"hasFocus",{value:()=>false})
@@ -919,6 +952,12 @@ try {
       if(process.env.BOTS_CALL_ONLY){
         const checks=await callPlacementChecks(page,origin,language,width,shot,log)
         assert.deepEqual(consoleErrors,[])
+        results.push({engine:engine.name(),width,language,status:"pass",checks});continue
+      }
+      if(process.env.BOTS_PROJECT_PICKER_ONLY){
+        const checks=await projectPickerChecks(page,origin,language,shot,log)
+        assert.deepEqual(consoleErrors,[])
+        await writeFile(path.join(artifacts,`interactions-${name}.json`),JSON.stringify({log:await log(),consoleErrors,checks},null,2))
         results.push({engine:engine.name(),width,language,status:"pass",checks});continue
       }
       if(process.env.BOTS_CATALOG_ONLY){

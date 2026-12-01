@@ -132,6 +132,7 @@ export interface SourceClient {
   readonly machineName?: string
   readonly authorizationRevision: string
   status(signal: AbortSignal): Promise<W.ProjectAssistantSourcesResponse>
+  registerProject?(path: string, signal: AbortSignal): Promise<string>
   projects(request: W.ProjectAssistantProjectsRequest, signal: AbortSignal): Promise<W.ProjectAssistantProjectsResponse>
   list(request: W.ProjectAssistantListRequest, signal: AbortSignal, onFailure?: (failure: RosterFailure) => void): Promise<W.ProjectAssistantListResponse>
   create(request: W.ProjectAssistantCreateRequest, signal: AbortSignal): Promise<W.ProjectAssistantBotResponse>
@@ -266,6 +267,7 @@ export function projectChoices(answer: W.ProjectAssistantProjectsResponse, reque
   const ids = new Set<string>()
   for (const item of answer.items) {
     if (!item || !item.target || typeof item.target.project_id !== "string" || !item.target.project_id || typeof item.label !== "string") throw failure("pa_invalid")
+    if (item.eligibility === "not_registered" ? typeof item.path !== "string" || !item.path : item.eligibility !== undefined || item.path !== undefined) throw failure("pa_invalid")
     if (item.target.machine_id !== request.machine_id) throw failure("pa_scope_denied")
     if (ids.has(item.target.project_id)) throw failure("pa_invalid")
     ids.add(item.target.project_id)

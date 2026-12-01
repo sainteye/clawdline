@@ -6,6 +6,7 @@ import type { CapabilityGap } from "../project-assistants/source-errors.ts"
 import type { CharterRequestBody, MemoryReadDetail, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"
 import { errorCode, failure, projectChoices, notSent, provablyNotSent } from "../project-assistants/client.ts"
 import { libraryRelayRequest, PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL } from "./library-relay.ts"
+import { catalogRelayRequest, knownProjectsAPILevel, projectCatalogPath, registeredProjectID, type RegisterBotProject } from "./project-catalog-relay.ts"
 import { commandRelayRequest, commandRoute, PROJECT_ASSISTANTS_COMMANDS_API_LEVEL } from "./command-relay.ts"
 import { readViewRequest, readView } from "../project-assistants/read-views.ts"
 import { RosterSSEDecoder, validateRosterRequest, RosterStreamFailure } from "../project-assistants/roster-stream.ts"
@@ -281,7 +282,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     }
   }
   private key(key: W.ProjectAssistantBotKey) { if (key.machine_id !== this.machineID) throw failure("pa_scope_denied") }
-  private async request<T>(path: string, signal: AbortSignal, body?: { command: W.ProjectAssistantCommand } | W.ProjectAssistantDevServerControlRequest | W.ProjectAssistantTowerFloorRequest | SharedSettingsWrite | CharterRequestBody, method = "GET", content = true, minimum = PROJECT_ASSISTANTS_API_LEVEL, mode: AssistantRequestMode = "standard", observation?: BotReadObservation): Promise<T> {
+  private async request<T>(path: string, signal: AbortSignal, body?: { command: W.ProjectAssistantCommand } | W.ProjectAssistantDevServerControlRequest | W.ProjectAssistantTowerFloorRequest | SharedSettingsWrite | CharterRequestBody | RegisterBotProject, method = "GET", content = true, minimum = PROJECT_ASSISTANTS_API_LEVEL, mode: AssistantRequestMode = "standard", observation?: BotReadObservation): Promise<T> {
     const write = method !== "GET"
     // Refusals here precede the transport, so they prove the write never left.
     try { this.check(signal,write,content,minimum,mode); if (body) this.key("command" in body ? body.command.key : "key" in body ? body.key : {machine_id:body.machine_id,bot_id:""}) } catch (error) { throw notSent(error) }
@@ -361,11 +362,16 @@ export class ProjectAssistantSourceClient implements SourceClient {
   async projects(r: W.ProjectAssistantProjectsRequest,s: AbortSignal) {
     this.key({machine_id:r.machine_id,bot_id:""})
     if(typeof r.cursor!=="string"||!Number.isInteger(r.page_size)||r.page_size<1||r.page_size>100)throw failure("pa_invalid")
-    const answer = projectChoices(await this.request<W.ProjectAssistantProjectsResponse>("/v1/project-assistant-targets"+query({...r,...(this.canGemini()?{include_gemini:"true"}:{})}),s),r)
+    const path = projectCatalogPath(r,this.grant.apiLevel??0,this.canGemini())
+    const answer = projectChoices(await this.request<W.ProjectAssistantProjectsResponse>(path,s),r)
     this.check(s,false,false)
     const source={...answer.source,writable:answer.source.writable && this.currentGrant()?.writable === true}
     this.rememberSource(source)
     return {...answer,source}
+  }
+  async registerProject(path: string, signal: AbortSignal) {
+    const body: RegisterBotProject = {machine_id:this.machineID,idempotency_key:crypto.randomUUID(),paths:[path]}
+    return registeredProjectID(await this.request<W.PlaceRegistryAnswer>("/v1/places",signal,body,"POST",true,knownProjectsAPILevel))
   }
   async list(r: W.ProjectAssistantListRequest,s: AbortSignal,onFailure?: (failure: RosterFailure) => void) {
     this.key({machine_id:r.machine_id,bot_id:""})
@@ -922,14 +928,8 @@ export function assistantRelayRequest(input: string, init?: RequestInit) {
   if(commandRoute.test(url.pathname)||url.pathname.startsWith("/v1/browser/")||url.pathname===chartersPath||url.pathname.startsWith(chartersPath+"/")||url.pathname.startsWith(botRequestPath+"/"))return prefixedRelayRequest(url,method,init)
   if (url.pathname === base+"/roster-events") throw failure("pa_unsupported")
   if (url.pathname === "/v1/projects" && method === "GET") return {word:"projects",kind:"read" as const,fields:{},id:""}
-  if (url.pathname === "/v1/project-assistant-targets" && method === "GET") {
-    const q=Object.fromEntries(url.searchParams)
-    const includeGemini=q.include_gemini==="true"
-    if (url.searchParams.size !== (includeGemini?4:3) || Object.keys(q).some(key=>!["machine_id","cursor","page_size","include_gemini"].includes(key)) ||
-      (q.include_gemini!==undefined&&!includeGemini) || typeof q.machine_id !== "string" || !q.machine_id ||
-      typeof q.cursor !== "string" || !/^[1-9][0-9]*$/.test(q.page_size) || Number(q.page_size)>100) throw failure("pa_invalid")
-    return {word:"project-assistants.projects",kind:"read" as const,fields:{machine_id:q.machine_id,cursor:q.cursor,page_size:Number(q.page_size),...(includeGemini?{include_gemini:true}:{})},id:""}
-  }
+  const catalog = catalogRelayRequest(url,method,init)
+  if (catalog) return catalog
   if (url.pathname === "/v1/project-assistant-floors") {
     if (method === "GET") {
       if (init?.body != null || url.searchParams.size !== 1 || !url.searchParams.get("machine_id")) throw failure("pa_invalid")

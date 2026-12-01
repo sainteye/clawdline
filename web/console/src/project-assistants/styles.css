@@ -361,6 +361,7 @@
 .project-assistants .pa-select-list li[aria-disabled="true"] { color:var(--pa-dim);cursor:default; }
 .project-assistants .pa-select-text { flex:1;min-width:0;display:flex;flex-direction:column; }
 .project-assistants .pa-select-text>span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.project-assistants .pa-select-action { flex:none;color:#e8b57a;font-size:12px; }
 .project-assistants .pa-select-check { flex:none;color:#e39567; }
 /* A list that would run past the box it scrolls in opens above its button. */
 .project-assistants .pa-select[data-up] .pa-select-list { top:auto;bottom:calc(100% + 6px); }

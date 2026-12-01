@@ -79,6 +79,11 @@ func (s *Server) projectReaders() *projectReaders {
 		ManagedWorktreeRoots: managed,
 		ProjectDirectories: func() []string {
 			dirs := projects.RegistryPaths()
+			if rows, err := registry.List(); err == nil {
+				for _, row := range rows {
+					dirs = append(dirs, row.Path)
+				}
+			}
 			for _, place := range places.List(s.liveDirectories(context.Background()), 40) {
 				dirs = append(dirs, place.Path)
 				if place.ProjectKey != "" {
@@ -168,8 +173,13 @@ func antigravityStartAssistant(info antigravity.Installation) contract.StartAssi
 
 type registeredProjectChoice struct {
 	projects.RegisteredPlace
-	id    string
+	ID    string
 	Label string
+}
+
+type projectRegistrySnapshot struct {
+	Choices []registeredProjectChoice
+	Hidden  []string
 }
 
 var (
@@ -177,58 +187,100 @@ var (
 	errInvalidRegisteredLabel     = errors.New("invalid registered Project label")
 )
 
-// Both creation flows read identity and display names from the machine registry.
-func (s *Server) registeredProjectChoices() ([]registeredProjectChoice, error) {
-	rows, err := s.projectReaders().registry.List()
+func validProjectLabel(label string) bool {
+	return utf8.ValidString(label) && strings.TrimSpace(label) != "" && !strings.ContainsFunc(label, unicode.IsControl)
+}
+
+func (s *Server) readProjectRegistry() (projectRegistrySnapshot, error) {
+	rows, hidden, err := s.projectReaders().registry.Snapshot()
 	if err != nil {
-		return nil, err
+		return projectRegistrySnapshot{}, err
 	}
 	if int64(len(rows)) > CapacityLimit(capacity.PlacesRegistered) {
-		return nil, projects.ErrPlaceRegistryFull
+		return projectRegistrySnapshot{}, projects.ErrPlaceRegistryFull
 	}
 	choices := make([]registeredProjectChoice, 0, len(rows))
 	ids := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		id := projects.PlaceID(row.Path)
 		if ids[id] {
-			return nil, errAmbiguousRegisteredProject
+			return projectRegistrySnapshot{}, errAmbiguousRegisteredProject
 		}
 		ids[id] = true
 		label := s.icons.Label(row.Path)
 		if strings.TrimSpace(label) == "" {
 			label = filepath.Base(row.Path)
 		}
-		if !utf8.ValidString(label) || strings.TrimSpace(label) == "" || strings.ContainsFunc(label, unicode.IsControl) {
-			return nil, errInvalidRegisteredLabel
+		if !validProjectLabel(label) {
+			return projectRegistrySnapshot{}, errInvalidRegisteredLabel
 		}
-		choices = append(choices, registeredProjectChoice{RegisteredPlace: row, id: id, Label: label})
+		choices = append(choices, registeredProjectChoice{RegisteredPlace: row, ID: id, Label: label})
 	}
-	return choices, nil
+	sort.Slice(choices, func(i, j int) bool { return choices[i].ID < choices[j].ID })
+	sort.Strings(hidden)
+	return projectRegistrySnapshot{Choices: choices, Hidden: hidden}, nil
+}
+
+// Registered Projects keep their launch ID and label. Recent directories that
+// the places reader already admitted can be launched as Sessions and require
+// explicit registration before they can be selected as Bot targets.
+func projectCatalogChoices(registry projectRegistrySnapshot, recent []projects.Place) []contract.RegisteredProjectChoice {
+	registered := append([]registeredProjectChoice(nil), registry.Choices...)
+	sort.Slice(registered, func(i, j int) bool {
+		if registered[i].AddedAt != registered[j].AddedAt {
+			return registered[i].AddedAt > registered[j].AddedAt
+		}
+		return registered[i].Path < registered[j].Path
+	})
+	out := make([]contract.RegisteredProjectChoice, 0, len(registered)+len(recent))
+	seen := make(map[string]bool, len(registered)+len(recent))
+	excluded := make(map[string]bool, len(registered)+len(registry.Hidden))
+	for _, hidden := range registry.Hidden {
+		excluded[projects.PlaceDirectoryKey(hidden)] = true
+	}
+	for _, choice := range registered {
+		row := contract.RegisteredProjectChoice{ID: choice.ID, Label: choice.Label, Path: choice.Path}
+		if choice.ProjectKey != "" {
+			row.ProjectID = projects.ProjectID(choice.ProjectKey)
+		}
+		out = append(out, row)
+		seen[choice.ID] = true
+		excluded[projects.PlaceDirectoryKey(choice.Path)] = true
+	}
+	for _, place := range recent {
+		directory := projects.PlaceDirectoryKey(place.Path)
+		if seen[place.ID] || excluded[directory] || !utf8.ValidString(place.Path) {
+			continue
+		}
+		label := place.Label
+		if !validProjectLabel(label) {
+			label = filepath.Base(place.Path)
+		}
+		if !validProjectLabel(label) {
+			continue
+		}
+		out = append(out, contract.RegisteredProjectChoice{ID: place.ID, Label: label, Path: place.Path,
+			Eligibility: contract.ProjectEligibilityNotRegistered})
+		seen[place.ID] = true
+		excluded[directory] = true
+	}
+	return out
 }
 
 func (s *Server) sessionProjectCatalog(list []projects.Place) *contract.RegisteredProjectCatalog {
-	out := &contract.RegisteredProjectCatalog{Places: []contract.RegisteredProjectChoice{}}
-	if s.projectReaders().places.Fixture != nil {
-		for _, place := range list {
-			out.Places = append(out.Places, contract.RegisteredProjectChoice{ID: place.ID, Label: place.Label, Path: place.Path})
+	var registry projectRegistrySnapshot
+	if s.projectReaders().places.Fixture == nil {
+		var err error
+		registry, err = s.readProjectRegistry()
+		if err != nil {
+			return &contract.RegisteredProjectCatalog{Places: []contract.RegisteredProjectChoice{}, Unavailable: true}
 		}
-		return out
 	}
-	choices, err := s.registeredProjectChoices()
-	if err != nil {
-		out.Unavailable = true
-		return out
-	}
-	sort.Slice(choices, func(i, j int) bool {
-		if choices[i].AddedAt != choices[j].AddedAt {
-			return choices[i].AddedAt > choices[j].AddedAt
-		}
-		return choices[i].Path < choices[j].Path
-	})
-	for _, choice := range choices {
-		out.Places = append(out.Places, contract.RegisteredProjectChoice{ID: choice.id, Label: choice.Label, Path: choice.Path})
-	}
-	return out
+	return &contract.RegisteredProjectCatalog{Places: projectCatalogChoices(registry, list)}
+}
+
+func (s *Server) recentProjectPlaces(ctx context.Context) []projects.Place {
+	return s.projectReaders().places.List(s.liveDirectories(ctx), 40)
 }
 
 func (s *Server) placesRoute(w http.ResponseWriter, r *http.Request) {
@@ -245,7 +297,7 @@ func (s *Server) placesRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	readers := s.projectReaders()
-	list := readers.places.List(s.liveDirectories(r.Context()), 40)
+	list := s.recentProjectPlaces(r.Context())
 	var inspectable []projects.Place
 	for _, p := range list {
 		if projects.MayInspectInBackground(p.Path) {
@@ -303,6 +355,7 @@ func (s *Server) registeredPlacesRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	registry := s.projectReaders().registry
 	var rows []projects.RegisteredPlace
+	var addedIDs []string
 	var err error
 	switch r.Method {
 	case http.MethodGet:
@@ -317,7 +370,7 @@ func (s *Server) registeredPlacesRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodPost {
-			rows, err = registry.Add(body.Paths, time.Now())
+			rows, addedIDs, err = registry.AddWithIDs(body.Paths, time.Now())
 		} else {
 			rows, err = registry.Remove(body.Paths)
 		}
@@ -329,10 +382,11 @@ func (s *Server) registeredPlacesRoute(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, http.StatusUnprocessableEntity, "project_registry_failed", err.Error())
 		return
 	}
-	writeJSON(w, struct {
-		Registered bool                       `json:"registered"`
-		Places     []projects.RegisteredPlace `json:"places"`
-	}{true, rows})
+	places := make([]contract.RegisteredPlaceRecord, 0, len(rows))
+	for _, row := range rows {
+		places = append(places, contract.RegisteredPlaceRecord{Path: row.Path, AddedAt: row.AddedAt, ProjectKey: row.ProjectKey})
+	}
+	writeJSON(w, contract.PlaceRegistryAnswer{Registered: true, Places: places, AddedPlaceIds: addedIDs})
 }
 
 // projectCatalogRoute is the catalog half of ProjectBoardIntegration's

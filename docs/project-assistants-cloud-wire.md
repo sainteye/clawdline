@@ -233,8 +233,9 @@ unsupported and never fall back to the legacy `projects` word or `/v1/projects`.
 That legacy word remains available for its other callers. The new read has no
 body, credential, principal or role field. Its exact closed required fields are
 `machine_id`, `cursor`, and integer `page_size` (the existing 1..100 bound).
-One optional boolean, `include_gemini`, is also declared; Local accepts it
-only as `true`, and the captured client sends it only from API 102.
+Two optional booleans are declared. Local accepts them only as `true`. The
+captured client sends `include_gemini` from API 102 and `include_known` from
+API 137.
 It uses the authenticated current connection sender and the captured machine,
 without consulting the shell's active machine. Read-only grants may read fresh,
 readable metadata; creation still requires a fresh interactive writable status.
@@ -249,23 +250,23 @@ these choices does not admit an adapter, authenticate a CLI, verify read-only
 execution or memory isolation, or start a model. The normal first-Send runtime
 admission still refuses an unavailable production provider.
 
-Both the Bot and new Session pickers read the same explicit Project registry on
-the chosen machine. A registry entry supplies its launch id and display label
-to both flows. The Session console reads these entries in the additive
-`project_catalog` field of the existing `places` reply. Its `places` array
-continues to supply recent directories for Resume and the legacy clients that
-need them. Older daemons omit `project_catalog`; current daemons distinguish an
-unavailable registry from a successful empty catalog.
+The Bot picker, Bot header and roster labels, Session start sheet and Projects
+page use projections of the daemon's [shared Project catalog](project-assistants-targets.md).
+A known unregistered entry with `eligibility: "not_registered"` includes its
+registration path only when the client opts in. The captured client carries a
+person's registration by the existing `project-add` command on the same
+authenticated source. The legacy `places` array still supplies recent
+directories for Resume.
 
 Before publishing a page, the client checks the current grant and AbortSignal,
 contract, source machine/freshness/readability, known unique agent values,
 complete same-machine targets, unique Project IDs and cursor consistency.
-The form additionally checks one revision/agent set across pages and refuses
+The shared reader checks one revision and agent set across pages and refuses
 repeated cursors or IDs across the accumulated choices. Errors retain their
 complete typed envelopes; no error becomes an empty catalog or a write retry.
-Only an explicit Load more reads another page. An expired revision requires
-an explicit fresh first-page retry. Other page failures can retry that page.
-No new cache, row or time bound is introduced.
+The reader follows continuations automatically and restarts once from page
+one when a cursor expires. Other failures remain visible for explicit retry.
+There is no new cache or read timeout.
 
 The creation dialog asks for a machine when several are available and keeps its
 name visible above the form. A source switch clears the selected Project, while

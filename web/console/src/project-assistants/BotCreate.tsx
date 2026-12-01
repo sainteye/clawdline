@@ -2,13 +2,11 @@ import { useModalBackdrop } from "../modal-backdrop.js"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
-import { authorized, command, errorCode, failure, projectChoices, provablyNotSent } from "./client"
+import { authorized, command, errorCode, failure, provablyNotSent } from "./client"
 import { AppearancePicker, BotAvatar } from "./BotAvatar"
 import { canRead, canWrite, sameBot } from "./view-state"
 import type { Words } from "./words"
 import { ApprovalSelect } from "./ApprovalSelect"
-import { PaSelect } from "./PaSelect"
-import { ProjectMark } from "./ProjectMark"
 import { AgentMark, agentName } from "./AgentMark"
 import { botFailureText } from "./source-errors"
 import { withApproval } from "./approvals"
@@ -16,18 +14,11 @@ import { ChevronIcon } from "../ui/ChevronIcon.js"
 import { MachineChoiceDialog } from "../ui/MachineChoiceDialog.js"
 import { focusModalContainer } from "../modal-focus.js"
 
-interface CatalogPage {source:SourceClient;answer:W.ProjectAssistantProjectsResponse;cursors:string[]}
-function extendCatalog(source:SourceClient,answer:W.ProjectAssistantProjectsResponse,cursor:string,previous:CatalogPage|null):CatalogPage {
-  if(previous){
-    if(previous.source!==source||answer.revision!==previous.answer.revision||answer.personal_workspace!==previous.answer.personal_workspace||JSON.stringify(answer.agents)!==JSON.stringify(previous.answer.agents))throw failure("pa_cursor_expired")
-    const ids=new Set(previous.answer.items.map(item=>item.target.project_id))
-    if(answer.items.some(item=>ids.has(item.target.project_id))||answer.next_cursor&&previous.cursors.includes(answer.next_cursor))throw failure("pa_invalid")
-  }
-  const items=previous?[...previous.answer.items,...answer.items]:answer.items
-  return {source,answer:{...answer,items},cursors:[...previous?.cursors??[],cursor]}
-}
+import { BotProjectPicker, useCreateProjectCatalog } from "./BotProjectPicker"
 
-function createActionText(w:Words,operation:"create"|"check"|null,wantsCheck:boolean,uncertain:boolean):string {
+type CreateOperation = "create" | "check"
+
+function createActionText(w:Words,operation:CreateOperation|null,wantsCheck:boolean,uncertain:boolean):string {
   if(operation==="check")return w.checkingSend
   if(operation==="create")return w.createSaving
   if(wantsCheck)return w.checkSend
@@ -43,47 +34,23 @@ interface CreateAttempt {
 export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {sources:readonly SourceClient[];machineNames:ReadonlyMap<string,string>;current:()=>readonly SourceClient[];onClose:()=>void;onCreated:(bot:W.ProjectAssistantBot)=>void;w:Words}) {
   const [machine,setMachine]=useState(sources.length===1?sources[0]!.machineID:""), [name,setName]=useState("")
   const [appearance,setAppearance]=useState<W.ProjectAssistantAppearance>({shape:"blob",color:"#e39567"})
-  const [agent,setAgent]=useState<W.ProjectAssistantAgent>("claude"),[project,setProject]=useState(""),[instructions,setInstructions]=useState("")
-  const [policy,setPolicy]=useState<W.ProjectAssistantPermissionPolicy>("ask"),[mode,setMode]=useState<string|undefined>(undefined),[catalog,setCatalog]=useState<CatalogPage|null>(null)
-  const [operation,setOperation]=useState<"create"|"check"|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[createError,setCreateError]=useState("")
-  const busy=operation!==null
+  const [agent,setAgent]=useState<W.ProjectAssistantAgent>("claude"),[instructions,setInstructions]=useState("")
+  const [policy,setPolicy]=useState<W.ProjectAssistantPermissionPolicy>("ask"),[mode,setMode]=useState<string|undefined>(undefined)
+  const [operation,setOperation]=useState<CreateOperation|null>(null),[createError,setCreateError]=useState("")
   const pending=useRef<CreateAttempt|null>(null)
   const source=sources.find(s=>s.machineID===machine),selected=useRef(source);selected.current=source
-  const lifetime=useRef<AbortController|null>(null),read=useRef<AbortController|null>(null),sequence=useRef(0)
-  const retry=useRef("")
+  const lifetime=useRef<AbortController|null>(null)
+  const picker=useCreateProjectCatalog(source,current,setAgent)
+  const {own,project,validWorkspace,ready,loading}=picker
+  const busy=operation!==null||picker.registering
   const machineName=(id:string)=>machineNames.get(id)||sources.find(candidate=>candidate.machineID===id)?.machineName||(sources.length===1?w.thisMachine:id)
-  const load=async(cursor="",previous:CatalogPage|null=null)=>{
-    read.current?.abort()
-    const control=new AbortController(),id=++sequence.current;read.current=control
-    setLoading(true);setError("");retry.current=cursor
-    try {
-      if(!source)throw failure("pa_revoked")
-      const request:W.ProjectAssistantProjectsRequest={machine_id:source.machineID,cursor,page_size:100}
-      const answer=await authorized(source,current,async signal=>projectChoices(await source.projects(request,signal),request),control.signal)
-      if(control.signal.aborted||selected.current!==source||id!==sequence.current)return
-      const page=extendCatalog(source,answer,cursor,previous)
-      setCatalog(page)
-      setProject(old=>page.answer.items.some(item=>item.target.project_id===old)?old:"")
-      setAgent(old=>answer.agents.includes(old)?old:answer.agents[0]??"claude")
-    }catch(e){
-      if(!control.signal.aborted&&selected.current===source&&id===sequence.current){
-        const code=errorCode(e);setError(code)
-        // An expired revision needs a fresh first page, only after explicit retry.
-        if(code==="pa_cursor_expired"||code==="pa_invalid"||code==="pa_scope_denied")retry.current=""
-      }
-    }finally{if(!control.signal.aborted&&selected.current===source&&id===sequence.current)setLoading(false)}
-  }
-  // effect-exception(edited-state): The catalog accumulates cursor pages and re-picks the project and agent the person chose; useRead has one answer per key and no paging.
+  // effect-exception(edited-state): A source change ends the previous source's create/check lifetime.
   useEffect(()=>{
-    setCatalog(null);setProject("")
     if(!machine)return
     const control=new AbortController();lifetime.current=control
-    setOperation(null);void load()
-    return()=>{control.abort();read.current?.abort();sequence.current++}
+    setOperation(null)
+    return()=>control.abort()
   },[machine,source,current])
-  const own=catalog&&catalog.source===source?catalog.answer:null
-  const ready=!!own&&!loading&&!error&&canWrite(own.source)
-  const validWorkspace=project ? !!own?.items.some(item=>item.target.project_id===project) : own?.personal_workspace===true
   const canRetryCreate=!!pending.current&&pending.current.source===source&&!!own&&canWrite(own.source)&&!loading
   const verify=async(held:CreateAttempt,control:AbortController)=>{
     held.missing=false
@@ -144,13 +111,13 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
   const actionText=createActionText(w,operation,wantsCheck,uncertain)
   const actionDisabled=busy||(wantsCheck?pending.current?.source!==source:(!ready&&!canRetryCreate)||!name.trim()||!validWorkspace||!own?.agents.includes(agent))
   const action=()=>void(wantsCheck?check():submit())
-  const close=()=>{lifetime.current?.abort();read.current?.abort();sequence.current++;onClose()}
+  const close=()=>{lifetime.current?.abort();picker.cancel();onClose()}
   if(!machine)return <MachineChoiceDialog open title={w.createChooseMachine} cancel={w.cancel}
     machines={sources.map(candidate=>({id:candidate.machineID,name:machineName(candidate.machineID)}))}
     onClose={close} onChoose={setMachine}/>
   const changeMachine=()=>{
-    read.current?.abort()
-    setMode(undefined);setError("");setCreateError("");setMachine("")
+    picker.cancel()
+    setMode(undefined);setCreateError("");setMachine("")
   }
   // Codync's NewBotView: the face, a centred name, the looks, then where it
   // works; the rest keeps its defaults and changes later in Bot settings.
@@ -163,10 +130,7 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
           onKeyDown={event=>{if(event.key==="Enter"&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();if(!actionDisabled)action()}}}/>
       </div>
       <AppearancePicker value={appearance} onChange={setAppearance} w={w}/>
-      <PaSelect label={own?.personal_workspace?w.workspace:w.project} value={project} busy={loading} disabled={loading||!!error||!own} placeholder={w.chooseProject} onChange={setProject} options={[...(own?.personal_workspace?[{value:"",label:w.personalWorkspace}]:[]),...(own?.items.map(p=>({value:p.target.project_id,label:p.label,icon:<ProjectMark icon={p.icon} size={16}/>}))??[])]}/>
-      {loading&&<p role="status" className="pa-create-note">{w.projectsLoading}</p>}
-      {own?.has_more&&!loading&&!error&&<button type="button" className="pa-create-link" onClick={()=>void load(own.next_cursor,catalog)}>{w.more}</button>}
-      {error&&!pending.current&&<button type="button" className="pa-create-link" disabled={loading} onClick={()=>void load(retry.current,retry.current?catalog:null)}>{w.reloadProjects}</button>}
+      <BotProjectPicker picker={picker} w={w} signal={lifetime} locked={!!pending.current}/>
       <div className="pa-field" role="radiogroup" aria-label={w.agent}><span>{w.agent}</span><div className="pa-agent-choices">{(own?.agents??["claude","codex"]).map(a=><button key={a} type="button" role="radio" aria-checked={agent===a} className="pa-agent-choice" disabled={!own?.agents.includes(a)} onClick={()=>{setAgent(a);setMode(undefined)}}><AgentMark agent={a}/><span>{agentName(a)}</span></button>)}</div>{agent==="grok"&&<small className="pa-approval-detail">{w.grokUsesExistingLogin}</small>}{agent==="antigravity"&&<small className="pa-approval-detail">{w.geminiUsesExistingLogin}</small>}</div>
       <details className="pa-create-more" open={!!instructions||undefined}><summary><span>{w.createMore}</span><small>{w.createMoreHint}</small><ChevronIcon className="pa-settings-chevron"/></summary>
         <div className="pa-create-more-body">
@@ -174,7 +138,7 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
           <label>{w.instructions}<textarea value={instructions} onChange={e=>setInstructions(e.target.value)}/></label>
         </div>
       </details>
-    </fieldset><p className="pa-create-note">{w.createHint}</p>{error&&<p role="alert" className="pa-form-error">{w.projectsFailed} <small>({error})</small></p>}
+    </fieldset><p className="pa-create-note">{w.createHint}</p>
       {createError&&!busy&&<p role="alert" className="pa-form-error">{uncertain&&createError==="pa_not_found"?w.createCheckMissing:wantsCheck?w.createCheckUnknown:botFailureText(createError,w as unknown as Record<string,string>)} <small>({createError})</small></p>}
     </div>
     <footer className="pa-create-footer">

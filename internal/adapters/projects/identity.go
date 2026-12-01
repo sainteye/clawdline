@@ -87,11 +87,11 @@ func canonicalFilesystemPath(path string) string {
 
 // comparablePath is ProjectWorktreeLifecycleService.comparablePath.
 func comparablePath(path string) string {
-	return storedPathKey(canonicalFilesystemPath(path))
+	return PlaceDirectoryKey(canonicalFilesystemPath(path))
 }
 
-// storedPathKey compares saved spellings without asking the filesystem.
-func storedPathKey(path string) string {
+// PlaceDirectoryKey compares saved spellings without asking the filesystem.
+func PlaceDirectoryKey(path string) string {
 	if path == "" {
 		return ""
 	}
