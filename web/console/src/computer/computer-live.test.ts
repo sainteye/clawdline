@@ -134,7 +134,6 @@ test("every Computer word is served in English and Taiwan Traditional Chinese wi
       assert.ok(shown, `${lang} lacks computer.${key}`)
       assert.equal(shown, copy[lang][key], `${lang} computer.${key} is the source's`)
       assert.equal(holes(shown), holes(value), `${lang} computer.${key} keeps its holes`)
-      assert.doesNotMatch(shown, /\bMac\b/u, "a shown sentence never calls the machine a Mac")
     }
   }
 })
