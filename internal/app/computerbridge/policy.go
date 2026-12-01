@@ -4,32 +4,46 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/sainteye/clawdline/internal/domain/computer"
 )
 
+// The fields each tool accepts, named as cua-driver v0.34.0 names them
+// (packaging/cua-driver/cua_tools.json). Deliberately absent everywhere:
+// session (assigned here), pid (injected from the server-bound window),
+// target (a second, unverified selector), screenshot_out_file and
+// debug_image_out (files), and launch_app's raw launch inputs.
 var (
 	targetFields = []string{"window_id", "element_token", "capture_id", "scope", "delivery_mode"}
 	pointFields  = []string{"x", "y"}
 	toolFields   = map[string][]string{
-		computer.ToolListApps:        {},
-		computer.ToolListWindows:     {"app_id"},
-		computer.ToolGetWindowState:  {"window_id", "delivery_mode"},
-		computer.ToolGetDesktopState: {},
-		computer.ToolZoom:            append([]string{"width", "height"}, append(targetFields, pointFields...)...),
+		computer.ToolListApps:    {},
+		computer.ToolListWindows: {"app_id", "on_screen_only"},
+		computer.ToolGetWindowState: {"window_id", "delivery_mode", "capture_mode", "include_accessibility_tree",
+			"include_screenshot", "max_depth", "max_dimension", "max_elements", "max_image_dimension", "query", "timeout_ms"},
+		computer.ToolGetDesktopState: {"max_image_dimension"},
+		computer.ToolZoom:            {"window_id", "x1", "y1", "x2", "y2"},
 		computer.ToolLaunchApp:       {"app_id"},
-		computer.ToolClick:           append(append([]string{}, targetFields...), pointFields...),
-		computer.ToolDoubleClick:     append(append([]string{}, targetFields...), pointFields...),
-		computer.ToolRightClick:      append(append([]string{}, targetFields...), pointFields...),
-		computer.ToolDrag:            append([]string{"from_x", "from_y", "to_x", "to_y"}, targetFields...),
-		computer.ToolScroll:          append([]string{"dx", "dy"}, append(targetFields, pointFields...)...),
-		computer.ToolTypeText:        append([]string{"text"}, targetFields...),
-		computer.ToolPressKey:        append([]string{"key"}, targetFields...),
-		computer.ToolHotkey:          append([]string{"keys"}, targetFields...),
-		computer.ToolSetValue:        append([]string{"value"}, targetFields...),
-		computer.ToolInvokeMenu:      append([]string{"path"}, targetFields...),
+		computer.ToolClick:           fields(targetFields, pointFields, "button", "count", "modifier"),
+		computer.ToolDoubleClick:     fields(targetFields, pointFields),
+		computer.ToolRightClick:      fields(targetFields, pointFields, "modifier"),
+		computer.ToolDrag:            fields(targetFields, nil, "from_x", "from_y", "to_x", "to_y", "button", "duration_ms", "modifier", "steps"),
+		computer.ToolScroll:          fields(targetFields, pointFields, "dx", "dy", "amount", "by", "direction"),
+		computer.ToolTypeText:        fields(targetFields, nil, "text", "delay_ms"),
+		computer.ToolPressKey:        fields(targetFields, nil, "key", "modifiers"),
+		computer.ToolHotkey:          fields(targetFields, nil, "keys"),
+		computer.ToolSetValue:        fields(targetFields, nil, "value"),
+		computer.ToolInvokeMenu:      fields(targetFields, nil, "path"),
 	}
+	// stringFields must be JSON strings when present: a number or an object
+	// that a lenient decoder reads as "" would skip the binding check.
+	stringFields = []string{"scope", "delivery_mode", "element_token", "capture_id", "app_id"}
 )
+
+func fields(a, b []string, more ...string) []string {
+	return append(append(append([]string{}, a...), b...), more...)
+}
 
 func badRequest(format string, a ...any) error {
 	return computer.Refuse(computer.CodeBadRequest, fmt.Sprintf(format, a...))
@@ -57,11 +71,31 @@ func parseArgs(tool string, raw json.RawMessage, allowForeground bool) (map[stri
 			return nil, badRequest("session is assigned by Clawdline, not the caller")
 		case k == "screenshot_out_file":
 			return nil, badRequest("screenshot_out_file is not allowed")
+		case k == "pid":
+			return nil, badRequest("pid is taken from the window Clawdline bound, not the caller")
 		case k == "launch_path" || k == "args":
 			return nil, badRequest("%s is not allowed; launch an app by its app_id", k)
 		case !allowed[k]:
 			return nil, badRequest("unknown field %q for %s", k, tool)
 		}
+	}
+	for _, k := range stringFields {
+		if raw, ok := args[k]; ok {
+			var v string
+			if json.Unmarshal(raw, &v) != nil {
+				return nil, badRequest("%s must be a string", k)
+			}
+		}
+	}
+	if raw, ok := args["window_id"]; ok {
+		id, err := windowID(raw)
+		if err != nil {
+			return nil, err
+		}
+		args["window_id"], _ = json.Marshal(id)
+	}
+	if err := oneSelector(args); err != nil {
+		return nil, err
 	}
 	if mode := str(args, "delivery_mode"); mode == "foreground" && !allowForeground {
 		return nil, computer.Refuse(computer.CodeForegroundNotAllowed, "foreground delivery is not allowed")
@@ -69,6 +103,42 @@ func parseArgs(tool string, raw json.RawMessage, allowForeground bool) (map[stri
 		return nil, badRequest("delivery_mode must be background or foreground")
 	}
 	return args, nil
+}
+
+// windowID reads a window id as cua-driver reports it (a positive integer)
+// or as Clawdline hands it back (a non-empty string), canonically a string.
+func windowID(raw json.RawMessage) (string, error) {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		if s == "" {
+			return "", badRequest("window_id is empty")
+		}
+		return s, nil
+	}
+	var n json.Number
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if d.Decode(&n) == nil {
+		if i, err := strconv.ParseInt(n.String(), 10, 64); err == nil && i > 0 {
+			return strconv.FormatInt(i, 10), nil
+		}
+	}
+	return "", badRequest("window_id must be a positive integer or a non-empty string")
+}
+
+// oneSelector refuses a call naming more than one target selector, so the
+// driver can never honour a second one the binding did not check.
+func oneSelector(args map[string]json.RawMessage) error {
+	n := 0
+	for _, k := range []string{"element_token", "capture_id", "window_id"} {
+		if _, ok := args[k]; ok {
+			n++
+		}
+	}
+	if n > 1 {
+		return badRequest("name one target: element_token, capture_id or window_id")
+	}
+	return nil
 }
 
 func str(args map[string]json.RawMessage, key string) string {

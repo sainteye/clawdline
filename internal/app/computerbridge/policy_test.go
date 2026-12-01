@@ -28,6 +28,27 @@ func TestRefusalsBeforeDispatch(t *testing.T) {
 		{"click", `{"window_id":"w1","session":"other"}`, computer.CodeBadRequest},
 		{"click", `{"window_id":"w1","delivery_mode":"foreground"}`, computer.CodeForegroundNotAllowed},
 		{"launch_app", `{"launch_path":"/bin/sh"}`, computer.CodeBadRequest},
+		// Security-sensitive fields are typed strictly.
+		{"click", `{"window_id":"w1","scope":1}`, computer.CodeBadRequest},
+		{"click", `{"window_id":"w1","delivery_mode":{"x":1}}`, computer.CodeBadRequest},
+		{"click", `{"element_token":7}`, computer.CodeBadRequest},
+		{"click", `{"capture_id":true}`, computer.CodeBadRequest},
+		{"launch_app", `{"app_id":["com.ok"]}`, computer.CodeBadRequest},
+		{"click", `{"window_id":1.5}`, computer.CodeBadRequest},
+		{"click", `{"window_id":0}`, computer.CodeBadRequest},
+		{"click", `{"window_id":-3}`, computer.CodeBadRequest},
+		{"click", `{"window_id":true}`, computer.CodeBadRequest},
+		{"click", `{"window_id":{"id":1}}`, computer.CodeBadRequest},
+		{"click", `{"window_id":[1]}`, computer.CodeBadRequest},
+		{"click", `{"window_id":""}`, computer.CodeBadRequest},
+		// One selector only, and never a caller's pid or second target.
+		{"click", `{"element_token":"s1:e1","window_id":"w2"}`, computer.CodeBadRequest},
+		{"click", `{"element_token":"s1:e1","capture_id":"c1"}`, computer.CodeBadRequest},
+		{"click", `{"capture_id":"c1","window_id":"w1"}`, computer.CodeBadRequest},
+		{"click", `{"window_id":"w1","pid":11}`, computer.CodeBadRequest},
+		{"click", `{"window_id":"w1","target":"other"}`, computer.CodeBadRequest},
+		{"click", `{"window_id":"w1","debug_image_out":"/tmp/x"}`, computer.CodeBadRequest},
+		{"zoom", `{"window_id":"w1","capture_id":"c1","x1":0,"y1":0,"x2":1,"y2":1}`, computer.CodeBadRequest},
 	}
 	for _, c := range cases {
 		_, err := call(e, alice, c.tool, c.args)
@@ -35,6 +56,30 @@ func TestRefusalsBeforeDispatch(t *testing.T) {
 	}
 	if n := e.d.n.Load(); n != 0 {
 		t.Fatalf("%d dispatches for refused calls", n)
+	}
+}
+
+// TestWindowIDIsCanonicalAndZoomTakesItsBox: an integer window id from
+// cua-driver reaches the binder and the driver as the same string, and zoom's
+// crop box is an accepted argument.
+func TestWindowIDIsCanonicalAndZoomTakesItsBox(t *testing.T) {
+	e := newEnv(t, nil)
+	e.d.result["list_windows"] = `{"windows":[{"window_id":"42","app_id":"com.ok","pid":10}]}`
+	e.enable(t, computer.AppPolicyAllowlist, "com.ok")
+	if _, err := call(e, alice, "list_apps", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(e, alice, "list_windows", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(e, alice, "zoom", `{"window_id":42,"x1":0,"y1":0,"x2":10,"y2":10}`); err != nil {
+		t.Fatal(err)
+	}
+	e.d.mu.Lock()
+	last := e.d.calls[len(e.d.calls)-1]
+	e.d.mu.Unlock()
+	if string(last.Args["window_id"]) != `"42"` || string(last.Args["x2"]) != "10" {
+		t.Fatalf("zoom reached the driver as %s", last.Args)
 	}
 }
 
