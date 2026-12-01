@@ -704,6 +704,11 @@
     "Note": true
   },
   {
+    "Name": "bots.follow_up_title_characters",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.follow_up_tokens",
     "Known": true,
     "Note": true

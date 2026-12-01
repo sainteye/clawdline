@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react"
 import {routineEditBase} from "./routine-edit-base"
+import {followUpLines} from "./routine-follow-up"
 import { BotMentionText, useBotMentions, type BotMentionCandidate } from "./BotMentionField"
 import { botMentionSegments, botMentionToken } from "./bot-mentions"
 import type * as W from "@clawdline/contract"
@@ -23,6 +24,13 @@ import {identityOf,useRead} from "../reads/hooks.js"
 import {macKeyboard} from "../shortcuts"
 import "./routine-schedule.css"
 type Props={source:SourceClient;bot:W.ProjectAssistantBot;enabled:boolean;w:Words;storageKey:string;mentions?:readonly BotMentionCandidate[]}
+
+function FollowUpText({d,mentions,when}:{d:W.ProjectAssistantRoutineDefinition;mentions?:readonly BotMentionCandidate[];when:string}){
+  const {line,note}=followUpLines(d)
+  return <div className="pa-routine-follow-text"><p><BotMentionText text={line} candidates={mentions}/></p>
+    {note&&<details className="pa-routine-follow-note"><summary>{tr("followUpNote")}</summary><p><BotMentionText text={note} candidates={mentions}/></p></details>}
+    <small>{when}</small></div>
+}
 
 export function Routines(props:Props) {
   const capture=useRef({source:props.source,epoch:0})
@@ -425,7 +433,7 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
       <h3 className="pa-routine-group-title pa-section-title"><SectionIcon name="later"/>{tr("later")}</h3>
       <ul className="pa-routine-list">{followUps.map(d=><li key={d.id} className="pa-routine-card pa-routine-follow">
         <span className="pa-routine-follow-icon"><ClockIcon/></span>
-        <div className="pa-routine-follow-text"><p>{d.instruction?<BotMentionText text={d.instruction} candidates={mentions}/>:d.name}</p><small>{Date.parse(d.next_due)<=Date.now()?tr("followUpDue"):tr("followUpAt").replace("{time}",shortTime(d.next_due))}</small></div>
+        <FollowUpText d={d} mentions={mentions} when={Date.parse(d.next_due)<=Date.now()?tr("followUpDue"):tr("followUpAt").replace("{time}",shortTime(d.next_due))}/>
         <button type="button" className="pa-routine-icon-button" disabled={!writable||busy} aria-label={`${tr("cancelFollowUp")}: ${d.name}`} title={tr("cancelFollowUp")} onClick={()=>action(d,"delete")}>×</button>
       </li>)}</ul>
     </section>}

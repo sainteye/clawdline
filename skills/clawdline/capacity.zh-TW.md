@@ -148,6 +148,7 @@
 | `bots.follow_up_chain` | 24 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.follow_up_pending` | 10 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.follow_up_seconds` | 2592000 | `seconds` | `refuse` | `diagnostics, sender` | — |
+| `bots.follow_up_title_characters` | 40 | `characters` | `refuse` | `diagnostics, sender` | — |
 | `bots.follow_up_tokens` | 500 | `tokens` | `refuse` | `diagnostics, sender` | — |
 | `bots.frame_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.group_description_runes` | 500 | `characters` | `refuse` | `diagnostics, sender` | — |

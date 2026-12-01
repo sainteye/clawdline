@@ -1067,6 +1067,8 @@
   "capacityRow.bots.follow_up_seconds.what": "後續追蹤可設定在 1 至 43,200 分鐘後，最長 30 天。",
   "capacityRow.bots.follow_up_tokens.full": "提醒超限或含不安全內容時整份拒絕，不截斷。",
   "capacityRow.bots.follow_up_tokens.what": "每份後續追蹤提醒最多 500 個估計 token。",
+  "capacityRow.bots.follow_up_title_characters.full": "標題過長或換行時整份拒絕，不截斷。",
+  "capacityRow.bots.follow_up_title_characters.what": "每則後續提醒的標題最多 40 個字。",
   "capacityRow.bots.frame_bytes.full": "過大的自有 MCP 請求會被拒絕，不會因此中斷原生 ACP 串流。",
   "capacityRow.bots.frame_bytes.what": "限制自有 MCP 的 HTTP 請求本文、標頭與介接套件資訊讀取；原生 ACP 行不設本機大小上限。",
   "capacityRow.bots.group_history_lines.full": "較早的訊息不會給 Bot 看。",

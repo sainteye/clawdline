@@ -1067,6 +1067,8 @@
   "capacityRow.bots.follow_up_seconds.what": "A follow-up waits from 1 to 43200 minutes (30 days).",
   "capacityRow.bots.follow_up_tokens.full": "Oversize or unsafe reminders are refused without truncation.",
   "capacityRow.bots.follow_up_tokens.what": "One follow-up reminder, up to 500 estimated tokens.",
+  "capacityRow.bots.follow_up_title_characters.full": "A longer or multi-line title is refused without truncation.",
+  "capacityRow.bots.follow_up_title_characters.what": "One follow-up title, up to 40 characters.",
   "capacityRow.bots.frame_bytes.full": "An oversized owned MCP request is refused; this does not terminate the native ACP stream.",
   "capacityRow.bots.frame_bytes.what": "Bounds the owned MCP HTTP request body and header, and adapter manifest reads; native ACP lines have no local size cap.",
   "capacityRow.bots.group_history_lines.full": "Older messages are left out of what the Bot sees.",

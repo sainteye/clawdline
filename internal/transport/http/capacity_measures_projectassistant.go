@@ -196,6 +196,7 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 		"bots.follow_up_seconds":            pure,
 		"bots.follow_up_chain":              pure,
 		"bots.follow_up_tokens":             pure,
+		"bots.follow_up_title_characters":   pure,
 		"bots.routine_retry_attempts":       unobserved,
 		"bots.routine_retry_delay_seconds":  pure,
 		capacity.BotsContinuationMessages:   pure,
