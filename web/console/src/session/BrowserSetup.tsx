@@ -3,8 +3,9 @@ import { createRoot, type Root } from "react-dom/client"
 import * as L from "../legacy/bridge.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
 import { nextWord, type NextWord } from "../next-strings.js"
-import { readChromeSettings, writeChromeSettings } from "../pages/settings/api.js"
+import { readChromeSettings, writeChromeSettings, type BrowserStatus } from "../pages/settings/api.js"
 import { browserCall } from "./browser-call.js"
+import { chromeExtensionOutdated } from "./browser-extension.js"
 import { followsRelay } from "../client.js"
 import "../setup/setup.css"
 import "./browser-setup.css"
@@ -129,7 +130,6 @@ export function BrowserSetup({ onClose, requestedMode }: { onClose: () => void; 
 }
 
 type PreparedExtension = { directory: string; platform: string; open_command?: string; connect_command: string; revision: string }
-type ChromeState = { version?: string; folder?: string; connected?: boolean; wanted?: string }
 
 /**
  * Connect, move or update the person's usual Chrome with the steps exactly as
@@ -139,15 +139,15 @@ type ChromeState = { version?: string; folder?: string; connected?: boolean; wan
  *   - not connected or on an older one-off folder: load the stable folder
  *     (removing the old Clawdline first when there is one) and run the
  *     connection command once;
- *   - on the stable folder with an older version: press the reload arrow on
- *     Clawdline in chrome://extensions, or just restart Chrome.
+ *   - on the stable folder with an older version: turn on Developer mode and press
+ *     the reload arrow on Clawdline in chrome://extensions.
  *
  * The guide watches the status and says when Chrome runs the current release.
  */
 function UserChromeGuide({ onClose }: { onClose: () => void }) {
   const [prepared, setPrepared] = useState<PreparedExtension | null>(null)
   const [error, setError] = useState("")
-  const [chrome, setChrome] = useState<ChromeState | null>(null)
+  const [chrome, setChrome] = useState<BrowserStatus | null>(null)
   const chromePace = useRef(() => {})
   // effect-exception(write): It POSTs /v1/browser/prepare on opening the guide; the status read shares its lifetime.
   useEffect(() => {
@@ -155,27 +155,25 @@ function UserChromeGuide({ onClose }: { onClose: () => void }) {
     browserCall<PreparedExtension>("POST", "/v1/browser/prepare", {}).then(
       (value) => { if (alive) setPrepared(value) },
       (e) => { if (alive) setError(said(e, "browserUserChromePrepareFailed")) })
-    const read = () => browserCall<{ extension_version?: string; profiles?: { user_chrome?: { connected?: boolean; host?: { version?: string; folder?: string } } } }>("GET", "/v1/browser/status").then(
-      (value) => {
-        if (!alive) return
-        const profile = value.profiles?.user_chrome
-        setChrome({ connected: profile?.connected, version: profile?.host?.version, folder: profile?.host?.folder, wanted: value.extension_version })
-      }, () => {})
+    const read = () => browserCall<BrowserStatus>("GET", "/v1/browser/status").then(
+      (value) => { if (alive) setChrome(value) }, () => {})
     void read()
     chromePace.current = () => { void read() }
     return () => { alive = false; chromePace.current = () => {} }
   }, [])
   useEvery(2000, () => chromePace.current())
-  const current = !!chrome?.connected && chrome.folder === "stable" && !!chrome.wanted && chrome.version === chrome.wanted
-  const onStable = !!chrome?.connected && chrome.folder === "stable"
-  const moving = !!chrome?.connected && !onStable
+  const profile = chrome?.profiles?.user_chrome
+  const onStable = !!profile?.connected && profile.host?.folder === "stable"
+  const current = onStable && chromeExtensionOutdated(profile, chrome?.extension_version) === false
+  const moving = !!profile?.connected && !onStable
   const mac = prepared?.platform === "darwin"
   return <div className="setup-body">
     <h2>{nextWord(current ? "browserGuideCurrentTitle" : onStable ? "browserGuideApplyTitle" : moving ? "browserGuideMoveTitle" : "browserUserChromeTitle")}</h2>
-    {current ? <p className="browser-guide-done" role="status">{nextWord("browserGuideCurrent", { version: chrome?.version ?? "" })}</p> : onStable ? <>
+    {current ? <p className="browser-guide-done" role="status">{nextWord("browserGuideCurrent", { version: profile?.host?.version ?? "" })}</p> : onStable ? <>
       <p>{nextWord("browserGuideApplyIntro")}</p>
       <ol className="browser-guide-steps">
         <li><p>{nextWord("browserGuideOpenExtensions")}</p><CopyLine text="chrome://extensions" /></li>
+        <li><p>{nextWord("browserGuideDeveloperMode")}</p></li>
         <li><p>{nextWord("browserGuideReloadArrow")}</p></li>
       </ol>
     </> : <>

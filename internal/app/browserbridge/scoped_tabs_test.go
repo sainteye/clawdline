@@ -162,12 +162,32 @@ func TestScopedCleanupWaitsForStopAndPersonControl(t *testing.T) {
 }
 
 func TestScopedOpenRequiresCompatibleWorker(t *testing.T) {
-	b, _ := connected(t)
+	b := New(nil)
+	oldWorker := HostInfo{Version: "0.5.0", Folder: "stable"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b.Poll(ctx, oldWorker)
 	life, end := context.WithCancel(context.Background())
 	defer end()
 	_, err := b.doOwnedWithAdmission(context.Background(), "bot-run", "open", json.RawMessage(`{"url":"https://routine.example"}`), life, func() {})
-	if err != SetupRequired || b.Status().Pending != 0 {
+	if err != ExtensionReloadRequired || b.Status().Pending != 0 {
 		t.Fatalf("old worker admitted open: %v, pending %d", err, b.Status().Pending)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := b.DoOwnedWithAdmission(context.Background(), "bot-chat", "open", json.RawMessage(`{"url":"https://interactive.example"}`), func() {})
+		done <- err
+	}()
+	waitQueued(t, b, 1)
+	got := b.Poll(ctx, oldWorker)
+	if len(got) != 1 || got[0].Op != "open" {
+		t.Fatalf("old worker did not receive interactive open: %+v", got)
+	}
+	if err := b.Deliver([]Result{{ID: got[0].ID, OK: true, Tab: 17}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("interactive open: %v", err)
 	}
 }
 

@@ -2,6 +2,7 @@
   "extName": { "message": "Clawdline" },
   "extDescription": { "message": "Lets your Clawdline agents use Chrome while you watch from your Mac or phone and take over at any time." },
   "actionTitle": { "message": "Clawdline: connection and what this extension does" },
+  "statusUpdateAvailable": { "message": "Open chrome://extensions, turn on Developer mode, and reload Clawdline." },
   "statusReady": { "message": "Connected to Clawdline on this computer" },
   "statusNoDaemon": { "message": "Clawdline is not running on this computer" },
   "statusNoHost": { "message": "Not connected yet. Finish the install guide in the Clawdline console." },

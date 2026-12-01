@@ -504,11 +504,14 @@ limits, failure boundaries and regression fixtures are described in
 
 ### Updating the extension (2026-11-14)
 
-Chrome reads an unpacked extension's files when it starts. An extension cannot reload itself into
-new files: on Chrome for Testing 158, headless and headed, `chrome.runtime.reload()` removed the
-Clawdline extension both when loaded with `--load-extension` and when installed with CDP
-`Extensions.loadUnpacked`, even with unchanged files. Automatic updates therefore rely only on
-Chrome's own start:
+Chrome reads an unpacked extension's files when it starts. On Chrome for Testing 158, headless
+and headed, `chrome.runtime.reload()` left Clawdline unavailable both when loaded with
+`--load-extension` and when installed with CDP `Extensions.loadUnpacked`, even with unchanged files.
+On 2026-12-01, Chrome 158.0.8127.88 reloaded a CDP-installed fixture into its new worker with
+Developer mode on. Turning Developer mode off left the old worker enabled, but then self-reload
+disabled it. A connected worker therefore cannot tell the daemon that reloading is safe. Clawdline
+leaves the person's extension running and asks them to reload it through Chrome. The dedicated
+test browser can still restart itself:
 
 - **One stable folder.** Both Chromes load `<state>/chrome-extension`
   (`browserlaunch.StableExtensionDir`). Its path never changes, so neither does the unpacked
@@ -520,8 +523,12 @@ Chrome's own start:
   and reports `folder: "stable"` (or `"revision"` for an older one-off folder) in its hello; the
   status route also reports the build's `extension_version`.
 - **The usual Chrome** applies a new release from the reload arrow on Clawdline in
-  `chrome://extensions`: Settings → Chrome shows **New version ready · Apply with ↻**, opening a
-  guide whose one step is that arrow. Whether a plain Chrome restart is enough is not
+  `chrome://extensions` with Developer mode on. Settings → Chrome shows the update and the reload
+  instructions, including
+  when opened through Cloud. Scheduled opens on a connected worker without scoped-tab support
+  return `browser_extension_reload_required`. When the connected stable-folder worker is behind,
+  the host poll also carries the update state. Worker 0.5.3 and later show a toolbar badge and
+  instructions in the extension popup while keeping the connection active. Whether a plain Chrome restart is enough is not
   established: Chrome kept an older registered service worker across restarts in the test
   profile (below), and a Load-unpacked install could not be restarted in the test harness. A Chrome still on an older one-off folder shows **Switch to
   self-updating** instead: the same guide, with removing the old extension, loading the stable

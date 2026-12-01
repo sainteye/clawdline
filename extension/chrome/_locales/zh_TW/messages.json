@@ -2,6 +2,7 @@
   "extName": { "message": "Clawdline" },
   "extDescription": { "message": "讓 Clawdline 的 Agent 使用 Chrome，你在 Mac 或手機上隨時看得到，也能隨時接手。" },
   "actionTitle": { "message": "Clawdline：連線狀態與擴充功能說明" },
+  "statusUpdateAvailable": { "message": "請打開 chrome://extensions，開啟開發人員模式，再重新載入 Clawdline 擴充功能。" },
   "statusReady": { "message": "已連上這台電腦的 Clawdline" },
   "statusNoDaemon": { "message": "這台電腦的 Clawdline 沒有在執行" },
   "statusNoHost": { "message": "尚未連線。請在 Clawdline console 完成安裝引導。" },

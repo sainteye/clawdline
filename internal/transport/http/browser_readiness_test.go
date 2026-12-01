@@ -88,3 +88,49 @@ func TestBrowserSetupSeesAnIsolatedHostBeforePermissionIsGranted(t *testing.T) {
 		t.Fatalf("a connected usual-Chrome host cannot report readiness independently: %d", wrong.Code)
 	}
 }
+
+func TestBrowserExtensionUpdateIsReadableWithoutControl(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, folder string
+		outdated, pollNotice  bool
+	}{
+		{"old stable", "0.5.0", "stable", true, true},
+		{"old revision", "0.5.0", "revision", true, false},
+		{"newer stable", "99.0.0", "stable", false, false},
+		{"unknown", "unknown", "stable", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Server{cfg: config.Config{Dir: t.TempDir()}}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			info, err := json.Marshal(browserbridge.HostInfo{Mode: "user_chrome", Version: tc.version, Folder: tc.folder})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pollReq := httptest.NewRequest(http.MethodPost, "/v1/browser/host/poll", strings.NewReader(string(info))).WithContext(context.WithValue(ctx, accessKey{}, access{machine: true}))
+			poll := httptest.NewRecorder()
+			s.browserHostPollRoute(poll, pollReq)
+			var hostReply struct {
+				ExtensionOutdated bool `json:"extension_outdated"`
+			}
+			if err := json.Unmarshal(poll.Body.Bytes(), &hostReply); err != nil || poll.Code != http.StatusOK || hostReply.ExtensionOutdated != tc.pollNotice {
+				t.Fatalf("host poll: %d %s (%v)", poll.Code, poll.Body, err)
+			}
+
+			view := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/v1/browser/status", nil).WithContext(context.WithValue(context.Background(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read)}}))
+			s.browserStatusRoute(view, req)
+			var status struct {
+				Profiles map[string]struct {
+					Connected         bool `json:"connected"`
+					ExtensionOutdated bool `json:"extension_outdated"`
+				} `json:"profiles"`
+			}
+			err = json.Unmarshal(view.Body.Bytes(), &status)
+			chrome := status.Profiles["user_chrome"]
+			if err != nil || view.Code != http.StatusOK || !chrome.Connected || chrome.ExtensionOutdated != tc.outdated {
+				t.Fatalf("read-only settings status: %d %s (%v)", view.Code, view.Body, err)
+			}
+		})
+	}
+}

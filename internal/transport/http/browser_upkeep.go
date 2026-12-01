@@ -69,7 +69,7 @@ func (s *Server) relaunchStaleTestChrome(now time.Time) {
 		return
 	}
 	st := b.Status()
-	if !st.Connected || st.Host.Version == "" || st.Host.Version == want {
+	if !st.Connected || !browserlaunch.ExtensionOlder(st.Host.Version, want) {
 		return
 	}
 	// Tabs a restart already closed must not count as in use.

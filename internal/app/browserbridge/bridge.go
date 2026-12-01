@@ -1043,7 +1043,7 @@ func (b *Bridge) checkCommandLifetimeLocked(ctx, lifetime context.Context, op st
 		return Cancelled
 	}
 	if lifetime != nil && op == "open" && b.host.ScopedTabs != "1" {
-		return SetupRequired
+		return ExtensionReloadRequired
 	}
 	return nil
 }
@@ -1082,7 +1082,7 @@ func checkedAgentArgs(op string, args json.RawMessage) (json.RawMessage, error) 
 // it names, or an ExtensionError carrying the text.
 func extensionFailure(op, message string) error {
 	switch Refusal(message) {
-	case Closing, Disabled, Stopped, PersonControlling, TimedOut, StateWriteFailed, SecretInputFailed, NoTab, QueueFull, Cancelled, SetupRequired, OtherSessionsTab:
+	case Closing, Disabled, Stopped, PersonControlling, TimedOut, StateWriteFailed, SecretInputFailed, NoTab, QueueFull, Cancelled, SetupRequired, ExtensionReloadRequired, OtherSessionsTab:
 		return Refusal(message)
 	}
 	if strings.HasPrefix(message, string(OtherDebugger)) {

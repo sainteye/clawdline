@@ -1503,6 +1503,7 @@ clawdline browser --help
 - `browser_person_controlling`：使用者已經接手這個分頁。等待，不要迴圈重試。
 - `browser_stopped`：使用者停止了 Clawdline 瀏覽器通道。不要重試。
 - `browser_setup_required` 或 `browser_extension_missing`：指定的 Chrome 尚未就緒。請使用者到 設定 → Chrome 完成設定；不能假裝安裝完成，也不能把使用者明確指定的瀏覽器換成別的。
+- `browser_extension_reload_required`：Chrome 已連線，排程開啟分頁需要新版 Clawdline 擴充功能。請使用者到「設定 → Chrome」查看更新步驟。如果已使用固定資料夾，請在 `chrome://extensions` 開啟開發人員模式，再按重新載入箭頭。使用舊資料夾時，需先移到固定資料夾一次。
 - `browser_disabled`：這種瀏覽器的自動選用已關閉。只有使用者明確指定，才能在本次 Session 使用 `--explicit`。
 - `browser_native_tools`：使用實際可用的原生工具；daemon 尚未執行瀏覽器操作。
 - `browser_session_busy` 或 `browser_tab_closing`：等待已接受的操作完成，不可換瀏覽器重做。

@@ -489,12 +489,13 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 			continue
 		}
 		var polled struct {
-			Commands []json.RawMessage `json:"commands"`
+			Commands          []json.RawMessage `json:"commands"`
+			ExtensionOutdated bool              `json:"extension_outdated"`
 		}
 		if json.Unmarshal(a.Body, &polled) != nil {
 			continue
 		}
-		_ = send(map[string]any{"daemon": "connected"})
+		_ = send(map[string]any{"daemon": "connected", "extension_outdated": polled.ExtensionOutdated})
 		for _, c := range polled.Commands {
 			var command struct {
 				ID, Op string

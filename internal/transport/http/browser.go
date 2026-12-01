@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/sainteye/clawdline/internal/adapters/browserlaunch"
 	"io"
 	"log"
 	"mime"
@@ -13,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/adapters/browserlaunch"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/domain/auth"
@@ -277,6 +277,8 @@ func writeBrowserError(w http.ResponseWriter, err error) {
 		switch refusal {
 		case browserbridge.SetupRequired:
 			writeRefusal(w, http.StatusConflict, string(refusal), "This browser's extension setup is not confirmed. Set it up from Settings, Chrome.")
+		case browserbridge.ExtensionReloadRequired:
+			writeRefusal(w, http.StatusConflict, string(refusal), "Chrome is connected and needs a newer Clawdline extension. Follow the extension update steps in Settings, Chrome.")
 		case browserbridge.NativeTools:
 			writeRefusal(w, http.StatusConflict, string(refusal), "Use this agent's native browser tools. If they are unavailable, consult the browser priority and automatic-selection switches before choosing another browser.")
 		case browserbridge.SessionChoicesFull:
@@ -345,7 +347,13 @@ func (s *Server) browserHostPollRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	commands := bridge.Poll(r.Context(), info)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"commands": commands})
+	writeJSON(w, struct {
+		Commands          []browserbridge.Command `json:"commands"`
+		ExtensionOutdated bool                    `json:"extension_outdated,omitempty"`
+	}{
+		Commands:          commands,
+		ExtensionOutdated: info.Mode == "user_chrome" && info.Folder == "stable" && browserlaunch.ExtensionOlder(info.Version, browserlaunch.EmbeddedVersion()),
+	})
 }
 
 func refuseAll(commands []browserbridge.Command) []browserbridge.Result {
@@ -425,6 +433,15 @@ func (s *Server) browserStatusRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	mode, st, profiles := s.browsers().SelectedStatus(conversation, policy)
 	st = browserStatusView(st, owner)
+	bundled := browserlaunch.EmbeddedVersion()
+	type profileStatus struct {
+		browserbridge.ProfileReadiness
+		ExtensionOutdated bool `json:"extension_outdated"`
+	}
+	statusProfiles := make(map[string]profileStatus, len(profiles))
+	for mode, profile := range profiles {
+		statusProfiles[mode] = profileStatus{profile, profile.Connected && browserlaunch.ExtensionOlder(profile.Host.Version, bundled)}
+	}
 	// person_open names the Chrome a person's own open would use (POST
 	// /v1/browser/open), or "" when none is connected; it is independent of
 	// the agent's automatic selection, which may be native tools.
@@ -432,7 +449,7 @@ func (s *Server) browserStatusRoute(w http.ResponseWriter, r *http.Request) {
 	if conversation != "" {
 		personOpen = s.browsers().PersonOpenMode(conversation, policy)
 	}
-	reply := map[string]any{"ok": true, "mode": mode, "enabled": mode != "native" && profiles[mode].Ready, "person_open": personOpen, "extension_version": browserlaunch.EmbeddedVersion(), "person_navigate": true, "browser_policy": policy, "profiles": profiles, "notify_new_site": s.browserSetting("browser_notify_new_site"), "status": st}
+	reply := map[string]any{"ok": true, "mode": mode, "enabled": mode != "native" && profiles[mode].Ready, "person_open": personOpen, "extension_version": bundled, "person_navigate": true, "browser_policy": policy, "profiles": statusProfiles, "notify_new_site": s.browserSetting("browser_notify_new_site"), "status": st}
 	if target.named() {
 		// The view is published only while the same person still reaches
 		// the same owner.

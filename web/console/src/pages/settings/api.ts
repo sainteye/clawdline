@@ -384,7 +384,7 @@ export function writeWorkflowSettings(change: Partial<WorkflowSettingsRequest>, 
 /** The Browser block's two machine switches (`/v1/browser/settings`, chrome-settings over Cloud). */
 export type BrowserMode = "native" | "user_chrome" | "isolated"
 export type BrowserPolicy = { order: BrowserMode[]; automatic: Record<BrowserMode, boolean> }
-export type BrowserProfileReadiness = { ready: boolean; connected: boolean; state_error?: boolean; host?: { version?: string; browser?: string; folder?: string } }
+export type BrowserProfileReadiness = { ready: boolean; connected: boolean; state_error?: boolean; extension_outdated?: boolean; host?: { version?: string; browser?: string; folder?: string } }
 export type ChromeSettings = { browser_policy?: BrowserPolicy; browser_mode?: BrowserMode; browser_enabled: boolean; browser_notify_new_site: boolean }
 
 export function readChromeSettings(signal?: AbortSignal): Promise<ChromeSettings> {

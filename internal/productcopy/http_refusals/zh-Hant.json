@@ -132,6 +132,7 @@
   "http.1a4cfddd559a6ac6": "沒有即時 Session 綁定到該對話 id；交接必須由目前在線的 Session 發送。",
   "http.1ac5a62c771a7f54": "無法寫入重新啟動後的任務檔案。",
   "http.1b5e8f62b5d97634": "images 必須包含 1 至 6 個本機檔案。",
+  "http.c2bc0f0c77214170": "Chrome 已連線，需要更新 Clawdline 擴充功能。請到「設定 → Chrome」查看更新步驟。",
   "http.fa2bc2218e84d001": "項目要先指派負責人，才能推進執行進度。",
   "http.1ba9125f73cd67eb": "目標 Session 沒有唯一的即時對話。",
   "http.1bac403693702209": "一次呼叫最多新增 20 個待辦事項；未新增任何項目。",

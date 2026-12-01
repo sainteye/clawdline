@@ -29,7 +29,7 @@ function setState(next) {
 // registered worker after the folder's manifest changes (2026-11-15), so the
 // hello reports the code's version, not the manifest's. A test keeps it equal
 // to manifest.json.
-const WORKER_VERSION = "0.5.2"
+const WORKER_VERSION = "0.5.3"
 
 let loadedFolderKind = "revision"
 
@@ -60,14 +60,24 @@ function connect() {
   port.onDisconnect.addListener(() => {
     const error = chrome.runtime.lastError ? chrome.runtime.lastError.message : ""
     port = null
-    setState({ host: "missing", daemon: "unknown", error })
+    setDaemonState({ host: "missing", daemon: "unknown", error })
     setTimeout(connect, 5000)
   })
 }
 
+function setDaemonState(next) {
+  // Self-reload can disable the extension when Developer mode is off.
+  const outdated = next.daemon === "connected" && next.extensionOutdated === true
+  if (state.extensionOutdated !== outdated) {
+    chrome.action.setBadgeText({ text: outdated ? "↻" : "" }).catch(() => {})
+    chrome.action.setTitle({ title: chrome.i18n.getMessage(outdated ? "statusUpdateAvailable" : "actionTitle") }).catch(() => {})
+  }
+  setState({ ...next, extensionOutdated: outdated })
+}
+
 async function onHostMessage(msg) {
   if (msg.daemon) {
-    setState({ daemon: msg.daemon })
+    setDaemonState({ daemon: msg.daemon, extensionOutdated: msg.extension_outdated })
     return
   }
   if (!msg.command) return

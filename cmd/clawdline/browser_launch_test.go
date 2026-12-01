@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -79,7 +80,7 @@ func TestBrowserHostPollPinsLauncherModeAndProfile(t *testing.T) {
 					writer.Close()
 				}
 				w.Header().Set("Content-Type", "application/json")
-				io.WriteString(w, `{"commands":[]}`)
+				io.WriteString(w, `{"commands":[],"extension_outdated":true}`)
 			}))
 			defer server.Close()
 			t.Setenv("CLAWDLINE_NEXT_DIR", state)
@@ -91,7 +92,8 @@ func TestBrowserHostPollPinsLauncherModeAndProfile(t *testing.T) {
 			}
 			done := make(chan int, 1)
 			var errors strings.Builder
-			go func() { done <- runBrowserHost(input, io.Discard, &errors) }()
+			var output bytes.Buffer
+			go func() { done <- runBrowserHost(input, &output, &errors) }()
 			go func() {
 				data := []byte(`{"hello":{"mode":"spoofed","profile":"/spoofed","version":"test","browser":"fixture"}}`)
 				binary.Write(writer, binary.LittleEndian, uint32(len(data)))
@@ -104,6 +106,17 @@ func TestBrowserHostPollPinsLauncherModeAndProfile(t *testing.T) {
 				}
 			case <-time.After(5 * time.Second):
 				t.Fatal("host did not finish two polls")
+			}
+			frame, err := readNativeMessage(&output)
+			var notice struct {
+				Daemon            string `json:"daemon"`
+				ExtensionOutdated bool   `json:"extension_outdated"`
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(frame, &notice); err != nil || notice.Daemon != "connected" || !notice.ExtensionOutdated {
+				t.Fatalf("host did not relay the successful poll's update state: %s (%v)", frame, err)
 			}
 			for i := 0; i < 2; i++ {
 				body := <-seen
