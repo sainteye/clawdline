@@ -44,6 +44,7 @@ type cuaDriver struct {
 	mu      sync.Mutex
 	gen     uint64
 	running bool
+	cache   driverWireCache
 }
 
 func (d *cuaDriver) ListTools(ctx context.Context) ([]string, error) {
@@ -59,7 +60,7 @@ func (d *cuaDriver) ListTools(ctx context.Context) ([]string, error) {
 }
 
 func (d *cuaDriver) Call(ctx context.Context, req computer.CallRequest) (computer.CallResponse, error) {
-	args, err := json.Marshal(req.Args)
+	args, err := d.translateRequest(req)
 	if err != nil {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeBadRequest, "the arguments could not be encoded")
 	}
@@ -72,7 +73,11 @@ func (d *cuaDriver) Call(ctx context.Context, req computer.CallRequest) (compute
 	if err != nil {
 		return computer.CallResponse{}, driverRefusal(err)
 	}
-	return normalizeToolResult(res)
+	resp, err := normalizeToolResult(res)
+	if err != nil {
+		return computer.CallResponse{}, err
+	}
+	return d.normalizeResponse(req.Tool, resp)
 }
 
 // Close stops the driver process the client started, if any.
@@ -84,6 +89,7 @@ func (d *cuaDriver) QuarantineKill(ctx context.Context) error {
 		d.mu.Lock()
 		d.gen++
 		d.running = false
+		d.cache.reset()
 		d.mu.Unlock()
 	}
 	return err

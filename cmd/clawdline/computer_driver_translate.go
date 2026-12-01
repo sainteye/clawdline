@@ -1,0 +1,221 @@
+package main
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+
+	"github.com/sainteye/clawdline/internal/app/computerbridge"
+	"github.com/sainteye/clawdline/internal/domain/computer"
+)
+
+type driverAppMeta struct {
+	bundleID string
+	name     string
+}
+
+type driverWireCache struct {
+	pidToApp map[int]string
+	winToPID map[string]int
+	appMeta  map[string]driverAppMeta
+}
+
+func (c *driverWireCache) reset() {
+	c.pidToApp = nil
+	c.winToPID = nil
+	c.appMeta = nil
+}
+
+func (d *cuaDriver) translateRequest(req computer.CallRequest) (json.RawMessage, error) {
+	out := make(map[string]json.RawMessage, len(req.Args)+1)
+	for k, v := range req.Args {
+		out[k] = v
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if req.Tool == "launch_app" {
+		if raw, ok := out["app_id"]; ok {
+			var id string
+			if json.Unmarshal(raw, &id) == nil && id != "" {
+				delete(out, "app_id")
+				meta, known := d.cache.appMeta[id]
+				switch {
+				case known && meta.bundleID != "":
+					out["bundle_id"], _ = json.Marshal(meta.bundleID)
+				case strings.Contains(id, ".") && !strings.ContainsAny(id, `/\`):
+					out["bundle_id"], _ = json.Marshal(id)
+				case known && meta.name != "":
+					out["name"], _ = json.Marshal(meta.name)
+				default:
+					out["name"], _ = json.Marshal(id)
+				}
+			}
+		}
+	}
+
+	if raw, ok := out["window_id"]; ok {
+		if winStr, num, isNum := parseWindowIDRaw(raw); winStr != "" {
+			if isNum {
+				out["window_id"], _ = json.Marshal(num)
+			}
+			if pid, hasPID := d.cache.winToPID[winStr]; hasPID && pid > 0 {
+				if _, already := out["pid"]; !already {
+					out["pid"], _ = json.Marshal(pid)
+				}
+			}
+		}
+	}
+	return json.Marshal(out)
+}
+
+func parseWindowIDRaw(raw json.RawMessage) (string, int64, bool) {
+	var n int64
+	if json.Unmarshal(raw, &n) == nil && n > 0 {
+		return strconv.FormatInt(n, 10), n, true
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil && s != "" {
+		if parsed, err := strconv.ParseInt(s, 10, 64); err == nil && parsed > 0 {
+			return s, parsed, true
+		}
+		return s, 0, false
+	}
+	return "", 0, false
+}
+
+func (d *cuaDriver) normalizeResponse(tool string, resp computer.CallResponse) (computer.CallResponse, error) {
+	if len(resp.Result) == 0 {
+		return resp, nil
+	}
+	switch tool {
+	case "list_apps":
+		return d.normalizeApps(resp)
+	case "list_windows":
+		return d.normalizeWindows(resp)
+	case "get_window_state":
+		return normalizeWindowState(resp)
+	default:
+		return resp, nil
+	}
+}
+
+func (d *cuaDriver) normalizeApps(resp computer.CallResponse) (computer.CallResponse, error) {
+	var raw struct {
+		Apps []struct {
+			AppID      string `json:"app_id"`
+			BundleID   string `json:"bundle_id"`
+			Name       string `json:"name"`
+			LaunchPath string `json:"launch_path"`
+			PID        int    `json:"pid"`
+			StartTime  int64  `json:"start_time"`
+		} `json:"apps"`
+	}
+	if json.Unmarshal(resp.Result, &raw) != nil || raw.Apps == nil {
+		return resp, nil
+	}
+	out := computer.AppList{Apps: make([]computer.AppInfo, 0, len(raw.Apps))}
+	pidToApp := make(map[int]string, len(raw.Apps))
+	appMeta := make(map[string]driverAppMeta, len(raw.Apps))
+	for _, a := range raw.Apps {
+		id := firstNonEmpty(a.AppID, a.BundleID, a.LaunchPath, a.Name)
+		if id == "" {
+			continue
+		}
+		out.Apps = append(out.Apps, computer.AppInfo{
+			AppID:     id,
+			Name:      firstNonEmpty(a.Name, id),
+			PID:       a.PID,
+			StartTime: a.StartTime,
+		})
+		if len(appMeta) < computerbridge.MaxTargetWindows {
+			appMeta[id] = driverAppMeta{bundleID: a.BundleID, name: a.Name}
+		}
+		if a.PID > 0 && len(pidToApp) < computerbridge.MaxTargetWindows {
+			pidToApp[a.PID] = id
+		}
+	}
+	d.mu.Lock()
+	d.cache.pidToApp = pidToApp
+	d.cache.appMeta = appMeta
+	d.mu.Unlock()
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return computer.CallResponse{}, err
+	}
+	resp.Result = encoded
+	return resp, nil
+}
+
+func (d *cuaDriver) normalizeWindows(resp computer.CallResponse) (computer.CallResponse, error) {
+	var raw struct {
+		Windows []struct {
+			WindowID  json.RawMessage `json:"window_id"`
+			AppID     string          `json:"app_id"`
+			BundleID  string          `json:"bundle_id"`
+			AppName   string          `json:"app_name"`
+			PID       int             `json:"pid"`
+			StartTime int64           `json:"start_time"`
+			Title     string          `json:"title"`
+		} `json:"windows"`
+	}
+	if json.Unmarshal(resp.Result, &raw) != nil || raw.Windows == nil {
+		return resp, nil
+	}
+	d.mu.Lock()
+	pidMap := d.cache.pidToApp
+	winToPID := make(map[string]int, len(raw.Windows))
+	out := computer.WindowList{Windows: make([]computer.WindowInfo, 0, len(raw.Windows))}
+	for _, w := range raw.Windows {
+		winID, _, _ := parseWindowIDRaw(w.WindowID)
+		if winID == "" {
+			continue
+		}
+		appID := firstNonEmpty(w.AppID, w.BundleID, pidMap[w.PID], w.AppName)
+		out.Windows = append(out.Windows, computer.WindowInfo{
+			WindowID:  winID,
+			AppID:     appID,
+			PID:       w.PID,
+			StartTime: w.StartTime,
+			Title:     w.Title,
+		})
+		if w.PID > 0 && len(winToPID) < computerbridge.MaxTargetWindows {
+			winToPID[winID] = w.PID
+		}
+	}
+	d.cache.winToPID = winToPID
+	d.mu.Unlock()
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return computer.CallResponse{}, err
+	}
+	resp.Result = encoded
+	return resp, nil
+}
+
+func normalizeWindowState(resp computer.CallResponse) (computer.CallResponse, error) {
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(resp.Result, &raw) != nil {
+		return resp, nil
+	}
+	if wid, ok := raw["window_id"]; ok {
+		if winStr, _, _ := parseWindowIDRaw(wid); winStr != "" {
+			raw["window_id"], _ = json.Marshal(winStr)
+		}
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return computer.CallResponse{}, err
+	}
+	resp.Result = encoded
+	return resp, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
