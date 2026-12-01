@@ -525,8 +525,8 @@ export class StatusCloudClient extends CatalogCloudClient {
     const live = this.orchestratorSnapshots?.get(machine)?.machine
     const remembered = this.machineDescriptors?.get(machine)?.machine?.commands
     const lacks = this.machineLacks?.get(machine)
-    // A paired roster read can start before the current descriptor is replayed.
-    if (type === "project-assistants.list" && !Array.isArray(live?.commands) && !lacks?.has(type)) return "unknown"
+    // Paired Bot roster and chat reads can start before the current descriptor is replayed.
+    if ((type === "project-assistants.list" || type === "project-assistants.view") && !Array.isArray(live?.commands) && !lacks?.has(type)) return "unknown"
     if ((!live || typeof live !== "object" || Array.isArray(live)) &&
       Array.isArray(remembered) && remembered.length === 64 && !remembered.includes(type) &&
       !lacks?.has(type)) return "unknown"
@@ -960,7 +960,7 @@ export class StatusCloudClient extends CatalogCloudClient {
       return this._readRepresentation(value,type,extra,answer,timeoutMs,readOptions)
     }
     return this._readRepresentation(value,type,{...extra,accept_encoding:"gzip-v1"},answer+READ_COMPRESSION_SUFFIX,timeoutMs,readOptions).catch(error=>{
-      if (readOptions?.signal?.aborted || !["malformed_read","unknown_command","cloud_read_timeout","read_compression_unavailable","read_payload_corrupt","read_encoding_unsupported"].includes(error?.code)) throw error
+      if (readOptions?.signal?.aborted || !["malformed_read","unknown_command","read_compression_unavailable","read_payload_corrupt","read_encoding_unsupported"].includes(error?.code)) throw error
       this.machineLacks ??= new Map()
       const lacks = this.machineLacks.get(identity.machine) ?? new Set()
       lacks.add(lack)

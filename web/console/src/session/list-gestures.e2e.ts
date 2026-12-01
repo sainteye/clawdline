@@ -98,6 +98,7 @@ let inlineDecisionFixture = false
 let inlineDecisionAnswers = 0
 const playbookID = "00000000-0000-4000-8000-000000000041"
 let playbookRecords: Row[] = []
+let startCatalogFixture = false
 let playbookNoPlaces = false
 let playbookFilesUnavailable = false
 let playbookTodo: Row | null = null
@@ -564,6 +565,11 @@ function daemon(): Server {
         kind: "session", id: SAFE, pid: 10, processes: 3, cpu_percent: 12,
         rss_bytes: 300 * 1024 ** 2, swap_bytes: 0,
       }], others: [],
+    })
+    if (path === "/v1/places" && startCatalogFixture) return json(res, 200, {
+      places: [{ id: "recent-only", label: "Recent folder", path: "/fixture/recent" }],
+      project_catalog: { places: [{ id: "project-fixture", label: "Registered Project", path: "/tmp/fixture" }] },
+      assistants: [{ id: "codex", label: "Codex" }],
     })
     if (path === "/v1/places") return json(res, 200, {
       places: playbookNoPlaces ? [] : [{ id: "project-fixture", label: "Clawdline", path: "/tmp/fixture",
@@ -2410,6 +2416,27 @@ test("Escape cancels the default action when dismissing new Session or leaving a
     assert.equal(await escape(), true, "leaving the search field consumes Escape's native default")
     assert.equal(await tab.run(`document.activeElement?.id`), "rows")
   }))
+
+test("new Session uses the registered catalog and Resume uses recent directories", async () => {
+  startCatalogFixture = true
+  try {
+    await inTab(async (tab) => {
+      await list(tab)
+      await tab.press("#start-go")
+      const ids = async () => tab.run(`[...document.querySelectorAll('#start-list .place')].map(row=>row.dataset.id)`)
+      await shortcutUntil(tab, `document.querySelector('#start-list .place') !== null`)
+      assert.deepEqual(await ids(), ["project-fixture"])
+      await tab.press("#start-resume button")
+      assert.deepEqual(await ids(), ["recent-only"])
+      await tab.press("#start-resume button")
+      assert.deepEqual(await ids(), ["project-fixture"])
+      await tab.press('#start-list .place[data-id="project-fixture"]')
+      await shortcutUntil(tab, `document.getElementById('app')?.dataset.view === 'detail'`)
+    })
+  } finally {
+    startCatalogFixture = false
+  }
+})
 
 test("a confirmed new pane opens on the phone before an inventory row exists", () =>
   inTab(async (tab) => {

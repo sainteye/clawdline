@@ -8886,6 +8886,21 @@ type Refusal struct {
 	Route     string `json:"route,omitempty"`
 }
 
+// The complete registry for a new Session. An unreadable registry is distinct
+// from an empty one.
+type RegisteredProjectCatalog struct {
+	Places      []RegisteredProjectChoice `json:"places"`
+	Unavailable bool                      `json:"unavailable,omitempty"`
+}
+
+// A machine's explicitly registered Project. The id names both the Bot target
+// and the Session launch directory on that machine.
+type RegisteredProjectChoice struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Path  string `json:"path"`
+}
+
 // Why nothing can be offered. `boot_unknown`: this machine cannot read its boot
 // id, so it cannot tell a reboot from a daemon restart, and it records nothing.
 type RestorableReason string
@@ -11706,9 +11721,10 @@ type StartPlace struct {
 // folders, Codex rollouts and live sessions' directories, deduplicated, still
 // on disk, newest first, at most forty.
 type StartPlaceList struct {
-	Assistants []StartAssistant `json:"assistants"`
-	At         int64            `json:"at"`
-	Places     []StartPlace     `json:"places"`
+	Assistants     []StartAssistant          `json:"assistants"`
+	At             int64                     `json:"at"`
+	Places         []StartPlace              `json:"places"`
+	ProjectCatalog *RegisteredProjectCatalog `json:"project_catalog,omitempty"`
 }
 
 // Whether the Swift app's store was read for this answer: `current`; `stale`,

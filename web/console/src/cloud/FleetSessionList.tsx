@@ -7,7 +7,6 @@ import { totalSessionWords } from "../session-reading.js"
 import { LoadingSkeleton } from "../LoadingSkeleton.js"
 import { useEffect, useRef, useState } from "react"
 import { nextWord } from "../next-strings.js"
-import { showModalWithoutChoice } from "../modal-focus.js"
 import * as L from "../legacy/bridge.js"
 import { ProjectedRow } from "../session/List.js"
 import { onAttentionRead } from "../session/attention-changed.js"
@@ -29,7 +28,7 @@ import { matchesFleetFilter, type FleetFilter } from "./fleet-filters.js"
 import { CarrierDot } from "./CarrierDot.js"
 import { machineLight, type CarrierReading } from "./carrier-state.js"
 import { machineSeenWord } from "./machine-seen.js"
-import { MachinePlatformIcon } from "./MachinePlatformIcon.js"
+import { MachineChoiceDialog } from "../ui/MachineChoiceDialog.js"
 import { FleetInstaBoxWake } from "./FleetInstaBoxWake.js"
 import { closingRowKey, observeClosingRows, useClosingRows } from "../session/closing-rows.js"
 
@@ -151,7 +150,6 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
   const [machineAction, setMachineAction] = useState<MachineToolbarAction | null>(null)
   const [statusFilter, setStatusFilter] = useState<FleetFilter>("all")
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const machineDialog = useRef<HTMLDialogElement | null>(null)
   const searchField = useRef<HTMLInputElement | null>(null)
   const listScroll = useRef<HTMLDivElement | null>(null)
   const swipe = useRef(new Swipes()).current
@@ -166,11 +164,6 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
   useEffect(() => {
     L.registerSpinners([...(listScroll.current?.querySelectorAll<HTMLCanvasElement>('.cloud-all-group-body[data-open="true"] canvas.spin') ?? [])])
   })
-
-  useEffect(() => {
-    if (machineAction) showModalWithoutChoice(machineDialog.current)
-    else machineDialog.current?.close()
-  }, [machineAction])
 
   // effect-exception(stream): Per-machine reads merged into one readings map with a source subscription and refresh-feedback timing.
   useEffect(() => {
@@ -562,27 +555,15 @@ export function FleetSessionList({ machines, source, target, filter, onFilter, o
     {/* Which machine, asked once for an action that needs one. Starting asks
         where to start and leaves this list where it is; the others move the
         console onto the machine, which is what their sheets read. */}
-    <dialog ref={machineDialog} className="cloud-all-machine-dialog"
-      data-modal-dismiss="true" aria-label={nextWord(machineAction === "start" ? "cloudStartWhere" : "cloudSwitch")}
-      onCancel={(event) => { event.preventDefault(); setMachineAction(null) }}>
-      <header className="cloud-all-machine-heading">
-        <h2>{nextWord(machineAction === "start" ? "cloudStartWhere" : "cloudSwitch")}</h2>
-        <button className="cloud-all-machine-cancel" type="button" onClick={() => setMachineAction(null)}>{nextWord("cloudActionCancel")}</button>
-      </header>
-      <p className="cloud-all-machine-help">{nextWord(machineAction === "start" ? "cloudStartWhereHelp" : "cloudSwitchWhereHelp")}</p>
-      <div className="cloud-all-machine-options">{machines.map((machine) => <button className="cloud-all-machine-option" key={machine.id} type="button" onClick={() => {
+    <MachineChoiceDialog open={machineAction !== null} machines={machines}
+      title={nextWord(machineAction === "start" ? "cloudStartWhere" : "cloudSwitch")}
+      help={nextWord(machineAction === "start" ? "cloudStartWhereHelp" : "cloudSwitchWhereHelp")}
+      cancel={nextWord("cloudActionCancel")} onClose={() => setMachineAction(null)}
+      onChoose={machine => {
         const action = machineAction
         setMachineAction(null)
-        if (action) onMachineAction?.(machine.id, action)
-      }}>
-        <MachinePlatformIcon platform={machine.platform} />
-        <span className="cloud-all-machine-copy"><strong>{machine.name}</strong><small>{machine.platform}</small></span>
-        <svg className="cloud-all-machine-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m9 5 7 7-7 7" />
-        </svg>
-      </button>)}</div>
-    </dialog>
+        if (action) onMachineAction?.(machine, action)
+      }} />
   </>
 }
 

@@ -7,6 +7,7 @@ import { authorized, command, errorCode, type SourceClient } from "./client"
 import { canRead, canWrite } from "./view-state"
 import { GroupRoom } from "./GroupRoom"
 import { followQuietRefresh } from "./quiet-refresh"
+import { passingOffline } from "./chat-offline-notice"
 import { retryableSourceError, shownSourceError } from "./source-errors"
 import { rosterMood } from "./working"
 import { BotAvatar } from "./BotAvatar"
@@ -20,6 +21,17 @@ import {orderedGroupMembers} from "./group-editor-order"
 import {afterSurfaceExit} from "./surface-motion"
 
 export const groupWord=(key:string)=>catalogWord("projectAssistants",key)
+/**
+ * What a failed group operation says, in the person's words. The code stays
+ * on data-failure-code for diagnosis; it is never part of the sentence.
+ */
+export const groupFailure=(code:string,unknown=false)=>
+  unknown||code==="pa_outcome_unknown"?groupWord("groupUnknown"):passingOffline(code)?groupWord("offlineReconnecting"):groupWord("groupUnavailable")
+/** A room's failure line; a quiet offline read appears only once it is settled. */
+export function GroupFailureLine({error,unknown,offline}:{error:string;unknown:boolean;offline:boolean}) {
+  if(error||unknown)return <p role="alert" data-failure-code={error||undefined}>{groupFailure(error,unknown)}</p>
+  return offline?<p role="status" data-failure-code="pa_offline">{groupWord("offlineReconnecting")}</p>:null
+}
 export const sameGroupProject=(a:W.ProjectAssistantProjectScope,b:W.ProjectAssistantProjectScope)=>a.machine_id===b.machine_id&&a.kind===b.kind&&(a.kind==="personal"||a.project_id===b.project_id&&a.canonical_id===b.canonical_id)
 const identity=(key:W.ProjectAssistantBotKey)=>JSON.stringify([key.machine_id,key.bot_id])
 type GroupSource={source:SourceClient;groups:W.ProjectAssistantGroup[];status:W.ProjectAssistantSourceStatus}
@@ -246,7 +258,7 @@ export function GroupEditor({sources,bots,projectNames,projectIcons,current,grou
         </fieldset>
         {!group&&<p className="pa-group-note">{groupWord("groupSameProject")}</p>}
         {!complete&&<p role="status">{groupWord("groupMembersMissing")}</p>}
-        {error&&<p role="alert">{groupWord(unknown?"groupUnknown":"groupUnavailable")} ({error})</p>}
+        {error&&<p role="alert" data-failure-code={error}>{groupFailure(error,unknown)}</p>}
         {group&&!addMembers&&onDelete&&<button type="button" className="pa-group-delete" disabled={!source||busy||unknown||!!closing} onClick={()=>setClosing(()=>onDelete)}>{groupWord("groupDelete")}</button>}
       </div>
     </form>
@@ -295,7 +307,7 @@ export function TeamApprovals({sources,bots,roster=""}:{sources:readonly SourceC
         <button type="button" data-option-kind="allow_once" disabled={disabled} onClick={()=>void answer(source,plan,true)}>{waiting?groupWord("teamApplying"):create?w.teamApproveCreate:w.teamApproveUpdate}</button>
         <button type="button" data-option-kind="reject_once" disabled={disabled} onClick={()=>void answer(source,plan,false)}>{w.reject_once}</button>
       </div>
-      {errors[plan.id]&&<p role="alert">{groupWord(unknown.includes(plan.id)?"groupUnknown":"groupUnavailable")} ({errors[plan.id]})</p>}
+      {errors[plan.id]&&<p role="alert" data-failure-code={errors[plan.id]}>{groupFailure(errors[plan.id],unknown.includes(plan.id))}</p>}
     </article>
   })}</>
 }

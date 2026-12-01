@@ -48,6 +48,11 @@ export interface StartPlaceRow {
   machine?: string
 }
 export type StartAssistantRow = Pick<StartAssistant, "id"> & Partial<StartAssistant>
+export interface StartPlacesAnswer {
+  places?: StartPlaceRow[]
+  assistants?: StartAssistantRow[]
+  project_catalog?: { places: StartPlaceRow[]; unavailable?: boolean }
+}
 export interface PastRow {
   id: string
   title: string
@@ -95,7 +100,7 @@ export const startApi = {
    * hosted client answers carries its own machine, so the start, the resume
    * and the past list that follow need no machine of their own.
    */
-  places: (machine?: string | null) => jsonFetch<{ places?: StartPlaceRow[]; assistants?: StartAssistantRow[] }>(
+  places: (machine?: string | null) => jsonFetch<StartPlacesAnswer>(
     "/v1/places" + (machine ? "?machine=" + encodeURIComponent(machine) : "")),
   pastSessions: (id: string, assistant?: string | null, cursor?: string) => {
     let path = "/v1/places/" + encodeURIComponent(id) + "/sessions"

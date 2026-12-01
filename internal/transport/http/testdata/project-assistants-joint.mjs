@@ -35,7 +35,7 @@ function sourceFor(name,sender="owner",changes={},advertised=words){
   trace.push({fixture:name,sender,word,fields,...answer})
   return answer.body
  }
- const connection={machineDescriptor:()=>({machine:{commands:advertised}}),
+ const connection={orchestratorSnapshots:new Map([[meta.key.machine_id,{machine:{commands:advertised}}]]),
   _machineRequest:(machine,word,fields)=>call(word==="project-assistants.view"&&fields.mode==="snapshot"?"<".repeat(128):"joint-"+(sequence+1),machine,word,fields),
   _machineRequestAs:call}
  const relay=capturedAssistantRelayFetch(meta.key.machine_id,()=>connection,words)

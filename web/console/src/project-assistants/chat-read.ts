@@ -7,7 +7,8 @@ import { useChatCollections } from "./chat-collections"
 import type { ChatReader } from "./chat-reader"
 import { chatInitialPageRows } from "./chat-reader"
 import { applyActivity, eventPageEffects } from "./chat-events"
-import { authorized, errorCode, errorField as refusalField, failure } from "./client"
+import { authorized, errorCode, failure } from "./client"
+import { chatReadFailureState } from "./chat-read-recovery"
 import { canWrite, sameConversation, sameFence, type HeldOutcome, type ViewState } from "./view-state"
 import { placeTurn } from "./chat-items"
 import { admittedReceipt, ChatObservation } from "./chat-observation"
@@ -202,6 +203,7 @@ async function runChatRefresh(env:ReadEnv,manual:boolean) {
         refreshCollections(effects.collections)
       }
     }
+    if(eventControl.current===control)eventControl.current=null
     readRecovered()
   }catch(error){
     if(control.signal.aborted||!valid())return
@@ -209,10 +211,10 @@ async function runChatRefresh(env:ReadEnv,manual:boolean) {
     const code=errorCode(error)
     if((code==="pa_cursor_expired"||code==="pa_stale_generation"||code==="pa_invalid")&&(!rebuilding||snapshotValidated)){
       lock()
-      try{await readSnapshot();readRecovered()}
+      try{await readSnapshot();if(eventControl.current===control)eventControl.current=null;readRecovered()}
       catch(snapshotError){if(!control.signal.aborted)readFailed(snapshotError)}
     }else readFailed(error)
-  }finally{follow.release(control)}
+  }finally{if(eventControl.current===control)eventControl.current=null;follow.release(control)}
 }
 
 function chatLifetime(env:ReadEnv):()=>void {
@@ -278,13 +280,12 @@ export function useChatRead(c:ChatReadInputs) {
   },[valid,observation,follow])
   const readFailed=useCallback((error:unknown)=>{
     if(!valid())return
-    if(errorCode(error)!=="pa_capacity_full")lock()
-    const retry=transientChatRead(error)
-    const timedOut=refusalField(error)==="read_deadline"
-    setReconnecting(retry&&!timedOut)
-    if(timedOut||!retry)fail(error)
+    const next=chatReadFailureState(error)
+    if(next.lock)lock()
+    setReconnecting(next.reconnecting)
+    if(next.surfaceError)fail(error)
     else setError("")
-    if(!retry)return
+    if(!next.retry)return
     const delay=retryDelay.current
     retryDelay.current=Math.min(delay*2,BACKOFF.maxMs)
     scheduleRead(delay,true)

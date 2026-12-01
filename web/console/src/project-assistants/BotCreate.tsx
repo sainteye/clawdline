@@ -1,5 +1,5 @@
 import { useModalBackdrop } from "../modal-backdrop.js"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
 import { authorized, command, errorCode, failure, projectChoices, provablyNotSent } from "./client"
@@ -13,16 +13,35 @@ import { AgentMark, agentName } from "./AgentMark"
 import { botFailureText } from "./source-errors"
 import { withApproval } from "./approvals"
 import { ChevronIcon } from "../ui/ChevronIcon.js"
+import { MachineChoiceDialog } from "../ui/MachineChoiceDialog.js"
+import { focusModalContainer } from "../modal-focus.js"
 
 interface CatalogPage {source:SourceClient;answer:W.ProjectAssistantProjectsResponse;cursors:string[]}
+function extendCatalog(source:SourceClient,answer:W.ProjectAssistantProjectsResponse,cursor:string,previous:CatalogPage|null):CatalogPage {
+  if(previous){
+    if(previous.source!==source||answer.revision!==previous.answer.revision||answer.personal_workspace!==previous.answer.personal_workspace||JSON.stringify(answer.agents)!==JSON.stringify(previous.answer.agents))throw failure("pa_cursor_expired")
+    const ids=new Set(previous.answer.items.map(item=>item.target.project_id))
+    if(answer.items.some(item=>ids.has(item.target.project_id))||answer.next_cursor&&previous.cursors.includes(answer.next_cursor))throw failure("pa_invalid")
+  }
+  const items=previous?[...previous.answer.items,...answer.items]:answer.items
+  return {source,answer:{...answer,items},cursors:[...previous?.cursors??[],cursor]}
+}
+
+function createActionText(w:Words,operation:"create"|"check"|null,wantsCheck:boolean,uncertain:boolean):string {
+  if(operation==="check")return w.checkingSend
+  if(operation==="create")return w.createSaving
+  if(wantsCheck)return w.checkSend
+  return uncertain?w.retry:w.createSubmit
+}
+
 interface CreateAttempt {
   source:SourceClient
   request:W.ProjectAssistantCreateRequest
   unknown:boolean
   missing:boolean
 }
-export function BotCreate({sources,current,onClose,onCreated,w}: {sources:readonly SourceClient[];current:()=>readonly SourceClient[];onClose:()=>void;onCreated:(bot:W.ProjectAssistantBot)=>void;w:Words}) {
-  const [machine,setMachine]=useState(sources[0]?.machineID??""), [name,setName]=useState("")
+export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {sources:readonly SourceClient[];machineNames:ReadonlyMap<string,string>;current:()=>readonly SourceClient[];onClose:()=>void;onCreated:(bot:W.ProjectAssistantBot)=>void;w:Words}) {
+  const [machine,setMachine]=useState(sources.length===1?sources[0]!.machineID:""), [name,setName]=useState("")
   const [appearance,setAppearance]=useState<W.ProjectAssistantAppearance>({shape:"blob",color:"#e39567"})
   const [agent,setAgent]=useState<W.ProjectAssistantAgent>("claude"),[project,setProject]=useState(""),[instructions,setInstructions]=useState("")
   const [policy,setPolicy]=useState<W.ProjectAssistantPermissionPolicy>("ask"),[mode,setMode]=useState<string|undefined>(undefined),[catalog,setCatalog]=useState<CatalogPage|null>(null)
@@ -32,6 +51,7 @@ export function BotCreate({sources,current,onClose,onCreated,w}: {sources:readon
   const source=sources.find(s=>s.machineID===machine),selected=useRef(source);selected.current=source
   const lifetime=useRef<AbortController|null>(null),read=useRef<AbortController|null>(null),sequence=useRef(0)
   const retry=useRef("")
+  const machineName=(id:string)=>machineNames.get(id)||sources.find(candidate=>candidate.machineID===id)?.machineName||(sources.length===1?w.thisMachine:id)
   const load=async(cursor="",previous:CatalogPage|null=null)=>{
     read.current?.abort()
     const control=new AbortController(),id=++sequence.current;read.current=control
@@ -41,14 +61,9 @@ export function BotCreate({sources,current,onClose,onCreated,w}: {sources:readon
       const request:W.ProjectAssistantProjectsRequest={machine_id:source.machineID,cursor,page_size:100}
       const answer=await authorized(source,current,async signal=>projectChoices(await source.projects(request,signal),request),control.signal)
       if(control.signal.aborted||selected.current!==source||id!==sequence.current)return
-      if(previous){
-        if(previous.source!==source||answer.revision!==previous.answer.revision||answer.personal_workspace!==previous.answer.personal_workspace||JSON.stringify(answer.agents)!==JSON.stringify(previous.answer.agents))throw failure("pa_cursor_expired")
-        const ids=new Set(previous.answer.items.map(item=>item.target.project_id))
-        if(answer.items.some(item=>ids.has(item.target.project_id))||answer.next_cursor&&previous.cursors.includes(answer.next_cursor))throw failure("pa_invalid")
-      }
-      const items=previous?[...previous.answer.items,...answer.items]:answer.items
-      setCatalog({source,answer:{...answer,items},cursors:[...previous?.cursors??[],cursor]})
-      setProject(old=>items.some(item=>item.target.project_id===old)?old:"")
+      const page=extendCatalog(source,answer,cursor,previous)
+      setCatalog(page)
+      setProject(old=>page.answer.items.some(item=>item.target.project_id===old)?old:"")
       setAgent(old=>answer.agents.includes(old)?old:answer.agents[0]??"claude")
     }catch(e){
       if(!control.signal.aborted&&selected.current===source&&id===sequence.current){
@@ -60,10 +75,12 @@ export function BotCreate({sources,current,onClose,onCreated,w}: {sources:readon
   }
   // effect-exception(edited-state): The catalog accumulates cursor pages and re-picks the project and agent the person chose; useRead has one answer per key and no paging.
   useEffect(()=>{
+    setCatalog(null);setProject("")
+    if(!machine)return
     const control=new AbortController();lifetime.current=control
-    setCatalog(null);setProject("");setOperation(null);void load()
+    setOperation(null);void load()
     return()=>{control.abort();read.current?.abort();sequence.current++}
-  },[source,current])
+  },[machine,source,current])
   const own=catalog&&catalog.source===source?catalog.answer:null
   const ready=!!own&&!loading&&!error&&canWrite(own.source)
   const validWorkspace=project ? !!own?.items.some(item=>item.target.project_id===project) : own?.personal_workspace===true
@@ -124,21 +141,25 @@ export function BotCreate({sources,current,onClose,onCreated,w}: {sources:readon
   }
   const uncertain=pending.current?.unknown===true
   const wantsCheck=uncertain&&!pending.current?.missing
-  const actionText=operation==="check"?w.checkingSend:operation==="create"?w.createSaving:wantsCheck?w.checkSend:uncertain?w.retry:w.createSubmit
+  const actionText=createActionText(w,operation,wantsCheck,uncertain)
   const actionDisabled=busy||(wantsCheck?pending.current?.source!==source:(!ready&&!canRetryCreate)||!name.trim()||!validWorkspace||!own?.agents.includes(agent))
   const action=()=>void(wantsCheck?check():submit())
   const close=()=>{lifetime.current?.abort();read.current?.abort();sequence.current++;onClose()}
-  // A manually retried unknown create uses its held settings, never a new command.
-  const backdrop = useModalBackdrop(() => {
-    if (!busy && !pending.current && !name && !instructions) close()
-  })
+  if(!machine)return <MachineChoiceDialog open title={w.createChooseMachine} cancel={w.cancel}
+    machines={sources.map(candidate=>({id:candidate.machineID,name:machineName(candidate.machineID)}))}
+    onClose={close} onChoose={setMachine}/>
+  const changeMachine=()=>{
+    read.current?.abort()
+    setMode(undefined);setError("");setCreateError("");setMachine("")
+  }
   // Codync's NewBotView: the face, a centred name, the looks, then where it
   // works; the rest keeps its defaults and changes later in Bot settings.
-  return <div className="pa-form-scrim" {...backdrop}><section className="pa-form-panel pa-create-sheet" role="dialog" aria-modal="true" aria-label={w.create}>
-    <header className="pa-create-header"><h2>{w.create}</h2></header>
+  return <BotCreateSheet w={w} machine={machineName(machine)}
+    onChangeMachine={sources.length>1?changeMachine:undefined} locked={busy||!!pending.current}
+    dismissBackdrop={!busy&&!pending.current&&!name&&!instructions} onClose={close}>
     <div className="pa-form-body pa-create-body"><fieldset disabled={busy||!!pending.current}>
       <div className="pa-create-identity"><BotAvatar appearance={appearance} size={96}/>
-        <input className="pa-create-name" autoFocus aria-label={w.name} placeholder={w.createNamePlaceholder} required value={name} onChange={e=>setName(e.target.value)}
+        <input className="pa-create-name" aria-label={w.name} placeholder={w.createNamePlaceholder} required value={name} onChange={e=>setName(e.target.value)}
           onKeyDown={event=>{if(event.key==="Enter"&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();if(!actionDisabled)action()}}}/>
       </div>
       <AppearancePicker value={appearance} onChange={setAppearance} w={w}/>
@@ -157,10 +178,36 @@ export function BotCreate({sources,current,onClose,onCreated,w}: {sources:readon
       {createError&&!busy&&<p role="alert" className="pa-form-error">{uncertain&&createError==="pa_not_found"?w.createCheckMissing:wantsCheck?w.createCheckUnknown:botFailureText(createError,w as unknown as Record<string,string>)} <small>({createError})</small></p>}
     </div>
     <footer className="pa-create-footer">
-      {sources.length>1&&<div className="pa-create-machine"><span>{w.createOn}</span><PaSelect compact ariaLabel={w.machine} value={machine} disabled={busy||!!pending.current} onChange={value=>{setProject("");setCatalog(null);setMachine(value)}} options={sources.map(s=>({value:s.machineID,label:s.machineName||w.thisMachine}))}/></div>}
       <span className="pa-create-spacer"/>
       <button type="button" className="pa-create-cancel" onClick={close}>{uncertain?w.close:w.cancel}</button>
       <button type="button" className="pa-create-bottom" disabled={actionDisabled} onClick={action}>{actionText}</button>
     </footer>
-  </section></div>
+  </BotCreateSheet>
+}
+
+function BotCreateSheet({w,machine,onChangeMachine,locked,dismissBackdrop,onClose,children}: {
+  w:Words; machine:string; onChangeMachine?:()=>void; locked:boolean; dismissBackdrop:boolean; onClose:()=>void; children:ReactNode
+}) {
+  const form=useRef<HTMLElement>(null)
+  useEffect(()=>{focusModalContainer(form.current)},[])
+  const backdrop=useModalBackdrop(()=>{if(dismissBackdrop)onClose()})
+  return <div className="pa-form-scrim" {...backdrop}>
+    <section ref={form} className="pa-form-panel pa-create-sheet" role="dialog" aria-modal="true" aria-label={w.create}
+      onKeyDown={event=>{
+        if(event.key==="Escape"){event.preventDefault();onClose();return}
+        if(event.key!=="Tab"||event.defaultPrevented)return
+        const nodes=[...event.currentTarget.querySelectorAll<HTMLElement>('button,input,textarea,summary')].filter(node=>!node.matches(":disabled")&&node.getClientRects().length>0)
+        if(event.shiftKey&&document.activeElement===nodes[0]){event.preventDefault();nodes.at(-1)?.focus()}
+        else if(!event.shiftKey&&document.activeElement===nodes.at(-1)){event.preventDefault();nodes[0]?.focus()}
+      }}>
+      <header className="pa-create-header">
+        <h2>{w.create}</h2>
+        <div className="pa-create-machine">
+          <span>{w.createOn} <strong>{machine}</strong></span>
+          {onChangeMachine&&<button type="button" disabled={locked} onClick={onChangeMachine}>{w.createChangeMachine}</button>}
+        </div>
+      </header>
+      {children}
+    </section>
+  </div>
 }

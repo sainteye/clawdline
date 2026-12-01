@@ -74,6 +74,73 @@ func paTargetsRows(t *testing.T, n int) []projects.RegisteredPlace {
 	return rows
 }
 
+func TestNewSessionAndBotUseTheSameRegisteredProjects(t *testing.T) {
+	f := newPAServerFixture(t, true)
+	f.enable(t)
+	rows := paTargetsRows(t, 45)
+	paTargetsRegistry(t, f, rows)
+
+	type sessionCatalog struct {
+		Places      []struct{ ID, Label, Path string }
+		Unavailable bool
+	}
+	readSessions := func() sessionCatalog {
+		t.Helper()
+		response := f.request(t, "GET", "/v1/places", f.readonly, nil)
+		paServerOK(t, response)
+		var answer struct {
+			Catalog *sessionCatalog `json:"project_catalog"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil {
+			t.Fatal(err)
+		}
+		if answer.Catalog == nil {
+			t.Fatal("new Session has no explicit Project catalog")
+		}
+		return *answer.Catalog
+	}
+	session := readSessions()
+	if session.Unavailable || len(session.Places) != len(rows) {
+		t.Fatalf("new Session catalog has %d choices, want all %d", len(session.Places), len(rows))
+	}
+	picks := map[string]string{}
+	for _, row := range session.Places {
+		if row.ID != projects.PlaceID(row.Path) {
+			t.Fatalf("unexpected Session catalog entry: %+v", row)
+		}
+		picks[row.ID] = row.Label
+	}
+	for cursor := ""; ; {
+		page, _ := paTargetsRead(t, f, f.readonly, cursor, 12)
+		for _, item := range page.Items {
+			if item.Label != picks[item.Target.ProjectID] {
+				t.Fatalf("Bot Project %q (%s) is missing or named differently in new Session", item.Label, item.Target.ProjectID)
+			}
+			delete(picks, item.Target.ProjectID)
+		}
+		if !page.HasMore {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	if len(picks) != 0 {
+		t.Fatal("new Session showed choices missing from the Bot catalog")
+	}
+
+	paTargetsRegistry(t, f, nil)
+	empty := readSessions()
+	if empty.Unavailable || empty.Places == nil || len(empty.Places) != 0 {
+		t.Fatalf("empty registry = %+v", empty)
+	}
+	if err := os.WriteFile(filepath.Join(f.s.cfg.Dir, projects.PlaceRegistryFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failed := readSessions()
+	if !failed.Unavailable {
+		t.Fatal("an unreadable registry was presented as empty")
+	}
+}
+
 func TestProjectAssistantTargetsDefaultOff(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	paAssertHTTPFailure(t, f.request(t, "GET", "/v1/project-assistant-targets?machine_id="+f.key.MachineID+"&cursor=&page_size=100", f.local, nil), 403, pa.Disabled)

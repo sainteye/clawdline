@@ -21,6 +21,7 @@ import { removeProjectPlace } from "../pages/work/api.js"
 import { catalogRefusalDetail, catalogWord } from "../catalog.js"
 import { assistantAdmits, assistantLabel, assistantRolesAdmit, assistantUnavailable, type AssistantOperation } from "./antigravity-ui.js"
 import { resumeCommandPlace } from "./resume-command.js"
+import { startProjectCatalog } from "./start-project-catalog.js"
 import type { Assistant } from "@clawdline/contract"
 import { WorkModelChoice, type LaunchModelChoice } from "../pages/work/WorkModelChoice.js"
 import { useMachineVersion } from "../machine/NeedsUpdate.js"
@@ -28,45 +29,7 @@ import "../pages/work/work.css"
 import { countSessionStarted, notePlaces, sessionRolesShown } from "./first-run.js"
 import { addProjectPlace } from "../pages/work/api.js"
 
-/**
- * Starting a session, and picking one back up, against the `div#start` sheet
- * below and the `div#starting` band in ./Starting.tsx. This follows the
- * retired Swift Start sheet's behavior; that source copy has been removed.
- *
- * It is imperative because the original is: every row, chip and sentence is
- * written into markup React draws once and never redraws, so there is nothing
- * for the two to fight over. React draws only the words that come with the
- * catalog, which `view/static.js` writes in the original.
- *
- * Where this page is not the original's, and why:
- *
- * - **No machine row.** The transport has no `machines` read (no Cloud), so the
- *   row stays hidden, as it does on the Mac's own page.
- * - **A separate machine action.** The machine dashboard opens a focused
- *   Clawdfather sheet; ordinary Project starts never offer it.
- * - **Write is assumed until refused.** This daemon's health carries no `write`
- *   flag; a `write_disabled` refusal turns it off, as the composer does.
- * - **The arriving row is found by its terminal id.** The original matches the
- *   exact selection key, which is minted before the row exists and so carries
- *   no conversation id. This daemon lists only assistant rows, and those carry
- *   the conversation id from the moment they appear, so the exact key would
- *   never match and every start would read as late. `byId` with the bare id is
- *   the original's own fallback for an unambiguous row.
- * - **A role row** (docs/personas.md), which the original never had: the
- *   machine's persona catalog as chips under the assistant chips, "No role"
- *   first and chosen until the person picks another. Each opening begins with
- *   no role. The row is not drawn when the catalog is empty
- *   — an older daemon, or a machine on Cloud that does not offer `personas`.
- *   Resuming draws the same row over a place's past conversations, for the
- *   resume route's `/as/{persona}`. It starts at "No role" each time a place
- *   is entered and is not remembered: a past conversation's list does not say
- *   which role it had, and a new start's habit is not a claim about an old
- *   conversation. While the places are listed for a resume the row stands
- *   down, since nothing opens from that step.
- * - **Moving the highlight without opening** (a late arrival, or one after the
- *   person moved on) has no seam on this page, so that case leaves the list as
- *   it is.
- */
+/** Draws the start and resume sheet imperatively inside the markup mounted below. */
 
 type Place = L.StartPlaceRow
 type PastRow = L.PastRow
@@ -93,7 +56,9 @@ const api = L.startApi
 let host: StartHost = { open: () => {}, openId: () => null, refresh: () => {} }
 let write = true // `S.write`
 
-let places: Place[] | null = null
+let recentPlaces: Place[] | null = null
+let projectPlaces: Place[] | null = null
+let projectCatalogUnavailable = false
 let assistants: L.StartAssistantRow[] = []
 let with_: string | null = null
 /** The persona chosen for the next start; "" for none. */
@@ -305,9 +270,21 @@ function ownWhy(e: Failure, reading?: "past"): string {
   return ""
 }
 
+function usingProjectCatalog(): boolean {
+  return mode === "session" && !machineOnly && !(resume && resumable()) && !resumeOnly
+}
+
+function shownPlaces(): Place[] | null {
+  return usingProjectCatalog() ? projectPlaces : recentPlaces
+}
+
+function unreadPlaces(): boolean {
+  return placesUnread || (usingProjectCatalog() && projectCatalogUnavailable)
+}
+
 function matching(): Place[] {
   const q = find.trim().toLowerCase()
-  return (places || []).filter((p) => {
+  return (shownPlaces() || []).filter((p) => {
     if (!q) return true
     return ((p.label || "") + " " + (p.path || "")).toLowerCase().indexOf(q) >= 0
   })
@@ -355,7 +332,7 @@ function when(unix: number | undefined): string {
 function drawWith(): void {
   const row = el("start-with")
   // No `machines` read on this transport, so the first half is always false.
-  row.hidden = (assistants.length < 2 && assistants[0]?.id !== "antigravity" && assistants[0]?.id !== "grok") || !!at || !places?.length
+  row.hidden = (assistants.length < 2 && assistants[0]?.id !== "antigravity" && assistants[0]?.id !== "grok") || !!at || !shownPlaces()?.length
   if (row.hidden) {
     row.innerHTML = ""
     return
@@ -400,7 +377,7 @@ function chosenPersona(): string {
 function modelRowShown(): boolean {
   const sheet = el("start")
   return !!sheet && !sheet.hidden && write && mode === "session" && !machineOnly && !at && !onMachine &&
-    !!with_ && !!places?.length && !(resume && resumable())
+    !!with_ && !!shownPlaces()?.length && !(resume && resumable())
 }
 
 /** The chosen model for `with_`, when the row is offered; "" for the default. */
@@ -418,7 +395,7 @@ function drawPersona(): void {
   // Roles wait until the person has started a few Sessions, and never stand
   // in for the missing Project a first Session needs (./first-run.ts).
   row.hidden = !assistantRolesAdmit(with_, assistants.find((a) => a.id === with_)) || !catalog.length || (!at && resume && resumable()) ||
-    !sessionRolesShown() || (!!places && places.length === 0)
+    !sessionRolesShown() || shownPlaces()?.length === 0
   if (row.hidden) {
     row.innerHTML = ""
     return
@@ -481,7 +458,7 @@ function drawResume(): void {
   const row = el("start-resume")
   row.innerHTML = ""
   // Resuming needs a project to resume in; with none, the sheet's one job is adding a folder.
-  row.hidden = !write || (!at && (resumeOnly || !!places && places.length === 0))
+  row.hidden = !write || (!at && (resumeOnly || (recentPlaces?.length === 0 && projectPlaces?.length === 0)))
   if (row.hidden) return
 
   if (at) {
@@ -534,20 +511,11 @@ function edge(): void {
   list.dataset.more = more ? "1" : "0"
 }
 
-function draw(): void {
-  L.setStartSpin(null)
-  redrawModel()
-  if (sheetHidden()) return
-  el("start-say").classList.remove("loading")
-  const list = el("start-list")
-  list.dataset.editing = editingProjects ? "1" : "0"
-  const box = el<HTMLInputElement>("start-filter")
-  const machineAction = el<HTMLButtonElement>("start-machine-action")
+function drawProjectActions(places: Place[] | null, unread: boolean): void {
   const projectActions = el("start-project-actions")
-  projectActions.hidden = machineOnly || mode !== "session" || !!at || !write || placesUnread || (!!places && places.length === 0)
+  projectActions.hidden = machineOnly || mode !== "session" || !!at || !write || unread || (!!places && places.length === 0)
   const agentHelp = el("start-agent-help")
   const retry = el<HTMLButtonElement>("start-retry-places")
-  const setup = el<HTMLAnchorElement>("start-agent-setup")
   // Said as soon as the places are read, projects or not: a new machine with
   // neither used to show only "no projects", and the missing AI tool — the
   // thing that actually blocks a first Session — appeared only after a folder
@@ -556,13 +524,13 @@ function draw(): void {
   const localMac = !hostedConsole() && ((startOS === "darwin" && startArch === "arm64") || !!(window as Window & {
     webkit?: { messageHandlers?: { shellAgentSetup?: unknown } }
   }).webkit?.messageHandlers?.shellAgentSetup)
-  retry.hidden = machineOnly || mode !== "session" || !(placesUnread || needsAgent)
+  retry.hidden = machineOnly || mode !== "session" || !(unread || needsAgent)
   // The only labelled way on when this machine has no project: the same picker as the small "+".
-  el<HTMLButtonElement>("start-add-first").hidden = machineOnly || !!at || !write || placesUnread || !places || places.length > 0
+  el<HTMLButtonElement>("start-add-first").hidden = machineOnly || !!at || !write || unread || !places || places.length > 0
   el<HTMLButtonElement>("start-add-first").disabled = !!pressing || !!wait
   retry.disabled = loading
-  retry.textContent = placesUnread ? nextWord("firstSessionRetry") : nextWord("firstSessionRetryAgent")
-  setup.hidden = machineOnly || mode !== "session" || !needsAgent || !localMac
+  retry.textContent = unread ? nextWord("firstSessionRetry") : nextWord("firstSessionRetryAgent")
+  el<HTMLAnchorElement>("start-agent-setup").hidden = machineOnly || mode !== "session" || !needsAgent || !localMac
   agentHelp.hidden = machineOnly || mode !== "session" || !needsAgent
   agentHelp.textContent = agentSignInRequired
     ? agentSignInRequired === "Grok" || agentSignInRequired === "Gemini"
@@ -574,6 +542,20 @@ function draw(): void {
   editProjects.setAttribute("aria-label", editLabel)
   editProjects.title = editLabel
   editProjects.setAttribute("aria-pressed", editingProjects ? "true" : "false")
+}
+
+function draw(): void {
+  L.setStartSpin(null)
+  redrawModel()
+  if (sheetHidden()) return
+  el("start-say").classList.remove("loading")
+  const places = shownPlaces()
+  const unread = unreadPlaces()
+  const list = el("start-list")
+  list.dataset.editing = editingProjects ? "1" : "0"
+  const box = el<HTMLInputElement>("start-filter")
+  const machineAction = el<HTMLButtonElement>("start-machine-action")
+  drawProjectActions(places, unread)
   el("start-title").textContent = machineOnly ? "Clawdfather" : mode === "terminal" ? nextWord("terminalStartTitle") : resumeOnly ? T().webResumeWith : T().webStart
   machineAction.hidden = !machineOnly
   machineAction.disabled = !!pressing || !!wait || !admitted("start") || !write
@@ -635,10 +617,10 @@ function draw(): void {
   say(
     wait
       ? T().webStartWaiting
-      : loading && !places
-        ? T().webLoading
-        : placesUnread
-          ? nextWord("firstSessionPlacesUnread")
+      : unread
+        ? nextWord("firstSessionPlacesUnread")
+        : loading && !places
+          ? T().webLoading
           : places && !places.length
           ? mode !== "terminal" && assistants.length === 0
             ? `${nextWord("firstSessionAgentMissing")} ${nextWord("startNoProject")}`
@@ -797,13 +779,16 @@ function load(background = false): void {
       if (generation !== placesGeneration) return
       placesUnread = false
       said("")
-      places = (d && d.places) || []
-      assistants = (d && d.assistants) || []
-      if (!onMachine) notePlaces(places.length)
+      const catalog = startProjectCatalog(d)
+      recentPlaces = catalog.recent
+      projectPlaces = catalog.registered
+      projectCatalogUnavailable = catalog.unavailable
+      assistants = d?.assistants ?? []
+      if (!onMachine) notePlaces(projectCatalogUnavailable ? null : projectPlaces.length)
       if (resumeEntry) {
         const entry = resumeEntry
         with_ = entry.assistant
-        const place = resumeCommandPlace(places, entry.cwd)
+        const place = resumeCommandPlace(recentPlaces, entry.cwd)
         resumeEntry = null
         if (place && resumable()) enter(place)
       } else if (!resumeOnly && (!with_ || !assistants.some((a) => a.id === with_))) {
@@ -813,7 +798,7 @@ function load(background = false): void {
     .catch((e: Failure) => {
       if (generation !== placesGeneration) return
       placesUnread = true
-      places = null
+      recentPlaces = projectPlaces = null
       assistants = []
       with_ = null
       said(why(e), e)
@@ -867,7 +852,7 @@ function readPast(cursor: string): void {
       pastFailed = true
       if (e && e.code === "not_found") {
         leave()
-        places = null
+        recentPlaces = projectPlaces = null
         load()
         return
       }
@@ -899,7 +884,7 @@ function leave(): void {
 function press(id: string): void {
   if (mode === "terminal") {
     if (pressing || terminalAccess.state !== "ready") return
-    const place = (places || []).find((p) => p.id === id)
+    const place = (shownPlaces() || []).find((p) => p.id === id)
     if (!place) return
     if (hostedConsole()) { close(); openNewTerminal(id); return }
     pressing = id
@@ -918,11 +903,12 @@ function press(id: string): void {
   }
   if (pressing || wait || !write || !with_ || typeof api.startPlace !== "function") return
   if (resumeOnly && !resumable()) { said(assistantStatus("resume")); return }
-  const place = (places || []).find((p) => p.id === id) ?? null
+  const place = (shownPlaces() || []).find((p) => p.id === id) ?? null
   if (resume && resumable() && place) {
     enter(place)
     return
   }
+  if (!place && id !== MACHINE_PLACE) return
   if (!admitted("start")) { said(assistantStatus("start")); return }
   pressing = id
   agentSignInRequired = ""
@@ -950,7 +936,7 @@ function press(id: string): void {
         } else if (e && e.code === "assistant_sign_in_required") {
           agentSignInRequired = e.app || assistantLabel(with_ ?? undefined)
         } else if (e && e.code === "not_found") {
-          places = null
+          recentPlaces = projectPlaces = null
           load()
         }
         said(why(e), e)
@@ -1086,7 +1072,12 @@ function openMode(machine: boolean, requested: StartMode = "session", on: { id: 
   resumeEntry = entry
   resumeSearch = entry?.query || ""
   resume = resumeOnly
-  if (entry) { with_ = entry.assistant; places = null; assistants = [] }
+  placesGeneration += 1
+  loading = false
+  recentPlaces = projectPlaces = null
+  projectCatalogUnavailable = false
+  assistants = []
+  if (entry) with_ = entry.assistant
   el("start-title").textContent = machine ? "Clawdfather" : T().webStart
   el("start").hidden = false
   said("")
@@ -1174,7 +1165,9 @@ async function addProject(): Promise<void> {
 function checkPlaces(): void {
   if (hostedConsole() || typeof api.places !== "function") return
   if (!sheetHidden() && onMachine) return
-  void api.places(undefined).then((d) => notePlaces(((d && d.places) || []).length), () => notePlaces(null))
+  void api.places(undefined).then((d) => {
+    notePlaces(d?.project_catalog?.unavailable ? null : (d?.project_catalog?.places ?? d?.places ?? []).length)
+  }, () => notePlaces(null))
 }
 
 export const Start = {
@@ -1354,7 +1347,7 @@ export function StartSheet() {
     const onInput = () => Start.typed(filter.value)
     const onScroll = () => Start.scrolled()
     const onAddProject = () => void addProject()
-    const onRetryPlaces = () => { if (!loading) { placesUnread = false; agentSignInRequired = ""; places = null; load() } }
+    const onRetryPlaces = () => { if (!loading) { placesUnread = false; agentSignInRequired = ""; recentPlaces = projectPlaces = null; load() } }
     const onAgentSetup = (ev: Event) => {
       const handler = (window as Window & { webkit?: { messageHandlers?: { shellAgentSetup?: { postMessage: (body: unknown) => void } } } })
         .webkit?.messageHandlers?.shellAgentSetup
@@ -1365,7 +1358,7 @@ export function StartSheet() {
     const onList = (ev: Event) => {
       const remove = (ev.target as Element).closest?.<HTMLButtonElement>(".start-project-remove")
       if (remove?.dataset.id) {
-        const place = (places || []).find(p => p.id === remove.dataset.id)
+        const place = (shownPlaces() || []).find(p => p.id === remove.dataset.id)
         if (place) requestRemoveProject(place)
         return
       }

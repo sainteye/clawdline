@@ -16,6 +16,7 @@ import { runCopilotTool, toolTrace } from "../realtime/copilot-tools.ts"
 // The copied client's own failure constructor: what the machine's refusal really becomes.
 import { failureFromMac } from "../legacy/js/net/cloud-failure.js"
 import { CatalogCloudClient } from "./refusal-client.js"
+import { CloudClient } from "../legacy/js/net/cloud-client.js"
 import japanese from "../../public/catalogs/ja.json" with { type: "json" }
 import { activateCatalog, catalogRefusalDetail, resetCatalogForTest } from "../catalog.ts"
 
@@ -860,6 +861,33 @@ test("start and resume go as the machine's words; a refusal keeps `app` in the n
   assert.equal(body.error.code, "terminal_closed")
   assert.equal(body.error.app, "iTerm")
   assert.equal(body.error.outcome, "not_done")
+})
+
+test("Cloud routes a registered Project absent from the recent list to the machine that supplied it", async () => {
+  const client = new CloudClient({ relayURL: "wss://relay.example.test/v1/connect", deviceToken: "fixture" })
+  const asked: unknown[][] = []
+  client._knownMachines = () => ["first", "second"]
+  client._machineRequest = async (machine, word, body, kind) => {
+    asked.push([machine, word, body, kind])
+    if (word === "start") return { id: "started" }
+    return {
+      places: [{ id: "recent", label: "Recent folder", path: "/fixture/recent" }],
+      assistants: [{ id: "codex" }],
+      project_catalog: { places: [{ id: "registered", label: "Registered Project", path: "/fixture/project" }] },
+    }
+  }
+  const second = await client.places("second")
+  const first = await client.places("first")
+  assert.deepEqual(second.places.map((place: { label: string }) => place.label), ["Recent folder"])
+  const [project] = second.project_catalog.places
+  assert.equal(project.machine, "second")
+  assert.notEqual(first.project_catalog.places[0].id, project.id)
+  assert.deepEqual(await client.startPlace(project.id, "codex"), { id: "started" })
+  assert.deepEqual(asked, [
+    ["second", "places", {}, "read"],
+    ["first", "places", {}, "read"],
+    ["second", "start", { place: "registered", assistant: "codex", model: "" }, "action"],
+  ])
 })
 
 test("the machine workspace starts on this machine without entering the Project map", async () => {

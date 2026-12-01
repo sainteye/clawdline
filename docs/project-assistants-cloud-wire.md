@@ -249,6 +249,14 @@ these choices does not admit an adapter, authenticate a CLI, verify read-only
 execution or memory isolation, or start a model. The normal first-Send runtime
 admission still refuses an unavailable production provider.
 
+Both the Bot and new Session pickers read the same explicit Project registry on
+the chosen machine. A registry entry supplies its launch id and display label
+to both flows. The Session console reads these entries in the additive
+`project_catalog` field of the existing `places` reply. Its `places` array
+continues to supply recent directories for Resume and the legacy clients that
+need them. Older daemons omit `project_catalog`; current daemons distinguish an
+unavailable registry from a successful empty catalog.
+
 Before publishing a page, the client checks the current grant and AbortSignal,
 contract, source machine/freshness/readability, known unique agent values,
 complete same-machine targets, unique Project IDs and cursor consistency.
@@ -259,8 +267,9 @@ Only an explicit Load more reads another page. An expired revision requires
 an explicit fresh first-page retry. Other page failures can retry that page.
 No new cache, row or time bound is introduced.
 
-A source switch clears the selected Project, while name, appearance, policy
-and instructions survive. Old initial/page/create responses cannot publish
+The creation dialog asks for a machine when several are available and keeps its
+name visible above the form. A source switch clears the selected Project, while
+name, appearance, policy and instructions survive. Old initial/page/create responses cannot publish
 after source replacement, revocation, cancellation or form closure. The form
 rechecks its captured source/revision immediately after the awaited status
 returns, before calling create, even if the host has not rendered the authority

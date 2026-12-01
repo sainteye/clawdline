@@ -30,3 +30,24 @@ export function useSettledChatError(code: string, field?: string, graceMs = CHAT
   }, [held, code, graceMs])
   return !held || settled === code
 }
+
+/**
+ * A follow read the machine did not answer, as when a phone returns before
+ * Cloud has seen the machine again: the caller keeps what it shows and reads
+ * again on its own pace; `settled` turns true only once it outlasts the grace.
+ */
+export function useQuietOfflineRead() {
+  const [offline, setOffline] = useState(false)
+  const settled = useSettledChatError(offline ? "pa_offline" : "") && offline
+  return {
+    settled,
+    /** Whether `code` was a passing offline the caller should not show. */
+    failed: (code: string) => { const passing = passingOffline(code); setOffline(passing); return passing },
+    answered: () => setOffline(false),
+  }
+}
+
+export function useChatErrorPending(error: string, field?: string): boolean {
+  const settled = useSettledChatError(error, field)
+  return !error || !settled
+}

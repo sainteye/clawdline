@@ -101,8 +101,7 @@ export function CloudSessionSheets({ machineID, machines, source, pending, onCon
           break
         case "work": openNewWorkItem(); break
         case "start":
-          if (plan.do === "elsewhere") Start.openOn({ id: plan.machine, name: pending.machineName || plan.machine })
-          else Start.open()
+          Start.openOn({ id: pending.machineID, name: pending.machineName || pending.machineID })
           break
         case "start_terminal": Start.openTerminal(); break
       }

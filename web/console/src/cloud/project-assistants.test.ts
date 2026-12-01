@@ -103,17 +103,17 @@ test("bounded view keeps API58 metadata and requires API59 only for its captured
 })
 const key = {machine_id:"one",bot_id:"same/id"}
 
-test("Cloud Bot chat retries before capabilities arrive and reads its exact room once known",async()=>{
+test("Cloud Bot chat reads across stale badges and pending descriptors while still refusing known-old machines",async()=>{
   const word = "project-assistants.view"
   const snapshots = new Map<string,unknown>()
   let remembered: string[] | undefined
-  const requests: unknown[] = []
-  const live: AssistantGrant = {...grant(),apiLevel:undefined,descriptorPending:true}
+  const requests: {machine:string;command:string;fields:Record<string,unknown>;timeoutMs:number|undefined;probe:boolean|undefined}[] = []
+  const live: AssistantGrant = {...grant(),apiLevel:undefined,descriptorPending:true,online:false}
   const relay = capturedAssistantRelayFetch("one",()=>({
     orchestratorSnapshots:snapshots,
     machineDescriptor:()=>({machine:{commands:remembered}}),
-    async _machineRequest(machine,command,fields){
-      requests.push({machine,command,fields})
+    async _machineRequest(machine,command,fields,_kind,timeoutMs,readOptions){
+      requests.push({machine,command,fields,timeoutMs,probe:(readOptions as {probe?:boolean}|undefined)?.probe})
       return viewWire()
     },
   }),[word])
@@ -121,57 +121,79 @@ test("Cloud Bot chat retries before capabilities arrive and reads its exact room
   const view = () => source.view(viewRequest,signal())
   const refusedBeforeSend = (code: string) => (error: unknown) => errorCode(error)===code && notSentEvidence(error)
 
-  await assert.rejects(view(),refusedBeforeSend("pa_offline"))
+  // Stale badge + pending descriptor without a complete exclusion still attempts the read.
+  const openedPending = await view()
+  assert.deepEqual(openedPending.head.key,viewRequest.key)
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].timeoutMs,15_000)
+  assert.equal(requests[0].probe,false)
+  // Writes remain blocked until capabilities are confirmed.
+  await assert.rejects(source.send(sendRequest("capabilities-pending"),signal()),refusedBeforeSend("pa_offline"))
+  live.online=true
   await assert.rejects(source.send(sendRequest("capabilities-pending"),signal()),refusedBeforeSend("pa_unsupported"))
+
+  // A remembered complete command list lacking View still waits while descriptorPending is true.
+  remembered=["project-assistants.list"]
+  await assert.rejects(view(),refusedBeforeSend("pa_offline"))
+  // Once the live descriptor arrives without api_level or too old, refuse unsupported.
+  live.online=true
   live.descriptorPending=false
   await assert.rejects(view(),refusedBeforeSend("pa_unsupported"))
   live.apiLevel=60
   await assert.rejects(view(),refusedBeforeSend("pa_unsupported"))
-
+  // Unpaired machines are always refused before transport.
   live.apiLevel=115
-  await assert.rejects(view(),refusedBeforeSend("pa_offline"))
-  snapshots.set("one",{machine:{commands:remembered}})
-  await assert.rejects(view(),refusedBeforeSend("pa_offline"))
-  snapshots.delete("one")
-  remembered=["project-assistants.list"]
-  await assert.rejects(view(),refusedBeforeSend("pa_unsupported"))
-  snapshots.set("one",{machine:{commands:remembered}})
-  await assert.rejects(view(),refusedBeforeSend("pa_unsupported"))
-  assert.deepEqual(requests,[])
+  live.paired=false
+  await assert.rejects(view(),refusedBeforeSend("pa_unpaired"))
+  live.paired=true
 
+  // An authoritative live snapshot without View is refused unsupported.
+  snapshots.set("one",{machine:{commands:["project-assistants.list"]}})
+  await assert.rejects(view(),refusedBeforeSend("pa_unsupported"))
+  assert.equal(requests.length,1)
+
+  // A stale machine badge with live/remembered support still reaches the transport.
+  live.online=false
   snapshots.set("one",{machine:{commands:[word]}})
   const opened = await view()
   assert.deepEqual(opened.head.key,viewRequest.key)
-  assert.deepEqual(requests,[{machine:"one",command:word,fields:viewRequest}])
+  assert.equal(requests.length,2)
+  assert.deepEqual(requests[1].fields,viewRequest)
 })
 
-test("Cloud Bot chat waits for a command list not yet received and reads once it arrives",async()=>{
+test("Cloud Bot chat reads when the remembered list is missing or cut at 64 words and maps cloud_read_timeout to read_deadline",async()=>{
   const word = "project-assistants.view"
   let remembered: string[] | undefined
-  const requests: unknown[] = []
+  let timeoutNext = false
+  const calls: {id:string;timeoutMs:number|undefined;probe:boolean|undefined}[] = []
   const relay = capturedAssistantRelayFetch("one",()=>({
     orchestratorSnapshots:new Map<string,unknown>(),
     machineDescriptor:()=>({machine:{commands:remembered}}),
-    async _machineRequest(machine,command,fields){
-      requests.push({machine,command,fields})
+    async _machineRequestAs(id,_machine,_command,_fields,_kind,timeoutMs,readOptions){
+      calls.push({id,timeoutMs,probe:(readOptions as {probe?:boolean}|undefined)?.probe})
+      if(timeoutNext)throw Object.assign(new Error("timed out"),{code:"cloud_read_timeout"})
+      return viewWire()
+    },
+    async _machineRequest(_machine,_command,_fields,_kind,timeoutMs,readOptions){
+      calls.push({id:"",timeoutMs,probe:(readOptions as {probe?:boolean}|undefined)?.probe})
+      if(timeoutNext)throw Object.assign(new Error("timed out"),{code:"cloud_read_timeout"})
       return viewWire()
     },
   }),[word])
-  const live: AssistantGrant = {...grant(),apiLevel:115}
+  const live: AssistantGrant = {...grant(),apiLevel:115,online:false}
   const source = new ProjectAssistantSourceClient(live,relay,()=>live)
-  const view = () => source.view(viewRequest,signal())
-  const refusedBeforeSend = (code: string) => (error: unknown) => errorCode(error)===code && notSentEvidence(error)
+  const view = (trace?: BotReadObservation) => source.view(viewRequest,signal(),trace)
 
-  await assert.rejects(view(),refusedBeforeSend("pa_offline"))
-  // An older client saved only the first 64 words, so that list proves nothing.
+  // Missing remembered list and 64-word cut both proceed instead of stranding the chat offline.
+  await view()
   remembered = Array.from({length:64},(_,index)=>"word-"+index)
-  await assert.rejects(view(),refusedBeforeSend("pa_offline"))
-  assert.deepEqual(requests,[])
+  await view(new BotReadObservation("snapshot",0,()=>{}))
+  assert.equal(calls.length,2)
+  assert.deepEqual(calls.map(c=>[c.timeoutMs,c.probe]),[[15_000,false],[15_000,false]])
 
-  remembered = ["project-assistants.list",word]
-  const opened = await view()
-  assert.deepEqual(opened.head.key,viewRequest.key)
-  assert.deepEqual(requests,[{machine:"one",command:word,fields:viewRequest}])
+  // A Cloud view timeout becomes pa_offline/read_deadline so the chat surfaces timeout + retry.
+  timeoutNext = true
+  await assert.rejects(view(),e=>errorCode(e)==="pa_offline"&&clientModule.errorField(e)==="read_deadline")
 })
 
 test("explicit output reads keep their captured scope and distinct Cloud word behind API69",async()=>{

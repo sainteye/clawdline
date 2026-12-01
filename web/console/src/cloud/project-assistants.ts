@@ -13,6 +13,7 @@ import { createViewState, canRead } from "../project-assistants/view-state.ts"
 import { rosterMood, rosterShownState, type BotMood } from "../project-assistants/working.ts"
 import type { CloudClientHandle, CloudMachine } from "./copied.js"
 import { machineCommands } from "./machine-commands.ts"
+import { checkCloudViewCommands, checkCloudViewGrant, cloudViewErrorField } from "./project-assistants-view-policy.ts"
 import {validRoutineTrigger, isHookTrigger} from "../project-assistants/routine-events.ts"
 import {validRoutineHookAnswer} from "../project-assistants/routine-hook-intent.ts"
 import type { WorkV2Item } from "../pages/work/api.js"
@@ -256,11 +257,11 @@ export class ProjectAssistantSourceClient implements SourceClient {
       live.readerID !== this.grant.readerID || live.machineID !== this.machineID || live.authorizationRevision !== this.authorizationRevision) throw failure("pa_revoked")
     if (signal.aborted) throw new DOMException("Aborted", "AbortError")
     if (!live.paired) throw failure("pa_unpaired")
+    if (mode === "cloud-view") { checkCloudViewGrant(live, minimum); return }
     // A machine that is not reporting may have been updated since its version was
     // last read; "too old" would send the person to update a machine that is down.
     if (!live.online && (live.apiLevel === undefined || live.apiLevel < minimum)) throw failure("pa_offline")
     if (live.apiLevel === undefined) {
-      if (mode === "cloud-view" && live.descriptorPending) throw failure("pa_offline")
       if (mode !== "cloud-roster") throw failure("pa_unsupported")
     } else if (live.apiLevel < minimum) throw failure("pa_unsupported")
     if (mode === "plain-send") {
@@ -316,7 +317,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
       const refused = write ? refusedBeforeRunning(error) : null
       if (refused) throw refused
       const unsupportedRead = (mode === "cloud-roster" || mode === "cloud-view") && (error as {code?: unknown} | null)?.code === "unknown_command"
-      throw new AssistantTransportFailure(write ? "pa_outcome_unknown" : unsupportedRead ? "pa_unsupported" : "pa_offline",error)
+      throw new AssistantTransportFailure(write ? "pa_outcome_unknown" : unsupportedRead ? "pa_unsupported" : "pa_offline",error,cloudViewErrorField(mode,error))
     } finally { clearTimeout(deadline); signal.removeEventListener("abort",abort); this.lifetime.signal.removeEventListener("abort",abort) }
   }
   /**
@@ -1127,9 +1128,7 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
         // This named read can use the machine's authenticated reply in its place.
         if (advertised.fromSnapshot && !advertised.commands?.includes(request.word)) throw failure("pa_unsupported")
       } else if (request.word === "project-assistants.view") {
-        // Only a list not yet received waits; a complete list without View is a refusal.
-        if (!advertised.commands || advertised.incomplete) throw failure("pa_offline")
-        if (!advertised.commands.includes(request.word)) throw failure("pa_unsupported")
+        checkCloudViewCommands(advertised, request.word)
       } else {
         if (advertised.incomplete) throw failure("pa_offline")
         if (!advertised.commands?.includes(request.word)) throw failure("pa_unsupported")
@@ -1145,11 +1144,10 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
     const traced = request.word === "project-assistants.view" && connection._machineRequestAs ? observation : undefined
     if (!(read ? traced || connection._machineRequest : connection._machineRequestAs)) throw notSent(failure("pa_unsupported"))
     observation?.mark("admitted")
-    const waitForEvents=request.word==="project-assistants.view-follow"
-    const answer = traced ? await connection._machineRequestAs!(traced.id,machineID,request.word,request.fields,"read",undefined,
-      {signal:init?.signal ?? undefined, observeBotRead:traced.mark}) :
-      read ? await connection._machineRequest?.(machineID,request.word,request.fields,"read",waitForEvents?LOCAL_BOT_READ_TIMEOUT_MS:undefined,
-        {signal:init?.signal ?? undefined,...(waitForEvents?{probe:false}:{})}) :
+    const boundedView=request.word==="project-assistants.view"||request.word==="project-assistants.view-follow"
+    const viewTimeout=boundedView?LOCAL_BOT_READ_TIMEOUT_MS:undefined
+    const answer = traced ? await connection._machineRequestAs!(traced.id,machineID,request.word,request.fields,"read",viewTimeout,{signal:init?.signal ?? undefined, observeBotRead:traced.mark, probe:false}) :
+      read ? await connection._machineRequest?.(machineID,request.word,request.fields,"read",viewTimeout,{signal:init?.signal ?? undefined,...(boundedView?{probe:false}:{})}) :
       await connection._machineRequestAs?.(request.id,machineID,request.word,request.fields,"action")
     if (answer === undefined) throw failure("pa_unsupported")
     if (init?.signal?.aborted) throw new DOMException("Aborted","AbortError")

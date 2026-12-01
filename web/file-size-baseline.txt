@@ -10,7 +10,7 @@ web/console/src/cloud/relay-reader.ts	3526
 web/console/src/cloud/relay-writer.ts	3047
 web/console/src/cloud/status-client.js	1737
 web/console/src/legacy/js/net/cloud-boot.js	1475
-web/console/src/legacy/js/net/cloud-client.js	4771
+web/console/src/legacy/js/net/cloud-client.js	4751
 web/console/src/legacy/js/net/cloud-viewer-events.js	1096
 web/console/src/legacy/voice-bridge.ts	1606
 web/console/src/next-strings.ts	6727
@@ -23,5 +23,5 @@ web/console/src/session/Composer.tsx	1064
 web/console/src/session/Detail.tsx	1257
 web/console/src/session/SessionBoards.tsx	1066
 web/console/src/session/Snippets.tsx	1149
-web/console/src/session/Start.tsx	1560
+web/console/src/session/Start.tsx	1553
 web/console/src/session/Transcript.tsx	2209
