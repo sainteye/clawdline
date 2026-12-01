@@ -55,6 +55,18 @@ type ExchangeEndpoint struct {
 	Key            BotKey `json:"key"`
 	ConversationID string `json:"conversation_id"`
 }
+
+// BotMessageDelivery describes admission of this tool call, independently of
+// Exchange.Delivery, which describes the eventual reply to the requester.
+type BotMessageDelivery string
+
+const (
+	BotMessageNewExchange    BotMessageDelivery = "new_exchange"
+	BotMessageQueuedInThread BotMessageDelivery = "queued_into_thread"
+	BotMessageSteered        BotMessageDelivery = "steered_into_running"
+	BotMessageSteerUnknown   BotMessageDelivery = "steering_outcome_unknown"
+)
+
 type Exchange struct {
 	ID              string           `json:"id"`
 	Project         ProjectScope     `json:"project"`
@@ -87,6 +99,9 @@ type Exchange struct {
 	// worked, such as how it reads the request before starting. They are
 	// bounded by MaxPeerNotesPerRequest and shown to both participants.
 	Notes []ExchangeNote `json:"notes,omitempty"`
+	// MessageDelivery and SupplementTurnID belong to the tool result.
+	MessageDelivery  BotMessageDelivery `json:"-"`
+	SupplementTurnID string             `json:"-"`
 }
 
 // ExchangeNote is one message the recipient sent into a request's thread.
@@ -165,8 +180,8 @@ type BotMessageRequest struct {
 	TargetBotID    string `json:"target_bot_id"`
 	Text           string `json:"text"`
 	Title          string `json:"title,omitempty"`
-	// ReplyToExchangeID quotes an earlier finished exchange this Bot sent to
-	// the same target. Without it the request carries no earlier round.
+	// ReplyToExchangeID supplements this Bot's open exchange, or quotes
+	// an ended exchange when starting a follow-up to the same target.
 	ReplyToExchangeID string `json:"reply_to_exchange_id,omitempty"`
 	CreateRoutine     bool   `json:"create_routine,omitempty"`
 	PauseRoutines     bool   `json:"pause_routines,omitempty"`
@@ -251,11 +266,8 @@ func CheckPeerPicture(t Turn, o Output) error {
 // exchange with the same target whose reply is final. The quote is built from
 // stored records, so text a sender writes can never stand in for it.
 func CheckReplyTo(prior Exchange, source, target BotKey) error {
-	if prior.Source.Key != source {
-		return fail(ScopeDenied, "reply_to_exchange_requester")
-	}
-	if prior.Target.Key != target {
-		return fail(ScopeDenied, "reply_to_exchange_pair")
+	if err := CheckExchangeRequester(prior, source, target); err != nil {
+		return err
 	}
 	switch prior.Outcome {
 	case ExchangeCompleted, ExchangeFailed, ExchangeCancelled, ExchangeUnknown:
@@ -265,6 +277,21 @@ func CheckReplyTo(prior Exchange, source, target BotKey) error {
 	default:
 		return fail(ScopeDenied, "reply_to_exchange_open")
 	}
+}
+
+// CheckExchangeRequester also applies while a request is open for a supplement.
+func CheckExchangeRequester(prior Exchange, source, target BotKey) error {
+	if prior.Source.Key != source {
+		return fail(ScopeDenied, "reply_to_exchange_requester")
+	}
+	if prior.Target.Key != target {
+		return fail(ScopeDenied, "reply_to_exchange_pair")
+	}
+	return nil
+}
+
+func (x Exchange) AcceptsSupplement() bool {
+	return x.Outstanding() || x.Outcome == ExchangeNeedsPerson
 }
 
 // QuoteRounds keeps the newest earlier rounds within the round and byte

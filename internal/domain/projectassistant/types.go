@@ -298,6 +298,12 @@ type Turn struct {
 	Network         *NetworkWork `json:"network,omitempty"`
 	Origin          TurnOrigin   `json:"origin,omitempty"`
 	ExchangeID      string       `json:"exchange_id,omitempty"`
+	// ExchangeSupplement is a peer-authored input admitted to an existing
+	// exchange's conversation. It has its own input and steering receipts.
+	ExchangeSupplement bool `json:"exchange_supplement,omitempty"`
+	// SupplementSteerUnknown preserves the tool's result even if the person
+	// later acknowledges the interrupted turn.
+	SupplementSteerUnknown bool `json:"supplement_steer_unknown,omitempty"`
 	// DecisionExchangeID marks the person's answer to a decision offer that
 	// a peer request raised; its result is forwarded to the requester.
 	DecisionExchangeID string              `json:"decision_exchange_id,omitempty"`
@@ -446,6 +452,7 @@ const (
 	NoticeWorkReview          = "work_review"
 	NoticeWorkReviewHeld      = "work_review_held"
 	NoticeWorkReviewWaiting   = "work_review_waiting"
+	NoticeExchangeSupplement  = "exchange_supplement"
 	NoticePeerDispatch        = "peer_dispatch"
 	NoticePeerDispatchFailed  = "peer_dispatch_failed"
 )
@@ -874,56 +881,6 @@ type EventPage struct {
 	Items   []Event
 	NextSeq int64
 	HasMore bool
-}
-
-type EffectState string
-
-const (
-	EffectAccepted  EffectState = "accepted"
-	EffectExecuting EffectState = "executing"
-	EffectUnknown   EffectState = "unknown"
-	EffectDelivered EffectState = "delivered"
-	EffectObserved  EffectState = "observed"
-	EffectRead      EffectState = "read"
-	EffectFailed    EffectState = "failed"
-)
-
-type Operation string
-
-const (
-	CreateOperation         Operation = "create"
-	EditOperation           Operation = "edit"
-	UploadOperation         Operation = "upload"
-	RenameArtifactOperation Operation = "rename-artifact"
-	SendOperation           Operation = "send"
-	StopOperation           Operation = "stop"
-	SendNowOperation        Operation = "send_now"
-	QueueEditOperation      Operation = "queue_edit"
-	RuleRemoveOperation     Operation = "rule_remove"
-	DeleteOperation         Operation = "delete"
-	VisibilityOperation     Operation = "visibility"
-	AnswerOperation         Operation = "answer"
-	ReadOperation           Operation = "read"
-	ObserveOperation        Operation = "observe"
-	ForgetOperation         Operation = "forget"
-	MemorySaveOperation     Operation = "memory_save"
-	DispatchOperation       Operation = "dispatch"
-)
-
-type Command struct {
-	Key            BotKey    `json:"key"`
-	Operation      Operation `json:"operation"`
-	IdempotencyKey string    `json:"idempotency_key"`
-	// SHA-256 of the canonical validated command, excluding transport metadata.
-	ContentHash     string `json:"content_hash"`
-	ClientAttemptID string `json:"client_attempt_id,omitempty"`
-}
-type Receipt struct {
-	Command    Command     `json:"command"`
-	ID         string      `json:"id"`
-	State      EffectState `json:"state"`
-	ResourceID string      `json:"resource_id"`
-	EventSeq   int64       `json:"event_seq"`
 }
 
 type NativeMemoryMode string

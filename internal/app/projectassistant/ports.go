@@ -229,6 +229,23 @@ type RoomGate interface {
 	Finished(RoomPublication)
 }
 
+// ExchangeSupplementRepository atomically admits recipient input and its
+// source receipt or reports that the original exchange has already ended.
+type ExchangeSupplementRepository interface {
+	AppendExchange(context.Context, ExchangeAdmission) (ExchangeSupplementAdmission, error)
+	ConfirmSupplementDelivery(context.Context, pa.Command, pa.BotMessageDelivery) (pa.BotMessageDelivery, error)
+}
+
+type ExchangeSupplementAdmission struct {
+	Receipt pa.Receipt
+	// Turn and Message are populated only for a fresh admission to an
+	// active conversation. They may be offered to the existing steerer.
+	Turn    pa.Turn
+	Message pa.Message
+}
+
+const ExchangeFinishedField = "reply_to_exchange_finished"
+
 type ExchangeAdmission struct {
 	SourceFence   pa.Fence
 	SourceTurnID  string

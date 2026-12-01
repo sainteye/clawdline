@@ -103,6 +103,7 @@ func (t Turn) ResumeAfterPermission() (Turn, error) {
 // failure replaces the turn's failure.
 func (t Turn) Finish(state TurnState, failure *Failure) (Turn, error) {
 	next := t
+	next.SupplementSteerUnknown = next.SupplementSteerUnknown || t.ExchangeSupplement && t.Steering && state == TurnUnknown
 	next.State, next.QueueEditID, next.Steering, next.SteerFallback = state, "", false, ""
 	if failure != nil {
 		next.Failure = failure
@@ -115,6 +116,7 @@ func (t Turn) Finish(state TurnState, failure *Failure) (Turn, error) {
 // read view shows a reason only on a queued turn.
 func (t Turn) Quiesce(state TurnState, failure Failure) (Turn, error) {
 	next := t
+	next.SupplementSteerUnknown = next.SupplementSteerUnknown || t.ExchangeSupplement && t.Steering && state == TurnUnknown
 	next.State, next.QueueEditID, next.Steering = state, "", false
 	next.Failure = &failure
 	return t.moved(next)

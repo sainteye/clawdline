@@ -32,6 +32,15 @@ type BackgroundTask struct {
 	SenderName      string    `json:"sender_name,omitempty"`
 	Brief           string    `json:"brief"`
 	CreatedAt       time.Time `json:"created_at"`
+	// Supplements admitted before the worker is created, in admission order.
+	Supplements []ExchangeSupplementInput `json:"supplements,omitempty"`
+}
+
+type ExchangeSupplementInput struct {
+	TurnID    string    `json:"turn_id"`
+	Requester string    `json:"requester"`
+	Text      string    `json:"text"`
+	At        time.Time `json:"at"`
 }
 
 // BackgroundBriefTurnID identifies the initial Bot-authored task in its thread.

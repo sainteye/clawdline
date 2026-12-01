@@ -79,16 +79,22 @@ func (s *Store) AdmitBackgroundTask(ctx context.Context, command pa.Command, tas
 	return task, nil
 }
 
-func queueBackgroundTask(ctx context.Context, tx *sql.Tx, task pa.BackgroundTask) error {
-	key := task.Fence.Key
+func checkBackgroundWaiting(ctx context.Context, tx *sql.Tx, key pa.BotKey) error {
 	var waiting int
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM project_assistant_background_tasks
-		WHERE machine=? AND bot=? AND state='waiting'`, key.MachineID, key.BotID).Scan(&waiting)
-	if err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM project_assistant_background_tasks
+		WHERE machine=? AND bot=? AND state='waiting'`, key.MachineID, key.BotID).Scan(&waiting); err != nil {
 		return err
 	}
 	if waiting >= pa.MaxBackgroundPending {
 		return failure(pa.CapacityFull, "background_waiting")
+	}
+	return nil
+}
+
+func queueBackgroundTask(ctx context.Context, tx *sql.Tx, task pa.BackgroundTask) error {
+	key := task.Fence.Key
+	if err := checkBackgroundWaiting(ctx, tx, key); err != nil {
+		return err
 	}
 	data, err := json.Marshal(task)
 	if err != nil {
@@ -160,11 +166,11 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 	if active >= parent.Bot.BackgroundConcurrency() {
 		return pa.BotKey{}, nil
 	}
-	var id string
-	err = tx.QueryRowContext(ctx, `SELECT task FROM project_assistant_background_tasks
+	var id, existingWorker string
+	err = tx.QueryRowContext(ctx, `SELECT task,worker FROM project_assistant_background_tasks
 		WHERE machine=? AND bot=? AND state='waiting'
 		AND (?='' OR json_extract(CAST(data AS TEXT),'$.exchange_id') IS NOT NULL)
-		ORDER BY order_id LIMIT 1`, key.MachineID, key.BotID, parent.Conversation.ActiveTurnID).Scan(&id)
+		ORDER BY order_id LIMIT 1`, key.MachineID, key.BotID, parent.Conversation.ActiveTurnID).Scan(&id, &existingWorker)
 	if errors.Is(err, sql.ErrNoRows) {
 		return pa.BotKey{}, nil
 	}
@@ -186,7 +192,7 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 			return pa.BotKey{}, err
 		}
 		if x.Target != (pa.ExchangeEndpoint{Key: key, ConversationID: task.Fence.ConversationID}) ||
-			x.DestinationProject() != task.Fence.Project || x.Outcome != pa.ExchangeQueued || x.ID != task.ID ||
+			x.DestinationProject() != task.Fence.Project || existingWorker == "" && x.Outcome != pa.ExchangeQueued || x.ID != task.ID ||
 			x.RequestWorkerID != backgroundWorkerID(task.ID) {
 			return pa.BotKey{}, failure(pa.ScopeDenied, "background_exchange")
 		}
@@ -197,11 +203,33 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 			return pa.BotKey{}, nil
 		}
 	}
-	worker := newBackgroundWorker(parent, task, now, exchange)
-	if err = validateAggregate(worker); err != nil {
+	var worker pa.BotKey
+	if existingWorker == "" {
+		worker, err = createBackgroundWorker(ctx, tx, parent, task, now, exchange)
+	} else if exchange == nil || existingWorker != exchange.RequestWorkerID {
+		err = failure(pa.ScopeDenied, "background_exchange")
+	} else {
+		worker = exchange.Recipient().Key
+	}
+	if err != nil {
 		return pa.BotKey{}, err
 	}
-	if err = persist(ctx, tx, worker, 0); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET state='active', worker=?, started_at=coalesce(started_at,?)
+		WHERE machine=? AND bot=? AND task=?`, worker.BotID, now, key.MachineID, key.BotID, task.ID); err != nil {
+		return pa.BotKey{}, err
+	}
+	if err = noteBackgroundOwner(ctx, tx, key); err != nil {
+		return pa.BotKey{}, err
+	}
+	return worker, s.commitRoster(ctx, tx, key.MachineID)
+}
+
+func createBackgroundWorker(ctx context.Context, tx *sql.Tx, parent aggregate, task pa.BackgroundTask, now time.Time, exchange *pa.Exchange) (pa.BotKey, error) {
+	worker := newBackgroundWorker(parent, task, now, exchange)
+	if err := validateAggregate(worker); err != nil {
+		return pa.BotKey{}, err
+	}
+	if err := persist(ctx, tx, worker, 0); err != nil {
 		return pa.BotKey{}, err
 	}
 	message := worker.Messages[0]
@@ -210,18 +238,25 @@ func (s *Store) StartBackgroundTask(ctx context.Context, key pa.BotKey, now time
 		{Version: pa.ContractVersion, ID: message.ID, Fence: turn.Fence, At: now, Kind: pa.MessageCreated, Message: &message},
 		{Version: pa.ContractVersion, ID: task.ID + "-worker-queued", Fence: turn.Fence, At: now, Kind: pa.TurnUpdated, Turn: &turn},
 	} {
-		if _, err = appendEvent(ctx, tx, worker, event); err != nil {
+		if _, err := appendEvent(ctx, tx, worker, event); err != nil {
 			return pa.BotKey{}, err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET state='active', worker=?, started_at=?
-		WHERE machine=? AND bot=? AND task=?`, worker.Bot.Key.BotID, now, key.MachineID, key.BotID, task.ID); err != nil {
-		return pa.BotKey{}, err
+	if len(task.Supplements) > 0 {
+		if exchange == nil {
+			return pa.BotKey{}, failure(pa.ScopeDenied, "background_exchange")
+		}
+		for _, input := range task.Supplements {
+			if _, _, err := appendSupplementInput(ctx, tx, &worker, *exchange, input); err != nil {
+				return pa.BotKey{}, err
+			}
+		}
+		task.Supplements = nil
+		if err := updateBackgroundTaskData(ctx, tx, task); err != nil {
+			return pa.BotKey{}, err
+		}
 	}
-	if err = noteBackgroundOwner(ctx, tx, key); err != nil {
-		return pa.BotKey{}, err
-	}
-	return worker.Bot.Key, s.commitRoster(ctx, tx, key.MachineID)
+	return worker.Bot.Key, nil
 }
 
 func backgroundWorkerID(taskID string) string { return "thread-" + taskID }
@@ -403,8 +438,8 @@ type BackgroundQueue struct {
 }
 
 func (s *Store) BackgroundQueues(ctx context.Context, machine string) ([]BackgroundQueue, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT bot, worker FROM project_assistant_background_tasks
-		WHERE machine=? AND state IN ('waiting','active') GROUP BY bot,worker ORDER BY bot,worker`, machine)
+	rows, err := s.db.QueryContext(ctx, `SELECT bot, CASE state WHEN 'active' THEN worker ELSE '' END AS active_worker FROM project_assistant_background_tasks
+		WHERE machine=? AND state IN ('waiting','active') GROUP BY bot,active_worker ORDER BY bot,active_worker`, machine)
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +533,7 @@ func backgroundDeleteKeys(ctx context.Context, tx *sql.Tx, owner pa.BotKey) ([]p
 		if err = rows.Scan(&worker, &state); err != nil {
 			return nil, err
 		}
-		if state == "active" {
+		if state == "active" || state == "waiting" && worker != "" {
 			return nil, failure(pa.StaleVersion, "delete_background_busy")
 		}
 		if worker != "" {

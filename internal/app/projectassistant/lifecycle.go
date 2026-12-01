@@ -325,7 +325,7 @@ func quiesceTurn(ctx context.Context, repo Repository, clock func() time.Time, i
 		}
 	}
 	m := Mutation{RoutineRun: run, Command: command, ExpectedVersion: expected, Bot: &bot, Conversation: &conversation, Turn: &t, Permissions: permissions, Receipt: pa.Receipt{ID: id(), Command: command, State: effect, ResourceID: t.ID}, Events: events}
-	if t.ExchangeID != "" {
+	if t.ExchangeID != "" && !t.ExchangeSupplement {
 		p, ok := repo.(CollaborationRepository)
 		if !ok {
 			return runtimeFailure(pa.Unsupported, "collaboration_cleanup")

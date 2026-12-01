@@ -109,6 +109,9 @@ func (r *Engine) SendNow(ctx context.Context, q SendNowRequest) (pa.Receipt, err
 	if err != nil {
 		return pa.Receipt{}, err
 	}
+	if t.ExchangeSupplement {
+		return pa.Receipt{}, runtimeFailure(pa.ScopeDenied, "send_now_bot_supplement")
+	}
 	if a.turnID == t.ID || t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission {
 		// The worker started it before the press arrived: it is running.
 		return r.acceptSendNowLocked(ctx, a, q.Command, t.ID)
@@ -119,8 +122,8 @@ func (r *Engine) SendNow(ctx context.Context, q SendNowRequest) (pa.Receipt, err
 	return r.steerQueuedLocked(ctx, a, bot, c, q.Command, t, nil, nil)
 }
 
-// trySteerFollowUpLocked runs only after admitting a person's message or a
-// work report. Its original receipt remains replayable; the turn records the
+// trySteerFollowUpLocked runs only after admitting a person's message, a
+// work report or an explicit supplement to an existing Bot request. Its original receipt remains replayable; the turn records the
 // steering result. A Bot steers unless the person chose to queue.
 //
 // A work report steers too (decided 2026-11-29 by the person, as an
@@ -128,11 +131,11 @@ func (r *Engine) SendNow(ctx context.Context, q SendNowRequest) (pa.Receipt, err
 // It keeps its own receipt key, so it is still told once; when the agent
 // takes it, its queued turn ends joined, and when the reply has just ended it
 // stays queued and runs in its own turn as before. Clawdline's other notices,
-// other Bots' requests, rooms, compaction, handoffs, decisions and restart
+// new Bot requests, rooms, compaction, handoffs, decisions and restart
 // continuations always queue.
 func (r *Engine) trySteerFollowUpLocked(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, m pa.Message, s Submission) {
 	if bot.ReplyInput.Effective() != pa.ReplyInputSteer || c.ActiveTurnID == "" || a.session == nil ||
-		!personMessage(s) && !workReport(s) || s.Message.Handoff != nil || s.Decision != nil || s.RestartSource != "" {
+		!personMessage(s) && !workReport(s) && !t.ExchangeSupplement || s.Message.Handoff != nil || s.Decision != nil || s.RestartSource != "" {
 		return
 	}
 	// Admission is durable. Losing the caller no longer decides whether the
@@ -205,6 +208,8 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		return staysQueued(pa.SteerFallbackPermissionPending)
 	case active.State != pa.TurnRunning:
 		return staysQueued(pa.SteerFallbackTurnEnded)
+	case t.ExchangeSupplement && (active.Origin != pa.BotRequestOrigin || active.ExchangeID != t.ExchangeID):
+		return staysQueued(pa.SteerFallbackScope)
 	case active.RoutineRunID != "" || active.Origin == pa.CompactOrigin:
 		return staysQueued(pa.SteerFallbackScope)
 	}
@@ -581,7 +586,7 @@ func (r *Engine) steeringInput(ctx context.Context, queued, active pa.Turn, mess
 	if err != nil {
 		return PromptRequest{}, err
 	}
-	input := PromptRequest{Turn: active, Text: message.Text, Images: images, Files: files}
+	input := PromptRequest{Turn: active, Text: exchangeSupplementText(*message), Images: images, Files: files}
 	if message.QuoteMessageID != "" {
 		memory, err := r.o.Memory.Current(ctx, queued.Fence.Key)
 		if err != nil {

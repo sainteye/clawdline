@@ -63,6 +63,7 @@ type fixtureProvider struct {
 	promptContexts           chan context.Context
 	answers                  chan [2]string
 	steerOutcome             app.SteerOutcome
+	steerResult              func(context.Context) (app.SteerOutcome, error)
 	steered                  chan string
 	steerWait                bool
 }
@@ -125,6 +126,9 @@ func (s *fixtureSession) Steer(ctx context.Context, q app.PromptRequest) (app.St
 		return "", app.SteerRefused(failure(pa.Unsupported, "steering"))
 	}
 	s.p.steered <- q.Text
+	if s.p.steerResult != nil {
+		return s.p.steerResult(ctx)
+	}
 	if s.p.steerWait {
 		<-ctx.Done()
 		return "", ctx.Err()

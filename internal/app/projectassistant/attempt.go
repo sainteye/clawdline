@@ -78,7 +78,7 @@ func (r *Engine) executeAttempt(ctx context.Context, a *runtimeActor, t pa.Turn,
 	if err != nil {
 		return err
 	}
-	if s.turn.Origin == pa.BotRequestOrigin {
+	if s.turn.Origin == pa.BotRequestOrigin && !s.turn.ExchangeSupplement {
 		if err = r.startPeerExchange(ctx, s.turn); err != nil {
 			return err
 		}

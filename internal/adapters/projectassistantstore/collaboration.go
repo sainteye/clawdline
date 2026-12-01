@@ -278,7 +278,18 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 		return x, err
 	}
 	if prior != nil {
-		return exchangeRead(ctx, tx, x.Project.MachineID, prior.ResourceID)
+		x, err := exchangeRead(ctx, tx, x.Project.MachineID, prior.ResourceID)
+		x.SupplementTurnID = prior.SupplementTurnID
+		return x, err
+	}
+	if x.ReplyTo != "" {
+		prior, err := exchangeRead(ctx, tx, x.Project.MachineID, x.ReplyTo)
+		if err != nil {
+			return x, err
+		}
+		if err = pa.CheckReplyTo(prior, x.Source.Key, x.Target.Key); err != nil {
+			return x, err
+		}
 	}
 	a, err := load(ctx, tx, x.Source.Key)
 	if err != nil {

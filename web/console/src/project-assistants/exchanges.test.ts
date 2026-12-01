@@ -120,6 +120,14 @@ test("rendered chat offers the exchange action only for its captured Bot; panel 
   assert.match(render(crossProject,key,"en",[{...target,project,name:"Wrong"},target]),/aria-label="Messaged Partner"/)
   const incoming={...crossProject,fence:{...fence,key:peer,conversation_id:"target-chat",project:targetProject}}
   assert.match(render(incoming,peer,"en",[own,target]),/aria-label="Message from Requester"/)
+  const supplement={...incoming,exchange:undefined,text:"Include the icon.",notice:{key:"exchange_supplement",requester:"Requester"}}
+  const english=render(supplement,peer,"en"),chinese=render(supplement,peer,"zh-Hant-TW")
+  assert.match(english,/Added by Requester/)
+  assert.match(chinese,/由 Requester 補充/)
+  for(const html of [english,chinese]){
+    assert.match(html,/Include the icon\./)
+    assert.doesNotMatch(html,/pa-mine|pa-exchange-entry/)
+  }
   // The recipient's chat shows what it replied, so a refusal is visible without opening the exchange.
   const refused={...incoming,exchange:{...incoming.exchange,outcome:"completed",reply:"I could not save this to memory: edit_memory was refused (pa_scope_denied).\nPlease tell me directly."}}
   assert.match(render(refused,peer,"en",[own,target]),/class="pa-exchange-summary">I could not save this to memory: edit_memory was refused \(pa_scope_denied\)\. Please tell me directly\.</)

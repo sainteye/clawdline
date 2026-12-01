@@ -550,3 +550,59 @@ func TestMCPDispatchRequestsCompletionForReadOnlyWork(t *testing.T) {
 		t.Fatalf("callback admission response: %d %s", code, body)
 	}
 }
+
+type mcpCollaborationFixture struct {
+	mcpTestTools
+	exchange pa.Exchange
+}
+
+func (m mcpCollaborationFixture) ListBots(context.Context, pa.BotDirectoryQuery) (pa.BotDirectoryPage, error) {
+	return pa.BotDirectoryPage{}, nil
+}
+
+func (m mcpCollaborationFixture) MessageBot(_ context.Context, q pa.BotMessageRequest) (pa.Exchange, error) {
+	if q.ReplyToExchangeID != "original" {
+		return pa.Exchange{}, refusal(pa.Invalid, "reply_to_exchange")
+	}
+	return m.exchange, nil
+}
+
+func TestMessageBotWireReportsTheInputDelivery(t *testing.T) {
+	for _, delivery := range []pa.BotMessageDelivery{pa.BotMessageNewExchange, pa.BotMessageQueuedInThread, pa.BotMessageSteered, pa.BotMessageSteerUnknown} {
+		t.Run(string(delivery), func(t *testing.T) {
+			x := pa.Exchange{ID: "original", Delivery: "queued", MessageDelivery: delivery}
+			if delivery != pa.BotMessageNewExchange {
+				x.SupplementTurnID = "supplement-turn"
+			}
+			f := newMCPFixture(t, mcpCollaborationFixture{exchange: x})
+			f.initialize(t)
+			code, body := f.post(t, mcpCall("message_bot", map[string]string{
+				"idempotency_key": "stable", "target_bot_id": "recipient",
+				"text": "Add a note.", "reply_to_exchange_id": "original",
+			}), nil)
+			var result struct {
+				Result struct {
+					IsError bool
+					Content []struct{ Text string }
+				}
+			}
+			if code != http.StatusOK || json.Unmarshal(body, &result) != nil || result.Result.IsError || len(result.Result.Content) != 1 {
+				t.Fatalf("message_bot returned %d %s", code, body)
+			}
+			var got struct {
+				ID               string
+				Delivery         pa.BotMessageDelivery
+				Reason           string
+				SupplementTurnID string `json:"supplement_turn_id"`
+			}
+			reason := ""
+			if delivery == pa.BotMessageNewExchange {
+				reason = "original_finished"
+			}
+			if err := json.Unmarshal([]byte(result.Result.Content[0].Text), &got); err != nil || got.ID != x.ID ||
+				got.Delivery != delivery || got.Reason != reason || got.SupplementTurnID != x.SupplementTurnID {
+				t.Fatalf("message_bot result = %+v, %v", got, err)
+			}
+		})
+	}
+}

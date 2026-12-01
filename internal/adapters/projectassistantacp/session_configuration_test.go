@@ -94,6 +94,11 @@ func TestProviderPassesCapturedInstructionsAndOwnedMCPOnNewAndLoad(t *testing.T)
 				if !strings.Contains(string(request), q.Bot.Instructions.Text) {
 					t.Fatal("fixed instructions missing")
 				}
+				for _, want := range []string{"To supplement a request you sent", "reply_to_exchange_id", "Retry uncertain calls with the same key and arguments"} {
+					if !strings.Contains(string(request), want) {
+						t.Fatalf("Bot collaboration guidance is missing %q", want)
+					}
+				}
 				if agent == pa.Codex {
 					var prompt struct {
 						Mode    string

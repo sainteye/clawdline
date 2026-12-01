@@ -16,8 +16,8 @@ func (r *Engine) collaboration() (CollaborationRepository, error) {
 	return p, nil
 }
 
-// MessageBot owns only source admission. The recipient has an independent
-// lifetime after the durable transaction, even when this caller disconnects.
+// MessageBot admits a new request or an input to one existing exchange. The
+// recipient's execution has an independent lifetime after admission.
 func (r *Engine) MessageBot(ctx context.Context, fence pa.Fence, turnID string, q pa.BotMessageRequest) (pa.Exchange, error) {
 	p, err := r.collaboration()
 	if err != nil {
@@ -28,94 +28,148 @@ func (r *Engine) MessageBot(ctx context.Context, fence pa.Fence, turnID string, 
 		return pa.Exchange{}, err
 	}
 	defer r.release(a)
-	a.mu.Lock()
-	x, err := r.admitBotLocked(ctx, a, p, fence, turnID, q)
-	a.mu.Unlock()
-	if err == nil && x.RequestWorkerID == "" {
-		r.wakeBot(x.Target.Key)
+	for {
+		a.mu.Lock()
+		plan, err := r.planBotMessageLocked(ctx, a, p, fence, turnID, q)
+		if err != nil {
+			a.mu.Unlock()
+			return pa.Exchange{}, err
+		}
+		if plan.replay != nil {
+			a.mu.Unlock()
+			return r.replayBotMessage(ctx, p, *plan.replay)
+		}
+		if plan.prior.AcceptsSupplement() {
+			// Never hold both actor locks. The append transaction rechecks
+			// the source turn and exchange while admitting the input.
+			a.mu.Unlock()
+			x, err := r.appendBotMessage(ctx, p, plan)
+			var refusal *pa.Failure
+			if errors.As(err, &refusal) && refusal.Code == pa.StaleVersion && refusal.Field == ExchangeFinishedField {
+				continue
+			}
+			return x, err
+		}
+		x, err := p.AdmitExchange(ctx, plan.admission)
+		a.mu.Unlock()
+		if err != nil {
+			return pa.Exchange{}, err
+		}
+		if x.SupplementTurnID != "" {
+			rec, err := r.o.Repository.Receipt(ctx, plan.admission.Command)
+			if err != nil {
+				return pa.Exchange{}, err
+			}
+			if rec == nil {
+				return pa.Exchange{}, runtimeFailure(pa.OutcomeUnknown, "exchange_supplement_receipt")
+			}
+			return r.replayBotMessage(ctx, p, *rec)
+		}
+		if x.RequestWorkerID == "" {
+			r.wakeBot(x.Target.Key)
+		}
+		x.MessageDelivery = pa.BotMessageNewExchange
+		return x, nil
 	}
-	return x, err
 }
 
-func (r *Engine) admitBotLocked(ctx context.Context, a *runtimeActor, p CollaborationRepository, fence pa.Fence, turnID string, q pa.BotMessageRequest) (pa.Exchange, error) {
+type botMessagePlan struct {
+	admission ExchangeAdmission
+	prior     pa.Exchange
+	replay    *pa.Receipt
+}
+
+func (r *Engine) planBotMessageLocked(ctx context.Context, a *runtimeActor, p CollaborationRepository, fence pa.Fence, turnID string, q pa.BotMessageRequest) (botMessagePlan, error) {
+	var plan botMessagePlan
 	bot, err := r.o.Repository.Bot(ctx, fence.Key)
 	if err != nil {
-		return pa.Exchange{}, err
+		return plan, err
 	}
 	if err = r.authorized(ctx, bot.Key, bot.Project); err != nil {
-		return pa.Exchange{}, err
+		return plan, err
 	}
 	c, err := r.o.Repository.Conversation(ctx, bot.Key, bot.ConversationID)
 	if err != nil {
-		return pa.Exchange{}, err
+		return plan, err
 	}
 	t, err := r.o.Repository.Turn(ctx, bot.Key, turnID)
 	if err != nil {
-		return pa.Exchange{}, err
+		return plan, err
 	}
 	if a.stopped.Load() || a.turnID != turnID || c.ActiveTurnID != turnID || t.Fence != fence || currentFence(bot, c) != fence || t.State != pa.TurnRunning && t.State != pa.TurnWaitingPermission {
-		return pa.Exchange{}, runtimeFailure(pa.StaleGeneration, "collaboration_turn")
+		return plan, runtimeFailure(pa.StaleGeneration, "collaboration_turn")
 	}
 	if err = pa.CheckCollaborationRequest(q, t.Origin, t.Hops); err != nil {
-		return pa.Exchange{}, err
+		return plan, err
 	}
 	if (q.CreateRoutine || q.PauseRoutines) && !pa.DirectUserTurn(t) {
-		return pa.Exchange{}, runtimeFailure(pa.ScopeDenied, "routine_delegation_direct")
+		return plan, runtimeFailure(pa.ScopeDenied, "routine_delegation_direct")
 	}
-	cmd := r.command(bot.Key, pa.SendOperation, "bot-message-"+turnID+"-"+q.IdempotencyKey, q)
-	if rec, e := r.o.Repository.Receipt(ctx, cmd); e != nil {
-		return pa.Exchange{}, e
-	} else if rec != nil {
-		return p.Exchange(ctx, bot.Key, rec.ResourceID)
+	legacy := r.command(bot.Key, pa.SendOperation, "bot-message-"+turnID+"-"+q.IdempotencyKey, q)
+	cmd := legacy
+	if q.ReplyToExchangeID != "" {
+		// A follow-up may be retried from a later requester turn after its
+		// tool response was lost. Existing same-turn keys remain readable.
+		cmd.IdempotencyKey = "bot-follow-up-" + q.IdempotencyKey
+	}
+	rec, err := r.o.Repository.Receipt(ctx, cmd)
+	if err == nil && rec == nil && cmd != legacy {
+		rec, err = r.o.Repository.Receipt(ctx, legacy)
+	}
+	if err != nil || rec != nil {
+		plan.replay = rec
+		return plan, err
 	}
 	key := pa.BotKey{MachineID: bot.Key.MachineID, BotID: q.TargetBotID}
 	target, err := r.o.Repository.Bot(ctx, key)
 	if err != nil {
-		return pa.Exchange{}, err
+		return plan, err
 	}
 	if !pa.MayContactBot(bot, target, t) {
-		return pa.Exchange{}, runtimeFailure(pa.ScopeDenied, "collaboration_project")
+		return plan, runtimeFailure(pa.ScopeDenied, "collaboration_project")
 	}
 	if err = r.authorized(ctx, key, target.Project); err != nil {
-		return pa.Exchange{}, err
+		return plan, err
 	}
 	if q.ReplyToExchangeID != "" {
 		prior, err := p.Exchange(ctx, bot.Key, q.ReplyToExchangeID)
 		switch pa.Code(err) {
 		case "":
 		case pa.NotFound:
-			return pa.Exchange{}, runtimeFailure(pa.NotFound, "reply_to_exchange")
+			return plan, runtimeFailure(pa.NotFound, "reply_to_exchange")
 		case pa.ScopeDenied:
-			return pa.Exchange{}, runtimeFailure(pa.ScopeDenied, "reply_to_exchange_pair")
+			return plan, runtimeFailure(pa.ScopeDenied, "reply_to_exchange_pair")
 		default:
-			return pa.Exchange{}, err
+			return plan, err
 		}
-		if err = pa.CheckReplyTo(prior, bot.Key, key); err != nil {
-			return pa.Exchange{}, err
+		if err = pa.CheckExchangeRequester(prior, bot.Key, key); err != nil {
+			return plan, err
 		}
+		plan.prior = prior
 	}
 	if target.Project != bot.Project {
 		selection := pa.ProjectSelection{MachineID: key.MachineID, ProjectID: target.Project.ProjectID}
 		resolved, err := r.o.ProjectResolver.Resolve(ctx, selection)
 		if err != nil {
-			return pa.Exchange{}, err
+			return plan, err
 		}
 		if err = pa.ValidateTarget(selection, resolved); err != nil {
-			return pa.Exchange{}, err
+			return plan, err
 		}
 		if resolved.Scope != target.Project {
-			return pa.Exchange{}, runtimeFailure(pa.ScopeDenied, "collaboration_project")
+			return plan, runtimeFailure(pa.ScopeDenied, "collaboration_project")
 		}
 	}
 	cTarget, err := r.o.Repository.Conversation(ctx, key, target.ConversationID)
 	if err != nil {
-		return pa.Exchange{}, err
+		return plan, err
 	}
 	x := pa.Exchange{ID: r.o.ID(), Project: bot.Project, Source: pa.ExchangeEndpoint{Key: bot.Key, ConversationID: c.ID}, Target: pa.ExchangeEndpoint{Key: key, ConversationID: cTarget.ID}, SourceTurnID: turnID, RequestTurnID: r.o.ID(), Request: q.Text, Title: q.Title, Outcome: pa.ExchangeQueued, Revision: 1, Hops: t.Hops + 1, ReplyTo: q.ReplyToExchangeID, CreateRoutine: q.CreateRoutine, PauseRoutines: q.PauseRoutines}
 	if target.Project != bot.Project {
 		x.TargetProject = target.Project
 	}
-	return p.AdmitExchange(ctx, ExchangeAdmission{SourceFence: fence, SourceTurnID: turnID, SourceVersion: bot.Version, TargetVersion: target.Version, Command: cmd, Exchange: x, At: r.o.Clock()})
+	plan.admission = ExchangeAdmission{SourceFence: fence, SourceTurnID: turnID, SourceVersion: bot.Version, TargetVersion: target.Version, Command: cmd, Exchange: x, At: r.o.Clock()}
+	return plan, nil
 }
 
 func (r *Engine) ListBots(ctx context.Context, fence pa.Fence, turn string, q pa.BotDirectoryQuery) (pa.BotDirectoryPage, error) {
@@ -293,6 +347,23 @@ func quotedRoundsText(earlier []pa.Exchange, omitted bool) string {
 // quotedCollaborationPrompt builds a Bot request's prompt with the earlier
 // rounds its follow-up quotes.
 func (r *Engine) quotedCollaborationPrompt(ctx context.Context, t pa.Turn, input *pa.Message) error {
+	if t.ExchangeSupplement {
+		p, err := r.collaboration()
+		if err != nil {
+			return err
+		}
+		x, err := p.Exchange(ctx, t.Fence.Key, t.ExchangeID)
+		if err != nil {
+			return err
+		}
+		if input.Notice == nil || input.Notice.Key != pa.NoticeExchangeSupplement ||
+			x.Recipient() != (pa.ExchangeEndpoint{Key: t.Fence.Key, ConversationID: t.Fence.ConversationID}) || x.DestinationProject() != t.Fence.Project {
+			return runtimeFailure(pa.ScopeDenied, "exchange_supplement_prompt")
+		}
+		input.Text = exchangeSupplementText(*input) + "\n\nOriginal Bot request for context:\n" + x.Request
+		input.Exchange = &x
+		return nil
+	}
 	earlier, omitted := r.quotedRounds(ctx, t, input)
 	return collaborationPrompt(t, input, earlier, omitted)
 }

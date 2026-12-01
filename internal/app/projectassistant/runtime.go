@@ -461,6 +461,10 @@ func (r *Engine) recover(ctx context.Context, key pa.BotKey) error {
 		return err
 	}
 	for _, t := range pending {
+		if t.ExchangeSupplement && pa.QueuedChatRestartWork(t) {
+			// Recipient input that was admitted but never sent can still run.
+			continue
+		}
 		if t.Origin == pa.BotRequestOrigin && (t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
 			if p, ok := r.o.Repository.(CollaborationRepository); ok {
 				if x, e := p.Exchange(ctx, key, t.ExchangeID); e == nil && x.RequestWorkerID == key.BotID && x.Outcome == pa.ExchangeQueued {
@@ -917,7 +921,7 @@ func (r *Engine) finishOnceLocked(ctx context.Context, a *runtimeActor, t pa.Tur
 	}
 	var messages []pa.Message
 	silentRoutine := false
-	if state == pa.TurnSucceeded && t.Origin != pa.BotRequestOrigin {
+	if state == pa.TurnSucceeded && (t.Origin != pa.BotRequestOrigin || t.ExchangeSupplement) {
 		// Visible messages have stable IDs. Querying this turn from export also
 		// covers long conversations whose user message is outside the last page.
 		var explicit []string
@@ -1030,7 +1034,7 @@ func (r *Engine) finishOnceLocked(ctx context.Context, a *runtimeActor, t pa.Tur
 			}
 		}
 	}
-	if t.ExchangeID != "" {
+	if t.ExchangeID != "" && !t.ExchangeSupplement {
 		var p CollaborationRepository
 		p, err = r.collaboration()
 		if err != nil {
