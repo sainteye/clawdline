@@ -502,7 +502,7 @@ export function Detail({
           }
         }}
       />
-      <GitPanel row={row} open={gitOpen} onClose={closeGit} /><SessionComputerPanel conversation={row?.sessionId} />
+      <GitPanel row={row} open={gitOpen} onClose={closeGit} /><SessionComputerPanel key={activityScope} conversation={row?.sessionId} menuTrigger={actionsTrigger} />
       <ShellPanel
         row={row}
         shell={shellOpen}

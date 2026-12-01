@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { computerApi, ComputerRefusal, type ComputerFetch } from "./api.ts"
-import { ComputerLive, pictureClick, RENEW_MS, type LiveTimers } from "./live.ts"
+import { canSendInput, ComputerLive, pictureClick, RENEW_MS, type LiveTimers } from "./live.ts"
 import { grantState, parseAppList, withApp, withoutApp, GRANT_CHOICES } from "./settings-model.ts"
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
@@ -10,6 +10,14 @@ type Call = { method: string; path: string; body?: Record<string, unknown> }
 
 const baseStatus = { ok: true, platform: { supported: true }, driver: { state: "running" }, enabled: true, stopped: false, state_error: false,
   app_policy_mode: "allowlist", allowed_apps: 1, allow_foreground: false, quarantined: false, waiters: 0, audit_write_failed: false }
+
+const screen = { image_base64: "AA==", media_type: "image/png", width: 200, height: 100, snapshot_epoch: 9 }
+const human = (panel_id: string, control_epoch = 42) => ({ panel_id, control_epoch })
+const deferred = <T>() => {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
 
 /** A fake machine: each route answers from `routes`; a route returning a promise holds the request open. */
 function machine(routes: Record<string, (body: Record<string, unknown> | undefined) => unknown>) {
@@ -59,10 +67,15 @@ test("reads run one at a time and a picture older than the one shown is dropped"
 })
 
 test("take over carries its epochs into input and hand back, and closing hands back", async () => {
+  let holder: ReturnType<typeof human> | undefined
   const { calls, api } = machine({
-    "/v1/computer/status": () => baseStatus,
-    "/v1/computer/person/snapshot": () => ({ image_base64: "AA==", media_type: "image/png", width: 200, height: 100, snapshot_epoch: 9 }),
-    "/v1/computer/control": (b) => b?.action === "handback" ? {} : { control: { control_epoch: 42 } },
+    "/v1/computer/status": () => ({ ...baseStatus, human: holder }),
+    "/v1/computer/person/snapshot": () => screen,
+    "/v1/computer/control": (b) => {
+      if (b?.action === "handback") { holder = undefined; return {} }
+      holder = human("p2")
+      return { control: holder }
+    },
     "/v1/computer/person/input": () => ({}),
   })
   const t = manualTimers()
@@ -71,6 +84,7 @@ test("take over carries its epochs into input and hand back, and closing hands b
   assert.equal(await live.input("click", { x: 1, y: 1 }), false, "no input without control")
   assert.equal(await live.takeOver(), true)
   assert.equal(live.state.controlEpoch, 42)
+  await tick()
   await live.input("type_text", { text: "hi" })
   const input = calls.find((c) => c.path === "/v1/computer/person/input")
   assert.deepEqual(input?.body, { panel_id: "p2", control_epoch: 42, snapshot_epoch: 9, tool: "type_text", args: { text: "hi" } })
@@ -87,18 +101,150 @@ test("take over carries its epochs into input and hand back, and closing hands b
 })
 
 test("emergency stop and resume reach their routes; a refusal keeps its code", async () => {
+  let stopped = false
   const { calls, api } = machine({
-    "/v1/computer/status": () => baseStatus,
+    "/v1/computer/status": () => ({ ...baseStatus, stopped }),
     "/v1/computer/person/snapshot": () => ({ image_base64: "", media_type: "image/png", width: 1, height: 1, snapshot_epoch: 1 }),
-    "/v1/computer/stop": () => ({}),
-    "/v1/computer/resume": () => ({}),
+    "/v1/computer/stop": () => { stopped = true; return {} },
+    "/v1/computer/resume": () => { stopped = false; return {} },
     "/v1/computer/control": () => new ComputerRefusal("computer_person_controlling", 409, "someone else"),
   })
   const live = new ComputerLive(api, "p3", () => {}, { timers: manualTimers().timers })
   await live.stop(); await live.resume()
+  await tick()
   assert.ok(calls.some((c) => c.path === "/v1/computer/stop") && calls.some((c) => c.path === "/v1/computer/resume"))
   assert.equal(await live.takeOver(), false)
   assert.equal((live.state.actError as ComputerRefusal).code, "computer_person_controlling")
+})
+
+test("an open panel watches a working Agent without asking for control", async () => {
+  const holder = { kind: "bot", id: "working" }
+  const { calls, api } = machine({
+    "/v1/computer/status": () => ({ ...baseStatus, holder }),
+    "/v1/computer/person/snapshot": () => screen,
+  })
+  const live = new ComputerLive(api, "watch", () => {}, { timers: manualTimers().timers })
+  await live.poll()
+  assert.deepEqual(live.state.status?.holder, holder)
+  assert.equal(live.state.snapshot?.snapshot_epoch, screen.snapshot_epoch)
+  assert.equal(await live.input("press_key", { key: "Enter" }), false)
+  assert.deepEqual(calls.map(({ path }) => path), ["/v1/computer/status", "/v1/computer/person/snapshot"])
+})
+
+test("emergency stop sends during an input and later input cannot revive stopped controls", async () => {
+  let holder: ReturnType<typeof human> | undefined
+  let stopped = false
+  const input = deferred<object>(), stop = deferred<object>()
+  const { calls, api } = machine({
+    "/v1/computer/status": () => ({ ...baseStatus, stopped, human: holder }),
+    "/v1/computer/person/snapshot": () => screen,
+    "/v1/computer/control": (b) => {
+      if (b?.action === "handback") { holder = undefined; return {} }
+      holder = human("stop")
+      return { control: holder }
+    },
+    "/v1/computer/person/input": () => input.promise,
+    "/v1/computer/stop": () => stop.promise,
+  })
+  const live = new ComputerLive(api, "stop", () => {}, { timers: manualTimers().timers })
+  await live.poll()
+  assert.equal(await live.takeOver(), true)
+  await tick()
+  const sending = live.input("press_key", { key: "Enter" })
+  assert.equal(live.state.busy, true)
+  const stopping = live.stop()
+  assert.equal(live.state.stopping, true)
+  assert.equal(calls.at(-1)?.path, "/v1/computer/stop")
+  stopped = true
+  stop.resolve({})
+  await stopping
+  assert.equal(live.state.stopped, true)
+  assert.equal(live.state.controlEpoch, 0)
+  assert.equal(live.state.snapshot, null)
+  input.resolve({})
+  await sending
+  await tick()
+  assert.equal(canSendInput(live.state), false)
+  assert.equal(live.state.stopped, true)
+})
+
+test("an observed stop clears control before another frame is requested", async () => {
+  let holder: ReturnType<typeof human> | undefined
+  let stopped = false
+  const { calls, api } = machine({
+    "/v1/computer/status": () => ({ ...baseStatus, stopped, human: holder }),
+    "/v1/computer/person/snapshot": () => screen,
+    "/v1/computer/control": (b) => {
+      if (b?.action === "handback") { holder = undefined; return {} }
+      holder = human("observed-stop")
+      return { control: holder }
+    },
+  })
+  const live = new ComputerLive(api, "observed-stop", () => {}, { timers: manualTimers().timers })
+  await live.poll()
+  assert.equal(await live.takeOver(), true)
+  await tick()
+  assert.equal(canSendInput(live.state), true)
+  stopped = true
+  const snapshots = calls.filter((c) => c.path.endsWith("/snapshot")).length
+  await live.poll()
+  assert.equal(live.state.stopped, true)
+  assert.equal(live.state.controlEpoch, 0)
+  assert.equal(live.state.snapshot, null)
+  assert.equal(calls.filter((c) => c.path.endsWith("/snapshot")).length, snapshots)
+})
+
+test("a failed snapshot leaves the last frame visible while blocking input until a fresh frame", async () => {
+  let holder: ReturnType<typeof human> | undefined
+  let broken = false
+  const { calls, api } = machine({
+    "/v1/computer/status": () => ({ ...baseStatus, human: holder }),
+    "/v1/computer/person/snapshot": () => broken ? new ComputerRefusal("computer_timeout", 504, "capture failed") : screen,
+    "/v1/computer/control": () => { holder = human("stale"); return { control: holder } },
+  })
+  const live = new ComputerLive(api, "stale", () => {}, { timers: manualTimers().timers })
+  await live.poll()
+  assert.equal(await live.takeOver(), true)
+  await tick()
+  assert.equal(canSendInput(live.state), true)
+  const lastFrame = live.state.snapshot
+  broken = true
+  await live.poll()
+  assert.equal(live.state.snapshot, lastFrame)
+  assert.equal((live.state.readError as ComputerRefusal).code, "computer_timeout")
+  assert.equal(await live.input("press_key", { key: "Enter" }), false)
+  assert.equal(calls.some((c) => c.path.endsWith("/input")), false)
+  broken = false
+  await live.poll()
+  assert.equal(live.state.readError, null)
+  assert.equal(canSendInput(live.state), true)
+})
+
+test("closing during takeover hands back the late epoch and permits retry after failure", async () => {
+  const takeover = deferred<object>()
+  let refused = true
+  const { calls, api } = machine({
+    "/v1/computer/status": () => baseStatus,
+    "/v1/computer/person/snapshot": () => screen,
+    "/v1/computer/control": (b) => b?.action === "takeover" ? takeover.promise
+      : refused ? new ComputerRefusal("computer_unreachable", 503, "network down") : {},
+  })
+  const t = manualTimers()
+  const live = new ComputerLive(api, "leaving", () => {}, { timers: t.timers })
+  await live.poll()
+  const taking = live.takeOver()
+  const closing = live.close()
+  takeover.resolve({ control: human("leaving", 87) })
+  assert.equal(await taking, false)
+  assert.equal(await closing, false)
+  assert.deepEqual(calls.at(-1)?.body, { action: "handback", panel_id: "leaving", control_epoch: 87 })
+  assert.equal((live.state.handbackError as ComputerRefusal).code, "computer_unreachable")
+  assert.equal(live.state.controlEpoch, 0)
+  assert.equal(t.pending.length, 0)
+  refused = false
+  assert.equal(await live.close(), true)
+  assert.deepEqual(calls.at(-1)?.body, { action: "handback", panel_id: "leaving", control_epoch: 87 })
+  assert.equal(live.state.handbackError, null)
 })
 
 test("a remote permission request is refused as local-only, with its code", async () => {
@@ -119,13 +265,26 @@ test("the allowlist adds once, removes, and a Bot's list parses lines and commas
   assert.equal(grantState("2026-12-01T23:00:00Z", now).kind, "expired")
 })
 
-test("a click maps to the picture's own pixels", () => {
-  assert.deepEqual(pictureClick(150, 75, { left: 100, top: 50, width: 100, height: 50 }, { width: 1000, height: 500 }), { x: 500, y: 250 })
-  assert.deepEqual(pictureClick(0, 0, { left: 100, top: 50, width: 100, height: 50 }, { width: 1000, height: 500 }), { x: 0, y: 0 })
+test("only a pointer click maps to the picture's own pixels", () => {
+  const rect = { left: 100, top: 50, width: 100, height: 50 }, shot = { width: 1000, height: 500 }
+  assert.deepEqual(pictureClick({ detail: 1, clientX: 150, clientY: 75 }, rect, shot), { x: 500, y: 250 })
+  assert.deepEqual(pictureClick({ detail: 1, clientX: 100, clientY: 50 }, rect, shot), { x: 0, y: 0 })
+  assert.equal(pictureClick({ detail: 0, clientX: 0, clientY: 0 }, rect, shot), null)
 })
 
 test("every Computer word is served in English and Taiwan Traditional Chinese with the same holes", () => {
   const copy = JSON.parse(readFileSync(new URL("./copy.json", import.meta.url), "utf8")) as Record<string, Record<string, string>>
+  const serverRefusals = [
+    "disabled", "stopped", "person_controlling", "busy", "queue_full", "tool_not_allowed", "app_not_allowed",
+    "foreground_not_allowed", "grant_expired", "target_stale", "target_unverified", "driver_missing",
+    "driver_integrity_failed", "driver_quarantined", "driver_unavailable", "platform_unsupported", "timeout",
+    "bad_request", "result_too_large", "audit_unavailable", "state_write_failed", "local_action_required", "epoch_mismatch",
+  ]
+  for (const code of serverRefusals) {
+    const key = `why.computer_${code}`
+    assert.ok(copy.en[key], key)
+    assert.match(copy["zh-Hant"][key], /\p{Script=Han}/u, key)
+  }
   const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",")
   for (const lang of ["en", "zh-Hant"]) {
     const served = JSON.parse(readFileSync(new URL(`../../public/catalogs/${lang}.json`, import.meta.url), "utf8")) as Record<string, string>

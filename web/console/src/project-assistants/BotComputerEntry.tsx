@@ -1,8 +1,10 @@
-import {useState} from "react"
+import {useMemo,useRef,useState} from "react"
 import type * as W from "@clawdline/contract"
 import {ComputerPanel} from "../computer/ComputerPanel"
+import {botComputerFetch} from "../computer/machine"
 import {cw} from "../computer/words"
 import {parseAppList} from "../computer/settings-model"
+import type {SourceClient} from "./client"
 
 /** The Bot edit's computer fields, sent only when they changed: only a person with operate grant may send them. */
 export function computerPatch(original:Pick<W.ProjectAssistantBot,"computer_enabled"|"computer_allowed_apps">,enabled:boolean,appsText:string):Pick<W.ProjectAssistantEditSettings,"computer_enabled"|"computer_allowed_apps"> {
@@ -13,9 +15,8 @@ export function computerPatch(original:Pick<W.ProjectAssistantBot,"computer_enab
   }
 }
 
-/** The Bot's computer grant on its Settings tab, with the live panel one tap away when granted. */
+/** The Bot's computer grant on its Settings tab. */
 export function BotComputerSettings({bot,enabled,apps,onEnabled,onApps}:{bot:W.ProjectAssistantBot;enabled:boolean;apps:string;onEnabled:(on:boolean)=>void;onApps:(text:string)=>void}) {
-  const [open,setOpen]=useState(false)
   const id=`pa-computer-${bot.key.bot_id}`
   return <>
     <div className="pa-settings-row">
@@ -24,11 +25,19 @@ export function BotComputerSettings({bot,enabled,apps,onEnabled,onApps}:{bot:W.P
     </div>
     {enabled&&<label className="pa-settings-field">{cw("botApps")}<small>{cw("botAppsNote")}</small>
       <textarea rows={3} value={apps} onChange={e=>onApps(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false}/></label>}
-    {bot.computer_enabled&&<div className="pa-settings-row">
+  </>
+}
+
+export function BotComputerPanelEntry({machineID,source}:{machineID:string;source?:SourceClient}) {
+  const [open,setOpen]=useState(false)
+  const opener=useRef<HTMLButtonElement>(null)
+  const fetchFn=useMemo(()=>botComputerFetch(machineID,source),[machineID,source])
+  return <>
+    <div className="pa-settings-row">
       <div><strong>{cw("panelTitle")}</strong></div>
-      <button type="button" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?cw("close"):cw("openPanel")}</button>
-    </div>}
-    {open&&<ComputerPanel open onClose={()=>setOpen(false)}/>}
+      <button ref={opener} type="button" aria-expanded={open} onClick={()=>setOpen(true)}>{cw("openPanel")}</button>
+    </div>
+    <ComputerPanel open={open} opener={opener} fetchFn={fetchFn} onClose={()=>setOpen(false)}/>
   </>
 }
 

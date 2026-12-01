@@ -21,7 +21,7 @@ import {settingsBase,settingsConflicts} from "./settings-conflicts"
 import {replyInputPatch,replyInputPreference} from "./read-views"
 import "./bot-settings.css"
 import { useSharedMemorySwitch } from "./BotsSettingsModal"
-import {BotComputerSettings,useBotComputerDraft} from "./BotComputerEntry"
+import {BotComputerPanelEntry,BotComputerSettings,useBotComputerDraft} from "./BotComputerEntry"
 
 
 export function settingsSaveFailure({code,field}:{code:string;field?:string},w:Words,conflict=w.fallbackSaveStale):string {
@@ -95,7 +95,7 @@ export function BotSettings(props:BotSettingsProps) {
 }
 
 /** One mounted editor owns the draft across the Details and Settings tabs. */
-function BotSettingsForm({bot,onSave,onClose,w,enabled,reason="",rules,manage,data,workspace,teamAvailable=false,embedded=false,onCheck,nameInput}:{bot:W.ProjectAssistantBot;onCheck?:()=>Promise<W.ProjectAssistantBot>;onSave:(settings:W.ProjectAssistantEditSettings,original:W.ProjectAssistantBot)=>Promise<void>;onClose:()=>void;w:Words;enabled:boolean;reason?:string;rules?:ReactNode;manage?:ReactNode;data?:ReactNode;workspace?:{project:string;machine:string};teamAvailable?:boolean;embedded?:boolean;nameInput?:RefObject<HTMLInputElement|null>}) {
+function BotSettingsForm({bot,onSave,onClose,w,enabled,reason="",rules,manage,data,workspace,teamAvailable=false,embedded=false,shown=true,onCheck,nameInput}:{bot:W.ProjectAssistantBot;onCheck?:()=>Promise<W.ProjectAssistantBot>;onSave:(settings:W.ProjectAssistantEditSettings,original:W.ProjectAssistantBot)=>Promise<void>;onClose:()=>void;w:Words;enabled:boolean;reason?:string;rules?:ReactNode;manage?:ReactNode;data?:ReactNode;workspace?:{project:string;machine:string};teamAvailable?:boolean;embedded?:boolean;shown?:boolean;nameInput?:RefObject<HTMLInputElement|null>}) {
   const [original,setOriginal]=useState(bot)
   // The exact values of the save whose outcome is unknown; reconciliation compares against these.
   const attempted=useRef<W.ProjectAssistantEditSettings|undefined>(undefined),[check,setCheck]=useState<SettingsCheck>("")
@@ -255,6 +255,7 @@ function BotSettingsForm({bot,onSave,onClose,w,enabled,reason="",rules,manage,da
           </SettingsDisclosure>
         </SettingsGroup>
       </fieldset>
+      {shown&&original.computer_enabled&&<BotComputerPanelEntry machineID={bot.key.machine_id} source={source}/>}
       {source&&source.canNetworkSettings?.()===true&&<SettingsGroup title={w.settingsNetwork}><NetworkSettingsPanel bare source={source} bot={bot} enabled={enabled&&!busy&&!unknown} w={w}/></SettingsGroup>}
       {rules&&<SettingsGroup>
         <SettingsDisclosure title={w.settingsRules}>{rules}</SettingsDisclosure>

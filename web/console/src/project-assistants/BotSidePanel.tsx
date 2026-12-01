@@ -1,4 +1,4 @@
-import {useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode,type RefObject} from "react"
+import {cloneElement,useEffect,useId,useLayoutEffect,useRef,useState,type ReactElement,type ReactNode,type RefObject} from "react"
 import type * as W from "@clawdline/contract"
 import {agentName} from "./fallback-settings"
 import {AgentMark} from "./AgentMark"
@@ -9,7 +9,7 @@ export type BotInfoTab="details"|"library"|"memory"|"settings"
 const tabs:BotInfoTab[]=["details","library","memory","settings"]
 
 /** Keep visited editors mounted so switching tabs cannot discard an unsaved form. */
-export function BotSidePanel({inactive,opener,bot,projectName,open,tab,onTab,onClose,children,editor,detailsActions,w,overlay,onOverlayBack,pendingMemories=0}:{inactive:boolean;opener:RefObject<HTMLButtonElement|null>;bot:W.ProjectAssistantBot;projectName:string;open:boolean;tab:BotInfoTab;onTab:(tab:BotInfoTab)=>void;onClose:()=>void;children:Record<BotInfoTab,ReactNode>;editor:ReactNode;detailsActions:ReactNode;w:Words;pendingMemories?:number;overlay?:ReactNode;onOverlayBack?:()=>void}) {
+export function BotSidePanel({inactive,opener,bot,projectName,open,tab,onTab,onClose,children,editor,detailsActions,w,overlay,onOverlayBack,pendingMemories=0}:{inactive:boolean;opener:RefObject<HTMLButtonElement|null>;bot:W.ProjectAssistantBot;projectName:string;open:boolean;tab:BotInfoTab;onTab:(tab:BotInfoTab)=>void;onClose:()=>void;children:Record<BotInfoTab,ReactNode>;editor:ReactElement<{shown?:boolean}>;detailsActions:ReactNode;w:Words;pendingMemories?:number;overlay?:ReactNode;onOverlayBack?:()=>void}) {
   const id=useId(),panel=useRef<HTMLElement>(null),wasOpen=useRef(false)
   const [visited,setVisited]=useState<BotInfoTab[]>([])
   const close=useRef(onClose);close.current=onClose
@@ -35,7 +35,7 @@ export function BotSidePanel({inactive,opener,bot,projectName,open,tab,onTab,onC
     }}>{label(value)}{value==="memory"&&pendingMemories>0&&<small className="pa-memory-tab-count">{w.memoryCardPending.replace("{count}",String(pendingMemories))}</small>}</button>)}</div>
     <div className="pa-info-content">
       {editor&&(visited.some(value=>value==="details"||value==="settings")||open&&(tab==="details"||tab==="settings"))&&<section role="tabpanel" className="pa-info-stack" id={`${id}-${tab==="settings"?"settings":"details"}-panel`} aria-labelledby={`${id}-${tab==="settings"?"settings":"details"}`} hidden={tab!=="details"&&tab!=="settings"}>
-        {tab==="details"&&detailsActions}<div className="pa-info-editor" hidden={tab!=="settings"}>{editor}</div>{tab==="settings"?children.settings:children.details}
+        {tab==="details"&&detailsActions}<div className="pa-info-editor" hidden={tab!=="settings"}>{cloneElement(editor,{shown:open&&tab==="settings"&&!inactive&&!overlay})}</div>{tab==="settings"?children.settings:children.details}
       </section>}
       {tabs.filter(value=>(!editor||value!=="details"&&value!=="settings")&&(visited.includes(value)||open&&tab===value)).map(value=><section key={value} role="tabpanel" id={`${id}-${value}-panel`} aria-labelledby={`${id}-${value}`} hidden={tab!==value}>{children[value]}</section>)}
     </div>
