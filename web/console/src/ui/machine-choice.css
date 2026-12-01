@@ -8,7 +8,7 @@
     position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
     gap: 12px; margin-inline: -24px; padding: 24px 24px 10px; background: var(--card, #19191c);
 }
-.cloud-all-machine-dialog h2 { margin: 0; font-size: 18px; line-height: 1.35; }
+.cloud-all-machine-dialog h2 { margin: 0; font-size: 18px; line-height: 1.35; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cloud-all-machine-help { margin: 0 0 18px; color: var(--dim, #a1a1aa); font-size: 13px; line-height: 1.5; }
 .cloud-all-machine-options { display: grid; gap: 8px; }
 .cloud-all-machine-option { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px;
@@ -23,7 +23,8 @@
 .cloud-machine-platform-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px;
     border-radius: 10px; background: rgba(224, 139, 110, .1); color: var(--accent, #e08b6e); }
 .cloud-machine-platform-icon svg { display: block; width: 23px; height: 23px; }
-.cloud-all-machine-cancel { min-height: 44px; padding: 8px 12px; color: var(--dim, #a1a1aa); }
+.cloud-all-machine-cancel { flex: none; display: grid; place-items: center; box-sizing: border-box;
+    min-width: 44px; min-height: 44px; padding: 0; color: var(--dim, #a1a1aa); }
 .cloud-all-machine-cancel:hover { color: var(--ink, #fafafa); }
 .cloud-all-machine-dialog button:focus-visible { outline: 2px solid var(--accent, #e08b6e); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {

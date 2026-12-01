@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { basename } from "node:path"
+import { basename, join } from "node:path"
 import { build } from "esbuild"
 
 assert.ok(process.env.PLAYWRIGHT_MODULE, "Set PLAYWRIGHT_MODULE")
@@ -30,7 +30,7 @@ try {
     try {
       for (const [language, width] of [["zh-Hant", 390], ["en", 1440]]) {
         const zh = language === "zh-Hant"
-        const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: zh })
+        const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: zh, reducedMotion: "reduce" })
         const page = await context.newPage()
         await page.addInitScript(tag => localStorage.setItem("ui_language", tag), language)
         page.setDefaultTimeout(6000)
@@ -39,7 +39,7 @@ try {
         const nameInput = dialog.getByRole("textbox", { name: zh ? "名稱" : "Name", exact: true })
         const projectSelect = dialog.getByRole("button", { name: /^Project\b/ })
         const button = dialog.locator(".pa-create-bottom")
-        async function open() {
+        async function openPicker() {
           await page.goto(`http://127.0.0.1:${server.address().port}/?lang=${language}&header=1`)
           await page.waitForFunction(() => !!window.botsFixture)
           await page.evaluate(() => {
@@ -50,6 +50,42 @@ try {
           await page.getByRole("menuitem", { name: zh ? "新增 Bot" : "Create Bot", exact: true }).click()
           await picker.waitFor()
           assert.equal(await dialog.isVisible(), false, "choose a machine before the creation form")
+        }
+        for (const mobileWidth of [390, 320]) {
+          await page.setViewportSize({ width: mobileWidth, height: 844 })
+          await openPicker()
+          await page.evaluate(() => document.fonts.ready)
+          const label = zh ? "取消" : "Cancel"
+          const cancel = picker.getByRole("button", { name: label, exact: true })
+          const scenario = `${engine} ${language} at ${mobileWidth}px`
+          assert.equal(await cancel.getAttribute("aria-label"), label, `${scenario}: Cancel is labelled`)
+          assert.equal(await cancel.getAttribute("title"), label, `${scenario}: Cancel has a localized tooltip`)
+          assert.ok(await cancel.locator("svg").isVisible(), `${scenario}: Cancel shows a close icon`)
+          assert.equal(await cancel.textContent(), "", `${scenario}: Cancel shows only the icon`)
+          const layout = await cancel.evaluate(node => {
+            const range = document.createRange()
+            range.selectNodeContents(node.parentElement.querySelector("h2"))
+            const button = node.getBoundingClientRect()
+            const dialog = node.closest("dialog").getBoundingClientRect()
+            return {
+              targetFits: button.width >= 44 && button.height >= 44,
+              buttonFits: button.right <= dialog.right,
+              titleFits: [...range.getClientRects()].every(rect => rect.right <= button.left),
+            }
+          })
+          assert.ok(layout.targetFits, `${scenario}: Cancel has a 44 × 44px touch target`)
+          assert.ok(layout.buttonFits, `${scenario}: Cancel fits inside the dialog`)
+          assert.ok(layout.titleFits, `${scenario}: title text stays clear of Cancel`)
+          if (process.env.BOTS_ARTIFACTS && zh && mobileWidth === 390) {
+            await page.screenshot({ path: join(process.env.BOTS_ARTIFACTS, `machine-picker-${engine}-390.png`) })
+          }
+          await cancel.click()
+          await picker.waitFor({ state: "hidden" })
+          console.log(`PASS ${scenario}: machine picker heading and Cancel layout`)
+        }
+        await page.setViewportSize({ width, height: 844 })
+        async function open() {
+          await openPicker()
           await picker.getByRole("button", { name: "studio", exact: true }).click()
           await dialog.locator("header strong").getByText("studio", { exact: true }).waitFor()
           await nameInput.fill("Synthetic create")

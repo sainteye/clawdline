@@ -30,7 +30,10 @@ export function MachineChoiceDialog({ open, title, help, cancel, machines, onClo
     aria-label={title} onCancel={event => { event.preventDefault(); onClose() }}>
     <header className="cloud-all-machine-heading">
       <h2>{title}</h2>
-      <button className="cloud-all-machine-cancel" type="button" onClick={onClose}>{cancel}</button>
+      <button className="cloud-all-machine-cancel" type="button" aria-label={cancel} title={cancel} onClick={onClose}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
     </header>
     {help && <p className="cloud-all-machine-help">{help}</p>}
     <div className="cloud-all-machine-options">{machines.map(machine =>
