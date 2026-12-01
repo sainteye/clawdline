@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
+import { useRead } from "../../reads/hooks.js"
 import { captureMachineFetch } from "../../cloud/install.js"
 import { computerApi, refusalCode, type ComputerAuditRow, type ComputerSettings, type ComputerSettingsUpdate, type ComputerStatus } from "../../computer/api.js"
 import { cw, computerWhy } from "../../computer/words.js"
@@ -19,24 +20,16 @@ import "../../computer/computer.css"
  */
 export function ComputerSettingsBlock({ shown }: { shown: boolean }) {
   const api = useMemo(() => computerApi(captureMachineFetch().fetch), [])
-  const [settings, setSettings] = useState<ComputerSettings | null>(null)
-  const [status, setStatus] = useState<ComputerStatus | null>(null)
-  const [readError, setReadError] = useState<unknown>(null)
+  const read = useRead<{ settings: ComputerSettings; status: ComputerStatus | null }>(shown ? "computer-settings" : null,
+    (signal) => Promise.all([api.settings(signal), api.status(signal)]).then(([settings, status]) => ({ settings, status })))
+  const settings = read.data?.settings ?? null, status = read.data?.status ?? null, readError = read.error
+  const setSettings = (next: ComputerSettings) => read.replace((cur) => ({ status: cur?.status ?? null, settings: next }))
+  const setStatus = (next: ComputerStatus) => { if (read.data) read.replace((cur) => ({ settings: cur?.settings ?? read.data!.settings, status: next })) }
   const [busy, setBusy] = useState<string | null>(null)
   const [said, setSaid] = useState("")
   const [draft, setDraft] = useState("")
   const [audit, setAudit] = useState<{ rows: ComputerAuditRow[]; failed: boolean } | null>(null)
   const [auditError, setAuditError] = useState<unknown>(null)
-  const [retry, setRetry] = useState(0)
-
-  useEffect(() => {
-    if (!shown) return
-    const abort = new AbortController()
-    setReadError(null)
-    Promise.all([api.settings(abort.signal), api.status(abort.signal)]).then(([s, st]) => { setSettings(s); setStatus(st) },
-      (error) => { if (!abort.signal.aborted) setReadError(error) })
-    return () => abort.abort()
-  }, [api, shown, retry])
 
   const run = async (key: string, work: () => Promise<string | void>) => {
     if (busy) return
@@ -56,7 +49,7 @@ export function ComputerSettingsBlock({ shown }: { shown: boolean }) {
       <b>{cw("title")}</b>
       {readError
         ? <><p className="said bad" role="alert">{cw("readFailed", { reason: computerWhy(readError) })}</p>
-            <button type="button" className="chip" onClick={() => setRetry((n) => n + 1)}>{cw("retry")}</button></>
+            <button type="button" className="chip" onClick={() => void read.refresh()}>{cw("retry")}</button></>
         : <p className="say" role="status">{cw("loading")}</p>}
     </div>
   }
