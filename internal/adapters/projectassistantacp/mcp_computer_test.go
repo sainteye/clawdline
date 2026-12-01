@@ -48,7 +48,7 @@ func TestOwnedMCPComputerToolsKeepPrivateTextAndTypedRefusals(t *testing.T) {
 			t.Fatalf("tools/list lacks %s: %d", name, code)
 		}
 	}
-	const secret = "plaintext-should-never-be-echoed"
+	const secret = "words the Bot typed into a field"
 	r := f.call(t, "computer_call", map[string]any{"tool": "type_text", "args": map[string]any{"text": secret}})
 	if r.Result.IsError || len(r.Result.Content) != 1 || strings.Contains(r.Result.Content[0].Text, secret) || !strings.Contains(r.Result.Content[0].Text, `"done":true`) {
 		t.Fatalf("type_text result: %+v", r.Result)

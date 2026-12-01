@@ -269,7 +269,7 @@ func TestProjectAssistantComputerPrivateInputLeavesNoText(t *testing.T) {
 	f.grant(computer.BotPolicy{Enabled: true})
 	actor, end := botTurn(t, f, "turn-1")
 	defer end()
-	const secret = "plaintext-should-never-be-stored"
+	const secret = "words the Bot typed into a field"
 	if _, code := botCall(t, f, actor, computer.ToolTypeText, `{"text":"`+secret+`"}`); code != "" {
 		t.Fatalf("type_text: %q", code)
 	}
