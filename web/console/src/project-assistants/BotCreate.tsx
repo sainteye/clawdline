@@ -111,12 +111,11 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
   const actionText=createActionText(w,operation,wantsCheck,uncertain)
   const actionDisabled=busy||(wantsCheck?pending.current?.source!==source:(!ready&&!canRetryCreate)||!name.trim()||!validWorkspace||!own?.agents.includes(agent))
   const action=()=>void(wantsCheck?check():submit())
-  const close=()=>{lifetime.current?.abort();picker.cancel();onClose()}
+  const close=()=>{lifetime.current?.abort();onClose()}
   if(!machine)return <MachineChoiceDialog open title={w.createChooseMachine} cancel={w.cancel}
     machines={sources.map(candidate=>({id:candidate.machineID,name:machineName(candidate.machineID)}))}
     onClose={close} onChoose={setMachine}/>
   const changeMachine=()=>{
-    picker.cancel()
     setMode(undefined);setCreateError("");setMachine("")
   }
   // Codync's NewBotView: the face, a centred name, the looks, then where it
@@ -152,11 +151,16 @@ export function BotCreate({sources,machineNames,current,onClose,onCreated,w}: {s
 function BotCreateSheet({w,machine,onChangeMachine,locked,dismissBackdrop,onClose,children}: {
   w:Words; machine:string; onChangeMachine?:()=>void; locked:boolean; dismissBackdrop:boolean; onClose:()=>void; children:ReactNode
 }) {
-  const form=useRef<HTMLElement>(null)
-  useEffect(()=>{focusModalContainer(form.current)},[])
+  const focused=useRef(false)
+  // The sheet takes focus once, when it first appears.
+  const mount=(node:HTMLElement|null)=>{
+    if(!node||focused.current)return
+    focused.current=true
+    focusModalContainer(node)
+  }
   const backdrop=useModalBackdrop(()=>{if(dismissBackdrop)onClose()})
   return <div className="pa-form-scrim" {...backdrop}>
-    <section ref={form} className="pa-form-panel pa-create-sheet" role="dialog" aria-modal="true" aria-label={w.create}
+    <section ref={mount} className="pa-form-panel pa-create-sheet" role="dialog" aria-modal="true" aria-label={w.create}
       onKeyDown={event=>{
         if(event.key==="Escape"){event.preventDefault();onClose();return}
         if(event.key!=="Tab"||event.defaultPrevented)return
