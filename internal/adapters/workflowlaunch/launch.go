@@ -3,12 +3,15 @@ package workflowlaunch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/sainteye/clawdline/internal/adapters/codegraph"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/workflow"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -135,6 +138,9 @@ func (s Service) PrepareForAudience(ctx context.Context, root, resume, parent st
 		if snap.ToolLibrarySuggestions {
 			parts = append(parts, workflow.ToolLibrarySuggestionInstructions())
 		}
+		if audience != projects.AudienceGateChecker && computerEnabled(s.Dir) {
+			parts = append(parts, workflow.ComputerUseInstructions())
+		}
 		text = strings.Join(parts, "\n\n")
 	}
 	launch, err := s.Store.PrepareWorkflowLaunch(ctx, snap)
@@ -174,4 +180,21 @@ func (p Prepared) Fail(ctx context.Context) {
 	if p.ID != "" {
 		_ = p.store.FailWorkflowLaunch(ctx, p.ID)
 	}
+}
+
+// computerEnabled reads the computer bridge's saved grant. Unreadable or
+// absent is off: the instructions are only for a grant the person made.
+func computerEnabled(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "computer", "computer-settings.json"))
+	if err != nil || len(raw) > 64<<10 {
+		return false
+	}
+	var set struct {
+		Enabled bool `json:"enabled"`
+		Stopped bool `json:"stopped"`
+	}
+	return json.Unmarshal(raw, &set) == nil && set.Enabled && !set.Stopped
 }

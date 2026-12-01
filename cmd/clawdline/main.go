@@ -118,6 +118,8 @@ func main() {
 		codegraphCommand(os.Args[2:])
 	case "browser":
 		browserCommand(os.Args[2:])
+	case "computer":
+		computerCommand(os.Args[2:])
 	case "browser-host":
 		browserHostCommand()
 	case "doctor":

@@ -2479,8 +2479,7 @@
   },
   {
     "Name": "computer.allowlist_apps",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "computer.audit_page_rows",
@@ -2494,8 +2493,7 @@
   },
   {
     "Name": "computer.audit_rows",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "computer.call_seconds",
@@ -2534,8 +2532,7 @@
   },
   {
     "Name": "computer.lock_waiters",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "computer.person_lease_seconds",
@@ -2554,8 +2551,7 @@
   },
   {
     "Name": "computer.settings_bytes",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "computer.snapshot_bytes",
@@ -2574,13 +2570,11 @@
   },
   {
     "Name": "computer.target_snapshots",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "computer.target_windows",
-    "Known": true,
-    "Note": true
+    "Known": true
   },
   {
     "Name": "console.assistant_facts_read_milliseconds",

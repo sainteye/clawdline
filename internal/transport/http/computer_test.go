@@ -1,0 +1,395 @@
+package http
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
+	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/computer"
+	"github.com/sainteye/clawdline/internal/domain/session"
+	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
+)
+
+// fakeComputerDriver answers like a cua-driver that lists two apps and
+// captures a small picture.
+type fakeComputerDriver struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (d *fakeComputerDriver) ListTools(context.Context) ([]string, error) {
+	return computer.AllowedTools, nil
+}
+
+func (d *fakeComputerDriver) Call(_ context.Context, req computer.CallRequest) (computer.CallResponse, error) {
+	d.mu.Lock()
+	d.calls = append(d.calls, req.Tool)
+	d.mu.Unlock()
+	switch req.Tool {
+	case computer.ToolListApps:
+		return computer.CallResponse{Result: json.RawMessage(`{"apps":[{"app_id":"com.example.notes","name":"Notes","pid":42},{"app_id":"com.example.bank","name":"Bank","pid":43}]}`)}, nil
+	case computer.ToolGetDesktopState:
+		return computer.CallResponse{Result: json.RawMessage(`{}`), Image: []byte("png"), Width: 10, Height: 10}, nil
+	}
+	return computer.CallResponse{Result: json.RawMessage(`{}`)}, nil
+}
+
+func (d *fakeComputerDriver) Close() error                         { return nil }
+func (d *fakeComputerDriver) QuarantineKill(context.Context) error { return nil }
+func (d *fakeComputerDriver) Status(context.Context) computer.DriverStatus {
+	return computer.DriverStatus{State: computer.DriverStopped}
+}
+
+func (d *fakeComputerDriver) called() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string{}, d.calls...)
+}
+
+type computerFixture struct {
+	s        *Server
+	h        http.Handler
+	driver   *fakeComputerDriver
+	local    string
+	machine  string
+	operate  string
+	readonly string
+	revoked  string
+	conv     string
+	pane     *pane
+	writable bool
+}
+
+const computerConv = "20000000-0000-4000-8000-0000000000c1"
+
+func newComputerFixture(t *testing.T) *computerFixture {
+	t.Helper()
+	live := session.Session{ID: "pane-computer", Backend: session.BackendTmux, Assistant: session.AssistantClaude,
+		ConversationID: computerConv, State: session.StateWorking, Label: "Computer test", PID: 7}
+	p := &pane{s: live}
+	s := paneServer(t, p)
+	s.broker.Live = func(context.Context) []session.Session {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return []session.Session{p.s}
+	}
+	dir := filepath.Join(t.TempDir(), "state")
+	s.cfg = config.Config{Dir: dir, Port: 7757}
+	t.Cleanup(func() { gates.Delete(dir) })
+	i := cloud.Identity{AccountID: "synthetic-account", MachineID: "synthetic-machine", MachineCredential: "synthetic-credential", APIBase: "https://invalid.example"}
+	if err := cloud.NewIdentityStore(filepath.Join(dir, cloudkeys.DirName)).Save(i); err != nil {
+		t.Fatal(err)
+	}
+	d := &fakeComputerDriver{}
+	s.computerCtl.driver = d
+	s.computerCtl.platform = func() cuadriver.Status {
+		return cuadriver.Status{Supported: true, Platform: "test", BackgroundPixelVerified: true}
+	}
+	// Never download a driver or open System Settings from a test.
+	s.computerCtl.install = func(context.Context, string) error { return errors.New("test install") }
+	s.computerCtl.permission = func(context.Context, cuadriver.Permission) error { return nil }
+	f := &computerFixture{s: s, h: s.Handler(), driver: d, conv: computerConv, pane: p}
+	var err error
+	if f.local, f.machine, err = s.CloudCredentials(); err != nil {
+		t.Fatal(err)
+	}
+	a := s.gate().auth
+	if _, f.operate, err = a.AddDevice("phone", auth.NewCaps(auth.Read, auth.Send), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, f.readonly, err = a.AddDeviceWithPermission("reader", true); err != nil {
+		t.Fatal(err)
+	}
+	var revokedID string
+	if revokedID, f.revoked, err = a.AddDevice("old", auth.NewCaps(auth.Read, auth.Send), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Revoke(revokedID); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+type computerCaller func(r *http.Request)
+
+func (f *computerFixture) bearer(token string) computerCaller {
+	return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }
+}
+
+func (f *computerFixture) asMachine() computerCaller {
+	return func(r *http.Request) { r.Header.Set(machineHeader, f.machine) }
+}
+
+// asConsole is this machine's console page: the local token in the cookie.
+func (f *computerFixture) asConsole() computerCaller {
+	return func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: f.local})
+		r.Header.Set("Origin", "http://127.0.0.1")
+	}
+}
+
+func (f *computerFixture) do(t *testing.T, who computerCaller, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var raw string
+	if body != nil {
+		b, _ := json.Marshal(body)
+		raw = string(b)
+	}
+	req := httptest.NewRequest(method, path, strings.NewReader(raw))
+	req.Host = "127.0.0.1"
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if who != nil {
+		who(req)
+	}
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, req)
+	return w
+}
+
+// cloud asks through the in-process Cloud router as a verified viewer whose
+// grant is read or operate; grantErr makes the grant unresolvable (revoked).
+func (f *computerFixture) cloud(t *testing.T, writable bool, grantErr error, method, path string, body any) cloudops.LocalResponse {
+	t.Helper()
+	var raw []byte
+	if body != nil {
+		raw, _ = json.Marshal(body)
+	}
+	router := cloudtransport.Router{Handler: f.h, Authorize: cloudtransport.LocalAuthorizer(f.local, f.machine),
+		ViewerGrant: func(context.Context, string, string, ed25519.PublicKey) (cloud.AssistantViewerGrant, error) {
+			if grantErr != nil {
+				return cloud.AssistantViewerGrant{}, grantErr
+			}
+			return cloud.AssistantViewerGrant{PrincipalID: "principal:viewer", ReaderID: "reader:viewer", Writable: writable}, nil
+		}}
+	resp, err := router.Do(context.Background(), cloudops.LocalRequest{Method: method, Path: path, Body: raw, Viewer: "web_viewer-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func computerCode(t *testing.T, body []byte) string {
+	t.Helper()
+	var out struct {
+		Code  string `json:"code"`
+		Error any    `json:"error"`
+	}
+	_ = json.Unmarshal(body, &out)
+	if out.Code == "" {
+		if m, ok := out.Error.(map[string]any); ok {
+			out.Code, _ = m["code"].(string)
+		}
+	}
+	return out.Code
+}
+
+func wantComputer(t *testing.T, w *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	if w.Code != status || (code != "" && computerCode(t, w.Body.Bytes()) != code) {
+		t.Fatalf("got %d %s, want %d %s", w.Code, w.Body, status, code)
+	}
+}
+
+var computerHumanRoutes = []struct{ method, path string }{
+	{"GET", "/v1/computer/settings"},
+	{"POST", "/v1/computer/settings"},
+	{"POST", "/v1/computer/control"},
+	{"POST", "/v1/computer/resume"},
+	{"POST", "/v1/computer/person/snapshot"},
+	{"POST", "/v1/computer/person/input"},
+	{"POST", "/v1/computer/setup/request-permission"},
+	{"POST", "/v1/computer/setup/install-driver"},
+}
+
+func computerBody(method string) any {
+	if method == "GET" {
+		return nil
+	}
+	return map[string]any{}
+}
+
+// TestComputerHumanRoutesRefuseEveryoneButThePerson is the local half of the
+// principal matrix.
+func TestComputerHumanRoutesRefuseEveryoneButThePerson(t *testing.T) {
+	f := newComputerFixture(t)
+	forged := func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+f.local)
+		r.Header.Set(actorHeader, actorDevice)
+	}
+	for _, rt := range computerHumanRoutes {
+		for name, who := range map[string]computerCaller{
+			"bare local token": f.bearer(f.local), "machine token": f.asMachine(),
+			"revoked device": f.bearer(f.revoked), "forged actor header": forged, "nobody": nil,
+		} {
+			w := f.do(t, who, rt.method, rt.path, computerBody(rt.method))
+			if w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized {
+				t.Errorf("%s %s as %s: %d %s", rt.method, rt.path, name, w.Code, w.Body)
+			}
+		}
+		if rt.method == "POST" {
+			// A read-only device is refused at the gate or by the handler.
+			if w := f.do(t, f.bearer(f.readonly), rt.method, rt.path, computerBody(rt.method)); w.Code != http.StatusForbidden {
+				t.Errorf("%s as read-only: %d %s", rt.path, w.Code, w.Body)
+			}
+		}
+	}
+	wantComputer(t, f.do(t, f.bearer(f.readonly), "GET", "/v1/computer/settings", nil), 200, "")
+	wantComputer(t, f.do(t, f.asConsole(), "GET", "/v1/computer/settings", nil), 200, "")
+	wantComputer(t, f.do(t, f.bearer(f.operate), "POST", "/v1/computer/settings", map[string]any{"enabled": true}), 200, "")
+}
+
+func TestComputerAgentRoutesTakeOnlyALiveSession(t *testing.T) {
+	f := newComputerFixture(t)
+	cmd := map[string]any{"conversation": f.conv, "tool": "list_apps", "args": map[string]any{}}
+	for name, who := range map[string]computerCaller{"operate device": f.bearer(f.operate), "console": f.asConsole(), "local token": f.bearer(f.local)} {
+		if w := f.do(t, who, "POST", "/v1/computer/commands", cmd); w.Code < 400 {
+			t.Errorf("commands as %s: %d", name, w.Code)
+		}
+	}
+	other := map[string]any{"conversation": "20000000-0000-4000-8000-0000000000ff", "tool": "list_apps", "args": map[string]any{}}
+	wantComputer(t, f.do(t, f.asMachine(), "POST", "/v1/computer/commands", other), 400, string(computer.CodeBadRequest))
+	if len(f.driver.called()) != 0 {
+		t.Fatalf("a refused caller reached the driver: %v", f.driver.called())
+	}
+}
+
+func TestComputerCloudGrantDecidesEveryRemoteCall(t *testing.T) {
+	f := newComputerFixture(t)
+	for _, p := range []string{"/v1/computer/status", "/v1/computer/settings", "/v1/computer/audit"} {
+		if resp := f.cloud(t, false, nil, "GET", p, nil); resp.Status != 200 {
+			t.Errorf("read grant GET %s: %d %s", p, resp.Status, resp.Body)
+		}
+	}
+	if resp := f.cloud(t, false, nil, "POST", "/v1/computer/settings", map[string]any{"enabled": true}); resp.Status != 403 {
+		t.Errorf("read grant changed settings: %d %s", resp.Status, resp.Body)
+	}
+	if resp := f.cloud(t, false, nil, "POST", "/v1/computer/stop", map[string]any{}); resp.Status != 403 {
+		t.Errorf("read grant stopped: %d %s", resp.Status, resp.Body)
+	}
+	if resp := f.cloud(t, true, nil, "POST", "/v1/computer/settings", map[string]any{"enabled": true}); resp.Status != 200 {
+		t.Errorf("operate grant: %d %s", resp.Status, resp.Body)
+	}
+	if resp := f.cloud(t, true, errors.New("revoked"), "GET", "/v1/computer/status", nil); resp.Status != 403 {
+		t.Errorf("revoked grant read status: %d %s", resp.Status, resp.Body)
+	}
+	resp := f.cloud(t, true, nil, "POST", "/v1/computer/setup/request-permission", map[string]any{"permission": "accessibility"})
+	if resp.Status != 403 || computerCode(t, resp.Body) != string(computer.CodeLocalActionRequired) {
+		t.Errorf("remote permission request: %d %s", resp.Status, resp.Body)
+	}
+}
+
+func TestComputerEndToEndThroughTheRoutes(t *testing.T) {
+	f := newComputerFixture(t)
+	person := f.bearer(f.operate)
+	cmd := func(tool string) map[string]any {
+		return map[string]any{"conversation": f.conv, "tool": tool, "args": map[string]any{}}
+	}
+	// Off by default.
+	wantComputer(t, f.do(t, f.asMachine(), "POST", "/v1/computer/commands", cmd("list_apps")), 403, string(computer.CodeDisabled))
+	wantComputer(t, f.do(t, person, "POST", "/v1/computer/settings", map[string]any{
+		"enabled": true, "app_policy_mode": "allowlist", "allowed_apps": []string{"com.example.notes"}, "grant_duration_minutes": 60}), 200, "")
+
+	w := f.do(t, f.asMachine(), "POST", "/v1/computer/commands", cmd("list_apps"))
+	wantComputer(t, w, 200, "")
+	var listed struct {
+		LockEpoch uint64           `json:"lock_epoch"`
+		Result    computer.AppList `json:"result"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &listed); err != nil || len(listed.Result.Apps) != 1 || listed.Result.Apps[0].AppID != "com.example.notes" {
+		t.Fatalf("the allowlist did not filter the listing: %s", w.Body)
+	}
+	st := f.do(t, f.asMachine(), "GET", "/v1/computer/status?conversation="+f.conv, nil)
+	if !strings.Contains(st.Body.String(), `"holder"`) || !strings.Contains(st.Body.String(), `"enabled":true`) {
+		t.Fatalf("status: %s", st.Body)
+	}
+	wantComputer(t, f.do(t, f.asMachine(), "POST", "/v1/computer/release", map[string]any{"conversation": f.conv, "lock_epoch": listed.LockEpoch}), 200, "")
+	wantComputer(t, f.do(t, f.asMachine(), "POST", "/v1/computer/release", map[string]any{"conversation": f.conv, "lock_epoch": listed.LockEpoch}), 409, string(computer.CodeEpochMismatch))
+
+	// Secret input fails closed on a platform that cannot verify a field.
+	wantComputer(t, f.do(t, f.asMachine(), "POST", "/v1/computer/preflight-secret", map[string]any{"conversation": f.conv, "element_token": "snap:1"}), 409, string(computer.CodeTargetStale))
+
+	// A Session may stop; only the person resumes.
+	wantComputer(t, f.do(t, f.asMachine(), "POST", "/v1/computer/stop", map[string]any{"conversation": f.conv}), 200, "")
+	wantComputer(t, f.do(t, f.asMachine(), "POST", "/v1/computer/commands", cmd("list_apps")), 409, string(computer.CodeStopped))
+	if w := f.do(t, f.asMachine(), "POST", "/v1/computer/resume", map[string]any{}); w.Code != 403 {
+		t.Fatalf("a Session resumed: %d", w.Code)
+	}
+	wantComputer(t, f.do(t, person, "POST", "/v1/computer/resume", map[string]any{}), 200, "")
+
+	// Takeover, the person's snapshot and input, handback.
+	tk := f.do(t, person, "POST", "/v1/computer/control", map[string]any{"action": "takeover", "panel_id": "panel-1"})
+	wantComputer(t, tk, 200, "")
+	var took struct {
+		Control computer.HumanControl `json:"control"`
+	}
+	_ = json.Unmarshal(tk.Body.Bytes(), &took)
+	wantComputer(t, f.do(t, f.asMachine(), "POST", "/v1/computer/commands", cmd("get_desktop_state")), 409, string(computer.CodePersonControlling))
+	snap := f.do(t, person, "POST", "/v1/computer/person/snapshot", map[string]any{"panel_id": "panel-1"})
+	wantComputer(t, snap, 200, "")
+	var shot struct {
+		Image         string `json:"image_base64"`
+		SnapshotEpoch uint64 `json:"snapshot_epoch"`
+	}
+	_ = json.Unmarshal(snap.Body.Bytes(), &shot)
+	if shot.Image != "cG5n" || shot.SnapshotEpoch == 0 {
+		t.Fatalf("snapshot: %s", snap.Body)
+	}
+	wantComputer(t, f.do(t, person, "POST", "/v1/computer/person/input", map[string]any{"panel_id": "panel-1",
+		"control_epoch": took.Control.ControlEpoch, "snapshot_epoch": shot.SnapshotEpoch, "tool": "type_text", "args": map[string]any{"text": "private words"}}), 200, "")
+	wantComputer(t, f.do(t, person, "POST", "/v1/computer/control", map[string]any{"action": "handback", "panel_id": "panel-1", "control_epoch": took.Control.ControlEpoch}), 200, "")
+
+	// The person's audit holds every actor; the Session's holds only its own
+	// rows; neither holds the typed words.
+	human := f.do(t, person, "GET", "/v1/computer/audit?limit=500", nil)
+	wantComputer(t, human, 200, "")
+	if strings.Contains(human.Body.String(), "private words") || !strings.Contains(human.Body.String(), `"person":true`) {
+		t.Fatalf("human audit: %s", human.Body)
+	}
+	agent := f.do(t, f.asMachine(), "GET", "/v1/computer/audit?conversation="+f.conv, nil)
+	wantComputer(t, agent, 200, "")
+	if strings.Contains(agent.Body.String(), `"person":true`) || !strings.Contains(agent.Body.String(), f.conv) {
+		t.Fatalf("a Session's audit is not its own: %s", agent.Body)
+	}
+
+	// A Session that stopped working loses the computer.
+	f.pane.mu.Lock()
+	f.pane.s.State = session.StateIdle
+	f.pane.mu.Unlock()
+	if (computerLiveness{f.s}).IsLive(computer.Actor{Kind: computer.ActorSession, ID: f.conv, Incarnation: sessionIncarnation("pane-computer", 7)}) {
+		t.Fatal("an idle Session is live")
+	}
+}
+
+func TestComputerDriverRefusalsAreKnownNotDelivered(t *testing.T) {
+	for err, code := range map[error]computer.RefusalCode{
+		cuadriver.ErrDriverMissing: computer.CodeDriverMissing, cuadriver.ErrDriverIntegrityFailed: computer.CodeDriverIntegrityFailed,
+		cuadriver.ErrPlatformUnsupported: computer.CodePlatformUnsupported,
+	} {
+		if got := computer.CodeOf(driverRefusal(err)); got != code {
+			t.Errorf("%v -> %q", err, got)
+		}
+	}
+	if computer.CodeOf(driverRefusal(cuadriver.ErrDriverUnavailable)) != "" {
+		t.Error("an unknown delivery became a refusal")
+	}
+	res, err := normalizeToolResult(cuadriver.ToolResult{Content: []json.RawMessage{
+		json.RawMessage(`{"type":"text","text":"{\"windows\":[]}"}`), json.RawMessage(`{"type":"image","data":"cG5n","mimeType":"image/png"}`)}})
+	if err != nil || string(res.Result) != `{"windows":[]}` || string(res.Image) != "png" {
+		t.Fatalf("normalized %+v %v", res, err)
+	}
+}
