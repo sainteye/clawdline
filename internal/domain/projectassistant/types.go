@@ -294,10 +294,15 @@ type Turn struct {
 	// ReleasedRestart marks the person's message that released a queue held
 	// by a turn a restart interrupted. It runs before automatic work already
 	// waiting in that queue and first inspects what the interrupted turn did.
-	ReleasedRestart bool         `json:"released_restart,omitempty"`
-	Network         *NetworkWork `json:"network,omitempty"`
-	Origin          TurnOrigin   `json:"origin,omitempty"`
-	ExchangeID      string       `json:"exchange_id,omitempty"`
+	ReleasedRestart bool `json:"released_restart,omitempty"`
+	// RestartAttempts counts durable recovery admissions for this same turn.
+	RestartAttempts int `json:"restart_attempts,omitempty"`
+	// RestartFrom keeps the provenance of messages, work and permissions the
+	// original execution already recorded when the turn receives a new fence.
+	RestartFrom Fence        `json:"restart_from,omitzero"`
+	Network     *NetworkWork `json:"network,omitempty"`
+	Origin      TurnOrigin   `json:"origin,omitempty"`
+	ExchangeID  string       `json:"exchange_id,omitempty"`
 	// ExchangeSupplement is a peer-authored input admitted to an existing
 	// exchange's conversation. It has its own input and steering receipts.
 	ExchangeSupplement bool `json:"exchange_supplement,omitempty"`

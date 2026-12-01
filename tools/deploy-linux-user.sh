@@ -66,9 +66,22 @@ runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 export XDG_RUNTIME_DIR=$runtime
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus
 
-# Reading the registered health deadline compiles a small Go program. Finish
-# that compilation under the managed cache policy before switching the running release.
-deploy_health_seconds=$(HEAVY_HANDOFF=0 tools/heavy.sh go run ./tools/deploy-limit)
+# The port and state directory the unit gives the daemon, which is what it
+# listens on; a unit that names neither uses the defaults.
+unit_env=$(systemctl --user show clawdline-next.service -p Environment --value || true)
+unit_value() {
+  printf '%s\n' "$unit_env" | tr ' ' '\n' | sed -n "s/^\"\{0,1\}$1=\(.*\)/\1/p" | sed 's/"$//' | tail -n 1
+}
+port=$(unit_value CLAWDLINE_NEXT_PORT)
+port=${port:-7727}
+state_dir=$(unit_value CLAWDLINE_NEXT_DIR)
+state_dir=${state_dir:-${XDG_CONFIG_HOME:-$HOME/.config}/clawdline-next}
+
+# Read durable Bot readiness and the health deadline before switching.
+deploy_probe=$(mktemp)
+trap 'rm -f "$deploy_probe"' EXIT
+HEAVY_HANDOFF=0 tools/heavy.sh go build -o "$deploy_probe" ./tools/deploy-limit
+deploy_health_seconds=$("$deploy_probe" "$state_dir")
 
 current=$data_root/current
 previous=""
@@ -95,16 +108,6 @@ trap rollback ERR
 systemctl --user daemon-reload
 systemctl --user restart clawdline-next.service
 
-# The port and state directory the unit gives the daemon, which is what it
-# listens on; a unit that names neither uses the defaults.
-unit_env=$(systemctl --user show clawdline-next.service -p Environment --value || true)
-unit_value() {
-  printf '%s\n' "$unit_env" | tr ' ' '\n' | sed -n "s/^\"\{0,1\}$1=\(.*\)/\1/p" | sed 's/"$//' | tail -n 1
-}
-port=$(unit_value CLAWDLINE_NEXT_PORT)
-port=${port:-7727}
-state_dir=$(unit_value CLAWDLINE_NEXT_DIR)
-state_dir=${state_dir:-${XDG_CONFIG_HOME:-$HOME/.config}/clawdline-next}
 token=$(cat "$state_dir/local-token")
 healthy=0
 deadline=$((SECONDS + deploy_health_seconds))

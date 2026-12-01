@@ -23,6 +23,26 @@ Revoking a LAN bearer rejects further human writes; it does not by itself revoke
 an already admitted background Bot. The HTTP execution test replaces its
 synthetic source account to exercise the background authority boundary.
 
+## Recovering the same turn
+
+The former shutdown committed an interrupted peer turn as unknown and could
+queue that terminal status to its requester. At boot, any active peer or Lead
+call left in the store was also finished as unknown. The separate recovery
+notice for main chat could open a native session by ID, but it did not own the
+original turn or exchange. Native resumability could not change either
+terminal decision.
+
+The same-turn recovery transaction leaves the admission receipt intact and
+records the interrupted execution as unknown while re-queuing its turn once.
+Any terminal answer and correlated reply still share the existing SQLite
+transaction, so a committed reply cannot be reissued by recovery. A native
+session ID identifies a transcript. It cannot establish whether an arbitrary
+external side effect completed, including during a crash. The recovery prompt
+asks the Agent to inspect durable evidence. The restricted provider mode and
+the Host's read-only tool surface prevent recovery from deliberately replaying
+mutating Bot operations. An external action already in flight remains subject
+to that tool or service's own receipt and idempotency contract.
+
 ## Rerunnable acceptance map
 
 The tests below use the actual Store, Engine, and HTTP/Host composition, with
@@ -37,6 +57,9 @@ synthetic. Counts refer to those scripted external-effect entry points.
 | `TestProjectAssistantServerRevocationDuringExecutionPreparation` | HTTP accepts a send, then synthetic source identity changes while worker capability inspection is blocked | Real SQL contains one failed turn and one user message, with no native binding or provider Open. The HTTP acceptance is distinct from background completion. |
 | `TestProjectAssistantServerLongQueueAndReconnectDoNotRepeatEffects` | Hold one prompt; queue 25 more messages through HTTP (there is no pending-turn limit); replay the exact original request including its original fence; change its text; disable | Exact replay succeeds with the long queue, changed payload returns 409 `pa_idempotency_conflict`. Those requests leave the SQL export unchanged. Disable retains one unknown turn and cancels every unsent queued turn. Open=1, Send=1, Close=1. |
 | `TestProjectAssistantServerLateOpenRetainsUnknownCleanupHandle` | Block Open; disable; release Open with a handle whose Close fails; attempt enable; explicitly retry disable after allowing Close | Disabled setting and unknown turn survive. While Open/cleanup is unresolved, one actor retains process ownership with unknown usage; enable refuses. Explicit cleanup releases the handle and its owner, Send=0, Close attempted at least twice. |
+| `TestRestartResumesTheOriginalLeadCall` and `TestRestartRequeuesATurnWithNoSavedNativeSession` | Interrupt Lead and chat prompts or block Open before binding, then construct a new Engine | Exact native ID on resume, one fresh restricted Open after a missing ID or a refused load, same input and turn IDs, unknown after the recovery attempt is interrupted. |
+| `TestHostRestartResumesTheThreadAndDeliversItsReplyOnce` | Interrupt a real SQLite-backed peer request after it posts a progress note, restart its Host twice | The same hidden Bot, native session, request turn and exchange resume. The repeated publication is refused. One progress note and one correlated reply survive. |
+| `TestServerRestartContinuesOriginalQueueAcrossTwoBoots` | Close and reopen HTTP server and SQLite twice while a main-chat turn has another message queued behind it | The original input receives one answer, then the queued message runs in order. The next boot sends nothing. |
 
 Additional existing behavior is covered without building a second fixture:
 

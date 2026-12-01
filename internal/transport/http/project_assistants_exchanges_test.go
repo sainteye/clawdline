@@ -179,16 +179,16 @@ func TestServerRestartContinuesOriginalQueueAcrossTwoBoots(t *testing.T) {
 			t.Fatal(err)
 		}
 		x := paSoakAwait(t, f, queued.ResourceID, pa.TurnSucceeded)
-		var recoveries, originals, queuedMessages int
+		var originals, originalReplies, queuedMessages int
 		for _, turn := range x.Turns {
-			if pa.RestartSourceTurn(turn) == original.ResourceID && turn.State == pa.TurnSucceeded {
-				recoveries++
-			}
-			if turn.ID == original.ResourceID && turn.State == pa.TurnFailed && turn.Failure != nil && turn.Failure.Field == pa.RestartResumedField {
+			if turn.ID == original.ResourceID && turn.State == pa.TurnSucceeded && turn.RestartAttempts == 1 {
 				originals++
 			}
 		}
 		for _, message := range x.Messages {
+			if message.TurnID == original.ResourceID && message.Kind == pa.AssistantMessage {
+				originalReplies++
+			}
 			if message.TurnID == queued.ResourceID && message.Kind == pa.UserMessage {
 				queuedMessages++
 			}
@@ -197,8 +197,8 @@ func TestServerRestartContinuesOriginalQueueAcrossTwoBoots(t *testing.T) {
 		if boot == 1 {
 			wantSends = 0
 		}
-		if x.Conversation.ID != originalChat || recoveries != 1 || originals != 1 || queuedMessages != 1 || provider.sends.Load() != wantSends {
-			t.Fatalf("boot %d: same conversation=%v recoveries=%d originals=%d queued messages=%d sends=%d", boot+1, x.Conversation.ID == originalChat, recoveries, originals, queuedMessages, provider.sends.Load())
+		if x.Conversation.ID != originalChat || originalReplies != 1 || originals != 1 || queuedMessages != 1 || provider.sends.Load() != wantSends {
+			t.Fatalf("boot %d: same conversation=%v original replies=%d originals=%d queued messages=%d sends=%d", boot+1, x.Conversation.ID == originalChat, originalReplies, originals, queuedMessages, provider.sends.Load())
 		}
 	}
 }

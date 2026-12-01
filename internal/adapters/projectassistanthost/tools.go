@@ -51,6 +51,13 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 	}
 	s.watchLifetime()
 	turn := s.turn
+	if turn.RestartAttempts > 0 {
+		var reads NativeWork
+		s.bindWorkStatusTools(&reads)
+		s.bindMemoryTools(&reads)
+		return s.life, NativeWork{restartReadOnly: true, status: reads.status, workReceipt: reads.workReceipt,
+			memory: reads.memory, memoryIndex: reads.memoryIndex, memoryDetail: reads.memoryDetail, artifacts: reads.artifacts}, nil
+	}
 	// Only a same-machine exchange puts a card in this Bot's main chat. A
 	// request from another machine's Bot keeps memory refused outright.
 	tools := NativeWork{
@@ -119,7 +126,11 @@ func (h *Host) openToolScope(openCtx context.Context, q app.OpenRequest) (*toolS
 	// A turn the authority will not sign for (no active work policy, a turn
 	// it does not consider current) still runs as chat: the work tools then
 	// carry no capability and the broker refuses them, which is logged.
-	actor, err := a.IssueForTurn(openCtx, c.Fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, turnID, life.sealed)
+	operations := []pa.ActorOperation{pa.ReadWork}
+	if turn.RestartAttempts == 0 {
+		operations = append(operations, pa.DispatchWork)
+	}
+	actor, err := a.IssueForTurn(openCtx, c.Fence, operations, turnID, life.sealed)
 	if err != nil {
 		log.Printf("project assistant: turn %s runs without a work capability: %v", turnID, err)
 		actor = pa.AssistantExecutionActor{}

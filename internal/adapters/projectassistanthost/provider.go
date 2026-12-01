@@ -54,6 +54,7 @@ func (p *lazyProvider) Open(ctx context.Context, q app.OpenRequest, sink func(co
 // NativeWork carries private functions only. There is no serializable actor,
 // credential or arbitrary-Fence signing entry point in the composition callback.
 type NativeWork struct {
+	restartReadOnly bool
 	peerRequest     bool
 	background      func(context.Context, string, string, string) (pa.BackgroundTask, error)
 	serverAvailable func(context.Context) error
@@ -115,6 +116,14 @@ type NativeWork struct {
 // ToolVisible reports whether name should be advertised in MCP tools/list for
 // this turn. Host call-time checks still enforce the same boundaries.
 func (w NativeWork) ToolVisible(name string) bool {
+	if w.restartReadOnly {
+		switch name {
+		case "work_status", "read_memory", "list_artifacts":
+			return true
+		default:
+			return false
+		}
+	}
 	return !w.hiddenTools[name]
 }
 

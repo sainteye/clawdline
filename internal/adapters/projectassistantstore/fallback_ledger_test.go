@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -350,7 +351,7 @@ func TestFallbackLedgerSQLiteEveryWriteFailureStopsAndSurvivesRestart(t *testing
 	}
 }
 
-func TestFallbackLedgerSQLiteCrashSnapshotDoesNotSendAgain(t *testing.T) {
+func TestFallbackLedgerSQLiteCrashSnapshotContinuesWithoutReplayingEffects(t *testing.T) {
 	db, s, _ := testDB(t)
 	b, p := ledgerBot(t, s), newLedgerPeer()
 	r := ledgerEngine(t, s, b, p)
@@ -362,7 +363,8 @@ func TestFallbackLedgerSQLiteCrashSnapshotDoesNotSendAgain(t *testing.T) {
 	if err := r.RecordToolActivity(testContext, q.Turn.Fence, q.Turn.ID, "before-crash"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Submit(testContext, recoverySubmission(t, s, b, "queued-before-crash")); err != nil {
+	queued, err := r.Submit(testContext, recoverySubmission(t, s, b, "queued-before-crash"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	// Snapshot committed SQLite pages before graceful shutdown writes unknown.
@@ -389,9 +391,25 @@ func TestFallbackLedgerSQLiteCrashSnapshotDoesNotSendAgain(t *testing.T) {
 	if err := r.Recover(testContext, b.Key); err != nil {
 		t.Fatal(err)
 	}
-	recoveryAwait(t, func() bool { return r.Usage().ActiveActors == 0 })
+	resumed := ledgerReceive(t, p)
+	p.mu.Lock()
+	open := p.opens[len(p.opens)-1]
+	p.mu.Unlock()
+	if resumed.Turn.ID != q.Turn.ID || !open.Resume || open.Binding.NativeSessionID != "scripted-claude-1" || !open.RestartReadOnly ||
+		!strings.Contains(resumed.Text, "Do not repeat") {
+		t.Fatalf("recovery replayed the original prompt or rotated its identity: %+v, %+v", resumed, open)
+	}
+	if err := r.CloseForRestart(testContext); err != nil {
+		t.Fatal(err)
+	}
+	r = ledgerEngine(t, s, b, p)
+	if err := r.Recover(testContext, b.Key); err != nil {
+		t.Fatal(err)
+	}
 	turn, _ = s.Turn(testContext, b.Key, accepted.ResourceID)
-	if turn.State != pa.TurnUnknown || p.sends.Load() != 1 || !turn.Attempts[len(turn.Attempts)-1].ToolActivity {
+	keptTool := slices.ContainsFunc(turn.Attempts, func(attempt pa.AttemptFact) bool { return !attempt.Restart && attempt.ToolActivity })
+	waiting, _ := s.Turn(testContext, b.Key, queued.ResourceID)
+	if turn.State != pa.TurnUnknown || turn.Failure.Field != app.RestartField || p.sends.Load() != 2 || !keptTool || waiting.State != pa.TurnQueued {
 		t.Fatalf("interrupted effects replayed or were erased: %+v", turn)
 	}
 	// Without the person's grant a new key still waits for the person.

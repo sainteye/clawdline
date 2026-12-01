@@ -208,6 +208,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `bots.reaction_emoji_bytes` | 32 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.read_view_cursor_bytes` | 4096 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.refresh_ms` | 3000 | `milliseconds` | `refuse` | `diagnostics, sender` | — |
+| `bots.restart_attempts` | 1 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.review_hops` | 8 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.review_pending` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.review_per_sender` | 16 | `rows` | `refuse` | `diagnostics, sender` | — |
@@ -851,6 +852,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `release.auto_apply_retry_seconds` | 300 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `release.backups_kept` | 2 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `release.boot_attempts` | 3 | `rows` | `refuse` | `diagnostics` | — |
+| `release.bot_restart_wait_seconds` | 15 | `seconds` | `refuse` | `diagnostics` | — |
 | `release.check_interval_seconds` | 21600 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `release.check_jitter_seconds` | 1800 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `release.download_timeout_seconds` | 900 | `seconds` | `refuse` | `diagnostics` | — |

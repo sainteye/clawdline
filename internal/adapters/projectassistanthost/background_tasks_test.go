@@ -204,7 +204,7 @@ func TestCollaborationBackgroundRecipientCanAnswerItsOwnChat(t *testing.T) {
 	})
 }
 
-func TestHostRestartDeliversInterruptedBotRequestStatus(t *testing.T) {
+func TestHostRestartResumesTheThreadAndDeliversItsReplyOnce(t *testing.T) {
 	ctx := context.Background()
 	f := newHostFixture(t)
 	f.start(t)
@@ -233,43 +233,72 @@ func TestHostRestartDeliversInterruptedBotRequestStatus(t *testing.T) {
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
 	f.h.tickBackgroundTasks(ctx)
-	fixtureReceive(t, f.p.sessions)
+	workerSession := fixtureReceive(t, f.p.sessions)
 	request := fixtureReceive(t, f.p.sent)
 	if request.Turn.ID != x.RequestTurnID || request.Turn.Origin != pa.BotRequestOrigin {
 		t.Fatalf("unexpected request: %+v", request.Turn)
+	}
+
+	if !strings.HasPrefix(workerSession.q.Bot.Key.BotID, "thread-") {
+		t.Fatalf("peer request used the main chat: %s", workerSession.q.Bot.Key.BotID)
+	}
+	if err = workerSession.q.Tools.SendMessage(ctx, "first-step", "One durable progress note."); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
 	stopped, err := f.h.store.Exchange(ctx, a.Key, x.ID)
-	if err != nil || stopped.Outcome != pa.ExchangeUnknown || stopped.Delivery != "queued" || stopped.Reply != "" {
-		t.Fatalf("shutdown did not preserve the interrupted request status: %+v, %v", stopped, err)
-	}
-	turn, err := f.h.store.Turn(ctx, a.Key, stopped.ReplyTurnID)
-	if err != nil || turn.State != pa.TurnQueued || turn.StartedAt != nil {
-		t.Fatalf("unexpected status turn at shutdown: %+v, %v", turn, err)
+	if err != nil || stopped.Outcome != pa.ExchangeSent || stopped.Delivery != "" || len(stopped.Notes) != 1 {
+		t.Fatalf("shutdown changed the exchange or its progress note: %+v, %v", stopped, err)
 	}
 
 	f.o.Broker = f.broker(t, f.o.Broker.Dir)
 	f.start(t)
 	f.enable(t)
+	continued := fixtureReceive(t, f.p.sent)
+	resumed := fixtureReceive(t, f.p.sessions)
+	if !resumed.q.Resume || !resumed.q.RestartReadOnly || resumed.q.Binding.NativeSessionID != workerSession.SessionID() ||
+		continued.Turn.ID != request.Turn.ID || continued.Turn.ExchangeID != x.ID || resumed.q.Bot.Key != workerSession.q.Bot.Key ||
+		!strings.Contains(continued.Text, "Do not repeat") {
+		t.Fatalf("restart changed the request identity or loaded the wrong session: %+v", continued.Turn)
+	}
+	if err = resumed.q.Tools.SendMessage(ctx, "repeat-with-new-id", "One durable progress note."); err == nil {
+		t.Fatal("the recovery session repeated an external publication")
+	}
+	resumed.reply <- app.PromptResult{FinalText: "The synthetic fact is confirmed."}
+
 	replySession := fixtureReceive(t, f.p.sessions)
 	reply := fixtureReceive(t, f.p.sent)
-	if replySession.q.Bot.Key != a.Key || reply.Turn.ID != stopped.ReplyTurnID || reply.Turn.Origin != pa.BotReplyOrigin ||
-		!strings.Contains(reply.Text, "did not finish") || !strings.Contains(reply.Text, "Do not resend the request") {
-		t.Fatalf("restart did not send the original status to the sender: %+v", reply.Turn)
+	if replySession.q.Bot.Key != a.Key || reply.Turn.ExchangeID != x.ID || reply.Turn.Origin != pa.BotReplyOrigin ||
+		!strings.Contains(reply.Text, "The synthetic fact is confirmed.") {
+		t.Fatalf("restart did not send the single correlated reply: %+v", reply.Turn)
 	}
-	replySession.reply <- app.PromptResult{FinalText: "The peer did not finish."}
+	replySession.reply <- app.PromptResult{FinalText: "The peer confirmed it."}
 	fixtureEventually(t, func() bool {
 		got, err := f.h.store.Exchange(ctx, a.Key, x.ID)
-		return err == nil && got.Outcome == pa.ExchangeUnknown && got.Delivery == "delivered"
+		return err == nil && got.Delivery == "delivered"
 	})
-	worker, err := f.h.store.Turn(ctx, x.Recipient().Key, x.RequestTurnID)
-	if err != nil || worker.State != pa.TurnUnknown || worker.Failure == nil || worker.Failure.Field != app.RestartField {
-		t.Fatalf("restart altered the interrupted request: %+v, %v", worker, err)
+	delivered, err := f.h.store.Exchange(ctx, a.Key, x.ID)
+	if err != nil || delivered.Outcome != pa.ExchangeCompleted || len(delivered.Notes) != 1 ||
+		delivered.RequestTurnID != request.Turn.ID || delivered.ReplyTurnID != reply.Turn.ID {
+		t.Fatalf("unexpected terminal exchange: %+v, %v", delivered, err)
 	}
-	if opens := f.p.opens.Load(); opens != 3 {
-		t.Fatalf("restart opened extra provider sessions: %d", opens)
+
+	if err := f.h.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.o.Broker = f.broker(t, f.o.Broker.Dir)
+	f.start(t)
+	f.enable(t)
+	f.h.tickBackgroundTasks(ctx)
+	if err = f.h.Recover(ctx, a.Key); err != nil {
+		t.Fatal(err)
+	}
+	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
+	got, err := f.h.store.Exchange(ctx, a.Key, x.ID)
+	if err != nil || got.Revision != delivered.Revision || f.p.opens.Load() != 4 {
+		t.Fatalf("a delivered reply was reopened: %+v, opens=%d, %v", got, f.p.opens.Load(), err)
 	}
 }

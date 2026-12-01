@@ -347,6 +347,7 @@ const (
 	ReleaseAppSwapPollSeconds     = "release.app_swap_poll_seconds"
 	ReleaseAppRelistSeconds       = "release.app_relist_seconds"
 	ReleaseAutoApplyRetrySeconds  = "release.auto_apply_retry_seconds"
+	ReleaseBotRestartWaitSeconds  = "release.bot_restart_wait_seconds"
 	UpdateApplyBodyBytes          = "update.apply_body_bytes"
 	// T4: where a person takes part.
 	ProposalsOpen = "proposals.open"
@@ -811,6 +812,7 @@ const (
 	BotsMCPWrite               = "bots.mcp_write_ms"
 	BotsCleanup                = "bots.cleanup_ms"
 	BotsCleanupRetries         = "bots.cleanup_retries"
+	BotsRestartAttempts        = "bots.restart_attempts"
 	BotsCleanupRetryDelay      = "bots.cleanup_retry_ms"
 	BotsCleanupSlowRetryDelay  = "bots.cleanup_slow_retry_ms"
 	BotsCleanupSlowRetries     = "bots.cleanup_slow_retries"

@@ -33,6 +33,7 @@ const (
 // AttemptFact is append-only. Opening and Sending deliberately mean unknown
 // after a crash; a reason alone never authorizes another attempt.
 type AttemptFact struct {
+	Restart      bool   `json:"restart,omitempty"`
 	LoginProfile string `json:"login_profile,omitempty"`
 	Ordinal      int    `json:"ordinal"`
 	Agent        Agent  `json:"agent"`

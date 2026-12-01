@@ -43,6 +43,11 @@ func TestRestartRecoversPromptRequiredAfterTwoSettlementFailures(t *testing.T) {
 	if turn := f.turn(t, queued); turn.State == pa.TurnUnknown || turn.Steering {
 		t.Fatalf("promptRequired turn stayed blocked after restart: %+v", turn)
 	}
+	continuation := receivePrompt(t, f.provider)
+	if continuation.Turn.RestartAttempts != 1 || continuation.Turn.ID == queued {
+		t.Fatalf("the interrupted active turn must finish before the settled steer: %+v", continuation.Turn)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "interrupted turn inspected"}
 	if next := receivePrompt(t, f.provider); next.Turn.ID != queued {
 		t.Fatalf("next standalone prompt = %s, want %s", next.Turn.ID, queued)
 	}
@@ -274,9 +279,7 @@ func TestADeclinedRestartContinuationReleasesTheQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = f.r.CloseForRestart(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	closeWithLegacyRestart(t, f, original.ResourceID, RestartConfirmedField)
 	awaitTurn(t, f, original.ResourceID, pa.TurnUnknown)
 	if got, _ := f.store.Turn(context.Background(), f.key, original.ResourceID); got.Failure.Field != RestartConfirmedField {
 		t.Fatalf("shutdown field = %s", got.Failure.Field)
@@ -333,9 +336,7 @@ func TestADeclinedRestartWithNothingQueuedStaysUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	receivePrompt(t, f.provider)
-	if err = f.r.CloseForRestart(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	closeWithLegacyRestart(t, f, original.ResourceID, RestartConfirmedField)
 	options := f.r.o
 	options.Clock = func() time.Time { return time.Now().Add(2 * time.Hour) }
 	r, err := NewRuntime(options)

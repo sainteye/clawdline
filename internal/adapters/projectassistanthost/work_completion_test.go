@@ -32,10 +32,10 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 	f.enable(t)
 	recovery := fixtureReceive(t, f.p.sent)
 	recoverySession := fixtureReceive(t, f.p.sessions)
-	if pa.RestartSourceTurn(recovery.Turn) != n.prompt.Turn.ID || !recoverySession.q.Resume || !recoverySession.q.RestartReadOnly {
+	if recovery.Turn.ID != n.prompt.Turn.ID || !recoverySession.q.Resume || !recoverySession.q.RestartReadOnly {
 		t.Fatalf("the source turn did not resume in its original session: %+v", recovery)
 	}
-	// The resumed turn keeps its tools: it reads the work it dispatched.
+	// The recovered turn can inspect the work it dispatched.
 	if read, err := recoverySession.q.Tools.(NativeWork).Status(ctx, link.TaskID); err != nil || read.TaskID != link.TaskID {
 		t.Fatalf("the recovery turn could not read its own work: %+v %v", read, err)
 	}
@@ -59,7 +59,7 @@ func TestRestartKeepsACompletedDispatchUntilItsBotCanReview(t *testing.T) {
 	recoverySession.reply <- app.PromptResult{FinalText: "Recovered previous progress."}
 	fixtureEventually(t, func() bool {
 		old, err := f.h.store.Turn(ctx, n.bot.Key, n.prompt.Turn.ID)
-		return err == nil && old.Failure != nil && old.Failure.Field == pa.RestartResumedField
+		return err == nil && old.State == pa.TurnSucceeded
 	})
 	if err = f.h.completeWork(ctx, snapshot); err != nil {
 		t.Fatal(err)

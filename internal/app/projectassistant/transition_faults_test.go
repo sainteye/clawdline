@@ -214,9 +214,7 @@ func TestAFailedRestartSettlementSendsNothingAndTheNextRecoveryReleasesTheQueue(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = f.r.CloseForRestart(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	closeWithLegacyRestart(t, f, original.ResourceID, RestartConfirmedField)
 	awaitTurn(t, f, original.ResourceID, pa.TurnUnknown)
 	var hits atomic.Int32
 	options := f.r.o

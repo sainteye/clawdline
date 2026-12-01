@@ -4045,6 +4045,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.restart_attempts",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 1,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxTurnRestartAttempts"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.review_hops",
     "Class": "buffer",
     "Unit": "rows",
@@ -16522,6 +16542,25 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/adapters/release/updater.BootAttemptsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "release.bot_restart_wait_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 15,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/release/updater.BotRestartWaitSecondsLimit"
     ]
   },
   {

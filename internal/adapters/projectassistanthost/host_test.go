@@ -1208,9 +1208,7 @@ func TestHostDurableCleanupFailureAndTimeoutKeepReenableFenced(t *testing.T) {
 	})
 }
 
-// As in Codync, a turn the daemon's own restart cut off resumes on the next
-// start through the real store. Only a successful continuation acknowledges
-// the interrupted turn; the original outcome stays unknown until then.
+// The original turn resumes on the next start through the real store.
 func TestHostRestartResumesTheTurnItCutOff(t *testing.T) {
 	f := newHostFixture(t)
 	f.o.Reader = f.st.ProjectAssistantReader()
@@ -1231,11 +1229,10 @@ func TestHostRestartResumesTheTurnItCutOff(t *testing.T) {
 	f.start(t)
 	f.enable(t)
 	resumed := fixtureReceive(t, f.p.sent)
-	if !strings.Contains(resumed.Text, "Clawdline restarted") {
+	if resumed.Turn.ID != first.ResourceID || !strings.Contains(resumed.Text, "Clawdline restarted") {
 		t.Fatalf("resume prompt=%q", resumed.Text)
 	}
-	// While the resume runs, the chat still reads: its pending turn's input
-	// is the notice, not a person's message.
+	// The chat reads the original turn and input while the recovery runs.
 	s, e := f.h.Service()
 	if e != nil {
 		t.Fatal(e)
@@ -1249,8 +1246,8 @@ func TestHostRestartResumesTheTurnItCutOff(t *testing.T) {
 		t.Fatalf("the chat did not read during a resume: %v", e)
 	}
 	if snapshot := view.View.Snapshot; snapshot == nil || len(snapshot.PendingTurns) != 1 ||
-		snapshot.LastTurn == nil || snapshot.LastTurn.ID != first.ResourceID || snapshot.LastTurn.State != pa.TurnUnknown {
-		t.Fatalf("the chat did not show its continuation and the original hold: %+v", snapshot)
+		snapshot.LastTurn != nil {
+		t.Fatalf("the chat did not show the resumed original as active work: %+v", snapshot)
 	}
 	fixtureReceive(t, f.p.sessions) // the first process's session
 	fixtureReceive(t, f.p.sessions).reply <- app.PromptResult{FinalText: "Carried on"}
@@ -1264,7 +1261,7 @@ func TestHostRestartResumesTheTurnItCutOff(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, turn := range x.Turns {
-		if turn.ID == first.ResourceID && turn.State != pa.TurnFailed {
+		if turn.ID == first.ResourceID && turn.State != pa.TurnSucceeded {
 			t.Fatalf("interrupted turn=%s", turn.State)
 		}
 	}

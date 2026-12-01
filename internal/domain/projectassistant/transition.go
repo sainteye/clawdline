@@ -15,8 +15,8 @@ import "time"
 // state table in CanTransition, three moves depend on the turn itself:
 //   - queued to unknown only when a steer's answer is lost, so a queued turn
 //     that never reached the agent cannot be marked uncertain;
-//   - running to queued only for a routine turn that never started an
-//     attempt (the store also requires the routine run's not-started proof);
+//   - running or waiting to queued only for bounded restart recovery, or a
+//     running routine with a not-started proof checked by the store;
 //   - queued to succeeded only when the turn names the turn it joined (the
 //     store checks that the named turn is a started turn of this conversation).
 func TurnMoveAllowed(old, next Turn) bool {
@@ -25,7 +25,9 @@ func TurnMoveAllowed(old, next Turn) bool {
 	}
 	switch {
 	case old.State == TurnQueued && next.State == TurnUnknown:
-		return old.Steering && !next.Steering
+		return old.Steering && !next.Steering || RestartRecoveryQueued(old)
+	case (old.State == TurnRunning || old.State == TurnWaitingPermission) && next.State == TurnQueued && next.RestartAttempts > old.RestartAttempts:
+		return old.StartedAt != nil && RestartableChatTurn(old) && next.RestartAttempts == old.RestartAttempts+1 && next.RestartAttempts <= MaxTurnRestartAttempts
 	case old.State == TurnRunning && next.State == TurnQueued:
 		return next.RoutineRunID != "" && len(old.Attempts) == 0
 	}
@@ -159,5 +161,14 @@ func (t Turn) AcknowledgeUnknown() Turn {
 func (t Turn) RetryNotStarted() (Turn, error) {
 	next := t
 	next.State = TurnQueued
+	return t.moved(next)
+}
+
+// RequeueAfterRestart reserves one recovery before any new provider effect.
+func (t Turn) RequeueAfterRestart() (Turn, error) {
+	next := t
+	next.State = TurnQueued
+	next.RestartAttempts++
+	next.RestartFrom = t.Fence
 	return t.moved(next)
 }

@@ -644,12 +644,16 @@ func TestHostNativeMaintenanceHistoryKeepsInterruptedChatUnacknowledged(t *testi
 	if err := fixtureReceive(t, checked); pa.Code(err) != pa.ExecutionEffectUnknown {
 		t.Fatal("restart checked the wrong native history", err)
 	}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, bot.Key, receipt.ResourceID)
+		return err == nil && turn.State == pa.TurnUnknown
+	})
 	after, err := f.h.store.Export(ctx, bot.Key)
-	if err != nil || !reflect.DeepEqual(before.Turns, after.Turns) || !reflect.DeepEqual(before.Messages, after.Messages) || f.p.opens.Load() != 1 {
+	if err != nil || len(before.Turns) != len(after.Turns) || !reflect.DeepEqual(before.Messages, after.Messages) || f.p.opens.Load() != 1 {
 		t.Fatal("restricted restart created a replacement notice or opened a provider", err)
 	}
 	turn, err := f.h.store.Turn(ctx, bot.Key, receipt.ResourceID)
-	if err != nil || turn.State != pa.TurnUnknown || turn.Failure == nil || turn.Failure.Field != app.RestartConfirmedField {
+	if err != nil || turn.State != pa.TurnUnknown || turn.Failure == nil || turn.Failure.Field != app.RestartField || turn.RestartAttempts != 0 {
 		t.Fatal("original interrupted chat was acknowledged by the blocked resume", turn, err)
 	}
 }

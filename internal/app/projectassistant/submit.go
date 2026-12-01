@@ -235,7 +235,7 @@ func (r *Engine) reconcileLostWorkerForSubmitLocked(ctx context.Context, a *runt
 	if a.working {
 		return nil
 	}
-	lost, err := r.reconcileLostWorkerLocked(ctx, a.key)
+	lost, err := r.reconcileLostWorkerLocked(ctx, a)
 	st.lost = lost
 	if err != nil {
 		return err

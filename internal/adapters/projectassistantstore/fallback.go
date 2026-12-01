@@ -115,15 +115,16 @@ func checkAttemptFacts(next pa.Turn) error {
 		return failure(pa.ScopeDenied, "attempt_current_fence")
 	}
 	tried := map[pa.FallbackStep]bool{}
+	restarts := 0
 	for i, f := range next.Attempts {
-		if !pa.ValidLoginProfileID(f.LoginProfile) || f.Ordinal < 1 || f.Ordinal > pa.MaxFallbackAgents+1 || !f.Agent.Valid() || f.Fence.Key != next.Fence.Key || f.Fence.Project != next.Fence.Project || f.Fence.ConversationID != next.Fence.ConversationID {
+		if !pa.ValidLoginProfileID(f.LoginProfile) || f.Ordinal < 1 || f.Ordinal > pa.MaxFallbackAgents+1+next.RestartAttempts || !f.Agent.Valid() || f.Fence.Key != next.Fence.Key || f.Fence.Project != next.Fence.Project || f.Fence.ConversationID != next.Fence.ConversationID {
 			return failure(pa.Invalid, "attempt")
 		}
 		if f.ToolActivity && !f.NativeActivity || f.SendReturned && !f.SendStarted || f.AnswerObserved && !f.SendReturned || f.CarryAfterSeq < 0 || f.CarryKind != "" && f.CarryKind != "recap" && f.CarryKind != "catch_up" || f.CarryKind == "catch_up" && f.ResumeBindingID == "" {
 			return failure(pa.Invalid, "attempt_observation")
 		}
 		if i == 0 {
-			if f.Ordinal != 1 || !validAttemptOpening(f) {
+			if f.Ordinal != 1 || !validAttemptOpening(f) || f.Restart && next.RestartAttempts == 0 {
 				return failure(pa.Invalid, "attempt_start")
 			}
 			tried[pa.FallbackStep{Agent: f.Agent, LoginProfile: f.LoginProfile}] = true
@@ -131,13 +132,17 @@ func checkAttemptFacts(next pa.Turn) error {
 		}
 		p := next.Attempts[i-1]
 		if f.Ordinal == p.Ordinal+1 {
-			if !pa.SafeAttemptClosed(pa.Turn{Attempts: []pa.AttemptFact{p}}) || !validAttemptOpening(f) || f.Fence.Generation <= p.Fence.Generation || f.Fence.BindingID == p.Fence.BindingID || tried[pa.FallbackStep{Agent: f.Agent, LoginProfile: f.LoginProfile}] {
+			if f.Restart {
+				restarts++
+			}
+			safeFallback := !p.Restart && pa.SafeAttemptClosed(pa.Turn{Attempts: []pa.AttemptFact{p}}) && !tried[pa.FallbackStep{Agent: f.Agent, LoginProfile: f.LoginProfile}]
+			if (!f.Restart && !safeFallback || restarts > next.RestartAttempts) || !validAttemptOpening(f) || f.Fence.Generation <= p.Fence.Generation || f.Fence.BindingID == p.Fence.BindingID {
 				return failure(pa.ScopeDenied, "attempt_transition")
 			}
 			tried[pa.FallbackStep{Agent: f.Agent, LoginProfile: f.LoginProfile}] = true
 			continue
 		}
-		if f.Ordinal != p.Ordinal || f.Agent != p.Agent || f.LoginProfile != p.LoginProfile || f.Fence != p.Fence || p.SendStarted && !f.SendStarted || p.Opened && !f.Opened || p.SendReturned && !f.SendReturned || p.NativeActivity && !f.NativeActivity || p.ToolActivity && !f.ToolActivity || p.AnswerObserved && !f.AnswerObserved || p.ResumeBindingID != f.ResumeBindingID || p.CarryKind != f.CarryKind || p.CarryAfterSeq != f.CarryAfterSeq || p.CleanupConfirmed {
+		if f.Ordinal != p.Ordinal || f.Agent != p.Agent || f.LoginProfile != p.LoginProfile || f.Fence != p.Fence || p.SendStarted && !f.SendStarted || p.Opened && !f.Opened || p.SendReturned && !f.SendReturned || p.NativeActivity && !f.NativeActivity || p.ToolActivity && !f.ToolActivity || p.AnswerObserved && !f.AnswerObserved || p.ResumeBindingID != f.ResumeBindingID || p.CarryKind != f.CarryKind || p.CarryAfterSeq != f.CarryAfterSeq || p.CleanupConfirmed || f.Restart != p.Restart {
 			return failure(pa.ScopeDenied, "attempt_identity")
 		}
 		valid := validAttemptStage(p, f)
