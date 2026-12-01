@@ -343,3 +343,21 @@ func TestProjectAssistantComputerEditNeedsThePerson(t *testing.T) {
 		t.Fatalf("an allowlist over the bound: %v", err)
 	}
 }
+
+func TestProjectAssistantComputerGrantIsInTheBotResponse(t *testing.T) {
+	now := time.Now().UTC()
+	bot := pa.Bot{Name: "Helper", CreatedAt: now, UpdatedAt: now, ComputerEnabled: true, ComputerAllowedApps: []string{"com.example.notes"}}
+	out, err := paWireBot(bot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	if !strings.Contains(string(raw), `"computer_enabled":true`) || !strings.Contains(string(raw), `"computer_allowed_apps":["com.example.notes"]`) {
+		t.Fatalf("Bot response = %s", raw)
+	}
+	out, _ = paWireBot(pa.Bot{Name: "Off", CreatedAt: now, UpdatedAt: now})
+	raw, _ = json.Marshal(out)
+	if strings.Contains(string(raw), "computer_") {
+		t.Fatalf("a Bot without a grant shows computer fields: %s", raw)
+	}
+}

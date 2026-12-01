@@ -4711,11 +4711,19 @@ type ProjectAssistantBot struct {
 	Appearance ProjectAssistantAppearance `json:"appearance"`
 
 	// Maximum simultaneous background threads selected for this Bot.
-	BackgroundThreads int64                               `json:"background_threads,omitempty"`
-	ConversationID    string                              `json:"conversation_id"`
-	CreatedAt         string                              `json:"created_at"`
-	CreatedBy         *ProjectAssistantBotKey             `json:"created_by,omitempty"`
-	Extensions        *ProjectAssistantExtensionSelection `json:"extensions,omitempty"`
+	BackgroundThreads int64 `json:"background_threads,omitempty"`
+
+	// This Bot's own app list, intersected with the global allowlist. Empty uses the
+	// global list.
+	ComputerAllowedApps []string `json:"computer_allowed_apps,omitempty"`
+
+	// The person's grant for this Bot to drive the computer; the global computer
+	// switch still applies.
+	ComputerEnabled bool                                `json:"computer_enabled,omitempty"`
+	ConversationID  string                              `json:"conversation_id"`
+	CreatedAt       string                              `json:"created_at"`
+	CreatedBy       *ProjectAssistantBotKey             `json:"created_by,omitempty"`
+	Extensions      *ProjectAssistantExtensionSelection `json:"extensions,omitempty"`
 
 	// Ordered unique default login identities. Omitted edits preserve saved settings;
 	// an explicit empty array clears them.
@@ -5581,7 +5589,15 @@ type ProjectAssistantEditSettings struct {
 	// field both this edit and another writer changed; fields this edit left alone
 	// take their current values, and unrelated Bot activity never conflicts. Without
 	// it expected_version must match.
-	Base            *ProjectAssistantEditBase           `json:"base,omitempty"`
+	Base *ProjectAssistantEditBase `json:"base,omitempty"`
+
+	// Only a person with operate grant may send it; an explicit empty array clears
+	// this Bot's list.
+	ComputerAllowedApps []string `json:"computer_allowed_apps,omitempty"`
+
+	// Only a person with operate grant may send it; the server takes it out before
+	// strict decoding.
+	ComputerEnabled bool                                `json:"computer_enabled,omitempty"`
 	ExpectedVersion int64                               `json:"expected_version"`
 	Extensions      *ProjectAssistantExtensionSelection `json:"extensions,omitempty"`
 

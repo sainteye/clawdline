@@ -5535,6 +5535,18 @@ export interface ProjectAssistantBot {
    * Maximum simultaneous background threads selected for this Bot.
    */
   background_threads?: number
+
+  /**
+   * This Bot's own app list, intersected with the global allowlist. Empty uses the
+   * global list.
+   */
+  computer_allowed_apps?: string[]
+
+  /**
+   * The person's grant for this Bot to drive the computer; the global computer
+   * switch still applies.
+   */
+  computer_enabled?: boolean
   conversation_id: string
   created_at: string
   created_by?: ProjectAssistantBotKey
@@ -6594,6 +6606,18 @@ export interface ProjectAssistantEditSettings {
    * it expected_version must match.
    */
   base?: ProjectAssistantEditBase
+
+  /**
+   * Only a person with operate grant may send it; an explicit empty array clears
+   * this Bot's list.
+   */
+  computer_allowed_apps?: string[]
+
+  /**
+   * Only a person with operate grant may send it; the server takes it out before
+   * strict decoding.
+   */
+  computer_enabled?: boolean
   expected_version: number
   extensions?: ProjectAssistantExtensionSelection
 

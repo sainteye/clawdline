@@ -527,6 +527,15 @@
           ],
           "description": "Whether finished, failed or waiting dispatched work queues one review turn. Omitted means on."
         },
+        "computer_enabled": {
+          "type": "boolean",
+          "description": "The person's grant for this Bot to drive the computer; the global computer switch still applies."
+        },
+        "computer_allowed_apps": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "This Bot's own app list, intersected with the global allowlist. Empty uses the global list."
+        },
         "login_profile": {
           "type": "string"
         },
@@ -708,6 +717,15 @@
             "off"
           ],
           "description": "Whether finished, failed or waiting dispatched work queues one review turn. Omitted means on."
+        },
+        "computer_enabled": {
+          "type": "boolean",
+          "description": "Only a person with operate grant may send it; the server takes it out before strict decoding."
+        },
+        "computer_allowed_apps": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Only a person with operate grant may send it; an explicit empty array clears this Bot's list."
         },
         "agent": {
           "$ref": "#/$defs/ProjectAssistantAgent"

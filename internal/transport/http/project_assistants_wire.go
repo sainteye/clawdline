@@ -92,6 +92,10 @@ func paWireBot(value pa.Bot) (contract.ProjectAssistantBot, error) {
 	out.Mode = value.Mode
 	out.Notify = value.Notify
 	out.WorkReview = value.WorkReview
+	out.ComputerEnabled = value.ComputerEnabled
+	if len(value.ComputerAllowedApps) > 0 {
+		out.ComputerAllowedApps = append([]string{}, value.ComputerAllowedApps...)
+	}
 	out.ReplyInput = string(value.ReplyInput.Effective())
 	out.LoginProfile = value.LoginProfile
 	if len(value.Extensions.Skills)+len(value.Extensions.Connectors) > 0 {
