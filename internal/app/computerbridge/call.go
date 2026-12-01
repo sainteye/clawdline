@@ -67,6 +67,15 @@ func (b *Bridge) releaseIfHeldLocked(lockEpoch uint64) {
 	}
 }
 
+// leaseHeldLocked refuses a call whose lock is no longer the current one: a
+// queued call never runs under another holder's lock.
+func (b *Bridge) leaseHeldLocked(lockEpoch uint64) error {
+	if h := b.holder; h == nil || h.released || h.lockEpoch != lockEpoch {
+		return computer.Refuse(computer.CodeEpochMismatch, "the computer lock moved while this call waited")
+	}
+	return nil
+}
+
 func sessionName(a computer.Actor, lockEpoch uint64) string {
 	return fmt.Sprintf("clawdline-%s-%s-%d", a.Kind, a.ID, lockEpoch)
 }
@@ -85,7 +94,12 @@ func (b *Bridge) Call(ctx context.Context, actor computer.Actor, tool string, ra
 		b.record(actor, tool, a.bound.app, raw, a.lease.lockEpoch, err)
 		return Result{}, err
 	}
-	recheck := func() error { return b.gateLocked(actor, tool) }
+	recheck := func() error {
+		if err := b.leaseHeldLocked(a.lease.lockEpoch); err != nil {
+			return err
+		}
+		return b.gateLocked(actor, tool)
+	}
 	req := computer.CallRequest{Tool: tool, Args: a.args, Session: sessionName(actor, a.lease.lockEpoch)}
 	resp, err := b.dispatch(ctx, a.lease.controlEpoch, req, recheck)
 	if err == nil {

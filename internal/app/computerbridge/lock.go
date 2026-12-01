@@ -65,7 +65,13 @@ func (b *Bridge) acquire(ctx context.Context, actor computer.Actor) (lease, erro
 			return lease{h.lockEpoch, b.controlEpoch}, nil
 		}
 		if !b.holderLiveLocked() && b.inFlight == 0 {
+			// Preempting a lapsed holder moves control, so any call it still
+			// has queued is cancelled rather than run under the new holder.
+			preempted := b.holder != nil && !b.holder.released
 			b.releaseHolderLocked()
+			if preempted {
+				b.advanceControlLocked()
+			}
 			b.lockEpoch++
 			now := b.opts.Now()
 			b.holder = &holder{actor: actor, lockEpoch: b.lockEpoch, acquiredAt: now, lastActivityAt: now}

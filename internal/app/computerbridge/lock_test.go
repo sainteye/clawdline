@@ -3,6 +3,7 @@ package computerbridge
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -187,5 +188,57 @@ func TestTimeoutQuarantinesWithoutRetry(t *testing.T) {
 	}
 	if e.d.n.Load() != 2 {
 		t.Fatal("the timed-out call was retried")
+	}
+}
+
+type switchLiveness struct{ dead atomic.Bool }
+
+func (s *switchLiveness) IsLive(computer.Actor) bool { return !s.dead.Load() }
+
+// TestLapsedHoldersQueuedCallNeverRunsUnderTheNextLock: A1 is in the driver,
+// A2 is queued behind it, A lapses and B takes the lock the moment the
+// driver frees. A2 must be refused without reaching the driver.
+func TestLapsedHoldersQueuedCallNeverRunsUnderTheNextLock(t *testing.T) {
+	live := &switchLiveness{}
+	e := newEnv(t, func(o *Options) { o.Liveness = live })
+	e.enable(t, computer.AppPolicyAllApps)
+	block, started := make(chan struct{}), make(chan struct{}, 1)
+	e.d.mu.Lock()
+	e.d.block, e.d.started = block, started
+	e.d.mu.Unlock()
+	a1 := make(chan error, 1)
+	go func() { _, err := call(e, alice, "list_apps", `{}`); a1 <- err }()
+	<-started
+	e.d.mu.Lock()
+	e.d.block, e.d.started = nil, nil
+	e.d.mu.Unlock()
+	a2 := make(chan error, 1)
+	go func() { _, err := call(e, alice, "list_apps", `{}`); a2 <- err }()
+	waitFor(t, func() bool { e.b.mu.Lock(); defer e.b.mu.Unlock(); return e.b.queued == 1 })
+	live.dead.Store(true)
+
+	// B wins the race for the freed driver: the in-flight count drops as A1's
+	// completion would, and B acquires before anything wakes A2.
+	e.b.mu.Lock()
+	e.b.inFlight--
+	e.b.mu.Unlock()
+	if _, err := e.b.acquire(context.Background(), bob); err != nil {
+		t.Fatal(err)
+	}
+	e.b.mu.Lock()
+	e.b.inFlight++
+	e.b.mu.Unlock()
+	close(block)
+
+	// A1 ran under A's lock; its answer is fenced as stale, never handed on.
+	if err := <-a1; err != nil && computer.CodeOf(err) != computer.CodeTargetStale {
+		t.Fatalf("A1: %v", err)
+	}
+	wantCode(t, <-a2, computer.CodeEpochMismatch)
+	if n := e.d.n.Load(); n != 1 {
+		t.Fatalf("the driver saw %d calls; A2 was dispatched under B's lock", n)
+	}
+	if s := e.b.Status(); s.Holder == nil || s.Holder.ID != "bob" {
+		t.Fatalf("holder = %+v", s.Holder)
 	}
 }
