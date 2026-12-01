@@ -15,7 +15,7 @@
 #
 # A push to main used to be refused while main's latest CI run was red. The
 # person removed that on 2026-11-26: an unrelated red run blocked finished
-# work from landing. CI still reports a red main (tools/ci-notify-red.sh).
+# work from landing. CI now runs only before a release (.github/workflows/release.yml).
 set -u
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2

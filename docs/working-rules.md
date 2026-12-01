@@ -160,13 +160,9 @@ on the red; and nobody was told. Each of those now answers differently:
 - The pre-push hook used to refuse a push to main while main's latest CI run had failed. The person
   removed that refusal on 2026-11-26 because an unrelated red run kept finished work from landing.
   Pushing onto a red main is allowed again; read the red run and fix it rather than stacking on it.
-- The last CI job notifies once when main goes from green to red, through the repository secret
-  `CLAWDLINE_CI_NOTIFY_URL` (`tools/ci-notify-red.sh`); without it the job prints a notice. With
-  the optional secret `CLAWDLINE_CI_NOTIFY_TOKEN` the URL is a Bot routine webhook: the token is
-  its bearer key and the body is the `ci.red` event a routine filters on (`source`, `event`,
-  `repo`, `branch`, `workflow`, `conclusion`, `runId`, plus `runUrl`). The predecessor is the
-  completed, not cancelled or skipped, run with the next lower run number, not the run that
-  finished last; once a later run on main has completed, an older run sends nothing.
+- CI runs only before a release since 2026-12-01 (the Release workflow calls `ci.yml`; it can also
+  be started by hand). The per-push runs and the job that notified when main turned red, with its
+  `CLAWDLINE_CI_NOTIFY_URL` webhook, were removed; a red check now stops the release job instead.
 
 ## Quarantining a flaky Go test
 

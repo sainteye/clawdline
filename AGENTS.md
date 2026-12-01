@@ -79,11 +79,13 @@ commit**. Run the smallest relevant package/test while editing with
 **`tools/check.sh` is the local commit gate.** It runs directly edited or paired Go test modules (whole-package fallback), affected console tests,
 incremental whole-project type checking, changed-file privacy and repository guards. `--plan`
 explains the direct scope, module selectors, guard triggers and transitive callers; `--callers` also compiles those callers' tests.
-Caller runtime suites, cross-platform builds/vet, complete suites and bundles run in background
-CI after integration. They do not block a local commit, landing on main or a dev installation.
+Caller runtime suites, cross-platform builds/vet, complete suites and bundles run in CI only
+before a release: the Release workflow calls `ci.yml`, which can also be started by hand. Since
+2026-12-01 a push to main or a pull request starts no CI run. These checks do not block a local
+commit, landing on main or a dev installation.
 A public Release requires complete verification of its exact tree and release acceptance.
 Dev installation builds the selected commit, then checks the running version, console and existing
-Sessions; a failed startup rolls back. Report pending or failed CI explicitly and fix failures.
+Sessions; a failed startup rolls back. Report a failed CI run explicitly and fix it.
 Unknown/tooling/policy inputs and unreliable scope discovery conservatively select full checks
 when requesting a local check, but are not a dev-install prerequisite. Platform inputs remain
 named in the plan; foreign-platform validation belongs to CI and the Release gate.

@@ -40,6 +40,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The complete checks (ci.yml) run only here, before a release; the release
+  # job waits for them and does not start when any of them fails.
+  ci:
+    name: Complete checks
+    uses: ./.github/workflows/ci.yml
+
   tmux:
     name: Carried tmux for Linux
     uses: ./.github/workflows/tmux.yml
@@ -53,7 +59,7 @@ jobs:
 
   release:
     name: Build, sign and draft the release
-    needs: tmux
+    needs: [ci, tmux]
     runs-on: macos-latest
     # Notarization waits for the daemon archives, App and DMG verdicts.
     timeout-minutes: 90

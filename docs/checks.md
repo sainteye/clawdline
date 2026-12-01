@@ -116,9 +116,12 @@ tools/check.sh --full
 tools/check.sh --full --profile
 ```
 
-Full suites, platform checks and bundles run in background CI after integration.
+Full suites, platform checks and bundles run in CI only before a release: the
+Release workflow calls `.github/workflows/ci.yml`, which can also be started by
+hand (`gh workflow run ci.yml`). Since 2026-12-01 a push to `main` or a pull
+request starts no run; the person found the per-push runs too noisy.
 Do not block local commits, landing on `main` or dev installation on a full local
-gate. Show pending or failed CI explicitly and fix failures. The public Release
+gate. Show a failed CI run explicitly and fix it. The public Release
 gate requires successful complete verification of its exact tree, whole-tree
 privacy and release acceptance. `--full` remains available for diagnosis and
 manual integration verification; `--web` requests the complete web gate locally.
