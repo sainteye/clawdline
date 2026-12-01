@@ -25,9 +25,10 @@ export function runningBackgroundThreads(tasks: readonly BackgroundTask[]) {
   return tasks.filter(task => task.worker && (task.state === "active" || task.state === "waiting_permission"))
 }
 
-/** The count on the chat header's avatar corner while threads hold slots. It
- *  sits over the avatar so it takes no width from the name, and a press opens
- *  the details page where those threads are listed. */
+/** The count at the end of the chat header's subtitle line, just before the
+ *  chevron, while threads hold slots. It shares the subtitle's line, so on a
+ *  narrow screen the subtitle shortens and the name keeps its width; a press
+ *  opens the details page where those threads are listed. */
 export function HeaderThreads({tasks, openInfo}: {tasks: readonly BackgroundTask[]; openInfo: (tab: "details") => void}) {
   const running = runningBackgroundThreads(tasks)
   if (!running.length) return null

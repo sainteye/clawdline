@@ -32,6 +32,12 @@ if(threadTitles){
     return {...original,items:[request.cursor?real:first],has_more:!request.cursor,next_cursor:request.cursor?"":"next-page"}
   }
 }
+// A header with too little room: a long name and a long project subtitle.
+if(params.has("crowded")){
+  source.bots[0].name="Lens｜品質管理主管與介面審查暨發版負責人"
+  const baseProjects=source.projects.bind(source)
+  source.projects=async(r,s)=>{const page=await baseProjects(r,s);return {...page,items:page.items.map((item,i)=>i?item:{...item,label:"Clawdline Cloud Console Workspace"})}}
+}
 let phase:"idle"|"working"|"needsInput"|"error"=failureField?"error":"working",revision=1
 let background:"waiting"|"active"|"waiting_permission"|undefined,backgroundActivity=""
 let handoff:"active"|"succeeded"|undefined
