@@ -323,7 +323,7 @@ func TestProjectAssistantComputerEditNeedsThePerson(t *testing.T) {
 			t.Fatalf("%s: edit = %+v", name, edit)
 		}
 	}
-	for name, who := range map[string]computerCaller{"local bearer": f.bearer(f.local), "orchestrator": f.asMachine(), "read-only device": f.bearer(f.readonly), "revoked device": f.bearer(f.revoked)} {
+	for name, who := range map[string]computerCaller{"local bearer": f.bearer(f.local), "local token cookie": f.asLocalCookie(), "orchestrator": f.asMachine(), "read-only device": f.bearer(f.readonly), "revoked device": f.bearer(f.revoked)} {
 		edit, err, _, code := send(who, grant)
 		if code == http.StatusNoContent && (edit != nil || pa.Code(err) != pa.ScopeDenied) {
 			t.Fatalf("%s changed computer control: %+v %v", name, edit, err)

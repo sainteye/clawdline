@@ -69,6 +69,7 @@ type computerFixture struct {
 	operate  string
 	readonly string
 	revoked  string
+	browser  string
 	conv     string
 	pane     *pane
 	writable bool
@@ -113,6 +114,10 @@ func newComputerFixture(t *testing.T) *computerFixture {
 		t.Fatal(err)
 	}
 	if _, f.readonly, err = a.AddDeviceWithPermission("reader", true); err != nil {
+		t.Fatal(err)
+	}
+	// What `clawdline open` mints: a read-and-operate browser device.
+	if _, f.browser, err = a.AddDeviceWithPermission("browser", false); err != nil {
 		t.Fatal(err)
 	}
 	var revokedID string
@@ -219,10 +224,21 @@ func (f *computerFixture) asMachine() computerCaller {
 	return func(r *http.Request) { r.Header.Set(machineHeader, f.machine) }
 }
 
-// asConsole is this machine's console page: the local token in the cookie.
+// asConsole is this machine's console page opened by `clawdline open`: a
+// paired browser device's token in the HttpOnly cookie.
 func (f *computerFixture) asConsole() computerCaller {
+	return f.cookie(f.browser)
+}
+
+// asLocalCookie is <state>/local-token planted in the session cookie, which
+// any script running as this user can do.
+func (f *computerFixture) asLocalCookie() computerCaller {
+	return f.cookie(f.local)
+}
+
+func (f *computerFixture) cookie(token string) computerCaller {
 	return func(r *http.Request) {
-		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: f.local})
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 		r.Header.Set("Origin", "http://127.0.0.1")
 	}
 }
@@ -361,7 +377,7 @@ func TestComputerHumanRoutesRefuseEveryoneButThePerson(t *testing.T) {
 	}
 	for _, rt := range computerHumanRoutes {
 		for name, who := range map[string]computerCaller{
-			"bare local token": f.bearer(f.local), "machine token": f.asMachine(),
+			"bare local token": f.bearer(f.local), "local token cookie": f.asLocalCookie(), "machine token": f.asMachine(),
 			"revoked device": f.bearer(f.revoked), "forged actor header": forged, "nobody": nil,
 		} {
 			w := f.do(t, who, rt.method, rt.path, computerBody(rt.method))
@@ -379,6 +395,24 @@ func TestComputerHumanRoutesRefuseEveryoneButThePerson(t *testing.T) {
 	wantComputer(t, f.do(t, f.bearer(f.readonly), "GET", "/v1/computer/settings", nil), 200, "")
 	wantComputer(t, f.do(t, f.asConsole(), "GET", "/v1/computer/settings", nil), 200, "")
 	wantComputer(t, f.do(t, f.bearer(f.operate), "POST", "/v1/computer/settings", map[string]any{"enabled": true}), 200, "")
+}
+
+// TestComputerLocalTokenCookieIsNotAPerson: the local token read from disk
+// and planted in the cookie with a loopback Origin is refused on every
+// person-only route, while the paired browser device is let through.
+func TestComputerLocalTokenCookieIsNotAPerson(t *testing.T) {
+	f := newComputerFixture(t)
+	for _, rt := range computerHumanRoutes {
+		w := f.do(t, f.asLocalCookie(), rt.method, rt.path, computerBody(rt.method))
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s %s with the local token cookie: %d %s", rt.method, rt.path, w.Code, w.Body)
+		}
+	}
+	wantComputer(t, f.do(t, f.asConsole(), "GET", "/v1/computer/settings", nil), 200, "")
+	wantComputer(t, f.do(t, f.asConsole(), "POST", "/v1/computer/settings", map[string]any{"enabled": true}), 200, "")
+	if len(f.driver.called()) != 0 {
+		t.Fatalf("a refused caller reached the driver: %v", f.driver.called())
+	}
 }
 
 func TestComputerAgentRoutesTakeOnlyALiveSession(t *testing.T) {

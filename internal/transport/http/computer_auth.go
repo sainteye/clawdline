@@ -27,10 +27,12 @@ type computerPerson struct {
 
 // computerPersonOf judges a person's caller. A Cloud request is judged by its
 // verified viewer grant alone and never by the daemon credential it was
-// dispatched with. A local request must be a paired device or this
-// machine's console page; the orchestrator credential, and this machine's
-// local token presented as a bare header bearer (a script or the CLI), are
-// not a person.
+// dispatched with. A local request must be a paired device: a paired phone
+// or browser, or the browser device `clawdline open` mints, whose token
+// lives only in that browser's HttpOnly cookie. The orchestrator credential
+// and this machine's local token are never a person, whether the local
+// token arrives as a header bearer or as a cookie: <state>/local-token is
+// readable by every script and Session running as this user.
 func (s *Server) computerPersonOf(r *http.Request) (computerPerson, bool) {
 	a := accessOf(r)
 	if a.machine || a.gate == nil {
@@ -59,7 +61,9 @@ func (s *Server) computerPersonOf(r *http.Request) (computerPerson, bool) {
 	if cloudtransport.ViaCloud(ctx) {
 		return computerPerson{}, false
 	}
-	if a.localBearer {
+	// v.Local alone is not enough: a transport boundary (a forged actor
+	// header, Tailscale) strips it while the device is still the local one.
+	if d, held := a.gate.auth.Holds(v.Device); v.Local || !held || d.Local {
 		return computerPerson{}, false
 	}
 	p := computerPerson{device: v.Device, grant: computerRead}
@@ -74,7 +78,7 @@ func (s *Server) computerPersonOf(r *http.Request) (computerPerson, bool) {
 func (s *Server) requireComputerPerson(w http.ResponseWriter, r *http.Request, need computerGrant) (computerPerson, bool) {
 	p, ok := s.computerPersonOf(r)
 	if !ok {
-		writeRawRefusal(w, http.StatusForbidden, "forbidden", "Only the person, from a paired device or this machine's console, may do this.")
+		writeRawRefusal(w, http.StatusForbidden, "forbidden", "Only the person, from a paired device or browser, may do this.")
 		return p, false
 	}
 	if p.grant < need {

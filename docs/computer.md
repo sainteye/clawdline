@@ -23,10 +23,13 @@ no Bot HTTP execution route.
 
 ## Who may call what
 
-A person is a paired device, this machine's console page (the local token in the session cookie),
-or a Cloud viewer judged by its verified viewer grant. Neither the orchestrator credential nor
-this machine's local token sent as a bare header bearer (a script, the CLI) is a person, and a
-Cloud request never inherits the daemon credential it is dispatched with.
+A person is a paired device (a paired phone or browser, or the browser device `clawdline open`
+mints, whose token lives only in that browser's `HttpOnly` cookie) or a Cloud viewer judged by its
+verified viewer grant. Neither the orchestrator credential nor `<state>/local-token` is a person:
+the local token is refused on every person-only computer route, as a header bearer **or** as the
+session cookie, because any script or Session running as this user can read it from disk. The
+same rule covers a Bot edit that changes `computer_enabled` or `computer_allowed_apps`. A Cloud
+request never inherits the daemon credential it is dispatched with.
 
 | Route | Person (read) | Person (operate) | Live Session |
 |---|---|---|---|
