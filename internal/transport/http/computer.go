@@ -390,9 +390,7 @@ func (s *Server) computerResumeRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	set := b.Settings()
-	set.Stopped = false
-	if err := b.UpdateSettings(set); err != nil {
+	if err := b.Resume(); err != nil {
 		writeComputerError(w, err)
 		return
 	}

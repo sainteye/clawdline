@@ -87,6 +87,9 @@ func (b *Bridge) UpdateSettings(s computer.Settings) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	prev := b.settings
+	if prev.Stopped {
+		s.Stopped = true
+	}
 	s.UpdatedAt = b.opts.Now()
 	b.settings = s
 	b.advanceControlLocked()
@@ -107,6 +110,7 @@ func (b *Bridge) Stop() error {
 	b.mu.Lock()
 	b.settings.Stopped = true
 	b.settings.UpdatedAt = b.opts.Now()
+	b.human = nil
 	b.releaseHolderLocked()
 	b.advanceControlLocked()
 	err := b.persistSettingsLocked()
@@ -117,4 +121,23 @@ func (b *Bridge) Stop() error {
 		err = r
 	}
 	return err
+}
+
+// Resume clears the emergency stop. Only an explicit Resume may undo Stop;
+// UpdateSettings never clears an active stop.
+func (b *Bridge) Resume() error {
+	b.mu.Lock()
+	prev := b.settings
+	b.settings.Stopped = false
+	b.settings.UpdatedAt = b.opts.Now()
+	b.advanceControlLocked()
+	if err := b.persistSettingsLocked(); err != nil {
+		b.settings = prev
+		b.mu.Unlock()
+		return err
+	}
+	b.stateError = false
+	b.mu.Unlock()
+	_ = b.audit.append(auditRow{Op: "resume", Outcome: "ok"})
+	return nil
 }
