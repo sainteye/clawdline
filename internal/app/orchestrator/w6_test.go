@@ -171,6 +171,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 	nested := "c6000008-0000-4000-8000-000000000008"
 	filtered := "c6000009-0000-4000-8000-000000000009"
 	occupied := "c600000a-0000-4000-8000-00000000000a"
+	open := "c600000b-0000-4000-8000-00000000000b"
 	w6Checkout(t, b, ctx, repo, committed, "%27", func(path string) {
 		_ = os.WriteFile(filepath.Join(path, "d.go"), []byte("package a\n"), 0o644)
 		w6Git(t, path, "add", ".")
@@ -186,6 +187,14 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(path, ".gitattributes"), []byte("*.ipynb filter=nbstripout\n"), 0o644)
 	})
 	oc := w6Checkout(t, b, ctx, repo, occupied, "%2a", nil)
+	openCheckout := w6Checkout(t, b, ctx, repo, open, "%2b", nil)
+	readOpen := false
+	b.ProcessUses = func(_ context.Context, path string) string {
+		if readOpen && path == openCheckout.Worktree.Path {
+			return "present"
+		}
+		return "absent"
+	}
 	// Spelled as a person's shell might have it: another case, and a
 	// directory under it that does not exist yet.
 	cwds = append(cwds, strings.Replace(oc.Worktree.Path, "worktrees", "WorkTrees", 1)+"/sub")
@@ -212,6 +221,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		t.Fatalf("a dry run wrote %d events", n)
 	}
 
+	readOpen = true
 	rep, err := b.Reclaim(ctx, false)
 	if err != nil {
 		t.Fatal(err)
@@ -226,6 +236,7 @@ func TestTheSweepRemovesOnlyWhatItCanProve(t *testing.T) {
 		nested:    {ReclaimKept, WhyNested},
 		filtered:  {ReclaimKept, WhyFiltered},
 		occupied:  {ReclaimKept, WhyOwnerPresent},
+		open:      {ReclaimKept, WhyOwnerPresent},
 	}
 	for id, w := range want {
 		d := w6Decision(rep, id, ReclaimWorktree)

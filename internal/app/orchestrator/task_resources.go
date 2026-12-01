@@ -444,9 +444,14 @@ func (b *Broker) callbackResourceMetadataNeeded(ctx context.Context, id string) 
 	if err != nil {
 		return true
 	}
-	if r.Callback != nil && r.Callback.GoCacheID != "" {
-		cache, err := b.Store.TaskResource(ctx, r.Callback.GoCacheID)
-		return err != nil || cache.LastOutcome != "removed"
+	if r.Callback != nil {
+		if _, err := os.Lstat(filepath.Join(r.Dir, "work")); !os.IsNotExist(err) {
+			return true // Legacy scratch still needs the callback's lock proof.
+		}
+		if r.Callback.GoCacheID != "" {
+			cache, err := b.Store.TaskResource(ctx, r.Callback.GoCacheID)
+			return err != nil || cache.LastOutcome != "removed"
+		}
 	}
 	return false
 }
@@ -588,7 +593,7 @@ func (b *Broker) reclaimTaskArtifacts(ctx context.Context, rd reading, r Record,
 	if r.Worktree != nil {
 		checkout = r.Worktree.Path
 	}
-	gone, why, owner := b.artifactOwnerGone(ctx, rd, r, checkout)
+	gone, why, owner := b.taskOwnerGone(ctx, rd, r, checkout)
 	if !gone {
 		evidence["owner"] = owner
 		return kept(r, ReclaimTaskArtifacts, dir, why, evidence)
@@ -632,7 +637,7 @@ func (b *Broker) reclaimTaskArtifacts(ctx context.Context, rd reading, r Record,
 	if pinned, known := b.taskPinned(ctx, r.ID); !known || pinned {
 		return kept(r, ReclaimTaskArtifacts, dir, WhyChanged, evidence)
 	}
-	if gone, why, _ := b.artifactOwnerGone(ctx, b.read(ctx), current, checkout); !gone {
+	if gone, why, _ := b.taskOwnerGone(ctx, b.read(ctx), current, checkout); !gone {
 		return kept(r, ReclaimTaskArtifacts, dir, why, evidence)
 	}
 	tree, err := resourcefs.InspectLegacyScratch(ctx, dir)
@@ -654,10 +659,10 @@ func (b *Broker) reclaimTaskArtifacts(ctx context.Context, rd reading, r Record,
 	return d
 }
 
-// artifactOwnerGone is ownerGone for a child, and for a callback — which has
+// taskOwnerGone is ownerGone for a child, and for a callback — which has
 // no tab — its own lock and process-group answer followed by the same kernel
 // reading of who works inside the directory.
-func (b *Broker) artifactOwnerGone(ctx context.Context, rd reading, r Record, checkout string) (bool, string, map[string]any) {
+func (b *Broker) taskOwnerGone(ctx context.Context, rd reading, r Record, checkout string) (bool, string, map[string]any) {
 	if r.Callback == nil {
 		return b.ownerGone(ctx, rd, r, r.Dir, checkout)
 	}
@@ -669,7 +674,7 @@ func (b *Broker) artifactOwnerGone(ctx context.Context, rd reading, r Record, ch
 	default:
 		return false, WhyOwnerUnknown, evidence
 	}
-	inside, err := b.occupied(ctx, r.Dir)
+	inside, err := b.occupied(ctx, r.Dir, checkout)
 	if err != nil {
 		evidence["process_table"] = err.Error()
 		return false, processTableReclaimReason(err), evidence

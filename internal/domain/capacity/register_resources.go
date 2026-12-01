@@ -5,6 +5,30 @@ import "github.com/sainteye/clawdline/internal/domain/taskresource"
 // MachineDiskLow is the low free-space alert row.
 const MachineDiskLow = "resources.disk_low_free_bytes"
 
+// Dev build diagnostics report whole-directory usage, including data outside
+// the broker's cleanup authority.
+const (
+	DevManagedResourcesBytesLimit = taskresource.CacheTotalBytesLimit + taskresource.ScratchTotalBytesLimit
+	DevTaskDataBytesLimit         = taskresource.ScratchTotalBytesLimit
+	DevTaskWorktreesBytesLimit    = 8 << 30
+	DevRootWorktreesBytesLimit    = 4 << 30
+	DevTempWorktreesBytesLimit    = 4 << 30
+	DevRootAssignmentsBytesLimit  = 1 << 30
+	DevStorageScanSecondsLimit    = 10
+)
+
+func devStorageToolBounds() []Entry {
+	return []Entry{
+		{Name: "build.managed_resources_warning_bytes", Class: Buffer, Unit: Bytes, Limit: DevManagedResourcesBytesLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Person, Sources: []string{"internal/domain/capacity.DevManagedResourcesBytesLimit"}},
+		{Name: "build.task_data_warning_bytes", Class: Buffer, Unit: Bytes, Limit: DevTaskDataBytesLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Person, Sources: []string{"internal/domain/capacity.DevTaskDataBytesLimit"}},
+		{Name: "build.task_worktree_warning_bytes", Class: Buffer, Unit: Bytes, Limit: DevTaskWorktreesBytesLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Person, Sources: []string{"internal/domain/capacity.DevTaskWorktreesBytesLimit"}},
+		{Name: "build.root_worktree_warning_bytes", Class: Buffer, Unit: Bytes, Limit: DevRootWorktreesBytesLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Person, Sources: []string{"internal/domain/capacity.DevRootWorktreesBytesLimit"}},
+		{Name: "build.temp_worktree_warning_bytes", Class: Buffer, Unit: Bytes, Limit: DevTempWorktreesBytesLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Person, Sources: []string{"internal/domain/capacity.DevTempWorktreesBytesLimit"}},
+		{Name: "build.root_assignment_warning_bytes", Class: Buffer, Unit: Bytes, Limit: DevRootAssignmentsBytesLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Person, Sources: []string{"internal/domain/capacity.DevRootAssignmentsBytesLimit"}},
+		{Name: "build.storage_scan_seconds", Class: Buffer, Unit: Seconds, Limit: DevStorageScanSecondsLimit, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.DevStorageScanSecondsLimit"}},
+	}
+}
+
 // resourceBounds registers retention, accounting and admission for disposable data.
 func resourceBounds() []Entry {
 	return []Entry{

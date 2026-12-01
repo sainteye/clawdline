@@ -11,7 +11,7 @@ const MaxHeavyGoDiskReserveKiB = 2097152
 // than the running daemon. Both register guards include these entries; daemon
 // diagnostics and their copy/measurement guards use Register alone.
 func ToolRegister() []Entry {
-	return append([]Entry{
+	rows := []Entry{
 		{
 			Name: "build.go_cache_bytes", Class: Cache, Unit: Bytes,
 			Limit: MaxHeavyGoCacheKiB * 1024, AtLimit: Expire,
@@ -48,7 +48,9 @@ func ToolRegister() []Entry {
 			Told: []Channel{Diagnostics, Log}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/capacity.MaxSharedGoCacheScanFiles"},
 		},
-	}, codegraphToolBounds()...)
+	}
+	rows = append(rows, devStorageToolBounds()...)
+	return append(rows, codegraphToolBounds()...)
 }
 
 // The default shared Go build cache (`go env GOCACHE`) on machines without the

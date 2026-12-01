@@ -12,6 +12,43 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
+func TestCompletedCallbackScratchUsesItsOwnOwnerProof(t *testing.T) {
+	b, ctx, r, scratch := cacheTask(t, "", false)
+	if err := os.WriteFile(filepath.Join(r.Dir, "artifacts", "evidence"), []byte("saved"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.Gate = nil
+	r.Callback = &Callback{NotStarted: true}
+	r.Verdict = "verified fixture"
+	if _, err := b.mutate(ctx, r.ID, "test.fixture", func(x *Record) error { *x = r; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	b.Clock = func() time.Time { return r.FinishedAt.Add(25 * time.Hour) }
+	for _, tc := range []struct{ presence, outcome, reason string }{
+		{"present", ReclaimKept, WhyOwnerPresent},
+		{"unknown", ReclaimKept, WhyOwnerUnknown},
+		{"absent", ReclaimRemoved, WhyWorkScratch},
+	} {
+		b.ProcessUses = func(context.Context, string) string { return tc.presence }
+		rep, err := b.Reclaim(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := w6Decision(rep, r.ID, ReclaimTaskDir); got.Outcome != tc.outcome || got.Reason != tc.reason {
+			t.Fatalf("%s: %+v", tc.presence, got)
+		}
+		_, err = os.Stat(scratch)
+		if (tc.outcome == ReclaimRemoved && !os.IsNotExist(err)) || (tc.outcome == ReclaimKept && err != nil) {
+			t.Fatalf("%s: scratch has unexpected state: %v", tc.presence, err)
+		}
+	}
+	for _, path := range []string{"result.json", filepath.Join("artifacts", "evidence")} {
+		if _, err := os.Stat(filepath.Join(r.Dir, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestManagedCleanupReclaimsRecentScratchOverBudget(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.ProcessUses = func(context.Context, string) string { return "absent" }

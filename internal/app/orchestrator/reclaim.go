@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
-	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -109,7 +108,7 @@ const reclaimRemoving = "removing"
 // Defaults. The grace is limits §4.2's `work` row: twenty-four hours after
 // the task ended, and never while its owner may still be there.
 const (
-	ReclaimGraceDefault = 24 * time.Hour
+	ReclaimGraceDefault = taskresource.ScratchRetentionSecondsLimit * time.Second
 	// reclaimEvery is how often the beat starts a sweep, and reclaimFirst how
 	// long after the broker starts it runs its first — late enough that the
 	// first reading of the machine is in (the Swift app's six hours and its
@@ -375,7 +374,7 @@ func (b *Broker) reclaimCandidates(ctx context.Context, records []Record, rd rea
 			continue
 		}
 		group := 0
-		if _, why := ownerTabEvidence(rd, *r); why != "" && !candidate.logs && !(candidate.artifacts && r.Callback != nil) {
+		if _, why := ownerTabEvidence(rd, *r); why != "" && r.Callback == nil {
 			group = 1
 		}
 		groups[group] = append(groups[group], candidate)
@@ -828,6 +827,9 @@ func (b *Broker) reclaimCheckout(ctx context.Context, rd reading, r Record, now 
 	if !gone {
 		return kept(r, ReclaimWorktree, path, why, map[string]any{"owner": owner})
 	}
+	if presence, why := b.worktreeUse(ctx, path); why != "" {
+		return kept(r, ReclaimWorktree, path, why, map[string]any{"open_files": presence})
+	}
 	entry, err := b.listedCheckout(ctx, w.Repository, path)
 	if err != nil {
 		return kept(r, ReclaimWorktree, path, WhyUnreadable, map[string]any{"worktree_list": err.Error()})
@@ -871,10 +873,6 @@ func (b *Broker) reclaimCheckout(ctx context.Context, rd reading, r Record, now 
 		if dryRun {
 			decision.Outcome = ReclaimWouldRemove
 			return decision
-		}
-		if err := makeTreeOwnerWritable(path); err != nil {
-			evidence["permissions"] = err.Error()
-			return kept(r, ReclaimWorktree, path, WhyRemoveFailed, evidence)
 		}
 		return b.removeCheckout(ctx, r, snap, decision)
 	}
@@ -1104,6 +1102,16 @@ func (b *Broker) removeCheckout(ctx context.Context, r Record, snap git.Snapshot
 		}
 		remove = b.Git.RemoveCleanWorktree
 	}
+	if presence, why := b.worktreeUse(rm, d.Path); why != "" {
+		d.Evidence["open_files"] = presence
+		return kept(r, ReclaimWorktree, d.Path, why, d.Evidence)
+	}
+	if r.Worktree.Detached {
+		if err := makeTreeOwnerWritable(d.Path); err != nil {
+			d.Evidence["permissions"] = err.Error()
+			return kept(r, ReclaimWorktree, d.Path, WhyRemoveFailed, d.Evidence)
+		}
+	}
 	if err := remove(rm, r.Worktree.Repository, d.Path); err != nil {
 		d.Evidence["remove"] = err.Error()
 		return kept(r, ReclaimWorktree, d.Path, WhyRemoveFailed, d.Evidence)
@@ -1113,122 +1121,17 @@ func (b *Broker) removeCheckout(ctx context.Context, r Record, snap git.Snapshot
 	return d
 }
 
-// reclaimTaskDir decides one task directory's `work/` — the scratch the
-// briefing tells the child is deleted when the task ends — once the task is
-// over and its owner provably gone, after the same grace for every terminal
-// outcome. Success does not waive the person's recovery window.
-//
-// Only `work/`. The rest of the directory is the task's evidence: the brief,
-// the result a completion notice tells the root to read, and `artifacts/`,
-// which the briefing names as what the child wants kept. D25 puts the whole
-// directory in the workspace class, but nothing here can preserve those files
-// before removing them, and a root told to read a result.json that a sweep
-// took is the Swift app's silent loss over again; so the directory stays, and
-// whether it may go is left to a person (report.md).
-func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now time.Time, dryRun bool) ReclaimDecision {
-	scratch := filepath.Join(r.Dir, "work")
-	if !r.State.Terminal() {
-		return kept(r, ReclaimTaskDir, scratch, WhyLive, nil)
+func (b *Broker) worktreeUse(ctx context.Context, path string) (presence, reason string) {
+	read, cancel := context.WithTimeout(ctx, capacity.ResourceProcessTableSecondsLimit*time.Second)
+	defer cancel()
+	switch presence := b.resourceUsePresence(read, path); presence {
+	case "absent":
+		return presence, ""
+	case "present":
+		return presence, WhyOwnerPresent
+	default:
+		return presence, WhyOwnerUnknown
 	}
-	if !dirExists(scratch) {
-		return ReclaimDecision{}
-	}
-	if !ownedPath(b.Tasks.Dir, r.Dir, r.ID) || !ownedPath(r.Dir, scratch, "work") {
-		return kept(r, ReclaimTaskDir, scratch, WhyPathNotOwned, map[string]any{"root": b.Tasks.Dir})
-	}
-	grace := b.reclaimGrace()
-	if now.Sub(r.FinishedAt) < grace {
-		return kept(r, ReclaimTaskDir, scratch, WhyGrace, map[string]any{"ended_at": r.FinishedAt.Unix(),
-			"grace_seconds": int(grace.Seconds())})
-	}
-	checkout := ""
-	if r.Worktree != nil {
-		checkout = r.Worktree.Path
-	}
-	gone, why, owner := b.ownerGone(ctx, rd, r, r.Dir, checkout)
-	if !gone {
-		return kept(r, ReclaimTaskDir, scratch, why, map[string]any{"owner": owner})
-	}
-	gateCacheRegistered := false
-	if r.Gate != nil {
-		registered, err := b.Store.GoCachesByOwner(ctx, "task", r.ID)
-		if err != nil {
-			return kept(r, ReclaimTaskDir, scratch, WhyUnreadable, map[string]any{"owner": owner})
-		}
-		if len(registered) > 0 {
-			if len(registered) != 1 || registered[0].Path != b.gateScratch(r.ID).Cache || !registered[0].Rebuildable {
-				return kept(r, ReclaimTaskDir, scratch, WhyUnrecorded, map[string]any{"owner": owner})
-			}
-			gateCacheRegistered = true
-		}
-	}
-	preservation, err := b.taskPreservationDigest(ctx, r.ID)
-	if err != nil {
-		return kept(r, ReclaimTaskDir, scratch, WhyOutputsUnverified, map[string]any{"owner": owner})
-	}
-	snapshot, err := resourcefs.InspectLegacyScratch(ctx, scratch)
-	if err != nil {
-		return kept(r, ReclaimTaskDir, scratch, WhyUnreadable, map[string]any{"owner": owner, "tree": "unverified"})
-	}
-	presence := b.resourceUsePresence(ctx, scratch)
-	if presence != "absent" {
-		why := WhyOwnerUnknown
-		if presence == "present" {
-			why = WhyOwnerPresent
-		}
-		return kept(r, ReclaimTaskDir, scratch, why, map[string]any{"open_files": presence})
-	}
-	bytes := snapshot.Logical
-	if snapshot.AllocationKnown {
-		bytes = snapshot.Allocated
-	}
-	d := ReclaimDecision{Task: r.ID, Subject: ReclaimTaskDir, Path: scratch, Reason: WhyWorkScratch, Bytes: bytes,
-		Evidence: map[string]any{"owner": owner}}
-	if dryRun {
-		d.Outcome = ReclaimWouldRemove
-		return d
-	}
-	intent := d
-	intent.Outcome = reclaimRemoving
-	if err := b.markReclaim(ctx, intent, b.now()); err != nil {
-		d.Evidence["intent"] = err.Error()
-		return kept(r, ReclaimTaskDir, scratch, WhyUnrecorded, d.Evidence)
-	}
-	if gateCacheRegistered {
-		if err := b.Store.MarkGoCacheCleanup(ctx, b.gateScratch(r.ID).Cache, "task", r.ID,
-			reclaimRemoving, WhyWorkScratch, b.now()); err != nil {
-			d.Evidence["intent"] = err.Error()
-			return kept(r, ReclaimTaskDir, scratch, WhyUnrecorded, d.Evidence)
-		}
-	}
-	// Refresh all independent proofs after recording intent. Age and a
-	// terminal state never replace preserved output or an idle filesystem.
-	current, _, err := b.Record(ctx, r.ID)
-	if err != nil || !current.State.Terminal() {
-		return kept(r, ReclaimTaskDir, scratch, WhyChanged, d.Evidence)
-	}
-	gone, why, _ = b.ownerGone(ctx, b.read(ctx), current, r.Dir, checkout)
-	if !gone {
-		return kept(r, ReclaimTaskDir, scratch, why, d.Evidence)
-	}
-	currentPreservation, e := b.taskPreservationDigest(ctx, r.ID)
-	currentTree, te := resourcefs.InspectLegacyScratch(ctx, scratch)
-	if e != nil || te != nil || currentPreservation != preservation || currentTree.Digest != snapshot.Digest {
-		return kept(r, ReclaimTaskDir, scratch, WhyChanged, d.Evidence)
-	}
-	if b.resourceUsePresence(ctx, scratch) != "absent" {
-		return kept(r, ReclaimTaskDir, scratch, WhyOwnerUnknown, d.Evidence)
-	}
-	remove := b.removeTaskScratch
-	if remove == nil {
-		remove = removeOwned
-	}
-	if err := remove(r.Dir, scratch, "work"); err != nil {
-		d.Evidence["remove"] = err.Error()
-		return kept(r, ReclaimTaskDir, scratch, WhyRemoveFailed, d.Evidence)
-	}
-	d.Outcome = ReclaimRemoved
-	return d
 }
 
 // removeOwned removes path only after proving, again and as spelled, that it
