@@ -65,9 +65,10 @@ func (c *ComputerAccess) Live(actor computer.Actor) bool {
 	return ok && t.incarnation == actor.Incarnation && t.fence == actor.TurnFence && t.sealed.Err() == nil
 }
 
-// enter records the actor's running turn and releases its lock as soon as
-// the turn's provider execution ends, whatever ended it.
-func (c *ComputerAccess) enter(actor computer.Actor, sealed context.Context) {
+// BeginTurn records the actor's running turn and releases its lock as soon
+// as the turn's provider execution ends, whatever ended it: a finished turn,
+// a stop or a cancel. Host calls it when it binds a turn's computer tools.
+func (c *ComputerAccess) BeginTurn(actor computer.Actor, sealed context.Context) {
 	c.mu.Lock()
 	if c.turns == nil {
 		c.turns = map[string]computerTurn{}
@@ -144,7 +145,7 @@ func (s *toolScope) bindComputerTools(tools *NativeWork) {
 		return
 	}
 	actor := ComputerActor(q.Bot, q.Binding.Fence, turnID)
-	access.enter(actor, life.sealed)
+	access.BeginTurn(actor, life.sealed)
 	enter := func(ctx context.Context, op string) (context.Context, context.CancelFunc, error) {
 		ctx, cancel, e := bound(ctx)
 		if e != nil {

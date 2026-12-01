@@ -21,9 +21,15 @@ import (
 // reaches it only through its current turn's owned MCP tools, under an actor
 // the Host derived.
 func (s *Server) projectAssistantComputer() *projectassistanthost.ComputerAccess {
+	return s.projectAssistantComputerWith(s.computerBotPolicy)
+}
+
+// projectAssistantComputerWith reads Bot grants through policy, which must be
+// the one the bridge was built with, so status and admission agree.
+func (s *Server) projectAssistantComputerWith(policy func(string) (computer.BotPolicy, bool)) *projectassistanthost.ComputerAccess {
 	return &projectassistanthost.ComputerAccess{
 		Status: func(ctx context.Context, actor computer.Actor) (app.ComputerStatus, error) {
-			return s.botComputerStatus(ctx, actor), ctx.Err()
+			return s.botComputerStatus(ctx, actor, policy), ctx.Err()
 		},
 		Call: func(ctx context.Context, actor computer.Actor, call app.ComputerCall) (app.ComputerResult, error) {
 			res, err := s.computer().Call(ctx, actor, call.Tool, call.Args)
@@ -49,9 +55,9 @@ func (s *Server) computerBotPolicy(actorID string) (computer.BotPolicy, bool) {
 	return h.ComputerBotPolicy(actorID)
 }
 
-func (s *Server) botComputerStatus(ctx context.Context, actor computer.Actor) app.ComputerStatus {
+func (s *Server) botComputerStatus(ctx context.Context, actor computer.Actor, read func(string) (computer.BotPolicy, bool)) app.ComputerStatus {
 	st := s.computer().Status()
-	policy, granted := s.computerBotPolicy(actor.ID)
+	policy, granted := read(actor.ID)
 	out := app.ComputerStatus{Enabled: st.Settings.Enabled, BotEnabled: granted && policy.Enabled,
 		Stopped: st.Settings.Stopped || st.StateError, PersonControlling: st.Human != nil,
 		AppPolicy: string(st.Settings.AppPolicyMode), AllowedApps: []string{}}
