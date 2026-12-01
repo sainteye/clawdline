@@ -90,7 +90,7 @@ const (
 	MaximumBotGroupReplies           = 10  // Bot-initiated follow-up replies per room turn
 	MaximumBotGroupLateTurns         = 3   // rooms.rs MAX_LATE_TURNS
 	MaximumBotGroupMemberWaitSeconds = 600 // MEMBER_TIMEOUT; not a retry or permission deadline
-	MaximumBotGroupHistoryLines      = 24  // HISTORY_LINES shown to a member
+	MaximumBotGroupHistoryLines      = 24  // history page size and follow-up routing window
 	MaximumBotGroupPeerLineChars     = 2000
 	// Live Bots one manager may have created (chat/manage.rs MAX_CREATED).
 	MaximumBotManagerCreated = 20

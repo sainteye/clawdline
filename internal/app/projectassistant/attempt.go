@@ -102,6 +102,9 @@ func (r *Engine) executeAttempt(ctx context.Context, a *runtimeActor, t pa.Turn,
 	if err != nil {
 		return r.retryAfterRefusedOpen(ctx, a, s, cleanup, err)
 	}
+	nativeID := session.SessionID()
+	roomAfter := roomHistoryCheckpoint(s, nativeID)
+	replacedRoomSession := s.turn.Room != nil && s.resume && nativeID != s.binding.NativeSessionID
 	if err = r.bindAttemptSession(ctx, a, s, session); err != nil {
 		return err
 	}
@@ -110,6 +113,19 @@ func (r *Engine) executeAttempt(ctx context.Context, a *runtimeActor, t pa.Turn,
 	}
 	if err = r.authorized(ctx, a.key, s.bot.Project); err != nil {
 		return err
+	}
+	if replacedRoomSession {
+		s.resume = false
+	}
+	if s.turn.Room != nil && s.turn.Room.ThroughSeq > 0 {
+		gate, _, err := r.rooms()
+		if err != nil {
+			return err
+		}
+		s.input.Text, s.input.Attachments, err = gate.Prompt(ctx, *s.turn.Room, roomAfter)
+		if err != nil {
+			return err
+		}
 	}
 	files, err := r.promptFiles(ctx, s.input)
 	if err != nil {
@@ -934,6 +950,7 @@ func (r *Engine) finishAnsweredAttempt(ctx context.Context, a *runtimeActor, s *
 	session := cleanup.session
 	usage := completedContextSample(session, s.turn)
 	compactedNotice := compactionNotice(session, s.turn, r.o.Clock())
+	nativeCompacted := compactedDuringTurn(session, s.turn)
 	if s.turn.Origin == pa.CompactOrigin {
 		compactedNotice = withPriorUsage(compactedNotice, session, s.priorUsage)
 	}
@@ -949,6 +966,7 @@ func (r *Engine) finishAnsweredAttempt(ctx context.Context, a *runtimeActor, s *
 		return runtimeFailure(pa.ExecutionEffectUnknown, "cancelled")
 	}
 	t := s.turn
+	t.NativeCompacted = nativeCompacted
 	if err := r.authorized(ctx, a.key, s.bot.Project); err != nil {
 		return err
 	}

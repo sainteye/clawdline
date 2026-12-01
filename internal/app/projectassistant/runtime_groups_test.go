@@ -21,20 +21,24 @@ import (
 // replies the test supplies. It never calls a native model.
 type roomPeer struct {
 	app.WorkBridge
-	mu       sync.Mutex
-	replies  map[string][]string
-	prompts  map[string][]string
-	images   map[string][]app.PromptImage
-	hold     map[string]chan struct{}
-	sessions map[string]*roomSession
-	cancels  atomic.Int32
+	mu           sync.Mutex
+	replies      map[string][]string
+	prompts      map[string][]string
+	images       map[string][]app.PromptImage
+	hold         map[string]chan struct{}
+	sessions     map[string]*roomSession
+	cancels      atomic.Int32
+	nativeSuffix string
+	compactNext  bool
 }
 
 type roomSession struct {
-	p    *roomPeer
-	bot  string
-	sink func(context.Context, app.ProtocolEvent) error
-	last app.PromptRequest
+	p         *roomPeer
+	bot       string
+	sink      func(context.Context, app.ProtocolEvent) error
+	last      app.PromptRequest
+	nativeID  string
+	compacted app.NativeContextState
 }
 
 func newRoomPeer() *roomPeer {
@@ -54,18 +58,18 @@ func (p *roomPeer) asked(bot string) []string {
 }
 
 func (*roomPeer) Capabilities(_ context.Context, b pa.Bot) (pa.Capabilities, error) {
-	return pa.Capabilities{Key: b.Key, Project: b.Project, Agent: b.Agent, CLIVersion: "scripted", AdapterVersion: "fixture", Evidence: "synthetic-only", ReadOnlyEnforced: true, NativeMemory: pa.NativeMemoryDisabled, NativeMemoryVerified: true}, nil
+	return pa.Capabilities{Key: b.Key, Project: b.Project, Agent: b.Agent, CLIVersion: "scripted", AdapterVersion: "fixture", Evidence: "synthetic-only", ReadOnlyEnforced: true, NativeMemory: pa.NativeMemoryDisabled, NativeMemoryVerified: true, Resume: true}, nil
 }
 
 func (p *roomPeer) Open(_ context.Context, q app.OpenRequest, sink func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
-	s := &roomSession{p: p, bot: q.Bot.Key.BotID, sink: sink}
 	p.mu.Lock()
+	s := &roomSession{p: p, bot: q.Bot.Key.BotID, sink: sink, nativeID: "synthetic-" + q.Bot.Key.BotID + p.nativeSuffix}
 	p.sessions[s.bot] = s
 	p.mu.Unlock()
 	return s, nil
 }
 
-func (s *roomSession) SessionID() string { return "synthetic-" + s.bot }
+func (s *roomSession) SessionID() string { return s.nativeID }
 func (s *roomSession) Send(_ context.Context, q app.PromptRequest) (app.PendingPrompt, error) {
 	s.p.mu.Lock()
 	s.p.prompts[s.bot] = append(s.p.prompts[s.bot], q.Text)
@@ -74,6 +78,10 @@ func (s *roomSession) Send(_ context.Context, q app.PromptRequest) (app.PendingP
 	}
 	s.p.images[s.bot] = append(s.p.images[s.bot], q.Images...)
 	s.last = q
+	if s.p.compactNext {
+		s.compacted = app.NativeContextState{Fence: q.Turn.Fence, NativeSessionID: s.nativeID, CompactedTurnID: q.Turn.ID, Compactions: 1}
+		s.p.compactNext = false
+	}
 	s.p.mu.Unlock()
 	return s, nil
 }
@@ -96,6 +104,8 @@ func (s *roomSession) Wait(ctx context.Context) (app.PromptResult, error) {
 	}
 	return app.PromptResult{FinalText: text}, nil
 }
+func (s *roomSession) NativeContext() app.NativeContextState { return s.compacted }
+
 func (*roomSession) Answer(context.Context, string, string) error { return nil }
 func (s *roomSession) Cancel(context.Context) error {
 	s.p.cancels.Add(1)
@@ -711,5 +721,77 @@ func TestRoomPicturesReachTheMemberAndAResendIsOneLine(t *testing.T) {
 	}
 	if persons != 1 {
 		t.Fatalf("%d person lines after a resend, want 1: %+v", persons, lines)
+	}
+}
+
+func TestRoomHistoryReturnsWhenNativeSessionChanges(t *testing.T) {
+	h := newRoomHarness(t, "Alice", "Bob")
+	alice, bob := h.members[0], h.members[1]
+	g := h.group(t, "native-context", alice, bob)
+	say := func(id, text string) {
+		t.Helper()
+		if _, _, err := h.driver.Send(roomCtx, h.person, roomCommand(g, pa.SendOperation, id), text, nil, pa.BotKey{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		h.driver.Idle()
+	}
+	h.peer.reply("a", "Alice's original finding", "Alice's follow-up", pa.RoomPass)
+	say("first", "@Alice first instruction")
+	h.peer.mu.Lock()
+	h.peer.compactNext = true
+	h.peer.mu.Unlock()
+	say("continuing", "@Alice second instruction")
+	if got := h.peer.asked("a")[1]; strings.Contains(got, "first instruction") || !strings.Contains(got, "second instruction") {
+		t.Fatalf("a continuing native session should receive the room delta: %q", got)
+	}
+	say("after-compaction", "@Alice after compaction")
+	if got := h.peer.asked("a")[2]; !strings.Contains(got, "Alice (you): Alice's original finding") {
+		t.Errorf("compacted native session needs the room history again: %q", got)
+	}
+	say("continuing-again", "@Alice after rebuilding")
+	if got := h.peer.asked("a")[3]; strings.Contains(got, "Alice's original finding") || !strings.Contains(got, "after rebuilding") {
+		t.Errorf("a continuing native session should receive only lines after the rebuilt history: %q", got)
+	}
+	h.peer.mu.Lock()
+	h.peer.nativeSuffix = "-replacement"
+	h.peer.mu.Unlock()
+	say("replacement", "@Alice third instruction")
+	got := h.peer.asked("a")[4]
+	for _, want := range []string{"first instruction", "Alice (you): Alice's original finding", "third instruction"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("replacement native session lacks %q in %q", want, got)
+		}
+	}
+}
+
+func TestFreshRoomPromptKeepsMoreThanOneHundredOrdinaryLines(t *testing.T) {
+	h := newRoomHarness(t, "Alice")
+	g := h.group(t, "long-room", h.members[0])
+	h.peer.reply("a", "My earlier recommendation is to keep the original example.")
+	if _, _, err := h.driver.Send(roomCtx, h.person, roomCommand(g, pa.SendOperation, "first"), "@Alice propose one improvement", nil, pa.BotKey{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.driver.Idle()
+	for i := range 120 {
+		state, err := h.groups.Room(roomCtx, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := fmt.Sprintf("Discussion line %03d. The notes from this round describe the proposed behavior, the edge cases to keep, and what the group should verify after changing it.", i)
+		if _, _, _, err := h.groups.PersonWrote(roomCtx, roomCommand(g, pa.SendOperation, fmt.Sprintf("seed-%d", i)), state.Revision, text, nil, pa.BotKey{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.peer.mu.Lock()
+	h.peer.nativeSuffix = "-new"
+	h.peer.mu.Unlock()
+	if _, _, err := h.driver.Send(roomCtx, h.person, roomCommand(g, pa.SendOperation, "latest"), "@Alice continue the discussion", nil, pa.BotKey{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.driver.Idle()
+	prompt := h.peer.asked("a")[1]
+	if count := strings.Count(prompt, "Discussion line"); count != 120 || !strings.Contains(prompt, "Alice (you): My earlier recommendation") ||
+		!strings.Contains(prompt, "@Alice continue the discussion") {
+		t.Fatalf("recent room context lost lines or the Bot's own reply: count=%d, bytes=%d", count, len(prompt))
 	}
 }

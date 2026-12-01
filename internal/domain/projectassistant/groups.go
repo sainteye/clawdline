@@ -395,6 +395,8 @@ func Landed(s RoomState, t RoomTicket) (RoomState, bool) {
 type RoomTurn struct {
 	Epoch int64 `json:"epoch"`
 	Late  int64 `json:"late,omitempty"`
+	// PersonSeq is the source of the first round, written with the room line.
+	PersonSeq int64 `json:"person_seq,omitempty"`
 }
 
 func (s RoomState) begin(late int64) (RoomState, RoomTurn) {
@@ -497,6 +499,11 @@ type RoomTicket struct {
 	Member         BotKey `json:"member"`
 	Epoch          int64  `json:"epoch"`
 	JoinedRevision int64  `json:"joined_revision"`
+	// PersonSeq is the stored person entry assigning this member's turn.
+	// Peer follow-ups have no person source, even in the same room epoch.
+	PersonSeq int64 `json:"person_seq,omitempty"`
+	// ThroughSeq freezes the room snapshot before this ask was queued.
+	ThroughSeq int64 `json:"through_seq,omitempty"`
 	// Late: the member was busy elsewhere or overdue, so it answers once
 	// free whatever the room did since. Only the group's Stop, the room
 	// asking it again, or it leaving the group drops it.
@@ -573,6 +580,11 @@ type RoomEntry struct {
 	Seq  int64         `json:"seq"`
 	Kind RoomEntryKind `json:"kind"`
 	At   time.Time     `json:"at,omitzero"`
+	// PersonEpoch binds a person-authored line to the room turn it started.
+	PersonEpoch int64 `json:"person_epoch,omitempty"`
+	// PersonRecipients records the first-round assignment as it was when this
+	// line was written, including each recipient's membership revision.
+	PersonRecipients []GroupMember `json:"person_recipients,omitempty"`
 	// Author is the member for a member entry; zero for the person.
 	Author BotKey `json:"author,omitzero"`
 	Text   string `json:"text"`
@@ -759,7 +771,7 @@ func IsRoomPass(text string) bool {
 func RoomSpeakersFor(members []RoomSpeaker, since []RoomEntry, late bool, round int, asked map[BotKey]int64) []RoomSpeaker {
 	var out []RoomSpeaker
 	if !late && round == 0 {
-		out = roomResponders(members, since)
+		out = roomFirstResponders(members, since)
 	} else {
 		out = roomCited(members, since, asked)
 	}
@@ -768,38 +780,6 @@ func RoomSpeakersFor(members []RoomSpeaker, since []RoomEntry, late bool, round 
 		out = append(out[k:], out[:k]...)
 	}
 	return out
-}
-
-func roomResponders(members []RoomSpeaker, since []RoomEntry) []RoomSpeaker {
-	everyone := false
-	for _, e := range since {
-		everyone = everyone || namesEveryone(e.Text)
-	}
-	var named []RoomSpeaker
-	seen := map[BotKey]bool{}
-	for _, m := range members {
-		for _, e := range since {
-			if e.ReplyToAuthor == m.Key || namesSpeaker(e.Text, m.Name) {
-				if !seen[m.Key] {
-					seen[m.Key] = true
-					named = append(named, m)
-				}
-				break
-			}
-		}
-	}
-	if everyone || len(named) == 0 {
-		var unique []RoomSpeaker
-		seenAll := map[BotKey]bool{}
-		for _, m := range members {
-			if !seenAll[m.Key] {
-				seenAll[m.Key] = true
-				unique = append(unique, m)
-			}
-		}
-		return unique
-	}
-	return named
 }
 
 func roomCited(members []RoomSpeaker, since []RoomEntry, asked map[BotKey]int64) []RoomSpeaker {

@@ -609,39 +609,6 @@ func (s *GroupStore) UpdateRoom(ctx context.Context, key pa.BotKey, expectedRevi
 	return next, tx.Commit()
 }
 
-// CheckTicket reads the group, the room and the member's Bot together and
-// checks a room ticket: before the member's turn runs and before its answer
-// is published. A member whose Bot was deleted is revoked.
-func (s *GroupStore) CheckTicket(ctx context.Context, t pa.RoomTicket) error {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	g, err := groupRead(ctx, tx, t.Group)
-	if err != nil {
-		return err
-	}
-	st, err := roomRead(ctx, tx, t.Group)
-	if err != nil {
-		return err
-	}
-	if err = pa.CheckRoomTicket(g, st, t); err != nil {
-		return err
-	}
-	a, err := load(ctx, tx, t.Member)
-	if pa.Code(err) == pa.NotFound {
-		return failure(pa.Revoked, "group_member")
-	}
-	if err != nil {
-		return err
-	}
-	if !pa.GroupAllowsProject(g.Project, a.Bot.Project) {
-		return failure(pa.ScopeDenied, "group_member_project")
-	}
-	return nil
-}
-
 // readMemberGroups is the export's view of the groups key belongs to, live
 // or deleted while it was a member, with their room state.
 func readMemberGroups(ctx context.Context, tx *sql.Tx, key pa.BotKey) ([]app.GroupExport, error) {
@@ -871,7 +838,20 @@ func (s *GroupStore) PersonWrote(ctx context.Context, c pa.Command, expectedRevi
 	if err != nil {
 		return pa.RoomEntry{}, st, nil, err
 	}
-	entry := pa.RoomEntry{Seq: seq, Kind: pa.RoomPersonEntry, At: time.Now().UTC(), Text: text, ReplyToAuthor: replyToAuthor, Quote: quote, Attachments: attachments}
+	turn.PersonSeq = seq
+	entry := pa.RoomEntry{Seq: seq, Kind: pa.RoomPersonEntry, PersonEpoch: turn.Epoch, At: time.Now().UTC(), Text: text, ReplyToAuthor: replyToAuthor, Quote: quote, Attachments: attachments}
+	var speakers []pa.RoomSpeaker
+	for _, m := range g.Members {
+		head, err := loadHead(ctx, tx, m.Key)
+		if pa.Code(err) == pa.NotFound {
+			continue
+		}
+		if err != nil {
+			return pa.RoomEntry{}, st, nil, err
+		}
+		speakers = append(speakers, pa.RoomSpeaker{Key: m.Key, Name: head.Bot.Name})
+	}
+	entry.PersonRecipients = pa.RoomPersonRecipients(g, speakers, entry)
 	if err = writeLine(ctx, tx, key, entry); err != nil {
 		return pa.RoomEntry{}, st, nil, err
 	}

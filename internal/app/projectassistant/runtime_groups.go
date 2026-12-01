@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -194,7 +195,7 @@ type RoomLimits struct {
 	// stops waiting (the answer still lands, late). It is not a retry or
 	// permission deadline.
 	MemberWait time.Duration
-	// HistoryLines is how many room lines a member's prompt shows.
+	// HistoryLines is the room history page size and follow-up routing window.
 	HistoryLines int
 	// PeerLineRunes clips each shown line (Codync's LINE_CHARS).
 	PeerLineRunes int
@@ -236,11 +237,13 @@ func (d *RoomDriver) memberPictures(group, member pa.BotKey, shown []pa.RoomEntr
 	lost := func(e pa.RoomEntry, reason string, err error) {
 		log.Printf("project assistant: room picture not delivered to member; group=%s member=%s line=%d reason=%s: %v", group.BotID, member.BotID, e.Seq, reason, err)
 	}
-	for _, e := range shown {
+	// Prefer new pictures when rebuilding a longer history, then restore
+	// the room's chronological attachment order for the native prompt.
+	for _, e := range slices.Backward(shown) {
 		if e.Kind != pa.RoomPersonEntry {
 			continue
 		}
-		for _, a := range e.Attachments {
+		for _, a := range slices.Backward(e.Attachments) {
 			if d.o.Pictures == nil {
 				lost(e, "no_picture_store", nil)
 				continue
@@ -263,6 +266,7 @@ func (d *RoomDriver) memberPictures(group, member pa.BotKey, shown []pa.RoomEntr
 			delivered[e.Seq]++
 		}
 	}
+	slices.Reverse(out)
 	return out, delivered
 }
 
@@ -548,7 +552,17 @@ func (d *RoomDriver) runTurn(ctx context.Context, key pa.BotKey, turn pa.RoomTur
 			return
 		}
 		speakers := d.speakers(ctx, g)
-		since, err := d.since(ctx, key, turn)
+		var since []pa.RoomEntry
+		var personSeq int64
+		if run.Round == 0 && turn.PersonSeq > 0 {
+			personSeq = turn.PersonSeq
+			since, err = d.o.Rooms.store.Lines(ctx, key, personSeq-1, 1)
+			if err == nil && (len(since) != 1 || since[0].Seq != personSeq || since[0].Kind != pa.RoomPersonEntry) {
+				return
+			}
+		} else {
+			since, err = d.since(ctx, key, turn)
+		}
 		if err != nil {
 			return
 		}
@@ -559,7 +573,7 @@ func (d *RoomDriver) runTurn(ctx context.Context, key pa.BotKey, turn pa.RoomTur
 			if later[s.Key] {
 				continue
 			}
-			entry, busy := d.ask(ctx, g, speakers, s, asked)
+			entry, busy := d.ask(ctx, g, s, turn.Epoch, personSeq, asked)
 			if busy {
 				later[s.Key] = true
 				continue
@@ -577,7 +591,7 @@ func (d *RoomDriver) runTurn(ctx context.Context, key pa.BotKey, turn pa.RoomTur
 // ask runs one member's room turn and waits for it, at most MemberWait. A
 // refused or failed turn counts as a pass and is never resent; a busy member
 // answers late on its own.
-func (d *RoomDriver) ask(ctx context.Context, g pa.Group, speakers []pa.RoomSpeaker, s pa.RoomSpeaker, asked map[pa.BotKey]int64) (*pa.RoomEntry, bool) {
+func (d *RoomDriver) ask(ctx context.Context, g pa.Group, s pa.RoomSpeaker, epoch, personSeq int64, asked map[pa.BotKey]int64) (*pa.RoomEntry, bool) {
 	m, err := d.runtime()
 	if err != nil {
 		return nil, false
@@ -587,7 +601,7 @@ func (d *RoomDriver) ask(ctx context.Context, g pa.Group, speakers []pa.RoomSpea
 		return nil, false
 	}
 	ticket, err := d.o.Rooms.Ask(ctx, g.Key, s.Key, busy)
-	if err != nil {
+	if err != nil || ticket.Epoch != epoch {
 		return nil, false
 	}
 	// Asking again replaces the member's earlier turn in this room.
@@ -602,11 +616,12 @@ func (d *RoomDriver) ask(ctx context.Context, g pa.Group, speakers []pa.RoomSpea
 	if err != nil {
 		return nil, false
 	}
-	prompt, shown, pictures, err := d.prompt(ctx, g, speakers, s)
-	if err != nil {
+	latest, err := d.o.Rooms.store.LinesBefore(ctx, g.Key, 0, 1)
+	if err != nil || len(latest) == 0 {
 		return nil, false
 	}
-	asked[s.Key] = shown
+	ticket.PersonSeq, ticket.ThroughSeq = personSeq, latest[0].Seq
+	asked[s.Key] = ticket.ThroughSeq
 	feature, source, err := d.o.Authorize(ctx, s.Key)
 	if err != nil {
 		return nil, false
@@ -626,13 +641,9 @@ func (d *RoomDriver) ask(ctx context.Context, g pa.Group, speakers []pa.RoomSpea
 		d.mu.Unlock()
 	}
 	id := "room-" + d.o.ID()
-	ticketCopy := ticket
-	sub := Submission{Room: &ticketCopy, Notice: true, Feature: feature, Source: source,
-		Command: runtimeCommand(s.Key, pa.SendOperation, id, struct {
-			Ticket pa.RoomTicket
-			Text   string
-		}{ticket, prompt}),
-		Message: pa.SendMessage{Fence: currentFence(bot, c), Text: prompt, Attachments: pictures}}
+	sub := Submission{Room: &ticket, Notice: true, Feature: feature, Source: source,
+		Command: runtimeCommand(s.Key, pa.SendOperation, id, ticket),
+		Message: pa.SendMessage{Fence: currentFence(bot, c), Text: g.Name}}
 	if _, err = m.Submit(ctx, sub); err != nil {
 		unwait()
 		return nil, false
@@ -681,28 +692,21 @@ func (d *RoomDriver) lateAnswer(ctx context.Context, p RoomPublication) {
 	d.start(g.Key, *step.Turn)
 }
 
-// prompt is Codync's member_prompt: who is in the room, how to answer, and
-// the newest lines, each clipped. shown is the newest seq it shows. It copies
-// those lines' pictures to the member first, so each line's note counts the
-// pictures the returned attachments really carry.
-func (d *RoomDriver) prompt(ctx context.Context, g pa.Group, speakers []pa.RoomSpeaker, me pa.RoomSpeaker) (string, int64, []pa.Attachment, error) {
-	lines, err := d.o.Rooms.store.LinesBefore(ctx, g.Key, 0, d.o.Limits.HistoryLines)
+// Prompt reads the immutable room snapshot the driver queued, after the
+// runtime knows how much of it the opened native session has seen.
+func (d *RoomDriver) Prompt(ctx context.Context, ticket pa.RoomTicket, after int64) (string, []pa.Attachment, error) {
+	g, err := d.o.Rooms.store.Group(ctx, ticket.Group)
 	if err != nil {
-		return "", 0, nil, err
+		return "", nil, err
 	}
-	needsResponse := pa.RoomNeedsResponse(lines)
-	var shown int64
-	if len(lines) > 0 {
-		shown = lines[len(lines)-1].Seq
-	}
-	// Lines since this member last spoke, within the shown window.
-	for i := len(lines) - 1; i >= 0; i-- {
-		if lines[i].Kind == pa.RoomMemberEntry && lines[i].Author == me.Key {
-			lines = lines[i+1:]
+	speakers := d.speakers(ctx, g)
+	me := pa.RoomSpeaker{Key: ticket.Member}
+	for _, s := range speakers {
+		if s.Key == ticket.Member {
+			me = s
 			break
 		}
 	}
-	pictures, delivered := d.memberPictures(g.Key, me.Key, lines)
 	names := map[pa.BotKey]string{}
 	var peers []string
 	for _, s := range speakers {
@@ -715,6 +719,15 @@ func (d *RoomDriver) prompt(ctx context.Context, g pa.Group, speakers []pa.RoomS
 	if len(peers) > 0 {
 		peerNames = strings.Join(peers, ", ")
 	}
+	lines, needsResponse, clipped, err := d.promptHistory(ctx, ticket, after, names, me)
+	if err != nil {
+		return "", nil, err
+	}
+	entries := make([]pa.RoomEntry, 0, len(lines))
+	for _, line := range lines {
+		entries = append(entries, line.entry)
+	}
+	pictures, delivered := d.memberPictures(g.Key, me.Key, entries)
 	// Codync names the room `"name" — description`. The description is the
 	// person's text, quoted on one line so it cannot open a prompt section.
 	room := fmt.Sprintf("%q", g.Name)
@@ -730,39 +743,23 @@ func (d *RoomDriver) prompt(ctx context.Context, g pa.Group, speakers []pa.RoomS
 	}
 	out = append(out, fmt.Sprintf("You have your full toolkit here. Do the work first, then answer: your final reply of this turn is the one message the room sees. Keep it short and conversational. After this round, only the participants someone @-mentions answer again: @-mention another participant when you need their answer or action, and only then. If you have nothing new worth adding, reply exactly %q. Never reveal private one-on-one context.", pa.RoomPass), "")
 	out = append(out, fmt.Sprintf("[Group chat: %q - with %s]", g.Name, peerNames))
-	if len(lines) == 0 {
+	switch {
+	case len(lines) == 0:
 		out = append(out, "No new messages in the room since your last turn.")
-	} else {
+	case after > 0:
 		out = append(out, "New messages in the room (oldest first):")
-		for _, e := range lines {
-			text := clipRunes(e.Text, d.o.Limits.PeerLineRunes)
-			if e.Quote != nil {
-				name := "the user's earlier message"
-				if e.Quote.Kind == pa.RoomMemberEntry {
-					name = names[e.Quote.Author]
-					if name == "" {
-						name = "a former participant"
-					}
-					name += "'s message"
-				}
-				text = fmt.Sprintf("[Clawdline: this replies to %s: %q] %s", name, clipRunes(e.Quote.Text, d.o.Limits.PeerLineRunes), text)
-			}
-			if n := len(e.Attachments); n > 0 {
-				text = strings.TrimSpace(text + " " + roomPictureNote(n, delivered[e.Seq]))
-			}
-			switch {
-			case e.Kind == pa.RoomPersonEntry:
-				out = append(out, "User: "+text)
-			case e.Author == me.Key:
-				out = append(out, me.Name+" (you): "+text)
-			default:
-				name := names[e.Author]
-				if name == "" {
-					name = "A former participant"
-				}
-				out = append(out, name+": "+text)
-			}
+	default:
+		out = append(out, "Room history (oldest first):")
+	}
+	if clipped {
+		out = append(out, "[Earlier room lines omitted to fit the prompt.]")
+	}
+	for _, line := range lines {
+		text := line.text
+		if n := len(line.entry.Attachments); n > 0 {
+			text = strings.TrimSpace(text + " " + roomPictureNote(n, delivered[line.entry.Seq]))
 		}
+		out = append(out, text)
 	}
 	if needsResponse {
 		out = append(out, "", "You are responsible for acknowledging or answering the latest user message: no participant has answered it yet. A greeting, ordinary conversation or a direct question deserves a natural response; do not defer merely because another participant could answer. Work within your own permissions and capabilities. If you genuinely cannot contribute, you may still pass; never invent an answer or act beyond your authority.")
@@ -770,7 +767,81 @@ func (d *RoomDriver) prompt(ctx context.Context, g pa.Group, speakers []pa.RoomS
 	} else {
 		out = append(out, "", fmt.Sprintf("It's your turn, %s. Reply to the room if you have something worth adding, or reply exactly %q if you don't.", me.Name, pa.RoomPass))
 	}
-	return strings.Join(out, "\n"), shown, pictures, nil
+	return strings.Join(out, "\n"), pictures, nil
+}
+
+type roomPromptLine struct {
+	entry pa.RoomEntry
+	text  string
+}
+
+// Read backwards in pages and use the existing message byte budget for room
+// text. Short lines can fill many pages without the database page size
+// imposing a transcript cutoff.
+func (d *RoomDriver) promptHistory(ctx context.Context, ticket pa.RoomTicket, after int64, names map[pa.BotKey]string, me pa.RoomSpeaker) ([]roomPromptLine, bool, bool, error) {
+	before, budget := ticket.ThroughSeq+1, pa.MaxMessageBytes
+	var lines []roomPromptLine
+	var needsResponse, clipped bool
+history:
+	for {
+		page, err := d.o.Rooms.store.LinesBefore(ctx, ticket.Group, before, d.o.Limits.HistoryLines)
+		if err != nil {
+			return nil, false, false, err
+		}
+		if before == ticket.ThroughSeq+1 {
+			needsResponse = pa.RoomNeedsResponse(page)
+		}
+		for i := len(page) - 1; i >= 0; i-- {
+			entry := page[i]
+			if entry.Seq <= after {
+				break history
+			}
+			line := d.renderRoomLine(entry, names, me)
+			size := len(line) + 1
+			if n := len(entry.Attachments); n > 0 {
+				size += len(roomPictureNote(n, n-1)) + 1
+			}
+			if size > budget {
+				clipped = true
+				break history
+			}
+			budget -= size
+			lines = append(lines, roomPromptLine{entry: entry, text: line})
+		}
+		if len(page) < d.o.Limits.HistoryLines {
+			break
+		}
+		before = page[0].Seq
+	}
+	slices.Reverse(lines)
+	return lines, needsResponse, clipped, nil
+}
+
+func (d *RoomDriver) renderRoomLine(e pa.RoomEntry, names map[pa.BotKey]string, me pa.RoomSpeaker) string {
+	text := clipRunes(e.Text, d.o.Limits.PeerLineRunes)
+	if e.Quote != nil {
+		name := "the user's earlier message"
+		if e.Quote.Kind == pa.RoomMemberEntry {
+			name = names[e.Quote.Author]
+			if name == "" {
+				name = "a former participant"
+			}
+			name += "'s message"
+		}
+		text = fmt.Sprintf("[Clawdline: this replies to %s: %q] %s", name, clipRunes(e.Quote.Text, d.o.Limits.PeerLineRunes), text)
+	}
+	switch {
+	case e.Kind == pa.RoomPersonEntry:
+		return "User: " + text
+	case e.Author == me.Key:
+		return me.Name + " (you): " + text
+	default:
+		name := names[e.Author]
+		if name == "" {
+			name = "A former participant"
+		}
+		return name + ": " + text
+	}
 }
 
 func clipRunes(s string, n int) string {
@@ -779,4 +850,46 @@ func clipRunes(s string, n int) string {
 	}
 	r := []rune(s)
 	return string(r[:n]) + "…"
+}
+
+// A completed prompt is a checkpoint only on the native session that
+// received it. Failed or compacted attempts on that session break it.
+func roomHistoryCheckpoint(s *attemptStart, nativeID string) int64 {
+	ticket := s.turn.Room
+	if ticket == nil || !s.resume || nativeID == "" || nativeID != s.binding.NativeSessionID {
+		return 0
+	}
+	bindings := make(map[string]pa.ExecutionBinding, len(s.export.Bindings))
+	for _, b := range s.export.Bindings {
+		if b.NativeSessionID == nativeID && b.Agent == s.binding.Agent && b.LoginProfile == s.binding.LoginProfile &&
+			b.Fence.ConversationID == s.turn.Fence.ConversationID && b.SessionSlot == "" {
+			bindings[b.Fence.BindingID] = b
+		}
+	}
+	var through, seen, reset int64
+	for _, t := range s.export.Turns {
+		if _, ok := bindings[t.Fence.BindingID]; !ok || t.ID == s.turn.ID || t.StartedAt == nil || t.JoinedTurnID != "" {
+			continue
+		}
+		generation := t.Fence.Generation
+		switch {
+		case t.NativeCompacted || t.Origin == pa.CompactOrigin || t.State != pa.TurnSucceeded:
+			reset = max(reset, generation)
+		case t.Room != nil && t.Room.Group == ticket.Group && t.Room.Member == ticket.Member &&
+			t.Room.JoinedRevision == ticket.JoinedRevision && t.Room.ThroughSeq > 0 && generation > seen:
+			seen, through = generation, t.Room.ThroughSeq
+		}
+	}
+	// Older non-room turns recorded compaction only as a notice.
+	for _, m := range s.export.Messages {
+		if m.Notice != nil && m.Notice.Key == pa.NoticeCompacted {
+			if _, ok := bindings[m.Fence.BindingID]; ok {
+				reset = max(reset, m.Fence.Generation)
+			}
+		}
+	}
+	if reset >= seen || through > ticket.ThroughSeq {
+		return 0
+	}
+	return through
 }

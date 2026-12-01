@@ -232,6 +232,7 @@ type RoomPublication struct {
 // block or call back into the runtime synchronously.
 type RoomGate interface {
 	Admit(context.Context, pa.RoomTicket) error
+	Prompt(context.Context, pa.RoomTicket, int64) (string, []pa.Attachment, error)
 	Finished(RoomPublication)
 }
 

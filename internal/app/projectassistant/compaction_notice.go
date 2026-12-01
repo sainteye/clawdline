@@ -11,18 +11,25 @@ import (
 // which the agent compacted its own context. One per turn: the ID is stable.
 const compactionNoticePrefix = "compacted-"
 
-// compactionNotice reads only what the live native session reported for this
-// turn. Without a reported compaction there is no notice.
-func compactionNotice(session ProviderSession, t pa.Turn, at time.Time) *pa.Message {
-	if t.Room != nil {
-		return nil
-	}
+// turnCompaction reads the compaction the live native session reported for
+// this exact turn, if any.
+func turnCompaction(session ProviderSession, t pa.Turn) (NativeContextState, bool) {
 	reader, ok := session.(NativeContextReader)
 	if !ok {
-		return nil
+		return NativeContextState{}, false
 	}
 	state := reader.NativeContext()
-	if state.Fence != t.Fence || state.CompactedTurnID != t.ID || state.Compactions <= 0 {
+	return state, state.Fence == t.Fence && state.CompactedTurnID == t.ID && state.Compactions > 0
+}
+
+func compactedDuringTurn(session ProviderSession, t pa.Turn) bool {
+	_, ok := turnCompaction(session, t)
+	return ok
+}
+
+func compactionNotice(session ProviderSession, t pa.Turn, at time.Time) *pa.Message {
+	state, ok := turnCompaction(session, t)
+	if !ok || t.Room != nil {
 		return nil
 	}
 	// The console renders the key in its reader's language; Text is only the
@@ -56,7 +63,7 @@ func compactedBeforeTurn(x Export, t pa.Turn, bindingID string) bool {
 	var last *pa.Turn
 	for i := range x.Turns {
 		p := &x.Turns[i]
-		if p.ID == t.ID || p.StartedAt == nil || p.Room != nil || p.Fence.BindingID != bindingID {
+		if p.ID == t.ID || p.StartedAt == nil || p.Fence.BindingID != bindingID {
 			continue
 		}
 		if last == nil || p.StartedAt.After(*last.StartedAt) {
@@ -65,6 +72,9 @@ func compactedBeforeTurn(x Export, t pa.Turn, bindingID string) bool {
 	}
 	if last == nil || last.State != pa.TurnSucceeded {
 		return false
+	}
+	if last.NativeCompacted {
+		return true
 	}
 	for _, m := range x.Messages {
 		if m.ID == compactionNoticePrefix+last.ID && m.Kind == pa.NoticeMessage && m.TurnID == last.ID {

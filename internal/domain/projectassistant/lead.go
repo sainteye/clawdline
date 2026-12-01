@@ -42,8 +42,8 @@ func DirectUserTurn(turn Turn) bool {
 // authority: the message that started a direct turn, and every person
 // message Send now joined into it. Decided 2026-11-29 by the person: once
 // they steer into a reply, that reply is upgraded whatever started it, so a
-// work report they joined can do what they asked for in it. A room, network
-// or routine turn is not upgraded. An empty result means no person authority.
+// work report they joined can do what they asked for in it. Room assignments
+// use the room store for provenance. Network and routine turns aren't upgraded.
 func PersonMessageIDs(turn Turn, turns []Turn) []string {
 	if turn.ID == "" || turn.Room != nil || turn.Network != nil || turn.RoutineRunID != "" {
 		return nil

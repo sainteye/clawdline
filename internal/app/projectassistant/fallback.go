@@ -14,6 +14,11 @@ type AgentRestRepository interface {
 }
 
 func (r *Engine) checkAttemptBoundary(ctx context.Context, a *runtimeActor, bot pa.Bot, c pa.Conversation, t pa.Turn, checkMemory bool) error {
+	if t.Room != nil {
+		if err := r.admitRoomTurn(ctx, *t.Room); err != nil {
+			return err
+		}
+	}
 	if t.Network != nil {
 		if r.o.NetworkCheck == nil {
 			return runtimeFailure(pa.Unsupported, "network_gate")

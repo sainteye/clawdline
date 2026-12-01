@@ -403,6 +403,13 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 		// every turn, not only when it answers another Bot.
 		out.WorkOwner = peerWorkOwner(ctx, st, b)
 		out.PeerRootAllowed = personRootedPeerRequest(ctx, st, b, active)
+		out.RoomTurn = active.Room != nil
+		out.RoomPersonAuthority = h.roomPersonAuthority(ctx, active)
+		if out.RoomTurn && active.Room.PersonSeq > 0 && !out.RoomPersonAuthority {
+			// The broker rechecks the execution actor before writing work.
+			// A revoked person ticket also revokes that active capability.
+			out.BindingRevoked = true
+		}
 	}
 	if h.o.DispatchPolicy != nil {
 		p, e := h.o.DispatchPolicy(ctx, key)
@@ -413,9 +420,7 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 			out.DispatchAllowed = allowed && resolved.Scope.Kind == pa.RepositoryProject
 			_, resolvesFolders := h.o.Projects.(app.TeamProjectResolver)
 			canResolve := allowed && resolvesFolders
-			// A turn the person started, or steered into, carries their
-			// authority (pa.PersonMessageIDs).
-			person := len(pa.PersonMessageIDs(active, x.Turns)) > 0
+			person := out.RoomPersonAuthority || len(pa.PersonMessageIDs(active, x.Turns)) > 0
 			out.ProjectDispatchAllowed = canResolve && b.Lead && person
 			// Another Bot asks the person first. Saved rules and once grants
 			// apply only to a turn the person started by talking to this Bot.
@@ -437,6 +442,19 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 		}
 	}
 	return out, nil
+}
+
+// roomPersonAuthority reads the source owner's ticket check, independently of
+// the prompt or the model's claim about who asked for work.
+func (h *Host) roomPersonAuthority(ctx context.Context, turn pa.Turn) bool {
+	ticket := turn.Room
+	if ticket == nil || ticket.PersonSeq <= 0 || ticket.Member != turn.Fence.Key {
+		return false
+	}
+	h.mu.Lock()
+	groups := h.groups
+	h.mu.Unlock()
+	return groups != nil && groups.Admit(ctx, *ticket) == nil
 }
 
 // Called at composition time, never while the host broker is being rebound by

@@ -67,6 +67,10 @@ type AssistantCurrent struct {
 	WorkOwner pa.Fence
 	// PeerRootAllowed is proven by the host from the active worker turn's local exchange chain.
 	PeerRootAllowed bool
+	// RoomPersonAuthority is rechecked by the source host against the room
+	// entry that assigned this member turn.
+	RoomTurn            bool
+	RoomPersonAuthority bool
 }
 
 // ownsAssistantWork reports whether the verified actor may read, message or
@@ -527,7 +531,8 @@ func (b *Broker) dispatchAssistantRoot(ctx context.Context, q pa.WorkRequest, re
 	if q.ContinueOnCompletion {
 		return RootAssignment{}, false, assistantFailure(pa.ScopeDenied, "dispatch_mode")
 	}
-	if c.WorkOwner.Key.BotID != "" && (!c.PeerRootAllowed || q.OwnerTurnID == "") {
+	if c.WorkOwner.Key.BotID != "" && (!c.PeerRootAllowed || q.OwnerTurnID == "") ||
+		c.RoomTurn && !c.RoomPersonAuthority {
 		return RootAssignment{}, false, assistantFailure(pa.ScopeDenied, "dispatch_root_origin")
 	}
 	title := assistantTaskTitle(q)

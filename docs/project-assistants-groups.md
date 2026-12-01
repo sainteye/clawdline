@@ -95,9 +95,9 @@ text.
 
 A room turn is an ordinary host-notice turn of the member's own conversation,
 under the member's own fence and actor, with the ticket as `Turn.Room`. The
-runtime (`runtime_groups.go`) admits the ticket on submission and again when
-the turn is dequeued, before any native effect, so a refusal ends it failed,
-never unknown. A permission card raised in that turn is the member's own,
+runtime (`runtime_groups.go`) admits the ticket on submission, at dequeue,
+and before native open and send. A refusal at dequeue ends the turn before
+any native effect. A permission card raised in that turn is the member's own,
 filed under its fence, and is answerable only while the ticket still holds.
 The turn finishes through `Store.FinishRoomTurn`: the member's terminal facts,
 the last ticket check and the room line commit in one SQLite transaction. A
@@ -112,12 +112,25 @@ counts as a pass and is never resent, re-asked under another agent, or sent
 again under a new key. The group's Stop drops members' queued turns in that
 room and stops an active one there; their turns elsewhere are untouched.
 
-The member's prompt follows Codync's `member_prompt`: who is in the room
-(named with the group's description, when it has one), how
-to answer and pass, and the room's newest lines since the member last spoke,
-each clipped. Deliberate differences: it shows the newest 24 lines within that
-window (Codync shows the oldest 24 after the member's last line), and it is
-built when the member is asked, not refreshed when its turn starts.
+The first-round ask records the sequence of the person entry that started
+the epoch. That entry records the original recipients and their membership
+revisions. The group store checks the author, epoch and matching recipient. The host and broker use that provenance for Root dispatch and
+cross-Project dispatch, including the existing approval card for a non-lead
+Bot. Peer mentions and text that resembles a user message convey no person
+authority. A Bot can raise an `ask_person` question in its own chat while it
+answers the room.
+
+A room turn uses the Bot's main conversation and can resume the same native
+session that its one-to-one chat uses. The normal attempt path delivers the
+Bot's filtered memory and the team charter at session opening, and carries
+their updates on resume. The room prompt freezes its upper sequence when
+queued. Once the provider opens, a completed earlier prompt on the same
+native session and room membership lets it send only the later lines.
+An unknown or replacement session, unconfirmed turn, or reported compaction
+requires recent room history, including the Bot's lines labeled `(you)`.
+History is read in pages under the existing 32 KiB message text budget, with
+per-line clipping. The 24-line page size is also the follow-up routing
+window. Older lines remain in room history when the prompt budget fills.
 
 ## The person's operations
 

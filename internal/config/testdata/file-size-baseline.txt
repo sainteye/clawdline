@@ -34,7 +34,6 @@ internal/app/proposals.go	1790
 internal/app/schedules.go	1440
 internal/app/taskresources/service.go	1150
 internal/app/work_v2.go	2495
-internal/domain/projectassistant/groups.go	1015
 internal/domain/session/menu.go	1069
 internal/domain/work/board.go	1017
 internal/domain/work/proposals.go	1200

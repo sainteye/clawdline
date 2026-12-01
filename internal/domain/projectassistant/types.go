@@ -336,6 +336,8 @@ type Turn struct {
 	// the room handed it. The room line it publishes takes its Author from
 	// Room.Member, never from text the model wrote.
 	Room *RoomTicket `json:"room,omitempty"`
+	// NativeCompacted records that this turn's own native session compacted.
+	NativeCompacted bool `json:"native_compacted,omitempty"`
 	// CharterVersion is the team charter version this turn's session had
 	// heard when its prompt was sent; zero when the Project had none.
 	CharterVersion int64 `json:"charter_version,omitempty"`

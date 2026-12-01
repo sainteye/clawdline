@@ -58,19 +58,19 @@ func dispatchRefusalReason(arguments json.RawMessage, code, field string) string
 			return "Add a brief that states the scope of the work."
 		}
 	case "dispatch_project_direct":
-		return "Omit project to use your own repository Project. To use another Project, ask the user to request it directly in your chat."
+		return "Omit project to use your own repository Project. To use another Project, the person must address the request to you directly or assign it to you in the group."
 	case "dispatch_project":
 		if code == string(pa.Invalid) {
 			return "Omit project to use your own Project, or provide an exact registered repository folder name or absolute path."
 		}
 	case "dispatch_policy":
-		return "Dispatch requires an enabled policy and a repository Project. From a personal workspace, specify project in a direct user turn."
+		return "Dispatch requires an enabled policy and a repository Project. From a personal workspace, specify project in a turn assigned by the person."
 	case "continue_on_completion":
 		return "Omit continue_on_completion. The work result still returns to your chat."
 	case "board_item_id":
 		return "Use the full UUID of a Board item in the destination Project, or omit board_item_id."
 	case "dispatch_root_origin":
-		return "Ask the user to request a Root in your own chat, or use mode child for scoped work you will review yourself."
+		return "Ask the person to address the Root request to you directly or assign it to you in the group. Use mode child for scoped work you will review yourself."
 	case "work_preparing":
 		return "Admission of this key is in progress. Read work_status with the original idempotency_key."
 	case "work_admission_failed":
