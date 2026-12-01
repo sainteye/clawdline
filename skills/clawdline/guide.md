@@ -1698,7 +1698,7 @@ clawdline note create --requested-by-person --body-file note.json
 
 For a password, credential, or API key, use **Secret Handoff**. Create a `kind: "secret"` Note with a non-secret title, action and reason. Put the exact credential name (such as "Production API key") in `summary`; it appears as the label immediately above the dedicated multi-line field. Leave `detail`, `options`, and `document_url` empty. The person pastes the value into that field, even for a one-line value. Never request it in a suggested reply, normal message, document, or command argument. After the person submits, the target Session may run `clawdline secret run <note-id> -- <command> [args...]`; the command receives the one-time value on standard input, and its output is suppressed. The value expires in 15 minutes or on daemon restart. A failed consumer still consumes it. Ask for a new handoff when needed, and never print the value or pipe it through a shell transcript. See `docs/secret-handoff.md` for the boundary and person-facing steps.
 
-`kind` is `read`, `answer`, `action`, `report`, `secret`, or `browser`; `title`, `summary`, `action`, and `reason` are required. An `answer` can offer two to four choices. Each `draft` is the suggested reply shown on its button. When the person taps it, the Console sends it right away as a conversation message to the note's Session, followed by a context line with the note ID, title, and action so the receiving Session knows which request the person answered; the context is not shown on the button. Only after the send succeeds does the note move to recently handled. If the send fails, the note stays pending and the attention control says the reply was not sent. `detail` can hold longer text. `document_url` can link to a real, readable Cloud document; verify the document route and file before posting it. Act on the conversation message that arrives, not on the note's state: a note the person marked handled by hand sent nothing. Use `--requested-by-person` only for an explicit request to create the note, not for a broader request to complete work. That flag keeps the note visible without sending a note push. If your work is actually blocked on the answer, record the waiting-user state; an agent-initiated note already sends the attention push, so do not duplicate it. A note does not wake an Agent. A `browser` Note offers **Take over**, which opens its target Session's live browser panel. The person then takes control in that panel; opening it grants no browser input or approval.
+`kind` is `read`, `answer`, `action`, `report`, `secret`, `browser`, or `computer`; `title`, `summary`, `action`, and `reason` are required. An `answer` can offer two to four choices. Each `draft` is the suggested reply shown on its button. When the person taps it, the Console sends it right away as a conversation message to the note's Session, followed by a context line with the note ID, title, and action so the receiving Session knows which request the person answered; the context is not shown on the button. Only after the send succeeds does the note move to recently handled. If the send fails, the note stays pending and the attention control says the reply was not sent. `detail` can hold longer text. `document_url` can link to a real, readable Cloud document; verify the document route and file before posting it. Act on the conversation message that arrives, not on the note's state: a note the person marked handled by hand sent nothing. Use `--requested-by-person` only for an explicit request to create the note, not for a broader request to complete work. That flag keeps the note visible without sending a note push. If your work is actually blocked on the answer, record the waiting-user state; an agent-initiated note already sends the attention push, so do not duplicate it. A note does not wake an Agent. A `browser` Note offers **Take over**, which opens its target Session's live browser panel. The person then takes control in that panel; opening it grants no browser input or approval.
 
 **Withdraw an obsolete Note**
 
@@ -1753,6 +1753,19 @@ clawdline browser --help
   asked for that exact action.
 - The setting does not authorize installing software, changing the person's Chrome or spending
   money.
+
+**Computer control.** When the person turns on computer control (Settings → Computer), a working
+Session may drive allowed desktop apps with `clawdline computer` (`status`, `list-apps`,
+`list-windows`, `window-state --window ID`, `click --element TOKEN`, `type --element TOKEN <text>`,
+`press-key`, `hotkey`, `scroll`, `release --lock-epoch N`, `stop`, `audit`; `clawdline computer
+--help`). Work in the background and on `element_token`s first. One holder at a time:
+`computer_busy` names it. `computer_person_controlling` means wait for handback;
+`computer_stopped` only the person lifts; `computer_driver_quarantined` means an outcome is
+unknown, so never repeat it. When the screen needs the person, create a Note with kind
+`computer`. For a secret, run `clawdline computer preflight-secret --element TOKEN` first; it
+refuses `computer_target_unverified` where the platform cannot prove a secure field, and then no
+secret is read. A Session cannot install the driver or open permission prompts; the person does
+that at this machine. See `docs/computer.md`.
 
 ## 10. The board
 

@@ -1,4 +1,4 @@
-package http
+package main
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/domain/computer"
+	clawhttp "github.com/sainteye/clawdline/internal/transport/http"
 )
 
 // cuaDriver is the computer.Driver port over the cua-driver client. It only
@@ -87,6 +88,8 @@ func (d *cuaDriver) Status(context.Context) computer.DriverStatus {
 // other error is returned as it is: its delivery is unknown.
 func driverRefusal(err error) error {
 	switch {
+	case err == nil:
+		return nil
 	case errors.Is(err, cuadriver.ErrDriverMissing):
 		return computer.Refuse(computer.CodeDriverMissing, "the computer driver is not installed")
 	case errors.Is(err, cuadriver.ErrDriverIntegrityFailed):
@@ -164,4 +167,25 @@ func isJSONObject(s string) bool {
 		return false
 	}
 	return false
+}
+
+// The daemon's computer routes reach the pinned driver only through these
+// hooks: a transport package may not import an adapter.
+func init() {
+	clawhttp.SetComputerHooks(clawhttp.ComputerHooks{
+		NewDriver: func(stateDir string) computer.Driver {
+			return &cuaDriver{client: cuadriver.New(cuadriver.Options{StateDir: stateDir})}
+		},
+		Platform: func() (json.RawMessage, bool) {
+			st := cuadriver.PlatformStatus()
+			raw, _ := json.Marshal(st)
+			return raw, st.BackgroundPixelVerified
+		},
+		Install: func(ctx context.Context, stateDir string) error {
+			return driverRefusal(cuadriver.Install(ctx, cuadriver.InstallOptions{StateDir: stateDir}))
+		},
+		RequestPermission: func(ctx context.Context, permission string) error {
+			return driverRefusal(cuadriver.RequestPermissions(ctx, cuadriver.Permission(permission)))
+		},
+	})
 }

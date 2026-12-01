@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/domain/computer"
 )
@@ -25,22 +24,70 @@ type computerState struct {
 	// driver, platform, install and permission replace the cua-driver
 	// adapter and its setup calls; nil uses the real ones.
 	driver     computer.Driver
-	platform   func() cuadriver.Status
+	platform   func() (json.RawMessage, bool)
 	install    func(ctx context.Context, stateDir string) error
-	permission func(ctx context.Context, p cuadriver.Permission) error
+	permission func(ctx context.Context, p string) error
+}
+
+// ComputerHooks connect the computer routes to the platform driver; the
+// command wires them, because a transport package may not import an adapter.
+// A nil hook makes its route refuse computer_driver_missing.
+type ComputerHooks struct {
+	NewDriver         func(stateDir string) computer.Driver
+	Platform          func() (status json.RawMessage, backgroundPixelVerified bool)
+	Install           func(ctx context.Context, stateDir string) error
+	RequestPermission func(ctx context.Context, permission string) error
+}
+
+var (
+	computerHooksMu sync.Mutex
+	computerHooks   ComputerHooks
+)
+
+// SetComputerHooks installs the platform driver hooks for every Server.
+func SetComputerHooks(h ComputerHooks) {
+	computerHooksMu.Lock()
+	computerHooks = h
+	computerHooksMu.Unlock()
+}
+
+func currentComputerHooks() ComputerHooks {
+	computerHooksMu.Lock()
+	defer computerHooksMu.Unlock()
+	return computerHooks
+}
+
+var errComputerUnwired = computer.Refuse(computer.CodeDriverMissing, "this daemon has no computer driver")
+
+// missingDriver answers every call computer_driver_missing.
+type missingDriver struct{}
+
+func (missingDriver) ListTools(context.Context) ([]string, error) { return nil, errComputerUnwired }
+func (missingDriver) Call(context.Context, computer.CallRequest) (computer.CallResponse, error) {
+	return computer.CallResponse{}, errComputerUnwired
+}
+func (missingDriver) Close() error                         { return nil }
+func (missingDriver) QuarantineKill(context.Context) error { return nil }
+func (missingDriver) Status(context.Context) computer.DriverStatus {
+	return computer.DriverStatus{State: computer.DriverMissing}
 }
 
 // computerInstallTimeout bounds one driver install.
 const computerInstallTimeout = 3 * time.Minute
 
-func (s *Server) computerPlatform() cuadriver.Status {
+// computerPlatform is the desktop's own report and whether a coordinate
+// action is proven to reach only its window; unknown is unsupported.
+func (s *Server) computerPlatform() (json.RawMessage, bool) {
 	s.computerCtl.mu.Lock()
 	f := s.computerCtl.platform
 	s.computerCtl.mu.Unlock()
-	if f != nil {
-		return f()
+	if f == nil {
+		f = currentComputerHooks().Platform
 	}
-	return cuadriver.PlatformStatus()
+	if f == nil {
+		return json.RawMessage(`{"supported":false,"reason_code":"computer_driver_missing"}`), false
+	}
+	return f()
 }
 
 // computer is the one computer-control bridge on this daemon. The Bot Host
@@ -52,14 +99,22 @@ func (s *Server) computer() *computerbridge.Bridge {
 		return s.computerCtl.bridge
 	}
 	dir := s.cfg.Dir
+	hooks := currentComputerHooks()
 	driver := s.computerCtl.driver
 	if driver == nil {
-		driver = &cuaDriver{client: cuadriver.New(cuadriver.Options{StateDir: dir})}
+		driver = missingDriver{}
+		if hooks.NewDriver != nil {
+			driver = hooks.NewDriver(dir)
+		}
 		s.computerCtl.driver = driver
 	}
-	platform := cuadriver.PlatformStatus
+	platform := hooks.Platform
 	if s.computerCtl.platform != nil {
 		platform = s.computerCtl.platform
+	}
+	background := false
+	if platform != nil {
+		_, background = platform()
 	}
 	var stateDir string
 	if dir != "" {
@@ -68,7 +123,7 @@ func (s *Server) computer() *computerbridge.Bridge {
 	s.computerCtl.bridge = computerbridge.New(computerbridge.Options{
 		StateDir: stateDir, Driver: driver, Liveness: computerLiveness{s},
 		Secret:   computer.FailClosedSecretVerifier{},
-		Platform: computerbridge.Platform{BackgroundPixelVerified: platform().BackgroundPixelVerified},
+		Platform: computerbridge.Platform{BackgroundPixelVerified: background},
 	})
 	return s.computerCtl.bridge
 }
@@ -160,7 +215,7 @@ func onlyGet(w http.ResponseWriter, r *http.Request) bool {
 // computerStatusView is GET /v1/computer/status.
 type computerStatusView struct {
 	OK              bool                   `json:"ok"`
-	Platform        cuadriver.Status       `json:"platform"`
+	Platform        json.RawMessage        `json:"platform"`
 	Driver          computer.DriverStatus  `json:"driver"`
 	Enabled         bool                   `json:"enabled"`
 	Stopped         bool                   `json:"stopped"`
@@ -201,7 +256,8 @@ func (s *Server) computerStatusRoute(w http.ResponseWriter, r *http.Request) {
 	b := s.computer()
 	st := b.Status()
 	set := st.Settings
-	view := computerStatusView{OK: true, Platform: s.computerPlatform(), Driver: s.computerDriverStatus(r.Context()),
+	platform, _ := s.computerPlatform()
+	view := computerStatusView{OK: true, Platform: platform, Driver: s.computerDriverStatus(r.Context()),
 		Enabled: set.Enabled, Stopped: set.Stopped, StateError: st.StateError, AppPolicyMode: set.AppPolicyMode,
 		AllowedApps: len(set.AllowedApps), AllowForeground: set.AllowForeground, GrantExpiresAt: set.GrantExpiresAt,
 		Holder: st.Holder, Human: st.Human, Quarantined: st.Quarantined, Waiters: st.Waiters, AuditWriteFail: st.AuditFailed}
@@ -525,7 +581,7 @@ func (s *Server) computerPersonInputRoute(w http.ResponseWriter, r *http.Request
 // machine, so a Cloud caller is told so with a typed refusal.
 func (s *Server) computerPermissionRoute(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Permission cuadriver.Permission `json:"permission"`
+		Permission string `json:"permission"`
 	}
 	if !readComputerBody(w, r, 1024, &in) {
 		return
@@ -538,7 +594,7 @@ func (s *Server) computerPermissionRoute(w http.ResponseWriter, r *http.Request)
 		writeComputerError(w, computer.Refuse(computer.CodeLocalActionRequired, "permission prompts open only at this machine"))
 		return
 	}
-	if in.Permission != cuadriver.Accessibility && in.Permission != cuadriver.ScreenRecording {
+	if in.Permission != "accessibility" && in.Permission != "screen_recording" {
 		writeComputerError(w, computer.Refuse(computer.CodeBadRequest, "permission must be accessibility or screen_recording"))
 		return
 	}
@@ -546,12 +602,16 @@ func (s *Server) computerPermissionRoute(w http.ResponseWriter, r *http.Request)
 	ask := s.computerCtl.permission
 	s.computerCtl.mu.Unlock()
 	if ask == nil {
-		ask = cuadriver.RequestPermissions
+		ask = currentComputerHooks().RequestPermission
+	}
+	if ask == nil {
+		writeComputerError(w, errComputerUnwired)
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	if err := ask(ctx, in.Permission); err != nil {
-		writeComputerError(w, driverRefusal(err))
+		writeComputerError(w, err)
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "permission": in.Permission})
@@ -569,14 +629,16 @@ func (s *Server) computerInstallRoute(w http.ResponseWriter, r *http.Request) {
 	install := s.computerCtl.install
 	s.computerCtl.mu.Unlock()
 	if install == nil {
-		install = func(ctx context.Context, dir string) error {
-			return cuadriver.Install(ctx, cuadriver.InstallOptions{StateDir: dir})
-		}
+		install = currentComputerHooks().Install
+	}
+	if install == nil {
+		writeComputerError(w, errComputerUnwired)
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), computerInstallTimeout)
 	defer cancel()
 	if err := install(ctx, s.cfg.Dir); err != nil {
-		r := driverRefusal(err)
+		r := err
 		if computer.CodeOf(r) == "" {
 			rr := computer.Refuse(computer.CodeDriverUnavailable, "the driver could not be installed")
 			rr.Detail = err.Error()

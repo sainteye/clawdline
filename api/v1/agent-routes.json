@@ -1023,6 +1023,71 @@
       "method": "*",
       "pattern": "/v1/orchestrator/resources/",
       "guide": "callback"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/status",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/commands",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/preflight-secret",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/release",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/stop",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/resume",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/control",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/settings",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/audit",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/person/snapshot",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/person/input",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/setup/request-permission",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/setup/install-driver",
+      "guide": "connect"
     }
   ]
 }

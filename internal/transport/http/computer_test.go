@@ -14,7 +14,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/cloudkeys"
-	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
@@ -95,12 +94,12 @@ func newComputerFixture(t *testing.T) *computerFixture {
 	}
 	d := &fakeComputerDriver{}
 	s.computerCtl.driver = d
-	s.computerCtl.platform = func() cuadriver.Status {
-		return cuadriver.Status{Supported: true, Platform: "test", BackgroundPixelVerified: true}
+	s.computerCtl.platform = func() (json.RawMessage, bool) {
+		return json.RawMessage(`{"supported":true,"platform":"test"}`), true
 	}
 	// Never download a driver or open System Settings from a test.
 	s.computerCtl.install = func(context.Context, string) error { return errors.New("test install") }
-	s.computerCtl.permission = func(context.Context, cuadriver.Permission) error { return nil }
+	s.computerCtl.permission = func(context.Context, string) error { return nil }
 	f := &computerFixture{s: s, h: s.Handler(), driver: d, conv: computerConv, pane: p}
 	var err error
 	if f.local, f.machine, err = s.CloudCredentials(); err != nil {
@@ -372,24 +371,5 @@ func TestComputerEndToEndThroughTheRoutes(t *testing.T) {
 	f.pane.mu.Unlock()
 	if (computerLiveness{f.s}).IsLive(computer.Actor{Kind: computer.ActorSession, ID: f.conv, Incarnation: sessionIncarnation("pane-computer", 7)}) {
 		t.Fatal("an idle Session is live")
-	}
-}
-
-func TestComputerDriverRefusalsAreKnownNotDelivered(t *testing.T) {
-	for err, code := range map[error]computer.RefusalCode{
-		cuadriver.ErrDriverMissing: computer.CodeDriverMissing, cuadriver.ErrDriverIntegrityFailed: computer.CodeDriverIntegrityFailed,
-		cuadriver.ErrPlatformUnsupported: computer.CodePlatformUnsupported,
-	} {
-		if got := computer.CodeOf(driverRefusal(err)); got != code {
-			t.Errorf("%v -> %q", err, got)
-		}
-	}
-	if computer.CodeOf(driverRefusal(cuadriver.ErrDriverUnavailable)) != "" {
-		t.Error("an unknown delivery became a refusal")
-	}
-	res, err := normalizeToolResult(cuadriver.ToolResult{Content: []json.RawMessage{
-		json.RawMessage(`{"type":"text","text":"{\"windows\":[]}"}`), json.RawMessage(`{"type":"image","data":"cG5n","mimeType":"image/png"}`)}})
-	if err != nil || string(res.Result) != `{"windows":[]}` || string(res.Image) != "png" {
-		t.Fatalf("normalized %+v %v", res, err)
 	}
 }

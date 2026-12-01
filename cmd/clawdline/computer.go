@@ -11,6 +11,15 @@ import (
 	"strings"
 )
 
+// surfaceCommand runs `clawdline browser` or `clawdline computer`.
+func surfaceCommand(name string, args []string) {
+	if name == "computer" {
+		computerCommand(args)
+		return
+	}
+	browserCommand(args)
+}
+
 func computerCommand(args []string) {
 	os.Exit(runComputer(args, os.Getenv, os.Stdin, os.Stdout, os.Stderr, func() (*broker, error) { return openBroker(0) }))
 }

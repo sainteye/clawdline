@@ -1,6 +1,6 @@
 # Agent routes in this build
 
-Generated from the registered routes and `api/v1/agent-routes.json`; API level: 138. Read `clawdline guide` first, then the part named below. A route here is discoverability, **not authorization or proof of completion**. For an action under a prefix, its input, permission, refusals, and receipt must be stated by that part and this build's schema. If the part does not specify that action, treat the route as unavailable to an Agent. Stop on a missing capability or version, mismatched identity, or unknown outcome; do not switch machines or use an older interface.
+Generated from the registered routes and `api/v1/agent-routes.json`; API level: 139. Read `clawdline guide` first, then the part named below. A route here is discoverability, **not authorization or proof of completion**. For an action under a prefix, its input, permission, refusals, and receipt must be stated by that part and this build's schema. If the part does not specify that action, treat the route as unavailable to an Agent. Stop on a missing capability or version, mismatched identity, or unknown outcome; do not switch machines or use an older interface.
 
 | Method | Registered route | Since API level | Agent guide | Human goal |
 | --- | --- | ---: | --- | --- |
@@ -58,6 +58,19 @@ Generated from the registered routes and `api/v1/agent-routes.json`; API level: 
 | `*` | `/v1/cloud/viewer/machines` | 4 | `clawdline guide cloud` | `docs/user/cloud-first-look.md` |
 | `*` | `/v1/cloud/viewer/receipts` | 4 | `clawdline guide cloud` | `docs/user/cloud-first-look.md` |
 | `*` | `/v1/cloud/viewer/sessions` | 4 | `clawdline guide cloud` | `docs/user/cloud-first-look.md` |
+| `*` | `/v1/computer/audit` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/commands` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/control` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/person/input` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/person/snapshot` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/preflight-secret` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/release` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/resume` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/settings` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/setup/install-driver` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/setup/request-permission` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/status` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
+| `*` | `/v1/computer/stop` | 139 | `clawdline guide connect` | `docs/user/first-session.md` |
 | `*` | `/v1/connection-health/` | 24 | `clawdline guide connect` | `docs/user/first-session.md` |
 | `*` | `/v1/devstacks` | 1 | `clawdline guide project` | `docs/user/projects.md` |
 | `*` | `/v1/diagnostics` | 1 | `clawdline guide connect` | `docs/user/first-session.md` |

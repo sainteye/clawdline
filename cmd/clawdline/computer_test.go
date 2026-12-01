@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
+	"github.com/sainteye/clawdline/internal/domain/computer"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -132,4 +134,23 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n += n
 	return n, err
+}
+
+func TestComputerDriverRefusalsAreKnownNotDelivered(t *testing.T) {
+	for err, code := range map[error]computer.RefusalCode{
+		cuadriver.ErrDriverMissing: computer.CodeDriverMissing, cuadriver.ErrDriverIntegrityFailed: computer.CodeDriverIntegrityFailed,
+		cuadriver.ErrPlatformUnsupported: computer.CodePlatformUnsupported,
+	} {
+		if got := computer.CodeOf(driverRefusal(err)); got != code {
+			t.Errorf("%v -> %q", err, got)
+		}
+	}
+	if computer.CodeOf(driverRefusal(cuadriver.ErrDriverUnavailable)) != "" {
+		t.Error("an unknown delivery became a refusal")
+	}
+	res, err := normalizeToolResult(cuadriver.ToolResult{Content: []json.RawMessage{
+		json.RawMessage(`{"type":"text","text":"{\"windows\":[]}"}`), json.RawMessage(`{"type":"image","data":"cG5n","mimeType":"image/png"}`)}})
+	if err != nil || string(res.Result) != `{"windows":[]}` || string(res.Image) != "png" {
+		t.Fatalf("normalized %+v %v", res, err)
+	}
 }

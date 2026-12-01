@@ -239,11 +239,8 @@ func (g *gate) viaTailscale(r *http.Request) bool {
 
 // access is what the gate learned about a request, for the handlers behind it.
 type access struct {
-	machine bool
-	verdict auth.Verdict
-	// localBearer is this machine's own token sent as a header bearer: a
-	// script or the CLI, never the console page, whatever actor it names.
-	localBearer bool
+	machine, localBearer bool // localBearer: this machine's own token as a bare header bearer (a script, the CLI)
+	verdict              auth.Verdict
 	// gate is the gate that judged the request, so a handler that answers a
 	// question about the door (health's `password`) asks the authority that
 	// made this verdict and no other.
@@ -426,14 +423,8 @@ func machineScoped(p string) bool {
 	if p == "/v1/snippets" || strings.HasPrefix(p, "/v1/snippets/") {
 		return true
 	}
-	// The browser bridge (browser.go): an agent's commands and the native
-	// messaging host's poll. Each handler says which of machine and person it takes.
-	if strings.HasPrefix(p, "/v1/browser/") {
-		return true
-	}
-	// Computer control (computer.go): a Session's commands, release, stop,
-	// status and its own audit; each handler names who it takes.
-	if strings.HasPrefix(p, "/v1/computer/") {
+	// The browser and computer bridges (browser.go, computer.go): each handler says which of machine and person it takes.
+	if strings.HasPrefix(p, "/v1/browser/") || strings.HasPrefix(p, "/v1/computer/") {
 		return true
 	}
 	// A Session's Ops documents: `clawdline ops` reads and resolves them.

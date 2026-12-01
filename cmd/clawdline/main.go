@@ -116,10 +116,8 @@ func main() {
 		toolboxCommand(os.Args[2:])
 	case "codegraph":
 		codegraphCommand(os.Args[2:])
-	case "browser":
-		browserCommand(os.Args[2:])
-	case "computer":
-		computerCommand(os.Args[2:])
+	case "browser", "computer":
+		surfaceCommand(os.Args[1], os.Args[2:])
 	case "browser-host":
 		browserHostCommand()
 	case "doctor":
@@ -338,7 +336,6 @@ func serve() {
 	}
 	defer stopCodeGraph()
 	defer srv.CloseTaskResources()
-	defer srv.CloseComputer()
 	defer srv.StopGitHub()
 	stopIssueSync := srv.StartIssueSync(cloudCtx)
 	defer stopIssueSync()
