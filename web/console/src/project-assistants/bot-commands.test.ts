@@ -1,7 +1,7 @@
 import type * as W from "@clawdline/contract"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { commandEnding, readCommand } from "./bot-commands.ts"
+import { BOT_COMMANDS_BEAT_MS, commandEnding, commandsBeat, readCommand, shownCommands } from "./bot-commands.ts"
 import { openShell, stepShell } from "../session/background.ts"
 import { words } from "./words.ts"
 import type { SourceClient } from "./client.ts"
@@ -38,4 +38,13 @@ test("the Shell panel opened on a Bot command shows its output, then its exit st
 test("a command the Bot no longer lists is the ordinary end of watching it", async () => {
   const gone = { commandOutput: async () => { throw { contract_version: "v1", error: { code: "pa_not_found" } } } } as unknown as SourceClient
   await assert.rejects(readCommand(gone, key, "b2yfp7ejc", words("en"), new AbortController().signal), (e: { code?: string }) => e.code === "not_found")
+})
+
+test("a Bot's chat lists only running commands, and keeps reading while one runs after its turn", () => {
+  const listed = [command({ id: "b1" }), command({ id: "b2", ended: true }), command({ id: "b3", ended: true, stopped: true })]
+  assert.deepEqual(shownCommands(listed).map(c => c.id), ["b1"])
+  assert.deepEqual(shownCommands([command({ ended: true, exit_code: 0 })]), [])
+  assert.equal(commandsBeat(false, true), BOT_COMMANDS_BEAT_MS)
+  assert.equal(commandsBeat(true, false), BOT_COMMANDS_BEAT_MS)
+  assert.equal(commandsBeat(false, false), 0)
 })
