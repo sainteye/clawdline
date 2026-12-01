@@ -76,7 +76,7 @@ web/console/src/project-assistants/ImageViewer.tsx	useImageZoom	170	45
 web/console/src/project-assistants/MessageReactions.tsx	MessageReactions	120	39
 web/console/src/project-assistants/OutputViewer.tsx	OutputViewer	126	39
 web/console/src/project-assistants/PaMenu.tsx	PaMenu	110	29
-web/console/src/project-assistants/Routines.tsx	RoutinePanel	224	87
+web/console/src/project-assistants/Routines.tsx	RoutinePanel	224	86
 web/console/src/project-assistants/fixtures.ts	fixtureSource	476	122
 web/console/src/project-assistants/read-views.ts	readView	155	72
 web/console/src/project-assistants/tower/BotTower.tsx	BotTower	363	108
