@@ -6,6 +6,7 @@ for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el
 chrome.runtime.sendMessage({ type: "status" }).then((s) => {
   const key = !s ? "statusConnecting"
     : s.host === "missing" ? "statusNoHost"
+    : s.daemon === "connected" && s.extensionOutdated ? "statusUpdateAvailable"
     : s.daemon === "connected" ? "statusReady"
     : s.daemon === "unreachable" ? "statusNoDaemon"
     : "statusConnecting"

@@ -40,7 +40,7 @@ func (s scopedTab) ended() bool {
 // lost, or when it arrived after the execution ended.
 func (b *Bridge) admitScopedOpen(info HostInfo, c Command) error {
 	if info.ScopedTabs != "1" {
-		return SetupRequired
+		return ExtensionReloadRequired
 	}
 	if b.stateErr != nil {
 		return StateWriteFailed

@@ -3,10 +3,11 @@ package browserbridge
 import "strings"
 
 const (
-	SetupRequired      Refusal = "browser_setup_required"
-	NativeTools        Refusal = "browser_native_tools"
-	SessionBusy        Refusal = "browser_session_busy"
-	SessionChoicesFull Refusal = "browser_session_limit"
+	SetupRequired           Refusal = "browser_setup_required"
+	ExtensionReloadRequired Refusal = "browser_extension_reload_required"
+	NativeTools             Refusal = "browser_native_tools"
+	SessionBusy             Refusal = "browser_session_busy"
+	SessionChoicesFull      Refusal = "browser_session_limit"
 )
 
 func (b *Bridge) Mode() string { b.mu.Lock(); defer b.mu.Unlock(); return b.mode }

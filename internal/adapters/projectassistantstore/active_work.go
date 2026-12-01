@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"iter"
 
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
+
+var _ app.WorkLinkLookupRepository = (*Store)(nil)
 
 // A work link counts as active until it fails, completes, lands or becomes
 // unknown; a background task until it reaches a terminal turn state. Keep the
@@ -157,18 +160,51 @@ ORDER BY t.id LIMIT ?`, machine, after, pa.MaxPageRows)
 	return ids, rows.Err()
 }
 
-// ClosedRootWorkRepairs finds active WorkLinks whose Bot-opened Root Assignment
-// has already closed or failed, so startup reconciliation settles links that
-// missed a live closure effect.
+// WorkLinkHolders returns up to pa.MaxPageRows Bots on machine that currently
+// hold a projected WorkLink with ID workID, ordered strictly after bot id after.
+func (s *Store) WorkLinkHolders(ctx context.Context, machine, workID, after string) ([]pa.BotKey, error) {
+	if machine == "" || workID == "" {
+		return nil, nil
+	}
+	rows, err := s.reader.QueryContext(ctx, `
+SELECT bot
+FROM project_assistant_bot_facts
+WHERE machine=? AND collection=? AND member=? AND bot>?
+ORDER BY bot
+LIMIT ?`, machine, factWorkLinks, workID, after, pa.MaxPageRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []pa.BotKey
+	for rows.Next() {
+		var bot string
+		if err := rows.Scan(&bot); err != nil {
+			return nil, err
+		}
+		keys = append(keys, pa.BotKey{MachineID: machine, BotID: bot})
+	}
+	return keys, rows.Err()
+}
+
+// ClosedRootWorkRepairs finds Bot-opened Root Assignments that have already
+// closed, failed, or delivered while any Bot on the same machine still holds
+// an active WorkLink (or an unsettled non-owner completed WorkLink) for them.
 func (s *Store) ClosedRootWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
 	rows, err := s.reader.QueryContext(ctx, `
-SELECT r.id
+SELECT DISTINCT r.id
 FROM project_assistant_bots b `+factJoinSQL(factWorkLinks, "w", "b")+`
 JOIN broker_root_assignments r ON r.id=json_extract(w.value,'$.task_id')
 WHERE b.machine=? AND r.id>? AND json_valid(r.record)
 AND json_extract(r.record,'$.bot_owner.fence.key.machine_id')=b.machine
-AND json_extract(r.record,'$.bot_owner.fence.key.bot_id')=b.bot
-AND json_extract(w.value,'$.state') IN `+activeWorkLinkStatesSQL+`
+AND (
+	json_extract(w.value,'$.state') IN `+activeWorkLinkStatesSQL+`
+	OR (
+		json_extract(r.record,'$.bot_owner.fence.key.bot_id')<>b.bot
+		AND json_extract(w.value,'$.state')='completed'
+		AND coalesce(json_extract(w.value,'$.landing'),'') NOT IN ('landed','incorporated','abandoned','nothing_to_land')
+	)
+)
 AND (
 	json_extract(r.record,'$.closure') IS NOT NULL
 	OR json_extract(r.record,'$.state')='failed'

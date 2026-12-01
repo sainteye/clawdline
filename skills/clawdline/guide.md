@@ -1740,6 +1740,7 @@ clawdline browser --help
 - `browser_person_controlling`: the person has taken the tab over. Wait; do not retry in a loop.
 - `browser_stopped`: the person stopped the Clawdline browser channel. Do not retry.
 - `browser_setup_required` or `browser_extension_missing`: the selected Chrome is not ready. Ask the person to set it up from Settings → Chrome. Do not invent installation success or silently substitute another browser for an explicit request.
+- `browser_extension_reload_required`: Chrome is connected and its Clawdline extension is too old for a scheduled open. Ask the person to follow the update steps in Settings → Chrome. With a stable-folder install, turn on Developer mode at `chrome://extensions` and click the reload arrow. An older one-off folder needs the one-time move to the stable folder.
 - `browser_disabled`: this browser's automatic switch is off. Only the person's explicit request permits `--explicit` for this Session.
 - `browser_native_tools`: use your available native tools; this refusal did not execute a browser action.
 - `browser_session_busy` or `browser_tab_closing`: wait for the admitted operation; do not switch to replay it.

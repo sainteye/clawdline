@@ -131,3 +131,29 @@ func TestTheWorkerVersionIsTheManifestVersion(t *testing.T) {
 		t.Fatalf("worker.js lacks %s", want)
 	}
 }
+
+func TestExtensionOlderUsesChromeVersionOrder(t *testing.T) {
+	for _, tc := range []struct {
+		running, target string
+		older           bool
+	}{
+		{"0.5.0", "0.5.3", true},
+		{"0.5.10", "0.5.3", false},
+		{"0.9.0", "0.10.0", true},
+		{"0.5.3", "0.5.3", false},
+		{"1.256", "1.256.0.0", false},
+		{"1.256", "1.256.0.1", true},
+		{"", "0.5.3", false},
+		{"unknown", "0.5.3", false},
+		{"0.5.3", "unknown", false},
+		{"0.0.0", "0.5.3", false},
+		{"0.5.02", "0.5.3", false},
+		{"0.5.+2", "0.5.3", false},
+		{"0.5.65536", "0.6", false},
+		{"0.1.0.0.0", "0.5.3", false},
+	} {
+		if got := ExtensionOlder(tc.running, tc.target); got != tc.older {
+			t.Errorf("ExtensionOlder(%q, %q) = %t, want %t", tc.running, tc.target, got, tc.older)
+		}
+	}
+}

@@ -132,6 +132,7 @@
   "http.1a4cfddd559a6ac6": "No live session is bound to that conversation id; a handoff is sent by a session that is here.",
   "http.1ac5a62c771a7f54": "Could not write the respawned task file.",
   "http.1b5e8f62b5d97634": "images must contain 1…6 local files.",
+  "http.c2bc0f0c77214170": "Chrome is connected and needs a newer Clawdline extension. Follow the extension update steps in Settings, Chrome.",
   "http.fa2bc2218e84d001": "An item needs an assigned owner before its execution can move.",
   "http.1ba9125f73cd67eb": "The target Session has no unique live conversation.",
   "http.1bac403693702209": "One call adds at most 20 to-dos; nothing was added.",

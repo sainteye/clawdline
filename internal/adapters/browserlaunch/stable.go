@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/sainteye/clawdline/extension"
@@ -44,6 +46,41 @@ var EmbeddedVersion = sync.OnceValue(func() string {
 	}
 	return manifest.Version
 })
+
+// ExtensionOlder reports a known Chrome extension version that precedes target.
+// Chrome compares up to four decimal components, padding omitted components with zero.
+func ExtensionOlder(running, target string) bool {
+	got, gotOK := extensionVersion(running)
+	want, wantOK := extensionVersion(target)
+	if !gotOK || !wantOK {
+		return false
+	}
+	for i, component := range got {
+		if component != want[i] {
+			return component < want[i]
+		}
+	}
+	return false
+}
+
+func extensionVersion(version string) ([4]uint64, bool) {
+	var parsed [4]uint64
+	parts := strings.SplitN(version, ".", len(parsed)+1)
+	if len(parts) > len(parsed) {
+		return parsed, false
+	}
+	for i, part := range parts {
+		if len(part) > 1 && part[0] == '0' {
+			return parsed, false
+		}
+		n, err := strconv.ParseUint(part, 10, 16)
+		if err != nil {
+			return parsed, false
+		}
+		parsed[i] = n
+	}
+	return parsed, parsed != [4]uint64{}
+}
 
 var stableMu sync.Mutex
 

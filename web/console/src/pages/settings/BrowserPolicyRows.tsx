@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 import { nextWord, type NextWord } from "../../next-strings.js"
+import { chromeExtensionOutdated } from "../../session/browser-extension.js"
 import { openBrowserSetup } from "../../session/BrowserSetup.js"
 import type { BrowserMode, BrowserPolicy, BrowserProfileReadiness } from "./api.js"
 import { Switch } from "./Switch.js"
@@ -30,7 +31,6 @@ export function placeBrowser(order: readonly BrowserMode[], browser: BrowserMode
  */
 export function BrowserPolicyRows({ policy, profiles, wanted, busy, supported, onChange }: {
   policy: BrowserPolicy
-  /** The extension version this build carries (status `extension_version`). */
   wanted?: string
   profiles?: Partial<Record<BrowserMode, BrowserProfileReadiness>>
   busy: boolean
@@ -102,14 +102,13 @@ export function BrowserPolicyRows({ policy, profiles, wanted, busy, supported, o
       {order.map((browser, index) => {
         const title = nextWord(TITLES[browser])
         const automatic = policy.automatic[browser]
-        const ready = browser === "native" || profiles?.[browser]?.ready === true
-        // A connected Chrome running another release than this build carries.
-        // The usual Chrome on the stable folder picks it up at its next start
-        // (or from the reload arrow now); on an older one-off folder it needs
-        // the one-time move; the test Chrome relaunches itself when idle.
-        const host = profiles?.[browser]?.host
-        const behind = browser !== "native" && ready && !!wanted && host?.version !== wanted
-        const update: NextWord | null = !behind ? null : browser === "isolated" ? "browserPolicyIsolatedPending" : host?.folder === "stable" ? "browserPolicyApply" : "browserPolicyMove"
+        const profile = profiles?.[browser]
+        const ready = browser === "native" || profile?.ready === true
+        const host = profile?.host
+        const outdated = chromeExtensionOutdated(profile, wanted)
+        const update: NextWord | null = !outdated ? null
+          : browser === "isolated" ? "browserPolicyIsolatedPending"
+          : host?.folder === "stable" ? "browserPolicyApply" : "browserPolicyMove"
         const id = "browser-policy-" + browser
         const offset = shift(index)
         return <li key={browser} data-browser={browser} data-dragging={drag?.browser === browser ? "true" : undefined}

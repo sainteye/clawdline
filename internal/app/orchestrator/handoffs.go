@@ -1267,9 +1267,15 @@ const EffectAssistantRootDelivered = "bot.root.delivered"
 // closed without reporting delivery so its WorkLink stops counting as running.
 const EffectAssistantRootClosed = "bot.root.closed"
 
+// EffectAssistantRootReconciled refreshes WorkLink projections (including any
+// non-owner mirrored links) when an already-delivered Bot-opened Root closes,
+// without sending a closure notice or waking another review turn.
+const EffectAssistantRootReconciled = "bot.root.reconciled"
+
 func init() {
 	effectHandlers[EffectAssistantRootDelivered] = effectHandler{idempotent: true, run: runAssistantRootDelivered}
 	effectHandlers[EffectAssistantRootClosed] = effectHandler{idempotent: true, run: runAssistantRootClosed}
+	effectHandlers[EffectAssistantRootReconciled] = effectHandler{idempotent: true, run: runAssistantRootReconciled}
 }
 
 // AssistantRootDelivery carries a Bot-opened Root’s report to the Bot host.
@@ -1380,6 +1386,14 @@ func runAssistantRootClosed(ctx context.Context, b *Broker, e store.Effect) effe
 		return effectResult{state: store.EffectFailed, outcome: "root_not_bot_owned"}
 	}
 	if a.BotOwner.DeliveredAt != 0 {
+		if b.AssistantRootChanged != nil {
+			if err := b.AssistantRootChanged(HostContext(ctx), a.ID); err != nil {
+				if AssistantWorkRefused(pa.Code(err)) || b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
+					return effectResult{state: store.EffectFailed, outcome: string(pa.Code(err))}
+				}
+				return effectResult{deferErr: err}
+			}
+		}
 		return effectResult{state: store.EffectDone, outcome: "bot_already_delivered"}
 	}
 	if a.Closure == nil && a.State != AssignmentFailed {
@@ -1428,4 +1442,31 @@ func runAssistantRootClosed(ctx context.Context, b *Broker, e store.Effect) effe
 		return effectResult{deferErr: err}
 	}
 	return effectResult{state: store.EffectDone, outcome: "bot_root_closure_synced"}
+}
+
+func runAssistantRootReconciled(ctx context.Context, b *Broker, e store.Effect) effectResult {
+	a, err := b.RootAssignmentByID(ctx, e.Subject)
+	if err != nil {
+		if isNotFound(err) {
+			return effectResult{state: store.EffectFailed, outcome: "root_missing"}
+		}
+		return effectResult{deferErr: err}
+	}
+	if a.BotOwner == nil {
+		return effectResult{state: store.EffectFailed, outcome: "root_not_bot_owned"}
+	}
+	sink := b.AssistantRootChanged
+	if sink == nil {
+		if b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
+			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
+		}
+		return effectResult{deferErr: errors.New("Bot Root reconcile host is unavailable")}
+	}
+	if err := sink(HostContext(ctx), a.ID); err != nil {
+		if AssistantWorkRefused(pa.Code(err)) || b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
+			return effectResult{state: store.EffectFailed, outcome: string(pa.Code(err))}
+		}
+		return effectResult{deferErr: err}
+	}
+	return effectResult{state: store.EffectDone, outcome: "bot_root_reconciled"}
 }

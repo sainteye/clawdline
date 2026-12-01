@@ -101,6 +101,7 @@ function timeOf(at: number): string {
 const WHY: Record<string, NextWord> = {
  browser_disabled:"browserAuditWhyDisabled", browser_wrong_mode:"browserAuditWhyMode",browser_tab_closing:"browserAuditWhyClosing",
   browser_stopped: "browserAuditWhyStopped", browser_person_controlling: "browserAuditWhyPerson", browser_timeout: "browserAuditWhyTimeout",
+  browser_extension_reload_required: "browserGuideApplyTitle",
 }
 
 /** Why an action was not done: the bridge's own refusals in words, the extension's message as it said it. */
