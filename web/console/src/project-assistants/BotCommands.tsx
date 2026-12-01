@@ -8,7 +8,7 @@ import { elapsedWords } from "../session/working-clock.js"
 import * as L from "../legacy/bridge.js"
 import { useNow, useRead } from "../reads/hooks.js"
 import "../session/background.css"
-import { BOT_COMMANDS_BEAT_MS, commandEnding, commandShell, readCommand } from "./bot-commands"
+import { commandShell, commandsBeat, readCommand, shownCommands } from "./bot-commands"
 
 /**
  * The Bot's background commands at the end of its chat: one line for each,
@@ -16,7 +16,7 @@ import { BOT_COMMANDS_BEAT_MS, commandEnding, commandShell, readCommand } from "
  * opens the Session's Shell panel over the chat, where its browser panel
  * sits, read-only. Commands run only within the Bot's turn, so the list is
  * read again every few seconds while `active` (its chat has a turn running)
- * and once more when the turn ends.
+ * or a listed command still runs. An ended command leaves the list.
  */
 export function BotCommands({ source, bot, active, w }: {
   source: SourceClient
@@ -28,10 +28,14 @@ export function BotCommands({ source, bot, active, w }: {
   const strip = useRef<HTMLDivElement>(null)
   const supported = bot.agent === "claude" && source.canCommands?.() === true && !!source.commands && !!source.commandOutput
   const subject = JSON.stringify([source.authorizationRevision, bot.key.machine_id, bot.key.bot_id, active])
+  // Whether the last read listed a running command; it keeps the reads
+  // going after the turn ends until that command has ended.
+  const [running, setRunning] = useState(false)
   const list = useRead(supported ? subject : null, signal => source.commands!(bot.key, signal).then(got => got.commands),
-    { keep: true, everyMs: active ? BOT_COMMANDS_BEAT_MS : 0 })
-  const commands = list.data ?? []
-  const now = useNow(1000, commands.some(c => !c.ended)) / 1000
+    { keep: true, everyMs: commandsBeat(active, running) })
+  const commands = shownCommands(list.data ?? [])
+  if (running !== commands.length > 0) setRunning(commands.length > 0)
+  const now = useNow(1000, commands.length > 0) / 1000
   if (!supported || !commands.length && !opened) return null
   const chat = strip.current?.closest("section.pa-chat-layout")
   return <div className="pa-commands" aria-label={L.strings.webShells} ref={strip}>
@@ -40,9 +44,9 @@ export function BotCommands({ source, bot, active, w }: {
         return <div className="bg-strip" key={c.id} data-open="off">
           <button className="bg-strip-line" type="button" data-command={c.id} title={L.strings.webShellOpen}
             onClick={() => setOpened(commandShell(c))}>
-            <span className="dot" data-live={c.ended ? "off" : "on"} />
+            <span className="dot" data-live="on" />
             <span className="said">{c.command || c.what || c.id}</span>
-          <span className="at">{c.ended ? commandEnding(c, w) : elapsedWords(now - started)}</span>
+            <span className="at">{elapsedWords(now - started)}</span>
             <span className="chev" aria-hidden="true">›</span>
           </button>
         </div>
