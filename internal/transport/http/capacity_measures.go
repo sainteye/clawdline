@@ -18,6 +18,7 @@ var capacityMeasureAreas = []struct {
 	{"cache", (*Server).cacheCapacityMeasures},
 	{"callback", (*Server).callbackCapacityMeasures},
 	{"cloud", (*Server).cloudCapacityMeasures},
+	{"computer", (*Server).computerCapacityMeasures},
 	{"console", (*Server).consoleCapacityMeasures},
 	{"daemon", (*Server).daemonCapacityMeasures},
 	{"intent", (*Server).intentCapacityMeasures},

@@ -10256,6 +10256,413 @@
   },
   {
     "Register": "daemon",
+    "Name": "computer.allowlist_apps",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 128,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxAllowlistApps"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.audit_page_rows",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 200,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxAuditPageRows"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.audit_row_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 4096,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxAuditRowBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.audit_rows",
+    "Class": "journal",
+    "Unit": "rows",
+    "Limit": 2000,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Routine": true,
+    "Sources": [
+      "internal/app/computerbridge.MaxAuditRows"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.call_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 55,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.command_arg_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 65536,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxArgBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.driver_download_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 67108864,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxDriverDownloadBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.driver_extract_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 134217728,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxDriverExtractBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.driver_line_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 4194304,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxDriverLineBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.holder_lapse_seconds",
+    "Class": "idempotency",
+    "Unit": "seconds",
+    "Limit": 20,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.lock_wait_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 30,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.lock_waiters",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 16,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxLockWaiters"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.person_lease_seconds",
+    "Class": "idempotency",
+    "Unit": "seconds",
+    "Limit": 120,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.person_poll_milliseconds",
+    "Class": "buffer",
+    "Unit": "milliseconds",
+    "Limit": 1000,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.result_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 786432,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxResultBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.settings_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 65536,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxSettingsBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.snapshot_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 524288,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxSnapshotBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.snapshot_dimension",
+    "Class": "buffer",
+    "Unit": "pixels",
+    "Limit": 1280,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxSnapshotDimension"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.stdin_text_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 16384,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/computerbridge.MaxStdinTextBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.target_snapshots",
+    "Class": "observation",
+    "Unit": "rows",
+    "Limit": 64,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Routine": true,
+    "Sources": [
+      "internal/app/computerbridge.MaxTargetSnapshots"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.target_windows",
+    "Class": "observation",
+    "Unit": "rows",
+    "Limit": 256,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Routine": true,
+    "Sources": [
+      "internal/app/computerbridge.MaxTargetWindows"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "console.assistant_facts_read_milliseconds",
     "Class": "buffer",
     "Unit": "milliseconds",

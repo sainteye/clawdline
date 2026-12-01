@@ -33,6 +33,7 @@ var areas = []area{
 	{"cache", []string{"cache"}, cacheBounds},
 	{"callback", []string{"callback"}, callbackBounds},
 	{"cloud", []string{"cloud"}, cloudBounds},
+	{"computer", []string{"computer"}, computerBounds},
 	{"console", []string{"console"}, consoleBounds},
 	{"daemon", []string{"audit", "deploy", "devices", "diagnostics", "log", "notification", "push", "settings", "sse"}, daemonBounds},
 	{"intent", []string{"intent"}, intentBounds},
