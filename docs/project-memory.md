@@ -118,6 +118,12 @@ The types are in `api/v1/projects.schema.json`. A store that cannot be written a
 client's add still works; the CLI and the daemon ship as one binary, and an older daemon refuses a
 `group` field it does not know with `bad_request` rather than dropping it.
 
+The lead Bot reaches the same store without the orchestrator token through its owned MCP tool
+`manage_project_memory` (list, show, add, update, forget), offered only in the current Lead's
+direct turn with the person, the same gate as `manage_project_charter`. Its `update` keeps every
+field it leaves out, as the CLI's does. A Project Bot, or the Lead answering another Bot, is not
+offered the tool and is refused `lead_user_turn` if it calls it.
+
 ## Dreaming and recovery
 
 The daemon checks every five minutes. The first pass and weekly reviews wait for five minutes

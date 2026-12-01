@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/memory"
 	acp "github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
@@ -140,6 +142,7 @@ func TestHostOwnedMCPPeer(t *testing.T) {
 			work["project"] = "fixture-repository"
 			if leadDispatch {
 				runLeadCharterMCPPeer(request("tools/list", 2, nil), call, check, failPeer)
+				runLeadProjectMemoryMCPPeer(request("tools/list", 2, nil), call, check, failPeer)
 				work["brief"] = "Inspect the repository. Make no changes."
 				work["claims"] = []string{}
 			} else {
@@ -147,6 +150,14 @@ func TestHostOwnedMCPPeer(t *testing.T) {
 					failPeer(20, "a Project Bot was offered the direct charter tool")
 				}
 				refused := call("manage_project_charter", map[string]any{"action": "save_text", "project": "fixture-repository", "base_version": 0, "text": "Unauthorized."})
+				check(refused, true)
+				if !strings.Contains(string(refused), string(pa.ScopeDenied)) {
+					failPeer(20, string(refused))
+				}
+				if strings.Contains(string(request("tools/list", 2, nil)), `"name":"manage_project_memory"`) {
+					failPeer(20, "a Project Bot was offered the shared memory tool")
+				}
+				refused = call("manage_project_memory", map[string]any{"action": "forget", "project": "fixture-repository", "name": "stale-rule"})
 				check(refused, true)
 				if !strings.Contains(string(refused), string(pa.ScopeDenied)) {
 					failPeer(20, string(refused))
@@ -242,6 +253,45 @@ func runLeadCharterMCPPeer(list []byte, call func(string, any) []byte, check fun
 	do(map[string]any{"action": "dismiss_proposal", "proposal_id": seededCharterProposal}, string(pa.NotFound), true)
 }
 
+// runLeadProjectMemoryMCPPeer changes the shared memory the parent test
+// seeded: stale-rule resident, qa-note in group qa.
+func runLeadProjectMemoryMCPPeer(list []byte, call func(string, any) []byte, check func([]byte, bool), fail func(int, string)) {
+	if !strings.Contains(string(list), `"name":"manage_project_memory"`) {
+		fail(22, "shared memory tool missing for the lead")
+	}
+	do := func(args map[string]any, want string, wantError bool) []byte {
+		args["project"] = "fixture-repository"
+		raw := call("manage_project_memory", args)
+		check(raw, wantError)
+		if !strings.Contains(string(raw), want) {
+			fail(23, fmt.Sprint(args, " => ", string(raw)))
+		}
+		return raw
+	}
+	index := do(map[string]any{"action": "list"}, `\"name\":\"stale-rule\"`, false)
+	if !strings.Contains(string(index), `\"slug\":\"qa\"`) || strings.Contains(string(index), "qa-note") {
+		fail(23, "the index is not resident entries and groups: "+string(index))
+	}
+	do(map[string]any{"action": "list", "group": "qa"}, `\"name\":\"qa-note\"`, false)
+	do(map[string]any{"action": "list", "group": "nope"}, "memory_group", true)
+	do(map[string]any{"action": "list", "query": "Session 外"}, `\"name\":\"stale-rule\"`, false)
+	do(map[string]any{"action": "show", "name": "stale-rule"}, "Session 外", false)
+	do(map[string]any{"action": "show", "name": "Bad Name"}, "memory_entry", true)
+	edit := map[string]any{"action": "update", "name": "stale-rule", "description": "Bots implement in their own turn."}
+	do(edit, `\"state\":\"updated\"`, false)
+	edit["name"] = "stale-rule"
+	do(edit, `\"state\":\"unchanged\"`, false)
+	added := map[string]any{"action": "add", "name": "new-rule", "description": "A rule.", "type": "feedback", "body": "Follow the charter."}
+	do(added, `\"state\":\"created\"`, false)
+	added["body"] = "Something else."
+	do(added, string(pa.IdempotencyConflict), true)
+	do(map[string]any{"action": "add", "name": "bad", "description": "Two\nlines", "type": "user", "body": "x"}, "memory_entry", true)
+	do(map[string]any{"action": "update", "name": "missing-rule", "body": "x"}, string(pa.NotFound), true)
+	do(map[string]any{"action": "forget", "name": "qa-note"}, `\"state\":\"forgotten\"`, false)
+	do(map[string]any{"action": "forget", "name": "qa-note"}, string(pa.NotFound), true)
+	do(map[string]any{"action": "forget", "name": "qa-note", "body": "x"}, "project_memory_arguments", true)
+}
+
 type leadDispatchResolver struct {
 	fixtureResolver
 	personal string
@@ -310,6 +360,23 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 			return pa.Capabilities{Key: b.Key, Project: b.Project, Agent: b.Agent, CLIVersion: "scripted", AdapterVersion: "scripted", Evidence: "Go peer only; no vendor admission", ReadOnlyEnforced: true, NativeMemory: pa.NativeMemoryDisabled, NativeMemoryVerified: true, SendMessage: true}, nil
 		}})
 	}
+	shared := memory.New(t.TempDir())
+	memoryKey, ok := memory.KeyFor(f.repo)
+	if !ok {
+		t.Fatal("the fixture repository has no memory key")
+	}
+	if _, err := shared.SetGroup(memoryKey, "qa", "Read before testing."); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []memory.Entry{
+		{Name: "stale-rule", Description: "Bots open a Session to implement.", Type: memory.Type("project"), Body: "Implement in a Session 外 the Bot turn."},
+		{Name: "qa-note", Description: "QA note.", Type: memory.Type("reference"), Group: "qa", Body: "Run the suite."},
+	} {
+		if _, err := shared.Add(memoryKey, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.o.SharedProjectMemory = shared
 	f.start(t)
 	f.enable(t)
 	var b pa.Bot
@@ -394,6 +461,18 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 		if err != nil || len(proposals) != 0 {
 			t.Fatalf("direct charter changes created proposals: %+v, %v", proposals, err)
 		}
+		edited, err := shared.Get(memoryKey, "stale-rule")
+		if err != nil || edited.Description != "Bots implement in their own turn." || strings.TrimSpace(edited.Body) != "Implement in a Session 外 the Bot turn." || edited.Type != "project" {
+			t.Fatalf("the Lead's update did not keep the unnamed fields: %+v, %v", edited, err)
+		}
+		if added, err := shared.Get(memoryKey, "new-rule"); err != nil || strings.TrimSpace(added.Body) != "Follow the charter." {
+			t.Fatalf("the Lead's added entry: %+v, %v", added, err)
+		}
+		if _, err := shared.Get(memoryKey, "qa-note"); !errors.Is(err, memory.ErrNotFound) {
+			t.Fatalf("the Lead's forgotten entry is still there: %v", err)
+		}
+	} else if entries, err := shared.List(memoryKey); err != nil || len(entries) != 2 {
+		t.Fatalf("a Project Bot changed the shared memory: %+v, %v", entries, err)
 	}
 	waitHostChildOpening(t, f.o.Broker, link.TaskID)
 	if f.launcher.calls.Load() != 1 {

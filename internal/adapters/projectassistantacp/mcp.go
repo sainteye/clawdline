@@ -561,6 +561,9 @@ func (s *ownedMCPServer) callTool(ctx context.Context, name string, arguments js
 	if name == "manage_project_charter" {
 		return s.manageProjectCharterTool(ctx, arguments)
 	}
+	if name == "manage_project_memory" {
+		return s.manageProjectMemoryTool(ctx, arguments)
+	}
 	if name == "propose_charter_edit" {
 		return s.charterTool(ctx, arguments)
 	}
@@ -1435,7 +1438,7 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 	code := string(pa.Code(err))
 	result := map[string]any{"code": code}
 	var field string
-	if name == "create_bot" || name == "update_bot" || name == "dispatch_work" || name == "manage_bots" || name == "manage_project_charter" || name == "message_work" || name == "work_status" || name == "propose_charter_edit" || name == "propose_charter_workflow" || name == "report_charter_conflict" || name == "read_playbooks" || name == "propose_playbook_edit" || name == "read_charter" {
+	if name == "create_bot" || name == "update_bot" || name == "dispatch_work" || name == "manage_bots" || name == "manage_project_charter" || name == "manage_project_memory" || name == "message_work" || name == "work_status" || name == "propose_charter_edit" || name == "propose_charter_workflow" || name == "report_charter_conflict" || name == "read_playbooks" || name == "propose_playbook_edit" || name == "read_charter" {
 		var failure *pa.Failure
 		if errors.As(err, &failure) {
 			field = failure.Field

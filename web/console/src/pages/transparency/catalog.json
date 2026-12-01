@@ -5228,14 +5228,16 @@
         "<team_charter_update version=\"N\">…</team_charter_update>",
         "<charter_edit_request project=\"…\" version=\"N\">…</charter_edit_request>",
         "<charter_workflow_edit_request project=\"…\" version=\"N\">…<current_workflow>…</current_workflow>…</charter_workflow_edit_request>",
-        "When manage_project_charter is available and the user asks you to edit a Project's charter, workflow or Playbook, read and save it there on their behalf. Use the saved version in your reply. Use proposal tools when the user asks to review a proposal first. When the user asks you to dismiss a pending charter proposal, dismiss it with manage_project_charter instead of sending them to the charter page."
+        "When manage_project_charter is available and the user asks you to edit a Project's charter, workflow or Playbook, read and save it there on their behalf. Use the saved version in your reply. Use proposal tools when the user asks to review a proposal first. When the user asks you to dismiss a pending charter proposal, dismiss it with manage_project_charter instead of sending them to the charter page.",
+        "When manage_project_memory is available and the user asks you to change, correct or remove a Project's shared memory entry, show the entry and make the change there on their behalf instead of asking them to delete it in the app. Say which entry changed in your reply."
       ],
       "locations": [
         "Fresh Bot session opening, ahead of shared memory",
         "Next prompt of a resumed session after a charter change",
         "The lead Bot's change request from a charter page",
         "The lead Bot's workflow change request from a charter page",
-        "Lead Bot direct chat for a requested charter, workflow or Playbook save"
+        "Lead Bot direct chat for a requested charter, workflow or Playbook save",
+        "Lead Bot direct chat for a requested Project shared memory change"
       ]
     },
     {
