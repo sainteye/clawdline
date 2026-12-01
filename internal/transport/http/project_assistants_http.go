@@ -37,7 +37,8 @@ type projectAssistantHTTPOptions struct {
 	Inputs      projectassistantstore.Inputs
 	// Viewing records that a console has a Bot chat on screen, or no longer
 	// has; a decision push waits while it does. Nil ignores the reports.
-	Viewing func(bot, conversation string, viewing bool)
+	Viewing        func(bot, conversation string, viewing bool)
+	ComputerPerson func(*http.Request) bool // may this edit change computer control
 	// Private deterministic fixture barrier; production leaves it nil.
 	BeforeViewPublish    func()
 	BeforeRosterSnapshot func()
@@ -642,7 +643,7 @@ func (h *projectAssistantHTTP) write(w http.ResponseWriter, r *http.Request, rou
 		bot, receipt, err := s.Create(ctx, command, pa.CreateBot{Target: paDomainProjectSelection(settings.Target), Name: settings.Name, Appearance: paDomainAppearance(settings.Appearance), Agent: pa.Agent(settings.Agent), FallbackAgents: paDomainAgents(settings.FallbackAgents), FallbackSteps: paDomainFallbackSteps(settings.FallbackSteps), PermissionPolicy: pa.PermissionPolicy(settings.PermissionPolicy), Mode: settings.Mode, Instructions: settings.Instructions, RoleSnapshotRef: settings.RoleSnapshotRef})
 		return paHTTPBot(bot, receipt, err)
 	case "edit":
-		request, err := paDecodeHTTP[contract.ProjectAssistantEditRequest](w, r)
+		request, computerEdit, err := h.decodeEdit(w, r)
 		if err != nil {
 			return nil, err
 		}
@@ -655,7 +656,7 @@ func (h *projectAssistantHTTP) write(w http.ResponseWriter, r *http.Request, rou
 		if err != nil {
 			return nil, err
 		}
-		bot, receipt, err := s.Edit(ctx, command, pa.EditBot{Roster: roster, BackgroundThreads: int(settings.BackgroundThreads), Agent: pa.Agent(settings.Agent), Extensions: paDomainExtensions(settings.Extensions), LoginProfile: paDomainLoginSelection(settings.LoginProfile), RuntimeSettings: paDomainRuntimeSettings(settings.RuntimeSettings), Notify: settings.Notify, WorkReview: settings.WorkReview, ReplyInput: pa.ReplyInput(settings.ReplyInput), FallbackAgents: paDomainOptionalAgents(settings.FallbackAgents), FallbackSteps: paDomainOptionalFallbackSteps(settings.FallbackSteps), ExpectedVersion: settings.ExpectedVersion, Name: settings.Name, Appearance: paDomainAppearance(settings.Appearance), Instructions: settings.Instructions, PermissionPolicy: pa.PermissionPolicy(settings.PermissionPolicy), Mode: settings.Mode, Base: paDomainEditBase(settings.Base), OverwriteConflicts: settings.OverwriteConflicts})
+		bot, receipt, err := s.Edit(ctx, command, pa.EditBot{Roster: roster, BackgroundThreads: int(settings.BackgroundThreads), Agent: pa.Agent(settings.Agent), Extensions: paDomainExtensions(settings.Extensions), LoginProfile: paDomainLoginSelection(settings.LoginProfile), RuntimeSettings: paDomainRuntimeSettings(settings.RuntimeSettings), Notify: settings.Notify, WorkReview: settings.WorkReview, ReplyInput: pa.ReplyInput(settings.ReplyInput), FallbackAgents: paDomainOptionalAgents(settings.FallbackAgents), FallbackSteps: paDomainOptionalFallbackSteps(settings.FallbackSteps), ExpectedVersion: settings.ExpectedVersion, Name: settings.Name, Appearance: paDomainAppearance(settings.Appearance), Instructions: settings.Instructions, PermissionPolicy: pa.PermissionPolicy(settings.PermissionPolicy), Mode: settings.Mode, Computer: computerEdit, Base: paDomainEditBase(settings.Base), OverwriteConflicts: settings.OverwriteConflicts})
 		return paHTTPBot(bot, receipt, err)
 	case "visibility":
 		request, err := paDecodeHTTP[contract.ProjectAssistantVisibilityRequest](w, r)

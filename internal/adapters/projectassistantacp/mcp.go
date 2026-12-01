@@ -487,7 +487,7 @@ func (s *ownedMCPServer) request(ctx context.Context, f frame) (any, error) {
 		if lead, ok := s.tools.(app.LeadBotTools); ok && lead.LeadBotAvailable(ctx) == nil {
 			list = append(list, mcpLeadBotTool())
 		}
-		list = append(list, s.charterTools(ctx)...)
+		list = append(list, s.hostBoundTools(ctx)...)
 		if vis, ok := s.tools.(app.ToolVisibility); ok {
 			list = filterVisibleTools(list, vis)
 		}
@@ -505,8 +505,8 @@ func (s *ownedMCPServer) request(ctx context.Context, f frame) (any, error) {
 			notifyToolRefusalObservers(s.botID, "(unknown_tool)", string(pa.Invalid), "mcp_tool")
 			return nil, refusal(pa.Invalid, "mcp_tool")
 		}
-		if q.Name == "browser_status" || q.Name == "browser_command" {
-			return s.browserTool(ctx, q.Name, q.Arguments), nil
+		if hostBound(q.Name) {
+			return s.hostBoundTool(ctx, q.Name, q.Arguments), nil
 		}
 		value, err := s.callTool(ctx, q.Name, q.Arguments)
 		if err != nil {

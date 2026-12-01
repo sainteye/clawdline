@@ -200,6 +200,11 @@ type Bot struct {
 	// ManageTeam records the explicit team management grant independently of
 	// the lead role. Managed creation can inherit this explicit grant.
 	ManageTeam bool `json:"manage_team,omitempty"`
+	// ComputerEnabled is the person's grant for this Bot to drive the computer;
+	// absent in older stored Bots, it reads as off.
+	ComputerEnabled bool `json:"computer_enabled,omitempty"`
+	// ComputerAllowedApps narrows the global app policy for this Bot.
+	ComputerAllowedApps []string `json:"computer_allowed_apps,omitempty"`
 	// SettingsVersion changes on configuration writes independently of chat activity.
 	SettingsVersion   int64 `json:"settings_version,omitempty"`
 	BackgroundThreads int   `json:"background_threads,omitempty"`

@@ -110,6 +110,7 @@ type NativeWork struct {
 
 	browserStatus  func(context.Context) (app.BrowserStatus, error)
 	browserCommand func(context.Context, app.BrowserCommand) (app.BrowserResult, error)
+	computer       *boundComputer
 	hiddenTools    map[string]bool
 }
 
