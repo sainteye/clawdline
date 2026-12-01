@@ -255,3 +255,11 @@ func (g *Git) runIn(ctx context.Context, dir string, args ...string) (string, er
 	}
 	return strings.TrimSpace(string(out)), nil
 }
+
+// WorktreeCommitSince returns the newest commit made in this checkout, as
+// recorded by its own HEAD reflog. Moving the checkout to someone else's
+// commit does not establish that its owner made that commit.
+func (g *Git) WorktreeCommitSince(ctx context.Context, dir string, since int64) (string, error) {
+	return g.run(ctx, dir, "log", "-g", "-1", "--format=%H", "--since=@"+strconv.FormatInt(since, 10),
+		"--grep-reflog=^commit[: (]", "HEAD", "--")
+}

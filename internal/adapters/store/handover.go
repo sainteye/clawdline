@@ -40,6 +40,9 @@ CREATE TABLE IF NOT EXISTS broker_root_assignments (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS broker_root_assignments_terminal
+  ON broker_root_assignments(json_extract(record,'$.executor.terminal_id'), created_at DESC, id DESC)
+  WHERE json_valid(record);
 CREATE TABLE IF NOT EXISTS broker_reclaim (
   task_id  TEXT    NOT NULL,
   subject  TEXT    NOT NULL,
@@ -548,4 +551,40 @@ func (s *Store) ReclaimOf(ctx context.Context, task, subject string) (Reclaim, e
 	r.Detail = json.RawMessage(detail)
 	r.FirstAt, r.LastAt = time.Unix(first, 0), time.Unix(last, 0)
 	return r, nil
+}
+
+// LatestRootAssignmentsForTerminals resolves live panes without letting
+// historical assignments crowd their launches out of the bounded listing.
+func (s *Store) LatestRootAssignmentsForTerminals(ctx context.Context, terminals []string) ([]Opened, error) {
+	if len(terminals) == 0 {
+		return nil, nil
+	}
+	if err := reading(); err != nil {
+		return nil, err
+	}
+	subjects, err := json.Marshal(terminals)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.rd.QueryContext(ctx, `
+SELECT r.id, r.state, r.record, r.created_at, r.updated_at
+FROM json_each(?) AS terminal
+JOIN broker_root_assignments r ON r.id=(
+	SELECT id FROM broker_root_assignments
+	WHERE json_valid(record) AND json_extract(record,'$.executor.terminal_id')=terminal.value
+	ORDER BY created_at DESC, id DESC LIMIT 1
+)`, string(subjects))
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer rows.Close()
+	var out []Opened
+	for rows.Next() {
+		row, err := scanOpened(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, classify(rows.Err())
 }

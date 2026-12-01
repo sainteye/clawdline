@@ -251,6 +251,10 @@ func (b *BrokerWorkBridge) syncRootOpening(ctx context.Context, id string) (pa.W
 	if a.BotOwner == nil {
 		return pa.WorkLink{}, bridgeFailure(pa.ScopeDenied, "work_snapshot")
 	}
+	a, err = b.o.Broker.ResolveRootOpener(ctx, a)
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
 	unlock := b.lockProjection(a.BotOwner.Fence.Key)
 	defer unlock()
 	a, err = b.o.Broker.RootAssignmentByID(ctx, id)

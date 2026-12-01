@@ -91,8 +91,14 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.ScheduleRunTranscriptHead: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-file read guard; no retained buffer"}
 		},
-		capacity.SessionWaitingFor:                    waitTargetsReading,
-		capacity.SessionCloseScheduled:                s.scheduledClosesReading,
+		capacity.SessionWaitingFor:     waitTargetsReading,
+		capacity.SessionCloseScheduled: s.scheduledClosesReading,
+		capacity.SessionRootReminderStuckSeconds: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "known inactivity while a Bot Root is working"}
+		},
+		capacity.SessionRootReminderTailBytes: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "maximum quoted transcript bytes per reminder"}
+		},
 		capacity.SessionWorkAutoCloseIdleSeconds:      func() capacity.Reading { return capacity.Reading{Known: true, Note: "fallback idle interval"} },
 		capacity.SessionWorkAutoCloseSweepSeconds:     func() capacity.Reading { return capacity.Reading{Known: true, Note: "fixed fallback cadence"} },
 		capacity.SessionWorkAutoCloseAttempts:         func() capacity.Reading { return capacity.Reading{Known: true, Note: "sequential attempts per pass"} },

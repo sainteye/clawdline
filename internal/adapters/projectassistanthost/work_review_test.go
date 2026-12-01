@@ -828,6 +828,8 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 	}
 
 	// 2) Delivered -> closed -> same-key replay preserves completed, ResultMessageID, and delivery timestamp.
+	// This launcher returns one pane ID. Give the successive launches distinct times.
+	now = now.Add(time.Second)
 	deliveredLink := dispatchRoot("root-replay-delivered", "Delivered then closed")
 	aDel, err := f.o.Broker.RootAssignmentByID(ctx, deliveredLink.TaskID)
 	if err != nil || aDel.Executor == nil {

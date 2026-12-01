@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -522,7 +523,8 @@ func TestHostRealStoreBrokerProjectsOneWorkResultAndRecoversDisabledHistory(t *t
 	for _, m := range x.Messages {
 		if m.Kind == pa.WorkMessage {
 			messages++
-			if m.Text != "One visible work result." {
+			summary, closeText, ok := strings.Cut(m.Text, "\n\n")
+			if summary != "One visible work result." || !ok || !strings.Contains(closeText, "Close decision: keep") {
 				t.Fatal(m)
 			}
 		}

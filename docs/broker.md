@@ -103,6 +103,36 @@ worker ends the task while retaining its last report. The existing landing
 ledger and worktree reclamation take over when the task ends. A report alone
 does not make the worktree eligible for removal.
 
+## Missing reports from Bot-opened Roots
+
+A Root opened with `dispatch_work` in Root mode belongs to the exact
+conversation and turn that invoked the tool. A Bot request can authorize a
+private worker to open the Root. The requester and the worker's main chat
+have their ordinary peer exchange while the Root link, report and reminders
+belong to the dispatching thread. For an older peer Root whose owner points
+to its main chat, the broker recovers the original fence and turn from the
+matching dispatch command receipt before delivering an outstanding effect.
+If the receipt cannot prove the owner, delivery is held and the failure is
+recorded on the effect.
+
+The daemon checks live Bot Roots each minute after a two-minute opening
+grace. It can remind the opener after two minutes of observed idle state,
+after 15 minutes of silence while the terminal still shows working, or on
+proof of landing from the Root's own checkout or Board receipt. It accepts
+an exact Board landing for the conversation on origin/main, or checks a
+commit made in a registered Root worktree against the local origin/main
+tracking ref or the running dev build. The checkout owner record must match
+the conversation or its verified terminal. Git probes rotate across eligible
+Roots and references, with at most one ancestry proof per sweep and no fetch.
+
+Each condition is reserved in the same write as its outbox effect. The
+effect checks for a real report before notifying. Replay uses one chat
+message and at most one review turn for that reminder. The notice quotes
+up to 1 KiB of recent output when available and carries any verified commit
+or dev version. It keeps the link active for `message_work` and the close
+decision unknown until the Root reports. Bot work review settings govern
+whether a reminder also wakes the Bot.
+
 ## Landing ledger 的字
 
 Landing 是 task 的終止狀態以外、唯一回答「這份交付後來怎麼了」的帳本。它目前有五個字：

@@ -932,6 +932,8 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `session.recap_wait_milliseconds` | 45000 | `milliseconds` | `refuse` | `sender, diagnostics` | — |
 | `session.report_open_todo_characters` | 120 | `characters` | `refuse` | `diagnostics, sender` | — |
 | `session.report_open_todo_rows` | 20 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `session.root_reminder_stuck_seconds` | 900 | `seconds` | `expire` | `diagnostics` | — |
+| `session.root_reminder_tail_bytes` | 1024 | `bytes` | `coalesce` | `diagnostics` | — |
 | `session.rotation_bytes` | 52428800 | `bytes` | `none` | `diagnostics, sender` | Reminder only; the person chooses a milestone handoff and provider files remain untouched. |
 | `session.rotation_idle_seconds` | 86400 | `seconds` | `none` | `diagnostics, sender` | Reminder only after delivery and known inactivity; no automatic launch or close. |
 | `session.secret_handoff_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |

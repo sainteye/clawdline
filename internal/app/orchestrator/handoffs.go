@@ -1296,27 +1296,6 @@ type rootDeliveryPayload struct {
 	Close        session.ReportClose `json:"close,omitzero"`
 }
 
-// rootDeliveryEffects names the notice a delivery report owes the Bot that
-// opened this terminal's Root. Legacy callers keep the original one-report behavior.
-func (b *Broker) rootDeliveryEffects(ctx context.Context, delivery rootDeliveryPayload) []store.Effect {
-	if b.AssistantRootDelivered == nil {
-		return nil
-	}
-	rows, err := b.RootAssignments(ctx)
-	if err != nil {
-		log.Printf("orchestrator: Bot Root delivery lookup: %v", err)
-		return nil
-	}
-	for _, a := range rows {
-		if a.BotOwner == nil || (a.BotOwner.DeliveredAt != 0 && delivery.ID == "") || a.Closure != nil || a.Executor == nil || a.Executor.TerminalID != delivery.Terminal {
-			continue
-		}
-		payload, _ := json.Marshal(delivery)
-		return []store.Effect{{Kind: EffectAssistantRootDelivered, Subject: a.ID, Payload: payload}}
-	}
-	return nil
-}
-
 func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) effectResult {
 	a, err := b.RootAssignmentByID(ctx, e.Subject)
 	if err != nil {
@@ -1334,6 +1313,10 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 	}
 	if a.BotOwner.DeliveredAt != 0 && (p.ID == "" || a.BotOwner.DeliveryID == p.ID) {
 		return effectResult{state: store.EffectDone, outcome: "bot_already_told"}
+	}
+	a, err = b.ResolveRootOpener(ctx, a)
+	if err != nil {
+		return rootOpenerEffectError(err, b.now().Sub(e.CreatedAt))
 	}
 	if p.ID != "" {
 		events, err := b.Store.LatestEvents(ctx, "session.delivered", []string{p.Terminal})
@@ -1417,6 +1400,10 @@ func runAssistantRootClosed(ctx context.Context, b *Broker, e store.Effect) effe
 		}
 	} else if a.Executor != nil {
 		terminalID = a.Executor.TerminalID
+	}
+	a, err = b.ResolveRootOpener(ctx, a)
+	if err != nil {
+		return rootOpenerEffectError(err, b.now().Sub(e.CreatedAt))
 	}
 	sink := b.AssistantRootClosed
 	if sink == nil {

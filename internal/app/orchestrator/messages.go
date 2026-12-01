@@ -591,20 +591,28 @@ func (b *Broker) ReportSessionDeliveryWithClose(ctx context.Context, terminalID,
 	if !close.Unstated {
 		reportID = uuid.NewString()
 	}
+	processStart := ownrecords.ProcessStart(s.PID)
+	if s.ExpectedStart.IsZero() {
+		s.ExpectedStart = processStart
+	}
 	payload, _ := json.Marshal(map[string]any{
 		"report_id": reportID, "close": close,
 		"terminal": terminalID, "conversation": s.ConversationID,
 		"assistant": string(s.Assistant), "summary": trimmed, "at": at.Unix(),
 		"delivery_evidence": evidence, "delivery_evidence_sha256": digest,
 		"landed_commit": proof.Commit, "landing_checkout": proof.Checkout,
-		"pid": s.PID, "process_start": ownrecords.ProcessStart(s.PID),
+		"pid": s.PID, "process_start": processStart,
 	})
 	push, _ := json.Marshal(completionPush{
 		Terminal: terminalID, Conversation: s.ConversationID, After: at, Summary: trimmed,
 		Language: b.notificationLanguage(), Tag: "session-delivery-" + terminalID,
 	})
-	effects := append([]store.Effect{{Kind: EffectSessionDeliveryPush, Subject: terminalID, Payload: push}},
-		b.rootDeliveryEffects(ctx, rootDeliveryPayload{Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close})...)
+	rootEffects, err := b.rootDeliveryEffects(ctx, s, rootDeliveryPayload{
+		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close})
+	if err != nil {
+		return SessionDelivery{}, err
+	}
+	effects := append([]store.Effect{{Kind: EffectSessionDeliveryPush, Subject: terminalID, Payload: push}}, rootEffects...)
 	_, err = b.Store.AppendWithEffects(ctx, store.Event{
 		Kind: "session.delivered", Subject: terminalID, Payload: payload,
 	}, effects...)

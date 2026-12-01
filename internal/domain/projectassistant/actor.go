@@ -146,7 +146,8 @@ type WorkRequest struct {
 	// OwnerFence and OwnerTurnID, set only by the host, name the main chat
 	// that owns work a Bot's thread worker dispatched at another Bot's
 	// request: the turn is the host notice written there for it. Zero means
-	// the actor's own conversation and turn own the work.
+	// the actor's own conversation and turn own the work. For a Root these
+	// fields prove peer dispatch authority but never select its conversation.
 	OwnerFence   Fence
 	OwnerTurnID  string
 	PeerDispatch PeerDispatchAttribution
@@ -154,7 +155,7 @@ type WorkRequest struct {
 
 // Owner is the conversation and turn that own the requested work.
 func (q WorkRequest) Owner() (Fence, string) {
-	if q.OwnerTurnID != "" {
+	if q.Choice.Mode != DispatchModeRoot && q.OwnerTurnID != "" {
 		return q.OwnerFence, q.OwnerTurnID
 	}
 	return q.Actor.Fence, q.TurnID

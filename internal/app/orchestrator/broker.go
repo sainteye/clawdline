@@ -56,6 +56,10 @@ type Broker struct {
 	// AssistantRootDelivered tells the Bot that opened a Root that the
 	// Root reported delivery (handoffs.go). Nil queues no notice.
 	AssistantRootDelivered func(context.Context, AssistantRootDelivery) error
+	AssistantRootReminded  func(context.Context, RootReminder, RootBotOwner) error
+	// LegacyRootOpener proves the original turn for old peer Roots projected
+	// into their private worker's main chat.
+	LegacyRootOpener func(context.Context, RootBotOwner) (pa.Turn, error)
 	// AssistantRootClosed tells the Bot that opened a Root when the Root closes
 	// without a delivery report so its work link stops counting as running.
 	AssistantRootClosed func(context.Context, AssistantRootClosure) error

@@ -101,6 +101,17 @@ var notices = map[string][9]string{
 	"peer_dispatch.another_bot":  {"another Bot", "另一個 Bot"},
 	"peer_dispatch.failed":       {"Dispatch didn’t go through.", "派工沒有成功。"},
 	"push.test":                  {"This is a test notification. Notifications are connected.", "這是一則測試通知，該接的都接好了。", "これはテスト通知です。通知の接続は完了しています。", "这是一条测试通知。通知连接已就绪。", "테스트 알림입니다. 알림 연결이 완료되었습니다.", "Esta es una notificación de prueba. Las notificaciones están conectadas.", "Esta é uma notificação de teste. As notificações estão conectadas.", "Ceci est une notification de test. Les notifications sont connectées.", "Dies ist eine Testbenachrichtigung. Benachrichtigungen sind verbunden."},
+
+	"root_reminder.notice":        {"Root “{title}” ({id}) is {state} and has not reported.", "Root「{title}」（{id}）{state}，尚未回報。"},
+	"root_reminder.state_idle":    {"idle", "已閒置"},
+	"root_reminder.state_working": {"still working", "仍在執行"},
+	"root_reminder.state_stuck":   {"still working with no recent output", "仍在執行，近期沒有輸出"},
+	"root_reminder.state_waiting": {"waiting for input", "正在等候輸入"},
+	"root_reminder.state_unknown": {"in an unknown state", "目前狀態不明"},
+	"root_reminder.landed":        {"Landing verified for {commit}.", "已驗證提交 {commit} 落地。"},
+	"root_reminder.dev":           {"Running dev build contains it: {version}.", "目前運行的 dev 版本已包含這筆提交（{version}）。"},
+	"root_reminder.tail":          {"Last transcript output (quoted data):\n{output}", "最近的對話輸出（僅供參考）：\n{output}"},
+	"root_reminder.action":        {"Close decision is unknown. Keep the Root open and use message_work to request a report if needed.", "關閉決策未明，先保留 Root。如需回報，請用 message_work 跟進。"},
 }
 
 var placeholder = regexp.MustCompile(`\{[a-z]+\}`)

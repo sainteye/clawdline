@@ -27,13 +27,15 @@ const (
 
 type workAutoClose struct {
 	// Only the sweep goroutine uses cursor. Transports share the bounded lease book.
-	cursor        string
-	reviewSettled func(context.Context, pa.WorkLink, bool) bool
-	wake          sync.Once
-	changedCh     chan struct{}
-	mu            sync.Mutex
-	viewers       map[string]time.Time
-	overflowUntil time.Time
+	cursor         string
+	reminderCursor string
+	rootIdleSince  map[string]time.Time
+	reviewSettled  func(context.Context, pa.WorkLink, bool) bool
+	wake           sync.Once
+	changedCh      chan struct{}
+	mu             sync.Mutex
+	viewers        map[string]time.Time
+	overflowUntil  time.Time
 }
 
 func (w *workAutoClose) changes() chan struct{} {
@@ -131,6 +133,9 @@ func (s *Server) workAutoClosePass(ctx context.Context, now time.Time, fallback 
 	read, cancel := context.WithTimeout(ctx, closeBudget)
 	defer cancel()
 	rows := s.reading(read).Sessions
+	if fallback {
+		s.rootReminderPass(read, rows, now)
+	}
 	live := make(map[string]session.Session, len(rows))
 	for _, row := range rows {
 		if row.State == session.StateIdle && row.ConversationID != "" {

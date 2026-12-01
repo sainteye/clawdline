@@ -1,0 +1,239 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/release"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/session"
+)
+
+const (
+	rootUnreportedStuckLimit = 15 * time.Minute
+	rootUnreportedTailLimit  = 1024
+)
+
+type rootReminderCandidate struct {
+	assignment orchestrator.RootAssignment
+	row        session.Session
+	conditions orchestrator.RootReminderConditions
+}
+
+func (s *Server) rootReminderPass(ctx context.Context, rows []session.Session, now time.Time) {
+	live := make(map[string]session.Session, len(rows))
+	var terminals []string
+	for _, row := range rows {
+		if row.Observation.Freshness == session.FreshnessCurrent && row.ConversationID != "" && row.IsAssistant() {
+			live[row.ID] = row
+			terminals = append(terminals, row.ID)
+		}
+	}
+	roots, err := s.broker.RootAssignmentsForTerminals(ctx, terminals)
+	if err != nil {
+		log.Printf("Bot Root reminders: assignment inventory unavailable: %v", err)
+		return
+	}
+	var candidates []rootReminderCandidate
+	var subjects []string
+	priorIdle := s.workClose.rootIdleSince
+	s.workClose.rootIdleSince = make(map[string]time.Time)
+	for _, a := range roots {
+		if a.BotOwner == nil || a.BotOwner.DeliveredAt != 0 || a.Closure != nil || a.Executor == nil || a.State != orchestrator.AssignmentBriefed {
+			continue
+		}
+		row := live[a.Executor.TerminalID]
+		start := time.Unix(a.BriefedAt, 0)
+		if !orchestrator.RootExecutorMatches(a, row) {
+			continue
+		}
+		var idleSince time.Time
+		if row.State == session.StateIdle && a.BotOwner.Reminders&orchestrator.RootUnreportedIdle == 0 {
+			key := a.ID + "/" + row.ConversationID
+			idleSince = priorIdle[key]
+			if idleSince.IsZero() || row.Activity.Known() && row.Activity.At.After(idleSince) {
+				idleSince = now
+			}
+			s.workClose.rootIdleSince[key] = idleSince
+		}
+		if now.Sub(start) < workAutoCloseIdleLimit {
+			continue
+		}
+		candidates = append(candidates, rootReminderCandidate{a, row, rootReminderActivity(row, start, idleSince, now) &^ a.BotOwner.Reminders})
+		subjects = append(subjects, row.ID)
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	reports, err := s.store.LatestEvents(ctx, eventSessionDelivered, subjects)
+	if err != nil {
+		log.Printf("Bot Root reminders: report receipts unavailable: %v", err)
+		return
+	}
+	var probes []rootReminderProbe
+	dev, err := release.ParseVersion(s.version)
+	var devCommit string
+	if err == nil && dev.IsDev() {
+		devCommit = strings.TrimPrefix(dev.Pre, release.DevPre)
+		if s.releaseUpdate != nil {
+			if stamp := s.releaseUpdate.Status().Running.Stamp; orchestrator.WorkReportCommit(stamp) {
+				devCommit = stamp
+			}
+		}
+	}
+	for i, c := range candidates {
+		if orchestrator.RootHasReport(c.assignment, c.row.ConversationID, reports[c.row.ID]) {
+			candidates[i].conditions = 0
+			continue
+		}
+		if c.assignment.BotOwner.Reminders&orchestrator.RootUnreportedLanded == 0 {
+			probes = append(probes, rootReminderProbe{i, c.assignment.ID + "/origin", "refs/remotes/origin/main", ""})
+			if devCommit != "" {
+				probes = append(probes, rootReminderProbe{i, c.assignment.ID + "/dev", devCommit, s.version})
+			}
+		}
+	}
+	// Use one ancestry proof on each sweep, rotating across both Roots and
+	// targets. Never fetch or run Git during the opening grace.
+	sort.Slice(probes, func(i, j int) bool { return probes[i].key < probes[j].key })
+	var evidence rootReminderProbe
+	var commit string
+	if len(probes) > 0 {
+		i := sort.Search(len(probes), func(i int) bool { return probes[i].key > s.workClose.reminderCursor })
+		evidence = probes[i%len(probes)]
+		s.workClose.reminderCursor = evidence.key
+		commit = s.proveRootReminderLanding(ctx, candidates[evidence.index], evidence)
+		if commit != "" {
+			candidates[evidence.index].conditions |= orchestrator.RootUnreportedLanded
+		}
+	}
+	for i, c := range candidates {
+		if c.conditions == 0 || ctx.Err() != nil {
+			continue
+		}
+		d := orchestrator.RootReminder{AssignmentID: c.assignment.ID, Conversation: c.row.ConversationID, State: c.row.State,
+			Conditions: c.conditions, At: now, Language: brokerLanguage(s), Tail: s.rootReminderTail(c.row)}
+		if i == evidence.index {
+			d.Commit = commit
+			if commit != "" {
+				d.DevVersion = evidence.version
+			}
+		}
+		if err := s.broker.RecordRootReminder(ctx, d); err != nil {
+			log.Printf("Bot Root %s reminder receipt: %v", c.assignment.ID, err)
+		}
+	}
+}
+
+func rootReminderActivity(row session.Session, start, idleSince, now time.Time) orchestrator.RootReminderConditions {
+	if !idleSince.IsZero() && now.Sub(idleSince) >= workAutoCloseIdleLimit {
+		return orchestrator.RootUnreportedIdle
+	}
+	if row.State == session.StateWorking && row.Activity.Known() &&
+		now.Sub(start) >= rootUnreportedStuckLimit && now.Sub(row.Activity.At) >= rootUnreportedStuckLimit {
+		return orchestrator.RootUnreportedStuck
+	}
+	return 0
+}
+
+func (s *Server) rootReminderTail(row session.Session) string {
+	page, err := s.sessionTail(row)
+	if err == nil {
+		for i := len(page.Entries) - 1; i >= 0; i-- {
+			entry := page.Entries[i]
+			if entry.Kind != transcript.KindAssistant {
+				continue
+			}
+			if text := scrub(entry.Text); text != "" {
+				if len(text) > rootUnreportedTailLimit {
+					text = strings.ToValidUTF8(text[len(text)-rootUnreportedTailLimit:], "")
+				}
+				return strings.TrimSpace(text)
+			}
+		}
+	}
+	return capBytes(scrub(row.Line), rootUnreportedTailLimit)
+}
+
+type rootReminderProbe struct {
+	index                int
+	key, target, version string
+}
+
+func (s *Server) proveRootReminderLanding(ctx context.Context, c rootReminderCandidate, probe rootReminderProbe) string {
+	g := s.broker.Git
+	if g == nil {
+		return ""
+	}
+	a := c.assignment
+	repo, err := filepath.EvalSymlinks(a.ProjectDir)
+	if err != nil {
+		return ""
+	}
+	if id := a.BotOwner.BoardItemID; id != "" && probe.version == "" {
+		rows, err := s.store.RootLandings(ctx, id)
+		if err == nil {
+			for _, landed := range rows {
+				if landed.SessionID == c.row.ConversationID && landed.Repository == repo &&
+					landed.Target == "main" && landed.Remote == "origin" && landed.RecordedAt.Unix() >= a.BriefedAt {
+					return landed.Commit
+				}
+			}
+		}
+	}
+	commit := s.rootWorktreeCommit(ctx, c, repo)
+	if commit == "" {
+		return ""
+	}
+	if onTarget, err := g.IsAncestor(ctx, repo, commit, probe.target); err == nil && onTarget {
+		return commit
+	}
+	return ""
+}
+
+func (s *Server) rootWorktreeCommit(ctx context.Context, c rootReminderCandidate, repo string) string {
+	g := s.broker.Git
+	trees, err := g.Worktrees(ctx, repo)
+	if err != nil {
+		return ""
+	}
+	holder, err := filepath.EvalSymlinks(filepath.Join(s.cfg.Dir, "root-worktrees"))
+	if err != nil {
+		return ""
+	}
+	for _, tree := range trees {
+		if tree.Prunable {
+			continue
+		}
+		path, err := filepath.EvalSymlinks(tree.Path)
+		if err != nil || filepath.Dir(path) != holder {
+			continue
+		}
+		raw, err := os.ReadFile(path + ".owner.json")
+		if err != nil {
+			continue
+		}
+		var owner struct {
+			Kind, Repository, Path, Base, Session, Terminal string
+			CreatedAt                                       int64 `json:"created_at"`
+		}
+		if json.Unmarshal(raw, &owner) != nil || owner.Kind != "root_checkout" || owner.Repository != repo ||
+			owner.Path != path || !orchestrator.WorkReportCommit(owner.Base) ||
+			owner.CreatedAt < c.assignment.BriefedAt ||
+			(owner.Session != c.row.ConversationID && (owner.Session != "" || owner.Terminal != c.row.ID)) {
+			continue
+		}
+		if commit, err := g.WorktreeCommitSince(ctx, path, owner.CreatedAt); err == nil &&
+			orchestrator.WorkReportCommit(commit) && commit != owner.Base {
+			return commit
+		}
+	}
+	return ""
+}

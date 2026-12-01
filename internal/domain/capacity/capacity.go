@@ -633,6 +633,8 @@ const (
 	SessionCloseScheduled                = "session.close_scheduled"
 	SessionCloseScheduledPerTerminal     = "session.close_scheduled_per_terminal"
 	SessionCloseScheduledSeconds         = "session.close_scheduled_seconds"
+	SessionRootReminderStuckSeconds      = "session.root_reminder_stuck_seconds"
+	SessionRootReminderTailBytes         = "session.root_reminder_tail_bytes"
 	SessionWorkAutoCloseIdleSeconds      = "session.work_auto_close_idle_seconds"
 	SessionWorkAutoCloseSweepSeconds     = "session.work_auto_close_sweep_seconds"
 	SessionWorkAutoCloseAttempts         = "session.work_auto_close_attempts"

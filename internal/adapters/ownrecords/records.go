@@ -281,8 +281,8 @@ type Live struct {
 	ConversationID string
 }
 
-// startTolerance is the Swift app's SessionRegistry.startTolerance.
-const startTolerance = 5 * time.Second
+// StartTolerance accounts for clock granularity when matching a launch to its process.
+const StartTolerance = 5 * time.Second
 
 // sameTTY compares ttys the way both apps spell them: the Swift app records
 // "/dev/ttys012", this daemon's inventory carries "ttys012".
@@ -298,7 +298,7 @@ func sameStart(recorded *Seconds, live time.Time) bool {
 	if d < 0 {
 		d = -d
 	}
-	return d <= startTolerance
+	return d <= StartTolerance
 }
 
 func deref(s *string) string {

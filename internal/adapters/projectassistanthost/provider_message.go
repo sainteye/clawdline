@@ -104,7 +104,7 @@ func (h *Host) dispatchPeerWork(ctx context.Context, r *app.Engine, owner pa.Fen
 	requester := h.peerDispatchRequester(ctx, q.Command.Key, turn)
 	q.PeerDispatch = pa.PeerDispatchAttribution{Requester: requester.Name, Appearance: requester.Appearance, Language: h.productLanguage()}
 	link, dispatchErr := r.DispatchWork(ctx, q)
-	if dispatchErr == nil || link.TaskID != "" {
+	if dispatchErr == nil || link.TaskID != "" || q.Choice.Mode == pa.DispatchModeRoot {
 		return link, dispatchErr
 	}
 	// A lost response must not turn admitted work into a refusal. Read the

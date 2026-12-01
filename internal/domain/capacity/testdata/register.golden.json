@@ -18114,6 +18114,44 @@
   },
   {
     "Register": "daemon",
+    "Name": "session.root_reminder_stuck_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 900,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.rootUnreportedStuckLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "session.root_reminder_tail_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 1024,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.rootUnreportedTailLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "session.rotation_bytes",
     "Class": "narrative",
     "Unit": "bytes",

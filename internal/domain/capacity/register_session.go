@@ -346,6 +346,16 @@ func sessionBounds() []Entry {
 			Sources: []string{"internal/transport/http.maxScheduledCloseWait"},
 		},
 		{
+			Name: SessionRootReminderStuckSeconds, Class: Cache, Unit: Seconds, Limit: 900,
+			AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.rootUnreportedStuckLimit"},
+		},
+		{
+			Name: SessionRootReminderTailBytes, Class: Buffer, Unit: Bytes, Limit: 1024,
+			AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.rootUnreportedTailLimit"},
+		},
+		{
 			Name: SessionWorkAutoCloseIdleSeconds, Class: Cache, Unit: Seconds, Limit: 120,
 			AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/http.workAutoCloseIdleLimit"},

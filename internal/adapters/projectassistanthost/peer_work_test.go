@@ -208,8 +208,8 @@ func TestPeerRequestTurnDispatchesAndUsesItsOwnBrowser(t *testing.T) {
 	// The exchange traces to a person turn in the sender's chat.
 	rootCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{Mode: pa.DispatchModeRoot})
 	root, err := peer.Dispatch(rootCtx, "peer-root", "Integrate the fix", "Merge and push the fix.", []string{})
-	if err != nil || root.TaskID == "" || root.Fence.Key != atlas.Key {
-		t.Fatalf("the person-rooted request did not open a Root owned by Atlas: %+v %v", root, err)
+	if err != nil || root.TaskID == "" || root.Fence != request.Turn.Fence || root.TurnID != request.Turn.ID {
+		t.Fatalf("the person-rooted request did not open a Root owned by the request turn: %+v %v", root, err)
 	}
 	if receipt, err := worker.q.Tools.(app.WorkReceiptTools).WorkReceipt(ctx, "peer-root"); err != nil || receipt.State != app.WorkReceiptAccepted || receipt.TaskID != root.TaskID {
 		t.Fatalf("request worker's Root receipt: %+v %v", receipt, err)

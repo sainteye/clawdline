@@ -362,7 +362,8 @@ automatic close sweep. A successful, integrated review round settles through
 the existing broker path, without a `message_work close` call.
 
 A Root needs a current `clawdline session report`, delivery to the opening Bot
-and a settled review. A Root can name its full commit with
+and a settled review. A missing-report reminder leaves the link
+actionable and the close decision unknown. A Root can name its full commit with
 `clawdline session report --summary "…" --close ready --landed-commit <full SHA>` from the
 clean delivery checkout. The daemon also accepts the Git head and checkout in
 structured delivery evidence or an exact Board landing recorded for the

@@ -28,10 +28,6 @@ import (
 // turn delivered (orchestrator.ReportSessionDelivery).
 const eventSessionDelivered = "session.delivered"
 
-// ownStartTolerance is the Swift app's SessionRegistry.startTolerance, used for
-// the same question: was this process running at that moment.
-const ownStartTolerance = 5 * time.Second
-
 // errOwnRecords is one of this daemon's own sources that could not be read.
 // It is evidence missing, never an empty list (DG-7).
 var errOwnRecords = errors.New("this daemon's own records could not all be read")
@@ -256,10 +252,10 @@ func ownChild(r orchestrator.Record, l ownrecords.Live) bool {
 	if opened.IsZero() {
 		opened = r.SpawnedAt
 	}
-	if l.ProcessStart.Before(opened.Add(-ownStartTolerance)) {
+	if l.ProcessStart.Before(opened.Add(-ownrecords.StartTolerance)) {
 		return false
 	}
-	if !r.FinishedAt.IsZero() && l.ProcessStart.After(r.FinishedAt.Add(ownStartTolerance)) {
+	if !r.FinishedAt.IsZero() && l.ProcessStart.After(r.FinishedAt.Add(ownrecords.StartTolerance)) {
 		return false
 	}
 	return true
@@ -397,8 +393,8 @@ func ownOpenedIdentity(terminal, assistant string, opened, briefed int64, byTerm
 		live.PID == 0 || live.ProcessStart.IsZero() {
 		return nil
 	}
-	if live.ProcessStart.Before(time.Unix(opened, 0).Add(-ownStartTolerance)) ||
-		live.ProcessStart.After(time.Unix(briefed, 0).Add(ownStartTolerance)) {
+	if live.ProcessStart.Before(time.Unix(opened, 0).Add(-ownrecords.StartTolerance)) ||
+		live.ProcessStart.After(time.Unix(briefed, 0).Add(ownrecords.StartTolerance)) {
 		return nil
 	}
 	start := secondsOf(live.ProcessStart)

@@ -2,10 +2,13 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"path/filepath"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -23,6 +26,7 @@ type RootBotOwner struct {
 	BoardItemID   string                     `json:"board_item_id,omitempty"`
 	AutoClose     *bool                      `json:"auto_close,omitempty"`
 	PeerDispatch  pa.PeerDispatchAttribution `json:"peer_dispatch,omitzero"`
+	Reminders     RootReminderConditions     `json:"reminders,omitempty"`
 	// DeliveredAt is when the opening Bot accepted the delivery notice; it
 	// is set on the stored row only, never in a request.
 	DeliveredAt   int64               `json:"delivered_at,omitempty"`
@@ -97,5 +101,63 @@ func rootBotSection(owner RootBotOwner) string {
 	}
 	return "OPENED BY A BOT\nThe Bot " + name + " opened this Root for the person. You are an independently owned Root, not anybody's child: " +
 		"the ordinary Root rules in this repository's instruction files apply, including integrating, pushing and recording landings when your scope calls for it. " +
-		"When the work is finished and verified, run `clawdline session report --summary \"...\" --close ready`; that receipt is what tells " + name + ". If you landed code on main, add `--landed-commit <full SHA>` from the clean delivery checkout. If you already cleaned up that checkout, report from the clean Project checkout. If the Session should stay open, use `--close keep --close-reason <text>`, with `--close-until landing` only if it is waiting solely for landing. Omission means keep (not stated). / 若須保留 Session，使用 `--close keep --close-reason <原因>`；只有在等落地時才加 `--close-until landing`。省略代表保留（未說明）。\n\n"
+		"The broker can remind the opening Bot about missing reports. When the work is finished and verified, run `clawdline session report --summary \"...\" --close ready`; that receipt is what tells " + name + ". If you landed code on main, add `--landed-commit <full SHA>` from the clean delivery checkout. If you already cleaned up that checkout, report from the clean Project checkout. If the Session should stay open, use `--close keep --close-reason <text>`, with `--close-until landing` only if it is waiting solely for landing. Omission means keep (not stated). / 若須保留 Session，使用 `--close keep --close-reason <原因>`；只有在等落地時才加 `--close-until landing`。省略代表保留（未說明）。\n\n"
+}
+
+// RootAssignmentsForTerminals returns the latest launch recorded for each
+// requested terminal. Callers still need to match the live process.
+func (b *Broker) RootAssignmentsForTerminals(ctx context.Context, terminals []string) ([]RootAssignment, error) {
+	rows, err := b.Store.LatestRootAssignmentsForTerminals(ctx, terminals)
+	if err != nil {
+		return nil, storeError(err)
+	}
+	out := make([]RootAssignment, 0, len(rows))
+	for _, row := range rows {
+		var a RootAssignment
+		if err := json.Unmarshal(row.Record, &a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+// rootDeliveryEffects names the notice a delivery report owes the Bot that
+// opened this terminal's Root. Legacy callers keep the original one-report behavior.
+func (b *Broker) rootDeliveryEffects(ctx context.Context, row session.Session, delivery rootDeliveryPayload) ([]store.Effect, error) {
+	rows, err := b.RootAssignmentsForTerminals(ctx, []string{row.ID})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range rows {
+		if a.BotOwner == nil || (a.BotOwner.DeliveredAt != 0 && delivery.ID == "") || a.Closure != nil ||
+			a.Executor == nil || a.Executor.TerminalID != row.ID || a.Assistant != string(row.Assistant) ||
+			(row.Backend != "" && a.Executor.Backend != string(row.Backend)) ||
+			delivery.At < a.Executor.OpenedAt || (!row.ExpectedStart.IsZero() && !rootProcessMatches(a, row.ExpectedStart)) {
+			continue
+		}
+		payload, _ := json.Marshal(delivery)
+		return []store.Effect{{Kind: EffectAssistantRootDelivered, Subject: a.ID, Payload: payload}}, nil
+	}
+	return nil, nil
+}
+
+// RootExecutorMatches restricts a terminal observation to the process that
+// could have run the briefing. A reused pane cannot inherit the assignment.
+func RootExecutorMatches(a RootAssignment, row session.Session) bool {
+	if a.Executor == nil || row.ID != a.Executor.TerminalID || row.ConversationID == "" ||
+		string(row.Assistant) != a.Assistant || string(row.Backend) != a.Executor.Backend || row.PID == 0 {
+		return false
+	}
+	started := row.ExpectedStart
+	if started.IsZero() {
+		started = ownrecords.ProcessStart(row.PID)
+	}
+	return !started.IsZero() && rootProcessMatches(a, started)
+}
+
+func rootProcessMatches(a RootAssignment, started time.Time) bool {
+	return a.Executor.OpenedAt > 0 && a.BriefedAt >= a.Executor.OpenedAt &&
+		!started.Before(time.Unix(a.Executor.OpenedAt, 0).Add(-ownrecords.StartTolerance)) &&
+		!started.After(time.Unix(a.BriefedAt, 0).Add(ownrecords.StartTolerance))
 }
