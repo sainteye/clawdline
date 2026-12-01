@@ -1431,23 +1431,35 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 	if errors.As(err, &cardRefusal) {
 		return mcpToolResult(cardRefusal, true)
 	}
-	result := map[string]string{"code": string(pa.Code(err))}
+	code := string(pa.Code(err))
+	result := map[string]any{"code": code}
+	var field string
 	if name == "create_bot" || name == "update_bot" || name == "dispatch_work" || name == "manage_bots" || name == "manage_project_charter" || name == "message_work" || name == "work_status" || name == "propose_charter_edit" || name == "propose_charter_workflow" || name == "report_charter_conflict" || name == "read_playbooks" || name == "propose_playbook_edit" || name == "read_charter" {
 		var failure *pa.Failure
 		if errors.As(err, &failure) {
-			result["field"] = failure.Field
+			field = failure.Field
+			result["field"] = field
+			if name == "message_work" && failure.RetryAfterSeconds > 0 {
+				result["retry_after_seconds"] = failure.RetryAfterSeconds
+			}
 			if failure.TaskID != "" && name == "dispatch_work" {
 				result["task_id"] = failure.TaskID
 			}
 		}
 	}
 	if name == "dispatch_work" {
-		if reason := dispatchRefusalReason(args, result["code"], result["field"]); reason != "" {
+		if reason := dispatchRefusalReason(args, code, field); reason != "" {
 			result["reason"] = reason
 		}
 	}
 	if name == "message_work" {
-		switch result["field"] {
+		switch field {
+		case "work_message_pending":
+			result["reason"] = "The original request is still settling. Check again with the same idempotency_key and text."
+		case "work_message_unsent", "work_session_busy", "work_session_menu":
+			result["reason"] = "Nothing was written. Retry with the same idempotency_key and text once the Session is ready."
+		case "work_message_unsubmitted", "work_message_delivery_unconfirmed":
+			result["reason"] = "The original attempt may have left text at the Session. Check the Session before sending anything again."
 		case "work_continuations":
 			result["reason"] = "This Session reached its continuation limit. Use close: true and the current report_round to close it."
 		case "work_report_round":
@@ -1458,8 +1470,8 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 			result["reason"] = "The task ended; the worker's stop is unconfirmed. Repeat the same close to check for a stop receipt."
 		}
 	}
-	if name == "dispatch_work" && result["field"] == "persona" && result["code"] == string(pa.Invalid) {
-		return mcpToolResult(map[string]any{"code": result["code"], "field": "persona", "builtin_personas": persona.IDs(),
+	if name == "dispatch_work" && field == "persona" && code == string(pa.Invalid) {
+		return mcpToolResult(map[string]any{"code": code, "field": "persona", "builtin_personas": persona.IDs(),
 			"custom_personas": "Use a namespaced ID from Settings, Squad, Custom team."}, true)
 	}
 	return mcpToolResult(result, true)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -19,7 +20,7 @@ const AssistantWorkMessageSourcePrefix = "bot-work:"
 // Session this Bot, or another Bot of its Project, dispatched and whose
 // Session is still open. A finished task's open Session is resumed by it.
 //
-// The task record decides everything the model may not: the owner, the
+// The child task or Root Assignment supplies the owner, the
 // target terminal and the label. The model supplies only the task id, the
 // text and its idempotency key. Delivery is the same durable outbox effect
 // `clawdline send` uses, so its stages, busy-target refusals and restart
@@ -43,10 +44,17 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		return Relayed{}, assistantFailure(pa.Invalid, "idempotency_key")
 	}
 	r, _, err := b.Record(ctx, taskID)
+	owner := r.AssistantOwner
+	var root RootAssignment
+	if isNotFound(err) {
+		root, err = b.RootAssignmentByID(ctx, taskID)
+		if root.BotOwner != nil {
+			owner = &AssistantOwner{Fence: root.BotOwner.Fence, BotName: root.BotOwner.BotName}
+		}
+	}
 	if err != nil {
 		return Relayed{}, err
 	}
-	owner := r.AssistantOwner
 	if !ownsAssistantWork(owner, actor) {
 		return Relayed{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
@@ -72,40 +80,29 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 		}
 	}()
 
-	finished := r.State.Terminal()
-	if !finished && (r.State != StateBriefed || r.ChildTerminalID == "") {
-		// Before the worker signs for its briefing, typing would land in
-		// the briefing itself.
-		return Relayed{}, assistantFailure(pa.Offline, "work_not_running")
-	}
-	rd := b.read(ctx)
-	target, ok := rd.session(r.ChildTerminalID)
-	if finished {
-		// A finished task's own work Session that is still open is resumed
-		// by the message. One that is gone, replaced or being closed by the
-		// broker stays out of reach.
-		if !ok || !sameAssistantWorkSession(r, target) {
+	var target session.Session
+	var review *Record
+	var message messageEffect
+	if root.ID != "" {
+		if root.Closure != nil || root.State == AssignmentFailed {
 			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
 		}
-		closing, err := b.Store.Effects(ctx, EffectCloseChild, r.ID)
-		if err != nil {
-			return Relayed{}, storeError(err)
+		if root.State != AssignmentBriefed || root.Executor == nil {
+			return Relayed{}, assistantFailure(pa.Offline, "work_not_running")
 		}
-		if len(closing) != 0 {
-			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
-		}
-	}
-	if r.AssistantReview != nil && !finished {
-		if r.assistantReviewExpired(b.now()) || assistantWorkerGone(rd, r) {
-			return Relayed{}, assistantFailure(pa.Expired, "work_finished")
-		}
-		r = b.noteChildConversation(ctx, rd, r)
-		if !sameAssistantWorkSession(r, target) {
+		target, _ = b.read(ctx).session(root.Executor.TerminalID)
+		if !b.sameAssistantRootWorkSession(root, target) {
 			return Relayed{}, assistantFailure(pa.Offline, "work_session")
 		}
-	}
-	if !ok || !target.IsAssistant() {
-		return Relayed{}, assistantFailure(pa.Offline, "work_session")
+		message.WorkRoot, message.WorkConversation = root.ID, target.ConversationID
+	} else {
+		target, err = b.assistantChildMessageTarget(ctx, &r)
+		if err != nil {
+			return Relayed{}, err
+		}
+		if r.AssistantReview != nil && !r.State.Terminal() {
+			review = &r
+		}
 	}
 	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
 		return Relayed{}, assistantFailure(pa.CapacityFull, "work_session_menu")
@@ -116,27 +113,22 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	}
 	sender := current.BotAgent
 	if !session.KnownAssistant(sender) {
-		// The envelope must name a known assistant to be read as a message
-		// at all; an unrecorded Bot agent falls back to the worker's own.
 		sender = string(target.Assistant)
 	}
 	source := messageSource{ID: AssistantWorkMessageSourcePrefix + taskID, Assistant: sender, Label: name + " (dispatcher)"}
 	body := AssistantWorkMessageBody(name, text)
-	var review *Record
-	if r.AssistantReview != nil && !finished {
-		review = &r
+	if review != nil {
 		round := r.AssistantReview.Round
 		if r.awaitingDispatcher() {
 			if round > pa.MaxWorkContinuations {
 				return Relayed{}, assistantFailure(pa.CapacityFull, "work_continuations")
 			}
-			// The last result must reach the Bot chat before another round
-			// can replace the broker's current result.
+			// Keep the previous result in the Bot's chat before starting another round.
 			if b.AssistantWorkChanged == nil {
 				return Relayed{}, assistantFailure(pa.Offline, "work_result_sink")
 			}
 			if err := b.AssistantWorkChanged(HostContext(ctx), AssistantWorkSnapshotOf(r)); err != nil {
-				return Relayed{}, err
+				return Relayed{}, pa.NotSent(err, "work_result_sink")
 			}
 			round++
 		}
@@ -145,9 +137,74 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
 		return Relayed{}, err
 	}
-	answer, durable, err := b.typeMessage(ctx, receipt, key, source, source.ID, target.ID, body, review)
+	message.Source, message.Target = source.ID, target.ID
+	answer, durable, err := b.typeMessage(ctx, receipt, source, message, body, review)
 	recorded = durable
 	return answer, err
+}
+
+func (b *Broker) assistantChildMessageTarget(ctx context.Context, r *Record) (session.Session, error) {
+	finished := r.State.Terminal()
+	if !finished && (r.State != StateBriefed || r.ChildTerminalID == "") {
+		return session.Session{}, assistantFailure(pa.Offline, "work_not_running")
+	}
+	rd := b.read(ctx)
+	target, ok := rd.session(r.ChildTerminalID)
+	if finished {
+		if !ok || !sameAssistantWorkSession(*r, target) {
+			return session.Session{}, assistantFailure(pa.Expired, "work_finished")
+		}
+		closing, err := b.Store.Effects(ctx, EffectCloseChild, r.ID)
+		if err != nil {
+			return session.Session{}, storeError(err)
+		}
+		if len(closing) != 0 {
+			return session.Session{}, assistantFailure(pa.Expired, "work_finished")
+		}
+	}
+	if r.AssistantReview != nil && !finished {
+		if r.assistantReviewExpired(b.now()) || assistantWorkerGone(rd, *r) {
+			return session.Session{}, assistantFailure(pa.Expired, "work_finished")
+		}
+		*r = b.noteChildConversation(ctx, rd, *r)
+		if !sameAssistantWorkSession(*r, target) {
+			return session.Session{}, assistantFailure(pa.Offline, "work_session")
+		}
+	}
+	if !ok || !target.IsAssistant() {
+		return session.Session{}, assistantFailure(pa.Offline, "work_session")
+	}
+	return target, nil
+}
+
+func (b *Broker) sameAssistantRootWorkSession(root RootAssignment, target session.Session) bool {
+	if root.Executor == nil || root.Executor.TerminalID != target.ID ||
+		root.Executor.Backend != string(target.Backend) || root.Assistant != string(target.Assistant) ||
+		target.ConversationID == "" {
+		return false
+	}
+	// Owned Session ids are durable native handles. Terminal pane ids can be
+	// reused and must also be tied to a process from the Root's launch.
+	if target.Backend == session.BackendOwned {
+		return target.Binding == session.BindingProtocol
+	}
+	return b.MatchRootWorkProcess != nil && b.MatchRootWorkProcess(root, target)
+}
+
+func (b *Broker) checkAssistantRootWorkMessage(ctx context.Context, m messageEffect, target session.Session) *Refusal {
+	root, err := b.RootAssignmentByID(ctx, m.WorkRoot)
+	switch {
+	case isNotFound(err), err == nil && (root.Closure != nil || root.State != AssignmentBriefed):
+		ref := refuse(http.StatusConflict, "work_finished", "The Root work Session is no longer open.")
+		return &ref
+	case err != nil:
+		ref := refuse(http.StatusServiceUnavailable, "work_state_unavailable", "The Root Assignment could not be read.")
+		return &ref
+	case m.WorkConversation != target.ConversationID || !b.sameAssistantRootWorkSession(root, target):
+		ref := refuse(http.StatusNotFound, "target_not_found", "The original work Session is no longer at that terminal.")
+		return &ref
+	}
+	return nil
 }
 
 // AssistantWorkMessageBody frames a Bot's text so the worker reads who sent

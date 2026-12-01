@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -330,5 +331,143 @@ func TestRootAdmissionRollsBackWithoutAClaimedReceipt(t *testing.T) {
 	events, err := b.Store.LatestEvents(ctx, "root_assignment.accepted", []string{id})
 	if err != nil || len(events) != 0 {
 		t.Fatalf("acceptance event escaped the transaction rollback: %d events, %v", len(events), err)
+	}
+}
+
+func TestMessageWorkToARunningRootReplaysItsDelivery(t *testing.T) {
+	for _, agent := range []session.Assistant{session.AssistantCodex, session.AssistantClaude} {
+		t.Run(string(agent), func(t *testing.T) {
+			b, ctx, current, q, _ := assistantBrokerFixture(t)
+			current.Assistant = string(agent)
+			q.Choice.Mode = pa.DispatchModeRoot
+			q.Claims = []string{}
+			q.Title = "Check the running work"
+			b.Type = func(context.Context, string, string) error { return nil }
+			worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: agent, State: session.StateWorking}
+			b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+			b.Screen = func(context.Context, string) (string, bool) {
+				return screen(t, string(agent)+"-composer"), true
+			}
+			a, _, err := b.DispatchAssistantRoot(ctx, q)
+			if err != nil || a.State != AssignmentBriefed {
+				t.Fatalf("Root dispatch = %s, %v", a.State, err)
+			}
+			worker.ConversationID = rootConversation
+			b.MatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
+			writes := 0
+			b.Type = func(_ context.Context, id, line string) error {
+				if id != worker.ID || !strings.Contains(line, "Check the new requirement.") {
+					t.Fatalf("unexpected terminal write to %s", id)
+				}
+				writes++
+				return nil
+			}
+
+			for _, replayed := range []bool{false, true} {
+				got, err := b.AssistantMessageWork(ctx, q.Actor, a.ID, "Check the new requirement.", "root-message")
+				if err != nil || got.Stage != StageDelivered || got.AcceptedAt.IsZero() || got.At.IsZero() || got.Replayed != replayed {
+					t.Errorf("message (replayed=%v) = %+v, %v", replayed, got, err)
+				}
+			}
+			if writes != 1 {
+				t.Fatalf("wrote %d times, want once", writes)
+			}
+		})
+	}
+}
+
+func TestRootMessageRechecksTheAssignmentInsideTheTerminalLane(t *testing.T) {
+	for _, change := range []string{"root closed", "terminal reused"} {
+		t.Run(change, func(t *testing.T) {
+			b, ctx, q, _ := assistantRootFixture(t)
+			a, _, err := b.DispatchAssistantRoot(ctx, q)
+			if err != nil || a.State != AssignmentBriefed {
+				t.Fatalf("Root dispatch = %s, %v", a.State, err)
+			}
+			worker := session.Session{ID: a.Executor.TerminalID, Backend: session.BackendTmux,
+				Assistant: session.AssistantCodex, ConversationID: rootConversation}
+			b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+			b.MatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
+
+			writes := 0
+			b.TypeBoundWork = func(ctx context.Context, target session.Session, _ string, before func(context.Context, session.Session) error) error {
+				if change == "root closed" {
+					if err := b.RecordRootClosure(ctx, a.ID, target, "close", false); err != nil {
+						return err
+					}
+				} else {
+					target.ConversationID = "replacement"
+				}
+				if err := before(ctx, target); err != nil {
+					return err
+				}
+				writes++
+				return nil
+			}
+			want := "target_not_found"
+			if change == "root closed" {
+				want = "work_finished"
+			}
+			for range 2 {
+				if _, err := b.AssistantMessageWork(ctx, q.Actor, a.ID, "Check the new requirement.", "root-changed"); refusalCode(err) != want {
+					t.Errorf("message = %v, want %s", err, want)
+				}
+			}
+			if writes != 0 {
+				t.Fatalf("wrote %d times after the target changed", writes)
+			}
+		})
+	}
+}
+
+func TestRootMessageRetryDuringWriteReplaysTheSameDelivery(t *testing.T) {
+	b, ctx, q, _ := assistantRootFixture(t)
+	a, _, err := b.DispatchAssistantRoot(ctx, q)
+	if err != nil || a.State != AssignmentBriefed {
+		t.Fatalf("Root dispatch = %s, %v", a.State, err)
+	}
+	worker := session.Session{ID: a.Executor.TerminalID, Backend: session.BackendTmux,
+		Assistant: session.AssistantCodex, ConversationID: rootConversation}
+	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+	b.MatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
+
+	var writes atomic.Int32
+	started := make(chan struct{})
+	finish := make(chan struct{})
+	defer close(finish)
+	first := make(chan error, 1)
+	b.Type = func(context.Context, string, string) error {
+		if writes.Add(1) != 1 {
+			return errors.New("retry wrote while the first send was still running")
+		}
+		close(started)
+		<-finish
+		return nil
+	}
+	go func() {
+		_, err := b.AssistantMessageWork(ctx, q.Actor, a.ID, "Check the new requirement.", "root-in-flight")
+		first <- err
+	}()
+	select {
+	case <-started:
+	case err := <-first:
+		t.Fatalf("message finished before typing: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("message did not reach the terminal")
+	}
+	_, pending := b.AssistantMessageWork(ctx, q.Actor, a.ID, "Check the new requirement.", "root-in-flight")
+	if refusalCode(pending) != "request_in_progress" {
+		t.Errorf("same key while typing: %v", pending)
+	}
+	finish <- struct{}{}
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.AssistantMessageWork(ctx, q.Actor, a.ID, "Check the new requirement.", "root-in-flight")
+	if err != nil || got.Stage != StageDelivered || !got.Replayed {
+		t.Fatalf("same key after delivery = %+v, %v", got, err)
+	}
+	if count := writes.Load(); count != 1 {
+		t.Fatalf("wrote %d times, want once", count)
 	}
 }

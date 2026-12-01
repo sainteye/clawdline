@@ -13,8 +13,9 @@ import (
 
 type messageWorkTestTools struct {
 	mcpTestTools
-	sent   *[]string
-	closed *[]string
+	sent     *[]string
+	closed   *[]string
+	failures map[string]*pa.Failure
 }
 
 func (t messageWorkTestTools) CloseWork(_ context.Context, id string, round int) (pa.WorkLink, error) {
@@ -23,6 +24,9 @@ func (t messageWorkTestTools) CloseWork(_ context.Context, id string, round int)
 }
 
 func (t messageWorkTestTools) MessageWork(_ context.Context, taskID, text, key string) (pa.WorkMessageReceipt, error) {
+	if failure := t.failures[taskID]; failure != nil {
+		return pa.WorkMessageReceipt{}, failure
+	}
 	if taskID == "foreign-task" {
 		return pa.WorkMessageReceipt{}, &pa.Failure{Code: pa.ScopeDenied, Field: "work_owner"}
 	}
@@ -94,5 +98,27 @@ func TestOwnedMCPMessageWorkRoutesOnlyTheTaskAndReportsItsStage(t *testing.T) {
 	}
 	if len(sent) != 1 {
 		t.Fatalf("refused calls reached the host: %v", sent)
+	}
+}
+
+func TestOwnedMCPMessageWorkExplainsHowToRecover(t *testing.T) {
+	f := newMCPFixture(t, messageWorkTestTools{failures: map[string]*pa.Failure{
+		"pending":     {Code: pa.OutcomeUnknown, Field: "work_message_pending", RetryAfterSeconds: 1},
+		"unconfirmed": {Code: pa.ExecutionEffectUnknown, Field: "work_message_delivery_unconfirmed"},
+	}})
+	f.initialize(t)
+	for _, tc := range []struct {
+		id   string
+		want []string
+	}{
+		{"pending", []string{`\"field\":\"work_message_pending\"`, `\"retry_after_seconds\":1`, "same idempotency_key and text"}},
+		{"unconfirmed", []string{`\"code\":\"execution_effect_unknown\"`, "Check the Session before sending anything again"}},
+	} {
+		_, body := f.post(t, mcpCall("message_work", map[string]any{"task_id": tc.id, "text": "Check this.", "idempotency_key": "k"}), nil)
+		for _, want := range tc.want {
+			if !bytes.Contains(body, []byte(want)) {
+				t.Errorf("%s: missing %q in %s", tc.id, want, body)
+			}
+		}
 	}
 }

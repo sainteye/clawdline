@@ -196,7 +196,8 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 	if from == "" {
 		from = sourceID
 	}
-	answer, ok, err := b.typeMessage(ctx, receipt, key, messageSource{ID: sourceID, Assistant: string(source.Assistant), Label: label}, from, target.ID, m.Text, nil)
+	answer, ok, err := b.typeMessage(ctx, receipt, messageSource{ID: sourceID, Assistant: string(source.Assistant), Label: label},
+		messageEffect{Source: from, Target: target.ID}, m.Text, nil)
 	recorded = ok
 	return answer, err
 }
@@ -204,7 +205,7 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 // typeMessage records one envelope's intent under its receipt and runs the
 // typing effect. recorded reports whether the intent became durable: before
 // that, the caller still holds the reservation and gives it back.
-func (b *Broker) typeMessage(ctx context.Context, receipt store.ReceiptKey, key string, source messageSource, from, targetID, body string, review *Record) (Relayed, bool, error) {
+func (b *Broker) typeMessage(ctx context.Context, receipt store.ReceiptKey, source messageSource, message messageEffect, body string, review *Record) (Relayed, bool, error) {
 	encoded, err := json.Marshal(sessionMessage{
 		Protocol: "clawdline.message",
 		Version:  1,
@@ -221,17 +222,17 @@ func (b *Broker) typeMessage(ctx context.Context, receipt store.ReceiptKey, key 
 			"this daemon cannot type into a terminal")
 	}
 	acceptedAt := b.now()
-	message := messageEffect{Target: targetID, Source: from, Accepted: acceptedAt.Unix(),
-		Wire: "<clawdline-message>" + string(encoded) + "</clawdline-message>"}
-	accepted, _ := json.Marshal(map[string]any{"from": from, "key": key, "stage": string(StageAccepted)})
-	event := store.Event{Kind: "session.message.accepted", Subject: targetID, Payload: accepted}
+	message.Accepted = acceptedAt.Unix()
+	message.Wire = "<clawdline-message>" + string(encoded) + "</clawdline-message>"
+	accepted, _ := json.Marshal(map[string]any{"from": message.Source, "key": receipt.Key, "stage": string(StageAccepted)})
+	event := store.Event{Kind: "session.message.accepted", Subject: message.Target, Payload: accepted}
 	var ids []int64
 	if review != nil {
 		ids, err = b.admitAssistantWorkMessage(ctx, *review, message, event, receipt)
 	} else {
 		payload, _ := json.Marshal(message)
 		ids, err = b.Store.RecordIntent(ctx, []store.Event{event},
-			[]store.Effect{{Kind: EffectMessage, Subject: targetID, Payload: payload, Receipt: &receipt}})
+			[]store.Effect{{Kind: EffectMessage, Subject: message.Target, Payload: payload, Receipt: &receipt}})
 		if err != nil {
 			err = storeError(err)
 		}

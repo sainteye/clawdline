@@ -37,12 +37,17 @@ func workMessageFailure(err error) error {
 	}
 	f := &pa.Failure{Code: pa.OutcomeUnknown, Field: "work_message"}
 	switch refusal.Code {
+	case "not_found":
+		f.Code, f.Field = pa.NotFound, "task_id"
+	case "task_unreadable", "root_assignment_unreadable", "work_state_unavailable",
+		"orchestrator_store_busy", "orchestrator_store_unavailable":
+		f.Code, f.Field = pa.Offline, "work_state_unavailable"
 	case "idempotency_key_reused":
 		f.Code, f.Field = pa.IdempotencyConflict, "idempotency_key"
 	case "receipt_expired":
 		f.Code, f.Field = pa.Expired, "idempotency_key"
 	case "request_in_progress":
-		f.Field = "work_message_accepted"
+		f.Field = "work_message_pending"
 		f.RetryAfterSeconds = 1
 	case "terminal_busy":
 		f.Code, f.Field, f.RetryAfterSeconds = pa.CapacityFull, "work_session_busy", 5
@@ -58,6 +63,10 @@ func workMessageFailure(err error) error {
 		f.Code, f.Field = pa.ContextStale, "work_report_round"
 	case "work_message_unsent":
 		f.Code, f.Field = pa.Offline, "work_message_unsent"
+	case "work_message_unsubmitted":
+		f.Code, f.Field = pa.ContextStale, "work_message_unsubmitted"
+	case "delivery_failed", "work_message_delivery_unconfirmed", "request_outcome_unknown":
+		f.Code, f.Field = pa.ExecutionEffectUnknown, "work_message_delivery_unconfirmed"
 	}
 	return f
 }

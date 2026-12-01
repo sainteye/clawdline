@@ -44,7 +44,7 @@ func TestBoundWorkRefusesATerminalReboundBeforeTheWrite(t *testing.T) {
 	host := &reboundWorkHost{overlapHost: newOverlapHost("%1"), first: target}
 	a := Actions{Inventory: Inventory{Terminals: []ports.TerminalHost{host}}, Terminals: []ports.TerminalHost{host}}
 	var unsent terminal.Unsent
-	if err := a.SendBoundWork(t.Context(), target, "Correction", func(context.Context) error { return nil }); !errors.As(err, &unsent) {
+	if err := a.SendBoundWork(t.Context(), target, "Correction", func(context.Context, session.Session) error { return nil }); !errors.As(err, &unsent) {
 		t.Fatalf("send returned %v", err)
 	}
 	if host.reads < 2 || host.total.Load() != 0 {

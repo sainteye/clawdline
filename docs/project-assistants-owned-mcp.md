@@ -144,13 +144,15 @@ decide the rest:
   same machine: any conversation of the dispatching Bot, or any other Bot of
   that Project. Another Project or machine is `pa_scope_denied`/`work_owner`.
   `work_status`, `work_receipt` and `close` use the same rule.
-- The task must be briefed (the worker signed for its briefing) and its
-  terminal must still be a live assistant Session. A queued or spawning task
-  answers `pa_offline`/`work_not_running`. A finished, failed or cancelled
-  task whose own work Session (same terminal and conversation) is still open
-  receives the message, which resumes that Session; when the Session is gone,
-  replaced, or being closed by the broker, it answers
-  `pa_expired`/`work_finished`.
+- Both a Bot-opened Root Assignment and a child task use their projected
+  `task_id`. A Root receives messages after its briefing and while its
+  original Session is open. A child has to sign for its briefing first. Work
+  still opening answers `pa_offline`/`work_not_running`. A finished child
+  whose original Session is open receives the message. A closed Root or
+  finished child whose Session is gone, replaced, or closing answers
+  `pa_expired`/`work_finished`. A running Session whose identity cannot be
+  confirmed answers `pa_offline`/`work_session`. An id with neither record is
+  `pa_not_found`/`task_id`.
 - Text is at most `bots.work_message_bytes` (8,192 UTF-8 bytes), refused
   before acceptance with `pa_capacity_full`/`text`.
 
@@ -168,12 +170,16 @@ permission; deployment, pushing, release and scope changes still need the
 person or the worker's briefing.
 
 The receipt is scoped to the owning Bot conversation. The same key and text
-return the first answer again (`replayed`), even after the task has ended, so
-an uncertain call is resolved under its original key; the same key with other
-text is `pa_idempotency_conflict`. The answer separates `stage: accepted`
-(durable, delivery not settled: ask again under the same key) from
-`stage: delivered` (typed into the composer). Neither means the worker read or
-followed it; its next turn and `work_status` are that evidence.
+replay the recorded outcome, even after the work ends. Delivered replays
+carry `replayed: true`. The same key with other text is
+`pa_idempotency_conflict`. A pending receipt answers `work_message_pending`
+with a retry interval. Check it by submitting the original key and text.
+`delivered` includes timestamps for the durable acceptance and the input write.
+The worker's next turn or report provides separate evidence of observation or
+action. A write that may have reached the terminal answers
+`work_message_delivery_unconfirmed`, and a typed line held without submission
+answers `work_message_unsubmitted`. Both receipts prevent a same-key write.
+Inspect the Session before sending anything again.
 
 ### While answering another Bot
 

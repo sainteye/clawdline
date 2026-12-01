@@ -298,7 +298,7 @@ func (a Actions) Send(ctx context.Context, id, text string) (session.Session, er
 
 // SendBoundWork carries the worker identity through the terminal lane. It
 // rechecks the exact conversation and broker intent just before sending.
-func (a Actions) SendBoundWork(ctx context.Context, target session.Session, text string, before func(context.Context) error) error {
+func (a Actions) SendBoundWork(ctx context.Context, target session.Session, text string, before func(context.Context, session.Session) error) error {
 	find := func(c context.Context) (session.Session, error) {
 		s, err := a.Find(c, target.ID)
 		if err != nil {
@@ -315,10 +315,14 @@ func (a Actions) SendBoundWork(ctx context.Context, target session.Session, text
 		return err
 	}
 	checked := WithOperationCheck(ctx, func() error {
-		if _, err := find(WithoutRequestReading(ctx)); err != nil {
+		live, err := find(WithoutRequestReading(ctx))
+		if err != nil {
 			return err
 		}
-		return before(ctx)
+		if err := questionOnScreen(live); err != nil {
+			return err
+		}
+		return before(ctx, live)
 	})
 	_, err = a.sendInput(checked, s, text, true)
 	return err

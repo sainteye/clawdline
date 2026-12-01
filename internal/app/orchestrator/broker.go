@@ -108,7 +108,9 @@ type Broker struct {
 	Fault func(pass int64)
 	// Type types one line into a terminal and submits it.
 	Type          func(ctx context.Context, terminalID, text string) error
-	TypeBoundWork func(ctx context.Context, target session.Session, text string, before func(context.Context) error) error
+	TypeBoundWork func(ctx context.Context, target session.Session, text string, before func(context.Context, session.Session) error) error
+	// MatchRootWorkProcess binds a terminal-backed Root to its recorded launch.
+	MatchRootWorkProcess func(RootAssignment, session.Session) bool
 	// SubmitHeld presses Enter, and nothing else, on words a send typed that
 	// are still in a terminal's input line, after checking inside that
 	// terminal's lane that its composer holds them (Actions.SubmitTyped).

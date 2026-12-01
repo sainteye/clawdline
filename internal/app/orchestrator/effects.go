@@ -8,11 +8,13 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/lane"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
@@ -614,6 +616,8 @@ type messageEffect struct {
 	// so the answer can report it beside the moment of delivery rather than
 	// giving one timestamp two meanings.
 	Accepted         int64  `json:"accepted,omitempty"`
+	WorkRoot         string `json:"work_root,omitempty"`
+	WorkConversation string `json:"work_conversation,omitempty"`
 	WorkTask         string `json:"work_task,omitempty"`
 	WorkRound        int    `json:"work_round,omitempty"`
 	WorkContinuation bool   `json:"work_continuation,omitempty"`
@@ -642,10 +646,17 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 			answer: refusalAnswer(refuse(http.StatusNotFound, "target_not_found",
 				"No current assistant session has that terminal id."))}
 	}
-	if m.WorkTask != "" {
-		if err := b.checkAssistantWorkMessage(ctx, m, e.Receipt, target); err != nil {
-			return effectResult{state: store.EffectFailed, outcome: err.Error(), unsent: true, answer: refusalAnswer(*err)}
+	checkWork := func(ctx context.Context, live session.Session) *Refusal {
+		if m.WorkRoot != "" {
+			return b.checkAssistantRootWorkMessage(ctx, m, live)
 		}
+		if m.WorkTask != "" {
+			return b.checkAssistantWorkMessage(ctx, m, e.Receipt, live)
+		}
+		return nil
+	}
+	if ref := checkWork(ctx, target); ref != nil {
+		return effectResult{state: store.EffectFailed, outcome: ref.Code, unsent: true, answer: refusalAnswer(*ref)}
 	}
 	// A target showing a menu would read the message as an answer to it.
 	// Nothing was typed, so the reservation is given back: a resend of the
@@ -656,9 +667,11 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 				"The target is showing a menu; typing would answer it instead of delivering the message."))}
 	}
 	var err error
-	if m.WorkTask != "" && b.TypeBoundWork != nil {
-		err = b.TypeBoundWork(ctx, target, m.Wire, func(ctx context.Context) error {
-			if ref := b.checkAssistantWorkMessage(ctx, m, e.Receipt, target); ref != nil {
+	boundWork := m.WorkTask != "" || m.WorkRoot != ""
+	botMessage := boundWork || strings.HasPrefix(m.Source, AssistantWorkMessageSourcePrefix)
+	if boundWork && b.TypeBoundWork != nil {
+		err = b.TypeBoundWork(ctx, target, m.Wire, func(ctx context.Context, live session.Session) error {
+			if ref := checkWork(ctx, live); ref != nil {
 				return *ref
 			}
 			return nil
@@ -669,13 +682,13 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 	if err != nil {
 		var busy lane.Busy
 		var busyNative interface{ BusyBeforeWrite() bool }
-		if errors.As(err, &busy) || (m.WorkTask != "" && errors.As(err, &busyNative) && busyNative.BusyBeforeWrite()) {
+		if errors.As(err, &busy) || (botMessage && errors.As(err, &busyNative) && busyNative.BusyBeforeWrite()) {
 			return effectResult{state: store.EffectFailed, outcome: "terminal_busy", release: true, unsent: true,
 				answer: refusalAnswer(refuseWith(http.StatusTooManyRequests, "terminal_busy",
 					"The target's terminal was being written to and did not come free; nothing was typed.",
 					map[string]any{"retry_after": 5}))}
 		}
-		if m.WorkTask != "" {
+		if botMessage {
 			var ref Refusal
 			if errors.As(err, &ref) {
 				return effectResult{state: store.EffectFailed, outcome: ref.Error(), unsent: true, answer: refusalAnswer(ref)}
@@ -685,6 +698,13 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 				return effectResult{state: store.EffectFailed, outcome: "work_message_unsent", release: true, unsent: true,
 					answer: refusalAnswer(refuse(http.StatusConflict, "work_message_unsent", "The correction was refused before sending. / 修正指示尚未送出。"))}
 			}
+			var held terminal.Unsubmitted
+			if errors.As(err, &held) {
+				return effectResult{state: store.EffectFailed, outcome: "work_message_unsubmitted",
+					answer: refusalAnswer(refuse(http.StatusConflict, "work_message_unsubmitted", "The terminal write was not submitted. Inspect the work Session before sending again."))}
+			}
+			return effectResult{state: store.EffectUnknown, outcome: "work_message_delivery_unconfirmed", stage: StageUnknown,
+				answer: refusalAnswer(refuse(http.StatusBadGateway, "work_message_delivery_unconfirmed", "The terminal write could not be confirmed. Inspect the work Session before sending again."))}
 		}
 		return effectResult{state: store.EffectFailed, outcome: err.Error(),
 			answer: refusalAnswer(refuseRaw(http.StatusBadGateway, "delivery_failed", err.Error()))}

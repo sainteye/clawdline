@@ -943,3 +943,51 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 		t.Fatalf("running count after all repairs = %+v, want 0", page.Items[0].DispatchedWork)
 	}
 }
+
+func TestNativeMessageWorkCanResolveARootMessageUnderItsOriginalKey(t *testing.T) {
+	worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
+		ConversationID: "worker-conversation", State: session.StateWorking}
+	var writes atomic.Int32
+	n := startNative(t, func(f *hostFixture) {
+		f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{worker} }
+		f.o.Broker.MatchRootWorkProcess = func(orchestrator.RootAssignment, session.Session) bool { return true }
+		f.o.Broker.Type = func(_ context.Context, id, text string) error {
+			if strings.HasPrefix(text, "<clawdline-message>") {
+				if id != worker.ID {
+					return fmt.Errorf("typed into unexpected terminal %s", id)
+				}
+				writes.Add(1)
+				if strings.Contains(text, "Injected write failure.") {
+					return errors.New("terminal lost the reply to its write")
+				}
+			}
+			return nil
+		}
+	})
+	ctx := context.Background()
+	s := fixtureReceive(t, n.f.p.sessions)
+	rootCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{Mode: pa.DispatchModeRoot})
+	link, err := n.tools.Dispatch(rootCtx, "root-message", "Check the running work", "Inspect the current tests.", []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitHostRootBrief(t, n.f.o.Broker, link.TaskID)
+	for _, replayed := range []bool{false, true} {
+		got, err := n.tools.MessageWork(ctx, link.TaskID, "Check the new requirement.", "correction")
+		if err != nil || got.Stage != pa.WorkMessageDelivered || got.AcceptedAt.IsZero() || got.DeliveredAt.IsZero() || got.Replayed != replayed {
+			t.Fatalf("receipt (replayed=%v) = %+v, %v", replayed, got, err)
+		}
+		_, err = n.tools.MessageWork(ctx, link.TaskID, "Injected write failure.", "unconfirmed")
+		var refusal *pa.Failure
+		if !errors.As(err, &refusal) || refusal.Code != pa.ExecutionEffectUnknown || refusal.Field != "work_message_delivery_unconfirmed" {
+			t.Fatalf("unconfirmed write (replayed=%v): %v", replayed, err)
+		}
+	}
+	if _, err := n.tools.MessageWork(ctx, orchestrator.NewUUID(), "Check the new requirement.", "missing"); pa.Code(err) != pa.NotFound {
+		t.Fatalf("unknown work id: %v", err)
+	}
+	if count := writes.Load(); count != 2 {
+		t.Fatalf("terminal writes = %d, want one attempt for each key", count)
+	}
+	s.reply <- app.PromptResult{FinalText: "Checked the work receipts."}
+}

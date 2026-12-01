@@ -150,8 +150,12 @@ func newBroker(s *Server) *orchestrator.Broker {
 			_, err := s.actions().Send(ctx, terminalID, text)
 			return err
 		},
-		TypeBoundWork: func(ctx context.Context, target session.Session, text string, before func(context.Context) error) error {
+		TypeBoundWork: func(ctx context.Context, target session.Session, text string, before func(context.Context, session.Session) error) error {
 			return s.actions().SendBoundWork(ctx, target, text, before)
+		},
+		MatchRootWorkProcess: func(a orchestrator.RootAssignment, target session.Session) bool {
+			return ownOpenedIdentity(a.Executor.TerminalID, a.Assistant, a.Executor.OpenedAt, a.BriefedAt,
+				map[string]ownrecords.Live{target.ID: liveOf(target)}) != nil
 		},
 		// A child's briefing still held in its composer is pressed the way a
 		// phone presses Enter on words a send left typed: read first, inside

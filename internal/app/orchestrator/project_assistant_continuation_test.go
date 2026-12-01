@@ -306,7 +306,7 @@ func TestBotWorkAnUnknownCorrectionCanBeConfirmedByTheNextReport(t *testing.T) {
 		return errors.New("delivery not confirmed")
 	}
 	for range 2 {
-		if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Try again.", "unknown"); refusalCode(err) != "delivery_failed" {
+		if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Try again.", "unknown"); refusalCode(err) != "work_message_delivery_unconfirmed" {
 			t.Fatalf("uncertain receipt: %v", err)
 		}
 	}
