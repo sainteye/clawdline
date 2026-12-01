@@ -30,7 +30,7 @@ func TestPeerRequestPausesOnlyRecipientRoutines(t *testing.T) {
 	for _, name := range []string{"Daily check", "Periodic cleanup"} {
 		saveFixtureRoutine(t, targetTools, name)
 	}
-	followUp, err := targetTools.Routines(ctx, app.RoutineRequest{Action: "follow_up", IdempotencyKey: "reminder", Minutes: 120, Content: "Check the result"})
+	followUp, err := targetTools.Routines(ctx, app.RoutineRequest{Action: "follow_up", IdempotencyKey: "reminder", Minutes: 120, Title: "Check the result", Content: "Check the result"})
 	if err != nil {
 		t.Fatal(err)
 	}

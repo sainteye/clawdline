@@ -554,6 +554,7 @@ type RoutineTools interface {
 type RoutineRequest struct {
 	Minutes         int64               `json:"minutes,omitempty"`
 	Content         string              `json:"content,omitempty"`
+	Title           string              `json:"title,omitempty"`
 	Action          string              `json:"-"`
 	IdempotencyKey  string              `json:"idempotency_key,omitempty"`
 	ID              string              `json:"id,omitempty"`

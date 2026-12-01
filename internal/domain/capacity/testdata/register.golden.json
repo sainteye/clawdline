@@ -2885,6 +2885,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.follow_up_title_characters",
+    "Class": "buffer",
+    "Unit": "characters",
+    "Limit": 40,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxRoutineFollowUpTitleRunes"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.follow_up_tokens",
     "Class": "buffer",
     "Unit": "tokens",

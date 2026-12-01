@@ -198,7 +198,7 @@ func TestRoutineFollowUpResumesMainAndBoundsItsChain(t *testing.T) {
 	f := newRoutineIsolationFixture(t)
 	f.submit(t, "person")
 	main := f.receive(t)
-	saved, err := f.r.Routine(context.Background(), main.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Content: "Synthetic build is still running; inspect its result", IdempotencyKey: "follow-up"})
+	saved, err := f.r.Routine(context.Background(), main.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic build is still running; inspect its result", IdempotencyKey: "follow-up"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,10 +220,10 @@ func TestRoutineFollowUpResumesMainAndBoundsItsChain(t *testing.T) {
 			d = v
 		}
 	}
-	if !d.FollowUp || d.FollowUpChain != 0 {
+	if !d.FollowUp || d.FollowUpChain != 0 || d.Title != "確認建置結果" || d.Name != d.Title || d.Instruction != "Synthetic build is still running; inspect its result" {
 		t.Fatal(d)
 	}
-	next, err := f.r.Routine(context.Background(), follow.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Content: "Synthetic build result is pending", IdempotencyKey: "continue"})
+	next, err := f.r.Routine(context.Background(), follow.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic build result is pending", IdempotencyKey: "continue"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestRoutineFollowUpIsRefusedInsideIsolatedRun(t *testing.T) {
 	f.schedule(t, "isolated", pa.RoutineTrigger{Type: "once", At: f.now.UnixMilli()})
 	f.tick(t)
 	s := f.receive(t)
-	_, err := f.r.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Content: "Synthetic status pending", IdempotencyKey: "forbidden"})
+	_, err := f.r.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic status pending", IdempotencyKey: "forbidden"})
 	if pa.Code(err) != pa.ScopeDenied {
 		t.Fatal("isolated run set a main follow-up", err)
 	}
@@ -283,18 +283,20 @@ func TestRoutineFollowUpLimitsCancelAndStopKeepFuture(t *testing.T) {
 		return f.r.Routine(context.Background(), main.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, q)
 	}
 	for _, q := range []app.RoutineRequest{
-		{Minutes: 0, Content: "Synthetic pending"}, {Minutes: pa.MaxRoutineFollowUpSeconds/60 + 1, Content: "Synthetic pending"}, {Minutes: 1, Content: strings.Repeat("界", pa.MaxRoutineFollowUpTokens+1)},
+		{Minutes: 0, Title: "確認狀態", Content: "Synthetic pending"}, {Minutes: pa.MaxRoutineFollowUpSeconds/60 + 1, Title: "確認狀態", Content: "Synthetic pending"}, {Minutes: 1, Title: "確認狀態", Content: strings.Repeat("界", pa.MaxRoutineFollowUpTokens+1)},
+		// The person reads the title, so it is required, one line and short.
+		{Minutes: 1, Content: "Synthetic pending"}, {Minutes: 1, Title: "  ", Content: "Synthetic pending"}, {Minutes: 1, Title: "確認\n狀態", Content: "Synthetic pending"}, {Minutes: 1, Title: strings.Repeat("界", pa.MaxRoutineFollowUpTitleRunes+1), Content: "Synthetic pending"},
 	} {
-		q.Action, q.IdempotencyKey = "follow_up", fmt.Sprintf("invalid-%d-%d", q.Minutes, len(q.Content))
+		q.Action, q.IdempotencyKey = "follow_up", fmt.Sprintf("invalid-%d-%d-%d", q.Minutes, len(q.Content), len(q.Title))
 		if _, err := call(q); err == nil {
 			t.Fatal("invalid follow-up accepted", q)
 		}
 	}
 	ids := []string{}
 	for i := 0; i < pa.MaxRoutineFollowUps; i++ {
-		q := app.RoutineRequest{Action: "follow_up", Minutes: pa.MaxRoutineFollowUpSeconds / 60, Content: "Synthetic pending", IdempotencyKey: fmt.Sprintf("follow-%d", i)}
+		q := app.RoutineRequest{Action: "follow_up", Minutes: pa.MaxRoutineFollowUpSeconds / 60, Title: "確認建置結果", Content: "Synthetic pending", IdempotencyKey: fmt.Sprintf("follow-%d", i)}
 		if i == 0 {
-			q.Minutes, q.Content = 1, strings.Repeat("界", pa.MaxRoutineFollowUpTokens)
+			q.Minutes, q.Title, q.Content = 1, strings.Repeat("界", pa.MaxRoutineFollowUpTitleRunes), strings.Repeat("界", pa.MaxRoutineFollowUpTokens)
 		}
 		out, err := call(q)
 		if err != nil {
@@ -302,13 +304,13 @@ func TestRoutineFollowUpLimitsCancelAndStopKeepFuture(t *testing.T) {
 		}
 		ids = append(ids, out.ID)
 	}
-	if _, err := call(app.RoutineRequest{Action: "follow_up", Minutes: 1, Content: "Synthetic pending", IdempotencyKey: "overflow"}); pa.Code(err) != pa.CapacityFull {
+	if _, err := call(app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic pending", IdempotencyKey: "overflow"}); pa.Code(err) != pa.CapacityFull {
 		t.Fatal("follow-up queue is unbounded", err)
 	}
 	if _, err := call(app.RoutineRequest{Action: "cancel_follow_up", ID: ids[1], IdempotencyKey: "cancel"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call(app.RoutineRequest{Action: "follow_up", Minutes: 60, Content: "Synthetic pending", IdempotencyKey: "replacement"}); err != nil {
+	if _, err := call(app.RoutineRequest{Action: "follow_up", Minutes: 60, Title: "確認建置結果", Content: "Synthetic pending", IdempotencyKey: "replacement"}); err != nil {
 		t.Fatal(err)
 	}
 	main.reply <- app.PromptResult{FinalText: "done"}
@@ -342,7 +344,7 @@ func TestRoutineFollowUpChainStopsAndForgettingRefusesStaleNote(t *testing.T) {
 	f.commit(t, "watch", app.Mutation{Routine: &d})
 	f.tick(t)
 	s := f.receive(t)
-	q := app.RoutineRequest{Action: "follow_up", Minutes: 1, Content: "Synthetic build pending", IdempotencyKey: "chain-overflow"}
+	q := app.RoutineRequest{Action: "follow_up", Minutes: 1, Title: "確認建置結果", Content: "Synthetic build pending", IdempotencyKey: "chain-overflow"}
 	_, err = f.r.Routine(context.Background(), s.open.Binding.Fence, f.export(t).Conversation.ActiveTurnID, q)
 	if pa.Code(err) != pa.CapacityFull {
 		t.Fatal("follow-up chain kept running", err)

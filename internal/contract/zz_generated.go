@@ -6032,6 +6032,7 @@ type ProjectAssistantExportRoutine struct {
 	ProgressRevision int64                                  `json:"progress_revision,omitempty"`
 	Project          ProjectAssistantProjectScope           `json:"project"`
 	TimeoutSeconds   int64                                  `json:"timeout_seconds"`
+	Title            string                                 `json:"title,omitempty"`
 	Triggers         []ProjectAssistantExportRoutineTrigger `json:"triggers,omitempty"`
 	Version          int64                                  `json:"version"`
 }
@@ -7523,6 +7524,7 @@ type ProjectAssistantRoutineDefinition struct {
 	Progress       string                           `json:"progress,omitempty"`
 	Project        ProjectAssistantProjectScope     `json:"project"`
 	TimeoutSeconds int64                            `json:"timeout_seconds"`
+	Title          string                           `json:"title,omitempty"`
 	Triggers       []ProjectAssistantRoutineTrigger `json:"triggers"`
 	Version        int64                            `json:"version"`
 }

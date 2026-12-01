@@ -808,7 +808,7 @@ func paWireExportRoutine(value pa.Routine) (contract.ProjectAssistantExportRouti
 		IntervalSeconds: value.IntervalSeconds, TimeoutSeconds: value.TimeoutSeconds,
 		Enabled: value.Enabled, Deleted: value.Deleted, Version: value.Version,
 		Progress: value.Progress, ProgressRevision: value.ProgressRevision,
-		FollowUp: value.FollowUp, FollowUpChain: int64(value.FollowUpChain), MemoryRevision: value.MemoryRevision,
+		FollowUp: value.FollowUp, FollowUpChain: int64(value.FollowUpChain), Title: value.Title, MemoryRevision: value.MemoryRevision,
 	}
 	var err error
 	if out.NextDue, err = paWireTime(value.NextDue); err != nil {
