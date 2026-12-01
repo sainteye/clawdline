@@ -8,28 +8,28 @@ import { elapsedWords } from "../session/working-clock.js"
 import * as L from "../legacy/bridge.js"
 import { useNow, useRead } from "../reads/hooks.js"
 import "../session/background.css"
-import { commandEnding, commandShell, readCommand } from "./bot-commands"
+import { BOT_COMMANDS_BEAT_MS, commandEnding, commandShell, readCommand } from "./bot-commands"
 
 /**
  * The Bot's background commands at the end of its chat: one line for each,
  * with its command line and how long it has run, or how it ended. A line
  * opens the Session's Shell panel over the chat, where its browser panel
- * sits, read-only. `running` is the roster's count; a change in it reads the
- * list again.
+ * sits, read-only. Commands run only within the Bot's turn, so the list is
+ * read again every few seconds while `active` (its chat has a turn running)
+ * and once more when the turn ends.
  */
-export function BotCommands({ source, bot, running, w }: {
+export function BotCommands({ source, bot, active, w }: {
   source: SourceClient
   bot: W.ProjectAssistantBot
-  running: number
+  active: boolean
   w: Words
 }) {
   const [opened, setOpened] = useState<W.SessionShell | null>(null)
   const strip = useRef<HTMLDivElement>(null)
   const supported = bot.agent === "claude" && source.canCommands?.() === true && !!source.commands && !!source.commandOutput
-  const subject = JSON.stringify([source.authorizationRevision, bot.key.machine_id, bot.key.bot_id, running])
-  // The roster's running count moves when a command starts or ends (the host
-  // reads them on its tick), and a new count reads the list again.
-  const list = useRead(supported ? subject : null, signal => source.commands!(bot.key, signal).then(got => got.commands), { keep: true })
+  const subject = JSON.stringify([source.authorizationRevision, bot.key.machine_id, bot.key.bot_id, active])
+  const list = useRead(supported ? subject : null, signal => source.commands!(bot.key, signal).then(got => got.commands),
+    { keep: true, everyMs: active ? BOT_COMMANDS_BEAT_MS : 0 })
   const commands = list.data ?? []
   const now = useNow(1000, commands.some(c => !c.ended)) / 1000
   if (!supported || !commands.length && !opened) return null

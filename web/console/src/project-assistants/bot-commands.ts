@@ -3,6 +3,9 @@ import type { SourceClient } from "./client"
 import type { Words } from "./words"
 import { SHELL_WINDOW_BYTES, type ShellAnswer } from "../session/background.ts"
 
+/** How often a Bot's chat reads its commands again while its turn runs. */
+export const BOT_COMMANDS_BEAT_MS = 5000
+
 /** A Bot command as the Session's Shell panel reads a shell. */
 export function commandShell(c: W.ProjectAssistantBackgroundCommand): W.SessionShell {
   return { id: c.id, at: c.at, command: c.command, what: c.what, doing: c.doing, started_at: c.started_at }
