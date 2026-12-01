@@ -1241,7 +1241,7 @@ func itemAddVia(stdout, stderr io.Writer, b *broker, name string, f itemFlags, c
 	run, code := wordRun(stdout, stderr, b, name, f.run, conversation,
 		cliCopy("item", "error.no_run_propose", "Nothing was created. Without a message sent through Clawdline, file a proposal with ")+
 			cliCopy("item", "error.no_run_propose_next", "`clawdline item propose` (same --kind, --title and description) and tell the person to accept it in the Board's Agent proposals.")+
-			cliCopy("item", "error.no_run_decision", " In a Bot chat, ask the person with ask_person and pass --decision <question card id> once they answer."))
+			cliCopy("item", "error.no_run_decision", " In a Bot chat, ask the person with ask_person, then pass --decision <question card id> after they answer. Project Bots need Board items from question cards enabled in Settings → Workflow. The lead Bot instead needs an explicit --project."))
 	if code != 0 {
 		return nil, code
 	}

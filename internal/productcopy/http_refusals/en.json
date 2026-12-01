@@ -1388,5 +1388,7 @@
   "http.6de36a1deafc189c": "This compile request was cancelled; use a new request to queue again.",
   "http.ff9f00ccebec851b": "This compile lease was released; use a new request to queue again.",
   "http.08b20a21540ba2df": "The closed body needs only from_session, to_session and 0…100000 characters of text.",
-  "http.3608b9b5acd39a67": "A session message needs text."
+  "http.3608b9b5acd39a67": "A session message needs text.",
+  "http.9e1e2b5175776a33": "Board items from this Bot's question cards are off. Ask the person to enable them in Settings → Workflow, or file a proposal with `clawdline item propose`.",
+  "http.67355cb647f912e9": "The lead Bot must specify the destination Project with --project. Use an id from `clawdline project list` or the Project's directory."
 }

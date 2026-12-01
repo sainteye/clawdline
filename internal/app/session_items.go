@@ -74,6 +74,9 @@ type NewSessionItemV2 struct {
 	// the answer's time and words under the card's id.
 	Decision string
 	BotID    string
+	// LeadBotDecision lets a verified decision create an unassigned item
+	// in its explicitly selected Project on this machine.
+	LeadBotDecision bool
 }
 
 // CreateFromSession creates the item, and for an executable kind its steps and,
@@ -122,7 +125,8 @@ func (w *WorkSystemV2) CreateFromSession(ctx context.Context, n NewSessionItemV2
 			"A Plan stays in Planning and carries no steps; nothing was created. "+
 				"Create a Feature, Refactor, Issue or Epic for work with steps.")
 	}
-	if !i.Planning() && !n.MachineTriage && n.SessionProject != i.ProjectPath {
+	leadDecision := n.Decision != "" && n.LeadBotDecision
+	if !i.Planning() && !n.MachineTriage && !leadDecision && n.SessionProject != i.ProjectPath {
 		return WorkV2View{}, workV2Error(http.StatusConflict, "project_mismatch",
 			"This Session is not working in that Project; nothing was created. "+
 				"A Session creates Board items only in the Project it works in.")

@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/contract"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/work"
+	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 func decisionItemBody(t *testing.T, conversation string, via map[string]string, extra map[string]any) string {
@@ -60,14 +62,13 @@ func TestABotCreatesAnItemOnThePersonsAnswerToItsQuestionCard(t *testing.T) {
 		return strings.Count(rec.Body.String(), `"title":"Shared event stream follow-ups"`)
 	}
 
-	// Off, the default: the card is ignored exactly as before the setting
-	// existed, so even an answered card creates nothing.
+	// Off, the default: an ordinary Bot's answered card cannot create an item.
 	if rec := post(decisionItemBody(t, "bot-native", map[string]string{"decision": "card-answered"}, nil), "off"); rec.Code != http.StatusForbidden ||
-		!strings.Contains(rec.Body.String(), `"error":"run_unknown"`) {
+		!strings.Contains(rec.Body.String(), `"error":"bot_decision_items_disabled"`) {
 		t.Fatalf("an answered card with the setting off: %d %s", rec.Code, rec.Body)
 	}
-	if len(asked) != 0 || openItems() != 0 {
-		t.Fatalf("the setting off read cards %v or created items", asked)
+	if openItems() != 0 {
+		t.Fatal("the setting off created an item")
 	}
 	if err := os.WriteFile(s.settingsFile().Path(), []byte(`{"bot_decision_items":true}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -179,8 +180,17 @@ func TestTheBotDecisionItemsSwitchOnTheWorkflowRouteDecidesTheCreate(t *testing.
 	if setting(http.MethodGet, "") {
 		t.Fatal("bot_decision_items reads on before anybody turned it on")
 	}
-	if rec := create("before"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"error":"run_unknown"`) {
-		t.Fatalf("off: %d %s", rec.Code, rec.Body)
+	rec := create("before")
+	var refusal contract.Refusal
+	if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil || rec.Code != http.StatusForbidden ||
+		refusal.Error != "bot_decision_items_disabled" {
+		t.Fatalf("off: %d %s (%v)", rec.Code, rec.Body, err)
+	}
+	for lang, setting := range map[string]string{"en": "Settings → Workflow", "zh-Hant": "設定 → 工作流程"} {
+		detail := productcopy.HTTPRefusalText(lang, refusal.DetailKey, refusal.Detail)
+		if !strings.Contains(detail, setting) || !strings.Contains(detail, "clawdline item propose") {
+			t.Fatalf("%s actionable refusal: %q", lang, detail)
+		}
 	}
 	if !setting(http.MethodPost, `{"bot_decision_items":true}`) || !setting(http.MethodGet, "") {
 		t.Fatal("turning bot_decision_items on did not persist")
@@ -191,7 +201,7 @@ func TestTheBotDecisionItemsSwitchOnTheWorkflowRouteDecidesTheCreate(t *testing.
 	if setting(http.MethodPost, `{"bot_decision_items":false}`) {
 		t.Fatal("turning bot_decision_items off did not take")
 	}
-	if rec := create("after"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"error":"run_unknown"`) {
+	if rec := create("after"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"error":"bot_decision_items_disabled"`) {
 		t.Fatalf("off again: %d %s", rec.Code, rec.Body)
 	}
 	if rec := httptest.NewRecorder(); true {
@@ -230,24 +240,95 @@ func postDecisionItem(s *Server, body, key string) *httptest.ResponseRecorder {
 	return rec
 }
 
-// A Bot's card speaks only for the Bot's own Project, whatever the kind: a
-// Plan that names another Project is refused like any other item.
-func TestADecisionCardCreatesNothingInAnotherProject(t *testing.T) {
-	s, _, project := decisionServer(t, func(*pane) string { return "/code/the-bots-own-project" })
-	for _, kind := range []string{"plan", "feature"} {
-		extra := map[string]any{"kind": kind, "project_id": project}
-		if kind == "plan" {
-			extra["steps"] = []string{}
-		}
-		rec := postDecisionItem(s, decisionItemBody(t, "bot-native", map[string]string{"decision": "card-" + kind}, extra), "elsewhere-"+kind)
-		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"error":"project_mismatch"`) {
-			t.Fatalf("a %s in another Project: %d %s", kind, rec.Code, rec.Body)
-		}
+// An ordinary Bot cannot use its card to create a Plan or Feature outside
+// its own Project, including from a personal workspace.
+func TestAnOrdinaryBotsDecisionCardCreatesNothingInAnotherProject(t *testing.T) {
+	for _, scope := range []string{"/code/the-bots-own-project", "bot-workspace-personal"} {
+		t.Run(scope, func(t *testing.T) {
+			s, _, project := decisionServer(t, func(*pane) string { return scope })
+			for _, kind := range []string{"plan", "feature"} {
+				extra := map[string]any{"kind": kind, "project_id": project}
+				if kind == "plan" {
+					extra["steps"] = []string{}
+				}
+				rec := postDecisionItem(s, decisionItemBody(t, "bot-native", map[string]string{"decision": "card-" + kind}, extra), "elsewhere-"+kind)
+				if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"error":"project_mismatch"`) {
+					t.Fatalf("a %s in another Project: %d %s", kind, rec.Code, rec.Body)
+				}
+			}
+			rec := httptest.NewRecorder()
+			s.workV2Route(rec, httptest.NewRequest(http.MethodGet, "/v1/work/v2/items", nil))
+			if strings.Contains(rec.Body.String(), "Shared event stream follow-ups") {
+				t.Fatalf("a refused card created an item: %s", rec.Body)
+			}
+		})
 	}
-	rec := httptest.NewRecorder()
-	s.workV2Route(rec, httptest.NewRequest(http.MethodGet, "/v1/work/v2/items", nil))
-	if strings.Contains(rec.Body.String(), "Shared event stream follow-ups") {
-		t.Fatalf("a refused card created an item: %s", rec.Body)
+}
+
+func TestTheLeadBotsAnsweredCardCreatesItemsInAnExplicitProject(t *testing.T) {
+	s, p, project := decisionServer(t, nil)
+	decisionAuthorityByServer.Store(s, decisionAuthorityFunc(func(_ context.Context, conversation, offerID string) (pa.DecisionAuthority, error) {
+		if conversation != "lead-native" {
+			return pa.DecisionAuthority{}, &pa.DecisionRefusal{Code: pa.DecisionOtherConversation}
+		}
+		return pa.DecisionAuthority{OfferID: offerID, BotID: "default-lead", Lead: true, CanonicalID: "bot-workspace-lead",
+			AnsweredAt: time.Now().Add(-time.Minute), Answer: "Yes"}, nil
+	}))
+	t.Cleanup(func() { decisionAuthorityByServer.Delete(s) })
+	for _, setting := range []string{"on", "off"} {
+		t.Run(setting, func(t *testing.T) {
+			if setting == "off" {
+				if err := os.Remove(s.settingsFile().Path()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, kind := range []string{"plan", "feature"} {
+				t.Run(kind, func(t *testing.T) {
+					extra := map[string]any{"kind": kind, "project_id": project}
+					if kind == "plan" {
+						extra["steps"] = []string{}
+					}
+					if setting == "off" {
+						extra["project_id"] = p.s.CWD
+					}
+					rec := postDecisionItem(s, decisionItemBody(t, "lead-native", map[string]string{"decision": "card-" + kind}, extra), setting+"-lead-"+kind)
+					if rec.Code != http.StatusCreated {
+						t.Fatalf("create: %d %s", rec.Code, rec.Body)
+					}
+					var created struct {
+						Assigned        bool           `json:"assigned"`
+						AssignmentState string         `json:"assignment_state"`
+						Item            workV2ItemWire `json:"item"`
+					}
+					if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+						t.Fatal(err)
+					}
+					item := created.Item
+					if created.Assigned || created.AssignmentState != "not_requested" || item.OwnerSession != nil ||
+						item.Project.ID != project || item.Project.Path != p.s.CWD || item.CreatedVia == nil ||
+						item.CreatedVia.DecisionID != "card-"+kind || item.CreatedVia.BotID != "default-lead" {
+						t.Fatalf("create: %s", rec.Body)
+					}
+				})
+			}
+		})
+	}
+	// The switch is off here. A lead decision still needs a destination,
+	// the chat that owns the card, and an unassigned request.
+	for _, tc := range []struct {
+		conversation, code string
+		extra              map[string]any
+		status             int
+	}{
+		{"lead-native", "project_required", nil, http.StatusUnprocessableEntity},
+		{"lead-native", "project_not_found", map[string]any{"project_id": "unknown-project"}, http.StatusUnprocessableEntity},
+		{"other-native", pa.DecisionOtherConversation, map[string]any{"project_id": project}, http.StatusForbidden},
+		{"lead-native", "invalid_assignment", map[string]any{"project_id": project, "assign": map[string]string{"mode": "self"}}, http.StatusUnprocessableEntity},
+	} {
+		rec := postDecisionItem(s, decisionItemBody(t, tc.conversation, map[string]string{"decision": "lead-card"}, tc.extra), tc.code)
+		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), `"error":"`+tc.code+`"`) {
+			t.Fatalf("%s: %d %s", tc.code, rec.Code, rec.Body)
+		}
 	}
 }
 
