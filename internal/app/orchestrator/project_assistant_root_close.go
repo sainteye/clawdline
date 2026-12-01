@@ -37,7 +37,11 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
 		return pa.WorkLink{}, err
 	}
+	deliveryPending := false
 	if err := b.CloseBotRoot(ctx, a); err != nil {
+		if closed, readErr := b.RootAssignmentByID(ctx, a.ID); readErr == nil && closed.Closure != nil {
+			return AssistantRootLink(closed), nil
+		}
 		var refusal *BotRootCloseRefusal
 		if !errors.As(err, &refusal) {
 			return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close")
@@ -47,7 +51,10 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 			// The audit also refuses a present terminal that belongs to another
 			// Root. Only an independent inventory read can prove absence.
 			if err := b.recordVanishedBotRoot(ctx, b.read(ctx), a); err != nil {
-				return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close")
+				deliveryPending = errors.Is(err, errRootDeliveryPending)
+				if !deliveryPending {
+					return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close")
+				}
 			}
 		case "close_blocked":
 			return pa.WorkLink{}, assistantFailure(pa.ReadOnly, "root_close_blocked")
@@ -61,7 +68,7 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 	if err != nil {
 		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close")
 	}
-	if closed.Closure == nil {
+	if closed.Closure == nil && !deliveryPending {
 		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_close_unconfirmed")
 	}
 	return AssistantRootLink(closed), nil

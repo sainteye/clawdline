@@ -41,6 +41,9 @@ func (s *Server) closeBotRoot(ctx context.Context, a orchestrator.RootAssignment
 	defer more()
 	guarded := app.WithOperationCheck(ctx, func() error {
 		next, refusal := s.agentAuditClose(ctx, caller, terminal)
+		if refusal != nil && refusal.code == "session_not_found" {
+			return app.Refusal{Code: refusal.code, Detail: refusal.message}
+		}
 		if refusal != nil || next.Version != audit.Version || next.RootAssignment != a.ID ||
 			next.State != string(contract.CloseabilityStateSafe) {
 			return app.Refusal{Code: "close_not_proven", Detail: "The Session changed since it was read. Read its closeability again before closing."}
@@ -50,8 +53,8 @@ func (s *Server) closeBotRoot(ctx context.Context, a orchestrator.RootAssignment
 	closed, err := s.closeActionsAs(caller).CloseAudited(guarded, audit.Target)
 	if err != nil {
 		var r app.Refusal
-		if errors.As(err, &r) && r.Code == "close_not_proven" {
-			return &orchestrator.BotRootCloseRefusal{Code: "close_not_proven"}
+		if errors.As(err, &r) && (r.Code == "close_not_proven" || r.Code == "session_not_found") {
+			return &orchestrator.BotRootCloseRefusal{Code: r.Code}
 		}
 		return err
 	}

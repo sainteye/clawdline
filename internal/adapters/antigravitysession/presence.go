@@ -1,17 +1,28 @@
 package antigravitysession
 
-// TerminalAbsent follows Inventory's visibility rule, including offline rows.
-func (h *Host) TerminalAbsent(id string) bool {
+import "context"
+
+// WithAbsentTerminal keeps the visibility and restore state stable while a
+// caller records the terminal's absence. A missing in-memory row may belong
+// to a different stored profile.
+func (h *Host) WithAbsentTerminal(ctx context.Context, id string, record func() error) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed || h.ctx.Err() != nil {
-		return false
+		return nil
 	}
-	c := h.rows[id]
-	if c == nil {
-		return true
+	if c := h.rows[id]; c != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if !c.hidden || c.busy || c.stopping {
+			return nil
+		}
+	} else if h.store != nil {
+		var exists bool
+		err := h.store.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM conversations WHERE id=?)`, id).Scan(&exists)
+		if err != nil || exists {
+			return err
+		}
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.hidden
+	return record()
 }

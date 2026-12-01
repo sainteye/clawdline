@@ -607,15 +607,10 @@ func (b *Broker) ReportSessionDeliveryWithClose(ctx context.Context, terminalID,
 		Terminal: terminalID, Conversation: s.ConversationID, After: at, Summary: trimmed,
 		Language: b.notificationLanguage(), Tag: "session-delivery-" + terminalID,
 	})
-	rootEffects, err := b.rootDeliveryEffects(ctx, s, rootDeliveryPayload{
-		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close})
-	if err != nil {
-		return SessionDelivery{}, err
-	}
-	effects := append([]store.Effect{{Kind: EffectSessionDeliveryPush, Subject: terminalID, Payload: push}}, rootEffects...)
-	_, err = b.Store.AppendWithEffects(ctx, store.Event{
-		Kind: "session.delivered", Subject: terminalID, Payload: payload,
-	}, effects...)
+	err = b.recordSessionDelivery(ctx, s, rootDeliveryPayload{
+		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close},
+		store.Event{Kind: "session.delivered", Subject: terminalID, Payload: payload},
+		store.Effect{Kind: EffectSessionDeliveryPush, Subject: terminalID, Payload: push})
 	if err != nil {
 		return SessionDelivery{}, err
 	}

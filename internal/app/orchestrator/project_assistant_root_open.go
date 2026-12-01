@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"net/http"
 	"path/filepath"
 	"time"
 
@@ -122,24 +123,45 @@ func (b *Broker) RootAssignmentsForTerminals(ctx context.Context, terminals []st
 	return out, nil
 }
 
-// rootDeliveryEffects names the notice a delivery report owes the Bot that
-// opened this terminal's Root. Legacy callers keep the original one-report behavior.
-func (b *Broker) rootDeliveryEffects(ctx context.Context, row session.Session, delivery rootDeliveryPayload) ([]store.Effect, error) {
+// A Bot Root's report and disappearance compete for the same assignment
+// transaction. A report that wins records its delivery intent before replying.
+func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session, delivery rootDeliveryPayload, event store.Event, push store.Effect) error {
 	rows, err := b.RootAssignmentsForTerminals(ctx, []string{row.ID})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, a := range rows {
-		if a.BotOwner == nil || (a.BotOwner.DeliveredAt != 0 && delivery.ID == "") || a.Closure != nil ||
-			a.Executor == nil || a.Executor.TerminalID != row.ID || a.Assistant != string(row.Assistant) ||
-			(row.Backend != "" && a.Executor.Backend != string(row.Backend)) ||
-			delivery.At < a.Executor.OpenedAt || (!row.ExpectedStart.IsZero() && !rootProcessMatches(a, row.ExpectedStart)) {
+		if !matchesRootDelivery(a, row, delivery.At) {
 			continue
 		}
-		payload, _ := json.Marshal(delivery)
-		return []store.Effect{{Kind: EffectAssistantRootDelivered, Subject: a.ID, Payload: payload}}, nil
+		payload, err := json.Marshal(delivery)
+		if err != nil {
+			return err
+		}
+		_, _, err = b.Store.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
+			var current RootAssignment
+			if err := json.Unmarshal(o.Record, &current); err != nil {
+				return nil, nil, nil, err
+			}
+			if !matchesRootDelivery(current, row, delivery.At) || current.Closure != nil {
+				return nil, nil, nil, refuseRaw(http.StatusNotFound, "session_not_found", "No current assistant session named "+row.ID+".")
+			}
+			effects := []store.Effect{push}
+			if current.BotOwner.DeliveredAt == 0 || delivery.ID != "" {
+				effects = append(effects, store.Effect{Kind: EffectAssistantRootDelivered, Subject: current.ID, Payload: payload})
+			}
+			return &o, []store.Event{event}, effects, nil
+		})
+		return err
 	}
-	return nil, nil
+	_, err = b.Store.AppendWithEffects(ctx, event, push)
+	return err
+}
+
+func matchesRootDelivery(a RootAssignment, row session.Session, at int64) bool {
+	return a.BotOwner != nil && a.Executor != nil && a.Executor.TerminalID == row.ID &&
+		a.Assistant == string(row.Assistant) && (row.Backend == "" || a.Executor.Backend == string(row.Backend)) &&
+		at >= a.Executor.OpenedAt && (row.ExpectedStart.IsZero() || rootProcessMatches(a, row.ExpectedStart))
 }
 
 // RootExecutorMatches restricts a terminal observation to the process that

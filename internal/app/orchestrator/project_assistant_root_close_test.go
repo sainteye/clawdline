@@ -2,9 +2,11 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -78,11 +80,13 @@ func TestBotRootCloseIsOwnedAndNeverForced(t *testing.T) {
 
 func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		present bool
-		blocked bool
+		name      string
+		present   bool
+		blocked   bool
+		delivered bool
 	}{
 		{name: "owned executor absent"},
+		{name: "delivered executor absent", delivered: true},
 		{name: "terminal present but cannot be matched to Root", present: true},
 		{name: "owned provider cannot confirm absence", blocked: true},
 	} {
@@ -96,6 +100,9 @@ func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 				a.Executor.TerminalID = "owned:acp:synthetic-root"
 				a.Executor.Backend = string(session.BackendOwned)
 				a.Assistant = string(session.AssistantAntigravity)
+				if tc.delivered {
+					a.BotOwner.DeliveredAt = a.BriefedAt
+				}
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -103,11 +110,14 @@ func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 			b.CloseBotRoot = func(context.Context, RootAssignment) error {
 				return &BotRootCloseRefusal{Code: "session_not_found"}
 			}
-			b.OwnedRootAbsent = func(assistant session.Assistant, terminal string) bool {
+			b.WithAbsentOwnedRoot = func(_ context.Context, assistant session.Assistant, terminal string, record func() error) error {
 				if string(assistant) != a.Assistant || terminal != a.Executor.TerminalID {
 					t.Errorf("unexpected owned terminal %s for %s", terminal, assistant)
 				}
-				return !tc.blocked
+				if tc.blocked {
+					return nil
+				}
+				return record()
 			}
 			b.Reading = func(context.Context) session.Inventory {
 				inv := session.Inventory{ObservedAt: time.Unix(a.BriefedAt+1, 0), Sources: map[string]bool{"owned": true}}
@@ -127,12 +137,112 @@ func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || link.TaskID != a.ID || link.State != pa.WorkUnknown || link.FinishedAt.IsZero() {
+			wantState := pa.WorkUnknown
+			if tc.delivered {
+				wantState = pa.WorkCompleted
+			}
+			if err != nil || link.TaskID != a.ID || link.State != wantState || link.FinishedAt.IsZero() {
 				t.Fatalf("close on a gone terminal = %+v, %v", link, err)
 			}
 			if stored.Closure == nil || stored.Closure.Method != "vanished" || stored.Closure.Safe || stored.Closure.Forced {
 				t.Fatalf("closure = %+v", stored.Closure)
 			}
 		})
+	}
+}
+
+func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		reportFirst bool
+	}{
+		{name: "accepted report wins before its notification runs", reportFirst: true},
+		{name: "disappearance wins before report and preserves later audited close"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, ctx, q, _ := assistantRootFixture(t)
+			a, _, err := b.DispatchAssistantRoot(ctx, q)
+			if err != nil || a.Executor == nil {
+				t.Fatalf("open = %+v %v", a, err)
+			}
+			now := time.Unix(a.BriefedAt+2, 0)
+			b.Clock = func() time.Time { return now }
+			row := session.Session{ID: a.Executor.TerminalID, Backend: session.Backend(a.Executor.Backend),
+				Assistant: session.Assistant(a.Assistant), ConversationID: rootConversation}
+			b.Live = func(context.Context) []session.Session { return []session.Session{row} }
+			rd := reading{inventory: session.Inventory{ObservedAt: now, Sources: map[string]bool{"tmux": true}}}
+			deliveries, closures := 0, 0
+			b.AssistantRootDelivered = func(context.Context, AssistantRootDelivery) error { deliveries++; return nil }
+			b.AssistantRootClosed = func(context.Context, AssistantRootClosure) error { closures++; return nil }
+			report := func() error {
+				_, err := b.ReportSessionDelivery(ctx, row.ID, "A fixture delivery.")
+				return err
+			}
+			if tc.reportFirst {
+				if err := report(); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.recordVanishedBotRoot(ctx, rd, a); !errors.Is(err, errRootDeliveryPending) {
+					t.Fatalf("absence during pending report = %v", err)
+				}
+				stored, err := b.RootAssignmentByID(ctx, a.ID)
+				if err != nil || stored.Closure != nil || deliveries != 0 || closures != 0 {
+					t.Fatalf("pending report prematurely settled: closure=%+v, deliveries=%d, closes=%d, err=%v", stored.Closure, deliveries, closures, err)
+				}
+				effects, err := b.Store.Effects(ctx, EffectAssistantRootDelivered, a.ID)
+				if err != nil || len(effects) != 1 || effects[0].State != store.EffectPending {
+					t.Fatalf("report effects = %+v, %v", effects, err)
+				}
+				b.runRecorded(ctx, []int64{effects[0].ID})
+				stored, err = b.RootAssignmentByID(ctx, a.ID)
+				if err != nil || stored.BotOwner.DeliveredAt == 0 || deliveries != 1 || closures != 0 {
+					t.Fatalf("accepted delivery did not settle: report=%+v, deliveries=%d, closes=%d, err=%v", stored.BotOwner, deliveries, closures, err)
+				}
+				return
+			}
+
+			if err := b.recordVanishedBotRoot(ctx, rd, a); err != nil {
+				t.Fatal(err)
+			}
+			var refusal Refusal
+			if err := report(); !errors.As(err, &refusal) || refusal.Code != "session_not_found" {
+				t.Fatalf("late report = %v, want session_not_found", err)
+			}
+			if count, err := b.Store.EventCount(ctx, "session.delivered"); err != nil || count != 0 {
+				t.Fatalf("late report recorded %d delivery events, %v", count, err)
+			}
+			if err := b.RecordRootClosure(ctx, a.ID, row, "close", false); err != nil {
+				t.Fatal(err)
+			}
+			stored, err := b.RootAssignmentByID(ctx, a.ID)
+			if err != nil || stored.Closure == nil || !stored.Closure.Safe || stored.Closure.Method != "close" || stored.Closure.ConversationID != row.ConversationID {
+				t.Fatalf("audited close did not replace absence: closure=%+v, err=%v", stored.Closure, err)
+			}
+			if err := report(); !errors.As(err, &refusal) || refusal.Code != "session_not_found" {
+				t.Fatalf("late report after the audited close = %v, want session_not_found", err)
+			}
+			if count, err := b.Store.EventCount(ctx, "root_assignment.closed"); err != nil || count != 1 || closures != 1 {
+				t.Fatalf("close replay wrote %d closure events and %d Bot effects, %v", count, closures, err)
+			}
+		})
+	}
+}
+
+func TestBotRootCloseReturnsTheReceiptFromAnotherCloser(t *testing.T) {
+	b, ctx, q, _ := assistantRootFixture(t)
+	a, _, err := b.DispatchAssistantRoot(ctx, q)
+	if err != nil || a.Executor == nil {
+		t.Fatalf("open = %+v %v", a, err)
+	}
+	b.CloseBotRoot = func(ctx context.Context, got RootAssignment) error {
+		row := session.Session{ID: got.Executor.TerminalID, Backend: session.Backend(got.Executor.Backend), Assistant: session.Assistant(got.Assistant)}
+		if err := b.RecordRootClosure(ctx, got.ID, row, "close", false); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("the terminal is already gone")
+	}
+	link, err := b.AssistantCloseWork(ctx, q.Actor, a.ID, 0)
+	if err != nil || link.TaskID != a.ID || link.FinishedAt.IsZero() {
+		t.Fatalf("concurrent close = %+v, %v", link, err)
 	}
 }

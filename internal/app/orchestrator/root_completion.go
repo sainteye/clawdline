@@ -11,6 +11,12 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
+var errRootDeliveryPending = errors.New("Root delivery is pending")
+
+func rootDeliveryPending(state string) bool {
+	return state == store.EffectPending || state == store.EffectStarted
+}
+
 // RecordRootClosure links an actual Session close to the assignment whose
 // launch identity the close route verified before taking the terminal away.
 // The store update and its event are one transaction; a repeat writes neither.
@@ -25,42 +31,61 @@ func (b *Broker) recordRootClosure(ctx context.Context, id string, closed sessio
 	if b == nil || b.Store == nil || id == "" || closed.ID == "" {
 		return errors.New("root closure has no verified assignment and close identity")
 	}
-	_, effectIDs, err := b.Store.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, id, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
-		var a RootAssignment
-		if err := json.Unmarshal(o.Record, &a); err != nil {
-			return nil, nil, nil, err
-		}
-		if a.State != AssignmentBriefed || a.Executor == nil || a.Executor.TerminalID != closed.ID ||
-			a.Executor.Backend != string(closed.Backend) || a.Assistant != string(closed.Assistant) {
-			return nil, nil, nil, errors.New("closed Session is not the Root Assignment executor")
-		}
-		if a.Closure != nil {
-			return nil, nil, nil, nil
-		}
-		if method == "vanished" && (a.BotOwner == nil || a.BotOwner.DeliveredAt != 0 || a.Executor.OpenedAt != openedAt) {
-			return nil, nil, nil, nil
-		}
-		a.Closure = &RootAssignmentClosure{TerminalID: closed.ID, ConversationID: closed.ConversationID,
-			Method: method, Forced: forced, Safe: method != "vanished" && !forced, ClosedAt: b.now().Unix()}
-		body, err := json.Marshal(a)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		payload, err := json.Marshal(a.Closure)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		var effects []store.Effect
-		if a.BotOwner != nil {
-			if a.BotOwner.DeliveredAt == 0 && b.AssistantRootClosed != nil {
-				effects = append(effects, store.Effect{Kind: EffectAssistantRootClosed, Subject: a.ID, Payload: payload})
-			} else if a.BotOwner.DeliveredAt != 0 && b.AssistantRootChanged != nil {
-				effects = append(effects, store.Effect{Kind: EffectAssistantRootReconciled, Subject: a.ID, Payload: payload})
+	var effectIDs []int64
+	persist := func() error {
+		_, ids, err := b.Store.UpdateRootWithEffectState(ctx, id, EffectAssistantRootDelivered, func(o store.Opened, deliveryState string) (*store.Opened, []store.Event, []store.Effect, error) {
+			var a RootAssignment
+			if err := json.Unmarshal(o.Record, &a); err != nil {
+				return nil, nil, nil, err
 			}
-		}
-		return &store.Opened{ID: o.ID, State: o.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
-			[]store.Event{{Kind: "root_assignment.closed", Subject: id, Payload: payload}}, effects, nil
-	})
+			if a.State != AssignmentBriefed || a.Executor == nil || a.Executor.TerminalID != closed.ID ||
+				a.Executor.Backend != string(closed.Backend) || a.Assistant != string(closed.Assistant) {
+				return nil, nil, nil, errors.New("closed Session is not the Root Assignment executor")
+			}
+			if method == "vanished" && (a.BotOwner == nil || a.Executor.OpenedAt != openedAt) {
+				return nil, nil, nil, nil
+			}
+			kind := "root_assignment.closed"
+			if a.Closure != nil {
+				if a.Closure.Method != "vanished" || method == "vanished" {
+					return nil, nil, nil, nil
+				}
+				kind = "root_assignment.close_confirmed"
+			}
+			if method == "vanished" && rootDeliveryPending(deliveryState) {
+				return nil, nil, nil, errRootDeliveryPending
+			}
+			a.Closure = &RootAssignmentClosure{TerminalID: closed.ID, ConversationID: closed.ConversationID,
+				Method: method, Forced: forced, Safe: method != "vanished" && !forced, ClosedAt: b.now().Unix()}
+			body, err := json.Marshal(a)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			payload, err := json.Marshal(a.Closure)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			var effects []store.Effect
+			if kind == "root_assignment.closed" && a.BotOwner != nil {
+				reported := a.BotOwner.DeliveredAt != 0 || method == "vanished" && deliveryState != ""
+				if reported && b.AssistantRootChanged != nil {
+					effects = append(effects, store.Effect{Kind: EffectAssistantRootReconciled, Subject: a.ID, Payload: payload})
+				} else if !reported && b.AssistantRootClosed != nil {
+					effects = append(effects, store.Effect{Kind: EffectAssistantRootClosed, Subject: a.ID, Payload: payload})
+				}
+			}
+			return &store.Opened{ID: o.ID, State: o.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
+				[]store.Event{{Kind: kind, Subject: id, Payload: payload}}, effects, nil
+		})
+		effectIDs = ids
+		return err
+	}
+	var err error
+	if method == "vanished" && session.OwningSource(closed) == "owned" && b.WithAbsentOwnedRoot != nil {
+		err = b.WithAbsentOwnedRoot(ctx, closed.Assistant, closed.ID, persist)
+	} else {
+		err = persist()
+	}
 	if err != nil {
 		return err
 	}
@@ -90,7 +115,7 @@ func (b *Broker) reconcileVanishedBotRoots(ctx context.Context, rd reading) {
 			if json.Unmarshal(raw, &a) != nil {
 				continue
 			}
-			if err := b.recordVanishedBotRoot(ctx, rd, a); err != nil && ctx.Err() == nil {
+			if err := b.recordVanishedBotRoot(ctx, rd, a); err != nil && !errors.Is(err, errRootDeliveryPending) && ctx.Err() == nil {
 				log.Printf("orchestrator: cannot record vanished Bot Root %s: %v", a.ID, err)
 			}
 		}
@@ -108,7 +133,7 @@ func (r reading) hasCurrentInventory() bool {
 
 func (b *Broker) recordVanishedBotRoot(ctx context.Context, rd reading, a RootAssignment) error {
 	if a.State != AssignmentBriefed || a.Executor == nil || a.Executor.TerminalID == "" ||
-		a.BotOwner == nil || a.BotOwner.DeliveredAt != 0 || a.Closure != nil || !rd.hasCurrentInventory() {
+		a.BotOwner == nil || a.Closure != nil || !rd.hasCurrentInventory() {
 		return nil
 	}
 	// A fresh caller can join an in-flight scan that started before this
@@ -122,9 +147,6 @@ func (b *Broker) recordVanishedBotRoot(ctx context.Context, rd reading, a RootAs
 	}
 	source := session.OwningSource(target)
 	if proves, _ := rd.inventory.ProvesAbsence(source); !proves {
-		return nil
-	}
-	if source == "owned" && b.OwnedRootAbsent != nil && !b.OwnedRootAbsent(target.Assistant, target.ID) {
 		return nil
 	}
 	return b.recordRootClosure(ctx, a.ID, target, "vanished", false, a.Executor.OpenedAt)

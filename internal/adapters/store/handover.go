@@ -266,6 +266,25 @@ func (s *Store) UpdateOpened(ctx context.Context, table, id string, change func(
 // UpdateOpenedWithEffects updates an opened row and records its events and
 // outbox effects in one write transaction, returning the recorded effect IDs.
 func (s *Store) UpdateOpenedWithEffects(ctx context.Context, table, id string, change func(Opened) (*Opened, []Event, []Effect, error)) (Opened, []int64, error) {
+	return s.updateOpenedWithEffects(ctx, table, id, func(_ *sql.Tx, current Opened) (*Opened, []Event, []Effect, error) {
+		return change(current)
+	})
+}
+
+// UpdateRootWithEffectState lets a Root transition see the latest effect for
+// that assignment in the same transaction that records the transition.
+func (s *Store) UpdateRootWithEffectState(ctx context.Context, id, kind string, change func(Opened, string) (*Opened, []Event, []Effect, error)) (Opened, []int64, error) {
+	return s.updateOpenedWithEffects(ctx, TableRootAssignments, id, func(tx *sql.Tx, current Opened) (*Opened, []Event, []Effect, error) {
+		var state string
+		err := tx.QueryRowContext(ctx, `SELECT state FROM outbox WHERE kind=? AND subject=? ORDER BY id DESC LIMIT 1`, kind, id).Scan(&state)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, nil, err
+		}
+		return change(current, state)
+	})
+}
+
+func (s *Store) updateOpenedWithEffects(ctx context.Context, table, id string, change func(*sql.Tx, Opened) (*Opened, []Event, []Effect, error)) (Opened, []int64, error) {
 	name, err := openedTable(table)
 	if err != nil {
 		return Opened{}, nil, err
@@ -280,7 +299,7 @@ func (s *Store) UpdateOpenedWithEffects(ctx context.Context, table, id string, c
 			return 0, err
 		}
 		out = cur
-		next, events, effects, err := change(cur)
+		next, events, effects, err := change(tx, cur)
 		if err != nil || next == nil {
 			return 0, err
 		}

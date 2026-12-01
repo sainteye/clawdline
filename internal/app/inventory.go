@@ -70,6 +70,13 @@ func (in Inventory) screens() ports.ScreenHost {
 // much narrower than "this source is unreliable", and Inventory.ProvesAbsence
 // is where the narrower thing is read.
 func (in Inventory) Read(ctx context.Context) session.Inventory {
+	merged := session.Inventory{
+		ObservedAt: time.Now(),
+		Provenance: "merged",
+		Complete:   true,
+		Sources:    map[string]bool{},
+	}
+
 	if in.DiscoverExternal != nil && !in.DiscoverExternal() {
 		in = in.managedOnly(ctx)
 	}
@@ -82,13 +89,6 @@ func (in Inventory) Read(ctx context.Context) session.Inventory {
 	// remember is a precondition that will be forgotten.
 	if h, ok := in.Identity.(interface{ Refresh() }); ok {
 		h.Refresh()
-	}
-
-	merged := session.Inventory{
-		ObservedAt: time.Now(),
-		Provenance: "merged",
-		Complete:   true,
-		Sources:    map[string]bool{},
 	}
 
 	byTTY := map[string]session.Session{}
