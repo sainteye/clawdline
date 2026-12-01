@@ -506,6 +506,27 @@
 | `cloud.viewer_events_seen_batches` | 256 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `cloud.viewer_rekey_cooldown` | 120 | `seconds` | `expire` | `diagnostics` | — |
 | `cloud.viewer_rekey_pending` | 1 | `rows` | `refuse` | `diagnostics` | — |
+| `computer.allowlist_apps` | 128 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `computer.audit_page_rows` | 200 | `rows` | `coalesce` | `diagnostics` | — |
+| `computer.audit_row_bytes` | 4096 | `bytes` | `coalesce` | `diagnostics` | — |
+| `computer.audit_rows` | 2000 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `computer.call_seconds` | 55 | `seconds` | `refuse` | `diagnostics, sender` | — |
+| `computer.command_arg_bytes` | 65536 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.driver_download_bytes` | 67108864 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.driver_extract_bytes` | 134217728 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.driver_line_bytes` | 4194304 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.holder_lapse_seconds` | 20 | `seconds` | `expire` | `diagnostics, sender` | — |
+| `computer.lock_wait_seconds` | 30 | `seconds` | `refuse` | `diagnostics, sender` | — |
+| `computer.lock_waiters` | 16 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `computer.person_lease_seconds` | 120 | `seconds` | `expire` | `diagnostics, sender` | — |
+| `computer.person_poll_milliseconds` | 1000 | `milliseconds` | `coalesce` | `diagnostics` | — |
+| `computer.result_bytes` | 786432 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.settings_bytes` | 65536 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.snapshot_bytes` | 524288 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.snapshot_dimension` | 1280 | `pixels` | `refuse` | `diagnostics, sender` | — |
+| `computer.stdin_text_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.target_snapshots` | 64 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `computer.target_windows` | 256 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `console.assistant_facts_read_milliseconds` | 15000 | `milliseconds` | `refuse` | `diagnostics, sender` | — |
 | `console.bot_chat_pushed_fallback_milliseconds` | 15000 | `milliseconds` | `refuse` | `diagnostics` | — |
 | `console.carrier_receive_bytes` | 33554432 | `bytes` | `refuse` | `diagnostics, sender` | — |

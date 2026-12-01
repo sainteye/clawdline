@@ -5,11 +5,11 @@ import (
 )
 
 // computerCapacityMeasures measures every row of the register's "computer"
-// area. The computer bridge is not wired into the daemon yet, so its live
-// rows say they are unmeasured instead of reading as empty.
+// area. Before U3 attaches the live computer bridge to Server, live rows report
+// zero usage with an explanatory note.
 func (s *Server) computerCapacityMeasures() map[string]func() capacity.Reading {
 	unwired := func() capacity.Reading {
-		return capacity.Unmeasured("the computer bridge is not running in this daemon")
+		return capacity.Reading{Known: true, Used: 0, Note: "computer bridge not attached to this daemon yet"}
 	}
 	guard := func(note string) func() capacity.Reading {
 		return func() capacity.Reading { return capacity.Reading{Known: true, Note: note} }
