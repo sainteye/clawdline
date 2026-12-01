@@ -7,7 +7,7 @@ web/console/src/Sessions.tsx	SessionsPage	115	55
 web/console/src/bar/Bar.tsx	Bar	261	71
 web/console/src/cloud/CloudGate.tsx	CloudGate	1200	296
 web/console/src/cloud/CloudGate.tsx	GateCard	103	77
-web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	341	116
+web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	334	114
 web/console/src/cloud/PairPanel.tsx	PairPanel	316	130
 web/console/src/cloud/admin/AdminGate.tsx	AdminGate	105	52
 web/console/src/cloud/admin/health/fixture.ts	fixtureAnswer	65	48
@@ -65,10 +65,10 @@ web/console/src/pages/terminal/CloudTerminalPage.tsx	CloudTerminalPage	411	111
 web/console/src/pages/terminal/TerminalView.tsx	TerminalView	394	97
 web/console/src/pages/work/WorkV2.tsx	WorkCard	150	56
 web/console/src/pages/work/WorkV2.tsx	WorkV2Page	329	74
-web/console/src/project-assistants/BotCreate.tsx	BotCreate	150	47
+web/console/src/project-assistants/BotCreate.tsx	BotCreate	149	43
 web/console/src/project-assistants/BotRoster.tsx	BotRoster	188	86
 web/console/src/project-assistants/BotSettings.tsx	BotSettingsForm	122	59
-web/console/src/project-assistants/Bots.tsx	Bots	416	131
+web/console/src/project-assistants/Bots.tsx	Bots	388	122
 web/console/src/project-assistants/Chat.tsx	Chat	392	99
 web/console/src/project-assistants/ChatRows.tsx	ChatRows	85	48
 web/console/src/project-assistants/GroupRoom.tsx	GroupRoom	282	78
@@ -96,7 +96,6 @@ web/console/src/session/Interventions.tsx	useInterventions	298	83
 web/console/src/session/SessionBoards.tsx	BoardMessages	144	31
 web/console/src/session/Snippets.tsx	Sheet	543	175
 web/console/src/session/Start.tsx	StartSheet	154	32
-web/console/src/session/Start.tsx	draw	115	37
 web/console/src/session/Todos.tsx	Todos	185	30
 web/console/src/session/Transcript.tsx	TranscriptOf	428	122
 web/console/src/session/Waiting.tsx	Waiting	206	64

@@ -9,9 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
@@ -163,6 +166,71 @@ func antigravityStartAssistant(info antigravity.Installation) contract.StartAssi
 		IntegrationState: state, Capabilities: &contract.StartCapabilities{}}
 }
 
+type registeredProjectChoice struct {
+	projects.RegisteredPlace
+	id    string
+	Label string
+}
+
+var (
+	errAmbiguousRegisteredProject = errors.New("registered Projects share a launch id")
+	errInvalidRegisteredLabel     = errors.New("invalid registered Project label")
+)
+
+// Both creation flows read identity and display names from the machine registry.
+func (s *Server) registeredProjectChoices() ([]registeredProjectChoice, error) {
+	rows, err := s.projectReaders().registry.List()
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(rows)) > CapacityLimit(capacity.PlacesRegistered) {
+		return nil, projects.ErrPlaceRegistryFull
+	}
+	choices := make([]registeredProjectChoice, 0, len(rows))
+	ids := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		id := projects.PlaceID(row.Path)
+		if ids[id] {
+			return nil, errAmbiguousRegisteredProject
+		}
+		ids[id] = true
+		label := s.icons.Label(row.Path)
+		if strings.TrimSpace(label) == "" {
+			label = filepath.Base(row.Path)
+		}
+		if !utf8.ValidString(label) || strings.TrimSpace(label) == "" || strings.ContainsFunc(label, unicode.IsControl) {
+			return nil, errInvalidRegisteredLabel
+		}
+		choices = append(choices, registeredProjectChoice{RegisteredPlace: row, id: id, Label: label})
+	}
+	return choices, nil
+}
+
+func (s *Server) sessionProjectCatalog(list []projects.Place) *contract.RegisteredProjectCatalog {
+	out := &contract.RegisteredProjectCatalog{Places: []contract.RegisteredProjectChoice{}}
+	if s.projectReaders().places.Fixture != nil {
+		for _, place := range list {
+			out.Places = append(out.Places, contract.RegisteredProjectChoice{ID: place.ID, Label: place.Label, Path: place.Path})
+		}
+		return out
+	}
+	choices, err := s.registeredProjectChoices()
+	if err != nil {
+		out.Unavailable = true
+		return out
+	}
+	sort.Slice(choices, func(i, j int) bool {
+		if choices[i].AddedAt != choices[j].AddedAt {
+			return choices[i].AddedAt > choices[j].AddedAt
+		}
+		return choices[i].Path < choices[j].Path
+	})
+	for _, choice := range choices {
+		out.Places = append(out.Places, contract.RegisteredProjectChoice{ID: choice.id, Label: choice.Label, Path: choice.Path})
+	}
+	return out
+}
+
 func (s *Server) placesRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost || r.Method == http.MethodDelete || r.URL.Query().Get("registered") == "1" {
 		s.registeredPlacesRoute(w, r)
@@ -203,7 +271,7 @@ func (s *Server) placesRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	setups := readers.setups.Resolve(keys)
 	out := contract.StartPlaceList{At: time.Now().Unix(), Assistants: s.availableAssistants(),
-		Places: make([]contract.StartPlace, 0, len(list))}
+		Places: make([]contract.StartPlace, 0, len(list)), ProjectCatalog: s.sessionProjectCatalog(list)}
 	for _, p := range list {
 		// `repo` is what a schedule moving here from another machine finds its
 		// project by (docs/schedules.md): the id is a digest of this path.

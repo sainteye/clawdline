@@ -7,19 +7,16 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -87,32 +84,28 @@ func (s *Server) projectAssistantMachineAuthority(ctx context.Context, machine s
 // Only the explicit registry is read: no provider history, project content,
 // canonical scope resolution or per-directory stat belongs to this catalog.
 func (s *Server) projectAssistantTargetCatalog(machine string) ([]contract.ProjectAssistantProjectOption, string, error) {
-	rows, err := projects.OpenPlaceRegistry(s.cfg.Dir, swiftDirs()...).List()
-	if err != nil {
+	choices, err := s.registeredProjectChoices()
+	switch {
+	case errors.Is(err, projects.ErrPlaceRegistryFull):
+		return nil, "", paHTTPFailure(pa.CapacityFull, "project_registry")
+	case errors.Is(err, errAmbiguousRegisteredProject):
+		return nil, "", paHTTPFailure(pa.ScopeDenied, "ambiguous_project")
+	case errors.Is(err, errInvalidRegisteredLabel):
+		return nil, "", paHTTPFailure(pa.StaleVersion, "project_label")
+	case err != nil:
 		return nil, "", paHTTPFailure(pa.StaleVersion, "project_registry")
 	}
-	if int64(len(rows)) > CapacityLimit(capacity.PlacesRegistered) {
-		return nil, "", paHTTPFailure(pa.CapacityFull, "project_registry")
-	}
-	sort.Slice(rows, func(i, j int) bool { return projects.PlaceID(rows[i].Path) < projects.PlaceID(rows[j].Path) })
-	items := make([]contract.ProjectAssistantProjectOption, 0, len(rows))
-	for _, row := range rows {
-		id := projects.PlaceID(row.Path)
-		if len(items) != 0 && items[len(items)-1].Target.ProjectID == id {
-			return nil, "", paHTTPFailure(pa.ScopeDenied, "ambiguous_project")
-		}
-		label := filepath.Base(row.Path)
-		if !utf8.ValidString(label) || strings.TrimSpace(label) == "" || strings.ContainsFunc(label, unicode.IsControl) {
-			return nil, "", paHTTPFailure(pa.StaleVersion, "project_label")
-		}
-		grid, _ := s.icons.Resolve(row.Path)
-		items = append(items, contract.ProjectAssistantProjectOption{Label: label, Icon: wireIcon(grid),
-			Target: contract.ProjectAssistantProjectSelection{MachineID: machine, ProjectID: id}})
+	sort.Slice(choices, func(i, j int) bool { return choices[i].id < choices[j].id })
+	items := make([]contract.ProjectAssistantProjectOption, 0, len(choices))
+	for _, choice := range choices {
+		grid, _ := s.icons.Resolve(choice.Path)
+		items = append(items, contract.ProjectAssistantProjectOption{Label: choice.Label, Icon: wireIcon(grid),
+			Target: contract.ProjectAssistantProjectSelection{MachineID: machine, ProjectID: choice.id}})
 	}
 	// Include every registered metadata field, even one not displayed as a
 	// label. Removing/re-registering or changing canonical metadata expires a
 	// cursor without claiming that the selected directory remains usable.
-	metadata, err := json.Marshal(rows)
+	metadata, err := json.Marshal(choices)
 	if err != nil {
 		return nil, "", paHTTPFailure(pa.StaleVersion, "project_registry")
 	}

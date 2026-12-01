@@ -34,7 +34,10 @@ try {
         const page = await context.newPage()
         await page.addInitScript(tag => localStorage.setItem("ui_language", tag), language)
         page.setDefaultTimeout(6000)
-        const dialog = page.getByRole("dialog", { name: zh ? "新增 Bot" : "Create Bot" })
+        const picker = page.getByRole("dialog", { name: zh ? "要在哪一台機器上新增 Bot？" : "Create the Bot on which machine?" })
+        const dialog = page.getByRole("dialog", { name: zh ? "新增 Bot" : "Create Bot", exact: true })
+        const nameInput = dialog.getByRole("textbox", { name: zh ? "名稱" : "Name", exact: true })
+        const projectSelect = dialog.getByRole("button", { name: /^Project\b/ })
         const button = dialog.locator(".pa-create-bottom")
         async function open() {
           await page.goto(`http://127.0.0.1:${server.address().port}/?lang=${language}&header=1`)
@@ -45,8 +48,12 @@ try {
           })
           await page.getByRole("button", { name: zh ? "新增" : "Add", exact: true }).click()
           await page.getByRole("menuitem", { name: zh ? "新增 Bot" : "Create Bot", exact: true }).click()
-          await dialog.getByRole("textbox", { name: zh ? "名稱" : "Name", exact: true }).fill("Synthetic create")
-          await dialog.getByRole("button", { name: /^Project\b/ }).click()
+          await picker.waitFor()
+          assert.equal(await dialog.isVisible(), false, "choose a machine before the creation form")
+          await picker.getByRole("button", { name: "studio", exact: true }).click()
+          await dialog.locator("header strong").getByText("studio", { exact: true }).waitFor()
+          await nameInput.fill("Synthetic create")
+          await projectSelect.click()
           await dialog.getByRole("option").first().click()
         }
         const requests = method => page.evaluate(method => window.botsFixture.log.filter(row => row.method === method), method)
@@ -59,6 +66,21 @@ try {
           })
           assert.equal(hit, true, "the machine connection footer must not cover the Create button")
         }
+        await open()
+        await dialog.getByRole("button", { name: zh ? "更換機器" : "Change machine" }).click()
+        await page.evaluate(() => window.botsFixture.b.configureProjects({ count: 3 }))
+        await picker.getByRole("button", { name: "notebook", exact: true }).click()
+        await dialog.locator("header strong").getByText("notebook", { exact: true }).waitFor()
+        assert.equal(await nameInput.inputValue(), "Synthetic create")
+        assert.equal(await button.isDisabled(), true, "a Project on the previous machine cannot be reused")
+        await projectSelect.click()
+        await dialog.getByRole("option", { name: "Project 3" }).click()
+        await button.click()
+        await dialog.waitFor({ state: "hidden" })
+        const [notebookCreate] = await requests("create")
+        assert.equal(notebookCreate.machine, "notebook")
+        assert.deepEqual(notebookCreate.request.settings.target, { machine_id: "notebook", project_id: "project-2" })
+
         await open()
         await dialog.getByRole("radio", {name: "Gemini", exact: true}).click()
         assert.equal(await dialog.getByRole("radio", {name: "Gemini", exact: true}).getAttribute("aria-checked"), "true")
@@ -83,7 +105,7 @@ try {
         assert.equal(attempts.length, 2)
         assert.deepEqual(attempts[0].request, attempts[1].request)
         await context.close()
-        console.log(`PASS ${engine} ${language}: create button, lost reply, same-command retry`)
+        console.log(`PASS ${engine} ${language}: machine first, machine switch, create, lost reply, same-command retry`)
       }
     } finally { await browser.close() }
   }

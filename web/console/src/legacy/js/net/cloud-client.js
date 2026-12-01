@@ -16,6 +16,7 @@ import {
     sealEnvelope
 } from "./cloud-crypto.js";
 import { T } from "../core/i18n.js";
+import { placeInventory } from "./cloud-places.js";
 import { ViewerRekey, validRekeyControl } from "../../../cloud/viewer-rekey.ts";
 import { classifyViewerError, viewerHealthBegin, viewerHealthFailed } from "./viewer-health-hook.js";
 import { machinePresentation, machinePresentationForFleet } from "../session/selection.js";
@@ -3066,37 +3067,16 @@ export class CloudClient {
         return this._machineRequest(machine, "places", {}, "read").then(function (answer) {
             var places = answer && Array.isArray(answer.places) ? answer.places : [];
             var assistants = answer && Array.isArray(answer.assistants) ? answer.assistants : [];
-            return { machine: machine, places: places, assistants: assistants };
+            return { machine: machine, places: places, assistants: assistants, projectCatalog: answer?.project_catalog };
         });
     }
 
     /** The joined list. The route table becomes these answers' routes plus the old routes of every
      *  machine `keep` names — the ones that could have answered and did not. */
     _placesAnswer(answers, keep) {
-        var places = [];
-        var assistants = [];
-        var assistantIDs = new Set();
-        var routes = new Map();
-        answers.forEach(function (answer) {
-            answer.places.forEach(function (place) {
-                if (!place || typeof place.id !== "string" || !place.id) return;
-                var id = cloudPlaceID(answer.machine, place.id);
-                routes.set(id, { machine: answer.machine, id: place.id,
-                    path: place.path || "" });
-                places.push(Object.assign({}, place, { id: id, machine: answer.machine }));
-            });
-            answer.assistants.forEach(function (assistant) {
-                var id = assistant && assistant.id;
-                if (typeof id !== "string" || !id || assistantIDs.has(id)) return;
-                assistantIDs.add(id);
-                assistants.push(assistant);
-            });
-        });
-        this.placeRoutes.forEach(function (route, id) {
-            if (keep(route.machine) && !routes.has(id)) routes.set(id, route);
-        });
+        const { routes, result } = placeInventory(answers, keep, this.placeRoutes, cloudPlaceID);
         this.placeRoutes = routes;
-        return { places: places, assistants: assistants };
+        return result;
     }
 
     /** Throws; every public caller turns that into a rejection. */

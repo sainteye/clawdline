@@ -10375,6 +10375,25 @@ export interface Refusal {
 }
 
 /**
+ * The complete registry for a new Session. An unreadable registry is distinct from
+ * an empty one.
+ */
+export interface RegisteredProjectCatalog {
+  places: RegisteredProjectChoice[]
+  unavailable?: boolean
+}
+
+/**
+ * A machine's explicitly registered Project. The id names both the Bot target and
+ * the Session launch directory on that machine.
+ */
+export interface RegisteredProjectChoice {
+  id: string
+  label: string
+  path: string
+}
+
+/**
  * Why nothing can be offered. `boot_unknown`: this machine cannot read its boot id,
  * so it cannot tell a reboot from a daemon restart, and it records nothing.
  */
@@ -14030,6 +14049,7 @@ export interface StartPlaceList {
   assistants: StartAssistant[]
   at: number
   places: StartPlace[]
+  project_catalog?: RegisteredProjectCatalog
 }
 
 /**
