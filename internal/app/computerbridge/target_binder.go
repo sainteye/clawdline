@@ -100,11 +100,11 @@ func (b *Bridge) bindLocked(actor computer.Actor, tool string, args map[string]j
 			return bound{}, badRequest("launch_app needs an app_id")
 		}
 		if restricted {
-			if _, known := b.targets.apps[id]; !known {
-				return bound{}, computer.Refuse(computer.CodeTargetUnverified, "list apps first; this app is not known")
-			}
 			if !apps[id] {
 				return bound{}, computer.Refuse(computer.CodeAppNotAllowed, "this app is not allowed")
+			}
+			if _, known := b.targets.apps[id]; !known {
+				return bound{}, computer.Refuse(computer.CodeTargetUnverified, "list apps first; this app is not known")
 			}
 		}
 		return bound{app: id}, nil
