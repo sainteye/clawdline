@@ -31,6 +31,8 @@ type EditBot struct {
 	// reset it; only the person's edit reaches this field.
 	ManageTeam        *bool `json:"manage_team,omitempty"`
 	BackgroundThreads int   `json:"background_threads,omitempty"`
+	// Computer is set only by the person's verified edit route.
+	Computer *ComputerEdit `json:"computer,omitempty"`
 	// Base is the settings the editor started from. With it, a save conflicts
 	// only on a field both this edit and another writer changed; without it
 	// (older clients) ExpectedVersion must equal the Bot's version.

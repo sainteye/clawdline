@@ -82,6 +82,7 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 	s.bindDispatchTools(&tools)
 	s.bindWorkStatusTools(&tools)
 	s.computeToolVisibility(&tools)
+	s.bindComputerTools(&tools)
 	return s.life, tools, nil
 }
 

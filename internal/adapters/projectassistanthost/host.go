@@ -92,11 +92,11 @@ type Options struct {
 	Attachments app.AttachmentReader
 	Inputs      app.InputReader
 	Outputs     featurestore.Outputs
-	// Browser is optional; without it the browser tools answer disabled.
-	Browser *BrowserAccess
-	// ProductLanguage is the daemon's product_language setting, resolved by
-	// the same reader as the other daemon notices. Without it notices Host
-	// writes into a chat use English.
+	// Browser and Computer are optional; without one its tools answer disabled.
+	Browser  *BrowserAccess
+	Computer *ComputerAccess
+	// ProductLanguage is the daemon's product_language setting, resolved by the
+	// same reader as the other daemon notices; without it Host notices use English.
 	ProductLanguage func() string
 }
 

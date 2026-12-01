@@ -154,6 +154,7 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	if p.provider != nil {
 		defaultLeadAgent = p.defaultLeadAgent
 	}
+	computerAccess := s.projectAssistantComputer()
 	h, err = projectassistanthost.New(ctx, projectassistanthost.Options{
 		NativeHistory:        projectassistantstore.NewNativeMaintenanceHistoryReader(s.cfg.Dir),
 		DeferBackgroundStart: true,
@@ -174,6 +175,7 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 		// Browser tools use the same Profiles and Bridge as the CLI, under an
 		// owner Host derives from the Bot conversation; see project_assistants_browser.go.
 		Browser:         s.projectAssistantBrowser(),
+		Computer:        computerAccess,
 		ProductLanguage: s.productLanguage,
 	})
 	if err != nil {
@@ -190,6 +192,8 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	p.host, p.account, p.machine = h, i.AccountID, i.MachineID
 	p.inspectionFailed = false
 	p.mu.Unlock()
+	// The bridge judges a Bot's lock by this Host's running turns.
+	s.SetComputerBotLiveness(computerAccess.Live)
 	return h, nil
 }
 
@@ -517,7 +521,7 @@ func (s *Server) projectAssistantsRoute(w http.ResponseWriter, r *http.Request) 
 		paWriteHTTPFailure(w, err)
 		return
 	}
-	newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{HookPublicURL: s.botRoutineHookPublicURL, Viewing: s.reportBotViewing, Service: service, NativeContext: h.NativeContext, MachineID: i.MachineID, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.projectAssistantAttachments().Dir}, BeforeViewPublish: p.beforeViewPublish,
+	newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{HookPublicURL: s.botRoutineHookPublicURL, Viewing: s.reportBotViewing, ComputerPerson: s.computerPersonOperates, Service: service, NativeContext: h.NativeContext, MachineID: i.MachineID, Attachments: s.projectAssistantAttachments(), Inputs: projectassistantstore.Inputs{Dir: s.projectAssistantAttachments().Dir}, Outputs: projectassistantstore.Outputs{Dir: s.projectAssistantAttachments().Dir}, BeforeViewPublish: p.beforeViewPublish,
 		Status: func(ctx context.Context) (pa.SourceStatus, error) {
 			a, err := s.projectAssistantAuthority(ctx, pa.BotKey{MachineID: i.MachineID}, false)
 			return a.Source, err
