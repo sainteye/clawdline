@@ -302,3 +302,42 @@ func TestDispatchedWorkIsAbsentWhenNothingCounts(t *testing.T) {
 		t.Fatalf("got %+v, want nil so the field is absent", got)
 	}
 }
+
+func TestWorkLinkHoldersListsEveryBotHoldingOneWorkID(t *testing.T) {
+	_, s, _ := testDB(t)
+	owner := seed(t, s, "thread-worker")
+	team := seed(t, s, "team-atlas")
+	unrelated := seed(t, s, "other-bot")
+	seedLink := func(bot pa.Bot, workID string) {
+		t.Helper()
+		f := pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID, BindingID: "binding-" + bot.Key.BotID, Generation: 1}
+		turnID := "turn-" + bot.Key.BotID
+		conv := pa.Conversation{Key: bot.Key, ID: bot.ConversationID, BindingID: f.BindingID, Generation: 1, Version: 2, MemoryRevision: 1}
+		binding := pa.ExecutionBinding{Fence: f, Agent: bot.Agent, MemoryRevision: 1, InstructionRevision: 1}
+		msg := pa.Message{ID: "msg-" + bot.Key.BotID, Fence: f, TurnID: turnID, Seq: 1, Kind: pa.NoticeMessage, Text: "dispatch", At: bot.CreatedAt}
+		turn := pa.Turn{ID: turnID, Fence: f, MessageID: msg.ID, State: pa.TurnSucceeded, Origin: pa.HostNoticeOrigin, Instructions: bot.Instructions, MemoryRevision: 1, IdempotencyKey: turnID}
+		if _, err := s.Commit(testContext, app.Mutation{
+			Command: command(bot.Key, pa.DispatchOperation, "link-"+bot.Key.BotID+"-"+workID), ExpectedVersion: 1,
+			Conversation: &conv, Binding: &binding, Turn: &turn, Messages: []pa.Message{msg},
+			WorkLinks: []pa.WorkLink{{ID: workID, TaskID: workID, Fence: f, TurnID: turnID, State: pa.WorkExecuting}},
+			Receipt:   pa.Receipt{ID: "link-" + bot.Key.BotID + "-" + workID, State: pa.EffectDelivered, ResourceID: workID},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedLink(owner, "root-1")
+	seedLink(team, "root-1")
+	seedLink(unrelated, "root-other")
+
+	got, err := s.WorkLinkHolders(testContext, owner.Key.MachineID, "root-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []pa.BotKey{team.Key, owner.Key}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("WorkLinkHolders = %+v, want %+v", got, want)
+	}
+	if none, err := s.WorkLinkHolders(testContext, "other-machine", "root-1"); err != nil || len(none) != 0 {
+		t.Fatalf("other machine holders = %+v %v, want empty", none, err)
+	}
+}

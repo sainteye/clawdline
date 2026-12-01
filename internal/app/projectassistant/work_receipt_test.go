@@ -317,3 +317,139 @@ func TestRootWorkReceiptKeepsTheAcceptedAssignmentAfterLaunchFailure(t *testing.
 		t.Fatalf("Root receipt after launch failure: %+v %v, launches=%d", got, err, launcher.calls.Load())
 	}
 }
+
+type mirroredRootRepo struct {
+	*bridgeRepository
+	mirrorKey     pa.BotKey
+	mirror        Export
+	failMirrorRun bool
+	mirrorCommits int
+}
+
+func (r *mirroredRootRepo) WorkLinkHolders(_ context.Context, machine, workID string) ([]pa.BotKey, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []pa.BotKey
+	for _, link := range r.mirror.WorkLinks {
+		if link.ID == workID && r.mirrorKey.MachineID == machine {
+			out = append(out, r.mirrorKey)
+		}
+	}
+	for _, link := range r.data.WorkLinks {
+		if link.ID == workID && r.data.Bot.Key.MachineID == machine {
+			out = append(out, r.data.Bot.Key)
+		}
+	}
+	return out, nil
+}
+
+func (r *mirroredRootRepo) Export(ctx context.Context, key pa.BotKey) (Export, error) {
+	if key == r.mirrorKey {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.mirror, nil
+	}
+	return r.bridgeRepository.Export(ctx, key)
+}
+
+func (r *mirroredRootRepo) Commit(ctx context.Context, m Mutation) (pa.Receipt, error) {
+	if m.Command.Key == r.mirrorKey {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.mirrorCommits++
+		if r.failMirrorRun {
+			r.failMirrorRun = false
+			return pa.Receipt{}, errors.New("injected transient mirror settlement error")
+		}
+		if m.Bot != nil {
+			r.mirror.Bot = *m.Bot
+		}
+		for _, link := range m.WorkLinks {
+			updated := false
+			for i := range r.mirror.WorkLinks {
+				if r.mirror.WorkLinks[i].ID == link.ID {
+					r.mirror.WorkLinks[i] = link
+					updated = true
+					break
+				}
+			}
+			if !updated {
+				r.mirror.WorkLinks = append(r.mirror.WorkLinks, link)
+			}
+		}
+		return m.Receipt, nil
+	}
+	return r.bridgeRepository.Commit(ctx, m)
+}
+
+func TestSyncRootDeliveryRetriesNonOwnerSettlementWithoutDuplicatingOwnerResult(t *testing.T) {
+	bridge, broker, repo, _, q, _ := newBridgeFixture(t)
+	ctx := t.Context()
+	q.Choice.Mode = pa.DispatchModeRoot
+	link, err := bridge.Dispatch(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := broker.RootAssignmentByID(ctx, link.TaskID)
+	if err != nil || a.BotOwner == nil {
+		t.Fatalf("root assignment: %+v %v", a, err)
+	}
+	mirrorKey := pa.BotKey{MachineID: q.Actor.Fence.Key.MachineID, BotID: "team-atlas"}
+	mirrorFence := pa.Fence{Key: mirrorKey, Project: q.Actor.Fence.Project, ConversationID: "atlas-chat", Generation: 1}
+	mirrorTurnID := PeerDispatchNoticePrefix + a.RequestID
+	wrapped := &mirroredRootRepo{
+		bridgeRepository: repo,
+		mirrorKey:        mirrorKey,
+		failMirrorRun:    true,
+		mirror: Export{
+			Bot:          pa.Bot{Key: mirrorKey, Project: mirrorFence.Project, ConversationID: mirrorFence.ConversationID, Version: 1},
+			Conversation: pa.Conversation{Key: mirrorKey, ID: mirrorFence.ConversationID, Generation: 1, LastMessageSeq: 1},
+			Turns:        []pa.Turn{{ID: mirrorTurnID, Fence: mirrorFence, MessageID: mirrorTurnID, State: pa.TurnSucceeded, Origin: pa.HostNoticeOrigin}},
+			Messages:     []pa.Message{{ID: mirrorTurnID, Fence: mirrorFence, TurnID: mirrorTurnID, Seq: 1, Kind: pa.NoticeMessage, Text: "Peer dispatch"}},
+			WorkLinks:    []pa.WorkLink{{ID: a.ID, TaskID: a.ID, Fence: mirrorFence, TurnID: mirrorTurnID, State: pa.WorkExecuting}},
+		},
+	}
+	bridge.o.Repository = wrapped
+	delivery := orchestrator.AssistantRootDelivery{
+		AssignmentID: a.ID,
+		Title:        a.Label,
+		Summary:      "Fixed on main.",
+		ID:           "report-1",
+		At:           time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
+		Owner:        *a.BotOwner,
+	}
+
+	// Attempt 1: owner link + result message succeed, mirror Commit fails transiently.
+	if _, err := bridge.SyncRootDelivery(ctx, delivery); err == nil {
+		t.Fatal("expected first SyncRootDelivery attempt to return injected mirror failure")
+	}
+	ownerAfterFirst, err := repo.Export(ctx, q.Actor.Fence.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ownerAfterFirst.Messages) != 1 {
+		t.Fatalf("owner result messages after attempt 1 = %d, want 1", len(ownerAfterFirst.Messages))
+	}
+	if wrapped.mirror.WorkLinks[0].State != pa.WorkExecuting {
+		t.Fatalf("mirror state after failed attempt 1 = %s, want executing", wrapped.mirror.WorkLinks[0].State)
+	}
+
+	// Attempt 2: retry settles mirror without duplicating owner result message.
+	if _, err := bridge.SyncRootDelivery(ctx, delivery); err != nil {
+		t.Fatalf("retry SyncRootDelivery failed: %v", err)
+	}
+	ownerAfterSecond, err := repo.Export(ctx, q.Actor.Fence.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ownerAfterSecond.Messages) != 1 {
+		t.Fatalf("owner result messages duplicated on retry: %d, want 1", len(ownerAfterSecond.Messages))
+	}
+	got := wrapped.mirror.WorkLinks[0]
+	if got.State != pa.WorkCompleted || got.Landing != "nothing_to_land" || got.ResultMessageID != "" || got.Unsettled() {
+		t.Fatalf("settled mirror link = %+v, want completed with nothing_to_land and no result message", got)
+	}
+	if wrapped.mirrorCommits != 2 {
+		t.Fatalf("mirror commits = %d, want 2", wrapped.mirrorCommits)
+	}
+}

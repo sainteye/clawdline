@@ -168,6 +168,12 @@ type PeerDispatchRepository interface {
 	PeerDispatchReview(context.Context, pa.WorkLink) (bool, error)
 }
 
+// WorkLinkLookupRepository finds every Bot on a machine that currently holds a
+// projected WorkLink for a given broker work item id (task or Root Assignment).
+type WorkLinkLookupRepository interface {
+	WorkLinkHolders(context.Context, string, string) ([]pa.BotKey, error)
+}
+
 // PeerNoteRepository delivers a short message a Bot sends its own person
 // while it handles another Bot's request. The store admits it only into the
 // recipient's main chat, for the exchange's outstanding request turn.

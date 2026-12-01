@@ -256,22 +256,39 @@ func (b *BrokerWorkBridge) syncRootOpening(ctx context.Context, id string) (pa.W
 		return pa.WorkLink{}, err
 	}
 	unlock := b.lockProjection(a.BotOwner.Fence.Key)
-	defer unlock()
 	a, err = b.o.Broker.RootAssignmentByID(ctx, id)
 	if err != nil {
+		unlock()
 		return pa.WorkLink{}, err
 	}
 	export, err := b.o.Repository.Export(ctx, a.BotOwner.Fence.Key)
 	if err != nil {
+		unlock()
 		return pa.WorkLink{}, err
 	}
+	var link pa.WorkLink
+	reusedTerminal := false
 	for _, prev := range export.WorkLinks {
 		if prev.ID == id && isTerminalWorkState(prev.State) {
-			return prev, nil
+			link = prev
+			reusedTerminal = true
+			break
 		}
 	}
-	link := orchestrator.AssistantRootLink(a)
-	return link, b.persistExportLink(ctx, export, a.BotOwner.Fence, link, "", peerRootProjection(a))
+	if !reusedTerminal {
+		link = orchestrator.AssistantRootLink(a)
+		err = b.persistExportLink(ctx, export, a.BotOwner.Fence, link, "", peerRootProjection(a))
+	}
+	unlock()
+	if err != nil {
+		return link, err
+	}
+	if isTerminalWorkState(link.State) {
+		if settleErr := b.settleOtherRootHolders(ctx, a, link); settleErr != nil {
+			return link, settleErr
+		}
+	}
+	return link, nil
 }
 
 // SyncRootDelivery marks a Bot-opened Root delivered in the Bot's chat, with
@@ -296,8 +313,15 @@ func (b *BrokerWorkBridge) SyncRootDelivery(ctx context.Context, d orchestrator.
 		result = string(pa.WorkCompleted)
 	}
 	unlock := b.lockProjection(a.BotOwner.Fence.Key)
-	defer unlock()
-	return link, b.persistLink(ctx, a.BotOwner.Fence, link, result, peerRootProjection(a))
+	err = b.persistLink(ctx, a.BotOwner.Fence, link, result, peerRootProjection(a))
+	unlock()
+	if err != nil {
+		return link, err
+	}
+	if err := b.settleOtherRootHolders(ctx, a, link); err != nil {
+		return link, err
+	}
+	return link, nil
 }
 
 // SyncWorkCloseBlocked appends a receipt-backed notice in the original Bot
@@ -373,12 +397,21 @@ func (b *BrokerWorkBridge) ReconcileRoot(ctx context.Context, assignmentID strin
 }
 
 func (b *BrokerWorkBridge) syncRootTerminal(ctx context.Context, a orchestrator.RootAssignment) error {
+	link, err := b.syncOwnerRootTerminal(ctx, a)
+	if err != nil {
+		return err
+	}
+	return b.settleOtherRootHolders(ctx, a, link)
+}
+
+func (b *BrokerWorkBridge) syncOwnerRootTerminal(ctx context.Context, a orchestrator.RootAssignment) (pa.WorkLink, error) {
 	unlock := b.lockProjection(a.BotOwner.Fence.Key)
 	defer unlock()
 	export, err := b.o.Repository.Export(ctx, a.BotOwner.Fence.Key)
 	if err != nil {
-		return err
+		return pa.WorkLink{}, err
 	}
+	link := orchestrator.AssistantRootLink(a)
 	var previous *pa.WorkLink
 	for i := range export.WorkLinks {
 		if export.WorkLinks[i].ID == a.ID {
@@ -387,9 +420,8 @@ func (b *BrokerWorkBridge) syncRootTerminal(ctx context.Context, a orchestrator.
 		}
 	}
 	if previous != nil && (previous.State == pa.WorkCompleted || previous.State == pa.WorkLanded) {
-		return nil
+		return link, nil
 	}
-	link := orchestrator.AssistantRootLink(a)
 	result := ""
 	if a.BotOwner.DeliveredAt > 0 {
 		if previous != nil {
@@ -414,7 +446,90 @@ func (b *BrokerWorkBridge) syncRootTerminal(ctx context.Context, a orchestrator.
 			}
 		}
 	}
-	return b.persistExportLink(ctx, export, a.BotOwner.Fence, link, result, peerRootProjection(a))
+	return link, b.persistExportLink(ctx, export, a.BotOwner.Fence, link, result, peerRootProjection(a))
+}
+
+// settleOtherRootHolders settles any non-owner Bot on the same machine that
+// still holds a projected WorkLink for a terminal Root Assignment (such as a
+// main-chat peer-dispatch link left behind after ResolveRootOpener transferred
+// ownership to the opening thread). Each holder keeps its own Fence and TurnID,
+// receives no delivery result message, and settles completed links as
+// nothing_to_land so its active-work strip clears completely.
+func (b *BrokerWorkBridge) settleOtherRootHolders(ctx context.Context, a orchestrator.RootAssignment, template pa.WorkLink) error {
+	lookup, ok := b.o.Repository.(WorkLinkLookupRepository)
+	if !ok || a.BotOwner == nil || !isTerminalWorkState(template.State) {
+		return nil
+	}
+	holders, err := lookup.WorkLinkHolders(ctx, a.BotOwner.Fence.Key.MachineID, a.ID)
+	if err != nil {
+		return err
+	}
+	var errs error
+	for _, holder := range holders {
+		if holder == a.BotOwner.Fence.Key {
+			continue
+		}
+		if err := b.settleNonOwnerRootLink(ctx, holder, a.ID, template); err != nil {
+			errs = errors.Join(errs, err)
+		}
+	}
+	return errs
+}
+
+func (b *BrokerWorkBridge) settleNonOwnerRootLink(ctx context.Context, holder pa.BotKey, assignmentID string, template pa.WorkLink) error {
+	unlock := b.lockProjection(holder)
+	defer unlock()
+	export, err := b.o.Repository.Export(ctx, holder)
+	if err != nil {
+		return err
+	}
+	var previous *pa.WorkLink
+	for i := range export.WorkLinks {
+		if export.WorkLinks[i].ID == assignmentID {
+			previous = &export.WorkLinks[i]
+			break
+		}
+	}
+	if previous == nil {
+		return nil
+	}
+	if isTerminalWorkState(previous.State) && !previous.Unsettled() &&
+		!(previous.State == pa.WorkUnknown && template.State == pa.WorkCompleted) {
+		return nil
+	}
+	link := *previous
+	if !isTerminalWorkState(link.State) || (link.State == pa.WorkUnknown && template.State == pa.WorkCompleted) {
+		link.State = template.State
+	}
+	if link.State == pa.WorkCompleted {
+		if !pa.SettledLanding(link.Landing) {
+			link.Landing = "nothing_to_land"
+		}
+		if template.RootReportID != "" {
+			link.RootReportID = template.RootReportID
+		}
+		if template.Close != (session.ReportClose{}) {
+			link.Close = template.Close
+		}
+	}
+	if link.State == pa.WorkFailed {
+		if link.FailureReason == "" {
+			link.FailureReason = template.FailureReason
+		}
+		if link.Landing == "pending" {
+			link.Landing = "abandoned"
+		}
+	}
+	if !template.FinishedAt.IsZero() && (link.FinishedAt.IsZero() || template.State == pa.WorkCompleted) {
+		link.FinishedAt = template.FinishedAt
+	}
+	if link.WorkerTerminal == "" {
+		link.WorkerTerminal = template.WorkerTerminal
+	}
+	if link.StartedAt.IsZero() {
+		link.StartedAt = template.StartedAt
+	}
+	return b.persistExportLink(ctx, export, link.Fence, link, "", nil)
 }
 
 func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a orchestrator.RootAssignment) (string, time.Time) {
