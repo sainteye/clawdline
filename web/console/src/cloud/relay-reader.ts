@@ -134,7 +134,7 @@ export interface CloudEvent {
  * are `CloudWriteClient`, reached only through `relay-writer.ts`.
  */
 export interface CloudReadClient {
-  refreshSessionStatus?(machine: string, session: string, signal?: AbortSignal): Promise<unknown>
+  refreshSessionStatus?(machine: string, session: string, signal?: AbortSignal, options?: { fullReplyWindow?: boolean }): Promise<unknown>
   readonly account?: string | null
   readonly deviceID?: string | null
   sendDiagnostic?(machine: string, data: Record<string, unknown>): Promise<unknown>
@@ -2408,7 +2408,7 @@ export class RelayReader {
     let asked: Promise<unknown>
     try {
       asked = word === "sessions.row" && typeof body.row === "string" && client.refreshSessionStatus
-        ? client.refreshSessionStatus(machine, body.row, signal ?? undefined)
+        ? client.refreshSessionStatus(machine, body.row, signal ?? undefined, { fullReplyWindow: true })
         : client._machineRequest(machine, word, body, "read", undefined, signal ? { signal } : undefined)
       // This proves the browser invoked its Cloud client, not that the
       // relay or machine accepted the request.

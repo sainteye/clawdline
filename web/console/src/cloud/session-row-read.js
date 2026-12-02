@@ -1,19 +1,27 @@
+import { MACHINE_REPLY_SESSION, readKey } from "../legacy/js/net/cloud-client.js"
+
 export function refreshSessionStatus(client, machineID, sessionID, signal, timeoutMs) {
   if (!machineID || !sessionID || signal?.aborted) {
     return Promise.reject(Object.assign(new Error("a Session is required"), { code: "execution_target_required" }))
   }
+  if (client.retired) {
+    return client._viaSuccessor(next => refreshSessionStatus(next, machineID, sessionID, signal, timeoutMs))
+  }
   const reads = client.sessionRowReads ??= new Map()
   const key = JSON.stringify([machineID, sessionID])
   let read = reads.get(key)
-  if (!read) {
-    read = { request: crypto.randomUUID(), callers: 0 }
+  // The legacy waiter owns the flight. Its removal is synchronous, including
+  // when the last caller aborts. A later flight needs its own reply identity.
+  if (!read || !client.readWaiters.has(read.waiterKey)) {
+    const request = crypto.randomUUID()
+    read = { request, waiterKey: readKey({ machine: machineID, session: MACHINE_REPLY_SESSION }, "read:" + request) }
     reads.set(key, read)
   }
-  read.callers++
-  // The legacy read waiter joins calls using the same request ID and
-  // detaches their abort signals independently.
+  // Each caller keeps its own deadline on the shared transport waiter.
+  const deadline = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs)
+  const waiterSignal = signal && deadline ? AbortSignal.any([signal, deadline]) : signal ?? deadline
   return client._machineRequestAs(read.request, machineID, "sessions.row", { row: sessionID }, "read",
-    timeoutMs, { signal }).finally(() => {
-      if (--read.callers === 0) reads.delete(key)
+    undefined, { signal: waiterSignal }).finally(() => {
+      if (reads.get(key) === read && !client.readWaiters.has(read.waiterKey)) reads.delete(key)
     })
 }

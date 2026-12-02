@@ -220,8 +220,11 @@ function LocalAccess({ shown }: { shown: boolean }) {
     return { name, cloud: body.enabled === true && typeof body.machine_id === "string" && body.machine_id !== "" }
   }, { keep: true }).data ?? null
   const source = useMemo(() => status
-    ? localAccessSource(status.name, status.cloud, <SignedInBlock shown={shown} bare />)
+    ? localAccessSource(status.name, status.cloud, <SignedInBlock shown={shown} owner bare />)
     : null, [status, shown])
-  if (shown && owner === false) return <p className="am-say">{nextWord("accessNotOwner")}</p>
+  if (shown && owner === false) return <>
+    <p className="am-say">{nextWord("accessNotOwner")}</p>
+    <SignedInBlock shown={shown} owner={false} />
+  </>
   return owner && source ? <MachineAccess source={source} /> : null
 }

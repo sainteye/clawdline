@@ -28,9 +28,8 @@ function when(unix: number): string {
  *
  * - In the app window, which holds this machine's own key, a line says that
  *   key is not listed and cannot be revoked here — the daemon refuses it.
- * - In a browser signed in as a device of its own, the daemon will not show
- *   the list at all (403), so the block says this browser is a device and
- *   offers only to sign it out, again after asking.
+ * - In a directly paired browser, the block offers to sign out that browser.
+ *   The ownership reading lets it skip the owner’s device list.
  *
  * Each device row says what its `caps` grant — read only, or read and
  * operate — and offers the other one. Only the list (this machine's own key)
@@ -41,10 +40,10 @@ function when(unix: number): string {
  * Nothing is drawn on the console Clawdline Cloud serves: the browsers there
  * are the Cloud's, and `clawdline cloud devices` is their list.
  */
-export function SignedInBlock({ shown, bare = false }: { shown: boolean; bare?: boolean }) {
+export function SignedInBlock({ shown, owner, bare = false }: { shown: boolean; owner: boolean; bare?: boolean }) {
   // Kept while hidden; showing the block again reads with the last answer on screen.
-  const read = useRead<SignedIn>(shown ? "signed-in" : null, () => readSignedIn(), { keep: true })
-  const state = read.data ?? null
+  const read = useRead<SignedIn>(shown && owner ? "signed-in" : null, () => readSignedIn(), { keep: true })
+  const state = owner ? read.data ?? null : { kind: "device" } as const
   const setState = read.replace
   const [asking, setAsking] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

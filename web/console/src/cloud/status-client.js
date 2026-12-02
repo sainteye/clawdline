@@ -1466,8 +1466,8 @@ export class StatusCloudClient extends CatalogCloudClient {
   }
 
   /** Ask the machine to observe and publish one Session now. Its ss/ event updates the list. */
-  refreshSessionStatus(machineID, sessionID, signal) {
-    return refreshSessionStatus(this, machineID, sessionID, signal, PINNED_LIST_READ_TIMEOUT_MS)
+  refreshSessionStatus(machineID, sessionID, signal, { fullReplyWindow = false } = {}) {
+    return refreshSessionStatus(this, machineID, sessionID, signal, fullReplyWindow ? undefined : PINNED_LIST_READ_TIMEOUT_MS)
   }
 
   /** Let each schedule machine answer independently of its slower peers. */

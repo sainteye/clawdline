@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { StatusCloudClient, applyTranscriptDelta, pinnedReplyMatches, statusChannel } from "./status-client.js"
+import { refreshSessionStatus } from "./session-row-read.js"
 import { base64Bytes, envelopeSigningBytes } from "../legacy/js/net/cloud-crypto.js"
 
 const zero = (length) => Buffer.alloc(length).toString("base64")
@@ -842,26 +843,62 @@ test("one machine list read uses a read-only machine reply waiter", async () => 
   assert.equal(calls[1][2].fresh, true)
 })
 
-test("overlapping reads of one Session join the same machine request", async () => {
+function sessionRowReadClient() {
   const client = Object.create(StatusCloudClient.prototype)
-  const calls = []
-  let finish
-  const pending = new Promise(resolve => { finish = resolve })
-  client._machineRequestAs = (...args) => { calls.push(args); return pending }
-  const firstSignal = new AbortController().signal
-  const secondSignal = new AbortController().signal
-  const first = client.refreshSessionStatus("m", "s", firstSignal)
-  const second = client.refreshSessionStatus("m", "s", secondSignal)
-  const other = client.refreshSessionStatus("other", "s", secondSignal)
-  assert.deepEqual(calls[0].slice(1, 5), ["m", "sessions.row", { row: "s" }, "read"])
-  assert.equal(calls[0][0], calls[1][0])
-  assert.notEqual(calls[0][0], calls[2][0])
-  assert.equal(calls[0][6].signal, firstSignal)
-  assert.equal(calls[1][6].signal, secondSignal)
-  finish({ ids: ["s"] })
-  await Promise.all([first, second, other])
-  await client.refreshSessionStatus("m", "s", firstSignal)
-  assert.notEqual(calls[0][0], calls[3][0], "a later read asks again")
+  Object.assign(client, {
+    allowWrites: true, readWaiters: new Map(), subscriptionHolds: new Map(), trail: { refused() {} },
+    readTimeoutMs: 60_000,
+    _unsupportedRefusal: () => null, _offlineRefusal: () => null, _subscriptionRoom: () => null,
+    _sessionIdentity: value => value, subscribe() {}, _releaseSubscription() {},
+    _withRef: error => error, setTimeout, clearTimeout,
+  })
+  const published = []
+  client._publishCommand = async (machine, word, body, channel, pending) => {
+    published.push({ machine, word, body, channel, key: pending.key })
+  }
+  return { client, published }
+}
+
+test("overlapping reads of one Session publish once and cancel independently", async () => {
+  const { client, published } = sessionRowReadClient()
+  const first = new AbortController()
+  const abandoned = client.refreshSessionStatus("m", "s", first.signal)
+  const stillWaiting = client.refreshSessionStatus("m", "s")
+  const other = client.refreshSessionStatus("other", "s")
+  await Promise.resolve()
+  assert.deepEqual(published.map(read => [read.machine, read.word, read.body.row]),
+    [["m", "sessions.row", "s"], ["other", "sessions.row", "s"]])
+  const rejected = assert.rejects(abandoned, { code: "cloud_read_abandoned" })
+  first.abort()
+  for (const read of published) client._settleRead(read.key, { machine: read.machine }, null)
+  assert.deepEqual(await Promise.all([stillWaiting, other]), [{ machine: "m" }, { machine: "other" }])
+  await rejected
+})
+
+test("a short row deadline leaves a caller with the full reply window waiting", async () => {
+  const { client, published } = sessionRowReadClient()
+  const short = refreshSessionStatus(client, "m", "s", undefined, 1)
+  const full = client.refreshSessionStatus("m", "s", undefined, { fullReplyWindow: true })
+  await assert.rejects(short, { code: "cloud_read_abandoned" })
+  assert.equal(published.length, 1)
+  client._settleRead(published[0].key, "one answer", null)
+  assert.equal(await full, "one answer")
+})
+
+test("refresh after the last caller aborts has a new reply identity", async () => {
+  const { client, published } = sessionRowReadClient()
+  const first = new AbortController()
+  const abandoned = client.refreshSessionStatus("m", "s", first.signal)
+  await Promise.resolve()
+  const rejected = assert.rejects(abandoned, { code: "cloud_read_abandoned" })
+  first.abort()
+  const next = client.refreshSessionStatus("m", "s")
+  await Promise.resolve()
+  assert.equal(published.length, 2)
+  client._settleRead(published[0].key, "stale", null)
+  client._settleRead(published[1].key, "fresh", null)
+  assert.equal(await next, "fresh")
+  await rejected
 })
 
 test("a transcript picture uses an exact image waiter and rejects a missing execution", async () => {

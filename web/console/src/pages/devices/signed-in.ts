@@ -8,9 +8,8 @@ import { RefusalError, TransportError, isRefusal } from "@clawdline/core/refusal
  *
  * Only this machine's own token may read it or revoke from it. The app window
  * carries that token, so it gets the list. A browser signed in as a device of
- * its own is refused with 403, and that refusal is itself the answer to "which
- * one am I": this page is a device, and the only key it can take away is its
- * own, through `/v1/auth/logout`.
+ * its own can sign itself out through `/v1/auth/logout`. The daemon refuses the
+ * list with 403 if that browser asks for it.
  *
  * Paths are same-origin, as the console's `client.url` makes them (it has no
  * base URL); importing that client here would keep node's test runner from

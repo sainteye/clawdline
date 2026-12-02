@@ -43,7 +43,7 @@ const textEncoder = new TextEncoder();
  * `sessionIdentityKey` already ends in a NUL-joined identity, so a second NUL cannot collide with
  * a machine or session name, both of which may contain anything else.
  */
-function readKey(identity, read) {
+export function readKey(identity, read) {
     return sessionIdentityKey(identity) + "\u0000" + read;
 }
 
@@ -177,7 +177,7 @@ const SHELL_BYTES = 64 * 1024;
  * nothing needs saying in the interface — the fourth picture waits, it does not fail.
  */
 const IMAGE_READS_IN_FLIGHT = 3;
-const MACHINE_REPLY_SESSION = "__clawdline_machine__";
+export const MACHINE_REPLY_SESSION = "__clawdline_machine__";
 
 /**
  * How many pictures stay in memory once read, and how big they may be together. A transcript is
