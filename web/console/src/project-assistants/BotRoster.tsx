@@ -90,7 +90,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
   const [sorting,setSorting]=useState(false)
   const sortFocus=useRef<string|undefined>(undefined),restoreOptions=useRef(false)
   const [active, setActive] = useState<RosterDrag | null>(null), [over, setOver] = useState<RosterDrag | null>(null)
-  const order=rosterState.order??"default"
+  const order=rosterState.order??"unread"
   const defaultLayout=sorting||order!=="machine"
   const shown = items.filter(i => !machine || i.bot.key.machine_id === machine)
   const showingBots=!tower&&shown.length>0
@@ -242,7 +242,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
             {!tower&&!sorting&&<div className="pa-roster-order">
               <PaSelect compact ariaLabel={w.rosterOrder} value={order}
                 options={[{value:"default",label:w.rosterOrderDefault},{value:"unread",label:w.rosterOrderUnread},{value:"machine",label:w.rosterOrderMachine}]}
-                onChange={next=>{endDrag();update({...rosterState,order:next==="unread"||next==="machine"?next:undefined})}}/>
+                onChange={next=>{endDrag();update({...rosterState,order:next==="unread"||next==="machine"?next:"default"})}}/>
             </div>}
             {several&&<PaSelect compact ariaLabel={w.machine} value={machine} onChange={onMachine} options={[{value:"",label:w.allMachines},...machines.map(m=>({value:m,label:named(m)}))]}/>}
           </div>}

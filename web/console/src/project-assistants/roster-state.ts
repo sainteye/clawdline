@@ -23,7 +23,7 @@ export function getRosterState(scope: string, storage?: RosterStorage): RosterSt
     if (!Array.isArray(list) || !list.every(id => typeof id === "string")) throw new Error("Invalid roster order")
     return [...new Set(list)]
   }
-  const order = record.order === "unread" || record.order === "machine" ? record.order : undefined
+  const order = record.order === "default" || record.order === "unread" || record.order === "machine" ? record.order : undefined
   return {pinnedBotKeys: strings("pinnedBotKeys"), projectSortOrder: strings("projectSortOrder"), botSortOrder: strings("botSortOrder"), ...(order && {order})}
 }
 

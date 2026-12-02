@@ -45,7 +45,8 @@ try{
   const evaluate=async(sessionId,expression)=>{const answer=await send("Runtime.evaluate",{expression,awaitPromise:true,returnByValue:true},sessionId);if(answer.exceptionDetails)throw Error(answer.exceptionDetails.exception?.description??answer.exceptionDetails.text);return answer.result.value}
   const until=async(sessionId,expression)=>{const end=Date.now()+8000;while(Date.now()<end){if(exceptions.has(sessionId))throw Error(exceptions.get(sessionId));if(await evaluate(sessionId,"Boolean("+expression+")"))return;await new Promise(resolve=>setTimeout(resolve,50))}throw Error("UI wait: "+expression+"\n"+await evaluate(sessionId,"document.body.innerText"))}
   for(const [lang,width] of [["en",1280],["zh-Hant",390]]){
-    const {targetId}=await send("Target.createTarget",{url:"about:blank"}),{sessionId}=await send("Target.attachToTarget",{targetId,flatten:true})
+    const {browserContextId}=await send("Target.createBrowserContext")
+    const {targetId}=await send("Target.createTarget",{url:"about:blank",browserContextId}),{sessionId}=await send("Target.attachToTarget",{targetId,flatten:true})
     await send("Runtime.enable",{},sessionId)
     await send("Emulation.setDeviceMetricsOverride",{width,height:720,deviceScaleFactor:1,mobile:width===390},sessionId)
     await send("Page.navigate",{url:origin+"/?lang="+lang},sessionId)
@@ -53,11 +54,12 @@ try{
     const count=()=>evaluate(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length")
     const capture=async name=>{await writeFile(path.join(artifacts,`${lang}-${name}.json`),JSON.stringify(await evaluate(sessionId,"({text:document.body.innerText,requests:window.rosterSearch.requests})"),null,2));const image=await send("Page.captureScreenshot",{format:"png"},sessionId);await writeFile(path.join(artifacts,`${lang}-${name}.png`),Buffer.from(image.data,"base64"))}
     try{
-      await until(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length===3")
+      await until(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length>=3")
       const orderLabel=lang==="en"?"Sort Bots":"Bot 排序"
       const defaultOrder=lang==="en"?"Default order":"預設順序"
       const unreadOrder=lang==="en"?"Unread first":"未讀優先"
       const unreadLabel=lang==="en"?"Unread":"未讀"
+      const needsYouLabel=lang==="en"?"Waiting for you":"等你回覆"
       const machineOrder=lang==="en"?"Group by machine":"依機器分群"
       const orderButton=`.pa-roster-filter button[aria-label="${orderLabel}"]`
       const chooseOrder=async label=>{
@@ -68,13 +70,20 @@ try{
       const names=()=>evaluate(sessionId,"[...document.querySelectorAll('.pa-roster [data-bot-key] strong')].map(n=>n.textContent)")
       const sections=()=>evaluate(sessionId,"[...document.querySelectorAll('.pa-roster-scroll > section')].map(section=>[section.getAttribute('aria-label'),[...section.querySelectorAll('[data-bot-key] strong')].map(n=>n.textContent)])")
       assert.equal(await evaluate(sessionId,"!!document.querySelector('.pa-toolbar .pa-roster-unread')"),false)
+      const selectedOrder=()=>evaluate(sessionId,`document.querySelector(${JSON.stringify(orderButton)}).textContent.trim()`)
+      assert.equal(await selectedOrder(),unreadOrder,"the first visit selects unread first")
+      const unreadSections=await sections()
+      assert.equal(await count(),5,"the priority shortcuts leave their original rows in place")
+      await capture("unread")
+      await chooseOrder(defaultOrder)
+      await send("Page.reload",{},sessionId)
+      await until(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length>=3")
+      assert.equal(await selectedOrder(),defaultOrder,"an explicitly chosen default order survives reload")
       const before=await names()
       const defaultSections=await sections()
-      assert.equal(before[0],"Code review","the unread Bot starts below newer activity")
-      await chooseOrder(unreadOrder)
-      assert.deepEqual(await sections(),[[unreadLabel,["Project assistant"]],...defaultSections])
-      assert.equal(await count(),4,"the unread shortcut leaves its original row in place")
-      await capture("unread")
+      assert.equal(before[0],"Code review","default order puts the unread Bot below newer activity")
+      const needsYouSection=[needsYouLabel,["Code review"]]
+      assert.deepEqual(unreadSections,[needsYouSection,[unreadLabel,["Project assistant"]],...defaultSections])
       await chooseOrder(machineOrder)
       assert.deepEqual(await names(),before)
       assert.equal(await evaluate(sessionId,"document.querySelector('.pa-roster-scroll section').getAttribute('aria-label')"),"studio")
@@ -121,16 +130,16 @@ try{
       await capture("all-failed")
       await evaluate(sessionId,"window.rosterSearch.fail(null)")
       await search("")
-      await until(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length===4")
+      await until(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length===5")
       await until(sessionId,"!!document.querySelector('.pa-roster-read:not(:disabled)')")
       await evaluate(sessionId,"(()=>{const button=document.querySelector('.pa-roster-read:not(:disabled)');button.focus();button.click()})()")
-      await until(sessionId,"!document.querySelector('.pa-roster-read')&&document.querySelectorAll('.pa-roster [data-bot-key]').length===3")
-      assert.deepEqual(await sections(),defaultSections,"marking read removes only the shortcut")
+      await until(sessionId,"!document.querySelector('.pa-roster-read')&&document.querySelectorAll('.pa-roster [data-bot-key]').length===4")
+      assert.deepEqual(await sections(),[needsYouSection,...defaultSections],"marking read removes only the unread shortcut")
       assert.equal(await evaluate(sessionId,"document.activeElement.querySelector('strong')?.textContent"),"Project assistant","focus follows the Bot after its unread shortcut disappears")
       await chooseOrder(defaultOrder)
       results.push({lang,width,unreadFirst:true,machineGrouping:true,projectRows:6,nameRows:1,partialFailurePreserved:true,selectedFailedMachineVisible:true,allFailedVisible:true})
     }catch(error){await capture("FAIL");throw error}
-    finally{await send("Target.closeTarget",{targetId})}
+    finally{await send("Target.disposeBrowserContext",{browserContextId})}
   }
   assert.equal(forbidden,0)
   console.log(JSON.stringify({results,forbidden,modelRequests:0}))
