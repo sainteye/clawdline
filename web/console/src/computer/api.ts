@@ -40,21 +40,28 @@ export class ComputerRefusal extends Error {
   holderName: string
   /** What Cloud could vouch for about a write's effect: "unknown" when it may have run. */
   outcome: string
-  constructor(code: string, status: number, message: string, holderName = "", outcome = "") {
+  /** The daemon's delivery detail, such as "delivery unknown" or "not delivered". */
+  detail: string
+  constructor(code: string, status: number, message: string, holderName = "", outcome = "", detail = "") {
     super(message || code)
     this.code = code
     this.status = status
     this.holderName = holderName
     this.outcome = outcome
+    this.detail = detail
   }
 }
 
-/** Codes after which the computer may have carried the action out without confirming it. */
-const UNCONFIRMED = new Set(["computer_timeout", "computer_driver_unavailable"])
+/** The daemon's detail for a refusal whose action may or may not have reached the computer. */
+export const DETAIL_DELIVERY_UNKNOWN = "delivery unknown"
 
-/** Whether an action may have run although it was not confirmed, so trying again blindly could repeat it. */
+/**
+ * Whether an action may have run although it was not confirmed, so trying again blindly could repeat it.
+ * Only Cloud's "unknown" outcome or the daemon's "delivery unknown" detail say so; a timeout or an
+ * unavailable driver that was not delivered, or that the driver reported as failed, keeps its reason.
+ */
 export function outcomeUnknown(error: unknown): boolean {
-  return error instanceof ComputerRefusal && (error.outcome === "unknown" || UNCONFIRMED.has(error.code))
+  return error instanceof ComputerRefusal && (error.outcome === "unknown" || error.detail === DETAIL_DELIVERY_UNKNOWN)
 }
 
 export function refusalCode(error: unknown): string {
@@ -82,7 +89,8 @@ export function computerApi(fetchFn: ComputerFetch) {
     if (!res.ok || parsed?.ok === false) {
       const code = typeof parsed?.code === "string" ? parsed.code : res.status === 403 ? "computer_forbidden" : "computer_failed"
       throw new ComputerRefusal(code, res.status, typeof parsed?.error === "string" ? parsed.error : "",
-        typeof parsed?.holder_name === "string" ? parsed.holder_name : "", typeof parsed?.outcome === "string" ? parsed.outcome : "")
+        typeof parsed?.holder_name === "string" ? parsed.holder_name : "", typeof parsed?.outcome === "string" ? parsed.outcome : "",
+        typeof parsed?.detail === "string" ? parsed.detail : "")
     }
     return parsed as T
   }

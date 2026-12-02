@@ -270,6 +270,9 @@ test("only a pointer click maps to the picture's own pixels", () => {
   assert.deepEqual(pictureClick({ detail: 1, clientX: 150, clientY: 75 }, rect, shot), { x: 500, y: 250 })
   assert.deepEqual(pictureClick({ detail: 1, clientX: 100, clientY: 50 }, rect, shot), { x: 0, y: 0 })
   assert.equal(pictureClick({ detail: 0, clientX: 0, clientY: 0 }, rect, shot), null)
+  for (const empty of [{ width: 0, height: 0 }, { width: 0, height: 500 }, { width: 1000, height: 0 }]) {
+    assert.equal(pictureClick({ detail: 1, clientX: 150, clientY: 75 }, rect, empty), null, `${empty.width}x${empty.height}`)
+  }
 })
 
 test("every Computer word is served in English and Taiwan Traditional Chinese with the same holes", () => {
@@ -335,11 +338,18 @@ test("an action whose outcome is unknown says to check the screen, not that it f
   const { computerFailure } = await import("./words.ts")
   const { outcomeUnknown } = await import("./api.ts")
   const cloudUnknown = new ComputerRefusal("receipt_outcome_unknown", 504, "", "", "unknown")
-  const timeout = new ComputerRefusal("computer_timeout", 504, "")
-  const driver = new ComputerRefusal("computer_driver_unavailable", 503, "")
+  const timeout = new ComputerRefusal("computer_timeout", 504, "", "", "", "delivery unknown")
+  const driver = new ComputerRefusal("computer_driver_unavailable", 503, "", "", "", "delivery unknown")
+  const notDelivered = new ComputerRefusal("computer_timeout", 504, "", "", "", "not delivered")
+  const driverFailed = new ComputerRefusal("computer_driver_unavailable", 503, "", "", "", "driver reported an error")
+  const bare = new ComputerRefusal("computer_driver_unavailable", 503, "")
   const refused = new ComputerRefusal("computer_app_not_allowed", 403, "")
   for (const error of [cloudUnknown, timeout, driver]) assert.equal(outcomeUnknown(error), true, error.code)
-  assert.equal(outcomeUnknown(refused), false)
+  for (const error of [notDelivered, driverFailed, bare, refused]) assert.equal(outcomeUnknown(error), false, error.code + " " + error.detail)
+  const daemon = computerApi(async () => new Response(JSON.stringify({ ok: false, code: "computer_timeout", detail: "not delivered" }), { status: 504 }))
+  const notSent = await daemon.input("p", 1, 1, "click", {}).catch((e: unknown) => e)
+  assert.equal((notSent as ComputerRefusal).detail, "not delivered", "the daemon's detail is kept on the refusal")
+  assert.equal(outcomeUnknown(notSent), false)
   const viaCloud = computerApi(async () => new Response(JSON.stringify({ ok: false, code: "receipt_outcome_unknown", outcome: "unknown" }), { status: 504 }))
   const kept = await viaCloud.stop().catch((e: unknown) => e)
   assert.equal((kept as ComputerRefusal).outcome, "unknown", "the relay's outcome is kept on the refusal")
@@ -348,6 +358,7 @@ test("an action whose outcome is unknown says to check the screen, not that it f
       assert.equal(computerFailure(timeout, "actFailed"), said)
       assert.equal(computerFailure(cloudUnknown, "saveFailed"), said)
       assert.doesNotMatch(computerFailure(refused, "actFailed"), /confirm|確認/)
+      for (const error of [notDelivered, driverFailed]) assert.notEqual(computerFailure(error, "saveFailed"), said, error.detail)
     })
   }
 })

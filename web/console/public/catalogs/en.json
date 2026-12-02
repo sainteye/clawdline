@@ -15293,6 +15293,7 @@
   "computer.auditLoad": "Show recent actions",
   "computer.auditEmpty": "No actions recorded yet.",
   "computer.auditFailed": "Could not read the record: {reason}",
+  "computer.auditRefresh": "Refresh",
   "computer.auditWriteFailed": "The record could not be written; computer control is paused.",
   "computer.auditPerson": "You",
   "computer.auditSession": "Session {id}",
