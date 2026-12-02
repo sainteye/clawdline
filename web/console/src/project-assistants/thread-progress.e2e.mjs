@@ -32,6 +32,10 @@ for(const width of [390,1440]){
  await check(`running card at ${width}`,async()=>{
   const {page,context}=await open(width,"quiet=10"+(width>500?"&wide=1":""))
   const card=page.locator(".pa-thread-progress")
+  assert.equal(await card.evaluate(node=>node.open),false,"collapsed by default")
+  assert.match(await card.locator("summary.pa-working").innerText(),/正在跑檢查 go test/)
+  await card.locator("summary.pa-working").click()
+  await card.getByText(/已完成 4 步/).waitFor()
   const text=await card.innerText()
   assert.match(text,/正在跑檢查 go test/)
   assert.match(text,/已完成 4 步/)
@@ -48,6 +52,10 @@ for(const width of [390,1440]){
   await page.locator(".pa-thread-progress-step[data-kind=change] .pa-thread-step-detail").waitFor({state:"visible"})
   assert.match(await page.locator(".pa-thread-progress-step[data-kind=change] .pa-thread-step-detail").textContent(),/stop now waits for the receipt/)
   assert.equal(await page.locator(".pa-thread-progress-step[data-kind=change] details").evaluate(node=>node.open),true)
+  assert.deepEqual(await page.locator(".pa-thread-progress, .pa-thread-progress *").evaluateAll(nodes=>nodes.filter(node=>{
+    const style=getComputedStyle(node)
+    return /(auto|scroll)/.test(style.overflowY)&&node.scrollHeight>node.clientHeight+1||/(auto|scroll)/.test(style.overflowX)&&node.scrollWidth>node.clientWidth+1
+  }).map(node=>node.className)),[],"nothing in the card scrolls on its own")
   // The main chat's disclosure still opens with the same steps.
   await page.locator("[data-main-trace] .pa-trace-summary").click()
   await page.locator("[data-main-trace] .pa-trace-row").first().waitFor({state:"visible"})
@@ -56,9 +64,10 @@ for(const width of [390,1440]){
  })
  await check(`stuck card at ${width}`,async()=>{
   const {page,context}=await open(width,"quiet=320"+(width>500?"&wide=1":""))
-  const text=await page.locator(".pa-thread-progress").innerText()
-  assert.match(text,/可能卡住/)
-  assert.match(text,/超過 5 分鐘沒有新動態/)
+  const card=page.locator(".pa-thread-progress")
+  assert.match(await card.locator("summary.pa-working").innerText(),/可能卡住/,"the badge shows while collapsed")
+  await card.locator("summary.pa-working").click()
+  await card.getByText(/超過 5 分鐘沒有新動態/).waitFor()
   await page.screenshot({path:path.join(artifacts,`thread-progress-stuck-${width}.png`)})
   await page.getByRole("button",{name:"補充訊息"}).click()
   assert.equal(await page.evaluate(()=>document.activeElement?.tagName),"TEXTAREA")

@@ -10,19 +10,28 @@ import type { Words } from "./words"
 
 type Summary = ProjectAssistantReadTraceSummary
 
-/** The live progress of a background thread's running turn: what it is doing
- * now, how long that has taken, and whether it has gone quiet for too long. */
-export function ThreadProgress({ steps, details, onDetail, stop, onAddMessage, now: fixedNow, w }: {
+/** The live progress of a background thread's running turn, drawn like the
+ * Bot chat's working row: one collapsed line naming the current step, which
+ * opens to the plan, timing and recent steps. Nothing inside it scrolls; the
+ * opened card grows with the timeline. */
+export function ThreadProgress({ steps, details, onDetail, stop, onAddMessage, stopStatus, waiting = false, now: fixedNow, w }: {
   steps: readonly Summary[]
   details: Readonly<Record<string, ProjectAssistantTrace | ProjectAssistantPermissionOffer>>
   onDetail: (row: Summary) => Promise<boolean | undefined>
   stop?: ReactNode
   onAddMessage?: () => void
+  /** What the stop request has reached, said in place of the current step. */
+  stopStatus?: string
+  /** The turn waits for the person, as the Bot chat's working row shows it. */
+  waiting?: boolean
   /** Fixed clock for rendering outside a browser; omitted, the card ticks every second. */
   now?: number
   w: Words
 }) {
   const tick = useNow(1000, fixedNow === undefined)
+  // Held in state: the card re-renders every second and an uncontrolled
+  // disclosure would not survive it.
+  const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
   const now = fixedNow ?? tick
   const facts = progressFacts(steps, now, row => workingCategory(row.category))
@@ -46,39 +55,43 @@ export function ThreadProgress({ steps, details, onDetail, stop, onAddMessage, n
   }
   const current = plain(facts.current)
   const intent = facts.intent && facts.intent !== facts.current ? plain(facts.intent) : undefined
+  const line = stopStatus || (waiting ? w.waiting_permission : current?.text ?? (facts.current ? w.threadStepLoading : w.threadStarting))
+  const time = facts.currentStartedAt !== undefined ? elapsedText(now - facts.currentStartedAt, w) : undefined
   const meta = [
     w.threadStepsDone.replace("{n}", String(facts.doneCount)),
-    facts.currentStartedAt !== undefined && w.threadCurrentFor.replace("{t}", elapsedText(now - facts.currentStartedAt, w)),
+    time !== undefined && w.threadCurrentFor.replace("{t}", time),
     facts.lastActivityAt !== undefined ? w.threadLastActivity.replace("{t}", elapsedText(now - facts.lastActivityAt, w)) : facts.steps.length > 0 && w.threadNoTimes,
   ].filter(Boolean)
 
-  return <section className="pa-thread-progress" aria-label={w.threadProgress} data-stuck={facts.stuck || undefined}>
-    <header className="pa-thread-progress-now">
-      <span className="pa-thread-progress-label">
-        {facts.stuck
-          ? <span className="pa-thread-progress-badge" role="status">{w.threadStuck}</span>
-          : <ThinkingOrb size={14} state="working" color="var(--pa-dim)"/>}
-        <small>{w.threadNow}</small>
-      </span>
-      <strong>{current?.text ?? (facts.current ? w.threadStepLoading : w.threadStarting)}</strong>
-      {intent && <span className="pa-thread-progress-intent">{intent.text}</span>}
-    </header>
-    <p className="pa-thread-progress-meta">{meta.join(" · ")}</p>
-    {facts.stuck && <div className="pa-thread-progress-stuck">
-      <p>{w.threadStuckDetail.replace("{m}", String(Math.round(threadProgressBounds.stuckSeconds / 60)))}</p>
-      <div className="pa-actions">
-        {onAddMessage && <button type="button" className="pa-pill" onClick={onAddMessage}>{w.threadAddMessage}</button>}
-        {stop}
-      </div>
-    </div>}
-    {shown.length > 0 && <ol className="pa-thread-progress-steps" aria-label={w.threadRecentSteps}>
-      {shown.map(row => <ProgressStep key={row.id} id={row.id} step={plain(row)} w={w}/>)}
-    </ol>}
-    {facts.steps.length > threadProgressBounds.recentSteps &&
-      <button type="button" className="pa-thread-progress-all" aria-expanded={all} onClick={() => setAll(value => !value)}>
-        {all ? w.threadShowRecent : w.threadShowAll.replace("{n}", String(facts.steps.length))}
-      </button>}
-  </section>
+  return <details className="pa-working-steps pa-flow-disclosure pa-thread-progress" aria-label={w.threadProgress} data-stuck={facts.stuck || undefined}
+    open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className="pa-turn pa-working" data-waiting={waiting || undefined} title={w.threadProgress}>
+      {facts.stuck
+        ? <span className="pa-thread-progress-badge">{w.threadStuck}</span>
+        : <ThinkingOrb state={waiting ? "listening" : "working"} size={16} color={waiting ? "var(--warning,#F0A030)" : "var(--pa-dim,#999)"}/>}
+      <span className="pa-working-text" role="status">{line}</span>
+      {time && <span className="pa-working-time" aria-hidden="true">{time}</span>}
+      <svg className="pa-working-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
+    </summary>
+    <div className="pa-thread-progress-body">
+      {intent && <p className="pa-thread-progress-intent">{intent.text}</p>}
+      <p className="pa-thread-progress-meta">{meta.join(" · ")}</p>
+      {facts.stuck && <div className="pa-thread-progress-stuck">
+        <p>{w.threadStuckDetail.replace("{m}", String(Math.round(threadProgressBounds.stuckSeconds / 60)))}</p>
+        <div className="pa-actions">
+          {onAddMessage && <button type="button" className="pa-pill" onClick={onAddMessage}>{w.threadAddMessage}</button>}
+          {stop}
+        </div>
+      </div>}
+      {shown.length > 0 && <ol className="pa-thread-progress-steps" aria-label={w.threadRecentSteps}>
+        {shown.map(row => <ProgressStep key={row.id} id={row.id} step={plain(row)} w={w}/>)}
+      </ol>}
+      {facts.steps.length > threadProgressBounds.recentSteps &&
+        <button type="button" className="pa-thread-progress-all" aria-expanded={all} onClick={() => setAll(value => !value)}>
+          {all ? w.threadShowRecent : w.threadShowAll.replace("{n}", String(facts.steps.length))}
+        </button>}
+    </div>
+  </details>
 }
 
 function ProgressStep({ id, step, w }: { id: string; step?: PlainStep; w: Words }) {
@@ -105,16 +118,22 @@ function ProgressStep({ id, step, w }: { id: string; step?: PlainStep; w: Words 
   </li>
 }
 
-/** The thread page's slot for the card: present only while a thread's turn runs. */
-export function ThreadLiveProgress({ thread, live, turn, activeTurn, writable, composer, stop, stopDisabled, ...card }: {
+/** The working row at the end of a chat's timeline: on a thread page the
+ * progress card, present only while the thread's turn runs; elsewhere the Bot
+ * chat's own working row. */
+export function ThreadLiveProgress({ thread, chat, live, turn, activeTurn, writable, composer, stop, stopDisabled, ...card }: {
   thread: boolean; live: boolean; turn?: string; activeTurn?: string; writable: boolean
+  /** The ordinary Bot chat's working row, shown instead when this is not a thread. */
+  chat: ReactNode
+  stopStatus?: string; waiting?: boolean
   steps: readonly Summary[]
   details: Readonly<Record<string, ProjectAssistantTrace | ProjectAssistantPermissionOffer>>
   onDetail: (row: Summary) => Promise<boolean | undefined>
   composer: () => HTMLTextAreaElement | null | undefined
   stop: () => void; stopDisabled: boolean; w: Words
 }) {
-  if (!thread || !live || !turn) return null
+  if (!thread) return chat
+  if (!live || !turn) return null
   return <ThreadProgress key={turn} {...card}
     onAddMessage={writable ? () => composer()?.focus() : undefined}
     stop={activeTurn ? <BackgroundStop labeled w={card.w} key={activeTurn} disabled={stopDisabled} action={stop}/> : undefined}/>

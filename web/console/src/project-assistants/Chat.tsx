@@ -557,9 +557,6 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       </h2>
       <BotBrowserChip source={source} current={current} bot={bot} hidden={recoveryRequired} paused={!!browserOpener} onOpen={setBrowserOpener}/>
     </header>}
-    <ThreadLiveProgress thread={!!thread} live={live} turn={visibleTurn?.id} activeTurn={data?.conversation.active_turn_id} steps={liveSteps} details={details} onDetail={readTraceDetail} w={w}
-      writable={enabled} composer={()=>scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")}
-      stopDisabled={!enabled||!data||!canWrite(data.source)||!!currentStop||busy} stop={()=>void stop()}/>
     <ChatErrorLine error={error} errorField={errorField} memoryError={memoryError} checkingUpdates={checkingUpdates}
       retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>
     {decisionHandled&&<div className="pa-decision-handled" role="status"><span>{w.decisionHandled}</span>
@@ -601,9 +598,14 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
         <TurnInterruption key={turn.id} turn={turn} w={w}
           onProgress={turn===restartInterruption&&messages.some(message=>message.id===turn.message_id)?()=>viewHandoffHistory(turn.message_id):undefined}/>)}
       <FallbackProgress primary={bot.agent} turn={activeTurn??turns.find(t=>t.attempts?.length)} w={w}/>
-      <WorkingTransition showTime={!thread} turn={visibleTurn} activity={currentActivity} subject={workingSubject(visibleTurn,timeline,w)} stopStatus={stopText} waiting={mood==="needsInput"} live={live} ready={!!data} w={w}
+      {/* A thread's working row is its progress card, collapsed like the Bot chat's and growing with the timeline when opened. */}
+      <ThreadLiveProgress thread={!!thread} live={live} turn={visibleTurn?.id} activeTurn={data?.conversation.active_turn_id} steps={liveSteps} details={details} onDetail={readTraceDetail} w={w}
+        stopStatus={stopText} waiting={mood==="needsInput"}
+        writable={enabled} composer={()=>scroll.current?.parentElement?.querySelector<HTMLTextAreaElement>(".pa-composer textarea")}
+        stopDisabled={!enabled||!data||!canWrite(data.source)||!!currentStop||busy} stop={()=>void stop()}
+        chat={<WorkingTransition showTime turn={visibleTurn} activity={currentActivity} subject={workingSubject(visibleTurn,timeline,w)} stopStatus={stopText} waiting={mood==="needsInput"} live={live} ready={!!data} w={w}
         steps={workingSteps.length?expanded=><Trace inline expanded={expanded} summaries={workingSteps} details={details} more={liveTraceTurn===moreTraceTurn} onMore={loadMoreTraces}
-          onDetail={readTraceDetail} w={w}/>:undefined}/>
+          onDetail={readTraceDetail} w={w}/>:undefined}/>}/>
       {stopText&&!visibleTurn&&<p className="pa-turn" role="status">{stopText}</p>}
       {queueLimited&&!queuePaused&&<p className="pa-turn" role="status">{w.queueLimited}</p>}
       {waitingTurn&&<p className="pa-turn" data-waiting-turn={waitingTurn.id} role="status">{w[waitingTurn.state]}</p>}

@@ -80,7 +80,11 @@ function seedExchangeReview({language,at,bots,messages,backgroundTasks,fence,pus
     id:worker.conversation_id,origin_message_id:incoming.id,title:zh?"核對排程的最後一筆並整理結果":"Check the final scheduled item and summarize the results",state:"active",worker:worker.key,started_at:at,
   })
   push({id:turn.id,seq:0,at,version:contractVersion,kind:"turn_updated",fence:f,turn})
-  messages.set(worker.key.bot_id,[{...incoming,id:workerTurn.message_id,kind:"user",seq:1,fence:workerTurn.fence,turn_id:workerTurn.id,exchange:undefined}])
+  // A brief long enough that the thread page must show it as a small card with a dialog.
+  const brief=zh
+    ?"**核對排程的最後一筆**\n\n請打開排程表，逐項確認下列事情：\n\n"+Array.from({length:14},(_,i)=>`- 第 ${i+1} 筆：核對時間、負責人與備註是否與交接單一致，有差異就記下原因。`).join("\n")+"\n\n完成後把結果整理在 `notes/handover.md`。"
+    :"**Check the final scheduled item**\n\nOpen the schedule and confirm each of these:\n\n"+Array.from({length:14},(_,i)=>`- Item ${i+1}: compare its time, owner and note with the handover sheet; record why if they differ.`).join("\n")+"\n\nWrite the result in `notes/handover.md`."
+  messages.set(worker.key.bot_id,[{...incoming,id:workerTurn.message_id,kind:"user",seq:1,fence:workerTurn.fence,turn_id:workerTurn.id,exchange:undefined,text:brief}])
   push({id:workerTurn.id,seq:0,at,version:contractVersion,kind:"turn_updated",fence:workerTurn.fence,turn:workerTurn})
 }
 
