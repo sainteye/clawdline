@@ -358,15 +358,18 @@ func (s *Server) computerStopRoute(w http.ResponseWriter, r *http.Request) {
 	if !readComputerBody(w, r, 1024, &in) {
 		return
 	}
+	var by *computer.Actor
 	if machineAuthed(r) {
-		if _, err := s.computerSessionActor(r, in.Conversation); err != nil {
+		actor, err := s.computerSessionActor(r, in.Conversation)
+		if err != nil {
 			writeComputerError(w, err)
 			return
 		}
+		by = &actor
 	} else if _, ok := s.requireComputerPerson(w, r, computerOperate); !ok {
 		return
 	}
-	if err := s.computer().Stop(); err != nil {
+	if err := s.computer().StopBy(by); err != nil {
 		writeComputerError(w, err)
 		return
 	}

@@ -11,6 +11,10 @@ type CallRequest struct {
 	Tool    string                     `json:"tool"`
 	Args    map[string]json.RawMessage `json:"args"`
 	Session string                     `json:"session"`
+	// PID is the process the bridge bound the target to (from the window or
+	// snapshot an element_token or window_id names); 0 when nothing was bound.
+	// The driver adapter forwards it to tools that address a process.
+	PID int `json:"pid,omitempty"`
 }
 
 // CallResponse is the driver's answer. Result is the tool's JSON; Image is an

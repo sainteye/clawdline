@@ -295,6 +295,9 @@ func newBackgroundWorker(parent aggregate, task pa.BackgroundTask, now time.Time
 	bot.CreatedAt, bot.UpdatedAt = now, now
 	bot.Hidden, bot.ManageTeam, bot.Lead = true, false, false
 	bot.CreatedBy = nil
+	// A hidden worker never inherits its parent's computer grant: the person
+	// granted the parent, and revoking the parent must not leave a copy behind.
+	bot.ComputerEnabled, bot.ComputerAllowedApps = false, nil
 	fence := pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID, BindingID: task.ID + "-binding", Generation: 1}
 	binding := pa.ExecutionBinding{Fence: fence, Agent: bot.Agent, LoginProfile: bot.LoginProfile, MemoryRevision: 1, InstructionRevision: bot.Instructions.Revision}
 	turn := pa.Turn{

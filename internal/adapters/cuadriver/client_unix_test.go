@@ -188,10 +188,16 @@ func TestLineProtocolAndQuarantine(t *testing.T) {
 		contentText(t, summary.Content[1]) != `{"apps":[1,2]}` {
 		t.Fatalf("summary = %+v, %v", summary, err)
 	}
+	if string(summary.Structured) != `{"apps":[1,2]}` {
+		t.Fatalf("structuredContent was not kept: %s", summary.Structured)
+	}
 	snapshot, err := client.Call(t.Context(), "test-session", "get_window_state", nil)
 	if err != nil || len(snapshot.Content) != 3 || !strings.Contains(string(snapshot.Content[0]), `"data":"dGVzdA=="`) ||
 		contentText(t, snapshot.Content[2]) != "element_token for element [N] in this snapshot: snap-2:N" {
 		t.Fatalf("snapshot = %+v, %v", snapshot, err)
+	}
+	if string(snapshot.Structured) != `{"snapshot_id":"snap-2","elements":[]}` {
+		t.Fatalf("a snapshot dropped its structuredContent: %s", snapshot.Structured)
 	}
 	mcpError, err := client.Call(t.Context(), "test-session", "click", json.RawMessage(`{"x":10}`))
 	if err != nil || !mcpError.IsError || len(mcpError.Content) != 1 {
@@ -244,11 +250,16 @@ func TestCallDeadlineAndContention(t *testing.T) {
 	for len(client.callSlot) == 0 && ctx.Err() == nil {
 		time.Sleep(time.Millisecond)
 	}
-	if _, err := client.ListTools(t.Context()); !errors.Is(err, ErrDriverBusy) {
-		t.Fatalf("concurrent request error = %v", err)
+	if _, err := client.ListTools(t.Context()); !errors.Is(err, ErrDriverBusy) || !errors.Is(err, ErrNotDelivered) {
+		t.Fatalf("concurrent request error = %v; want busy and not delivered", err)
 	}
-	if err := <-done; !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("stalled call error = %v", err)
+	if err := <-done; !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrNotDelivered) {
+		t.Fatalf("stalled call error = %v; a call that was written must stay unknown", err)
+	}
+	canceled, stop := context.WithCancel(t.Context())
+	stop()
+	if _, err := client.Call(canceled, "test-session", "zoom", nil); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrNotDelivered) {
+		t.Fatalf("a call canceled before sending = %v; want canceled and not delivered", err)
 	}
 	if _, err := client.ListTools(t.Context()); err != nil {
 		t.Fatalf("client did not recover its call slot: %v", err)
@@ -290,7 +301,7 @@ func TestLaunchRefusesTamperingBeforeSpawn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := client.ListTools(t.Context()); !errors.Is(err, want) || client.current != nil {
+			if _, err := client.ListTools(t.Context()); !errors.Is(err, want) || !errors.Is(err, ErrNotDelivered) || client.current != nil {
 				t.Fatalf("launch = %v, process started: %t; want %v", err, client.current != nil, want)
 			}
 		})

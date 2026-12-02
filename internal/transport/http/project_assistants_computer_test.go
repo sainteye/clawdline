@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/computer"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -284,7 +286,7 @@ func TestProjectAssistantComputerPrivateInputLeavesNoText(t *testing.T) {
 // the rest of an edit is unaffected for every caller the route accepts.
 func TestProjectAssistantComputerEditNeedsThePerson(t *testing.T) {
 	f := newComputerFixture(t)
-	h := &projectAssistantHTTP{options: projectAssistantHTTPOptions{ComputerPerson: f.s.computerPersonOperates}}
+	h := &projectAssistantHTTP{options: projectAssistantHTTPOptions{Computer: projectAssistantComputerOptions{Person: f.s.computerPersonOperates}}}
 	var mu sync.Mutex
 	var gotEdit *pa.ComputerEdit
 	var gotErr error
@@ -359,5 +361,60 @@ func TestProjectAssistantComputerGrantIsInTheBotResponse(t *testing.T) {
 	raw, _ = json.Marshal(out)
 	if strings.Contains(string(raw), "computer_") {
 		t.Fatalf("a Bot without a grant shows computer fields: %s", raw)
+	}
+}
+
+// A saved edit that turns a Bot's computer grant off, or changes its app
+// list, releases the Bot's lock at once; a refused or unrelated edit does not.
+func TestProjectAssistantComputerRevokeReleasesTheLock(t *testing.T) {
+	f := newPAHTTPFixture(t)
+	f.create(t)
+	var released []pa.BotKey
+	f.handler = newProjectAssistantHTTP(projectAssistantHTTPOptions{
+		Service: f.service, MachineID: f.key.MachineID,
+		Status: func(context.Context) (pa.SourceStatus, error) { return f.source, nil },
+		Computer: projectAssistantComputerOptions{
+			Person:  func(*http.Request) bool { return true },
+			Revoked: func(key pa.BotKey) { released = append(released, key) },
+		},
+	})
+	edit := func(version int, extra string) int {
+		req := contract.ProjectAssistantEditRequest{Command: f.command(pa.EditOperation), Settings: contract.ProjectAssistantEditSettings{ExpectedVersion: int64(version), Name: "Edited Bot", Appearance: f.createRequest().Settings.Appearance}}
+		req.Command.IdempotencyKey = fmt.Sprintf("computer-edit-%d", version)
+		raw, _ := json.Marshal(req)
+		if extra != "" {
+			raw = []byte(strings.Replace(string(raw), `"settings":{`, `"settings":{`+extra+`,`, 1))
+		}
+		return f.request(t, http.MethodPatch, "/v1/project-assistants/bot-a", json.RawMessage(raw)).Code
+	}
+	if code := edit(1, ""); code != http.StatusOK || len(released) != 0 {
+		t.Fatalf("a plain edit: %d released %v", code, released)
+	}
+	if code := edit(2, `"computer_enabled":false`); code != http.StatusOK || len(released) != 1 || released[0] != f.key {
+		t.Fatalf("revoking the grant: %d released %v", code, released)
+	}
+	if code := edit(3, `"computer_allowed_apps":["com.example.notes"]`); code != http.StatusOK || len(released) != 2 {
+		t.Fatalf("narrowing the apps: %d released %v", code, released)
+	}
+	if code := edit(4, `"computer_enabled":true`); code != http.StatusOK || len(released) != 2 {
+		t.Fatalf("granting released the lock: %d released %v", code, released)
+	}
+}
+
+// releaseBotComputer frees the lock whichever turn of the Bot holds it.
+func TestProjectAssistantComputerReleaseBotComputerEndsTheHolder(t *testing.T) {
+	f := newBotComputerFixture(t, enabledAllowlist("com.example.notes"))
+	f.grant(computer.BotPolicy{Enabled: true})
+	actor, end := botTurn(t, f, "turn-1")
+	defer end()
+	if _, code := botCall(t, f, actor, computer.ToolListApps, ""); code != "" {
+		t.Fatal(code)
+	}
+	if f.bridge.Status().Holder == nil {
+		t.Fatal("the Bot does not hold the lock")
+	}
+	f.s.releaseBotComputer(pa.BotKey{MachineID: "synthetic-machine", BotID: "b1"})
+	if h := f.bridge.Status().Holder; h != nil {
+		t.Fatalf("a revoked Bot still holds the lock: %+v", h)
 	}
 }

@@ -15,26 +15,28 @@ import (
 // target (a second, unverified selector), screenshot_out_file and
 // debug_image_out (files), and launch_app's raw launch inputs.
 var (
-	targetFields = []string{"window_id", "element_token", "capture_id", "scope", "delivery_mode"}
+	// Each tool's selectors are only those its schema declares: cua-driver
+	// rejects any other property (additionalProperties: false).
+	targetFields = []string{"window_id", "element_token", "scope", "delivery_mode"}
 	pointFields  = []string{"x", "y"}
 	toolFields   = map[string][]string{
 		computer.ToolListApps:    {},
-		computer.ToolListWindows: {"app_id", "on_screen_only"},
-		computer.ToolGetWindowState: {"window_id", "delivery_mode", "capture_mode", "include_accessibility_tree",
+		computer.ToolListWindows: {"on_screen_only"},
+		computer.ToolGetWindowState: {"window_id", "capture_mode", "include_accessibility_tree",
 			"include_screenshot", "max_depth", "max_dimension", "max_elements", "max_image_dimension", "query", "timeout_ms"},
 		computer.ToolGetDesktopState: {"max_image_dimension"},
 		computer.ToolZoom:            {"window_id", "x1", "y1", "x2", "y2"},
 		computer.ToolLaunchApp:       {"app_id"},
-		computer.ToolClick:           fields(targetFields, pointFields, "button", "count", "modifier"),
-		computer.ToolDoubleClick:     fields(targetFields, pointFields),
-		computer.ToolRightClick:      fields(targetFields, pointFields, "modifier"),
-		computer.ToolDrag:            fields(targetFields, nil, "from_x", "from_y", "to_x", "to_y", "button", "duration_ms", "modifier", "steps"),
-		computer.ToolScroll:          fields(targetFields, pointFields, "dx", "dy", "amount", "by", "direction"),
+		computer.ToolClick:           fields(targetFields, pointFields, "capture_id", "button", "count", "modifier"),
+		computer.ToolDoubleClick:     fields([]string{"window_id", "element_token", "delivery_mode"}, pointFields),
+		computer.ToolRightClick:      fields([]string{"window_id", "element_token", "delivery_mode"}, pointFields, "modifier"),
+		computer.ToolDrag:            fields([]string{"window_id", "scope", "delivery_mode"}, nil, "from_x", "from_y", "to_x", "to_y", "button", "duration_ms", "modifier", "steps"),
+		computer.ToolScroll:          fields(targetFields, pointFields, "amount", "by", "direction"),
 		computer.ToolTypeText:        fields(targetFields, nil, "text", "delay_ms"),
 		computer.ToolPressKey:        fields(targetFields, nil, "key", "modifiers"),
 		computer.ToolHotkey:          fields(targetFields, nil, "keys"),
-		computer.ToolSetValue:        fields(targetFields, nil, "value"),
-		computer.ToolInvokeMenu:      fields(targetFields, nil, "path"),
+		computer.ToolSetValue:        {"window_id", "element_token", "value"},
+		computer.ToolInvokeMenu:      {"window_id", "path"},
 	}
 	// stringFields must be JSON strings when present: a number or an object
 	// that a lenient decoder reads as "" would skip the binding check.

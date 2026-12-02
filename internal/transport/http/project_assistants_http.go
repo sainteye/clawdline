@@ -37,8 +37,8 @@ type projectAssistantHTTPOptions struct {
 	Inputs      projectassistantstore.Inputs
 	// Viewing records that a console has a Bot chat on screen, or no longer
 	// has; a decision push waits while it does. Nil ignores the reports.
-	Viewing        func(bot, conversation string, viewing bool)
-	ComputerPerson func(*http.Request) bool // may this edit change computer control
+	Viewing  func(bot, conversation string, viewing bool)
+	Computer projectAssistantComputerOptions // who may change a Bot's computer grant
 	// Private deterministic fixture barrier; production leaves it nil.
 	BeforeViewPublish    func()
 	BeforeRosterSnapshot func()
@@ -657,7 +657,7 @@ func (h *projectAssistantHTTP) write(w http.ResponseWriter, r *http.Request, rou
 			return nil, err
 		}
 		bot, receipt, err := s.Edit(ctx, command, pa.EditBot{Roster: roster, BackgroundThreads: int(settings.BackgroundThreads), Agent: pa.Agent(settings.Agent), Extensions: paDomainExtensions(settings.Extensions), LoginProfile: paDomainLoginSelection(settings.LoginProfile), RuntimeSettings: paDomainRuntimeSettings(settings.RuntimeSettings), Notify: settings.Notify, WorkReview: settings.WorkReview, ReplyInput: pa.ReplyInput(settings.ReplyInput), FallbackAgents: paDomainOptionalAgents(settings.FallbackAgents), FallbackSteps: paDomainOptionalFallbackSteps(settings.FallbackSteps), ExpectedVersion: settings.ExpectedVersion, Name: settings.Name, Appearance: paDomainAppearance(settings.Appearance), Instructions: settings.Instructions, PermissionPolicy: pa.PermissionPolicy(settings.PermissionPolicy), Mode: settings.Mode, Computer: computerEdit, Base: paDomainEditBase(settings.Base), OverwriteConflicts: settings.OverwriteConflicts})
-		return paHTTPBot(bot, receipt, err)
+		return h.editedBot(command.Key, computerEdit, bot, receipt, err)
 	case "visibility":
 		request, err := paDecodeHTTP[contract.ProjectAssistantVisibilityRequest](w, r)
 		if err != nil {

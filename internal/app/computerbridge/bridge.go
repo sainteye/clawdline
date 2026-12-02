@@ -31,6 +31,11 @@ type Platform struct {
 	BackgroundPixelVerified bool
 }
 
+type panelSnap struct {
+	deviceID, panelID string
+	epoch             uint64
+}
+
 type holder struct {
 	actor          computer.Actor
 	lockEpoch      uint64
@@ -50,15 +55,21 @@ type Bridge struct {
 	lockEpoch     uint64
 	controlEpoch  uint64
 	snapshotEpoch uint64
-	holder        *holder
-	human         *computer.HumanControl
-	waiters       int
-	queued        int
-	inFlight      int
-	quarantined   bool
-	quarGen       uint64
-	targets       *targets
-	audit         *auditLog
+	// controlSnap is the snapshot epoch last issued to the controlling
+	// panel; only that panel's own snapshots move it, so a watching panel
+	// never invalidates the controller's aim. lastSnap remembers which panel
+	// took the newest snapshot so a takeover can keep it.
+	controlSnap uint64
+	lastSnap    panelSnap
+	holder      *holder
+	human       *computer.HumanControl
+	waiters     int
+	queued      int
+	inFlight    int
+	quarantined bool
+	quarGen     uint64
+	targets     *targets
+	audit       *auditLog
 }
 
 // New loads settings and the audit. A corrupt settings file leaves the

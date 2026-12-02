@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
@@ -124,9 +126,23 @@ func driverRefusal(err error) error {
 		return computer.Refuse(computer.CodeBusy, "the driver is answering another call")
 	case errors.Is(err, cuadriver.ErrDriverRefused):
 		return computer.Refuse(computer.CodeDriverUnavailable, "the driver refused the call")
+	case errors.Is(err, cuadriver.ErrNotDelivered):
+		r := computer.Refuse(computer.CodeDriverUnavailable, "the request never reached the driver")
+		r.Detail = notDeliveredDetail
+		return r
 	}
 	return err
 }
+
+// Refusal details the bridge can read to tell a failure that never reached
+// the driver, or one the driver itself reported, from an unknown delivery.
+const (
+	notDeliveredDetail = "not delivered"
+	driverErrorDetail  = "driver reported an error"
+	// maxDriverErrorBytes bounds the driver's own error text copied into a
+	// refusal message.
+	maxDriverErrorBytes = 300
+)
 
 type mcpContent struct {
 	Type     string `json:"type"`
@@ -136,11 +152,19 @@ type mcpContent struct {
 }
 
 // normalizeToolResult reads an MCP tool result into the bridge's shape: the
-// first text item that is a JSON object becomes Result (so listings and
-// window states reach the target binder as the wire shapes it reads), and
-// the first image becomes Image. Anything else is kept as the content list.
+// driver's structuredContent object becomes Result when present, otherwise
+// the first text item that is a JSON object does (so listings and window
+// states reach the target binder as the wire shapes it reads), and the first
+// image becomes Image. Anything else is kept as the content list. A result
+// the driver marked isError is a typed refusal: the driver ran and said no.
 func normalizeToolResult(res cuadriver.ToolResult) (computer.CallResponse, error) {
+	if res.IsError {
+		return computer.CallResponse{}, driverErrorRefusal(res.Content)
+	}
 	var out computer.CallResponse
+	if len(res.Structured) > 0 && isJSONObject(string(res.Structured)) {
+		out.Result = res.Structured
+	}
 	texts := []string{}
 	for _, raw := range res.Content {
 		var c mcpContent
@@ -176,6 +200,30 @@ func normalizeToolResult(res cuadriver.ToolResult) (computer.CallResponse, error
 		return computer.CallResponse{}, computer.Refuse(computer.CodeResultTooLarge, "the driver's answer is too large")
 	}
 	return out, nil
+}
+
+func driverErrorRefusal(content []json.RawMessage) *computer.RefusalError {
+	var texts []string
+	for _, raw := range content {
+		var c mcpContent
+		if json.Unmarshal(raw, &c) == nil && c.Type == "text" && strings.TrimSpace(c.Text) != "" {
+			texts = append(texts, strings.TrimSpace(c.Text))
+		}
+	}
+	msg := strings.Join(texts, " ")
+	if msg == "" {
+		msg = "the driver reported an error"
+	}
+	if len(msg) > maxDriverErrorBytes {
+		cut := maxDriverErrorBytes
+		for cut > 0 && !utf8.RuneStart(msg[cut]) {
+			cut--
+		}
+		msg = msg[:cut] + "…"
+	}
+	r := computer.Refuse(computer.CodeDriverUnavailable, msg)
+	r.Detail = driverErrorDetail
+	return r
 }
 
 func isJSONObject(s string) bool {

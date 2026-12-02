@@ -42,6 +42,38 @@ func (s *Server) projectAssistantComputerWith(policy func(string) (computer.BotP
 	}
 }
 
+// projectAssistantComputerOptions wires a Bot edit to computer control.
+type projectAssistantComputerOptions struct {
+	// Person reports whether this edit may change computer control.
+	Person func(*http.Request) bool
+	// Revoked releases the Bot's computer lock after a saved edit turned its
+	// grant off or changed its app list. Nil ignores it.
+	Revoked func(pa.BotKey)
+}
+
+// computerEditRevokes reports whether a saved Bot edit may have taken
+// computer access away: the grant turned off, or the app list changed. A
+// changed list is treated as narrowing, so the Bot re-acquires under the
+// new list rather than keep a lock taken under the old one.
+func computerEditRevokes(e *pa.ComputerEdit) bool {
+	return e != nil && ((e.Enabled != nil && !*e.Enabled) || e.AllowedApps != nil)
+}
+
+// editedBot answers a Bot edit, first releasing the Bot's computer lock when
+// the saved edit took computer access away.
+func (h *projectAssistantHTTP) editedBot(key pa.BotKey, edit *pa.ComputerEdit, bot pa.Bot, receipt pa.Receipt, err error) (any, error) {
+	if err == nil && computerEditRevokes(edit) && h.options.Computer.Revoked != nil {
+		h.options.Computer.Revoked(key)
+	}
+	return paHTTPBot(bot, receipt, err)
+}
+
+// releaseBotComputer takes the computer lock from a Bot whose grant was just
+// revoked or narrowed, whichever turn of it holds the lock.
+func (s *Server) releaseBotComputer(key pa.BotKey) {
+	s.computer().EndTurn(computer.Actor{Kind: computer.ActorBot, ID: projectassistanthost.ComputerActorPrefix + key.BotID})
+}
+
 // computerBotPolicy is the bridge's read of one Bot's grant, from the
 // running Bot Host. Without a Host no Bot is granted.
 func (s *Server) computerBotPolicy(actorID string) (computer.BotPolicy, bool) {
@@ -130,7 +162,7 @@ func (h *projectAssistantHTTP) decodeEdit(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return contract.ProjectAssistantEditRequest{}, nil, err
 	}
-	if edit.Changes() && (h.options.ComputerPerson == nil || !h.options.ComputerPerson(r)) {
+	if edit.Changes() && (h.options.Computer.Person == nil || !h.options.Computer.Person(r)) {
 		return contract.ProjectAssistantEditRequest{}, nil, paHTTPFailure(pa.ScopeDenied, "computer_person")
 	}
 	if edit.AllowedApps != nil {

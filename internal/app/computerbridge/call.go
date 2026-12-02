@@ -100,10 +100,10 @@ func (b *Bridge) Call(ctx context.Context, actor computer.Actor, tool string, ra
 		}
 		return b.gateLocked(actor, tool)
 	}
-	req := computer.CallRequest{Tool: tool, Args: a.args, Session: sessionName(actor, a.lease.lockEpoch)}
+	req := computer.CallRequest{Tool: tool, Args: a.args, Session: sessionName(actor, a.lease.lockEpoch), PID: a.bound.pid}
 	resp, err := b.dispatch(ctx, a.lease.controlEpoch, req, recheck)
 	if err == nil {
-		resp, err = b.finish(actor, tool, a.lease.lockEpoch, resp)
+		resp, err = b.finish(actor, tool, a.lease.lockEpoch, a.bound, resp)
 	}
 	b.record(actor, tool, a.bound.app, raw, a.lease.lockEpoch, err)
 	if err != nil {
@@ -112,7 +112,10 @@ func (b *Bridge) Call(ctx context.Context, actor computer.Actor, tool string, ra
 	return Result{CallResponse: resp, LockEpoch: a.lease.lockEpoch}, nil
 }
 
-func (b *Bridge) finish(actor computer.Actor, tool string, epoch uint64, resp computer.CallResponse) (computer.CallResponse, error) {
+// finish checks the size of an answer the driver already gave and filters
+// it. The action has run by now: a Stop, EndTurn or Release that arrived
+// meanwhile never turns it into a refusal.
+func (b *Bridge) finish(actor computer.Actor, tool string, epoch uint64, got bound, resp computer.CallResponse) (computer.CallResponse, error) {
 	if len(resp.Result) > MaxResultBytes {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeResultTooLarge, "the driver's answer is too large")
 	}
@@ -121,7 +124,7 @@ func (b *Bridge) finish(actor computer.Actor, tool string, epoch uint64, resp co
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	res, err := b.recordLocked(actor, tool, epoch, resp.Result)
+	res, err := b.recordLocked(actor, tool, epoch, got, resp.Result)
 	if err != nil {
 		return computer.CallResponse{}, err
 	}
@@ -155,6 +158,11 @@ func (b *Bridge) dispatch(ctx context.Context, controlEpoch uint64, req computer
 	if err := recheck(); err != nil {
 		b.mu.Unlock()
 		return computer.CallResponse{}, err
+	}
+	if ctx.Err() != nil {
+		// Nothing was sent: the driver is not quarantined.
+		b.mu.Unlock()
+		return computer.CallResponse{}, computer.Refuse(computer.CodeTimeout, "the caller stopped waiting before the call was sent")
 	}
 	if b.controlEpoch != controlEpoch {
 		b.mu.Unlock()
@@ -193,11 +201,11 @@ func (b *Bridge) dispatch(ctx context.Context, controlEpoch uint64, req computer
 		_ = b.opts.Driver.QuarantineKill(kctx)
 		kcancel()
 	}
-	if timedOut {
-		return computer.CallResponse{}, computer.Refuse(computer.CodeTimeout, "the action's outcome is unknown; the driver is quarantined")
-	}
 	r := computer.Refuse(computer.CodeDriverUnavailable, "the driver failed; the action's outcome is unknown")
-	r.Detail = "delivery unknown"
+	if timedOut {
+		r = computer.Refuse(computer.CodeTimeout, "the action's outcome is unknown; the driver is quarantined")
+	}
+	r.Detail = DetailDeliveryUnknown
 	return computer.CallResponse{}, r
 }
 
@@ -221,12 +229,17 @@ func (b *Bridge) ClearQuarantine(ctx context.Context) error {
 	return nil
 }
 
+// DetailDeliveryUnknown marks a refusal whose action may or may not have
+// reached the computer; only those audit as unknown.
+const DetailDeliveryUnknown = "delivery unknown"
+
 // record writes the audit row. Private input keeps only its length.
 func (b *Bridge) record(actor computer.Actor, tool, app string, raw json.RawMessage, epoch uint64, err error) {
 	row := AuditRow{ActorKind: actor.Kind, ActorID: actor.ID, Op: tool, App: app, LockEpoch: epoch, Outcome: "completed"}
 	if err != nil {
 		row.Outcome, row.RefusalCode = "refused", computer.CodeOf(err)
-		if row.RefusalCode == computer.CodeTimeout || row.RefusalCode == computer.CodeDriverUnavailable {
+		var refusal *computer.RefusalError
+		if errors.As(err, &refusal) && refusal.Detail == DetailDeliveryUnknown {
 			row.Outcome = string(StateUnknown)
 		}
 	}
