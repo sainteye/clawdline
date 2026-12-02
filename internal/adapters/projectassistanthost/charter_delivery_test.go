@@ -104,6 +104,7 @@ func TestBotRequestWorkerWithOnlyACharterFinishes(t *testing.T) {
 			f.start(t)
 			f.enable(t)
 			a, b := f.create(t, "requester"), f.create(t, "recipient")
+			useBackgroundPeerWorker(t, f, b.Key)
 			saveFixtureCharter(t, f, b.Project, 0, "Workers answer in one paragraph.")
 			if _, err := f.send(t, a, "Ask the peer."); err != nil {
 				t.Fatal(err)

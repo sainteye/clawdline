@@ -147,7 +147,7 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if err = addColumns(ctx, tx, "project_assistant_bots", []struct{ name, ddl string }{
-		{"peer_requests_in_main", `ALTER TABLE project_assistant_bots ADD COLUMN peer_requests_in_main INTEGER NOT NULL DEFAULT 0`},
+		{"peer_requests_in_main", `ALTER TABLE project_assistant_bots ADD COLUMN peer_requests_in_main INTEGER NOT NULL DEFAULT 1`},
 	}); err != nil {
 		return err
 	}
@@ -157,6 +157,13 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		{"follow_up_title", `ALTER TABLE project_assistant_exchanges ADD COLUMN follow_up_title TEXT NOT NULL DEFAULT ''`},
 	}); err != nil {
 		return err
+	}
+	// V19 handles same-machine Bot-to-Bot requests in the recipient's main
+	// conversation by default so Bots keep their conversation and memory.
+	if exists != 0 && version < 19 {
+		if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL`); err != nil {
+			return err
+		}
 	}
 	if err = configureMainRequestPilot(ctx, tx); err != nil {
 		return err

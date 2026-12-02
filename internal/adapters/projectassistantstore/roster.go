@@ -209,6 +209,16 @@ func (s *ViewStore) ReadRoster(ctx context.Context, q app.RosterQuery) (app.Rost
 // Histories, instructions on old turns, trace payloads and permission options
 // never cross into Go. SQL checks bytes BEFORE returning a projected string.
 // replaceRosterLead repairs every other sidebar designation in the same write transaction.
+func applyLeadDesignation(ctx context.Context, tx *sql.Tx, a aggregate, designate bool) error {
+	if !designate {
+		return nil
+	}
+	if err := replaceRosterLead(ctx, tx, a); err != nil {
+		return err
+	}
+	return markLeadSetup(ctx, tx, a.Bot.Key.MachineID)
+}
+
 func replaceRosterLead(ctx context.Context, tx *sql.Tx, next aggregate) error {
 	if !next.Bot.Lead || next.BackgroundOwner != nil {
 		return failure(pa.ScopeDenied, "lead_sidebar")

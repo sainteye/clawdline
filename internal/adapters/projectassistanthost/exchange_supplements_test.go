@@ -45,7 +45,7 @@ func TestQueuedBotSupplementUsesTheOriginalWorkerAndSurvivesReplay(t *testing.T)
 	if senderReply == nil || supplementWorker == nil {
 		t.Fatalf("expected a correlated reply and one supplemental turn: %+v", next.Turn)
 	}
-	if next.Turn.Fence.Key != original.Recipient().Key || next.Turn.Fence.ConversationID != original.ID ||
+	if next.Turn.Fence.Key != original.Recipient().Key || next.Turn.Fence.ConversationID != original.Recipient().ConversationID ||
 		!strings.Contains(next.Text, "Supplement from the requesting Bot ("+a.Name+")") ||
 		!strings.Contains(next.Text, q.Text) || !strings.Contains(next.Text, "no user authorization") {
 		t.Fatalf("supplement lost its thread or provenance: %s / %+v", next.Text, next.Turn)

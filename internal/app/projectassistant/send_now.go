@@ -213,7 +213,7 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 		return staysQueued(pa.SteerFallbackScope)
 	case active.RoutineRunID != "" || active.Origin == pa.CompactOrigin:
 		return staysQueued(pa.SteerFallbackScope)
-	case active.MainPeerRequest && !pa.DirectUserTurn(t):
+	case active.MainPeerRequest && !pa.DirectUserTurn(t) && !t.ExchangeSupplement:
 		return staysQueued(pa.SteerFallbackScope)
 	}
 	// The agent belongs to the running chat. Do not inject input across the

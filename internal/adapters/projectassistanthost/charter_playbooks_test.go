@@ -36,10 +36,9 @@ func TestPlaybookProposalFromATeammateRequestWaitsForThePerson(t *testing.T) {
 	x, err := sender.q.Tools.(interface {
 		MessageBot(context.Context, pa.BotMessageRequest) (pa.Exchange, error)
 	}).MessageBot(ctx, pa.BotMessageRequest{TargetBotID: editor.Key.BotID, Text: "Update my Review Playbook.", IdempotencyKey: "review-edit"})
-	if err != nil || x.RequestWorkerID == "" {
-		t.Fatalf("request worker: %+v, %v", x, err)
+	if err != nil || !x.MainConversation || x.RequestWorkerID != "" {
+		t.Fatalf("main-chat request: %+v, %v", x, err)
 	}
-	f.h.tickBackgroundTasks(ctx)
 	worker := fixtureReceive(t, f.p.sessions)
 	fixtureReceive(t, f.p.sent)
 	tools := worker.q.Tools.(app.PlaybookTools)

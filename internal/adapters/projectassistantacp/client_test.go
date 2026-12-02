@@ -819,6 +819,29 @@ func TestAResumedPromptAfterAMemoryChangeCarriesTheWholeMemory(t *testing.T) {
 	}
 }
 
+// A fresh session opened without a SessionHandoff (such as an isolated routine)
+// still delivers current Bot and shared memory once at opening.
+func TestAFreshSessionWithoutHandoffCarriesOpeningMemory(t *testing.T) {
+	c, _ := openTestClient(t, "handoff", func(context.Context, app.ProtocolEvent) error { return nil })
+	turn := pa.Turn{ID: "routine-turn", Fence: testFence(), Instructions: pa.InstructionSnapshot{Revision: 1, Text: "STANDING-INSTRUCTIONS"}}
+	pending, err := c.Send(context.Background(), app.PromptRequest{
+		Turn:          turn,
+		Text:          "run scheduled check",
+		Context:       pa.ContextSnapshot{Text: "<shared_memory>\nShared fact\n</shared_memory>\nBot rule one"},
+		OpeningMemory: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := pending.Wait(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reply.FinalText, "<memory_context>\nYour current memory:\n<shared_memory>\nShared fact\n</shared_memory>\nBot rule one\n</memory_context>\nrun scheduled check") {
+		t.Fatalf("opening memory missing: %q", reply.FinalText)
+	}
+}
+
 // As Codync keeps text segments apart, a tool call or a new message starts a
 // trace segment. Only the last text segment becomes the fallback reply;
 // narration and tool-call markup stay in the trace.

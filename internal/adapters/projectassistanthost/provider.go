@@ -719,11 +719,11 @@ func peerMemoryEdit(origin pa.TurnOrigin, card bool, edit app.MemoryEdit) error 
 
 // writeMemory changes the Bot's memory, or in a turn answering another Bot
 // puts the new fact on a memory card for the person instead.
-func writeMemory(ctx context.Context, r *app.Engine, card bool, q app.OpenRequest, turnID, id string, edit app.MemoryEdit) error {
+func writeMemory(ctx context.Context, r *app.Engine, card bool, memoryKey pa.BotKey, q app.OpenRequest, turnID, id string, edit app.MemoryEdit) error {
 	if card {
 		_, err := r.ProposeMemory(ctx, q.Binding.Fence, turnID, edit.Append)
 		return err
 	}
-	_, err := r.EditMemory(ctx, q.Bot.Key, turnID, id, edit)
+	_, err := r.EditMemory(ctx, memoryKey, turnID, id, edit)
 	return err
 }

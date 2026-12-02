@@ -1,19 +1,29 @@
 # Persistent Bot review exchange
 
-## Main-conversation pilot (2026-12-01)
+## Main-conversation peer requests (default since 2026-12-02)
 
 On 2026-12-01 the person approved returning Bot-to-Bot requests to a single
 thread between the pair, with the recipient handling work in its main
-conversation. The first rollout is Xavia → Lens. The installed store opts in
-only the recipient's exact machine and Bot ID; the saved switch defaults off.
-New requests to other recipients use the `thread-*` execution path.
-An exchange keeps its admission route for its entire life, including through
-restart. Cross-machine requests keep their separate execution path.
+conversation. Schema 19 (2026-12-02) enables `peer_requests_in_main` by default
+for all visible Bots on the same machine and migrates existing visible Bots to
+it, so every recipient answers with its own conversation history and memory
+instead of an isolated worker. An exchange still keeps its admission route for
+its entire life, including through restart. Cross-machine requests keep their
+separate execution path.
 
-In the opted-in conversation, the person's queued messages run before queued
-Bot requests. Common requests should answer or delegate within one minute.
-The prompt gives that target as guidance; there is no timer that cuts off
-the answer or cancels the turn. The existing global and per-requester
+Any background worker (`thread-*`, whether created by `add_work` or by an
+explicitly opted-out `peer_requests_in_main=0` exchange) inherits and reads its
+owning Bot's live memory (for opening prompts and `read_memory` / `search_memory`
+/ `memory_detail`, with full provenance and forget checks). Isolated routine
+runs also receive the Bot's current memory and shared memory at opening, and a
+fresh main-conversation session opened for a peer request, peer reply, or
+main-chat follow-up retains recent main-chat continuation quotes after the last
+manual New Session boundary.
+
+In the recipient's main conversation, the person's queued messages run before
+queued Bot requests. Common requests should answer or delegate within one
+minute. The prompt gives that target as guidance; there is no timer that cuts
+off the answer or cancels the turn. The existing global and per-requester
 outstanding limits apply, with no additional limit per recipient.
 
 A short request can finish in that turn. Successful `add_work` or
@@ -25,15 +35,8 @@ the work result to produce the final correlated reply. An interrupted
 by that exchange's recovery. Bot-authored words confer no user authority
 in either turn, including for memory or root dispatch.
 
-Private installation configuration selects the pilot with
-`CLAWDLINE_BOT_MAIN_REQUESTS_PILOT=<machine-id>/<bot-id>` at startup.
-The setting is stored on the selected Bot row.
-
-For live acceptance, measure time from Xavia's send to Lens's acknowledgement.
-Send a person message while the request is queued and again while it is running,
-and record when each starts. Verify that background completion yields one
-correlated reply and exercise `send_file`, `add_work` and Session reporting
-from the relevant turns.
+`CLAWDLINE_BOT_MAIN_REQUESTS_PILOT=<machine-id>/<bot-id>` remains accepted at
+startup for existing installations.
 
 This development source adds the minimal request/reply path between Bots on one machine.
 It is not installed-native, production Cloud, full team/group-room or release
@@ -95,11 +98,13 @@ Request/reply turns inherit hops; ordinary submissions reset them to zero.
 ## Format and restart boundary
 
 This section describes the original increment. The store is now at
-`SchemaVersion` 18, and the Installer accepts versions 1 through 17 plus the
+`SchemaVersion` 19, and the Installer accepts versions 1 through 18 plus the
 current one.
 
-Schema 18 adds the recipient switch and the working state, work ID and title
-columns. It preserves existing exchange rows and their `RequestWorkerID`.
+Schema 19 enables `peer_requests_in_main` by default for new and migrated
+visible Bots. Schema 18 added the recipient switch and the working state, work
+ID and title columns, preserving existing exchange rows and their
+`RequestWorkerID`.
 
 Schema 3 protects origins and exchange facts from schema-2 writers. Installer
 accepts v1/v2 and upgrades the metadata and additive DDL atomically, retaining

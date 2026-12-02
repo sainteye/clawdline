@@ -153,6 +153,7 @@ func TestCollaborationBackgroundRecipientCanAnswerItsOwnChat(t *testing.T) {
 	f.start(t)
 	f.enable(t)
 	a, b := f.create(t, "requester"), f.create(t, "recipient")
+	useBackgroundPeerWorker(t, f, b.Key)
 	if _, err := f.send(t, a, "Ask the peer."); err != nil {
 		t.Fatal(err)
 	}
@@ -210,6 +211,7 @@ func TestHostRestartResumesTheThreadAndDeliversItsReplyOnce(t *testing.T) {
 	f.start(t)
 	f.enable(t)
 	a, b := f.create(t, "requester"), f.create(t, "recipient")
+	useBackgroundPeerWorker(t, f, b.Key)
 	if _, err := f.send(t, a, "Ask the peer."); err != nil {
 		t.Fatal(err)
 	}

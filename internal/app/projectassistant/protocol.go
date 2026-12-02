@@ -387,6 +387,9 @@ type PromptRequest struct {
 	Context pa.ContextSnapshot
 	Quote   *PromptQuote
 	Handoff *SessionHandoff
+	// OpeningMemory tells a fresh session opened without a SessionHandoff
+	// (such as an isolated routine) to deliver Context's current memory once.
+	OpeningMemory bool
 	// MemoryChanged tells a resumed session that memory changed since it last
 	// heard it; as in Codync, the prompt then carries all of Context's memory.
 	MemoryChanged bool

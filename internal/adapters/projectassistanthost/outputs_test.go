@@ -103,6 +103,7 @@ func TestPeerRequestPublishesPictureInItsThreadAndReferencesItInTheReply(t *test
 	f.start(t)
 	f.enable(t)
 	requester, recipient := f.create(t, "requester"), f.create(t, "recipient")
+	useBackgroundPeerWorker(t, f, recipient.Key)
 	if _, err := f.send(t, requester, "Ask for a picture."); err != nil {
 		t.Fatal(err)
 	}

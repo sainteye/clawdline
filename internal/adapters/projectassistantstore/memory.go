@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,9 +16,80 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
+func projectMemoryRevision(owner pa.MemoryRevision, key pa.BotKey) pa.MemoryRevision {
+	out := owner
+	out.Key = key
+	out.ForgottenSourceIDs = slices.Clone(owner.ForgottenSourceIDs)
+	return out
+}
+
+func projectContextSnapshot(owner pa.ContextSnapshot, key pa.BotKey) pa.ContextSnapshot {
+	out := owner
+	out.Memory = projectMemoryRevision(owner.Memory, key)
+	out.Sources = make([]pa.MemorySource, len(owner.Sources))
+	for i, source := range owner.Sources {
+		source.Key = key
+		out.Sources[i] = source
+	}
+	return out
+}
+
+func loadMemorySource(ctx context.Context, r reader, key pa.BotKey) (aggregate, aggregate, error) {
+	a, err := loadHead(ctx, r, key)
+	if err != nil {
+		return aggregate{}, aggregate{}, err
+	}
+	if a.BackgroundOwner == nil {
+		return a, a, nil
+	}
+	owner, err := loadHead(ctx, r, *a.BackgroundOwner)
+	if err != nil {
+		return aggregate{}, aggregate{}, err
+	}
+	if owner.BackgroundOwner != nil || owner.Bot.Project != a.Bot.Project {
+		return aggregate{}, aggregate{}, failure(pa.ScopeDenied, "background_memory_owner")
+	}
+	return a, owner, nil
+}
+
+func syncBackgroundMemory(ctx context.Context, r reader, a *aggregate) error {
+	if a.BackgroundOwner == nil {
+		return nil
+	}
+	owner, err := loadHead(ctx, r, *a.BackgroundOwner)
+	if err != nil {
+		return err
+	}
+	if owner.BackgroundOwner != nil || owner.Bot.Project != a.Bot.Project {
+		return failure(pa.ScopeDenied, "background_memory_owner")
+	}
+	if owner.Memory.Revision >= a.Memory.Revision {
+		a.Memory = projectMemoryRevision(owner.Memory, a.Bot.Key)
+	}
+	return nil
+}
+
+func defaultPeerRequestsInMain(a aggregate) int {
+	if a.BackgroundOwner != nil {
+		return 0
+	}
+	return 1
+}
+
 func (s *Store) Current(ctx context.Context, key pa.BotKey) (pa.MemoryRevision, error) {
-	a, err := load(ctx, s.db, key)
-	return a.Memory, err
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return pa.MemoryRevision{}, err
+	}
+	defer tx.Rollback()
+	a, owner, err := loadMemorySource(ctx, tx, key)
+	if err != nil {
+		return pa.MemoryRevision{}, err
+	}
+	if a.BackgroundOwner != nil {
+		return projectMemoryRevision(owner.Memory, key), nil
+	}
+	return a.Memory, nil
 }
 func snapshot(a aggregate) pa.ContextSnapshot {
 	out := pa.ContextSnapshot{Memory: a.Memory, ProvenanceComplete: true, Sources: []pa.MemorySource{}}
@@ -59,32 +131,67 @@ func snapshot(a aggregate) pa.ContextSnapshot {
 	return out
 }
 func (s *Store) Snapshot(ctx context.Context, key pa.BotKey) (pa.ContextSnapshot, error) {
-	a, err := load(ctx, s.db, key)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return pa.ContextSnapshot{}, err
 	}
-	out := snapshot(a)
-	return out, pa.CheckContext(out, a.Memory)
+	defer tx.Rollback()
+	a, owner, err := loadMemorySource(ctx, tx, key)
+	if err != nil {
+		return pa.ContextSnapshot{}, err
+	}
+	out := snapshot(owner)
+	if err = pa.CheckContext(out, owner.Memory); err != nil {
+		return pa.ContextSnapshot{}, err
+	}
+	if a.BackgroundOwner != nil {
+		out = projectContextSnapshot(out, key)
+		return out, pa.CheckContext(out, out.Memory)
+	}
+	return out, nil
 }
 func (s *Store) WithCurrent(ctx context.Context, key pa.BotKey, revision int64, callback func(pa.ContextSnapshot) error) error {
 	if callback == nil {
 		return failure(pa.Invalid, "callback")
 	}
-	unlock := s.lock(key)
-	defer unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	a, err := load(ctx, s.db, key)
+	ownerKey, err := s.BackgroundOwner(ctx, key)
 	if err != nil {
 		return err
 	}
-	if a.Memory.Revision != revision {
+	if ownerKey.BotID != "" {
+		unlock := s.lockExchange(key, ownerKey)
+		defer unlock()
+	} else {
+		unlock := s.lock(key)
+		defer unlock()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	a, owner, err := loadMemorySource(ctx, tx, key)
+	_ = tx.Rollback()
+	if err != nil {
+		return err
+	}
+	if a.BackgroundOwner != nil && *a.BackgroundOwner != ownerKey {
+		return failure(pa.ScopeDenied, "background_memory_owner")
+	}
+	if owner.Memory.Revision != revision {
 		return failure(pa.ContextStale, "memory_revision")
 	}
-	out := snapshot(a)
-	if err = pa.CheckContext(out, a.Memory); err != nil {
+	out := snapshot(owner)
+	if err = pa.CheckContext(out, owner.Memory); err != nil {
 		return err
+	}
+	if a.BackgroundOwner != nil {
+		out = projectContextSnapshot(out, key)
+		if err = pa.CheckContext(out, out.Memory); err != nil {
+			return err
+		}
 	}
 	if err = ctx.Err(); err != nil {
 		return err

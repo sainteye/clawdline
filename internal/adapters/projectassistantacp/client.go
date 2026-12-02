@@ -613,6 +613,8 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 		text = compactionRedelivery(q.Context.Text) + "\n" + text
 	} else if q.MemoryChanged {
 		text = memoryUpdate(q.Context.Text) + "\n" + text
+	} else if q.OpeningMemory && strings.TrimSpace(q.Context.Text) != "" {
+		text = openingMemory(q.Context.Text) + "\n" + text
 	}
 	deadline, _ := ctx.Deadline()
 	c.mu.Lock()
@@ -1098,6 +1100,12 @@ func memoryUpdate(memory string) string {
 		memory = "(empty)"
 	}
 	return "<memory_update>\nYour memory changed. This is all of it now and replaces any earlier memory in this conversation.\n" + memory + "\n</memory_update>"
+}
+
+// openingMemory delivers current Bot and shared memory to a fresh session
+// opened without a SessionHandoff, such as an isolated routine.
+func openingMemory(memory string) string {
+	return "<memory_context>\nYour current memory:\n" + memory + "\n</memory_context>"
 }
 
 // toolMarkup matches a segment that is nothing but a tool call written out as

@@ -56,6 +56,7 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	f.start(t)
 	f.enable(t)
 	atlas, lens := f.create(t, "atlas"), f.create(t, "lens")
+	useBackgroundPeerWorker(t, f, atlas.Key)
 
 	// Atlas dispatches from its own chat, and the work Session signs in.
 	if _, err := f.send(t, atlas, "dispatch"); err != nil {
@@ -170,6 +171,7 @@ func TestPeerRequestTurnDispatchesAndUsesItsOwnBrowser(t *testing.T) {
 	f.start(t)
 	f.enable(t)
 	atlas, lens := f.create(t, "atlas"), f.create(t, "lens")
+	useBackgroundPeerWorker(t, f, atlas.Key)
 
 	if _, err := f.send(t, lens, "ask"); err != nil {
 		t.Fatal(err)
@@ -249,6 +251,7 @@ func TestPeerDispatchedWorkLandsInTheMainChat(t *testing.T) {
 	f.start(t)
 	f.enable(t)
 	atlas, lens := f.create(t, "atlas"), f.create(t, "lens")
+	useBackgroundPeerWorker(t, f, atlas.Key)
 	if _, err := f.send(t, lens, "ask"); err != nil {
 		t.Fatal(err)
 	}
@@ -425,6 +428,7 @@ func TestPeerRequestTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 	f.start(t)
 	f.enable(t)
 	atlas, lens := f.create(t, "atlas"), f.create(t, "lens")
+	useBackgroundPeerWorker(t, f, atlas.Key)
 	if _, err := f.send(t, lens, "ask"); err != nil {
 		t.Fatal(err)
 	}
