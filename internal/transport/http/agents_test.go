@@ -1,9 +1,18 @@
 package http
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/subagents"
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func TestAgentTranscriptPathSplitsBeforeItDecodes(t *testing.T) {
@@ -23,5 +32,74 @@ func TestAgentTranscriptPathSplitsBeforeItDecodes(t *testing.T) {
 				t.Fatalf("unsafe path %q was accepted", path)
 			}
 		}
+	}
+}
+
+func TestAgentTranscriptPageReadsAntigravitySubagent(t *testing.T) {
+	home := t.TempDir()
+	parentID := "40000000-0000-4000-8000-000000000001"
+	subID := "40000000-0000-4000-8000-000000000002"
+	parentPath, ok := transcript.AntigravityPathForApp(home, "antigravity-acp", parentID)
+	if !ok {
+		t.Fatal("failed to build parent path")
+	}
+	subPath, ok := transcript.AntigravityPathForApp(home, "antigravity-acp", subID)
+	if !ok {
+		t.Fatal("failed to build subagent path")
+	}
+	for _, p := range []string{parentPath, subPath} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rowLine := func(step int, src, typ, content string, tools []map[string]any) string {
+		m := map[string]any{
+			"step_index": step,
+			"source":     src,
+			"type":       typ,
+			"status":     "DONE",
+			"created_at": time.Date(2026, 12, 2, 10, 0, step, 0, time.UTC).Format(time.RFC3339),
+		}
+		if content != "" {
+			m["content"] = content
+		}
+		if len(tools) > 0 {
+			m["tool_calls"] = tools
+		}
+		b, _ := json.Marshal(m)
+		return string(b) + "\n"
+	}
+	parentBody := rowLine(0, "MODEL", "PLANNER_RESPONSE", "", []map[string]any{
+		{"name": "invoke_subagent", "args": map[string]any{"Role": "Reviewer", "TypeName": "research"}},
+	}) + rowLine(1, "MODEL", "GENERIC", "Created the following subagent:\n{\"conversationId\":\""+subID+"\"}\n", nil)
+	if err := os.WriteFile(parentPath, []byte(parentBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	subBody := rowLine(0, "SYSTEM", "SYSTEM_MESSAGE",
+		"The following is a <SYSTEM_MESSAGE>\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-02T10:00:00Z sender="+parentID+" priority=HIGH content=Check boundary invariants\n</SYSTEM_MESSAGE>", nil) +
+		rowLine(1, "MODEL", "PLANNER_RESPONSE", "All boundary invariants hold.", nil)
+	if err := os.WriteFile(subPath, []byte(subBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	item := session.Session{
+		ID:             "owned:acp:test",
+		Assistant:      session.AssistantAntigravity,
+		Backend:        session.BackendOwned,
+		ConversationID: parentID,
+	}
+	reader := subagents.New(home)
+	resolved, ok := reader.AgentPath(item, subID)
+	if !ok {
+		t.Fatal("AgentPath refused owned Antigravity subagent")
+	}
+	srv := &Server{agents: reader, pictures: newPictures(t.TempDir())}
+	page := srv.agentTranscriptPageBefore(subID, item, resolved, 20, 0)
+	if page.Evidence != contract.EvidenceTranscript || len(page.Entries) != 2 {
+		t.Fatalf("antigravity agent page=%+v", page)
+	}
+	if page.Entries[0].Role != "user" || page.Entries[0].Text != "Check boundary invariants" ||
+		page.Entries[1].Role != "assistant" || page.Entries[1].Text != "All boundary invariants hold." {
+		t.Fatalf("unexpected entries=%+v", page.Entries)
 	}
 }

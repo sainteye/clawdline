@@ -759,7 +759,7 @@ func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string,
 							_ = cl.Interrupt(context.Background(), nil)
 							return
 						}
-						if time.Since(time.Unix(0, last)) >= inactivityTimeout {
+						if time.Since(time.Unix(0, last)) >= inactivityTimeout && !h.watchdogPausedBySubagent(c, inactivityTimeout) {
 							// A reply that ended in text with nothing running is a
 							// finished turn the runtime did not report, not a failure.
 							c.endedFinished.Store(replied && h.assistant() != session.AssistantGrok)

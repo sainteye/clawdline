@@ -46,6 +46,9 @@ test("unidentified reads and different explicit agents never collapse into one a
 
 test("delegated roles are visible without inventing child completion or executing output",()=>{
  const row={role:"tool",text:"Running invoke_subagent",activity:{kind:"called",actions:[],durationMs:-1,status:"completed",delegates:[{name:"Architecture reviewer",model:"inherit"},{name:"Security reviewer"}]}}
+ const collapsed=renderToStaticMarkup(React.createElement(NativeToolCard,{...labels,entry:{...row,text:"Run invoke_subagent",activity:{...row.activity,title:"Run invoke_subagent"}}}))
+ assert.match(collapsed,/Architecture reviewer · Security reviewer/)
+ assert.doesNotMatch(collapsed,/Run invoke_subagent/)
  const html=renderToStaticMarkup(React.createElement(NativeToolCard,{...labels,entry:row,expanded:true}))
  assert.match(html,/Architecture reviewer/);assert.match(html,/Security reviewer/)
  assert.match(html,/This record has no readable tool result/)

@@ -22,7 +22,13 @@ import (
 // below home must not be symlinks, including links that currently stay inside
 // the brain directory. An exact conversation ID is required; cwd is no key.
 func AntigravityPath(home, conversationID string) (string, bool) {
-	if !filepath.IsAbs(home) || !isUUID(conversationID) {
+	return AntigravityPathForApp(home, "antigravity-cli", conversationID)
+}
+
+// AntigravityPathForApp composes a native log path for an allowlisted
+// Antigravity app-data directory ("antigravity-cli" or "antigravity-acp").
+func AntigravityPathForApp(home, appDir, conversationID string) (string, bool) {
+	if (appDir != "antigravity-cli" && appDir != "antigravity-acp") || !filepath.IsAbs(home) || !isUUID(conversationID) {
 		return "", false
 	}
 	base, err := filepath.EvalSymlinks(home)
@@ -30,7 +36,7 @@ func AntigravityPath(home, conversationID string) (string, bool) {
 		return "", false
 	}
 	path := base
-	for _, part := range []string{".gemini", "antigravity-cli", "brain", conversationID, ".system_generated", "logs", "transcript_full.jsonl"} {
+	for _, part := range []string{".gemini", appDir, "brain", conversationID, ".system_generated", "logs", "transcript_full.jsonl"} {
 		path = filepath.Join(path, part)
 		st, err := os.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) {
@@ -477,11 +483,12 @@ func antigravityNativePath(path string) bool {
 	brain := filepath.Dir(conversation)
 	cli := filepath.Dir(brain)
 	gemini := filepath.Dir(cli)
+	appDir := filepath.Base(cli)
 	if filepath.Base(logs) != "logs" || filepath.Base(system) != ".system_generated" || filepath.Base(brain) != "brain" ||
-		filepath.Base(cli) != "antigravity-cli" || filepath.Base(gemini) != ".gemini" {
+		(appDir != "antigravity-cli" && appDir != "antigravity-acp") || filepath.Base(gemini) != ".gemini" {
 		return false
 	}
-	want, ok := AntigravityPath(filepath.Dir(gemini), filepath.Base(conversation))
+	want, ok := AntigravityPathForApp(filepath.Dir(gemini), appDir, filepath.Base(conversation))
 	return ok && want == path
 }
 
@@ -539,6 +546,85 @@ func (s antigravitySnapshot) matchesRevision(revision string, prefix int64) bool
 func ReadAntigravityBefore(path string, limit int, before int64, revision ...string) (Page, error) {
 	native, err := ReadAntigravityNativeBefore(path, limit, before, revision...)
 	return native.Page, err
+}
+
+// ReadAntigravityAgentBefore reads a subagent's native transcript for the
+// background-agent pane. Unlike root conversations, a subagent starts with a
+// parent-delivered SYSTEM_MESSAGE prompt and pages with a plain byte cursor.
+func ReadAntigravityAgentBefore(path string, limit int, before int64) (Page, error) {
+	snapshot, err := readAntigravitySnapshot(path)
+	if err != nil {
+		return Page{}, err
+	}
+	if before < 0 || before > int64(len(snapshot.data)) {
+		return Page{}, ErrCursorStale
+	}
+	end := int64(len(snapshot.data))
+	if before > 0 {
+		if snapshot.data[before-1] != '\n' {
+			return Page{}, ErrCursorStale
+		}
+		end = before
+	}
+	page := Page{Entries: []Entry{}, Signature: snapshot.revision, NextAfter: int64(len(snapshot.data))}
+	for i := len(snapshot.rows) - 1; i >= 0; i-- {
+		row := snapshot.rows[i]
+		if row.before >= end {
+			continue
+		}
+		entries := row.agentEntries()
+		for j := len(entries) - 1; j >= 0; j-- {
+			page.Entries = append(page.Entries, entries[j])
+		}
+		if len(page.Entries) >= max(limit, 1) {
+			page.NextBefore = row.before
+			break
+		}
+	}
+	page.Entries = oldestFirst(page.Entries, len(page.Entries))
+	return page, nil
+}
+
+func (r antigravityRecord) agentEntries() []Entry {
+	if r.Source == "SYSTEM" && r.Type == "SYSTEM_MESSAGE" {
+		if prompt, ok := antigravityParentMessage(r.Content); ok {
+			return []Entry{{Kind: KindUser, Text: prompt, At: r.at.Unix(), Before: r.before}}
+		}
+		return nil
+	}
+	return r.entries()
+}
+
+// antigravityParentMessage extracts the prompt body from a subagent's
+// parent-delivered SYSTEM_MESSAGE envelope, ignoring sender=system notices.
+func antigravityParentMessage(content string) (string, bool) {
+	const open, closeTag = "<SYSTEM_MESSAGE>", "</SYSTEM_MESSAGE>"
+	beforeClose, _, ok := strings.Cut(content, closeTag)
+	if !ok {
+		return "", false
+	}
+	idx := strings.LastIndex(beforeClose, open)
+	if idx < 0 {
+		return "", false
+	}
+	body := strings.TrimSpace(beforeClose[idx+len(open):])
+	if !strings.HasPrefix(body, "[Message] ") {
+		return "", false
+	}
+	_, afterSender, ok := strings.Cut(body, "sender=")
+	if !ok {
+		return "", false
+	}
+	sender, tail, ok := strings.Cut(afterSender, " ")
+	if !ok || !isUUID(sender) {
+		return "", false
+	}
+	_, msg, ok := strings.Cut(tail, "content=")
+	if !ok {
+		return "", false
+	}
+	msg = strings.TrimSpace(msg)
+	return msg, msg != ""
 }
 
 func ReadAntigravityNativeBefore(path string, limit int, before int64, revision ...string) (AntigravityPage, error) {

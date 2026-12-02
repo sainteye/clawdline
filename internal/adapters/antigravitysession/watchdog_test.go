@@ -527,3 +527,74 @@ func TestTheDefaultWatchdogEndsAFourMinuteSilenceWithNothingRunning(t *testing.T
 		t.Fatalf("a four-minute silence was not ended: %q, %v", raw, err)
 	}
 }
+
+func TestWatchdogPausesWhileAntigravitySubagentIsActive(t *testing.T) {
+	t.Setenv("CLW_INTERRUPT_PEER", "yes")
+	h, row, dir := fixtureWithTimeout(t, 200*time.Millisecond)
+	if err := h.Send(context.Background(), row, "dispatch subagent and wait"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := h.lookup(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace ConversationID with a valid UUID and write a native log with an active subagent.
+	parentID := "55000000-0000-4000-8000-000000000001"
+	subID := "55000000-0000-4000-8000-000000000002"
+	c.mu.Lock()
+	c.row.ConversationID = parentID
+	c.mu.Unlock()
+	row.ConversationID = parentID
+
+	brain := filepath.Join(h.opts.AccountDir, "antigravity-acp", "brain")
+	parentLog := filepath.Join(brain, parentID, ".system_generated", "logs", "transcript_full.jsonl")
+	subLog := filepath.Join(brain, subID, ".system_generated", "logs", "transcript_full.jsonl")
+	for _, p := range []string{parentLog, subLog} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC()
+	mkRow := func(step int, src, typ, content string, tools []map[string]any, at time.Time) string {
+		m := map[string]any{"step_index": step, "source": src, "type": typ, "status": "DONE", "created_at": at.Format(time.RFC3339Nano)}
+		if content != "" {
+			m["content"] = content
+		}
+		if len(tools) > 0 {
+			m["tool_calls"] = tools
+		}
+		b, _ := json.Marshal(m)
+		return string(b) + "\n"
+	}
+	parentBody := mkRow(0, "MODEL", "PLANNER_RESPONSE", "", []map[string]any{
+		{"name": "invoke_subagent", "args": map[string]any{"Role": "Auditor", "TypeName": "research"}},
+	}, now.Add(-time.Second)) +
+		mkRow(1, "MODEL", "GENERIC", "Created the following subagent:\n{\"conversationId\":\""+subID+"\"}\n", nil, now.Add(-time.Second))
+	if err := os.WriteFile(parentLog, []byte(parentBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	subBody := mkRow(0, "MODEL", "PLANNER_RESPONSE", "", []map[string]any{
+		{"name": "read_file", "args": map[string]any{"Path": "/workspace/a.go"}},
+	}, now)
+	if err := os.WriteFile(subLog, []byte(subBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate parent silence while subagent just reported activity.
+	c.lastActivity.Store(time.Now().Add(-time.Minute).UnixNano())
+	time.Sleep(120 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(dir, "cancelled")); err == nil {
+		t.Fatal("watchdog cancelled turn while subagent was still active")
+	}
+
+	// Mark the subagent finished and push lastActivity past inactivityTimeout: watchdog now ends the turn.
+	subDone := subBody + mkRow(1, "MODEL", "PLANNER_RESPONSE", "Audit finished.", nil, time.Now().UTC())
+	if err := os.WriteFile(subLog, []byte(subDone), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.lastActivity.Store(time.Now().Add(-time.Minute).UnixNano())
+	idleHost(t, h, row)
+	if _, err := os.Stat(filepath.Join(dir, "cancelled")); err != nil {
+		t.Fatalf("watchdog did not cancel silent turn after subagent completed: %v", err)
+	}
+}

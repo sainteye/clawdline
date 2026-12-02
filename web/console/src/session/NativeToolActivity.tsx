@@ -13,7 +13,12 @@ export function nativeToolTitle(entry: TranscriptEntry, assistant?: string): str
     const lines = action.line ? `:${action.line}${action.endLine && action.endLine !== action.line ? "–" + action.endLine : ""}` : ""
     return nextWord(entry.tool === "read" ? "nativeToolRead" : "nativeToolSearch") + " " + name + lines
   }
-  return entry.activity?.title || entry.text || entry.tool || ""
+  const title = entry.activity?.title || entry.text || entry.tool || ""
+  if (entry.activity?.delegates?.length && (!title || title === "Run invoke_subagent" || title === "Running invoke_subagent")) {
+    const names = entry.activity.delegates.map(d => d.name).filter(Boolean).join(" · ")
+    if (names) return names
+  }
+  return title
 }
 
 /** Only contiguous activity with the same explicit owner can share a group.

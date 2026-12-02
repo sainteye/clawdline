@@ -52,6 +52,11 @@ func toolInput(raw any) *ToolInput {
 			}
 		}
 	}
+	if len(out.Delegates) == 0 {
+		if name := str("Role"); name != "" && (str("TypeName") != "" || m["Prompt"] != nil) {
+			out.Delegates = append(out.Delegates, ToolDelegate{Name: name, Model: str("Model")})
+		}
+	}
 	return out
 }
 

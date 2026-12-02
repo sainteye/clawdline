@@ -485,10 +485,11 @@ func applyToolDelta(e *contract.TranscriptEntry, d *antigravityacp.ToolCallDelta
 		}
 	}
 	if input := d.Input; input != nil {
-		if input.Command != "" && (e.Activity.Title == "" || strings.HasPrefix(e.Activity.Title, "Running ")) {
+		genericTitle := e.Activity.Title == "" || strings.HasPrefix(e.Activity.Title, "Running ") || strings.HasPrefix(e.Activity.Title, "Run ")
+		if input.Command != "" && genericTitle {
 			e.Activity.Title, e.Text = input.Command, input.Command
 		}
-		if input.Summary != "" && strings.HasPrefix(e.Activity.Title, "Running ") {
+		if input.Summary != "" && genericTitle {
 			e.Activity.Title, e.Text = input.Summary, input.Summary
 		}
 		if input.Path != "" && len(e.Activity.Actions) == 0 {

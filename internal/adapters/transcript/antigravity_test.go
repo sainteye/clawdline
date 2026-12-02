@@ -353,3 +353,46 @@ func TestAntigravityFactsCacheInvalidatesSameSizePreservedMtimeRewrite(t *testin
 		t.Fatalf("observed model facts=%+v %v", facts, err)
 	}
 }
+
+func TestAntigravityAgentTranscriptSupportsACPAndPagination(t *testing.T) {
+	home := t.TempDir()
+	parentID := "70000000-0000-4000-8000-000000000010"
+	subID := "70000000-0000-4000-8000-000000000011"
+	path, ok := AntigravityPathForApp(home, "antigravity-acp", subID)
+	if !ok {
+		t.Fatal("antigravity-acp path refused")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := antigravityTestRow(0, "SYSTEM", "SYSTEM_MESSAGE",
+		"The following is a <SYSTEM_MESSAGE>\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-02T10:00:00Z sender="+parentID+" priority=MESSAGE_PRIORITY_HIGH content=Inspect module boundaries\n</SYSTEM_MESSAGE>", nil) +
+		antigravityTestRow(1, "SYSTEM", "SYSTEM_MESSAGE",
+			"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-02T10:00:01Z sender=system priority=MESSAGE_PRIORITY_LOW content=private-system-notice\n</SYSTEM_MESSAGE>", nil) +
+		antigravityTestRow(2, "MODEL", "PLANNER_RESPONSE", "Reading files now.", map[string]any{
+			"tool_calls": []any{map[string]any{"name": "read_file", "args": map[string]any{"Path": "a.go"}}},
+		}) +
+		antigravityTestRow(3, "MODEL", "GENERIC", "package main", nil) +
+		antigravityTestRow(4, "MODEL", "PLANNER_RESPONSE", "Audit finished.", nil)
+	writeAntigravityTest(t, path, data)
+
+	page, err := ReadAntigravityAgentBefore(path, 2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Entries) != 2 || page.NextBefore == 0 || page.Entries[1].Text != "Audit finished." {
+		t.Fatalf("newest page=%+v", page)
+	}
+	older, err := ReadAntigravityAgentBefore(path, 10, page.NextBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(older.Entries) != 3 || older.Entries[0].Kind != KindUser || older.Entries[0].Text != "Inspect module boundaries" {
+		t.Fatalf("older page=%+v", older)
+	}
+	for _, e := range append(older.Entries, page.Entries...) {
+		if strings.Contains(e.Text, "private-system-notice") {
+			t.Fatal("sender=system notice leaked into subagent transcript")
+		}
+	}
+}

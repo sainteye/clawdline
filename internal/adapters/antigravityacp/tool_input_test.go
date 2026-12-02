@@ -32,3 +32,18 @@ func TestNativeToolInputsHandleLiveAndHistoricalShapes(t *testing.T) {
 		}
 	}
 }
+
+func TestInvokeSubagentSingleDelegateShape(t *testing.T) {
+	input := `{"Role":"Layer 1 Auditor","TypeName":"research","Model":"inherit","Prompt":"private task instructions"}`
+	quoted, _ := json.Marshal(input)
+	for _, raw := range []string{input, string(quoted)} {
+		out := updateTestDecode(t, `{"sessionUpdate":"tool_call","toolCallId":"call_sub_1","title":"Run invoke_subagent","rawInput":`+raw+`}`)
+		if out.Tool.Input == nil || len(out.Tool.Input.Delegates) != 1 || out.Tool.Input.Delegates[0].Name != "Layer 1 Auditor" || out.Tool.Input.Delegates[0].Model != "inherit" {
+			t.Fatalf("single invoke_subagent delegate lost: %+v", out.Tool)
+		}
+		encoded, _ := json.Marshal(out)
+		if strings.Contains(string(encoded), "private task instructions") {
+			t.Fatal("subagent prompt retained in display metadata")
+		}
+	}
+}

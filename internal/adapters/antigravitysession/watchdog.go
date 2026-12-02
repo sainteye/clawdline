@@ -2,9 +2,12 @@ package antigravitysession
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravityacp"
+	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // trackActiveTool is called under c.mu, before either durable or memory
@@ -177,3 +180,28 @@ func (c *conversation) settleUnreportedTools() error {
 // before the tool reported a result. It says only that no result can arrive;
 // it does not claim the command stopped, failed or was cancelled.
 const ToolStatusUnreported = "unreported"
+
+// watchdogPausedBySubagent checks whether a Gemini conversation still has an
+// active subagent working inside its native brain directory within window.
+// When found, it advances lastActivity to that subagent's latest movement so
+// the inactivity watchdog does not cancel long-running subagent work.
+func (h *Host) watchdogPausedBySubagent(c *conversation, window time.Duration) bool {
+	if h.assistant() != session.AssistantAntigravity {
+		return false
+	}
+	c.mu.Lock()
+	convID := c.row.ConversationID
+	c.mu.Unlock()
+	path := h.nativeLogPath(convID)
+	if path == "" {
+		return false
+	}
+	activeAt, ok := subagents.LatestActiveAntigravitySubagent(path, convID, time.Now(), window)
+	if !ok {
+		return false
+	}
+	if ns := activeAt.UnixNano(); ns > c.lastActivity.Load() {
+		c.lastActivity.Store(ns)
+	}
+	return true
+}

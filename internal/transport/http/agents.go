@@ -69,9 +69,12 @@ func (s *Server) agentTranscriptPageBefore(id string, item session.Session, path
 	page := contract.TranscriptPage{ID: id, Entries: []contract.TranscriptEntry{}}
 	var read transcript.Page
 	var err error
-	if item.Assistant == session.AssistantClaude {
+	switch item.Assistant {
+	case session.AssistantClaude:
 		read, err = transcript.ReadClaudeAgentBefore(path, limit, before)
-	} else {
+	case session.AssistantAntigravity:
+		read, err = transcript.ReadAntigravityAgentBefore(path, limit, before)
+	default:
 		read, err = transcript.ReadCodexBefore(path, limit, before)
 	}
 	if errors.Is(err, transcript.ErrNoRecord) {

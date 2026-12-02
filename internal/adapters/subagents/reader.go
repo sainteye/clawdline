@@ -82,8 +82,11 @@ type doingCache struct {
 }
 
 type agentActivity struct {
-	Doing string
-	Model string
+	Doing      string
+	Model      string
+	TailState  session.AgentState
+	TailResult string
+	TailAt     time.Time
 }
 
 type noticeCache struct {
@@ -102,21 +105,23 @@ type Reader struct {
 	// nil composes the path from the scan's directory.
 	Record func(session.Session) string
 
-	mu       sync.Mutex
-	limit    int
-	clock    uint64
-	metas    map[string]metaCache
-	doings   map[string]doingCache
-	notices  map[string]noticeCache
-	evicted  int64
-	lastCost Measurement
-	lastRows int64
+	mu          sync.Mutex
+	limit       int
+	clock       uint64
+	metas       map[string]metaCache
+	doings      map[string]doingCache
+	notices     map[string]noticeCache
+	antigravity map[string]antigravityCache
+	evicted     int64
+	lastCost    Measurement
+	lastRows    int64
 }
 
 func New(home string) *Reader {
 	return &Reader{
 		Home: home, Now: time.Now, limit: MaximumCache,
 		metas: map[string]metaCache{}, doings: map[string]doingCache{}, notices: map[string]noticeCache{},
+		antigravity: map[string]antigravityCache{},
 	}
 }
 
@@ -139,6 +144,9 @@ func (r *Reader) Reading() capacity.Reading {
 	}
 	if len(r.notices) > used {
 		used = len(r.notices)
+	}
+	if len(r.antigravity) > used {
+		used = len(r.antigravity)
 	}
 	return capacity.Reading{Known: true, Used: int64(used), Counters: capacity.Counters{Evicted: r.evicted}}
 }
@@ -182,6 +190,20 @@ func (r *Reader) ForSession(s session.Session) session.Session {
 			r.lastRows = rows
 		}
 		r.mu.Unlock()
+		return s
+	}
+	if s.Assistant == session.AssistantAntigravity {
+		started := time.Now()
+		cost := Measurement{}
+		agents, reading := r.readAntigravity(s, &cost)
+		cost.Duration = time.Since(started)
+		r.mu.Lock()
+		r.lastCost = cost
+		if rows := int64(len(agents) + reading.Truncated); rows > r.lastRows {
+			r.lastRows = rows
+		}
+		r.mu.Unlock()
+		s.Agents, s.AgentReading = agents, reading
 		return s
 	}
 	if s.Assistant != session.AssistantClaude {
@@ -726,6 +748,11 @@ func (r *Reader) trimLocked() {
 		delete(r.notices, key)
 		r.evicted++
 	}
+	for len(r.antigravity) > r.limit {
+		key := oldestAntigravity(r.antigravity)
+		delete(r.antigravity, key)
+		r.evicted++
+	}
 }
 
 func oldestMeta(rows map[string]metaCache) string {
@@ -783,6 +810,8 @@ func (r *Reader) AgentPath(s session.Session, id string) (string, bool) {
 			return "", false
 		}
 		return path, true
+	case session.AssistantAntigravity:
+		return r.antigravityAgentPath(s, id)
 	}
 	return "", false
 }
