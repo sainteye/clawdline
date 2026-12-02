@@ -15422,5 +15422,7 @@
   "computer.floatTakeOver": "接手",
   "computer.floatPanelLabel": "從任何頁面控制電腦",
   "capacityRow.console.bot_project_catalog_retry_seconds.full": "清單會自動重試，從幾秒後開始，機器回應後就補回 Project 名稱和圖示。頁面在背景時，會等你回到頁面才再讀。",
-  "capacityRow.console.bot_project_catalog_retry_seconds.what": "機器連線或伺服器暫時中斷，讀不到 Project 名稱時，Bots 清單隔多久再讀一次。這段期間 Project 標題可能只寫「Project」，也沒有圖示。"
+  "capacityRow.console.bot_project_catalog_retry_seconds.what": "機器連線或伺服器暫時中斷，讀不到 Project 名稱時，Bots 清單隔多久再讀一次。這段期間 Project 標題可能只寫「Project」，也沒有圖示。",
+  "computer.why.computer_screen_locked": "螢幕已鎖定，請先解鎖這台電腦",
+  "computer.screenLockedBanner": "這台電腦的螢幕已鎖定，請先解鎖後再觀看或執行電腦操作。"
 }

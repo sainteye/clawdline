@@ -107,6 +107,9 @@ func (b *Bridge) PersonSnapshot(ctx context.Context, deviceID, panelID string) (
 	}
 	epoch := b.controlEpoch
 	b.mu.Unlock()
+	if err := b.screenLockedRefusal(); err != nil {
+		return computer.CallResponse{}, 0, err
+	}
 	req := computer.CallRequest{Tool: computer.ToolGetDesktopState, Args: map[string]json.RawMessage{
 		// Without a bound the driver captures at native resolution, which on
 		// a Retina display exceeds what a panel snapshot may carry.
@@ -164,6 +167,15 @@ func (b *Bridge) PersonInput(ctx context.Context, deviceID, panelID string, cont
 		return err
 	}
 	b.mu.Unlock()
+	if err := b.screenLockedRefusal(); err != nil {
+		row := AuditRow{Person: true, Op: tool}
+		row.Outcome, row.RefusalCode = outcomeOf(err)
+		if computer.IsPrivateInput(tool) {
+			row.TextLength = privateLength(raw)
+		}
+		_ = b.audit.append(row)
+		return err
+	}
 	req := computer.CallRequest{Tool: tool, Args: args, Session: "clawdline-person-" + deviceID}
 	_, err = b.dispatch(ctx, controlEpoch, req, gate)
 	row := AuditRow{Person: true, Op: tool}

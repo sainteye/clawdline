@@ -87,9 +87,10 @@ export function ComputerFloatingMonitor({ state, onCollapse, onStop, onTakeOver 
   const holder = state.status?.holder
   const name = holder?.display_name || (holder ? `${holder.kind} ${holder.id.slice(0, 8)}` : "")
   const preview = state.preview
+  const screenLocked = !!state.status?.platform?.screen_locked
 
   const down = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return
+    if (window.innerWidth < 768 || event.button !== 0 || (event.target as HTMLElement).closest("button")) return
     const rect = card.current?.getBoundingClientRect()
     if (!rect) return
     drag.current = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top }
@@ -123,8 +124,9 @@ export function ComputerFloatingMonitor({ state, onCollapse, onStop, onTakeOver 
     </header>
     {!state.collapsed && <>
       <div className="computer-float-frame">
-        {preview ? <img src={`data:${preview.media_type || "image/png"};base64,${preview.image_base64}`} alt={cw("floatPicture")} />
-          : <p>{cw("floatWaiting")}</p>}
+        {screenLocked ? <p role="alert">{cw("screenLockedBanner")}</p>
+          : preview ? <img src={`data:${preview.media_type || "image/png"};base64,${preview.image_base64}`} alt={cw("floatPicture")} />
+            : <p>{cw("floatWaiting")}</p>}
       </div>
       {preview && <p className="computer-float-caption">{[auditOpWord(preview.op), preview.app].filter(Boolean).join(" · ")}</p>}
       <footer>

@@ -11,7 +11,7 @@ export type ComputerFetch = (input: string, init?: RequestInit) => Promise<Respo
 export type ComputerActor = { kind: "session" | "bot"; id: string; display_name?: string }
 export type ComputerHuman = { device_id: string; panel_id: string; control_epoch: number; controlling_since: string; lease_expires_at: string }
 export type ComputerPlatform = {
-  supported?: boolean; platform?: string; session_kind?: string; reason_code?: string
+  supported?: boolean; platform?: string; session_kind?: string; reason_code?: string; screen_locked?: boolean
   permissions?: { accessibility?: boolean; screen_recording?: boolean; checked_only?: boolean }
 }
 export type ComputerStatus = {

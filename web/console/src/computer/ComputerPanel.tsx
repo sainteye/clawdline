@@ -107,6 +107,7 @@ export function ComputerPanel({ open, onClose, fetchFn, opener }: {
       {status?.quarantined && <div className="browser-stopped computer-quarantine" role="alert"><p>{cw("quarantinedBanner")}</p>
         <button type="button" className="chip" disabled={s?.busy || s?.stopping} aria-busy={s?.busy || undefined}
           onClick={() => void live.current?.clearQuarantine()}>{cw("clearQuarantine")}</button></div>}
+      {status?.platform?.screen_locked && <div className="browser-stopped computer-screen-locked" role="alert"><p>{cw("screenLockedBanner")}</p></div>}
       {status?.enabled === false && <p className="say">{cw("disabledPanel")} <a href={COMPUTER_SETTINGS_HASH}>{cw("openSettings")}</a></p>}
       <div className="computer-actions">
         {controlling

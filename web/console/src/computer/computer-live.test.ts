@@ -301,6 +301,7 @@ test("every Computer word is served in English and Taiwan Traditional Chinese wi
     "foreground_not_allowed", "grant_expired", "target_stale", "target_unverified", "driver_missing",
     "driver_integrity_failed", "driver_quarantined", "driver_unavailable", "platform_unsupported", "timeout",
     "bad_request", "result_too_large", "audit_unavailable", "state_write_failed", "local_action_required", "epoch_mismatch",
+    "approval_denied", "approval_timeout", "screen_locked",
   ]
   for (const code of serverRefusals) {
     const key = `why.computer_${code}`
@@ -428,11 +429,13 @@ test("the approval dialog's three answers reach the daemon with the request's id
   await inCatalog("en", () => {
     assert.equal(computerRefusalReason("computer_approval_denied"), "the person denied this computer action")
     assert.equal(computerRefusalReason("computer_approval_timeout"), "nobody approved the computer action in time")
+    assert.equal(computerRefusalReason("computer_screen_locked"), "the screen is locked; unlock this computer first")
     assert.equal(auditOpWord("approve"), "Approve")
   })
   await inCatalog("zh-Hant", () => {
     assert.equal(computerRefusalReason("computer_approval_denied"), "本人拒絕了這次電腦操作")
     assert.equal(computerRefusalReason("computer_approval_timeout"), "沒有人及時同意這次電腦操作")
+    assert.equal(computerRefusalReason("computer_screen_locked"), "螢幕已鎖定，請先解鎖這台電腦")
     assert.equal(auditOpWord("deny"), "拒絕")
   })
 })

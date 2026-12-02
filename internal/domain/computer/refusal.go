@@ -35,6 +35,7 @@ const (
 	CodeEpochMismatch         RefusalCode = "computer_epoch_mismatch"
 	CodeApprovalDenied        RefusalCode = "computer_approval_denied"
 	CodeApprovalTimeout       RefusalCode = "computer_approval_timeout"
+	CodeScreenLocked          RefusalCode = "computer_screen_locked"
 )
 
 // AllRefusalCodes is every code, in declaration order.
@@ -45,6 +46,7 @@ var AllRefusalCodes = []RefusalCode{
 	CodeDriverQuarantined, CodeDriverUnavailable, CodePlatformUnsupported, CodeTimeout,
 	CodeBadRequest, CodeResultTooLarge, CodeAuditUnavailable, CodeStateWriteFailed,
 	CodeLocalActionRequired, CodeEpochMismatch, CodeApprovalDenied, CodeApprovalTimeout,
+	CodeScreenLocked,
 }
 
 // RefusalError is a typed refusal. Message is safe to show; it never carries

@@ -23,10 +23,11 @@ type computerState struct {
 	botLive func(computer.Actor) bool
 	// driver, platform, install and permission replace the cua-driver
 	// adapter and its setup calls; nil uses the real ones.
-	driver     computer.Driver
-	platform   func() (json.RawMessage, bool)
-	install    func(ctx context.Context, stateDir string) error
-	permission func(ctx context.Context, p string) error
+	driver       computer.Driver
+	platform     func() (json.RawMessage, bool)
+	screenLocked func() bool
+	install      func(ctx context.Context, stateDir string) error
+	permission   func(ctx context.Context, p string) error
 	// skipApproval lets a test fixture run agent calls without the
 	// person's pre-run approval; a real daemon never sets it.
 	skipApproval bool
@@ -38,6 +39,7 @@ type computerState struct {
 type ComputerHooks struct {
 	NewDriver         func(stateDir string) computer.Driver
 	Platform          func() (status json.RawMessage, backgroundPixelVerified bool)
+	ScreenLocked      func() bool
 	Install           func(ctx context.Context, stateDir string) error
 	RequestPermission func(ctx context.Context, permission string) error
 }
@@ -123,12 +125,17 @@ func (s *Server) computer() *computerbridge.Bridge {
 	if dir != "" {
 		stateDir = filepath.Join(dir, "computer")
 	}
+	screenLocked := hooks.ScreenLocked
+	if s.computerCtl.screenLocked != nil {
+		screenLocked = s.computerCtl.screenLocked
+	}
 	s.computerCtl.bridge = computerbridge.New(computerbridge.Options{
 		StateDir: stateDir, Driver: driver, Liveness: computerLiveness{s},
 		Secret:          computer.FailClosedSecretVerifier{},
 		BotPolicy:       s.computerBotPolicy,
 		Platform:        computerbridge.Platform{BackgroundPixelVerified: background},
 		RequireApproval: !s.computerCtl.skipApproval,
+		ScreenLocked:    screenLocked,
 	})
 	return s.computerCtl.bridge
 }
@@ -173,7 +180,8 @@ func computerRefusalStatus(code computer.RefusalCode) int {
 		computer.CodeForegroundNotAllowed, computer.CodeGrantExpired, computer.CodeLocalActionRequired:
 		return http.StatusForbidden
 	case computer.CodeStopped, computer.CodePersonControlling, computer.CodeBusy,
-		computer.CodeTargetStale, computer.CodeEpochMismatch, computer.CodeDriverQuarantined:
+		computer.CodeTargetStale, computer.CodeEpochMismatch, computer.CodeDriverQuarantined,
+		computer.CodeScreenLocked:
 		return http.StatusConflict
 	case computer.CodeApprovalTimeout:
 		return http.StatusRequestTimeout

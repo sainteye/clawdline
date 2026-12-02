@@ -17,9 +17,18 @@ type admitted struct {
 	bound bound
 }
 
-// admit runs the whole admission: catalog, gate, arguments, lock, gate again
-// after the wait, then target binding. Nothing reaches the driver before it
-// succeeds.
+const screenLockedMessage = "the screen is locked; unlock this computer first"
+
+func (b *Bridge) screenLockedRefusal() error {
+	if b.opts.ScreenLocked != nil && b.opts.ScreenLocked() {
+		return computer.Refuse(computer.CodeScreenLocked, screenLockedMessage)
+	}
+	return nil
+}
+
+// admit runs the whole admission: catalog, gate, arguments, screen lock, lock,
+// gate again after the wait, then target binding. Nothing reaches the driver
+// before it succeeds.
 func (b *Bridge) admit(ctx context.Context, actor computer.Actor, tool string, raw json.RawMessage) (admitted, error) {
 	if !actor.Valid() {
 		return admitted{}, badRequest("the caller is not a known Session or Bot")
@@ -36,6 +45,9 @@ func (b *Bridge) admit(ctx context.Context, actor computer.Actor, tool string, r
 	}
 	args, err := parseArgs(tool, raw, fg)
 	if err != nil {
+		return admitted{}, err
+	}
+	if err := b.screenLockedRefusal(); err != nil {
 		return admitted{}, err
 	}
 	l, acquiredNew, err := b.acquire(ctx, actor)
@@ -115,6 +127,10 @@ func (b *Bridge) Call(ctx context.Context, actor computer.Actor, tool string, ra
 		return Result{}, err
 	}
 	if err := b.awaitApproval(ctx, actor, tool, a); err != nil {
+		b.record(actor, tool, a.bound.app, raw, a.lease.lockEpoch, err)
+		return Result{}, err
+	}
+	if err := b.screenLockedRefusal(); err != nil {
 		b.record(actor, tool, a.bound.app, raw, a.lease.lockEpoch, err)
 		return Result{}, err
 	}
