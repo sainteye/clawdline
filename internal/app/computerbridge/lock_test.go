@@ -352,3 +352,21 @@ func TestUpdateSettingsRecordsAudit(t *testing.T) {
 		t.Fatalf("expected update_settings audit row, got %+v", rows)
 	}
 }
+
+func TestWindowStateBindsPIDUnderAllAppsWithoutListWindows(t *testing.T) {
+	e := newEnv(t, nil)
+	e.enable(t, computer.AppPolicyAllApps)
+	e.d.result["get_window_state"] = `{"snapshot_id":"s9","capture_id":"c9","window_id":"2394","pid":724}`
+	if _, err := call(e, alice, "get_window_state", `{"window_id":"2394"}`); err != nil {
+		t.Fatalf("get_window_state: %v", err)
+	}
+	if _, err := call(e, alice, "click", `{"element_token":"s9:5"}`); err != nil {
+		t.Fatalf("click after window-state: %v", err)
+	}
+	e.d.mu.Lock()
+	last := e.d.calls[len(e.d.calls)-1]
+	e.d.mu.Unlock()
+	if last.PID != 724 {
+		t.Fatalf("click req.PID = %d, want 724", last.PID)
+	}
+}

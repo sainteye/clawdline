@@ -1756,11 +1756,15 @@ clawdline browser --help
 
 ## 9c. Computer control
 
-When the person turns on computer control (Settings → Computer), a working
+When the person turns on computer control (Settings → Chrome → Computer), a working
 Session may drive allowed desktop apps with `clawdline computer` (`status`, `list-apps`,
-`list-windows`, `window-state --window ID`, `click --element TOKEN`, `type --element TOKEN <text>`,
-`press-key`, `hotkey`, `scroll`, `release --lock-epoch N`, `stop`, `audit`; `clawdline computer
---help`). Work in the background and on `element_token`s first. One holder at a time:
+`list-windows`, `window-state --window ID [--no-image|--save-image PATH]`, `click --element TOKEN`,
+`invoke-menu --window ID <menu> <item>...`, `type --element TOKEN <text>`,
+`press-key --window ID <key>`, `hotkey --window ID <k>...`, `scroll`, `release --lock-epoch N`,
+`stop`, `audit`; `clawdline computer --help`). Work in the background and on `element_token`s first;
+for menu bar items (`AXMenuItem`) use `invoke-menu`, never `click --element`, and never pass `pid`
+(Clawdline binds `pid` from the window). Pass `--foreground` only when an app requires foreground
+input (such as Finder rename or drag) and the person has enabled Allow foreground in Settings. One holder at a time:
 `computer_busy` names it. `computer_person_controlling` means wait for handback;
 `computer_stopped` only the person lifts; `computer_driver_quarantined` means an outcome is
 unknown, so never repeat it. When the screen needs the person — sign-in, a password or other

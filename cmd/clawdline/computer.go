@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -28,15 +29,21 @@ const computerUsage = `usage: clawdline computer <command>
   status                          whether computer control is on, who holds it, the driver and platform
   tools                           the closed tool catalog
   list-apps | list-windows        what is running (filtered to the apps the person allowed)
-  window-state --window ID        a window's elements; act on their element_token
-  desktop-state | zoom [--json A] a capture of the screen
+  window-state --window ID [--no-image | --save-image PATH]
+                                  a window's elements; act on their element_token
+  desktop-state | zoom [--no-image | --save-image PATH] [--json A]
+                                  a capture of the screen
   launch-app --app ID             start an allowed app
-  click | double-click | right-click --element TOKEN | --window ID --x N --y N
-  drag --json ARGS | scroll --json ARGS | set-value --element TOKEN --value V | invoke-menu --json ARGS
-  type --element TOKEN <text>     type text into an element
+  click | double-click | right-click [--foreground] --element TOKEN | --window ID --x N --y N
+  drag --json ARGS | scroll --json ARGS | set-value --element TOKEN --value V
+  invoke-menu --window ID <menu> <item>... | --json ARGS
+                                  invoke an application menu item (never pass pid; Clawdline binds it)
+  type [--foreground] --element TOKEN <text>
+                                  type text into an element
   type --stdin --element TOKEN    type a Secret Handoff after preflight:
                                   clawdline secret run <note> -- clawdline computer type --stdin --element TOKEN
-  press-key <key> | hotkey <k> <k> ...
+  press-key [--foreground] --window ID <key> | --desktop <key>
+  hotkey [--foreground] --window ID <k> <k>... | --desktop <k> <k>...
   preflight-secret --element TOKEN [--app ID] [--window ID]
                                   check a secure field before any secret is consumed
   release --lock-epoch N          give the computer back
@@ -121,7 +128,7 @@ func runComputer(args []string, getenv func(string) string, stdin io.Reader, out
 		in["conversation"] = conversation
 		method, path, body = http.MethodPost, "/v1/computer/preflight-secret", in
 	default:
-		cmdArgs, secret, code := computerArgs(op, rest, errOut)
+		cmdArgs, opts, secret, code := computerArgs(op, rest, errOut)
 		if code != 0 {
 			return code
 		}
@@ -139,7 +146,7 @@ func runComputer(args []string, getenv func(string) string, stdin io.Reader, out
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
-		return report(out, errOut, "computer "+op, a)
+		return computerWriteOutput(out, errOut, "computer "+op, a, opts)
 	}
 	b, err := open()
 	if err != nil {
@@ -174,9 +181,47 @@ func computerSecretTarget(name string, rest []string, errOut io.Writer) (map[str
 	return in, 0
 }
 
+type computerOutputOpts struct {
+	noImage   bool
+	saveImage string
+}
+
+// computerWriteOutput optionally decodes image_base64 to disk or strips it
+// before printing JSON so captures do not flood an agent's stdout.
+func computerWriteOutput(out, errOut io.Writer, label string, a answer, opts computerOutputOpts) int {
+	if !a.ok() || (!opts.noImage && opts.saveImage == "") {
+		return report(out, errOut, label, a)
+	}
+	var payload map[string]any
+	if json.Unmarshal(a.Body, &payload) != nil {
+		return report(out, errOut, label, a)
+	}
+	if b64, ok := payload["image_base64"].(string); ok && b64 != "" {
+		if opts.saveImage != "" {
+			raw, err := base64.StdEncoding.DecodeString(b64)
+			if err != nil {
+				fmt.Fprintf(errOut, "clawdline %s: decode image: %v\n", label, err)
+				return 1
+			}
+			if err := os.WriteFile(opts.saveImage, raw, 0o600); err != nil {
+				fmt.Fprintf(errOut, "clawdline %s: save image: %v\n", label, err)
+				return 1
+			}
+			payload["image_saved"] = opts.saveImage
+		}
+		delete(payload, "image_base64")
+	}
+	encoded, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return report(out, errOut, label, a)
+	}
+	_, _ = out.Write(append(encoded, '\n'))
+	return 0
+}
+
 // computerArgs turns an op's words into the tool's JSON arguments; secret is
 // true for `type --stdin`.
-func computerArgs(op string, rest []string, errOut io.Writer) (map[string]any, bool, int) {
+func computerArgs(op string, rest []string, errOut io.Writer) (map[string]any, computerOutputOpts, bool, int) {
 	fs := flag.NewFlagSet("computer "+op, flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	raw := fs.String("json", "", "the tool's arguments as one JSON object")
@@ -187,14 +232,19 @@ func computerArgs(op string, rest []string, errOut io.Writer) (map[string]any, b
 	x := fs.Int("x", -1, "x")
 	y := fs.Int("y", -1, "y")
 	stdin := fs.Bool("stdin", false, "read the text from a Secret Handoff")
+	foreground := fs.Bool("foreground", false, "request foreground delivery (requires Allow foreground in Settings)")
+	desktop := fs.Bool("desktop", false, "target the desktop scope instead of one window")
+	noImage := fs.Bool("no-image", false, "omit image_base64 from stdout")
+	saveImage := fs.String("save-image", "", "save decoded capture image to PATH and omit image_base64 from stdout")
 	if fs.Parse(rest) != nil {
-		return nil, false, 2
+		return nil, computerOutputOpts{}, false, 2
 	}
+	opts := computerOutputOpts{noImage: *noImage, saveImage: *saveImage}
 	args := map[string]any{}
 	if *raw != "" {
 		if err := json.Unmarshal([]byte(*raw), &args); err != nil {
 			fmt.Fprintln(errOut, "clawdline computer "+op+": --json must be one JSON object")
-			return nil, false, 2
+			return nil, opts, false, 2
 		}
 	}
 	set := func(k, v string) {
@@ -205,62 +255,101 @@ func computerArgs(op string, rest []string, errOut io.Writer) (map[string]any, b
 	set("element_token", *element)
 	set("window_id", *window)
 	set("app_id", *app)
+	set("value", *value)
+	if *foreground {
+		args["delivery_mode"] = "foreground"
+	}
+	if *desktop {
+		args["scope"] = "desktop"
+	}
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	if given["x"] != given["y"] {
 		fmt.Fprintln(errOut, "clawdline computer "+op+": give --x and --y together")
-		return nil, false, 2
+		return nil, opts, false, 2
 	}
 	if given["x"] {
 		if *x < 0 || *y < 0 {
 			fmt.Fprintln(errOut, "clawdline computer "+op+": --x and --y must not be negative")
-			return nil, false, 2
+			return nil, opts, false, 2
 		}
 		args["x"], args["y"] = *x, *y
 	}
 	words := fs.Args()
+	if code := applyComputerOpWords(op, rest, words, *stdin, *element, args, errOut); code != 0 {
+		return nil, opts, false, code
+	}
+	return args, opts, op == "type" && *stdin, 0
+}
+
+func applyComputerOpWords(op string, rest, words []string, stdin bool, element string, args map[string]any, errOut io.Writer) int {
 	switch op {
-	case "type", "press-key", "hotkey":
-		// Flags after the first word are not parsed; a word that looks like a
-		// flag was almost certainly meant as one. `--` lets text start with -.
+	case "type", "press-key", "hotkey", "invoke-menu":
 		terminated := len(words) < len(rest) && rest[len(rest)-len(words)-1] == "--"
 		for _, w := range words {
 			if !terminated && len(w) > 1 && strings.HasPrefix(w, "-") {
 				fmt.Fprintf(errOut, "clawdline computer %s: %q looks like a flag after the text; put flags first, or `--` before text that starts with -\n", op, w)
-				return nil, false, 2
+				return 2
 			}
 		}
 	}
+	hasTarget := func() bool {
+		_, hasWin := args["window_id"]
+		scope, _ := args["scope"].(string)
+		return hasWin || scope == "desktop"
+	}
 	switch op {
 	case "type":
-		if *stdin {
-			if len(words) > 0 || *element == "" {
+		if stdin {
+			if len(words) > 0 || element == "" {
 				fmt.Fprintln(errOut, "clawdline computer type --stdin: name the field with --element and give no text")
-				return nil, false, 2
+				return 2
 			}
-			return args, true, 0
+			return 0
 		}
 		if len(words) == 0 {
 			fmt.Fprintln(errOut, "clawdline computer type: give the text, or --stdin for a secret")
-			return nil, false, 2
+			return 2
 		}
 		args["text"] = strings.Join(words, " ")
 	case "press-key":
 		if len(words) != 1 {
 			fmt.Fprintln(errOut, "clawdline computer press-key: give one key")
-			return nil, false, 2
+			return 2
+		}
+		if !hasTarget() {
+			fmt.Fprintln(errOut, "clawdline computer press-key: give --window ID or --desktop")
+			return 2
 		}
 		args["key"] = words[0]
 	case "hotkey":
 		if len(words) == 0 {
 			fmt.Fprintln(errOut, "clawdline computer hotkey: give the keys")
-			return nil, false, 2
+			return 2
+		}
+		if !hasTarget() {
+			fmt.Fprintln(errOut, "clawdline computer hotkey: give --window ID or --desktop")
+			return 2
 		}
 		args["keys"] = words
+	case "invoke-menu":
+		if len(words) > 0 {
+			args["path"] = words
+		}
+		_, hasPath := args["path"]
+		_, hasWin := args["window_id"]
+		if !hasPath || !hasWin {
+			fmt.Fprintln(errOut, "clawdline computer invoke-menu: give --window ID <menu> <item>... (or --json)")
+			return 2
+		}
 	case "set-value":
-		set("value", *value)
+		if _, ok := args["value"]; !ok {
+			if len(words) > 0 {
+				args["value"] = strings.Join(words, " ")
+			}
+		}
 	}
-	return args, false, 0
+	return 0
 }
 
 // computerSecretType checks the field first and reads the secret only after
