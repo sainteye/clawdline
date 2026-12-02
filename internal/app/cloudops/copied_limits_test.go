@@ -69,6 +69,7 @@ var copiedConstants = map[string]int64{
 	"projectassistant.MaxReadViewCursorBytes":        projectassistant.MaxReadViewCursorBytes,
 	"browserbridge.MaxAuditRows":                     browserbridge.MaxAuditRows,
 	"computerbridge.MaxSettingsBytes":                computerbridge.MaxSettingsBytes,
+	"computerbridge.MaxAllowlistApps":                computerbridge.MaxAllowlistApps,
 	"capacity.AntigravityConsentRequestBytesLimit":   capacity.AntigravityConsentRequestBytesLimit,
 	"ViewerEventsBatchBytesLimit":                    ViewerEventsBatchBytesLimit,
 	"SessionRowIDBytesLimit":                         SessionRowIDBytesLimit,

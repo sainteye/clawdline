@@ -418,3 +418,42 @@ func TestProjectAssistantComputerReleaseBotComputerEndsTheHolder(t *testing.T) {
 		t.Fatalf("a revoked Bot still holds the lock: %+v", h)
 	}
 }
+
+// /team-settings follows /edit's computer rule: a person with operate grant
+// may change a Bot's grant there, anyone else is refused, and a revocation
+// saved there releases the Bot's lock.
+func TestProjectAssistantComputerTeamSettingsCarriesTheGrant(t *testing.T) {
+	f := newPAHTTPFixture(t)
+	f.create(t)
+	var released []pa.BotKey
+	person := false
+	f.handler = newProjectAssistantGroupsHTTP(projectAssistantHTTPOptions{
+		Service: f.service, MachineID: f.key.MachineID,
+		Status: func(context.Context) (pa.SourceStatus, error) { return f.source, nil },
+		Computer: projectAssistantComputerOptions{
+			Person:  func(*http.Request) bool { return person },
+			Revoked: func(key pa.BotKey) { released = append(released, key) },
+		},
+	})
+	team := func(version int, extra string) *httptest.ResponseRecorder {
+		req := contract.ProjectAssistantTeamSettingsRequest{Command: f.command(pa.EditOperation), Settings: contract.ProjectAssistantTeamEditSettings{ExpectedVersion: int64(version), Name: "Edited Bot", Appearance: f.createRequest().Settings.Appearance}}
+		req.Command.IdempotencyKey = fmt.Sprintf("team-computer-%d-%t", version, person)
+		raw, _ := json.Marshal(req)
+		raw = []byte(strings.Replace(string(raw), `"settings":{`, `"settings":{`+extra+`,`, 1))
+		return f.request(t, http.MethodPost, "/v1/project-assistants/bot-a/team-settings", json.RawMessage(raw))
+	}
+	if w := team(1, `"computer_enabled":true`); w.Code != http.StatusForbidden || len(released) != 0 {
+		t.Fatalf("a caller who is not the person: %d %s", w.Code, w.Body)
+	}
+	person = true
+	w := team(1, `"computer_enabled":true,"computer_allowed_apps":[" com.example.notes "]`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"computer_enabled":true`) || !strings.Contains(w.Body.String(), `"computer_allowed_apps":["com.example.notes"]`) {
+		t.Fatalf("the person's grant: %d %s", w.Code, w.Body)
+	}
+	if len(released) != 1 {
+		t.Fatalf("changing the app list released %v", released)
+	}
+	if w := team(2, `"computer_enabled":false`); w.Code != http.StatusOK || len(released) != 2 || released[1] != f.key {
+		t.Fatalf("revoking through team settings: %d released %v %s", w.Code, released, w.Body)
+	}
+}

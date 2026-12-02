@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/app/cloudops"
+	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -502,6 +503,10 @@ func (h *projectAssistantHTTP) writeGroup(w http.ResponseWriter, r *http.Request
 		}
 		return contract.ProjectAssistantGroupSendResponse{ContractVersion: pa.ContractVersion, Entry: paWireRoomEntry(e), Room: paWireRoom(st.State)}, nil
 	case "team-settings":
+		computerEdit, err := h.decodeTeamComputerEdit(w, r)
+		if err != nil {
+			return nil, err
+		}
 		v, err := paDecodeHTTP[contract.ProjectAssistantTeamSettingsRequest](w, r)
 		if err != nil {
 			return nil, err
@@ -510,8 +515,9 @@ func (h *projectAssistantHTTP) writeGroup(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			return nil, err
 		}
-		settings := pa.EditBot{BackgroundThreads: int(v.Settings.BackgroundThreads), Agent: pa.Agent(v.Settings.Agent), Notify: v.Settings.Notify, Extensions: paDomainExtensions(v.Settings.Extensions), LoginProfile: paDomainLoginSelection(v.Settings.LoginProfile), RuntimeSettings: paDomainRuntimeSettings(v.Settings.RuntimeSettings), FallbackAgents: paDomainOptionalAgents(v.Settings.FallbackAgents), FallbackSteps: paDomainOptionalFallbackSteps(v.Settings.FallbackSteps), ExpectedVersion: v.Settings.ExpectedVersion, Name: v.Settings.Name, Appearance: paDomainAppearance(v.Settings.Appearance), Instructions: v.Settings.Instructions, PermissionPolicy: pa.PermissionPolicy(v.Settings.PermissionPolicy), Mode: v.Settings.Mode, ManageTeam: &v.Settings.ManageTeam, ReplyInput: pa.ReplyInput(v.Settings.ReplyInput), Base: paDomainEditBase(v.Settings.Base), OverwriteConflicts: v.Settings.OverwriteConflicts}
-		return paHTTPBot(h.options.Service.Edit(r.Context(), c, settings))
+		settings := pa.EditBot{BackgroundThreads: int(v.Settings.BackgroundThreads), Agent: pa.Agent(v.Settings.Agent), Notify: v.Settings.Notify, Extensions: paDomainExtensions(v.Settings.Extensions), LoginProfile: paDomainLoginSelection(v.Settings.LoginProfile), RuntimeSettings: paDomainRuntimeSettings(v.Settings.RuntimeSettings), FallbackAgents: paDomainOptionalAgents(v.Settings.FallbackAgents), FallbackSteps: paDomainOptionalFallbackSteps(v.Settings.FallbackSteps), ExpectedVersion: v.Settings.ExpectedVersion, Name: v.Settings.Name, Appearance: paDomainAppearance(v.Settings.Appearance), Instructions: v.Settings.Instructions, PermissionPolicy: pa.PermissionPolicy(v.Settings.PermissionPolicy), Mode: v.Settings.Mode, ManageTeam: &v.Settings.ManageTeam, ReplyInput: pa.ReplyInput(v.Settings.ReplyInput), Base: paDomainEditBase(v.Settings.Base), OverwriteConflicts: v.Settings.OverwriteConflicts, Computer: computerEdit}
+		bot, receipt, err := h.options.Service.Edit(r.Context(), c, settings)
+		return h.editedBot(c.Key, computerEdit, bot, receipt, err)
 	case "team-answer":
 		v, err := paDecodeHTTP[contract.ProjectAssistantTeamAnswerRequest](w, r)
 		if err != nil {
@@ -528,6 +534,28 @@ func (h *projectAssistantHTTP) writeGroup(w http.ResponseWriter, r *http.Request
 		return contract.ProjectAssistantTeamAnswerResponse{ContractVersion: pa.ContractVersion, PlanID: v.PlanID, State: state}, nil
 	}
 	return nil, paHTTPFailure(pa.Invalid, "group_route")
+}
+
+// decodeTeamComputerEdit applies /edit's computer rule to /team-settings:
+// the computer fields leave the settings before strict decoding, only a
+// person with operate grant may send them, and the app list is normalized
+// and bounded. Nil means no computer change.
+func (h *projectAssistantHTTP) decodeTeamComputerEdit(w http.ResponseWriter, r *http.Request) (*pa.ComputerEdit, error) {
+	edit, err := peelComputerEdit(w, r)
+	if err != nil || !edit.Changes() {
+		return nil, err
+	}
+	if h.options.Computer.Person == nil || !h.options.Computer.Person(r) {
+		return nil, paHTTPFailure(pa.ScopeDenied, "computer_person")
+	}
+	if edit.AllowedApps != nil {
+		apps := pa.NormalizeComputerApps(*edit.AllowedApps)
+		if len(apps) > computerbridge.MaxAllowlistApps {
+			return nil, paHTTPFailure(pa.Invalid, "computer_allowed_apps")
+		}
+		edit.AllowedApps = &apps
+	}
+	return edit, nil
 }
 
 func paWireTeamPlan(p app.TeamPlan) contract.ProjectAssistantTeamPlan {
