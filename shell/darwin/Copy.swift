@@ -144,4 +144,22 @@ struct ShellCopy {
     var daemonUnavailableStart: String { word("daemonUnavailableStart") }
     var daemonUnavailableRetrying: String { word("daemonUnavailableRetrying") }
     var daemonUnavailableStopped: String { word("daemonUnavailableStopped") }
+
+    var computerApprovalTitle: String { word("computerApprovalTitle") }
+    func computerApprovalWho(_ name: String, _ kind: String) -> String { word("computerApprovalWho", [name, kind]) }
+    func computerApprovalWhat(_ target: String) -> String { word("computerApprovalWhat", [target]) }
+    func computerApprovalExpires(_ seconds: Int) -> String { word("computerApprovalExpires", [String(seconds)]) }
+    var computerActorSession: String { word("computerActorSession") }
+    var computerActorBot: String { word("computerActorBot") }
+    var computerAllowOnce: String { word("computerAllowOnce") }
+    var computerAllowFifteen: String { word("computerAllowFifteen") }
+    var computerDeny: String { word("computerDeny") }
+    func computerWatching(_ name: String) -> String { word("computerWatching", [name]) }
+    var computerWaitingCapture: String { word("computerWaitingCapture") }
+    var computerStop: String { word("computerStop") }
+    var computerStopping: String { word("computerStopping") }
+    var computerStopFailed: String { word("computerStopFailed") }
+    var computerTakeOver: String { word("computerTakeOver") }
+    var computerCollapse: String { word("computerCollapse") }
+    var computerExpand: String { word("computerExpand") }
 }
