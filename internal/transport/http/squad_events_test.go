@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -208,11 +209,12 @@ func TestSquadSessionSnapshotsAnswerSeveralRowsInOneRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := &Server{store: st}
+	f, _ := newGateFixture(t)
+	s := &Server{cfg: config.Config{Dir: f.g.dir, Port: 7757}, store: st}
+	h := s.Handler()
 	read := func(query string) (int, string) {
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodGet, "/v1/squad/session-snapshots?"+query, nil)
-		s.squadRoute(w, r)
+		w := (call{method: http.MethodGet, path: "/v1/squad/session-snapshots?" + query,
+			headers: map[string]string{"Authorization": "Bearer " + f.send}}).do(h)
 		return w.Code, w.Body.String()
 	}
 	code, body := read("conversation=conversation-a,legacy-conversation&conversation=conversation-b")

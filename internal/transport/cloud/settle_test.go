@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"encoding/json"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"reflect"
 	"strings"
 	"sync"
@@ -105,7 +106,7 @@ func TestOneSessionRowIsStatedNowEvenUnchanged(t *testing.T) {
 	if !strings.Contains(channels, "s/mac-01/%2519") || strings.Contains(channels, "s/mac-01/%2520") {
 		t.Fatalf("published %v; want the one row asked for", channels)
 	}
-	if _, refusal := publisher.StateRow(ctx, "viewer-01", "%19"); refusal == nil || refusal.Code != "cloud_read_busy" {
+	if _, refusal := publisher.StateRow(ctx, "viewer-01", "%19"); refusal == nil || refusal.Code != "cloud_read_busy" || refusal.Field != "session_row_rate_limit" {
 		t.Fatalf("the same viewer asking again at once was answered %+v", refusal)
 	}
 	if stated, refusal := publisher.StateRow(ctx, "viewer-01", "%99"); refusal != nil || len(stated.IDs) != 0 || stated.Row != nil {
@@ -113,6 +114,34 @@ func TestOneSessionRowIsStatedNowEvenUnchanged(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+func TestSessionRowQueueFullDoesNotConsumeRateLimit(t *testing.T) {
+	publisher := &Publisher{running: true, rowAsked: make(map[string]time.Time), rows: make(chan rowAsk, 1)}
+	publisher.rows <- rowAsk{}
+	for i := 0; i < 2; i++ {
+		_, refusal := publisher.StateRow(context.Background(), "viewer-01", "%19")
+		if refusal == nil || refusal.Code != "cloud_read_busy" || refusal.Field != "session_row_queue_full" {
+			t.Fatalf("attempt %d returned %+v while the queue was full", i+1, refusal)
+		}
+	}
+	<-publisher.rows
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	result := make(chan *cloudops.Refusal, 1)
+	go func() {
+		_, refusal := publisher.StateRow(ctx, "viewer-01", "%19")
+		result <- refusal
+	}()
+	select {
+	case ask := <-publisher.rows:
+		ask.answer <- snapshotResult{}
+	case <-ctx.Done():
+		t.Fatal("a new request could not enter the queue after it drained")
+	}
+	if refusal := <-result; refusal != nil {
+		t.Fatalf("freed capacity refused: %+v", refusal)
+	}
 }
 
 // Opening a Session asks for its row so the list beside the pane agrees with

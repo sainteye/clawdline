@@ -12,6 +12,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 )
 
@@ -399,6 +400,12 @@ func TestHealthAndDiagnostics(t *testing.T) {
 		{"the machine token", map[string]string{"X-Clawdline-Orchestrator": f.machine}, http.StatusForbidden},
 		{"this machine's token", map[string]string{"Authorization": "Bearer " + f.local}, http.StatusOK},
 	} {
+		health := call{method: http.MethodGet, path: "/v1/health", headers: tc.headers}.do(h)
+		var self contract.Health
+		if err := json.Unmarshal(health.Body.Bytes(), &self); err != nil || health.Code != http.StatusOK ||
+			self.LocalOwner != (tc.want == http.StatusOK) || health.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("health, %s: %d %s (decode: %v)", tc.name, health.Code, health.Body, err)
+		}
 		rec := call{method: http.MethodGet, path: "/v1/diagnostics", headers: tc.headers}.do(h)
 		if rec.Code != tc.want {
 			t.Errorf("diagnostics, %s: %d %s", tc.name, rec.Code, rec.Body)

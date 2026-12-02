@@ -842,14 +842,26 @@ test("one machine list read uses a read-only machine reply waiter", async () => 
   assert.equal(calls[1][2].fresh, true)
 })
 
-test("opening one Session asks the machine for its fresh row", async () => {
+test("overlapping reads of one Session join the same machine request", async () => {
   const client = Object.create(StatusCloudClient.prototype)
   const calls = []
-  client._machineRequest = (...args) => { calls.push(args); return Promise.resolve({ ids: ["s"] }) }
-  const signal = new AbortController().signal
-  await client.refreshSessionStatus("m", "s", signal)
-  assert.deepEqual(calls[0].slice(0, 4), ["m", "sessions.row", { row: "s" }, "read"])
-  assert.equal(calls[0][5].signal, signal)
+  let finish
+  const pending = new Promise(resolve => { finish = resolve })
+  client._machineRequestAs = (...args) => { calls.push(args); return pending }
+  const firstSignal = new AbortController().signal
+  const secondSignal = new AbortController().signal
+  const first = client.refreshSessionStatus("m", "s", firstSignal)
+  const second = client.refreshSessionStatus("m", "s", secondSignal)
+  const other = client.refreshSessionStatus("other", "s", secondSignal)
+  assert.deepEqual(calls[0].slice(1, 5), ["m", "sessions.row", { row: "s" }, "read"])
+  assert.equal(calls[0][0], calls[1][0])
+  assert.notEqual(calls[0][0], calls[2][0])
+  assert.equal(calls[0][6].signal, firstSignal)
+  assert.equal(calls[1][6].signal, secondSignal)
+  finish({ ids: ["s"] })
+  await Promise.all([first, second, other])
+  await client.refreshSessionStatus("m", "s", firstSignal)
+  assert.notEqual(calls[0][0], calls[3][0], "a later read asks again")
 })
 
 test("a transcript picture uses an exact image waiter and rejects a missing execution", async () => {

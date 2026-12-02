@@ -33,9 +33,37 @@ export function healthPace(o: { live: boolean; answered: boolean; relayed: boole
 export type HealthListener = (health: unknown) => void
 
 const listeners = new Set<HealthListener>()
+let localOwner: boolean | null = null
+
+export function isLocalOwner(health: unknown): boolean {
+  return typeof health === "object" && health !== null &&
+    "local_owner" in health && health.local_owner === true
+}
+
+export function currentLocalOwner(): boolean | null {
+  return localOwner
+}
+
+export async function readMachineHealth(read: typeof fetch = fetch, signal?: AbortSignal): Promise<unknown> {
+  try {
+    const res = await read("/v1/health", { credentials: "same-origin", cache: "no-store", signal })
+    return res.ok ? await res.json() : null
+  } catch {
+    return null
+  }
+}
+
+export async function readLocalOwnership(signal?: AbortSignal): Promise<boolean | null> {
+  if (signal?.aborted) return null
+  const known = currentLocalOwner()
+  if (known !== null) return known
+  const health = await readMachineHealth(fetch, signal)
+  return health === null ? null : isLocalOwner(health)
+}
 
 /** Hand one successful health answer to every listener. */
 export function publishHealth(health: unknown): void {
+  localOwner = isLocalOwner(health)
   for (const fn of listeners) fn(health)
 }
 

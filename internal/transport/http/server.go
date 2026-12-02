@@ -64,6 +64,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/projectsync"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
+	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 type Server struct {
@@ -830,6 +831,7 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/squad/events/head"}, s.squadEventHead},
 		{Route{"*", "/v1/squad/events"}, s.squadEvents},
 		{Route{"*", "/v1/squad/session-bindings"}, s.squadSessionBindings},
+		{Route{"*", "/v1/squad/session-snapshots"}, s.squadRoute},
 		{Route{"*", "/v1/squad/session-snapshots/"}, s.squadRoute},
 		{Route{"*", "/v1/squad/session-events"}, s.squadSessionEvents},
 		{Route{"*", "/v1/squad/"}, s.squadRoute},
@@ -895,15 +897,17 @@ func (s *Server) routeTable() []route {
 // reason — and `password`, whether there is a password door to offer. Both
 // come from the gate that judged this very request.
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	a := accessOf(r)
 	h := contract.Health{
-		OK:       true,
-		ServedBy: servedBy,
-		At:       time.Now().Unix(),
-		Authed:   a.verdict.Allowed,
-		Password: a.gate != nil && a.gate.auth != nil && a.gate.auth.HasPassword(),
-		Version:  s.version,
-		APILevel: APILevel,
+		OK:         true,
+		ServedBy:   servedBy,
+		At:         time.Now().Unix(),
+		Authed:     a.verdict.Allowed,
+		LocalOwner: a.verdict.Allowed && a.verdict.Local && !cloud.ViaCloud(r.Context()),
+		Password:   a.gate != nil && a.gate.auth != nil && a.gate.auth.HasPassword(),
+		Version:    s.version,
+		APILevel:   APILevel,
 	}
 	s.brokerHealth(&h)
 	s.capacityHealth(&h)

@@ -1,6 +1,7 @@
+import { readLocalOwnership } from "../../health-feed.js"
 import { catalogFormat } from "../../catalog.ts"
 import { client } from "../../client.js"
-import { remoteReading, type MachineOnly } from "./remote-reading.ts"
+import { MACHINE_ONLY, remoteReading, type MachineOnly } from "./remote-reading.ts"
 export { MACHINE_ONLY, type MachineOnly } from "./remote-reading.ts"
 import { RefusalError, isRefusal } from "@clawdline/core"
 
@@ -11,8 +12,7 @@ import { RefusalError, isRefusal } from "@clawdline/core"
  * `api.ts` reads `/v1/settings` here: the route belongs to this page and to
  * nothing else. It is behind **this machine's own token** — it names the relay,
  * the account, the machine's key fingerprint and every enrolled viewer — so a
- * paired phone reading this window over a tunnel gets a refusal, and this card
- * says so rather than drawing an empty one.
+ * paired phone is told to use the local console before requesting that data.
  *
  * The shape is hand-written rather than generated from `api/v1/`. That is a
  * deliberate, recorded gap: regenerating the contract rewrites two files that
@@ -114,6 +114,8 @@ export async function readCloudStatus(): Promise<CloudStatus | MachineOnly | nul
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10_000)
   try {
+    const owner = await readLocalOwnership(controller.signal)
+    if (owner !== true) return owner === false ? MACHINE_ONLY : null
     const res = await fetch(client.url("/v1/cloud/status"), { signal: controller.signal })
     return await remoteReading<CloudStatus>(res)
   } catch {

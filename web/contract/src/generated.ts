@@ -3743,6 +3743,12 @@ export interface Health {
    * shows the pairing page; the Swift app's page reads the same field.
    */
   authed: boolean
+
+  /**
+   * True when this request used the machine’s own local credential. Omitted for
+   * other callers. The console uses it to offer local-only controls.
+   */
+  local_owner?: boolean
   ok: boolean
 
   /**

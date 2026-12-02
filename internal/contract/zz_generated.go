@@ -3242,7 +3242,11 @@ type Health struct {
 	// (EventSource reports a failure and never a reason). `false` is what shows the
 	// pairing page; the Swift app's page reads the same field.
 	Authed bool `json:"authed"`
-	OK     bool `json:"ok"`
+
+	// True when this request used the machine’s own local credential. Omitted for
+	// other callers. The console uses it to offer local-only controls.
+	LocalOwner bool `json:"local_owner,omitempty"`
+	OK         bool `json:"ok"`
 
 	// Whether a password has been set, so a page offers the password door only when
 	// there is one behind it. The Swift app's health says the same.

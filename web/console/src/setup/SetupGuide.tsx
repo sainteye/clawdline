@@ -18,6 +18,7 @@ import {
 import { settingsFailureSentence } from "../pages/settings/window/failure.js"
 import { QR_QUIET, encodeQr, qrPath } from "../pages/settings/window/qr.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
+import { useLocalOwner } from "../machine/use-local-owner.js"
 import { localPlatform } from "../legacy/devices-bridge.js"
 import { completionChange, parseSkipped, readSetup, setupChip, setupItems, type SetupItem, type SetupReading } from "./progress.js"
 import "./setup.css"
@@ -68,7 +69,8 @@ function appBridge(): { postMessage: (body: unknown) => void } | null {
 }
 
 export function SetupGuide({ autoOpen }: { autoOpen?: boolean }) {
-  return servedHere() ? <Guide autoOpen={autoOpen} /> : null
+  const owner = useLocalOwner()
+  return servedHere() && owner ? <Guide autoOpen={autoOpen} /> : null
 }
 
 function Guide({ autoOpen }: { autoOpen?: boolean }) {

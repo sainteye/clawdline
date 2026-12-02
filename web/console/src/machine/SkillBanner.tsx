@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { client, followsRelay } from "../client.js"
+import { client } from "../client.js"
+import { useLocalOwner } from "./use-local-owner.js"
 import { useRead } from "../reads/hooks.js"
 import { nextWord } from "../next-strings.js"
 import { SKILL_BANNER_DISMISSED_KEY, skillOffer, skillResult, type SkillOffer, type SkillResult } from "./skill-model.js"
@@ -44,8 +45,8 @@ async function call(method: string, path: string): Promise<{ status: number; par
  * wrong screen to change a computer's assistant configuration from.
  */
 export function SkillBanner() {
-  const [relayed] = useState(followsRelay)
-  const offered = useRead(relayed ? null : "skill", async (): Promise<SkillOffer> => {
+  const owner = useLocalOwner()
+  const offered = useRead(owner ? "skill" : null, async (): Promise<SkillOffer> => {
     const answer = await call("GET", "/v1/skill")
     return answer?.status === 200 ? skillOffer(answer.parsed, dismissedSignature()) : { kind: "none" }
   })
@@ -54,7 +55,7 @@ export function SkillBanner() {
   const [result, setResult] = useState<SkillResult | null>(null)
   const [closed, setClosed] = useState(false)
 
-  if (closed || (offer.kind === "none" && !result)) return null
+  if (!owner || closed || (offer.kind === "none" && !result)) return null
 
   const press = async () => {
     if (sending) return

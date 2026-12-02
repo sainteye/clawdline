@@ -1,3 +1,4 @@
+import { isLocalOwner, readMachineHealth } from "../health-feed.ts"
 // The Devices page's way into its copied module.
 //
 // `js/view/devices.js` began as the Swift app's. It is bound here as
@@ -200,22 +201,6 @@ export function forgetLocalPlatform(): void {
 }
 
 /**
- * Whether this browser can read the daemon serving this page right now.
- * Unlike the platform, this is never cached: a stopped daemon is the exact
- * change the Devices page is meant to report on its next load.
- */
-export async function localReachability(read: typeof fetch = fetch): Promise<"current" | "unknown"> {
-  try {
-    const res = await read("/v1/health", { credentials: "same-origin", cache: "no-store" })
-    if (!res.ok) return "unknown"
-    const body = (await res.json()) as { ok?: unknown }
-    return typeof body?.ok === "boolean" ? "current" : "unknown"
-  } catch {
-    return "unknown"
-  }
-}
-
-/**
  * The kind word this page puts in front of the machine's name.
  *
  * It is `machinePresentation`'s mapping (`js/session/selection.js`) for the
@@ -240,7 +225,10 @@ export function localMachineKind(os: string | null): "mac" | "linux" | "unknown"
  */
 export async function localMachines(thisMachine: string, read: typeof fetch = fetch): Promise<MachineAnswer> {
   const copy = T as Record<string, string>
-  const [os, freshness] = await Promise.all([localPlatform(read), localReachability(read)])
+  const health = await readMachineHealth(read)
+  const freshness = health !== null && typeof health === "object" && "ok" in health &&
+    typeof health.ok === "boolean" ? "current" : "unknown"
+  const os = isLocalOwner(health) ? await localPlatform(read) : null
   const kind = localMachineKind(os)
   const name = kind === "mac" ? copy.webMachineThisMac : thisMachine
   const prefix = kind === "mac" ? copy.webMachineMac : kind === "linux" ? copy.webMachineLinux : ""

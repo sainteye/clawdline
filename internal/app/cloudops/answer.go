@@ -36,6 +36,8 @@ type Refusal struct {
 	// Detail is filtered by code before it reaches a viewer (§11.6), so a path
 	// or a title cannot cross inside it by accident.
 	Detail map[string]any
+	// Field is an optional fixed tag for machine-local refusal statistics.
+	Field string
 	// Layer defaults to mac_preflight: a refusal decided before this machine's
 	// own routes were asked.
 	Layer string
@@ -200,8 +202,10 @@ func (b Bridge) publish(cmd Command, p plan, r Refusal, ok json.RawMessage) Answ
 	if r.Code == "" {
 		return b.settle(p, 200, "", ok, nil)
 	}
-	return b.settle(p, r.Status, r.Code, nil,
+	answer := b.settle(p, r.Status, r.Code, nil,
 		errorObject(bridgeRefusalBase(r), r.Code, r.Layer, cmd.Sequence, r.Detail))
+	answer.Field = r.Field
+	return answer
 }
 
 func bridgeRefusalBase(r Refusal) map[string]any {

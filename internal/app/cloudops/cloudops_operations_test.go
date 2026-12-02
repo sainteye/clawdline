@@ -1223,12 +1223,13 @@ func TestSessionsSnapshotAnswersTheIdsThePublisherStated(t *testing.T) {
 	// The publisher's refusal crosses as itself.
 	busy := Bridge{MachineID: "mac-01", Sessions: func(context.Context) (SessionsStated, *Refusal) {
 		return SessionsStated{}, &Refusal{Status: 429, Code: "cloud_read_busy", Message: "busy",
-			Detail: map[string]any{"limit": 64, "retry_after": 5}}
+			Field: "session_row_queue_full", Detail: map[string]any{"limit": 64, "retry_after": 5}}
 	}}
 	answer := busy.Handle(context.Background(), request(t, ClassCtl,
 		map[string]any{"type": "sessions.snapshot", "session": MachineReplySession, "request": "req-2"}))
-	if answer.Code != "cloud_read_busy" || answer.Status != 429 || answer.Name != "read:req-2" {
-		t.Fatalf("answered %+v", answer)
+	if answer.Code != "cloud_read_busy" || answer.Status != 429 || answer.Name != "read:req-2" ||
+		answer.Field != "session_row_queue_full" || strings.Contains(string(answer.Payload), answer.Field) {
+		t.Fatalf("answered %+v with payload %s", answer, answer.Payload)
 	}
 
 	if !AsksForSessions([]byte(`{"type":"sessions.snapshot","session":"__clawdline_machine__","request":"r"}`)) {

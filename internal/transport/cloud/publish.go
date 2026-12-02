@@ -658,25 +658,28 @@ func (p *Publisher) StateRow(ctx context.Context, sender, id string) (cloudops.S
 			Message: "This machine has not started publishing its Sessions yet; try again shortly."}
 	}
 	key := sender + "\x00" + id
-	if last, ok := p.rowAsked[key]; ok && p.now().Sub(last) < SessionRowEvery {
+	now := p.now()
+	if last, ok := p.rowAsked[key]; ok && now.Sub(last) < SessionRowEvery {
 		p.mu.Unlock()
 		return cloudops.SessionsStated{}, &cloudops.Refusal{Status: 429, Code: "cloud_read_busy",
 			Message: "This Session's row was asked for a moment ago; try again shortly.",
+			Field:   "session_row_rate_limit",
 			Detail:  map[string]any{"retry_after": 1}}
 	}
 	for asked, last := range p.rowAsked {
-		if p.now().Sub(last) >= SessionRowEvery {
+		if now.Sub(last) >= SessionRowEvery {
 			delete(p.rowAsked, asked)
 		}
 	}
-	p.rowAsked[key] = p.now()
-	rows := p.rows
-	p.mu.Unlock()
 	select {
-	case rows <- rowAsk{id: id, answer: answer}:
+	case p.rows <- rowAsk{id: id, answer: answer}:
+		p.rowAsked[key] = now
+		p.mu.Unlock()
 	default:
+		p.mu.Unlock()
 		return cloudops.SessionsStated{}, &cloudops.Refusal{Status: 429, Code: "cloud_read_busy",
 			Message: "This machine is already stating its Sessions to many viewers; try again shortly.",
+			Field:   "session_row_queue_full",
 			Detail:  map[string]any{"limit": SessionRowAsksLimit, "retry_after": 1}}
 	}
 	select {

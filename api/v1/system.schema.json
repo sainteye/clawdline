@@ -136,6 +136,7 @@
         "api_level": { "description": "Which set of routes this daemon answers: `api_level` in api/v1/routes.json when it was built, raised every time a route is added or removed. A console compares it with a feature's `requiresApiLevel` before it offers the feature. Absent from a daemon built before 2026-10-06, and from a reading that could not learn it; absent is unknown, not zero.", "type": "integer" },
         "at": { "type": "integer" },
         "authed": { "description": "Whether the credential this request carried — the cookie or a bearer token — is one this machine lets in. It is about the asker and nothing else, and it is how a page tells \"this browser is not let in\" from \"the daemon is not running\" (EventSource reports a failure and never a reason). `false` is what shows the pairing page; the Swift app's page reads the same field.", "type": "boolean" },
+        "local_owner": { "description": "True when this request used the machine’s own local credential. Omitted for other callers. The console uses it to offer local-only controls.", "type": "boolean" },
         "ok": { "type": "boolean" },
         "password": { "description": "Whether a password has been set, so a page offers the password door only when there is one behind it. The Swift app's health says the same.", "type": "boolean" },
         "reason": { "description": "Why `ok` is false, when it is. Absent when ok. The name only: what is behind it is in Diagnostics.", "$ref": "#/$defs/HealthReason" },

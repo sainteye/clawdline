@@ -1,3 +1,4 @@
+import { useLocalOwner } from "../machine/use-local-owner.js"
 import { QuotaSetting } from "../provider-quota/QuotaSetting.js"
 import { DisplayPrefsBlock } from "./settings/DisplayPrefsBlock.js"
 import { SurveySettingsLink } from "../onboarding/Survey.js"
@@ -103,8 +104,10 @@ function notifySay(T: Record<string, string>, state: string): string {
 function SettingsPage({ shown }: { shown: boolean }) {
   const T = L.strings
   const cloud = followsRelay()
-  const [tab, setTab] = useState(() => asksForUpdatePanel(location.hash) ? 2 : asksForComputerSettings(location.hash) ? COMPUTER_TAB : 0)
-  const paneNames = settingsPanes(cloud)
+  const owner = useLocalOwner() === true
+  const [selectedTab, setTab] = useState(() => asksForUpdatePanel(location.hash) ? 2 : asksForComputerSettings(location.hash) ? COMPUTER_TAB : 0)
+  const paneNames = settingsPanes(cloud, owner)
+  const tab = Math.min(selectedTab, paneNames.length - 1)
   const tabs = [
     nextWord("settingsGeneralTab"),
     catalogWord("settings", "workTab"),
@@ -113,7 +116,7 @@ function SettingsPage({ shown }: { shown: boolean }) {
     nextWord("settingsChromeTab"),
     catalogWord("computer", "title"),
     ...(!cloud ? [catalogWord("settings", "machineTab"), W.settingsVoice, W.settingsRemote,
-      W.settingsOrchestrator, catalogWord("dispatchPolicy", "navTitle")] : [W.settingsRemote, W.settingsVoice]),
+      W.settingsOrchestrator, ...(owner ? [catalogWord("dispatchPolicy", "navTitle")] : [])] : [W.settingsRemote, W.settingsVoice]),
   ]
   // `enter` has not run until the page has been shown once; before that the
   // blocks it draws are as the markup has them.

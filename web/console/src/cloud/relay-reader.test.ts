@@ -2311,6 +2311,12 @@ test("the role rows' snapshots are one read on a machine that lists the batch, o
   assert.deepEqual(rows[0], { conversation_id: "c1", snapshot_id: "snap.c1", definition_id: "persona.a", scope_id: "repo.a",
     skills: [{ id: "skill.a", version: "1", name: { en: "A" }, purpose: { en: "P" }, icon: { accent: "#fff", cells: [] } }] }, "the row form: no content, enabled only")
   implemented = true
+  const descriptors = new Map([["mac-a", { app: { api_level: 140 } }]])
+  Object.assign(client, { orchestratorSnapshots: descriptors })
+  client.reads = []
+  assert.equal((await r.fetch("/v1/squad/session-snapshots?conversation=c1,c2")).status, 200)
+  assert.deepEqual(client.reads.map(read => read.word), ["squad-session-snapshot", "squad-session-snapshot"])
+  descriptors.set("mac-a", { app: { api_level: 141 } })
   client.reads = []
   assert.equal((await r.fetch("/v1/squad/session-snapshots?conversation=c1,c2")).status, 200)
   assert.deepEqual(client.reads, [{ machine: "mac-a", word: "squad-session-snapshots", body: { conversations: "c1,c2" } }])
