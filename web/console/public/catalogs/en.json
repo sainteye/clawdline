@@ -15358,5 +15358,11 @@
   "computer.why.computer_audit_unavailable": "the computer could not record the action",
   "computer.why.computer_state_write_failed": "the computer could not save the change",
   "computer.why.computer_wrong_machine": "the machine for this panel is no longer available",
-  "computer.why.computer_failed": "the computer could not complete the request"
+  "computer.why.computer_failed": "the computer could not complete the request",
+  "computer.quarantinedBanner": "The computer driver was quarantined after a fault. Agents cannot use the computer until you reset it.",
+  "computer.clearQuarantine": "Reset driver & resume",
+  "computer.quarantineCleared": "The driver was reset and computer control resumed.",
+  "computer.outcomeUnknown": "Could not confirm whether this action completed. Check the screen before trying again.",
+  "computer.auditStopped": "Stopped",
+  "computer.auditUnknown": "Could not confirm"
 }

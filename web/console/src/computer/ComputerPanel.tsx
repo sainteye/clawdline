@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { captureMachineFetch } from "../cloud/install.js"
 import { computerApi, type ComputerFetch } from "./api.js"
 import { canSendInput, ComputerLive, pictureClick, type LiveState } from "./live.js"
-import { cw, computerWhy, notifyHandbackFailure } from "./words.js"
+import { cw, computerFailure, computerWhy, notifyHandbackFailure } from "./words.js"
 import "./computer.css"
 
 /** The same live Computer panel in Sessions and Bots. Only Take over asks for a lease. */
@@ -93,11 +93,13 @@ export function ComputerPanel({ open, onClose, fetchFn, opener }: {
       <div className="browser-stopped" role="alert"><p>{cw("stoppedBanner")}</p>
         <button type="button" className="chip" disabled={s.busy} onClick={() => void live.current?.resume()}>{cw("resume")}</button></div>
       {stopFeedback}
-      {s.actError ? <p className="said bad" role="alert">{cw("actFailed", { reason: computerWhy(s.actError) })}</p> : null}
+      {s.actError ? <p className="said bad" role="alert">{computerFailure(s.actError, "actFailed")}</p> : null}
     </> : <>
       {!status && !s?.readError && <p className="computer-holder" role="status">{cw("loading")}</p>}
       {status && <p className="computer-holder" role="status">{holder}</p>}
-      {status?.quarantined && <p className="said bad" role="alert">{cw("driverQuarantined")}</p>}
+      {status?.quarantined && <div className="browser-stopped computer-quarantine" role="alert"><p>{cw("quarantinedBanner")}</p>
+        <button type="button" className="chip" disabled={s?.busy || s?.stopping} aria-busy={s?.busy || undefined}
+          onClick={() => void live.current?.clearQuarantine()}>{cw("clearQuarantine")}</button></div>}
       {status?.enabled === false && <p className="say">{cw("disabledPanel")}</p>}
       <div className="computer-actions">
         {controlling
@@ -134,7 +136,7 @@ export function ComputerPanel({ open, onClose, fetchFn, opener }: {
           <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("scroll", { dx: 0, dy: 5 })}>{cw("scrollDown")}</button>
         </div>
       </>}
-      {s?.actError ? <p className="said bad" role="alert">{cw("actFailed", { reason: computerWhy(s.actError) })}</p> : null}
+      {s?.actError ? <p className="said bad" role="alert">{computerFailure(s.actError, "actFailed")}</p> : null}
       {handbackError ? <p className="said bad" role="alert">{cw("handbackFailed", { reason: computerWhy(handbackError) })}</p> : null}
     </>}
   </section>

@@ -38,12 +38,23 @@ export class ComputerRefusal extends Error {
   code: string
   status: number
   holderName: string
-  constructor(code: string, status: number, message: string, holderName = "") {
+  /** What Cloud could vouch for about a write's effect: "unknown" when it may have run. */
+  outcome: string
+  constructor(code: string, status: number, message: string, holderName = "", outcome = "") {
     super(message || code)
     this.code = code
     this.status = status
     this.holderName = holderName
+    this.outcome = outcome
   }
+}
+
+/** Codes after which the computer may have carried the action out without confirming it. */
+const UNCONFIRMED = new Set(["computer_timeout", "computer_driver_unavailable"])
+
+/** Whether an action may have run although it was not confirmed, so trying again blindly could repeat it. */
+export function outcomeUnknown(error: unknown): boolean {
+  return error instanceof ComputerRefusal && (error.outcome === "unknown" || UNCONFIRMED.has(error.code))
 }
 
 export function refusalCode(error: unknown): string {
@@ -70,7 +81,8 @@ export function computerApi(fetchFn: ComputerFetch) {
     }
     if (!res.ok || parsed?.ok === false) {
       const code = typeof parsed?.code === "string" ? parsed.code : res.status === 403 ? "computer_forbidden" : "computer_failed"
-      throw new ComputerRefusal(code, res.status, typeof parsed?.error === "string" ? parsed.error : "", typeof parsed?.holder_name === "string" ? parsed.holder_name : "")
+      throw new ComputerRefusal(code, res.status, typeof parsed?.error === "string" ? parsed.error : "",
+        typeof parsed?.holder_name === "string" ? parsed.holder_name : "", typeof parsed?.outcome === "string" ? parsed.outcome : "")
     }
     return parsed as T
   }
@@ -80,7 +92,8 @@ export function computerApi(fetchFn: ComputerFetch) {
     saveSettings: (update: ComputerSettingsUpdate) => call<{ settings: ComputerSettings }>("POST", "/v1/computer/settings", update).then((r) => r.settings),
     audit: (limit = 50, signal?: AbortSignal) => call<{ rows: ComputerAuditRow[]; audit_write_failed: boolean }>("GET", `/v1/computer/audit?limit=${limit}`, undefined, signal),
     stop: () => call<unknown>("POST", "/v1/computer/stop", {}),
-    resume: () => call<unknown>("POST", "/v1/computer/resume", {}),
+    /** `clearQuarantine` also resets a driver quarantined after a fault. */
+    resume: (opts: { clearQuarantine?: boolean } = {}) => call<unknown>("POST", "/v1/computer/resume", opts.clearQuarantine ? { clear_quarantine: true } : {}),
     control: (action: "takeover" | "renew" | "handback", panelID: string, controlEpoch?: number) =>
       call<{ control?: ComputerHuman }>("POST", "/v1/computer/control", { action, panel_id: panelID, ...(controlEpoch ? { control_epoch: controlEpoch } : {}) }),
     snapshot: (panelID: string, signal?: AbortSignal) => call<ComputerSnapshot>("POST", "/v1/computer/person/snapshot", { panel_id: panelID }, signal),

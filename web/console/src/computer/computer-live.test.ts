@@ -296,3 +296,67 @@ test("every Computer word is served in English and Taiwan Traditional Chinese wi
     }
   }
 })
+
+test("a quarantined driver resets through resume with clear_quarantine, from the live panel", async () => {
+  let quarantined = true
+  const { calls, api } = machine({
+    "/v1/computer/status": () => ({ ...baseStatus, quarantined }),
+    "/v1/computer/person/snapshot": () => screen,
+    "/v1/computer/resume": (body) => { if (body?.clear_quarantine) quarantined = false; return {} },
+  })
+  const live = new ComputerLive(api, "pq", () => {}, { timers: manualTimers().timers })
+  await live.poll()
+  assert.equal(live.state.status?.quarantined, true)
+  assert.equal(await live.clearQuarantine(), true)
+  await tick(); await tick()
+  assert.deepEqual(calls.find((c) => c.path === "/v1/computer/resume")?.body, { clear_quarantine: true })
+  assert.equal(live.state.status?.quarantined, false)
+  assert.equal(await live.clearQuarantine(), false, "nothing to reset once the driver is healthy")
+  await api.resume()
+  assert.deepEqual(calls.filter((c) => c.path === "/v1/computer/resume").at(-1)?.body, {}, "a plain resume does not clear a quarantine")
+})
+
+/** Show a served catalog for `run`, with the little of a document the catalog writes to. */
+async function inCatalog(lang: "en" | "zh-Hant", run: () => void | Promise<void>) {
+  const { activateCatalog, resetCatalogForTest } = await import("../catalog.ts")
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document")
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { documentElement: { lang: "en", dir: "ltr", setAttribute() {} } } })
+  try {
+    activateCatalog(JSON.parse(readFileSync(new URL(`../../public/catalogs/${lang}.json`, import.meta.url), "utf8")), lang)
+    await run()
+  } finally {
+    resetCatalogForTest()
+    if (previous) Object.defineProperty(globalThis, "document", previous)
+    else Reflect.deleteProperty(globalThis, "document")
+  }
+}
+
+test("an action whose outcome is unknown says to check the screen, not that it failed", async () => {
+  const { computerFailure } = await import("./words.ts")
+  const { outcomeUnknown } = await import("./api.ts")
+  const cloudUnknown = new ComputerRefusal("receipt_outcome_unknown", 504, "", "", "unknown")
+  const timeout = new ComputerRefusal("computer_timeout", 504, "")
+  const driver = new ComputerRefusal("computer_driver_unavailable", 503, "")
+  const refused = new ComputerRefusal("computer_app_not_allowed", 403, "")
+  for (const error of [cloudUnknown, timeout, driver]) assert.equal(outcomeUnknown(error), true, error.code)
+  assert.equal(outcomeUnknown(refused), false)
+  const viaCloud = computerApi(async () => new Response(JSON.stringify({ ok: false, code: "receipt_outcome_unknown", outcome: "unknown" }), { status: 504 }))
+  const kept = await viaCloud.stop().catch((e: unknown) => e)
+  assert.equal((kept as ComputerRefusal).outcome, "unknown", "the relay's outcome is kept on the refusal")
+  for (const [lang, said] of [["en", "Could not confirm whether this action completed. Check the screen before trying again."], ["zh-Hant", "無法確認操作是否已完成，重試前請先查看畫面。"]] as const) {
+    await inCatalog(lang, () => {
+      assert.equal(computerFailure(timeout, "actFailed"), said)
+      assert.equal(computerFailure(cloudUnknown, "saveFailed"), said)
+      assert.doesNotMatch(computerFailure(refused, "actFailed"), /confirm|確認/)
+    })
+  }
+})
+
+test("the record's outcomes and the person's own rows are shown in the person's language", async () => {
+  const { auditOutcomeWord, cw } = await import("./words.ts")
+  await inCatalog("zh-Hant", () => {
+    assert.deepEqual(["ok", "completed", "stopped", "unknown"].map(auditOutcomeWord), ["完成", "完成", "已停止", "無法確認"])
+    assert.equal(auditOutcomeWord("something_new"), "something_new")
+    assert.equal(cw("auditPerson"), "本人")
+  })
+})
