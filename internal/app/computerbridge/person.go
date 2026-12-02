@@ -3,6 +3,7 @@ package computerbridge
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 
 	"github.com/sainteye/clawdline/internal/domain/computer"
 )
@@ -106,7 +107,11 @@ func (b *Bridge) PersonSnapshot(ctx context.Context, deviceID, panelID string) (
 	}
 	epoch := b.controlEpoch
 	b.mu.Unlock()
-	req := computer.CallRequest{Tool: computer.ToolGetDesktopState, Args: map[string]json.RawMessage{}, Session: "clawdline-person-" + deviceID}
+	req := computer.CallRequest{Tool: computer.ToolGetDesktopState, Args: map[string]json.RawMessage{
+		// Without a bound the driver captures at native resolution, which on
+		// a Retina display exceeds what a panel snapshot may carry.
+		"max_image_dimension": json.RawMessage(strconv.Itoa(MaxSnapshotDimension)),
+	}, Session: "clawdline-person-" + deviceID}
 	resp, err := b.dispatch(ctx, epoch, req, b.personCaptureGate)
 	if err != nil {
 		return computer.CallResponse{}, 0, err
@@ -161,10 +166,8 @@ func (b *Bridge) PersonInput(ctx context.Context, deviceID, panelID string, cont
 	b.mu.Unlock()
 	req := computer.CallRequest{Tool: tool, Args: args, Session: "clawdline-person-" + deviceID}
 	_, err = b.dispatch(ctx, controlEpoch, req, gate)
-	row := AuditRow{Person: true, Op: tool, Outcome: "completed"}
-	if err != nil {
-		row.Outcome, row.RefusalCode = "refused", computer.CodeOf(err)
-	}
+	row := AuditRow{Person: true, Op: tool}
+	row.Outcome, row.RefusalCode = outcomeOf(err)
 	if computer.IsPrivateInput(tool) {
 		row.TextLength = privateLength(raw)
 	}

@@ -3,6 +3,8 @@ package computerbridge
 import (
 	"context"
 	"encoding/json"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/domain/computer"
 )
@@ -10,15 +12,10 @@ import (
 // SecretInput names the field a secret goes into. It carries no secret.
 type SecretInput struct {
 	ElementToken string `json:"element_token"`
-	DeliveryMode string `json:"delivery_mode,omitempty"`
 }
 
 func (r SecretInput) raw() json.RawMessage {
-	m := map[string]string{"element_token": r.ElementToken}
-	if r.DeliveryMode != "" {
-		m["delivery_mode"] = r.DeliveryMode
-	}
-	out, _ := json.Marshal(m)
+	out, _ := json.Marshal(map[string]string{"element_token": r.ElementToken})
 	return out
 }
 
@@ -53,12 +50,11 @@ func (b *Bridge) preflightSecret(ctx context.Context, actor computer.Actor, req 
 }
 
 func snapshotOf(token string) string {
-	for i := 0; i < len(token); i++ {
-		if token[i] == ':' {
-			return token[:i]
-		}
+	snap, _, ok := strings.Cut(token, ":")
+	if !ok {
+		return ""
 	}
-	return ""
+	return snap
 }
 
 // PreflightSecretInput checks a secret target without sending anything.
@@ -71,7 +67,7 @@ func (b *Bridge) PreflightSecretInput(ctx context.Context, actor computer.Actor,
 // ExecuteSecretInput verifies the target again and types the secret. The
 // secret and the driver's reply are never returned, logged or kept.
 func (b *Bridge) ExecuteSecretInput(ctx context.Context, actor computer.Actor, req SecretInput, secret []byte) error {
-	n := len([]rune(string(secret)))
+	n := utf8.RuneCount(secret)
 	if len(secret) == 0 || len(secret) > MaxStdinTextBytes {
 		err := badRequest("a secret must be 1 to %d bytes", MaxStdinTextBytes)
 		b.recordSecret(actor, "secret_input", 0, err)
@@ -87,22 +83,28 @@ func (b *Bridge) ExecuteSecretInput(ctx context.Context, actor computer.Actor, r
 	for k, v := range a.args {
 		args[k] = v
 	}
-	recheck := func() error { return b.gateLocked(actor, computer.ToolSetValue) }
-	_, err = b.dispatch(ctx, a.lease.controlEpoch, computer.CallRequest{Tool: computer.ToolSetValue, Args: args, Session: sessionName(actor, a.lease.lockEpoch)}, recheck)
+	recheck := func() error {
+		if err := b.leaseHeldLocked(a.lease.lockEpoch); err != nil {
+			return err
+		}
+		return b.gateLocked(actor, computer.ToolSetValue)
+	}
+	sreq := computer.CallRequest{Tool: computer.ToolSetValue, Args: args, Session: sessionName(actor, a.lease.lockEpoch), PID: a.bound.pid}
+	_, err = b.dispatch(ctx, a.lease.controlEpoch, sreq, recheck)
 	for i := range value {
 		value[i] = 0
 	}
 	if err != nil && computer.CodeOf(err) == "" {
-		err = computer.Refuse(computer.CodeDriverUnavailable, "the secret could not be entered")
+		r := computer.Refuse(computer.CodeDriverUnavailable, "the secret could not be entered")
+		r.Detail = DetailDeliveryUnknown
+		err = r
 	}
 	b.recordSecret(actor, "secret_input", n, err)
 	return err
 }
 
 func (b *Bridge) recordSecret(actor computer.Actor, op string, n int, err error) {
-	row := AuditRow{ActorKind: actor.Kind, ActorID: actor.ID, Op: op, TextLength: n, Outcome: "completed"}
-	if err != nil {
-		row.Outcome, row.RefusalCode = "refused", computer.CodeOf(err)
-	}
+	row := AuditRow{ActorKind: actor.Kind, ActorID: actor.ID, Op: op, TextLength: n}
+	row.Outcome, row.RefusalCode = outcomeOf(err)
 	_ = b.audit.append(row)
 }

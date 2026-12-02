@@ -38,26 +38,46 @@ func (b *Bridge) admit(ctx context.Context, actor computer.Actor, tool string, r
 	if err != nil {
 		return admitted{}, err
 	}
-	l, err := b.acquire(ctx, actor)
+	l, acquiredNew, err := b.acquire(ctx, actor)
 	if err != nil {
 		return admitted{}, err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// A refusal after the wait gives the lock back only when this call took
+	// it, or when the actor may no longer hold it at all; a refused call
+	// never drops a lock the actor's earlier calls are working under.
 	if err := b.gateLocked(actor, tool); err != nil {
-		b.releaseIfHeldLocked(l.lockEpoch)
+		if acquiredNew || grantRevoked(err) {
+			b.releaseIfHeldLocked(l.lockEpoch)
+		}
 		return admitted{}, err
 	}
 	if _, err := parseArgs(tool, raw, b.settings.AllowForeground); err != nil {
-		b.releaseIfHeldLocked(l.lockEpoch)
+		if acquiredNew {
+			b.releaseIfHeldLocked(l.lockEpoch)
+		}
 		return admitted{}, err
 	}
 	got, err := b.bindLocked(actor, tool, args, l.lockEpoch)
 	if err != nil {
+		if acquiredNew {
+			b.releaseIfHeldLocked(l.lockEpoch)
+		}
 		return admitted{}, err
 	}
 	l.controlEpoch = b.controlEpoch
 	return admitted{lease: l, args: args, bound: got}, nil
+}
+
+// grantRevoked is a gate refusal that withdraws the actor's right to hold
+// the lock at all, not merely this one call.
+func grantRevoked(err error) bool {
+	switch computer.CodeOf(err) {
+	case computer.CodeStopped, computer.CodeDisabled, computer.CodeGrantExpired:
+		return true
+	}
+	return false
 }
 
 func (b *Bridge) releaseIfHeldLocked(lockEpoch uint64) {
@@ -193,13 +213,14 @@ func (b *Bridge) dispatch(ctx context.Context, controlEpoch uint64, req computer
 		return resp, err
 	}
 	if quarantine {
+		// The generation is recorded before the kill, under mu, so a
+		// ClearQuarantine racing this kill compares against the driver that
+		// left the outcome unknown, never a stale zero.
 		st := b.opts.Driver.Status(context.Background())
 		b.mu.Lock()
 		b.quarGen = st.Generation
 		b.mu.Unlock()
-		kctx, kcancel := context.WithTimeout(context.Background(), b.opts.CallTimeout)
-		_ = b.opts.Driver.QuarantineKill(kctx)
-		kcancel()
+		b.quarantineKill()
 	}
 	r := computer.Refuse(computer.CodeDriverUnavailable, "the driver failed; the action's outcome is unknown")
 	if timedOut {
@@ -215,7 +236,19 @@ func (b *Bridge) ClearQuarantine(ctx context.Context) error {
 	if b.opts.Driver == nil {
 		return computer.Refuse(computer.CodeDriverMissing, "no computer driver is installed")
 	}
+	b.mu.Lock()
+	quarantined, gen := b.quarantined, b.quarGen
+	b.mu.Unlock()
+	if !quarantined {
+		return nil
+	}
 	st := b.opts.Driver.Status(ctx)
+	if st.State == computer.DriverRunning && st.Generation == gen {
+		// The kill that followed the unknown outcome may have lost a race
+		// or failed; try it once more before refusing.
+		b.quarantineKill()
+		st = b.opts.Driver.Status(ctx)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.quarantined {
@@ -229,20 +262,33 @@ func (b *Bridge) ClearQuarantine(ctx context.Context) error {
 	return nil
 }
 
+func (b *Bridge) quarantineKill() {
+	kctx, kcancel := context.WithTimeout(context.Background(), b.opts.CallTimeout)
+	defer kcancel()
+	_ = b.opts.Driver.QuarantineKill(kctx)
+}
+
+// outcomeOf classifies an error for the audit: an action whose delivery is
+// unknown is "unknown", any other error "refused".
+func outcomeOf(err error) (outcome string, code computer.RefusalCode) {
+	if err == nil {
+		return "completed", ""
+	}
+	var refusal *computer.RefusalError
+	if errors.As(err, &refusal) && refusal.Detail == DetailDeliveryUnknown {
+		return string(StateUnknown), computer.CodeOf(err)
+	}
+	return "refused", computer.CodeOf(err)
+}
+
 // DetailDeliveryUnknown marks a refusal whose action may or may not have
 // reached the computer; only those audit as unknown.
 const DetailDeliveryUnknown = "delivery unknown"
 
 // record writes the audit row. Private input keeps only its length.
 func (b *Bridge) record(actor computer.Actor, tool, app string, raw json.RawMessage, epoch uint64, err error) {
-	row := AuditRow{ActorKind: actor.Kind, ActorID: actor.ID, Op: tool, App: app, LockEpoch: epoch, Outcome: "completed"}
-	if err != nil {
-		row.Outcome, row.RefusalCode = "refused", computer.CodeOf(err)
-		var refusal *computer.RefusalError
-		if errors.As(err, &refusal) && refusal.Detail == DetailDeliveryUnknown {
-			row.Outcome = string(StateUnknown)
-		}
-	}
+	row := AuditRow{ActorKind: actor.Kind, ActorID: actor.ID, Op: tool, App: app, LockEpoch: epoch}
+	row.Outcome, row.RefusalCode = outcomeOf(err)
 	if computer.IsPrivateInput(tool) {
 		row.TextLength = privateLength(raw)
 	}

@@ -119,9 +119,9 @@ func (b *Bridge) StopBy(actor *computer.Actor) error {
 	b.advanceControlLocked()
 	err := b.persistSettingsLocked()
 	b.mu.Unlock()
-	row := auditRow{Person: true, Op: "stop", Outcome: "stopped"}
+	row := AuditRow{Person: true, Op: "stop", Outcome: "stopped"}
 	if actor != nil {
-		row = auditRow{ActorKind: actor.Kind, ActorID: actor.ID, Op: "stop", Outcome: "stopped"}
+		row = AuditRow{ActorKind: actor.Kind, ActorID: actor.ID, Op: "stop", Outcome: "stopped"}
 	}
 	if aerr := b.audit.append(row); aerr != nil && err == nil {
 		r := computer.Refuse(computer.CodeStateWriteFailed, "stopped; the audit could not record it")
@@ -146,6 +146,6 @@ func (b *Bridge) Resume() error {
 	}
 	b.stateError = false
 	b.mu.Unlock()
-	_ = b.audit.append(auditRow{Person: true, Op: "resume", Outcome: "ok"})
+	_ = b.audit.append(AuditRow{Person: true, Op: "resume", Outcome: "ok"})
 	return nil
 }

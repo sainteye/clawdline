@@ -1,6 +1,9 @@
 package computer
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // The closed catalog of sixteen tools an agent may call.
 const (
@@ -39,15 +42,6 @@ var forbidden = map[string]bool{
 	"new_session": true, "end_session": true,
 }
 
-func in(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
 // IsForbidden reports a tool that must never be allowed: the explicit list,
 // any browser_* tool, and recording, config or session tools.
 func IsForbidden(tool string) bool {
@@ -63,10 +57,10 @@ func IsForbidden(tool string) bool {
 }
 
 // IsAllowed reports a tool in the closed catalog.
-func IsAllowed(tool string) bool { return !IsForbidden(tool) && in(AllowedTools, tool) }
+func IsAllowed(tool string) bool { return !IsForbidden(tool) && slices.Contains(AllowedTools, tool) }
 
 // IsReadOnly reports a tool that does not act on the computer.
-func IsReadOnly(tool string) bool { return in(ReadOnlyTools, tool) }
+func IsReadOnly(tool string) bool { return slices.Contains(ReadOnlyTools, tool) }
 
 // IsMetadataOnly reports a read that shows no screen content, so it stays
 // allowed while a person has taken over.
