@@ -16601,7 +16601,7 @@
     "Name": "projects.codegraph_store_bytes",
     "Class": "buffer",
     "Unit": "bytes",
-    "Limit": 536870912,
+    "Limit": 2147483648,
     "WarnAt": 0,
     "AtLimit": "refuse",
     "Deviation": "",
