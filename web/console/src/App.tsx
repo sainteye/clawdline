@@ -13,6 +13,7 @@ import { QuotaBar } from "./provider-quota/QuotaBar.js"
 import { SessionStateFilterControl } from "./session/SessionStateFilter.js"
 import { matchesLocalStateFilter, stateFilterCounts, type SessionStateFilter } from "./session/state-filter.js"
 import { SurveyCoordinator } from "./onboarding/Survey.js"
+import { ComputerGlobalOverlay } from "./computer/ComputerGlobalOverlay.js"
 import { useCloudAccount } from "./cloud/account-context.js"
 import { catalogWord, catalogWordLanguage } from "./catalog.js"
 import { transparencyURL } from "./pages/transparency/public-url.js"
@@ -1407,6 +1408,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
         inert={assistants.opened || plugins.opened}
         accessory={<>{assistants.dock}{plugins.dock}<SessionBoardDock targets={boardTargets} /></>} />
       <Overlays />
+      <ComputerGlobalOverlay />
       {machine ? <MachineDashboard
         key={dashboardSource?.ownerScope ?? "local"}
         apiFetch={dashboardSource?.apiFetch}

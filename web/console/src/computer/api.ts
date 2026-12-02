@@ -19,7 +19,17 @@ export type ComputerStatus = {
   enabled: boolean; stopped: boolean; state_error: boolean; app_policy_mode: "allowlist" | "all_apps"
   allowed_apps: number; allow_foreground: boolean; grant_expires_at?: string
   holder?: ComputerActor; human?: ComputerHuman; quarantined: boolean; waiters: number; audit_write_failed: boolean
+  pending_approval?: ComputerApprovalRequest | null; approved_until?: string | null; last_view?: ComputerLastViewMeta | null
 }
+/** An agent action waiting for the person's pre-run approval. */
+export type ComputerApprovalRequest = {
+  id: string; actor_kind: "session" | "bot"; actor_id: string; actor_name: string; tool: string
+  app?: string; window_id?: string; created_at: string; expires_at: string
+}
+/** The latest picture an agent call captured, described without the picture. */
+export type ComputerLastViewMeta = { seq: number; captured_at: string; width: number; height: number; op: string; app?: string; actor_name: string }
+export type ComputerApprovalDecision = "once" | "15m" | "deny"
+export type ComputerPreview = { available: false } | (ComputerLastViewMeta & { available: true; media_type: string; image_base64: string })
 export type ComputerSettings = {
   enabled: boolean; stopped: boolean; app_policy_mode: "allowlist" | "all_apps"; allowed_apps: string[]
   allow_foreground: boolean; grant_expires_at?: string; updated_at?: string
@@ -100,6 +110,10 @@ export function computerApi(fetchFn: ComputerFetch) {
     saveSettings: (update: ComputerSettingsUpdate) => call<{ settings: ComputerSettings }>("POST", "/v1/computer/settings", update).then((r) => r.settings),
     audit: (limit = 50, signal?: AbortSignal) => call<{ rows: ComputerAuditRow[]; audit_write_failed: boolean }>("GET", `/v1/computer/audit?limit=${limit}`, undefined, signal),
     stop: () => call<unknown>("POST", "/v1/computer/stop", {}),
+    decideApproval: (id: string, decision: ComputerApprovalDecision) =>
+      call<{ decision: ComputerApprovalDecision; approved_until?: string }>("POST", "/v1/computer/approval", { id, decision }),
+    /** The daemon's cached latest agent picture; it touches neither the driver nor the lock. */
+    preview: (signal?: AbortSignal) => call<ComputerPreview>("GET", "/v1/computer/preview", undefined, signal),
     /** `clearQuarantine` also resets a driver quarantined after a fault. */
     resume: (opts: { clearQuarantine?: boolean } = {}) => call<unknown>("POST", "/v1/computer/resume", opts.clearQuarantine ? { clear_quarantine: true } : {}),
     control: (action: "takeover" | "renew" | "handback", panelID: string, controlEpoch?: number) =>
