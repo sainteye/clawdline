@@ -3172,6 +3172,7 @@
   "dispatchPolicy.failed": "Could not read or save the dispatch rules.",
   "dispatchPolicy.intro": "These additions guide work handed to another Session. They are read at each dispatch.",
   "dispatchPolicy.legacy": "Showing rules carried over from the retired app. Saving moves them into this version.",
+  "dispatchPolicy.localOnly": "Open the Clawdline app on this machine to view or edit dispatch rules.",
   "dispatchPolicy.navTitle": "Dispatch rules",
   "dispatchPolicy.readBase": "Read built-in rules",
   "dispatchPolicy.reload": "Reload",
