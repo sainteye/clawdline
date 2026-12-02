@@ -28,6 +28,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 	f.start(t)
 	f.enable(t)
 	opener, requester := f.create(t, "opener"), f.create(t, "requester")
+	useBackgroundPeerWorker(t, f, opener.Key)
 	if _, err := f.send(t, requester, "Ask the opener to dispatch work."); err != nil {
 		t.Fatal(err)
 	}

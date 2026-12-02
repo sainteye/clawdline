@@ -518,6 +518,10 @@ func (s *toolScope) bindRoutineTool(tools *NativeWork) {
 // bindMemoryTools binds the artifact listing and the memory tools.
 func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 	h, q, turn, turnID, r, bound, journal := s.h, s.q, s.turn, s.turnID, s.r, s.bound, s.journal
+	memoryKey := q.Bot.Key
+	if s.taskOwner.BotID != "" {
+		memoryKey = s.taskOwner
+	}
 	tools.artifacts = func(ctx context.Context) ([]app.ArtifactInfo, error) {
 		ctx, cancel, e := bound(ctx)
 		if e != nil {
@@ -552,7 +556,7 @@ func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 		if e = journal(ctx, "memory"); e != nil {
 			return app.MemoryIndex{}, e
 		}
-		return r.MemoryIndex(ctx, q.Bot.Key)
+		return r.MemoryIndex(ctx, memoryKey)
 	}
 	tools.memory = func(ctx context.Context) ([]pa.MemoryEntry, error) {
 		index, e := tools.memoryIndex(ctx)
@@ -567,7 +571,7 @@ func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 		if e = journal(ctx, "memory-detail"); e != nil {
 			return pa.MemoryDetail{}, e
 		}
-		return r.MemoryDetail(ctx, q.Bot.Key, id)
+		return r.MemoryDetail(ctx, memoryKey, id)
 	}
 	tools.edit = func(ctx context.Context, id string, edit app.MemoryEdit) error {
 		if e := peerMemoryEdit(turn.Origin, tools.memoryCard, edit); e != nil {
@@ -581,7 +585,7 @@ func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 		if e = journal(ctx, "edit"); e != nil {
 			return e
 		}
-		return writeMemory(ctx, r, tools.memoryCard, q, turnID, id, edit)
+		return writeMemory(ctx, r, tools.memoryCard, memoryKey, q, turnID, id, edit)
 	}
 }
 

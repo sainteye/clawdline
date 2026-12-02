@@ -299,7 +299,11 @@ func newBackgroundWorker(parent aggregate, task pa.BackgroundTask, now time.Time
 	// granted the parent, and revoking the parent must not leave a copy behind.
 	bot.ComputerEnabled, bot.ComputerAllowedApps = false, nil
 	fence := pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID, BindingID: task.ID + "-binding", Generation: 1}
-	binding := pa.ExecutionBinding{Fence: fence, Agent: bot.Agent, LoginProfile: bot.LoginProfile, MemoryRevision: 1, InstructionRevision: bot.Instructions.Revision}
+	memory := projectMemoryRevision(parent.Memory, bot.Key)
+	if memory.Revision < 1 {
+		memory = pa.MemoryRevision{Key: bot.Key, Project: bot.Project, Revision: 1}
+	}
+	binding := pa.ExecutionBinding{Fence: fence, Agent: bot.Agent, LoginProfile: bot.LoginProfile, MemoryRevision: memory.Revision, ForgottenThrough: memory.ForgottenThrough, InstructionRevision: bot.Instructions.Revision}
 	turn := pa.Turn{
 		ID: pa.BackgroundBriefTurnID(task.ID), MessageID: task.ID + "-brief", Fence: fence,
 		IdempotencyKey: task.ID, Origin: pa.UserOrigin, State: pa.TurnQueued,
@@ -318,11 +322,11 @@ func newBackgroundWorker(parent aggregate, task pa.BackgroundTask, now time.Time
 		Bot:             bot,
 		Conversation: pa.Conversation{
 			Key: bot.Key, ID: bot.ConversationID, BindingID: fence.BindingID, Generation: fence.Generation,
-			LastMessageSeq: 1, Version: 1, MemoryRevision: 1,
+			LastMessageSeq: 1, Version: 1, MemoryRevision: memory.Revision,
 		},
 		Turns: map[string]pa.Turn{turn.ID: turn}, Bindings: map[string]pa.ExecutionBinding{fence.BindingID: binding},
 		Messages: []pa.Message{message}, Permissions: map[string]pa.PermissionOffer{}, WorkLinks: map[string]pa.WorkLink{},
-		Memory:  pa.MemoryRevision{Key: bot.Key, Project: bot.Project, Revision: 1},
+		Memory:  memory,
 		Entries: map[string]pa.MemoryEntry{}, ReadCursors: map[string]pa.ReadCursor{},
 	}
 }

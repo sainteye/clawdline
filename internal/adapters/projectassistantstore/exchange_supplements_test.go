@@ -34,6 +34,7 @@ func TestBotSupplementRacesCompletionAndReplaysLostAdmission(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			_, store, _ := testDB(t)
 			a, b := seed(t, store, "a"), seed(t, store, "b")
+			useBackgroundPeerWorker(t, store, b.Key)
 			repo := &supplementFailureStore{Store: store}
 			provider := &recoveryPeer{sent: make(chan app.PromptRequest, 1), result: make(chan app.PromptResult, 1)}
 			var ids atomic.Int64

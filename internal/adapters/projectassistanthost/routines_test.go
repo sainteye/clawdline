@@ -295,6 +295,7 @@ func TestPeerRequestCreatesRoutineOnTheRecipientBot(t *testing.T) {
 	f.start(t)
 	f.enable(t)
 	sender, recipient := f.create(t, "sender"), f.create(t, "recipient")
+	useBackgroundPeerWorker(t, f, recipient.Key)
 	if _, err := f.send(t, sender, "schedule"); err != nil {
 		t.Fatal(err)
 	}

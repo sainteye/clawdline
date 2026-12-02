@@ -167,12 +167,28 @@ func mainChatTurn(t pa.Turn) bool {
 	return (t.Origin == "" || t.Origin == pa.UserOrigin) && t.ExchangeID == "" && t.RoutineRunID == "" && t.Hops == 0
 }
 
+// carriesMainContinuation reports whether a fresh main-conversation session
+// opened for turn should carry recent main-chat continuation quotes.
+// Isolated routines never build a handoff, and room turns stay isolated.
+func carriesMainContinuation(t pa.Turn) bool {
+	if t.Room != nil {
+		return false
+	}
+	if mainChatTurn(t) {
+		return true
+	}
+	if t.MainPeerRequest || t.Origin == pa.BotReplyOrigin || t.Origin == pa.LeadCallOrigin || pa.WorkCompletionTask(t) != "" {
+		return true
+	}
+	return t.RoutineRunID != ""
+}
+
 // Select inside the final WithCurrent fence from the one source-owned Export.
 // Aligns with Codync carry.rs dynamic token/byte budget and turn boundary
 // protection, preserving turn pairs and generating structured SessionRecap
 // when earlier history is omitted.
 func sessionContinuation(x Export, turn pa.Turn, memory pa.MemoryRevision) ([]SessionContinuation, *SessionRecap, error) {
-	if !mainChatTurn(turn) {
+	if !carriesMainContinuation(turn) {
 		return nil, nil, nil
 	}
 	var before int64

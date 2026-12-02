@@ -304,3 +304,65 @@ func TestFreshContinuationKeepsPictureOnlyHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestFreshMainPeerRequestAndReplyCarryMainChatContinuation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Export, *pa.Turn)
+		want   int
+	}{
+		{
+			name: "main peer request carries recent main chat",
+			mutate: func(x *Export, turn *pa.Turn) {
+				turn.Origin = pa.BotRequestOrigin
+				turn.ExchangeID = "ex-1"
+				turn.MainPeerRequest = true
+				turn.Hops = 1
+				x.Messages[2].Kind = pa.NoticeMessage
+			},
+			want: 2,
+		},
+		{
+			name: "bot reply carries recent main chat",
+			mutate: func(_ *Export, turn *pa.Turn) {
+				turn.Origin = pa.BotReplyOrigin
+				turn.ExchangeID = "ex-1"
+				turn.Hops = 1
+			},
+			want: 2,
+		},
+		{
+			name: "main peer request after manual NewSession clears pre-reset chat",
+			mutate: func(x *Export, turn *pa.Turn) {
+				turn.Origin = pa.BotRequestOrigin
+				turn.ExchangeID = "ex-1"
+				turn.MainPeerRequest = true
+				turn.Hops = 1
+				x.Conversation.SessionResetAfter = 2
+			},
+			want: 0,
+		},
+		{
+			name: "room turn stays isolated from main chat",
+			mutate: func(_ *Export, turn *pa.Turn) {
+				turn.Room = &pa.RoomTicket{Group: pa.BotKey{MachineID: "machine", BotID: "g1"}, ThroughSeq: 1}
+			},
+			want: 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x, turn, filtered := continuationFixture()
+			tc.mutate(&x, &turn)
+			h, err := newSessionHandoff(x, turn, filtered)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(h.Continuation) != tc.want {
+				t.Fatalf("continuation=%+v want=%d", h.Continuation, tc.want)
+			}
+			if _, err = h.Opening(turn, filtered); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

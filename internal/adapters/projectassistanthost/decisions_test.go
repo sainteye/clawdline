@@ -43,7 +43,7 @@ func startPeerQuestion(t *testing.T, f *hostFixture) (a, b pa.Bot, x pa.Exchange
 	sender := fixtureReceive(t, f.p.sessions)
 	fixtureReceive(t, f.p.sent)
 	x, err := sender.q.Tools.(askingTools).MessageBot(ctx, pa.BotMessageRequest{TargetBotID: b.Key.BotID, Text: "Roll out the synthetic dev build.", IdempotencyKey: "rollout"})
-	if err != nil || x.RequestWorkerID == "" {
+	if err != nil || !x.MainConversation || x.RequestWorkerID != "" {
 		t.Fatalf("exchange = %+v, %v", x, err)
 	}
 	sender.reply <- app.PromptResult{FinalText: "I asked the peer."}
@@ -51,7 +51,6 @@ func startPeerQuestion(t *testing.T, f *hostFixture) (a, b pa.Bot, x pa.Exchange
 		turn, err := f.h.store.Turn(ctx, a.Key, x.SourceTurnID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
-	f.h.tickBackgroundTasks(ctx)
 	worker := fixtureReceive(t, f.p.sessions)
 	if peer := fixtureReceive(t, f.p.sent); peer.Turn.Origin != pa.BotRequestOrigin {
 		t.Fatalf("unexpected worker prompt: %+v", peer.Turn)
@@ -66,9 +65,6 @@ func startPeerQuestion(t *testing.T, f *hostFixture) (a, b pa.Bot, x pa.Exchange
 	}
 	if offer.Fence.Key != b.Key || offer.Decision == nil || offer.Decision.ExchangeID != x.ID {
 		t.Fatalf("offer was not placed in the recipient's main chat: %+v", offer)
-	}
-	if hidden := decisionOffers(t, f, x.Recipient().Key); len(hidden) != 0 {
-		t.Fatalf("offer landed in the hidden worker: %+v", hidden)
 	}
 	worker.reply <- app.PromptResult{FinalText: "Waiting for the person to authorize the rollout."}
 	fixtureEventually(t, func() bool {

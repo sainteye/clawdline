@@ -45,12 +45,14 @@ func TestPeerRequestPausesOnlyRecipientRoutines(t *testing.T) {
 	foreign := saveFixtureRoutine(t, main.q.Tools.(app.RoutineTools), "Sender check")
 	q := pa.BotMessageRequest{IdempotencyKey: "pause", TargetBotID: target.Key.BotID, Text: "Pause all your routines", PauseRoutines: true}
 	x, err := main.q.Tools.(app.CollaborationTools).MessageBot(ctx, q)
-	if err != nil || x.RequestWorkerID == "" {
-		t.Fatalf("request did not reach a private worker: %+v, %v", x, err)
+	if err != nil || !x.MainConversation || x.RequestWorkerID != "" {
+		t.Fatalf("request did not reach recipient main chat: %+v, %v", x, err)
 	}
 	main.reply <- app.PromptResult{}
-	fixtureEventually(t, func() bool { return f.h.Usage().ActiveActors == 0 })
-	f.h.tickBackgroundTasks(ctx)
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, sender.Key, x.SourceTurnID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
 	worker := fixtureReceive(t, f.p.sessions)
 	prompt := fixtureReceive(t, f.p.sent)
 	list := exercisePeerPause(t, worker.q.Tools, foreign, followUp.ID)

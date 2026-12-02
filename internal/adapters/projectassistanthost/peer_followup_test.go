@@ -151,6 +151,15 @@ func assertRefused(t *testing.T, where string, err error, code pa.ErrorCode, fie
 	}
 }
 
+func useBackgroundPeerWorker(t *testing.T, f *hostFixture, key pa.BotKey) {
+	t.Helper()
+	if _, err := f.o.Database.ExecContext(t.Context(),
+		`UPDATE project_assistant_bots SET peer_requests_in_main=0 WHERE machine=? AND bot=?`,
+		key.MachineID, key.BotID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func mainPeerFixture(t *testing.T) (*hostFixture, pa.Bot, pa.Bot) {
 	t.Helper()
 	f := newHostFixture(t)
@@ -198,6 +207,7 @@ func TestMainPeerRequestRunsAfterLaterPersonMessage(t *testing.T) {
 	finishPeerPilotReply(t, f, exchange, pa.ExchangeCompleted, "Direct final answer.")
 
 	ordinary := f.create(t, "another recipient")
+	useBackgroundPeerWorker(t, f, ordinary.Key)
 	sender, other, err := peerRequest(t, f, from, pa.BotMessageRequest{TargetBotID: ordinary.Key.BotID, Text: "Use the ordinary route.", IdempotencyKey: "ordinary"})
 	if err != nil || other.MainConversation || other.RequestWorkerID != "thread-"+other.ID {
 		t.Fatalf("the switch affected another recipient: %+v, %v", other, err)

@@ -87,10 +87,18 @@ func seedTeamRecipient(t *testing.T, s *Store, id string) pa.Bot {
 	return b
 }
 
+func useBackgroundPeerWorker(t *testing.T, s *Store, key pa.BotKey) {
+	t.Helper()
+	if _, err := s.db.ExecContext(testContext, `UPDATE project_assistant_bots SET peer_requests_in_main=0 WHERE machine=? AND bot=?`, key.MachineID, key.BotID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCollaborationOrdinaryRecipientKeepsItsActiveChat(t *testing.T) {
 	_, s, _ := testDB(t)
 	sender := seed(t, s, "sender")
 	receiver := seed(t, s, "receiver")
+	useBackgroundPeerWorker(t, s, receiver.Key)
 	collaborationActiveSource(t, s, sender)
 	collaborationActiveSource(t, s, receiver)
 	q := reviewAdmission(t, s, sender, receiver, "background-exchange")
@@ -146,6 +154,7 @@ func TestCollaborationRecipientRosterDoesNotCountExchangeNotices(t *testing.T) {
 				recipient = seedTeamRecipient(t, s, "recipient")
 			} else {
 				recipient = seed(t, s, "recipient")
+				useBackgroundPeerWorker(t, s, recipient.Key)
 				collaborationActiveSource(t, s, recipient)
 			}
 			collaborationActiveSource(t, s, sender)
@@ -606,15 +615,14 @@ func TestCrossWorkspaceCollaborationKeepsBothWorkspaceFences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, err := store.StartBackgroundTask(testContext, target.Key, time.Now())
-	if err != nil || worker != exchange.Recipient().Key {
-		t.Fatalf("recipient Task: %v %v", worker, err)
+	if !exchange.MainConversation || exchange.Recipient().Key != target.Key {
+		t.Fatalf("cross-workspace request did not target recipient main chat: %+v", exchange)
 	}
-	active := reviewStart(t, store, worker, exchange.RequestTurnID)
+	active := reviewStart(t, store, target.Key, exchange.RequestTurnID)
 	if active.Fence.Project != target.Project || active.Fence.Project == sender.Project {
 		t.Fatal("recipient inherited sender workspace")
 	}
-	exchange, err = store.FinishExchange(testContext, reviewFinish(t, store, worker, active, pa.TurnSucceeded), "Synthetic result")
+	exchange, err = store.FinishExchange(testContext, reviewFinish(t, store, target.Key, active, pa.TurnSucceeded), "Synthetic result")
 	if err != nil || exchange.Project != sender.Project || exchange.DestinationProject() != target.Project || exchange.Delivery != "queued" {
 		t.Fatalf("reply did not return to the sender: %+v %v", exchange, err)
 	}
@@ -628,6 +636,7 @@ func TestRequestThreadNotesReachBothParticipantsAndPersonNotesStayWithTheOwner(t
 	_, s, _ := testDB(t)
 	sender := seed(t, s, "sender")
 	receiver := seed(t, s, "receiver")
+	useBackgroundPeerWorker(t, s, receiver.Key)
 	collaborationActiveSource(t, s, sender)
 	collaborationActiveSource(t, s, receiver)
 	x, err := s.AdmitExchange(testContext, reviewAdmission(t, s, sender, receiver, "planned-exchange"))
@@ -713,6 +722,7 @@ func TestPeerBackgroundTitlesInChatViews(t *testing.T) {
 	db, s, _ := testDB(t)
 	sender := seed(t, s, "sender")
 	receiver := seed(t, s, "receiver")
+	useBackgroundPeerWorker(t, s, receiver.Key)
 	collaborationActiveSource(t, s, sender)
 	named := reviewAdmission(t, s, sender, receiver, "named-request")
 	named.Exchange.Title = "Review the pending changes"

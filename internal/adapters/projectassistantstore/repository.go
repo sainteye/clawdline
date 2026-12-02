@@ -325,7 +325,7 @@ func persist(ctx context.Context, tx *sql.Tx, a aggregate, expected int64) error
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO project_assistant_bots(machine,bot,version,data) VALUES(?,?,?,?)`, a.Bot.Key.MachineID, a.Bot.Key.BotID, a.Bot.Version, data); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO project_assistant_bots(machine,bot,version,data,peer_requests_in_main) VALUES(?,?,?,?,?)`, a.Bot.Key.MachineID, a.Bot.Key.BotID, a.Bot.Version, data, defaultPeerRequestsInMain(a)); err != nil {
 			return err
 		}
 		if err = persistFacts(ctx, tx, a.Bot.Key, facts, true); err != nil {
@@ -415,6 +415,9 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 			return pa.Receipt{}, failure(pa.StaleVersion, "bot")
 		}
 	}
+	if err = syncBackgroundMemory(ctx, tx, &a); err != nil {
+		return pa.Receipt{}, err
+	}
 	previousBackgroundTurn := a.backgroundTurnState()
 	wasActive := a.Conversation.ActiveTurnID
 	completed := !m.QuietCompletion && m.Turn != nil && pa.NotifiableCompletion(a.Bot, *m.Turn) && a.Turns[m.Turn.ID].State != pa.TurnSucceeded
@@ -470,13 +473,8 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 			}
 		}
 	}
-	if m.DesignateLead {
-		if err = replaceRosterLead(ctx, tx, a); err != nil {
-			return pa.Receipt{}, err
-		}
-		if err = markLeadSetup(ctx, tx, a.Bot.Key.MachineID); err != nil {
-			return pa.Receipt{}, err
-		}
+	if err = applyLeadDesignation(ctx, tx, a, m.DesignateLead); err != nil {
+		return pa.Receipt{}, err
 	}
 	if err = persist(ctx, tx, a, m.ExpectedVersion); err != nil {
 		return pa.Receipt{}, err

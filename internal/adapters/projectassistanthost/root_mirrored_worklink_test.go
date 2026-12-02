@@ -272,6 +272,7 @@ func openPeerRootsWithMirroredLinks(t *testing.T, keys ...string) (*hostFixture,
 	f.start(t)
 	f.enable(t)
 	opener, requester := f.create(t, "Atlas"), f.create(t, "Xavia")
+	useBackgroundPeerWorker(t, f, opener.Key)
 	if _, err := f.send(t, requester, "Please ask Atlas to open a Root."); err != nil {
 		t.Fatal(err)
 	}

@@ -577,6 +577,7 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 				}
 				if !strings.Contains(statement, "project_assistant_connector_") && !strings.Contains(statement, "project_assistant_login_") && !strings.Contains(statement, "project_assistant_exchanges") && !strings.Contains(statement, "project_assistant_exchange_pending") && !strings.Contains(statement, "project_assistant_routine_hooks") && !strings.Contains(statement, "project_assistant_routine_delivery") && !strings.Contains(statement, "project_assistant_cloud_hook") {
 					if strings.HasPrefix(statement, "CREATE TABLE project_assistant_bots (") {
+						statement = strings.Replace(statement, ", peer_requests_in_main INTEGER NOT NULL DEFAULT 1", "", 1)
 						statement = strings.Replace(statement, ", peer_requests_in_main INTEGER NOT NULL DEFAULT 0", "", 1)
 					}
 					oldDDL = append(oldDDL, statement)
