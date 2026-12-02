@@ -15,5 +15,5 @@ const (
 	QueryBodyBytesLimit     = 16 << 10
 	ReplyBytesLimit         = 256 << 10
 	QuerySecondsLimit       = 15
-	StoreBytesLimit         = 512 << 20
+	StoreBytesLimit         = 2 << 30
 )

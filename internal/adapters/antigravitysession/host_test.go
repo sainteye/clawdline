@@ -227,6 +227,25 @@ func TestOwnedPeer(t *testing.T) {
 				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]string{"stopReason": "end_turn"}})
 				continue
 			}
+			if os.Getenv("CLW_LISTED_TASKS_PEER") == "yes" {
+				// The 2026-12-02 Grok 4.7 shape: a monitor keeps running after
+				// the turn, and only Grok's own extension update lists it.
+				tasks := []map[string]any{}
+				finish := false
+				for _, part := range req.Params.Prompt {
+					finish = finish || strings.Contains(part.Text, "finish")
+				}
+				if !finish {
+					tasks = []map[string]any{
+						{"task_id": "monitor-1", "command": "log=gate.log; ./gate.sh > \"$log\"", "display_command": "[monitor] Run the publication gate", "description": "Run the publication gate", "kind": "monitor", "status": "running", "started_at": "2026-12-02T02:46:07.857004+00:00"},
+						{"task_id": "bash-1", "command": "make build", "description": "Build", "kind": "bash", "status": "completed", "started_at": "2026-12-02T02:40:00+00:00", "exit_code": 0},
+					}
+				}
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "_x.ai/session/update", "params": map[string]any{"sessionId": nativeID, "update": map[string]any{"sessionUpdate": "background_tasks", "tasks": tasks}}})
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "_x.ai/session/update", "params": map[string]any{"sessionId": "another-session", "update": map[string]any{"sessionUpdate": "background_tasks", "tasks": []map[string]any{{"task_id": "foreign", "command": "other", "kind": "bash", "status": "running"}}}}})
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]string{"stopReason": "end_turn"}})
+				continue
+			}
 			if os.Getenv("CLW_BACKGROUND_TOOL_PEER") == "yes" {
 				// The 2026-11-10 shape: a shell command keeps running in the
 				// background and the turn ends with it still in_progress.

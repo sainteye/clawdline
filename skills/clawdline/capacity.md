@@ -848,7 +848,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `projects.codegraph_runtime_bytes` | 536870912 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `projects.codegraph_service_idle_seconds` | 600 | `seconds` | `refuse` | `diagnostics, sender` | — |
 | `projects.codegraph_service_roots` | 4 | `rows` | `refuse` | `diagnostics, sender` | — |
-| `projects.codegraph_store_bytes` | 536870912 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `projects.codegraph_store_bytes` | 2147483648 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `projects.codegraph_text` | 120 | `characters` | `refuse` | `diagnostics, sender` | — |
 | `projects.codegraph_view_poll_ms` | 5000 | `milliseconds` | `refuse` | `diagnostics, sender` | — |
 | `projects.codegraph_zoom` | 4 | `rows` | `refuse` | `diagnostics, sender` | — |
