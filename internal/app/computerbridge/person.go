@@ -25,6 +25,10 @@ func (b *Bridge) TakeOver(deviceID, panelID string) (computer.HumanControl, erro
 	h := computer.HumanControl{DeviceID: deviceID, PanelID: panelID, ControlEpoch: b.controlEpoch,
 		ControllingSince: now, LeaseExpiresAt: now.Add(b.opts.PersonLease)}
 	b.human = &h
+	b.controlSnap = 0
+	if ls := b.lastSnap; ls.deviceID == deviceID && ls.panelID == panelID {
+		b.controlSnap = ls.epoch
+	}
 	b.mu.Unlock()
 	if err := b.audit.append(AuditRow{Person: true, Op: "take_over", Outcome: "completed"}); err != nil {
 		r := computer.Refuse(computer.CodeStateWriteFailed, "control was taken; the audit could not record it")
@@ -60,6 +64,7 @@ func (b *Bridge) HandBack(deviceID, panelID string, controlEpoch uint64) error {
 		return err
 	}
 	b.human = nil
+	b.controlSnap = 0
 	b.advanceControlLocked()
 	return nil
 }
@@ -115,6 +120,10 @@ func (b *Bridge) PersonSnapshot(ctx context.Context, deviceID, panelID string) (
 		return computer.CallResponse{}, 0, computer.Refuse(computer.CodeEpochMismatch, "control changed during the capture")
 	}
 	b.snapshotEpoch++
+	b.lastSnap = panelSnap{deviceID, panelID, b.snapshotEpoch}
+	if h := b.human; h != nil && h.DeviceID == deviceID && h.PanelID == panelID {
+		b.controlSnap = b.snapshotEpoch
+	}
 	return resp, b.snapshotEpoch, nil
 }
 
@@ -140,7 +149,7 @@ func (b *Bridge) PersonInput(ctx context.Context, deviceID, panelID string, cont
 		if err := b.controlLocked(deviceID, panelID, controlEpoch); err != nil {
 			return err
 		}
-		if snapshotEpoch != b.snapshotEpoch {
+		if snapshotEpoch != b.controlSnap || (snapshotEpoch == 0 && b.snapshotEpoch != 0) {
 			return computer.Refuse(computer.CodeTargetStale, "the screen changed; look again")
 		}
 		return nil

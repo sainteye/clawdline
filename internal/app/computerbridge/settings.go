@@ -104,9 +104,13 @@ func (b *Bridge) UpdateSettings(s computer.Settings) error {
 	return nil
 }
 
-// Stop is the emergency stop. Memory changes first; a disk or audit failure
+// Stop is the person's emergency stop; its audit row is the person's.
+func (b *Bridge) Stop() error { return b.StopBy(nil) }
+
+// StopBy is the emergency stop. A nil actor is the person; a Session that
+// stops is recorded as itself. Memory changes first; a disk or audit failure
 // is returned but never undoes the stop.
-func (b *Bridge) Stop() error {
+func (b *Bridge) StopBy(actor *computer.Actor) error {
 	b.mu.Lock()
 	b.settings.Stopped = true
 	b.settings.UpdatedAt = b.opts.Now()
@@ -115,7 +119,11 @@ func (b *Bridge) Stop() error {
 	b.advanceControlLocked()
 	err := b.persistSettingsLocked()
 	b.mu.Unlock()
-	if aerr := b.audit.append(auditRow{Op: "stop", Outcome: "stopped"}); aerr != nil && err == nil {
+	row := auditRow{Person: true, Op: "stop", Outcome: "stopped"}
+	if actor != nil {
+		row = auditRow{ActorKind: actor.Kind, ActorID: actor.ID, Op: "stop", Outcome: "stopped"}
+	}
+	if aerr := b.audit.append(row); aerr != nil && err == nil {
 		r := computer.Refuse(computer.CodeStateWriteFailed, "stopped; the audit could not record it")
 		r.Detail = "audit_write_failed"
 		err = r
@@ -138,6 +146,6 @@ func (b *Bridge) Resume() error {
 	}
 	b.stateError = false
 	b.mu.Unlock()
-	_ = b.audit.append(auditRow{Op: "resume", Outcome: "ok"})
+	_ = b.audit.append(auditRow{Person: true, Op: "resume", Outcome: "ok"})
 	return nil
 }

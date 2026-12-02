@@ -76,6 +76,7 @@ func (t *targets) addSnapshot(s SnapshotRecord) {
 type bound struct {
 	app    string
 	window string
+	pid    int
 	snap   *SnapshotRecord
 }
 
@@ -109,7 +110,15 @@ func (b *Bridge) bindLocked(actor computer.Actor, tool string, args map[string]j
 		}
 		return bound{app: id}, nil
 	}
-	if !restricted || tool == computer.ToolListApps || tool == computer.ToolListWindows {
+	if tool == computer.ToolListApps || tool == computer.ToolListWindows {
+		return bound{}, nil
+	}
+	if !restricted {
+		// No policy to enforce, but a target this turn reported still
+		// carries its process for the driver; an unknown one is passed on.
+		if got, err := b.resolveLocked(args, epoch); err == nil {
+			return bound{pid: got.pid}, nil
+		}
 		return bound{}, nil
 	}
 	if tool == computer.ToolGetDesktopState || str(args, "scope") == "desktop" {
@@ -140,13 +149,13 @@ func (b *Bridge) resolveLocked(args map[string]json.RawMessage, epoch uint64) (b
 		if !ok || !found {
 			return bound{}, stale
 		}
-		return bound{app: s.AppCanonicalID, window: s.WindowID, snap: &s}, nil
+		return bound{app: s.AppCanonicalID, window: s.WindowID, pid: s.PID, snap: &s}, nil
 	}
 	if cap := str(args, "capture_id"); cap != "" {
 		for _, s := range t.snaps {
 			if s.CaptureID == cap {
 				s := s
-				return bound{app: s.AppCanonicalID, window: s.WindowID, snap: &s}, nil
+				return bound{app: s.AppCanonicalID, window: s.WindowID, pid: s.PID, snap: &s}, nil
 			}
 		}
 		return bound{}, stale
@@ -156,21 +165,21 @@ func (b *Bridge) resolveLocked(args map[string]json.RawMessage, epoch uint64) (b
 		if !ok {
 			return bound{}, stale
 		}
-		return bound{app: w.AppCanonicalID, window: w.WindowID}, nil
+		return bound{app: w.AppCanonicalID, window: w.WindowID, pid: w.PID}, nil
 	}
 	return bound{}, computer.Refuse(computer.CodeAppNotAllowed, "an action without a window is not allowed under an app allowlist")
 }
 
 // recordLocked remembers what a listing or capture reported and filters a
 // listing to allowed apps. A result it cannot read under an allowlist is
-// refused rather than passed on unfiltered.
-func (b *Bridge) recordLocked(actor computer.Actor, tool string, epoch uint64, res json.RawMessage) (json.RawMessage, error) {
+// refused rather than passed on unfiltered. When the turn ended while the
+// call ran, the answer is still filtered and returned, but nothing is
+// registered: the new turn starts with no targets.
+func (b *Bridge) recordLocked(actor computer.Actor, tool string, epoch uint64, got bound, res json.RawMessage) (json.RawMessage, error) {
 	apps, restricted := b.effectiveAppsLocked(actor)
 	ok := func(id string) bool { return !restricted || apps[id] }
 	unreadable := computer.Refuse(computer.CodeTargetUnverified, "the driver's answer could not be checked against the app policy")
-	if b.targets.epoch != epoch {
-		return nil, computer.Refuse(computer.CodeTargetStale, "the turn ended while the call ran")
-	}
+	current := b.targets.epoch == epoch
 	switch tool {
 	case computer.ToolListApps:
 		var l computer.AppList
@@ -181,7 +190,9 @@ func (b *Bridge) recordLocked(actor computer.Actor, tool string, epoch uint64, r
 		for _, a := range l.Apps {
 			if ok(a.AppID) {
 				kept = append(kept, a)
-				b.targets.addApp(AppRecord{a.AppID, a.Name, a.PID, a.StartTime})
+				if current {
+					b.targets.addApp(AppRecord{a.AppID, a.Name, a.PID, a.StartTime})
+				}
 			}
 		}
 		return json.Marshal(computer.AppList{Apps: kept})
@@ -194,7 +205,9 @@ func (b *Bridge) recordLocked(actor computer.Actor, tool string, epoch uint64, r
 		for _, w := range l.Windows {
 			if ok(w.AppID) {
 				kept = append(kept, w)
-				b.targets.addWindow(WindowRecord{w.WindowID, w.PID, w.StartTime, w.AppID, epoch})
+				if current {
+					b.targets.addWindow(WindowRecord{w.WindowID, w.PID, w.StartTime, w.AppID, epoch})
+				}
 			}
 		}
 		return json.Marshal(computer.WindowList{Windows: kept})
@@ -202,6 +215,13 @@ func (b *Bridge) recordLocked(actor computer.Actor, tool string, epoch uint64, r
 		var s computer.WindowState
 		if json.Unmarshal(res, &s) != nil || s.SnapshotID == "" {
 			if restricted {
+				return nil, unreadable
+			}
+			return res, nil
+		}
+		if !current {
+			// The window was bound and checked at admission.
+			if restricted && (s.WindowID != got.window || !ok(got.app)) {
 				return nil, unreadable
 			}
 			return res, nil
