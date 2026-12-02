@@ -74,6 +74,9 @@ type Options struct {
 	// OnWire observes private protocol evidence. Recorder failure is visible in
 	// Lifecycle but cannot fail an otherwise valid provider request.
 	OnWire func(WireEvent) error
+	// OnBackgroundTasks receives each background-task list Grok sends
+	// (grok_background.go). It must return promptly and call no client method.
+	OnBackgroundTasks func([]BackgroundTask)
 }
 
 // PermissionRequest owns one native reply. It stays active for the process
@@ -1029,30 +1032,9 @@ func (c *Client) readLoop() {
 					c.shutdown(failure("write_failed", Uncertain))
 					return
 				}
-			} else if equalString(method, "session/update") {
-				params, _ := object(m["params"])
-				if equalString(params["sessionId"], c.SessionID()) {
-					update, _ := object(params["update"])
-					if equalString(update["sessionUpdate"], "config_option_update") {
-						c.observeConfig(params["update"])
-					}
-				}
-				captured, err := c.captureUsage(frame)
-				if err != nil {
-					c.shutdown(failure("update_rejected", Uncertain))
-					return
-				}
-				if captured || c.opts.OnUpdate == nil {
-					c.observe("in", "applied", frame, 0)
-					continue
-				}
-				ctx, cancel := context.WithTimeout(c.ctx, c.opts.CallTimeout)
-				err = c.opts.OnUpdate(ctx, frame)
-				cancel()
-				if err != nil {
-					c.shutdown(failure("update_rejected", Uncertain))
-					return
-				}
+			} else if err := c.notification(method, m["params"], frame); err != nil {
+				c.shutdown(err)
+				return
 			}
 			c.observe("in", "applied", frame, 0)
 			continue

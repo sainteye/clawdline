@@ -154,6 +154,8 @@ type conversation struct {
 	// nativeTurn says Gemini is running a turn it started itself.
 	watch      *nativeWatch
 	nativeTurn bool
+	// listed is the background-task list its Grok process last sent (grok_tasks.go).
+	listed *taskList
 }
 
 func (c *conversation) touchActivity() {
@@ -263,10 +265,10 @@ func (h *Host) OpenWithModel(ctx context.Context, req ports.OpenRequest, launch 
 	h.mu.Unlock()
 	defer h.jobs.Done()
 	defer func() { h.mu.Lock(); h.opening = false; h.mu.Unlock() }()
-	c := &conversation{tools: map[string]int{}, textIndex: -1, store: h.store, profile: filepath.Clean(h.opts.AccountDir), generation: rand.Text(), launchContext: launch}
+	c := &conversation{tools: map[string]int{}, textIndex: -1, store: h.store, profile: filepath.Clean(h.opts.AccountDir), generation: rand.Text(), launchContext: launch, listed: &taskList{}}
 	ownedID := "owned:acp:" + rand.Text()
 	identityPath := h.identityPath(ownedID)
-	client, err := antigravityprocess.Start(h.ctx, antigravityprocess.Options{Assistant: h.assistant(), OnWire: h.wireObserver(ownedID), SessionIdentityPath: identityPath, Executable: h.opts.Executable, Args: h.processArgs(launch), AccountDir: h.opts.AccountDir, WorkingDir: req.Cwd, SquadCapabilityPath: launch.SquadCapabilityPath, MaxFrameBytes: MaxFrameBytes, CallTimeout: MaxCallTime, OnUpdate: c.update, OnPermission: c.requestPermission})
+	client, err := antigravityprocess.Start(h.ctx, antigravityprocess.Options{Assistant: h.assistant(), OnWire: h.wireObserver(ownedID), SessionIdentityPath: identityPath, Executable: h.opts.Executable, Args: h.processArgs(launch), AccountDir: h.opts.AccountDir, WorkingDir: req.Cwd, SquadCapabilityPath: launch.SquadCapabilityPath, MaxFrameBytes: MaxFrameBytes, CallTimeout: MaxCallTime, OnUpdate: c.update, OnPermission: c.requestPermission, OnBackgroundTasks: c.listed.set})
 	if err != nil {
 		return session.Session{}, err
 	}
@@ -394,6 +396,7 @@ func (h *Host) Inventory(ctx context.Context) (session.Inventory, error) {
 				}
 			}
 		}
+		row.Shells = append(row.Shells, c.grokShells()...)
 		if c.client != nil && c.client.Err() != nil {
 			row.Menu = nil
 			row.State = session.StateUnknown

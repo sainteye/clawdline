@@ -412,3 +412,53 @@ func TestGrokPhotoReadDoesNotEndTheTurn(t *testing.T) {
 		t.Fatal("photo read result was not retained")
 	}
 }
+
+// Grok lists its background work only in its own `_x.ai/session/update`
+// extension. An idle Grok Session with a monitor still running shows it on the
+// row, as a Claude Code or Codex Session's background shell is shown.
+func TestGrokBackgroundTasksAreTheRowsShells(t *testing.T) {
+	t.Setenv("CLW_LISTED_TASKS_PEER", "yes")
+	h, row, _ := grokFixture(t)
+	shells := func() []session.Shell {
+		inv, err := h.Inventory(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range inv.Sessions {
+			if s.ID == row.ID {
+				return s.Shells
+			}
+		}
+		t.Fatal("row missing from inventory")
+		return nil
+	}
+	if got := shells(); len(got) != 0 {
+		t.Fatalf("shells before any task: %+v", got)
+	}
+	if err := h.Send(context.Background(), row, "run the gate"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(shells()) > 0 })
+	got := shells()
+	want := session.Shell{ID: "monitor-1", Command: "[monitor] Run the publication gate", What: "Run the publication gate",
+		At: time.Date(2026, 12, 2, 2, 46, 7, 857004000, time.UTC)}
+	if len(got) != 1 || got[0].ID != want.ID || got[0].Command != want.Command || got[0].What != want.What || !got[0].At.Equal(want.At) {
+		t.Fatalf("shells = %+v, want only the running monitor %+v", got, want)
+	}
+	waitFor(t, func() bool {
+		inv, _ := h.Inventory(context.Background())
+		for _, s := range inv.Sessions {
+			if s.ID == row.ID {
+				return s.State == session.StateIdle
+			}
+		}
+		return false
+	})
+	if got := shells(); len(got) != 1 {
+		t.Fatalf("an idle Session lost its running task: %+v", got)
+	}
+	if err := h.Send(context.Background(), row, "finish"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(shells()) == 0 })
+}

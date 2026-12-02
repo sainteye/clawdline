@@ -92,7 +92,7 @@ func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImp
 	h.jobs.Add(1)
 	oldClient := c.client
 	c.client = nil
-	stage := &conversation{store: c.store, profile: c.profile, row: c.row, generation: c.generation, revision: c.revision, ordinal: c.ordinal, tools: map[string]int{}, textIndex: -1, staging: true, launchContext: c.launchContext, injected: c.injected, chosenModel: c.chosenModel, chosenEffort: c.chosenEffort}
+	stage := &conversation{store: c.store, profile: c.profile, row: c.row, generation: c.generation, revision: c.revision, ordinal: c.ordinal, tools: map[string]int{}, textIndex: -1, staging: true, launchContext: c.launchContext, injected: c.injected, chosenModel: c.chosenModel, chosenEffort: c.chosenEffort, listed: &taskList{}}
 	needsLoad := importing || c.uncertain || c.store == nil || (oldClient != nil && oldClient.Err() != nil)
 	c.mu.Unlock()
 	h.mu.Unlock()
@@ -137,7 +137,7 @@ func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImp
 		current := target
 		relay.Unlock()
 		return current.requestPermission(ctx, p)
-	}})
+	}, OnBackgroundTasks: stage.listed.set})
 	if err != nil {
 		return session.Session{}, err
 	}
@@ -262,7 +262,7 @@ func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImp
 	c.efforts = stage.efforts
 	c.structuredConfig = stage.structuredConfig
 	c.context = stage.context
-	c.contextKnown = stage.contextKnown
+	c.contextKnown, c.listed = stage.contextKnown, stage.listed
 	c.textOrdinal = 0
 	c.textIndex = -1
 	c.textRole = ""
