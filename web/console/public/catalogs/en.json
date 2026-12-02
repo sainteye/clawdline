@@ -15412,5 +15412,7 @@
   "computer.floatTakeOver": "Take over",
   "computer.floatPanelLabel": "Computer control from any page",
   "capacityRow.console.bot_project_catalog_retry_seconds.full": "The list retries automatically, starting after a few seconds, and restores Project names and marks when the machine answers. While the page is in the background it waits until you return.",
-  "capacityRow.console.bot_project_catalog_retry_seconds.what": "How long the Bots list waits before reading a machine's Project names again after that read failed because the machine connection or server was briefly unavailable. Until then a Project heading may show only the word Project, without its mark."
+  "capacityRow.console.bot_project_catalog_retry_seconds.what": "How long the Bots list waits before reading a machine's Project names again after that read failed because the machine connection or server was briefly unavailable. Until then a Project heading may show only the word Project, without its mark.",
+  "computer.why.computer_screen_locked": "the screen is locked; unlock this computer first",
+  "computer.screenLockedBanner": "This computer's screen is locked. Unlock it first to watch or run computer control."
 }

@@ -131,8 +131,26 @@ func TestComputerApprovalRouteFifteenMinutesAndDeny(t *testing.T) {
 }
 
 func TestComputerApprovalRefusalStatuses(t *testing.T) {
-	if computerRefusalStatus(computer.CodeApprovalDenied) != 403 || computerRefusalStatus(computer.CodeApprovalTimeout) != 408 {
-		t.Fatal("approval refusals have the wrong HTTP status")
+	if computerRefusalStatus(computer.CodeApprovalDenied) != 403 ||
+		computerRefusalStatus(computer.CodeApprovalTimeout) != 408 ||
+		computerRefusalStatus(computer.CodeScreenLocked) != 409 {
+		t.Fatal("approval or screen lock refusals have the wrong HTTP status")
+	}
+}
+
+func TestComputerScreenLockedRouteRefuses409(t *testing.T) {
+	f := newApprovalComputerFixture(t)
+	f.s.computerCtl.mu.Lock()
+	f.s.computerCtl.bridge = nil
+	f.s.computerCtl.screenLocked = func() bool { return true }
+	f.s.computerCtl.mu.Unlock()
+	w := f.do(t, f.asMachine(), "POST", "/v1/computer/commands", map[string]any{
+		"conversation": f.conv, "tool": computer.ToolListApps, "args": map[string]any{},
+	})
+	wantComputer(t, w, 409, string(computer.CodeScreenLocked))
+	st := f.do(t, f.bearer(f.operate), "GET", "/v1/computer/status", nil)
+	if strings.Contains(st.Body.String(), "pending_approval") {
+		t.Fatalf("screen locked should not create pending approval: %s", st.Body)
 	}
 }
 

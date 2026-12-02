@@ -30,6 +30,7 @@ func inspectPlatform() (Status, []string) {
 	status.Permissions = Permissions{
 		Accessibility: byte(ax) != 0, ScreenRecording: byte(screen) != 0, CheckedOnly: true,
 	}
+	status.ScreenLocked = screenLocked()
 	return status, nil
 }
 

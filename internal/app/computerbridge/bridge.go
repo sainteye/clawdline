@@ -26,6 +26,9 @@ type Options struct {
 	// RequireApproval makes every agent call wait for the person's approval
 	// unless its lock epoch or a temporary window is already approved.
 	RequireApproval bool
+	// ScreenLocked reports whether the interactive screen is locked right now.
+	// Nil means unlocked or unknown on this platform.
+	ScreenLocked func() bool
 }
 
 // Platform is what the platform driver can guarantee.

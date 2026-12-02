@@ -327,6 +327,7 @@ func init() {
 			raw, _ := json.Marshal(st)
 			return raw, st.BackgroundPixelVerified
 		},
+		ScreenLocked: cuadriver.ScreenLocked,
 		Install: func(ctx context.Context, stateDir string) error {
 			return driverRefusal(cuadriver.Install(ctx, cuadriver.InstallOptions{StateDir: stateDir}))
 		},

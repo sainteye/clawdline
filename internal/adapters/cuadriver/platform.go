@@ -12,6 +12,7 @@ type Status struct {
 	SessionKind             string      `json:"session_kind"`
 	BackgroundPixelVerified bool        `json:"background_pixel_verified"`
 	Permissions             Permissions `json:"permissions"`
+	ScreenLocked            bool        `json:"screen_locked,omitempty"`
 	ReasonCode              string      `json:"reason_code,omitempty"`
 }
 
@@ -36,6 +37,12 @@ const (
 func PlatformStatus() Status {
 	status, _ := inspectPlatform()
 	return status
+}
+
+// ScreenLocked reports whether the current interactive desktop screen is locked.
+// Unknown or unsupported platforms answer false so callers are not falsely blocked.
+func ScreenLocked() bool {
+	return screenLocked()
 }
 
 // RequestPermissions opens the specified privacy pane following an explicit
