@@ -125,20 +125,26 @@
 .project-assistants .pa-chat-surface .pa-thread-header { min-height: 50px; padding: 6px 10px; }
 .project-assistants .pa-thread-header .pa-background-stop[data-labeled] { width: auto; height: 36px; padding: 0 12px; display: inline-flex; gap: 6px; border: 1px solid var(--pa-line); border-radius: 18px; color: var(--pa-ink); font: inherit; font-size: 13px; }
 .project-assistants .pa-thread-inspector .pa-chat-scroll { padding: 14px 10px; }
-.pa-thread-brief { background: var(--pa-card); border-radius: 14px; padding: 12px 14px 6px; margin: 0 0 14px; display: grid; gap: 6px; }
-.pa-thread-brief-label { margin: 0; font-size: 12px; font-weight: 500; color: var(--pa-dim); }
-.pa-thread-brief-body { max-height: calc(1.55em * 6); overflow: hidden; }
-.pa-thread-brief[data-expanded] .pa-thread-brief-body { max-height: none; }
-.pa-thread-brief[data-clipped] .pa-thread-brief-body { -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent); mask-image: linear-gradient(to bottom, #000 65%, transparent); }
-.pa-thread-brief-body > .pa-markdown > :first-child, .pa-thread-brief-sheet-body > .pa-markdown > :first-child { margin-top: 0; }
-.project-assistants .pa-thread-brief-more { justify-self: start; min-height: 36px; padding: 0; border: 0; background: none; color: var(--pa-accent, #8cb8ff); font: inherit; font-size: 14px; cursor: pointer; }
+/* The brief is a small card: label and two plain lines. The full Markdown opens in a dialog at every width. */
+.pa-thread-brief-slot { margin: 0 0 14px; }
+.project-assistants .pa-thread-brief { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 0; border-radius: 14px; background: var(--pa-card); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.project-assistants .pa-thread-brief:hover { background: color-mix(in srgb, var(--pa-card) 85%, var(--pa-ink, #fff)); }
+.pa-thread-brief-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pa-thread-brief-label { font-size: 12px; font-weight: 500; color: var(--pa-dim); }
+.pa-thread-brief-preview { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pa-thread-brief-chevron { flex: none; color: var(--pa-dim); }
 .pa-thread-brief-sheet { position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: 100%; max-height: calc(100dvh - 48px); box-sizing: border-box; padding: 8px 18px calc(18px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--pa-line); border-radius: 20px 20px 0 0; background: var(--pa-card, #171717); color: var(--pa-ink, #f2f2f2); display: flex; flex-direction: column; }
 .pa-thread-brief-sheet:not([open]) { display: none; }
 .pa-thread-brief-sheet::backdrop { background: rgb(0 0 0 / .55); }
 .pa-thread-brief-sheet > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 8px; }
 .pa-thread-brief-sheet > header h2 { margin: 0; font-size: 16px; }
 .pa-thread-brief-sheet > header .pa-circle { width: 44px; height: 44px; }
-.pa-thread-brief-sheet-body { overflow: auto; overscroll-behavior: contain; min-height: 0; }
+.pa-thread-brief-sheet-body > .pa-markdown > :first-child { margin-top: 0; }
+/* The dialog body is the one place a long brief scrolls. */
+.pa-thread-brief-sheet-body { overflow: auto; overscroll-behavior: contain; min-height: 0; overflow-wrap: anywhere; }
+@media (min-width: 701px) {
+  .pa-thread-brief-sheet { inset: 0; margin: auto; width: min(640px, calc(100% - 48px)); max-height: min(80dvh, 760px); padding: 8px 22px 22px; border: 1px solid var(--pa-line); border-radius: 16px; }
+}
 @media (max-width:700px) { .project-assistants .pa-chat-surface > .pa-thread-inspector { width: 100%; } }
 @media (pointer: coarse) {
  .project-assistants .pa-background-stop { width: 44px; height: 44px; }
@@ -146,30 +152,30 @@
 
 .project-assistants .pa-background-stop-status { flex:0 0 100%; color:var(--pa-dim); padding:0 10px 5px; font-size:12px; }
 
-/* A running thread's live progress, under its header (docs: thread progress card). */
-.pa-thread-progress { margin: 6px 12px 0; padding: 10px 14px 8px; border-radius: 14px; background: var(--pa-card); display: grid; gap: 6px; max-height: 46dvh; overflow-y: auto; overscroll-behavior: contain; }
-.pa-thread-progress-now { min-width: 0; display: grid; gap: 2px; }
-.pa-thread-progress-label { display: flex; align-items: center; gap: 8px; min-height: 20px; }
-.pa-thread-progress-label small { color: var(--pa-dim); font-size: 12px; }
-.pa-thread-progress-now strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.pa-thread-progress-intent { color: var(--pa-dim); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pa-thread-progress-meta { margin: 0; color: var(--pa-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
-.pa-thread-progress-badge { padding: 1px 8px; border-radius: 10px; background: rgb(240 170 60 / .18); color: #e0a040; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.pa-thread-progress[data-stuck] { background: color-mix(in srgb, var(--pa-card) 88%, #e0a040); }
-.pa-thread-progress-stuck { display: grid; gap: 6px; }
-.pa-thread-progress-stuck p { margin: 0; font-size: 13px; }
+/* A running thread's live progress: the Bot chat's collapsed working row (styles.css .pa-working-steps),
+   opened to plain steps. Nothing in it scrolls; opened, it grows with the timeline. */
+.project-assistants .pa-thread-progress > .pa-working { width: 100%; min-height: 40px; margin: 0; padding: 8px 12px; border-radius: inherit; box-sizing: border-box; font-size: 13px; }
+.project-assistants .pa-thread-progress[open] { border-radius: 16px; }
+.project-assistants .pa-thread-progress[data-stuck] { background: color-mix(in srgb, var(--pa-card) 80%, #e0a040); }
+.pa-thread-progress-body { padding: 0 12px 10px; display: grid; gap: 6px; min-width: 0; font-size: 13px; color: var(--pa-dim); }
+.pa-thread-progress-intent { margin: 0; color: var(--pa-ink, currentColor); overflow-wrap: anywhere; }
+.pa-thread-progress-meta { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pa-thread-progress-badge { flex: none; padding: 1px 8px; border-radius: 10px; background: rgb(240 170 60 / .18); color: #e0a040; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.pa-thread-progress-stuck { display: grid; gap: 6px; color: var(--pa-ink, currentColor); }
+.pa-thread-progress-stuck p { margin: 0; }
 .pa-thread-progress-stuck .pa-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pa-thread-progress-stuck .pa-pill { min-height: 36px; }
 .project-assistants .pa-thread-progress-stuck .pa-background-stop[data-labeled] { width: auto; height: 36px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--pa-line); border-radius: 18px; color: var(--pa-ink); font: inherit; font-size: 13px; }
 .pa-thread-progress-steps { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--pa-line); }
-.pa-thread-progress-step { padding: 6px 0; font-size: 13px; }
+.pa-thread-progress-step { padding: 6px 0; }
 .pa-thread-progress-step + .pa-thread-progress-step { border-top: 1px solid var(--pa-line); }
 .pa-thread-progress-step summary { list-style: none; cursor: pointer; }
 .pa-thread-progress-step summary::-webkit-details-marker { display: none; }
-.pa-thread-step-line { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.pa-thread-step-line { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--pa-ink, currentColor); }
 .pa-thread-step-mark { flex: none; width: 16px; display: inline-grid; place-items: center; color: var(--pa-dim); font-size: 12px; }
 .pa-thread-step-mark[data-outcome="failed"] { color: var(--pa-danger, #e06a5a); }
 .pa-thread-step-text { min-width: 0; overflow-wrap: anywhere; }
-.pa-thread-step-detail { margin: 6px 0 2px 24px; max-height: 240px; overflow: auto; font-size: 12px; white-space: pre-wrap; color: var(--pa-dim); }
+/* A step's recorded output wraps and grows; it is never a box with its own scrollbar. */
+.pa-thread-step-detail { margin: 6px 0 2px 24px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--pa-dim); }
+.project-assistants .pa-thread-progress .pa-markdown pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
 .project-assistants .pa-thread-progress-all { justify-self: start; min-height: 36px; padding: 0; border: 0; background: none; color: var(--pa-accent, #8cb8ff); font: inherit; font-size: 14px; cursor: pointer; }
-@media (min-width: 701px) { .pa-thread-progress { margin: 8px 16px 0; max-height: 40vh; } }

@@ -30,7 +30,7 @@ const origin=`http://127.0.0.1:${server.address().port}`
 const failures=[]
 const check=async(label,action)=>{
   try{await action();console.log("ok",label)}
-  catch(error){failures.push(label);console.log("not ok",label,error.message.split("\n")[0])}
+  catch(error){failures.push(label);console.log("not ok",label,error.message.split("\n").slice(0,12).join(" | "))}
 }
 const start=Date.parse("2026-11-12T06:23:56Z")
 const ago=seconds=>new Date(start-seconds*1000).toISOString()
@@ -39,12 +39,20 @@ const until=async(page,test,label)=>{
   for(let i=0;i<40;i++){if(await test())return;await page.clock.runFor(500)}
   throw Error("timed out: "+label)
 }
+// Every element inside the given cards that would show its own scrollbar.
+const innerScrollers=(page,selector)=>page.evaluate(selector=>[...document.querySelectorAll(selector)].flatMap(card=>[card,...card.querySelectorAll("*")]).filter(node=>{
+  const style=getComputedStyle(node)
+  const y=/(auto|scroll)/.test(style.overflowY)&&node.scrollHeight>node.clientHeight+1
+  const x=/(auto|scroll)/.test(style.overflowX)&&node.scrollWidth>node.clientWidth+1
+  return y||x
+}).map(node=>node.className||node.tagName),selector)
 const browser=await chromium.launch({headless:true,args:["--disable-features=OmniboxEverywhere"]})
 
 for(const width of [390,1440]){
   const context=await browser.newContext({viewport:{width,height:width===390?844:900},deviceScaleFactor:2})
   const page=await context.newPage()
-  const shot=name=>page.screenshot({path:path.join(artifacts,`page-${name}-${width}.png`)})
+  // The disclosure's open and close motion runs in real time, outside the installed clock.
+  const shot=async name=>{await page.waitForTimeout(500);await page.screenshot({path:path.join(artifacts,`page-${name}-${width}.png`)})}
   await page.clock.install({time:start})
   await page.goto(origin+"/?exchange-layout=review&lang=zh-Hant")
   await page.addStyleTag({content:"#voice-owner { display:none }"})
@@ -63,8 +71,21 @@ for(const width of [390,1440]){
   await handoff.locator("button:not(.pa-background-stop)").first().click()
   const card=page.locator(".pa-thread-progress")
   const thread=page.locator(".pa-chat-surface").filter({has:page.locator(".pa-thread-header")})
-  await check(`${width} a running request thread shows the progress card`,async()=>{
-    await until(page,async()=>(await card.count())>0&&/npm run check/.test(await card.innerText()),"card with steps")
+  await check(`${width} a running request thread shows a collapsed progress row`,async()=>{
+    await until(page,async()=>(await card.count())>0&&/npm run check/.test(await card.locator("summary.pa-working").innerText()),"row with the current step")
+    assert.equal(await card.evaluate(node=>node.open),false,"collapsed by default")
+    assert.equal(await card.locator(".pa-thread-progress-body").isVisible(),false)
+    assert.equal(await card.evaluate(node=>!!node.closest(".pa-chat-scroll")),true,"the card is part of the timeline, not fixed over it")
+    const row=await card.locator("summary.pa-working").boundingBox()
+    assert.ok(row.height<=48,`one line, not a panel (${row.height}px)`)
+    assert.deepEqual(await innerScrollers(page,".pa-thread-progress, .pa-thread-brief"),[])
+  })
+  await shot("collapsed")
+  await check(`${width} tapping the row opens the steps without an inner scrollbar`,async()=>{
+    await card.locator("summary.pa-working").click()
+    await card.locator(".pa-thread-progress-body").waitFor({state:"visible"})
+    await page.clock.runFor(1500) // across a clock tick: the opened card stays open
+    assert.equal(await card.evaluate(node=>node.open),true)
     const text=await card.innerText()
     assert.match(text,/正在跑檢查 npm run check/)
     assert.match(text,/計畫 1\/3 · 核對最後一筆/)
@@ -74,12 +95,37 @@ for(const width of [390,1440]){
     assert.doesNotMatch(text,/可能卡住/)
     assert.equal(await card.locator(".pa-thread-progress-step").count(),3)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"no horizontal page scroll")
+    await card.getByRole("button",{name:/看全部/}).click()
+    await card.locator(".pa-thread-progress-step[data-kind=read] summary").click()
+    await card.locator(".pa-thread-progress-step[data-kind=read] .pa-thread-step-detail").waitFor({state:"visible"})
+    assert.deepEqual(await innerScrollers(page,".pa-thread-progress, .pa-thread-brief"),[])
+  })
+  await shot("expanded")
+  await check(`${width} the brief is a small card that opens a dialog`,async()=>{
+    const brief=thread.locator("button.pa-thread-brief")
+    await brief.scrollIntoViewIfNeeded()
+    assert.match(await brief.innerText(),/交辦內容/)
+    assert.ok((await brief.boundingBox()).height<=90,"two preview lines, not the whole brief")
+    assert.equal(await thread.locator(".pa-thread-brief-slot .pa-markdown").count(),0,"the full brief is not rendered in the card")
+    await brief.click()
+    const dialog=page.locator("dialog.pa-thread-brief-sheet[open]")
+    await dialog.waitFor()
+    assert.match(await dialog.innerText(),/第 14 筆/)
+    assert.equal(await dialog.locator("strong").first().innerText(),"核對排程的最後一筆")
+    await shot("brief-dialog")
+    await page.keyboard.press("Escape")
+    await dialog.waitFor({state:"detached"})
+    assert.equal(await page.evaluate(()=>document.activeElement?.classList.contains("pa-thread-brief")),true,"focus returns to the card after Esc")
+    await brief.click()
+    await dialog.waitFor()
+    await dialog.getByRole("button",{name:"關閉"}).click()
+    await dialog.waitFor({state:"detached"})
+    assert.equal(await page.evaluate(()=>document.activeElement?.classList.contains("pa-thread-brief")),true,"focus returns to the card after close")
   })
   await check(`${width} the running thread lists its steps only once`,async()=>{
     assert.equal(await thread.locator(".pa-trace-summary").count(),0,"no 查看處理過程 chip while the card shows the steps")
     assert.equal(await thread.locator(".pa-working .pa-trace-list").count(),0)
   })
-  await shot("running")
   await check(`${width} a new step arrives through the stream without a reload`,async()=>{
     await page.evaluate(at=>window.botsFixture.a.threadStep("check","tool_call","`npm run check -- --filter schedule`\ncompleted\nok",true,at),new Date(start).toISOString())
     await page.evaluate(at=>window.botsFixture.a.threadStep("summary","tool_call","Write `notes/summary.md`\nin_progress",false,at),new Date(start).toISOString())
@@ -87,15 +133,24 @@ for(const width of [390,1440]){
     assert.match(await card.innerText(),/檢查 npm run check 通過/)
   })
   await check(`${width} six quiet minutes mark the thread possibly stuck`,async()=>{
+    await card.locator("summary.pa-working").click()
+    assert.equal(await card.evaluate(node=>node.open),false)
     await page.clock.fastForward(6*60*1000)
-    await until(page,async()=>/可能卡住/.test(await card.innerText()),"stuck")
-    assert.match(await card.innerText(),/超過 5 分鐘沒有新動態/)
+    await until(page,async()=>/可能卡住/.test(await card.locator("summary.pa-working").innerText()),"stuck")
+    assert.equal(await card.locator(".pa-thread-progress-badge").isVisible(),true,"the badge shows on the collapsed row")
+    await shot("stuck-collapsed")
+    await card.locator("summary.pa-working").click()
+    await card.getByText(/超過 5 分鐘沒有新動態/).waitFor()
     await card.getByRole("button",{name:"補充訊息"}).waitFor()
     await card.locator(".pa-background-stop").waitFor()
   })
   await shot("stuck")
-  await check(`${width} the working line does not repeat the card's current step`,async()=>{
-    assert.equal(await thread.locator(".pa-working").filter({hasText:"summary.md"}).count(),0)
+  await check(`${width} the thread has one working line, the card's own row`,async()=>{
+    // The card's own row is the thread's only working line. The thread panel sits inside the main
+    // chat's surface, so look only inside the chat that owns the thread header.
+    const own=page.locator(".pa-chat:has(> .pa-thread-header)")
+    assert.deepEqual(await own.locator(".pa-working").evaluateAll(nodes=>nodes.map(n=>n.parentElement.className)),["pa-working-steps pa-flow-disclosure pa-thread-progress"])
+    assert.equal(await own.locator(".pa-working-transition").count(),0)
   })
   await check(`${width} add a message focuses the thread composer`,async()=>{
     await card.getByRole("button",{name:"補充訊息"}).click()

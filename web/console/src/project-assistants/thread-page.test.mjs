@@ -15,14 +15,16 @@ const {ThreadBrief,ChatJump,followsAfterResize,unseenCount,BackgroundStop,Backgr
 const zh=words("zh-Hant"),en=words("en"),render=(c,p)=>renderToStaticMarkup(React.createElement(c,p))
 const ref=value=>({current:value})
 
-test("a thread's brief renders its Markdown instead of showing the markup", () => {
+test("a thread's brief is a small card with a plain preview that opens a dialog", () => {
   const html=render(ThreadBrief,{text:"**需求**\n\n- `message_work` 只能送給還在跑的任務",w:zh})
   assert.match(html,/交辦內容/)
-  assert.match(html,/<strong>需求<\/strong>/)
-  assert.match(html,/<li>/)
-  assert.match(html,/<code>message_work<\/code>/)
-  assert.doesNotMatch(html,/\*\*/)
-  assert.doesNotMatch(html,/<details/)
+  assert.match(html,/需求 message_work 只能送給還在跑的任務/)
+  assert.match(html,/aria-haspopup="dialog"/)
+  assert.doesNotMatch(html,/\*\*|`/,"the preview drops the Markdown marks")
+  assert.doesNotMatch(html,/<details|<dialog/,"no in-place expansion and no dialog until asked")
+  const long=render(ThreadBrief,{text:"字".repeat(5000),w:en})
+  assert.ok(long.length<2000,"a long brief is not copied whole into the card")
+  assert.match(long,/Read the full brief/)
 })
 
 test("a timeline that no longer overflows counts as read to the newest end", () => {
@@ -126,8 +128,9 @@ const progressDetails={
 
 test("a running thread's progress card says what it does now in plain words and lists the recent steps", () => {
   const html=render(ThreadProgress,{steps:progressSteps,details:progressDetails,onDetail:async()=>true,now:progressNow,w:zh})
-  assert.match(html,/正在做/)
-  assert.match(html,/正在跑檢查 go test/)
+  assert.match(html,/<details[^>]*class="pa-working-steps pa-flow-disclosure pa-thread-progress"/)
+  assert.doesNotMatch(html.match(/<details[^>]*>/)[0],/\sopen/,"the card starts collapsed, like the Bot chat's working row")
+  assert.match(html.match(/<summary[\s\S]*?<\/summary>/)[0],/正在跑檢查 go test/,"the collapsed row names the current step")
   assert.match(html,/計畫 1\/2 · Fix the stop path/)
   assert.match(html,/已完成 4 步/)
   assert.match(html,/這一步已 1 分 30 秒/)
@@ -145,7 +148,7 @@ test("a thread quiet for more than five minutes is marked possibly stuck with a 
   const html=render(ThreadProgress,{steps:progressSteps,details:progressDetails,onDetail:async()=>true,now:quiet,onAddMessage(){},
     stop:React.createElement(BackgroundStop,{labeled:true,action(){},w:zh}),w:zh})
   assert.match(html,/data-stuck="true"/)
-  assert.match(html,/可能卡住/)
+  assert.match(html.match(/<summary[\s\S]*?<\/summary>/)[0],/可能卡住/,"the badge stays on the collapsed row")
   assert.match(html,/超過 5 分鐘沒有新動態/)
   assert.match(html,/補充訊息/)
   assert.match(html,/停止/)
