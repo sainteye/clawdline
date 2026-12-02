@@ -111,5 +111,6 @@ type WindowState struct {
 	SnapshotID string          `json:"snapshot_id"`
 	CaptureID  string          `json:"capture_id"`
 	WindowID   string          `json:"window_id"`
+	PID        int             `json:"pid,omitempty"`
 	Elements   json.RawMessage `json:"elements,omitempty"`
 }

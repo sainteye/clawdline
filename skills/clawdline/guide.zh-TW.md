@@ -1516,11 +1516,15 @@ clawdline browser --help
 
 ## 9c. 電腦操作
 
-使用者在「設定 → 電腦」開啟電腦操作後，工作中的 Session 可以用 `clawdline computer`
-操作允許的桌面 App（`status`、`list-apps`、`list-windows`、`window-state --window ID`、
-`click --element TOKEN`、`type --element TOKEN <text>`、`press-key`、`hotkey`、`scroll`、
+使用者在「設定 → Chrome → 電腦操作」開啟電腦操作後，工作中的 Session 可以用 `clawdline computer`
+操作允許的桌面 App（`status`、`list-apps`、`list-windows`、
+`window-state --window ID [--no-image|--save-image PATH]`、`click --element TOKEN`、
+`invoke-menu --window ID <選單> <項目>...`、`type --element TOKEN <text>`、
+`press-key --window ID <key>`、`hotkey --window ID <k>...`、`scroll`、
 `release --lock-epoch N`、`stop`、`audit`；`clawdline computer --help`）。先在背景、先用
-`element_token` 操作。同一時間只有一個持有者：`computer_busy` 會說是誰。
+`element_token` 操作；選單列項目（`AXMenuItem`）請用 `invoke-menu`，不要用 `click --element`，
+也不要自行傳 `pid`（Clawdline 會由視窗綁定自動帶入）。需要前景輸入的操作（例如 Finder 改名或拖曳）
+可加 `--foreground`（須使用者於設定開啟「允許前景操作」）。同一時間只有一個持有者：`computer_busy` 會說是誰。
 `computer_person_controlling` 表示等使用者交還；`computer_stopped` 只有使用者能解除；
 `computer_driver_quarantined` 表示前一個動作結果不明，絕不重做。畫面需要使用者時（登入、密碼等
 祕密、CAPTCHA、付款），建立 kind 為 `computer` 的 Note 請使用者接手，等使用者交還；Bot 則呼叫

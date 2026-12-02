@@ -142,7 +142,7 @@ func (d *cuaDriver) normalizeResponse(req computer.CallRequest, resp computer.Ca
 	case "list_windows":
 		return d.normalizeWindows(resp)
 	case "get_window_state":
-		return normalizeWindowState(resp)
+		return d.normalizeWindowState(resp)
 	default:
 		return resp, nil
 	}
@@ -318,14 +318,29 @@ func (d *cuaDriver) needsAppRefresh(result json.RawMessage) bool {
 	return false
 }
 
-func normalizeWindowState(resp computer.CallResponse) (computer.CallResponse, error) {
+func (d *cuaDriver) normalizeWindowState(resp computer.CallResponse) (computer.CallResponse, error) {
 	var raw map[string]json.RawMessage
 	if json.Unmarshal(resp.Result, &raw) != nil {
 		return resp, nil
 	}
+	var winStr string
 	if wid, ok := raw["window_id"]; ok {
-		if winStr, _, _ := parseWindowIDRaw(wid); winStr != "" {
+		if parsed, _, _ := parseWindowIDRaw(wid); parsed != "" {
+			winStr = parsed
 			raw["window_id"], _ = json.Marshal(winStr)
+		}
+	}
+	if winStr != "" {
+		var pid int
+		if json.Unmarshal(raw["pid"], &pid) == nil && pid > 0 {
+			d.mu.Lock()
+			if d.cache.winToPID == nil {
+				d.cache.winToPID = map[string]int{}
+			}
+			if _, known := d.cache.winToPID[winStr]; known || len(d.cache.winToPID) < computerbridge.MaxTargetWindows {
+				d.cache.winToPID[winStr] = pid
+			}
+			d.mu.Unlock()
 		}
 	}
 	encoded, err := json.Marshal(raw)

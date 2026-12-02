@@ -172,8 +172,8 @@ const (
 	notDeliveredDetail = "not delivered"
 	driverErrorDetail  = "driver reported an error"
 	// maxDriverErrorBytes bounds the driver's own error text copied into a
-	// refusal message.
-	maxDriverErrorBytes = 300
+	// refusal message while keeping actionable recovery guidance intact.
+	maxDriverErrorBytes = 800
 )
 
 type mcpContent struct {
@@ -260,9 +260,31 @@ func driverErrorRefusal(content []json.RawMessage) *computer.RefusalError {
 		}
 		msg = msg[:cut] + "…"
 	}
-	r := computer.Refuse(computer.CodeDriverUnavailable, msg)
+	r := computer.Refuse(classifyDriverError(msg), msg)
 	r.Detail = driverErrorDetail
 	return r
+}
+
+// classifyDriverError maps semantic driver refusals to accurate refusal codes
+// so callers do not mistake an invalid menu path, stale element or foreground
+// requirement for a crashed or unavailable driver.
+func classifyDriverError(msg string) computer.RefusalCode {
+	switch {
+	case strings.Contains(msg, "background_unavailable"):
+		return computer.CodeForegroundNotAllowed
+	case strings.Contains(msg, "element_outside_target_window"),
+		strings.Contains(msg, "element_not_found"),
+		strings.Contains(msg, "snapshot_not_found"),
+		strings.Contains(msg, "stale_snapshot"):
+		return computer.CodeTargetUnverified
+	case strings.Contains(msg, "menu_path_unavailable"),
+		strings.Contains(msg, "file_name_needs_rename"),
+		strings.Contains(msg, "Missing required"),
+		strings.Contains(msg, "invalid_arguments"):
+		return computer.CodeBadRequest
+	default:
+		return computer.CodeDriverUnavailable
+	}
 }
 
 func isJSONObject(s string) bool {

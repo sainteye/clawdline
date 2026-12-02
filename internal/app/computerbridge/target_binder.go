@@ -230,7 +230,14 @@ func (b *Bridge) recordLocked(actor computer.Actor, tool string, epoch uint64, g
 		if restricted && (!known || !ok(w.AppCanonicalID)) {
 			return nil, unreadable
 		}
-		b.targets.addSnapshot(SnapshotRecord{s.SnapshotID, s.CaptureID, s.WindowID, w.PID, w.StartTime, w.AppCanonicalID, epoch})
+		pid := w.PID
+		if pid <= 0 {
+			pid = s.PID
+		}
+		if !restricted && !known && s.WindowID != "" && pid > 0 {
+			b.targets.addWindow(WindowRecord{s.WindowID, pid, w.StartTime, w.AppCanonicalID, epoch})
+		}
+		b.targets.addSnapshot(SnapshotRecord{s.SnapshotID, s.CaptureID, s.WindowID, pid, w.StartTime, w.AppCanonicalID, epoch})
 	}
 	return res, nil
 }
