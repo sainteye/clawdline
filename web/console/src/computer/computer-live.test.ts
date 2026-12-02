@@ -371,3 +371,107 @@ test("the record's outcomes and the person's own rows are shown in the person's 
     assert.equal(cw("auditPerson"), "本人")
   })
 })
+
+const pending = (id = "ap-1") => ({ id, actor_kind: "bot" as const, actor_id: "bot-1234567", actor_name: "Fixture Bot", tool: "click",
+  app: "fixture-a", created_at: "2026-12-02T00:00:00Z", expires_at: "2099-01-01T00:00:00Z" })
+const holder = { kind: "bot" as const, id: "bot-1234567", display_name: "Fixture Bot" }
+const view = (seq: number) => ({ seq, captured_at: "2026-12-02T00:00:00Z", width: 4, height: 3, op: "click", app: "fixture-a", actor_name: "Fixture Bot" })
+
+test("the approval dialog's three answers reach the daemon with the request's id, and a failed answer keeps the dialog", async () => {
+  const { ComputerOverlay } = await import("./overlay.ts")
+  for (const decision of ["once", "15m", "deny"] as const) {
+    let status: Record<string, unknown> = { ...baseStatus, holder, pending_approval: pending() }
+    const { calls, api } = machine({
+      "/v1/computer/status": () => status,
+      "/v1/computer/approval": (body) => { status = { ...baseStatus, holder }; return { decision: body?.decision } },
+    })
+    const t = manualTimers()
+    const overlay = new ComputerOverlay(api, () => {}, { timers: t.timers })
+    await overlay.poll()
+    assert.equal(overlay.state.status?.pending_approval?.id, "ap-1")
+    assert.equal(await overlay.decide(decision), true)
+    assert.deepEqual(calls.find((c) => c.path === "/v1/computer/approval")?.body, { id: "ap-1", decision })
+    assert.equal(overlay.state.status?.pending_approval ?? null, null, decision + " closes the dialog")
+    overlay.close()
+  }
+  const { api } = machine({
+    "/v1/computer/status": () => ({ ...baseStatus, holder, pending_approval: pending() }),
+    "/v1/computer/approval": () => new ComputerRefusal("computer_approval_timeout", 409, ""),
+  })
+  const overlay = new ComputerOverlay(api, () => {}, { timers: manualTimers().timers })
+  await overlay.poll()
+  assert.equal(await overlay.decide("once"), false)
+  assert.equal(refusalCodeOf(overlay.state.decideError), "computer_approval_timeout")
+  assert.equal(overlay.state.deciding, false)
+  assert.equal(overlay.state.status?.pending_approval?.id, "ap-1", "a refused answer leaves the question open")
+  overlay.close()
+  const { computerRefusalReason, auditOpWord } = await import("./words.ts")
+  await inCatalog("en", () => {
+    assert.equal(computerRefusalReason("computer_approval_denied"), "the person denied this computer action")
+    assert.equal(computerRefusalReason("computer_approval_timeout"), "nobody approved the computer action in time")
+    assert.equal(auditOpWord("approve"), "Approve")
+  })
+  await inCatalog("zh-Hant", () => {
+    assert.equal(computerRefusalReason("computer_approval_denied"), "本人拒絕了這次電腦操作")
+    assert.equal(computerRefusalReason("computer_approval_timeout"), "沒有人及時同意這次電腦操作")
+    assert.equal(auditOpWord("deny"), "拒絕")
+  })
+})
+
+function refusalCodeOf(error: unknown) { return error instanceof ComputerRefusal ? error.code : "" }
+
+test("the floating picture is fetched once per sequence, cleared when idle or stopped, and a closed machine's late answers are dropped", async () => {
+  const { ComputerOverlay, overlayPollDelay, ACTIVE_POLL_MS, IDLE_POLL_MS } = await import("./overlay.ts")
+  let status: Record<string, unknown> = { ...baseStatus, holder, last_view: view(3) }
+  let previewSeq = 3
+  const { calls, api } = machine({
+    "/v1/computer/status": () => status,
+    "/v1/computer/preview": () => ({ available: true, ...view(previewSeq), media_type: "image/png", image_base64: "AA==" }),
+    "/v1/computer/stop": () => ({}),
+  })
+  const t = manualTimers()
+  const overlay = new ComputerOverlay(api, () => {}, { timers: t.timers })
+  await overlay.poll(); await tick()
+  await overlay.poll(); await tick()
+  const previews = () => calls.filter((c) => c.path === "/v1/computer/preview").length
+  assert.equal(previews(), 1, "the same sequence is not fetched twice")
+  assert.equal(overlay.state.preview?.seq, 3)
+  overlay.setCollapsed(true)
+  previewSeq = 4; status = { ...status, last_view: view(4) }
+  await overlay.poll(); await tick()
+  assert.equal(previews(), 1, "a collapsed monitor does not fetch")
+  overlay.setCollapsed(false); await tick()
+  assert.equal(previews(), 2, "expanding fetches the newer picture")
+  assert.equal(overlay.state.preview?.seq, 4)
+  status = { ...baseStatus, last_view: view(4) }
+  await overlay.poll()
+  assert.equal(overlay.state.preview, null, "no holder clears the picture")
+  status = { ...baseStatus, holder, last_view: view(4) }
+  await overlay.poll(); await tick()
+  assert.equal(overlay.state.preview?.seq, 4)
+  assert.equal(await overlay.stop(), true)
+  assert.equal(calls.filter((c) => c.path === "/v1/computer/stop").length, 1)
+  assert.equal(overlay.state.preview, null, "Emergency stop clears the picture")
+  overlay.close()
+
+  let release!: () => void
+  const late = machine({
+    "/v1/computer/status": () => new Promise((resolve) => { release = () => resolve({ ...baseStatus, holder, pending_approval: pending("old-machine") }) }),
+  })
+  const changes: unknown[] = []
+  const stale = new ComputerOverlay(late.api, (s) => changes.push(s), { timers: manualTimers().timers })
+  stale.start(); await tick()
+  stale.close()
+  release(); await tick(); await tick()
+  assert.equal(stale.state.status, null, "a machine switched away from never shows its approval")
+  assert.equal(changes.length, 0)
+
+  assert.equal(overlayPollDelay({ ...baseStatus, enabled: false } as never), IDLE_POLL_MS)
+  assert.equal(overlayPollDelay({ ...baseStatus, enabled: false, holder } as never), ACTIVE_POLL_MS)
+  assert.equal(overlayPollDelay({ ...baseStatus, enabled: true } as never), ACTIVE_POLL_MS)
+  const quiet = machine({ "/v1/computer/status": () => new ComputerRefusal("not_found", 404, "") })
+  const old = new ComputerOverlay(quiet.api, () => {}, { timers: manualTimers().timers })
+  await old.poll()
+  assert.equal(old.state.status, null, "an older daemon without the route shows nothing")
+  old.close()
+})
