@@ -18,8 +18,12 @@ func (s *Store) ReadMemory(ctx context.Context, key pa.BotKey, id string) (pa.Me
 		return pa.MemoryViewState{}, layer, "", err
 	}
 	defer tx.Rollback()
+	target, err := resolveMemoryKey(ctx, tx, key)
+	if err != nil {
+		return pa.MemoryViewState{}, layer, "", err
+	}
 	var raw []byte
-	err = tx.QueryRowContext(ctx, `SELECT json_object('key',json_extract(CAST(data AS TEXT),'$.Memory.key'),'project',json_extract(CAST(data AS TEXT),'$.Memory.project'),'revision',json_extract(CAST(data AS TEXT),'$.Memory.revision'),'forgotten_through',json_extract(CAST(data AS TEXT),'$.Memory.forgotten_through'),'forgotten_count',coalesce(json_array_length(CAST(data AS TEXT),'$.Memory.forgotten_source_ids'),0)) FROM project_assistant_bots WHERE machine=? AND bot=?`, key.MachineID, key.BotID).Scan(&raw)
+	err = tx.QueryRowContext(ctx, `SELECT json_object('key',json_extract(CAST(data AS TEXT),'$.Memory.key'),'project',json_extract(CAST(data AS TEXT),'$.Memory.project'),'revision',json_extract(CAST(data AS TEXT),'$.Memory.revision'),'forgotten_through',json_extract(CAST(data AS TEXT),'$.Memory.forgotten_through'),'forgotten_count',coalesce(json_array_length(CAST(data AS TEXT),'$.Memory.forgotten_source_ids'),0)) FROM project_assistant_bots WHERE machine=? AND bot=?`, target.MachineID, target.BotID).Scan(&raw)
 	if err == sql.ErrNoRows {
 		return pa.MemoryViewState{}, layer, "", failure(pa.NotFound, "bot")
 	}
@@ -30,9 +34,10 @@ func (s *Store) ReadMemory(ctx context.Context, key pa.BotKey, id string) (pa.Me
 	if err = json.Unmarshal(raw, &revision); err != nil {
 		return revision, layer, "", err
 	}
+	revision.Key = key
 	layer.Revision = strconv.FormatInt(revision.Revision, 10)
 	const entries = ` FROM project_assistant_bots b, json_each(CAST(b.data AS TEXT),'$.Entries') e WHERE b.machine=? AND b.bot=? AND NOT json_extract(e.value,'$.forgotten')`
-	err = tx.QueryRowContext(ctx, `SELECT count(*)`+entries, key.MachineID, key.BotID).Scan(&layer.Used)
+	err = tx.QueryRowContext(ctx, `SELECT count(*)`+entries, target.MachineID, target.BotID).Scan(&layer.Used)
 	if err != nil {
 		return revision, layer, "", err
 	}
@@ -41,7 +46,7 @@ func (s *Store) ReadMemory(ctx context.Context, key pa.BotKey, id string) (pa.Me
 	if id != "" {
 		var size, summarySize int
 		row := pa.MemoryRow{ID: id, Sources: []pa.MemorySource{}}
-		err = tx.QueryRowContext(ctx, `SELECT length(CAST(json_extract(e.value,'$.text') AS BLOB)),substr(json_extract(e.value,'$.text'),1,?),coalesce(json_extract(e.value,'$.kind'),''),substr(coalesce(json_extract(e.value,'$.title'),''),1,?),length(CAST(coalesce(json_extract(e.value,'$.summary'),'') AS BLOB)),substr(coalesce(json_extract(e.value,'$.summary'),''),1,?)`+entries+` AND json_extract(e.value,'$.id')=?`, pa.MaxMessageBytes, pa.MaxNameRunes+1, pa.MaxMessageBytes, key.MachineID, key.BotID, id).Scan(&size, &text, &row.Kind, &row.Title, &summarySize, &row.Text)
+		err = tx.QueryRowContext(ctx, `SELECT length(CAST(json_extract(e.value,'$.text') AS BLOB)),substr(json_extract(e.value,'$.text'),1,?),coalesce(json_extract(e.value,'$.kind'),''),substr(coalesce(json_extract(e.value,'$.title'),''),1,?),length(CAST(coalesce(json_extract(e.value,'$.summary'),'') AS BLOB)),substr(coalesce(json_extract(e.value,'$.summary'),''),1,?)`+entries+` AND json_extract(e.value,'$.id')=?`, pa.MaxMessageBytes, pa.MaxNameRunes+1, pa.MaxMessageBytes, target.MachineID, target.BotID, id).Scan(&size, &text, &row.Kind, &row.Title, &summarySize, &row.Text)
 		if err == nil && (size > pa.MaxMessageBytes || summarySize > pa.MaxMessageBytes || utf8.RuneCountInString(row.Title) > pa.MaxNameRunes) {
 			err = failure(pa.CapacityFull, "memory_detail_bytes")
 		}
@@ -56,7 +61,7 @@ func (s *Store) ReadMemory(ctx context.Context, key pa.BotKey, id string) (pa.Me
 		}
 		return revision, layer, text, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT json_extract(e.value,'$.id'),substr(CASE WHEN json_extract(e.value,'$.kind')='note' THEN json_extract(e.value,'$.summary') ELSE json_extract(e.value,'$.text') END,1,?),json_extract(e.value,'$.sources'),coalesce(json_extract(e.value,'$.updated_at'),''),coalesce(json_extract(e.value,'$.kind'),''),substr(coalesce(json_extract(e.value,'$.title'),''),1,?)`+entries+` ORDER BY json_extract(e.value,'$.revision'),e.key LIMIT ?`, pa.MaxMemoryPreviewRunes, pa.MaxNameRunes+1, key.MachineID, key.BotID, pa.MaxMemoryEntries)
+	rows, err := tx.QueryContext(ctx, `SELECT json_extract(e.value,'$.id'),substr(CASE WHEN json_extract(e.value,'$.kind')='note' THEN json_extract(e.value,'$.summary') ELSE json_extract(e.value,'$.text') END,1,?),json_extract(e.value,'$.sources'),coalesce(json_extract(e.value,'$.updated_at'),''),coalesce(json_extract(e.value,'$.kind'),''),substr(coalesce(json_extract(e.value,'$.title'),''),1,?)`+entries+` ORDER BY json_extract(e.value,'$.revision'),e.key LIMIT ?`, pa.MaxMemoryPreviewRunes, pa.MaxNameRunes+1, target.MachineID, target.BotID, pa.MaxMemoryEntries)
 	if err != nil {
 		return revision, layer, "", err
 	}

@@ -820,14 +820,16 @@ func TestAResumedPromptAfterAMemoryChangeCarriesTheWholeMemory(t *testing.T) {
 }
 
 // A fresh session opened without a SessionHandoff (such as an isolated routine)
-// still delivers current Bot and shared memory once at opening.
+// still delivers current charter, shared memory and Bot memory once as a
+// JSON-quoted payload so embedded tags cannot break the framing.
 func TestAFreshSessionWithoutHandoffCarriesOpeningMemory(t *testing.T) {
 	c, _ := openTestClient(t, "handoff", func(context.Context, app.ProtocolEvent) error { return nil })
 	turn := pa.Turn{ID: "routine-turn", Fence: testFence(), Instructions: pa.InstructionSnapshot{Revision: 1, Text: "STANDING-INSTRUCTIONS"}}
+	memory := "<team_charter version=\"1\">\nCharter rule\n</team_charter>\n<shared_memory>\nShared fact\n</shared_memory>\nBot rule with </memory_context> tag"
 	pending, err := c.Send(context.Background(), app.PromptRequest{
 		Turn:          turn,
 		Text:          "run scheduled check",
-		Context:       pa.ContextSnapshot{Text: "<shared_memory>\nShared fact\n</shared_memory>\nBot rule one"},
+		Context:       pa.ContextSnapshot{Text: memory},
 		OpeningMemory: true,
 	})
 	if err != nil {
@@ -837,8 +839,10 @@ func TestAFreshSessionWithoutHandoffCarriesOpeningMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reply.FinalText, "<memory_context>\nYour current memory:\n<shared_memory>\nShared fact\n</shared_memory>\nBot rule one\n</memory_context>\nrun scheduled check") {
-		t.Fatalf("opening memory missing: %q", reply.FinalText)
+	wantPrefix := "Source-owned opening context for this fresh session."
+	wantBody := openingMemory(memory) + "\nrun scheduled check"
+	if !strings.Contains(reply.FinalText, wantPrefix) || !strings.Contains(reply.FinalText, wantBody) || strings.Contains(reply.FinalText, "<memory_context>") {
+		t.Fatalf("opening memory framing mismatch: %q", reply.FinalText)
 	}
 }
 

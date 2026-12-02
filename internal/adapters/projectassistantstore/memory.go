@@ -52,16 +52,24 @@ func loadMemorySource(ctx context.Context, r reader, key pa.BotKey) (aggregate, 
 	return a, owner, nil
 }
 
-func syncBackgroundMemory(ctx context.Context, r reader, a *aggregate) error {
+func syncBackgroundMemory(ctx context.Context, r reader, a *aggregate, m app.Mutation) error {
 	if a.BackgroundOwner == nil {
 		return nil
 	}
 	owner, err := loadHead(ctx, r, *a.BackgroundOwner)
 	if err != nil {
+		if pa.Code(err) == pa.NotFound && (m.Turn == nil || m.Turn.State != pa.TurnSucceeded) {
+			return nil
+		}
 		return err
 	}
 	if owner.BackgroundOwner != nil || owner.Bot.Project != a.Bot.Project {
 		return failure(pa.ScopeDenied, "background_memory_owner")
+	}
+	if m.Turn != nil && m.Turn.State == pa.TurnSucceeded {
+		if b, ok := a.Bindings[m.Turn.Fence.BindingID]; ok && owner.Memory.ForgottenThrough != b.ForgottenThrough {
+			return failure(pa.ContextStale, "owner_memory_forgotten")
+		}
 	}
 	if owner.Memory.Revision >= a.Memory.Revision {
 		a.Memory = projectMemoryRevision(owner.Memory, a.Bot.Key)
@@ -70,7 +78,7 @@ func syncBackgroundMemory(ctx context.Context, r reader, a *aggregate) error {
 }
 
 func defaultPeerRequestsInMain(a aggregate) int {
-	if a.BackgroundOwner != nil {
+	if a.BackgroundOwner != nil || a.Bot.Hidden {
 		return 0
 	}
 	return 1
@@ -309,6 +317,9 @@ func (s *Store) changeMemory(ctx context.Context, cmd pa.Command, change func(*a
 	a, err := load(ctx, tx, cmd.Key)
 	if err != nil {
 		return pa.MemoryRevision{}, err
+	}
+	if a.BackgroundOwner != nil {
+		return pa.MemoryRevision{}, failure(pa.ScopeDenied, "background_memory_owner")
 	}
 	if prior != nil {
 		// Return the original result even after later saves/forgets. Its event is

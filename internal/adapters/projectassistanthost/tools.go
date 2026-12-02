@@ -180,6 +180,13 @@ func (s *toolScope) watchLifetime() {
 		if e == nil && (current.Fence != q.Binding.Fence || current.ActiveTurnID != turnID) {
 			e = failure(pa.StaleGeneration, "native_work_turn")
 		}
+		if e == nil && s.taskOwner.BotID != "" {
+			if ownerMem, memErr := h.store.Current(ctx, s.taskOwner); memErr != nil {
+				e = memErr
+			} else if ownerMem.ForgottenThrough != q.Binding.ForgottenThrough {
+				e = failure(pa.ContextStale, "owner_memory_forgotten")
+			}
+		}
 		if e == nil && (life.sealed.Err() != nil || ctx.Err() != nil) {
 			e = failure(pa.Revoked, "native_work_lifetime")
 		}
@@ -577,6 +584,9 @@ func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 		if e := peerMemoryEdit(turn.Origin, tools.memoryCard, edit); e != nil {
 			return e
 		}
+		if s.taskOwner.BotID != "" && !tools.memoryCard {
+			return failure(pa.ScopeDenied, "background_worker_memory_write")
+		}
 		ctx, cancel, e := bound(ctx)
 		if e != nil {
 			return e
@@ -585,7 +595,7 @@ func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 		if e = journal(ctx, "edit"); e != nil {
 			return e
 		}
-		return writeMemory(ctx, r, tools.memoryCard, memoryKey, q, turnID, id, edit)
+		return writeMemory(ctx, r, tools.memoryCard, q, turnID, id, edit)
 	}
 }
 
@@ -907,7 +917,7 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 	if !s.c.DispatchAllowed && !s.c.ProjectDispatchAllowed && !s.c.ProjectDispatchAskable || turn.Origin == pa.NetworkRequestOrigin {
 		hide("dispatch_work")
 	}
-	if pa.IsPeerRequest(turn.Origin) && !tools.memoryCard {
+	if (pa.IsPeerRequest(turn.Origin) || s.taskOwner.BotID != "") && !tools.memoryCard {
 		hide("edit_memory")
 	}
 	if len(hidden) > 0 {

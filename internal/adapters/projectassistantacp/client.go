@@ -1102,12 +1102,6 @@ func memoryUpdate(memory string) string {
 	return "<memory_update>\nYour memory changed. This is all of it now and replaces any earlier memory in this conversation.\n" + memory + "\n</memory_update>"
 }
 
-// openingMemory delivers current Bot and shared memory to a fresh session
-// opened without a SessionHandoff, such as an isolated routine.
-func openingMemory(memory string) string {
-	return "<memory_context>\nYour current memory:\n" + memory + "\n</memory_context>"
-}
-
 // toolMarkup matches a segment that is nothing but a tool call written out as
 // text. Claude Code's adapter can stream a call's markup as message chunks
 // before the call itself (observed with ToolSearch on 2026-11-14); it is not

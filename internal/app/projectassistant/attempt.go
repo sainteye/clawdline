@@ -889,15 +889,14 @@ func attemptPrompt(s *attemptStart, filtered pa.ContextSnapshot) (string, *Sessi
 		check = pa.CharterCheck(s.charterVersion)
 	}
 	switch {
-	case handoff == nil && !s.resume && s.charterVersion > 0:
-		// An isolated routine opens without a handoff; its prompt carries
-		// the charter itself.
-		text = pa.CharterOpening(s.charterVersion, s.charterText) + "\n" + check + text
 	case handoff == nil && s.charterChanged && !s.memoryChanged && !s.compacted:
 		// A memory update or compaction redelivery already repeats the
 		// whole context, charter included.
 		text = pa.CharterUpdate(s.charterVersion, s.charterText) + check + text
 	default:
+		// An isolated routine opens without a handoff; sendAttemptPrompt
+		// delivers the charter, shared memory and Bot memory once via
+		// OpeningMemory on filtered.Text.
 		text = check + text
 	}
 	return text, handoff, nil
@@ -982,6 +981,12 @@ func (r *Engine) finishAnsweredAttempt(ctx context.Context, a *runtimeActor, s *
 	a.compacted = compactedNotice
 	err := r.finishWithContextLocked(ctx, a, t, pa.TurnSucceeded, result.FinalText, result.answer(), nil, usage)
 	a.compacted = nil
+	if pa.Code(err) == pa.ContextStale {
+		var f *pa.Failure
+		if errors.As(err, &f) && f.Field == "owner_memory_forgotten" {
+			return r.finishWithContextLocked(ctx, a, t, pa.TurnFailed, "", "", f, pa.ContextSample{})
+		}
+	}
 	if err != nil && (t.RoutineRunID != "" || t.ExchangeID != "") {
 		a.completion = &routineCompletion{turn: t, text: result.FinalText, answer: result.answer()}
 		r.retain(a, err)

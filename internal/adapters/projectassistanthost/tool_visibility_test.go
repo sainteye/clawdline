@@ -164,10 +164,13 @@ func TestComputeToolVisibilityMatchesCapabilitiesAndTurnOrigin(t *testing.T) {
 	t.Run("background thread keeps routines, bots, dispatch and work tools", func(t *testing.T) {
 		w := baseScope(pa.UserOrigin, "", false, false, true, true)
 		for _, visible := range []string{"list_routines", "save_routine", "list_bots", "message_bot", "dispatch_work", "work_status", "message_work",
-			"send_message", "ask_person", "read_memory", "edit_memory", "read_webhook_guide"} {
+			"send_message", "ask_person", "read_memory", "search_memory", "read_webhook_guide"} {
 			if !w.ToolVisible(visible) {
 				t.Errorf("%q should remain visible in background thread", visible)
 			}
+		}
+		if w.ToolVisible("edit_memory") {
+			t.Error("edit_memory should be hidden in background thread")
 		}
 	})
 }
