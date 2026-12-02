@@ -281,6 +281,8 @@ test("the settings headline says what most needs saying, and counts only checked
   assert.deepEqual(computerHeadline({ ...settings, grant_expires_at: "2026-12-01T23:00:00Z" }, status(), now), { kind: "expired" })
   const missing = status({ driver: { state: "missing" }, platform: { supported: true, permissions: { accessibility: false } } })
   assert.deepEqual(missingReadiness(missing), ["driver", "accessibility"], "an unchecked screen recording is not counted")
+  assert.deepEqual(missingReadiness(status({ driver: { state: "stopped" } })), [], "an idle driver starts on the first command")
+  assert.deepEqual(computerHeadline(settings, status({ driver: { state: "stopped" } }), now), { kind: "ready" })
   assert.deepEqual(computerHeadline(settings, missing, now), { kind: "needs", count: 2 })
 })
 

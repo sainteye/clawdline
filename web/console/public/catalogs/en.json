@@ -15253,7 +15253,7 @@
   "computer.platformUnsupported": "Not supported on this computer",
   "computer.driver": "Driver",
   "computer.driverRunning": "Running",
-  "computer.driverStopped": "Installed, not running",
+  "computer.driverStopped": "Installed · starts on first use",
   "computer.driverMissing": "Not installed",
   "computer.driverQuarantined": "Quarantined after a fault",
   "computer.installDriver": "Install driver",

@@ -49,12 +49,13 @@ export type ReadinessItem = "driver" | "accessibility" | "screen_recording"
 /**
  * What still stands between this machine and computer control, in the order
  * the person fixes it. A check the daemon could not make is not counted as
- * missing; it shows as unknown on its row.
+ * missing; it shows as unknown on its row. A stopped driver is installed and
+ * starts on the first command, so it is not missing either.
  */
 export function missingReadiness(status: ComputerStatus | null): ReadinessItem[] {
   if (!status || status.platform?.supported !== true) return []
   const missing: ReadinessItem[] = []
-  if (status.quarantined || status.driver?.state === "missing" || status.driver?.state === "stopped") missing.push("driver")
+  if (status.quarantined || status.driver?.state === "missing") missing.push("driver")
   if (permissionWord(status, "accessibility") === "notGranted") missing.push("accessibility")
   if (permissionWord(status, "screen_recording") === "notGranted") missing.push("screen_recording")
   return missing
