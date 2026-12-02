@@ -15294,7 +15294,7 @@
   "computer.auditEmpty": "還沒有任何紀錄。",
   "computer.auditFailed": "讀不到紀錄：{reason}",
   "computer.auditWriteFailed": "紀錄寫不進去，電腦操作已暫停。",
-  "computer.auditPerson": "你",
+  "computer.auditPerson": "本人",
   "computer.auditSession": "Session {id}",
   "computer.auditBot": "Bot {id}",
   "computer.auditTyped": "輸入了 {count} 個字",
@@ -15358,5 +15358,11 @@
   "computer.why.computer_audit_unavailable": "電腦無法記錄這項操作",
   "computer.why.computer_state_write_failed": "電腦無法儲存這項變更",
   "computer.why.computer_wrong_machine": "這個面板原本連線的電腦已無法使用",
-  "computer.why.computer_failed": "電腦無法完成這項要求"
+  "computer.why.computer_failed": "電腦無法完成這項要求",
+  "computer.quarantinedBanner": "電腦操作驅動程式出錯後已被隔離。重設之前，Agent 無法操作這台電腦。",
+  "computer.clearQuarantine": "解除隔離並重啟驅動",
+  "computer.quarantineCleared": "已重設驅動程式並恢復電腦操作。",
+  "computer.outcomeUnknown": "無法確認操作是否已完成，重試前請先查看畫面。",
+  "computer.auditStopped": "已停止",
+  "computer.auditUnknown": "無法確認"
 }

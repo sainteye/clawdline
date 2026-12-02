@@ -118,7 +118,13 @@
     "why.computer_audit_unavailable": "the computer could not record the action",
     "why.computer_state_write_failed": "the computer could not save the change",
     "why.computer_wrong_machine": "the machine for this panel is no longer available",
-    "why.computer_failed": "the computer could not complete the request"
+    "why.computer_failed": "the computer could not complete the request",
+    "quarantinedBanner": "The computer driver was quarantined after a fault. Agents cannot use the computer until you reset it.",
+    "clearQuarantine": "Reset driver & resume",
+    "quarantineCleared": "The driver was reset and computer control resumed.",
+    "outcomeUnknown": "Could not confirm whether this action completed. Check the screen before trying again.",
+    "auditStopped": "Stopped",
+    "auditUnknown": "Could not confirm"
   },
   "zh-Hant": {
     "title": "電腦操作",
@@ -175,7 +181,7 @@
     "auditEmpty": "還沒有任何紀錄。",
     "auditFailed": "讀不到紀錄：{reason}",
     "auditWriteFailed": "紀錄寫不進去，電腦操作已暫停。",
-    "auditPerson": "你",
+    "auditPerson": "本人",
     "auditSession": "Session {id}",
     "auditBot": "Bot {id}",
     "auditTyped": "輸入了 {count} 個字",
@@ -239,6 +245,12 @@
     "why.computer_audit_unavailable": "電腦無法記錄這項操作",
     "why.computer_state_write_failed": "電腦無法儲存這項變更",
     "why.computer_wrong_machine": "這個面板原本連線的電腦已無法使用",
-    "why.computer_failed": "電腦無法完成這項要求"
+    "why.computer_failed": "電腦無法完成這項要求",
+    "quarantinedBanner": "電腦操作驅動程式出錯後已被隔離。重設之前，Agent 無法操作這台電腦。",
+    "clearQuarantine": "解除隔離並重啟驅動",
+    "quarantineCleared": "已重設驅動程式並恢復電腦操作。",
+    "outcomeUnknown": "無法確認操作是否已完成，重試前請先查看畫面。",
+    "auditStopped": "已停止",
+    "auditUnknown": "無法確認"
   }
 }

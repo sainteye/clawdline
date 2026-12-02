@@ -61,7 +61,7 @@ paint.fillStyle = "#32445a"; paint.font = "16px sans-serif"; paint.fillText("Syn
 const image_base64 = canvas.toDataURL().split(",")[1]
 
 async function request(machine, path, method, body) {
-  const route = path.replace("/v1/computer/", "")
+  const route = path.replace("/v1/computer/", "").split("?")[0]
   calls.push({ machine, route, method, body })
   const key = [machine, method, route, body?.action ?? ""].join("|")
   const gate = held.get(key)
@@ -78,13 +78,20 @@ async function request(machine, path, method, body) {
     case "status":
       return { ok: true, ...settings, human: entry.human, holder: { kind: "bot", id: "busy", display_name: "Agent Ember" },
         platform: { supported: true, session_kind: machine, permissions: { accessibility: false, screen_recording: true } },
-        driver: { state: "running" }, quarantined: false, allowed_apps: settings.allowed_apps.length }
+        driver: { state: "running" }, quarantined: !!entry.quarantined, allowed_apps: settings.allowed_apps.length }
     case "stop":
       settings.stopped = true; entry.human = undefined
       return { ok: true }
     case "resume":
       settings.stopped = false
+      if (body?.clear_quarantine) entry.quarantined = false
       return { ok: true }
+    case "audit":
+      return { ok: true, audit_write_failed: false, rows: [
+        { time: "2026-12-01T10:00:00Z", op: "stop", outcome: "stopped" },
+        { time: "2026-12-01T10:01:00Z", person: true, op: "click", outcome: "completed" },
+        { time: "2026-12-01T10:02:00Z", actor_kind: "session", actor_id: "abcdef1234", op: "click", outcome: "unknown" },
+      ] }
     case "control":
       if (body.action === "takeover") {
         entry.human = { panel_id: body.panel_id, control_epoch: ++entry.epoch }
@@ -278,6 +285,31 @@ window.fixture = {
     await evaluate('fixture.release("B|POST|settings|")')
     await wait('!fixture.machines.B.settings.enabled')
     assert.equal(await evaluate(includes(setting, "電腦操作已停止")), true)
+    // Resumed from another device: the next read shows it running again, with nothing left stuck at stopped.
+    await evaluate("fixture.machines.B.settings.stopped = false")
+    await click(setting + " [role=switch]")
+    await wait("!!" + el(setting + " .browser-stop") + " && !" + includes(setting, "電腦操作已停止"))
+    assert.equal(await evaluate(el(setting + " .browser-stop") + ".disabled"), false)
+    // Stopped from a Session or another device: the next read shows it stopped.
+    await evaluate("fixture.machines.B.settings.stopped = true")
+    await click(setting + " [role=switch]")
+    await wait(includes(setting, "電腦操作已停止"))
+    await click(setting + " .browser-stopped button")
+    await wait("!!" + el(setting + " .browser-stop"))
+    // A quarantined driver offers its own reset, which resumes with clear_quarantine.
+    await evaluate("fixture.machines.B.quarantined = true")
+    await click(setting + " [role=switch]")
+    await wait(includes(setting, "解除隔離並重啟驅動"))
+    assert.equal(await evaluate(includes(setting, "安裝驅動")), false)
+    await capture("02b-settings-quarantine-390-zh")
+    await click(setting + " .computer-quarantine button")
+    await wait('fixture.calls.some(c=>c.machine==="B"&&c.route==="resume"&&c.body?.clear_quarantine===true)')
+    await wait("!" + el(setting + " .computer-quarantine"))
+    await evaluate(el(setting + " .computer-audit") + ".open = true")
+    await wait(el(setting + " .computer-audit-list") + "?.children.length === 3")
+    const record = await evaluate(el(setting + " .computer-audit-list") + ".innerText")
+    for (const said of ["本人", "已停止", "完成", "無法確認", "Session abcdef12"]) assert.ok(record.includes(said), said)
+    assert.ok(!/\bstopped\b|\bunknown\b|\bcompleted\b/.test(record), record)
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true)
     await capture("02-settings-stop-390-zh")
     console.log("Settings at 390px: permissions notice, failed draft, late A result, machine B, independent Stop, all-apps copy, reflow")

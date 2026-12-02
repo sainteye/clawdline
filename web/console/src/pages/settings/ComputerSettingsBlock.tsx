@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from "react"
 import { identityOf, useRead } from "../../reads/hooks.js"
-import { computerApi, ComputerRefusal, refusalCode, type ComputerAuditRow, type ComputerSettings, type ComputerSettingsUpdate, type ComputerStatus } from "../../computer/api.js"
+import { computerApi, ComputerRefusal, type ComputerApi, refusalCode, type ComputerAuditRow, type ComputerSettings, type ComputerSettingsUpdate, type ComputerStatus } from "../../computer/api.js"
 import { useComputerMachine, type captureComputerMachine } from "../../computer/machine.js"
-import { cw, computerRefusalReason, computerWhy } from "../../computer/words.js"
+import { auditOutcomeWord, cw, computerFailure, computerRefusalReason, computerWhy } from "../../computer/words.js"
 import { GRANT_CHOICES, driverWord, grantState, permissionWord, withApp, withoutApp } from "../../computer/settings-model.js"
 import { Switch } from "./Switch.js"
 import { nextWord } from "../../next-strings.js"
@@ -18,6 +18,9 @@ import "../../computer/computer.css"
  * phone reads and changes the same settings. Permissions are only read on
  * load; a system prompt opens only from its own button.
  */
+/** How often an open Settings page rereads, so a stop or resume from another device shows here. */
+const SETTINGS_REREAD_MS = 10_000
+
 export function ComputerSettingsBlock({ shown }: { shown: boolean }) {
   const machine = useComputerMachine()
   return <MachineComputerSettings key={identityOf(machine)} shown={shown} machine={machine} />
@@ -32,21 +35,26 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
     const [settings, status] = await Promise.all([api.settings(signal), api.status(signal)])
     if (!machine.current()) throw new ComputerRefusal("computer_wrong_machine", 409, "")
     return { settings, status }
-  }, { keep: true })
+  }, { keep: true, everyMs: SETTINGS_REREAD_MS })
   const data = machine.current() ? read.data : undefined
   const settings = data?.settings ?? null, status = data?.status ?? null, readError = read.error
   const setSettings = (next: ComputerSettings) => read.replace((cur) => ({ status: cur?.status ?? null, settings: next }))
+  // A confirmed stop or resume shows at once; the next read, from any device's change, replaces it.
+  const showStopped = (value: boolean) => {
+    const shown = read.data
+    if (shown) read.replace((cur = shown) => ({
+      settings: { ...cur.settings, stopped: value },
+      status: cur.status && { ...cur.status, stopped: value, ...(value ? {} : { quarantined: false }) },
+    }))
+  }
   const [busy, setBusy] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{ key: string; text: string; failed: boolean } | null>(null)
   const [draft, setDraft] = useState("")
-  const [audit, setAudit] = useState<{ rows: ComputerAuditRow[]; failed: boolean } | null>(null)
-  const [auditError, setAuditError] = useState<unknown>(null)
   const [stopping, setStopping] = useState(false)
   const [stopError, setStopError] = useState<unknown>(null)
-  const [stopOverride, setStopOverride] = useState<boolean | null>(null)
   const stopVersion = useRef(0)
   const sendingStop = useRef(false)
-  const stopped = stopOverride ?? settings?.stopped ?? false
+  const stopped = settings?.stopped ?? status?.stopped ?? false
 
   const run = async (key: string, work: () => Promise<{ settings?: ComputerSettings; said?: string } | void>) => {
     if (busy || sendingStop.current || !shown || !machine.current()) return false
@@ -60,12 +68,12 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
       if (fresh()) {
         if (done?.settings) setSettings(done.settings)
         if (done?.said) setFeedback({ key, text: done.said, failed: false })
-        if (key === "resume") setStopOverride(false)
+        if (key === "resume" || key === "unquarantine") showStopped(false)
       }
       return true
     } catch (error) {
       if (fresh()) setFeedback({ key, failed: true, text: refusalCode(error) === "computer_local_action_required"
-        ? cw("localOnly") : cw("saveFailed", { reason: computerWhy(error) }) })
+        ? cw("localOnly") : computerFailure(error, "saveFailed") })
       return false
     } finally {
       if (machine.current()) {
@@ -85,7 +93,7 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
     setFeedback(null)
     try {
       await api.stop()
-      if (machine.current()) setStopOverride(true)
+      if (machine.current()) showStopped(true)
     } catch (error) {
       if (machine.current()) setStopError(error)
     } finally {
@@ -97,7 +105,15 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
     }
   }
 
+  const quarantined = status?.quarantined === true
+  const unquarantine = <button type="button" className="chip" disabled={busy !== null || stopping}
+    aria-busy={busy === "unquarantine" || undefined}
+    onClick={() => void run("unquarantine", async () => { await api.resume({ clearQuarantine: true }); return { said: cw("quarantineCleared") } })}>{cw("clearQuarantine")}</button>
   const stopControls = <>
+    {quarantined && <div className="browser-stopped computer-quarantine" role="alert">
+      <p>{cw("quarantinedBanner")}</p>
+      {unquarantine}
+    </div>}
     {stopped ? <div className="browser-stopped" role="alert">
       <p>{cw("stoppedBanner")}</p>
       <button type="button" className="chip" disabled={busy !== null} onClick={() => void run("resume", async () => { await api.resume() })}>{cw("resume")}</button>
@@ -153,7 +169,7 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
       <dd>{status ? supported ? cw("platformSupported", { kind: status.platform.session_kind || status.platform.platform || "—" }) : cw("platformUnsupported") : cw("unknown")}</dd>
       <dt>{cw("driver")}</dt>
       <dd>{cw(driverWord(status))}
-        {status && (status.driver?.state === "missing" || status.quarantined) && <button type="button" className="chip" disabled={blocked}
+        {status && status.driver?.state === "missing" && !status.quarantined && <button type="button" className="chip" disabled={blocked}
           onClick={() => void run("install", async () => { await api.installDriver(); return { said: cw("installed") } })}>{busy === "install" ? cw("installing") : cw("installDriver")}</button>}</dd>
     </dl>
     {machine.remote && <p className="say" id="computer-local-permissions">{cw("localOnly")}</p>}
@@ -200,32 +216,40 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
 
     {row("computer-foreground", cw("foreground"), cw("foregroundNote"), settings.allow_foreground, () => void save("foreground", { allow_foreground: !settings.allow_foreground }))}
 
-    <details className="computer-audit" onToggle={(e) => {
-      if ((e.target as HTMLDetailsElement).open && !audit && machine.current()) {
-        void api.audit(50).then((r) => {
-          if (!machine.current()) return
-          setAudit({ rows: r.rows, failed: r.audit_write_failed })
-          setAuditError(null)
-        }, (error) => { if (machine.current()) setAuditError(error) })
-      }
-    }}>
-      <summary>{cw("audit")}</summary>
-      {auditError ? <p className="said bad" role="alert">{cw("auditFailed", { reason: computerWhy(auditError) })}</p> : null}
-      {!audit && !auditError && <p className="say">{cw("loading")}</p>}
-      {audit?.failed && <p className="said bad">{cw("auditWriteFailed")}</p>}
-      {audit && audit.rows.length === 0 && <p className="say">{cw("auditEmpty")}</p>}
-      {audit && audit.rows.length > 0 && <ol className="computer-audit-list">{audit.rows.map((r, i) => <AuditLine key={r.time + i} row={r} />)}</ol>}
-    </details>
+    <ComputerAudit api={api} machine={machine} />
   </div>
 }
 
+/** The record, read when it is first opened. */
+function ComputerAudit({ api, machine }: { api: ComputerApi; machine: ReturnType<typeof captureComputerMachine> }) {
+  const [audit, setAudit] = useState<{ rows: ComputerAuditRow[]; failed: boolean } | null>(null)
+  const [auditError, setAuditError] = useState<unknown>(null)
+  return <details className="computer-audit" onToggle={(e) => {
+    if ((e.target as HTMLDetailsElement).open && !audit && machine.current()) {
+      void api.audit(50).then((r) => {
+        if (!machine.current()) return
+        setAudit({ rows: r.rows, failed: r.audit_write_failed })
+        setAuditError(null)
+      }, (error) => { if (machine.current()) setAuditError(error) })
+    }
+  }}>
+    <summary>{cw("audit")}</summary>
+    {auditError ? <p className="said bad" role="alert">{cw("auditFailed", { reason: computerWhy(auditError) })}</p> : null}
+    {!audit && !auditError && <p className="say">{cw("loading")}</p>}
+    {audit?.failed && <p className="said bad">{cw("auditWriteFailed")}</p>}
+    {audit && audit.rows.length === 0 && <p className="say">{cw("auditEmpty")}</p>}
+    {audit && audit.rows.length > 0 && <ol className="computer-audit-list">{audit.rows.map((r, i) => <AuditLine key={r.time + i} row={r} />)}</ol>}
+  </details>
+}
+
 export function AuditLine({ row }: { row: ComputerAuditRow }) {
-  const who = row.person ? cw("auditPerson") : row.actor_kind === "bot" ? cw("auditBot", { id: (row.actor_id ?? "").slice(0, 8) }) : cw("auditSession", { id: (row.actor_id ?? "").slice(0, 8) })
+  // The person's own stop and resume carry no actor; those rows are the person's too.
+  const who = row.person || !row.actor_id ? cw("auditPerson") : row.actor_kind === "bot" ? cw("auditBot", { id: (row.actor_id ?? "").slice(0, 8) }) : cw("auditSession", { id: (row.actor_id ?? "").slice(0, 8) })
   const when = new Date(row.time)
   return <li className={row.outcome === "refused" ? "refused" : ""}>
     <time dateTime={row.time}>{Number.isNaN(when.getTime()) ? row.time : when.toLocaleString(document.documentElement.lang || undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>
     <span>{who}</span><code>{row.op}</code>{row.app && <span className="computer-audit-app">{row.app}</span>}
     {row.text_length ? <span>{cw("auditTyped", { count: row.text_length })}</span> : null}
-    <span title={row.refusal_code}>{row.outcome === "refused" ? cw("auditRefused", { code: computerRefusalReason(row.refusal_code ?? "") }) : row.outcome === "completed" ? cw("auditDone") : row.outcome}</span>
+    <span title={row.refusal_code}>{row.outcome === "refused" ? cw("auditRefused", { code: computerRefusalReason(row.refusal_code ?? "") }) : auditOutcomeWord(row.outcome)}</span>
   </li>
 }

@@ -1,6 +1,6 @@
 import { catalogWord } from "../catalog.ts"
 import type copy from "./copy.json"
-import { refusalCode } from "./api.ts"
+import { outcomeUnknown, refusalCode } from "./api.ts"
 
 /** The Computer screens' words, from the catalogs' `computer` domain (copy.json is their source). */
 export type ComputerWord = keyof (typeof copy)["en"]
@@ -19,6 +19,21 @@ export function computerRefusalReason(code: string): string {
 
 export function computerWhy(error: unknown): string {
   return computerRefusalReason(refusalCode(error))
+}
+
+/** A failed action in a template, unless its outcome is unknown: then say so, so nobody repeats it blindly. */
+export function computerFailure(error: unknown, template: "actFailed" | "saveFailed"): string {
+  return outcomeUnknown(error) ? cw("outcomeUnknown") : cw(template, { reason: computerWhy(error) })
+}
+
+const AUDIT_OUTCOMES: Record<string, ComputerWord> = {
+  ok: "auditDone", completed: "auditDone", stopped: "auditStopped", unknown: "auditUnknown"
+}
+
+/** The record's outcome in the person's language; an outcome this console does not know stays as written. */
+export function auditOutcomeWord(outcome: string): string {
+  const key = AUDIT_OUTCOMES[outcome]
+  return key ? cw(key) : outcome
 }
 
 /** Report an error after the panel that would have shown it was removed. */

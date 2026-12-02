@@ -262,6 +262,16 @@ export class ComputerLive {
     this.refresh()
   }
 
+  /** Reset a driver quarantined after a fault and resume; the next read shows whether it took. */
+  async clearQuarantine(): Promise<boolean> {
+    if (this.closed || this.state.busy || this.state.stopping || !this.state.status?.quarantined) return false
+    this.readVersion++
+    const ok = await this.act(async () => { await this.api.resume({ clearQuarantine: true }); return true })
+    if (ok && this.state.status) this.set({ status: { ...this.state.status, quarantined: false, stopped: false }, stopped: false })
+    this.refresh()
+    return ok === true
+  }
+
   /** Stop renewal immediately. An in-flight takeover owns cleanup of its late epoch. */
   async close(): Promise<boolean> {
     this.closed = true
