@@ -15253,7 +15253,7 @@
   "computer.platformUnsupported": "這台電腦不支援",
   "computer.driver": "驅動",
   "computer.driverRunning": "執行中",
-  "computer.driverStopped": "已安裝，未執行",
+  "computer.driverStopped": "已安裝・第一次操作時啟動",
   "computer.driverMissing": "未安裝",
   "computer.driverQuarantined": "出錯後已隔離",
   "computer.installDriver": "安裝驅動",
