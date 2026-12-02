@@ -15293,6 +15293,7 @@
   "computer.auditLoad": "顯示最近的操作",
   "computer.auditEmpty": "還沒有任何紀錄。",
   "computer.auditFailed": "讀不到紀錄：{reason}",
+  "computer.auditRefresh": "重新整理",
   "computer.auditWriteFailed": "紀錄寫不進去，電腦操作已暫停。",
   "computer.auditPerson": "本人",
   "computer.auditSession": "Session {id}",

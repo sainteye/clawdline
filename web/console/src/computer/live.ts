@@ -287,9 +287,14 @@ export class ComputerLive {
   }
 }
 
+/** Whether a picture has real dimensions, so points and an aspect ratio can be taken from it. */
+export function hasSize(shot: { width: number; height: number } | null | undefined): shot is { width: number; height: number } {
+  return !!shot && shot.width > 0 && shot.height > 0
+}
+
 /** Project only pointer clicks into picture pixels. A keyboard-synthesized click has detail zero. */
 export function pictureClick(event: { detail: number; clientX: number; clientY: number }, rect: { left: number; top: number; width: number; height: number }, shot: { width: number; height: number }): { x: number; y: number } | null {
-  if (event.detail <= 0 || rect.width <= 0 || rect.height <= 0) return null
+  if (event.detail <= 0 || rect.width <= 0 || rect.height <= 0 || shot.width <= 0 || shot.height <= 0) return null
   const x = Math.round(((event.clientX - rect.left) / rect.width) * shot.width)
   const y = Math.round(((event.clientY - rect.top) / rect.height) * shot.height)
   return { x: Math.min(shot.width - 1, Math.max(0, x)), y: Math.min(shot.height - 1, Math.max(0, y)) }

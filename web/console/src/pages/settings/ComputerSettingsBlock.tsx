@@ -40,11 +40,12 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
   const settings = data?.settings ?? null, status = data?.status ?? null, readError = read.error
   const setSettings = (next: ComputerSettings) => read.replace((cur) => ({ status: cur?.status ?? null, settings: next }))
   // A confirmed stop or resume shows at once; the next read, from any device's change, replaces it.
-  const showStopped = (value: boolean) => {
+  // Only clearing the quarantine also shows it cleared; a plain resume leaves a quarantined driver quarantined.
+  const showStopped = (value: boolean, clearQuarantine = false) => {
     const shown = read.data
     if (shown) read.replace((cur = shown) => ({
       settings: { ...cur.settings, stopped: value },
-      status: cur.status && { ...cur.status, stopped: value, ...(value ? {} : { quarantined: false }) },
+      status: cur.status && { ...cur.status, stopped: value, ...(clearQuarantine ? { quarantined: false } : {}) },
     }))
   }
   const [busy, setBusy] = useState<string | null>(null)
@@ -68,7 +69,7 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
       if (fresh()) {
         if (done?.settings) setSettings(done.settings)
         if (done?.said) setFeedback({ key, text: done.said, failed: false })
-        if (key === "resume" || key === "unquarantine") showStopped(false)
+        if (key === "resume" || key === "unquarantine") showStopped(false, key === "unquarantine")
       }
       return true
     } catch (error) {
@@ -220,22 +221,33 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
   </div>
 }
 
-/** The record, read when it is first opened. */
+/** The record, read again each time it is opened and on Refresh. */
 function ComputerAudit({ api, machine }: { api: ComputerApi; machine: ReturnType<typeof captureComputerMachine> }) {
   const [audit, setAudit] = useState<{ rows: ComputerAuditRow[]; failed: boolean } | null>(null)
   const [auditError, setAuditError] = useState<unknown>(null)
+  const [loading, setLoading] = useState(false)
+  const version = useRef(0)
+  const load = () => {
+    if (!machine.current()) return
+    const mine = ++version.current
+    setLoading(true)
+    setAuditError(null)
+    void api.audit(50).then((r) => {
+      if (!machine.current() || mine !== version.current) return
+      setAudit({ rows: r.rows, failed: r.audit_write_failed })
+    }, (error) => {
+      if (machine.current() && mine === version.current) setAuditError(error)
+    }).finally(() => {
+      if (mine === version.current) setLoading(false)
+    })
+  }
   return <details className="computer-audit" onToggle={(e) => {
-    if ((e.target as HTMLDetailsElement).open && !audit && machine.current()) {
-      void api.audit(50).then((r) => {
-        if (!machine.current()) return
-        setAudit({ rows: r.rows, failed: r.audit_write_failed })
-        setAuditError(null)
-      }, (error) => { if (machine.current()) setAuditError(error) })
-    }
+    if ((e.target as HTMLDetailsElement).open) load()
   }}>
     <summary>{cw("audit")}</summary>
+    <button type="button" className="chip" disabled={loading} aria-busy={loading || undefined} onClick={load}>{cw("auditRefresh")}</button>
     {auditError ? <p className="said bad" role="alert">{cw("auditFailed", { reason: computerWhy(auditError) })}</p> : null}
-    {!audit && !auditError && <p className="say">{cw("loading")}</p>}
+    {!audit && !auditError && <p className="say" role="status">{cw("loading")}</p>}
     {audit?.failed && <p className="said bad">{cw("auditWriteFailed")}</p>}
     {audit && audit.rows.length === 0 && <p className="say">{cw("auditEmpty")}</p>}
     {audit && audit.rows.length > 0 && <ol className="computer-audit-list">{audit.rows.map((r, i) => <AuditLine key={r.time + i} row={r} />)}</ol>}

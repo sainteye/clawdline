@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { captureMachineFetch } from "../cloud/install.js"
 import { computerApi, type ComputerFetch } from "./api.js"
-import { canSendInput, ComputerLive, pictureClick, type LiveState } from "./live.js"
+import { canSendInput, ComputerLive, hasSize, pictureClick, type LiveState } from "./live.js"
 import { cw, computerFailure, computerWhy, notifyHandbackFailure } from "./words.js"
 import "./computer.css"
 
@@ -53,16 +53,22 @@ export function ComputerPanel({ open, onClose, fetchFn, opener }: {
   const holder = controlling ? cw("holderYou") : status?.human ? cw("holderPerson")
     : status?.holder ? cw("holderAgent", { name: status.holder.display_name || `${status.holder.kind} ${status.holder.id.slice(0, 8)}` }) : cw("holderIdle")
   const shot = s?.snapshot ?? null
+  const sized = hasSize(shot)
   const acceptingInput = !!s && canSendInput(s)
   const close = async () => {
     const session = live.current
     if (session && await session.close() && live.current === session) onClose()
   }
-  const send = (tool: string, args: Record<string, unknown>) => { void live.current?.input(tool, args) }
+  // The driver defaults to a window target; the panel's picture is the whole desktop.
+  const send = (tool: string, args: Record<string, unknown>) => { void live.current?.input(tool, { scope: "desktop", ...args }) }
+  const scroll = (direction: "up" | "down") => {
+    if (!shot || !sized) return
+    send("scroll", { direction, amount: 5, x: Math.round(shot.width / 2), y: Math.round(shot.height / 2) })
+  }
   const sendText = async () => {
     const value = text
     const session = live.current
-    if (value && session && await session.input("type_text", { text: value }) && live.current === session) {
+    if (value && session && await session.input("type_text", { scope: "desktop", text: value }) && live.current === session) {
       setText((draft) => draft === value ? "" : draft)
     }
   }
@@ -113,8 +119,8 @@ export function ComputerPanel({ open, onClose, fetchFn, opener }: {
       {stopFeedback}
       {s?.readError ? <p className="computer-read-error said bad" role="alert">
         {cw(shot ? "stalePicture" : "readFailed", { reason: computerWhy(s.readError) })}</p> : null}
-      {status?.enabled && <div className="computer-picture" style={shot ? { ["--computer-ratio" as string]: `${shot.width} / ${shot.height}` } : undefined}>
-        {shot ? <img src={`data:${shot.media_type || "image/png"};base64,${shot.image_base64}`} alt={cw("picture")} width={shot.width} height={shot.height} />
+      {status?.enabled && <div className="computer-picture" style={shot && sized ? { ["--computer-ratio" as string]: `${shot.width} / ${shot.height}` } : undefined}>
+        {shot ? <img src={`data:${shot.media_type || "image/png"};base64,${shot.image_base64}`} alt={cw("picture")} width={sized ? shot.width : undefined} height={sized ? shot.height : undefined} />
           : <p>{cw("noPicture")}</p>}
         {shot && acceptingInput && <button type="button" className="computer-hit" tabIndex={-1} aria-label={cw("pictureClick")}
           onClick={(event) => {
@@ -129,11 +135,11 @@ export function ComputerPanel({ open, onClose, fetchFn, opener }: {
           <button type="submit" className="chip" disabled={!acceptingInput || !text}>{cw("send")}</button>
         </form>
         <div className="computer-input">
-          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("press_key", { key: "Enter" })}>{cw("enter")}</button>
-          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("press_key", { key: "Tab" })}>{cw("tab")}</button>
-          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("press_key", { key: "Backspace" })}>{cw("backspace")}</button>
-          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("scroll", { dx: 0, dy: -5 })}>{cw("scrollUp")}</button>
-          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("scroll", { dx: 0, dy: 5 })}>{cw("scrollDown")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("press_key", { key: "return" })}>{cw("enter")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("press_key", { key: "tab" })}>{cw("tab")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput} onClick={() => send("press_key", { key: "delete" })}>{cw("backspace")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput || !sized} onClick={() => scroll("up")}>{cw("scrollUp")}</button>
+          <button type="button" className="chip" disabled={!acceptingInput || !sized} onClick={() => scroll("down")}>{cw("scrollDown")}</button>
         </div>
       </>}
       {s?.actError ? <p className="said bad" role="alert">{computerFailure(s.actError, "actFailed")}</p> : null}
