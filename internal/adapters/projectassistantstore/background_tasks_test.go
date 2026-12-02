@@ -206,3 +206,23 @@ func TestBackgroundWorkerWaitsForChatAndHasIndependentQueue(t *testing.T) {
 		t.Fatalf("private worker leaked into Bot roster: %+v, %v", list, err)
 	}
 }
+
+func TestBackgroundWorkerNeverInheritsComputerGrant(t *testing.T) {
+	db, store, _ := testDB(t)
+	owner := seed(t, store, "computer-owner")
+	parent, err := load(testContext, db, owner.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent.Bot.ComputerEnabled = true
+	parent.Bot.ComputerAllowedApps = []string{"com.example.notes"}
+	task := pa.BackgroundTask{ID: "synthetic-computer-worker", Brief: "Look something up."}
+	worker := newBackgroundWorker(parent, task, owner.CreatedAt, nil)
+	if worker.Bot.ComputerEnabled || worker.Bot.ComputerAllowedApps != nil {
+		t.Fatalf("the hidden worker inherited the parent's computer grant: enabled=%v apps=%v",
+			worker.Bot.ComputerEnabled, worker.Bot.ComputerAllowedApps)
+	}
+	if !parent.Bot.ComputerEnabled || len(parent.Bot.ComputerAllowedApps) != 1 {
+		t.Fatal("building the worker changed the parent's grant")
+	}
+}

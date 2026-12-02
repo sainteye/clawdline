@@ -1763,10 +1763,11 @@ Session may drive allowed desktop apps with `clawdline computer` (`status`, `lis
 --help`). Work in the background and on `element_token`s first. One holder at a time:
 `computer_busy` names it. `computer_person_controlling` means wait for handback;
 `computer_stopped` only the person lifts; `computer_driver_quarantined` means an outcome is
-unknown, so never repeat it. When the screen needs the person, create a Note with kind
-`computer`. For a secret, run `clawdline computer preflight-secret --element TOKEN` first; it
-refuses `computer_target_unverified` where the platform cannot prove a secure field, and then no
-secret is read. A Session cannot install the driver or open permission prompts; the person does
+unknown, so never repeat it. When the screen needs the person — sign-in, a password or other
+secret, CAPTCHA, payment — create a Note with kind `computer` asking them to take over, and wait
+for handback; a Bot calls `computer_request_takeover`. Do not type a secret yourself: no platform
+can yet prove a secure field, so `clawdline computer preflight-secret` refuses
+`computer_target_unverified` and secret typing stays closed. A Session cannot install the driver or open permission prompts; the person does
 that at this machine. See `docs/computer.md`.
 
 ## 10. The board

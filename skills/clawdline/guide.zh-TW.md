@@ -1522,9 +1522,10 @@ clawdline browser --help
 `release --lock-epoch N`、`stop`、`audit`；`clawdline computer --help`）。先在背景、先用
 `element_token` 操作。同一時間只有一個持有者：`computer_busy` 會說是誰。
 `computer_person_controlling` 表示等使用者交還；`computer_stopped` 只有使用者能解除；
-`computer_driver_quarantined` 表示前一個動作結果不明，絕不重做。畫面需要使用者時，建立 kind 為
-`computer` 的 Note。輸入密碼等祕密前，先跑 `clawdline computer preflight-secret --element TOKEN`；
-平台無法證明是安全輸入欄位時會回 `computer_target_unverified`，此時不會讀取任何祕密。Session 不能
+`computer_driver_quarantined` 表示前一個動作結果不明，絕不重做。畫面需要使用者時（登入、密碼等
+祕密、CAPTCHA、付款），建立 kind 為 `computer` 的 Note 請使用者接手，等使用者交還；Bot 則呼叫
+`computer_request_takeover`。不要自己輸入祕密：目前沒有平台能證明目標是安全輸入欄位，
+`clawdline computer preflight-secret` 會回 `computer_target_unverified`，祕密輸入維持關閉。Session 不能
 安裝驅動程式或打開權限提示，這些由使用者在這台機器上操作。詳見 `docs/computer.md`。
 
 ## 10. 看板
