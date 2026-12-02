@@ -14,7 +14,7 @@ import { createViewState, canRead } from "../project-assistants/view-state.ts"
 import { rosterMood, rosterShownState, type BotMood } from "../project-assistants/working.ts"
 import type { CloudClientHandle, CloudMachine } from "./copied.js"
 import { machineCommands } from "./machine-commands.ts"
-import { checkCloudCommands, checkCloudViewCommands, checkCloudViewGrant, cloudViewErrorField } from "./project-assistants-view-policy.ts"
+import { checkCloudCommands, checkCloudViewCommands, checkCloudViewGrant, cloudViewErrorField, isCloudViewSuccess } from "./project-assistants-view-policy.ts"
 import {validRoutineTrigger, isHookTrigger} from "../project-assistants/routine-events.ts"
 import {validRoutineHookAnswer} from "../project-assistants/routine-hook-intent.ts"
 import type { WorkV2Item } from "../pages/work/api.js"
@@ -91,7 +91,7 @@ const PROJECT_ASSISTANTS_REPLY_INPUT_API_LEVEL = 121
 const PROJECT_ASSISTANTS_PROGRESS_API_LEVEL = 118
 const PROJECT_ASSISTANTS_SETTINGS_BASE_API_LEVEL = 117
 const LOCAL_BOT_READ_TIMEOUT_MS = 15_000
-type AssistantRequestMode = "standard" | "plain-send" | "cloud-roster" | "cloud-view" | "local-view"
+type AssistantRequestMode = "standard" | "plain-send" | "cloud-base-write" | "cloud-roster" | "cloud-view" | "local-view"
 export type AssistantFetch = (input: string, init?: RequestInit, observation?: BotReadObservation) => Promise<Response>
 export interface AssistantWorkIntent {token:string;machineID:string;item:WorkV2Item;current:()=>boolean}
 export interface AssistantGrant {
@@ -198,6 +198,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   private access: W.ProjectAssistantAccess = "hidden"
   private lastStatus: W.ProjectAssistantSourceStatus | null = null
   private observedWriteAccess: boolean | null = null
+  private observedView = false
   private rememberSource(source: W.ProjectAssistantSourceStatus) {
     this.access=source.access;this.lastStatus=source
     if(source.fresh&&source.state==="online")this.observedWriteAccess=source.readable&&source.writable&&source.access==="interactive"
@@ -257,17 +258,13 @@ export class ProjectAssistantSourceClient implements SourceClient {
     if (signal.aborted) throw new DOMException("Aborted", "AbortError")
     if (!live.paired) throw failure("pa_unpaired")
     if (mode === "cloud-view") { checkCloudViewGrant(live, minimum); return }
-    // A machine that is not reporting may have been updated since its version was
-    // last read; "too old" would send the person to update a machine that is down.
-    if (!live.online && (live.apiLevel === undefined || live.apiLevel < minimum)) throw failure("pa_offline")
-    if (live.apiLevel === undefined) {
-      if (mode !== "cloud-roster") throw failure(live.descriptorPending ? "pa_offline" : "pa_unsupported")
-    } else if (live.apiLevel < minimum) throw failure("pa_unsupported")
-    if (mode === "plain-send") {
-      if (!live.writable || this.observedWriteAccess === false) throw failure("pa_read_only")
-      return
-    }
-    if (!live.online) throw failure("pa_offline")
+    const viewProven = this.observedView && (mode === "cloud-base-write" || mode === "plain-send") && minimum <= PROJECT_ASSISTANTS_VIEW_API_LEVEL
+    const apiLevel = live.apiLevel ?? (viewProven && live.descriptorPending ? PROJECT_ASSISTANTS_VIEW_API_LEVEL : undefined)
+    if (!live.online && !viewProven && (apiLevel === undefined || apiLevel < minimum)) throw failure("pa_offline")
+    if (apiLevel === undefined) { if (mode !== "cloud-roster") throw failure(live.descriptorPending ? "pa_offline" : "pa_unsupported") }
+    else if (apiLevel < minimum) throw failure("pa_unsupported")
+    if (mode === "plain-send") { if (!live.writable || this.observedWriteAccess === false) throw failure("pa_read_only"); return }
+    if (!live.online && !(viewProven && this.lastStatus?.fresh === true && this.lastStatus.state === "online")) throw failure("pa_offline")
     if (minimum === PROJECT_ASSISTANTS_SOURCE_RULES_API_LEVEL) {
       const status = this.lastStatus
       if (status?.dev_servers_supported !== true || !status.fresh || status.state !== "online") throw failure("pa_unsupported")
@@ -566,6 +563,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     const source=answer.source
     answer.source={...source,writable:source.writable&&this.currentGrant()?.writable===true}
     this.rememberSource(answer.source)
+    if (answer.source.fresh && answer.source.state === "online") this.observedView = true
     return answer
   }
   send(r: W.ProjectAssistantSendRequest,s: AbortSignal) {
@@ -630,7 +628,8 @@ export class ProjectAssistantSourceClient implements SourceClient {
     if(digest!==id)throw failure("pa_invalid")
     return new Blob([new Uint8Array(bytes)],{type:answer.media_type})
   }
-  stop(r: W.ProjectAssistantStopRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/stop"),s,r,"POST") }
+  private baseWriteMode(): AssistantRequestMode { return this.grant.accountKey === "local" ? "standard" : "cloud-base-write" }
+  stop(r: W.ProjectAssistantStopRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/stop"),s,r,"POST",true,PROJECT_ASSISTANTS_API_LEVEL,this.baseWriteMode()) }
   unqueue(r: W.ProjectAssistantStopRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/stop"),s,r,"POST",true,PROJECT_ASSISTANTS_UNQUEUE_API_LEVEL) }
   canUnqueue() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_UNQUEUE_API_LEVEL }
   canEditQueue() { return (this.grant.apiLevel ?? 0) >= PROJECT_ASSISTANTS_QUEUE_EDIT_API_LEVEL }
@@ -673,10 +672,10 @@ export class ProjectAssistantSourceClient implements SourceClient {
   answer(r: W.ProjectAssistantPermissionAnswerRequest,s: AbortSignal) {
     // A machine whose answer route predates this console refuses the shape at
     // its door (mac_preflight); request() keeps that a typed pa_invalid.
-    return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,`/permissions/${encodeURIComponent(r.offer_id)}/answer`),s,r,"POST")
+    return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,`/permissions/${encodeURIComponent(r.offer_id)}/answer`),s,r,"POST",true,PROJECT_ASSISTANTS_API_LEVEL,this.baseWriteMode())
   }
-  markRead(r: W.ProjectAssistantReadRequest,s: AbortSignal) { const request: W.ProjectAssistantReadRequest = {...r,cursor:{...r.cursor,reader_id:this.grant.readerID}}; return this.request<W.ProjectAssistantReadResponse>(endpoint(r.command.key,"/read"),s,request,"POST",false) }
-  observe(r: W.ProjectAssistantObserveRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/observed"),s,r,"POST",false) }
+  markRead(r: W.ProjectAssistantReadRequest,s: AbortSignal) { const request: W.ProjectAssistantReadRequest = {...r,cursor:{...r.cursor,reader_id:this.grant.readerID}}; return this.request<W.ProjectAssistantReadResponse>(endpoint(r.command.key,"/read"),s,request,"POST",false,PROJECT_ASSISTANTS_API_LEVEL,this.baseWriteMode()) }
+  observe(r: W.ProjectAssistantObserveRequest,s: AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/observed"),s,r,"POST",false,PROJECT_ASSISTANTS_API_LEVEL,this.baseWriteMode()) }
   events(r: W.ProjectAssistantEventsRequest,s: AbortSignal) { this.key(r.key); return this.request<W.ProjectAssistantEventsResponse>(endpoint(r.key,"/events")+query({machine_id:this.machineID,after_seq:r.after_seq,page_size:r.page_size}),s) }
   extensions(key:W.ProjectAssistantBotKey,conversation:string,signal:AbortSignal){this.key(key);return this.request<W.ProjectAssistantExtensionsResponse>(endpoint(key,"/extensions")+query({machine_id:this.machineID,conversation_id:conversation}),signal,undefined,"GET",true,PROJECT_ASSISTANTS_LOGIN_API_LEVEL)}
   canReactions(){try{this.check(new AbortController().signal,true,true,85);return true}catch{return false}}
@@ -1064,6 +1063,7 @@ export function assistantRelayRequest(input: string, init?: RequestInit) {
 /** Uses the passed machine and authenticated connection, never install.ts's active reader. */
 export type AssistantRelayConnection = Pick<CloudClientHandle,"_machineRequest" | "_machineRequestAs" | "machineDescriptor" | "orchestratorSnapshots">
 export function capturedAssistantRelayFetch(machineID: string, current: () => AssistantRelayConnection | null, carried: readonly string[]): AssistantFetch {
+  let viewProven = false
   return async (input,init,observation) => {
     let request: ReturnType<typeof assistantRelayRequest>, client: AssistantRelayConnection | null
     // Everything before the encrypted request is a refusal that sent nothing.
@@ -1080,7 +1080,7 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
       } else if (request.word === "project-assistants.view") {
         checkCloudViewCommands(advertised, request.word)
       } else {
-        checkCloudCommands(advertised, request.word, !!client.orchestratorSnapshots)
+        checkCloudCommands(advertised, request.word, !!client.orchestratorSnapshots, viewProven)
       }
       if(request.word==="project-assistants.send-pictures"){
         // AES-GCM adds its 16-byte authentication tag to the complete plaintext.
@@ -1100,6 +1100,7 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
       await connection._machineRequestAs?.(request.id,machineID,request.word,request.fields,"action")
     if (answer === undefined) throw failure("pa_unsupported")
     if (init?.signal?.aborted) throw new DOMException("Aborted","AbortError")
+    if (isCloudViewSuccess(request.word, answer)) viewProven = true
     return Response.json(answer)
   }
 }

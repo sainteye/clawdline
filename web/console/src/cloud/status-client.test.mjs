@@ -2029,12 +2029,24 @@ test("compressed Bot reads do not double cloud_read_timeout into a second read o
  assert.equal(client.machineLacks?.get("m")?.has("bot-read-compression-v1") ?? false, false)
 })
 
-test("_machineImplements allows project-assistants.view before the live orchestrator snapshot arrives unless previously refused", () => {
+test("_machineImplements allows project-assistants.view and base chat writes before the live orchestrator snapshot arrives unless previously refused", () => {
  const client = Object.create(StatusCloudClient.prototype)
  client.orchestratorSnapshots = new Map()
  client.machineDescriptors = new Map([["m", { machine: { commands: ["info"] } }]])
  client.machineLacks = new Map()
- assert.equal(client._machineImplements("m", "project-assistants.view"), "unknown")
- client.machineLacks.set("m", new Set(["project-assistants.view"]))
- assert.equal(client._machineImplements("m", "project-assistants.view"), "no")
+ for (const word of [
+  "project-assistants.view",
+  "project-assistants.answer",
+  "project-assistants.send",
+  "project-assistants.stop",
+  "project-assistants.read",
+  "project-assistants.observed",
+ ]) {
+  assert.equal(client._machineImplements("m", word), "unknown")
+  client.machineLacks.set("m", new Set([word]))
+  assert.equal(client._machineImplements("m", word), "no")
+  client.machineLacks.clear()
+ }
+ client.orchestratorSnapshots.set("m", { machine: { commands: ["project-assistants.view"] } })
+ assert.equal(client._machineImplements("m", "project-assistants.answer"), "no")
 })
