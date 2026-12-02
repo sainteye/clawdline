@@ -284,6 +284,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         readings.mascots = MascotPacks.available()
         buildStatusItem()
         NotchIsland.shared.install()
+        ComputerOverlay.shared.start(home: home, openConsole: { [weak self] in self?.showHome() })
         takeSlowReadings()
         if UpdateOffer.feed == nil {
             shellLog("update-check: no release feed for this app; the update row stays absent")
@@ -436,6 +437,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     // pid — Daemon.swift says why none other.
     func applicationWillTerminate(_ note: Notification) {
         pairing.stop()
+        ComputerOverlay.shared.stop()
         shellLog("quit: daemon \(daemon.stop())")
     }
 
@@ -889,6 +891,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         bar?.updateLanguage()
         refreshBrowserBar()
         NotchIsland.shared.languageChanged()
+        ComputerOverlay.shared.languageChanged()
         AgentSetupWindowController.shared.languageChanged()
     }
 
