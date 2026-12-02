@@ -1772,6 +1772,8 @@
   "capacityRow.cloud.viewer_rekey_pending.what": "一個瀏覽器用戶端可同時保留的內容金鑰交換數量。只有明確配對的機器能回答；只讀瀏覽器也能交換。",
   "capacityRow.computer.allowlist_apps.full": "再加一個 App 會被拒絕，直到你移除一個。",
   "capacityRow.computer.allowlist_apps.what": "你最多可以允許 Agent 使用幾個 App。",
+  "capacityRow.computer.approval_wait_seconds.full": "這個 Agent 操作會以逾時拒絕、完全不會執行；Agent 可以再提出一次。",
+  "capacityRow.computer.approval_wait_seconds.what": "Agent 的電腦操作最多等你核准多久。",
   "capacityRow.computer.audit_page_rows.full": "較舊的紀錄改在下一頁顯示。",
   "capacityRow.computer.audit_page_rows.what": "一次檢視電腦操作紀錄最多顯示幾筆。",
   "capacityRow.computer.audit_row_bytes.full": "過長的 App 名稱或細節會被截短，操作仍會記錄。",

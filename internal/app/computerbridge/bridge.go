@@ -21,6 +21,11 @@ type Options struct {
 	LockWait    time.Duration
 	HolderLapse time.Duration
 	PersonLease time.Duration
+	// ApprovalWait bounds the wait for the person's approval.
+	ApprovalWait time.Duration
+	// RequireApproval makes every agent call wait for the person's approval
+	// unless its lock epoch or a temporary window is already approved.
+	RequireApproval bool
 }
 
 // Platform is what the platform driver can guarantee.
@@ -42,6 +47,7 @@ type holder struct {
 	acquiredAt     time.Time
 	lastActivityAt time.Time
 	released       bool
+	approved       bool
 }
 
 // Bridge is the single governor of computer control on this machine.
@@ -70,6 +76,12 @@ type Bridge struct {
 	quarGen     uint64
 	targets     *targets
 	audit       *auditLog
+	// pending is the one approval request waiting for the person;
+	// approvedUntil is a temporary window in which every call is approved.
+	pending       *pendingApproval
+	approvedUntil time.Time
+	lastView      *LastView
+	viewSeq       uint64
 }
 
 // New loads settings and the audit. A corrupt settings file leaves the
@@ -92,6 +104,9 @@ func New(opts Options) *Bridge {
 	}
 	if opts.HolderLapse <= 0 {
 		opts.HolderLapse = HolderLapseSeconds * time.Second
+	}
+	if opts.ApprovalWait <= 0 {
+		opts.ApprovalWait = ApprovalWaitSeconds * time.Second
 	}
 	if opts.PersonLease <= 0 {
 		opts.PersonLease = PersonLeaseSeconds * time.Second
@@ -132,6 +147,10 @@ type Status struct {
 	AuditFailed   bool                   `json:"audit_write_failed"`
 	TargetWindows int                    `json:"target_windows"`
 	TargetSnaps   int                    `json:"target_snapshots"`
+
+	PendingApproval *computer.ApprovalRequest `json:"pending_approval,omitempty"`
+	ApprovedUntil   *time.Time                `json:"approved_until,omitempty"`
+	LastView        *computer.LastViewMeta    `json:"last_view,omitempty"`
 }
 
 // Status reports the bridge's state.
@@ -150,6 +169,7 @@ func (b *Bridge) Status() Status {
 		h := *b.human
 		s.Human = &h
 	}
+	b.approvalStatusLocked(&s)
 	s.AuditRows, s.AuditPruned, s.AuditFailed = b.audit.stats()
 	return s
 }

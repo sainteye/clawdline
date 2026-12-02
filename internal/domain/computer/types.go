@@ -83,3 +83,40 @@ type BotPolicy struct {
 	Enabled     bool     `json:"enabled"`
 	AllowedApps []string `json:"allowed_apps"`
 }
+
+// ApprovalDecision is the person's answer to a pending approval request.
+type ApprovalDecision string
+
+const (
+	// ApproveOnce approves the current lock holder until its lock ends.
+	ApproveOnce ApprovalDecision = "once"
+	// ApproveFifteenMinutes approves the holder and every agent for fifteen minutes.
+	ApproveFifteenMinutes ApprovalDecision = "15m"
+	// ApprovalDeny refuses the waiting call and releases the lock.
+	ApprovalDeny ApprovalDecision = "deny"
+)
+
+// ApprovalRequest is an agent action waiting for the person's approval.
+type ApprovalRequest struct {
+	ID        string    `json:"id"`
+	ActorKind ActorKind `json:"actor_kind"`
+	ActorID   string    `json:"actor_id"`
+	ActorName string    `json:"actor_name"`
+	Tool      string    `json:"tool"`
+	App       string    `json:"app,omitempty"`
+	WindowID  string    `json:"window_id,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// LastViewMeta describes the latest picture an agent call captured, without
+// the picture itself.
+type LastViewMeta struct {
+	Seq        uint64    `json:"seq"`
+	CapturedAt time.Time `json:"captured_at"`
+	Width      int       `json:"width"`
+	Height     int       `json:"height"`
+	Op         string    `json:"op"`
+	App        string    `json:"app,omitempty"`
+	ActorName  string    `json:"actor_name"`
+}

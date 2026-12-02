@@ -83,6 +83,9 @@ export const CARRIED = {
   // tab, and whether the person has taken one over.
   "chrome-tab-status": "GET /v1/browser/status",
   "codegraph-guidance": "POST /v1/sessions/{id}/codegraph-guidance",
+  // Approve once, approve for fifteen minutes, or deny the agent action waiting
+  // for the person.
+  "computer-approval": "POST /v1/computer/approval",
   // Read the computer activity audit with an optional page size.
   "computer-audit": "GET /v1/computer/audit",
   // Take over the desktop, renew its lease, or hand it back.
@@ -91,6 +94,8 @@ export const CARRIED = {
   "computer-person-input": "POST /v1/computer/person/input",
   // Read one picture under the person's desktop takeover.
   "computer-person-snapshot": "POST /v1/computer/person/snapshot",
+  // Read the newest picture an agent's computer action captured.
+  "computer-preview": "GET /v1/computer/preview",
   // Resume computer control and optionally clear driver quarantine.
   "computer-resume": "POST /v1/computer/resume",
   // Read this machine's computer permission and app settings.

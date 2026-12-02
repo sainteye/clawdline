@@ -33,6 +33,9 @@ func (b *Bridge) holderLiveLocked() bool {
 	if b.inFlight > 0 {
 		return true
 	}
+	if p := b.pending; p != nil && p.lockEpoch == h.lockEpoch {
+		return true // the person, not the holder, is the one taking time
+	}
 	if b.opts.Now().Sub(h.lastActivityAt) >= b.opts.HolderLapse {
 		return false
 	}
@@ -43,6 +46,9 @@ func (b *Bridge) releaseHolderLocked() {
 	if b.holder != nil && !b.holder.released {
 		b.holder.released = true
 		b.targets.reset(0)
+		if p := b.pending; p != nil && p.lockEpoch == b.holder.lockEpoch {
+			b.resolvePendingLocked(computer.Refuse(computer.CodeEpochMismatch, "the computer lock was released while waiting for approval"))
+		}
 	}
 }
 

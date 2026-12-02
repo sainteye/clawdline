@@ -82,7 +82,8 @@ import (
 // Known directories in the shared Bot and Session Project catalog arrive at API 137.
 // Owner-local permission-denial and error-code statistics arrive at API 138.
 // Computer control routes under /v1/computer/ arrive at API 139.
-const APILevel = 139
+// The person's pre-run computer approval and the latest agent view preview arrive at API 140.
+const APILevel = 140
 
 // Route is one pattern this daemon registers. Method is "*" for a handler
 // that judges the method itself, which today is every one of them: Go's mux

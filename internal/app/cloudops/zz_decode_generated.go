@@ -35,10 +35,12 @@ var generatedDecoders = map[string]genDecoder{
 	"chrome-tab-screenshot":              genDecodeChromeTabScreenshot,
 	"chrome-tab-status":                  genDecodeChromeTabStatus,
 	"codegraph-guidance":                 genDecodeCodegraphGuidance,
+	"computer-approval":                  genDecodeComputerApproval,
 	"computer-audit":                     genDecodeComputerAudit,
 	"computer-control":                   genDecodeComputerControl,
 	"computer-person-input":              genDecodeComputerPersonInput,
 	"computer-person-snapshot":           genDecodeComputerPersonSnapshot,
+	"computer-preview":                   genDecodeComputerPreview,
 	"computer-resume":                    genDecodeComputerResume,
 	"computer-settings-read":             genDecodeComputerSettingsRead,
 	"computer-settings-write":            genDecodeComputerSettingsWrite,
@@ -1203,6 +1205,27 @@ func genDecodeCodegraphGuidance(b body) (plan, LocalRequest, bool) {
 	return p, req, true
 }
 
+// genDecodeComputerApproval is the `computer-approval` row's decode.
+func genDecodeComputerApproval(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "item", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("item", genRule{kind: "object", maxBytes: 1024, properties: map[string]genRule{"decision": genRule{kind: "string"}, "id": genRule{kind: "string"}}, required: []string{"id", "decision"}, closed: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := actionPlan(b, false)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/computer/approval"
+	req := LocalRequest{Method: "POST", Path: path}
+	req.Header = asDevice()
+	req.Body = b.genObject("item")
+	return p, req, true
+}
+
 // genDecodeComputerAudit is the `computer-audit` row's decode.
 func genDecodeComputerAudit(b body) (plan, LocalRequest, bool) {
 	if !b.hasOneOf(
@@ -1285,6 +1308,23 @@ func genDecodeComputerPersonSnapshot(b body) (plan, LocalRequest, bool) {
 	req := LocalRequest{Method: "POST", Path: path}
 	req.Header = asDevice()
 	req.Body = b.genObject("item")
+	return p, req, true
+}
+
+// genDecodeComputerPreview is the `computer-preview` row's decode.
+func genDecodeComputerPreview(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/computer/preview"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Header = asDevice()
 	return p, req, true
 }
 

@@ -4,6 +4,7 @@ package capacity
 const (
 	ComputerCallSeconds         = "computer.call_seconds"
 	ComputerLockWaitSeconds     = "computer.lock_wait_seconds"
+	ComputerApprovalWaitSeconds = "computer.approval_wait_seconds"
 	ComputerLockWaiters         = "computer.lock_waiters"
 	ComputerHolderLapseSeconds  = "computer.holder_lapse_seconds"
 	ComputerAuditRows           = "computer.audit_rows"
@@ -41,6 +42,8 @@ func computerBounds() []Entry {
 		computerRefuse(ComputerCallSeconds, Seconds, 55, ""),
 		// A waiter past this is told computer_busy with the holder's name.
 		computerRefuse(ComputerLockWaitSeconds, Seconds, 30, ""),
+		// A call the person has not approved by then is refused computer_approval_timeout; the driver is never called.
+		computerRefuse(ComputerApprovalWaitSeconds, Seconds, 120, ""),
 		computerRefuse(ComputerLockWaiters, Rows, 16, "MaxLockWaiters"),
 		// A holder idle this long, or no longer live, loses the lock after draining.
 		{Name: ComputerHolderLapseSeconds, Class: Idempotency, Unit: Seconds, Limit: 20, AtLimit: Expire,

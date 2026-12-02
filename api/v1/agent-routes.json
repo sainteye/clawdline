@@ -1051,6 +1051,16 @@
     },
     {
       "method": "*",
+      "pattern": "/v1/computer/approval",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
+      "pattern": "/v1/computer/preview",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
       "pattern": "/v1/computer/resume",
       "guide": "connect"
     },

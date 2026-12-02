@@ -2482,6 +2482,11 @@
     "Known": true
   },
   {
+    "Name": "computer.approval_wait_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "computer.audit_page_rows",
     "Known": true,
     "Note": true

@@ -507,6 +507,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `cloud.viewer_rekey_cooldown` | 120 | `seconds` | `expire` | `diagnostics` | — |
 | `cloud.viewer_rekey_pending` | 1 | `rows` | `refuse` | `diagnostics` | — |
 | `computer.allowlist_apps` | 128 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `computer.approval_wait_seconds` | 120 | `seconds` | `refuse` | `diagnostics, sender` | — |
 | `computer.audit_page_rows` | 200 | `rows` | `coalesce` | `diagnostics` | — |
 | `computer.audit_row_bytes` | 4096 | `bytes` | `coalesce` | `diagnostics` | — |
 | `computer.audit_rows` | 2000 | `rows` | `evict_oldest` | `diagnostics` | — |
