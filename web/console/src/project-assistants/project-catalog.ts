@@ -3,6 +3,7 @@ import type * as W from "@clawdline/contract"
 import type {ConnectionLightState} from "../connection-state"
 import {useRead} from "../reads/hooks"
 import {authorized,errorCode,errorField,failure,projectChoices,type SourceClient} from "./client"
+import {catalogFailureIsFinal,readCatalogUntilFinal} from "./catalog-retry"
 
 // Registry capacity (places.registered) plus the daemon's recent-place window.
 const projectCatalogLimit = 512 + 40
@@ -48,24 +49,31 @@ export function useProjectCatalog(
   connection: ConnectionLightState,
   rosterRetry: number,
 ) {
-  const [projectCatalogs,setProjectCatalogs]=useState<ReadonlyMap<SourceClient,Catalog>>(new Map())
+  // Keyed by machine, so a renewed authorization keeps the names it last read
+  // on screen until the new read replaces them or the source refuses it.
+  const [projectCatalogs,setProjectCatalogs]=useState<ReadonlyMap<string,Catalog>>(new Map())
   const readable=sources.filter(source=>source.current?.()??connection==="live")
   const readKey=readable.length?JSON.stringify([readable.map(source=>[source.machineID,source.authorizationRevision]),rosterRetry]):null
   useRead(readKey,async signal=>{
-    const active=current()
-    setProjectCatalogs(old=>new Map([...old].filter(([source])=>active.includes(source))))
+    const machines=new Set(current().map(source=>source.machineID))
+    setProjectCatalogs(old=>new Map([...old].filter(([machine])=>machines.has(machine))))
     // A slow source must not delay the names from sources that already answered.
     await Promise.allSettled(readable.map(async source=>{
       const revision=source.authorizationRevision
-      const {items}=await projectCatalog(source,current,signal)
-      if(!signal.aborted)setProjectCatalogs(old=>new Map(old).set(source,{revision,items}))
+      try {
+        const {items}=await readCatalogUntilFinal(()=>projectCatalog(source,current,signal),signal,document)
+        if(!signal.aborted)setProjectCatalogs(old=>new Map(old).set(source.machineID,{revision,items}))
+      } catch (error) {
+        if(!signal.aborted&&catalogFailureIsFinal(error))setProjectCatalogs(old=>{const next=new Map(old);next.delete(source.machineID);return next})
+        throw error
+      }
     }))
   })
   return useMemo(()=>{
     const projectNames=new Map<string,string>(),projectIcons=new Map<string,W.Icon>()
     for(const source of sources){
-      const catalog=projectCatalogs.get(source)
-      if(catalog?.revision!==source.authorizationRevision)continue
+      const catalog=projectCatalogs.get(source.machineID)
+      if(!catalog)continue
       for(const [id,project] of catalog.items){
         const key=JSON.stringify([source.machineID,id])
         projectNames.set(key,project.label)

@@ -10643,6 +10643,23 @@
   },
   {
     "Register": "daemon",
+    "Name": "console.bot_project_catalog_retry_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 60,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
     "Name": "console.carrier_receive_bytes",
     "Class": "buffer",
     "Unit": "bytes",

@@ -484,6 +484,17 @@ func baseConsoleBounds() []Entry {
 			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 		},
 		{
+			// A failed read of one machine's Bot Project catalog is asked again,
+			// starting at 5 seconds and doubling to this ceiling, only while the
+			// page is shown (projectCatalogRetry,
+			// web/console/src/project-assistants/catalog-retry.ts). Without it a
+			// phone that lost its Cloud connection during the read showed every
+			// roster Project heading as "Project", with no mark.
+			Name: ConsoleBotProjectCatalogRetry, Class: Cache, Unit: Seconds,
+			Limit: 60, AtLimit: Expire,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+		},
+		{
 			// A cold browser replays one missing ss/ inventory marker, then
 			// waits before asking again while default status pushes may arrive.
 			// The same interval revalidates a successful pinned machine list used

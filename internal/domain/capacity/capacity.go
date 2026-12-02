@@ -538,6 +538,7 @@ const (
 	ConsoleStartedSessionFollow       = "console.started_session_follow_seconds"
 	ConsoleStartedSessionReads        = "console.started_session_reads"
 	ConsolePersonaRetry               = "console.persona_retry_seconds"
+	ConsoleBotProjectCatalogRetry     = "console.bot_project_catalog_retry_seconds"
 	ConsoleStatusMarkerRetry          = "console.status_marker_retry_seconds"
 	ConsolePinnedListReadTimeout      = "console.pinned_list_read_timeout_seconds"
 	// One save of a pairing's permission by the macOS shell

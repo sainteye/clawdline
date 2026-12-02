@@ -15387,5 +15387,7 @@
   "computer.quarantineCleared": "已重設驅動程式並恢復電腦操作。",
   "computer.outcomeUnknown": "無法確認操作是否已完成，重試前請先查看畫面。",
   "computer.auditStopped": "已停止",
-  "computer.auditUnknown": "無法確認"
+  "computer.auditUnknown": "無法確認",
+  "capacityRow.console.bot_project_catalog_retry_seconds.full": "清單會自動重試，從幾秒後開始，機器回應後就補回 Project 名稱和圖示。頁面在背景時，會等你回到頁面才再讀。",
+  "capacityRow.console.bot_project_catalog_retry_seconds.what": "機器連線或伺服器暫時中斷，讀不到 Project 名稱時，Bots 清單隔多久再讀一次。這段期間 Project 標題可能只寫「Project」，也沒有圖示。"
 }

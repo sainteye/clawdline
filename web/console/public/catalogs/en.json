@@ -15387,5 +15387,7 @@
   "computer.quarantineCleared": "The driver was reset and computer control resumed.",
   "computer.outcomeUnknown": "Could not confirm whether this action completed. Check the screen before trying again.",
   "computer.auditStopped": "Stopped",
-  "computer.auditUnknown": "Could not confirm"
+  "computer.auditUnknown": "Could not confirm",
+  "capacityRow.console.bot_project_catalog_retry_seconds.full": "The list retries automatically, starting after a few seconds, and restores Project names and marks when the machine answers. While the page is in the background it waits until you return.",
+  "capacityRow.console.bot_project_catalog_retry_seconds.what": "How long the Bots list waits before reading a machine's Project names again after that read failed because the machine connection or server was briefly unavailable. Until then a Project heading may show only the word Project, without its mark."
 }

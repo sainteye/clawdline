@@ -443,6 +443,9 @@ func (s *Server) consoleCapacityMeasures() map[string]func() capacity.Reading {
 }
 
 func withLocalConsoleCapacityMeasures(out map[string]func() capacity.Reading) map[string]func() capacity.Reading {
+	out[capacity.ConsoleBotProjectCatalogRetry] = func() capacity.Reading {
+		return capacity.Reading{Known: true, Note: "per-Console retry of a transient Bot Project catalog failure; daemon cannot measure another device's reads"}
+	}
 	out["console.local_bot_read_timeout"] = func() capacity.Reading {
 		return capacity.Unmeasured("the console aborts local Bot reads with its own timer; the daemon cannot observe the browser's deadline or timeout result")
 	}
