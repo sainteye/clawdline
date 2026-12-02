@@ -165,6 +165,62 @@ func TestABoundWorkCorrectionRefusesHiddenSessionWithoutUnhiding(t *testing.T) {
 	if !hidden {
 		t.Fatal("bound send unhid a closed session")
 	}
+	if _, err := h.restore(ctx, row.CWD, row.ConversationID, false, true); !errors.As(err, &typed) || typed.Code != "closed" || !typed.BeforeWrite() {
+		t.Fatalf("bound restore with refuseHidden returned %v, want closed before write", err)
+	}
+	c.mu.Lock()
+	stillHidden := c.hidden
+	c.mu.Unlock()
+	if !stillHidden {
+		t.Fatal("bound restore unhid a closed session")
+	}
+}
+
+func TestABoundWorkCorrectionRecoversFromDeadWorkerAfterInventory(t *testing.T) {
+	h, row, opts := persistentFixture(t)
+	ctx := t.Context()
+	if err := os.WriteFile(filepath.Join(opts.AccountDir, "release"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Send(ctx, row, "round 1"); err != nil {
+		t.Fatal(err)
+	}
+	idleHost(t, h, row)
+	c, err := h.lookup(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	client := c.client
+	c.mu.Unlock()
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := h.Inventory(ctx)
+	if err != nil || len(inv.Sessions) != 1 || inv.Sessions[0].State != session.StateUnknown {
+		t.Fatalf("inventory after worker crash = %+v %v", inv, err)
+	}
+	if err := h.SendBoundProtocol(ctx, inv.Sessions[0], "round 2", nil); err != nil {
+		t.Fatalf("bound correction after dead worker failed: %v", err)
+	}
+	idleHost(t, h, inv.Sessions[0])
+	// Uncertain crash recovery reloads the fake server's canned LoadSession
+	// history ("identical user" twice) before delivering the new bound turn.
+	if got := strings.Join(userTurns(t, h, inv.Sessions[0]), ","); got != "identical user,identical user,round 2" {
+		t.Fatalf("native messages after crash recovery = %q", got)
+	}
+}
+
+func TestResumeFailurePreservesBeforeWriteAndUnderlyingCause(t *testing.T) {
+	cause := errors.New("worker spawn refused")
+	err := &resumeFailure{err: cause}
+	var preWrite interface{ BeforeWrite() bool }
+	if !errors.As(err, &preWrite) || !preWrite.BeforeWrite() {
+		t.Fatalf("resumeFailure must report BeforeWrite=true")
+	}
+	if !errors.Is(err, cause) {
+		t.Fatalf("resumeFailure lost underlying cause: %v", err)
+	}
 }
 
 func TestAFullGeminiQueueRefusesBeforeAccepting(t *testing.T) {

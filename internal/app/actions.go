@@ -412,7 +412,7 @@ func (a Actions) sendInput(ctx context.Context, s session.Session, text string, 
 		if err := protocol.SendBoundProtocol(ctx, s, text, func() error { return checkOperation(ctx) }); err != nil {
 			var local interface{ BeforeWrite() bool }
 			if errors.As(err, &local) && local.BeforeWrite() {
-				return s, beforeWriteUnsent{err: beforeTheFirstByte(err)}
+				return s, beforeWriteUnsent{err: err}
 			}
 			return s, err
 		}

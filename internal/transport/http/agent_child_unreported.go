@@ -80,15 +80,14 @@ func (s *Server) childReminderPass(ctx context.Context, rows []session.Session, 
 }
 
 func childReminderActivity(row session.Session, roundStart, idleAnchor time.Time, deliveryUnknown bool, now time.Time) orchestrator.WorkerReminderConditions {
-	if deliveryUnknown {
-		if row.State == session.StateIdle && !idleAnchor.IsZero() && now.Sub(idleAnchor) >= workAutoCloseIdleLimit {
+	if row.State == session.StateIdle && !idleAnchor.IsZero() && now.Sub(idleAnchor) >= workAutoCloseIdleLimit {
+		if deliveryUnknown {
 			return orchestrator.WorkerUnreportedDeliveryUnknown
 		}
+		if now.Sub(roundStart) >= workAutoCloseIdleLimit {
+			return orchestrator.WorkerUnreportedIdle
+		}
 		return 0
-	}
-	if row.State == session.StateIdle && !idleAnchor.IsZero() &&
-		now.Sub(roundStart) >= workAutoCloseIdleLimit && now.Sub(idleAnchor) >= workAutoCloseIdleLimit {
-		return orchestrator.WorkerUnreportedIdle
 	}
 	if row.State == session.StateWorking && row.Activity.Known() &&
 		now.Sub(roundStart) >= rootUnreportedStuckLimit && now.Sub(row.Activity.At) >= rootUnreportedStuckLimit {

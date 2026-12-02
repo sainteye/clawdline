@@ -119,14 +119,51 @@ func TestChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestarts(t *t
 		t.Fatalf("round 2 delivery_unknown reminders: %+v", notices)
 	}
 
-	// Working child with stale activity >= 15m triggers stuck once.
+	// Working child with stale activity >= 15m triggers stuck once (including
+	// when delivery_unknown is true and the worker actually started running).
 	p.s.State = session.StateWorking
-	stuckAt := start.Add(rootUnreportedStuckLimit)
+	stuckAt := start.Add(10*time.Minute + rootUnreportedStuckLimit)
 	s.broker.Clock = func() time.Time { return stuckAt }
 	s.childReminderPass(ctx, []session.Session{p.s}, stuckAt)
 	s.childReminderPass(ctx, []session.Session{p.s}, stuckAt.Add(time.Minute))
 	s.broker.RecoverEffects(ctx)
-	if len(notices) != 3 || notices[2].TaskID != task.ID || notices[2].Conditions != orchestrator.WorkerUnreportedStuck {
-		t.Fatalf("stuck reminder: %+v", notices)
+	if len(notices) != 4 {
+		t.Fatalf("expected stuck reminders for both normal and delivery_unknown children, got %+v", notices)
+	}
+	gotStuck := map[string]bool{}
+	for _, n := range notices[2:] {
+		if n.Conditions != orchestrator.WorkerUnreportedStuck {
+			t.Fatalf("expected stuck condition, got %+v", n)
+		}
+		gotStuck[n.TaskID] = true
+	}
+	if !gotStuck[task.ID] || !gotStuck[task2.ID] {
+		t.Fatalf("missing stuck reminder: %+v", gotStuck)
+	}
+
+	// Unknown transcript activity falls back to in-memory childIdleSince and
+	// requires continuous idle readings across the threshold.
+	task3 := task
+	task3.ID = "33333333-3333-4333-8333-333333333333"
+	task3.ChildTerminalID = "owned:acp:child-3"
+	task3.ChildConversationID = "conv-child-3"
+	seedBotChildTask(t, s, task3)
+	row3 := p.s
+	row3.ID = task3.ChildTerminalID
+	row3.ConversationID = task3.ChildConversationID
+	row3.State = session.StateIdle
+	row3.Activity = session.Activity{}
+	t0 := start.Add(30 * time.Minute)
+	s.broker.Clock = func() time.Time { return t0 }
+	s.childReminderPass(ctx, []session.Session{row3}, t0)
+	s.childReminderPass(ctx, []session.Session{row3}, t0.Add(workAutoCloseIdleLimit-time.Second))
+	s.broker.RecoverEffects(ctx)
+	if len(notices) != 4 {
+		t.Fatalf("unknown-activity idle fired early: %+v", notices[4:])
+	}
+	s.childReminderPass(ctx, []session.Session{row3}, t0.Add(workAutoCloseIdleLimit))
+	s.broker.RecoverEffects(ctx)
+	if len(notices) != 5 || notices[4].TaskID != task3.ID || notices[4].Conditions != orchestrator.WorkerUnreportedIdle {
+		t.Fatalf("unknown-activity idle reminder: %+v", notices[4:])
 	}
 }

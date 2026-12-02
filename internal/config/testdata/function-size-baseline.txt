@@ -16,7 +16,7 @@ cmd/clawdline/setup.go	runSetup	132	40
 cmd/clawdline/squad_catalog.go	runSquadCatalog	124	38
 internal/adapters/antigravitylaunch/store.go	Store.prepareLaunch	129	40
 internal/adapters/antigravitysession/host.go	Host.sendProtocol	286	67
-internal/adapters/antigravitysession/resume.go	Host.restore	206	38
+internal/adapters/antigravitysession/resume.go	Host.restore	201	35
 internal/adapters/botconnectorvault/registry.go	Registry.Apply	119	41
 internal/adapters/botloginprofiles/registry.go	Registry.applyLocked	207	75
 internal/adapters/cloud/health_pairing.go	MachineIdentityPairing.Run	145	44

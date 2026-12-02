@@ -139,3 +139,32 @@ func TestRecordWorkerReminderDeduplicatesPerRoundAndResetsOnNextRound(t *testing
 		t.Fatalf("round 2 delivery_unknown reminder: %+v", delivered)
 	}
 }
+
+func TestWorkerReminderSkippedWhenReportArrivesBeforeOutboxDelivery(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	now := time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
+	b.Clock = func() time.Time { return now }
+	attempts := 0
+	b.AssistantWorkReminded = func(context.Context, WorkerReminder, AssistantOwner) error {
+		attempts++
+		return errors.New("temporary host unavailability")
+	}
+	r, secret, _ := startAssistantReview(t, b, ctx, q)
+	if err := b.RecordWorkerReminder(ctx, WorkerReminder{
+		TaskID: r.ID, Round: 1, Conversation: r.ChildConversationID,
+		Conditions: WorkerUnreportedIdle, State: session.StateIdle,
+		Language: "zh-Hant", At: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 1 {
+		t.Fatalf("initial delivery attempts = %d, want 1", attempts)
+	}
+	// Report arrives before the deferred reminder effect retries.
+	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
+	now = now.Add(2 * time.Minute)
+	b.RecoverEffects(ctx)
+	if attempts != 1 {
+		t.Fatalf("stale reminder ran after report arrived: attempts = %d", attempts)
+	}
+}
