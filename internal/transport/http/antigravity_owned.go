@@ -177,6 +177,15 @@ func (p ownedAntigravityTerminal) SendProtocol(ctx context.Context, s session.Se
 	}
 	return ownedAntigravityUnavailable()
 }
+
+// SendBoundProtocol carries a Bot's follow-up to the live process of the work
+// Session it dispatched.
+func (p ownedAntigravityTerminal) SendBoundProtocol(ctx context.Context, s session.Session, text string, before func() error) error {
+	if h := p.server.ownedHost(s.Assistant); h != nil {
+		return h.SendBoundProtocol(ctx, s, text, before)
+	}
+	return ownedAntigravityUnavailable()
+}
 func (p ownedAntigravityTerminal) SendProtocolPictures(ctx context.Context, s session.Session, text string, pictures []string, before func() error) error {
 	if h := p.server.ownedHost(s.Assistant); h != nil {
 		return h.SendProtocolPictures(ctx, s, text, pictures, before)
