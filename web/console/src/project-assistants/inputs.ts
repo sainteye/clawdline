@@ -2,6 +2,7 @@ import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
 import {command,failure,errorCode} from "./client.ts"
 import {readSource} from "./read-views.ts"
+import {inlineImageType,sniffImageBytes} from "./outputs.ts"
 
 /** Same registered limits as the source. Selection keeps File objects, not bytes. */
 export const MAX_INPUT_BYTES = 100*1024*1024
@@ -61,5 +62,6 @@ export async function loadInput(source:SourceClient,q:W.ProjectAssistantInputReq
     offset+=raw.length;progress(offset,file.bytes)
   }while(offset<file.bytes)
   const hash=await digest(bytes.buffer);check();if(hash!==file.sha256)throw failure("pa_invalid")
-  return new Blob([bytes],{type:"application/octet-stream"})
+  const type=sniffImageBytes(bytes)||inlineImageType({name:file.name,bytes:file.bytes,artifact_id:""})||"application/octet-stream"
+  return new Blob([bytes],{type})
 }

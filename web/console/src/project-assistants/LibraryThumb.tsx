@@ -4,6 +4,7 @@ import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
 import type {LibraryItem} from "./library-items"
 import {inlineImageType,loadOutput} from "./outputs"
+import {loadInput} from "./inputs"
 
 /** The bytes a Library row can show as a thumbnail, or null for a row that shows none. */
 export function thumbLoader(item:LibraryItem,source:SourceClient):{token:string;load:(signal:AbortSignal)=>Promise<Blob>}|null {
@@ -18,6 +19,12 @@ export function thumbLoader(item:LibraryItem,source:SourceClient):{token:string;
     if(!inlineImageType(output)||!source.output||source.canOutputs?.()===false)return null
     const request:W.ProjectAssistantOutputRequest={key:message.fence.key,conversation_id:message.fence.conversation_id,message_id:message.id,id:output.id,artifact_id:"",offset:0}
     return {token:JSON.stringify([message.fence.key,message.fence.conversation_id,message.id,output.id,output.sha256]),load:signal=>loadOutput(source,request,signal).then(({blob})=>blob)}
+  }
+  if(item.kind==="input"){
+    const file=item.file
+    if(!inlineImageType({name:file.name,bytes:file.bytes,artifact_id:""})||!source.input||source.canInputs?.()===false)return null
+    const request:W.ProjectAssistantInputRequest={key:message.fence.key,conversation_id:message.fence.conversation_id,message_id:message.id,id:file.id,offset:0}
+    return {token:JSON.stringify([message.fence.key,message.fence.conversation_id,message.id,file.id,file.sha256]),load:signal=>loadInput(source,request,file,signal,()=>{})}
   }
   return null
 }

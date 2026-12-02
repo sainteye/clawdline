@@ -14,13 +14,48 @@ export function outputMetadata(o:W.ProjectAssistantOutput):W.ProjectAssistantOut
 /** The largest shared picture a chat fetches whole to show in place
  * (internal/domain/projectassistant.MaxInlineImageBytes, as Codync's INLINE_BYTES). */
 export const INLINE_IMAGE_BYTES=20*1024*1024
-const IMAGE_TYPES:Record<string,string>={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",heic:"image/heic",gif:"image/gif",webp:"image/webp",tiff:"image/tiff",bmp:"image/bmp"}
+const IMAGE_TYPES:Record<string,string>={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",heic:"image/heic",heif:"image/heif",gif:"image/gif",webp:"image/webp",avif:"image/avif",tiff:"image/tiff",tif:"image/tiff",bmp:"image/bmp"}
+const TRAILING_LABEL=/(?:\s*(?:\([^()]*\)|\uFF08[^\uFF08\uFF09]*\uFF09|\[[^\[\]]*\]|\u3010[^\u3010\u3011]*\u3011))+\s*$/
+const BMP_DIB_SIZES=new Set([12,40,52,56,108,124])
+const AVIF_BRANDS=new Set(["avif","avis"])
+const HEIC_BRANDS=new Set(["heic","heix","hevc","hevx","mif1","msf1"])
 /** A Bot's shared file that shows as a picture: Codync's showsAsImage rule.
- * Returns its media type, or "" for a file card. SVG stays a file: it can carry script. */
+ * Trailing parenthetical labels such as "photo.jpg (preview)" keep
+ * the underlying extension visible. SVG stays a file: it can carry script. */
 export function inlineImageType(o:Pick<W.ProjectAssistantOutput,"name"|"bytes"|"artifact_id">):string {
   if(o.artifact_id||o.bytes<=0||o.bytes>INLINE_IMAGE_BYTES)return ""
-  const dot=o.name.lastIndexOf(".")
-  return dot<0?"":IMAGE_TYPES[o.name.slice(dot+1).toLowerCase()]??""
+  const base=o.name.trimEnd().replace(TRAILING_LABEL,"")
+  const dot=base.lastIndexOf(".")
+  return dot<0?"":IMAGE_TYPES[base.slice(dot+1).toLowerCase()]??""
+}
+
+const ascii4=(b:Uint8Array,at:number)=>String.fromCharCode(b[at],b[at+1],b[at+2],b[at+3])
+
+/** Sniff safe raster image formats from verified bytes. SVG and HTML stay files. */
+export function sniffImageBytes(b:Uint8Array):string {
+  if(b.length>=8&&b[0]===0x89&&b[1]===0x50&&b[2]===0x4e&&b[3]===0x47&&b[4]===0x0d&&b[5]===0x0a&&b[6]===0x1a&&b[7]===0x0a)return "image/png"
+  if(b.length>=3&&b[0]===0xff&&b[1]===0xd8&&b[2]===0xff)return "image/jpeg"
+  if(b.length>=6&&b[0]===0x47&&b[1]===0x49&&b[2]===0x46&&b[3]===0x38&&(b[4]===0x37||b[4]===0x39)&&b[5]===0x61)return "image/gif"
+  if(b.length>=12&&ascii4(b,0)==="RIFF"&&ascii4(b,8)==="WEBP")return "image/webp"
+  if(b.length>=26&&b[0]===0x42&&b[1]===0x4d){
+    const dib=(b[14]|(b[15]<<8)|(b[16]<<16)|(b[17]<<24))>>>0
+    if(BMP_DIB_SIZES.has(dib))return "image/bmp"
+  }
+  if(b.length>=4&&(b[0]===0x49&&b[1]===0x49&&b[2]===0x2a&&b[3]===0x00||b[0]===0x4d&&b[1]===0x4d&&b[2]===0x00&&b[3]===0x2a))return "image/tiff"
+  if(b.length>=12&&ascii4(b,4)==="ftyp"){
+    const size=((b[0]<<24)|(b[1]<<16)|(b[2]<<8)|b[3])>>>0
+    const end=Math.min(b.length,size>=12?size:b.length)
+    const brands=[ascii4(b,8)]
+    for(let at=16;at+4<=end;at+=4)brands.push(ascii4(b,at))
+    if(brands.some(brand=>AVIF_BRANDS.has(brand)))return "image/avif"
+    if(brands.some(brand=>HEIC_BRANDS.has(brand)))return "image/heic"
+  }
+  return ""
+}
+
+export async function sniffImageBlob(blob:Blob):Promise<string> {
+  if(!blob.size)return ""
+  return sniffImageBytes(new Uint8Array(await blob.slice(0,64).arrayBuffer()))
 }
 
 /** A new load starts at zero. No bytes escape until the whole digest agrees. */
@@ -45,7 +80,8 @@ export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputR
   }while(offset<metadata!.bytes)
   const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes!));check()
   if([...hash].map(n=>n.toString(16).padStart(2,"0")).join("")!==metadata!.sha256)throw failure("pa_invalid")
-  return {output:metadata!,blob:new Blob([bytes!],{type:metadata!.artifact_id?"text/html":inlineImageType(metadata!)||"application/octet-stream"})}
+  const type=metadata!.artifact_id?"text/html":sniffImageBytes(bytes!)||inlineImageType(metadata!)||"application/octet-stream"
+  return {output:metadata!,blob:new Blob([bytes!],{type})}
 }
 
 const attribute=(s:string)=>s.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;")

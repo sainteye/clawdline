@@ -2,7 +2,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {INLINE_IMAGE_BYTES,inlineImageType,loadOutput,outputMetadata} from "./outputs.ts"
+import {INLINE_IMAGE_BYTES,inlineImageType,loadOutput,outputMetadata,sniffImageBlob,sniffImageBytes} from "./outputs.ts"
 import {errorCode} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}
@@ -49,11 +49,43 @@ test("a shared picture up to 20 MiB shows in place; anything else stays a file c
   assert.equal(inlineImageType(file("daidai_working.jpg")),"image/jpeg")
   assert.equal(inlineImageType(file("Shot.PNG")),"image/png")
   assert.equal(inlineImageType(file("a.webp",INLINE_IMAGE_BYTES)),"image/webp")
-  for(const f of [file("a.webp",INLINE_IMAGE_BYTES+1),file("empty.png",0),file("drawing.svg"),file("notes.txt"),file("png"),file("page.png",1024,"artifact")])
+  assert.equal(inlineImageType(file("photo.jpg（預覽）")),"image/jpeg")
+  assert.equal(inlineImageType(file("photo.jpg (preview)")),"image/jpeg")
+  assert.equal(inlineImageType(file("scan.png [1]【預覽】")),"image/png")
+  assert.equal(inlineImageType(file("photo.avif")),"image/avif")
+  assert.equal(inlineImageType(file("photo.tif")),"image/tiff")
+  for(const f of [file("a.webp",INLINE_IMAGE_BYTES+1),file("empty.png",0),file("drawing.svg"),file("drawing.svg (preview)"),file("notes.txt"),file("photo.jpg.txt"),file("photo.jpg.txt (copy)"),file("png"),file("png (1)"),file("page.png",1024,"artifact"),file("page.png（預覽）",1024,"artifact")])
     assert.equal(inlineImageType(f),"",f.name)
   const bytes=new Uint8Array([0x89,0x50,0x4e,0x47]),f=await fixture(bytes)
   f.output.name="picture.png"
   assert.equal((await loadOutput(f.source,q,new AbortController().signal)).blob.type,"image/png")
   f.output.name="binary"
   assert.equal((await loadOutput(f.source,q,new AbortController().signal)).blob.type,"application/octet-stream")
+})
+
+test("image byte sniffing detects safe raster formats even without a trailing extension",async()=>{
+  const box=(major:string,...compat:string[])=>{
+    const brands=[major,...compat],size=16+compat.length*4,out=new Uint8Array(size)
+    out[3]=size;out.set([0x66,0x74,0x79,0x70],4)
+    out.set(Array.from(major,c=>c.charCodeAt(0)),8)
+    compat.forEach((b,i)=>out.set(Array.from(b,c=>c.charCodeAt(0)),16+i*4))
+    return out
+  }
+  const bmp=new Uint8Array(26);bmp[0]=0x42;bmp[1]=0x4d;bmp[14]=40
+  assert.equal(sniffImageBytes(new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])),"image/png")
+  assert.equal(sniffImageBytes(new Uint8Array([0xff,0xd8,0xff,0xe0])),"image/jpeg")
+  assert.equal(sniffImageBytes(new TextEncoder().encode("GIF89a")),"image/gif")
+  assert.equal(sniffImageBytes(new TextEncoder().encode("RIFF\x00\x00\x00\x00WEBP")),"image/webp")
+  assert.equal(sniffImageBytes(bmp),"image/bmp")
+  assert.equal(sniffImageBytes(new Uint8Array([0x49,0x49,0x2a,0x00])),"image/tiff")
+  assert.equal(sniffImageBytes(new Uint8Array([0x4d,0x4d,0x00,0x2a])),"image/tiff")
+  assert.equal(sniffImageBytes(box("mif1","avif")),"image/avif")
+  assert.equal(sniffImageBytes(box("heic","mif1")),"image/heic")
+  for(const bad of [new Uint8Array(),new Uint8Array([0x89,0x50,0x4e,0x47]),new TextEncoder().encode("BM plain text that is at least 26 bytes long"),new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>"),new TextEncoder().encode("<!doctype html><script>alert(1)</script>"),new TextEncoder().encode("%PDF-1.7")])
+    assert.equal(sniffImageBytes(bad),"")
+  const jpeg=new Uint8Array([0xff,0xd8,0xff,0xe0,0x00,0x10]),f=await fixture(jpeg)
+  f.output.name="preview-image"
+  const loaded=await loadOutput(f.source,q,new AbortController().signal)
+  assert.equal(loaded.blob.type,"image/jpeg")
+  assert.equal(await sniffImageBlob(loaded.blob),"image/jpeg")
 })

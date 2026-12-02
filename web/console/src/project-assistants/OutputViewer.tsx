@@ -8,7 +8,7 @@ import type {SourceClient} from "./client"
 import {errorCode} from "./client"
 import {catalogWord} from "../catalog"
 import {DOCUMENT_MAX_BYTES} from "../legacy/js/net/document-links.js"
-import {artifactFrame,inlineImageType,loadOutput} from "./outputs"
+import {artifactFrame,loadOutput,sniffImageBlob} from "./outputs"
 import {loadInput} from "./inputs"
 import type {LibraryItem} from "./library-items"
 import type {Words} from "./words"
@@ -28,6 +28,17 @@ async function markdownText(blob:Blob):Promise<string|null> {
   } catch {
     return null
   }
+}
+
+function previewObjectURL(blob:Blob,pictureType:string,isPDF:boolean):string {
+  if(pictureType)return URL.createObjectURL(blob.type===pictureType?blob:blob.slice(0,blob.size,pictureType))
+  if(isPDF)return URL.createObjectURL(blob.slice(0,blob.size,"application/pdf"))
+  return ""
+}
+
+function LibraryPicture({url,alt}:{url:string;alt:string}) {
+  const [broken,setBroken]=useState(false)
+  return broken?null:<img className="pa-library-picture" alt={alt} src={url} onError={()=>setBroken(true)}/>
 }
 
 /** Shared transfer/view UI for chat outputs and every library item. */
@@ -71,15 +82,14 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
       // Only render verified files with a PDF header in the native PDF viewer.
       const isPDF=pdf&&(await blob.slice(0,5).text())==="%PDF-"
       const markdown=markdownFile?await markdownText(blob):null
+      const pictureType=artifact?"":attachment?attachment.media_type:await sniffImageBlob(blob)
       if(control.signal.aborted||source.current?.()===false)return
       if(output)onResolved?.(output)
       const inert=document.createElement("template")
       inert.innerHTML=html
       const links=[...new Set([...inert.content.querySelectorAll("a[href]")].map(a=>a.getAttribute("href")!).filter(h=>/^(https?:\/\/|mailto:)/i.test(h)))]
-      const picture=!!attachment||!!output&&!!inlineImageType(output)
-      if(picture)previewURL=URL.createObjectURL(blob)
-      else if(isPDF)previewURL=URL.createObjectURL(blob.slice(0,blob.size,"application/pdf"))
-      setValue({blob,name:loadedName,html,links,pictureURL:picture?previewURL:"",pdfURL:isPDF?previewURL:"",markdown,output})
+      previewURL=previewObjectURL(blob,pictureType,isPDF)
+      setValue({blob,name:loadedName,html,links,pictureURL:pictureType?previewURL:"",pdfURL:isPDF?previewURL:"",markdown,output})
     })().catch(e=>{if(!control.signal.aborted)setError(errorCode(e))})
     // effect-exception(object-url): Watches whether the output's source still exists and revokes the object URLs it owns when it does not.
     const timer=setInterval(()=>{if(source.current?.()===false){control.abort();if(previewURL)URL.revokeObjectURL(previewURL);tabURLs.current.forEach(url=>URL.revokeObjectURL(url));setValue(null);setError("pa_revoked")}},3000)
@@ -116,6 +126,6 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
       {value.pdfURL&&<a href={value.pdfURL} target="_blank" rel="noopener noreferrer" onClick={event=>{if(source.current?.()===false)event.preventDefault()}}>{w.openPDF}</a>}
       <button type="button" onClick={save}>{w.downloadFile}</button></div>
       {value.pdfURL&&navigator.pdfViewerEnabled&&<iframe className="pa-pdf-frame" title={value.name} src={value.pdfURL} referrerPolicy="no-referrer"/>}
-      {value.pictureURL&&<img className="pa-library-picture" alt={name} src={value.pictureURL}/>} {!!value.links.length&&<details><summary>{w.artifactLinks}</summary>{value.links.map(h=><p key={h}><a href={h} target="_blank" rel="noopener noreferrer">{h}</a></p>)}</details>}</>)}
+      {value.pictureURL&&<LibraryPicture key={value.pictureURL} url={value.pictureURL} alt={value.name}/>} {!!value.links.length&&<details><summary>{w.artifactLinks}</summary>{value.links.map(h=><p key={h}><a href={h} target="_blank" rel="noopener noreferrer">{h}</a></p>)}</details>}</>)}
   </div></div>
 }

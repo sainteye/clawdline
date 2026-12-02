@@ -61,3 +61,14 @@ test("cancel and revocation discard ignored late upload and download replies",as
     assert.equal(direction==="upload"?f.uploads.length:f.reads.length,1)
   }
 })
+
+test("input reads sniff raster image types while non-image binaries stay octet-stream",async()=>{
+  const jpeg=await fixture(new Uint8Array([0xff,0xd8,0xff,0xe0,0x00,0x10]))
+  jpeg.file.name="photo.jpg（預覽）"
+  assert.equal((await loadInput(jpeg.source,request,jpeg.file,signal(),()=>{})).type,"image/jpeg")
+  const extensionless=await fixture(new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]))
+  extensionless.file.name="uploaded-scan"
+  assert.equal((await loadInput(extensionless.source,request,extensionless.file,signal(),()=>{})).type,"image/png")
+  const binary=await fixture(new Uint8Array([1,2,3,4]))
+  assert.equal((await loadInput(binary.source,request,binary.file,signal(),()=>{})).type,"application/octet-stream")
+})
