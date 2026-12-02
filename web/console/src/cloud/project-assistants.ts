@@ -14,7 +14,7 @@ import { createViewState, canRead } from "../project-assistants/view-state.ts"
 import { rosterMood, rosterShownState, type BotMood } from "../project-assistants/working.ts"
 import type { CloudClientHandle, CloudMachine } from "./copied.js"
 import { machineCommands } from "./machine-commands.ts"
-import { checkCloudViewCommands, checkCloudViewGrant, cloudViewErrorField } from "./project-assistants-view-policy.ts"
+import { checkCloudCommands, checkCloudViewCommands, checkCloudViewGrant, cloudViewErrorField } from "./project-assistants-view-policy.ts"
 import {validRoutineTrigger, isHookTrigger} from "../project-assistants/routine-events.ts"
 import {validRoutineHookAnswer} from "../project-assistants/routine-hook-intent.ts"
 import type { WorkV2Item } from "../pages/work/api.js"
@@ -261,7 +261,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     // last read; "too old" would send the person to update a machine that is down.
     if (!live.online && (live.apiLevel === undefined || live.apiLevel < minimum)) throw failure("pa_offline")
     if (live.apiLevel === undefined) {
-      if (mode !== "cloud-roster") throw failure("pa_unsupported")
+      if (mode !== "cloud-roster") throw failure(live.descriptorPending ? "pa_offline" : "pa_unsupported")
     } else if (live.apiLevel < minimum) throw failure("pa_unsupported")
     if (mode === "plain-send") {
       if (!live.writable || this.observedWriteAccess === false) throw failure("pa_read_only")
@@ -339,7 +339,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     // An unavailable source is a typed status, never an authoritative empty roster.
     const grant = this.currentGrant()
     if (!grant || this.lifetime.signal.aborted) throw failure("pa_revoked")
-    const state: W.ProjectAssistantSourceState | null = !grant.paired ? "unpaired" : !grant.online ? "offline" : grant.apiLevel === undefined || grant.apiLevel < PROJECT_ASSISTANTS_API_LEVEL ? "unsupported" : null
+    const state: W.ProjectAssistantSourceState | null = !grant.paired ? "unpaired" : !grant.online ? "offline" : grant.apiLevel === undefined ? (grant.descriptorPending ? "offline" : "unsupported") : grant.apiLevel < PROJECT_ASSISTANTS_API_LEVEL ? "unsupported" : null
     if (s.aborted) throw new DOMException("Aborted","AbortError")
     if (state) return {contract_version:"project-assistants.v1",sources:[(state === "offline" || state === "unsupported") && this.lastStatus
       ? {...this.lastStatus,state,writable:false,fresh:false}
@@ -1080,8 +1080,7 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
       } else if (request.word === "project-assistants.view") {
         checkCloudViewCommands(advertised, request.word)
       } else {
-        if (advertised.incomplete) throw failure("pa_offline")
-        if (!advertised.commands?.includes(request.word)) throw failure("pa_unsupported")
+        checkCloudCommands(advertised, request.word, !!client.orchestratorSnapshots)
       }
       if(request.word==="project-assistants.send-pictures"){
         // AES-GCM adds its 16-byte authentication tag to the complete plaintext.

@@ -18,6 +18,17 @@ export function checkCloudViewCommands(
   }
 }
 
+export function checkCloudCommands(
+  advertised: { commands: string[] | null; incomplete: boolean; fromSnapshot: boolean },
+  word: string,
+  tracksSnapshots: boolean,
+) {
+  if (advertised.incomplete || !advertised.commands) throw failure("pa_offline")
+  if (!advertised.commands.includes(word)) {
+    throw failure(advertised.fromSnapshot || !tracksSnapshots ? "pa_unsupported" : "pa_offline")
+  }
+}
+
 export function cloudViewErrorField(mode: string, error: unknown): string {
   return mode === "cloud-view" && (error as { code?: unknown } | null)?.code === "cloud_read_timeout"
     ? "read_deadline"
