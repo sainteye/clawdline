@@ -135,7 +135,7 @@ func (c *Client) spawn(ctx context.Context) (*driverProcess, error) {
 		return nil, fmt.Errorf("%w: %s", ErrPlatformUnsupported, status.SessionKind)
 	}
 
-	bin, err := privateDirectory(c.opts.StateDir, "bin")
+	bin, err := privateDirectory(c.opts.StateDir, driverBinDirName)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func (c *Client) Installed() bool {
 	if !known || len(target.Files) == 0 {
 		return false
 	}
-	if c.opts.StateDir != "" && primaryPresent(filepath.Join(c.opts.StateDir, "bin"), target.Files) {
+	if c.opts.StateDir != "" && primaryPresent(filepath.Join(c.opts.StateDir, driverBinDirName), target.Files) {
 		return true
 	}
 	if !c.opts.AllowBesideExecutable {

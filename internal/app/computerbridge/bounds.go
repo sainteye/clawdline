@@ -40,7 +40,7 @@ const (
 	// MaxSettingsBytes is the settings file.
 	MaxSettingsBytes = 64 << 10
 	// MaxDriverLineBytes is one line the driver writes.
-	MaxDriverLineBytes = 4 << 20
+	MaxDriverLineBytes = 12 << 20
 	// MaxDriverDownloadBytes is a driver download.
 	MaxDriverDownloadBytes = 64 << 20
 	// MaxDriverExtractBytes is a driver archive once extracted.

@@ -135,14 +135,11 @@ func (b *Bridge) EndTurn(actor computer.Actor) {
 }
 
 // busyNameLocked names whoever keeps the computer busy. A person's snapshot
-// or input can be dispatched with no agent holding the lock, so the holder
-// may be nil here.
+// or input can be dispatched with no agent holding the lock, so a nil holder
+// means the person is currently using or viewing the screen.
 func (b *Bridge) busyNameLocked() string {
 	if h := b.holder; h != nil {
 		return h.actor.Name()
 	}
-	if b.human != nil {
-		return "a person"
-	}
-	return "the computer"
+	return "a person"
 }

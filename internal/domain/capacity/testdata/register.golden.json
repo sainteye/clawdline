@@ -10250,7 +10250,8 @@
     "Projects": false,
     "QuietRecovery": false,
     "Sources": [
-      "internal/app/computerbridge.MaxAuditRowBytes"
+      "internal/app/computerbridge.MaxAuditRowBytes",
+      "cmd/clawdline.maxDriverErrorBytes"
     ]
   },
   {
@@ -10358,7 +10359,7 @@
     "Name": "computer.driver_line_bytes",
     "Class": "buffer",
     "Unit": "bytes",
-    "Limit": 4194304,
+    "Limit": 12582912,
     "WarnAt": 0,
     "AtLimit": "refuse",
     "Deviation": "",

@@ -514,7 +514,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `computer.command_arg_bytes` | 65536 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `computer.driver_download_bytes` | 67108864 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `computer.driver_extract_bytes` | 134217728 | `bytes` | `refuse` | `diagnostics, sender` | — |
-| `computer.driver_line_bytes` | 4194304 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.driver_line_bytes` | 12582912 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `computer.holder_lapse_seconds` | 20 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `computer.lock_wait_seconds` | 30 | `seconds` | `refuse` | `diagnostics, sender` | — |
 | `computer.lock_waiters` | 16 | `rows` | `refuse` | `diagnostics, sender` | — |

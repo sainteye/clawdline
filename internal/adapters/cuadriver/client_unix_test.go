@@ -125,7 +125,7 @@ func newFixtureClient(t *testing.T) *Client {
 		return desktopStatus("fixture", "fixture", true, true), nil
 	}
 
-	bin, err := privateDirectory(opts.StateDir, "bin")
+	bin, err := privateDirectory(opts.StateDir, driverBinDirName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestLaunchRefusesTamperingBeforeSpawn(t *testing.T) {
 	for _, test := range []string{"changed executable", "escaping symlink", "unsafe mode", "missing"} {
 		t.Run(test, func(t *testing.T) {
 			client := newFixtureClient(t)
-			bin := filepath.Join(client.opts.StateDir, "bin")
+			bin := filepath.Join(client.opts.StateDir, driverBinDirName)
 			driver := filepath.Join(bin, "cua-driver")
 			want := ErrDriverIntegrityFailed
 			var err error
@@ -323,7 +323,7 @@ func TestInstalledReadsFilesWithoutSpawning(t *testing.T) {
 	if !client.Installed() || client.current != nil {
 		t.Fatalf("installed = %t, process started: %t", client.Installed(), client.current != nil)
 	}
-	if err := os.Remove(filepath.Join(client.opts.StateDir, "bin", "cua-driver")); err != nil {
+	if err := os.Remove(filepath.Join(client.opts.StateDir, driverBinDirName, "cua-driver")); err != nil {
 		t.Fatal(err)
 	}
 	if client.Installed() {
@@ -333,5 +333,25 @@ func TestInstalledReadsFilesWithoutSpawning(t *testing.T) {
 	empty.target, empty.manifest = client.target, client.manifest
 	if empty.Installed() {
 		t.Fatal("an empty state directory reads as installed")
+	}
+}
+
+// Clawdline's own <state>/bin directory is 0755 for PATH shims; its presence
+// must not make an uninstalled driver look tampered with or block launch.
+func TestPreexistingStateBinMode0755DoesNotBreakDriver(t *testing.T) {
+	state := t.TempDir()
+	if err := os.Mkdir(filepath.Join(state, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(state, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := New(Options{StateDir: state})
+	if c.Installed() {
+		t.Fatal("fresh state with 0755 bin should report not installed")
+	}
+	_, err := c.ListTools(t.Context())
+	if !errors.Is(err, ErrDriverMissing) {
+		t.Fatalf("ListTools with 0755 <state>/bin = %v; want %v", err, ErrDriverMissing)
 	}
 }

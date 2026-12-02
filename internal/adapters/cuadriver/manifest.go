@@ -13,7 +13,7 @@ import (
 const (
 	MaxDownloadBytes = 64 << 20
 	MaxExtractBytes  = 128 << 20
-	MaxResponseBytes = 4 << 20
+	MaxResponseBytes = 12 << 20
 )
 
 var (

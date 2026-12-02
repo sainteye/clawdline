@@ -24,6 +24,12 @@ type InstallOptions struct {
 	BaseURL string
 }
 
+// driverBinDirName is the private 0700 subdirectory under StateDir that holds
+// the pinned driver binaries and receipt. It is kept separate from Clawdline's
+// 0755 <state>/bin PATH directory so existing daemon state never breaks launch
+// or install verification.
+const driverBinDirName = "computer-driver"
+
 // Install downloads the platform's pinned release. The installed receipt is
 // published after the binaries, and a partial installation can be retried.
 func Install(ctx context.Context, opts InstallOptions) error {
@@ -38,7 +44,7 @@ func installRelease(ctx context.Context, opts InstallOptions, manifest releaseMa
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 
-	bin, err := privateDirectory(opts.StateDir, "bin")
+	bin, err := privateDirectory(opts.StateDir, driverBinDirName)
 	if err != nil {
 		return err
 	}
