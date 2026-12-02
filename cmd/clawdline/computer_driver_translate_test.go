@@ -1,10 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"math/rand/v2"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -14,7 +21,9 @@ import (
 )
 
 type fakeCuaClient struct {
-	calls []struct {
+	missing bool
+	results map[string]any
+	calls   []struct {
 		name string
 		args map[string]any
 	}
@@ -26,6 +35,7 @@ func (f *fakeCuaClient) ListTools(context.Context) ([]cuadriver.Tool, error) {
 }
 
 func (f *fakeCuaClient) QuarantineKill(context.Context) error { return nil }
+func (f *fakeCuaClient) Installed() bool                      { return !f.missing }
 
 func (f *fakeCuaClient) Call(_ context.Context, _ string, name string, raw json.RawMessage) (cuadriver.ToolResult, error) {
 	var parsed map[string]any
@@ -56,6 +66,9 @@ func (f *fakeCuaClient) Call(_ context.Context, _ string, name string, raw json.
 			"elements": []any{map[string]any{"index": 3, "role": "AXButton", "title": "Save"}}}
 	default:
 		payload = map[string]any{"ok": true}
+	}
+	if r, ok := f.results[name]; ok {
+		payload = r
 	}
 	b, _ := json.Marshal(payload)
 	item, _ := json.Marshal(map[string]any{"type": "text", "text": text})
@@ -227,5 +240,145 @@ func TestCuaDriverNotDeliveredErrorsAreTypedRefusals(t *testing.T) {
 	}
 	if err := driverRefusal(context.DeadlineExceeded); computer.CodeOf(err) != "" {
 		t.Fatalf("an error after the write must stay unknown: %v", err)
+	}
+}
+
+func TestCuaDriverStatusIsMissingOnAFreshMachine(t *testing.T) {
+	d := &cuaDriver{client: cuadriver.New(cuadriver.Options{StateDir: t.TempDir()})}
+	if st := d.Status(context.Background()); st.State != computer.DriverMissing {
+		t.Fatalf("empty state directory: %s, want missing", st.State)
+	}
+	d = &cuaDriver{client: &fakeCuaClient{}}
+	if st := d.Status(context.Background()); st.State != computer.DriverStopped {
+		t.Fatalf("installed, not started: %s, want stopped", st.State)
+	}
+}
+
+func TestCuaDriverSnapshotToolsAlwaysCarryABoundedDimension(t *testing.T) {
+	d := &cuaDriver{}
+	for _, c := range []struct {
+		tool, arg string
+		want      float64
+	}{
+		{"get_desktop_state", "", 1280},
+		{"get_desktop_state", "0", 1280},
+		{"get_desktop_state", "5000", 1280},
+		{"get_window_state", "640", 640},
+		{"get_window_state", "", 1280},
+	} {
+		args := map[string]json.RawMessage{}
+		if c.arg != "" {
+			args["max_image_dimension"] = json.RawMessage(c.arg)
+		}
+		raw, err := d.translateRequest(computer.CallRequest{Tool: c.tool, Args: args})
+		var got map[string]any
+		if err != nil || json.Unmarshal(raw, &got) != nil || got["max_image_dimension"] != c.want {
+			t.Fatalf("%s %q: %s; want %v", c.tool, c.arg, raw, c.want)
+		}
+	}
+	raw, _ := d.translateRequest(computer.CallRequest{Tool: "click", Args: map[string]json.RawMessage{}})
+	if strings.Contains(string(raw), "max_image_dimension") {
+		t.Fatalf("a click got an image dimension: %s", raw)
+	}
+}
+
+func imageItem(t *testing.T, img image.Image) json.RawMessage {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	item, _ := json.Marshal(map[string]string{"type": "image", "mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(buf.Bytes())})
+	return item
+}
+
+// noisy is a picture PNG cannot compress well, like a busy Retina screen.
+func noisy(w, h int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	r := rand.New(rand.NewPCG(1, 2))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			n := uint8(r.IntN(24))
+			img.Set(x, y, color.RGBA{uint8(x*255/w) ^ n, uint8(y*255/h) ^ n, 128 ^ n, 255})
+		}
+	}
+	return img
+}
+
+func TestCuaDriverSnapshotReportsItsDimensions(t *testing.T) {
+	out, err := normalizeToolResult(cuadriver.ToolResult{Content: []json.RawMessage{imageItem(t, image.NewRGBA(image.Rect(0, 0, 320, 200)))}})
+	if err != nil || out.Width != 320 || out.Height != 200 || http.DetectContentType(out.Image) != "image/png" {
+		t.Fatalf("small png: %dx%d %s %v", out.Width, out.Height, http.DetectContentType(out.Image), err)
+	}
+}
+
+func TestCuaDriverOversizedSnapshotIsReencodedToFit(t *testing.T) {
+	for _, c := range []struct{ w, h, wantW, wantH int }{{1280, 800, 1280, 800}, {2000, 1000, 1280, 640}} {
+		item := imageItem(t, noisy(c.w, c.h))
+		out, err := normalizeToolResult(cuadriver.ToolResult{Content: []json.RawMessage{item}})
+		if err != nil {
+			t.Fatalf("%dx%d: %v", c.w, c.h, err)
+		}
+		if len(out.Image) > computerbridge.MaxSnapshotBytes || out.Width != c.wantW || out.Height != c.wantH {
+			t.Fatalf("%dx%d: %d bytes %dx%d", c.w, c.h, len(out.Image), out.Width, out.Height)
+		}
+		if ct := http.DetectContentType(out.Image); ct != "image/jpeg" {
+			t.Fatalf("%dx%d re-encoded as %s", c.w, c.h, ct)
+		}
+	}
+}
+
+// list_windows before any list_apps still names each window's app, so an
+// allowlist by bundle id keeps the window instead of dropping it.
+func TestCuaDriverListWindowsFirstResolvesBundleIDs(t *testing.T) {
+	fake := &fakeCuaClient{}
+	bridge := computerbridge.New(computerbridge.Options{
+		StateDir: t.TempDir(), Driver: &cuaDriver{client: fake}, Liveness: alwaysLive{},
+		Platform: computerbridge.Platform{BackgroundPixelVerified: true},
+	})
+	if err := bridge.UpdateSettings(computer.Settings{
+		Enabled: true, AppPolicyMode: computer.AppPolicyAllowlist, AllowedApps: []string{"com.example.Notes"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	actor := computer.Actor{Kind: computer.ActorSession, ID: "sess-1", DisplayName: "Test"}
+	res, err := bridge.Call(context.Background(), actor, "list_windows", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("list_windows: %v", err)
+	}
+	var wins computer.WindowList
+	if json.Unmarshal(res.Result, &wins) != nil || len(wins.Windows) != 1 || wins.Windows[0].AppID != "com.example.Notes" {
+		t.Fatalf("windows = %s", res.Result)
+	}
+	if len(fake.calls) != 2 || fake.calls[1].name != "list_apps" {
+		t.Fatalf("calls = %+v; want one list_apps refresh", fake.calls)
+	}
+	// Once the apps are known, the next listing needs no refresh.
+	if _, err := bridge.Call(context.Background(), actor, "list_windows", json.RawMessage(`{}`)); err != nil || len(fake.calls) != 3 {
+		t.Fatalf("second list_windows: %v, %d calls", err, len(fake.calls))
+	}
+}
+
+func TestCuaDriverLaunchAnswerNamesItsWindows(t *testing.T) {
+	fake := &fakeCuaClient{results: map[string]any{
+		"launch_app":   map[string]any{"pid": 5555, "bundle_id": "com.example.New", "windows": []any{map[string]any{"window_id": 801}}},
+		"list_windows": map[string]any{"windows": []any{map[string]any{"window_id": 801, "pid": 5555, "app_name": "New"}}},
+	}}
+	d := &cuaDriver{client: fake}
+	ctx := context.Background()
+	if _, err := d.Call(ctx, computer.CallRequest{Tool: "launch_app", Args: map[string]json.RawMessage{"app_id": json.RawMessage(`"com.example.New"`)}}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := d.Call(ctx, computer.CallRequest{Tool: "list_windows", Args: map[string]json.RawMessage{}})
+	var wins computer.WindowList
+	if err != nil || json.Unmarshal(resp.Result, &wins) != nil || len(wins.Windows) != 1 || wins.Windows[0].AppID != "com.example.New" {
+		t.Fatalf("windows = %s, %v", resp.Result, err)
+	}
+	if len(fake.calls) != 2 {
+		t.Fatalf("calls = %+v; the launch answer should have named the window", fake.calls)
+	}
+	raw, _ := d.translateRequest(computer.CallRequest{Tool: "click", Args: map[string]json.RawMessage{"window_id": json.RawMessage(`"801"`)}})
+	if !strings.Contains(string(raw), `"pid":5555`) {
+		t.Fatalf("a window from the launch answer lost its pid: %s", raw)
 	}
 }

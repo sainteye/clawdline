@@ -79,6 +79,13 @@ func verifyInstallation(ctx context.Context, bin string, expected installedRecor
 	return executable, nil
 }
 
+// primaryPresent reports whether the first pinned file exists in dir,
+// without opening or hashing it.
+func primaryPresent(dir string, names []string) bool {
+	_, err := os.Lstat(filepath.Join(dir, names[0]))
+	return err == nil
+}
+
 func verifyRecord(root string, expected installedRecord) error {
 	_, f, err := openTrustedFile(root, installedRecordName, false, false)
 	if err != nil {

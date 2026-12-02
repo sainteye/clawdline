@@ -181,6 +181,25 @@ func (c *Client) executable(ctx context.Context, bin string, target releaseTarge
 	return verifyInstallation(ctx, filepath.Dir(current), record, target.Files, true)
 }
 
+// Installed reports whether the pinned driver's executable is present where
+// a launch would look for it. It neither starts the driver nor verifies its
+// digests, so it never prompts for an operating-system permission; a corrupt
+// installation still counts as installed and fails on launch.
+func (c *Client) Installed() bool {
+	target, known := c.manifest.Targets[c.target]
+	if !known || len(target.Files) == 0 {
+		return false
+	}
+	if c.opts.StateDir != "" && primaryPresent(filepath.Join(c.opts.StateDir, "bin"), target.Files) {
+		return true
+	}
+	if !c.opts.AllowBesideExecutable {
+		return false
+	}
+	current, err := os.Executable()
+	return err == nil && primaryPresent(filepath.Dir(current), target.Files)
+}
+
 func startProcess(ctx context.Context, dir, executable string, lease io.Closer, platformEnv []string) (*driverProcess, error) {
 	endpoint, err := prepareEndpoint(ctx, dir)
 	if err != nil {

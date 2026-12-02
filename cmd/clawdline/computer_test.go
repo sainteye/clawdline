@@ -149,8 +149,8 @@ func TestComputerDriverRefusalsAreKnownNotDelivered(t *testing.T) {
 		t.Error("an unknown delivery became a refusal")
 	}
 	res, err := normalizeToolResult(cuadriver.ToolResult{Content: []json.RawMessage{
-		json.RawMessage(`{"type":"text","text":"{\"windows\":[]}"}`), json.RawMessage(`{"type":"image","data":"cG5n","mimeType":"image/png"}`)}})
-	if err != nil || string(res.Result) != `{"windows":[]}` || string(res.Image) != "png" {
+		json.RawMessage(`{"type":"text","text":"{\"windows\":[]}"}`), json.RawMessage(`{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAC0lEQVR4nGNgAAMAAAcAAbKGrPQAAAAASUVORK5CYII=","mimeType":"image/png"}`)}})
+	if err != nil || string(res.Result) != `{"windows":[]}` || res.Width != 2 || res.Height != 1 {
 		t.Fatalf("normalized %+v %v", res, err)
 	}
 }

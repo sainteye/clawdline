@@ -1,11 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	_ "image/png" // the driver captures PNG
 	"log"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -38,6 +46,9 @@ type cuaDriver struct {
 		ListTools(ctx context.Context) ([]cuadriver.Tool, error)
 		Call(ctx context.Context, sessionID, name string, args json.RawMessage) (cuadriver.ToolResult, error)
 		QuarantineKill(ctx context.Context) error
+		// Installed reports the pinned executable is present, without
+		// starting the driver.
+		Installed() bool
 	}
 
 	// The client reports no process generation of its own, so the adapter
@@ -79,7 +90,23 @@ func (d *cuaDriver) Call(ctx context.Context, req computer.CallRequest) (compute
 	if err != nil {
 		return computer.CallResponse{}, err
 	}
-	return d.normalizeResponse(req.Tool, resp)
+	if req.Tool == "list_windows" && d.needsAppRefresh(resp.Result) {
+		d.refreshApps(ctx, req.Session)
+	}
+	return d.normalizeResponse(req, resp)
+}
+
+// refreshApps reads the running apps once so a window listing can name each
+// window's app. It only enriches: when it fails, those windows keep the
+// driver's own app name, and an allowlist then leaves them out.
+func (d *cuaDriver) refreshApps(ctx context.Context, session string) {
+	res, err := d.client.Call(ctx, session, "list_apps", json.RawMessage("{}"))
+	if err != nil {
+		return
+	}
+	if apps, err := normalizeToolResult(res); err == nil {
+		_, _ = d.normalizeApps(apps)
+	}
 }
 
 // Close stops the driver process the client started, if any.
@@ -101,8 +128,13 @@ func (d *cuaDriver) Status(context.Context) computer.DriverStatus {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	st := computer.DriverStatus{State: computer.DriverStopped, Generation: d.gen}
-	if d.running {
+	switch {
+	case d.running:
 		st.State = computer.DriverRunning
+	case !d.client.Installed():
+		// A machine that never installed the driver offers the install
+		// action rather than a restart.
+		st.State = computer.DriverMissing
 	}
 	return st
 }
@@ -176,14 +208,21 @@ func normalizeToolResult(res cuadriver.ToolResult) (computer.CallResponse, error
 			if out.Image != nil || c.Data == "" {
 				continue
 			}
-			if base64.StdEncoding.DecodedLen(len(c.Data)) > computerbridge.MaxSnapshotBytes+3 {
+			// A capture larger than a snapshot may still shrink to one once
+			// re-encoded, so only what no driver line could carry is refused
+			// before decoding.
+			if base64.StdEncoding.DecodedLen(len(c.Data)) > computerbridge.MaxDriverLineBytes {
 				return computer.CallResponse{}, computer.Refuse(computer.CodeResultTooLarge, "the captured picture is too large")
 			}
-			img, err := base64.StdEncoding.DecodeString(c.Data)
+			raw, err := base64.StdEncoding.DecodeString(c.Data)
 			if err != nil {
 				return computer.CallResponse{}, computer.Refuse(computer.CodeTargetUnverified, "the captured picture could not be read")
 			}
-			out.Image = img
+			img, w, h, err := fitSnapshot(raw)
+			if err != nil {
+				return computer.CallResponse{}, err
+			}
+			out.Image, out.Width, out.Height = img, w, h
 		case "text":
 			if out.Result == nil && isJSONObject(c.Text) {
 				out.Result = json.RawMessage(c.Text)
@@ -239,12 +278,27 @@ func isJSONObject(s string) bool {
 	return false
 }
 
+// maxUnixSocketPath is the longest socket path every supported Unix
+// accepts (sun_path is 104 bytes on macOS, including its terminator).
+const maxUnixSocketPath = 95
+
+// driverRuntimeDir keeps the driver's socket under the state directory when
+// its path fits a Unix socket address, and otherwise moves it to a short
+// per-user directory under the system temporary directory. Windows uses a
+// named pipe, so the state directory always serves.
+func driverRuntimeDir(stateDir string) string {
+	if runtime.GOOS == "windows" || len(filepath.Join(stateDir, "cua", "cua.sock")) <= maxUnixSocketPath {
+		return ""
+	}
+	return filepath.Join(os.TempDir(), fmt.Sprintf("clawdline-%d", os.Getuid()))
+}
+
 // The daemon's computer routes reach the pinned driver only through these
 // hooks: a transport package may not import an adapter.
 func init() {
 	clawhttp.SetComputerHooks(clawhttp.ComputerHooks{
 		NewDriver: func(stateDir string) computer.Driver {
-			return &cuaDriver{client: cuadriver.New(cuadriver.Options{StateDir: stateDir})}
+			return &cuaDriver{client: cuadriver.New(cuadriver.Options{StateDir: stateDir, RuntimeDir: driverRuntimeDir(stateDir)})}
 		},
 		Platform: func() (json.RawMessage, bool) {
 			st := cuadriver.PlatformStatus()
@@ -258,4 +312,69 @@ func init() {
 			return driverRefusal(cuadriver.RequestPermissions(ctx, cuadriver.Permission(permission)))
 		},
 	})
+}
+
+// snapshotJPEGQualities are tried in order when a capture is too large to
+// carry as the driver encoded it.
+var snapshotJPEGQualities = []int{80, 65, 50, 35}
+
+// fitSnapshot returns a picture the bridge may carry, with its dimensions.
+// A picture already within MaxSnapshotBytes and MaxSnapshotDimension is kept
+// byte for byte; a larger one is scaled down to MaxSnapshotDimension and
+// re-encoded as JPEG at falling quality. Only a picture that is still too
+// large at the lowest quality is refused.
+func fitSnapshot(data []byte) ([]byte, int, int, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil, 0, 0, computer.Refuse(computer.CodeTargetUnverified, "the captured picture could not be read")
+	}
+	limit := computerbridge.MaxSnapshotDimension
+	if len(data) <= computerbridge.MaxSnapshotBytes && cfg.Width <= limit && cfg.Height <= limit {
+		return data, cfg.Width, cfg.Height, nil
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, 0, 0, computer.Refuse(computer.CodeTargetUnverified, "the captured picture could not be read")
+	}
+	img = scaleDown(img, limit)
+	b := img.Bounds()
+	var buf bytes.Buffer
+	for _, q := range snapshotJPEGQualities {
+		buf.Reset()
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: q}); err != nil {
+			return nil, 0, 0, computer.Refuse(computer.CodeTargetUnverified, "the captured picture could not be re-encoded")
+		}
+		if buf.Len() <= computerbridge.MaxSnapshotBytes {
+			return append([]byte(nil), buf.Bytes()...), b.Dx(), b.Dy(), nil
+		}
+	}
+	return nil, 0, 0, computer.Refuse(computer.CodeResultTooLarge, "the captured picture is too large")
+}
+
+// scaleDown shrinks img, nearest neighbour, so its longest side is at most
+// limit pixels. A picture already within limit is returned unchanged.
+func scaleDown(img image.Image, limit int) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= limit && h <= limit {
+		return img
+	}
+	nw, nh := limit, h*limit/w
+	if h > w {
+		nw, nh = w*limit/h, limit
+	}
+	if nw < 1 {
+		nw = 1
+	}
+	if nh < 1 {
+		nh = 1
+	}
+	out := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	for y := 0; y < nh; y++ {
+		sy := b.Min.Y + y*h/nh
+		for x := 0; x < nw; x++ {
+			out.Set(x, y, img.At(b.Min.X+x*w/nw, sy))
+		}
+	}
+	return out
 }
