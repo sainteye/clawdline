@@ -31,7 +31,7 @@ import { CharterRosterEntry } from "./CharterRosterRow"
 import type { CharterSummary } from "./charter-api"
 import "./roster-controls.css"
 import { useNow } from "../reads/hooks.js"
-export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],current,readerID,onRead,groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter}: {
+export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,cachedSources,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],current,readerID,onRead,groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter}: {
   /** Each Project's charter by projectKey; a Project with one shows it as the section's first row. */
   charters?:ReadonlyMap<string,CharterSummary>;selectedCharter?:string|null;onOpenCharter?:(summary:CharterSummary)=>void;
   saveRoster?:(item:W.ProjectAssistantBotSummary,edit:W.ProjectAssistantRosterEdit)=>void;
@@ -41,7 +41,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
   onOpenGroup?:(key:W.ProjectAssistantBotKey)=>void;onGroupOpenChange?:(open:boolean)=>void;groupRoute?:string|null;onGroupBack?:()=>boolean;rosterScope:string;items:W.ProjectAssistantBotSummary[];machines:readonly string[];selected:string|null;query:string;onQuery:(s:string)=>void;machine:string;onMachine:(s:string)=>void;
   onSelect:(i:W.ProjectAssistantBotSummary,fromGroup?:boolean)=>void;onCreate?:()=>void;onClose:()=>void;w:Words;language:string;loading:boolean;
   current?:()=>readonly SourceClient[];readerID?:string;onRead?:(source:SourceClient)=>Promise<void>;
-  unavailable?:boolean;onUnavailable?:(order:string)=>void;onRetry?:()=>void;onRefresh?:()=>Promise<void>;onMore?:()=>void;projectNames:ReadonlyMap<string,string>;projectIcons?:ReadonlyMap<string,W.Icon>;machineNames?:ReadonlyMap<string,string>;hidden?:ReactNode;sources?:readonly SourceClient[];onSettings?:()=>void;groupsItems?:readonly W.ProjectAssistantBotSummary[]
+  cachedSources?:ReadonlySet<string>;unavailable?:boolean;onUnavailable?:(order:string)=>void;onRetry?:()=>void;onRefresh?:()=>Promise<void>;onMore?:()=>void;projectNames:ReadonlyMap<string,string>;projectIcons?:ReadonlyMap<string,W.Icon>;machineNames?:ReadonlyMap<string,string>;hidden?:ReactNode;sources?:readonly SourceClient[];onSettings?:()=>void;groupsItems?:readonly W.ProjectAssistantBotSummary[]
 }) {
   const {state: rosterState, problem, update} = useRosterState(rosterScope)
   const root=useRef<HTMLElement>(null)
@@ -213,7 +213,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
             return <div className="pa-roster-entry" key={key} {...(!lifted&&targetProps({kind:"bot",key}))}
               onKeyDown={event=>{if(event.target instanceof HTMLElement&&event.target.matches(".pa-bot-row")){if(defaultLayout&&!lifted&&event.altKey&&["ArrowUp","ArrowDown","Home","End"].includes(event.key)){keyboard({kind:"bot",key},keys)(event);requestAnimationFrame(()=>entryFor(key)?.querySelector<HTMLButtonElement>(".pa-bot-row")?.focus({preventScroll:true}))}else if(event.key==="F10"&&event.shiftKey){if(item.kind==="bot")openContext(event,key);else{event.preventDefault();beginSorting(key)}}}}}
               onContextMenu={event=>{if(item.kind==="bot")openContext(event,key);else{event.preventDefault();if(!active)beginSorting(key)}}}>
-              {item.kind==="bot"?<BotRow item={item.item} grouped={!flat} selected={selected===key} onSelect={()=>{dismissGroup();onSelect(item.item)}} w={w} language={language} now={now} projectName={item.item.bot.project.kind==="personal"?w.personalWorkspace:projectNames.get(project)} projectIcon={projectIcons?.get(project)} machineName={several&&flat&&!byMachine?named(item.machineID):undefined} showDispatched={showDispatched}/>:<GroupRosterRow grouped={!flat} entry={item.entry} bots={(groupsItems??items).map(i=>i.bot)} selected={selectedGroup===botIdentity(item.entry.group.key)} onSelect={target=>openGroup(item.entry,target)} projectName={projectNames.get(project)} machineName={several&&flat&&!byMachine?named(item.machineID):undefined}/>}
+              {item.kind==="bot"?<BotRow item={item.item} cached={cachedSources?.has(item.machineID)} grouped={!flat} selected={selected===key} onSelect={()=>{dismissGroup();onSelect(item.item)}} w={w} language={language} now={now} projectName={item.item.bot.project.kind==="personal"?w.personalWorkspace:projectNames.get(project)} projectIcon={projectIcons?.get(project)} machineName={several&&flat&&!byMachine?named(item.machineID):undefined} showDispatched={showDispatched}/>:<GroupRosterRow grouped={!flat} entry={item.entry} bots={(groupsItems??items).map(i=>i.bot)} selected={selectedGroup===botIdentity(item.entry.group.key)} onSelect={target=>openGroup(item.entry,target)} projectName={projectNames.get(project)} machineName={several&&flat&&!byMachine?named(item.machineID):undefined}/>}
               {item.kind==="bot"&&source&&current&&readerID&&onRead&&<BotRosterReadAction key={JSON.stringify([source.authorizationRevision,readerID,item.item.bot.conversation_id])} item={item.item} source={source} current={current} readerID={readerID} onRead={onRead} w={w}
                 focusRow={lifted?()=>entryFor(key)?.querySelector<HTMLButtonElement>(".pa-bot-row"):undefined}/>}
               {sorting&&<div className="pa-roster-actions">{!lead&&<button type="button" className="pa-roster-pin" aria-label={`${pinLabel}: ${name}`} aria-pressed={pinned} title={pinLabel} disabled={item.kind==="bot"&&sharedRoster(item.item)&&!canWrite(item.item.source)} onClick={()=>item.kind==="bot"?setPinned(item.item,!pinned):pin(key,!pinned)}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill={pinned?"currentColor":"none"} stroke="currentColor" strokeWidth="1.3"><path d="m8 1.7 1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.4l-3.8 2.1.7-4.3-3.1-3 4.3-.6Z"/></svg></button>}{handle({kind:"bot",key},name,keys)}</div>}
@@ -250,6 +250,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
             <div className="ptr" ref={pullPad}>
               <span>{pullWord==="release"?strings.webPullRelease:pullWord==="busy"?strings.webPullBusy:strings.webPull}</span>
             </div>
+            <CachedRosterNotice tower={!!tower} machine={machine} items={shown} sources={cachedSources} text={w.stale}/>
             {/* On a phone the tower stands in for the rows: list placeholders above it would push the picture down. */}
             {skeleton&&!tower&&<LoadingSkeleton kind="rows" id="bots-roster" label={w.loading}/>}
             {tower??renderRows(visibleRosterRooms(group.rows,loading&&!shown.length),group.open,group.selected,group.dismiss)}
@@ -260,6 +261,13 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
       }}
     </Groups>
   </aside>
+}
+
+function CachedRosterNotice({tower,machine,items,sources,text}:{
+  tower:boolean;machine:string;items:readonly W.ProjectAssistantBotSummary[];sources?:ReadonlySet<string>;text:string
+}) {
+  const visible=tower?(machine?sources?.has(machine):!!sources?.size):items.some(item=>sources?.has(item.bot.key.machine_id))
+  return visible?<p role="status" className="pa-roster-cache">{text}</p>:null
 }
 
 function visibleRosterRooms(rows:readonly GroupRosterEntry[],awaitingBots:boolean):readonly GroupRosterEntry[] {

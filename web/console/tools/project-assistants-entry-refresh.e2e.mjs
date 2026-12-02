@@ -132,7 +132,7 @@ try{
  await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1},session)
  await until('!!document.querySelector(".pa-dock:enabled")',"Bots dock did not load for gesture")
  await browser("click","所有 Bots")
- const rows = '[...document.querySelectorAll(".pa-roster-scroll [data-bot-key]")].map(row=>row.dataset.botKey).sort()'
+ const rows = '[...new Set([...document.querySelectorAll(".pa-roster-scroll [data-bot-key]")].map(row=>row.dataset.botKey))].sort()'
  await until(`new Set((${rows}).map(key=>JSON.parse(key)[0])).size===2`,"both fixture machines must have visible Bots")
  const originalRows=await evaluate(rows)
  await evaluate('window.fixtureHost.holdStatus();window.fixtureHost.listMode("hold")')
@@ -157,6 +157,54 @@ try{
  assert.equal(await evaluate(hasWindow),true,"the gesture closed the Bots window")
  await browser("close");tab=undefined
  results.push({language:"zh-Hant",scenario:"bots-pull-to-refresh",passed:true})
+ await browser("open",origin+"/?lang=zh-Hant")
+ await browser("viewport","mobile")
+ await until('!!document.querySelector(".pa-dock:enabled")',"Bots dock did not load for reopening")
+ await evaluate('document.querySelector(".pa-dock").click()')
+ await until(`new Set((${rows}).map(key=>JSON.parse(key)[0])).size===2`,"both sources must load before closing Bots")
+ const more = 'Array.from(document.querySelectorAll(".pa-roster-scroll > button.pa-pill")).find(button=>button.textContent==="載入更多")'
+ await until(`!!(${more})`,"the live roster did not offer its next page")
+ await evaluate(`(${more}).click()`)
+ await until(`(${rows}).length===12`,"both source rosters did not finish paging")
+ const cachedRows=await evaluate(rows)
+ await evaluate('window.fixtureHost.listMode("hold")')
+ await browser("click","收起 Bots")
+ await until('!document.querySelector(".pa-window")',"Bots did not close before the interruption")
+ await evaluate('document.querySelector(".pa-dock").click()')
+ await until('window.fixtureHost.log.some(row=>row.method==="list-unavailable")',"the replacement roster read was not held")
+ assert.deepEqual(await evaluate(rows),cachedRows,"reopening Bots during a held read cleared its previously verified rows")
+ const canMarkRead = '!!document.querySelector(".pa-roster-read:enabled")'
+ assert.equal(await evaluate(canMarkRead),false,"a cached row gave permission to mark the conversation read")
+ assert.equal(await evaluate('!!document.querySelector(".pa-roster-scroll button[data-bot-key]:enabled")'),false,"a cached row could open an unconfirmed conversation")
+ const unavailableReads = 'window.fixtureHost.log.filter(row=>row.method==="list-unavailable").length'
+ const readsBeforeFailure=await evaluate(unavailableReads)
+ await evaluate('window.fixtureHost.listMode("failed")')
+ await until(`(${unavailableReads})>${readsBeforeFailure}`,"a failed roster read stopped the existing automatic retry")
+ await until('!!document.querySelector(".pa-roster-cache[role=status]")',"temporarily unavailable rows have no cached status")
+ assert.deepEqual(await evaluate(rows),cachedRows)
+ assert.equal(await evaluate(unavailable),false,"transient failures replaced the cached list with an empty error")
+
+ const search = 'document.querySelector(".pa-window input[type=search]")'
+ const searchFor = query => evaluate(`(()=>{const input=${search};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,${JSON.stringify(query)});input.dispatchEvent(new Event("input",{bubbles:true}))})()`)
+ await searchFor("no-bot-matches-this")
+ await until(`!(${hasRows})`,"cached rows ignored the current search")
+ await searchFor("")
+ await until(`(${rows}).length===${cachedRows.length}`,"clearing the search lost the cached roster")
+ await evaluate('window.fixtureHost.listMode("ready")')
+ await until(canMarkRead,"a successful refresh did not restore permission to mark a conversation read")
+ assert.equal(await evaluate('!!document.querySelector(".pa-roster-cache")'),false,"a fresh result still showed cached status")
+
+ await evaluate('window.fixtureHost.listMode("denied")')
+ await until(unavailable,"explicit denial did not replace the cached rows")
+ assert.equal(await evaluate(hasRows),false,"denied rows remained visible")
+ await evaluate('window.fixtureHost.listMode("hold")')
+ await browser("click","收起 Bots")
+ await until('!document.querySelector(".pa-window")',"Bots did not close after the denial")
+ await evaluate('document.querySelector(".pa-dock").click()')
+ await until(hasWindow,"Bots did not reopen after the denial")
+ assert.equal(await evaluate(hasRows),false,"reopening restored explicitly denied rows")
+ await browser("close");tab=undefined
+ results.push({language:"zh-Hant",scenario:"cached-roster-reopen",passed:true})
  console.log(JSON.stringify(results))
 }finally{
  if(tab&&send)await browser("close").catch(e=>console.error(e.message))

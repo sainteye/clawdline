@@ -78,6 +78,10 @@ html.pa-roster-dragging,html.pa-roster-dragging * { cursor:grabbing!important;us
 .project-assistants .pa-view-toggle svg { width:16px;height:16px;display:block; }
 .project-assistants .pa-view-toggle[aria-pressed="true"] { color:var(--pa-accent,#e39567);background:#e395671a; }
 
+.project-assistants .pa-roster-cache {
+  margin:0;padding:6px 16px;color:var(--pa-dim);font-size:12px;
+}
+
 .project-assistants .pa-roster-unavailable {
   display:grid;justify-items:start;gap:10px;margin:20px 0;padding:12px 16px;color:var(--pa-dim);font-size:14px;
 }

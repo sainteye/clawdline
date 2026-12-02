@@ -3,6 +3,7 @@
 import React from "react"
 import { createRoot } from "react-dom/client"
 import App from "./App"
+import { followFleetFrom } from "./client"
 import { setQuotaVisible } from "./provider-quota/visibility"
 import { activateCatalog } from "./catalog"
 import { loadStrings } from "./legacy/bridge"
@@ -90,14 +91,16 @@ const transport = grant => async (path,init) => {
     if (method === "list" && !feature) return Response.json({contract_version:"project-assistants.v1",error:{code:"pa_disabled",field:"",retry_after_seconds:0}},{status:409})
     if (method === "list" && listMode !== "ready") {
       log.push({method:"list-unavailable",machine:grant.machineID,request:request.fields})
+      if (listMode === "hold") {
+        await new Promise((resolve,reject) => {
+          const abort = () => {signal.removeEventListener("abort",abort);reject(new DOMException("Aborted","AbortError"))}
+          signal.addEventListener("abort",abort,{once:true})
+          releaseLists.push(() => {signal.removeEventListener("abort",abort);resolve()})
+          if(signal.aborted)abort()
+        })
+      }
       if (listMode === "denied") return Response.json({contract_version:"project-assistants.v1",error:{code:"pa_scope_denied",field:"",retry_after_seconds:0}},{status:403})
       if (listMode === "failed") return Response.json({contract_version:"project-assistants.v1",error:{code:"pa_offline",field:"",retry_after_seconds:0}},{status:503})
-      await new Promise((resolve,reject) => {
-        const abort = () => {signal.removeEventListener("abort",abort);reject(new DOMException("Aborted","AbortError"))}
-        signal.addEventListener("abort",abort,{once:true})
-        releaseLists.push(() => {signal.removeEventListener("abort",abort);resolve()})
-        if(signal.aborted)abort()
-      })
     }
     const answer = method === "status" && !feature ? {contract_version:"project-assistants.v1",sources:[{machine_id:grant.machineID,state:"online",access:"hidden",readable:false,writable:false,fresh:true,observed_at:"",capabilities:[]}]} :
       method === "status" ? await source[method](signal) : await source[method](request.fields,signal)
@@ -144,6 +147,11 @@ window.fetch = async (input,init) => {
   if (url.pathname.includes("/squad/")) return Response.json({events:[],snapshots:[],next_after:0,has_more:false,motion:{value:false}})
   return Response.json({error:{code:"not_found",message:"Synthetic route unavailable"}},{status:404})
 }
+followFleetFrom({open(_url,handlers){
+  let closed=false
+  queueMicrotask(()=>{if(!closed)handlers.onOpen?.()})
+  return {close(){closed=true}}
+}})
 const root = createRoot(document.getElementById("root"))
 let appKey = "initial"
 let pendingWork = null

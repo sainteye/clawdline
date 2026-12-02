@@ -32,7 +32,11 @@ import { charterAppearances, personalWorkspaceNames, useCharterView } from "./us
 import type { CharterProject } from "./charter-api"
 import "./styles.css"
 
+type CachedRoster = Readonly<Record<string, {revision:string;items:readonly W.ProjectAssistantBotSummary[]}>>
+
 export interface BotsProps {
+  cachedRoster?:CachedRoster
+  onRosterRefused?:(source:SourceClient)=>void
   onRosterUnavailable?:(evidence:RosterScreenEvidence)=>void
   /** completeSources: sources whose whole unfiltered roster is loaded, so the host badge can adopt it. */
   onRosterObserved?:(items:readonly W.ProjectAssistantBotSummary[],loadedSources:readonly string[],completeSources:readonly string[])=>void
@@ -55,6 +59,57 @@ export interface BotsProps {
 }
 interface SourcePage {revision:string;query:string;requestQuery:string;items:W.ProjectAssistantBotSummary[];cursor:string;statuses:W.ProjectAssistantSourceStatus[];error:string;failure?:RosterFailure;loadedPages?:number;checked?:number;waitingForConnection?:boolean}
 type SourcePages=Record<string,SourcePage>
+
+/** The host's last complete list can paint early. Only a source response can grant authority. */
+function cachedRosterRows(sources:readonly SourceClient[],cached:CachedRoster|undefined,pages:SourcePages) {
+  const rows=new Map<string,W.ProjectAssistantBotSummary[]>()
+  if (!cached) return rows
+  for (const source of sources) {
+    const saved=cached[source.machineID]
+    if (saved?.revision!==source.authorizationRevision) continue
+    const page=pages[source.machineID]
+    if (page?.revision===source.authorizationRevision &&
+      (!retryableSourceError(page.error)||page.statuses.length||page.items.length)) continue
+    const items=saved.items.filter(item=>!item.bot.hidden&&canRead(item.source)).map(item=>({
+      ...item,source:{...item.source,state:"offline" as const,fresh:false,writable:false},
+    }))
+    if (items.length) rows.set(source.machineID,items)
+  }
+  return rows
+}
+
+function visibleRoster(sources:readonly SourceClient[],cached:CachedRoster|undefined,pages:SourcePages) {
+  const cachedRows=cachedRosterRows(sources,cached,pages)
+  const sourceRows=Object.entries(pages).filter(([id,page])=>sources.some(source=>source.machineID===id&&source.authorizationRevision===page.revision)).map(([,page])=>page.items)
+  return { allItems:mergeRoster([...sourceRows,...cachedRows.values()]), cachedSources:new Set(cachedRows.keys()) }
+}
+
+function snapshotPage(source:SourceClient,response:Awaited<ReturnType<typeof readSnapshotRoster>>,
+  status:W.ProjectAssistantSourceStatus|undefined,previous:SourcePage|undefined,
+  query:string,requestQuery:string,append:boolean,coverage:number,checked:number):SourcePage {
+  const statuses=status?[status]:[]
+  const items=status&&canRead(status)
+    ? response.items.filter(item=>item.bot.key.machine_id===source.machineID&&canRead(item.source)).map(item=>({...item,source:status}))
+    : []
+  const extending=!!status&&canRead(status)&&append&&previous?.revision===source.authorizationRevision&&previous.query===query&&previous.requestQuery===requestQuery
+  return {revision:source.authorizationRevision,query,requestQuery,statuses,
+    items:extending?mergeRoster([previous.items,items]):items,cursor:response.cursor,
+    loadedPages:append?coverage+response.loadedPages:response.loadedPages,error:"",checked}
+}
+
+function failedSnapshotPage(previous:SourcePage|undefined,
+  attempt:Pick<SourcePage,"revision"|"query"|"requestQuery"|"error"|"failure"|"checked"|"waitingForConnection">):SourcePage {
+  const denied=["pa_revoked","pa_scope_denied","pa_unpaired","pa_disabled"].includes(attempt.error)
+  const sameSource=!denied&&previous?.revision===attempt.revision
+  const sameQuery=sameSource&&previous.query===attempt.query&&previous.requestQuery===attempt.requestQuery
+  const stale={fresh:false,writable:false}
+  return {...attempt,
+    items:sameQuery?previous.items.map(item=>({...item,source:{...item.source,...stale}})):[],
+    cursor:sameQuery?previous.cursor:"",
+    loadedPages:sameQuery?previous.loadedPages:undefined,
+    statuses:sameSource?previous.statuses.map(status=>({...status,...stale})):[],
+  }
+}
 
 /** A settled live roster, or a whole unfiltered snapshot, holds every row the badge counts. */
 function completeRosterSources(pages:SourcePages,livePending:Record<string,boolean>,loaded:readonly string[]) {
@@ -109,7 +164,7 @@ function retryInterruptedRoster(sources:readonly SourceClient[],pages:SourcePage
   }
 }
 
-export function Bots({sources,connection="live",onClose,language="en",accountKey,readerID,viewState,returnFocus,onOpenWork,onRosterObserved,onRosterUnavailable,manageHistory=false,onSelectionChange,voiceShortcut=0,openBot}:BotsProps) {
+export function Bots({sources,cachedRoster,onRosterRefused,connection="live",onClose,language="en",accountKey,readerID,viewState,returnFocus,onOpenWork,onRosterObserved,onRosterUnavailable,manageHistory=false,onSelectionChange,voiceShortcut=0,openBot}:BotsProps) {
   const w=words(language),[selected,setSelected]=useState<string|null>(null),[query,setQuery]=useState(""),[machine,setMachine]=useState("")
   const [pages,setPages]=useState<SourcePages>({}),[creating,setCreating]=useState(false),[botsSettings,setBotsSettings]=useState(false)
   const {rosterRetry,refreshRoster}=useManualRosterRefresh(sources,pages)
@@ -148,7 +203,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
   const deniedSnapshots=useRef(new Set<SourceClient>())
   const connectionRef=useRef(connection);connectionRef.current=connection
   const pagesRef=useRef(pages);pagesRef.current=pages
-  const allItems=mergeRoster(Object.entries(pages).filter(([id,p])=>sources.some(s=>s.machineID===id&&s.authorizationRevision===p.revision)).map(([,p])=>p.items))
+  const {allItems,cachedSources}=visibleRoster(sources,cachedRoster,pages)
   useEffect(()=>{
     const loaded=Object.entries(pages).filter(([id,p])=>!p.error&&sources.some(s=>s.machineID===id&&s.authorizationRevision===p.revision)).map(([id])=>id)
     if(loaded.length)onRosterObserved?.(allItems,loaded,completeRosterSources(pages,livePending,loaded))
@@ -218,28 +273,20 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
           const response=await readSnapshotRoster(source,current,requestQuery,append?1:coverage,control.signal,cursor,evidence=>{failure=evidence})
           if(control.signal.aborted)return
           const own=response.sources.find(s=>s.machine_id===source.machineID)
-          const rows=response.items.filter(i=>i.bot.key.machine_id===source.machineID&&canRead(i.source)).map(i=>own?{...i,source:own}:i)
-          setPages(old=>({...old,[source.machineID]:{revision:source.authorizationRevision,query,requestQuery,items:append&&old[source.machineID]?.revision===source.authorizationRevision&&old[source.machineID]?.query===query&&old[source.machineID]?.requestQuery===requestQuery?mergeRoster([old[source.machineID].items,rows]):rows,cursor:response.cursor,loadedPages:append?coverage+response.loadedPages:response.loadedPages,statuses:response.sources.filter(s=>s.machine_id===source.machineID),error:"",checked:rosterRetry}}))
+          if (!own||!canRead(own)) onRosterRefused?.(source)
+          setPages(old=>({...old,[source.machineID]:snapshotPage(source,response,own,old[source.machineID],query,requestQuery,append,coverage,rosterRetry)}))
         } catch (error) {
           if (control.signal.aborted) return
           const code = errorCode(error)
-          const denied = ["pa_revoked","pa_scope_denied","pa_unpaired","pa_disabled"].includes(code)
           const retryable=retryableSourceError(code)
-          if (!retryable) deniedSnapshots.current.add(source)
+          if (!retryable) {
+            deniedSnapshots.current.add(source)
+            onRosterRefused?.(source)
+          }
           const waitingForConnection=retryable&&connectionRef.current!=="live"
-          setPages(old => {
-            const previous = old[source.machineID]
-            const sameSource = !denied && previous?.revision === source.authorizationRevision
-            const sameQuery = sameSource && previous.query === query && previous.requestQuery === requestQuery
-            const stale = {fresh:false,writable:false}
-            return {...old,[source.machineID]:{
-              revision:source.authorizationRevision,query,requestQuery,error:code,failure,checked:rosterRetry,waitingForConnection,
-              items:sameQuery ? previous.items.map(item => ({...item,source:{...item.source,...stale}})) : [],
-              cursor:sameQuery ? previous.cursor : "",
-              loadedPages:sameQuery ? previous.loadedPages : undefined,
-              statuses:sameSource ? previous.statuses.map(status => ({...status,...stale})) : [],
-            }}
-          })
+          setPages(old=>({...old,[source.machineID]:failedSnapshotPage(old[source.machineID],{
+            revision:source.authorizationRevision,query,requestQuery,error:code,failure,checked:rosterRetry,waitingForConnection,
+          })}))
         } finally {
           if(!control.signal.aborted)setSnapshotPending(old=>{
             if(!old.has(source))return old
@@ -254,7 +301,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
     setSnapshotPending(pending)
     if(selected)void load()
     return()=>control.abort()
-  },[authorization,query,current,searchProjectNames,load,rosterRetry])
+  },[authorization,query,current,searchProjectNames,load,rosterRetry,onRosterRefused])
   useEffect(()=>{
     setSelected(null)
     setPages(old=>Object.fromEntries(Object.entries(old).filter(([id,page])=>
@@ -316,6 +363,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
   const chatOpened=useRef<{ id: string; at: number } | null>(null),charter=useCharterView({sources,current,authorization,projectNames,personalNames:personalWorkspaceNames(allItems),appearances:charterAppearances(allItems),w,language,narrow,manageHistory,historyID,writeHistory,selected,groupOpen,
     setSettings:setBotsSettings,clear:{setSelected,setDestination,setGroupRoute,selectRef,lastSelected}})
   const select=(item:W.ProjectAssistantBotSummary,fromGroup=false)=>{
+    if(cachedSources.has(item.bot.key.machine_id))return
     const id=botIdentity(item.bot.key)
     if (selected !== id) chatOpened.current={id,at:performance.now()}
     lastSelected.current=id
@@ -448,7 +496,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
   },[])
   useEffect(()=>{
     if(!destination)return
-    const matches=allItems.filter(i=>i.bot.key.bot_id===destination.bot&&(!destination.machine||i.bot.key.machine_id===destination.machine))
+    const matches=allItems.filter(i=>!cachedSources.has(i.bot.key.machine_id)&&i.bot.key.bot_id===destination.bot&&(!destination.machine||i.bot.key.machine_id===destination.machine))
     // An ambiguous source never falls through to whichever machine is active.
     if(matches.length!==1)return
     if(botIdentity(matches[0].bot.key)!==selected)select(matches[0])
@@ -496,7 +544,7 @@ export function Bots({sources,connection="live",onClose,language="en",accountKey
       <span>{rosterNotice.text}</span>{rosterNotice.open&&<button type="button" className="pa-roster-notice-open" onClick={()=>openCreated(rosterNotice.open!)}>{w.openBot}</button>}<button type="button" onClick={()=>setRosterNotice(null)} aria-label={w.close}>×</button>
     </div>}
     {rosterPrompt&&<RosterActionDialog prompt={rosterPrompt} w={w} onClose={()=>setRosterPrompt(null)} apply={applyPrompt}/>}
-    <BotRoster charters={charter.charters} selectedCharter={charter.selectedKey} onOpenCharter={summary=>charter.openCharter(summary.project)} onSettings={sources.length?()=>setBotsSettings(true):undefined} botActions={botActions} saveRoster={updateSidebar} newSection={item=>setRosterPrompt({item,action:"section"})} key={namespace} view={botsView} onView={changeView} tower={narrow?tower:undefined} rosterScope={namespace} sources={sources} current={current} readerID={readerID} onRead={refreshAfterRead} groupsItems={allItems} items={items} machines={sources.map(s=>s.machineID)} selected={selected} onOpenGroup={groupOpened} onGroupOpenChange={groupOpenChanged} groupRoute={manageHistory?groupRoute:undefined} onGroupBack={groupBack} query={query} onQuery={setQuery} machine={machine} onMachine={setMachine} onSelect={select} onClose={onClose} onCreate={statuses.some(canWrite)?()=>setCreating(true):undefined} w={w} language={language} loading={rosterLoading} unavailable={rosterUnavailable} onUnavailable={reportUnavailable} onRetry={sources.length?refreshRoster:undefined} onRefresh={refreshRoster} machineNames={machineNames} projectIcons={projectIcons} hidden={hiddenItems.length?<HiddenBots items={hiddenItems} onUnhide={item=>void unhide(item).catch(()=>{})} w={w}/>:undefined} onMore={!rosterLoading&&Object.values(pages).some(p=>p.query===query&&!!p.cursor)?()=>void load(true):undefined} projectNames={projectNames}/>
+    <BotRoster charters={charter.charters} selectedCharter={charter.selectedKey} onOpenCharter={summary=>charter.openCharter(summary.project)} onSettings={sources.length?()=>setBotsSettings(true):undefined} botActions={botActions} saveRoster={updateSidebar} newSection={item=>setRosterPrompt({item,action:"section"})} key={namespace} view={botsView} onView={changeView} tower={narrow?tower:undefined} rosterScope={namespace} sources={sources} current={current} readerID={readerID} onRead={refreshAfterRead} groupsItems={allItems} items={items} machines={sources.map(s=>s.machineID)} selected={selected} onOpenGroup={groupOpened} onGroupOpenChange={groupOpenChanged} groupRoute={manageHistory?groupRoute:undefined} onGroupBack={groupBack} query={query} onQuery={setQuery} machine={machine} onMachine={setMachine} onSelect={select} onClose={onClose} onCreate={statuses.some(canWrite)?()=>setCreating(true):undefined} w={w} language={language} loading={rosterLoading} cachedSources={cachedSources} unavailable={rosterUnavailable} onUnavailable={reportUnavailable} onRetry={sources.length?refreshRoster:undefined} onRefresh={refreshRoster} machineNames={machineNames} projectIcons={projectIcons} hidden={hiddenItems.length?<HiddenBots items={hiddenItems} onUnhide={item=>void unhide(item).catch(()=>{})} w={w}/>:undefined} onMore={!rosterLoading&&Object.values(pages).some(p=>p.query===query&&!!p.cursor)?()=>void load(true):undefined} projectNames={projectNames}/>
     <main className="pa-main" {...(towerSheet?swipe:{})}>{towerSheet&&<div className="pa-sheet-grip" aria-hidden="true"/>}{charter.page??(selectedItem&&selectedSource?<FallbackSourceScope source={selectedSource}><Chat key={JSON.stringify([namespace,selected,selectedSource.authorizationRevision])} summary={selectedItem} pushed={livePending[selectedSource.machineID]===false&&!pages[selectedSource.machineID]?.error} openedAt={chatOpened.current?.id===selected?chatOpened.current.at:undefined} projectNameOf={b=>projectNames.get(JSON.stringify([b.key.machine_id,b.project.project_id]))} projectIconOf={b=>projectIcons.get(JSON.stringify([b.key.machine_id,b.project.project_id]))} voiceShortcut={callTarget?.key===selected?callTarget?.request:undefined} roster={allItems.map(item=>item.bot)} editProfileRequest={profileRequest?.id===selected?profileRequest?.count:undefined} projectName={selectedItem.bot.project.kind==="personal"?w.personalWorkspace:projectNames.get(JSON.stringify([selectedItem.bot.key.machine_id,selectedItem.bot.project.project_id]))} projectIcon={projectIcons.get(JSON.stringify([selectedItem.bot.key.machine_id,selectedItem.bot.project.project_id]))} machineName={sources.length>1?machineNames.get(selectedItem.bot.key.machine_id)||w.thisMachine:undefined} source={selectedSource} current={current} accountKey={namespace} readerID={readerID} view={view} w={w} language={language} showBack={groupOpen||botsView==="tower"} backLabel={groupOpen?w.backToGroup:botsView==="tower"?w.towerBack:undefined} onBack={back} onOpenWork={onOpenWork} onRead={()=>void refreshAfterRead(selectedSource)} onDeleted={()=>removeFromList(selectedItem.bot.key)} focusDecision={decisionTarget?.bot===selected?decisionTarget.id:undefined} onDecisionFocused={()=>setDecisionTarget(null)} focusMessage={decisionTarget?.bot===selected?decisionTarget.message:undefined} onMessageFocused={()=>setDecisionTarget(null)} onNewSession={()=>setRosterPrompt({item:selectedItem,action:"new-session"})} newSessionCount={newSessionCount} onBotChanged={updateBot} onOpenBot={key=>{const item=allItems.find(i=>i.bot.key.machine_id===key.machine_id&&i.bot.key.bot_id===key.bot_id);if(!item)return;select(item);window.setTimeout(()=>document.querySelector(".pa-decision[data-state=\"pending\"]")?.scrollIntoView({block:"center"}),400)}}/></FallbackSourceScope>:!narrow&&tower?tower:<p className="pa-select-prompt">{w.selectBot}</p>)}</main>
     {botsSettings&&<BotsSettingsModal projects={sharedSettingsProjects(projectNames,w.personalWorkspace)} machines={sources.map(s=>({source:s,name:machineNames.get(s.machineID)||(sources.length>1?s.machineID:w.thisMachine)}))} initialMachine={settingsMachine(sources.map(s=>s.machineID),allItems.map(i=>i.bot.key.machine_id),machine||selectedItem?.bot.key.machine_id)} onClose={()=>setBotsSettings(false)} charter={charter.settings}/>}
     {creating&&<BotCreate sources={sources} machineNames={machineNames} current={current} w={w} onClose={()=>setCreating(false)} onCreated={created}/>}

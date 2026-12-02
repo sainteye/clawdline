@@ -32,7 +32,7 @@ type HostSource=ReturnType<ProjectAssistantRegistry["getSnapshot"]>[number]
 
 /** While Bots is open its roster is the one unread projection: the badge adopts each complete
  * source it reports, and the host's own reads stop overwriting that source until Bots closes. */
-function useBadgeMetadata(opened:boolean,openedRef:{current:boolean},sources:readonly HostSource[]) {
+function useBadgeMetadata(opened:boolean,openedRef:{current:boolean},sources:readonly HostSource[],useCachedRoster:boolean) {
   const [metadata,setMetadata]=useState<BadgeMetadata>({})
   const projected=useRef(new Set<string>())
   useEffect(()=>{if(!opened)projected.current.clear()},[opened])
@@ -51,7 +51,15 @@ function useBadgeMetadata(opened:boolean,openedRef:{current:boolean},sources:rea
     })
   },[sources,openedRef])
   const owns=useCallback((machineID:string)=>openedRef.current&&projected.current.has(machineID),[openedRef])
-  return {metadata,setMetadata,adopt,owns}
+  const discard=useCallback((source:HostSource)=>{
+    projected.current.add(source.machineID)
+    setMetadata(old=>{
+      const cached=old[source.machineID]
+      if(cached?.revision!==source.authorizationRevision||!cached.items.length)return old
+      return {...old,[source.machineID]:{...cached,items:[]}}
+    })
+  },[])
+  return {metadata,setMetadata,adopt,owns,recovery:useCachedRoster?{cachedRoster:metadata,onRosterRefused:discard}:{}}
 }
 
 function useBadgeRoster(sources:readonly HostSource[],opened:boolean,
@@ -171,7 +179,7 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
   useEffect(()=>{sound.current=startBotCompletionSound();return()=>{sound.current?.stop();sound.current=null}},[])
   const completionScope=useCallback((source: typeof sources[number])=>JSON.stringify([registry.accountKey,source.machineID,source.authorizationRevision]),[registry.accountKey])
   useEffect(()=>completion.current.retain(sources.map(completionScope)),[sources,completionScope])
-  const {metadata,setMetadata,...roster}=useBadgeMetadata(opened,openedRef,sources)
+  const {metadata,setMetadata,...roster}=useBadgeMetadata(opened,openedRef,sources,!!supplied)
   const observeCompletions=useCallback((items:readonly W.ProjectAssistantBotSummary[],loadedSources:readonly string[],completeSources:readonly string[]=[])=>{
     let done=false
     for(const source of sources.filter(source=>loadedSources.includes(source.machineID)))done=completion.current.observe(completionScope(source),items.filter(item=>item.bot.key.machine_id===source.machineID))||done
@@ -297,7 +305,7 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
   const [ox,oy] = windowOrigin.current.split(" "), panel = useBotsWindowViewport(opened)
   const content = opened ? <section data-page-view="project-assistants" aria-label="Bots" className="pa-window" ref={panel} data-closing={closing || undefined}
     style={{position:"fixed",inset:0,zIndex:1000,height:"100dvh",["--pa-ox" as string]:ox,["--pa-oy" as string]:oy}}>
-    <Bots key={entry} onRosterObserved={observeCompletions} onRosterUnavailable={registry.reportRosterScreen} sources={sources} connection={connection} language={language} accountKey={registry.accountKey} readerID={registry.readerID}
+    <Bots key={entry} {...roster.recovery} onRosterObserved={observeCompletions} onRosterUnavailable={registry.reportRosterScreen} sources={sources} connection={connection} language={language} accountKey={registry.accountKey} readerID={registry.readerID}
       viewState={registry.viewState} openBot={target ?? undefined} voiceShortcut={voiceShortcut} returnFocus={opener.current} manageHistory onClose={close}
       onOpenWork={(work, view) => {
         const target = assistantWorkTarget(work)
