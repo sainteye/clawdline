@@ -148,10 +148,10 @@ func TestAntigravitySubagentLifecycleAndStableBeat(t *testing.T) {
 		t.Fatalf("stable beat opened %d files, want 0", cost.Opened)
 	}
 
-	// Watchdog helper sees active subagent at +12s.
+	// Watchdog helper sees active subagent with in-flight tool and keeps it alive at now.
 	activeAt, active := LatestActiveAntigravitySubagent(parent, testAgyParent, now, 3*time.Minute)
-	if !active || !activeAt.Equal(base.Add(12*time.Second)) {
-		t.Fatalf("LatestActiveAntigravitySubagent=%v %v, want +12s", activeAt, active)
+	if !active || !activeAt.Equal(now) {
+		t.Fatalf("LatestActiveAntigravitySubagent=%v %v, want %v", activeAt, active, now)
 	}
 
 	// Sub1 completes via parent messages/ file before parent writes a SYSTEM_MESSAGE.
@@ -291,5 +291,50 @@ func TestAntigravityAgentPathRejectsUnownedAndSymlinkEscapes(t *testing.T) {
 	}
 	if _, ok := r.AgentPath(row, testAgySub1); ok {
 		t.Fatal("symlink escape was accepted")
+	}
+}
+
+func TestAntigravityWatchdogHelperTracksInFlightSubagentTools(t *testing.T) {
+	_, _, parent, brainDir := agyFixture(t, "antigravity-acp", session.BackendOwned)
+	base := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+
+	parentBody := agyRow(1, "MODEL", "PLANNER_RESPONSE", "DONE", base, "", []map[string]any{
+		{"name": "invoke_subagent", "args": map[string]any{"Role": "Builder", "TypeName": "self"}},
+	}) + agyRow(2, "MODEL", "GENERIC", "DONE", base.Add(time.Second), agySpawnResult(testAgySub1), nil)
+	if err := os.WriteFile(parent, []byte(parentBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Subagent started a run_command 5 minutes ago and has not received its GENERIC result yet.
+	subLog := writeAgySubLog(t, brainDir, testAgySub1,
+		agyRow(0, "MODEL", "PLANNER_RESPONSE", "DONE", base.Add(2*time.Second), "", []map[string]any{
+			{"name": "run_command", "args": map[string]any{"CommandLine": "go test ./..."}},
+		}),
+	)
+	now := base.Add(5 * time.Minute)
+	activeAt, active := LatestActiveAntigravitySubagent(parent, testAgyParent, now, 3*time.Minute)
+	if !active || !activeAt.Equal(now) {
+		t.Fatalf("in-flight tool inside subagent did not keep watchdog paused: active=%v at=%v", active, activeAt)
+	}
+
+	// Once the tool returns and the subagent goes silent for 5 minutes with no pending tools, watchdog resumes.
+	finishedTool := agyRow(0, "MODEL", "PLANNER_RESPONSE", "DONE", base.Add(2*time.Second), "", []map[string]any{
+		{"name": "run_command", "args": map[string]any{"CommandLine": "go test ./..."}},
+	}) + agyRow(1, "MODEL", "GENERIC", "DONE", base.Add(10*time.Second), "ok", nil)
+	if err := os.WriteFile(subLog, []byte(finishedTool), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, active := LatestActiveAntigravitySubagent(parent, testAgyParent, now, 3*time.Minute); active {
+		t.Fatal("silent subagent with no pending tool kept watchdog paused past activeWindow")
+	}
+
+	// Even an in-flight tool is bounded by liveWindow (30m) so a wedged subagent cannot hold forever.
+	if err := os.WriteFile(subLog, []byte(agyRow(0, "MODEL", "PLANNER_RESPONSE", "DONE", base.Add(2*time.Second), "", []map[string]any{
+		{"name": "run_command", "args": map[string]any{"CommandLine": "hung"}},
+	})), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, active := LatestActiveAntigravitySubagent(parent, testAgyParent, base.Add(35*time.Minute), 3*time.Minute); active {
+		t.Fatal("subagent older than liveWindow still kept watchdog paused")
 	}
 }

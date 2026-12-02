@@ -719,6 +719,7 @@ func (r *Reader) readAntigravityActivity(path string, st os.FileInfo, cost *Meas
 
 func latestAntigravityActivity(data []byte) agentActivity {
 	latest := agentActivity{}
+	pending := 0
 	for _, line := range bytes.Split(data, []byte{'\n'}) {
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) == 0 {
@@ -745,12 +746,14 @@ func latestAntigravityActivity(data []byte) agentActivity {
 		latest.TailResult = ""
 		switch {
 		case row.Source == "MODEL" && row.Type == "PLANNER_RESPONSE":
+			pending = len(row.Tools)
 			for _, tc := range row.Tools {
 				if tc.Name != "" {
 					latest.Doing = tc.Name
 				}
 			}
 			if row.Status == "ERROR" || row.Status == "INVALID" || row.Error != "" {
+				pending = 0
 				latest.TailState = session.AgentFailed
 				latest.TailResult = firstLine(row.Error)
 			} else if row.Status == "DONE" && len(row.Tools) == 0 {
@@ -758,19 +761,22 @@ func latestAntigravityActivity(data []byte) agentActivity {
 				latest.TailResult = firstLine(row.Content)
 			}
 		case row.Source == "MODEL" && row.Type == "GENERIC":
-			if row.Status == "ERROR" || row.Status == "INVALID" {
-				// Tool errors inside a subagent are handled by the subagent's
-				// next planner turn; they do not by themselves end the subagent.
+			if row.Status != "RUNNING" && pending > 0 {
+				pending--
 			}
+		default:
+			pending = 0
 		}
 	}
+	latest.PendingTools = pending > 0
 	return latest
 }
 
 // LatestActiveAntigravitySubagent inspects the parent's native log and answers
 // the newest activity time among subagents that are still running within
-// activeWindow. The inactivity watchdog uses this so a long-running subagent
-// does not cause the parent turn to be cancelled at three minutes.
+// activeWindow (or within liveWindow while a subagent is waiting on its own
+// in-flight tool call). The inactivity watchdog uses this so a long-running
+// subagent does not cause the parent turn to be cancelled at three minutes.
 func LatestActiveAntigravitySubagent(parentLogPath, parentConvID string, now time.Time, activeWindow time.Duration) (time.Time, bool) {
 	if parentLogPath == "" || !isUUID(parentConvID) || activeWindow <= 0 {
 		return time.Time{}, false
@@ -795,11 +801,20 @@ func LatestActiveAntigravitySubagent(parentLogPath, parentConvID string, now tim
 		if readErr != "" || !keep || agent.State != session.AgentRunning {
 			continue
 		}
-		if agent.At.IsZero() || now.Sub(agent.At) >= activeWindow {
+		subLog := filepath.Join(brainDir, sp.ID, ".system_generated", "logs", "transcript_full.jsonl")
+		r.mu.Lock()
+		pendingTools := r.doings[subLog].value.PendingTools
+		r.mu.Unlock()
+		candidateAt := agent.At
+		if pendingTools {
+			// A tool call inside the subagent is still running (bounded by
+			// liveWindow inside resolveAntigravitySpawn).
+			candidateAt = now
+		} else if candidateAt.IsZero() || now.Sub(candidateAt) >= activeWindow {
 			continue
 		}
-		if agent.At.After(newest) {
-			newest = agent.At
+		if candidateAt.After(newest) {
+			newest = candidateAt
 		}
 	}
 	return newest, !newest.IsZero()

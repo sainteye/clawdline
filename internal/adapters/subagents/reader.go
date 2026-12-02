@@ -82,11 +82,12 @@ type doingCache struct {
 }
 
 type agentActivity struct {
-	Doing      string
-	Model      string
-	TailState  session.AgentState
-	TailResult string
-	TailAt     time.Time
+	Doing        string
+	Model        string
+	TailState    session.AgentState
+	TailResult   string
+	TailAt       time.Time
+	PendingTools bool
 }
 
 type noticeCache struct {
