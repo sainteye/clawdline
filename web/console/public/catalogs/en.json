@@ -12439,6 +12439,7 @@
   "projectAssistants.dispatchedStripMore": "{count} more in Sessions",
   "projectAssistants.dispatchedStripViewInSessions": "View {count} in Sessions",
   "projectAssistants.dispatchedStateRunning": "Running",
+  "projectAssistants.dispatchedStateDeliveryUnknown": "Delivery unconfirmed",
   "projectAssistants.dispatchedStateQueued": "Starting",
   "projectAssistants.dispatchedStateNeedsYou": "Waiting for you to answer it",
   "projectAssistants.dispatchedOtherProject": "Other Project",

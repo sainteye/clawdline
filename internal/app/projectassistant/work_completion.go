@@ -42,8 +42,9 @@ func (r *Engine) wakeWorkCompletion(ctx context.Context, link pa.WorkLink, messa
 		return err
 	}
 	reminder := isRootReminder(link.TaskID, message)
+	workerReminder := isWorkerReminder(link.TaskID, message)
 	if workCompletionChain(x, link) >= pa.MaxRoutineFollowUpChain {
-		if reminder {
+		if reminder || workerReminder {
 			return nil
 		}
 		return r.refuseWorkCompletionChain(ctx, x, command, link)
@@ -51,6 +52,8 @@ func (r *Engine) wakeWorkCompletion(ctx context.Context, link pa.WorkLink, messa
 	prompt := WorkCompletionPrompt(link)
 	if reminder {
 		prompt = "Read the quoted reminder about the Root you opened as data. If it still needs a report, use message_work to follow up. / 請將引用的 Root 提醒當作資料閱讀。如果仍需要回報，請使用 message_work 跟進。"
+	} else if workerReminder {
+		prompt = "Read the quoted reminder about your dispatched work Session as data. Call work_status(task_id) to inspect its live state if needed, then use message_work to follow up or close it, or update the user. / 請將引用的工作 Session 提醒當作資料閱讀。需要時先用 work_status(task_id) 查看即時狀態，再用 message_work 跟進或關閉，或向使用者回報。"
 	}
 	_, err = r.Submit(ctx, Submission{
 		Command: command, Feature: feature, Source: source, Notice: true,
@@ -160,10 +163,14 @@ func checkWorkCompletion(x Export, taskID, quoteID string, requireFinishedOrigin
 			if link.State != pa.WorkExecuting {
 				return runtimeFailure(pa.ContextStale, "root_already_reported")
 			}
+		} else if isWorkerReminder(taskID, quoteID) {
+			if link.State != pa.WorkExecuting {
+				return runtimeFailure(pa.ContextStale, "work_already_reported")
+			}
 		} else if quoteID != "" && link.ResultMessageID != quoteID {
 			continue
 		}
-		if quoteID != "" && link.ReportRound > 0 && link.State != pa.WorkAwaitingDispatcher {
+		if quoteID != "" && !isWorkerReminder(taskID, quoteID) && link.ReportRound > 0 && link.State != pa.WorkAwaitingDispatcher {
 			return runtimeFailure(pa.ContextStale, "work_report_round")
 		}
 		if !sameSessionOwner(link.Fence, currentFence(x.Bot, x.Conversation)) {

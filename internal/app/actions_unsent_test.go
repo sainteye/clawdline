@@ -52,6 +52,65 @@ func TestBoundWorkRefusesATerminalReboundBeforeTheWrite(t *testing.T) {
 	}
 }
 
+type beforeWriteErr struct {
+	code string
+	busy bool
+}
+
+func (e beforeWriteErr) Error() string         { return e.code }
+func (e beforeWriteErr) BeforeWrite() bool     { return true }
+func (e beforeWriteErr) BusyBeforeWrite() bool { return e.busy }
+
+type ownedBoundWorkHost struct {
+	*overlapHost
+	row  session.Session
+	fail error
+}
+
+func (h *ownedBoundWorkHost) Name() string { return string(session.BackendOwned) }
+
+func (h *ownedBoundWorkHost) Inventory(context.Context) (session.Inventory, error) {
+	return session.Inventory{Complete: true, Provenance: "owned", Sessions: []session.Session{h.row}}, nil
+}
+
+func (h *ownedBoundWorkHost) SendBoundProtocol(_ context.Context, _ session.Session, _ string, before func() error) error {
+	if before != nil {
+		if err := before(); err != nil {
+			return err
+		}
+	}
+	return h.fail
+}
+
+func TestBoundOwnedWorkBeforeWriteErrorsReportUnsent(t *testing.T) {
+	row := session.Session{
+		ID: "owned:acp:test-1", Backend: session.BackendOwned, Binding: session.BindingProtocol,
+		Assistant: session.AssistantAntigravity, ConversationID: "conv-1", State: session.StateIdle,
+	}
+	for _, tc := range []struct {
+		name string
+		err  error
+		busy bool
+	}{
+		{name: "closed before write", err: beforeWriteErr{code: "closed"}},
+		{name: "busy before write", err: beforeWriteErr{code: "busy", busy: true}, busy: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := &ownedBoundWorkHost{overlapHost: newOverlapHost(row.ID), row: row, fail: tc.err}
+			a := Actions{Inventory: Inventory{Terminals: []ports.TerminalHost{host}}, Terminals: []ports.TerminalHost{host}}
+			err := a.SendBoundWork(t.Context(), row, "round 2", func(context.Context, session.Session) error { return nil })
+			var unsent terminal.Unsent
+			if !errors.As(err, &unsent) {
+				t.Fatalf("BeforeWrite error %v was not marked terminal.Unsent", err)
+			}
+			var busy interface{ BusyBeforeWrite() bool }
+			if tc.busy && (!errors.As(err, &busy) || !busy.BusyBeforeWrite()) {
+				t.Fatalf("BusyBeforeWrite was lost from %v", err)
+			}
+		})
+	}
+}
+
 func (h *stateHost) Inventory(context.Context) (session.Inventory, error) {
 	return session.Inventory{Complete: true, Provenance: "tmux", Sessions: []session.Session{{
 		ID: "%1", TTY: "tty1", Backend: session.BackendTmux, Assistant: session.AssistantClaude, State: h.state,

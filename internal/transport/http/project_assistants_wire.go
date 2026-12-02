@@ -320,6 +320,7 @@ func paWireWorkLink(value pa.WorkLink) contract.ProjectAssistantWorkLink {
 	out.CloseBlocker = value.CloseBlocker
 	out.ReportRound = int64(value.ReportRound)
 	out.ReportStatus = value.ReportStatus
+	out.DeliveryUnknown = value.DeliveryUnknown
 	out.ReviewEndReason = value.ReviewEndReason
 	if !value.ReviewDeadline.IsZero() {
 		out.ReviewDeadline = value.ReviewDeadline.UTC().Format(time.RFC3339Nano)

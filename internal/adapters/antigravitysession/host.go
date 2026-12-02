@@ -574,10 +574,8 @@ func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string,
 			return h.enqueue(c, text, pictures, before)
 		}
 	}
-	if mode != protocolBound {
-		if _, err = h.Resume(ctx, s.CWD, s.ConversationID); err != nil {
-			return err
-		}
+	if err = h.resumeForSend(ctx, s, c, mode); err != nil {
+		return err
 	}
 	if handled, err := h.handlePromptConfig(ctx, c, text, before); handled {
 		return err

@@ -54,7 +54,7 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 		var reads NativeWork
 		s.bindWorkStatusTools(&reads)
 		s.bindMemoryTools(&reads)
-		return s.life, NativeWork{restartReadOnly: true, status: reads.status, workReceipt: reads.workReceipt,
+		return s.life, NativeWork{restartReadOnly: true, status: reads.status, statusWithSession: reads.statusWithSession, workReceipt: reads.workReceipt,
 			memory: reads.memory, memoryIndex: reads.memoryIndex, memoryDetail: reads.memoryDetail, artifacts: reads.artifacts}, nil
 	}
 	// Only a same-machine exchange puts a card in this Bot's main chat. A
@@ -808,6 +808,17 @@ func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 		}
 		link, e := b.Status(ctx, actor, taskID)
 		return link, e
+	}
+	tools.statusWithSession = func(ctx context.Context, taskID string) (app.WorkStatusView, error) {
+		ctx, cancel, e := bound(ctx)
+		if e != nil {
+			return app.WorkStatusView{}, e
+		}
+		defer cancel()
+		if e = journal(ctx, "status"); e != nil {
+			return app.WorkStatusView{}, e
+		}
+		return b.StatusWithSession(ctx, actor, taskID)
 	}
 	tools.messageWork = messageWorkTool(turn, actor, b, bound, journal, func(ctx context.Context) string {
 		return h.peerRequester(ctx, q.Bot.Key, turn)
