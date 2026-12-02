@@ -415,7 +415,7 @@ func (s *Store) commitWith(ctx context.Context, m app.Mutation, extra func(conte
 			return pa.Receipt{}, failure(pa.StaleVersion, "bot")
 		}
 	}
-	if err = syncBackgroundMemory(ctx, tx, &a); err != nil {
+	if err = syncBackgroundMemory(ctx, tx, &a, m); err != nil {
 		return pa.Receipt{}, err
 	}
 	previousBackgroundTurn := a.backgroundTurnState()

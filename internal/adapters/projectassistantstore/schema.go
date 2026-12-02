@@ -28,7 +28,7 @@ func configureMainRequestPilot(ctx context.Context, tx *sql.Tx) error {
 	if !ok || machine == "" || bot == "" {
 		return failure(pa.Invalid, "main_request_pilot")
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE machine=? AND bot=? AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL`, machine, bot)
+	result, err := tx.ExecContext(ctx, `UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE machine=? AND bot=? AND json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL AND coalesce(json_extract(CAST(data AS TEXT),'$.Bot.hidden'),0)=0`, machine, bot)
 	if err != nil {
 		return err
 	}
@@ -159,9 +159,13 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	// V19 handles same-machine Bot-to-Bot requests in the recipient's main
-	// conversation by default so Bots keep their conversation and memory.
+	// conversation by default for visible Bots so they keep their conversation
+	// and memory; hidden Bots and background workers remain at 0.
 	if exists != 0 && version < 19 {
-		if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL`); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NULL AND coalesce(json_extract(CAST(data AS TEXT),'$.Bot.hidden'),0)=0`); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_bots SET peer_requests_in_main=0 WHERE json_extract(CAST(data AS TEXT),'$.BackgroundOwner') IS NOT NULL OR coalesce(json_extract(CAST(data AS TEXT),'$.Bot.hidden'),0)=1`); err != nil {
 			return err
 		}
 	}

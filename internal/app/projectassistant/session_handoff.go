@@ -169,7 +169,9 @@ func mainChatTurn(t pa.Turn) bool {
 
 // carriesMainContinuation reports whether a fresh main-conversation session
 // opened for turn should carry recent main-chat continuation quotes.
-// Isolated routines never build a handoff, and room turns stay isolated.
+// Non-isolated follow-up routines run in the main conversation and carry
+// continuation; isolated routines never construct a SessionHandoff, and room
+// turns stay isolated.
 func carriesMainContinuation(t pa.Turn) bool {
 	if t.Room != nil {
 		return false

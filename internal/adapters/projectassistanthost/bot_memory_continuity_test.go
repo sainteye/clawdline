@@ -205,6 +205,7 @@ func TestIsolatedRoutineReceivesBotAndSharedMemoryOpening(t *testing.T) {
 	f.start(t)
 	f.enable(t)
 	bot := f.create(t, "reviewer")
+	saveFixtureCharter(t, f, bot.Project, 0, "Always escalate borderline items.")
 
 	const rule = "Flag uncertain items and leave them for human review."
 	first, err := f.send(t, bot, "Remember the rule and set up an hourly check.")
@@ -244,12 +245,164 @@ func TestIsolatedRoutineReceivesBotAndSharedMemoryOpening(t *testing.T) {
 	if !routinePrompt.OpeningMemory || routinePrompt.Handoff != nil {
 		t.Fatalf("isolated routine missing OpeningMemory flag: openingMemory=%v handoff=%v", routinePrompt.OpeningMemory, routinePrompt.Handoff != nil)
 	}
-	if !strings.Contains(routinePrompt.Context.Text, rule) || !strings.Contains(routinePrompt.Context.Text, "Shared routine note.") {
-		t.Fatalf("isolated routine prompt lacked Bot or shared memory: %q", routinePrompt.Context.Text)
+	if !strings.Contains(routinePrompt.Context.Text, rule) || !strings.Contains(routinePrompt.Context.Text, "Shared routine note.") ||
+		!strings.Contains(routinePrompt.Context.Text, "Always escalate borderline items.") {
+		t.Fatalf("isolated routine prompt lacked charter, Bot or shared memory: %q", routinePrompt.Context.Text)
+	}
+	if strings.Contains(routinePrompt.Text, "<team_charter") {
+		t.Fatalf("isolated routine duplicated charter in prompt body: %q", routinePrompt.Text)
 	}
 	routineSession.reply <- app.PromptResult{FinalText: "Hourly check complete."}
 	fixtureEventually(t, func() bool {
 		turn, err := f.h.store.Turn(ctx, bot.Key, routinePrompt.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
+}
+
+func TestBackgroundWorkerRefusesDirectMemoryWriteAndFailsAfterOwnerForget(t *testing.T) {
+	ctx := t.Context()
+	f := newHostFixture(t)
+	f.start(t)
+	f.enable(t)
+	owner := f.create(t, "owner")
+
+	const secret = "Temporary sensitive fact to be forgotten."
+	first, err := f.send(t, owner, "Save fact and delegate background research.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerSession := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	if err = ownerSession.q.Tools.(memoryInspectTools).EditMemory(ctx, "save-secret", app.MemoryEdit{Append: secret}); err != nil {
+		t.Fatal(err)
+	}
+	indexBefore, err := ownerSession.q.Tools.(memoryInspectTools).MemoryIndex(ctx)
+	if err != nil || len(indexBefore.Entries) != 1 {
+		t.Fatalf("owner memory before = %+v, %v", indexBefore, err)
+	}
+	bgTask, err := ownerSession.q.Tools.(app.BackgroundTools).AddBackgroundWork(ctx, "bg-forget", "Research", "Inspect current memory.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishTurn(t, f, ownerSession, owner.Key, first.ResourceID)
+
+	f.h.tickBackgroundTasks(ctx)
+	bgWorker := fixtureReceive(t, f.p.sessions)
+	bgPrompt := fixtureReceive(t, f.p.sent)
+	if bgWorker.q.Bot.Key.BotID != "thread-"+bgTask.ID {
+		t.Fatalf("unexpected worker: %+v", bgWorker.q.Bot.Key)
+	}
+	if bgWorker.q.Tools.(app.ToolVisibility).ToolVisible("edit_memory") {
+		t.Fatal("add_work worker advertised edit_memory")
+	}
+	if err = bgWorker.q.Tools.(memoryInspectTools).EditMemory(ctx, "repersist", app.MemoryEdit{Append: secret}); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("add_work worker direct EditMemory = %v, want pa_scope_denied", err)
+	}
+
+	// Owner forgets the fact while the background worker is still running.
+	service, err := f.h.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Forget(ctx, app.ForgetRequest{
+		Command:          pa.Command{Key: owner.Key, Operation: pa.ForgetOperation, IdempotencyKey: "forget-live"},
+		Project:          owner.Project,
+		ExpectedRevision: indexBefore.Revision,
+		SourceIDs:        []string{indexBefore.Entries[0].ID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Any tool call on the stale worker is now refused, and finishing cannot
+	// publish an answer built from the forgotten memory.
+	if _, err = bgWorker.q.Tools.(memoryInspectTools).MemoryIndex(ctx); pa.Code(err) != pa.ContextStale {
+		t.Fatalf("stale worker MemoryIndex after owner Forget = %v, want pa_context_stale", err)
+	}
+	bgWorker.reply <- app.PromptResult{FinalText: "Stale answer referencing " + secret}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, bgWorker.q.Bot.Key, bgPrompt.Turn.ID)
+		return err == nil && turn.State == pa.TurnFailed
+	})
+	workerExport, err := f.h.store.Export(ctx, bgWorker.q.Bot.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range workerExport.Messages {
+		if strings.Contains(m.Text, secret) {
+			t.Fatalf("worker published answer after owner Forget: %+v", m)
+		}
+	}
+	if got := liveMemory(t, f, owner.Key); len(got) != 0 {
+		t.Fatalf("forgotten fact reappeared in owner memory: %+v", got)
+	}
+}
+
+func TestLeadCanStillContactHiddenPermanentBotAfterSchema19(t *testing.T) {
+	ctx := t.Context()
+	f := newHostFixture(t)
+	f.start(t)
+	f.enable(t)
+	lead, hidden := f.create(t, "lead"), f.create(t, "hidden-specialist")
+
+	const specialistRule = "Specialist private checklist."
+	setup, err := f.send(t, hidden, "Remember specialist checklist.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hSession := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	if err = hSession.q.Tools.(memoryInspectTools).EditMemory(ctx, "spec-1", app.MemoryEdit{Append: specialistRule}); err != nil {
+		t.Fatal(err)
+	}
+	finishTurn(t, f, hSession, hidden.Key, setup.ResourceID)
+
+	// Mark lead as Lead and hide the specialist Bot.
+	curLead, err := f.h.store.Bot(ctx, lead.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	curLead.Lead = true
+	if _, err = f.h.store.Commit(ctx, app.Mutation{
+		Command:         pa.Command{Key: lead.Key, Operation: pa.EditOperation, IdempotencyKey: "make-lead", ContentHash: strings.Repeat("a", 64)},
+		ExpectedVersion: curLead.Version,
+		Bot:             &curLead,
+		DesignateLead:   true,
+		Receipt:         pa.Receipt{ID: "make-lead", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	curHidden, err := f.h.store.Bot(ctx, hidden.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	curHidden.Hidden = true
+	if _, err = f.h.store.Commit(ctx, app.Mutation{
+		Command:         pa.Command{Key: hidden.Key, Operation: pa.EditOperation, IdempotencyKey: "hide-bot", ContentHash: strings.Repeat("b", 64)},
+		ExpectedVersion: curHidden.Version,
+		Bot:             &curHidden,
+		Receipt:         pa.Receipt{ID: "hide-bot", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	sender, ex, err := peerRequest(t, f, lead, pa.BotMessageRequest{
+		TargetBotID: hidden.Key.BotID, Text: "Share your specialist checklist.", IdempotencyKey: "lead-hidden",
+	})
+	if err != nil || ex.MainConversation || ex.RequestWorkerID == "" {
+		t.Fatalf("Lead request to hidden permanent Bot did not route to background worker: %+v, %v", ex, err)
+	}
+	finishTurn(t, f, sender, lead.Key, ex.SourceTurnID)
+	f.h.tickBackgroundTasks(ctx)
+	worker := fixtureReceive(t, f.p.sessions)
+	prompt := fixtureReceive(t, f.p.sent)
+	if opening := fixtureOpening(t, prompt); !strings.Contains(opening, specialistRule) {
+		t.Fatalf("hidden Bot worker lacked owner memory: %q", opening)
+	}
+	worker.reply <- app.PromptResult{FinalText: specialistRule}
+	follow := fixtureReceive(t, f.p.sessions)
+	reply := fixtureReceive(t, f.p.sent)
+	if follow.q.Bot.Key != lead.Key || !strings.Contains(reply.Text, specialistRule) {
+		t.Fatalf("hidden Bot reply did not reach Lead: %+v", reply)
+	}
+	finishTurn(t, f, follow, lead.Key, reply.Turn.ID)
 }

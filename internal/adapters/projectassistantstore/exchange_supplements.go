@@ -136,7 +136,7 @@ func appendSupplementInput(ctx context.Context, tx *sql.Tx, a *aggregate, x pa.E
 		return pa.Turn{}, pa.Message{}, failure(pa.CapacityFull, "exchange_supplement_queue")
 	}
 	t := pa.Turn{ID: input.TurnID, Fence: exchangeFence(*a), MessageID: input.TurnID + "-input", State: pa.TurnQueued,
-		Origin: pa.BotRequestOrigin, ExchangeID: x.ID, ExchangeSupplement: true, Hops: x.Hops, IdempotencyKey: input.TurnID}
+		Origin: pa.BotRequestOrigin, ExchangeID: x.ID, MainPeerRequest: x.MainConversation, ExchangeSupplement: true, Hops: x.Hops, IdempotencyKey: input.TurnID}
 	m := pa.Message{ID: t.MessageID, Fence: t.Fence, TurnID: t.ID, Kind: pa.NoticeMessage, Text: input.Text, At: input.At,
 		Notice: &pa.NoticeRef{Key: pa.NoticeExchangeSupplement, Requester: input.Requester}}
 	write := exchangeMutation(*a, t.ID, input.At, &t, []pa.Message{m})

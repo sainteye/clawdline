@@ -7,18 +7,19 @@ thread between the pair, with the recipient handling work in its main
 conversation. Schema 19 (2026-12-02) enables `peer_requests_in_main` by default
 for all visible Bots on the same machine and migrates existing visible Bots to
 it, so every recipient answers with its own conversation history and memory
-instead of an isolated worker. An exchange still keeps its admission route for
-its entire life, including through restart. Cross-machine requests keep their
-separate execution path.
+instead of an isolated worker. Hidden permanent Bots (when contacted by the Lead
+in a direct user turn) keep the `thread-*` worker path. An exchange still keeps
+its admission route for its entire life, including through restart. Cross-machine
+requests keep their separate execution path.
 
-Any background worker (`thread-*`, whether created by `add_work` or by an
-explicitly opted-out `peer_requests_in_main=0` exchange) inherits and reads its
-owning Bot's live memory (for opening prompts and `read_memory` / `search_memory`
-/ `memory_detail`, with full provenance and forget checks). Isolated routine
+Any background worker (`thread-*`, whether created by `add_work` or for a hidden
+Bot) inherits and reads its owning Bot's live memory (for opening prompts and
+`read_memory` / `search_memory` / `memory_detail`, with full provenance and
+owner-forget checks) and cannot directly mutate owner memory. Isolated routine
 runs also receive the Bot's current memory and shared memory at opening, and a
-fresh main-conversation session opened for a peer request, peer reply, or
-main-chat follow-up retains recent main-chat continuation quotes after the last
-manual New Session boundary.
+fresh main-conversation session opened for a peer request, peer reply,
+supplement, or main-chat follow-up retains recent main-chat continuation quotes
+after the last manual New Session boundary.
 
 In the recipient's main conversation, the person's queued messages run before
 queued Bot requests. Common requests should answer or delegate within one

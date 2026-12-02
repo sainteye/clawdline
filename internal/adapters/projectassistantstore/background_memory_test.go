@@ -101,23 +101,94 @@ func TestBackgroundWorkerInheritsOwnerMemoryAndRejectsStaleUpdates(t *testing.T)
 	}); err != nil || !strings.Contains(seen, third.Text) {
 		t.Fatalf("updated worker WithCurrent = %q, err=%v", seen, err)
 	}
+
+	// Direct store reads on the worker key match owner memory; direct memory
+	// writes on a worker key are refused so the worker cannot diverge.
+	idx, err := s.MemoryIndex(testContext, worker)
+	if err != nil || idx.Revision != nextRev.Revision || len(idx.Entries) != 2 {
+		t.Fatalf("worker direct MemoryIndex = %+v, %v", idx, err)
+	}
+	viewState, _, detailText, err := s.ReadMemory(testContext, worker, "rule-1")
+	if err != nil || viewState.Key != worker || detailText != first.Text {
+		t.Fatalf("worker direct ReadMemory = %+v %q %v", viewState, detailText, err)
+	}
+	workerWrite := pa.MemoryEntry{
+		ID: "bad-worker-write", Key: worker, Project: owner.Project,
+		Text: "Must never write directly to worker.", Revision: nextRev.Revision,
+		Sources: []pa.MemorySource{{ID: "src-w", Key: worker, Project: owner.Project, Kind: "bot", Revision: nextRev.Revision}},
+	}
+	if _, err = s.Save(testContext, app.MemoryWrite{Command: command(worker, pa.MemorySaveOperation, "save-worker"), Entry: workerWrite, ExpectedRevision: nextRev.Revision}); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("direct worker Save = %v, want pa_scope_denied", err)
+	}
+	if _, err = s.Forget(testContext, app.ForgetRequest{Command: command(worker, pa.ForgetOperation, "forget-worker"), Project: owner.Project, ExpectedRevision: nextRev.Revision, SourceIDs: []string{"rule-1"}}); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("direct worker Forget = %v, want pa_scope_denied", err)
+	}
 }
 
 func TestInstallerMigratesSchema18ToMainPeerRequests(t *testing.T) {
 	db, s, _ := testDB(t)
 	visible := seed(t, s, "visible")
+	hidden := seed(t, s, "hidden")
+	hidden.Hidden = true
+	hidden.Version++
+	if _, err := s.Commit(testContext, app.Mutation{
+		Command: command(hidden.Key, pa.EditOperation, "hide"), ExpectedVersion: hidden.Version - 1,
+		Bot: &hidden, Receipt: pa.Receipt{ID: "hide", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Seed a real background worker row alongside visible and hidden Bots.
+	now := time.Now().UTC()
+	fence := populate(t, s, visible, pa.EffectAccepted)
+	task := pa.BackgroundTask{ID: "mig-bg", Fence: fence, OriginTurnID: "turn", Title: "Check", Brief: "Brief", CreatedAt: now}
+	if _, err := s.AdmitBackgroundTask(testContext, command(visible.Key, pa.DispatchOperation, "admit-mig"), task); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := s.Export(testContext, visible.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doneTurn := exported.Turns[0]
+	doneTurn.State = pa.TurnSucceeded
+	exported.Conversation.ActiveTurnID = ""
+	if _, err = s.Commit(testContext, app.Mutation{
+		Command: command(visible.Key, pa.SendOperation, "done-mig"), ExpectedVersion: exported.Bot.Version,
+		Conversation: &exported.Conversation, Turn: &doneTurn, Receipt: pa.Receipt{ID: "done-mig", State: pa.EffectDelivered},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	worker, err := s.StartBackgroundTask(testContext, visible.Key, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate pre-v19 states: visible=0, hidden=1, worker=1.
 	useBackgroundPeerWorker(t, s, visible.Key)
+	if _, err := db.ExecContext(testContext, `UPDATE project_assistant_bots SET peer_requests_in_main=1 WHERE machine=? AND bot IN (?,?)`,
+		visible.Key.MachineID, hidden.Key.BotID, worker.BotID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.ExecContext(testContext, `UPDATE project_assistant_schema SET version=18 WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
 	if err := (Installer{}).Install(testContext, db); err != nil {
 		t.Fatal(err)
 	}
-	var version, main int
+	var version int
 	if err := db.QueryRowContext(testContext, `SELECT version FROM project_assistant_schema WHERE id=1`).Scan(&version); err != nil || version != pa.SchemaVersion {
 		t.Fatalf("schema version = %d, %v", version, err)
 	}
-	if err := db.QueryRowContext(testContext, `SELECT peer_requests_in_main FROM project_assistant_bots WHERE machine=? AND bot=?`, visible.Key.MachineID, visible.Key.BotID).Scan(&main); err != nil || main != 1 {
-		t.Fatalf("migrated visible bot peer_requests_in_main = %d, %v", main, err)
+	for _, tc := range []struct {
+		key  pa.BotKey
+		want int
+	}{
+		{visible.Key, 1},
+		{hidden.Key, 0},
+		{worker, 0},
+	} {
+		var main int
+		if err := db.QueryRowContext(testContext, `SELECT peer_requests_in_main FROM project_assistant_bots WHERE machine=? AND bot=?`, tc.key.MachineID, tc.key.BotID).Scan(&main); err != nil || main != tc.want {
+			t.Fatalf("bot %s peer_requests_in_main = %d, want %d (err=%v)", tc.key.BotID, main, tc.want, err)
+		}
 	}
 }

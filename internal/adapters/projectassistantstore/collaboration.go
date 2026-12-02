@@ -245,6 +245,9 @@ func exchangeApply(ctx context.Context, tx *sql.Tx, a *aggregate, m app.Mutation
 	if a.Bot.Key != m.Command.Key || a.Bot.Version != m.ExpectedVersion {
 		return failure(pa.StaleVersion, "exchange_bot")
 	}
+	if err := syncBackgroundMemory(ctx, tx, a, m); err != nil {
+		return err
+	}
 	if err := applyMutation(a, m); err != nil {
 		return err
 	}
@@ -343,6 +346,9 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 	if err = tx.QueryRowContext(ctx, `SELECT peer_requests_in_main FROM project_assistant_bots WHERE machine=? AND bot=?`, b.Bot.Key.MachineID, b.Bot.Key.BotID).Scan(&x.MainConversation); err != nil {
 		return x, err
 	}
+	if b.Bot.Hidden {
+		x.MainConversation = false
+	}
 	x.RequestAt = q.At
 	x.Title = pa.BotRequestTitle(x.Title, x.Request)
 	var mb app.Mutation
@@ -422,6 +428,14 @@ func (s *Store) StartExchange(ctx context.Context, fence pa.Fence, turn, id stri
 		x.DestinationProject() != fence.Project || !exchangeRequestTurn(x, t) || !x.Outstanding() {
 		return failure(pa.ScopeDenied, "exchange_start")
 	}
+	a, err := load(ctx, tx, x.Source.Key)
+	if err != nil && pa.Code(err) != pa.NotFound {
+		return err
+	}
+	if err == nil && (a.Bot.Project != x.Project || a.Conversation.ID != x.Source.ConversationID) {
+		return failure(pa.ScopeDenied, "exchange_source")
+	}
+	leadDirect := err == nil && a.Bot.Lead && pa.DirectUserTurn(a.Turns[x.SourceTurnID])
 	if x.RequestWorkerID == "" {
 		if b.Bot.Hidden || b.BackgroundOwner != nil {
 			return failure(pa.ScopeDenied, "exchange_recipient")
@@ -431,20 +445,13 @@ func (s *Store) StartExchange(ctx context.Context, fence pa.Fence, turn, id stri
 		if err != nil {
 			return err
 		}
-		if b.BackgroundOwner == nil || *b.BackgroundOwner != x.Target.Key || owner.Bot.Hidden ||
+		if b.BackgroundOwner == nil || *b.BackgroundOwner != x.Target.Key || (owner.Bot.Hidden && !leadDirect) ||
 			owner.Bot.Project != x.DestinationProject() || owner.Conversation.ID != x.Target.ConversationID {
 			return failure(pa.ScopeDenied, "exchange_recipient")
 		}
 	}
 	if x.Outcome == pa.ExchangeSent || x.Outcome == pa.ExchangeWorking {
 		return nil
-	}
-	a, err := load(ctx, tx, x.Source.Key)
-	if err != nil && pa.Code(err) != pa.NotFound {
-		return err
-	}
-	if err == nil && (a.Bot.Project != x.Project || a.Conversation.ID != x.Source.ConversationID) {
-		return failure(pa.ScopeDenied, "exchange_source")
 	}
 	prior := x.Revision
 	x.Revision++
