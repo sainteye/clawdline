@@ -56,8 +56,12 @@ func (b *Bridge) resolvePendingLocked(err error) {
 }
 
 // revokeApprovalLocked is shared by a stop and by turning control off: the
-// temporary window, the waiting request and the cached picture all go.
+// holder's approval, the temporary window, the waiting request and the
+// cached picture all go.
 func (b *Bridge) revokeApprovalLocked(code computer.RefusalCode, message string) {
+	if b.holder != nil {
+		b.holder.approved = false
+	}
 	b.approvedUntil = time.Time{}
 	b.lastView = nil
 	b.resolvePendingLocked(computer.Refuse(code, message))

@@ -10217,6 +10217,24 @@
   },
   {
     "Register": "daemon",
+    "Name": "computer.approval_wait_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 120,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
     "Name": "computer.audit_page_rows",
     "Class": "buffer",
     "Unit": "rows",

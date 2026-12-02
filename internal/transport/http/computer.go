@@ -125,8 +125,8 @@ func (s *Server) computer() *computerbridge.Bridge {
 	}
 	s.computerCtl.bridge = computerbridge.New(computerbridge.Options{
 		StateDir: stateDir, Driver: driver, Liveness: computerLiveness{s},
-		Secret:    computer.FailClosedSecretVerifier{},
-		BotPolicy: s.computerBotPolicy,
+		Secret:          computer.FailClosedSecretVerifier{},
+		BotPolicy:       s.computerBotPolicy,
 		Platform:        computerbridge.Platform{BackgroundPixelVerified: background},
 		RequireApproval: !s.computerCtl.skipApproval,
 	})

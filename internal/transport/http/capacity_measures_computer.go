@@ -26,6 +26,7 @@ func (s *Server) computerCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		capacity.ComputerCallSeconds:         guard("per-call deadline"),
 		capacity.ComputerLockWaitSeconds:     guard("per-waiter deadline"),
+		capacity.ComputerApprovalWaitSeconds: guard("per-request approval wait"),
 		capacity.ComputerLockWaiters:         live(func(st computerbridge.Status) int { return st.Waiters }),
 		capacity.ComputerHolderLapseSeconds:  guard("per-holder lapse"),
 		capacity.ComputerAuditRows:           live(func(st computerbridge.Status) int { return st.AuditRows }),

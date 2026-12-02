@@ -1772,6 +1772,8 @@
   "capacityRow.cloud.viewer_rekey_pending.what": "How many content-key exchanges one browser client may hold at once. Only an explicitly paired machine can answer; read-only browsers are eligible.",
   "capacityRow.computer.allowlist_apps.full": "Adding another app is refused until you remove one.",
   "capacityRow.computer.allowlist_apps.what": "How many apps you may allow agents to use.",
+  "capacityRow.computer.approval_wait_seconds.full": "The agent's action is refused as timed out and never runs; the agent can ask again.",
+  "capacityRow.computer.approval_wait_seconds.what": "How long an agent's computer action waits for you to approve it.",
   "capacityRow.computer.audit_page_rows.full": "Older records are shown on the next page instead.",
   "capacityRow.computer.audit_page_rows.what": "How many computer action records one view of the record list shows.",
   "capacityRow.computer.audit_row_bytes.full": "A longer app name or detail is shortened; the action is still recorded.",

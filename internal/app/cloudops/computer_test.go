@@ -15,6 +15,8 @@ func computerOperationCases() []operationCase {
 		{"computer-status", "GET", "status", ""},
 		{"computer-settings-read", "GET", "settings", ""},
 		{"computer-audit", "GET", "audit", ""},
+		{"computer-preview", "GET", "preview", ""},
+		{"computer-approval", "POST", "approval", `{"decision":"once","id":"approval-1"}`},
 		{"computer-settings-write", "POST", "settings", `{"enabled":false}`},
 		{"computer-control", "POST", "control", `{"action":"takeover","panel_id":"panel-1"}`},
 		{"computer-stop", "POST", "stop", `{}`},
