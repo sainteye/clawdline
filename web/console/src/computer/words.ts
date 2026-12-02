@@ -36,6 +36,14 @@ export function auditOutcomeWord(outcome: string): string {
   return key ? cw(key) : outcome
 }
 
+/** The record's operation name in the person's language; unknown operations stay as written. */
+export function auditOpWord(op: string): string {
+  if (!op) return op
+  const id = `op.${op}` as ComputerWord
+  const said = cw(id)
+  return said && said !== `computer.${id}` ? said : op
+}
+
 /** Report an error after the panel that would have shown it was removed. */
 export function notifyHandbackFailure(error: unknown): void {
   const message = cw("handbackFailed", { reason: computerWhy(error) })

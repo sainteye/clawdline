@@ -114,7 +114,7 @@ func TestInstallArchives(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			bin := filepath.Join(state, "bin")
+			bin := filepath.Join(state, driverBinDirName)
 			if runtime.GOOS != "windows" {
 				stat, err := os.Stat(bin)
 				if err != nil || stat.Mode().Perm() != 0o700 {
@@ -218,7 +218,7 @@ func TestReceiptCannotMoveBinaryPin(t *testing.T) {
 	if err := installRelease(t.Context(), InstallOptions{StateDir: state, BaseURL: server.URL}, manifest, "fixture"); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(state, "bin")
+	bin := filepath.Join(state, driverBinDirName)
 	target := manifest.Targets["fixture"]
 	expected := recordFor(manifest, "fixture", target)
 	changed := "different executable"
@@ -249,7 +249,7 @@ func assertFile(t *testing.T, path, expected string) {
 
 func assertNothingInstalled(t *testing.T, state string) {
 	t.Helper()
-	files, err := os.ReadDir(filepath.Join(state, "bin"))
+	files, err := os.ReadDir(filepath.Join(state, driverBinDirName))
 	if err != nil || len(files) != 0 {
 		t.Fatalf("failed archive landed files: %v, %v", files, err)
 	}

@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react"
 import { identityOf, useRead } from "../../reads/hooks.js"
 import { computerApi, ComputerRefusal, type ComputerApi, refusalCode, type ComputerAuditRow, type ComputerSettings, type ComputerSettingsUpdate, type ComputerStatus } from "../../computer/api.js"
 import { useComputerMachine, type captureComputerMachine } from "../../computer/machine.js"
-import { auditOutcomeWord, cw, computerFailure, computerRefusalReason, computerWhy } from "../../computer/words.js"
+import { auditOpWord, auditOutcomeWord, cw, computerFailure, computerRefusalReason, computerWhy } from "../../computer/words.js"
 import { GRANT_CHOICES, driverWord, grantState, permissionWord, withApp, withoutApp } from "../../computer/settings-model.js"
 import { Switch } from "./Switch.js"
 import { nextWord } from "../../next-strings.js"
@@ -260,7 +260,7 @@ export function AuditLine({ row }: { row: ComputerAuditRow }) {
   const when = new Date(row.time)
   return <li className={row.outcome === "refused" ? "refused" : ""}>
     <time dateTime={row.time}>{Number.isNaN(when.getTime()) ? row.time : when.toLocaleString(document.documentElement.lang || undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>
-    <span>{who}</span><code>{row.op}</code>{row.app && <span className="computer-audit-app">{row.app}</span>}
+    <span>{who}</span><span className="computer-audit-op" title={row.op}>{auditOpWord(row.op)}</span>{row.app && <span className="computer-audit-app">{row.app}</span>}
     {row.text_length ? <span>{cw("auditTyped", { count: row.text_length })}</span> : null}
     <span title={row.refusal_code}>{row.outcome === "refused" ? cw("auditRefused", { code: computerRefusalReason(row.refusal_code ?? "") }) : auditOutcomeWord(row.outcome)}</span>
   </li>

@@ -285,7 +285,7 @@ func exchange(ctx context.Context, conn deadlineStream, body []byte) (json.RawMe
 	}
 	line, err := bufio.NewReader(io.LimitReader(conn, MaxResponseBytes+1)).ReadBytes('\n')
 	if len(line) > MaxResponseBytes {
-		return nil, fmt.Errorf("%w: response exceeds 4 MiB", ErrDriverProtocol)
+		return nil, fmt.Errorf("%w: response exceeds 12 MiB", ErrDriverProtocol)
 	}
 	if err != nil {
 		if errors.Is(err, io.EOF) {

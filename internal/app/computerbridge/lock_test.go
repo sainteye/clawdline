@@ -283,12 +283,12 @@ func TestCallWaitsForPersonSnapshotWithNoHolder(t *testing.T) {
 
 func TestBusyNameWithoutHolder(t *testing.T) {
 	e := newEnv(t, nil)
-	if n := e.b.busyNameLocked(); n != "the computer" {
-		t.Fatalf("no holder, no person: %q", n)
+	if n := e.b.busyNameLocked(); n != "a person" {
+		t.Fatalf("no holder, viewing snapshot: %q; want a person", n)
 	}
 	e.b.human = &computer.HumanControl{DeviceID: "d", PanelID: "p"}
 	if n := e.b.busyNameLocked(); n != "a person" {
-		t.Fatalf("person: %q", n)
+		t.Fatalf("person takeover: %q; want a person", n)
 	}
 }
 
@@ -335,4 +335,20 @@ func (k *killStops) QuarantineKill(context.Context) error {
 	k.state = computer.DriverStopped
 	k.mu.Unlock()
 	return nil
+}
+
+func TestUpdateSettingsRecordsAudit(t *testing.T) {
+	e := newEnv(t, nil)
+	e.enable(t, computer.AppPolicyAllowlist, "com.apple.finder")
+	rows := e.b.Audit(nil, 10)
+	found := false
+	for _, r := range rows {
+		if r.Person && r.Op == "update_settings" && r.Outcome == "ok" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected update_settings audit row, got %+v", rows)
+	}
 }

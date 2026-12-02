@@ -85,7 +85,6 @@ func (b *Bridge) UpdateSettings(s computer.Settings) error {
 		return err
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	prev := b.settings
 	if prev.Stopped {
 		s.Stopped = true
@@ -95,12 +94,16 @@ func (b *Bridge) UpdateSettings(s computer.Settings) error {
 	b.advanceControlLocked()
 	if err := b.persistSettingsLocked(); err != nil {
 		if !s.Enabled || s.Stopped {
+			b.mu.Unlock()
 			return err // a tightening stays in memory
 		}
 		b.settings = prev
+		b.mu.Unlock()
 		return err
 	}
 	b.stateError = false
+	b.mu.Unlock()
+	_ = b.audit.append(AuditRow{Person: true, Op: "update_settings", Outcome: "ok"})
 	return nil
 }
 

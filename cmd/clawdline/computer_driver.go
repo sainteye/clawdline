@@ -211,7 +211,7 @@ func normalizeToolResult(res cuadriver.ToolResult) (computer.CallResponse, error
 			// A capture larger than a snapshot may still shrink to one once
 			// re-encoded, so only what no driver line could carry is refused
 			// before decoding.
-			if base64.StdEncoding.DecodedLen(len(c.Data)) > computerbridge.MaxDriverLineBytes {
+			if len(c.Data) > computerbridge.MaxDriverLineBytes {
 				return computer.CallResponse{}, computer.Refuse(computer.CodeResultTooLarge, "the captured picture is too large")
 			}
 			raw, err := base64.StdEncoding.DecodeString(c.Data)
@@ -278,16 +278,16 @@ func isJSONObject(s string) bool {
 	return false
 }
 
-// maxUnixSocketPath is the longest socket path every supported Unix
-// accepts (sun_path is 104 bytes on macOS, including its terminator).
-const maxUnixSocketPath = 95
+// unixSunPathBytes is the operating-system sockaddr_un.sun_path budget that
+// every supported Unix accepts (104 bytes on macOS, including its terminator).
+const unixSunPathBytes = 95
 
 // driverRuntimeDir keeps the driver's socket under the state directory when
 // its path fits a Unix socket address, and otherwise moves it to a short
 // per-user directory under the system temporary directory. Windows uses a
 // named pipe, so the state directory always serves.
 func driverRuntimeDir(stateDir string) string {
-	if runtime.GOOS == "windows" || len(filepath.Join(stateDir, "cua", "cua.sock")) <= maxUnixSocketPath {
+	if runtime.GOOS == "windows" || len(filepath.Join(stateDir, "cua", "cua.sock")) <= unixSunPathBytes {
 		return ""
 	}
 	return filepath.Join(os.TempDir(), fmt.Sprintf("clawdline-%d", os.Getuid()))
