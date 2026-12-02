@@ -157,6 +157,44 @@ func TestNativeContextWaitsForTheAuthoritativeNativeIdentity(t *testing.T) {
 	}
 }
 
+func TestGeminiContextKeepsTheOpeningUsageForTheBoundSession(t *testing.T) {
+	c := &Client{agent: pa.Gemini, fence: testFence()}
+	if err := contextUpdate(t, c, "pending-session", `{"sessionUpdate":"usage_update","used":0,"size":1048576}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.NativeContext(); got.UsageKnown {
+		t.Fatal("unbound metadata acquired authority", got)
+	}
+	c.sessionID = "other-session"
+	if got := c.NativeContext(); got.UsageKnown {
+		t.Fatal("a different session inherited the opening usage", got)
+	}
+	c.sessionID = "pending-session"
+	if got := c.NativeContext(); !got.UsageKnown || got.UsedTokens != 0 || got.WindowTokens != 1048576 {
+		t.Fatal("the matching Gemini session lost its opening usage", got)
+	}
+}
+
+func TestGrokContextIgnoresReplayedAndNonOccupancyMetadata(t *testing.T) {
+	c := &Client{
+		agent: pa.Grok, sessionID: "session", turnID: "turn", fence: testFence(),
+		nativeContext: app.NativeContextState{NativeSessionID: "session", UsageKnown: true, UsedTokens: 20_000, WindowTokens: 256_000},
+	}
+	for _, meta := range []string{
+		`{"totalTokens":90000,"isReplay":true}`,
+		`{"usage":{"totalTokens":90000}}`,
+		`{"totalTokens":"90000"}`,
+	} {
+		f := frame{Method: "session/update", Params: json.RawMessage(`{"sessionId":"session","update":{"sessionUpdate":"session_info_update"},"_meta":` + meta + `}`)}
+		if err := c.handle(f); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.NativeContext(); !got.UsageKnown || got.UsedTokens != 20_000 || got.WindowTokens != 256_000 {
+			t.Fatalf("unrelated metadata %s changed occupancy: %+v", meta, got)
+		}
+	}
+}
+
 func TestNativeContextDoesNotCombineUnboundIdentities(t *testing.T) {
 	c := &Client{fence: testFence()}
 	if err := contextUpdate(t, c, "first-session", `{"sessionUpdate":"usage_update","used":8,"size":100}`); err != nil {

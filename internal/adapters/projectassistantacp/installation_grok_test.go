@@ -63,6 +63,58 @@ func TestGrokBotNewAndResumeUseOwnedToolsAndWaitForReply(t *testing.T) {
 	}
 }
 
+func TestGrokBotReportsContextAcrossAnACPReply(t *testing.T) {
+	for _, mode := range []string{"grok-scripted", "grok-no-context"} {
+		t.Run(mode, func(t *testing.T) {
+			p, q, _ := configuredProvider(t, pa.Grok, mode)
+			events := make(chan struct{}, 1)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			session, err := p.Open(ctx, q, func(context.Context, app.ProtocolEvent) error {
+				select {
+				case events <- struct{}{}:
+				default:
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := session.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			reader := nativeContextReader(t, session)
+			assertUsage := func(used, window int64) {
+				t.Helper()
+				got := reader.NativeContext()
+				if mode == "grok-no-context" {
+					used, window = 0, 0
+				}
+				if got.UsageKnown != (window > 0) || got.UsedTokens != used || got.WindowTokens != window {
+					t.Errorf("context = %+v, want %d/%d", got, used, window)
+				}
+			}
+			assertUsage(20_000, 256_000)
+			pending, err := session.Send(ctx, app.PromptRequest{Turn: pa.Turn{ID: "grok-turn", Fence: q.Binding.Fence}, Text: "Scripted test input"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-events:
+			case <-ctx.Done():
+				t.Fatal("Grok reply did not stream", ctx.Err())
+			}
+			assertUsage(21_000, 256_000)
+			if reply, err := pending.Wait(ctx); err != nil || reply.FinalText != "Scripted Grok reply" {
+				t.Fatalf("reply=%q err=%v", reply.FinalText, err)
+			}
+			assertUsage(23_000, 500_000)
+		})
+	}
+}
+
 func TestGrokBotRequiresCachedPersonalLoginBeforeNativeSession(t *testing.T) {
 	for mode, field := range map[string]string{"grok-signed-out": "grok_login", "grok-backed-key": "grok_auth_mode_unsupported"} {
 		t.Run(mode, func(t *testing.T) {

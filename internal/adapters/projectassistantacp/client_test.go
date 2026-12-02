@@ -57,6 +57,7 @@ func TestACPTestPeer(t *testing.T) {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 1024), 2<<20)
 	var promptID json.RawMessage
+	var grokPromptFinished bool
 	for scanner.Scan() {
 		var f frame
 		if json.Unmarshal(scanner.Bytes(), &f) != nil {
@@ -95,7 +96,7 @@ func TestACPTestPeer(t *testing.T) {
 				}
 				send(frame{ID: f.ID, Result: raw(map[string]any{"_meta": map[string]any{"auth_mode": "Oidc", "backend_billed": mode == "grok-backed-key"}})})
 			case "session/new", "session/resume":
-				if mode != "grok-scripted" {
+				if mode != "grok-scripted" && mode != "grok-no-context" {
 					os.Exit(11)
 				}
 				path := os.Getenv("CLAWDLINE_ACP_PARAMS_FILE")
@@ -104,8 +105,27 @@ func TestACPTestPeer(t *testing.T) {
 				}
 				send(frame{Method: "session/update", Params: raw(map[string]any{"sessionId": sessionID, "update": map[string]string{"sessionUpdate": "current_mode_update", "currentModeId": "build"}})})
 				send(frame{ID: f.ID, Result: raw(map[string]any{"sessionId": sessionID, "modes": map[string]string{"currentModeId": "build"}})})
+			case "_x.ai/session/info":
+				var request struct{ SessionID string }
+				if json.Unmarshal(f.Params, &request) != nil || request.SessionID != sessionID {
+					os.Exit(17)
+				}
+				if mode == "grok-no-context" {
+					continue
+				}
+				used, total := 20_000, 256_000
+				if grokPromptFinished {
+					used, total = 23_000, 500_000
+				}
+				send(frame{ID: f.ID, Result: raw(map[string]any{"result": map[string]any{
+					"sessionId": sessionID, "context": map[string]int{"used": used, "total": total},
+				}})})
 			case "session/prompt":
-				send(frame{Method: "session/update", Params: raw(map[string]any{"sessionId": sessionID, "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "Scripted Grok reply"}}})})
+				send(frame{Method: "session/update", Params: raw(map[string]any{"sessionId": sessionID,
+					"_meta":  map[string]int{"totalTokens": 21_000},
+					"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "Scripted Grok reply"}},
+				})})
+				grokPromptFinished = true
 				send(frame{ID: f.ID, Result: raw(map[string]string{"stopReason": "end_turn"})})
 			default:
 				os.Exit(13)

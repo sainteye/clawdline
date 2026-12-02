@@ -2,6 +2,7 @@ package projectassistantacp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"unicode"
@@ -133,6 +134,68 @@ func (c *Client) updateNativeContext(sessionID, kind string, commands, used, siz
 		}
 	}
 	return nil
+}
+
+// Grok's /context uses this read-only extension. Take a snapshot after model
+// selection and another after the reply, since the window or occupancy can change.
+func (c *Client) refreshGrokContext(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, c.l.WriteTimeout)
+	defer cancel()
+	sid := c.SessionID()
+	pending, err := c.begin(ctx, "_x.ai/session/info", map[string]string{"sessionId": sid})
+	if err != nil {
+		return
+	}
+	var answer response
+	select {
+	case answer = <-pending.ch:
+	case <-ctx.Done():
+		// Missing optional metadata leaves the prompt and other RPCs alone.
+		c.mu.Lock()
+		c.removePending(pending.id)
+		c.mu.Unlock()
+	}
+	var reply struct {
+		Error  json.RawMessage `json:"error"`
+		Result struct {
+			SessionID string `json:"sessionId"`
+			Context   struct {
+				Used  *int64 `json:"used"`
+				Total *int64 `json:"total"`
+			} `json:"context"`
+		} `json:"result"`
+	}
+	valid := answer.err == nil && json.Unmarshal(answer.value, &reply) == nil &&
+		(len(reply.Error) == 0 || string(reply.Error) == "null") && reply.Result.SessionID == sid
+	used, total := reply.Result.Context.Used, reply.Result.Context.Total
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sessionID != sid || c.failure != nil || c.cancelled {
+		return
+	}
+	if c.nativeContext.NativeSessionID != sid {
+		c.nativeContext = app.NativeContextState{NativeSessionID: sid}
+	}
+	c.nativeContext.UsageKnown = valid && used != nil && total != nil && *used >= 0 && *total > 0
+	c.nativeContext.UsedTokens, c.nativeContext.WindowTokens = 0, 0
+	if c.nativeContext.UsageKnown {
+		c.nativeContext.UsedTokens, c.nativeContext.WindowTokens = *used, *total
+	}
+}
+
+// Grok's session/update reports the same occupancy as its session info, but
+// omits the window size. Pair it with the window of this session's snapshot.
+func (c *Client) applyGrokUsageLocked(sid string, meta json.RawMessage) {
+	if c.nativeContext.NativeSessionID != sid || !c.nativeContext.UsageKnown || c.failure != nil || c.cancelled {
+		return
+	}
+	var update struct {
+		Used   *int64 `json:"totalTokens"`
+		Replay bool   `json:"isReplay"`
+	}
+	if json.Unmarshal(meta, &update) == nil && update.Used != nil && *update.Used >= 0 && !update.Replay {
+		c.nativeContext.UsedTokens = *update.Used
+	}
 }
 
 // UnconfirmedProcesses names the Agent processes that keep this session's

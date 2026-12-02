@@ -149,7 +149,11 @@ func newClient(p *Process, l Limits, fence pa.Fence, sink func(context.Context, 
 
 func (c *Client) initialize(ctx context.Context, q app.OpenRequest) error {
 	c.setRestartReadOnly(q.RestartReadOnly)
-	return c.initializeSession(ctx, q, false)
+	err := c.initializeSession(ctx, q, false)
+	if err == nil && q.Bot.Agent == pa.Grok && !c.discovery {
+		c.refreshGrokContext(ctx)
+	}
+	return err
 }
 
 func (c *Client) initializeSession(ctx context.Context, q app.OpenRequest, maintenance bool) error {
@@ -747,6 +751,9 @@ func (p *promptPending) Wait(ctx context.Context) (app.PromptResult, error) {
 	if result.StopReason == "max_tokens" || result.StopReason == "max_turn_requests" {
 		return app.PromptResult{}, refusal(pa.Unsupported, "prompt_"+result.StopReason)
 	}
+	if p.rpc.c.agent == pa.Grok {
+		p.rpc.c.refreshGrokContext(ctx)
+	}
 	return app.PromptResult{FinalText: result.Text, AnswerText: answer}, nil
 }
 
@@ -887,89 +894,7 @@ func (c *Client) event(id string) app.ProtocolEvent {
 func (c *Client) handle(f frame) error {
 	switch f.Method {
 	case "session/update":
-		var p struct {
-			SessionID string `json:"sessionId"`
-			Update    struct {
-				nativeTraceUpdate
-				MessageID    string          `json:"messageId"`
-				Commands     json.RawMessage `json:"availableCommands"`
-				Used         json.RawMessage `json:"used"`
-				Size         json.RawMessage `json:"size"`
-				CompactionID string          `json:"compactionId"`
-			} `json:"update"`
-		}
-		if json.Unmarshal(f.Params, &p) != nil {
-			return refusal(pa.Invalid, "update")
-		}
-		// Native agents can publish initial session metadata before session/new replies.
-		// Nothing is routed to the Bot until the native session is bound.
-		if (c.agent == pa.Grok || c.agent == pa.Gemini) && c.SessionID() == "" {
-			return nil
-		}
-		if p.Update.SessionUpdate == "usage_update" || p.Update.SessionUpdate == "available_commands_update" {
-			return c.updateNativeContext(p.SessionID, p.Update.SessionUpdate, p.Update.Commands, p.Update.Used, p.Update.Size)
-		}
-		if p.Update.SessionUpdate == "compaction_update" {
-			return c.updateNativeCompaction(p.SessionID, p.Update.CompactionID, p.Update.Status)
-		}
-		if p.Update.SessionUpdate == "config_option_update" {
-			return c.updateObservedModel(p.SessionID, f.Params)
-		}
-		if p.SessionID != c.SessionID() {
-			return refusal(pa.StaleGeneration, "native_session")
-		}
-		c.mu.Lock()
-		active := c.turnID != ""
-		c.mu.Unlock()
-		if !active {
-			return nil
-		}
-		if p.Update.SessionUpdate == "tool_call" {
-			c.mu.Lock()
-			c.segmentClosed, c.toolSinceText = true, true
-			c.mu.Unlock()
-			return c.traceUpdate(p.Update.nativeTraceUpdate)
-		}
-		if p.Update.SessionUpdate != "agent_message_chunk" {
-			if p.Update.SessionUpdate == "agent_thought_chunk" || p.Update.SessionUpdate == "plan" {
-				c.mu.Lock()
-				c.segmentClosed = true
-				c.mu.Unlock()
-			}
-			return c.traceUpdate(p.Update.nativeTraceUpdate)
-		}
-		var content struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(p.Update.Content, &content); err != nil {
-			return refusal(pa.Invalid, "update")
-		}
-		if content.Type == "text" {
-			c.mu.Lock()
-			if p.Update.MessageID != "" && c.messageID != "" && p.Update.MessageID != c.messageID {
-				c.segmentClosed = true
-				c.traceSegment = pa.Trace{}
-			}
-			if p.Update.MessageID != "" {
-				c.messageID = p.Update.MessageID
-			}
-			if c.segmentClosed {
-				c.traceSegment = pa.Trace{}
-				c.closeSegment()
-				if strings.TrimSpace(c.partial) != "" {
-					c.partial += "\n\n"
-				}
-				c.segmentStart = len(c.partial)
-			}
-			if c.toolSinceText {
-				c.answerStart, c.toolSinceText = c.segmentStart, false
-			}
-			c.partial += content.Text
-			c.mu.Unlock()
-			return c.traceUpdate(p.Update.nativeTraceUpdate)
-		}
-		return nil
+		return c.handleSessionUpdate(f.Params)
 	case "session/request_permission":
 		return c.handlePermission(f)
 	case "clawdline/send_message":
