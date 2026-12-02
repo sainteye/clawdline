@@ -64,5 +64,33 @@ Secret input fails closed: the default verifier cannot prove a secure field on a
 
 ## Cloud
 
-The routes are built to be carried, but the Cloud vocabulary words and `relay-writer.ts` entries
-for `/v1/computer/*` are not added yet; until they are, a phone reaches none of these routes.
+Eleven person routes are carried through Cloud, one vocabulary word each in
+`internal/domain/cloudvocab/vocabulary.json`: `computer-status`, `computer-audit`,
+`computer-settings-read`, `computer-settings-write`, `computer-control`, `computer-resume`,
+`computer-stop`, `computer-person-snapshot`, `computer-person-input`,
+`computer-setup-install-driver` and `computer-setup-request-permission`. In the console,
+`web/console/src/cloud/relay-writer.ts` maps each `GET` or `POST /v1/computer/...` path to its
+word (`computerRoute`), answers in the routes' own `{"ok": false, "code": …}` spelling and never
+caches. A Cloud viewer is judged by its verified viewer grant, as above; `request-permission`
+still answers `computer_local_action_required`, because an operating-system prompt can only be
+accepted at this machine. The Session routes (`commands`, `release`, `preflight-secret`) are not
+carried. A Bot's grant travels with `project-assistants.edit` and
+`project-assistants.team-settings`, whose `settings` accept `computer_enabled` and
+`computer_allowed_apps` (at most `MaxAllowlistApps`) under the same person rule.
+
+## Snapshots
+
+A panel snapshot asks the driver for `max_image_dimension` 1280, and the driver adapter sends a
+value within 1..1280 on every `get_desktop_state` and `get_window_state`, since an omitted or zero
+value captures at native resolution. The adapter decodes each capture for its width and height; a
+capture over `MaxSnapshotBytes` or 1280 px is scaled down and re-encoded as JPEG at quality 80,
+65, 50 and then 35, and only one still too large at 35 is refused with `computer_result_too_large`.
+`person/snapshot` names the resulting `media_type` from the bytes.
+
+## Driver state
+
+`missing` means the pinned executable is not in `<state>/computer/bin/` (the adapter checks the
+file without starting the driver, so no permission prompt appears) and the console offers the
+install. `stopped` means it is installed but not started. When `<state>/computer/cua/cua.sock`
+would exceed 95 bytes, a Unix socket's limit, the socket moves to a per-user directory under the
+system temporary directory.
