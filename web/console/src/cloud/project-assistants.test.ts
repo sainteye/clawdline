@@ -127,10 +127,16 @@ test("Cloud Bot chat reads across stale badges and pending descriptors while sti
   assert.equal(requests.length,1)
   assert.equal(requests[0].timeoutMs,15_000)
   assert.equal(requests[0].probe,false)
-  // Writes remain blocked until capabilities are confirmed.
+  // Writes remain blocked as offline (not unsupported) until capabilities are confirmed.
   await assert.rejects(source.send(sendRequest("capabilities-pending"),signal()),refusedBeforeSend("pa_offline"))
   live.online=true
-  await assert.rejects(source.send(sendRequest("capabilities-pending"),signal()),refusedBeforeSend("pa_unsupported"))
+  await assert.rejects(source.send(sendRequest("capabilities-pending"),signal()),refusedBeforeSend("pa_offline"))
+  const readCursorRequest: W.ProjectAssistantReadRequest = {
+    command: command(key, "read"),
+    cursor: { key, conversation_id: "chat", message_seq: 1, reader_id: "trusted-reader" },
+  }
+  await assert.rejects(source.markRead(readCursorRequest,signal()),refusedBeforeSend("pa_offline"))
+  assert.equal((await source.status(signal())).sources[0].state,"offline")
 
   // A remembered complete command list lacking View still waits while descriptorPending is true.
   remembered=["project-assistants.list"]
@@ -139,6 +145,9 @@ test("Cloud Bot chat reads across stale badges and pending descriptors while sti
   live.online=true
   live.descriptorPending=false
   await assert.rejects(view(),refusedBeforeSend("pa_unsupported"))
+  await assert.rejects(source.send(sendRequest("capabilities-known-old"),signal()),refusedBeforeSend("pa_unsupported"))
+  await assert.rejects(source.markRead(readCursorRequest,signal()),refusedBeforeSend("pa_unsupported"))
+  assert.equal((await source.status(signal())).sources[0].state,"unsupported")
   live.apiLevel=60
   await assert.rejects(view(),refusedBeforeSend("pa_unsupported"))
   // Unpaired machines are always refused before transport.
@@ -1082,6 +1091,37 @@ test("Cloud can ask for the roster using an incomplete cache while mutations wai
   snapshots.set("one",{machine:{commands:[]}})
   await assert.rejects(relay(roster),e=>errorCode(e)==="pa_unsupported")
   assert.deepEqual(sent,["project-assistants.list","project-assistants.send-pictures"])
+})
+
+test("Cloud Bot mutations wait as offline while the command list is absent or only remembered from an older cache", async()=>{
+  const readWord = "project-assistants.read"
+  const snapshots = new Map<string,unknown>()
+  let remembered: string[] | undefined
+  let sent = 0
+  const connection = {
+    orchestratorSnapshots: snapshots,
+    machineDescriptor: () => (remembered ? { machine: { commands: remembered } } : null),
+    async _machineRequestAs() { sent++; return { contract_version: "project-assistants.v1", cursor: { conversation_id: "chat", message_seq: 1, reader_id: "trusted-reader", updated_at: "2026-12-02T00:00:00Z" } } },
+  }
+  const relay = capturedAssistantRelayFetch("one", () => connection, [readWord])
+  const reqBody = JSON.stringify({
+    command: command(key, "read"),
+    cursor: { key, conversation_id: "chat", message_seq: 1, reader_id: "trusted-reader" },
+  })
+  const init = (): RequestInit => ({ method: "POST", body: reqBody, headers: { "Idempotency-Key": JSON.parse(reqBody).command.idempotency_key } })
+
+  // No descriptor at all -> pa_offline, not pa_unsupported.
+  await assert.rejects(relay("/v1/project-assistants/same%2Fid/read", init()), e => errorCode(e) === "pa_offline" && notSentEvidence(e))
+  // Remembered localStorage list lacking the word while live orch/ has not arrived -> pa_offline.
+  remembered = ["project-assistants.list"]
+  await assert.rejects(relay("/v1/project-assistants/same%2Fid/read", init()), e => errorCode(e) === "pa_offline" && notSentEvidence(e))
+  // Live orch/ snapshot lacking the word -> authoritative pa_unsupported.
+  snapshots.set("one", { machine: { commands: ["project-assistants.list"] } })
+  await assert.rejects(relay("/v1/project-assistants/same%2Fid/read", init()), e => errorCode(e) === "pa_unsupported" && notSentEvidence(e))
+  // Live orch/ snapshot advertising the word -> allowed.
+  snapshots.set("one", { machine: { commands: ["project-assistants.list", readWord] } })
+  assert.equal((await relay("/v1/project-assistants/same%2Fid/read", init())).ok, true)
+  assert.equal(sent, 1)
 })
 
 test("a paired Cloud Bot roster recovers from a lost response before the machine descriptor arrives", async()=>{
