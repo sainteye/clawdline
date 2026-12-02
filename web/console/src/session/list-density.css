@@ -74,8 +74,10 @@
   white-space: nowrap;
 }
 
+/* The terminal name gives way first but never grows: the short relative time
+ * and the task glyph stay beside it instead of being pushed to the far edge. */
 .row .meta .tty {
-  flex: 1 8 6ch;
+  flex: 0 8 auto;
 }
 
 .row .meta .session-activity {
@@ -83,9 +85,38 @@
   color: var(--faint);
 }
 
+/* The task place is a small tree glyph and at most a count, without the
+ * bordered word chip the copied list stylesheet draws, so it keeps its width. */
 .row .meta .task-chip {
-  flex: 0 6 auto;
-  max-width: 42%;
+  flex: 0 0 auto;
+  overflow: visible;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.row .meta .task-chip[hidden] {
+  display: none;
+}
+
+.row .meta .task-chip .task-glyph {
+  display: block;
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+}
+
+.row .meta .task-chip[data-failed="1"] {
+  color: var(--bad);
+}
+
+/* The model mark sits at the card's top-right corner on every row, instead of
+ * trailing a title of whatever length. */
+.row .title .who {
+  margin-left: auto;
 }
 
 .row .state .line {

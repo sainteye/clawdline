@@ -62,9 +62,27 @@ function RowIdentity({ title, icon, assistant, crown = false, bound = false, boa
   </>
 }
 
+// The relative time alone: the "last activity" lead-in repeated on every row
+// cost width without telling the reader anything the position does not; the
+// whole sentence stays as the hover title and the accessible name.
 function RowActivity({ at }: { at?: number }) {
-  const word = sessionActivityWord({ activity: at ? { known: true, at } : undefined })
-  return word ? <span className="session-activity">{word}</span> : null
+  const row = { activity: at ? { known: true, at } : undefined }
+  const short = sessionActivityRelative(row)
+  return short ? <span className="session-activity" title={sessionActivityWord(row)}>{short}</span> : null
+}
+
+/**
+ * The task place as a small tree glyph. The filled node is always this
+ * Session: a Root is a filled node with two hollow branches, a child is a
+ * hollow parent with this Session filled at the end of the branch.
+ */
+function TaskGlyph({ kind }: { kind: "root" | "child" }) {
+  return <svg className="task-glyph" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.1" aria-hidden="true">
+    {kind === "root"
+      ? <><circle cx="3" cy="2.6" r="1.7" fill="currentColor" /><path d="M3 4.3v6.2M3 6.8h3.6M3 10.5h3.6" />
+        <circle cx="8.6" cy="6.8" r="1.2" /><circle cx="8.6" cy="10.5" r="1.2" /></>
+      : <><circle cx="3" cy="2.6" r="1.3" /><path d="M3 4v4.6h3.6" /><circle cx="8.8" cy="8.6" r="1.8" fill="currentColor" /></>}
+  </svg>
 }
 
 function SwipeAction({ kind, title, hidden, onClick, word, closeability, disabled = false }: {
@@ -364,9 +382,20 @@ function StateLine({ row, role, suffix = "", runningAgents = listRunningAgents(r
  * screen; the indent is a claim about the row above, so it is drawn only when
  * that row is there.
  */
+type TaskChip = {
+  kind: "root" | "child"
+  /** Live children of a Root; a child shows the glyph alone. */
+  count?: number
+  /** The whole claim in words, for the hover title and assistive technology. */
+  label: string
+  title: string
+  live: boolean
+  failed?: boolean
+}
+
 function taskPlace(row: SessionRow, depth: number): {
   depth: number
-  chip: { text: string; title: string; live: boolean } | null
+  chip: TaskChip | null
   lingerCloseAt?: number
 } {
   const T = L.strings
@@ -380,18 +409,19 @@ function taskPlace(row: SessionRow, depth: number): {
       depth,
       lingerCloseAt: kid.lingerCloseAt,
       chip: {
-        text: T.webTaskChild + " · " + L.taskWord(kid),
-        title: [kid.title || "", roots.length ? titles() : ""].filter(Boolean).join("\n"),
+        kind: "child",
+        label: T.webTaskChild + " · " + L.taskWord(kid),
+        title: [T.webTaskChild + " · " + L.taskWord(kid), kid.title || "", roots.length ? titles() : ""].filter(Boolean).join("\n"),
         live: L.taskLive(kid),
+        failed: !L.taskLive(kid) && kid.state !== "success",
       },
     }
   }
-  if (featureRoot) return { depth, chip: { text: featureRoot.text, title: featureRoot.title + (catalogWord("literal", "788337506c75")), live: featureRoot.live } }
-  if (row.epic_parent && depth) return { depth, chip: { text: T.webTaskRoot + " · " + roots.length,
-    title: catalogWord("literal", "f1eb32348be4"), live: roots.some(L.taskLive) } }
-  if (roots.length) {
-    return { depth: 0, chip: { text: T.webTaskRoot + " · " + roots.length, title: titles(), live: roots.some(L.taskLive) } }
-  }
+  const root = (count: number, title: string, live: boolean): TaskChip =>
+    ({ kind: "root", count, label: T.webTaskRoot + " · " + count, title: T.webTaskRoot + " · " + count + "\n" + title, live })
+  if (featureRoot) return { depth, chip: root(featureRoot.childCount, featureRoot.title + (catalogWord("literal", "788337506c75")), featureRoot.live) }
+  if (row.epic_parent && depth) return { depth, chip: root(roots.length, catalogWord("literal", "f1eb32348be4"), roots.some(L.taskLive)) }
+  if (roots.length) return { depth: 0, chip: root(roots.length, titles(), roots.some(L.taskLive)) }
   return { depth: 0, chip: null }
 }
 
@@ -411,10 +441,19 @@ export function sessionActivityWord(
   now = Date.now(),
   locale = typeof document === "undefined" ? undefined : document.documentElement.lang || undefined,
 ): string {
+  const relative = sessionActivityRelative(row, now, locale)
+  return relative ? nextWord("sessionLastActivity", { time: relative }) : ""
+}
+
+/** The relative time of a known movement alone, or "" for an unknown reading. */
+export function sessionActivityRelative(
+  row: Pick<SessionRow, "activity">,
+  now = Date.now(),
+  locale = typeof document === "undefined" ? undefined : document.documentElement.lang || undefined,
+): string {
   const activity = row.activity
   if (!activity?.known || typeof activity.at !== "number") return ""
-  const relative = lastActivityRelative(activity.at, now, locale)
-  return relative ? nextWord("sessionLastActivity", { time: relative }) : ""
+  return lastActivityRelative(activity.at, now, locale)
 }
 
 /**
@@ -526,9 +565,15 @@ export function Row({
           className="task-chip"
           hidden={!place.chip}
           data-live={place.chip ? (place.chip.live ? "1" : "0") : undefined}
+          data-kind={place.chip?.kind}
+          data-failed={place.chip?.failed ? "1" : undefined}
           title={place.chip ? place.chip.title : ""}
         >
-          {place.chip ? place.chip.text : ""}
+          {place.chip ? <>
+            <TaskGlyph kind={place.chip.kind} />
+            {place.chip.kind === "root" ? <span className="task-count" aria-hidden="true">{place.chip.count}</span> : null}
+            <span className="sr-only">{place.chip.label}</span>
+          </> : null}
         </span>
       </div>
       <StateLine row={row} role={role} />

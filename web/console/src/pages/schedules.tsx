@@ -257,7 +257,7 @@ function validRow(schedule: ScheduleListRow, at?: number): string {
     project +
     projectSeparator +
     '<time class="schedule-next"' +
-    (nextTitle ? ' title="' + esc(nextTitle) + '"' : "") +
+    (nextLine ? ' title="' + esc([nextLine, nextTitle].filter(Boolean).join(" · ")) + '"' : "") +
     ">" +
     esc(nextLine) +
     "</time></div>" +
