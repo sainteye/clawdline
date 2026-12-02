@@ -315,11 +315,6 @@ type heldRow struct {
 	body     []byte
 }
 
-type richAudience struct {
-	sequence uint64
-	fanout   int
-}
-
 // snapshotResult is what one re-statement pass tells everybody who asked for
 // it.
 type snapshotResult struct {
@@ -837,19 +832,6 @@ func (p *Publisher) Acked(ch string, fanout int) {
 	} else {
 		p.emptyAt = p.now()
 	}
-}
-
-func (p *Publisher) richRowAcked(ch string, seq uint64, fanout int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	prior, exists := p.richAudiences[ch]
-	if (exists && seq <= prior.sequence) || (!exists && len(p.richAudiences) >= InventoryLimit) {
-		return
-	}
-	if p.richAudiences == nil {
-		p.richAudiences = make(map[string]richAudience)
-	}
-	p.richAudiences[ch] = richAudience{seq, fanout}
 }
 
 func (p *Publisher) richRowWindow(ch string, direct bool) time.Duration {

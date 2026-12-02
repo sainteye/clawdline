@@ -356,7 +356,9 @@ func (c workAutoCloseCandidate) refusal(audit agentCloseAudit) string {
 
 func (s *Server) workAutoCloseViewer(ctx context.Context, row session.Session) string {
 	if line, ok := cloudLines.Load(s.cfg.Dir); ok {
-		if presence, known := line.(interface{ MayHaveSessionViewers() bool }); !known || presence.MayHaveSessionViewers() {
+		if presence, known := line.(interface {
+			MayHaveSessionViewer(string, time.Duration) bool
+		}); !known || presence.MayHaveSessionViewer(row.ID, workAutoCloseViewLeaseLimit) {
 			return "cloud_viewer_present_or_unknown"
 		}
 	}

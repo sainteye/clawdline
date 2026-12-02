@@ -353,7 +353,8 @@ integration is proved. The reason stays verbatim. The daemon never infers
 permission from the wording of a reason.
 
 A child needs a successful report, a settled dispatcher review and a broker
-landing on `main`. An integrated round can settle after the exact dispatcher's
+landing on the Project repository's primary checkout branch. An integrated round can
+settle after the exact dispatcher's
 review turn succeeds, or after the Bot has opted out of review and the dispatch
 did not request one. A pending correction, failed or unreadable review, or
 expired review keeps the Session open. A ready worker leaves merging to its
@@ -369,17 +370,20 @@ clean delivery checkout. The daemon also accepts the Git head and checkout in
 structured delivery evidence or an exact Board landing recorded for the
 assignment and conversation. A summary alone supplies no Git identity. Both
 the live checkout and the reported checkout must belong to the Project and
-have clean heads on `main`. A newer run or a replaced execution invalidates a
+have clean heads integrated into the primary checkout branch. A newer run or a
+replaced execution invalidates a
 report. A pending Board acceptance also keeps the Session open.
 
-Local transcript and screen reads renew a two-minute viewing lease. The
-daemon also checks for a native tmux attachment. A Cloud relay connection with
-an active or unknown audience conservatively keeps the machine's work Sessions
-open. Its per-Session subscriber count can be stale when a phone is reading
-quietly. The daemon requires a recent receipt showing that no Cloud viewer is
-connected before it closes. A terminal backend with unknown native presence
-also keeps the Session open. The viewer book holds 256 leases and treats
-overflow as an unknown audience for the lease interval.
+Transcript and screen reads renew a two-minute lease for their Session. The
+daemon checks native tmux attachment and active Cloud terminal watches. When
+Cloud is connected, it also accepts a relay receipt from the last two
+minutes showing zero subscribers to the target Session's rich row. The
+same receipt is used for relay and direct-capable Cloud details, which hold
+that subscription while open. A fresh machine-wide receipt of zero viewers
+still suffices when there is no direct carrier. A reconnect or missing or
+expired evidence keeps the Session open until evidence returns. The viewer
+book holds 256 leases and treats overflow as an unknown audience for the
+lease interval.
 
 After a task change or Root report, one coalesced check can run on the existing
 broker beat, normally every five seconds. The fallback checks once per minute.

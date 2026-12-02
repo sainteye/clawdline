@@ -94,8 +94,6 @@ var cloudLines sync.Map // dir -> CloudLine
 
 type cloudUnavailable struct{}
 
-func (cloudUnavailable) MayHaveSessionViewers() bool { return true }
-
 func (cloudUnavailable) Status() cloudtransport.Status {
 	return cloudtransport.Status{Enabled: false, State: cloudtransport.StateOff}
 }

@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 )
 
 // nobodyWatching is a relay with no viewer socket: every publication is
@@ -165,30 +167,71 @@ func TestAnUnwatchedPublisherStillSendsAChangedRowWithinOneProbe(t *testing.T) {
 	}
 }
 
-func TestMayHaveSessionViewersRequiresFreshEvidenceOfNoRelayViewers(t *testing.T) {
+func TestMayHaveSessionViewerUsesFreshEvidenceForTheTarget(t *testing.T) {
 	now := time.Now()
-	p := &Publisher{Now: func() time.Time { return now }}
-	if !p.mayHaveSessionViewers() {
+	p := &Publisher{MachineID: "machine", Now: func() time.Time { return now }}
+	const maxAge = 2 * time.Minute
+	watching := func() bool { return p.mayHaveSessionViewer("target", maxAge) }
+	if !watching() {
 		t.Fatal("the relay has not reported an audience")
 	}
-	p.Acked("ss/machine/session", 0)
-	if p.mayHaveSessionViewers() {
-		t.Fatal("the latest relay status went to nobody")
+	p.Acked("ss/machine/target", 0)
+	if watching() {
+		t.Fatal("a fresh empty machine audience rules out a relay viewer")
 	}
 	now = now.Add(time.Second)
-	p.Acked("ss/machine/session", 1)
-	if !p.mayHaveSessionViewers() {
-		t.Fatal("the new viewer must keep the Session open")
+	p.Acked("ss/machine/target", 1)
+	p.richRowAcked("s/machine/other", 1, 0)
+	if !watching() {
+		t.Fatal("another Session's receipt cannot establish absence")
 	}
-	now = now.Add(time.Second)
-	p.Acked("ss/machine/session", 0)
+	p.richRowAcked("s/machine/target", 2, 0)
 	p.DirectWatching = func() bool { return true }
-	if !p.mayHaveSessionViewers() {
-		t.Fatal("a direct viewer must keep the Session open alongside an empty relay audience")
+	if watching() {
+		t.Fatal("a machine-list or direct viewer alone is not watching the target")
 	}
-	p.DirectWatching = nil
-	now = now.Add(Heartbeat + UnwatchedProbe + time.Second)
-	if !p.mayHaveSessionViewers() {
-		t.Fatal("an old empty audience cannot establish current absence")
+	p.richRowAcked("s/machine/target", 3, 1)
+	p.richRowAcked("s/machine/target", 2, 0)
+	if !watching() {
+		t.Fatal("an older receipt cannot displace a target subscriber")
+	}
+	p.richRowAcked("s/machine/target", 4, 0)
+	now = now.Add(maxAge + time.Second)
+	if !watching() {
+		t.Fatal("an expired receipt cannot establish target absence")
+	}
+	p.richRowAcked("s/machine/target", 5, 0)
+	p.forgetAudience()
+	if !watching() {
+		t.Fatal("a new connection needs its own audience receipt")
+	}
+}
+
+func TestMayHaveSessionViewerProtectsCloudTerminalWatch(t *testing.T) {
+	now := time.Now()
+	p := &Publisher{MachineID: "machine", Now: func() time.Time { return now }}
+	p.richRowAcked("s/machine/target", 1, 0)
+	l := &Link{
+		opts: LinkOptions{Now: p.Now}, publisher: p, state: adaptercloud.StateConnected,
+		settings: adaptercloud.Settings{Enabled: true},
+		identity: adaptercloud.Identity{AccountID: "account", MachineID: "machine", MachineCredential: "fixture"},
+		terminalConnections: map[string]*terminalConnection{
+			"watch": {terminalID: "other", expires: now.Add(time.Minute)},
+		},
+	}
+	if l.MayHaveSessionViewer("target", time.Minute) {
+		t.Fatal("another terminal's watch kept the target open")
+	}
+	l.terminalConnections["watch"].terminalID = "target"
+	if !l.MayHaveSessionViewer("target", time.Minute) {
+		t.Fatal("a terminal watch must hold its Session even with no rich subscribers")
+	}
+	l.terminalConnections["watch"].expires = now
+	if l.MayHaveSessionViewer("target", time.Minute) {
+		t.Fatal("an expired watch kept the target open")
+	}
+	l.state = adaptercloud.StateReconnecting
+	if !l.MayHaveSessionViewer("target", time.Minute) {
+		t.Fatal("a disconnected relay cannot establish target absence")
 	}
 }

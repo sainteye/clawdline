@@ -43,10 +43,12 @@ func (p autoClosePane) SessionAttached(context.Context, session.Session) (bool, 
 	return p.attached, !p.unknown
 }
 
-type autoCloseCloud struct{ watching bool }
+type autoCloseCloud struct{ watchedSession string }
 
 func (c autoCloseCloud) Status() cloudtransport.Status { return cloudtransport.Status{Enabled: true} }
-func (c autoCloseCloud) MayHaveSessionViewers() bool   { return c.watching }
+func (c autoCloseCloud) MayHaveSessionViewer(id string, _ time.Duration) bool {
+	return c.watchedSession == id
+}
 
 func autoCloseGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
@@ -137,12 +139,19 @@ func autoCloseReason(t *testing.T, s *Server, kind, id string) string {
 func TestWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
+		branch     string
 		change     func(*testing.T, *Server, *pane, string)
 		task       func(*orchestrator.Record)
 		merge      bool
 	}{
 		{name: "landed", want: "landed_and_safe", merge: true},
-		{name: "unlanded despite stale receipt", want: "work_commit_not_on_main"},
+		{name: "landed on project master", want: "landed_and_safe", branch: "master", merge: true,
+			task: func(r *orchestrator.Record) { r.Landing.Target = "master" }},
+		{name: "landed on integration branch only", want: "work_landing_pending",
+			change: func(t *testing.T, _ *Server, _ *pane, path string) {
+				autoCloseGit(t, path, "branch", "integration", "HEAD")
+			}, task: func(r *orchestrator.Record) { r.Landing.Target = "integration" }},
+		{name: "unlanded despite stale receipt", want: "work_commit_not_on_target"},
 		{name: "dirty", want: "work_checkout_dirty", merge: true, change: func(t *testing.T, _ *Server, _ *pane, path string) {
 			if err := os.WriteFile(filepath.Join(path, "draft.txt"), []byte("keep\n"), 0o600); err != nil {
 				t.Fatal(err)
@@ -151,8 +160,12 @@ func TestWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 		{name: "local console", want: "console_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *pane, _ string) {
 			s.workClose.view(p.s.ID, time.Now())
 		}},
-		{name: "cloud phone", want: "cloud_viewer_present_or_unknown", merge: true, change: func(t *testing.T, s *Server, _ *pane, _ string) {
-			cloudLines.Store(s.cfg.Dir, autoCloseCloud{watching: true})
+		{name: "cloud phone", want: "cloud_viewer_present_or_unknown", merge: true, change: func(t *testing.T, s *Server, p *pane, _ string) {
+			cloudLines.Store(s.cfg.Dir, autoCloseCloud{watchedSession: p.s.ID})
+			t.Cleanup(func() { cloudLines.Delete(s.cfg.Dir) })
+		}},
+		{name: "cloud phone viewing another Session", want: "landed_and_safe", merge: true, change: func(t *testing.T, s *Server, _ *pane, _ string) {
+			cloudLines.Store(s.cfg.Dir, autoCloseCloud{watchedSession: "other-pane"})
 			t.Cleanup(func() { cloudLines.Delete(s.cfg.Dir) })
 		}},
 		{name: "native attachment", want: "terminal_viewer_present_or_unknown", merge: true, change: func(_ *testing.T, s *Server, p *pane, _ string) {
@@ -176,6 +189,9 @@ func TestWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p, repo, w, base := autoCloseFixture(t)
+			if tc.branch != "" {
+				autoCloseGit(t, repo, "branch", "-m", tc.branch)
+			}
 			if tc.merge {
 				autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
 			}
@@ -275,6 +291,7 @@ func TestWorkAutoCloseRestartsWithDurableEvidenceAndRejectsReplacement(t *testin
 
 func TestWorkAutoCloseRootNeedsCurrentReportAndLanding(t *testing.T) {
 	s, p, repo, w, _ := autoCloseFixture(t)
+	autoCloseGit(t, repo, "branch", "-m", "master")
 	a := botRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000009")
 	now := time.Now()
 	if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
@@ -329,7 +346,7 @@ func TestWorkAutoCloseRootNeedsCurrentReportAndLanding(t *testing.T) {
 	}
 	now = time.Now().Add(workAutoCloseIdleLimit)
 	s.workAutoClosePass(t.Context(), now, false)
-	if reason := autoCloseReason(t, s, "session.auto_close_refused", p.s.ID); reason != "work_commit_not_on_main" {
+	if reason := autoCloseReason(t, s, "session.auto_close_refused", p.s.ID); reason != "work_commit_not_on_target" {
 		t.Fatalf("unlanded Root refusal: %q", reason)
 	}
 	autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
