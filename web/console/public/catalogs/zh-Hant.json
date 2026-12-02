@@ -3172,6 +3172,7 @@
   "dispatchPolicy.failed": "無法讀取或儲存派工規則。",
   "dispatchPolicy.intro": "這些補充規則會交給接手工作的 Session；每次派工都重新讀取。",
   "dispatchPolicy.legacy": "目前讀取的是舊版 App 留下的規則；儲存後會搬到新版使用。",
+  "dispatchPolicy.localOnly": "只能在這台機器的 Clawdline App 查看與編輯派工規則。",
   "dispatchPolicy.navTitle": "派工規則",
   "dispatchPolicy.readBase": "查看內建規則",
   "dispatchPolicy.reload": "重新讀取",

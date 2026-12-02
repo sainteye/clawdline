@@ -333,7 +333,7 @@ function GroupTable({
       {rows.length === 0 ? (
         <p className="refusal-empty">{emptyText}</p>
       ) : (
-        <div className="refusal-table-wrap">
+        <div className="refusal-table-wrap" role="region" aria-label={title} tabIndex={0}>
           <table className="refusal-table">
             <thead>
               <tr>
@@ -380,7 +380,7 @@ function CodeTable({ rows, showMachines }: { rows: readonly RefusalCodeRow[]; sh
       {rows.length === 0 ? (
         <p className="refusal-empty">{say("emptyErrors")}</p>
       ) : (
-        <div className="refusal-table-wrap">
+        <div className="refusal-table-wrap" role="region" aria-label={say("topCodesHeading")} tabIndex={0}>
           <table className="refusal-table">
             <thead>
               <tr>
@@ -442,7 +442,7 @@ function RecentTable({
       {rows.length === 0 ? (
         <p className="refusal-empty">{say("emptyRecent")}</p>
       ) : (
-        <div className="refusal-table-wrap">
+        <div className="refusal-table-wrap" role="region" aria-label={say("recentHeading")} tabIndex={0}>
           <table className="refusal-table">
             <thead>
               <tr>

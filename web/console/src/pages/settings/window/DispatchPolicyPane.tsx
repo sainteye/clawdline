@@ -10,6 +10,7 @@ const dispatchPolicyEn = {
   "title": "My dispatch rules",
   "intro": "These additions guide work handed to another Session. They are read at each dispatch.",
   "legacy": "Showing rules carried over from the retired app. Saving moves them into this version.",
+  "localOnly": "Open the Clawdline app on this machine to view or edit dispatch rules.",
   "save": "Save rules",
   "reload": "Reload",
   "baseTitle": "Built-in rules",
@@ -25,6 +26,7 @@ const dispatchPolicyZh: Record<keyof typeof dispatchPolicyEn, string> = {
   "title": "我的派工規則",
   "intro": "這些補充規則會交給接手工作的 Session；每次派工都重新讀取。",
   "legacy": "目前讀取的是舊版 App 留下的規則；儲存後會搬到新版使用。",
+  "localOnly": "只能在這台機器的 Clawdline App 查看與編輯派工規則。",
   "save": "儲存規則",
   "reload": "重新讀取",
   "baseTitle": "內建規則",
@@ -40,6 +42,8 @@ function word(key: keyof typeof dispatchPolicyEn): string {
 
 type Policy = { base: string; local: string; source: "next" | "legacy" | "none"; version: string }
 
+class DispatchPolicyLocalOnly extends Error {}
+
 async function request(method: "GET" | "PUT", change?: { local: string; version: string }): Promise<Policy> {
   const response = await fetch(client.url("/v1/settings/dispatch-policy"), {
     method,
@@ -47,6 +51,7 @@ async function request(method: "GET" | "PUT", change?: { local: string; version:
     body: change ? JSON.stringify(change) : undefined,
     cache: "no-store",
   })
+  if (method === "GET" && response.status === 403) throw new DispatchPolicyLocalOnly()
   const answer = await response.json()
   if (!response.ok) {
     if (answer?.error === "policy_changed") throw new Error(word("changed"))
@@ -60,6 +65,7 @@ export function DispatchPolicyPane() {
   const [policy, setPolicy] = useState<Policy | null>(null)
   const [draft, setDraft] = useState("")
   const [busy, setBusy] = useState(false)
+  const [localOnly, setLocalOnly] = useState(false)
   const [said, setSaid] = useState("")
   const load = () => {
     setBusy(true)
@@ -67,7 +73,15 @@ export function DispatchPolicyPane() {
       setPolicy(answer)
       setDraft(answer.local)
       setSaid("")
-    }, (error: unknown) => setSaid(error instanceof Error ? error.message : String(error))).finally(() => setBusy(false))
+    }, (error: unknown) => {
+      if (error instanceof DispatchPolicyLocalOnly) {
+        setPolicy(null)
+        setDraft("")
+        setLocalOnly(true)
+        return
+      }
+      setSaid(error instanceof Error ? error.message : String(error))
+    }).finally(() => setBusy(false))
   }
   useEffect(load, [])
   const save = () => {
@@ -80,6 +94,10 @@ export function DispatchPolicyPane() {
       setSaid(word("saved"))
     }, (error: unknown) => setSaid(error instanceof Error ? error.message : String(error))).finally(() => setBusy(false))
   }
+  if (localOnly) return <div className="sw-column sw-policy">
+    <h3>{word("title")}</h3>
+    <p role="status">{word("localOnly")}</p>
+  </div>
   return <>
     <div className="sw-column sw-policy">
       <h3>{word("title")}</h3>
