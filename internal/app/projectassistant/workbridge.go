@@ -669,7 +669,13 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 	// A later Board binding can change a link without changing its work state.
 	// Include the complete canonical projection digest; identical snapshots
 	// retain one receipt, while each new durable projection has its own key.
+	// The key also names the link it replaces: a refused Bot follow-up
+	// returns the task to the exact snapshot it had before the attempt, and
+	// that return must be written rather than replay the first receipt.
 	command.IdempotencyKey += "-" + command.ContentHash
+	if previous != nil {
+		command.IdempotencyKey += "-" + bridgeCommand(owner.Key, "", *previous).ContentHash[:16]
+	}
 	m := Mutation{Command: command, Receipt: pa.Receipt{State: pa.EffectDelivered, ResourceID: link.ID}, WorkLinks: []pa.WorkLink{link}}
 	conversation := export.Conversation
 	var anchorSeq int64
