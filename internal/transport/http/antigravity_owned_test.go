@@ -460,6 +460,22 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if infoResponse.Code != 200 || json.Unmarshal(infoResponse.Body.Bytes(), &info) != nil || info.Info.Session.Model != "synthetic-pro" || info.Info.Session.Effort != "medium" || !reflect.DeepEqual(info.Info.Efforts, []string{"medium", "high"}) || info.Info.Context == nil || info.Info.Context.UsedPercent != 12 || info.Info.Context.WindowTokens != 100 || info.Info.Usage != nil || len(info.Info.Models) != 2 || info.Info.Models[1].Command != "synthetic-pro" || info.Info.Limits == nil || len(info.Info.Limits.Windows) != 2 || info.Info.Limits.Windows[0].UsedPercent != 38 || info.Info.Limits.Windows[1].Name != "Argon 7d" || info.Info.Limits.Windows[1].UsedPercent != 100 || !info.Info.Limits.Windows[1].Hit || info.Info.DevStack != contract.ProjectServerSetupReady {
 		t.Fatalf("native facts missing or billing invented: %d %s", infoResponse.Code, infoResponse.Body.String())
 	}
+	// A Bot's follow-up to the work Session it dispatched goes through the
+	// bound path, which must reach the same live native process.
+	var idle session.Session
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if rows := s.inventory.Read(context.Background()).Sessions; len(rows) == 1 && rows[0].State == session.StateIdle {
+			idle = rows[0]
+			break
+		}
+	}
+	if idle.ID == "" {
+		rows := s.inventory.Read(context.Background()).Sessions
+		t.Fatalf("owned Session did not return to idle: %+v", rows)
+	}
+	if err := s.actions().SendBoundWork(ctx, idle, "synthetic bound input", func(context.Context, session.Session) error { return nil }); err != nil {
+		t.Fatalf("bound work send to an owned Session: %v", err)
+	}
 	// Sample the recorder used by this real-pipe owner, then read the public panel.
 	deadline = time.Now().Add(3 * time.Second)
 	for s.antigravitySessions.Load().WireTraceStats().QueueRecords != 0 && time.Now().Before(deadline) {
@@ -516,8 +532,8 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 		t.Fatalf("shared account quota ran /usage more than once: %q", usage)
 	}
 	page = s.transcriptPage(answer.ID, inv.Sessions[0], 20)
-	if len(page.Entries) != 2 || page.Entries[1].Text != "synthetic HTTP reply" {
-		t.Fatal("quota entered transcript", page)
+	if len(page.Entries) != 4 || page.Entries[1].Text != "synthetic HTTP reply" || page.Entries[2].Text != "synthetic bound input" {
+		t.Fatal("quota entered transcript, or the bound send is missing", page)
 	}
 	for _, row := range s.availableAssistants() {
 		if row.ID == "antigravity" && (row.AuthState != contract.StartAuthStateReady || !row.Capabilities.Send || !row.Capabilities.Transcript || !row.Capabilities.Resume || !row.Capabilities.Menus) {
