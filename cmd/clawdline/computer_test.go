@@ -170,3 +170,29 @@ func TestComputerShutdownCancelsCloudAndClosesTheDriverOnce(t *testing.T) {
 		t.Fatalf("shutdown left %d driver closes and context error %v", calls, ctx.Err())
 	}
 }
+
+func TestComputerCLIRefusesHalfCoordinatesAndSwallowedFlags(t *testing.T) {
+	open, seen := computerTestDaemon(t, func(string) (int, string) { return 200, `{"ok":true}` })
+	for _, args := range [][]string{
+		{"click", "--window", "7", "--x", "10"},
+		{"click", "--window", "7", "--y", "10"},
+		{"type", "hello", "--element", "s:1"},
+		{"press-key", "Enter", "--json", "{}"},
+		{"hotkey", "cmd", "--element", "s:1"},
+	} {
+		var out, errOut bytes.Buffer
+		if code := runComputer(args, computerEnv, strings.NewReader(""), &out, &errOut, open); code != 2 || errOut.Len() == 0 {
+			t.Fatalf("%v: exit %d, %q; want exit 2 with a message", args, code, errOut.String())
+		}
+	}
+	if n := len(seen()); n != 0 {
+		t.Fatalf("a refused command reached the daemon %d times", n)
+	}
+	var out, errOut bytes.Buffer
+	if code := runComputer([]string{"type", "--element", "s:1", "--", "-5 degrees"}, computerEnv, strings.NewReader(""), &out, &errOut, open); code != 0 {
+		t.Fatalf("text after -- was refused: %d %s", code, errOut.String())
+	}
+	if got := seen(); len(got) != 1 || got[0].body["args"].(map[string]any)["text"] != "-5 degrees" {
+		t.Fatalf("type after -- sent %#v", got)
+	}
+}

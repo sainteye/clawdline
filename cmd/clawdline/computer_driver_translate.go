@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/domain/computer"
 )
@@ -54,6 +55,15 @@ func (d *cuaDriver) translateRequest(req computer.CallRequest) (json.RawMessage,
 		}
 	}
 
+	// The bridge bound this call to a process (through the element_token's
+	// snapshot or the window_id's window); tools that address a process get
+	// that pid unless the caller already named one.
+	if req.PID > 0 && pidTools[req.Tool] {
+		if _, already := out["pid"]; !already {
+			out["pid"], _ = json.Marshal(req.PID)
+		}
+	}
+
 	if raw, ok := out["window_id"]; ok {
 		if winStr, num, isNum := parseWindowIDRaw(raw); winStr != "" {
 			if isNum {
@@ -68,6 +78,24 @@ func (d *cuaDriver) translateRequest(req computer.CallRequest) (json.RawMessage,
 	}
 	return json.Marshal(out)
 }
+
+// pidTools are the catalog tools whose schema takes a target pid. list_windows
+// also declares pid, but there it is a filter, so a bound pid is not forced on it.
+var pidTools = func() map[string]bool {
+	out := map[string]bool{}
+	for _, tool := range cuadriver.Catalog() {
+		if tool.Name == "list_windows" {
+			continue
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if json.Unmarshal(tool.InputSchema, &schema) == nil && schema.Properties["pid"] != nil {
+			out[tool.Name] = true
+		}
+	}
+	return out
+}()
 
 func parseWindowIDRaw(raw json.RawMessage) (string, int64, bool) {
 	var n int64

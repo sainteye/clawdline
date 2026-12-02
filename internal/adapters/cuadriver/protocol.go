@@ -17,6 +17,18 @@ const summaryTextBytes = 400
 
 var errEndpointNotReady = errors.New("driver endpoint is not ready")
 
+// ErrNotDelivered marks an error that is proven to have happened before the
+// request was written to the driver: the caller may treat the action as not
+// performed. Any error without it leaves delivery unknown once a write began.
+var ErrNotDelivered = errors.New("computer_driver_request_not_delivered")
+
+func notDelivered(err error) error {
+	if err == nil || errors.Is(err, ErrNotDelivered) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrNotDelivered, err)
+}
+
 type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
@@ -34,6 +46,10 @@ type ToolAnnotations struct {
 type ToolResult struct {
 	Content []json.RawMessage `json:"content"`
 	IsError bool              `json:"isError,omitempty"`
+	// Structured is the driver's structuredContent, kept whole whenever it is
+	// a non-empty JSON value. Listings and window states (snapshot_id,
+	// elements) arrive here; Content carries the text a person reads.
+	Structured json.RawMessage `json:"structuredContent,omitempty"`
 }
 
 type listedTool struct {
@@ -119,20 +135,20 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 // timeout after sending leaves the outcome unknown. The adapter never replays it.
 func (c *Client) Call(ctx context.Context, sessionID, name string, args json.RawMessage) (ToolResult, error) {
 	if !offeredTools[name] {
-		return ToolResult{}, ErrToolNotOffered
+		return ToolResult{}, notDelivered(ErrToolNotOffered)
 	}
 	if sessionID == "" {
-		return ToolResult{}, fmt.Errorf("%w: session_id is required", ErrDriverProtocol)
+		return ToolResult{}, notDelivered(fmt.Errorf("%w: session_id is required", ErrDriverProtocol))
 	}
 	if len(args) > MaxResponseBytes || len(sessionID) > MaxResponseBytes {
-		return ToolResult{}, fmt.Errorf("%w: request exceeds 4 MiB", ErrDriverProtocol)
+		return ToolResult{}, notDelivered(fmt.Errorf("%w: request exceeds 4 MiB", ErrDriverProtocol))
 	}
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
 	}
 	args = bytes.TrimSpace(args)
 	if len(args) == 0 || args[0] != '{' || !json.Valid(args) {
-		return ToolResult{}, fmt.Errorf("%w: expected tool arguments to be a JSON object", ErrDriverProtocol)
+		return ToolResult{}, notDelivered(fmt.Errorf("%w: expected tool arguments to be a JSON object", ErrDriverProtocol))
 	}
 	raw, err := c.request(ctx, driverRequest{Method: "call", Name: name, Args: args, SessionID: sessionID})
 	if err != nil {
@@ -142,19 +158,19 @@ func (c *Client) Call(ctx context.Context, sessionID, name string, args json.Raw
 }
 
 func shapeResult(raw json.RawMessage) (ToolResult, error) {
-	var result struct {
-		ToolResult
-		Structured json.RawMessage `json:"structuredContent"`
-	}
+	var result ToolResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return ToolResult{}, fmt.Errorf("%w: expected an MCP tool result", ErrDriverProtocol)
 	}
 	if result.Content == nil {
 		result.Content = []json.RawMessage{}
 	}
+	if trimmed := bytes.TrimSpace(result.Structured); len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		result.Structured = nil
+	}
 	var structured map[string]json.RawMessage
 	if json.Unmarshal(result.Structured, &structured) != nil || len(structured) == 0 {
-		return result.ToolResult, nil
+		return result, nil
 	}
 	var id string
 	if json.Unmarshal(structured["snapshot_id"], &id) == nil && id != "" {
@@ -164,7 +180,7 @@ func shapeResult(raw json.RawMessage) (ToolResult, error) {
 		_ = json.Compact(&compact, result.Structured) // Already parsed as an object.
 		result.Content = append(result.Content, textItem(compact.String()))
 	}
-	return result.ToolResult, nil
+	return result, nil
 }
 
 func contentTextBytes(content []json.RawMessage) int {
@@ -196,31 +212,33 @@ type deadlineStream interface {
 func (c *Client) request(ctx context.Context, req driverRequest) (json.RawMessage, error) {
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, notDelivered(ctx.Err())
 	case c.callSlot <- struct{}{}:
 		defer func() { <-c.callSlot }()
 	default:
-		return nil, ErrDriverBusy
+		return nil, notDelivered(ErrDriverBusy)
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	req.ClientKind = "cli"
 	body, err := json.Marshal(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: encode request: %v", ErrDriverProtocol, err)
+		return nil, notDelivered(fmt.Errorf("%w: encode request: %v", ErrDriverProtocol, err))
 	}
 	if len(body) > MaxResponseBytes {
-		return nil, fmt.Errorf("%w: request exceeds 4 MiB", ErrDriverProtocol)
+		return nil, notDelivered(fmt.Errorf("%w: request exceeds 4 MiB", ErrDriverProtocol))
 	}
 	startup, stopStartup := context.WithTimeout(ctx, startupTimeout)
 	defer stopStartup()
+	// Spawning, integrity checks and connecting all happen before a byte of
+	// the request is written, so their failures are never delivered.
 	p, err := c.process(startup)
 	if err != nil {
-		return nil, err
+		return nil, notDelivered(err)
 	}
 	conn, err := p.connect(startup)
 	if err != nil {
-		return nil, err
+		return nil, notDelivered(err)
 	}
 	defer conn.Close()
 	return exchange(ctx, conn, body)
@@ -255,10 +273,13 @@ func (p *driverProcess) connect(ctx context.Context) (deadlineStream, error) {
 func exchange(ctx context.Context, conn deadlineStream, body []byte) (json.RawMessage, error) {
 	deadline, _ := ctx.Deadline()
 	if err := conn.SetDeadline(deadline); err != nil {
-		return nil, fmt.Errorf("%w: set transport deadline: %v", ErrDriverUnavailable, err)
+		return nil, notDelivered(fmt.Errorf("%w: set transport deadline: %v", ErrDriverUnavailable, err))
 	}
 	cancelIO := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
 	defer cancelIO()
+	if err := ctx.Err(); err != nil {
+		return nil, notDelivered(err)
+	}
 	if _, err := conn.Write(append(body, '\n')); err != nil {
 		return nil, exchangeError(ctx, err)
 	}

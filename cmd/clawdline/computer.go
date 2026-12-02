@@ -205,10 +205,32 @@ func computerArgs(op string, rest []string, errOut io.Writer) (map[string]any, b
 	set("element_token", *element)
 	set("window_id", *window)
 	set("app_id", *app)
-	if *x >= 0 && *y >= 0 {
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if given["x"] != given["y"] {
+		fmt.Fprintln(errOut, "clawdline computer "+op+": give --x and --y together")
+		return nil, false, 2
+	}
+	if given["x"] {
+		if *x < 0 || *y < 0 {
+			fmt.Fprintln(errOut, "clawdline computer "+op+": --x and --y must not be negative")
+			return nil, false, 2
+		}
 		args["x"], args["y"] = *x, *y
 	}
 	words := fs.Args()
+	switch op {
+	case "type", "press-key", "hotkey":
+		// Flags after the first word are not parsed; a word that looks like a
+		// flag was almost certainly meant as one. `--` lets text start with -.
+		terminated := len(words) < len(rest) && rest[len(rest)-len(words)-1] == "--"
+		for _, w := range words {
+			if !terminated && len(w) > 1 && strings.HasPrefix(w, "-") {
+				fmt.Fprintf(errOut, "clawdline computer %s: %q looks like a flag after the text; put flags first, or `--` before text that starts with -\n", op, w)
+				return nil, false, 2
+			}
+		}
+	}
 	switch op {
 	case "type":
 		if *stdin {
