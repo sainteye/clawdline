@@ -8,6 +8,10 @@ const (
 	// CallTimeoutSeconds is the most one driver call may take; past it the
 	// delivery is unknown and the driver is quarantined.
 	CallTimeoutSeconds = 55
+	// ApprovalWaitSeconds is how long an agent call waits for the person's
+	// approval before computer_approval_timeout; the driver timeout starts
+	// only after approval.
+	ApprovalWaitSeconds = 120
 	// LockWaitSeconds is how long a caller waits for the lock before
 	// computer_busy names the holder.
 	LockWaitSeconds = 30

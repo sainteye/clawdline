@@ -114,6 +114,10 @@ func (b *Bridge) Call(ctx context.Context, actor computer.Actor, tool string, ra
 		b.record(actor, tool, a.bound.app, raw, a.lease.lockEpoch, err)
 		return Result{}, err
 	}
+	if err := b.awaitApproval(ctx, actor, tool, a); err != nil {
+		b.record(actor, tool, a.bound.app, raw, a.lease.lockEpoch, err)
+		return Result{}, err
+	}
 	recheck := func() error {
 		if err := b.leaseHeldLocked(a.lease.lockEpoch); err != nil {
 			return err
@@ -149,6 +153,7 @@ func (b *Bridge) finish(actor computer.Actor, tool string, epoch uint64, got bou
 		return computer.CallResponse{}, err
 	}
 	resp.Result = res
+	b.rememberViewLocked(actor, tool, got, resp)
 	return resp, nil
 }
 

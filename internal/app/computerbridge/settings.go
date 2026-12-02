@@ -91,6 +91,9 @@ func (b *Bridge) UpdateSettings(s computer.Settings) error {
 	}
 	s.UpdatedAt = b.opts.Now()
 	b.settings = s
+	if !s.Enabled {
+		b.revokeApprovalLocked(computer.CodeDisabled, "computer control is off")
+	}
 	b.advanceControlLocked()
 	if err := b.persistSettingsLocked(); err != nil {
 		if !s.Enabled || s.Stopped {
@@ -118,6 +121,7 @@ func (b *Bridge) StopBy(actor *computer.Actor) error {
 	b.settings.Stopped = true
 	b.settings.UpdatedAt = b.opts.Now()
 	b.human = nil
+	b.revokeApprovalLocked(computer.CodeStopped, "computer control is stopped")
 	b.releaseHolderLocked()
 	b.advanceControlLocked()
 	err := b.persistSettingsLocked()

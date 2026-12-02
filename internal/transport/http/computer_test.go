@@ -104,6 +104,9 @@ func newComputerFixture(t *testing.T) *computerFixture {
 	// Never download a driver or open System Settings from a test.
 	s.computerCtl.install = func(context.Context, string) error { return errors.New("test install") }
 	s.computerCtl.permission = func(context.Context, string) error { return nil }
+	// Existing route tests run without the person's pre-run approval;
+	// computer_approval_test.go covers the gate a real daemon always has.
+	s.computerCtl.skipApproval = true
 	f := &computerFixture{s: s, h: s.Handler(), driver: d, conv: computerConv, pane: p}
 	var err error
 	if f.local, f.machine, err = s.CloudCredentials(); err != nil {

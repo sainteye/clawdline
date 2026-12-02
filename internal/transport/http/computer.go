@@ -27,6 +27,9 @@ type computerState struct {
 	platform   func() (json.RawMessage, bool)
 	install    func(ctx context.Context, stateDir string) error
 	permission func(ctx context.Context, p string) error
+	// skipApproval lets a test fixture run agent calls without the
+	// person's pre-run approval; a real daemon never sets it.
+	skipApproval bool
 }
 
 // ComputerHooks connect the computer routes to the platform driver; the
@@ -124,7 +127,8 @@ func (s *Server) computer() *computerbridge.Bridge {
 		StateDir: stateDir, Driver: driver, Liveness: computerLiveness{s},
 		Secret:    computer.FailClosedSecretVerifier{},
 		BotPolicy: s.computerBotPolicy,
-		Platform:  computerbridge.Platform{BackgroundPixelVerified: background},
+		Platform:        computerbridge.Platform{BackgroundPixelVerified: background},
+		RequireApproval: !s.computerCtl.skipApproval,
 	})
 	return s.computerCtl.bridge
 }
@@ -147,6 +151,8 @@ func (s *Server) computerRoutes() []route {
 		{Route{"*", "/v1/computer/preflight-secret"}, s.computerPreflightRoute},
 		{Route{"*", "/v1/computer/release"}, s.computerReleaseRoute},
 		{Route{"*", "/v1/computer/stop"}, s.computerStopRoute},
+		{Route{"*", "/v1/computer/approval"}, s.computerApprovalRoute},
+		{Route{"*", "/v1/computer/preview"}, s.computerPreviewRoute},
 		{Route{"*", "/v1/computer/resume"}, s.computerResumeRoute},
 		{Route{"*", "/v1/computer/control"}, s.computerControlRoute},
 		{Route{"*", "/v1/computer/settings"}, s.computerSettingsRoute},
@@ -163,12 +169,14 @@ func computerRefusalStatus(code computer.RefusalCode) int {
 	switch code {
 	case computer.CodeBadRequest:
 		return http.StatusBadRequest
-	case computer.CodeDisabled, computer.CodeToolNotAllowed, computer.CodeAppNotAllowed,
+	case computer.CodeDisabled, computer.CodeApprovalDenied, computer.CodeToolNotAllowed, computer.CodeAppNotAllowed,
 		computer.CodeForegroundNotAllowed, computer.CodeGrantExpired, computer.CodeLocalActionRequired:
 		return http.StatusForbidden
 	case computer.CodeStopped, computer.CodePersonControlling, computer.CodeBusy,
 		computer.CodeTargetStale, computer.CodeEpochMismatch, computer.CodeDriverQuarantined:
 		return http.StatusConflict
+	case computer.CodeApprovalTimeout:
+		return http.StatusRequestTimeout
 	case computer.CodeQueueFull:
 		return http.StatusTooManyRequests
 	case computer.CodeTargetUnverified, computer.CodeResultTooLarge:
@@ -230,6 +238,10 @@ type computerStatusView struct {
 	Quarantined     bool                   `json:"quarantined"`
 	Waiters         int                    `json:"waiters"`
 	AuditWriteFail  bool                   `json:"audit_write_failed"`
+
+	PendingApproval *computer.ApprovalRequest `json:"pending_approval,omitempty"`
+	ApprovedUntil   *time.Time                `json:"approved_until,omitempty"`
+	LastView        *computer.LastViewMeta    `json:"last_view,omitempty"`
 }
 
 // The status and the audit take a person who may read, or a Session.
@@ -261,7 +273,8 @@ func (s *Server) computerStatusRoute(w http.ResponseWriter, r *http.Request) {
 	view := computerStatusView{OK: true, Platform: platform, Driver: s.computerDriverStatus(r.Context()),
 		Enabled: set.Enabled, Stopped: set.Stopped, StateError: st.StateError, AppPolicyMode: set.AppPolicyMode,
 		AllowedApps: len(set.AllowedApps), AllowForeground: set.AllowForeground, GrantExpiresAt: set.GrantExpiresAt,
-		Holder: st.Holder, Human: st.Human, Quarantined: st.Quarantined, Waiters: st.Waiters, AuditWriteFail: st.AuditFailed}
+		Holder: st.Holder, Human: st.Human, Quarantined: st.Quarantined, Waiters: st.Waiters, AuditWriteFail: st.AuditFailed,
+		PendingApproval: st.PendingApproval, ApprovedUntil: st.ApprovedUntil, LastView: st.LastView}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, view)
 }
