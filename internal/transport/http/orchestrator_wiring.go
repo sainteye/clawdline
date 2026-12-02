@@ -136,6 +136,7 @@ func newBroker(s *Server) *orchestrator.Broker {
 		Reading: func(ctx context.Context) session.Inventory {
 			return s.freshReading(ctx)
 		},
+		WorkSessionTail: s.rootReminderTail,
 		WithAbsentOwnedRoot: func(ctx context.Context, assistant session.Assistant, terminal string, record func() error) error {
 			if h := s.ownedHost(assistant); h != nil {
 				return h.WithAbsentTerminal(ctx, terminal, record)

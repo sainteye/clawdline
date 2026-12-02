@@ -30,6 +30,7 @@ type workAutoClose struct {
 	cursor         string
 	reminderCursor string
 	rootIdleSince  map[string]time.Time
+	childIdleSince map[string]time.Time
 	reviewSettled  func(context.Context, pa.WorkLink, bool) bool
 	wake           sync.Once
 	changedCh      chan struct{}
@@ -135,6 +136,7 @@ func (s *Server) workAutoClosePass(ctx context.Context, now time.Time, fallback 
 	rows := s.reading(read).Sessions
 	if fallback {
 		s.rootReminderPass(read, rows, now)
+		s.childReminderPass(read, rows, now)
 	}
 	live := make(map[string]session.Session, len(rows))
 	for _, row := range rows {

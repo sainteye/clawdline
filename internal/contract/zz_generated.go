@@ -7833,9 +7833,13 @@ type ProjectAssistantWorkLink struct {
 	ContinuationEnabled bool `json:"continuation_enabled,omitempty"`
 
 	// Committed worktree head recorded for a successful delivery.
-	DeliveryCommit string                   `json:"delivery_commit,omitempty"`
-	FailureReason  BrokerSpawnFailureReason `json:"failure_reason,omitempty"`
-	Fence          ProjectAssistantFence    `json:"fence"`
+	DeliveryCommit string `json:"delivery_commit,omitempty"`
+
+	// Whether the latest follow-up message could not be confirmed delivered to the
+	// work Session.
+	DeliveryUnknown bool                     `json:"delivery_unknown,omitempty"`
+	FailureReason   BrokerSpawnFailureReason `json:"failure_reason,omitempty"`
+	Fence           ProjectAssistantFence    `json:"fence"`
 
 	// When the broker task reached a terminal state. Absent while it runs and on older
 	// sources.

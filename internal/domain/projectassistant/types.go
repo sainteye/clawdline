@@ -629,6 +629,7 @@ type WorkLink struct {
 	RootReportID        string              `json:"root_report_id,omitempty"`
 	ReportRound         int                 `json:"report_round,omitempty"`
 	ReportStatus        string              `json:"report_status,omitempty"`
+	DeliveryUnknown     bool                `json:"delivery_unknown,omitempty"`
 	ReviewDeadline      time.Time           `json:"review_deadline,omitzero"`
 	ReviewEndReason     string              `json:"review_end_reason,omitempty"`
 	LandingCommit       string              `json:"landing_commit"`
@@ -651,6 +652,21 @@ type WorkLink struct {
 	// FailureReason is the broker's stable code for why the Session never
 	// started; set only when its task ended spawn_failed.
 	FailureReason string `json:"failure_reason,omitempty"`
+}
+
+// WorkSessionObservation is a read-only live snapshot of the work Session
+// attached to a dispatched task or Bot-opened Root. It is computed on demand
+// for work_status and never persisted into WorkLink history.
+type WorkSessionObservation struct {
+	State               string    `json:"state"`
+	Freshness           string    `json:"freshness,omitempty"`
+	ObservedAt          time.Time `json:"observed_at,omitzero"`
+	LastActivityAt      time.Time `json:"last_activity_at,omitzero"`
+	IdleSeconds         int64     `json:"idle_seconds,omitempty"`
+	WaitingForPerson    bool      `json:"waiting_for_person,omitempty"`
+	ExpectedReportRound int       `json:"expected_report_round,omitempty"`
+	DeliveryUnknown     bool      `json:"delivery_unknown,omitempty"`
+	LastOutput          string    `json:"last_output,omitempty"`
 }
 
 // SettledLanding reports a landing state after which nothing more is owed.

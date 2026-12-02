@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -22,16 +24,53 @@ import (
 // cwd/profile. It never sends a prompt, discovers credentials, or creates a
 // replacement native session. Stored rows are readable before authentication.
 func (h *Host) Resume(ctx context.Context, cwd, conversationID string) (session.Session, error) {
-	return h.restore(ctx, cwd, conversationID, false)
+	return h.restore(ctx, cwd, conversationID, false, false)
+}
+
+type resumeFailure struct{ err error }
+
+func (e *resumeFailure) Error() string     { return "antigravity_session_resume_failed: " + e.err.Error() }
+func (e *resumeFailure) BeforeWrite() bool { return true }
+func (e *resumeFailure) Unwrap() error     { return e.err }
+
+// resumeForSend ensures a live worker exists before prompt submission. Bound
+// Bot follow-ups refuse closed/hidden conversations instead of unhiding them,
+// recover dead/uncertain idle workers through restore, and preserve resume
+// failure causes as pre-write errors so the broker never treats them as
+// uncertain deliveries.
+func (h *Host) resumeForSend(ctx context.Context, s session.Session, c *conversation, mode protocolSendMode) error {
+	if mode != protocolBound {
+		_, err := h.Resume(ctx, s.CWD, s.ConversationID)
+		return err
+	}
+	c.mu.Lock()
+	hidden := c.hidden
+	needsResume := !c.stopping && (c.client == nil || c.client.Err() != nil || c.uncertain)
+	c.mu.Unlock()
+	if hidden {
+		return refusal("closed")
+	}
+	if !needsResume {
+		return nil
+	}
+	if _, err := h.restore(ctx, s.CWD, s.ConversationID, false, true); err != nil {
+		var local interface{ BeforeWrite() bool }
+		if errors.As(err, &local) && local.BeforeWrite() {
+			return err
+		}
+		log.Printf("antigravity: bound resume for %s failed: %v", s.ID, err)
+		return &resumeFailure{err: err}
+	}
+	return nil
 }
 
 // Import is an explicit upgrade/adoption operation. The native listing must
 // verify both the complete identity and cwd before any history is loaded.
 func (h *Host) Import(ctx context.Context, cwd, conversationID string) (session.Session, error) {
-	return h.restore(ctx, cwd, conversationID, true)
+	return h.restore(ctx, cwd, conversationID, true, false)
 }
 
-func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImport bool) (session.Session, error) {
+func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImport, refuseHidden bool) (session.Session, error) {
 	if !filepath.IsAbs(cwd) || conversationID == "" {
 		return session.Session{}, refusal("invalid_identity")
 	}
@@ -62,6 +101,11 @@ func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImp
 		return session.Session{}, refusal("not_found")
 	}
 	c.mu.Lock()
+	if refuseHidden && c.hidden {
+		c.mu.Unlock()
+		h.mu.Unlock()
+		return session.Session{}, refusal("closed")
+	}
 	if !c.stopping && c.client != nil && c.client.Err() == nil && !c.uncertain {
 		var err error
 		if c.hidden {
@@ -214,7 +258,7 @@ func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImp
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.stopping || !stopStage() {
+	if c.stopping || (refuseHidden && c.hidden) || !stopStage() {
 		return session.Session{}, refusal("closed")
 	}
 	stage.row.PID = client.PID()
@@ -225,21 +269,8 @@ func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImp
 	stage.hidden = false
 	stage.uncertain = false
 	stage.staging = false
-	if stage.store != nil {
-		tx, err := stage.store.db.Begin()
-		if err != nil {
-			return session.Session{}, refusal("history_unavailable")
-		}
-		defer tx.Rollback()
-		if err = stage.saveRow(tx); err == nil && needsLoad {
-			_, err = tx.Exec(`DELETE FROM entries WHERE id=? AND generation<>?`, stage.row.ID, stage.generation)
-		}
-		if err == nil {
-			err = tx.Commit()
-		}
-		if err != nil {
-			return session.Session{}, refusal("history_unavailable")
-		}
+	if err := stage.saveRestoredRow(needsLoad); err != nil {
+		return session.Session{}, err
 	}
 	c.stopWatch()
 	c.client = client
@@ -280,6 +311,27 @@ func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImp
 	keep = true
 	importedIdentityKept = true
 	return c.row, nil
+}
+
+func (c *conversation) saveRestoredRow(needsLoad bool) error {
+	if c.store == nil {
+		return nil
+	}
+	tx, err := c.store.db.Begin()
+	if err != nil {
+		return refusal("history_unavailable")
+	}
+	defer tx.Rollback()
+	if err = c.saveRow(tx); err == nil && needsLoad {
+		_, err = tx.Exec(`DELETE FROM entries WHERE id=? AND generation<>?`, c.row.ID, c.generation)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		return refusal("history_unavailable")
+	}
+	return nil
 }
 
 func findNativeIdentity(ctx context.Context, client *antigravityprocess.Client, cwd, id string) (string, error) {

@@ -44,3 +44,23 @@ func (h *Host) rootReminded(ctx context.Context, d orchestrator.RootReminder, ow
 	}
 	return runtime.WakeRootReminder(ctx, link, id, feature, source)
 }
+
+func (h *Host) workerReminded(ctx context.Context, d orchestrator.WorkerReminder, owner orchestrator.AssistantOwner) error {
+	link, id, err := h.bridge.SyncWorkerReminder(ctx, d, owner)
+	if err != nil || id == "" {
+		return err
+	}
+	x, err := h.store.Bot(ctx, owner.Fence.Key)
+	if err != nil || (!x.ReviewsWork() && !owner.ContinueOnCompletion) {
+		return err
+	}
+	runtime, err := h.runtime()
+	if err != nil {
+		return err
+	}
+	feature, source, err := h.background(ctx, owner.Fence.Key, true)
+	if err != nil {
+		return err
+	}
+	return runtime.WakeWorkerReminder(ctx, link, id, feature, source)
+}

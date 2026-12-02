@@ -313,11 +313,19 @@ func TestBotWorkAnUnknownCorrectionCanBeConfirmedByTheNextReport(t *testing.T) {
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Try again.", "different"); pa.Code(err) != pa.OutcomeUnknown {
 		t.Fatalf("uncertain correction with a new key: %v", err)
 	}
+	uncertainStatus, err := b.AssistantStatus(ctx, q.Actor, r.ID)
+	if err != nil || !uncertainStatus.Link.DeliveryUnknown {
+		t.Fatalf("status while delivery is unknown must expose DeliveryUnknown: %+v %v", uncertainStatus.Link, err)
+	}
 	sendAssistantRoundReport(t, b, ctx, r, secret, 2)
 	after, _, err := b.Record(ctx, r.ID)
 	if err != nil || calls != 1 || !after.awaitingDispatcher() || after.AssistantReview.Round != 2 ||
 		after.AssistantReview.Pending != "" || after.AssistantReview.DeliveryUnknown {
 		t.Fatalf("signed round did not confirm the correction: %+v, sends=%d, %v", after.AssistantReview, calls, err)
+	}
+	confirmedStatus, err := b.AssistantStatus(ctx, q.Actor, r.ID)
+	if err != nil || confirmedStatus.Link.DeliveryUnknown {
+		t.Fatalf("confirmed report did not clear DeliveryUnknown: %+v %v", confirmedStatus.Link, err)
 	}
 }
 

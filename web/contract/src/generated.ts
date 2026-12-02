@@ -9123,6 +9123,12 @@ export interface ProjectAssistantWorkLink {
    * Committed worktree head recorded for a successful delivery.
    */
   delivery_commit?: string
+
+  /**
+   * Whether the latest follow-up message could not be confirmed delivered to the
+   * work Session.
+   */
+  delivery_unknown?: boolean
   failure_reason?: BrokerSpawnFailureReason
   fence: ProjectAssistantFence
 

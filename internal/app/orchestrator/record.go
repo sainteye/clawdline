@@ -515,6 +515,9 @@ type Record struct {
 	AwaitingDialogSince time.Time `json:"awaiting_dialog_since,omitempty"`
 	// Stall records an unsigned child's nudge or a worker's idle settlement.
 	Stall *Stall `json:"stall,omitempty"`
+	// WorkerReminders records per-round proactive unreported reminders already
+	// sent to the dispatching Bot so each condition fires at most once per round.
+	WorkerReminders *WorkerReminders `json:"worker_reminders,omitempty"`
 	// Briefing is how far the briefing's typing got, as the child's own
 	// screen showed it: seen arriving, Enter pressed, still held in the
 	// composer afterwards (stall.go). The third stage, signed, is AcceptedAt.

@@ -1250,6 +1250,7 @@
         "continuation_enabled": { "type": "boolean", "description": "Whether the work Session stays open between reports." },
         "report_round": { "type": "integer", "description": "The most recent round the work Session reported." },
         "report_status": { "type": "string", "enum": ["success", "failure"], "description": "The worker's outcome for the reported round." },
+        "delivery_unknown": { "type": "boolean", "description": "Whether the latest follow-up message could not be confirmed delivered to the work Session." },
         "review_deadline": { "type": "string", "description": "When a work Session waiting for the dispatcher expires." },
         "review_end_reason": { "type": "string", "enum": ["closed", "timed_out", "session_ended"], "description": "How work with round reports ended." },
         "landing_commit": {

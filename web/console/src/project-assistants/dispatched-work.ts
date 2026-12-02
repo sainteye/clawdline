@@ -82,7 +82,7 @@ export function workFollowUpLabel(link: W.ProjectAssistantWorkLink, w: Words, no
 export function dispatchedReason(row: DispatchedRow, w: Words, now = Date.now()) {
   switch (row.kind) {
     case "needsYou": return w.dispatchedStateNeedsYou
-    case "running": return w.dispatchedStateRunning
+    case "running": return row.link.delivery_unknown ? w.dispatchedStateDeliveryUnknown : w.dispatchedStateRunning
     case "queued": return w.dispatchedStateQueued
     case "awaitingDispatcher": return workFollowUpLabel(row.link, w, now)
   }

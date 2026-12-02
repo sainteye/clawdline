@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
@@ -32,6 +33,38 @@ func (t messageWorkTestTools) MessageWork(_ context.Context, taskID, text, key s
 	}
 	*t.sent = append(*t.sent, taskID+"|"+key+"|"+text)
 	return pa.WorkMessageReceipt{TaskID: taskID, IdempotencyKey: key, Stage: pa.WorkMessageDelivered, AcceptedAt: time.Unix(10, 0), DeliveredAt: time.Unix(11, 0)}, nil
+}
+
+func (t messageWorkTestTools) WorkStatusWithSession(_ context.Context, taskID string) (app.WorkStatusView, error) {
+	return app.WorkStatusView{
+		WorkLink: pa.WorkLink{TaskID: taskID, State: pa.WorkExecuting, ReportRound: 1, DeliveryUnknown: true},
+		Session: &pa.WorkSessionObservation{
+			State:               "idle",
+			IdleSeconds:         185,
+			ExpectedReportRound: 2,
+			DeliveryUnknown:     true,
+			LastOutput:          "Waiting for round 2 instructions.",
+		},
+	}, nil
+}
+
+func TestOwnedMCPWorkStatusIncludesLiveSessionObservation(t *testing.T) {
+	f := newMCPFixture(t, messageWorkTestTools{})
+	f.initialize(t)
+	_, body := f.post(t, mcpCall("work_status", map[string]any{"task_id": "owned-task"}), nil)
+	for _, want := range []string{
+		`"isError":false`,
+		`\"task_id\":\"owned-task\"`,
+		`\"delivery_unknown\":true`,
+		`\"session\":{`,
+		`\"idle_seconds\":185`,
+		`\"expected_report_round\":2`,
+		`\"last_output\":\"Waiting for round 2 instructions.\"`,
+	} {
+		if !bytes.Contains(body, []byte(want)) {
+			t.Fatalf("work_status response missing %s: %s", want, body)
+		}
+	}
 }
 
 // A close names the task and nothing else is required: report_round and an
