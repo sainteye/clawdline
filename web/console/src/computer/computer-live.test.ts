@@ -445,13 +445,14 @@ test("the floating picture is fetched once per sequence, cleared when idle or st
   assert.equal(overlay.state.preview?.seq, 4)
   status = { ...baseStatus, last_view: view(4) }
   await overlay.poll()
-  assert.equal(overlay.state.preview, null, "no holder clears the picture")
+  const shown = () => overlay.state.preview
+  assert.equal(shown(), null, "no holder clears the picture")
   status = { ...baseStatus, holder, last_view: view(4) }
   await overlay.poll(); await tick()
-  assert.equal(overlay.state.preview?.seq, 4)
+  assert.equal(shown()?.seq, 4)
   assert.equal(await overlay.stop(), true)
   assert.equal(calls.filter((c) => c.path === "/v1/computer/stop").length, 1)
-  assert.equal(overlay.state.preview, null, "Emergency stop clears the picture")
+  assert.equal(shown(), null, "Emergency stop clears the picture")
   overlay.close()
 
   let release!: () => void

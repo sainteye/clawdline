@@ -33,6 +33,7 @@ import { readThroughRelay } from "./src/cloud/install.ts"
 import { setTerminalHost } from "./src/cloud/terminal-host.ts"
 import { ComputerSettingsBlock } from "./src/pages/settings/ComputerSettingsBlock.tsx"
 import { SessionComputerPanel, SessionComputerMenuItem } from "./src/computer/SessionComputer.tsx"
+import { ComputerGlobalOverlay } from "./src/computer/ComputerGlobalOverlay.tsx"
 import { BotSidePanel } from "./src/project-assistants/BotSidePanel.tsx"
 import { BotSettings } from "./src/project-assistants/BotSettings.tsx"
 import { FallbackSourceScope } from "./src/project-assistants/FallbackSettings.tsx"
@@ -78,7 +79,13 @@ async function request(machine, path, method, body) {
     case "status":
       return { ok: true, ...settings, human: entry.human, holder: { kind: "bot", id: "busy", display_name: "Agent Ember" },
         platform: { supported: true, session_kind: machine, permissions: { accessibility: false, screen_recording: true } },
-        driver: { state: "running" }, quarantined: !!entry.quarantined, allowed_apps: settings.allowed_apps.length }
+        driver: { state: "running" }, quarantined: !!entry.quarantined, allowed_apps: settings.allowed_apps.length,
+        pending_approval: entry.pending ?? null, last_view: entry.view ?? null }
+    case "approval":
+      entry.decided = body.decision; entry.pending = undefined
+      return { ok: true, decision: body.decision }
+    case "preview":
+      return entry.view ? { ok: true, available: true, ...entry.view, media_type: "image/png", image_base64 } : { ok: true, available: false }
     case "stop":
       settings.stopped = true; entry.human = undefined
       return { ok: true }
@@ -116,6 +123,7 @@ const readers = Object.fromEntries(["A","B"].map(machine => [machine, { machine,
 const wordsToRoutes = {
   "computer-status": ["status","GET"], "computer-person-snapshot": ["person/snapshot","POST"],
   "computer-control": ["control","POST"], "computer-stop": ["stop","POST"], "computer-person-input": ["person/input","POST"],
+  "computer-approval": ["approval","POST"], "computer-preview": ["preview","GET"],
 }
 const client = { deviceID: "fixture-reader", account: "fixture-account", ready: true, allowWrites: true,
   async _machineRequest(machine, word, fields) {
@@ -136,6 +144,7 @@ function App() {
   const [panel, setPanel] = useState(true), [tab, setTab] = useState("settings")
   const opener = useRef(null)
   if (surface === "settings") return <ComputerSettingsBlock shown />
+  if (surface === "overlay") return <main><h1>Board</h1><ComputerGlobalOverlay /></main>
   if (surface === "bot") return <main className="project-assistants">
     <button id="info-opener" ref={opener} onClick={() => setPanel(true)}>Bot info</button>
     <FallbackSourceScope source={api}><BotSidePanel open={panel} tab={tab} onTab={setTab} inactive={false} opener={opener}
@@ -427,6 +436,46 @@ window.fixture = {
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true)
     await capture("06-bot-watching-390")
     console.log("Bot at 390px: activity only on source machine B while console points to A, tab switch releases late takeover, reopening starts closed")
+
+    for (const decision of ["once", "15m", "deny"]) {
+      await open("overlay", 1280)
+      await evaluate(`fixture.machines.A.pending = { id: "ap-${decision}", actor_kind: "bot", actor_id: "bot-1", actor_name: "Agent Ember", tool: "click",
+        app: "fixture-a", created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60000).toISOString() }`)
+      await wait("!!" + el('[role="dialog"][aria-modal="true"]'))
+      assert.equal(await evaluate(includes('[role="dialog"]', "Allow computer control?")), true)
+      assert.equal(await evaluate(includes('[role="dialog"]', "Agent Ember (Bot)")), true)
+      assert.equal(await evaluate(includes('[role="dialog"]', "fixture-a")), true)
+      if (decision === "once") await capture("07-approval-modal-1280")
+      const label = { once: "Allow this run", "15m": "Allow 15 min", deny: "Deny" }[decision]
+      await evaluate(`[...${el('[role="dialog"]')}.querySelectorAll("button")].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
+      await wait(`fixture.calls.some(c=>c.route==="approval"&&c.body?.id==="ap-${decision}"&&c.body?.decision==="${decision}")`)
+      await wait("!" + el('[role="dialog"][aria-modal="true"]'))
+    }
+    console.log("Approval modal: once, 15m and deny each send POST /v1/computer/approval with the request's id and close")
+
+    await open("overlay", 1280)
+    await wait("!!" + el(".computer-float"))
+    assert.equal(await evaluate(includes(".computer-float", "Waiting for screen capture…")), true)
+    await evaluate(`fixture.machines.A.view = { seq: 1, captured_at: new Date().toISOString(), width: 320, height: 180, op: "click", app: "fixture-a", actor_name: "Agent Ember" }`)
+    await wait("!!" + el(".computer-float-frame img"))
+    assert.equal(await evaluate(includes(".computer-float", "Agent Ember is using the computer")), true)
+    assert.equal(await evaluate(includes(".computer-float-caption", "Click · fixture-a")), true)
+    await wait(el(".computer-float-frame img") + ".naturalWidth > 0")
+    await capture("08-floating-mini-screen-1280")
+    await click(".computer-float-toggle")
+    await wait("!" + el(".computer-float-frame"))
+    await capture("09-floating-pill-1280")
+    await click(".computer-float-toggle")
+    await wait("!!" + el(".computer-float-frame img"))
+    const previews = await count('c.route==="preview"')
+    assert.ok(previews >= 1 && previews <= 2, "the picture is fetched once per sequence: " + previews)
+    await click(".computer-float-stop")
+    await wait('fixture.calls.some(c=>c.machine==="A"&&c.route==="stop"&&c.method==="POST")')
+    await wait("!" + el(".computer-float-frame img"))
+    console.log("Floating mini-screen: waiting copy, preview image and caption, collapse to pill and back, Emergency stop posts /v1/computer/stop")
+    await open("overlay", 390)
+    await wait("!!" + el(".computer-float"))
+    assert.equal(await evaluate("getComputedStyle(" + el(".computer-float") + ").display"), "none", "the mini-screen is desktop only")
   } finally {
     if (target && ws?.readyState === WebSocket.OPEN) await send("Target.closeTarget", { targetId: target }).catch(() => {})
     ws?.close()

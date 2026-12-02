@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { useNow } from "../reads/hooks.js"
 import { computerApi, type ComputerApprovalDecision, type ComputerApprovalRequest } from "./api.js"
 import { ComputerPanel } from "./ComputerPanel.js"
 import { useComputerMachine } from "./machine.js"
@@ -44,20 +45,16 @@ export function ComputerGlobalOverlay() {
   </>
 }
 
-function secondsLeft(expiresAt: string): number {
+function secondsLeft(expiresAt: string, now: number): number {
   const at = Date.parse(expiresAt)
-  return Number.isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : 0
+  return Number.isFinite(at) ? Math.max(0, Math.ceil((at - now) / 1000)) : 0
 }
 
 export function ComputerApprovalModal({ pending, busy, error, onDecide }: {
   pending: ComputerApprovalRequest; busy: boolean; error: unknown; onDecide: (decision: ComputerApprovalDecision) => void
 }) {
-  const [seconds, setSeconds] = useState(() => secondsLeft(pending.expires_at))
+  const seconds = secondsLeft(pending.expires_at, useNow(1000))
   const primary = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    const tick = setInterval(() => setSeconds(secondsLeft(pending.expires_at)), 1000)
-    return () => clearInterval(tick)
-  }, [pending.expires_at])
   useEffect(() => { primary.current?.focus() }, [])
   const kind = cw(pending.actor_kind === "bot" ? "approvalKindBot" : "approvalKindSession")
   const name = pending.actor_name || pending.actor_id.slice(0, 8)
