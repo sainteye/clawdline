@@ -736,6 +736,11 @@
     },
     {
       "method": "*",
+      "pattern": "/v1/squad/session-snapshots",
+      "guide": "squad"
+    },
+    {
+      "method": "*",
       "pattern": "/v1/squad/session-snapshots/",
       "guide": "squad"
     },

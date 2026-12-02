@@ -103,12 +103,12 @@ const ACCOUNT: MachineAnswer = {
 }
 
 /** A daemon that says what it runs on, and counts how often it was asked. */
-function daemon(os: string | null) {
+function daemon(os: string | null, owner = true) {
   const asked: string[] = []
   const read = ((url: string) => {
     asked.push(url)
     if (url === "/v1/health") {
-      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) } as Response)
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, local_owner: owner }) } as Response)
     }
     if (os === null) return Promise.resolve({ ok: false, status: 403, json: () => Promise.resolve({}) } as Response)
     return Promise.resolve({
@@ -230,7 +230,7 @@ test("a Linux daemon's own machine is not called a Mac", async () => {
   const { asked, read } = daemon("linux")
   const answer = await localMachines(nextWord("devicesThisMachine"), read)
 
-  assert.deepEqual(asked, ["/v1/diagnostics", "/v1/health"])
+  assert.deepEqual(asked, ["/v1/health", "/v1/diagnostics"])
   assert.equal(answer.machines.length, 1)
   const machine = answer.machines[0] as Record<string, unknown>
   assert.equal(machine.platform, "linux")
@@ -244,10 +244,18 @@ test("a Mac is still called one, and the daemon is asked once", async () => {
   const first = await localMachines(nextWord("devicesThisMachine"), read)
   const again = await localMachines(nextWord("devicesThisMachine"), read)
 
-  assert.deepEqual(asked, ["/v1/diagnostics", "/v1/health", "/v1/health"],
+  assert.deepEqual(asked, ["/v1/health", "/v1/diagnostics", "/v1/health"],
     "the platform is cached, but reachability is measured on every draw")
   assert.equal((first.machines[0] as Record<string, unknown>).label, "Mac · This Mac")
   assert.equal((again.machines[0] as Record<string, unknown>).kind, "mac")
+})
+
+test("a paired device can see its machine without probing protected diagnostics", async () => {
+  const { asked, read } = daemon("darwin", false)
+  const answer = await localMachines(nextWord("devicesThisMachine"), read)
+  assert.deepEqual(asked, ["/v1/health"])
+  assert.equal((answer.machines[0] as Record<string, unknown>).selectable, true)
+  assert.equal((answer.machines[0] as Record<string, unknown>).platform, null)
 })
 
 test("a daemon that will not say what it is running on is not guessed at", async () => {
@@ -265,7 +273,7 @@ test("a local card stops saying online and paired after its daemon stops", async
   const read = ((url: string) => {
     if (url === "/v1/health") {
       if (!running) return Promise.reject(new TypeError("the daemon is not answering"))
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) } as Response)
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, local_owner: true }) } as Response)
     }
     return Promise.resolve({
       ok: true,

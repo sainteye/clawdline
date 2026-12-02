@@ -6,6 +6,7 @@ import type {
   TerminalHolder,
   TerminalList,
 } from "@clawdline/contract"
+import { readLocalOwnership } from "../../health-feed.js"
 import { client, followsRelay } from "../../client.js"
 import type { Answer, Transport } from "./input-client.js"
 
@@ -125,6 +126,7 @@ export interface TerminalMachine {
 }
 
 export async function readTerminalMachine(signal?: AbortSignal): Promise<TerminalMachine> {
+  if (!await readLocalOwnership(signal)) return {}
   const d = await call<{ platform?: { os?: string; arch?: string; capabilities?: PlatformCapability[] }; terminals?: TerminalDiagnostics }>(
     "/v1/diagnostics", { signal },
   )

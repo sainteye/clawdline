@@ -2,8 +2,10 @@
 export const MACHINE_PANES = ["general", "voice", "remote", "orchestrator", "dispatch-policy"] as const
 export type SettingsPane = typeof MACHINE_PANES[number]
 
-export function settingsPanes(cloud: boolean): readonly string[] {
-  return cloud ? ["browser", "work", "status", "workflow", "chrome", "computer", "remote", "voice"] : ["browser", "work", "status", "workflow", "chrome", "computer", ...MACHINE_PANES]
+export function settingsPanes(cloud: boolean, owner: boolean): readonly string[] {
+  const common = ["browser", "work", "status", "workflow", "chrome", "computer"]
+  if (cloud) return [...common, "remote", "voice"]
+  return [...common, ...MACHINE_PANES.filter((pane) => owner || pane !== "dispatch-policy")]
 }
 
 /** The Computer tab's position, the same with and without Cloud. */

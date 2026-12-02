@@ -104,9 +104,8 @@ type Answer struct {
 	// Code is the refusal's code, empty on success. It is not part of the
 	// payload — it is already inside it — but every caller logs it.
 	Code string
-	// Field is a Bot refusal's `error.field`, the part of the request it
-	// named; empty otherwise. Like Code it is already in the payload, and it
-	// is logged so a pa_invalid on this machine says which field it was.
+	// Field is a fixed diagnostic tag or a Bot refusal's error.field.
+	// The transport records it on this machine with the refusal code.
 	Field string
 	// Layer names where a refusal was decided (`mac_preflight`, `mac_route`,
 	// `mac_reply`, `mac_transport`), empty on success.

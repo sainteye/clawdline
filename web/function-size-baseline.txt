@@ -12,7 +12,7 @@ web/console/src/cloud/PairPanel.tsx	PairPanel	316	130
 web/console/src/cloud/admin/AdminGate.tsx	AdminGate	105	52
 web/console/src/cloud/admin/health/fixture.ts	fixtureAnswer	65	48
 web/console/src/cloud/project-assistants.ts	assistantRelayRequest	202	130
-web/console/src/cloud/relay-reader.ts	RelayReader.answerFetch	406	176
+web/console/src/cloud/relay-reader.ts	RelayReader.answerFetch	389	170
 web/console/src/cloud/relay-reader.ts	RelayReader.snapshotReading	116	54
 web/console/src/cloud/relay-writer.ts	RelayWriter.carry	729	420
 web/console/src/cloud/relay-writer.ts	spellingOf	8	124

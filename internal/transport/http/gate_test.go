@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,8 +12,11 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 type gateFixture struct {
@@ -393,12 +397,20 @@ func TestHealthAndDiagnostics(t *testing.T) {
 		want    int
 	}{
 		{"no token", nil, http.StatusUnauthorized},
-		{"a paired device", map[string]string{"Authorization": "Bearer " + f.send}, http.StatusForbidden},
+		{"an operating paired device", map[string]string{"Authorization": "Bearer " + f.send}, http.StatusForbidden},
+		{"a read-only paired device", map[string]string{"Authorization": "Bearer " + f.read}, http.StatusForbidden},
+		{"a device actor using the local token", map[string]string{"Authorization": "Bearer " + f.local, actorHeader: actorDevice}, http.StatusForbidden},
 		// A good machine token on a device's route: refused, and told it is the
 		// wrong credential rather than a missing one.
 		{"the machine token", map[string]string{"X-Clawdline-Orchestrator": f.machine}, http.StatusForbidden},
 		{"this machine's token", map[string]string{"Authorization": "Bearer " + f.local}, http.StatusOK},
 	} {
+		health := call{method: http.MethodGet, path: "/v1/health", headers: tc.headers}.do(h)
+		var self contract.Health
+		if err := json.Unmarshal(health.Body.Bytes(), &self); err != nil || health.Code != http.StatusOK ||
+			self.LocalOwner != (tc.want == http.StatusOK) || health.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("health, %s: %d %s (decode: %v)", tc.name, health.Code, health.Body, err)
+		}
 		rec := call{method: http.MethodGet, path: "/v1/diagnostics", headers: tc.headers}.do(h)
 		if rec.Code != tc.want {
 			t.Errorf("diagnostics, %s: %d %s", tc.name, rec.Code, rec.Body)
@@ -409,6 +421,18 @@ func TestHealthAndDiagnostics(t *testing.T) {
 		if tc.want == http.StatusOK && !strings.Contains(rec.Body.String(), `"dir":"/secret/state/dir"`) {
 			t.Errorf("diagnostics: %s", rec.Body)
 		}
+	}
+
+	router := cloud.Router{Handler: h, Host: "127.0.0.1:7757", Authorize: func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+f.local)
+	}}
+	reply, err := router.Do(context.Background(), cloudops.LocalRequest{Path: "/v1/health", Viewer: "paired-viewer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var relayed contract.Health
+	if err := json.Unmarshal(reply.Body, &relayed); err != nil || reply.Status != http.StatusOK || relayed.LocalOwner {
+		t.Fatalf("Cloud viewer: %d %s (decode: %v)", reply.Status, reply.Body, err)
 	}
 }
 

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react"
+import { useLocalOwner } from "../machine/use-local-owner.js"
 import { useRead } from "../reads/hooks.js"
 import { createPortal } from "react-dom"
 import type { PageModule } from "./types.js"
@@ -210,22 +211,20 @@ export const page: PageModule = { id: "devices", Component: DevicesPageView }
  * controls. Cloud status says whether invitations can work at all.
  */
 function LocalAccess({ shown }: { shown: boolean }) {
-  // Kept while hidden, as the section was before; read again each time it is shown.
-  const status = useRead(shown ? "local-access" : null, async (signal) => {
-    const read = (path: string) => fetch(path, { cache: "no-store", signal })
-      .then(async (res) => ({ status: res.status, body: res.ok ? await res.json() as Record<string, unknown> : {} }))
-      .catch(() => ({ status: 0, body: {} as Record<string, unknown> }))
-    // Only this machine's own key may invite; a browser signed in as a device of its own is
-    // refused (403) and is told so instead of meeting the refusal at the button.
-    const [cloud, invites] = await Promise.all([read("/v1/cloud/status"), read("/v1/cloud/browser-invites")])
-    const body = cloud.body
+  const owner = useLocalOwner()
+  const status = useRead(shown && owner ? "local-access" : null, async (signal) => {
+    const res = await fetch("/v1/cloud/status", { cache: "no-store", signal })
+    if (!res.ok) return null
+    const body = await res.json() as Record<string, unknown>
     const name = typeof body.machine_name === "string" ? body.machine_name : ""
-    return { name, cloud: body.enabled === true && typeof body.machine_id === "string" && body.machine_id !== "",
-      owner: invites.status !== 403 }
+    return { name, cloud: body.enabled === true && typeof body.machine_id === "string" && body.machine_id !== "" }
   }, { keep: true }).data ?? null
   const source = useMemo(() => status
-    ? { ...localAccessSource(status.name, status.cloud && status.owner, <SignedInBlock shown={shown} bare />),
-      unavailableWord: status.owner ? "accessCloudOff" as const : "accessNotOwner" as const }
+    ? localAccessSource(status.name, status.cloud, <SignedInBlock shown={shown} owner bare />)
     : null, [status, shown])
-  return source ? <MachineAccess source={source} /> : null
+  if (shown && owner === false) return <>
+    <p className="am-say">{nextWord("accessNotOwner")}</p>
+    <SignedInBlock shown={shown} owner={false} />
+  </>
+  return owner && source ? <MachineAccess source={source} /> : null
 }

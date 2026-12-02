@@ -24,6 +24,7 @@
 // without a page (`relay-reader.test.ts`).
 import type { CarriedWord, CarryTable } from "./carry.js"
 import { readPersonaDisplay } from "./persona-cache.ts"
+import { readSquadSessionSnapshots } from "./squad-session-snapshots.ts"
 import { usageOverviewQuery } from "./carry.ts"
 import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
 import type { Health, SessionRow, SessionsSnapshot, TaskList, TaskRow, TranscriptPage } from "@clawdline/contract"
@@ -133,6 +134,7 @@ export interface CloudEvent {
  * are `CloudWriteClient`, reached only through `relay-writer.ts`.
  */
 export interface CloudReadClient {
+  refreshSessionStatus?(machine: string, session: string, signal?: AbortSignal, options?: { fullReplyWindow?: boolean }): Promise<unknown>
   readonly account?: string | null
   readonly deviceID?: string | null
   sendDiagnostic?(machine: string, data: Record<string, unknown>): Promise<unknown>
@@ -353,15 +355,6 @@ export function squadEventConversations(values: readonly string[], limit = MAX_S
     }
   }
   return out
-}
-
-/** The row form of one full launch snapshot (`squadRowSnapshot`, internal/transport/http/squad.go). */
-function rowSnapshot(conversation: string, answer: unknown): Record<string, unknown> | null {
-  const body = answer as { snapshot_id?: unknown; snapshot?: { definition_id?: unknown; scope_id?: unknown; skills?: unknown } } | null
-  if (!body || typeof body.snapshot_id !== "string" || !body.snapshot) return null
-  const skills = Array.isArray(body.snapshot.skills) ? body.snapshot.skills as { id?: unknown; version?: unknown; enabled?: unknown; name?: unknown; purpose?: unknown; icon?: unknown }[] : []
-  return { conversation_id: conversation, snapshot_id: body.snapshot_id, definition_id: body.snapshot.definition_id, scope_id: body.snapshot.scope_id,
-    skills: skills.filter((skill) => skill?.enabled === true).map(({ id, version, name, purpose, icon }) => ({ id, version, name, purpose, icon })) }
 }
 
 /**
@@ -1171,26 +1164,9 @@ export class RelayReader {
           const machine = q.machine || this.machine
           const conversations = squadEventConversations(url.searchParams.getAll("conversation"), MAX_SQUAD_SNAPSHOT_CONVERSATIONS)
           if (!conversations?.length) return this.refuse(method, path, 400, "bad_request", "Name 1 to " + MAX_SQUAD_SNAPSHOT_CONVERSATIONS + " conversations, each non-empty and printable.")
-          if (this.machineImplements("squad-session-snapshots", machine)) {
-            return await this.machineRead(init?.signal, method, path, "squad-session-snapshots", { conversations: conversations.join(",") }, machine)
-          }
-          // A machine from before the batch: one read per row, as before,
-          // answered in the batch's form so the console has one path.
-          const snapshots: Record<string, unknown>[] = []
-          for (const conversation of conversations) {
-            let reply: Response
-            try { reply = await this.machineRead(init?.signal, method, path, "squad-session-snapshot", { conversation }, machine) }
-            catch (error) {
-              // An older Session has no snapshot; any other failure fails the batch, to be read again.
-              if ((error as { status?: unknown } | null)?.status === 404) continue
-              throw error
-            }
-            if (reply.status === 404) continue
-            if (!reply.ok) return reply
-            const row = rowSnapshot(conversation, await reply.json())
-            if (row) snapshots.push(row)
-          }
-          return json(200, { snapshots })
+          return await readSquadSessionSnapshots(conversations, this.client && machineApp(this.client, machine).api_level,
+            this.machineImplements("squad-session-snapshots", machine),
+            (word, body) => this.machineRead(init?.signal, method, path, word, body, machine))
         }
         case "/v1/squad/session-bindings":
           this.only(url, path)
@@ -2430,7 +2406,9 @@ export class RelayReader {
     }
     let asked: Promise<unknown>
     try {
-      asked = client._machineRequest(machine, word, body, "read", undefined, signal ? { signal } : undefined)
+      asked = word === "sessions.row" && typeof body.row === "string" && client.refreshSessionStatus
+        ? client.refreshSessionStatus(machine, body.row, signal ?? undefined, { fullReplyWindow: true })
+        : client._machineRequest(machine, word, body, "read", undefined, signal ? { signal } : undefined)
       // This proves the browser invoked its Cloud client, not that the
       // relay or machine accepted the request.
       mark("ask_started")

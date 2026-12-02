@@ -2,6 +2,7 @@
 // copied Cloud client or weakening its validation for any existing channel.
 import { imageAnswerBytes } from "../legacy/js/net/cloud-client.js"
 import { CatalogCloudClient } from "./refusal-client.js"
+import { refreshSessionStatus } from "./session-row-read.js"
 import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment, decodedChannelSegment } from "../legacy/js/net/client.js"
 import { base64Bytes, bytesBase64, envelopeSigningBytes, importMasterSecret, openEnvelope, sealEnvelope, validateEnvelope } from "../legacy/js/net/cloud-crypto.js"
 import { classifyViewerError, viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
@@ -1465,12 +1466,8 @@ export class StatusCloudClient extends CatalogCloudClient {
   }
 
   /** Ask the machine to observe and publish one Session now. Its ss/ event updates the list. */
-  refreshSessionStatus(machineID, sessionID, signal) {
-    if (!machineID || !sessionID || signal?.aborted) {
-      return Promise.reject(refused("execution_target_required", "a Session is required"))
-    }
-    return this._machineRequest(machineID, "sessions.row", { row: sessionID }, "read",
-      PINNED_LIST_READ_TIMEOUT_MS, { signal })
+  refreshSessionStatus(machineID, sessionID, signal, { fullReplyWindow = false } = {}) {
+    return refreshSessionStatus(this, machineID, sessionID, signal, fullReplyWindow ? undefined : PINNED_LIST_READ_TIMEOUT_MS)
   }
 
   /** Let each schedule machine answer independently of its slower peers. */
