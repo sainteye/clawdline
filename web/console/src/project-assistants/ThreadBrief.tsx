@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react"
+import { useId, useLayoutEffect, useRef, useState } from "react"
 import { bindNativeModalBackdrop } from "../modal-backdrop.js"
 import { BotMessageMarkdown } from "./BotMessageMarkdown"
 import { plainPreview } from "./session-report"
@@ -14,6 +14,7 @@ export function ThreadBrief({ text, w }: { text: string; w: Words }) {
   const opener = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const [open, setOpen] = useState(false)
+  const id = useId()
 
   useLayoutEffect(() => {
     const node = dialog.current
@@ -30,10 +31,12 @@ export function ThreadBrief({ text, w }: { text: string; w: Words }) {
   const chars = Array.from(plainPreview(text))
   const preview = chars.length > previewChars ? chars.slice(0, previewChars).join("") + "…" : chars.join("")
   return <div className="pa-thread-brief-slot">
-    <button ref={opener} type="button" className="pa-thread-brief" aria-haspopup="dialog" title={w.backgroundBriefMore} onClick={() => setOpen(true)}>
+    <button ref={opener} type="button" className="pa-thread-brief" aria-haspopup="dialog" title={w.backgroundBriefMore}
+      // Named by its label alone; the long preview is read as its description, not as the button name.
+      aria-labelledby={`${id}-label`} aria-describedby={`${id}-preview`} onClick={() => setOpen(true)}>
       <span className="pa-thread-brief-text">
-        <span className="pa-thread-brief-label">{w.backgroundBrief}</span>
-        <span className="pa-thread-brief-preview">{preview}</span>
+        <span id={`${id}-label`} className="pa-thread-brief-label">{w.backgroundBrief}</span>
+        <span id={`${id}-preview`} className="pa-thread-brief-preview">{preview}</span>
       </span>
       <svg className="pa-thread-brief-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
     </button>

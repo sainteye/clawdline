@@ -105,6 +105,8 @@ for(const width of [390,1440]){
     const brief=thread.locator("button.pa-thread-brief")
     await brief.scrollIntoViewIfNeeded()
     assert.match(await brief.innerText(),/交辦內容/)
+    assert.equal(await thread.getByRole("button",{name:"交辦內容",exact:true}).count(),1,"named by its label, not by the whole preview")
+    assert.match(await brief.evaluate(n=>document.getElementById(n.getAttribute("aria-describedby"))?.textContent??""),/核對排程的最後一筆/)
     assert.ok((await brief.boundingBox()).height<=90,"two preview lines, not the whole brief")
     assert.equal(await thread.locator(".pa-thread-brief-slot .pa-markdown").count(),0,"the full brief is not rendered in the card")
     await brief.click()

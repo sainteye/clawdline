@@ -25,6 +25,10 @@ test("a thread's brief is a small card with a plain preview that opens a dialog"
   const long=render(ThreadBrief,{text:"字".repeat(5000),w:en})
   assert.ok(long.length<2000,"a long brief is not copied whole into the card")
   assert.match(long,/Read the full brief/)
+  // The button is named by its label; the preview only describes it.
+  const label=html.match(/aria-labelledby="([^"]+)"/)?.[1],preview=html.match(/aria-describedby="([^"]+)"/)?.[1]
+  assert.match(html,new RegExp(`id="${label}"[^>]*>交辦內容<`))
+  assert.match(html,new RegExp(`id="${preview}"[^>]*>需求`))
 })
 
 test("a timeline that no longer overflows counts as read to the newest end", () => {
