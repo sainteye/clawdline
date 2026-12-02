@@ -27,12 +27,12 @@ type computerPerson struct {
 
 // computerPersonOf judges a person's caller. A Cloud request is judged by its
 // verified viewer grant alone and never by the daemon credential it was
-// dispatched with. A local request must be a paired device: a paired phone
-// or browser, or the browser device `clawdline open` mints, whose token
-// lives only in that browser's HttpOnly cookie. The orchestrator credential
-// and this machine's local token are never a person, whether the local
-// token arrives as a header bearer or as a cookie: <state>/local-token is
-// readable by every script and Session running as this user.
+// dispatched with. A local request must be either a paired device (a paired
+// phone or browser, or the browser device `clawdline open` mints) or this
+// machine's own desktop shell window carrying the local token in the HttpOnly
+// session cookie (shell/darwin/Pairing.swift), whose writes are enforced by
+// gate.go's same-origin Origin and Sec-Fetch-Site checks. The orchestrator
+// credential and a bare local-token Bearer header are never a person.
 func (s *Server) computerPersonOf(r *http.Request) (computerPerson, bool) {
 	a := accessOf(r)
 	if a.machine || a.gate == nil {
@@ -61,9 +61,19 @@ func (s *Server) computerPersonOf(r *http.Request) (computerPerson, bool) {
 	if cloudtransport.ViaCloud(ctx) {
 		return computerPerson{}, false
 	}
-	// v.Local alone is not enough: a transport boundary (a forged actor
-	// header, Tailscale) strips it while the device is still the local one.
-	if d, held := a.gate.auth.Holds(v.Device); v.Local || !held || d.Local {
+	if v.Local {
+		if a.localBearer {
+			return computerPerson{}, false
+		}
+		p := computerPerson{device: v.Device, grant: computerRead}
+		if v.Caps.Has(auth.Send) {
+			p.grant = computerOperate
+		}
+		return p, true
+	}
+	// A transport boundary (forged actor header, Tailscale) strips v.Local
+	// while the underlying device record is still local; refuse it here.
+	if d, held := a.gate.auth.Holds(v.Device); !held || d.Local {
 		return computerPerson{}, false
 	}
 	p := computerPerson{device: v.Device, grant: computerRead}

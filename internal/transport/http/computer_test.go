@@ -230,8 +230,8 @@ func (f *computerFixture) asConsole() computerCaller {
 	return f.cookie(f.browser)
 }
 
-// asLocalCookie is <state>/local-token planted in the session cookie, which
-// any script running as this user can do.
+// asLocalCookie is this machine's desktop shell window (shell/darwin/Pairing.swift),
+// which installs <state>/local-token into WebKit's HttpOnly session cookie.
 func (f *computerFixture) asLocalCookie() computerCaller {
 	return f.cookie(f.local)
 }
@@ -377,7 +377,7 @@ func TestComputerHumanRoutesRefuseEveryoneButThePerson(t *testing.T) {
 	}
 	for _, rt := range computerHumanRoutes {
 		for name, who := range map[string]computerCaller{
-			"bare local token": f.bearer(f.local), "local token cookie": f.asLocalCookie(), "machine token": f.asMachine(),
+			"bare local token": f.bearer(f.local), "machine token": f.asMachine(),
 			"revoked device": f.bearer(f.revoked), "forged actor header": forged, "nobody": nil,
 		} {
 			w := f.do(t, who, rt.method, rt.path, computerBody(rt.method))
@@ -394,24 +394,34 @@ func TestComputerHumanRoutesRefuseEveryoneButThePerson(t *testing.T) {
 	}
 	wantComputer(t, f.do(t, f.bearer(f.readonly), "GET", "/v1/computer/settings", nil), 200, "")
 	wantComputer(t, f.do(t, f.asConsole(), "GET", "/v1/computer/settings", nil), 200, "")
+	wantComputer(t, f.do(t, f.asLocalCookie(), "GET", "/v1/computer/settings", nil), 200, "")
 	wantComputer(t, f.do(t, f.bearer(f.operate), "POST", "/v1/computer/settings", map[string]any{"enabled": true}), 200, "")
 }
 
-// TestComputerLocalTokenCookieIsNotAPerson: the local token read from disk
-// and planted in the cookie with a loopback Origin is refused on every
-// person-only route, while the paired browser device is let through.
-func TestComputerLocalTokenCookieIsNotAPerson(t *testing.T) {
+// TestComputerDesktopShellCookieIsAcceptedWhileLocalBearerIsRefused: the
+// desktop shell window (local-token HttpOnly cookie with same-origin Origin)
+// can read and change computer settings, whereas a bare local-token Bearer
+// header or cross-origin cookie POST is refused.
+func TestComputerDesktopShellCookieIsAcceptedWhileLocalBearerIsRefused(t *testing.T) {
 	f := newComputerFixture(t)
 	for _, rt := range computerHumanRoutes {
-		w := f.do(t, f.asLocalCookie(), rt.method, rt.path, computerBody(rt.method))
+		w := f.do(t, f.bearer(f.local), rt.method, rt.path, computerBody(rt.method))
 		if w.Code != http.StatusForbidden {
-			t.Errorf("%s %s with the local token cookie: %d %s", rt.method, rt.path, w.Code, w.Body)
+			t.Errorf("%s %s with bare local bearer: %d %s", rt.method, rt.path, w.Code, w.Body)
 		}
 	}
+	// Missing Origin on a cookie POST must still be refused by the CSRF gate.
+	noOriginCookie := func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: f.local})
+	}
+	if w := f.do(t, noOriginCookie, "POST", "/v1/computer/settings", map[string]any{"enabled": true}); w.Code != http.StatusForbidden {
+		t.Fatalf("cookie POST without Origin: %d %s; want 403", w.Code, w.Body)
+	}
+	wantComputer(t, f.do(t, f.asLocalCookie(), "GET", "/v1/computer/settings", nil), 200, "")
+	wantComputer(t, f.do(t, f.asLocalCookie(), "POST", "/v1/computer/settings", map[string]any{"enabled": true}), 200, "")
 	wantComputer(t, f.do(t, f.asConsole(), "GET", "/v1/computer/settings", nil), 200, "")
-	wantComputer(t, f.do(t, f.asConsole(), "POST", "/v1/computer/settings", map[string]any{"enabled": true}), 200, "")
 	if len(f.driver.called()) != 0 {
-		t.Fatalf("a refused caller reached the driver: %v", f.driver.called())
+		t.Fatalf("settings calls reached the driver: %v", f.driver.called())
 	}
 }
 

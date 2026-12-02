@@ -316,7 +316,7 @@ func TestProjectAssistantComputerEditNeedsThePerson(t *testing.T) {
 		return gotEdit, gotErr, gotName, w.Code
 	}
 	grant := body(`,"computer_enabled":true,"computer_allowed_apps":[" com.example.allowed ","com.example.allowed",""]`)
-	for name, who := range map[string]computerCaller{"paired device": f.bearer(f.operate), "console": f.asConsole()} {
+	for name, who := range map[string]computerCaller{"paired device": f.bearer(f.operate), "console": f.asConsole(), "desktop shell cookie": f.asLocalCookie()} {
 		edit, err, _, _ := send(who, grant)
 		if err != nil && !strings.Contains(err.Error(), "body") {
 			t.Fatalf("%s: %v", name, err)
@@ -325,7 +325,7 @@ func TestProjectAssistantComputerEditNeedsThePerson(t *testing.T) {
 			t.Fatalf("%s: edit = %+v", name, edit)
 		}
 	}
-	for name, who := range map[string]computerCaller{"local bearer": f.bearer(f.local), "local token cookie": f.asLocalCookie(), "orchestrator": f.asMachine(), "read-only device": f.bearer(f.readonly), "revoked device": f.bearer(f.revoked)} {
+	for name, who := range map[string]computerCaller{"local bearer": f.bearer(f.local), "orchestrator": f.asMachine(), "read-only device": f.bearer(f.readonly), "revoked device": f.bearer(f.revoked)} {
 		edit, err, _, code := send(who, grant)
 		if code == http.StatusNoContent && (edit != nil || pa.Code(err) != pa.ScopeDenied) {
 			t.Fatalf("%s changed computer control: %+v %v", name, edit, err)
