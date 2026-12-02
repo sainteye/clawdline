@@ -613,6 +613,20 @@ func (b *BrokerWorkBridge) Status(ctx context.Context, actor pa.AssistantExecuti
 	return snapshot.Link, nil
 }
 
+// StatusWithSession returns the synchronized WorkLink plus a best-effort live
+// read-only snapshot of the attached work Session.
+func (b *BrokerWorkBridge) StatusWithSession(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (WorkStatusView, error) {
+	link, err := b.Status(ctx, actor, taskID)
+	if err != nil {
+		return WorkStatusView{}, err
+	}
+	obs, obsErr := b.o.Broker.ObserveAssistantWorkSession(ctx, actor, taskID)
+	if obsErr != nil {
+		return WorkStatusView{WorkLink: link}, nil
+	}
+	return WorkStatusView{WorkLink: link, Session: obs}, nil
+}
+
 // Sync is the host-only Broker.AssistantWorkChanged callback, never a client
 // route. It re-reads broker provenance and current state before writing. A
 // failed transaction leaves the broker facts queryable through Status.

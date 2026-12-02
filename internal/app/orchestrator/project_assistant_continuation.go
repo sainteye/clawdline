@@ -20,6 +20,7 @@ import (
 type AssistantReview struct {
 	Round           int       `json:"round"`
 	ReportedAt      time.Time `json:"reported_at,omitzero"`
+	RoundStartedAt  time.Time `json:"round_started_at,omitzero"`
 	EndReason       string    `json:"end_reason,omitempty"`
 	Pending         string    `json:"pending,omitempty"`
 	DeliveryUnknown bool      `json:"delivery_unknown,omitempty"`
@@ -102,6 +103,7 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 		current.AssistantReview.Round = round
 		current.AssistantReview.Pending = ""
 		current.AssistantReview.DeliveryUnknown = false
+		current.AssistantReview.RoundStartedAt = time.Time{}
 		current.AssistantReview.ReportedAt = b.now()
 		if head.asked && current.Worktree != nil && current.Worktree.Branch == head.branch {
 			current.Worktree.Head = head.commit
@@ -148,6 +150,7 @@ func (b *Broker) admitAssistantWorkMessage(ctx context.Context, expected Record,
 		}
 		if r.awaitingDispatcher() {
 			r.AssistantReview.Pending = receipt.Key
+			r.AssistantReview.RoundStartedAt = b.now()
 			message.WorkContinuation = true
 		}
 		if err := tx.AppendEvent(event); err != nil {
@@ -194,11 +197,17 @@ func (b *Broker) finishAssistantContinuation(ctx context.Context, e store.Effect
 		switch {
 		case res.stage == StageDelivered:
 			r.AssistantReview.Round = m.WorkRound
+			r.AssistantReview.RoundStartedAt = b.now()
 		case !res.unsent:
 			// A crash or an uncertain write keeps the original key protected.
 			// The next signed report can still prove the worker received it.
 			r.AssistantReview.DeliveryUnknown = true
+			if r.AssistantReview.RoundStartedAt.IsZero() {
+				r.AssistantReview.RoundStartedAt = b.now()
+			}
 			return nil, nil
+		default:
+			r.AssistantReview.RoundStartedAt = time.Time{}
 		}
 		r.AssistantReview.Pending = ""
 		r.AssistantReview.DeliveryUnknown = false

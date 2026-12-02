@@ -105,9 +105,11 @@ test("a report identifies when the deadline or round limit blocks follow-ups", (
 })
 
 test("every listed state says in plain words what it waits for", () => {
-  const reasonOf = (state: string) => dispatchedReason(dispatchedRows([{id:"x", task_id:"x", state} as W.ProjectAssistantWorkLink])[0], w)
+  const reasonOf = (state: string, extra: Partial<W.ProjectAssistantWorkLink> = {}) => dispatchedReason(dispatchedRows([{id:"x", task_id:"x", state, ...extra} as W.ProjectAssistantWorkLink])[0], w)
   assert.equal(reasonOf("waiting_for_person"), "等你回答分身的問題")
   assert.equal(reasonOf("executing"), "執行中")
+  assert.equal(reasonOf("executing", {delivery_unknown:true}), "送達未確認")
+  assert.equal(dispatchedReason(dispatchedRows([{id:"x", task_id:"x", state:"executing", delivery_unknown:true} as W.ProjectAssistantWorkLink])[0], words("en")), "Delivery unconfirmed")
   assert.equal(reasonOf("accepted"), "啟動中")
 })
 

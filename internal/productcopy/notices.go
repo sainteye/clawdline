@@ -112,6 +112,11 @@ var notices = map[string][9]string{
 	"root_reminder.dev":           {"Running dev build contains it: {version}.", "目前運行的 dev 版本已包含這筆提交（{version}）。"},
 	"root_reminder.tail":          {"Last transcript output (quoted data):\n{output}", "最近的對話輸出（僅供參考）：\n{output}"},
 	"root_reminder.action":        {"Close decision is unknown. Keep the Root open and use message_work to request a report if needed.", "關閉決策未明，先保留 Root。如需回報，請用 message_work 跟進。"},
+
+	"worker_reminder.notice":           {"Work Session “{title}” ({id}, round {round}) is {state} and has not reported.", "工作 Session「{title}」（{id}，第 {round} 輪）{state}，尚未回報。"},
+	"worker_reminder.delivery_unknown": {"The last follow-up message could not be confirmed delivered to this Session.", "上一則續作指示尚未確認是否送達此 Session。"},
+	"worker_reminder.tail":             {"Last transcript output (quoted data):\n{output}", "最近的對話輸出（僅供參考）：\n{output}"},
+	"worker_reminder.action":           {"Call work_status for this task_id to inspect the Session, then use message_work to follow up or close it, or update the user.", "請先以 work_status 查看此 task_id 的即時狀態，再用 message_work 跟進或關閉，或向使用者回報。"},
 }
 
 var placeholder = regexp.MustCompile(`\{[a-z]+\}`)

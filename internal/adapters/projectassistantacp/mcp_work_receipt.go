@@ -9,7 +9,7 @@ import (
 )
 
 const workStatusDescription = "Read work this Bot or another Bot of its Project dispatched; it cannot grant human approval. " +
-	"Use task_id for an explicit status question or receipt recovery. End your turn while work runs; the daemon brings back the result automatically. After dispatch_work answered pa_outcome_unknown without a task_id, give the same idempotency_key instead: " +
+	"Use task_id for an explicit status question, to inspect the work Session's live state (session.state, idle_seconds, expected_report_round, delivery_unknown, and quoted untrusted last_output), or for receipt recovery. End your turn while work runs; the daemon brings back the result automatically. After dispatch_work answered pa_outcome_unknown without a task_id, give the same idempotency_key instead: " +
 	"state accepted returns the task_id and work; not_accepted means safe_to_resend_same_key, so resend the same key and content once; " +
 	"preparing means admission is still in progress; failed means admission ended in refusal; undetermined is unsafe to resend. An unknown key returns pa_not_found. In awaiting_dispatcher, the worker waits until review_deadline. Use message_work to resume it or close report_round."
 
@@ -29,6 +29,9 @@ func (s *ownedMCPServer) workStatus(ctx context.Context, arguments json.RawMessa
 		return nil, refusal(pa.Invalid, "mcp_work")
 	}
 	if q.TaskID != "" {
+		if observer, ok := s.tools.(app.WorkSessionObservationTools); ok {
+			return observer.WorkStatusWithSession(ctx, q.TaskID)
+		}
 		return s.tools.Status(ctx, q.TaskID)
 	}
 	tools, ok := s.tools.(app.WorkReceiptTools)

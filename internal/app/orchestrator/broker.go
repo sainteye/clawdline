@@ -57,6 +57,11 @@ type Broker struct {
 	// Root reported delivery (handoffs.go). Nil queues no notice.
 	AssistantRootDelivered func(context.Context, AssistantRootDelivery) error
 	AssistantRootReminded  func(context.Context, RootReminder, RootBotOwner) error
+	AssistantWorkReminded  func(context.Context, WorkerReminder, AssistantOwner) error
+	// WorkSessionTail returns a scrubbed, bounded tail of a live work Session's
+	// recent assistant output for Bot status inspection and unreported-work
+	// reminders. Nil when the host does not read transcripts.
+	WorkSessionTail func(session.Session) string
 	// LegacyRootOpener proves the original turn for old peer Roots projected
 	// into their private worker's main chat.
 	LegacyRootOpener func(context.Context, RootBotOwner) (pa.Turn, error)

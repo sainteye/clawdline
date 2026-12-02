@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -23,6 +24,35 @@ import (
 // replacement native session. Stored rows are readable before authentication.
 func (h *Host) Resume(ctx context.Context, cwd, conversationID string) (session.Session, error) {
 	return h.restore(ctx, cwd, conversationID, false)
+}
+
+// resumeForSend ensures a live worker exists before prompt submission. Bound
+// Bot follow-ups refuse closed/hidden conversations instead of unhiding them,
+// and mark any resume failure as pre-write so the broker never treats it as an
+// uncertain delivery.
+func (h *Host) resumeForSend(ctx context.Context, s session.Session, c *conversation, mode protocolSendMode) error {
+	if mode != protocolBound {
+		_, err := h.Resume(ctx, s.CWD, s.ConversationID)
+		return err
+	}
+	c.mu.Lock()
+	hidden := c.hidden
+	needsResume := !c.stopping && !c.uncertain && (c.client == nil || c.client.Err() != nil)
+	c.mu.Unlock()
+	if hidden {
+		return refusal("closed")
+	}
+	if !needsResume {
+		return nil
+	}
+	if _, err := h.Resume(ctx, s.CWD, s.ConversationID); err != nil {
+		var local interface{ BeforeWrite() bool }
+		if errors.As(err, &local) && local.BeforeWrite() {
+			return err
+		}
+		return refusal("resume_failed")
+	}
+	return nil
 }
 
 // Import is an explicit upgrade/adoption operation. The native listing must

@@ -111,6 +111,62 @@ func TestABoundWorkCorrectionMustReachTheNativeProcess(t *testing.T) {
 	}
 }
 
+func TestABoundWorkCorrectionResumesAnIdleRestartedSession(t *testing.T) {
+	h, row, opts := persistentFixture(t)
+	ctx := t.Context()
+	if err := os.WriteFile(filepath.Join(opts.AccountDir, "release"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Send(ctx, row, "round 1"); err != nil {
+		t.Fatal(err)
+	}
+	idleHost(t, h, row)
+	stopHost(t, h)
+
+	h = reopenHost(t, opts)
+	inv, err := h.Inventory(ctx)
+	if err != nil || len(inv.Sessions) != 1 {
+		t.Fatalf("reopened inventory: %+v %v", inv, err)
+	}
+	reopened := inv.Sessions[0]
+	if err := h.SendBoundProtocol(ctx, reopened, "round 2", nil); err != nil {
+		t.Fatalf("bound correction after restart failed: %v", err)
+	}
+	idleHost(t, h, reopened)
+	if got := strings.Join(userTurns(t, h, reopened), ","); got != "round 1,round 2" {
+		t.Fatalf("native messages after restart = %q", got)
+	}
+}
+
+func TestABoundWorkCorrectionRefusesHiddenSessionWithoutUnhiding(t *testing.T) {
+	h, row, opts := persistentFixture(t)
+	ctx := t.Context()
+	if err := os.WriteFile(filepath.Join(opts.AccountDir, "release"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Send(ctx, row, "round 1"); err != nil {
+		t.Fatal(err)
+	}
+	idleHost(t, h, row)
+	c, err := h.lookup(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.hidden = true
+	c.mu.Unlock()
+	var typed *Error
+	if err := h.SendBoundProtocol(ctx, row, "should refuse", nil); !errors.As(err, &typed) || typed.Code != "closed" || !typed.BeforeWrite() {
+		t.Fatalf("hidden bound send returned %v, want closed before write", err)
+	}
+	c.mu.Lock()
+	hidden := c.hidden
+	c.mu.Unlock()
+	if !hidden {
+		t.Fatal("bound send unhid a closed session")
+	}
+}
+
 func TestAFullGeminiQueueRefusesBeforeAccepting(t *testing.T) {
 	h, row, _ := fixture(t)
 	if err := h.Send(context.Background(), row, "first"); err != nil {

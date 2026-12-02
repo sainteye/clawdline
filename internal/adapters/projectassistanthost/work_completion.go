@@ -124,6 +124,7 @@ func (h *Host) connect() error {
 	h.o.Broker.AssistantWorkCompleted = h.completeWork
 	h.o.Broker.AssistantRootDelivered = h.rootDelivered
 	h.o.Broker.AssistantRootReminded = h.rootReminded
+	h.o.Broker.AssistantWorkReminded = h.workerReminded
 	h.o.Broker.LegacyRootOpener = h.legacyRootOpener
 	h.o.Broker.AssistantRootChanged = b.SyncRootOpening
 	h.o.Broker.AssistantRootClosed = h.rootClosed

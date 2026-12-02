@@ -15,3 +15,14 @@ type WorkMessageTools interface {
 type WorkCloseTools interface {
 	CloseWork(ctx context.Context, taskID string, reportRound int) (pa.WorkLink, error)
 }
+
+// WorkStatusView adds a read-only live Session observation beside the durable
+// WorkLink returned by work_status(task_id).
+type WorkStatusView struct {
+	pa.WorkLink
+	Session *pa.WorkSessionObservation `json:"session,omitempty"`
+}
+
+type WorkSessionObservationTools interface {
+	WorkStatusWithSession(ctx context.Context, taskID string) (WorkStatusView, error)
+}
