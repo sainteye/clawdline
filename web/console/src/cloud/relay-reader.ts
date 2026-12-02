@@ -357,7 +357,6 @@ export function squadEventConversations(values: readonly string[], limit = MAX_S
   return out
 }
 
-/** The row form of one full launch snapshot (`squadRowSnapshot`, internal/transport/http/squad.go). */
 /**
  * The chosen machine's Clawdline version and route level, out of the
  * `app` object of its live `orch/` snapshot. Each is present only when the

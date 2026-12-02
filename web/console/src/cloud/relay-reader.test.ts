@@ -80,7 +80,9 @@ test("an opened working Cloud Session recovers a missing provider reading withou
   const destination = { machineID: "mac-a", sessionID: "s1", executionGeneration: execution }
   const projection = { destination, assistant: "claude" as const, state: "working", freshness: "current" as const, observedAt: now }
   const held = new Map<string, unknown>()
+  const readStatus: unknown[][] = []
   Object.assign(client, { detailSnapshots: held,
+    refreshSessionStatus: async (...args: unknown[]) => { readStatus.push(args); return {} },
     _machineImplements: (_machine: string, word: string) => word === "sessions.row" ? "yes" : "unknown" })
   const reader = new RelayReader("mac-a", { classicStatus: true, now: () => now, fleetTarget: () => destination,
     machineProjection: async () => ({ kind: "ready", complete: true, observedAt: now,
@@ -90,16 +92,17 @@ test("an opened working Cloud Session recovers a missing provider reading withou
   reader.attach(client)
   await reader.snapshot()
   await reader.snapshot()
-  assert.deepEqual(client.reads, [{ machine: "mac-a", word: "sessions.row", body: { row: "s1" } }])
+  assert.deepEqual(readStatus, [["mac-a", "s1", undefined, { fullReplyWindow: true }]])
+  assert.deepEqual(client.reads, [], "the shared row reader owns this request")
   now += 6_001
   await reader.snapshot()
-  assert.equal(client.reads.length, 2, "a missing reply can be recovered after the existing restatement window")
+  assert.equal(readStatus.length, 2, "a missing reply can be recovered after the existing restatement window")
   held.set("mac-a\u0000s1", { machine: "mac-a", session: "s1", execution_generation: execution,
     state: "working", source: { freshness: "current", observed_at: now / 1000 },
     agents_reading: { state: "complete" }, agents: [{ id: "agent-1", state: "running" }] })
   now += 6_001
   assert.equal(backgroundCounts((await reader.snapshot()).sessions[0]).running, 1)
-  assert.equal(client.reads.length, 2, "a held current reading needs no recovery request")
+  assert.equal(readStatus.length, 2, "a held current reading needs no recovery request")
 })
 
 

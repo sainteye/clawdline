@@ -1,6 +1,16 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { connectionLightState, connectionLightWords } from "./connection-state.ts"
+import { isLocalOwner, publishHealth, readLocalOwnership } from "./health-feed.ts"
+
+test("the console only treats an explicit local-owner health reading as owner access", async () => {
+  assert.equal(isLocalOwner({ authed: true }), false)
+  assert.equal(isLocalOwner({ local_owner: "true" }), false)
+  publishHealth({ authed: true, local_owner: true })
+  assert.equal(await readLocalOwnership(), true)
+  publishHealth({ authed: true })
+  assert.equal(await readLocalOwnership(), false)
+})
 
 test("an open relay stream is not a live machine until machine health answers", () => {
   assert.equal(connectionLightState(true, false, false), "connecting")

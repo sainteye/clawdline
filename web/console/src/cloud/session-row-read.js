@@ -1,8 +1,8 @@
 import { MACHINE_REPLY_SESSION, readKey } from "../legacy/js/net/cloud-client.js"
 
-export function refreshSessionStatus(client, machineID, sessionID, signal, timeoutMs) {
+export async function refreshSessionStatus(client, machineID, sessionID, signal, timeoutMs) {
   if (!machineID || !sessionID || signal?.aborted) {
-    return Promise.reject(Object.assign(new Error("a Session is required"), { code: "execution_target_required" }))
+    throw Object.assign(new Error("a Session is required"), { code: "execution_target_required" })
   }
   if (client.retired) {
     return client._viaSuccessor(next => refreshSessionStatus(next, machineID, sessionID, signal, timeoutMs))
@@ -20,8 +20,10 @@ export function refreshSessionStatus(client, machineID, sessionID, signal, timeo
   // Each caller keeps its own deadline on the shared transport waiter.
   const deadline = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs)
   const waiterSignal = signal && deadline ? AbortSignal.any([signal, deadline]) : signal ?? deadline
-  return client._machineRequestAs(read.request, machineID, "sessions.row", { row: sessionID }, "read",
-    undefined, { signal: waiterSignal }).finally(() => {
-      if (reads.get(key) === read && !client.readWaiters.has(read.waiterKey)) reads.delete(key)
-    })
+  try {
+    return await client._machineRequestAs(read.request, machineID, "sessions.row", { row: sessionID }, "read",
+      undefined, { signal: waiterSignal })
+  } finally {
+    if (reads.get(key) === read && !client.readWaiters.has(read.waiterKey)) reads.delete(key)
+  }
 }
