@@ -1,13 +1,5 @@
-import type { ComputerSettingsUpdate, ComputerStatus } from "./api.ts"
+import type { ComputerSettings, ComputerStatus } from "./api.ts"
 import type { ComputerWord } from "./words.ts"
-
-/** The time-limit choices, as the save each one sends. */
-export const GRANT_CHOICES: { key: ComputerWord; update: ComputerSettingsUpdate }[] = [
-  { key: "grantNone", update: { clear_grant: true } },
-  { key: "grant15", update: { grant_duration_minutes: 15 } },
-  { key: "grant60", update: { grant_duration_minutes: 60 } },
-  { key: "grant240", update: { grant_duration_minutes: 240 } },
-]
 
 /** The list with `entry` added once, trimmed; the same list when it adds nothing. */
 export function withApp(apps: string[], entry: string): string[] {
@@ -50,4 +42,36 @@ export function permissionWord(status: ComputerStatus | null, which: "accessibil
   const p = status?.platform?.permissions
   if (!p || typeof p[which] !== "boolean") return "unknown"
   return p[which] ? "granted" : "notGranted"
+}
+
+export type ReadinessItem = "driver" | "accessibility" | "screen_recording"
+
+/**
+ * What still stands between this machine and computer control, in the order
+ * the person fixes it. A check the daemon could not make is not counted as
+ * missing; it shows as unknown on its row.
+ */
+export function missingReadiness(status: ComputerStatus | null): ReadinessItem[] {
+  if (!status || status.platform?.supported !== true) return []
+  const missing: ReadinessItem[] = []
+  if (status.quarantined || status.driver?.state === "missing" || status.driver?.state === "stopped") missing.push("driver")
+  if (permissionWord(status, "accessibility") === "notGranted") missing.push("accessibility")
+  if (permissionWord(status, "screen_recording") === "notGranted") missing.push("screen_recording")
+  return missing
+}
+
+export type ComputerHeadline =
+  | { kind: "checking" } | { kind: "off" } | { kind: "stopped" } | { kind: "quarantined" }
+  | { kind: "unsupported" } | { kind: "expired" } | { kind: "needs"; count: number } | { kind: "ready" }
+
+/** The one line under the switch: what most needs saying about the machine right now. */
+export function computerHeadline(settings: ComputerSettings, status: ComputerStatus | null, now = Date.now()): ComputerHeadline {
+  if (settings.stopped || status?.stopped) return { kind: "stopped" }
+  if (!settings.enabled) return { kind: "off" }
+  if (!status) return { kind: "checking" }
+  if (status.platform?.supported !== true) return { kind: "unsupported" }
+  if (status.quarantined) return { kind: "quarantined" }
+  if (grantState(settings.grant_expires_at, now).kind === "expired") return { kind: "expired" }
+  const count = missingReadiness(status).length
+  return count ? { kind: "needs", count } : { kind: "ready" }
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { computerApi, ComputerRefusal, type ComputerFetch } from "./api.ts"
 import { canSendInput, ComputerLive, pictureClick, RENEW_MS, type LiveTimers } from "./live.ts"
-import { grantState, parseAppList, withApp, withoutApp, GRANT_CHOICES } from "./settings-model.ts"
+import { computerHeadline, grantState, missingReadiness, parseAppList, withApp, withoutApp } from "./settings-model.ts"
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 type Call = { method: string; path: string; body?: Record<string, unknown> }
@@ -258,11 +258,30 @@ test("the allowlist adds once, removes, and a Bot's list parses lines and commas
   assert.equal(withApp(same, "a"), same); assert.equal(withApp(same, "  "), same)
   assert.deepEqual(withoutApp(["a", "b"], "a"), ["b"])
   assert.deepEqual(parseAppList("com.a, com.b\ncom.a\n\n"), ["com.a", "com.b"])
-  assert.deepEqual(GRANT_CHOICES.map((c) => c.update), [{ clear_grant: true }, { grant_duration_minutes: 15 }, { grant_duration_minutes: 60 }, { grant_duration_minutes: 240 }])
   const now = Date.parse("2026-12-02T00:00:00Z")
   assert.deepEqual(grantState(undefined, now), { kind: "none" })
   assert.equal(grantState("2026-12-02T01:00:00Z", now).kind, "until")
   assert.equal(grantState("2026-12-01T23:00:00Z", now).kind, "expired")
+})
+
+test("the settings headline says what most needs saying, and counts only checked gaps", () => {
+  const now = Date.parse("2026-12-02T00:00:00Z")
+  const settings = { enabled: true, stopped: false, app_policy_mode: "all_apps" as const, allowed_apps: [], allow_foreground: false }
+  const status = (over: Record<string, unknown> = {}) => ({
+    ok: true, enabled: true, stopped: false, state_error: false, app_policy_mode: "all_apps" as const, allowed_apps: 0,
+    allow_foreground: false, quarantined: false, waiters: 0, audit_write_failed: false,
+    platform: { supported: true, permissions: { accessibility: true, screen_recording: true } }, driver: { state: "running" }, ...over,
+  }) as Parameters<typeof missingReadiness>[0]
+  assert.deepEqual(computerHeadline(settings, status(), now), { kind: "ready" })
+  assert.deepEqual(computerHeadline({ ...settings, enabled: false }, status(), now), { kind: "off" })
+  assert.deepEqual(computerHeadline({ ...settings, enabled: false, stopped: true }, status(), now), { kind: "stopped" })
+  assert.deepEqual(computerHeadline(settings, null, now), { kind: "checking" })
+  assert.deepEqual(computerHeadline(settings, status({ platform: { supported: false } }), now), { kind: "unsupported" })
+  assert.deepEqual(computerHeadline(settings, status({ quarantined: true }), now), { kind: "quarantined" })
+  assert.deepEqual(computerHeadline({ ...settings, grant_expires_at: "2026-12-01T23:00:00Z" }, status(), now), { kind: "expired" })
+  const missing = status({ driver: { state: "missing" }, platform: { supported: true, permissions: { accessibility: false } } })
+  assert.deepEqual(missingReadiness(missing), ["driver", "accessibility"], "an unchecked screen recording is not counted")
+  assert.deepEqual(computerHeadline(settings, missing, now), { kind: "needs", count: 2 })
 })
 
 test("only a pointer click maps to the picture's own pixels", () => {

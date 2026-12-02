@@ -304,7 +304,9 @@ window.fixture = {
     await click(setting + " [role=switch]")
     await wait(includes(setting, "電腦操作已停止"))
     await click(setting + " .browser-stopped button")
-    await wait("!!" + el(setting + " .browser-stop"))
+    // Resumed while off: nothing can run, so the stop gives way to the off line instead of reappearing.
+    await wait("!" + includes(setting, "電腦操作已停止") + " && " + includes(setting, "關閉中"))
+    assert.equal(await evaluate("!" + el(setting + " .browser-stop")), true, "an off computer shows no emergency stop")
     // A quarantined driver offers its own reset, which resumes with clear_quarantine.
     await evaluate("fixture.machines.B.quarantined = true; fixture.machines.B.settings.stopped = true")
     await click(setting + " [role=switch]")
@@ -321,20 +323,18 @@ window.fixture = {
     await click(setting + " .computer-quarantine button")
     await wait('fixture.calls.some(c=>c.machine==="B"&&c.route==="resume"&&c.body?.clear_quarantine===true)')
     await wait("!" + el(setting + " .computer-quarantine"))
-    await evaluate(el(setting + " .computer-audit") + ".open = true")
+    // The record is on the page already: who holds the computer now, then the latest operations.
+    assert.ok(await evaluate(includes(setting + " .computer-now", "Agent Ember 正在使用電腦")), "the holder is named")
     await wait(el(setting + " .computer-audit-list") + "?.children.length === 3")
     const record = await evaluate(el(setting + " .computer-audit-list") + ".innerText")
     for (const said of ["本人", "已停止", "完成", "無法確認", "Session abcdef12"]) assert.ok(record.includes(said), said)
-    // Closing and reopening the record reads it again, and so does Refresh.
+    // Refresh reads it again.
     const auditReads = () => count('c.machine==="B"&&c.route==="audit"')
     const opened = await auditReads()
-    await evaluate(el(setting + " .computer-audit") + ".open = false")
-    await evaluate(el(setting + " .computer-audit") + ".open = true")
+    await wait("!" + el(setting + " .computer-audit-head button") + ".disabled")
+    assert.equal(await evaluate(el(setting + " .computer-audit-head button") + ".textContent"), "重新整理")
+    await click(setting + " .computer-audit-head button")
     await wait('fixture.calls.filter(c=>c.machine==="B"&&c.route==="audit").length === ' + (opened + 1))
-    await wait("!" + el(setting + " .computer-audit > button") + ".disabled")
-    assert.equal(await evaluate(el(setting + " .computer-audit > button") + ".textContent"), "重新整理")
-    await click(setting + " .computer-audit > button")
-    await wait('fixture.calls.filter(c=>c.machine==="B"&&c.route==="audit").length === ' + (opened + 2))
     await wait(el(setting + " .computer-audit-list") + "?.children.length === 3")
     assert.ok(!/\bstopped\b|\bunknown\b|\bcompleted\b/.test(record), record)
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true)

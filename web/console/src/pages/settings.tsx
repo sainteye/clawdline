@@ -19,7 +19,7 @@ import { legacyState } from "../legacy/overlay-bridge.js"
 import { followsRelay } from "../client.js"
 import { SettingsWindow } from "./settings/window/SettingsWindow.js"
 import { VoiceSettingsCards } from "./settings/window/VoiceSettingsCards.js"
-import { MACHINE_PANES, nextSettingsTab, settingsPanes } from "./settings/navigation.js"
+import { COMPUTER_TAB, MACHINE_FROM, MACHINE_PANES, asksForComputerSettings, nextSettingsTab, settingsPanes } from "./settings/navigation.js"
 import { W } from "./settings/window/copy.js"
 import "./settings/window/window.css"
 import "./settings/page.css"
@@ -103,7 +103,7 @@ function notifySay(T: Record<string, string>, state: string): string {
 function SettingsPage({ shown }: { shown: boolean }) {
   const T = L.strings
   const cloud = followsRelay()
-  const [tab, setTab] = useState(() => asksForUpdatePanel(location.hash) ? 2 : 0)
+  const [tab, setTab] = useState(() => asksForUpdatePanel(location.hash) ? 2 : asksForComputerSettings(location.hash) ? COMPUTER_TAB : 0)
   const paneNames = settingsPanes(cloud)
   const tabs = [
     nextWord("settingsGeneralTab"),
@@ -111,6 +111,7 @@ function SettingsPage({ shown }: { shown: boolean }) {
     catalogWord("settings", "statusTab"),
     catalogWord("workflowSettings", "tab"),
     nextWord("settingsChromeTab"),
+    catalogWord("computer", "title"),
     ...(!cloud ? [catalogWord("settings", "machineTab"), W.settingsVoice, W.settingsRemote,
       W.settingsOrchestrator, catalogWord("dispatchPolicy", "navTitle")] : [W.settingsRemote, W.settingsVoice]),
   ]
@@ -151,6 +152,7 @@ function SettingsPage({ shown }: { shown: boolean }) {
     if (!shown) return
     const openUpdate = () => {
       if (asksForUpdatePanel(location.hash)) setTab(2)
+      else if (asksForComputerSettings(location.hash)) setTab(COMPUTER_TAB)
     }
     openUpdate()
     window.addEventListener("hashchange", openUpdate)
@@ -275,7 +277,7 @@ function SettingsPage({ shown }: { shown: boolean }) {
               type="button"
               role="tab"
               aria-selected={tab === index}
-              aria-controls={!cloud && index >= 5 ? "settings-machine-pane" : `settings-pane-${index}`}
+              aria-controls={!cloud && index >= MACHINE_FROM ? "settings-machine-pane" : `settings-pane-${index}`}
               tabIndex={tab === index ? 0 : -1}
               onClick={(event) => {
                 setTab(index)
@@ -495,18 +497,21 @@ function SettingsPage({ shown }: { shown: boolean }) {
             in, new-site notifications, the record and the emergency stop. */}
         <div className="settings-pane" id="settings-pane-4" role="tabpanel" aria-labelledby="settings-tab-4" hidden={tab !== 4}>
           <BrowserSettingsBlock shown={shown && tab === 4} />
-          <ComputerSettingsBlock shown={shown && tab === 4} />
         </div>
-        {cloud && <div className="settings-pane" id="settings-pane-5" role="tabpanel" aria-labelledby="settings-tab-5" hidden={tab !== 5}>
-          {shown && tab === 5 && <RemotePairingBlock />}
+        {/* Computer control left the Chrome tab for its own (2026-12-02): it is not a browser setting. */}
+        <div className="settings-pane" id="settings-pane-5" role="tabpanel" aria-labelledby="settings-tab-5" hidden={tab !== COMPUTER_TAB}>
+          <ComputerSettingsBlock shown={shown && tab === COMPUTER_TAB} />
+        </div>
+        {cloud && <div className="settings-pane" id="settings-pane-6" role="tabpanel" aria-labelledby="settings-tab-6" hidden={tab !== 6}>
+          {shown && tab === 6 && <RemotePairingBlock />}
         </div>}
         {/* The voice cards travel over Cloud on their own narrow route; the
             rest of the machine's voice tab (language, model) stays local. */}
-        {cloud && <div className="settings-pane" id="settings-pane-6" role="tabpanel" aria-labelledby="settings-tab-6" hidden={tab !== 6}>
-          {shown && tab === 6 && <div className="sw-window embedded"><div className="sw-column sw-voice"><VoiceSettingsCards shown /></div></div>}
+        {cloud && <div className="settings-pane" id="settings-pane-7" role="tabpanel" aria-labelledby="settings-tab-7" hidden={tab !== 7}>
+          {shown && tab === 7 && <div className="sw-window embedded"><div className="sw-column sw-voice"><VoiceSettingsCards shown /></div></div>}
         </div>}
-        {!cloud && <div className="settings-pane settings-machine-pane" id="settings-machine-pane" role="tabpanel" aria-labelledby={`settings-tab-${tab >= 5 ? tab : 5}`} hidden={tab < 5}>
-          {shown && tab >= 5 && <SettingsWindow embedded hideNavigation pane={MACHINE_PANES[Math.max(0, tab - 5)]} />}
+        {!cloud && <div className="settings-pane settings-machine-pane" id="settings-machine-pane" role="tabpanel" aria-labelledby={`settings-tab-${tab >= MACHINE_FROM ? tab : MACHINE_FROM}`} hidden={tab < MACHINE_FROM}>
+          {shown && tab >= MACHINE_FROM && <SettingsWindow embedded hideNavigation pane={MACHINE_PANES[Math.max(0, tab - MACHINE_FROM)]} />}
         </div>}
         <div className="foot">
           <span id="settings-version" style={entered ? { cursor: "pointer" } : undefined} onClick={pressVersion}>

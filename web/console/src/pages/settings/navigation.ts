@@ -3,7 +3,20 @@ export const MACHINE_PANES = ["general", "voice", "remote", "orchestrator", "dis
 export type SettingsPane = typeof MACHINE_PANES[number]
 
 export function settingsPanes(cloud: boolean): readonly string[] {
-  return cloud ? ["browser", "work", "status", "workflow", "chrome", "remote", "voice"] : ["browser", "work", "status", "workflow", "chrome", ...MACHINE_PANES]
+  return cloud ? ["browser", "work", "status", "workflow", "chrome", "computer", "remote", "voice"] : ["browser", "work", "status", "workflow", "chrome", "computer", ...MACHINE_PANES]
+}
+
+/** The Computer tab's position, the same with and without Cloud. */
+export const COMPUTER_TAB = 5
+/** Where this machine's own panes begin on a local console. */
+export const MACHINE_FROM = 6
+
+/** The address that opens Settings at the Computer tab, e.g. from a Session's disabled computer panel. */
+export const COMPUTER_SETTINGS_HASH = "#page=settings&focus=computer"
+
+export function asksForComputerSettings(hash: string): boolean {
+  const parts = String(hash || "").replace(/^#/, "").split("&")
+  return parts.includes("page=settings") && parts.includes("focus=computer")
 }
 
 /** A tablist's automatic activation, including wraparound and direct endpoint keys. */

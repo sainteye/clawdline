@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { identityOf, useRead } from "../../reads/hooks.js"
 import { computerApi, ComputerRefusal, type ComputerApi, refusalCode, type ComputerAuditRow, type ComputerSettings, type ComputerSettingsUpdate, type ComputerStatus } from "../../computer/api.js"
 import { useComputerMachine, type captureComputerMachine } from "../../computer/machine.js"
-import { auditOpWord, auditOutcomeWord, cw, computerFailure, computerRefusalReason, computerWhy } from "../../computer/words.js"
-import { GRANT_CHOICES, driverWord, grantState, permissionWord, withApp, withoutApp } from "../../computer/settings-model.js"
+import { auditOpWord, auditOutcomeWord, cw, computerFailure, computerRefusalReason, computerWhy, type ComputerWord } from "../../computer/words.js"
+import { computerHeadline, driverWord, grantState, missingReadiness, permissionWord, withApp, withoutApp, type ComputerHeadline, type ReadinessItem } from "../../computer/settings-model.js"
 import { Switch } from "./Switch.js"
 import { nextWord } from "../../next-strings.js"
 import "./workflow-settings.css"
@@ -11,9 +11,11 @@ import "./browser-settings.css"
 import "../../computer/computer.css"
 
 /**
- * Settings → Chrome → Computer (docs/computer.md): the one switch Sessions and
- * Bots both obey, driver and permission readiness, the app policy, a time
- * limit, foreground delivery, the emergency stop and the record. Every call
+ * Settings → Computer control (docs/computer.md): the one switch Sessions and
+ * Bots both obey with the emergency stop beside it, driver and permission
+ * readiness, the app policy, foreground delivery, and who holds the computer
+ * now with the latest of the record. Time limits are asked per action in the
+ * approval dialog; a grant left from older settings can only be cleared here. Every call
  * is a `/v1/computer/*` route through the machine's own fetch, so a paired
  * phone reads and changes the same settings. Permissions are only read on
  * load; a system prompt opens only from its own button.
@@ -110,15 +112,19 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
   const unquarantine = <button type="button" className="chip" disabled={busy !== null || stopping}
     aria-busy={busy === "unquarantine" || undefined}
     onClick={() => void run("unquarantine", async () => { await api.resume({ clearQuarantine: true }); return { said: cw("quarantineCleared") } })}>{cw("clearQuarantine")}</button>
+  // Stop shows only while something could run: on, not already stopped. When the settings cannot be
+  // read, it stays, because then nothing on this page can say that nothing is running.
+  const stopShown = !stopped && (!settings || settings.enabled)
   const stopControls = <>
     {quarantined && <div className="browser-stopped computer-quarantine" role="alert">
       <p>{cw("quarantinedBanner")}</p>
       {unquarantine}
     </div>}
-    {stopped ? <div className="browser-stopped" role="alert">
+    {stopped && <div className="browser-stopped" role="alert">
       <p>{cw("stoppedBanner")}</p>
       <button type="button" className="chip" disabled={busy !== null} onClick={() => void run("resume", async () => { await api.resume() })}>{cw("resume")}</button>
-    </div> : <div className="browser-stop-area">
+    </div>}
+    {stopShown && <div className="computer-stop-area">
       <button type="button" className="browser-stop" disabled={stopping} aria-busy={stopping || undefined} onClick={() => void stop()}>
         <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" /></svg>{cw("stop")}
       </button>
@@ -130,8 +136,10 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
 
   if (!settings) {
     return <div className="block settings-workflow settings-browser settings-computer" id="settings-computer">
-      <b>{cw("title")}</b>
-      {stopControls}
+      <section className="computer-card computer-hero">
+        <b>{cw("title")}</b>
+        {stopControls}
+      </section>
       {actionMessage}
       {readError
         ? <><p className="said bad" role="alert">{cw("readFailed", { reason: computerWhy(readError) })}</p>
@@ -149,109 +157,158 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
     }
   }
   const grant = grantState(settings.grant_expires_at)
-  const supported = status?.platform?.supported === true
-  const row = (id: string, title: string, help: string, on: boolean, toggle: () => void) =>
-    <div className="workflow-setting"><div className="workflow-setting-row">
-      <div className="workflow-setting-label browser-setting-label">
-        <strong id={id + "-title"}>{title}</strong><span id={id + "-help"}>{help}</span>
-      </div>
-      <Switch id={id} labelledBy={id + "-title"} describedBy={id + "-help"} on={on} disabled={blocked}
-        stateText={nextWord(on ? "browserSettingsOn" : "browserSettingsOff")} onToggle={toggle} />
-    </div></div>
+  const headline = computerHeadline(settings, status)
+  const toggle = (id: string, title: string, on: boolean, flip: () => void) =>
+    <Switch id={id} labelledBy={id + "-title"} describedBy={id + "-help"} on={on} disabled={blocked}
+      stateText={nextWord(on ? "browserSettingsOn" : "browserSettingsOff")} onToggle={flip} />
 
   return <div className="block settings-workflow settings-browser settings-computer" id="settings-computer">
-    <b>{cw("title")}</b>
-    {stopControls}
-    {feedback?.key !== "apps" && actionMessage}
-    {row("computer-enabled", cw("enabled"), cw("intro"), settings.enabled, () => void save("enabled", { enabled: !settings.enabled }))}
-
-    <dl className="computer-facts">
-      <dt>{cw("platform")}</dt>
-      <dd>{status ? supported ? cw("platformSupported", { kind: status.platform.session_kind || status.platform.platform || "—" }) : cw("platformUnsupported") : cw("unknown")}</dd>
-      <dt>{cw("driver")}</dt>
-      <dd>{cw(driverWord(status))}
-        {status && status.driver?.state === "missing" && !status.quarantined && <button type="button" className="chip" disabled={blocked}
-          onClick={() => void run("install", async () => { await api.installDriver(); return { said: cw("installed") } })}>{busy === "install" ? cw("installing") : cw("installDriver")}</button>}</dd>
-    </dl>
-    {machine.remote && <p className="say" id="computer-local-permissions">{cw("localOnly")}</p>}
-    <dl className="computer-facts" aria-describedby={machine.remote ? "computer-local-permissions" : undefined}>
-      <dt>{cw("accessibility")}</dt>
-      <dd>{cw(permissionWord(status, "accessibility"))}
-        {!machine.remote && permissionWord(status, "accessibility") !== "granted" && <button type="button" className="chip" disabled={blocked}
-          onClick={() => void run("ax", async () => { await api.requestPermission("accessibility"); return { said: cw("permissionAsked") } })}>{cw("requestAccessibility")}</button>}</dd>
-      <dt>{cw("screenRecording")}</dt>
-      <dd>{cw(permissionWord(status, "screen_recording"))}
-        {!machine.remote && permissionWord(status, "screen_recording") !== "granted" && <button type="button" className="chip" disabled={blocked}
-          onClick={() => void run("sr", async () => { await api.requestPermission("screen_recording"); return { said: cw("permissionAsked") } })}>{cw("requestScreenRecording")}</button>}</dd>
-    </dl>
-
-    <fieldset className="computer-apps">
-      <legend>{cw("apps")}</legend>
-      <label><input type="radio" name="computer-app-policy" checked={settings.app_policy_mode !== "all_apps"} disabled={blocked}
-        onChange={() => void save("policy", { app_policy_mode: "allowlist" })} /> {cw("allowlistOnly")}</label>
-      <label><input type="radio" name="computer-app-policy" checked={settings.app_policy_mode === "all_apps"} disabled={blocked}
-        onChange={() => void save("policy", { app_policy_mode: "all_apps" })} /> {cw("allApps")}</label>
-      {settings.app_policy_mode === "all_apps" ? <p className="say">{cw("allAppsNote")}</p>
-        : <>{settings.allowed_apps.length === 0 ? <p className="say">{cw("noApps")}</p> : <ul className="computer-app-list">
-        {settings.allowed_apps.map((app) => <li key={app}><span>{app}</span>
-          <button type="button" className="chip" aria-label={cw("removeApp", { app })} disabled={blocked}
-            onClick={() => void save("apps", { allowed_apps: withoutApp(settings.allowed_apps, app) })}>×</button></li>)}
-      </ul>}
-      <form className="computer-app-add" onSubmit={(e) => { e.preventDefault(); void addApp() }}>
-        <input type="text" aria-label={cw("appPlaceholder")} placeholder={cw("appPlaceholder")} value={draft} onChange={(e) => setDraft(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-        <button type="submit" className="chip" disabled={blocked || !draft.trim()}>{cw("addApp")}</button>
-      </form>
-      {feedback?.key === "apps" && actionMessage}</>}
-    </fieldset>
-
-    <fieldset className="computer-grant">
-      <legend>{cw("grant")}</legend>
-      <div className="computer-grant-choices">
-        {GRANT_CHOICES.map((c) => <button key={c.key} type="button" className="chip" disabled={blocked}
-          aria-pressed={c.key === "grantNone" ? grant.kind === "none" : undefined} onClick={() => void save("grant", c.update)}>{cw(c.key)}</button>)}
-        {grant.kind !== "none" && <button type="button" className="chip" disabled={blocked} onClick={() => void save("grant", { clear_grant: true })}>{cw("grantClear")}</button>}
+    <section className="computer-card computer-hero">
+      <div className="computer-hero-row">
+        <div className="workflow-setting-label browser-setting-label">
+          <strong id="computer-enabled-title">{cw("enabled")}</strong>
+          <span id="computer-enabled-help">{cw("intro")}</span>
+          <span className={"computer-headline " + headline.kind} role="status">{headlineText(headline)}</span>
+        </div>
+        {toggle("computer-enabled", cw("enabled"), settings.enabled, () => void save("enabled", { enabled: !settings.enabled }))}
       </div>
-      {grant.kind === "until" && <p className="say">{cw("grantUntil", { time: grant.at.toLocaleString(document.documentElement.lang || undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) })}</p>}
-      {grant.kind === "expired" && <p className="said bad">{cw("grantExpired")}</p>}
-    </fieldset>
+      {grant.kind !== "none" && <div className="computer-grant-left">
+        <p className={grant.kind === "expired" ? "said bad" : "say"}>{grant.kind === "expired" ? cw("grantExpired")
+          : cw("grantUntil", { time: grant.at.toLocaleString(document.documentElement.lang || undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) })}</p>
+        <button type="button" className="chip" disabled={blocked} onClick={() => void save("grant", { clear_grant: true })}>{cw("grantClear")}</button>
+      </div>}
+      {stopControls}
+    </section>
+    {feedback?.key !== "apps" && actionMessage}
 
-    {row("computer-foreground", cw("foreground"), cw("foregroundNote"), settings.allow_foreground, () => void save("foreground", { allow_foreground: !settings.allow_foreground }))}
+    <ComputerReadiness status={status} remote={machine.remote} blocked={blocked} busy={busy} run={run} api={api} />
 
-    <ComputerAudit api={api} machine={machine} />
+    {/* Off still lets the person prepare the app list and foreground choice; they take effect when it is turned on. */}
+    <div className={settings.enabled ? "computer-options" : "computer-options off"}>
+      <section className="computer-card computer-apps" aria-labelledby="computer-apps-title">
+        <h3 id="computer-apps-title">{cw("apps")}</h3>
+        <div className="computer-policy" role="radiogroup" aria-labelledby="computer-apps-title">
+          <label className={settings.app_policy_mode === "all_apps" ? "on" : ""}><input type="radio" name="computer-app-policy" checked={settings.app_policy_mode === "all_apps"} disabled={blocked}
+            onChange={() => void save("policy", { app_policy_mode: "all_apps" })} /><span>{cw("allApps")}</span></label>
+          <label className={settings.app_policy_mode !== "all_apps" ? "on" : ""}><input type="radio" name="computer-app-policy" checked={settings.app_policy_mode !== "all_apps"} disabled={blocked}
+            onChange={() => void save("policy", { app_policy_mode: "allowlist" })} /><span>{cw("allowlistOnly")}</span></label>
+        </div>
+        {settings.app_policy_mode === "all_apps" ? <p className="say">{cw("allAppsNote")}</p>
+          : <>{settings.allowed_apps.length === 0 ? <p className="say">{cw("noApps")}</p> : <ul className="computer-app-list">
+          {settings.allowed_apps.map((app) => <li key={app}><span>{app}</span>
+            <button type="button" className="chip" aria-label={cw("removeApp", { app })} disabled={blocked}
+              onClick={() => void save("apps", { allowed_apps: withoutApp(settings.allowed_apps, app) })}>×</button></li>)}
+        </ul>}
+        <form className="computer-app-add" onSubmit={(e) => { e.preventDefault(); void addApp() }}>
+          <input type="text" aria-label={cw("appPlaceholder")} placeholder={cw("appPlaceholder")} value={draft} onChange={(e) => setDraft(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <button type="submit" className="chip" disabled={blocked || !draft.trim()}>{cw("addApp")}</button>
+        </form>
+        {feedback?.key === "apps" && actionMessage}</>}
+      </section>
+
+      <section className="computer-card">
+        <div className="computer-hero-row">
+          <div className="workflow-setting-label browser-setting-label">
+            <strong id="computer-foreground-title">{cw("foreground")}</strong><span id="computer-foreground-help">{cw("foregroundNote")}</span>
+          </div>
+          {toggle("computer-foreground", cw("foreground"), settings.allow_foreground, () => void save("foreground", { allow_foreground: !settings.allow_foreground }))}
+        </div>
+      </section>
+    </div>
+
+    <section className="computer-card computer-now" aria-labelledby="computer-now-title">
+      <h3 id="computer-now-title">{cw("now")}</h3>
+      <p className="computer-holder">{holderText(status)}</p>
+      {status && status.waiters > 0 && <p className="say">{cw("waiters", { count: status.waiters })}</p>}
+      <ComputerAudit api={api} machine={machine} shown={shown} />
+    </section>
   </div>
 }
 
-/** The record, read again each time it is opened and on Refresh. */
-function ComputerAudit({ api, machine }: { api: ComputerApi; machine: ReturnType<typeof captureComputerMachine> }) {
-  const [audit, setAudit] = useState<{ rows: ComputerAuditRow[]; failed: boolean } | null>(null)
-  const [auditError, setAuditError] = useState<unknown>(null)
-  const [loading, setLoading] = useState(false)
-  const version = useRef(0)
-  const load = () => {
-    if (!machine.current()) return
-    const mine = ++version.current
-    setLoading(true)
-    setAuditError(null)
-    void api.audit(50).then((r) => {
-      if (!machine.current() || mine !== version.current) return
-      setAudit({ rows: r.rows, failed: r.audit_write_failed })
-    }, (error) => {
-      if (machine.current() && mine === version.current) setAuditError(error)
-    }).finally(() => {
-      if (mine === version.current) setLoading(false)
-    })
+type RunAction = (key: string, work: () => Promise<{ settings?: ComputerSettings; said?: string } | void>) => Promise<boolean>
+
+/** Platform, driver and the two permissions as a checklist, each gap with the action that fixes it. */
+function ComputerReadiness({ status, remote, blocked, busy, run, api }: {
+  status: ComputerStatus | null; remote: boolean; blocked: boolean; busy: string | null; run: RunAction; api: ComputerApi
+}) {
+  const missing = missingReadiness(status)
+  const supported = status?.platform?.supported === true
+  // Granting happens only at that machine; say so once, under the first permission that is missing.
+  const localNote = (which: ReadinessItem) => remote && missing.find((m) => m !== "driver") === which
+    ? <p className="say" id="computer-local-permissions">{cw("localOnly")}</p> : null
+  const check = (which: string, label: string, word: ComputerWord, gap: boolean, action?: ReactNode, note?: ReactNode) =>
+    <li className={gap ? "computer-check gap" : word === "unknown" ? "computer-check unknown" : "computer-check"} key={which}>
+      <CheckMark gap={gap} unknown={word === "unknown"} />
+      <div><span>{label}</span><small>{cw(word)}</small>{note}</div>
+      {action}
+    </li>
+  const ask = (key: string, which: "accessibility" | "screen_recording", label: ComputerWord) =>
+    !remote && permissionWord(status, which) !== "granted" ? <button type="button" className="chip" disabled={blocked}
+      onClick={() => void run(key, async () => { await api.requestPermission(which); return { said: cw("permissionAsked") } })}>{cw(label)}</button> : undefined
+  const install = status && status.driver?.state === "missing" && !status.quarantined ? <button type="button" className="chip" disabled={blocked}
+    onClick={() => void run("install", async () => { await api.installDriver(); return { said: cw("installed") } })}>{busy === "install" ? cw("installing") : cw("installDriver")}</button> : undefined
+  return <section className="computer-card computer-ready" aria-labelledby="computer-ready-title">
+    <h3 id="computer-ready-title">{cw("readiness")}</h3>
+    {status && !supported ? <p className="said bad">{cw("platformUnsupported")}</p> : <ul className="computer-checks">
+      {check("driver", cw("driver"), driverWord(status), missing.includes("driver"), install)}
+      {check("accessibility", cw("accessibility"), permissionWord(status, "accessibility"), missing.includes("accessibility"), ask("ax", "accessibility", "requestAccessibility"), localNote("accessibility"))}
+      {check("screen", cw("screenRecording"), permissionWord(status, "screen_recording"), missing.includes("screen_recording"), ask("sr", "screen_recording", "requestScreenRecording"), localNote("screen_recording"))}
+    </ul>}
+    {status && supported && <p className="computer-platform-kind">{cw("platform")} · {cw("platformSupported", { kind: status.platform.session_kind || status.platform.platform || "—" })}</p>}
+  </section>
+}
+
+function headlineText(h: ComputerHeadline): string {
+  switch (h.kind) {
+    case "checking": return cw("stateChecking")
+    case "off": return cw("stateOff")
+    case "stopped": return cw("stateStopped")
+    case "quarantined": return cw("driverQuarantined")
+    case "unsupported": return cw("platformUnsupported")
+    case "expired": return cw("grantExpired")
+    case "needs": return cw("stateNeeds", { count: h.count })
+    case "ready": return cw("stateReady")
   }
-  return <details className="computer-audit" onToggle={(e) => {
-    if ((e.target as HTMLDetailsElement).open) load()
-  }}>
-    <summary>{cw("audit")}</summary>
-    <button type="button" className="chip" disabled={loading} aria-busy={loading || undefined} onClick={load}>{cw("auditRefresh")}</button>
-    {auditError ? <p className="said bad" role="alert">{cw("auditFailed", { reason: computerWhy(auditError) })}</p> : null}
-    {!audit && !auditError && <p className="say" role="status">{cw("loading")}</p>}
+}
+
+function holderText(status: ComputerStatus | null): string {
+  if (!status) return cw("unknown")
+  if (status.human) return cw("holderPerson")
+  if (status.holder) return cw("holderAgent", { name: status.holder.display_name || (status.holder.kind === "bot" ? cw("auditBot", { id: status.holder.id.slice(0, 8) }) : cw("auditSession", { id: status.holder.id.slice(0, 8) })) })
+  return cw("holderIdle")
+}
+
+function CheckMark({ gap, unknown }: { gap: boolean; unknown: boolean }) {
+  return <svg className="computer-check-mark" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+    {gap ? <><path d="M10 3l8 14H2z" /><path d="M10 8v4M10 14.5v.5" /></> : unknown ? <path d="M6 10h8" /> : <path d="M4 10.5l3.5 3.5L16 6" />}
+  </svg>
+}
+
+/** How many of the latest operations the page shows before "Show all". */
+const AUDIT_FIRST_ROWS = 5
+
+/** The record: the latest few as the page opens and on every reread, all of a page on "Show all", again on Refresh. */
+function ComputerAudit({ api, machine, shown }: { api: ComputerApi; machine: ReturnType<typeof captureComputerMachine>; shown: boolean }) {
+  const read = useRead<{ rows: ComputerAuditRow[]; failed: boolean }>(shown ? "computer-audit" : null, async (signal) => {
+    const r = await api.audit(50, signal)
+    if (!machine.current()) throw new ComputerRefusal("computer_wrong_machine", 409, "")
+    return { rows: r.rows, failed: r.audit_write_failed }
+  }, { keep: true, everyMs: SETTINGS_REREAD_MS })
+  const [all, setAll] = useState(false)
+  const audit = machine.current() ? read.data : undefined
+  const rows = audit ? all ? audit.rows : audit.rows.slice(0, AUDIT_FIRST_ROWS) : []
+  return <div className="computer-audit">
+    <div className="computer-audit-head">
+      <strong>{cw("audit")}</strong>
+      <button type="button" className="chip" disabled={read.reading} aria-busy={read.reading || undefined} onClick={() => void read.refresh()}>{cw("auditRefresh")}</button>
+    </div>
+    {read.error ? <p className="said bad" role="alert">{cw("auditFailed", { reason: computerWhy(read.error) })}</p> : null}
+    {!audit && !read.error && <p className="say" role="status">{cw("loading")}</p>}
     {audit?.failed && <p className="said bad">{cw("auditWriteFailed")}</p>}
     {audit && audit.rows.length === 0 && <p className="say">{cw("auditEmpty")}</p>}
-    {audit && audit.rows.length > 0 && <ol className="computer-audit-list">{audit.rows.map((r, i) => <AuditLine key={r.time + i} row={r} />)}</ol>}
-  </details>
+    {rows.length > 0 && <ol className="computer-audit-list">{rows.map((r, i) => <AuditLine key={r.time + i} row={r} />)}</ol>}
+    {audit && !all && audit.rows.length > AUDIT_FIRST_ROWS && <button type="button" className="chip computer-audit-all" onClick={() => setAll(true)}>{cw("auditAll")}</button>}
+  </div>
 }
 
 export function AuditLine({ row }: { row: ComputerAuditRow }) {

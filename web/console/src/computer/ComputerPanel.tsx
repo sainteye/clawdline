@@ -3,6 +3,7 @@ import { captureMachineFetch } from "../cloud/install.js"
 import { computerApi, type ComputerFetch } from "./api.js"
 import { canSendInput, ComputerLive, hasSize, pictureClick, type LiveState } from "./live.js"
 import { cw, computerFailure, computerWhy, notifyHandbackFailure } from "./words.js"
+import { COMPUTER_SETTINGS_HASH } from "../pages/settings/navigation.js"
 import "./computer.css"
 
 /** The same live Computer panel in Sessions and Bots. Only Take over asks for a lease. */
@@ -106,7 +107,7 @@ export function ComputerPanel({ open, onClose, fetchFn, opener }: {
       {status?.quarantined && <div className="browser-stopped computer-quarantine" role="alert"><p>{cw("quarantinedBanner")}</p>
         <button type="button" className="chip" disabled={s?.busy || s?.stopping} aria-busy={s?.busy || undefined}
           onClick={() => void live.current?.clearQuarantine()}>{cw("clearQuarantine")}</button></div>}
-      {status?.enabled === false && <p className="say">{cw("disabledPanel")}</p>}
+      {status?.enabled === false && <p className="say">{cw("disabledPanel")} <a href={COMPUTER_SETTINGS_HASH}>{cw("openSettings")}</a></p>}
       <div className="computer-actions">
         {controlling
           ? <button type="button" className="chip" onClick={() => void live.current?.handBack()}>{cw("handBack")}</button>
