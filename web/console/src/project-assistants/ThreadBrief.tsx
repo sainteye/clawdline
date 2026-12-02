@@ -4,7 +4,7 @@ import { BotMessageMarkdown } from "./BotMessageMarkdown"
 import { plainPreview } from "./session-report"
 import type { Words } from "./words"
 
-// The card only ever shows two clamped lines; this keeps its accessible name short too.
+// The card only ever shows two clamped lines; this keeps its spoken description short too.
 const previewChars = 240
 
 /** The task a background thread was given, shown as the first entry of its
