@@ -3437,6 +3437,19 @@
               "base": {
                 "type": "object"
               },
+              "computer_enabled": {
+                "type": "bool"
+              },
+              "computer_allowed_apps": {
+                "type": "list",
+                "max_items": 128,
+                "items": {
+                  "type": "string"
+                },
+                "copies": {
+                  "max_items": "computerbridge.MaxAllowlistApps"
+                }
+              },
               "overwrite_conflicts": {
                 "type": "bool"
               },
@@ -9699,6 +9712,19 @@
               },
               "base": {
                 "type": "object"
+              },
+              "computer_enabled": {
+                "type": "bool"
+              },
+              "computer_allowed_apps": {
+                "type": "list",
+                "max_items": 128,
+                "items": {
+                  "type": "string"
+                },
+                "copies": {
+                  "max_items": "computerbridge.MaxAllowlistApps"
+                }
               },
               "overwrite_conflicts": {
                 "type": "bool"

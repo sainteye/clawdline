@@ -554,7 +554,7 @@ func (s *Server) computerPersonSnapshotRoute(w http.ResponseWriter, r *http.Requ
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{"ok": true, "image_base64": base64.StdEncoding.EncodeToString(resp.Image),
-		"media_type": "image/png", "width": resp.Width, "height": resp.Height, "snapshot_epoch": epoch})
+		"media_type": snapshotMediaType(resp.Image), "width": resp.Width, "height": resp.Height, "snapshot_epoch": epoch})
 }
 
 func (s *Server) computerPersonInputRoute(w http.ResponseWriter, r *http.Request) {
@@ -650,4 +650,14 @@ func (s *Server) computerInstallRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "installed": true})
+}
+
+// snapshotMediaType names a captured picture's format: the driver adapter
+// re-encodes a large capture as JPEG, so it is not always PNG.
+func snapshotMediaType(img []byte) string {
+	switch ct := http.DetectContentType(img); ct {
+	case "image/png", "image/jpeg":
+		return ct
+	}
+	return "image/png"
 }

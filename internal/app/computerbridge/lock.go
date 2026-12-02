@@ -48,7 +48,9 @@ func (b *Bridge) releaseHolderLocked() {
 
 // acquire waits, bounded, for the lock. A lock frees only once nothing is
 // dispatched, so the next holder never overlaps the last one's calls.
-func (b *Bridge) acquire(ctx context.Context, actor computer.Actor) (lease, error) {
+// The second result is true only when this call took the lock itself rather
+// than reusing a lock the actor already held.
+func (b *Bridge) acquire(ctx context.Context, actor computer.Actor) (lease, bool, error) {
 	deadline := time.NewTimer(b.opts.LockWait)
 	defer deadline.Stop()
 	b.mu.Lock()
@@ -62,7 +64,7 @@ func (b *Bridge) acquire(ctx context.Context, actor computer.Actor) (lease, erro
 	for {
 		if h := b.holder; h != nil && !h.released && h.actor.Same(actor) {
 			h.lastActivityAt = b.opts.Now()
-			return lease{h.lockEpoch, b.controlEpoch}, nil
+			return lease{h.lockEpoch, b.controlEpoch}, false, nil
 		}
 		if !b.holderLiveLocked() && b.inFlight == 0 {
 			// Preempting a lapsed holder moves control, so any call it still
@@ -77,17 +79,17 @@ func (b *Bridge) acquire(ctx context.Context, actor computer.Actor) (lease, erro
 			b.holder = &holder{actor: actor, lockEpoch: b.lockEpoch, acquiredAt: now, lastActivityAt: now}
 			b.targets.reset(b.lockEpoch)
 			b.broadcastLocked()
-			return lease{b.lockEpoch, b.controlEpoch}, nil
+			return lease{b.lockEpoch, b.controlEpoch}, true, nil
 		}
 		if !waiting {
 			if b.waiters >= MaxLockWaiters {
-				return lease{}, computer.Refuse(computer.CodeQueueFull, "too many agents are waiting for the computer")
+				return lease{}, false, computer.Refuse(computer.CodeQueueFull, "too many agents are waiting for the computer")
 			}
 			b.waiters++
 			waiting = true
 		}
 		ch := b.changed
-		name := b.holder.actor.Name()
+		name := b.busyNameLocked()
 		b.mu.Unlock()
 		var err error
 		select {
@@ -103,7 +105,7 @@ func (b *Bridge) acquire(ctx context.Context, actor computer.Actor) (lease, erro
 		}
 		b.mu.Lock()
 		if err != nil {
-			return lease{}, err
+			return lease{}, false, err
 		}
 	}
 }
@@ -132,22 +134,15 @@ func (b *Bridge) EndTurn(actor computer.Actor) {
 	}
 }
 
-// drain waits until nothing is dispatched, bounded by the call timeout.
-func (b *Bridge) drain(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, b.opts.CallTimeout)
-	defer cancel()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for b.inFlight > 0 {
-		ch := b.changed
-		b.mu.Unlock()
-		select {
-		case <-ch:
-		case <-ctx.Done():
-			b.mu.Lock()
-			return computer.Refuse(computer.CodeTimeout, "an earlier action has not finished")
-		}
-		b.mu.Lock()
+// busyNameLocked names whoever keeps the computer busy. A person's snapshot
+// or input can be dispatched with no agent holding the lock, so the holder
+// may be nil here.
+func (b *Bridge) busyNameLocked() string {
+	if h := b.holder; h != nil {
+		return h.actor.Name()
 	}
-	return nil
+	if b.human != nil {
+		return "a person"
+	}
+	return "the computer"
 }

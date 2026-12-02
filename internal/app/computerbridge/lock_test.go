@@ -222,7 +222,7 @@ func TestLapsedHoldersQueuedCallNeverRunsUnderTheNextLock(t *testing.T) {
 	e.b.mu.Lock()
 	e.b.inFlight--
 	e.b.mu.Unlock()
-	if _, err := e.b.acquire(context.Background(), bob); err != nil {
+	if _, _, err := e.b.acquire(context.Background(), bob); err != nil {
 		t.Fatal(err)
 	}
 	e.b.mu.Lock()
@@ -241,4 +241,98 @@ func TestLapsedHoldersQueuedCallNeverRunsUnderTheNextLock(t *testing.T) {
 	if s := e.b.Status(); s.Holder == nil || s.Holder.ID != "bob" {
 		t.Fatalf("holder = %+v", s.Holder)
 	}
+}
+
+// A person's snapshot is dispatched with no agent holding the lock; an agent
+// call arriving meanwhile waits for it instead of naming a nil holder.
+func TestCallWaitsForPersonSnapshotWithNoHolder(t *testing.T) {
+	e := newEnv(t, nil)
+	e.enable(t, computer.AppPolicyAllApps)
+	block := make(chan struct{})
+	e.d.mu.Lock()
+	e.d.block = block
+	e.d.mu.Unlock()
+	snap := make(chan error, 1)
+	go func() {
+		_, _, err := e.b.PersonSnapshot(context.Background(), "dev", "panel")
+		snap <- err
+	}()
+	waitFor(t, func() bool { e.b.mu.Lock(); defer e.b.mu.Unlock(); return e.b.inFlight == 1 })
+	got := make(chan error, 1)
+	go func() { _, err := call(e, alice, "list_apps", `{}`); got <- err }()
+	waitFor(t, func() bool { e.b.mu.Lock(); defer e.b.mu.Unlock(); return e.b.waiters == 1 })
+	if e.b.Status().Holder != nil {
+		t.Fatal("a holder appeared while the person's snapshot ran")
+	}
+	e.d.mu.Lock()
+	e.d.block = nil
+	e.d.mu.Unlock()
+	close(block)
+	if err := <-snap; err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if err := <-got; err != nil {
+		t.Fatalf("call after the snapshot: %v", err)
+	}
+	e.d.mu.Lock()
+	defer e.d.mu.Unlock()
+	if v := string(e.d.calls[0].Args["max_image_dimension"]); v != "1280" {
+		t.Fatalf("snapshot max_image_dimension = %q, want 1280", v)
+	}
+}
+
+func TestBusyNameWithoutHolder(t *testing.T) {
+	e := newEnv(t, nil)
+	if n := e.b.busyNameLocked(); n != "the computer" {
+		t.Fatalf("no holder, no person: %q", n)
+	}
+	e.b.human = &computer.HumanControl{DeviceID: "d", PanelID: "p"}
+	if n := e.b.busyNameLocked(); n != "a person" {
+		t.Fatalf("person: %q", n)
+	}
+}
+
+// A refused call keeps a lock its actor already held; only a newly taken
+// lock is given back.
+func TestRefusedCallKeepsAnEarlierLock(t *testing.T) {
+	e := newEnv(t, nil)
+	e.enable(t, computer.AppPolicyAllowlist, "com.ok")
+	r, err := call(e, alice, "list_windows", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(e, alice, "click", `{"window_id":"w2","x":1,"y":1}`); err == nil {
+		t.Fatal("a click on a window outside the allowlist was admitted")
+	}
+	s := e.b.Status()
+	if s.Holder == nil || s.Holder.ID != "alice" || s.LockEpoch != r.LockEpoch {
+		t.Fatalf("alice lost her lock after a refused call: %+v", s)
+	}
+}
+
+// ClearQuarantine retries the kill once when the quarantined driver is still
+// the one running, and clears when that kill takes effect.
+func TestClearQuarantineRetriesKill(t *testing.T) {
+	e := newEnv(t, nil)
+	e.b.mu.Lock()
+	e.b.quarantined, e.b.quarGen = true, 1
+	e.b.mu.Unlock()
+	d := &killStops{fakeDriver: e.d}
+	e.b.opts.Driver = d
+	if err := e.b.ClearQuarantine(context.Background()); err != nil {
+		t.Fatalf("clear after a retried kill: %v", err)
+	}
+	if d.killed.Load() != 1 {
+		t.Fatalf("kills = %d, want 1", d.killed.Load())
+	}
+}
+
+type killStops struct{ *fakeDriver }
+
+func (k *killStops) QuarantineKill(context.Context) error {
+	k.killed.Add(1)
+	k.mu.Lock()
+	k.state = computer.DriverStopped
+	k.mu.Unlock()
+	return nil
 }

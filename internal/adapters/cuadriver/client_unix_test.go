@@ -316,3 +316,22 @@ func contentText(t *testing.T, raw json.RawMessage) string {
 	}
 	return item.Text
 }
+
+// Installed answers from the files alone: it never starts the driver.
+func TestInstalledReadsFilesWithoutSpawning(t *testing.T) {
+	client := newFixtureClient(t)
+	if !client.Installed() || client.current != nil {
+		t.Fatalf("installed = %t, process started: %t", client.Installed(), client.current != nil)
+	}
+	if err := os.Remove(filepath.Join(client.opts.StateDir, "bin", "cua-driver")); err != nil {
+		t.Fatal(err)
+	}
+	if client.Installed() {
+		t.Fatal("a missing executable reads as installed")
+	}
+	empty := New(Options{StateDir: t.TempDir()})
+	empty.target, empty.manifest = client.target, client.manifest
+	if empty.Installed() {
+		t.Fatal("an empty state directory reads as installed")
+	}
+}

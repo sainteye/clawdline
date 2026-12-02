@@ -55,6 +55,10 @@ func (d *cuaDriver) translateRequest(req computer.CallRequest) (json.RawMessage,
 		}
 	}
 
+	if snapshotTools[req.Tool] {
+		out["max_image_dimension"], _ = json.Marshal(clampImageDimension(out["max_image_dimension"]))
+	}
+
 	// The bridge bound this call to a process (through the element_token's
 	// snapshot or the window_id's window); tools that address a process get
 	// that pid unless the caller already named one.
@@ -77,6 +81,19 @@ func (d *cuaDriver) translateRequest(req computer.CallRequest) (json.RawMessage,
 		}
 	}
 	return json.Marshal(out)
+}
+
+// snapshotTools capture a picture. Each is always sent a max_image_dimension
+// within MaxSnapshotDimension: left out, or 0, the driver captures at native
+// resolution, which on a Retina display is larger than a snapshot may be.
+var snapshotTools = map[string]bool{"get_desktop_state": true, "get_window_state": true}
+
+func clampImageDimension(raw json.RawMessage) int {
+	var n int
+	if json.Unmarshal(raw, &n) != nil || n <= 0 || n > computerbridge.MaxSnapshotDimension {
+		return computerbridge.MaxSnapshotDimension
+	}
+	return n
 }
 
 // pidTools are the catalog tools whose schema takes a target pid. list_windows
@@ -112,11 +129,14 @@ func parseWindowIDRaw(raw json.RawMessage) (string, int64, bool) {
 	return "", 0, false
 }
 
-func (d *cuaDriver) normalizeResponse(tool string, resp computer.CallResponse) (computer.CallResponse, error) {
+func (d *cuaDriver) normalizeResponse(req computer.CallRequest, resp computer.CallResponse) (computer.CallResponse, error) {
 	if len(resp.Result) == 0 {
 		return resp, nil
 	}
-	switch tool {
+	switch req.Tool {
+	case "launch_app":
+		d.rememberLaunch(req, resp)
+		return resp, nil
 	case "list_apps":
 		return d.normalizeApps(resp)
 	case "list_windows":
@@ -156,11 +176,21 @@ func (d *cuaDriver) normalizeApps(resp computer.CallResponse) (computer.CallResp
 			PID:       a.PID,
 			StartTime: a.StartTime,
 		})
-		if len(appMeta) < computerbridge.MaxTargetWindows {
-			appMeta[id] = driverAppMeta{bundleID: a.BundleID, name: a.Name}
-		}
 		if a.PID > 0 && len(pidToApp) < computerbridge.MaxTargetWindows {
 			pidToApp[a.PID] = id
+		}
+	}
+	// Running apps are remembered first: a long list of installed apps
+	// must not crowd out the ones whose windows an agent can act on.
+	for _, running := range []bool{true, false} {
+		for _, a := range raw.Apps {
+			id := firstNonEmpty(a.AppID, a.BundleID, a.LaunchPath, a.Name)
+			if id == "" || (a.PID > 0) != running || len(appMeta) >= computerbridge.MaxTargetWindows {
+				continue
+			}
+			if _, seen := appMeta[id]; !seen {
+				appMeta[id] = driverAppMeta{bundleID: a.BundleID, name: a.Name}
+			}
 		}
 	}
 	d.mu.Lock()
@@ -219,6 +249,73 @@ func (d *cuaDriver) normalizeWindows(resp computer.CallResponse) (computer.CallR
 	}
 	resp.Result = encoded
 	return resp, nil
+}
+
+// rememberLaunch records the process and windows a launch_app answer names,
+// so a list_windows that follows can name their app before any list_apps.
+func (d *cuaDriver) rememberLaunch(req computer.CallRequest, resp computer.CallResponse) {
+	var raw struct {
+		AppID    string `json:"app_id"`
+		BundleID string `json:"bundle_id"`
+		PID      int    `json:"pid"`
+		Windows  []struct {
+			WindowID json.RawMessage `json:"window_id"`
+			PID      int             `json:"pid"`
+		} `json:"windows"`
+	}
+	if json.Unmarshal(resp.Result, &raw) != nil || raw.PID <= 0 {
+		return
+	}
+	var asked string
+	_ = json.Unmarshal(req.Args["app_id"], &asked)
+	appID := firstNonEmpty(raw.AppID, raw.BundleID, asked)
+	if appID == "" {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cache.pidToApp == nil {
+		d.cache.pidToApp = map[int]string{}
+	}
+	if _, known := d.cache.pidToApp[raw.PID]; known || len(d.cache.pidToApp) < computerbridge.MaxTargetWindows {
+		d.cache.pidToApp[raw.PID] = appID
+	}
+	if d.cache.winToPID == nil {
+		d.cache.winToPID = map[string]int{}
+	}
+	for _, w := range raw.Windows {
+		winID, _, _ := parseWindowIDRaw(w.WindowID)
+		pid := w.PID
+		if pid <= 0 {
+			pid = raw.PID
+		}
+		if winID != "" && len(d.cache.winToPID) < computerbridge.MaxTargetWindows {
+			d.cache.winToPID[winID] = pid
+		}
+	}
+}
+
+// needsAppRefresh reports a window listing with a process this adapter
+// cannot yet name an app for, as when list_windows comes before list_apps.
+func (d *cuaDriver) needsAppRefresh(result json.RawMessage) bool {
+	var raw struct {
+		Windows []struct {
+			AppID    string `json:"app_id"`
+			BundleID string `json:"bundle_id"`
+			PID      int    `json:"pid"`
+		} `json:"windows"`
+	}
+	if json.Unmarshal(result, &raw) != nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, w := range raw.Windows {
+		if w.PID > 0 && w.AppID == "" && w.BundleID == "" && d.cache.pidToApp[w.PID] == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeWindowState(resp computer.CallResponse) (computer.CallResponse, error) {

@@ -28,8 +28,6 @@ type AuditRow struct {
 	LockEpoch   uint64               `json:"lock_epoch,omitempty"`
 }
 
-type auditRow = AuditRow
-
 type auditLog struct {
 	fsys        FileSystem
 	path        string
