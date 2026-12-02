@@ -6,6 +6,7 @@ import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment, decodedC
 import { base64Bytes, bytesBase64, envelopeSigningBytes, importMasterSecret, openEnvelope, sealEnvelope, validateEnvelope } from "../legacy/js/net/cloud-crypto.js"
 import { classifyViewerError, viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
 import { statusInventoryIDs } from "./status-projection.ts"
+import { BOT_BASE_PENDING_WORDS } from "./project-assistants-view-policy.ts"
 
 const decoder = new TextDecoder()
 const STATUS = /^ss\/([^/]+)\/([^/]+)$/u
@@ -21,7 +22,6 @@ const GENERATION = /^[0-9a-f]{32}$/u
  */
 const CARRIER_WORD = "carrier-offer"
 const CARRIER_SESSION = "__clawdline_machine__"
-/** The machine's whole-list channel, which the carrier never carries. */
 /** A carrier either negotiates in a few seconds or is not available on this network. */
 const CARRIER_TIMEOUT_MS = 15_000
 /** A cold list must yield promptly when the relay or direct carrier stops answering. */
@@ -525,8 +525,8 @@ export class StatusCloudClient extends CatalogCloudClient {
     const live = this.orchestratorSnapshots?.get(machine)?.machine
     const remembered = this.machineDescriptors?.get(machine)?.machine?.commands
     const lacks = this.machineLacks?.get(machine)
-    // Paired Bot roster and chat reads can start before the current descriptor is replayed.
-    if ((type === "project-assistants.list" || type === "project-assistants.view") && !Array.isArray(live?.commands) && !lacks?.has(type)) return "unknown"
+    // Paired Bot roster, chat reads and base chat writes can start before the current descriptor is replayed.
+    if (BOT_BASE_PENDING_WORDS.has(type) && !Array.isArray(live?.commands) && !lacks?.has(type)) return "unknown"
     if ((!live || typeof live !== "object" || Array.isArray(live)) &&
       Array.isArray(remembered) && remembered.length === 64 && !remembered.includes(type) &&
       !lacks?.has(type)) return "unknown"

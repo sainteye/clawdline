@@ -122,20 +122,22 @@ test("Cloud Bot chat reads across stale badges and pending descriptors while sti
   const refusedBeforeSend = (code: string) => (error: unknown) => errorCode(error)===code && notSentEvidence(error)
 
   // Stale badge + pending descriptor without a complete exclusion still attempts the read.
+  // Before view() proves the machine is live, writes stay blocked as offline (not unsupported).
+  const readCursorRequest: W.ProjectAssistantReadRequest = {
+    command: command(key, "read"),
+    cursor: { key, conversation_id: "chat", message_seq: 1, reader_id: "trusted-reader" },
+  }
+  await assert.rejects(source.send(sendRequest("capabilities-pending-before-view"),signal()),refusedBeforeSend("pa_offline"))
+  await assert.rejects(source.markRead(readCursorRequest,signal()),refusedBeforeSend("pa_offline"))
   const openedPending = await view()
   assert.deepEqual(openedPending.head.key,viewRequest.key)
   assert.equal(requests.length,1)
   assert.equal(requests[0].timeoutMs,15_000)
   assert.equal(requests[0].probe,false)
-  // Writes remain blocked as offline (not unsupported) until capabilities are confirmed.
-  await assert.rejects(source.send(sendRequest("capabilities-pending"),signal()),refusedBeforeSend("pa_offline"))
+  // Higher-tier writes still remain blocked as offline until orch/ confirms their API level.
+  await assert.rejects(source.send({...sendRequest("capabilities-pending-picture"),images:["data:image/png;base64,AA=="]},signal()),refusedBeforeSend("pa_offline"))
   live.online=true
-  await assert.rejects(source.send(sendRequest("capabilities-pending"),signal()),refusedBeforeSend("pa_offline"))
-  const readCursorRequest: W.ProjectAssistantReadRequest = {
-    command: command(key, "read"),
-    cursor: { key, conversation_id: "chat", message_seq: 1, reader_id: "trusted-reader" },
-  }
-  await assert.rejects(source.markRead(readCursorRequest,signal()),refusedBeforeSend("pa_offline"))
+  await assert.rejects(source.send({...sendRequest("capabilities-pending-picture"),images:["data:image/png;base64,AA=="]},signal()),refusedBeforeSend("pa_offline"))
   assert.equal((await source.status(signal())).sources[0].state,"offline")
 
   // A remembered complete command list lacking View still waits while descriptorPending is true.
@@ -168,6 +170,109 @@ test("Cloud Bot chat reads across stale badges and pending descriptors while sti
   assert.deepEqual(opened.head.key,viewRequest.key)
   assert.equal(requests.length,2)
   assert.deepEqual(requests[1].fields,viewRequest)
+})
+
+test("Cloud Bot decision answers and base chat writes succeed after live view proves the machine while orch/ is pending or freshness is stale",async()=>{
+  const carried = [
+    "project-assistants.view",
+    "project-assistants.answer",
+    "project-assistants.send",
+    "project-assistants.send-pictures",
+    "project-assistants.stop",
+    "project-assistants.read",
+    "project-assistants.observed",
+  ]
+  const snapshots = new Map<string,unknown>()
+  const cutRemembered = Array.from({length:64},(_,i)=>"legacy-word-"+i)
+  const sent: string[] = []
+  let relayOffline = false
+  const live: AssistantGrant = {...grant(),apiLevel:undefined,descriptorPending:true,online:true}
+  const relay = capturedAssistantRelayFetch("one",()=>({
+    orchestratorSnapshots:snapshots,
+    machineDescriptor:()=>({machine:{commands:cutRemembered}}),
+    async _machineRequest(_machine,command){
+      if(command==="project-assistants.view")return viewWire()
+      throw new Error("unexpected read "+command)
+    },
+    async _machineRequestAs(_ref,_machine,word){
+      if(relayOffline)throw Object.assign(new Error("offline"),{code:"machine_offline",layer:"relay"})
+      sent.push(word)
+      if(word==="project-assistants.read")return {contract_version:"project-assistants.v1",cursor:{key,conversation_id:"chat",message_seq:1,reader_id:"trusted-reader",updated_at:"2026-12-02T00:00:00Z"}}
+      return {contract_version:"project-assistants.v1",receipt:{id:"r1",command:command(key,"answer"),state:"delivered",resource_id:"turn-1"}}
+    },
+  }),carried)
+  const source = new ProjectAssistantSourceClient(live,relay,()=>live)
+  const refusedBeforeSend = (code: string) => (error: unknown) => errorCode(error)===code && notSentEvidence(error)
+  const answerReq = (): W.ProjectAssistantPermissionAnswerRequest => ({
+    command: command(key, "answer"),
+    fence: viewWire().head.current_fence,
+    offer_id: "offer-1",
+    turn_id: "turn-1",
+    option_id: "opt-1",
+  })
+  const stopReq = (): W.ProjectAssistantStopRequest => ({
+    command: command(key, "stop"),
+    fence: viewWire().head.current_fence,
+    turn_id: "turn-1",
+  })
+  const readReq = (): W.ProjectAssistantReadRequest => ({
+    command: command(key, "read"),
+    cursor: { key, conversation_id: "chat", message_seq: 1, reader_id: "trusted-reader" },
+  })
+  const observeReq = (): W.ProjectAssistantObserveRequest => ({
+    command: command(key, "observe"),
+    event_seq: 1,
+    receipt_id: "r1",
+  })
+
+  // Before any live view() answers, base writes still wait as offline.
+  await assert.rejects(source.answer(answerReq(),signal()),refusedBeforeSend("pa_offline"))
+  assert.deepEqual(sent,[])
+
+  // Once view() answers from the paired machine, base API60 chat writes proceed even while orch/ is still pending.
+  await source.view(viewRequest,signal())
+  await source.answer(answerReq(),signal())
+  await source.send(sendRequest("plain-after-view"),signal())
+  await source.stop(stopReq(),signal())
+  await source.markRead(readReq(),signal())
+  await source.observe(observeReq(),signal())
+  assert.deepEqual(sent,[
+    "project-assistants.answer",
+    "project-assistants.send",
+    "project-assistants.stop",
+    "project-assistants.read",
+    "project-assistants.observed",
+  ])
+
+  // A stale freshness badge after a live view() still reaches the relay for decision answers and stops.
+  live.online = false
+  await source.answer(answerReq(),signal())
+  await source.stop(stopReq(),signal())
+  assert.equal(sent.length,7)
+
+  // Higher-tier writes (send-pictures requires API68) still wait for orch/.
+  await assert.rejects(source.send({...sendRequest("pic-pending"),images:["data:image/png;base64,AA=="]},signal()),refusedBeforeSend("pa_offline"))
+  assert.equal(sent.length,7)
+
+  // Real relay machine_offline still surfaces as not-sent pa_offline.
+  relayOffline = true
+  await assert.rejects(source.answer(answerReq(),signal()),refusedBeforeSend("pa_offline"))
+  relayOffline = false
+
+  // Authority and confirmed capability refusals still hold.
+  live.writable = false
+  await assert.rejects(source.answer(answerReq(),signal()),refusedBeforeSend("pa_read_only"))
+  live.writable = true
+  live.paired = false
+  await assert.rejects(source.answer(answerReq(),signal()),refusedBeforeSend("pa_unpaired"))
+  live.paired = true
+  live.online = true
+  live.descriptorPending = false
+  await assert.rejects(source.answer(answerReq(),signal()),refusedBeforeSend("pa_unsupported"))
+  live.descriptorPending = true
+  snapshots.set("one",{machine:{commands:["project-assistants.view"]}})
+  await assert.rejects(source.answer(answerReq(),signal()),refusedBeforeSend("pa_unsupported"))
+  assert.equal(sent.length,7)
 })
 
 test("Cloud Bot chat reads when the remembered list is missing or cut at 64 words and maps cloud_read_timeout to read_deadline",async()=>{
