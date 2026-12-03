@@ -197,10 +197,7 @@ export function Detail({
   // head reads it so it can show that session as ending.
   const closingId = useClosingId()
   const ending = !!row && closingId === row.id
-  // Which panel is over the transcript. `#screen-panel` is the only one this
-  // console has; `pane-detail`'s `data-panel` is what the stylesheet reads, and
-  // it is deleted rather than set to a word when nothing is open, as
-  // `Terminal.close` does.
+  // The active panel replaces the transcript through the detail pane's data-panel attribute.
   const [outputsFor, setOutputsFor] = useState<string | null>(null)
   const outputTrigger = useRef<HTMLButtonElement>(null)
   const outputIdentity = outputSessionKey(row ? { ...row, machine: readerMachine ?? undefined } : null)
@@ -491,7 +488,7 @@ export function Detail({
       />
 
       <BrowserPanel
-        key={activityScope}
+        key={`browser:${activityScope}`}
         activityScope={activityScope}
         row={row}
         open={browserOpen}
@@ -502,7 +499,8 @@ export function Detail({
           }
         }}
       />
-      <GitPanel row={row} open={gitOpen} onClose={closeGit} /><SessionComputerPanel key={activityScope} conversation={row?.sessionId} menuTrigger={actionsTrigger} />
+      <GitPanel row={row} open={gitOpen} onClose={closeGit} />
+      <SessionComputerPanel key={`computer:${activityScope}`} conversation={row?.sessionId} menuTrigger={actionsTrigger} />
       <ShellPanel
         row={row}
         shell={shellOpen}

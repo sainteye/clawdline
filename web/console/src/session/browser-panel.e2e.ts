@@ -14,6 +14,7 @@ const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist")
 const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 const shots = process.env.BROWSER_PANEL_SHOTS || ""
 const SESSION = "fixture-browser-pane"
+const OTHER_SESSION = "fixture-other-session"
 const CONVERSATION = "10000000-0000-4000-8000-000000000051"
 const TAB = 9
 const TYPES: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" }
@@ -23,6 +24,7 @@ let page = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../
 let mobilePage = page
 
 let headerCount: number | null = null
+let includeOtherSession = false
 let channelMode = "isolated"
 let shotModes: string[] = []
 let person = false
@@ -65,7 +67,14 @@ const row = {
 }
 const activityAt = Math.floor(Date.now() / 1000)
 let sequence = 0
-const snapshot = () => ({ at: Date.now(), scan: { complete: true, completed: { complete: true, sequence: ++sequence }, emptyAuthoritative: true, epoch: 1, generation: sequence, provenance: "fixture" }, sessions: [{ ...row, ...(headerCount !== null ? { identity: "protocol" } : {}), ...(headerCount === 3 ? { persona: "reviewer" } : {}) }] })
+const snapshot = () => ({
+  at: Date.now(),
+  scan: { complete: true, completed: { complete: true, sequence: ++sequence }, emptyAuthoritative: true, epoch: 1, generation: sequence, provenance: "fixture" },
+  sessions: [
+    { ...row, ...(headerCount !== null ? { identity: "protocol" } : {}), ...(headerCount === 3 ? { persona: "reviewer" } : {}) },
+    ...(includeOtherSession ? [{ ...row, id: OTHER_SESSION, label: "Other Session", sessionId: "10000000-0000-4000-8000-000000000052" }] : []),
+  ],
+})
 
 function json(res: ServerResponse, status: number, value: unknown) { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(value)) }
 function document(ui: string): string {
@@ -93,7 +102,7 @@ function fixture(): Server {
     if (path === "/__fixture/no-tab") { noTab = true; opened = []; person = false; return json(res, 200, {}) }
     if (req.method === "POST" && path === "/v1/browser/open") { const b = await body(req); if (b.conversation !== CONVERSATION) return json(res, 409, { error: "session_unresolved", detail: "A tab can be opened only for a live Session." }); opened.push(b.url); openLayouts.push(b.layout ?? ""); if (b.layout === "mobile") layout = "mobile"; noTab = false; person = true; return json(res, 200, { ok: true, value: { tab: TAB } }) }
     if (path === "/__fixture/host-version") { hostVersion = url.searchParams.get("v") || "0.3.0"; return json(res, 200, {}) }
-    if (path === "/__fixture/reset") { noTab = false; opened = []; navigated = []; navigationAvailable = true; pageURL = "https://www.console.example.com/sign-in"; openLayouts = []; reloads = 0; hostVersion = "0.5.0"; headerCount = null; person = false; handbacks = 0; failHandback = false; channelMode="isolated";shotModes=[]; muted = false; clicks = []; typed = []; keys = []; fieldValue = ""; mangleNext = false; replaced = []; layout = "desktop"; frames = 0; return json(res, 200, { ok: true }) }
+    if (path === "/__fixture/reset") { includeOtherSession = url.searchParams.has("switching"); noTab = false; opened = []; navigated = []; navigationAvailable = true; pageURL = "https://www.console.example.com/sign-in"; openLayouts = []; reloads = 0; hostVersion = "0.5.0"; headerCount = null; person = false; handbacks = 0; failHandback = false; channelMode="isolated";shotModes=[]; muted = false; clicks = []; typed = []; keys = []; fieldValue = ""; mangleNext = false; replaced = []; layout = "desktop"; frames = 0; return json(res, 200, { ok: true }) }
     if (path === "/__fixture/channel-mode") { const b=await body(req);channelMode=b.mode;person=true;shotModes=[];return json(res,200,{ok:true}) }
     if (path === "/__fixture/fail-handback") { failHandback = true; return json(res, 200, {}) }
     if (path === "/__fixture/hold-control") { holdControl = true; return json(res, 200, {}) }
@@ -251,6 +260,44 @@ after(async () => {
   browser?.close()
   server?.closeAllConnections(); await new Promise<void>((ok) => server ? server.close(() => ok()) : ok())
   if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
+})
+
+test("switching Sessions removes the previous browser controls", async () => {
+  await fetch(origin + "/__fixture/reset?switching")
+  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" })
+  try {
+    const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true })
+    await browser.send("Page.enable", {}, sessionId)
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 967, deviceScaleFactor: 1, mobile: false }, sessionId)
+    const run = async (expression: string) => {
+      const { result, exceptionDetails } = await browser.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId)
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+      return result.value
+    }
+    const until = async (expression: string) => {
+      const deadline = Date.now() + 8000
+      while (!await run(expression)) {
+        if (Date.now() > deadline) assert.fail("did not reach " + expression)
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+    }
+    const mark = browser.loadCount
+    await browser.send("Page.navigate", { url: `${origin}/?ui=zh-Hant#session=${SESSION}` }, sessionId)
+    await browser.loaded(sessionId, mark)
+    for (let visit = 0; visit < 2; visit++) {
+      await until(`document.querySelector('#detail-name')?.textContent === 'Browser Session'`)
+      await run(`document.querySelector('#detail-actions-trigger').click(); document.querySelector('#session-more').click(); document.querySelector('#session-browser').click()`)
+      await until(`document.querySelector('#pane-detail')?.dataset.panel === 'browser' && Array.from(document.querySelectorAll('.browser-shot')).some(shot => shot.naturalWidth > 0)`)
+      assert.equal(await run(`document.querySelectorAll('.browser-controls').length`), 1)
+      await run(`location.hash = 'session=${OTHER_SESSION}'`)
+      await until(`document.querySelector('#detail-name')?.textContent === 'Other Session' && !document.querySelector('#pane-detail')?.dataset.panel`)
+      assert.equal(await run(`document.querySelectorAll('.browser-controls').length`), 0, "the browser footer leaves with its Session")
+      await run(`location.hash = 'session=${SESSION}'`)
+    }
+  } finally {
+    await browser.send("Target.closeTarget", { targetId })
+    await fetch(origin + "/__fixture/reset")
+  }
 })
 
 for (const [name, width, height, ui] of [["desktop",1280,800,"zh-Hant"],["phone",390,844,"zh-Hant"],["desktop",1280,800,"en"],["phone",390,844,"en"],["phone",360,640,"zh-Hant"]] as const) {
