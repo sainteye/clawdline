@@ -107,6 +107,12 @@ func TestProviderPassesCapturedInstructionsAndOwnedMCPOnNewAndLoad(t *testing.T)
 					if json.Unmarshal(wire.Params["systemPrompt"], &prompt) != nil || prompt.Mode != "append" || len(prompt.Content) != 1 || !framed(prompt.Content[0].Text, q.Bot.Instructions.Text) {
 						t.Fatal("Codex system prompt", string(request))
 					}
+					guidance := prompt.Content[0].Text
+					gmail := strings.Index(guidance, "use the connected Codex Gmail tools first")
+					browser := strings.Index(guidance, "\nBrowser: ")
+					if gmail < 0 || browser < gmail || !strings.Contains(guidance[gmail:browser], "Honor access denials and approval decisions on both routes") {
+						t.Fatal("Codex did not receive Gmail-first guidance with the browser permission boundary")
+					}
 				}
 				// As Codync: the adapter's setting sources, MCP servers and hooks
 				// stay; native memory and dreaming are off; the Host tools allowed.
@@ -127,6 +133,9 @@ func TestProviderPassesCapturedInstructionsAndOwnedMCPOnNewAndLoad(t *testing.T)
 					}
 					if err = json.Unmarshal(wire.Params["_meta"], &meta); err != nil {
 						t.Fatal(err)
+					}
+					if strings.Contains(meta.SystemPrompt.Append, "Codex Gmail tools") {
+						t.Fatal("Claude received Codex Gmail guidance")
 					}
 					teamHint := strings.Contains(meta.SystemPrompt.Append, "create_bot") && strings.Contains(meta.SystemPrompt.Append, "folder") &&
 						strings.Contains(meta.SystemPrompt.Append, "registered Project")
