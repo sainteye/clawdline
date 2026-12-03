@@ -9,6 +9,7 @@ import { readWorkflowSettings, writeWorkflowSettings } from "./api.js"
 import { Switch } from "./Switch.js"
 import "./workflow-settings.css"
 import { ToolSuggestionsSetting } from "../../tool-library/ToolSuggestionsSetting.js"
+import { ControlIcon } from "../../ui/ControlIcon.js"
 
 type Key = Exclude<keyof WorkflowSettingsSnapshot, "terminal" | "codex_permission_mode">
 const codexPermissions = ["full", "auto_review", "native"] as const
@@ -123,7 +124,7 @@ export function WorkflowSettingsBlock({ shown, codexOnly = false, machine, rows,
             <strong id={id + "-title"}>{title}</strong>
             <button type="button" className="workflow-info" aria-label={catalogFormat("workflowSettings", "explain", [title])}
               aria-expanded={expanded} aria-controls={id + "-help"} onClick={() => setOpen(expanded ? null : key)}>
-              <span aria-hidden="true">ⓘ</span>
+              <span aria-hidden="true"><ControlIcon name="info"/></span>
             </button>
           </div>
           {unsupported ? <span className="say" role="status">{word(key === "iterm_integration" ? "itermUpdateRequired" : key + "UpdateRequired")}</span> : <Switch labelledBy={id + "-title"} describedBy={expanded ? id + "-help" : undefined}

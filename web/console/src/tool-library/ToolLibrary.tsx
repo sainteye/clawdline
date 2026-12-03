@@ -9,6 +9,7 @@ import { libraryConnection } from "./api.js"
 import { filterProjects, localized, visibleCategories, repositoryURL, sourceLink, toolTarget, type Library, type Prepared, type Project, type Skill } from "./model.js"
 import "./tool-library.css"
 import { ToolSuggestionsSetting } from "./ToolSuggestionsSetting.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 const w = (key: string) => nextWord(("toolLibrary" + key) as Parameters<typeof nextWord>[0])
 const name = (value: Record<string, string> | undefined) => localized(value, currentCatalogTag())
@@ -129,7 +130,7 @@ export function ToolLibrary({ row, machine, onClose, onPrepared }: {
   return createPortal(<dialog data-modal-dismiss={String(!busy && !preparing && (!adding || !(url || title || summary || customPath)))} ref={dialog} className="tl-dialog" aria-labelledby="tl-title" onCancel={e => { e.preventDefault(); onClose() }}>
     <header className="tl-head"><div><h2 id="tl-title">{w("Title")}</h2><p>{w("Description")}</p></div><button type="button" disabled={busy} onClick={() => {
       back(); setURL(""); setTitle(""); setSummary(""); setCustomPath(""); setCustomCategory("development"); setAdding(true)
-    }}>+ {w("Add")}</button><button type="button" aria-label={w("Close")} onClick={onClose}>×</button></header>
+    }}>+ {w("Add")}</button><button type="button" aria-label={w("Close")} onClick={onClose}><ControlIcon name="close"/></button></header>
     <div className="tl-layout">
       <nav className="tl-sidebar" aria-label={w("Category")}><button type="button" className={category === "all" ? "active" : ""} onClick={() => { back(); setCategory("all") }}>{w("All")} <small>{projects.length}</small></button>
         {categories.map(c => <button type="button" key={c.id} className={category === c.id ? "active" : ""} onClick={() => { back(); setCategory(c.id) }}>{name(c.name)} <small>{projects.filter(p => p.category_id === c.id).length}</small></button>)}

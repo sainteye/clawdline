@@ -6,6 +6,7 @@ import { nextWord } from "../next-strings.js"
 import { UPDATE_READ_EVERY_MS, devStrip, updateBannerVersion, type UpdateRead } from "../machine/update-model.js"
 import { readFleetUpdate } from "./fleet-update.js"
 import "../machine/update.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 function dismissedKey(machine: string): string {
   return `clawdline.cloud-update-banner.dismissed.${machine}`
@@ -70,6 +71,6 @@ export function FleetUpdateNotice({ client, machine, onChoose }: {
       onClick={() => {
         setDismissed(version!)
         try { sessionStorage.setItem(dismissedKey(machine.id), version!) } catch { /* this view only */ }
-      }}>×</button>}
+      }}><ControlIcon name="close"/></button>}
   </div>
 }

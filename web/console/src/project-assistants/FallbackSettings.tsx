@@ -6,6 +6,7 @@ import type { SourceClient } from "./client"
 import type { Words } from "./words"
 import { PaSelect } from "./PaSelect"
 import { agentName, fallbackChoices, fallbackModeSupported, FALLBACK_AGENTS, MAX_FALLBACK_AGENTS, moveFallback, previousAgent } from "./fallback-settings"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 const FallbackSource = createContext<SourceClient | undefined>(undefined)
 /** Bots supplies the exact selected source; direct/older injected forms default unavailable. */
@@ -30,8 +31,8 @@ export function FallbackSettings({bot,agents,onChange,available,mode,w}:{bot:W.P
       return <li key={agent}>
         <span className="pa-rule-kind" aria-hidden="true">{i+1}</span>
         <span style={{flex:1,minWidth:0}}><strong>{name}</strong><small className="pa-approval-detail">{known?w.fallbackStepWhat.replace("{previous}",agentName(previousAgent(bot.agent,agents,i))):w.fallbackUnknownAgent}</small></span>
-        {i>0&&<button type="button" disabled={locked} aria-label={w.fallbackMoveUp.replace("{agent}",name)} onClick={()=>onChange(moveFallback(agents,i,-1))}>↑</button>}
-        {i<agents.length-1&&<button type="button" disabled={locked} aria-label={w.fallbackMoveDown.replace("{agent}",name)} onClick={()=>onChange(moveFallback(agents,i,1))}>↓</button>}
+        {i>0&&<button type="button" disabled={locked} aria-label={w.fallbackMoveUp.replace("{agent}",name)} onClick={()=>onChange(moveFallback(agents,i,-1))}><ControlIcon name="arrowUp"/></button>}
+        {i<agents.length-1&&<button type="button" disabled={locked} aria-label={w.fallbackMoveDown.replace("{agent}",name)} onClick={()=>onChange(moveFallback(agents,i,1))}><ControlIcon name="arrowDown"/></button>}
         <button type="button" disabled={locked} aria-label={w.fallbackRemove.replace("{agent}",name)} onClick={()=>onChange(agents.filter((_,j)=>j!==i))}>{w.fallbackRemoveShort}</button>
       </li>})}</ol>}
     {choices.length>0&&<PaSelect ariaLabel={w.fallbackAdd} value="" placeholder={w.fallbackAdd} options={choices.map(a=>({value:a,label:agentName(a)}))} onChange={value=>onChange([...agents,value as W.ProjectAssistantAgent])}/>}
@@ -58,8 +59,8 @@ export function SelectedFallbackSettings({bot,steps,onChange,mode,w}:{bot:W.Proj
   <h3>{w.fallbacks}</h3><button type="button" aria-label={w.fallbacks+" · "+w.refresh} disabled={!available} onClick={logins.refresh}>{w.refresh}</button><p>{w.fallbackIntro.replace("{agent}",name(primary))}</p>
   {steps.length===0?<p>{w.fallbackEmpty}</p>:<ol aria-label={w.fallbackOrder}>{steps.map((step,i)=><li key={key(step)}>
    <span style={{flex:1,minWidth:0,overflowWrap:"anywhere"}}><strong style={{display:"block"}}>{name(step)}</strong><small style={{display:"block"}}>{w.fallbackStepWhat.replace("{previous}",name(i===0?primary:steps[i-1]))}</small></span>
-   {i>0&&<button type="button" disabled={!available} aria-label={w.fallbackMoveUp.replace("{agent}",name(step))} onClick={()=>onChange(moveFallback(steps,i,-1))}>↑</button>}
-   {i<steps.length-1&&<button type="button" disabled={!available} aria-label={w.fallbackMoveDown.replace("{agent}",name(step))} onClick={()=>onChange(moveFallback(steps,i,1))}>↓</button>}
+   {i>0&&<button type="button" disabled={!available} aria-label={w.fallbackMoveUp.replace("{agent}",name(step))} onClick={()=>onChange(moveFallback(steps,i,-1))}><ControlIcon name="arrowUp"/></button>}
+   {i<steps.length-1&&<button type="button" disabled={!available} aria-label={w.fallbackMoveDown.replace("{agent}",name(step))} onClick={()=>onChange(moveFallback(steps,i,1))}><ControlIcon name="arrowDown"/></button>}
    <button type="button" disabled={!available} aria-label={w.fallbackRemove.replace("{agent}",name(step))} onClick={()=>onChange(steps.filter((_,j)=>i!==j))}>{w.fallbackRemoveShort}</button>
   </li>)}</ol>}
   {choices.length>0&&<PaSelect ariaLabel={w.fallbackAdd} value="" placeholder={w.fallbackAdd} options={choices.map(s=>({value:key(s),label:name(s)}))} onChange={value=>{const chosen=choices.find(s=>key(s)===value);if(chosen)onChange([...steps,chosen])}}/>}

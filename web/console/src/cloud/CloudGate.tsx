@@ -123,6 +123,7 @@ import {
 } from "./state.js"
 import "./cloud.css"
 import { attentionWatch, type Attention } from "./admin/health/attention.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /** How long a read problem must last before the banner names it. */
 const READ_PROBLEM_SHOW_AFTER_MS = 8_000
@@ -2071,7 +2072,6 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     return [{ machine: machine.id, source, label: machine.name || machine.label || machine.id, candidates }]
   }) : undefined
 
-
   // Which machine this is and whether it answers, in one control: the
   // console's connection light is handed in (`App`'s `aside`) and drawn as the
   // dot before the name, so the phone's one header line keeps its room for the
@@ -3076,7 +3076,7 @@ function GateCard(props: {
                             aria-label={nextWord("cloudMachineMore", { machine: name })}
                             onClick={() => setMoreFor(open ? null : m.id)}
                           >
-                            <span aria-hidden="true">⋯</span>
+                            <span aria-hidden="true"><ControlIcon name="more"/></span>
                           </button>
                         </div>
                       </div>

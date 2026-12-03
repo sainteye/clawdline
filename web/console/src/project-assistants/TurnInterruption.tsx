@@ -2,6 +2,7 @@ import { useRef, useState } from "react"
 import type { ProjectAssistantReadTurnSummary, ProjectAssistantReadViewHead } from "@clawdline/contract"
 import { botFailureText, botTurnReason } from "./source-errors"
 import type { Words } from "./words"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export function TurnInterruption({turn,w,onProgress}: {
   turn: ProjectAssistantReadTurnSummary
@@ -82,7 +83,7 @@ export function TurnReviewNotice({w,restarted,queued,enabled,canRequest,pending,
     <div className="pa-turn-review-content">
       <div className="pa-turn-review-heading">
         <strong>{w.turnReviewTitle}</strong>
-        <button type="button" className="pa-circle pa-turn-review-clear" aria-label={w.turnReviewClear} onClick={onClear}>×</button>
+        <button type="button" className="pa-circle pa-turn-review-clear" aria-label={w.turnReviewClear} onClick={onClear}><ControlIcon name="close"/></button>
       </div>
       <div role="status">
         <p>{restarted?w.turnReviewRestart:w.turnReviewUnknown}</p>

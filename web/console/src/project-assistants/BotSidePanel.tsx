@@ -4,6 +4,7 @@ import {agentName} from "./fallback-settings"
 import {AgentMark} from "./AgentMark"
 import {BotAvatar} from "./BotAvatar"
 import type {Words} from "./words"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export type BotInfoTab="details"|"library"|"memory"|"settings"
 const tabs:BotInfoTab[]=["details","library","memory","settings"]
@@ -27,7 +28,7 @@ export function BotSidePanel({inactive,opener,bot,projectName,open,tab,onTab,onC
   },[opener,open])
   const label=(value:BotInfoTab)=>value==="details"?w.infoDetails:value==="library"?w.library:value==="memory"?w.memory:w.settings
   return <><aside ref={panel} hidden={!open||!!overlay} inert={!open||inactive||!!overlay} className="pa-info-panel pa-side-inspector" aria-label={w.botInformation} onKeyDown={event=>{if(event.key==="Escape"&&!event.nativeEvent.isComposing&&!event.defaultPrevented){event.stopPropagation();onClose()}}}>
-    <header className="pa-info-identity"><button type="button" className="pa-info-close" onClick={onClose} aria-label={w.closeInformation}>×</button><BotAvatar appearance={bot.appearance} size={56}/><h2>{bot.name}</h2>{bot.lead&&<details className="pa-lead-role"><summary>★ {w.rosterLead}</summary><p>{w.leadRole}</p></details>}<small className="pa-info-agent"><span>{projectName}</span><span aria-hidden="true">·</span><AgentMark agent={bot.agent} size={12}/>{agentName(bot.agent)}{bot.runtime_settings?.model?` · ${bot.runtime_settings.model}`:""}</small></header>
+    <header className="pa-info-identity"><button type="button" className="pa-info-close" onClick={onClose} aria-label={w.closeInformation}><ControlIcon name="close"/></button><BotAvatar appearance={bot.appearance} size={56}/><h2>{bot.name}</h2>{bot.lead&&<details className="pa-lead-role"><summary>★ {w.rosterLead}</summary><p>{w.leadRole}</p></details>}<small className="pa-info-agent"><span>{projectName}</span><span aria-hidden="true">·</span><AgentMark agent={bot.agent} size={12}/>{agentName(bot.agent)}{bot.runtime_settings?.model?` · ${bot.runtime_settings.model}`:""}</small></header>
     <div role="tablist" aria-label={w.botInformation} className="pa-info-tabs">{tabs.map(value=><button key={value} id={`${id}-${value}`} type="button" role="tab" aria-selected={tab===value} aria-controls={`${id}-${value}-panel`} tabIndex={tab===value?0:-1} onClick={()=>onTab(value)} onKeyDown={event=>{
       const offset=event.key==="ArrowRight"?1:event.key==="ArrowLeft"?-1:0
       const next=event.key==="Home"?tabs[0]:event.key==="End"?tabs.at(-1):offset?tabs[(tabs.indexOf(value)+offset+tabs.length)%tabs.length]:undefined

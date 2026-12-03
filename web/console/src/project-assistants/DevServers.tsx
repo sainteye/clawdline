@@ -12,6 +12,7 @@ import type {ServerObservationState} from "./dev-server-observation"
 import {identityOf,useRead} from "../reads/hooks.js"
 import "./dev-servers.css"
 import "./message-reactions.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 type Server=W.ProjectAssistantDevServer
 type Action="start"|"restart"|"stop"|"remove"
@@ -136,7 +137,7 @@ export function ServerRow({server,w,active,localSource,canRead,addressesAvailabl
   const labels:Record<Action,string>={start:w.serverStart,restart:w.serverRestart,stop:w.serverStop,remove:unconfirmed?w.serverRemoveUnconfirmed:w.serverRemove}
   return <li className="pa-dev-server" data-failed={server.state==="failed"||undefined}>
     <button className="pa-server-name" type="button" title={addresses.length&&readable?w.serverOpen:w.serverLogs} onClick={()=>{if(addresses.length&&readable)openAddress(addresses[0]);else onLogs()}}><strong>{server.name||server.command}</strong><small>{serverState(server,w)}{server.unconfirmed===true&&" · "+w.serverAuthorityUnconfirmed}{summary&&" · "+summary}</small></button>
-    <button ref={anchor} className="pa-server-menu" type="button" aria-label={w.serverActions.replace("{name}",server.name||server.command)} aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(!open)}>⋯</button>
+    <button ref={anchor} className="pa-server-menu" type="button" aria-label={w.serverActions.replace("{name}",server.name||server.command)} aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(!open)}><ControlIcon name="more"/></button>
     <MessageMenu open={open} anchor={anchor} label={w.serverActions.replace("{name}",server.name||server.command)} onClose={close}>
       {addresses.map(address=><div key={address} className="pa-server-address-choice" role="group" aria-label={address}>
         <button type="button" role="menuitem" disabled={!readable} onClick={()=>{close(true);openAddress(address)}}><span>{w.serverOpen}</span><small>{address}</small></button>

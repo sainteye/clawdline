@@ -4,6 +4,7 @@ import { nextWord } from "../next-strings.js"
 import { showModalWithoutChoice } from "../modal-focus.js"
 import { SESSION_STATE_FILTERS, type SessionStateFilter, type StateFilterCounts } from "./state-filter.js"
 import "./state-filter.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export function stateFilterLabel(value: SessionStateFilter): string {
   return nextWord(value === "all" ? "sessionStateFilterAll" : value === "attention" ? "cloudAllAttention" :
@@ -51,7 +52,7 @@ export function SessionStateFilterControl({ value, onChange, counts, summary, in
       <div className="session-state-sheet">
         <header className="session-state-head">
           <h2 id="session-state-filter-title">{nextWord("sessionStateFilterTitle")}</h2>
-          <button type="button" className="session-state-close" onClick={close} aria-label={nextWord("sessionStateFilterClose")}>×</button>
+          <button type="button" className="session-state-close" onClick={close} aria-label={nextWord("sessionStateFilterClose")}><ControlIcon name="close"/></button>
         </header>
         {incomplete && <p className="session-state-incomplete" role="status">{nextWord("sessionStateFilterIncomplete")}</p>}
         <div role="radiogroup" aria-labelledby="session-state-filter-title" onKeyDown={(event) => {

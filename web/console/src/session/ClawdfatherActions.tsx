@@ -2,6 +2,7 @@ import { catalogWord } from "../catalog.js"
 import { SidebarIcon, type SidebarIconName } from "../SidebarIcon.js"
 import type { Snippet } from "../legacy/snippets-bridge.js"
 import "./clawdfather-suggestions.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
  * Clawdfather's tab in the Snippet / Playbook sheet.
@@ -54,7 +55,7 @@ export function ClawdfatherActions({ customs, onPick, onCoordination, onEdit, ma
               </button>
               {mayEdit ? <button type="button" className="snippet-more clawdfather-custom-more"
                 aria-label={clawdfatherWord("edit") + " " + custom.title} title={clawdfatherWord("edit")}
-                onClick={() => onEdit(custom)}>···</button> : null}
+                onClick={() => onEdit(custom)}><ControlIcon name="more"/></button> : null}
             </div>
           ))}
         </div>

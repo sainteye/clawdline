@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type R
 import { createImageZoom } from "../legacy/js/view/transcript-images.js"
 import { nextWord } from "../next-strings.js"
 import type { InputReceipt } from "./browser-keyboard.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 type Point = { x: number; y: number }
 type Gesture = Point & { span: number }
@@ -142,9 +143,9 @@ export function BrowserViewport({ shot, canClick, person, onTap, onKeyboard, onF
     <div className="browser-zoom" role="group" aria-label={nextWord("browserPanelZoom")}>
       {layoutControl}
       {reloadControl}
-      <button type="button" className="chip" aria-label={nextWord("browserPanelZoomOut")} onClick={() => scaleTo(view.scale / 1.5)}>−</button>
+      <button type="button" className="chip" aria-label={nextWord("browserPanelZoomOut")} onClick={() => scaleTo(view.scale / 1.5)}><ControlIcon name="minus"/></button>
       <button type="button" className="browser-scale" aria-label={nextWord("browserPanelOriginal")} title={nextWord("browserPanelOriginal")} onClick={native}>{Math.round(fitted.current * view.scale * 100)}%</button>
-      <button type="button" className="chip" aria-label={nextWord("browserPanelZoomIn")} onClick={() => scaleTo(view.scale * 1.5)}>+</button>
+      <button type="button" className="chip" aria-label={nextWord("browserPanelZoomIn")} onClick={() => scaleTo(view.scale * 1.5)}><ControlIcon name="plus"/></button>
       <button type="button" className="chip" onClick={fit}>{nextWord("browserPanelFit")}</button>
     </div>
     <div className="browser-viewport" ref={frame} tabIndex={0} aria-label={nextWord(person ? "browserPanelTapHint" : "browserPanelMoveHint")} data-person={person ? "true" : undefined}

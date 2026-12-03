@@ -3,3 +3,5 @@
 .disclosure-chevron { transition: transform 150ms ease; }
 details[open] > summary > .disclosure-chevron { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .disclosure-chevron { transition: none; } }
+/* A drawn button symbol: centred in whatever box holds it (block, flex or grid). */
+.control-icon { display: block; flex: none; margin: auto; }

@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { readProblemIsTransient } from "./state.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /** A quiet status row never covers content or takes focus from a draft. */
 export function CloudReadProblem(props: {
@@ -16,6 +17,6 @@ export function CloudReadProblem(props: {
     {props.pair ? <button type="button" data-pair="true" onClick={props.pair.run}>{props.pair.label}</button> : null}
     <button type="button" onClick={props.onRetry}>{props.retryLabel}</button>
     <button type="button" aria-label={props.dismissLabel} title={props.dismissLabel}
-      onClick={() => setDismissed(true)}>×</button>
+      onClick={() => setDismissed(true)}><ControlIcon name="close"/></button>
   </section>
 }

@@ -14,6 +14,7 @@ import {afterSurfaceExit} from "./surface-motion"
 import {chatTimeBreak,chatTimeFormat} from "./chat-time"
 import type {Words} from "./words"
 import "./ExchangePanel.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /** The source owns the recorded outcomes; live notices update an open conversation. */
 export function ExchangePanel({source,scope,reference,entries,roster,language,w,onClose}:{
@@ -74,7 +75,7 @@ export function ExchangePanel({source,scope,reference,entries,roster,language,w,
   return <dialog data-modal-dismiss="true" ref={dialog} className="pa-exchange-panel" data-closing={closing||undefined} inert={closing}
     aria-label={words.title} onCancel={event=>{event.preventDefault();dismiss()}}>
     <header><h3>{badge(scope)}<span aria-hidden="true">⇆</span>{badge(peer)}</h3>
-      <button className="pa-circle" ref={close} type="button" onClick={dismiss} aria-label={words.close}>×</button></header>
+      <button className="pa-circle" ref={close} type="button" onClick={dismiss} aria-label={words.close}><ControlIcon name="close"/></button></header>
     <div ref={scroll} className="pa-exchange-scroll" aria-busy={loading} onScroll={event=>{
       const node=event.currentTarget
       follows.current=node.scrollHeight-node.scrollTop-node.clientHeight<8

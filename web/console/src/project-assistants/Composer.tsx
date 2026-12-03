@@ -12,6 +12,7 @@ import { encodeMarkedPicture } from "../legacy/shots-bridge.js"
 import "./bot-mentions.css"
 import { useBotMentions, type BotMentionCandidate } from "./BotMentionField"
 import type { Words } from "./words"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDisabled=disabled,stopBusy=false,busy,quote,onClearQuote,w,images=[],onAttach,attachRefusal,acceptFiles=false,onRemoveImage,onReplaceImage,files=[],onRemoveFile,uploading,onCancelUpload,sendBlocked=false,callActive=false,draftEditable=false,sendTextDuringRecovery=false,mentions,marks,call}: {plain?:boolean;text:string;onText:(s:string)=>void;onSend:()=>void;onStop?:()=>void;disabled:boolean;stopDisabled?:boolean;stopBusy?:boolean;busy:boolean;quote?:string;onClearQuote:()=>void;w:Words;images?:readonly MarkupPicture[];onAttach?:(files:readonly File[])=>void;attachRefusal?:string;acceptFiles?:boolean;onRemoveImage?:(id:MarkupPicture["id"])=>void;onReplaceImage?:(id:MarkupPicture["id"],url:string)=>void;files?:readonly {id:string;file:File}[];onRemoveFile?:(id:string)=>void;uploading?:string;onCancelUpload?:()=>void;sendBlocked?:boolean;callActive?:boolean;draftEditable?:boolean;sendTextDuringRecovery?:boolean;mentions?:readonly BotMentionCandidate[];marks?:(display:string)=>readonly {start:number;end:number}[];call?:{label:string;disabled:boolean;start:()=>void}}) {
   const picker=useRef<HTMLInputElement>(null)
@@ -46,11 +47,11 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
   const paste=(e:ClipboardEvent<HTMLTextAreaElement>)=>{
     if(e.clipboardData.files.length){e.preventDefault();onAttach?.([...e.clipboardData.files])}
   }
-  return <div className="pa-composer-wrap">{quote&&<div className="pa-reply"><span>{quote}</span><button onClick={onClearQuote} aria-label={w.clearQuote}>×</button></div>}
+  return <div className="pa-composer-wrap">{quote&&<div className="pa-reply"><span>{quote}</span><button onClick={onClearQuote} aria-label={w.clearQuote}><ControlIcon name="close"/></button></div>}
     {images.length>0&&<div className="pa-pictures">{images.map(picture=><span className="pa-picture" key={picture.id}>
       <button type="button" className="pa-picture-preview" aria-label={L.strings.webImagePreview}
         disabled={disabled||busy} onClick={()=>setMarkingID(picture.id)}><img src={picture.url} alt=""/></button>
-      <button type="button" className="pa-picture-remove" aria-label={w.removePicture} disabled={busy} onClick={()=>onRemoveImage?.(picture.id)}>×</button>
+      <button type="button" className="pa-picture-remove" aria-label={w.removePicture} disabled={busy} onClick={()=>onRemoveImage?.(picture.id)}><ControlIcon name="close"/></button>
     </span>)}</div>}
     {marking&&createPortal(
       <ImageMarkup shot={marking} onCancel={()=>setMarkingID(null)} onSave={(canvas,hasMarks)=>{
@@ -66,7 +67,7 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
         }
       }}/>,document.body,
     )}
-    {files.length>0&&<div className="pa-input-chips">{files.map(f=><span key={f.id}><span>{f.file.name} · {byteWords(f.file.size)}</span><button type="button" aria-label={w.removeFile+" "+f.file.name} disabled={busy} onClick={()=>onRemoveFile?.(f.id)}>×</button></span>)}</div>}
+    {files.length>0&&<div className="pa-input-chips">{files.map(f=><span key={f.id}><span>{f.file.name} · {byteWords(f.file.size)}</span><button type="button" aria-label={w.removeFile+" "+f.file.name} disabled={busy} onClick={()=>onRemoveFile?.(f.id)}><ControlIcon name="close"/></button></span>)}</div>}
     {uploading&&<p role="status">{w.uploadingFiles} {uploading} <button type="button" onClick={onCancelUpload}>{w.cancel}</button></p>}
     <div className="voice pa-voice" role="status" hidden ref={rowRef}/>
     {mention.picker}

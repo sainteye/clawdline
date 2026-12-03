@@ -10,6 +10,7 @@ import { showModalWithoutChoice } from "../modal-focus.js"
 import { useRead } from "../reads/hooks.js"
 import { filterOutputs, outputCategory, outputSessionKey, readOutput, readOutputs, shareOutputLink, type OutputFile, type OutputListing } from "./output-files-api.js"
 import "./output-files.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 const w = nextWord
 let thumbnails: Promise<unknown> = Promise.resolve()
@@ -100,8 +101,8 @@ export function OutputFiles({ row, machine, open, onClose, trigger }: {
     if (event.key === "Escape" && !selected) { event.preventDefault(); event.stopPropagation(); dismiss() }
   }}>
     <header className="output-heading"><h2 id="output-title">{w("outputsTitle")} {data && <small>{files.length}</small>}</h2>
-      <button type="button" className="chip" onClick={load} disabled={loading} aria-label={w("outputsRefresh")}>↻</button>
-      <button ref={close} type="button" className="chip" onClick={dismiss} aria-label={w("outputsClose")}>×</button></header>
+      <button type="button" className="chip" onClick={load} disabled={loading} aria-label={w("outputsRefresh")}><ControlIcon name="refresh"/></button>
+      <button ref={close} type="button" className="chip" onClick={dismiss} aria-label={w("outputsClose")}><ControlIcon name="close"/></button></header>
     <div className="output-body">
       <p className="output-caption">{w("outputsDescription")}</p>
       <input className="output-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={w("outputsSearch")} aria-label={w("outputsSearch")} />
@@ -153,7 +154,7 @@ function FileCard({ file, session, shareURL, onPreview }: { file: OutputFile; se
   }, [file.id, file.updated_at, file.state, session])
   useEffect(() => () => { operation.current?.abort(); if (downloadURL.current) URL.revokeObjectURL(downloadURL.current) }, [])
   return <article className="output-file" ref={card}>
-    {outputCategory(file) === "images" && <button type="button" className="output-thumb" disabled={file.state !== "available"} onClick={onPreview} aria-label={w("outputsPreviewName", { name: file.name })}>{url ? <img src={url} alt={file.name} /> : <span aria-hidden="true">▧</span>}</button>}
+    {outputCategory(file) === "images" && <button type="button" className="output-thumb" disabled={file.state !== "available"} onClick={onPreview} aria-label={w("outputsPreviewName", { name: file.name })}>{url ? <img src={url} alt={file.name} /> : <span aria-hidden="true"><ControlIcon name="image"/></span>}</button>}
     <div className="output-file-name"><strong title={file.name}>{file.name}</strong><span className="output-kind" data-kind={file.kind}>{w(file.kind === "created" ? "outputsCreated" : file.kind === "modified" ? "outputsModified" : "outputsPublished")}</span></div>
     <p className="output-path" title={file.absolute_path}>{file.path}</p>
     <p className="output-caption">{byteWords(file.bytes)} · {(file.updated_at ? new Date(file.updated_at * 1000).toLocaleString() : w("outputsTimeUnknown"))} · {w("outputsUpdates", { count: file.updates })}</p>
@@ -226,7 +227,7 @@ function OutputPreview({ file, session, onClose }: { file: OutputFile; session: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return <dialog data-modal-dismiss="true" className="output-preview" ref={dialog} aria-labelledby="output-preview-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss() }}>
-    <header><h2 id="output-preview-title">{file.name}</h2><button type="button" className="chip" onClick={dismiss} aria-label={w("outputsClose")}>×</button></header>
+    <header><h2 id="output-preview-title">{file.name}</h2><button type="button" className="chip" onClick={dismiss} aria-label={w("outputsClose")}><ControlIcon name="close"/></button></header>
     <div className="output-preview-body">
       {error ? <p role="alert">{error}</p> : !previewable ? <p>{w("outputsNoPreview")}</p> : text !== null ? file.media_type === "text/html" ? <iframe title={file.name} sandbox="" referrerPolicy="no-referrer" srcDoc={htmlPreviewSource(text, window)} /> : <pre>{text}</pre> : <p role="status">{w("outputsReading", { percent })}</p>}
     </div>

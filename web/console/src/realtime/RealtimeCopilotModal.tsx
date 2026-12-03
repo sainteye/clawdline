@@ -13,6 +13,7 @@ import {
   realtimeCopilot,
 } from './realtime-copilot.js'
 import { useNow, useStore } from "../reads/hooks.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /** One stable reader, so the orb is not woken by every render. */
 const readCallLevels = () => realtimeCopilot.readLevels()
@@ -109,7 +110,7 @@ export const RealtimeCopilotModal: React.FC<Props> = ({ open, onClose, onMinimiz
               onClick={handleHangup}
               aria-label={nextWord('copilotClose')}
             >
-              ×
+              <ControlIcon name="close"/>
             </button>
           </div>
         </div>

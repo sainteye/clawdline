@@ -1,5 +1,6 @@
 import { compactFailureText, type CompactStatus } from "./compact-status"
 import type { Words } from "./words"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
  * The row above the composer that answers a "Compact now" press: compacting
@@ -21,6 +22,6 @@ export function CompactStatusRow({status, w, onRetry, onDismiss}: {
         : <><strong>{w.compactFailed}</strong> {compactFailureText(status.code, w)} <small>({status.code})</small></>}
     </p>
     {status.state === "failed" && <button type="button" onClick={onRetry}>{w.compactRetry}</button>}
-    {!busy && <button type="button" className="pa-compact-dismiss" aria-label={w.compactDismiss} onClick={onDismiss}>×</button>}
+    {!busy && <button type="button" className="pa-compact-dismiss" aria-label={w.compactDismiss} onClick={onDismiss}><ControlIcon name="close"/></button>}
   </div>
 }

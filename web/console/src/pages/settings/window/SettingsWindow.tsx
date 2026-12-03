@@ -61,6 +61,7 @@ import {
   agentLanguageRows, autoNameRow, botsRow, compactWindowRow, mascotRow, notchRow, orchestratorCloseRow, orchestratorEnabledRow,
   orchestratorMaxRow, orchestratorNotifyRow, orchestratorPermissionRow, partPane, terminalRow, type RowContext, type SettingsPart,
 } from "./rows.js"
+import { ControlIcon } from "../../../ui/ControlIcon.js"
 
 export type { SettingsPart } from "./rows.js"
 
@@ -81,7 +82,6 @@ type Draft = Partial<Record<SettingKey, string | number | boolean>>
 const INPUT_BAR_ENABLED = false
 const VOICE_ENABLED = true
 const HOOKS_ENABLED = false
-
 
 export function SettingsWindow({ embedded = false, pane, part, hideNavigation = false, hidePath = false }: {
   embedded?: boolean
@@ -442,7 +442,7 @@ export function SettingsWindow({ embedded = false, pane, part, hideNavigation = 
                         void change({ scope_app: left.join(",") })
                       }}
                     >
-                      ✕
+                      <ControlIcon name="close"/>
                     </button>
                   </div>
                 )

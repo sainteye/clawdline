@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import * as L from "../legacy/bridge.js"
 import { Start } from "./Start.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
  * `div#starting`, as `index.html` writes it: the line under the header between
@@ -23,7 +24,7 @@ export function Starting() {
       <canvas id="starting-spin"></canvas>
       <span id="starting-say"></span>
       <button className="x" id="starting-close" type="button" aria-label={T.webClose}>
-        ×
+        <ControlIcon name="close"/>
       </button>
     </div>
   )

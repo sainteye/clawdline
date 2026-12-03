@@ -13,6 +13,7 @@ import { charterFormat, charterNames, charterProblem, charterWord } from "./char
 import type { Words } from "./words"
 import "./charter.css"
 import { identityOf, useEvery, useRead } from "../reads/hooks.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 // One Project's team charter where a chat would be: the sections as cards,
 // each editable in place; the lead's pending proposals as diffs; and, in a
@@ -317,7 +318,7 @@ function ConflictsPanel({ checkedWithoutReport, onClose, busy, onFollow, onChang
   return <div ref={panel} className="pa-charter-history-body pa-charter-conflicts-body">
     <header className="pa-charter-history-head">
       <h3>{charterWord("conflictsTitle")}</h3>
-      <button type="button" className="pa-circle pa-charter-history-close" onClick={onClose} aria-label={charterWord("conflictsClose")} title={charterWord("conflictsClose")}>×</button>
+      <button type="button" className="pa-circle pa-charter-history-close" onClick={onClose} aria-label={charterWord("conflictsClose")} title={charterWord("conflictsClose")}><ControlIcon name="close"/></button>
     </header>
     <p className="pa-charter-conflicts-intro">{charterWord("conflictsIntro")}</p>
     {list.items.length > 0 ? <ConflictList {...list} actions={{ busy, onFollow, onChange, onDismiss }}/> : <p className="pa-charter-hint">{charterWord("conflictsNone")}</p>}
@@ -474,7 +475,7 @@ function CharterHistory({ api, project, doc, busy, language, onClose, onRestore,
   return <div ref={panel} className="pa-charter-history-body">
     <header className="pa-charter-history-head">
       <h3>{charterWord("history")}</h3>
-      <button type="button" className="pa-circle pa-charter-history-close" onClick={onClose} aria-label={charterWord("historyClose")} title={charterWord("historyClose")}>×</button>
+      <button type="button" className="pa-circle pa-charter-history-close" onClick={onClose} aria-label={charterWord("historyClose")} title={charterWord("historyClose")}><ControlIcon name="close"/></button>
     </header>
     <ol className="pa-charter-versions">
       {doc.history.map(item => <li key={item.version}>

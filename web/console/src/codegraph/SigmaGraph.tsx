@@ -3,6 +3,7 @@ import type Sigma from "sigma"
 import type { CodeGraphLink } from "@clawdline/contract"
 import type { Positioned } from "./layout.js"
 import { graphWord as w } from "./codegraph.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export const GRAPH_COLORS = ["#eaa27d", "#88b9d9", "#a4c99b", "#b8a0d3", "#d9bd7d", "#78c1ba", "#d899b0", "#afb6c7"]
 
@@ -123,9 +124,9 @@ export default function SigmaGraph({ nodes, links, visible, selected, onSelect }
     {state !== "ready" && <p className="codegraph-render-message" role="status">{w(state === "unavailable" ? "rendererUnavailable" : "loading")}</p>}
     {state === "ready" && selected && <button className="codegraph-focus" type="button" onClick={focus}>{w("focusNode")}</button>}
     {state === "ready" && <div className="codegraph-zoom">
-      <button type="button" aria-label={w("zoomOut")} disabled={zoom <= 1} onClick={() => changeZoom(1.5)}>−</button>
+      <button type="button" aria-label={w("zoomOut")} disabled={zoom <= 1} onClick={() => changeZoom(1.5)}><ControlIcon name="minus"/></button>
       <button type="button" onClick={fit} title={w("fit")} aria-label={w("fit")}>{Math.round(zoom * 100)}%</button>
-      <button type="button" aria-label={w("zoomIn")} disabled={zoom >= 4} onClick={() => changeZoom(1 / 1.5)}>+</button>
+      <button type="button" aria-label={w("zoomIn")} disabled={zoom >= 4} onClick={() => changeZoom(1 / 1.5)}><ControlIcon name="plus"/></button>
     </div>}
     <p className="codegraph-gesture" id="codegraph-gesture-hint">{w("gestures")}</p>
   </div>

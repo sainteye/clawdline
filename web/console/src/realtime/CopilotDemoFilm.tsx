@@ -4,6 +4,7 @@ import { nextWord } from '../next-strings.js'
 import { showModalWithoutChoice } from '../modal-focus.js'
 import { currentCatalogTag } from '../catalog.js'
 import { demoFilmFor } from './copilot-demo-films.js'
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
  * The voice copilot's demonstration film in a modal: for a person without an
@@ -24,7 +25,7 @@ export function CopilotDemoFilm({ open, onClose }: { open: boolean; onClose: () 
     onCancel={(event) => { event.preventDefault(); onClose() }}>
     <div className="copilot-demo-head">
       <h2 id="copilot-demo-title">{nextWord('copilotDemoTitle')}</h2>
-      <button type="button" className="copilot-demo-close" aria-label={nextWord('copilotDemoClose')} onClick={onClose}>✕</button>
+      <button type="button" className="copilot-demo-close" aria-label={nextWord('copilotDemoClose')} onClick={onClose}><ControlIcon name="close"/></button>
     </div>
     <video className={narrow ? 'phone' : 'desktop'} src={film.video} poster={film.poster} controls playsInline preload="none" />
     <p className="copilot-demo-note">{nextWord('copilotDemoNote')}</p>
