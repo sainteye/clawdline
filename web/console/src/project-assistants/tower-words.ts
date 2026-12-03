@@ -390,7 +390,7 @@ export const towerWordsZhHant: Record<keyof typeof towerWordsEn, string> = {
   "towerHelpers": "分身 {count}",
   "towerHelpersTitle": "分身",
   "towerHelpersClose": "關閉分身清單",
-  "towerHelpersHint": "Bot 把工作交出去時（Board 派工或背景任務），傳送點上會出現一個跟它同樣外形的半透明分身，工作結束才離開。",
+  "towerHelpersHint": "Bot 交出工作時（Board 派工或背景任務），傳送點會出現它的半透明分身，工作結束才離開。",
   "towerHelpersCount": "{count} 個在跑",
   "towerHelpersShow": "看狀態",
   "towerMore": "還有 {count} 個",

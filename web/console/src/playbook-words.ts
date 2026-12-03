@@ -55,7 +55,7 @@ Collect shared facts once and include them in each review brief so reviewers do 
 } as const
 
 const zhHant: Record<keyof typeof en, string> = {
-  reload: "重新讀取", intro: "為這個 Project 或這台機器上的所有 Project 儲存啟動訊息。連結 Skill 或指令時，名稱與啟動訊息由來源決定。",
+  reload: "重新讀取", intro: "為這個 Project 或本機所有 Project 儲存啟動訊息。連結 Skill 或指令時，名稱和訊息由來源決定。",
   projectUnavailable: "無法讀取 Project，請重試。", playbookUnavailable: "無法讀取此 Project 的 Playbook 或 Skill，請重試。",
   loading: "讀取中…", new: "建立 Playbook", fromSkill: "從 Skill 建立", chooseSkill: "選擇 Skill", backToPlaybooks: "返回 Playbook 列表",
   empty: "這個 Project 還沒有 Playbook。", edit: "編輯 Playbook", name: "名稱", message: "啟動訊息",
@@ -72,12 +72,12 @@ const zhHant: Record<keyof typeof en, string> = {
   sourceChecking: "正在檢查連結來源…", sourceReady: "已確認連結來源", sourceStartUnavailable: "無法確認連結來源。請到 Playbook 編輯頁更新或移除連結。",
   sourceChangedReview: "來源在預覽後已有變動。請確認更新後的訊息，再按一次開始。", linkedPickerHint: "啟動時使用最新的連結來源。",
   linkedNameHint: "你可以自行命名這個 Playbook。更換連結來源時，名稱與啟動訊息會一起更新。",
-  linkedMessageHint: "啟動時會讀取最新的連結來源，因此無法在這裡編輯啟動訊息。移除連結後即可自行撰寫。",
+  linkedMessageHint: "啟動時會讀最新的連結來源，所以這裡不能編輯，移除連結後才能自己寫。",
   linkHint: "連結後會以這個來源替換 Playbook 的名稱與啟動訊息。",
   skillImportHint: "帶入後會建立以 Skill 名稱啟動的連結 Playbook；移除連結後才能自訂文字。",
-  commandImportHint: "帶入後會建立請助理讀取此 Project 指令的連結 Playbook；執行時仍需原始指令檔案。移除連結後才能自訂文字。",
+  commandImportHint: "帶入後會建立連結 Playbook，請助理讀這個 Project 的指令；執行時仍需要原始指令檔。移除連結才能自訂文字。",
   global: "全域", projectOnly: "這個 Project", availability: "使用範圍", globalHint: "這台機器上的所有 Project 都能使用。",
-  globalSourceHint: "Project 專屬來源不能用於全域 Playbook。請移除連結，或為該 Project 建立 Playbook。",
+  globalSourceHint: "Project 專屬來源不能用在全域 Playbook。請移除連結，或改為該 Project 建立 Playbook。",
   choosePlaybook: "選擇要啟動的 Playbook", reviewLaunch: "確認啟動", noSkills: "這個 Project 沒有可帶入的 Skill 或指令", noGlobalSkills: "沒有可帶入的全域 Skill 或指令", skillsUnavailable: "無法讀取 Skill 或指令，請重新讀取。",
   save: "儲存", cancel: "取消", delete: "刪除", needsText: "請填寫名稱與啟動訊息。",
   saveUnknown: "儲存結果無法確認；請重新讀取清單後再試。",

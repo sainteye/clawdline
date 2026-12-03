@@ -96,7 +96,7 @@ const notificationsZh: Record<keyof typeof notificationsEn, string> = {
   "push_on_release_failure": "App 或 Cloud 發布失敗",
   "push_on_release_failureHint": "App 安裝或 Cloud 正式環境驗收失敗時通知。",
   "title": "通知",
-  "intro": "逐項選擇哪些事件可以推播到已訂閱的裝置。這些設定套用到這台機器；每台裝置的瀏覽器權限需分別開啟。",
+  "intro": "逐項選擇哪些事件要推播到已訂閱的裝置。設定套用到這台機器；各裝置的瀏覽器權限要分別開。",
   "deviceTitle": "這台裝置",
   "deviceOn": "通知已開啟。",
   "deviceBlocked": "瀏覽器已封鎖這個網站的通知。",
