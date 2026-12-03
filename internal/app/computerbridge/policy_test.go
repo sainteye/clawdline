@@ -153,6 +153,10 @@ func TestAllowlistFiltersAndBinds(t *testing.T) {
 	}
 	_, err = call(e, alice, "launch_app", `{"app_id":"com.ok","delivery_mode":"foreground"}`)
 	wantCode(t, err, computer.CodeForegroundNotAllowed)
+	// Desktop scope on agent input also requires AllowForeground in all_apps mode.
+	e.enable(t, computer.AppPolicyAllApps)
+	_, err = call(e, alice, "click", `{"scope":"desktop","x":10,"y":10}`)
+	wantCode(t, err, computer.CodeForegroundNotAllowed)
 	// Removing the app while the lock is held refuses the bound window.
 	e.enable(t, computer.AppPolicyAllowlist, "com.other")
 	_, err = call(e, alice, "click", `{"window_id":"w1"}`)

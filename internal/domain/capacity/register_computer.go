@@ -20,6 +20,8 @@ const (
 	ComputerStdinTextBytes      = "computer.stdin_text_bytes"
 	ComputerSettingsBytes       = "computer.settings_bytes"
 	ComputerDriverLineBytes     = "computer.driver_line_bytes"
+	ComputerDriverStderrBytes   = "computer.driver_stderr_bytes"
+	ComputerSnapshotElements    = "computer.snapshot_elements"
 	ComputerDriverDownloadBytes = "computer.driver_download_bytes"
 	ComputerDriverExtractBytes  = "computer.driver_extract_bytes"
 	ComputerPersonPollMS        = "computer.person_poll_milliseconds"
@@ -76,6 +78,12 @@ func computerBounds() []Entry {
 		{Name: ComputerDriverLineBytes, Class: Buffer, Unit: Bytes, Limit: 12 << 20, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/app/computerbridge.MaxDriverLineBytes", "internal/adapters/cuadriver.MaxResponseBytes"}},
+		{Name: ComputerDriverStderrBytes, Class: Buffer, Unit: Bytes, Limit: 64 << 10, AtLimit: Coalesce,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/adapters/agentdesktop.MaxStderrBytes"}},
+		{Name: ComputerSnapshotElements, Class: Buffer, Unit: Rows, Limit: 2000, AtLimit: Coalesce,
+			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"cmd/clawdline.maxSnapshotElements"}},
 		{Name: ComputerDriverDownloadBytes, Class: Buffer, Unit: Bytes, Limit: 64 << 20, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/app/computerbridge.MaxDriverDownloadBytes", "internal/adapters/cuadriver.MaxDownloadBytes"}},

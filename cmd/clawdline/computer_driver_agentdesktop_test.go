@@ -213,7 +213,7 @@ func TestAgentDesktopDriverCaptureIDScalesAndFocusesWindow(t *testing.T) {
 	if focusCall != "focus-window --window-id w-867 --headed" {
 		t.Fatalf("expected focus-window before click, got %q", focusCall)
 	}
-	if clickCall != "mouse-click --headed --xy 600,290" {
+	if clickCall != "mouse-click --headed --xy=600,290" {
 		t.Fatalf("expected scaled screen coords 600,290, got %q", clickCall)
 	}
 }
@@ -351,5 +351,255 @@ func TestAgentDesktopDriverUncertainDeliveryAndLaunchForeground(t *testing.T) {
 	}
 	if got := strings.Join(launchRunner.calls[0], " "); got != "launch jp.naver.line.mac --activate --headed" {
 		t.Fatalf("launch_app args = %q, want activate+headed", got)
+	}
+}
+
+func TestAgentDesktopDriverPersonTakeoverTypeText(t *testing.T) {
+	// Case 1: focused accessibility ref exists -> uses type --headed --stdin without clipboard.
+	runner := &fakeADRunner{
+		installed: true,
+		reply: func(args []string) (agentdesktop.Envelope, error) {
+			switch args[0] {
+			case "snapshot":
+				return agentdesktop.Envelope{OK: true, Command: "snapshot", Data: json.RawMessage(`{
+					"snapshot_id":"sfoc","tree":{"role":"window","children":[
+						{"role":"textfield","ref_id":"@sfoc:e7","states":["focused"]}
+					]}
+				}`)}, nil
+			case "type":
+				return agentdesktop.Envelope{OK: true, Command: "type", Data: json.RawMessage(`{"ok":true}`)}, nil
+			default:
+				return agentdesktop.Envelope{OK: false, Error: &agentdesktop.CommandError{Code: "INVALID_ARGS", Message: "unexpected " + args[0]}}, nil
+			}
+		},
+	}
+	d := &agentDesktopDriver{client: runner}
+	if _, err := d.Call(context.Background(), computer.CallRequest{
+		Tool:    computer.ToolTypeText,
+		Session: "clawdline-person-dev1",
+		Person:  true,
+		Args:    map[string]json.RawMessage{"scope": json.RawMessage(`"desktop"`), "text": json.RawMessage(`"hello"`)},
+	}); err != nil {
+		t.Fatalf("person takeover type_text (focused ref) failed: %v", err)
+	}
+	if got := strings.Join(runner.calls[len(runner.calls)-1], " "); got != "type --headed --stdin --session clawdline-person-dev1 @sfoc:e7" {
+		t.Fatalf("unexpected focused type call: %q", got)
+	}
+
+	// Case 2: non-AX surface (no focused ref) -> clipboard-set + paste + clipboard-clear.
+	fallbackRunner := &fakeADRunner{
+		installed: true,
+		reply: func(args []string) (agentdesktop.Envelope, error) {
+			switch args[0] {
+			case "snapshot":
+				return agentdesktop.Envelope{OK: true, Command: "snapshot", Data: json.RawMessage(`{"snapshot_id":"sfoc","tree":{"role":"window"}}`)}, nil
+			case "clipboard-set", "press", "clipboard-clear":
+				return agentdesktop.Envelope{OK: true, Command: args[0], Data: json.RawMessage(`{"ok":true}`)}, nil
+			default:
+				return agentdesktop.Envelope{OK: false, Error: &agentdesktop.CommandError{Code: "INVALID_ARGS", Message: "unexpected " + args[0]}}, nil
+			}
+		},
+	}
+	dFallback := &agentDesktopDriver{client: fallbackRunner}
+	if _, err := dFallback.Call(context.Background(), computer.CallRequest{
+		Tool:    computer.ToolTypeText,
+		Session: "clawdline-person-dev1",
+		Person:  true,
+		Args:    map[string]json.RawMessage{"scope": json.RawMessage(`"desktop"`), "text": json.RawMessage(`"secret"`)},
+	}); err != nil {
+		t.Fatalf("person takeover type_text fallback failed: %v", err)
+	}
+	if len(fallbackRunner.calls) != 4 || fallbackRunner.calls[1][0] != "clipboard-set" || fallbackRunner.calls[2][0] != "press" || fallbackRunner.calls[3][0] != "clipboard-clear" {
+		t.Fatalf("unexpected fallback sequence: %v", fallbackRunner.calls)
+	}
+
+	// Case 3: non-person agent call without element_token must still be refused.
+	if _, err := d.Call(context.Background(), computer.CallRequest{
+		Tool: computer.ToolTypeText,
+		Args: map[string]json.RawMessage{"scope": json.RawMessage(`"desktop"`), "text": json.RawMessage(`"nope"`)},
+	}); computer.CodeOf(err) != computer.CodeBadRequest {
+		t.Fatalf("agent type_text without element_token: got %v, want CodeBadRequest", err)
+	}
+}
+
+func TestAgentDesktopDriverTrustBoundariesAndCoords(t *testing.T) {
+	pngB64 := makeTestPNGBase64(t, 2000, 1000)
+	runner := &fakeADRunner{
+		installed: true,
+		reply: func(args []string) (agentdesktop.Envelope, error) {
+			switch args[0] {
+			case "snapshot":
+				return agentdesktop.Envelope{OK: true, Command: "snapshot", Data: json.RawMessage(`{
+					"app":"Notes","complete":true,"ref_count":1,"snapshot_id":"s500",
+					"tree":{"role":"window","name":"Notes","bounds":{"x":-1000,"y":100,"width":1000,"height":500},"children":[
+						{"role":"textfield","name":"Body","ref_id":"@s500:e1","available_actions":["SetValue"]}
+					]}
+				}`)}, nil
+			case "screenshot":
+				raw, _ := json.Marshal(map[string]any{"data": pngB64, "format": "png", "width": 2000, "height": 1000, "scale_factor": 2.0})
+				return agentdesktop.Envelope{OK: true, Command: "screenshot", Data: raw}, nil
+			case "focus-window", "mouse-click", "press", "mouse-wheel":
+				return agentdesktop.Envelope{OK: true, Command: args[0], Data: json.RawMessage(`{"ok":true}`)}, nil
+			default:
+				return agentdesktop.Envelope{OK: false, Error: &agentdesktop.CommandError{Code: "INVALID_ARGS", Message: "unexpected " + args[0]}}, nil
+			}
+		},
+	}
+	d := &agentDesktopDriver{client: runner}
+	if d.BackgroundPixelVerified() {
+		t.Fatal("agentDesktopDriver must report BackgroundPixelVerified() == false")
+	}
+
+	// Snapshot without screenshot must not issue capture_id.
+	noShot, err := d.Call(context.Background(), computer.CallRequest{
+		Tool:      computer.ToolGetWindowState,
+		LockEpoch: 1,
+		Args:      map[string]json.RawMessage{"window_id": json.RawMessage(`"w-1"`), "include_screenshot": json.RawMessage(`false`)},
+	})
+	if err != nil {
+		t.Fatalf("no-shot window-state: %v", err)
+	}
+	if strings.Contains(string(noShot.Result), `"capture_id"`) {
+		t.Fatalf("screenshot-less window-state must not issue capture_id: %s", noShot.Result)
+	}
+
+	// Snapshot with screenshot binds capture_id to lock epoch and negative-X monitor bounds.
+	if _, err := d.Call(context.Background(), computer.CallRequest{
+		Tool:      computer.ToolGetWindowState,
+		LockEpoch: 1,
+		Args:      map[string]json.RawMessage{"window_id": json.RawMessage(`"w-1"`)},
+	}); err != nil {
+		t.Fatalf("window-state: %v", err)
+	}
+
+	// Out-of-bounds capture_id coordinate must fail closed.
+	if _, err := d.Call(context.Background(), computer.CallRequest{
+		Tool:      computer.ToolClick,
+		LockEpoch: 1,
+		Args: map[string]json.RawMessage{
+			"capture_id":    json.RawMessage(`"@s500"`),
+			"delivery_mode": json.RawMessage(`"foreground"`),
+			"x":             json.RawMessage(`2000`),
+			"y":             json.RawMessage(`100`),
+		},
+	}); computer.CodeOf(err) != computer.CodeBadRequest {
+		t.Fatalf("out-of-bounds capture click: got %v, want CodeBadRequest", err)
+	}
+
+	// Valid negative-X monitor coordinate uses --xy=-500,350 and honors button/count/modifier.
+	if _, err := d.Call(context.Background(), computer.CallRequest{
+		Tool:      computer.ToolClick,
+		LockEpoch: 1,
+		Args: map[string]json.RawMessage{
+			"capture_id":    json.RawMessage(`"@s500"`),
+			"delivery_mode": json.RawMessage(`"foreground"`),
+			"x":             json.RawMessage(`640`),
+			"y":             json.RawMessage(`320`),
+			"button":        json.RawMessage(`"middle"`),
+			"count":         json.RawMessage(`2`),
+			"modifier":      json.RawMessage(`"shift"`),
+		},
+	}); err != nil {
+		t.Fatalf("negative-X capture click failed: %v", err)
+	}
+	if got := strings.Join(runner.calls[len(runner.calls)-1], " "); got != "mouse-click --headed --xy=-500,350 --button middle --count 2 --modifiers shift" {
+		t.Fatalf("negative-X click args = %q", got)
+	}
+
+	// press_key with element_token resolves bound window and escapes leading '-'.
+	if _, err := d.Call(context.Background(), computer.CallRequest{
+		Tool:      computer.ToolPressKey,
+		LockEpoch: 1,
+		Args: map[string]json.RawMessage{
+			"element_token": json.RawMessage(`"@s500:e1"`),
+			"key":           json.RawMessage(`"-"`),
+		},
+	}); err != nil {
+		t.Fatalf("press_key with element_token failed: %v", err)
+	}
+	if got := strings.Join(runner.calls[len(runner.calls)-1], " "); got != "press --window-id w-1 -- -" {
+		t.Fatalf("press_key args = %q", got)
+	}
+
+	// Moving to a new lock epoch invalidates previous capture_id (never falls back to raw coords).
+	if _, err := d.Call(context.Background(), computer.CallRequest{
+		Tool:      computer.ToolClick,
+		LockEpoch: 2,
+		Args: map[string]json.RawMessage{
+			"capture_id":    json.RawMessage(`"@s500"`),
+			"delivery_mode": json.RawMessage(`"foreground"`),
+			"x":             json.RawMessage(`100`),
+			"y":             json.RawMessage(`100`),
+		},
+	}); computer.CodeOf(err) != computer.CodeTargetStale {
+		t.Fatalf("stale epoch capture click: got %v, want CodeTargetStale", err)
+	}
+
+	// Agent desktop-scope click without foreground delivery_mode must be refused.
+	if _, err := d.Call(context.Background(), computer.CallRequest{
+		Tool: computer.ToolClick,
+		Args: map[string]json.RawMessage{"scope": json.RawMessage(`"desktop"`), "x": json.RawMessage(`10`), "y": json.RawMessage(`10`)},
+	}); computer.CodeOf(err) != computer.CodeForegroundNotAllowed {
+		t.Fatalf("agent desktop-scope click without foreground: got %v, want CodeForegroundNotAllowed", err)
+	}
+
+	// Invalid scroll direction must be refused, not defaulted.
+	if _, err := d.Call(context.Background(), computer.CallRequest{
+		Tool: computer.ToolScroll,
+		Args: map[string]json.RawMessage{"element_token": json.RawMessage(`"@s500:e1"`), "direction": json.RawMessage(`"diagonal"`)},
+	}); computer.CodeOf(err) != computer.CodeBadRequest {
+		t.Fatalf("invalid scroll direction: got %v, want CodeBadRequest", err)
+	}
+}
+
+func TestAgentDesktopDriverScrollToUncertainPropagatesForQuarantine(t *testing.T) {
+	runner := &fakeADRunner{
+		installed: true,
+		reply: func(args []string) (agentdesktop.Envelope, error) {
+			if args[0] == "click" {
+				return agentdesktop.Envelope{
+					OK:      false,
+					Command: "click",
+					Error: &agentdesktop.CommandError{
+						Code:        "ACTION_FAILED",
+						Message:     "Target is not actionable: visible (live offscreen state is true)",
+						Disposition: &agentdesktop.ErrorDisp{Delivery: "not_delivered", Retry: "safe"},
+					},
+				}, nil
+			}
+			return agentdesktop.Envelope{
+				OK:      false,
+				Command: "scroll-to",
+				Error: &agentdesktop.CommandError{
+					Code:        "ACTION_FAILED",
+					Message:     "helper timed out mid-scroll",
+					Disposition: &agentdesktop.ErrorDisp{Delivery: "delivery_uncertain", Retry: "unsafe"},
+				},
+			}, nil
+		},
+	}
+	d := &agentDesktopDriver{client: runner}
+	_, err := d.Call(context.Background(), computer.CallRequest{
+		Tool: computer.ToolClick,
+		Args: map[string]json.RawMessage{"element_token": json.RawMessage(`"@s1:e83"`)},
+	})
+	if err == nil || computer.CodeOf(err) != "" {
+		t.Fatalf("uncertain scroll-to must propagate non-refusal error for quarantine, got %v (code=%q)", err, computer.CodeOf(err))
+	}
+}
+
+func TestSwitchingDriverQuarantineKillsBothAndAdvancesGen(t *testing.T) {
+	ad := &agentDesktopDriver{client: &fakeADRunner{installed: true}}
+	cua := &cuaDriver{client: &fakeSwitchCuaClient{installed: true}}
+	sw := newSwitchingDriver(ad, cua)
+
+	if err := sw.QuarantineKill(context.Background()); err != nil {
+		t.Fatalf("QuarantineKill: %v", err)
+	}
+	st1 := sw.Status(context.Background())
+	sw.SetKind(computer.DriverCua)
+	st2 := sw.Status(context.Background())
+	if st1.Generation < 1 || st2.Generation < st1.Generation {
+		t.Fatalf("generation must remain monotonic across engine switches: st1=%+v st2=%+v", st1, st2)
 	}
 }

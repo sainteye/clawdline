@@ -42,6 +42,8 @@ func (s *Server) computerCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.ComputerStdinTextBytes:      guard("checked before typing"),
 		capacity.ComputerSettingsBytes:       live(computerSettingsBytes),
 		capacity.ComputerDriverLineBytes:     guard("per-line guard"),
+		capacity.ComputerDriverStderrBytes:   guard("per-command stderr cut"),
+		capacity.ComputerSnapshotElements:    guard("per-snapshot element cut"),
 		capacity.ComputerDriverDownloadBytes: guard("per-download guard"),
 		capacity.ComputerDriverExtractBytes:  guard("per-archive guard"),
 		capacity.ComputerPersonPollMS:        guard("panel refresh interval"),

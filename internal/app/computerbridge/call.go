@@ -140,7 +140,14 @@ func (b *Bridge) Call(ctx context.Context, actor computer.Actor, tool string, ra
 		}
 		return b.gateLocked(actor, tool)
 	}
-	req := computer.CallRequest{Tool: tool, Args: a.args, Session: sessionName(actor, a.lease.lockEpoch), PID: a.bound.pid}
+	req := computer.CallRequest{
+		Tool:      tool,
+		Args:      a.args,
+		Session:   sessionName(actor, a.lease.lockEpoch),
+		PID:       a.bound.pid,
+		WindowID:  a.bound.window,
+		LockEpoch: a.lease.lockEpoch,
+	}
 	resp, err := b.dispatch(ctx, a.lease.controlEpoch, req, recheck)
 	if err == nil {
 		resp, err = b.finish(actor, tool, a.lease.lockEpoch, a.bound, resp)

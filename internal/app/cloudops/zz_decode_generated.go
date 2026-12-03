@@ -1373,7 +1373,7 @@ func genDecodeComputerSettingsWrite(b body) (plan, LocalRequest, bool) {
 	) {
 		return plan{}, LocalRequest{}, false
 	}
-	if !b.genValid("item", genRule{kind: "object", maxBytes: 65536, properties: map[string]genRule{"allow_foreground": genRule{kind: "bool", nullable: true}, "allowed_apps": genRule{kind: "list", nullable: true, items: &genRule{kind: "string"}}, "app_policy_mode": genRule{kind: "string", nullable: true}, "clear_grant": genRule{kind: "bool"}, "enabled": genRule{kind: "bool", nullable: true}, "grant_duration_minutes": genRule{kind: "integer", nullable: true}, "grant_expires_at": genRule{kind: "string", nullable: true}}, closed: true}) {
+	if !b.genValid("item", genRule{kind: "object", maxBytes: 65536, properties: map[string]genRule{"allow_foreground": genRule{kind: "bool", nullable: true}, "allowed_apps": genRule{kind: "list", nullable: true, items: &genRule{kind: "string"}}, "app_policy_mode": genRule{kind: "string", nullable: true}, "clear_grant": genRule{kind: "bool"}, "driver": genRule{kind: "string", nullable: true}, "enabled": genRule{kind: "bool", nullable: true}, "grant_duration_minutes": genRule{kind: "integer", nullable: true}, "grant_expires_at": genRule{kind: "string", nullable: true}}, closed: true}) {
 		return plan{}, LocalRequest{}, false
 	}
 	p, ok := actionPlan(b, false)
@@ -1394,7 +1394,7 @@ func genDecodeComputerSetupInstallDriver(b body) (plan, LocalRequest, bool) {
 	) {
 		return plan{}, LocalRequest{}, false
 	}
-	if !b.genValid("item", genRule{kind: "object", maxBytes: 256, closed: true}) {
+	if !b.genValid("item", genRule{kind: "object", maxBytes: 256, properties: map[string]genRule{"driver": genRule{kind: "string", nullable: true}}, closed: true}) {
 		return plan{}, LocalRequest{}, false
 	}
 	p, ok := actionPlan(b, false)

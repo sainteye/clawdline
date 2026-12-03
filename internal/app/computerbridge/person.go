@@ -176,7 +176,13 @@ func (b *Bridge) PersonInput(ctx context.Context, deviceID, panelID string, cont
 		_ = b.audit.append(row)
 		return err
 	}
-	req := computer.CallRequest{Tool: tool, Args: args, Session: "clawdline-person-" + deviceID}
+	req := computer.CallRequest{
+		Tool:      tool,
+		Args:      args,
+		Session:   "clawdline-person-" + deviceID,
+		LockEpoch: controlEpoch,
+		Person:    true,
+	}
 	_, err = b.dispatch(ctx, controlEpoch, req, gate)
 	row := AuditRow{Person: true, Op: tool}
 	row.Outcome, row.RefusalCode = outcomeOf(err)

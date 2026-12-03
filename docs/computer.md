@@ -1,10 +1,11 @@
 # Computer control
 
 Clawdline lets a working Session (and, through the Bot Host, a Bot) drive desktop apps on this
-machine through the pinned `cua-driver`. The person decides whether it is on, which apps it may
-touch, for how long, and may stop it or take the screen over at any time. The platform evidence
-is in [computer-platform-proof.md](computer-platform-proof.md); the bounds are registered in
-`internal/domain/capacity/register_computer.go`.
+machine through a pinned local driver — `agent-desktop` by default (`internal/adapters/agentdesktop`),
+or `cua-driver` (`internal/adapters/cuadriver`), switchable live in Settings. The person decides
+whether it is on, which engine and apps it may touch, for how long, and may stop it or take the
+screen over at any time. The platform evidence is in [computer-platform-proof.md](computer-platform-proof.md);
+the bounds are registered in `internal/domain/capacity/register_computer.go`.
 
 ## Pieces
 
@@ -12,7 +13,7 @@ is in [computer-platform-proof.md](computer-platform-proof.md); the bounds are r
 |---|---|
 | Refusal codes, actors, settings, tool catalog, driver port | `internal/domain/computer` |
 | The one governor: lock, takeover, app policy, targets, audit, quarantine | `internal/app/computerbridge` |
-| The pinned driver: install, integrity, process, protocol | `internal/adapters/cuadriver` |
+| The pinned drivers: install, integrity, process, protocol | `internal/adapters/agentdesktop`, `internal/adapters/cuadriver` |
 | Driver adapter, liveness, principal matrix, routes | `internal/transport/http/computer*.go` |
 | Session CLI | `cmd/clawdline/computer.go` |
 | Launch instructions while control is on | `internal/domain/workflow/computer_use.go` |
@@ -78,6 +79,11 @@ accepted at this machine. The Session routes (`commands`, `release`, `preflight-
 carried. A Bot's grant travels with `project-assistants.edit` and
 `project-assistants.team-settings`, whose `settings` accept `computer_enabled` and
 `computer_allowed_apps` (at most `MaxAllowlistApps`) under the same person rule.
+`computer-settings-write` and `computer-setup-install-driver` carry an optional `driver` field
+(`agent_desktop` or `cua_driver`) so the person can switch engines or install the active engine
+from `app.clawdline.com` as well as locally. Under `allowlist` mode, `agent-desktop` restricts
+actions to semantic `element_token` refs (unconfined screen-coordinate pointer actions require
+`cua-driver` or `all_apps` with `allow_foreground`).
 
 ## Snapshots
 
@@ -90,8 +96,9 @@ capture over `MaxSnapshotBytes` or 1280 px is scaled down and re-encoded as JPEG
 
 ## Driver state
 
-`missing` means the pinned executable is not in `<state>/computer/bin/` (the adapter checks the
-file without starting the driver, so no permission prompt appears) and the console offers the
-install. `stopped` means it is installed but not started. When `<state>/computer/cua/cua.sock`
-would exceed 95 bytes, a Unix socket's limit, the socket moves to a per-user directory under the
-system temporary directory.
+`missing` means the active engine's pinned executable is not yet installed under
+`<state>/computer-driver-agent-desktop/` (for `agent_desktop`, the default) or
+`<state>/computer-driver/` (for `cua_driver`). The adapter checks the file without starting the
+driver, so no permission prompt appears, and the console offers the install. `stopped` means it is
+installed and ready. For `cua-driver`, when `<state>/computer/cua/cua.sock` would exceed 95 bytes,
+a Unix socket's limit, the socket moves to a per-user directory under the system temporary directory.
