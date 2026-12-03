@@ -131,11 +131,12 @@ try{
       await evaluate(sessionId,"window.rosterSearch.fail(null)")
       await search("")
       await until(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length===5")
-      await until(sessionId,"!!document.querySelector('.pa-roster-read:not(:disabled)')")
-      await evaluate(sessionId,"(()=>{const button=document.querySelector('.pa-roster-read:not(:disabled)');button.focus();button.click()})()")
-      await until(sessionId,"!document.querySelector('.pa-roster-read')&&document.querySelectorAll('.pa-roster [data-bot-key]').length===4")
+      // Marking read lives in the row's menu; the row no longer carries a hover button (2026-12-03).
+      await evaluate(sessionId,"(()=>{const row=[...document.querySelectorAll('.pa-roster-entry')].find(e=>e.querySelector('.pa-unread'));row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:40,clientY:40}))})()")
+      await until(sessionId,"!!document.querySelector('[role=menuitem]')")
+      await evaluate(sessionId,`(()=>{const item=[...document.querySelectorAll('[role=menuitem]')].find(b=>b.textContent.includes(${JSON.stringify(lang==="en"?"Mark as read":"標為已讀")}));item.click()})()`)
+      await until(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length===4")
       assert.deepEqual(await sections(),[needsYouSection,...defaultSections],"marking read removes only the unread shortcut")
-      assert.equal(await evaluate(sessionId,"document.activeElement.querySelector('strong')?.textContent"),"Project assistant","focus follows the Bot after its unread shortcut disappears")
       await chooseOrder(defaultOrder)
       results.push({lang,width,unreadFirst:true,machineGrouping:true,projectRows:6,nameRows:1,partialFailurePreserved:true,selectedFailedMachineVisible:true,allFailedVisible:true})
     }catch(error){await capture("FAIL");throw error}

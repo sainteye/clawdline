@@ -98,7 +98,7 @@ export function useRosterDrag(root:RefObject<HTMLElement|null>, callbacks:Callba
       copy.classList.remove("pa-roster-entry");copy.classList.add("pa-roster-ghost-row")
       for(const el of copy.querySelectorAll("[data-bot-key],[data-group-key]")){el.removeAttribute("data-bot-key");el.removeAttribute("data-group-key")}
       for(const el of [copy,...copy.querySelectorAll<HTMLElement>("[id],[data-roster-drop-kind]")]){el.removeAttribute("id");el.removeAttribute("data-roster-drop-kind");el.removeAttribute("data-roster-drop-key")}
-      for(const el of copy.querySelectorAll(".pa-roster-actions,.pa-roster-read"))el.remove()
+      for(const el of copy.querySelectorAll(".pa-roster-actions"))el.remove()
       ghost.append(copy);ghost.style.width=`${box.width}px`;document.body.append(ghost);g.ghost=ghost
       node.dataset.rosterDragging=g.source.kind;document.documentElement.classList.add("pa-roster-dragging")
       latest.current.start(g.source,g.direct);update();frame=requestAnimationFrame(tick)
@@ -109,7 +109,7 @@ export function useRosterDrag(root:RefObject<HTMLElement|null>, callbacks:Callba
       const handle=element?.closest(".pa-roster-handle")
       const heading=element?.closest(".pa-project-heading")
       const row=heading?heading.closest<HTMLElement>(projectSelector):element?.closest<HTMLElement>(entrySelector)
-      if(!row||!node.contains(row)||(!handle&&element?.closest(".pa-roster-actions,.pa-roster-read")))return
+      if(!row||!node.contains(row)||(!handle&&element?.closest(".pa-roster-actions")))return
       const source=target(row);if(!source)return
       gesture={id,touch,from:at,at,row,source,lifted:false,ghost:null,grab:{x:0,y:0},direct:!handle}
       if(handle)lift();else timer=setTimeout(lift,RosterHoldMs)

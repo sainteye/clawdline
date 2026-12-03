@@ -74,12 +74,15 @@ async function waitText(text,present=true){let last;for(let n=0;n<30;n++){last=a
 
 async function waitFor(expression){for(let n=0;n<100;n++){if(await evaluate(expression))return;await new Promise(r=>setTimeout(r,50))}throw Error("Condition did not become true: "+expression+"\n"+(await browser("read")).text)}
 async function waitHeld(){for(let n=0;n<100&&!held;n++)await new Promise(r=>setTimeout(r,50));assert.equal(held,true)}
-const action=zh=>zh?"全部標為已讀":"Mark all as read"
+// Marking read is the row menu's "Mark as read"; rows carry no hover button since 2026-12-03.
+const action=zh=>zh?"標為已讀":"Mark as read"
 async function openRoster(language="en",readonly=false,forceUnread=false){
   await browser("open",origin+"/?lang="+language+(readonly?"&read=1":"")+(forceUnread?"&force_unread=1":""))
   await browser("viewport",language==="en"?"desktop":"mobile")
-  await waitFor('!!document.querySelector(".pa-roster-read:not(:disabled)")')
-  return evaluate('document.querySelector(".pa-roster-read").getAttribute("aria-label")')
+  await waitFor('!!document.querySelector(".pa-roster-entry .pa-unread")')
+  await evaluate('document.querySelector(".pa-roster-entry:has(.pa-unread)").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:40,clientY:40}))')
+  await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(b=>!b.disabled&&b.textContent.includes('+JSON.stringify(action(language!=="en"))+'))')
+  return action(language!=="en")
 }
 const readPosts=()=>requests.filter(r=>r.method==="POST")
 try{
@@ -93,7 +96,7 @@ try{
     const [entryWidth,unreadWidth]=await rowSize()
     assert.ok(Math.abs(entryWidth-unreadWidth)<1,`Unread row width ${unreadWidth} of ${entryWidth}`)
     const before=readPosts().length
-    await browser("click",label);await waitFor('!document.querySelector(".pa-roster-read")')
+    await browser("click",label);await waitFor('document.documentElement.dataset.readAcknowledged==="true"')
     assert.ok(Math.abs((await rowSize())[1]-unreadWidth)<1,"Marking read keeps the row width")
     assert.equal(readPosts().length,before+1)
     const record=readPosts().at(-1);assert.equal(record.status,200);assert.equal(record.body.cursor.message_seq,record.response.cursor.message_seq);assert.ok(record.body.cursor.message_seq>0)

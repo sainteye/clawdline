@@ -66,7 +66,7 @@ web/console/src/pages/terminal/TerminalView.tsx	TerminalView	394	97
 web/console/src/pages/work/WorkV2.tsx	WorkCard	150	56
 web/console/src/pages/work/WorkV2.tsx	WorkV2Page	328	74
 web/console/src/project-assistants/BotCreate.tsx	BotCreate	112	31
-web/console/src/project-assistants/BotRoster.tsx	BotRoster	188	86
+web/console/src/project-assistants/BotRoster.tsx	BotRoster	188	85
 web/console/src/project-assistants/BotSettings.tsx	BotSettingsForm	122	59
 web/console/src/project-assistants/Bots.tsx	Bots	386	117
 web/console/src/project-assistants/Chat.tsx	Chat	384	97

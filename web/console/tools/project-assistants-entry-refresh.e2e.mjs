@@ -173,7 +173,8 @@ try{
  await evaluate('document.querySelector(".pa-dock").click()')
  await until('window.fixtureHost.log.some(row=>row.method==="list-unavailable")',"the replacement roster read was not held")
  assert.deepEqual(await evaluate(rows),cachedRows,"reopening Bots during a held read cleared its previously verified rows")
- const canMarkRead = '!!document.querySelector(".pa-roster-read:enabled")'
+ // Marking read is in the row menu (2026-12-03); a cached row must not enable it.
+ const canMarkRead = '(()=>{const entry=document.querySelector(".pa-roster-entry:has(.pa-bot-row)");if(!entry)return false;entry.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:40,clientY:40}));const item=document.querySelector("[role=menuitem]");const enabled=!!item&&!item.disabled&&/標為已讀|Mark as read/.test(item.textContent);document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));return enabled})()'
  assert.equal(await evaluate(canMarkRead),false,"a cached row gave permission to mark the conversation read")
  assert.equal(await evaluate('!!document.querySelector(".pa-roster-scroll button[data-bot-key]:enabled")'),false,"a cached row could open an unconfirmed conversation")
  const unavailableReads = 'window.fixtureHost.log.filter(row=>row.method==="list-unavailable").length'

@@ -31,7 +31,7 @@ const measure=page=>page.evaluate(()=>{
  return [...document.querySelectorAll(".pa-roster-entry")].map(entry=>{
   const row=entry.querySelector(".pa-bot-row"),preview=row.querySelector(".pa-row-preview>span:last-child")
   return {name:row.querySelector("strong").textContent,long:preview.textContent.startsWith("A long reply"),project:!!row.querySelector(".pa-row-project"),row:box(row),name_:box(row.querySelector("strong")),preview:box(preview),previewTruncated:preview.scrollWidth>preview.clientWidth,
-   time:box(row.querySelector("time")),clones:box(row.querySelector(".pa-clones")),unread:box(row.querySelector(".pa-unread")),read:box(entry.querySelector(".pa-roster-read svg"))}
+   time:box(row.querySelector("time")),clones:box(row.querySelector(".pa-clones")),unread:box(row.querySelector(".pa-unread"))}
  })
 })
 /** Every failure is a sentence, so a red run says which promise broke. */
@@ -43,7 +43,7 @@ function problems(rows){
   const plain=Math.min(...rows.filter(o=>o.project===r.project).map(o=>o.row.height))
   if(r.row.height>plain+1)out.push(`${r.name}: row ${r.row.height}px is taller than the plain row ${plain}px`)
   if(Math.abs(r.time.mid-r.name_.mid)>3)out.push(`${r.name}: time centre ${r.time.mid.toFixed(1)} is off the name ${r.name_.mid.toFixed(1)}`)
-  const badges=[["clones",r.clones],["unread",r.unread],["read",r.read]].filter(([,b])=>b)
+  const badges=[["clones",r.clones],["unread",r.unread]].filter(([,b])=>b)
   for(const [label,b] of badges){
    if(Math.abs(b.mid-r.preview.mid)>3)out.push(`${r.name}: ${label} centre ${b.mid.toFixed(1)} is off the preview line ${r.preview.mid.toFixed(1)}`)
    if(b.left<r.preview.right)out.push(`${r.name}: ${label} starts at ${b.left.toFixed(1)}, inside the preview that ends at ${r.preview.right.toFixed(1)}`)
@@ -64,7 +64,7 @@ try{
     const context=await browser.newContext({viewport:{width,height},hasTouch:width===390}),page=await context.newPage(),errors=[]
     page.on("pageerror",error=>errors.push(String(error)))
     await page.goto(`${origin}/${variant}/?lang=${language}&order=${order}`)
-    await page.locator(".pa-roster-entry").nth(3).waitFor();await page.locator(".pa-roster-read").first().waitFor()
+    await page.locator(".pa-roster-entry").nth(3).waitFor()
     const rows=await measure(page),found=problems(rows)
     await page.screenshot({path:path.join(artifacts,`${engine}-${width}-${order}-${variant}.png`)})
     for(const [i,r] of rows.entries())await page.locator(".pa-roster-entry").nth(i).screenshot({path:path.join(artifacts,`${engine}-${width}-${order}-${variant}-${r.name}.png`)})
