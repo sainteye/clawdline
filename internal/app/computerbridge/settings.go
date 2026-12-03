@@ -35,10 +35,14 @@ func loadSettings(fsys FileSystem, dir string) (computer.Settings, bool) {
 	if s.AllowedApps == nil {
 		s.AllowedApps = []string{}
 	}
+	s.Driver = s.Driver.Effective()
 	return s, false
 }
 
 func validateSettings(s computer.Settings) error {
+	if !s.Driver.Valid() {
+		return computer.Refuse(computer.CodeBadRequest, "driver must be agent_desktop or cua_driver")
+	}
 	if s.AppPolicyMode != computer.AppPolicyAllowlist && s.AppPolicyMode != computer.AppPolicyAllApps {
 		return computer.Refuse(computer.CodeBadRequest, "app_policy_mode must be allowlist or all_apps")
 	}
@@ -89,10 +93,15 @@ func (b *Bridge) UpdateSettings(s computer.Settings) error {
 	if prev.Stopped {
 		s.Stopped = true
 	}
+	s.Driver = s.Driver.Effective()
 	s.UpdatedAt = b.opts.Now()
 	b.settings = s
 	if !s.Enabled {
 		b.revokeApprovalLocked(computer.CodeDisabled, "computer control is off")
+	}
+	if s.Driver != prev.Driver {
+		b.targets.reset(b.lockEpoch)
+		b.syncDriverKindLocked()
 	}
 	b.advanceControlLocked()
 	if err := b.persistSettingsLocked(); err != nil {
@@ -101,6 +110,7 @@ func (b *Bridge) UpdateSettings(s computer.Settings) error {
 			return err // a tightening stays in memory
 		}
 		b.settings = prev
+		b.syncDriverKindLocked()
 		b.mu.Unlock()
 		return err
 	}

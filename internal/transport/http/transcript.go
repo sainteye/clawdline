@@ -234,12 +234,17 @@ func (s *Server) transcriptPageBeforeProjection(id string, item session.Session,
 					if row.Role != transcript.KindUser {
 						continue
 					}
-					if message, ok := transcript.SessionMessage(row.Text, row.At); ok {
-						projected := transcriptEntry(message)
-						projected.ID = row.ID
-						projected.Artifacts = s.pictures.wireArtifacts(message, now)
-						snapshot.Entries[i] = projected
+					entry, ok := transcript.SessionMessage(row.Text, row.At)
+					if !ok && row.ImageCount == 0 {
+						entry, ok = transcript.NoticeEntry(row.Text, row.At)
 					}
+					if !ok {
+						continue
+					}
+					projected := transcriptEntry(entry)
+					projected.ID = row.ID
+					projected.Artifacts = s.pictures.wireArtifacts(entry, now)
+					snapshot.Entries[i] = projected
 				}
 				s.showOwnedPictures(context.Background(), h, item, snapshot.Entries, now)
 				return snapshot

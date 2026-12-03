@@ -100,7 +100,7 @@ export const towerWordsEn = {
   "towerHelpers": "Helpers {count}",
   "towerHelpersTitle": "Helpers",
   "towerHelpersClose": "Close the helpers list",
-  "towerHelpersHint": "When a Bot hands work elsewhere (Board work or a background task), a translucent helper in its shape stands on the floor's portal until the work ends.",
+  "towerHelpersHint": "When a Bot hands off work (Board work or a background task), a translucent copy of it waits at the portal until the work ends.",
   "towerHelpersCount": "{count} at work",
   "towerHelpersShow": "Show status",
   "towerMore": "{count} more",

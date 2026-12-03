@@ -10,6 +10,20 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
+func workAutoCloseChildSettledLanding(r Record) bool {
+	if r.Landing == nil {
+		return false
+	}
+	switch r.Landing.State {
+	case LandingLanded:
+		return r.Landing.Target != ""
+	case LandingNothingToLand:
+		return true
+	default:
+		return false
+	}
+}
+
 // WorkAutoCloseChildBlocker describes cheap checks that can be included in the
 // report itself, before an idle sweep can inspect the live execution and Git.
 func WorkAutoCloseChildBlocker(r Record) string {
@@ -23,7 +37,7 @@ func WorkAutoCloseChildBlocker(r Record) string {
 		return "work_report_unsuccessful"
 	case r.awaitingDispatcher() || (r.AssistantReview != nil && r.AssistantReview.EndReason != assistantReviewClosed):
 		return "work_report_dispatcher_pending"
-	case r.Landing == nil || r.Landing.State != LandingLanded || r.Landing.Target == "":
+	case !workAutoCloseChildSettledLanding(r):
 		return "work_landing_pending"
 	default:
 		return ""
@@ -34,15 +48,42 @@ func WorkAutoCloseChildReady(r Record) bool {
 	return r.botWorker() && (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
 		r.State == StateSuccess && r.Result != nil && r.Result.Status == "success" && session.ReportCloseAllowsCheck(r.Result.CloseDecision()) &&
 		(r.AssistantReview == nil || r.AssistantReview.EndReason == assistantReviewClosed) &&
-		r.Landing != nil && r.Landing.Target != "" && r.Landing.State == LandingLanded && !r.Landing.At.IsZero()
+		workAutoCloseChildSettledLanding(r) && !r.Landing.At.IsZero()
 }
 
 // ProveWorkAutoCloseChild checks the present checkout and branch, not just the
 // head kept by a past landing. A commit added since delivery is new work.
 func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r Record) string {
 	w, landing := r.Worktree, r.Landing
-	if b.Git == nil || w == nil || w.Detached || landing == nil || w.Repository == "" || w.Path == "" ||
-		w.Branch == "" || landing.Commit == "" || landing.DeliveryHead == "" ||
+	if b.Git == nil || w == nil || landing == nil || w.Repository == "" || w.Path == "" {
+		return "work_landing_unknown"
+	}
+	if landing.State == LandingNothingToLand {
+		if w.Base == "" {
+			return "work_landing_unknown"
+		}
+		if !w.Detached {
+			if w.Branch == "" {
+				return "work_landing_unknown"
+			}
+			tip, err := b.Git.RefCommit(ctx, w.Repository, "refs/heads/"+w.Branch)
+			if err != nil || tip == "" {
+				return "work_branch_unreadable"
+			}
+			if tip != w.Base {
+				return "work_branch_moved"
+			}
+		}
+		target, code := b.workAutoCloseTarget(ctx, w.Repository)
+		if code != "" {
+			return code
+		}
+		return b.proveCleanTargetCheckout(ctx, w.Repository, w.Path, target, w.Base)
+	}
+	if landing.State != LandingLanded {
+		return "work_landing_pending"
+	}
+	if w.Detached || w.Branch == "" || landing.Commit == "" || landing.DeliveryHead == "" ||
 		landing.Repo != w.Repository {
 		return "work_landing_unknown"
 	}
@@ -65,7 +106,10 @@ func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r Record) string {
 
 // ProveWorkAutoCloseRoot accepts a named report checkout or the checkout in
 // structured delivery evidence. An exact Board landing is another receipt
-// when the assignment and conversation both identify it.
+// when the assignment and conversation both identify it. When a Root reports
+// ready without naming landed commits (for example read-only investigation or
+// deduplication), a clean checkout whose HEAD is already on the target branch
+// proves no unlanded local work remains in that checkout.
 func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a RootAssignment, row session.Session, commit, checkout, evidence string) string {
 	if b.Git == nil || a.ProjectDir == "" || row.CWD == "" {
 		return "work_checkout_unknown"
@@ -110,7 +154,7 @@ func (b *Broker) ProveWorkAutoCloseRoot(ctx context.Context, a RootAssignment, r
 			}
 		}
 	}
-	return "work_landing_missing"
+	return ""
 }
 
 func WorkReportCommit(commit string) bool {
@@ -165,16 +209,24 @@ func (b *Broker) proveCleanTargetCheckout(ctx context.Context, repo, path, targe
 }
 
 // WorkAutoCloseReviewReady identifies a report that can be checked for
-// integration and review completion without taking its terminal away.
+// integration (or clean read-only completion) and review settlement without
+// taking its terminal away.
 func WorkAutoCloseReviewReady(r Record) bool {
-	return r.botWorker() && (r.AssistantOwner.AutoClose == nil || *r.AssistantOwner.AutoClose) &&
-		r.awaitingDispatcher() && r.AssistantReview.Pending == "" && !r.AssistantReview.DeliveryUnknown &&
-		r.Result.Status == "success" && session.ReportCloseAllowsCheck(r.Result.CloseDecision()) && r.Worktree != nil && r.Worktree.Head != "" &&
-		r.Worktree.Head != r.Worktree.Base
+	if !r.botWorker() || (r.AssistantOwner.AutoClose != nil && !*r.AssistantOwner.AutoClose) ||
+		!r.awaitingDispatcher() || r.AssistantReview.Pending != "" || r.AssistantReview.DeliveryUnknown ||
+		r.Result.Status != "success" || !session.ReportCloseAllowsCheck(r.Result.CloseDecision()) || r.Worktree == nil {
+		return false
+	}
+	if r.Worktree.Head != "" && r.Worktree.Head != r.Worktree.Base {
+		return true
+	}
+	declared, known := r.DeclaredWrites()
+	return known && len(declared) == 0 && r.Worktree.Base != ""
 }
 
 // SettleIntegratedWorkReview ends the review round after the host proves
-// that its review turn ended and Git proves the reported branch has landed.
+// that its review turn ended and Git proves the reported branch has landed
+// (or a read-only child wrote nothing and stays cleanly at its base commit).
 // The ordinary terminal settlement and landing detector still own the
 // durable task result and landing receipt.
 func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r Record) string {
@@ -182,15 +234,19 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r Record) strin
 		return "work_review_pending"
 	}
 	w := r.Worktree
+	expectedHead := w.Head
+	if expectedHead == "" {
+		expectedHead = w.Base
+	}
 	tip, err := b.Git.RefCommit(ctx, w.Repository, "refs/heads/"+w.Branch)
-	if err != nil || tip != w.Head {
+	if err != nil || tip != expectedHead {
 		return "work_branch_moved"
 	}
 	target, code := b.workAutoCloseTarget(ctx, w.Repository)
 	if code != "" {
 		return code
 	}
-	if code := b.proveCleanTargetCheckout(ctx, w.Repository, w.Path, target, w.Head); code != "" {
+	if code := b.proveCleanTargetCheckout(ctx, w.Repository, w.Path, target, expectedHead); code != "" {
 		return code
 	}
 	out, ids, err := b.settleGuarded(ctx, r.ID, StateSuccess, "", nil, func(current *Record) error {

@@ -53,7 +53,7 @@ func TestBotOpensARootOnceAcrossARetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"OPENED BY A BOT", "not anybody's child", "clawdline session report", q.Brief} {
+	for _, want := range []string{"OPENED BY A BOT", "not anybody's child", "clawdline session report", "--close ready", q.Brief} {
 		if !strings.Contains(string(brief), want) {
 			t.Errorf("brief lacks %q:\n%s", want, brief)
 		}

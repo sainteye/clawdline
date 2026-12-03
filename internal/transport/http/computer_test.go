@@ -102,7 +102,7 @@ func newComputerFixture(t *testing.T) *computerFixture {
 		return json.RawMessage(`{"supported":true,"platform":"test"}`), true
 	}
 	// Never download a driver or open System Settings from a test.
-	s.computerCtl.install = func(context.Context, string) error { return errors.New("test install") }
+	s.computerCtl.install = func(context.Context, string, computer.DriverKind) error { return errors.New("test install") }
 	s.computerCtl.permission = func(context.Context, string) error { return nil }
 	// Existing route tests run without the person's pre-run approval;
 	// computer_approval_test.go covers the gate a real daemon always has.

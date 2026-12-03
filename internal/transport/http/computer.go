@@ -26,7 +26,7 @@ type computerState struct {
 	driver       computer.Driver
 	platform     func() (json.RawMessage, bool)
 	screenLocked func() bool
-	install      func(ctx context.Context, stateDir string) error
+	install      func(ctx context.Context, stateDir string, kind computer.DriverKind) error
 	permission   func(ctx context.Context, p string) error
 	// skipApproval lets a test fixture run agent calls without the
 	// person's pre-run approval; a real daemon never sets it.
@@ -40,7 +40,7 @@ type ComputerHooks struct {
 	NewDriver         func(stateDir string) computer.Driver
 	Platform          func() (status json.RawMessage, backgroundPixelVerified bool)
 	ScreenLocked      func() bool
-	Install           func(ctx context.Context, stateDir string) error
+	Install           func(ctx context.Context, stateDir string, kind computer.DriverKind) error
 	RequestPermission func(ctx context.Context, permission string) error
 }
 
@@ -462,6 +462,7 @@ func (s *Server) computerControlRoute(w http.ResponseWriter, r *http.Request) {
 // their value; a grant is set by duration or instant, or cleared.
 type computerSettingsUpdate struct {
 	Enabled              *bool                   `json:"enabled,omitempty"`
+	Driver               *computer.DriverKind    `json:"driver,omitempty"`
 	AppPolicyMode        *computer.AppPolicyMode `json:"app_policy_mode,omitempty"`
 	AllowedApps          *[]string               `json:"allowed_apps,omitempty"`
 	AllowForeground      *bool                   `json:"allow_foreground,omitempty"`
@@ -493,6 +494,9 @@ func (s *Server) computerSettingsRoute(w http.ResponseWriter, r *http.Request) {
 	set := b.Settings()
 	if in.Enabled != nil {
 		set.Enabled = *in.Enabled
+	}
+	if in.Driver != nil {
+		set.Driver = *in.Driver
 	}
 	if in.AppPolicyMode != nil {
 		set.AppPolicyMode = *in.AppPolicyMode
@@ -641,12 +645,22 @@ func (s *Server) computerPermissionRoute(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) computerInstallRoute(w http.ResponseWriter, r *http.Request) {
-	var in struct{}
+	var in struct {
+		Driver computer.DriverKind `json:"driver,omitempty"`
+	}
 	if !readComputerBody(w, r, 256, &in) {
+		return
+	}
+	if !in.Driver.Valid() {
+		writeComputerError(w, computer.Refuse(computer.CodeBadRequest, "driver must be agent_desktop or cua_driver"))
 		return
 	}
 	if _, ok := s.requireComputerPerson(w, r, computerOperate); !ok {
 		return
+	}
+	kind := in.Driver
+	if kind == "" {
+		kind = s.computer().Settings().Driver.Effective()
 	}
 	s.computerCtl.mu.Lock()
 	install := s.computerCtl.install
@@ -660,7 +674,7 @@ func (s *Server) computerInstallRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), computerInstallTimeout)
 	defer cancel()
-	if err := install(ctx, s.cfg.Dir); err != nil {
+	if err := install(ctx, s.cfg.Dir, kind); err != nil {
 		r := err
 		if computer.CodeOf(r) == "" {
 			rr := computer.Refuse(computer.CodeDriverUnavailable, "the driver could not be installed")
@@ -670,7 +684,7 @@ func (s *Server) computerInstallRoute(w http.ResponseWriter, r *http.Request) {
 		writeComputerError(w, r)
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "installed": true})
+	writeJSON(w, map[string]any{"ok": true, "installed": true, "driver": kind})
 }
 
 // snapshotMediaType names a captured picture's format: the driver adapter

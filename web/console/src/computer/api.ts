@@ -14,8 +14,9 @@ export type ComputerPlatform = {
   supported?: boolean; platform?: string; session_kind?: string; reason_code?: string; screen_locked?: boolean
   permissions?: { accessibility?: boolean; screen_recording?: boolean; checked_only?: boolean }
 }
+export type ComputerDriverKind = "agent_desktop" | "cua_driver"
 export type ComputerStatus = {
-  ok: boolean; platform: ComputerPlatform; driver: { state: string; detail?: string }
+  ok: boolean; platform: ComputerPlatform; driver: { kind?: ComputerDriverKind; state: string; detail?: string }
   enabled: boolean; stopped: boolean; state_error: boolean; app_policy_mode: "allowlist" | "all_apps"
   allowed_apps: number; allow_foreground: boolean; grant_expires_at?: string
   holder?: ComputerActor; human?: ComputerHuman; quarantined: boolean; waiters: number; audit_write_failed: boolean
@@ -31,10 +32,10 @@ export type ComputerLastViewMeta = { seq: number; captured_at: string; width: nu
 export type ComputerApprovalDecision = "once" | "15m" | "deny"
 export type ComputerPreview = { available: false } | (ComputerLastViewMeta & { available: true; media_type: string; image_base64: string })
 export type ComputerSettings = {
-  enabled: boolean; stopped: boolean; app_policy_mode: "allowlist" | "all_apps"; allowed_apps: string[]
+  enabled: boolean; stopped: boolean; driver?: ComputerDriverKind; app_policy_mode: "allowlist" | "all_apps"; allowed_apps: string[]
   allow_foreground: boolean; grant_expires_at?: string; updated_at?: string
 }
-export type ComputerSettingsUpdate = Partial<Pick<ComputerSettings, "enabled" | "app_policy_mode" | "allowed_apps" | "allow_foreground">> & {
+export type ComputerSettingsUpdate = Partial<Pick<ComputerSettings, "enabled" | "driver" | "app_policy_mode" | "allowed_apps" | "allow_foreground">> & {
   grant_duration_minutes?: number; clear_grant?: boolean
 }
 export type ComputerAuditRow = {
@@ -122,6 +123,6 @@ export function computerApi(fetchFn: ComputerFetch) {
     input: (panelID: string, controlEpoch: number, snapshotEpoch: number, tool: string, args: Record<string, unknown>) =>
       call<unknown>("POST", "/v1/computer/person/input", { panel_id: panelID, control_epoch: controlEpoch, snapshot_epoch: snapshotEpoch, tool, args }),
     requestPermission: (permission: "accessibility" | "screen_recording") => call<unknown>("POST", "/v1/computer/setup/request-permission", { permission }),
-    installDriver: () => call<unknown>("POST", "/v1/computer/setup/install-driver", {}),
+    installDriver: (driver?: ComputerDriverKind) => call<unknown>("POST", "/v1/computer/setup/install-driver", driver ? { driver } : {}),
   }
 }

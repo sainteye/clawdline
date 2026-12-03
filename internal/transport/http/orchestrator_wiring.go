@@ -146,9 +146,10 @@ func newBroker(s *Server) *orchestrator.Broker {
 		MessageSourceLabel: s.publishedSessionLabel,
 		// A Bot's own agent is a caller, never a terminal (bot_agent_caller.go).
 		BotAgent: s.brokerBotAgent,
-		// A Bot closes a Root it opened through the agent close's audit.
-		CloseBotRoot: s.closeBotRoot,
-		Fault:        beatFault(),
+		// A Bot closes a Root or settled child it opened through the agent close's audit.
+		CloseBotRoot:  s.closeBotRoot,
+		CloseBotChild: s.closeBotChild,
+		Fault:         beatFault(),
 		// Every line the broker types — a briefing, a completion notice, a
 		// relayed message — goes through the same Actions.Send a person's send
 		// does, and so through that terminal's one lane (D22): the broker and a
