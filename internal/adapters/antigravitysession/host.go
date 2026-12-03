@@ -95,6 +95,7 @@ type conversation struct {
 	opCancel     context.CancelFunc
 	opDone       chan struct{}
 	textIndex    int
+	promptTurn   promptTurn
 	writeGate    chan struct{}
 	lastActivity atomic.Int64
 	timedOut     atomic.Bool
@@ -409,6 +410,7 @@ func (h *Host) Inventory(ctx context.Context) (session.Inventory, error) {
 				_ = c.settleUnreportedTools()
 			}
 		}
+		row.Activity.PromptCompletedAt = c.promptCompletion()
 		c.mu.Unlock()
 		row.Observation = session.Observation{ObservedAt: now, Provenance: "owned", Freshness: session.FreshnessCurrent}
 		inv.Sessions = append(inv.Sessions, row)
@@ -771,10 +773,9 @@ func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string,
 
 			c.mu.Lock()
 			c.row.State = session.StateWorking
-			c.textIndex = -1
-			c.textOrdinal = 0
-			c.textRole = ""
+			c.resetPromptProjection()
 			c.append(contract.TranscriptEntry{Role: "user", Text: text, ImageCount: int64(len(images)), At: time.Now().Unix()})
+			c.startPromptTurn()
 			close(c.writeGate)
 			c.writeGate = nil
 			row := c.row
@@ -882,6 +883,7 @@ func (h *Host) sendProtocol(ctx context.Context, s session.Session, text string,
 			_ = c.saveState()
 		}
 		notify = (result.StopReason == "end_turn" || marked) && c.storeErr == nil
+		c.completePromptTurn(result.StopReason == "end_turn")
 		if notify && h.ctx.Err() == nil {
 			h.watchBackground(c)
 		}
@@ -1259,6 +1261,9 @@ func (c *conversation) update(ctx context.Context, frame json.RawMessage) error 
 			c.noteTurnEnd(found, u.Text)
 		}
 		c.changed()
+		if role == "assistant" {
+			c.notePromptReply(int64(c.omitted + c.textIndex + 1))
+		}
 		c.bound()
 		// Thought chunks remain distinct and are not presented as assistant replies.
 	}

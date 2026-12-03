@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,9 +20,12 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -1015,5 +1019,178 @@ func TestOwnedTranscriptProjectsCoordinationNotices(t *testing.T) {
 			h = openHost()
 			check()
 		})
+	}
+}
+
+func TestOwnedPromptSuggestionsUseCompletedTurnsAndHideCodexQuota(t *testing.T) {
+	for _, assistant := range []session.Assistant{session.AssistantAntigravity, session.AssistantGrok} {
+		t.Run(string(assistant), func(t *testing.T) { testOwnedPromptSuggestions(t, assistant) })
+	}
+}
+
+func testOwnedPromptSuggestions(t *testing.T, assistant session.Assistant) {
+	t.Helper()
+	dir := t.TempDir()
+	gate := filepath.Join(dir, "turn-ready")
+	t.Setenv("CLW_HTTP_PEER", "yes")
+	t.Setenv("CLW_HTTP_TURN_GATE", gate)
+	t.Setenv("CLW_HTTP_TOOLS", "yes")
+
+	if err := os.MkdirAll(filepath.Join(dir, "antigravity-acp"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "antigravity-acp", "settings.json"), []byte(`{"useG1Credits":false,"auth":{"type":"oauth-personal"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := antigravitysession.New(t.Context(), antigravitysession.Options{
+		Assistant: assistant, Executable: executable, AccountDir: dir, StateDir: filepath.Join(dir, "history"),
+		Args: []string{"-test.run=^TestOwnedHTTPPeer$"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Shutdown() })
+	s := &Server{cfg: config.Config{Dir: filepath.Join(dir, "machine")}, screenBus: newScreenBus(), screens: app.NewScreens(nil, nil, nil)}
+	t.Cleanup(s.screens.Stop)
+	if assistant == session.AssistantAntigravity {
+		s.antigravitySessions.Store(h)
+	} else {
+		s.grokSessions.Store(h)
+	}
+	s.inventory = app.Inventory{Terminals: []ports.TerminalHost{ownedAntigravityTerminal{s}}}
+	s.promptSuggestions = s.newPromptSuggestions(planner.Planner{})
+	type modelCall struct{ user, reply string }
+	calls := make(chan modelCall, 8)
+	s.promptSuggestions.model = func(_ context.Context, user, reply string, _ time.Duration) (string, error) {
+		calls <- modelCall{user, reply}
+		if user == "Check the fixture build." {
+			return "Run the fixture tests.", nil
+		}
+		return "A reply accompanied by a refusal must be withheld.", planner.ErrOutOfQuota
+	}
+	if _, err := s.settingsFile().Set(map[string]any{promptSuggestionSetting: true}); err != nil {
+		t.Fatal(err)
+	}
+	s.reloadPromptSuggestions()
+	changes := s.CloudPromptChanges()
+	<-changes
+	row, err := h.Open(t.Context(), ports.OpenRequest{Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(requested string) *contract.PromptSuggestion {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+url.PathEscape(row.ID)+"/screen?suggestion="+requested, nil)
+		r.Header.Set("X-Clawdline-Session-Composer", "1")
+		r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(auth.Read, auth.Send)}}))
+		w := httptest.NewRecorder()
+		s.sessionScreenRoute(w, r, row.ID)
+		var body screenAnswerWire
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusOK || bytes.Contains(w.Body.Bytes(), []byte("quota")) {
+			t.Fatalf("suggestion read returned an error: %d %s (%v)", w.Code, w.Body.String(), err)
+		}
+		return body.Screen.PromptSuggestion
+	}
+	send := func(text string) {
+		t.Helper()
+		if err := h.Send(t.Context(), row, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	complete := func() session.Session {
+		t.Helper()
+		if err := os.WriteFile(gate, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+			inv := s.inventory.Read(t.Context())
+			for _, item := range inv.Sessions {
+				if item.ID == row.ID && !item.Activity.PromptCompletedAt.IsZero() {
+					item.ExpectedStart = ownrecords.ProcessStart(item.PID)
+					return item
+				}
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("native completion did not reach inventory")
+		return session.Session{}
+	}
+	awaitCall := func(user string) {
+		t.Helper()
+		select {
+		case call := <-calls:
+			if call != (modelCall{user, "synthetic HTTP reply"}) {
+				t.Fatalf("wrong model context: %+v", call)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("the composer did not request its suggestion")
+		}
+	}
+	candidate := func(item session.Session) string {
+		t.Helper()
+		row := s.sessionRow(rowInput{item: item, live: liveOf(item)})
+		if row.PromptSuggestion == nil || row.PromptSuggestion.ID == "" {
+			t.Fatal("completed turn did not publish a demand identity")
+		}
+		return row.PromptSuggestion.ID
+	}
+
+	send("Check the fixture build.")
+	if got := read(strings.Repeat("a", 64)); got != nil {
+		t.Fatalf("streaming turn advertised a suggestion: %+v", got)
+	}
+	first := complete()
+	firstID := candidate(first)
+	read(firstID)
+	awaitCall("Check the fixture build.")
+	select {
+	case <-changes:
+	case <-time.After(time.Second):
+		t.Fatal("completed suggestion did not notify the console")
+	}
+	if got := read(firstID); got == nil || got.Text != "Run the fixture tests." {
+		t.Fatalf("successful suggestion: %+v", got)
+	}
+
+	if err := os.Remove(gate); err != nil {
+		t.Fatal(err)
+	}
+	send("Review the result.")
+	if got := read(firstID); got != nil {
+		t.Fatalf("the previous suggestion crossed a new turn: %+v", got)
+	}
+	if request, reply := h.PromptContext(first); request != "" || reply != "" {
+		t.Fatal("the previous turn still supplied model context")
+	}
+	second := complete()
+	secondID := candidate(second)
+	if firstID == secondID {
+		t.Fatal("new reply reused the previous turn identity")
+	}
+	read(secondID)
+	awaitCall("Review the result.")
+	for deadline := time.Now().Add(time.Second); ; {
+		if _, running := s.promptSuggestions.usage(); running == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("quota refusal did not settle")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	for range 3 {
+		if got := read(secondID); got == nil || got.State != "none" || got.Text != "" {
+			t.Fatalf("quota refusal was visible: %+v", got)
+		}
+	}
+	if turns, running := s.promptSuggestions.usage(); turns != 2 || running != 0 {
+		t.Fatalf("quota refusal retried: turns=%d running=%d", turns, running)
+	}
+	if len(calls) != 0 || len(changes) != 0 {
+		t.Fatal("quota refusal generated another call or publication")
 	}
 }

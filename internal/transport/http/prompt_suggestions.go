@@ -37,7 +37,7 @@ type promptSuggestions struct {
 	enabled  bool
 	running  int
 	turns    map[string]*promptSuggestionJob
-	model    func(context.Context, string, string, string, time.Duration) (string, error)
+	model    func(context.Context, string, string, time.Duration) (string, error)
 	readTurn func(session.Session) (string, string)
 	changed  func(string)
 }
@@ -78,11 +78,20 @@ func (s *Server) reloadPromptSuggestions() {
 }
 
 func promptTurn(item session.Session, now time.Time) (contract.PromptSuggestion, time.Time) {
-	completed := item.Activity.CodexCompletedAt
+	completed := item.Activity.PromptCompletedAt
 	expires := completed.Add(promptSuggestionMaxAge)
-	if item.Assistant != session.AssistantCodex || item.State != session.StateIdle || item.Menu != nil ||
+	if item.State != session.StateIdle || item.Menu != nil ||
 		item.PID <= 0 || item.ExpectedStart.IsZero() || item.ConversationID == "" ||
 		completed.Before(item.ExpectedStart) || now.Before(completed) || !now.Before(expires) {
+		return contract.PromptSuggestion{}, time.Time{}
+	}
+	switch item.Assistant {
+	case session.AssistantCodex:
+	case session.AssistantAntigravity, session.AssistantGrok:
+		if item.Backend != session.BackendOwned || item.Binding != session.BindingProtocol {
+			return contract.PromptSuggestion{}, time.Time{}
+		}
+	default:
 		return contract.PromptSuggestion{}, time.Time{}
 	}
 	id := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%d\x00%d",
@@ -136,7 +145,7 @@ func (p *promptSuggestions) generate(ctx context.Context, item session.Session, 
 	reply = capBytes(scrub(reply), promptSuggestionContextBytes/2)
 	var text string
 	if ctx.Err() == nil && request != "" && reply != "" {
-		if value, err := p.model(ctx, string(item.Assistant), request, reply, promptSuggestionTimeout); err == nil &&
+		if value, err := p.model(ctx, request, reply, promptSuggestionTimeout); err == nil &&
 			planner.PlainPromptSuggestion(value, promptSuggestionTextRunes) {
 			// A new native turn can start while the model is answering.
 			if currentRequest, currentReply := p.readTurn(item); currentRequest != "" && currentReply != "" {
@@ -170,7 +179,19 @@ func (s *Server) newPromptSuggestions(p planner.Planner) *promptSuggestions {
 			if !ownrecords.ProcessStart(item.PID).Equal(item.ExpectedStart) {
 				return "", ""
 			}
-			return transcript.CodexPromptContext(s.recordPath(item), item.Activity.CodexCompletedAt)
+			if item.Assistant == session.AssistantCodex {
+				return transcript.CodexPromptContext(s.recordPath(item), item.Activity.PromptCompletedAt)
+			}
+			if h := s.ownedHost(item.Assistant); h != nil {
+				request, reply := h.PromptContext(item)
+				if _, relayed := transcript.SessionMessage(request, 0); relayed {
+					return "", ""
+				}
+				if _, notice := transcript.NoticeEntry(request, 0); !notice {
+					return request, reply
+				}
+			}
+			return "", ""
 		},
 		changed: func(id string) {
 			s.screenBus.publish(id, "prompt-suggestion")

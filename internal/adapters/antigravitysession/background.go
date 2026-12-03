@@ -412,6 +412,7 @@ func (h *Host) applyNative(c *conversation, w *nativeWatch, r nativeRow) error {
 		if !c.busy {
 			// Gemini answers its own task's message with a turn of its own.
 			c.nativeTurn = true
+			c.promptTurn = promptTurn{}
 			c.touchActivity()
 			c.changed()
 		}

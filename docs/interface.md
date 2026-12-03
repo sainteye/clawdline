@@ -831,17 +831,20 @@ and it does not claim suggestions for plain iTerm2 or Remote Control workers. Ge
 belongs to Claude; native-ready-to-render latency must be measured separately from it.
 
 Generated suggestions use the same composer with their own source and completed-turn identity.
-Settings → Session → Suggested next messages is a per-machine opt-in. Codex is the first
-provider. The Host recognizes a successful native turn, then a visible, empty composer requests
-that exact turn with the current execution and an operate grant. A regular screen read and the
+Settings → Session → Suggested next messages is a per-machine opt-in for Codex and the owned
+Gemini and Grok Sessions. The Host recognizes a successful native turn, then a visible, empty
+composer requests that exact turn with the current execution and an operate grant. A regular screen read and the
 Session list perform no inference. The model receives up to 4 KiB of the latest user message and
 final reply as quoted JSON. The existing ephemeral, tool-less Codex runner uses GPT-6 Luna at low
-effort under the signed-in Codex account. The assistant and record reader are separate from the
-composer and transport so Gemini and Grok can supply their own completion and model adapters.
+effort under the signed-in Codex account for all three assistants. Gemini and Grok use the
+accepted user entry and assistant text recorded by the owned ACP host at a successful native
+`end_turn`. Replayed history, interrupted prompts and native background turns do not offer
+suggestions.
 
 The Host allows up to two invocations at a time, with a 12-second model deadline and one attempt
 per retained turn. A turn stays eligible for five minutes. The Host verifies the native completion
 and process again before publishing a result. Turning off the switch cancels pending jobs and
-clears held text. Failed generation and empty predictions leave the composer empty. Local events
+clears held text. Exhausted Codex quota, other generation failures and empty predictions leave
+the composer with its ordinary placeholder. The same turn is not retried. Local events
 carry only an invalidation. Cloud can read the result on the encrypted, execution-scoped Session
 content path or the rich Session row.

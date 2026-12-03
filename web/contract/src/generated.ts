@@ -10024,7 +10024,7 @@ export const ProjectUnifyStatusValues: readonly ProjectUnifyStatus[] = ["unified
 /**
  * An unaccepted Session composer suggestion, kept outside the draft. The source
  * distinguishes native Claude terminal evidence from a prediction generated for a
- * completed Codex turn.
+ * completed Codex, Gemini or Grok turn.
  */
 export interface PromptSuggestion {
   conversation_id: string

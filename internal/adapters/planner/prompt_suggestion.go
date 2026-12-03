@@ -13,12 +13,12 @@ const suggestionInstructions = `Predict the user's next message after the comple
 
 // SuggestPrompt uses the same small Codex model as voice polishing in a fresh,
 // tool-less invocation. The caller supplies only the selected turn's text.
-func (p Planner) SuggestPrompt(ctx context.Context, assistant, request, reply string, timeout time.Duration) (string, error) {
+func (p Planner) SuggestPrompt(ctx context.Context, request, reply string, timeout time.Duration) (string, error) {
 	input, err := json.Marshal(map[string]string{"user": request, "assistant": reply})
 	if err != nil {
 		return "", err
 	}
-	raw, err := p.runTurn(ctx, assistant, suggestionInstructions, string(input), polishSchema, timeout, "suggestion.json")
+	raw, err := p.runTurn(ctx, "codex", suggestionInstructions, string(input), polishSchema, timeout, "suggestion.json")
 	if err != nil {
 		return "", err
 	}

@@ -239,7 +239,7 @@ func TestPromptSuggestionUsesTheSmallCodexTurn(t *testing.T) {
 			return nil, os.WriteFile(args[output+1], []byte(`{"text":"幫我跑一下測試。"}`), 0600)
 		},
 	}
-	got, err := p.SuggestPrompt(context.Background(), "codex", "先做一個範例。", "已完成範例。", time.Second)
+	got, err := p.SuggestPrompt(context.Background(), "先做一個範例。", "已完成範例。", time.Second)
 	if err != nil || got != "幫我跑一下測試。" {
 		t.Fatalf("suggestion: %q, %v", got, err)
 	}

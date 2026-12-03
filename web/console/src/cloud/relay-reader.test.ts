@@ -2669,7 +2669,7 @@ test("CodeGraph session reads preserve the exact session and reject extra fields
  assert.equal(bad.status,501);assert.equal(client.sessionPageReads.length,1)
 })
 
-for (const assistant of ["claude", "codex"] as const) test(`Cloud restores ${assistant} prompt text from the current authorized execution row`, async () => {
+for (const assistant of ["claude", "codex", "antigravity", "grok"] as const) test(`Cloud restores ${assistant} prompt text from the current authorized execution row`, async () => {
   for (const fleet of [false, true]) {
     const client = new FakeClient()
     const now = 1_000_000
@@ -2699,7 +2699,7 @@ for (const assistant of ["claude", "codex"] as const) test(`Cloud restores ${ass
       held.set("mac-a\u0000s1", rich(extra))
       assert.equal((await drawn()).prompt_suggestion, undefined)
     }
-    if (assistant === "codex") {
+    if (assistant !== "claude") {
       held.set("mac-a\u0000s1", rich({ activity: { at: 998 } }))
       assert.equal((await drawn()).prompt_suggestion, undefined)
     }

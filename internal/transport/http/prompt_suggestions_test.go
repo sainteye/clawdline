@@ -22,7 +22,7 @@ func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
 	now := time.Now()
 	item := session.Session{ID: "%19", PID: os.Getpid(), ExpectedStart: ownrecords.ProcessStart(os.Getpid()),
 		Assistant: session.AssistantCodex, State: session.StateIdle, Backend: session.BackendTmux, ConversationID: "fixture"}
-	item.Activity.CodexCompletedAt = now
+	item.Activity.PromptCompletedAt = now
 	if item.ExpectedStart.IsZero() {
 		t.Skip("no process start observation")
 	}
@@ -48,8 +48,8 @@ func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
 				finished <- id
 			}
 		},
-		model: func(ctx context.Context, assistant, request, reply string, _ time.Duration) (string, error) {
-			started <- assistant + ":" + request + ":" + reply
+		model: func(ctx context.Context, request, reply string, _ time.Duration) (string, error) {
+			started <- request + ":" + reply
 			select {
 			case <-answer:
 				return "Run the fixture tests.", nil
@@ -117,7 +117,7 @@ func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
 	}
 	select {
 	case got := <-started:
-		if got != "codex:Check the fixture:The fixture builds." {
+		if got != "Check the fixture:The fixture builds." {
 			t.Fatalf("model input %q", got)
 		}
 	case <-time.After(time.Second):
@@ -133,7 +133,7 @@ func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
 		t.Fatalf("completed suggestion: %+v", got)
 	}
 	newer := item
-	newer.Activity.CodexCompletedAt = now.Add(time.Millisecond)
+	newer.Activity.PromptCompletedAt = now.Add(time.Millisecond)
 	got := s.promptSuggestions.observe(newer, turn.ID, now.Add(time.Millisecond))
 	if got == nil || got.ID == turn.ID || got.Text != "" {
 		t.Fatalf("old suggestion crossed a turn: %+v", got)
@@ -156,7 +156,7 @@ func TestDisablingCodexPromptSuggestionsCancelsAStartedJob(t *testing.T) {
 	now := time.Now()
 	item := session.Session{ID: "%19", PID: 7, ExpectedStart: now.Add(-time.Second),
 		Assistant: session.AssistantCodex, State: session.StateIdle, ConversationID: "fixture"}
-	item.Activity.CodexCompletedAt = now
+	item.Activity.PromptCompletedAt = now
 	turn, _ := promptTurn(item, now)
 	started := make(chan struct{})
 	cancelled := make(chan struct{})
@@ -168,7 +168,7 @@ func TestDisablingCodexPromptSuggestionsCancelsAStartedJob(t *testing.T) {
 			return "Check the fixture.", "The fixture builds."
 		},
 		changed: func(string) {},
-		model: func(ctx context.Context, _, _, _ string, _ time.Duration) (string, error) {
+		model: func(ctx context.Context, _, _ string, _ time.Duration) (string, error) {
 			close(started)
 			<-ctx.Done()
 			close(cancelled)

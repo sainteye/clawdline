@@ -205,10 +205,12 @@ const PROJECT_ICON = {
 let rotationScenario: { bytes: number; state: string; sent: Record<string, unknown>[]; stage: number } | null = null
 const suggestionTurn = "a".repeat(64)
 const suggestionText = "幫我跑這個範例的測試。"
-let suggestionFixture: { reads: number } | null = null
+let suggestionFixture: { assistant: string; reads: number } | null = null
 
-const suggestedPrompt = (available: boolean) => ({
-  id: suggestionTurn, conversation_id: ROWS[0].sessionId, source: "generated",
+const suggestionSession = (assistant: string) => assistant === "codex" ? ROWS[0] : protocolRow()
+
+const suggestedPrompt = (assistant: string, available: boolean) => ({
+  id: suggestionTurn, conversation_id: suggestionSession(assistant).sessionId, source: "generated",
   state: available ? "available" : "none", observed_at: available ? 2001 : 2000,
   ...(available ? { text: suggestionText } : {}),
 })
@@ -226,9 +228,9 @@ function snapshot() {
       provenance: "fixture",
     },
     sessions: suggestionFixture ? [{
-      ...ROWS[0], assistant: "codex", isClaude: false, execution_generation: "b".repeat(32),
+      ...suggestionSession(suggestionFixture.assistant), assistant: suggestionFixture.assistant, isClaude: false, execution_generation: "b".repeat(32),
       source: { freshness: "current", observed_at: Math.floor(Date.now() / 1000) },
-      prompt_suggestion: workflowSettings.prompt_suggestions ? suggestedPrompt(false) : undefined,
+      prompt_suggestion: workflowSettings.prompt_suggestions ? suggestedPrompt(suggestionFixture.assistant, false) : undefined,
     }] : rotationScenario ? [
       { ...ROWS[0], label: "長對話換手示範（測試資料）", assistant: "codex", isClaude: false,
         state: rotationScenario.state, work_state: "milestone_complete",
@@ -662,10 +664,10 @@ function daemon(): Server {
       }, () => json(res, 400, { error: "invalid_json", detail: "fixture could not read JSON" }))
       return
     }
-    if (suggestionFixture && path === "/v1/sessions/" + encodeURIComponent(TMUX) + "/screen" &&
+    if (suggestionFixture && path === "/v1/sessions/" + encodeURIComponent(suggestionSession(suggestionFixture.assistant).id) + "/screen" &&
       url.searchParams.get("suggestion") === suggestionTurn && req.headers["x-clawdline-session-composer"] === "1") {
       suggestionFixture.reads++
-      return json(res, 200, { screen: { prompt_suggestion: workflowSettings.prompt_suggestions ? suggestedPrompt(true) : undefined } })
+      return json(res, 200, { screen: { prompt_suggestion: workflowSettings.prompt_suggestions ? suggestedPrompt(suggestionFixture.assistant, true) : undefined } })
     }
     if (path === "/v1/events") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" })
@@ -3626,11 +3628,15 @@ for (const key of ["1", "2"]) test(`phone: owned Gemini permission option ${key}
   } finally { protocolMenuScenario = null }
 })
 
-for (const [size, key, code] of [[DESK, "Tab", "Tab"], [PHONE, " ", "Space"]] as const) {
-  test(`Codex prompt suggestion settings and draft acceptance at ${size.width}px`, async () => {
+for (const [assistant, size, key, code] of [
+  ["codex", DESK, "Tab", "Tab"], ["codex", PHONE, " ", "Space"],
+  ["antigravity", DESK, "Tab", "Tab"], ["grok", PHONE, " ", "Space"],
+] as const) {
+  test(`${assistant} prompt suggestion settings and draft acceptance at ${size.width}px`, async () => {
     const { browserContextId } = await browser.send("Target.createBrowserContext")
     const previous = workflowSettings
-    const fixture = { reads: 0 }
+    const fixture = { assistant, reads: 0 }
+    const fragment = "#session=" + encodeURIComponent(suggestionSession(assistant).id)
     suggestionFixture = fixture
     workflowSettings = { ...previous, prompt_suggestions: false }
     const sentBefore = draftSendBodies.length
@@ -3649,7 +3655,7 @@ for (const [size, key, code] of [[DESK, "Tab", "Tab"], [PHONE, " ", "Space"]] as
         const field = `document.querySelector('textarea#msg')`
         const ghost = `document.querySelector('.msg-suggestion')`
         const toggle = `document.querySelector('[role="switch"][aria-labelledby="workflow-prompt_suggestions-title"]')`
-        await tab.go("/" + FRAGMENT[TMUX])
+        await tab.go("/" + fragment)
         await wait(`${field}?.disabled === false`)
         assert.equal(await tab.run(`!!${ghost}`), false)
         assert.equal(fixture.reads, 0)
@@ -3658,7 +3664,7 @@ for (const [size, key, code] of [[DESK, "Tab", "Tab"], [PHONE, " ", "Space"]] as
         await wait(`${toggle}?.getAttribute('aria-checked') === 'false' && !${toggle}.disabled`)
         await tab.run(`${toggle}.click()`)
         await wait(`${toggle}?.getAttribute('aria-checked') === 'true' && !${toggle}.disabled`)
-        await tab.go("/?fixture=editor" + FRAGMENT[TMUX])
+        await tab.go("/?fixture=editor" + fragment)
         await wait(`${ghost}?.textContent === ${JSON.stringify(suggestionText)}`)
         assert.ok(fixture.reads > 0)
         assert.equal(await tab.run(field + ".value"), "")
@@ -3672,7 +3678,7 @@ for (const [size, key, code] of [[DESK, "Tab", "Tab"], [PHONE, " ", "Space"]] as
         await tab.run(`${toggle}.click()`)
         await wait(`${toggle}?.getAttribute('aria-checked') === 'false' && !${toggle}.disabled`)
         const readsAfterDisable = fixture.reads
-        await tab.go("/?fixture=editor" + FRAGMENT[TMUX])
+        await tab.go("/?fixture=editor" + fragment)
         await wait(`${field}?.disabled === false`)
         assert.equal(await tab.run(field + ".value"), suggestionText)
         assert.equal(await tab.run(`!!${ghost}`), false)

@@ -76,8 +76,8 @@ type Activity struct {
 	// ProviderBlock is a current provider refusal, independent of terminal activity.
 	// It is cleared by the next native turn boundary, never by viewing the row.
 	ProviderBlock ProviderBlock
-	// CodexCompletedAt identifies the latest successful Codex turn with a final reply.
-	CodexCompletedAt time.Time
+	// PromptCompletedAt identifies a current, successfully completed prompt with a final reply.
+	PromptCompletedAt time.Time
 	// At is when the record last grew. Meaningful only when Known.
 	At time.Time
 	// ReplyAt is the newest conversation entry a reader of the transcript is

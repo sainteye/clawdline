@@ -200,7 +200,7 @@ func (h *Host) LastActivity(ctx context.Context, s session.Session) session.Acti
 	key := s.ConversationID
 	prev, had := h.movements.get(key)
 	if had && prev.read && prev.size == st.Size() && prev.mod.Equal(st.ModTime()) {
-		return session.Activity{At: prev.at, ReplyAt: prev.replyAt, Evidence: session.EvidenceTranscript, ProviderBlock: prev.block, CodexCompletedAt: prev.completed}
+		return session.Activity{At: prev.at, ReplyAt: prev.replyAt, Evidence: session.EvidenceTranscript, ProviderBlock: prev.block, PromptCompletedAt: prev.completed}
 	}
 
 	data, _, _ := tailData(path, activityTail)
@@ -223,7 +223,7 @@ func (h *Host) LastActivity(ctx context.Context, s session.Session) session.Acti
 			Detail: "no turn this reading could read carried a time of its own",
 		}
 	}
-	return session.Activity{At: at, ReplyAt: prev.replyAt, Evidence: session.EvidenceTranscript, ProviderBlock: prev.block, CodexCompletedAt: prev.completed}
+	return session.Activity{At: at, ReplyAt: prev.replyAt, Evidence: session.EvidenceTranscript, ProviderBlock: prev.block, PromptCompletedAt: prev.completed}
 }
 
 // readReplyAt answers the record's newest reply time and where the rows it

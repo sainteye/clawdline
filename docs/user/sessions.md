@@ -139,11 +139,11 @@ reliable dim styling, truncated native suggestions and ambiguous multiline frame
 Plain iTerm2 captures and Remote Control do not supply this terminal evidence. Claude Code
 decides when to offer a suggestion.
 
-Codex suggestions are available under **Settings → Session → Suggested next messages**
-and are off by default.
-When enabled, a small Codex model reads the latest user message and final reply after a completed
-turn. It uses the selected machine's signed-in Codex account and may use its quota. A turn can
-finish without a suggestion.
+Codex, Gemini and Grok suggestions are available under **Settings → Session → Suggested next
+messages** and are off by default. When enabled, a small Codex model reads the latest user
+message and final reply after a completed turn. All three use the selected machine's Codex
+account quota. A turn can finish without a suggestion, including when the Codex account runs
+out of quota.
 
 **Check:** your message appears in the transcript, and the row goes back to working.
 

@@ -294,9 +294,7 @@ func (h *Host) restore(ctx context.Context, cwd, conversationID string, allowImp
 	c.structuredConfig = stage.structuredConfig
 	c.context = stage.context
 	c.contextKnown, c.listed = stage.contextKnown, stage.listed
-	c.textOrdinal = 0
-	c.textIndex = -1
-	c.textRole = ""
+	c.resetPromptProjection()
 	if needsLoad {
 		// A replay reports what the closed process last said; the new
 		// process is not running any tool that never reported.
@@ -473,6 +471,9 @@ func (c *conversation) project(u antigravityacp.SessionUpdate) (err error) {
 			c.textOrdinal = ordinal
 			c.textRole = role
 			c.changed()
+			if role == "assistant" {
+				c.notePromptReply(ordinal)
+			}
 			return c.saveEntry(ordinal, "", e)
 		}
 		lo, hi := 0, len(e.Text)

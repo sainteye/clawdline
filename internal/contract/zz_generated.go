@@ -8608,7 +8608,7 @@ var ProjectUnifyStatusValues = []ProjectUnifyStatus{ProjectUnifyStatusUnified, P
 
 // An unaccepted Session composer suggestion, kept outside the draft. The source
 // distinguishes native Claude terminal evidence from a prediction generated for
-// a completed Codex turn.
+// a completed Codex, Gemini or Grok turn.
 type PromptSuggestion struct {
 	ConversationID string `json:"conversation_id"`
 	ID             string `json:"id,omitempty"`
