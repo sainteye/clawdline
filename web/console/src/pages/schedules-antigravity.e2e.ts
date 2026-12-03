@@ -172,7 +172,7 @@ class Browser {
 }
 
 type Seen = any
-const PROBE = `(() => ({text:document.body.innerText,workTab:!!document.querySelector('#settings-tab-1'),wide:document.documentElement.scrollWidth,
+const PROBE = `(() => ({text:document.body.innerText,workTab:!!document.querySelector('#settings-nav-session'),wide:document.documentElement.scrollWidth,
  settings:document.querySelector('#settings-antigravity-default-model')?.textContent,
  model:document.querySelector('#schedule-model')?.textContent,
  form:!!document.querySelector('#schedule-form:not([hidden])'),
@@ -364,7 +364,7 @@ for (const [label,width,height,mobile] of [["desktop",1280,800,false],["phone",3
   try{
    await tab.go("/#page=settings")
    await tab.until("settings tabs load",s=>s.text.length>0)
-   await tab.run(`document.querySelector('#settings-tab-1').click()`)
+   await tab.run(`document.querySelector('#settings-nav-session').click()`)
    let seen=await tab.until("saved native model appears",s=>s.settings?.includes("native-synthetic")&&!s.settingsDisabled)
    assert.ok(seen.wide<=width)
    // Native Antigravity models carry their own effort, so Settings offers
@@ -383,10 +383,10 @@ for (const [label,width,height,mobile] of [["desktop",1280,800,false],["phone",3
    await tab.run(`document.querySelector('#settings-default-models [role=option]').click()`)
    await tab.until("explicit native default is saved",s=>s.settings&&!s.settings.includes("native-synthetic")&&!s.settingsDisabled)
    assert.deepEqual(writes.at(-1),{antigravity_default_model:""})
-   await tab.go("/?saved=1#page=settings");await tab.until("settings tabs load",s=>s.workTab);await tab.run(`document.querySelector('#settings-tab-1').click()`)
+   await tab.go("/?saved=1#page=settings");await tab.until("settings tabs load",s=>s.workTab);await tab.run(`document.querySelector('#settings-nav-session').click()`)
    await tab.until("native setting persists on reopening",s=>s.settings&&!s.settings.includes("native-synthetic")&&!s.settingsDisabled)
    for(const state of ["settings-loading","settings-error"]){
-    mode=state;await tab.go("/?state="+state+"#page=settings");await tab.until("settings tabs load",s=>s.workTab);await tab.run(`document.querySelector('#settings-tab-1').click()`)
+    mode=state;await tab.go("/?state="+state+"#page=settings");await tab.until("settings tabs load",s=>s.workTab);await tab.run(`document.querySelector('#settings-nav-session').click()`)
     if(state==="settings-loading") await tab.until("loading controls disabled",s=>s.settingsDisabled===true)
     else await tab.until("failed read disables settings",s=>s.settingsDisabled===true && s.retryDisabled===false && s.settingsSaid?.length>0)
    }

@@ -112,7 +112,7 @@ other app's data.
 
 ### Linux
 
-The same `whisper-cli` backend runs on Linux; there is no Apple first pass there. Open **Settings → Machine → Voice input**.
+The same `whisper-cli` backend runs on Linux; there is no Apple first pass there. Open **Settings → Voice input**.
 The page says independently whether the executable or model is missing, lists every directory this machine searched, and
 offers the model download. On Arch Linux the executable is one package:
 

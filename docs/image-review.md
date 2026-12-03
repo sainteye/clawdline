@@ -1,6 +1,6 @@
 # Optional space-saving image review
 
-Settings → Sessions and access → Integrations offers **Space-saving image review**.
+Settings → Advanced → Integrations offers **Space-saving image review**.
 It is a machine-wide opt-in and is off by default. There is no Project override.
 The setting changes only instructions prepared for subsequent new Sessions and
 children. Existing Sessions and resumes keep their original context. Children

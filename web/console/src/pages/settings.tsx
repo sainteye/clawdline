@@ -19,24 +19,11 @@ import { pushShape, sendPushTest, startPush, subscribePush, togglePush } from ".
 import { legacyState } from "../legacy/overlay-bridge.js"
 import { followsRelay } from "../client.js"
 import { SettingsWindow } from "./settings/window/SettingsWindow.js"
-import { VoiceSettingsCards } from "./settings/window/VoiceSettingsCards.js"
-import { COMPUTER_TAB, MACHINE_FROM, MACHINE_PANES, asksForComputerSettings, nextSettingsTab, settingsPanes } from "./settings/navigation.js"
-import { W } from "./settings/window/copy.js"
+import { addressedSection, sectionScope, type SettingsSection } from "./settings/navigation.js"
+import { SettingsAreas, SettingsNav, areaTitle, navWord } from "./settings/SettingsAreas.js"
 import "./settings/window/window.css"
 import "./settings/page.css"
-import { RemotePairingBlock } from "./settings/RemotePairingBlock.js"
-import { WorkflowSettingsBlock } from "./settings/WorkflowSettingsBlock.js"
-import { IntegrationSettingsBlock } from "./settings/IntegrationSettingsBlock.js"
-import { BrowserSettingsBlock } from "./settings/BrowserSettingsBlock.js"
-import { ComputerSettingsBlock } from "./settings/ComputerSettingsBlock.js"
-import { IssueTrackersBlock } from "./work/IssueSync.js"
-import { BoardBlock } from "./settings/BoardBlock.js"
-import { DoctorBlock } from "../doctor/DoctorBlock.js"
-import { CapacityBlock } from "./settings/CapacityBlock.js"
-import { UpdatePanel } from "../machine/UpdatePanel.js"
 import { asksForUpdatePanel } from "../machine/update-model.js"
-import { DefaultModelsBlock } from "./settings/DefaultModelsBlock.js"
-import { GateSettingsBlock } from "./settings/GateSettingsBlock.js"
 import { nextWord } from "../next-strings.js"
 import { BrowserLanguageControl } from "../ui-language/BrowserLanguageControl.js"
 import { Switch } from "./settings/Switch.js"
@@ -105,19 +92,27 @@ function SettingsPage({ shown }: { shown: boolean }) {
   const T = L.strings
   const cloud = followsRelay()
   const owner = useLocalOwner() === true
-  const [selectedTab, setTab] = useState(() => asksForUpdatePanel(location.hash) ? 2 : asksForComputerSettings(location.hash) ? COMPUTER_TAB : 0)
-  const paneNames = settingsPanes(cloud, owner)
-  const tab = Math.min(selectedTab, paneNames.length - 1)
-  const tabs = [
-    nextWord("settingsGeneralTab"),
-    catalogWord("settings", "workTab"),
-    catalogWord("settings", "statusTab"),
-    catalogWord("workflowSettings", "tab"),
-    nextWord("settingsChromeTab"),
-    catalogWord("computer", "title"),
-    ...(!cloud ? [catalogWord("settings", "machineTab"), W.settingsVoice, W.settingsRemote,
-      W.settingsOrchestrator, ...(owner ? [catalogWord("dispatchPolicy", "navTitle")] : [])] : [W.settingsRemote, W.settingsVoice]),
-  ]
+  // The area on screen. On a phone the page first lists the areas (`listing`)
+  // and opens one when it is picked; an address that names an area opens it.
+  const [section, setSection] = useState<SettingsSection>(() => addressedSection(location.hash, asksForUpdatePanel) ?? "appearance")
+  const [listing, setListing] = useState(() => addressedSection(location.hash, asksForUpdatePanel) === null)
+  const open = (next: SettingsSection) => {
+    setSection(next)
+    setListing(false)
+  }
+  // On a phone the list and the area replace each other, so the keyboard moves
+  // with them instead of staying on a control that just disappeared.
+  const pick = (next: SettingsSection) => {
+    open(next)
+    requestAnimationFrame(() => {
+      const back = document.querySelector<HTMLElement>("#settings .settings-back")
+      if (back && back.offsetParent !== null) back.focus({ preventScroll: true })
+    })
+  }
+  const backToList = () => {
+    setListing(true)
+    requestAnimationFrame(() => document.getElementById(`settings-nav-${section}`)?.focus({ preventScroll: true }))
+  }
   // `enter` has not run until the page has been shown once; before that the
   // blocks it draws are as the markup has them.
   const [entered, setEntered] = useState(false)
@@ -154,8 +149,8 @@ function SettingsPage({ shown }: { shown: boolean }) {
   useEffect(() => {
     if (!shown) return
     const openUpdate = () => {
-      if (asksForUpdatePanel(location.hash)) setTab(2)
-      else if (asksForComputerSettings(location.hash)) setTab(COMPUTER_TAB)
+      const named = addressedSection(location.hash, asksForUpdatePanel)
+      if (named) open(named)
     }
     openUpdate()
     window.addEventListener("hashchange", openUpdate)
@@ -261,45 +256,7 @@ function SettingsPage({ shown }: { shown: boolean }) {
     })
   }
 
-  return (
-    <section
-      className="page page-settings"
-      id="settings"
-      data-page-view="settings"
-      aria-labelledby="settings-title"
-      hidden={!shown}
-    >
-      <div className="sheet" id="settings-sheet">
-        <h2 id="settings-title">{T.webSettings}</h2>
-
-        <div className="settings-tabs" role="tablist" aria-label={T.webSettings}>
-          {tabs.map((title, index) => (
-            <button
-              key={title}
-              id={`settings-tab-${index}`}
-              type="button"
-              role="tab"
-              aria-selected={tab === index}
-              aria-controls={!cloud && index >= MACHINE_FROM ? "settings-machine-pane" : `settings-pane-${index}`}
-              tabIndex={tab === index ? 0 : -1}
-              onClick={(event) => {
-                setTab(index)
-                event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })
-              }}
-              onKeyDown={(event) => {
-                const next = nextSettingsTab(index, event.key, paneNames.length)
-                if (next === null) return
-                event.preventDefault()
-                setTab(next)
-                const button = document.getElementById(`settings-tab-${next}`)
-                button?.focus({ preventScroll: true })
-                button?.scrollIntoView({ block: "nearest", inline: "nearest" })
-              }}
-            >{title}</button>
-          ))}
-        </div>
-
-        <div className="settings-pane" id="settings-pane-0" role="tabpanel" aria-labelledby="settings-tab-0" hidden={tab !== 0}>
+  const appearance = <>
           <div className="settings-grid">
             <div className="settings-column">
 
@@ -464,58 +421,44 @@ function SettingsPage({ shown }: { shown: boolean }) {
 
             </div>
           </div>
-        </div>
+          {!cloud && <div className="block settings-subsection">
+            <b>{navWord("desktopApp")}</b>
+            {shown && section === "appearance" && <SettingsWindow embedded hideNavigation hidePath part="appearance" />}
+          </div>}
+  </>
 
-        <div className="settings-pane" id="settings-pane-1" role="tabpanel" aria-labelledby="settings-tab-1" hidden={tab !== 1}>
-          <div className="settings-grid">
-            <div className="settings-column">
-              <DefaultModelsBlock shown={shown && tab === 1} />
+  return (
+    <section
+      className="page page-settings"
+      id="settings"
+      data-page-view="settings"
+      aria-labelledby="settings-title"
+      hidden={!shown}
+    >
+      <div className="sheet" id="settings-sheet">
+        <h2 id="settings-title">{T.webSettings}</h2>
 
-        <BoardBlock shown={shown} goToPage={goToPage} />
-            </div>
-            <div className="settings-column">
-        <GateSettingsBlock shown={shown && tab === 1} />
-            </div>
+        <div className="settings-layout" data-view={listing ? "list" : "area"}>
+          <SettingsNav section={section} onPick={pick} />
+
+          <div className="settings-content">
+            <button className="settings-back" type="button" onClick={backToList}>
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10 3 5 8l5 5" /></svg>
+              {T.webSettings}
+            </button>
+            <header className="settings-area-head">
+              <div className="settings-area-title">
+                <h3 id="settings-area-title">{areaTitle(section)}</h3>
+                <span className={`settings-scope settings-scope-${sectionScope(section)}`}>
+                  {navWord(sectionScope(section) === "browser" ? "scopeBrowser" : "scopeMachine")}
+                </span>
+              </div>
+              <p className="say">{navWord(section + "Desc")}</p>
+            </header>
+            <SettingsAreas section={section} shown={shown} cloud={cloud} owner={owner} appearance={appearance} goToPage={goToPage} />
           </div>
         </div>
 
-        <div className="settings-pane" id="settings-pane-2" role="tabpanel" aria-labelledby="settings-tab-2" hidden={tab !== 2}>
-          <div className="settings-grid">
-            <div className="settings-column">
-        <UpdatePanel shown={shown && tab === 2} />
-        {shown && tab === 2 && <DoctorBlock />}
-            </div>
-            <div className="settings-column">
-        <CapacityBlock shown={shown} />
-            </div>
-          </div>
-        </div>
-
-        <div className="settings-pane" id="settings-pane-3" role="tabpanel" aria-labelledby="settings-tab-3" hidden={tab !== 3}>
-          <WorkflowSettingsBlock shown={shown && tab === 3} />
-          <IntegrationSettingsBlock shown={shown && tab === 3} />
-          <IssueTrackersBlock shown={shown && tab === 3} />
-        </div>
-        {/* Chrome has its own tab after Session and access (2026-11-14): the order agents try browsers
-            in, new-site notifications, the record and the emergency stop. */}
-        <div className="settings-pane" id="settings-pane-4" role="tabpanel" aria-labelledby="settings-tab-4" hidden={tab !== 4}>
-          <BrowserSettingsBlock shown={shown && tab === 4} />
-        </div>
-        {/* Computer control left the Chrome tab for its own (2026-12-02): it is not a browser setting. */}
-        <div className="settings-pane" id="settings-pane-5" role="tabpanel" aria-labelledby="settings-tab-5" hidden={tab !== COMPUTER_TAB}>
-          <ComputerSettingsBlock shown={shown && tab === COMPUTER_TAB} />
-        </div>
-        {cloud && <div className="settings-pane" id="settings-pane-6" role="tabpanel" aria-labelledby="settings-tab-6" hidden={tab !== 6}>
-          {shown && tab === 6 && <RemotePairingBlock />}
-        </div>}
-        {/* The voice cards travel over Cloud on their own narrow route; the
-            rest of the machine's voice tab (language, model) stays local. */}
-        {cloud && <div className="settings-pane" id="settings-pane-7" role="tabpanel" aria-labelledby="settings-tab-7" hidden={tab !== 7}>
-          {shown && tab === 7 && <div className="sw-window embedded"><div className="sw-column sw-voice"><VoiceSettingsCards shown /></div></div>}
-        </div>}
-        {!cloud && <div className="settings-pane settings-machine-pane" id="settings-machine-pane" role="tabpanel" aria-labelledby={`settings-tab-${tab >= MACHINE_FROM ? tab : MACHINE_FROM}`} hidden={tab < MACHINE_FROM}>
-          {shown && tab >= MACHINE_FROM && <SettingsWindow embedded hideNavigation pane={MACHINE_PANES[Math.max(0, tab - MACHINE_FROM)]} />}
-        </div>}
         <div className="foot">
           <span id="settings-version" style={entered ? { cursor: "pointer" } : undefined} onClick={pressVersion}>
             {version}

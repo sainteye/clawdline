@@ -2,7 +2,7 @@
 
 Doctor joins the running daemon's version, platform, fixed `claude --version` and
 `codex --version` probes, current quota observations and bounded local quota history.
-The entry is **Settings → Status → Doctor**. `clawdline doctor --json` reads the same
+The entry is **Settings → Advanced → Doctor**. `clawdline doctor --json` reads the same
 authenticated `GET /v1/doctor` endpoint. The existing plain `doctor` output remains
 available when diagnosing a daemon that cannot be reached.
 

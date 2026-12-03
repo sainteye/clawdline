@@ -1538,7 +1538,7 @@ test("Settings selects provider model defaults, fits a phone, and restores a ref
     await tab.run(`new Promise((resolve, reject) => {
       const deadline = Date.now() + 5000
       const open = () => {
-        const button = document.getElementById("settings-tab-1")
+        const button = document.getElementById("settings-nav-session")
         if (button) { button.click(); return resolve(true) }
         if (Date.now() > deadline) return reject(new Error("the Work settings tab did not appear"))
         setTimeout(open, 25)
@@ -1641,7 +1641,7 @@ test("Settings selects provider model defaults, fits a phone, and restores a ref
     await tab.run(`new Promise((resolve, reject) => {
       const deadline = Date.now() + 5000
       const open = () => {
-        const button = document.getElementById("settings-tab-1")
+        const button = document.getElementById("settings-nav-session")
         if (button) { button.click(); return resolve(true) }
         if (Date.now() > deadline) return reject(new Error("the Work settings tab did not appear"))
         setTimeout(open, 25)
@@ -3505,59 +3505,73 @@ test("workflow settings explain integration and save the terminal and independen
             await new Promise(resolve => setTimeout(resolve, 30))
           }
         }
-        await waitFor(`!!document.getElementById("settings-tab-3")`)
-        await tab.run(`document.getElementById("settings-tab-3").click()`)
-        const switches = `[role="switch"][aria-labelledby="workflow-dispatch_full_permission-title"], [role="switch"][aria-labelledby="workflow-session_auto_discovery-title"]`
-        await waitFor(`document.querySelectorAll('${switches}').length === 2 && !document.querySelector('${switches}').disabled`)
-        assert.deepEqual(await tab.run(`[...document.querySelectorAll('${switches}')].map(x => x.getAttribute("aria-checked"))`), ["true", "true"])
+        // The block's parts live in three areas now: permissions, dispatch and new Sessions.
+        const area = async (id: string) => {
+          await tab.run(`location.hash = "page=settings&section=${id}"`)
+          await waitFor(`document.getElementById("settings-section-${id}")?.hidden === false`)
+        }
+        const dispatchSwitch = `[role="switch"][aria-labelledby="workflow-dispatch_full_permission-title"]`
+        const discoverySwitch = `[role="switch"][aria-labelledby="workflow-session_auto_discovery-title"]`
+        const picker = "document.getElementById('workflow-terminal-select')"
+        const codexPicker = "document.getElementById('workflow-codex-permission-select')"
+        await area("permissions")
+        await waitFor(`!!document.querySelector('${dispatchSwitch}') && !document.querySelector('${dispatchSwitch}').disabled`)
+        assert.equal(await tab.run(`document.querySelector('${dispatchSwitch}').getAttribute("aria-checked")`), "true")
         assert.equal(await tab.run(`document.querySelectorAll('.workflow-setting-help:not([hidden])').length`), 0)
-        const dispatchHelp = `document.querySelector('#settings-pane-3 [aria-controls="workflow-dispatch_full_permission-help"]')`
+        const dispatchHelp = `document.querySelector('#settings-section-permissions [aria-controls="workflow-dispatch_full_permission-help"]')`
         await waitFor(`(${dispatchHelp}.focus(), document.activeElement === ${dispatchHelp})`)
         await tab.press("Enter")
         await waitFor(`${dispatchHelp}.getAttribute("aria-expanded") === 'true'`)
-        assert.ok(await tab.run(`document.getElementById('workflow-dispatch_full_permission-help').textContent.includes(${JSON.stringify(tag === "en" ? "Running tasks" : "執行中的任務")})`))
-        await tab.run(`document.querySelector('${switches}').click()`)
-        await waitFor(`document.querySelector('${switches}').getAttribute('aria-checked') === 'false' && !document.querySelector('${switches}').disabled`)
+        assert.ok(await tab.run(`document.getElementById('workflow-dispatch_full_permission-help').textContent.includes(${JSON.stringify(tag === "en" ? "future dispatches" : "之後的派工")})`))
+        await tab.run(`document.querySelector('${dispatchSwitch}').click()`)
+        await waitFor(`document.querySelector('${dispatchSwitch}').getAttribute('aria-checked') === 'false' && !document.querySelector('${dispatchSwitch}').disabled`)
         assert.deepEqual(workflowSettings, { dispatch_full_permission: false, session_auto_discovery: true, iterm_integration: true, terminal: "auto", codex_permission_mode: "full" })
-        await tab.run(`document.querySelectorAll('.workflow-info')[1].click()`)
-        await tab.run(`document.querySelectorAll('${switches}')[1].click()`)
-        await waitFor(`document.querySelectorAll('${switches}')[1].getAttribute('aria-checked') === 'false' && !document.querySelector('${switches}').disabled`)
-        assert.deepEqual(workflowSettings, { dispatch_full_permission: false, session_auto_discovery: false, iterm_integration: true, terminal: "auto", codex_permission_mode: "full" })
-        const picker = "document.getElementById('workflow-terminal-select')"
-        assert.equal(await tab.run(`${picker}.value`), "auto")
-        assert.ok(await tab.run(`document.getElementById('workflow-terminal-help').textContent.includes(${JSON.stringify(tag === "en" ? "Want to keep iTerm2 integration" : "想保留 iTerm2 整合")})`))
-        assert.ok(await tab.run(`${picker}.querySelector('[value="tmux"]').textContent.includes(${JSON.stringify(tag === "en" ? "no iTerm2 tab" : "不開 iTerm2 分頁")})`))
-        await tab.run(`${picker}.value = "tmux"; ${picker}.dispatchEvent(new Event("change", { bubbles: true }))`)
-        await waitFor(`${picker}.value === "tmux" && !${picker}.disabled`)
-        assert.deepEqual(workflowSettings, { dispatch_full_permission: false, session_auto_discovery: false, iterm_integration: true, terminal: "tmux", codex_permission_mode: "full" })
-        const codexPicker = "document.getElementById('workflow-codex-permission-select')"
         assert.equal(await tab.run(`${codexPicker}.value`), "full")
         for (const mode of ["native", "auto_review"]) {
           await tab.run(`${codexPicker}.value = "${mode}"; ${codexPicker}.dispatchEvent(new Event("change", { bubbles: true }))`)
           await waitFor(`${codexPicker}.value === "${mode}" && !${codexPicker}.disabled`)
           assert.equal(workflowSettings.codex_permission_mode, mode)
         }
+        await area("dispatch")
+        await waitFor(`!!document.querySelector('${discoverySwitch}') && !document.querySelector('${discoverySwitch}').disabled`)
+        assert.equal(await tab.run(`document.querySelector('${discoverySwitch}').getAttribute("aria-checked")`), "true")
+        await tab.run(`document.querySelector('[aria-controls="workflow-session_auto_discovery-help"]').click()`)
+        await tab.run(`document.querySelector('${discoverySwitch}').click()`)
+        await waitFor(`document.querySelector('${discoverySwitch}').getAttribute('aria-checked') === 'false' && !document.querySelector('${discoverySwitch}').disabled`)
+        assert.deepEqual(workflowSettings, { dispatch_full_permission: false, session_auto_discovery: false, iterm_integration: true, terminal: "auto", codex_permission_mode: "auto_review" })
+        await area("session")
+        await waitFor(`!!${picker} && !${picker}.disabled`)
+        assert.equal(await tab.run(`${picker}.value`), "auto")
+        assert.ok(await tab.run(`document.getElementById('workflow-terminal-help').textContent.includes(${JSON.stringify(tag === "en" ? "Want to keep iTerm2 integration" : "想保留 iTerm2 整合")})`))
+        assert.ok(await tab.run(`${picker}.querySelector('[value="tmux"]').textContent.includes(${JSON.stringify(tag === "en" ? "no iTerm2 tab" : "不開 iTerm2 分頁")})`))
+        await tab.run(`${picker}.value = "tmux"; ${picker}.dispatchEvent(new Event("change", { bubbles: true }))`)
+        await waitFor(`${picker}.value === "tmux" && !${picker}.disabled`)
+        assert.deepEqual(workflowSettings, { dispatch_full_permission: false, session_auto_discovery: false, iterm_integration: true, terminal: "tmux", codex_permission_mode: "auto_review" })
         const bounds = await tab.run(`({ width: innerWidth, page: document.documentElement.scrollWidth })`)
         assert.ok(bounds.page <= bounds.width + 1, `${tag} ${sizeName} workflow overflow: ${JSON.stringify(bounds)}`)
         if (shots) { mkdirSync(shots, { recursive: true }); await tab.shot(`${tag}-${sizeName}-workflow-settings`) }
         await tab.reload()
-        await waitFor(`!!document.getElementById("settings-tab-3")`)
-        await tab.run(`document.getElementById("settings-tab-3").click()`)
-        await waitFor(`document.querySelectorAll('${switches}').length === 2 && !document.querySelector('${switches}').disabled`)
-        assert.deepEqual(await tab.run(`[...document.querySelectorAll('${switches}')].map(x => x.getAttribute('aria-checked'))`), ["false", "false"])
-        assert.equal(await tab.run(`${picker}.value`), "tmux")
+        await area("permissions")
+        await waitFor(`!!document.querySelector('${dispatchSwitch}') && !document.querySelector('${dispatchSwitch}').disabled`)
+        assert.equal(await tab.run(`document.querySelector('${dispatchSwitch}').getAttribute('aria-checked')`), "false")
         assert.equal(await tab.run(`${codexPicker}.value`), "auto_review")
+        await area("dispatch")
+        await waitFor(`!!document.querySelector('${discoverySwitch}') && !document.querySelector('${discoverySwitch}').disabled`)
+        assert.equal(await tab.run(`document.querySelector('${discoverySwitch}').getAttribute('aria-checked')`), "false")
+        await area("session")
+        await waitFor(`!!${picker} && !${picker}.disabled`)
+        assert.equal(await tab.run(`${picker}.value`), "tmux")
         refuseWorkflowWrite = true
         await tab.run(`${picker}.value = "auto"; ${picker}.dispatchEvent(new Event("change", { bubbles: true }))`)
-        await waitFor(`${picker}.value === "tmux" && !${picker}.disabled && !!document.querySelector('.settings-workflow .said').textContent`)
+        await waitFor(`${picker}.value === "tmux" && !${picker}.disabled && !!document.querySelector('#settings-section-session .settings-workflow .said').textContent`)
         assert.equal(workflowSettings.terminal, "tmux")
 
         if (sizeName === "phone" && tag === "zh-Hant") {
           workflowSettings = { dispatch_full_permission: false, session_auto_discovery: false, iterm_integration: true }
           await tab.reload()
-          await waitFor(`!!document.getElementById("settings-tab-3")`)
-          await tab.run(`document.getElementById("settings-tab-3").click()`)
+          await area("session")
           await waitFor(`document.querySelector('.workflow-terminal-row [role="status"]')?.textContent.includes("請更新")`)
+          await area("permissions")
           await waitFor(`document.querySelector('.workflow-codex-permission-row [role="status"]')?.textContent.includes("請先更新")`)
           assert.equal(await tab.run(`!!${picker} || !!${codexPicker}`), false)
         }
@@ -3738,8 +3752,8 @@ test("integration switches persist machine opt-ins and recover failures in both 
         await tab.run(`localStorage.setItem("ui_language", ${JSON.stringify(tag)})`)
         await tab.run(`location.hash = "page=settings"`)
         await tab.reload()
-        await waitFor(`!!document.getElementById("settings-tab-3")`)
-        await tab.run(`document.getElementById("settings-tab-3").click()`)
+        await waitFor(`!!document.getElementById("settings-nav-advanced")`)
+        await tab.run(`document.getElementById("settings-nav-advanced").click()`)
         await waitFor(`!!document.querySelector('.settings-integrations .chip')`)
         assert.equal(await tab.run(`document.querySelector('.settings-integrations [role="switch"]').disabled`), true)
         await tab.run(`document.querySelector('.settings-integrations .chip').click()`)
@@ -3759,8 +3773,8 @@ test("integration switches persist machine opt-ins and recover failures in both 
         await tab.run(`document.querySelector('.settings-integrations .workflow-info').click(); document.querySelectorAll('.settings-integrations .workflow-info')[1].click(); document.querySelector('.settings-integrations').scrollIntoView({block:'start'})`)
         if (shots) { mkdirSync(shots, { recursive: true }); await tab.shot(`${tag}-${sizeName}-integration-settings`) }
         await tab.reload()
-        await waitFor(`!!document.getElementById("settings-tab-3")`)
-        await tab.run(`document.getElementById("settings-tab-3").click()`)
+        await waitFor(`!!document.getElementById("settings-nav-advanced")`)
+        await tab.run(`document.getElementById("settings-nav-advanced").click()`)
         await waitFor(`!document.querySelector('${switches}')?.disabled`)
         assert.deepEqual(await tab.run(`[...document.querySelectorAll('${switches}')].map(x => x.getAttribute('aria-checked'))`), ["true", "true", "false"])
         refuseIntegrationWrite = true
@@ -3789,8 +3803,8 @@ test("space-saving image switch explains the trade-off and persists new-executio
     await tab.go("/")
     await tab.run(`localStorage.setItem("ui_language", ${JSON.stringify(tag)}); location.hash="page=settings"`)
     await tab.reload()
-    await waitFor(`!!document.getElementById("settings-tab-3")`)
-    await tab.run(`document.getElementById("settings-tab-3").click()`)
+    await waitFor(`!!document.getElementById("settings-nav-advanced")`)
+    await tab.run(`document.getElementById("settings-nav-advanced").click()`)
     const button = `[aria-labelledby="integration-space_saving_images-title"][role="switch"]`
     await waitFor(`!!document.querySelector('${button}') && !document.querySelector('${button}').disabled`)
     assert.equal(await tab.run(`document.querySelector('${button}').getAttribute("aria-checked")`),"false")
@@ -3803,8 +3817,8 @@ test("space-saving image switch explains the trade-off and persists new-executio
     assert.deepEqual(integrationWrites,[{space_saving_images:true}])
     if(shots)await tab.shot(`${tag}-${sizeName}-space-images-on`)
     await tab.reload()
-    await waitFor(`!!document.getElementById("settings-tab-3")`)
-    await tab.run(`document.getElementById("settings-tab-3").click()`)
+    await waitFor(`!!document.getElementById("settings-nav-advanced")`)
+    await tab.run(`document.getElementById("settings-nav-advanced").click()`)
     await waitFor(`document.querySelector('${button}')?.getAttribute('aria-checked')==='true' && !document.querySelector('${button}').disabled`)
     await tab.run(`document.querySelector('${button}').click()`)
     await waitFor(`document.querySelector('${button}').getAttribute('aria-checked')==='false' && !document.querySelector('${button}').disabled`)
@@ -3833,8 +3847,8 @@ test("workflow profile picker saves only the selected profile and preserves Code
         await tab.go("/")
         await tab.run(`localStorage.setItem("ui_language", ${JSON.stringify(tag)}); location.hash = "page=settings"`)
         await tab.reload()
-        await waitFor(`!!document.getElementById("settings-tab-3")`)
-        await tab.run(`document.getElementById("settings-tab-3").click()`)
+        await waitFor(`!!document.getElementById("settings-nav-advanced")`)
+        await tab.run(`document.getElementById("settings-nav-advanced").click()`)
         await waitFor(`!!document.getElementById("workflow-profile-select")`)
         const select = `document.getElementById("workflow-profile-select")`
         assert.deepEqual(await tab.run(`[...${select}.options].map(x=>[x.value,x.disabled])`), [["clawdline",false],["superpowers",false],["poteto",false]])
@@ -3860,8 +3874,8 @@ test("workflow profile picker saves only the selected profile and preserves Code
         assert.ok(bounds.page <= bounds.width + 1, `settings overflow ${tag}/${sizeName}`)
         await tab.shot(`workflow-${tag}-${sizeName}-settings`)
         await tab.reload()
-        await waitFor(`!!document.getElementById("settings-tab-3")`)
-        await tab.run(`document.getElementById("settings-tab-3").click()`)
+        await waitFor(`!!document.getElementById("settings-nav-advanced")`)
+        await tab.run(`document.getElementById("settings-nav-advanced").click()`)
         await waitFor(`!!${select}`)
         assert.equal(await tab.run(`${select}.value`), "poteto")
         await choose("clawdline")

@@ -1,6 +1,6 @@
 # Defaults for new sessions
 
-The website Settings page is the primary entry. Its Work tab reads and writes
+The website Settings page is the primary entry. Its New Sessions area reads and writes
 `/v1/settings/default-models`, including over the existing paired Cloud path. The
 narrow route exposes model defaults and provider model choices; it does not expose
 unrelated machine settings. A local console or a paired device with send authority
@@ -25,7 +25,7 @@ An absent or malformed setting never borrows a value from another provider.
 
 The route still answers `models` lists, built from the daemon's
 [model catalog](model-catalog.md), for older consoles. This console does not read
-them: both Settings pickers (the Work tab and "Defaults for new sessions") take their
+them: both Settings pickers (the New Sessions area and "Defaults for new sessions") take their
 options and efforts from the catalog itself (`web/console/src/model-catalog`), and
 read this route only for the saved values. The website offers the agent default and
 a validated saved model without inventing model names, context sizes, quota, or prices. Settings

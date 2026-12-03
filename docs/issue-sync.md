@@ -115,7 +115,7 @@ on 2026-11-01; the form links to Atlassian's token page, and the token is checke
 5. Jira Cloud: API token, project and issue-type choice, discovery of the done transition.
    *(steps 3–5 done: `internal/adapters/githubissues/issues.go`, `internal/adapters/jiraissues`,
    `internal/app/issuesync`, `POST /v1/issue-sync/<id>/retry`, `/v1/integrations/jira` and
-   `/v1/integrations/jira/projects`; Settings → Session and access → Issue trackers.)*
+   `/v1/integrations/jira/projects`; Settings → Board and to-dos → Issue trackers.)*
 6. End-to-end on a real test repository and Jira test project, with browser evidence. *(Jira done
    2026-11-01 on an isolated daemon against a real Jira Cloud site: an item created with Jira sync
    stayed `waiting`; at `implementing` the reconciler opened the issue with the title, description

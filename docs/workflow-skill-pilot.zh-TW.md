@@ -8,7 +8,7 @@ Current machine selection, frozen launch records and Poteto adaptation are descr
 
 ## 範圍與啟用方式
 
-設定 → Session 與存取 → 整合提供兩個獨立開關：工作流程技能與 Graphify，均**預設關閉**。
+設定 → 進階 → 整合提供兩個獨立開關：工作流程技能與 Graphify，均**預設關閉**。
 這是機器設定，適用這台機器上所有專案，不是瀏覽器偏好或個別專案設定。
 儲存後，由 Clawdline 新開啟的 Claude／Codex Session（包含 broker 建立的 child 與新 Root）
 會讀取目前開關，不需重啟 daemon。已執行或續接的 Session 保留原先上下文，關閉無法收回

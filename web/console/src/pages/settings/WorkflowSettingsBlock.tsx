@@ -28,10 +28,22 @@ const readTargetSettings = (target: MachineFetch) => readWorkflowSettings(target
 const drawnSnapshot = (read: ReadState<WorkflowSettingsSnapshot>) =>
   read.status === "ready" || read.status === "idle" ? read.data ?? null : null
 
-export function WorkflowSettingsBlock({ shown, codexOnly = false, machine }: {
+const SWITCH_KEYS = ["dispatch_full_permission", "session_auto_discovery", "iterm_integration", "gemini_step_explanations", "grok_full_permission", "session_todo_auto_take", "warm_shells", "bot_decision_items"] as const
+/** One drawn part of this block: the Codex permission picker, one switch, or the tool suggestions row. */
+export type WorkflowRow = "codex_permission" | typeof SWITCH_KEYS[number] | "tool_suggestions"
+const ALL_ROWS: readonly WorkflowRow[] = ["codex_permission", ...SWITCH_KEYS, "tool_suggestions"]
+
+/**
+ * `rows` draws only those parts, under `title`, so Settings can show each part
+ * in the area it belongs to. Every part still reads and saves through this one
+ * block's request, so a split block behaves as the whole one did.
+ */
+export function WorkflowSettingsBlock({ shown, codexOnly = false, machine, rows, title }: {
   shown: boolean
   codexOnly?: boolean
   machine?: ReturnType<typeof captureMachineFetch>
+  rows?: readonly WorkflowRow[]
+  title?: string
 }) {
   const [saving, setSaving] = useState(false)
   const [said, setSaid] = useState("")
@@ -77,10 +89,11 @@ export function WorkflowSettingsBlock({ shown, codexOnly = false, machine }: {
   }
 
   const codexPickerID = codexOnly ? "approval-codex-permission-select" : "workflow-codex-permission-select"
+  const drawn = new Set<WorkflowRow>(codexOnly ? ["codex_permission"] : rows ?? ALL_ROWS)
   return <div className="block settings-workflow" aria-busy={busy}>
-    {!codexOnly && <><b>{word("tab")}</b>
-      <p className="say">{word("introWithITerm")}</p></>}
-    <div className="workflow-setting">
+    {!codexOnly && (rows ? title && <b>{title}</b> : <><b>{word("tab")}</b>
+      <p className="say">{word("introWithITerm")}</p></>)}
+    {drawn.has("codex_permission") && <div className="workflow-setting">
       <div className="workflow-setting-row workflow-codex-permission-row">
         <label htmlFor={codexPickerID}>{word("codexPermissionTitle")}</label>
         {snapshot?.codex_permission_mode ? <span className="workflow-profile-picker">
@@ -97,8 +110,8 @@ export function WorkflowSettingsBlock({ shown, codexOnly = false, machine }: {
       {snapshot?.codex_permission_mode && <p className="say" id={codexPickerID + "-help"}>
         {word("codexPermissionHelp_" + snapshot.codex_permission_mode)}
       </p>}
-    </div>
-    {!codexOnly && (["dispatch_full_permission", "session_auto_discovery", "iterm_integration", "gemini_step_explanations", "grok_full_permission", "session_todo_auto_take", "warm_shells", "bot_decision_items"] as const).map(key => {
+    </div>}
+    {SWITCH_KEYS.filter(key => drawn.has(key)).map(key => {
       const id = "workflow-" + key
       const title = word(key + "Title")
       const expanded = open === key
@@ -141,7 +154,7 @@ export function WorkflowSettingsBlock({ shown, codexOnly = false, machine }: {
         </>}
       </div>
     })}
-    {!codexOnly && shown && <ToolSuggestionsSetting />}
+    {drawn.has("tool_suggestions") && shown && <ToolSuggestionsSetting />}
     <p className="said" role="status" aria-live="polite">{shownSaid}</p>
     {!snapshot && !busy && <button type="button" className="chip" onClick={() => setRetry(value => value + 1)}>{word("retry")}</button>}
   </div>

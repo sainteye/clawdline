@@ -907,11 +907,9 @@ test("the default-model block stays visible on Cloud and asks only its narrow ro
   assert.equal(writeRoute("POST", "/v1/notification-rules")?.word, "notification-rules-update")
 })
 
-test("the work-gate block stays visible on Cloud and asks only its narrow route", () => {
+test("the work-gate and workflow blocks ask only their narrow routes over Cloud", () => {
   const block = readFileSync(resolve(console_, "src/pages/settings/GateSettingsBlock.tsx"), "utf8")
-  const page = readFileSync(resolve(console_, "src/pages/settings.tsx"), "utf8")
   const api = readFileSync(resolve(console_, "src/pages/settings/api.ts"), "utf8")
-  assert.match(page, /<GateSettingsBlock shown=\{shown && tab === 1\} \/>/)
   assert.equal(writeRoute("GET", "/v1/settings/work-gates")?.word, "work-gate-settings")
   assert.equal(writeRoute("GET", "/v1/settings/workflow")?.word, "workflow-settings")
   assert.equal(writeRoute("POST", "/v1/settings/work-gates")?.word, "work-gate-settings-update")

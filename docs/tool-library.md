@@ -37,7 +37,7 @@ layouts retain these sizes and reflow the cards; form fields use 16 px text.
 
 ## Suggestions before substantial tasks
 
-Settings → Workflow and the tool library share the machine setting
+Settings → New Sessions (tool suggestions) and the tool library share the machine setting
 `tool_library_suggestions_enabled`, off by default. It uses the narrow
 `/v1/settings/integrations` read/write contract and the full settings contract;
 Cloud carries the same boolean through the existing integration-settings operation.

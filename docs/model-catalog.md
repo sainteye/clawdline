@@ -76,7 +76,7 @@ Consumers:
 
 - Bots settings (`project-assistants/BotsSettingsModal.tsx` `ModelSelect`), through the
   captured Bot source.
-- Settings, Work tab (`pages/settings/window/SettingsWindow.tsx`) and "Defaults for new
+- Settings, New Sessions area (`pages/settings/DefaultModelsBlock.tsx`) and "Defaults for new
   sessions" (`pages/settings/DefaultModelsBlock.tsx`): models and the Codex effort. The saved
   values still come from and go to `/v1/settings/default-models`.
 - The Board's per-launch row (`pages/work/WorkModelChoice.tsx`, used by `pages/work/WorkV2.tsx`

@@ -57,6 +57,12 @@ import { askShell } from "../shell.js"
 import { RemotePairingBlock } from "../RemotePairingBlock.js"
 import { WorkflowSettingsBlock } from "../WorkflowSettingsBlock.js"
 import { DispatchPolicyPane } from "./DispatchPolicyPane.js"
+import {
+  agentLanguageRows, autoNameRow, botsRow, compactWindowRow, mascotRow, notchRow, orchestratorCloseRow, orchestratorEnabledRow,
+  orchestratorMaxRow, orchestratorNotifyRow, orchestratorPermissionRow, partPane, terminalRow, type RowContext, type SettingsPart,
+} from "./rows.js"
+
+export type { SettingsPart } from "./rows.js"
 
 /**
  * Retained machine panes for the local browser console. The standalone macOS
@@ -77,10 +83,13 @@ const VOICE_ENABLED = true
 const HOOKS_ENABLED = false
 
 
-export function SettingsWindow({ embedded = false, pane, hideNavigation = false }: {
+export function SettingsWindow({ embedded = false, pane, part, hideNavigation = false, hidePath = false }: {
   embedded?: boolean
   pane?: SettingsPane
+  part?: SettingsPart
   hideNavigation?: boolean
+  /** Leave out the configuration file's path, which the page shows in one area only. */
+  hidePath?: boolean
 } = {}) {
   const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null)
   const models = useMachineModelCatalog()
@@ -331,6 +340,8 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
     },
   })
 
+  const rows: RowContext = { now, pick, flip, change, shell, snapshot, snapshotRef, setSaid }
+
   // MARK: the tabs
 
   const panes = [generalPane, ...(INPUT_BAR_ENABLED ? [barPane] : []), ...(VOICE_ENABLED ? [voicePane] : []), remotePane, orchestratorPane, () => <DispatchPolicyPane />, () => <div className="sw-column"><WorkflowSettingsBlock shown /></div>, ...(HOOKS_ENABLED ? [hooksPane] : [])]
@@ -349,9 +360,6 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
     const ids = scopeIds()
     const global = String(now("scope_app")) === ""
     const named = new Map((shell?.apps ?? []).map((app) => [app.id, app]))
-    const naming = now("codex_auto_name")
-      ? String(now("auto_name_assistant"))
-      : "off"
     return (
       <>
         <div className="sw-column">
@@ -388,41 +396,9 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
           {!embedded && <Row label={catalogWord("ui", "language")} hint={catalogWord("ui", "browserOnly")}>
             <BrowserLanguageControl id="settings-window-ui-language" compact />
           </Row>}
-          <Row label={catalogWord("ui", "agentLanguage")} hint={catalogWord("ui", "agentLanguageHint")}>
-            <PopUp
-              label={catalogWord("ui", "agentLanguage")}
-              value={String(now("language"))}
-              options={languages()}
-              onPick={pick("language")}
-            />
-          </Row>
-          {String(now("language")) !== "auto" && !CATALOG_TAGS.includes(String(now("language")) as (typeof CATALOG_TAGS)[number]) ? (
-            <p className="sw-said" role="status">{catalogWord("ui", "unsupportedAgentHint")}</p>
-          ) : null}
-          <Row label={W.menuMascot}>
-            <PopUp
-              label={W.menuMascot}
-              value={String(now("mascot"))}
-              options={(shell?.mascots?.length ? shell.mascots : window.__clawdlineShell?.settings?.mascots?.length ? window.__clawdlineShell.settings.mascots : [String(now("mascot"))]).map((name) => ({
-                label: name,
-                value: name,
-              }))}
-              onPick={pick("mascot")}
-            />
-          </Row>
-          <Row label={W.settingsSessionTerminal} hint={supportsITermIntegration(snapshot) ? W.settingsSessionTerminalConsentHint : W.settingsSessionTerminalHint}>
-            <PopUp
-              label={W.settingsSessionTerminal}
-              value={String(now("terminal"))}
-              options={[
-                { label: W.settingsAuto, value: "auto" },
-                { label: "iTerm2", value: "iterm" },
-                { label: W.settingsITermNative, value: "iterm_native" },
-                { label: catalogWord("workflowSettings", "terminalOption_tmux"), value: "tmux" },
-              ]}
-              onPick={pick("terminal")}
-            />
-          </Row>
+          {agentLanguageRows(rows)}
+          {mascotRow(rows)}
+          {terminalRow(rows)}
           {INPUT_BAR_ENABLED && <><Row label={W.settingsScopeGlobal}>
             <Switch
               label={W.settingsScopeGlobal}
@@ -515,30 +491,8 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
             <CatalogModelMenu agent="antigravity" compact catalog={models} label={catalogWord("next", "defaultAntigravityModel")} value={String(now("antigravity_default_model"))}
               onPick={value => void change({ antigravity_default_model: value })} />
           </Row></>}
-          <Row label={W.settingsCodexAutoName} hint={W.settingsCodexAutoNameHint}>
-            <PopUp
-              label={W.settingsCodexAutoName}
-              value={naming}
-              options={[
-                { label: W.settingsOff, value: "off" },
-                { label: W.settingsAutoNameSession, value: "session" },
-                { label: ASSISTANT_LABEL.codex, value: "codex" },
-                { label: ASSISTANT_LABEL.claude, value: "claude" },
-                { label: ASSISTANT_LABEL.antigravity, value: "antigravity" },
-                { label: W.settingsAutoNameAuto, value: "auto" },
-              ]}
-              onPick={(value) => {
-                // One control, three states, and no impossible pair of an off
-                // switch beside a still-selected provider: off remembers who it
-                // was, so turning it back on does not change whose quota it spends.
-                if (value === "off") void change({ codex_auto_name: false })
-                else void change({ codex_auto_name: true, auto_name_assistant: value })
-              }}
-            />
-          </Row>
-          <Row label={W.settingsNotch} hint={W.settingsNotchHint}>
-            <Switch label={W.settingsNotch} on={!!now("notch")} onChange={flip("notch")} />
-          </Row>
+          {autoNameRow(rows)}
+          {notchRow(rows)}
         </div>
       </>
     )
@@ -1136,7 +1090,6 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
   }
 
   function orchestratorPane() {
-    const linger = Number(now("orchestrator_child_linger"))
     const planning = !!now("planning_gate")
     const verification = !!now("verify_gate")
     const gateMode = gateModeText(planning, verification)
@@ -1144,16 +1097,8 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
     return (
       <>
         <div className="sw-column">
-          <Row label={W.settingsOrchestratorEnabled} hint={W.settingsOrchestratorEnabledHint} first>
-            <Switch
-              label={W.settingsOrchestratorEnabled}
-              on={!!now("orchestrator_enabled")}
-              onChange={flip("orchestrator_enabled")}
-            />
-          </Row>
-          <Row label={W.settingsBots} hint={W.settingsBotsHint}>
-            <Switch label={W.settingsBots} on={!!now("project_assistants_enabled")} onChange={flip("project_assistants_enabled")} />
-          </Row>
+          {orchestratorEnabledRow(rows, true)}
+          {botsRow(rows)}
           {!embedded && <><Row label={catalogWord("literal", "bc9e50e8ee8c")} hint={catalogWord("literal", "7daab4ee36ab")}>
             <Switch label={catalogWord("literal", "bc9e50e8ee8c")} on={planning} onChange={flip("planning_gate")} />
           </Row>
@@ -1168,65 +1113,11 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
               <p>{mode.description}</p>
             </li>)}</ul>
           </section></>}
-          <Row label={W.settingsOrchestratorMax} hint={W.settingsOrchestratorMaxHint}>
-            <PopUp
-              label={W.settingsOrchestratorMax}
-              value={String(now("orchestrator_max_children"))}
-              options={Array.from({ length: 10 }, (_, i) => ({ label: String(i + 1), value: String(i + 1) }))}
-              onPick={(value) => void change({ orchestrator_max_children: Number(value) })}
-            />
-          </Row>
-          <Row label={W.settingsOrchestratorPermission} hint={W.settingsOrchestratorPermissionHint}>
-            <PopUp
-              label={W.settingsOrchestratorPermission}
-              value={String(now("orchestrator_permission"))}
-              options={[
-                { label: W.settingsOrchestratorPermissionAsk, value: "ask" },
-                { label: W.settingsOrchestratorPermissionEdits, value: "edits" },
-                { label: W.settingsOrchestratorPermissionFull, value: "full" },
-              ]}
-              onPick={pick("orchestrator_permission")}
-            />
-          </Row>
-          <Row label={W.settingsOrchestratorNotify} hint={W.settingsOrchestratorNotifyHint}>
-            <Switch
-              label={W.settingsOrchestratorNotify}
-              on={!!now("orchestrator_notify_root")}
-              onChange={flip("orchestrator_notify_root")}
-            />
-          </Row>
-          <Row label={W.settingsOrchestratorClose} hint={W.settingsOrchestratorCloseHint}>
-            <PopUp
-              label={W.settingsOrchestratorClose}
-              // A hand-edited value between the stops shows as the nearest one
-              // and is left alone until this control is touched.
-              value={linger < 0 ? "-1" : linger === 0 ? "0" : "180"}
-              options={[
-                { label: W.settingsOrchestratorCloseNow, value: "0" },
-                { label: W.settingsOrchestratorCloseLinger, value: "180" },
-                { label: W.settingsOrchestratorCloseKeep, value: "-1" },
-              ]}
-              onPick={(value) => void change({ orchestrator_child_linger: Number(value) })}
-            />
-          </Row>
-          <Row label={W.settingsCompactWindow} hint={W.settingsCompactWindowHint}>
-            <MemoField
-              label={W.settingsCompactWindow}
-              value={compactWindowText(Number(now("claude_auto_compact_window")))}
-              example="200000"
-              onCommit={(text) => {
-                const asked = compactWindowValue(text)
-                if (!("value" in asked)) {
-                  setSaid(
-                    fill(W.settingsCompactWindowInvalid, { min: String(COMPACT_MIN), max: String(COMPACT_MAX) }),
-                  )
-                  return
-                }
-                if (asked.value === Number(reading(snapshotRef.current, "claude_auto_compact_window"))) return
-                void change({ claude_auto_compact_window: asked.value })
-              }}
-            />
-          </Row>
+          {orchestratorMaxRow(rows)}
+          {orchestratorPermissionRow(rows)}
+          {orchestratorNotifyRow(rows)}
+          {orchestratorCloseRow(rows)}
+          {compactWindowRow(rows)}
         </div>
         <div className="sw-column" />
       </>
@@ -1333,12 +1224,12 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
     )
   }
 
-  const Pane = panes[tab]
+  const Pane = part ? () => partPane(rows, part) : panes[tab]
   return (
     <div className={embedded ? "sw-window embedded" : "sw-window"}>
       {!hideNavigation && <TabStrip titles={titles} current={tab} onPick={setTab} />}
       <div className="sw-scroll">
-        <div className="sw-pane" id={`sw-pane-${tab}`} role={hideNavigation ? undefined : "tabpanel"} aria-labelledby={hideNavigation ? undefined : `sw-tab-${tab}`}>
+        <div className="sw-pane" id={part ? `sw-part-${part}` : `sw-pane-${tab}`} role={hideNavigation ? undefined : "tabpanel"} aria-labelledby={hideNavigation ? undefined : `sw-tab-${tab}`}>
           {Pane()}
         </div>
       </div>
@@ -1350,7 +1241,7 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
       {/* Where the file is. Text, not a button — this window is not the whole of
           the settings and should not pretend to be, and the one thing somebody
           needs in order to reach the rest is to know where to look. */}
-      <div className="sw-foot">
+      {!hidePath && <div className="sw-foot">
         <span
           className="sw-foot-path"
           title={shell?.configPath ?? snapshot?.path ?? ""}
@@ -1358,7 +1249,7 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
         >
           {shell?.configPath ?? snapshot?.path ?? ""}
         </span>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -1447,31 +1338,6 @@ function AddApp({
  */
 function hotkeyText(spec: string): string {
   return spec || W.settingsOff
-}
-
-/**
- * `languagePopUp` (`Settings.swift`): the tags the catalog resolves, each shown
- * in its own language, because a list of languages written in a language you do
- * not read is not a list you can pick from. The names come from the platform's
- * own table, as they do there — `Locale.localizedString(forIdentifier:)` on that
- * side, `Intl.DisplayNames` on this one — rather than being written out here,
- * where they would be fourteen strings nobody in this repository can proofread.
- */
-const LANGUAGE_TAGS = ["en", "zh-Hant", "zh-Hans", "ja", "ko", "es", "pt", "fr", "de", "ru", "it", "hi", "id", "tr"]
-
-function languages() {
-  return [
-    { label: W.settingsAuto, value: "auto" },
-    ...LANGUAGE_TAGS.map((tag) => {
-      let name = tag
-      try {
-        name = new Intl.DisplayNames([tag], { type: "language" }).of(tag) ?? tag
-      } catch {
-        /* a runtime without the table shows the tag, which is still a thing you can pick */
-      }
-      return { label: name.charAt(0).toUpperCase() + name.slice(1), value: tag }
-    }),
-  ]
 }
 
 /**

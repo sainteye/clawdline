@@ -60,7 +60,7 @@ web/console/src/pages/schedules.tsx	Schedule	827	182
 web/console/src/pages/schedules.tsx	ScheduleHistory	517	115
 web/console/src/pages/schedules.tsx	Schedules	265	62
 web/console/src/pages/settings/BrowserSettingsBlock.tsx	BrowserSettingsBlock	110	32
-web/console/src/pages/settings/window/SettingsWindow.tsx	SettingsWindow	314	138
+web/console/src/pages/settings/window/SettingsWindow.tsx	SettingsWindow	303	130
 web/console/src/pages/terminal/CloudTerminalPage.tsx	CloudTerminalPage	411	111
 web/console/src/pages/terminal/TerminalView.tsx	TerminalView	394	97
 web/console/src/pages/work/WorkV2.tsx	WorkCard	150	56

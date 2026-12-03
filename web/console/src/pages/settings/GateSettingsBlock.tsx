@@ -97,18 +97,18 @@ export function GateSettingsBlock({ shown }: { shown: boolean }) {
 
   return (
     <div className="block settings-gates" id="settings-work-gates" aria-busy={busy !== null}>
-      <b id="settings-work-gates-title">{catalogWord("literal", "6eded7a7db6a")}</b>
+      <b id="settings-work-gates-title">{catalogWord("settingsNav", "gateTitle")}</b>
       <p className="say">
         {catalogWord("literal", "dff03055ebea")}
       </p>
       {toggle(
         "planning_gate",
-        catalogWord("literal", "2df24b862ead"),
+        catalogWord("settingsNav", "gatePlanning"),
         catalogWord("literal", "3a75f2cb35d9"),
       )}
       {toggle(
         "verify_gate",
-        catalogWord("literal", "f7b57f4896e3"),
+        catalogWord("settingsNav", "gateVerify"),
         catalogWord("literal", "c2a3e5a9d8e2"),
       )}
       {current ? (

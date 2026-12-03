@@ -22,20 +22,20 @@ export const REVIEW_SURFACES: Surface[] = [
   { id: 'device-remove-oldest', origin: 'cloud', path: '/', state: 'device-limit', ready: '#cloud-devices', action: 'device-remove-oldest' },
   { id: 'board-detail', origin: 'app', path: '/#page=work', state: 'ready', ready: '.work-card-summary', action: 'board-detail' },
   { id: 'board-edit', origin: 'app', path: '/#page=work', state: 'ready', ready: '.work-card-summary', action: 'board-edit' },
-  { id: 'dispatch-policy', origin: 'app', path: '/#page=settings', state: 'ready', ready: '[role="tablist"]', action: 'dispatch-policy' },
-  { id: 'capacity-loaded', origin: 'app', path: '/#page=settings', state: 'ready', ready: '#settings [role="tablist"]', action: 'capacity-loaded' },
-  { id: 'machine-remote', origin: 'app', path: '/#page=settings', state: 'ready', ready: '[role="tablist"]', action: 'machine-remote' },
+  { id: 'dispatch-policy', origin: 'app', path: '/#page=settings&section=advanced', state: 'ready', ready: '#settings-section-advanced:not([hidden])', action: 'dispatch-policy' },
+  { id: 'capacity-loaded', origin: 'app', path: '/#page=settings&section=advanced', state: 'ready', ready: '#settings-section-advanced:not([hidden])', action: 'capacity-loaded' },
+  { id: 'machine-remote', origin: 'app', path: '/#page=settings&section=remote', state: 'ready', ready: '#settings-section-remote:not([hidden])', action: 'machine-remote' },
   { id: 'devices-loaded', origin: 'app', path: '/#page=devices', state: 'ready', ready: '#devices .device-card', action: 'devices-loaded' },
   { id: 'sessions', origin: 'app', path: '/', state: 'ready', ready: '#rows > .row' },
   { id: 'navigation', origin: 'app', path: '/', state: 'ready', ready: '#brand', action: 'navigation' },
   { id: 'session-detail-composer', origin: 'app', path: '/#session=review-session', state: 'ready', ready: '#composer' },
   { id: 'session-plan-card', origin: 'app', path: '/#session=review-session', state: 'ready', ready: '.plan-card' },
   ...['settings', 'playbook', 'notifications', 'work', 'projects', 'plan', 'documents'].map(id => ({ id, origin: 'app' as const, path: '/#page=' + id, state: 'ready' as const, ready: `[data-page-view="${id}"]:not([hidden])` })),
-  { id: 'machine-language-menu', origin: 'app', path: '/#page=settings', state: 'ready', ready: '[role="tablist"]', action: 'machine-language-menu' },
-  { id: 'machine-voice', origin: 'app', path: '/#page=settings', state: 'ready', ready: '[role="tablist"]', action: 'machine-voice' },
+  { id: 'machine-language-menu', origin: 'app', path: '/#page=settings&section=appearance', state: 'ready', ready: '#settings-section-appearance:not([hidden])', action: 'machine-language-menu' },
+  { id: 'machine-voice', origin: 'app', path: '/#page=settings&section=voice', state: 'ready', ready: '#settings-section-voice:not([hidden])', action: 'machine-voice' },
   { id: 'cloud-pairing-open', origin: 'cloud', path: '/', state: 'pairing', ready: '#cloud-pair-start', action: 'cloud-pairing-open' },
   { id: 'send-unknown', origin: 'app', path: '/#session=review-session', state: 'ready', ready: '#composer', action: 'send-unknown' },
-  { id: 'machine-settings', origin: 'app', path: '/#page=settings', state: 'ready', ready: '[role="tablist"]' },
+  { id: 'machine-settings', origin: 'app', path: '/#page=settings', state: 'ready', ready: '.settings-nav' },
   { id: 'playbook-editor', origin: 'app', path: '/#page=playbook', state: 'ready', ready: '.playbook-primary', action: 'playbook-editor' },
   { id: 'board-modal', origin: 'app', path: '/#page=work', state: 'ready', ready: '#work .work-head-tools button', action: 'board-modal' },
   { id: 'project-files', origin: 'app', path: '/#page=projects', state: 'ready', ready: '.project-row-settings', action: 'project-files' },
@@ -274,20 +274,17 @@ test('candidate localization browser review', { timeout: 3_000_000 }, async () =
               }
             }
             if (surface.action === 'dispatch-policy') {
-              await page.getByRole('tab').last().click()
               await page.locator('.sw-policy textarea:not([disabled])').waitFor()
               assert.ok((await page.locator('.sw-policy textarea').inputValue()).includes('Synthetic local additions'))
               await page.locator('.sw-policy summary').click()
               assert.ok((await page.locator('.sw-policy pre').innerText()).includes('Synthetic dispatch rules'))
             }
             if (surface.action === 'capacity-loaded') {
-              await page.locator('#settings [role="tab"]').nth(2).click()
               await page.locator('#settings-capacity-all').click()
               await page.locator('.cap-rows').waitFor()
               assert.ok((await page.locator('.cap-rows').innerText()).includes('Synthetic review evidence'))
             }
             if (surface.action === 'machine-remote') {
-              await page.locator('#settings-tab-8').click()
               await page.locator('#sw-pane-2').waitFor()
             }
             if (surface.action === 'devices-loaded') {
@@ -297,7 +294,8 @@ test('candidate localization browser review', { timeout: 3_000_000 }, async () =
               assert.equal(await page.locator('#devices-rows .device-card').count(), 1)
             }
             if (surface.id === 'machine-settings') {
-              await page.locator('#settings-tab-6').click()
+              await page.locator('#settings-nav-session').click()
+              await page.locator('#sw-part-session').waitFor()
             }
             if (surface.action === 'machine-language-menu') {
               await page.locator('#settings-ui-language-select').click()
@@ -307,7 +305,6 @@ test('candidate localization browser review', { timeout: 3_000_000 }, async () =
               assert.ok(box && box.x >= 0 && box.x + box.width <= width, 'Expanded language menu stays inside the viewport')
             }
             if (surface.action === 'machine-voice') {
-              await page.locator('#settings-tab-7').click()
               await page.locator('.sw-voice-paths').first().waitFor({ state: 'visible' })
             }
             if (surface.action === 'cloud-pairing-open') {
@@ -332,7 +329,7 @@ test('candidate localization browser review', { timeout: 3_000_000 }, async () =
             if (surface.action === 'navigation') {
               await page.locator('#brand').click()
               await page.locator('#sidebar [data-page-to="settings"]').click()
-              await page.locator('#settings-ui-language-select').waitFor({ state: 'visible' })
+              await page.locator('#settings .settings-nav').waitFor({ state: 'visible' })
               await page.locator('#brand').click()
               await page.locator('#sidebar').waitFor({ state: 'visible' })
             }
@@ -387,11 +384,8 @@ test('candidate localization browser review', { timeout: 3_000_000 }, async () =
               }
             }
             if (surface.id === 'machine-settings' && width <= 460) {
-              const tabs = await page.locator('.sw-tab').evaluateAll((nodes: Element[]) => nodes.map(node => {
-                const rect = node.getBoundingClientRect()
-                return { width: rect.width, right: rect.right }
-              }))
-              assert.ok(tabs.length >= 5 && tabs.every((tab: { width: number; right: number }) => tab.width > 22 && tab.right <= width), 'All settings tabs need readable text columns')
+              const back = await page.locator('#settings .settings-back').boundingBox()
+              assert.ok(back && back.height >= 44 && back.x >= 0, 'A phone reaches the list of settings areas again from the opened area')
             }
             await page.evaluate(() => document.fonts.ready)
             if (surface.id.startsWith('usage-') && !['failed', 'offline'].includes(surface.state)) {

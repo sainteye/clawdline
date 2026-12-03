@@ -8,7 +8,7 @@ Status: local pilot, 2026-10-30. Behavioral effectiveness is **not evaluated**.
 
 ## Scope and activation
 
-Settings → Sessions and access → Integrations has two independent machine-wide switches,
+Settings → Advanced → Integrations has two independent machine-wide switches,
 both **off by default**: Workflow skills and Graphify. This is a machine setting,
 not a browser or Project preference. It applies across Projects when Clawdline
 opens a new Claude or Codex Session, including broker-created children and new

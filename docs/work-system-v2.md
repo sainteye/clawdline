@@ -731,7 +731,7 @@ unassigned in Planning, as a person's would be.
 
 **A Bot's question card.** A Bot chat uses the person's answer to an `ask_person` card as the
 source of an item. For ordinary Project Bots, the person enables `bot_decision_items` in
-Settings → Workflow, on this machine or a paired phone. It defaults to off. An ordinary Bot's
+Settings → Board and to-dos, on this machine or a paired phone. It defaults to off. An ordinary Bot's
 answered card gets `bot_decision_items_disabled` when the setting is off or unreadable. The Bot
 can ask the person to turn it on or use `clawdline item propose`. The setting is available through
 `GET`/`POST /v1/settings/workflow` and the Cloud command `workflow-settings-update`.

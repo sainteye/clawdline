@@ -16,7 +16,7 @@ web/console/src/legacy/voice-bridge.ts	1606
 web/console/src/next-strings.ts	6716
 web/console/src/overlays/info.ts	1243
 web/console/src/pages/schedules.tsx	3041
-web/console/src/pages/settings/window/SettingsWindow.tsx	1501
+web/console/src/pages/settings/window/SettingsWindow.tsx	1367
 web/console/src/pages/work/WorkV2.tsx	1771
 web/console/src/realtime/realtime-copilot.ts	2410
 web/console/src/session/Composer.tsx	1064

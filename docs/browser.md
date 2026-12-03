@@ -266,8 +266,8 @@ through a paired phone.
 
 ## The Settings block
 
-Settings has its own **Chrome** tab after **Session and access** (2026-11-14; until then the block
-sat at the top of the tab now called **General**, which is first again)
+Settings has its own **Chrome** area under **Tools agents use** ([Settings page](settings-page.md); a tab of
+its own from 2026-11-14, before which the block sat at the top of the General tab)
 (`web/console/src/pages/settings/BrowserSettingsBlock.tsx`): whether the extension is connected
 and which browser it is in, three ordered browsers with independent automatic-selection switches, and `browser_notify_new_site`
 (off on a new machine), the emergency stop with its banner and Resume, and a View activity button. The audit is read only while its modal is open,
