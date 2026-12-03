@@ -683,10 +683,10 @@ test("thread surfaces show request titles separately from their senders", () => 
   }
 })
 
-test("the composer keeps its attach button while the machine has not said what it accepts",()=>{
+test("the composer keeps its attach button where attaching is refused",()=>{
   for(const language of ["en","zh-Hant"]){
     const w=words(language),base={text:"",onText(){},onSend(){},disabled:false,busy:false,onClearQuote(){},w}
-    const waiting=render(Composer,{...base,attachRefusal:w.attachChecking})
+    const waiting=render(Composer,{...base,attachRefusal:w.attachNeedsUpdate})
     assert.match(waiting,/class="pa-attach"[^>]*aria-disabled="true"/)
     assert.ok(waiting.includes(`aria-label="${w.attachFiles}"`))
     assert.doesNotMatch(waiting,/type="file"/)

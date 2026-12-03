@@ -9,6 +9,16 @@ export function checkCloudViewGrant(live: AssistantGrant, minimum: number) {
   if (live.apiLevel < minimum) throw failure(live.online ? "pa_unsupported" : "pa_offline")
 }
 
+/**
+ * Pictures and files are assumed while the machine has not yet said its level
+ * (the person, 2026-12-03): every current machine takes them, and hiding the +
+ * until the descriptor arrived left the phone without one. Only a machine that
+ * reported an older level is refused by the page; the machine still checks each send.
+ */
+export function attachmentsAssumed(grant: Pick<AssistantGrant, "apiLevel" | "descriptorPending">) {
+  return grant.apiLevel === undefined && grant.descriptorPending === true
+}
+
 export function checkCloudViewCommands(
   advertised: { commands: string[] | null; incomplete: boolean; fromSnapshot: boolean },
   word: string,
@@ -36,6 +46,10 @@ export const CLOUD_VIEW_PROVEN_BASE_COMMANDS: ReadonlySet<string> = new Set([
 export const BOT_BASE_PENDING_WORDS: ReadonlySet<string> = new Set([
   "project-assistants.list",
   "project-assistants.view",
+  // Attachments are assumed until the machine says otherwise; its signed refusal still decides.
+  "project-assistants.send-pictures",
+  "project-assistants.upload",
+  "project-assistants.input",
   ...CLOUD_VIEW_PROVEN_BASE_COMMANDS,
 ])
 

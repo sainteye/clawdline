@@ -12602,7 +12602,7 @@
   "projectAssistants.rosterCommandsOne": "1 background shell",
   "projectAssistants.rosterCommandsMany": "{count} background shells",
   "projectAssistants.commandExited": "Exited with code {code}",
-  "projectAssistants.attachChecking": "Checking whether this machine can take attachments. Try again in a moment.",
+  "projectAssistants.attachNeedsUpdate": "Update Clawdline on this machine to attach pictures or files.",
   "projectFiles.antigravityInstructions": "Antigravity instructions",
   "projectFiles.applicability": "File applicability; Session context may differ.",
   "projectFiles.sharedInstructions": "Shared instructions",
