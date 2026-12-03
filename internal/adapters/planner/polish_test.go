@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -208,5 +209,38 @@ func TestFaithfulRefusesStructureTheDictationNeverHad(t *testing.T) {
 	}
 	if !Faithful(`git commit -m "fix {bug}"`, `git commit -m "fix {bug}"。`, PolishTidy) {
 		t.Error("braces the speaker said are not structure")
+	}
+}
+
+func TestPromptSuggestionUsesTheSmallCodexTurn(t *testing.T) {
+	p := Planner{
+		LookPath: func(name string) (string, error) { return "/fixture/" + name, nil },
+		Run: func(_ context.Context, executable string, args []string, stdin, dir string, _ []string) ([]byte, error) {
+			if executable != "/fixture/codex" {
+				t.Fatalf("unexpected model runner: %s", executable)
+			}
+			for _, flag := range []string{"--ephemeral", "--ignore-user-config", "read-only", "shell_tool", `model_reasoning_effort="low"`} {
+				if !slices.Contains(args, flag) {
+					t.Fatalf("runner is missing %q", flag)
+				}
+			}
+			model := slices.Index(args, "-m")
+			if model < 0 || args[model+1] != polishCodexModel {
+				t.Fatalf("small model was not selected: %v", args)
+			}
+			_, input, _ := strings.Cut(stdin, "\n\n")
+			if input != `{"assistant":"已完成範例。","user":"先做一個範例。"}` {
+				t.Fatalf("quoted context: %q", input)
+			}
+			output := slices.Index(args, "-o")
+			if output < 0 || filepath.Dir(args[output+1]) != dir {
+				t.Fatalf("answer left the scratch directory: %v", args)
+			}
+			return nil, os.WriteFile(args[output+1], []byte(`{"text":"幫我跑一下測試。"}`), 0600)
+		},
+	}
+	got, err := p.SuggestPrompt(context.Background(), "codex", "先做一個範例。", "已完成範例。", time.Second)
+	if err != nil || got != "幫我跑一下測試。" {
+		t.Fatalf("suggestion: %q, %v", got, err)
 	}
 }

@@ -6,8 +6,8 @@ web/console/src/App.tsx	1579
 web/console/src/cloud/CloudGate.tsx	3230
 web/console/src/cloud/admin/health/words.ts	2529
 web/console/src/cloud/project-assistants.ts	1194
-web/console/src/cloud/relay-reader.ts	3505
-web/console/src/cloud/relay-writer.ts	3037
+web/console/src/cloud/relay-reader.ts	3488
+web/console/src/cloud/relay-writer.ts	3033
 web/console/src/cloud/status-client.js	1734
 web/console/src/legacy/js/net/cloud-boot.js	1475
 web/console/src/legacy/js/net/cloud-client.js	4751
@@ -19,7 +19,7 @@ web/console/src/pages/schedules.tsx	3041
 web/console/src/pages/settings/window/SettingsWindow.tsx	1367
 web/console/src/pages/work/WorkV2.tsx	1771
 web/console/src/realtime/realtime-copilot.ts	2410
-web/console/src/session/Composer.tsx	1064
+web/console/src/session/Composer.tsx	1063
 web/console/src/session/Detail.tsx	1257
 web/console/src/session/SessionBoards.tsx	1066
 web/console/src/session/Snippets.tsx	1149

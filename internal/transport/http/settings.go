@@ -33,7 +33,7 @@ var browserSettings = map[string]bool{
 	"mascot": true, "notch": true, "voice_language": true,
 	"voice_polish": true, "voice_polish_assistant": true, "voice_polish_level": true,
 	"voice_vocabulary": true, "voice_vocabulary_projects": true,
-	"codex_auto_name": true, "auto_name_assistant": true,
+	"codex_auto_name": true, "auto_name_assistant": true, promptSuggestionSetting: true,
 	"remote": true, "tailscale_hostname": true, "cloudflare_tunnel_retired": true,
 	"push_on_delivery": true, "push_on_fanout": true,
 	"smart_notifications": true, "push_on_deploy": true,
@@ -154,6 +154,9 @@ func (s *Server) settingsRoute(w http.ResponseWriter, r *http.Request) {
 			}
 			writeSettingsFailure(w, f, err)
 			return
+		}
+		if _, changed := changes[promptSuggestionSetting]; changed {
+			s.reloadPromptSuggestions()
 		}
 		// The Tailscale address follows `remote` and its own name from this
 		// very write, so turning either off refuses the next request.
@@ -322,6 +325,7 @@ func (s *Server) workflowSettingsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 
 		integration, _ := v.Bool("iterm_integration")
+		promptSuggestions, _ := v.Bool(promptSuggestionSetting)
 		autoTake := v.SessionTodoAutoTake()
 		grokFull := v.GrokFullPermission()
 		codexPermission := v.CodexSessionPermission()
@@ -332,6 +336,7 @@ func (s *Server) workflowSettingsRoute(w http.ResponseWriter, r *http.Request) {
 		return contract.WorkflowSettingsSnapshot{
 			Terminal:               &terminalChoice,
 			ItermIntegration:       &integration,
+			PromptSuggestions:      &promptSuggestions,
 			DispatchFullPermission: v.DispatchPermission() == "full",
 			SessionAutoDiscovery:   v.SessionAutoDiscovery(),
 			GeminiStepExplanations: v.GeminiStepExplanations(),
@@ -363,7 +368,7 @@ func (s *Server) workflowSettingsRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for name := range body {
-			if name != "dispatch_full_permission" && name != "session_auto_discovery" && name != "iterm_integration" && name != "gemini_step_explanations" && name != "session_todo_auto_take" && name != "grok_full_permission" && name != "codex_permission_mode" && name != "terminal" && name != "warm_shells" && name != "bot_decision_items" {
+			if name != "dispatch_full_permission" && name != "session_auto_discovery" && name != "iterm_integration" && name != "gemini_step_explanations" && name != "session_todo_auto_take" && name != "grok_full_permission" && name != "codex_permission_mode" && name != "terminal" && name != "warm_shells" && name != "bot_decision_items" && name != promptSuggestionSetting {
 				writeRawRefusal(w, http.StatusBadRequest, "bad_request", "not a workflow setting key: "+name)
 				return
 			}
@@ -398,6 +403,9 @@ func (s *Server) workflowSettingsRoute(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeSettingsFailure(w, f, err)
 			return
+		}
+		if _, changed := changes[promptSuggestionSetting]; changed {
+			s.reloadPromptSuggestions()
 		}
 		if _, changed := changes["iterm_integration"]; changed {
 			applyITermScan(values)

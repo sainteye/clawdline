@@ -359,6 +359,27 @@ func TestOriginalSessionPanelsUseThePinnedReadRail(t *testing.T) {
 	}
 }
 
+func TestPinnedScreenCanRequestASuggestionOnlyWithOperateAccess(t *testing.T) {
+	r := &router{body: `{"screen":{"prompt_suggestion":{"state":"none"}}}`}
+	b := open(r)
+	b.TranscriptAuthority = func(context.Context, string, ed25519.PublicKey) Authority {
+		return contentReadAuthority(true)
+	}
+	turn := strings.Repeat("a", 64)
+	body := map[string]any{"type": "screen", "session": pane, "expected_generation": pinnedGeneration, "suggestion": turn}
+	cmd := contentReadRequest(t, body)
+	b.AllowCommands = func() bool { return false }
+	if answer := b.Handle(context.Background(), cmd); answer.OK() || len(r.seen) != 0 {
+		t.Fatalf("read-only grant requested generation: %+v, routes %+v", answer, r.seen)
+	}
+	b.AllowCommands = func() bool { return true }
+	answer := b.Handle(context.Background(), cmd)
+	if !answer.OK() || len(r.seen) != 1 || r.last().Query["suggestion"] != turn ||
+		r.last().Header["X-Clawdline-Execution-Generation"] != pinnedGeneration {
+		t.Fatalf("turn and execution did not cross: %+v, routes %+v", answer, r.seen)
+	}
+}
+
 func TestPinnedContentReadRejectsGenerationChangedWhileReading(t *testing.T) {
 	checks := 0
 	b := open(localRouterFunc(func(context.Context, LocalRequest) (LocalResponse, error) {

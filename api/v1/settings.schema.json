@@ -37,6 +37,7 @@
         "space_saving_images": { "type": "boolean", "nullable": true },
         "tool_library_suggestions_enabled": { "type": "boolean", "nullable": true },
         "session_auto_discovery": { "type": "boolean", "nullable": true },
+        "prompt_suggestions": { "type": "boolean", "nullable": true, "description": "Use a small model for Session follow-up suggestions. Off by default." },
         "gemini_step_explanations": { "type": "boolean", "nullable": true },
         "session_todo_auto_take": { "type": "boolean", "nullable": true },
         "warm_shells": { "type": "boolean", "nullable": true, "description": "Keep a login shell ready in recently started Project directories; absent means on." },
@@ -417,6 +418,7 @@
           "nullable": true,
           "type": "boolean"
         },
+        "prompt_suggestions": { "type": "boolean", "nullable": true },
         "codex_auto_name": {
           "description": "Whether a new session is named by an assistant.",
           "nullable": true,
@@ -725,6 +727,7 @@
           "type": "boolean",
           "default": true
         },
+        "prompt_suggestions": { "type": "boolean", "nullable": true, "description": "Use a small model for Session follow-up suggestions. Off by default." },
         "gemini_step_explanations": {
           "type": "boolean",
           "default": true,
@@ -772,6 +775,7 @@
           "type": "boolean",
           "nullable": true
         },
+        "prompt_suggestions": { "type": "boolean", "nullable": true, "description": "Use a small model for Session follow-up suggestions. Off by default." },
         "gemini_step_explanations": {
           "type": "boolean",
           "nullable": true,

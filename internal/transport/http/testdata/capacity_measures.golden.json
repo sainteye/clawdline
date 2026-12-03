@@ -4686,6 +4686,34 @@
     "Note": true
   },
   {
+    "Name": "session.prompt_suggestion_age_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "session.prompt_suggestion_context_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "session.prompt_suggestion_run_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "session.prompt_suggestion_runs",
+    "Known": true
+  },
+  {
+    "Name": "session.prompt_suggestion_text_runes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "session.prompt_suggestion_turns",
+    "Known": true
+  },
+  {
     "Name": "session.recap_characters",
     "Known": true,
     "Note": true

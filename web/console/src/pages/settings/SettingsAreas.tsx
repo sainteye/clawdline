@@ -93,7 +93,7 @@ export function SettingsAreas({ section, shown, cloud, owner, appearance, goToPa
       </div>
       <div className="settings-column">
         <WorkflowSettingsBlock shown={shown && section === "session"} title={navWord("sessionBehavior")}
-          rows={["iterm_integration", "warm_shells", "gemini_step_explanations", "tool_suggestions"]} />
+          rows={["iterm_integration", "warm_shells", "gemini_step_explanations", "prompt_suggestions", "tool_suggestions"]} />
       </div>
     </div>,
     permissions: <div className="settings-grid">

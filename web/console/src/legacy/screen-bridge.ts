@@ -547,11 +547,15 @@ export function screenBadgeHTML(screen: Screen | null): string {
  * comes back as the daemon's typed error so the panel can choose its sentence
  * by the code; anything else is a transport failure, which is a different fact.
  */
-export async function readScreen(id: string): Promise<Screen | null> {
-  const path = "/v1/sessions/" + encodeURIComponent(id) + "/screen"
+export async function readScreen(id: string, suggestion?: string): Promise<Screen | null> {
+  const path = "/v1/sessions/" + encodeURIComponent(id) + "/screen" +
+    (suggestion ? "?suggestion=" + encodeURIComponent(suggestion) : "")
   let res: Response
   try {
-    res = await fetch(client.url(path), { credentials: "same-origin" })
+    res = await fetch(client.url(path), {
+      credentials: "same-origin",
+      headers: suggestion ? { "X-Clawdline-Session-Composer": "1" } : undefined,
+    })
   } catch (err) {
     throw new TransportError(path + " could not be reached", err)
   }

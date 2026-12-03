@@ -2106,14 +2106,14 @@ func TestWorkflowSettingsCrossOnlyTheirNarrowSettingsRoute(t *testing.T) {
 	r = &router{}
 	answer = open(r).Handle(context.Background(), request(t, ClassCtl, map[string]any{
 		"type": "workflow-settings-update", "session": MachineReplySession, "request": "req-write",
-		"changes": map[string]any{"codex_permission_mode": "auto_review", "dispatch_full_permission": false, "session_auto_discovery": true, "iterm_integration": false, "terminal": "tmux"},
+		"changes": map[string]any{"codex_permission_mode": "auto_review", "dispatch_full_permission": false, "session_auto_discovery": true, "prompt_suggestions": true, "iterm_integration": false, "terminal": "tmux"},
 	}))
 	if answer.Status != 200 || len(r.seen) != 1 {
 		t.Fatalf("write answered %+v, asked %+v", answer, r.seen)
 	}
 	got := r.last()
 	if got.Method != "POST" || got.Path != "/v1/settings/workflow" ||
-		string(got.Body) != `{"codex_permission_mode":"auto_review","dispatch_full_permission":false,"iterm_integration":false,"session_auto_discovery":true,"terminal":"tmux"}` ||
+		string(got.Body) != `{"codex_permission_mode":"auto_review","dispatch_full_permission":false,"iterm_integration":false,"prompt_suggestions":true,"session_auto_discovery":true,"terminal":"tmux"}` ||
 		got.Header[actorHeader] != actorDevice || got.Header["Idempotency-Key"] != "req-write" {
 		t.Fatalf("write crossed too broadly: %+v body=%s", got, got.Body)
 	}
@@ -2140,6 +2140,7 @@ func TestWorkflowSettingsCrossOnlyTheirNarrowSettingsRoute(t *testing.T) {
 		map[string]any{"terminal": true},
 		map[string]any{"dispatch_full_permission": "on"},
 		map[string]any{"bot_decision_items": "on"},
+		map[string]any{"prompt_suggestions": "on"},
 		map[string]any{"dispatch_full_permission": true, "session_auto_discovery": false, "remote": nil},
 		[]any{true},
 	} {

@@ -132,7 +132,6 @@ web/console/src/project-assistants/BotMessageMarkdown.tsx	1	0	0
 web/console/src/project-assistants/BotOrb.tsx	1	0	0
 web/console/src/project-assistants/BotProjectPicker.tsx	2	0	0
 web/console/src/project-assistants/BotRoster.tsx	3	0	0
-web/console/src/project-assistants/BotRosterReadAction.tsx	1	0	0
 web/console/src/project-assistants/BotSettings.tsx	1	0	0
 web/console/src/project-assistants/BotSidePanel.tsx	3	0	0
 web/console/src/project-assistants/BotTemplate.tsx	1	0	1

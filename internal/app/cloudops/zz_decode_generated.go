@@ -7023,10 +7023,14 @@ func genDecodeScreen(b body) (plan, LocalRequest, bool) {
 	if !b.hasOneOf(
 		[]string{"type", "session"},
 		[]string{"type", "expected_generation", "session"},
+		[]string{"type", "expected_generation", "session", "suggestion"},
 	) {
 		return plan{}, LocalRequest{}, false
 	}
 	if !b.genValid("expected_generation", genRule{kind: "string", checks: []func(string) bool{executionGenerationValid}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("suggestion", genRule{kind: "string", nonEmpty: true, maxBytes: 64}) {
 		return plan{}, LocalRequest{}, false
 	}
 	p, ok := sessionPlan(b, "screen")
@@ -7038,6 +7042,7 @@ func genDecodeScreen(b body) (plan, LocalRequest, bool) {
 	}
 	path := "/v1/sessions/" + segment(genText(b["session"])) + "/screen"
 	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"suggestion": genValue{from: "suggestion", omitEmpty: true}})
 	return p, req, true
 }
 
@@ -9453,7 +9458,7 @@ func genDecodeWorkflowSettingsUpdate(b body) (plan, LocalRequest, bool) {
 	) {
 		return plan{}, LocalRequest{}, false
 	}
-	if !b.genValid("changes", genRule{kind: "object", maxBytes: 65536, properties: map[string]genRule{"bot_decision_items": genRule{kind: "bool", nullable: true}, "codex_permission_mode": genRule{kind: "string", enum: []string{"full", "auto_review", "native"}, nullable: true}, "dispatch_full_permission": genRule{kind: "bool", nullable: true}, "grok_full_permission": genRule{kind: "bool", nullable: true}, "iterm_integration": genRule{kind: "bool", nullable: true}, "session_auto_discovery": genRule{kind: "bool", nullable: true}, "session_todo_auto_take": genRule{kind: "bool", nullable: true}, "terminal": genRule{kind: "string", enum: []string{"auto", "iterm", "iterm_native", "tmux"}, nullable: true}, "warm_shells": genRule{kind: "bool", nullable: true}}, closed: true, maxKeys: 9}) {
+	if !b.genValid("changes", genRule{kind: "object", maxBytes: 65536, properties: map[string]genRule{"bot_decision_items": genRule{kind: "bool", nullable: true}, "codex_permission_mode": genRule{kind: "string", enum: []string{"full", "auto_review", "native"}, nullable: true}, "dispatch_full_permission": genRule{kind: "bool", nullable: true}, "grok_full_permission": genRule{kind: "bool", nullable: true}, "iterm_integration": genRule{kind: "bool", nullable: true}, "prompt_suggestions": genRule{kind: "bool", nullable: true}, "session_auto_discovery": genRule{kind: "bool", nullable: true}, "session_todo_auto_take": genRule{kind: "bool", nullable: true}, "terminal": genRule{kind: "string", enum: []string{"auto", "iterm", "iterm_native", "tmux"}, nullable: true}, "warm_shells": genRule{kind: "bool", nullable: true}}, closed: true, maxKeys: 10}) {
 		return plan{}, LocalRequest{}, false
 	}
 	p, ok := actionPlan(b, false)

@@ -20,6 +20,26 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		"session.message_board_key_bytes":       sessionBoardPolicy,
 		"session.message_board_archive_seconds": sessionBoardPolicy,
 
+		"session.prompt_suggestion_turns": func() capacity.Reading {
+			turns, _ := s.promptSuggestions.usage()
+			return capacity.Reading{Known: true, Used: int64(turns)}
+		},
+		"session.prompt_suggestion_runs": func() capacity.Reading {
+			_, runs := s.promptSuggestions.usage()
+			return capacity.Reading{Known: true, Used: int64(runs)}
+		},
+		"session.prompt_suggestion_context_bytes": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "maximum text from one completed turn"}
+		},
+		"session.prompt_suggestion_text_runes": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "maximum length of one suggestion"}
+		},
+		"session.prompt_suggestion_age_seconds": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "maximum age of an eligible completed turn"}
+		},
+		"session.prompt_suggestion_run_seconds": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "deadline for one model invocation"}
+		},
 		"session.recap_rows": func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: int64(s.recaps.Rows())}
 		},

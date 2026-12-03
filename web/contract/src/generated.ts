@@ -10022,18 +10022,17 @@ export type ProjectUnifyStatus =
 export const ProjectUnifyStatusValues: readonly ProjectUnifyStatus[] = ["unified", "drifting", "unknown"] as const
 
 /**
- * An unaccepted native Claude terminal suggestion, kept outside the draft. It is
- * absent when styling, execution identity or the screen lease cannot prove it. This
- * is terminal evidence, not an independently generated prediction.
+ * An unaccepted Session composer suggestion, kept outside the draft. The source
+ * distinguishes native Claude terminal evidence from a prediction generated for a
+ * completed Codex turn.
  */
 export interface PromptSuggestion {
   conversation_id: string
   id?: string
 
   /**
-   * Monotonic Unix milliseconds when the native suggestion changed, for ordering
-   * snapshots and invalidations. Zero advertises support before the first watched
-   * capture.
+   * Monotonic Unix milliseconds when the suggestion changed, for ordering snapshots
+   * and invalidations. Zero advertises support before the first watched capture.
    */
   observed_at: number
   source: string
@@ -12798,6 +12797,7 @@ export interface SettingsRequest {
    * refused.
    */
   project_assistants_enabled?: boolean
+  prompt_suggestions: boolean | null
 
   /**
    * Notify after the app release is verified.
@@ -13242,6 +13242,11 @@ export interface SettingsSnapshot {
    * runtime state and retained history are reported by Bot status.
    */
   project_assistants_enabled: boolean | null
+
+  /**
+   * Use a small model for Session follow-up suggestions. Off by default.
+   */
+  prompt_suggestions: boolean | null
 
   /**
    * Notify after the app release is verified.
@@ -17166,6 +17171,11 @@ export interface WorkflowSettingsRequest {
    * field.
    */
   iterm_integration: boolean | null
+
+  /**
+   * Use a small model for Session follow-up suggestions. Off by default.
+   */
+  prompt_suggestions: boolean | null
   session_auto_discovery: boolean | null
 
   /**
@@ -17219,6 +17229,11 @@ export interface WorkflowSettingsSnapshot {
    * field.
    */
   iterm_integration: boolean | null
+
+  /**
+   * Use a small model for Session follow-up suggestions. Off by default.
+   */
+  prompt_suggestions: boolean | null
   session_auto_discovery: boolean
 
   /**

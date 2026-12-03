@@ -14,7 +14,7 @@ web/console/src/cloud/admin/health/fixture.ts	fixtureAnswer	65	48
 web/console/src/cloud/project-assistants.ts	assistantRelayRequest	202	130
 web/console/src/cloud/relay-reader.ts	RelayReader.answerFetch	389	170
 web/console/src/cloud/relay-reader.ts	RelayReader.snapshotReading	116	54
-web/console/src/cloud/relay-writer.ts	RelayWriter.carry	729	420
+web/console/src/cloud/relay-writer.ts	RelayWriter.carry	722	417
 web/console/src/cloud/relay-writer.ts	spellingOf	8	124
 web/console/src/cloud/relay-writer.ts	writeRoute	378	195
 web/console/src/cloud/status-source.ts	statusSource	387	132
@@ -88,7 +88,7 @@ web/console/src/realtime/realtime-copilot.ts	RealtimeCopilotClient.start	257	56
 web/console/src/session/BrowserComposer.tsx	BrowserComposer	129	37
 web/console/src/session/BrowserPanel.tsx	BrowserPanel	251	101
 web/console/src/session/BrowserViewport.tsx	BrowserViewport	138	34
-web/console/src/session/Composer.tsx	Composer	568	167
+web/console/src/session/Composer.tsx	Composer	568	166
 web/console/src/session/Detail.tsx	Detail	173	61
 web/console/src/session/Detail.tsx	Tools	182	50
 web/console/src/session/ImageMarkup.tsx	ImageMarkup	203	36

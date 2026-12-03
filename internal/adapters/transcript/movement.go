@@ -84,9 +84,10 @@ type movementReading struct {
 	replyAt time.Time
 	// replyEnd is the byte offset just past the last complete row the reply
 	// reading has parsed, so the next reading parses only what follows it.
-	replyEnd int64
-	read     bool
-	block    session.ProviderBlock
+	replyEnd  int64
+	read      bool
+	block     session.ProviderBlock
+	completed time.Time
 }
 
 // NewMovements is an empty cache at the register row's default limit.
@@ -199,14 +200,14 @@ func (h *Host) LastActivity(ctx context.Context, s session.Session) session.Acti
 	key := s.ConversationID
 	prev, had := h.movements.get(key)
 	if had && prev.read && prev.size == st.Size() && prev.mod.Equal(st.ModTime()) {
-		return session.Activity{At: prev.at, ReplyAt: prev.replyAt, Evidence: session.EvidenceTranscript, ProviderBlock: prev.block}
+		return session.Activity{At: prev.at, ReplyAt: prev.replyAt, Evidence: session.EvidenceTranscript, ProviderBlock: prev.block, CodexCompletedAt: prev.completed}
 	}
 
 	data, _, _ := tailData(path, activityTail)
 	at, ok := lastTurnAt(data)
-	prev.block = ""
+	prev.block, prev.completed = "", time.Time{}
 	if s.Assistant == session.AssistantCodex {
-		prev.block = codexProviderBlock(data)
+		prev.block, prev.completed = codexTurnStatus(data)
 	}
 	prev.replyAt, prev.replyEnd = h.readReplyAt(path, s.Assistant, prev)
 	prev.size, prev.mod, prev.at, prev.read = st.Size(), st.ModTime(), at, ok
@@ -222,7 +223,7 @@ func (h *Host) LastActivity(ctx context.Context, s session.Session) session.Acti
 			Detail: "no turn this reading could read carried a time of its own",
 		}
 	}
-	return session.Activity{At: at, ReplyAt: prev.replyAt, Evidence: session.EvidenceTranscript, ProviderBlock: prev.block}
+	return session.Activity{At: at, ReplyAt: prev.replyAt, Evidence: session.EvidenceTranscript, ProviderBlock: prev.block, CodexCompletedAt: prev.completed}
 }
 
 // readReplyAt answers the record's newest reply time and where the rows it
@@ -316,42 +317,97 @@ func replyKind(kind string) bool {
 	return false
 }
 
-// Only native turn lifecycle events decide this reading. Error prose quoted
-// in messages or tool results is inert; metadata after a failed turn does not
-// erase it. The existing activity tail and cache bound the read and retention.
-func codexProviderBlock(data []byte) session.ProviderBlock {
-	lines := bytes.Split(data, []byte{'\n'})
-	for i := len(lines) - 1; i >= 0; i-- {
-		row, ok := decodeObject(lines[i])
-		if !ok {
-			continue
-		}
-		kind, _ := row.str("type")
-		if kind != "event_msg" {
-			continue
-		}
-		payload, ok := row.object("payload")
-		if !ok {
-			continue
-		}
-		kind, _ = payload.str("type")
-		switch kind {
-		case "task_started", "turn_aborted":
-			return ""
-		case "task_complete":
-			failure, ok := payload.object("error")
-			if !ok {
-				return ""
-			}
-			code, _ := failure.str("codex_error_info")
-			message, _ := failure.str("message")
-			if code == "server_overloaded" || message == "Selected model is at capacity. Please try a different model." {
-				return session.ProviderBlockModelCapacity
-			}
-			return ""
+// The newest native lifecycle event determines whether a final reply exists.
+func codexTurnStatus(data []byte) (session.ProviderBlock, time.Time) {
+	row, payload, _ := codexTurnBoundary(data)
+	if failure, ok := payload.object("error"); ok {
+		code, _ := failure.str("codex_error_info")
+		message, _ := failure.str("message")
+		if code == "server_overloaded" || message == "Selected model is at capacity. Please try a different model." {
+			return session.ProviderBlockModelCapacity, time.Time{}
 		}
 	}
-	return ""
+	return "", codexCompletionTime(row, payload)
+}
+
+// codexTurnBoundary returns the latest lifecycle marker and the bytes before it.
+func codexTurnBoundary(data []byte) (object, object, []byte) {
+	end := bytes.LastIndexByte(data, '\n')
+	for end >= 0 {
+		start := bytes.LastIndexByte(data[:end], '\n') + 1
+		line := data[start:end]
+		end = start - 1
+		if !bytes.Contains(line, []byte("task_complete")) && !bytes.Contains(line, []byte("task_started")) &&
+			!bytes.Contains(line, []byte("turn_aborted")) {
+			continue
+		}
+		row, ok := decodeObject(line)
+		if !ok || row.clean("type") != "event_msg" {
+			continue
+		}
+		payload, _ := row.object("payload")
+		switch payload.clean("type") {
+		case "task_started", "turn_aborted":
+			return nil, nil, nil
+		case "task_complete":
+			return row, payload, data[:start]
+		}
+	}
+	return nil, nil, nil
+}
+
+func codexCompletionTime(row, payload object) time.Time {
+	if payload.clean("last_agent_message") == "" || len(payload["error"]) != 0 && string(payload["error"]) != "null" {
+		return time.Time{}
+	}
+	at, _ := time.Parse(time.RFC3339Nano, row.clean("timestamp"))
+	return at
+}
+
+// CodexPromptContext reads the final reply and the latest visible user message
+// before the matching native completion. Tool output and hidden wrappers stay
+// out of the model input.
+func CodexPromptContext(path string, completed time.Time) (request, reply string) {
+	data, _, err := tailData(path, activityTail)
+	if err != nil || completed.IsZero() {
+		return "", ""
+	}
+	row, payload, before := codexTurnBoundary(data)
+	if !completed.Equal(codexCompletionTime(row, payload)) {
+		return "", ""
+	}
+	turnID := payload.clean("turn_id")
+	for end := bytes.LastIndexByte(before, '\n'); end >= 0; {
+		start := bytes.LastIndexByte(before[:end], '\n') + 1
+		line := before[start:end]
+		end = start - 1
+		if !bytes.Contains(line, []byte("item_completed")) && !bytes.Contains(line, []byte("task_complete")) &&
+			!bytes.Contains(line, []byte("turn_aborted")) {
+			continue
+		}
+		event, ok := decodeObject(line)
+		if !ok || event.clean("type") != "event_msg" {
+			continue
+		}
+		detail, _ := event.object("payload")
+		kind := detail.clean("type")
+		if kind == "task_complete" || kind == "turn_aborted" {
+			break
+		}
+		if kind != "item_completed" || turnID != "" && turnID != detail.clean("turn_id") {
+			continue
+		}
+		message, _ := detail.object("item")
+		if message.clean("type") != "UserMessage" {
+			continue
+		}
+		for _, entry := range codexItemEntries(message, event.time("timestamp")) {
+			if entry.Kind == KindUser && entry.Text != "" {
+				return entry.Text, payload.clean("last_agent_message")
+			}
+		}
+	}
+	return "", ""
 }
 
 // timestampKey is how both assistants write a record's own time.

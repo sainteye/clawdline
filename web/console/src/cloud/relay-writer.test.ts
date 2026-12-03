@@ -3422,6 +3422,17 @@ test("the copilot reads another Session's screen while one Session is open", asy
   assert.deepEqual(call?.[1], { machineID: f.machine, sessionID: f.other, executionGeneration: f.generation })
 })
 
+test("a Cloud composer request carries the completed turn and the opened execution", async () => {
+  const f = unopenedReadSeam()
+  const turn = "a".repeat(64)
+  const path = "/v1/sessions/%2517/screen?suggestion=" + turn
+  assert.equal((await f.reader.fetch(path)).status, 200)
+  assert.deepEqual(f.client.calls.find(([name, , word]) => name === "readForGeneration" && word === "screen"),
+    ["readForGeneration", { machineID: f.machine, sessionID: "%17", executionGeneration: EXECUTION }, "screen", { suggestion: turn }])
+  assert.equal((await f.reader.fetch(path, { headers: { "X-Clawdline-Unopened-Read": "1" } })).status, 400)
+  assert.equal((await f.reader.fetch("/v1/sessions/%252/screen?suggestion=" + turn)).status, 409)
+})
+
 test("the copilot reads another Session's transcript while one Session is open", async () => {
   const f = unopenedReadSeam()
   const res = await f.reader.fetch(`/v1/transcript?session=${encodeURIComponent(f.other)}`, { headers: { "X-Clawdline-Unopened-Read": "1" } })

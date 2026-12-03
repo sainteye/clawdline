@@ -805,9 +805,9 @@ revocation hide it. The link opens `/admin/health` directly, including on mobile
 Consoles do not show it; operations endpoints independently recheck the superuser binding.
 
 
-## Native prompt suggestions in the message box
+## Prompt suggestions in the message box
 
-The composer keeps native Claude suggestions separate from its persisted text draft. Its existing
+The composer keeps suggestions separate from its persisted text draft. Its existing
 placeholder layer draws the suggestion without increasing the editor height; only Space or Tab
 in a genuinely empty editor inserts it through the normal editor operation. The send path remains
 separate. The keyboard and native beforeinput handlers exclude input-method composition, modified
@@ -829,3 +829,19 @@ No-color captures, ellipsis-truncated suggestions, unframed choices and ambiguou
 are withheld. This adapter does not attach to the SDK event stream of an already-running TUI,
 and it does not claim suggestions for plain iTerm2 or Remote Control workers. Generation latency
 belongs to Claude; native-ready-to-render latency must be measured separately from it.
+
+Generated suggestions use the same composer with their own source and completed-turn identity.
+Settings → Session → Suggested next messages is a per-machine opt-in. Codex is the first
+provider. The Host recognizes a successful native turn, then a visible, empty composer requests
+that exact turn with the current execution and an operate grant. A regular screen read and the
+Session list perform no inference. The model receives up to 4 KiB of the latest user message and
+final reply as quoted JSON. The existing ephemeral, tool-less Codex runner uses GPT-6 Luna at low
+effort under the signed-in Codex account. The assistant and record reader are separate from the
+composer and transport so Gemini and Grok can supply their own completion and model adapters.
+
+The Host allows up to two invocations at a time, with a 12-second model deadline and one attempt
+per retained turn. A turn stays eligible for five minutes. The Host verifies the native completion
+and process again before publishing a result. Turning off the switch cancels pending jobs and
+clears held text. Failed generation and empty predictions leave the composer empty. Local events
+carry only an invalidation. Cloud can read the result on the encrypted, execution-scoped Session
+content path or the rich Session row.

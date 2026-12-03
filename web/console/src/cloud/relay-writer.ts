@@ -1556,18 +1556,7 @@ export class RelayWriter {
         return client.git(await this.identity(client, route.session))
       }
       case "screen":
-        // A read, and the lease on the machine's capture: asking is how the
-        // page says it is still watching. The answer crosses as the machine
-        // wrote it — a first read is `pending` with no `text` — except that
-        // the copied client names a tmux screen `on-demand`, which is what
-        // keeps the panel asking at the machine's floor (`screen`).
-        if (isUnopenedRead(init)) {
-          const target = await this.contentTarget(route.session, null, true, unopenedMachine(init) ?? this.host.machine)
-          if (!target) throw failure("execution_target_required", "This screen read needs an exact Session execution.", 409)
-          return this.contentRead(client, target, "screen", {}, init?.signal)
-        }
-        if (this.fleetTarget(route.session)) return this.pinnedRead(client, route.session, "screen", {}, init?.signal)
-        return client.screen(await this.identity(client, route.session))
+        return this.readScreen(client, route.session, url, init)
       case "git-diff": {
         const path = url.searchParams.get("path") ?? ""
         if (!path || typeof client._read !== "function") {
@@ -2798,6 +2787,22 @@ export class RelayWriter {
     const target = await pin
     if (signal.aborted) throw failure("abandoned_read", "The content read was cancelled.", 499)
     return target
+  }
+
+  private async readScreen(client: CloudWriteClient, session: string, url: URL, init?: RequestInit): Promise<unknown> {
+    const suggestion = url.searchParams.get("suggestion")
+    const unopened = isUnopenedRead(init)
+    if (suggestion !== null && (unopened || !/^[a-f0-9]{64}$/.test(suggestion)))
+      throw failure("malformed_read", "This suggestion read needs the exact turn ID.", 400)
+    const fields = suggestion ? { suggestion } : {}
+    const pinned = unopened ? null : this.fleetTarget(session)
+    if (unopened || suggestion && !pinned) {
+      const target = await this.contentTarget(session, init?.signal, true, unopenedMachine(init) ?? this.host.machine)
+      if (!target) throw failure("execution_target_required", "This screen read needs an exact Session execution.", 409)
+      return this.contentRead(client, target, "screen", fields, init?.signal)
+    }
+    if (pinned) return this.pinnedRead(client, session, "screen", fields, init?.signal)
+    return client.screen(await this.identity(client, session))
   }
 
   private contentRead(client: CloudWriteClient, target: SessionContentTarget, word: string,

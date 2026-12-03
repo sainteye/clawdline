@@ -1,0 +1,194 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/app"
+	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/session"
+)
+
+func TestCodexPromptSuggestionFollowsSettingsAndTheExactTurn(t *testing.T) {
+	now := time.Now()
+	item := session.Session{ID: "%19", PID: os.Getpid(), ExpectedStart: ownrecords.ProcessStart(os.Getpid()),
+		Assistant: session.AssistantCodex, State: session.StateIdle, Backend: session.BackendTmux, ConversationID: "fixture"}
+	item.Activity.CodexCompletedAt = now
+	if item.ExpectedStart.IsZero() {
+		t.Skip("no process start observation")
+	}
+	turn, _ := promptTurn(item, now)
+	if turn.ID == "" {
+		t.Fatal("no eligible completed turn")
+	}
+	started := make(chan string, 1)
+	finished := make(chan string, 1)
+	answer := make(chan struct{})
+	s := &Server{cfg: config.Config{Dir: t.TempDir()}, screens: app.NewScreens(nil, nil, nil)}
+	defer s.screens.Stop()
+	s.readings = app.NewInventoryReading(func(context.Context) session.Inventory {
+		return session.Inventory{Sessions: []session.Session{item}, Complete: true, ObservedAt: now, Sources: map[string]bool{session.OwningSource(item): true}}
+	}, 0)
+	s.promptSuggestions = &promptSuggestions{
+		turns: map[string]*promptSuggestionJob{},
+		readTurn: func(session.Session) (string, string) {
+			return "Check the fixture TASK_SECRET=sample", "The fixture builds."
+		},
+		changed: func(id string) {
+			if id != "" {
+				finished <- id
+			}
+		},
+		model: func(ctx context.Context, assistant, request, reply string, _ time.Duration) (string, error) {
+			started <- assistant + ":" + request + ":" + reply
+			select {
+			case <-answer:
+				return "Run the fixture tests.", nil
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		},
+	}
+	t.Cleanup(func() {
+		_, _ = s.settingsFile().Set(map[string]any{promptSuggestionSetting: false})
+		s.reloadPromptSuggestions()
+	})
+	settings := func(method, body string) bool {
+		t.Helper()
+		r := httptest.NewRequest(method, "/v1/settings/workflow", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.workflowSettingsRoute(w, r)
+		var got contract.WorkflowSettingsSnapshot
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 || got.PromptSuggestions == nil {
+			t.Fatalf("settings status %d: %s (%v)", w.Code, w.Body.String(), err)
+		}
+		return *got.PromptSuggestions
+	}
+	read := func(id, method string, composer bool, caps ...auth.Capability) *contract.PromptSuggestion {
+		t.Helper()
+		r := httptest.NewRequest(method, "/v1/sessions/%2519/screen?suggestion="+id, nil)
+		if composer {
+			r.Header.Set("X-Clawdline-Session-Composer", "1")
+		}
+		r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Caps: auth.NewCaps(caps...)}}))
+		w := httptest.NewRecorder()
+		s.sessionScreenRoute(w, r, item.ID)
+		var got screenAnswerWire
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 || got.Screen.Text != nil {
+			t.Fatalf("screen status %d: %s (%v)", w.Code, w.Body.String(), err)
+		}
+		return got.Screen.PromptSuggestion
+	}
+	if settings(http.MethodGet, "") || read(turn.ID, http.MethodGet, true, auth.Read, auth.Send) != nil {
+		t.Fatal("suggestions enabled by default")
+	}
+	if !settings(http.MethodPost, `{"prompt_suggestions":true}`) {
+		t.Fatal("switch did not enable suggestions")
+	}
+	for _, got := range []*contract.PromptSuggestion{
+		read(turn.ID, http.MethodHead, true, auth.Read, auth.Send),
+		read(turn.ID, http.MethodGet, false, auth.Read, auth.Send),
+		read(turn.ID, http.MethodGet, true, auth.Read),
+	} {
+		if got != nil {
+			t.Fatalf("a passive read claimed the current turn: %+v", got)
+		}
+	}
+	if got := read(strings.Repeat("a", 64), http.MethodGet, true, auth.Read, auth.Send); got == nil || got.ID != turn.ID {
+		t.Fatalf("expected read of the current baseline: %+v", got)
+	}
+	if count, _ := s.promptSuggestions.usage(); count != 0 {
+		t.Fatalf("a passive or mismatched read launched a model: %d", count)
+	}
+	for range 3 {
+		if got := read(turn.ID, http.MethodGet, true, auth.Read, auth.Send); got == nil || got.Text != "" || got.State != "none" {
+			t.Fatalf("pending suggestion appeared as text: %+v", got)
+		}
+	}
+	select {
+	case got := <-started:
+		if got != "codex:Check the fixture:The fixture builds." {
+			t.Fatalf("model input %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no model invocation")
+	}
+	close(answer)
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("no publication after model completion")
+	}
+	if got := read(turn.ID, http.MethodGet, true, auth.Read, auth.Send); got == nil || got.Text != "Run the fixture tests." || got.ObservedAt <= turn.ObservedAt {
+		t.Fatalf("completed suggestion: %+v", got)
+	}
+	newer := item
+	newer.Activity.CodexCompletedAt = now.Add(time.Millisecond)
+	got := s.promptSuggestions.observe(newer, turn.ID, now.Add(time.Millisecond))
+	if got == nil || got.ID == turn.ID || got.Text != "" {
+		t.Fatalf("old suggestion crossed a turn: %+v", got)
+	}
+	newer = item
+	newer.ExpectedStart = now.Add(time.Millisecond)
+	if got := s.promptSuggestions.observe(newer, turn.ID, now.Add(time.Millisecond)); got != nil {
+		t.Fatalf("old suggestion crossed a process restart: %+v", got)
+	}
+	if settings(http.MethodPost, `{"prompt_suggestions":false}`) ||
+		read(turn.ID, http.MethodGet, true, auth.Read, auth.Send) != nil {
+		t.Fatal("turn remained visible after disabling")
+	}
+	if count, running := s.promptSuggestions.usage(); count != 1 || running != 0 {
+		t.Fatalf("duplicate or unfinished model job: %d, %d", count, running)
+	}
+}
+
+func TestDisablingCodexPromptSuggestionsCancelsAStartedJob(t *testing.T) {
+	now := time.Now()
+	item := session.Session{ID: "%19", PID: 7, ExpectedStart: now.Add(-time.Second),
+		Assistant: session.AssistantCodex, State: session.StateIdle, ConversationID: "fixture"}
+	item.Activity.CodexCompletedAt = now
+	turn, _ := promptTurn(item, now)
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	s := &Server{cfg: config.Config{Dir: t.TempDir()}}
+	s.promptSuggestions = &promptSuggestions{
+		enabled: true,
+		turns:   map[string]*promptSuggestionJob{},
+		readTurn: func(session.Session) (string, string) {
+			return "Check the fixture.", "The fixture builds."
+		},
+		changed: func(string) {},
+		model: func(ctx context.Context, _, _, _ string, _ time.Duration) (string, error) {
+			close(started)
+			<-ctx.Done()
+			close(cancelled)
+			return "A late answer from the generator.", nil
+		},
+	}
+	s.promptSuggestions.observe(item, turn.ID, now)
+	defer s.reloadPromptSuggestions()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("no model invocation")
+	}
+	s.reloadPromptSuggestions()
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("disabling did not cancel the model invocation")
+	}
+	if got := s.promptSuggestions.observe(item, turn.ID, now); got != nil {
+		t.Fatalf("disabled suggestions exposed an in-flight result: %+v", got)
+	}
+}

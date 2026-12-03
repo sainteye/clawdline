@@ -13,13 +13,14 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
 // screenPath is GET /v1/sessions/{id}/screen.
 //
-// **Deliberately a GET.** Watching a screen types nothing and changes no
-// session, and a POST would put it behind the send gate, which is about running
-// code on this machine. A read should never need that action's authority.
+// A regular screen read renews its lease with read access. A composer read
+// naming a completed turn also checks operate access before requesting a model.
 func screenPath(r *http.Request) (string, bool) {
 	return sessionVerbIs(r, "screen", http.MethodGet, http.MethodHead)
 }
@@ -61,7 +62,18 @@ func (s *Server) sessionScreenRoute(w http.ResponseWriter, r *http.Request, id s
 	}
 	s.workClose.view(item.ID, time.Now())
 	item.ExpectedStart = ownrecords.ProcessStart(item.PID)
-	writeJSON(w, screenAnswerWire{Screen: wireScreen(s.screens.Read(item, time.Now()))})
+	now := time.Now()
+	if turn := r.URL.Query().Get("suggestion"); turn != "" {
+		screen := wireScreen(app.ScreenReading{SessionID: item.ID, Backend: item.Backend,
+			Channel: s.screens.Channel(item.Backend), Revision: app.ScreenUnreadable})
+		if r.Method == http.MethodGet && maySend(r) && item.Observation.Freshness == session.FreshnessCurrent &&
+			(cloud.ViaCloud(r.Context()) || r.Header.Get("X-Clawdline-Session-Composer") == "1") {
+			screen.PromptSuggestion = s.promptSuggestions.observe(item, turn, now)
+		}
+		writeJSON(w, screenAnswerWire{Screen: screen})
+		return
+	}
+	writeJSON(w, screenAnswerWire{Screen: wireScreen(s.screens.Read(item, now))})
 }
 
 // wireScreen says what it is looking at before it says what it saw.

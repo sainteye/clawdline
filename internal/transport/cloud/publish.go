@@ -124,7 +124,7 @@ type Publisher struct {
 	// (internal/transport/http producer.go), so this publisher no longer builds
 	// a list of its own. Nil, or false, reads the route through Router.
 	Sessions func(context.Context) ([]byte, bool)
-	// PromptChanges wakes publication only when a watched native suggestion changes.
+	// PromptChanges wakes publication when a composer suggestion changes.
 	PromptChanges <-chan struct{}
 	// Fresh is the same list built now rather than taken from the shared
 	// product, which may be a tick old (producer.go). Settle's passes read it,

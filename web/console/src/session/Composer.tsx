@@ -246,10 +246,10 @@ export function Composer({
   const providerOn = assistantComposeAdmits(remote?.assistant ?? row?.assistant, remote?.assistantFacts ?? assistantFacts,
     remote ? remote.state : row?.state, remote ? !!remote.hasMenu : !!row?.menu, protocolOwned)
   const on = draftReady && write && (remote ? remote.canSend : !!row) && providerOn
-  const promptSuggestion = usePromptSuggestion(row, on && !remote, active)
+  const promptSuggestion = usePromptSuggestion(row, on && !remote, active,
+    !composing.current && !text && !shotsBusy && voice === "off" && !sending && !skills.shown && !Shots.count())
   const modifiedSpace = useRef(false)
-  const ghost = !composing.current && !text && !shotsBusy && voice === "off" && !sending && !skills.shown && !Shots.count()
-    ? promptSuggestion.candidate : null
+  const ghost = promptSuggestion.candidate
   const cardsVersion = useSyncExternalStore(pendingSends.subscribe, pendingSends.getVersion)
   const terminalShortcut = !remote && row && onNativeTerminal && nativeTerminalCommand("/help", row.assistant, row.backend) &&
     (text.trimStart().startsWith("/") || pendingSends.of(row.id).some(card => nativeTerminalCommand(card.text, row.assistant, row.backend, card.pictures.length)))

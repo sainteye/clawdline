@@ -721,6 +721,13 @@ func (b Bridge) route(ctx context.Context, cmd Command, plan plan, o op) Answer 
 			Message: "An invited browser cannot do that on this machine.", fixedCopy: true}, nil)
 	}
 	req := o.route(plan)
+	if o.name == "screen" && req.Query["suggestion"] != "" {
+		// A suggested reply spends the acting user's machine quota. A grant
+		// for transcript and screen reads alone cannot start it.
+		if refusal, denied := b.authorize(ctx, cmd.Sender, cmd.VerifiedKey, true); denied {
+			return b.publish(cmd, plan, refusal, nil)
+		}
+	}
 	if req.Header == nil {
 		req.Header = map[string]string{}
 	}

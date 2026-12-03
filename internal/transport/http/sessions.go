@@ -949,6 +949,7 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 	}
 	if s.screens != nil && currentExecution(item, in.inv) {
 		item.ExpectedStart = in.live.ProcessStart
+		row.PromptSuggestion = s.promptSuggestions.observe(item, "", time.Now())
 		if s.screens.PromptSupported(item) {
 			row.PromptSuggestion = wirePromptSuggestion(s.screens.Peek(item))
 			if row.PromptSuggestion == nil {

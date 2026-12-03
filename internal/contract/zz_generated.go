@@ -8606,16 +8606,15 @@ const (
 // ProjectUnifyStatusValues is every value the contract allows, in contract order.
 var ProjectUnifyStatusValues = []ProjectUnifyStatus{ProjectUnifyStatusUnified, ProjectUnifyStatusDrifting, ProjectUnifyStatusUnknown}
 
-// An unaccepted native Claude terminal suggestion, kept outside the draft. It
-// is absent when styling, execution identity or the screen lease cannot prove
-// it. This is terminal evidence, not an independently generated prediction.
+// An unaccepted Session composer suggestion, kept outside the draft. The source
+// distinguishes native Claude terminal evidence from a prediction generated for
+// a completed Codex turn.
 type PromptSuggestion struct {
 	ConversationID string `json:"conversation_id"`
 	ID             string `json:"id,omitempty"`
 
-	// Monotonic Unix milliseconds when the native suggestion changed, for ordering
-	// snapshots and invalidations. Zero advertises support before the first watched
-	// capture.
+	// Monotonic Unix milliseconds when the suggestion changed, for ordering snapshots
+	// and invalidations. Zero advertises support before the first watched capture.
 	ObservedAt int64  `json:"observed_at"`
 	Source     string `json:"source"`
 	State      string `json:"state"`
@@ -10762,7 +10761,8 @@ type SettingsRequest struct {
 
 	// Local-owner preference coordinated with Bot enable and durable disable. Null is
 	// refused.
-	ProjectAssistantsEnabled bool `json:"project_assistants_enabled,omitempty"`
+	ProjectAssistantsEnabled bool  `json:"project_assistants_enabled,omitempty"`
+	PromptSuggestions        *bool `json:"prompt_suggestions"`
 
 	// Notify after the app release is verified.
 	PushOnAppReleaseSuccess *bool `json:"push_on_app_release_success"`
@@ -11052,6 +11052,9 @@ type SettingsSnapshot struct {
 	// Local-owner Bots preference; absent means on and malformed means off. Actual
 	// runtime state and retained history are reported by Bot status.
 	ProjectAssistantsEnabled *bool `json:"project_assistants_enabled"`
+
+	// Use a small model for Session follow-up suggestions. Off by default.
+	PromptSuggestions *bool `json:"prompt_suggestions"`
 
 	// Notify after the app release is verified.
 	PushOnAppReleaseSuccess *bool `json:"push_on_app_release_success"`
@@ -14392,7 +14395,10 @@ type WorkflowSettingsRequest struct {
 
 	// Explicit opt-in to iTerm2 access. False by default; older daemons omit this
 	// field.
-	ItermIntegration     *bool `json:"iterm_integration"`
+	ItermIntegration *bool `json:"iterm_integration"`
+
+	// Use a small model for Session follow-up suggestions. Off by default.
+	PromptSuggestions    *bool `json:"prompt_suggestions"`
 	SessionAutoDiscovery *bool `json:"session_auto_discovery"`
 
 	// Whether a root Session takes the person's oldest unsent to-do at its turn
@@ -14429,7 +14435,10 @@ type WorkflowSettingsSnapshot struct {
 
 	// Explicit opt-in to iTerm2 access. False by default; older daemons omit this
 	// field.
-	ItermIntegration     *bool `json:"iterm_integration"`
+	ItermIntegration *bool `json:"iterm_integration"`
+
+	// Use a small model for Session follow-up suggestions. Off by default.
+	PromptSuggestions    *bool `json:"prompt_suggestions"`
 	SessionAutoDiscovery bool  `json:"session_auto_discovery"`
 
 	// Whether a root Session that finished its work and is not waiting for the person

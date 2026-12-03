@@ -59,3 +59,20 @@ test("a temporary disconnect clears the view while preserving a user dismissal",
   state.dismiss(); state.pause(); state.observe(prompt("first", 10))
   assert.equal(state.read(), null)
 })
+
+test("a dismissed generated turn stays hidden while the next turn can offer a suggestion", () => {
+  const state = new PromptSuggestionState("conversation-a", "generated")
+  const generated = (id: string, at: number, extra: Partial<PromptSuggestion> = {}) =>
+    prompt(id, at, { source: "generated", ...extra })
+  state.observe(generated("first", 10, { state: "none", text: "" }))
+  state.dismiss()
+  state.observe(generated("first", 20))
+  assert.equal(state.read(), null)
+  state.observe(generated("second", 30, { state: "none", text: "" }))
+  state.observe(generated("first", 20))
+  assert.equal(state.read(), null)
+  state.observe(prompt("unrelated-native", 35))
+  assert.equal(state.read(), null)
+  state.observe(generated("second", 40))
+  assert.equal(state.read()?.id, "second")
+})

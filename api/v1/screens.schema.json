@@ -10,16 +10,16 @@
       "enum": ["signalled", "on-demand"]
     },
     "PromptSuggestion": {
-      "description": "An unaccepted native Claude terminal suggestion, kept outside the draft. It is absent when styling, execution identity or the screen lease cannot prove it. This is terminal evidence, not an independently generated prediction.",
+      "description": "An unaccepted Session composer suggestion, kept outside the draft. The source distinguishes native Claude terminal evidence from a prediction generated for a completed Codex turn.",
       "type": "object", "additionalProperties": false,
       "required": ["state", "conversation_id", "source", "observed_at"],
       "properties": {
         "id": { "type": "string" },
         "text": { "type": "string" },
         "state": { "type": "string", "enum": ["available", "none"] },
-        "observed_at": { "description": "Monotonic Unix milliseconds when the native suggestion changed, for ordering snapshots and invalidations. Zero advertises support before the first watched capture.", "type": "integer" },
+        "observed_at": { "description": "Monotonic Unix milliseconds when the suggestion changed, for ordering snapshots and invalidations. Zero advertises support before the first watched capture.", "type": "integer" },
         "conversation_id": { "type": "string" },
-        "source": { "type": "string", "enum": ["claude-terminal"] }
+        "source": { "type": "string", "enum": ["claude-terminal", "generated"] }
       }
     },
     "Screen": {

@@ -29,7 +29,7 @@ const readTargetSettings = (target: MachineFetch) => readWorkflowSettings(target
 const drawnSnapshot = (read: ReadState<WorkflowSettingsSnapshot>) =>
   read.status === "ready" || read.status === "idle" ? read.data ?? null : null
 
-const SWITCH_KEYS = ["dispatch_full_permission", "session_auto_discovery", "iterm_integration", "gemini_step_explanations", "grok_full_permission", "session_todo_auto_take", "warm_shells", "bot_decision_items"] as const
+const SWITCH_KEYS = ["dispatch_full_permission", "session_auto_discovery", "iterm_integration", "gemini_step_explanations", "prompt_suggestions", "grok_full_permission", "session_todo_auto_take", "warm_shells", "bot_decision_items"] as const
 /** One drawn part of this block: the Codex permission picker, one switch, or the tool suggestions row. */
 export type WorkflowRow = "codex_permission" | typeof SWITCH_KEYS[number] | "tool_suggestions"
 const ALL_ROWS: readonly WorkflowRow[] = ["codex_permission", ...SWITCH_KEYS, "tool_suggestions"]
@@ -117,7 +117,7 @@ export function WorkflowSettingsBlock({ shown, codexOnly = false, machine, rows,
       const title = word(key + "Title")
       const expanded = open === key
       // A daemon from before this setting omits it: say so instead of drawing a switch that cannot be read.
-      const unsupported = snapshot !== null && (key === "iterm_integration" || key === "session_todo_auto_take" || key === "grok_full_permission" || key === "warm_shells" || key === "bot_decision_items") && typeof snapshot[key] !== "boolean"
+      const unsupported = snapshot !== null && (key === "iterm_integration" || key === "session_todo_auto_take" || key === "grok_full_permission" || key === "warm_shells" || key === "bot_decision_items" || key === "prompt_suggestions") && typeof snapshot[key] !== "boolean"
       return <div className="workflow-setting" key={key}>
         <div className="workflow-setting-row">
           <div className="workflow-setting-label">

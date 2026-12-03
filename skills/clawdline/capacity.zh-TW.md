@@ -958,6 +958,12 @@
 | `session.message_board_text_bytes` | 4000 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `session.no_movement_seconds` | 1800 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `session.patch_detail_lines` | 18 | `rows` | `evict_oldest` | `diagnostics, sender` | — |
+| `session.prompt_suggestion_age_seconds` | 300 | `seconds` | `expire` | `diagnostics` | — |
+| `session.prompt_suggestion_context_bytes` | 4096 | `bytes` | `evict_oldest` | `diagnostics` | — |
+| `session.prompt_suggestion_run_seconds` | 12 | `seconds` | `refuse` | `diagnostics` | — |
+| `session.prompt_suggestion_runs` | 2 | `rows` | `refuse` | `diagnostics` | — |
+| `session.prompt_suggestion_text_runes` | 160 | `characters` | `refuse` | `diagnostics` | — |
+| `session.prompt_suggestion_turns` | 64 | `rows` | `refuse` | `diagnostics` | — |
 | `session.recap_characters` | 400 | `characters` | `coalesce` | `diagnostics` | — |
 | `session.recap_detail_characters` | 1200 | `characters` | `coalesce` | `diagnostics` | — |
 | `session.recap_fork_milliseconds` | 120000 | `milliseconds` | `refuse` | `diagnostics` | — |

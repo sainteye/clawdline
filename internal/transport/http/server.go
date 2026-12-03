@@ -237,7 +237,8 @@ type Server struct {
 	// so `working_since` is a change only when a new turn starts (sessions.go).
 	turns workingClock
 	// screenBus carries a moved screen's revision to every open event stream.
-	screenBus *screenBus
+	screenBus         *screenBus
+	promptSuggestions *promptSuggestions
 	// broker is the loop from a root asking for work to a child reporting that
 	// the work is done: /v1/orchestrator/*. It owns this daemon's own task
 	// records — the Swift store is read for the Swift app's tasks and never
@@ -476,6 +477,8 @@ func New(cfg config.Config) (*Server, error) {
 	screenDir := filepath.Join(cfg.Dir, "screens")
 	srv.screens = app.NewScreens(hosts, terminal.NewPaneSignal(screenDir, terminal.NewTmux()),
 		srv.screenBus.publish)
+	srv.promptSuggestions = srv.newPromptSuggestions(localPlanner)
+	srv.reloadPromptSuggestions()
 	srv.projectSync = srv.newProjectSync(mirror)
 	srv.workClose.reviewSettled = srv.workReviewSettled
 	return srv, nil

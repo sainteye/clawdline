@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -329,4 +330,45 @@ func TestReplyAtFollowsOnlyWhatWasAppended(t *testing.T) {
 	check("the reply finished", "2026-11-10T08:01:00Z", "2026-11-10T08:01:00Z")
 	body = tool("2026-11-10T09:00:00.100Z")
 	check("a record that shrank", "2026-11-10T09:00:00Z", "0001-01-01T00:00:00Z")
+}
+
+func TestCodexPromptContextUsesTheCurrentSuccessfulFinalReply(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fixture.jsonl")
+	request := `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"Check the fixture."}]}}}` + "\n"
+	commentary := `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":[{"type":"text","text":"I am checking it."}]}}}` + "\n"
+	completion := `{"timestamp":"2026-10-05T07:43:58.922Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"The fixture builds.","error":null}}` + "\n"
+	nextTurn := `{"type":"event_msg","payload":{"type":"task_started"}}` + "\n"
+	_, completed := codexTurnStatus([]byte(completion))
+	if completed.IsZero() {
+		t.Fatal("successful lifecycle event was missed")
+	}
+	for _, tc := range []struct {
+		name, record string
+		want         bool
+	}{
+		{"complete", request + commentary + completion, true},
+		{"new turn started", request + commentary + completion + nextTurn, false},
+		{"completion without its own user message", request + completion +
+			strings.Replace(completion, "58.922Z", "59.922Z", 1), false},
+		{"incomplete final line", request + commentary + strings.TrimRight(completion, "\n"), false},
+		{"failed turn", request + strings.Replace(completion, `"error":null`, `"error":{"message":"failed"}`, 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(tc.record)
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, at := codexTurnStatus(data)
+			gotRequest, gotReply := CodexPromptContext(path, at)
+			if tc.want && (gotRequest != "Check the fixture." || gotReply != "The fixture builds.") ||
+				!tc.want && (gotRequest != "" || gotReply != "") {
+				t.Fatalf("context: %q / %q", gotRequest, gotReply)
+			}
+			if tc.name == "new turn started" {
+				if gotRequest, _ := CodexPromptContext(path, completed); gotRequest != "" {
+					t.Fatal("old completion was still eligible")
+				}
+			}
+		})
+	}
 }

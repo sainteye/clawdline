@@ -601,10 +601,7 @@ func (s *Screens) finish(id string, expected *screenWatch, text *string) {
 		if prompt != "" {
 			watch.promptID = ScreenRevision(strconv.FormatInt(watch.at.UnixNano(), 10) + ":" + prompt)
 		}
-		select {
-		case s.promptMoved <- struct{}{}:
-		default:
-		}
+		s.PromptChanged()
 	}
 	if text != nil {
 		watch.revision = ScreenRevision(*text)
@@ -719,9 +716,17 @@ func (s *Screens) Stop() {
 	}
 }
 
-// PromptChanges coalesces invalidations of watched native suggestions. It never
+// PromptChanges coalesces invalidations of composer suggestions. It never
 // carries text; the Cloud publisher reads the authenticated current row.
 func (s *Screens) PromptChanges() <-chan struct{} { return s.promptMoved }
+
+// PromptChanged wakes the Cloud publisher without carrying suggestion text.
+func (s *Screens) PromptChanged() {
+	select {
+	case s.promptMoved <- struct{}{}:
+	default:
+	}
+}
 
 // Peek observes an existing lease without keeping an abandoned viewer alive.
 func (s *Screens) Peek(item session.Session) ScreenReading { return s.snapshot(item, time.Time{}) }

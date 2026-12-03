@@ -594,6 +594,7 @@ var Settables = []Settable{
 		Choices: []string{projects.CodexSessionPermissionFull, projects.CodexSessionPermissionAutoReview, projects.CodexSessionPermissionNative},
 		Refusal: "invalid_codex_permission_mode", Because: "full, auto_review or native"},
 	{Name: "codex_auto_name", Kind: "bool"},
+	{Name: "prompt_suggestions", Kind: "bool"},
 	{Name: "auto_name_assistant", Kind: "string", Choices: []string{"session", "claude", "codex", "antigravity", "auto"},
 		Refusal: "invalid_assistant", Because: "session, claude, codex, antigravity or auto"},
 	{Name: "notch", Kind: "bool"},

@@ -147,7 +147,7 @@ let machineSettings: Record<string, unknown> = {
     ],
   },
 }
-let workflowSettings: { dispatch_full_permission: boolean; session_auto_discovery: boolean; iterm_integration?: boolean; terminal?: string; codex_permission_mode?: string } = { dispatch_full_permission: true, session_auto_discovery: true }
+let workflowSettings: { dispatch_full_permission: boolean; session_auto_discovery: boolean; iterm_integration?: boolean; terminal?: string; codex_permission_mode?: string; prompt_suggestions?: boolean } = { dispatch_full_permission: true, session_auto_discovery: true }
 let refuseWorkflowWrite = false
 let integrationSettings: { workflow_profile?: string; space_saving_images?: boolean; workflow_skills_enabled: boolean; codegraph_enabled: boolean } = { workflow_skills_enabled: false, codegraph_enabled: false }
 let integrationWrites: Record<string, unknown>[] = []
@@ -203,6 +203,16 @@ const PROJECT_ICON = {
   cells: [["#D97757", "#D97757"], ["#D97757", "#141416"]],
 }
 let rotationScenario: { bytes: number; state: string; sent: Record<string, unknown>[]; stage: number } | null = null
+const suggestionTurn = "a".repeat(64)
+const suggestionText = "幫我跑這個範例的測試。"
+let suggestionFixture: { reads: number } | null = null
+
+const suggestedPrompt = (available: boolean) => ({
+  id: suggestionTurn, conversation_id: ROWS[0].sessionId, source: "generated",
+  state: available ? "available" : "none", observed_at: available ? 2001 : 2000,
+  ...(available ? { text: suggestionText } : {}),
+})
+
 function snapshot() {
   generation++
   return {
@@ -215,7 +225,11 @@ function snapshot() {
       generation,
       provenance: "fixture",
     },
-    sessions: rotationScenario ? [
+    sessions: suggestionFixture ? [{
+      ...ROWS[0], assistant: "codex", isClaude: false, execution_generation: "b".repeat(32),
+      source: { freshness: "current", observed_at: Math.floor(Date.now() / 1000) },
+      prompt_suggestion: workflowSettings.prompt_suggestions ? suggestedPrompt(false) : undefined,
+    }] : rotationScenario ? [
       { ...ROWS[0], label: "長對話換手示範（測試資料）", assistant: "codex", isClaude: false,
         state: rotationScenario.state, work_state: "milestone_complete",
         activity: { known: true, at: Math.floor(Date.now()/1000) - 90000 },
@@ -648,6 +662,11 @@ function daemon(): Server {
       }, () => json(res, 400, { error: "invalid_json", detail: "fixture could not read JSON" }))
       return
     }
+    if (suggestionFixture && path === "/v1/sessions/" + encodeURIComponent(TMUX) + "/screen" &&
+      url.searchParams.get("suggestion") === suggestionTurn && req.headers["x-clawdline-session-composer"] === "1") {
+      suggestionFixture.reads++
+      return json(res, 200, { screen: { prompt_suggestion: workflowSettings.prompt_suggestions ? suggestedPrompt(true) : undefined } })
+    }
     if (path === "/v1/events") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" })
       res.write("event: sessions\ndata: " + JSON.stringify(snapshot()) + "\n\n")
@@ -941,8 +960,8 @@ class Tab {
 // ---- the run
 
 /** A fresh tab for one test, closed however the test ends. */
-async function inTab(size: { width: number; height: number; mobile: boolean }, body: (tab: Tab) => Promise<void>) {
-  const tab = await Tab.open(browser, origin, size)
+async function inTab(size: { width: number; height: number; mobile: boolean }, body: (tab: Tab) => Promise<void>, context?: string) {
+  const tab = await Tab.open(browser, origin, size, context)
   try {
     await body(tab)
   } finally {
@@ -3606,6 +3625,66 @@ for (const key of ["1", "2"]) test(`phone: owned Gemini permission option ${key}
     })
   } finally { protocolMenuScenario = null }
 })
+
+for (const [size, key, code] of [[DESK, "Tab", "Tab"], [PHONE, " ", "Space"]] as const) {
+  test(`Codex prompt suggestion settings and draft acceptance at ${size.width}px`, async () => {
+    const { browserContextId } = await browser.send("Target.createBrowserContext")
+    const previous = workflowSettings
+    const fixture = { reads: 0 }
+    suggestionFixture = fixture
+    workflowSettings = { ...previous, prompt_suggestions: false }
+    const sentBefore = draftSendBodies.length
+    try {
+      await inTab(size, async tab => {
+        const wait = async (expression: string) => {
+          const deadline = Date.now() + 5000
+          while (!await tab.run(expression)) {
+            if (Date.now() > deadline) {
+              const state = await tab.run(`({ hash: location.hash, body: document.body.innerText.slice(0, 550) })`)
+              assert.fail("Suggestion editor did not reach " + expression + " in " + JSON.stringify(state))
+            }
+            await new Promise(resolve => setTimeout(resolve, 30))
+          }
+        }
+        const field = `document.querySelector('textarea#msg')`
+        const ghost = `document.querySelector('.msg-suggestion')`
+        const toggle = `document.querySelector('[role="switch"][aria-labelledby="workflow-prompt_suggestions-title"]')`
+        await tab.go("/" + FRAGMENT[TMUX])
+        await wait(`${field}?.disabled === false`)
+        assert.equal(await tab.run(`!!${ghost}`), false)
+        assert.equal(fixture.reads, 0)
+
+        await tab.go("/?fixture=settings#page=settings&section=session")
+        await wait(`${toggle}?.getAttribute('aria-checked') === 'false' && !${toggle}.disabled`)
+        await tab.run(`${toggle}.click()`)
+        await wait(`${toggle}?.getAttribute('aria-checked') === 'true' && !${toggle}.disabled`)
+        await tab.go("/?fixture=editor" + FRAGMENT[TMUX])
+        await wait(`${ghost}?.textContent === ${JSON.stringify(suggestionText)}`)
+        assert.ok(fixture.reads > 0)
+        assert.equal(await tab.run(field + ".value"), "")
+        await tab.run(field + ".focus()")
+        await tab.press(key, code)
+        await wait(`${field}.value === ${JSON.stringify(suggestionText)} && !${ghost}`)
+        assert.equal(draftSendBodies.length, sentBefore)
+
+        await tab.go("/?fixture=settings#page=settings&section=session")
+        await wait(`${toggle}?.getAttribute('aria-checked') === 'true' && !${toggle}.disabled`)
+        await tab.run(`${toggle}.click()`)
+        await wait(`${toggle}?.getAttribute('aria-checked') === 'false' && !${toggle}.disabled`)
+        const readsAfterDisable = fixture.reads
+        await tab.go("/?fixture=editor" + FRAGMENT[TMUX])
+        await wait(`${field}?.disabled === false`)
+        assert.equal(await tab.run(field + ".value"), suggestionText)
+        assert.equal(await tab.run(`!!${ghost}`), false)
+        assert.equal(fixture.reads, readsAfterDisable)
+      }, browserContextId)
+    } finally {
+      workflowSettings = previous
+      suggestionFixture = null
+      await browser.send("Target.disposeBrowserContext", { browserContextId })
+    }
+  })
+}
 
 test("phone composer follows a keyboard height reported before focus or without a resize event", () =>
   inTab(PHONE, async tab => {
