@@ -482,6 +482,12 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         content.addUserScript(WKUserScript(source: fleetBridgeScript,
                                            injectionTime: .atDocumentStart,
                                            forMainFrameOnly: true))
+        // The native floating panel renders local computer control approvals
+        // and the live preview; tell the embedded console so it does not show
+        // a second local overlay on top of the native one.
+        content.addUserScript(WKUserScript(source: "window.__clawdlineNativeComputerOverlay = true;",
+                                           injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: true))
         content.add(WeakMessageHandler(self), name: "shellFleet")
         content.addUserScript(WKUserScript(source: settingsWordsScript(),
                                            injectionTime: .atDocumentStart,

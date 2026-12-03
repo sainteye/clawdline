@@ -462,6 +462,19 @@ window.fixture = {
     assert.equal(await evaluate(includes(".computer-float-caption", "Click · fixture-a")), true)
     await wait(el(".computer-float-frame img") + ".naturalWidth > 0")
     await capture("08-floating-mini-screen-1280")
+    const beforeWidth = await evaluate(el(".computer-float") + ".getBoundingClientRect().width")
+    await evaluate(`(() => {
+      const h = ${el(".computer-float-resize-nw")};
+      const r = h.getBoundingClientRect();
+      h.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: r.left + 4, clientY: r.top + 4 }));
+      h.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, button: 0, pointerId: 1, clientX: r.left - 160, clientY: r.top - 80 }));
+      h.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 1, clientX: r.left - 160, clientY: r.top - 80 }));
+    })()`)
+    const afterWidth = await evaluate(el(".computer-float") + ".getBoundingClientRect().width")
+    assert.ok(afterWidth >= beforeWidth + 120, `expected floating monitor to grow from ${beforeWidth}, got ${afterWidth}`)
+    await evaluate(el(".computer-float-resize-nw") + '.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))')
+    const resetWidth = await evaluate(el(".computer-float") + ".getBoundingClientRect().width")
+    assert.equal(Math.round(resetWidth), Math.round(beforeWidth), "double-clicking resize handle restores default width")
     await click(".computer-float-toggle")
     await wait("!" + el(".computer-float-frame"))
     await capture("09-floating-pill-1280")

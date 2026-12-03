@@ -24,6 +24,11 @@ export function overlayPollDelay(status: ComputerStatus | null): number {
   return status.enabled || status.holder || status.pending_approval ? ACTIVE_POLL_MS : IDLE_POLL_MS
 }
 
+/** True when the desktop app shell owns the floating overlay for this local machine. */
+export function nativeOverlayHandles(machine: { remote: boolean }, scope: { __clawdlineNativeComputerOverlay?: boolean } = globalThis as { __clawdlineNativeComputerOverlay?: boolean }): boolean {
+  return !machine.remote && scope.__clawdlineNativeComputerOverlay === true
+}
+
 /** Background reads stay silent when this viewer may not read, the daemon is older, or it is offline. */
 export function quietOverlayError(error: unknown): boolean {
   const status = (error as { status?: unknown } | null)?.status

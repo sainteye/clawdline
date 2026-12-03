@@ -500,3 +500,11 @@ test("the floating picture is fetched once per sequence, cleared when idle or st
   assert.equal(old.state.status, null, "an older daemon without the route shows nothing")
   old.close()
 })
+
+test("the embedded desktop app delegates local overlay to the native panel, but keeps remote machines in the console", async () => {
+  const { nativeOverlayHandles } = await import("./overlay.ts")
+  assert.equal(nativeOverlayHandles({ remote: false }, { __clawdlineNativeComputerOverlay: true }), true)
+  assert.equal(nativeOverlayHandles({ remote: true }, { __clawdlineNativeComputerOverlay: true }), false)
+  assert.equal(nativeOverlayHandles({ remote: false }, {}), false)
+  assert.equal(nativeOverlayHandles({ remote: true }, {}), false)
+})

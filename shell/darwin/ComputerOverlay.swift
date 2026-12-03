@@ -14,12 +14,26 @@ import Foundation
 struct ComputerActor: Decodable, Equatable {
     let kind: String?
     let id: String?
+    let display_name: String?
     let name: String?
 }
 
 struct ComputerHolder: Decodable, Equatable {
+    // /v1/computer/status returns holder as a flat Actor object; keep optional
+    // nested actor for backwards compatibility.
+    let kind: String?
+    let id: String?
+    let display_name: String?
+    let name: String?
     let actor: ComputerActor?
     let lock_epoch: Int?
+
+    var resolvedName: String? {
+        for candidate in [display_name, name, actor?.display_name, actor?.name, id, actor?.id] {
+            if let s = candidate, !s.isEmpty { return s }
+        }
+        return nil
+    }
 }
 
 struct ComputerPendingApproval: Decodable, Equatable {
@@ -75,8 +89,9 @@ enum ComputerOverlayMode: Equatable {
     static func from(_ status: ComputerStatus?) -> ComputerOverlayMode {
         guard let status else { return .hidden }
         if let pending = status.pending_approval { return .approval(pending) }
+        if status.stopped == true { return .hidden }
         if let holder = status.holder {
-            let name = holder.actor?.name ?? status.last_view?.actor_name ?? holder.actor?.id ?? "Agent"
+            let name = holder.resolvedName ?? status.last_view?.actor_name ?? "Agent"
             return .watching(name: name)
         }
         return .hidden
@@ -127,13 +142,32 @@ final class ComputerOverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// Subtle corner grip hinting the panel is resizable, without stealing native resize hit-testing.
+private final class ResizeGripView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.tertiaryLabelColor.setStroke()
+        let path = NSBezierPath()
+        path.lineWidth = 1.2
+        path.lineCapStyle = .round
+        for offset: CGFloat in [4, 8, 12] {
+            path.move(to: NSPoint(x: bounds.maxX - offset, y: bounds.minY + 2))
+            path.line(to: NSPoint(x: bounds.maxX - 2, y: bounds.minY + offset))
+        }
+        path.stroke()
+    }
+}
+
 final class ComputerOverlay {
     static let shared = ComputerOverlay()
 
     static let activeInterval: TimeInterval = 1.0
     static let idleInterval: TimeInterval = 4.0
-    static let previewSize = NSSize(width: 288, height: 180)
-    static let panelWidth: CGFloat = 312
+    static let panelWidth: CGFloat = 340
+    static let defaultWatchSize = NSSize(width: 340, height: 290)
+    static let minWatchSize = NSSize(width: 260, height: 220)
+    static let maxWatchSize = NSSize(width: 960, height: 740)
 
     private var client: ComputerOverlayClient?
     private var openConsole: (() -> Void)?
@@ -161,9 +195,12 @@ final class ComputerOverlay {
     private var decisionInFlight = false
     private var stopInFlight = false
     private var userMoved = false
+    private var isApplyingLayout = false
+    private var expandedSize = ComputerOverlay.defaultWatchSize
 
     private var panel: ComputerOverlayPanel?
     private var card: NSVisualEffectView?
+    private var resizeGrip: ResizeGripView?
 
     // Approval views
     private let approvalTitle = ComputerOverlay.label(size: 13, weight: .semibold)
@@ -442,19 +479,46 @@ final class ComputerOverlay {
 
     private func layoutAndShow() {
         guard let panel, let card else { return }
-        card.layoutSubtreeIfNeeded()
-        let fitting = card.fittingSize
-        let size = NSSize(width: Self.panelWidth, height: max(44, fitting.height))
-        var frame = panel.frame
+        let resizableWatch: Bool
+        if case .watching = mode, !collapsed { resizableWatch = true } else { resizableWatch = false }
+        resizeGrip?.isHidden = !resizableWatch
+
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let size: NSSize
+        if resizableWatch {
+            let maxW = min(Self.maxWatchSize.width, max(Self.minWatchSize.width, screen.width - 32))
+            let maxH = min(Self.maxWatchSize.height, max(Self.minWatchSize.height, screen.height - 32))
+            let clamped = NSSize(
+                width: min(max(expandedSize.width, Self.minWatchSize.width), maxW),
+                height: min(max(expandedSize.height, Self.minWatchSize.height), maxH)
+            )
+            expandedSize = clamped
+            size = clamped
+            panel.minSize = Self.minWatchSize
+            panel.maxSize = NSSize(width: maxW, height: maxH)
+        } else {
+            card.layoutSubtreeIfNeeded()
+            let fitting = card.fittingSize
+            let targetWidth = Self.panelWidth
+            let targetHeight = max(44, fitting.height)
+            size = NSSize(width: targetWidth, height: targetHeight)
+            panel.minSize = size
+            panel.maxSize = size
+        }
+
+        var frame = panel.frame
         if !panel.isVisible || !userMoved {
             frame.origin = NSPoint(x: screen.maxX - size.width - 16, y: screen.minY + 16)
         } else {
-            // Keep the top edge where the person put it.
+            // Keep the top-right anchor when toggling between collapsed/expanded so the panel stays on screen.
             frame.origin.y += frame.height - size.height
+            frame.origin.x = min(max(screen.minX + 8, frame.origin.x), max(screen.minX + 8, screen.maxX - size.width - 8))
+            frame.origin.y = min(max(screen.minY + 8, frame.origin.y), max(screen.minY + 8, screen.maxY - size.height - 8))
         }
         frame.size = size
+        isApplyingLayout = true
         panel.setFrame(frame, display: true, animate: panel.isVisible)
+        isApplyingLayout = false
         if !panel.isVisible {
             panel.alphaValue = 0
             panel.orderFrontRegardless()
@@ -471,8 +535,8 @@ final class ComputerOverlay {
     private func ensurePanel() {
         guard panel == nil else { return }
         let panel = ComputerOverlayPanel(
-            contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: 200),
-            styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
+            contentRect: NSRect(x: 0, y: 0, width: Self.defaultWatchSize.width, height: Self.defaultWatchSize.height),
+            styleMask: [.nonactivatingPanel, .borderless, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -484,6 +548,8 @@ final class ComputerOverlay {
         panel.hasShadow = true
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
+        panel.minSize = Self.minWatchSize
+        panel.maxSize = Self.maxWatchSize
 
         let card = NSVisualEffectView()
         card.material = .hudWindow
@@ -522,6 +588,7 @@ final class ComputerOverlay {
         header.orientation = .horizontal
         header.spacing = 6
         header.alignment = .centerY
+        header.setContentHuggingPriority(.required, for: .vertical)
 
         let surface = NSView()
         surface.wantsLayer = true
@@ -529,15 +596,20 @@ final class ComputerOverlay {
         surface.layer?.cornerRadius = 8
         surface.layer?.masksToBounds = true
         surface.translatesAutoresizingMaskIntoConstraints = false
+        surface.setContentHuggingPriority(.defaultLow, for: .vertical)
+        surface.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         preview.imageScaling = .scaleProportionallyUpOrDown
         preview.translatesAutoresizingMaskIntoConstraints = false
+        preview.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        preview.setContentHuggingPriority(.defaultLow, for: .vertical)
+        preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        preview.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         placeholder.alignment = .center
         placeholder.translatesAutoresizingMaskIntoConstraints = false
         surface.addSubview(preview)
         surface.addSubview(placeholder)
         NSLayoutConstraint.activate([
-            surface.widthAnchor.constraint(equalToConstant: Self.previewSize.width),
-            surface.heightAnchor.constraint(equalToConstant: Self.previewSize.height),
+            surface.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
             preview.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
             preview.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             preview.topAnchor.constraint(equalTo: surface.topAnchor),
@@ -547,6 +619,7 @@ final class ComputerOverlay {
             placeholder.widthAnchor.constraint(lessThanOrEqualTo: surface.widthAnchor, constant: -16),
         ])
         captionLabel.lineBreakMode = .byTruncatingTail
+        captionLabel.setContentHuggingPriority(.required, for: .vertical)
         stopButton.contentTintColor = .white
         stopButton.bezelColor = .systemRed
         stopButton.keyEquivalent = ""
@@ -554,22 +627,31 @@ final class ComputerOverlay {
         footer.orientation = .horizontal
         footer.distribution = .fillEqually
         footer.spacing = 6
+        footer.setContentHuggingPriority(.required, for: .vertical)
         let body = NSStackView(views: [surface, captionLabel, footer, stopFeedback])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 6
+        body.setContentHuggingPriority(.defaultLow, for: .vertical)
+        surface.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         footer.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         let watch = NSStackView(views: [header, body])
         watch.orientation = .vertical
         watch.alignment = .leading
         watch.spacing = 8
         header.widthAnchor.constraint(equalTo: watch.widthAnchor).isActive = true
+        body.widthAnchor.constraint(equalTo: watch.widthAnchor).isActive = true
 
         let root = NSStackView(views: [approval, watch])
         root.orientation = .vertical
         root.alignment = .leading
         root.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(root)
+
+        let grip = ResizeGripView()
+        grip.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(grip)
+
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
             root.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
@@ -577,7 +659,10 @@ final class ComputerOverlay {
             root.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
             approval.widthAnchor.constraint(equalTo: root.widthAnchor),
             watch.widthAnchor.constraint(equalTo: root.widthAnchor),
-            card.widthAnchor.constraint(equalToConstant: Self.panelWidth),
+            grip.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -4),
+            grip.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -4),
+            grip.widthAnchor.constraint(equalToConstant: 14),
+            grip.heightAnchor.constraint(equalToConstant: 14),
         ])
 
         let container = NSView()
@@ -592,12 +677,21 @@ final class ComputerOverlay {
 
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel,
                                                queue: .main) { [weak self] _ in
-            // Our own setFrame happens while not dragging; a drag sets the flag.
-            if NSEvent.pressedMouseButtons != 0 { self?.userMoved = true }
+            guard let self, !self.isApplyingLayout else { return }
+            if NSEvent.pressedMouseButtons != 0 { self.userMoved = true }
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: panel,
+                                               queue: .main) { [weak self] _ in
+            guard let self, !self.isApplyingLayout, !self.collapsed, case .watching = self.mode else { return }
+            let current = panel.frame.size
+            if current.width >= Self.minWatchSize.width && current.height >= Self.minWatchSize.height {
+                self.expandedSize = current
+            }
         }
 
         self.panel = panel
         self.card = card
+        self.resizeGrip = grip
         approvalStack = approval
         watchStack = watch
         watchBody = body

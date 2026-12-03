@@ -94,12 +94,17 @@
 .computer-float-caption { margin: 0; color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .computer-float footer { display: flex; flex-wrap: wrap; gap: 8px; }
 .computer-float .computer-float-stop { color: var(--ink); background: var(--bad); border: 1px solid var(--bad); border-radius: 8px; padding: 0 12px; font-weight: 600; }
+.computer-float-resize { display: none; }
 .computer-float-panel { position: fixed; inset: auto 8px calc(env(safe-area-inset-bottom, 0px) + 8px) 8px; z-index: 950; width: auto; max-height: calc(100dvh - 16px); overflow: auto; }
 @media (min-width: 768px) {
-  .computer-float { top: auto; left: auto; right: 16px; bottom: 16px; width: 300px; max-width: none; margin: 0; }
-  .computer-float.collapsed { width: auto; max-width: 360px; padding: 6px 8px; }
+  .computer-float { top: auto; left: auto; right: 16px; bottom: 16px; width: 320px; min-width: 240px; max-width: min(960px, calc(100vw - 24px)); margin: 0; }
+  .computer-float.collapsed { width: auto; min-width: 0; max-width: 360px; padding: 6px 8px; }
   .computer-float header { cursor: grab; touch-action: none; }
   .computer-float .chip, .computer-float .browser-stop { min-height: 36px; }
   .computer-float-frame { max-height: none; }
+  .computer-float-resize { display: block; position: absolute; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; z-index: 2; opacity: 0.45; }
+  .computer-float-resize:hover { opacity: 0.95; }
+  .computer-float-resize-nw { top: 2px; left: 2px; background: linear-gradient(135deg, transparent 25%, var(--dim) 25%, var(--dim) 34%, transparent 34%, transparent 50%, var(--dim) 50%, var(--dim) 59%, transparent 59%); border-radius: 10px 0 0 0; }
+  .computer-float-resize-se { right: 2px; bottom: 2px; background: linear-gradient(-45deg, transparent 25%, var(--dim) 25%, var(--dim) 34%, transparent 34%, transparent 50%, var(--dim) 50%, var(--dim) 59%, transparent 59%); border-radius: 0 0 10px 0; }
   .computer-float-panel { inset: auto 16px 16px auto; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
 }
