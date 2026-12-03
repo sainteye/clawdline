@@ -18,13 +18,15 @@
   top: 0;
   padding: 4px 0 12px;
 }
-.page-settings .settings-nav-group + .settings-nav-group { margin-top: 14px; }
+.page-settings .settings-nav-group + .settings-nav-group { margin-top: 20px; }
+/* A group heading is a label, not a choice: smaller, wider tracking
+   tracking and no icon, so it never reads like the rows under it. */
 .page-settings .settings-nav-heading {
   margin: 0 0 4px;
   padding: 0 10px;
   color: var(--dim);
-  font: 600 12px/1.4 var(--ui);
-  letter-spacing: 0.02em;
+  font: 600 11px/1.4 var(--ui);
+  letter-spacing: 0.08em;
 }
 .page-settings .settings-nav ul { margin: 0; padding: 0; list-style: none; }
 .page-settings .settings-nav-item {
@@ -38,11 +40,23 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--dim);
+  color: var(--ink);
   font: 500 13.5px/1.35 var(--ui);
   text-align: left;
   cursor: pointer;
 }
+.page-settings .settings-nav-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--dim);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.page-settings .settings-nav-item:hover .settings-nav-icon,
+.page-settings .settings-nav-item[aria-current="page"] .settings-nav-icon { stroke: var(--accent); }
 .page-settings .settings-nav-item:hover { background: var(--card-hi); color: var(--ink); }
 .page-settings .settings-nav-item[aria-current="page"] { background: var(--card-hi); color: var(--ink); }
 .page-settings .settings-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -165,6 +179,7 @@
   .page-settings .settings-nav li + li { border-top: 1px solid var(--line); }
   .page-settings .settings-nav-item {
     min-height: 56px;
+    gap: 12px;
     padding: 10px 14px;
     border-radius: 0;
     color: var(--ink);

@@ -32,8 +32,8 @@ const POLL_MS = 15_000
  * It was the Dashboard's panel until that page was removed on 2026-09-21; the
  * push kept pointing at it. What it keeps from there:
  *
- * - a row that is not ok is always listed, fullest first; the rest are one
- *   press away;
+ * - rows that are not ok are one press away, fullest first, and the summary
+ *   counts them; every row is another press away;
  * - a row that could not be measured says so and draws no bar — unknown is
  *   not empty;
  * - dead letters show transport evidence independently of browser push;
@@ -51,7 +51,9 @@ export function CapacityBlock({ shown }: { shown: boolean }) {
   const capacity = useRead<CapacityPanel>(shown ? "capacity" : null, () => readCapacity(), { everyMs: POLL_MS, keep: true })
   const panel = capacity.data ?? null
   const failure = capacity.status === "failed" ? L.failureSentence(capacity.error, catalogWord("literal", "aff43bfb749b")) : ""
-  const [all, setAll] = useState(false)
+  // Rows start folded: a busy machine can have a hundred rows needing a look,
+  // and the summary line above already says how many.
+  const [open, setOpen] = useState<"none" | "loud" | "all">("none")
   const [diagnosticStatus, setDiagnosticStatus] = useState("")
 
   const copyHeaderDiagnostics = async () => {
@@ -68,7 +70,7 @@ export function CapacityBlock({ shown }: { shown: boolean }) {
 
   const rows = panel ? [...panel.capacity.entries].sort(bySeverity) : []
   const loud = rows.filter((r) => r.state !== "ok")
-  const listed = all ? rows : loud
+  const listed = open === "all" ? rows : open === "loud" ? loud : []
   const beat = panel?.capacity.beat
   const dead = panel?.completions?.dead_letter ?? 0
   const delivery = panel?.completions?.dead_letter_delivery
@@ -113,7 +115,7 @@ export function CapacityBlock({ shown }: { shown: boolean }) {
           {delivery && <> {catalogFormat("capacity", "noticeDelivery", [delivery.delivered, delivery.unrecorded])}</>}
         </p>
       )}
-      {panel && loud.length === 0 && !all && rows.length > 0 && (
+      {panel && loud.length === 0 && open !== "all" && rows.length > 0 && (
         <p className="say">{catalogWord("literal", "1a2fd5039544")}</p>
       )}
       {listed.length > 0 && (
@@ -123,13 +125,23 @@ export function CapacityBlock({ shown }: { shown: boolean }) {
           ))}
         </ul>
       )}
-      {panel && rows.length > loud.length && (
+      {panel && rows.length > 0 && (
         <div className="row">
-          <button className="chip" id="settings-capacity-all" type="button" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-            {all
-              ? catalogWord("literal", "73576f2cee8d")
-              : words(`Show all ${rows.length} rows`, catalogFormat("template", "6b7df3d81439", [rows.length]))}
-          </button>
+          {open !== "none" && (
+            <button className="chip" id="settings-capacity-collapse" type="button" onClick={() => setOpen("none")}>
+              {catalogWord("capacity", "collapse")}
+            </button>
+          )}
+          {open !== "loud" && loud.length > 0 && (
+            <button className="chip" id="settings-capacity-loud" type="button" aria-expanded={false} onClick={() => setOpen("loud")}>
+              {catalogFormat("capacity", "showAttention", [loud.length])}
+            </button>
+          )}
+          {open !== "all" && rows.length > loud.length && (
+            <button className="chip" id="settings-capacity-all" type="button" aria-expanded={false} onClick={() => setOpen("all")}>
+              {words(`Show all ${rows.length} rows`, catalogFormat("template", "6b7df3d81439", [rows.length]))}
+            </button>
+          )}
         </div>
       )}
     </div>

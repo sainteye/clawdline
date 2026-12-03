@@ -15492,5 +15492,7 @@
   "settingsNav.boardAutomation": "Board automation",
   "settingsNav.gateTitle": "Checks before and after the work",
   "settingsNav.gatePlanning": "Plan before building (planning gate)",
-  "settingsNav.gateVerify": "Independent check before merging (verification gate)"
+  "settingsNav.gateVerify": "Independent check before merging (verification gate)",
+  "capacity.showAttention": "Expand the {arg0} rows that need a look",
+  "capacity.collapse": "Collapse"
 }

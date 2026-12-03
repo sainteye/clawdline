@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { SettingsNavIcon } from "./nav-icons.js"
 import { catalogWord } from "../../catalog.js"
 import { nextWord } from "../../next-strings.js"
 import { IssueTrackersBlock } from "../work/IssueSync.js"
@@ -57,6 +58,7 @@ export function SettingsNav({ section, onPick }: { section: SettingsSection; onP
                   aria-controls={`settings-section-${id}`}
                   onClick={() => onPick(id)}
                 >
+                  <SettingsNavIcon section={id} />
                   <span className="settings-nav-text">
                     <span className="settings-nav-label">{areaTitle(id)}</span>
                     <span className="settings-nav-desc">{navWord(id + "Desc")}</span>

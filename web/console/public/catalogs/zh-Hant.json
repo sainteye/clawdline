@@ -15492,5 +15492,7 @@
   "settingsNav.boardAutomation": "看板自動化",
   "settingsNav.gateTitle": "動手前與完成後的把關",
   "settingsNav.gatePlanning": "先交計畫再動手（規劃 gate）",
-  "settingsNav.gateVerify": "合併前獨立驗收（驗證 gate）"
+  "settingsNav.gateVerify": "合併前獨立驗收（驗證 gate）",
+  "capacity.showAttention": "展開要注意的 {arg0} 列",
+  "capacity.collapse": "收合"
 }
