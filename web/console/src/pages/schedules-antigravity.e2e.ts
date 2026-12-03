@@ -18,6 +18,8 @@ let mode = "ready", language = "en"
 let sends: string[] = [], inventoryReads: string[] = []
 let defaults: Record<string,unknown> = {}, writes: any[] = [], runRequests: any[] = []
 const scheduleID = "11111111-1111-4111-8111-111111111111"
+const intervalID = "22222222-2222-4222-8222-222222222222"
+const intervalProject = "Synthetic Project with a Long Display Name"
 const record = () => ({ id:scheduleID, file:scheduleID+".json",title:"Synthetic native schedule", enabled:true, close_tab:"on_success",catch_up_hours:6,notify_on_failure:true,runs:[],webhook_binding_availability:"unbound",when:{trigger_only:true},trigger_only:true,task:{assistant:"antigravity",project_dir:"/work/fixture",instructions:"Synthetic instructions",model:"native-synthetic",reasoning_effort:mode==="unknown-effort"?"future-native":"max"}})
 const defaultSnapshot = () => ({codex_default_model:null,claude_default_model:null,codex_default_effort:null,antigravity_default_model:"native-synthetic",antigravity_default_effort:"max",models:{codex:[],claude:[],antigravity:[]},...defaults})
 const streams = new Set<ServerResponse>()
@@ -79,7 +81,11 @@ function daemon(): Server {
       json(res,200,{ok:true,task_id:"synthetic-run"})
     });return
   }
-  if (path === "/v1/orchestrator/schedules") return json(res,200,{at:now(),schedules:[{...record(),assistant:"antigravity",project_dir:"/work/fixture",at:"",days:[]}]})
+  if (path === "/v1/orchestrator/schedules") return json(res,200,{at:now(),schedules:[
+    {...record(),assistant:"antigravity",project_dir:"/work/fixture",at:"",days:[]},
+    {id:intervalID,title:"Synthetic interval schedule",enabled:true,when:{every_days:3,at:"10:00"},
+      next_fire:now()+6*3600,last_run:{state:"success"},project:{path:"/work/interval",label:intervalProject}},
+  ]})
   if(path === "/v1/orchestrator/schedules/"+scheduleID){
     if(req.method === "PATCH"){let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{writes.push(JSON.parse(body));json(res,200,{ok:true,schedule:{id:scheduleID,title:"Synthetic native schedule",enabled:true}})});return}
     return json(res,200,{schedule:record()})
@@ -308,6 +314,47 @@ after(async () => {
   server?.closeAllConnections()
   await new Promise<void>((ok) => (server ? server.close(() => ok()) : ok()))
   if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
+})
+
+test("built console keeps interval timing inside the schedule card", async (t) => {
+  mode = "ready"
+  for (const [width, height, mobile] of [[320, 700, true], [390, 844, true], [1280, 800, false]] as const) {
+    for (const lang of ["en", "zh-Hant"]) {
+      language = lang
+      const tab = await Tab.open(browser, width, height, mobile)
+      try {
+        await tab.go("/#page=sessions")
+        await tab.until("interval schedule is listed", seen => seen.text.includes("Synthetic interval schedule"))
+        const layout = await tab.run(`(() => {
+          const row = document.querySelector('[data-id="${intervalID}"]')
+          const project = row.querySelector('.schedule-project-name')
+          const next = row.querySelector('.schedule-next')
+          const list = row.closest('.schedule-rows')
+          const bounds = row.getBoundingClientRect()
+          const text = document.createRange()
+          text.selectNodeContents(next)
+          const textBounds = text.getBoundingClientRect()
+          return {
+            project: project.textContent,
+            projectWidth: project.clientWidth,
+            timing: next.textContent,
+            right: textBounds.right,
+            cardRight: bounds.right,
+            listWidth: list.clientWidth,
+            listScrollWidth: list.scrollWidth,
+          }
+        })()`)
+        const context = `${width}px ${lang} ${JSON.stringify(layout)}`
+        t.diagnostic(context)
+        assert.equal(layout.project, intervalProject, context)
+        assert.ok(layout.projectWidth > 0, context)
+        assert.match(layout.timing, lang === "en" ? /Every 3 days at 10:00.*Next/ : /每 3 天 10:00.*下次/, context)
+        assert.ok(layout.right <= layout.cardRight, context)
+        assert.equal(layout.listScrollWidth, layout.listWidth, context)
+        await tab.shot(`schedule-interval-${width}-${lang}`)
+      } finally { await tab.close() }
+    }
+  }
 })
 
 for (const [label,width,height,mobile] of [["desktop",1280,800,false],["phone",390,844,true]] as const) for(const lang of ["en","zh-Hant"]){

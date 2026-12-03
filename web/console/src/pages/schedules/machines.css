@@ -74,14 +74,13 @@
 .schedule-history-started-words p { margin: 3px 0 0; color: var(--dim); font-size: 12px; line-height: 1.5; }
 .schedule-history-started > .chip { flex: 0 0 auto; align-self: center; }
 
-/* A long interval summary wraps inside the card instead of pushing past it and
- * squeezing the project name to nothing on a phone. The next run time is the
- * line's most useful part, and a phone has no hover to recover a truncated
- * one, so the timing words wrap rather than end in an ellipsis. */
-.schedule-meta { grid-column: 1 / -1; align-items: flex-start; }
+/* The timing text wraps across the card so the next run stays readable on
+ * phones. Scope the overrides so they win even when the bundled legacy
+ * stylesheet follows this one. */
+.schedule-row > .schedule-meta { grid-column: 1 / -1; align-items: flex-start; }
 .schedule-project { flex: 0 0 auto; max-width: 45%; }
 .schedule-meta-sep { white-space: pre; }
-.schedule-next {
+.schedule-meta > .schedule-next {
   flex: 1 1 0;
   min-width: 0;
   overflow-wrap: anywhere;
