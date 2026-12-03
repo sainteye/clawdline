@@ -2169,65 +2169,21 @@ test("the work samples cross as their machine word, with since, until and nothin
   }
 })
 
-test("a verification crosses as its machine word, with the record's id and its body whole", async () => {
+test("retired verification routes do not send Cloud requests", async () => {
   const client = new FakeClient()
   const { reader } = seam(client)
-  const id = "7e000000-0000-4000-8000-000000000006"
-  const listed = await reader.fetch("/v1/verifications")
-  assert.equal(listed.status, 200)
-  assert.deepEqual(client.calls.pop(), ["_machineRequest", "mac-a", "verification.list", {}, "read"])
-  const opened = await reader.fetch("/v1/verifications/" + id)
-  assert.equal(opened.status, 200)
-  assert.deepEqual(client.calls.pop(), ["_machineRequest", "mac-a", "verification.get", { id }, "read"])
-
-  const writes: [string, string, Record<string, unknown>, string, Record<string, unknown>][] = [
-    ["POST", "/v1/verifications", { title: "t", due_at: 2, criteria: ["c"] },
-      "verification.create", { verification: { title: "t", due_at: 2, criteria: ["c"] } }],
-    ["POST", `/v1/verifications/${id}/notes`, { text: "looked" },
-      "verification.note", { id, verification: { text: "looked" } }],
-    ["POST", `/v1/verifications/${id}/criteria/2`, { state: "passed" },
-      "verification.criterion", { id, index: 2, verification: { state: "passed" } }],
-    ["POST", `/v1/verifications/${id}/close`, { status: "rejected", reason: "cost more" },
-      "verification.close", { id, verification: { status: "rejected", reason: "cost more" } }],
-  ]
-  for (const [method, path, sent, word, body] of writes) {
-    const res = await reader.fetch(path, { ...post(sent), method })
-    assert.equal(res.status, 200, path)
-    assert.deepEqual(client.calls.pop(), ["_machineRequest", "mac-a", word, body, "action"], path)
+  for (const [method, path] of [
+    ["GET", "/v1/verifications"],
+    ["GET", "/v1/verifications/old-record"],
+    ["POST", "/v1/verifications"],
+    ["POST", "/v1/verifications/old-record/notes"],
+    ["POST", "/v1/verifications/old-record/criteria/0"],
+    ["POST", "/v1/verifications/old-record/close"],
+    ["DELETE", "/v1/verifications/old-record"],
+  ]) {
+    assert.equal((await reader.fetch(path, { method })).status, 501, path)
   }
-  const removed = await reader.fetch(`/v1/verifications/${id}`, { method: "DELETE" })
-  assert.equal(removed.status, 200)
-  assert.deepEqual(client.calls.pop(), ["_machineRequest", "mac-a", "verification.delete", { id, force: false }, "action"])
-  const forced = await reader.fetch(`/v1/verifications/${id}?force=1`, { method: "DELETE" })
-  assert.equal(forced.status, 200)
-  assert.deepEqual(client.calls.pop(), ["_machineRequest", "mac-a", "verification.delete", { id, force: true }, "action"])
-  // A press keeps its id through the machine.
-  await reader.fetch(`/v1/verifications/${id}/notes`, post({ text: "once" }, { "Idempotency-Key": "press-note-1" }))
-  assert.deepEqual(client.calls.pop(), ["_machineRequestAs", "press-note-1", "mac-a", "verification.note",
-    { id, verification: { text: "once" } }, "action"])
-
-  // Nothing else is a word: no bulk delete, no criterion past two digits, no
-  // write the routes do not have.
-  assert.equal(writeRoute("DELETE", "/v1/verifications"), null)
-  assert.equal(writeRoute("POST", `/v1/verifications/${id}/criteria/01`), null)
-  assert.equal(writeRoute("POST", `/v1/verifications/${id}/criteria/100`), null)
-  assert.equal(writeRoute("POST", `/v1/verifications/${id}/reopen`), null)
-  assert.equal(writeRoute("GET", `/v1/verifications/${id}/notes`), null)
-  assert.equal(writeRoute("PATCH", `/v1/verifications/${id}`), null)
-
-  // A query the word has no field for is refused by name, not dropped.
-  for (const [path, method] of [["/v1/verifications?status=open", "GET"], [`/v1/verifications/${id}?force=yes`, "DELETE"],
-    [`/v1/verifications/${id}?all=1`, "DELETE"]]) {
-    const res = await reader.fetch(path, { method })
-    assert.equal(res.status, 501, path)
-    assert.equal((await json(res)).error, "cloud_not_carried", path)
-  }
-
-  // The route's own refusal crosses flat, with its code.
-  client.fail._machineRequest = refusal("verification_open", { status: 409, layer: "mac_route", message: "Close it first, or force." })
-  const open = await reader.fetch(`/v1/verifications/${id}`, { method: "DELETE" })
-  assert.equal(open.status, 409)
-  assert.equal((await json(open)).error, "verification_open")
+  assert.deepEqual(client.calls, [])
 })
 
 test("the capacity block crosses as its machine word, with no field of its own", async () => {
@@ -2772,8 +2728,6 @@ test("every read the writer carries is one it waits for", () => {
     ["/v1/refusal-stats", "refusal-stats"],
     ["/v1/update", "update"],
     ["/v1/update/fresh", "update-fresh"],
-    ["/v1/verifications", "verification-read"],
-    ["/v1/verifications/v1", "verification-read"],
     ["/v1/places", "places"],
     ["/v1/places/p1/sessions/claude", "past"],
     ["/v1/artifacts/images/a1", "image"],
@@ -2800,7 +2754,7 @@ test("every read the writer carries is one it waits for", () => {
     assert.ok(CARRIED_READS.has(route!.op), `${op} waits for the connection`)
   }
   assert.deepEqual([...CARRIED_READS].sort(), [...new Set(reads.map(([, op]) => op))].sort(), "the list is exactly the GET routes")
-  for (const [method, path] of [["POST", "/v1/places/p1/start"], ["POST", "/v1/verifications"]]) {
+  for (const [method, path] of [["POST", "/v1/places/p1/start"]]) {
     assert.ok(!CARRIED_READS.has(writeRoute(method, path)!.op), `${method} ${path} is not a carried read`)
   }
 })

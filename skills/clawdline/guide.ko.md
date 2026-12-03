@@ -486,16 +486,6 @@ clawdline webhook fire --url-file <path>
 
 이 명령은 `{"deliver_within_seconds": 60}`을 보냅니다(`--deliver-within`으로 조정). 따라서 대상 컴퓨터가 꺼져 있다면 나중에 실행되지 않습니다. 결과가 나거나 `--timeout`(60분)이 지날 때까지 전달 상태를 따라가며, 변경 사항은 stderr에, 최종 한 줄은 stdout에 출력합니다. 종료 코드는 성공 `0`, 도착했지만 성공하지 못한 종료(실패·시간 초과·취소·시작 실패) `1`, 컴퓨터에 도달하지 않음(만료·취소·연결 불가) `2`, 거부(`dispatch_refused`와 코드, URL 사용 불가, 속도 제한) `3`, 대기를 중단했으며 마지막 상태만 알 수 있음 `4`입니다. `--no-wait`는 `202` 후 전달 ID만 출력하고 돌아옵니다. 종료 코드와 마지막 줄을 그대로 보고하세요. 2는 실행된 뒤 실패했다는 뜻이 아니라 아무것도 실행되지 않았다는 뜻입니다.
 
-검증 대기 중인 항목(사이드바의 驗收, `docs/verifications.md`)을 위해 데이터를 읽는 예약 작업은 읽은 결과를 해당 기록의 메모로 씁니다. 작업에는 오케스트레이터 토큰을 쥐여 주지 말고 자체 작업 비밀을 사용하게 하세요.
-
-```sh
-curl --fail-with-body -sS -X POST "http://127.0.0.1:$PORT/v1/orchestrator/tasks/$TASK_ID/verification-note" \
-  -H "X-Clawdline-Task-Secret: $TASK_SECRET" -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: readout-$TASK_ID" -d '{"verification":"<record id>","text":"<readout>"}'
-```
-
-메모는 이 작업을 시작한 일정과 기록의 `schedule_id`가 같을 때만 추가됩니다. 다르면 `schedule_mismatch`입니다. 서명은 `task:<task id>`이며 일정이 시작하지 않은 작업은 `not_scheduled`로 거부됩니다. 기록 ID는 `clawdline verify list`로 찾으세요.
-
 ## 7. 완료한 자신의 턴 보고
 
 턴의 작업이 실제로 완료되고 해당하는 경우 검증과 커밋까지 마쳤을 때, 최종 답변 직전의 마지막 행동으로 다음을 실행합니다.

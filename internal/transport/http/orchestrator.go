@@ -72,8 +72,6 @@ func (s *Server) orchestratorTaskRoute(w http.ResponseWriter, r *http.Request) {
 		s.brokerLanding(w, r, id)
 	case action == "notify" && r.Method == http.MethodPost:
 		s.brokerNotify(w, r, id)
-	case action == "verification-note" && r.Method == http.MethodPost:
-		s.verificationTaskNote(w, r, id)
 	case action == "gate-evidence" && r.Method == http.MethodPost:
 		s.brokerGateEvidence(w, r, id)
 	case action == "gate-result" && r.Method == http.MethodPost:

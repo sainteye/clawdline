@@ -73,7 +73,7 @@ func taskCommand(args []string) {
 		case "gate-result":
 			gateResultCommand(args[1:])
 			return
-		case "progress", "notify", "verification-note":
+		case "progress", "notify":
 			childTaskCommand(args[0], args[1:])
 			return
 		}
@@ -138,7 +138,6 @@ func taskUsage() {
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.gate_result_explain", "  submits the closed verification verdict using the local task credential"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.progress", "       clawdline task progress [--port n] --note text <task dir>"))
 	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.notify", "       clawdline task notify [--port n] --title title --body text <task dir>"))
-	fmt.Fprintln(os.Stderr, cliCopy("task", "usage.verification_note", "       clawdline task verification-note [--port n] [--key key] --verification id --text text <task dir>"))
 	os.Exit(2)
 }
 
@@ -768,17 +767,12 @@ func childTaskCommand(verb string, args []string) {
 	fs.SetOutput(io.Discard)
 	port := fs.Int("port", 0, "")
 	fields := make(map[string]*string)
-	var key *string
 	switch verb {
 	case "progress":
 		fields["note"] = fs.String("note", "", "")
 	case "notify":
 		fields["title"] = fs.String("title", "", "")
 		fields["body"] = fs.String("body", "", "")
-	case "verification-note":
-		fields["verification"] = fs.String("verification", "", "")
-		fields["text"] = fs.String("text", "", "")
-		key = fs.String("key", "", "")
 	}
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		taskUsage()
@@ -796,14 +790,10 @@ func childTaskCommand(verb string, args []string) {
 			fail(err)
 		}
 	}
-	idempotency := ""
-	if key != nil {
-		idempotency = *key
-	}
-	os.Exit(postChildTask(os.Stdout, os.Stderr, verb, fs.Arg(0), *port, body, idempotency, http.DefaultClient))
+	os.Exit(postChildTask(os.Stdout, os.Stderr, verb, fs.Arg(0), *port, body, http.DefaultClient))
 }
 
-func postChildTask(stdout, stderr io.Writer, verb, dir string, port int, fields map[string]string, key string, client *http.Client) int {
+func postChildTask(stdout, stderr io.Writer, verb, dir string, port int, fields map[string]string, client *http.Client) int {
 	id, secret, err := taskCredential(dir, legacyTaskCredential)
 	if err != nil {
 		printTaskCredentialError(stderr, verb, err)
@@ -818,13 +808,6 @@ func postChildTask(stdout, stderr io.Writer, verb, dir string, port int, fields 
 	}
 	req.Header.Set(orchestrator.HeaderTaskSecret, secret)
 	req.Header.Set("Content-Type", "application/json")
-	if verb == "verification-note" {
-		if key == "" {
-			sum := sha256.Sum256(body)
-			key = "readout-" + id + "-" + hex.EncodeToString(sum[:16])
-		}
-		req.Header.Set("Idempotency-Key", key)
-	}
 	res, err := taskHTTPClient(client, 10*time.Second).Do(req)
 	if err == nil {
 		defer res.Body.Close()

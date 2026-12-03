@@ -6,8 +6,8 @@ cmd/clawdline/browser.go	relayBrowserHost	165	48
 cmd/clawdline/dispatch.go	dispatchTask	121	42
 cmd/clawdline/item.go	itemCommand	177	46
 cmd/clawdline/item.go	sessionItem	303	101
-cmd/clawdline/main.go	main	142	66
-cmd/clawdline/main.go	serve	102	22
+cmd/clawdline/main.go	main	140	65
+cmd/clawdline/main.go	serve	101	22
 cmd/clawdline/main.go	startCloudLine	110	27
 cmd/clawdline/memory.go	runMemory	292	95
 cmd/clawdline/opsdocs.go	runOps	196	61
@@ -36,7 +36,7 @@ internal/adapters/projects/launch.go	Admit	93	42
 internal/adapters/squadfiles/launch.go	PublishFor	105	32
 internal/adapters/store/events_retention.go	Store.pruneEvents	110	27
 internal/adapters/store/session_boards.go	changeSessionBoard	128	49
-internal/adapters/store/sqlite.go	Open	126	40
+internal/adapters/store/sqlite.go	Open	123	39
 internal/adapters/store/work_v2.go	openWorkV2	111	44
 internal/adapters/subagents/reader.go	Reader.readClaude	104	35
 internal/adapters/transcript/turns.go	claudeEntries	177	61
@@ -80,7 +80,7 @@ internal/transport/http/capacity_measures_projectassistant.go	Server.projectAssi
 internal/transport/http/cloud_onboarding.go	Server.cloudLoginRoute	108	30
 internal/transport/http/copilot_work.go	Server.beginVoiceWork	178	55
 internal/transport/http/copilot_work.go	Server.copilotWorkRoute	139	48
-internal/transport/http/gate.go	writePolicy	92	59
+internal/transport/http/gate.go	writePolicy	89	57
 internal/transport/http/project_assistants_http.go	projectAssistantHTTP.read	127	49
 internal/transport/http/project_assistants_http.go	projectAssistantHTTP.write	184	66
 internal/transport/http/project_assistants_roster.go	projectAssistantHTTP.rosterEvents	130	34

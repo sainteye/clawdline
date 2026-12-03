@@ -103,7 +103,6 @@
   "usage.show": "       clawdline task show [--port n] [--json] <task id>",
   "usage.show_explain": "  one child task, compactly: state, summary, leftovers, verification, landing, checkout;",
   "usage.show_notice": "  reading a finished one closes its completion notice",
-  "usage.verification_note": "       clawdline task verification-note [--port n] [--key key] --verification id --text text <task dir>",
   "usage.wait": "       clawdline task wait [--port n] [--timeout 9m] [--any] <task id>...",
   "usage.wait_exit_1": "  exit 0 all succeeded, 1 one failed, 5 one was cancelled (and none failed otherwise), 3 timed out,",
   "usage.wait_exit_2": "  4 a task could not be read; 4 over 3 over 1 over 5",

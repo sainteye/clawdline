@@ -2,7 +2,7 @@
 # existed when the guard was written (2026-11-25): path, name, statements,
 # branches, tab-separated. A listed function may not grow; this list only
 # shrinks. See tools/check-web-code-shape.mjs.
-web/console/src/App.tsx	App	627	215
+web/console/src/App.tsx	App	627	214
 web/console/src/Sessions.tsx	SessionsPage	115	55
 web/console/src/bar/Bar.tsx	Bar	261	71
 web/console/src/cloud/CloudGate.tsx	CloudGate	1200	295
@@ -14,9 +14,9 @@ web/console/src/cloud/admin/health/fixture.ts	fixtureAnswer	65	48
 web/console/src/cloud/project-assistants.ts	assistantRelayRequest	202	130
 web/console/src/cloud/relay-reader.ts	RelayReader.answerFetch	389	170
 web/console/src/cloud/relay-reader.ts	RelayReader.snapshotReading	116	54
-web/console/src/cloud/relay-writer.ts	RelayWriter.carry	722	417
-web/console/src/cloud/relay-writer.ts	spellingOf	8	124
-web/console/src/cloud/relay-writer.ts	writeRoute	378	195
+web/console/src/cloud/relay-writer.ts	RelayWriter.carry	707	407
+web/console/src/cloud/relay-writer.ts	spellingOf	8	120
+web/console/src/cloud/relay-writer.ts	writeRoute	362	187
 web/console/src/cloud/status-source.ts	statusSource	387	132
 web/console/src/cloud/terminal-session.ts	CloudTerminalSession.event	89	46
 web/console/src/codegraph/SigmaGraph.tsx	SigmaGraph	108	34

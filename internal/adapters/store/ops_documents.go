@@ -64,6 +64,10 @@ var ErrOpsFull = errors.New("the Project's Ops list is full")
 const opsEntryColumns = `id,project_key,kind,title,title_source,collection,position,path,url,type,status,
 access_note,resolve_terminal,resolve_todo,created_at,updated_at`
 
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
 func scanOpsEntry(r rowScanner) (opsdocs.Entry, error) {
 	var e opsdocs.Entry
 	err := r.Scan(&e.ID, &e.ProjectKey, &e.Kind, &e.Title, &e.TitleSource, &e.Collection, &e.Position,

@@ -65,7 +65,6 @@ test("Taiwan Chinese copy carries the reviewed words, not English left behind", 
   assert.equal(chinese["literal.3aa8e038c09d"], "再送一次")
   assert.equal(chinese["legacy.webLedgerFindings"], "發現事項")
   assert.equal(chinese["legacy.webLedgerVerdicts"], "結論")
-  assert.equal(chinese["verify.colStalled"], "停滯")
   assert.doesNotMatch(chinese["next.cloudForgetHonest"], /routing/)
   // A full-width mark already carries its own spacing; a space after it is a typing slip.
   const spaced = Object.entries(chinese as Record<string, string>).filter(([, value]) => /[，。：；、] +\S/u.test(value)).map(([key]) => key)

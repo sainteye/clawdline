@@ -41,7 +41,7 @@
   "main_update_json_apply_force_whether_this": "  update [--json] [--apply [--force]]   이 머신의 빌드가 클라우드의 최신 빌드보다 뒤처졌는지 확인. 종료 코드: 0 최신, 10 뒤처짐, 3 확인 불가",
   "main_usage_clawdline_lang_tag_command_arguments": "사용법: clawdline --lang <tag> <command> [arguments]",
   "main_usage_clawdline_s_session_id_text": "사용법: clawdline %s <session-id> [text]\n",
-  "main_usage_clawdline_serve_doctor_guide_skill": "사용법: clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|verify|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
+  "main_usage_clawdline_serve_doctor_guide_skill": "사용법: clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
   "main_usage_session_c_task_id_item": "  usage [--session c | --task id | --item id] [--json]   분류별 사용량. 기본값은 이 세션 자체의 사용량",
   "main_version_s": "버전      %s\n",
   "main_webhook_fire_url_file_p_deliver": "  webhook fire [--url-file p] [--deliver-within 60s] [--timeout 60m] [--no-wait]   웹훅 URL(--url-file 또는 CLAWDLINE_WEBHOOK_URL)로 일정을 시작하고 결과를 기다림. 데몬 불필요",

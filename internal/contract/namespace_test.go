@@ -89,10 +89,7 @@ var sessionFields = map[string]string{
 	"usage#UsageItemOwner.session": conversation,
 	// A work-unit cursor's session is a ledger row's conversation; empty on
 	// the unit's own marker row.
-	"usage#UsageWorkCursor.session": conversation,
-	// A note's author when a session writes it: the calling conversation
-	// (`clawdline verify note` reads it from conversationEnv).
-	"verifications#VerificationNoteCreate.session":         conversation,
+	"usage#UsageWorkCursor.session":                        conversation,
 	"work-gates#WorkGateCandidateReceipt.owner_session_id": conversation,
 	"work-gates#WorkGateDecisionRequest.session_id":        conversation,
 	"work-gates#WorkGateDecisionRequest.target_session_id": conversation,

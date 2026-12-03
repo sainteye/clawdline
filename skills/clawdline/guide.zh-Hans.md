@@ -850,20 +850,6 @@ clawdline webhook fire --url-file <path>
 `--no-wait` 在收到 `202` 后打印交付 ID 并返回。
 请原样回报结束码和最后一行：`2` 代表没有执行，不代表执行失败。
 
-若调度任务读取某个待验收项目所需的资料（侧边栏的「验收」，
-`docs/verifications.md`），应以自己的任务密钥把读取结果写为该记录上的笔记，
-而不是使用本不该持有的编排令牌：
-
-```sh
-curl --fail-with-body -sS -X POST "http://127.0.0.1:$PORT/v1/orchestrator/tasks/$TASK_ID/verification-note" \
-  -H "X-Clawdline-Task-Secret: $TASK_SECRET" -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: readout-$TASK_ID" -d '{"verification":"<record id>","text":"<readout>"}'
-```
-
-只有当记录的 `schedule_id` 与启动此任务的调度相符时才会写入，否则收到
-`schedule_mismatch`。笔记署名为 `task:<task id>`；非调度启动的任务会收到
-`not_scheduled`。使用 `clawdline verify list` 查询记录 ID。
-
 ## 7. 报告自己已完成的轮次
 
 当你的轮次确实完成（工作已完成、已验证，适用时也已提交），请在最终答复前

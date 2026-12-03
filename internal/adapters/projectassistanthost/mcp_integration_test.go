@@ -540,7 +540,7 @@ func runOwnedMCPWorkWith(t *testing.T, lead bool, wantPersona string) {
 		case pa.WorkMessage:
 			results++
 			summary, closeText, ok := strings.Cut(m.Text, "\n\n")
-			if summary != "One durable MCP work result." || !ok || !strings.Contains(closeText, "Close decision: keep") {
+			if summary != "One durable MCP work result." || !ok || !strings.HasPrefix(closeText, "Close decision: not stated (kept until dispatcher decides).") {
 				t.Fatal(m)
 			}
 		}

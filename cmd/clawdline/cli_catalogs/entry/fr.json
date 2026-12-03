@@ -42,7 +42,7 @@
   "main_update_json_apply_force_whether_this": "  update [--json] [--apply [--force]]   vérifier si cette machine est en retard sur la dernière version cloud ; code de sortie 0 à jour, 10 en retard, 3 inconnu",
   "main_usage_clawdline_lang_tag_command_arguments": "utilisation : clawdline --lang <tag> <command> [arguments]",
   "main_usage_clawdline_s_session_id_text": "utilisation : clawdline %s <session-id> [text]\n",
-  "main_usage_clawdline_serve_doctor_guide_skill": "utilisation : clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|verify|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
+  "main_usage_clawdline_serve_doctor_guide_skill": "utilisation : clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
   "main_usage_session_c_task_id_item": "  usage [--session c | --task id | --item id] [--json]   dépenses par catégorie ; celles de cette session par défaut",
   "main_version_s": "version   %s\n",
   "main_webhook_fire_url_file_p_deliver": "  webhook fire [--url-file p] [--deliver-within 60s] [--timeout 60m] [--no-wait]   lancer une planification via son URL de webhook (depuis --url-file ou CLAWDLINE_WEBHOOK_URL) et attendre son résultat ; aucun daemon nécessaire",

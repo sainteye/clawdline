@@ -483,16 +483,6 @@ export const CARRIED = {
   "usage.work-samples": "GET /v1/usage/work-samples[?since=&until=]",
   // What each unit of work added (docs/token-ledger.md "One unit of work").
   "usage.work-units": "GET /v1/usage/work-units[?since=]",
-  // Things waiting to be verified (`pages/verify.tsx`, docs/verifications.md):
-  // the phone is where the person reads them, so every route crosses. Two
-  // machine reads and five commands, each with its body as the route reads it.
-  "verification.close": "POST /v1/verifications/{id}/close",
-  "verification.create": "POST /v1/verifications",
-  "verification.criterion": "POST /v1/verifications/{id}/criteria/{index}",
-  "verification.delete": "DELETE /v1/verifications/{id}[?force=1]",
-  "verification.get": "GET /v1/verifications/{id}",
-  "verification.list": "GET /v1/verifications",
-  "verification.note": "POST /v1/verifications/{id}/notes",
   video: "GET /v1/sessions/{id}/documents/{scope}/{path}.mp4?offset=&revision=",
   voice: "POST /v1/voice",
   // Opt-in message dictation: the settings machine mints a short-lived OpenAI

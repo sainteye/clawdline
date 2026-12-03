@@ -33,9 +33,6 @@ const snippetID = "3b000000-0000-4000-8000-000000000004"
 // machine's name for a row, and not a uuid like the two above.
 const pushID = "9f1c0b3a4d5e6f708192a3b4c5d6e7f8"
 
-// verificationFixture is one verification record's id, made up here.
-const verificationFixture = "7e000000-0000-4000-8000-000000000006"
-
 // router records what it was asked and answers what the test told it to.
 type router struct {
 	seen           []LocalRequest
@@ -583,55 +580,6 @@ func TestEveryOperationIsAnsweredAsItself(t *testing.T) {
 		session: machine, name: "read:req-usage-samples",
 		method: "GET", path: "/v1/usage/work-samples",
 		query: map[string]string{"since": "14d", "until": "1790000000"},
-	}, {
-		// Things waiting to be verified: two reads on the machine's channel
-		// and five commands, each a device's press, each with its document
-		// handed to the route whole.
-		word:    "verification.list",
-		body:    map[string]any{"type": "verification.list", "session": machine, "request": "req-verify-list"},
-		session: machine, name: "read:req-verify-list",
-		method: "GET", path: "/v1/verifications",
-	}, {
-		word: "verification.get",
-		body: map[string]any{"type": "verification.get", "session": machine, "request": "req-verify-get",
-			"id": verificationFixture},
-		session: machine, name: "read:req-verify-get",
-		method: "GET", path: "/v1/verifications/" + verificationFixture,
-	}, {
-		word: "verification.create",
-		body: map[string]any{"type": "verification.create", "session": machine, "request": "req-verify-add",
-			"verification": map[string]any{"title": "a check", "due_at": 1_790_000_000, "criteria": []any{"it holds"}}},
-		session: machine, name: "action:req-verify-add",
-		method: "POST", path: "/v1/verifications",
-		body2: `{"criteria":["it holds"],"due_at":1790000000,"title":"a check"}`,
-	}, {
-		word: "verification.note",
-		body: map[string]any{"type": "verification.note", "session": machine, "request": "req-verify-note",
-			"id": verificationFixture, "verification": map[string]any{"text": "looked"}},
-		session: machine, name: "action:req-verify-note",
-		method: "POST", path: "/v1/verifications/" + verificationFixture + "/notes",
-		body2: `{"text":"looked"}`,
-	}, {
-		word: "verification.criterion",
-		body: map[string]any{"type": "verification.criterion", "session": machine, "request": "req-verify-mark",
-			"id": verificationFixture, "index": 2, "verification": map[string]any{"state": "passed"}},
-		session: machine, name: "action:req-verify-mark",
-		method: "POST", path: "/v1/verifications/" + verificationFixture + "/criteria/2",
-		body2: `{"state":"passed"}`,
-	}, {
-		word: "verification.close",
-		body: map[string]any{"type": "verification.close", "session": machine, "request": "req-verify-close",
-			"id": verificationFixture, "verification": map[string]any{"status": "accepted", "reason": "it held"}},
-		session: machine, name: "action:req-verify-close",
-		method: "POST", path: "/v1/verifications/" + verificationFixture + "/close",
-		body2: `{"reason":"it held","status":"accepted"}`,
-	}, {
-		word: "verification.delete",
-		body: map[string]any{"type": "verification.delete", "session": machine, "request": "req-verify-gone",
-			"id": verificationFixture, "force": true},
-		session: machine, name: "action:req-verify-gone",
-		method: "DELETE", path: "/v1/verifications/" + verificationFixture,
-		query: map[string]string{"force": "1"},
 	}, {
 		word: "work.v2.items",
 		body: map[string]any{"type": "work.v2.items", "session": machine,

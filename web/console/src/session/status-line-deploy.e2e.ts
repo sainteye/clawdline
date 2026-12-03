@@ -125,7 +125,7 @@ function daemon(): Server {
   })
 }
 
-// ---- a browser, over the DevTools protocol (as pages/verify/verify.e2e.ts)
+// ---- a browser, over the DevTools protocol
 
 class Browser {
   private seq = 0

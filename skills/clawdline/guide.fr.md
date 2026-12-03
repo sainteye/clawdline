@@ -835,20 +835,6 @@ les modifications sur stderr et une dernière ligne sur stdout. Sortie `0` réus
 a cessé d'attendre, avec le dernier état vu. `--no-wait` affiche l'identifiant de la livraison et retourne après le
 `202`. Signalez le code de sortie et la ligne finale tels quels : `2` signifie qu'aucune opération n'a été exécutée, et non qu'elle a échoué.
 
-Une tâche planifiée qui lit des données pour un élément en attente de vérification (la section « Lecture » ​​de la barre latérale,
-docs/verifications.md) écrit sa lecture sous forme de note sur cet enregistrement avec son propre secret de tâche — et non
-le jeton de l'orchestrateur, qu'elle ne devrait pas contenir :
-
-```sh
-curl --fail-with-body -sS -X POST "http://127.0.0.1:$PORT/v1/orchestrator/tasks/$TASK_ID/verification-note" \
-  -H "X-Clawdline-Task-Secret: $TASK_SECRET" -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: readout-$TASK_ID" -d '{"verification":"<record id>","text":"<readout>"}'
-```
-
-Elle s'arrête uniquement sur un enregistrement dont `schedule_id` correspond à la planification qui a lancé cette tâche
-(`schedule_mismatch` sinon), est signé `task:<task id>` et est refusé comme `not_scheduled` pour une
-tâche non planifiée. Trouvez l'identifiant de l'enregistrement avec `clawdline verify list`.
-
 ## 7. Signalez la fin de votre tour
 
 Lorsque votre tour est réellement terminé (travail effectué, vérifié et validé le cas échéant),

@@ -33,7 +33,14 @@ func TestAnUnknownSubrouteNamesItselfLikeAnUnknownRoute(t *testing.T) {
 		{http.MethodGet, "/v1/usage/nosuch"},
 		{http.MethodGet, "/v1/orchestrator/waits/nosuch"},
 		{http.MethodPost, "/v1/orchestrator/tasks/some-task/nosuch"},
-		{http.MethodGet, "/v1/verifications/some-id/nosuch"},
+		{http.MethodGet, "/v1/verifications"},
+		{http.MethodPost, "/v1/verifications"},
+		{http.MethodGet, "/v1/verifications/old-record"},
+		{http.MethodDelete, "/v1/verifications/old-record"},
+		{http.MethodPost, "/v1/verifications/old-record/notes"},
+		{http.MethodPost, "/v1/verifications/old-record/criteria/0"},
+		{http.MethodPost, "/v1/verifications/old-record/close"},
+		{http.MethodPost, "/v1/orchestrator/tasks/some-task/verification-note"},
 		{http.MethodGet, "/v1/places/some-place/nosuch"},
 	} {
 		rec := ask2(t, h, token, ask.method, ask.path)
@@ -52,7 +59,6 @@ func TestAMissingRecordStaysNotFound(t *testing.T) {
 	withoutInheritedNextEnv(t)
 	h, token := daemonFixture(t, config.Load())
 	for _, path := range []string{
-		"/v1/verifications/no-such-verification",
 		"/v1/orchestrator/schedules/no-such-schedule",
 	} {
 		rec := ask2(t, h, token, http.MethodGet, path)
@@ -140,7 +146,7 @@ func ask2(t *testing.T, h http.Handler, token, method, path string) *httptest.Re
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	if method == http.MethodPost {
+	if method == http.MethodPost || method == http.MethodDelete {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	rec := httptest.NewRecorder()

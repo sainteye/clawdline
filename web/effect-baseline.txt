@@ -107,7 +107,6 @@ web/console/src/pages/terminal/TerminalView.tsx	13	0	6
 web/console/src/pages/transparency.tsx	1	0	0
 web/console/src/pages/usage.tsx	1	0	0
 web/console/src/pages/usage/UsageOverview.tsx	5	0	1
-web/console/src/pages/verify.tsx	4	0	1
 web/console/src/pages/voice-assistant-usage.tsx	1	0	0
 web/console/src/pages/voice-assistant.tsx	1	0	0
 web/console/src/pages/work/CompleteWorkDialog.tsx	1	0	0

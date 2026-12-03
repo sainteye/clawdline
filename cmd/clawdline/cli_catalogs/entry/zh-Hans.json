@@ -41,7 +41,7 @@
   "main_update_json_apply_force_whether_this": "  update [--json] [--apply [--force]]   查看此机器是否落后于云端最新版本；退出码：0 已是最新、10 落后、3 未知",
   "main_usage_clawdline_lang_tag_command_arguments": "用法：clawdline --lang <tag> <command> [arguments]",
   "main_usage_clawdline_s_session_id_text": "用法：clawdline %s <session-id> [text]\n",
-  "main_usage_clawdline_serve_doctor_guide_skill": "用法：clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|verify|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
+  "main_usage_clawdline_serve_doctor_guide_skill": "用法：clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
   "main_usage_session_c_task_id_item": "  usage [--session c | --task id | --item id] [--json]   按类别查看花费；默认显示此会话自身的花费",
   "main_version_s": "版本      %s\n",
   "main_webhook_fire_url_file_p_deliver": "  webhook fire [--url-file p] [--deliver-within 60s] [--timeout 60m] [--no-wait]   通过日程的 webhook URL（取自 --url-file 或 CLAWDLINE_WEBHOOK_URL）启动日程并等待结果；无需 daemon",

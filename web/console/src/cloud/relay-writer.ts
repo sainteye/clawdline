@@ -349,10 +349,6 @@ export type WriteRoute =
   | { op: "forget-archived"; word: Carried<"forget-archived"> }
   // Things waiting to be verified. Machine words, not session ones: a record
   // belongs to the machine, and the page that reads it holds no session.
-  | { op: "verification-read"; word: Carried<"verification.list" | "verification.get">; id: string }
-  | { op: "verification-write"; word: Carried<"verification.create" | "verification.note" | "verification.close">; id: string }
-  | { op: "verification-criterion"; word: Carried<"verification.criterion">; id: string; index: number }
-  | { op: "verification-delete"; word: Carried<"verification.delete">; id: string }
   | { op: "push-subscribe"; word: Carried<"push-subscribe"> }
   | { op: "push-unsubscribe"; word: Carried<"push-unsubscribe"> }
   | { op: "push-test"; word: Carried<"push-test"> }
@@ -540,7 +536,6 @@ export const CARRIED_READS: ReadonlySet<WriteRoute["op"]> = new Set<WriteRoute["
   "copilot-work",
   "update",
   "update-fresh",
-  "verification-read",
   "places",
   "past",
   "image",
@@ -676,12 +671,6 @@ export function writeRoute(method: string, path: string): WriteRoute | null {
     if (head === "update" && a === "fresh" && segments.length === 2) {
       return { op: "update-fresh", word: "update-fresh" }
     }
-    if (head === "verifications" && segments.length === 1) {
-      return { op: "verification-read", word: "verification.list", id: "" }
-    }
-    if (head === "verifications" && a && segments.length === 2) {
-      return { op: "verification-read", word: "verification.get", id: a }
-    }
     if (head === "places" && segments.length === 1) return { op: "places", word: "places" }
     if (head === "places" && a && b === "sessions" && segments.length <= 4) {
       return { op: "past", word: "past-sessions", place: a, assistant: c ?? "" }
@@ -791,9 +780,6 @@ export function writeRoute(method: string, path: string): WriteRoute | null {
     return { op: "project-mirror-detach", word: "project-mirror-detach" }
   }
   // One record, by its id: there is no route that deletes more than one.
-  if (head === "verifications" && a && segments.length === 2 && method === "DELETE") {
-    return { op: "verification-delete", word: "verification.delete", id: a }
-  }
   if (head === "projects" && a && b === "worktrees" && c && /^wt-[0-9a-f]{24}$/.test(c)
       && segments.length === 4 && method === "DELETE") {
     return { op: "worktree-remove", word: "project-worktree-remove", project: a, worktree: c }
@@ -876,15 +862,6 @@ export function writeRoute(method: string, path: string): WriteRoute | null {
   }
   if (head === "board" && segments.length === 1) {
     return { op: "board-command", word: "board-command" }
-  }
-  if (head === "verifications") {
-    if (segments.length === 1) return { op: "verification-write", word: "verification.create", id: "" }
-    if (a && b === "notes" && segments.length === 3) return { op: "verification-write", word: "verification.note", id: a }
-    if (a && b === "close" && segments.length === 3) return { op: "verification-write", word: "verification.close", id: a }
-    if (a && b === "criteria" && c && /^(0|[1-9][0-9]?)$/.test(c) && segments.length === 4) {
-      return { op: "verification-criterion", word: "verification.criterion", id: a, index: Number(c) }
-    }
-    return null
   }
   if (head === "project-sync" && a === "mirror" && segments.length === 2) return { op: "project-mirror-apply", word: "project-mirror-apply" }
   if (head === "work" && a === "decisions" && b && segments.length === 3 &&
@@ -1193,12 +1170,6 @@ function spellingOf(route: WriteRoute): Spelling {
     case "usage-compare":
     case "usage-overview":
     case "usage-work-samples":
-    // `/v1/verifications*` refuses with `writeRefusal`, flat
-    // (internal/transport/http/verify.go), and `pages/verify/api.ts` reads it.
-    case "verification-read":
-    case "verification-write":
-    case "verification-criterion":
-    case "verification-delete":
     // `/v1/sessions/restorable*` refuses flat (docs/session-restore.md), and
     // `session/restore-offer.ts` reads that spelling.
     case "restorable":
@@ -1891,38 +1862,6 @@ export class RelayWriter {
         const body: Record<string, unknown> = {}
         if (Array.isArray(sent.conversations)) body.conversations = sent.conversations
         return client._machineRequestAs(request, this.host.machine, route.word, body, "action")
-      }
-      case "verification-read": {
-        if (typeof client._machineRequest !== "function") {
-          throw failure("cloud_not_carried", route.word, 501)
-        }
-        // The routes read no query, and neither do the words: a field added
-        // here would be dropped on the machine, so it is refused by name.
-        for (const [key] of url.searchParams) {
-          throw failure("cloud_not_carried", `${url.pathname}?${key}= is not carried over Clawdline Cloud: read it on the machine.`, 501)
-        }
-        return client._machineRequest(this.host.machine, route.word, route.id ? { id: route.id } : {}, "read")
-      }
-      case "verification-write": {
-        const verification = await bodyOf(init)
-        const body: Record<string, unknown> = route.id ? { id: route.id, verification } : { verification }
-        return this.machineWorkV2(client, route.word, body, headerOf(init, "idempotency-key"))
-      }
-      case "verification-criterion": {
-        return this.machineWorkV2(client, route.word, { id: route.id, index: route.index, verification: await bodyOf(init) },
-          headerOf(init, "idempotency-key"))
-      }
-      case "verification-delete": {
-        // `force` is the one query field, and the word always names it, so a
-        // phone that did not say is read as not forcing — never as either.
-        let force = false
-        for (const [key, value] of url.searchParams) {
-          if (key !== "force" || (value !== "1" && value !== "true")) {
-            throw failure("cloud_not_carried", `${url.pathname}?${key}= is not carried over Clawdline Cloud: read it on the machine.`, 501)
-          }
-          force = true
-        }
-        return this.machineWorkV2(client, route.word, { id: route.id, force }, headerOf(init, "idempotency-key"))
       }
       case "usage-compare": {
         if (typeof client._machineRequest !== "function") {

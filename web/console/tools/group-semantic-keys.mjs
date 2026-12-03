@@ -30,7 +30,7 @@ const namedSources = {
   projects: "src/pages/projects/project-list.ts", settings: "src/pages/settings/window/copy.ts",
   squad: "src/pages/Squad.tsx",
   documents: "src/pages/documents/copy-adapter.ts and src/legacy/js/view/documents.js",
-  ui: "src/ui-language", verify: "src/pages/verify/words.ts", work: "src/pages/work/words.ts",
+  ui: "src/ui-language", work: "src/pages/work/words.ts",
   worktree: "src/pages/projects/pinned-worktree-copy.json",
   http: "internal/productcopy/http_refusals/en.json",
 }

@@ -700,15 +700,3 @@ var compareSince = regexp.MustCompile(`^[0-9]{1,12}[dh]?$`)
 // workUntil is the spelling of the work samples' `until`: a Unix time in
 // seconds. The route refuses one that is not after since.
 var workUntil = regexp.MustCompile(`^[0-9]{1,12}$`)
-
-// verificationID is app.VerificationIDShape, spelled a second time for the
-// reason usageID is: letters, digits and dashes, at most 64.
-var verificationID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
-
-// verificationCriteriaMaximum is app's verificationCriteriaLimit: an index at
-// or past it names no criterion on any record.
-const verificationCriteriaMaximum = 12
-
-// verificationCloudBodyLimit is the largest sub-document a verification word
-// carries: a note of 8000 characters, each up to four bytes, escaped.
-const verificationCloudBodyLimit = 64 << 10

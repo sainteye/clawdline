@@ -41,7 +41,7 @@
   "main_update_json_apply_force_whether_this": "  update [--json] [--apply [--force]]   このマシンがクラウドの最新ビルドより遅れているか確認。終了コード: 0 最新、10 遅延、3 不明",
   "main_usage_clawdline_lang_tag_command_arguments": "使い方: clawdline --lang <tag> <command> [arguments]",
   "main_usage_clawdline_s_session_id_text": "使い方: clawdline %s <session-id> [text]\n",
-  "main_usage_clawdline_serve_doctor_guide_skill": "使い方: clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|verify|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
+  "main_usage_clawdline_serve_doctor_guide_skill": "使い方: clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
   "main_usage_session_c_task_id_item": "  usage [--session c | --task id | --item id] [--json]   分類ごとの使用量。既定ではこの Session 自身を表示",
   "main_version_s": "バージョン  %s\n",
   "main_webhook_fire_url_file_p_deliver": "  webhook fire [--url-file p] [--deliver-within 60s] [--timeout 60m] [--no-wait]   スケジュールの webhook URL（--url-file または CLAWDLINE_WEBHOOK_URL から取得）で開始し、結果を待つ。daemon は不要",

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import ts from "typescript"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const skipped = new Set(["next-strings.ts", "pages/work/words.ts", "pages/verify/words.ts", "pages/settings/window/copy.ts", "bar/words.ts"])
+const skipped = new Set(["next-strings.ts", "pages/work/words.ts", "pages/settings/window/copy.ts", "bar/words.ts"])
 const files = []
 function walk(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {

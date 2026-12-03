@@ -41,7 +41,7 @@
   "main_update_json_apply_force_whether_this": "  update [--json] [--apply [--force]]   verifica se esta máquina está atrás da versão mais recente na nuvem; retorno 0 atual, 10 atrasada, 3 desconhecido",
   "main_usage_clawdline_lang_tag_command_arguments": "uso: clawdline --lang <tag> <command> [arguments]",
   "main_usage_clawdline_s_session_id_text": "uso: clawdline %s <session-id> [text]\n",
-  "main_usage_clawdline_serve_doctor_guide_skill": "uso: clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|verify|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
+  "main_usage_clawdline_serve_doctor_guide_skill": "uso: clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|setting|dispatch|callback|handoff|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|task|webhook|update|version>",
   "main_usage_session_c_task_id_item": "  usage [--session c | --task id | --item id] [--json]   consumo por categoria; por padrão, o desta sessão",
   "main_version_s": "versão    %s\n",
   "main_webhook_fire_url_file_p_deliver": "  webhook fire [--url-file p] [--deliver-within 60s] [--timeout 60m] [--no-wait]   inicia uma execução agendada pela URL do webhook (de --url-file ou CLAWDLINE_WEBHOOK_URL) e aguarda o resultado; dispensa o daemon",

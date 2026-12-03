@@ -791,16 +791,6 @@
     },
     {
       "method": "*",
-      "pattern": "/v1/verifications",
-      "guide": "board"
-    },
-    {
-      "method": "*",
-      "pattern": "/v1/verifications/",
-      "guide": "board"
-    },
-    {
-      "method": "*",
       "pattern": "/v1/voice",
       "guide": "connect"
     },

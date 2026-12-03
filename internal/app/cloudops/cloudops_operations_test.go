@@ -813,8 +813,7 @@ func TestTheVocabularyAndTheImplementedListAgreeWithTheCatalog(t *testing.T) {
 		"work.v2.convert",
 		"work.v2.todo-create", "work.v2.todo-image-create", "work.v2.todo-action",
 		"usage.session", "usage.overview", "usage.task", "usage.item", "usage.compare-compaction", "usage.compare-handoff", "usage.work-units", "usage.work-samples",
-		"verification.list", "verification.get", "verification.create", "verification.note",
-		"verification.criterion", "verification.close", "verification.delete"} {
+	} {
 		if !implemented[word] {
 			t.Fatalf("%s has a local capability and is not advertised", word)
 		}
@@ -1432,65 +1431,18 @@ func TestTheCompactionComparisonCrossesWithOnlyTheSinceTheRouteReads(t *testing.
 	}
 }
 
-// TestAVerificationCrossesOnlyAsTheRouteWouldTakeIt. The verification words
-// name one record by an id the route takes (letters, digits, dashes, at most
-// 64) and refuse the rest here; a delete names its force every time, so a
-// phone that forgot to say is refused rather than read as either; a criterion
-// is an index the route could have. The five commands are commands: the write
-// switch refuses them before their bodies are read.
-func TestAVerificationCrossesOnlyAsTheRouteWouldTakeIt(t *testing.T) {
-	for _, id := range []any{"", strings.Repeat("a", 65), "a/b", "a..b", "a b", "%2F", 7, nil} {
-		r := &router{}
-		answer := open(r).Handle(context.Background(), request(t, ClassCtl,
-			map[string]any{"type": "verification.get", "session": MachineReplySession, "request": "req", "id": id}))
-		if answer.Code != "malformed_read" || len(r.seen) != 0 {
-			t.Fatalf("verification.get took the id %#v: %+v", id, answer)
-		}
-	}
-	for _, body := range []map[string]any{
-		{"type": "verification.delete", "session": MachineReplySession, "request": "req", "id": verificationFixture},
-		{"type": "verification.delete", "session": MachineReplySession, "request": "req", "id": verificationFixture, "force": "yes"},
-		{"type": "verification.delete", "session": MachineReplySession, "request": "req", "id": "a/b", "force": false},
-		{"type": "verification.delete", "session": MachineReplySession, "id": verificationFixture, "force": false},
-		{"type": "verification.criterion", "session": MachineReplySession, "request": "req", "id": verificationFixture,
-			"index": 12, "verification": map[string]any{"state": "passed"}},
-		{"type": "verification.criterion", "session": MachineReplySession, "request": "req", "id": verificationFixture,
-			"index": -1, "verification": map[string]any{"state": "passed"}},
-		{"type": "verification.note", "session": MachineReplySession, "request": "req", "id": verificationFixture,
-			"verification": "looked"},
-		{"type": "verification.note", "session": pane, "request": "req", "id": verificationFixture,
-			"verification": map[string]any{"text": "looked"}},
-		{"type": "verification.create", "session": MachineReplySession, "request": "req",
-			"verification": map[string]any{"text": strings.Repeat("x", 70<<10)}},
-	} {
-		r := &router{}
-		answer := open(r).Handle(context.Background(), request(t, ClassCtl, body))
-		if answer.Status == 200 || len(r.seen) != 0 {
-			t.Fatalf("took %v: %+v", body, answer)
-		}
-	}
-	// Without force, the delete asks with no query at all.
+func TestRetiredVerificationWordsDoNotReachTheMachine(t *testing.T) {
 	r := &router{}
-	open(r).Handle(context.Background(), request(t, ClassCtl, map[string]any{"type": "verification.delete",
-		"session": MachineReplySession, "request": "req", "id": verificationFixture, "force": false}))
-	if len(r.seen) != 1 || len(r.last().Query) != 0 || r.last().Method != "DELETE" {
-		t.Fatalf("asked %+v", r.seen)
-	}
-	if got := r.last().Header[actorHeader]; got != actorDevice {
-		t.Fatalf("the delete is not a device's press: %q", got)
-	}
-	// The reads cross with the write switch off; the commands do not.
-	closed := Bridge{MachineID: "mac-01", Router: &router{}}
-	if answer := closed.Handle(context.Background(), request(t, ClassCtl, map[string]any{"type": "verification.list",
-		"session": MachineReplySession, "request": "req"})); answer.Status != 200 {
-		t.Fatalf("the list is a read: %+v", answer)
-	}
-	for _, word := range []string{"verification.create", "verification.note", "verification.criterion",
-		"verification.close", "verification.delete"} {
-		answer := closed.Handle(context.Background(), request(t, ClassCtl, map[string]any{"type": word,
-			"session": MachineReplySession, "request": "req"}))
-		if answer.Code != "cloud_commands_disabled" {
-			t.Fatalf("%s crossed with the write switch off: %+v", word, answer)
+	bridge := open(r)
+	for _, word := range []string{
+		"verification.list", "verification.get", "verification.create", "verification.note",
+		"verification.criterion", "verification.close", "verification.delete",
+	} {
+		answer := bridge.Handle(context.Background(), request(t, ClassCtl, map[string]any{
+			"type": word, "session": MachineReplySession, "request": "old-viewer",
+		}))
+		if answer.Code != "unknown_command" || len(r.seen) != 0 {
+			t.Fatalf("%s reached an active operation: %+v, routed %v", word, answer, r.seen)
 		}
 	}
 }

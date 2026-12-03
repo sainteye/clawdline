@@ -50,7 +50,6 @@ function table(name, extra, lang = "en", declarations = null) {
 
 const next = table("src/next-strings.ts", "export { words as sourceWords }").sourceWords
 const work = table("src/pages/work/words.ts", "export { words as sourceWords }").sourceWords
-const verify = table("src/pages/verify/words.ts", "export { words as sourceWords }").sourceWords
 const settings = table("src/pages/settings/window/copy.ts", "export { ownWords, baseW }", "en")
 const settingsZh = table("src/pages/settings/window/copy.ts", "export { ownWords, baseW }", "zh-Hant")
 const bar = table("src/bar/words.ts", "export { baseWords }")
@@ -113,7 +112,6 @@ const domains = [
   { name: "planSimulation", en: planSimulation.en, zh: planSimulation["zh-Hant"], english: true },
   { name: "next", en: next.en, zh: next["zh-Hant"], english: true },
   { name: "work", en: work.en, zh: work["zh-Hant"], english: true },
-  { name: "verify", en: verify.en, zh: verify["zh-Hant"], english: true },
   { name: "settings", en: settings.baseW, zh: settingsZh.baseW, english: false },
   { name: "bar", en: bar.baseWords, zh: bar.baseWords, english: false },
   { name: "admin", en: admin.sourceEn, zh: admin.sourceZh, english: true },

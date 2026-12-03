@@ -489,16 +489,6 @@ clawdline webhook fire --url-file <path>
 
 `{"deliver_within_seconds": 60}`（`--deliver-within`）を送信するため、対象マシンがオフになっている場合は後で実行されません。配信ステータスが完了するか、`--timeout`（60分）が経過するまで配信状況を監視し、変更内容を標準エラー出力に、最後の1行を標準出力に出力します。終了コード `0` は成功しました。・ `1` は失敗しました (失敗、タイムアウト、キャンセル、生成失敗)。・ `2` はマシンに到達しませんでした (期限切れ、キャンセル、到達不能)。・ `3` は拒否されました (ディスパッチ拒否とそのコード、URL が利用不可、レート制限)。・ `4` は待機を停止し、最後に確認された状態になりました。`--no-wait` は配信 ID を出力し、`202` の後に処理を終了します。終了コードと最終行はそのまま報告してください。`2` は何も実行されなかったことを意味し、失敗したことを意味するものではありません。
 
-検証待ちのデータを読み取るスケジュール済みタスク（サイドバーの「検証」、docs/verifications.md参照）は、その読み取り結果を、タスク自身のシークレット（オーケストレータートークンではなく、タスクが保持すべきではないトークン）とともに、該当レコードにメモとして書き込みます。
-
-```sh
-curl --fail-with-body -sS -X POST "http://127.0.0.1:$PORT/v1/orchestrator/tasks/$TASK_ID/verification-note" \
-  -H "X-Clawdline-Task-Secret: $TASK_SECRET" -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: readout-$TASK_ID" -d '{"verification":"<record id>","text":"<readout>"}'
-```
-
-このタスクは、`schedule_id`がこのタスクを開始したスケジュール（それ以外の場合は`schedule_mismatch`）であるレコードにのみ書き込まれ、`task:<task id>`で署名され、スケジュールが開始されていないタスクの場合は`not_scheduled`で拒否されます。レコードIDは`clawdline verify list`で確認できます。
-
 ## 7. 自分のターン完了を報告する
 
 自分のターンが完全に完了したとき（作業が完了し、検証され、該当する場合はコミットされたとき）、最終回答の前に以下の操作を行ってください。

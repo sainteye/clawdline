@@ -850,9 +850,6 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/transcript"}, s.transcriptRoute},
 		// The token ledger, read by a person or a session (usage.go).
 		{Route{"*", "/v1/usage/"}, s.usageRoute},
-		// Things waiting to be verified, kept until the person settles them (verify.go).
-		{Route{"*", "/v1/verifications"}, s.verificationsRoute},
-		{Route{"*", "/v1/verifications/"}, s.verificationsRoute},
 		// Pictures: stored by a session (machine token), read by id (images.go).
 		{Route{"*", "/v1/artifacts/images"}, s.imagesRoute},
 		{Route{"*", "/v1/artifacts/images/"}, s.imageRoute},

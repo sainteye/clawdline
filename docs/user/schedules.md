@@ -146,4 +146,3 @@ returns at once. [schedules.md](../schedules.md) lists every final line.
 
 - [schedules.md](../schedules.md) — the stored format, the clock, catch-up, and moving schedules
   between machines (partly in Chinese).
-- [verifications.md](../verifications.md) — a scheduled task that reads back whether a change held.

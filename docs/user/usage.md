@@ -153,5 +153,4 @@ then acts exactly once.
 
 - [token-ledger.md](../token-ledger.md) — how the ledger reads transcripts, prices calls and
   assigns each token to a category.
-- [verifications.md](../verifications.md) — judging a change by its data.
 - [limits.md](../limits.md) — every bounded thing and what happens when it is full (in Chinese).

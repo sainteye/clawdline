@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -293,7 +294,7 @@ func TestACloudViewerManagesTheBoardOnPurpose(t *testing.T) {
 		"Authorization": "Bearer " + s.lan, "Content-Type": "application/json",
 		"Idempotency-Key": "board-lan"},
 		body: `{"operation":"set_enabled","requestId":"board-lan","expectedRevision":` +
-			jsonInt(after.Revision) + `,"enabled":false}`}.do(s.handler)
+			strconv.FormatInt(after.Revision, 10) + `,"enabled":false}`}.do(s.handler)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("a LAN-paired device managed the board: %d %s", rec.Code, rec.Body)
 	}

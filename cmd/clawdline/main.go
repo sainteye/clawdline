@@ -177,8 +177,6 @@ func main() {
 		// The tmux the daemon runs, on its server: the machine's own, or the
 		// one the release carries on Clawdline's socket (tmux.go).
 		tmuxCommand(os.Args[2:])
-	case "verify":
-		verifyCommand(os.Args[2:])
 	case "setting":
 		settingCommand(os.Args[2:])
 	case "playbook":
@@ -422,9 +420,6 @@ func serve() {
 	// The token ledger: transcripts read, a bounded pass a minute, into what
 	// each session spent (docs/token-ledger.md).
 	srv.StartUsage(context.Background())
-	// Things waiting to be verified: the records this daemon owes are planted
-	// once (docs/verifications.md "The first one").
-	srv.StartVerifications(context.Background())
 	// An Ops rename the last daemon stopped in is finished or undone before
 	// anything reads the list (docs/ops-documents.md).
 	if err := srv.SettleOpsRenames(context.Background()); err != nil {
@@ -713,7 +708,7 @@ func terminalCommand(op string, args []string) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_usage_with_memory", "usage: clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|verify|setting|dispatch|callback|handoff|playbook|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|squad|memory|task|webhook|setup|update|version>"))
+	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_usage_with_memory", "usage: clawdline <serve|doctor|guide|skill|report|session|coordinator|usage|heavy|setting|dispatch|callback|handoff|playbook|todo|note|item|send|notify|landings|leases|sessions|assistants|type|interrupt|close|open|pair|devices|cloud|board|project|squad|memory|task|webhook|setup|update|version>"))
 	fmt.Fprintln(os.Stderr, "  "+cliCopy("core", "language_option", cliLanguageOptionEnglish))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_squad_help", "  squad <catalog|definition|scopes|settings|save|bind|icon>   private roles, skills and pixel robots; guide squad has a complete example"))
 	fmt.Fprintln(os.Stderr, cliCopy("entry", "main_guide_topic_guide_list_the_agent", "  guide [topic] | guide -list   the agent guide this build carries; no daemon needed"))

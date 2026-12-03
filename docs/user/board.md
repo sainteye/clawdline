@@ -2,7 +2,7 @@
 
 After this page you can put a piece of work on a project's Board, hand it to a Claude Code or Codex
 session, and follow it through implementation, verification, merge and deployment; keep a
-session's own to-dos; and keep a list of changes waiting to be verified on **Verify**.
+session's own to-dos.
 
 ## Availability
 
@@ -126,29 +126,7 @@ clawdline todo list
 clawdline todo done <to-do id>
 ```
 
-## Verify: changes waiting to be verified
-
-Some changes can only be judged later: lower a setting and see a week later whether it helped.
-**Verify** (headed **Waiting to be verified**) keeps each such change with
-**Why**, **What counts as it holding**, **Data**,
-**Notes** and **Verdict**.
-
-- Mark each criterion **Mark passed** or **Mark failed**, add notes with **Add note**,
-  and finish with **Accept** or **Reject**; a reason is required.
-- From a terminal or a session:
-
-  ```sh
-  clawdline verify add --title "Earlier compaction" --due 7d \
-    --criterion "cost per task is lower" --why "compaction window lowered"
-  clawdline verify list
-  clawdline verify note <id> "first week looks cheaper"
-  clawdline verify done <id> --accepted "held for two weeks"
-  ```
-
-  `--due` takes `7d`, `36h`, a date, or a date and time.
-
 ## Deeper
 
 - [work-system-v2.md](../work-system-v2.md) — kinds, phases, authority and evidence.
 - [board-redesign.md](../board-redesign.md) — board, backlog and session to-do as three structures.
-- [verifications.md](../verifications.md) — the verification record and its CLI.

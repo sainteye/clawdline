@@ -409,7 +409,7 @@ func TestLocalChildCommandsSaveAndRetryWithoutLegacyCredentials(t *testing.T) {
 		t.Fatal("offline acceptance was not signed")
 	}
 	fields := map[string]string{"note": "Synthetic scope change."}
-	if code := postChildTask(&out, &errs, "progress", dir, 1, fields, "", offline); code != 0 {
+	if code := postChildTask(&out, &errs, "progress", dir, 1, fields, offline); code != 0 {
 		t.Fatalf("offline progress failed: %s", errs.String())
 	}
 	if note, _, ok := root.ReadProgress(taskTestID); !ok || note.Secret != taskTestSecret || note.Note != fields["note"] {

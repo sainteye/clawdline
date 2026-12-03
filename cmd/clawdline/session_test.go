@@ -544,8 +544,8 @@ func TestConversationFromEnvTakesOneAssistantOrTheFlag(t *testing.T) {
 	if _, _, err := conversationFromEnv(envOf(bothAssistants)); err == nil {
 		t.Fatal("two assistants were not refused")
 	}
-	if got := conversationOf(envOf(bothAssistants)); got != "" {
-		t.Fatalf("a note was signed with %q", got)
+	if got, _, _ := conversationFromEnv(envOf(bothAssistants)); got != "" {
+		t.Fatalf("an ambiguous caller was resolved as %q", got)
 	}
 	s, b := newStandIn(t, func(r *http.Request) (int, string) { return 200, `{"ok":true,"todos":[]}` })
 	var out, errs bytes.Buffer

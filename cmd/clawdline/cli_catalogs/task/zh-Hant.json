@@ -103,7 +103,6 @@
   "usage.show": "       clawdline task show [--port n] [--json] <task id>",
   "usage.show_explain": "  精簡顯示單一子任務：狀態、摘要、未竟事項、驗證、落地、checkout；",
   "usage.show_notice": "  閱讀已完成任務會關閉其完成通知",
-  "usage.verification_note": "       clawdline task verification-note [--port n] [--key key] --verification id --text 文字 <任務目錄>",
   "usage.wait": "       clawdline task wait [--port n] [--timeout 9m] [--any] <task id>...",
   "usage.wait_exit_1": "  結束碼 0：全部成功；1：有任務失敗；5：有任務取消且沒有任務失敗；3：逾時；",
   "usage.wait_exit_2": "  4：有任務無法讀取；優先順序為 4 > 3 > 1 > 5",

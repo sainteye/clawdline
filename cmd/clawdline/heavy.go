@@ -34,7 +34,8 @@ func heavyConversation(getenv func(string) string) string {
 	if getenv("CLAWDLINE_CALLBACK_TASK_ID") != "" {
 		return getenv("CLAWDLINE_CALLBACK_ROOT_SESSION_ID")
 	}
-	return conversationOf(getenv)
+	conversation, _, _ := conversationFromEnv(getenv)
+	return conversation
 }
 
 // `clawdline heavy -- <command>` queues native compilation; ordinary checks run directly.

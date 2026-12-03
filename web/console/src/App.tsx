@@ -39,7 +39,6 @@ import { machineVersionFromHealth } from "./machine/needs-update-model.js"
 import { currentUpdateRead, subscribeUpdate } from "./machine/update.js"
 import { pageAdmitted, pageFromHash } from "./page-route.js"
 import { workWord } from "./pages/work/words.js"
-import { verifyWord } from "./pages/verify/words.js"
 import { nextWord } from "./next-strings.js"
 import { bootLocalCatalog } from "./catalog.js"
 import { namesSession, sessionFragment, sessionsInFragment } from "./session/address.js"
@@ -93,7 +92,7 @@ import {
  * stylesheet is that app's. The drawer is `input/sidebar.js` and the page
  * switch is `core/pages.js`, rule for rule.
  */
-type Page = "voice-assistant" | "usage" | "sessions" | "devices" | "projects" | "playbook" | "ops" | "plan" | "settings" | "notifications" | "work" | "verify" | "archive" | "squad" | "documents" | "peer-access" | "transparency" | "refusal-stats"
+type Page = "voice-assistant" | "usage" | "sessions" | "devices" | "projects" | "playbook" | "ops" | "plan" | "settings" | "notifications" | "work" | "archive" | "squad" | "documents" | "peer-access" | "transparency" | "refusal-stats"
 
 /** What became of a session the address asked for: see `openAsked`. */
 type Asked = "none" | "waiting" | "opened" | "gone"
@@ -1295,23 +1294,6 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
               <SidebarIcon name="squad" />{catalogWord("inline", "a6971f01832f")}
               {tooOldMark("squad")}
             </button>
-            {/* 驗收 (docs/verifications.md): what was changed and waits for
-                someone to look again by a date. This is where a verdict is
-                written down. */}
-          <button
-            className="sidebar-item"
-            id="nav-verify"
-            type="button"
-            data-page-to="verify"
-            aria-current={page === "verify" ? "page" : undefined}
-            disabled={!offered("verify")}
-            onClick={() => go("verify")}
-            title={tooOldTitle("verify")}
-          >
-            <SidebarIcon name="verify" />
-            {verifyWord("nav")}
-            {tooOldMark("verify")}
-          </button>
           </section>
           <section className="sidebar-group" aria-label={nextWord("sidebarManage")}>
             <h2>{nextWord("sidebarManage")}</h2>

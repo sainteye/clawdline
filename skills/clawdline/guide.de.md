@@ -946,20 +946,6 @@ Ratenbegrenzung) · `4`: Warten aufgegeben, mit dem zuletzt gesehenen Zustand. `
 Zustellungs-ID aus und kehrt nach dem `202` zurück. Melde den Exit-Code und die letzte Zeile so, wie sie
 sind: `2` bedeutet, dass nichts gelaufen ist, nicht, dass etwas fehlgeschlagen ist.
 
-Eine geplante Aufgabe, die Daten für etwas liest, das auf Verifikation wartet (驗收 in der Seitenleiste,
-docs/verifications.md), schreibt ihre Auswertung als Notiz an diesen Datensatz, mit ihrem eigenen
-Aufgabengeheimnis – nicht mit dem Orchestrator-Token, das sie gar nicht haben sollte:
-
-```sh
-curl --fail-with-body -sS -X POST "http://127.0.0.1:$PORT/v1/orchestrator/tasks/$TASK_ID/verification-note" \
-  -H "X-Clawdline-Task-Secret: $TASK_SECRET" -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: readout-$TASK_ID" -d '{"verification":"<record id>","text":"<readout>"}'
-```
-
-Sie landet nur an einem Datensatz, dessen `schedule_id` der Zeitplan ist, der diese Aufgabe gestartet hat
-(sonst `schedule_mismatch`), ist mit `task:<task id>` signiert und wird für eine Aufgabe, die kein Zeitplan
-gestartet hat, als `not_scheduled` abgelehnt. Die Datensatz-ID findest du mit `clawdline verify list`.
-
 ## 7. Deinen eigenen abgeschlossenen Turn melden
 
 Wenn dein Turn wirklich abgeschlossen ist – die Arbeit erledigt, verifiziert und, wo das zutrifft,

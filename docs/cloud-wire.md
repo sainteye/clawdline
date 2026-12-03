@@ -958,8 +958,7 @@ decoder (`dispatch`, `document`, `peer-inbox`, `peer-send`, `push-subscribe`, `r
 `schedule-webhook-bind-v1`, `start` and `video`), each with its reason in the row. A value the answer side reads after
 the local request is built (a picture's id, an info read's parts, a menu
 answer's key and question) is carried `into` the plan by the row. What the
-hand-written decoders answered, before they were removed, is a golden of
-142,267 bodies (`internal/app/cloudops/testdata/cloud_decoders.golden.jsonl.gz`)
+hand-written decoders answered, before they were removed, is preserved in a golden fixture (`internal/app/cloudops/testdata/cloud_decoders.golden.jsonl.gz`)
 that `TestGeneratedDecodersKeepTheGolden` holds every served decoder to;
 `CLAWDLINE_DECODER_GOLDEN=record` rewrites it for a table change that is meant
 to change what a word accepts, and the decompressed diff is the review. A limit

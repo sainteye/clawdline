@@ -490,16 +490,6 @@ clawdline webhook fire --url-file <path>
 
 Ele envia `{"deliver_within_seconds": 60}` (`--deliver-within`), então um destino que está desligado não o executa posteriormente; segue o status da entrega até o final ou passagem de `--timeout` (60m), imprimindo as alterações no stderr e uma linha final no stdout. Saída `0` bem-sucedida · `1` finalizado sem sucesso (falha, timed_out, cancelado, spawn_failed) · `2` nunca alcançou a máquina (expirado, cancelado, inacessível) · `3` recusado (dispatch_refused e seus código, URL indisponível, taxa limitada) · `4` parou de esperar, com o último estado visto. `--no-wait` imprime o ID de entrega e retorna após `202`. Relate o código de saída e a linha final como estão: `2` significa que nada foi executado, não que falhou.
 
-Uma tarefa agendada que lê dados de algo aguardando para ser verificado (o 驗收 da barra lateral, docs/verifications.md) grava sua leitura como uma nota nesse registro com seu próprio segredo de tarefa - não o token do orquestrador, que não deve conter:
-
-```sh
-curl --fail-with-body -sS -X POST "http://127.0.0.1:$PORT/v1/orchestrator/tasks/$TASK_ID/verification-note" \
-  -H "X-Clawdline-Task-Secret: $TASK_SECRET" -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: readout-$TASK_ID" -d '{"verification":"<record id>","text":"<readout>"}'
-```
-
-Ele chega apenas em um registro cujo `schedule_id` é o planejamento que iniciou esta tarefa (caso contrário, `schedule_mismatch`), é assinado como `task:<task id>` e é recusado como `not_scheduled` para uma tarefa sem planejamento iniciado. Encontre o ID do registro com `clawdline verify list`.
-
 ## 7. Relate seu próprio turno concluído
 
 Quando seu turno estiver genuinamente concluído — o trabalho realizado, verificado e comprometido quando aplicável — faça desta sua última ação antes da resposta final:

@@ -4,7 +4,6 @@
     "legacy": "src/legacy/js/core/i18n.js:17 and public/strings/zh-Hant.json",
     "next": "src/next-strings.ts:13",
     "work": "src/pages/work/words.ts:28",
-    "verify": "src/pages/verify/words.ts:12",
     "settings": "src/pages/settings/window/copy.ts:22,125",
     "bar": "src/bar/words.ts:36",
     "inline": "visible-inventory.json (direct JSX text and accessible names)",
@@ -22,7 +21,6 @@
     "legacy": 781,
     "next": 731,
     "work": 199,
-    "verify": 69,
     "settings": 174,
     "bar": 22,
     "inline": 455
@@ -42,7 +40,6 @@
     "settings": 174,
     "template": 155,
     "ui": 14,
-    "verify": 69,
     "work": 199,
     "worktree": 54,
     "total": 4606

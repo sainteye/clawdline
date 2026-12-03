@@ -970,21 +970,6 @@ disponible, límite de frecuencia) · `4` si dejó de esperar, con el último es
 imprime el id de la entrega y vuelve después del `202`. Informa del código de salida y de la línea
 final tal como son: `2` significa que no se ejecutó nada, no que fallara.
 
-Una tarea programada que lee datos para algo que espera verificación (el 驗收 de la barra lateral,
-docs/verifications.md) escribe su lectura como una nota en ese registro con su propio secreto de
-tarea, no con el token del orquestador, que no debería tener:
-
-```sh
-curl --fail-with-body -sS -X POST "http://127.0.0.1:$PORT/v1/orchestrator/tasks/$TASK_ID/verification-note" \
-  -H "X-Clawdline-Task-Secret: $TASK_SECRET" -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: readout-$TASK_ID" -d '{"verification":"<record id>","text":"<readout>"}'
-```
-
-Solo se asienta en un registro cuyo `schedule_id` sea la programación que arrancó esta tarea (si
-no, `schedule_mismatch`), va firmada como `task:<task id>`, y se rechaza como `not_scheduled` para
-una tarea que no arrancó ninguna programación. Encuentra el id del registro con
-`clawdline verify list`.
-
 ## 7. Informar de tu propio turno terminado
 
 Cuando tu turno haya terminado de verdad —el trabajo hecho, verificado y con commit cuando

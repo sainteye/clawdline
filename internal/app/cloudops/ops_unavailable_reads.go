@@ -66,29 +66,6 @@ func init() {
 		// time, taken exactly as the route takes them and nothing else.
 		op{name: "usage.work-samples", read: true},
 
-		// Things waiting to be verified (docs/verifications.md). The phone is
-		// where the person reads them, so every route crosses: two machine
-		// reads, and five commands that carry `X-Clawdline-Actor: device` for
-		// the reason the schedule writes do — a press on a phone is the person,
-		// and a note it writes is signed as the person, not as this machine's
-		// own hand. Each sub-document goes to the route whole; the route owns
-		// its shape and refuses a field it does not read by name.
-		op{name: "verification.list", read: true},
-
-		op{name: "verification.get", read: true},
-
-		op{name: "verification.create"},
-
-		op{name: "verification.note"},
-
-		op{name: "verification.close"},
-
-		op{name: "verification.criterion"},
-
-		// One record, by its id, and never more: the wire has no word that
-		// deletes a list. `force` is the person saying an open one may go.
-		op{name: "verification.delete"},
-
 		// The sentences somebody wrote once, read from a phone.
 		//
 		// **The whole machine's list, and no session in the question.** The

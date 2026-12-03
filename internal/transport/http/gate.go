@@ -413,11 +413,6 @@ func machineScoped(p string) bool {
 	if strings.HasPrefix(p, "/v1/usage/") {
 		return true
 	}
-	// Things waiting to be verified (verify.go): a session reads them and
-	// writes its notes on them through the CLI.
-	if p == "/v1/verifications" || strings.HasPrefix(p, "/v1/verifications/") {
-		return true
-	}
 	// The Playbook CLI lists and edits saved launch messages through the
 	// same receipt-backed snippet handlers as the console.
 	if p == "/v1/snippets" || strings.HasPrefix(p, "/v1/snippets/") {
@@ -481,7 +476,7 @@ func taskSecretRoute(method, p string) bool {
 	case http.MethodPost:
 		return strings.HasSuffix(p, "/complete") || strings.HasSuffix(p, "/notify") ||
 			strings.HasSuffix(p, "/landing") || strings.HasSuffix(p, "/progress") ||
-			strings.HasSuffix(p, "/accepted") || strings.HasSuffix(p, "/verification-note") ||
+			strings.HasSuffix(p, "/accepted") ||
 			strings.HasSuffix(p, "/gate-evidence") || strings.HasSuffix(p, "/gate-result")
 	case http.MethodGet:
 		return strings.HasSuffix(p, "/inflight")
@@ -540,10 +535,6 @@ func writePolicy(method, p string, machine bool, v auth.Verdict) (int, string, s
 	case strings.HasPrefix(p, "/v1/work/"):
 		if !machine && !send {
 			return http.StatusForbidden, "forbidden", "This device may only read the board."
-		}
-	case p == "/v1/verifications" || strings.HasPrefix(p, "/v1/verifications/"):
-		if !machine && !send {
-			return http.StatusForbidden, "forbidden", "This device may read the verifications, and not change them."
 		}
 	case p == "/v1/next/coordinator":
 		if !machine {

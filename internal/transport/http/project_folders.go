@@ -270,3 +270,12 @@ func (s *Server) projectFolderCreateRoute(w http.ResponseWriter, r *http.Request
 			writeJSON(w, projectFolder{Name: input.Name, Path: path})
 		})
 }
+
+func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if len(key) > 200 {
+		writeRefusal(w, http.StatusBadRequest, "bad_request", "An Idempotency-Key is at most 200 characters.")
+		return "", false
+	}
+	return key, true
+}

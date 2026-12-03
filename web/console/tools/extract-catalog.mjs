@@ -34,7 +34,6 @@ function sorted(value) {
 
 const next = table("src/next-strings.ts", "export { words as sourceWords }").sourceWords
 const work = table("src/pages/work/words.ts", "export { words as sourceWords }").sourceWords
-const verify = table("src/pages/verify/words.ts", "export { words as sourceWords }").sourceWords
 const settingsEn = table("src/pages/settings/window/copy.ts", "export { ownWords, baseW }", "en")
 const settingsZh = table("src/pages/settings/window/copy.ts", "export { ownWords, baseW }", "zh-Hant")
 const bar = table("src/bar/words.ts", "export { baseWords }")
@@ -46,7 +45,6 @@ const sources = {
   legacy: "src/legacy/js/core/i18n.js:17 and public/strings/zh-Hant.json",
   next: "src/next-strings.ts:13",
   work: "src/pages/work/words.ts:28",
-  verify: "src/pages/verify/words.ts:12",
   settings: "src/pages/settings/window/copy.ts:22,125",
   bar: "src/bar/words.ts:36",
   inline: "visible-inventory.json (direct JSX text and accessible names)",
@@ -59,7 +57,6 @@ for (const [domain, sourceEn, sourceZh] of [
   ["legacy", legacy, copiedZh],
   ["next", next.en, next["zh-Hant"]],
   ["work", work.en, work["zh-Hant"]],
-  ["verify", verify.en, verify["zh-Hant"]],
   ["settings", settingsEn.baseW, settingsZh.baseW],
   ["bar", bar.baseWords, bar.baseWords],
 ]) {
