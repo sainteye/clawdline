@@ -4,6 +4,7 @@ import * as V from "../legacy/voice-bridge.js"
 import * as L from "../legacy/bridge.js"
 import { byteWords, nextWord } from "../next-strings.js"
 import { toast } from "../overlays/toast.js"
+import { requestStatusRefresh } from "../status-refresh.js"
 import { voiceSource } from "../session/voice-source.js"
 import "../session/voice-source.css"
 import { ImageMarkup, type MarkupPicture } from "../session/ImageMarkup.js"
@@ -12,7 +13,7 @@ import "./bot-mentions.css"
 import { useBotMentions, type BotMentionCandidate } from "./BotMentionField"
 import type { Words } from "./words"
 
-export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDisabled=disabled,stopBusy=false,busy,quote,onClearQuote,w,images=[],onAttach,acceptFiles=false,onRemoveImage,onReplaceImage,files=[],onRemoveFile,uploading,onCancelUpload,sendBlocked=false,callActive=false,draftEditable=false,sendTextDuringRecovery=false,mentions,marks,call}: {plain?:boolean;text:string;onText:(s:string)=>void;onSend:()=>void;onStop?:()=>void;disabled:boolean;stopDisabled?:boolean;stopBusy?:boolean;busy:boolean;quote?:string;onClearQuote:()=>void;w:Words;images?:readonly MarkupPicture[];onAttach?:(files:readonly File[])=>void;acceptFiles?:boolean;onRemoveImage?:(id:MarkupPicture["id"])=>void;onReplaceImage?:(id:MarkupPicture["id"],url:string)=>void;files?:readonly {id:string;file:File}[];onRemoveFile?:(id:string)=>void;uploading?:string;onCancelUpload?:()=>void;sendBlocked?:boolean;callActive?:boolean;draftEditable?:boolean;sendTextDuringRecovery?:boolean;mentions?:readonly BotMentionCandidate[];marks?:(display:string)=>readonly {start:number;end:number}[];call?:{label:string;disabled:boolean;start:()=>void}}) {
+export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDisabled=disabled,stopBusy=false,busy,quote,onClearQuote,w,images=[],onAttach,attachRefusal,acceptFiles=false,onRemoveImage,onReplaceImage,files=[],onRemoveFile,uploading,onCancelUpload,sendBlocked=false,callActive=false,draftEditable=false,sendTextDuringRecovery=false,mentions,marks,call}: {plain?:boolean;text:string;onText:(s:string)=>void;onSend:()=>void;onStop?:()=>void;disabled:boolean;stopDisabled?:boolean;stopBusy?:boolean;busy:boolean;quote?:string;onClearQuote:()=>void;w:Words;images?:readonly MarkupPicture[];onAttach?:(files:readonly File[])=>void;attachRefusal?:string;acceptFiles?:boolean;onRemoveImage?:(id:MarkupPicture["id"])=>void;onReplaceImage?:(id:MarkupPicture["id"],url:string)=>void;files?:readonly {id:string;file:File}[];onRemoveFile?:(id:string)=>void;uploading?:string;onCancelUpload?:()=>void;sendBlocked?:boolean;callActive?:boolean;draftEditable?:boolean;sendTextDuringRecovery?:boolean;mentions?:readonly BotMentionCandidate[];marks?:(display:string)=>readonly {start:number;end:number}[];call?:{label:string;disabled:boolean;start:()=>void}}) {
   const picker=useRef<HTMLInputElement>(null)
   const voiceRow=useRef<HTMLDivElement>(null),editor=useRef<HTMLTextAreaElement>(null)
   const mention=useBotMentions({text,onText,candidates:mentions,editor,w})
@@ -72,6 +73,7 @@ export function Composer({plain=false,text,onText,onSend,onStop,disabled,stopDis
     <form className="pa-composer" onSubmit={e=>{e.preventDefault();if(ready&&!mention.isComposing())onSend()}}>
       {onAttach&&<><button type="button" className="pa-attach" aria-label={acceptFiles?w.attachFiles:w.attachPicture} title={acceptFiles?w.attachFiles:w.attachPicture} disabled={disabled||busy} onMouseDown={e=>e.preventDefault()} onClick={()=>picker.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button>
         <input ref={picker} type="file" accept={acceptFiles?undefined:"image/png,image/jpeg,image/gif,image/webp"} multiple hidden onChange={e=>{onAttach([...(e.target.files??[])]);e.target.value=""}}/></>}
+      {!onAttach&&attachRefusal&&<button type="button" className="pa-attach" aria-label={w.attachFiles} title={attachRefusal} aria-disabled="true" data-unavailable onMouseDown={e=>e.preventDefault()} onClick={()=>{toast(attachRefusal,true);requestStatusRefresh()}}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button>}
       {!plain&&<button type="button" className="pa-mic" aria-label={recording?L.strings.webVoiceStop:L.strings.webVoiceStart} title={recording?L.strings.webVoiceStop:L.strings.webVoiceStart} aria-pressed={recording} disabled={recording?false:disabled||busy||voiceBusy||callActive} onMouseDown={e=>e.preventDefault()} onClick={pressVoice}>
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{recording?<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>:<><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.75 11.75v.5a6.25 6.25 0 0 0 12.5 0v-.5M12 18.5V21"/></>}</svg>
       </button>}

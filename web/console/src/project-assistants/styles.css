@@ -316,6 +316,7 @@
 .project-assistants .pa-attach,.project-assistants .pa-mic { flex:0 0 auto;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:transparent;align-self:flex-end;margin-bottom:1px;color:var(--pa-dim); }
 .project-assistants .pa-attach svg,.project-assistants .pa-mic svg { display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round; }
 .project-assistants .pa-attach:hover:not(:disabled),.project-assistants .pa-mic:hover:not(:disabled) { background:#242426;color:#fafafa; }
+.project-assistants .pa-attach[data-unavailable] { opacity:.45; }
 .project-assistants .pa-mic[aria-pressed="true"] { color:var(--accent,#e39567);background:var(--accent-in,#e395671a); }
 .project-assistants .pa-voice { margin-bottom:8px; }
 .project-assistants .pa-message-pictures { display:flex;gap:8px;flex-wrap:wrap;margin:4px 0; }

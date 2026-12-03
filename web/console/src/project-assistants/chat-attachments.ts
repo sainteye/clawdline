@@ -142,8 +142,12 @@ export function useChatAttachments(c:ChatAttachmentsInputs) {
   const attachmentsEnabled=(canAttach||canInput)&&enabled&&!unknown&&!busy&&!legacyBlocked()
   const attach=(selected:readonly File[])=>attachFiles({attachmentsEnabled,valid,setFileError,w,canAttach,canInput,addFiles,setReadingImages,imageReads,setImages,fail},selected)
 
+  const offline=reconnecting||error==="pa_offline"||!!data&&data.source.state==="offline"
+  // A chat whose machine has not yet said what it accepts keeps the + visible, so the
+  // person can still find it; tapping it explains and asks for the status again.
+  const attachRefusal=thread||canAttach||canInput?"":offline?w.dropBlockedOffline:w.attachChecking
   const {dropTarget,dragHandlers}=useChatFileDrop({thread:!!thread,canAttach,canInput,
-    offline:reconnecting||error==="pa_offline"||!!data&&data.source.state==="offline",
+    offline,
     readOnly:!enabled||unknown||legacyBlocked(),busy,accepting:attachmentsEnabled},w,attach,()=>setFileError(w.foldersUnsupported))
   useEffect(()=>{
     const held=view.heldOutcomes.get(draftKey)
@@ -152,5 +156,5 @@ export function useChatAttachments(c:ChatAttachmentsInputs) {
     clearPendingAttachments(held)
     setSending(null);setUnknown(false);repaintJournal()
   },[timeline,receipt,view,draftKey])
-  return {attach,canAttach,canInput,composerState,dragHandlers,dropTarget,fileError,files,filesLost,imageReads,missingFiles,missingPictures,pausedAssets,readingImages,recovering,recoveryNotice,rememberFiles,setFileError,setFiles,setFilesLost,setRecovery,setRecoveryNotice,setSkipMissing,setUploading,skipMissing,uploadControl,uploading}
+  return {attach,attachRefusal,canAttach,canInput,composerState,dragHandlers,dropTarget,fileError,files,filesLost,imageReads,missingFiles,missingPictures,pausedAssets,readingImages,recovering,recoveryNotice,rememberFiles,setFileError,setFiles,setFilesLost,setRecovery,setRecoveryNotice,setSkipMissing,setUploading,skipMissing,uploadControl,uploading}
 }
