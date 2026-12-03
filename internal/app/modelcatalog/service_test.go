@@ -179,3 +179,32 @@ func TestAProbeAnsweringForAnotherAgentIsAFailure(t *testing.T) {
 		t.Fatalf("got %#v", got)
 	}
 }
+
+// Claude's ACP answer lists only the SDK's main aliases; the picker must keep
+// the Fable and earlier-version rows Claude Code's own /model offers.
+func TestClaudesAgentAnswerKeepsTheNativeRowsItLeavesOut(t *testing.T) {
+	native := func(string) []mc.Model {
+		return []mc.Model{
+			{Value: "opus", Name: "Opus 5.5"}, {Value: "fable", Name: "Fable 5.2"}, {Value: "sonnet", Name: "Sonnet 5.5"},
+			{Value: "haiku", Name: "Haiku 5.5"}, {Value: "claude-fable-5-1", Name: "Fable 5.1"}, {Value: "opus5", Name: "Opus 5"},
+		}
+	}
+	s := New(Options{Native: native, Probe: func(ctx context.Context, agent string) (pa.ConfigurationCatalog, error) {
+		return configuration(pa.ClaudeCode, "default",
+			pa.ConfigChoice{Value: "default", Name: "Default", Description: "Opus 5.5"},
+			pa.ConfigChoice{Value: "opus", Name: "Opus 5.5"}, pa.ConfigChoice{Value: "sonnet", Name: "Sonnet 5.5"},
+			pa.ConfigChoice{Value: "haiku", Name: "Haiku 5.5"}), nil
+	}})
+	s.Read("claude")
+	s.Wait()
+	got, _ := s.Read("claude")
+	want := []string{"opus", "sonnet", "haiku", "fable", "claude-fable-5-1", "opus5"}
+	if got.Source != mc.Agent || len(got.Models) != len(want) {
+		t.Fatalf("models = %v (source %s), want %v", values(got.Models), got.Source, want)
+	}
+	for i, v := range want {
+		if got.Models[i].Value != v {
+			t.Fatalf("models = %v, want %v", values(got.Models), want)
+		}
+	}
+}

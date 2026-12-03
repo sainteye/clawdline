@@ -42,6 +42,10 @@ into the same request. Arrived at API level 120. The types are `ModelCatalogAnsw
    Bots up. Its answer is mapped by `modelcatalog.FromConfiguration`: the Default entry is left
    out and names the default, Codex's per-effort entries collapse to one model each, and a value
    the launcher refuses is dropped.
+   For Claude Code the native rows the agent's answer leaves out are appended after it: the
+   ACP adapter lists only the main aliases, while Claude Code's own `/model` also offers Fable
+   and earlier Opus and Fable versions (fixed 2026-12-03, when the picker lost Fable as soon as
+   discovery answered).
 
 A read never waits for the agent tier. It starts one background discovery per agent (single
 flight), at most one at a time on the machine, when the agent's answer is missing or older than

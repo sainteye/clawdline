@@ -3,6 +3,7 @@ package modelcatalog
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -122,6 +123,10 @@ func (s *Service) refresh(agent string) {
 	ctx, cancel := context.WithTimeout(s.o.Context, time.Duration(mc.MaxProbeSeconds)*time.Second)
 	defer cancel()
 	answer, err := s.o.Probe(ctx, agent)
+	var native []mc.Model
+	if err == nil && agent == mc.Claude && s.o.Native != nil {
+		native = s.o.Native(agent)
+	}
 	if err == nil && string(answer.Agent) != agent {
 		err = &pa.Failure{Code: pa.ScopeDenied, Field: "configuration_agent"}
 	}
@@ -136,9 +141,34 @@ func (s *Service) refresh(agent string) {
 		return
 	}
 	models, name := FromConfiguration(answer)
+	models = withNativeRows(models, native)
 	e.agentAt, e.failedAt = now, time.Time{}
 	e.catalog.Models, e.catalog.DefaultName, e.catalog.Source, e.catalog.ObservedAt = models, name, mc.Agent, now
 	e.catalog.Problem, e.catalog.ProblemField = "", ""
+}
+
+// withNativeRows appends the native rows the agent's answer left out.
+// Claude's ACP adapter lists only the SDK's main aliases, while Claude Code's
+// own /model picker also offers Fable and earlier Opus and Fable versions,
+// which the native tier reads from the account state and executable. Without
+// this, the picker lost those rows as soon as the background discovery
+// answered. A row is the same model when its value or its name matches.
+func withNativeRows(models, native []mc.Model) []mc.Model {
+	values, names := map[string]bool{}, map[string]bool{}
+	for _, m := range models {
+		values[m.Value], names[strings.ToLower(m.Name)] = true, true
+	}
+	for _, m := range native {
+		if len(models) >= mc.MaxCatalogModels {
+			break
+		}
+		if values[m.Value] || names[strings.ToLower(m.Name)] {
+			continue
+		}
+		values[m.Value], names[strings.ToLower(m.Name)] = true, true
+		models = append(models, m)
+	}
+	return models
 }
 
 func problem(err error) (string, string) {
