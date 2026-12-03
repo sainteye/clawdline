@@ -36,6 +36,7 @@ func (d *cuaDriver) translateRequest(req computer.CallRequest) (json.RawMessage,
 	defer d.mu.Unlock()
 
 	if req.Tool == "launch_app" {
+		delete(out, "delivery_mode")
 		if raw, ok := out["app_id"]; ok {
 			var id string
 			if json.Unmarshal(raw, &id) == nil && id != "" {

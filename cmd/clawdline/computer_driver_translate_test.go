@@ -366,8 +366,11 @@ func TestCuaDriverLaunchAnswerNamesItsWindows(t *testing.T) {
 	}}
 	d := &cuaDriver{client: fake}
 	ctx := context.Background()
-	if _, err := d.Call(ctx, computer.CallRequest{Tool: "launch_app", Args: map[string]json.RawMessage{"app_id": json.RawMessage(`"com.example.New"`)}}); err != nil {
+	if _, err := d.Call(ctx, computer.CallRequest{Tool: "launch_app", Args: map[string]json.RawMessage{"app_id": json.RawMessage(`"com.example.New"`), "delivery_mode": json.RawMessage(`"foreground"`)}}); err != nil {
 		t.Fatal(err)
+	}
+	if _, leaked := fake.calls[0].args["delivery_mode"]; leaked {
+		t.Fatalf("cua-driver launch_app must not receive delivery_mode: %v", fake.calls[0].args)
 	}
 	resp, err := d.Call(ctx, computer.CallRequest{Tool: "list_windows", Args: map[string]json.RawMessage{}})
 	var wins computer.WindowList

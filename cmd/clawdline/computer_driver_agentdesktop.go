@@ -29,21 +29,32 @@ type adBounds struct {
 	Height float64 `json:"height"`
 }
 
+type adCaptureMeta struct {
+	winID     string
+	bounds    adBounds
+	snapW     int
+	snapH     int
+	isDesktop bool
+}
+
 // agentDesktopDriver implements computer.Driver over the pinned
 // vercel-labs/agent-desktop binary.
 type agentDesktopDriver struct {
 	client agentDesktopRunner
 
-	mu           sync.Mutex
-	gen          uint64
-	running      bool
-	pidToApp     map[int]string
-	winToPID     map[string]int
-	winToBounds  map[string]adBounds
-	lastDesktopW float64
-	lastDesktopH float64
-	lastSnapW    int
-	lastSnapH    int
+	mu            sync.Mutex
+	gen           uint64
+	running       bool
+	pidToApp      map[int]string
+	winToPID      map[string]int
+	winToBounds   map[string]adBounds
+	captureToMeta map[string]adCaptureMeta
+	captureOrder  []string
+	desktopSeq    uint64
+	lastDesktopW  float64
+	lastDesktopH  float64
+	lastSnapW     int
+	lastSnapH     int
 }
 
 func newAgentDesktopDriver(stateDir string) *agentDesktopDriver {
@@ -67,6 +78,8 @@ func (d *agentDesktopDriver) QuarantineKill(ctx context.Context) error {
 		d.pidToApp = nil
 		d.winToPID = nil
 		d.winToBounds = nil
+		d.captureToMeta = nil
+		d.captureOrder = nil
 		d.mu.Unlock()
 	}
 	return err
@@ -166,7 +179,7 @@ func agentDesktopEnvelopeErr(ce *agentdesktop.CommandError) error {
 	}
 	// If agent-desktop itself reports uncertain delivery, return a non-refusal
 	// error so the bridge quarantines the driver instead of assuming safety.
-	if ce.Disposition != nil && (ce.Disposition.State == "delivery_uncertain" || ce.Disposition.State == "unknown") {
+	if state := ce.Disposition.DeliveryState(); state == "delivery_uncertain" || state == "unknown" {
 		return fmt.Errorf("agent-desktop %s: %s", ce.Code, ce.Message)
 	}
 	msg := strings.TrimSpace(ce.Message)
@@ -321,6 +334,7 @@ type flatADElement struct {
 	Description  string    `json:"description,omitempty"`
 	Bounds       *adBounds `json:"bounds,omitempty"`
 	Actions      []string  `json:"actions,omitempty"`
+	States       []string  `json:"states,omitempty"`
 }
 
 func flattenADTree(node adTreeNode, out *[]flatADElement, maxElems int) {
@@ -336,6 +350,7 @@ func flattenADTree(node adTreeNode, out *[]flatADElement, maxElems int) {
 			Description:  node.Description,
 			Bounds:       node.Bounds,
 			Actions:      node.AvailableActions,
+			States:       node.States,
 		})
 	}
 	for _, ch := range node.Children {
@@ -402,6 +417,24 @@ func (d *agentDesktopDriver) callWindowState(ctx context.Context, req computer.C
 		wireSnapID = "@" + wireSnapID
 	}
 
+	var shotImg []byte
+	var shotW, shotH int
+	if includeShot, set := argBool(req.Args, "include_screenshot"); !set || includeShot {
+		if img, w, h, origW, origH, serr := d.captureScreenshot(ctx, []string{"screenshot", "--window-id", winID}); serr == nil {
+			shotImg, shotW, shotH = img, w, h
+			if bounds.Width <= 0 && origW > 0 && origH > 0 {
+				bounds.Width, bounds.Height = origW, origH
+			}
+		}
+	}
+
+	d.recordCapture(wireSnapID, adCaptureMeta{
+		winID:  winID,
+		bounds: bounds,
+		snapW:  shotW,
+		snapH:  shotH,
+	})
+
 	payload := map[string]any{
 		"snapshot_id":       wireSnapID,
 		"capture_id":        wireSnapID,
@@ -415,6 +448,10 @@ func (d *agentDesktopDriver) callWindowState(ctx context.Context, req computer.C
 		"elements":          elements,
 		"driver":            "agent_desktop",
 	}
+	if shotW > 0 && shotH > 0 {
+		payload["screenshot_width"] = shotW
+		payload["screenshot_height"] = shotH
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return computer.CallResponse{}, err
@@ -422,14 +459,7 @@ func (d *agentDesktopDriver) callWindowState(ctx context.Context, req computer.C
 	if len(raw) > computerbridge.MaxResultBytes {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeResultTooLarge, "the driver's answer is too large")
 	}
-	resp := computer.CallResponse{Result: raw}
-
-	if includeShot, set := argBool(req.Args, "include_screenshot"); !set || includeShot {
-		if img, w, h, _, _, serr := d.captureScreenshot(ctx, []string{"screenshot", "--window-id", winID}); serr == nil {
-			resp.Image, resp.Width, resp.Height = img, w, h
-		}
-	}
-	return resp, nil
+	return computer.CallResponse{Result: raw, Image: shotImg, Width: shotW, Height: shotH}, nil
 }
 
 func (d *agentDesktopDriver) callDesktopState(ctx context.Context) (computer.CallResponse, error) {
@@ -438,24 +468,108 @@ func (d *agentDesktopDriver) callDesktopState(ctx context.Context) (computer.Cal
 		return computer.CallResponse{}, err
 	}
 	d.mu.Lock()
+	d.desktopSeq++
+	capID := fmt.Sprintf("@desk-%d", d.desktopSeq)
 	d.lastDesktopW = origW
 	d.lastDesktopH = origH
 	d.lastSnapW = w
 	d.lastSnapH = h
 	d.mu.Unlock()
 
+	d.recordCapture(capID, adCaptureMeta{
+		bounds:    adBounds{Width: origW, Height: origH},
+		snapW:     w,
+		snapH:     h,
+		isDesktop: true,
+	})
+
 	raw, err := json.Marshal(map[string]any{
-		"driver":        "agent_desktop",
-		"display":       "primary",
-		"screen_width":  origW,
-		"screen_height": origH,
-		"width":         w,
-		"height":        h,
+		"capture_id":        capID,
+		"driver":            "agent_desktop",
+		"display":           "primary",
+		"screen_width":      origW,
+		"screen_height":     origH,
+		"width":             w,
+		"height":            h,
+		"screenshot_width":  w,
+		"screenshot_height": h,
 	})
 	if err != nil {
 		return computer.CallResponse{}, err
 	}
 	return computer.CallResponse{Result: raw, Image: img, Width: w, Height: h}, nil
+}
+
+func (d *agentDesktopDriver) recordCapture(id string, meta adCaptureMeta) {
+	if id == "" {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.captureToMeta == nil {
+		d.captureToMeta = map[string]adCaptureMeta{}
+	}
+	if _, exists := d.captureToMeta[id]; !exists {
+		d.captureOrder = append(d.captureOrder, id)
+	}
+	d.captureToMeta[id] = meta
+	for len(d.captureOrder) > computerbridge.MaxTargetSnapshots {
+		delete(d.captureToMeta, d.captureOrder[0])
+		d.captureOrder = d.captureOrder[1:]
+	}
+}
+
+func (d *agentDesktopDriver) focusWindow(ctx context.Context, winID string) error {
+	if winID == "" {
+		return nil
+	}
+	_, err := d.run(ctx, []string{"focus-window", "--window-id", winID, "--headed"}, "")
+	return err
+}
+
+func isSafeOffscreenError(ce *agentdesktop.CommandError) bool {
+	if ce == nil {
+		return false
+	}
+	if ce.Disposition.DeliveryState() != "not_delivered" {
+		return false
+	}
+	if ce.Disposition.Retry != "" && ce.Disposition.Retry != "safe" {
+		return false
+	}
+	combined := strings.ToLower(ce.Message + " " + ce.Suggestion)
+	return strings.Contains(combined, "offscreen") || strings.Contains(combined, "off screen") || strings.Contains(combined, "scroll-to")
+}
+
+func (d *agentDesktopDriver) runRefActionWithScrollTo(ctx context.Context, session, ref string, fg bool, args []string, stdin string) (agentdesktop.Envelope, error) {
+	env, err := d.client.Run(ctx, args, stdin)
+	if err != nil {
+		return agentdesktop.Envelope{}, agentDesktopRefusal(err)
+	}
+	d.mu.Lock()
+	d.running = true
+	d.mu.Unlock()
+	if env.OK {
+		return env, nil
+	}
+	if !isSafeOffscreenError(env.Error) || ref == "" {
+		return agentdesktop.Envelope{}, agentDesktopEnvelopeErr(env.Error)
+	}
+	scrollArgs := []string{"scroll-to"}
+	if session != "" {
+		scrollArgs = append(scrollArgs, "--session", session)
+	}
+	if fg {
+		scrollArgs = append(scrollArgs, "--headed")
+	}
+	scrollArgs = append(scrollArgs, ref)
+	senv, serr := d.client.Run(ctx, scrollArgs, "")
+	if serr != nil || !senv.OK {
+		// Semantic scroll-to is not supported or could not verify visibility
+		// on this window; return the original refusal without guessing.
+		return agentdesktop.Envelope{}, agentDesktopEnvelopeErr(env.Error)
+	}
+	return d.run(ctx, args, stdin)
 }
 
 func (d *agentDesktopDriver) captureScreenshot(ctx context.Context, args []string) (img []byte, w, h int, logicalW, logicalH float64, err error) {
@@ -514,18 +628,21 @@ func (d *agentDesktopDriver) callClick(ctx context.Context, req computer.CallReq
 			args = append(args, "--headed")
 		}
 		args = append(args, ref)
-		env, err := d.run(ctx, args, "")
+		env, err := d.runRefActionWithScrollTo(ctx, req.Session, ref, fg, args, "")
 		if err != nil {
 			return computer.CallResponse{}, err
 		}
 		return computer.CallResponse{Result: env.Data}, nil
 	}
-	x, y, ok := d.resolveAbsPoint(req.Args, "x", "y")
+	x, y, targetWinID, ok := d.resolveAbsPoint(req.Args, "x", "y")
 	if !ok {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeBadRequest, "click requires element_token or x and y")
 	}
 	if !fg && argStr(req.Args, "scope") != "desktop" {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeForegroundNotAllowed, "coordinate click with agent-desktop requires Allow foreground actions")
+	}
+	if err := d.focusWindow(ctx, targetWinID); err != nil {
+		return computer.CallResponse{}, err
 	}
 	args := []string{"mouse-click", "--headed", "--xy", fmt.Sprintf("%d,%d", x, y)}
 	if sub == "right-click" {
@@ -549,15 +666,16 @@ func (d *agentDesktopDriver) callTypeText(ctx context.Context, req computer.Call
 	if ref == "" {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeBadRequest, "agent-desktop type requires --element TOKEN; click a field or pass its element_token")
 	}
+	fg := isForeground(req.Args)
 	args := []string{"type", "--stdin"}
 	if req.Session != "" {
 		args = append(args, "--session", req.Session)
 	}
-	if isForeground(req.Args) {
+	if fg {
 		args = append(args, "--headed")
 	}
 	args = append(args, ref)
-	env, err := d.run(ctx, args, text)
+	env, err := d.runRefActionWithScrollTo(ctx, req.Session, ref, fg, args, text)
 	if err != nil {
 		return computer.CallResponse{}, err
 	}
@@ -570,15 +688,16 @@ func (d *agentDesktopDriver) callSetValue(ctx context.Context, req computer.Call
 		return computer.CallResponse{}, computer.Refuse(computer.CodeBadRequest, "element_token is required")
 	}
 	val := argStr(req.Args, "value")
+	fg := isForeground(req.Args)
 	args := []string{"set-value", "--stdin"}
 	if req.Session != "" {
 		args = append(args, "--session", req.Session)
 	}
-	if isForeground(req.Args) {
+	if fg {
 		args = append(args, "--headed")
 	}
 	args = append(args, ref)
-	env, err := d.run(ctx, args, val)
+	env, err := d.runRefActionWithScrollTo(ctx, req.Session, ref, fg, args, val)
 	if err != nil {
 		return computer.CallResponse{}, err
 	}
@@ -609,12 +728,15 @@ func (d *agentDesktopDriver) callScroll(ctx context.Context, req computer.CallRe
 		}
 		return computer.CallResponse{Result: env.Data}, nil
 	}
-	x, y, ok := d.resolveAbsPoint(req.Args, "x", "y")
+	x, y, targetWinID, ok := d.resolveAbsPoint(req.Args, "x", "y")
 	if !ok {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeBadRequest, "scroll requires element_token or x and y")
 	}
 	if !isForeground(req.Args) && argStr(req.Args, "scope") != "desktop" {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeForegroundNotAllowed, "coordinate scroll with agent-desktop requires Allow foreground actions")
+	}
+	if err := d.focusWindow(ctx, targetWinID); err != nil {
+		return computer.CallResponse{}, err
 	}
 	dx, dy := 0, 0
 	switch dir {
@@ -662,11 +784,18 @@ func (d *agentDesktopDriver) callHotkey(ctx context.Context, req computer.CallRe
 }
 
 func (d *agentDesktopDriver) sendPressCombo(ctx context.Context, req computer.CallRequest, combo string) (computer.CallResponse, error) {
+	winID := argStr(req.Args, "window_id")
+	headed := isForeground(req.Args) || argStr(req.Args, "scope") == "desktop"
+	if headed && winID != "" {
+		if err := d.focusWindow(ctx, winID); err != nil {
+			return computer.CallResponse{}, err
+		}
+	}
 	args := []string{"press"}
-	if winID := argStr(req.Args, "window_id"); winID != "" {
+	if winID != "" {
 		args = append(args, "--window-id", winID)
 	}
-	if isForeground(req.Args) || argStr(req.Args, "scope") == "desktop" {
+	if headed {
 		args = append(args, "--headed")
 	}
 	args = append(args, combo)
@@ -681,10 +810,13 @@ func (d *agentDesktopDriver) callDrag(ctx context.Context, req computer.CallRequ
 	if !isForeground(req.Args) && argStr(req.Args, "scope") != "desktop" {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeForegroundNotAllowed, "drag with agent-desktop requires Allow foreground actions")
 	}
-	fx, fy, ok1 := d.resolveAbsPoint(req.Args, "from_x", "from_y")
-	tx, ty, ok2 := d.resolveAbsPoint(req.Args, "to_x", "to_y")
+	fx, fy, targetWinID, ok1 := d.resolveAbsPoint(req.Args, "from_x", "from_y")
+	tx, ty, targetWinID2, ok2 := d.resolveAbsPoint(req.Args, "to_x", "to_y")
 	if !ok1 || !ok2 {
 		return computer.CallResponse{}, computer.Refuse(computer.CodeBadRequest, "drag requires from_x, from_y, to_x and to_y")
+	}
+	if err := d.focusWindow(ctx, firstNonEmpty(targetWinID, targetWinID2)); err != nil {
+		return computer.CallResponse{}, err
 	}
 	args := []string{"drag", "--headed",
 		fmt.Sprintf("--from-xy=%d,%d", fx, fy),
@@ -696,29 +828,40 @@ func (d *agentDesktopDriver) callDrag(ctx context.Context, req computer.CallRequ
 	return computer.CallResponse{Result: env.Data}, nil
 }
 
-func (d *agentDesktopDriver) resolveAbsPoint(args map[string]json.RawMessage, kx, ky string) (int, int, bool) {
+func (d *agentDesktopDriver) resolveAbsPoint(args map[string]json.RawMessage, kx, ky string) (int, int, string, bool) {
 	rx, okX := args[kx]
 	ry, okY := args[ky]
 	if !okX || !okY {
-		return 0, 0, false
+		return 0, 0, "", false
 	}
 	var x, y float64
 	if json.Unmarshal(rx, &x) != nil || json.Unmarshal(ry, &y) != nil {
-		return 0, 0, false
+		return 0, 0, "", false
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if capID := argStr(args, "capture_id"); capID != "" {
+		if meta, ok := d.captureToMeta[capID]; ok {
+			if meta.snapW > 0 && meta.snapH > 0 && meta.bounds.Width > 0 && meta.bounds.Height > 0 {
+				ax := meta.bounds.X + x*meta.bounds.Width/float64(meta.snapW)
+				ay := meta.bounds.Y + y*meta.bounds.Height/float64(meta.snapH)
+				return int(math.Round(ax)), int(math.Round(ay)), meta.winID, true
+			}
+			return int(math.Round(meta.bounds.X + x)), int(math.Round(meta.bounds.Y + y)), meta.winID, true
+		}
+	}
 	if winID := argStr(args, "window_id"); winID != "" {
 		if b, ok := d.winToBounds[winID]; ok {
-			return int(math.Round(b.X + x)), int(math.Round(b.Y + y)), true
+			return int(math.Round(b.X + x)), int(math.Round(b.Y + y)), winID, true
 		}
+		return int(math.Round(x)), int(math.Round(y)), winID, true
 	}
 	if argStr(args, "scope") == "desktop" && d.lastDesktopW > 0 && d.lastSnapW > 0 && d.lastDesktopH > 0 && d.lastSnapH > 0 {
 		sx := x * d.lastDesktopW / float64(d.lastSnapW)
 		sy := y * d.lastDesktopH / float64(d.lastSnapH)
-		return int(math.Round(sx)), int(math.Round(sy)), true
+		return int(math.Round(sx)), int(math.Round(sy)), "", true
 	}
-	return int(math.Round(x)), int(math.Round(y)), true
+	return int(math.Round(x)), int(math.Round(y)), "", true
 }
 
 func normalizeKeyCombo(keys []string) string {
