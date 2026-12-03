@@ -280,7 +280,7 @@ test("Remote Control sends images and exact permission answers on desktop and ph
     assert.equal(await run(`document.querySelector("#attach")?.disabled`),false)
     assert.equal(await run(`document.querySelector("#send")?.disabled`),true)
     await run(`document.querySelector("#detail-actions-trigger").click()`)
-    for(const id of ["session-focus","session-screen"]){
+    for(const id of ["session-screen"]){
      assert.equal(await run(`document.getElementById(${JSON.stringify(id)})?.hidden`),true)
      assert.equal(await run(`document.getElementById(${JSON.stringify(id)})?.getClientRects().length`),0,"unsupported control must actually be hidden")
     }

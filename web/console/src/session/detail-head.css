@@ -1,15 +1,15 @@
 /* On a phone the header is one line, and the Session's name is the part of it worth keeping.
-   In English "Show on this machine" took 157 of 390 pixels and left the name 24, so every
-   Session read as "C…". Below 520px the button keeps its icon and its tooltip; the words stay
-   for a screen reader, so the button is still named. */
+   A worded header button once took 157 of 390 pixels and left the name 24, so every Session
+   read as "C…". Below 520px the close button keeps its icon; the words stay for a screen
+   reader, so the button is still named. */
 @media (max-width: 520px) {
-  .detail-head #tx-focus { padding-left: 9px; padding-right: 9px; }
-  .detail-head #tx-focus-label {
+  .detail-head #tx-end { padding-left: 9px; padding-right: 9px; }
+  .detail-head #tx-end-label {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
   }
 }
-.session-actions button[hidden], #tx-focus[hidden] { display: none; }
+.session-actions button[hidden], #tx-end[hidden] { display: none; }
 
 .header-options, .header-options-extra { display: flex; align-items: center; gap: 6px; }
 .header-options-toggle, .header-menu-label { display: none; }
@@ -36,7 +36,7 @@
   .header-options-extra .browser-chip-name { display: none; }
   .header-options-extra > button > :first-child { justify-self: center; }
   .header-options-extra > button > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .detail-head .header-options-extra #tx-focus-label {
+  .detail-head .header-options-extra #tx-end-label {
     position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto;
   }
   .header-options-toggle {

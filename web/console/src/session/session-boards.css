@@ -84,16 +84,19 @@
 
 .session-board-dialog {
   width: min(35rem, 92vw); max-height: min(90dvh, 52rem); padding: 0;
-  border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink);
 }
-.session-board-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.session-board-dialog::backdrop {
+  background: rgb(0 0 0 / .5);
+  -webkit-backdrop-filter: blur(10px) saturate(.8); backdrop-filter: blur(10px) saturate(.8);
+}
 .session-board-dialog[data-board] { width: min(56rem, 94vw); }
 .session-board-dialog[data-expanded="true"] { width: min(80rem, 98vw); max-height: 97dvh; }
 .session-board-dialog:has(> .session-board-scroll)[open] { display: flex; flex-direction: column; overflow: hidden; }
 .session-board-dialog > header {
   position: sticky; top: 0; z-index: 2;
   display: flex; flex: none; align-items: center; gap: 8px; padding: 10px 14px;
-  border-bottom: 1px solid var(--line); background: var(--card);
+  border-bottom: 1px solid var(--line); background: var(--bg);
 }
 .session-board-heading, .session-board-dialog > header > h2 { flex: 1; min-width: 0; }
 .session-board-dialog > header h2:focus { outline: none; }

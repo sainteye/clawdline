@@ -544,7 +544,7 @@ test("a row with a conversation swipes open to 封存 beside 關閉, both on the
     void bare
   }))
 
-test("More commands groups the reads and opens the same archive confirmation", () =>
+test("More commands groups the reads, and Archive sits beside End in the main menu", () =>
   inTab(async (tab) => {
     rows = [row(KEPT, "Tidy the release notes")]
     archived = []
@@ -557,18 +557,20 @@ test("More commands groups the reads and opens the same archive confirmation", (
       ids: [...document.querySelectorAll("#session-actions-main > button")].map((b) => b.id),
       more: document.getElementById("session-more")?.textContent?.trim(),
     }))()`)
-    assert.deepEqual(main.ids, ["session-interrupt", "session-tool-library", "session-voice-copilot", "session-screen", "session-more", "session-end"])
+    assert.deepEqual(main.ids, ["session-interrupt", "session-tool-library", "session-voice-copilot", "session-screen", "session-more", "session-archive", "session-end"])
     assert.match(main.more, /更多指令/)
+    assert.equal(await tab.run(`document.getElementById("tx-end")?.textContent?.trim()`), "關閉 session", "the header offers Close where Show on this machine was")
+    assert.equal(await tab.run(`document.getElementById("tx-focus")`), null)
 
     await new Promise((r) => setTimeout(r, 250))
-    for (const id of ["session-focus", "session-info", "session-native-terminal", "session-browser"]) {
+    for (const id of ["session-info", "session-native-terminal", "session-browser"]) {
       assert.equal(await tab.run(`document.getElementById(${JSON.stringify(id)}).checkVisibility({ visibilityProperty: true })`), false, id + " waits in More commands")
     }
     const mainHeight = await tab.run(`document.getElementById("session-actions").getBoundingClientRect().height`)
     await tab.shot("session-actions-main")
     await tab.press("#session-more")
     await new Promise((r) => setTimeout(r, 250))
-    for (const id of ["session-focus", "session-info", "session-native-terminal", "session-browser"]) {
+    for (const id of ["session-info", "session-native-terminal", "session-browser"]) {
       assert.equal(await tab.run(`document.getElementById(${JSON.stringify(id)}).checkVisibility({ visibilityProperty: true })`), true, id + " is reachable in More commands")
     }
     assert.equal(await tab.run(`document.activeElement?.id`), "session-actions-back")
@@ -585,11 +587,13 @@ test("More commands groups the reads and opens the same archive confirmation", (
       archive: document.getElementById("session-archive")?.textContent?.trim(),
       disabled: document.getElementById("session-archive")?.hasAttribute("disabled"),
     }))()`)
-    assert.deepEqual(submenu.ids, ["session-actions-back", "session-focus", "session-info", "session-native-terminal", "session-browser", "session-open-terminal", "session-documents", "session-user-messages", "session-snippets", "session-git", "session-archive"])
+    assert.deepEqual(submenu.ids, ["session-actions-back", "session-info", "session-native-terminal", "session-browser", "session-computer", "session-open-terminal", "session-documents", "session-user-messages", "session-snippets", "session-git"])
     assert.equal(submenu.git, "Git 變更")
     assert.equal(submenu.archive, "封存 Session")
     assert.equal(submenu.disabled, false)
 
+    await tab.press("#session-actions-back")
+    await new Promise((r) => setTimeout(r, 250))
     await tab.press("#session-archive")
     await tab.until("the confirmation is shown", (s) => s.confirm?.kind === "archive")
     assert.equal(presses.length, 0, "the menu press only asks")
