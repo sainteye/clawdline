@@ -238,9 +238,8 @@ func (r antigravityRecord) entries() []Entry {
 		if !ok || text == "" {
 			return nil
 		}
-		if n, ok := decodeNotice(text); ok {
-			e := makeEntry(KindNotice, n.Body)
-			e.Notice = n
+		if e, ok := NoticeEntry(text, at); ok {
+			e.Before = r.before
 			return []Entry{e}
 		}
 		if e, ok := SessionMessage(text, at); ok {
