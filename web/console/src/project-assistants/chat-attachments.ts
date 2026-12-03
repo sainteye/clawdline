@@ -11,11 +11,19 @@ import { loadSendAttachments, type SendAttachments } from "./send-attachments"
 import type { MarkupPicture } from "../session/ImageMarkup.js"
 import type { Words } from "./words"
 import type { Dispatch, RefObject, SetStateAction } from "react"
+import { isSVG, rasterizeSVG } from "../legacy/shots-svg.js"
+
+/** An SVG is drawn to a PNG here: the source stores raster pictures only. */
+class UnreadablePicture extends Error {}
+function pictureURL(file:File) {
+  if(!isSVG(file))return pictureDataURL(file)
+  return rasterizeSVG(file).then(picture=>picture.url,()=>{throw new UnreadablePicture()})
+}
 function pictureFile(file:File) {
   if(file.type.startsWith("image/"))return file
   if(file.type)return null
   const ext=file.name.split(".").pop()?.toLowerCase()
-  const mime=ext==="jpg"||ext==="jpeg"?"image/jpeg":ext==="png"||ext==="gif"||ext==="webp"?`image/${ext}`:null
+  const mime=ext==="jpg"||ext==="jpeg"?"image/jpeg":ext==="png"||ext==="gif"||ext==="webp"?`image/${ext}`:ext==="svg"?"image/svg+xml":null
   return mime?new File([file],file.name,{type:mime,lastModified:file.lastModified}):null
 }
 
@@ -50,12 +58,15 @@ function attachFiles(c:AttachStep,selected:readonly File[]) {
   if(!pictures.length)return
   setFileError("");setReadingImages(++imageReads.current)
   // Large photos are downscaled here, before they become part of a send.
-  void Promise.all(pictures.map(pictureDataURL)).then(urls=>{
+  void Promise.all(pictures.map(pictureURL)).then(urls=>{
     if(!valid())return
     const added=urls.map(url=>({id:crypto.randomUUID(),url}))
     setImages(old=>[...old,...added])
   })
-    .catch(fail)
+    .catch(error=>{
+      if(!(error instanceof UnreadablePicture))fail(error)
+      else if(valid())setFileError(w.pictureUnavailable)
+    })
     .finally(()=>{
       const pending=--imageReads.current
       if(valid())setReadingImages(pending)
