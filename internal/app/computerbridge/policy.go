@@ -26,7 +26,7 @@ var (
 			"include_screenshot", "max_depth", "max_dimension", "max_elements", "max_image_dimension", "query", "timeout_ms"},
 		computer.ToolGetDesktopState: {"max_image_dimension"},
 		computer.ToolZoom:            {"window_id", "x1", "y1", "x2", "y2"},
-		computer.ToolLaunchApp:       {"app_id"},
+		computer.ToolLaunchApp:       {"app_id", "delivery_mode"},
 		computer.ToolClick:           fields(targetFields, pointFields, "capture_id", "button", "count", "modifier"),
 		computer.ToolDoubleClick:     fields([]string{"window_id", "element_token", "delivery_mode"}, pointFields),
 		computer.ToolRightClick:      fields([]string{"window_id", "element_token", "delivery_mode"}, pointFields, "modifier"),

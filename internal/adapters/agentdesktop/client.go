@@ -31,8 +31,22 @@ type CommandError struct {
 }
 
 type ErrorDisp struct {
-	State string `json:"state,omitempty"`
-	Retry string `json:"retry,omitempty"`
+	Delivery string `json:"delivery,omitempty"`
+	State    string `json:"state,omitempty"`
+	Retry    string `json:"retry,omitempty"`
+}
+
+// DeliveryState returns agent-desktop's delivery classification ("not_delivered",
+// "delivery_uncertain", "unknown", etc.), accepting both "delivery" (v1.4+) and
+// legacy "state".
+func (d *ErrorDisp) DeliveryState() string {
+	if d == nil {
+		return ""
+	}
+	if d.Delivery != "" {
+		return d.Delivery
+	}
+	return d.State
 }
 
 // Client invokes the verified local agent-desktop binary one command at a time.
