@@ -10,6 +10,7 @@ import { INSTALL_COMMAND, UPDATE_BANNER_DISMISSED_KEY, buildName, devReleaseSent
 import { UpdateChangelog } from "./UpdateChangelog.js"
 import "./update.css"
 import { useEvery } from "../reads/hooks.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 function dismissedVersion(key: string): string | null {
   try {
@@ -192,7 +193,7 @@ function MachineUpdateBanner({ dismissalKey, embedded }: { dismissalKey: string;
         </button>
       ) : null}
       {closable ? (
-        <button className="update-strip-x" type="button" aria-label={nextWord("updateBannerDismiss")} title={nextWord("updateBannerDismiss")} onClick={dismiss}>×</button>
+        <button className="update-strip-x" type="button" aria-label={nextWord("updateBannerDismiss")} title={nextWord("updateBannerDismiss")} onClick={dismiss}><ControlIcon name="close"/></button>
       ) : null}
     </div>
     </>

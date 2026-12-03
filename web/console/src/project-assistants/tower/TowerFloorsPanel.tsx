@@ -3,6 +3,7 @@ import type * as W from "@clawdline/contract"
 import type { Words } from "../words"
 import { ProjectMark } from "../ProjectMark"
 import { FloorError } from "./tower-floors"
+import { ControlIcon } from "../../ui/ControlIcon.js"
 
 /** One Project as the floor panel lists it. */
 export interface FloorRow {
@@ -50,7 +51,7 @@ export function TowerFloorsPanel({ rows, labels, w, onPlace, onClose }: {
   }
   return <div id="pa-tower-floorset" className="pa-tower-waitlist pa-tower-floorset" role="region" aria-label={w.towerFloorsTitle}
     onKeyDown={e => { if (e.key === "Escape") onClose() }}>
-    <header><b>{w.towerFloorsTitle}</b><button type="button" aria-label={w.towerFloorsClose} onClick={onClose}>×</button></header>
+    <header><b>{w.towerFloorsTitle}</b><button type="button" aria-label={w.towerFloorsClose} onClick={onClose}><ControlIcon name="close"/></button></header>
     <p className="pa-tower-floorset-hint">{w.towerFloorsHint}</p>
     <ol>{rows.map(row => <li key={row.key}>
       <p><strong className="pa-tower-project"><ProjectMark icon={row.icon} size={12}/>{row.name}</strong>{!row.placed && <span>{w.towerFloorAuto}</span>}</p>

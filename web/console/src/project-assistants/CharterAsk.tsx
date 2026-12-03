@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { askHeadings, insertAskRow, removeAskRow, shownAskRows, type AskList, type AskPolicy } from "./charter-ask"
 import { charterFormat, charterWord } from "./charter-words"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 // The charter's "what to ask you" section when it holds an ask policy: two
 // columns (do without asking, always ask) above the exceptions and one line on
@@ -70,7 +71,7 @@ function AskRows({ tone, heading, items, onChange, first }: { tone: Tone; headin
             else if (event.key === "Backspace" && item === "" && rows.length > 1) { event.preventDefault(); apply(removeAskRow(rows, i)) }
           }}/>
         <button type="button" className="pa-charter-ask-remove" aria-label={charterFormat("askRemove", heading, i + 1)} title={charterFormat("askRemove", heading, i + 1)}
-          onClick={() => apply(removeAskRow(rows, i))}>×</button>
+          onClick={() => apply(removeAskRow(rows, i))}><ControlIcon name="close"/></button>
       </li>)}
     </ol>
     <button type="button" className="pa-charter-ask-add" onClick={() => { onChange([...rows, ""]); setFocus(rows.length) }}>{charterWord("askAdd")}</button>

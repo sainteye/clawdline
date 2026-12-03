@@ -19,6 +19,7 @@ import {words} from "./words"
 import "./group-editor.css"
 import {orderedGroupMembers} from "./group-editor-order"
 import {afterSurfaceExit} from "./surface-motion"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export const groupWord=(key:string)=>catalogWord("projectAssistants",key)
 /**
@@ -240,7 +241,7 @@ export function GroupEditor({sources,bots,projectNames,projectIcons,current,grou
             {picked.length>0&&<ul>{picked.map(bot=>{
               const id=identity(bot.key),fixed=addMembers&&existing.some(key=>identity(key)===id)
               return <li className="pa-group-member-row" key={id}><BotAvatar appearance={bot.appearance} size={32}/><span>{bot.name}</span>
-                {!fixed&&<button type="button" className="pa-group-row-icon" aria-label={named("groupRemoveMember",bot.name)} title={named("groupRemoveMember",bot.name)} onClick={()=>toggle(id)}>×</button>}</li>
+                {!fixed&&<button type="button" className="pa-group-row-icon" aria-label={named("groupRemoveMember",bot.name)} title={named("groupRemoveMember",bot.name)} onClick={()=>toggle(id)}><ControlIcon name="close"/></button>}</li>
             })}</ul>}
             {adding?<>
               {(candidates.length>0||!!needle)&&<input className="pa-group-search" type="search" value={query} aria-label={groupWord("groupSearchBots")} placeholder={groupWord("groupSearchBots")} onChange={e=>setQuery(e.target.value)}

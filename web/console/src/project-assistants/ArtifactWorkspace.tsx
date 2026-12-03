@@ -6,6 +6,7 @@ import {artifactFrame} from "./outputs"
 import {errorCode} from "./client"
 import type {Words} from "./words"
 import "./artifact-workspace.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 const tr=(key:string)=>catalogWord("projectAssistants",key)
 const ArtifactComposer=lazy(()=>import("./Composer").then(module=>({default:module.Composer})))
@@ -69,7 +70,7 @@ export function ArtifactWorkspace({name,message,html,links,w,state,rename,access
       setClosing(true)
     }}>
     <header className="pa-artifact-bar">
-      <button type="button" className="pa-circle" ref={close} aria-label={tr("closeArtifact")} onClick={()=>setClosing(true)}>×</button>
+      <button type="button" className="pa-circle" ref={close} aria-label={tr("closeArtifact")} onClick={()=>setClosing(true)}><ControlIcon name="close"/></button>
       {rename??<span className="pa-artifact-heading"><ArtifactIcon size={17}/><span>{name}</span></span>}
       <details className="pa-artifact-share" ref={share}>
         <summary className="pa-circle" aria-label={tr("shareArtifact")} title={tr("shareArtifact")}>

@@ -312,6 +312,7 @@ elif [ "$web" = scoped ]; then
   check "web: semantic risk keys" node web/console/tools/semantic-risk-keys.mjs
   check "web: semantic screen groups" node web/console/tools/group-semantic-keys.mjs
   check "web: refusal copy" node web/console/tools/check-refusal-text.mjs
+  check "web: glyph buttons" node web/console/tools/check-glyph-buttons.mjs
   check "web: code shape" node tools/check-web-code-shape.mjs
   check "web: core and contract alone" sh -c 'cd web && node node_modules/typescript/bin/tsc --noEmit -p core && node node_modules/typescript/bin/tsc --noEmit -p contract'
   if [ "${#web_tests[@]}" -gt 0 ]; then check "web: affected tests" run_web_tests; else summary+=("SKIP  web runtime tests  (no affected test imports; integration/CI runs the full suite)"); fi

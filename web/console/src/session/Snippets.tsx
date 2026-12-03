@@ -64,6 +64,7 @@ import { ResourceCoordination } from "./ResourceCoordination.js"
 import { catalogWord } from "../catalog.js"
 import "../pages/work/work.css"
 import "./playbook.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
  * Snippets — the sheet, and the editor.
@@ -852,9 +853,7 @@ function Sheet({ row, steward, machine: machineProp, request = null, onClose }: 
             title={tab === "playbook" ? W("new") : tab === "clawdfather" ? clawdfatherWord("new") : T.webSnippetNew}
             onClick={() => tab === "playbook" ? (setPlaybookSaveError(""), openQuickPlaybook({ title: "", body: "", global: !projectKey || projectUnresolved }))
               : tab === "clawdfather" ? openClawdfatherEditor(null) : openEditor(null)}
-          >
-            ＋
-          </button>
+          ><ControlIcon name="plus"/></button>
           <button className="chip" id="snippets-close" type="button" disabled={!!writing} ref={closeButton} onClick={onClose}>
             {T.webClose}
           </button>

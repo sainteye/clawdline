@@ -24,6 +24,7 @@ import { opsWord as W, type OpsWord } from "./ops/words.js"
 import "../page-skeleton.css"
 import "./ops/ops.css"
 import { useEvery, useRead } from "../reads/hooks.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 type Dialog = "markdown" | "file" | "link" | "collection" | null
 const PHONE = "(max-width: 640px)"
@@ -132,7 +133,7 @@ function Modal({ open, title, onClose, children, returnTo, wide = false, retainD
   if (!open) return null
   return <div className="ops-overlay" {...backdrop}>
     <div ref={ref} className={`ops-dialog${wide ? " ops-dialog-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-      <header><h2>{title}</h2><button type="button" className="ops-icon-button" onClick={onClose} aria-label={W("close")}>×</button></header>
+      <header><h2>{title}</h2><button type="button" className="ops-icon-button" onClick={onClose} aria-label={W("close")}><ControlIcon name="close"/></button></header>
       {children}
     </div>
   </div>

@@ -13,6 +13,7 @@ import { graphSelection, layoutGraph } from "./layout.js"
 import SigmaGraph, { GRAPH_COLORS } from "./SigmaGraph.js"
 import { WorkingIndicator } from "../ui/WorkingIndicator.js"
 import "./codegraph.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export function CodeGraphViewer() {
  const [target, setTarget] = useState<CodeGraphTarget | null>(null)
@@ -80,7 +81,7 @@ export function CodeGraphViewer() {
    <div className="codegraph-heading"><span className="codegraph-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M8 9L24 14L12 25Z" stroke="currentColor" strokeWidth="1.5"/><circle cx="8" cy="9" r="4" fill="currentColor"/><circle cx="24" cy="14" r="3" fill="currentColor"/><circle cx="12" cy="25" r="3" fill="currentColor"/></svg></span>
     <div><p className="codegraph-eyebrow">{w("eyebrow")}</p><h2 id="codegraph-title">{w("title")}</h2>{target?.label && <p className="codegraph-project">{target.label}</p>}</div>
    </div>
-   <button className="codegraph-close" type="button" aria-label={w("close")} onClick={close}>×</button>
+   <button className="codegraph-close" type="button" aria-label={w("close")} onClick={close}><ControlIcon name="close"/></button>
   </header>
   <div className="codegraph-body" aria-busy={busy}>
    {busy && <div className="codegraph-empty"><WorkingIndicator detail={w("loading")} /></div>}
@@ -107,7 +108,7 @@ export function CodeGraphViewer() {
       </section>
       <aside className={`codegraph-inspector${node?" has-selection":""}`} aria-label={w("inspector")}>
        {node ? <section className="codegraph-node-detail">
-        <div className="codegraph-inspector-heading"><span>{w("selectedNode")}</span><button type="button" aria-label={w("clearSelection")} onClick={()=>setSelected("")}>×</button></div>
+        <div className="codegraph-inspector-heading"><span>{w("selectedNode")}</span><button type="button" aria-label={w("clearSelection")} onClick={()=>setSelected("")}><ControlIcon name="close"/></button></div>
         <h3>{node.label}</h3><p className="codegraph-file">{node.file || w("noSource")} {node.location}</p><span className="codegraph-node-community"><i style={{background:GRAPH_COLORS[node.color]}} aria-hidden="true"/>{w("community")} {node.community || w("ungrouped")}</span>
         <h4>{w("relations")} <span>{related.length}</span></h4>{!related.length && <p className="codegraph-hint">{w("noRelations")}</p>}
         <ul>{related.map((link,i) => {const other=positions.find(n => n.id === (link.source===node.id?link.target:link.source));return <li key={i}><span className="codegraph-relation">{link.source===node.id?"→":"←"} {link.relation}</span><button type="button" onClick={() => setSelected(other?.id ?? "")}>{other?.label}</button><small>{link.confidence}</small></li>})}</ul>

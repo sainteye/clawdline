@@ -13,6 +13,7 @@ import { toast } from "../overlays/toast.js"
 import { requestStatusRefresh } from "../status-refresh.js"
 import { lastQuotaReading, rememberQuotaReading } from "./last-reading.js"
 import "./quota.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 function Icon({ id }: { id: string }) {
   const html = L.assistantLogoHTML(id)
@@ -216,7 +217,7 @@ function QuotaReading({ scope, machineName, offline, mobile, apiLevel }: { scope
       aria-busy={refreshing} onClick={() => {
         requestStatusRefresh()
         refresh()
-      }}><span aria-hidden="true">↻</span></button>
+      }}><span aria-hidden="true"><ControlIcon name="refresh"/></span></button>
     <dialog ref={dialog} id="provider-quota-detail" className="quota-dialog" aria-labelledby="quota-dialog-title"
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation() }}
       onCancel={() => setExpanded(false)} onClose={() => { setExpanded(false); opener.current?.focus() }}
@@ -231,7 +232,7 @@ function QuotaReading({ scope, machineName, offline, mobile, apiLevel }: { scope
         <div className="quota-dialog-actions">
           <button type="button" className="chip quota-refresh-now" aria-disabled={refreshing || offline}
             aria-busy={refreshing} onClick={() => { if (!offline) refresh() }}>{nextWord(refreshing ? "quotaRefreshing" : "quotaRefreshNow")}</button>
-          <button type="button" className="quota-dialog-close" onClick={() => setExpanded(false)} aria-label={nextWord("quotaClose")} autoFocus>×</button>
+          <button type="button" className="quota-dialog-close" onClick={() => setExpanded(false)} aria-label={nextWord("quotaClose")} autoFocus><ControlIcon name="close"/></button>
         </div>
         <p className="quota-caption quota-refresh-feedback" role="status">{feedback}</p>
       </div>

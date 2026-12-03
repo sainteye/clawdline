@@ -1,6 +1,9 @@
 import { esc } from "../core/esc.js";
 import { T } from "../core/i18n.js";
 
+// controlIconHTML("more") from ui/control-icon.ts, drawn so it stays centred (check-glyph-buttons.mjs).
+var MORE_ICON = '<svg class="control-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01"></path></svg>';
+
 /* ==========================================================================
    Snippets, as data
 
@@ -525,7 +528,7 @@ export function snippetsListHTML(model, options) {
             if (may.menu) {
                 out.push('<button class="snippet-more" type="button" data-snippet-more="' +
                     index + '" aria-haspopup="menu" aria-expanded="' + (open ? "true" : "false") +
-                    '" aria-label="' + esc(T.webSnippetMore) + '">⋯</button>');
+                    '" aria-label="' + esc(T.webSnippetMore) + '">' + MORE_ICON + '</button>');
             }
             out.push("</div>");
             if (may.menu && open) {

@@ -20,6 +20,7 @@ import { catalogWord } from "../catalog.js"
 import { visibleInterval } from "../legacy/screen-bridge.js"
 import { useBrowserActivityFeed } from "./BrowserActivity.js"
 import "./browser-panel.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
  * The Session's Chrome tab, in the transcript's space (docs/browser.md).
@@ -453,7 +454,7 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
             <button type="button" className="browser-tools-toggle" aria-expanded={toolsOpen} aria-controls="browser-tools" onClick={() => setToolsOpen(v => !v)}>{nextWord("browserPanelTools")}</button>
           </div>
           <div id="browser-tools" className="browser-tools" hidden={!toolsOpen}>
-            <div className="browser-tools-head"><b>{nextWord("browserPanelTools")}</b><button type="button" onClick={() => setToolsOpen(false)} aria-label={L.strings.webClose}>×</button></div>
+            <div className="browser-tools-head"><b>{nextWord("browserPanelTools")}</b><button type="button" onClick={() => setToolsOpen(false)} aria-label={L.strings.webClose}><ControlIcon name="close"/></button></div>
             <button type="button" className="browser-notify" aria-pressed={!muted} disabled={!writable || busy} onClick={() => void mute(!muted)}>{nextWord(muted ? "browserPanelNotifyOff" : "browserPanelNotifyOn")}</button>
             {person && status?.status.host?.editing === "1" && <div className="browser-field-tools" role="group" aria-label={browserEditingWord("fieldTools")}>
               {([

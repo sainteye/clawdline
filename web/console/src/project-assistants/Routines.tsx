@@ -23,6 +23,7 @@ import {currentCatalogTag} from "../catalog"
 import {identityOf,useRead} from "../reads/hooks.js"
 import {macKeyboard} from "../shortcuts"
 import "./routine-schedule.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 type Props={source:SourceClient;bot:W.ProjectAssistantBot;enabled:boolean;w:Words;storageKey:string;mentions?:readonly BotMentionCandidate[]}
 
 function FollowUpText({d,mentions,when}:{d:W.ProjectAssistantRoutineDefinition;mentions?:readonly BotMentionCandidate[];when:string}){
@@ -434,11 +435,11 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
       <ul className="pa-routine-list">{followUps.map(d=><li key={d.id} className="pa-routine-card pa-routine-follow">
         <span className="pa-routine-follow-icon"><ClockIcon/></span>
         <FollowUpText d={d} mentions={mentions} when={Date.parse(d.next_due)<=Date.now()?tr("followUpDue"):tr("followUpAt").replace("{time}",shortTime(d.next_due))}/>
-        <button type="button" className="pa-routine-icon-button" disabled={!writable||busy} aria-label={`${tr("cancelFollowUp")}: ${d.name}`} title={tr("cancelFollowUp")} onClick={()=>action(d,"delete")}>×</button>
+        <button type="button" className="pa-routine-icon-button" disabled={!writable||busy} aria-label={`${tr("cancelFollowUp")}: ${d.name}`} title={tr("cancelFollowUp")} onClick={()=>action(d,"delete")}><ControlIcon name="close"/></button>
       </li>)}</ul>
     </section>}
     <section className="pa-routines pa-routines-embedded" aria-label={w.routines}>
-    <header className="pa-routine-section-header"><h3 className="pa-section-title"><SectionIcon name="routines"/>{w.routines}</h3><button type="button" className="pa-routine-plus" disabled={!writable||busy} aria-label={tr("setUp")} title={tr("setUp")} onClick={event=>edit(null,event.currentTarget)}>+</button></header>
+    <header className="pa-routine-section-header"><h3 className="pa-section-title"><SectionIcon name="routines"/>{w.routines}</h3><button type="button" className="pa-routine-plus" disabled={!writable||busy} aria-label={tr("setUp")} title={tr("setUp")} onClick={event=>edit(null,event.currentTarget)}><ControlIcon name="plus"/></button></header>
     {!supported?<p className="pa-routines-empty" role="status">{w.routinesUnsupported}</p>:<>
       {!page&&!error&&<p className="pa-routines-empty" role="status">{tr("loadingRoutines")}</p>}
       {editing!==undefined&&<dialog ref={dialog} className="pa-routine-dialog" data-closing={closing||undefined} aria-labelledby={editorID}
@@ -453,7 +454,7 @@ function RoutinePanel({source,bot,enabled,w,storageKey,mentions}:Props) {
         <form className="pa-routine-editor" inert={closing} onSubmit={save}>
           <header className="pa-routine-modal-header"><span className="pa-routine-icon" aria-hidden="true"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10H6.5" strokeLinecap="round"/></svg></span>
             <h4 ref={editorTitle} id={editorID} tabIndex={-1}>{editing?w.routineEdit:tr("setUp")}</h4>
-            <button type="button" aria-label={w.close} disabled={busy} onClick={cancelEdit}>×</button>
+            <button type="button" aria-label={w.close} disabled={busy} onClick={cancelEdit}><ControlIcon name="close"/></button>
           </header>
           <fieldset disabled={!writable||busy} aria-labelledby={editorID}>
             <label>{w.name}<input value={name} onChange={event=>setName(event.target.value)} placeholder={tr("nameExample")} required/></label>

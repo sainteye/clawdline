@@ -20,6 +20,7 @@ import "../page-skeleton.css"
 import "./squad/squad.css"
 import "../page-bar.css"
 import { arriveAtDetail, detailInHash, enterDetail, leaveDetail } from "../page-detail.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 const keyOf = (scope: string, persona: string) => `${scope}\u0000${persona}\u0000handbook`
 const errorCode = (error: unknown) => typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : "read_failed"
@@ -804,7 +805,7 @@ function SquadPageView({ shown, api = squadApi }: { shown: boolean; api?: SquadA
         </> : <div className="squad-empty"><h2 id="squad-detail-title">{catalogWord("inline", "50d3c28324cf")}</h2><p>{catalogWord("inline", "7abc9233fed1")}</p></div>}</div>
       </div>}
       <dialog data-modal-dismiss={String(!busy)} ref={packDialog} className="squad-dialog" aria-labelledby="squad-dialog-title" onClose={() => { setPack(null); setPackPreview(null); setPackFile(null); packOpener.current?.focus() }}>
-        {pack && <><div className="squad-dialog-head"><h2 id="squad-dialog-title">{pack === "import" ? catalogWord("literal", "d6b8206d3925") : catalogWord("literal", "e42975cbadd3")}</h2><button type="button" aria-label={catalogWord("inline", "32639fb00553")} onClick={closePack}>×</button></div>
+        {pack && <><div className="squad-dialog-head"><h2 id="squad-dialog-title">{pack === "import" ? catalogWord("literal", "d6b8206d3925") : catalogWord("literal", "e42975cbadd3")}</h2><button type="button" aria-label={catalogWord("inline", "32639fb00553")} onClick={closePack}><ControlIcon name="close"/></button></div>
           {pack === "import" ? <><p>{catalogLabel("inline", "29868b5f3c58")}{scopeLabel}{fullStop()}</p>
             <label className="squad-file">{catalogWord("inline", "de4290b91ba9")}<input type="file" accept=".zip,application/zip" onChange={(event) => { setPackFile(event.target.files?.[0] ?? null); setPackPreview(null); setImportPrivateScopes([]); setImportPrivateConfirm(false) }} /></label>
             <button type="button" disabled={!!busy} onClick={() => void previewPack()}>{busy === "preview" ? catalogWord("literal", "c1db8f8f3067") : catalogWord("literal", "0f245f311d10")}</button>
@@ -828,7 +829,7 @@ function SquadPageView({ shown, api = squadApi }: { shown: boolean; api?: SquadA
           {packError && <p className="squad-dialog-error" role="alert">{packError}</p>}</>}
       </dialog>
       <dialog data-modal-dismiss={String(!skillBusy && !skillCloseConfirm)} ref={skillDialog} className="squad-dialog squad-skill-dialog" aria-labelledby="squad-skill-dialog-title" aria-describedby="squad-skill-disclosure" onCancel={(event) => { event.preventDefault(); if (skillCloseConfirm) setSkillCloseConfirm(false); else closeSkillDialog() }} onClose={() => { recoverSavedSkill(); skillOpener.current?.focus() }}>
-        <div className="squad-dialog-head"><h2 id="squad-skill-dialog-title">{catalogWord("inline", "45b244c624a8")}</h2><button type="button" aria-label={catalogWord("inline", "1aef1dbef95c")} disabled={skillBusy || skillCloseConfirm} onClick={closeSkillDialog}>×</button></div>
+        <div className="squad-dialog-head"><h2 id="squad-skill-dialog-title">{catalogWord("inline", "45b244c624a8")}</h2><button type="button" aria-label={catalogWord("inline", "1aef1dbef95c")} disabled={skillBusy || skillCloseConfirm} onClick={closeSkillDialog}><ControlIcon name="close"/></button></div>
         <p>{catalogLabel("inline", "c0506b0b753a")}{persona?.name ?? ""}{catalogLabel("inline", "83249fdc0b14")}{scopeLabel}{catalogWord("inline", "5f8e73fff7dd")}</p>
         <p className="squad-skill-disclosure" id="squad-skill-disclosure">{catalogWord("inline", "9737be2133ca")}</p>
         {skillCloseConfirm ? <div className="squad-skill-confirm" role="group" aria-label={catalogWord("inline", "f3405adf34b0")}><h3>{catalogWord("inline", "f8534db79f9d")}</h3><p>{catalogWord("inline", "fc7d5b5c2ceb")}</p>

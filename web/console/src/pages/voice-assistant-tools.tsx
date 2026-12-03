@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { COPILOT_TOOLS } from '../realtime/copilot-tools.js'
 import { nextWord as W } from '../next-strings.js'
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export type ToolCategory = 'all' | 'status' | 'session' | 'voice' | 'tools'
 
@@ -428,7 +429,7 @@ export function VoiceToolsCatalog() {
                         toggleOne(tool.name)
                       }}
                     >
-                      {isOpened ? '−' : '+'}
+                      {isOpened ? <ControlIcon name="minus"/> : <ControlIcon name="plus"/>}
                     </button>
                   </div>
                 </div>

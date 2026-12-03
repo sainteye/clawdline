@@ -21,6 +21,7 @@ import { listOps } from "./ops/ops-api.js"
 import { useRead, type ReadState } from "../reads/hooks.js"
 import { insertOpsIds, opsReferences, typeWord, displayName } from "./ops/ops-model.js"
 import { opsWord } from "./ops/words.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 type Draft = { id: string; title: string; body: string; global: boolean; source: PlaybookSource | null }
 const blank = (global: boolean): Draft => ({ id: "", title: "", body: "", global, source: null })
@@ -390,7 +391,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
         <div className="playbook-source-row"><span>{W("sourceLabel")}</span>{draft.source ? <div className="playbook-source-card">
           <button className="playbook-source-link" type="button" onClick={() => void showSource(draft.source!)}><span aria-hidden="true">↗</span><span><small>{draft.source.kind === "command" ? W("claudeCommand") : "Skill"}</small><strong>{draft.source.name}</strong></span></button>
           <button className="playbook-source-unlink" type="button" aria-label={W("unlinkSource")} title={W("unlinkSource")}
-            onClick={() => setDraft({ ...draft, source: null })}><span aria-hidden="true">×</span></button>
+            onClick={() => setDraft({ ...draft, source: null })}><span aria-hidden="true"><ControlIcon name="close"/></span></button>
         </div> : <span>{W("noSource")}</span>}
           <button type="button" onClick={() => { skillReturnFocus.current = document.activeElement as HTMLElement | null; setLinkingDraft(true); setSkillOpen(true) }} disabled={!skills.length}>{W(draft.source ? "changeSource" : "linkSource")}</button>
         </div>
@@ -425,7 +426,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
       onPointerDown={(event) => { if (event.target === event.currentTarget) closeSkill() }}>
       <div className="playbook-skill-dialog">
         <header><div><h2 id="playbook-skill-dialog-title">{selectedSkill ? selectedSkill.kind === "command" ? W("commandPreviewTitle") : W("skillPreviewTitle") : W("skillListTitle")}</h2>
-          {selectedSkill && <p>{skillTitle(selectedSkill)}</p>}</div><button type="button" onClick={closeSkill} aria-label={W("cancel")}>×</button></header>
+          {selectedSkill && <p>{skillTitle(selectedSkill)}</p>}</div><button type="button" onClick={closeSkill} aria-label={W("cancel")}><ControlIcon name="close"/></button></header>
         {selectedSkill ? <>
           <div className="playbook-skill-content">
             <p className="playbook-skill-description">{selectedSkill.description || W("skillNoDescription")}</p>
@@ -448,7 +449,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
       onPointerDown={(event) => { if (event.target === event.currentTarget) closeOps() }}>
       <div className="playbook-skill-dialog">
         <header><div><h2 id="playbook-ops-dialog-title">{opsWord("playbookPickTitle")}</h2><p>{opsWord("playbookPickHint")}</p></div>
-          <button type="button" onClick={closeOps} aria-label={W("cancel")}>×</button></header>
+          <button type="button" onClick={closeOps} aria-label={W("cancel")}><ControlIcon name="close"/></button></header>
         <div className="playbook-skill-content"><ul className="playbook-ops-options">{(opsEntries ?? []).map((entry) => <li key={entry.id}>
           <label><input type="checkbox" checked={opsPicked.includes(entry.id)} onChange={(event) => setOpsPicked((current) =>
             event.target.checked ? [...current, entry.id] : current.filter((id) => id !== entry.id))} />
@@ -462,7 +463,7 @@ function PlaybookPage({ shown }: { shown: boolean }) {
     {sourcePreview && <div className="playbook-skill-overlay" role="dialog" aria-modal="true" aria-label={W("sourceDetail")}
       onPointerDown={(event) => { if (event.target === event.currentTarget) closeSource() }}>
       <div className="playbook-skill-dialog" ref={sourceDialog}><header><div><h2>{W("sourceDetail")}</h2><p>{sourcePreview.kind === "command" ? W("claudeCommand") : "Skill"} · {sourcePreview.name}</p></div>
-        <button type="button" onClick={closeSource} aria-label={W("cancel")}>×</button></header>
+        <button type="button" onClick={closeSource} aria-label={W("cancel")}><ControlIcon name="close"/></button></header>
         <div className="playbook-skill-content">{sourceBusy && <LoadingSkeleton id="SK-30" kind="text" label={W("loading")} />}
           {sourceError && <p role="alert" className="playbook-error">{sourceError}</p>}
           {sourceText && <>{sourceVersion !== sourcePreview.version && <p role="status">{W("sourceChanged")}</p>}<pre>{sourceText}</pre></>}</div>

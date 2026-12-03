@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref, type Change
 import { flushSync } from "react-dom"
 import { nextWord } from "../next-strings.js"
 import { BROWSER_INPUT_BYTES, type InputReceipt } from "./browser-keyboard.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export type BrowserKeyboardHandle = { open: (kind?: string, ready?: Promise<boolean>) => void; close: () => void }
 /** The focused page field as the person's own route reads it. A secret field
@@ -161,7 +162,7 @@ export function BrowserComposer({ keyboardRef, person, available, onPrepare, onS
           so the phone keyboard stays up; the local draft is edited by the
           keyboard's own Backspace. */}
       <button type="button" className="browser-composer-delete" onPointerDown={event => event.preventDefault()} disabled={!person || pending || !available}
-        aria-label={nextWord("browserPanelKeyBackspace")} onClick={onDelete}>⌫</button>
+        aria-label={nextWord("browserPanelKeyBackspace")} onClick={onDelete}><ControlIcon name="backspace"/></button>
     </div>
     {pending && <span className="browser-input-pending" role="status">{nextWord("browserPanelSending")}</span>}
     {error && <p className="browser-input-error" role="alert">{nextWord(error === "full" ? "browserPanelInputFull" : "browserPanelInputUnconfirmed")}</p>}

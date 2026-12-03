@@ -20,6 +20,7 @@
 import { RefusalError, TransportError } from "@clawdline/core"
 import { T, fill } from "./js/core/i18n.js"
 import { esc } from "./js/core/esc.js"
+import { controlIconHTML } from "../ui/control-icon.js"
 import { failureSentence as failureSentenceOriginal } from "./js/core/failure-text.js"
 
 /** `core/failure-text.js`'s `failureSentence`, typed for this module's callers. */
@@ -165,7 +166,7 @@ export function createShots(onPictures: (urls: string[]) => void = () => {}) {
           shot.id +
           '" aria-label="' +
           esc(fill(T.webRemoveShot, { name: shot.name })) +
-          '">×</button></div>',
+          '">' + controlIconHTML("close") + "</button></div>",
       )
       .join("")
   }

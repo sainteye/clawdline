@@ -11,6 +11,7 @@ import { decodeBotMentions, encodeBotMentions } from "./bot-mentions"
 import type { ChatMutate } from "./chat-outcome"
 import type { Words } from "./words"
 import { queueWords } from "./queue-words"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 const refusedSteeringByView = new WeakMap<ViewState, Map<string, string>>()
 
@@ -207,12 +208,12 @@ export function ChatQueue({queued,turns,queue,actions,thread,source,view,steerin
         {queuedTurn&&(source.canReplyInput?.()||!message.files?.length&&!message.attachments?.length)&&queuedSendNow(source,queuedTurn,activeTurn,refusedSteeringTurn(view,steeringScope))&&
           <button type="button" className="pa-queued-action pa-queued-send" aria-label={w.sendNow} title={w.sendNow}
             disabled={!enabled||busy||editBusy||!!hold||steering} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"send_now")}>
-            {pending==="send_now"?<span className="pa-send-spinner" aria-hidden="true"/>:"↳"}
+            {pending==="send_now"?<span className="pa-send-spinner" aria-hidden="true"/>:<ControlIcon name="reply"/>}
           </button>}
         {queuedTurn&&source.canUnqueue?.()&&
           <button type="button" className="pa-queued-action pa-queued-remove" aria-label={w.removeQueued} title={steering?`${w.removeQueued} · ${q.steering}`:w.removeQueued}
             disabled={!enabled||busy||editBusy||steering} onClick={()=>void actOnQueued(message.id,queuedTurn.id,"stop")}>
-            {pending==="stop"?<span className="pa-send-spinner" aria-hidden="true"/>:"×"}
+            {pending==="stop"?<span className="pa-send-spinner" aria-hidden="true"/>:<ControlIcon name="close"/>}
           </button>}
       </>}</div>
     </div>

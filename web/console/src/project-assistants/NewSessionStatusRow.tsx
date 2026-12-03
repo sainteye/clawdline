@@ -3,6 +3,7 @@ import type * as W from "@clawdline/contract"
 import { CompactStatusRow } from "./CompactStatusRow"
 import { followCompaction, type CompactStatus } from "./compact-status"
 import type { Words } from "./words"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
  * Tracks the quiet status row above the Bot composer for "Compact now" and
@@ -96,6 +97,6 @@ export function ContextActionStatusRow({
   if (!freshSessionNotice) return null
   return <div className="pa-compact-status" data-state="done" data-new-session-status="" role="status" aria-live="polite">
     <p><strong>{w.newSessionDone}</strong> {w.newSessionDoneHint}</p>
-    <button type="button" className="pa-compact-dismiss" aria-label={w.compactDismiss} onClick={onDismissFreshSession}>×</button>
+    <button type="button" className="pa-compact-dismiss" aria-label={w.compactDismiss} onClick={onDismissFreshSession}><ControlIcon name="close"/></button>
   </div>
 }

@@ -23,6 +23,7 @@ import { useMessageArrivals } from "./message-arrivals"
 import { chatTimeBreak, chatTimeFormat } from "./chat-time"
 import { BotPicture } from "./ChatRows"
 import { pictureField, useRoomPictures } from "./room-pictures"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 const identity=(k:W.ProjectAssistantBotKey)=>JSON.stringify([k.machine_id,k.bot_id])
 const merge=(previous:W.ProjectAssistantRoomEntry[],incoming:W.ProjectAssistantRoomEntry[])=>[...new Map([...previous,...incoming].map(line=>[line.seq,line])).values()].sort((a,b)=>a.seq-b.seq)
@@ -281,7 +282,7 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
     <footer className="pa-chat-footer">
       {unanswered&&<p className="pa-room-unanswered" role="status">{groupWord("groupNoReply")}</p>}
       {working&&<div className="pa-room-working" role="status">{activity.length?activity.map(turn=>{const bot=botFor(turn.member);return <span key={turn.turn_id} data-working-member={identity(turn.member)} data-working-state={turn.state}>{bot&&<BotAvatar appearance={bot.appearance} size={20} mood={turn.state==="waiting_permission"?"needsInput":turn.state==="running"?"working":"idle"}/>}<span>{author(turn.member)} · {turn.state==="waiting_permission"?w.waiting_permission:turn.state==="running"?w.running:w.queued}</span></span>}):<span>{groupWord("groupRunning")}</span>}</div>}
-      {quote&&<div className="pa-room-draft-quote"><div><strong>{groupWord("groupReplyTo")} {author(quote.author)}</strong><p>{quote.text}</p></div><button type="button" aria-label={w.clearQuote} disabled={busy||unknown} onClick={()=>{setQuote(null);pending.current=null;focusComposer()}}>×</button></div>}
+      {quote&&<div className="pa-room-draft-quote"><div><strong>{groupWord("groupReplyTo")} {author(quote.author)}</strong><p>{quote.text}</p></div><button type="button" aria-label={w.clearQuote} disabled={busy||unknown} onClick={()=>{setQuote(null);pending.current=null;focusComposer()}}><ControlIcon name="close"/></button></div>}
       {pictures.error&&<p role="alert">{pictures.error}</p>}
       <Composer text={text} onText={next=>{setText(next);pending.current=null}} onSend={()=>void send()} onStop={working&&source.stopGroup?stopRoom:undefined}
         disabled={!writable||unknown} stopDisabled={!writable||unknown} busy={busy} onClearQuote={()=>{}} w={w} mentions={candidates} marks={markDraft}
@@ -292,7 +293,7 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
     </div>
     <aside ref={membersPanel} id={membersID} hidden={!membersOpen} inert={!membersOpen} tabIndex={-1} className="pa-room-members pa-side-inspector" aria-label={groupWord("groupMembers")}>
       <header className="pa-room-members-identity">
-        <button className="pa-room-members-close pa-circle" type="button" aria-label={w.closeInformation} onClick={()=>showMembers(false)}>×</button>
+        <button className="pa-room-members-close pa-circle" type="button" aria-label={w.closeInformation} onClick={()=>showMembers(false)}><ControlIcon name="close"/></button>
         <GroupAvatar keys={memberKeys} bots={bots} size={64}/><h2>{group.name}</h2>{group.description&&<p className="pa-room-members-about">{group.description}</p>}<small>{memberCount}</small>
       </header>
       <ul className="pa-room-member-list">
@@ -300,7 +301,7 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
           const bot=botFor(member.key)
           return <li className="pa-room-member" key={identity(member.key)}>
             <button type="button" disabled={!readable||busy||!bot||!onOpenMember} onClick={event=>{lastFocus.current=event.currentTarget;onOpenMember?.(member.key)}}>{bot&&<BotAvatar appearance={bot.appearance} size={36}/>}<strong>{author(member.key)}</strong></button>
-            <button type="button" className="pa-room-mention" aria-label={`@${author(member.key)}`} title={`@${author(member.key)}`} disabled={!writable||busy||unknown||!bot} onClick={()=>{if(bot)mention(bot);showMembers(false,false)}}>@</button>
+            <button type="button" className="pa-room-mention" aria-label={`@${author(member.key)}`} title={`@${author(member.key)}`} disabled={!writable||busy||unknown||!bot} onClick={()=>{if(bot)mention(bot);showMembers(false,false)}}><ControlIcon name="at"/></button>
           </li>
         })}
       </ul>

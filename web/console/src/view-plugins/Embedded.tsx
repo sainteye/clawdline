@@ -6,6 +6,7 @@ import { PLUGIN_LIMITS as B } from "./limits.js"
 import { PluginFrame, readPluginSource, type ViewGrant } from "./Frame.js"
 import { pluginWords, viewHint } from "./words.js"
 import { packageCover } from "./Artwork.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 // The person's pinned view is a per-browser convenience, like the Bots tower
 // choice. Packages already live in this browser only, so the pin does too.
@@ -84,7 +85,7 @@ export function EmbeddedView({ source, language, pinned, hidden, onFullscreen, o
         <button type="button" disabled={!grant || !current} onClick={e => current && onFullscreen(e.currentTarget, current.active)}>
           <FullIcon />{w.fullscreen}
         </button>
-        <button type="button" className="vp-pane-unpin" aria-label={w.unpin} title={w.unpin} onClick={() => pinView(null)}>✕</button>
+        <button type="button" className="vp-pane-unpin" aria-label={w.unpin} title={w.unpin} onClick={() => pinView(null)}><ControlIcon name="close"/></button>
       </div>
     </header>
     <div className="vp-pane-body">

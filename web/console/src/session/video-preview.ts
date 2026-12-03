@@ -1,4 +1,5 @@
 import { publish } from "../bus/bus.ts"
+import { controlIconHTML } from "../ui/control-icon.ts"
 import { VIDEO_PREVIEW_PAUSE, VIDEO_PREVIEW_SLOT } from "../bus/channels.ts"
 import { catalogFormat, catalogWord } from "../catalog.js"
 import { mountVideo } from "../legacy/js/net/video.js"
@@ -23,7 +24,7 @@ export function bindVideoPreview(doc: Document, read: ReadVideo): () => void {
     '<h2 id="video-preview-title"></h2><button class="video-lightbox-close" type="button"></button>' +
     '</header><div class="video-lightbox-body"><div class="video-lightbox-player"></div>' +
     '<div class="video-lightbox-cover"><span class="video-lightbox-spinner" aria-hidden="true"></span>' +
-    '<button class="video-lightbox-play" type="button">▶</button></div></div><p class="video-lightbox-status" role="status" aria-live="polite"></p>' +
+    '<button class="video-lightbox-play" type="button">' + controlIconHTML("play") + '</button></div></div><p class="video-lightbox-status" role="status" aria-live="polite"></p>' +
     '<button class="video-lightbox-retry" type="button" hidden></button></section>'
   doc.body.append(dialog)
   const title = dialog.querySelector<HTMLElement>("h2")!

@@ -14,6 +14,7 @@ import { TowerFloorsPanel, type FloorRow } from "./TowerFloorsPanel"
 import { ProjectMark } from "../ProjectMark"
 import "./tower.css"
 import { useNow } from "../../reads/hooks.js"
+import { ControlIcon } from "../../ui/ControlIcon.js"
 
 export interface BotTowerProps {
   items: readonly W.ProjectAssistantBotSummary[]
@@ -389,7 +390,7 @@ export default function BotTower({ items, w, language, paused = false, highlight
   // opens that Bot's chat, or rides to its floor when the building shows another.
   const waitList = listOpen && <div id="pa-tower-waitlist" className="pa-tower-waitlist" role="region" aria-label={w.towerWaitList}
     onKeyDown={e => { if (e.key === "Escape") setWaitOpen(false) }}>
-    <header><b>{w.towerWaitList}</b><button type="button" aria-label={w.towerWaitListClose} onClick={() => setWaitOpen(false)}>×</button></header>
+    <header><b>{w.towerWaitList}</b><button type="button" aria-label={w.towerWaitListClose} onClick={() => setWaitOpen(false)}><ControlIcon name="close"/></button></header>
     <ol>{waiting.map(b => {
       const at = floorOfBot(b, floorOf), project = projectName(b.item) || w.unnamedProject, when = ago(b.item.activity_at, now, language)
       const elsewhere = building && at !== floor
@@ -470,7 +471,7 @@ export default function BotTower({ items, w, language, paused = false, highlight
     const line = (busy ? b.caption : b.item.latest_message).split("\n").find(l => l.trim()) ?? ""
     return <div ref={cardRef} className="pa-tower-card" data-mood={b.mood} role="dialog" aria-label={b.item.bot.name}
       onKeyDown={e => { if (e.key === "Escape") setPicked(null) }}>
-      <header><strong>{b.item.bot.name}{b.lead && <small className="pa-tower-card-lead">★ {w.rosterLead}</small>}</strong><button type="button" aria-label={w.towerCardClose} onClick={() => setPicked(null)}>×</button></header>
+      <header><strong>{b.item.bot.name}{b.lead && <small className="pa-tower-card-lead">★ {w.rosterLead}</small>}</strong><button type="button" aria-label={w.towerCardClose} onClick={() => setPicked(null)}><ControlIcon name="close"/></button></header>
       <p className="pa-tower-card-state"><i aria-hidden="true"/>{w[moodWord[b.mood]]}{when && <time dateTime={b.item.activity_at}>{when}</time>}</p>
       <p className="pa-tower-card-project pa-tower-project"><ProjectMark icon={projectIcon?.(b.item)} size={14}/>{projectName(b.item) || w.unnamedProject}</p>
       {line && <p className="pa-tower-card-line">{line}</p>}
@@ -571,7 +572,7 @@ export default function BotTower({ items, w, language, paused = false, highlight
         {waitList}
         {helpersOpen && owners.length > 0 && <div id="pa-tower-helpers" className="pa-tower-waitlist pa-tower-helpers" role="region" aria-label={w.towerHelpersTitle}
           onKeyDown={e => { if (e.key === "Escape") setHelpersOpen(false) }}>
-          <header><b>{w.towerHelpersTitle}</b><button type="button" aria-label={w.towerHelpersClose} onClick={() => setHelpersOpen(false)}>×</button></header>
+          <header><b>{w.towerHelpersTitle}</b><button type="button" aria-label={w.towerHelpersClose} onClick={() => setHelpersOpen(false)}><ControlIcon name="close"/></button></header>
           <p className="pa-tower-floorset-hint">{w.towerHelpersHint}</p>
           <ol>{owners.map(b => {
             const at = floorOfBot(b, floorOf), project = projectName(b.item) || w.unnamedProject

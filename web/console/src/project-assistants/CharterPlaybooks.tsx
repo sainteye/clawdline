@@ -7,6 +7,7 @@ import { assignmentChange, changedPlaybooks, firstSentence, playbookReasonKey, p
 import type { DiffLine } from "./charter-text"
 import { charterFormat, charterNames, charterWord } from "./charter-words"
 import type { Words } from "./words"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 // The charter's playbooks: a section of cards under the charter's sections,
 // and a side panel (a full-screen page on a phone) that shows one playbook,
@@ -127,7 +128,7 @@ function PlaybookPanel({ view, playbook, doc, readers, busy, narrow, notice, ava
 function PanelHead({ title, onClose }: { title: string; onClose: () => void }) {
   return <header className="pa-charter-history-head">
     <h3>{title}</h3>
-    <button type="button" className="pa-circle pa-charter-history-close" onClick={onClose} aria-label={charterWord("playbookClose")} title={charterWord("playbookClose")}>×</button>
+    <button type="button" className="pa-circle pa-charter-history-close" onClick={onClose} aria-label={charterWord("playbookClose")} title={charterWord("playbookClose")}><ControlIcon name="close"/></button>
   </header>
 }
 

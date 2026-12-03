@@ -6,6 +6,7 @@ import { charterFormat, charterWord } from "./charter-words"
 import { charterWorkflow, proposalKind, type CharterChangeTarget } from "./charter-api"
 import { layoutWorkflow, layoutWorkflowDiff, readingOrder, workflowDiff, type PlacedWorkflowState, type RoutedTransition, type WorkflowChange, type WorkflowLayout, type WorkflowTransition } from "./workflow-layout"
 import "./charter-workflow.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 // The charter's "一件事怎麼走" drawn as its state machine, read-only: the lead
 // proposes a change and the person applies it, or a terminal Session writes it
@@ -243,7 +244,7 @@ export function useCharterWorkflow(input: {
     target, retouch, cancel,
     /** Above the composer: what its next request is for, with × to go back to a plain request. */
     hint: (retouching: string | null) => (retouching || target === "workflow") && <p className="pa-charter-retouch">{charterWord(retouching ? "retouchHint" : "workflowRequestHint")}
-      <button type="button" onClick={cancel} aria-label={charterWord("retouchCancel")}>×</button></p>,
+      <button type="button" onClick={cancel} aria-label={charterWord("retouchCancel")}><ControlIcon name="close"/></button></p>,
     /** The section card at this position, or the workflow holding it as its old text. */
     place: (position: number, key: number, card: ReactNode) => position === at ? <div key={key}>{section(card)}</div> : card,
     after: shown && at < 0 ? section() : null,

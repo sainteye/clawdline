@@ -9,6 +9,7 @@ import { WORKFLOW_PROFILES, workflowName, workflowWord } from "../../session/wor
 import { Switch } from "./Switch.js"
 import "./workflow-settings.css"
 import { useRead } from "../../reads/hooks.js"
+import { ControlIcon } from "../../ui/ControlIcon.js"
 
 const keys = ["codegraph_enabled", "space_saving_images"] as const
 type Key = typeof keys[number] | "workflow_skills_enabled"
@@ -48,7 +49,7 @@ export function IntegrationSettingsBlock({ shown }: { shown: boolean }) {
           <strong id="workflow-profile-title">{workflowWord("title")}</strong>
           <button type="button" className="workflow-info" aria-label={catalogFormat("integrationSettings", "explain", [workflowWord("title")])}
             aria-expanded={open === "workflow_skills_enabled"} aria-controls="workflow-profile-help"
-            onClick={() => setOpen(open === "workflow_skills_enabled" ? null : "workflow_skills_enabled")}><span aria-hidden="true">ⓘ</span></button>
+            onClick={() => setOpen(open === "workflow_skills_enabled" ? null : "workflow_skills_enabled")}><span aria-hidden="true"><ControlIcon name="info"/></span></button>
         </div>
         {typeof snapshot?.workflow_profile === "string" ? <span className="workflow-profile-picker">
           <select id="workflow-profile-select" aria-labelledby="workflow-profile-title" disabled={busy}
@@ -81,7 +82,7 @@ export function IntegrationSettingsBlock({ shown }: { shown: boolean }) {
             <strong id={id + "-title"}>{title}</strong>
             <button type="button" className="workflow-info" aria-label={catalogFormat("integrationSettings", "explain", [title])}
               aria-expanded={expanded} aria-controls={id + "-help"} onClick={() => setOpen(expanded ? null : key)}>
-              <span aria-hidden="true">ⓘ</span>
+              <span aria-hidden="true"><ControlIcon name="info"/></span>
             </button>
           </div>
           <Switch labelledBy={id + "-title"} describedBy={expanded ? id + "-help" : undefined}

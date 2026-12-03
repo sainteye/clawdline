@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react"
 import { errorCode, sendBlockedByInterruptedTurn } from "./client"
 import type { HeldOutcome } from "./view-state"
 import type { Words } from "./words"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 export type RetryFailure = { code: string, at: number, interrupted?: true, initial?: true }
 export type RetryOutcome =
@@ -111,7 +112,7 @@ export function UnsentActions({ retrying, accepted, failure, restore, canRestore
       : accepted && <span role="status">{w.sendAccepted}</span>}
     {unconfirmed && <span className="pa-unsent-info-wrap">
       <button type="button" className="pa-unsent-info" aria-label={w.unsentStatusLabel.replace("{status}", w.sendUnconfirmed).replace("{next}", w.unsentStatusNext)} aria-expanded={explained}
-        aria-controls={explained ? noteID : undefined} onClick={() => setExplained(open => !open)}><span aria-hidden="true">!</span></button>
+        aria-controls={explained ? noteID : undefined} onClick={() => setExplained(open => !open)}><span aria-hidden="true"><ControlIcon name="alert"/></span></button>
     </span>}
     {!accepted && (retrying
       ? <button type="button" disabled aria-busy="true" aria-live="polite"><span className="pa-send-spinner" aria-hidden="true"/>{w.sending}</button>

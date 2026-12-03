@@ -15,6 +15,7 @@ import {
   type MarkupView,
 } from "./image-markup.js"
 import "./image-markup.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 type Tool = "pen" | "move"
 type Gesture = { x: number; y: number; span: number }
@@ -345,9 +346,9 @@ export function ImageMarkup({
           </button>
         </div>
         <div className="image-markup-toolset image-markup-zoom" role="group" aria-label={nextWord("imageMarkupZoom")}>
-          <button type="button" disabled={view.scale <= 1} aria-label={nextWord("imageMarkupZoomOut")} onClick={() => zoomTo(view.scale / 1.5)}>−</button>
+          <button type="button" disabled={view.scale <= 1} aria-label={nextWord("imageMarkupZoomOut")} onClick={() => zoomTo(view.scale / 1.5)}><ControlIcon name="minus"/></button>
           <button type="button" disabled={view.scale <= 1} onClick={() => zoomTo(1)}>{Math.round(view.scale * 100)}%</button>
-          <button type="button" disabled={!layout || view.scale >= layout.maxScale} aria-label={nextWord("imageMarkupZoomIn")} onClick={() => zoomTo(view.scale * 1.5)}>+</button>
+          <button type="button" disabled={!layout || view.scale >= layout.maxScale} aria-label={nextWord("imageMarkupZoomIn")} onClick={() => zoomTo(view.scale * 1.5)}><ControlIcon name="plus"/></button>
         </div>
         <button className="image-markup-undo" type="button" disabled={!strokeCount} onClick={undo}>
           <span aria-hidden="true">↶</span> {nextWord("imageMarkupUndo")}

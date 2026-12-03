@@ -48,6 +48,7 @@ import {
   rememberFontScale,
   stepFontScale,
 } from "../font-scale.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
  * The settings page, `section#settings` in `index.html` and `input/settings.js`.
@@ -362,7 +363,7 @@ function SettingsPage({ shown }: { shown: boolean }) {
                 disabled={fontScale.percent === FONT_SCALE_STEPS[0]}
                 onClick={() => adjustFontScale(-1)}
               >
-                −
+                <ControlIcon name="minus"/>
               </button>
               <output className="font-scale-value" aria-live="polite" aria-atomic="true">
                 {Math.round(fontScale.percent * 100 / DEFAULT_FONT_SCALE)}%
@@ -376,7 +377,7 @@ function SettingsPage({ shown }: { shown: boolean }) {
                 disabled={fontScale.percent === FONT_SCALE_STEPS[FONT_SCALE_STEPS.length - 1]}
                 onClick={() => adjustFontScale(1)}
               >
-                +
+                <ControlIcon name="plus"/>
               </button>
               <button
                 className="chip font-scale-reset"

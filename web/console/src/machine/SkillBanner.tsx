@@ -5,6 +5,7 @@ import { useRead } from "../reads/hooks.js"
 import { nextWord } from "../next-strings.js"
 import { SKILL_BANNER_DISMISSED_KEY, skillOffer, skillResult, type SkillOffer, type SkillResult } from "./skill-model.js"
 import "./update.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 function dismissedSignature(): string | null {
   try {
@@ -91,7 +92,7 @@ export function SkillBanner() {
       ) : null}
       {!sending ? (
         <button className="update-strip-x" type="button" aria-label={nextWord("updateBannerDismiss")}
-          title={nextWord("updateBannerDismiss")} onClick={dismiss}>×</button>
+          title={nextWord("updateBannerDismiss")} onClick={dismiss}><ControlIcon name="close"/></button>
       ) : null}
     </div>
   )

@@ -48,6 +48,7 @@ import {
 import { useTranscriptPokes } from "./accepted-poke.js"
 import { sharedTranscripts } from "./transcript-share.js"
 import * as L from "../legacy/bridge.js"
+import { controlIconHTML } from "../ui/control-icon.js"
 import { ArtifactTiles, artifactTilesHTML, artifactsKey, type PictureSource } from "../legacy/images-bridge.js"
 import { byteWords, nextWord } from "../next-strings.js"
 import type { PendingSend } from "./pending.js"
@@ -1030,8 +1031,7 @@ function pendingHTML(
     '" aria-label="' +
     close +
     '" title="' +
-    close +
-    '">×</button>'
+    close + '">' + controlIconHTML("close") + "</button>"
   // A card put back from this browser's store without its pictures (F4). The
   // words are here to read; sending them again is not offered, because the
   // pictures cannot go with them and the same words under a new request would

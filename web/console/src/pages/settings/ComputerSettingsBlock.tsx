@@ -9,6 +9,7 @@ import { nextWord } from "../../next-strings.js"
 import "./workflow-settings.css"
 import "./browser-settings.css"
 import "../../computer/computer.css"
+import { ControlIcon } from "../../ui/ControlIcon.js"
 
 /**
  * Settings → Computer control (docs/computer.md): the one switch Sessions and
@@ -208,7 +209,7 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
           : <>{settings.allowed_apps.length === 0 ? <p className="say">{cw("noApps")}</p> : <ul className="computer-app-list">
           {settings.allowed_apps.map((app) => <li key={app}><span>{app}</span>
             <button type="button" className="chip" aria-label={cw("removeApp", { app })} disabled={blocked}
-              onClick={() => void save("apps", { allowed_apps: withoutApp(settings.allowed_apps, app) })}>×</button></li>)}
+              onClick={() => void save("apps", { allowed_apps: withoutApp(settings.allowed_apps, app) })}><ControlIcon name="close"/></button></li>)}
         </ul>}
         <form className="computer-app-add" onSubmit={(e) => { e.preventDefault(); void addApp() }}>
           <input type="text" aria-label={cw("appPlaceholder")} placeholder={cw("appPlaceholder")} value={draft} onChange={(e) => setDraft(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />

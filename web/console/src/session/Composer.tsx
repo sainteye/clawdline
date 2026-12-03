@@ -52,6 +52,7 @@ import { nativeTerminalAvailable, nativeTerminalCommand } from "./native-termina
 import { droppedFiles, droppedReferences, nativeDroppedPaths } from "./file-drop.js"
 import { resumeCommandQuery } from "./resume-command.js"
 import { createComposerCompositionHandlers } from "./composer-ime.js"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
  * The composer, as the original's `form#composer` is built.
@@ -791,7 +792,7 @@ export function Composer({
         void submit()
       }}
     >
-      {tool && <div className="tl-attachment" aria-label={nextWord("toolLibraryAttachment")}><div><span><b>{tool.title}</b><small>{nextWord("toolLibraryPrepared")}</small><small>{tool.revision || nextWord("toolLibraryResolveRevision")}</small></span><button type="button" aria-label={nextWord("toolLibraryRemoveAttachment")} onClick={() => {toolAttachment.current=null;setTool(null);saveText(rawText())}}>×</button></div><details><summary>{nextWord("toolLibraryReadPrompt")}</summary><pre>{tool.prompt}</pre></details>{tool.target !== toolIdentity && <p role="alert">{nextWord("toolLibraryStale")}</p>}</div>}
+      {tool && <div className="tl-attachment" aria-label={nextWord("toolLibraryAttachment")}><div><span><b>{tool.title}</b><small>{nextWord("toolLibraryPrepared")}</small><small>{tool.revision || nextWord("toolLibraryResolveRevision")}</small></span><button type="button" aria-label={nextWord("toolLibraryRemoveAttachment")} onClick={() => {toolAttachment.current=null;setTool(null);saveText(rawText())}}><ControlIcon name="close"/></button></div><details><summary>{nextWord("toolLibraryReadPrompt")}</summary><pre>{tool.prompt}</pre></details>{tool.target !== toolIdentity && <p role="alert">{nextWord("toolLibraryStale")}</p>}</div>}
       {remoteControl && row && <RemotePermissions row={row} write={!!write} />}
       {!remote && <Waiting row={row} assistantFacts={assistantFacts} write={write} onScreen={row && nativeTerminalAvailable(row.assistant,row.backend) ? onNativeTerminal ?? onScreen : onScreen} />}
       <div
@@ -824,7 +825,7 @@ export function Composer({
           changed()
           setDictated(next.dictated)
         }}>{dictated.showing === "polished" ? catalogWord("voicePolish", "showRaw") : catalogWord("voicePolish", "showPolished")}</button>}
-        <button type="button" className="voice-polish-dismiss" aria-label={catalogWord("voicePolish", "dismiss")} onClick={() => setDictated(null)}>×</button>
+        <button type="button" className="voice-polish-dismiss" aria-label={catalogWord("voicePolish", "dismiss")} onClick={() => setDictated(null)}><ControlIcon name="close"/></button>
       </div>}
       <div className="voice" id="voice" role="status" hidden={voice === "off" || voice === "opening"} ref={voiceRow}></div>
       {terminalShortcut &&
@@ -868,9 +869,7 @@ export function Composer({
           disabled={!on || sending || !allowPictures}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => pick.current?.click()}
-        >
-          +
-        </button>
+        ><ControlIcon name="plus"/></button>
         {/* Two icons and never a label — the words are the `aria-label`, which
             is swapped for "stop" while it records so that a screen reader is
             told what the second press will do: stop and put the words in the

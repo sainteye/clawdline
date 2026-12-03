@@ -57,6 +57,7 @@ import { askShell } from "../shell.js"
 import { RemotePairingBlock } from "../RemotePairingBlock.js"
 import { WorkflowSettingsBlock } from "../WorkflowSettingsBlock.js"
 import { DispatchPolicyPane } from "./DispatchPolicyPane.js"
+import { ControlIcon } from "../../../ui/ControlIcon.js"
 
 /**
  * Retained machine panes for the local browser console. The standalone macOS
@@ -75,7 +76,6 @@ type Draft = Partial<Record<SettingKey, string | number | boolean>>
 const INPUT_BAR_ENABLED = false
 const VOICE_ENABLED = true
 const HOOKS_ENABLED = false
-
 
 export function SettingsWindow({ embedded = false, pane, hideNavigation = false }: {
   embedded?: boolean
@@ -466,7 +466,7 @@ export function SettingsWindow({ embedded = false, pane, hideNavigation = false 
                         void change({ scope_app: left.join(",") })
                       }}
                     >
-                      ✕
+                      <ControlIcon name="close"/>
                     </button>
                   </div>
                 )

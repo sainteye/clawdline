@@ -30,6 +30,7 @@ import { Mark } from "../session/List.js"
 import { byteWords, nextWord } from "../next-strings.js"
 import { reclaimReasonWord } from "./storage.js"
 import "./machine.css"
+import { ControlIcon } from "../ui/ControlIcon.js"
 
 /** How often an open dashboard asks. The route answers a second ask inside 1.5 s from its last reading. */
 const EVERY_MS = 3000
@@ -165,7 +166,7 @@ export function MachineDashboard({ sessions, onClose, onClawdfather, readUsage =
             </span>}
           </div>
           <button className="machine-close" type="button" ref={closeRef} onClick={onClose} aria-label={catalogWord("literal", "82860b805ea6")}>
-            ×
+            <ControlIcon name="close"/>
           </button>
         </div>
 
