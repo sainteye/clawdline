@@ -934,3 +934,86 @@ func TestOwnedSessionAutoEnableRefusesIncompatibleCLIAndAccountDirFailure(t *tes
 		t.Fatal("failed account directory setup still published runtime")
 	}
 }
+
+func TestOwnedTranscriptProjectsCoordinationNotices(t *testing.T) {
+	const begin = `<clawdline-notice>{"protocol":"clawdline.coordination","version":1,"kind":"`
+	const fields = `","request_id":"a7000000-0000-4000-8000-000000000001","requester_session_id":"a7000000-0000-4000-8000-000000000002","reason":"Maintenance","wake_condition":"Console verified","body":"Receiver instructions"}`
+	const end = `</clawdline-notice>`
+	t.Setenv("CLW_HTTP_PEER", "yes")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, input, kind string
+	}{
+		{"pause", begin + "pause" + fields + end, "pause"},
+		{"wake", begin + "wake" + fields + end, "wake"},
+		{"unknown kind", begin + "other" + fields + end, ""},
+		{"quoted in prose", "Example: " + begin + "pause" + fields + end, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			settingsDir := filepath.Join(dir, "antigravity-acp")
+			if err := os.MkdirAll(settingsDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(`{"useG1Credits":false,"auth":{"type":"oauth-personal"}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			opts := antigravitysession.Options{Executable: exe, AccountDir: dir, StateDir: filepath.Join(dir, "history"), Args: []string{"-test.run=^TestOwnedHTTPPeer$"}}
+			openHost := func() *antigravitysession.Host {
+				t.Helper()
+				h, err := antigravitysession.New(t.Context(), opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return h
+			}
+			h := openHost()
+			defer func() { _ = h.Shutdown() }()
+			s := capacityServer(t)
+			s.terminals = []ports.TerminalHost{ownedAntigravityTerminal{s}}
+			s.inventory = app.Inventory{Terminals: s.terminals}
+			row, err := h.Open(t.Context(), ports.OpenRequest{Cwd: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.SendProtocol(t.Context(), row, tc.input, nil); err != nil {
+				t.Fatal(err)
+			}
+			check := func() {
+				t.Helper()
+				s.antigravitySessions.Store(h)
+				stored, err := h.TranscriptPage(t.Context(), row, 200, 0, "")
+				if err != nil || len(stored.Entries) == 0 || stored.Entries[0].Text != tc.input || stored.Entries[0].Role != "user" {
+					t.Fatalf("original input unavailable: %+v, %v", stored.Entries, err)
+				}
+				w := httptest.NewRecorder()
+				s.transcriptRoute(w, httptest.NewRequest(http.MethodGet, "/v1/transcript?session="+row.ID, nil))
+				var page contract.TranscriptPage
+				if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Entries) == 0 {
+					t.Fatalf("transcript = %d %s", w.Code, w.Body)
+				}
+				got := page.Entries[0]
+				if got.ID != stored.Entries[0].ID || got.At != stored.Entries[0].At {
+					t.Fatalf("row lost its identity: %+v", got)
+				}
+				if tc.kind == "" {
+					if got.Role != "user" || got.Text != tc.input || got.Notice != nil {
+						t.Fatalf("plain input was changed: %+v", got)
+					}
+				} else if got.Role != "notice" || got.Text != "Receiver instructions" || got.Notice == nil ||
+					got.Notice.Kind != tc.kind || got.Notice.Reason != "Maintenance" || got.Notice.WakeCondition != "Console verified" {
+					t.Fatalf("coordination input was not projected as a card: %+v", got)
+				}
+			}
+			check()
+			if err := h.Shutdown(); err != nil {
+				t.Fatal(err)
+			}
+			h = openHost()
+			check()
+		})
+	}
+}

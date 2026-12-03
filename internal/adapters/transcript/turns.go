@@ -501,8 +501,8 @@ func claudeEntries(line []byte, sidechains bool) []Entry {
 		if e, ok := agentMessage(raw, at); ok {
 			return []Entry{e}
 		}
-		if n, ok := decodeNotice(raw); ok {
-			return []Entry{{Kind: KindNotice, Text: n.Body, At: at, Notice: n}}
+		if e, ok := NoticeEntry(raw, at); ok {
+			return []Entry{e}
 		}
 		text := strings.TrimSpace(withoutMachineBlocks(raw))
 		text, images := canonicalImageContent(text, 0, true)
@@ -535,8 +535,8 @@ func claudeEntries(line []byte, sidechains bool) []Entry {
 				if e, ok := agentMessage(raw, at); ok {
 					return []Entry{e}
 				}
-				if n, ok := decodeNotice(raw); ok {
-					return []Entry{{Kind: KindNotice, Text: n.Body, At: at, Notice: n}}
+				if e, ok := NoticeEntry(raw, at); ok {
+					return []Entry{e}
 				}
 			}
 		}
@@ -1286,8 +1286,8 @@ func codexItemEntries(item object, at int64) []Entry {
 			if e, ok := SessionMessage(raw, at); ok {
 				return []Entry{e}
 			}
-			if n, ok := decodeNotice(raw); ok {
-				return []Entry{{Kind: KindNotice, Text: n.Body, At: at, Notice: n}}
+			if e, ok := NoticeEntry(raw, at); ok {
+				return []Entry{e}
 			}
 		}
 		localImages := 0
