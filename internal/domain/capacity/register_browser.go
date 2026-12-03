@@ -14,6 +14,7 @@ const (
 	BrowserHostMessage       = "browser.host_message_bytes"
 	BrowserAuditText         = "browser.audit_text_characters"
 	BrowserStdinText         = "browser.stdin_text_bytes"
+	BrowserUploadBytes       = "browser.upload_file_bytes"
 	BrowserActivityRows      = "browser.activity_picture_rows"
 	BrowserActivityBytes     = "browser.activity_picture_bytes"
 	BrowserViewportWidth     = "browser.viewport_width"
@@ -78,6 +79,11 @@ func browserBounds() []Entry {
 			Limit: 16 << 10, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"cmd/clawdline.maxStdinText"},
+		},
+		{
+			Name: BrowserUploadBytes, Class: Buffer, Unit: Bytes,
+			Limit: 48 << 10, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"cmd/clawdline.maxBrowserUploadBytes"},
 		},
 		{
 			// Recent actions that keep a small picture of the page after them,

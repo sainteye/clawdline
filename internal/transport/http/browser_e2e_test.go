@@ -94,6 +94,30 @@ func testBrowserBridgeEndToEnd(t *testing.T, mode string) {
 <button id=go onclick="document.getElementById('out').textContent='Hello, '+document.getElementById('name').value">Continue</button>
 <input type=password value="synthetic-unlabelled-password"><input placeholder="Code" value="synthetic-unlabelled-code"><p id=out></p><p id=layout></p><script>function layout(){document.getElementById('layout').textContent='Viewport '+innerWidth+' '+(/Android.*Mobile/.test(navigator.userAgent)?'mobile':'desktop')}window.onresize=layout;layout()</script><div id=shadowhost></div><button onclick="shadowhost.shadowRoot.firstChild.focus()">Focus custom password</button><button onclick="document.getElementById('out').textContent='Shadow length '+shadowhost.shadowRoot.firstChild.value.length">Check custom password</button><script>shadowhost.attachShadow({mode:'open'}).innerHTML='<input type=password>'</script></body>`))
 	})
+	pages.HandleFunc("/draft", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><meta charset="utf-8"><title>Drafts</title>
+<body style="font:16px system-ui">
+<section aria-labelledby="first"><h2 id="first">First draft</h2><p>Recipient One · Subject One</p><p>Draft saved</p>
+<div contenteditable="true" aria-label="Message body" style="border:1px solid;min-height:30px">Original body one</div></section>
+<section aria-labelledby="second"><h2 id="second">Second draft</h2><p>Recipient Two · Subject Two</p>
+<div id="draft" contenteditable="true" aria-label="Message body" style="border:1px solid;min-height:30px"><p>Original body two</p><blockquote>Original quote</blockquote></div>
+<label>Email address <input type="email"></label>
+<label>Delivery type <select id="delivery"><option>Standard</option><option>Priority</option></select></label>
+<label><input id="updates" type="checkbox"> Receive updates</label>
+<label for="attachment">Supporting file</label><input hidden id="attachment" type="file">
+<label>Private code <input id="code" autocomplete="one-time-code" value="synthetic-code-never-copy"></label>
+<p role="status" id="saved"></p></section><p id="form-state"></p><p id="file-state"></p>
+<div contenteditable="true" aria-label="Outer editor">Must stay <span contenteditable="true" tabindex="0" aria-label="Inner editor">Replace me</span> Also stays</div>
+<script>
+let timer;
+draft.oninput=()=>{ saved.textContent="Saving"; clearTimeout(timer); timer=setTimeout(()=>saved.textContent="Draft saved", 250) };
+function update() {document.getElementById("form-state").textContent=delivery.value+" / "+updates.checked}
+delivery.onchange=update; updates.onchange=update;
+attachment.onchange=async()=>{ const file=attachment.files[0]; document.getElementById("file-state").textContent=file.name+" / "+await file.text() };
+</script>`))
+	})
+
 	pageListener, _ := net.Listen("tcp", "127.0.0.1:0")
 	pageSrv := &http.Server{Handler: pages}
 	go pageSrv.Serve(pageListener)
@@ -423,6 +447,8 @@ func testBrowserBridgeEndToEnd(t *testing.T, mode string) {
 	t.Logf("audit rows: %d; ordinary and custom password inputs remain private on disk", len(audit.Rows))
 	out, errOut, code = run("browser", "close")
 	mustJSON("close", out, errOut, code, nil)
+	testBrowserEditing(t, selectedBridge, mode, strings.TrimSuffix(formURL, "/form")+"/draft", journalDir, run)
+
 	var remaining struct {
 		Value struct {
 			Tabs []struct{ Tab int } `json:"tabs"`
@@ -439,6 +465,110 @@ func testBrowserBridgeEndToEnd(t *testing.T, mode string) {
 	if mode == "isolated" {
 		testConcurrentNativeProfiles(t, s, bin, chromium, ext, string(id), formURL, run)
 	}
+}
+
+func testBrowserEditing(t *testing.T, bridge *browserbridge.Bridge, mode, url, journalDir string, run func(...string) (string, string, int)) {
+	t.Helper()
+	call := func(args ...string) map[string]any {
+		t.Helper()
+		out, stderr, code := run(append([]string{"browser"}, args...)...)
+		var receipt struct {
+			Value map[string]any `json:"value"`
+		}
+		if code != 0 || json.Unmarshal([]byte(out), &receipt) != nil || receipt.Value == nil {
+			t.Fatalf("browser %s: exit %d, %s %s", args[0], code, out, stderr)
+		}
+		return receipt.Value
+	}
+	reject := func(reason string, args ...string) {
+		t.Helper()
+		if _, stderr, code := run(append([]string{"browser"}, args...)...); code == 0 || !strings.Contains(stderr, reason) {
+			t.Fatalf("browser %s should refuse %s: exit %d %s", args[0], reason, code, stderr)
+		}
+	}
+	check := func(receipt map[string]any, key string, expected any) {
+		t.Helper()
+		if receipt[key] != expected {
+			t.Fatalf("expected %s = %v, receipt %v", key, expected, receipt)
+		}
+	}
+	tab := int(call("open", url)["tab"].(float64))
+	reject("browser_element_ambiguous", "click", "Message body")
+	check(call("click", "--within", "Second draft", "Message body"), "clicked", "Message body")
+	reject("browser_element_ambiguous", "fill", "--label", "Message body", "--text", "wrong draft")
+	const template = "測試草稿第一行\nSecond line of template"
+	check(call("fill", "--within", "Second draft", "--label", "Message body", "--text", template), "verified", true)
+	check(call("wait", "--within", "Second draft", "Draft saved"), "matched", true)
+	check(call("wait", "--label", "Message body", "--within", "Second draft"), "matched", true)
+	page := call("read")
+	if visible := page["text"].(string); strings.Count(visible, "Draft saved") != 2 ||
+		!strings.Contains(visible, "Recipient Two · Subject Two") ||
+		!strings.Contains(visible, "Original body one") || strings.Contains(visible, "Original quote") {
+		t.Fatalf("wrong draft or surrounding content changed: %s", visible)
+	}
+	check(call("key", "Meta+A"), "selected", true)
+	check(call("key", "Cmd+C"), "text", template)
+	check(call("copy", "--label", "Recipient Two · Subject Two"), "text", "Recipient Two · Subject Two")
+	check(call("key", "Ctrl+X"), "text", template)
+	check(call("key", "⌘Z"), "applied", true)
+	check(call("key", "SelectAll"), "selected", true)
+	check(call("copy"), "text", template)
+	check(call("key", "⇧⌘Z"), "applied", true)
+	check(call("paste", "--text", "synthetic-paste-text"), "applied", true)
+	check(call("key", "SelectAll"), "selected", true)
+	check(call("cut"), "text", "synthetic-paste-text")
+	check(call("key", "--text", "synthetic-key-paste", "Command+V"), "applied", true)
+
+	check(call("fill", "--label", "Email address", "--text", "test@example.test"), "verified", true)
+	check(call("select", "--label", "Delivery type", "Priority"), "verified", true)
+	check(call("check", "--label", "Receive updates", "true"), "checked", true)
+	check(call("check", "--label", "Receive updates", "true"), "verified", true)
+	check(call("wait", "Priority / true"), "matched", true)
+	check(call("check", "--label", "Receive updates", "false"), "checked", false)
+	check(call("fill", "--label", "Inner editor", "--text", "Replacement"), "verified", true)
+	if visible := call("read")["text"].(string); !strings.Contains(visible, "Must stay Replacement Also stays") {
+		t.Fatalf("editing a nested field changed its parent: %s", visible)
+	}
+
+	attachment := filepath.Join(t.TempDir(), "fixture.txt")
+	if err := os.WriteFile(attachment, []byte("synthetic attachment contents"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(call("upload", "--label", "Supporting file", attachment), "attached", true)
+	check(call("wait", "fixture.txt / synthetic attachment contents"), "matched", true)
+	call("key", "--label", "Private code", "SelectAll")
+	reject("browser_field_unavailable", "copy")
+	reject("browser_field_unavailable", "cut")
+	call("key", "--label", "Message body", "--within", "Second draft", "SelectAll")
+
+	if err := bridge.SetPersonControlForMode(tab, true, mode); err != nil {
+		t.Fatal(err)
+	}
+	reject("browser_person_controlling", "key", "Clear")
+	for _, key := range []string{"SelectAll", "Clear", "Undo", "Redo"} {
+		args, _ := json.Marshal(map[string]string{"key": key})
+		if _, err := bridge.PersonDoForMode(t.Context(), "key", tab, args, mode); err != nil {
+			t.Fatalf("person %s: %v", key, err)
+		}
+	}
+	if err := bridge.SetPersonControlForMode(tab, false, mode); err != nil {
+		t.Fatal(err)
+	}
+	if visible := call("read")["text"].(string); strings.Contains(visible, "synthetic-key-paste") ||
+		!strings.Contains(visible, "Original body one") || !strings.Contains(visible, "Recipient Two · Subject Two") {
+		t.Fatalf("the person's edit changed the wrong content: %s", visible)
+	}
+	call("close")
+	journal, err := os.ReadFile(filepath.Join(journalDir, browserbridge.JournalFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{"Second line of template", "synthetic-paste-text", "synthetic-key-paste", "synthetic-code-never-copy"} {
+		if bytes.Contains(journal, []byte(private)) {
+			t.Fatal("private editing data reached the browser journal")
+		}
+	}
+	t.Log("draft editing, waiting, form controls, attachments, and takeover passed through real Chrome")
 }
 
 // Keep the first real host running while a second temporary profile connects.

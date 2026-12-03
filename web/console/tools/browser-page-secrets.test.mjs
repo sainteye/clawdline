@@ -6,10 +6,10 @@ const { readPage, locate, editableRects, focusedEditableKind } = await import(pr
 test("page reads and element targeting use labels without retaining field values", () => {
   const field = (type, value, placeholder) => ({
     tagName: "INPUT", type, value, placeholder, innerText: "", name: "",
-    getAttribute: () => null, getBoundingClientRect: () => ({ width: 100, height: 20, left: 0, top: 0 }), scrollIntoView() {},
+    getAttribute: () => null, closest: () => null, getBoundingClientRect: () => ({ width: 100, height: 20, left: 0, top: 0 }), scrollIntoView() {},
   })
   const elements = [field("password", "synthetic-password", "Password"), field("text", "synthetic-otp", "Code"), field("submit", "Continue", "")]
-  globalThis.document = { querySelectorAll: () => elements, body: { innerText: "Sign in" }, title: "Sign in" }
+  globalThis.document = { querySelectorAll: () => elements, getElementById: () => null, body: { innerText: "Sign in" }, title: "Sign in" }
   globalThis.location = { href: "https://example.com/" }
   globalThis.getComputedStyle = () => ({ visibility: "visible", display: "block" })
   try {

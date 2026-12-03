@@ -1488,6 +1488,12 @@ clawdline browser read
 clawdline browser click <label>        # or --x <x> --y <y>
 clawdline browser type <text>
 clawdline browser key <name>
+clawdline browser fill --within <section> --label <field> --text <text>
+clawdline browser paste --text <text>
+clawdline browser select --label <field> <option>
+clawdline browser check --label <field> true
+clawdline browser wait <visible-text>
+clawdline browser upload --label <field> <file>
 clawdline browser scroll
 clawdline browser viewport mobile
 clawdline browser screenshot
@@ -1496,13 +1502,15 @@ clawdline browser release
 clawdline browser --help
 ```
 
+- 依 `read` 顯示的欄位標籤操作。標籤重複時加上 `--within` 指定區塊，空的 `--text ''` 可清空欄位。先確認 `verified`，再用 `wait` 確認網站顯示已儲存。
+- 編輯按鍵支援 `SelectAll`、`Clear`、`Copy`、`Cut`、`Undo`、`Redo`。複製及剪下回傳選取文字，貼上使用指定文字，系統剪貼簿由使用者掌控。附加檔案限於使用者指定的檔案，並受指令大小上限約束。
 - `viewport mobile` 切成網站手機版並重新載入頁面，讓網站送出手機版；`viewport desktop` 恢復視窗版面並重新載入。
 - `close` 關閉自己目前的分頁，或用 `--tab N` 指定自己持有的分頁。`release` 只交回控制權，分頁仍開著。使用者已接手的分頁不能關閉。
 - 優先用 `read` 和它回傳的 label，不要用座標。只有非看版面不可時才截圖。
 - `browser_person_controlling`：使用者已經接手這個分頁。等待，不要迴圈重試。
 - `browser_stopped`：使用者停止了 Clawdline 瀏覽器通道。不要重試。
 - `browser_setup_required` 或 `browser_extension_missing`：指定的 Chrome 尚未就緒。請使用者到 設定 → Chrome 完成設定；不能假裝安裝完成，也不能把使用者明確指定的瀏覽器換成別的。
-- `browser_extension_reload_required`：Chrome 已連線，排程開啟分頁需要新版 Clawdline 擴充功能。請使用者到「設定 → Chrome」查看更新步驟。如果已使用固定資料夾，請在 `chrome://extensions` 開啟開發人員模式，再按重新載入箭頭。使用舊資料夾時，需先移到固定資料夾一次。
+- `browser_extension_reload_required`：Chrome 已連線，這項操作需要新版 Clawdline 擴充功能。請使用者到「設定 → Chrome」查看更新步驟。如果已使用固定資料夾，請在 `chrome://extensions` 開啟開發人員模式，再按重新載入箭頭。使用舊資料夾時，需先移到固定資料夾一次。
 - `browser_disabled`：這種瀏覽器的自動選用已關閉。只有使用者明確指定，才能在本次 Session 使用 `--explicit`。
 - `browser_native_tools`：使用實際可用的原生工具；daemon 尚未執行瀏覽器操作。
 - `browser_session_busy` 或 `browser_tab_closing`：等待已接受的操作完成，不可換瀏覽器重做。

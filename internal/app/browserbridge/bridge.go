@@ -81,6 +81,7 @@ func (r Refusal) Error() string { return string(r) }
 var agentOps = map[string]bool{
 	"open": true, "tabs": true, "read": true, "click": true, "type": true,
 	"key": true, "screenshot": true, "scroll": true, "release": true, "viewport": true, "close": true,
+	"fill": true, "copy": true, "cut": true, "paste": true, "select": true, "check": true, "upload": true, "wait": true,
 }
 
 // Command is one request handed to the host.
@@ -131,6 +132,7 @@ type HostInfo struct {
 	// an older one-off folder (extension 0.4.0 or later says which).
 	Folder     string `json:"folder,omitempty"`
 	ScopedTabs string `json:"scoped_tabs,omitempty"`
+	Editing    string `json:"editing,omitempty"`
 	LastPoll   int64  `json:"last_poll"`
 }
 
@@ -608,6 +610,13 @@ func (b *Bridge) personDo(ctx context.Context, op string, tab int, args json.Raw
 	if !personOps[op] || tab <= 0 || len(args) > MaxArgBytes {
 		return nil, BadRequest
 	}
+	if extensionEditing(op, args) {
+		var err error
+		args, err = editingArgs(op, args)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if op == "viewport" && !validViewport(args) {
 		return nil, BadRequest
 	}
@@ -643,6 +652,10 @@ func (b *Bridge) personDo(ctx context.Context, op string, tab int, args json.Raw
 	if op != "screenshot" && !b.person[tab] {
 		b.mu.Unlock()
 		return nil, NotTakenOver
+	}
+	if extensionEditing(op, args) && b.host.Editing != "1" {
+		b.mu.Unlock()
+		return nil, ExtensionReloadRequired
 	}
 	if len(b.queue) >= MaxPendingCommands {
 		b.mu.Unlock()
@@ -696,7 +709,7 @@ func (b *Bridge) personDo(ctx context.Context, op string, tab int, args json.Raw
 		return res.Value, nil
 	}
 	switch Refusal(res.Error) {
-	case TimedOut, NotTakenOver, Disabled, WrongMode, OtherSessionsTab, NoTab, StateWriteFailed:
+	case TimedOut, NotTakenOver, Disabled, WrongMode, OtherSessionsTab, NoTab, StateWriteFailed, ExtensionReloadRequired, FieldUnavailable, EditRejected:
 		return nil, Refusal(res.Error)
 	}
 	if strings.HasPrefix(res.Error, string(OtherDebugger)) {
@@ -828,12 +841,7 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	if !agentOps[op] || conversation == "" || len(args) > MaxArgBytes || (person && op != "open") || (strict && op == "tabs") || (lifetime != nil && op == "release") {
 		return nil, BadRequest
 	}
-	var a struct {
-		Tab    int    `json:"tab"`
-		URL    string `json:"url"`
-		Text   string `json:"text"`
-		Secret bool   `json:"secret"`
-	}
+	var a agentCommandArgs
 	if len(args) > 0 && json.Unmarshal(args, &a) != nil {
 		return nil, BadRequest
 	}
@@ -841,21 +849,10 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 		return nil, err
 	}
 	tab := a.Tab
+	editing := extensionEditing(op, args)
+	private := op == "type" || editing && op != "wait"
 	var recorded Result
-	defer func() {
-		if recorded.URL == "" {
-			recorded.URL = a.URL
-		}
-		if err != nil && recorded.Error == "" {
-			recorded.Error = err.Error()
-		}
-		// A refused command never reached the field; its sensitivity is unknown.
-		if a.Secret || !recorded.OK {
-			recorded.Password = true
-			recorded.Thumb = ""
-		}
-		b.recordAs(conversation, op, tab, a.Text, recorded, person)
-	}()
+	defer func() { b.recordAgentResult(conversation, op, tab, a, recorded, err, person, private) }()
 	if op == "open" && !webURL(a.URL) {
 		return nil, BadRequest
 	}
@@ -906,7 +903,7 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 			return nil, PersonControlling
 		}
 	}
-	if err := b.checkCommandLifetimeLocked(ctx, lifetime, op, strict); err != nil {
+	if err := b.checkCommandLifetimeLocked(ctx, lifetime, op, strict, editing); err != nil {
 		b.mu.Unlock()
 		return nil, err
 	}
@@ -1014,20 +1011,7 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	if !res.OK && tab != 0 && res.Error == tabClosedMessage {
 		b.Forget(tab)
 	}
-	// The daemon also protects results from an older or stale worker.
-	if a.Secret || op == "type" {
-		res.Password = true
-	}
-	if res.Password {
-		res.URL = ""
-		res.Target = ""
-		res.Thumb = ""
-		if res.OK {
-			res.Error = ""
-		} else {
-			res.Error = secretSafeError(res.Error)
-		}
-	}
+	res = protectBrowserResult(res, a.Secret || private)
 	recorded = res
 	if res.OK {
 		return res.Value, nil
@@ -1035,7 +1019,10 @@ func (b *Bridge) run(ctx context.Context, conversation, op string, args json.Raw
 	return nil, extensionFailure(op, res.Error)
 }
 
-func (b *Bridge) checkCommandLifetimeLocked(ctx, lifetime context.Context, op string, strict bool) error {
+func (b *Bridge) checkCommandLifetimeLocked(ctx, lifetime context.Context, op string, strict, editing bool) error {
+	if editing && b.host.Editing != "1" {
+		return ExtensionReloadRequired
+	}
 	if strict && ctx.Err() != nil {
 		return Cancelled
 	}
@@ -1064,36 +1051,6 @@ func (b *Bridge) prepareCommandLocked(conversation, op string, tab int, args jso
 		}
 	}
 	return c, nil
-}
-
-// checkedAgentArgs is what the extension receives: a click with a label or a
-// CSS-pixel point, a viewport preset or size. A refusal names the field.
-func checkedAgentArgs(op string, args json.RawMessage) (json.RawMessage, error) {
-	switch op {
-	case "click":
-		return agentClick(args)
-	case "viewport":
-		return agentViewport(args)
-	}
-	return args, nil
-}
-
-// extensionFailure turns the extension's failure text into the typed refusal
-// it names, or an ExtensionError carrying the text.
-func extensionFailure(op, message string) error {
-	switch Refusal(message) {
-	case Closing, Disabled, Stopped, PersonControlling, TimedOut, StateWriteFailed, SecretInputFailed, NoTab, QueueFull, Cancelled, SetupRequired, ExtensionReloadRequired, OtherSessionsTab:
-		return Refusal(message)
-	}
-	if strings.HasPrefix(message, string(OtherDebugger)) {
-		return OtherDebugger
-	}
-	if op == "click" {
-		if missing := clickNotFound(message); missing != nil {
-			return missing
-		}
-	}
-	return &ExtensionError{Message: message}
 }
 
 // ExtensionError is a failure the extension reported (no such element, a
@@ -1252,7 +1209,7 @@ func (b *Bridge) recordAs(conversation, op string, tab int, text string, r Resul
 			row.Error = secretSafeError(r.Error)
 		}
 	}
-	if op == "type" {
+	if op == "type" || op == "fill" || op == "paste" {
 		row.TextLen = len([]rune(text))
 		if !r.Password {
 			row.Text, row.TextCut = cutText(text)
@@ -1350,14 +1307,4 @@ func newID() string {
 	buf := make([]byte, 9)
 	_, _ = rand.Read(buf)
 	return hex.EncodeToString(buf)
-}
-
-// A page can echo a secret into any error string. Only closed refusal codes
-// are safe to retain for a sensitive operation.
-func secretSafeError(raw string) string {
-	switch Refusal(raw) {
-	case Disabled, WrongMode, Closing, HostMissing, Stopped, PersonControlling, OtherSessionsTab, QueueFull, TimedOut, BadRequest, NoTab, OtherDebugger, StateWriteFailed, SecretInputFailed:
-		return raw
-	}
-	return string(SecretInputFailed)
 }

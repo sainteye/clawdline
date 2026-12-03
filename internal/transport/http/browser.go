@@ -311,6 +311,18 @@ func writeBrowserError(w http.ResponseWriter, err error) {
 			writeRefusal(w, http.StatusConflict, string(refusal), "Take over the tab before typing or clicking in it.")
 		case browserbridge.OtherDebugger:
 			writeRefusal(w, http.StatusConflict, string(refusal), "Another program is already controlling this tab, so Clawdline cannot show or operate it. Close the other tool's control of the tab, or open a new tab.")
+		case browserbridge.NotFound:
+			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The page does not show a matching field or option.")
+		case browserbridge.ElementAmbiguous:
+			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "More than one element matches. Give the name of the enclosing section.")
+		case browserbridge.FieldUnavailable:
+			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "Choose an available field for this operation.")
+		case browserbridge.NoSelection:
+			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "Select visible text in the page before copying or cutting it.")
+		case browserbridge.SelectionTooBig:
+			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The selected text is too large. Select a smaller portion.")
+		case browserbridge.EditRejected:
+			writeRefusal(w, http.StatusUnprocessableEntity, string(refusal), "The page did not apply the edit. Check the field before trying again.")
 		case browserbridge.NoTab:
 			writeRefusal(w, http.StatusConflict, string(refusal), "This Session has no tab yet. Open one first.")
 		default:

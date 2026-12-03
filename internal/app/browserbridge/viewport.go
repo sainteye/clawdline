@@ -121,6 +121,12 @@ func agentClick(args json.RawMessage) (json.RawMessage, error) {
 		label, hasLabel = target, true
 		delete(fields, "target")
 	}
+	if raw, scoped := fields["within"]; scoped {
+		var within string
+		if !hasLabel || json.Unmarshal(raw, &within) != nil || strings.TrimSpace(within) == "" {
+			return nil, badArg("within", "use the name of the section with a field label")
+		}
+	}
 	_, hasX := fields["x"]
 	_, hasY := fields["y"]
 	if hasLabel {

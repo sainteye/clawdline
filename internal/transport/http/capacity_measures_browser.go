@@ -46,6 +46,9 @@ func (s *Server) browserCapacityMeasures() map[string]func() capacity.Reading {
 		},
 		capacity.BrowserAuditText: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-row cut"} },
 		capacity.BrowserStdinText: func() capacity.Reading { return capacity.Reading{Known: true, Note: "checked by the CLI"} },
+		capacity.BrowserUploadBytes: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "checked in the CLI before base64 encoding"}
+		},
 		capacity.BrowserActivityRows: func() capacity.Reading {
 			_, _, rows := s.browsers().CapacityMaxima()
 			return capacity.Reading{Known: true, Used: int64(rows), Note: "largest per-profile picture history"}

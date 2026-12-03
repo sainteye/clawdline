@@ -6,7 +6,7 @@
 // tabs never rearrange the person's own windows, and answers each command
 // with one result. It holds no secret and opens no network connection.
 
-import { readPage, locate, editableRects, focusedEditableKind, focusedField, selectFocusedField } from "./page.js"
+import { readPage, locate, editableRects, focusedEditableKind, focusedField, selectFocusedField, pageAction, pageLabels } from "./page.js"
 
 const HOST = "com.clawdline.browser"
 const TEXT_LIMIT = 200 * 1024
@@ -29,7 +29,7 @@ function setState(next) {
 // registered worker after the folder's manifest changes (2026-11-15), so the
 // hello reports the code's version, not the manifest's. A test keeps it equal
 // to manifest.json.
-const WORKER_VERSION = "0.5.3"
+const WORKER_VERSION = "0.5.4"
 
 let loadedFolderKind = "revision"
 
@@ -55,7 +55,7 @@ function connect() {
   // releases at Chrome's next start, an older one-off folder needs a one-time
   // move. The folder is read once, before the first connection (a second,
   // later hello never reached the daemon on 2026-11-15).
-  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
+  port.postMessage({ hello: { version: WORKER_VERSION, scoped_tabs: "1", editing: "1", browser: navigator.userAgent, folder: loadedFolderKind } })
   port.onMessage.addListener(onHostMessage)
   port.onDisconnect.addListener(() => {
     const error = chrome.runtime.lastError ? chrome.runtime.lastError.message : ""
@@ -303,7 +303,9 @@ chrome.tabs.onRemoved.addListener((tabId) => { attached.delete(tabId); layouts.d
 const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params)
 
 async function evaluate(tabId, fn, ...args) {
-  const expression = `(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(",")})`
+  const invoke = `(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(",")})`
+  const needsLabels = fn === readPage || fn === locate || fn === pageAction
+  const expression = needsLabels ? `(() => { const pageLabels = ${pageLabels.toString()}; return ${invoke} })()` : invoke
   const r = await cdp(tabId, "Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })
   if (r.exceptionDetails) throw new Error("the page refused the script: " + (r.exceptionDetails.text || "exception"))
   return r.result.value
@@ -390,6 +392,22 @@ async function key(tabId, name) {
   const base = { key: name, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode }
   await cdp(tabId, "Input.dispatchKeyEvent", { type: k.text ? "keyDown" : "rawKeyDown", ...base, text: k.text })
   await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base })
+}
+
+const EDIT_KEYS = new Map([
+  ["SelectAll", "select_all"],
+  ["Clear", "fill"],
+  ["Copy", "copy"],
+  ["Cut", "cut"],
+  ["Paste", "paste"],
+  ["Undo", "undo"],
+  ["Redo", "redo"],
+])
+
+async function editPage(tab, op, args) {
+  const result = await evaluate(tab, pageAction, op, args, FIELD_LIMIT, LOAD_WAIT_MS)
+  if (result.error) throw new Error(result.error)
+  return { tab, password: true, value: { tab, ...result } }
 }
 
 async function tabURL(tabId) {
@@ -482,7 +500,8 @@ async function run(c, scopeKey) {
     case "click": {
       let x = a.x, y = a.y, name = ""
       if (a.target !== undefined) {
-        const hit = await evaluate(tab, locate, a.target)
+        const hit = await evaluate(tab, locate, a.target, a.within ?? "")
+        if (hit.ambiguous) throw new Error("browser_element_ambiguous")
         if (!hit.found) throw new Error(`no visible element matches "${String(a.target).slice(0, 80)}"; read the page for the exact labels`)
         ;({ x, y, name } = hit)
         await new Promise((r) => setTimeout(r, 150))
@@ -514,7 +533,18 @@ async function run(c, scopeKey) {
       // with no picture, so nothing about the field is kept.
       return { tab, password: true, value: { tab, ...(await evaluate(tab, focusedField, FIELD_LIMIT)) } }
     }
+    case "fill":
+    case "copy":
+    case "cut":
+    case "paste":
+    case "select":
+    case "check":
+    case "upload":
+      return editPage(tab, c.op, a)
+    case "wait":
+      return { tab, value: { tab, ...(await evaluate(tab, pageAction, c.op, a, FIELD_LIMIT, LOAD_WAIT_MS)) } }
     case "key": {
+      if (EDIT_KEYS.has(a.key)) return editPage(tab, EDIT_KEYS.get(a.key), a)
       await key(tab, a.key)
       await new Promise((r) => setTimeout(r, 200))
       return { tab, url: await tabURL(tab), thumb: c.person ? undefined : await thumb(tab), target: a.key, value: { tab, key: a.key, editable: c.person ? await evaluate(tab, focusedEditableKind) : undefined } }

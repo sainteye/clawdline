@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { runInNewContext } from "node:vm"
 
 const workerSource = await readFile(new URL("../../../extension/chrome/worker.js", import.meta.url), "utf8")
-const pageSource = await readFile(new URL("../../../extension/chrome/page.js", import.meta.url), "utf8")
+const page = await import("../../../extension/chrome/page.js")
 
 test("every successful type result is private even when focus classification is stale", async (t) => {
   for (const secret of [false, true]) for (const person of [false, true]) {
@@ -38,8 +38,8 @@ test("every successful type result is private even when focus classification is 
             return {}
           } },
       }
-      runInNewContext(pageSource.replaceAll("export function", "function") + "\n" + workerSource.replace(/^import .*$/m, ""),
-        {chrome, navigator:{userAgent:"test"}, setTimeout, clearTimeout})
+      runInNewContext(workerSource.replace(/^import .*$/m, ""),
+        {...page, chrome, navigator:{userAgent:"test"}, setTimeout, clearTimeout})
       // The worker connects after reading its folder marker (no fetch here).
       for (let i = 0; i < 50 && !receive; i++) await new Promise(resolve => setTimeout(resolve, 5))
       const result = await new Promise(resolve => {

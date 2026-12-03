@@ -1358,6 +1358,8 @@
   "capacityRow.browser.session_choices.what": "跨 daemon 重啟保留各 Session 的瀏覽器選擇，包含使用者明確指定。",
   "capacityRow.browser.stdin_text_bytes.full": "超過時會在輸入任何內容之前就被拒絕，並通知 Agent。內容本身從不記錄。",
   "capacityRow.browser.stdin_text_bytes.what": "Agent 一次能把多少機密交付的內容輸入到瀏覽器。",
+  "capacityRow.browser.upload_file_bytes.full": "超過上限的檔案會在附加前被拒絕。請選擇較小的檔案。",
+  "capacityRow.browser.upload_file_bytes.what": "瀏覽器命令列工具在編碼之前，可讀取使用者所指定單一附件的位元組數。",
   "capacityRow.browser.viewport_height.full": "更高的視窗在送到 Chrome 之前就會被拒絕；Agent 會收到允許的範圍。",
   "capacityRow.browser.viewport_height.what": "Agent 在分頁裡模擬的視窗最高可以是多少 CSS 像素。",
   "capacityRow.browser.viewport_width.full": "更寬的視窗在送到 Chrome 之前就會被拒絕；Agent 會收到允許的範圍。",
@@ -15426,5 +15428,10 @@
   "capacityRow.console.bot_project_catalog_retry_seconds.what": "機器連線或伺服器暫時中斷，讀不到 Project 名稱時，Bots 清單隔多久再讀一次。這段期間 Project 標題可能只寫「Project」，也沒有圖示。",
   "computer.why.computer_screen_locked": "螢幕已鎖定，請先解鎖這台電腦",
   "computer.screenLockedBanner": "這台電腦的螢幕已鎖定，請先解鎖後再觀看或執行電腦操作。",
-  "computer.floatResize": "縮放預覽視窗"
+  "computer.floatResize": "縮放預覽視窗",
+  "browserEditing.fieldTools": "編輯網頁欄位",
+  "browserEditing.selectAll": "全選欄位文字",
+  "browserEditing.clear": "清空欄位",
+  "browserEditing.undo": "復原",
+  "browserEditing.redo": "重做"
 }

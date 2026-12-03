@@ -1724,6 +1724,12 @@ clawdline browser read
 clawdline browser click <label>        # or --x <x> --y <y>
 clawdline browser type <text>
 clawdline browser key <name>
+clawdline browser fill --within <section> --label <field> --text <text>
+clawdline browser paste --text <text>
+clawdline browser select --label <field> <option>
+clawdline browser check --label <field> true
+clawdline browser wait <visible-text>
+clawdline browser upload --label <field> <file>
 clawdline browser scroll
 clawdline browser viewport mobile
 clawdline browser screenshot
@@ -1732,6 +1738,8 @@ clawdline browser release
 clawdline browser --help
 ```
 
+- Use the label shown by `read`. For repeated labels add `--within`; an empty `--text ''` clears a field. Check `verified`, then use `wait` to see the site's saved state.
+- Editing keys include `SelectAll`, `Clear`, `Copy`, `Cut`, `Undo` and `Redo`. Copy and cut return selected text. Paste takes explicit text. Upload attaches a user-specified file within the command-size budget.
 - `viewport mobile` switches to a responsive phone layout and reloads the page so the site serves its phone version; `viewport desktop` restores the window layout and reloads.
 - `close` closes your current tab (`--tab N` names another tab you own). `release` only gives up control and leaves the tab open. Neither may close a tab the person has taken over.
 - Prefer `read` and the labels it returns over coordinates. Take a screenshot only when you must
@@ -1739,7 +1747,7 @@ clawdline browser --help
 - `browser_person_controlling`: the person has taken the tab over. Wait; do not retry in a loop.
 - `browser_stopped`: the person stopped the Clawdline browser channel. Do not retry.
 - `browser_setup_required` or `browser_extension_missing`: the selected Chrome is not ready. Ask the person to set it up from Settings → Chrome. Do not invent installation success or silently substitute another browser for an explicit request.
-- `browser_extension_reload_required`: Chrome is connected and its Clawdline extension is too old for a scheduled open. Ask the person to follow the update steps in Settings → Chrome. With a stable-folder install, turn on Developer mode at `chrome://extensions` and click the reload arrow. An older one-off folder needs the one-time move to the stable folder.
+- `browser_extension_reload_required`: Chrome is connected and its Clawdline extension is too old for the requested operation. Ask the person to follow the update steps in Settings → Chrome. With a stable-folder install, turn on Developer mode at `chrome://extensions` and click the reload arrow. An older one-off folder needs the one-time move to the stable folder.
 - `browser_disabled`: this browser's automatic switch is off. Only the person's explicit request permits `--explicit` for this Session.
 - `browser_native_tools`: use your available native tools; this refusal did not execute a browser action.
 - `browser_session_busy` or `browser_tab_closing`: wait for the admitted operation; do not switch to replay it.

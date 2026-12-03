@@ -11,6 +11,7 @@ import { browserCall as defaultCall, type BrowserCall, type BrowserPanelTarget }
 import { createBrowserHandback } from "./browser-handback.js"
 import { openBrowserSetup } from "./BrowserSetup.js"
 import { BrowserViewport } from "./BrowserViewport.js"
+import { browserEditingWord } from "./browser-editing-words.js"
 import { BrowserComposer, type BrowserKeyboardHandle, type PageField } from "./BrowserComposer.js"
 import type { InputReceipt } from "./browser-keyboard.js"
 import { webAddress } from "./browser-address.js"
@@ -41,7 +42,7 @@ import "./browser-panel.css"
  */
 
 type TabInfo = { browser_mode?: string; tab: number; conversation: string; person: boolean; current: boolean }
-type Status = { owner?: string; mode?: string; enabled: boolean; person_open?: string; person_navigate?: boolean; status: { connected: boolean; stopped: boolean; state_error?: boolean; tabs: TabInfo[]; muted?: string[]; host?: { version?: string } } }
+type Status = { owner?: string; mode?: string; enabled: boolean; person_open?: string; person_navigate?: boolean; status: { connected: boolean; stopped: boolean; state_error?: boolean; tabs: TabInfo[]; muted?: string[]; host?: { version?: string; editing?: string } } }
 type Activity = { at: number; op: string; site?: string; url?: string; target?: string; text_length?: number; password?: boolean; ok: boolean; thumb: string }
 
 const OP_WORD: Record<string, Parameters<typeof nextWord>[0]> = {
@@ -454,6 +455,14 @@ export function BrowserPanel({ row = null, target: destination, open, onClose, a
           <div id="browser-tools" className="browser-tools" hidden={!toolsOpen}>
             <div className="browser-tools-head"><b>{nextWord("browserPanelTools")}</b><button type="button" onClick={() => setToolsOpen(false)} aria-label={L.strings.webClose}>×</button></div>
             <button type="button" className="browser-notify" aria-pressed={!muted} disabled={!writable || busy} onClick={() => void mute(!muted)}>{nextWord(muted ? "browserPanelNotifyOff" : "browserPanelNotifyOn")}</button>
+            {person && status?.status.host?.editing === "1" && <div className="browser-field-tools" role="group" aria-label={browserEditingWord("fieldTools")}>
+              {([
+                ["SelectAll", "selectAll"],
+                ["Clear", "clear"],
+                ["Undo", "undo"],
+                ["Redo", "redo"],
+              ] as const).map(([key, label]) => <button key={key} type="button" disabled={!writable || busy || controlBusy || otherDebugger} onClick={() => void act("key", { key })}>{browserEditingWord(label)}</button>)}
+            </div>}
             {activityList()}
             {target && <details className="browser-activity"><summary>{catalogWord("botBrowser","audit")}</summary>
               {auditError ? <p role="alert">{describe(auditError,"browserPanelReadFailed")}</p> : audit.length ? <ol>{audit.map((row,i)=><li key={row.at+":"+i}><span className="browser-activity-words"><b>{OP_WORD[row.op]?nextWord(OP_WORD[row.op]):row.op}</b><span>{row.site || address(row.url).host}</span><time>{new Date(row.at*1000).toLocaleTimeString()}</time></span></li>)}</ol> : <p>{catalogWord("botBrowser","auditEmpty")}</p>}

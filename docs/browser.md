@@ -40,7 +40,7 @@ replaces; otherwise it runs the binary that wrote it.
 ## Commands
 
 `open <url>`, `tabs`, `read`, `click <label>` or `click --x N --y N`, `type <text>` or `type --stdin`,
-`key <name>`, `scroll <down|up>`, `viewport <mobile|desktop>`, `screenshot [--out FILE]`,
+`key <name>`, `fill`, `copy`, `cut`, `paste`, `select`, `check`, `wait`, `upload`, `scroll <down|up>`, `viewport <mobile|desktop>`, `screenshot [--out FILE]`,
 `close [--tab N]`, `release`, `stop`, `audit [--limit N]` (default 50), `status`, and for setup
 `prepare`, `launch` and `install-host`. `--browser <mode>` chooses an automatically allowed browser
 for an action, and `--explicit` with it honours the person's explicit request for this Session
@@ -55,6 +55,32 @@ for an action, and `--explicit` with it honours the person's explicit request fo
 - `type --stdin` reads the text from standard input, for a Secret Handoff:
   `clawdline secret run <note> -- clawdline browser type --stdin`. It reads at most
   `browser.stdin_text_bytes` (16 KiB, `internal/domain/capacity/register_browser.go`).
+
+### Edit a draft or fill a form
+
+- Use the exact field label and, if it repeats, the enclosing accessible name shown as
+  `within` in `read`. For example, `clawdline browser fill --within "Second draft" --label "Message body" --text "Reply"`.
+  A duplicate exact label refuses the edit or click. An empty `--text ''` clears the field.
+- `key SelectAll`, `Clear`, `Copy`, `Cut`, `Undo` and `Redo` act on the active editable
+  control or a supplied label. Command and Ctrl editing aliases are accepted. `copy` and `cut`
+  return the visible selection as text, with a 16 KiB limit. `copy --label` can also read a
+  visible text element. Paste takes explicit text, and none of these operations accesses the
+  system clipboard. Password, card and one-time-code fields do not return copied text.
+- Check `value.verified` for the resulting field, then use `wait "Draft saved"` or
+  `wait --label <element>` to check the site's actual confirmation. The wait is read-only
+  and returns `matched: false` if the condition did not appear within the normal page-load
+  window. A field update alone does not establish that a draft was saved.
+- `select --label <field> <option>` chooses one native dropdown option by its visible label.
+  `check --label <field> <true|false>` sets a checkbox, radio or switch and returns its
+  observed state. A radio is deselected by choosing another radio in the group.
+- `upload --label <field> <file>` attaches only the named file. The CLI reads its bytes
+  under its own filesystem permissions. The command carries one filename and base64 data
+  under the existing 64 KiB command-argument budget (a file fits below 48 KiB). The extension
+  fills the file input and reports the bytes attached. Wait for the page's upload receipt
+  separately. Tool responses and the browser audit carry no attachment contents.
+- The Chrome extension advertises `editing: "1"` starting in 0.5.4. Update older connected
+  profiles before using these operations. The viewer's Tools menu exposes selection, clearing,
+  undo and redo while the person controls a compatible tab.
 
 ## What the bridge enforces
 

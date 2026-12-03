@@ -132,7 +132,7 @@ function fixture(): Server {
       // Without a tab the stand-in answers as a machine whose agents try
       // native tools first: the person may still open a tab in Chrome.
       const value = { ok: true, ...(navigationAvailable ? {person_navigate:true} : {}), mode: noTab ? "native" : channelMode, enabled: !noTab, person_open: channelMode, notify_new_site: true,
-        status: { host: { version: hostVersion }, connected: !noTab, stopped: false, person_tabs: person ? [TAB] : [], pending: 0, muted: muted ? [CONVERSATION] : [], tabs: headerCount === 0 || noTab ? [] : [{ tab: TAB, conversation: CONVERSATION, person, current: true }] } }
+        status: { host: { version: hostVersion, ...(hostVersion === "0.5.4" ? { editing: "1" } : {}) }, connected: !noTab, stopped: false, person_tabs: person ? [TAB] : [], pending: 0, muted: muted ? [CONVERSATION] : [], tabs: headerCount === 0 || noTab ? [] : [{ tab: TAB, conversation: CONVERSATION, person, current: true }] } }
       if (holdNextStatus) { holdNextStatus = false; await new Promise<void>(resolve => { heldStatus = resolve }) }
       return json(res, 200, value)
     }
@@ -540,6 +540,7 @@ for (const [name, width, height, ui] of [["desktop",1280,800,"zh-Hant"],["phone"
         const failedFrames = (await(await fetch(origin+"/__fixture/log")).json()).frames
         await until(`fetch('/__fixture/log').then(r=>r.json()).then(log=>log.frames>=${failedFrames + 2})`)
         assert.equal((await(await fetch(origin+"/__fixture/log")).json()).typed.filter((v:string)=>v==='未確認文字').length,1,"an uncertain input is never automatically retried")
+
       }
 
       if(name==="phone"){
@@ -556,6 +557,59 @@ for (const [name, width, height, ui] of [["desktop",1280,800,"zh-Hant"],["phone"
   })
 }
 
+
+test("phone field tools require takeover and a capable Chrome extension", async () => {
+  await fetch(origin + "/__fixture/reset")
+  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" })
+  const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true })
+  const run = async (expression: string) => {
+    const { result, exceptionDetails } = await browser.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId)
+    if (exceptionDetails) throw Error(exceptionDetails.exception?.description || exceptionDetails.text)
+    return result.value
+  }
+  const until = async (expression: string) => {
+    const deadline = Date.now() + 8000
+    while (!await run(expression)) {
+      if (Date.now() > deadline) assert.fail("did not reach " + expression)
+      await new Promise(resolve => setTimeout(resolve, 30))
+    }
+  }
+  try {
+    await browser.send("Page.enable", {}, sessionId)
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, sessionId)
+    const mark = browser.loadCount
+    await browser.send("Page.navigate", { url: `${origin}/?ui=zh-Hant#session=${SESSION}` }, sessionId)
+    await browser.loaded(sessionId, mark)
+    await until(`!!document.getElementById('session-browser')`)
+    await run(`document.getElementById('detail-actions-trigger').click()`)
+    await until(`!document.getElementById('session-browser')?.hidden`)
+    await run(`document.getElementById('session-more').click()`)
+    await run(`document.getElementById('session-browser').click()`)
+    await until(`!!document.querySelector('.browser-shot')`)
+    await run(`document.querySelector('.browser-tools-toggle').click()`)
+    assert.equal(await run(`!!document.querySelector('.browser-field-tools')`), false)
+    await run(`document.querySelector('.browser-take').click()`)
+    await until(`!!document.querySelector('.browser-who[data-person=true]')`)
+    assert.equal(await run(`!!document.querySelector('.browser-field-tools')`), false, "old extensions have no field editing controls")
+    await fetch(origin + "/__fixture/host-version?v=0.5.4")
+    await until(`!!document.querySelector('.browser-field-tools')`)
+    for (const [label, key] of [["全選欄位文字", "SelectAll"], ["清空欄位", "Clear"], ["復原", "Undo"], ["重做", "Redo"]]) {
+      const button = `Array.from(document.querySelectorAll('.browser-field-tools button')).find(el=>el.textContent===${JSON.stringify(label)})`
+      await until(`!!(${button}) && !(${button}).disabled && !!(${button}).getClientRects().length`)
+      await run(`(${button}).click()`)
+      await until(`fetch('/__fixture/log').then(r=>r.json()).then(log=>log.keys.at(-1)===${JSON.stringify(key)})`)
+    }
+    assert.equal(await run(`document.documentElement.scrollWidth <= innerWidth`), true)
+    if (shots) {
+      const { data } = await browser.send("Page.captureScreenshot", { format: "png" }, sessionId)
+      writeFileSync(join(shots, "field-editing-tools-zh-Hant-390.png"), Buffer.from(data, "base64"))
+    }
+    await run(`document.querySelector('.browser-take').click()`)
+    await until(`!document.querySelector('.browser-field-tools')`)
+  } finally {
+    await browser.send("Target.closeTarget", { targetId }).catch(() => {})
+  }
+})
 
 for (const [width, ui] of [[320, "zh-Hant"], [390, "zh-Hant"], [390, "en"], [1280, "en"]] as const) {
   test(`header options ${width} ${ui}: latest entrance, disclosure and available controls`, async () => {

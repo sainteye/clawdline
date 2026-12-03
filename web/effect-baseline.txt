@@ -177,7 +177,7 @@ web/console/src/project-assistants/RoutineHook.tsx	2	0	0
 web/console/src/project-assistants/Routines.tsx	4	0	1
 web/console/src/project-assistants/RuntimeSettings.tsx	2	0	1
 web/console/src/project-assistants/ThinkingOrb.tsx	1	0	0
-web/console/src/project-assistants/ThreadBrief.tsx	2	0	0
+web/console/src/project-assistants/ThreadBrief.tsx	1	0	0
 web/console/src/project-assistants/ThreadProgress.tsx	1	0	0
 web/console/src/project-assistants/Trace.tsx	2	0	2
 web/console/src/project-assistants/UnsentRetry.tsx	1	0	0

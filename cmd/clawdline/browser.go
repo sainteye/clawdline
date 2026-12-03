@@ -47,6 +47,14 @@ const browserUsage = `usage: clawdline browser <command>
   type <text> | --stdin          type into the focused field (Chinese included); --stdin reads a
                                  Secret Handoff: clawdline secret run <note> -- clawdline browser type --stdin
   key <name>                     Enter, Tab, Backspace, Escape, ArrowDown, ArrowUp, PageDown, PageUp
+  fill --label <field> --text <text>  replace the field; empty text clears it
+  key SelectAll|Clear|Copy|Cut|Undo|Redo  edit the active field or use --label
+  paste --text <text>            insert specified text; no system clipboard access
+  select --label <field> <option>  choose an option by its label
+  check --label <field> <true|false>  set a checkbox or radio button
+  wait <visible text> | --label <element>  wait for the page to show it
+  upload --label <field> <file>  attach one specified local file (command size limit applies)
+  --within <name>                scope a field label to a named form, dialog or section
   scroll <down|up>               scroll the page by about one screen
   viewport <mobile|desktop>      switch this tab's responsive layout and browser user agent
   screenshot [--out FILE]        save a JPEG of the tab and print its path
@@ -150,6 +158,9 @@ func browserArgs(op string, rest []string, stdin io.Reader, errOut io.Writer) (m
 	y := fs.Float64("y", -1, "y")
 	outFile := fs.String("out", "", "file")
 	fromStdin := fs.Bool("stdin", false, "read the text from standard input")
+	label := fs.String("label", "", "exact field or element label")
+	within := fs.String("within", "", "accessible name of the enclosing section")
+	editText := fs.String("text", "", "replacement or paste text")
 	browser := fs.String("browser", "", "native, isolated or user_chrome")
 	explicit := fs.Bool("explicit", false, "the person explicitly requested this browser for this Session")
 	if fs.Parse(rest) != nil {
@@ -180,6 +191,23 @@ func browserArgs(op string, rest []string, stdin io.Reader, errOut io.Writer) (m
 			return false
 		}
 		return true
+	}
+	if *label != "" {
+		args["label"] = *label
+	}
+	if *within != "" {
+		args["within"] = *within
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "text" {
+			args["text"] = *editText
+		}
+	})
+	if handled, ok := browserEditingArgs(op, fs.Args(), args, errOut); handled {
+		if !ok {
+			return nil, "", 2
+		}
+		return args, *outFile, 0
 	}
 	switch op {
 	case "open":
@@ -416,7 +444,7 @@ func relayBrowserHost(b *broker, mode, profile string, in io.Reader, out, errOut
 			if m.Hello != nil {
 				infoMu.Lock()
 				for k, v := range m.Hello {
-					if k == "version" || k == "browser" || (k == "scoped_tabs" && v == "1") || (k == "folder" && (v == "stable" || v == "revision")) {
+					if k == "version" || k == "browser" || ((k == "scoped_tabs" || k == "editing") && v == "1") || (k == "folder" && (v == "stable" || v == "revision")) {
 						info[k] = v
 					}
 				}

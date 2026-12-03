@@ -1448,6 +1448,11 @@
     "Note": true
   },
   {
+    "Name": "browser.upload_file_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "browser.viewport_height",
     "Known": true,
     "Note": true

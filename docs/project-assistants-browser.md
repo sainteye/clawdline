@@ -104,8 +104,11 @@ before its first admitted command, as they do to a Session.
 ## MCP
 
 `browser_status` takes no arguments. `browser_command` takes `op` (open, read,
-click, type, key, scroll, screenshot, viewport, release, close), optional `args`
-(the CLI's JSON arguments unchanged) and optional `browser_mode`. Unknown
+click, type, key, fill, copy, cut, paste, select, check, wait, upload, scroll, screenshot, viewport, release, close), optional `args`
+(the CLI's JSON arguments unchanged) and optional `browser_mode`. Editing operations use the same exact labels and optional `within` names as the CLI.
+Copy and cut return text to the current conversation. Paste carries explicitly supplied text.
+Upload carries the user-specified filename and base64 file bytes within the existing argument
+budget. Check each result's `verified` or `matched` field before reporting completion. Unknown
 fields are `pa_invalid`. A screenshot answers a text caption plus a standard MCP
 `image` content (`image/jpeg`, base64 as the extension produced it). A result
 that would not fit the existing owned-MCP frame answers

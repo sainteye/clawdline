@@ -1358,6 +1358,8 @@
   "capacityRow.browser.session_choices.what": "Remembers one browser choice per Session, including explicit choices, across daemon restarts.",
   "capacityRow.browser.stdin_text_bytes.full": "Longer input is refused before anything is typed, and the agent is told. The text itself is never recorded.",
   "capacityRow.browser.stdin_text_bytes.what": "How much text an agent may pass to the browser from a Secret Handoff in one go.",
+  "capacityRow.browser.upload_file_bytes.full": "The file is refused before the browser attaches it. Choose a smaller file.",
+  "capacityRow.browser.upload_file_bytes.what": "How many bytes the browser CLI reads from one user-specified attachment before encoding it.",
   "capacityRow.browser.viewport_height.full": "A taller viewport is refused before it reaches Chrome; the agent is told the allowed range.",
   "capacityRow.browser.viewport_height.what": "The tallest viewport, in CSS pixels, an agent may emulate in a tab.",
   "capacityRow.browser.viewport_width.full": "A wider viewport is refused before it reaches Chrome; the agent is told the allowed range.",
@@ -15426,5 +15428,10 @@
   "capacityRow.console.bot_project_catalog_retry_seconds.what": "How long the Bots list waits before reading a machine's Project names again after that read failed because the machine connection or server was briefly unavailable. Until then a Project heading may show only the word Project, without its mark.",
   "computer.why.computer_screen_locked": "the screen is locked; unlock this computer first",
   "computer.screenLockedBanner": "This computer's screen is locked. Unlock it first to watch or run computer control.",
-  "computer.floatResize": "Resize preview"
+  "computer.floatResize": "Resize preview",
+  "browserEditing.fieldTools": "Page field editing",
+  "browserEditing.selectAll": "Select all field text",
+  "browserEditing.clear": "Clear field",
+  "browserEditing.undo": "Undo",
+  "browserEditing.redo": "Redo"
 }
