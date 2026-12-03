@@ -10415,6 +10415,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "computer.driver_stderr_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 65536,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/agentdesktop.MaxStderrBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "computer.holder_lapse_seconds",
     "Class": "idempotency",
     "Unit": "seconds",
@@ -10582,6 +10601,26 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/app/computerbridge.MaxSnapshotDimension"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "computer.snapshot_elements",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 2000,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "cmd/clawdline.maxSnapshotElements"
     ]
   },
   {

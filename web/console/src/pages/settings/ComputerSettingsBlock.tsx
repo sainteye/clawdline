@@ -243,7 +243,9 @@ type RunAction = (key: string, work: () => Promise<{ settings?: ComputerSettings
 function ComputerReadiness({ status, driver, remote, blocked, busy, run, api }: {
   status: ComputerStatus | null; driver: "agent_desktop" | "cua_driver"; remote: boolean; blocked: boolean; busy: string | null; run: RunAction; api: ComputerApi
 }) {
-  const missing = missingReadiness(status)
+  const driverMatches = !status?.driver?.kind || status.driver.kind === driver
+  const effectiveStatus = status && !driverMatches ? { ...status, driver: { kind: driver, state: "unknown" } } : status
+  const missing = missingReadiness(effectiveStatus)
   const supported = status?.platform?.supported === true
   const driverLabel = `${cw("driver")} · ${driver === "cua_driver" ? "cua-driver" : "agent-desktop"}`
   // Granting happens only at that machine; say so once, under the first permission that is missing.
@@ -258,12 +260,12 @@ function ComputerReadiness({ status, driver, remote, blocked, busy, run, api }: 
   const ask = (key: string, which: "accessibility" | "screen_recording", label: ComputerWord) =>
     !remote && permissionWord(status, which) !== "granted" ? <button type="button" className="chip" disabled={blocked}
       onClick={() => void run(key, async () => { await api.requestPermission(which); return { said: cw("permissionAsked") } })}>{cw(label)}</button> : undefined
-  const install = status && status.driver?.state === "missing" && !status.quarantined ? <button type="button" className="chip" disabled={blocked}
+  const install = effectiveStatus && effectiveStatus.driver?.state === "missing" && !effectiveStatus.quarantined ? <button type="button" className="chip" disabled={blocked}
     onClick={() => void run("install", async () => { await api.installDriver(driver); return { said: cw("installed") } })}>{busy === "install" ? cw("installing") : cw("installDriver")}</button> : undefined
   return <section className="computer-card computer-ready" aria-labelledby="computer-ready-title">
     <h3 id="computer-ready-title">{cw("readiness")}</h3>
     {status && !supported ? <p className="said bad">{cw("platformUnsupported")}</p> : <ul className="computer-checks">
-      {check("driver", driverLabel, driverWord(status), missing.includes("driver"), install)}
+      {check("driver", driverLabel, driverWord(effectiveStatus), missing.includes("driver"), install)}
       {check("accessibility", cw("accessibility"), permissionWord(status, "accessibility"), missing.includes("accessibility"), ask("ax", "accessibility", "requestAccessibility"), localNote("accessibility"))}
       {check("screen", cw("screenRecording"), permissionWord(status, "screen_recording"), missing.includes("screen_recording"), ask("sr", "screen_recording", "requestScreenRecording"), localNote("screen_recording"))}
     </ul>}

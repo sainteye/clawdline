@@ -517,6 +517,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `computer.driver_download_bytes` | 67108864 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `computer.driver_extract_bytes` | 134217728 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `computer.driver_line_bytes` | 12582912 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `computer.driver_stderr_bytes` | 65536 | `bytes` | `coalesce` | `diagnostics` | — |
 | `computer.holder_lapse_seconds` | 20 | `seconds` | `expire` | `diagnostics, sender` | — |
 | `computer.lock_wait_seconds` | 30 | `seconds` | `refuse` | `diagnostics, sender` | — |
 | `computer.lock_waiters` | 16 | `rows` | `refuse` | `diagnostics, sender` | — |
@@ -526,6 +527,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `computer.settings_bytes` | 65536 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `computer.snapshot_bytes` | 524288 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `computer.snapshot_dimension` | 1280 | `pixels` | `refuse` | `diagnostics, sender` | — |
+| `computer.snapshot_elements` | 2000 | `rows` | `coalesce` | `diagnostics, sender` | — |
 | `computer.stdin_text_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `computer.target_snapshots` | 64 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `computer.target_windows` | 256 | `rows` | `evict_oldest` | `diagnostics` | — |

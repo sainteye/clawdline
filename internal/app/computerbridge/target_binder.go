@@ -114,10 +114,13 @@ func (b *Bridge) bindLocked(actor computer.Actor, tool string, args map[string]j
 		return bound{}, nil
 	}
 	if !restricted {
+		if str(args, "scope") == "desktop" && tool != computer.ToolGetDesktopState && !b.settings.AllowForeground {
+			return bound{}, computer.Refuse(computer.CodeForegroundNotAllowed, "desktop scope requires Allow foreground actions")
+		}
 		// No policy to enforce, but a target this turn reported still
-		// carries its process for the driver; an unknown one is passed on.
+		// carries its process and window for the driver; an unknown one is passed on.
 		if got, err := b.resolveLocked(args, epoch); err == nil {
-			return bound{pid: got.pid}, nil
+			return got, nil
 		}
 		return bound{}, nil
 	}
@@ -131,10 +134,20 @@ func (b *Bridge) bindLocked(actor computer.Actor, tool string, args map[string]j
 	if !apps[got.app] {
 		return bound{}, computer.Refuse(computer.CodeAppNotAllowed, "this app is not allowed")
 	}
-	if hasPoint(tool, args) && !b.opts.Platform.BackgroundPixelVerified {
-		return bound{}, computer.Refuse(computer.CodeTargetUnverified, "this platform cannot confine a pointer action to one window")
+	if hasPoint(tool, args) && !b.backgroundPixelVerifiedLocked() {
+		return bound{}, computer.Refuse(computer.CodeTargetUnverified, "this driver or platform cannot confine a pointer action to one window")
 	}
 	return got, nil
+}
+
+func (b *Bridge) backgroundPixelVerifiedLocked() bool {
+	if !b.opts.Platform.BackgroundPixelVerified {
+		return false
+	}
+	if rep, ok := b.opts.Driver.(interface{ BackgroundPixelVerified() bool }); ok {
+		return rep.BackgroundPixelVerified()
+	}
+	return true
 }
 
 func (b *Bridge) resolveLocked(args map[string]json.RawMessage, epoch uint64) (bound, error) {

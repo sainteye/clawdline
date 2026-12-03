@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -93,5 +94,54 @@ func TestInstallVerifyAndTamperDetection(t *testing.T) {
 	}
 	if _, err := verifyFor(dir, manifest, "test-target"); !errors.Is(err, ErrDriverIntegrityFailed) {
 		t.Fatalf("got %v, want ErrDriverIntegrityFailed", err)
+	}
+}
+
+func TestValidateArchiveEntryNameAndLimitedBuffer(t *testing.T) {
+	for _, bad := range []string{"", "/etc/passwd", "../evil", "a/../b", `dir\evil`, "bad\x00name"} {
+		if _, err := validateArchiveEntryName(bad); !errors.Is(err, ErrDriverIntegrityFailed) {
+			t.Fatalf("validateArchiveEntryName(%q) = %v, want ErrDriverIntegrityFailed", bad, err)
+		}
+	}
+	if base, err := validateArchiveEntryName("pkg/agent-desktop"); err != nil || base != "agent-desktop" {
+		t.Fatalf("validateArchiveEntryName valid = (%q, %v)", base, err)
+	}
+
+	b := limitedBuffer{limit: 4}
+	n, err := b.Write([]byte("abcdef"))
+	if err != nil || n != 6 || !b.overflow || b.buf.String() != "abcd" {
+		t.Fatalf("limitedBuffer overflow = (n=%d err=%v overflow=%v buf=%q)", n, err, b.overflow, b.buf.String())
+	}
+}
+
+func TestVerifyRejectsSymlinkedBinary(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, driverBinDirName)
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	realBin := filepath.Join(dir, "outside-bin")
+	if err := os.WriteFile(realBin, []byte("fake"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realBin, filepath.Join(bin, "agent-desktop")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	sum := sha256.Sum256([]byte("fake"))
+	manifest := releaseManifest{
+		Version: "1.4.0", Tag: "v1.4.0",
+		Targets: map[string]releaseTarget{
+			"test-target": {
+				Asset: "a.tar.gz", SHA256: "abc", Files: []string{"agent-desktop"},
+				BinarySHA256: map[string]string{"agent-desktop": hex.EncodeToString(sum[:])},
+			},
+		},
+	}
+	rec, _ := json.Marshal(recordFor(manifest, "test-target", manifest.Targets["test-target"]))
+	if err := os.WriteFile(filepath.Join(bin, installedRecordName), rec, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifyFor(dir, manifest, "test-target"); !errors.Is(err, ErrDriverIntegrityFailed) {
+		t.Fatalf("symlinked binary verifyFor = %v, want ErrDriverIntegrityFailed", err)
 	}
 }

@@ -2531,6 +2531,11 @@
     "Note": true
   },
   {
+    "Name": "computer.driver_stderr_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "computer.holder_lapse_seconds",
     "Known": true,
     "Note": true
@@ -2570,6 +2575,11 @@
   },
   {
     "Name": "computer.snapshot_dimension",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "computer.snapshot_elements",
     "Known": true,
     "Note": true
   },

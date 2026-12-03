@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os/exec"
 	"strings"
 	"sync"
@@ -53,8 +52,9 @@ func (d *ErrorDisp) DeliveryState() string {
 type Client struct {
 	stateDir string
 
-	mu      sync.Mutex
-	current *exec.Cmd
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 func New(stateDir string) *Client {
@@ -65,14 +65,23 @@ func (c *Client) Installed() bool {
 	return Installed(c.stateDir)
 }
 
-func (c *Client) QuarantineKill(context.Context) error {
+// QuarantineKill cancels any active agent-desktop subprocess and waits until
+// it exits or ctx expires, returning an error if termination could not be proved.
+func (c *Client) QuarantineKill(ctx context.Context) error {
 	c.mu.Lock()
-	cmd := c.current
+	cancel := c.cancel
+	done := c.done
 	c.mu.Unlock()
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
+	if cancel == nil || done == nil {
+		return nil
 	}
-	return nil
+	cancel()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("agent-desktop process did not stop before deadline: %w", ctx.Err())
+	}
 }
 
 // Run verifies the pinned binary and runs one agent-desktop command.
@@ -81,25 +90,41 @@ func (c *Client) Run(ctx context.Context, args []string, stdin string) (Envelope
 	if err != nil {
 		return Envelope{}, err
 	}
-	cmd := exec.CommandContext(ctx, exe, args...)
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	defer func() {
+		cancel()
+		c.mu.Lock()
+		if c.done == done {
+			c.cancel = nil
+			c.done = nil
+		}
+		c.mu.Unlock()
+		close(done)
+	}()
+
+	cmd := exec.CommandContext(runCtx, exe, args...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
-	var stdout, stderr limitedBuffer
-	stdout.limit = cuadriver.MaxResponseBytes
-	stderr.limit = 64 << 10
+	stdout := limitedBuffer{limit: cuadriver.MaxResponseBytes}
+	stderr := limitedBuffer{limit: MaxStderrBytes}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
 	c.mu.Lock()
-	c.current = cmd
-	c.mu.Unlock()
-	runErr := cmd.Run()
-	c.mu.Lock()
-	if c.current == cmd {
-		c.current = nil
+	if c.done != nil {
+		c.mu.Unlock()
+		return Envelope{}, ErrDriverBusy
 	}
+	c.cancel = cancel
+	c.done = done
 	c.mu.Unlock()
+
+	if err := cmd.Start(); err != nil {
+		return Envelope{}, fmt.Errorf("%w: %v", ErrNotDelivered, err)
+	}
+	runErr := cmd.Wait()
 
 	if stdout.overflow {
 		return Envelope{}, fmt.Errorf("%w: response exceeded %d bytes", ErrDriverProtocol, cuadriver.MaxResponseBytes)
@@ -131,14 +156,17 @@ type limitedBuffer struct {
 	overflow bool
 }
 
+// Write retains up to limit bytes and discards any excess without returning
+// io.ErrShortWrite, so the child process pipe always drains cleanly.
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.buf.Len()+len(p) > b.limit {
-		b.overflow = true
-		rem := b.limit - b.buf.Len()
-		if rem > 0 {
-			_, _ = b.buf.Write(p[:rem])
+	if b.buf.Len() < b.limit {
+		keep := b.limit - b.buf.Len()
+		if keep >= len(p) {
+			_, _ = b.buf.Write(p)
+			return len(p), nil
 		}
-		return len(p), io.ErrShortWrite
+		_, _ = b.buf.Write(p[:keep])
 	}
-	return b.buf.Write(p)
+	b.overflow = true
+	return len(p), nil
 }

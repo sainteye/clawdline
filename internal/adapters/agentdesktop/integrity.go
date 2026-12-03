@@ -7,8 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
 )
 
 type installedRecord struct {
@@ -53,11 +58,11 @@ func installedFor(stateDir string, manifest releaseManifest, key string) bool {
 		return false
 	}
 	bin := filepath.Join(stateDir, driverBinDirName)
-	if _, err := os.Stat(filepath.Join(bin, installedRecordName)); err != nil {
+	if info, err := os.Lstat(filepath.Join(bin, installedRecordName)); err != nil || !info.Mode().IsRegular() {
 		return false
 	}
 	for _, name := range target.Files {
-		info, err := os.Stat(filepath.Join(bin, name))
+		info, err := os.Lstat(filepath.Join(bin, name))
 		if err != nil || !info.Mode().IsRegular() {
 			return false
 		}
@@ -65,8 +70,8 @@ func installedFor(stateDir string, manifest releaseManifest, key string) bool {
 	return true
 }
 
-// Verify checks the installed receipt and every pinned binary's SHA-256 digest,
-// returning the absolute path of the agent-desktop executable.
+// Verify checks directory trust, the installed receipt, and every pinned
+// binary's SHA-256 digest before returning the resolved executable path.
 func Verify(stateDir string) (string, error) {
 	return verifyFor(stateDir, pinnedRelease(), currentTarget())
 }
@@ -76,49 +81,126 @@ func verifyFor(stateDir string, manifest releaseManifest, key string) (string, e
 	if !ok {
 		return "", ErrPlatformUnsupported
 	}
-	if stateDir == "" {
+	if stateDir == "" || len(target.Files) == 0 {
 		return "", ErrDriverMissing
 	}
 	bin := filepath.Join(stateDir, driverBinDirName)
-	raw, err := os.ReadFile(filepath.Join(bin, installedRecordName))
-	if errors.Is(err, os.ErrNotExist) {
+	primary := filepath.Join(bin, target.Files[0])
+	if _, err := os.Lstat(primary); errors.Is(err, os.ErrNotExist) {
+		if _, rerr := os.Lstat(filepath.Join(bin, installedRecordName)); !errors.Is(rerr, os.ErrNotExist) {
+			return "", fmt.Errorf("%w: installed executable is missing", ErrDriverIntegrityFailed)
+		}
 		return "", ErrDriverMissing
+	} else if err != nil {
+		return "", fmt.Errorf("%w: inspect executable: %v", ErrDriverIntegrityFailed, err)
 	}
+
+	root, err := filepath.EvalSymlinks(bin)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrDriverIntegrityFailed, err)
+		return "", fmt.Errorf("%w: resolve binary directory: %v", ErrDriverIntegrityFailed, err)
 	}
-	var rec installedRecord
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		return "", fmt.Errorf("%w: unreadable install receipt", ErrDriverIntegrityFailed)
+	if err := verifyDirectory(bin, false); err != nil {
+		return "", fmt.Errorf("%w: binary directory: %v", ErrDriverIntegrityFailed, err)
 	}
-	if rec.Version != manifest.Version || rec.Target != key || rec.ArchiveHash != target.SHA256 {
-		return "", fmt.Errorf("%w: installed version does not match pinned release", ErrDriverIntegrityFailed)
+
+	expected := recordFor(manifest, key, target)
+	if err := verifyRecord(root, expected); err != nil {
+		return "", err
 	}
+
+	var executable string
 	for _, name := range target.Files {
-		want := target.BinarySHA256[name]
-		got, err := fileSHA256(filepath.Join(bin, name))
+		p, f, err := openTrustedFile(root, name, true)
 		if errors.Is(err, os.ErrNotExist) {
-			return "", ErrDriverMissing
+			return "", fmt.Errorf("%w: missing companion %s", ErrDriverIntegrityFailed, name)
 		}
 		if err != nil {
-			return "", fmt.Errorf("%w: %v", ErrDriverIntegrityFailed, err)
+			return "", fmt.Errorf("%w: %s: %v", ErrDriverIntegrityFailed, name, err)
 		}
-		if got != want {
+		got, hashErr := hashBounded(f)
+		f.Close()
+		if hashErr != nil {
+			return "", fmt.Errorf("%w: %s: %v", ErrDriverIntegrityFailed, name, hashErr)
+		}
+		if got != expected.BinarySHA256[name] || got == "" {
 			return "", fmt.Errorf("%w: digest mismatch for %s", ErrDriverIntegrityFailed, name)
 		}
+		if executable == "" {
+			executable = p
+		}
 	}
-	return filepath.Join(bin, target.Files[0]), nil
+	return executable, nil
 }
 
-func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
+func verifyRecord(root string, expected installedRecord) error {
+	_, f, err := openTrustedFile(root, installedRecordName, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrDriverMissing
+	}
+	if err != nil {
+		return fmt.Errorf("%w: installation receipt: %v", ErrDriverIntegrityFailed, err)
+	}
+	defer f.Close()
+	// The pinned receipt holds fixed-size metadata and at most two hashes.
+	raw, err := io.ReadAll(io.LimitReader(f, 4097))
+	var rec installedRecord
+	if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &rec) != nil ||
+		rec.Version != expected.Version || rec.Tag != expected.Tag ||
+		rec.Target != expected.Target || rec.Asset != expected.Asset ||
+		rec.ArchiveHash != expected.ArchiveHash ||
+		!slices.Equal(rec.Files, expected.Files) ||
+		!maps.Equal(rec.BinarySHA256, expected.BinarySHA256) {
+		return fmt.Errorf("%w: installation receipt does not match pinned release", ErrDriverIntegrityFailed)
+	}
+	return nil
+}
+
+func openTrustedFile(root, name string, executable bool) (string, *os.File, error) {
+	dest, err := filepath.EvalSymlinks(filepath.Join(root, name))
+	if err != nil {
+		return "", nil, err
+	}
+	rel, err := filepath.Rel(root, dest)
+	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", nil, errors.New("symlink escapes the binary directory")
+	}
+	if rel != name {
+		return "", nil, errors.New("driver files must occupy their pinned paths")
+	}
+	info, err := os.Lstat(dest)
+	if err != nil {
+		return "", nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return "", nil, errors.New("driver file is not regular")
+	}
+	f, err := os.Open(dest)
+	if err != nil {
+		return "", nil, err
+	}
+	actual, err := f.Stat()
+	switch {
+	case err != nil:
+	case !os.SameFile(info, actual):
+		err = errors.New("driver file changed while opening")
+	default:
+		err = verifyFileTrust(f, actual, executable, false)
+	}
+	if err != nil {
+		f.Close()
+		return "", nil, err
+	}
+	return dest, f, nil
+}
+
+func hashBounded(r io.Reader) (string, error) {
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(r, cuadriver.MaxExtractBytes+1))
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
+	if n > cuadriver.MaxExtractBytes {
+		return "", fmt.Errorf("%w: binary exceeds extract bound", ErrDriverIntegrityFailed)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

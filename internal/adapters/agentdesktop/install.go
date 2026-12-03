@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -33,7 +34,7 @@ type InstallOptions struct {
 }
 
 // Install downloads and verifies the pinned agent-desktop release for this
-// platform into a private directory under StateDir.
+// platform into a private 0700 directory under StateDir.
 func Install(ctx context.Context, opts InstallOptions) error {
 	return installRelease(ctx, opts, pinnedRelease(), currentTarget())
 }
@@ -49,11 +50,10 @@ func installRelease(ctx context.Context, opts InstallOptions, manifest releaseMa
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 
-	bin := filepath.Join(opts.StateDir, driverBinDirName)
-	if err := os.MkdirAll(bin, 0o700); err != nil {
+	bin, err := privateDirectory(opts.StateDir, driverBinDirName)
+	if err != nil {
 		return err
 	}
-	_ = os.Chmod(bin, 0o700)
 
 	stage, err := os.MkdirTemp(bin, ".agent-desktop-install-")
 	if err != nil {
@@ -86,18 +86,46 @@ func installRelease(ctx context.Context, opts InstallOptions, manifest releaseMa
 		return err
 	}
 	recordStage := filepath.Join(stage, installedRecordName)
-	if err := os.WriteFile(recordStage, recordBytes, 0o600); err != nil {
+	if err := writeStaged(recordStage, 0o600, strings.NewReader(string(recordBytes))); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	unlock, err := lockFile(filepath.Join(bin, ".agent-desktop-install.lock"))
+	if err != nil {
+		return err
+	}
+	defer unlock.Close()
+
 	for _, name := range names {
-		if err := os.Rename(filepath.Join(stage, name), filepath.Join(bin, name)); err != nil {
+		if err := replaceFile(filepath.Join(stage, name), filepath.Join(bin, name)); err != nil {
 			return err
 		}
 	}
-	return os.Rename(recordStage, filepath.Join(bin, installedRecordName))
+	if err := syncDirectory(bin); err != nil {
+		return err
+	}
+	if err := replaceFile(recordStage, filepath.Join(bin, installedRecordName)); err != nil {
+		return err
+	}
+	return syncDirectory(bin)
+}
+
+func writeStaged(dst string, mode os.FileMode, r io.Reader) error {
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(f, r); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func downloadArchive(ctx context.Context, url, expectedSHA256 string, dst io.Writer) error {
@@ -130,6 +158,22 @@ func downloadArchive(ctx context.Context, url, expectedSHA256 string, dst io.Wri
 	return nil
 }
 
+func validateArchiveEntryName(name string) (string, error) {
+	if name == "" || strings.ContainsRune(name, '\x00') || strings.Contains(name, "\\") || path.IsAbs(name) {
+		return "", fmt.Errorf("%w: unsafe archive entry %q", ErrDriverIntegrityFailed, name)
+	}
+	for _, seg := range strings.Split(name, "/") {
+		if seg == ".." {
+			return "", fmt.Errorf("%w: unsafe archive entry %q", ErrDriverIntegrityFailed, name)
+		}
+	}
+	base := path.Base(name)
+	if base == "" || base == "." || base == ".." || strings.ContainsAny(base, `/\`) {
+		return "", fmt.Errorf("%w: unsafe archive entry %q", ErrDriverIntegrityFailed, name)
+	}
+	return base, nil
+}
+
 func extractTarGz(r io.Reader, stage string, target releaseTarget) ([]string, error) {
 	want := make(map[string]string, len(target.Files))
 	for _, f := range target.Files {
@@ -160,9 +204,9 @@ func extractTarGz(r io.Reader, stage string, target releaseTarget) ([]string, er
 		if hdr.Typeflag != tar.TypeReg {
 			return nil, fmt.Errorf("%w: unexpected archive entry type %d", ErrDriverIntegrityFailed, hdr.Typeflag)
 		}
-		base := filepath.Base(hdr.Name)
-		if base == "." || base == ".." || strings.Contains(hdr.Name, "..") {
-			return nil, fmt.Errorf("%w: unsafe archive entry %q", ErrDriverIntegrityFailed, hdr.Name)
+		base, err := validateArchiveEntryName(hdr.Name)
+		if err != nil {
+			return nil, err
 		}
 		expectedDigest, ok := want[base]
 		if !ok || expectedDigest == "" {
@@ -181,9 +225,13 @@ func extractTarGz(r io.Reader, stage string, target releaseTarget) ([]string, er
 		h := sha256.New()
 		remaining := cuadriver.MaxExtractBytes - total
 		n, copyErr := io.Copy(io.MultiWriter(f, h), io.LimitReader(tr, remaining+1))
+		syncErr := f.Sync()
 		closeErr := f.Close()
 		if copyErr != nil {
 			return nil, copyErr
+		}
+		if syncErr != nil {
+			return nil, syncErr
 		}
 		if closeErr != nil {
 			return nil, closeErr

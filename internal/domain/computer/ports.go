@@ -15,6 +15,15 @@ type CallRequest struct {
 	// snapshot an element_token or window_id names); 0 when nothing was bound.
 	// The driver adapter forwards it to tools that address a process.
 	PID int `json:"pid,omitempty"`
+	// WindowID is the window the bridge bound the target to (from window_id,
+	// capture_id, or element_token's snapshot); empty when unbound.
+	WindowID string `json:"window_id,omitempty"`
+	// LockEpoch is the bridge lock epoch (for agent calls) or control epoch
+	// (for person takeover calls) under which this request was admitted.
+	LockEpoch uint64 `json:"lock_epoch,omitempty"`
+	// Person is true when the call originated from the person's live takeover
+	// panel rather than an autonomous agent.
+	Person bool `json:"person,omitempty"`
 }
 
 // CallResponse is the driver's answer. Result is the tool's JSON; Image is an

@@ -17,14 +17,14 @@ func computerOperationCases() []operationCase {
 		{"computer-audit", "GET", "audit", ""},
 		{"computer-preview", "GET", "preview", ""},
 		{"computer-approval", "POST", "approval", `{"decision":"once","id":"approval-1"}`},
-		{"computer-settings-write", "POST", "settings", `{"enabled":false}`},
+		{"computer-settings-write", "POST", "settings", `{"driver":"agent_desktop","enabled":false}`},
 		{"computer-control", "POST", "control", `{"action":"takeover","panel_id":"panel-1"}`},
 		{"computer-stop", "POST", "stop", `{}`},
 		{"computer-resume", "POST", "resume", `{"clear_quarantine":true}`},
 		{"computer-person-snapshot", "POST", "person/snapshot", `{"panel_id":"panel-1"}`},
 		{"computer-person-input", "POST", "person/input", `{"args":{"text":"test"},"control_epoch":1,"panel_id":"panel-1","snapshot_epoch":2,"tool":"type_text"}`},
 		{"computer-setup-request-permission", "POST", "setup/request-permission", `{"permission":"accessibility"}`},
-		{"computer-setup-install-driver", "POST", "setup/install-driver", `{}`},
+		{"computer-setup-install-driver", "POST", "setup/install-driver", `{"driver":"agent_desktop"}`},
 	} {
 		c := operationCase{
 			word: tc.word, body: map[string]any{"type": tc.word, "session": MachineReplySession, "request": "computer-request"},

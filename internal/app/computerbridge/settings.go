@@ -94,6 +94,16 @@ func (b *Bridge) UpdateSettings(s computer.Settings) error {
 		s.Stopped = true
 	}
 	s.Driver = s.Driver.Effective()
+	if s.Driver != prev.Driver {
+		if b.quarantined {
+			b.mu.Unlock()
+			return computer.Refuse(computer.CodeDriverQuarantined, "clear quarantine before switching computer driver")
+		}
+		if b.inFlight > 0 {
+			b.mu.Unlock()
+			return computer.Refuse(computer.CodeBusy, "wait for the running computer action to finish before switching driver")
+		}
+	}
 	s.UpdatedAt = b.opts.Now()
 	b.settings = s
 	if !s.Enabled {

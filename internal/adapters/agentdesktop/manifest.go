@@ -11,6 +11,11 @@ import (
 	"runtime"
 )
 
+const (
+	// MaxStderrBytes caps captured stderr from one agent-desktop command.
+	MaxStderrBytes = 64 << 10
+)
+
 var (
 	ErrDriverMissing         = errors.New("computer_driver_missing")
 	ErrDriverIntegrityFailed = errors.New("computer_driver_integrity_failed")
@@ -18,7 +23,6 @@ var (
 	ErrDriverBusy            = errors.New("computer_driver_busy")
 	ErrDriverUnavailable     = errors.New("computer_driver_unavailable")
 	ErrDriverProtocol        = errors.New("computer_driver_protocol_error")
-	ErrDriverRefused         = errors.New("computer_driver_refused")
 	ErrNotDelivered          = errors.New("computer_driver_not_delivered")
 )
 

@@ -61,6 +61,8 @@ type cuaDriver struct {
 	cache   driverWireCache
 }
 
+func (d *cuaDriver) BackgroundPixelVerified() bool { return true }
+
 func (d *cuaDriver) ListTools(ctx context.Context) ([]string, error) {
 	tools, err := d.client.ListTools(ctx)
 	if err != nil {
