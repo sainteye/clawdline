@@ -11701,6 +11701,7 @@
   "projectAssistants.fixBotsOff": "在那台機器的 Clawdline 設定裡開啟「持續助理（Bots）」。",
   "projectAssistants.fixCloudOff": "在那台機器的 Clawdline 設定裡打開「從 Clawdline Cloud 操作」。",
   "projectAssistants.fixOffline": "確認那台機器開著，而且 Clawdline 正在執行。",
+  "projectAssistants.folderPathUnavailable": "此瀏覽器不提供資料夾的路徑。請把資料夾拖放到 Clawdline App，或直接輸入路徑。",
   "projectAssistants.foldersUnsupported": "請個別附加一般檔案，目前不支援資料夾。",
   "projectAssistants.forget": "忘記所選來源",
   "projectAssistants.memoryForgetFresh": "忘記後，這個 Bot 會開始新的對話，只帶著仍記得的內容。",

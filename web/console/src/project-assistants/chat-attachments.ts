@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
 import { useChatFileDrop } from "./chat-file-drop"
+import { droppedDirectoryReferences, nativeDroppedPaths, type DroppedFiles } from "../session/file-drop.js"
 import { pictureDataURL } from "./client"
 import { sameConversation, type HeldOutcome, type ViewState } from "./view-state"
 import { admittedMessage } from "./chat-observation"
@@ -64,6 +65,7 @@ function attachFiles(c:AttachStep,selected:readonly File[]) {
 export interface ChatAttachmentsInputs {
   attachmentsFor: (held: HeldOutcome) => string
   busy: boolean
+  changeText: (value: string) => void
   clearPendingAttachments: (held: HeldOutcome) => void
   data: W.ProjectAssistantGetResponse | null
   draftKey: string
@@ -99,7 +101,7 @@ export interface ChatAttachmentsInputs {
 }
 
 export function useChatAttachments(c:ChatAttachmentsInputs) {
-  const {attachmentsFor,busy,clearPendingAttachments,data,draftKey,enabled,entryDraft,error,fail,images,legacyBlocked,marker,messages,quote,receipt,reconnecting,recoveringID,recoveryKey,repaintJournal,scope,setDraftDurable,setImages,setQuote,setRecoveringID,setSending,setUnknown,source,text,thread,timeline,unknown,valid,view,w}=c
+  const {attachmentsFor,busy,changeText,clearPendingAttachments,data,draftKey,enabled,entryDraft,error,fail,images,legacyBlocked,marker,messages,quote,receipt,reconnecting,recoveringID,recoveryKey,repaintJournal,scope,setDraftDurable,setImages,setQuote,setRecoveringID,setSending,setUnknown,source,text,thread,timeline,unknown,valid,view,w}=c
   const [files,setFiles]=useState<DraftInput[]>([]),[filesLost,setFilesLost]=useState(()=>{try{return localStorage.getItem(marker)==="selected"}catch{return true}})
   const [uploading,setUploading]=useState(""),[fileError,setFileError]=useState("")
   const uploadControl=useRef<AbortController|null>(null)
@@ -142,13 +144,26 @@ export function useChatAttachments(c:ChatAttachmentsInputs) {
   const attachmentsEnabled=(canAttach||canInput)&&enabled&&!unknown&&!busy&&!legacyBlocked()
   const attach=(selected:readonly File[])=>attachFiles({attachmentsEnabled,valid,setFileError,w,canAttach,canInput,addFiles,setReadingImages,imageReads,setImages,fail},selected)
 
+  const liveDraft=useRef(draftKey)
+  liveDraft.current=draftKey
+  // A folder is not uploaded: its path joins the message, as it does in a Session, and the Bot reads it on its machine.
+  const addFolderPaths=(drop:DroppedFiles)=>{
+    const target=draftKey
+    void nativeDroppedPaths().then(native=>{
+      if(!valid()||liveDraft.current!==target)return
+      const paths=droppedDirectoryReferences(drop,native)
+      if(!paths){setFileError(w.folderPathUnavailable);return}
+      const draft=composerState.current.text
+      changeText(draft+(draft&&!/\s$/.test(draft)?" ":"")+paths+" ");setFileError("")
+    })
+  }
   const offline=reconnecting||error==="pa_offline"||!!data&&data.source.state==="offline"
   // The + stays visible where attaching is refused, so the person can still find it;
   // tapping it explains and asks for the status again.
   const attachRefusal=thread||canAttach||canInput?"":offline?w.dropBlockedOffline:w.attachNeedsUpdate
   const {dropTarget,dragHandlers}=useChatFileDrop({thread:!!thread,canAttach,canInput,
     offline,
-    readOnly:!enabled||unknown||legacyBlocked(),busy,accepting:attachmentsEnabled},w,attach,()=>setFileError(w.foldersUnsupported))
+    readOnly:!enabled||unknown||legacyBlocked(),busy,accepting:attachmentsEnabled},w,attach,addFolderPaths)
   useEffect(()=>{
     const held=view.heldOutcomes.get(draftKey)
     if(!held||held.intent.command.operation!=="send"||!admittedMessage(held.intent as W.ProjectAssistantSendRequest,held.receipt,messages))return

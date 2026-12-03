@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
+import { droppedFiles, type DroppedFiles } from "../session/file-drop.js"
 import type { Words } from "./words"
 
 /** What decides whether a file dragged over the chat can land. */
@@ -31,9 +32,9 @@ export function dropRefusal(state:ChatDropState,transfer:DataTransfer,w:Words) {
 
 /**
  * The chat's file drop target: handlers for its surface and the overlay state.
- * A dropped folder calls `folder`; dropped files go to `attach`.
+ * Dropped files go to `attach`; a drop holding folders also calls `folders`, which adds their paths.
  */
-export function useChatFileDrop(state:ChatDropState,w:Words,attach:(files:File[])=>void,folder:()=>void) {
+export function useChatFileDrop(state:ChatDropState,w:Words,attach:(files:File[])=>void,folders:(drop:DroppedFiles)=>void) {
   const [dropTarget,setDropTarget]=useState<{refusal:string}|null>(null),dragDepth=useRef(0)
   const showDropTarget=(transfer:DataTransfer)=>{const refusal=dropRefusal(state,transfer,w);setDropTarget(old=>old?.refusal===refusal?old:{refusal});return refusal}
   const endFileDrag=useCallback(()=>{dragDepth.current=0;setDropTarget(null)},[])
@@ -49,10 +50,12 @@ export function useChatFileDrop(state:ChatDropState,w:Words,attach:(files:File[]
     if(!fileDrag(transfer))return
     event.preventDefault()
     if(state.thread||!state.accepting)return
-    const items=Array.from(transfer.items??[])
-    if(items.some(item=>item.webkitGetAsEntry?.()?.isDirectory)){folder();return}
+    // The drag data expires with the event, so the folder names are read before anything waits.
+    const drop=droppedFiles(transfer),names=new Set(drop.directories)
     const selected=Array.from(transfer.files)
-    attach(selected.length?selected:items.flatMap(item=>{const file=item.getAsFile();return file?[file]:[]}))
+    const files=(selected.length?selected:Array.from(transfer.items??[]).flatMap(item=>{const file=item.getAsFile();return file?[file]:[]})).filter(file=>!names.has(file.name))
+    if(files.length||!names.size)attach(files)
+    if(names.size)folders(drop)
   }
   const dragHandlers={
     onDragEnter:(e:DragEvent<HTMLDivElement>)=>{if(!fileDrag(e.dataTransfer))return;e.preventDefault();dragDepth.current++;showDropTarget(e.dataTransfer)},

@@ -273,3 +273,9 @@ with shell quoting for spaces and metacharacters. Dropping never sends a message
 Browser-only drops use supplied file URLs or relative paths; when only names are
 available, the composer inserts those names and explains the limitation. Paths
 refer to the machine where the drag originated, including in the Cloud view.
+
+A Bot chat uploads dropped files as attachments, so only a dropped folder becomes a
+path there: it is appended to the message draft with the same quoting, and files in
+the same drop are still attached. When the browser supplies no path, the chat adds
+nothing and says that the folder must be dropped in the app or its path typed; a
+bare folder name would not tell the Bot where to look.

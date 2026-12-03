@@ -17,7 +17,7 @@ export function droppedFiles(data: DataTransfer) {
       return url.protocol === "file:" && (!url.host || url.host === "localhost") ? [decodeURIComponent(url.pathname)] : []
     } catch { return [] }
   })
-  return { pictures, references, uris }
+  return { pictures, references, uris, directories: [...directories] }
 }
 
 export type DroppedFiles = ReturnType<typeof droppedFiles>
@@ -41,6 +41,16 @@ export function droppedReferences(drop: DroppedFiles, nativePaths: readonly stri
     }
   }
   return { text: paths.map(quoteDroppedPath).join(" "), namesOnly }
+}
+
+/**
+ * The dropped directories' paths alone, quoted for a message; "" when the
+ * browser exposed only their names.
+ */
+export function droppedDirectoryReferences(drop: DroppedFiles, nativePaths: readonly string[] = []): string {
+  const names = new Set(drop.directories)
+  return (nativePaths.length ? nativePaths : drop.uris).map(path => path.replace(/(?<=.)[\\/]+$/, ""))
+    .filter(path => names.has(path.split(/[\\/]/).pop() ?? "")).map(quoteDroppedPath).join(" ")
 }
 
 export async function nativeDroppedPaths(): Promise<string[]> {

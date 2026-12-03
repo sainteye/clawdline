@@ -109,6 +109,34 @@ try{
   })
   await context.close()
  }
+ // A scripted drag cannot hold a real directory, so the entry and the app's path bridge are stood in for.
+ const folderDrop=(page,paths)=>page.evaluate(paths=>{
+  DataTransferItem.prototype.webkitGetAsEntry=function(){const file=this.getAsFile();return file?{name:file.name,isDirectory:!file.type}:null}
+  if(paths)window.webkit={messageHandlers:{clawdlineDroppedPaths:{postMessage:async()=>paths}}}
+ },paths)
+ {
+  const {context,page}=await open()
+  await folderDrop(page,["/Users/me/Downloads/文件與PDF","/Users/me/Downloads/photo.png"])
+  await check("folder: its path joins the message and the picture beside it is attached",async()=>{
+   await page.locator(field).fill("Sort these")
+   await gesture(page,[["dragenter",scroll],["dragover",scroll],["drop",scroll]],{files:[{name:"文件與PDF",type:""},{name:"photo.png",type:"image/png"}]})
+   await page.waitForFunction(selector=>document.querySelector(selector).value==="Sort these '/Users/me/Downloads/文件與PDF' ",field,{timeout:5000})
+   await page.locator(".pa-pictures .pa-picture").first().waitFor({timeout:5000})
+   assert.equal(await page.locator(".pa-pictures .pa-picture").count(),1)
+  })
+  await page.screenshot({path:path.join(artifacts,"drop-folder-1280.png")})
+  await context.close()
+ }
+ {
+  const {context,page}=await open()
+  await folderDrop(page,null)
+  await check("folder: a browser that withholds the path says so and leaves the message alone",async()=>{
+   await gesture(page,[["dragenter",scroll],["dragover",scroll],["drop",scroll]],{files:[{name:"project",type:""}]})
+   await page.getByText(/does not expose a folder's path/).waitFor({timeout:5000})
+   assert.equal(await page.locator(field).inputValue(),"")
+  })
+  await context.close()
+ }
  for(const [state,reason] of [["readonly",/read-only/],["offline",/offline/]]){
   const context=await browser.newContext({viewport:{width:1280,height:800},deviceScaleFactor:2}),page=await context.newPage()
   await page.goto(`${origin}/?state=${state}`)

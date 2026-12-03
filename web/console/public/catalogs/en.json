@@ -11701,6 +11701,7 @@
   "projectAssistants.fixBotsOff": "Turn on Persistent Bots in that machine's Clawdline settings.",
   "projectAssistants.fixCloudOff": "Turn on operation from Clawdline Cloud in that machine's Clawdline settings.",
   "projectAssistants.fixOffline": "Check that the machine is on and Clawdline is running there.",
+  "projectAssistants.folderPathUnavailable": "This browser does not expose a folder's path. Drop the folder in the Clawdline app, or type its path.",
   "projectAssistants.foldersUnsupported": "Attach regular files individually; folders are not supported.",
   "projectAssistants.forget": "Forget selected sources",
   "projectAssistants.memoryForgetFresh": "Forgetting starts a fresh conversation for this Bot that carries only what is still remembered.",

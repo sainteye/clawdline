@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { droppedFiles, droppedReferences, quoteDroppedPath } from "./file-drop.ts"
+import { droppedDirectoryReferences, droppedFiles, droppedReferences, quoteDroppedPath } from "./file-drop.ts"
 
 function drag(files: File[], uris = "", directories: string[] = []): DataTransfer {
   return { files, items: directories.map(name => ({ webkitGetAsEntry: () => ({ name, isDirectory: true }) })),
@@ -38,4 +38,15 @@ test("spaces, quotes, newlines and shell substitutions remain literal paths", ()
   assert.equal(quoteDroppedPath("/tmp/it's $(danger); a\nfile"), "'/tmp/it'\\''s $(danger); a\nfile'")
   assert.equal(quoteDroppedPath("/tmp/正常檔案.txt"), "'/tmp/正常檔案.txt'")
   assert.equal(quoteDroppedPath("/tmp/plain.txt"), "/tmp/plain.txt")
+})
+
+test("a Bot chat takes the dropped folders' paths and leaves the files beside them to be attached", () => {
+  const drop = droppedFiles(drag([new File(["pdf"], "notes.pdf")], "", ["文件與PDF", "plain"]))
+  assert.equal(droppedDirectoryReferences(drop, ["/Users/me/Downloads/文件與PDF", "/Users/me/Downloads/notes.pdf", "/Users/me/plain/"]),
+    "'/Users/me/Downloads/文件與PDF' /Users/me/plain")
+})
+
+test("a folder whose path the browser withholds adds nothing to a Bot message", () => {
+  assert.equal(droppedDirectoryReferences(droppedFiles(drag([], "", ["project"]))), "")
+  assert.equal(droppedDirectoryReferences(droppedFiles(drag([], "file:///tmp/project/\r\nfile:///tmp/notes.txt", ["project"]))), "/tmp/project")
 })
