@@ -1505,7 +1505,10 @@ clawdline browser --help
 `window-state --window ID [--no-image|--save-image PATH]`、`click --element TOKEN`、
 `invoke-menu --window ID <選單> <項目>...`、`type --element TOKEN <text>`、
 `press-key --window ID <key>`、`hotkey --window ID <k>...`、`scroll`、
-`release --lock-epoch N`、`stop`、`audit`；`clawdline computer --help`）。先在背景、先用
+`release --lock-epoch N`、`stop`、`audit`；`clawdline computer --help`）。**每次嘗試使用電腦前都要先問**：
+除了 `status` 以外，執行任何指令之前，先在對話中告訴使用者你想在他的電腦上做什麼、用哪個 App、為什麼，
+並等使用者送出回覆。使用者同意後才執行指令，即使這項工作是使用者要求的也一樣，因為指令會在他的機器上
+跳出核准請求。設定已開啟、先前的核准、建議回覆都不算同意；換新工作或釋放電腦後要再問一次。先在背景、先用
 `element_token` 操作；選單列項目（`AXMenuItem`）請用 `invoke-menu`，不要用 `click --element`，
 也不要自行傳 `pid`（Clawdline 會由視窗綁定自動帶入）。需要前景輸入的操作（例如 Finder 改名或拖曳）
 可加 `--foreground`（須使用者於設定開啟「允許前景操作」）。同一時間只有一個持有者：`computer_busy` 會說是誰。

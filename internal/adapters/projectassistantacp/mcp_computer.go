@@ -44,6 +44,7 @@ func (s *ownedMCPServer) hostBoundTools(ctx context.Context) []any {
 }
 
 const computerCallDescription = "Run one computer tool on this machine's desktop, in the apps the person allowed for you. " +
+	"Before the first call of a task, tell the person in the conversation what you want to do on their computer, in which app and why, and end your turn; call this only after they agree, even when they requested the task, because the call raises an approval request on their machine. Ask again for a new task. " +
 	"Work in the background: read list_apps, list_windows and get_window_state first, and act on an element_token from the latest window state rather than on pixels. " +
 	"If get_window_state answers computer_result_too_large, call it again with include_screenshot false or a smaller max_elements. " +
 	"Never type a password, code or card number: call computer_request_takeover for a sign-in, CAPTCHA, payment or any confirmation with consequences, and end your turn. " +

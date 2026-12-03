@@ -1741,7 +1741,12 @@ Session may drive allowed desktop apps with `clawdline computer` (`status`, `lis
 `list-windows`, `window-state --window ID [--no-image|--save-image PATH]`, `click --element TOKEN`,
 `invoke-menu --window ID <menu> <item>...`, `type --element TOKEN <text>`,
 `press-key --window ID <key>`, `hotkey --window ID <k>...`, `scroll`, `release --lock-epoch N`,
-`stop`, `audit`; `clawdline computer --help`). Work in the background and on `element_token`s first;
+`stop`, `audit`; `clawdline computer --help`). **Ask before every attempt**: before any command
+other than `status`, tell the person in the conversation what you want to do on their computer,
+in which app and why, and wait for their sent reply. Run a command only after they agree, even
+when they requested the task, because that command raises the approval request on their machine.
+The setting being on, an earlier approval and a suggested reply are not agreement; ask again for
+a new task or after a release. Work in the background and on `element_token`s first;
 for menu bar items (`AXMenuItem`) use `invoke-menu`, never `click --element`, and never pass `pid`
 (Clawdline binds `pid` from the window). Pass `--foreground` only when an app requires foreground
 input (such as Finder rename or drag) and the person has enabled Allow foreground in Settings. One holder at a time:
