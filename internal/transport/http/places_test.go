@@ -7,17 +7,20 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/icon"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // placesHome is a made-up home directory for the start places to read: a
@@ -105,6 +108,63 @@ func TestRegisterProjectIsImmediatelyInServingDaemonsPlaces(t *testing.T) {
 	rows, err := s.projectReaders().registry.List()
 	if err != nil || len(rows) != 1 || rows[0].Path != dir {
 		t.Fatalf("registry after blocked removal = %#v, %v", rows, err)
+	}
+}
+
+func TestNewSessionListsProjectsByLatestSessionUse(t *testing.T) {
+	home := placesHome(t)
+	state := filepath.Join(home, ".config", "clawdline-next")
+	projectsDir := filepath.Join(home, "projects")
+	opened := filepath.Join(projectsDir, "just-opened")
+	active := filepath.Join(projectsDir, "active")
+	history := filepath.Join(projectsDir, "previously-used")
+	idle := filepath.Join(projectsDir, "still-open")
+	unused := filepath.Join(projectsDir, "newly-registered")
+	never := filepath.Join(projectsDir, "never-opened")
+	now := time.Now()
+	for _, dir := range []string{opened, active, idle, unused, never} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recordPlace(t, home, history)
+	slug, _ := transcript.ClaudeProjectSlugs(history)
+	historyFile := filepath.Join(home, ".claude", "projects", slug, "c6000001-0000-4000-8000-000000000001.jsonl")
+	historyAt := now.Add(-2 * time.Hour)
+	if err := os.Chtimes(historyFile, historyAt, historyAt); err != nil {
+		t.Fatal(err)
+	}
+	registry := projects.OpenPlaceRegistry(state)
+	if _, err := registry.Add([]string{active, idle, history, never}, now.Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Add([]string{opened, unused}, now); err != nil {
+		t.Fatal(err)
+	}
+	current := session.Inventory{Complete: true, Provenance: "fixture", Sessions: []session.Session{
+		{ID: "idle", Assistant: session.AssistantClaude, CWD: idle, ExpectedStart: now.Add(-12 * time.Hour)},
+		{ID: "active", Assistant: session.AssistantCodex, CWD: active, ExpectedStart: now.Add(-12 * time.Hour),
+			Activity: session.Activity{At: now.Add(-time.Hour)}},
+		{ID: "opened", Assistant: session.AssistantClaude, CWD: opened, ExpectedStart: now.Add(-time.Minute),
+			Activity: session.Activity{At: now.Add(-24 * time.Hour)}},
+		{ID: "shell", CWD: never, ExpectedStart: now},
+	}}
+	readings := app.NewInventoryReading(func(context.Context) session.Inventory { return current }, time.Minute)
+	readings.Fresh(context.Background())
+	s := &Server{cfg: config.Config{Dir: state}, icons: &icon.Registry{}, readings: readings}
+	response := httptest.NewRecorder()
+	s.placesRoute(response, httptest.NewRequest("GET", "/v1/places", nil))
+	var answer contract.StartPlaceList
+	if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil || response.Code != http.StatusOK || answer.ProjectCatalog == nil {
+		t.Fatalf("places route = %d %s: %v", response.Code, response.Body.String(), err)
+	}
+	var got []string
+	for _, choice := range answer.ProjectCatalog.Places {
+		got = append(got, filepath.Base(choice.Path))
+	}
+	want := []string{"just-opened", "active", "previously-used", "still-open", "newly-registered", "never-opened"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("new Session project order = %q, want %q", got, want)
 	}
 }
 
