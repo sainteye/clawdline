@@ -77,7 +77,8 @@ var menuCarets = runeSet("❯›▸▶")
 var menuBoxes = runeSet("│┃|▌▏╎┆┊")
 
 // `▔` is the top edge Claude Code's /model picker draws over its title.
-var horizontalRules = runeSet("─━═╌╍┄┅┈┉▔")
+// Dashed and dotted dividers inside a prompt live in menu_question.go.
+var horizontalRules = runeSet("─━═▔")
 var boxJoints = runeSet("╭╮╰╯┌┐└┘├┤┬┴┼╞╡╪┏┓┗┛")
 
 // scrollArrows sit in the pointer's cell when a list runs past the window.
@@ -293,12 +294,12 @@ func readMenu(screen string, assistant Assistant, tailLines int, gate bool) (Men
 	menu := Menu{Options: options, Numbered: true}
 	if firstOptionLine >= 0 {
 		lower := 0
-		if len(tail) > 0 {
-			lower = tail[0].offset
-		}
 		// A picker cut off at the top has no frame left to close its question;
 		// the key line has stood in for it, and the screen's edge does too.
 		edge := dialogStart == 0 && pickerKeyLine(tailText)
+		if edge && len(tail) > 0 {
+			lower = tail[0].offset
+		}
 		menu.Question = questionAbove(lines, firstOptionLine, lower, edge)
 		menu.Steps = StepsAbove(lines, firstOptionLine)
 	}
@@ -927,56 +928,6 @@ func detailUnder(optionIndex int, lines []string, submitLine int) string {
 		parts = append(parts, text)
 	}
 	return trimSpacesAndNewlines(strings.Join(parts, " "))
-}
-
-// questionAbove is the prose immediately above a menu's first row. One blank is
-// padding and two are an edge; only prose closed off by a frame, a header or a
-// caret is the question — or by the top of the screen, when `edge` says the
-// picker's frame is off it. Prose on the screen's first line, with no blank
-// row over it, may have lost its beginning, and is said with an ellipsis.
-func questionAbove(lines []string, optionLine, lowerBound int, edge bool) string {
-	if optionLine <= lowerBound {
-		return ""
-	}
-	var parts []string
-	blanks := 0
-	reach := 12
-	closed := false
-	cut := false
-	for index := optionLine - 1; index >= lowerBound && reach > 0; {
-		raw := lines[index]
-		text := dialogText(raw)
-		if isBoxRule(raw) || isQuestionHeader(text) || hasCaret(raw) {
-			closed = true
-			break
-		}
-		if text == "" {
-			blanks++
-			if blanks > 1 {
-				break
-			}
-			index--
-			reach--
-			continue
-		}
-		blanks = 0
-		parts = append([]string{text}, parts...)
-		if index == lowerBound && edge {
-			// A blank row above it is the padding under the lost tab bar.
-			closed, cut = true, index == 0 || dialogText(lines[index-1]) != ""
-			break
-		}
-		index--
-		reach--
-	}
-	if !closed {
-		return ""
-	}
-	question := trimSpacesAndNewlines(strings.Join(parts, " "))
-	if cut && question != "" {
-		question = "… " + question
-	}
-	return question
 }
 
 // dialogText is a line inside a dialog wall, without its padding or far edge.
