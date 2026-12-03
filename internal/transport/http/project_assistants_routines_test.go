@@ -165,6 +165,19 @@ func TestBotRoutineACPFixturePeer(t *testing.T) {
 						os.Exit(40)
 					}
 					call("save_routine", save, false)
+					call("save_progress", map[string]any{"idempotency_key": "previous-progress", "id": saved.ID, "content": "Handled up to #20"}, false)
+					const sensitive = "password: checkpoint-fixture"
+					refused := call("save_progress", map[string]any{"idempotency_key": "rejected-progress", "id": saved.ID, "content": "Handled up to #40. " + sensitive}, true)
+					var refusal struct{ Code, Field, Reason string }
+					if json.Unmarshal(refused, &refusal) != nil || refusal.Code != string(pa.Invalid) || refusal.Field != "routine_progress_secret" ||
+						!strings.Contains(refusal.Reason, "Omit") || !strings.Contains(refusal.Reason, "new idempotency_key") || bytes.Contains(refused, []byte("checkpoint-fixture")) {
+						debug("unexpected progress refusal: " + string(refused))
+						os.Exit(45)
+					}
+					var previous app.RoutineResult
+					if json.Unmarshal(call("read_progress", map[string]any{"id": saved.ID}, false), &previous) != nil || previous.Progress == nil || *previous.Progress != "Handled up to #20" {
+						os.Exit(46)
+					}
 					call("save_progress", map[string]any{"idempotency_key": "initial-progress", "id": saved.ID, "content": "Handled up to #40"}, false)
 					call("save_progress", map[string]any{"idempotency_key": "initial-progress", "id": saved.ID, "content": "Handled up to #40"}, false)
 					call("save_progress", map[string]any{"idempotency_key": "initial-progress", "id": saved.ID, "content": "Changed payload"}, true)

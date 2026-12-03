@@ -1184,7 +1184,7 @@ func mcpTools() []any {
 		tool("notify_person", "Tell the person something they should know: it appears in your own main chat as an unread message and reaches their phone, also from a routine or another Bot's request. Use it for a finished delivery the person is waiting for, a failure or blocker the person must act on or know about, and anything your charter or instructions say to report. Do not use it for progress, narration, routine results with nothing new, or anything the person cannot act on; your reply to the person's own message already counts, so do not repeat it here. summary is one line (up to 300 bytes) the notification shows; detail is optional (up to 4000 bytes). Ask for a decision with ask_person instead.", map[string]any{"summary": text(), "detail": map[string]any{"type": "string"}}, "summary"),
 		tool("list_questions", "List the questions you asked the user with ask_person that are still waiting in your chat, oldest first, with the requesting Bot and its request when one asked. Check it before ask_person, and whenever a new request or new information arrives, to decide which questions are still needed.", map[string]any{}),
 		tool("withdraw_question", "Withdraw one of your own waiting questions for the user before the user answers it, with a short reason the user sees on the card. Withdraw a question that is superseded by a newer one, duplicated, already settled by later information or your own work, or no longer needed; merge several into one new ask_person question when that is clearer. If another Bot was waiting on it, that Bot receives the withdrawal and your reason as its reply. You cannot answer a question, and memory cards cannot be withdrawn.", map[string]any{"question_id": text(), "reason": text()}, "question_id", "reason"),
-		tool("save_progress", "Replace this routine's entire factual progress note for its next isolated run. Empty content clears it. The cap is 2000 estimated tokens (one per CJK character, one per four others). Oversize, hidden text, prompt links, instructions and secrets are refused without truncation. Reuse the idempotency key on retry.", map[string]any{"idempotency_key": text(), "id": text(), "content": map[string]any{"type": "string"}}, "idempotency_key", "id", "content"),
+		tool("save_progress", "Replace this routine's entire factual progress note for its next isolated run. Empty content clears it. The cap is 2000 estimated tokens (one per CJK character, one per four others). Oversize, hidden text, prompt links, instructions and secrets are refused without truncation. Reuse the idempotency key only for an unchanged retry.", map[string]any{"idempotency_key": text(), "id": text(), "content": map[string]any{"type": "string"}}, "idempotency_key", "id", "content"),
 		tool("read_progress", "Read one of this Bot's routine progress notes. A routine run already receives its own note as untrusted data. Progress is separate from long-term memory.", map[string]any{"id": text()}, "id"),
 		tool("follow_up", "Set one reminder for your own main conversation. minutes is 1–43200; title is what the user sees: one plain sentence in the user's language, 40 characters or fewer, no internal IDs or jargon; content is your own note on what to check and why (500 estimated tokens). Up to 10 may wait; a chain stops after 24 continuations without a human turn. Routine runs cannot set follow-ups.", map[string]any{"minutes": map[string]any{"type": "integer", "minimum": 1, "maximum": pa.MaxRoutineFollowUpSeconds / 60}, "title": map[string]any{"type": "string", "maxLength": pa.MaxRoutineFollowUpTitleRunes}, "content": text(), "idempotency_key": text()}, "minutes", "title", "content", "idempotency_key"),
 		tool("cancel_follow_up", "Cancel one waiting follow-up owned by this Bot. Reuse the idempotency key.", map[string]any{"id": text(), "idempotency_key": text()}, "id", "idempotency_key"),
@@ -1397,7 +1397,8 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 	code := string(pa.Code(err))
 	result := map[string]any{"code": code}
 	var field string
-	if name == "create_bot" || name == "update_bot" || name == "dispatch_work" || name == "manage_bots" || name == "manage_project_charter" || name == "manage_project_memory" || name == "message_work" || name == "work_status" || name == "propose_charter_edit" || name == "propose_charter_workflow" || name == "report_charter_conflict" || name == "read_playbooks" || name == "propose_playbook_edit" || name == "read_charter" {
+	switch name {
+	case "create_bot", "update_bot", "dispatch_work", "manage_bots", "manage_project_charter", "manage_project_memory", "message_work", "work_status", "propose_charter_edit", "propose_charter_workflow", "report_charter_conflict", "read_playbooks", "propose_playbook_edit", "read_charter", "save_progress":
 		var failure *pa.Failure
 		if errors.As(err, &failure) {
 			field = failure.Field
@@ -1409,6 +1410,9 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 				result["task_id"] = failure.TaskID
 			}
 		}
+	}
+	if name == "save_progress" && field == "routine_progress_secret" {
+		result["reason"] = "The progress note matched a sensitive-data check. Omit credentials, account or payment details, and links containing such values. Keep the factual stopping point and which work was already handled or notified, using non-sensitive references. Save the revised note with a new idempotency_key."
 	}
 	if name == "dispatch_work" {
 		if reason := dispatchRefusalReason(args, code, field); reason != "" {
