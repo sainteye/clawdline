@@ -90,7 +90,7 @@ web/console/src/session/BrowserPanel.tsx	BrowserPanel	251	101
 web/console/src/session/BrowserViewport.tsx	BrowserViewport	138	34
 web/console/src/session/Composer.tsx	Composer	568	166
 web/console/src/session/Detail.tsx	Detail	173	61
-web/console/src/session/Detail.tsx	Tools	182	50
+web/console/src/session/Detail.tsx	Tools	168	46
 web/console/src/session/ImageMarkup.tsx	ImageMarkup	203	36
 web/console/src/session/Interventions.tsx	useInterventions	298	83
 web/console/src/session/SessionBoards.tsx	BoardMessages	144	31

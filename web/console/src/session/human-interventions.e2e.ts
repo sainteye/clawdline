@@ -1029,7 +1029,7 @@ test("Secret Handoff pastes one-line and multi-line values without sending them 
   }
 })
 
-test("an English phone header keeps the Session's name and names its machine button", async () => {
+test("an English phone header keeps the Session's name", async () => {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" })
   const { sessionId: id } = await browser.send("Target.attachToTarget", { targetId, flatten: true })
   const run = async (expression: string) => {
@@ -1043,15 +1043,16 @@ test("an English phone header keeps the Session's name and names its machine but
     await browser.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, id)
     const mark = browser.loadCount; await browser.send("Page.navigate", { url: origin + "/?ui=en#session=" + SESSION }, id); await browser.loaded(id, mark)
     const deadline = Date.now() + 8000
-    while (!(await run(`document.querySelector(".detail-head .name")?.textContent === "Delivery Session" && !!document.querySelector("#tx-focus:not([hidden])")`))) {
+    while (!(await run(`document.querySelector(".detail-head .name")?.textContent === "Delivery Session" && !!document.querySelector("#tx-end")`))) {
       if (Date.now() > deadline) assert.fail("the Session header never showed")
       await new Promise((r) => setTimeout(r, 50))
     }
-    // "Show on this machine" took 157 of 390 pixels and drew every name as "D…".
+    // A "Show on this machine" button once took 157 of 390 pixels and drew every name as "D…".
     const name = await run(`(() => { const n = document.querySelector(".detail-head .name"); return { shown: n.clientWidth, needs: n.scrollWidth } })()`)
     assert.ok(name.needs <= name.shown, `the Session's name needs ${name.needs}px and was given ${name.shown}px`)
     const { nodes } = await browser.send("Accessibility.getFullAXTree", {}, id)
-    assert.ok(nodes.some((node: any) => node.role?.value === "button" && node.name?.value === "Show on this machine"), "the icon-only button keeps its name")
+    assert.ok(nodes.some((node: any) => node.role?.value === "button" && node.name?.value === "Close session"), "the icon-only button keeps its name")
+    assert.ok(!nodes.some((node: any) => node.role?.value === "button" && node.name?.value === "Show on this machine"), "the header no longer offers the machine button")
     assert.equal(await run(`document.documentElement.scrollWidth <= 390`), true)
   } finally { await browser.send("Target.closeTarget", { targetId }) }
 })

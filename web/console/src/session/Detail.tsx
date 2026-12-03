@@ -29,7 +29,7 @@ import * as L from "../legacy/bridge.js"
 import { requestDocuments } from "../legacy/documents-bridge.js"
 import { requestUserMessages } from "../legacy/user-messages-bridge.js"
 import { requestSnippets, snippetProjectFor } from "../legacy/snippets-bridge.js"
-import { askFocus, askInterrupt } from "../legacy/screen-bridge.js"
+import { askInterrupt } from "../legacy/screen-bridge.js"
 import type { FleetDetailProblem } from "../cloud/all-machine-sessions.js"
 import { Transcript } from "./Transcript.js"
 import { HoldGesture } from "./hold-gesture.js"
@@ -842,38 +842,6 @@ function Tools({
     }
   })
 
-  /**
-   * `SessionActions.focusMac` and the `#tx-focus` listener, which are the same
-   * call from two places.
-   *
-   * The toast is what the original says on success, and it says exactly what
-   * happened: the Mac was *asked* to bring that terminal forward. Whether a
-   * window is now in front of somebody is the emulator's answer and this end
-   * never sees it — under `tmux -CC` iTerm2 is asked after the route has
-   * already replied, and Ghostty, Terminal.app and the rest are selected inside
-   * tmux and raise nothing.
-   */
-  const focusMac = () => {
-    if (!row) return
-    const mine = row.id
-    // Across Clawdline Cloud the answer is a relay round trip away. Past the
-    // start sheet's 150 ms the toast says the ask is on its way, in the words
-    // a message on its way uses, and the answer replaces it.
-    const onItsWay = setTimeout(() => {
-      if (openNow.current?.id === mine) toast(T.webSending)
-    }, 150)
-    askFocus(mine).then(
-      () => {
-        clearTimeout(onItsWay)
-        if (openNow.current?.id === mine) toast(T.webShowOnMacAsked)
-      },
-      (e) => {
-        clearTimeout(onItsWay)
-        if (openNow.current?.id === mine) toastFailure(e, T.webRequestFailed)
-      },
-    )
-  }
-
   /** The stop row: the answer, or the refusal, as a toast on the session it was for. */
   const stop = () => {
     if (!row) return
@@ -955,25 +923,24 @@ function Tools({
       <HeaderOptions key={outputSessionKey(row)} options={[
         ...options,
         ...(browserTab ? [{ id: "browser", preview: <><i />{nextWord("browserChip")}</>, control: <BrowserChip onOpen={onBrowser} /> }] : []),
-        ...(atMac() && menuVisibility.focus ? [{ id: "focus", preview: <svg viewBox="0 0 14 14" aria-hidden="true">
-          <rect x="1.3" y="2.2" width="11.4" height="7.8" rx="1.3" fill="none" stroke="currentColor" strokeWidth="1.3" />
-          <path d="M5 12.2h4M7 10v2.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+        { id: "end", preview: <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M3.5 3.5l7 7M10.5 3.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
         </svg>, control:
       <button
         className="chip"
-        id="tx-focus"
+        id="tx-end"
         type="button"
-        disabled={!row || ending}
-        title={T.webShowOnMacTip}
-        onClick={focusMac}
+        disabled={!row || ending || !actions.close}
+        onClick={(ev) => {
+          if (row) requestConfirm({ kind: "end", id: row.id, opener: ev.currentTarget })
+        }}
       >
         <svg className="ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
-          <rect x="1.3" y="2.2" width="11.4" height="7.8" rx="1.3" fill="none" stroke="currentColor" strokeWidth="1.3" />
-          <path d="M5 12.2h4M7 10v2.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+          <path d="M3.5 3.5l7 7M10.5 3.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
         </svg>
-        <span id="tx-focus-label">{T.webShowOnMac}</span>
+        <span id="tx-end-label">{T.webEndSession}</span>
       </button>
-        }] : []),
+        },
       ]} />
       <div className="detail-actions">
         <button
@@ -1057,6 +1024,18 @@ function Tools({
               >{catalogWord("session", "moreCommands")} <span className="next" aria-hidden="true">›</span>
               </button>
               <button
+                id="session-archive"
+                type="button"
+                role="menuitem"
+                disabled={!row || ending || !actions.archive}
+                onClick={() => {
+                  if (!row) return
+                  closeMenu(false)
+                  requestConfirm({ kind: "archive", id: row.id, opener: triggerRef.current })
+                }}
+              >{catalogWord("session", "archiveCommand")}
+              </button>
+              <button
                 className="end"
                 id="session-end"
                 type="button"
@@ -1090,19 +1069,6 @@ function Tools({
                 }}
               >
                 ‹ {T.webSessionActions}
-              </button>
-              <button
-                id="session-focus"
-                hidden={!menuVisibility.focus}
-                type="button"
-                role="menuitem"
-                disabled={!row || ending}
-                onClick={() => {
-                  closeMenu(false)
-                  focusMac()
-                }}
-              >
-                {T.webShowOnMac}
               </button>
               <button
                 id="session-info"
@@ -1205,18 +1171,6 @@ function Tools({
               >
                 {T.webSessionGit}
               </button>
-              <button
-                id="session-archive"
-                type="button"
-                role="menuitem"
-                disabled={!row || ending || !actions.archive}
-                onClick={() => {
-                  if (!row) return
-                  closeMenu(false)
-                  requestConfirm({ kind: "archive", id: row.id, opener: triggerRef.current })
-                }}
-              >{catalogWord("session", "archiveCommand")}
-              </button>
             </div>
           </div>
         </div>
@@ -1224,9 +1178,6 @@ function Tools({
     </>
   )
 }
-
-/** The original `atMac`, from `core/env.js`. */
-const atMac = L.atMac
 
 /** The page's language as the original modules read it. */
 function pageLanguage(): string {

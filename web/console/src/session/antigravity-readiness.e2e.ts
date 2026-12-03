@@ -455,7 +455,6 @@ for (const state of ["idle", "interrupted"]) test(`Owned protocol phone ${state}
   assert.ok(seen.wide<=390)
   assert.ok(seen.logos>0)
   assert.ok(seen.text.includes("Read synthetic file"))
-  assert.equal(await tab.run(`document.querySelector('#tx-focus').hidden`),true)
   assert.ok(await tab.run(`document.querySelector('#status-line').innerText.includes('12%')`))
   await tab.shot("antigravity-owned-phone-zh-Hant")
   await tab.click("#send")
@@ -609,13 +608,11 @@ for (const lang of ["en", "zh-Hant"]) test(`owned Gemini session actions menu ($
     await tab.go("/?interruptCase=" + lang + "#session=fixture-alpha")
     await tab.until("owned Gemini detail opens", s => s.text.includes("Synthetic owned protocol reply."))
     await tab.run(`document.querySelector('.setup-dialog[open] .setup-x')?.click()`)
-    assert.equal(await tab.run(`document.getElementById("tx-focus")?.hidden`), true, "header terminal chip stays hidden without a terminal")
     await tab.run(`document.getElementById("detail-actions-trigger")?.focus()`)
     await tab.run(`document.getElementById("detail-actions-trigger")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))`)
     await tab.until("actions menu opens", () => true)
     const menu = await tab.run(`(() => {
       const stop = document.getElementById("session-interrupt")
-      const focus = document.getElementById("session-focus")
       const screen = document.getElementById("session-screen")
       const openMenu = document.getElementById("session-actions")
       return {
@@ -625,8 +622,6 @@ for (const lang of ["en", "zh-Hant"]) test(`owned Gemini session actions menu ($
         stopDisabled: stop?.disabled,
         stopRects: stop?.getClientRects().length ?? 0,
         stopLabel: stop?.textContent?.trim(),
-        focusHidden: focus?.hidden,
-        focusRects: focus?.getClientRects().length ?? 0,
         screenHidden: screen?.hidden,
         screenRects: screen?.getClientRects().length ?? 0,
       }
@@ -636,8 +631,6 @@ for (const lang of ["en", "zh-Hant"]) test(`owned Gemini session actions menu ($
     assert.equal(menu.stopDisabled, false)
     assert.ok(menu.stopRects > 0)
     assert.equal(menu.stopLabel, lang === "en" ? "Stop current work (Esc)" : "停止目前的工作（Esc）")
-    assert.equal(menu.focusHidden, true)
-    assert.equal(menu.focusRects, 0)
     assert.equal(menu.screenHidden, true)
     assert.equal(menu.screenRects, 0)
     assert.equal(menu.activeFirst, "session-interrupt")
