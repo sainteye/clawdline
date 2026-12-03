@@ -60,11 +60,33 @@ const (
 	AppPolicyAllApps   AppPolicyMode = "all_apps"
 )
 
+// DriverKind selects which underlying local automation engine handles calls.
+type DriverKind string
+
+const (
+	DriverAgentDesktop DriverKind = "agent_desktop"
+	DriverCua          DriverKind = "cua_driver"
+)
+
+// Effective resolves an omitted driver setting to the default engine.
+func (d DriverKind) Effective() DriverKind {
+	if d == "" {
+		return DriverAgentDesktop
+	}
+	return d
+}
+
+// Valid reports whether d is empty (default) or a known driver engine.
+func (d DriverKind) Valid() bool {
+	return d == "" || d == DriverAgentDesktop || d == DriverCua
+}
+
 // Settings is what the person granted. The zero value is off: disabled, an
 // allowlist with nothing on it, no foreground delivery.
 type Settings struct {
 	Enabled         bool          `json:"enabled"`
 	Stopped         bool          `json:"stopped"`
+	Driver          DriverKind    `json:"driver,omitempty"`
 	AppPolicyMode   AppPolicyMode `json:"app_policy_mode"`
 	AllowedApps     []string      `json:"allowed_apps"`
 	AllowForeground bool          `json:"allow_foreground"`
@@ -74,7 +96,7 @@ type Settings struct {
 
 // DefaultSettings is the off state a fresh install starts in.
 func DefaultSettings() Settings {
-	return Settings{AppPolicyMode: AppPolicyAllowlist, AllowedApps: []string{}}
+	return Settings{Driver: DriverAgentDesktop, AppPolicyMode: AppPolicyAllowlist, AllowedApps: []string{}}
 }
 
 // BotPolicy is one Bot's own grant. A non-empty AllowedApps intersects the

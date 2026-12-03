@@ -37,6 +37,7 @@ const (
 
 // DriverStatus is the driver's own report. Generation changes on every start.
 type DriverStatus struct {
+	Kind       DriverKind  `json:"kind,omitempty"`
 	State      DriverState `json:"state"`
 	Generation uint64      `json:"generation"`
 	Detail     string      `json:"detail,omitempty"`

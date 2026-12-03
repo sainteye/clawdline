@@ -15434,5 +15434,10 @@
   "browserEditing.selectAll": "Select all field text",
   "browserEditing.clear": "Clear field",
   "browserEditing.undo": "Undo",
-  "browserEditing.redo": "Redo"
+  "browserEditing.redo": "Redo",
+  "computer.driverEngine": "Driver engine",
+  "computer.driverEngineAgentDesktop": "agent-desktop (default)",
+  "computer.driverEngineAgentDesktopNote": "Operates desktop apps through native accessibility trees with semantic element refs.",
+  "computer.driverEngineCua": "cua-driver",
+  "computer.driverEngineCuaNote": "Supports background window pixel capture and coordinate input for apps with thin accessibility trees."
 }

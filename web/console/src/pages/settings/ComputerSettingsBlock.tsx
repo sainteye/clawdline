@@ -156,6 +156,7 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
       setDraft((current) => current === value ? "" : current)
     }
   }
+  const activeDriver = settings.driver === "cua_driver" ? "cua_driver" : "agent_desktop"
   const grant = grantState(settings.grant_expires_at)
   const headline = computerHeadline(settings, status)
   const toggle = (id: string, title: string, on: boolean, flip: () => void) =>
@@ -181,10 +182,20 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
     </section>
     {feedback?.key !== "apps" && actionMessage}
 
-    <ComputerReadiness status={status} remote={machine.remote} blocked={blocked} busy={busy} run={run} api={api} />
+    <ComputerReadiness status={status} driver={activeDriver} remote={machine.remote} blocked={blocked} busy={busy} run={run} api={api} />
 
-    {/* Off still lets the person prepare the app list and foreground choice; they take effect when it is turned on. */}
+    {/* Off still lets the person prepare the driver, app list and foreground choice; they take effect when it is turned on. */}
     <div className={settings.enabled ? "computer-options" : "computer-options off"}>
+      <section className="computer-card computer-driver-picker" aria-labelledby="computer-driver-title">
+        <h3 id="computer-driver-title">{cw("driverEngine")}</h3>
+        <div className="computer-policy" role="radiogroup" aria-labelledby="computer-driver-title">
+          <label className={activeDriver === "agent_desktop" ? "on" : ""}><input type="radio" name="computer-driver" checked={activeDriver === "agent_desktop"} disabled={blocked}
+            onChange={() => void save("driver", { driver: "agent_desktop" })} /><span>{cw("driverEngineAgentDesktop")}</span></label>
+          <label className={activeDriver === "cua_driver" ? "on" : ""}><input type="radio" name="computer-driver" checked={activeDriver === "cua_driver"} disabled={blocked}
+            onChange={() => void save("driver", { driver: "cua_driver" })} /><span>{cw("driverEngineCua")}</span></label>
+        </div>
+        <p className="say">{cw(activeDriver === "cua_driver" ? "driverEngineCuaNote" : "driverEngineAgentDesktopNote")}</p>
+      </section>
       <section className="computer-card computer-apps" aria-labelledby="computer-apps-title">
         <h3 id="computer-apps-title">{cw("apps")}</h3>
         <div className="computer-policy" role="radiogroup" aria-labelledby="computer-apps-title">
@@ -228,11 +239,12 @@ function MachineComputerSettings({ shown, machine }: { shown: boolean; machine: 
 type RunAction = (key: string, work: () => Promise<{ settings?: ComputerSettings; said?: string } | void>) => Promise<boolean>
 
 /** Platform, driver and the two permissions as a checklist, each gap with the action that fixes it. */
-function ComputerReadiness({ status, remote, blocked, busy, run, api }: {
-  status: ComputerStatus | null; remote: boolean; blocked: boolean; busy: string | null; run: RunAction; api: ComputerApi
+function ComputerReadiness({ status, driver, remote, blocked, busy, run, api }: {
+  status: ComputerStatus | null; driver: "agent_desktop" | "cua_driver"; remote: boolean; blocked: boolean; busy: string | null; run: RunAction; api: ComputerApi
 }) {
   const missing = missingReadiness(status)
   const supported = status?.platform?.supported === true
+  const driverLabel = `${cw("driver")} · ${driver === "cua_driver" ? "cua-driver" : "agent-desktop"}`
   // Granting happens only at that machine; say so once, under the first permission that is missing.
   const localNote = (which: ReadinessItem) => remote && missing.find((m) => m !== "driver") === which
     ? <p className="say" id="computer-local-permissions">{cw("localOnly")}</p> : null
@@ -246,11 +258,11 @@ function ComputerReadiness({ status, remote, blocked, busy, run, api }: {
     !remote && permissionWord(status, which) !== "granted" ? <button type="button" className="chip" disabled={blocked}
       onClick={() => void run(key, async () => { await api.requestPermission(which); return { said: cw("permissionAsked") } })}>{cw(label)}</button> : undefined
   const install = status && status.driver?.state === "missing" && !status.quarantined ? <button type="button" className="chip" disabled={blocked}
-    onClick={() => void run("install", async () => { await api.installDriver(); return { said: cw("installed") } })}>{busy === "install" ? cw("installing") : cw("installDriver")}</button> : undefined
+    onClick={() => void run("install", async () => { await api.installDriver(driver); return { said: cw("installed") } })}>{busy === "install" ? cw("installing") : cw("installDriver")}</button> : undefined
   return <section className="computer-card computer-ready" aria-labelledby="computer-ready-title">
     <h3 id="computer-ready-title">{cw("readiness")}</h3>
     {status && !supported ? <p className="said bad">{cw("platformUnsupported")}</p> : <ul className="computer-checks">
-      {check("driver", cw("driver"), driverWord(status), missing.includes("driver"), install)}
+      {check("driver", driverLabel, driverWord(status), missing.includes("driver"), install)}
       {check("accessibility", cw("accessibility"), permissionWord(status, "accessibility"), missing.includes("accessibility"), ask("ax", "accessibility", "requestAccessibility"), localNote("accessibility"))}
       {check("screen", cw("screenRecording"), permissionWord(status, "screen_recording"), missing.includes("screen_recording"), ask("sr", "screen_recording", "requestScreenRecording"), localNote("screen_recording"))}
     </ul>}
