@@ -580,7 +580,11 @@ function daemon(): Server {
     })
     if (path === "/v1/places" && startCatalogFixture) return json(res, 200, {
       places: [{ id: "recent-only", label: "Recent folder", path: "/fixture/recent" }],
-      project_catalog: { places: [{ id: "project-fixture", label: "Registered Project", path: "/tmp/fixture" }] },
+      project_catalog: { places: [
+        { id: "project-fixture", label: "Recently used Project", path: "/tmp/fixture" },
+        { id: "older-project", label: "Older Project", path: "/fixture/older" },
+        { id: "unused-project", label: "Unused Project", path: "/fixture/unused" },
+      ] },
       assistants: [{ id: "codex", label: "Codex" }],
     })
     if (path === "/v1/places") return json(res, 200, {
@@ -2463,7 +2467,7 @@ test("Escape cancels the default action when dismissing new Session or leaving a
     assert.equal(await tab.run(`document.activeElement?.id`), "rows")
   }))
 
-test("new Session uses the registered catalog and Resume uses recent directories", async () => {
+test("new Session displays the machine's project order and Resume uses recent directories", async () => {
   startCatalogFixture = true
   try {
     await inTab(async (tab) => {
@@ -2471,11 +2475,12 @@ test("new Session uses the registered catalog and Resume uses recent directories
       await tab.press("#start-go")
       const ids = async () => tab.run(`[...document.querySelectorAll('#start-list .place')].map(row=>row.dataset.id)`)
       await shortcutUntil(tab, `document.querySelector('#start-list .place') !== null`)
-      assert.deepEqual(await ids(), ["project-fixture"])
+      const order = ["project-fixture", "older-project", "unused-project"]
+      assert.deepEqual(await ids(), order)
       await tab.press("#start-resume button")
       assert.deepEqual(await ids(), ["recent-only"])
       await tab.press("#start-resume button")
-      assert.deepEqual(await ids(), ["project-fixture"])
+      assert.deepEqual(await ids(), order)
       await tab.press('#start-list .place[data-id="project-fixture"]')
       await shortcutUntil(tab, `document.getElementById('app')?.dataset.view === 'detail'`)
     })

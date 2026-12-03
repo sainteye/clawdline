@@ -158,6 +158,13 @@ func (p *Places) hiddenPaths() (map[string]bool, error) {
 // rollouts and the live sessions' directories, tidied. `live` is the working
 // directory of every assistant session this machine can see now.
 func (p *Places) List(live []string, limit int) []Place {
+	list, _ := p.ListWithHistory(live, limit)
+	return list
+}
+
+// ListWithHistory also returns the provider transcript observations before
+// registration and live presence affect the launch list's timestamps or cap.
+func (p *Places) ListWithHistory(live []string, limit int) ([]Place, []Place) {
 	now := time.Now()
 	if p.Fixture != nil {
 		var out []Place
@@ -166,12 +173,12 @@ func (p *Places) List(live []string, limit int) []Place {
 				out = append(out, Place{ID: PlaceID(path), Path: path, Label: p.label(path), At: now})
 			}
 		}
-		return out
+		return out, nil
 	}
 	// Recorded folders are found, not chosen; recorded and codexRecorded
 	// leave out unchosen personal-data folders (library.go).
-	all := p.recorded(60, 240)
-	all = append(all, p.codexRecorded(60, 40)...)
+	history := append(p.recorded(60, 240), p.codexRecorded(60, 40)...)
+	all := history
 	registered := map[string]bool{}
 	var deferred []Place
 	lexicalDurable := durableJudgeWithResolver(p.Managed, filepath.Clean)
@@ -202,7 +209,7 @@ func (p *Places) List(live []string, limit int) []Place {
 	hidden, err := p.hiddenPaths()
 	if err != nil {
 		// A broken preference file must not silently restore removed Projects.
-		return []Place{}
+		return []Place{}, nil
 	}
 	durable := durableJudge(p.Managed)
 	// The home directory is left out when it is only where a session happened
@@ -222,7 +229,7 @@ func (p *Places) List(live []string, limit int) []Place {
 			ready = append(ready, place)
 		}
 	}
-	return tidy(ready, limit, func(string) bool { return true }, func(string) bool { return true })
+	return tidy(ready, limit, func(string) bool { return true }, func(string) bool { return true }), history
 }
 
 func isDirectory(path string) bool {

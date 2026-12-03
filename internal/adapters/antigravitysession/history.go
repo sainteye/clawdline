@@ -261,6 +261,26 @@ type pastCursor struct {
 	ID string    `json:"id"`
 }
 
+// ProjectActivity reads the latest saved or live activity for each requested
+// directory from the same rows that power Past.
+func (h *Host) ProjectActivity(paths []string) map[string]time.Time {
+	latest := make(map[string]time.Time, len(paths))
+	for _, path := range paths {
+		latest[filepath.Clean(path)] = time.Time{}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, c := range h.rows {
+		c.mu.Lock()
+		cwd, activity := c.row.CWD, c.row.Activity
+		c.mu.Unlock()
+		if at, ok := latest[cwd]; ok && activity.Known() && activity.At.After(at) {
+			latest[cwd] = activity.At
+		}
+	}
+	return latest
+}
+
 func (h *Host) Past(ctx context.Context, cwd, cursor string, limit int) ([]Past, string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", err

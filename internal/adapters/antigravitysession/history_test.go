@@ -298,6 +298,9 @@ func TestHistoryTwoIdentitiesCloseResumeAndProfileFence(t *testing.T) {
 	if past[0].ID != first.ConversationID {
 		t.Fatal("history sorted by UUID instead of latest activity", past)
 	}
+	if got := h.ProjectActivity([]string{first.CWD})[first.CWD]; !got.Equal(past[0].At) {
+		t.Fatalf("project activity after close and reopen = %v, want %v", got, past[0].At)
+	}
 	older, _, err := h.Past(context.Background(), first.CWD, cursor, 1)
 	if err != nil || len(older) != 1 || older[0].ID == past[0].ID {
 		t.Fatal(older, err)

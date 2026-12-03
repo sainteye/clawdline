@@ -17,10 +17,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
+	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // The Projects page's routes: the start places, the Project catalog, and one
@@ -99,25 +101,35 @@ func (s *Server) projectReaders() *projectReaders {
 	return r
 }
 
-// liveEvidence is the lifecycle's Live port: every assistant session's
-// directory, and whether the reading was complete.
-func (s *Server) liveEvidence(ctx context.Context) projects.LiveEvidence {
+func (s *Server) liveProjectSessions(ctx context.Context) session.Inventory {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	inv := s.reading(ctx)
-	out := projects.LiveEvidence{Complete: inv.Complete, ObservedAt: inv.ObservedAt}
+	var rows []session.Session
 	for _, item := range inv.Sessions {
 		if item.IsAssistant() && item.CWD != "" && !projects.IsMachineWorkspace(s.cfg.Dir, item.CWD) {
-			out.Sessions = append(out.Sessions, projects.LiveSession{TerminalID: item.ID,
-				ConversationID: item.ConversationID, CWD: item.CWD})
+			rows = append(rows, item)
 		}
+	}
+	inv.Sessions = rows
+	return inv
+}
+
+// liveEvidence is the lifecycle's Live port: every assistant session's
+// directory, and whether the reading was complete.
+func (s *Server) liveEvidence(ctx context.Context) projects.LiveEvidence {
+	inv := s.liveProjectSessions(ctx)
+	out := projects.LiveEvidence{Complete: inv.Complete, ObservedAt: inv.ObservedAt}
+	for _, item := range inv.Sessions {
+		out.Sessions = append(out.Sessions, projects.LiveSession{TerminalID: item.ID,
+			ConversationID: item.ConversationID, CWD: item.CWD})
 	}
 	return out
 }
 
 func (s *Server) liveDirectories(ctx context.Context) []string {
 	var cwds []string
-	for _, l := range s.liveEvidence(ctx).Sessions {
+	for _, l := range s.liveProjectSessions(ctx).Sessions {
 		cwds = append(cwds, l.CWD)
 	}
 	return cwds
@@ -267,16 +279,57 @@ func projectCatalogChoices(registry projectRegistrySnapshot, recent []projects.P
 	return out
 }
 
-func (s *Server) sessionProjectCatalog(list []projects.Place) *contract.RegisteredProjectCatalog {
-	var registry projectRegistrySnapshot
-	if s.projectReaders().places.Fixture == nil {
-		var err error
-		registry, err = s.readProjectRegistry()
-		if err != nil {
-			return &contract.RegisteredProjectCatalog{Places: []contract.RegisteredProjectChoice{}, Unavailable: true}
+func (s *Server) sessionProjectCatalog(list, history []projects.Place, live []session.Session) *contract.RegisteredProjectCatalog {
+	if s.projectReaders().places.Fixture != nil {
+		return &contract.RegisteredProjectCatalog{Places: projectCatalogChoices(projectRegistrySnapshot{}, list)}
+	}
+	registry, err := s.readProjectRegistry()
+	if err != nil {
+		return &contract.RegisteredProjectCatalog{Places: []contract.RegisteredProjectChoice{}, Unavailable: true}
+	}
+
+	choices := projectCatalogChoices(registry, list)
+	latest := make(map[string]time.Time, len(choices))
+	paths := make([]string, 0, len(choices))
+	for _, choice := range choices {
+		paths = append(paths, choice.Path)
+		latest[projects.PlaceDirectoryKey(choice.Path)] = time.Time{}
+	}
+	note := func(path string, at time.Time) {
+		key := projects.PlaceDirectoryKey(path)
+		if previous, ok := latest[key]; ok && at.After(previous) {
+			latest[key] = at
 		}
 	}
-	return &contract.RegisteredProjectCatalog{Places: projectCatalogChoices(registry, list)}
+	for _, place := range history {
+		note(place.Path, place.At)
+	}
+	for _, host := range s.ownedHosts() {
+		for path, at := range host.ProjectActivity(paths) {
+			note(path, at)
+		}
+	}
+	for _, row := range live {
+		if _, ok := latest[projects.PlaceDirectoryKey(row.CWD)]; !ok {
+			continue
+		}
+		if row.Activity.Known() {
+			note(row.CWD, row.Activity.At)
+		}
+		started := row.ExpectedStart
+		if started.IsZero() && row.Observation.Freshness == session.FreshnessCurrent {
+			started = ownrecords.ProcessStart(row.PID)
+			if started.After(row.Observation.ObservedAt) {
+				// The PID can have been reused since the inventory was read.
+				started = time.Time{}
+			}
+		}
+		note(row.CWD, started)
+	}
+	sort.SliceStable(choices, func(i, j int) bool {
+		return latest[projects.PlaceDirectoryKey(choices[i].Path)].After(latest[projects.PlaceDirectoryKey(choices[j].Path)])
+	})
+	return &contract.RegisteredProjectCatalog{Places: choices}
 }
 
 func (s *Server) recentProjectPlaces(ctx context.Context) []projects.Place {
@@ -297,7 +350,12 @@ func (s *Server) placesRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	readers := s.projectReaders()
-	list := s.recentProjectPlaces(r.Context())
+	live := s.liveProjectSessions(r.Context()).Sessions
+	cwds := make([]string, 0, len(live))
+	for _, row := range live {
+		cwds = append(cwds, row.CWD)
+	}
+	list, history := readers.places.ListWithHistory(cwds, 40)
 	var inspectable []projects.Place
 	for _, p := range list {
 		if projects.MayInspectInBackground(p.Path) {
@@ -323,7 +381,7 @@ func (s *Server) placesRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	setups := readers.setups.Resolve(keys)
 	out := contract.StartPlaceList{At: time.Now().Unix(), Assistants: s.availableAssistants(),
-		Places: make([]contract.StartPlace, 0, len(list)), ProjectCatalog: s.sessionProjectCatalog(list)}
+		Places: make([]contract.StartPlace, 0, len(list)), ProjectCatalog: s.sessionProjectCatalog(list, history, live)}
 	for _, p := range list {
 		// `repo` is what a schedule moving here from another machine finds its
 		// project by (docs/schedules.md): the id is a digest of this path.
