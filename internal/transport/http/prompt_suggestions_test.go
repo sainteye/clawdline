@@ -3,12 +3,14 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/app"
@@ -190,5 +192,61 @@ func TestDisablingCodexPromptSuggestionsCancelsAStartedJob(t *testing.T) {
 	}
 	if got := s.promptSuggestions.observe(item, turn.ID, now); got != nil {
 		t.Fatalf("disabled suggestions exposed an in-flight result: %+v", got)
+	}
+}
+
+func TestGeneratedPromptSuggestionOnlyPublishesNewFollowUps(t *testing.T) {
+	const request = "核對展覽預覽頁。"
+	const reply = "剛才為了確認預覽畫面，我想沿用已經開啟的分頁；但搜尋分頁的範圍太大，讀到了其他頁面標題。暫存檔已清除，手機排版還沒驗證。"
+	for _, tc := range []struct {
+		name, candidate string
+		err             error
+		want            bool
+	}{
+		{name: "assistant summary", candidate: "為了確認預覽畫面，我想沿用已經開啟的分頁，但搜尋分頁的範圍太大，讀到了其他頁面標題。"},
+		{name: "copied closing clause", candidate: "我本來要打開展覽預覽，搜尋結果有誤，讀到了其他頁面標題。"},
+		{name: "repeated request", candidate: "核對展覽預覽頁！"},
+		{name: "actual follow-up", candidate: "幫我用手機尺寸看一下預覽頁的排版。", want: true},
+		{name: "first-person follow-up", candidate: "我想先看手機橫向畫面的截圖。", want: true},
+		{name: "quota exhausted", err: errors.New("usage limit reached")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			item := session.Session{ID: "%1", PID: 7, ExpectedStart: now.Add(-time.Second),
+				Assistant: session.AssistantCodex, State: session.StateIdle, ConversationID: "fixture"}
+			item.Activity.PromptCompletedAt = now
+			turn, expires := promptTurn(item, now)
+			ctx, cancel := context.WithCancel(context.Background())
+			job := &promptSuggestionJob{proposal: turn, expires: expires, cancel: cancel}
+			var changes []string
+			p := &promptSuggestions{
+				enabled: true, running: 1, turns: map[string]*promptSuggestionJob{turn.ID: job},
+				readTurn: func(session.Session) (string, string) { return request, reply },
+				model:    func(context.Context, string, string, time.Duration) (string, error) { return tc.candidate, tc.err },
+				changed:  func(id string) { changes = append(changes, id) },
+			}
+			p.generate(ctx, item, job)
+			got := p.observe(item, "", now)
+			if tc.want {
+				if got.State != "available" || got.Text != tc.candidate || len(changes) != 1 {
+					t.Fatalf("expected suggestion and one update: %+v, %v", got, changes)
+				}
+			} else if got.State != "none" || got.Text != "" || len(changes) != 0 {
+				t.Fatalf("expected quiet failure: %+v, %v", got, changes)
+			}
+		})
+	}
+}
+
+func TestPromptSuggestionExcerptKeepsTheFollowUpInTheClosingText(t *testing.T) {
+	const limit = promptSuggestionContextBytes / 2
+	start, end := "確認視覺稿。", "還需要核對手機版。"
+	raw := start + strings.Repeat("展", limit) + end
+	got := promptSuggestionExcerpt(raw, limit)
+	if len(got) > limit || !strings.HasPrefix(got, start) || !strings.HasSuffix(got, end) || !utf8.ValidString(got) {
+		t.Fatalf("excerpt lost its bounds or context: %q", got)
+	}
+	if raw := "  短訊息。  "; promptSuggestionExcerpt(raw, limit) != strings.TrimSpace(raw) {
+		t.Fatal("short context was changed beyond trimming")
 	}
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
@@ -139,14 +141,30 @@ func (p *promptSuggestions) observe(item session.Session, requested string, now 
 	return &turn
 }
 
+// Keep the opening and closing context without growing the model input. Long
+// replies often state the outcome first and list open decisions at the end.
+func promptSuggestionExcerpt(text string, limit int) string {
+	text = scrub(text)
+	if len(text) <= limit {
+		return text
+	}
+	const gap = "\n…\n"
+	headBytes := (limit - len(gap)) / 2
+	tailStart := len(text) - (limit - len(gap) - headBytes)
+	for !utf8.RuneStart(text[tailStart]) {
+		tailStart++
+	}
+	return capBytes(text, headBytes) + gap + strings.TrimSpace(text[tailStart:])
+}
+
 func (p *promptSuggestions) generate(ctx context.Context, item session.Session, job *promptSuggestionJob) {
 	request, reply := p.readTurn(item)
-	request = capBytes(scrub(request), promptSuggestionContextBytes/2)
-	reply = capBytes(scrub(reply), promptSuggestionContextBytes/2)
+	request = promptSuggestionExcerpt(request, promptSuggestionContextBytes/2)
+	reply = promptSuggestionExcerpt(reply, promptSuggestionContextBytes/2)
 	var text string
 	if ctx.Err() == nil && request != "" && reply != "" {
 		if value, err := p.model(ctx, request, reply, promptSuggestionTimeout); err == nil &&
-			planner.PlainPromptSuggestion(value, promptSuggestionTextRunes) {
+			planner.NewPromptSuggestion(value, request, reply, promptSuggestionTextRunes) {
 			// A new native turn can start while the model is answering.
 			if currentRequest, currentReply := p.readTurn(item); currentRequest != "" && currentReply != "" {
 				text = value

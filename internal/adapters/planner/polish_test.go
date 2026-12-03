@@ -228,19 +228,45 @@ func TestPromptSuggestionUsesTheSmallCodexTurn(t *testing.T) {
 			if model < 0 || args[model+1] != polishCodexModel {
 				t.Fatalf("small model was not selected: %v", args)
 			}
-			_, input, _ := strings.Cut(stdin, "\n\n")
-			if input != `{"assistant":"已完成範例。","user":"先做一個範例。"}` {
+			input, ok := strings.CutPrefix(stdin, suggestionInstructions+"\n\n")
+			if !ok || input != `{"assistant":"已完成範例。尚未執行測試。","user":"先做一個範例。"}` {
 				t.Fatalf("quoted context: %q", input)
 			}
 			output := slices.Index(args, "-o")
 			if output < 0 || filepath.Dir(args[output+1]) != dir {
 				t.Fatalf("answer left the scratch directory: %v", args)
 			}
-			return nil, os.WriteFile(args[output+1], []byte(`{"text":"幫我跑一下測試。"}`), 0600)
+			return nil, os.WriteFile(args[output+1], []byte(`{"text":"幫我跑一下測試。","evidence":"尚未執行測試"}`), 0600)
 		},
 	}
-	got, err := p.SuggestPrompt(context.Background(), "先做一個範例。", "已完成範例。", time.Second)
+	got, err := p.SuggestPrompt(context.Background(), "先做一個範例。", "已完成範例。尚未執行測試。", time.Second)
 	if err != nil || got != "幫我跑一下測試。" {
 		t.Fatalf("suggestion: %q, %v", got, err)
+	}
+}
+
+func TestPromptSuggestionNeedsAnExactSourceForTheFollowUp(t *testing.T) {
+	for _, tc := range []struct {
+		name, output, want string
+	}{
+		{"real next action", `{"text":"用深色底試一版。","evidence":"底色待選"}`, "用深色底試一版。"},
+		{"grounded clarification", `{"text":"還缺哪一種尺寸？","evidence":"缺少一種尺寸"}`, "還缺哪一種尺寸？"},
+		{"completed work", `{"text":"","evidence":""}`, ""},
+		{"no evidence", `{"text":"幫我再檢查一次。"}`, ""},
+		{"invented evidence", `{"text":"請直接發布。","evidence":"接下來要發布"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := Planner{
+				LookPath: func(name string) (string, error) { return "/fixture/" + name, nil },
+				Run: func(_ context.Context, _ string, args []string, _, _ string, _ []string) ([]byte, error) {
+					output := slices.Index(args, "-o")
+					return nil, os.WriteFile(args[output+1], []byte(tc.output), 0600)
+				},
+			}
+			got, err := p.SuggestPrompt(context.Background(), "先做兩張封面。", "構圖都完成了，底色待選，還缺少一種尺寸。", time.Second)
+			if err != nil || got != tc.want {
+				t.Fatalf("suggestion = %q, %v; want %q", got, err, tc.want)
+			}
+		})
 	}
 }
