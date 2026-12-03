@@ -11,6 +11,7 @@ import { authorized, errorCode, failure } from "./client"
 import { chatReadFailureState } from "./chat-read-recovery"
 import { canWrite, sameConversation, sameFence, type HeldOutcome, type ViewState } from "./view-state"
 import { placeTurn } from "./chat-items"
+import { nextChatHead } from "./chat-head"
 import { admittedReceipt, ChatObservation } from "./chat-observation"
 import {serialSnapshotRefresh} from "./snapshot-roster"
 import {chatEventDelay,chatPushSignal} from "./chat-push"
@@ -303,9 +304,7 @@ export function useChatRead(c:ChatReadInputs) {
   const adoptHead=useCallback((page:W.ProjectAssistantReadViewResponse)=>{
     const before=headRef.current
     if(before&&(page.head.event_frontier<before.event_frontier||page.head.bot_version<before.bot_version))return
-    const sameTurn=before&&sameFence(page.head.current_fence,before.current_fence)&&page.head.conversation.active_turn_id===before.conversation.active_turn_id
-    const nextHead=page.mode==="snapshot"||page.mode==="events"?page.head:{...page.head,background_tasks:before?.background_tasks,
-      context_usage:sameTurn?before.context_usage:undefined,active_model:sameTurn?before.active_model:undefined}
+    const nextHead=nextChatHead(before,page)
     headRef.current=nextHead;setHead(nextHead)
     const d=currentData.current
     if(d){const next={...d,bot:page.snapshot?.bot??d.bot,conversation:page.head.conversation,source:page.source};currentData.current=next;setData(next)}
