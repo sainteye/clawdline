@@ -22,6 +22,7 @@ import { T, fill } from "./js/core/i18n.js"
 import { esc } from "./js/core/esc.js"
 import { controlIconHTML } from "../ui/control-icon.js"
 import { failureSentence as failureSentenceOriginal } from "./js/core/failure-text.js"
+import { isSVG, rasterizeSVG } from "./shots-svg.js"
 
 /** `core/failure-text.js`'s `failureSentence`, typed for this module's callers. */
 const failureSentence = failureSentenceOriginal as (error: unknown, fallback: string) => string
@@ -82,6 +83,13 @@ function asDataURL(file: File): Promise<string> {
  * because a screenshot is text and JPEG is the wrong thing to do to text.
  */
 function shrink(file: File): Promise<{ url: string; w: number; h: number }> {
+  // No browser decodes an SVG into a bitmap and the daemon reads raster formats
+  // only, so it is drawn here; one that cannot be drawn is refused, not sent.
+  if (isSVG(file)) {
+    return rasterizeSVG(file, MAX_EACH).catch(() => {
+      throw new RefusalError(415, { error: "unsupported_image", detail: "That SVG could not be drawn." })
+    })
+  }
   return decode(file)
     .then((bitmap) => {
       const scale = Math.min(1, LONG_EDGE / Math.max(bitmap.width, bitmap.height))
@@ -266,11 +274,11 @@ export function createShots(onPictures: (urls: string[]) => void = () => {}) {
 }
 
 /**
- * A file the attachment list would take. A HEIC sometimes arrives with an
- * empty type, so the extension gets a say.
+ * A file the attachment list would take. A HEIC or an SVG sometimes arrives
+ * with an empty type, so the extension gets a say.
  */
 export function isPicture(file: File): boolean {
-  return /^image\//.test(file.type) || /\.(hei[cf]|jpe?g|png|gif|webp)$/i.test(file.name || "")
+  return /^image\//.test(file.type) || /\.(hei[cf]|jpe?g|png|gif|webp)$/i.test(file.name || "") || isSVG(file)
 }
 
 export function carriesPicture(data: DataTransfer | null | undefined): boolean {
