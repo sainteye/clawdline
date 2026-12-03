@@ -48,7 +48,7 @@
 .codegraph-legend button[aria-pressed=true] { border-color:#58606d; background:#ffffff08; color:#eee; }
 .codegraph-legend i,.codegraph-node-community i,.codegraph-node-list i { display:inline-block; width:6px; height:6px; flex:none; border-radius:50%; }
 .codegraph-no-results { position:absolute; left:0; right:0; top:40%; text-align:center; font-size:13px; color:#a9b2c0; pointer-events:none; }
-.codegraph-inspector { min-width:0; border-left:1px solid var(--line,#343942); background:var(--panel,#191b20); padding:16px; }
+.codegraph-inspector { min-width:0; border-left:1px solid var(--line,#343942); background:var(--panel,#18181a); padding:16px; }
 .codegraph-inspector-empty { padding:52px 5px 38px; text-align:center; }
 .codegraph-inspector-empty>span { font-size:36px; color:#6e7a8d; font-weight:300; }
 .codegraph-inspector-empty h3 { margin:13px 0 8px; font-size:14px; font-weight:500; }

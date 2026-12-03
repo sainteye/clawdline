@@ -31,7 +31,7 @@
 .tl-search { margin-bottom: 20px; }
 .tl-caption { color: var(--dim); font-size: 13px; }
 .tl-projects { display: grid; gap: 14px; }
-.tl-project { border: 1px solid #303038; border-radius: 9px; background: #151519; overflow: hidden; }
+.tl-project { border: 1px solid #303038; border-radius: 9px; background: #131314; overflow: hidden; }
 .tl-project-title { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .tl-project > .tl-project-title { padding: 21px 21px 14px; }
 .tl-project-title > div { min-width: 0; }

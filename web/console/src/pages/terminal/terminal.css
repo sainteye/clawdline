@@ -176,12 +176,12 @@
     position: absolute; z-index: 45; top: calc(100% + 9px); right: -7px;
     width: min(250px, calc(100vw - 28px)); padding: 5px;
     border: 1px solid var(--line); border-radius: 10px;
-    background: #1a1a20; box-shadow: 0 14px 36px rgba(0, 0, 0, .48);
+    background: #18181a; box-shadow: 0 14px 36px rgba(0, 0, 0, .48);
 }
 .terminal-more-actions::before {
     content: ""; position: absolute; top: -5px; right: 21px;
     width: 8px; height: 8px; border-left: 1px solid var(--line); border-top: 1px solid var(--line);
-    background: #1a1a20; transform: rotate(45deg);
+    background: #18181a; transform: rotate(45deg);
 }
 .terminal-more-actions .board-button {
     display: flex; flex-direction: column; align-items: flex-start; gap: 2px;

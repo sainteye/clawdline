@@ -34,7 +34,7 @@
 .playbook-empty p { max-width: 29rem; margin: .85rem auto 1.8rem; color: var(--dim); line-height: 1.6; }
 .playbook-empty .playbook-actions { justify-content: center; }
 .playbook-list { display: grid; gap: .8rem; margin: 1.1rem 0; }
-.playbook-list-card { border: 1px solid var(--line); border-radius: .6rem; background: var(--card); overflow: hidden; }
+.playbook-list-card { border: 1px solid transparent; border-radius: .6rem; background: transparent; overflow: hidden; }
 .playbook-page .playbook-list-main { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 1rem; text-align: left; padding: 1.15rem 1.3rem; border: 0; border-radius: 0; }
 .playbook-page .playbook-list-source { min-height: 0; margin: 0 1.3rem .8rem; padding: .35rem .65rem; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--accent); font-size: .82rem; font-weight: 650; text-align: left; }
 .playbook-skeleton-count { width: 8.5rem; height: 1.1rem; }

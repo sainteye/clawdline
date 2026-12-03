@@ -36,7 +36,7 @@
 .project-tools-body { padding: 0 14px 14px; border-top: 1px solid var(--line); }
 .project-tools-intro { margin: 14px 2px 10px; color: var(--dim); font-size: 13px; line-height: 1.5; }
 .project-tools .project-setup { margin: 10px 0 8px; }
-.project-tools .project-sync { margin: 8px 0 0; background: rgba(14, 14, 17, .34); }
+.project-tools .project-sync { margin: 8px 0 0; background: rgba(8, 8, 8, .34); }
 
 .project-row-wrap.has-settings .project-row { padding-right: 98px; }
 .project-row-wrap.has-settings .project-row-worktrees { right: 54px; }
@@ -53,7 +53,7 @@
   border-radius: 10px;
   padding: 0;
   transform: translateY(-50%);
-  background: rgba(22, 22, 26, .84);
+  background: rgba(17, 17, 18, .84);
   color: var(--dim);
   font-size: 20px;
   line-height: 1;
@@ -75,7 +75,7 @@
   border-radius: 10px;
   padding: 0;
   transform: translateY(-50%);
-  background: rgba(22, 22, 26, .84);
+  background: rgba(17, 17, 18, .84);
   color: var(--dim);
   cursor: pointer;
 }

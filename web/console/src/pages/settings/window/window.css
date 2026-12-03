@@ -690,7 +690,7 @@
   padding: 4px;
   border-radius: 8px;
   border: 1px solid var(--sw-chip-edge);
-  background: #1c1c20;
+  background: #1b1b1c;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
 }
 .sw-menu-head {

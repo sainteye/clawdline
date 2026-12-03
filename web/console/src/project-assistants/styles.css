@@ -1,4 +1,4 @@
-.project-assistants { color-scheme: dark; font: 15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:#fafafa; --pa-bg:#080808; --pa-card:#141414; --pa-line:#303033; --pa-dim:#99999f; box-sizing:border-box; }
+.project-assistants { color-scheme: dark; font: 15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:#fafafa; --pa-bg:#080808; --pa-card:#141414; --pa-line:#222224; --pa-dim:#99999f; box-sizing:border-box; }
 .project-assistants *, .project-assistants *::before, .project-assistants *::after { box-sizing:inherit; }
 .project-assistants button,.project-assistants input,.project-assistants select,.project-assistants textarea { font:inherit; color:inherit; }
 .project-assistants button { cursor:pointer; background:#141414; border:1px solid var(--pa-line); padding:8px 14px; border-radius:20px; }
@@ -20,7 +20,7 @@
 .project-assistants.pa-entry { display:inline-flex; }
 /* clip, not hidden: a hidden box still scrolls when a card calls scrollIntoView, which pushed the toolbar and Back off the top and left a blank strip at the bottom. */
 .project-assistants.pa-shell { display:grid; grid-template-columns:302px minmax(0,1fr); grid-template-rows:minmax(0,1fr); height:100%; min-height:0; width:100%; overflow:hidden; overflow:clip; background:var(--pa-bg); position:relative; }
-.project-assistants .pa-roster { min-width:0;display:flex;flex-direction:column;background:#111112;border-right:1px solid var(--pa-line);height:100%;padding:16px 14px 0;position:relative; }
+.project-assistants .pa-roster { min-width:0;display:flex;flex-direction:column;background:var(--pa-bg);border-right:1px solid var(--pa-line);height:100%;padding:16px 14px 0;position:relative; }
 .project-assistants .pa-toolbar { display:flex;align-items:center;justify-content:space-between;gap:10px;flex-shrink:0;min-height:44px; }
 .project-assistants .pa-toolbar h2 { font-size:16px;font-weight:600; }
 .project-assistants .pa-circle { border-radius:50%;width:40px;height:40px;padding:0;display:grid;place-items:center;font-size:25px;flex-shrink:0; }
@@ -280,7 +280,7 @@
 .project-assistants .pa-memory-entry input[type="checkbox"]{flex:none;width:20px;height:20px;min-height:20px;padding:0;margin:0;border-radius:4px;accent-color:#e39567}
 .pa-memory .pa-toolbar h3{margin:0}
 /* The jump capsule keeps session/jump.css's look over this scope's button reset. */
-.project-assistants .tx-jump-go { padding:0 14px 0 12px;border:1px solid #33333c;border-radius:999px;background:var(--card,#1c1c21);color:var(--dim,#9a9aa3);font-size:12px; }
+.project-assistants .tx-jump-go { padding:0 14px 0 12px;border:1px solid #33333c;border-radius:999px;background:var(--card,#1b1b1c);color:var(--dim,#9a9aa3);font-size:12px; }
 .project-assistants .tx-jump-go:hover { background:var(--card-hi,#25252b);color:var(--ink,#ececf1); }
 /* The app switcher uses the Bots orb in the shared status bar. */
 .project-assistants.pa-dock-entry { display:inline-flex;align-items:center;margin-right:6px; }

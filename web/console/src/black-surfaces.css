@@ -1,0 +1,100 @@
+/* Neutral near-black surfaces, matching the Bots window (--pa-bg #080808).
+
+   The pinned legacy sheets stay byte-for-byte (tools/check-legacy-css.sh), so
+   this sheet is loaded after them. It replaces the surface ramp, restates
+   every rule in those sheets that paints a literal blue-tinted colour instead
+   of a token, and takes the boxes off rows that are lists rather than cards. */
+:root {
+    --bg:      #080808;
+    --card:    #111112;
+    --card-hi: #1a1a1c;
+    --line:    #222224;
+    --term-bg: #0a0a0b;
+}
+
+/* ---- Literal colours in the pinned sheets, restated on the neutral ramp ---- */
+/* legacy/base.css */
+html { background: #080808; }
+/* legacy/composer.css */
+.composer { background: #080808; }
+.composer .send:disabled { background: #232325; }
+.composer .menu .opt .tick[data-on="1"] { color: #080808; }
+/* legacy/coordinator.css */
+.coordinator-command { background: #101011; }
+/* legacy/detail.css */
+.pane-detail { background: #0a0a0b; }
+.detail-head .detail-mark-go[data-mark="none"] .detail-identity::after { background: #1e1e20; }
+.session-actions { background: #18181a; }
+.session-actions::before { background: #18181a; }
+.panel-view { background: #0a0a0b; }
+/* legacy/documents.css */
+.document-body pre.code { background: #0a0a0b; }
+/* legacy/door.css */
+.door input[type="text"], .door input[type="password"] { background: #0a0a0b; }
+.door .go:disabled { background: #232325; }
+.digits input { background: #0a0a0b; }
+.toast { background: #1c1c1e; }
+/* legacy/header.css */
+.top { background: rgba(8, 8, 8, 0.86); }
+/* legacy/list.css */
+.row.selected { border-color: #333336; }
+.row .mark.none { background: #1e1e20; }
+.row[data-state="unknown"] { border-color: #26262a; background: #0d0d0e; }
+/* legacy/projects.css */
+.projects-back { background: rgba(17, 17, 18, .84); }
+.project-group { background: rgba(17, 17, 18, .88); }
+.project-worktree { background: rgba(8, 8, 8, .55); }
+/* legacy/responsive.css */
+@media (max-width: 899px) { .home-hero::after { background: linear-gradient(180deg, rgba(8, 8, 8,0.02) 0%, rgba(8, 8, 8,0.20) 38%, rgba(8, 8, 8,0.62) 100%); } }
+@media (max-width: 899px) { .empty.home-hero-list { background: linear-gradient(180deg, rgba(8, 8, 8,0) 0%, rgba(8, 8, 8,0.06) 34%, rgba(8, 8, 8,0.72) 100%), url("/hero-orchestration-v4-task-clinic.webp") 85% 100% / auto 70% no-repeat; } }
+/* legacy/schedules.css */
+.schedule-project-mark.none { background: #1e1e20; }
+/* legacy/sheets.css */
+.sheet kbd { background: #18181a; }
+.sheet dd code { background: #18181a; }
+.sheet .block .say code { background: #18181a; }
+.sheet .chip.back canvas.none { background: #1e1e20; }
+.sheet .place canvas.none { background: #1e1e20; }
+.schedule-sheet .picked canvas.none { background: #1e1e20; }
+/* legacy/shell.css */
+.notify .go:disabled { background: #232325; }
+/* legacy/status-line.css */
+.status-line { background: rgba(8, 8, 8, 0.9); }
+/* legacy/transcript.css */
+.home-hero { background: #080808; }
+.home-hero::after { background: linear-gradient(90deg, rgba(8, 8, 8,0.08) 0%, rgba(8, 8, 8,0.02) 42%, rgba(8, 8, 8,0.20) 100%), linear-gradient(180deg, rgba(8, 8, 8,0.34), transparent 22%, transparent 78%, rgba(8, 8, 8,0.78)); }
+.message-image-tile { background: #0a0a0a; }
+.message-image-tile[data-image-state="loading"] .message-image-state, .message-image-tile[aria-busy="true"] .message-image-state { background: rgba(10, 10, 10, 0.55); }
+.image-lightbox-close { background: rgba(12, 12, 12,0.90); }
+.diff-file { background: #0a0a0a; }
+.diff-file > header { background: #131314; }
+.entry .body pre.code { background-color: #0a0a0a; background-image: linear-gradient(to right, #0a0a0a, rgba(10, 10, 10, 0)), linear-gradient(to left, #0a0a0a, rgba(10, 10, 10, 0)), linear-gradient(to right, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0)), linear-gradient(to left, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0)); }
+.entry .body .codecopy { background: #131314; }
+.entry .body .codecopy:hover, .entry .body .codecopy:focus-visible { background: #1a1a1c; }
+.entry .body thead th { background: #18181a; }
+.entry.folded .pill { border: 1px dashed #333336; }
+/* legacy/worktrees.css */
+.project-row-worktrees { background: rgba(17, 17, 18, .84); }
+.worktree-card { background: rgba(8, 8, 8, .58); }
+
+/* ---- One black: the conversation and its panels sit on the page colour ---- */
+.pane-detail, .panel-view { background: var(--bg); }
+.sidebar { background: rgba(0, 0, 0, 0.62); }
+.sidebar-panel { background: #0c0c0d; }
+.notify .go:disabled { background: #232325; }
+
+/* ---- No warm glow behind a page: the accent is for things that need you ---- */
+.devices, .page-plan, .projects, .board-page { background: var(--bg); }
+
+/* ---- Flat rows: a Session or a Project is a line on the page, not a boxed
+   card. Only the row you are in, the one under the pointer, and one that is
+   waiting for you carry a fill. ---- */
+.row { background: transparent; border-color: transparent; }
+@media (hover: hover) { .row:hover { background: var(--card); } }
+.row.selected, .row.open { background: var(--card-hi); border-color: transparent; }
+.row[data-state="waiting"] { background: #2a1d1b; border-color: transparent; }
+.row[data-state="unknown"] { background: transparent; border-color: #26262a; }
+.sidebar-item[aria-current="page"] { background: var(--card-hi); color: var(--ink); }
+.project-row { background: transparent; border-color: transparent; }
+@media (hover: hover) { .project-row:hover { background: var(--card); } }
+.device-card { border-color: transparent; }

@@ -1,4 +1,4 @@
-.human-interventions { position: relative; z-index: 6; isolation: isolate; flex: 0 0 auto; border-bottom: 1px solid var(--line); background: #101014; }
+.human-interventions { position: relative; z-index: 6; isolation: isolate; flex: 0 0 auto; border-bottom: 1px solid var(--line); background: #0a0a0b; }
 .human-interventions.is-collapsing { animation: secret-handoff-collapse .26s ease-in both; pointer-events: none; }
 @keyframes secret-handoff-collapse { to { opacity: 0; transform: translateY(-8px); clip-path: inset(0 0 100% 0); } }
 .human-interventions::after {

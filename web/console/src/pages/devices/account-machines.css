@@ -5,7 +5,7 @@
   --am-ok-lo: #3f9f78;
   --am-no-hi: #f2a07c;
   --am-no-lo: #c86a4a;
-  --am-panel: #141418;
+  --am-panel: #101011;
 }
 .account-machines { display: grid; gap: 12px; margin-top: 18px; }
 
@@ -59,7 +59,7 @@
 .am-sheet {
   position: relative; width: 100%; max-height: calc(var(--vvh, 100dvh) - 48px); overflow-y: auto; overscroll-behavior: contain;
   box-sizing: border-box; padding: 10px 18px calc(22px + env(safe-area-inset-bottom));
-  background: #1a1a1f; border-top: 1px solid #2e2e35; border-radius: 24px 24px 0 0;
+  background: #18181a; border-top: 1px solid #2e2e35; border-radius: 24px 24px 0 0;
   color: var(--ink); display: flex; flex-direction: column; gap: 14px;
 }
 @media (min-width: 720px) {

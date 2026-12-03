@@ -29,7 +29,7 @@
    and a folded panel below with the evidence and the rare actions. */
 .cloud-machines { list-style: none; margin: 4px 0 6px 0; padding: 0; }
 .cloud-machines li {
-    margin: 0 0 8px 0; background: #101014; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+    margin: 0 0 8px 0; background: #0a0a0b; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
 }
 .cloud-machines li[data-more] { border-color: var(--accent-ed); }
 .cloud-machine-row { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
@@ -124,7 +124,7 @@
     position: absolute; top: calc(100% + 10px); right: 0; z-index: 30;
     box-sizing: border-box; width: min(300px, calc(100vw - 24px)); padding: 8px;
     border: 1px solid var(--line); border-radius: 12px;
-    background: #141418; box-shadow: 0 16px 44px rgba(0, 0, 0, 0.42);
+    background: #101011; box-shadow: 0 16px 44px rgba(0, 0, 0, 0.42);
     transform-origin: top right;
     opacity: 0; transform: translateY(-6px) scale(.97);
     visibility: hidden; pointer-events: none;
@@ -285,7 +285,7 @@
 .cloud-home-steps { list-style: none; margin: 14px 0 4px 0; padding: 0; display: grid; gap: 8px; }
 .cloud-home-steps li {
     display: flex; align-items: center; gap: 12px; min-height: 50px;
-    padding: 0 14px; background: var(--card-hi, #1c1c22); border-radius: 10px; font-size: 13.5px; color: var(--ink);
+    padding: 0 14px; background: var(--card-hi, #1a1a1c); border-radius: 10px; font-size: 13.5px; color: var(--ink);
 }
 .cloud-home-steps li > b { flex: none; width: 14px; font-weight: 700; color: var(--accent); }
 .cloud-home-steps li span { flex: 1; }
@@ -309,7 +309,7 @@
 .cloud-rename-ask label { display: block; margin: 16px 0 0 0; color: var(--dim); font-size: 12px; }
 .cloud-rename-ask input {
     width: 100%; margin-top: 6px; padding: 9px 11px;
-    background: #101014; border: 1px solid var(--line); border-radius: 8px;
+    background: #0a0a0b; border: 1px solid var(--line); border-radius: 8px;
     color: var(--ink); font: inherit; font-size: 14px;
 }
 .cloud-rename-ask input:focus { outline: none; border-color: var(--accent-ed); }
@@ -333,7 +333,7 @@
     color: var(--ink); font-size: 11px; font-weight: 600; line-height: 1; text-align: center;
 }
 .cloud-machines .cloud-pair:hover:not(:disabled),
-.cloud-switch-pair:hover { background: #1c1c24; }
+.cloud-switch-pair:hover { background: #1a1a1c; }
 .cloud-machines .cloud-pair:disabled { opacity: 0.4; cursor: default; }
 
 .cloud-pair-ask .say { margin: 12px 0 0 0; white-space: pre-line; }
@@ -388,7 +388,7 @@
 .cloud-pair-question { margin: 12px 0 0 0; color: var(--ink); font-size: 18px; font-weight: 700; line-height: 1.4; }
 .cloud-pair-fingerprint {
     display: grid; gap: 6px; justify-items: center; margin-top: 14px; padding: 16px 10px;
-    border-radius: 12px; background: #101014; color: var(--dim); font-size: 12px;
+    border-radius: 12px; background: #0a0a0b; color: var(--dim); font-size: 12px;
 }
 .cloud-pair-fingerprint b {
     white-space: nowrap; color: var(--ink); letter-spacing: 0.06em;
@@ -504,7 +504,7 @@
 .cloud-pair-command {
     display: block; box-sizing: border-box; width: 100%; resize: none;
     padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px;
-    background: #101014; color: var(--ink);
+    background: #0a0a0b; color: var(--ink);
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.45;
     word-break: break-all; overflow-wrap: anywhere;
 }
@@ -566,7 +566,7 @@
    under the sentence, at the touch size the rest of the console uses. */
 .cloud-detail-act {
     min-height: 44px; margin-top: 14px; padding: 10px 14px;
-    background: #101014; border: 1px solid var(--line); border-radius: 10px;
+    background: #0a0a0b; border: 1px solid var(--line); border-radius: 10px;
     color: var(--ink);
 }
 .cloud-detail-act:hover { border-color: var(--accent-ed); }

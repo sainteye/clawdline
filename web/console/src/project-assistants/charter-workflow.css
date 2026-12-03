@@ -15,7 +15,7 @@
 .project-assistants .pa-wf-state { position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:0 14px 0 12px;border:1.5px solid #3a3a40;border-radius:14px;background:#141416; }
 .project-assistants .pa-wf-state[data-bot] { border-color:color-mix(in srgb,var(--pa-wf-bot) 62%,#26262a); }
 .project-assistants .pa-wf-state>.pa-avatar { flex:none; }
-.project-assistants .pa-wf-card-icon { flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#1f1f23;color:var(--pa-dim); }
+.project-assistants .pa-wf-card-icon { flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#1e1e1f;color:var(--pa-dim); }
 .project-assistants .pa-wf-state-text { display:flex;flex-direction:column;gap:2px;min-width:0; }
 .project-assistants .pa-wf-state-text strong { font-size:14px;font-weight:650;color:#fafafa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .project-assistants .pa-wf-state-text small { font-size:12px;color:var(--pa-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }

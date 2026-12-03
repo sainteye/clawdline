@@ -42,6 +42,7 @@ import "./legacy/documents.css"
 import "./legacy/user-messages.css"
 import "./legacy/snippets.css"
 import "./side-border-overrides.css"
+import "./black-surfaces.css"
 
 import "./shell.css"
 import "./sidebar-scroll.css"

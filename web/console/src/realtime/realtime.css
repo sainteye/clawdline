@@ -664,7 +664,7 @@
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  border: 2px solid var(--bg, #0e0e11);
+  border: 2px solid var(--bg, #080808);
   background: #ef4444;
   color: #fff;
   display: flex;

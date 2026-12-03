@@ -13,7 +13,7 @@
 .cloud-all-machine-options { display: grid; gap: 8px; }
 .cloud-all-machine-option { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px;
     padding: 12px 14px; border: 1px solid var(--line, #353537); border-radius: 12px;
-    background: #101014; text-align: left; color: var(--ink, #fafafa); }
+    background: #0a0a0b; text-align: left; color: var(--ink, #fafafa); }
 .cloud-all-machine-option:hover,
 .cloud-all-machine-option:focus-visible { background: var(--card-hi); border-color: var(--accent-ed); }
 .cloud-all-machine-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
