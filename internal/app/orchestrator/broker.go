@@ -75,6 +75,10 @@ type Broker struct {
 	// same closeability audit an Epic owner's close passes, never forced.
 	// A refusal is a *BotRootCloseRefusal. Nil: a Bot cannot close a Root.
 	CloseBotRoot func(context.Context, RootAssignment) error
+	// CloseBotChild closes the Session of a settled Bot child after Git
+	// proves the worktree is clean and landed (or has nothing to land),
+	// through the same closeability audit as CloseBotRoot, never forced.
+	CloseBotChild func(context.Context, Record) error
 	// Serializes Bot child capacity and claims checks through durable creation.
 	assistantMu sync.Mutex
 	// AssistantRootChanged refreshes a Bot's work link after the opening attempt.

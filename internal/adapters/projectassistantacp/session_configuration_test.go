@@ -273,3 +273,21 @@ func TestOnlyDesignatedLeadReceivesCoordinatorContext(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryAgentSystemPromptAssignsWorkCloseOutOwnership(t *testing.T) {
+	for _, agent := range []pa.Agent{pa.ClaudeCode, pa.Codex, pa.Grok, pa.Gemini} {
+		t.Run(string(agent), func(t *testing.T) {
+			prompt, _ := openedInstructions(t, agent)
+			for _, want := range []string{
+				`mode "root"`,
+				"You own close-out",
+				"message_work with close:true",
+				"omitted close decisions",
+			} {
+				if !strings.Contains(prompt, want) {
+					t.Errorf("systemPrompt for %s missing %q", agent, want)
+				}
+			}
+		})
+	}
+}
