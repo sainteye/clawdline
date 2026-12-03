@@ -143,9 +143,9 @@ export function useChatAttachments(c:ChatAttachmentsInputs) {
   const attach=(selected:readonly File[])=>attachFiles({attachmentsEnabled,valid,setFileError,w,canAttach,canInput,addFiles,setReadingImages,imageReads,setImages,fail},selected)
 
   const offline=reconnecting||error==="pa_offline"||!!data&&data.source.state==="offline"
-  // A chat whose machine has not yet said what it accepts keeps the + visible, so the
-  // person can still find it; tapping it explains and asks for the status again.
-  const attachRefusal=thread||canAttach||canInput?"":offline?w.dropBlockedOffline:w.attachChecking
+  // The + stays visible where attaching is refused, so the person can still find it;
+  // tapping it explains and asks for the status again.
+  const attachRefusal=thread||canAttach||canInput?"":offline?w.dropBlockedOffline:w.attachNeedsUpdate
   const {dropTarget,dragHandlers}=useChatFileDrop({thread:!!thread,canAttach,canInput,
     offline,
     readOnly:!enabled||unknown||legacyBlocked(),busy,accepting:attachmentsEnabled},w,attach,()=>setFileError(w.foldersUnsupported))

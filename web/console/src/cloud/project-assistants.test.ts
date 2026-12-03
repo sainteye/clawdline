@@ -9,6 +9,7 @@ import {validLoginIntent} from "../project-assistants/login-profile-intent.ts"
 import { CloudClient } from "../legacy/js/net/cloud-client.js"
 import { CARRIED } from "./carry-generated.ts"
 import { libraryRelayRequest } from "./library-relay.ts"
+import { BOT_BASE_PENDING_WORDS } from "./project-assistants-view-policy.ts"
 import { RosterStreamFailure } from "../project-assistants/roster-stream.ts"
 import { BotReadObservation } from "../project-assistants/read-observation.ts"
 
@@ -134,10 +135,12 @@ test("Cloud Bot chat reads across stale badges and pending descriptors while sti
   assert.equal(requests.length,1)
   assert.equal(requests[0].timeoutMs,15_000)
   assert.equal(requests[0].probe,false)
-  // Higher-tier writes still remain blocked as offline until orch/ confirms their API level.
+  // An offline machine still holds a picture back.
   await assert.rejects(source.send({...sendRequest("capabilities-pending-picture"),images:["data:image/png;base64,AA=="]},signal()),refusedBeforeSend("pa_offline"))
   live.online=true
-  await assert.rejects(source.send({...sendRequest("capabilities-pending-picture"),images:["data:image/png;base64,AA=="]},signal()),refusedBeforeSend("pa_offline"))
+  // Pictures are assumed while the level is pending (2026-12-03): the page no longer
+  // calls the machine offline; this fixture's relay carries only View, so it refuses there.
+  await assert.rejects(source.send({...sendRequest("capabilities-pending-picture"),images:["data:image/png;base64,AA=="]},signal()),error=>errorCode(error)!=="pa_offline")
   assert.equal((await source.status(signal())).sources[0].state,"offline")
 
   // A remembered complete command list lacking View still waits while descriptorPending is true.
@@ -693,6 +696,23 @@ test("Bot controls follow the live API level after the source first arrives", ()
   registry.sync([{...grant(),apiLevel:61}],transport)
   assert.deepEqual(controls(),[false,false,false,false,false])
   registry.revoke()
+})
+
+test("pictures and files are offered until the machine reports an older level", () => {
+  const registry = new ProjectAssistantRegistry("account","trusted-reader")
+  const transport = () => async () => Response.json(sourceStatus())
+  const source = () => registry.getSnapshot()[0] as ProjectAssistantSourceClient
+  registry.sync([{...grant(),apiLevel:undefined,descriptorPending:true}],transport)
+  assert.deepEqual([source().pictures(),source().canInputs()],[true,true])
+  // Other capabilities still wait for the descriptor.
+  assert.equal(source().canSendNow(),false)
+  registry.sync([{...grant(),apiLevel:67}],transport)
+  assert.deepEqual([source().pictures(),source().canInputs()],[false,false])
+  registry.sync([{...grant(),apiLevel:undefined,descriptorPending:false}],transport)
+  assert.deepEqual([source().pictures(),source().canInputs()],[false,false])
+  registry.revoke()
+  assert.ok(BOT_BASE_PENDING_WORDS.has("project-assistants.send-pictures"))
+  assert.ok(BOT_BASE_PENDING_WORDS.has("project-assistants.upload"))
 })
 
 test("the source exposes the current machine name without replacing the roster connection", () => {

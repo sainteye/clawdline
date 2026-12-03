@@ -14,7 +14,7 @@ import { createViewState, canRead } from "../project-assistants/view-state.ts"
 import { rosterMood, rosterShownState, type BotMood } from "../project-assistants/working.ts"
 import type { CloudClientHandle, CloudMachine } from "./copied.js"
 import { machineCommands } from "./machine-commands.ts"
-import { checkCloudCommands, checkCloudViewCommands, checkCloudViewGrant, cloudViewErrorField, isCloudViewSuccess } from "./project-assistants-view-policy.ts"
+import { attachmentsAssumed, checkCloudCommands, checkCloudViewCommands, checkCloudViewGrant, cloudViewErrorField, isCloudViewSuccess } from "./project-assistants-view-policy.ts"
 import {validRoutineTrigger, isHookTrigger} from "../project-assistants/routine-events.ts"
 import {validRoutineHookAnswer} from "../project-assistants/routine-hook-intent.ts"
 import type { WorkV2Item } from "../pages/work/api.js"
@@ -259,7 +259,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     if (!live.paired) throw failure("pa_unpaired")
     if (mode === "cloud-view") { checkCloudViewGrant(live, minimum); return }
     const viewProven = this.observedView && (mode === "cloud-base-write" || mode === "plain-send") && minimum <= PROJECT_ASSISTANTS_VIEW_API_LEVEL
-    const apiLevel = live.apiLevel ?? (viewProven && live.descriptorPending ? PROJECT_ASSISTANTS_VIEW_API_LEVEL : undefined)
+    const apiLevel = live.apiLevel ?? (attachmentsAssumed(live) && (minimum === PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL || minimum === PROJECT_ASSISTANTS_INPUTS_API_LEVEL) ? minimum : viewProven && live.descriptorPending ? PROJECT_ASSISTANTS_VIEW_API_LEVEL : undefined)
     if (!live.online && !viewProven && (apiLevel === undefined || apiLevel < minimum)) throw failure("pa_offline")
     if (apiLevel === undefined) { if (mode !== "cloud-roster") throw failure(live.descriptorPending ? "pa_offline" : "pa_unsupported") }
     else if (apiLevel < minimum) throw failure("pa_unsupported")
@@ -571,7 +571,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     const plain=typeof r.text==="string"&&!!r.text.trim()&&!r.call_started&&!r.handoff&&!r.images?.length&&!r.upload_ids?.length
     return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/messages"),s,r,"POST",true,minimum,plain ? "plain-send" : "standard")
   }
-  canInputs() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_INPUTS_API_LEVEL }
+  canInputs() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_INPUTS_API_LEVEL }
   upload(r:W.ProjectAssistantUploadRequest,s:AbortSignal) { return this.request<W.ProjectAssistantUploadResponse>(endpoint(r.command.key,"/upload"),s,r,"POST",true,PROJECT_ASSISTANTS_INPUTS_API_LEVEL) }
   input(r:W.ProjectAssistantInputRequest,s:AbortSignal) { this.key(r.key);const {key,...fields}=r;return this.request<W.ProjectAssistantInputResponse>(endpoint(key,"/input")+query({machine_id:key.machine_id,...fields}),s,undefined,"GET",true,PROJECT_ASSISTANTS_INPUTS_API_LEVEL) }
   get intentAccount() { return this.grant.accountKey }
@@ -587,7 +587,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     const {key,...fields}=r
     return this.request<W.ProjectAssistantOutputResponse>(endpoint(key,"/output")+query({machine_id:key.machine_id,...fields}),s,undefined,"GET",true,PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL)
   }
-  pictures() { return (this.grant.apiLevel ?? 0) >= (this.grant.accountKey==="local"?PROJECT_ASSISTANTS_PICTURES_API_LEVEL:PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL) }
+  pictures() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel ?? 0) >= (this.grant.accountKey==="local"?PROJECT_ASSISTANTS_PICTURES_API_LEVEL:PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL) }
   attachmentURL(key: W.ProjectAssistantBotKey, id: string) { return this.grant.accountKey==="local" && this.pictures() && key.machine_id === this.machineID ? endpoint(key,`/attachments/${encodeURIComponent(id)}`)+query({machine_id:this.machineID}) : null }
   private async localAttachment(path:string,id:string,s:AbortSignal,minimum:number):Promise<Blob> {
     try { this.check(s,false,true,minimum) } catch (error) { throw notSent(error) }
