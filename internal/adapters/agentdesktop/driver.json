@@ -1,0 +1,74 @@
+{
+  "version": "1.4.0",
+  "tag": "v1.4.0",
+  "targets": {
+    "darwin-arm64": {
+      "asset": "agent-desktop-v1.4.0-aarch64-apple-darwin.tar.gz",
+      "sha256": "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2",
+      "files": [
+        "agent-desktop",
+        "agent-desktop-macos-helper"
+      ],
+      "binary_sha256": {
+        "agent-desktop": "66bd2ee63fcf7a8dfe489ee001aeb44e6b1b75831412038daa7dfa0011c8ee0b",
+        "agent-desktop-macos-helper": "e0b0bfdc0d6ed061ffc6566debd5cf8fadb5ab1deed5e6f450fd94698c8eff80"
+      }
+    },
+    "darwin-amd64": {
+      "asset": "agent-desktop-v1.4.0-x86_64-apple-darwin.tar.gz",
+      "sha256": "4ebddfbb7f0bb46d6ae08a46f30a02a14943cef0a6bbdefcc5aa9508018c59f6",
+      "files": [
+        "agent-desktop",
+        "agent-desktop-macos-helper"
+      ],
+      "binary_sha256": {
+        "agent-desktop": "72778add97bb73854656ff19f8df4640c06d9b60eb998dcb20727c1cd4f76b6a",
+        "agent-desktop-macos-helper": "cd1693591ab41da08a8b9101fd2490ebe3aa992964956f5652316014edcd8301"
+      }
+    },
+    "linux-arm64": {
+      "asset": "agent-desktop-v1.4.0-aarch64-unknown-linux-gnu.tar.gz",
+      "sha256": "40132c7eb6d9e4393137ba6a6700848c3114966cd75fea45618bbd72e0be898d",
+      "files": [
+        "agent-desktop",
+        "agent-desktop-linux-clipboard-owner"
+      ],
+      "binary_sha256": {
+        "agent-desktop": "6d3a2c5057cdcd16b8e3087f791df7e7d9e58bb0e7f2fcf68d5e0581c9cd9d31",
+        "agent-desktop-linux-clipboard-owner": "e6acd6eef44326edf1ff25032ae1d004a9052cb8d3b155c84a24b47147a5dff3"
+      }
+    },
+    "linux-amd64": {
+      "asset": "agent-desktop-v1.4.0-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "f602cc8c33374a99bdb03d9af3ebe1abc36b0216d18c6914cb780960139cf6f3",
+      "files": [
+        "agent-desktop",
+        "agent-desktop-linux-clipboard-owner"
+      ],
+      "binary_sha256": {
+        "agent-desktop": "08faed0c1d4fc770c51bacc99fe4190d9ca842e1a0deeee0acdd662e67c81542",
+        "agent-desktop-linux-clipboard-owner": "8d8f63fe7f5eb54c2b91cb2f4e1ab18470dbf705a37672c6c851c8f82e140f9b"
+      }
+    },
+    "windows-arm64": {
+      "asset": "agent-desktop-v1.4.0-aarch64-pc-windows-msvc.tar.gz",
+      "sha256": "acc9a548e0363799fb23db382f8347b2bc8f7942bbd000cd97942ab724658bb7",
+      "files": [
+        "agent-desktop.exe"
+      ],
+      "binary_sha256": {
+        "agent-desktop.exe": "c2e8870c4a29e51ce9b631ef122c7c610b742d826a0ede1a099bd4ea0c8f6ccb"
+      }
+    },
+    "windows-amd64": {
+      "asset": "agent-desktop-v1.4.0-x86_64-pc-windows-msvc.tar.gz",
+      "sha256": "d06458d3780ff3e39816940d863e3e81cb3b5150ce35d9da482b36f0f832dcad",
+      "files": [
+        "agent-desktop.exe"
+      ],
+      "binary_sha256": {
+        "agent-desktop.exe": "0a07be6eb122c0a27e3a21e559fe060feedf78178facb98ea8d55db7d2a9f8ff"
+      }
+    }
+  }
+}

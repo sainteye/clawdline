@@ -15434,5 +15434,10 @@
   "browserEditing.selectAll": "全選欄位文字",
   "browserEditing.clear": "清空欄位",
   "browserEditing.undo": "復原",
-  "browserEditing.redo": "重做"
+  "browserEditing.redo": "重做",
+  "computer.driverEngine": "驅動引擎",
+  "computer.driverEngineAgentDesktop": "agent-desktop（預設）",
+  "computer.driverEngineAgentDesktopNote": "透過系統無障礙樹與語意元素參照操作應用程式，跨平台穩定且省 Token。",
+  "computer.driverEngineCua": "cua-driver",
+  "computer.driverEngineCuaNote": "支援背景視窗像素截圖與座標操作，適合無障礙樹資訊較少的應用程式。"
 }

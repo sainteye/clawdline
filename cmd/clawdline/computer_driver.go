@@ -18,6 +18,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/sainteye/clawdline/internal/adapters/agentdesktop"
 	"github.com/sainteye/clawdline/internal/adapters/cuadriver"
 	"github.com/sainteye/clawdline/internal/app/computerbridge"
 	"github.com/sainteye/clawdline/internal/domain/computer"
@@ -127,7 +128,7 @@ func (d *cuaDriver) QuarantineKill(ctx context.Context) error {
 func (d *cuaDriver) Status(context.Context) computer.DriverStatus {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	st := computer.DriverStatus{State: computer.DriverStopped, Generation: d.gen}
+	st := computer.DriverStatus{Kind: computer.DriverCua, State: computer.DriverStopped, Generation: d.gen}
 	switch {
 	case d.running:
 		st.State = computer.DriverRunning
@@ -320,7 +321,9 @@ func driverRuntimeDir(stateDir string) string {
 func init() {
 	clawhttp.SetComputerHooks(clawhttp.ComputerHooks{
 		NewDriver: func(stateDir string) computer.Driver {
-			return &cuaDriver{client: cuadriver.New(cuadriver.Options{StateDir: stateDir, RuntimeDir: driverRuntimeDir(stateDir)})}
+			cua := &cuaDriver{client: cuadriver.New(cuadriver.Options{StateDir: stateDir, RuntimeDir: driverRuntimeDir(stateDir)})}
+			ad := newAgentDesktopDriver(stateDir)
+			return newSwitchingDriver(ad, cua)
 		},
 		Platform: func() (json.RawMessage, bool) {
 			st := cuadriver.PlatformStatus()
@@ -328,8 +331,11 @@ func init() {
 			return raw, st.BackgroundPixelVerified
 		},
 		ScreenLocked: cuadriver.ScreenLocked,
-		Install: func(ctx context.Context, stateDir string) error {
-			return driverRefusal(cuadriver.Install(ctx, cuadriver.InstallOptions{StateDir: stateDir}))
+		Install: func(ctx context.Context, stateDir string, kind computer.DriverKind) error {
+			if kind.Effective() == computer.DriverCua {
+				return driverRefusal(cuadriver.Install(ctx, cuadriver.InstallOptions{StateDir: stateDir}))
+			}
+			return agentDesktopRefusal(agentdesktop.Install(ctx, agentdesktop.InstallOptions{StateDir: stateDir}))
 		},
 		RequestPermission: func(ctx context.Context, permission string) error {
 			return driverRefusal(cuadriver.RequestPermissions(ctx, cuadriver.Permission(permission)))

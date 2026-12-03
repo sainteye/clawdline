@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
@@ -152,6 +153,38 @@ func TestComputerScreenLockedRouteRefuses409(t *testing.T) {
 	if strings.Contains(st.Body.String(), "pending_approval") {
 		t.Fatalf("screen locked should not create pending approval: %s", st.Body)
 	}
+}
+
+func TestComputerDriverSettingAndInstallRouting(t *testing.T) {
+	f := newApprovalComputerFixture(t)
+	var installed []computer.DriverKind
+	f.s.computerCtl.mu.Lock()
+	f.s.computerCtl.install = func(_ context.Context, _ string, kind computer.DriverKind) error {
+		installed = append(installed, kind)
+		return nil
+	}
+	f.s.computerCtl.mu.Unlock()
+
+	person := f.bearer(f.operate)
+	// Default engine is agent_desktop.
+	wantComputer(t, f.do(t, person, "POST", "/v1/computer/setup/install-driver", map[string]any{}), 200, "")
+	if len(installed) != 1 || installed[0] != computer.DriverAgentDesktop {
+		t.Fatalf("default install kind = %v, want [agent_desktop]", installed)
+	}
+
+	// Switch to cua_driver in settings, then install uses cua_driver.
+	w := f.do(t, person, "POST", "/v1/computer/settings", map[string]any{"driver": "cua_driver"})
+	wantComputer(t, w, 200, "")
+	if !strings.Contains(w.Body.String(), `"driver":"cua_driver"`) {
+		t.Fatalf("settings did not persist driver: %s", w.Body)
+	}
+	wantComputer(t, f.do(t, person, "POST", "/v1/computer/setup/install-driver", map[string]any{}), 200, "")
+	if len(installed) != 2 || installed[1] != computer.DriverCua {
+		t.Fatalf("switched install kind = %v, want cua_driver second", installed)
+	}
+
+	// Invalid driver value is refused with 400.
+	wantComputer(t, f.do(t, person, "POST", "/v1/computer/settings", map[string]any{"driver": "unknown"}), 400, string(computer.CodeBadRequest))
 }
 
 func TestComputerApprovalAndPreviewCarryOverCloud(t *testing.T) {

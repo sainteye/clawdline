@@ -116,8 +116,19 @@ func New(opts Options) *Bridge {
 	}
 	b := &Bridge{opts: opts, changed: make(chan struct{}), targets: newTargets()}
 	b.settings, b.stateError = loadSettings(opts.FS, opts.StateDir)
+	b.syncDriverKindLocked()
 	b.audit = openAudit(opts.FS, opts.StateDir)
 	return b
+}
+
+type driverKindSetter interface {
+	SetKind(computer.DriverKind)
+}
+
+func (b *Bridge) syncDriverKindLocked() {
+	if s, ok := b.opts.Driver.(driverKindSetter); ok {
+		s.SetKind(b.settings.Driver.Effective())
+	}
 }
 
 // broadcastLocked wakes every waiter; callers hold mu.
