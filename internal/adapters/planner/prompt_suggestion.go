@@ -50,9 +50,9 @@ func (p Planner) SuggestPrompt(ctx context.Context, request, reply string, timeo
 	return strings.TrimSpace(answer.Text), nil
 }
 
-// NewPromptSuggestion admits one plain line and rejects copies and close
-// rewrites of either speaker. Letter trigrams also work for scripts without
-// word spaces. Shared names or terms alone do not make a draft a rewrite.
+// NewPromptSuggestion admits a plain line that can name the unfinished work
+// in the same words as the conversation. It suppresses full repeats and
+// assistant recaps that copy a complete clause.
 func NewPromptSuggestion(text, request, reply string, maxRunes int) bool {
 	if text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > maxRunes ||
 		strings.ContainsFunc(text, func(r rune) bool {
@@ -62,39 +62,23 @@ func NewPromptSuggestion(text, request, reply string, maxRunes int) bool {
 	}
 
 	draft := promptComparisonText(text)
-	user, assistant := promptComparisonText(request), promptComparisonText(reply)
-	if draft == "" || strings.Contains(user, draft) || strings.Contains(assistant, draft) ||
-		repeatsAssistantClause(text, assistant) {
-		return false
-	}
-	runes := []rune(draft)
-	if len(runes) < 3 {
-		return true
-	}
-	var fromUser, fromAssistant int
-	for i := 0; i+2 < len(runes); i++ {
-		part := string(runes[i : i+3])
-		if strings.Contains(user, part) {
-			fromUser++
-		}
-		if strings.Contains(assistant, part) {
-			fromAssistant++
-		}
-	}
-	// Count against each speaker independently so shared topic words do not
-	// accumulate across the two turns.
-	return max(fromUser, fromAssistant)*3 < (len(runes)-2)*2
+	return draft != "" && draft != promptComparisonText(request) &&
+		draft != promptComparisonText(reply) && !repeatsAssistantClause(text, reply)
 }
 
-func repeatsAssistantClause(draft, assistant string) bool {
-	// An assistant recap may rewrite its first clauses and copy the last one.
-	// Ignore short fragments, which often name the same subject or action.
-	clauses := strings.FieldsFunc(draft, func(r rune) bool {
-		return strings.ContainsRune("。！？；，.!?;,", r)
-	})
-	for _, clause := range clauses {
+func repeatsAssistantClause(draft, reply string) bool {
+	separatesClause := func(r rune) bool {
+		return strings.ContainsRune("。！？；，.!?;,\n\r", r)
+	}
+	replyClauses := make(map[string]bool)
+	for _, clause := range strings.FieldsFunc(reply, separatesClause) {
+		replyClauses[promptComparisonText(clause)] = true
+	}
+	for _, clause := range strings.FieldsFunc(draft, separatesClause) {
+		// A substring can be an action embedded inside a pending status.
+		// Compare complete clauses so those actions remain useful suggestions.
 		comparable := promptComparisonText(clause)
-		if utf8.RuneCountInString(comparable) >= 8 && strings.Contains(assistant, comparable) {
+		if utf8.RuneCountInString(comparable) >= 8 && replyClauses[comparable] {
 			return true
 		}
 	}

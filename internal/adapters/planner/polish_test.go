@@ -270,3 +270,40 @@ func TestPromptSuggestionNeedsAnExactSourceForTheFollowUp(t *testing.T) {
 		})
 	}
 }
+
+func TestPromptSuggestionCanNameTheUnfinishedWork(t *testing.T) {
+	for _, tc := range []struct {
+		name, request, reply, draft string
+	}{
+		{
+			name:    "reuse terms from a multipart request",
+			request: "請部署預覽版，並驗證登入後能看到活動清單。",
+			reply:   "已部署預覽版。登入後能看到活動清單這一項尚未驗證。",
+			draft:   "請驗證登入後能看到活動清單。",
+		},
+		{
+			name:    "preserve technical labels",
+			request: "查一下正式預覽。",
+			reply:   "狀態檔是新版。還需要核對首頁引用的主程式檔名和 PreviewGate。",
+			draft:   "請核對首頁引用的主程式檔名和 PreviewGate。",
+		},
+		{
+			name:    "ask for the pending action without restating the status",
+			request: "確認這次切換是否影響全域設定。",
+			reply:   "本次切換成功，還沒比對操作前後的全域自動選用開關。",
+			draft:   "比對操作前後的全域自動選用開關。",
+		},
+		{
+			name:    "use the same keyboard and build names in English",
+			request: "Please verify Escape in the compiled desktop preview after checking Tab.",
+			reply:   "Tab passes. Checking Escape in the compiled desktop preview is still pending.",
+			draft:   "Please verify Escape in the compiled desktop preview.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !NewPromptSuggestion(tc.draft, tc.request, tc.reply, 160) {
+				t.Fatalf("useful follow-up was suppressed: %q", tc.draft)
+			}
+		})
+	}
+}
