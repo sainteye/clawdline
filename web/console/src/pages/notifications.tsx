@@ -45,7 +45,7 @@ const notificationsEn = {
   "push_on_release_failure": "An App or Cloud release fails",
   "push_on_release_failureHint": "When app installation or Cloud production verification fails.",
   "title": "Notifications",
-  "intro": "Choose which events may notify your subscribed devices. These settings apply to this machine; browser permission is set separately on each device.",
+  "intro": "Choose which events notify your subscribed devices. These apply to this machine; turn on browser permission on each device.",
   "deviceTitle": "This device",
   "deviceOn": "Notifications are on.",
   "deviceBlocked": "The browser blocks notifications for this site.",

@@ -2,7 +2,7 @@
 import type { Snippet } from "./legacy/snippets-bridge.js"
 import { catalogWord, type CatalogTag } from "./catalog.ts"
 const en = {
-  reload: "Reload", intro: "Save a launch message for this Project or every Project on this machine. Linked Skills and commands supply their Playbook name and launch message.",
+  reload: "Reload", intro: "Save a launch message for this Project or every Project on this machine. Linked Skills and commands supply the name and message.",
   projectUnavailable: "Could not read Projects. Try again.", playbookUnavailable: "Could not read this Project's Playbooks or Skills. Try again.",
   loading: "Loading…", new: "Create Playbook", fromSkill: "Create from Skill", chooseSkill: "Choose a Skill", backToPlaybooks: "Back to Playbooks",
   empty: "This Project has no Playbooks yet.", edit: "Edit Playbook", name: "Name", message: "Launch message",
@@ -19,12 +19,12 @@ const en = {
   sourceChecking: "Checking linked source…", sourceReady: "Linked source checked", sourceStartUnavailable: "The linked source could not be checked. Open the Playbook editor to update or remove its link.",
   sourceChangedReview: "The source changed since this preview. Review the updated message, then start again.", linkedPickerHint: "Uses the latest linked source when started.",
   linkedNameHint: "You can rename this Playbook. Changing its linked source replaces the name and launch message.",
-  linkedMessageHint: "The launch message follows the linked source and cannot be edited here. Remove the link to write your own.",
+  linkedMessageHint: "The message follows the linked source and can't be edited here. Remove the link to write your own.",
   linkHint: "Linking replaces the Playbook name and launch message with text for this source.",
   skillImportHint: "This creates a linked Playbook with a fixed launch message using the Skill name. Remove the link to customize it.",
-  commandImportHint: "This creates a linked Playbook that asks the assistant to read this Project command. The command file is still required; remove the link to customize the launch message.",
+  commandImportHint: "Creates a linked Playbook that has the assistant read this Project command; the command file is still needed. Remove the link to customize the text.",
   global: "Global", projectOnly: "This Project", availability: "Available in", globalHint: "Available in every Project on this machine.",
-  globalSourceHint: "This Project-only source cannot be used by a Global Playbook. Remove the link or create a Playbook for that Project.",
+  globalSourceHint: "A Project-only source can't be used in a Global Playbook. Remove the link or create a Playbook for that Project.",
   choosePlaybook: "Choose a Playbook to start", reviewLaunch: "Ready to start", noSkills: "No available Skills or commands to import for this Project", noGlobalSkills: "No global Skills or commands available to import", skillsUnavailable: "Could not read Skills or commands. Reload to try again.",
   save: "Save", cancel: "Cancel", delete: "Delete", needsText: "Enter a name and launch message.",
   saveUnknown: "The save result is unknown. Reload the list before trying again.",

@@ -1,7 +1,7 @@
 {
   "en": {
     "title": "Computer control",
-    "intro": "Lets Sessions and Bots operate apps on this computer. Both obey this switch; it is off until you turn it on.",
+    "intro": "Lets Sessions and Bots operate apps on this computer. Both obey this switch, which is off by default.",
     "enabled": "Allow computer control",
     "loading": "Reading computer control…",
     "readFailed": "Could not read computer control: {reason}",
@@ -31,7 +31,7 @@
     "apps": "Apps",
     "allowlistOnly": "Allowlist only",
     "allApps": "All apps",
-    "allAppsNote": "This machine allows all apps. A Bot with its own allowlist can use only those apps; an empty list allows all.",
+    "allAppsNote": "This machine allows all apps. A Bot with an allowlist can use only those; an empty list allows all.",
     "addApp": "Add",
     "appPlaceholder": "Bundle ID or app path",
     "removeApp": "Remove {app}",
@@ -107,7 +107,7 @@
     "botToggle": "Computer control",
     "botToggleNote": "Lets this Bot operate apps on its computer when computer control is on in Settings → Computer control.",
     "botApps": "This Bot's apps",
-    "botAppsNote": "Use one per line or separate with commas. A Bot can use only apps the machine also allows. Leave empty to use the machine’s app policy.",
+    "botAppsNote": "One per line or comma-separated. A Bot can use only apps the machine also allows; leave empty to use the machine's policy.",
     "why.computer_disabled": "computer control is off",
     "why.computer_stopped": "computer control is stopped",
     "why.computer_person_controlling": "a person has taken over the computer",
