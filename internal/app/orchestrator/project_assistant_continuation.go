@@ -257,6 +257,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 			r.Result != nil && r.Result.ReportRound == round
 	}
 	if closed(r) {
+		r = b.tryCloseSettledBotChild(ctx, r)
 		return AssistantWorkSnapshotOf(r).Link, nil
 	}
 	if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
@@ -289,6 +290,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	})
 	if errors.Is(err, errAlreadyTerminal) {
 		if closed(settled) {
+			settled = b.tryCloseSettledBotChild(ctx, settled)
 			return AssistantWorkSnapshotOf(settled).Link, nil
 		}
 		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
@@ -297,7 +299,47 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		return pa.WorkLink{}, err
 	}
 	b.runRecorded(ctx, ids)
+	settled = b.tryCloseSettledBotChild(ctx, settled)
 	return AssistantWorkSnapshotOf(settled).Link, nil
+}
+
+// tryCloseSettledBotChild checks whether a dispatcher-closed child is already
+// landed or wrote nothing, and asks the audited closer to close its Session
+// without waiting for the idle sweep. Unlanded or dirty worktrees remain open.
+func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) Record {
+	if !r.botWorker() || r.State != StateSuccess {
+		return r
+	}
+	if r.Landing != nil && r.Landing.State == LandingPending {
+		b.DetectLandingsFor(ctx, []string{r.ID})
+		if latest, _, err := b.Record(ctx, r.ID); err == nil {
+			r = latest
+		}
+	}
+	if r.Landing != nil && r.Landing.State == LandingPending &&
+		b.Git != nil && r.Worktree != nil &&
+		r.Result != nil && r.Result.Status == "success" &&
+		session.ReportCloseAllowsCheck(r.Result.CloseDecision()) &&
+		b.nothingToLandRefusal(ctx, r) == "" {
+		if landed, err := b.land(ctx, r.ID, LandingRequest{
+			State:   string(LandingNothingToLand),
+			Note:    "dispatcher closed without repository changes",
+			Machine: true,
+		}); err == nil {
+			r = landed
+		}
+	}
+	if b.CloseBotChild == nil || r.ChildTerminalID == "" || r.ChildConversationID == "" {
+		return r
+	}
+	if !workAutoCloseChildSettledLanding(r) {
+		return r
+	}
+	if code := b.ProveWorkAutoCloseChild(ctx, r); code != "" {
+		return r
+	}
+	_ = b.CloseBotChild(ctx, r)
+	return r
 }
 
 func assistantWorkerGone(rd reading, r Record) bool {

@@ -501,3 +501,211 @@ func TestWorkAutoCloseGitCost(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkAutoCloseReadOnlyRootClosesWithoutLandedCommit(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		useWT     bool
+		mutate    func(*testing.T, string)
+		wantClose int
+		wantCode  string
+	}{
+		{name: "clean no-change investigation closes", wantClose: 1, wantCode: "landed_and_safe"},
+		{name: "dirty checkout stays open", mutate: func(t *testing.T, repo string) {
+			if err := os.WriteFile(filepath.Join(repo, "uncommitted.txt"), []byte("keep\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, wantClose: 0, wantCode: "work_checkout_dirty"},
+		{name: "unmerged worktree commit stays open", useWT: true, wantClose: 0, wantCode: "work_commit_not_on_target"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, repo, w, _ := autoCloseFixture(t)
+			if tc.useWT {
+				p.s.CWD = w
+			} else {
+				p.s.CWD = repo
+			}
+			a := botRootFor(t, s, p, p.s.ID, "40000000-0000-4000-8000-000000000011")
+			if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+				var r orchestrator.RootAssignment
+				if err := json.Unmarshal(o.Record, &r); err != nil {
+					return nil, nil, err
+				}
+				r.ProjectDir = repo
+				r.BriefedAt = ownrecords.ProcessStart(p.s.PID).Unix()
+				o.Record, _ = json.Marshal(r)
+				return &o, nil, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.broker.ReportSessionDeliveryWithClose(t.Context(), p.s.ID, "Investigated and confirmed duplicate; no code changes needed.", "", orchestrator.SessionDeliveryLanding{}, session.ReportClose{Decision: "ready"}); err != nil {
+				t.Fatal(err)
+			}
+			events, err := s.store.LatestEvents(t.Context(), eventSessionDelivered, []string{p.s.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report workRootCloseReport
+			if err := json.Unmarshal(events[p.s.ID].Payload, &report); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.store.UpdateOpened(t.Context(), store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, error) {
+				var assignment orchestrator.RootAssignment
+				if err := json.Unmarshal(o.Record, &assignment); err != nil {
+					return nil, nil, err
+				}
+				assignment.BotOwner.DeliveryID = report.ID
+				assignment.BotOwner.DeliveryClose = report.Close
+				assignment.BotOwner.DeliveredAt = report.At
+				o.Record, _ = json.Marshal(assignment)
+				return &o, nil, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.mutate != nil {
+				tc.mutate(t, repo)
+			}
+			s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
+			if p.closeCalls != tc.wantClose {
+				t.Fatalf("close calls = %d, want %d", p.closeCalls, tc.wantClose)
+			}
+			kind := "session.auto_close_refused"
+			if tc.wantClose == 1 {
+				kind = "session.auto_closed"
+			}
+			if got := autoCloseReason(t, s, kind, p.s.ID); got != tc.wantCode {
+				t.Fatalf("reason = %q, want %q", got, tc.wantCode)
+			}
+		})
+	}
+}
+
+func TestWorkAutoCloseReadOnlyChildSettlesAndClosesWithoutCommits(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mutate    func(*testing.T, string)
+		wantClose int
+		wantState orchestrator.State
+	}{
+		{name: "clean read-only child settles and auto-closes", wantClose: 1, wantState: orchestrator.StateSuccess},
+		{name: "dirty read-only child stays open", mutate: func(t *testing.T, w string) {
+			if err := os.WriteFile(filepath.Join(w, "notes.txt"), []byte("unsaved\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, wantClose: 0, wantState: orchestrator.StateBriefed},
+		{name: "read-only child with unexpected commit stays open", mutate: func(t *testing.T, w string) {
+			if err := os.WriteFile(filepath.Join(w, "oops.txt"), []byte("change\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			autoCloseGit(t, w, "add", "oops.txt")
+			autoCloseGit(t, w, "commit", "-m", "Unexpected write")
+		}, wantClose: 0, wantState: orchestrator.StateBriefed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, repo, w, base := autoCloseFixture(t)
+			// Reset the fixture worktree back to base so it represents a clean read-only task.
+			autoCloseGit(t, w, "reset", "--hard", base)
+			c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+				r.State, r.Landing = orchestrator.StateBriefed, nil
+				r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{}
+				r.Worktree.Head = base
+				r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+				r.Result.ReportRound = 1
+			})
+			if tc.mutate != nil {
+				tc.mutate(t, w)
+			}
+			now := time.Now().Add(workAutoCloseIdleLimit)
+			s.workAutoClosePass(t.Context(), now, false)
+			r, _, err := s.broker.Record(t.Context(), c.id)
+			if err != nil || r.State != tc.wantState {
+				t.Fatalf("after review settle: state=%v (want %v), landing=%+v, err=%v", r.State, tc.wantState, r.Landing, err)
+			}
+			if tc.wantClose == 0 {
+				if p.closeCalls != 0 {
+					t.Fatalf("unsafe read-only child closed: %d", p.closeCalls)
+				}
+				return
+			}
+			if r.Landing == nil || r.Landing.State != orchestrator.LandingNothingToLand {
+				t.Fatalf("expected nothing_to_land, got %+v", r.Landing)
+			}
+			s.workAutoClosePass(t.Context(), now.Add(workAutoCloseIdleLimit), false)
+			if p.closeCalls != 1 {
+				t.Fatalf("read-only child was not closed after nothing_to_land: %d", p.closeCalls)
+			}
+			if got := autoCloseReason(t, s, "session.auto_closed", p.s.ID); got != "landed_and_safe" {
+				t.Fatalf("close reason = %q, want landed_and_safe", got)
+			}
+		})
+	}
+}
+
+func TestBotCloseChildAuditsAndClosesLandedOrNoChangeSession(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		merge     bool
+		resetBase bool
+		closeDec  *session.ReportClose
+		wantClose int
+	}{
+		{name: "landed child closes even when report omitted close decision", merge: true, closeDec: nil, wantClose: 1},
+		{name: "no-change child with ready decision closes as nothing_to_land", resetBase: true, closeDec: &session.ReportClose{Decision: "ready"}, wantClose: 1},
+		{name: "unmerged child keeps Session open", merge: false, closeDec: &session.ReportClose{Decision: "ready"}, wantClose: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, repo, w, base := autoCloseFixture(t)
+			s.broker.CloseBotChild = s.closeBotChild
+			if tc.resetBase {
+				autoCloseGit(t, w, "reset", "--hard", base)
+			}
+			if tc.merge {
+				autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+			}
+			key := pa.BotKey{MachineID: "m", BotID: "fixture-bot"}
+			scope := pa.ProjectScope{MachineID: "m", ProjectID: "proj", CanonicalID: "canon", Kind: pa.RepositoryProject}
+			fence := pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "bind", Generation: 1}
+			auth, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{
+				Current: func(context.Context, pa.BotKey) (orchestrator.AssistantCurrent, error) {
+					return orchestrator.AssistantCurrent{
+						Fence:        fence,
+						Source:       pa.SourceStatus{MachineID: "m", State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive},
+						Feature:      pa.FeatureState{Enabled: true},
+						Project:      pa.ProjectResolution{Scope: scope, Directory: repo, Current: true, Available: true},
+						ActiveTurnID: "turn", DispatchAllowed: true, Assistant: "claude",
+					}, nil
+				},
+				Clock: time.Now,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.broker.AssistantAuthority = auth
+			actor, err := auth.Issue(t.Context(), fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+				r.State, r.Landing = orchestrator.StateBriefed, nil
+				r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+				r.AssistantOwner = &orchestrator.AssistantOwner{Fence: fence}
+				r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+				r.Result = &taskdir.Result{Status: "success", ReportRound: 1, Summary: "Done.", Close: tc.closeDec}
+				if tc.resetBase {
+					r.Worktree.Head = base
+				}
+			})
+			if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1); err != nil {
+				t.Fatalf("AssistantCloseWork: %v", err)
+			}
+			if p.closeCalls != tc.wantClose {
+				t.Fatalf("close calls = %d, want %d", p.closeCalls, tc.wantClose)
+			}
+			if tc.wantClose == 1 {
+				if got := autoCloseReason(t, s, "session.bot_closed", p.s.ID); got != "dispatcher_closed_safe" {
+					t.Fatalf("close reason = %q, want dispatcher_closed_safe", got)
+				}
+			}
+		})
+	}
+}

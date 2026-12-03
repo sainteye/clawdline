@@ -340,7 +340,7 @@ func (b *BrokerWorkBridge) SyncWorkCloseBlocked(ctx context.Context, d orchestra
 	conversation.LastMessageSeq++
 	message := pa.Message{ID: "work-close-blocked-" + d.ID, Fence: link.Fence, TurnID: link.TurnID,
 		Seq: conversation.LastMessageSeq, Kind: pa.WorkMessage, At: d.At,
-		Text: fmt.Sprintf("Automatic close blocked for task %s. / 任務 %s 無法自動關閉。\nClose blocker / 關閉阻擋原因: %s", link.TaskID, link.TaskID, d.Code)}
+		Text: fmt.Sprintf("Automatic close blocked for task %s. / 任務 %s 無法自動關閉。\nClose blocker / 關閉阻擋原因: %s\nIntegrate or resolve the blocker, then call message_work(task_id=%q, close=true) when safe to close. / 請先整合或排除阻擋原因，確認安全後呼叫 message_work(task_id=%q, close=true) 關閉。", link.TaskID, link.TaskID, d.Code, link.TaskID, link.TaskID)}
 	for _, old := range export.Messages {
 		if old.ID == message.ID {
 			return nil

@@ -614,7 +614,7 @@ func assistantRootAssignment(q pa.WorkRequest, title, bot string) Assignment {
 		references = strings.Join(refs, "\n")
 	}
 	return Assignment{Objective: title, Scope: q.Brief, Constraints: constraints, RelevantReferences: references,
-		Acceptance: "What the scope asks for, verified. Then run `clawdline session report --summary \"...\"`; that receipt tells " + bot + "."}
+		Acceptance: "What the scope asks for, verified. Then run `clawdline session report --summary \"...\" --close ready` (add `--landed-commit <full SHA>` if you landed commits on main, or use `--close keep --close-reason <text>` only if this Session must stay open); that receipt tells " + bot + "."}
 }
 
 // ValidateAssistantWork checks the private source authority before the Bridge

@@ -32,7 +32,7 @@ func WorkReportText(link WorkLink, summary string) string {
 	note := ""
 	switch {
 	case link.Close.Unstated:
-		note = "Close decision: keep — not stated. The agent did not state a decision. / 關閉決策：保留，未說明。"
+		note = "Close decision: not stated (kept until dispatcher decides). The agent did not state a decision. / 關閉決策：未說明（暫時保留，待派工者決定是否關閉）。"
 	case link.Close.Decision == "keep":
 		note = "Close decision: keep / 關閉決策：保留\n" + link.Close.Reason
 		if link.Close.Until == "landing" {
