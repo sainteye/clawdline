@@ -1,21 +1,67 @@
+<div align="center">
+
+<img src="docs/assets/brand-mark-rounded-flow.svg" width="96" alt="" />
+
 # Clawdline
 
-🌐 **[Clawdline website](https://clawdline.com/)** — See how Clawdline brings Claude Code and Codex Sessions together, download the app, and explore setup guides and security details.
+### Manage all your AI agents with ease
 
-[繁體中文](README.zh-TW.md) · [Security](https://clawdline.com/security/)
+Your Claude Code and Codex Sessions, and the Bots that stay with your Projects, in one console.<br />See who is working and who is waiting for you. Free, MIT, and it runs on your own machine.
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.25-00ADD8.svg)](go.mod)
+[Website](https://clawdline.com/) · [Download](https://clawdline.com/docs/install/#mac-dmg) · [Docs](https://clawdline.com/docs/) · [Security](https://clawdline.com/security/) · [Voice copilot](https://clawdline.com/voice-copilot/) · [Bots](https://clawdline.com/bots/)
 
-**Clawdline brings your Claude Code and Codex Sessions and your long-lived Bots onto one platform, and gives you a voice copilot you can call to hear what needs you.**
+[繁體中文](README.zh-TW.md)
 
-![Clawdline brings Sessions and Bots into one view so you can follow progress, reply and leave to-dos. Local browser use runs on your machine; optional Cloud adds phones and multiple machines.](docs/assets/readme-overview-en.png)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Go](https://img.shields.io/badge/Go-1.25-00ADD8.svg)](go.mod)
 
-### 🧩 Sessions and Bots on one platform
+</div>
 
-**Sessions** are the Claude Code and Codex conversations you already run. **Bots** are long-lived assistants bound to a Project: they remember what you tell them, work with their agent's own tools, and hand larger changes to an isolated worker through Clawdline's Broker, the same path Sessions use to dispatch work, with the result returning to the same chat. Both live in one console, beside the terminal, the optional Board and notifications. Bots currently run on macOS. [Sessions](docs/user/sessions.md) · [Bots](docs/bots.md)
+<a href="https://clawdline.com/"><img src="docs/assets/readme-console-en.png" alt="The Clawdline console: a Session list on the left with a Lead and three child Sessions, one Session waiting for you, and the selected conversation on the right. All content is demonstration data." /></a>
 
-### 🎙️ A voice copilot for your Sessions
+<p align="center"><em>The real console, with demonstration data. <a href="https://clawdline.com/">Try it on the website</a>.</em></p>
+
+## Install
+
+[![Download Clawdline v3.4.1 for macOS — Apple Silicon, macOS 13+](docs/assets/download-macos-en.svg)](https://github.com/sainteye/clawdline/releases/download/v3.4.1/Clawdline-v3.4.1-macos-arm64.dmg)
+
+Apple Silicon · macOS 13+ · [Install guide](https://clawdline.com/docs/install/#mac-dmg)
+
+For the command-line installer on macOS 13+ or Linux, install Claude Code or Codex, trusted Python 3, and OpenSSL 3 or newer. The macOS bundled LibreSSL is not sufficient; see [verification prerequisites](docs/user/install.md#before-you-start). Then run:
+
+```sh
+curl -fsSL https://clawdline.com/install.sh | sh
+```
+
+<details>
+<summary>What the installer verifies, and how to pin a version</summary>
+
+Before unpacking or executing downloaded code, the installer uses local OpenSSL to verify the manifest against public keys pinned in the reviewed script, then checks the archive against its signed size and SHA-256. Missing verification tools or failed checks stop the installation. You still need to trust the installer script and your local tools. The verified program then starts a per-user service and opens the console. Start a Session there or run `claude` or `codex` in tmux; the release includes tmux if needed. [Install and first run](docs/user/install.md) · [First Session](docs/user/first-session.md)
+
+The short URL points to a reviewed verifier script and installs the latest stable release. The script revision and the installed release are separate; the signed release manifest names the program source revision. The entry point can change as reviewed installers are promoted. [Review and pin an installation](docs/user/install.md#review-and-pin-an-installation) keeps the fixed-script, fixed-version alternative and explains the first-install trust boundary.
+
+</details>
+
+## What only Clawdline does
+
+Other tools give you a better list of agents. Clawdline also tells you what the list cannot: who is stuck, what was actually merged, and what happened while you were away.
+
+### 🏙️ Your agents live in a world you can see
+
+![The Bots list beside the tower: the whole four-floor pixel-art building, then the elevator to 4F, where Bots pick up tasks and walk to their desks, their name tags show the tool they are running, and finished Bots walk back to the lounge with a New reply badge while the list on the left follows along.](docs/assets/bots-tower-en.gif)
+
+Switch Bots to the tower view and every Project gets a floor of a pixel-art building, beside the same Bot list. The whole building shows every floor at once, and the elevator takes you to one. Working Bots sit at desks, waiting ones queue, failing ones go to the repair corner, idle ones stroll the lounge, and Bots quiet for a day go to sleep. A New reply badge marks unread replies, and selecting a Bot opens its chat while the floor keeps running. [The Bots tower](docs/bots.md#the-bots-tower)
+
+*Synthetic example Bots, recorded from the console.*
+
+### 🏮 Lantern Deep turns Sessions into a game
+
+![Lantern Deep pinned beside the Session list: a hand-painted cavern where each Session is a small wanderer; six working wanderers slash, leap and strike at creatures on the floor and floating slabs, while the one waiting for you stands puzzled under a lantern.](docs/assets/lantern-deep-en.gif)
+
+Install the Lantern Deep view and pin it beside the Session list: every Project becomes a hand-painted underground chamber, every Session one of twelve frame-by-frame animated wanderers. A working wanderer fights, one that needs you stands puzzled under a warm beacon, and finished work rests or sleeps by the campfire. A life bar shows how much context is still free. Select a wanderer to open its Session. Lantern Deep is an experimental View Plugin offered under Explore views. [Lantern Deep](plugins/session-lantern-deep/README.md) · [View Plugins](docs/plugins/view-plugin-v1.md)
+
+*Synthetic example Sessions, recorded from the console.*
+
+### 🎙️ Call your agents and ask how it is going
 
 Call the voice copilot to hear what needs you, ask about a Session's progress or a message board's current Lead, and open the relevant conversation. It reads the full recipient and message back for your agreement before sending. Green capsules keep the call's tool activity, with quick commands beside them and duration and amount below.
 
@@ -25,21 +71,23 @@ Call the voice copilot to hear what needs you, ask about a Session's progress or
 
 [Voice copilot guide and demo](https://clawdline.com/docs/voice-copilot/) · [Desktop video (1:51)](https://media.clawdline.com/voice-copilot/demo-en-d2857cd36962.mp4) · [Phone video (1:55)](https://media.clawdline.com/voice-copilot/demo-en-phone-21cfaf2e686a.mp4). Recorded GPT-Live calls with fictional Sessions and prerecorded AI user speech; on-screen amounts are examples. The call sheet stays open for 30 seconds before shrinking to a floating bubble.
 
-### 🏙️ Your Bots live in a tower
+### ✅ “The Agent says it is done” is not “it is merged”
 
-![The Bots list beside the tower: the whole four-floor pixel-art building, then the elevator to 4F, where Bots pick up tasks and walk to their desks, their name tags show the tool they are running, and finished Bots walk back to the lounge with a New reply badge while the list on the left follows along.](docs/assets/bots-tower-en.gif)
+When work is too large for one conversation, a lead Session (the **Clawdfather**) plans it, opens isolated Sessions, keeps review apart from implementation, and stays responsible for the final merge. The optional Board follows each item through six stages and records what was verified, separately from what an Agent reported.
 
-Switch Bots to the tower view and every Project gets a floor of a pixel-art building, beside the same Bot list. The whole building shows every floor at once, and the elevator takes you to one. Working Bots sit at desks, waiting ones queue, failing ones go to the repair corner, idle ones stroll the lounge, and Bots quiet for a day go to sleep. A New reply badge marks unread replies, and selecting a Bot opens its chat while the floor keeps running. [The Bots tower](docs/bots.md#the-bots-tower)
+| Stage | What Clawdline records |
+|---|---|
+| Proposal → Plan | Who owns it, and whether it needs an independent review first |
+| Build | Which Session did the work, in which isolated worktree |
+| Verify | The Agent's own report, marked **not yet verified** |
+| Merge | The commit, once it is proved to be on `main` |
+| Deploy | Whether production runs that same commit |
 
-*Synthetic example Bots, recorded from the console.*
+[Clawdfather and dispatch](docs/user/clawdfather-and-dispatch.md) · [Board](docs/user/board.md)
 
-### 🏮 Lantern Deep: watch your Sessions as a game
+### 🧩 Give each Project an assistant that remembers you
 
-![Lantern Deep pinned beside the Session list: a hand-painted cavern where each Session is a small wanderer; six working wanderers slash, leap and strike at creatures on the floor and floating slabs, while the one waiting for you stands puzzled under a lantern.](docs/assets/lantern-deep-en.gif)
-
-Install the Lantern Deep view and pin it beside the Session list: every Project becomes a hand-painted underground chamber, every Session one of twelve frame-by-frame animated wanderers. A working wanderer fights, one that needs you stands puzzled under a warm beacon, and finished work rests or sleeps by the campfire. A life bar shows how much context is still free. Select a wanderer to open its Session. Lantern Deep is an experimental View Plugin offered under Explore views. [Lantern Deep](plugins/session-lantern-deep/README.md) · [View Plugins](docs/plugins/view-plugin-v1.md)
-
-*Synthetic example Sessions, recorded from the console.*
+**Sessions** are the Claude Code and Codex conversations you already run. **Bots** are long-lived assistants bound to a Project: they remember what you tell them, work with their agent's own tools, and hand larger changes to an isolated worker through Clawdline's Broker, the same path Sessions use to dispatch work, with the result returning to the same chat. Both live in one console, beside the terminal, the optional Board and notifications. Bots currently run on macOS. [Sessions](docs/user/sessions.md) · [Bots](docs/bots.md)
 
 ## How Clawdline differs from Herdr and T3 Code
 
@@ -80,7 +128,12 @@ Clawdline runs the daemon and console on your machine and works with Claude Code
 
 Official [Grok Build coding Sessions](docs/grok-cli.md) also support native file edits, tool approvals and worktree dispatch after CLI sign-in.
 
-## Sessions that work across machines (Cloud)
+## Cloud: your phone and your other machines
+
+Cloud is optional and free. Your machine runs the work; Cloud carries ciphertext.
+
+<details>
+<summary><strong>Agents hand work across machines</strong></summary>
 
 Let Codex on your Mac work with Claude Code on Linux. After reciprocal pairing, Agents can discover remote Projects and Sessions, dispatch work to a chosen Project, message an existing Session, and resume when results return. You do not have to copy instructions and replies between machines.
 
@@ -88,13 +141,18 @@ Let Codex on your Mac work with Claude Code on Linux. After reciprocal pairing, 
 
 Both machines must be online and authorize the connection. Work runs on the target machine; code and content keys stay on your hardware. Pairing is revocable, and task completion does not mean changes have landed. **Available in dev builds today**; the release installer does not yet include the new discovery and Session wake-up features. [Usage and authority boundaries](docs/remote-agent-work.md)
 
-## A direct path from your phone to your machine (Cloud)
+</details>
+
+<details>
+<summary><strong>A direct path from your phone to your machine</strong></summary>
 
 For a paired phone, Clawdline first tries to open a direct WebRTC data channel to your Mac or Linux machine for live Terminal and Session reads. This removes the relay hop from those reads and can make the Terminal feel more responsive. Cloud still carries connection signalling and other commands; if ICE cannot connect directly, the end-to-end encrypted relay carries the reads instead.
 
 ![A phone connects directly to a Mac or Linux machine for Terminal and Session reads, with Clawdline Cloud as encrypted signalling and fallback](docs/assets/phone-direct-en.svg)
 
 The machine can turn direct connections off in Settings → Remote or with `clawdline cloud direct off`. An AWS Linux host can bind ICE to one UDP port; see [the Cloud guide](docs/cloud.md#aws-linux-direct-connection) and [the full Linux procedure](docs/linux.md#let-a-cloud-browser-connect-directly-to-ec2). Fixed-port setup is currently in development builds.
+
+</details>
 
 ## Security and your data
 
@@ -107,22 +165,6 @@ With Cloud on, content is encrypted on your machine before it leaves. Cloud rela
 A paired browser can send instructions and use your terminal, so pair only devices you trust. Claude Code and Codex still send requests to their AI providers under those providers' policies.
 
 [How it works, with diagrams and source links](https://clawdline.com/security/) · [AI security review comparison](https://clawdline.com/ai-review/)
-
-## Install
-
-[![Download Clawdline v3.4.1 for macOS — Apple Silicon, macOS 13+](docs/assets/download-macos-en.svg)](https://github.com/sainteye/clawdline/releases/download/v3.4.1/Clawdline-v3.4.1-macos-arm64.dmg)
-
-Apple Silicon · macOS 13+ · [Install guide](https://clawdline.com/docs/install/#mac-dmg)
-
-For the command-line installer on macOS 13+ or Linux, install Claude Code or Codex, trusted Python 3, and OpenSSL 3 or newer. The macOS bundled LibreSSL is not sufficient; see [verification prerequisites](docs/user/install.md#before-you-start). Then run:
-
-```sh
-curl -fsSL https://clawdline.com/install.sh | sh
-```
-
-Before unpacking or executing downloaded code, the installer uses local OpenSSL to verify the manifest against public keys pinned in the reviewed script, then checks the archive against its signed size and SHA-256. Missing verification tools or failed checks stop the installation. You still need to trust the installer script and your local tools. The verified program then starts a per-user service and opens the console. Start a Session there or run `claude` or `codex` in tmux; the release includes tmux if needed. [Install and first run](docs/user/install.md) · [First Session](docs/user/first-session.md)
-
-The short URL points to a reviewed verifier script and installs the latest stable release. The script revision and the installed release are separate; the signed release manifest names the program source revision. The entry point can change as reviewed installers are promoted. [Review and pin an installation](docs/user/install.md#review-and-pin-an-installation) keeps the fixed-script, fixed-version alternative and explains the first-install trust boundary.
 
 ## Availability
 

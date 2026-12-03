@@ -1,31 +1,51 @@
+<div align="center">
+
+<img src="docs/assets/brand-mark-rounded-flow.svg" width="96" alt="" />
+
 # Clawdline
 
-🌐 **[Clawdline 官網首頁](https://clawdline.com/)** — 了解 Clawdline 如何集中管理 Claude Code 和 Codex Session、下載 App，並查看安裝指南與安全性說明。
+### 輕鬆駕馭所有你的 AI Agent
 
-[English](README.md)・[安全性](https://clawdline.com/security/)
+Claude Code、Codex Session 和長期陪你工作的 Bot，集中在同一個主控台。<br />誰在工作、誰在等你，一眼就知道。免費、MIT 開源，跑在你自己的機器上。
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.25-00ADD8.svg)](go.mod)
+[官網](https://clawdline.com/) · [下載](https://clawdline.com/docs/install/#mac-dmg) · [文件](https://clawdline.com/docs/) · [安全性](https://clawdline.com/security/) · [語音助理](https://clawdline.com/voice-copilot/) · [Bots](https://clawdline.com/bots/)
 
-**Clawdline 把你的 Claude Code、Codex Session 與長期陪你工作的 Bot 整合在同一個平台，還有一位能直接打電話詢問的語音助理，告訴你哪裡需要你。**
+[English](README.md)
 
-![Clawdline 將 Session 與 Bot 集中在同一處，讓你掌握進度、回覆並留待辦；本機瀏覽器在你的機器上使用，選用 Cloud 可從手機及多台機器接續工作。](docs/assets/readme-overview-zh-Hant.png)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Go](https://img.shields.io/badge/Go-1.25-00ADD8.svg)](go.mod)
 
-### 🧩 Session 與 Bot 整合在同一個平台
+</div>
 
-**Session** 是你原本就在用的 Claude Code、Codex 對話；**Bot** 是綁定在某個 Project 的長期助理：記得你交代過的事，用它所屬 Agent 的工具在專案裡工作，較大的修改則透過 Clawdline 的 Broker 交給隔離的 worker（與 Session 派工走同一條路），結果再回到同一個聊天室。兩者都在同一個主控台，旁邊就是終端機、選用的看板與通知。Bot 目前在 macOS 上執行。[Session](docs/user/sessions.md)・[Bot](docs/bots.md)
+<a href="https://clawdline.com/"><img src="docs/assets/readme-console-zh-Hant.png" alt="Clawdline 主控台：左側 Session 清單有一位 Lead 與三個子 Session，其中一個 Session 在等你回答；右側是選取的對話。所有內容皆為示範資料。" /></a>
 
-### 🎙️ 用語音掌握你的 Session
+<p align="center"><em>真實的主控台，內容為示範資料。<a href="https://clawdline.com/">到官網直接操作</a>。</em></p>
 
-打給語音助理，聽它回報哪裡需要你、查詢 Session 進度或留言板目前的 Lead，並開啟相關對話。送訊息前，它會先念出收件 Session 與完整內容，等你同意才送出。綠色膠囊保留當通工具紀錄，常用指令在同區右側，下方顯示時間與金額。
+## 安裝
 
-<a href="https://clawdline.com/docs/voice-copilot/"><img src="docs/assets/voice-copilot-call-zh-tw.png" width="390" alt="語音助理回報示範 Session，顯示綠色工具膠囊、右側常用指令、通話時間與金額。" /></a>
+[![下載 Clawdline v3.4.1 macOS 版 — Apple Silicon、macOS 13 以上](docs/assets/download-macos-zh-TW.svg)](https://github.com/sainteye/clawdline/releases/download/v3.4.1/Clawdline-v3.4.1-macos-arm64.dmg)
 
-*目前 Cloud／dev 介面，使用合成示範資料。語音通話使用你自己的 OpenAI API key。*
+Apple Silicon · macOS 13+ · [安裝教學](https://clawdline.com/docs/install/#mac-dmg)
 
-[語音助理使用指南與示範](https://clawdline.com/docs/voice-copilot/?lang=zh-TW) · [桌機影片（2:43）](https://media.clawdline.com/voice-copilot/demo-zh-Hant-f3a541a44435.mp4) · [手機影片（2:35）](https://media.clawdline.com/voice-copilot/demo-zh-Hant-phone-c85af090b6cb.mp4)。實際 GPT-Live 通話使用虛構 Session 與預錄的 AI 使用者語音，畫面金額為示例。先保留 30 秒通話畫面，再縮小圓球、收成浮球後操作。
+使用 macOS 13 以上或 Linux 的命令列安裝器時，先安裝 Claude Code 或 Codex、受信任的 Python 3 與 OpenSSL 3 以上版本。macOS 內建的 LibreSSL 不足以驗證；請看[驗證工具需求](docs/user/install.md#before-you-start)。接著執行：
 
-### 🏙️ Bot 住在一棟大樓裡
+```sh
+curl -fsSL https://clawdline.com/install.sh | sh
+```
+
+<details>
+<summary>安裝器驗證了什麼，以及如何固定版本</summary>
+
+安裝腳本會先用本機 OpenSSL，對照已審查腳本內固定的公鑰驗證 manifest 簽章，再核對已簽署的壓縮檔大小與 SHA-256；通過後才解壓縮、執行下載的程式。缺少驗證工具或檢查失敗都會停止安裝。你仍須信任安裝腳本與本機工具；驗證通過的程式才會啟動使用者服務並開啟主控台。你可以從主控台開 Session，或在 tmux 執行 `claude` 或 `codex`；需要時可用發行版內附的 tmux。[安裝與首次使用](docs/user/install.md)・[第一個 Session](docs/user/first-session.md)
+
+短網址指向經審查的驗簽腳本，並安裝最新穩定版。腳本版本與安裝程式的版本是兩個獨立來源；已簽署的發行 manifest 會標明程式的原始碼版本。入口會隨經審查的安裝器更新。[先審查再固定版本安裝](docs/user/install.md#review-and-pin-an-installation)保留固定腳本與發行版的替代方式，並說明首次安裝的信任邊界。
+
+</details>
+
+## 只有 Clawdline 做的事
+
+其他工具給你一份更好的 Agent 清單。Clawdline 還告訴你清單說不出來的事：誰卡住了、什麼真的合併了、你不在的時候發生了什麼。
+
+### 🏙️ 你的 Agent，住在看得見的世界裡
 
 ![左側是 Bot 清單，右側是 Bots 大樓：先看整棟四層樓，再搭電梯到 4F；Bot 接到工作就走到辦公桌前，名牌上顯示正在執行的工具，做完的 Bot 帶著「有新回覆」走回休息區，左側清單也同步更新。](docs/assets/bots-tower-zh-Hant.gif)
 
@@ -40,6 +60,34 @@
 安裝燈淵視圖並固定在 Session 清單旁，每個 Project 都是一座手繪的地底洞室，每個 Session 則是十二位逐格動畫小旅人之一。工作中的旅人在戰鬥，需要你的站在暖光燈下一臉疑惑，工作完成的在營火旁休息或睡覺；頭上的生命條代表剩下多少 context。點選旅人就能打開它的 Session。燈淵是實驗中的 View Plugin，可在「探索視圖」安裝。[燈淵](plugins/session-lantern-deep/README.md)・[View Plugin](docs/plugins/view-plugin-v1.md)
 
 *畫面為合成的示範 Session，從主控台實際錄製。*
+
+### 🎙️ 打電話給你的 Agent，問它做到哪了
+
+打給語音助理，聽它回報哪裡需要你、查詢 Session 進度或留言板目前的 Lead，並開啟相關對話。送訊息前，它會先念出收件 Session 與完整內容，等你同意才送出。綠色膠囊保留當通工具紀錄，常用指令在同區右側，下方顯示時間與金額。
+
+<a href="https://clawdline.com/docs/voice-copilot/"><img src="docs/assets/voice-copilot-call-zh-tw.png" width="390" alt="語音助理回報示範 Session，顯示綠色工具膠囊、右側常用指令、通話時間與金額。" /></a>
+
+*目前 Cloud／dev 介面，使用合成示範資料。語音通話使用你自己的 OpenAI API key。*
+
+[語音助理使用指南與示範](https://clawdline.com/docs/voice-copilot/?lang=zh-TW) · [桌機影片（2:43）](https://media.clawdline.com/voice-copilot/demo-zh-Hant-f3a541a44435.mp4) · [手機影片（2:35）](https://media.clawdline.com/voice-copilot/demo-zh-Hant-phone-c85af090b6cb.mp4)。實際 GPT-Live 通話使用虛構 Session 與預錄的 AI 使用者語音，畫面金額為示例。先保留 30 秒通話畫面，再縮小圓球、收成浮球後操作。
+
+### ✅「Agent 說做完了」不等於「已經合併」
+
+工作大到一次對話做不完時，負責的 Session（**Clawdfather**）會規劃、開出隔離的 Session、把審查與實作分開，並保留最後合併的責任。選用的看板讓每個項目走過六個階段，把「已驗證的事實」和「Agent 自己的回報」分開記錄。
+
+| 階段 | Clawdline 記錄什麼 |
+|---|---|
+| 提案 → 規劃 | 誰負責，以及是否要先經過獨立審查 |
+| 實作 | 哪個 Session 做的、在哪個隔離的 worktree |
+| 驗證 | Agent 自己的回報，標為**尚未驗證** |
+| 合併 | 證明已在 `main` 上的 commit |
+| 部署 | 正式環境是否就是同一個 commit |
+
+[Clawdfather 與派工](docs/user/clawdfather-and-dispatch.md)・[看板](docs/user/board.md)
+
+### 🧩 每個 Project 一位記得你的助理
+
+**Session** 是你原本就在用的 Claude Code、Codex 對話；**Bot** 是綁定在某個 Project 的長期助理：記得你交代過的事，用它所屬 Agent 的工具在專案裡工作，較大的修改則透過 Clawdline 的 Broker 交給隔離的 worker（與 Session 派工走同一條路），結果再回到同一個聊天室。兩者都在同一個主控台，旁邊就是終端機、選用的看板與通知。Bot 目前在 macOS 上執行。[Session](docs/user/sessions.md)・[Bot](docs/bots.md)
 
 ## 與 Herdr、T3 Code 的差異
 
@@ -78,7 +126,12 @@
 
 Clawdline 的常駐服務與主控台在你的機器上執行，管理你已使用的 Claude Code 和 Codex Session。Cloud 是選用功能；中繼只傳送密文。[運作方式](docs/architecture.md)
 
-## 跨機器 Session 協作（Cloud）
+## Cloud：手機與你的其他機器
+
+Cloud 是選用功能，同樣免費。工作留在你的機器，Cloud 只轉送密文。
+
+<details>
+<summary><strong>Agent 跨機器接力</strong></summary>
 
 讓 Mac 上的 Codex 與 Linux 上的 Claude Code 接力工作。雙向配對後，Agent 可探索遠端 Project 與 Session、把任務派到指定專案、與既有 Session 互傳訊息，並在結果回來時接續工作；不必由你複製指示與回覆。
 
@@ -86,13 +139,18 @@ Clawdline 的常駐服務與主控台在你的機器上執行，管理你已使�
 
 兩台機器都需在線並授權互通；工作在目標機器執行，程式碼與內容金鑰留在各自機器上。配對可撤銷，派工完成不代表變更已合併。**目前提供於 dev 版本**；正式版的一行安裝尚未包含這次新增的探索與 Session 喚醒功能。[使用方式與權限界線](docs/remote-agent-work.md)
 
-## 手機直連你的機器（Cloud）
+</details>
+
+<details>
+<summary><strong>手機直連你的機器</strong></summary>
 
 手機完成配對後，Clawdline 會嘗試與 Mac 或 Linux 機器建立 WebRTC 直連資料通道，讓即時終端機與 Session 讀取少經過一次 Relay 轉送，操作反應可以更快。Cloud 仍負責連線協商及其他指令；ICE 無法直連時，讀取會改走端對端加密的 Relay。
 
 ![手機與 Mac 或 Linux 機器直連傳送終端機及 Session 讀取；Clawdline Cloud 負責加密協商與備援轉送](docs/assets/phone-direct-zh-Hant.svg)
 
 可以在機器的「設定 → 遠端」或執行 `clawdline cloud direct off` 關閉直連。AWS Linux 可把 ICE 固定在單一 UDP 埠；請看 [Cloud 設定說明](docs/cloud.md#aws-linux-direct-connection)與[完整 Linux 步驟](docs/linux.md#let-a-cloud-browser-connect-directly-to-ec2)。固定埠設定目前提供於開發版本。
+
+</details>
 
 ## 安全性與你的資料
 
@@ -105,22 +163,6 @@ Clawdline 在你自己的機器上讀取 Claude Code 與 Codex 對話、終端�
 配對的瀏覽器可以傳送指示、操作你的終端，請只配對你信任的裝置。Claude Code 與 Codex 仍會依各自 AI 供應商的政策傳送請求。
 
 [運作方式、資料流圖解與原始碼](https://clawdline.com/security/)・[AI 資安檢視比較](https://clawdline.com/zh-TW/ai-review/)
-
-## 安裝
-
-[![下載 Clawdline v3.4.0 macOS 版 — Apple Silicon、macOS 13 以上](docs/assets/download-macos-zh-TW.svg)](https://github.com/sainteye/clawdline/releases/download/v3.4.0/Clawdline-v3.4.0-macos-arm64.dmg)
-
-Apple Silicon · macOS 13+ · [安裝教學](https://clawdline.com/docs/install/#mac-dmg)
-
-使用 macOS 13 以上或 Linux 的命令列安裝器時，先安裝 Claude Code 或 Codex、受信任的 Python 3 與 OpenSSL 3 以上版本。macOS 內建的 LibreSSL 不足以驗證；請看[驗證工具需求](docs/user/install.md#before-you-start)。接著執行：
-
-```sh
-curl -fsSL https://clawdline.com/install.sh | sh
-```
-
-安裝腳本會先用本機 OpenSSL，對照已審查腳本內固定的公鑰驗證 manifest 簽章，再核對已簽署的壓縮檔大小與 SHA-256；通過後才解壓縮、執行下載的程式。缺少驗證工具或檢查失敗都會停止安裝。你仍須信任安裝腳本與本機工具；驗證通過的程式才會啟動使用者服務並開啟主控台。你可以從主控台開 Session，或在 tmux 執行 `claude` 或 `codex`；需要時可用發行版內附的 tmux。[安裝與首次使用](docs/user/install.md)・[第一個 Session](docs/user/first-session.md)
-
-短網址指向經審查的驗簽腳本，並安裝最新穩定版。腳本版本與安裝程式的版本是兩個獨立來源；已簽署的發行 manifest 會標明程式的原始碼版本。入口會隨經審查的安裝器更新。[先審查再固定版本安裝](docs/user/install.md#review-and-pin-an-installation)保留固定腳本與發行版的替代方式，並說明首次安裝的信任邊界。
 
 ## 支援範圍
 
