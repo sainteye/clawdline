@@ -20,17 +20,18 @@ On 2026-11-22 the overview's first column and corner label changed to name
 Sessions, Bots and the voice copilot; that revision was rasterized from the SVG
 with headless Chromium because Resvg was not installed locally.
 
-The README highlight GIFs are recorded from the built console with synthetic data only, through
-the Chrome DevTools protocol at 10 frames a second and encoded with an ffmpeg palette.
-`bots-tower-{en,zh-Hant}.gif` is the Bots fixture (`web/console/tools/fixtures/project-assistants.html`)
-at 1440 × 820, cropped to 740 high: the Bot list beside the whole building, then the elevator to 4F.
-A recording-only script replaces the fixture's list results on a 12-second timeline, so Bots
-pick up tool work, walk to desks, finish with an unread reply and walk back to the lounge.
-`lantern-deep-{en,zh-Hant}.gif` is the console served by the voice demo's stand-in daemon
-(`tools/copilot-demo/story.mjs`) with the curated Lantern Deep package pinned beside the Session
-list, at 1440 × 900 scaled to 1000 wide. For the recording, five more fictional working Sessions
-join one Project, Search rebuild is shown working, and the view is scrolled to that Project's
-chamber so most wanderers on screen are fighting. Example quota readings fill the status bar.
+The README highlight films are recorded with synthetic data only, through the Chrome DevTools
+screencast at device scale 2, and stored as animated WebP at 1440 pixels wide and 15 frames a
+second. Until 2026-12-03 they were palette GIFs at 10 frames a second, 1200 and 1000 wide.
+`bots-tower-{en,zh-Hant}.webp` is the Bots fixture (`web/console/tools/fixtures/project-assistants.html`)
+at 1440 × 740: the Bot list beside the whole building, then the elevator to 4F. A recording-only
+script replaces the fixture's list results on a 13-second timeline, so Bots pick up tool work,
+walk to desks, finish with an unread reply and walk back to the lounge.
+`lantern-deep-{en,zh-Hant}.webp` is the Lantern Deep package itself in a minimal host page that
+speaks the View Plugin v1 protocol, at 1280 × 565, embedded presentation: eight fictional
+Sessions in one Project, six working, one waiting for the person and one resting. It no longer
+shows the Session list beside the view. The website's homepage uses the same recordings as
+H.264 films.
 
 The macOS notch draws the same rounded orange mascot natively through
 `shell/darwin/RoundedBrandMascot.swift`. Its coordinates and warm-light gradient
