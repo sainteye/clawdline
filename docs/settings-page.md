@@ -33,10 +33,18 @@ notifications on a wide screen and the list of areas on a phone.
 
 ## Layout
 
+The only-this-browser group has a single area, so the list draws it without a group heading;
+the area's own scope badge says that it stays in this browser.
+
 Wider than 720px, the area list sits in a left column and the area fills the rest, with its scope
 beside the title. At 720px and narrower the page lists the areas with a one-line description each;
 picking one replaces the list with that area and a back control to the list. The phone's own back
 gesture is not wired to that control.
+
+Every area uses one type scale (`page.css`): area title 18px, section heading 14px/600, row
+label 13.5px/500 and hint 12.5px in the dim colour, whichever block drew the row. The area head
+carries the divider under the title, and a section heading has no rule between it and its first
+row.
 
 A hidden area keeps its blocks mounted as a hidden tab did; blocks that read on their own are told
 whether their area is on screen. The machine's settings rows (`window/rows.tsx`) are mounted only

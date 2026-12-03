@@ -31,3 +31,4 @@
 /* Unknown has no bar: an empty track would read as zero. */
 .settings-capacity .cap[data-state="unknown"] .cap-state { color: var(--dim); }
 .settings-capacity .cap[data-state="unknown"] .cap-meter { background: none; border-top: 1px dashed var(--faint); height: 0; }
+#settings .settings-capacity .settings-capacity-tools { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }

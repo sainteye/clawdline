@@ -45,8 +45,10 @@ export function SettingsNav({ section, onPick }: { section: SettingsSection; onP
     <nav className="settings-nav" aria-label={navWord("navLabel")}>
       {SETTINGS_GROUPS.map(({ group, sections }) => (
         <div className="settings-nav-group" key={group}>
-          <h3 className="settings-nav-heading" id={`settings-nav-group-${group}`}>{groupTitle(group)}</h3>
-          <ul aria-labelledby={`settings-nav-group-${group}`}>
+          {/* The browser group holds one area whose own page names its scope;
+              a heading over a single row only repeated that. */}
+          {group !== "browser" && <h3 className="settings-nav-heading" id={`settings-nav-group-${group}`}>{groupTitle(group)}</h3>}
+          <ul aria-labelledby={group !== "browser" ? `settings-nav-group-${group}` : undefined} aria-label={group === "browser" ? groupTitle(group) : undefined}>
             {sections.map((id) => (
               <li key={id}>
                 <button

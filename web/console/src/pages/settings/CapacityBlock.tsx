@@ -78,12 +78,6 @@ export function CapacityBlock({ shown }: { shown: boolean }) {
   return (
     <div className="block settings-capacity" id="settings-capacity">
       <b id="settings-capacity-title">{catalogWord("literal", "6ea9f84cc7ae")}</b>
-      <div className="row">
-        <button className="chip" type="button" onClick={() => void copyHeaderDiagnostics()}>
-          {catalogWord("literal", "e47d3117e261")}
-        </button>
-        <span role="status">{diagnosticStatus}</span>
-      </div>
       <p className="say" id="settings-capacity-say">
         {panel
           ? summary(rows)
@@ -144,6 +138,13 @@ export function CapacityBlock({ shown }: { shown: boolean }) {
           )}
         </div>
       )}
+      {/* A support tool, not a reading: it sits after the rows it does not describe. */}
+      <div className="row settings-capacity-tools">
+        <button className="chip" type="button" onClick={() => void copyHeaderDiagnostics()}>
+          {catalogWord("literal", "e47d3117e261")}
+        </button>
+        <span role="status">{diagnosticStatus}</span>
+      </div>
     </div>
   )
 }

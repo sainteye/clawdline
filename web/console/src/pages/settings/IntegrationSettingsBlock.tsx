@@ -90,7 +90,7 @@ export function IntegrationSettingsBlock({ shown }: { shown: boolean }) {
             stateText={snapshot ? word(available ? snapshot[key] ? "on" : "off" : "unavailable") : word("loading")}
             onToggle={() => void save({ [key]: !snapshot?.[key] })} />
         </div>
-        {key === "space_saving_images" && <p>{word("space_saving_imagesScope")}</p>}
+        {key === "space_saving_images" && <p className="say">{word("space_saving_imagesScope")}</p>}
         <div id={id + "-help"} className="workflow-setting-help" hidden={!expanded}>
           <p>{word(key + "Description")}</p>
           {key === "codegraph_enabled" && <p>{graphWord("scope")}</p>}
