@@ -87,9 +87,202 @@ export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputR
 const attribute=(s:string)=>s.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;")
 /** Shared CSP for the inner artifact frame and every wrapper frame around it.
  * Nested `about:srcdoc` documents inherit their parent's CSP and enforce the
- * intersection, so outer wrappers must allow the same offline `data:`/`blob:`
- * images and `data:` fonts as the inner document. */
-export const ARTIFACT_CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+ * intersection, so outer wrappers must allow the same `data:`/`blob:`/`https:`
+ * images and `data:` fonts as the inner document.
+ *
+ * Exposure accepted by the person for report usability: `img-src https:` lets
+ * an artifact's own script send anything it can read, including the whole
+ * report's content, to any HTTPS host by encoding it into an image or CSS
+ * `url()` address. It is a content exfiltration channel, not only a view
+ * beacon. Bots no longer have to inline base64 and hit the 5 MiB artifact
+ * limit. `http:` images, external scripts, `connect-src`, `frame-src`,
+ * `form-action`, `base-uri` and `default-src` stay locked, and the referrer
+ * is withheld (see `stripArtifactReferrerPolicy`). */
+export const ARTIFACT_CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+export const ARTIFACT_LINK_MESSAGE="clawdline:artifact-open-link"
+/** The longest link address an artifact may open. */
+export const ARTIFACT_LINK_URL_MAX_BYTES=8192
+/** A relayed link must arrive within this long of the real click that made it. */
+export const ARTIFACT_LINK_CLICK_WINDOW_MS=1000
+/** At most one artifact link opens per this interval, across every artifact. */
+export const ARTIFACT_LINK_MIN_INTERVAL_MS=1000
+/** At most this many links open from one artifact frame per burst window. */
+export const ARTIFACT_LINK_BURST=3
+export const ARTIFACT_LINK_BURST_WINDOW_MS=10000
+/** Tolerated difference between the frame's and the host's clocks. */
+const ARTIFACT_LINK_CLOCK_SKEW_MS=100
+/** Cloud's console; an artifact link to it would load in the Cloud tab. */
+export const ARTIFACT_CLOUD_ORIGIN="https://app.clawdline.com"
+const ARTIFACT_LINK_KEY_PREFIX='<meta name="clawdline-artifact-link-key" content="'
+
+/** Origins an artifact link may never open: the console that is showing it
+ * (the shell would load it in its own window, with the token) and Cloud. */
+export function artifactLinkBlockedOrigins(location:{origin:string}|undefined=globalThis.location):string[] {
+  return [ARTIFACT_CLOUD_ORIGIN,...(location&&/^https?:\/\//.test(location.origin)?[location.origin]:[])]
+}
+
+/** Only absolute `http:` and `https:` URLs may open from an artifact.
+ * `javascript:`, `file:`, `data:`, `blob:`, relative paths, custom schemes,
+ * addresses with credentials, over-long addresses and the console's or
+ * Cloud's own origin stay blocked. */
+export function safeArtifactLinkURL(raw:unknown,blockedOrigins:readonly string[]=artifactLinkBlockedOrigins()):string|null {
+  if(typeof raw!=="string"||raw.length>ARTIFACT_LINK_URL_MAX_BYTES)return null
+  const trimmed=raw.trim()
+  if(!trimmed||/[\u0000-\u001f\u007f]/.test(trimmed))return null
+  let url:URL
+  try {
+    url=new URL(trimmed)
+  } catch {
+    return null
+  }
+  if(url.protocol!=="http:"&&url.protocol!=="https:")return null
+  if(url.username||url.password||url.href.length>ARTIFACT_LINK_URL_MAX_BYTES)return null
+  if(blockedOrigins.includes(url.origin))return null
+  return url.href
+}
+
+/** The addresses the share menu lists from an artifact: what an artifact may
+ * open, plus `mailto:`, which the person clicks in the console itself. */
+export function artifactListedLink(raw:unknown):string|null {
+  if(typeof raw==="string"&&/^\s*mailto:/i.test(raw)&&raw.length<=ARTIFACT_LINK_URL_MAX_BYTES&&!/[\u0000-\u001f\u007f]/.test(raw.trim())){
+    try {
+      const url=new URL(raw.trim())
+      return url.protocol==="mailto:"?url.href:null
+    } catch {
+      return null
+    }
+  }
+  return safeArtifactLinkURL(raw)
+}
+
+/** The per-frame key `artifactFrame` wrote at the start of a wrapper's srcdoc. */
+export function artifactFrameLinkKey(srcdoc:string|null|undefined):string|null {
+  if(!srcdoc?.startsWith(ARTIFACT_LINK_KEY_PREFIX))return null
+  const key=srcdoc.slice(ARTIFACT_LINK_KEY_PREFIX.length,ARTIFACT_LINK_KEY_PREFIX.length+32)
+  return /^[0-9a-f]{32}$/.test(key)&&srcdoc.startsWith('">',ARTIFACT_LINK_KEY_PREFIX.length+32)?key:null
+}
+
+export type ArtifactLinkGate={lastOpenAt:number;frames:WeakMap<object,{key:string;seq:number;opens:number[]}>}
+export const newArtifactLinkGate=():ArtifactLinkGate=>({lastOpenAt:-Infinity,frames:new WeakMap()})
+
+/** Decides whether one relayed link message opens. It opens only when the
+ * message carries the frame's secret key and a sequence number not used
+ * before (the inner frame's trusted click handler is the only holder of the
+ * key), arrived within a second of that click, the artifact frame holds the
+ * focus (the person is using the artifact, not the console), and the global
+ * and per-frame rate limits allow it. Everything else is dropped. */
+export function admitArtifactLink(
+  gate:ArtifactLinkGate,
+  data:unknown,
+  frame:{id:object;key:string|null;focused:boolean}|null,
+  env:{now:number;userActive?:boolean;blockedOrigins?:readonly string[]},
+):string|null {
+  if(!frame?.key||!frame.focused||env.userActive===false)return null
+  if(!data||typeof data!=="object")return null
+  const d=data as {type?:unknown;href?:unknown;key?:unknown;seq?:unknown;at?:unknown}
+  if(d.type!==ARTIFACT_LINK_MESSAGE||d.key!==frame.key)return null
+  if(typeof d.seq!=="number"||!Number.isSafeInteger(d.seq)||d.seq<1||typeof d.at!=="number"||!Number.isFinite(d.at))return null
+  let state=gate.frames.get(frame.id)
+  if(!state||state.key!==frame.key){state={key:frame.key,seq:0,opens:[]};gate.frames.set(frame.id,state)}
+  if(d.seq<=state.seq)return null
+  state.seq=d.seq
+  if(env.now-d.at>ARTIFACT_LINK_CLICK_WINDOW_MS||d.at-env.now>ARTIFACT_LINK_CLOCK_SKEW_MS)return null
+  const url=safeArtifactLinkURL(d.href,env.blockedOrigins)
+  if(!url)return null
+  if(env.now-gate.lastOpenAt<ARTIFACT_LINK_MIN_INTERVAL_MS)return null
+  state.opens=state.opens.filter(t=>env.now-t<ARTIFACT_LINK_BURST_WINDOW_MS)
+  if(state.opens.length>=ARTIFACT_LINK_BURST)return null
+  gate.lastOpenAt=env.now
+  state.opens.push(env.now)
+  return url
+}
+
+type ShellLinkWindow=Window&{webkit?:{messageHandlers?:{shellOpenArtifactLink?:{postMessage(body:unknown):void}}}}
+
+/** Opens an admitted artifact link outside the console. The macOS shell gets
+ * it through its own handler, which always hands it to the default browser;
+ * a web browser opens a new tab with no opener and no referrer. */
+export function openExternalArtifactLink(url:string,win:Window=window,doc:Document=document):void {
+  const safe=safeArtifactLinkURL(url,artifactLinkBlockedOrigins(win.location))
+  if(!safe)return
+  const shell=(win as ShellLinkWindow).webkit?.messageHandlers?.shellOpenArtifactLink
+  if(shell){
+    shell.postMessage({url:safe})
+    return
+  }
+  const a=doc.createElement("a")
+  a.href=safe
+  a.target="_blank"
+  a.rel="noopener noreferrer"
+  a.click()
+}
+
+/** Listen for link clicks relayed from `.pa-artifact-frame` wrappers and
+ * open each one `admitArtifactLink` allows. Both artifact iframes keep
+ * `sandbox="allow-scripts"` (no `allow-same-origin`, `allow-top-navigation`
+ * or `allow-popups`). */
+export function subscribeArtifactLinks(win:Window=window,doc:Document=document):()=>void {
+  const gate=newArtifactLinkGate()
+  const onMessage=(event:MessageEvent)=>{
+    if(event.source==null)return
+    const frame=[...doc.querySelectorAll<HTMLIFrameElement>("iframe.pa-artifact-frame")].find(f=>f.contentWindow===event.source)
+    if(!frame)return
+    const url=admitArtifactLink(gate,event.data,
+      {id:frame,key:artifactFrameLinkKey(frame.getAttribute("srcdoc")),focused:doc.activeElement===frame&&doc.hasFocus()},
+      {now:win.performance.timeOrigin+win.performance.now(),userActive:(win.navigator as Navigator&{userActivation?:{isActive:boolean}}).userActivation?.isActive,blockedOrigins:artifactLinkBlockedOrigins(win.location)})
+    if(url)openExternalArtifactLink(url,win,doc)
+  }
+  win.addEventListener("message",onMessage)
+  return()=>win.removeEventListener("message",onMessage)
+}
+
+const j=JSON.stringify
+/** The same admission as `admitArtifactLink`, for the standalone blob tab
+ * `openBrowser` creates, which cannot import this module. The tab's own
+ * origin is the console's, so `location.origin` is blocked there too. */
+export const ARTIFACT_TAB_LINK_SCRIPT=`(function(){var T=${j(ARTIFACT_LINK_MESSAGE)},P=${j(ARTIFACT_LINK_KEY_PREFIX)},C=${j(ARTIFACT_CLOUD_ORIGIN)},M=${ARTIFACT_LINK_URL_MAX_BYTES},W=${ARTIFACT_LINK_CLICK_WINDOW_MS},S=${ARTIFACT_LINK_CLOCK_SKEW_MS},I=${ARTIFACT_LINK_MIN_INTERVAL_MS},B=${ARTIFACT_LINK_BURST},BW=${ARTIFACT_LINK_BURST_WINDOW_MS},last=-1/0,st=null;`
++`function key(f){var s=f.getAttribute("srcdoc")||"";if(s.slice(0,P.length)!==P)return null;var k=s.slice(P.length,P.length+32);return /^[0-9a-f]{32}$/.test(k)&&s.slice(P.length+32,P.length+34)==='">'?k:null}`
++`function safe(r){if(typeof r!=="string"||r.length>M)return null;r=r.trim();if(!r||/[\\u0000-\\u001f\\u007f]/.test(r))return null;var u;try{u=new URL(r)}catch(_){return null}if(u.protocol!=="http:"&&u.protocol!=="https:")return null;if(u.username||u.password||u.href.length>M)return null;if(u.origin===C||u.origin===location.origin)return null;return u.href}`
++`addEventListener("message",function(e){var f=document.querySelector("iframe");if(!f||e.source==null||e.source!==f.contentWindow)return;if(document.activeElement!==f||!document.hasFocus())return;if(navigator.userActivation&&!navigator.userActivation.isActive)return;var d=e.data,k=key(f);if(!k||!d||typeof d!=="object"||d.type!==T||d.key!==k)return;if(typeof d.seq!=="number"||!Number.isSafeInteger(d.seq)||d.seq<1||typeof d.at!=="number"||!isFinite(d.at))return;if(!st||st.key!==k)st={key:k,seq:0,opens:[]};if(d.seq<=st.seq)return;st.seq=d.seq;var n=performance.timeOrigin+performance.now();if(n-d.at>W||d.at-n>S)return;var u=safe(d.href);if(!u)return;if(n-last<I)return;st.opens=st.opens.filter(function(t){return n-t<BW});if(st.opens.length>=B)return;last=n;st.opens.push(n);var a=document.createElement("a");a.href=u;a.target="_blank";a.rel="noopener noreferrer";a.click()})})()`
+
+/** The inner frame's link handler. It runs before the artifact's own code,
+ * removes its own script element so the key cannot be read from the DOM, and
+ * listens first on the window's capture phase so the artifact cannot stop it.
+ * Same-document `#fragment` links scroll in the frame: srcdoc resolves them
+ * against the console's address, so letting the default run would be a
+ * cross-document navigation the wrapper blocks, leaving an error page. Other
+ * links send one keyed, numbered message per trusted click; `a.click()` and
+ * synthetic events are untrusted and send nothing. */
+const innerLinkScript=(key:string)=>`<script>(function(){var s=document.currentScript;if(s)s.remove();var K=${j(key)},T=${j(ARTIFACT_LINK_MESSAGE)},n=0,p=parent,U=URL,F=performance;`
++`addEventListener("click",function(e){var el=e.target;if(el&&el.nodeType!==1)el=el.parentElement;var a=el&&el.closest?el.closest("a[href],area[href]"):null;if(!a)return;e.preventDefault();var raw=(a.getAttribute("href")||"").trim();`
++`if(raw.charAt(0)==="#"){var id=raw.slice(1);try{id=decodeURIComponent(id)}catch(_){}var t=id?document.getElementById(id)||document.getElementsByName(id)[0]:null;if(t&&t.scrollIntoView)t.scrollIntoView();else if(!id||id.toLowerCase()==="top")scrollTo(0,0);return}`
++`if(!e.isTrusted)return;try{var u=new U(raw);if(u.protocol==="http:"||u.protocol==="https:")p.postMessage({type:T,href:u.href,key:K,seq:++n,at:F.timeOrigin+F.now()},"*")}catch(_){}},true)})()</script>`
+const outerLinkRelayScript=`<script>addEventListener("message",function(e){var f=document.querySelector("iframe");if(!f||e.source!==f.contentWindow)return;var d=e.data;if(!d||d.type!==${j(ARTIFACT_LINK_MESSAGE)}||typeof d.href!=="string"||typeof d.key!=="string"||typeof d.seq!=="number"||typeof d.at!=="number")return;parent.postMessage({type:d.type,href:d.href,key:d.key,seq:d.seq,at:d.at},"*")})</script>`
+
+/** Removes every `<meta name="referrer">` and `referrerpolicy` attribute from
+ * artifact HTML so the wrapper's `no-referrer`, written before it, stays the
+ * only policy. WebKit lets a later policy override ours and would send the
+ * console's full address, query included, with every image request. Script
+ * that adds a policy at run time is not covered. */
+export function stripArtifactReferrerPolicy(html:string,parse:((html:string)=>Document)|null=typeof DOMParser==="undefined"?null:h=>new DOMParser().parseFromString(h,"text/html")):string {
+  if(!parse){
+    // Runtimes without a DOM (unit tests): remove the same things textually.
+    return html.replace(/<meta\b[^>]*\bname\s*=\s*["']?\s*referrer\b[^>]*>/gi,"").replace(/\sreferrerpolicy\s*=\s*("[^"]*"|'[^']*'|[^\s>]*)/gi,"").replace(/\sreferrerpolicy(?=[\s/>])/gi,"")
+  }
+  const doc=parse(html)
+  const roots:ParentNode[]=[doc]
+  let changed=false
+  for(let i=0;i<roots.length;i++){
+    const root=roots[i]
+    root.querySelectorAll("template").forEach(t=>roots.push((t as HTMLTemplateElement).content))
+    root.querySelectorAll("meta[name]").forEach(m=>{if(m.getAttribute("name")!.trim().toLowerCase()==="referrer"){m.remove();changed=true}})
+    root.querySelectorAll("[referrerpolicy]").forEach(el=>{el.removeAttribute("referrerpolicy");changed=true})
+  }
+  return changed?doc.documentElement.outerHTML:html
+}
+
+const newLinkKey=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(n=>n.toString(16).padStart(2,"0")).join("")
+
 // Measure the fallback in its sandbox, where the document's own layout is visible.
 const fitArtifact = `<script>
 addEventListener("load", () => {
@@ -105,8 +298,11 @@ addEventListener("load", () => {
 </script>`
 /** The trusted outer frame's policy rejects every navigation by its child.
  * Both frames have opaque origins, no app storage, popups, forms or top navigation.
- * Explicit links are offered by the app outside this frame after a real click. */
-export function artifactFrame(html:string,fit=false):string {
-  const inner=`<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><script>document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a[href],area[href]"))e.preventDefault()},true)</script>${fit?fitArtifact:""}${html}`
-  return `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe title="Artifact content" sandbox="allow-scripts" srcdoc="${attribute(inner)}"></iframe>`
+ * Trusted `http:`/`https:` link clicks are relayed, with the frame's secret
+ * key, to the console host, which opens them in the default browser (desktop
+ * shell) or a new tab (web browser). The key leads the wrapper so the host
+ * can read it from the iframe's srcdoc. */
+export function artifactFrame(html:string,fit=false,key:string=newLinkKey()):string {
+  const inner=`<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="referrer" content="no-referrer">${innerLinkScript(key)}${fit?fitArtifact:""}${stripArtifactReferrerPolicy(html)}`
+  return `${ARTIFACT_LINK_KEY_PREFIX}${key}"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="referrer" content="no-referrer"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe title="Artifact content" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attribute(inner)}"></iframe>${outerLinkRelayScript}`
 }

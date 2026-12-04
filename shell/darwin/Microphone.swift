@@ -94,13 +94,25 @@ extension Shell: WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let url = action.request.url else { return nil }
+        let scheme = url.scheme?.lowercased() ?? ""
         if isConsole(url) {
+            // Only the console's own page may open a console page with the
+            // token; a subframe (an artifact) asking for one is refused.
+            guard startedByMainFrame(action) else {
+                shellLog("browser: refused a console window a subframe asked for")
+                return nil
+            }
             shellLog("browser: the console asked for a new window at \(url.absoluteString); loading it here")
             load(url)
-        } else {
+        } else if scheme == "http" || scheme == "https" || (scheme == "mailto" && startedByMainFrame(action)) {
             shellLog("browser: the console asked for a new window at \(url.absoluteString);"
                      + " handing it to the browser")
             NSWorkspace.shared.open(url)
+        } else {
+            // window.open reaches this delegate without decidePolicyFor, so the
+            // scheme is checked here too: only web addresses, and mail links
+            // the console itself lists, leave the shell.
+            shellLog("browser: refused a new window for scheme \(url.scheme ?? "none")")
         }
         return nil
     }
