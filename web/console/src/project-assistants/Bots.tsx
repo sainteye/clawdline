@@ -1,3 +1,4 @@
+import type {OpenWorkDestination} from "./work-destination"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
 import type { ConnectionLightState } from "../connection-state"
@@ -54,7 +55,7 @@ export interface BotsProps {
   readerID?:string
   viewState?:ViewState
   returnFocus?:HTMLElement|null
-  onOpenWork?:(work:W.ProjectAssistantWorkLink, view?:"session")=>void
+  onOpenWork?:OpenWorkDestination
   /** The shell may own route history instead. A mount always begins with no selection. */
   manageHistory?:boolean
   onSelectionChange?:(key:W.ProjectAssistantBotKey|null)=>void

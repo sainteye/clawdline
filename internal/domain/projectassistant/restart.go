@@ -67,7 +67,7 @@ func QueuedChatRestartWork(turn Turn) bool {
 	if turn.State != TurnQueued || turn.StartedAt != nil || turn.Steering {
 		return false
 	}
-	return turn.ExchangeSupplement || QueuedWorkCompletion(turn) || RestartSourceTurn(turn) != "" ||
+	return turn.ExchangeSupplement || QueuedWorkCompletion(turn) || DiscoveryHandoffWork(turn) != "" || RestartSourceTurn(turn) != "" ||
 		(turn.Origin == UserOrigin || turn.Origin == "") && turn.Room == nil && turn.Network == nil && turn.DecisionExchangeID == "" && turn.RoutineRunID == ""
 }
 

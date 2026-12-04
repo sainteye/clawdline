@@ -123,6 +123,9 @@ func (h *Host) connect() error {
 	h.o.Broker.AssistantWorkChanged = h.syncWork
 	h.o.Broker.AssistantWorkCompleted = h.completeWork
 	h.o.Broker.AssistantRootDelivered = h.rootDelivered
+	if h.o.Discovery != nil {
+		h.o.Broker.DiscoveryHandoff = h.wakeDiscoveryHandoff
+	}
 	h.o.Broker.AssistantRootReminded = h.rootReminded
 	h.o.Broker.AssistantWorkReminded = h.workerReminded
 	h.o.Broker.LegacyRootOpener = h.legacyRootOpener

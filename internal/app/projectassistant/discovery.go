@@ -24,6 +24,7 @@ type DiscoveryRequest struct {
 	Acceptance     string                 `json:"acceptance,omitempty"`
 	Finding        *work.DiscoveryFinding `json:"finding,omitempty"`
 	BeforeOutputID string                 `json:"before_output_id,omitempty"`
+	SameSurface    bool                   `json:"same_surface,omitempty"`
 	AfterOutputID  string                 `json:"after_output_id,omitempty"`
 	Reason         string                 `json:"reason,omitempty"`
 }

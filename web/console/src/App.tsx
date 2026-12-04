@@ -1,3 +1,4 @@
+import type {WorkDestination} from "./project-assistants/work-destination"
 import { SessionBoardDock, sessionBoardActor, useLocalSessionBoards, type SessionBoardSource, type SessionBoardTarget } from "./session/SessionBoards.js"
 import { ViewPluginIcon } from "./view-plugins/Artwork.js"
 import { useViewPlugins } from "./view-plugins/Host.js"
@@ -6,7 +7,6 @@ import type { ViewSource } from "./view-plugins/bridge.js"
 import { supportWord } from "./support/words.js"
 import { useProjectAssistantsHost } from "./pages/project-assistants.js"
 import { PROJECT_ASSISTANTS_FIRST_RUN_API_LEVEL, type ProjectAssistantRegistry, type AssistantWorkIntent } from "./cloud/project-assistants.js"
-import type { ProjectAssistantWorkLink } from "@clawdline/contract"
 import { macKeyboard, matchShortcut, shortcutAria, shortcutLabel } from "./shortcuts.js"
 import { openNewWorkItem, openWorkItem } from "./pages/work/new-item.js"
 import { QuotaBar } from "./provider-quota/QuotaBar.js"
@@ -249,7 +249,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
   refusalStatsMachines?: readonly MachineStatsTarget[] | null
   viewPluginSources?: readonly ViewSource[]
   projectAssistants?: ProjectAssistantRegistry | null
-  onOpenAssistantWork?: (work: ProjectAssistantWorkLink) => void
+  onOpenAssistantWork?: (work: WorkDestination) => void
   assistantWorkIntent?: AssistantWorkIntent | null
   onAssistantWorkOpened?: (token:string) => void
   quotaMachineName?: string

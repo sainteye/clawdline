@@ -118,16 +118,23 @@ type DiscoveryDecision struct {
 }
 
 func (d *DiscoveryService) JudgeDiscovery(ctx context.Context, machine, bot, id, actor string, c DiscoveryDecision,
-	receipt func(WorkV2View) (store.ReceiptKey, store.ReceiptAnswer)) error {
+	receipt func(WorkV2View) (store.ReceiptKey, store.ReceiptAnswer)) (int64, error) {
+	var effect int64
 	err := d.store.WriteWorkV2(ctx, func(tx *store.WorkV2Tx) error {
 		view, err := d.judgeDiscovery(tx, machine, bot, id, actor, c)
 		if err != nil {
 			return err
 		}
+		if c.Decision == "accept" {
+			effect, err = tx.QueueDiscoveryHandoff(work.DiscoveryHandoff{Machine: machine, Bot: bot, WorkID: view.Item.ID})
+			if err != nil {
+				return err
+			}
+		}
 		k, a := receipt(view)
 		return tx.CompleteReceipt(k, a)
 	})
-	return mapWorkV2Error(err)
+	return effect, mapWorkV2Error(err)
 }
 
 func (d *DiscoveryService) judgeDiscovery(tx *store.WorkV2Tx, machine, bot, id, actor string, c DiscoveryDecision) (WorkV2View, error) {
@@ -156,7 +163,11 @@ func (d *DiscoveryService) judgeDiscovery(tx *store.WorkV2Tx, machine, bot, id, 
 			if err != nil {
 				return err
 			}
-			if item.Phase != work.PhaseCreated || item.Version != 1 {
+			started, err := tx.DiscoveryHandoffStarted(machine, bot, item.ID)
+			if err != nil {
+				return err
+			}
+			if started || item.Phase != work.PhaseCreated || item.Version != 1 {
 				return work.RefuseV2("proposal_item_changed", "The linked item has already changed.")
 			}
 			next := item
@@ -196,4 +207,8 @@ func (d *DiscoveryService) judgeDiscovery(tx *store.WorkV2Tx, machine, bot, id, 
 		}
 	}()
 	return out, err
+}
+
+func (d *DiscoveryService) Handoff(ctx context.Context, h work.DiscoveryHandoff) (work.ProposalV2, work.DiscoveryFinding, error) {
+	return d.store.DiscoveryHandoff(ctx, h)
 }

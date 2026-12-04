@@ -15,7 +15,7 @@ import "./styles.css"
 
 const source=fixtureSource("motion"),baseList=source.list.bind(source),baseView=source.view!.bind(source)
 const params=new URL(location.href).searchParams
-const addDiscovery=params.has("discovery")?setupDiscoveryFixture(source,params.get("discovery")==="running"):null
+const addDiscovery=params.has("discovery")?setupDiscoveryFixture(source,params.get("discovery")!=="never",params.get("discovery")==="queued"):null
 const failureField=params.get("failure")??""
 const threadTitles=params.has("threadTitles")
 const projectCursors:string[]=[]

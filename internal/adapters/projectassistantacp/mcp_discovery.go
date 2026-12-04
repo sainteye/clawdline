@@ -39,9 +39,10 @@ func mcpDiscoveryTool(worker bool) map[string]any {
 	description := "Read a registered Project's discovery profile and dont_raise topics, save first-run answers, start an independent discovery round, or stop an owned round. When profile is null, ask once with ask_person and complete suggested replies for website URL, app, docs or history only, and whether login is needed. Save the person's confirmed answers, never credentials. If login is needed, open the site in the main chat's browser and ask the person to take over before starting the round. Use the round card for ongoing progress."
 	if worker {
 		name = recordDiscoveryTool
-		description = "Submit an evidenced finding from this discovery round, report progress, record discarded candidates, or read this Project’s person messages and Board work using history, or read dont_raise topics using rules. Pass output IDs returned by send_file or publish_artifact. Use a stable topic and reuse the idempotency key on a retry."
+		description = "Submit an evidenced finding from this discovery round, report progress, record discarded candidates, or read this Project’s person messages and Board work using history, or read dont_raise topics using rules. Use two same-size screenshots of the same product page before and after a temporary DOM/CSS edit or a fixture styled by the real product. Pass send_file output IDs for both and same_surface=true. If that is unavailable, submit an illustration using publish_artifact or send_file and omit same_surface; it will be labelled and ranked below comparable screenshots. Use a stable topic and reuse the idempotency key on a retry."
 		evidence := object(map[string]any{"steps": strings, "seconds": number, "quote": str, "quote_message_id": str})
 		props["action"] = map[string]any{"type": "string", "enum": []string{"progress", "submit", "discard", "history", "rules"}}
+		props["same_surface"] = map[string]any{"type": "boolean", "description": "Both output IDs are screenshots from the same actual product screen at the same viewport, with only the proposed change applied."}
 		props["query"], props["after_work_id"] = str, str
 		props["after_work_time"] = props["offset"]
 		for _, field := range []string{"looking_at", "title", "description", "acceptance", "before_output_id", "after_output_id", "reason"} {

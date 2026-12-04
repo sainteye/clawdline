@@ -1,3 +1,4 @@
+import type {WorkDestination} from "../project-assistants/work-destination"
 import { subscribe } from "../bus/bus.ts"
 import { OPEN_BOT } from "../bus/channels.ts"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react"
@@ -158,7 +159,7 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
   connection?: ConnectionLightState
   cloud: boolean
   language: string
-  onOpenWork?: (work: W.ProjectAssistantWorkLink) => void
+  onOpenWork?: (work: WorkDestination) => void
 }) {
   const [local] = useState(() => new ProjectAssistantRegistry("local","local"))
   const registry = supplied ?? local
@@ -167,7 +168,7 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
   const openedRef = useRef(false), opener = useRef<HTMLElement | null>(null)
   // The Bot another surface asked for by key; the orb opens without one.
   const [target,setTarget] = useState<W.ProjectAssistantBotKey | null>(null)
-  const pendingWork = useRef<{ work: W.ProjectAssistantWorkLink; view?: "session" } | null>(null)
+  const pendingWork = useRef<{ work: WorkDestination; view?: "session" } | null>(null)
   const ownedHistory = useRef("")
   const workHandler = useRef(onOpenWork)
   workHandler.current = onOpenWork

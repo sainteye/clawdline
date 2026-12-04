@@ -9,8 +9,9 @@ import {discoveryWord as tr} from "./discovery-copy"
 export function DiscoveryEvidence({side,value,title,round,machine,source}:{
   side:"before"|"after";value:Evidence;title:string;round:string;machine:string;source:SourceClient
 }) {
+  const illustration=side==="after"&&!value.comparable
   return <section className="pa-discovery-evidence" data-side={side}>
-    <header><strong>{tr(side)}</strong>{value.seconds!==undefined&&<span>{tr("seconds",{count:value.seconds})}</span>}</header>
+    <header><strong>{tr(side)}{illustration&&<small> · {tr("illustration")}</small>}</strong>{value.seconds!==undefined&&<span>{tr("seconds",{count:value.seconds})}</span>}</header>
     {value.asset&&<EvidenceMedia key={value.asset.output_id} asset={value.asset} round={round} machine={machine} source={source} title={title}/>}
     {!!value.steps?.length&&<ol>{value.steps.map((step,index)=><li key={index}>{step}</li>)}</ol>}
     {value.quote&&<blockquote>{value.quote}</blockquote>}
@@ -23,7 +24,7 @@ function EvidenceMedia({asset,round,machine,source,title}:{
   const read=useRead(JSON.stringify([identityOf(source),source.authorizationRevision,machine,round,asset]),async signal=>{
     const {blob,output}=await loadOutput(source,{key:{bot_id:asset.worker_id,machine_id:machine},conversation_id:round,
       message_id:asset.message_id,id:asset.output_id,artifact_id:"",offset:0},signal)
-    if(asset.kind==="html")return {html:artifactFrame(await blob.text())}
+    if(asset.kind==="html")return {html:artifactFrame(await blob.text(),true)}
     if(asset.kind==="image"&&!await sniffImageBlob(blob))throw Error("discovery_image")
     return {blob:asset.kind==="video"?blob.slice(0,blob.size,output.name.toLowerCase().endsWith(".webm")?"video/webm":"video/mp4"):blob}
   })

@@ -7,30 +7,36 @@ import {memoryOutcomeUnknown} from "./chat-outcome"
 import {WorkspaceDialog} from "./WorkspaceDialog"
 import {DiscoveryArrows,DiscoveryEvidence} from "./DiscoveryEvidence"
 import {DiscoveryHistory,DiscoveryPageControls,DiscoverySkeleton,type DiscoveryPanel} from "./DiscoveryHistory"
+import {DiscoveryWorkStatus} from "./DiscoveryWorkStatus"
+import type {OpenWorkDestination} from "./work-destination"
 import {InboxIcon} from "./DiscoveryIcon"
 import {discoveryWord as tr} from "./discovery-copy"
 import {useDiscoveryPage,useDiscoveryRead} from "./discovery-reads"
-import {findingTypes,roundRunning,type DiscoveryAction,type DiscoveryProject,type DiscoveryProposal,type DiscoveryRound,type FindingType} from "./discovery-model"
+import {findingTypes,discoveryRoundStatus,roundRunning,type DiscoveryAction,type DiscoveryProject,type DiscoveryProposal,type DiscoveryRound,type DiscoveryWork,type FindingType} from "./discovery-model"
 
 type WorkspaceProps={
   source:SourceClient;current:()=>readonly SourceClient[];botKey:ProjectAssistantBotKey;writable:boolean
   projects:DiscoveryProject[];initialProject?:string;refreshInbox:()=>void;inboxError:boolean;seenError:string;close:()=>void
+  openWork?:OpenWorkDestination;workPulse:number;takeoverOff:boolean;initialFinding?:string
 }
 type Undo={id:string;version:number}
 
 export function DiscoveryWorkspace(props:WorkspaceProps) {
   const [project,setProject]=useState(()=>props.initialProject??props.projects[0]?.id??"")
-  return <DiscoveryProjectWorkspace key={project} {...props} project={project} changeProject={setProject}/>
+  return <DiscoveryProjectWorkspace key={JSON.stringify([project,props.initialFinding])} {...props} project={project} changeProject={setProject}/>
 }
 
-function DiscoveryProjectWorkspace({source,current,botKey,writable,projects,project,changeProject,refreshInbox,inboxError,seenError,close}:WorkspaceProps&{
+function DiscoveryProjectWorkspace({source,current,botKey,writable,projects,project,changeProject,refreshInbox,inboxError,seenError,close,openWork,workPulse,takeoverOff,initialFinding}:WorkspaceProps&{
   project:string;changeProject:(id:string)=>void
 }) {
   const read=useDiscoveryRead(source,current,botKey)
   const [type,setType]=useState<FindingType|undefined>()
   const [panel,setPanel]=useState<DiscoveryPanel|null>(null)
-  const [selected,setSelected]=useState("")
-  const [detail,setDetail]=useState(false)
+  const [selected,setSelected]=useState(initialFinding??"")
+  const [judgedOpen,setJudgedOpen]=useState(!!initialFinding)
+  const [viewJudged,setViewJudged]=useState(!!initialFinding)
+  const [detail,setDetail]=useState(!!initialFinding)
+  const [resolved,setResolved]=useState<Record<string,number>>({})
   const [side,setSide]=useState<"before"|"after">("before")
   const [reason,setReason]=useState<string|null>(null)
   const [dontRaise,setDontRaise]=useState(false)
@@ -38,14 +44,14 @@ function DiscoveryProjectWorkspace({source,current,botKey,writable,projects,proj
   const [roundRevision,setRoundRevision]=useState(0)
   const refresh=()=>{setRevision(prev=>prev+1);refreshInbox()}
   const {mutate,busy,error,undo,setUndo}=useDiscoveryMutation(source,current,botKey,writable,refresh)
-  const rounds=useDiscoveryPage<DiscoveryRound>(read,{collection:"rounds",project_id:project},revision+roundRevision)
+  const rounds=useDiscoveryPage<DiscoveryRound>(read,{collection:"rounds",project_id:project},revision+roundRevision+workPulse)
   const query={collection:"findings" as const,project_id:project,type}
   const projectPending=projects.find(p=>p.id===project)?.pending??0
   const pending=useDiscoveryPage<DiscoveryProposal>(read,{...query,group:"pending"},revision+projectPending)
   const revisit=useDiscoveryPage<DiscoveryProposal>(read,{...query,group:"revisit"},revision)
-  const judged=useDiscoveryPage<DiscoveryProposal>(read,{...query,group:"judged"},revision)
-  const groups={pending,revisit,judged}
-  const rows=[...pending.items,...revisit.items,...judged.items]
+  const judged=useDiscoveryPage<DiscoveryProposal>(read,{...query,group:"judged"},revision,judgedOpen)
+  const actionRows=[...pending.items,...revisit.items].filter(item=>item.version>(resolved[item.id]??0))
+  const rows=viewJudged?judged.items:actionRows
   const position=Math.max(0,rows.findIndex(row=>row.id===selected))
   const row=rows[position]
   const activeRound=rounds.items.find(roundRunning)
@@ -53,39 +59,37 @@ function DiscoveryProjectWorkspace({source,current,botKey,writable,projects,proj
   const name=tr("title")
   const projectName=projects.find(item=>item.id===project)?.name
   useEvery(5000,()=>setRoundRevision(old=>old+1),projects.some(p=>p.id===project&&p.running))
+  useEvery(5000,judged.refresh,judgedOpen&&judged.items.some(item=>item.work_id&&!item.deployed))
+  const work=row?.work
+  const showWork=work&&(openWork?((destination:Parameters<OpenWorkDestination>[0],view?: "session")=>{
+    close();openWork(destination,view)
+  }):undefined)
+  const reviewed=()=>{setJudgedOpen(true);setViewJudged(false);setDetail(false);setPanel(null)}
 
-  const pick=(id:string)=>{
-    setSelected(id);setPanel(null);setDetail(true);setSide("before");setReason(null);setDontRaise(false)
+  const pick=(id:string,judged=false)=>{
+    setViewJudged(judged);setSelected(id);setPanel(null);setDetail(true);setSide("before");setReason(null);setDontRaise(false)
   }
   const back=()=>{setDetail(false);setPanel(null);setReason(null)}
   const move=(delta:number)=>{
     const target=rows[position+delta]
-    if(target)pick(target.id)
+    if(target)pick(target.id,viewJudged)
   }
   const decide=async(decision:"accept"|"revisit"|"reject")=>{
     if(!row||row.state!=="pending"||!writable||busy)return
-    const next=pending.items.find(item=>item.id!==row.id)
+    const next=actionRows.find(item=>item.id!==row.id)
     if(!await mutate({action:"judge",id:row.id,version:row.version,decision,reason:reason??"",dont_raise:dontRaise}))return
     setReason(null);setDontRaise(false)
+    if(decision!=="revisit")setResolved(old=>({...old,[row.id]:row.version}))
     if(next)pick(next.id)
-    else if(decision!=="accept")back()
+    else {setSelected("");setViewJudged(false);back()}
   }
   const undoAccept=async()=>{
     if(undo&&await mutate({action:"judge",id:undo.id,version:undo.version,decision:"undo"})){
       pick(undo.id);setUndo(null)
     }
   }
-  const shortcuts=(event:KeyboardEvent<HTMLDialogElement>)=>{
-    if(event.altKey||event.ctrlKey||event.metaKey||event.repeat||(event.target instanceof HTMLElement&&event.target.closest("input,textarea,select,[contenteditable=true]")))return
-    if(panel||reason!==null)return
-    const key=event.key.toLowerCase()
-    if(key==="j"||key==="arrowdown"){event.preventDefault();move(1)}
-    if(key==="k"||key==="arrowup"){event.preventDefault();move(-1)}
-    if(row?.state!=="pending"||!writable||busy)return
-    if(key==="y")void decide("accept")
-    if(key==="r"&&!row.revisit)void decide("revisit")
-    if(key==="n"){event.preventDefault();setReason("")}
-  }
+  const showAccepted=undo?()=>{setJudgedOpen(true);pick(undo.id,true)}:undefined
+  const shortcuts=discoveryShortcuts({panel,reason,row,writable,busy,move,decide,setReason})
   return <WorkspaceDialog className="pa-discovery-workspace" name={name} onClose={close} onKeyDown={shortcuts}
     onEscape={()=>{if(reason!==null){setReason(null);setDontRaise(false);return false}return true}}>{dismiss=><>
     <header className="pa-artifact-bar">
@@ -104,31 +108,81 @@ function DiscoveryProjectWorkspace({source,current,botKey,writable,projects,proj
         error==="pa_stale_version"?"staleJudgment":error||seenError?"actionRefused":"loadFailed"
       )} <button type="button" onClick={refresh}>{tr("refresh")}</button></p>}
       <div className="pa-discovery-content">
-        <aside className="pa-discovery-list">
-          <nav aria-label={tr("types")}>{[undefined,...findingTypes].map(item=>
-            <button key={item??"all"} type="button" className="pa-pill" aria-pressed={type===item}
-              onClick={()=>{setType(item);setSelected("");setReason(null);setSide("before")}}>{tr(item??"all")}</button>)}</nav>
-          {Object.entries(groups).map(([group,page])=>group!=="pending"&&!page.items.length&&!page.error?null:<section key={group}>
-            <h3>{tr(group)}{group==="pending"&&projectPending>0&&!type?<span>{projectPending}</span>:null}</h3>
-            {group==="pending"&&page.loaded&&!page.items.length&&<p className="pa-discovery-none">{tr("nonePending")}</p>}
-            {page.items.map(item=><button key={item.id} type="button" className="pa-discovery-row" aria-current={row?.id===item.id||undefined}
-              onClick={()=>pick(item.id)}><strong>{item.title}</strong><small>{item.state==="pending"&&!item.revisit?
-                tr(item.finding.type)+" · "+tr(item.finding.size):
-                [tr(item.revisit?"revisit":item.state),item.deployed?tr("deployed"):"",item.reason].filter(Boolean).join(" · ")}</small></button>)}
-            <DiscoveryPageControls page={page}/>
-          </section>)}
-          <footer>{(["history","rules","discarded"] as const).map(item=><button key={item} type="button"
-            onClick={()=>{setPanel(item);setDetail(true)}}>{tr(item)}</button>)}</footer>
-        </aside>
+        <FindingList type={type} chooseType={item=>{setType(item);setSelected("");setViewJudged(false);setReason(null);setSide("before")}}
+          pending={pending} revisit={revisit} judged={judged} judgedOpen={judgedOpen}
+          setJudgedOpen={open=>{setJudgedOpen(open);if(!open)setViewJudged(false)}} pendingCount={projectPending}
+          canJudge={writable&&!busy} undo={!detail&&undo?undoAccept:undefined} showAccepted={showAccepted} pick={pick} resolved={resolved}
+          currentID={row?.id} finished={!!latestRound&&!roundRunning(latestRound)}
+          hasActionRows={!!actionRows.length} showPanel={item=>{setPanel(item);setDetail(true)}}/>
         {panel?<DiscoveryHistory panel={panel} project={project} round={latestRound} read={read} revision={revision} close={back} writable={writable} mutate={mutate}/>:(
-          <FindingDetail source={source} machine={botKey.machine_id} row={row} position={position+1} total={rows.length}
-            move={move} back={back} side={side} setSide={setSide} loading={pending.initial} undo={undo} undoAccept={undoAccept}
+          <FindingDetail key={row?.id??"empty"} work={work} openWork={showWork||undefined} takeoverOff={takeoverOff} reviewed={reviewed}
+            finished={!type&&!!latestRound&&!roundRunning(latestRound)} source={source} botKey={botKey} row={row} position={position+1} total={rows.length}
+            move={move} back={back} side={side} setSide={setSide} loading={viewJudged?judged.initial:pending.initial||revisit.initial} undo={undo?undoAccept:undefined} showAccepted={showAccepted}
             reason={reason} setReason={setReason} dontRaise={dontRaise} setDontRaise={setDontRaise} decide={decide}
             busy={busy} writable={writable} projectName={projectName}/>
         )}
       </div>
     </div>
   </>}</WorkspaceDialog>
+}
+
+function discoveryShortcuts({panel,reason,row,writable,busy,move,decide,setReason}:{
+  panel:DiscoveryPanel|null;reason:string|null;row?:DiscoveryProposal;writable:boolean;busy:boolean
+  move:(delta:number)=>void;decide:(decision:"accept"|"revisit"|"reject")=>Promise<void>;setReason:(value:string)=>void
+}) {
+  return (event:KeyboardEvent<HTMLDialogElement>)=>{
+    if(event.altKey||event.ctrlKey||event.metaKey||event.repeat||(event.target instanceof HTMLElement&&event.target.closest("input,textarea,select,[contenteditable=true]")))return
+    if(panel||reason!==null)return
+    const key=event.key.toLowerCase()
+    if(key==="j"||key==="arrowdown"){event.preventDefault();move(1)}
+    if(key==="k"||key==="arrowup"){event.preventDefault();move(-1)}
+    if(row?.state!=="pending"||!writable||busy)return
+    if(key==="y")void decide("accept")
+    if(key==="r"&&!row.revisit)void decide("revisit")
+    if(key==="n"){event.preventDefault();setReason("")}
+  }
+}
+
+type FindingPage=ReturnType<typeof useDiscoveryPage<DiscoveryProposal>>
+function FindingList({type,chooseType,pending,revisit,judged,judgedOpen,setJudgedOpen,pendingCount,canJudge,undo,showAccepted,pick,
+  resolved,currentID,finished,hasActionRows,showPanel}:{
+  type?:FindingType;chooseType:(type?:FindingType)=>void;pending:FindingPage;revisit:FindingPage;judged:FindingPage
+  judgedOpen:boolean;setJudgedOpen:(open:boolean)=>void;pendingCount:number;canJudge:boolean;undo?:()=>void;showAccepted?:()=>void
+  pick:(id:string,judged?:boolean)=>void;resolved:Record<string,number>;currentID?:string;finished:boolean
+  hasActionRows:boolean;showPanel:(panel:DiscoveryPanel)=>void
+}) {
+  return <aside className="pa-discovery-list">
+    <nav aria-label={tr("types")}>{[undefined,...findingTypes].map(item=>
+      <button key={item??"all"} type="button" className="pa-pill" aria-pressed={type===item}
+        onClick={()=>chooseType(item)}>{tr(item??"all")}</button>)}</nav>
+    {([["pending",pending],["revisit",revisit]] as const).map(([group,page])=>{
+      const items=page.items.filter(item=>item.version>(resolved[item.id]??0))
+      if(!items.length&&!page.error&&!page.hasMore&&!page.initial)return null
+      return <section key={group}>
+        {!!items.length&&<h3>{tr(group)}{group==="pending"&&pendingCount>0&&!type?<span>{pendingCount}</span>:null}</h3>}
+        {items.map(item=><FindingRow key={item.id} item={item} current={currentID===item.id} pick={()=>pick(item.id)}/>)}
+        <DiscoveryPageControls page={page}/>
+      </section>
+    })}
+    {!hasActionRows&&pending.loaded&&revisit.loaded&&!pending.error&&!revisit.error&&
+      <p className="pa-discovery-list-empty">{tr(type?"empty":finished?"allJudged":"nonePending")}</p>}
+    {undo&&<div className="pa-discovery-list-undo"><DiscoveryAccepted undo={undo} open={showAccepted} canUndo={canJudge}/></div>}
+    <details open={judgedOpen} onToggle={event=>setJudgedOpen(event.currentTarget.open)}>
+      <summary>{tr("judged")}</summary>
+      {judged.items.map(item=><FindingRow key={item.id} item={item} current={currentID===item.id} pick={()=>pick(item.id,true)}/>)}
+      <DiscoveryPageControls page={judged}/>
+      {judgedOpen&&!judged.items.length&&judged.loaded&&!judged.error&&<p className="pa-discovery-list-empty">{tr("empty")}</p>}
+    </details>
+    <footer>{(["history","rules","discarded"] as const).map(item=><button key={item} type="button"
+      onClick={()=>showPanel(item)}>{tr(item)}</button>)}</footer>
+  </aside>
+}
+
+function FindingRow({item,current,pick}:{item:DiscoveryProposal;current:boolean;pick:()=>void}) {
+  const status=item.state==="pending"?(item.revisit?tr("revisit"):tr(item.finding.type)+" · "+tr(item.finding.size)):tr(item.state)
+  return <button type="button" className="pa-discovery-row" aria-current={current||undefined} onClick={pick}>
+    <strong>{item.title}</strong><small>{[status,item.work&&tr(item.work.state),item.reason].filter(Boolean).join(" · ")}</small>
+  </button>
 }
 
 function useDiscoveryMutation(source:SourceClient,current:()=>readonly SourceClient[],botKey:ProjectAssistantBotKey,
@@ -167,8 +221,8 @@ function RoundStrip({round,stop,disabled}:{round:DiscoveryRound;stop:()=>void;di
   const elapsed=round.started_at?Math.max(0,Math.floor((now-Date.parse(round.started_at))/1000)):0
   return <section className="pa-discovery-round">
     <div>
-      <strong>{progress.looking_at?tr("lookingAt",{text:progress.looking_at}):round.focus}</strong>
-      <small>{tr(roundRunning(round)?"running":round.status)} · {tr("found",{count:progress.found})} · {tr("discardedCount",{count:progress.discarded})}</small>
+      <strong>{roundRunning(round)&&progress.looking_at?tr("lookingAt",{text:progress.looking_at}):round.focus}</strong>
+      <small>{tr(discoveryRoundStatus(round))} · {tr("found",{count:progress.found})} · {tr("discardedCount",{count:progress.discarded})}</small>
     </div>
     {roundRunning(round)&&<>
       {!!round.time_budget&&<progress aria-label={tr("elapsed")} value={Math.min(elapsed,round.time_budget)} max={round.time_budget}/>}
@@ -178,13 +232,14 @@ function RoundStrip({round,stop,disabled}:{round:DiscoveryRound;stop:()=>void;di
 }
 
 
-function FindingDetail({source,machine,row,position,total,move,back,side,setSide,loading,undo,undoAccept,reason,setReason,
-  dontRaise,setDontRaise,decide,busy,writable,projectName}:{
-  source:SourceClient;machine:string;row:DiscoveryProposal|undefined;position:number;total:number
+function FindingDetail({source,botKey,row,position,total,move,back,side,setSide,loading,undo,showAccepted,reason,setReason,
+  dontRaise,setDontRaise,decide,busy,writable,projectName,work,openWork,takeoverOff,reviewed,finished}:{
+  source:SourceClient;botKey:ProjectAssistantBotKey;row:DiscoveryProposal|undefined;position:number;total:number
   move:(delta:number)=>void;back:()=>void;side:"before"|"after";setSide:(side:"before"|"after")=>void
-  loading:boolean;undo:Undo|null;undoAccept:()=>void;reason:string|null;setReason:(value:string|null)=>void
+  loading:boolean;undo?:()=>void;showAccepted?:()=>void;reason:string|null;setReason:(value:string|null)=>void
   dontRaise:boolean;setDontRaise:(value:boolean)=>void;decide:(decision:"accept"|"revisit"|"reject")=>void
-  busy:boolean;writable:boolean;projectName?:string
+  busy:boolean;writable:boolean;projectName?:string;work?:DiscoveryWork;openWork?:OpenWorkDestination
+  takeoverOff:boolean;reviewed:()=>void;finished:boolean
 }) {
   const touch=useRef<number|null>(null)
   const parts=row?.finding
@@ -199,15 +254,19 @@ function FindingDetail({source,machine,row,position,total,move,back,side,setSide
         if(end-start>50)setSide("before")
       }}>
       <small>{tr(parts.type)} · {tr(parts.size)} · {parts.benefit}</small><h2>{row.title}</h2>
+      {work&&<DiscoveryWorkStatus work={work} botKey={botKey} open={openWork} takeoverOff={takeoverOff}/>}
       <div className="pa-discovery-toggle">{(["before","after"] as const).map(item=>
         <button key={item} type="button" className="pa-pill" aria-pressed={side===item} onClick={()=>setSide(item)}>{tr(item)}</button>)}</div>
       <div className="pa-discovery-evidence-pair">{(["before","after"] as const).map(item=>
-        <DiscoveryEvidence key={item} side={item} value={parts[item]} title={tr(item)} round={parts.round_id} machine={machine} source={source}/>)}</div>
+        <DiscoveryEvidence key={item} side={item} value={parts[item]} title={tr(item)} round={parts.round_id} machine={botKey.machine_id} source={source}/>)}</div>
       <p><strong>{tr("source")}</strong> {parts.source}</p>
     </div>
-  </>:loading?<DiscoverySkeleton rows={4} className="pa-discovery-skeleton pa-discovery-detail-skeleton"/>:<p className="pa-discovery-empty">{tr("empty")}</p>}
+  </>:loading?<DiscoverySkeleton rows={4} className="pa-discovery-skeleton pa-discovery-detail-skeleton"/>:<div className="pa-discovery-empty">
+    <p>{tr(finished?"allJudged":"empty")}</p>
+    {finished&&<button type="button" className="pa-pill" onClick={reviewed}>{tr("judged")}</button>}
+  </div>}
   {(undo||row?.state==="pending")&&<footer className="pa-discovery-judge">
-    {undo&&<div className="pa-discovery-undo" role="status">{tr("workCreated")} <button type="button" disabled={busy||!writable} onClick={()=>void undoAccept()}>{tr("undo")}</button></div>}
+    {undo&&<DiscoveryAccepted undo={undo} open={showAccepted} canUndo={!busy&&writable}/>}
     {row?.state==="pending"&&reason===null&&<div>
       <button type="button" className="pa-pill" data-primary onClick={()=>void decide("accept")} disabled={busy||!writable}>{tr("accept")} <kbd>Y</kbd></button>
       <button type="button" className="pa-pill" onClick={()=>void decide("revisit")} disabled={busy||!writable||row.revisit}>{tr("revisit")} <kbd>R</kbd></button>
@@ -222,4 +281,13 @@ function FindingDetail({source,machine,row,position,total,move,back,side,setSide
     </form>}
   </footer>}
 </main>
+}
+
+
+function DiscoveryAccepted({undo,open,canUndo}:{undo:()=>void;open?:()=>void;canUndo:boolean}) {
+  return <div className="pa-discovery-undo" role="status">
+    {tr("workCreated")}
+    {open&&<button className="pa-pill" type="button" onClick={open}>{tr("viewProgress")}</button>}
+    <button type="button" disabled={!canUndo} onClick={undo}>{tr("undo")}</button>
+  </div>
 }

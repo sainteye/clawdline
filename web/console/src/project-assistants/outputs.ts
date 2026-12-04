@@ -90,10 +90,23 @@ const attribute=(s:string)=>s.replaceAll("&","&amp;").replaceAll('"',"&quot;").r
  * intersection, so outer wrappers must allow the same offline `data:`/`blob:`
  * images and `data:` fonts as the inner document. */
 export const ARTIFACT_CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+// Measure the fallback in its sandbox, where the document's own layout is visible.
+const fitArtifact = `<script>
+addEventListener("load", () => {
+  const root = document.documentElement;
+  const fit = () => {
+    root.style.zoom = "1";
+    root.style.zoom = String(Math.min(1, innerWidth / root.scrollWidth));
+  };
+  fit();
+  addEventListener("resize", fit);
+  document.fonts.ready.then(fit);
+});
+</script>`
 /** The trusted outer frame's policy rejects every navigation by its child.
  * Both frames have opaque origins, no app storage, popups, forms or top navigation.
  * Explicit links are offered by the app outside this frame after a real click. */
-export function artifactFrame(html:string):string {
-  const inner=`<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><script>document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a[href],area[href]"))e.preventDefault()},true)</script>${html}`
+export function artifactFrame(html:string,fit=false):string {
+  const inner=`<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><script>document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a[href],area[href]"))e.preventDefault()},true)</script>${fit?fitArtifact:""}${html}`
   return `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe title="Artifact content" sandbox="allow-scripts" srcdoc="${attribute(inner)}"></iframe>`
 }

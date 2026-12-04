@@ -11,20 +11,31 @@ import (
 // from the task queue so that stopping or losing a worker cannot leave an
 // independent discovery status running.
 type DiscoveryRound struct {
-	ID            string            `json:"id"`
-	ProjectID     string            `json:"project_id"`
-	ProjectName   string            `json:"project_name"`
-	Focus         string            `json:"focus"`
-	Sources       []string          `json:"sources"`
-	CardMessageID string            `json:"card_message_id"`
-	StartedAt     *time.Time        `json:"started_at,omitempty"`
-	EndedAt       *time.Time        `json:"ended_at,omitempty"`
-	SeenAt        *time.Time        `json:"seen_at,omitempty"`
-	TimeBudget    int               `json:"time_budget,omitempty"`
-	Status        string            `json:"status"`
-	Progress      DiscoveryProgress `json:"progress"`
-	Pending       int               `json:"pending"`
-	Accepted      int               `json:"accepted"`
+	ID              string            `json:"id"`
+	ProjectID       string            `json:"project_id"`
+	ProjectName     string            `json:"project_name"`
+	Focus           string            `json:"focus"`
+	Sources         []string          `json:"sources"`
+	CardMessageID   string            `json:"card_message_id"`
+	StartedAt       *time.Time        `json:"started_at,omitempty"`
+	EndedAt         *time.Time        `json:"ended_at,omitempty"`
+	SeenAt          *time.Time        `json:"seen_at,omitempty"`
+	TimeBudget      int               `json:"time_budget,omitempty"`
+	Status          string            `json:"status"`
+	WaitingForReply bool              `json:"waiting_for_reply,omitempty"`
+	Progress        DiscoveryProgress `json:"progress"`
+	Pending         int               `json:"pending"`
+	Accepted        int               `json:"accepted"`
+	Work            *DiscoveryWork    `json:"work,omitempty"`
+}
+
+const DiscoveryHandoffEffect = "bot.discovery.handoff"
+const DiscoveryHandoffPrefix = "discovery-handoff-"
+
+type DiscoveryHandoff struct {
+	Machine string `json:"machine"`
+	Bot     string `json:"bot"`
+	WorkID  string `json:"work_id"`
 }
 
 type DiscoveryProgress struct {
@@ -78,6 +89,7 @@ type DiscoveryAsset struct {
 }
 
 type DiscoveryEvidence struct {
+	Comparable     bool            `json:"comparable,omitempty"`
 	Steps          []string        `json:"steps"`
 	Seconds        *float64        `json:"seconds,omitempty"`
 	QuoteMessageID string          `json:"quote_message_id,omitempty"`
@@ -104,7 +116,20 @@ type DiscoveryCandidate struct {
 	RoundID string `json:"round_id"`
 }
 
+type DiscoveryWork struct {
+	WorkID         string `json:"work_id"`
+	ProjectID      string `json:"project_id"`
+	ProposalID     string `json:"proposal_id"`
+	Title          string `json:"title"`
+	State          string `json:"state"`
+	Handoff        string `json:"handoff,omitempty"`
+	TaskID         string `json:"task_id,omitempty"`
+	WorkerSession  string `json:"worker_session,omitempty"`
+	WorkerTerminal string `json:"worker_terminal,omitempty"`
+}
+
 type DiscoveryProposal struct {
+	Work     *DiscoveryWork   `json:"work,omitempty"`
 	ID       string           `json:"id"`
 	Title    string           `json:"title"`
 	Finding  DiscoveryFinding `json:"finding"`
