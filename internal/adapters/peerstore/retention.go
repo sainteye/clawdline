@@ -231,7 +231,7 @@ func retireInboxTx(ctx context.Context, tx *sql.Tx, cutoff time.Time, retiredUni
 			rows.Close()
 			return 0, err
 		}
-		if !item.At.IsZero() && item.At.Before(cutoff) {
+		if !item.ReadAt.IsZero() && item.ReadAt.Before(cutoff) {
 			victims = append(victims, victim{id: id, item: item})
 		}
 	}
@@ -329,9 +329,16 @@ func retireSourceTasksTx(ctx context.Context, tx *sql.Tx, cutoff time.Time, reti
 			fingerprintTaskStart(start), "source_acknowledged", retiredUnix); err != nil {
 			return 0, 0, err
 		}
-		evCount, err := retireTaskEventsForTaskTx(ctx, tx, taskID, retiredUnix)
-		if err != nil {
+		var otherSide int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM peer_remote_tasks WHERE id=?`, taskID).Scan(&otherSide); err != nil {
 			return 0, 0, err
+		}
+		evCount := 0
+		if otherSide == 0 {
+			evCount, err = retireTaskEventsForTaskTx(ctx, tx, taskID, retiredUnix)
+			if err != nil {
+				return 0, 0, err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM peer_task_starts WHERE id=?`, taskID); err != nil {
 			return 0, 0, err
@@ -382,9 +389,16 @@ func retireTargetTasksTx(ctx context.Context, tx *sql.Tx, cutoff time.Time, reti
 			fingerprintRemoteTask(task), "finished", retiredUnix); err != nil {
 			return 0, 0, err
 		}
-		evCount, err := retireTaskEventsForTaskTx(ctx, tx, taskID, retiredUnix)
-		if err != nil {
+		var otherSide int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM peer_task_starts WHERE id=?`, taskID).Scan(&otherSide); err != nil {
 			return 0, 0, err
+		}
+		evCount := 0
+		if otherSide == 0 {
+			evCount, err = retireTaskEventsForTaskTx(ctx, tx, taskID, retiredUnix)
+			if err != nil {
+				return 0, 0, err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM peer_remote_tasks WHERE id=?`, taskID); err != nil {
 			return 0, 0, err
@@ -465,8 +479,62 @@ func ensureCapacityTx(ctx context.Context, tx *sql.Tx, countQuery string, limit 
 	return nil
 }
 
-func checkInboxTombstone(ctx context.Context, db *sql.DB, item InboxItem) (bool, error) {
-	m, err := checkTombstone(ctx, db, tombstoneInbox, item.Request.RequestID, item.Request.RequestID, fingerprintInbox(item))
+type rowQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// MarkInboxRead records when the target execution read an inbox item so unread
+// messages are never retired by age alone.
+func (s *Store) MarkInboxRead(ctx context.Context, id string, at time.Time) error {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	item, err := s.Inbox(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !item.ReadAt.IsZero() {
+		return nil
+	}
+	item.ReadAt = at.UTC()
+	return s.replace(ctx, "peer_inbox", id, item)
+}
+
+func (s *Store) markInboxPageRead(ctx context.Context, items []InboxItem) {
+	now := time.Now().UTC()
+	for i := range items {
+		if items[i].ReadAt.IsZero() {
+			if err := s.MarkInboxRead(ctx, items[i].Request.RequestID, now); err == nil {
+				items[i].ReadAt = now
+			}
+		}
+	}
+}
+
+func (s *Store) saveOutboxTx(ctx context.Context, item OutboxItem) error {
+	encoded, err := json.Marshal(item)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := ensureCapacityTx(ctx, tx, outboxCountSQL, OutboxLimit); err != nil {
+		return err
+	}
+	if ok, err := checkOutboxTombstone(ctx, tx, item); err != nil || ok {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO peer_outbox(id,body) VALUES(?,?)", item.Request.RequestID, encoded); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func checkInboxTombstone(ctx context.Context, q rowQuerier, item InboxItem) (bool, error) {
+	m, err := checkTombstone(ctx, q, tombstoneInbox, item.Request.RequestID, item.Request.RequestID, fingerprintInbox(item))
 	if err != nil {
 		return false, err
 	}
@@ -476,8 +544,8 @@ func checkInboxTombstone(ctx context.Context, db *sql.DB, item InboxItem) (bool,
 	return m == tombstoneIdentical, nil
 }
 
-func checkOutboxTombstone(ctx context.Context, db *sql.DB, item OutboxItem) (bool, error) {
-	m, err := checkTombstone(ctx, db, tombstoneOutbox, item.Request.RequestID, item.Request.RequestID, fingerprintOutbox(item))
+func checkOutboxTombstone(ctx context.Context, q rowQuerier, item OutboxItem) (bool, error) {
+	m, err := checkTombstone(ctx, q, tombstoneOutbox, item.Request.RequestID, item.Request.RequestID, fingerprintOutbox(item))
 	if err != nil {
 		return false, err
 	}
@@ -487,8 +555,8 @@ func checkOutboxTombstone(ctx context.Context, db *sql.DB, item OutboxItem) (boo
 	return m == tombstoneIdentical, nil
 }
 
-func checkTaskStartTombstone(ctx context.Context, db *sql.DB, item TaskStartOutboxItem) (bool, error) {
-	m, err := checkTombstone(ctx, db, tombstoneTaskStart, item.Start.TaskID, item.Start.RequestID, fingerprintTaskStart(item))
+func checkTaskStartTombstone(ctx context.Context, q rowQuerier, item TaskStartOutboxItem) (bool, error) {
+	m, err := checkTombstone(ctx, q, tombstoneTaskStart, item.Start.TaskID, item.Start.RequestID, fingerprintTaskStart(item))
 	if err != nil {
 		return false, err
 	}
@@ -498,8 +566,8 @@ func checkTaskStartTombstone(ctx context.Context, db *sql.DB, item TaskStartOutb
 	return m == tombstoneIdentical, nil
 }
 
-func checkRemoteTaskTombstone(ctx context.Context, db *sql.DB, task RemoteTask) (bool, error) {
-	m, err := checkTombstone(ctx, db, tombstoneRemoteTask, task.Start.TaskID, task.Start.RequestID, fingerprintRemoteTask(task))
+func checkRemoteTaskTombstone(ctx context.Context, q rowQuerier, task RemoteTask) (bool, error) {
+	m, err := checkTombstone(ctx, q, tombstoneRemoteTask, task.Start.TaskID, task.Start.RequestID, fingerprintRemoteTask(task))
 	if err != nil {
 		return false, err
 	}
@@ -509,9 +577,9 @@ func checkRemoteTaskTombstone(ctx context.Context, db *sql.DB, task RemoteTask) 
 	return m == tombstoneIdentical, nil
 }
 
-func checkTaskEventTombstone(ctx context.Context, db *sql.DB, rec TaskEventRecord) (bool, error) {
+func checkTaskEventTombstone(ctx context.Context, q rowQuerier, rec TaskEventRecord) (bool, error) {
 	key := taskEventKey(rec.Event)
-	m, err := checkTombstone(ctx, db, tombstoneTaskEvent, key, rec.Event.RequestID, fingerprintTaskEvent(rec))
+	m, err := checkTombstone(ctx, q, tombstoneTaskEvent, key, rec.Event.RequestID, fingerprintTaskEvent(rec))
 	if err != nil {
 		return false, err
 	}
@@ -522,13 +590,25 @@ func checkTaskEventTombstone(ctx context.Context, db *sql.DB, rec TaskEventRecor
 		return true, nil
 	}
 	if rec.Event.Kind == agenthandoff.TaskEventFinish {
-		dup, err := hasFinishTombstone(ctx, db, rec.Event.Start.TaskID, rec.Direction)
+		dup, err := hasFinishTombstone(ctx, q, rec.Event.Start.TaskID, rec.Direction)
 		if err != nil {
 			return false, err
 		}
 		if dup {
 			return false, errors.New("peer_task_finish_duplicate")
 		}
+	}
+	// Reject late non-finish events targeting an already-retired task so they
+	// cannot create permanent orphan rows in peer_task_events.
+	var retired int
+	err = q.QueryRowContext(ctx,
+		`SELECT 1 FROM peer_tombstones WHERE kind IN (?,?) AND key=? LIMIT 1`,
+		tombstoneTaskStart, tombstoneRemoteTask, rec.Event.Start.TaskID).Scan(&retired)
+	if err == nil {
+		return false, errors.New("peer_task_retired")
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
 	}
 	return false, nil
 }

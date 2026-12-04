@@ -62,6 +62,9 @@ func TestPeerstoreRetiresCompletedItemsPast512AndDeduplicatesReplays(t *testing.
 		if err := st.PutInbox(ctx, InboxItem{Request: req, Body: body, At: oldAt}); err != nil {
 			t.Fatalf("PutInbox %d: %v", i, err)
 		}
+		if err := st.MarkInboxRead(ctx, req.RequestID, oldAt); err != nil {
+			t.Fatalf("MarkInboxRead %d: %v", i, err)
+		}
 	}
 
 	// 513th item triggers on-demand retirement of terminal items past 14d and succeeds.
@@ -141,13 +144,13 @@ func TestPeerstoreStillRefuses512UnfinishedItems(t *testing.T) {
 			GrantID:    "grant-1",
 			BodyDigest: testDigest(body),
 		}
-		// Outbox remains undelivered (unknown), inbox is within 14d retention.
+		// Outbox remains undelivered (unknown); inbox is >14d old but UNREAD so must stay.
 		if err := st.SaveOutbox(ctx, OutboxItem{
 			Request: req, RelayAccepted: "unknown", RelayDelivered: "unknown", At: oldAt,
 		}); err != nil {
 			t.Fatalf("SaveOutbox %d: %v", i, err)
 		}
-		if err := st.PutInbox(ctx, InboxItem{Request: req, Body: body, At: recentAt}); err != nil {
+		if err := st.PutInbox(ctx, InboxItem{Request: req, Body: body, At: oldAt}); err != nil {
 			t.Fatalf("PutInbox %d: %v", i, err)
 		}
 	}
@@ -253,6 +256,15 @@ func TestPeerstoreSourceAndTargetTasksRetireAfterAckAndRejectDuplicateFinish(t *
 		Event: dupFinish, Direction: "in", Body: finishBody, At: future,
 	}); err == nil {
 		t.Fatal("duplicate inbound finish after retirement must be rejected")
+	}
+	// Late non-finish message event for an already-retired task is rejected instead of creating an orphan.
+	lateMsg := inFinish
+	lateMsg.RequestID = "msg-after-retire"
+	lateMsg.Kind = agenthandoff.TaskEventMessage
+	if err := srcStore.SaveTaskEvent(ctx, TaskEventRecord{
+		Event: lateMsg, Direction: "in", Body: finishBody, At: future,
+	}); err == nil {
+		t.Fatal("late message event after task retirement must be rejected")
 	}
 
 	// Target side: accept, open, finish, deliver outbound finish -> retires past 14d.

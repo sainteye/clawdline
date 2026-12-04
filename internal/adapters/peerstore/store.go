@@ -71,6 +71,7 @@ type InboxItem struct {
 	Request agenthandoff.Request `json:"request"`
 	Body    string               `json:"body"`
 	At      time.Time            `json:"at"`
+	ReadAt  time.Time            `json:"read_at,omitempty"`
 }
 
 // OutboxItem is source-side evidence only. It never claims target execution.
@@ -399,9 +400,6 @@ func (s *Store) PutInbox(ctx context.Context, item InboxItem) error {
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if ok, err := checkInboxTombstone(ctx, s.db, item); err != nil || ok {
-		return err
-	}
 	encoded, err := json.Marshal(item)
 	if err != nil {
 		return err
@@ -412,6 +410,9 @@ func (s *Store) PutInbox(ctx context.Context, item InboxItem) error {
 	}
 	defer tx.Rollback()
 	if err := ensureCapacityTx(ctx, tx, inboxCountSQL, InboxLimit); err != nil {
+		return err
+	}
+	if ok, err := checkInboxTombstone(ctx, tx, item); err != nil || ok {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO peer_inbox(id,target_session,body) VALUES(?,?,?)",
@@ -462,11 +463,18 @@ func (s *Store) InboxPage(ctx context.Context, target agenthandoff.Endpoint, bef
 			continue
 		}
 		if len(items) == InboxPageLimit {
+			rows.Close()
+			s.markInboxPageRead(ctx, items)
 			return items, items[len(items)-1].Request.RequestID, nil
 		}
 		items = append(items, item)
 	}
-	return items, "", rows.Err()
+	err = rows.Err()
+	rows.Close()
+	if err == nil {
+		s.markInboxPageRead(ctx, items)
+	}
+	return items, "", err
 }
 
 func (s *Store) SaveOutbox(ctx context.Context, item OutboxItem) error {
@@ -484,10 +492,7 @@ func (s *Store) SaveOutbox(ctx context.Context, item OutboxItem) error {
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if ok, err := checkOutboxTombstone(ctx, s.db, item); err != nil || ok {
-		return err
-	}
-	return s.insert(ctx, "peer_outbox", OutboxLimit, item.Request.RequestID, "", item)
+	return s.saveOutboxTx(ctx, item)
 }
 
 func (s *Store) Outbox(ctx context.Context, id string) (OutboxItem, error) {
@@ -543,9 +548,6 @@ func (s *Store) SaveTaskStartOutbox(ctx context.Context, item TaskStartOutboxIte
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if ok, err := checkTaskStartTombstone(ctx, s.db, item); err != nil || ok {
-		return err
-	}
 	encoded, err := json.Marshal(item)
 	if err != nil {
 		return err
@@ -556,6 +558,9 @@ func (s *Store) SaveTaskStartOutbox(ctx context.Context, item TaskStartOutboxIte
 	}
 	defer tx.Rollback()
 	if err := ensureCapacityTx(ctx, tx, outboxCountSQL, OutboxLimit); err != nil {
+		return err
+	}
+	if ok, err := checkTaskStartTombstone(ctx, tx, item); err != nil || ok {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO peer_task_starts(id,request_id,body) VALUES(?,?,?)",
@@ -642,9 +647,6 @@ func (s *Store) SaveRemoteTask(ctx context.Context, task RemoteTask) error {
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if ok, err := checkRemoteTaskTombstone(ctx, s.db, task); err != nil || ok {
-		return err
-	}
 	encoded, err := json.Marshal(task)
 	if err != nil {
 		return err
@@ -655,6 +657,9 @@ func (s *Store) SaveRemoteTask(ctx context.Context, task RemoteTask) error {
 	}
 	defer tx.Rollback()
 	if err := ensureCapacityTx(ctx, tx, inboxCountSQL, InboxLimit); err != nil {
+		return err
+	}
+	if ok, err := checkRemoteTaskTombstone(ctx, tx, task); err != nil || ok {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO peer_remote_tasks(id,request_id,body) VALUES(?,?,?)",
@@ -776,9 +781,6 @@ func (s *Store) SaveTaskEvent(ctx context.Context, record TaskEventRecord) error
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if ok, err := checkTaskEventTombstone(ctx, s.db, record); err != nil || ok {
-		return err
-	}
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		return err
@@ -793,6 +795,9 @@ func (s *Store) SaveTaskEvent(ctx context.Context, record TaskEventRecord) error
 		query, limit = outboxCountSQL, OutboxLimit
 	}
 	if err := ensureCapacityTx(ctx, tx, query, limit); err != nil {
+		return err
+	}
+	if ok, err := checkTaskEventTombstone(ctx, tx, record); err != nil || ok {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,

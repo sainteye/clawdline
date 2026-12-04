@@ -61,13 +61,17 @@ func TestCompactMissingUsageTranscriptsPreservesUsageDailyAndCoverage(t *testing
 	today := now.Format("2006-01-02")
 
 	bigState, err := json.Marshal(map[string]any{
-		"daily_version": 1,
-		"daily_project": "/repo/app",
-		"daily_cutoff":  "2020-01-01",
+		"daily_version":         1,
+		"daily_project_version": 1,
+		"daily_project":         "/repo/app",
+		"daily_cutoff":          "2020-01-01",
+		"calls":                 7,
+		"wait_calls":            2,
+		"peak_context":          42000,
 		"daily": map[string]transcript.Tokens{
 			today: {Input: 1200, CacheRead: 300, Output: 450},
 		},
-		"padding": strings.Repeat("x", 8192),
+		"recent": []string{strings.Repeat("x", 8192)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -131,14 +135,28 @@ func TestCompactMissingUsageTranscriptsPreservesUsageDailyAndCoverage(t *testing
 		t.Fatalf("expected 2 compacted missing transcript rows, got %d", compacted)
 	}
 
-	// Verify state was compacted ONLY on the 2 old missing rows, while totals & rows stay intact.
+	// Verify state shrunk, preserved overview fields & daily_project_version=1,
+	// and second pass converges cleanly with 0 updates.
 	var parentState, parentSpent string
 	if err := st.db.QueryRowContext(ctx,
 		`SELECT state, spent FROM usage_transcripts WHERE assistant='claude' AND conversation='conv-parent'`).Scan(&parentState, &parentSpent); err != nil {
 		t.Fatal(err)
 	}
-	if parentState != "{}" || parentSpent != `{"dollars":1.5}` {
-		t.Fatalf("unexpected parent state/spent after compact: state=%q spent=%q", parentState, parentSpent)
+	var decoded struct {
+		transcript.LedgerState
+		Compacted bool `json:"compacted"`
+	}
+	if err := json.Unmarshal([]byte(parentState), &decoded); err != nil {
+		t.Fatalf("unmarshal compacted state: %v", err)
+	}
+	if !decoded.Compacted || decoded.DailyProjectVersion != 1 || decoded.Calls != 7 || decoded.WaitCalls != 2 || decoded.PeakContext != 42000 || len(decoded.Recent) != 0 || len(decoded.Daily) != 0 {
+		t.Fatalf("unexpected compacted LedgerState: %+v", decoded)
+	}
+	if parentSpent != `{"dollars":1.5}` {
+		t.Fatalf("unexpected parent spent after compact: %q", parentSpent)
+	}
+	if second, err := st.CompactMissingUsageTranscripts(ctx, now); err != nil || second != 0 {
+		t.Fatalf("second compact pass should converge to 0, got %d err=%v", second, err)
 	}
 	var recentState, activeState string
 	if err := st.db.QueryRowContext(ctx,
@@ -149,7 +167,7 @@ func TestCompactMissingUsageTranscriptsPreservesUsageDailyAndCoverage(t *testing
 		`SELECT state FROM usage_transcripts WHERE assistant='claude' AND conversation='conv-active'`).Scan(&activeState); err != nil {
 		t.Fatal(err)
 	}
-	if recentState == "{}" || activeState == "{}" {
+	if strings.Contains(recentState, `"compacted":true`) || strings.Contains(activeState, `"compacted":true`) {
 		t.Fatalf("recent missing or active transcript state should not have been compacted")
 	}
 

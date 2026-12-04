@@ -87,7 +87,8 @@ func (b *Broker) reclaimRootWorktrees(ctx context.Context, rep *ReclaimReport, d
 		if err != nil || filepath.Clean(resolvedCheckout) != filepath.Clean(rec.Path) {
 			continue
 		}
-		if !b.rootWorktreeLandedClean(ctx, rec.Repository, resolvedCheckout) {
+		headSHA, ok := b.rootWorktreeLandedClean(ctx, rec.Repository, resolvedCheckout)
+		if !ok {
 			continue
 		}
 		if b.resourceUsePresence(ctx, resolvedCheckout) != "absent" {
@@ -104,19 +105,25 @@ func (b *Broker) reclaimRootWorktrees(ctx context.Context, rep *ReclaimReport, d
 			rep.Decisions = append(rep.Decisions, d)
 			continue
 		}
+		// Re-verify HEAD and cleanliness after process scan before removing.
+		headAfter, okAfter := b.rootWorktreeLandedClean(ctx, rec.Repository, resolvedCheckout)
+		if !okAfter || headAfter != headSHA {
+			continue
+		}
 		if err := b.Git.RemoveCleanWorktree(ctx, rec.Repository, resolvedCheckout); err != nil {
 			continue
 		}
 		_ = rootFS.Remove(recName)
 		d.Outcome = ReclaimRemoved
+		rep.Removed++
 		rep.Decisions = append(rep.Decisions, d)
 	}
 }
 
-func (b *Broker) rootWorktreeLandedClean(ctx context.Context, repo, checkout string) bool {
+func (b *Broker) rootWorktreeLandedClean(ctx context.Context, repo, checkout string) (string, bool) {
 	wts, err := b.Git.Worktrees(ctx, repo)
 	if err != nil {
-		return false
+		return "", false
 	}
 	registered := false
 	for _, wt := range wts {
@@ -130,18 +137,32 @@ func (b *Broker) rootWorktreeLandedClean(ctx context.Context, repo, checkout str
 		}
 	}
 	if !registered {
-		return false
+		return "", false
+	}
+	filtered, err := b.Git.Filtered(ctx, checkout)
+	if err != nil || filtered {
+		return "", false
+	}
+	clean, known := b.Git.CleanForClose(ctx, checkout)
+	if !known || !clean {
+		return "", false
 	}
 	snap, err := b.Git.SnapshotCheckout(ctx, checkout)
 	if err != nil || snap.Dirty() || snap.Head == "" {
-		return false
+		return "", false
 	}
-	dirty, known := b.Git.Dirty(ctx, checkout)
-	if !known || dirty {
-		return false
+	targetRef := "refs/heads/main"
+	if _, err := b.Git.RefCommit(ctx, repo, targetRef); err != nil {
+		targetRef = "refs/heads/master"
+		if _, err := b.Git.RefCommit(ctx, repo, targetRef); err != nil {
+			return "", false
+		}
 	}
-	anc, err := b.Git.IsAncestor(ctx, repo, snap.Head, "main")
-	return err == nil && anc
+	anc, err := b.Git.IsAncestor(ctx, repo, snap.Head, targetRef)
+	if err != nil || !anc {
+		return "", false
+	}
+	return snap.Head, true
 }
 
 func readRootWorktreeOwner(rootFS *os.Root, recName string) (rootWorktreeOwnerRecord, bool) {

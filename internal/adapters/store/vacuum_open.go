@@ -52,7 +52,14 @@ func maybeVacuumOnOpen(db *sql.DB, dbPath string) OpenVacuumResult {
 		out.Took = time.Since(start)
 		return out
 	}
-	out.DBBytes = sqliteDiskBytes(dbPath)
+	dbBytes, err := sqliteDiskBytes(dbPath)
+	if err != nil {
+		out.SkippedReason = "disk_space_unknown"
+		out.Err = err
+		out.Took = time.Since(start)
+		return out
+	}
+	out.DBBytes = dbBytes
 	avail, err := openVacuumDiskFree(filepath.Dir(dbPath))
 	if err != nil || avail <= 0 {
 		out.SkippedReason = "disk_space_unknown"
@@ -61,7 +68,7 @@ func maybeVacuumOnOpen(db *sql.DB, dbPath string) OpenVacuumResult {
 		return out
 	}
 	out.DiskFreeBytes = avail
-	if out.DBBytes > 0 && avail <= 2*out.DBBytes {
+	if out.DBBytes > 0 && avail/2 <= out.DBBytes {
 		out.SkippedReason = "insufficient_disk_space"
 		out.Took = time.Since(start)
 		return out
@@ -77,14 +84,18 @@ func maybeVacuumOnOpen(db *sql.DB, dbPath string) OpenVacuumResult {
 	return out
 }
 
-func sqliteDiskBytes(dbPath string) int64 {
-	var total int64
-	for _, suffix := range []string{"", "-wal"} {
-		if st, err := os.Stat(dbPath + suffix); err == nil {
-			total += st.Size()
-		}
+func sqliteDiskBytes(dbPath string) (int64, error) {
+	mainSt, err := os.Stat(dbPath)
+	if err != nil {
+		return 0, err
 	}
-	return total
+	total := mainSt.Size()
+	if walSt, err := os.Stat(dbPath + "-wal"); err == nil {
+		total += walSt.Size()
+	} else if !os.IsNotExist(err) {
+		return 0, err
+	}
+	return total, nil
 }
 
 func logOpenVacuum(res OpenVacuumResult) {

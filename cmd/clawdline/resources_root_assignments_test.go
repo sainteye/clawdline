@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +11,10 @@ import (
 )
 
 func TestInspectAndReclaimRootAssignments(t *testing.T) {
+	origPresence := rootAssignmentPresence
+	rootAssignmentPresence = func(context.Context, string) string { return "absent" }
+	t.Cleanup(func() { rootAssignmentPresence = origPresence })
+
 	state := t.TempDir()
 	base := filepath.Join(state, "root-assignments")
 	a1 := filepath.Join(base, "assign-1")
@@ -22,10 +27,7 @@ func TestInspectAndReclaimRootAssignments(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a1, "blob.bin"), make([]byte, 4096), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(a1, "receipt.json"), []byte(`{"state":"closed","forced":false}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(a2, "small.txt"), []byte("hi"), 0o600); err != nil {
+	if err := os.MkdirAll(filepath.Join(a2, "worktrees", "wt1"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 
@@ -49,9 +51,32 @@ func TestInspectAndReclaimRootAssignments(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &parsed); err != nil {
 		t.Fatalf("parse json: %v\n%s", err, out.String())
 	}
-	if parsed.Count != 2 || parsed.Items[0].ID != "assign-1" || !parsed.Items[0].Closed {
+	if parsed.Count != 2 || parsed.Items[0].ID != "assign-1" || parsed.Items[0].HasWorktrees || !parsed.Items[1].HasWorktrees {
 		t.Fatalf("unexpected inspect output: %+v", parsed)
 	}
+
+	// Conflicting flags refused.
+	out.Reset()
+	errBuf.Reset()
+	if code := reclaimRootAssignment(&out, &errBuf, state, []string{"assign-1", "--dry-run", "--apply"}); code != 2 {
+		t.Fatalf("expected usage error for --dry-run --apply, got code=%d", code)
+	}
+
+	// Assignment containing nested worktrees/ is refused.
+	out.Reset()
+	errBuf.Reset()
+	if code := reclaimRootAssignment(&out, &errBuf, state, []string{"assign-2", "--apply"}); code == 0 {
+		t.Fatal("assignment with nested worktrees/ must be refused")
+	}
+
+	// Active process inside assignment is refused on --apply.
+	rootAssignmentPresence = func(context.Context, string) string { return "present" }
+	out.Reset()
+	errBuf.Reset()
+	if code := reclaimRootAssignment(&out, &errBuf, state, []string{"assign-1", "--apply"}); code == 0 {
+		t.Fatal("active assignment must be refused on --apply")
+	}
+	rootAssignmentPresence = func(context.Context, string) string { return "absent" }
 
 	// Dry-run preserves directory.
 	out.Reset()
@@ -63,7 +88,7 @@ func TestInspectAndReclaimRootAssignments(t *testing.T) {
 		t.Fatalf("dry-run removed assign-1: %v", err)
 	}
 
-	// Apply removes verified directory.
+	// Apply removes idle clean directory.
 	out.Reset()
 	errBuf.Reset()
 	if code := reclaimRootAssignment(&out, &errBuf, state, []string{"assign-1", "--apply"}); code != 0 {

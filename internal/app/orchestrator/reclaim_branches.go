@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
@@ -58,13 +59,14 @@ func (b *Broker) reclaimMergedBranches(ctx context.Context, records []Record, re
 		if err != nil || len(expectedSHA) != 40 {
 			continue
 		}
-		isAnc, err := b.Git.IsAncestor(ctx, repo, expectedSHA, r.Landing.Target)
+		targetRef := qualifyBranchRef(r.Landing.Target)
+		isAnc, err := b.Git.IsAncestor(ctx, repo, expectedSHA, targetRef)
 		if err != nil {
 			continue
 		}
 		if !isAnc {
 			b.decide(ctx, rep, kept(r, ReclaimTaskBranch, ref, WhyBranchNotAncestor, map[string]any{
-				"sha": expectedSHA, "target": r.Landing.Target,
+				"sha": expectedSHA, "target": targetRef,
 			}), dryRun)
 			continue
 		}
@@ -110,6 +112,13 @@ func (b *Broker) reclaimMergedBranches(ctx context.Context, records []Record, re
 		d.Outcome = ReclaimRemoved
 		b.decide(ctx, rep, d, false)
 	}
+}
+
+func qualifyBranchRef(target string) string {
+	if strings.HasPrefix(target, "refs/") {
+		return target
+	}
+	return "refs/heads/" + target
 }
 
 func branchCheckedOut(wts []git.WorktreeEntry, ref string) bool {
