@@ -5,6 +5,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -248,4 +249,31 @@ type ClaudeRemoteControls interface {
 	SelectRemote(context.Context, session.Session, int, string, func() error) error
 	InterruptRemote(context.Context, session.Session, func() error) error
 	CloseRemote(context.Context, session.Session, func() error) error
+}
+
+// RemoteImageStageTiming carries privacy-free preparation and submission
+// durations for Remote Control image sends.
+type RemoteImageStageTiming struct {
+	Prepare  time.Duration
+	Submit   time.Duration
+	Measured bool
+}
+
+type remoteImageTimingKey struct{}
+
+// WithRemoteImageTiming attaches a caller-owned RemoteImageStageTiming to ctx.
+func WithRemoteImageTiming(ctx context.Context, t *RemoteImageStageTiming) context.Context {
+	if t == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, remoteImageTimingKey{}, t)
+}
+
+// RemoteImageTimingOf returns the RemoteImageStageTiming attached to ctx, if any.
+func RemoteImageTimingOf(ctx context.Context) *RemoteImageStageTiming {
+	if ctx == nil {
+		return nil
+	}
+	t, _ := ctx.Value(remoteImageTimingKey{}).(*RemoteImageStageTiming)
+	return t
 }

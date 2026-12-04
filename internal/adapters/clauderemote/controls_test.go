@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -160,5 +162,78 @@ func TestCloseArchivesOnlySelectedBridgeAndRequiresExit(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatal("close retried unexpectedly")
+	}
+}
+
+func TestSendRemoteImagesTimingSplitsPrepareAndSubmit(t *testing.T) {
+	var imageBytes bytes.Buffer
+	if err := png.Encode(&imageBytes, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	validPNG := "data:image/png;base64," + base64.StdEncoding.EncodeToString(imageBytes.Bytes())
+
+	var submitDelay time.Duration
+	var submitStatus int
+	c, row := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if submitDelay > 0 {
+			time.Sleep(submitDelay)
+		}
+		if submitStatus >= 400 {
+			w.WriteHeader(submitStatus)
+			return
+		}
+		var body struct {
+			Events []struct {
+				Payload struct{ UUID string }
+			}
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		accept(w, body.Events[0].Payload.UUID)
+	})
+
+	// 1. Unsupported image fails during preparation; submit must stay 0.
+	var prepFail ports.RemoteImageStageTiming
+	if err := c.SendRemoteImages(ports.WithRemoteImageTiming(context.Background(), &prepFail), row, "", []string{"data:application/pdf;base64,AA=="}, nil); err == nil {
+		t.Fatal("expected unsupported image error")
+	}
+	if !prepFail.Measured || prepFail.Submit != 0 {
+		t.Fatalf("expected Measured=true and Submit=0 on prep failure, got %+v", prepFail)
+	}
+
+	// 2. Worker identity change during preparation attributes time to Prepare, not Submit.
+	origVerify := c.verify
+	c.verify = func(context.Context, session.Session) bool {
+		time.Sleep(35 * time.Millisecond)
+		return false
+	}
+	var identityFail ports.RemoteImageStageTiming
+	if err := c.SendRemoteImages(ports.WithRemoteImageTiming(context.Background(), &identityFail), row, "hi", []string{validPNG}, nil); err == nil {
+		t.Fatal("expected worker identity mismatch error")
+	}
+	if !identityFail.Measured || identityFail.Prepare < 30*time.Millisecond || identityFail.Submit != 0 {
+		t.Fatalf("expected Prepare>=30ms and Submit=0 on identity failure, got %+v", identityFail)
+	}
+	c.verify = origVerify
+
+	// 3. Submit HTTP failure attributes submit duration to Submit.
+	submitDelay = 40 * time.Millisecond
+	submitStatus = http.StatusInternalServerError
+	var submitErr ports.RemoteImageStageTiming
+	if err := c.SendRemoteImages(ports.WithRemoteImageTiming(context.Background(), &submitErr), row, "hi", []string{validPNG}, nil); err == nil {
+		t.Fatal("expected submit HTTP 500 error")
+	}
+	if !submitErr.Measured || submitErr.Submit < 35*time.Millisecond {
+		t.Fatalf("expected Submit>=35ms on submit failure, got %+v", submitErr)
+	}
+
+	// 4. Submit success records both Prepare and Submit separately.
+	submitDelay = 40 * time.Millisecond
+	submitStatus = http.StatusOK
+	var okTiming ports.RemoteImageStageTiming
+	if err := c.SendRemoteImages(ports.WithRemoteImageTiming(context.Background(), &okTiming), row, "hi", []string{validPNG}, nil); err != nil {
+		t.Fatalf("SendRemoteImages: %v", err)
+	}
+	if !okTiming.Measured || okTiming.Prepare <= 0 || okTiming.Submit < 35*time.Millisecond {
+		t.Fatalf("expected Prepare>0 and Submit>=35ms on success, got %+v", okTiming)
 	}
 }

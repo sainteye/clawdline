@@ -45,28 +45,7 @@ func (a Actions) SendWithPictures(ctx context.Context, id, text string, images [
 	}
 	// RC images use native content blocks and never touch the pasteboard.
 	if s.Backend == session.BackendClaudeRemote {
-		controls, ok := a.RemoteControl.(ports.ClaudeRemoteControls)
-		person, _ := ctx.Value(remoteControlUserKey{}).(bool)
-		if !ok || !person {
-			return s, beforeTheFirstByte(Refusal{Code: "backend_unsupported", Detail: "Remote Control image submission is unavailable"})
-		}
-		if err := a.checkTodoProcess(s); err != nil {
-			return s, err
-		}
-		turnStart := time.Now()
-		release, err := a.turn(ctx, s)
-		t.addTurn(turnStart)
-		if err != nil {
-			return s, err
-		}
-		defer release()
-		writeStart := time.Now()
-		err = controls.SendRemoteImages(ctx, s, text, images, func() error { return checkOperation(ctx) })
-		t.addWrite(writeStart)
-		if err != nil {
-			return s, sendRefusal(s, err)
-		}
-		return s, nil
+		return a.sendRemotePictures(ctx, s, text, images, t)
 	}
 	if a.Pictures.Drops == nil {
 		return session.Session{}, Refusal{Code: "pictures_unavailable",
@@ -132,7 +111,9 @@ func (a Actions) SendWithPictures(ctx context.Context, id, text string, images [
 		err = a.sendNativePictures(ctx, s, native, text, paths)
 		t.addWriteMinusTurn(writeStart, turnBefore)
 		if err != nil {
+			discardStart := time.Now()
 			a.Pictures.Drops.Discard(paths)
+			t.addImagesDuration(time.Since(discardStart))
 			return s, err
 		}
 		return s, nil
@@ -140,7 +121,9 @@ func (a Actions) SendWithPictures(ctx context.Context, id, text string, images [
 	err = a.deliverPictures(ctx, s, h, text, paths)
 	t.addWriteMinusTurn(writeStart, turnBefore)
 	if err != nil {
+		discardStart := time.Now()
 		a.Pictures.Drops.Discard(paths)
+		t.addImagesDuration(time.Since(discardStart))
 		return s, err
 	}
 	return s, nil
@@ -167,4 +150,35 @@ func (a Actions) sendNativePictures(ctx context.Context, s session.Session, h po
 		return beforeTheFirstByte(sendRefusal(s, err))
 	}
 	return sendRefusal(s, err)
+}
+
+func (a Actions) sendRemotePictures(ctx context.Context, s session.Session, text string, images []string, t *SendTiming) (session.Session, error) {
+	controls, ok := a.RemoteControl.(ports.ClaudeRemoteControls)
+	person, _ := ctx.Value(remoteControlUserKey{}).(bool)
+	if !ok || !person {
+		return s, beforeTheFirstByte(Refusal{Code: "backend_unsupported", Detail: "Remote Control image submission is unavailable"})
+	}
+	if err := a.checkTodoProcess(s); err != nil {
+		return s, err
+	}
+	turnStart := time.Now()
+	release, err := a.turn(ctx, s)
+	t.addTurn(turnStart)
+	if err != nil {
+		return s, err
+	}
+	defer release()
+	var rcTiming ports.RemoteImageStageTiming
+	writeStart := time.Now()
+	err = controls.SendRemoteImages(ports.WithRemoteImageTiming(ctx, &rcTiming), s, text, images, func() error { return checkOperation(ctx) })
+	if rcTiming.Measured {
+		t.addImagesDuration(rcTiming.Prepare)
+		t.addWriteDuration(rcTiming.Submit)
+	} else {
+		t.addWrite(writeStart)
+	}
+	if err != nil {
+		return s, sendRefusal(s, err)
+	}
+	return s, nil
 }

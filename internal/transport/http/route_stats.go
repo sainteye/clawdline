@@ -408,6 +408,8 @@ func (t *routeStats) countRoute(key, caller string, w http.ResponseWriter, r *ht
 	start := time.Now()
 	defer func() {
 		panicValue := recover()
+		// routeStats records wall-clock elapsed time, whereas apiperformance
+		// subtracts expected idle long-poll waits marked via BeginLongPollWait.
 		t.done(key, slot.kind, cw.statusOr(), time.Since(start), cw.stream)
 		status := cw.statusOr()
 		if panicValue != nil {

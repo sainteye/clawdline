@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
@@ -192,4 +197,181 @@ func TestInventoryReadsProcessOccupancyOncePerRequest(t *testing.T) {
 	read(2)
 	cwds = nil
 	read(3)
+}
+
+func writeTimedGitWrapper(t *testing.T, batchSleep, singleSleep string, failBatch bool) string {
+	t.Helper()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := filepath.Join(t.TempDir(), "git-wrap.sh")
+	failLine := ""
+	if failBatch {
+		failLine = "exit 1\n"
+	}
+	script := fmt.Sprintf(`#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    --format=%%\(refname\))
+      %s
+      %s
+      ;;
+    --format=%%\(refname:short\))
+      %s
+      ;;
+  esac
+done
+exec %q "$@"
+`,
+		func() string {
+			if batchSleep != "" {
+				return "sleep " + batchSleep
+			}
+			return ":"
+		}(),
+		failLine,
+		func() string {
+			if singleSleep != "" {
+				return "sleep " + singleSleep
+			}
+			return ":"
+		}(),
+		realGit,
+	)
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return wrapper
+}
+
+func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell git wrapper")
+	}
+
+	t.Run("direct branch lookup and slow occupancy error", func(t *testing.T) {
+		b, ctx := newTestBroker(t)
+		repo := gitRepo(t)
+		base := gitIn(t, repo, "rev-parse", "HEAD")
+		wt := filepath.Join(t.TempDir(), "wt-direct")
+		gitIn(t, repo, "worktree", "add", "-b", "task/direct-timing", wt, "HEAD")
+		r := Record{
+			Protocol: Protocol, ID: "a9100000-0000-4000-8000-000000000001", Assistant: "claude",
+			Title: "On-disk settled task", State: StateSuccess, CreatedAt: time.Now(),
+			ProjectDir: repo, Repository: repo,
+			ChildTerminalID: "%77", ChildBackend: "tmux",
+			Worktree: &Worktree{Repository: repo, Path: wt, Branch: "task/direct-timing", Base: base, Head: base},
+			Landing:  &Landing{State: LandingLanded, Target: "main"},
+		}
+		if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+			t.Fatal(err)
+		}
+		b.keepReading(reading{sessions: map[string]session.Session{"%1": {ID: "%1"}}, sources: map[string]bool{"tmux": true}, complete: true})
+		b.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.08", false)}
+		b.ProcessCWDs = func(context.Context) ([]string, error) {
+			time.Sleep(80 * time.Millisecond)
+			return nil, errors.New("proc scan unavailable")
+		}
+		var timing InventoryTiming
+		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
+			t.Fatal(err)
+		}
+		if timing.Branches < 60*time.Millisecond {
+			t.Fatalf("expected direct BranchExists delay in Branches (>=60ms), got %s (%s)", timing.Branches, timing.Summary())
+		}
+		if timing.Occupancy < 60*time.Millisecond {
+			t.Fatalf("expected occupancy error delay in Occupancy (>=60ms), got %s (%s)", timing.Occupancy, timing.Summary())
+		}
+		if timing.Rows >= 120*time.Millisecond {
+			t.Fatalf("expected branch and occupancy delays excluded from Rows, got %s (%s)", timing.Rows, timing.Summary())
+		}
+	})
+
+	t.Run("batch hit excludes batch time from rows", func(t *testing.T) {
+		b, ctx := newTestBroker(t)
+		repo := gitRepo(t)
+		base := gitIn(t, repo, "rev-parse", "HEAD")
+		for i := 0; i < 3; i++ {
+			id := fmt.Sprintf("a9200000-0000-4000-8000-%012d", i)
+			branch := fmt.Sprintf("task/batch-%d", i)
+			gitIn(t, repo, "branch", branch, "HEAD")
+			r := Record{
+				Protocol: Protocol, ID: id, Assistant: "claude", Title: "Reclaimed clean task",
+				State: StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
+				Worktree: &Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
+				Landing:  &Landing{State: LandingLanded, Target: "main"},
+			}
+			if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.Store.MarkReclaim(ctx, store.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.Git = &git.Git{Binary: writeTimedGitWrapper(t, "0.08", "", false)}
+		var timing InventoryTiming
+		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
+			t.Fatal(err)
+		}
+		if timing.Branches < 60*time.Millisecond {
+			t.Fatalf("expected batch branch read in Branches (>=60ms), got %s (%s)", timing.Branches, timing.Summary())
+		}
+		if timing.Rows >= 80*time.Millisecond {
+			t.Fatalf("expected batch branch time excluded from Rows, got %s (%s)", timing.Rows, timing.Summary())
+		}
+	})
+
+	t.Run("batch failure fallback accumulates duration without truncation into rows", func(t *testing.T) {
+		b, ctx := newTestBroker(t)
+		repo := gitRepo(t)
+		base := gitIn(t, repo, "rev-parse", "HEAD")
+		for i := 0; i < 4; i++ {
+			id := fmt.Sprintf("a9300000-0000-4000-8000-%012d", i)
+			branch := fmt.Sprintf("task/fallback-%d", i)
+			gitIn(t, repo, "branch", branch, "HEAD")
+			r := Record{
+				Protocol: Protocol, ID: id, Assistant: "claude", Title: "Reclaimed fallback task",
+				State: StateSuccess, CreatedAt: time.Now(), ProjectDir: repo, Repository: repo,
+				Worktree: &Worktree{Repository: repo, Path: filepath.Join(b.Dir, "gone-fb", fmt.Sprint(i)), Branch: branch, Base: base, Head: base},
+				Landing:  &Landing{State: LandingLanded, Target: "main"},
+			}
+			if err := b.save(ctx, r, HashSecret("s"), "task.test"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.Store.MarkReclaim(ctx, store.Reclaim{Task: id, Subject: ReclaimWorktree, Outcome: ReclaimRemoved, LastAt: time.Now()}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.06", true)}
+		var timing InventoryTiming
+		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
+			t.Fatal(err)
+		}
+		if timing.Branches < 200*time.Millisecond {
+			t.Fatalf("expected cumulative fallback BranchExists in Branches (>=200ms), got %s (%s)", timing.Branches, timing.Summary())
+		}
+		if timing.Rows >= timing.Branches {
+			t.Fatalf("expected fallback branch time excluded from Rows (< Branches), got rows=%s branch=%s (%s)", timing.Rows, timing.Branches, timing.Summary())
+		}
+		if !strings.Contains(timing.Summary(), "sel=4 tot=4") {
+			t.Fatalf("unexpected summary: %s", timing.Summary())
+		}
+	})
+
+	t.Run("archived rows without cleanup receipt do no branch or occupancy lookup", func(t *testing.T) {
+		b, ctx, repo := archivedInventory(t, 4)
+		occCalls := 0
+		b.ProcessCWDs = func(context.Context) ([]string, error) {
+			occCalls++
+			return nil, nil
+		}
+		var timing InventoryTiming
+		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
+			t.Fatal(err)
+		}
+		if occCalls != 0 || timing.Occupancy != 0 || timing.Branches != 0 {
+			t.Fatalf("expected zero occupancy/branch work on archived rows, got occCalls=%d timing=%+v", occCalls, timing)
+		}
+	})
 }

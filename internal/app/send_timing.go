@@ -9,13 +9,13 @@ type sendTimingKey struct{}
 
 // SendTiming records privacy-free stage durations for POST /v1/sessions/:id/send.
 type SendTiming struct {
-	FindMS     int64
-	HostMS     int64
-	TurnWaitMS int64
-	ImagesMS   int64
-	WriteMS    int64
+	Find       time.Duration
+	Host       time.Duration
+	TurnWait   time.Duration
+	Images     time.Duration
+	Write      time.Duration
 	Backend    string
-	Images     int
+	ImageCount int
 }
 
 // WithSendTiming attaches a caller-owned timing struct to ctx.
@@ -38,7 +38,7 @@ func (t *SendTiming) addFind(start time.Time, backend string) {
 	if t == nil {
 		return
 	}
-	t.FindMS += time.Since(start).Milliseconds()
+	t.Find += time.Since(start)
 	if backend != "" {
 		t.Backend = backend
 	}
@@ -46,51 +46,63 @@ func (t *SendTiming) addFind(start time.Time, backend string) {
 
 func (t *SendTiming) addHost(start time.Time) {
 	if t != nil {
-		t.HostMS += time.Since(start).Milliseconds()
+		t.Host += time.Since(start)
 	}
 }
 
 func (t *SendTiming) addTurn(start time.Time) {
 	if t != nil {
-		t.TurnWaitMS += time.Since(start).Milliseconds()
+		t.TurnWait += time.Since(start)
 	}
 }
 
 func (t *SendTiming) addImages(start time.Time, count int) {
 	if t != nil {
-		t.ImagesMS += time.Since(start).Milliseconds()
-		t.Images = count
+		t.Images += time.Since(start)
+		t.ImageCount = count
+	}
+}
+
+func (t *SendTiming) addImagesDuration(d time.Duration) {
+	if t != nil && d > 0 {
+		t.Images += d
 	}
 }
 
 func (t *SendTiming) addWrite(start time.Time) {
 	if t != nil {
-		t.WriteMS += time.Since(start).Milliseconds()
+		t.Write += time.Since(start)
 	}
 }
 
-func (t *SendTiming) addWriteMinusTurn(start time.Time, turnBefore int64) {
+func (t *SendTiming) addWriteDuration(d time.Duration) {
+	if t != nil && d > 0 {
+		t.Write += d
+	}
+}
+
+func (t *SendTiming) addWriteMinusTurn(start time.Time, turnBefore time.Duration) {
 	if t == nil {
 		return
 	}
-	total := time.Since(start).Milliseconds()
-	nested := t.TurnWaitMS - turnBefore
+	total := time.Since(start)
+	nested := t.TurnWait - turnBefore
 	if total > nested {
-		t.WriteMS += total - nested
+		t.Write += total - nested
 	}
 }
 
 func (t *SendTiming) setImages(count int) {
 	if t != nil {
-		t.Images = count
+		t.ImageCount = count
 	}
 }
 
-func (t *SendTiming) turnWait() int64 {
+func (t *SendTiming) turnWait() time.Duration {
 	if t == nil {
 		return 0
 	}
-	return t.TurnWaitMS
+	return t.TurnWait
 }
 
 func (t *SendTiming) setBackend(backend string) {

@@ -13846,7 +13846,7 @@
   "slowRequests.refresh": "Refresh",
   "slowRequests.refreshing": "Refreshing…",
   "slowRequests.routesHeading": "Route latency breakdown",
-  "slowRequests.searchPlaceholder": "Filter by route, caller, status, or machine…",
+  "slowRequests.searchPlaceholder": "Filter by route, stage detail, caller, status, or machine…",
   "slowRequests.searchRoutesPlaceholder": "Filter by route or machine…",
   "slowRequests.showingCount": "showing",
   "slowRequests.snapshotStale": "Showing the previous snapshot until the next refresh succeeds.",
