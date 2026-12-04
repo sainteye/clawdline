@@ -250,7 +250,7 @@
         "at": { "type": "integer" }
       }
     },
-    "BrokerReclaimSubject": { "type": "string", "enum": ["worktree", "task_dir", "task_artifacts"] },
+    "BrokerReclaimSubject": { "type": "string", "enum": ["worktree", "task_dir", "task_artifacts", "root_worktree", "root_assignment_cache"] },
     "BrokerReclaimOutcome": {
       "description": "`removing` is the intent recorded before a removal is attempted; the `would_` pair is a dry run's.",
       "type": "string",

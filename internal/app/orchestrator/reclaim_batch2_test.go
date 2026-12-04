@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,10 +20,32 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 		ID:        "rev-1",
 		Kind:      "review",
 		State:     StateSuccess,
-		Isolation: "none",
+		Isolation: IsolationNone,
+		Claims:    []string{}, // explicitly empty declared writes
 	}
 	if got := b.reclaimGraceFor(reviewOK); got != time.Duration(taskresource.ReviewScratchRetentionSecondsLimit)*time.Second {
 		t.Fatalf("succeeded read-only review grace = %v, want %ds", got, taskresource.ReviewScratchRetentionSecondsLimit)
+	}
+
+	// Nil Claims (unknown declared writes) must stay on 24h default.
+	nilClaims := reviewOK
+	nilClaims.Claims = nil
+	if got := b.reclaimGraceFor(nilClaims); got != ReclaimGraceDefault {
+		t.Fatalf("nil-claims review grace = %v, want %v", got, ReclaimGraceDefault)
+	}
+
+	// Callback tasks must stay on 24h default even with empty Claims.
+	cbTask := reviewOK
+	cbTask.Callback = &Callback{}
+	if got := b.reclaimGraceFor(cbTask); got != ReclaimGraceDefault {
+		t.Fatalf("callback task grace = %v, want %v", got, ReclaimGraceDefault)
+	}
+
+	// Non-read-only kind (e.g. implement) must stay on 24h default even with empty Claims.
+	implEmpty := reviewOK
+	implEmpty.Kind = "implement"
+	if got := b.reclaimGraceFor(implEmpty); got != ReclaimGraceDefault {
+		t.Fatalf("implement task grace = %v, want %v", got, ReclaimGraceDefault)
 	}
 
 	reviewFailed := reviewOK
@@ -33,20 +56,21 @@ func TestReclaimGraceForReviewAndWriteTasks(t *testing.T) {
 
 	writeTask := Record{
 		ID:        "edit-1",
-		Kind:      "implement",
+		Kind:      "review",
 		State:     StateSuccess,
-		Isolation: "none",
+		Isolation: IsolationNone,
 		Claims:    []string{"internal/a.go"},
 	}
 	if got := b.reclaimGraceFor(writeTask); got != ReclaimGraceDefault {
-		t.Fatalf("write task with claims grace = %v, want %v", got, ReclaimGraceDefault)
+		t.Fatalf("task with write claims grace = %v, want %v", got, ReclaimGraceDefault)
 	}
 
 	wtTask := Record{
 		ID:        "wt-1",
 		Kind:      "review",
 		State:     StateSuccess,
-		Isolation: "worktree",
+		Isolation: IsolationWorktree,
+		Claims:    []string{},
 		Worktree:  &Worktree{Path: "/nonexistent/wt"},
 	}
 	if got := b.reclaimGraceFor(wtTask); got != ReclaimGraceDefault {
@@ -70,7 +94,8 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 	oldTime := now.Add(-8 * 24 * time.Hour)
 	freshTime := now.Add(-2 * 24 * time.Hour)
 
-	mkCache := func(id string, withReadme bool, mod time.Time) (string, string) {
+	validEntry := strings.Repeat("a", 64) + "-a"
+	mkCache := func(id string, readmeBody string, cacheMod, parentMod time.Time) (string, string) {
 		t.Helper()
 		aDir := filepath.Join(raDir, id)
 		cDir := filepath.Join(aDir, "go-cache")
@@ -81,42 +106,57 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 		if err := os.MkdirAll(artDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(aDir, "ASSIGNMENT.md"), []byte("brief"), 0o600); err != nil {
+		brief := filepath.Join(aDir, "ASSIGNMENT.md")
+		if err := os.WriteFile(brief, []byte("brief"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(artDir, "note.md"), []byte("keep"), 0o600); err != nil {
+		note := filepath.Join(artDir, "note.md")
+		if err := os.WriteFile(note, []byte("keep"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if withReadme {
+		if readmeBody != "" {
 			readme := filepath.Join(cDir, "README")
-			if err := os.WriteFile(readme, []byte("This directory holds cached build artifacts.\nGo build cache\n"), 0o600); err != nil {
+			if err := os.WriteFile(readme, []byte(readmeBody), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_ = os.Chtimes(readme, mod, mod)
+			_ = os.Chtimes(readme, cacheMod, cacheMod)
 		}
-		obj := filepath.Join(cDir, "00", "deadbeef-a")
+		trimTxt := filepath.Join(cDir, "trim.txt")
+		if err := os.WriteFile(trimTxt, []byte("1700000000"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(trimTxt, cacheMod, cacheMod)
+
+		obj := filepath.Join(cDir, "00", validEntry)
 		if err := os.MkdirAll(filepath.Dir(obj), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(obj, make([]byte, 1024), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_ = os.Chtimes(obj, mod, mod)
-		_ = os.Chtimes(filepath.Dir(obj), mod, mod)
-		_ = os.Chtimes(cDir, mod, mod)
+		_ = os.Chtimes(obj, cacheMod, cacheMod)
+		_ = os.Chtimes(filepath.Dir(obj), cacheMod, cacheMod)
+		_ = os.Chtimes(cDir, cacheMod, cacheMod)
+		_ = os.Chtimes(brief, parentMod, parentMod)
+		_ = os.Chtimes(note, parentMod, parentMod)
+		_ = os.Chtimes(artDir, parentMod, parentMod)
+		_ = os.Chtimes(aDir, parentMod, parentMod)
 		return aDir, cDir
 	}
 
-	agedDir, agedCache := mkCache("aged-valid", true, oldTime)
-	_, freshCache := mkCache("fresh-valid", true, freshTime)
-	_, unmarkedCache := mkCache("unmarked-old", false, oldTime)
-	_, gitCache := mkCache("nested-git-old", true, oldTime)
-	if err := os.MkdirAll(filepath.Join(gitCache, ".git"), 0o700); err != nil {
+	realReadme := goBuildCacheMarker + "\nSee go help cache.\n"
+	agedDir, agedCache := mkCache("aged-valid", realReadme, oldTime, oldTime)
+	_, freshCache := mkCache("fresh-valid", realReadme, freshTime, freshTime)
+	_, recentParentCache := mkCache("recent-parent", realReadme, oldTime, freshTime)
+	_, unmarkedCache := mkCache("unmarked-old", "not a go cache\n", oldTime, oldTime)
+	_, foreignFileCache := mkCache("foreign-file-old", realReadme, oldTime, oldTime)
+	if err := os.WriteFile(filepath.Join(foreignFileCache, "user-notes.txt"), []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Chtimes(filepath.Join(gitCache, ".git"), oldTime, oldTime)
-	_ = os.Chtimes(gitCache, oldTime, oldTime)
-	activeDir, activeCache := mkCache("active-old", true, oldTime)
+	_ = os.Chtimes(filepath.Join(foreignFileCache, "user-notes.txt"), oldTime, oldTime)
+	_ = os.Chtimes(foreignFileCache, oldTime, oldTime)
+
+	activeDir, activeCache := mkCache("active-old", realReadme, oldTime, oldTime)
 
 	b := &Broker{
 		Tasks: taskdir.Root{Dir: tasksDir},
@@ -128,11 +168,11 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 		},
 	}
 
-	// Dry run identifies only aged-valid without deleting anything.
+	// Dry run reports the exact same Removed count and BytesFreed as a real run without deleting anything.
 	dry := ReclaimReport{At: now}
 	b.reclaimRootAssignmentCaches(context.Background(), &dry, true)
-	if len(dry.Decisions) != 1 || dry.Decisions[0].Path != agedCache || dry.Decisions[0].Outcome != ReclaimWouldRemove {
-		t.Fatalf("dry-run decisions = %+v, want only aged-valid would_remove", dry.Decisions)
+	if dry.Removed != 1 || dry.BytesFreed < 1024 || dry.Kept != 5 {
+		t.Fatalf("dry-run summary = removed:%d bytes:%d kept:%d decisions:%+v", dry.Removed, dry.BytesFreed, dry.Kept, dry.Decisions)
 	}
 	if _, err := os.Stat(agedCache); err != nil {
 		t.Fatalf("dry-run deleted %s", agedCache)
@@ -141,8 +181,8 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 	// Real sweep removes ONLY aged-valid/go-cache and preserves artifacts, ASSIGNMENT.md, and all other caches.
 	real := ReclaimReport{At: now}
 	b.reclaimRootAssignmentCaches(context.Background(), &real, false)
-	if real.Removed != 1 || len(real.Decisions) != 1 || real.Decisions[0].Outcome != ReclaimRemoved {
-		t.Fatalf("real sweep = removed:%d decisions:%+v, want 1 removed", real.Removed, real.Decisions)
+	if real.Removed != 1 || real.BytesFreed != dry.BytesFreed || real.Kept != 5 {
+		t.Fatalf("real sweep = removed:%d bytes:%d kept:%d (dry bytes:%d)", real.Removed, real.BytesFreed, real.Kept, dry.BytesFreed)
 	}
 	if _, err := os.Stat(agedCache); !os.IsNotExist(err) {
 		t.Fatalf("expected %s to be removed", agedCache)
@@ -151,8 +191,9 @@ func TestReclaimRootAssignmentCachesRemovesOnlyAgedVerifiedIdleGoCache(t *testin
 		filepath.Join(agedDir, "ASSIGNMENT.md"),
 		filepath.Join(agedDir, "artifacts", "note.md"),
 		freshCache,
+		recentParentCache,
 		unmarkedCache,
-		gitCache,
+		filepath.Join(foreignFileCache, "user-notes.txt"),
 		activeCache,
 	} {
 		if _, err := os.Stat(mustKeep); err != nil {
@@ -199,8 +240,8 @@ func TestScanStorageBreakdownPerCategoryTimeoutIsolatesSlowBucket(t *testing.T) 
 		byCat[b.Category] = b
 	}
 	tasksBucket := byCat[contract.MachineStorageCategoryTasksAndScratch]
-	if tasksBucket.Known || !tasksBucket.IsLowerBound {
-		t.Fatalf("tasks_and_scratch should be Known=false IsLowerBound=true on timeout, got %+v", tasksBucket)
+	if tasksBucket.Known || !tasksBucket.IsLowerBound || tasksBucket.ItemCount != 0 {
+		t.Fatalf("tasks_and_scratch should be Known=false IsLowerBound=true ItemCount=0 on timeout, got %+v", tasksBucket)
 	}
 	for cat, b := range byCat {
 		if cat == contract.MachineStorageCategoryTasksAndScratch {

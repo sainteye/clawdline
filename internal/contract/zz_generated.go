@@ -1397,13 +1397,15 @@ type BrokerReclaimState struct {
 type BrokerReclaimSubject string
 
 const (
-	BrokerReclaimSubjectWorktree      BrokerReclaimSubject = "worktree"
-	BrokerReclaimSubjectTaskDir       BrokerReclaimSubject = "task_dir"
-	BrokerReclaimSubjectTaskArtifacts BrokerReclaimSubject = "task_artifacts"
+	BrokerReclaimSubjectWorktree            BrokerReclaimSubject = "worktree"
+	BrokerReclaimSubjectTaskDir             BrokerReclaimSubject = "task_dir"
+	BrokerReclaimSubjectTaskArtifacts       BrokerReclaimSubject = "task_artifacts"
+	BrokerReclaimSubjectRootWorktree        BrokerReclaimSubject = "root_worktree"
+	BrokerReclaimSubjectRootAssignmentCache BrokerReclaimSubject = "root_assignment_cache"
 )
 
 // BrokerReclaimSubjectValues is every value the contract allows, in contract order.
-var BrokerReclaimSubjectValues = []BrokerReclaimSubject{BrokerReclaimSubjectWorktree, BrokerReclaimSubjectTaskDir, BrokerReclaimSubjectTaskArtifacts}
+var BrokerReclaimSubjectValues = []BrokerReclaimSubject{BrokerReclaimSubjectWorktree, BrokerReclaimSubjectTaskDir, BrokerReclaimSubjectTaskArtifacts, BrokerReclaimSubjectRootWorktree, BrokerReclaimSubjectRootAssignmentCache}
 
 // POST /v1/orchestrator/tasks/:id/respawn: a spawn_failed task's task.json
 // copied under a fresh id and dispatched. `secret` is the new task's, returned

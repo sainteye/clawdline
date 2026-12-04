@@ -11,8 +11,10 @@ import (
 
 // reclaimTaskDir decides one task directory's `work/` — the scratch the
 // briefing tells the child is deleted when the task ends — once the task is
-// over and its owner provably gone, after the same grace for every terminal
-// outcome. Success does not waive the person's recovery window.
+// over and its owner provably gone. General and non-succeeded tasks keep the
+// 24-hour recovery grace; succeeded read-only review/research/audit tasks with
+// IsolationNone, no worktree, no callback, and explicitly empty declared writes
+// use the shorter 2-hour window (resources.review_scratch_seconds).
 //
 // Only `work/`. The rest of the directory is the task's evidence: the brief,
 // the result a completion notice tells the root to read, and `artifacts/`,
@@ -130,12 +132,21 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 	return d
 }
 
-// isShortScratchRetentionTask identifies completed read-only/review tasks that
-// declared no writes and have no worktree, so their throwaway work/ scratch
-// (e.g. unpacked archives used during review) can expire after 2 hours instead
-// of waiting 24 hours while artifacts/ and result.json remain preserved.
+// isShortScratchRetentionTask identifies completed read-only review/research/audit
+// tasks with no worktree, no callback, IsolationNone, and explicitly empty
+// declared writes so their throwaway work/ scratch can expire after 2 hours
+// instead of waiting 24 hours while artifacts/ and result.json remain preserved.
 func isShortScratchRetentionTask(r Record) bool {
-	return r.State == StateSuccess && r.Worktree == nil && r.Isolation == "none" && len(r.Claims) == 0
+	if r.State != StateSuccess || r.Worktree != nil || r.Isolation != IsolationNone || r.Callback != nil {
+		return false
+	}
+	switch r.Kind {
+	case "review", "research", "audit":
+	default:
+		return false
+	}
+	writes, known := r.DeclaredWrites()
+	return known && len(writes) == 0
 }
 
 func (b *Broker) reclaimGraceFor(r Record) time.Duration {

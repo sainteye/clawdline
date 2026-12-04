@@ -1,7 +1,6 @@
 package orchestrator
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -11,12 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
 // RootAssignmentCacheRetentionSecondsLimit is how long a private go-cache
-// directory inside <state>/root-assignments/<id>/ stays after last modification
+// directory inside <state>/root-assignments/<id>/ stays after last activity
 // before background sweep reclaims it: 7 days.
 const RootAssignmentCacheRetentionSecondsLimit = 7 * 24 * 60 * 60
 
@@ -25,12 +23,25 @@ const (
 	WhyRootAssignmentCacheIdle = "root_assignment_go_cache_expired"
 )
 
+// goBuildCacheMarker is the exact opening sentence Go's toolchain writes to
+// GOCACHE/README (matching internal/adapters/gocache.Recognized).
+const goBuildCacheMarker = "This directory holds cached build artifacts from the Go build system."
+
+type verifiedGoCachePlan struct {
+	bytes     int64
+	newest    time.Time
+	files     []string // relative slash paths inside cacheRoot
+	shardDirs []string // 2-hex shard dirs inside cacheRoot
+}
+
 // reclaimRootAssignmentCaches removes aged, idle Go build cache directories
-// (<state>/root-assignments/<id>/go-cache) once they are proven to carry Go's
-// build cache README marker, contain no symlinks or nested .git directories,
-// have no active process using the assignment or cache, and exceed
-// RootAssignmentCacheRetentionSecondsLimit. It never removes artifacts/,
-// ASSIGNMENT.md, or the parent assignment directory.
+// (<state>/root-assignments/<id>/go-cache) using a single pinned os.Root
+// hierarchy. It requires Go's genuine build-cache README marker (SameFile
+// verified), strict Go cache layout (only README, trim.txt, and 00-ff shards
+// holding regular <64-hex>-[ad] files), no active process in the assignment,
+// and both cache and parent assignment activity older than
+// RootAssignmentCacheRetentionSecondsLimit. Unrecognized files abort removal
+// rather than calling RemoveAll, and artifacts/ / ASSIGNMENT.md are never touched.
 func (b *Broker) reclaimRootAssignmentCaches(ctx context.Context, rep *ReclaimReport, dryRun bool) {
 	if b.Tasks.Dir == "" {
 		return
@@ -69,110 +80,305 @@ func (b *Broker) reclaimRootAssignmentCaches(ctx context.Context, rep *ReclaimRe
 		if err != nil || !assignInfo.IsDir() || assignInfo.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
-		cacheRel := filepath.Join(id, "go-cache")
-		cacheInfo, err := raRoot.Lstat(cacheRel)
-		if err != nil || !cacheInfo.IsDir() || cacheInfo.Mode()&os.ModeSymlink != 0 {
+		assignRoot, err := raRoot.OpenRoot(id)
+		if err != nil {
 			continue
 		}
-		assignPath := filepath.Join(raDir, id)
-		cachePath := filepath.Join(assignPath, "go-cache")
-
-		newest, ok := verifySafeGoBuildCache(ctx, cachePath, cacheInfo.ModTime())
-		if !ok {
-			continue
-		}
-		if rep.At.Sub(newest) < retention {
-			continue
-		}
-		if b.resourceUsePresence(ctx, assignPath) != "absent" || b.resourceUsePresence(ctx, cachePath) != "absent" {
-			continue
-		}
-		d := ReclaimDecision{
-			Task:    "root-assignment:" + id,
-			Subject: ReclaimRootAssignmentCache,
-			Path:    cachePath,
-			Reason:  WhyRootAssignmentCacheIdle,
-		}
-		if dryRun {
-			d.Outcome = ReclaimWouldRemove
-			rep.Decisions = append(rep.Decisions, d)
-			continue
-		}
-		// Re-verify go-cache marker, age, and process absence right before removal.
-		newestAfter, okAfter := verifySafeGoBuildCache(ctx, cachePath, cacheInfo.ModTime())
-		if !okAfter || rep.At.Sub(newestAfter) < retention {
-			continue
-		}
-		if b.resourceUsePresence(ctx, assignPath) != "absent" || b.resourceUsePresence(ctx, cachePath) != "absent" {
-			continue
-		}
-		if err := resourcefs.RemoveLegacyScratchRooted(assignPath, "go-cache"); err != nil {
-			continue
-		}
-		d.Outcome = ReclaimRemoved
-		rep.Removed++
-		rep.Decisions = append(rep.Decisions, d)
+		b.reclaimOneRootAssignmentCache(ctx, rep, raDir, id, assignInfo, assignRoot, retention, dryRun)
+		_ = assignRoot.Close()
 	}
 }
 
-// verifySafeGoBuildCache confirms via os.OpenRoot that dir contains Go's
-// "Go build cache" README marker, has no symlinks and no nested .git entries
-// within the scan cap, and returns the newest observed mtime.
-func verifySafeGoBuildCache(ctx context.Context, dir string, dirMod time.Time) (time.Time, bool) {
-	root, err := os.OpenRoot(dir)
+func (b *Broker) reclaimOneRootAssignmentCache(
+	ctx context.Context,
+	rep *ReclaimReport,
+	raDir, id string,
+	assignInfo fs.FileInfo,
+	assignRoot *os.Root,
+	retention time.Duration,
+	dryRun bool,
+) {
+	cacheInfo, err := assignRoot.Lstat("go-cache")
 	if err != nil {
-		return time.Time{}, false
+		return
 	}
-	defer root.Close()
+	assignPath := filepath.Join(raDir, id)
+	cachePath := filepath.Join(assignPath, "go-cache")
+	recordKept := func(reason string) {
+		rep.Kept++
+		rep.Decisions = append(rep.Decisions, ReclaimDecision{
+			Task:    "root-assignment:" + id,
+			Subject: ReclaimRootAssignmentCache,
+			Path:    cachePath,
+			Outcome: ReclaimKept,
+			Reason:  reason,
+		})
+	}
+	if !cacheInfo.IsDir() || cacheInfo.Mode()&os.ModeSymlink != 0 {
+		recordKept(WhyUnreadable)
+		return
+	}
+	// Check parent assignment freshness before walking the cache tree.
+	parentActivity := parentAssignmentActivity(assignRoot, assignInfo.ModTime())
+	if rep.At.Sub(parentActivity) < retention {
+		recordKept(WhyGrace)
+		return
+	}
 
-	readmeInfo, err := root.Lstat("README")
-	if err != nil || !readmeInfo.Mode().IsRegular() {
-		return time.Time{}, false
-	}
-	rf, err := root.Open("README")
+	cacheRoot, err := assignRoot.OpenRoot("go-cache")
 	if err != nil {
-		return time.Time{}, false
+		recordKept(WhyUnreadable)
+		return
 	}
-	readmeBytes, readErr := io.ReadAll(io.LimitReader(rf, 4096))
-	_ = rf.Close()
-	if readErr != nil || !bytes.Contains(readmeBytes, []byte("Go build cache")) {
-		return time.Time{}, false
+	defer cacheRoot.Close()
+
+	openedDot, err := cacheRoot.Lstat(".")
+	if err != nil || !os.SameFile(cacheInfo, openedDot) {
+		recordKept(WhyChanged)
+		return
 	}
 
+	plan, ok := inspectStrictGoBuildCache(ctx, cacheRoot, cacheInfo.ModTime())
+	if !ok {
+		recordKept(WhyUnreadable)
+		return
+	}
+	newest := plan.newest
+	if parentActivity.After(newest) {
+		newest = parentActivity
+	}
+	if rep.At.Sub(newest) < retention {
+		recordKept(WhyGrace)
+		return
+	}
+
+	switch presence := b.resourceUsePresence(ctx, assignPath); presence {
+	case "absent":
+	case "present":
+		recordKept(WhyOwnerPresent)
+		return
+	default:
+		recordKept(WhyOwnerUnknown)
+		return
+	}
+
+	d := ReclaimDecision{
+		Task:    "root-assignment:" + id,
+		Subject: ReclaimRootAssignmentCache,
+		Path:    cachePath,
+		Reason:  WhyRootAssignmentCacheIdle,
+		Bytes:   plan.bytes,
+	}
+	if dryRun {
+		d.Outcome = ReclaimWouldRemove
+		rep.Removed++
+		rep.BytesFreed += plan.bytes
+		rep.Decisions = append(rep.Decisions, d)
+		return
+	}
+
+	// Re-verify process absence, parent activity, and cache root identity right
+	// before unlinking only the verified Go cache entries through cacheRoot.
+	if b.resourceUsePresence(ctx, assignPath) != "absent" {
+		recordKept(WhyOwnerPresent)
+		return
+	}
+	if rep.At.Sub(parentAssignmentActivity(assignRoot, assignInfo.ModTime())) < retention {
+		recordKept(WhyGrace)
+		return
+	}
+	currentCacheInfo, err := assignRoot.Lstat("go-cache")
+	if err != nil || !os.SameFile(cacheInfo, currentCacheInfo) {
+		recordKept(WhyChanged)
+		return
+	}
+	if err := removeVerifiedGoCacheEntries(cacheRoot, plan); err != nil {
+		recordKept(WhyRemoveFailed)
+		return
+	}
+	_ = cacheRoot.Close()
+	finalCacheInfo, err := assignRoot.Lstat("go-cache")
+	if err != nil || !os.SameFile(cacheInfo, finalCacheInfo) {
+		recordKept(WhyChanged)
+		return
+	}
+	// assignRoot.Remove succeeds only if go-cache is now empty; any concurrently
+	// created foreign file leaves the directory intact instead of deleting it.
+	if err := assignRoot.Remove("go-cache"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		recordKept(WhyRemoveFailed)
+		return
+	}
+	d.Outcome = ReclaimRemoved
+	rep.Removed++
+	rep.BytesFreed += plan.bytes
+	rep.Decisions = append(rep.Decisions, d)
+}
+
+func parentAssignmentActivity(assignRoot *os.Root, dirMod time.Time) time.Time {
 	newest := dirMod
-	if readmeInfo.ModTime().After(newest) {
-		newest = readmeInfo.ModTime()
-	}
-	seen := 0
-	var walkErr error
-	walkErr = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	for _, name := range []string{"ASSIGNMENT.md", "artifacts"} {
+		if st, err := assignRoot.Lstat(name); err == nil && st.ModTime().After(newest) {
+			newest = st.ModTime()
 		}
+	}
+	return newest
+}
+
+// inspectStrictGoBuildCache verifies via cacheRoot that the directory begins
+// with Go's exact README marker (SameFile checked) and contains exclusively
+// recognized Go build cache entries (README, trim.txt, and 00-ff shards holding
+// regular <64-hex>-[ad] files) within SharedGoBuildScanFilesLimit.
+func inspectStrictGoBuildCache(ctx context.Context, cacheRoot *os.Root, dirMod time.Time) (verifiedGoCachePlan, bool) {
+	readmeInfo, err := cacheRoot.Lstat("README")
+	if err != nil || !readmeInfo.Mode().IsRegular() {
+		return verifiedGoCachePlan{}, false
+	}
+	rf, err := cacheRoot.Open("README")
+	if err != nil {
+		return verifiedGoCachePlan{}, false
+	}
+	fstat, statErr := rf.Stat()
+	if statErr != nil || !fstat.Mode().IsRegular() || !os.SameFile(readmeInfo, fstat) {
+		_ = rf.Close()
+		return verifiedGoCachePlan{}, false
+	}
+	buf := make([]byte, len(goBuildCacheMarker))
+	_, readErr := io.ReadFull(rf, buf)
+	_ = rf.Close()
+	if readErr != nil || string(buf) != goBuildCacheMarker {
+		return verifiedGoCachePlan{}, false
+	}
+
+	plan := verifiedGoCachePlan{newest: dirMod}
+	if readmeInfo.ModTime().After(plan.newest) {
+		plan.newest = readmeInfo.ModTime()
+	}
+
+	topDir, err := cacheRoot.Open(".")
+	if err != nil {
+		return verifiedGoCachePlan{}, false
+	}
+	topEntries, err := topDir.ReadDir(-1)
+	_ = topDir.Close()
+	if err != nil {
+		return verifiedGoCachePlan{}, false
+	}
+
+	seen := 0
+	for _, te := range topEntries {
+		if ctx.Err() != nil {
+			return verifiedGoCachePlan{}, false
+		}
+		name := te.Name()
+		seen++
+		if seen > taskresource.SharedGoBuildScanFilesLimit {
+			return verifiedGoCachePlan{}, false
+		}
+		if strings.EqualFold(name, ".git") || te.Type()&fs.ModeSymlink != 0 {
+			return verifiedGoCachePlan{}, false
+		}
+		info, ierr := cacheRoot.Lstat(name)
+		if ierr != nil || info.Mode()&os.ModeSymlink != 0 {
+			return verifiedGoCachePlan{}, false
+		}
+		if info.ModTime().After(plan.newest) {
+			plan.newest = info.ModTime()
+		}
+		if name == "README" || name == "trim.txt" {
+			if !info.Mode().IsRegular() {
+				return verifiedGoCachePlan{}, false
+			}
+			if info.Size() > 0 {
+				plan.bytes += info.Size()
+			}
+			plan.files = append(plan.files, name)
+			continue
+		}
+		if !isTwoLowerHex(name) || !info.IsDir() {
+			return verifiedGoCachePlan{}, false
+		}
+		shardFile, oerr := cacheRoot.Open(name)
+		if oerr != nil {
+			return verifiedGoCachePlan{}, false
+		}
+		shardEntries, rerr := shardFile.ReadDir(-1)
+		_ = shardFile.Close()
+		if rerr != nil {
+			return verifiedGoCachePlan{}, false
+		}
+		for _, se := range shardEntries {
+			if ctx.Err() != nil {
+				return verifiedGoCachePlan{}, false
+			}
+			sname := se.Name()
+			seen++
+			if seen > taskresource.SharedGoBuildScanFilesLimit {
+				return verifiedGoCachePlan{}, false
+			}
+			if !isGoCacheEntryFile(sname) || se.Type()&fs.ModeSymlink != 0 {
+				return verifiedGoCachePlan{}, false
+			}
+			rel := filepath.Join(name, sname)
+			sinfo, sierr := cacheRoot.Lstat(rel)
+			if sierr != nil || !sinfo.Mode().IsRegular() {
+				return verifiedGoCachePlan{}, false
+			}
+			if sinfo.ModTime().After(plan.newest) {
+				plan.newest = sinfo.ModTime()
+			}
+			if sinfo.Size() > 0 {
+				plan.bytes += sinfo.Size()
+			}
+			plan.files = append(plan.files, rel)
+		}
+		plan.shardDirs = append(plan.shardDirs, name)
+	}
+	return plan, true
+}
+
+func removeVerifiedGoCacheEntries(cacheRoot *os.Root, plan verifiedGoCachePlan) error {
+	for _, rel := range plan.files {
+		info, err := cacheRoot.Lstat(rel)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return err
 		}
-		if p == "." {
-			return nil
+		if !info.Mode().IsRegular() {
+			return errors.New("cache entry changed to non-regular file")
 		}
-		seen++
-		if seen > taskresource.FilesLimit {
-			return errors.New("scan limit exceeded")
+		if err := cacheRoot.Remove(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
-		if d.Type()&fs.ModeSymlink != 0 || d.Name() == ".git" {
-			return errors.New("unsafe entry in go-cache")
-		}
-		info, ierr := root.Lstat(filepath.FromSlash(p))
-		if ierr != nil || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("unreadable or symlinked entry")
-		}
-		if info.ModTime().After(newest) {
-			newest = info.ModTime()
-		}
-		return nil
-	})
-	if walkErr != nil {
-		return time.Time{}, false
 	}
-	return newest, true
+	for _, shard := range plan.shardDirs {
+		if err := cacheRoot.Remove(shard); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func isTwoLowerHex(s string) bool {
+	if len(s) != 2 {
+		return false
+	}
+	return isLowerHexByte(s[0]) && isLowerHexByte(s[1])
+}
+
+func isGoCacheEntryFile(name string) bool {
+	if len(name) != 66 || name[64] != '-' || (name[65] != 'a' && name[65] != 'd') {
+		return false
+	}
+	for i := 0; i < 64; i++ {
+		if !isLowerHexByte(name[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isLowerHexByte(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
 }
