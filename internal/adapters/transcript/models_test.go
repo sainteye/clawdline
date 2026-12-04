@@ -124,9 +124,13 @@ func TestCachedClaudeModelsReusesBinaryScanAcrossStateChanges(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	var scans atomic.Int32
+	var failNext atomic.Bool
 	orig := claudeBinaryScanner
-	claudeBinaryScanner = func(path string) map[claudeVersion]struct{} {
+	claudeBinaryScanner = func(path string) (map[claudeVersion]struct{}, bool) {
 		scans.Add(1)
+		if failNext.Swap(false) {
+			return nil, false
+		}
 		return orig(path)
 	}
 	t.Cleanup(func() {
@@ -142,9 +146,16 @@ func TestCachedClaudeModelsReusesBinaryScanAcrossStateChanges(t *testing.T) {
 		claudeBinaryMemo.Unlock()
 	})
 
+	// A transient I/O scan failure must not stick in the cache; the next call retries and recovers.
+	failNext.Store(true)
 	_ = cachedClaudeModels(home)
 	if got := scans.Load(); got != 1 {
-		t.Fatalf("initial binary scans = %d, want 1", got)
+		t.Fatalf("scans after transient failure = %d, want 1", got)
+	}
+
+	_ = cachedClaudeModels(home)
+	if got := scans.Load(); got != 2 {
+		t.Fatalf("scans after recovery retry = %d, want 2", got)
 	}
 
 	// Mutate ~/.claude.json (both size and mtime): binary scan must be reused.
@@ -155,8 +166,8 @@ func TestCachedClaudeModelsReusesBinaryScanAcrossStateChanges(t *testing.T) {
 	_ = os.Chtimes(statePath, future, future)
 
 	_ = cachedClaudeModels(home)
-	if got := scans.Load(); got != 1 {
-		t.Fatalf("binary scans after .claude.json change = %d, want 1", got)
+	if got := scans.Load(); got != 2 {
+		t.Fatalf("binary scans after .claude.json change = %d, want 2", got)
 	}
 
 	// Mutate the executable itself: binary scan must rerun.
@@ -166,7 +177,7 @@ func TestCachedClaudeModelsReusesBinaryScanAcrossStateChanges(t *testing.T) {
 	_ = os.Chtimes(binPath, future.Add(2*time.Second), future.Add(2*time.Second))
 
 	_ = cachedClaudeModels(home)
-	if got := scans.Load(); got != 2 {
-		t.Fatalf("binary scans after executable change = %d, want 2", got)
+	if got := scans.Load(); got != 3 {
+		t.Fatalf("binary scans after executable change = %d, want 3", got)
 	}
 }

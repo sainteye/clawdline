@@ -69,6 +69,30 @@ func (t *SendTiming) addWrite(start time.Time) {
 	}
 }
 
+func (t *SendTiming) addWriteMinusTurn(start time.Time, turnBefore int64) {
+	if t == nil {
+		return
+	}
+	total := time.Since(start).Milliseconds()
+	nested := t.TurnWaitMS - turnBefore
+	if total > nested {
+		t.WriteMS += total - nested
+	}
+}
+
+func (t *SendTiming) setImages(count int) {
+	if t != nil {
+		t.Images = count
+	}
+}
+
+func (t *SendTiming) turnWait() int64 {
+	if t == nil {
+		return 0
+	}
+	return t.TurnWaitMS
+}
+
 func (t *SendTiming) setBackend(backend string) {
 	if t != nil && t.Backend == "" {
 		t.Backend = backend

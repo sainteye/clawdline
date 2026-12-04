@@ -30,6 +30,7 @@ func (a Actions) SendWithPictures(ctx context.Context, id, text string, images [
 		return a.Send(ctx, id, text)
 	}
 	t := sendTimingOf(ctx)
+	t.setImages(len(images))
 	policy := artifacts.ProductionPolicy
 	if len(images) > policy.MaxImagesPerMessage {
 		return session.Session{}, Refusal{Code: "bad_request",
@@ -91,6 +92,14 @@ func (a Actions) SendWithPictures(ctx context.Context, id, text string, images [
 		native = protocol
 	}
 	imgStart := time.Now()
+	imgRecorded := false
+	recordImg := func() {
+		if !imgRecorded {
+			imgRecorded = true
+			t.addImages(imgStart, len(images))
+		}
+	}
+	defer recordImg()
 	var paths []string
 	for _, url := range images {
 		raw, ok := artifacts.DecodeDataURL(url)
@@ -113,14 +122,15 @@ func (a Actions) SendWithPictures(ctx context.Context, id, text string, images [
 		}
 		paths = append(paths, path)
 	}
-	t.addImages(imgStart, len(images))
+	recordImg()
 	if len(paths) == 0 {
 		return s, Refusal{Code: "bad_request", Detail: "None of those were images I could read."}
 	}
+	turnBefore := t.turnWait()
 	writeStart := time.Now()
 	if native != nil {
 		err = a.sendNativePictures(ctx, s, native, text, paths)
-		t.addWrite(writeStart)
+		t.addWriteMinusTurn(writeStart, turnBefore)
 		if err != nil {
 			a.Pictures.Drops.Discard(paths)
 			return s, err
@@ -128,7 +138,7 @@ func (a Actions) SendWithPictures(ctx context.Context, id, text string, images [
 		return s, nil
 	}
 	err = a.deliverPictures(ctx, s, h, text, paths)
-	t.addWrite(writeStart)
+	t.addWriteMinusTurn(writeStart, turnBefore)
 	if err != nil {
 		a.Pictures.Drops.Discard(paths)
 		return s, err

@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 )
 
-func TestMarkStreamExcludesLongPollAndNoteSlowDetailAttachesStages(t *testing.T) {
+func TestBrowserBridgeLongPollExcludesIdleWaitAndNoteSlowDetailAttachesStages(t *testing.T) {
 	rt := apiperformance.New(apiperformance.Options{Dir: t.TempDir(), Build: "test-perf"})
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -20,12 +21,15 @@ func TestMarkStreamExcludesLongPollAndNoteSlowDetailAttachesStages(t *testing.T)
 	stats := newRouteStats(time.Now())
 	stats.performance.Store(rt)
 
+	// Real browserbridge.Bridge verifies that actual idle long-poll waiting
+	// (> SlowThresholdMS) inside Bridge.Poll is subtracted.
+	bridge := browserbridge.New(nil)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/browser/host/poll", func(w http.ResponseWriter, r *http.Request) {
-		markStream(w)
-		// Calling markStream twice must stay idempotent.
-		markStream(w)
-		time.Sleep(15 * time.Millisecond)
+		pollCtx, cancel := context.WithTimeout(r.Context(), 550*time.Millisecond)
+		defer cancel()
+		_ = bridge.Poll(pollCtx, browserbridge.HostInfo{Mode: "isolated", Version: "1.0"})
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"commands":[]}`))
 	})
@@ -53,17 +57,8 @@ func TestMarkStreamExcludesLongPollAndNoteSlowDetailAttachesStages(t *testing.T)
 	if err != nil {
 		t.Fatalf("Query: %v", err)
 	}
-	var opened, completed uint64
-	for _, pt := range reading.RecentMinutes {
-		opened += pt.Totals.StreamOpened
-		completed += pt.Totals.StreamCompleted
-	}
-	if opened != 1 || completed != 1 {
-		t.Fatalf("expected long-poll to count as 1 stream in recent minutes, got opened=%d completed=%d",
-			opened, completed)
-	}
 	if len(reading.RecentSlow) != 1 {
-		t.Fatalf("expected 1 slow row (inventory only), got %d: %+v", len(reading.RecentSlow), reading.RecentSlow)
+		t.Fatalf("expected only real slow inventory row (idle long-poll excluded), got %d: %+v", len(reading.RecentSlow), reading.RecentSlow)
 	}
 	row := reading.RecentSlow[0]
 	if row.Route != "GET /v1/orchestrator/inventory" || row.Detail != "repo=2ms ledger=10ms rows=510ms sel=3 tot=10" {

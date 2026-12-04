@@ -341,7 +341,6 @@ type callerSlot struct {
 	auditCaller string
 	rule        string
 	op          *apiperformance.Operation
-	cw          *countingWriter
 }
 
 type callerSlotKey struct{}
@@ -406,7 +405,6 @@ func (t *routeStats) countRoute(key, caller string, w http.ResponseWriter, r *ht
 	slot := &callerSlot{kind: caller, op: op}
 	r = r.WithContext(apiperformance.WithObservedOperation(context.WithValue(r.Context(), callerSlotKey{}, slot), op))
 	cw := &countingWriter{ResponseWriter: w, stats: t, key: key, operation: op}
-	slot.cw = cw
 	start := time.Now()
 	defer func() {
 		panicValue := recover()
@@ -513,43 +511,6 @@ func (c *countingWriter) ClawdlineRefusalRule(rule string) {
 	}
 }
 
-func (c *countingWriter) ClawdlineMarkStream() {
-	if c.stream {
-		return
-	}
-	c.stream = true
-	c.stats.opened(c.key)
-	c.operation.OpenStream()
-}
-
-// markStream marks a long-poll or streaming response as a stream before it
-// starts blocking, so expected idle waits are counted as streams rather than
-// slow or stuck finite requests.
-func markStream(w http.ResponseWriter) {
-	for cur := w; cur != nil; {
-		if m, ok := cur.(interface{ ClawdlineMarkStream() }); ok {
-			m.ClawdlineMarkStream()
-			return
-		}
-		u, ok := cur.(interface{ Unwrap() http.ResponseWriter })
-		if !ok {
-			return
-		}
-		cur = u.Unwrap()
-	}
-}
-
-// markStreamRequest marks the current request as a stream/long-poll via its
-// context slot when the handler does not hold the ResponseWriter directly.
-func markStreamRequest(r *http.Request) {
-	if r == nil {
-		return
-	}
-	if slot, ok := r.Context().Value(callerSlotKey{}).(*callerSlot); ok && slot != nil && slot.cw != nil {
-		slot.cw.ClawdlineMarkStream()
-	}
-}
-
 // noteSlowDetail records a privacy-free stage timing breakdown on the current
 // request's performance operation so slow-request logs can show where time went.
 func noteSlowDetail(r *http.Request, detail string) {
@@ -583,7 +544,9 @@ func (c *countingWriter) WriteHeader(status int) {
 	if c.status == 0 {
 		c.status = status
 		if status == http.StatusSwitchingProtocols || (status < 300 && strings.HasPrefix(c.Header().Get("Content-Type"), "text/event-stream")) {
-			c.ClawdlineMarkStream()
+			c.stream = true
+			c.stats.opened(c.key)
+			c.operation.OpenStream()
 		}
 	}
 	c.ResponseWriter.WriteHeader(status)

@@ -288,7 +288,8 @@
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   color: var(--muted, #9a9aa6);
-  word-break: break-word;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 760px) {

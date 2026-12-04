@@ -15,7 +15,7 @@ func apiPerformanceBounds() []Entry {
 	}
 	return []Entry{
 		row("queue", Rows, 1024, Refuse, "MaxQueue", "New:chan(queue)"),
-		row("routes", Rows, 320, Refuse, "MaxRoutes"),
+		row("routes", Rows, 128, Refuse, "MaxRoutes"),
 		row("route_bytes", Bytes, 256, Refuse, "MaxRouteBytes"),
 		row("minutes", Rows, 61, EvictOldest, "MaxMinutes"),
 		row("hours", Rows, 169, EvictOldest, "MaxHours"),

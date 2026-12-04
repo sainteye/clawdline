@@ -251,11 +251,7 @@ func (b *Broker) rowsMatching(ctx context.Context, repo string, include func(Rec
 	}
 	now := b.now()
 	out := []InventoryRow{}
-	occStart := time.Now()
 	occupied := b.occupancySnapshot(ctx)
-	if t != nil {
-		t.OccupancyMS = time.Since(occStart).Milliseconds()
-	}
 	selected := []Record{}
 	for _, r := range records {
 		if !inRepository(r, repo) || (include != nil && !include(r)) {
@@ -266,17 +262,22 @@ func (b *Broker) rowsMatching(ctx context.Context, repo string, include func(Rec
 	if t != nil {
 		t.Selected = len(selected)
 	}
-	branchStart := time.Now()
 	branches := b.branchPresence(selected)
+	var occBefore, branchBefore int64
 	if t != nil {
-		t.BranchesMS = time.Since(branchStart).Milliseconds()
+		occBefore = t.OccupancyMS
+		branchBefore = t.BranchesMS
 	}
 	rowsStart := time.Now()
 	for _, r := range selected {
 		out = append(out, b.rowWithBranches(ctx, r, now, occupied, branches))
 	}
 	if t != nil {
-		t.RowsMS = time.Since(rowsStart).Milliseconds()
+		totalRows := time.Since(rowsStart).Milliseconds()
+		nested := (t.OccupancyMS - occBefore) + (t.BranchesMS - branchBefore)
+		if totalRows > nested {
+			t.RowsMS = totalRows - nested
+		}
 	}
 	for _, u := range bad {
 		home := u.Repository

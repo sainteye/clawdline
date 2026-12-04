@@ -110,13 +110,7 @@ func (s *Server) sessionAction(w http.ResponseWriter, r *http.Request) {
 	case "native-terminal":
 		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string { return "bad_request" }, func(w http.ResponseWriter, raw []byte) { s.nativeTerminalInput(ctx, w, id, raw) })
 	case "send":
-		// Pictures travel inside this body, so it may be large; past the Swift
-		// server's limit it is refused with that server's words.
-		s.sessionWrite(w, r, sendBodyLimit, func(size string, limit int64) string {
-			return fmt.Sprintf("That was %s bytes and the limit is %d. Send fewer or smaller pictures.", size, limit)
-		}, func(w http.ResponseWriter, raw []byte) {
-			s.handleSessionSend(requestContext, ctx, w, r, id, raw)
-		})
+		s.routeSessionSend(requestContext, ctx, w, r, id)
 	case "interrupt":
 		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string {
 			return "that body could not be read"

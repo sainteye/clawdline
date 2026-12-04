@@ -53,15 +53,23 @@ func cachedScreenLocked() bool {
 		screenLockStatusCache.inflight = done
 		screenLockStatusCache.mu.Unlock()
 
-		val := screenLockProbe()
-
-		screenLockStatusCache.mu.Lock()
-		screenLockStatusCache.locked = val
-		screenLockStatusCache.at = screenLockNow()
-		screenLockStatusCache.valid = true
-		screenLockStatusCache.inflight = nil
-		close(done)
-		screenLockStatusCache.mu.Unlock()
+		var val bool
+		completed := false
+		func() {
+			defer func() {
+				screenLockStatusCache.mu.Lock()
+				if completed {
+					screenLockStatusCache.locked = val
+					screenLockStatusCache.at = screenLockNow()
+					screenLockStatusCache.valid = true
+				}
+				screenLockStatusCache.inflight = nil
+				close(done)
+				screenLockStatusCache.mu.Unlock()
+			}()
+			val = screenLockProbe()
+			completed = true
+		}()
 		return val
 	}
 }

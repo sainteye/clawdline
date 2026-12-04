@@ -357,7 +357,6 @@ func (s *Server) browserHostPollRoute(w http.ResponseWriter, r *http.Request) {
 		writeBrowserError(w, browserbridge.WrongMode)
 		return
 	}
-	markStream(w)
 	commands := bridge.Poll(r.Context(), info)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, struct {

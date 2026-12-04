@@ -94,26 +94,29 @@ var claudeBinaryMemo struct {
 
 var claudeBinaryScanner = readClaudeVersions
 
-func cachedClaudeBinaryVersions(executable string, modTime time.Time, size int64) map[claudeVersion]struct{} {
+func cachedClaudeBinaryVersions(executable string, modTime time.Time, size int64) (map[claudeVersion]struct{}, bool) {
 	if executable == "" {
-		return map[claudeVersion]struct{}{}
+		return map[claudeVersion]struct{}{}, true
 	}
 	bkey := claudeBinaryKey{executable: executable, binaryAt: modTime, binSize: size}
 	claudeBinaryMemo.Lock()
 	if claudeBinaryMemo.has && claudeBinaryMemo.key == bkey {
 		cached := claudeBinaryMemo.versions
 		claudeBinaryMemo.Unlock()
-		return cached
+		return cached, true
 	}
 	claudeBinaryMemo.Unlock()
 
-	scanned := claudeBinaryScanner(executable)
+	scanned, ok := claudeBinaryScanner(executable)
+	if !ok {
+		return map[claudeVersion]struct{}{}, false
+	}
 	claudeBinaryMemo.Lock()
 	claudeBinaryMemo.key = bkey
 	claudeBinaryMemo.versions = scanned
 	claudeBinaryMemo.has = true
 	claudeBinaryMemo.Unlock()
-	return scanned
+	return scanned, true
 }
 
 type claudeModelsKey struct {
@@ -144,9 +147,11 @@ func cachedClaudeModels(home string) []Model {
 	if claudeModelsMemo.models != nil && claudeModelsMemo.key == key {
 		return append([]Model(nil), claudeModelsMemo.models...)
 	}
-	installed := cachedClaudeBinaryVersions(key.executable, key.binaryAt, key.binSize)
+	installed, scanOK := cachedClaudeBinaryVersions(key.executable, key.binaryAt, key.binSize)
 	models := claudeModelsWithInstalled(home, installed)
-	claudeModelsMemo.key, claudeModelsMemo.models = key, append([]Model{}, models...)
+	if scanOK {
+		claudeModelsMemo.key, claudeModelsMemo.models = key, append([]Model{}, models...)
+	}
 	return models
 }
 
@@ -155,7 +160,8 @@ func cachedClaudeModels(home string) []Model {
 // The account cache says which newest family versions are actually exposed;
 // the installed executable supplies the legacy rows that cache omits.
 func claudeModels(home, executable string) []Model {
-	return claudeModelsWithInstalled(home, readClaudeVersions(executable))
+	installed, _ := readClaudeVersions(executable)
+	return claudeModelsWithInstalled(home, installed)
 }
 
 func claudeModelsWithInstalled(home string, installed map[claudeVersion]struct{}) []Model {
@@ -318,14 +324,18 @@ func shownClaudeLegacy(version claudeVersion) bool {
 
 // readClaudeVersions scans in fixed memory because the native Claude Code
 // executable is large. The overlap keeps an identifier split across reads.
-func readClaudeVersions(path string) map[claudeVersion]struct{} {
+// ok is false only on transient I/O failures so callers do not cache a broken read.
+func readClaudeVersions(path string) (map[claudeVersion]struct{}, bool) {
 	out := map[claudeVersion]struct{}{}
 	if path == "" {
-		return out
+		return out, true
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return out
+		if os.IsNotExist(err) {
+			return out, true
+		}
+		return out, false
 	}
 	defer f.Close()
 
@@ -346,12 +356,12 @@ func readClaudeVersions(path string) map[claudeVersion]struct{} {
 		}
 		if readErr != nil {
 			if readErr != io.EOF {
-				return map[claudeVersion]struct{}{}
+				return map[claudeVersion]struct{}{}, false
 			}
 			break
 		}
 	}
-	return out
+	return out, true
 }
 
 func addClaudeVersions(out map[claudeVersion]struct{}, data []byte) {

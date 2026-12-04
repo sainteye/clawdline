@@ -2,6 +2,8 @@ package apiperformance
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -166,13 +168,17 @@ func TestPruneSlowNoopDoesNotReallocate(t *testing.T) {
 }
 
 func TestSlowRequestDetailSanitizesAndValidates(t *testing.T) {
-	got := sanitizeDetail("  repo=2ms ledger=14ms /secret/path;drop   rows=820ms  ")
+	got := sanitizeDetail("  repo=2ms ledger=14ms /secret/path;drop   rows=820ms  ", MaxSlowDetailBytes)
 	if got != "repo=2ms ledger=14ms secretpathdrop rows=820ms" {
 		t.Fatalf("sanitizeDetail = %q", got)
 	}
-	long := sanitizeDetail("a=" + string(make([]byte, MaxSlowDetailBytes+50)))
-	if len(long) > MaxSlowDetailBytes {
-		t.Fatalf("sanitizeDetail exceeded bound: len=%d", len(long))
+	long := sanitizeDetail("a="+strings.Repeat("x", MaxSlowDetailBytes+25), MaxSlowDetailBytes)
+	if len(long) != MaxSlowDetailBytes {
+		t.Fatalf("sanitizeDetail allowed-byte truncation len=%d, want %d", len(long), MaxSlowDetailBytes)
+	}
+	lowered := sanitizeDetail("repo=2ms ledger=14ms rows=820ms", 16)
+	if len(lowered) != 16 {
+		t.Fatalf("sanitizeDetail lowered bound len=%d, want 16 (%q)", len(lowered), lowered)
 	}
 	h := emptyHistory()
 	h.Slow = []SlowRequest{{AtMS: time.Now().UnixMilli(), Route: "GET /v1/x", Status: 200, DurationMS: 600, Detail: "bad/char;here"}}
@@ -182,5 +188,77 @@ func TestSlowRequestDetailSanitizesAndValidates(t *testing.T) {
 	h.Slow[0].Detail = "repo=1ms rows=599ms"
 	if err := validateHistory(h); err != nil {
 		t.Fatalf("expected valid Detail to pass validateHistory: %v", err)
+	}
+}
+
+func TestSlowRequestRetainsRouteNameWhenRouteTableOverflows(t *testing.T) {
+	rt := New(Options{
+		Dir:    t.TempDir(),
+		Build:  "test-overflow-slow",
+		Routes: 2,
+		Limit: func(name string) int64 {
+			if name == "slow_detail_bytes" {
+				return 20
+			}
+			return 0
+		},
+	})
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = rt.Close(ctx)
+	}()
+
+	now := time.Now()
+	rt.offer(event{at: now, route: "GET /v1/r1", status: 200, duration: 10 * time.Millisecond})
+	rt.offer(event{at: now, route: "GET /v1/r2", status: 200, duration: 10 * time.Millisecond})
+	rt.offer(event{at: now, route: "GET /v1/r3-overflow", detail: "repo=2ms ledger=14ms rows=900ms", status: 200, duration: 920 * time.Millisecond})
+
+	got, err := rt.Query(context.Background(), 1, time.Now())
+	if err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+	if len(got.RecentSlow) != 1 {
+		t.Fatalf("expected 1 slow row, got %+v", got.RecentSlow)
+	}
+	if got.RecentSlow[0].Route != "GET /v1/r3-overflow" {
+		t.Fatalf("expected real route name on overflow slow row, got %q", got.RecentSlow[0].Route)
+	}
+	if len(got.RecentSlow[0].Detail) != 20 {
+		t.Fatalf("expected runtime slow_detail_bytes=20 cap, got len=%d (%q)", len(got.RecentSlow[0].Detail), got.RecentSlow[0].Detail)
+	}
+	_ = fmt.Sprint
+}
+
+func TestBeginLongPollWaitExcludesIdleWaitButKeepsRealWork(t *testing.T) {
+	rt := New(Options{Dir: t.TempDir(), Build: "test-longpoll"})
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = rt.Close(ctx)
+	}()
+
+	op := rt.Begin("POST /v1/browser/host/poll")
+	ctx := WithObservedOperation(context.Background(), op)
+	endWait := BeginLongPollWait(ctx)
+
+	// While idle-waiting, the poll must not appear as an in-flight stuck request.
+	during, err := rt.Query(context.Background(), 1, time.Now())
+	if err != nil {
+		t.Fatalf("Query during wait: %v", err)
+	}
+	if len(during.Inflight) != 0 {
+		t.Fatalf("expected waiting long-poll to be excluded from Inflight, got %+v", during.Inflight)
+	}
+	time.Sleep(520 * time.Millisecond)
+	endWait()
+	op.Done(200, false)
+
+	after, err := rt.Query(context.Background(), 1, time.Now())
+	if err != nil {
+		t.Fatalf("Query after wait: %v", err)
+	}
+	if len(after.RecentSlow) != 0 {
+		t.Fatalf("expected idle wait to be subtracted so poll is not slow, got %+v", after.RecentSlow)
 	}
 }

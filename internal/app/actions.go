@@ -617,9 +617,12 @@ func (a Actions) deliverPictures(ctx context.Context, s session.Session, h ports
 		}
 		return nil
 	}
+	t := sendTimingOf(ctx)
 	// Paths are one line, typed in the terminal's own turn (D22).
 	byPath := func() error {
+		turnStart := time.Now()
 		release, err := a.turn(ctx, s)
+		t.addTurn(turnStart)
 		if err != nil {
 			return err
 		}
@@ -636,7 +639,9 @@ func (a Actions) deliverPictures(ctx context.Context, s session.Session, h ports
 		return byPath()
 	}
 
+	pasteStart := time.Now()
 	release, err := takePasteboard(ctx)
+	t.addTurn(pasteStart)
 	if err != nil {
 		return err
 	}
@@ -647,7 +652,9 @@ func (a Actions) deliverPictures(ctx context.Context, s session.Session, h ports
 	// terminal never waits for the pasteboard, so the two cannot wait on
 	// each other, and the pasteboard's own queue (1 + 4, then busy) is still
 	// the first thing a picture send meets.
+	turnStart := time.Now()
 	turn, err := a.turn(ctx, s)
+	t.addTurn(turnStart)
 	if err != nil {
 		return err
 	}

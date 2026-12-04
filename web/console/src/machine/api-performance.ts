@@ -1,5 +1,5 @@
 /** Owner-local request aggregates. This adapter never uses an operator endpoint. */
-export const LOCAL_PERFORMANCE_LIMITS = { bodyBytes: 2097152, points: 168, routes: 321, slowRows: 200, inflight: 512, refreshMs: 30000, timeoutMs: 6000 } as const
+export const LOCAL_PERFORMANCE_LIMITS = { bodyBytes: 2097152, points: 168, routes: 129, slowRows: 200, inflight: 512, refreshMs: 30000, timeoutMs: 6000 } as const
 export type Histogram = { bins: number[]; count: number; sum_ms: number; max_ms: number }
 export type LocalTotals = { completed: number; status_5xx: number; cancelled: number; stream_opened: number; stream_completed: number; finite_latency_ms: Histogram; stream_lifetime_ms: Histogram }
 export type LocalPoint = { start_ms: number; end_ms: number; state: "missing" | "partial" | "no_traffic" | "ok"; covered_seconds: number; totals: LocalTotals; source: { boot_id?: string; build?: string; mixed: boolean } }
