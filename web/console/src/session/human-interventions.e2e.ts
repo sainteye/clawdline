@@ -1029,7 +1029,7 @@ test("Secret Handoff pastes one-line and multi-line values without sending them 
   }
 })
 
-test("an English phone header keeps the Session's name", async () => {
+test("the English Session header keeps its name on phones and offers Close on desktop", async () => {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" })
   const { sessionId: id } = await browser.send("Target.attachToTarget", { targetId, flatten: true })
   const run = async (expression: string) => {
@@ -1040,20 +1040,27 @@ test("an English phone header keeps the Session's name", async () => {
   try {
     await fetch(origin + "/__fixture/reset")
     await browser.send("Page.enable", {}, id); await browser.send("Runtime.enable", {}, id)
-    await browser.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, id)
-    const mark = browser.loadCount; await browser.send("Page.navigate", { url: origin + "/?ui=en#session=" + SESSION }, id); await browser.loaded(id, mark)
-    const deadline = Date.now() + 8000
-    while (!(await run(`document.querySelector(".detail-head .name")?.textContent === "Delivery Session" && !!document.querySelector("#tx-end")`))) {
-      if (Date.now() > deadline) assert.fail("the Session header never showed")
-      await new Promise((r) => setTimeout(r, 50))
+    for (const [width, mobile] of [[390, true], [899, true], [900, false]] as const) {
+      await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 2, mobile }, id)
+      const mark = browser.loadCount
+      await browser.send("Page.navigate", { url: origin + "/?ui=en&width=" + width + "#session=" + SESSION }, id)
+      await browser.loaded(id, mark)
+      const deadline = Date.now() + 8000
+      while (!(await run(`document.querySelector(".detail-head .name")?.textContent === "Delivery Session"`))) {
+        if (Date.now() > deadline) assert.fail("the Session header never showed")
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      assert.equal(await run("innerWidth"), width)
+      assert.equal(await run(`document.querySelector("#tx-end")?.checkVisibility() ?? false`), !mobile, `the Close shortcut at ${width}px`)
+      const { nodes } = await browser.send("Accessibility.getFullAXTree", {}, id)
+      assert.equal(nodes.some((node: any) => node.role?.value === "button" && node.name?.value === "Close session"), !mobile)
+      if (width === 390) {
+        const name = await run(`(() => { const n = document.querySelector(".detail-head .name"); return { shown: n.clientWidth, needs: n.scrollWidth } })()`)
+        assert.ok(name.needs <= name.shown, `the Session's name needs ${name.needs}px and was given ${name.shown}px`)
+        assert.ok(!nodes.some((node: any) => node.role?.value === "button" && node.name?.value === "Show on this machine"))
+        assert.equal(await run(`document.documentElement.scrollWidth <= 390`), true)
+      }
     }
-    // A "Show on this machine" button once took 157 of 390 pixels and drew every name as "D…".
-    const name = await run(`(() => { const n = document.querySelector(".detail-head .name"); return { shown: n.clientWidth, needs: n.scrollWidth } })()`)
-    assert.ok(name.needs <= name.shown, `the Session's name needs ${name.needs}px and was given ${name.shown}px`)
-    const { nodes } = await browser.send("Accessibility.getFullAXTree", {}, id)
-    assert.ok(nodes.some((node: any) => node.role?.value === "button" && node.name?.value === "Close session"), "the icon-only button keeps its name")
-    assert.ok(!nodes.some((node: any) => node.role?.value === "button" && node.name?.value === "Show on this machine"), "the header no longer offers the machine button")
-    assert.equal(await run(`document.documentElement.scrollWidth <= 390`), true)
   } finally { await browser.send("Target.closeTarget", { targetId }) }
 })
 

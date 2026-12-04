@@ -921,9 +921,7 @@ function Tools({
       <HeaderOptions key={outputSessionKey(row)} options={[
         ...options,
         ...(browserTab ? [{ id: "browser", preview: <><i />{nextWord("browserChip")}</>, control: <BrowserChip onOpen={onBrowser} /> }] : []),
-        { id: "end", preview: <svg viewBox="0 0 14 14" aria-hidden="true">
-          <path d="M3.5 3.5l7 7M10.5 3.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-        </svg>, control:
+      ]} />
       <button
         className="chip"
         id="tx-end"
@@ -938,10 +936,8 @@ function Tools({
         <svg className="ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
           <path d="M3.5 3.5l7 7M10.5 3.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
         </svg>
-        <span id="tx-end-label">{T.webClose}</span>
+        <span>{T.webClose}</span>
       </button>
-        },
-      ]} />
       <div className="detail-actions">
         <button
           className="detail-more"
