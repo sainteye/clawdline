@@ -60,14 +60,18 @@ func prunePeerStoreIfPresent(ctx context.Context, dir string) {
 	}
 	st, err := peerstore.Open(dir)
 	if err != nil {
+		log.Printf("peerstore prune open failed: %v", err)
 		return
 	}
 	defer st.Close()
-	if rep, err := st.PruneTerminal(ctx, time.Now().UTC()); err == nil {
-		total := rep.InboxRetired + rep.OutboxRetired + rep.TaskStartsRetired + rep.RemoteTasksRetired
-		if total > 0 || rep.TombstonesEvicted > 0 {
-			log.Printf("peerstore prune: inbox=%d outbox=%d task_starts=%d remote_tasks=%d events=%d tombstones_evicted=%d",
-				rep.InboxRetired, rep.OutboxRetired, rep.TaskStartsRetired, rep.RemoteTasksRetired, rep.EventsRetired, rep.TombstonesEvicted)
-		}
+	rep, err := st.PruneTerminal(ctx, time.Now().UTC())
+	if err != nil {
+		log.Printf("peerstore prune failed: %v", err)
+		return
+	}
+	total := rep.InboxRetired + rep.OutboxRetired + rep.TaskStartsRetired + rep.RemoteTasksRetired
+	if total > 0 || rep.TombstonesEvicted > 0 {
+		log.Printf("peerstore prune: inbox=%d outbox=%d task_starts=%d remote_tasks=%d events=%d tombstones_evicted=%d",
+			rep.InboxRetired, rep.OutboxRetired, rep.TaskStartsRetired, rep.RemoteTasksRetired, rep.EventsRetired, rep.TombstonesEvicted)
 	}
 }

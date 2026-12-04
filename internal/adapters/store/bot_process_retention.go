@@ -98,6 +98,7 @@ func clearBotProcessBacklog(db *sql.DB, budget time.Duration, vacuum bool) (BotP
 		return out, err
 	}
 	if tables != 4 {
+		out.Finished = true
 		return out, nil
 	}
 	out.Finished = true
@@ -154,13 +155,18 @@ func openUpkeep(db *sql.DB, images *imageFiles, dbPath string) error {
 	if err := openReferenceImages(db, images); err != nil {
 		return err
 	}
-	openBotProcessBacklog(db)
+	if !openBotProcessBacklog(db) {
+		log.Printf("store: skipped open VACUUM (backlog_unfinished): deferring compaction to a later Open")
+		return nil
+	}
 	logOpenVacuum(maybeVacuumOnOpen(db, dbPath))
 	return nil
 }
 
-func openBotProcessBacklog(db *sql.DB) {
-	logBotProcessCleanup(clearBotProcessBacklog(db, BotProcessOpenBudgetLimit, false))
+func openBotProcessBacklog(db *sql.DB) bool {
+	out, err := clearBotProcessBacklog(db, BotProcessOpenBudgetLimit, false)
+	logBotProcessCleanup(out, err)
+	return err == nil && out.Finished
 }
 
 // maintainBotProcessBacklog deletes what Open's budget left, without VACUUM.

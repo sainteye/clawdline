@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/transcript"
 )
 
 // Retention: what the outbox and the receipts may forget, and when.
@@ -115,16 +118,93 @@ func (s *Store) PruneBrokerNotices(ctx context.Context, now time.Time) (int64, e
 	  ORDER BY acknowledged_at ASC LIMIT ?)`, cutoff, RetentionPruneBatchLimit)
 }
 
-// CompactMissingUsageTranscripts shrinks only the rebuildable state JSON of
-// transcript_missing rows older than UsageTranscriptMissingCompactSecondsLimit.
-// Rows themselves and all lineage, totals, and coverage columns are preserved
-// so historical usage_daily queries remain identical.
+// CompactMissingUsageTranscripts shrinks only the large parser-cursor and
+// daily-map portions of transcript_missing rows older than
+// UsageTranscriptMissingCompactSecondsLimit while preserving DailyProjectVersion
+// (so usageDue converges without rewriting) and every summary field read by
+// FoldSession (Calls, WaitCalls, SidechainCalls, Compactions, PeakContext,
+// CallsAbove, Above, Composition). Rows, lineage, spent, measured, and
+// usage_daily summaries remain intact.
 func (s *Store) CompactMissingUsageTranscripts(ctx context.Context, now time.Time) (int64, error) {
 	cutoff := now.Add(-UsageTranscriptMissingCompactSecondsLimit * time.Second).UnixNano()
-	return s.prune(ctx, `UPDATE usage_transcripts SET state = '{}' WHERE rowid IN (
-	  SELECT rowid FROM usage_transcripts
-	  WHERE reason = ? AND read_at > 0 AND read_at < ? AND state <> '{}'
-	  ORDER BY read_at ASC LIMIT ?)`, UsageTranscriptMissing, cutoff, RetentionPruneBatchLimit)
+	type candidate struct {
+		rowid int64
+		raw   string
+	}
+	rows, err := s.rd.QueryContext(ctx, `SELECT rowid, state FROM usage_transcripts
+	  WHERE reason = ? AND read_at > 0 AND read_at < ?
+	    AND COALESCE(json_extract(state, '$.compacted'), 0) = 0
+	  ORDER BY read_at ASC LIMIT ?`, UsageTranscriptMissing, cutoff, RetentionPruneBatchLimit)
+	if err != nil {
+		return 0, err
+	}
+	var list []candidate
+	for rows.Next() {
+		var c candidate
+		if err := rows.Scan(&c.rowid, &c.raw); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		list = append(list, c)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+	if len(list) == 0 {
+		return 0, nil
+	}
+	var updated int64
+	err = s.write(ctx, func(tx *sql.Tx) (int64, error) {
+		for _, c := range list {
+			compacted := compactUsageStateJSON(c.raw)
+			res, err := tx.ExecContext(ctx,
+				`UPDATE usage_transcripts SET state = ? WHERE rowid = ? AND reason = ?`,
+				compacted, c.rowid, UsageTranscriptMissing)
+			if err != nil {
+				return updated, err
+			}
+			if n, err := res.RowsAffected(); err == nil {
+				updated += n
+			}
+		}
+		return updated, nil
+	})
+	return updated, err
+}
+
+func compactUsageStateJSON(raw string) string {
+	var st transcript.LedgerState
+	_ = json.Unmarshal([]byte(raw), &st)
+	dpv := st.DailyProjectVersion
+	if dpv == 0 {
+		dpv = 1
+	}
+	slim := struct {
+		transcript.LedgerState
+		Compacted bool `json:"compacted,omitempty"`
+	}{
+		LedgerState: transcript.LedgerState{
+			DailyProjectVersion: dpv,
+			Assistant:           st.Assistant,
+			Model:               st.Model,
+			Calls:               st.Calls,
+			WaitCalls:           st.WaitCalls,
+			SidechainCalls:      st.SidechainCalls,
+			Compactions:         st.Compactions,
+			PeakContext:         st.PeakContext,
+			CallsAbove:          st.CallsAbove,
+			Above:               st.Above,
+			Composition:         st.Composition,
+		},
+		Compacted: true,
+	}
+	b, err := json.Marshal(slim)
+	if err != nil {
+		return `{"daily_project_version":1,"compacted":true}`
+	}
+	return string(b)
 }
 
 // PruneFailedWorkflows deletes at most RetentionPruneBatchLimit failed
