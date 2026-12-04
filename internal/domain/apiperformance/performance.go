@@ -44,7 +44,7 @@ func HardLimits() map[string]int64 {
 		"minutes": MaxMinutes, "hours": MaxHours, "readers": MaxReaders, "active": MaxActive,
 		"query_bytes": MaxQueryBytes, "query_seconds": MaxQuerySeconds, "store": MaxStoreBytes,
 		"snapshot": MaxSnapshotBytes, "retention": MaxRetentionSeconds, "catchup": MaxCatchupSeconds,
-		"slow_rows": MaxSlowRows}
+		"slow_rows": MaxSlowRows, "slow_detail_bytes": MaxSlowDetailBytes}
 }
 
 // HistogramBoundsMS are inclusive upper bounds; the last bin is unbounded.
@@ -136,6 +136,7 @@ type event struct {
 	at                        time.Time
 	route                     string
 	caller                    string
+	detail                    string
 	status                    int
 	duration                  time.Duration
 	stream, cancelled, opened bool
@@ -286,6 +287,10 @@ func (h *history) observe(e event, routeCap int) {
 	if !h.Routes[e.route] && len(h.Routes) >= routeCap && floor(at, 60000) > floor(h.Watermark, 60000) {
 		h.prune(at)
 	}
+	rawRoute := e.route
+	if int64(len(rawRoute)) > h.bound("route_bytes") || rawRoute == "" {
+		rawRoute = "OTHER (overflow)"
+	}
 	if !h.Routes[e.route] {
 		if len(h.Routes) >= routeCap || int64(len(e.route)) > h.bound("route_bytes") || e.route == "" || e.route == "OTHER (overflow)" {
 			e.route = "OTHER (overflow)"
@@ -301,7 +306,7 @@ func (h *history) observe(e event, routeCap int) {
 		t.observe(e)
 		b.Routes[e.route] = t
 	}
-	h.recordSlow(at, e)
+	h.recordSlow(at, e, rawRoute)
 	h.prune(at)
 }
 
@@ -418,14 +423,22 @@ func (r *Runtime) Done() <-chan struct{} { return r.done }
 
 func (r *Runtime) Limit(name string) int64 { return r.limits[name] }
 
+// Operation tracks one active HTTP request for a Runtime. All methods on an
+// Operation (SetCaller, SetDetail, BeginWait and its returned closer,
+// OpenStream, Done, DoneWithCaller) must be called from the request's owning
+// goroutine.
 type Operation struct {
-	runtime  *Runtime
-	start    time.Time
-	slot     int
-	route    string
-	caller   string
-	stream   bool
-	finished bool
+	runtime   *Runtime
+	start     time.Time
+	slot      int
+	route     string
+	caller    string
+	detail    string
+	waitNanos int64
+	waitDepth int
+	waitStart time.Time
+	stream    bool
+	finished  bool
 }
 
 // Begin records active work without keeping a request, identifier or context.
@@ -456,37 +469,12 @@ func (r *Runtime) Begin(route string) *Operation {
 	return o
 }
 
-// SetCaller records the sanitized caller category for inflight inspection and
-// slow-request logging.
-func (o *Operation) SetCaller(caller string) {
-	if o == nil || o.finished {
-		return
-	}
-	c := sanitizeCaller(caller)
-	o.caller = c
-	if o.slot >= 0 {
-		o.runtime.activeMeta[o.slot].Store(&activeEntry{
-			startedMS: o.start.UnixMilli(),
-			route:     o.route,
-			caller:    c,
-			stream:    o.stream,
-		})
-	}
-}
-
 func (o *Operation) OpenStream() {
 	if o == nil || o.stream || o.finished {
 		return
 	}
 	o.stream = true
-	if o.slot >= 0 {
-		o.runtime.activeMeta[o.slot].Store(&activeEntry{
-			startedMS: o.start.UnixMilli(),
-			route:     o.route,
-			caller:    o.caller,
-			stream:    true,
-		})
-	}
+	o.publishMeta()
 	o.runtime.streams.Add(1)
 	o.runtime.offer(event{at: time.Now(), route: o.route, caller: o.caller, opened: true})
 }
@@ -517,7 +505,16 @@ func (o *Operation) DoneWithCaller(status int, cancelled bool, caller string) {
 	if o.stream {
 		r.streams.Add(-1)
 	}
-	r.offer(event{at: time.Now(), route: o.route, caller: o.caller, status: status, cancelled: cancelled, duration: time.Since(o.start), stream: o.stream})
+	if o.waitDepth > 0 {
+		o.waitNanos += time.Since(o.waitStart).Nanoseconds()
+		o.waitDepth = 0
+		o.waitStart = time.Time{}
+	}
+	work := time.Since(o.start) - time.Duration(o.waitNanos)
+	if work < 0 {
+		work = 0
+	}
+	r.offer(event{at: time.Now(), route: o.route, caller: o.caller, detail: o.detail, status: status, cancelled: cancelled, duration: work, stream: o.stream})
 }
 
 func (r *Runtime) offer(e event) {

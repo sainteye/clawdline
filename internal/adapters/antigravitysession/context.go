@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravityacp"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // LaunchContext is immutable daemon-prepared context, never browser input.
@@ -86,4 +87,42 @@ func (c *conversation) cleanReplayContext(u *antigravityacp.SessionUpdate) {
 	if u.Text == legacy || u.Text == inlineContext(c.launchContext.Text, original) {
 		u.Text = original
 	}
+}
+
+// The native usage update can precede session/new. Keep its identity alongside
+// the sample until the opening reply names the conversation we own.
+func (c *conversation) captureOpeningContext(frame json.RawMessage) {
+	var envelope struct {
+		Params struct {
+			SessionID string `json:"sessionId"`
+			Update    struct {
+				Kind string `json:"sessionUpdate"`
+			} `json:"update"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(frame, &envelope) != nil || envelope.Params.Update.Kind != "usage_update" {
+		return
+	}
+	id := envelope.Params.SessionID
+	if bound := c.client.SessionID(); bound != "" && bound != id {
+		return
+	}
+	if update, err := antigravityacp.DecodeSessionUpdate(frame, id); err == nil && update.Context != nil {
+		c.openingContextID = id
+		c.context, c.contextKnown = *update.Context, true
+	}
+}
+
+// ContextUsage reads the last native context sample for this conversation.
+func (h *Host) ContextUsage(s session.Session) (antigravityacp.ContextUsage, bool) {
+	c, err := h.lookup(s)
+	if err != nil {
+		return antigravityacp.ContextUsage{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.hidden || !c.contextKnown || c.context.Size <= 0 {
+		return antigravityacp.ContextUsage{}, false
+	}
+	return c.context, true
 }

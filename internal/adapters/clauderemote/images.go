@@ -8,12 +8,28 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
+	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 func (c *Client) SendRemoteImages(ctx context.Context, s session.Session, text string, images []string, check func() error) error {
 	ctx, cancel := context.WithTimeout(ctx, RequestSecondsLimit*time.Second)
 	defer cancel()
+	timing := ports.RemoteImageTimingOf(ctx)
+	if timing != nil {
+		timing.Measured = true
+	}
+	prepStart := time.Now()
+	prepRecorded := false
+	recordPrep := func() {
+		if !prepRecorded {
+			prepRecorded = true
+			if timing != nil {
+				timing.Prepare += time.Since(prepStart)
+			}
+		}
+	}
+	defer recordPrep()
 	if len(images) == 0 || len(images) > artifacts.ProductionPolicy.MaxImagesPerMessage {
 		return terminal.Unsent{Why: "Remote Control image count is invalid"}
 	}
@@ -38,5 +54,11 @@ func (c *Client) SendRemoteImages(ctx context.Context, s session.Session, text s
 	if len(content) == 0 {
 		return errors.New("Remote Control has no message content")
 	}
-	return c.submit(ctx, s, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}, check)
+	recordPrep()
+	submitStart := time.Now()
+	err := c.submit(ctx, s, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}, check)
+	if timing != nil {
+		timing.Submit += time.Since(submitStart)
+	}
+	return err
 }

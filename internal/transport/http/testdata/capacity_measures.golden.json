@@ -2963,6 +2963,11 @@
     "Note": true
   },
   {
+    "Name": "console.local_performance_inflight",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "console.local_performance_points",
     "Known": true,
     "Note": true
@@ -2974,6 +2979,11 @@
   },
   {
     "Name": "console.local_performance_routes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "console.local_performance_slow_rows",
     "Known": true,
     "Note": true
   },
@@ -3557,6 +3567,11 @@
   },
   {
     "Name": "diagnostics.api_routes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "diagnostics.api_slow_detail_bytes",
     "Known": true,
     "Note": true
   },

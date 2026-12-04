@@ -92,7 +92,23 @@ func (s *Server) receipted(w http.ResponseWriter, r *http.Request, k store.Recei
 // rather than answering retries (see scopeSessions).
 func (s *Server) receiptedFor(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
 	policy store.ReceiptPolicy, file func(status int) bool, body func(http.ResponseWriter)) {
+	s.receiptedForTimed(w, r, k, digest, policy, file, nil, body)
+}
+
+func (s *Server) receiptedForTimed(w http.ResponseWriter, r *http.Request, k store.ReceiptKey, digest string,
+	policy store.ReceiptPolicy, file func(status int) bool, wt *writeStageTiming, body func(http.ResponseWriter)) {
 	ctx := r.Context()
+	claimStart := time.Now()
+	claimRecorded := false
+	recordClaim := func() {
+		if !claimRecorded {
+			claimRecorded = true
+			if wt != nil {
+				wt.receipt += time.Since(claimStart)
+			}
+		}
+	}
+	defer recordClaim()
 	deadline := time.Now().Add(receiptWait)
 	for {
 		claim, err := s.store.ClaimReceipt(ctx, k, digest, policy, time.Now())
@@ -160,22 +176,32 @@ func (s *Server) receiptedFor(w http.ResponseWriter, r *http.Request, k store.Re
 		}
 		break
 	}
+	recordClaim()
 	rec := &recorder{header: http.Header{}}
 	body(rec)
 	// Filed, released and answered even if the caller has gone: the answer
 	// is the request's, not the connection's.
+	fileStart := time.Now()
 	keep := context.WithoutCancel(ctx)
 	if rec.status == 0 || !file(rec.status) {
 		// Nothing was written — the caller left while it queued — or the
 		// answer is about this moment: the key is given back.
 		_ = s.store.ReleaseReceipt(keep, k)
+		if wt != nil {
+			wt.receipt += time.Since(fileStart)
+		}
 		if rec.status == 0 {
 			return
 		}
-	} else if err := s.store.CompleteReceipt(keep, k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()}); err != nil {
-		// The effect happened and its answer could not be filed; the caller
-		// still gets it, and a retry finds the reservation this process holds.
-		rec.header.Set("Idempotent-Unfiled", "true")
+	} else {
+		if err := s.store.CompleteReceipt(keep, k, store.ReceiptAnswer{Status: rec.status, Body: rec.body.Bytes()}); err != nil {
+			// The effect happened and its answer could not be filed; the caller
+			// still gets it, and a retry finds the reservation this process holds.
+			rec.header.Set("Idempotent-Unfiled", "true")
+		}
+		if wt != nil {
+			wt.receipt += time.Since(fileStart)
+		}
 	}
 	markRefusalCode(w, rec.refusalCode)
 	markRefusalRule(w, rec.refusalRule)

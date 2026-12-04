@@ -1,5 +1,5 @@
 import {useState} from "react"
-import {roundRunning,type DiscoveryAction,type DiscoveryDiscarded,type DiscoveryRound,type DiscoveryRule} from "./discovery-model"
+import {discoveryRoundStatus,type DiscoveryAction,type DiscoveryDiscarded,type DiscoveryRound,type DiscoveryRule} from "./discovery-model"
 import {type DiscoveryRead,useDiscoveryPage} from "./discovery-reads"
 import {discoveryWord as tr} from "./discovery-copy"
 
@@ -25,7 +25,7 @@ function RoundHistory({project,read,revision}:{project:string;read:DiscoveryRead
     <DiscardHistory round={discards} read={read} revision={revision}/>
   </>
   return <><ul>{rounds.items.map(round=><li key={round.id}><strong>{round.focus}</strong>
-    <span>{tr(roundRunning(round)?"running":round.status)} · {tr("found",{count:round.progress.found})} · {tr("discardedCount",{count:round.progress.discarded})}</span>
+    <span>{tr(discoveryRoundStatus(round))} · {tr("found",{count:round.progress.found})} · {tr("discardedCount",{count:round.progress.discarded})}</span>
     {round.started_at&&<time dateTime={round.started_at}>{new Date(round.started_at).toLocaleString()}</time>}
     {round.progress.discarded>0&&<button type="button" className="pa-pill" onClick={()=>setDiscards(round.id)}>{tr("discarded")}</button>}
   </li>)}</ul><DiscoveryPageControls page={rounds}/></>

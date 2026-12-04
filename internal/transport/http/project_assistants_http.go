@@ -31,7 +31,7 @@ type projectAssistantHTTPOptions struct {
 	HookPublicURL func(context.Context, string, string) string
 	MachineID     string
 	Status        func(context.Context) (pa.SourceStatus, error)
-	ProjectLabels func() map[string]string
+	ProjectLabels func(projectIDs []string) map[string]string
 	// Attachments keeps the pictures sent to Bots.
 	Attachments projectassistantstore.Attachments
 	Outputs     projectassistantstore.Outputs

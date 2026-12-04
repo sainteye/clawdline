@@ -5,35 +5,50 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
+	"github.com/sainteye/clawdline/internal/adapters/store"
 	board "github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 type discoveryFixtureSession struct {
 	paServerSession
-	open   app.OpenRequest
-	result chan error
-	run    func(context.Context, app.OpenRequest) error
+	open    app.OpenRequest
+	result  chan error
+	run     func(context.Context, app.OpenRequest) error
+	handoff chan app.PromptRequest
 }
 
-func (s *discoveryFixtureSession) Send(context.Context, app.PromptRequest) (app.PendingPrompt, error) {
-	return discoveryFixturePending{s}, nil
+func (s *discoveryFixtureSession) Send(_ context.Context, q app.PromptRequest) (app.PendingPrompt, error) {
+	return discoveryFixturePending{s, q}, nil
 }
 
-type discoveryFixturePending struct{ session *discoveryFixtureSession }
+type discoveryFixturePending struct {
+	session *discoveryFixtureSession
+	prompt  app.PromptRequest
+}
 
 func (p discoveryFixturePending) Wait(ctx context.Context) (app.PromptResult, error) {
 	s := p.session
+	if pa.DiscoveryHandoffWork(p.prompt.Turn) != "" && s.handoff != nil {
+		s.handoff <- p.prompt
+		return app.PromptResult{FinalText: "開始做：從工具列開啟專案指南"}, nil
+	}
 	err := s.run(ctx, s.open)
 	s.result <- err
 	return app.PromptResult{FinalText: "Discovery work was recorded."}, err
@@ -74,8 +89,8 @@ func runDiscoveryFixtureRound(ctx context.Context, open app.OpenRequest) error {
 	finding := work.DiscoveryFinding{Type: "workflow", Topic: "guide-navigability", Before: work.DiscoveryEvidence{Steps: []string{"Open Help", "Open Project guide"}},
 		After: work.DiscoveryEvidence{Steps: []string{"Open Project guide"}, Seconds: &seconds}, Benefit: "One fewer step",
 		Source: "guide.html", SourceKind: "docs", Size: "small"}
-	q := app.DiscoveryRequest{Action: "submit", ID: "one-finding", Finding: &finding, Title: "Open the project guide from the toolbar",
-		Acceptance: "The toolbar guide link opens the Project guide.", Description: "Add a guide link to the toolbar.", AfterOutputID: output.ID}
+	q := app.DiscoveryRequest{Action: "submit", ID: "one-finding", Finding: &finding, Title: "從工具列開啟專案指南",
+		Acceptance: "工具列的指南連結會開啟專案指南。", Description: "在工具列新增專案指南連結。", AfterOutputID: output.ID}
 	for range 2 {
 		got, err := tool.Discovery(ctx, q)
 		if err != nil || got.(map[string]string)["status"] != "pending" {
@@ -99,14 +114,40 @@ func runDiscoveryFixtureRound(ctx context.Context, open app.OpenRequest) error {
 	if err != nil || got.(map[string]string)["reason"] != "missing_information" {
 		return fmt.Errorf("record blank description: %v: %w", got, err)
 	}
+	if _, err := os.Stat(filepath.Join(open.Directory, "after.png")); err == nil {
+		before, err := open.Tools.(app.OutputTools).PublishOutput(ctx, "capture-before", app.OutputRequest{Path: filepath.Join(open.Directory, "before.png")})
+		if err != nil {
+			return err
+		}
+		after, err := open.Tools.(app.OutputTools).PublishOutput(ctx, "capture-after", app.OutputRequest{Path: filepath.Join(open.Directory, "after.png")})
+		if err != nil {
+			return err
+		}
+		for _, topic := range []string{"toolbar-guide", "sidebar-guide"} {
+			finding.Topic = topic
+			q.ID, q.Title, q.Description = topic, "同頁截圖呈現指南入口", "在同一畫面顯示指南入口。"
+			q.BeforeOutputID, q.AfterOutputID, q.SameSurface = before.ID, after.ID, true
+			got, err := tool.Discovery(ctx, q)
+			if err != nil || got.(map[string]string)["status"] != "pending" {
+				return fmt.Errorf("record same-screen pair: %v: %w", got, err)
+			}
+		}
+
+	}
+
 	return nil
 }
 
 func TestDiscoveryRoundWorkerFindingAndJudgment(t *testing.T) {
-	f := newPAServerFixture(t, true)
+	t.Run("takeover off", func(t *testing.T) { exerciseDiscoveryJudgment(t, false) })
+	t.Run("takeover on", func(t *testing.T) { exerciseDiscoveryJudgment(t, true) })
+}
+
+func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 	t.Setenv("CLAWDLINE_ISOLATED", "1")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAWDLINE_NEXT_DIR", t.TempDir())
+	f := newPAServerFixture(t, true)
 	for name, html := range map[string]string{
 		"guide.html": "<!doctype html><title>Project guide</title><a href='help.html'>Help</a>",
 		"mock.html":  "<!doctype html><title>Guide mockup</title><button>Project guide</button>",
@@ -115,14 +156,48 @@ func TestDiscoveryRoundWorkerFindingAndJudgment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if takeOver {
+		for n, name := range []string{"before.png", "after.png"} {
+			frame := image.NewRGBA(image.Rect(0, 0, 16, 12))
+			frame.Set(2, 3, color.RGBA{R: 255, G: uint8(n), A: 255})
+			var image bytes.Buffer
+			if err := png.Encode(&image, frame); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(f.project, name), image.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	queued, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseReply := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseReply()
+	run := func(ctx context.Context, open app.OpenRequest) error {
+		err := runDiscoveryFixtureRound(ctx, open)
+		if err == nil && open.Bot.Key == f.key {
+			close(queued)
+			<-release
+		}
+		return err
+	}
+
 	results := make(chan error, 2)
+	handoff := make(chan app.PromptRequest, 2)
 	f.s.projectAssistants.provider = func() (app.Provider, error) {
 		return paServerProvider{open: func(_ context.Context, q app.OpenRequest) (app.ProviderSession, error) {
-			return &discoveryFixtureSession{open: q, result: results, run: runDiscoveryFixtureRound}, nil
+			return &discoveryFixtureSession{open: q, result: results, run: run, handoff: handoff}, nil
 		}}, nil
 	}
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
+	if !takeOver {
+		original := f.get(t, f.local).Bot
+		settings := map[string]any{"name": original.Name, "appearance": original.Appearance, "instructions": original.Instructions.Text,
+			"expected_version": original.Version, "work_review": "off"}
+		paServerOK(t, f.request(t, "PATCH", "/v1/project-assistants/"+f.key.BotID, f.local,
+			map[string]any{"command": f.command(pa.EditOperation, "disable-takeover"), "settings": settings}))
+	}
 	root := "/v1/project-assistants/" + f.key.BotID + "/discovery"
 	read := func(collection, project, round, group string, target any) {
 		t.Helper()
@@ -143,6 +218,18 @@ func TestDiscoveryRoundWorkerFindingAndJudgment(t *testing.T) {
 		t.Fatalf("discovery showed before a round: %v", projects)
 	}
 	paServerOK(t, f.send(t, f.local, "start-discovery"))
+	select {
+	case <-queued:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the discovery round did not queue behind the Bot reply")
+	}
+	var rounds struct{ Items []work.DiscoveryRound }
+	read("rounds", "", "", "", &rounds)
+	if len(rounds.Items) != 1 || rounds.Items[0].Status != "waiting" || !rounds.Items[0].WaitingForReply {
+		t.Fatalf("queued round lacks its reason: %+v", rounds.Items)
+	}
+	releaseReply()
+
 	for range 2 {
 		select {
 		case err := <-results:
@@ -153,7 +240,6 @@ func TestDiscoveryRoundWorkerFindingAndJudgment(t *testing.T) {
 			t.Fatal("discovery worker did not finish")
 		}
 	}
-	var rounds struct{ Items []work.DiscoveryRound }
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		read("rounds", "", "", "", &rounds)
@@ -166,16 +252,23 @@ func TestDiscoveryRoundWorkerFindingAndJudgment(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	round := rounds.Items[0]
-	if round.CardMessageID == "" || round.Pending != 1 || round.Progress.Found != 1 || round.Progress.Discarded != 3 || round.Progress.LookingAt != "Opening project guide" {
+	found := 1
+	if takeOver {
+		found = 3
+	}
+	if round.CardMessageID == "" || round.Pending != found || round.Progress.Found != found || round.Progress.Discarded != 3 || round.Progress.LookingAt != "Opening project guide" {
 		t.Fatalf("round facts %+v", round)
 	}
 
 	var findings struct{ Items []work.DiscoveryProposal }
 	read("findings", round.ProjectID, "", "pending", &findings)
-	if len(findings.Items) != 1 || findings.Items[0].Finding.After.Asset == nil {
+	if len(findings.Items) != found || findings.Items[0].Finding.After.Asset == nil {
 		t.Fatalf("pending findings: %+v", findings.Items)
 	}
 	finding := findings.Items[0]
+	if finding.Finding.After.Comparable != takeOver || takeOver && (!findings.Items[1].Finding.After.Comparable || findings.Items[2].Finding.After.Comparable) {
+		t.Fatalf("same-screen pair must lead the illustration: %+v", findings.Items)
+	}
 	asset := finding.Finding.After.Asset
 	output := f.request(t, "GET", "/v1/project-assistants/"+asset.WorkerID+"/output?machine_id="+f.key.MachineID+
 		"&conversation_id="+round.ID+"&message_id="+asset.MessageID+"&id="+asset.OutputID+"&artifact_id=&offset=0", f.local, nil)
@@ -243,6 +336,79 @@ func TestDiscoveryRoundWorkerFindingAndJudgment(t *testing.T) {
 	read("findings", round.ProjectID, "", "judged", &findings)
 	if len(findings.Items) != 1 || findings.Items[0].State != "accepted" || findings.Items[0].WorkID == "" {
 		t.Fatalf("accepted findings: %+v", findings.Items)
+	}
+	linked := findings.Items[0].Work
+	if linked == nil || linked.WorkID != findings.Items[0].WorkID || linked.State != "workCreated" {
+		t.Fatalf("linked work: %+v", linked)
+	}
+	var cards struct{ Items []work.DiscoveryRound }
+	wireCards := wire(4, map[string]any{"type": "project-assistants.discovery", "request": "discovery-card", "collection": "cards",
+		"project_id": "", "round_id": fmt.Sprintf("[%q]", round.CardMessageID), "group": "", "type_filter": "", "offset": 0})
+	if !wireCards.OK() || !bytes.Contains(wireCards.Payload, []byte(linked.WorkID)) {
+		t.Fatalf("Cloud card did not follow the linked item: %d %s", wireCards.Status, wireCards.Payload)
+	}
+	read("cards", "", fmt.Sprintf("[%q]", round.CardMessageID), "", &cards)
+	if len(cards.Items) != 1 || cards.Items[0].Status != "succeeded" || cards.Items[0].Progress.Found != found || cards.Items[0].Progress.Discarded != 3 || cards.Items[0].Work == nil {
+		t.Fatalf("round card did not follow the round: %+v", cards.Items)
+	}
+	if takeOver {
+		tail, err := f.s.store.DiscoveryProposals(t.Context(), f.key.MachineID, f.key.BotID, round.ProjectID, "", "pending", finding.ID, 1)
+		if err != nil || len(tail) != 1 || !tail[0].Finding.After.Comparable || tail[0].ID == finding.ID {
+			t.Fatalf("judging the page boundary skipped the next comparable finding: %+v %v", tail, err)
+		}
+		select {
+		case prompt := <-handoff:
+			if prompt.Turn.Origin != pa.HostNoticeOrigin || pa.DiscoveryHandoffWork(prompt.Turn) != linked.WorkID ||
+				!strings.Contains(prompt.Text, finding.ID) || !strings.Contains(prompt.Text, asset.OutputID) {
+				t.Fatalf("wrong handoff: %+v", prompt)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("accepted discovery did not reach the Bot")
+		}
+		rows, err := f.s.store.Effects(t.Context(), work.DiscoveryHandoffEffect, linked.WorkID)
+		if err != nil || len(rows) != 1 || rows[0].Outcome != "admitted" {
+			t.Fatalf("replay changed the one handoff effect: %+v %v", rows, err)
+		}
+		select {
+		case <-handoff:
+			t.Fatal("repeat accept prompted the Bot twice")
+		default:
+		}
+		if undone := write(f.local, "undo", finding.Version+1, false); undone.Code != http.StatusConflict {
+			t.Fatalf("undo removed the item after the Bot began: %d %s", undone.Code, undone.Body)
+		}
+		for _, phase := range []work.Phase{work.PhaseImplementing, work.PhaseDone} {
+			if err := f.s.store.WriteWorkV2(t.Context(), func(tx *store.WorkV2Tx) error {
+				item, err := tx.Item(linked.WorkID)
+				if err != nil {
+					return err
+				}
+				next := item
+				next.Phase = phase
+				payload := fmt.Sprintf(`{"to":%q,"deployment":"Verified fixture deployment"}`, phase)
+				return tx.PutItem(item, next, "item.phase_changed", "fixture", payload)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			read("findings", round.ProjectID, "", "judged", &findings)
+			got := findings.Items[0].Work.State
+			want := "implementing"
+			if phase == work.PhaseDone {
+				want = "deployed"
+			}
+			if got != want {
+				t.Fatalf("phase %s projected %s, want %s", phase, got, want)
+			}
+		}
+		return
+	}
+	if linked.Handoff != "off" {
+		t.Fatalf("disabled takeover was not shown: %+v", linked)
+	}
+	select {
+	case <-handoff:
+		t.Fatal("disabled takeover prompted the Bot")
+	default:
 	}
 	paServerOK(t, write(f.local, "undo", finding.Version+1, false))
 	paServerOK(t, write(f.local, "revisit", finding.Version+2, false))

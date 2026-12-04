@@ -161,7 +161,7 @@ func TestDescriptorAdvertisesPinnedReadOnlyDetailOnlyWhenWired(t *testing.T) {
 		publisher.ReadContentV1 = wired
 		publisher.firstPass(context.Background())
 		machine := out.payload(t, "orch/mac-01")["machine"].(map[string]any)
-		for _, capability := range []string{"read_content_v1", "info_summary_v1"} {
+		for _, capability := range []string{"read_content_v1", "info_summary_v1", "bot_catalog_fast_reads_v1"} {
 			if got, present := machine[capability]; present != wired || wired && got != true {
 				t.Fatalf("wired=%v capability=%s machine=%v", wired, capability, machine)
 			}

@@ -733,6 +733,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `diagnostics.api_retention` | 608400 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `diagnostics.api_route_bytes` | 256 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.api_routes` | 128 | `rows` | `refuse` | `diagnostics` | — |
+| `diagnostics.api_slow_detail_bytes` | 160 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.api_slow_rows` | 200 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `diagnostics.api_snapshot` | 33554432 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.api_store` | 67108864 | `bytes` | `refuse` | `diagnostics` | — |

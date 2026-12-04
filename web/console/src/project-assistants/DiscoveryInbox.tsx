@@ -5,16 +5,18 @@ import {InboxIcon} from "./DiscoveryIcon"
 import type {ChatToolEntryState} from "./ChatToolEntry"
 import type {SourceClient} from "./client"
 import {authorized,errorCode} from "./client"
-import {discoveryBadge,roundRunning,type DiscoveryQuery,type DiscoveryPage,type DiscoveryProject,type DiscoveryRound} from "./discovery-model"
+import {discoveryBadge,discoveryRoundStatus,roundRunning,type DiscoveryQuery,type DiscoveryPage,type DiscoveryProject,type DiscoveryRound} from "./discovery-model"
 import {discoveryWord as tr} from "./discovery-copy"
+import {DiscoveryWorkStatus} from "./DiscoveryWorkStatus"
+import type {OpenWorkDestination} from "./work-destination"
 import {DiscoveryWorkspace} from "./DiscoveryWorkspace"
 import "./discovery.css"
 
-export function useDiscoveryInbox({source,current,key,enabled,writable,sequence,messages}:{
+export function useDiscoveryInbox({source,current,key,enabled,writable,sequence,messages,openWork,takeoverOff}:{
   source:SourceClient;current:()=>readonly SourceClient[];key:ProjectAssistantBotKey
-  enabled:boolean;writable:boolean;sequence:number;messages:readonly ProjectAssistantMessage[]
+  enabled:boolean;writable:boolean;sequence:number;messages:readonly ProjectAssistantMessage[];openWork?:OpenWorkDestination;takeoverOff:boolean
 }) {
-  const [open,setOpen]=useState<{project?:string}|null>(null)
+  const [open,setOpen]=useState<{project?:string;finding?:string}|null>(null)
   const [seenError,setSeenError]=useState("")
   const owner=JSON.stringify([identityOf(source),source.authorizationRevision,key])
   const enabledRead=enabled&&source.discoverySource?.canDiscovery?.()&&source.discoverySource.discovery
@@ -27,24 +29,21 @@ export function useDiscoveryInbox({source,current,key,enabled,writable,sequence,
   const {pending,running,done}=discoveryBadge(projects)
   const cardQuery=(ids:string[],offset:number,signal:AbortSignal)=>
     discover<DiscoveryPage<DiscoveryRound>>({collection:"cards",round_id:JSON.stringify(ids),offset},signal)
-  const cards=useRead(enabledRead&&projects.length?JSON.stringify([
-    owner,messages[0]?.id,messages.at(-1)?.id,projects.map(p=>[p.id,p.rounds]),
+  const messagesWithCards=messages.filter(m=>m.kind==="user"||m.kind==="notice").map(m=>m.id)
+  const cards=useRead(enabledRead&&projects.length&&messagesWithCards.length?JSON.stringify([
+    owner,messagesWithCards,projects.map(p=>[p.id,p.rounds,p.running]),
   ]):null,async signal=>({
-    owner,rounds:await readCards(messages.filter(m=>m.kind==="user").map(m=>m.id),(ids,offset)=>cardQuery(ids,offset,signal)),
+    owner,rounds:await readCards(messagesWithCards,(ids,offset)=>cardQuery(ids,offset,signal)),
   }),{keep:true})
-  const history=cards.data?.owner===owner?cards.data.rounds:[]
-  const active=history.filter(roundRunning).map(round=>round.card_message_id)
-  const progress=useRead(enabledRead&&active.length?JSON.stringify([owner,active,running]):null,
-    signal=>readCards(active,(ids,offset)=>cardQuery(ids,offset,signal)))
-  const rounds=history.map(round=>progress.data?.find(update=>update.id===round.id)??round)
+  const rounds=cards.data?.owner===owner?cards.data.rounds:[]
   useEffect(()=>{setOpen(null);setSeenError("")},[owner])
   useEvery(5000,inbox.refresh,!!enabledRead&&(running||!!open))
-  useEvery(5000,progress.refresh,!!enabledRead&&running&&!!active.length)
-  const refresh=()=>{void inbox.refresh();void cards.refresh();void progress.refresh()}
-  const loadingError=[inbox.status,cards.status,progress.status].includes("failed")
+  useEvery(5000,cards.refresh,!!enabledRead&&(running||rounds.some(round=>roundRunning(round)||round.work&&round.work.state!=="deployed")))
+  const refresh=()=>{void inbox.refresh();void cards.refresh()}
+  const loadingError=[inbox.status,cards.status].includes("failed")
 
-  const show=(project?:string)=>{
-    setOpen({project})
+  const show=(project?:string,finding?:string)=>{
+    setOpen({project,finding})
     if(writable&&projects.some(p=>p.unseen)&&source.discoverySource?.discoveryAction){
       void authorized(source,current,signal=>source.discoverySource!.discoveryAction!(key,{action:"seen"},signal),new AbortController().signal).then(()=>{setSeenError("");refresh()},cause=>setSeenError(errorCode(cause)))
     }
@@ -57,25 +56,40 @@ export function useDiscoveryInbox({source,current,key,enabled,writable,sequence,
     </svg>:undefined,
   }:undefined
   const workspace=enabled&&open&&<DiscoveryWorkspace source={source} current={current} botKey={key} writable={writable}
-    projects={projects} initialProject={open.project} refreshInbox={refresh}
+    projects={projects} initialProject={open.project} initialFinding={open.finding} openWork={openWork} takeoverOff={takeoverOff} workPulse={sequence} refreshInbox={refresh}
     inboxError={loadingError} seenError={seenError} close={()=>{setSeenError("");setOpen(null)}}/>
-  const afterMessage=(message:ProjectAssistantMessage)=>{
-    const roundMessage=(round:DiscoveryRound)=>{
-      const origin=messages.find(m=>m.id===round.card_message_id)
-      if(!origin?.turn_id)return round.card_message_id
-      return messages.filter(m=>m.turn_id===origin.turn_id&&m.kind==="assistant"&&!m.output&&m.text).at(-1)?.id??origin.id
-    }
-    return rounds.filter(round=>roundMessage(round)===message.id).map(round=><DiscoveryRoundCard key={round.id} round={round} open={()=>show(round.project_id)}/>)
+  const byMessage=new Map<string,DiscoveryRound[]>()
+  const turnReplies=new Map(messages.filter(m=>m.kind==="assistant"&&!m.output&&m.text).map(m=>[m.turn_id,m.id]))
+  const messageTurns=new Map(messages.map(m=>[m.id,m.turn_id]))
+  for(const round of rounds){
+    const turn=messageTurns.get(round.card_message_id)
+    const anchor=(turn&&turnReplies.get(turn))||round.card_message_id
+    const anchored=byMessage.get(anchor)??[]
+    anchored.push(round)
+    byMessage.set(anchor,anchored)
   }
+  const afterMessage=(message:ProjectAssistantMessage)=>byMessage.get(message.id)?.map(round=>
+    <DiscoveryRoundCard key={round.id} round={round} botKey={key} takeoverOff={takeoverOff}
+      openWork={openWork} open={()=>show(round.project_id,round.pending?undefined:round.work?.proposal_id)}/>)
   return {entry,workspace,afterMessage}
 }
 
-function DiscoveryRoundCard({round,open}:{round:DiscoveryRound;open:()=>void}) {
-  const details=roundRunning(round)?[tr(round.status==="waiting"?"queued":"running"),round.progress.looking_at,tr("found",{count:round.progress.found}),tr("discardedCount",{count:round.progress.discarded})]
-    :[tr(round.status),round.pending?tr("pendingCount",{count:round.pending}):tr("judgedAll"),round.accepted?tr("acceptedCount",{count:round.accepted}):""]
+function DiscoveryRoundCard({round,open,botKey,openWork,takeoverOff}:{
+  round:DiscoveryRound;open:()=>void;botKey:ProjectAssistantBotKey;openWork?:OpenWorkDestination;takeoverOff:boolean
+}) {
+  const running=roundRunning(round)
+  const status=tr(discoveryRoundStatus(round))
+  const details=[
+    status,running?round.progress.looking_at:"",
+    tr("found",{count:round.progress.found}),tr("discardedCount",{count:round.progress.discarded}),
+    !running?(round.pending?tr("pendingCount",{count:round.pending}):tr("judgedAll")):"",
+    !running&&round.accepted>1?tr("acceptedCount",{count:round.accepted}):"",
+  ]
   return <article className="pa-discovery-card">
     <span className="pa-discovery-card-icon"><InboxIcon size={17}/></span>
-    <div><strong>{tr("round")} · {round.project_name}</strong><small>{details.filter(Boolean).join(" · ")}</small></div>
+    <div><strong>{tr("round")} · {round.project_name}</strong><small>{details.filter(Boolean).join(" · ")}</small>
+      {round.work&&<DiscoveryWorkStatus work={round.work} botKey={botKey} takeoverOff={takeoverOff} open={openWork} showTitle/>}
+    </div>
     <button type="button" className="pa-pill" onClick={open}>{tr("open")}</button>
   </article>
 }

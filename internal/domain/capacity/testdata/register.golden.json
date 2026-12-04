@@ -14319,6 +14319,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "diagnostics.api_slow_detail_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 160,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/apiperformance.MaxSlowDetailBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "diagnostics.api_slow_rows",
     "Class": "observation",
     "Unit": "rows",

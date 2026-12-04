@@ -408,6 +408,8 @@ func (t *routeStats) countRoute(key, caller string, w http.ResponseWriter, r *ht
 	start := time.Now()
 	defer func() {
 		panicValue := recover()
+		// routeStats records wall-clock elapsed time, whereas apiperformance
+		// subtracts expected idle long-poll waits marked via BeginLongPollWait.
 		t.done(key, slot.kind, cw.statusOr(), time.Since(start), cw.stream)
 		status := cw.statusOr()
 		if panicValue != nil {
@@ -508,6 +510,17 @@ func (c *countingWriter) ClawdlineRefusalCode(code string) {
 func (c *countingWriter) ClawdlineRefusalRule(rule string) {
 	if c.rule == "" {
 		c.rule = rule
+	}
+}
+
+// noteSlowDetail records a privacy-free stage timing breakdown on the current
+// request's performance operation so slow-request logs can show where time went.
+func noteSlowDetail(r *http.Request, detail string) {
+	if r == nil || detail == "" {
+		return
+	}
+	if slot, ok := r.Context().Value(callerSlotKey{}).(*callerSlot); ok && slot != nil && slot.op != nil {
+		slot.op.SetDetail(detail)
 	}
 }
 

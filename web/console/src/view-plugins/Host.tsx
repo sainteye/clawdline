@@ -12,11 +12,12 @@ import { pluginWords, viewHint } from "./words.js"
 import { ViewArtwork, ViewPluginIcon, exampleCover, examplePreview, packageCover, hasCuratedUpdate, curatedPackageIDs, curatedVersion } from "./Artwork.js"
 import { fleetPluginSource } from "./sources.js"
 import { ManageMenu } from "./ManageMenu.js"
-import { DockIcon, EmbeddedView, FullIcon, GearIcon, pinView, useDesk, usePinnedView } from "./Embedded.js"
+import { DockIcon, EmbeddedView, FullIcon, pinView, useDesk, usePinnedView } from "./Embedded.js"
 import { LoadingSkeleton } from "../LoadingSkeleton.js"
 import { useDockMotion } from "../ui/dock-motion.js"
 import "./plugins.css"
 import { ControlIcon } from "../ui/ControlIcon.js"
+import { SidebarIcon } from "../SidebarIcon.js"
 
 const code = (e: unknown) => e instanceof PluginError ? e.code : "storage_unavailable"
 const name = (p: ViewPackage, language: string) => p.manifest.name[language.startsWith("zh") ? "zh-Hant" : "en"]
@@ -379,7 +380,7 @@ export function useViewPlugins(sources: readonly ViewSource[], language: string,
     {grant ? <PluginFrame key={grant.instanceId} grant={grant} source={source} language={language} onClose={close}
       onPin={desk && pinned !== grant.pkg.manifest.id ? () => pinHere(grant.pkg.manifest.id) : undefined}
       onNavigate={fn => { navigate.current = fn }} onFault={error => { setGrant(null); setError(error) }} /> : <>
-      <header className="vp-bar"><div className="vp-bar-title">{mode === "manage" && <button type="button" className="vp-bar-back" onClick={() => { setError(""); setMode("launch") }}><span aria-hidden="true">‹</span>{w.backToViews}</button>}<ViewPluginIcon /><h1>{mode === "manage" ? w.manageTitle : w.launcher}</h1></div>{isBusy && !loading && <span className="vp-progress page-skeleton" role="status" aria-label={w.loading}><i className="page-skeleton-line" aria-hidden="true" /></span>}{mode === "manage" && !loading && rows.length > 0 && importZip("vp-import vp-bar-manage")}{mode === "launch" && <button type="button" className="vp-bar-manage" onClick={() => { setError(""); setMode("manage") }}><GearIcon />{w.manageInstall}</button>}<button type="button" className="vp-close" aria-label={w.close} onClick={close}><ControlIcon name="close"/></button></header>
+      <header className="vp-bar"><div className="vp-bar-title">{mode === "manage" && <button type="button" className="vp-bar-back" onClick={() => { setError(""); setMode("launch") }}><span aria-hidden="true">‹</span>{w.backToViews}</button>}<ViewPluginIcon /><h1>{mode === "manage" ? w.manageTitle : w.launcher}</h1></div>{isBusy && !loading && <span className="vp-progress page-skeleton" role="status" aria-label={w.loading}><i className="page-skeleton-line" aria-hidden="true" /></span>}{mode === "manage" && !loading && rows.length > 0 && importZip("vp-import vp-bar-manage")}{mode === "launch" && <button type="button" className="vp-bar-manage" onClick={() => { setError(""); setMode("manage") }}><SidebarIcon name="settings" />{w.manageInstall}</button>}<button type="button" className="vp-close" aria-label={w.close} onClick={close}><ControlIcon name="close"/></button></header>
       <main className={`vp-manager${mode === "launch" ? " vp-launcher" : ""}`} aria-busy={isBusy}>
         {error && !review && !installing && !loadError && <p className="vp-error" role="alert" tabIndex={-1}>{w.errors[error] || w.unavailable}</p>}
         {loading ? <LoadingSkeleton label={w.loading} id="view-plugins" kind="cards" /> : <>

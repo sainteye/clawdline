@@ -164,6 +164,43 @@ func (t *WorkV2Tx) DiscoveryFinding(machine, bot, id string) (work.DiscoveryFind
 	return f, err
 }
 
+func (t *WorkV2Tx) QueueDiscoveryHandoff(h work.DiscoveryHandoff) (int64, error) {
+	body, err := json.Marshal(h)
+	if err != nil {
+		return 0, err
+	}
+	id, err := t.s.insertEffect(t.ctx, t.tx, Effect{Kind: work.DiscoveryHandoffEffect, Subject: h.WorkID, Payload: body})
+	if err == nil {
+		t.wrote++
+	}
+	return id, err
+}
+
+func (s *Store) DiscoveryHandoff(ctx context.Context, h work.DiscoveryHandoff) (work.ProposalV2, work.DiscoveryFinding, error) {
+	var p work.ProposalV2
+	var f work.DiscoveryFinding
+	var data []byte
+	err := s.rd.QueryRowContext(ctx, `SELECT p.id,p.project_id,p.project_path,p.title,p.description,p.suggested_acceptance,f.data
+		FROM discovery_findings f JOIN discovery_rounds d ON d.id=f.round_id
+		JOIN work_v2_proposals p ON p.id=f.proposal_id JOIN work_v2_items w ON w.id=p.accepted_work_id
+		WHERE d.machine=? AND d.bot=? AND w.id=? AND w.phase NOT IN ('done','cancelled') AND p.state='accepted'`,
+		h.Machine, h.Bot, h.WorkID).Scan(&p.ID, &p.ProjectID, &p.ProjectPath, &p.Title, &p.Description, &p.SuggestedAcceptance, &data)
+	if err != nil {
+		return p, f, err
+	}
+	return p, f, json.Unmarshal(data, &f)
+}
+
+func (t *WorkV2Tx) DiscoveryHandoffStarted(machine, bot, id string) (bool, error) {
+	var started bool
+	err := t.tx.QueryRowContext(t.ctx, `SELECT EXISTS(SELECT 1 FROM project_assistant_bot_facts a
+		WHERE a.machine=? AND a.bot=? AND a.collection='Turns'
+		AND json_extract(CAST(a.data AS TEXT),'$.idempotency_key')=?
+		AND json_extract(CAST(a.data AS TEXT),'$.started_at') IS NOT NULL)`,
+		machine, bot, work.DiscoveryHandoffPrefix+id).Scan(&started)
+	return started, err
+}
+
 func (t *WorkV2Tx) SetDiscoveryJudgment(id string, revisit bool, reason string) error {
 	return t.discoveryWrite(`UPDATE discovery_findings SET revisit=?,reason=? WHERE proposal_id=?`, revisit, reason, id)
 }
@@ -216,11 +253,44 @@ func (s *Store) DiscoveryCards(ctx context.Context, machine, bot, messageIDs str
 	return s.discoveryRounds(ctx, machine, bot, "", messageIDs, offset, limit)
 }
 
+const discoveryDeployment = `coalesce(w.phase='done' AND (
+	SELECT coalesce(json_extract(e.payload,'$.deployment'),'') <> '' FROM work_v2_events e
+	WHERE e.work_id=w.id AND e.kind='item.phase_changed' AND json_extract(e.payload,'$.to')='done'
+	ORDER BY e.seq DESC LIMIT 1
+),0)`
+
+const discoveryWorkData = `(SELECT json_object(
+	'work_id', w.id, 'project_id', w.project_id, 'proposal_id', p.id, 'title', w.title,
+	'state', CASE WHEN ` + discoveryDeployment + ` THEN 'deployed'
+		WHEN w.phase NOT IN ('created','cancelled','done') OR json_extract(l.data,'$.state') IN ('executing','waiting_for_person','awaiting_dispatcher') THEN 'implementing'
+		ELSE 'workCreated' END,
+	'handoff', coalesce((SELECT CASE WHEN e.outcome='off' THEN 'off'
+		WHEN e.state IN ('failed','unknown') THEN 'failed'
+		WHEN EXISTS (SELECT 1 FROM project_assistant_bot_facts t WHERE t.machine=d.machine AND t.bot=d.bot AND t.collection='Turns'
+			AND json_extract(CAST(t.data AS TEXT),'$.idempotency_key')='` + work.DiscoveryHandoffPrefix + `'||w.id
+			AND json_extract(CAST(t.data AS TEXT),'$.state') IN ('failed','cancelled','unknown')) THEN 'failed' ELSE '' END FROM outbox e
+		WHERE e.kind='` + work.DiscoveryHandoffEffect + `' AND e.subject=w.id ORDER BY e.id DESC LIMIT 1),''),
+	'task_id', coalesce(json_extract(l.data,'$.task_id'),''),
+	'worker_session', coalesce(json_extract(l.data,'$.worker_session'),''),
+	'worker_terminal', coalesce(json_extract(l.data,'$.worker_terminal'),'')
+) FROM work_v2_items w
+LEFT JOIN (SELECT CAST(a.data AS TEXT) AS data, a.machine, a.bot FROM project_assistant_bot_facts a WHERE a.collection='WorkLinks') l
+	ON l.machine=d.machine AND l.bot=d.bot AND json_extract(l.data,'$.board_item_id')=w.id
+WHERE w.id=p.accepted_work_id
+ORDER BY json_extract(l.data,'$.started_at') DESC,json_extract(l.data,'$.task_id') DESC LIMIT 1)`
+
 func (s *Store) discoveryRounds(ctx context.Context, machine, bot, project, messageIDs string, offset, limit int) ([]work.DiscoveryRound, error) {
 	rows, err := s.rd.QueryContext(ctx, `SELECT d.id,d.project_id,d.project_name,d.focus,d.sources,d.card_message_id,
 		b.started_at,b.ended_at,d.seen_at,d.time_budget,b.state,d.looking_at,
+		b.state='waiting' AND EXISTS(SELECT 1 FROM project_assistant_bot_facts origin
+			WHERE origin.machine=d.machine AND origin.bot=d.bot AND origin.collection='Turns'
+			AND origin.member=json_extract(CAST(b.data AS TEXT),'$.origin_turn_id')
+			AND json_extract(CAST(origin.data AS TEXT),'$.state') IN ('queued','accepted','running','waiting_permission')),
 		coalesce(tally.found,0),coalesce(tally.pending,0),coalesce(tally.accepted,0),
-		(SELECT count(*) FROM discovery_discarded WHERE round_id=d.id)`+
+		(SELECT count(*) FROM discovery_discarded WHERE round_id=d.id),
+		(SELECT `+discoveryWorkData+` FROM discovery_findings latest
+		 JOIN work_v2_proposals p ON p.id=latest.proposal_id
+		 WHERE latest.round_id=d.id AND p.state='accepted' ORDER BY p.resolved_at DESC,p.id DESC LIMIT 1)`+
 		discoveryRoundFrom+` WHERE d.machine=? AND d.bot=? AND (?='' OR d.project_id=?)
 		AND (?='' OR d.card_message_id IN (SELECT value FROM json_each(?)))
 		ORDER BY b.order_id DESC LIMIT ? OFFSET ?`, machine, bot, project, project, messageIDs, messageIDs, limit, offset)
@@ -231,37 +301,45 @@ func (s *Store) discoveryRounds(ctx context.Context, machine, bot, project, mess
 	out := []work.DiscoveryRound{}
 	for rows.Next() {
 		var r work.DiscoveryRound
-		var sources []byte
+		var sources, linked []byte
 		if err := rows.Scan(&r.ID, &r.ProjectID, &r.ProjectName, &r.Focus, &sources, &r.CardMessageID,
-			&r.StartedAt, &r.EndedAt, &r.SeenAt, &r.TimeBudget, &r.Status, &r.Progress.LookingAt,
-			&r.Progress.Found, &r.Pending, &r.Accepted, &r.Progress.Discarded); err != nil {
+			&r.StartedAt, &r.EndedAt, &r.SeenAt, &r.TimeBudget, &r.Status, &r.Progress.LookingAt, &r.WaitingForReply,
+			&r.Progress.Found, &r.Pending, &r.Accepted, &r.Progress.Discarded, &linked); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(sources, &r.Sources); err != nil {
 			return nil, err
+		}
+		if len(linked) > 0 {
+			if err := json.Unmarshal(linked, &r.Work); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
 }
 
+const discoveryRank = `coalesce(json_extract(CAST(f.data AS TEXT),'$.after.comparable'),0)`
+const discoveryCursorRank = `coalesce(json_extract(CAST(cursor_finding.data AS TEXT),'$.after.comparable'),0)`
+
 func (s *Store) DiscoveryProposals(ctx context.Context, machine, bot, project, kind, group, after string, limit int) ([]work.DiscoveryProposal, error) {
 	rows, err := s.rd.QueryContext(ctx, `SELECT p.id,p.title,f.data,p.state,f.revisit,f.reason,p.accepted_work_id,
-		coalesce(w.phase='done' AND (
-			SELECT coalesce(json_extract(e.payload,'$.deployment'),'') <> '' FROM work_v2_events e
-			WHERE e.work_id=w.id AND e.kind='item.phase_changed' AND json_extract(e.payload,'$.to')='done'
-			ORDER BY e.seq DESC LIMIT 1
-		),0),p.version
+		`+discoveryDeployment+`,p.version,`+discoveryWorkData+`
 		FROM discovery_findings f JOIN discovery_rounds d ON d.id=f.round_id
 		JOIN work_v2_proposals p ON p.id=f.proposal_id LEFT JOIN work_v2_items w ON w.id=p.accepted_work_id
 		LEFT JOIN work_v2_proposals cursor ON cursor.id=?
+		LEFT JOIN discovery_findings cursor_finding ON cursor_finding.proposal_id=cursor.id
+		LEFT JOIN discovery_rounds cursor_round ON cursor_round.id=cursor_finding.round_id
 		WHERE d.machine=? AND d.bot=? AND d.project_id=?
 		AND (?='' OR json_extract(CAST(f.data AS TEXT),'$.type')=?)
-		AND (?='' OR (p.created_at,p.id)<(cursor.created_at,cursor.id))
+		AND (?='' OR (cursor_round.machine,cursor_round.bot,cursor_round.project_id)=(d.machine,d.bot,d.project_id)
+			AND (?='' OR json_extract(CAST(cursor_finding.data AS TEXT),'$.type')=?)
+			AND (`+discoveryRank+`,p.created_at,p.id)<(`+discoveryCursorRank+`,cursor.created_at,cursor.id))
 		AND CASE ? WHEN 'pending' THEN p.state='pending' AND f.revisit=0
 			WHEN 'revisit' THEN p.state='pending' AND f.revisit=1
 			WHEN 'judged' THEN p.state<>'pending' ELSE 0 END
-		ORDER BY p.created_at DESC,p.id DESC LIMIT ?`, after, machine, bot, project, kind, kind, after, group, limit)
+		ORDER BY `+discoveryRank+` DESC,p.created_at DESC,p.id DESC LIMIT ?`, after, machine, bot, project, kind, kind, after, kind, kind, group, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -269,12 +347,17 @@ func (s *Store) DiscoveryProposals(ctx context.Context, machine, bot, project, k
 	out := []work.DiscoveryProposal{}
 	for rows.Next() {
 		var p work.DiscoveryProposal
-		var data []byte
-		if err := rows.Scan(&p.ID, &p.Title, &data, &p.State, &p.Revisit, &p.Reason, &p.WorkID, &p.Deployed, &p.Version); err != nil {
+		var data, linked []byte
+		if err := rows.Scan(&p.ID, &p.Title, &data, &p.State, &p.Revisit, &p.Reason, &p.WorkID, &p.Deployed, &p.Version, &linked); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(data, &p.Finding); err != nil {
 			return nil, err
+		}
+		if len(linked) > 0 {
+			if err := json.Unmarshal(linked, &p.Work); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, p)
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/taskresources"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // Broker is the loop: dispatch, spawn, brief, watch, collect, notify,
@@ -55,6 +56,7 @@ type Broker struct {
 	AssistantWorkCloseBlocked func(context.Context, WorkCloseBlocked) error
 	// AssistantRootDelivered tells the Bot that opened a Root that the
 	// Root reported delivery (handoffs.go). Nil queues no notice.
+	DiscoveryHandoff       func(context.Context, work.DiscoveryHandoff) (string, error)
 	AssistantRootDelivered func(context.Context, AssistantRootDelivery) error
 	AssistantRootReminded  func(context.Context, RootReminder, RootBotOwner) error
 	AssistantWorkReminded  func(context.Context, WorkerReminder, AssistantOwner) error

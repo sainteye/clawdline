@@ -37,6 +37,12 @@ func performanceCapacityMeasures() map[string]func() capacity.Reading {
 		"console.local_performance_routes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "this daemon holds no browser performance state; another page occupancy is unavailable here"}
 		},
+		"console.local_performance_slow_rows": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "this daemon holds no browser performance state; another page occupancy is unavailable here"}
+		},
+		"console.local_performance_inflight": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "this daemon holds no browser performance state; another page occupancy is unavailable here"}
+		},
 		"console.local_performance_refresh_ms": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "this daemon holds no browser performance state; another page occupancy is unavailable here"}
 		},

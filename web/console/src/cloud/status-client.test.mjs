@@ -2102,38 +2102,50 @@ test("_machineImplements allows project-assistants.view and base chat writes bef
  assert.equal(client._machineImplements("m", "project-assistants.answer"), "no")
 })
 
-test("project-assistants.projects negotiates r/ direct reads and gzip-v1 with word-scoped fallback for older daemons", async () => {
+test("project-assistants.projects uses plain ctl/ on older daemons without bot_catalog_fast_reads_v1 and negotiates r/ + gzip-v1 with word-scoped fallback when advertised", async () => {
  const identity = { machine: "m", session: "__clawdline_machine__" }
- const client = Object.create(StatusCloudClient.prototype)
- client.machineDescriptor = () => ({ machine: { bot_read_compression_v1: true, bot_direct_reads_v1: true } })
- const calls = []
- client._readRepresentation = async (...args) => {
-  calls.push(args)
-  if (args[1] === "project-assistants.projects" && args[2].accept_encoding) throw Object.assign(new Error("old"), { code: "malformed_read" })
-  return { items: [] }
- }
- await client._read(identity, "project-assistants.projects", { request: "cat-1", machine_id: "m" }, "read:cat-1")
- await client._read(identity, "project-assistants.view", { request: "view-1", mode: "snapshot" }, "read:view-1")
- assert.equal(calls[0][2].accept_encoding, "gzip-v1")
- assert.equal(calls[1][2].accept_encoding, undefined, "projects retried uncompressed")
- assert.equal(calls[2][2].accept_encoding, "gzip-v1", "older daemon fallback on projects must not disable compression for view")
-
- class FallbackClient extends StatusCloudClient {
-  _read(v, t, e, a, ms, o) { return StatusCloudClient.prototype._read.call(this, v, t, e, a, ms, o) }
- }
- const fc = Object.create(FallbackClient.prototype)
- fc.machineDescriptor = () => ({ machine: { bot_direct_reads_v1: true } })
- const pinnedCalls = []
- fc._readPinned = async (_v, t) => {
-  pinnedCalls.push(t)
-  if (t === "project-assistants.projects") throw Object.assign(new Error("old r/"), { code: "read_only_channel" })
-  return { ok: "direct" }
- }
- const ctlCalls = []
  const superProto = Object.getPrototypeOf(StatusCloudClient.prototype)
  const origRead = superProto._read
- superProto._read = async function (_v, t) { ctlCalls.push(t); return { ok: "ctl" } }
  try {
+  // Older daemon: advertises bot_direct_reads_v1 + bot_read_compression_v1, lacks bot_catalog_fast_reads_v1.
+  // projects must travel on plain uncompressed ctl/ so older refusal envelopes settle the waiter without timing out.
+  const older = Object.create(StatusCloudClient.prototype)
+  older.machineDescriptor = () => ({ machine: { bot_read_compression_v1: true, bot_direct_reads_v1: true } })
+  const olderPinned = []
+  const olderCtl = []
+  older._readPinned = async (_v, t, e) => { olderPinned.push({ t, enc: e.accept_encoding }); return { ok: "direct" } }
+  superProto._read = async function (_v, t, e, a) { olderCtl.push({ t, enc: e.accept_encoding, a }); return { ok: "ctl" } }
+  assert.deepEqual(await older._read(identity, "project-assistants.projects", { request: "cat-old", machine_id: "m" }, "read:cat-old"), { ok: "ctl" })
+  assert.deepEqual(await older._read(identity, "project-assistants.view", { request: "view-old", mode: "snapshot" }, "read:view-old"), { ok: "direct" })
+  assert.deepEqual(olderCtl, [{ t: "project-assistants.projects", enc: undefined, a: "read:cat-old" }])
+  assert.deepEqual(olderPinned, [{ t: "project-assistants.view", enc: "gzip-v1" }])
+
+  // Newer daemon: advertises bot_catalog_fast_reads_v1 -> negotiates gzip-v1 with word-scoped fallback.
+  const client = Object.create(StatusCloudClient.prototype)
+  client.machineDescriptor = () => ({ machine: { bot_read_compression_v1: true, bot_direct_reads_v1: true, bot_catalog_fast_reads_v1: true } })
+  const calls = []
+  client._readRepresentation = async (...args) => {
+   calls.push(args)
+   if (args[1] === "project-assistants.projects" && args[2].accept_encoding) throw Object.assign(new Error("old"), { code: "malformed_read" })
+   return { items: [] }
+  }
+  await client._read(identity, "project-assistants.projects", { request: "cat-1", machine_id: "m" }, "read:cat-1")
+  await client._read(identity, "project-assistants.view", { request: "view-1", mode: "snapshot" }, "read:view-1")
+  assert.equal(calls[0][2].accept_encoding, "gzip-v1")
+  assert.equal(calls[1][2].accept_encoding, undefined, "projects retried uncompressed")
+  assert.equal(calls[2][2].accept_encoding, "gzip-v1", "fallback on projects must not disable compression for view")
+
+  // Newer daemon with direct-read refusal on projects -> word-scoped fallback keeps view on r/.
+  const fc = Object.create(StatusCloudClient.prototype)
+  fc.machineDescriptor = () => ({ machine: { bot_direct_reads_v1: true, bot_catalog_fast_reads_v1: true } })
+  const pinnedCalls = []
+  fc._readPinned = async (_v, t) => {
+   pinnedCalls.push(t)
+   if (t === "project-assistants.projects") throw Object.assign(new Error("old r/"), { code: "read_only_channel" })
+   return { ok: "direct" }
+  }
+  const ctlCalls = []
+  superProto._read = async function (_v, t) { ctlCalls.push(t); return { ok: "ctl" } }
   assert.deepEqual(await fc._read(identity, "project-assistants.projects", { request: "cat-2", machine_id: "m" }, "read:cat-2"), { ok: "ctl" })
   assert.deepEqual(await fc._read(identity, "project-assistants.view", { request: "view-2", mode: "snapshot" }, "read:view-2"), { ok: "direct" })
   assert.deepEqual(pinnedCalls, ["project-assistants.projects", "project-assistants.view"])

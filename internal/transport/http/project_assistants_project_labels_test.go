@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,11 +24,17 @@ func TestRosterListAndSSECarryRegisteredProjectLabels(t *testing.T) {
 	unknownScope := pa.ProjectScope{MachineID: "machine", ProjectID: "missing-id", CanonicalID: "missing", Kind: pa.RepositoryProject}
 	f.projects.extra = map[string]pa.ProjectScope{personalScope.ProjectID: personalScope, unknownScope.ProjectID: unknownScope}
 	labels := map[string]string{"project": "Registered Alpha", personalScope.ProjectID: "Must Not Apply"}
+	var requested [][]string
 	handler := newProjectAssistantHTTP(projectAssistantHTTPOptions{
-		Service:       f.service,
-		MachineID:     "machine",
-		Status:        func(context.Context) (pa.SourceStatus, error) { return source, nil },
-		ProjectLabels: func() map[string]string { return labels },
+		Service:   f.service,
+		MachineID: "machine",
+		Status:    func(context.Context) (pa.SourceStatus, error) { return source, nil },
+		ProjectLabels: func(ids []string) map[string]string {
+			cp := append([]string(nil), ids...)
+			slices.Sort(cp)
+			requested = append(requested, cp)
+			return labels
+		},
 	})
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
@@ -45,6 +52,19 @@ func TestRosterListAndSSECarryRegisteredProjectLabels(t *testing.T) {
 	seedScoped("personal-bot", personalScope)
 	seedScoped("unknown-bot", unknownScope)
 
+	assertLabels := func(kind string, got map[string]string) {
+		t.Helper()
+		if v, ok := got["reg-bot"]; !ok || v != "Registered Alpha" {
+			t.Fatalf("%s reg-bot missing or wrong label: ok=%v value=%q (%+v)", kind, ok, v, got)
+		}
+		if v, ok := got["personal-bot"]; !ok || v != "" {
+			t.Fatalf("%s personal-bot missing or unexpected label: ok=%v value=%q (%+v)", kind, ok, v, got)
+		}
+		if v, ok := got["unknown-bot"]; !ok || v != "" {
+			t.Fatalf("%s unknown-bot missing or unexpected label: ok=%v value=%q (%+v)", kind, ok, v, got)
+		}
+	}
+
 	resp, err := srv.Client().Get(srv.URL + "/v1/project-assistants?machine_id=machine&query=&cursor=&page_size=20")
 	if err != nil {
 		t.Fatal(err)
@@ -58,9 +78,7 @@ func TestRosterListAndSSECarryRegisteredProjectLabels(t *testing.T) {
 	for _, item := range list.Items {
 		gotList[item.Bot.Key.BotID] = item.ProjectLabel
 	}
-	if gotList["reg-bot"] != "Registered Alpha" || gotList["personal-bot"] != "" || gotList["unknown-bot"] != "" {
-		t.Fatalf("unexpected list project_label values: %+v", gotList)
-	}
+	assertLabels("list", gotList)
 
 	sseResp, err := srv.Client().Get(srv.URL + "/v1/project-assistants/roster-events?machine_id=machine&cursor=&project_id=")
 	if err != nil {
@@ -100,7 +118,20 @@ func TestRosterListAndSSECarryRegisteredProjectLabels(t *testing.T) {
 			gotSSE[ch.Key.BotID] = ch.Summary.ProjectLabel
 		}
 	}
-	if gotSSE["reg-bot"] != "Registered Alpha" || gotSSE["personal-bot"] != "" || gotSSE["unknown-bot"] != "" {
-		t.Fatalf("unexpected SSE project_label values: %+v", gotSSE)
+	assertLabels("SSE", gotSSE)
+
+	// Only distinct non-personal Project IDs are requested (never personal workspace IDs).
+	wantIDs := []string{"missing-id", "project"}
+	if len(requested) != 2 || !slices.Equal(requested[0], wantIDs) || !slices.Equal(requested[1], wantIDs) {
+		t.Fatalf("unexpected requested project IDs: %+v", requested)
+	}
+
+	// Tombstone-only SSE frames must not look up Project labels at all.
+	h := &projectAssistantHTTP{options: projectAssistantHTTPOptions{ProjectLabels: func([]string) map[string]string {
+		t.Fatal("tombstone frame should not query ProjectLabels")
+		return nil
+	}}}
+	if _, err := h.wireRosterFrame(pa.RosterFrame{Type: "changes", SourceEpoch: "e", Cursor: "c", Changes: []pa.RosterChange{{Key: pa.BotKey{MachineID: "machine", BotID: "gone"}, Revision: 2, Removed: true}}}); err != nil {
+		t.Fatal(err)
 	}
 }

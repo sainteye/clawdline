@@ -12,12 +12,32 @@ export function useDiscoveryRead(source:SourceClient,current:()=>readonly Source
     authorized(source,current,live=>source.discoverySource!.discovery!<T>({bot_id,machine_id},query,live),signal),[source,current,machine_id,bot_id])
 }
 
+// The previously opened depth is part of refreshing the same query. Reread
+// each cursor from the fresh response because a judgment can move its boundary.
+async function readDiscoveryPages<T extends {id:string}>(read:DiscoveryRead,q:DiscoveryQuery,pages:number,signal:AbortSignal) {
+  let page=await read<DiscoveryPage<T>>(q,signal)
+  const items=new Map(page.items.map(item=>[item.id,item]))
+  let loaded=1
+  for(;loaded<pages&&page.next;loaded++){
+    page=await read<DiscoveryPage<T>>(nextDiscoveryPage(q,page.next),signal)
+    for(const item of page.items)items.set(item.id,item)
+  }
+  return {items:[...items.values()],next:page.next,pages:loaded}
+}
+
+function nextDiscoveryPage(q:DiscoveryQuery,next:number|string):DiscoveryQuery {
+  return typeof next==="string"?{...q,cursor:next}:{...q,offset:next}
+}
+
 export function useDiscoveryPage<T extends {id:string}>(read:DiscoveryRead,q:DiscoveryQuery,revision:number,active=true) {
   // A new revision rereads the same query: its rows stay on screen until the
   // answer replaces them. A different query never shows the previous rows.
   const query=JSON.stringify([identityOf(read),q])
   const key=active?JSON.stringify([query,revision]):null
-  const result=useRead(key,async signal=>({query,...await read<DiscoveryPage<T>>(q,signal)}),{keep:true})
+  const depth=useRef({query,pages:1})
+  const result=useRead(key,async signal=>({
+    query,...await readDiscoveryPages<T>(read,q,depth.current.query===query?depth.current.pages:1,signal),
+  }),{keep:true})
   const data=result.data?.query===query?result.data:undefined
   const control=useRef<AbortController|null>(null)
   const [pending,setPending]=useState<string|null>(null)
@@ -30,12 +50,13 @@ export function useDiscoveryPage<T extends {id:string}>(read:DiscoveryRead,q:Dis
     control.current=next
     setPending(key);setNextError(null)
     try{
-      const page=await read<DiscoveryPage<T>>(typeof offset==="string"?{...q,cursor:offset}:{...q,offset},next.signal)
+      const page=await read<DiscoveryPage<T>>(nextDiscoveryPage(q,offset),next.signal)
       if(next.signal.aborted)return
       result.replace(old=>{
         const merged=new Map(old?.query===query?old.items.map(item=>[item.id,item]):[])
         for(const item of page.items)merged.set(item.id,item)
-        return {query,items:[...merged.values()],next:page.next}
+        const pages=(old?.query===query?old.pages:1)+1
+        return {query,items:[...merged.values()],next:page.next,pages}
       })
     }catch{
       if(!next.signal.aborted)setNextError(key)
@@ -44,9 +65,11 @@ export function useDiscoveryPage<T extends {id:string}>(read:DiscoveryRead,q:Dis
       if(control.current===next)control.current=null
     }
   }
+  if(data)depth.current={query,pages:data.pages}
+  else if(depth.current.query!==query)depth.current={query,pages:1}
   const loading=result.status==="loading"
   return {items:data?.items??[],loaded:!!data,initial:loading&&!data,
     busy:loading&&!data||pending!==null&&pending===key,
     error:result.status==="failed"||nextError!==null&&nextError===key,hasMore:!!data?.next,next:more,
-    retry:()=>{if(nextError===key)void more();else void result.refresh()}}
+    refresh:result.refresh,retry:()=>{if(nextError===key)void more();else void result.refresh()}}
 }

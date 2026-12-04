@@ -1,6 +1,9 @@
 package projectassistant
 
-import "strings"
+import (
+	"github.com/sainteye/clawdline/internal/domain/work"
+	"strings"
+)
 
 const WorkCompletionPrefix = "runtime-work-completion-"
 
@@ -49,4 +52,17 @@ func WorkReportText(link WorkLink, summary string) string {
 		summary = strings.ToValidUTF8(summary[:n], "")
 	}
 	return summary + "\n\n" + note
+}
+
+// DiscoveryHandoffWork identifies a source-owned notice; a person's text or
+// idempotency key cannot opt a user turn into this authority.
+func DiscoveryHandoffWork(turn Turn) string {
+	if turn.Origin != HostNoticeOrigin {
+		return ""
+	}
+	id, ok := strings.CutPrefix(turn.IdempotencyKey, work.DiscoveryHandoffPrefix)
+	if !ok {
+		return ""
+	}
+	return id
 }

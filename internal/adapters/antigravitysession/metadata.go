@@ -28,6 +28,14 @@ type Facts struct {
 	Protocol *contract.SessionProtocol
 }
 
+// noteOffer is called under h.mu; a nil or older offer is ignored.
+func (h *Host) noteOffer(k *knownConfig, at time.Time) {
+	if k == nil || h.offer != nil && at.Before(h.offerAt) {
+		return
+	}
+	h.offer, h.offerAt = k, at
+}
+
 // beginMetadata shares the sender's single in-flight operation, without
 // manufacturing a working model turn. Shutdown owns cancellation and joins jobs.
 func (h *Host) beginMetadata(c *conversation) (*antigravityprocess.Client, func(), error) {

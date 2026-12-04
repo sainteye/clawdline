@@ -926,6 +926,7 @@ func (p *Publisher) publishDescriptor(ctx context.Context) {
 		machine["read_compression_v1"] = true
 		machine["bot_read_compression_v1"] = true
 		machine["bot_direct_reads_v1"] = true
+		machine["bot_catalog_fast_reads_v1"] = true
 		machine["persona_display_v1"] = true
 	}
 	if p.SessionCarrierV1 {

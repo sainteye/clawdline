@@ -1303,7 +1303,11 @@ func (b *Broker) occupancySnapshot(ctx context.Context) func(...string) (string,
 		}
 		if !read {
 			read = true
+			start := time.Now()
 			cwds, cwdErr = b.readProcessCWDs(ctx)
+			if t := inventoryTimingOf(ctx); t != nil {
+				t.Occupancy += time.Since(start)
+			}
 		}
 		if cwdErr != nil {
 			return "", cwdErr

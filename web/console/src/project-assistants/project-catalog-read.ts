@@ -47,18 +47,40 @@ export async function projectCatalog(source: SourceClient, current: () => readon
 export type ProjectCatalogEntry = {revision:string;items:ReadonlyMap<string,W.ProjectAssistantProjectOption>}
 export type ProjectCatalogCache = Map<string,ProjectCatalogEntry>
 
+/** Stable signature of the non-personal summary labels present in the current roster rows. */
+export function summaryProjectLabelsKey(items: readonly W.ProjectAssistantBotSummary[]): string {
+  const entries: string[] = []
+  const seen = new Set<string>()
+  for (const item of items) {
+    const scope = item.bot.project
+    if (scope.kind === "personal" || !scope.project_id || !item.project_label) continue
+    const key = JSON.stringify([item.bot.key.machine_id, scope.project_id, item.project_label])
+    if (!seen.has(key)) {seen.add(key); entries.push(key)}
+  }
+  entries.sort()
+  return entries.join("|")
+}
+
+/**
+ * Resolves Project display labels and icons with precedence:
+ * 1. Fresh catalog read from the current session cycle (authoritative latest name + icon).
+ * 2. Roster summary `project_label` (newer than a cross-open cached catalog after a rename).
+ * 3. Cross-open cached catalog entry (keeps icons and immediate names for older daemons).
+ */
 export function resolveProjectCatalogDisplay(
   sources: readonly SourceClient[],
   projectCatalogs: ReadonlyMap<string, ProjectCatalogEntry>,
   items: readonly W.ProjectAssistantBotSummary[] = [],
+  freshMachines?: ReadonlySet<string>,
 ) {
   const projectNames = new Map<string, string>(), projectIcons = new Map<string, W.Icon>()
   for (const source of sources) {
     const catalog = projectCatalogs.get(source.machineID)
     if (!catalog) continue
+    const fresh = !freshMachines || freshMachines.has(source.machineID)
     for (const [id, project] of catalog.items) {
       const key = JSON.stringify([source.machineID, id])
-      projectNames.set(key, project.label)
+      if (fresh) projectNames.set(key, project.label)
       if (project.icon) projectIcons.set(key, project.icon)
     }
   }
@@ -67,6 +89,17 @@ export function resolveProjectCatalogDisplay(
     if (scope.kind === "personal" || !scope.project_id || !item.project_label) continue
     const key = JSON.stringify([item.bot.key.machine_id, scope.project_id])
     if (!projectNames.has(key)) projectNames.set(key, item.project_label)
+  }
+  if (freshMachines) {
+    for (const source of sources) {
+      if (freshMachines.has(source.machineID)) continue
+      const catalog = projectCatalogs.get(source.machineID)
+      if (!catalog) continue
+      for (const [id, project] of catalog.items) {
+        const key = JSON.stringify([source.machineID, id])
+        if (!projectNames.has(key)) projectNames.set(key, project.label)
+      }
+    }
   }
   return { projectNames, projectIcons }
 }

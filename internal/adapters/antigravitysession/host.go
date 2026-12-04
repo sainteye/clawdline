@@ -123,6 +123,7 @@ type conversation struct {
 	chosenEffort      string
 	quota             *contract.SessionLimits
 	contextKnown      bool
+	openingContextID  string
 	context           antigravityacp.ContextUsage
 	store             *historyStore
 	profile           string
@@ -314,6 +315,10 @@ func (h *Host) OpenWithModel(ctx context.Context, req ports.OpenRequest, launch 
 	now := time.Now()
 	c.mu.Lock()
 	c.row = session.Session{ID: ownedID, Persona: launch.Persona, SquadLaunchID: launch.SquadLaunchID, WorkflowLaunchID: launch.WorkflowLaunchID, Backend: session.BackendOwned, PID: client.PID(), Assistant: h.assistant(), CWD: req.Cwd, Label: req.Name, ConversationID: client.SessionID(), Binding: session.BindingProtocol, State: session.StateIdle, Evidence: session.EvidenceStructured, Activity: session.Activity{At: now, Evidence: session.EvidenceStructured}, Observation: session.Observation{ObservedAt: now, Provenance: "owned", Freshness: session.FreshnessCurrent}}
+	if c.openingContextID != c.row.ConversationID {
+		c.context, c.contextKnown = antigravityacp.ContextUsage{}, false
+	}
+	c.openingContextID = ""
 	if err := c.saveState(); err != nil {
 		c.mu.Unlock()
 		return session.Session{}, err
@@ -1180,6 +1185,7 @@ func (c *conversation) update(ctx context.Context, frame json.RawMessage) error 
 		return nil
 	}
 	if c.store != nil && c.row.ConversationID == "" {
+		c.captureOpeningContext(frame)
 		return nil
 	}
 	id := c.client.SessionID()
@@ -1322,14 +1328,6 @@ func (h *Host) HistoryConnections() int {
 		return 0
 	}
 	return h.store.db.Stats().OpenConnections
-}
-
-// noteOffer is called under h.mu; a nil or older offer is ignored.
-func (h *Host) noteOffer(k *knownConfig, at time.Time) {
-	if k == nil || h.offer != nil && at.Before(h.offerAt) {
-		return
-	}
-	h.offer, h.offerAt = k, at
 }
 
 func (h *Host) Facts(s session.Session) (Facts, error) {

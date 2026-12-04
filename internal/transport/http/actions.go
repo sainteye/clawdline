@@ -110,53 +110,7 @@ func (s *Server) sessionAction(w http.ResponseWriter, r *http.Request) {
 	case "native-terminal":
 		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string { return "bad_request" }, func(w http.ResponseWriter, raw []byte) { s.nativeTerminalInput(ctx, w, id, raw) })
 	case "send":
-		// Pictures travel inside this body, so it may be large; past the Swift
-		// server's limit it is refused with that server's words.
-		s.sessionWrite(w, r, sendBodyLimit, func(size string, limit int64) string {
-			return fmt.Sprintf("That was %s bytes and the limit is %d. Send fewer or smaller pictures.", size, limit)
-		}, func(w http.ResponseWriter, raw []byte) {
-			var body contract.SendRequest
-			if err := json.Unmarshal(raw, &body); err != nil {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a send")
-				return
-			}
-			if body.Text == "" && len(body.Images) == 0 {
-				writeRefusal(w, http.StatusBadRequest, "empty_text", "there is nothing to type")
-				return
-			}
-			ctx := ctx
-			// The terminal half of a send with pictures can take a few seconds per
-			// picture; the read of the machine before it keeps the ordinary bound.
-			if len(body.Images) > 0 {
-				var more context.CancelFunc
-				ctx, more = context.WithTimeout(requestContext, 45*time.Second)
-				defer more()
-			}
-			suffix, finish, err := s.prepareCodegraphSend(ctx, id, body.Conversation, body.Text)
-			if err != nil {
-				writeActionRefusal(w, err)
-				return
-			}
-			typed := body.Text
-			if suffix != "" {
-				if typed != "" {
-					typed += "\n\n"
-				}
-				typed += suffix
-			}
-			sent, err := s.actions().SendWithPictures(app.WithRemoteControlUserSubmission(ctx), id, typed, body.Images)
-			finish(err)
-			if err != nil {
-				writeGuidanceSendRefusal(w, err, suffix)
-				return
-			}
-			s.personWrote(ctx, r, sent, body.Text)
-			action := "typed"
-			if sent.Backend == session.BackendClaudeRemote {
-				action = "accepted"
-			}
-			writeJSON(w, contract.ActionResult{OK: true, ID: id, Action: action, CodegraphSuffix: suffix})
-		})
+		s.routeSessionSend(requestContext, ctx, w, r, id)
 	case "interrupt":
 		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string {
 			return "that body could not be read"
@@ -494,7 +448,16 @@ const sessionReceiptWindow = 2 * time.Hour
 // The body is read here, once, because it is part of what the key names.
 func (s *Server) sessionWrite(w http.ResponseWriter, r *http.Request, limit int64,
 	tooLargeWords func(size string, limit int64) string, act func(http.ResponseWriter, []byte)) {
+	s.sessionWriteTimed(w, r, limit, tooLargeWords, nil, act)
+}
+
+func (s *Server) sessionWriteTimed(w http.ResponseWriter, r *http.Request, limit int64,
+	tooLargeWords func(size string, limit int64) string, wt *writeStageTiming, act func(http.ResponseWriter, []byte)) {
+	bodyStart := time.Now()
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if wt != nil {
+		wt.body += time.Since(bodyStart)
+	}
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -514,8 +477,8 @@ func (s *Server) sessionWrite(w http.ResponseWriter, r *http.Request, limit int6
 		return
 	}
 	k := store.ReceiptKey{Scope: scopeSessions, Actor: actorOf(r), Key: key}
-	s.receiptedFor(w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
-		store.ReceiptPolicy{Window: sessionReceiptWindow}, sessionWriteFiled,
+	s.receiptedForTimed(w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
+		store.ReceiptPolicy{Window: sessionReceiptWindow}, sessionWriteFiled, wt,
 		func(w http.ResponseWriter) { act(w, raw) })
 }
 

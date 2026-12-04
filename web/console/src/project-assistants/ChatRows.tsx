@@ -1,3 +1,4 @@
+import {discoveryWord} from "./discovery-copy"
 // A Bot's reply is Markdown, read as Claude Code's answers are elsewhere in the console:
 // richText escapes everything first and leaves anything it does not recognise as text.
 import {DecisionPointer} from "./DecisionCard"
@@ -282,6 +283,7 @@ export function BotPicture({id,deleted=false,localURL,source,botKey,w}:{id:strin
 function foldedMessageBody(message:W.ProjectAssistantMessage,w:Words){
   const reply=decisionReplyOf(message)
   if(reply)return <DecisionReplyBody reply={reply} w={w}/>
+  if(message.notice?.key==="discovery_handoff")return <p>{discoveryWord("handoff")}</p>
   if(workReviewNotice(message)?.key==="work_review_held")return <details><summary>{w.workReviewHeld}</summary><p>{message.text}</p></details>
   return null
 }

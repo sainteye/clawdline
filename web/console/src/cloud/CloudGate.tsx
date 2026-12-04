@@ -1,3 +1,4 @@
+import type {WorkDestination} from "../project-assistants/work-destination"
 import { useModalBackdrop } from "../modal-backdrop.js"
 import { cloudSessionBoardSource, sessionBoardActor } from "../session/SessionBoards.js"
 import { onStatusRefresh } from "../status-refresh.js"
@@ -20,7 +21,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { MachineSheet } from "../pages/devices/AccountMachines.js"
 import { machineManager } from "./machine-manager.js"
 import { createPortal, flushSync } from "react-dom"
-import type { SessionRow, ProjectAssistantWorkLink } from "@clawdline/contract"
+import type { SessionRow } from "@clawdline/contract"
 import App from "../App.js"
 import { sessionAddressChanged } from "../overlays/events.js"
 import { publish } from "../bus/bus.ts"
@@ -125,7 +126,6 @@ import {
 import "./cloud.css"
 import { attentionWatch, type Attention } from "./admin/health/attention.js"
 import { ControlIcon } from "../ui/ControlIcon.js"
-
 /** How long a read problem must last before the banner names it. */
 const READ_PROBLEM_SHOW_AFTER_MS = 8_000
 
@@ -988,7 +988,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     setScreen({ at: "console" })
   }, [transport, forgotten, pointAt])
 
-  const openAssistantWork = useCallback((work: ProjectAssistantWorkLink) => {
+  const openAssistantWork = useCallback((work: WorkDestination) => {
     const ticket = ++assistantWorkRequest.current
     const registry = assistantRegistryRef.current
     // Task-only links retain their real ID/state until a sanitized task destination exists.

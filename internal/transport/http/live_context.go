@@ -96,3 +96,25 @@ func (l *liveContext) count() int {
 	defer l.mu.Unlock()
 	return len(l.rows)
 }
+
+// contextPercent combines the native in-memory sample and the terminal-record
+// reader. A known empty window is a reading, so only unknown is omitted.
+func (s *Server) contextPercent(item session.Session) *int64 {
+	if item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol {
+		host := s.ownedHost(item.Assistant)
+		if host == nil {
+			return nil
+		}
+		usage, ok := host.ContextUsage(item)
+		if !ok {
+			return nil
+		}
+		used := int64(math.Ceil(100 * float64(min(usage.Used, usage.Size)) / float64(usage.Size)))
+		return &used
+	}
+	used, known := s.liveContext.percent(s, item)
+	if !known {
+		return nil
+	}
+	return &used
+}

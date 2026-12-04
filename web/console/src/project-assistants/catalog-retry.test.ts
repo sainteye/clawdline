@@ -55,25 +55,40 @@ test("waits never exceed the registered ceiling",async t=>{
   control.abort();await flush()
 })
 
-test("waking on live reconnect retries immediately, resets backoff, and still respects hidden tabs",async t=>{
+test("waking on live reconnect retries immediately, catches in-flight failures, and resets backoff even across hidden tabs",async t=>{
   t.mock.timers.enable({apis:["setTimeout"]})
   const doc=new FakeDocument(), listeners=new Set<()=>void>()
   const wake=(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn)}}
   const trigger=()=>{for(const fn of [...listeners])fn()}
   let calls=0
-  const result=readCatalogUntilFinal(async()=>{calls++;if(calls<4)throw failure("pa_offline");return "ready"},new AbortController().signal,doc,wake)
+  let releaseInFlight!: () => void
+  const result=readCatalogUntilFinal(async()=>{
+    calls++
+    if(calls===2){
+      await new Promise<void>(r=>{releaseInFlight=r})
+      throw failure("pa_offline")
+    }
+    if(calls<6)throw failure("pa_offline")
+    return "ready"
+  },new AbortController().signal,doc,wake)
   await flush();assert.equal(calls,1)
-  // After one 5s failure we enter a 10s wait; waking fires immediately without waiting out 10s.
+  // After first 5s wait, attempt 2 is in flight; live reconnect fires BEFORE attempt 2 fails.
   t.mock.timers.tick(projectCatalogRetry.firstMs);await flush();assert.equal(calls,2)
-  trigger();await flush();assert.equal(calls,3,"live wake interrupts the 10s backoff immediately")
-  // Backoff was reset to firstMs (5s), and a hidden tab defers until visible again.
+  trigger()
+  releaseInFlight();await flush()
+  assert.equal(calls,3,"wake during in-flight read retries immediately once that attempt fails")
+  // Now in a 5s wait (reset from 10s); hiding then waking then showing must fire immediately AND keep delay reset at firstMs.
   doc.set("hidden")
   trigger();await flush();assert.equal(calls,3,"hidden page does not send while hidden")
-  doc.set("visible");await flush()
-  assert.equal(await result,"ready");assert.equal(calls,4)
+  doc.set("visible");await flush();assert.equal(calls,4,"becoming visible fires the deferred wake immediately")
+  // Attempt 4 failed; because the hidden wake reset backoff, attempt 5 must fire after firstMs (5s), not 10s.
+  t.mock.timers.tick(projectCatalogRetry.firstMs);await flush();assert.equal(calls,5,"hidden-tab wake kept backoff reset at firstMs")
+  // Attempt 5 failed without wake; waking interrupts its 10s wait immediately.
+  trigger();await flush()
+  assert.equal(await result,"ready");assert.equal(calls,6)
 })
 
-test("roster catalog reads omit include_known while picker reads keep it, and summary labels fill names immediately",async()=>{
+test("roster catalog reads omit include_known while picker reads keep it, and name precedence prefers fresh catalog > summary label > stale cache",async()=>{
   const seen: W.ProjectAssistantProjectsRequest[] = []
   const source = {
     machineID: "mac-1",
@@ -97,6 +112,7 @@ test("roster catalog reads omit include_known while picker reads keep it, and su
   assert.equal(seen[0].include_known, undefined, "roster catalog skips expensive known-directory discovery")
   assert.equal(seen[1].include_known, true, "create-Bot picker keeps include_known")
 
+  const icon: W.Icon = { accent: "#123456", cells: [] }
   const summaryBot = (id: string, kind: W.ProjectAssistantProjectKind, projectID: string, projectLabel?: string): W.ProjectAssistantBotSummary => ({
     bot: { key: { machine_id: "mac-1", bot_id: id }, project: { machine_id: "mac-1", project_id: projectID, canonical_id: projectID, kind }, conversation_id: "c-" + id, name: id, agent: "claude", permission_policy: "ask", appearance: { shape: "blob", color: "#123456" }, instructions: { text: "", revision: 1, role_snapshot_ref: "" }, version: 1, created_at: "2026-12-04T00:00:00Z", updated_at: "2026-12-04T00:00:00Z" },
     project_label: projectLabel,
@@ -105,17 +121,30 @@ test("roster catalog reads omit include_known while picker reads keep it, and su
     read_cursor: { key: { machine_id: "mac-1", bot_id: id }, conversation_id: "c-" + id, reader_id: "r", message_seq: 0 },
   })
   const items = [
-    summaryBot("b1", "repository", "p-1", "Summary Alpha"),
-    summaryBot("b2", "repository", "p-2", "Summary Beta"),
+    summaryBot("b1", "repository", "p-1", "Renamed Alpha"),
+    summaryBot("b2", "repository", "p-2", undefined),
     summaryBot("b3", "personal", "personal-1", "Should Ignore"),
   ]
-  const beforeCatalog = resolveProjectCatalogDisplay([source], new Map(), items)
-  assert.equal(beforeCatalog.projectNames.get(JSON.stringify(["mac-1", "p-1"])), "Summary Alpha")
-  assert.equal(beforeCatalog.projectNames.get(JSON.stringify(["mac-1", "p-2"])), "Summary Beta")
-  assert.equal(beforeCatalog.projectNames.has(JSON.stringify(["mac-1", "personal-1"])), false)
+  const staleCache = new Map([["mac-1", {
+    revision: "old-rev",
+    items: new Map([
+      ["p-1", { label: "Old Alpha", icon, target: { machine_id: "mac-1", project_id: "p-1" } }],
+      ["p-2", { label: "Cached Beta", icon, target: { machine_id: "mac-1", project_id: "p-2" } }],
+    ]),
+  }]])
+  // On reopen before fresh catalog arrives (freshMachines empty):
+  // fresh summary label beats stale cache name, stale cache still supplies icon and name for older daemons without project_label.
+  const reopened = resolveProjectCatalogDisplay([source], staleCache, items, new Set())
+  assert.equal(reopened.projectNames.get(JSON.stringify(["mac-1", "p-1"])), "Renamed Alpha", "fresh roster project_label beats stale cross-open cache")
+  assert.equal(reopened.projectIcons.get(JSON.stringify(["mac-1", "p-1"])), icon, "cached icon stays visible while waiting for fresh catalog")
+  assert.equal(reopened.projectNames.get(JSON.stringify(["mac-1", "p-2"])), "Cached Beta", "stale cache still names Projects for daemons without project_label")
+  assert.equal(reopened.projectNames.has(JSON.stringify(["mac-1", "personal-1"])), false)
 
-  const loaded = new Map([["mac-1", { revision: "rev-1", items: new Map([["p-1", { label: "Catalog Alpha", target: { machine_id: "mac-1", project_id: "p-1" } }]]) }]])
-  const afterCatalog = resolveProjectCatalogDisplay([source], loaded, items)
-  assert.equal(afterCatalog.projectNames.get(JSON.stringify(["mac-1", "p-1"])), "Catalog Alpha", "authoritative catalog name wins over summary fallback")
-  assert.equal(afterCatalog.projectNames.get(JSON.stringify(["mac-1", "p-2"])), "Summary Beta", "summary label remains for projects not yet in catalog")
+  // Once the fresh catalog arrives (machine in freshMachines), fresh catalog wins over summary label.
+  const freshCache = new Map([["mac-1", {
+    revision: "rev-1",
+    items: new Map([["p-1", { label: "Catalog Alpha", icon, target: { machine_id: "mac-1", project_id: "p-1" } }]]),
+  }]])
+  const afterFresh = resolveProjectCatalogDisplay([source], freshCache, items, new Set(["mac-1"]))
+  assert.equal(afterFresh.projectNames.get(JSON.stringify(["mac-1", "p-1"])), "Catalog Alpha", "authoritative fresh catalog wins over summary fallback")
 })

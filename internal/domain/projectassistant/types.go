@@ -463,6 +463,7 @@ const NoticeCompacted = "compacted"
 
 const (
 	NoticeRestartContinuation = "restart_continuation"
+	NoticeDiscoveryHandoff    = "discovery_handoff"
 	NoticeWorkReview          = "work_review"
 	NoticeWorkReviewHeld      = "work_review_held"
 	NoticeWorkReviewWaiting   = "work_review_waiting"

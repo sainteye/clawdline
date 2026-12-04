@@ -7,6 +7,7 @@ import { PluginFrame, readPluginSource, type ViewGrant } from "./Frame.js"
 import { pluginWords, viewHint } from "./words.js"
 import { packageCover } from "./Artwork.js"
 import { ControlIcon } from "../ui/ControlIcon.js"
+import { SidebarIcon } from "../SidebarIcon.js"
 
 // The person's pinned view is a per-browser convenience, like the Bots tower
 // choice. Packages already live in this browser only, so the pin does too.
@@ -184,13 +185,7 @@ function ViewSwitch({ language, rows, pinned, trigger, onBrowse, onManage }: {
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></svg>
         {w.allViews}</button>
       <button type="button" role="menuitem" tabIndex={-1} className="vp-switch-command" onClick={() => command(onManage)}>
-        <GearIcon />{w.manageInstall}</button>
+        <SidebarIcon name="settings" />{w.manageInstall}</button>
     </div>}
   </div>
-}
-
-export function GearIcon() {
-  return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" />
-  </svg>
 }
