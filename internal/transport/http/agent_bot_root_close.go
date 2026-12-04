@@ -62,6 +62,38 @@ func (s *Server) closeBotRoot(ctx context.Context, a orchestrator.RootAssignment
 	return s.recordAuditedRootClosure(ctx, audit, closed, "close")
 }
 
+// cancelBotRoot stops a running Root opened by a Bot via message_work cancel.
+// It verifies the terminal still belongs to this exact Root Assignment, then
+// pins the process identity on ClosePinned so a reused terminal is never stopped.
+func (s *Server) cancelBotRoot(ctx context.Context, a orchestrator.RootAssignment, _ string) error {
+	if a.Executor == nil || a.Executor.TerminalID == "" {
+		return &orchestrator.BotRootCloseRefusal{Code: "session_not_found"}
+	}
+	caller := "bot"
+	if a.BotOwner != nil {
+		caller = "bot:" + a.BotOwner.Fence.Key.BotID
+	}
+	terminal := a.Executor.TerminalID
+	audit, refusal := s.agentAuditClose(ctx, caller, terminal)
+	if refusal != nil {
+		return &orchestrator.BotRootCloseRefusal{Code: refusal.code}
+	}
+	if audit.RootAssignment != a.ID {
+		return &orchestrator.BotRootCloseRefusal{Code: "session_not_found"}
+	}
+	ctx, more := context.WithTimeout(ctx, closeBudget)
+	defer more()
+	closed, err := s.closeActionsAs(caller).ClosePinned(ctx, audit.Target.ID, true, audit.Target.PID, audit.Target.ExpectedStart)
+	if err != nil {
+		var r app.Refusal
+		if errors.As(err, &r) && (r.Code == "close_not_proven" || r.Code == "session_not_found") {
+			return &orchestrator.BotRootCloseRefusal{Code: r.Code}
+		}
+		return err
+	}
+	return s.recordRootClosure(ctx, a.ID, closed, "cancelled", true)
+}
+
 // closeBotChild is the broker's CloseBotChild: a Bot closing a settled child
 // Session through the same closeability audit, viewer checks, and Git proof
 // that automatic close requires, never forced. If a transient check blocks

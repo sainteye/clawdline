@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
@@ -29,9 +30,10 @@ type RootBotOwner struct {
 	Reminders     RootReminderConditions     `json:"reminders,omitempty"`
 	// DeliveredAt is when the opening Bot accepted the delivery notice; it
 	// is set on the stored row only, never in a request.
-	DeliveredAt   int64               `json:"delivered_at,omitempty"`
-	DeliveryID    string              `json:"delivery_id,omitempty"`
-	DeliveryClose session.ReportClose `json:"delivery_close,omitzero"`
+	DeliveredAt         int64                `json:"delivered_at,omitempty"`
+	DeliveryID          string               `json:"delivery_id,omitempty"`
+	DeliveryClose       session.ReportClose  `json:"delivery_close,omitzero"`
+	DeliveryReportFiles []session.ReportFile `json:"delivery_report_files,omitempty"`
 }
 
 func (b *Broker) launchAcceptedRoot(ctx context.Context, a RootAssignment, req RootAssignmentRequest, dir string) {
@@ -55,8 +57,13 @@ func AssistantRootLink(a RootAssignment) pa.WorkLink {
 	if a.BotOwner == nil {
 		return pa.WorkLink{}
 	}
+	model := a.Model
+	if model == "default" {
+		model = ""
+	}
 	link := pa.WorkLink{ID: a.ID, TaskID: a.ID, Fence: a.BotOwner.Fence, TurnID: a.BotOwner.TurnID, Title: a.Label,
-		BoardItemID: a.BotOwner.BoardItemID, AutoClose: a.BotOwner.AutoClose, Project: filepath.Base(a.ProjectDir), State: pa.WorkAccepted}
+		BoardItemID: a.BotOwner.BoardItemID, AutoClose: a.BotOwner.AutoClose, Project: filepath.Base(a.ProjectDir),
+		Agent: a.Assistant, Model: model, Effort: a.ReasoningEffort, State: pa.WorkAccepted}
 	if a.Executor != nil {
 		link.WorkerTerminal = a.Executor.TerminalID
 		link.StartedAt = time.Unix(a.Executor.OpenedAt, 0).UTC()
@@ -68,10 +75,16 @@ func AssistantRootLink(a RootAssignment) pa.WorkLink {
 		link.State = pa.WorkWaitingForPerson
 	case AssignmentFailed:
 		link.State, link.FailureReason = pa.WorkFailed, a.Failure
+		if (a.Closure != nil && a.Closure.Method == "cancelled") || strings.HasPrefix(a.Failure, "cancelled:") {
+			link.ReviewEndReason = assistantReviewCancelled
+		}
+		if a.Closure != nil && a.Closure.ClosedAt > 0 {
+			link.FinishedAt = time.Unix(a.Closure.ClosedAt, 0).UTC()
+		}
 	}
 	if a.BotOwner.DeliveredAt > 0 {
 		link.State = pa.WorkCompleted
-		link = RootDeliveryLink(link, a.BotOwner.DeliveryID, session.EffectiveReportClose(a.BotOwner.DeliveryClose))
+		link = RootDeliveryLink(link, a.BotOwner.DeliveryID, session.EffectiveReportClose(a.BotOwner.DeliveryClose), a.BotOwner.DeliveryReportFiles...)
 		link.FinishedAt = time.Unix(a.BotOwner.DeliveredAt, 0).UTC()
 	} else if a.State != AssignmentFailed && a.Closure != nil {
 		link.State = pa.WorkUnknown
@@ -83,13 +96,27 @@ func AssistantRootLink(a RootAssignment) pa.WorkLink {
 }
 
 // RootDeliveryLink binds the Bot result and its review to the same Root report.
-func RootDeliveryLink(link pa.WorkLink, id string, close session.ReportClose) pa.WorkLink {
+func RootDeliveryLink(link pa.WorkLink, id string, close session.ReportClose, reportFiles ...session.ReportFile) pa.WorkLink {
 	link.RootReportID, link.Close = id, close
 	link.ResultMessageID = "work-result-" + link.ID
 	if id != "" {
 		link.ResultMessageID += "-" + id
 	}
+	if len(reportFiles) > 0 {
+		link.ReportFiles = workReportFilesMeta(reportFiles)
+	}
 	return link
+}
+
+func workReportFilesMeta(files []session.ReportFile) []pa.WorkReportFile {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make([]pa.WorkReportFile, 0, len(files))
+	for _, f := range files {
+		out = append(out, pa.WorkReportFile{Name: f.Name, Bytes: f.Bytes, SHA256: f.SHA256})
+	}
+	return out
 }
 
 // rootBotSection is appended to a Bot-opened Root's brief. It says who
@@ -124,7 +151,7 @@ func (b *Broker) RootAssignmentsForTerminals(ctx context.Context, terminals []st
 
 // A Bot Root's report and disappearance compete for the same assignment
 // transaction. A report that wins records its delivery intent before replying.
-func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session, delivery rootDeliveryPayload, event store.Event, push store.Effect) error {
+func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session, delivery rootDeliveryPayload, reportFiles []session.ReportFile, event store.Event, push store.Effect) error {
 	rows, err := b.RootAssignmentsForTerminals(ctx, []string{row.ID})
 	if err != nil {
 		return err
@@ -133,11 +160,18 @@ func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session,
 		if !matchesRootDelivery(a, row, delivery.At) {
 			continue
 		}
+		if len(reportFiles) > 0 {
+			meta, err := session.PersistReportFilesIn(b.reportFilesRoot(), filepath.Join("roots", a.ID), reportFiles)
+			if err != nil {
+				return refuseRaw(http.StatusBadRequest, err.Error(), err.Error())
+			}
+			delivery.ReportFiles = meta
+		}
 		payload, err := json.Marshal(delivery)
 		if err != nil {
 			return err
 		}
-		_, _, err = b.Store.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
+		_, ids, err := b.Store.UpdateOpenedWithEffects(ctx, store.TableRootAssignments, a.ID, func(o store.Opened) (*store.Opened, []store.Event, []store.Effect, error) {
 			var current RootAssignment
 			if err := json.Unmarshal(o.Record, &current); err != nil {
 				return nil, nil, nil, err
@@ -151,6 +185,12 @@ func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session,
 			}
 			return &o, []store.Event{event}, effects, nil
 		})
+		if err == nil && len(ids) > 1 {
+			// Run EffectAssistantRootDelivered immediately so the Bot receives
+			// the Root report without waiting for the 30s unattended recovery;
+			// leave ids[0] (EffectSessionDeliveryPush) for the idle-check beat.
+			b.runRecorded(ctx, ids[1:])
+		}
 		return err
 	}
 	_, err = b.Store.AppendWithEffects(ctx, event, push)

@@ -36,6 +36,14 @@ import (
 // refuses when two assistants' variables disagree.
 var conversationEnv = []string{"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAWDLINE_PROTOCOL_SESSION_FILE"}
 
+type repeatableStringFlag []string
+
+func (f *repeatableStringFlag) String() string { return strings.Join(*f, ",") }
+func (f *repeatableStringFlag) Set(v string) error {
+	*f = append(*f, v)
+	return nil
+}
+
 func sessionCommand(args []string) {
 	if len(args) > 0 && args[0] == "close" {
 		sessionCloseCommand(args[1:])
@@ -55,6 +63,8 @@ func sessionCommand(args []string) {
 	closeUntil := fs.String("close-until", "", cliCopy("workflow", "session.close_until", "landing, when it is the only remaining condition"))
 	landed := fs.String("landed-commit", "", cliCopy("workflow", "session.landed_commit", "full commit ID on main for the current checkout"))
 	evidenceFile := fs.String("evidence-file", "", cliCopy("workflow", "session.evidence_file", "complete verified delivery evidence JSON file"))
+	var reportFilePaths repeatableStringFlag
+	fs.Var(&reportFilePaths, "report-file", cliCopy("workflow", "session.report_file", "text/markdown report file to attach and copy into daemon storage (repeatable)"))
 	summary := fs.String("summary", "", cliCopy("workflow", "session.one_concrete_sentence_at_most_500_characters", "one concrete sentence, at most 500 characters"))
 	conversation := fs.String("conversation", "", cliCopy("workflow", "session.this_assistant_s_conversation_id_default_from_the", "this assistant's conversation id (default: from the environment)"))
 	terminal := fs.String("terminal", "", cliCopy("workflow", "session.the_terminal_id_to_report_for_instead_of", "the terminal id to report for, instead of asking whoami"))
@@ -91,7 +101,22 @@ func sessionCommand(args []string) {
 		}
 		close = &decision
 	}
-	os.Exit(reportSessionWithClose(os.Stdout, os.Stderr, b, *summary, *conversation, *terminal, evidence, os.Getenv, landing, close))
+	var reportFiles []session.ReportFile
+	for _, p := range reportFilePaths {
+		rf, err := session.ReadReportFileFromDisk(p)
+		if err != nil {
+			fail(err)
+		}
+		reportFiles = append(reportFiles, rf)
+	}
+	if len(reportFiles) > 0 {
+		checked, err := session.ValidateReportFiles(reportFiles, true)
+		if err != nil {
+			fail(err)
+		}
+		reportFiles = checked
+	}
+	os.Exit(reportSessionWithReport(os.Stdout, os.Stderr, b, *summary, *conversation, *terminal, evidence, os.Getenv, landing, close, reportFiles))
 }
 
 func sessionUsage() {
@@ -152,6 +177,10 @@ func reportSessionEvidence(stdout, stderr io.Writer, b *broker, summary, convers
 }
 
 func reportSessionWithClose(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing orchestrator.SessionDeliveryLanding, close *session.ReportClose) int {
+	return reportSessionWithReport(stdout, stderr, b, summary, conversation, terminal, evidence, getenv, landing, close, nil)
+}
+
+func reportSessionWithReport(stdout, stderr io.Writer, b *broker, summary, conversation, terminal, evidence string, getenv func(string) string, landing orchestrator.SessionDeliveryLanding, close *session.ReportClose, reportFiles []session.ReportFile) int {
 	var digest string
 	var commits int
 	if evidence != "" {
@@ -220,6 +249,9 @@ func reportSessionWithClose(stdout, stderr io.Writer, b *broker, summary, conver
 	if close != nil {
 		body["close"] = close
 	}
+	if len(reportFiles) > 0 {
+		body["report_files"] = reportFiles
+	}
 	key := ""
 	if evidence != "" {
 		body["delivery_evidence"] = evidence
@@ -230,6 +262,10 @@ func reportSessionWithClose(stdout, stderr io.Writer, b *broker, summary, conver
 		}
 		if close != nil {
 			raw, _ := json.Marshal(close)
+			identity += "\x00" + string(raw)
+		}
+		if len(reportFiles) > 0 {
+			raw, _ := json.Marshal(reportFiles)
 			identity += "\x00" + string(raw)
 		}
 		sum := sha256.Sum256([]byte(identity))

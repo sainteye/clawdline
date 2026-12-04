@@ -89,6 +89,11 @@ func (b *Broker) CancelTask(ctx context.Context, id, reason, key string, c Cance
 			fmt.Sprintf("An Idempotency-Key is at most %d characters.", cancelKeyLimit))
 	}
 	r, _, err := b.Record(ctx, id)
+	if isNotFound(err) {
+		if a, rootErr := b.RootAssignmentByID(ctx, id); rootErr == nil {
+			return b.cancelRootViaCLI(ctx, a, reason, c)
+		}
+	}
 	if err != nil {
 		return Cancelled{}, err
 	}
@@ -164,8 +169,19 @@ func (b *Broker) cancelCaller(ctx context.Context, r Record, c CancelCaller) (by
 		conversation, bound = actor.ConversationID, true
 	}
 	if root == "" {
+		if r.AssistantOwner != nil && !bound && conversation != "" {
+			if bot, ok := b.runningBot(ctx, conversation); ok && bot.Key == r.AssistantOwner.Fence.Key {
+				who := strings.TrimSpace(bot.Name)
+				if who == "" {
+					who = "its Bot"
+				} else {
+					who = "Bot " + who
+				}
+				return botCancelBy(bot.Key), who, nil
+			}
+		}
 		return "", "", refuse(http.StatusForbidden, "not_task_root",
-			"This task has no root Session; only the person, from the console, may cancel it.")
+			"This task has no root Session; only the person, from the console, or its dispatching Bot may cancel it.")
 	}
 	if conversation == "" {
 		return "", "", refuse(http.StatusBadRequest, "session_required",

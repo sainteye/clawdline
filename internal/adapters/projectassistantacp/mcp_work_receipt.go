@@ -9,24 +9,38 @@ import (
 )
 
 const workStatusDescription = "Read work this Bot or another Bot of its Project dispatched; it cannot grant human approval. " +
-	"Use task_id for an explicit status question, to inspect the work Session's live state (session.state, idle_seconds, expected_report_round, delivery_unknown, and quoted untrusted last_output), or for receipt recovery. End your turn while work runs; the daemon brings back the result automatically. After dispatch_work answered pa_outcome_unknown without a task_id, give the same idempotency_key instead: " +
+	"Use task_id for an explicit status question, to inspect resolved agent/model/effort, attached report_files metadata, and the work Session's live state (session.state, idle_seconds, expected_report_round, delivery_unknown, and quoted untrusted last_output), or for receipt recovery. " +
+	"To read the full UTF-8 text of a report file the worker explicitly attached, pass task_id and report_file set to one exact filename from report_files (only attached files can be read). " +
+	"End your turn while work runs; the daemon brings back the result automatically. After dispatch_work answered pa_outcome_unknown without a task_id, give the same idempotency_key instead: " +
 	"state accepted returns the task_id and work; not_accepted means safe_to_resend_same_key, so resend the same key and content once; " +
 	"preparing means admission is still in progress; failed means admission ended in refusal; undetermined is unsafe to resend. An unknown key returns pa_not_found. In awaiting_dispatcher, the worker waits until review_deadline. Use message_work to resume it or close report_round."
 
 func mcpWorkStatusTool(tool func(string, string, map[string]any, ...string) any) any {
 	text := map[string]any{"type": "string", "minLength": 1}
-	return tool("work_status", workStatusDescription, map[string]any{"task_id": text, "idempotency_key": text})
+	return tool("work_status", workStatusDescription, map[string]any{
+		"task_id":         text,
+		"idempotency_key": text,
+		"report_file":     map[string]any{"type": "string", "minLength": 1, "description": "Optional (with task_id): exact filename from work_status's report_files list to read its copied UTF-8 text/markdown content."},
+	})
 }
 
 // workStatus reads by task_id, or by the dispatcher's own idempotency key.
 // The Bot identity behind the key is the host's authenticated fence.
 func (s *ownedMCPServer) workStatus(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var q struct {
-		TaskID string `json:"task_id"`
-		Key    string `json:"idempotency_key"`
+		TaskID     string `json:"task_id"`
+		Key        string `json:"idempotency_key"`
+		ReportFile string `json:"report_file"`
 	}
-	if mcpDecode(arguments, &q) != nil || (q.TaskID == "") == (q.Key == "") {
+	if mcpDecode(arguments, &q) != nil || (q.TaskID == "") == (q.Key == "") || (q.ReportFile != "" && q.TaskID == "") {
 		return nil, refusal(pa.Invalid, "mcp_work")
+	}
+	if q.ReportFile != "" {
+		reader, ok := s.tools.(app.WorkReportFileTools)
+		if !ok {
+			return nil, refusal(pa.Unsupported, "work_report_files")
+		}
+		return reader.ReadWorkReportFile(ctx, q.TaskID, q.ReportFile)
 	}
 	if q.TaskID != "" {
 		if observer, ok := s.tools.(app.WorkSessionObservationTools); ok {
@@ -39,6 +53,32 @@ func (s *ownedMCPServer) workStatus(ctx context.Context, arguments json.RawMessa
 		return nil, refusal(pa.Unsupported, "work_receipt")
 	}
 	return tools.WorkReceipt(ctx, q.Key)
+}
+
+func (s *ownedMCPServer) workTool(ctx context.Context, name string, arguments json.RawMessage) (any, error) {
+	switch name {
+	case "message_work":
+		return s.messageWork(ctx, arguments)
+	case "work_status":
+		return s.workStatus(ctx, arguments)
+	default:
+		return s.listProjects(ctx, arguments)
+	}
+}
+
+func (s *ownedMCPServer) listProjects(ctx context.Context, arguments json.RawMessage) (any, error) {
+	if mcpDecode(mcpEmpty(arguments), &struct{}{}) != nil {
+		return nil, refusal(pa.Invalid, "list_projects_arguments")
+	}
+	tools, ok := s.tools.(app.ProjectListTools)
+	if !ok {
+		return nil, refusal(pa.Unsupported, "list_projects")
+	}
+	list, err := tools.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"projects": list}, nil
 }
 
 func dispatchRefusalReason(arguments json.RawMessage, code, field string) string {

@@ -69,26 +69,27 @@ type Finished struct {
 }
 
 // Finish validates dir/result.json.tmp against dir/task.json and publishes it
-// as dir/result.json.
+// as dir/result.json. Optional extraReportFiles are disk paths explicitly
+// attached via `clawdline task finish --report-file`.
 //
 // New tasks sign the draft locally and publish the checked bytes by link.
 // Legacy tasks keep their signed-draft marker and broker adoption protocol.
-func Finish(dir string) (Finished, error) {
-	return finish(dir, "result.json", 0)
+func Finish(dir string, extraReportFiles ...string) (Finished, error) {
+	return finish(dir, "result.json", 0, extraReportFiles)
 }
 
-func FinishReport(dir string, round int) (Finished, error) {
+func FinishReport(dir string, round int, extraReportFiles ...string) (Finished, error) {
 	if round < 1 || round > pa.MaxWorkContinuations+1 {
 		return Finished{}, InvalidResult{Reason: "report round is outside the allowed range"}
 	}
-	return finish(dir, reportFileName(round), round)
+	return finish(dir, reportFileName(round), round, extraReportFiles)
 }
 
 func reportFileName(round int) string {
 	return "report-" + strconv.Itoa(round) + ".json"
 }
 
-func finish(dir, name string, round int) (Finished, error) {
+func finish(dir, name string, round int, extraReportFiles []string) (Finished, error) {
 	taskBody, err := readBounded(filepath.Join(dir, "task.json"), resultLimit)
 	if os.IsNotExist(err) {
 		return Finished{}, ErrCredentialUnavailable
@@ -122,6 +123,41 @@ func finish(dir, name string, round int) (Finished, error) {
 	result, err := jsonObject(resultBody, draft)
 	if err != nil {
 		return Finished{}, err
+	}
+	if !out.Already && len(extraReportFiles) > 0 {
+		attached := make([]session.ReportFile, 0, len(extraReportFiles))
+		if existing, present := result["report_files"]; present {
+			raw, err := json.Marshal(existing)
+			if err != nil || json.Unmarshal(raw, &attached) != nil {
+				return Finished{}, InvalidResult{Reason: "report_files must be a list of report file objects"}
+			}
+		}
+		for _, p := range extraReportFiles {
+			rf, err := session.ReadReportFileFromDisk(p)
+			if err != nil {
+				return Finished{}, InvalidResult{Reason: "report file " + filepath.Base(p) + ": " + err.Error()}
+			}
+			attached = append(attached, rf)
+		}
+		checked, err := session.ValidateReportFiles(attached, true)
+		if err != nil {
+			return Finished{}, InvalidResult{Reason: "report_files invalid: " + err.Error()}
+		}
+		raw, err := json.Marshal(checked)
+		if err != nil {
+			return Finished{}, InvalidResult{Reason: "report_files could not be encoded"}
+		}
+		var asAny []any
+		if err := json.Unmarshal(raw, &asAny); err != nil {
+			return Finished{}, InvalidResult{Reason: "report_files could not be encoded"}
+		}
+		result["report_files"] = asAny
+		if local == "" {
+			resultBody, err = json.Marshal(result)
+			if err != nil {
+				return Finished{}, InvalidResult{Reason: "the result could not be encoded"}
+			}
+		}
 	}
 	if out.Already {
 		if result["task_secret"] != local {
@@ -395,6 +431,15 @@ func ValidateResult(task, result map[string]any) string {
 	if value, present := result["carries"]; present {
 		if reason := validateCarries(value, result["task_id"]); reason != "" {
 			reasons = append(reasons, reason)
+		}
+	}
+	if value, present := result["report_files"]; present {
+		raw, err := json.Marshal(value)
+		var files []session.ReportFile
+		if err != nil || json.Unmarshal(raw, &files) != nil {
+			reasons = append(reasons, "report_files must be a list of bounded UTF-8 text report objects")
+		} else if _, err := session.ValidateReportFiles(files, true); err != nil {
+			reasons = append(reasons, "report_files invalid: "+err.Error())
 		}
 	}
 	review, hasReview := result["review"]

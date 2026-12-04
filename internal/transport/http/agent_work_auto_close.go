@@ -164,7 +164,7 @@ func (s *Server) workAutoClosePass(ctx context.Context, now time.Time, fallback 
 		}
 		s.workClose.cursor = c.id
 		if c.review {
-			s.settleWorkAutoCloseReview(read, c)
+			s.settleWorkAutoCloseReview(read, c, now)
 		} else {
 			s.tryWorkAutoClose(read, c, now)
 		}
@@ -196,9 +196,9 @@ func (s *Server) workAutoCloseCandidates(ctx context.Context, live map[string]se
 		c := workAutoCloseCandidate{id: task.ID, terminal: row.ID, conversation: row.ConversationID}
 		switch {
 		case orchestrator.WorkAutoCloseChildReady(task):
-			c.ready = task.Landing.At
-			if reported := workChildReportAt(task); reported.After(c.ready) {
-				c.ready = reported
+			c.ready = workChildReportAt(task)
+			if task.Landing.State != orchestrator.LandingNothingToLand && task.Landing.At.After(c.ready) {
+				c.ready = task.Landing.At
 			}
 		case orchestrator.WorkAutoCloseReviewReady(task):
 			c.review, c.ready = true, task.AssistantReview.ReportedAt
@@ -254,7 +254,7 @@ func (s *Server) workReviewSettled(ctx context.Context, link pa.WorkLink, reques
 	return h != nil && h.WorkReviewSettled(ctx, link, requested)
 }
 
-func (s *Server) settleWorkAutoCloseReview(ctx context.Context, c workAutoCloseCandidate) {
+func (s *Server) settleWorkAutoCloseReview(ctx context.Context, c workAutoCloseCandidate, now time.Time) {
 	r, _, err := s.broker.Record(ctx, c.id)
 	code := "work_review_changed"
 	if err == nil && r.ChildTerminalID == c.terminal && r.ChildConversationID == c.conversation &&
@@ -266,12 +266,23 @@ func (s *Server) settleWorkAutoCloseReview(ctx context.Context, c workAutoCloseC
 		}
 	}
 	if code != "" {
+		if code == "work_review_pending" {
+			// The dispatcher's review turn is still in progress; wait for it
+			// to settle rather than posting an "Automatic close blocked" notice.
+			return
+		}
 		s.workAutoCloseRefused(ctx, c, code)
 		return
 	}
 	s.recordCloseEvent(context.WithoutCancel(ctx), "session.auto_close_review_settled", c.terminal, map[string]any{
 		"work_id": c.id, "conversation": c.conversation, "reason": "review_and_integration_finished",
 	})
+	if settled, _, rerr := s.broker.Record(ctx, c.id); rerr == nil && orchestrator.WorkAutoCloseChildReady(settled) {
+		next := c
+		next.review = false
+		next.link = orchestrator.AssistantWorkSnapshotOf(settled).Link
+		s.tryWorkAutoClose(ctx, next, now)
+	}
 }
 
 const workAutoCloseActor = "daemon:work-auto-close"
@@ -425,7 +436,8 @@ func (s *Server) workAutoCloseProof(ctx context.Context, c workAutoCloseCandidat
 		}
 		reported := workChildReportAt(r)
 		if reported.UTC().Format(time.RFC3339Nano) != c.reportID ||
-			now.Sub(reported) < workAutoCloseIdleLimit || now.Sub(r.Landing.At) < workAutoCloseIdleLimit {
+			now.Sub(reported) < workAutoCloseIdleLimit ||
+			(r.Landing.State != orchestrator.LandingNothingToLand && now.Sub(r.Landing.At) < workAutoCloseIdleLimit) {
 			return "work_report_changed_or_in_grace"
 		}
 		if reported.IsZero() || row.ExpectedStart.After(reported) || string(row.Backend) != r.ChildBackend ||

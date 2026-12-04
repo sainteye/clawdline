@@ -227,6 +227,7 @@
         "pa_expired",
         "pa_scope_denied",
         "pa_context_stale",
+        "pa_work_still_executing",
         "pa_cursor_expired",
         "pa_declined",
         "cli_not_installed",
@@ -1265,7 +1266,7 @@
         "report_status": { "type": "string", "enum": ["success", "failure"], "description": "The worker's outcome for the reported round." },
         "delivery_unknown": { "type": "boolean", "description": "Whether the latest follow-up message could not be confirmed delivered to the work Session." },
         "review_deadline": { "type": "string", "description": "When a work Session waiting for the dispatcher expires." },
-        "review_end_reason": { "type": "string", "enum": ["closed", "timed_out", "session_ended"], "description": "How work with round reports ended." },
+        "review_end_reason": { "type": "string", "enum": ["closed", "cancelled", "timed_out", "session_ended", "stalled"], "description": "How work with round reports ended." },
         "landing_commit": {
           "type": "string"
         },
@@ -1274,6 +1275,9 @@
         "landing_target": { "type": "string", "description": "Branch on which the Broker proved landing." },
         "worker_terminal": { "type": "string", "description": "Terminal of the worker, paired with its recorded conversation." },
         "worker_session": { "type": "string", "description": "Recorded conversation of the worker, used to reject terminal reuse." },
+        "agent": { "type": "string", "description": "Resolved assistant agent actually used by the worker (after dispatch rules and defaults)." },
+        "model": { "type": "string", "description": "Resolved model name actually used by the worker, when set." },
+        "effort": { "type": "string", "description": "Resolved reasoning effort actually used by the worker, when set." },
         "target_project_id": { "type": "string", "description": "Destination Project for a cross-Project dispatch." },
         "project": {
           "type": "string",
@@ -1293,7 +1297,12 @@
           "description": "Broker landing state of the task. Absent before the broker opens a landing record and on older sources."
         },
         "landing_note": { "type": "string", "description": "Broker note on the landing, such as why it is still pending." },
-        "failure_reason": { "$ref": "orchestrator.schema.json#/$defs/BrokerSpawnFailureReason" }
+        "failure_reason": { "$ref": "orchestrator.schema.json#/$defs/BrokerSpawnFailureReason" },
+        "report_files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ProjectAssistantWorkReportFile" },
+          "description": "Metadata for text/markdown report files explicitly attached by the worker."
+        }
       },
       "required": [
         "id",
@@ -1306,6 +1315,17 @@
         "landing_commit",
         "auto_close"
       ]
+    },
+    "ProjectAssistantWorkReportFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Metadata for one text/markdown report file explicitly attached by a worker.",
+      "properties": {
+        "name": { "type": "string" },
+        "bytes": { "type": "integer" },
+        "sha256": { "type": "string" }
+      },
+      "required": ["name", "bytes", "sha256"]
     },
     "ProjectAssistantMemorySource": {
       "type": "object",

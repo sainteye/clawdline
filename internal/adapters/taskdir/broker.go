@@ -183,6 +183,7 @@ type Result struct {
 	Summary             string               `json:"summary"`
 	Symbols             []string             `json:"symbols,omitempty"`
 	Artifacts           []string             `json:"artifacts,omitempty"`
+	ReportFiles         []session.ReportFile `json:"report_files,omitempty"`
 	Review              json.RawMessage      `json:"review,omitempty"`
 	// PairingComparison contains fingerprints observed over the helper's existing remote access.
 	PairingComparison json.RawMessage `json:"pairing_comparison,omitempty"`

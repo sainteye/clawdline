@@ -28,6 +28,7 @@ type runtimeStore struct {
 	receipts    map[string]pa.Receipt
 	events      []pa.Event
 	work        []pa.WorkLink
+	routineRuns []pa.RoutineRun
 	mutations   []Mutation
 	failCommit  bool
 }
@@ -162,7 +163,7 @@ func (s *runtimeStore) Export(context.Context, pa.BotKey) (Export, error) {
 	for _, offer := range s.permissions {
 		permissions = append(permissions, clone(offer))
 	}
-	return Export{Bot: clone(s.bot), Conversation: s.c, Messages: clone(s.messages), WorkLinks: clone(s.work), Turns: turns, Permissions: permissions}, nil
+	return Export{Bot: clone(s.bot), Conversation: s.c, Messages: clone(s.messages), WorkLinks: clone(s.work), Turns: turns, Permissions: permissions, RoutineRuns: clone(s.routineRuns)}, nil
 }
 
 type runtimeMemory struct {

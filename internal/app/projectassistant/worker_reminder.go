@@ -66,6 +66,8 @@ func workerReminderText(d orchestrator.WorkerReminder, title string) string {
 	stateKey := string(d.State)
 	if d.Conditions&orchestrator.WorkerUnreportedStuck != 0 {
 		stateKey = "stuck"
+	} else if d.Conditions&orchestrator.WorkerUnreportedEarlyIdle != 0 {
+		stateKey = "early_idle"
 	}
 	if stateKey == "" {
 		stateKey = "unknown"

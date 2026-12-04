@@ -77,6 +77,9 @@ type Broker struct {
 	// same closeability audit an Epic owner's close passes, never forced.
 	// A refusal is a *BotRootCloseRefusal. Nil: a Bot cannot close a Root.
 	CloseBotRoot func(context.Context, RootAssignment) error
+	// CancelBotRoot stops the Session of a running Root a Bot opened and
+	// records its cancellation closure on that exact Root Assignment.
+	CancelBotRoot func(context.Context, RootAssignment, string) error
 	// CloseBotChild closes the Session of a settled Bot child after Git
 	// proves the worktree is clean and landed (or has nothing to land),
 	// through the same closeability audit as CloseBotRoot, never forced.
@@ -391,6 +394,7 @@ type Broker struct {
 	// it is taken around every effect and mu is taken around dispatch.
 	effectsMu sync.Mutex
 	held      map[int64]bool
+	deferred  map[int64]time.Time
 }
 
 // taskListChanged tells whoever is watching that a task row was written. It

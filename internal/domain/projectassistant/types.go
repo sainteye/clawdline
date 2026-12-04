@@ -65,10 +65,11 @@ type ProjectSelection struct {
 // ProjectResolution is supplied by the source machine's existing Project
 // resolver immediately before execution. It is never accepted from a client.
 type ProjectResolution struct {
-	Scope     ProjectScope
-	Directory string
-	Current   bool
-	Available bool
+	Scope         ProjectScope
+	Directory     string
+	Current       bool
+	Available     bool
+	AmbiguousName bool
 }
 
 type Agent string
@@ -641,6 +642,9 @@ type WorkLink struct {
 	LandingTarget       string              `json:"landing_target,omitempty"`
 	WorkerTerminal      string              `json:"worker_terminal,omitempty"`
 	WorkerSession       string              `json:"worker_session,omitempty"`
+	Agent               string              `json:"agent,omitempty"`
+	Model               string              `json:"model,omitempty"`
+	Effort              string              `json:"effort,omitempty"`
 	TargetProjectID     string              `json:"target_project_id,omitempty"`
 	Project             string              `json:"project,omitempty"`
 	StartedAt           time.Time           `json:"started_at,omitzero"`
@@ -655,6 +659,27 @@ type WorkLink struct {
 	// FailureReason is the broker's stable code for why the Session never
 	// started; set only when its task ended spawn_failed.
 	FailureReason string `json:"failure_reason,omitempty"`
+	// ReportFiles lists text/markdown reports explicitly attached by the worker
+	// and copied into daemon storage so the dispatcher can read them across
+	// workspaces and after worktree cleanup via work_status(task_id, report_file).
+	ReportFiles []WorkReportFile `json:"report_files,omitempty"`
+}
+
+// WorkReportFile is metadata for one report file explicitly attached by a worker.
+type WorkReportFile struct {
+	Name   string `json:"name"`
+	Bytes  int    `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
+
+// WorkReportFileContent is the verified UTF-8 content returned by
+// work_status(task_id, report_file=name) for one explicitly attached report.
+type WorkReportFileContent struct {
+	TaskID  string `json:"task_id"`
+	Name    string `json:"name"`
+	Bytes   int    `json:"bytes"`
+	SHA256  string `json:"sha256"`
+	Content string `json:"content"`
 }
 
 // WorkSessionObservation is a read-only live snapshot of the work Session

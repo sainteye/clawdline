@@ -27,6 +27,10 @@ func (b *BrokerWorkBridge) CloseWork(ctx context.Context, actor pa.AssistantExec
 	return b.o.Broker.AssistantCloseWork(ctx, actor, taskID, reportRound)
 }
 
+func (b *BrokerWorkBridge) CancelWork(ctx context.Context, actor pa.AssistantExecutionActor, taskID, reason, key string) (pa.WorkLink, error) {
+	return b.o.Broker.AssistantCancelWork(ctx, actor, taskID, reason, key)
+}
+
 // workMessageFailure maps the relay route's typed refusals to stable
 // assistant codes. An accepted-but-unsettled message is an unknown outcome
 // to be read again under the same key, never resent under a new one.

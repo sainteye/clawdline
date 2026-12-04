@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -13,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // The beat: what the broker does when nobody asked it anything.
@@ -143,15 +145,19 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 		_, _ = b.Store.PruneDoneEffects(ctx, b.now(), []string{EffectCapacityPush, EffectPauseDelivery})
 		_, _ = b.Store.PruneReceiptTombstones(ctx, b.now())
 	}
-	// Effects a broker that has since died left unfinished are settled first
-	// (effects.go): a message it recorded and never typed is typed now, once.
+	// Effects a broker that has since died left unfinished are settled with
+	// finished work-result deliveries prioritized first (effects.go). Other
+	// recovered effects (such as slow reminders) run after fresh results are
+	// collected from live tasks below so they never delay new deliveries.
 	rd := b.read(ctx)
 	b.keepReading(rd)
-	p.Recovered = b.recoverEffects(ctx, &rd)
+	adoptedEffects, unattendedEffects := b.collectRecoverableEffects(ctx)
+	p.Recovered = b.drainRecoveredEffects(ctx, &rd, adoptedEffects, unattendedEffects, true)
 	// Only the live rows. The beat's cost is the number of tasks still
 	// running, not the length of the history (G33).
 	live, bad, err := b.liveLedger(ctx)
 	if err != nil {
+		p.Recovered += b.drainRecoveredEffects(ctx, &rd, adoptedEffects, unattendedEffects, false)
 		p.StoreErr = err.Error()
 		return p
 	}
@@ -163,6 +169,10 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 			waitingOnCallback[[2]string{r.Callback.CallingSessionID, r.Root.SessionID}] = true
 		}
 	}
+	// First collect notes, acceptances and finished results across all live
+	// tasks before running slower per-task clock/stall/screen/git checks, so
+	// one stalled worker never delays delivering another finished task's report.
+	remaining := make([]Record, 0, len(live))
 	for _, r := range live {
 		p.Watched++
 		// A callback has no tab, brief or result.json: its command's exit
@@ -184,6 +194,12 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 			p.Settled++
 			continue
 		}
+		remaining = append(remaining, r)
+	}
+	// Drain non-work-result recovered effects (such as reminders) only after
+	// all fresh task results have been collected and delivered.
+	p.Recovered += b.drainRecoveredEffects(ctx, &rd, adoptedEffects, unattendedEffects, false)
+	for _, r := range remaining {
 		if b.settleOrphan(ctx, r) {
 			p.SpawnFail++
 			continue
@@ -409,6 +425,13 @@ func (b *Broker) collect(ctx context.Context, r Record) (bool, error) {
 	}
 	if result.ReportRound != 0 || !b.authentic(ctx, r, result) {
 		return false, errResultNotAuthentic
+	}
+	if len(result.ReportFiles) > 0 {
+		meta, err := session.PersistReportFilesIn(b.reportFilesRoot(), filepath.Join("tasks", r.ID), result.ReportFiles)
+		if err != nil {
+			return false, errResultUnreadable
+		}
+		result.ReportFiles = meta
 	}
 	result.Secret = ""
 	if _, err := b.Settle(ctx, r.ID, SettleState(result.Status), "", &result); err != nil {

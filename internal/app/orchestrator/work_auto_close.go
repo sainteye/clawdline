@@ -24,6 +24,24 @@ func workAutoCloseChildSettledLanding(r Record) bool {
 	}
 }
 
+// WorkAutoCloseReadOnlyReady reports whether a Bot child with auto_close
+// enabled declared no writes, produced no commits past its base, and reported
+// success with close.decision="ready" while awaiting dispatcher review.
+// Such a task is NOT blocked: it auto-closes once the dispatcher review turn
+// completes (or after the idle grace when review is off).
+func WorkAutoCloseReadOnlyReady(r Record) bool {
+	if !r.botWorker() || (r.AssistantOwner.AutoClose != nil && !*r.AssistantOwner.AutoClose) ||
+		!r.awaitingDispatcher() || r.AssistantReview.Pending != "" || r.AssistantReview.DeliveryUnknown ||
+		r.Result == nil || r.Result.Status != "success" || !session.ReportCloseAllowsCheck(r.Result.CloseDecision()) || r.Worktree == nil {
+		return false
+	}
+	if r.Worktree.Head != "" && r.Worktree.Head != r.Worktree.Base {
+		return false
+	}
+	declared, known := r.DeclaredWrites()
+	return known && len(declared) == 0 && r.Worktree.Base != ""
+}
+
 // WorkAutoCloseChildBlocker describes cheap checks that can be included in the
 // report itself, before an idle sweep can inspect the live execution and Git.
 func WorkAutoCloseChildBlocker(r Record) string {
@@ -36,6 +54,9 @@ func WorkAutoCloseChildBlocker(r Record) string {
 	case r.Result.Status != "success":
 		return "work_report_unsuccessful"
 	case r.awaitingDispatcher() || (r.AssistantReview != nil && r.AssistantReview.EndReason != assistantReviewClosed):
+		if WorkAutoCloseReadOnlyReady(r) {
+			return ""
+		}
 		return "work_report_dispatcher_pending"
 	case !workAutoCloseChildSettledLanding(r):
 		return "work_landing_pending"
@@ -263,8 +284,20 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r Record) strin
 		return "work_review_changed"
 	}
 	b.runRecorded(ctx, ids)
-	// The detector applies the usual proof and correction rules before
-	// recording a landing. Without that receipt the close cannot proceed.
-	b.DetectLandingsFor(ctx, []string{out.ID})
+	// For a read-only / no-change child whose landing is still pending,
+	// prove nothing_to_land directly so auto-close does not stall forever
+	// (DetectLandingsFor intentionally leaves empty branches untouched).
+	if out.Landing != nil && out.Landing.State == LandingPending {
+		if b.nothingToLandRefusal(ctx, out) == "" {
+			if _, lerr := b.land(ctx, out.ID, LandingRequest{
+				State:   string(LandingNothingToLand),
+				Note:    "automatic review settlement without repository changes",
+				Machine: true,
+			}); lerr == nil {
+				return ""
+			}
+		}
+		b.DetectLandingsFor(ctx, []string{out.ID})
+	}
 	return ""
 }

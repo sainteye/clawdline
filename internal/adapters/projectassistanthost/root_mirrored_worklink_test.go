@@ -164,14 +164,12 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		if _, err := f.o.Broker.ReportSessionDeliveryWithClose(ctx, row.ID, "Legacy Root delivered.", "", orchestrator.SessionDeliveryLanding{}, closeDecision); err != nil {
 			t.Fatal(err)
 		}
-		now = now.Add(time.Minute)
-		f.o.Broker.RecoverEffects(ctx)
-		// First attempt failed; team Bot link is still executing until retry succeeds.
+		// First immediate delivery attempt failed; team Bot link stays executing until retry succeeds.
 		if got := botSummary(t, f, opener.Key); got.DispatchedWork == nil || got.DispatchedWork.Running != 1 {
 			t.Fatalf("after failed attempt 1, team Bot DispatchedWork = %+v, want Running=1", got.DispatchedWork)
 		}
 
-		now = now.Add(5 * time.Minute)
+		now = now.Add(time.Minute)
 		f.o.Broker.RecoverEffects(ctx)
 		completion := fixtureReceive(t, f.p.sessions)
 		completionPrompt := fixtureReceive(t, f.p.sent)

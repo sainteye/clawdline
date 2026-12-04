@@ -179,7 +179,14 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 				return err
 			}
 			if tc.reportFirst {
-				if err := report(); err != nil {
+				// Simulate a deferred initial delivery attempt so the
+				// disappearance check races while the delivery effect is still
+				// unfinished.
+				savedDelivered := b.AssistantRootDelivered
+				b.AssistantRootDelivered = nil
+				err := report()
+				b.AssistantRootDelivered = savedDelivered
+				if err != nil {
 					t.Fatal(err)
 				}
 				if err := b.recordVanishedBotRoot(ctx, rd, a); !errors.Is(err, errRootDeliveryPending) {
@@ -190,7 +197,7 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 					t.Fatalf("pending report prematurely settled: closure=%+v, deliveries=%d, closes=%d, err=%v", stored.Closure, deliveries, closures, err)
 				}
 				effects, err := b.Store.Effects(ctx, EffectAssistantRootDelivered, a.ID)
-				if err != nil || len(effects) != 1 || effects[0].State != store.EffectPending {
+				if err != nil || len(effects) != 1 || (effects[0].State != store.EffectPending && effects[0].State != store.EffectStarted) {
 					t.Fatalf("report effects = %+v, %v", effects, err)
 				}
 				b.runRecorded(ctx, []int64{effects[0].ID})

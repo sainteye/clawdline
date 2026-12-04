@@ -73,3 +73,26 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 	}
 	return AssistantRootLink(closed), nil
 }
+
+// assistantCancelRoot aborts a Bot-opened Root Assignment, stopping its
+// running Session when present and recording its cancellation closure.
+// Repeating cancel on an already cancelled Root by the owning Bot is idempotent.
+func (b *Broker) assistantCancelRoot(ctx context.Context, actor pa.AssistantExecutionActor, _ AssistantCurrent, a RootAssignment, reason string) (pa.WorkLink, error) {
+	if a.BotOwner == nil || !ownsAssistantCancel(&AssistantOwner{Fence: a.BotOwner.Fence}, actor) {
+		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
+	}
+	if a.State == AssignmentFailed && a.Closure != nil && a.Closure.Method == "cancelled" {
+		return AssistantRootLink(a), nil
+	}
+	if a.Closure != nil || a.State == AssignmentFailed || a.BotOwner.DeliveredAt > 0 {
+		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
+	}
+	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
+		return pa.WorkLink{}, err
+	}
+	updated, _, err := b.cancelRootAssignment(ctx, a, reason)
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	return AssistantRootLink(updated), nil
+}

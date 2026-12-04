@@ -542,8 +542,16 @@ func (b *Broker) ReportSessionDeliveryWithEvidence(ctx context.Context, terminal
 }
 
 func (b *Broker) ReportSessionDeliveryWithClose(ctx context.Context, terminalID, summary, evidence string, proof SessionDeliveryLanding, close session.ReportClose) (SessionDelivery, error) {
+	return b.ReportSessionDeliveryWithReport(ctx, terminalID, summary, evidence, proof, close, nil)
+}
+
+func (b *Broker) ReportSessionDeliveryWithReport(ctx context.Context, terminalID, summary, evidence string, proof SessionDeliveryLanding, close session.ReportClose, reportFiles []session.ReportFile) (SessionDelivery, error) {
 	if close != session.EffectiveReportClose(session.ReportClose{}) && !session.ValidReportClose(close) {
 		return SessionDelivery{}, refuseRaw(http.StatusBadRequest, "work_close_invalid", "work_close_invalid")
+	}
+	checkedReports, err := session.ValidateReportFiles(reportFiles, true)
+	if err != nil {
+		return SessionDelivery{}, refuseRaw(http.StatusBadRequest, err.Error(), err.Error())
 	}
 	if (proof.Commit != "" || proof.Checkout != "") && (!WorkReportCommit(proof.Commit) || !filepath.IsAbs(proof.Checkout)) {
 		return SessionDelivery{}, refuseRaw(http.StatusBadRequest, "work_landing_invalid", "work_landing_invalid")
@@ -595,8 +603,12 @@ func (b *Broker) ReportSessionDeliveryWithClose(ctx context.Context, terminalID,
 	if s.ExpectedStart.IsZero() {
 		s.ExpectedStart = processStart
 	}
+	reportMeta := make([]session.ReportFile, 0, len(checkedReports))
+	for _, f := range checkedReports {
+		reportMeta = append(reportMeta, f.Meta())
+	}
 	payload, _ := json.Marshal(map[string]any{
-		"report_id": reportID, "close": close,
+		"report_id": reportID, "close": close, "report_files": reportMeta,
 		"terminal": terminalID, "conversation": s.ConversationID,
 		"assistant": string(s.Assistant), "summary": trimmed, "at": at.Unix(),
 		"delivery_evidence": evidence, "delivery_evidence_sha256": digest,
@@ -608,7 +620,8 @@ func (b *Broker) ReportSessionDeliveryWithClose(ctx context.Context, terminalID,
 		Language: b.notificationLanguage(), Tag: "session-delivery-" + terminalID,
 	})
 	err = b.recordSessionDelivery(ctx, s, rootDeliveryPayload{
-		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close},
+		Summary: trimmed, Terminal: terminalID, Conversation: s.ConversationID, At: at.Unix(), ID: reportID, Close: close, ReportFiles: reportMeta},
+		checkedReports,
 		store.Event{Kind: "session.delivered", Subject: terminalID, Payload: payload},
 		store.Effect{Kind: EffectSessionDeliveryPush, Subject: terminalID, Payload: push})
 	if err != nil {

@@ -157,3 +157,24 @@ func (w NativeWork) CloseWork(ctx context.Context, taskID string, round int) (pa
 	}
 	return w.closeWork(ctx, taskID, round)
 }
+
+func (w NativeWork) CancelWork(ctx context.Context, taskID, reason, key string) (pa.WorkLink, error) {
+	if w.cancelWork == nil {
+		return pa.WorkLink{}, failure(pa.Disabled, "native_work")
+	}
+	return w.cancelWork(ctx, taskID, reason, key)
+}
+
+func (w NativeWork) ListProjects(ctx context.Context) ([]app.ListedProject, error) {
+	if w.listProjects == nil {
+		return nil, failure(pa.Disabled, "native_work")
+	}
+	return w.listProjects(ctx)
+}
+
+func (w NativeWork) ReadWorkReportFile(ctx context.Context, taskID, name string) (pa.WorkReportFileContent, error) {
+	if w.readReportFile == nil {
+		return pa.WorkReportFileContent{}, failure(pa.Disabled, "native_work")
+	}
+	return w.readReportFile(ctx, taskID, name)
+}

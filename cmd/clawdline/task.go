@@ -86,6 +86,8 @@ func taskCommand(args []string) {
 	port := fs.Int("port", 0, cliCopy("task", "flag.finish.port", "the port of the daemon that dispatched this task (default CLAWDLINE_NEXT_PORT, else 7727)"))
 	noCollect := fs.Bool("no-collect", false, cliCopy("task", "flag.finish.no_collect", "put result.json in place and do not ask the broker to collect it now"))
 	round := fs.Int("report-round", 0, cliCopy("task", "flag.finish.report_round", "publish the given round's report for a Bot-dispatched Session"))
+	var reportFiles repeatableStringFlag
+	fs.Var(&reportFiles, "report-file", cliCopy("task", "flag.finish.report_file", "text/markdown report file to attach to this task result (repeatable)"))
 	// Flags may come before or after the directory.
 	if err := fs.Parse(args[1:]); err != nil {
 		taskUsage()
@@ -106,7 +108,7 @@ func taskCommand(args []string) {
 		}
 		*port = p
 	}
-	os.Exit(finishTaskRound(os.Stdout, os.Stderr, dir, *port, !*noCollect, http.DefaultClient, *round))
+	os.Exit(finishTaskRound(os.Stdout, os.Stderr, dir, *port, !*noCollect, http.DefaultClient, *round, reportFiles...))
 }
 
 func taskUsage() {
@@ -446,16 +448,16 @@ func finishTask(stdout, stderr io.Writer, dir string, port int, collect bool, cl
 	return finishTaskRound(stdout, stderr, dir, port, collect, client, 0)
 }
 
-func finishTaskRound(stdout, stderr io.Writer, dir string, port int, collect bool, client *http.Client, round int) int {
+func finishTaskRound(stdout, stderr io.Writer, dir string, port int, collect bool, client *http.Client, round int, reportFiles ...string) int {
 	abs, err := filepath.Abs(dir)
 	if err == nil {
 		dir = abs
 	}
 	var done taskdir.Finished
 	if round > 0 {
-		done, err = taskdir.FinishReport(dir, round)
+		done, err = taskdir.FinishReport(dir, round, reportFiles...)
 	} else {
-		done, err = taskdir.Finish(dir)
+		done, err = taskdir.Finish(dir, reportFiles...)
 	}
 	var invalid taskdir.InvalidResult
 	switch {

@@ -10,6 +10,8 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
+const workerEarlyIdleLimit = 5 * time.Minute
+
 func (s *Server) childReminderPass(ctx context.Context, rows []session.Session, now time.Time) {
 	live := make(map[string]session.Session, len(rows))
 	for _, row := range rows {
@@ -58,7 +60,15 @@ func (s *Server) childReminderPass(ctx context.Context, rows []session.Session, 
 				s.workClose.childIdleSince[key] = idleAnchor
 			}
 		}
-		cond := childReminderActivity(row, roundStart, idleAnchor, deliveryUnknown, now) &^ already
+		hasProgress := false
+		if round == 1 && already&(orchestrator.WorkerUnreportedEarlyIdle|orchestrator.WorkerUnreportedStuck) == 0 &&
+			childEarlyIdleWindowElapsed(row, roundStart, now) && s.store != nil {
+			if notes, noteErr := s.store.BrokerNotes(ctx, r.ID, 1); noteErr != nil || len(notes) > 0 {
+				// Fail closed on store errors: never treat an unreadable note ledger as no progress.
+				hasProgress = true
+			}
+		}
+		cond := childReminderActivity(row, round, roundStart, idleAnchor, deliveryUnknown, hasProgress, now) &^ already
 		if cond == 0 {
 			continue
 		}
@@ -79,7 +89,21 @@ func (s *Server) childReminderPass(ctx context.Context, rows []session.Session, 
 	}
 }
 
-func childReminderActivity(row session.Session, roundStart, idleAnchor time.Time, deliveryUnknown bool, now time.Time) orchestrator.WorkerReminderConditions {
+func childEarlyIdleWindowElapsed(row session.Session, roundStart, now time.Time) bool {
+	if row.State != session.StateWorking && row.State != session.StateUnknown {
+		return false
+	}
+	if now.Sub(roundStart) < workerEarlyIdleLimit {
+		return false
+	}
+	if !row.Activity.Known() {
+		return true
+	}
+	// Activity stopped within the startup burst window and stayed quiet for workerEarlyIdleLimit.
+	return row.Activity.At.Sub(roundStart) <= workAutoCloseIdleLimit && now.Sub(row.Activity.At) >= workerEarlyIdleLimit
+}
+
+func childReminderActivity(row session.Session, round int, roundStart, idleAnchor time.Time, deliveryUnknown, hasProgress bool, now time.Time) orchestrator.WorkerReminderConditions {
 	if row.State == session.StateIdle && !idleAnchor.IsZero() && now.Sub(idleAnchor) >= workAutoCloseIdleLimit {
 		if deliveryUnknown {
 			return orchestrator.WorkerUnreportedDeliveryUnknown
@@ -92,6 +116,9 @@ func childReminderActivity(row session.Session, roundStart, idleAnchor time.Time
 	if row.State == session.StateWorking && row.Activity.Known() &&
 		now.Sub(roundStart) >= rootUnreportedStuckLimit && now.Sub(row.Activity.At) >= rootUnreportedStuckLimit {
 		return orchestrator.WorkerUnreportedStuck
+	}
+	if round == 1 && !hasProgress && childEarlyIdleWindowElapsed(row, roundStart, now) {
+		return orchestrator.WorkerUnreportedEarlyIdle
 	}
 	return 0
 }

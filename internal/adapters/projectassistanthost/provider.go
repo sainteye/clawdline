@@ -84,6 +84,7 @@ type NativeWork struct {
 	dispatch          func(context.Context, string, string, string, []string, string, string, string, bool) (pa.WorkLink, error)
 	status            func(context.Context, string) (pa.WorkLink, error)
 	statusWithSession func(context.Context, string) (app.WorkStatusView, error)
+	readReportFile    func(context.Context, string, string) (pa.WorkReportFileContent, error)
 	workReceipt       func(context.Context, string) (app.WorkReceipt, error)
 	memory            func(context.Context) ([]pa.MemoryEntry, error)
 	memoryIndex       func(context.Context) (app.MemoryIndex, error)
@@ -95,8 +96,10 @@ type NativeWork struct {
 	output     func(context.Context, string, app.OutputRequest) (pa.Output, error)
 	artifacts  func(context.Context) ([]app.ArtifactInfo, error)
 
-	messageWork func(context.Context, string, string, string) (pa.WorkMessageReceipt, error)
-	closeWork   func(context.Context, string, int) (pa.WorkLink, error)
+	messageWork  func(context.Context, string, string, string) (pa.WorkMessageReceipt, error)
+	closeWork    func(context.Context, string, int) (pa.WorkLink, error)
+	cancelWork   func(context.Context, string, string, string) (pa.WorkLink, error)
+	listProjects func(context.Context) ([]app.ListedProject, error)
 
 	leadBotAvailable     func(context.Context) error
 	leadCharterAvailable func(context.Context) error

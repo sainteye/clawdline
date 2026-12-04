@@ -50,7 +50,7 @@ func TestUnknownWorkAcceptsLaterFactsWithoutReplayingItsCommand(t *testing.T) {
 				t.Fatalf("later broker fact could not update unknown projection: %v", err)
 			}
 			after, err := s.Export(testContext, b.Key)
-			if err != nil || len(after.WorkLinks) != 1 || after.WorkLinks[0] != updated {
+			if err != nil || len(after.WorkLinks) != 1 || !reflect.DeepEqual(after.WorkLinks[0], updated) {
 				t.Fatalf("projection not saved: %+v %v", after.WorkLinks, err)
 			}
 			if len(after.Messages) != len(before.Messages) || len(after.Events) != len(before.Events)+1 {

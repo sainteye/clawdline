@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/auth"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
@@ -699,15 +701,22 @@ func (s *Server) brokerSessionRoute(w http.ResponseWriter, r *http.Request) {
 			"Reporting root delivery needs the orchestrator token.")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, sessionDeliveryRequestBodyBytesLimit)
 	var body struct {
-		Summary  string                               `json:"summary"`
-		Evidence json.RawMessage                      `json:"delivery_evidence,omitempty"`
-		Landing  *orchestrator.SessionDeliveryLanding `json:"landing,omitempty"`
-		Close    json.RawMessage                      `json:"close,omitempty"`
+		Summary     string                               `json:"summary"`
+		Evidence    json.RawMessage                      `json:"delivery_evidence,omitempty"`
+		Landing     *orchestrator.SessionDeliveryLanding `json:"landing,omitempty"`
+		Close       json.RawMessage                      `json:"close,omitempty"`
+		ReportFiles []session.ReportFile                 `json:"report_files,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeAuthRefusal(w, http.StatusRequestEntityTooLarge, "request_too_large", "The delivery report body exceeds the maximum allowed size.")
+			return
+		}
 		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "The body must contain string summary and optional string delivery_evidence.")
 		return
 	}
@@ -730,11 +739,11 @@ func (s *Server) brokerSessionRoute(w http.ResponseWriter, r *http.Request) {
 		payload, _ := json.Marshal(body)
 		s.receipted(w, r, store.ReceiptKey{Scope: "session-delivery", Actor: decodeSegment(terminal), Key: key}, requestDigest(payload),
 			func(status int) bool { return status < 500 }, func(w http.ResponseWriter) {
-				s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing, body.Close)
+				s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
 			})
 		return
 	}
-	s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing, body.Close)
+	s.recordSessionDelivery(w, r, decodeSegment(terminal), body.Summary, evidence, body.Landing, body.Close, body.ReportFiles)
 }
 
 // brokerAssistants is GET /v1/orchestrator/assistants: what this Mac can say

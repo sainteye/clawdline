@@ -821,6 +821,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `orchestrator.bot_viewing_chats` | 256 | `rows` | `refuse` | `diagnostics` | — |
 | `orchestrator.bot_viewing_hold_seconds` | 300 | `seconds` | `expire` | `diagnostics` | — |
 | `orchestrator.bot_viewing_seconds` | 45 | `seconds` | `expire` | `diagnostics` | — |
+| `orchestrator.deferred_effect_retry_seconds` | 10 | `seconds` | `expire` | `diagnostics` | — |
 | `orchestrator.delivery_bytes` | 262144 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `orchestrator.delivery_commits` | 4096 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `orchestrator.opening_stuck_seconds` | 1800 | `seconds` | `evict_oldest` | `diagnostics` | — |
@@ -967,6 +968,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `session.close_scheduled_per_terminal` | 1 | `rows` | `coalesce` | `diagnostics, sender` | — |
 | `session.close_scheduled_seconds` | 900 | `seconds` | `expire` | `diagnostics, log` | — |
 | `session.codex_past_page` | 20 | `rows` | `evict_oldest` | `diagnostics, sender` | — |
+| `session.delivery_request_body_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `session.direct_todo_bytes` | 8192 | `bytes` | `refuse` | `diagnostics, sender, health` | — |
 | `session.direct_todos` | 500 | `rows` | `refuse` | `diagnostics, sender, health` | — |
 | `session.executions` | 4096 | `rows` | `refuse` | `diagnostics, health, sender, log` | — |
@@ -1001,6 +1003,10 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `session.recap_on_demand_forks` | 3 | `rows` | `refuse` | `sender, diagnostics` | — |
 | `session.recap_rows` | 200 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `session.recap_wait_milliseconds` | 45000 | `milliseconds` | `refuse` | `sender, diagnostics` | — |
+| `session.report_file_bytes` | 65536 | `bytes` | `refuse` | `diagnostics` | — |
+| `session.report_file_name_bytes` | 128 | `bytes` | `refuse` | `diagnostics` | — |
+| `session.report_files_per_report` | 8 | `rows` | `refuse` | `diagnostics` | — |
+| `session.report_files_total_bytes` | 262144 | `bytes` | `refuse` | `diagnostics` | — |
 | `session.report_open_todo_characters` | 120 | `characters` | `refuse` | `diagnostics, sender` | — |
 | `session.report_open_todo_rows` | 20 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `session.root_reminder_stuck_seconds` | 900 | `seconds` | `expire` | `diagnostics` | — |
@@ -1025,6 +1031,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `session.work_auto_close_sweep_seconds` | 60 | `seconds` | `expire` | `diagnostics, log` | — |
 | `session.work_auto_close_view_lease_seconds` | 120 | `seconds` | `expire` | `diagnostics` | — |
 | `session.work_auto_close_viewers` | 256 | `rows` | `refuse` | `diagnostics, log` | — |
+| `session.worker_early_idle_seconds` | 300 | `seconds` | `expire` | `diagnostics` | — |
 | `sessions.activity_reads` | 64 | `rows` | `refuse` | `diagnostics` | — |
 | `sessions.agent_rows` | 6 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `sessions.archive_restore_batch` | 20 | `rows` | `refuse` | `diagnostics, sender` | — |

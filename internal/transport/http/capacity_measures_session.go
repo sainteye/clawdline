@@ -119,6 +119,27 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.SessionRootReminderTailBytes: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "maximum quoted transcript bytes per reminder"}
 		},
+		capacity.SessionWorkerEarlyIdleSeconds: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "early silence threshold after worker startup with no progress"}
+		},
+		capacity.SessionReportFilesPerReport: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "per-report attached file count guard; no retained buffer"}
+		},
+		capacity.SessionReportFileBytes: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "per-file UTF-8 report attachment byte guard"}
+		},
+		capacity.SessionReportFilesTotalBytes: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "per-report combined attachment byte guard"}
+		},
+		capacity.SessionReportFileNameBytes: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "per-file report attachment filename length guard"}
+		},
+		capacity.SessionDeliveryRequestBodyBytes: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "per-request HTTP body ceiling on session delivery reports"}
+		},
+		capacity.OrchestratorDeferredEffectRetrySeconds: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "retry delay for explicitly deferred idempotent broker effects"}
+		},
 		capacity.SessionWorkAutoCloseIdleSeconds:      func() capacity.Reading { return capacity.Reading{Known: true, Note: "fallback idle interval"} },
 		capacity.SessionWorkAutoCloseSweepSeconds:     func() capacity.Reading { return capacity.Reading{Known: true, Note: "fixed fallback cadence"} },
 		capacity.SessionWorkAutoCloseAttempts:         func() capacity.Reading { return capacity.Reading{Known: true, Note: "sequential attempts per pass"} },

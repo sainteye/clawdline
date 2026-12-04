@@ -148,6 +148,10 @@ const (
 	// may take effectLifetime, so it is given that and a minute more.
 	unattendedPending = 30 * time.Second
 	unattendedStarted = effectLifetime + time.Minute
+	// deferredEffectRetryLimit is how long an idempotent effect that explicitly
+	// returned deferErr waits before the beat retries it, instead of stalling
+	// for the full unattendedStarted crash-recovery window.
+	deferredEffectRetryLimit = 10 * time.Second
 )
 
 // effectContext is the context an effect runs on: its caller's values, none of
@@ -274,8 +278,12 @@ func (b *Broker) runEffect(ctx context.Context, id int64) (res effectResult, err
 	b.fault("started", e)
 	res = h.run(run, b, e)
 	if res.deferErr != nil {
+		if h.idempotent {
+			b.deferEffect(id, b.now().Add(deferredEffectRetryLimit))
+		}
 		return res, res.deferErr
 	}
+	b.clearDeferred(id)
 	if res.stage == "" && res.state == store.EffectDone {
 		res.stage = StageExecuted
 	}
@@ -347,6 +355,23 @@ func (b *Broker) RecoverEffects(ctx context.Context) int {
 }
 
 func (b *Broker) recoverEffects(ctx context.Context, rd *reading) int {
+	adopted, unattended := b.collectRecoverableEffects(ctx)
+	n := b.drainRecoveredEffects(ctx, rd, adopted, unattended, true)
+	n += b.drainRecoveredEffects(ctx, rd, adopted, unattended, false)
+	return n
+}
+
+func (b *Broker) collectRecoverableEffects(ctx context.Context) (adopted, unattended []store.Effect) {
+	var err error
+	adopted, err = b.Store.AdoptEffects(ctx)
+	if err != nil {
+		log.Printf("orchestrator: unfinished effects could not be read: %v", err)
+	}
+	unattended = b.unattended(ctx)
+	return adopted, unattended
+}
+
+func (b *Broker) drainRecoveredEffects(ctx context.Context, rd *reading, adopted, unattended []store.Effect, workResultsOnly bool) int {
 	// Delivery receipts deliberately leave their push pending. Share the beat's
 	// single machine reading; standalone recovery reads lazily only if needed.
 	settle := func(e store.Effect, why string) int {
@@ -362,21 +387,26 @@ func (b *Broker) recoverEffects(ctx context.Context, rd *reading) int {
 		}
 		return b.settleEffect(ctx, e, why)
 	}
-	adopted, err := b.Store.AdoptEffects(ctx)
-	if err != nil {
-		log.Printf("orchestrator: unfinished effects could not be read: %v", err)
-		return 0
-	}
 	n := 0
+	// Prioritize finished work-result effects across BOTH adopted (post-restart)
+	// and unattended effects before slower proactive reminders.
 	for _, e := range adopted {
-		n += settle(e, "The broker that began this effect stopped before it recorded the outcome, "+
-			"and this kind cannot find out whether it happened; it is not repeated.")
+		if isWorkResultEffect(e.Kind) == workResultsOnly {
+			n += settle(e, "The broker that began this effect stopped before it recorded the outcome, "+
+				"and this kind cannot find out whether it happened; it is not repeated.")
+		}
 	}
-	for _, e := range b.unattended(ctx) {
-		n += settle(e, "The request that recorded this effect went away while it was being carried "+
-			"out, and this kind cannot find out whether it happened; it is not repeated.")
+	for _, e := range unattended {
+		if isWorkResultEffect(e.Kind) == workResultsOnly {
+			n += settle(e, "The request that recorded this effect went away while it was being carried "+
+				"out, and this kind cannot find out whether it happened; it is not repeated.")
+		}
 	}
 	return n
+}
+
+func isWorkResultEffect(kind string) bool {
+	return kind == EffectAssistantWorkCompleted || kind == EffectAssistantRootDelivered
 }
 
 // unattended is this handle's own open effects that nothing in this process is
@@ -399,6 +429,10 @@ func (b *Broker) unattended(ctx context.Context) []store.Effect {
 		}
 		since, limit := e.CreatedAt, unattendedPending
 		if e.State == store.EffectStarted {
+			if until, ok := b.deferredUntil(e.ID); ok && !now.Before(until) {
+				out = append(out, e)
+				continue
+			}
 			since, limit = e.StartedAt, unattendedStarted
 		}
 		if since.IsZero() || now.Sub(since) < limit {

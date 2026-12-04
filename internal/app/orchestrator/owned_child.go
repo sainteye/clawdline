@@ -9,6 +9,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -191,7 +192,10 @@ func (b *Broker) runCloseOwnedChild(ctx context.Context, e store.Effect, c close
 	// The Host owns the exact native binding. A machine-wide terminal scan
 	// cannot add evidence to it and must not block cancellation of this worker.
 	if err := b.CloseOwnedChild(ctx, c.Pane, c.NativeID, c.CWD); err != nil {
-		return fail("owned_child_close_failed", err)
+		if b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
+			return fail("owned_child_close_failed", err)
+		}
+		return effectResult{deferErr: err}
 	}
 	payload, _ := json.Marshal(map[string]any{"task": e.Subject, "backend": "owned", "pane": c.Pane, "closed": true})
 	return effectResult{state: store.EffectDone, outcome: "closed",
