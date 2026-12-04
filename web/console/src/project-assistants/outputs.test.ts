@@ -2,7 +2,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {ARTIFACT_CSP,INLINE_IMAGE_BYTES,artifactFrame,inlineImageType,loadOutput,outputMetadata,sniffImageBlob,sniffImageBytes} from "./outputs.ts"
+import {ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,INLINE_IMAGE_BYTES,artifactFrame,artifactLinkFromMessage,handleArtifactLinkMessage,inlineImageType,loadOutput,openExternalArtifactLink,outputMetadata,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,subscribeArtifactLinks} from "./outputs.ts"
 import {errorCode} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}
@@ -90,28 +90,128 @@ test("image byte sniffing detects safe raster formats even without a trailing ex
   assert.equal(await sniffImageBlob(loaded.blob),"image/jpeg")
 })
 
-test("artifactFrame outer and inner CSPs both allow offline data/blob images and data fonts while blocking network and navigation",()=>{
+test("artifactFrame outer and inner CSPs allow https/data/blob images with no-referrer while keeping scripts, network, http images and sandbox locked",()=>{
   const unescapeAttr=(s:string)=>s.replaceAll("&lt;","<").replaceAll("&quot;",'"').replaceAll("&amp;","&")
   const cspOf=(doc:string)=>{
     const match=doc.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)
     assert.ok(match,"missing CSP meta tag")
     return match[1]
   }
-  const outer=artifactFrame('<img src="data:image/png;base64,AA==">')
-  const srcdoc=outer.match(/srcdoc="([^"]+)"/)
-  assert.ok(srcdoc,"missing inner srcdoc attribute")
-  const inner=unescapeAttr(srcdoc[1])
+  const outer=artifactFrame('<img src="https://example.invalid/chart.png">')
+  const iframe=outer.match(/<iframe\b([^>]*)srcdoc="([^"]+)"/)
+  assert.ok(iframe,"missing inner iframe with srcdoc attribute")
+  const innerAttrs=iframe[1]
+  assert.match(innerAttrs,/\bsandbox="allow-scripts"/)
+  assert.doesNotMatch(innerAttrs,/allow-same-origin|allow-top-navigation|allow-popups/)
+  assert.match(innerAttrs,/\breferrerpolicy="no-referrer"/)
+  const inner=unescapeAttr(iframe[2])
+  for(const doc of [outer,inner]){
+    assert.match(doc,/<meta name="referrer" content="no-referrer">/)
+  }
   for(const policy of [ARTIFACT_CSP,cspOf(outer),cspOf(inner)]){
     const directives=new Map(policy.split(";").map(part=>part.trim()).filter(Boolean).map(part=>{
       const [name,...values]=part.split(/\s+/)
       return [name,values.join(" ")]
     }))
     assert.equal(directives.get("default-src"),"'none'")
-    assert.equal(directives.get("img-src"),"data: blob:")
+    assert.equal(directives.get("script-src"),"'unsafe-inline'")
+    assert.equal(directives.get("style-src"),"'unsafe-inline'")
+    assert.equal(directives.get("img-src"),"data: blob: https:")
+    assert.doesNotMatch(directives.get("img-src")??"",/\bhttp:/)
     assert.equal(directives.get("font-src"),"data:")
     assert.equal(directives.get("connect-src"),"'none'")
     assert.equal(directives.get("frame-src"),"'none'")
     assert.equal(directives.get("form-action"),"'none'")
     assert.equal(directives.get("base-uri"),"'none'")
   }
+})
+
+test("artifact link policy allows only absolute http(s) URLs and blocks unsafe schemes",()=>{
+  assert.equal(safeArtifactLinkURL("https://example.invalid/report?a=1#top"),"https://example.invalid/report?a=1#top")
+  assert.equal(safeArtifactLinkURL("http://example.invalid/page"),"http://example.invalid/page")
+  assert.equal(safeArtifactLinkURL("  HTTPS://EXAMPLE.INVALID/Case  "),"https://example.invalid/Case")
+  for(const blocked of [
+    "",
+    "   ",
+    null,
+    undefined,
+    42,
+    "#section",
+    "/relative/path",
+    "relative.html",
+    "//example.invalid/protocol-relative",
+    "javascript:alert(1)",
+    "JAVASCRIPT:alert(1)",
+    "file:///etc/passwd",
+    "data:text/html,<script>alert(1)</script>",
+    "blob:https://example.invalid/1234",
+    "mailto:person@example.invalid",
+    "ftp://example.invalid/file",
+    "ssh://host.invalid",
+    "clawdline-next://open",
+    "https://example.invalid/bad\nline",
+    "https://example.invalid/bad\x00null",
+  ]){
+    assert.equal(safeArtifactLinkURL(blocked),null,String(blocked))
+  }
+  assert.equal(artifactLinkFromMessage({type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/doc"}),"https://example.invalid/doc")
+  assert.equal(artifactLinkFromMessage({type:"other",href:"https://example.invalid/doc"}),null)
+  assert.equal(artifactLinkFromMessage({type:ARTIFACT_LINK_MESSAGE,href:"file:///etc/passwd"}),null)
+  assert.equal(artifactLinkFromMessage(null),null)
+})
+
+test("artifact link bridge requires trusted frame source, active user gesture, and http(s) URL",()=>{
+  const frameWin={},otherWin={},opened:string[]=[]
+  assert.equal(
+    handleArtifactLinkMessage({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/ok"}},s=>s===frameWin,u=>opened.push(u),{isActive:true}),
+    true,
+  )
+  assert.equal(
+    handleArtifactLinkMessage({source:otherWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/wrong-source"}},s=>s===frameWin,u=>opened.push(u),{isActive:true}),
+    false,
+  )
+  assert.equal(
+    handleArtifactLinkMessage({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/no-gesture"}},s=>s===frameWin,u=>opened.push(u),{isActive:false}),
+    false,
+  )
+  assert.equal(
+    handleArtifactLinkMessage({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"javascript:alert(1)"}},s=>s===frameWin,u=>opened.push(u),{isActive:true}),
+    false,
+  )
+  assert.deepEqual(opened,["https://example.invalid/ok"])
+
+  const clicks:Array<{href:string;target:string;rel:string}>=[]
+  const fakeDoc={
+    querySelectorAll:()=>[{contentWindow:frameWin}],
+    createElement:(tag:string)=>{
+      assert.equal(tag,"a")
+      const a={href:"",target:"",rel:"",click(){clicks.push({href:a.href,target:a.target,rel:a.rel})}}
+      return a
+    },
+  } as unknown as Document
+  openExternalArtifactLink("file:///etc/passwd",fakeDoc)
+  openExternalArtifactLink("https://example.invalid/direct",fakeDoc)
+  assert.deepEqual(clicks,[{href:"https://example.invalid/direct",target:"_blank",rel:"noopener noreferrer"}])
+
+  const listeners:Array<(event:MessageEvent)=>void>=[]
+  let active=true
+  const fakeWin={
+    navigator:{get userActivation(){return {isActive:active}}},
+    addEventListener:(name:string,fn:(event:MessageEvent)=>void)=>{assert.equal(name,"message");listeners.push(fn)},
+    removeEventListener:(name:string,fn:(event:MessageEvent)=>void)=>{assert.equal(name,"message");const i=listeners.indexOf(fn);if(i>=0)listeners.splice(i,1)},
+  } as unknown as Window
+  const stop=subscribeArtifactLinks(fakeWin,fakeDoc)
+  assert.equal(listeners.length,1)
+  const dispatch=listeners[0]
+  dispatch({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"http://example.invalid/plain"}} as unknown as MessageEvent)
+  active=false
+  dispatch({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/blocked-bg"}} as unknown as MessageEvent)
+  active=true
+  dispatch({source:otherWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/foreign"}} as unknown as MessageEvent)
+  stop()
+  assert.equal(listeners.length,0)
+  assert.deepEqual(clicks,[
+    {href:"https://example.invalid/direct",target:"_blank",rel:"noopener noreferrer"},
+    {href:"http://example.invalid/plain",target:"_blank",rel:"noopener noreferrer"},
+  ])
 })

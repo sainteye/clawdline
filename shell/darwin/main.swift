@@ -1271,29 +1271,41 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             decisionHandler(.allow)
             return
         }
+        let scheme = url.scheme?.lowercased() ?? ""
         // No target frame means a new window, which `createWebViewWith` in
-        // Microphone.swift answers; a subframe is the page's own business, and
-        // an iframe that could open the person's browser would be a page
-        // reaching out through this window.
-        guard let frame = action.targetFrame, frame.isMainFrame else {
+        // Microphone.swift answers. Enforce the scheme boundary before it can
+        // reach `NSWorkspace.shared.open`: only `http:` and `https:` may leave
+        // the app, never `file:`, `javascript:`, `data:` or custom schemes.
+        guard let frame = action.targetFrame else {
+            if isConsole(url) || scheme == "http" || scheme == "https" {
+                decisionHandler(.allow)
+            } else {
+                shellLog("browser: refused new window \(url.absoluteString) — only http(s) links may open")
+                decisionHandler(.cancel)
+            }
+            return
+        }
+        // A subframe is the page's own business, and an iframe that could open
+        // the person's browser would be a page reaching out through this window.
+        guard frame.isMainFrame else {
             decisionHandler(.allow)
             return
         }
-        if action.shouldPerformDownload && (isConsole(url) || url.scheme == "blob") {
+        if action.shouldPerformDownload && (isConsole(url) || scheme == "blob") {
             decisionHandler(.download)
             return
         }
         // `about:blank` is the page this shell writes itself when the daemon is
         // not answering.
-        if isConsole(url) || url.scheme == "about" {
+        if isConsole(url) || scheme == "about" {
             decisionHandler(.allow)
             return
         }
         decisionHandler(.cancel)
-        // `file:` is this Mac's disk; the console has no reason to ask for one
-        // and a page is not the thing that decides to open it.
-        guard url.scheme != "file" else {
-            shellLog("browser: refused \(url.absoluteString) — a page may not open this Mac's files")
+        // Only `http:` and `https:` may leave the app; `file:`, `javascript:`,
+        // `data:` and custom schemes stay refused.
+        guard scheme == "http" || scheme == "https" else {
+            shellLog("browser: refused \(url.absoluteString) — only http(s) links may open")
             return
         }
         shellLog("browser: \(url.absoluteString) is not the console; handing it to the browser")

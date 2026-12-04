@@ -97,10 +97,14 @@ extension Shell: WKUIDelegate {
         if isConsole(url) {
             shellLog("browser: the console asked for a new window at \(url.absoluteString); loading it here")
             load(url)
-        } else {
+        } else if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
             shellLog("browser: the console asked for a new window at \(url.absoluteString);"
                      + " handing it to the browser")
             NSWorkspace.shared.open(url)
+        } else {
+            // window.open reaches this delegate without decidePolicyFor, so the
+            // scheme is checked here too: only web addresses leave the shell.
+            shellLog("browser: refused a new window for scheme \(url.scheme ?? "none")")
         }
         return nil
     }

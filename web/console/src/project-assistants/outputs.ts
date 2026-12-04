@@ -87,9 +87,88 @@ export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputR
 const attribute=(s:string)=>s.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;")
 /** Shared CSP for the inner artifact frame and every wrapper frame around it.
  * Nested `about:srcdoc` documents inherit their parent's CSP and enforce the
- * intersection, so outer wrappers must allow the same offline `data:`/`blob:`
- * images and `data:` fonts as the inner document. */
-export const ARTIFACT_CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+ * intersection, so outer wrappers must allow the same `data:`/`blob:`/`https:`
+ * images and `data:` fonts as the inner document.
+ *
+ * Tradeoff: allowing `https:` in `img-src` means external images can act as
+ * tracking beacons (request timing and IP); accepted by the person for report
+ * usability so Bots do not have to inline base64 and hit the 5 MiB artifact
+ * limit. `no-referrer` is enforced alongside it, while `http:` images, external
+ * scripts, `connect-src`, `frame-src`, `form-action`, `base-uri` and
+ * `default-src` stay locked. */
+export const ARTIFACT_CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+export const ARTIFACT_LINK_MESSAGE="clawdline:artifact-open-link"
+
+/** Only absolute `http:` and `https:` URLs may open from an artifact.
+ * `javascript:`, `file:`, `data:`, `blob:`, relative paths and custom schemes
+ * stay blocked. */
+export function safeArtifactLinkURL(raw:unknown):string|null {
+  if(typeof raw!=="string")return null
+  const trimmed=raw.trim()
+  if(!trimmed||/[\u0000-\u001f\u007f]/.test(trimmed))return null
+  let url:URL
+  try {
+    url=new URL(trimmed)
+  } catch {
+    return null
+  }
+  return url.protocol==="http:"||url.protocol==="https:"?url.href:null
+}
+
+export function artifactLinkFromMessage(data:unknown):string|null {
+  if(!data||typeof data!=="object")return null
+  const record=data as {type?:unknown;href?:unknown}
+  if(record.type!==ARTIFACT_LINK_MESSAGE)return null
+  return safeArtifactLinkURL(record.href)
+}
+
+export function handleArtifactLinkMessage(
+  event:{source:unknown;data:unknown},
+  allowSource:(source:unknown)=>boolean,
+  open:(url:string)=>void,
+  userActivation?:{isActive:boolean},
+):boolean {
+  if(!allowSource(event.source))return false
+  if(userActivation&&!userActivation.isActive)return false
+  const url=artifactLinkFromMessage(event.data)
+  if(!url)return false
+  open(url)
+  return true
+}
+
+export function openExternalArtifactLink(url:string,doc:Document=document):void {
+  const safe=safeArtifactLinkURL(url)
+  if(!safe)return
+  const a=doc.createElement("a")
+  a.href=safe
+  a.target="_blank"
+  a.rel="noopener noreferrer"
+  a.click()
+}
+
+/** Listen for validated `http:`/`https:` link clicks relayed from active
+ * `.pa-artifact-frame` wrappers while keeping both artifact iframes at
+ * `sandbox="allow-scripts"` (no `allow-same-origin`, `allow-top-navigation` or
+ * untrusted `allow-popups`). */
+export function subscribeArtifactLinks(win:Window=window,doc:Document=document):()=>void {
+  const onMessage=(event:MessageEvent)=>{
+    handleArtifactLinkMessage(
+      event,
+      source=>source!=null&&[...doc.querySelectorAll<HTMLIFrameElement>("iframe.pa-artifact-frame")].some(frame=>frame.contentWindow===source),
+      url=>openExternalArtifactLink(url,doc),
+      (win.navigator as Navigator&{userActivation?:{isActive:boolean}}).userActivation,
+    )
+  }
+  win.addEventListener("message",onMessage)
+  return()=>win.removeEventListener("message",onMessage)
+}
+
+/** Trusted link opener for the standalone blob tab created by `openBrowser`. */
+export const ARTIFACT_TAB_LINK_SCRIPT=`addEventListener("message",function(e){var f=document.querySelector("iframe");if(!f||e.source!==f.contentWindow)return;if(navigator.userActivation&&!navigator.userActivation.isActive)return;var d=e.data;if(!d||d.type!==${JSON.stringify(ARTIFACT_LINK_MESSAGE)}||typeof d.href!=="string")return;try{var u=new URL(d.href);if(u.protocol!=="http:"&&u.protocol!=="https:")return;var a=document.createElement("a");a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";a.click()}catch(_){}})`
+
+const innerLinkScript=`<script>document.addEventListener("click",function(e){var el=e.target;if(el&&!el.closest)el=el.parentElement;var a=el&&el.closest?el.closest("a[href],area[href]"):null;if(!a)return;var raw=(a.getAttribute("href")||"").trim();if(raw.charAt(0)==="#")return;e.preventDefault();if(!e.isTrusted)return;try{var u=new URL(raw);if(u.protocol==="http:"||u.protocol==="https:")parent.postMessage({type:${JSON.stringify(ARTIFACT_LINK_MESSAGE)},href:u.href},"*")}catch(_){}},true)</script>`
+const outerLinkRelayScript=`<script>addEventListener("message",function(e){var f=document.querySelector("iframe");if(!f||e.source!==f.contentWindow)return;var d=e.data;if(!d||d.type!==${JSON.stringify(ARTIFACT_LINK_MESSAGE)}||typeof d.href!=="string")return;try{var u=new URL(d.href);if(u.protocol==="http:"||u.protocol==="https:")parent.postMessage({type:${JSON.stringify(ARTIFACT_LINK_MESSAGE)},href:u.href},"*")}catch(_){}})</script>`
+
 // Measure the fallback in its sandbox, where the document's own layout is visible.
 const fitArtifact = `<script>
 addEventListener("load", () => {
@@ -105,8 +184,9 @@ addEventListener("load", () => {
 </script>`
 /** The trusted outer frame's policy rejects every navigation by its child.
  * Both frames have opaque origins, no app storage, popups, forms or top navigation.
- * Explicit links are offered by the app outside this frame after a real click. */
+ * Trusted `http:`/`https:` link clicks are relayed to the console host to open
+ * in the default browser (desktop shell) or a new tab (web browser). */
 export function artifactFrame(html:string,fit=false):string {
-  const inner=`<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><script>document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a[href],area[href]"))e.preventDefault()},true)</script>${fit?fitArtifact:""}${html}`
-  return `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe title="Artifact content" sandbox="allow-scripts" srcdoc="${attribute(inner)}"></iframe>`
+  const inner=`<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="referrer" content="no-referrer">${innerLinkScript}${fit?fitArtifact:""}${html}`
+  return `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="referrer" content="no-referrer"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe title="Artifact content" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attribute(inner)}"></iframe>${outerLinkRelayScript}`
 }

@@ -8,7 +8,7 @@ import type {SourceClient} from "./client"
 import {errorCode} from "./client"
 import {catalogWord} from "../catalog"
 import {DOCUMENT_MAX_BYTES} from "../legacy/js/net/document-links.js"
-import {ARTIFACT_CSP,artifactFrame,loadOutput,sniffImageBlob} from "./outputs"
+import {ARTIFACT_CSP,ARTIFACT_TAB_LINK_SCRIPT,artifactFrame,loadOutput,safeArtifactLinkURL,sniffImageBlob,subscribeArtifactLinks} from "./outputs"
 import {loadInput} from "./inputs"
 import type {LibraryItem} from "./library-items"
 import type {Words} from "./words"
@@ -41,6 +41,19 @@ function LibraryPicture({url,alt}:{url:string;alt:string}) {
   return broken?null:<img className="pa-library-picture" alt={alt} src={url} onError={()=>setBroken(true)}/>
 }
 
+function artifactReferrerMeta(shell:Document):HTMLMetaElement {
+  const meta=shell.createElement("meta")
+  meta.name="referrer"
+  meta.content="no-referrer"
+  return meta
+}
+
+function artifactTabLinkScript(shell:Document):HTMLScriptElement {
+  const script=shell.createElement("script")
+  script.textContent=ARTIFACT_TAB_LINK_SCRIPT
+  return script
+}
+
 /** Shared transfer/view UI for chat outputs and every library item. */
 export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifactComposer}:{artifactComposer?:ArtifactComposerAccess;item:LibraryItem;source:SourceClient;w:Words;onClose:()=>void;onRenamed?:()=>void;onResolved?:(output:W.ProjectAssistantOutput)=>void}) {
   const [value,setValue]=useState<{blob:Blob;name:string;html:string;links:string[];pictureURL:string;pdfURL:string;markdown:string|null;output?:W.ProjectAssistantOutput}|null>(null),[error,setError]=useState(""),[progress,setProgress]=useState(0),[attempt,setAttempt]=useState(0),[cancelled,setCancelled]=useState(false)
@@ -59,7 +72,7 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
   const content=JSON.stringify([message.fence.key,message.fence.conversation_id,message.id,kind,
     kind==="output"?[o!.id,o!.artifact_id,o!.sha256,o!.bytes]:file?[file.id,file.sha256,file.bytes]:attachment?[attachment.id,attachment.bytes,attachment.media_type]:null])
   const latest=useRef({message,file,attachment,name,onResolved});latest.current={message,file,attachment,name,onResolved}
-  useEffect(()=>{if(artifact)return;close.current?.focus();const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented&&!(e.target instanceof HTMLElement&&e.target.closest("form"))){e.stopImmediatePropagation();onClose()}};document.addEventListener("keydown",escape);return()=>document.removeEventListener("keydown",escape)},[onClose,artifact])
+  useEffect(()=>{if(artifact)return subscribeArtifactLinks();close.current?.focus();const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented&&!(e.target instanceof HTMLElement&&e.target.closest("form"))){e.stopImmediatePropagation();onClose()}};document.addEventListener("keydown",escape);return()=>document.removeEventListener("keydown",escape)},[onClose,artifact])
   useEffect(()=>()=>{tabURLs.current.forEach(url=>URL.revokeObjectURL(url))},[])
   // effect-exception(object-url): Downloads with progress and owns the preview's object URL.
   useEffect(()=>{
@@ -87,7 +100,7 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
       if(output)onResolved?.(output)
       const inert=document.createElement("template")
       inert.innerHTML=html
-      const links=[...new Set([...inert.content.querySelectorAll("a[href]")].map(a=>a.getAttribute("href")!).filter(h=>/^(https?:\/\/|mailto:)/i.test(h)))]
+      const links=[...new Set([...inert.content.querySelectorAll("a[href]")].map(a=>safeArtifactLinkURL(a.getAttribute("href"))).filter((h):h is string=>h!==null))]
       previewURL=previewObjectURL(blob,pictureType,isPDF)
       setValue({blob,name:loadedName,html,links,pictureURL:pictureType?previewURL:"",pdfURL:isPDF?previewURL:"",markdown,output})
     })().catch(e=>{if(!control.signal.aborted)setError(errorCode(e))})
@@ -100,9 +113,9 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
     if(!value||!artifact||source.current?.()===false)return
     // Untrusted HTML stays in TWO sandboxed opaque frames in the new tab too.
     const shell=document.implementation.createHTMLDocument(value.name),policy=shell.createElement("meta"),frame=shell.createElement("iframe")
-    policy.httpEquiv="Content-Security-Policy";policy.content=ARTIFACT_CSP;shell.head.append(policy)
+    policy.httpEquiv="Content-Security-Policy";policy.content=ARTIFACT_CSP;shell.head.append(policy,artifactReferrerMeta(shell))
     const style=shell.createElement("style");style.textContent="html,body,iframe{margin:0;width:100%;height:100%;border:0}";shell.head.append(style)
-    frame.setAttribute("sandbox","allow-scripts");frame.referrerPolicy="no-referrer";frame.title=value.name;frame.srcdoc=artifactFrame(value.html);shell.body.append(frame)
+    frame.setAttribute("sandbox","allow-scripts");frame.referrerPolicy="no-referrer";frame.title=value.name;frame.srcdoc=artifactFrame(value.html);shell.body.append(frame,artifactTabLinkScript(shell))
     const url=URL.createObjectURL(new Blob(["<!doctype html>"+shell.documentElement.outerHTML],{type:"text/html"}));tabURLs.current.push(url)
     const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.click()
   }
