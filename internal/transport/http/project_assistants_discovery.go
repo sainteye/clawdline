@@ -153,7 +153,7 @@ func (s *Server) discoveryRead(r *http.Request, key pa.BotKey) (any, error) {
 	ctx := r.Context()
 	project, round := q.Get("project_id"), q.Get("round_id")
 	machine, bot := key.MachineID, key.BotID
-	limit := capacity.MaximumDiscoveryPageRows + 1
+	limit := capacity.MaximumDiscoveryInboxPageRows + 1
 	switch q.Get("collection") {
 	case "projects":
 		return s.store.DiscoveryProjects(ctx, machine, bot)
@@ -170,8 +170,8 @@ func (s *Server) discoveryRead(r *http.Request, key pa.BotKey) (any, error) {
 	case "findings":
 		rows, err := s.store.DiscoveryProposals(ctx, machine, bot, project, q.Get("type"), q.Get("group"), round, limit)
 		next := ""
-		if len(rows) > capacity.MaximumDiscoveryPageRows {
-			rows = rows[:capacity.MaximumDiscoveryPageRows]
+		if len(rows) > capacity.MaximumDiscoveryInboxPageRows {
+			rows = rows[:capacity.MaximumDiscoveryInboxPageRows]
 			next = rows[len(rows)-1].ID
 		}
 		return map[string]any{"items": rows, "next": next}, err
@@ -191,8 +191,8 @@ func (s *Server) discoveryRead(r *http.Request, key pa.BotKey) (any, error) {
 
 func discoveryPage[T any](rows []T, offset int) map[string]any {
 	next := 0
-	if len(rows) > capacity.MaximumDiscoveryPageRows {
-		rows = rows[:capacity.MaximumDiscoveryPageRows]
+	if len(rows) > capacity.MaximumDiscoveryInboxPageRows {
+		rows = rows[:capacity.MaximumDiscoveryInboxPageRows]
 		next = offset + len(rows)
 	}
 	return map[string]any{"items": rows, "next": next}

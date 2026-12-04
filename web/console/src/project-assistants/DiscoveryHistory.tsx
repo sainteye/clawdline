@@ -56,8 +56,17 @@ function RuleHistory({project,read,revision,writable,mutate}:{
   </>
 }
 
-export function DiscoveryPageControls({page}:{page:{busy:boolean;error:boolean;hasMore:boolean;next:()=>void;retry:()=>void}}) {
-  if(page.error)return <p role="alert">{tr("loadFailed")} <button className="pa-pill" type="button" onClick={page.retry}>{tr("retry")}</button></p>
-  if(page.busy)return <p role="status">{tr("loading")}</p>
-  return page.hasMore&&<button type="button" className="pa-pill" onClick={page.next}>{tr("more")}</button>
+type PageState={initial:boolean;busy:boolean;error:boolean;hasMore:boolean;next:()=>void;retry:()=>void}
+
+export function DiscoveryPageControls({page,rows=3}:{page:PageState;rows?:number}) {
+  if(page.error)return <p className="pa-discovery-page-error" role="alert">{tr("loadFailed")} <button className="pa-pill" type="button" onClick={page.retry}>{tr("retry")}</button></p>
+  if(page.initial)return <DiscoverySkeleton rows={rows}/>
+  // The button keeps its place while the next page loads, so the list does not jump.
+  return page.hasMore&&<button type="button" className="pa-pill pa-discovery-more" disabled={page.busy} onClick={page.next}>{tr(page.busy?"loading":"more")}</button>
+}
+
+export function DiscoverySkeleton({rows,className="pa-discovery-skeleton"}:{rows:number;className?:string}) {
+  return <div className={className} role="status" aria-label={tr("loading")}>
+    {Array.from({length:rows},(_,index)=><span key={index} aria-hidden="true"><i/><i/></span>)}
+  </div>
 }

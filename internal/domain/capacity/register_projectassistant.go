@@ -121,6 +121,7 @@ const (
 func groupBounds() []Entry {
 	return []Entry{
 		{Name: BotsDispatchedStripRows, Class: Buffer, Unit: Rows, Limit: MaximumBotDispatchedStripRows, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.MaximumBotDispatchedStripRows"}},
+		{Name: BotDiscoveryInboxPageRows, Class: Buffer, Unit: Rows, Limit: MaximumDiscoveryInboxPageRows, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.MaximumDiscoveryInboxPageRows"}},
 		{Name: BotDiscoveryPageRows, Class: Buffer, Unit: Rows, Limit: MaximumDiscoveryPageRows, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.MaximumDiscoveryPageRows"}},
 		{Name: BotsCompletionWakeRetrySeconds, Class: Buffer, Unit: Seconds, Limit: pa.MaxCompletionWakeRetrySeconds, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/projectassistant.MaxCompletionWakeRetrySeconds"}},
 		{Name: BotsGroupPreviewAvatars, Class: Buffer, Unit: Rows, Limit: MaximumBotGroupPreviewAvatars, AtLimit: Coalesce, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.MaximumBotGroupPreviewAvatars"}},
