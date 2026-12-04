@@ -35,11 +35,13 @@ export function charterCreatable(shown: boolean, summary: CharterSummary | undef
  * and a refusal comes back as words a person can act on.
  */
 export async function createCharterOnce(summary: CharterSummary, onCreate: (summary: CharterSummary) => Promise<void>,
-  inFlight: { current: boolean }, show: (busy: boolean, error: string) => void): Promise<void> {
+  inFlight: { current: boolean }, show: (busy: boolean, error: string, created?: boolean) => void): Promise<void> {
   if (inFlight.current) return
   inFlight.current = true
   show(true, "")
-  try { await onCreate(summary); show(false, "") } catch (problem) { show(false, charterProblem(problem)) } finally { inFlight.current = false }
+  // A created charter keeps the + away until the reread listing replaces it with the charter row;
+  // re-enabling it in between would offer a second creation that can only conflict.
+  try { await onCreate(summary); show(false, "", true) } catch (problem) { show(false, charterProblem(problem)) } finally { inFlight.current = false }
 }
 
 /**
@@ -52,12 +54,12 @@ export function CharterCreate({ shown, summary, onCreate, writers, dismiss }: {
   writers?: ReadonlySet<string>; dismiss: () => void
 }) {
   const inFlight = useRef(false)
-  const [state, setState] = useState({ busy: false, error: "" })
-  if (!charterCreatable(shown, summary, onCreate) || !writers?.has(summary.project.machine_id)) return null
+  const [state, setState] = useState({ busy: false, error: "", created: false })
+  if (state.created || !charterCreatable(shown, summary, onCreate) || !writers?.has(summary.project.machine_id)) return null
   const select = () => {
     if (inFlight.current) return
     dismiss()
-    void createCharterOnce(summary, onCreate!, inFlight, (busy, error) => setState({ busy, error }))
+    void createCharterOnce(summary, onCreate!, inFlight, (busy, error, created = false) => setState({ busy, error, created }))
   }
   return <span className="pa-charter-create-anchor">
     <CharterCreateButton summary={summary} busy={state.busy} onSelect={select}/>

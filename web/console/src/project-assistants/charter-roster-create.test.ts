@@ -56,16 +56,16 @@ test("only a machine whose roster answered writable offers the + in the heading"
 })
 
 test("a click creates the charter once, ignores a second click in flight, and shows a refusal", async () => {
-  const calls: CharterSummary[] = [], shown: [boolean, string][] = []
+  const calls: CharterSummary[] = [], shown: (boolean | string)[][] = []
   const pending: (() => void)[] = [], finish = () => { for (const resolve of pending) resolve() }
   const onCreate = (value: CharterSummary) => { calls.push(value); return new Promise<void>(resolve => { pending.push(resolve) }) }
-  const inFlight = { current: false }, show = (busy: boolean, error: string) => shown.push([busy, error])
+  const inFlight = { current: false }, show = (busy: boolean, error: string, created?: boolean) => shown.push(created === undefined ? [busy, error] : [busy, error, created])
   const first = createCharterOnce(summary(0), onCreate, inFlight, show)
   const second = createCharterOnce(summary(0), onCreate, inFlight, show)
   finish(); await Promise.all([first, second])
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0].project, { machine_id: "studio", project_id: "p1" })
-  assert.deepEqual(shown, [[true, ""], [false, ""]])
+  assert.deepEqual(shown, [[true, ""], [false, "", true]])
   assert.equal(inFlight.current, false)
 
   shown.length = 0
