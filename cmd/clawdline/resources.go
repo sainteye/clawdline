@@ -21,6 +21,12 @@ func resourcesCommand(args []string) {
 		writeDevStorage(os.Stdout, config.Dir(), "")
 		return
 	}
+	if len(args) >= 1 && args[0] == "inspect-root-assignments" {
+		os.Exit(inspectRootAssignments(os.Stdout, os.Stderr, config.Dir()))
+	}
+	if len(args) >= 1 && args[0] == "reclaim-root-assignment" {
+		os.Exit(reclaimRootAssignment(os.Stdout, os.Stderr, config.Dir(), args[1:]))
+	}
 	b, err := openBroker(0)
 	if err != nil {
 		fail(err)

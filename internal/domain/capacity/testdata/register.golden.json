@@ -18367,6 +18367,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "resources.merged_branch_retention_seconds",
+    "Class": "work",
+    "Unit": "seconds",
+    "Limit": 604800,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/orchestrator.MergedBranchRetentionSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "resources.page_rows",
     "Class": "buffer",
     "Unit": "rows",
@@ -18442,6 +18461,25 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/taskresource.PreparationReadySecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "resources.root_worktree_retention_seconds",
+    "Class": "work",
+    "Unit": "seconds",
+    "Limit": 604800,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/orchestrator.RootWorktreeRetentionSecondsLimit"
     ]
   },
   {

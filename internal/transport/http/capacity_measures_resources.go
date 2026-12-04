@@ -77,6 +77,8 @@ func (s *Server) resourcesCapacityMeasures() map[string]func() capacity.Reading 
 		"resources.shared_go_build_protect_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "two-hour protection window keeping recently used shared_go go-build entries during online trim"}
 		},
+		"resources.merged_branch_retention_seconds": noteReading("retention horizon after a clawdline/task/<uuid> branch lands before CAS deletion removes the ref"),
+		"resources.root_worktree_retention_seconds": noteReading("retention horizon after a clean landed Root worktree becomes idle before periodic sweep removes it"),
 		"resources.disk_reserve_bytes": func() capacity.Reading {
 			r := s.store.Reading(s.cfg.Dir)
 			if !r.HasDiskFree {

@@ -217,6 +217,10 @@ func Manifest(ctx context.Context, path string) (Snapshot, error) {
 }
 
 func snapshot(ctx context.Context, dir *os.Root, content, disposable bool) (Snapshot, error) {
+	return snapshotWithOptions(ctx, dir, content, disposable, false)
+}
+
+func snapshotWithOptions(ctx context.Context, dir *os.Root, content, disposable, allowInternalNodeBinLinks bool) (Snapshot, error) {
 	out := Snapshot{Measured: true, AllocationKnown: true}
 	hash := sha256.New()
 	rootInfo, err := dir.Stat(".")
@@ -235,7 +239,15 @@ func snapshot(ctx context.Context, dir *os.Root, content, disposable bool) (Snap
 			return ErrInventoryIncomplete
 		}
 		if entry.Type()&os.ModeSymlink != 0 {
-			return ErrUnsafe
+			if !allowInternalNodeBinLinks {
+				return ErrUnsafe
+			}
+			target, ok := verifyInternalNodeBinLink(dir, rootInfo, path)
+			if !ok {
+				return ErrUnsafe
+			}
+			fmt.Fprintf(hash, "%s\x00link\x00%s\n", path, target)
+			return nil
 		}
 		// Read metadata through the opened root. Go 1.25 DirEntry.Info can
 		// resolve a nested Root.FS entry against the parent root instead.

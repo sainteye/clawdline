@@ -241,6 +241,16 @@ func (g *Git) RefCommit(ctx context.Context, repo, ref string) (string, error) {
 	return g.safeString(ctx, repo, nil, nil, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 }
 
+// DeleteRefCAS atomically deletes a Clawdline task delivery branch ref only if
+// it still points at expectedCommit. Any non-task ref or changed SHA is refused.
+func (g *Git) DeleteRefCAS(ctx context.Context, repo, ref, expectedCommit string) error {
+	if !strings.HasPrefix(ref, "refs/heads/clawdline/task/") || len(expectedCommit) != 40 {
+		return errors.New("refusing non-task or unverified ref delete")
+	}
+	_, err := g.safe(ctx, repo, nil, nil, "update-ref", "-d", ref, expectedCommit)
+	return err
+}
+
 // BinaryDiff is the patch from one commit to another, in the form `git apply`
 // reads back byte for byte: binary hunks, full object ids, no external diff
 // program and no text conversion.

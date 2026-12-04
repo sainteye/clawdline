@@ -1,0 +1,122 @@
+package orchestrator
+
+import (
+	"context"
+	"path/filepath"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/git"
+)
+
+// MergedBranchRetentionSecondsLimit is how long a landed clawdline/task/<uuid>
+// branch stays before CAS-verified deletion removes the ref: 7 days.
+const MergedBranchRetentionSecondsLimit = 7 * 24 * 60 * 60
+
+const (
+	ReclaimTaskBranch    = "branch"
+	WhyMergedBranch      = "merged_branch"
+	WhyBranchNotAncestor = "branch_not_ancestor"
+	WhyBranchCheckedOut  = "branch_checked_out"
+	WhyBranchChanged     = "branch_changed"
+)
+
+// reclaimMergedBranches safely deletes refs/heads/clawdline/task/<uuid> branches
+// whose broker landing state is strictly LandingLanded past 7 days, whose exact
+// SHA is still an ancestor of the recorded target ref, and that are not checked
+// out in any worktree. All non-task branches, squash/incorporated landings, and
+// branches with new commits are preserved untouched.
+func (b *Broker) reclaimMergedBranches(ctx context.Context, records []Record, rep *ReclaimReport, dryRun bool) {
+	if b.Git == nil {
+		return
+	}
+	retention := time.Duration(MergedBranchRetentionSecondsLimit) * time.Second
+	for i := range records {
+		if ctx.Err() != nil {
+			return
+		}
+		r := records[i]
+		if !r.State.Terminal() || r.Worktree == nil || r.Worktree.Repository == "" {
+			continue
+		}
+		expectedBranch := "clawdline/task/" + r.ID
+		if r.Worktree.Branch != expectedBranch {
+			continue
+		}
+		if r.Landing == nil || r.Landing.State != LandingLanded || r.Landing.Target == "" {
+			continue
+		}
+		landedAt := r.Landing.At
+		if landedAt.IsZero() {
+			landedAt = r.FinishedAt
+		}
+		if landedAt.IsZero() || rep.At.Sub(landedAt) < retention {
+			continue
+		}
+		repo := r.Worktree.Repository
+		ref := "refs/heads/" + expectedBranch
+		expectedSHA, err := b.Git.RefCommit(ctx, repo, ref)
+		if err != nil || len(expectedSHA) != 40 {
+			continue
+		}
+		isAnc, err := b.Git.IsAncestor(ctx, repo, expectedSHA, r.Landing.Target)
+		if err != nil {
+			continue
+		}
+		if !isAnc {
+			b.decide(ctx, rep, kept(r, ReclaimTaskBranch, ref, WhyBranchNotAncestor, map[string]any{
+				"sha": expectedSHA, "target": r.Landing.Target,
+			}), dryRun)
+			continue
+		}
+		wts, err := b.Git.Worktrees(ctx, repo)
+		if err != nil {
+			continue
+		}
+		if branchCheckedOut(wts, ref) {
+			b.decide(ctx, rep, kept(r, ReclaimTaskBranch, ref, WhyBranchCheckedOut, map[string]any{
+				"sha": expectedSHA,
+			}), dryRun)
+			continue
+		}
+		d := ReclaimDecision{
+			Task:     r.ID,
+			Subject:  ReclaimTaskBranch,
+			Path:     ref,
+			Reason:   WhyMergedBranch,
+			Evidence: map[string]any{"sha": expectedSHA, "target": r.Landing.Target, "repo": filepath.Clean(repo)},
+		}
+		if dryRun {
+			d.Outcome = ReclaimWouldRemove
+			b.decide(ctx, rep, d, true)
+			continue
+		}
+		intent := d
+		intent.Outcome = reclaimRemoving
+		if err := b.markReclaim(ctx, intent, b.now()); err != nil {
+			b.decide(ctx, rep, kept(r, ReclaimTaskBranch, ref, WhyUnrecorded, map[string]any{"intent": err.Error()}), false)
+			continue
+		}
+		wts2, err := b.Git.Worktrees(ctx, repo)
+		if err != nil || branchCheckedOut(wts2, ref) {
+			b.decide(ctx, rep, kept(r, ReclaimTaskBranch, ref, WhyBranchCheckedOut, map[string]any{"sha": expectedSHA}), false)
+			continue
+		}
+		if err := b.Git.DeleteRefCAS(ctx, repo, ref, expectedSHA); err != nil {
+			b.decide(ctx, rep, kept(r, ReclaimTaskBranch, ref, WhyBranchChanged, map[string]any{
+				"sha": expectedSHA, "error": err.Error(),
+			}), false)
+			continue
+		}
+		d.Outcome = ReclaimRemoved
+		b.decide(ctx, rep, d, false)
+	}
+}
+
+func branchCheckedOut(wts []git.WorktreeEntry, ref string) bool {
+	for _, wt := range wts {
+		if wt.Branch == ref {
+			return true
+		}
+	}
+	return false
+}

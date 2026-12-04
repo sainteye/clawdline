@@ -5,6 +5,9 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	pathpkg "path"
+	"path/filepath"
+	"strings"
 
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
@@ -101,5 +104,39 @@ func InspectLegacyScratch(ctx context.Context, path string) (Snapshot, error) {
 	if err != nil || !os.SameFile(info, actual) {
 		return Snapshot{}, ErrChanged
 	}
-	return snapshot(ctx, root, false, true)
+	return snapshotWithOptions(ctx, root, false, true, true)
+}
+
+// verifyInternalNodeBinLink accepts only a relative leaf symlink under a
+// node_modules/.bin/ directory whose cleaned target stays strictly inside the
+// opened os.Root and resolves to an existing regular file on the same
+// filesystem. Outside links, escaping .. links, dangling links, directory links,
+// and chained symlinks are all rejected.
+func verifyInternalNodeBinLink(root *os.Root, rootInfo os.FileInfo, relPath string) (string, bool) {
+	if !isNodeModulesBinPath(relPath) {
+		return "", false
+	}
+	target, err := root.Readlink(relPath)
+	if err != nil || target == "" || strings.HasPrefix(target, "/") || filepath.IsAbs(target) {
+		return "", false
+	}
+	cleanTarget := pathpkg.Clean(pathpkg.Join(pathpkg.Dir(relPath), target))
+	if cleanTarget == "." || cleanTarget == ".." || strings.HasPrefix(cleanTarget, "../") {
+		return "", false
+	}
+	targetInfo, err := root.Lstat(cleanTarget)
+	if err != nil || !targetInfo.Mode().IsRegular() || !sameFilesystem(rootInfo, targetInfo) {
+		return "", false
+	}
+	return target, true
+}
+
+func isNodeModulesBinPath(relPath string) bool {
+	parts := strings.Split(relPath, "/")
+	for i := 0; i+2 < len(parts); i++ {
+		if parts[i] == "node_modules" && parts[i+1] == ".bin" && parts[i+2] != "" && i+2 == len(parts)-1 {
+			return true
+		}
+	}
+	return false
 }
