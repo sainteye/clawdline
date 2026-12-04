@@ -204,3 +204,28 @@ test("a typed refusal during cold roster recovery ends the read and clears autho
   assert.equal(updates.at(-1)?.error,"pa_revoked")
   assert.equal(updates.at(-1)?.retryable,false)
 })
+
+test("a daemon shutting down for a restart keeps the roster and is read again, while Bots turned off still clears it",async()=>{
+  const run=async(field:string)=>{
+    const control=new AbortController(),updates:LiveRosterUpdate[]=[]
+    let streams=0
+    const source={machineID:"machine",authorizationRevision:"grant",current:()=>true,
+      status:async()=>({sources:[status]}),
+      subscribeRoster:async(_q:W.ProjectAssistantRosterRequest,receive:(f:W.ProjectAssistantRosterFrame)=>void)=>{
+        receive(hello)
+        if(++streams===1){receive(frame("snapshot-complete","ready",[row(1)]));throw {error:{code:"pa_disabled",field,retry_after_seconds:0}}}
+        receive(frame("changes","again",[row(2)]));control.abort()
+      },
+    } as unknown as SourceClient
+    await followLiveRoster(source,()=>[source],control.signal,3000,value=>updates.push(value),async()=>{})
+    return {streams,failed:updates.find(u=>u.error)!}
+  }
+  for(const field of ["host_closed","server_stopped"]){
+    const {streams,failed}=await run(field)
+    assert.equal(streams,2)
+    assert.deepEqual([failed.error,failed.retryable,failed.items],["pa_offline",true,undefined])
+  }
+  const off=await run("feature")
+  assert.equal(off.streams,1)
+  assert.deepEqual([off.failed.error,off.failed.retryable,off.failed.items],["pa_disabled",false,[]])
+})

@@ -220,6 +220,20 @@ export function failure(code: W.ProjectAssistantErrorCode): W.ProjectAssistantEr
   return { contract_version: "project-assistants.v1", error: { code, field: "", retry_after_seconds: 0 } }
 }
 
+/**
+ * A daemon that is shutting down for a restart refuses Bot requests as disabled
+ * with these fields. Bots are not turned off: a later read reaches the new daemon.
+ */
+export function daemonStopping(error: unknown): boolean {
+  const refusal = (error as Partial<W.ProjectAssistantErrorResponse> | null)?.error
+  return refusal?.code === "pa_disabled" && (refusal.field === "host_closed" || refusal.field === "server_stopped")
+}
+
+/** A roster read's failure: a restarting daemon is a machine to reach again, not lost authority. */
+export function rosterReadCode(error: unknown): W.ProjectAssistantErrorCode | "unavailable" {
+  return daemonStopping(error) ? "pa_offline" : errorCode(error)
+}
+
 export function errorCode(error: unknown): W.ProjectAssistantErrorCode | "unavailable" {
   const value = error as Partial<W.ProjectAssistantErrorResponse> | null
   return value?.error?.code ?? "unavailable"
