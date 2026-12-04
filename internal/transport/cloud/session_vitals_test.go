@@ -13,6 +13,7 @@ func TestStatusCarriesContextAndShellCountsOnlyWhenKnown(t *testing.T) {
 	}{
 		{"both", map[string]any{"context_percent": float64(37), "shells": []any{map[string]any{}, map[string]any{}}, "background_reading": "complete", "background_omitted": float64(1)}, float64(37), float64(3)},
 		{"no shells", map[string]any{"shells": nil, "background_reading": "complete"}, nil, float64(0)},
+		{"known empty window", map[string]any{"context_percent": float64(0)}, float64(0), float64(0)},
 		{"unknown window", map[string]any{"context_percent": nil, "background_reading": "complete"}, nil, float64(0)},
 		{"unreadable callbacks", map[string]any{"context_percent": float64(80), "shells": []any{map[string]any{}}, "background_reading": "unavailable"}, float64(80), nil},
 		{"out of range", map[string]any{"context_percent": float64(140)}, nil, float64(0)},

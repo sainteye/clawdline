@@ -123,6 +123,7 @@
 /* The launcher: installed views as preview cards, the way to pin each one, and its empty and failed states. */
 .vp-launcher { max-width:1104px;padding-top:30px }
 .vp-host .vp-bar-manage { margin-left:auto;min-height:36px;padding:6px 12px;font-size:13px;color:var(--vp-muted) }
+.vp-bar-manage > .sidebar-icon,.vp-switch-command > .sidebar-icon { width:16px;height:16px;flex:none;margin:0;stroke-width:1.8 }
 .vp-host .vp-bar-manage+.vp-close { margin-left:-8px }
 .vp-views .vp-section-head { flex-wrap:wrap;align-items:baseline;gap:10px }
 .vp-views .vp-section-head p { margin:0;font-size:13px }

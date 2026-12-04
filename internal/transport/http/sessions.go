@@ -220,17 +220,15 @@ func cloudListComplete(scan contract.Scan) bool {
 	return disabled
 }
 
-// sessionRowWire is a row as it is sent. It exists for one key the contract
-// generator cannot express: `work_person_needed` is optional, and `false` is a
-// real answer the console tests for (`=== false`), so it must be a pointer
-// rather than the generated bool, whose omitempty would drop the false. The
-// outer field shadows the embedded one for encoding/json.
+// sessionRowWire shadows generated fields when optional zero values must
+// survive JSON encoding, such as a known zero count or work_person_needed=false.
 type sessionRowWire struct {
 	contract.SessionRow
 	processPID   int
 	processStart time.Time
 	// A successful zero must survive omitempty on the generated integer.
 	AttentionCount   *int64 `json:"attention_count,omitempty"`
+	ContextPercent   *int64 `json:"context_percent,omitempty"`
 	WorkPersonNeeded *bool  `json:"work_person_needed,omitempty"`
 	// Menu shadows the generated field for the same reason: a multi-select's
 	// unticked row is `checked: false`, which the generated bool would drop.
@@ -934,11 +932,10 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 		// A row with no `sessionId` is three different situations, and only
 		// one of them — a session that has not written anything yet — is
 		// worth waiting out rather than acting on.
-		Identity:       contract.IdentityBinding(item.Binding),
-		Shells:         wireShells(item.Shells),
-		Agents:         wireAgents(item.Agents),
-		AgentsReading:  wireAgentReading(item.AgentReading),
-		ContextPercent: s.contextPercent(item),
+		Identity:      contract.IdentityBinding(item.Binding),
+		Shells:        wireShells(item.Shells),
+		Agents:        wireAgents(item.Agents),
+		AgentsReading: wireAgentReading(item.AgentReading),
 		// When this row last moved, from this daemon: the list's order no
 		// longer depends on what any one browser happened to have watched.
 		Activity:      wireActivity(item.Activity),
@@ -962,7 +959,7 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 	if key, ok := s.projectKeys.key(item.CWD); ok {
 		row.ProjectKey = key
 	}
-	out := sessionRowWire{Menu: wireMenu(item), processPID: item.PID, processStart: in.live.ProcessStart}
+	out := sessionRowWire{Menu: wireMenu(item), ContextPercent: s.contextPercent(item), processPID: item.PID, processStart: in.live.ProcessStart}
 	// Only a waiting row says whether its screen was read: it is what tells
 	// the card a terminal that is not answering from a dialog nothing
 	// recognised. Elsewhere it would flicker with the terminal's health and
@@ -1389,13 +1386,4 @@ func ageSeconds(observedAt int64, now time.Time) *int64 {
 		age = 0
 	}
 	return &age
-}
-
-// contextPercent is the used share of the Session's context window for its
-// list row; zero, and so absent on the wire, when it cannot be stated.
-func (s *Server) contextPercent(item session.Session) int64 {
-	if v, ok := s.liveContext.percent(s, item); ok {
-		return v
-	}
-	return 0
 }

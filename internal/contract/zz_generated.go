@@ -10320,11 +10320,10 @@ type SessionRow struct {
 	BotDispatch       *SessionBotDispatch `json:"bot_dispatch,omitempty"`
 	Closeability      Closeability        `json:"closeability"`
 
-	// How full the conversation's context window is, 0 to 100, read from a short tail
-	// of its record at most every sessions.live_context_refresh_seconds. Rounded up,
-	// so any usage reads at least 1. Absent when the record, its usage or the window
-	// cannot be stated, and for a conversation with no tokens yet: an unreadable
-	// conversation is not shown as empty.
+	// How full the conversation's context window is, 0 to 100, from its native context
+	// sample or its terminal record. Terminal readings are refreshed at most every
+	// sessions.live_context_refresh_seconds. Rounded up, so any usage reads at least
+	// 1. A known empty window is 0. Absent when usage or window size is unknown.
 	ContextPercent int64                `json:"context_percent,omitempty"`
 	Coordination   *SessionCoordination `json:"coordination,omitempty"`
 	Coordinator    *SessionCoordinator  `json:"coordinator,omitempty"`

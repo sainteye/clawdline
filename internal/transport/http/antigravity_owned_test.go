@@ -102,6 +102,9 @@ func TestOwnedHTTPPeer(t *testing.T) {
 				result = map[string]any{"sessions": []any{map[string]string{"sessionId": "oldest-native", "cwd": req.Params.CWD, "title": "Oldest conversation"}}}
 			}
 		case "session/new":
+			if os.Getenv("CLW_HTTP_TURN_GATE") != "" {
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "synthetic-http-native", "update": map[string]any{"sessionUpdate": "usage_update", "used": 0, "size": 100}}})
+			}
 			result = map[string]any{"sessionId": "synthetic-http-native", "models": map[string]any{"currentModelId": "synthetic-flash-high", "availableModels": []any{map[string]string{"modelId": "synthetic-flash-high", "name": "Synthetic High"}, map[string]string{"modelId": "synthetic-flash-low", "name": "Synthetic Low"}}}, "_meta": map[string]any{"antigravity": map[string]any{"tier": map[string]string{"id": "free-tier", "name": "Antigravity Starter Quota"}}}}
 			result.(map[string]any)["configOptions"] = config()
 		case "session/resume", "session/load":
@@ -373,6 +376,32 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if len(inv.Sessions) != 1 || inv.Sessions[0].ID != answer.ID || inv.Sessions[0].Binding != session.BindingProtocol || inv.Sessions[0].State != session.StateIdle {
 		t.Fatalf("inventory overwrote owned protocol: %+v", inv)
 	}
+	assertContextPercent := func(want int64) {
+		t.Helper()
+		payload, err := json.Marshal(s.sessionsPayload(context.Background()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			Sessions []struct {
+				ID             string `json:"id"`
+				ContextPercent *int64 `json:"context_percent"`
+			} `json:"sessions"`
+		}
+		if err := json.Unmarshal(payload, &reply); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range reply.Sessions {
+			if row.ID == answer.ID {
+				if row.ContextPercent == nil || *row.ContextPercent != want {
+					t.Fatalf("Session row context reading = %+v, want %d%%", row, want)
+				}
+				return
+			}
+		}
+		t.Fatal("owned Session missing from the list")
+	}
+	assertContextPercent(0)
 	checks := 0
 	ctx := app.WithOperationCheck(context.Background(), func() error { checks++; return nil })
 	initial := httptest.NewRecorder()
@@ -464,6 +493,7 @@ func TestOwnedSessionUsesExistingStartInventorySendAndTranscript(t *testing.T) {
 	if infoResponse.Code != 200 || json.Unmarshal(infoResponse.Body.Bytes(), &info) != nil || info.Info.Session.Model != "synthetic-pro" || info.Info.Session.Effort != "medium" || !reflect.DeepEqual(info.Info.Efforts, []string{"medium", "high"}) || info.Info.Context == nil || info.Info.Context.UsedPercent != 12 || info.Info.Context.WindowTokens != 100 || info.Info.Usage != nil || len(info.Info.Models) != 2 || info.Info.Models[1].Command != "synthetic-pro" || info.Info.Limits == nil || len(info.Info.Limits.Windows) != 2 || info.Info.Limits.Windows[0].UsedPercent != 38 || info.Info.Limits.Windows[1].Name != "Argon 7d" || info.Info.Limits.Windows[1].UsedPercent != 100 || !info.Info.Limits.Windows[1].Hit || info.Info.DevStack != contract.ProjectServerSetupReady {
 		t.Fatalf("native facts missing or billing invented: %d %s", infoResponse.Code, infoResponse.Body.String())
 	}
+	assertContextPercent(12)
 	// A Bot's follow-up to the work Session it dispatched goes through the
 	// bound path, which must reach the same live native process.
 	var idle session.Session
