@@ -15,6 +15,8 @@ const pair = (en: string, zh: string) => ({ en, "zh-Hant": zh })
 const blog = (post: string, scene: string) => pair(`blog/${post}/${scene}.en.png`, `blog/${post}/${scene}.zh-TW.png`)
 const feature = (scene: string) => pair(`features/${scene}-en.png`, `features/${scene}-zh-Hant.png`)
 const firstSession = (step: number) => pair(`docs/first-session/en-step-${step}.png`, `docs/first-session/zh-tw-step-${step}.png`)
+const pairing = (dir: string, scene: string) => pair(`images/docs/pairing/${dir}/${scene}-en.jpg`, `images/docs/pairing/${dir}/${scene}-zh-Hant.jpg`)
+const cloudDoc = (scene: string) => pair(`docs/cloud/en-${scene}.png`, `docs/cloud/zh-tw-${scene}.png`)
 
 /**
  * Every picture, by scene, at the path the website keeps it under `public/`
@@ -37,6 +39,15 @@ export const SITE_FILES = {
   "first-session-3": { group: "first-session", files: firstSession(3) },
   "first-session-4": { group: "first-session", files: firstSession(4) },
   "first-session-5": { group: "first-session", files: firstSession(5) },
+  "cloud-connect": { group: "cloud", files: cloudDoc("connect") },
+  "cloud-pair-qr": { group: "cloud", files: cloudDoc("pair-qr") },
+  "cloud-copilot-call": { group: "cloud", files: cloudDoc("copilot-call") },
+  "cloud-copilot-bubble": { group: "cloud", files: cloudDoc("copilot-bubble") },
+  "cloud-copilot-send": { group: "cloud", files: cloudDoc("copilot-send") },
+  "pairing-connect": { group: "pairing", files: pairing("v213", "connect") },
+  "pairing-settings": { group: "pairing", files: pairing("v213", "settings") },
+  "pairing-notifications": { group: "pairing", files: pairing("v213", "notifications") },
+  "pairing-remote-settings": { group: "pairing", files: pairing("remote-20261029", "settings") },
 } as const satisfies Record<string, { group: string; files: Record<Lang, string> }>
 
 export type SceneName = keyof typeof SITE_FILES

@@ -55,6 +55,7 @@ missing, and prints how many it wrote otherwise. Without `SITE_SHOTS` the tests 
 |---|---|---|---|
 | `console` | `site-shots.e2e.ts`, a stand-in daemon serving `STORY` | `features/{attention-note,session-todo,board-item}-*.png`, `blog/bugs-from-the-phone/{todo-screenshot,session-message,ask-person}.*.png`, `blog/refactor-with-an-agent-squad/{squad-list,review-notice}.*.png` | 390 × 844 phone at 2× (780 × 1688), numbered callouts |
 | `bots` | `site-shots-bots.e2e.ts`, the Bots window's own synthetic fixture (`src/project-assistants/fixtures.ts`) bundled with esbuild, arranged with `BOTS_STORY` | `bots/bots-mention-routine-*.jpg`, `bots/bots-phone-mention-routine-*.jpg` | 1440 × 900 at 2× (2880 × 1800); phone 390 wide, top 750 CSS pixels (780 × 1500); JPEG quality 82 |
+| `cloud` | `site-shots-cloud.e2e.ts`, a stand-in daemon and the macOS app's local pairing bridge (`window.webkit.messageHandlers.clawdlinePairLocal`) answering for an invented machine; `site-shots-copilot.e2e.ts`, the voice film's story, voices and Realtime stand-in (`tools/copilot-demo`) | `docs/cloud/{en,zh-tw}-{connect,pair-qr}.png`, `docs/cloud/{en,zh-tw}-copilot-{call,bubble,send}.png` | `connect` 909 × 730 and `pair-qr` 909 × 1290: a 454.5 × 365 (645) CSS-pixel clip of the Remote area's pairing column at 2×; `copilot-bubble` and `copilot-send` 1600 × 900 at 1×; `copilot-call` the call sheet alone at 2× (960 × 1600) |
 | `first-session` | `site-shots-first-session.e2e.ts`, a stand-in daemon with an invented `~/code/demo-app` | `docs/first-session/{en,zh-tw}-step-{1..5}.png` | steps 1–4: 1600 × 1025 window at 1×; step 5: the conversation pane narrowed to 800 CSS pixels, at 2× (1600 × 1336) |
 
 Scenes:
@@ -70,6 +71,23 @@ Scenes:
   invented folder; the start dialog with that Project (no role row: it appears on its own after a
   few starts); the new Session before its first message; and its first reply. The console's own
   first-run tour is marked seen because the guide walks the steps itself.
+
+- `cloud-connect`, `cloud-pair-qr` — Settings › Remote access and pairing as the macOS app shows
+  it: this machine connected to the account, the pairing methods unfolded, and then the QR. The
+  bridge answers an invitation whose link is
+  `https://app.clawdline.com/pair#invitation=example-not-a-real-invitation&secret=example-pairs-nothing-…`,
+  which pairs nothing; the wall clock is fixed so the countdown reads the same on every run. The
+  old card titled "Connect this machine to Cloud" (with "Allow paired devices to operate this
+  machine") survives only in the native settings window, which the console no longer draws.
+- `cloud-copilot-call`, `-bubble`, `-send` — a scripted call: the sheet after the overview, the
+  bubble while the copilot tells Search rebuild's story, and Release 2.4 after the copilot
+  answered its question. Two things differ from the film's recorder, and the capture adapts
+  rather than changing it: the console now waits for `session.updated` to name the tools it
+  asked for (the stand-in answers twelve unnamed ones, so the capture echoes the names), and a
+  Session waiting on its own menu refuses a typed message (`session_asking`), so the copilot
+  presses "Fix first" with `answer_session_question` instead of sending a sentence. Each row
+  carries its last reply as a kept summary, or the sheet's tool history shows "No data
+  available", which the capture refuses.
 
 ### What makes a capture fail
 
@@ -91,8 +109,7 @@ so it replaces `about:blank` there.
 
 ### Not covered yet
 
-These website pictures still have no capture here: `docs/cloud/*.png`,
-`docs/voice-copilot/{en,zh-tw}-call.png`, `voice/` (frames of the voice films),
+These website pictures still have no capture here: `docs/voice-copilot/{en,zh-tw}-call.png`, `voice/` (frames of the voice films),
 `images/docs/pairing/v213/` (except the QR sheets) and `remote-20261029/`, `images/docs/setup/app/`
 (`web/console/setup-capture.html` draws the eight wizard pages; nothing draws `entry-*`),
 `blog/what-clawdline-is/session-states.*`, `blog/heavy-work-callback/` and

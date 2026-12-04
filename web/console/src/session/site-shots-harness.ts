@@ -65,14 +65,17 @@ export class Chrome {
     })
   }
 
-  /** Starts headless Chrome in the picture's language, so its own controls (a time field) speak it too. */
-  static async start(): Promise<Chrome> {
+  /**
+   * Starts headless Chrome in the picture's language, so its own controls (a time field) speak it too.
+   * `autoplay` lets a page play sound without a gesture, as the voice copilot's scripted call needs.
+   */
+  static async start(options: { autoplay?: boolean } = {}): Promise<Chrome> {
     assert.ok(existsSync(chromePath), "Chrome is required at " + chromePath)
     const ui = SITE_LANG === "en" ? "en-US" : "zh-TW"
     const profile = mkdtempSync(join(tmpdir(), "clawdline-site-shots-"))
     const proc = spawn(chromePath, ["--headless=new", "--disable-features=OmniboxEverywhere", "--remote-debugging-port=0", "--use-mock-keychain",
       "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb",
-      "--lang=" + ui, "--accept-lang=" + ui,
+      "--lang=" + ui, "--accept-lang=" + ui, ...(options.autoplay ? ["--autoplay-policy=no-user-gesture-required"] : []),
       // macOS Chrome draws its own controls (a time field) in the system's languages whatever
       // --lang says; Cocoa reads -AppleLanguages from the arguments. Chrome also takes the value
       // as its first page's address, so it stands in place of about:blank.
