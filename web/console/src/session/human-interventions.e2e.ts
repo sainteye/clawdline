@@ -1029,7 +1029,7 @@ test("Secret Handoff pastes one-line and multi-line values without sending them 
   }
 })
 
-test("the English Session header keeps its name on phones and offers Close on desktop", async () => {
+test("the Session header keeps its name on phones and offers an aligned Close when a desktop Session is open", async () => {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" })
   const { sessionId: id } = await browser.send("Target.attachToTarget", { targetId, flatten: true })
   const run = async (expression: string) => {
@@ -1040,10 +1040,10 @@ test("the English Session header keeps its name on phones and offers Close on de
   try {
     await fetch(origin + "/__fixture/reset")
     await browser.send("Page.enable", {}, id); await browser.send("Runtime.enable", {}, id)
-    for (const [width, mobile] of [[390, true], [899, true], [900, false]] as const) {
+    for (const [width, mobile, language] of [[390, true, "en"], [899, true, "en"], [900, false, "en"], [1280, false, "zh-Hant"]] as const) {
       await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 2, mobile }, id)
       const mark = browser.loadCount
-      await browser.send("Page.navigate", { url: origin + "/?ui=en&width=" + width + "#session=" + SESSION }, id)
+      await browser.send("Page.navigate", { url: origin + "/?ui=" + language + "&width=" + width + "#session=" + SESSION }, id)
       await browser.loaded(id, mark)
       const deadline = Date.now() + 8000
       while (!(await run(`document.querySelector(".detail-head .name")?.textContent === "Delivery Session"`))) {
@@ -1053,12 +1053,36 @@ test("the English Session header keeps its name on phones and offers Close on de
       assert.equal(await run("innerWidth"), width)
       assert.equal(await run(`document.querySelector("#tx-end")?.checkVisibility() ?? false`), !mobile, `the Close shortcut at ${width}px`)
       const { nodes } = await browser.send("Accessibility.getFullAXTree", {}, id)
-      assert.equal(nodes.some((node: any) => node.role?.value === "button" && node.name?.value === "Close session"), !mobile)
+      const accessibleName = language === "en" ? "Close session" : "關閉 session"
+      assert.equal(nodes.some((node: any) => node.role?.value === "button" && node.name?.value === accessibleName), !mobile)
       if (width === 390) {
         const name = await run(`(() => { const n = document.querySelector(".detail-head .name"); return { shown: n.clientWidth, needs: n.scrollWidth } })()`)
         assert.ok(name.needs <= name.shown, `the Session's name needs ${name.needs}px and was given ${name.shown}px`)
         assert.ok(!nodes.some((node: any) => node.role?.value === "button" && node.name?.value === "Show on this machine"))
         assert.equal(await run(`document.documentElement.scrollWidth <= 390`), true)
+      }
+      if (language === "zh-Hant") {
+        const alignment = await run(`(() => {
+          const button = document.querySelector("#tx-end")
+          const center = (node) => {
+            const box = node.getBoundingClientRect()
+            return box.top + box.height / 2
+          }
+          const icon = button.querySelector("svg")
+          const label = button.querySelector("span")
+          return { label: label.textContent, iconOffset: center(icon) - center(button), labelOffset: center(label) - center(button) }
+        })()`)
+        await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, id)
+        await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, id)
+        while (!(await run(`document.querySelector("#tx.home")?.checkVisibility()`))) {
+          if (Date.now() > deadline) assert.fail("the desktop detail pane never returned home")
+          await new Promise((r) => setTimeout(r, 50))
+        }
+        const visibleAtHome = await run(`document.querySelector("#tx-end")?.checkVisibility() ?? false`)
+        assert.equal(visibleAtHome, false, "the desktop Close shortcut disappears when the detail pane returns home")
+        assert.equal(alignment.label, "關閉")
+        assert.ok(Math.abs(alignment.iconOffset) < 0.25, `the icon is ${alignment.iconOffset}px off center`)
+        assert.ok(Math.abs(alignment.labelOffset) < 0.25, `the label is ${alignment.labelOffset}px off center`)
       }
     }
   } finally { await browser.send("Target.closeTarget", { targetId }) }

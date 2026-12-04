@@ -922,22 +922,20 @@ function Tools({
         ...options,
         ...(browserTab ? [{ id: "browser", preview: <><i />{nextWord("browserChip")}</>, control: <BrowserChip onOpen={onBrowser} /> }] : []),
       ]} />
-      <button
+      {row && <button
         className="chip"
         id="tx-end"
         type="button"
         title={T.webEndSession}
         aria-label={T.webEndSession}
-        disabled={!row || ending || !actions.close}
-        onClick={(ev) => {
-          if (row) requestConfirm({ kind: "end", id: row.id, opener: ev.currentTarget })
-        }}
+        disabled={ending || !actions.close}
+        onClick={(ev) => requestConfirm({ kind: "end", id: row.id, opener: ev.currentTarget })}
       >
-        <svg className="ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+        <svg viewBox="0 0 14 14" aria-hidden="true" focusable="false">
           <path d="M3.5 3.5l7 7M10.5 3.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
         </svg>
         <span>{T.webClose}</span>
-      </button>
+      </button>}
       <div className="detail-actions">
         <button
           className="detail-more"

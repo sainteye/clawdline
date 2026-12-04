@@ -1,3 +1,5 @@
+.detail-head #tx-end { display: inline-flex; align-items: center; gap: 5px; }
+.detail-head #tx-end svg { width: 13px; height: 13px; flex: none; }
 @media (max-width: 899px) {
   .detail-head #tx-end { display: none; }
 }
