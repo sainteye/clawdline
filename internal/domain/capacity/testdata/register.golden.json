@@ -8594,6 +8594,44 @@
   },
   {
     "Register": "daemon",
+    "Name": "cloud.peer_terminal_retention_seconds",
+    "Class": "idempotency",
+    "Unit": "seconds",
+    "Limit": 1209600,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/peerstore.PeerTerminalRetentionSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "cloud.peer_tombstone_rows",
+    "Class": "idempotency",
+    "Unit": "rows",
+    "Limit": 16384,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/peerstore.PeerTombstoneLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "cloud.persona_display_cache",
     "Class": "cache",
     "Unit": "rows",
@@ -20996,6 +21034,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "store.broker_notice_acked_seconds",
+    "Class": "journal",
+    "Unit": "seconds",
+    "Limit": 2592000,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/store.BrokerNoticeAckedRetentionSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "store.db",
     "Class": "evidence",
     "Unit": "bytes",
@@ -21129,6 +21186,44 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/adapters/store.RetentionPruneBatchLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "store.usage_transcript_compact_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 2592000,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/store.UsageTranscriptMissingCompactSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "store.workflow_failed_seconds",
+    "Class": "journal",
+    "Unit": "seconds",
+    "Limit": 5184000,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/store.WorkflowFailedRetentionSecondsLimit"
     ]
   },
   {

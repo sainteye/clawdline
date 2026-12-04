@@ -2083,6 +2083,16 @@
     "Known": true
   },
   {
+    "Name": "cloud.peer_terminal_retention_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "cloud.peer_tombstone_rows",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "cloud.persona_display_cache",
     "Known": true,
     "Note": true
@@ -5240,6 +5250,11 @@
     "Note": true
   },
   {
+    "Name": "store.broker_notice_acked_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "store.db",
     "Known": true,
     "HasDiskFree": true
@@ -5269,6 +5284,16 @@
   },
   {
     "Name": "store.retention_prune_batch_rows",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "store.usage_transcript_compact_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "store.workflow_failed_seconds",
     "Known": true,
     "Note": true
   },

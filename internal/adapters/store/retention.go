@@ -36,6 +36,16 @@ const (
 	// table, so a first prune of a long history never holds the write lock
 	// for long; the rest goes at the next maintenance pass.
 	RetentionPruneBatchLimit = 500
+	// BrokerNoticeAckedRetentionSecondsLimit is how long an acknowledged
+	// broker completion notice is kept before batched deletion: 30 days.
+	BrokerNoticeAckedRetentionSecondsLimit = 30 * 24 * 60 * 60
+	// UsageTranscriptMissingCompactSecondsLimit is how long a transcript_missing
+	// row keeps its rebuildable state JSON before compacting state to '{}':
+	// 30 days. The row itself and its totals/lineage columns are never deleted.
+	UsageTranscriptMissingCompactSecondsLimit = 30 * 24 * 60 * 60
+	// WorkflowFailedRetentionSecondsLimit is how long failed workflow launches
+	// and unreferenced snapshots are kept before batched deletion: 60 days.
+	WorkflowFailedRetentionSecondsLimit = 60 * 24 * 60 * 60
 )
 
 // contentDerivedKeyPrefixes are the Idempotency-Key spellings computed from
@@ -92,4 +102,57 @@ func (s *Store) prune(ctx context.Context, query string, args ...any) (int64, er
 		return n, err
 	})
 	return n, err
+}
+
+// PruneBrokerNotices deletes at most RetentionPruneBatchLimit acknowledged
+// broker completion notices older than BrokerNoticeAckedRetentionSecondsLimit.
+// Pending, delivered, and dead-letter notices are never touched.
+func (s *Store) PruneBrokerNotices(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.Add(-BrokerNoticeAckedRetentionSecondsLimit * time.Second).Unix()
+	return s.prune(ctx, `DELETE FROM broker_notices WHERE notice_id IN (
+	  SELECT notice_id FROM broker_notices
+	  WHERE state = 'acknowledged' AND acknowledged_at > 0 AND acknowledged_at < ?
+	  ORDER BY acknowledged_at ASC LIMIT ?)`, cutoff, RetentionPruneBatchLimit)
+}
+
+// CompactMissingUsageTranscripts shrinks only the rebuildable state JSON of
+// transcript_missing rows older than UsageTranscriptMissingCompactSecondsLimit.
+// Rows themselves and all lineage, totals, and coverage columns are preserved
+// so historical usage_daily queries remain identical.
+func (s *Store) CompactMissingUsageTranscripts(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.Add(-UsageTranscriptMissingCompactSecondsLimit * time.Second).UnixNano()
+	return s.prune(ctx, `UPDATE usage_transcripts SET state = '{}' WHERE rowid IN (
+	  SELECT rowid FROM usage_transcripts
+	  WHERE reason = ? AND read_at > 0 AND read_at < ? AND state <> '{}'
+	  ORDER BY read_at ASC LIMIT ?)`, UsageTranscriptMissing, cutoff, RetentionPruneBatchLimit)
+}
+
+// PruneFailedWorkflows deletes at most RetentionPruneBatchLimit failed
+// workflow launches and unreferenced launch snapshots older than
+// WorkflowFailedRetentionSecondsLimit. Pending/bound launches and bound
+// workflow_conversations are never deleted.
+func (s *Store) PruneFailedWorkflows(ctx context.Context, now time.Time) (int64, int64, error) {
+	var tables int
+	if err := s.rd.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('workflow_launches','workflow_snapshots','workflow_conversations')`).Scan(&tables); err != nil {
+		return 0, 0, err
+	}
+	if tables != 3 {
+		return 0, 0, nil
+	}
+	cutoff := now.Add(-WorkflowFailedRetentionSecondsLimit * time.Second).Unix()
+	launches, err := s.prune(ctx, `DELETE FROM workflow_launches WHERE id IN (
+	  SELECT id FROM workflow_launches
+	  WHERE state = 'failed' AND created_at > 0 AND created_at < ?
+	  ORDER BY created_at ASC LIMIT ?)`, cutoff, RetentionPruneBatchLimit)
+	if err != nil {
+		return 0, 0, err
+	}
+	snapshots, err := s.prune(ctx, `DELETE FROM workflow_snapshots WHERE id IN (
+	  SELECT id FROM workflow_snapshots
+	  WHERE created_at > 0 AND created_at < ?
+	    AND id NOT IN (SELECT snapshot_id FROM workflow_launches)
+	    AND id NOT IN (SELECT snapshot_id FROM workflow_conversations)
+	  ORDER BY created_at ASC LIMIT ?)`, cutoff, RetentionPruneBatchLimit)
+	return launches, snapshots, err
 }

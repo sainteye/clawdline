@@ -115,6 +115,30 @@ func storeBounds() []Entry {
 			Sources: []string{"internal/adapters/store.RetentionPruneBatchLimit"},
 		},
 		{
+			// Acknowledged broker completion notices are pruned in batches once
+			// older than 30 days.
+			Name: "store.broker_notice_acked_seconds", Class: Journal, Unit: Seconds,
+			Limit: 30 * 24 * 60 * 60, AtLimit: EvictOldest,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/adapters/store.BrokerNoticeAckedRetentionSecondsLimit"},
+		},
+		{
+			// Missing-transcript usage rows keep their identity and totals
+			// forever, compacting only their rebuildable state JSON after 30 days.
+			Name: "store.usage_transcript_compact_seconds", Class: Cache, Unit: Seconds,
+			Limit: 30 * 24 * 60 * 60, AtLimit: EvictOldest,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/adapters/store.UsageTranscriptMissingCompactSecondsLimit"},
+		},
+		{
+			// Failed workflow launches and unreferenced snapshots are pruned in
+			// batches once older than 60 days.
+			Name: "store.workflow_failed_seconds", Class: Journal, Unit: Seconds,
+			Limit: 60 * 24 * 60 * 60, AtLimit: EvictOldest,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/adapters/store.WorkflowFailedRetentionSecondsLimit"},
+		},
+		{
 			// The store's read-only connections (internal/adapters/store,
 			// sqlite.go openReader). Reads made outside a write use them, so
 			// they no longer queue behind the one write connection; past the

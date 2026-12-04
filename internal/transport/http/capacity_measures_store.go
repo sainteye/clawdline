@@ -89,6 +89,9 @@ func (s *Server) storeCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.StoreReceiptTombstoneRetention: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "an age the store prunes by on its maintenance pass; no retained buffer"}
 		},
+		"store.broker_notice_acked_seconds":      noteReading("age after acknowledgement at which broker_notices rows are pruned in batches"),
+		"store.usage_transcript_compact_seconds": noteReading("age at which missing-transcript rows compact state JSON while retaining totals and lineage"),
+		"store.workflow_failed_seconds":          noteReading("age at which failed workflow launches and unreferenced snapshots are pruned in batches"),
 		capacity.StoreRetentionPruneBatch: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "a per-pass ceiling of the store's maintenance prune; no retained buffer"}
 		},

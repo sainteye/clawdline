@@ -98,6 +98,24 @@ func cloudBounds() []Entry {
 			Sources:   []string{"internal/adapters/peerstore.InboxLimit"},
 		},
 		{
+			// How long terminally acknowledged or delivered peer records keep
+			// full payloads before retiring into compact deduplication tombstones.
+			Name: "cloud.peer_terminal_retention_seconds", Class: Idempotency, Unit: Seconds,
+			Limit: 14 * 24 * 60 * 60, AtLimit: Expire,
+			Told:      []Channel{Diagnostics},
+			EvictedBy: Daemon,
+			Sources:   []string{"internal/adapters/peerstore.PeerTerminalRetentionSecondsLimit"},
+		},
+		{
+			// Rolling cap on compact deduplication tombstones retained after
+			// terminally completed peer records retire their payloads.
+			Name: "cloud.peer_tombstone_rows", Class: Idempotency, Unit: Rows,
+			Limit: 16_384, AtLimit: Expire,
+			Told:      []Channel{Diagnostics},
+			EvictedBy: Daemon,
+			Sources:   []string{"internal/adapters/peerstore.PeerTombstoneLimit"},
+		},
+		{
 			// One encrypted content read carries one message and its receipt.
 			Name: CloudPeerInboxPage, Class: Buffer, Unit: Rows,
 			Limit: 1, AtLimit: Refuse,
