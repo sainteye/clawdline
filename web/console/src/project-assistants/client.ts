@@ -124,6 +124,7 @@ export interface SourceClient {
   upload?(request:W.ProjectAssistantUploadRequest,signal:AbortSignal):Promise<W.ProjectAssistantUploadResponse>
   input?(request:W.ProjectAssistantInputRequest,signal:AbortSignal):Promise<W.ProjectAssistantInputResponse>
   current?(): boolean
+  canReadCatalog?(): boolean
 	canOutputs?(): boolean
 	output?(request:W.ProjectAssistantOutputRequest,signal:AbortSignal):Promise<W.ProjectAssistantOutputResponse>
   workItem?(work: W.ProjectAssistantWorkLink, signal: AbortSignal): Promise<WorkV2Item>

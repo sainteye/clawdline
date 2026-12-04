@@ -18,6 +18,7 @@ const failure = {code:"pa_cursor_expired" as const,field:"roster_stream",retry_a
 
 test("roster frame validator accepts optional tombstone summaries and repeated durable replacements", () => {
   const value=frame(), row=value.changes![0]
+  row.summary!.project_label="Registered Alpha"
   value.changes!.push({...row}, {...row,removed:true}, {...row,removed:true,summary:undefined})
   assert.deepEqual(validateRosterFrame(value,q),value)
   for(const type of ["hello","resync","closure"] as const) {
@@ -45,6 +46,7 @@ test("roster validator refuses malformed metadata, foreign scope and unsafe coun
     [f=>{f.changes![0].summary!.source.access="other" as W.ProjectAssistantAccess},"pa_invalid"],
     [f=>{f.changes![0].summary!.read_cursor.message_seq=Number.MAX_SAFE_INTEGER+1},"pa_invalid"],
     [f=>{f.changes![0].summary!.source.writable="false" as unknown as boolean},"pa_invalid"],
+    [f=>{f.changes![0].summary!.project_label=123 as unknown as string},"pa_invalid"],
     [f=>{f.changes![0].summary!.source.state="revoked"},"pa_revoked"],
     [f=>{f.changes![0].summary!.source.fresh=false},"pa_offline"],
     [f=>{f.changes![0].summary!.source.readable=false},"pa_scope_denied"],

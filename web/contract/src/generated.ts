@@ -5670,6 +5670,12 @@ export interface ProjectAssistantBotSummary {
    */
   pending_decision_kind?: string
   pending_permissions: number
+
+  /**
+   * Display label for a non-personal Bot's registered Project when known. Absent on
+   * personal Bots, unknown Projects, or older sources.
+   */
+  project_label?: string
   read_cursor: ProjectAssistantReadCursor
   source: ProjectAssistantSourceStatus
 

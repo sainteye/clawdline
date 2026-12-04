@@ -45,6 +45,7 @@ export const CLOUD_VIEW_PROVEN_BASE_COMMANDS: ReadonlySet<string> = new Set([
 /** Words permitted in `_machineImplements` before live `orch/` arrives unless refused. */
 export const BOT_BASE_PENDING_WORDS: ReadonlySet<string> = new Set([
   "project-assistants.list",
+  "project-assistants.projects",
   "project-assistants.view",
   // Attachments are assumed until the machine says otherwise; its signed refusal still decides.
   "project-assistants.send-pictures",
@@ -52,6 +53,36 @@ export const BOT_BASE_PENDING_WORDS: ReadonlySet<string> = new Set([
   "project-assistants.input",
   ...CLOUD_VIEW_PROVEN_BASE_COMMANDS,
 ])
+
+export const BOT_COMPRESSED_READ_WORDS: ReadonlySet<string> = new Set([
+  "project-assistants.view", "project-assistants.view-follow", "project-assistants.list",
+  "project-assistants.projects", "project-assistants.group-history", "project-assistants.groups",
+  "project-assistants.history", "project-assistants.events", "project-assistants.export",
+  "project-assistants.memory-view", "project-assistants.charters", "project-assistants.charter",
+  "project-assistants.charter-proposals", "project-assistants.charter-conflicts",
+  "project-assistants.routines", "project-assistants.routine-runs",
+  "project-assistants.dev-server-logs", "project-assistants.command-output",
+])
+
+export const BOT_DIRECT_READ_WORDS: ReadonlySet<string> = new Set([
+  "project-assistants.discovery", "project-assistants.view", "project-assistants.list",
+  "project-assistants.projects", "project-assistants.group-history", "project-assistants.groups",
+  "project-assistants.history", "project-assistants.events", "project-assistants.attachment",
+  "project-assistants.handoff-card", "project-assistants.dev-servers",
+  "project-assistants.dev-server-logs", "project-assistants.commands",
+  "project-assistants.command-output", "project-assistants.memory-view",
+  "project-assistants.get", "project-assistants.status",
+])
+
+const BOT_WORD_SCOPED_FAST_READS: ReadonlySet<string> = new Set(["project-assistants.projects"])
+
+export function botFastReadLackKey(base: "bot-direct-reads-v1" | "bot-read-compression-v1", word: string): string {
+  return BOT_WORD_SCOPED_FAST_READS.has(word) ? `${base}:${word}` : base
+}
+
+export function botFastReadLacked(lacks: ReadonlySet<string> | undefined, base: "bot-direct-reads-v1" | "bot-read-compression-v1", word: string): boolean {
+  return !!lacks && (lacks.has(base) || lacks.has(botFastReadLackKey(base, word)))
+}
 
 export function isCloudViewSuccess(word: string, answer: unknown): boolean {
   return word === "project-assistants.view" && !!answer && typeof answer === "object" &&

@@ -215,6 +215,26 @@ func TestBotReadsNegotiateCompressionOverCtlAndContentRail(t *testing.T) {
 		}
 	}
 
+	// Project catalog reads compress over both ctl/ and r/.
+	projectFields := map[string]any{
+		"type": "project-assistants.projects", "session": MachineReplySession, "request": "bot-projects-gz",
+		"machine_id": "mac-01", "cursor": "", "page_size": 100,
+	}
+	legacyProjects := b.Handle(context.Background(), request(t, ClassCtl, projectFields))
+	projectFields["accept_encoding"] = "gzip-v1"
+	for label, got := range map[string]Answer{
+		"projects-ctl": b.Handle(context.Background(), request(t, ClassCtl, projectFields)),
+		"projects-r":   b.Handle(context.Background(), contentReadRequest(t, projectFields)),
+	} {
+		if !legacyProjects.OK() || !got.OK() || !bytes.HasPrefix(got.Payload, []byte{'g', 'z', '1', 0}) || got.Name != legacyProjects.Name+readCompressionSuffix {
+			t.Fatalf("%s did not compress: ok=%v name=%q code=%q", label, got.OK(), got.Name, got.Code)
+		}
+		decoded := decodedCompressedAnswer(t, got)
+		if label == "projects-r" && (decoded["machine_id"] != "mac-01" || decoded["session_id"] != MachineReplySession || decoded["seq"] != float64(411)) {
+			t.Fatalf("r/ compressed Bot projects lost correlation proof: %v", decoded)
+		}
+	}
+
 	// Attachments are already compressed images and must reject accept_encoding.
 	att := request(t, ClassCtl, map[string]any{
 		"type": "project-assistants.attachment", "session": MachineReplySession, "request": "att-1",

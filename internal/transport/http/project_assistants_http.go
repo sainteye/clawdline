@@ -31,6 +31,7 @@ type projectAssistantHTTPOptions struct {
 	HookPublicURL func(context.Context, string, string) string
 	MachineID     string
 	Status        func(context.Context) (pa.SourceStatus, error)
+	ProjectLabels func() map[string]string
 	// Attachments keeps the pictures sent to Bots.
 	Attachments projectassistantstore.Attachments
 	Outputs     projectassistantstore.Outputs
@@ -528,20 +529,7 @@ func (h *projectAssistantHTTP) read(r *http.Request, route paHTTPRoute) (any, er
 		if err != nil {
 			return nil, err
 		}
-		response := contract.ProjectAssistantListResponse{ContractVersion: pa.ContractVersion, Items: make([]contract.ProjectAssistantBotSummary, len(page.Items)), Sources: make([]contract.ProjectAssistantSourceStatus, len(page.Sources)), NextCursor: page.NextCursor}
-		for i, item := range page.Items {
-			response.Items[i], err = paWireBotSummary(item)
-			if err != nil {
-				return nil, err
-			}
-		}
-		for i, source := range page.Sources {
-			response.Sources[i], err = paWireSourceStatus(source)
-			if err != nil {
-				return nil, err
-			}
-		}
-		return response, nil
+		return h.wireListResponse(page)
 	case "get":
 		bot, conversation, source, err := s.Get(ctx, key)
 		if err != nil {
