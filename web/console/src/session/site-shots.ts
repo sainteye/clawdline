@@ -6,7 +6,65 @@
 
 export const SITE_SHOTS = process.env.SITE_SHOTS || ""
 export const SITE_LANG = process.env.SITE_SHOTS_LANG === "en" ? "en" : "zh-Hant"
-export const siteSuffix = SITE_LANG
+/** The scene groups this run takes (`tools/site-shots.sh <public> [group…]`); empty means all. */
+export const SITE_GROUPS = (process.env.SITE_SHOTS_GROUPS || "").split(/[\s,]+/).filter(Boolean)
+export const takes = (group: SiteGroup) => !!SITE_SHOTS && (!SITE_GROUPS.length || SITE_GROUPS.includes(group))
+
+type Lang = "en" | "zh-Hant"
+const pair = (en: string, zh: string) => ({ en, "zh-Hant": zh })
+const blog = (post: string, scene: string) => pair(`blog/${post}/${scene}.en.png`, `blog/${post}/${scene}.zh-TW.png`)
+const feature = (scene: string) => pair(`features/${scene}-en.png`, `features/${scene}-zh-Hant.png`)
+const firstSession = (step: number) => pair(`docs/first-session/en-step-${step}.png`, `docs/first-session/zh-tw-step-${step}.png`)
+
+/**
+ * Every picture, by scene, at the path the website keeps it under `public/`
+ * in each language, and the group that takes it. The website's own names
+ * differ by page (`-zh-Hant`, `.zh-TW`, `zh-tw-`), so they are written out.
+ */
+export const SITE_FILES = {
+  "attention-note": { group: "console", files: feature("attention-note") },
+  "session-todo": { group: "console", files: feature("session-todo") },
+  "board-item": { group: "console", files: feature("board-item") },
+  "todo-screenshot": { group: "console", files: blog("bugs-from-the-phone", "todo-screenshot") },
+  "session-message": { group: "console", files: blog("bugs-from-the-phone", "session-message") },
+  "ask-person": { group: "console", files: blog("bugs-from-the-phone", "ask-person") },
+  "squad-list": { group: "console", files: blog("refactor-with-an-agent-squad", "squad-list") },
+  "review-notice": { group: "console", files: blog("refactor-with-an-agent-squad", "review-notice") },
+  "bots-mention-routine": { group: "bots", files: pair("bots/bots-mention-routine-en.jpg", "bots/bots-mention-routine-zh-TW.jpg") },
+  "bots-phone-mention-routine": { group: "bots", files: pair("bots/bots-phone-mention-routine-en.jpg", "bots/bots-phone-mention-routine-zh-TW.jpg") },
+  "first-session-1": { group: "first-session", files: firstSession(1) },
+  "first-session-2": { group: "first-session", files: firstSession(2) },
+  "first-session-3": { group: "first-session", files: firstSession(3) },
+  "first-session-4": { group: "first-session", files: firstSession(4) },
+  "first-session-5": { group: "first-session", files: firstSession(5) },
+} as const satisfies Record<string, { group: string; files: Record<Lang, string> }>
+
+export type SceneName = keyof typeof SITE_FILES
+export type SiteGroup = (typeof SITE_FILES)[SceneName]["group"]
+export const sitePath = (scene: SceneName, lang: Lang = SITE_LANG) => SITE_FILES[scene].files[lang]
+
+/** The website paths `groups` write in both languages, one per line: what `tools/site-shots.sh` checks for. */
+export function expectedFiles(groups: string[]): string[] {
+  return (Object.keys(SITE_FILES) as SceneName[]).filter((scene) => !groups.length || groups.includes(SITE_FILES[scene].group))
+    .flatMap((scene) => [sitePath(scene, "en"), sitePath(scene, "zh-Hant")])
+}
+
+/** Catalog keys whose words mean the screen is still loading or could not read something. */
+const BAD_STATE_KEY = /(Loading|loading|ReadUnavailable|LoadFailed|loadFailed|Unreachable|unreachable|CouldNotLoad|couldNotLoad)$|^next\.quotaUnavailable$/
+
+/**
+ * The loading and error lines of a built catalog (`dist/catalogs/<lang>.json`),
+ * each cut at its first placeholder so "Buffering video… {arg0}%" still
+ * matches; a line left too short by the cut ("Checking {assistant}…") is
+ * dropped rather than matched against every "Checking" on screen.
+ */
+export function badStateTexts(catalog: string): string[] {
+  const words = JSON.parse(catalog) as Record<string, unknown>
+  const lines = Object.entries(words).filter(([key, value]) => BAD_STATE_KEY.test(key) && typeof value === "string")
+    .map(([, value]) => { const whole = value as string, line = whole.split("{")[0].trim(); return line.length >= (line === whole.trim() ? 4 : 10) ? line : "" })
+    .filter(Boolean)
+  return [...new Set(lines)]
+}
 
 /**
  * Someone has an Agent rebuilding their shop's checkout. It asks whether to go

@@ -4,16 +4,14 @@
 // without SITE_SHOTS every test skips. docs/site-shots.md is the whole of it.
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
-import { spawn, type ChildProcess } from "node:child_process"
 import { createServer, type Server, type ServerResponse } from "node:http"
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { dirname, extname, join, normalize, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { SITE_CALLOUTS, SITE_LANG, SITE_SHOTS, STORY, calloutScript, inventedScreenshotScript, siteSuffix, type Callout } from "./site-shots.ts"
+import { SITE_CALLOUTS, SITE_LANG, STORY, calloutScript, inventedScreenshotScript, takes, type Callout } from "./site-shots.ts"
+import { Chrome, capture, dist, sleep, type Page } from "./site-shots-harness.ts"
 
-const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist")
-const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+const SKIP = !takes("console")
 const now = Math.floor(Date.now() / 1000)
 const PROJECT_PATH = "~/code/shop"
 const TRIP_PATH = "~/code/trips"
@@ -179,6 +177,16 @@ const transcript = (id: string) => id === CHECKOUT ? [
   ...(refactorAsking ? [{ role: "assistant", text: TRIP.considered, at: now - 60, kind: "message" }] : []),
 ] : []
 
+const quotas = () => {
+  const at = Math.floor(Date.now() / 1000)
+  return { at, updating: false, providers: [
+    { id: "claude", label: "Claude", source: "cli", stale: false, observed_at: at - 40,
+      windows: [{ name: "5h", used_percent: 46, resets_at: at + 2 * 3600 + 900 }, { name: "7d", used_percent: 31, resets_at: at + 4 * 86400 }] },
+    { id: "codex", label: "Codex", source: "cli", stale: false, observed_at: at - 40,
+      windows: [{ name: "5h", used_percent: 12, resets_at: at + 3 * 3600 }, { name: "7d", used_percent: 18, resets_at: at + 5 * 86400 }] },
+  ] }
+}
+
 const TYPES: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".ico": "image/x-icon" }
 function json(res: ServerResponse, status: number, value: unknown) { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(value)) }
 function page(): string {
@@ -219,6 +227,8 @@ function daemon(): Server {
       } })
     }
     if (path === "/v1/personas") return json(res, 200, personas())
+    // Invented readings, so the list's footer shows its quota as a person's console does.
+    if (path === "/v1/provider-quotas") return json(res, 200, quotas())
     if (path === "/v1/places") return json(res, 200, { places: [story === "squad"
       ? { id: "site-budget", label: SQUAD.project, path: SQUAD_PATH, icon: { accent: "#8fd06b", cells: [["#8fd06b", "#8fd06b"], ["#141416", "#8fd06b"]] } }
       : story === "trip"
@@ -257,97 +267,37 @@ function daemon(): Server {
   })
 }
 
-class Browser {
-  private seq = 0
-  private pending = new Map<number, { ok: (v: any) => void; fail: (e: Error) => void }>()
-  private loads: string[] = []
-  private ws: WebSocket
-  private constructor(ws: WebSocket) {
-    this.ws = ws
-    ws.addEventListener("message", (ev) => {
-      const msg = JSON.parse(String(ev.data))
-      if (msg.id === undefined) { if (msg.method === "Page.loadEventFired") this.loads.push(msg.sessionId); return }
-      const p = this.pending.get(msg.id); this.pending.delete(msg.id)
-      if (msg.error) p?.fail(new Error(msg.error.message)); else p?.ok(msg.result)
-    })
-  }
-  static async connect(url: string): Promise<Browser> {
-    const ws = new WebSocket(url)
-    await new Promise<void>((ok, fail) => { ws.addEventListener("open", () => ok()); ws.addEventListener("error", () => fail(new Error("Chrome unreachable"))) })
-    return new Browser(ws)
-  }
-  send(method: string, params: object = {}, sessionId?: string): Promise<any> {
-    const id = ++this.seq; this.ws.send(JSON.stringify({ id, method, params, sessionId }))
-    return new Promise((ok, fail) => {
-      const timer = setTimeout(() => fail(new Error(method + " timed out")), 15_000)
-      this.pending.set(id, { ok: (v) => { clearTimeout(timer); ok(v) }, fail: (e) => { clearTimeout(timer); fail(e) } })
-    })
-  }
-  async loaded(sessionId: string, before: number): Promise<void> {
-    const deadline = Date.now() + 10_000
-    while (!this.loads.slice(before).includes(sessionId)) { if (Date.now() > deadline) throw new Error("page did not load"); await new Promise((r) => setTimeout(r, 50)) }
-  }
-  get loadCount() { return this.loads.length }
-  close() { this.ws.close() }
-}
-
-let server: Server, browserProcess: ChildProcess, browser: Browser, profile: string, origin: string
+let server: Server, chrome: Chrome, origin: string
 before(async () => {
-  if (!SITE_SHOTS) return
+  if (SKIP) return
   assert.ok(existsSync(join(dist, "index.html")), "build the console first")
-  assert.ok(existsSync(chrome), "Chrome is required")
   server = daemon(); await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok))
   const address = server.address(); origin = "http://127.0.0.1:" + (typeof address === "object" && address ? address.port : 0)
-  profile = mkdtempSync(join(tmpdir(), "clawdline-site-shots-"))
-  browserProcess = spawn(chrome, ["--headless=new", "--disable-features=OmniboxEverywhere", "--remote-debugging-port=0", "--use-mock-keychain", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "about:blank"])
-  const endpoint = await new Promise<string>((ok, fail) => {
-    let said = ""; const timer = setTimeout(() => { browserProcess.kill(); fail(new Error("Chrome did not start: " + said)) }, 20_000)
-    browserProcess.stderr?.on("data", (chunk) => { said += String(chunk); const match = /DevTools listening on (ws:\/\/\S+)/.exec(said); if (match) { clearTimeout(timer); ok(match[1]) } })
-  })
-  browser = await Browser.connect(endpoint)
+  chrome = await Chrome.start()
 })
 after(async () => {
-  browser?.close()
-  if (browserProcess && browserProcess.exitCode === null) {
-    const gone = new Promise((ok) => browserProcess.once("exit", ok))
-    browserProcess.kill()
-    await Promise.race([gone, new Promise((ok) => setTimeout(ok, 5000))])
-  }
+  await chrome?.stop()
   server?.closeAllConnections(); await new Promise<void>((ok) => server ? server.close(() => ok()) : ok())
-  if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
 })
 
-/** Opens the console at `address` on a phone, runs `arrange`, marks `marks` and saves `<scene>-<lang>.png`. */
-async function shoot(scene: keyof typeof SITE_CALLOUTS, address: string, arrange: (run: (expression: string) => Promise<any>, until: (expression: string) => Promise<void>) => Promise<void>, marks: Omit<Callout, "n" | "label">[]) {
-  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" })
-  const { sessionId: id } = await browser.send("Target.attachToTarget", { targetId, flatten: true })
-  const run = async (expression: string) => {
-    const { result, exceptionDetails } = await browser.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, id)
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
-    return result.value
-  }
-  const until = async (expression: string) => {
-    const deadline = Date.now() + 8000
-    while (!(await run(expression))) { if (Date.now() > deadline) assert.fail("the page never reached " + expression); await new Promise((r) => setTimeout(r, 50)) }
-  }
+type Arrange = (run: Page["run"], until: Page["until"], page: Page) => Promise<void>
+
+/** Opens the console at `address` on a phone, runs `arrange`, marks `marks` and saves the scene's picture. */
+async function shoot(scene: keyof typeof SITE_CALLOUTS, address: string, arrange: Arrange, marks: Omit<Callout, "n" | "label">[]) {
+  const page = await chrome.open({ width: 390, height: 844, scale: 2, mobile: true })
   try {
-    await browser.send("Page.enable", {}, id); await browser.send("Runtime.enable", {}, id)
-    await browser.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, id)
-    await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }, id)
-    const mark = browser.loadCount; await browser.send("Page.navigate", { url: origin + address }, id); await browser.loaded(id, mark)
-    await arrange(run, until)
+    await page.goto(origin + address)
+    await arrange(page.run, page.until, page)
     // Folds open with an animation; a picture taken during one clips the row.
-    await new Promise((r) => setTimeout(r, 900))
-    assert.equal(await run(`document.documentElement.lang.startsWith(${JSON.stringify(SITE_LANG === "en" ? "en" : "zh")})`), true, "the console is in the picture's language")
+    await sleep(900)
     const words = SITE_CALLOUTS[scene]
-    await run(calloutScript(marks.map((m, index) => ({ ...m, n: index + 1, label: words[index] }))))
-    await new Promise((r) => setTimeout(r, 200))
-    const { data } = await browser.send("Page.captureScreenshot", { format: "png" }, id)
-    writeFileSync(join(SITE_SHOTS, `${scene}-${siteSuffix}.png`), Buffer.from(data, "base64"))
-  } finally { await browser.send("Target.closeTarget", { targetId }) }
+    await page.run(calloutScript(marks.map((m, index) => ({ ...m, n: index + 1, label: words[index] }))))
+    await sleep(200)
+    await capture(page, scene)
+  } finally { await page.close() }
 }
 
-test("site shot: the Agent asks, and a tap answers", { skip: !SITE_SHOTS }, async () => {
+test("site shot: the Agent asks, and a tap answers", { skip: SKIP }, async () => {
   checkoutWaiting = true
   await shoot("attention-note", "/#session=" + CHECKOUT, async (run, until) => {
     await until(`!!document.querySelector(".human-interventions-head")`)
@@ -359,7 +309,7 @@ test("site shot: the Agent asks, and a tap answers", { skip: !SITE_SHOTS }, asyn
   ])
 })
 
-test("site shot: the next request, queued with a screenshot", { skip: !SITE_SHOTS }, async () => {
+test("site shot: the next request, queued with a screenshot", { skip: SKIP }, async () => {
   checkoutWaiting = false
   try {
     await shoot("session-todo", "/#session=" + CHECKOUT, async (run, until) => {
@@ -375,7 +325,7 @@ test("site shot: the next request, queued with a screenshot", { skip: !SITE_SHOT
   } finally { checkoutWaiting = true }
 })
 
-test("site shot: a Board item shows its stage and its Session", { skip: !SITE_SHOTS }, async () => {
+test("site shot: a Board item shows its stage and its Session", { skip: SKIP }, async () => {
   await shoot("board-item", "/#page=work", async (run, until) => {
     await until(`!!document.querySelector('#work [data-work-id="site-checkout-item"] .work-card-summary')`)
     await run(`document.querySelector('#work [data-work-id="site-checkout-item"] .work-card-summary').click()`)
@@ -386,7 +336,7 @@ test("site shot: a Board item shows its stage and its Session", { skip: !SITE_SH
   ])
 })
 
-test("site shot: a bug reported from the phone, with the problem circled", { skip: !SITE_SHOTS }, async () => {
+test("site shot: a bug reported from the phone, with the problem circled", { skip: SKIP }, async () => {
   story = "trip"
   try {
     await shoot("todo-screenshot", "/#session=" + REFACTOR, async (run, until) => {
@@ -418,7 +368,7 @@ test("site shot: a bug reported from the phone, with the problem circled", { ski
   } finally { story = "shop" }
 })
 
-test("site shot: another Session asks this one to take a Board item", { skip: !SITE_SHOTS }, async () => {
+test("site shot: another Session asks this one to take a Board item", { skip: SKIP }, async () => {
   story = "trip"
   try {
     await shoot("session-message", "/#session=" + REFACTOR, async (run, until) => {
@@ -432,7 +382,7 @@ test("site shot: another Session asks this one to take a Board item", { skip: !S
   } finally { story = "shop" }
 })
 
-test("site shot: the Session asks the person before it takes the work", { skip: !SITE_SHOTS }, async () => {
+test("site shot: the Session asks the person before it takes the work", { skip: SKIP }, async () => {
   story = "trip"; refactorAsking = true
   try {
     await shoot("ask-person", "/#session=" + REFACTOR, async (run, until) => {
@@ -444,12 +394,13 @@ test("site shot: the Session asks the person before it takes the work", { skip: 
   } finally { story = "shop"; refactorAsking = false }
 })
 
-test("site shot: a coordinating Session with its squad nested under it", { skip: !SITE_SHOTS }, async () => {
+test("site shot: a coordinating Session with its squad nested under it", { skip: SKIP }, async () => {
   story = "squad"
   try {
     await shoot("squad-list", "/", async (run, until) => {
       await until(`document.querySelectorAll('li.row[data-depth] .persona-state-name').length === 3
-        && !!document.querySelector('li.row[data-id="${COORDINATOR}"] .persona-state-name')`)
+        && !!document.querySelector('li.row[data-id="${COORDINATOR}"] .persona-state-name')
+        && !!document.querySelector('.quota-providers[data-reading-state="ready"]')`)
     }, [
       { sel: `li.row[data-id="${COORDINATOR}"]`, pad: 2 },
       { sel: "li.row[data-depth]", pad: 2 },
@@ -457,7 +408,7 @@ test("site shot: a coordinating Session with its squad nested under it", { skip:
   } finally { story = "shop" }
 })
 
-test("site shot: the code review reports back with its verdict", { skip: !SITE_SHOTS }, async () => {
+test("site shot: the code review reports back with its verdict", { skip: SKIP }, async () => {
   story = "squad"; reviewFinished = true
   try {
     await shoot("review-notice", "/#session=" + COORDINATOR, async (run, until) => {
