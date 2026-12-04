@@ -9,6 +9,25 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
+func (h *Host) StartBackgroundWork() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.enabled || h.routineStop != nil {
+		return
+	}
+	tickCtx, stop := context.WithCancel(context.Background())
+	h.routineStop = stop
+	h.routineDone = make(chan struct{})
+	go h.routineTick(tickCtx, h.routineDone)
+	if h.o.Dream != nil {
+		go h.dreamTick(tickCtx)
+	}
+	go func() {
+		h.resumeInterrupted(tickCtx)
+		h.reconcileSettledWork(tickCtx)
+	}()
+}
+
 func (h *Host) tickBackgroundTasks(ctx context.Context) {
 	queues, err := h.store.BackgroundQueues(ctx, h.o.MachineID)
 	if err != nil || len(queues) == 0 {

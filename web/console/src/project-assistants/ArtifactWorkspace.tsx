@@ -1,11 +1,10 @@
-import {lazy,Suspense,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from "react"
+import {lazy,Suspense,useMemo,useRef,useState,type ReactNode} from "react"
 import type {ProjectAssistantMessage} from "@clawdline/contract"
 import {catalogWord} from "../catalog"
-import {afterSurfaceExit} from "./surface-motion"
+import {WorkspaceDialog} from "./WorkspaceDialog"
 import {artifactFrame} from "./outputs"
 import {errorCode} from "./client"
 import type {Words} from "./words"
-import "./artifact-workspace.css"
 import { ControlIcon } from "../ui/ControlIcon.js"
 
 const tr=(key:string)=>catalogWord("projectAssistants",key)
@@ -35,19 +34,8 @@ export function ArtifactWorkspace({name,message,html,links,w,state,rename,access
   const frame=useMemo(()=>html===undefined?undefined:artifactFrame(html),[html])
   const [draft,setDraft]=useState(()=>access?.read(artifactID)??"")
   const [sending,setSending]=useState(false),[receipt,setReceipt]=useState<ArtifactSendResult|null>(null)
-  const [closing,setClosing]=useState(false)
-  const dialog=useRef<HTMLDialogElement>(null),close=useRef<HTMLButtonElement>(null),share=useRef<HTMLDetailsElement>(null)
+  const share=useRef<HTMLDetailsElement>(null)
   const pending=useRef(false)
-  const action=useRef(onClose);action.current=onClose
-  useLayoutEffect(()=>{
-    const node=dialog.current,opener=document.activeElement
-    node?.showModal();close.current?.focus()
-    return()=>{
-      node?.close()
-      if(opener instanceof HTMLElement&&opener.isConnected)opener.focus({preventScroll:true})
-    }
-  },[])
-  useLayoutEffect(()=>{if(closing&&dialog.current)return afterSurfaceExit(dialog.current,()=>action.current())},[closing])
   const update=(value:string)=>{setDraft(value);access?.write(artifactID,value);setReceipt(null)}
   const send=async()=>{
     if(!draft.trim()||!access||access.blocked||pending.current)return
@@ -62,15 +50,12 @@ export function ArtifactWorkspace({name,message,html,links,w,state,rename,access
     finally{pending.current=false;setSending(false)}
   }
   const delivery=receipt?.state==="accepted"?access?.progress(receipt.turn):null
-  return <dialog className="pa-artifact-workspace" ref={dialog} data-closing={closing||undefined} inert={closing} aria-label={name}
-    onCancel={event=>{
-      event.preventDefault()
-      if(share.current?.open){share.current.open=false;share.current.querySelector("summary")?.focus();return}
-      if(document.activeElement?.closest(".pa-artifact-rename form, .pa-artifact-composer textarea"))return
-      setClosing(true)
-    }}>
+  return <WorkspaceDialog name={name} onClose={onClose} onEscape={()=>{
+    if(share.current?.open){share.current.open=false;share.current.querySelector("summary")?.focus();return false}
+    return !document.activeElement?.closest(".pa-artifact-rename form, .pa-artifact-composer textarea")
+  }}>{close=><>
     <header className="pa-artifact-bar">
-      <button type="button" className="pa-circle" ref={close} aria-label={tr("closeArtifact")} onClick={()=>setClosing(true)}><ControlIcon name="close"/></button>
+      <button type="button" className="pa-circle" aria-label={tr("closeArtifact")} onClick={close}><ControlIcon name="close"/></button>
       {rename??<span className="pa-artifact-heading"><ArtifactIcon size={17}/><span>{name}</span></span>}
       <details className="pa-artifact-share" ref={share}>
         <summary className="pa-circle" aria-label={tr("shareArtifact")} title={tr("shareArtifact")}>
@@ -94,10 +79,10 @@ export function ArtifactWorkspace({name,message,html,links,w,state,rename,access
             ?delivery==="replied"?w.artifactReplied:delivery==="failed"?w.artifactReplyFailed:w.artifactSent
             :receipt?.state==="unknown"?w.artifactSendUnknown:<>{tr("artifactSendFailed")}{receipt?.code&&<small>({receipt.code})</small>}</>}
         </span>
-        {!sending&&receipt?.state!=="refused"&&<button type="button" onClick={()=>setClosing(true)}>{w.artifactViewChat}</button>}
+        {!sending&&receipt?.state!=="refused"&&<button type="button" onClick={close}>{w.artifactViewChat}</button>}
       </div>}
       <Suspense fallback={null}><ArtifactComposer plain text={draft} onText={update} onSend={()=>void send()} disabled={access.blocked||sending||html===undefined} draftEditable={!sending&&html!==undefined} busy={sending} onClearQuote={()=>{}}
         w={{...w,compose:tr("artifactCompose").replace("{title}",name)}}/></Suspense>
     </div>}
-  </dialog>
+  </>}</WorkspaceDialog>
 }

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 const (
@@ -22,16 +24,23 @@ func (b Bot) BackgroundConcurrency() int {
 
 // BackgroundTask belongs to the Bot whose turn started it. Its
 // brief and source message remain available when the worker's turn changes.
+type DiscoveryTask struct {
+	Round   work.DiscoveryRound `json:"round"`
+	Project ProjectScope        `json:"project"`
+	Path    string              `json:"path"`
+}
+
 type BackgroundTask struct {
-	ID              string    `json:"id"`
-	Fence           Fence     `json:"fence"`
-	OriginTurnID    string    `json:"origin_turn_id"`
-	ExchangeID      string    `json:"exchange_id,omitempty"`
-	OriginMessageID string    `json:"origin_message_id"`
-	Title           string    `json:"title"`
-	SenderName      string    `json:"sender_name,omitempty"`
-	Brief           string    `json:"brief"`
-	CreatedAt       time.Time `json:"created_at"`
+	Discovery       *DiscoveryTask `json:"discovery,omitempty"`
+	ID              string         `json:"id"`
+	Fence           Fence          `json:"fence"`
+	OriginTurnID    string         `json:"origin_turn_id"`
+	ExchangeID      string         `json:"exchange_id,omitempty"`
+	OriginMessageID string         `json:"origin_message_id"`
+	Title           string         `json:"title"`
+	SenderName      string         `json:"sender_name,omitempty"`
+	Brief           string         `json:"brief"`
+	CreatedAt       time.Time      `json:"created_at"`
 	// Supplements admitted before the worker is created, in admission order.
 	Supplements []ExchangeSupplementInput `json:"supplements,omitempty"`
 }

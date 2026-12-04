@@ -10,10 +10,12 @@ import {words} from "./words"
 import {failure} from "./client"
 import {useRead} from "../reads/hooks.js"
 import type * as W from "@clawdline/contract"
+import {setupDiscoveryFixture} from "./discovery-fixture"
 import "./styles.css"
 
 const source=fixtureSource("motion"),baseList=source.list.bind(source),baseView=source.view!.bind(source)
 const params=new URL(location.href).searchParams
+const addDiscovery=params.has("discovery")?setupDiscoveryFixture(source,params.get("discovery")==="running"):null
 const failureField=params.get("failure")??""
 const threadTitles=params.has("threadTitles")
 const projectCursors:string[]=[]
@@ -91,7 +93,7 @@ source.view=async(r,s)=>{
     page.snapshot.pending_turns=terminal?[]:[turn]
     page.snapshot.last_turn=terminal?turn:undefined
   }
-  return page
+  return addDiscovery?.(page)??page
 }
 source.canRoster=()=>true
 source.subscribeRoster=async(r,receive,signal)=>{

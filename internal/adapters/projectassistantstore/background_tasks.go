@@ -78,6 +78,15 @@ func (s *Store) AdmitBackgroundTask(ctx context.Context, command pa.Command, tas
 		return pa.BackgroundTask{}, failure(pa.ScopeDenied, "peer_work_review")
 	}
 	task.OriginMessageID = turn.MessageID
+	if task.Discovery != nil {
+		if task.ExchangeID != "" || !pa.DirectUserTurn(turn) {
+			return pa.BackgroundTask{}, failure(pa.ScopeDenied, "discovery_origin")
+		}
+		task.Discovery.Round.CardMessageID = turn.MessageID
+		if err = insertDiscoveryRound(ctx, tx, task); err != nil {
+			return pa.BackgroundTask{}, err
+		}
+	}
 	if err = queueBackgroundTask(ctx, tx, task); err != nil {
 		return pa.BackgroundTask{}, err
 	}
@@ -148,7 +157,7 @@ func dropInterruptedBackgroundTasks(ctx context.Context, tx *sql.Tx, turn *pa.Tu
 		return nil
 	}
 	key := turn.Fence.Key
-	_, err := tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET state='cancelled'
+	_, err := tx.ExecContext(ctx, `UPDATE project_assistant_background_tasks SET state='cancelled', ended_at=CURRENT_TIMESTAMP
 		WHERE machine=? AND bot=? AND state='waiting' AND json_extract(CAST(data AS TEXT),'$.origin_turn_id')=?`,
 		key.MachineID, key.BotID, turn.ID)
 	return err
@@ -295,12 +304,15 @@ func newBackgroundWorker(parent aggregate, task pa.BackgroundTask, now time.Time
 	bot.CreatedAt, bot.UpdatedAt = now, now
 	bot.Hidden, bot.ManageTeam, bot.Lead = true, false, false
 	bot.CreatedBy = nil
+	if task.Discovery != nil {
+		bot.Project = task.Discovery.Project
+	}
 	// A hidden worker never inherits its parent's computer grant: the person
 	// granted the parent, and revoking the parent must not leave a copy behind.
 	bot.ComputerEnabled, bot.ComputerAllowedApps = false, nil
 	fence := pa.Fence{Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID, BindingID: task.ID + "-binding", Generation: 1}
 	memory := projectMemoryRevision(parent.Memory, bot.Key)
-	if memory.Revision < 1 {
+	if memory.Revision < 1 || bot.Project != parent.Bot.Project {
 		memory = pa.MemoryRevision{Key: bot.Key, Project: bot.Project, Revision: 1}
 	}
 	binding := pa.ExecutionBinding{Fence: fence, Agent: bot.Agent, LoginProfile: bot.LoginProfile, MemoryRevision: memory.Revision, ForgottenThrough: memory.ForgottenThrough, InstructionRevision: bot.Instructions.Revision}
@@ -434,7 +446,7 @@ func projectPeerBackgroundResult(ctx context.Context, tx *sql.Tx, key pa.BotKey,
 
 func publishBackgroundReport(ctx context.Context, tx *sql.Tx, key pa.BotKey, taskID string, turn pa.Turn, reply pa.Message) error {
 	task, err := readBackgroundTask(ctx, tx, key, taskID)
-	if err != nil {
+	if err != nil || task.Discovery != nil {
 		return err
 	}
 	a, err := load(ctx, tx, key)
@@ -533,7 +545,7 @@ func backgroundTaskSummaries(ctx context.Context, tx *sql.Tx, key pa.BotKey) ([]
 		  THEN json_extract(CAST(b.data AS TEXT),'$.RosterTrace.trace') END
 		FROM project_assistant_background_tasks t
 		LEFT JOIN project_assistant_bots b ON t.worker=b.bot AND t.machine=b.machine
-		WHERE t.machine=? AND t.bot=?
+		WHERE t.machine=? AND t.bot=? AND json_extract(CAST(t.data AS TEXT),'$.discovery') IS NULL
 		ORDER BY CASE t.state WHEN 'active' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END,
 		CASE WHEN t.state IN ('active','waiting') THEN t.order_id ELSE -t.order_id END LIMIT ?`,
 		key.MachineID, key.BotID, pa.MaxPageRows)

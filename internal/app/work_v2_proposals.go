@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
-	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/domain/work"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 func (w *WorkSystemV2) Propose(ctx context.Context, p work.ProposalV2) (work.ProposalV2, error) {
@@ -64,6 +66,13 @@ func (w *WorkSystemV2) ResolveProposal(ctx context.Context, id, actor string, c 
 		if err != nil {
 			return work.RefuseV2("proposal_not_found", "No proposal has that id.")
 		}
+		discovery, err := tx.IsDiscoveryProposal(id)
+		if err != nil {
+			return err
+		}
+		if discovery {
+			return work.RefuseV2("proposal_not_found", "No Board proposal has that id.")
+		}
 		if p.State != "pending" {
 			return work.RefuseV2("proposal_resolved", "This proposal was already resolved.")
 		}
@@ -77,35 +86,10 @@ func (w *WorkSystemV2) ResolveProposal(ctx context.Context, id, actor string, c 
 		if c.Decision != "accept" {
 			return work.RefuseV2("invalid_decision", "Choose accept or reject.")
 		}
-		if strings.TrimSpace(c.Title) != "" {
-			p.Title = strings.TrimSpace(c.Title)
-		}
-		if strings.TrimSpace(c.Description) != "" {
-			p.Description = strings.TrimSpace(c.Description)
-		}
-		if c.SuggestedAcceptance != "" {
-			p.SuggestedAcceptance = c.SuggestedAcceptance
-		}
-		if err := validateWorkV2Text(p.Title, p.Description); err != nil {
+		out, err = acceptProposal(tx, p, actor, c, now)
+		if err != nil {
 			return err
 		}
-		if err := validateWorkV2Acceptance(p.SuggestedAcceptance); err != nil {
-			return err
-		}
-		i := work.ItemV2{ID: newWorkID(), ProjectID: p.ProjectID, ProjectPath: p.ProjectPath, Kind: p.Kind, Title: p.Title,
-			Description: p.Description, Phase: work.PhaseCreated, DeploymentPolicy: work.DeployAgentDecides,
-			CreatedBy: actor, CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
-		work.SetAcceptance(&i, p.SuggestedAcceptance)
-		if err := work.ValidateNewV2(i); err != nil {
-			return err
-		}
-		if err := tx.CreateItem(i, actor, payload(map[string]string{"proposal_id": p.ID})); err != nil {
-			return err
-		}
-		if err := tx.ResolveProposal(p, "accepted", i.ID, now); err != nil {
-			return err
-		}
-		out = WorkV2View{Item: i}
 		if file != nil {
 			if k, a, ok := file(out); ok {
 				return tx.CompleteReceipt(k, a)
@@ -114,4 +98,36 @@ func (w *WorkSystemV2) ResolveProposal(ctx context.Context, id, actor string, c 
 		return nil
 	})
 	return out, mapWorkV2Error(err)
+}
+
+func acceptProposal(tx *store.WorkV2Tx, p work.ProposalV2, actor string, c ProposalDecisionV2, now time.Time) (WorkV2View, error) {
+	if strings.TrimSpace(c.Title) != "" {
+		p.Title = strings.TrimSpace(c.Title)
+	}
+	if strings.TrimSpace(c.Description) != "" {
+		p.Description = strings.TrimSpace(c.Description)
+	}
+	if c.SuggestedAcceptance != "" {
+		p.SuggestedAcceptance = c.SuggestedAcceptance
+	}
+	if err := validateWorkV2Text(p.Title, p.Description); err != nil {
+		return WorkV2View{}, err
+	}
+	if err := validateWorkV2Acceptance(p.SuggestedAcceptance); err != nil {
+		return WorkV2View{}, err
+	}
+	i := work.ItemV2{ID: newWorkID(), ProjectID: p.ProjectID, ProjectPath: p.ProjectPath, Kind: p.Kind, Title: p.Title,
+		Description: p.Description, Phase: work.PhaseCreated, DeploymentPolicy: work.DeployAgentDecides,
+		CreatedBy: actor, CreatedAt: now, UpdatedAt: now, Cycle: 1, Version: 1}
+	work.SetAcceptance(&i, p.SuggestedAcceptance)
+	if err := work.ValidateNewV2(i); err != nil {
+		return WorkV2View{}, err
+	}
+	if err := tx.CreateItem(i, actor, payload(map[string]string{"proposal_id": p.ID})); err != nil {
+		return WorkV2View{}, err
+	}
+	if err := tx.ResolveProposal(p, "accepted", i.ID, now); err != nil {
+		return WorkV2View{}, err
+	}
+	return WorkV2View{Item: i}, nil
 }

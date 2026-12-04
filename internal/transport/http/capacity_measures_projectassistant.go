@@ -273,6 +273,7 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 		capacity.BotsRosterWakeups:          unobserved,
 		capacity.BotsRosterLifetime:         pure,
 		capacity.BotsRosterRecheck:          pure,
+		capacity.BotDiscoveryPageRows:       pure,
 		capacity.BotsDispatchedStripRows: func() capacity.Reading {
 			return capacity.Unmeasured("each browser composes its dispatched-work strip; the source does not observe the rendered row count")
 		},

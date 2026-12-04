@@ -46,7 +46,7 @@ func TestBotSystemPromptAndMCPDescriptionsAvoidBilingualDuplication(t *testing.T
 	var allTools []any
 	allTools = append(allTools, mcpTools()...)
 	allTools = append(allTools, mcpDevServerTools()...)
-	allTools = append(allTools, mcpBackgroundTool())
+	allTools = append(allTools, mcpBackgroundTool(), mcpDiscoveryTool(false), mcpDiscoveryTool(true))
 	allTools = append(allTools, mcpTeamTools()...)
 	allTools = append(allTools, mcpLeadBotTool(), mcpLeadCharterTool())
 	allTools = append(allTools, mcpCharterTool(), mcpCharterWorkflowTool(), mcpCharterConflictTool())

@@ -1,3 +1,4 @@
+import type {DiscoverySource} from "./discovery-model"
 import type { BotReadMode, BotReadObservation } from "./read-observation"
 import type {CapabilityGap} from "./source-errors"
 import type { WorkV2Item } from "../pages/work/api"
@@ -25,6 +26,7 @@ export type ProjectMemoryPage={page:number;page_size:number}
 export type CharterRequestBody = W.ProjectAssistantCharterSaveRequest | W.ProjectAssistantCharterRestoreRequest | W.ProjectAssistantCharterRemoveRequest | W.ProjectAssistantCharterApplyRequest | W.ProjectAssistantCharterDismissRequest | W.ProjectAssistantCharterChangeRequest | W.ProjectAssistantCharterConflictResolveRequest | W.ProjectAssistantCharterPlaybookSaveRequest | W.ProjectAssistantCharterPlaybookRemoveRequest | W.ProjectAssistantCharterWorkflowSaveRequest
 
 export interface SourceClient {
+  readonly discoverySource?:DiscoverySource
   beginReadObservation?(mode: BotReadMode, start: number, interactionID?: string): BotReadObservation | undefined
   canFirstRun?(): boolean
   firstRun?(signal: AbortSignal): Promise<W.ProjectAssistantFirstRun>

@@ -267,6 +267,8 @@ export const CARRIED = {
   "project-assistants.dev-server-start": "captured Bot source POST /v1/project-assistants/{key.bot_id}/dev-servers/{id}/start",
   "project-assistants.dev-server-stop": "captured Bot source POST /v1/project-assistants/{key.bot_id}/dev-servers/{id}/stop",
   "project-assistants.dev-servers": "captured Bot source GET /v1/project-assistants/{key.bot_id}/dev-servers",
+  "project-assistants.discovery": "captured Bot source GET /v1/project-assistants/{bot_id}/discovery",
+  "project-assistants.discovery-action": "captured Bot source POST /v1/project-assistants/{bot_id}/discovery",
   "project-assistants.dream-undo": "captured Bot source POST /v1/project-assistants/{command.key.bot_id}/memory/dream-undo",
   "project-assistants.edit": "captured Bot source PATCH /v1/project-assistants/{command.key.bot_id}",
   "project-assistants.events": "captured Bot source GET /v1/project-assistants/{key.bot_id}/events",

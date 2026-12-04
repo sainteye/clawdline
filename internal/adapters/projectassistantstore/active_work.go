@@ -27,7 +27,7 @@ var (
 		count(*) FILTER (WHERE ` + backgroundWorkerTurnStateSQL + `='waiting_permission')`
 	backgroundWorkFromSQL = ` FROM project_assistant_background_tasks t
 		LEFT JOIN project_assistant_bots b ON t.state='active' AND t.worker=b.bot AND t.machine=b.machine
-		WHERE t.state IN ` + activeBackgroundStatesSQL
+		WHERE t.state IN ` + activeBackgroundStatesSQL + ` AND json_extract(CAST(t.data AS TEXT),'$.discovery') IS NULL`
 )
 
 func activeWorkLink(state pa.WorkState) bool {

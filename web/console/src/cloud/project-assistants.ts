@@ -1,3 +1,5 @@
+import type {DiscoveryActionBody} from "../project-assistants/discovery-model.ts"
+import {discoveryClient,discoveryRelayRequest} from "./discovery-relay.ts"
 import { BotReadObservation, type BotReadMode } from "../project-assistants/read-observation.ts"
 import { base64Bytes } from "../legacy/js/net/cloud-crypto.js"
 import { isFailureCode, RELAY_CTL_MAX_BYTES } from "../legacy/js/net/cloud-failure.js"
@@ -153,6 +155,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   readonly machineID: string
   readonly authorizationRevision: string
   readonly grant: Readonly<AssistantGrant>
+  readonly discoverySource=discoveryClient(()=>this.grant.apiLevel??0,(path,signal,body,method,level)=>this.request(path,signal,body,method,true,level),key=>this.key(key))
   canTeamCards() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_TEAM_CARDS_API_LEVEL }
   canDeferTraceCount() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_DEFER_TRACE_COUNT_API_LEVEL }
   canExchangeExcerpts() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_EXCHANGE_EXCERPTS_API_LEVEL }
@@ -279,7 +282,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     }
   }
   private key(key: W.ProjectAssistantBotKey) { if (key.machine_id !== this.machineID) throw failure("pa_scope_denied") }
-  private async request<T>(path: string, signal: AbortSignal, body?: { command: W.ProjectAssistantCommand } | W.ProjectAssistantDevServerControlRequest | W.ProjectAssistantTowerFloorRequest | SharedSettingsWrite | CharterRequestBody | RegisterBotProject, method = "GET", content = true, minimum = PROJECT_ASSISTANTS_API_LEVEL, mode: AssistantRequestMode = "standard", observation?: BotReadObservation): Promise<T> {
+  private async request<T>(path: string, signal: AbortSignal, body?: { command: W.ProjectAssistantCommand } | W.ProjectAssistantDevServerControlRequest | W.ProjectAssistantTowerFloorRequest | SharedSettingsWrite | CharterRequestBody | RegisterBotProject | DiscoveryActionBody, method = "GET", content = true, minimum = PROJECT_ASSISTANTS_API_LEVEL, mode: AssistantRequestMode = "standard", observation?: BotReadObservation): Promise<T> {
     const write = method !== "GET"
     // Refusals here precede the transport, so they prove the write never left.
     try { this.check(signal,write,content,minimum,mode); if (body) this.key("command" in body ? body.command.key : "key" in body ? body.key : {machine_id:body.machine_id,bot_id:""}) } catch (error) { throw notSent(error) }
@@ -872,7 +875,7 @@ export function assistantRelayRequest(input: string, init?: RequestInit) {
   if(commandRoute.test(url.pathname)||url.pathname.startsWith("/v1/browser/")||url.pathname===chartersPath||url.pathname.startsWith(chartersPath+"/"))return prefixedRelayRequest(url,method,init)
   if (url.pathname === base+"/roster-events") throw failure("pa_unsupported")
   if (url.pathname === "/v1/projects" && method === "GET") return {word:"projects",kind:"read" as const,fields:{},id:""}
-  const catalog = catalogRelayRequest(url,method,init) ?? messageSearchRelayRequest(input,init)
+  const catalog = catalogRelayRequest(url,method,init) ?? messageSearchRelayRequest(input,init) ?? discoveryRelayRequest(url,method,init)
   if (catalog) return catalog
   if (url.pathname === "/v1/project-assistant-floors") {
     if (method === "GET") {

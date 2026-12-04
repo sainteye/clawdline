@@ -216,7 +216,7 @@ var (
 )
 
 func openWorkV2(db *sql.DB) error {
-	if _, err := db.Exec(workV2Schema); err != nil {
+	if _, err := db.Exec(workV2Schema + workV2DiscoverySchema); err != nil {
 		return err
 	}
 	// Additive migration keeps existing open/completed rows unchanged and is
@@ -2368,95 +2368,6 @@ func (s *Store) WorkV2ProjectCounts(ctx context.Context) (map[string]WorkV2Proje
 	return out, rows.Err()
 }
 
-func scanProposalV2(sc scanner) (work.ProposalV2, error) {
-	var p work.ProposalV2
-	var created int64
-	var resolved sql.NullInt64
-	err := sc.Scan(&p.ID, &p.ProjectID, &p.ProjectPath, &p.Kind, &p.Title, &p.Description, &p.Reason,
-		&p.SuggestedAcceptance, &p.SessionID, &p.SourceWorkID, &p.SourceTodoID, &p.State,
-		&p.AcceptedWorkID, &created, &resolved, &p.Version)
-	if err != nil {
-		return p, err
-	}
-	p.CreatedAt = time.Unix(created, 0)
-	if resolved.Valid {
-		p.ResolvedAt = time.Unix(resolved.Int64, 0)
-	}
-	return p, nil
-}
-
-const proposalV2Columns = `id,project_id,project_path,kind,title,description,reason,suggested_acceptance,
-session_id,source_work_id,source_todo_id,state,accepted_work_id,created_at,resolved_at,version`
-
-func (t *WorkV2Tx) CreateProposal(p work.ProposalV2) error {
-	var n int64
-	if err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM work_v2_proposals WHERE state='pending'`).Scan(&n); err != nil {
-		return err
-	}
-	if n >= WorkV2ProposalLimit {
-		return ErrWorkV2ProposalsFull
-	}
-	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO work_v2_proposals
-    (id,project_id,project_path,kind,title,description,reason,suggested_acceptance,session_id,source_work_id,source_todo_id,state,accepted_work_id,created_at,version)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, p.ID, p.ProjectID, p.ProjectPath, p.Kind, p.Title, p.Description,
-		p.Reason, p.SuggestedAcceptance, p.SessionID, p.SourceWorkID, p.SourceTodoID, p.State, p.AcceptedWorkID, p.CreatedAt.Unix())
-	if err == nil {
-		t.wrote++
-	}
-	return err
-}
-
-func (t *WorkV2Tx) Proposal(id string) (work.ProposalV2, error) {
-	return scanProposalV2(t.tx.QueryRowContext(t.ctx, `SELECT `+proposalV2Columns+` FROM work_v2_proposals WHERE id=?`, id))
-}
-
-func (t *WorkV2Tx) ResolveProposal(prev work.ProposalV2, state, accepted string, at time.Time) error {
-	res, err := t.tx.ExecContext(t.ctx, `UPDATE work_v2_proposals SET state=?,accepted_work_id=?,resolved_at=?,version=version+1 WHERE id=? AND version=?`,
-		state, accepted, at.Unix(), prev.ID, prev.Version)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n != 1 {
-		return ErrConflict
-	}
-	t.wrote++
-	return nil
-}
-
-func (s *Store) WorkV2Proposals(ctx context.Context, state string, limit int) ([]work.ProposalV2, bool, error) {
-	query := `SELECT ` + proposalV2Columns + ` FROM work_v2_proposals`
-	args := []any{}
-	if state != "" {
-		query += ` WHERE state=?`
-		args = append(args, state)
-	}
-	query += ` ORDER BY created_at,id LIMIT ?`
-	args = append(args, limit+1)
-	rows, err := s.rd.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, false, err
-	}
-	defer rows.Close()
-	out := []work.ProposalV2{}
-	for rows.Next() {
-		p, err := scanProposalV2(rows)
-		if err != nil {
-			return nil, false, err
-		}
-		out = append(out, p)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
-	}
-	truncated := len(out) > limit
-	if truncated {
-		out = out[:limit]
-	}
-	return out, truncated, nil
-}
-
 // WorkV2CapacityCounts returns the bounded cardinalities used by diagnostics.
 // Per-owner bounds report the fullest owner rather than the total table.
 func (s *Store) WorkV2CapacityCounts(ctx context.Context) (map[string]int64, error) {
@@ -2481,7 +2392,7 @@ func (s *Store) WorkV2CapacityCounts(ctx context.Context) (map[string]int64, err
       SELECT byte_count FROM work_v2_images UNION ALL SELECT byte_count FROM session_direct_todo_images)`,
 		"steps_per_item":         `SELECT COALESCE(MAX(n),0) FROM (SELECT COUNT(*) n FROM work_v2_steps GROUP BY work_id)`,
 		"direct_todos":           `SELECT COALESCE(MAX(n),0) FROM (SELECT COUNT(*) n FROM session_direct_todos WHERE completed_at IS NULL GROUP BY session_id)`,
-		"proposals":              `SELECT COUNT(*) FROM work_v2_proposals WHERE state='pending'`,
+		"proposals":              `SELECT COUNT(*) FROM work_v2_proposals p WHERE state='pending' AND NOT EXISTS (SELECT 1 FROM discovery_findings f WHERE f.proposal_id=p.id)`,
 		"root_landings_per_item": `SELECT COALESCE(MAX(n),0) FROM (SELECT COUNT(*) n FROM broker_root_landings GROUP BY work_id)`,
 	}
 	for name, query := range queries {

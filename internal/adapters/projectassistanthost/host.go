@@ -13,6 +13,7 @@ import (
 
 	serverstore "github.com/sainteye/clawdline/internal/adapters/botdevserverstore"
 	featurestore "github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
+	board "github.com/sainteye/clawdline/internal/app"
 	servers "github.com/sainteye/clawdline/internal/app/botdevserver"
 	network "github.com/sainteye/clawdline/internal/app/botnetwork"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
@@ -32,6 +33,7 @@ type DispatchPolicy struct {
 }
 
 type Options struct {
+	Discovery *board.DiscoveryService
 	// A composing server can finish publishing its admission state before
 	// recovery or routine work checks that authority.
 	DeferBackgroundStart bool
@@ -559,25 +561,6 @@ func (h *Host) Enable(ctx context.Context) error {
 		h.StartBackgroundWork()
 	}
 	return nil
-}
-
-func (h *Host) StartBackgroundWork() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if !h.enabled || h.routineStop != nil {
-		return
-	}
-	tickCtx, stop := context.WithCancel(context.Background())
-	h.routineStop = stop
-	h.routineDone = make(chan struct{})
-	go h.routineTick(tickCtx, h.routineDone)
-	if h.o.Dream != nil {
-		go h.dreamTick(tickCtx)
-	}
-	go func() {
-		h.resumeInterrupted(tickCtx)
-		h.reconcileSettledWork(tickCtx)
-	}()
 }
 
 // resumeInterrupted recovers eligible turns and wakes senders with durable

@@ -49,6 +49,13 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 		return nil, NativeWork{}, err
 	}
 	s.watchLifetime()
+	var tools NativeWork
+	s.bindDiscoveryTool(&tools)
+	if tools.discoveryWorker {
+		s.bindOutputTool(&tools)
+		s.bindBrowserTools(&tools)
+		return s.life, tools, nil
+	}
 	turn := s.turn
 	if turn.RestartAttempts > 0 {
 		var reads NativeWork
@@ -59,10 +66,8 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 	}
 	// Only a same-machine exchange puts a card in this Bot's main chat. A
 	// request from another machine's Bot keeps memory refused outright.
-	tools := NativeWork{
-		peerRequest: pa.IsPeerRequest(turn.Origin),
-		memoryCard:  turn.Origin == pa.BotRequestOrigin || turn.Origin == pa.BotReplyOrigin,
-	}
+	tools.peerRequest = pa.IsPeerRequest(turn.Origin)
+	tools.memoryCard = turn.Origin == pa.BotRequestOrigin || turn.Origin == pa.BotReplyOrigin
 	s.bindLeadTools(&tools)
 	s.bindCharterTool(&tools)
 	s.bindLeadCharterTools(&tools)
@@ -183,7 +188,7 @@ func (s *toolScope) watchLifetime() {
 		if e == nil && s.taskOwner.BotID != "" {
 			if ownerMem, memErr := h.store.Current(ctx, s.taskOwner); memErr != nil {
 				e = memErr
-			} else if ownerMem.ForgottenThrough != q.Binding.ForgottenThrough {
+			} else if ownerMem.Project == q.Bot.Project && ownerMem.ForgottenThrough != q.Binding.ForgottenThrough {
 				e = failure(pa.ContextStale, "owner_memory_forgotten")
 			}
 		}
@@ -603,15 +608,15 @@ func (s *toolScope) bindMemoryTools(tools *NativeWork) {
 func (s *toolScope) bindBrowserTools(tools *NativeWork) {
 	h, q, turn, life, bound, journal := s.h, s.q, s.turn, s.life, s.bound, s.journal
 	owner := BrowserOwner(q.Binding.Fence, q.Binding.ForgottenThrough)
-	scoped := scopedBrowserTurn(turn)
+	scoped := scopedBrowserTurn(turn) || tools.discoveryWorker
 	if scoped {
 		owner = scopedBrowserOwner(q.Binding)
 	}
 	browser := h.o.Browser
+	if !browser.available(turn) || scoped && browser.ScopedCommand == nil {
+		return
+	}
 	browserBound := func(ctx context.Context) (context.Context, context.CancelFunc, error) {
-		if !browser.available(turn) {
-			return nil, nil, failure(pa.Disabled, "browser_tools")
-		}
 		if e := browserScope(q.Binding, turn); e != nil {
 			return nil, nil, e
 		}

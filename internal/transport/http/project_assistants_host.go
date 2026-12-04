@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	board "github.com/sainteye/clawdline/internal/app"
 	"io"
 	"mime"
 	"net/http"
@@ -156,6 +157,7 @@ func (s *Server) ensureProjectAssistantHost(ctx context.Context, allowLocalSetup
 	}
 	computerAccess := s.projectAssistantComputer()
 	h, err = projectassistanthost.New(ctx, projectassistanthost.Options{
+		Discovery:            board.NewDiscoveryService(s.store),
 		NativeHistory:        projectassistantstore.NewNativeMaintenanceHistoryReader(s.cfg.Dir),
 		DeferBackgroundStart: true,
 		Network:              netSource.service(), NetworkAccount: s.botNetworkAccount, NetworkCapabilities: s.botNetworkCapabilities,
@@ -515,6 +517,12 @@ func (s *Server) projectAssistantsRoute(w http.ResponseWriter, r *http.Request) 
 		}
 		paWriteHTTPFailure(w, err)
 		return
+	}
+	if bot, ok := strings.CutPrefix(r.URL.Path, "/v1/project-assistants/"); ok {
+		if bot, ok = strings.CutSuffix(bot, "/discovery"); ok && bot != "" && !strings.Contains(bot, "/") {
+			s.projectAssistantDiscovery(w, r, h, pa.BotKey{MachineID: i.MachineID, BotID: bot})
+			return
+		}
 	}
 	service, err := h.Service()
 	if err != nil && pa.Code(err) != pa.Disabled {
