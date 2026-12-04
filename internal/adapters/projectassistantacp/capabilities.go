@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 
+	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/config"
@@ -23,6 +25,9 @@ type Configuration struct {
 	Arguments      []string
 	Environment    []string
 	geminiSettings string
+	steerHooksPath string
+	steerStateDir  string
+	steerHelper    string
 }
 
 type ProviderOptions struct {
@@ -131,9 +136,29 @@ func (p *Provider) Open(ctx context.Context, q app.OpenRequest, sink func(contex
 		}
 		q.Extensions.Skills += guidance
 	}
+	var steerSrv *antigravity.SteerHookServer
+	var steerClient atomic.Pointer[Client]
+	if c.steerHooksPath != "" && c.steerHelper != "" {
+		if srv, sErr := antigravity.ListenSteerHook(c.steerStateDir, func(ctx context.Context, req antigravity.SteerHookRequest) ([]string, error) {
+			if cl := steerClient.Load(); cl != nil {
+				return cl.handleHookSteer(ctx, req)
+			}
+			return nil, nil
+		}); sErr == nil {
+			if wErr := antigravity.WriteSteerHooksFile(c.steerHooksPath, c.steerHelper, srv.SocketPath()); wErr == nil {
+				steerSrv = srv
+			} else {
+				srv.Close()
+			}
+		}
+	}
 	c.Environment = append(slices.Clip(c.Environment), config.BotNativeProcessEnv+"=1")
 	proc, err := StartProcess(ctx, ProcessOptions{Configuration: c, Directory: q.Directory, Limits: p.o.Limits})
 	if err != nil {
+		if steerSrv != nil {
+			steerSrv.Close()
+			_ = os.Remove(c.steerHooksPath)
+		}
 		// StartProcess can fail after an uncertain startup cleanup. Preserve
 		// materialized files unless startup is known to have had no effect.
 		return nil, err
@@ -147,9 +172,18 @@ func (p *Provider) Open(ctx context.Context, q app.OpenRequest, sink func(contex
 	}
 	client, err := newClient(proc, p.o.Limits, q.Binding.Fence, sink, classify, q.Bot.Agent)
 	if err != nil {
+		if steerSrv != nil {
+			steerSrv.Close()
+			_ = os.Remove(c.steerHooksPath)
+		}
 		cleanup, cancel := context.WithTimeout(context.Background(), p.o.Limits.CleanupTimeout)
 		defer cancel()
 		return nil, errors.Join(err, proc.Close(cleanup))
+	}
+	if steerSrv != nil {
+		client.steerServer = steerSrv
+		client.steerHooksPath = c.steerHooksPath
+		steerClient.Store(client)
 	}
 	client.adapterVersion = caps.AdapterVersion
 	client.geminiSettings = c.geminiSettings

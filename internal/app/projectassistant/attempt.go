@@ -664,6 +664,11 @@ func (r *Engine) openAttemptSession(ctx context.Context, a *runtimeActor, s *att
 	if entered {
 		a.closing = false
 		a.session = session
+		if hs, ok := session.(HookSteeringSession); ok && hs.UsesHookSteering() {
+			hs.SetSteerPuller(func(ctx context.Context) ([]PromptRequest, error) {
+				return r.pullHookSteer(ctx, a)
+			})
+		}
 	}
 	return session, entered, err
 }

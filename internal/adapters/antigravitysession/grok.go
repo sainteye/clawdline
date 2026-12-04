@@ -40,6 +40,10 @@ func (h *Host) processArgs(launch LaunchContext) []string {
 	if h.assistant() != session.AssistantGrok || len(h.opts.Args) != 0 {
 		// Explicit arguments belong to an internal owner (including process test
 		// peers), never a browser request or a Grok machine setting.
+		if h.assistant() == session.AssistantAntigravity && h.steerHookDirectory() != "" && antigravityprocess.PublicCLI(h.opts.Args) {
+			args := append([]string(nil), h.opts.Args...)
+			return append(args, "--add-dir", h.steerHookDirectory())
+		}
 		return h.opts.Args
 	}
 	return grokArgs(launch.PermissionMode)

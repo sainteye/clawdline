@@ -10,6 +10,14 @@ import (
 )
 
 func providerObserveCommand(ctx context.Context, args []string, configDir string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) >= 1 && args[0] == "steer-hook" {
+		if len(args) == 3 && args[1] == "--socket" {
+			antigravity.RunSteerHook(ctx, args[2], stdin, stdout)
+		} else {
+			_, _ = io.WriteString(stdout, "{}\n")
+		}
+		return 0
+	}
 	if len(args) != 4 || args[0] != "observe" || args[1] != "antigravity" || args[2] != "--event" {
 		return runProviderObserve(ctx, nil, "", nil, stdin, stdout, stderr)
 	}
