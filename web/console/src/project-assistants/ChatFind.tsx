@@ -118,19 +118,17 @@ export function ChatFind({source,botID,request,scroll,reveal,onClose,w}:{
   </div>
 }
 
-/** Find's header button and its bar, for one Bot's chat. */
+/** Find's bar for one Bot's chat, opened by a roster chat match. */
 export function useChatFind({source,bot,thread,scroll,more,earlier,followingRef,setFollowing,w}:{
   source:SourceClient;bot:W.ProjectAssistantBotKey;thread:boolean;scroll:{current:HTMLElement|null}
   more:string;earlier:()=>Promise<unknown>;followingRef:{current:boolean};setFollowing:(following:boolean)=>void;w:Words
-}):{button:ReactNode;panel:ReactNode} {
+}):ReactNode {
   const request=useSyncExternalStore(subscribe,()=>pending)
   const mine=request?.bot===botIdentity(bot)?request:undefined
-  const [open,setOpen]=useState(false)
   const paging=useRef({more,earlier});paging.current={more,earlier}
   useEffect(()=>()=>{if(mine)spendFind(mine.nonce)},[mine])
-  if(thread||!source.canMessageSearch?.())return {button:null,panel:null}
-  const shown=open||!!mine
-  const close=()=>{setOpen(false);if(mine)spendFind(mine.nonce)}
+  if(thread||!mine||!source.canMessageSearch?.())return null
+  const close=()=>spendFind(mine.nonce)
   // A match may be older than the loaded pages: read earlier history, a page
   // at a time, until its row is drawn.
   const reveal=async(id:string,signal:AbortSignal)=>{
@@ -150,9 +148,5 @@ export function useChatFind({source,bot,thread,scroll,more,earlier,followingRef,
     }
     return null
   }
-  return {
-    button:<button type="button" className="pa-circle pa-chat-find-toggle" aria-label={w.findInChat} title={w.findInChat} aria-pressed={shown} onClick={()=>shown?close():setOpen(true)}>
-      <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l3.5 3.5"/></svg></button>,
-    panel:shown&&<ChatFind key={mine?.nonce??"find"} source={source} botID={bot.bot_id} request={mine} scroll={scroll} reveal={reveal} onClose={close} w={w}/>,
-  }
+  return <ChatFind key={mine.nonce} source={source} botID={bot.bot_id} request={mine} scroll={scroll} reveal={reveal} onClose={close} w={w}/>
 }
