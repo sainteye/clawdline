@@ -71,7 +71,11 @@ export class Chrome {
     const profile = mkdtempSync(join(tmpdir(), "clawdline-site-shots-"))
     const proc = spawn(chromePath, ["--headless=new", "--disable-features=OmniboxEverywhere", "--remote-debugging-port=0", "--use-mock-keychain",
       "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb",
-      "--lang=" + ui, "--accept-lang=" + ui, "about:blank"])
+      "--lang=" + ui, "--accept-lang=" + ui,
+      // macOS Chrome draws its own controls (a time field) in the system's languages whatever
+      // --lang says; Cocoa reads -AppleLanguages from the arguments. Chrome also takes the value
+      // as its first page's address, so it stands in place of about:blank.
+      ...(process.platform === "darwin" ? ["-AppleLanguages", `(${ui})`] : ["about:blank"])])
     const endpoint = await new Promise<string>((ok, fail) => {
       let said = ""; const timer = setTimeout(() => { proc.kill(); fail(new Error("Chrome did not start: " + said)) }, 20_000)
       proc.stderr?.on("data", (chunk) => { said += String(chunk); const match = /DevTools listening on (ws:\/\/\S+)/.exec(said); if (match) { clearTimeout(timer); ok(match[1]) } })

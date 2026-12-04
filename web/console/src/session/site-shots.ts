@@ -200,6 +200,39 @@ const STORIES = {
 
 export const STORY = STORIES[SITE_LANG]
 
+/** The Bot that `@Code review` mentions, in the Bots fixture's own mention syntax. */
+const MENTION = "@[Code review](bot:bot-1)"
+
+/**
+ * The Bots pages' story: the project assistant had Code review check a login
+ * change, and keeps a weekday routine that asks Code review again. Carried
+ * over from the website's earlier Bots pictures, in each language's words.
+ */
+const BOTS_STORIES = {
+  en: {
+    asked: "The login page change is ready. Have Code review check it before we merge.",
+    request: "Please review the login-form change, especially the error handling.",
+    reply: "Two issues: the password field isn't cleared after a wrong password, and a timeout gives no retry hint. Everything else looks fine.",
+    done: "Code review found two issues. I fixed both and reran the tests, so it's ready to merge.",
+    routine: "Morning CI digest",
+    instruction: `Every weekday morning, summarize yesterday's failed CI runs, then ask ${MENTION} whether any should be fixed first.`,
+    weekly: "Weekly dependency check",
+    sweep: "Docs link sweep",
+  },
+  "zh-Hant": {
+    asked: "登入頁的修改寫好了，請 Code review 看過再合併。",
+    request: "請審查 login-form 的修改，重點看錯誤處理。",
+    reply: "找到兩個問題：密碼錯誤時欄位沒有清空，連線逾時沒有提示重試。其他沒有問題。",
+    done: "Code review 找到兩個問題，我已經修好並重新跑過測試，可以合併了。",
+    routine: "早晨 CI 摘要",
+    instruction: `每個工作日早上整理昨天失敗的 CI，整理好後請 ${MENTION} 看看要不要先修。`,
+    weekly: "每週相依套件檢查",
+    sweep: "文件連結巡檢",
+  },
+} as const
+
+export const BOTS_STORY = BOTS_STORIES[SITE_LANG]
+
 export type Callout = { sel: string; n: number; label: string; pad?: number }
 
 /**
