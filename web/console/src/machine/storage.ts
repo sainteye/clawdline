@@ -72,6 +72,7 @@ export async function readMachineStorageBreakdown(
   if (signal?.aborted) controller.abort()
   const timer = setTimeout(abort, 15_000)
   let res: Response
+  let text: string
   try {
     res = await fetcher(url, {
       method: "GET",
@@ -79,13 +80,13 @@ export async function readMachineStorageBreakdown(
       cache: "no-store",
       signal: controller.signal,
     })
+    text = await res.text()
   } catch (cause) {
     throw new TransportError(`GET ${url} did not complete`, cause)
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener("abort", abort)
   }
-  const text = await res.text()
   let parsed: unknown
   try {
     parsed = text ? JSON.parse(text) : null

@@ -62,8 +62,16 @@ func DefaultModelPath(home string) string {
 // search directory. A completed file is renamed into place only after its size
 // and digest agree with the pinned upstream object.
 func InstallDefaultModel(ctx context.Context, client *http.Client, home string) (string, error) {
+	path, _, err := InstallDefaultModelWithStatus(ctx, client, home)
+	return path, err
+}
+
+// InstallDefaultModelWithStatus behaves like InstallDefaultModel and also
+// reports created=true only when this call downloaded and installed the model
+// (rather than reusing an already-verified file present on disk).
+func InstallDefaultModelWithStatus(ctx context.Context, client *http.Client, home string) (string, bool, error) {
 	if !modelInstall.TryLock() {
-		return "", ErrInstallBusy
+		return "", false, ErrInstallBusy
 	}
 	defer modelInstall.Unlock()
 	if client == nil {
@@ -73,65 +81,65 @@ func InstallDefaultModel(ctx context.Context, client *http.Client, home string) 
 		var err error
 		home, err = os.UserHomeDir()
 		if err != nil || home == "" {
-			return "", fmt.Errorf("find home directory: %w", err)
+			return "", false, fmt.Errorf("find home directory: %w", err)
 		}
 	}
 	dir := filepath.Join(home, ".cache", "whisper")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("make model directory: %w", err)
+		return "", false, fmt.Errorf("make model directory: %w", err)
 	}
 	target := filepath.Join(dir, DefaultModel.File)
 	if ok, err := verifiedModel(target, DefaultModel); err != nil {
-		return "", err
+		return "", false, err
 	} else if ok {
-		return target, nil
+		return target, false, nil
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, DefaultModel.URL, nil)
 	if err != nil {
-		return "", fmt.Errorf("make model request: %w", err)
+		return "", false, fmt.Errorf("make model request: %w", err)
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("download model: %w", err)
+		return "", false, fmt.Errorf("download model: %w", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download model: upstream answered %s", res.Status)
+		return "", false, fmt.Errorf("download model: upstream answered %s", res.Status)
 	}
 	if res.ContentLength > ModelDownloadBytesLimit {
-		return "", fmt.Errorf("download model: upstream declared %d bytes, limit is %d", res.ContentLength, ModelDownloadBytesLimit)
+		return "", false, fmt.Errorf("download model: upstream declared %d bytes, limit is %d", res.ContentLength, ModelDownloadBytesLimit)
 	}
 
 	tmp, err := os.CreateTemp(dir, "."+DefaultModel.File+".*.part")
 	if err != nil {
-		return "", fmt.Errorf("create partial model: %w", err)
+		return "", false, fmt.Errorf("create partial model: %w", err)
 	}
 	name := tmp.Name()
 	defer os.Remove(name)
 	if err := tmp.Chmod(0o600); err != nil {
 		tmp.Close()
-		return "", fmt.Errorf("protect partial model: %w", err)
+		return "", false, fmt.Errorf("protect partial model: %w", err)
 	}
 	hash := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(res.Body, ModelDownloadBytesLimit+1))
 	closeErr := tmp.Close()
 	if copyErr != nil {
-		return "", fmt.Errorf("download model: %w", copyErr)
+		return "", false, fmt.Errorf("download model: %w", copyErr)
 	}
 	if closeErr != nil {
-		return "", fmt.Errorf("finish model: %w", closeErr)
+		return "", false, fmt.Errorf("finish model: %w", closeErr)
 	}
 	if n != DefaultModel.Size {
-		return "", fmt.Errorf("download model: got %d bytes, want %d", n, DefaultModel.Size)
+		return "", false, fmt.Errorf("download model: got %d bytes, want %d", n, DefaultModel.Size)
 	}
 	if got := hex.EncodeToString(hash.Sum(nil)); !strings.EqualFold(got, DefaultModel.SHA256) {
-		return "", fmt.Errorf("download model: sha256 %s does not match upstream", got)
+		return "", false, fmt.Errorf("download model: sha256 %s does not match upstream", got)
 	}
 	if err := os.Rename(name, target); err != nil {
-		return "", fmt.Errorf("install model: %w", err)
+		return "", false, fmt.Errorf("install model: %w", err)
 	}
-	return target, nil
+	return target, true, nil
 }
 
 func verifiedModel(path string, model Model) (bool, error) {

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -218,5 +219,71 @@ func TestMachineStorageBreakdownRefusesNonGetAndUnauthorized(t *testing.T) {
 	unauth := ask2(t, h, "", http.MethodGet, "/v1/machine/storage/breakdown")
 	if unauth.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated GET returned %d, want 401: %s", unauth.Code, unauth.Body)
+	}
+}
+
+func TestMachineStorageBreakdownCountsDatabaseSidecarsAndMarksCanceledLowerBound(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "cloud"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cloud", "machine-peers-v1.sqlite-wal"), make([]byte, 8192), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "antigravity-sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "antigravity-sessions", "conversations.sqlite"), make([]byte, 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	buckets, total, lower := orchestrator.ScanStorageBreakdown(context.Background(), dir)
+	if lower {
+		t.Fatalf("healthy scan unexpectedly reported lower=true")
+	}
+	if total < 8192+4096 {
+		t.Fatalf("total = %d, want >= %d (peer WAL + antigravity-sessions DB)", total, 8192+4096)
+	}
+	var dbBytes int64
+	for _, b := range buckets {
+		if b.Category == contract.MachineStorageCategoryDatabasesAndBackups {
+			dbBytes = b.Bytes
+		}
+	}
+	if dbBytes < 8192+4096 {
+		t.Fatalf("databases_and_backups bytes = %d, want >= %d", dbBytes, 8192+4096)
+	}
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _, canceledLower := orchestrator.ScanStorageBreakdown(canceled, dir)
+	if !canceledLower {
+		t.Fatalf("canceled scan must mark isLowerBound=true")
+	}
+}
+
+func TestMachineStorageBreakdownHeadDoesNotStartScan(t *testing.T) {
+	withoutInheritedNextEnv(t)
+	cfg := config.Load()
+	cfg.Dir = filepath.Join(t.TempDir(), "next")
+	cfg.Port = 7763
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.store.Close() })
+	token, _, err := s.CloudCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := ask2(t, s.Handler(), token, http.MethodHead, "/v1/machine/storage/breakdown")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HEAD returned %d: %s", rec.Code, rec.Body)
+	}
+	s.storageBreakdown.mu.Lock()
+	scans := s.storageBreakdown.scanCount
+	s.storageBreakdown.mu.Unlock()
+	if scans != 0 {
+		t.Fatalf("HEAD unexpectedly started %d background scan(s)", scans)
 	}
 }

@@ -53,7 +53,7 @@ answers. Running it again repairs the install.
   --no-session-check  skip starting and closing one test terminal in tmux
   --verbose           also show paths and details behind each check
   --uninstall         stop and remove the service, the link and the installed releases
-  --purge             with --uninstall: remove the state directory too (devices, sessions, settings)
+  --purge             with --uninstall: remove the state directory and verified Clawdline-owned external files too (shared caches stay for manual review)
 
 Used by install.sh and by developers:
   --archive <file>    the release archive install.sh downloaded, checked against the manifest
@@ -1151,8 +1151,9 @@ func runUninstall(h setupHost, o setupOptions) int {
 	_, idErr := os.Stat(filepath.Join(place.stateDir, "cloud", cloud.IdentityFile))
 	onCloud := idErr == nil
 	removed, kept := uninstall(h, place)
+	purgeOK := true
 	if o.purge {
-		purgeStateAndExternal(h, place.stateDir, &removed, &kept)
+		purgeOK = purgeStateAndExternal(h, place.stateDir, &removed, &kept)
 	} else if _, err := os.Stat(place.stateDir); err == nil {
 		// The binary is gone now, so the way to delete the rest is one that
 		// needs nothing of Clawdline.
@@ -1173,6 +1174,9 @@ func runUninstall(h setupHost, o setupOptions) int {
 	if onCloud {
 		fmt.Fprintln(h.out, cliCopy("setup", "uninstall_cloud_machine",
 			"This machine is still on your Clawdline Cloud account. To remove it, open app.clawdline.com, open the machine list at the top, and choose Remove from account on its row."))
+	}
+	if !purgeOK {
+		return 1
 	}
 	return 0
 }

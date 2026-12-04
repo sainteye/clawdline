@@ -1,9 +1,9 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import type { MachineStorageBreakdown } from "@clawdline/contract"
 import { asMachineNeedsUpdate } from "@clawdline/core"
 import { byteWords, nextWord } from "../next-strings.js"
 import { client } from "../client.js"
-import { identityOf, useEvery, useRead } from "../reads/hooks.js"
+import { identityOf, useRead } from "../reads/hooks.js"
 import { NeedsUpdate } from "./NeedsUpdate.js"
 import { failureWords, failureWordsLanguage } from "./read.js"
 import { storageWord } from "./storage-words.js"
@@ -16,7 +16,7 @@ import {
   storageSharePercent,
 } from "./storage.js"
 
-const POLL_WHILE_REFRESHING_MS = 1200
+const POLL_WHILE_REFRESHING_MS = 1500
 
 function chinese(): boolean {
   const lang = typeof document === "undefined" ? "" : document.documentElement.lang
@@ -36,32 +36,33 @@ function formatBoundBytes(bytes: number, isLowerBound: boolean): string {
 
 export function MachineStoragePane({ get = globalThis.fetch }: { get?: typeof fetch }) {
   const zh = chinese()
-  const [manualBusy, setManualBusy] = useState(false)
-  const [manualError, setManualError] = useState<unknown>(null)
+  const sourceID = identityOf(get)
+  const [refreshSeq, setRefreshSeq] = useState(0)
+  const [refreshingPoll, setRefreshingPoll] = useState(false)
+  const pendingForceSeq = useRef(0)
+
   const read = useRead<MachineStorageBreakdown>(
-    `machine-storage:${identityOf(get)}`,
-    (signal) => readMachineStorageBreakdown(client.url(storageBreakdownPath(false)), get, signal),
-    { keep: true },
+    `machine-storage:${sourceID}:${refreshSeq}`,
+    async (signal) => {
+      const force = pendingForceSeq.current === refreshSeq && refreshSeq > 0
+      if (force) pendingForceSeq.current = 0
+      const next = await readMachineStorageBreakdown(client.url(storageBreakdownPath(force)), get, signal)
+      setRefreshingPoll(next.refreshing)
+      return next
+    },
+    { everyMs: refreshingPoll ? POLL_WHILE_REFRESHING_MS : 0, keep: true },
   )
+
   const data = read.data ?? null
-  useEvery(POLL_WHILE_REFRESHING_MS, () => { void read.refresh() }, !!data?.refreshing)
-
-  const onRefresh = async () => {
-    setManualBusy(true)
-    setManualError(null)
-    try {
-      const next = await readMachineStorageBreakdown(client.url(storageBreakdownPath(true)), get)
-      read.replace(next)
-    } catch (err) {
-      setManualError(err)
-    } finally {
-      setManualBusy(false)
-    }
-  }
-
   const loading = read.status === "loading" || read.reading
-  const error = manualError ?? (read.status === "failed" ? read.error : null)
-  const busy = manualBusy || loading || !!data?.refreshing
+  const error = read.status === "failed" ? read.error : null
+  const busy = loading || !!data?.refreshing
+
+  const onRefresh = () => {
+    const nextSeq = refreshSeq + 1
+    pendingForceSeq.current = nextSeq
+    setRefreshSeq(nextSeq)
+  }
 
   return (
     <div className="machine-storage-pane">
@@ -92,7 +93,7 @@ export function MachineStoragePane({ get = globalThis.fetch }: { get?: typeof fe
           type="button"
           className="machine-storage-refresh"
           disabled={busy}
-          onClick={() => { void onRefresh() }}
+          onClick={onRefresh}
         >
           {busy ? storageWord("refreshing") : storageWord("refresh")}
         </button>

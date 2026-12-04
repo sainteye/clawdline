@@ -272,16 +272,29 @@ func InstallHostForMode(dir string, port int, exe, extensionID, chromeDir, mode 
 	launcher := filepath.Join(dir, name)
 	hosts := filepath.Join(chromeDir, "NativeMessagingHosts")
 	path := filepath.Join(hosts, HostName+".json")
-	// A user-data directory can register this host name only once. Refuse an
-	// accidental cross-mode target before touching either launcher or manifest.
-	if data, err := os.ReadFile(path); err == nil {
+	// A user-data directory can register this host name only once. Refuse a
+	// symlink or an accidental cross-mode target before touching either launcher
+	// or manifest, and track whether Clawdline owned any pre-existing file so
+	// reconnecting does not claim ownership over a custom user manifest.
+	canRecordOwnership := false
+	if st, err := os.Lstat(path); err == nil {
+		if st.Mode()&os.ModeSymlink != 0 {
+			return Host{}, errors.New("refusing to overwrite a symlinked native messaging manifest")
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return Host{}, readErr
+		}
 		var previous struct {
 			Path string `json:"path"`
 		}
 		if json.Unmarshal(data, &previous) == nil && filepath.Base(previous.Path) == otherName {
 			return Host{}, errors.New("that Chrome directory already has the other browser mode's host")
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+		canRecordOwnership = mode == "user_chrome" && install.HasMatchingOwnedRecord(dir, path)
+	} else if errors.Is(err, os.ErrNotExist) {
+		canRecordOwnership = mode == "user_chrome"
+	} else {
 		return Host{}, err
 	}
 	var script bytes.Buffer
@@ -303,7 +316,7 @@ func InstallHostForMode(dir string, port int, exe, extensionID, chromeDir, mode 
 	if err := os.WriteFile(path, payload, 0o644); err != nil {
 		return Host{}, err
 	}
-	if mode == "user_chrome" {
+	if canRecordOwnership {
 		_ = install.RecordExternalArtifact(dir, install.ArtifactNativeMessaging, path, install.SHA256Bytes(payload))
 	}
 	return Host{Manifest: path, Launcher: launcher}, nil

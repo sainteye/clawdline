@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -46,8 +47,14 @@ var storageBreakdownSpecs = []storageCategorySpec{
 			"conversations.sqlite",
 			"conversations.sqlite-wal",
 			"conversations.sqlite-shm",
+			"antigravity-sessions",
+			"api-performance",
+			"refusal-metrics",
 			"backups",
 			filepath.Join("cloud", "machine-peers-v1.sqlite"),
+			filepath.Join("cloud", "machine-peers-v1.sqlite-wal"),
+			filepath.Join("cloud", "machine-peers-v1.sqlite-shm"),
+			filepath.Join("cloud", "machine-peers-v1.sqlite-journal"),
 		},
 	},
 	{
@@ -75,6 +82,8 @@ func StorageBreakdownCategoryCount() int {
 
 // ScanStorageBreakdown walks Clawdline's state directory categories read-only
 // using bounded Lstat accounting without following symlinks or returning paths.
+// Whenever any bucket is incomplete or unreadable, isLowerBound is set to true
+// so callers never present a partial sum as an exact total.
 func ScanStorageBreakdown(ctx context.Context, stateDir string) ([]contract.MachineStorageBucket, int64, bool) {
 	buckets := make([]contract.MachineStorageBucket, 0, len(storageBreakdownSpecs))
 	var grandTotal int64
@@ -84,6 +93,14 @@ func ScanStorageBreakdown(ctx context.Context, stateDir string) ([]contract.Mach
 		var lower bool
 		known := true
 		for _, rel := range spec.relPaths {
+			if ctx.Err() != nil {
+				known = false
+				lower = true
+				break
+			}
+			if hasSymlinkComponent(stateDir, rel) {
+				continue
+			}
 			full := filepath.Join(stateDir, rel)
 			st, err := os.Lstat(full)
 			if err != nil {
@@ -91,6 +108,7 @@ func ScanStorageBreakdown(ctx context.Context, stateDir string) ([]contract.Mach
 					continue
 				}
 				known = false
+				lower = true
 				continue
 			}
 			if st.Mode()&os.ModeSymlink != 0 {
@@ -107,17 +125,54 @@ func ScanStorageBreakdown(ctx context.Context, stateDir string) ([]contract.Mach
 				bytes += n
 			}
 			if err != nil {
-				if errors.Is(err, resourcefs.ErrInventoryIncomplete) {
-					lower = true
-				} else {
+				lower = true
+				if !errors.Is(err, resourcefs.ErrInventoryIncomplete) {
 					known = false
 				}
 			}
 		}
 		var items int64
 		for _, rel := range spec.countDirs {
-			if entries, err := os.ReadDir(filepath.Join(stateDir, rel)); err == nil {
-				items += int64(len(entries))
+			if ctx.Err() != nil {
+				known = false
+				lower = true
+				break
+			}
+			if hasSymlinkComponent(stateDir, rel) {
+				continue
+			}
+			dirPath := filepath.Join(stateDir, rel)
+			st, err := os.Lstat(dirPath)
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				known = false
+				lower = true
+				continue
+			}
+			if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+				continue
+			}
+			entries, err := os.ReadDir(dirPath)
+			if err != nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					known = false
+					lower = true
+				}
+				continue
+			}
+			for _, e := range entries {
+				if e.Type()&fs.ModeSymlink != 0 {
+					continue
+				}
+				if spec.category == contract.MachineStorageCategoryReportsAndLogs {
+					if e.Type().IsRegular() {
+						items++
+					}
+				} else if e.IsDir() {
+					items++
+				}
 			}
 		}
 		buckets = append(buckets, contract.MachineStorageBucket{
@@ -129,7 +184,7 @@ func ScanStorageBreakdown(ctx context.Context, stateDir string) ([]contract.Mach
 			ItemCount:    items,
 		})
 		grandTotal += bytes
-		if lower {
+		if lower || !known {
 			anyLower = true
 		}
 	}
@@ -140,4 +195,35 @@ func ScanStorageBreakdown(ctx context.Context, stateDir string) ([]contract.Mach
 		return buckets[i].Bytes > buckets[j].Bytes
 	})
 	return buckets, grandTotal, anyLower
+}
+
+func hasSymlinkComponent(root, rel string) bool {
+	cur := root
+	for _, part := range stringsSplitRel(rel) {
+		cur = filepath.Join(cur, part)
+		st, err := os.Lstat(cur)
+		if err != nil {
+			return false
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func stringsSplitRel(rel string) []string {
+	clean := filepath.Clean(rel)
+	var parts []string
+	for clean != "." && clean != "" && clean != string(filepath.Separator) {
+		dir, base := filepath.Split(clean)
+		if base != "" {
+			parts = append(parts, base)
+		}
+		clean = filepath.Clean(dir)
+	}
+	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
+		parts[i], parts[j] = parts[j], parts[i]
+	}
+	return parts
 }

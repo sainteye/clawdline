@@ -14,7 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/whisper"
 )
 
-var voiceModelInstall = whisper.InstallDefaultModel
+var voiceModelInstall func(context.Context, *http.Client, string) (string, error)
 
 // voiceSetupRoute is the Settings tab's local installation surface. Reading
 // it performs no network request. POST downloads only the one pinned model;
@@ -32,14 +32,16 @@ func (s *Server) voiceSetupRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, reply)
 	case http.MethodPost:
-		expectedPath := whisper.DefaultModelPath("")
-		existedBefore := false
-		if expectedPath != "" {
-			if _, statErr := os.Lstat(expectedPath); statErr == nil {
-				existedBefore = true
-			}
+		var (
+			path    string
+			created bool
+			err     error
+		)
+		if voiceModelInstall != nil {
+			path, err = voiceModelInstall(r.Context(), http.DefaultClient, "")
+		} else {
+			path, created, err = whisper.InstallDefaultModelWithStatus(r.Context(), http.DefaultClient, "")
 		}
-		path, err := voiceModelInstall(r.Context(), http.DefaultClient, "")
 		if err != nil {
 			switch {
 			case errors.Is(err, whisper.ErrInstallBusy):
@@ -51,7 +53,7 @@ func (s *Server) voiceSetupRoute(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		if !existedBefore && path != "" && s.cfg.Dir != "" {
+		if created && path != "" && s.cfg.Dir != "" {
 			_ = install.RecordExternalArtifact(s.cfg.Dir, install.ArtifactWhisperModel, path, whisper.DefaultModel.SHA256)
 		}
 		writeJSON(w, voiceModelInstallReply{OK: true, Model: filepath.Base(path)})
