@@ -3561,6 +3561,11 @@
     "Note": true
   },
   {
+    "Name": "diagnostics.api_slow_detail_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "diagnostics.api_slow_rows",
     "Known": true,
     "Note": true

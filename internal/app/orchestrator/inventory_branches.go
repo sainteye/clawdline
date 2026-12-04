@@ -1,6 +1,9 @@
 package orchestrator
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type branchPresenceReader func(context.Context, string, string) (bool, bool)
 
@@ -22,12 +25,21 @@ func (b *Broker) branchPresence(records []Record) branchPresenceReader {
 			// retry the entire batch for every row. Individual reads retain
 			// the old unknown/error behavior, including on older Git builds
 			// or an argument list too large for the operating system.
+			start := time.Now()
 			presence, _ = b.Git.ReadBranchPresence(ctx, repo, requests[repo])
+			if t := inventoryTimingOf(ctx); t != nil {
+				t.BranchesMS += time.Since(start).Milliseconds()
+			}
 			readings[repo] = presence
 		}
 		if exists, known := presence[branch]; known {
 			return exists, true
 		}
-		return b.Git.BranchExists(ctx, repo, branch)
+		start := time.Now()
+		exists, ok := b.Git.BranchExists(ctx, repo, branch)
+		if t := inventoryTimingOf(ctx); t != nil {
+			t.BranchesMS += time.Since(start).Milliseconds()
+		}
+		return exists, ok
 	}
 }

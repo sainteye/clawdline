@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/botreadtrace"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -157,14 +158,18 @@ func (s *Service) FollowView(ctx context.Context, q pa.ReadViewRequest) (ReadVie
 			return page, nil
 		}
 	}
+	endWait := apiperformance.BeginLongPollWait(ctx)
 	timer := time.NewTimer(time.Duration(capacity.MaximumBotRefreshMilliseconds) * time.Millisecond)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
+		endWait()
 		return ReadViewResult{}, ctx.Err()
 	case <-urgent:
+		endWait()
 		return s.View(ctx, q)
 	case <-timer.C:
+		endWait()
 		changed, err := views.ChatChanged(ctx, page.View.Head)
 		if err != nil {
 			return ReadViewResult{}, err

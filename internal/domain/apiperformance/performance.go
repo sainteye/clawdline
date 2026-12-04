@@ -44,7 +44,7 @@ func HardLimits() map[string]int64 {
 		"minutes": MaxMinutes, "hours": MaxHours, "readers": MaxReaders, "active": MaxActive,
 		"query_bytes": MaxQueryBytes, "query_seconds": MaxQuerySeconds, "store": MaxStoreBytes,
 		"snapshot": MaxSnapshotBytes, "retention": MaxRetentionSeconds, "catchup": MaxCatchupSeconds,
-		"slow_rows": MaxSlowRows}
+		"slow_rows": MaxSlowRows, "slow_detail_bytes": MaxSlowDetailBytes}
 }
 
 // HistogramBoundsMS are inclusive upper bounds; the last bin is unbounded.
@@ -136,6 +136,7 @@ type event struct {
 	at                        time.Time
 	route                     string
 	caller                    string
+	detail                    string
 	status                    int
 	duration                  time.Duration
 	stream, cancelled, opened bool
@@ -286,6 +287,10 @@ func (h *history) observe(e event, routeCap int) {
 	if !h.Routes[e.route] && len(h.Routes) >= routeCap && floor(at, 60000) > floor(h.Watermark, 60000) {
 		h.prune(at)
 	}
+	rawRoute := e.route
+	if int64(len(rawRoute)) > h.bound("route_bytes") || rawRoute == "" {
+		rawRoute = "OTHER (overflow)"
+	}
 	if !h.Routes[e.route] {
 		if len(h.Routes) >= routeCap || int64(len(e.route)) > h.bound("route_bytes") || e.route == "" || e.route == "OTHER (overflow)" {
 			e.route = "OTHER (overflow)"
@@ -301,7 +306,7 @@ func (h *history) observe(e event, routeCap int) {
 		t.observe(e)
 		b.Routes[e.route] = t
 	}
-	h.recordSlow(at, e)
+	h.recordSlow(at, e, rawRoute)
 	h.prune(at)
 }
 
@@ -419,13 +424,16 @@ func (r *Runtime) Done() <-chan struct{} { return r.done }
 func (r *Runtime) Limit(name string) int64 { return r.limits[name] }
 
 type Operation struct {
-	runtime  *Runtime
-	start    time.Time
-	slot     int
-	route    string
-	caller   string
-	stream   bool
-	finished bool
+	runtime   *Runtime
+	start     time.Time
+	slot      int
+	route     string
+	caller    string
+	detail    string
+	waitNanos atomic.Int64
+	waiting   atomic.Bool
+	stream    bool
+	finished  bool
 }
 
 // Begin records active work without keeping a request, identifier or context.
@@ -464,12 +472,48 @@ func (o *Operation) SetCaller(caller string) {
 	}
 	c := sanitizeCaller(caller)
 	o.caller = c
+	o.publishMeta()
+}
+
+// SetDetail attaches a sanitized, privacy-free stage timing summary (e.g.
+// "repo=2ms ledger=15ms rows=820ms") for slow-request inspection.
+func (o *Operation) SetDetail(detail string) {
+	if o == nil || o.finished {
+		return
+	}
+	o.detail = sanitizeDetail(detail, int(o.runtime.Limit("slow_detail_bytes")))
+}
+
+// BeginWait marks an expected idle long-poll wait so the waiting period is not
+// reported as a stuck in-flight call or counted as slow server work. The
+// returned function must be called as soon as the wait ends (before post-wake work).
+func (o *Operation) BeginWait() func() {
+	if o == nil || o.finished {
+		return func() {}
+	}
+	start := time.Now()
+	o.waiting.Store(true)
+	o.publishMeta()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			o.waitNanos.Add(time.Since(start).Nanoseconds())
+			o.waiting.Store(false)
+			if !o.finished {
+				o.publishMeta()
+			}
+		})
+	}
+}
+
+func (o *Operation) publishMeta() {
 	if o.slot >= 0 {
 		o.runtime.activeMeta[o.slot].Store(&activeEntry{
 			startedMS: o.start.UnixMilli(),
 			route:     o.route,
-			caller:    c,
+			caller:    o.caller,
 			stream:    o.stream,
+			waiting:   o.waiting.Load(),
 		})
 	}
 }
@@ -479,14 +523,7 @@ func (o *Operation) OpenStream() {
 		return
 	}
 	o.stream = true
-	if o.slot >= 0 {
-		o.runtime.activeMeta[o.slot].Store(&activeEntry{
-			startedMS: o.start.UnixMilli(),
-			route:     o.route,
-			caller:    o.caller,
-			stream:    true,
-		})
-	}
+	o.publishMeta()
 	o.runtime.streams.Add(1)
 	o.runtime.offer(event{at: time.Now(), route: o.route, caller: o.caller, opened: true})
 }
@@ -517,7 +554,11 @@ func (o *Operation) DoneWithCaller(status int, cancelled bool, caller string) {
 	if o.stream {
 		r.streams.Add(-1)
 	}
-	r.offer(event{at: time.Now(), route: o.route, caller: o.caller, status: status, cancelled: cancelled, duration: time.Since(o.start), stream: o.stream})
+	work := time.Since(o.start) - time.Duration(o.waitNanos.Load())
+	if work < 0 {
+		work = 0
+	}
+	r.offer(event{at: time.Now(), route: o.route, caller: o.caller, detail: o.detail, status: status, cancelled: cancelled, duration: work, stream: o.stream})
 }
 
 func (r *Runtime) offer(e event) {

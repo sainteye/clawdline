@@ -110,53 +110,7 @@ func (s *Server) sessionAction(w http.ResponseWriter, r *http.Request) {
 	case "native-terminal":
 		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string { return "bad_request" }, func(w http.ResponseWriter, raw []byte) { s.nativeTerminalInput(ctx, w, id, raw) })
 	case "send":
-		// Pictures travel inside this body, so it may be large; past the Swift
-		// server's limit it is refused with that server's words.
-		s.sessionWrite(w, r, sendBodyLimit, func(size string, limit int64) string {
-			return fmt.Sprintf("That was %s bytes and the limit is %d. Send fewer or smaller pictures.", size, limit)
-		}, func(w http.ResponseWriter, raw []byte) {
-			var body contract.SendRequest
-			if err := json.Unmarshal(raw, &body); err != nil {
-				writeRefusal(w, http.StatusBadRequest, "bad_request", "that body is not a send")
-				return
-			}
-			if body.Text == "" && len(body.Images) == 0 {
-				writeRefusal(w, http.StatusBadRequest, "empty_text", "there is nothing to type")
-				return
-			}
-			ctx := ctx
-			// The terminal half of a send with pictures can take a few seconds per
-			// picture; the read of the machine before it keeps the ordinary bound.
-			if len(body.Images) > 0 {
-				var more context.CancelFunc
-				ctx, more = context.WithTimeout(requestContext, 45*time.Second)
-				defer more()
-			}
-			suffix, finish, err := s.prepareCodegraphSend(ctx, id, body.Conversation, body.Text)
-			if err != nil {
-				writeActionRefusal(w, err)
-				return
-			}
-			typed := body.Text
-			if suffix != "" {
-				if typed != "" {
-					typed += "\n\n"
-				}
-				typed += suffix
-			}
-			sent, err := s.actions().SendWithPictures(app.WithRemoteControlUserSubmission(ctx), id, typed, body.Images)
-			finish(err)
-			if err != nil {
-				writeGuidanceSendRefusal(w, err, suffix)
-				return
-			}
-			s.personWrote(ctx, r, sent, body.Text)
-			action := "typed"
-			if sent.Backend == session.BackendClaudeRemote {
-				action = "accepted"
-			}
-			writeJSON(w, contract.ActionResult{OK: true, ID: id, Action: action, CodegraphSuffix: suffix})
-		})
+		s.routeSessionSend(requestContext, ctx, w, r, id)
 	case "interrupt":
 		s.sessionWrite(w, r, keyBodyLimit, func(string, int64) string {
 			return "that body could not be read"

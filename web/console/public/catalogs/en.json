@@ -2417,6 +2417,8 @@
   "capacityRow.diagnostics.api_route_bytes.what": "The largest route shape, producer build label or query string accepted by API history. This bounds memory before parsing.",
   "capacityRow.diagnostics.api_routes.full": "New shapes are counted under Other. API requests continue, and the performance page shows the share without a separate route breakdown.",
   "capacityRow.diagnostics.api_routes.what": "Sanitized route shapes retained in this machine's API history. Request bodies, query values and identifiers are excluded.",
+  "capacityRow.diagnostics.api_slow_detail_bytes.full": "Extra bytes past the limit are truncated and disallowed characters are stripped before storing the slow-request row.",
+  "capacityRow.diagnostics.api_slow_detail_bytes.what": "Maximum length of the sanitized stage-timing summary attached to one slow-request log row.",
   "capacityRow.diagnostics.api_slow_rows.full": "The oldest slow request log entry is removed. Aggregated route histograms remain intact.",
   "capacityRow.diagnostics.api_slow_rows.what": "Recent individual completed non-stream HTTP requests that met or exceeded the slow threshold (500 ms), stored locally for latency diagnosis.",
   "capacityRow.diagnostics.api_snapshot.full": "The checkpoint is refused and storage reports unavailable. No oversized snapshot is written over the last successful checkpoint.",

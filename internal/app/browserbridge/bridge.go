@@ -1082,13 +1082,7 @@ func (b *Bridge) Poll(ctx context.Context, info HostInfo) []Command {
 	if len(b.queue) == 0 && !b.scopedCleanupReady(info) {
 		wake := b.wake
 		b.mu.Unlock()
-		timer := time.NewTimer(b.pollWait)
-		select {
-		case <-wake:
-		case <-timer.C:
-		case <-ctx.Done():
-		}
-		timer.Stop()
+		waitForPollWake(ctx, wake, b.pollWait)
 		b.mu.Lock()
 	}
 	if !b.acceptsHost(info) {

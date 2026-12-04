@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -136,9 +137,49 @@ var (
 		"declared_writes", "lease_scope", "stored_state", "cause", "target", "merged", "obligation", "settlement"}
 )
 
+type inventoryTimingKey struct{}
+
+// InventoryTiming records privacy-free stage durations for GET /v1/orchestrator/inventory.
+type InventoryTiming struct {
+	RepoMS      int64
+	LedgerMS    int64
+	OccupancyMS int64
+	BranchesMS  int64
+	RowsMS      int64
+	Records     int
+	Selected    int
+}
+
+// Summary formats stage timings with fixed ASCII labels for slow-request logs.
+func (t InventoryTiming) Summary() string {
+	return fmt.Sprintf("repo=%dms ledger=%dms occ=%dms branch=%dms rows=%dms sel=%d tot=%d",
+		t.RepoMS, t.LedgerMS, t.OccupancyMS, t.BranchesMS, t.RowsMS, t.Selected, t.Records)
+}
+
+// WithInventoryTiming attaches a caller-owned timing struct to ctx.
+func WithInventoryTiming(ctx context.Context, t *InventoryTiming) context.Context {
+	if t == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, inventoryTimingKey{}, t)
+}
+
+func inventoryTimingOf(ctx context.Context) *InventoryTiming {
+	if ctx == nil {
+		return nil
+	}
+	t, _ := ctx.Value(inventoryTimingKey{}).(*InventoryTiming)
+	return t
+}
+
 // ReadInventory builds the answer for one repository.
 func (b *Broker) ReadInventory(ctx context.Context, project string, claims []string) (Inventory, error) {
+	t := inventoryTimingOf(ctx)
+	repoStart := time.Now()
 	repo, err := b.repositoryOf(ctx, project)
+	if t != nil {
+		t.RepoMS = time.Since(repoStart).Milliseconds()
+	}
 	if err != nil {
 		return Inventory{}, err
 	}
@@ -198,7 +239,13 @@ func (b *Broker) rows(ctx context.Context, repo string) ([]InventoryRow, error) 
 // rowsMatching applies a caller's projection before reading Git cleanup facts.
 // Nil selects the full inventory, including settled disposal advice.
 func (b *Broker) rowsMatching(ctx context.Context, repo string, include func(Record) bool) ([]InventoryRow, error) {
+	t := inventoryTimingOf(ctx)
+	ledgerStart := time.Now()
 	records, bad, err := b.ledger(ctx)
+	if t != nil {
+		t.LedgerMS = time.Since(ledgerStart).Milliseconds()
+		t.Records = len(records)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -212,9 +259,25 @@ func (b *Broker) rowsMatching(ctx context.Context, repo string, include func(Rec
 		}
 		selected = append(selected, r)
 	}
+	if t != nil {
+		t.Selected = len(selected)
+	}
 	branches := b.branchPresence(selected)
+	var occBefore, branchBefore int64
+	if t != nil {
+		occBefore = t.OccupancyMS
+		branchBefore = t.BranchesMS
+	}
+	rowsStart := time.Now()
 	for _, r := range selected {
 		out = append(out, b.rowWithBranches(ctx, r, now, occupied, branches))
+	}
+	if t != nil {
+		totalRows := time.Since(rowsStart).Milliseconds()
+		nested := (t.OccupancyMS - occBefore) + (t.BranchesMS - branchBefore)
+		if totalRows > nested {
+			t.RowsMS = totalRows - nested
+		}
 	}
 	for _, u := range bad {
 		home := u.Repository

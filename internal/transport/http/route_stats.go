@@ -511,6 +511,17 @@ func (c *countingWriter) ClawdlineRefusalRule(rule string) {
 	}
 }
 
+// noteSlowDetail records a privacy-free stage timing breakdown on the current
+// request's performance operation so slow-request logs can show where time went.
+func noteSlowDetail(r *http.Request, detail string) {
+	if r == nil || detail == "" {
+		return
+	}
+	if slot, ok := r.Context().Value(callerSlotKey{}).(*callerSlot); ok && slot != nil && slot.op != nil {
+		slot.op.SetDetail(detail)
+	}
+}
+
 // logRefusal writes one daemon log line for every refused request: any
 // answer that carried a refusal code, and every 401 or 403 even without
 // one. Permission rules are checked against this log, so a refusal must

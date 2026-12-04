@@ -617,7 +617,10 @@ function SlowLogTable({
                     {r.cancelled ? <> <span className="slow-pill slow-pill-warn">{say("cancelledShort")}</span></> : null}
                   </td>
                   <td><code>{r.caller || "—"}</code></td>
-                  <td><code>{r.route}</code></td>
+                  <td>
+                    <code>{r.route}</code>
+                    {r.detail ? <div className="slow-detail">{r.detail}</div> : null}
+                  </td>
                   {showMachine ? <td>{r.machine || "—"}</td> : null}
                 </tr>
               ))}
