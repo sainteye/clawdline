@@ -144,6 +144,8 @@ var generatedDecoders = map[string]genDecoder{
 	"project-assistants.dev-server-start":         genDecodeProjectAssistantsDevServerStart,
 	"project-assistants.dev-server-stop":          genDecodeProjectAssistantsDevServerStop,
 	"project-assistants.dev-servers":              genDecodeProjectAssistantsDevServers,
+	"project-assistants.discovery":                genDecodeProjectAssistantsDiscovery,
+	"project-assistants.discovery-action":         genDecodeProjectAssistantsDiscoveryAction,
 	"project-assistants.dream-undo":               genDecodeProjectAssistantsDreamUndo,
 	"project-assistants.edit":                     genDecodeProjectAssistantsEdit,
 	"project-assistants.events":                   genDecodeProjectAssistantsEvents,
@@ -3863,6 +3865,102 @@ func genDecodeProjectAssistantsDevServers(b body) (plan, LocalRequest, bool) {
 	req := LocalRequest{Method: "GET", Path: path}
 	req.Query = b.genQuery(map[string]genValue{"machine_id": genValue{from: "key.machine_id"}})
 	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsDiscovery is the `project-assistants.discovery` row's decode.
+func genDecodeProjectAssistantsDiscovery(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "bot_id", "collection", "group", "machine_id", "offset", "project_id", "request", "round_id", "session", "type_filter"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("bot_id", genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("collection", genRule{kind: "string", enum: []string{"projects", "rounds", "findings", "discarded", "rules", "cards"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("group", genRule{kind: "string", enum: []string{"", "pending", "revisit", "judged"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("machine_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("offset", genRule{kind: "integer", min: genInt(0), max: genInt(9007199254740991)}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("project_id", genRule{kind: "string"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("round_id", genRule{kind: "string"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("type_filter", genRule{kind: "string", enum: []string{"", "ui", "efficiency", "capability", "clarity", "workflow"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b["bot_id"])) + "/discovery"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"collection": genValue{from: "collection"}, "group": genValue{from: "group"}, "machine_id": genValue{from: "machine_id"}, "offset": genValue{from: "offset"}, "project_id": genValue{from: "project_id"}, "round_id": genValue{from: "round_id"}, "type": genValue{from: "type_filter"}})
+	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsDiscoveryAction is the `project-assistants.discovery-action` row's decode.
+func genDecodeProjectAssistantsDiscoveryAction(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "action", "bot_id", "decision", "dont_raise", "id", "idempotency_key", "machine_id", "project_id", "reason", "request", "session", "topic", "version"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("action", genRule{kind: "string", enum: []string{"judge", "stop", "seen", "save_rule", "remove_rule"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("bot_id", genRule{kind: "string", checks: []func(string) bool{projectAssistantBotID}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("decision", genRule{kind: "string", enum: []string{"", "accept", "revisit", "reject", "undo"}}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("dont_raise", genRule{kind: "bool"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("id", genRule{kind: "string"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("idempotency_key", genRule{kind: "string", nonEmpty: true, checks: []func(string) bool{genRequestName}, sameAs: "request"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("machine_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("project_id", genRule{kind: "string"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("reason", genRule{kind: "string"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("topic", genRule{kind: "string"}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("version", genRule{kind: "integer", min: genInt(0), max: genInt(9007199254740991)}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := actionPlan(b, false)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistants/" + segment(genText(b["bot_id"])) + "/discovery"
+	req := LocalRequest{Method: "POST", Path: path}
+	req.Header = asDevice()
+	if v, sent := b.genSource(genValue{from: "idempotency_key"}); sent {
+		req.Header["Idempotency-Key"] = genText(v)
+	}
+	req.Body = b.genFields(map[string]genValue{"action": genValue{from: "action"}, "decision": genValue{from: "decision"}, "dont_raise": genValue{from: "dont_raise"}, "id": genValue{from: "id"}, "idempotency_key": genValue{from: "idempotency_key"}, "machine_id": genValue{from: "machine_id"}, "project_id": genValue{from: "project_id"}, "reason": genValue{from: "reason"}, "topic": genValue{from: "topic"}, "version": genValue{from: "version"}})
 	return p, req, true
 }
 

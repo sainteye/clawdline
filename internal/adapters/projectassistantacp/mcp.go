@@ -481,6 +481,7 @@ func (s *ownedMCPServer) request(ctx context.Context, f frame) (any, error) {
 		if background, ok := s.tools.(app.BackgroundTools); ok && background.BackgroundAvailable() {
 			list = append(list, mcpBackgroundTool())
 		}
+		list = append(list, s.discoveryTools()...)
 		if team, ok := s.tools.(app.TeamTools); ok && team.TeamAvailable(ctx) == nil {
 			list = append(list, mcpTeamTools()...)
 		}
@@ -556,6 +557,9 @@ func mcpToolResult(value any, failed bool) any {
 
 // callTool runs one tools/call by name.
 func (s *ownedMCPServer) callTool(ctx context.Context, name string, arguments json.RawMessage) (any, error) {
+	if name == discoverProjectTool || name == recordDiscoveryTool {
+		return s.discoveryTool(ctx, name, arguments)
+	}
 	if name == "manage_project_charter" {
 		return s.manageProjectCharterTool(ctx, arguments)
 	}

@@ -1,0 +1,301 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/sainteye/clawdline/internal/domain/work"
+)
+
+const workV2DiscoverySchema = `
+CREATE TABLE IF NOT EXISTS discovery_rounds (
+  id TEXT PRIMARY KEY, machine TEXT NOT NULL, bot TEXT NOT NULL,
+  project_id TEXT NOT NULL, project_path TEXT NOT NULL, project_name TEXT NOT NULL,
+  focus TEXT NOT NULL, sources TEXT NOT NULL, card_message_id TEXT NOT NULL,
+  time_budget INTEGER NOT NULL, looking_at TEXT NOT NULL DEFAULT '', seen_at DATETIME,
+  stop_requested_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS discovery_rounds_bot ON discovery_rounds(machine, bot, project_id);
+CREATE TABLE IF NOT EXISTS discovery_profiles (
+  machine TEXT NOT NULL, project_id TEXT NOT NULL, data TEXT NOT NULL,
+  PRIMARY KEY(machine, project_id)
+);
+CREATE TABLE IF NOT EXISTS discovery_rules (
+  machine TEXT NOT NULL, project_id TEXT NOT NULL, id TEXT NOT NULL,
+  topic TEXT NOT NULL, reason TEXT NOT NULL,
+  PRIMARY KEY(machine, project_id, id), UNIQUE(machine, project_id, topic)
+);
+CREATE TABLE IF NOT EXISTS discovery_findings (
+  proposal_id TEXT PRIMARY KEY REFERENCES work_v2_proposals(id),
+  round_id TEXT NOT NULL REFERENCES discovery_rounds(id), data TEXT NOT NULL,
+  revisit INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS discovery_findings_round ON discovery_findings(round_id, proposal_id);
+CREATE TABLE IF NOT EXISTS discovery_discarded (
+  round_id TEXT NOT NULL REFERENCES discovery_rounds(id), id TEXT NOT NULL,
+  title TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(round_id, id)
+);
+`
+
+func (s *Store) DiscoveryProfile(ctx context.Context, machine, project string) (*work.DiscoveryProfile, error) {
+	var raw []byte
+	err := s.rd.QueryRowContext(ctx, `SELECT data FROM discovery_profiles WHERE machine=? AND project_id=?`, machine, project).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var p work.DiscoveryProfile
+	return &p, json.Unmarshal(raw, &p)
+}
+
+func (s *Store) SaveDiscoveryProfile(ctx context.Context, machine, project string, p work.DiscoveryProfile) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return s.WriteWorkV2(ctx, func(t *WorkV2Tx) error {
+		return t.discoveryWrite(`INSERT INTO discovery_profiles(machine,project_id,data) VALUES(?,?,?)
+			ON CONFLICT(machine,project_id) DO UPDATE SET data=excluded.data`, machine, project, raw)
+	})
+}
+
+func (t *WorkV2Tx) discoveryWrite(query string, args ...any) error {
+	r, err := t.tx.ExecContext(t.ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	n, err := r.RowsAffected()
+	t.wrote += n
+	return err
+}
+
+func (s *Store) DiscoveryRules(ctx context.Context, machine, project string, offset, limit int) ([]work.DiscoveryRule, error) {
+	rows, err := s.rd.QueryContext(ctx, `SELECT id,topic,reason FROM discovery_rules WHERE machine=? AND project_id=? ORDER BY topic,id LIMIT ? OFFSET ?`, machine, project, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []work.DiscoveryRule{}
+	for rows.Next() {
+		var r work.DiscoveryRule
+		if err := rows.Scan(&r.ID, &r.Topic, &r.Reason); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (t *WorkV2Tx) PutDiscoveryRule(machine, project string, r work.DiscoveryRule) error {
+	return t.discoveryWrite(`INSERT INTO discovery_rules(machine,project_id,id,topic,reason) VALUES(?,?,?,?,?)
+		ON CONFLICT(machine,project_id,topic) DO UPDATE SET reason=excluded.reason`,
+		machine, project, r.ID, work.NormalizeDiscoveryTopic(r.Topic), r.Reason)
+}
+
+func (t *WorkV2Tx) RemoveDiscoveryRule(machine, project, id string) error {
+	return t.discoveryWrite(`DELETE FROM discovery_rules WHERE machine=? AND project_id=? AND id=?`, machine, project, id)
+}
+
+// DiscoveryWorker resolves the Project from the admitted task and only
+// allows the matching worker to write while that task holds its queue slot.
+func (t *WorkV2Tx) DiscoveryWorker(machine, owner, round, worker string) (project, path string, err error) {
+	err = t.tx.QueryRowContext(t.ctx, `SELECT d.project_id,d.project_path FROM discovery_rounds d
+		JOIN project_assistant_background_tasks b ON b.machine=d.machine AND b.bot=d.bot AND b.task=d.id
+		WHERE d.machine=? AND d.bot=? AND d.id=? AND b.worker=? AND b.state='active' AND d.stop_requested_at IS NULL`,
+		machine, owner, round, worker).Scan(&project, &path)
+	return
+}
+
+func (t *WorkV2Tx) DiscoveryRuleMatches(machine, project, topic string) (bool, error) {
+	var matches bool
+	err := t.tx.QueryRowContext(t.ctx, `SELECT EXISTS(SELECT 1 FROM discovery_rules
+		WHERE machine=? AND project_id=? AND topic=?)`, machine, project, work.NormalizeDiscoveryTopic(topic)).Scan(&matches)
+	return matches, err
+}
+
+func (t *WorkV2Tx) DiscoveryProgress(round, lookingAt string) error {
+	return t.discoveryWrite(`UPDATE discovery_rounds SET looking_at=? WHERE id=?`, lookingAt, round)
+}
+
+func (t *WorkV2Tx) DiscoveryDiscard(c work.DiscoveryCandidate) error {
+	return t.discoveryWrite(`INSERT INTO discovery_discarded(round_id,id,title,reason) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`,
+		c.RoundID, c.ID, c.Title, c.Reason)
+}
+
+func (t *WorkV2Tx) DiscoverySubmitted(round, id string) (string, error) {
+	var result string
+	err := t.tx.QueryRowContext(t.ctx, `
+		SELECT '' FROM discovery_findings WHERE round_id=? AND proposal_id=?
+		UNION ALL SELECT reason FROM discovery_discarded WHERE round_id=? AND id=?`, round, id, round, id).Scan(&result)
+	return result, err
+}
+
+func (t *WorkV2Tx) CreateDiscoveryProposal(p work.ProposalV2, f work.DiscoveryFinding) error {
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	if err := t.insertProposal(p); err != nil {
+		return err
+	}
+	return t.discoveryWrite(`INSERT INTO discovery_findings(proposal_id,round_id,data) VALUES(?,?,?)`, p.ID, f.RoundID, raw)
+}
+
+func (t *WorkV2Tx) IsDiscoveryProposal(id string) (bool, error) {
+	var exists bool
+	err := t.tx.QueryRowContext(t.ctx, `SELECT EXISTS(SELECT 1 FROM discovery_findings WHERE proposal_id=?)`, id).Scan(&exists)
+	return exists, err
+}
+
+func (t *WorkV2Tx) DiscoveryFinding(machine, bot, id string) (work.DiscoveryFinding, error) {
+	var f work.DiscoveryFinding
+	var raw []byte
+	err := t.tx.QueryRowContext(t.ctx, `SELECT f.data FROM discovery_findings f JOIN discovery_rounds d ON d.id=f.round_id
+		WHERE d.machine=? AND d.bot=? AND f.proposal_id=?`, machine, bot, id).Scan(&raw)
+	if err != nil {
+		return f, err
+	}
+	err = json.Unmarshal(raw, &f)
+	return f, err
+}
+
+func (t *WorkV2Tx) SetDiscoveryJudgment(id string, revisit bool, reason string) error {
+	return t.discoveryWrite(`UPDATE discovery_findings SET revisit=?,reason=? WHERE proposal_id=?`, revisit, reason, id)
+}
+
+// DiscoverySeen acknowledges the completion marks visible to this Bot.
+// Rounds still running or still waiting for a judgment keep their mark.
+func (t *WorkV2Tx) DiscoverySeen(machine, bot string, now time.Time) error {
+	return t.discoveryWrite(`UPDATE discovery_rounds AS d SET seen_at=? WHERE machine=? AND bot=? AND seen_at IS NULL
+		AND EXISTS(SELECT 1 FROM project_assistant_background_tasks b WHERE b.machine=d.machine AND b.bot=d.bot AND b.task=d.id AND b.state='succeeded')
+		AND NOT EXISTS(SELECT 1 FROM discovery_findings f JOIN work_v2_proposals p ON p.id=f.proposal_id
+			WHERE f.round_id=d.id AND p.state='pending' AND f.revisit=0)`, now, machine, bot)
+}
+
+const discoveryRoundFrom = ` FROM discovery_rounds d JOIN project_assistant_background_tasks b
+ ON b.machine=d.machine AND b.bot=d.bot AND b.task=d.id
+ LEFT JOIN (
+ SELECT f.round_id,
+ sum(CASE WHEN p.state='pending' AND f.revisit=0 THEN 1 ELSE 0 END) pending,
+ sum(CASE WHEN p.state='accepted' THEN 1 ELSE 0 END) accepted,
+ count(*) found
+ FROM discovery_findings f JOIN work_v2_proposals p ON p.id=f.proposal_id
+ GROUP BY f.round_id
+ ) AS tally ON tally.round_id=d.id`
+
+func (s *Store) DiscoveryProjects(ctx context.Context, machine, bot string) ([]work.DiscoveryProject, error) {
+	rows, err := s.rd.QueryContext(ctx, `SELECT d.project_id, max(d.project_name), sum(coalesce(tally.pending,0)), count(*),
+		max(b.state IN ('waiting','active')),
+		max(b.state='succeeded' AND d.seen_at IS NULL AND coalesce(tally.pending,0)=0)`+
+		discoveryRoundFrom+` WHERE d.machine=? AND d.bot=? GROUP BY d.project_id ORDER BY 3 DESC, 2, 1`, machine, bot)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []work.DiscoveryProject{}
+	for rows.Next() {
+		var p work.DiscoveryProject
+		if err := rows.Scan(&p.ID, &p.Name, &p.Pending, &p.Rounds, &p.Running, &p.Unseen); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DiscoveryRounds(ctx context.Context, machine, bot, project string, offset, limit int) ([]work.DiscoveryRound, error) {
+	return s.discoveryRounds(ctx, machine, bot, project, "", offset, limit)
+}
+
+func (s *Store) DiscoveryCards(ctx context.Context, machine, bot, messageIDs string, offset, limit int) ([]work.DiscoveryRound, error) {
+	return s.discoveryRounds(ctx, machine, bot, "", messageIDs, offset, limit)
+}
+
+func (s *Store) discoveryRounds(ctx context.Context, machine, bot, project, messageIDs string, offset, limit int) ([]work.DiscoveryRound, error) {
+	rows, err := s.rd.QueryContext(ctx, `SELECT d.id,d.project_id,d.project_name,d.focus,d.sources,d.card_message_id,
+		b.started_at,b.ended_at,d.seen_at,d.time_budget,b.state,d.looking_at,
+		coalesce(tally.found,0),coalesce(tally.pending,0),coalesce(tally.accepted,0),
+		(SELECT count(*) FROM discovery_discarded WHERE round_id=d.id)`+
+		discoveryRoundFrom+` WHERE d.machine=? AND d.bot=? AND (?='' OR d.project_id=?)
+		AND (?='' OR d.card_message_id IN (SELECT value FROM json_each(?)))
+		ORDER BY b.order_id DESC LIMIT ? OFFSET ?`, machine, bot, project, project, messageIDs, messageIDs, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []work.DiscoveryRound{}
+	for rows.Next() {
+		var r work.DiscoveryRound
+		var sources []byte
+		if err := rows.Scan(&r.ID, &r.ProjectID, &r.ProjectName, &r.Focus, &sources, &r.CardMessageID,
+			&r.StartedAt, &r.EndedAt, &r.SeenAt, &r.TimeBudget, &r.Status, &r.Progress.LookingAt,
+			&r.Progress.Found, &r.Pending, &r.Accepted, &r.Progress.Discarded); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(sources, &r.Sources); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DiscoveryProposals(ctx context.Context, machine, bot, project, kind, group, after string, limit int) ([]work.DiscoveryProposal, error) {
+	rows, err := s.rd.QueryContext(ctx, `SELECT p.id,p.title,f.data,p.state,f.revisit,f.reason,p.accepted_work_id,
+		coalesce(w.phase='done' AND (
+			SELECT coalesce(json_extract(e.payload,'$.deployment'),'') <> '' FROM work_v2_events e
+			WHERE e.work_id=w.id AND e.kind='item.phase_changed' AND json_extract(e.payload,'$.to')='done'
+			ORDER BY e.seq DESC LIMIT 1
+		),0),p.version
+		FROM discovery_findings f JOIN discovery_rounds d ON d.id=f.round_id
+		JOIN work_v2_proposals p ON p.id=f.proposal_id LEFT JOIN work_v2_items w ON w.id=p.accepted_work_id
+		LEFT JOIN work_v2_proposals cursor ON cursor.id=?
+		WHERE d.machine=? AND d.bot=? AND d.project_id=?
+		AND (?='' OR json_extract(CAST(f.data AS TEXT),'$.type')=?)
+		AND (?='' OR (p.created_at,p.id)<(cursor.created_at,cursor.id))
+		AND CASE ? WHEN 'pending' THEN p.state='pending' AND f.revisit=0
+			WHEN 'revisit' THEN p.state='pending' AND f.revisit=1
+			WHEN 'judged' THEN p.state<>'pending' ELSE 0 END
+		ORDER BY p.created_at DESC,p.id DESC LIMIT ?`, after, machine, bot, project, kind, kind, after, group, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []work.DiscoveryProposal{}
+	for rows.Next() {
+		var p work.DiscoveryProposal
+		var data []byte
+		if err := rows.Scan(&p.ID, &p.Title, &data, &p.State, &p.Revisit, &p.Reason, &p.WorkID, &p.Deployed, &p.Version); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &p.Finding); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DiscoveryDiscarded(ctx context.Context, machine, bot, round string, offset, limit int) ([]work.DiscoveryCandidate, error) {
+	rows, err := s.rd.QueryContext(ctx, `SELECT c.id,c.title,c.reason,c.round_id
+		FROM discovery_discarded c JOIN discovery_rounds d ON d.id=c.round_id
+		WHERE d.machine=? AND d.bot=? AND d.id=? ORDER BY c.rowid LIMIT ? OFFSET ?`, machine, bot, round, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []work.DiscoveryCandidate{}
+	for rows.Next() {
+		var c work.DiscoveryCandidate
+		if err := rows.Scan(&c.ID, &c.Title, &c.Reason, &c.RoundID); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

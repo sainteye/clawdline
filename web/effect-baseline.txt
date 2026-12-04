@@ -119,7 +119,6 @@ web/console/src/pages/work/WorkV2.tsx	16	0	5
 web/console/src/pages/work/board-motion.ts	2	0	0
 web/console/src/pages/work/useReferenceImage.ts	2	0	2
 web/console/src/project-assistants/ArtifactRename.tsx	2	0	0
-web/console/src/project-assistants/ArtifactWorkspace.tsx	2	0	0
 web/console/src/project-assistants/BackgroundTasks.tsx	2	0	0
 web/console/src/project-assistants/BotAvatar.tsx	1	0	0
 web/console/src/project-assistants/BotBrowser.tsx	2	0	1
@@ -150,6 +149,9 @@ web/console/src/project-assistants/ConnectorCredential.tsx	1	0	0
 web/console/src/project-assistants/ContextMenu.tsx	1	0	0
 web/console/src/project-assistants/DecisionCard.tsx	4	0	2
 web/console/src/project-assistants/DevServers.tsx	4	0	0
+web/console/src/project-assistants/DiscoveryEvidence.tsx	1	0	0
+web/console/src/project-assistants/DiscoveryInbox.tsx	1	0	0
+web/console/src/project-assistants/DiscoveryWorkspace.tsx	1	0	0
 web/console/src/project-assistants/ExchangePanel.tsx	4	0	1
 web/console/src/project-assistants/GroupMessageRow.tsx	1	0	0
 web/console/src/project-assistants/GroupRoom.tsx	7	0	1
@@ -182,6 +184,7 @@ web/console/src/project-assistants/UnsentRetry.tsx	1	0	0
 web/console/src/project-assistants/WorkResultCard.tsx	2	0	1
 web/console/src/project-assistants/WorkingIndicator.tsx	1	0	0
 web/console/src/project-assistants/WorkingTransition.tsx	2	0	0
+web/console/src/project-assistants/WorkspaceDialog.tsx	2	0	0
 web/console/src/project-assistants/bot-viewing.ts	0	1	0
 web/console/src/project-assistants/chat-attachments.ts	2	0	1
 web/console/src/project-assistants/chat-background-tasks.ts	2	0	0
@@ -194,6 +197,7 @@ web/console/src/project-assistants/chat-read-cursor.ts	1	0	1
 web/console/src/project-assistants/chat-read-paint.ts	2	0	0
 web/console/src/project-assistants/chat-read.ts	3	0	1
 web/console/src/project-assistants/chat-send.ts	3	0	2
+web/console/src/project-assistants/discovery-reads.ts	1	0	0
 web/console/src/project-assistants/message-arrivals.ts	1	0	0
 web/console/src/project-assistants/message-focus.ts	1	0	0
 web/console/src/project-assistants/roster-feedback.ts	2	0	0

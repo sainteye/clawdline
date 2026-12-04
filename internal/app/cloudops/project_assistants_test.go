@@ -124,6 +124,20 @@ func projectAssistantOperationCases() []operationCase {
 		c.body = body
 		out = append(out, c)
 	}
+	readDiscovery := map[string]any{"type": "project-assistants.discovery", "session": MachineReplySession,
+		"request": "case-discovery", "machine_id": "mac-01", "bot_id": "bot", "collection": "projects",
+		"project_id": "", "round_id": "", "group": "", "type_filter": "", "offset": 0}
+	judgment := map[string]any{"machine_id": "mac-01", "idempotency_key": "case-discovery-action", "action": "judge",
+		"project_id": "project", "id": "finding", "topic": "", "reason": "", "decision": "accept", "dont_raise": false, "version": 1}
+	judgmentBody, _ := json.Marshal(judgment)
+	judgment["type"], judgment["session"], judgment["request"], judgment["bot_id"] = "project-assistants.discovery-action", MachineReplySession, "case-discovery-action", "bot"
+	out = append(out,
+		operationCase{word: "project-assistants.discovery", name: "read:case-discovery", method: "GET", path: "/v1/project-assistants/bot/discovery",
+			session: MachineReplySession, body: readDiscovery, query: map[string]string{"machine_id": "mac-01", "collection": "projects", "project_id": "",
+				"round_id": "", "group": "", "type": "", "offset": "0"}, answers: &router{body: `{"contract_version":"project-assistants.v1"}`}},
+		operationCase{word: "project-assistants.discovery-action", name: "action:case-discovery-action", method: "POST", path: "/v1/project-assistants/bot/discovery",
+			session: MachineReplySession, body: judgment, body2: string(judgmentBody), answers: &router{body: `{"contract_version":"project-assistants.v1"}`}},
+	)
 	return append(append(append(out, projectAssistantGroupOperationCases()...), projectAssistantServerOperationCases()...), projectAssistantCommandOperationCases()...)
 }
 
@@ -143,7 +157,7 @@ func projectAssistantRows(t *testing.T) []cloudvocab.Operation {
 			out = append(out, row)
 		}
 	}
-	if len(out) != 96 {
+	if len(out) != 98 {
 		t.Fatalf("Bot vocabulary has %d words", len(out))
 	}
 	return out

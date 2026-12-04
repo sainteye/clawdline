@@ -8,3 +8,6 @@ const (
 	BotsDispatchedStripRows        = "bots.dispatched_strip_rows"
 	BotsCompletionWakeRetrySeconds = "bots.completion_wake_retry_seconds"
 )
+
+const MaximumDiscoveryPageRows = 3
+const BotDiscoveryPageRows = "bots.discovery_page_rows"

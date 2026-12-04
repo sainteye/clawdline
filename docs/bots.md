@@ -1094,3 +1094,36 @@ This seeds the roster journal from existing Bot identities without enabling
 execution or constructing a provider. Bots are on unless the setting says
 otherwise; a fresh installation whose setting is off keeps no Bot schema until
 Bots are turned on. The borrowed read pool remains query-only.
+
+## Discovery inbox
+
+Ask a Bot to discover improvements for a registered Project. The first
+round uses the surface and sources you agree on in chat. If a site needs
+sign-in, take over its browser tab and sign in there. The Bot saves the
+Project's answers and runs discovery in a background thread. One card in
+the chat shows what the round has found and discarded as it works.
+
+Open **Discovery** in the chat header to compare evidence and a mockup.
+On a phone, open a finding from the list and switch between **Before**
+and **After mockup**. Each Bot's badge counts pending judgments across
+its Projects. **Worth doing** creates a Board item. You can immediately
+undo this while the linked item is still untouched. **Revisit** sets a
+finding aside. When rejecting one, you can save its topic under **Don't
+raise again** for the whole Project. Round history shows rejected
+candidates and their reasons.
+
+The source owns the Project profile, excluded topics, and durable round
+and finding records. A finding is a Work v2 proposal with its discovery
+evidence attached. Worker admission and round creation share a
+transaction. The round reads the background task's lifecycle, while
+submission and judgment are checked and written where the proposal
+lives. A paired console uses the same reads and judgments over Cloud
+when the source provides API 144.
+
+Discovery keeps its store tables and service together, with the Board owning
+proposal acceptance and the resulting work item. The two MCP tools register
+as one feature group, and both Cloud operations use the Bot's discovery
+route. The workspace and round card provide a header entry with an icon,
+badge, running state and open action. The chat header owns placement and
+focus. A future extension runtime would still need a reviewed capability
+boundary for data, tools and UI.

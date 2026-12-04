@@ -85,7 +85,8 @@ import (
 // The person's pre-run computer approval and the latest agent view preview arrive at API 140.
 // The batch Session role snapshot route is reachable from API 141.
 // The standalone verification records and their routes are removed at API 142.
-const APILevel = 143
+// The Bot discovery inbox and its Cloud reads and judgments arrive at API 144.
+const APILevel = 144
 
 // Route is one pattern this daemon registers. Method is "*" for a handler
 // that judges the method itself, which today is every one of them: Go's mux
