@@ -5995,6 +5995,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "browser.shot_retention_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 86400,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/browserlaunch.BrowserShotRetentionSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "browser.stdin_text_bytes",
     "Class": "buffer",
     "Unit": "bytes",
@@ -14957,6 +14976,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "diagnostics.reports_total_bytes",
+    "Class": "cache",
+    "Unit": "bytes",
+    "Limit": 268435456,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/turnreport.ReportsTotalBytesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "diagnostics.route_latency_samples",
     "Class": "observation",
     "Unit": "rows",
@@ -15548,6 +15586,25 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/adapters/logs.maxSegments"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "log.service_bytes",
+    "Class": "diagnostic_log",
+    "Unit": "bytes",
+    "Limit": 10485760,
+    "WarnAt": 0,
+    "AtLimit": "rotate",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/logs.ServiceLogRotateBytesLimit"
     ]
   },
   {

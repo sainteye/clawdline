@@ -306,6 +306,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `browser.result_bytes` | 6291456 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.scoped_tabs` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `browser.session_choices` | 256 | `rows` | `refuse` | `diagnostics, sender` | — |
+| `browser.shot_retention_seconds` | 86400 | `seconds` | `expire` | `diagnostics` | — |
 | `browser.stdin_text_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.upload_file_bytes` | 49152 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `browser.viewport_height` | 2160 | `pixels` | `refuse` | `diagnostics, sender` | — |
@@ -765,6 +766,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `diagnostics.refusal_store` | 33554432 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.refusal_target_bytes` | 256 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.report_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `diagnostics.reports_total_bytes` | 268435456 | `bytes` | `evict_oldest` | `diagnostics` | — |
 | `diagnostics.route_latency_samples` | 256 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `diagnostics.route_stat_keys` | 512 | `rows` | `coalesce` | `diagnostics` | — |
 | `dispatch.also_work_ids` | 7 | `rows` | `refuse` | `diagnostics, sender` | — |
@@ -795,6 +797,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `iterm.viewer_open_seconds` | 20 | `seconds` | `refuse` | `diagnostics, log` | — |
 | `leases.queue` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `log.daemon` | 10485760 | `bytes` | `rotate` | `diagnostics, notice` | — |
+| `log.service_bytes` | 10485760 | `bytes` | `rotate` | `diagnostics` | — |
 | `memory.archive_entries` | 512 | `rows` | `refuse` | `diagnostics, health` | — |
 | `memory.classification_bytes` | 256 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `memory.description_bytes` | 512 | `bytes` | `refuse` | `diagnostics, sender` | — |

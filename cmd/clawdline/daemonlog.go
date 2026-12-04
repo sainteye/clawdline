@@ -22,6 +22,9 @@ import (
 // opened keeps logging to stderr, and the register's row says the log is not
 // being measured.
 func daemonLog(cfg config.Config) {
+	if _, err := logs.RotateServiceLogOnStartup(cfg.Dir, logs.ServiceLogRotateBytesLimit); err != nil {
+		log.Printf("log: could not rotate service.log on startup: %v", err)
+	}
 	w, err := logs.Open(cfg.Dir, foreignDirs()...)
 	if err != nil {
 		log.Printf("log: staying on stderr, because the log directory could not be opened: %v", err)

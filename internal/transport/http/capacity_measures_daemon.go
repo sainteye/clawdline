@@ -73,6 +73,8 @@ func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
 			}
 			return w.(*logs.Writer).Reading()
 		},
+		"log.service_bytes":               noteReading("startup rotation threshold for Unix service.log to service.previous.log"),
+		"diagnostics.reports_total_bytes": noteReading("combined byte budget for stored HTML reports under reports/; oldest removed first"),
 		capacity.DevicesList: func() capacity.Reading {
 			g := s.gate()
 			if g.files == nil {

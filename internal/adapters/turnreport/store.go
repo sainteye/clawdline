@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"time"
 )
 
 // Where a report is kept, so the daemon on this machine can answer it at
@@ -38,6 +40,11 @@ const generatorMarker = `<meta name="generator" content="clawdline report">`
 // servedLimit is the largest page the daemon answers: the report's own
 // reportLimit of text, its JSON escaping, and the page around it.
 const servedLimit = 48 << 20
+
+// ReportsTotalBytesLimit caps the combined byte size of stored HTML reports
+// under <state>/reports/; oldest reports are pruned first while always keeping
+// the newest report.
+const ReportsTotalBytesLimit int64 = 256 << 20
 
 var idPattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{32}$`)
 
@@ -103,4 +110,80 @@ func ReadStored(stateDir, id string) ([]byte, error) {
 		return nil, ErrNoReport
 	}
 	return data, nil
+}
+
+type storedReportEntry struct {
+	name  string
+	size  int64
+	mtime time.Time
+}
+
+// PruneStored removes the oldest valid report directories under
+// <stateDir>/reports/ until their combined page size is within limitBytes.
+// It always retains at least the newest report and refuses symlinked roots.
+func PruneStored(stateDir string, limitBytes int64) (removed int, freedBytes int64, err error) {
+	if stateDir == "" || limitBytes <= 0 {
+		return 0, 0, nil
+	}
+	dirPath := ReportsDir(stateDir)
+	info, err := os.Lstat(dirPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, 0, nil
+		}
+		return 0, 0, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return 0, 0, nil
+	}
+	rootDir, err := os.OpenRoot(dirPath)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rootDir.Close()
+	dirFile, err := rootDir.Open(".")
+	if err != nil {
+		return 0, 0, err
+	}
+	entries, err := dirFile.ReadDir(-1)
+	_ = dirFile.Close()
+	if err != nil {
+		return 0, 0, err
+	}
+	var items []storedReportEntry
+	var total int64
+	for _, entry := range entries {
+		name := entry.Name()
+		if !ValidID(name) {
+			continue
+		}
+		st, err := rootDir.Lstat(name)
+		if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		pageSt, err := rootDir.Lstat(name + "/" + PageName)
+		if err != nil || !pageSt.Mode().IsRegular() {
+			continue
+		}
+		items = append(items, storedReportEntry{name: name, size: pageSt.Size(), mtime: pageSt.ModTime()})
+		total += pageSt.Size()
+	}
+	if total <= limitBytes || len(items) <= 1 {
+		return 0, 0, nil
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].mtime.Equal(items[j].mtime) {
+			return items[i].name < items[j].name
+		}
+		return items[i].mtime.Before(items[j].mtime)
+	})
+	for i := 0; i < len(items)-1 && total > limitBytes; i++ {
+		if rmErr := rootDir.RemoveAll(items[i].name); rmErr != nil {
+			continue
+		}
+		total -= items[i].size
+		freedBytes += items[i].size
+		removed++
+	}
+	return removed, freedBytes, nil
 }

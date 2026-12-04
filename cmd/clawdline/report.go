@@ -105,6 +105,9 @@ func runReport(stdout, stderr io.Writer, args []string, now time.Time, getenv fu
 		fmt.Fprintln(stderr, cliCopy("workflow", "report.clawdline_report", "clawdline report:"), err)
 		return 1
 	}
+	if id != "" {
+		_, _, _ = turnreport.PruneStored(config.Dir(), turnreport.ReportsTotalBytesLimit)
+	}
 	for p := range notes {
 		if !c.Has(p) {
 			fmt.Fprintf(stderr, cliCopy("workflow", "report.clawdline_report_a_note_names_s_which_this", "clawdline report: a note names %s, which this turn's commits do not touch\n"), p)

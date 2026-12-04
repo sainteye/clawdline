@@ -37,6 +37,8 @@ fi
 data_root=${XDG_DATA_HOME:-$HOME/.local/share}/clawdline-next
 release=$data_root/releases/$commit
 mkdir -p "$data_root/releases"
+exec 9>"$data_root/.deploy.lock"
+flock 9
 
 HEAVY_HANDOFF=0 tools/check-worktrees.sh --ephemeral --rev "$commit" -- \
   tools/heavy.sh tools/build-linux-user-release.sh "$release" "$commit" ${dev_args[@]+"${dev_args[@]}"}
@@ -125,4 +127,36 @@ done
 trap - ERR
 
 pid=$(systemctl --user show clawdline-next.service -p MainPID --value)
+running_exe=""
+if [ -n "$pid" ] && [ "$pid" != 0 ] && [ -L "/proc/$pid/exe" ]; then
+  running_exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)
+fi
+
+prev_record=$data_root/releases/.previous-source-release
+keep_previous=""
+if [ -n "$previous" ] && [ "$previous" != "$release" ]; then
+  prev_base=$(basename "$previous")
+  if [[ "$prev_base" =~ ^[0-9a-f]{40}$ ]] && [ -d "$data_root/releases/$prev_base" ]; then
+    printf '%s\n' "$prev_base" > "$prev_record"
+    keep_previous="$prev_base"
+  fi
+elif [ -f "$prev_record" ]; then
+  keep_previous=$(head -n 1 "$prev_record" | tr -d '\r\n')
+fi
+
+prune_old_source_releases() {
+  local d base
+  for d in "$data_root"/releases/*; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    base=$(basename "$d")
+    [[ "$base" =~ ^[0-9a-f]{40}$ ]] || continue
+    [ "$base" = "$commit" ] && continue
+    [ -n "$keep_previous" ] && [ "$base" = "$keep_previous" ] && continue
+    if [ -n "$running_exe" ] && [[ "$running_exe" == "$d/"* ]]; then
+      continue
+    fi
+    rm -rf "$d" || true
+  done
+}
+prune_old_source_releases
 echo "deployed $commit; daemon pid $pid; console 200 on port $port"

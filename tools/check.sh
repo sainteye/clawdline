@@ -86,7 +86,11 @@ trim_go_cache_on_exit() {
   fi
   exit "$status"
 }
-if [ "$plan_only" != yes ]; then trap trim_go_cache_on_exit EXIT; fi
+if [ "$plan_only" != yes ]; then
+  trap trim_go_cache_on_exit EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+fi
 
 # A Root callback's default private Go cache is replaceable by a source-owned
 # Project cache. Explicit cache overrides and isolated verification stay private.
@@ -130,7 +134,28 @@ if [ "$quick" = yes ]; then
 fi
 
 tmp=${TMPDIR:-/tmp}
+sweep_stale_check_logs() {
+  local now d owner_pid created age
+  now=$(date +%s)
+  for d in "${tmp%/}"/clawdline-check.*; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    [ -f "$d/.owner" ] && [ ! -L "$d/.owner" ] || continue
+    owner_pid="" created=""
+    while IFS='=' read -r k v; do
+      case "$k" in pid) owner_pid="$v" ;; created) created="$v" ;; esac
+    done < "$d/.owner"
+    case "$owner_pid" in ''|*[!0-9]*) continue ;; esac
+    case "$created" in ''|*[!0-9]*) continue ;; esac
+    age=$((now - created))
+    [ "$age" -ge 86400 ] || continue
+    if ! kill -0 "$owner_pid" 2>/dev/null; then
+      rm -rf "$d" || true
+    fi
+  done
+}
+sweep_stale_check_logs
 logs=$(mktemp -d "${tmp%/}/clawdline-check.XXXXXX") || exit 2
+printf 'pid=%s\ncreated=%s\n' "$$" "$(date +%s)" > "$logs/.owner"
 scope_args=(); [ "$full" = no ] && [ "$profile" = no ] || scope_args+=(--full)
 node tools/check-scope.mjs --out "$logs/scope.json" ${scope_args[@]+"${scope_args[@]}"} || exit 2
 scope_full=$(node tools/check-scope.mjs --field "$logs/scope.json" full) || exit 2
