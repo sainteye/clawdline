@@ -148,17 +148,19 @@ func clearBotProcessBacklog(db *sql.DB, budget time.Duration, vacuum bool) (BotP
 // openBotProcessBacklog never stops Open: a failed cleanup leaves rows that
 // nothing reads and is tried again at the next Open.
 // openUpkeep is what Open does to the database after its schema: move the
-// pictures still in it out to files, then clear finished Bot turns' process.
-func openUpkeep(db *sql.DB, images *imageFiles) error {
+// pictures still in it out to files, clear finished Bot turns' process, and
+// run a disk-space-guarded VACUUM when freelist pages exceed the threshold.
+func openUpkeep(db *sql.DB, images *imageFiles, dbPath string) error {
 	if err := openReferenceImages(db, images); err != nil {
 		return err
 	}
 	openBotProcessBacklog(db)
+	logOpenVacuum(maybeVacuumOnOpen(db, dbPath))
 	return nil
 }
 
 func openBotProcessBacklog(db *sql.DB) {
-	logBotProcessCleanup(clearBotProcessBacklog(db, BotProcessOpenBudgetLimit, true))
+	logBotProcessCleanup(clearBotProcessBacklog(db, BotProcessOpenBudgetLimit, false))
 }
 
 // maintainBotProcessBacklog deletes what Open's budget left, without VACUUM.

@@ -427,6 +427,8 @@
 | `cloud.peer_ingress` | 16 | `rows` | `refuse` | `diagnostics, log, sender` | — |
 | `cloud.peer_outbox` | 512 | `rows` | `refuse` | `diagnostics, notice, health` | — |
 | `cloud.peer_pairs` | 128 | `rows` | `refuse` | `diagnostics, notice, health` | — |
+| `cloud.peer_terminal_retention_seconds` | 1209600 | `seconds` | `expire` | `diagnostics` | — |
+| `cloud.peer_tombstone_rows` | 16384 | `rows` | `expire` | `diagnostics` | — |
 | `cloud.persona_display_cache` | 1 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `cloud.read_plaintext_bytes` | 8388608 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `cloud.read_queue` | 64 | `rows` | `refuse` | `diagnostics, log, sender` | — |
@@ -1072,6 +1074,7 @@
 | `store.bot_process_open_seconds` | 15 | `seconds` | `coalesce` | `diagnostics` | — |
 | `store.bot_process_prune_batch` | 5000 | `rows` | `coalesce` | `diagnostics` | — |
 | `store.bot_process_vacuum_free_bytes` | 67108864 | `bytes` | `coalesce` | `diagnostics` | — |
+| `store.broker_notice_acked_seconds` | 2592000 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `store.db` | 1073741824 | `bytes` | `none` | `diagnostics, notice, health` | limits §7.1: C1 only measures this row. Its class refuses new writes at the limit (limits §4.4 step 5, 507 storage_exhausted); nothing refuses yet, and ok:false on /v1/health is the only effect of full. |
 | `store.done_effect_retention_seconds` | 604800 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `store.events` | 150000 | `rows` | `evict_oldest` | `diagnostics` | — |
@@ -1079,6 +1082,8 @@
 | `store.receipt_tombstone_retention_seconds` | 604800 | `seconds` | `expire` | `diagnostics` | — |
 | `store.receipts` | 4096 | `rows` | `refuse` | `diagnostics, notice` | — |
 | `store.retention_prune_batch_rows` | 500 | `rows` | `evict_oldest` | `diagnostics` | — |
+| `store.usage_transcript_compact_seconds` | 2592000 | `seconds` | `evict_oldest` | `diagnostics` | — |
+| `store.workflow_failed_seconds` | 5184000 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `terminal.body_bytes` | 6295552 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `terminal.count` | 8 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `terminal.history_lines` | 2000 | `rows` | `evict_oldest` | `diagnostics` | — |

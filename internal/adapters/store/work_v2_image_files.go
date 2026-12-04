@@ -315,6 +315,7 @@ func (s *Store) MaintainEvery(ctx context.Context, every time.Duration) {
 	if _, err := s.PruneEvents(ctx, time.Now()); err != nil && ctx.Err() == nil {
 		log.Printf("store: the events prune failed: %v", err)
 	}
+	s.maintainHistoryRetention(ctx, time.Now())
 	s.maintainBotProcessBacklog()
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -330,7 +331,20 @@ func (s *Store) MaintainEvery(ctx context.Context, every time.Duration) {
 			if _, err := s.PruneEvents(ctx, now); err != nil && ctx.Err() == nil {
 				log.Printf("store: the events prune failed: %v", err)
 			}
+			s.maintainHistoryRetention(ctx, now)
 		}
+	}
+}
+
+func (s *Store) maintainHistoryRetention(ctx context.Context, now time.Time) {
+	if _, err := s.PruneBrokerNotices(ctx, now); err != nil && ctx.Err() == nil {
+		log.Printf("store: the broker_notices prune failed: %v", err)
+	}
+	if _, err := s.CompactMissingUsageTranscripts(ctx, now); err != nil && ctx.Err() == nil {
+		log.Printf("store: the usage_transcripts compact failed: %v", err)
+	}
+	if _, _, err := s.PruneFailedWorkflows(ctx, now); err != nil && ctx.Err() == nil {
+		log.Printf("store: the workflow prune failed: %v", err)
 	}
 }
 

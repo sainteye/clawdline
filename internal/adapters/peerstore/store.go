@@ -152,7 +152,7 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	for _, statement := range []string{
+	for _, statement := range append([]string{
 		"PRAGMA busy_timeout=5000",
 		"CREATE TABLE IF NOT EXISTS peer_pairs (id TEXT PRIMARY KEY, body BLOB NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS peer_grants (id TEXT PRIMARY KEY, pair_id TEXT NOT NULL, body BLOB NOT NULL)",
@@ -165,7 +165,7 @@ func Open(dir string) (*Store, error) {
 		"CREATE TABLE IF NOT EXISTS peer_task_events (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, direction TEXT NOT NULL, kind TEXT NOT NULL, body BLOB NOT NULL)",
 		"CREATE INDEX IF NOT EXISTS peer_task_events_task ON peer_task_events(task_id)",
 		"CREATE UNIQUE INDEX IF NOT EXISTS peer_task_finish_once ON peer_task_events(task_id,direction,kind) WHERE kind='finish'",
-	} {
+	}, peerTombstoneDDL...) {
 		if _, err := db.Exec(statement); err != nil {
 			db.Close()
 			return nil, err
@@ -399,6 +399,9 @@ func (s *Store) PutInbox(ctx context.Context, item InboxItem) error {
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
+	if ok, err := checkInboxTombstone(ctx, s.db, item); err != nil || ok {
+		return err
+	}
 	encoded, err := json.Marshal(item)
 	if err != nil {
 		return err
@@ -408,13 +411,8 @@ func (s *Store) PutInbox(ctx context.Context, item InboxItem) error {
 		return err
 	}
 	defer tx.Rollback()
-	var count int
-	if err := tx.QueryRowContext(ctx,
-		"SELECT (SELECT COUNT(*) FROM peer_inbox) + (SELECT COUNT(*) FROM peer_remote_tasks) + (SELECT COUNT(*) FROM peer_task_events WHERE direction='in')").Scan(&count); err != nil {
+	if err := ensureCapacityTx(ctx, tx, inboxCountSQL, InboxLimit); err != nil {
 		return err
-	}
-	if count >= InboxLimit {
-		return ErrFull
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO peer_inbox(id,target_session,body) VALUES(?,?,?)",
 		item.Request.RequestID, item.Request.Target.SessionID, encoded); err != nil {
@@ -486,6 +484,9 @@ func (s *Store) SaveOutbox(ctx context.Context, item OutboxItem) error {
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
+	if ok, err := checkOutboxTombstone(ctx, s.db, item); err != nil || ok {
+		return err
+	}
 	return s.insert(ctx, "peer_outbox", OutboxLimit, item.Request.RequestID, "", item)
 }
 
@@ -542,6 +543,9 @@ func (s *Store) SaveTaskStartOutbox(ctx context.Context, item TaskStartOutboxIte
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
+	if ok, err := checkTaskStartTombstone(ctx, s.db, item); err != nil || ok {
+		return err
+	}
 	encoded, err := json.Marshal(item)
 	if err != nil {
 		return err
@@ -551,13 +555,8 @@ func (s *Store) SaveTaskStartOutbox(ctx context.Context, item TaskStartOutboxIte
 		return err
 	}
 	defer tx.Rollback()
-	var count int
-	if err := tx.QueryRowContext(ctx,
-		"SELECT (SELECT COUNT(*) FROM peer_outbox) + (SELECT COUNT(*) FROM peer_task_starts) + (SELECT COUNT(*) FROM peer_task_events WHERE direction='out')").Scan(&count); err != nil {
+	if err := ensureCapacityTx(ctx, tx, outboxCountSQL, OutboxLimit); err != nil {
 		return err
-	}
-	if count >= OutboxLimit {
-		return ErrFull
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO peer_task_starts(id,request_id,body) VALUES(?,?,?)",
 		item.Start.TaskID, item.Start.RequestID, encoded); err != nil {
@@ -643,6 +642,9 @@ func (s *Store) SaveRemoteTask(ctx context.Context, task RemoteTask) error {
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
+	if ok, err := checkRemoteTaskTombstone(ctx, s.db, task); err != nil || ok {
+		return err
+	}
 	encoded, err := json.Marshal(task)
 	if err != nil {
 		return err
@@ -652,13 +654,8 @@ func (s *Store) SaveRemoteTask(ctx context.Context, task RemoteTask) error {
 		return err
 	}
 	defer tx.Rollback()
-	var count int
-	if err := tx.QueryRowContext(ctx,
-		"SELECT (SELECT COUNT(*) FROM peer_inbox) + (SELECT COUNT(*) FROM peer_remote_tasks) + (SELECT COUNT(*) FROM peer_task_events WHERE direction='in')").Scan(&count); err != nil {
+	if err := ensureCapacityTx(ctx, tx, inboxCountSQL, InboxLimit); err != nil {
 		return err
-	}
-	if count >= InboxLimit {
-		return ErrFull
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO peer_remote_tasks(id,request_id,body) VALUES(?,?,?)",
 		task.Start.TaskID, task.Start.RequestID, encoded); err != nil {
@@ -779,6 +776,9 @@ func (s *Store) SaveTaskEvent(ctx context.Context, record TaskEventRecord) error
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
+	if ok, err := checkTaskEventTombstone(ctx, s.db, record); err != nil || ok {
+		return err
+	}
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		return err
@@ -788,20 +788,12 @@ func (s *Store) SaveTaskEvent(ctx context.Context, record TaskEventRecord) error
 		return err
 	}
 	defer tx.Rollback()
-	var count int
-	query := `SELECT (SELECT COUNT(*) FROM peer_inbox) + (SELECT COUNT(*) FROM peer_remote_tasks)
-		+ (SELECT COUNT(*) FROM peer_task_events WHERE direction='in')`
-	limit := InboxLimit
+	query, limit := inboxCountSQL, InboxLimit
 	if record.Direction == "out" {
-		query = `SELECT (SELECT COUNT(*) FROM peer_outbox) + (SELECT COUNT(*) FROM peer_task_starts)
-			+ (SELECT COUNT(*) FROM peer_task_events WHERE direction='out')`
-		limit = OutboxLimit
+		query, limit = outboxCountSQL, OutboxLimit
 	}
-	if err := tx.QueryRowContext(ctx, query).Scan(&count); err != nil {
+	if err := ensureCapacityTx(ctx, tx, query, limit); err != nil {
 		return err
-	}
-	if count >= limit {
-		return ErrFull
 	}
 	if _, err := tx.ExecContext(ctx,
 		"INSERT INTO peer_task_events(id,task_id,request_id,direction,kind,body) VALUES(?,?,?,?,?,?)",
@@ -954,16 +946,18 @@ func (s *Store) insert(ctx context.Context, table string, limit int, id, pairID 
 		return err
 	}
 	defer tx.Rollback()
-	var count int
-	countQuery := "SELECT COUNT(*) FROM " + table
 	if table == "peer_outbox" {
-		countQuery = "SELECT (SELECT COUNT(*) FROM peer_outbox) + (SELECT COUNT(*) FROM peer_task_starts) + (SELECT COUNT(*) FROM peer_task_events WHERE direction='out')"
-	}
-	if err := tx.QueryRowContext(ctx, countQuery).Scan(&count); err != nil {
-		return err
-	}
-	if count >= limit {
-		return ErrFull
+		if err := ensureCapacityTx(ctx, tx, outboxCountSQL, limit); err != nil {
+			return err
+		}
+	} else {
+		var count int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&count); err != nil {
+			return err
+		}
+		if count >= limit {
+			return ErrFull
+		}
 	}
 	query := "INSERT INTO peer_pairs(id,body) VALUES(?,?)"
 	args := []any{id, encoded}

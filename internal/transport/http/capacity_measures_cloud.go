@@ -85,6 +85,8 @@ func (s *Server) cloudCapacityMeasures() map[string]func() capacity.Reading {
 		"cloud.health_investigation_read_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "one read per claim with a fixed deadline and no automatic retry"}
 		},
+		"cloud.peer_terminal_retention_seconds": noteReading("retention horizon before completed peer records retire into deduplication tombstones"),
+		"cloud.peer_tombstone_rows":             noteReading("rolling cap on peer deduplication tombstones in machine-peers-v1.sqlite"),
 
 		capacity.CloudTaskListReread: func() capacity.Reading {
 			line, ok := cloudLines.Load(s.cfg.Dir)
