@@ -11990,6 +11990,23 @@
   },
   {
     "Register": "daemon",
+    "Name": "console.local_performance_inflight",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 512,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
     "Name": "console.local_performance_points",
     "Class": "buffer",
     "Unit": "rows",
@@ -12028,6 +12045,23 @@
     "Class": "buffer",
     "Unit": "rows",
     "Limit": 129,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": null
+  },
+  {
+    "Register": "daemon",
+    "Name": "console.local_performance_slow_rows",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 200,
     "WarnAt": 0,
     "AtLimit": "refuse",
     "Deviation": "",
@@ -14261,6 +14295,26 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/apiperformance.MaxRoutes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.api_slow_rows",
+    "Class": "observation",
+    "Unit": "rows",
+    "Limit": 200,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Routine": true,
+    "Sources": [
+      "internal/domain/apiperformance.MaxSlowRows"
     ]
   },
   {

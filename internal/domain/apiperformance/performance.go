@@ -43,7 +43,8 @@ func HardLimits() map[string]int64 {
 	return map[string]int64{"queue": MaxQueue, "routes": MaxRoutes, "route_bytes": MaxRouteBytes,
 		"minutes": MaxMinutes, "hours": MaxHours, "readers": MaxReaders, "active": MaxActive,
 		"query_bytes": MaxQueryBytes, "query_seconds": MaxQuerySeconds, "store": MaxStoreBytes,
-		"snapshot": MaxSnapshotBytes, "retention": MaxRetentionSeconds, "catchup": MaxCatchupSeconds}
+		"snapshot": MaxSnapshotBytes, "retention": MaxRetentionSeconds, "catchup": MaxCatchupSeconds,
+		"slow_rows": MaxSlowRows}
 }
 
 // HistogramBoundsMS are inclusive upper bounds; the last bin is unbounded.
@@ -134,6 +135,7 @@ func (t *Totals) merge(b Totals) {
 type event struct {
 	at                        time.Time
 	route                     string
+	caller                    string
 	status                    int
 	duration                  time.Duration
 	stream, cancelled, opened bool
@@ -201,6 +203,7 @@ type history struct {
 	Minutes       map[int64]*bucket `json:"minutes"`
 	Hours         map[int64]*bucket `json:"hours"`
 	Routes        map[string]bool   `json:"routes"`
+	Slow          []SlowRequest     `json:"slow,omitempty"`
 	PersistedAt   int64             `json:"persisted_at_ms"`
 	Dropped       uint64            `json:"dropped"`
 	LossHours     []int64           `json:"loss_hours_ms"`
@@ -256,6 +259,7 @@ func (h *history) prune(now int64) {
 	if expiredRoutes {
 		h.reclaimRouteNames()
 	}
+	h.pruneSlow(now)
 }
 
 // Only a route still represented in a retained bucket needs an admission
@@ -297,6 +301,7 @@ func (h *history) observe(e event, routeCap int) {
 		t.observe(e)
 		b.Routes[e.route] = t
 	}
+	h.recordSlow(at, e)
 	h.prune(at)
 }
 
@@ -352,6 +357,7 @@ type Runtime struct {
 	active          atomic.Int64
 	streams         atomic.Int64
 	activeSlots     [MaxActive]atomic.Int64
+	activeMeta      [MaxActive]atomic.Pointer[activeEntry]
 	activeUntracked atomic.Int64
 	dropped         atomic.Uint64
 	lossHours       [MaxHours]atomic.Int64
@@ -361,6 +367,7 @@ type Runtime struct {
 	routeUsed       atomic.Int64
 	minuteUsed      atomic.Int64
 	hourUsed        atomic.Int64
+	slowUsed        atomic.Int64
 	snapshotUsed    atomic.Int64
 	oldestHour      atomic.Int64
 	storeBytes      atomic.Int64
@@ -416,6 +423,7 @@ type Operation struct {
 	start    time.Time
 	slot     int
 	route    string
+	caller   string
 	stream   bool
 	finished bool
 }
@@ -438,6 +446,7 @@ func (r *Runtime) Begin(route string) *Operation {
 		}
 		if r.activeSlots[i].CompareAndSwap(0, now.UnixMilli()) {
 			o.slot = i
+			r.activeMeta[i].Store(&activeEntry{startedMS: now.UnixMilli(), route: route})
 			break
 		}
 	}
@@ -447,23 +456,60 @@ func (r *Runtime) Begin(route string) *Operation {
 	return o
 }
 
+// SetCaller records the sanitized caller category for inflight inspection and
+// slow-request logging.
+func (o *Operation) SetCaller(caller string) {
+	if o == nil || o.finished {
+		return
+	}
+	c := sanitizeCaller(caller)
+	o.caller = c
+	if o.slot >= 0 {
+		o.runtime.activeMeta[o.slot].Store(&activeEntry{
+			startedMS: o.start.UnixMilli(),
+			route:     o.route,
+			caller:    c,
+			stream:    o.stream,
+		})
+	}
+}
+
 func (o *Operation) OpenStream() {
 	if o == nil || o.stream || o.finished {
 		return
 	}
 	o.stream = true
+	if o.slot >= 0 {
+		o.runtime.activeMeta[o.slot].Store(&activeEntry{
+			startedMS: o.start.UnixMilli(),
+			route:     o.route,
+			caller:    o.caller,
+			stream:    true,
+		})
+	}
 	o.runtime.streams.Add(1)
-	o.runtime.offer(event{at: time.Now(), route: o.route, opened: true})
+	o.runtime.offer(event{at: time.Now(), route: o.route, caller: o.caller, opened: true})
 }
 
 func (o *Operation) Done(status int, cancelled bool) {
+	if o == nil {
+		return
+	}
+	o.DoneWithCaller(status, cancelled, o.caller)
+}
+
+func (o *Operation) DoneWithCaller(status int, cancelled bool, caller string) {
 	if o == nil || o.finished {
 		return
 	}
 	o.finished = true
+	if caller != "" {
+		o.caller = sanitizeCaller(caller)
+	}
 	r := o.runtime
 	r.active.Add(-1)
 	if o.slot >= 0 {
+		r.activeMeta[o.slot].Store(nil)
 		r.activeSlots[o.slot].Store(0)
 	} else {
 		r.activeUntracked.Add(-1)
@@ -471,7 +517,7 @@ func (o *Operation) Done(status int, cancelled bool) {
 	if o.stream {
 		r.streams.Add(-1)
 	}
-	r.offer(event{at: time.Now(), route: o.route, status: status, cancelled: cancelled, duration: time.Since(o.start), stream: o.stream})
+	r.offer(event{at: time.Now(), route: o.route, caller: o.caller, status: status, cancelled: cancelled, duration: time.Since(o.start), stream: o.stream})
 }
 
 func (r *Runtime) offer(e event) {
@@ -584,6 +630,9 @@ func (r *Runtime) run(dir string) {
 		case e := <-r.events:
 			h.observe(e, r.routeCap)
 		case q := <-r.queries:
+			for n := len(r.events); n > 0; n-- {
+				h.observe(<-r.events, r.routeCap)
+			}
 			v, err := r.read(&h, q.ctx, q.hours, q.until)
 			q.result <- answer{v, err}
 		case now := <-ticker.C:
@@ -610,6 +659,7 @@ func (r *Runtime) run(dir string) {
 		r.routeUsed.Store(int64(len(h.Routes)))
 		r.minuteUsed.Store(int64(len(h.Minutes)))
 		r.hourUsed.Store(int64(len(h.Hours)))
+		r.slowUsed.Store(int64(len(h.Slow)))
 		oldest := int64(0)
 		for at := range h.Hours {
 			if oldest == 0 || at < oldest {
@@ -636,39 +686,42 @@ type RouteSummary struct {
 }
 
 type Reading struct {
-	Schema                    int            `json:"schema"`
-	Source                    string         `json:"source"`
-	BootID                    string         `json:"boot_id"`
-	Build                     string         `json:"build"`
-	AtMS                      int64          `json:"at_ms"`
-	StartedMS                 int64          `json:"started_ms"`
-	LastTickMS                int64          `json:"last_tick_ms"`
-	Stale                     bool           `json:"stale"`
-	FromMS                    int64          `json:"from_ms"`
-	UntilMS                   int64          `json:"until_ms"`
-	ResolutionSeconds         int            `json:"resolution_seconds"`
-	RetentionFloorMS          int64          `json:"retention_floor_ms"`
-	MinuteFloorMS             int64          `json:"minute_floor_ms"`
-	PersistedAtMS             int64          `json:"persisted_at_ms"`
-	CheckpointIntervalSeconds int            `json:"checkpoint_interval_seconds"`
-	UnpersistedSeconds        int64          `json:"unpersisted_seconds"`
-	StorageState              string         `json:"storage_state"`
-	StoreFailures             uint64         `json:"store_failures"`
-	Dropped                   uint64         `json:"dropped"`
-	LossHoursMS               []int64        `json:"loss_hours_ms"`
-	LossScopeKnown            bool           `json:"loss_scope_known"`
-	QueuedEvents              int            `json:"queued_events"`
-	RouteOverflow             uint64         `json:"route_overflow"`
-	Active                    int64          `json:"active"`
-	OpenStreams               int64          `json:"open_streams"`
-	OldestActiveAgeMS         *int64         `json:"oldest_active_age_ms"`
-	ActiveCoverageComplete    bool           `json:"active_coverage_complete"`
-	HistogramUpperBoundsMS    []int64        `json:"histogram_upper_bounds_ms"`
-	Points                    []Point        `json:"points"`
-	RecentMinutes             []Point        `json:"recent_minutes"`
-	Totals                    Totals         `json:"totals"`
-	SlowRoutes                []RouteSummary `json:"slow_routes"`
-	RecentSlowRoutes          []RouteSummary `json:"recent_slow_routes"`
+	Schema                    int               `json:"schema"`
+	Source                    string            `json:"source"`
+	BootID                    string            `json:"boot_id"`
+	Build                     string            `json:"build"`
+	AtMS                      int64             `json:"at_ms"`
+	StartedMS                 int64             `json:"started_ms"`
+	LastTickMS                int64             `json:"last_tick_ms"`
+	Stale                     bool              `json:"stale"`
+	FromMS                    int64             `json:"from_ms"`
+	UntilMS                   int64             `json:"until_ms"`
+	ResolutionSeconds         int               `json:"resolution_seconds"`
+	RetentionFloorMS          int64             `json:"retention_floor_ms"`
+	MinuteFloorMS             int64             `json:"minute_floor_ms"`
+	PersistedAtMS             int64             `json:"persisted_at_ms"`
+	CheckpointIntervalSeconds int               `json:"checkpoint_interval_seconds"`
+	UnpersistedSeconds        int64             `json:"unpersisted_seconds"`
+	StorageState              string            `json:"storage_state"`
+	StoreFailures             uint64            `json:"store_failures"`
+	Dropped                   uint64            `json:"dropped"`
+	LossHoursMS               []int64           `json:"loss_hours_ms"`
+	LossScopeKnown            bool              `json:"loss_scope_known"`
+	QueuedEvents              int               `json:"queued_events"`
+	RouteOverflow             uint64            `json:"route_overflow"`
+	Active                    int64             `json:"active"`
+	OpenStreams               int64             `json:"open_streams"`
+	OldestActiveAgeMS         *int64            `json:"oldest_active_age_ms"`
+	ActiveCoverageComplete    bool              `json:"active_coverage_complete"`
+	HistogramUpperBoundsMS    []int64           `json:"histogram_upper_bounds_ms"`
+	Points                    []Point           `json:"points"`
+	RecentMinutes             []Point           `json:"recent_minutes"`
+	Totals                    Totals            `json:"totals"`
+	SlowRoutes                []RouteSummary    `json:"slow_routes"`
+	RecentSlowRoutes          []RouteSummary    `json:"recent_slow_routes"`
+	SlowThresholdMS           int64             `json:"slow_threshold_ms,omitempty"`
+	RecentSlow                []SlowRequest     `json:"recent_slow,omitempty"`
+	Inflight                  []InflightRequest `json:"inflight,omitempty"`
 }
 
 func point(b *bucket, start, width int64, now int64) Point {
@@ -852,6 +905,9 @@ func (r *Runtime) read(h *history, ctx context.Context, hours int, until time.Ti
 	}
 	sortRoutes(v.SlowRoutes)
 	sortRoutes(v.RecentSlowRoutes)
+	v.SlowThresholdMS = SlowThresholdMS
+	v.RecentSlow = h.slowInWindow(start, until.UnixMilli())
+	v.Inflight = r.snapshotInflight(now, excludedSlotFromContext(ctx))
 	return v, nil
 }
 
@@ -879,6 +935,8 @@ func (r *Runtime) Usage(name string) (int64, bool) {
 		return r.minuteUsed.Load(), true
 	case "hours":
 		return r.hourUsed.Load(), true
+	case "slow_rows":
+		return r.slowUsed.Load(), true
 	case "snapshot":
 		return r.snapshotUsed.Load(), true
 	case "retention":

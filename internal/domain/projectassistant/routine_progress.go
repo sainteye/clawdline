@@ -85,7 +85,7 @@ func ValidateRoutineProgress(text string) error {
 				}
 			}
 		}
-		if i+11 <= len(chars) && (i == 0 || !alnum(chars[i-1])) && (i+11 == len(chars) || !alnum(chars[i+11])) {
+		if i+11 <= len(chars) && (i == 0 || !digit(chars[i-1])) && (i+11 == len(chars) || !digit(chars[i+11])) {
 			w := chars[i : i+11]
 			all := w[3] == '-' && w[6] == '-'
 			for j, r := range w {
@@ -150,6 +150,9 @@ func maskCalendarDates(text string) string {
 		if i > 0 && isDigit(chars[i-1]) {
 			continue
 		}
+		if i >= 2 && (chars[i-1] == '-' || chars[i-1] == '/') && isDigit(chars[i-2]) {
+			continue
+		}
 		if !(chars[i] == '1' && chars[i+1] == '9' || chars[i] == '2' && chars[i+1] == '0') {
 			continue
 		}
@@ -170,6 +173,9 @@ func maskCalendarDates(text string) string {
 		}
 		end := i + 10
 		if end < n && isDigit(chars[end]) {
+			continue
+		}
+		if end+1 < n && (chars[end] == '-' || chars[end] == '/') && isDigit(chars[end+1]) {
 			continue
 		}
 		// Also blank an immediately following HH:MM or HH:MM:SS time stamp.

@@ -185,6 +185,8 @@ function gitStatus(git: GitSnapshot) {
   )
 }
 
+const TERMINAL_BACKOFF_MS = 300_000
+
 function terminalSessionRefusal(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code
   return code === "not_an_agent_session" || code === "session_not_found"
@@ -194,21 +196,27 @@ function terminalSessionRefusal(error: unknown): boolean {
 function useGitStatus(row: SessionRow | null): GitSnapshot | null {
   const id = row?.id ?? null
   const state = row?.state ?? ""
+  const conversation = row?.sessionId ?? ""
+  const executionGeneration = row?.execution_generation ?? 0
   const [answer, setAnswer] = useState<{ id: string; git: GitSnapshot } | null>(null)
   const ticket = useRef(0)
   const stateSeen = useRef(state)
-  const halted = useRef(false)
+  const backoffUntil = useRef(0)
 
-  const load = useCallback(() => {
-    if (!id || document.hidden || halted.current) return
+  const load = useCallback((force = false) => {
+    if (!id || document.hidden) return
+    if (!force && Date.now() < backoffUntil.current) return
     const mine = ++ticket.current
     readGit(id).then(
       (data) => {
-        if (mine === ticket.current && data.git) setAnswer({ id, git: data.git })
+        if (mine === ticket.current && data.git) {
+          backoffUntil.current = 0
+          setAnswer({ id, git: data.git })
+        }
       },
       (error) => {
         if (mine === ticket.current) {
-          if (terminalSessionRefusal(error)) halted.current = true
+          if (terminalSessionRefusal(error)) backoffUntil.current = Date.now() + TERMINAL_BACKOFF_MS
           setAnswer(null)
         }
       },
@@ -219,19 +227,23 @@ function useGitStatus(row: SessionRow | null): GitSnapshot | null {
   useEffect(() => {
     ticket.current += 1
     stateSeen.current = state
-    halted.current = false
+    backoffUntil.current = 0
     setAnswer(null)
-    load()
-  }, [id, load])
+    load(true)
+  }, [id, conversation, executionGeneration, load])
 
   // effect-exception(needs-hook): A turn ending rereads git without resetting the fixed one-minute clock, which useRead's refresh would reset.
   useEffect(() => {
+    const started = stateSeen.current !== "working" && state === "working"
     const ended = stateSeen.current === "working" && state !== "working"
     stateSeen.current = state
-    if (ended) load()
+    if (started || ended) {
+      backoffUntil.current = 0
+      load(true)
+    }
   }, [state, load])
 
-  useEvery(FRESH_MS, load, !!id)
+  useEvery(FRESH_MS, () => load(false), !!id)
 
   return answer?.id === id ? answer.git : null
 }
@@ -397,6 +409,7 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
   const id = row?.id ?? null
   const state = row?.state ?? ""
   const conversation = row?.sessionId ?? ""
+  const generation = row?.execution_generation ?? null
   // Held with the id it answers for, so the first paint after a switch cannot
   // show the previous session's model under the new one's name.
   const [answer, setAnswer] = useState<{ id: string; info: SessionInfo } | null>(null)
@@ -405,25 +418,26 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
   const nextAt = useRef(0)
   const stateSeen = useRef("")
   const conversationSeen = useRef("")
+  const generationSeen = useRef<string | null>(null)
   const owed = useRef<"" | "due" | "force">("")
-  const halted = useRef(false)
+  const backoffUntil = useRef(0)
 
   const load = useCallback((force: boolean) => {
     const want = current.current
-    if (!want || (!force && halted.current)) return
+    if (!want || (!force && Date.now() < backoffUntil.current)) return
     owed.current = ""
     const mine = ++ticket.current
     nextAt.current = Date.now() + FRESH_MS
     SessionFacts.getSummary(want, force).then(
       (info) => {
         if (info && mine === ticket.current && current.current === want) {
-          halted.current = false
+          backoffUntil.current = 0
           setAnswer({ id: want, info })
         }
       },
       (error) => {
         if (mine === ticket.current && current.current === want && terminalSessionRefusal(error)) {
-          halted.current = true
+          backoffUntil.current = Date.now() + TERMINAL_BACKOFF_MS
         }
       },
     )
@@ -447,11 +461,12 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
     })
     current.current = id
     conversationSeen.current = conversation
+    generationSeen.current = generation
     ticket.current += 1
     stateSeen.current = state
     nextAt.current = 0
     owed.current = ""
-    halted.current = false
+    backoffUntil.current = 0
     const last = SessionFacts.peek(id)
     setAnswer(id && last ? { id, info: last } : null)
     if (!id) return stopRefresh
@@ -466,22 +481,27 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
   // therefore commonly learns `sessionId` after the first `/info` answer has
   // already been cached. That answer honestly had no usage then, but it must
   // not remain on screen for the rest of the minute after the record appears.
-  // effect-exception(needs-hook): A newly known conversation forces a SessionFacts read or owes it while hidden.
+  // effect-exception(needs-hook): A newly known conversation or execution generation forces a SessionFacts read or owes it while hidden.
   useEffect(() => {
-    const refresh = conversationBecameKnown(conversationSeen.current, conversation)
+    const refresh =
+      conversationBecameKnown(conversationSeen.current, conversation) ||
+      (generation !== null && generation !== generationSeen.current)
     conversationSeen.current = conversation
+    generationSeen.current = generation
     if (!id || !refresh) return
-    halted.current = false
+    backoffUntil.current = 0
     if (document.hidden) owed.current = "force"
     else load(true)
-  }, [id, conversation, load])
+  }, [id, conversation, generation, load])
 
   // effect-exception(needs-hook): A turn ending forces a SessionFacts read or owes it while hidden, without resetting the minute pace.
   useEffect(() => {
     if (!id) return
+    const started = stateSeen.current !== "working" && state === "working"
     const endedTurn = stateSeen.current === "working" && state !== "working"
     stateSeen.current = state
-    if (!endedTurn) return
+    if (!started && !endedTurn) return
+    backoffUntil.current = 0
     if (document.hidden) owed.current = "force"
     else load(true)
   }, [id, state, load])

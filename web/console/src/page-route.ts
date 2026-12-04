@@ -59,7 +59,7 @@ export function pageAdmitted(
   if (name === "project-assistants") return false
   if (name === "peer-access") return peerAccess
   if (name === "transparency") return operationsAccess && knows(name)
-  if (name === "refusal-stats") return (operationsAccess || localOwner) && knows(name)
+  if (name === "refusal-stats" || name === "slow-requests") return (operationsAccess || localOwner) && knows(name)
   return knows(name)
 }
 

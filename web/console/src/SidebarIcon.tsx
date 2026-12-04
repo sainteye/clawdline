@@ -1,4 +1,4 @@
-export type SidebarIconName = "voice" | "usage" | "sessions" | "devices" | "projects" | "playbook" | "ops" | "plan" | "settings" | "notifications" | "work" | "verify" | "archive" | "squad" | "transfer" | "access" | "questions"
+export type SidebarIconName = "voice" | "usage" | "sessions" | "devices" | "projects" | "playbook" | "ops" | "plan" | "settings" | "notifications" | "work" | "verify" | "archive" | "squad" | "transfer" | "access" | "questions" | "clock"
 
 /**
  * One visual language for Console navigation and suggestions. The adjacent
@@ -99,6 +99,12 @@ export function SidebarIcon({ name }: { name: SidebarIconName }) {
       )}
       {name === "transfer" && (
         <path d="M4 8h15m-3-3 3 3-3 3M20 16H5m3-3-3 3 3 3" />
+      )}
+      {name === "clock" && (
+        <>
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 7.5V12l3 2" />
+        </>
       )}
     </svg>
   )

@@ -494,21 +494,59 @@ test("the floating picture is fetched once per sequence, cleared when idle or st
   assert.equal(overlayPollDelay({ ...baseStatus, enabled: false } as never), IDLE_POLL_MS)
   assert.equal(overlayPollDelay({ ...baseStatus, enabled: false, holder } as never), ACTIVE_POLL_MS)
   assert.equal(overlayPollDelay({ ...baseStatus, enabled: true } as never), ACTIVE_POLL_MS)
-  const quiet = machine({ "/v1/computer/status": () => new ComputerRefusal("not_found", 404, "") })
-  const quietTimers = manualTimers()
-  const old = new ComputerOverlay(quiet.api, () => {}, { timers: quietTimers.timers })
-  await old.poll()
-  assert.equal(old.state.status, null, "an older daemon without the route shows nothing")
-  assert.equal(quietTimers.pending.length, 0, "404 stops background polling instead of looping forever")
-  old.close()
+  const { DENIED_POLL_MS } = await import("./overlay.ts")
+  for (const status of [401, 403, 404] as const) {
+    let fail = true
+    const m = machine({
+      "/v1/computer/status": () => fail ? new ComputerRefusal("refused", status, "") : { ...baseStatus, holder },
+    })
+    const t = manualTimers()
+    const ov = new ComputerOverlay(m.api, () => {}, { timers: t.timers })
+    const currentStatus = () => ov.state.status
+    await ov.poll()
+    assert.equal(currentStatus(), null, `${status} clears overlay`)
+    assert.equal(t.pending.length, 1, `${status} schedules low-frequency recovery backoff`)
+    assert.equal(t.pending[0].ms, DENIED_POLL_MS, `${status} backs off to DENIED_POLL_MS`)
+    fail = false
+    assert.equal(t.fire(DENIED_POLL_MS), true)
+    await tick(); await tick()
+    assert.equal(currentStatus()?.holder?.id, holder.id, `${status} recovers once daemon answers 200`)
+    assert.equal(t.pending[0]?.ms, ACTIVE_POLL_MS, "normal cadence resumes after recovery")
+    ov.close()
+  }
 
-  const denied = machine({ "/v1/computer/status": () => new ComputerRefusal("forbidden", 403, "") })
-  const deniedTimers = manualTimers()
-  const forbidden = new ComputerOverlay(denied.api, () => {}, { timers: deniedTimers.timers })
-  await forbidden.poll()
-  assert.equal(forbidden.state.status, null, "403 shows no overlay")
-  assert.equal(deniedTimers.pending.length, 0, "403 stops background polling instead of hammering /v1/computer/status")
-  forbidden.close()
+  // An in-flight preview started before a 403 or holder change must never land after recovery.
+  let releaseOldPreview!: () => void
+  let phase: "holder1" | "denied" | "holder2" = "holder1"
+  const holder2 = { ...holder, id: "s2", title: "Session 2" }
+  const race = machine({
+    "/v1/computer/status": () => {
+      if (phase === "denied") return new ComputerRefusal("refused", 403, "")
+      if (phase === "holder2") return { ...baseStatus, holder: holder2, last_view: view(2) }
+      return { ...baseStatus, holder, last_view: view(7) }
+    },
+    "/v1/computer/preview": () => {
+      if (phase === "holder1") {
+        return new Promise((resolve) => {
+          releaseOldPreview = () => resolve({ available: true, ...view(7), media_type: "image/png", image_base64: "OLD" })
+        })
+      }
+      return { available: true, ...view(2), media_type: "image/png", image_base64: "NEW" }
+    },
+  })
+  const raceOverlay = new ComputerOverlay(race.api, () => {}, { timers: manualTimers().timers })
+  const racePreview = () => raceOverlay.state.preview
+  await raceOverlay.poll(); await tick()
+  phase = "denied"
+  await raceOverlay.poll(); await tick()
+  assert.equal(racePreview(), null, "403 clears overlay immediately")
+  releaseOldPreview(); await tick(); await tick()
+  assert.equal(racePreview(), null, "late preview from before 403 is discarded")
+  phase = "holder2"
+  await raceOverlay.poll(); await tick(); await tick()
+  assert.equal(racePreview()?.seq, 2, "new holder fetches its own lower-seq preview cleanly")
+  assert.equal(racePreview()?.image_base64, "NEW")
+  raceOverlay.close()
 })
 
 test("the embedded desktop app delegates local overlay to the native panel, but keeps remote machines in the console", async () => {

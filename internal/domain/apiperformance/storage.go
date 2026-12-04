@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -151,6 +152,17 @@ func validateHistory(h history) error {
 	}
 	for _, hour := range h.LossHours {
 		if hour <= 0 || hour%3600000 != 0 {
+			return ErrUnavailable
+		}
+	}
+	if len(h.Slow) > MaxSlowRows {
+		return ErrUnavailable
+	}
+	for _, row := range h.Slow {
+		if row.AtMS <= 0 || len(row.Route) > MaxRouteBytes || row.DurationMS < 0 || math.IsNaN(row.DurationMS) || math.IsInf(row.DurationMS, 0) {
+			return ErrUnavailable
+		}
+		if row.Caller != "" && sanitizeCaller(row.Caller) != row.Caller {
 			return ErrUnavailable
 		}
 	}

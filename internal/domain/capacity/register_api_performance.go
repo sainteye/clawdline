@@ -27,5 +27,6 @@ func apiPerformanceBounds() []Entry {
 		row("snapshot", Bytes, 32<<20, Refuse, "MaxSnapshotBytes"),
 		row("retention", Seconds, 169*60*60, EvictOldest, "MaxRetentionSeconds"),
 		row("catchup", Seconds, 2, Refuse, "MaxCatchupSeconds"),
+		row("slow_rows", Rows, 200, EvictOldest, "MaxSlowRows"),
 	}
 }

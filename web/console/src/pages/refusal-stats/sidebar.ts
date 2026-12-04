@@ -12,6 +12,7 @@ export function sidebarPageTitle(
     case "playbook": return catalogWord("playbook", "playbook")
     case "ops": return catalogWord("ops", "nav")
     case "refusal-stats": return catalogWord("refusalStats", "nav")
+    case "slow-requests": return catalogWord("slowRequests", "nav")
     default: return p.key ? strings[p.key] : (p.text ?? "")
   }
 }

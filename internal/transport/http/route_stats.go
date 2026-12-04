@@ -340,6 +340,7 @@ type callerSlot struct {
 	kind        string
 	auditCaller string
 	rule        string
+	op          *apiperformance.Operation
 }
 
 type callerSlotKey struct{}
@@ -399,9 +400,10 @@ func botReadModeLabel(query string) string {
 }
 
 func (t *routeStats) countRoute(key, caller string, w http.ResponseWriter, r *http.Request, next http.Handler) {
-	slot := &callerSlot{kind: caller}
-	r = r.WithContext(context.WithValue(r.Context(), callerSlotKey{}, slot))
 	op := t.performance.Load().Begin(key)
+	op.SetCaller(caller)
+	slot := &callerSlot{kind: caller, op: op}
+	r = r.WithContext(apiperformance.WithObservedOperation(context.WithValue(r.Context(), callerSlotKey{}, slot), op))
 	cw := &countingWriter{ResponseWriter: w, stats: t, key: key, operation: op}
 	start := time.Now()
 	defer func() {
@@ -411,7 +413,11 @@ func (t *routeStats) countRoute(key, caller string, w http.ResponseWriter, r *ht
 		if panicValue != nil {
 			status = 500
 		}
-		op.Done(status, r.Context().Err() != nil || cw.writeFailed)
+		perfCaller := slot.auditCaller
+		if perfCaller == "" {
+			perfCaller = slot.kind
+		}
+		op.DoneWithCaller(status, r.Context().Err() != nil || cw.writeFailed, perfCaller)
 		logRefusal(r, key, slot.kind, status, cw.refusal)
 		if rt := t.refusals.Load(); rt != nil && (status >= 400 || cw.refusal != "") {
 			auditCaller := slot.auditCaller
@@ -447,6 +453,13 @@ func noteCaller(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if slot, ok := r.Context().Value(callerSlotKey{}).(*callerSlot); ok && slot.kind != callerCloud {
 			slot.kind = callerKind(r)
+			if slot.op != nil {
+				c := slot.auditCaller
+				if c == "" {
+					c = slot.kind
+				}
+				slot.op.SetCaller(c)
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

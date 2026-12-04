@@ -1,9 +1,10 @@
 import { refusalCode, type ComputerApi, type ComputerApprovalDecision, type ComputerPreview, type ComputerStatus } from "./api.ts"
 import type { LiveTimers } from "./live.ts"
 
-/** The global overlay's reads: fast while an agent may act, slow while control is off and idle. */
+/** The global overlay's reads: fast while an agent may act, slow while control is off and idle, backed off after 401/403/404. */
 export const ACTIVE_POLL_MS = 1000
 export const IDLE_POLL_MS = 5000
+export const DENIED_POLL_MS = 60_000
 
 export type OverlayPreview = Extract<ComputerPreview, { available: true }>
 
@@ -51,9 +52,11 @@ export class ComputerOverlay {
   private inFlight = false
   private visible = true
   private closed = false
-  private pollHalted = false
+  private denied = false
   private previewSeq = 0
-  private previewInFlight = 0
+  private previewInFlightSeq = 0
+  private previewInFlightToken = 0
+  private previewReqCounter = 0
   private generation = 0
 
   constructor(api: ComputerApi, onChange: (state: OverlayState) => void, options: { timers?: LiveTimers } = {}) {
@@ -71,23 +74,29 @@ export class ComputerOverlay {
   start() { void this.poll() }
 
   async poll(): Promise<void> {
-    if (this.closed || this.pollHalted || this.inFlight || !this.visible) return
+    if (this.closed || this.inFlight || !this.visible) return
     this.inFlight = true
     this.clearTimer()
     const generation = this.generation
     try {
       const status = await this.api.status()
       if (this.closed || generation !== this.generation) return
+      this.denied = false
       this.apply(status)
     } catch (error) {
       // Background polling never toasts. A missing, unauthorized or offline route means no overlay;
       // any other failure keeps the last status so a single hiccup does not flash the dialog away.
-      if (quietOverlayError(error) && generation === this.generation) {
-        this.previewSeq = 0
-        this.set({ status: null, preview: null })
-      }
-      if (terminalOverlayError(error) && generation === this.generation) {
-        this.pollHalted = true
+      if (generation === this.generation) {
+        if (terminalOverlayError(error)) {
+          this.denied = true
+        }
+        if (quietOverlayError(error)) {
+          this.generation++
+          this.previewSeq = 0
+          this.previewInFlightSeq = 0
+          this.previewInFlightToken = 0
+          this.set({ status: null, preview: null })
+        }
       }
     } finally {
       this.inFlight = false
@@ -98,27 +107,33 @@ export class ComputerOverlay {
   /** Take one status: clear what no longer applies and fetch a newer picture once per sequence. */
   apply(status: ComputerStatus) {
     const prior = this.state.status?.pending_approval?.id
+    const priorHolderId = this.state.status?.holder?.id
+    const nextHolderId = status.holder?.id
     const pending = status.pending_approval ?? null
     const patch: Partial<OverlayState> = { status }
     if (pending?.id !== prior) patch.decideError = null
-    if (!status.holder || status.stopped) {
+    if (!status.holder || status.stopped || (priorHolderId && nextHolderId !== priorHolderId)) {
       patch.preview = null
       this.previewSeq = 0
+      this.previewInFlightSeq = 0
+      this.previewInFlightToken = 0
       this.generation++
     }
     this.set(patch)
     const seq = status.last_view?.seq ?? 0
-    if (status.holder && !status.stopped && !pending && !this.state.collapsed && seq > this.previewSeq && seq !== this.previewInFlight) {
+    if (status.holder && !status.stopped && !pending && !this.state.collapsed && seq > this.previewSeq && seq !== this.previewInFlightSeq) {
       void this.fetchPreview(seq)
     }
   }
 
   private async fetchPreview(seq: number) {
-    this.previewInFlight = seq
+    const token = ++this.previewReqCounter
+    this.previewInFlightSeq = seq
+    this.previewInFlightToken = token
     const generation = this.generation
     try {
       const preview = await this.api.preview()
-      if (this.closed || generation !== this.generation) return
+      if (this.closed || generation !== this.generation || this.previewInFlightToken !== token) return
       if (preview.available && preview.seq >= seq && preview.seq > this.previewSeq) {
         this.previewSeq = preview.seq
         this.set({ preview })
@@ -126,7 +141,10 @@ export class ComputerOverlay {
     } catch {
       // The next status with a newer sequence asks again.
     } finally {
-      if (this.previewInFlight === seq) this.previewInFlight = 0
+      if (this.previewInFlightToken === token) {
+        this.previewInFlightSeq = 0
+        this.previewInFlightToken = 0
+      }
     }
   }
 
@@ -152,6 +170,8 @@ export class ComputerOverlay {
     if (this.state.stopping || this.closed) return false
     this.generation++
     this.previewSeq = 0
+    this.previewInFlightSeq = 0
+    this.previewInFlightToken = 0
     this.set({ stopping: true, stopError: null, preview: null })
     try {
       await this.api.stop()
@@ -186,8 +206,9 @@ export class ComputerOverlay {
   }
 
   private schedule() {
-    if (this.closed || this.pollHalted || !this.visible || this.timer !== null) return
-    this.timer = this.timers.set(() => { this.timer = null; void this.poll() }, overlayPollDelay(this.state.status))
+    if (this.closed || !this.visible || this.timer !== null) return
+    const delay = this.denied ? DENIED_POLL_MS : overlayPollDelay(this.state.status)
+    this.timer = this.timers.set(() => { this.timer = null; void this.poll() }, delay)
   }
 
   private clearTimer() {

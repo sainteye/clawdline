@@ -3556,6 +3556,11 @@
     "Note": true
   },
   {
+    "Name": "diagnostics.api_slow_rows",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "diagnostics.api_snapshot",
     "Known": true,
     "Note": true
