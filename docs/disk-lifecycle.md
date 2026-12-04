@@ -7,6 +7,80 @@ owners and different evidence. Their sizes overlap when one contains another;
 do not add them together as a disk total. Compare free space on the same
 filesystem before and after a cleanup to measure what it actually released.
 
+## Storage breakdown map (start here)
+
+When investigating disk growth or planning the next storage-governance pass,
+start with the seven read-only categories exposed by
+`GET /v1/machine/storage/breakdown`
+(`internal/app/orchestrator/storage_breakdown.go`, surfaced in **Machine
+monitoring → Storage** and **Settings → Upkeep → Advanced**):
+
+| Category (`managed_by`) | State-dir paths (`<stateDir>`) | Current automatic upkeep & bounds | Manual tools, boundaries & next-up hotspots |
+| --- | --- | --- | --- |
+| `build_cache` (`automatic`) | `task-resources-v1/` | Managed `shared_go` caches target 4 GiB per cache / 16 GiB aggregate with online LRU `go-build` trimming (`resources.shared_go_build_protect_seconds` = 2 h, `resources.shared_go_build_scan_files` = 2M). Non-Linux default `GOCACHE` is trimmed separately via `clawdline go-cache trim` (20 GiB budget / 30 GiB free-space reserve). | Inspect with `clawdline resources list` / `clawdline resources plan`. `go-mod` keeps the full consumer-absent fence; pinned resources are never trimmed. |
+| `tasks_and_scratch` (`mixed`) | `tasks/`, `root-assignments/` | Finished task `work/` scratch has a 24 h grace (earlier under >16 GiB registered scratch pressure); task `artifacts/` expire after 30 days (`resources.artifact_seconds`). | **Top hotspot**: finished `review`/read-only tasks often unpack 250–760 MiB into `work/` while keeping KB-sized `artifacts/`; legacy `owner_unknown` dirs and private `root-assignments/<id>/go-cache/` or empty `worktrees/` shells stay kept for review. Inspect with `clawdline resources inspect-root-assignments` and safely reclaim one idle dir with `clawdline resources reclaim-root-assignment <id> --dry-run\|--apply`. |
+| `worktrees` (`mixed`) | `worktrees/`, `root-worktrees/` | Broker sweeps task worktrees after landing/preservation proof; idle, clean, landed `root-worktrees/` sweep automatically after 7 days (`resources.root_worktree_retention_seconds`). Merged `clawdline/task/<uuid>` local branches are CAS-deleted after 7 days (`resources.merged_branch_retention_seconds`). | Unlanded commits, dirty trees, active processes and unknown-owner checkouts are always kept. Audit and clean proved landed checkouts with `tools/check-worktrees.sh` and `--apply`. |
+| `bot_runtime` (`automatic`) | `project-assistants/` | Managed Bot runtime data; finished Bot turn process traces/receipts in SQLite are pruned on startup/upkeep (`store/bot_process_retention.go`). | Still worth watching on heavy multi-Bot machines: on-disk runtime files under `project-assistants/` do not yet have a dedicated byte ceiling. |
+| `databases_and_backups` (`mixed`) | `clawdline.sqlite3*`, `conversations.sqlite*`, `antigravity-sessions/`, `api-performance/`, `refusal-metrics/`, `backups/`, `cloud/machine-peers-v1.sqlite*` | `peerstore` prunes expired inbox/outbox/events/tombstones; `clawdline.sqlite3` compacts aged `usage_transcripts` (preserving overview counters) and runs threshold `VACUUM` (32 MiB freelist / ratio threshold within startup budget). | Pre-upgrade snapshots under `backups/` (~400 MiB each on active machines) and `antigravity-sessions/` do not yet have automatic retention rotation. Keep at least the newest pre-upgrade backup. |
+| `browser_profile` (`mixed`) | `chrome-profile/`, `browser-shots/` | Isolated Chromium profile and browser screenshots. | Holds browser sign-in state and cookies — never auto-delete blindly. |
+| `reports_and_logs` (`automatic`) | `reports/`, `logs/`, `service.log`, `service.previous.log`, `remote-audit.jsonl` | `service.log` rotates at 2 × 10 MiB (`service.previous.log`); `logs/daemon.log` rotates automatically; `reports/` enforces 50 MiB total / 30-day retention (`diagnostics.reports_total_bytes`). | Failed macOS packaging and `dev install` staging dirs are cleaned by exit traps and defers. |
+
+### External files outside `<stateDir>` and `--uninstall --purge`
+
+Some disk consumers live outside `<stateDir>` and are governed by
+`internal/adapters/install/ownership.go` (`<stateDir>/install-ownership.json`,
+version 1, rooted `os.OpenRoot` + `SameFile` + SHA-256 verification):
+
+- **Shared Whisper cache (`~/.cache/whisper/*.bin`)**: Always kept in
+  `ManualReview` during `clawdline setup --uninstall --purge`, because other
+  tools on the same machine may share the downloaded model. Models downloaded by
+  Clawdline are recorded with their digest and labeled as Clawdline-downloaded
+  in the purge preview so the person can decide.
+- **User-Chrome NativeMessaging manifest (`.../NativeMessagingHosts/com.clawdline.browser.json`)**:
+  Clawdline-exclusive filename. Eligible for automatic removal on
+  `--uninstall --purge` only when recorded in `install-ownership.json` with a
+  matching SHA-256 and verified non-symlink regular file; pre-existing custom or
+  user-edited manifests are never adopted or auto-removed.
+- **Repository `.codegraph/` directories**: Owned by the user's repositories and
+  **never** touched by daemon upkeep or uninstall.
+
+### Reference baseline & next-up engineering targets (measured 2026-12-04)
+
+On a heavily used development machine right after Batch 1 landed (`ca3120476`),
+total `<stateDir>` usage was ~26.7 GiB before manual legacy cleanup and
+**14.02 GiB** afterward (all seven categories `known: true`,
+`is_lower_bound: false`):
+
+| Category | Measured after legacy cleanup (2026-12-04) | Notes from the measurement |
+| --- | ---: | --- |
+| `build_cache` | 8.05 GiB | Online `go-cache` trim already reclaimed 1.08 GiB across 2,619 old entries during builds. |
+| `tasks_and_scratch` | 1.54 GiB | Down from ~14 GiB after removing >14 d legacy task dirs, finished `tasks/*/work/` (6.90 GiB alone), and 353 expired + 3 large inactive `root-assignments/` (including a 1.0 GiB private `go-cache/`). |
+| `worktrees` | 1.46 GiB | 23 entries; 72 merged `clawdline/task/*` branches removed cleanly. |
+| `bot_runtime` | 1.13 GiB | `project-assistants/` runtime files. |
+| `databases_and_backups` | 1.07 GiB | Includes `clawdline.sqlite3` (~460 MiB), one kept pre-upgrade backup (397 MiB), and `antigravity-sessions/` (244 MiB). |
+| `browser_profile` | 663.6 MiB | Isolated Chrome profile (`chrome-profile/`). |
+| `reports_and_logs` | 135.3 MiB | Bounded `service*.log`, `logs/`, and `reports/`. |
+
+**Concrete follow-up items for the next storage pass (Batch 2):**
+
+1. **Shorter `work/` retention for finished read-only/review tasks**: Review
+   children routinely leave 250–760 MiB in `tasks/<id>/work/` while their final
+   `artifacts/review.md` is a few KB. Waiting 24 h (or stalling on legacy
+   `owner_unknown`) lets short-lived scratch dominate `<stateDir>`.
+2. **`root-assignments/` private caches & empty `worktrees/` shells**: Teach
+   `inspect-root-assignments` / background upkeep to distinguish an empty
+   `worktrees/` directory (4 KiB) from a real checkout, and safely expire
+   private caches (such as `root-assignments/<id>/go-cache/`) once the
+   assignment is idle and closed.
+3. **Per-category timeout budget in `ScanStorageBreakdown`**: Before cleanup, a
+   single 11 GiB `tasks/` tree exhausted the shared 20 s scan deadline in
+   `machine_storage_breakdown.go` and forced the remaining five buckets to
+   `known: false`. Split the scan budget per category so one huge tree marks
+   only its own bucket as a lower bound.
+4. **Secondary retention caps**: Evaluate bounded retention for `backups/`
+   (keep newest N pre-upgrade snapshots), `antigravity-sessions/`, and
+   `project-assistants/` runtime files while keeping `chrome-profile/` opt-in.
+
 ## Disk usage before a dev build
 
 `clawdline dev install` prints the storage report before building a release-based
@@ -23,9 +97,9 @@ tool register and trigger a warning.
 | `task-resources-v1` | Resources service. Registered rebuildable caches, scratch, logs and protected outputs. | 32 GiB | Automatic upkeep uses the separate 16 GiB aggregate budgets for registered scratch and cache, a 4 GiB target per cache, retention and the reserve. Use `clawdline resources list` to identify a resource, `clawdline resources plan RESOURCE_UUID > plan.json` to review it, and `clawdline resources apply --plan plan.json --execution EXECUTION_UUID` to apply the reviewed plan with a new execution UUID. |
 | `tasks/` | Broker. Temporary `work/`, callback logs, task and result records, and artifacts. Only scratch and cache contents are assumed rebuildable. | 16 GiB | The broker sweeps after the 24-hour scratch grace and keeps saved results and artifacts through scratch cleanup. Separate artifact and log retention apply below. Preview with `clawdline resources reclaim`; run one real sweep with `clawdline resources reclaim --apply`. |
 | `worktrees/` | Broker and Git. A checkout can contain the only copy of edits or commits. | 8 GiB | The broker's periodic sweep checks the owner, open files, Git state, and landing or preservation proof. Preview with `clawdline resources reclaim`; run one real sweep with `clawdline resources reclaim --apply`. |
-| `root-worktrees/` | The Root checkout owner record and Git. A clean landed tree is reproducible from its commit. | 4 GiB | Run `tools/check-worktrees.sh` in the repository, then `tools/check-worktrees.sh --apply` for proved idle, landed checkouts. The broker has no automatic Root checkout sweep. |
+| `root-worktrees/` | The Root checkout owner record and Git. A clean landed tree is reproducible from its commit. | 4 GiB | Run `tools/check-worktrees.sh` in the repository, then `tools/check-worktrees.sh --apply` for proved idle, landed checkouts. Background upkeep also sweeps proved idle, clean, landed Root checkouts after 7 days (`resources.root_worktree_retention_seconds`). |
 | System temporary worktrees | Only linked checkouts from this repository's Git inventory under `TMPDIR` or `/tmp`, excluding the two known worktree roots. Contents may be unique. | 4 GiB | Run `tools/check-worktrees.sh` to classify them. Unknown ownership requires manual proof and preservation before the owner can remove a checkout. For new command-scoped checkouts use `tools/check-worktrees.sh --ephemeral -- <command>`. |
-| `root-assignments/` | Broker. Briefs, handoffs and any files a Root wrote alongside them. Contents may be unique. | 1 GiB | The owner must review and preserve files before disposal. There is no general removal command for a raw assignment directory. New disposable storage can be registered with `clawdline resources allocate --owner-kind root --owner-id UUID --class scratch` and uses the managed-resource lifecycle. |
+| `root-assignments/` | Broker. Briefs, handoffs and any files a Root wrote alongside them. Contents may be unique. | 1 GiB | Inspect with `clawdline resources inspect-root-assignments`; reclaim one verified idle assignment without nested worktrees or `.git` via `clawdline resources reclaim-root-assignment <id> --dry-run\|--apply`. New disposable storage can be registered with `clawdline resources allocate --owner-kind root --owner-id UUID --class scratch`. |
 
 The worktree audit can only measure temporary checkouts it can find through
 this repository's Git inventory. A missing inventory is unknown. A byte warning
