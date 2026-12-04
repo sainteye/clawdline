@@ -282,6 +282,7 @@ func (s *Service) inspectFor(ctx context.Context, scope Scope, id, execution str
 		evaluated.LastOutcome = ""
 	}
 	if scanErr == nil && (r.Pinned || !f.OwnerComplete || f.OwnerPresence != "absent" || f.UsePresence != "absent" || !f.OutputsSaved || (!sharedGo && r.Manifest == "") || evaluated.LastOutcome == "removing") {
+		s.populateSharedGoSnapshot(ctx, r, &i)
 		i.Decision = taskresource.Evaluate(evaluated, s.policy(), f, s.now())
 		return i, nil
 	}
@@ -289,6 +290,8 @@ func (s *Service) inspectFor(ctx context.Context, scope Scope, id, execution str
 	if scanErr == nil {
 		f.PathOwned, f.IdentityMatches = true, true
 		i.Snapshot = snapshot
+	} else if errors.Is(scanErr, resourcefs.ErrInventoryIncomplete) {
+		s.populateSharedGoSnapshot(ctx, r, &i)
 	}
 	if ownerErr == nil && o.Owner == r.Owner {
 		i.Manifest, err = manifest(ctx, o)
@@ -387,6 +390,11 @@ type Receipt struct {
 	LogicalBytes    int64  `json:"logical_bytes"`
 	AllocatedBytes  int64  `json:"allocated_bytes"`
 	AllocationKnown bool   `json:"allocation_known"`
+	RemovedFiles    int64  `json:"removed_files,omitempty"`
+	SkippedFiles    int64  `json:"skipped_files,omitempty"`
+	ProtectedFiles  int64  `json:"protected_files,omitempty"`
+	UnknownFiles    int64  `json:"unknown_files,omitempty"`
+	LowerBound      bool   `json:"lower_bound,omitempty"`
 }
 type Result struct {
 	Execution      string    `json:"execution"`
@@ -552,65 +560,6 @@ func (s *Service) applyRemovalLocked(ctx context.Context, scope Scope, item Insp
 		row.Outcome, row.Reason = "removed", item.Decision.Reason
 		row.LogicalBytes, row.AllocatedBytes, row.AllocationKnown = item.Snapshot.Logical, item.Snapshot.Allocated, item.Snapshot.AllocationKnown
 	}
-	return row, s.finishRemovalLocked(ctx, r, execution, scope.Actor, row)
-}
-
-func (s *Service) trimSharedGoLocked(ctx context.Context, scope Scope, item Inspection, r taskresource.Resource, execution string) (Receipt, error) {
-	row := Receipt{Resource: r.ID, Outcome: "kept"}
-	// This read informs a trim while mu fences managed writers. It leaves the
-	// published measurement and admission ticket alone.
-	u, err := s.measureUsage(ctx)
-	if err != nil {
-		row.Reason = Explain(ctx, err, "cleanup.measure").Code
-		return row, nil
-	}
-	size := item.Snapshot.Logical
-	if item.Snapshot.AllocationKnown {
-		size = item.Snapshot.Allocated
-	}
-	policy := s.policy()
-	target := policy.CacheBytes
-	if u.CacheTotal > policy.CacheTotal {
-		target = min(target, max(int64(0), size-(u.CacheTotal-policy.CacheTotal)))
-	}
-	if u.Available < policy.DiskReserve {
-		target = min(target, max(int64(0), size-(policy.DiskReserve-u.Available)))
-	}
-	if size <= target {
-		row.Reason = "shared_cache_within_budget"
-		return row, nil
-	}
-
-	var endChange func()
-	defer func() {
-		if endChange != nil {
-			endChange()
-		}
-	}()
-	var intentErr error
-	row.Reason = "shared_cache_no_trim_candidates"
-	removed, trimErr := s.FS.TrimGoCache(ctx, r, item.Snapshot.Digest, target, func() (bool, error) {
-		reason, err := s.prepareRemovalLocked(ctx, scope, item, r, execution)
-		intentErr = err
-		if reason != "" || err != nil {
-			row.Reason = reason
-			return false, err
-		}
-		endChange = s.beginUsageChange()
-		return true, nil
-	})
-	if intentErr != nil {
-		return Receipt{}, intentErr
-	}
-	if trimErr != nil {
-		row.Reason = "shared_cache_trim_failed"
-	} else if endChange != nil {
-		row.Reason = "shared_cache_trimmed"
-	}
-	if endChange == nil {
-		return row, nil
-	}
-	row.LogicalBytes, row.AllocatedBytes, row.AllocationKnown = removed.Logical, removed.Allocated, removed.AllocationKnown
 	return row, s.finishRemovalLocked(ctx, r, execution, scope.Actor, row)
 }
 
@@ -965,33 +914,25 @@ func (s *Service) Sweep(ctx context.Context, after string) (Result, string, erro
 	if err != nil {
 		return Result{}, "", err
 	}
-	ids := []string{}
-	var processErr error
-	for _, i := range page.Items {
-		if i.Decision.Outcome == "eligible" {
-			ids = append(ids, i.Resource.ID)
+	ids, onlineSharedGo, processErr := collectSweepTargets(ctx, page.Items)
+	out := Result{Items: []Receipt{}}
+	if len(ids) > 0 {
+		plan, err := s.Plan(ctx, scope, ids)
+		if err != nil {
+			return Result{}, page.Next, err
 		}
-		if processErr == nil {
-			processErr = processTableDecisionFailure(ctx, i.Decision.Reason, "cleanup.inspect", i.Resource.ID)
-		}
-	}
-	if len(ids) == 0 {
-		return Result{Items: []Receipt{}}, page.Next, processErr
-	}
-	plan, err := s.Plan(ctx, scope, ids)
-	if err != nil {
-		return Result{}, page.Next, err
-	}
-	result, err := s.Apply(ctx, scope, plan, uuid.NewString())
-	if err != nil {
-		return result, page.Next, err
-	}
-	for _, row := range result.Items {
-		if err := processTableDecisionFailure(ctx, row.Reason, "cleanup.apply", row.Resource); err != nil {
+		result, err := s.Apply(ctx, scope, plan, uuid.NewString())
+		if err != nil {
 			return result, page.Next, err
 		}
+		out = result
+		for _, row := range result.Items {
+			if err := processTableDecisionFailure(ctx, row.Reason, "cleanup.apply", row.Resource); err != nil {
+				return result, page.Next, err
+			}
+		}
 	}
-	return result, page.Next, processErr
+	return s.sweepOnlineSharedGo(ctx, scope, out, onlineSharedGo, page.Next, processErr)
 }
 
 // SweepResource limits automatic maintenance to one resource and its durable
@@ -1009,6 +950,9 @@ func (s *Service) SweepResource(ctx context.Context, id string) (Result, error) 
 		return Result{}, err
 	}
 	if plan.Items[0].Decision.Outcome != "eligible" {
+		if canOnlineTrimSharedGo(plan.Items[0]) {
+			return s.TrimSharedGoBuild(ctx, scope, id, uuid.NewString())
+		}
 		return Result{}, processTableDecisionFailure(ctx, plan.Items[0].Decision.Reason, "cleanup.inspect", id)
 	}
 	result, err := s.Apply(ctx, scope, plan, uuid.NewString())
@@ -1104,8 +1048,7 @@ func (s *Service) recoverResourceLocked(ctx context.Context, r taskresource.Reso
 	if r.LastOutcome != "removing" || r.LastActor == "" || r.LastExecution == "" || r.LastPlan == "" {
 		return nil
 	}
-	key := store.ReceiptKey{Scope: "resources.cleanup", Actor: r.LastActor, Key: r.LastExecution}
-	claim, err := s.Store.LookupReceipt(ctx, key)
+	key, claim, err := s.lookupRecoveryReceipt(ctx, r)
 	if err != nil {
 		return err
 	}

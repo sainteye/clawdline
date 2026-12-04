@@ -447,7 +447,27 @@ and cannot delay this notification. Completion alone is not idle proof, and all
 retention, unknown-owner, active-consumer and retained-output rules remain intact.
 The managed 4 GiB target applies to both cache directories together. The sweep
 evicts recognized build entries oldest first, then Go module trees and archives
-if the build entries cannot cover the deficit. Unknown data stays. On macOS a
+if the build entries cannot cover the deficit. Unknown data stays.
+
+When a managed `shared_go` cache still has active or uncompleted consumers (or
+exceeds the whole-tree snapshot `FilesLimit`), `SweepResource` and `Sweep` run
+an independent online `go-build` maintenance path (`TrimSharedGoBuild`, receipt
+scope `resources.shared_go_build_trim`) instead of stranding the cache until
+every historical consumer exits. Online `go-build` maintenance measures via
+root-confined `Lstat` up to `resources.shared_go_build_scan_files` (2,000,000
+files) without computing a whole-tree digest; above that count it reports a
+lower bound and only trims when the measured lower bound already exceeds the
+budget. It unlinks only recognized regular `xx/<64-hex>-[ad]` files older than
+`resources.shared_go_build_protect_seconds` (two hours), re-stats each file
+immediately before single-file unlink, skips concurrently refreshed or vanished
+entries instead of aborting the batch, preserves `pinned` resources, writes a
+durable `removing` intent and invalidates cached admission state only once an
+eligible entry is found, and never touches `go-mod` (which retains the full
+consumer-absent fence). Interrupted online trims reconcile back to
+`kept/interrupted_cleanup` while keeping the prior execution receipt marked
+`outcome_unknown`, allowing the next sweep or attachment to proceed.
+
+On macOS a
 terminal callback with a free run lock and a confirmed newer leader of the same
 numeric process group can release its old claim. The filesystem reader check
 still runs separately before reclamation.

@@ -1034,6 +1034,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.adapter_previous_versions_kept",
+    "Class": "cache",
+    "Unit": "rows",
+    "Limit": 1,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/projectassistantacp.AdapterPreviousVersionsKeptLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.agent_rest_seconds",
     "Class": "cache",
     "Unit": "seconds",
@@ -4921,6 +4940,25 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/capacity.MaximumBotRulesFileBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.runtime_orphan_grace_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 3600,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/projectassistantacp.RuntimeOrphanGraceSecondsLimit"
     ]
   },
   {
@@ -10293,6 +10331,25 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/adapters/codegraph.MaxMetadataBytes"
+    ]
+  },
+  {
+    "Register": "tool",
+    "Name": "codegraph.previous_runtime_versions_kept",
+    "Class": "cache",
+    "Unit": "rows",
+    "Limit": 1,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/codegraph.PreviousRuntimeVersionsKeptLimit"
     ]
   },
   {
@@ -18350,6 +18407,44 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/taskresource.ScratchTotalBytesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "resources.shared_go_build_protect_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 7200,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/taskresource.SharedGoBuildProtectSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "resources.shared_go_build_scan_files",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 2000000,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/taskresource.SharedGoBuildScanFilesLimit"
     ]
   },
   {

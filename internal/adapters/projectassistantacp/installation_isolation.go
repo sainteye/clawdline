@@ -2,9 +2,6 @@ package projectassistantacp
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +14,15 @@ import (
 // nativePath is the existing safe fallback when the account shell cannot
 // supply PATH. The agent's other variables are assembled explicitly.
 const nativePath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+const (
+	// RuntimeOrphanGraceSecondsLimit keeps a newly created Bot runtime scratch
+	// directory for one hour before an unheld lease lock may be swept as an orphan.
+	RuntimeOrphanGraceSecondsLimit = 60 * 60
+	// AdapterPreviousVersionsKeptLimit retains one prior rollback version per
+	// sealed adapter name in addition to the active version recorded in the manifest.
+	AdapterPreviousVersionsKeptLimit = 1
+)
 
 func (i ClaudeInstallation) isolated(ctx context.Context, state string, b pa.Bot) (Configuration, func(), error) {
 	resolved, e := filepath.EvalSymlinks(state)
@@ -55,24 +61,9 @@ func (i ClaudeInstallation) isolatedWithHistory(ctx context.Context, state strin
 			return Configuration{}, none, refusal(pa.ScopeDenied, "native_history")
 		}
 	}
-	root := filepath.Join(state, "project-assistants", "runtime")
-	if e = os.MkdirAll(root, 0700); e != nil {
-		return Configuration{}, none, refusal(pa.Invalid, "native_state")
-	}
-	scope, _ := json.Marshal(struct {
-		Key     pa.BotKey
-		Project pa.ProjectScope
-	}{b.Key, b.Project})
-	sum := sha256.Sum256(scope)
-	owned, e := os.MkdirTemp(root, hex.EncodeToString(sum[:])+"-")
+	_, tmp, cleanup, e := allocateRuntimeDir(state, b)
 	if e != nil {
-		return Configuration{}, none, refusal(pa.Invalid, "native_state")
-	}
-	cleanup := func() { _ = os.RemoveAll(owned) }
-	tmp := filepath.Join(owned, "tmp")
-	if e = os.Mkdir(tmp, 0700); e != nil {
-		cleanup()
-		return Configuration{}, none, refusal(pa.Invalid, "native_state")
+		return Configuration{}, none, e
 	}
 	environment := []string{
 		"HOME=" + home, "USER=" + account, "PATH=" + nativeToolPath(ctx, ""), "LANG=C", "LC_ALL=C", "TMPDIR=" + tmp,

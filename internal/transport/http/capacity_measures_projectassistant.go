@@ -221,13 +221,15 @@ func (s *Server) projectAssistantCapacityMeasures() map[string]func() capacity.R
 			u := pa.CollaborationReplyUsage()
 			return capacity.Reading{Known: true, Used: u.Largest, Counters: capacity.Counters{Refused: u.Truncated}, Note: "largest stored Bot reply since start; refused counts replies whose tail was cut and marked for the requester"}
 		},
-		"bots.notify_summary_bytes":         boundReading(pa.NotifySummaryBytesUsage, "longest notify_person summary a Bot sent since start; refused counts longer ones"),
-		"bots.notify_detail_bytes":          boundReading(pa.NotifyDetailBytesUsage, "longest notify_person detail a Bot sent since start; refused counts longer ones"),
-		"bots.peer_note_bytes":              boundReading(pa.PeerNoteBytesUsage, "largest note a Bot sent its own chat while handling another Bot's request since start; refused counts longer notes"),
-		"bots.peer_notes_per_request":       boundReading(pa.PeerNotesPerRequestUsage, "most notes one request from another Bot has led to since start; refused counts notes past the bound"),
-		capacity.BotsRoomPictures:           boundReading(pa.RoomPictureUsage, "most pictures on one person line in a room since start; refused counts lines with more"),
-		capacity.BotsFallbacks:              pure,
-		capacity.BotsSettingsRebaseAttempts: pure,
+		"bots.notify_summary_bytes":           boundReading(pa.NotifySummaryBytesUsage, "longest notify_person summary a Bot sent since start; refused counts longer ones"),
+		"bots.notify_detail_bytes":            boundReading(pa.NotifyDetailBytesUsage, "longest notify_person detail a Bot sent since start; refused counts longer ones"),
+		"bots.peer_note_bytes":                boundReading(pa.PeerNoteBytesUsage, "largest note a Bot sent its own chat while handling another Bot's request since start; refused counts longer notes"),
+		"bots.peer_notes_per_request":         boundReading(pa.PeerNotesPerRequestUsage, "most notes one request from another Bot has led to since start; refused counts notes past the bound"),
+		capacity.BotsRoomPictures:             boundReading(pa.RoomPictureUsage, "most pictures on one person line in a room since start; refused counts lines with more"),
+		"bots.runtime_orphan_grace_seconds":   noteReading("grace period before an unheld leased Bot runtime scratch directory is removed as a crash orphan"),
+		"bots.adapter_previous_versions_kept": noteReading("previous sealed Bot adapter versions retained for rollback per adapter manifest"),
+		capacity.BotsFallbacks:                pure,
+		capacity.BotsSettingsRebaseAttempts:   pure,
 		capacity.BotsAgentRestSeconds: func() capacity.Reading {
 			p := &s.projectAssistants
 			p.mu.RLock()

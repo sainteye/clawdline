@@ -33,6 +33,10 @@ var runtimeLicense []byte
 //go:embed bridge.cjs
 var bridgeSource []byte
 
+// PreviousRuntimeVersionsKeptLimit keeps one prior rollback runtime bundle and
+// bridge script alongside the active digest recorded in the manifest.
+const PreviousRuntimeVersionsKeptLimit = 1
+
 type runtimePackage struct {
 	URL       string `json:"url"`
 	Integrity string `json:"integrity"`
@@ -141,7 +145,101 @@ func (b *Builder) runtime(ctx context.Context, download bool) (runtimePaths, err
 			return runtimePaths{}, err
 		}
 	}
+	recordAndPruneCodegraphManifestLocked(b.cache, filepath.Base(bundle), filepath.Base(bridge))
 	return runtimePaths{Bundle: bundle, Node: node, Bridge: bridge}, nil
+}
+
+const codegraphRuntimeManifestFile = "runtime-manifest.json"
+
+type codegraphRuntimeManifest struct {
+	ActiveBundle    string   `json:"active_bundle"`
+	PreviousBundles []string `json:"previous_bundles,omitempty"`
+	ActiveBridge    string   `json:"active_bridge"`
+	PreviousBridges []string `json:"previous_bridges,omitempty"`
+}
+
+func updateRetainedList(active string, prev []string, nextActive string, limit int) (string, []string) {
+	if active != "" && active != nextActive {
+		updated := []string{active}
+		for _, p := range prev {
+			if p != "" && p != nextActive && p != active {
+				updated = append(updated, p)
+			}
+		}
+		if len(updated) > limit {
+			updated = updated[:limit]
+		}
+		return nextActive, updated
+	}
+	if len(prev) > limit {
+		prev = prev[:limit]
+	}
+	return nextActive, prev
+}
+
+// recordAndPruneCodegraphManifestLocked updates runtime-manifest.json under
+// runtimeMu and removes older runtime-* bundles and bridge-*.cjs files beyond
+// PreviousRuntimeVersionsKeptLimit via a root-confined handle.
+func recordAndPruneCodegraphManifestLocked(cacheDir, activeBundle, activeBridge string) {
+	if cacheDir == "" || activeBundle == "" || activeBridge == "" {
+		return
+	}
+	info, err := os.Lstat(cacheDir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	rootDir, err := os.OpenRoot(cacheDir)
+	if err != nil {
+		return
+	}
+	defer rootDir.Close()
+
+	var m codegraphRuntimeManifest
+	if raw, err := os.ReadFile(filepath.Join(cacheDir, codegraphRuntimeManifestFile)); err == nil {
+		_ = json.Unmarshal(raw, &m)
+	}
+	m.ActiveBundle, m.PreviousBundles = updateRetainedList(m.ActiveBundle, m.PreviousBundles, activeBundle, PreviousRuntimeVersionsKeptLimit)
+	m.ActiveBridge, m.PreviousBridges = updateRetainedList(m.ActiveBridge, m.PreviousBridges, activeBridge, PreviousRuntimeVersionsKeptLimit)
+
+	if encoded, err := json.MarshalIndent(m, "", "  "); err == nil {
+		tmpPath := filepath.Join(cacheDir, codegraphRuntimeManifestFile+".tmp")
+		if os.WriteFile(tmpPath, append(encoded, '\n'), 0o600) == nil {
+			_ = os.Rename(tmpPath, filepath.Join(cacheDir, codegraphRuntimeManifestFile))
+		}
+	}
+
+	keepBundles := map[string]bool{m.ActiveBundle: true}
+	for _, b := range m.PreviousBundles {
+		keepBundles[b] = true
+	}
+	keepBridges := map[string]bool{m.ActiveBridge: true}
+	for _, b := range m.PreviousBridges {
+		keepBridges[b] = true
+	}
+
+	dirFile, err := rootDir.Open(".")
+	if err != nil {
+		return
+	}
+	entries, err := dirFile.ReadDir(-1)
+	_ = dirFile.Close()
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		st, err := rootDir.Lstat(name)
+		if err != nil || st.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if st.IsDir() && strings.HasPrefix(name, "runtime-") && !keepBundles[name] {
+			_ = rootDir.RemoveAll(name)
+			continue
+		}
+		if st.Mode().IsRegular() && strings.HasPrefix(name, "bridge-") && strings.HasSuffix(name, ".cjs") && !keepBridges[name] {
+			_ = rootDir.Remove(name)
+		}
+	}
 }
 
 func downloadRuntime(ctx context.Context, pkg runtimePackage, destination string) error {

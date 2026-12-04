@@ -188,3 +188,113 @@ func TestSharedGoTrimLeavesReplacedModuleReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedGoOnlineTrimProtectsRecentSkipsConcurrentChangesAndIgnoresLinks(t *testing.T) {
+	root, r := ownedResource(t)
+	r.Owner.Kind, r.Class = "shared_go", taskresource.Cache
+	build, err := root.GoCachePath(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := filepath.Join(filepath.Dir(build), "go-mod")
+	modFile := filepath.Join(mod, "keep.mod")
+	if err := os.WriteFile(modFile, []byte("module data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bucket := filepath.Join(build, "ab")
+	if err := os.Mkdir(bucket, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	old1 := filepath.Join(bucket, fmt.Sprintf("%064x-d", 1))
+	old2 := filepath.Join(bucket, fmt.Sprintf("%064x-d", 2))
+	hot := filepath.Join(bucket, fmt.Sprintf("%064x-d", 3))
+	unknown := filepath.Join(bucket, "keep-unknown")
+	foreignDir := t.TempDir()
+	foreignFile := filepath.Join(foreignDir, "outside")
+	if err := os.WriteFile(foreignFile, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(foreignFile, filepath.Join(bucket, fmt.Sprintf("%064x-a", 4))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(foreignDir, filepath.Join(build, "cd")); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{old1, old2, hot, unknown} {
+		if err := os.WriteFile(p, []byte("0123456789abcdef"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tOld1 := now.Add(-4 * time.Hour)
+	tOld2 := now.Add(-3 * time.Hour)
+	tHot := now.Add(-30 * time.Minute)
+	for p, mt := range map[string]time.Time{old1: tOld1, old2: tOld2, hot: tHot, unknown: tOld1} {
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Simulate a live build refreshing old1 into the 2h protection window right
+	// as trimming authorizes: old1 must be skipped/protected while old2 is trimmed.
+	rep, err := root.TrimSharedGoBuildOnline(context.Background(), r, 1, 2*time.Hour, now, 1000, func() (bool, error) {
+		if err := os.Chtimes(old2, now, now); err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+	if err != nil {
+		t.Fatalf("online trim failed: %v", err)
+	}
+	if rep.RemovedFiles != 1 || rep.ProtectedFiles < 2 || rep.UnknownFiles < 3 {
+		t.Fatalf("unexpected report: %+v", rep)
+	}
+	if _, err := os.Stat(old1); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old1 should have been removed, err=%v", err)
+	}
+	for _, keep := range []string{old2, hot, unknown, modFile, foreignFile} {
+		if _, err := os.Stat(keep); err != nil {
+			t.Fatalf("expected %s to remain: %v", keep, err)
+		}
+	}
+}
+
+func TestSharedGoOnlineTrimLowerBoundBehavior(t *testing.T) {
+	root, r := ownedResource(t)
+	r.Owner.Kind, r.Class = "shared_go", taskresource.Cache
+	build, err := root.GoCachePath(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := filepath.Join(build, "01")
+	if err := os.Mkdir(bucket, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	oldTime := now.Add(-5 * time.Hour)
+	for i := 1; i <= 5; i++ {
+		p := filepath.Join(bucket, fmt.Sprintf("%064x-d", i))
+		if err := os.WriteFile(p, make([]byte, 4096), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, oldTime, oldTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// When maxFiles=2 caps the scan below budget, LowerBound must refuse deletion.
+	rep, err := root.TrimSharedGoBuildOnline(context.Background(), r, 1<<30, 2*time.Hour, now, 2, func() (bool, error) {
+		t.Fatal("authorize must not be called when lower bound is under budget")
+		return false, nil
+	})
+	if !errors.Is(err, ErrInventoryIncomplete) || !rep.LowerBound || rep.RemovedFiles != 0 {
+		t.Fatalf("want ErrInventoryIncomplete lower bound under budget, got rep=%+v err=%v", rep, err)
+	}
+	// When maxFiles=2 caps the scan AND the lower bound already exceeds budget,
+	// online trim must still reclaim the scanned old entries.
+	rep, err = root.TrimSharedGoBuildOnline(context.Background(), r, 1, 2*time.Hour, now, 2, func() (bool, error) {
+		return true, nil
+	})
+	if err != nil || !rep.LowerBound || rep.RemovedFiles != 2 {
+		t.Fatalf("want lower-bound over-budget trim to remove 2 files, got rep=%+v err=%v", rep, err)
+	}
+}

@@ -267,3 +267,151 @@ func TestSharedGoPendingTrimOwnerProcess(t *testing.T) {
 	fmt.Fprintln(os.Stdout, "ready")
 	_, _ = io.Copy(io.Discard, os.Stdin)
 }
+
+func TestSweepResourceOnlineTrimsActiveSharedGoAndPreservesHotEntriesAndGoMod(t *testing.T) {
+	f := setup(t, taskresource.Cache)
+	ctx := context.Background()
+	var resource taskresource.Resource
+	var path string
+	if err := f.s.UseSharedGo(ctx, f.scope, f.scope.Project, func(r taskresource.Resource, p string) error { resource, path = r, p; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an active consumer so full idle Plan returns completion_missing.
+	f.s.Owner = func(context.Context, string, string) (OwnerState, error) {
+		return OwnerState{Owner: resource.Owner, Complete: false, Presence: "present", UsePresence: "present"}, nil
+	}
+	bucket := filepath.Join(path, "ab")
+	if err := os.Mkdir(bucket, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldEntry := filepath.Join(bucket, fmt.Sprintf("%064x-d", 1))
+	hotEntry := filepath.Join(bucket, fmt.Sprintf("%064x-d", 2))
+	modFile := filepath.Join(filepath.Dir(path), "go-mod", "keep.mod")
+	for _, p := range []string{oldEntry, hotEntry, modFile} {
+		if err := os.WriteFile(p, make([]byte, 8192), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTime := f.now.Add(-3 * time.Hour)
+	hotTime := f.now.Add(-20 * time.Minute)
+	if err := os.Chtimes(oldEntry, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(hotEntry, hotTime, hotTime); err != nil {
+		t.Fatal(err)
+	}
+	policy := taskresource.DefaultPolicy()
+	policy.CacheBytes = 1
+	f.s.Policy = func() taskresource.Policy { return policy }
+
+	// Read-only plan still reports real measured bytes even when kept/completion_missing.
+	plan, err := f.s.Plan(ctx, f.scope, []string{resource.ID})
+	if err != nil || plan.Items[0].Decision.Reason != "completion_missing" || !plan.Items[0].Snapshot.Measured || plan.Items[0].Snapshot.Logical < 16384 {
+		t.Fatalf("plan should report measured bytes while active: %+v err=%v", plan, err)
+	}
+
+	if err := f.s.Admit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ticket := f.s.AdmissionTicket()
+
+	res, err := f.s.SweepResource(ctx, resource.ID)
+	if err != nil || len(res.Items) != 1 || res.Items[0].Reason != "shared_cache_trimmed" || res.Items[0].RemovedFiles != 1 {
+		t.Fatalf("SweepResource online trim failed: %+v err=%v", res, err)
+	}
+	if f.s.ConsumeAdmission(ticket) {
+		t.Fatal("online trim should invalidate prior admission ticket")
+	}
+	if _, err := os.Stat(oldEntry); !os.IsNotExist(err) {
+		t.Fatalf("old entry retained: %v", err)
+	}
+	for _, keep := range []string{hotEntry, modFile} {
+		if _, err := os.Stat(keep); err != nil {
+			t.Fatalf("protected file %s removed: %v", keep, err)
+		}
+	}
+
+	// Second pass with only hot entry remaining must write no removal intent
+	// and preserve a fresh admission ticket.
+	if err := f.s.Admit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ticket2 := f.s.AdmissionTicket()
+	res2, err := f.s.SweepResource(ctx, resource.ID)
+	if err != nil || len(res2.Items) != 1 || res2.Items[0].Reason != "shared_cache_no_trim_candidates" {
+		t.Fatalf("expected no_trim_candidates on hot-only cache: %+v err=%v", res2, err)
+	}
+	if !f.s.ConsumeAdmission(ticket2) {
+		t.Fatal("no-candidate online trim must preserve admission ticket")
+	}
+}
+
+func TestOnlineSharedGoTrimRespectsPinAndRecoversAfterInterruption(t *testing.T) {
+	f := setup(t, taskresource.Cache)
+	ctx := context.Background()
+	var resource taskresource.Resource
+	var path string
+	if err := f.s.UseSharedGo(ctx, f.scope, f.scope.Project, func(r taskresource.Resource, p string) error { resource, path = r, p; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Owner = func(context.Context, string, string) (OwnerState, error) {
+		return OwnerState{Owner: resource.Owner, Complete: false, Presence: "present", UsePresence: "present"}, nil
+	}
+	bucket := filepath.Join(path, "ff")
+	if err := os.Mkdir(bucket, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldEntry := filepath.Join(bucket, fmt.Sprintf("%064x-d", 9))
+	if err := os.WriteFile(oldEntry, make([]byte, 8192), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := f.now.Add(-4 * time.Hour)
+	if err := os.Chtimes(oldEntry, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	policy := taskresource.DefaultPolicy()
+	policy.CacheBytes = 1
+	f.s.Policy = func() taskresource.Policy { return policy }
+
+	// Pinned cache must never be trimmed online.
+	if _, err := f.s.Pin(ctx, f.scope, resource.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.s.TrimSharedGoBuild(ctx, f.scope, resource.ID, uuid.NewString())
+	if err != nil || len(res.Items) != 1 || res.Items[0].Reason != "pinned" {
+		t.Fatalf("pinned cache should not trim: %+v err=%v", res, err)
+	}
+	if _, err := os.Stat(oldEntry); err != nil {
+		t.Fatal("pinned entry was removed")
+	}
+	if _, err := f.s.Pin(ctx, f.scope, resource.ID, false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Interrupt right after durable removing intent, then verify recovery and next sweep.
+	execID := uuid.NewString()
+	f.s.Fault = func(phase, id string) error {
+		if phase == "after_intent" {
+			return fmt.Errorf("synthetic crash during online trim")
+		}
+		return nil
+	}
+	if _, err := f.s.TrimSharedGoBuild(ctx, f.scope, resource.ID, execID); err == nil {
+		t.Fatal("expected fault to interrupt online trim")
+	}
+	f.s.Fault = nil
+
+	// Replaying the interrupted execution must report OutcomeUnknown without re-running deletion.
+	replay, err := f.s.TrimSharedGoBuild(ctx, f.scope, resource.ID, execID)
+	if err != nil || !replay.Replayed || !replay.OutcomeUnknown {
+		t.Fatalf("expected replayed unknown receipt, got %+v err=%v", replay, err)
+	}
+	// Next sweep reconciles removing -> kept/interrupted_cleanup and completes the trim.
+	res2, err := f.s.SweepResource(ctx, resource.ID)
+	if err != nil || len(res2.Items) != 1 || res2.Items[0].Reason != "shared_cache_trimmed" || res2.Items[0].RemovedFiles != 1 {
+		t.Fatalf("next sweep failed to recover and trim: %+v err=%v", res2, err)
+	}
+	if _, err := os.Stat(oldEntry); !os.IsNotExist(err) {
+		t.Fatalf("old entry still present after recovered sweep: %v", err)
+	}
+}

@@ -960,6 +960,7 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	// Reference-image files no row names: swept at Open, then on this clock.
 	// Events past their retention: pruned now, then on the same clock.
 	go s.store.MaintainEvery(ctx, store.ReferenceImageSweepIntervalLimit)
+	go s.maintainBotRuntimeOrphans(ctx)
 	go s.maintainSessionBoardActivity(ctx, tick)
 	go s.maintainProjectMemory(ctx)
 	// Whether this machine trails the cloud's latest build: read now and on

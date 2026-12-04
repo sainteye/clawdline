@@ -71,6 +71,12 @@ func (s *Server) resourcesCapacityMeasures() map[string]func() capacity.Reading 
 		"resources.disk_source_scan_files": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-source file bound for a low free-space notice; a larger source is unmeasured"}
 		},
+		"resources.shared_go_build_scan_files": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "per-pass file bound for online shared_go go-build Lstat accounting and single-file LRU trim"}
+		},
+		"resources.shared_go_build_protect_seconds": func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "two-hour protection window keeping recently used shared_go go-build entries during online trim"}
+		},
 		"resources.disk_reserve_bytes": func() capacity.Reading {
 			r := s.store.Reading(s.cfg.Dir)
 			if !r.HasDiskFree {

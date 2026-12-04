@@ -56,6 +56,7 @@
 | `board.receipts` | 4096 | `rows` | `refuse` | `diagnostics, notice` | — |
 | `bots.actors` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.adapter_install_seconds` | 300 | `seconds` | `refuse` | `diagnostics, sender` | — |
+| `bots.adapter_previous_versions_kept` | 1 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `bots.agent_rest_seconds` | 21600 | `seconds` | `expire` | `diagnostics` | — |
 | `bots.archive_bytes` | 33554432 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.artifact_bytes` | 5242880 | `bytes` | `refuse` | `diagnostics, sender` | — |
@@ -252,6 +253,7 @@
 | `bots.rpc_ms` | 120000 | `milliseconds` | `disconnect` | `diagnostics, sender` | — |
 | `bots.rpc_rows` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.rules_file_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `bots.runtime_orphan_grace_seconds` | 3600 | `seconds` | `expire` | `diagnostics` | — |
 | `bots.send_body_bytes` | 25165824 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.server_caller_receipts` | 32 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.server_definitions` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
@@ -938,6 +940,8 @@
 | `resources.scan_files` | 262144 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `resources.scratch_seconds` | 86400 | `seconds` | `evict_oldest` | `diagnostics, sender` | — |
 | `resources.scratch_total_bytes` | 17179869184 | `bytes` | `evict_oldest` | `diagnostics, notice` | — |
+| `resources.shared_go_build_protect_seconds` | 7200 | `seconds` | `evict_oldest` | `diagnostics` | — |
+| `resources.shared_go_build_scan_files` | 2000000 | `rows` | `coalesce` | `diagnostics` | — |
 | `run.claimed_items` | 5 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `run.created_items` | 5 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `run.decision_answer_age` | 86400 | `seconds` | `expire` | `diagnostics, sender` | — |

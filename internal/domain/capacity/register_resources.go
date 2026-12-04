@@ -51,6 +51,10 @@ func resourceBounds() []Entry {
 		// coming back above it is only written down.
 		{Name: MachineDiskLow, Class: Buffer, Unit: Bytes, Limit: taskresource.LowDiskAlertBytesLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics, Notice}, EvictedBy: Person, QuietRecovery: true, Sources: []string{"internal/domain/taskresource.LowDiskAlertBytesLimit"}},
 		{Name: "resources.disk_source_scan_files", Class: Buffer, Unit: Rows, Limit: taskresource.DiskSourceScanFilesLimit, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/taskresource.DiskSourceScanFilesLimit"}},
+		// Online shared_go go-build Lstat measurement and single-file LRU trim
+		// keep recently used entries and report a lower bound above this file count.
+		{Name: "resources.shared_go_build_scan_files", Class: Buffer, Unit: Rows, Limit: taskresource.SharedGoBuildScanFilesLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/taskresource.SharedGoBuildScanFilesLimit"}},
+		{Name: "resources.shared_go_build_protect_seconds", Class: Cache, Unit: Seconds, Limit: taskresource.SharedGoBuildProtectSecondsLimit, AtLimit: EvictOldest, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/taskresource.SharedGoBuildProtectSecondsLimit"}},
 		{Name: "resources.page_rows", Class: Buffer, Unit: Rows, Limit: taskresource.PageRowsLimit, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/taskresource.PageRowsLimit"}},
 		{Name: ResourceCleanupBatchRows, Class: Buffer, Unit: Rows, Limit: ResourceCleanupBatchRowsLimit, AtLimit: Coalesce, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.ResourceCleanupBatchRowsLimit"}},
 		{Name: ResourceCleanupItemSeconds, Class: Buffer, Unit: Seconds, Limit: ResourceCleanupItemSecondsLimit, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/domain/capacity.ResourceCleanupItemSecondsLimit"}},

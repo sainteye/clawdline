@@ -382,5 +382,11 @@ func projectAssistantBounds() []Entry {
 		{Name: BotsRoomPictures, Class: Buffer, Unit: Rows, Limit: pa.MaxRoomPictures, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/projectassistant.MaxRoomPictures"}},
+		{Name: "bots.runtime_orphan_grace_seconds", Class: Cache, Unit: Seconds, Limit: 60 * 60, AtLimit: Expire,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/adapters/projectassistantacp.RuntimeOrphanGraceSecondsLimit"}},
+		{Name: "bots.adapter_previous_versions_kept", Class: Cache, Unit: Rows, Limit: 1, AtLimit: EvictOldest,
+			Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/adapters/projectassistantacp.AdapterPreviousVersionsKeptLimit"}},
 	}...)
 }

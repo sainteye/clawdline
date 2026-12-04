@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -395,6 +396,7 @@ func installAdapterFor(ctx context.Context, state string, t nativeTools, home, u
 	defer provisionLock.Unlock()
 	dir := spec.dir(state)
 	if digest, _, e := adapterTreeDigest(ctx, filepath.Join(dir, "node_modules")); e == nil && digest == spec.TreeSHA {
+		recordAndPruneAdapterManifestLocked(filepath.Dir(dir), spec.Name, filepath.Base(dir))
 		return dir, nil
 	}
 	if e := ctx.Err(); e != nil {
@@ -443,5 +445,93 @@ func installAdapterFor(ctx context.Context, state string, t nativeTools, home, u
 	if e := os.Rename(build, dir); e != nil {
 		return "", refusal(pa.Invalid, "native_state")
 	}
+	recordAndPruneAdapterManifestLocked(parent, spec.Name, filepath.Base(dir))
 	return dir, nil
+}
+
+const adapterManifestFileName = "manifest.json"
+
+type adapterVersionRecord struct {
+	Active   string   `json:"active"`
+	Previous []string `json:"previous,omitempty"`
+}
+
+type adapterVersionManifest struct {
+	Adapters map[string]adapterVersionRecord `json:"adapters"`
+}
+
+// recordAndPruneAdapterManifestLocked records the active sealed adapter
+// directory in manifest.json and removes older versions for the same adapter
+// name beyond AdapterPreviousVersionsKeptLimit. Callers must hold provisionLock.
+func recordAndPruneAdapterManifestLocked(parent, name, activeBase string) {
+	if parent == "" || name == "" || activeBase == "" {
+		return
+	}
+	info, err := os.Lstat(parent)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	rootDir, err := os.OpenRoot(parent)
+	if err != nil {
+		return
+	}
+	defer rootDir.Close()
+
+	manifest := adapterVersionManifest{Adapters: map[string]adapterVersionRecord{}}
+	if raw, err := os.ReadFile(filepath.Join(parent, adapterManifestFileName)); err == nil {
+		_ = json.Unmarshal(raw, &manifest)
+		if manifest.Adapters == nil {
+			manifest.Adapters = map[string]adapterVersionRecord{}
+		}
+	}
+	rec := manifest.Adapters[name]
+	if rec.Active != "" && rec.Active != activeBase {
+		nextPrev := []string{rec.Active}
+		for _, prev := range rec.Previous {
+			if prev != "" && prev != activeBase && prev != rec.Active {
+				nextPrev = append(nextPrev, prev)
+			}
+		}
+		if len(nextPrev) > AdapterPreviousVersionsKeptLimit {
+			nextPrev = nextPrev[:AdapterPreviousVersionsKeptLimit]
+		}
+		rec.Previous = nextPrev
+	}
+	rec.Active = activeBase
+	manifest.Adapters[name] = rec
+
+	if encoded, err := json.MarshalIndent(manifest, "", "  "); err == nil {
+		tmpPath := filepath.Join(parent, adapterManifestFileName+".tmp")
+		if os.WriteFile(tmpPath, append(encoded, '\n'), 0o600) == nil {
+			_ = os.Rename(tmpPath, filepath.Join(parent, adapterManifestFileName))
+		}
+	}
+
+	keep := map[string]bool{activeBase: true}
+	for _, prev := range rec.Previous {
+		if prev != "" {
+			keep[prev] = true
+		}
+	}
+	dirFile, err := rootDir.Open(".")
+	if err != nil {
+		return
+	}
+	entries, err := dirFile.ReadDir(-1)
+	_ = dirFile.Close()
+	if err != nil {
+		return
+	}
+	prefix := name + "-"
+	for _, entry := range entries {
+		entryName := entry.Name()
+		if !strings.HasPrefix(entryName, prefix) || keep[entryName] {
+			continue
+		}
+		st, err := rootDir.Lstat(entryName)
+		if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		_ = rootDir.RemoveAll(entryName)
+	}
 }
