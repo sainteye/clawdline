@@ -289,6 +289,7 @@ Suggested or preselected options are not answers; wait for the person's sent mes
 | Cloud and the phone | `docs/cloud.md`, `docs/cloud-wire.md` |
 | Deploying app.clawdline.com | `docs/hosted-console.md` |
 | Every bound and where it is enforced | `internal/domain/capacity` |
+| Where disk space goes and how cleanup works | `docs/disk-lifecycle.md` |
 | What keeps the person out of a public repository | `docs/privacy-guard.md` |
 | The incidents and procedures behind these rules | `docs/working-rules.md` |
 
