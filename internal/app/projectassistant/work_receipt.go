@@ -29,14 +29,15 @@ const (
 
 // WorkReceipt is the answer to a lookup by the dispatcher's own key.
 type WorkReceipt struct {
-	State          WorkReceiptState           `json:"state"`
-	IdempotencyKey string                     `json:"idempotency_key"`
-	TaskID         string                     `json:"task_id,omitempty"`
-	Link           *pa.WorkLink               `json:"work,omitempty"`
-	Report         string                     `json:"report,omitempty"`
-	Session        *pa.WorkSessionObservation `json:"session,omitempty"`
-	SafeToResend   bool                       `json:"safe_to_resend_same_key"`
-	Reason         string                     `json:"reason,omitempty"`
+	State             WorkReceiptState           `json:"state"`
+	IdempotencyKey    string                     `json:"idempotency_key"`
+	TaskID            string                     `json:"task_id,omitempty"`
+	Link              *pa.WorkLink               `json:"work,omitempty"`
+	Report            string                     `json:"report,omitempty"`
+	Session           *pa.WorkSessionObservation `json:"session,omitempty"`
+	ProjectionPending bool                       `json:"projection_pending,omitempty"`
+	SafeToResend      bool                       `json:"safe_to_resend_same_key"`
+	Reason            string                     `json:"reason,omitempty"`
 }
 
 // WorkReceiptTools is the optional native capability behind
@@ -66,27 +67,22 @@ func (b *BrokerWorkBridge) Receipt(ctx context.Context, actor pa.AssistantExecut
 	snapshot, root, err := b.o.Broker.AssistantDispatchReceipt(ctx, actor, id)
 	switch {
 	case err == nil:
-		owner, link, report := snapshot.Owner.Command, snapshot.Link, snapshot.Result
+		owner := snapshot.Owner.Command
 		if root.BotOwner != nil {
-			owner, link, report = root.BotOwner.Command, orchestrator.AssistantRootLink(root), ""
+			owner = root.BotOwner.Command
 		}
 		if owner.Key != key || owner.IdempotencyKey != idempotencyKey {
 			return WorkReceipt{}, bridgeFailure(pa.NotFound, "work_receipt")
 		}
+		var view WorkStatusView
 		if root.BotOwner != nil {
-			if synced, syncErr := b.syncRootOpening(ctx, root.ID); syncErr == nil {
-				link = synced
-			}
-			if root.BotOwner.DeliveredAt > 0 {
-				report, _ = b.rootDeliveryReceipt(ctx, root)
-			}
-		} else if synced, syncErr := b.syncSnapshot(ctx, snapshot); syncErr == nil {
-			link, report = synced.Link, synced.Result
+			view = b.readRootStatusView(ctx, actor, root)
+		} else {
+			view = b.readChildStatusView(ctx, actor, snapshot)
 		}
-		out.State, out.TaskID, out.Link, out.Report = WorkReceiptAccepted, link.TaskID, &link, report
-		if obs, obsErr := b.o.Broker.ObserveAssistantWorkSession(ctx, actor, link.TaskID); obsErr == nil {
-			out.Session = obs
-		}
+		link := view.WorkLink
+		out.State, out.TaskID, out.Link, out.Report, out.Session, out.ProjectionPending =
+			WorkReceiptAccepted, link.TaskID, &link, view.Report, view.Session, view.ProjectionPending
 		return out, nil
 	case pa.Code(err) == pa.ScopeDenied:
 		var failure *pa.Failure

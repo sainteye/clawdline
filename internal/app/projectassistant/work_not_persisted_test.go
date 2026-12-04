@@ -770,3 +770,163 @@ func TestWorkNotPersistedStatusBeforeDeliveryStillDeliversReviewOnce(t *testing.
 		t.Fatalf("expected 1 report message and 1 review turn, got messages=%d turns=%d prompts=%d", reportMsgs, reviewTurns, f.provider.count())
 	}
 }
+
+func TestPersistentProjectionFailureAgreesAcrossTaskIDAndIdempotencyKey(t *testing.T) {
+	autoClose := false
+	f := newWorkNotPersistedFixture(t, true, &autoClose)
+	ctx := context.Background()
+
+	f.repo.setFailProjection(true)
+	_, err := f.engine.DispatchWork(ctx, f.request)
+	var failure *pa.Failure
+	wantID := orchestrator.AssistantTaskID(f.request.Command)
+	if !errors.As(err, &failure) || failure.Code != pa.OutcomeUnknown || failure.Field != "work_not_persisted" || failure.TaskID != wantID {
+		t.Fatalf("expected work_not_persisted, got %v", err)
+	}
+	waitBridgeSpawn(t, f.broker, wantID)
+	const reportSummary = "Report available during ongoing projection failure."
+	submitRoundReport(t, f.broker, wantID, reportSummary, 1)
+
+	// While projection persistence is STILL failing, both task_id and
+	// idempotency_key return the same broker facts and ProjectionPending=true.
+	view, err := f.bridge.StatusWithSession(ctx, f.request.Actor, wantID)
+	if err != nil {
+		t.Fatalf("StatusWithSession during projection failure failed: %v", err)
+	}
+	receipt, err := f.bridge.Receipt(ctx, f.request.Actor, f.request.Command.IdempotencyKey)
+	if err != nil || receipt.State != WorkReceiptAccepted || receipt.Link == nil {
+		t.Fatalf("Receipt during projection failure failed: %+v %v", receipt, err)
+	}
+	assertSameWorkLinkJSON(t, view.WorkLink, *receipt.Link)
+	if !view.ProjectionPending || !receipt.ProjectionPending {
+		t.Fatalf("expected ProjectionPending=true on both lookups: view=%v receipt=%v", view.ProjectionPending, receipt.ProjectionPending)
+	}
+	if !strings.Contains(view.Report, reportSummary) || receipt.Report != view.Report {
+		t.Fatalf("report mismatch during projection failure: view=%q receipt=%q", view.Report, receipt.Report)
+	}
+	if view.Session == nil || receipt.Session == nil || view.Session.LastOutput != receipt.Session.LastOutput {
+		t.Fatalf("session mismatch during projection failure: view=%+v receipt=%+v", view.Session, receipt.Session)
+	}
+}
+
+func TestRootDeliverySummaryStaysBoundToDeliveredReportIDAndConversation(t *testing.T) {
+	f := newWorkNotPersistedFixture(t, false, nil)
+	ctx := context.Background()
+
+	const (
+		rootID   = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+		termID   = "%80"
+		origConv = "root-conv-A"
+		reused   = "foreign-conv-B"
+	)
+	openedAtTime := time.Now().Add(-5 * time.Minute).UTC().Truncate(time.Second)
+	deliveredAtTime := time.Now().Add(-2 * time.Minute).UTC().Truncate(time.Second)
+	openedAt := openedAtTime.Unix()
+	deliveredAt := deliveredAtTime.Unix()
+
+	// Seed a delivered Bot-opened Root whose DeliveryID is "rep-a" and DeliverySummary is "Report A body".
+	// Then append a later ordinary session.delivered event B (no report ID) on the same terminal.
+	rawRoot, err := json.Marshal(map[string]any{
+		"id":          rootID,
+		"request_id":  orchestrator.AssistantTaskID(f.request.Command),
+		"state":       "briefed",
+		"assistant":   "codex",
+		"project_dir": f.targetDir,
+		"label":       "Delivered Root",
+		"created_at":  openedAt,
+		"briefed_at":  openedAt,
+		"executor": map[string]any{
+			"terminal_id": termID,
+			"backend":     "tmux",
+			"opened_at":   openedAt,
+		},
+		"bot_owner": map[string]any{
+			"fence":            f.request.Actor.Fence,
+			"turn_id":          f.turnID,
+			"command":          f.request.Command,
+			"request_hash":     orchestrator.AssistantRequestHash(f.request),
+			"bot_name":         "Bot",
+			"delivered_at":     deliveredAt,
+			"delivery_id":      "rep-a",
+			"delivery_summary": "Report A body",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.broker.Store.CreateOpened(ctx, store.TableRootAssignments, store.Opened{
+		ID: rootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawRoot,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Later ordinary report B on the same terminal (no ID, newer timestamp).
+	laterEvent, _ := json.Marshal(map[string]any{
+		"conversation": origConv,
+		"summary":      "Later ordinary report B body",
+		"at":           deliveredAt + 60,
+	})
+	if _, err := f.broker.Store.AppendWithEffects(ctx, store.Event{
+		Kind: "session.delivered", Subject: termID, Payload: laterEvent,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := f.bridge.StatusWithSession(ctx, f.request.Actor, rootID)
+	if err != nil {
+		t.Fatalf("Root StatusWithSession failed: %v", err)
+	}
+	if view.Report != "Report A body" {
+		t.Fatalf("Root StatusWithSession returned wrong report body: got %q, want %q", view.Report, "Report A body")
+	}
+
+	// Legacy Root without DeliverySummary on a reused terminal with a foreign conversation
+	// must NOT attach the reused terminal's summary.
+	const legacyRootID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	rawLegacy, _ := json.Marshal(map[string]any{
+		"id":          legacyRootID,
+		"request_id":  "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+		"state":       "briefed",
+		"assistant":   "codex",
+		"project_dir": f.targetDir,
+		"label":       "Legacy Root",
+		"created_at":  openedAt,
+		"briefed_at":  openedAt,
+		"executor": map[string]any{
+			"terminal_id": "%99",
+			"backend":     "tmux",
+			"opened_at":   openedAt,
+		},
+		"bot_owner": map[string]any{
+			"fence":        f.request.Actor.Fence,
+			"turn_id":      f.turnID,
+			"command":      f.request.Command,
+			"request_hash": orchestrator.AssistantRequestHash(f.request),
+			"bot_name":     "Bot",
+			"delivered_at": deliveredAt,
+			"delivery_id":  "rep-legacy",
+		},
+	})
+	if err := f.broker.Store.CreateOpened(ctx, store.TableRootAssignments, store.Opened{
+		ID: legacyRootID, State: "briefed", CreatedAt: openedAtTime, UpdatedAt: deliveredAtTime, Record: rawLegacy,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	reusedEvent, _ := json.Marshal(map[string]any{
+		"id":           "rep-legacy",
+		"conversation": reused,
+		"summary":      "Reused terminal foreign summary",
+		"at":           deliveredAt,
+	})
+	if _, err := f.broker.Store.AppendWithEffects(ctx, store.Event{
+		Kind: "session.delivered", Subject: "%99", Payload: reusedEvent,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	legacyView, err := f.bridge.StatusWithSession(ctx, f.request.Actor, legacyRootID)
+	if err != nil {
+		t.Fatalf("Legacy Root StatusWithSession failed: %v", err)
+	}
+	if legacyView.Report != "" {
+		t.Fatalf("Legacy Root attached foreign reused-terminal summary: %q", legacyView.Report)
+	}
+}

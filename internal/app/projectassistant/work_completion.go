@@ -24,9 +24,9 @@ func (r *Engine) WakeWorkCompletion(ctx context.Context, link pa.WorkLink, featu
 func (r *Engine) wakeWorkCompletion(ctx context.Context, link pa.WorkLink, message, receipt string, feature pa.FeatureState, source pa.SourceStatus) error {
 	key := link.Fence.Key
 	command := r.command(key, pa.SendOperation, pa.WorkCompletionPrefix+receipt, message)
-	if receipt, err := r.o.Repository.Receipt(ctx, command); err != nil {
+	if existing, err := r.o.Repository.Receipt(ctx, command); err != nil && pa.Code(err) != pa.IdempotencyConflict {
 		return err
-	} else if receipt != nil {
+	} else if existing != nil || pa.Code(err) == pa.IdempotencyConflict {
 		// A replay retries the release a failed earlier attempt left undone.
 		return r.releaseLateReview(ctx, key)
 	}
@@ -212,8 +212,13 @@ func checkWorkCompletion(x Export, taskID, quoteID string, requireFinishedOrigin
 func (r *Engine) RefuseWorkCompletion(ctx context.Context, link pa.WorkLink, refusal error) error {
 	key := link.Fence.Key
 	command := r.command(key, pa.SendOperation, pa.WorkCompletionPrefix+WorkCompletionSuffix(link), link.ResultMessageID)
-	if receipt, err := r.o.Repository.Receipt(ctx, command); err != nil || receipt != nil {
+	if receipt, err := r.o.Repository.Receipt(ctx, command); err != nil {
+		if pa.Code(err) == pa.IdempotencyConflict {
+			return nil
+		}
 		return err
+	} else if receipt != nil {
+		return nil
 	}
 	x, err := r.o.Repository.Export(ctx, key)
 	if err != nil {

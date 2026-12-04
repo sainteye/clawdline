@@ -166,7 +166,30 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 	if _, err := byTools.MessageWork(ctx, link.TaskID, "Intruding message.", "intrude-1"); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "work_owner" {
 		t.Fatalf("same-project bystander messaged peer-origin work: %v", err)
 	}
+
+	// Simulate a pre-fix legacy main-chat peer dispatch record (peer_origin absent on broker row):
+	// durable turn provenance must STILL deny the same-Project bystander while allowing the dispatcher.
+	if _, err := f.o.Database.ExecContext(ctx, `UPDATE broker_tasks SET record=json_remove(record,'$.assistant_owner.peer_origin') WHERE id=?`, link.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := byTools.WorkStatusWithSession(ctx, link.TaskID); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "work_owner" {
+		t.Fatalf("same-project bystander read legacy peer-origin work: %v", err)
+	}
+	if _, err := byTools.MessageWork(ctx, link.TaskID, "Legacy intrude.", "intrude-2"); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "work_owner" {
+		t.Fatalf("same-project bystander messaged legacy peer-origin work: %v", err)
+	}
 	bySess.reply <- app.PromptResult{FinalText: "Denied as expected."}
+
+	// Dispatcher still reads its legacy peer-origin work cleanly in a later turn.
+	if _, err := f.send(t, dispatcher, "check legacy peer task"); err != nil {
+		t.Fatal(err)
+	}
+	dispLater := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	if got, err := dispLater.q.Tools.(NativeWork).WorkStatusWithSession(ctx, link.TaskID); err != nil || got.TaskID != link.TaskID {
+		t.Fatalf("dispatching Bot could not read legacy peer-origin work: %+v %v", got, err)
+	}
+	dispLater.reply <- app.PromptResult{FinalText: "Still readable by dispatcher."}
 }
 
 // ReconcileAffectedWork makes already-affected tasks (missing WorkLink and
@@ -281,4 +304,97 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	if reviewCountA != 1 || reviewCountB != 0 {
 		t.Fatalf("reconciled review turn counts: A=%d (want 1), B=%d (want 0)", reviewCountA, reviewCountB)
 	}
+
+	// After reconciliation completes, AffectedBotWorkRepairs must return 0 rows
+	// so already-reconciled tasks (including awaiting_dispatcher with historical
+	// failed pa_scope_denied outbox rows) are NOT re-read on every startup.
+	remaining, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("expected 0 remaining repair candidates after reconciliation, got %v", remaining)
+	}
+
+	// Simulate a terminal task with a complete WorkLink whose result message is
+	// missing AND whose round-1 outbox was marked work_report_superseded:
+	// first test missing-result-message repair (with review receipt intact -> no
+	// duplicate review turn), then test superseded terminal review delivery once.
+	if _, err := f.o.Broker.Settle(ctx, linkA.TaskID, orchestrator.StateTimeout, "Review window elapsed.", nil); err != nil {
+		t.Fatal(err)
+	}
+	termSnap := orchestrator.AssistantWorkSnapshotOf(mustBrokerRecord(t, f.o.Broker, linkA.TaskID))
+	endMsgID := termSnap.Link.ResultMessageID
+	if endMsgID == "" {
+		t.Fatal("expected terminal ResultMessageID")
+	}
+	if err := f.h.bridge.Sync(ctx, termSnap); err != nil {
+		t.Fatal(err)
+	}
+	// Rename only the unquoted terminal result message so WorkLink still points
+	// to endMsgID while Messages lacks it (preserving contiguous message seqs).
+	if _, err := f.o.Database.ExecContext(ctx, `UPDATE project_assistant_bot_facts SET member='work-result-placeholder', data=json_set(CAST(data AS TEXT),'$.id','work-result-placeholder') WHERE machine=? AND bot=? AND collection='Messages' AND member=?`, bot.Key.MachineID, bot.Key.BotID, endMsgID); err != nil {
+		t.Fatal(err)
+	}
+	missingMsg, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	if err != nil || len(missingMsg) != 1 || missingMsg[0] != linkA.TaskID {
+		t.Fatalf("expected missing-result-message candidate [%s], got %v %v", linkA.TaskID, missingMsg, err)
+	}
+	f.h.ReconcileAffectedWork(ctx)
+	export, err = f.h.store.Export(ctx, bot.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restoredMsg, turnsAfter := false, 0
+	for _, m := range export.Messages {
+		if m.ID == endMsgID && strings.Contains(m.Text, "Review window elapsed.") {
+			restoredMsg = true
+		}
+	}
+	for _, turn := range export.Turns {
+		if pa.WorkCompletionTask(turn) == linkA.TaskID {
+			turnsAfter++
+		}
+	}
+	if !restoredMsg || turnsAfter != 1 {
+		t.Fatalf("missing result message repair failed: restored=%v reviewTurns=%d", restoredMsg, turnsAfter)
+	}
+
+	// Now remove the review receipt and mark the outbox work_report_superseded:
+	// AffectedBotWorkRepairs must still select the complete terminal task and
+	// deliver its pending review turn once (even when ResultMessageID differs
+	// from the original round-1 message ID).
+	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_receipts WHERE machine=? AND bot=? AND command_key LIKE ?`, bot.Key.MachineID, bot.Key.BotID, pa.WorkCompletionPrefix+linkA.TaskID+"%"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='done', outcome='work_report_superseded' WHERE kind=? AND subject=?`, orchestrator.EffectAssistantWorkCompleted, linkA.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	superseded, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	if err != nil || len(superseded) != 1 || superseded[0] != linkA.TaskID {
+		t.Fatalf("expected superseded terminal candidate [%s], got %v %v", linkA.TaskID, superseded, err)
+	}
+	f.h.ReconcileAffectedWork(ctx)
+	lateSess := fixtureReceive(t, f.p.sessions)
+	lateReview := fixtureReceive(t, f.p.sent)
+	if pa.WorkCompletionTask(lateReview.Turn) != linkA.TaskID {
+		t.Fatalf("unexpected superseded terminal review turn: %+v", lateReview.Turn)
+	}
+	lateSess.reply <- app.PromptResult{FinalText: "Reviewed terminal task."}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, bot.Key, lateReview.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	if finalRemaining, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, ""); err != nil || len(finalRemaining) != 0 {
+		t.Fatalf("expected 0 candidates after terminal review reconciliation, got %v %v", finalRemaining, err)
+	}
+}
+
+func mustBrokerRecord(t *testing.T, b *orchestrator.Broker, id string) orchestrator.Record {
+	t.Helper()
+	r, _, err := b.Record(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }

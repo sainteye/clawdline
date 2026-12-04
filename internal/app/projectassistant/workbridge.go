@@ -456,6 +456,8 @@ func (b *BrokerWorkBridge) syncOwnerRootTerminal(ctx context.Context, a orchestr
 				if !at.IsZero() {
 					link.FinishedAt = at.UTC()
 				}
+			} else if a.BotOwner.DeliverySummary != "" {
+				result = strings.TrimSpace(a.BotOwner.DeliverySummary)
 			} else {
 				link.ResultMessageID = ""
 			}
@@ -589,6 +591,7 @@ func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a orchestrat
 		return "", time.Time{}
 	}
 	var receipt struct {
+		ID           string `json:"id"`
 		Conversation string `json:"conversation"`
 		Summary      string `json:"summary"`
 		At           int64  `json:"at"`
@@ -599,7 +602,13 @@ func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a orchestrat
 	if receipt.At < a.Executor.OpenedAt {
 		return "", time.Time{}
 	}
-	if a.Closure != nil && a.Closure.ConversationID != "" && receipt.Conversation != "" && receipt.Conversation != a.Closure.ConversationID {
+	if a.BotOwner != nil && a.BotOwner.DeliveryID != "" && receipt.ID != a.BotOwner.DeliveryID {
+		return "", time.Time{}
+	}
+	if a.BotOwner != nil && a.BotOwner.DeliveredAt > 0 && receipt.At > a.BotOwner.DeliveredAt {
+		return "", time.Time{}
+	}
+	if !b.o.Broker.RootConversationMatches(ctx, a, receipt.Conversation) {
 		return "", time.Time{}
 	}
 	summary := strings.TrimSpace(receipt.Summary)
@@ -609,53 +618,110 @@ func (b *BrokerWorkBridge) rootDeliveryReceipt(ctx context.Context, a orchestrat
 	return summary, time.Unix(receipt.At, 0).UTC()
 }
 
-func (b *BrokerWorkBridge) Status(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (pa.WorkLink, error) {
-	link, _, err := b.statusSnapshot(ctx, actor, taskID)
-	return link, err
+// rootDeliverySummary returns the report body that matches a.BotOwner's
+// recorded DeliveryID: first the durable DeliverySummary stored beside
+// DeliveryID, then the persisted ResultMessageID message in the owning Bot's
+// chat, and only as a legacy fallback the verified session.delivered event.
+func (b *BrokerWorkBridge) rootDeliverySummary(ctx context.Context, a orchestrator.RootAssignment, link pa.WorkLink) string {
+	if a.BotOwner == nil || a.BotOwner.DeliveredAt == 0 {
+		return ""
+	}
+	if s := strings.TrimSpace(a.BotOwner.DeliverySummary); s != "" {
+		return s
+	}
+	if link.ResultMessageID != "" {
+		if export, err := b.o.Repository.Export(ctx, a.BotOwner.Fence.Key); err == nil {
+			for _, m := range export.Messages {
+				if m.ID == link.ResultMessageID && strings.TrimSpace(m.Text) != "" {
+					return strings.TrimSpace(m.Text)
+				}
+			}
+		}
+	}
+	summary, _ := b.rootDeliveryReceipt(ctx, a)
+	return summary
 }
 
-func (b *BrokerWorkBridge) statusSnapshot(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (pa.WorkLink, string, error) {
+func (b *BrokerWorkBridge) Status(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (pa.WorkLink, error) {
 	snapshot, err := b.o.Broker.AssistantStatus(ctx, actor, taskID)
 	if bridgeTaskMissing(err) {
 		root, rootErr := b.o.Broker.AssistantRootStatus(ctx, actor, taskID)
 		if rootErr != nil {
-			return pa.WorkLink{}, "", rootErr
-		}
-		report := ""
-		if root.BotOwner != nil && root.BotOwner.DeliveredAt > 0 {
-			report, _ = b.rootDeliveryReceipt(ctx, root)
+			return pa.WorkLink{}, rootErr
 		}
 		link, syncErr := b.syncRootOpening(ctx, root.ID)
 		if syncErr != nil && projectionOwnerMoved(syncErr) {
-			return orchestrator.AssistantRootLink(root), report, nil
+			return orchestrator.AssistantRootLink(root), nil
 		}
-		return link, report, syncErr
+		return link, syncErr
 	}
 	if err != nil {
-		return pa.WorkLink{}, "", err
+		return pa.WorkLink{}, err
 	}
 	synced, err := b.syncSnapshot(ctx, snapshot)
 	if err != nil {
 		if projectionOwnerMoved(err) {
-			return snapshot.Link, snapshot.Result, nil
+			return snapshot.Link, nil
 		}
-		return pa.WorkLink{}, "", err
+		return pa.WorkLink{}, err
 	}
-	return synced.Link, synced.Result, nil
+	return synced.Link, nil
 }
 
 // StatusWithSession returns the synchronized WorkLink, report body, and a
-// best-effort live read-only snapshot of the attached work Session.
+// best-effort live read-only snapshot of the attached work Session. Both
+// task_id and idempotency_key lookups share the same post-authorization
+// reconciliation so a persistent projection failure never hides broker facts
+// from one lookup while showing them on the other.
 func (b *BrokerWorkBridge) StatusWithSession(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (WorkStatusView, error) {
-	link, report, err := b.statusSnapshot(ctx, actor, taskID)
+	snapshot, err := b.o.Broker.AssistantStatus(ctx, actor, taskID)
+	if bridgeTaskMissing(err) {
+		root, rootErr := b.o.Broker.AssistantRootStatus(ctx, actor, taskID)
+		if rootErr != nil {
+			return WorkStatusView{}, rootErr
+		}
+		return b.readRootStatusView(ctx, actor, root), nil
+	}
 	if err != nil {
 		return WorkStatusView{}, err
 	}
-	obs, obsErr := b.o.Broker.ObserveAssistantWorkSession(ctx, actor, taskID)
-	if obsErr != nil {
-		return WorkStatusView{WorkLink: link, Report: report}, nil
+	return b.readChildStatusView(ctx, actor, snapshot), nil
+}
+
+func (b *BrokerWorkBridge) readChildStatusView(ctx context.Context, actor pa.AssistantExecutionActor, snapshot orchestrator.AssistantWorkSnapshot) WorkStatusView {
+	link, report := snapshot.Link, snapshot.Result
+	projectionPending := false
+	synced, err := b.syncSnapshot(ctx, snapshot)
+	if err == nil {
+		link, report = synced.Link, synced.Result
+	} else if !projectionOwnerMoved(err) {
+		projectionPending = true
 	}
-	return WorkStatusView{WorkLink: link, Report: report, Session: obs}, nil
+	view := WorkStatusView{WorkLink: link, Report: report, ProjectionPending: projectionPending}
+	if obs, obsErr := b.o.Broker.ObserveAssistantWorkSession(ctx, actor, link.TaskID); obsErr == nil {
+		view.Session = obs
+	}
+	return view
+}
+
+func (b *BrokerWorkBridge) readRootStatusView(ctx context.Context, actor pa.AssistantExecutionActor, root orchestrator.RootAssignment) WorkStatusView {
+	link := orchestrator.AssistantRootLink(root)
+	projectionPending := false
+	synced, err := b.syncRootOpening(ctx, root.ID)
+	if err == nil {
+		link = synced
+	} else if !projectionOwnerMoved(err) {
+		projectionPending = true
+	}
+	view := WorkStatusView{
+		WorkLink:          link,
+		Report:            b.rootDeliverySummary(ctx, root, link),
+		ProjectionPending: projectionPending,
+	}
+	if obs, obsErr := b.o.Broker.ObserveAssistantWorkSession(ctx, actor, link.TaskID); obsErr == nil {
+		view.Session = obs
+	}
+	return view
 }
 
 // ReadReportFile returns one UTF-8 report file explicitly attached by the
@@ -814,24 +880,15 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 		)
 	}
 	m.Events = append(m.Events, pa.Event{ID: "work", Fence: link.Fence, Kind: pa.WorkUpdated, Work: &link, WorkAnchorMessageSeq: anchorSeq})
-	if result != "" {
-		found := false
-		for _, message := range export.Messages {
-			if message.ID == link.ResultMessageID {
-				found = true
-				break
-			}
+	if result != "" && !hasResultMessage {
+		result = pa.WorkReportText(link, result)
+		if err := pa.ValidateMessage(result); err != nil {
+			return err
 		}
-		if !found {
-			result = pa.WorkReportText(link, result)
-			if err := pa.ValidateMessage(result); err != nil {
-				return err
-			}
-			conversation.LastMessageSeq++
-			message := pa.Message{ID: link.ResultMessageID, Fence: link.Fence, TurnID: link.TurnID, Seq: conversation.LastMessageSeq, Kind: pa.WorkMessage, Text: result, At: b.o.Clock()}
-			m.Messages = append(m.Messages, message)
-			m.Events = append(m.Events, pa.Event{ID: "result", Fence: link.Fence, Kind: pa.MessageCreated, Message: &message})
-		}
+		conversation.LastMessageSeq++
+		message := pa.Message{ID: link.ResultMessageID, Fence: link.Fence, TurnID: link.TurnID, Seq: conversation.LastMessageSeq, Kind: pa.WorkMessage, Text: result, At: b.o.Clock()}
+		m.Messages = append(m.Messages, message)
+		m.Events = append(m.Events, pa.Event{ID: "result", Fence: link.Fence, Kind: pa.MessageCreated, Message: &message})
 	}
 	if len(m.Messages) > 0 {
 		m.Conversation = &conversation

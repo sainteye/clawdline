@@ -33,6 +33,7 @@ type RootBotOwner struct {
 	// is set on the stored row only, never in a request.
 	DeliveredAt         int64                `json:"delivered_at,omitempty"`
 	DeliveryID          string               `json:"delivery_id,omitempty"`
+	DeliverySummary     string               `json:"delivery_summary,omitempty"`
 	DeliveryClose       session.ReportClose  `json:"delivery_close,omitzero"`
 	DeliveryReportFiles []session.ReportFile `json:"delivery_report_files,omitempty"`
 }

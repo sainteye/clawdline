@@ -53,7 +53,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	if err != nil {
 		return Relayed{}, err
 	}
-	if !ownsAssistantWork(owner, actor) {
+	if !b.ownsAssistantWork(ctx, owner, actor) {
 		return Relayed{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 

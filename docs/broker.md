@@ -141,31 +141,39 @@ source of truth; a same-key retry never creates a second task.
   broker records with `auto_close: false` never fail with false
   `pa_scope_denied` (`work_snapshot`) or write duplicate `WorkUpdated` events.
 - **Lookup parity (`task_id` and `idempotency_key`):** Both
-  `work_status(task_id)` and `work_status(idempotency_key)` reconcile the
-  owning Bot's projection (without failing or polluting a new conversation if
-  the Bot moved conversations in the same Project) and return the synchronized
-  `WorkLink`, the `report` body when present, and the best-effort live
-  `session` observation (including `session.last_output`).
+  `work_status(task_id)` and `work_status(idempotency_key)` share the same
+  post-authorization reconciliation and return the synchronized `WorkLink`, the
+  `report` body when present (bound to the exact `DeliveryID` for delivered
+  Roots via `DeliverySummary` / persisted result message / verified conversation
+  event), and the best-effort live `session` observation (including
+  `session.last_output`). If the owning Bot moved conversations in the same
+  Project, both return broker facts without polluting the new conversation. If
+  projection persistence is still failing, both still return broker facts and
+  set `projection_pending: true`.
 - **Peer-origin work scoping:** Work dispatched while a Bot handles a peer
-  request (either in its main conversation — including supplement turns — or
-  in a private thread worker) is readable and messageable by the dispatching
-  Bot (and the dispatching thread worker when applicable), scoped strictly to
-  that Bot only; other Bots in the same Project or other Projects receive
-  `pa_scope_denied` (`work_owner`). Main-chat supplement turns persist their
-  own `WorkLink` without hitting `peer_work_origin` or altering the exchange's
-  primary `FollowUpWorkID`.
+  request (either in its main conversation — including supplement turns and
+  pre-fix records proven via durable turn provenance — or in a private thread
+  worker) is readable and messageable by the dispatching Bot (and the
+  dispatching thread worker when applicable), scoped strictly to that Bot only;
+  other Bots in the same Project or other Projects receive `pa_scope_denied`
+  (`work_owner`). Main-chat supplement turns persist their own `WorkLink`
+  without hitting `peer_work_origin` or altering the exchange's primary
+  `FollowUpWorkID`.
 - **Startup and on-demand reconciliation:** On startup (`ReconcileAffectedWork`)
   and on demand (`work_status`, same-key `dispatch_work` retry, `Sync`, and
-  `SyncWorkerReminder`), tasks with a missing or stale `WorkLink` or a
-  previously refused `bot.work.completed` outbox delivery (`pa_scope_denied`)
-  are re-projected with their `work-result-*` message, and each pending review
-  turn is queued at most once through `WakeWorkCompletion`'s receipt key.
+  `SyncWorkerReminder`), tasks with a missing or stale `WorkLink`, a missing
+  `work-result-*` message, or an unrecorded per-round review receipt after a
+  refused (`pa_scope_denied`) or superseded completion delivery are re-projected
+  and each pending review turn is queued at most once through
+  `WakeWorkCompletion`'s receipt key (which treats receipt-key existence alone
+  as already delivered). Once projection, result message, and review receipt
+  exist, subsequent startups skip the task.
 - **Fresh start failures vs restarts:** `SpawnFailureReason` reports
   `restarted` only when a restart actually interrupted or resumed the
-  briefing (`Briefing.ResumedAt`, an empty `SpawnError` left unbriefed across
-  a restart, or a `context canceled` briefing error). A fresh open,
-  configuration, or briefing failure that sets `Unbriefed` solely to close and
-  settle the opened session immediately reports `could_not_open`.
+  briefing (`Briefing.ResumedAt`, `SpawnRestarted`, or an empty `SpawnError`
+  left unbriefed across a restart). A fresh open, configuration, or briefing
+  failure that sets `Unbriefed` solely to close and settle the opened session
+  immediately reports `could_not_open`.
 
 ## Missing reports from Bot-opened Roots
 

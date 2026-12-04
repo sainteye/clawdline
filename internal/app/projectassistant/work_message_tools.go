@@ -39,8 +39,9 @@ type ProjectListTools interface {
 // beside the durable WorkLink returned by work_status(task_id).
 type WorkStatusView struct {
 	pa.WorkLink
-	Report  string                     `json:"report,omitempty"`
-	Session *pa.WorkSessionObservation `json:"session,omitempty"`
+	Report            string                     `json:"report,omitempty"`
+	Session           *pa.WorkSessionObservation `json:"session,omitempty"`
+	ProjectionPending bool                       `json:"projection_pending,omitempty"`
 }
 
 type WorkSessionObservationTools interface {

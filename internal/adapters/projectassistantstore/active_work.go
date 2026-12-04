@@ -188,10 +188,33 @@ LIMIT ?`, machine, factWorkLinks, workID, after, pa.MaxPageRows)
 }
 
 // AffectedBotWorkRepairs finds Bot-owned broker tasks for active Bots on
-// machine whose chat WorkLink projection is missing, stuck behind a collected
-// report or terminal state, or whose completion delivery previously failed with
-// pa_scope_denied (such as auto_close=false work_snapshot or peer_work_origin).
+// machine that still need projection or review reconciliation:
+//  1. missing WorkLink projection (work_not_persisted),
+//  2. WorkLink behind the broker's terminal state or report round,
+//  3. WorkLink present with a non-empty result_message_id missing from Messages,
+//  4. task owing a review turn (or open main-chat peer review) whose per-round
+//     review receipt has not been recorded yet and whose delivery did not
+//     succeed normally (e.g. failed pa_scope_denied, superseded before review,
+//     or crashed between projection and review scheduling).
+//
+// Once projection, result message, and review receipt exist, the task is no
+// longer returned on subsequent startups.
 func (s *Store) AffectedBotWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
+	const reviewKeySQL = `CASE WHEN coalesce(json_extract(t.record,'$.result.report_round'),0)>0 ` +
+		`THEN '` + pa.WorkCompletionPrefix + `' || t.id || '/report/' || CAST(json_extract(t.record,'$.result.report_round') AS TEXT) ` +
+		`ELSE '` + pa.WorkCompletionPrefix + `' || t.id END`
+	const owesReviewSQL = `(
+		(t.state='briefed'
+			AND coalesce(json_extract(t.record,'$.result.report_round'),0)>0
+			AND json_extract(t.record,'$.result.report_round')=json_extract(t.record,'$.assistant_review.round')
+			AND coalesce(json_extract(t.record,'$.assistant_review.pending'),'')='')
+		OR (t.state IN ('success','failure','timeout','cancelled','spawn_failed')
+			AND NOT (t.state='cancelled' AND coalesce(json_extract(t.record,'$.cancellation.by'),'') LIKE 'bot:%')
+			AND coalesce(json_extract(t.record,'$.assistant_review.end_reason'),'') NOT IN ('closed','cancelled'))
+	) AND (
+		coalesce(json_extract(t.record,'$.assistant_owner.continue_on_completion'),0)=1
+		OR coalesce(json_extract(CAST(b.data AS TEXT),'$.Bot.work_review'),'')<>'off'
+	)`
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT t.id
 FROM broker_tasks t
@@ -206,18 +229,50 @@ AND json_extract(t.record,'$.assistant_owner.fence.project.project_id')=json_ext
 AND (
 	f.member IS NULL
 	OR (
-		(t.state IN ('success','failure','timeout','cancelled','spawn_failed') OR coalesce(json_extract(t.record,'$.result.report_round'),0)>0)
+		t.state IN ('success','failure','timeout','cancelled','spawn_failed')
+		AND json_extract(CAST(f.data AS TEXT),'$.state') IN `+activeWorkLinkStatesSQL+`
+	)
+	OR (
+		coalesce(json_extract(t.record,'$.result.report_round'),0)>0
 		AND (
-			json_extract(CAST(f.data AS TEXT),'$.state') IN `+activeWorkLinkStatesSQL+`
-			OR coalesce(json_extract(CAST(f.data AS TEXT),'$.report_round'),0)<coalesce(json_extract(t.record,'$.result.report_round'),0)
+			json_extract(CAST(f.data AS TEXT),'$.state') IN ('accepted','waiting_for_person','executing')
+			OR coalesce(json_extract(CAST(f.data AS TEXT),'$.report_round'),0)<json_extract(t.record,'$.result.report_round')
 		)
 	)
-	OR EXISTS (
-		SELECT 1 FROM outbox o
-		WHERE o.kind='bot.work.completed' AND o.subject=t.id AND o.state='failed' AND o.outcome='pa_scope_denied'
+	OR (
+		coalesce(json_extract(CAST(f.data AS TEXT),'$.result_message_id'),'')<>''
+		AND NOT EXISTS (
+			SELECT 1 FROM project_assistant_bot_facts m
+			WHERE m.machine=b.machine AND m.bot=b.bot AND m.collection=?
+			  AND m.member=json_extract(CAST(f.data AS TEXT),'$.result_message_id')
+		)
+	)
+	OR (
+		`+owesReviewSQL+`
+		AND NOT EXISTS (
+			SELECT 1 FROM project_assistant_receipts r
+			WHERE r.machine=b.machine AND r.bot=b.bot AND r.operation=?
+			  AND r.command_key=`+reviewKeySQL+`
+		)
+		AND (
+			EXISTS (
+				SELECT 1 FROM outbox o
+				WHERE o.kind='bot.work.completed' AND o.subject=t.id
+				  AND (o.state='failed' OR o.outcome='work_report_superseded')
+			)
+			OR EXISTS (
+				SELECT 1 FROM project_assistant_exchanges ex
+				WHERE ex.machine=b.machine AND ex.target=b.bot AND ex.working=1 AND ex.follow_up_work_id=t.id
+			)
+			OR NOT EXISTS (
+				SELECT 1 FROM outbox o
+				WHERE o.kind='bot.work.completed' AND o.subject=t.id AND o.state='done'
+				  AND o.outcome IN ('bot_work_report_delivered','bot_work_completion_delivered')
+			)
+		)
 	)
 )
-ORDER BY t.id LIMIT ?`, factWorkLinks, machine, after, pa.MaxPageRows)
+ORDER BY t.id LIMIT ?`, factWorkLinks, machine, after, factMessages, string(pa.SendOperation), pa.MaxPageRows)
 	if err != nil {
 		return nil, err
 	}

@@ -1,10 +1,5 @@
 package orchestrator
 
-import (
-	"context"
-	"strings"
-)
-
 // Stable codes for why a spawn_failed task never started. A reader shows them
 // in its own words; the raw SpawnError stays a diagnostic.
 const (
@@ -28,23 +23,12 @@ func SpawnFailureReason(r *Record) string {
 		return SpawnFailureDialogUnanswered
 	case b != nil && !b.ResumedAt.IsZero():
 		return SpawnFailureRestarted
-	case r.Unbriefed && unbriefedByRestart(r):
+	case r.Unbriefed && (r.SpawnRestarted || r.SpawnError == ""):
 		return SpawnFailureRestarted
 	case b != nil && !b.HeldSince.IsZero():
 		return SpawnFailureBriefingNotSubmitted
 	}
 	return SpawnFailureCouldNotOpen
-}
-
-// unbriefedByRestart distinguishes a restart that abandoned an unbriefed task
-// (no fresh SpawnError recorded, or briefing context canceled on shutdown) from
-// an immediate open/configure/briefing failure that set Unbriefed only so the
-// opened session would be closed and settled immediately.
-func unbriefedByRestart(r *Record) bool {
-	if r.SpawnError == "" {
-		return true
-	}
-	return strings.Contains(r.SpawnError, context.Canceled.Error())
 }
 
 // BriefingBlock is what last stood in the briefing's way: "dialog",
