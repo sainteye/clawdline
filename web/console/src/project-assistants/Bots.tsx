@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type * as W from "@clawdline/contract"
 import type { ConnectionLightState } from "../connection-state"
 import type { RosterFailure, RosterScreenEvidence, SourceClient } from "./client"
-import { authorized, command, errorCode, botFromFragment } from "./client"
+import { authorized, command, errorCode, rosterReadCode, botFromFragment } from "./client"
 import { pushTarget } from "./decision-focus"
 import {useProjectCatalog} from "./project-catalog"
 import { markConversationRead, canMarkConversationRead, hasUnreadNews } from "./conversation-read"
@@ -278,7 +278,7 @@ export function Bots({sources,cachedRoster,onRosterRefused,connection="live",onC
           setPages(old=>({...old,[source.machineID]:snapshotPage(source,response,own,old[source.machineID],query,requestQuery,append,coverage,rosterRetry)}))
         } catch (error) {
           if (control.signal.aborted) return
-          const code = errorCode(error)
+          const code = rosterReadCode(error)
           const retryable=retryableSourceError(code)
           if (!retryable) {
             deniedSnapshots.current.add(source)

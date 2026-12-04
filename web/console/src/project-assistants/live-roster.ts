@@ -1,6 +1,6 @@
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
-import { authorized, errorCode, failure } from "./client.ts"
+import { authorized, daemonStopping, errorCode, failure, rosterReadCode } from "./client.ts"
 import { validateRosterFrame, RosterStreamFailure } from "./roster-stream.ts"
 import { botIdentity, canRead, mergeRoster } from "./view-state.ts"
 
@@ -131,7 +131,7 @@ export async function followLiveRoster(source:SourceClient,current:()=>readonly 
       throw failure("pa_offline")
     }catch(error) {
       if(signal.aborted||!held())return
-      let code=errorCode(error)
+      let code=rosterReadCode(error)
       let fallbackItems:W.ProjectAssistantBotSummary[]|undefined
       if(initialReadAvailable&&readingStream&&(code==="pa_cursor_expired"||code==="pa_offline")) {
         initialReadAvailable=false
@@ -142,7 +142,7 @@ export async function followLiveRoster(source:SourceClient,current:()=>readonly 
         }catch(fallbackError) {
           if(!held())return
           const refusal=errorCode(fallbackError)
-          if(rosterAuthorityLost(refusal))code=refusal
+          if(rosterAuthorityLost(refusal)&&!daemonStopping(fallbackError))code=refusal
         }
       }
       lastError=code
