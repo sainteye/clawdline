@@ -236,7 +236,7 @@ func openWorkV2(db *sql.DB) error {
 			}
 		}
 	}
-	if err := openWorkV2Gates(db); err != nil {
+	if err := openWorkV2DiscoveryAndGates(db); err != nil {
 		return err
 	}
 	if _, err := db.Exec(workV2IssueLinkSchema); err != nil {
@@ -2590,4 +2590,18 @@ func (t *WorkV2Tx) FinishFirstTodoSend(id string, unsent bool) error {
 		t.wrote++
 	}
 	return err
+}
+
+// openWorkV2DiscoveryAndGates adds a round's short title, which arrived after
+// its focus (older rounds keep none and the console shortens their focus),
+// then opens the gate tables.
+func openWorkV2DiscoveryAndGates(db *sql.DB) error {
+	if has, err := hasColumn(db, "discovery_rounds", "title"); err != nil {
+		return err
+	} else if !has {
+		if _, err := db.Exec(`ALTER TABLE discovery_rounds ADD COLUMN title TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	return openWorkV2Gates(db)
 }

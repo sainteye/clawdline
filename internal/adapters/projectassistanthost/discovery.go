@@ -24,6 +24,10 @@ func (w NativeWork) DiscoveryAvailable(worker bool) bool {
 	return w.discovery != nil && w.discoveryWorker == worker
 }
 
+// DiscoveryNotEnabled reports that discover_project is withheld only because
+// the person has not enabled the Discovery tool for this Bot.
+func (w NativeWork) DiscoveryNotEnabled() bool { return w.discoveryOff }
+
 func (w NativeWork) Discovery(ctx context.Context, q app.DiscoveryRequest) (any, error) {
 	if w.discovery == nil {
 		return nil, failure(pa.Unsupported, "discovery")
@@ -45,6 +49,10 @@ func (s *toolScope) bindDiscoveryTool(tools *NativeWork) {
 		tools.discovery = s.discoveryCall(func(ctx context.Context, q app.DiscoveryRequest) (any, error) {
 			return s.recordDiscovery(ctx, round, q)
 		})
+		return
+	}
+	if !s.q.Bot.ToolEnabled(pa.ToolDiscovery) {
+		tools.discoveryOff = true
 		return
 	}
 	tools.discovery = s.discoveryCall(s.manageDiscovery)
@@ -169,7 +177,7 @@ func (s *toolScope) startDiscovery(ctx context.Context, q app.DiscoveryRequest, 
 	}
 	id := h.o.ID()
 	round := work.DiscoveryRound{ID: id, ProjectID: target.Scope.ProjectID, ProjectName: filepath.Base(target.Directory),
-		Focus: q.Focus, Sources: profile.Sources, TimeBudget: q.TimeBudget}
+		Focus: q.Focus, Title: discoveryRoundTitle(q.Title), Sources: profile.Sources, TimeBudget: q.TimeBudget}
 	payload, _ := json.Marshal([]any{q.Focus, q.TimeBudget, target.Scope})
 	hash := sha256.Sum256(payload)
 	command := pa.Command{Key: s.q.Bot.Key, Operation: pa.DispatchOperation,
@@ -367,4 +375,15 @@ func (h *Host) stopDiscovery(ctx context.Context, key pa.BotKey, round, principa
 		return failure(pa.OutcomeUnknown, "discovery_stop")
 	}
 	return err
+}
+
+// discoveryRoundTitle keeps the Bot's short round title on one line within
+// its registered bound; an overlong title is shortened, not refused.
+func discoveryRoundTitle(title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	runes := []rune(title)
+	if len(runes) <= capacity.MaximumDiscoveryRoundTitleCharacters {
+		return title
+	}
+	return strings.TrimSpace(string(runes[:capacity.MaximumDiscoveryRoundTitleCharacters-1])) + "…"
 }

@@ -11,7 +11,7 @@ const key={machine_id:"synthetic",bot_id:"bot"}
 const project:W.ProjectAssistantProjectScope={machine_id:key.machine_id,project_id:"project",canonical_id:"canonical",kind:"repository"}
 const fence:W.ProjectAssistantFence={key,project,conversation_id:"chat",binding_id:"binding",generation:2}
 const request=(mode:W.ProjectAssistantReadViewMode="snapshot"):W.ProjectAssistantReadViewRequest=>({key,conversation_id:"chat",mode,source_epoch:mode==="snapshot"?"":"epoch",cursor:mode==="history"?"opaque history +<&":mode==="detail"?"opaque detail":"",after_seq:mode==="events"?602:0,page_size:mode==="detail"?1:mode==="events"?256:100})
-const bot:W.ProjectAssistantBot={key,project,conversation_id:"chat",name:"Synthetic Bot",agent:"codex",appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",instructions:{revision:1,role_snapshot_ref:"",text:"kept only in bot metadata"},created_at:"2026-11-12T00:00:00Z",updated_at:"2026-11-12T00:00:00Z",version:1}
+const bot:W.ProjectAssistantBot={key,project,conversation_id:"chat",name:"Synthetic Bot",agent:"codex",appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",tools:[],instructions:{revision:1,role_snapshot_ref:"",text:"kept only in bot metadata"},created_at:"2026-11-12T00:00:00Z",updated_at:"2026-11-12T00:00:00Z",version:1}
 const message=(id="message",seq=600):W.ProjectAssistantMessage=>({id,seq,fence:{...fence,generation:1},kind:"assistant",text:id,at:"2026-11-12T00:00:00Z",turn_id:"turn",quote_message_id:""})
 const row=(m=message()):W.ProjectAssistantReadViewItem=>({id:m.id,kind:"message",message:m,anchor_message_seq:m.seq,observed_event_seq:602})
 function answer(mode:W.ProjectAssistantReadViewMode="snapshot"):W.ProjectAssistantReadViewResponse {

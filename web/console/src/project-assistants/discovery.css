@@ -9,8 +9,8 @@
   border-radius:14px; background:var(--pa-card,#161617); color:var(--pa-ink,#eee);
 }
 .pa-discovery-card-icon { display:grid; place-items:center; background:var(--pa-bg,#111); border-radius:50%; width:30px; height:30px; }
-.pa-discovery-card strong,.pa-discovery-card small,.pa-discovery-round small { display:block; overflow-wrap:anywhere; }
-.pa-discovery-card small,.pa-discovery-round small { margin-top:2px; color:var(--pa-dim,#aaa); }
+.pa-discovery-card strong,.pa-discovery-card small { display:block; overflow-wrap:anywhere; }
+.pa-discovery-card small { margin-top:2px; color:var(--pa-dim,#aaa); }
 
 .pa-discovery-workspace { container-type:inline-size; --discovery-line:var(--pa-line,#303033); --discovery-dim:var(--pa-dim,#aaa); }
 .pa-discovery-workspace button { font:inherit; color:inherit; cursor:pointer; }
@@ -29,14 +29,39 @@
 }
 .pa-discovery-keys { justify-self:end; color:var(--discovery-dim); font-size:12px; white-space:nowrap; }
 .pa-discovery-body { display:flex; min-height:0; flex-direction:column; }
-.pa-discovery-round,.pa-discovery-projects {
+.pa-discovery-projects {
   display:flex; gap:10px; align-items:center; border-bottom:1px solid var(--discovery-line); padding:9px 18px;
 }
-.pa-discovery-round { background:var(--pa-card,#141415); }
-.pa-discovery-round > div { min-width:0; flex:1; overflow-wrap:anywhere; }
 .pa-discovery-projects { overflow-x:auto; }
 .pa-discovery-projects button { flex:none; }
-.pa-discovery-round progress { width:min(16%,130px); height:6px; accent-color:var(--pa-ink,#eee); }
+/* The round's short title and status share the header row: no strip below it. */
+.pa-discovery-workspace .pa-discovery-heading { border:0; color:inherit; font:inherit; font-size:13px; font-weight:650; cursor:pointer; text-align:start; }
+.pa-discovery-workspace .pa-discovery-heading:hover { background:color-mix(in srgb,var(--pa-ink,#eee) 10%,var(--pa-card,#19191a)); }
+.pa-artifact-heading > .pa-discovery-heading-text { display:flex; align-items:baseline; gap:9px; min-width:0; overflow:hidden; }
+.pa-discovery-heading-text > span,.pa-discovery-heading-text > small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.pa-discovery-heading-text > span { flex:0 1 auto; }
+.pa-discovery-heading-text > small { flex:0 1 auto; color:var(--discovery-dim); font-size:12px; font-weight:500; }
+.pa-discovery-round-dialog {
+  box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:min(80dvh,640px); margin:auto; padding:0;
+  display:flex; flex-direction:column; border:1px solid var(--pa-line,#303033); border-radius:18px;
+  background:var(--pa-card,#171718); color:var(--pa-ink,#eee);
+}
+.pa-discovery-round-dialog:not([open]) { display:none; }
+.pa-discovery-round-dialog::backdrop { background:rgb(0 0 0 / .6); }
+.pa-discovery-round-dialog header { display:flex; align-items:flex-start; gap:10px; padding:16px 12px 8px 18px; }
+.pa-discovery-round-dialog h2 { flex:1; margin:4px 0 0; font-size:17px; line-height:1.4; overflow-wrap:anywhere; }
+.pa-discovery-round-dialog .pa-circle { display:grid; place-items:center; width:34px; height:34px; padding:0; border:0; border-radius:50%; background:transparent; color:inherit; cursor:pointer; }
+.pa-discovery-round-dialog dl { margin:0; padding:4px 18px 8px; overflow:auto; display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 14px; }
+.pa-discovery-round-dialog dt { color:var(--pa-dim,#aaa); font-size:13px; }
+.pa-discovery-round-dialog dd { margin:0; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+.pa-discovery-round-focus { white-space:pre-wrap; }
+.pa-discovery-round-dialog progress { margin:4px 18px; height:6px; accent-color:var(--pa-ink,#eee); }
+.pa-discovery-round-dialog footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; padding:10px 18px 18px; }
+@media (max-width:520px) {
+  .pa-discovery-round-dialog dl { grid-template-columns:minmax(0,1fr); gap:2px; }
+  .pa-discovery-round-dialog dd { margin-bottom:10px; }
+}
+.pa-discovery-round-dialog .pa-pill { min-height:36px; padding:5px 14px; border:1px solid var(--pa-line,#303033); border-radius:30px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
 .pa-discovery-error { margin:0; padding:8px 18px; border-bottom:1px solid var(--discovery-line); }
 .pa-discovery-content { display:grid; grid-template-columns:minmax(230px,28%) minmax(0,1fr); min-height:0; flex:1; }
 .pa-discovery-list { overflow:auto; padding:10px; border-inline-end:1px solid var(--discovery-line); }
@@ -183,14 +208,17 @@ iframe.pa-discovery-media { min-height:270px; height:39vh; background:white; }
 @container (max-width:699px) {
   .pa-discovery-workspace .pa-artifact-bar { grid-template-columns:42px minmax(0,1fr) 42px; }
   .pa-discovery-list-undo { display:block; }
-  .pa-discovery-keys,.pa-discovery-round progress,.pa-discovery-judge kbd { display:none; }
+  .pa-discovery-keys,.pa-discovery-judge kbd { display:none; }
+  .pa-artifact-heading.pa-discovery-heading { padding:3px 12px; }
+  .pa-artifact-heading > .pa-discovery-heading-text { display:grid; gap:0; line-height:1.25; }
+  .pa-discovery-heading-text > small { font-size:11px; }
   .pa-discovery-content { grid-template-columns:minmax(0,1fr); }
   .pa-discovery-content > :is(.pa-discovery-detail,.pa-discovery-history),.pa-discovery-body[data-detail] .pa-discovery-list,
-  .pa-discovery-body[data-detail] > :is(.pa-discovery-round,.pa-discovery-projects) { display:none; }
+  .pa-discovery-body[data-detail] > .pa-discovery-projects { display:none; }
   .pa-discovery-body[data-detail] .pa-discovery-detail { display:flex; }
   .pa-discovery-body[data-detail] .pa-discovery-history { display:block; }
   .pa-discovery-workspace .pa-discovery-nav .pa-discovery-back { display:grid; }
-  .pa-discovery-round,.pa-discovery-projects { padding-inline:12px; }
+  .pa-discovery-projects { padding-inline:12px; }
   .pa-discovery-list { padding:10px 8px; }
   .pa-discovery-list nav { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin-inline:-8px; padding-inline:11px; }
   .pa-discovery-list nav::-webkit-scrollbar { display:none; }

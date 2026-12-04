@@ -114,7 +114,7 @@ test("roster catalog reads omit include_known while picker reads keep it, and na
 
   const icon: W.Icon = { accent: "#123456", cells: [] }
   const summaryBot = (id: string, kind: W.ProjectAssistantProjectKind, projectID: string, projectLabel?: string): W.ProjectAssistantBotSummary => ({
-    bot: { key: { machine_id: "mac-1", bot_id: id }, project: { machine_id: "mac-1", project_id: projectID, canonical_id: projectID, kind }, conversation_id: "c-" + id, name: id, agent: "claude", permission_policy: "ask", appearance: { shape: "blob", color: "#123456" }, instructions: { text: "", revision: 1, role_snapshot_ref: "" }, version: 1, created_at: "2026-12-04T00:00:00Z", updated_at: "2026-12-04T00:00:00Z" },
+    bot: { key: { machine_id: "mac-1", bot_id: id }, project: { machine_id: "mac-1", project_id: projectID, canonical_id: projectID, kind }, conversation_id: "c-" + id, name: id, agent: "claude", permission_policy: "ask", tools: [], appearance: { shape: "blob", color: "#123456" }, instructions: { text: "", revision: 1, role_snapshot_ref: "" }, version: 1, created_at: "2026-12-04T00:00:00Z", updated_at: "2026-12-04T00:00:00Z" },
     project_label: projectLabel,
     source: { machine_id: "mac-1", state: "online", access: "interactive", readable: true, writable: true, fresh: true, observed_at: "", capabilities: [] },
     activity: "", activity_at: "2026-12-04T00:00:00Z", latest_message: "", unread_count: 0, pending_permissions: 0, version: 1,

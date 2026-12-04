@@ -7,7 +7,7 @@ import { errorCode } from "./client.ts"
 const q: W.ProjectAssistantRosterRequest = { machine_id:"one", project_id:"project" }
 const encode = (s: string) => new TextEncoder().encode(s)
 const summary = (): W.ProjectAssistantBotSummary => ({
-  bot:{key:{machine_id:"one",bot_id:"bot"},project:{machine_id:"one",project_id:"project",canonical_id:"canonical",kind:"repository"},conversation_id:"chat",name:"Synthetic Bot",agent:"codex",permission_policy:"ask",appearance:{shape:"blob",color:"#123456"},instructions:{text:"",revision:1,role_snapshot_ref:""},version:1,created_at:"2026-11-15T00:00:00Z",updated_at:"2026-11-15T00:00:00Z"},
+  bot:{key:{machine_id:"one",bot_id:"bot"},project:{machine_id:"one",project_id:"project",canonical_id:"canonical",kind:"repository"},conversation_id:"chat",name:"Synthetic Bot",agent:"codex",permission_policy:"ask",tools:[],appearance:{shape:"blob",color:"#123456"},instructions:{text:"",revision:1,role_snapshot_ref:""},version:1,created_at:"2026-11-15T00:00:00Z",updated_at:"2026-11-15T00:00:00Z"},
   source:{machine_id:"one",access:"history_only",state:"online",fresh:true,readable:true,writable:false,observed_at:"",capabilities:[]},
   activity:"Writing 合成測試 🥔",activity_at:"0001-01-01T00:00:00Z",latest_message:"synthetic",unread_count:3,pending_permissions:0,version:1,status:"working",
   read_cursor:{key:{machine_id:"one",bot_id:"bot"},conversation_id:"chat",reader_id:"reader",message_seq:0},

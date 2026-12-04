@@ -14,7 +14,7 @@ const endpoint=(key:W.ProjectAssistantBotKey)=>({key,conversation_id:`${key.bot_
 const exchange=(id:string,from:W.ProjectAssistantBotKey,to:W.ProjectAssistantBotKey,request:string,reply?:string):W.ProjectAssistantExchange=>
   ({id,project,source:endpoint(from),target:endpoint(to),source_turn_id:`${id}-s`,request_turn_id:`${id}-r`,request,reply,outcome:"completed",revision:1,hops:1})
 const bot=(key:W.ProjectAssistantBotKey,name:string):W.ProjectAssistantBot=>({key,project,conversation_id:`${key.bot_id}-chat`,name,agent:"claude",
-  appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",instructions:{revision:1,text:"",role_snapshot_ref:""},created_at:at,updated_at:at,version:1})
+  appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",tools:[],instructions:{revision:1,text:"",role_snapshot_ref:""},created_at:at,updated_at:at,version:1})
 
 async function panel() {
   if(typeof document==="undefined")Object.defineProperty(globalThis,"document",{configurable:true,value:{getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener:()=>{},createElement:()=>({style:{},setAttribute(){},appendChild(){},addEventListener(){}}),documentElement:{style:{},setAttribute(){},lang:"en"},body:{appendChild(){},classList:{add(){},remove(){},toggle(){},contains:()=>false}}}})

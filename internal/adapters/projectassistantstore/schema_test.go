@@ -558,6 +558,12 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 				}
 				delete(after, table)
 			}
+			// Without Discovery tables there is no Discovery history: the one-time tool
+			// migration records only its marker and leaves every Bot's bytes untouched.
+			if rows, exists := after["project_assistant_tool_migrations"]; !exists || len(rows) != 1 {
+				t.Fatal("migration did not record the tool migration marker alone", rows)
+			}
+			delete(after, "project_assistant_tool_migrations")
 			// Message search is derived from Bot facts, which this old schema never had.
 			if _, exists := after["project_assistant_message_search"]; !exists {
 				t.Fatal("migration did not create the message search table")
@@ -578,7 +584,7 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 					strings.HasPrefix(statement, "CREATE TABLE project_assistant_handoff_cards (") || strings.HasPrefix(statement, "CREATE TABLE project_assistant_handoff_receipts (") ||
 					strings.HasPrefix(statement, "CREATE TABLE project_assistant_bot_dream") ||
 					strings.HasPrefix(statement, "CREATE TABLE project_assistant_tower_floor") || strings.Contains(statement, "project_assistant_charter_") ||
-					strings.Contains(statement, "project_assistant_message_search") {
+					strings.Contains(statement, "project_assistant_message_search") || strings.Contains(statement, "project_assistant_tool_migrations") {
 					continue
 				}
 				if !strings.Contains(statement, "project_assistant_connector_") && !strings.Contains(statement, "project_assistant_login_") && !strings.Contains(statement, "project_assistant_exchanges") && !strings.Contains(statement, "project_assistant_exchange_pending") && !strings.Contains(statement, "project_assistant_routine_hooks") && !strings.Contains(statement, "project_assistant_routine_delivery") && !strings.Contains(statement, "project_assistant_cloud_hook") {

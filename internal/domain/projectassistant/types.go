@@ -177,7 +177,9 @@ type Bot struct {
 	Notify          string             `json:"notify,omitempty"`
 	// WorkReview is "off" when finished, failed or waiting dispatched work
 	// only publishes its result. Empty and "on" queue one review turn.
-	WorkReview       string             `json:"work_review,omitempty"`
+	WorkReview string `json:"work_review,omitempty"`
+	// Tools are the Bot tool ids the person enabled (BotTools); none by default.
+	Tools            []string           `json:"tools,omitempty"`
 	ReplyInput       ReplyInput         `json:"reply_input,omitempty"`
 	Key              BotKey             `json:"key"`
 	Project          ProjectScope       `json:"project"`

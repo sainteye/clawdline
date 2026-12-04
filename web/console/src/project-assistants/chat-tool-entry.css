@@ -14,3 +14,29 @@
 @media (prefers-reduced-motion:reduce) {
   .project-assistants .pa-chat-tool-entry[data-running]::after { animation:none; border-color:var(--pa-dim,#aaa); }
 }
+.project-assistants .pa-chat-toolbox { position:relative; flex:none; display:flex; }
+.project-assistants .pa-chat-tool-menu {
+  position:absolute; z-index:30; inset:calc(100% + 6px) 0 auto auto; min-width:200px; max-width:min(280px,calc(100vw - 24px));
+  display:grid; gap:2px; padding:6px; border:1px solid var(--pa-line,#303033); border-radius:14px;
+  background:var(--pa-card,#171718); box-shadow:0 12px 32px #0008;
+}
+.project-assistants .pa-chat-tool-menu > button {
+  display:grid; grid-template-columns:30px minmax(0,1fr) auto; align-items:center; gap:10px; min-height:44px;
+  padding:6px 10px 6px 6px; border:0; border-radius:10px; background:transparent; color:var(--pa-ink,#eee);
+  font:inherit; font-size:14px; text-align:start; cursor:pointer;
+}
+.project-assistants .pa-chat-tool-menu > button:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--pa-ink,#eee) 9%,transparent); outline:none; }
+.pa-chat-tool-menu-icon { position:relative; display:grid; place-items:center; width:30px; height:30px; color:var(--pa-dim,#aaa); }
+.pa-chat-tool-menu-icon[data-running]::after {
+  content:""; position:absolute; inset:0; border:1.5px solid transparent; border-radius:50%;
+  border-top-color:var(--pa-ink,#eee); border-right-color:var(--pa-ink,#eee);
+  animation:pa-header-threads-turn 1.1s linear infinite;
+}
+.pa-chat-tool-menu-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pa-chat-tool-menu-badge {
+  display:inline-grid; place-items:center; min-width:19px; min-height:19px; padding:0 4px;
+  border-radius:99px; background:#e3bc6b; color:#141208; font-size:11px; font-weight:700;
+}
+@media (prefers-reduced-motion:reduce) {
+  .pa-chat-tool-menu-icon[data-running]::after { animation:none; border-color:var(--pa-dim,#aaa); }
+}

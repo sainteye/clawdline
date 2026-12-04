@@ -1,4 +1,4 @@
-import {ChatToolEntry} from "./ChatToolEntry"
+import {ChatToolEntries} from "./ChatToolEntry"
 import { ContextMenu, type CompactBlock } from "./ContextMenu"
 import { BackChevron } from "./roster-icons"
 import { ContextActionStatusRow, useContextActionStatus } from "./NewSessionStatusRow"
@@ -486,7 +486,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     ready:realtimeCall?canVoiceCall:canCall})
   const {workingSteps,afterMessage,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,orphanTraces,pendingSend,queuedCount,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,showDispatched,stopText,unknownCount,visibleTurn}=useChatActivity({activeTurn,activity,collection,data,details,draftKey,following,head,live,messages,parts,pendingApprovals,pendingPermissionCount,readFailed,readTraceDetail,readTracePreview,recoveryRequired,sendBaselineSeq,sending,stopStatus,summary,thread,timeline,traceMore,traceSummaries,turns,view,w})
   const queuePaused=queuedCount>0&&unknownCount>0&&!restartNotice
-  const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,toolEntry,toolWorkspace,afterToolMessage,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,current,data,draftKey,editingHandoff,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,onOpenWork,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,send,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
+  const {backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,toolEntries,toolWorkspace,afterToolMessage,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}=useChatStatus({activeTurn,bot,browserOpener,busy,call,changeText,chatTimeline,current,data,draftKey,editingHandoff,enabled,entryDraft,files,filesLost,flush,handoff,head,images,infoOpen,infoTab,legacyBlocked,live,messages,onOpenWork,queuedCount,quote,reconnecting,recoveryRequired,refresh,repaintJournal,restartInterruption,restartNotice,scope,scroll,send,setLegacyRemoveFailed,setQuote,source,templateOpener,text,thread,turns,unknown,valid,view,visibleTurn,w})
   const {selectedTask,setSelectedTask,openTask,closeTask,stopTask,stopping:backgroundStopping,outcomes:backgroundOutcomes,error:backgroundError}=useBackgroundTasks({
     source,current,bot,identity,enabled,valid,recovering:()=>recovery.current,refresh:()=>refresh(),taskRows,openDetails:()=>openInfo("details"),detailsOpen:infoOpen,closeDetails:()=>setInfoOpen(false),identityButton,w})
   // The voice call is built before the background hook; it reaches this render's stop through the ref.
@@ -560,7 +560,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
         </button>
       </h2>
       <BotBrowserChip source={source} current={current} bot={bot} hidden={recoveryRequired} paused={!!browserOpener} onOpen={setBrowserOpener}/>
-      <ChatToolEntry entry={toolEntry}/>
+      <ChatToolEntries entries={toolEntries} w={w}/>
     </header>}
     {find}
     <ChatErrorLine error={error} errorField={errorField} memoryError={memoryError} checkingUpdates={checkingUpdates}

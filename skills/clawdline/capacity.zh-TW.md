@@ -126,6 +126,7 @@
 | `bots.decision_trace_bytes` | 2048 | `bytes` | `refuse` | `sender, diagnostics` | — |
 | `bots.discovery_inbox_page_rows` | 20 | `rows` | `coalesce` | `diagnostics, sender` | — |
 | `bots.discovery_page_rows` | 3 | `rows` | `coalesce` | `diagnostics, sender` | — |
+| `bots.discovery_round_title_characters` | 40 | `characters` | `coalesce` | `diagnostics, sender` | — |
 | `bots.dispatch_hint_bytes` | 300 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.dispatch_kind_bytes` | 64 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `bots.dispatch_kind_rules` | 12 | `rows` | `refuse` | `diagnostics, sender, health` | — |

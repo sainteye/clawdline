@@ -10,7 +10,7 @@ import {errorCode} from "./client.ts"
 const request={machine_id:"machine"}
 const status:W.ProjectAssistantSourceStatus={machine_id:"machine",state:"online",access:"history_only",readable:true,writable:false,fresh:true,observed_at:"",capabilities:[]}
 const item=(id="bot"):W.ProjectAssistantBotSummary=>({
-  bot:{key:{machine_id:"machine",bot_id:id},project:{machine_id:"machine",project_id:"project",canonical_id:"canonical",kind:"repository"},conversation_id:`chat/${id}`,name:`Bot ${id}`,agent:"codex",permission_policy:"ask",appearance:{shape:"blob",color:"#123456"},instructions:{text:"",revision:1,role_snapshot_ref:""},version:1,created_at:"2026-11-15T00:00:00Z",updated_at:"2026-11-15T00:00:00Z"},
+  bot:{key:{machine_id:"machine",bot_id:id},project:{machine_id:"machine",project_id:"project",canonical_id:"canonical",kind:"repository"},conversation_id:`chat/${id}`,name:`Bot ${id}`,agent:"codex",permission_policy:"ask",tools:[],appearance:{shape:"blob",color:"#123456"},instructions:{text:"",revision:1,role_snapshot_ref:""},version:1,created_at:"2026-11-15T00:00:00Z",updated_at:"2026-11-15T00:00:00Z"},
   source:status,activity:"Read notes.md",activity_at:"2026-11-15T00:00:00Z",latest_message:"hello",unread_count:3,pending_permissions:0,version:1,status:"working",
   read_cursor:{key:{machine_id:"machine",bot_id:id},conversation_id:`chat/${id}`,reader_id:"source-reader",message_seq:0},
 })

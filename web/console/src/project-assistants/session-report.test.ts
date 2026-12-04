@@ -13,7 +13,7 @@ const project:W.ProjectAssistantProjectScope={machine_id:"machine",project_id:"p
 const key={machine_id:"machine",bot_id:"xavia"},at="2026-11-24T02:57:17Z"
 const fence:W.ProjectAssistantFence={key,project,conversation_id:"xavia-chat",binding_id:"",generation:0}
 const bot:W.ProjectAssistantBot={key,project,conversation_id:"xavia-chat",name:"Xavia",agent:"claude",
-  appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",instructions:{revision:1,text:"",role_snapshot_ref:""},created_at:at,updated_at:at,version:1}
+  appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",tools:[],instructions:{revision:1,text:"",role_snapshot_ref:""},created_at:at,updated_at:at,version:1}
 const report="停在推送這一步：四件已依序合併在本任務分支、測試全綠，但 `git push origin HEAD` 被拒絕。\n\n## 細節\n- 第一件：a1b2c3\n- 第二件：d4e5f6"
 const sentence="停在推送這一步：四件已依序合併在本任務分支、測試全綠，但 git push origin HEAD 被拒絕。"
 const message:W.ProjectAssistantMessage={id:"work-result-task",seq:9,at,kind:"work",text:report,turn_id:"t",quote_message_id:"",fence}

@@ -595,6 +595,11 @@
     "Note": true
   },
   {
+    "Name": "bots.discovery_round_title_characters",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.dispatch_hint_bytes",
     "Known": true,
     "Note": true

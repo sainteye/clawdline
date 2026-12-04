@@ -50,7 +50,7 @@ export function useDiscoveryInbox({source,current,key,enabled,writable,sequence,
   }
   const label=[tr("title"),pending?tr("pendingCount",{count:pending}):"",running?tr("running"):"",done?tr("complete"):""].filter(Boolean).join(" · ")
   const entry:ChatToolEntryState|undefined=enabled&&projects.length>0?{
-    label,running,onOpen:()=>show(),icon:<InboxIcon/>,
+    id:"discovery",name:tr("title"),label,running,count:pending,onOpen:()=>show(),icon:<InboxIcon/>,
     badge:pending>0?pending:done?<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
       <path d="m2 6 3 3 5-6" fill="none" stroke="currentColor" strokeWidth="1.6"/>
     </svg>:undefined,

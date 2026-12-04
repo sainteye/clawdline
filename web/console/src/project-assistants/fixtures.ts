@@ -126,7 +126,7 @@ export function fixtureSource(machineID="studio",log:FixtureLog[]=[]) {
   const at="2026-11-12T06:20:00Z"
   const names=["Project assistant","Code review","Interface design","Documentation","Research","Testing"]
   const shapes=Object.keys(avatarPaths) as W.ProjectAssistantShape[]
-  const bots:W.ProjectAssistantBot[]=names.map((name,i)=>({key:{machine_id:machineID,bot_id:`bot-${i}`},project,name,appearance:{shape:shapes[i],color:palette[i]},agent:i%2?"codex":"claude",conversation_id:`chat-${i}`,created_at:at,updated_at:at,version:1,permission_policy:"ask",instructions:{text:"Plan work and delegate changes through isolated tasks.",revision:1,role_snapshot_ref:""}}))
+  const bots:W.ProjectAssistantBot[]=names.map((name,i)=>({key:{machine_id:machineID,bot_id:`bot-${i}`},project,name,appearance:{shape:shapes[i],color:palette[i]},agent:i%2?"codex":"claude",conversation_id:`chat-${i}`,created_at:at,updated_at:at,version:1,permission_policy:"ask",tools:[],instructions:{text:"Plan work and delegate changes through isolated tasks.",revision:1,role_snapshot_ref:""}}))
   let state:W.ProjectAssistantSourceState="online",access:W.ProjectAssistantAccess="interactive",seq=0
   const events:W.ProjectAssistantEvent[]=[],messages=new Map<string,W.ProjectAssistantMessage[]>(),receipts=new Map<string,W.ProjectAssistantReceipt>(),readSequences=new Map<string,number>()
   let getGate:Promise<void>|null=null,releaseGet:(()=>void)|null=null

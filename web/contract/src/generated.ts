@@ -5594,6 +5594,12 @@ export interface ProjectAssistantBot {
   runtime_settings?: ProjectAssistantRuntimeSettings
   sidebar_pinned?: ProjectAssistantSidebarPin
   sidebar_section?: string
+
+  /**
+   * The Bot tools the person enabled, such as discovery. A Bot has none until
+   * enabled. Absent on a source older than Bot tools.
+   */
+  tools: string[] | null
   updated_at: string
   version: number
 
@@ -6669,6 +6675,12 @@ export interface ProjectAssistantEditSettings {
   reply_input?: string
   roster?: ProjectAssistantRosterEdit
   runtime_settings?: ProjectAssistantRuntimeSettings
+
+  /**
+   * The complete list of Bot tools to enable. Absent leaves them unchanged; an
+   * empty list turns every tool off.
+   */
+  tools?: string[]
 
   /**
    * Whether finished, failed or waiting dispatched work queues one review turn.
@@ -8988,6 +9000,12 @@ export interface ProjectAssistantTeamEditSettings {
   permission_policy?: ProjectAssistantPermissionPolicy
   reply_input?: string
   runtime_settings?: ProjectAssistantRuntimeSettings
+
+  /**
+   * The complete list of Bot tools to enable. Absent leaves them unchanged; an
+   * empty list turns every tool off.
+   */
+  tools?: string[]
 }
 
 export interface ProjectAssistantTeamPlan {

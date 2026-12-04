@@ -11,10 +11,12 @@ import (
 // from the task queue so that stopping or losing a worker cannot leave an
 // independent discovery status running.
 type DiscoveryRound struct {
-	ID              string            `json:"id"`
-	ProjectID       string            `json:"project_id"`
-	ProjectName     string            `json:"project_name"`
-	Focus           string            `json:"focus"`
+	ID          string `json:"id"`
+	ProjectID   string `json:"project_id"`
+	ProjectName string `json:"project_name"`
+	Focus       string `json:"focus"`
+	// Title is the Bot's short round title; empty for rounds started before it.
+	Title           string            `json:"title,omitempty"`
 	Sources         []string          `json:"sources"`
 	CardMessageID   string            `json:"card_message_id"`
 	StartedAt       *time.Time        `json:"started_at,omitempty"`

@@ -34,7 +34,7 @@ export function setupDiscoveryFixture(source:ReturnType<typeof fixtureSource>,st
       }
     },
   }})
-  const round=():DiscoveryRound=>({id:"round-one",project_id:"shop",project_name:"Example Shop",focus:"Mobile checkout",
+  const round=():DiscoveryRound=>({id:"round-one",project_id:"shop",project_name:"Example Shop",focus:"Mobile checkout at 390 px.\nWalk the discount code, shipping and payment steps the way a returning customer would.\nCompare each screen with the desktop flow and note anything that takes an extra tap.",title:"Phone checkout",
     card_message_id:"discovery-origin",sources:["Mobile checkout"],started_at:"2026-12-04T04:00:00Z",
     status,waiting_for_reply:status==="waiting",time_budget:3600,progress:status==="waiting"?{looking_at:"",found:0,discarded:0}:{looking_at:"Checkout · payment",found:4,discarded:1},
     work:findings.find(f=>f.state==="accepted")?.work,

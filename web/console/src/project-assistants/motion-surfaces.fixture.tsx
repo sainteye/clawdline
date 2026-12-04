@@ -11,11 +11,30 @@ import {failure} from "./client"
 import {useRead} from "../reads/hooks.js"
 import type * as W from "@clawdline/contract"
 import {setupDiscoveryFixture} from "./discovery-fixture"
+import {extraChatTools,type ChatTool} from "./chat-tools"
+import {WorkspaceDialog} from "./WorkspaceDialog"
+import {useState} from "react"
+import {ControlIcon} from "../ui/ControlIcon"
 import "./styles.css"
 
 const source=fixtureSource("motion"),baseList=source.list.bind(source),baseView=source.view!.bind(source)
 const params=new URL(location.href).searchParams
 const addDiscovery=params.has("discovery")?setupDiscoveryFixture(source,params.get("discovery")!=="never",params.get("discovery")==="queued"):null
+// tools=none turns every Bot tool off; tools=two adds a second, synthetic tool so
+// the header shows its toolbox. Discovery is enabled whenever its data is staged.
+const toolsParam=params.get("tools")
+if(addDiscovery)source.bots[0].tools=toolsParam==="none"?[]:["discovery"]
+if(toolsParam==="two")extraChatTools.push(useFixtureNotesTool)
+function useFixtureNotesTool(bot:W.ProjectAssistantBot,active:boolean):ChatTool {
+  const [open,setOpen]=useState(false)
+  if(!active||bot.key.bot_id!==source.bots[0].key.bot_id)return {}
+  return {
+    entry:{id:"fixture-notes",name:"Notes",label:"Notes · 2 waiting",count:2,running:true,onOpen:()=>setOpen(true),
+      icon:<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M5 3h10v14H5zM8 7h4M8 10h4M8 13h2"/></svg>},
+    workspace:open&&<WorkspaceDialog name="Notes" onClose={()=>setOpen(false)}>{close=><header className="pa-artifact-bar">
+      <button type="button" className="pa-circle" aria-label="Close notes" onClick={close}><ControlIcon name="close"/></button><h2>Notes</h2></header>}</WorkspaceDialog>,
+  }
+}
 const failureField=params.get("failure")??""
 const threadTitles=params.has("threadTitles")
 const projectCursors:string[]=[]

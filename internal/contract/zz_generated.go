@@ -4757,8 +4757,12 @@ type ProjectAssistantBot struct {
 	RuntimeSettings *ProjectAssistantRuntimeSettings `json:"runtime_settings,omitempty"`
 	SidebarPinned   ProjectAssistantSidebarPin       `json:"sidebar_pinned,omitempty"`
 	SidebarSection  string                           `json:"sidebar_section,omitempty"`
-	UpdatedAt       string                           `json:"updated_at"`
-	Version         int64                            `json:"version"`
+
+	// The Bot tools the person enabled, such as discovery. A Bot has none until
+	// enabled. Absent on a source older than Bot tools.
+	Tools     []string `json:"tools"`
+	UpdatedAt string   `json:"updated_at"`
+	Version   int64    `json:"version"`
 
 	// Whether finished, failed or waiting dispatched work queues one review turn.
 	// Omitted means on.
@@ -5635,6 +5639,10 @@ type ProjectAssistantEditSettings struct {
 	ReplyInput      string                           `json:"reply_input,omitempty"`
 	Roster          *ProjectAssistantRosterEdit      `json:"roster,omitempty"`
 	RuntimeSettings *ProjectAssistantRuntimeSettings `json:"runtime_settings,omitempty"`
+
+	// The complete list of Bot tools to enable. Absent leaves them unchanged; an empty
+	// list turns every tool off.
+	Tools []string `json:"tools,omitempty"`
 
 	// Whether finished, failed or waiting dispatched work queues one review turn.
 	// Omitted means on.
@@ -7717,6 +7725,10 @@ type ProjectAssistantTeamEditSettings struct {
 	PermissionPolicy ProjectAssistantPermissionPolicy `json:"permission_policy,omitempty"`
 	ReplyInput       string                           `json:"reply_input,omitempty"`
 	RuntimeSettings  *ProjectAssistantRuntimeSettings `json:"runtime_settings,omitempty"`
+
+	// The complete list of Bot tools to enable. Absent leaves them unchanged; an empty
+	// list turns every tool off.
+	Tools []string `json:"tools,omitempty"`
 }
 
 type ProjectAssistantTeamPlan struct {

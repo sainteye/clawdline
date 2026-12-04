@@ -667,6 +667,7 @@
       "description": "Editable settings; omitted fallback_agents preserves the saved chain, while an empty array clears it. Primary Agent and Project remain immutable.",
       "properties": {
         "reply_input": { "type": "string", "enum": ["queue", "steer"] },
+        "tools": { "type": "array", "maxItems": 8, "items": { "type": "string", "enum": ["discovery"] }, "description": "The complete list of Bot tools to enable. Absent leaves them unchanged; an empty list turns every tool off." },
         "base": { "$ref": "project-assistants.v1#/$defs/ProjectAssistantEditBase" },
         "overwrite_conflicts": { "type": "boolean" },
         "expected_version": {
