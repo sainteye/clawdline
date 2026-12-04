@@ -121,9 +121,7 @@ func devInstall(stdout, stderr io.Writer, rev string, port int, r runner) int {
 	writeDevScratchOwner(scratch, gitCommonDir(top), src, commit)
 	defer func() {
 		if _, err := os.Lstat(src); err == nil {
-			if err := r.run(top, io.Discard, io.Discard, "git", "worktree", "remove", src); err != nil {
-				return
-			}
+			_ = r.run(top, io.Discard, io.Discard, "git", "worktree", "remove", "--force", src)
 		}
 		_ = os.RemoveAll(scratch)
 	}()

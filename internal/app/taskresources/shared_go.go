@@ -369,19 +369,27 @@ func (s *Service) sweepOnlineSharedGo(ctx context.Context, scope Scope, out Resu
 }
 
 func (s *Service) sharedGoNeedsOnlineTrim(ctx context.Context, scope Scope, id string) bool {
+	if ctx.Err() != nil {
+		return true
+	}
 	r, err := s.resource(ctx, scope, id)
-	if err != nil || r.Owner.Kind != "shared_go" || r.Class != taskresource.Cache || r.Pinned {
+	if err != nil {
+		return true
+	}
+	if r.Owner.Kind != "shared_go" || r.Class != taskresource.Cache || r.Pinned {
 		return false
 	}
 	policy := s.policy()
 	if s.FreeSpace != nil {
-		if free, err := s.FreeSpace(); err == nil && free < policy.DiskReserve {
+		if free, err := s.FreeSpace(); err != nil || free < policy.DiskReserve {
 			return true
 		}
 	}
 	m, err := s.FS.MeasureSharedGoBuild(ctx, r, taskresource.SharedGoBuildScanFilesLimit)
-	if err != nil {
-		return false
+	if err != nil || m.LowerBound {
+		// Fail closed: let TrimSharedGoBuild report incomplete scans or errors
+		// rather than misclassifying them as within budget.
+		return true
 	}
 	size := m.Snapshot.Logical
 	if m.Snapshot.AllocationKnown {

@@ -161,8 +161,8 @@ func PruneStored(stateDir string, limitBytes int64) (removed int, freedBytes int
 		if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
-		pageSt, err := rootDir.Lstat(name + "/" + PageName)
-		if err != nil || !pageSt.Mode().IsRegular() {
+		pageSt, ok := inspectManagedReportDir(rootDir, name)
+		if !ok {
 			continue
 		}
 		items = append(items, storedReportEntry{name: name, size: pageSt.Size(), mtime: pageSt.ModTime()})
@@ -178,7 +178,10 @@ func PruneStored(stateDir string, limitBytes int64) (removed int, freedBytes int
 		return items[i].mtime.Before(items[j].mtime)
 	})
 	for i := 0; i < len(items)-1 && total > limitBytes; i++ {
-		if rmErr := rootDir.RemoveAll(items[i].name); rmErr != nil {
+		if err := rootDir.Remove(items[i].name + "/" + PageName); err != nil {
+			continue
+		}
+		if err := rootDir.Remove(items[i].name); err != nil {
 			continue
 		}
 		total -= items[i].size
@@ -186,4 +189,39 @@ func PruneStored(stateDir string, limitBytes int64) (removed int, freedBytes int
 		removed++
 	}
 	return removed, freedBytes, nil
+}
+
+// inspectManagedReportDir confirms that dirName contains only PageName as a
+// regular file carrying generatorMarker, so pruning never deletes directories
+// containing extra user files or foreign HTML.
+func inspectManagedReportDir(rootDir *os.Root, dirName string) (os.FileInfo, bool) {
+	sub, err := rootDir.Open(dirName)
+	if err != nil {
+		return nil, false
+	}
+	subEntries, err := sub.ReadDir(-1)
+	_ = sub.Close()
+	if err != nil || len(subEntries) != 1 || subEntries[0].Name() != PageName {
+		return nil, false
+	}
+	pageRel := dirName + "/" + PageName
+	pageSt, err := rootDir.Lstat(pageRel)
+	if err != nil || !pageSt.Mode().IsRegular() || pageSt.Size() > servedLimit {
+		return nil, false
+	}
+	f, err := rootDir.Open(pageRel)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(pageSt, opened) {
+		return nil, false
+	}
+	var head [4096]byte
+	n, _ := io.ReadFull(f, head[:])
+	if !bytes.Contains(head[:n], []byte(generatorMarker)) {
+		return nil, false
+	}
+	return pageSt, true
 }
