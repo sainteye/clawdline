@@ -101,8 +101,8 @@ try{
       await dialog.getByRole("button",{name:"Load more"}).click()
       await dialog.getByRole("button",{name:/The receipt names the payment method/}).waitFor()
       if(!baseline){
-        assert.equal(await list.getByRole("heading",{name:"Revisit",exact:true}).count(),0)
-        assert.equal(await list.locator("details").evaluate(node=>node.open),false)
+        assert.equal(await list.getByRole("tab",{name:/^To judge/}).getAttribute("aria-selected"),"true")
+        assert.equal(await list.getByRole("tab",{name:/^Judged/}).getAttribute("aria-selected"),"false")
       }
       await first.click()
       const before=dialog.getByRole("heading",{name:"Checkout keeps the Apply button visible"})
@@ -125,6 +125,13 @@ try{
           const [l,r]=await dialog.locator(".pa-discovery-evidence").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().x))
           assert.ok(l<r,"Desktop comparison places After beside Before")
         }
+      }
+      if(!baseline&&width===390){
+        await dialog.getByRole("button",{name:"Side by side",exact:true}).click()
+        assert.equal(await media("before").isVisible(),true)
+        assert.equal(await media("after").isVisible(),true)
+        await capture("discovery-side-by-side")
+        await dialog.getByRole("button",{name:"After",exact:true}).click()
       }
       await capture("discovery-compare")
       const bottom=await dialog.locator(".pa-discovery-judge").boundingBox()
@@ -176,11 +183,10 @@ try{
         await dialog.getByRole("button",{name:"Confirm"}).waitFor({state:"detached"})
       }
       await dialog.locator(".pa-discovery-judge").getByRole("button",{name:/Worth doing/}).click()
-      await list.getByText("All findings judged ✓",{exact:true}).waitFor()
+      await list.getByRole("heading",{name:"This round is all judged"}).waitFor()
       await capture("discovery-all-judged")
-      if(await list.locator("details").evaluate(node=>node.open))await list.getByText("Judged",{exact:true}).click()
-      assert.equal(await list.getByRole("button",{name:/Checkout/}).count(),0)
-      await list.getByText("Judged",{exact:true}).click()
+      assert.equal(await list.locator(".pa-discovery-row",{hasText:"Checkout"}).count(),0)
+      await list.getByRole("tab",{name:/^Judged/}).click()
       await first.waitFor()
       await list.getByRole("button",{name:"Load more"}).click()
       await list.getByRole("button",{name:/The receipt names the payment method/}).click()
