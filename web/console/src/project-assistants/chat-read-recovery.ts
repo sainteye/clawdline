@@ -8,9 +8,12 @@ export interface ChatReadFailureState {
 }
 
 export function chatReadFailureState(error: unknown): ChatReadFailureState {
-  const code = errorCode(error)
-  const retry = code === "pa_offline" || code === "pa_cursor_expired" || code === "pa_stale_generation"
-  const timedOut = errorField(error) === "read_deadline"
+  const code = errorCode(error), field = errorField(error)
+  // A daemon that is shutting down for a restart refuses reads as disabled with
+  // these fields. Bots are not turned off: the next read reaches the new daemon.
+  const stopping = code === "pa_disabled" && (field === "host_closed" || field === "server_stopped")
+  const retry = stopping || code === "pa_offline" || code === "pa_cursor_expired" || code === "pa_stale_generation"
+  const timedOut = field === "read_deadline"
   return {
     lock: code !== "pa_capacity_full",
     retry,

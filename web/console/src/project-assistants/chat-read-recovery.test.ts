@@ -76,3 +76,13 @@ test("manual refresh preempts a stalled in-flight read instead of queuing behind
   assert.equal(attempts[1].manual, true)
   assert.equal(inFlight.current, null)
 })
+
+test("a read refused by a daemon that is shutting down is retried quietly, while Bots turned off still stops", () => {
+  const refused = (field: string) => ({ contract_version: "project-assistants.v1", error: { code: "pa_disabled", field, retry_after_seconds: 0 } })
+  for (const field of ["host_closed", "server_stopped"]) {
+    assert.deepEqual(chatReadFailureState(refused(field)), { lock: true, retry: true, reconnecting: true, surfaceError: false })
+  }
+  for (const field of ["feature", "source_feature", "view_source_access"]) {
+    assert.deepEqual(chatReadFailureState(refused(field)), { lock: true, retry: false, reconnecting: false, surfaceError: true })
+  }
+})
