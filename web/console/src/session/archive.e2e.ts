@@ -559,7 +559,7 @@ test("More commands groups the reads, and Archive sits beside End in the main me
     }))()`)
     assert.deepEqual(main.ids, ["session-interrupt", "session-tool-library", "session-voice-copilot", "session-screen", "session-more", "session-archive", "session-end"])
     assert.match(main.more, /更多指令/)
-    assert.equal(await tab.run(`document.getElementById("tx-end")?.textContent?.trim()`), "關閉 session", "the header offers Close where Show on this machine was")
+    assert.equal(await tab.run(`document.getElementById("tx-end")?.textContent?.trim()`), "關閉", "the header offers Close where Show on this machine was")
     assert.equal(await tab.run(`document.getElementById("tx-focus")`), null)
 
     await new Promise((r) => setTimeout(r, 250))
