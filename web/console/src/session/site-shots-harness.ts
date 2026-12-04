@@ -4,9 +4,10 @@
 // are in the `site-shots*.e2e.ts` files; docs/site-shots.md is the whole of it.
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import type { IncomingMessage, ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { dirname, extname, join, normalize, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { SITE_LANG, SITE_SHOTS, badStateTexts, sitePath, type SceneName } from "./site-shots.ts"
 
@@ -176,4 +177,62 @@ export async function capture(page: Page, scene: SceneName, options: ShotOptions
   const file = join(SITE_SHOTS, sitePath(scene))
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, Buffer.from(data, "base64"))
+}
+
+/**
+ * The four built-in roles the squad uses, as `GET /v1/personas` serves them:
+ * names and summaries read from the catalog itself, icons copied from
+ * `internal/domain/persona/icons.go`.
+ */
+const ICONS: Record<string, { accent: string; palette: Record<string, string>; rows: string[] }> = {
+  architect: { accent: "B", palette: { B: "#6c7bd9", o: "#141416", Y: "#f2c14e", y: "#c9962a" },
+    rows: ["..YYYY..", ".YYYYYY.", "yyyyyyyy", ".BoBBoB.", ".BBBBBB.", ".BBBBBB.", "..B..B.."] },
+  backend: { accent: "B", palette: { B: "#3f8f86", o: "#141416", A: "#9be7c4", g: "#56e39a", d: "#24524c" },
+    rows: ["...AA...", "...dd...", ".BBBBBB.", ".BoBBoB.", ".dddddd.", ".dgdgdg.", "..B..B.."] },
+  "reality-checker": { accent: "B", palette: { B: "#e0664f", o: "#141416", c: "#2f9e5b", W: "#f4efe3", A: "#ffd166" },
+    rows: ["...AA...", "...BB...", ".BBBBBB.", ".BoBBoB.", ".BWWWcB.", ".BcWcWB.", ".BWcWWB."] },
+  "code-reviewer": { accent: "B", palette: { B: "#a371f7", o: "#141416", G: "#f0f0f0", A: "#f0f0f0" },
+    rows: ["...AA...", "...BB...", ".BBBBBB.", "GGGGGGGG", ".GoBBoG.", ".BBBBBB.", "..B..B.."] },
+}
+const catalog = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../internal/domain/persona/catalog")
+export const personas = () => ({
+  license: "MIT",
+  personas: Object.entries(ICONS).map(([id, art]) => {
+    const head = readFileSync(join(catalog, id + ".md"), "utf8").split("\n---")[0]
+    const field = (key: string) => (new RegExp("^" + key + ": (.+)$", "m").exec(head)?.[1] ?? "").trim()
+    return {
+      id, name: { en: field("name_en"), "zh-Hant": field("name_zh") }, summary: { en: field("summary_en"), "zh-Hant": field("summary_zh") },
+      suggested_kinds: [], icon: { accent: art.palette[art.accent], cells: art.rows.map((row) => [...row].map((c) => c === "." ? null : art.palette[c])) },
+    }
+  }),
+})
+
+
+const TYPES: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".ico": "image/x-icon" }
+export function json(res: ServerResponse, status: number, value: unknown) { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(value)) }
+function page(): string {
+  const html = readFileSync(join(dist, "index.html"), "utf8")
+  const words = JSON.parse(readFileSync(join(dist, "strings", "zh-Hant.json"), "utf8"))
+  words.lang = "zh-Hant"; words.dir = "ltr"
+  return html.replace("<!-- clawdline:strings -->", "<script>localStorage.setItem('ui_language'," + JSON.stringify(SITE_LANG) + ");window.__strings=" + JSON.stringify(words).replaceAll("</", "<\\/") + "</script>")
+    .replace("<!-- clawdline:cloud -->", "")
+}
+
+
+/**
+ * The stand-in daemon's tail: an unanswered /v1 route is a 404 the page shows
+ * as it would against an older daemon, and anything else is the built console,
+ * its page carrying the picture's language.
+ */
+export function serveConsole(req: IncomingMessage, res: ServerResponse, path: string) {
+  if (path === "/v1/strings") {
+    const url = new URL(req.url ?? "/", "http://fixture")
+    const file = join(dist, "catalogs", (url.searchParams.get("lang") || SITE_LANG) + ".json")
+    return existsSync(file) ? json(res, 200, JSON.parse(readFileSync(file, "utf8"))) : json(res, 404, { error: "not_found" })
+  }
+  if (path.startsWith("/v1/")) return json(res, 404, { error: "not_found", detail: path })
+  if (path === "/") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(page()) }
+  const file = normalize(join(dist, path))
+  if (!file.startsWith(dist + "/") || !existsSync(file) || !statSync(file).isFile()) return json(res, 404, {})
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }); res.end(readFileSync(file))
 }

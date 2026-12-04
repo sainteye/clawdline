@@ -4,12 +4,11 @@
 // without SITE_SHOTS every test skips. docs/site-shots.md is the whole of it.
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
-import { createServer, type Server, type ServerResponse } from "node:http"
-import { existsSync, readFileSync, statSync } from "node:fs"
-import { dirname, extname, join, normalize, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
-import { SITE_CALLOUTS, SITE_LANG, STORY, calloutScript, inventedScreenshotScript, takes, type Callout } from "./site-shots.ts"
-import { Chrome, capture, dist, sleep, type Page } from "./site-shots-harness.ts"
+import { createServer, type Server } from "node:http"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { SITE_CALLOUTS, STORY, calloutScript, inventedScreenshotScript, takes, type Callout } from "./site-shots.ts"
+import { Chrome, capture, dist, json, personas, serveConsole, sleep, type Page } from "./site-shots-harness.ts"
 
 const SKIP = !takes("console")
 const now = Math.floor(Date.now() / 1000)
@@ -42,34 +41,6 @@ const COORDINATOR = "site-coordinator"
 const CHILDREN = { backend: "site-backend", checker: "site-checker", review: "site-review" } as const
 // The child's built-in role, by the id the daemon's catalog uses.
 const ROLES = { backend: "backend", checker: "reality-checker", review: "code-reviewer" } as const
-
-/**
- * The four built-in roles the squad uses, as `GET /v1/personas` serves them:
- * names and summaries read from the catalog itself, icons copied from
- * `internal/domain/persona/icons.go`.
- */
-const ICONS: Record<string, { accent: string; palette: Record<string, string>; rows: string[] }> = {
-  architect: { accent: "B", palette: { B: "#6c7bd9", o: "#141416", Y: "#f2c14e", y: "#c9962a" },
-    rows: ["..YYYY..", ".YYYYYY.", "yyyyyyyy", ".BoBBoB.", ".BBBBBB.", ".BBBBBB.", "..B..B.."] },
-  backend: { accent: "B", palette: { B: "#3f8f86", o: "#141416", A: "#9be7c4", g: "#56e39a", d: "#24524c" },
-    rows: ["...AA...", "...dd...", ".BBBBBB.", ".BoBBoB.", ".dddddd.", ".dgdgdg.", "..B..B.."] },
-  "reality-checker": { accent: "B", palette: { B: "#e0664f", o: "#141416", c: "#2f9e5b", W: "#f4efe3", A: "#ffd166" },
-    rows: ["...AA...", "...BB...", ".BBBBBB.", ".BoBBoB.", ".BWWWcB.", ".BcWcWB.", ".BWcWWB."] },
-  "code-reviewer": { accent: "B", palette: { B: "#a371f7", o: "#141416", G: "#f0f0f0", A: "#f0f0f0" },
-    rows: ["...AA...", "...BB...", ".BBBBBB.", "GGGGGGGG", ".GoBBoG.", ".BBBBBB.", "..B..B.."] },
-}
-const catalog = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../internal/domain/persona/catalog")
-const personas = () => ({
-  license: "MIT",
-  personas: Object.entries(ICONS).map(([id, art]) => {
-    const head = readFileSync(join(catalog, id + ".md"), "utf8").split("\n---")[0]
-    const field = (key: string) => (new RegExp("^" + key + ": (.+)$", "m").exec(head)?.[1] ?? "").trim()
-    return {
-      id, name: { en: field("name_en"), "zh-Hant": field("name_zh") }, summary: { en: field("summary_en"), "zh-Hant": field("summary_zh") },
-      suggested_kinds: [], icon: { accent: art.palette[art.accent], cells: art.rows.map((row) => [...row].map((c) => c === "." ? null : art.palette[c])) },
-    }
-  }),
-})
 
 const squadSessions = () => [
   session(COORDINATOR, SQUAD.coordinator, 1, { cwd: SQUAD_PATH, persona: "architect", state: "working", work_state: "working", line: "12m" }),
@@ -187,24 +158,10 @@ const quotas = () => {
   ] }
 }
 
-const TYPES: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".ico": "image/x-icon" }
-function json(res: ServerResponse, status: number, value: unknown) { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(value)) }
-function page(): string {
-  const html = readFileSync(join(dist, "index.html"), "utf8")
-  const words = JSON.parse(readFileSync(join(dist, "strings", "zh-Hant.json"), "utf8"))
-  words.lang = "zh-Hant"; words.dir = "ltr"
-  return html.replace("<!-- clawdline:strings -->", "<script>localStorage.setItem('ui_language'," + JSON.stringify(SITE_LANG) + ");window.__strings=" + JSON.stringify(words).replaceAll("</", "<\\/") + "</script>")
-    .replace("<!-- clawdline:cloud -->", "")
-}
-
 function daemon(): Server {
   return createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://fixture")
     const path = url.pathname
-    if (path === "/v1/strings") {
-      const file = join(dist, "catalogs", (url.searchParams.get("lang") || SITE_LANG) + ".json")
-      return existsSync(file) ? json(res, 200, JSON.parse(readFileSync(file, "utf8"))) : json(res, 404, { error: "not_found" })
-    }
     if (path === "/v1/health") return json(res, 200, { ok: true })
     if (path === "/v1/sessions") return json(res, 200, snapshot())
     if (path === "/v1/events") {
@@ -259,11 +216,7 @@ function daemon(): Server {
       res.writeHead(200, { "content-type": "image/png" })
       return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"))
     }
-    if (path.startsWith("/v1/")) return json(res, 404, { error: "not_found", detail: path })
-    if (path === "/") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(page()) }
-    const file = normalize(join(dist, path))
-    if (!file.startsWith(dist + "/") || !existsSync(file) || !statSync(file).isFile()) return json(res, 404, {})
-    res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }); res.end(readFileSync(file))
+    serveConsole(req, res, path)
   })
 }
 
