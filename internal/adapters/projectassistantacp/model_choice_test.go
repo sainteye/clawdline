@@ -24,8 +24,20 @@ func TestModelChoiceACPPeer(t *testing.T) {
 	model, effort := "gpt-5.4-mini/high", "medium"
 	if shape == "plain" {
 		model = "model-sol"
+	} else if shape == "claude-fable" {
+		model = "opus"
 	}
 	config := func() map[string]any {
+		if shape == "claude-fable" {
+			return map[string]any{"configOptions": []any{
+				map[string]any{"id": "model", "category": "model", "type": "select", "name": "Model", "currentValue": model, "options": []any{
+					map[string]string{"value": "default", "name": "Default (recommended)", "description": "Opus"},
+					map[string]string{"value": "opus", "name": "Opus 5.5"},
+					map[string]string{"value": "claude-fable-5-2[1m]", "name": "Fable 5.2"},
+					map[string]string{"value": "sonnet", "name": "Sonnet 5.5"},
+					map[string]string{"value": "haiku", "name": "Haiku 5.5"}}},
+			}}
+		}
 		if shape == "plain" {
 			return map[string]any{"configOptions": []any{
 				map[string]any{"id": "model", "category": "model", "type": "select", "name": "Model", "currentValue": model, "options": []any{
@@ -56,7 +68,13 @@ func TestModelChoiceACPPeer(t *testing.T) {
 		var result any = map[string]any{}
 		switch f.Method {
 		case "initialize":
-			result = map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"name": adapterPackage(pa.Codex), "version": "scripted"}, "agentCapabilities": map[string]any{"loadSession": true, "mcpCapabilities": map[string]bool{"http": true}, "sessionCapabilities": map[string]any{"systemPrompt": map[string]any{}}}}
+			agent := pa.Codex
+			caps := map[string]any{"loadSession": true, "mcpCapabilities": map[string]bool{"http": true}, "sessionCapabilities": map[string]any{"systemPrompt": map[string]any{}}}
+			if shape == "claude-fable" {
+				agent = pa.ClaudeCode
+				caps["_meta"] = map[string]any{"claudeCode": map[string]any{}}
+			}
+			result = map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"name": adapterPackage(agent), "version": "scripted"}, "agentCapabilities": caps}
 		case "session/new":
 			v := config()
 			v["sessionId"] = "model-choice-session"
@@ -83,14 +101,18 @@ func TestModelChoiceACPPeer(t *testing.T) {
 
 func modelChoiceProvider(t *testing.T, shape string) (*Provider, app.OpenRequest, string) {
 	t.Helper()
-	p, q, _ := configuredProvider(t, pa.Codex, "unused")
+	agent := pa.Codex
+	if shape == "claude-fable" {
+		agent = pa.ClaudeCode
+	}
+	p, q, _ := configuredProvider(t, agent, "unused")
 	record := filepath.Join(t.TempDir(), "set.txt")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	options := p.o
-	options.Configurations = map[pa.Agent]Configuration{pa.Codex: {Executable: exe, Arguments: []string{"-test.run=^TestModelChoiceACPPeer$"},
+	options.Configurations = map[pa.Agent]Configuration{agent: {Executable: exe, Arguments: []string{"-test.run=^TestModelChoiceACPPeer$"},
 		Environment: []string{"CLAWDLINE_MODEL_CHOICE_PEER=" + shape, "CLAWDLINE_MODEL_CHOICE_RECORD=" + record, "GORACE=atexit_sleep_ms=0"}}}
 	p, err = NewProvider(options)
 	if err != nil {
@@ -154,5 +176,20 @@ func TestASavedACPValueIsAppliedAsSaved(t *testing.T) {
 	}
 	if got := recorded(t, record); got != "model=gpt-5.5/medium" {
 		t.Fatalf("set %q", got)
+	}
+}
+
+// Claude's catalog offers "fable" while the ACP adapter lists "claude-fable-5-2[1m]".
+func TestAClaudeAliasChoiceAppliesItsContextHintedACPValue(t *testing.T) {
+	p, q, record := modelChoiceProvider(t, "claude-fable")
+	catalog, err := p.Configuration(context.Background(), q.Bot, q.Directory, "fable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := recorded(t, record); got != "model=claude-fable-5-2[1m]" || catalog.Model != "claude-fable-5-2[1m]" {
+		t.Fatalf("set %q, model %q", got, catalog.Model)
+	}
+	if _, err = p.Configuration(context.Background(), q.Bot, q.Directory, "claude-fable-5-1"); pa.Code(err) != pa.Unsupported {
+		t.Fatalf("an older unlisted version was not refused: %v", err)
 	}
 }

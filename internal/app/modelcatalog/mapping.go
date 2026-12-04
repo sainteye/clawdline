@@ -195,11 +195,85 @@ func effortOption(catalog pa.ConfigurationCatalog, effort string) string {
 	return ""
 }
 
+var claudeFamilies = map[string]bool{"opus": true, "fable": true, "sonnet": true, "haiku": true}
+
+// stripContextHint removes a trailing Claude context-window hint such as "[1m]"
+// or "[200k]" from an ACP model value, leaving any other string unchanged.
+func stripContextHint(value string) string {
+	i := strings.LastIndexByte(value, '[')
+	if i <= 0 || !strings.HasSuffix(value, "]") {
+		return value
+	}
+	hint := strings.ToLower(value[i+1 : len(value)-1])
+	if len(hint) < 2 {
+		return value
+	}
+	if unit := hint[len(hint)-1]; unit != 'm' && unit != 'k' {
+		return value
+	}
+	for _, r := range hint[:len(hint)-1] {
+		if r < '0' || r > '9' {
+			return value
+		}
+	}
+	return value[:i]
+}
+
+// claudeChoice maps a launchable Claude catalog value onto the single ACP
+// choice that runs it when the adapter names that row with a context-window
+// hint (e.g. "claude-fable-5-2[1m]" for "claude-fable-5-2" or "fable").
+// Earlier versioned ids ("claude-fable-5-1", "opus5") and ambiguous matches
+// stay unmapped so the caller refuses rather than guessing another version.
+func claudeChoice(option *pa.ConfigOption, model string) (string, bool) {
+	var stripped []string
+	for _, c := range option.Choices {
+		if isDefault(c) {
+			continue
+		}
+		if stripContextHint(c.Value) == model {
+			stripped = append(stripped, c.Value)
+		}
+	}
+	if len(stripped) == 1 {
+		return stripped[0], true
+	}
+	if len(stripped) > 1 || !claudeFamilies[model] {
+		return "", false
+	}
+	exact, prefix := "claude-"+model, "claude-"+model+"-"
+	var family []string
+	for _, c := range option.Choices {
+		if isDefault(c) {
+			continue
+		}
+		plain := strings.ToLower(stripContextHint(c.Value))
+		if plain == exact || strings.HasPrefix(plain, prefix) {
+			family = append(family, c.Value)
+		}
+	}
+	if len(family) == 1 {
+		return family[0], true
+	}
+	return "", false
+}
+
+func resolveModel(agent pa.Agent, option *pa.ConfigOption, model string) (string, bool) {
+	if choiceOffered(option, model) {
+		return model, true
+	}
+	if agent == pa.ClaudeCode {
+		return claudeChoice(option, model)
+	}
+	return "", false
+}
+
 // ToConfiguration is FromConfiguration's inverse for one saved choice: the
 // ACP value (and any effort option) that applies it in this agent's answer.
 //
 // A value the agent lists exactly is applied as it is, so every ACP value
-// saved before the catalog keeps working. A catalog model with an effort is
+// saved before the catalog keeps working. For Claude Code, a bare model id or
+// family alias ("fable") also resolves to the single context-hinted ACP row
+// that runs it ("claude-fable-5-2[1m]"). A catalog model with an effort is
 // the agent's per-effort entry, or the plain model plus the agent's own
 // effort option. A catalog model without an effort is the per-effort entry
 // the agent runs now for that model, else the one with the effort it runs
@@ -228,12 +302,17 @@ func ToConfiguration(catalog pa.ConfigurationCatalog, choice string) (Configured
 		return Configured{}, true
 	}
 	if effort != "" {
-		if choiceOffered(option, model) {
+		if resolved, ok := resolveModel(catalog.Agent, option, model); ok {
 			if id := effortOption(catalog, effort); id != "" {
-				return Configured{Model: model, Options: map[string]string{id: effort}}, true
+				return Configured{Model: resolved, Options: map[string]string{id: effort}}, true
 			}
 		}
 		return Configured{}, false
+	}
+	if catalog.Agent == pa.ClaudeCode {
+		if resolved, ok := claudeChoice(option, model); ok {
+			return Configured{Model: resolved}, true
+		}
 	}
 	entries := []string{}
 	for _, c := range option.Choices {
