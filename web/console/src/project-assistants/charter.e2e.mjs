@@ -459,6 +459,18 @@ async function rosterCreate(page,name,narrow){
   await page.locator(".pa-charter-row").nth(1).waitFor()
   const after={plus:await plus.count(),rows:await page.locator(".pa-charter-row").count()}
   check(`${name} the + gives way to the charter row`,()=>assert.deepEqual(after,{plus:0,rows:2}))
+  // Removing the charter just created offers the + again, without a reload.
+  await page.locator("section.pa-project-group[data-roster-project]",{has:page.locator(".pa-project-heading small",{hasText:"notebook"})}).locator(".pa-charter-row").click()
+  await page.locator(".pa-charter-section").first().waitFor()
+  const notebookPill=await page.locator(".pa-charter-pill").innerText()
+  check(`${name} opened the created charter to remove it`,()=>assert.match(notebookPill,/第 1 版/))
+  await page.getByRole("button",{name:"移除章程"}).click()
+  await page.getByRole("group",{name:"移除章程"}).getByRole("button",{name:"移除",exact:true}).click()
+  await page.locator(".pa-charter").waitFor({state:"detached"})
+  if(narrow)await page.locator(".pa-bot-row").first().waitFor()
+  await plus.first().waitFor().catch(()=>{})
+  const removed={plus:await plus.count(),version:await fixture(page,()=>window.charterFixture.notebook.version("project"))}
+  check(`${name} removing the created charter offers the + again`,()=>assert.deepEqual(removed,{plus:1,version:0}))
 }
 
 // Someone else created the charter after the roster was read: the + opens

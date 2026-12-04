@@ -54,12 +54,14 @@ export function CharterCreate({ shown, summary, onCreate, writers, dismiss }: {
   writers?: ReadonlySet<string>; dismiss: () => void
 }) {
   const inFlight = useRef(false)
-  const [state, setState] = useState({ busy: false, error: "", created: false })
-  if (state.created || !charterCreatable(shown, summary, onCreate) || !writers?.has(summary.project.machine_id)) return null
+  // created holds the listing summary the charter was created from: the + stays away only until a
+  // reread listing replaces it, so removing that charter later offers the + again.
+  const [state, setState] = useState<{ busy: boolean; error: string; created: CharterSummary | null }>({ busy: false, error: "", created: null })
+  if ((state.created && state.created === summary) || !charterCreatable(shown, summary, onCreate) || !writers?.has(summary.project.machine_id)) return null
   const select = () => {
     if (inFlight.current) return
     dismiss()
-    void createCharterOnce(summary, onCreate!, inFlight, (busy, error, created = false) => setState({ busy, error, created }))
+    void createCharterOnce(summary, onCreate!, inFlight, (busy, error, created = false) => setState({ busy, error, created: created ? summary : null }))
   }
   return <span className="pa-charter-create-anchor">
     <CharterCreateButton summary={summary} busy={state.busy} onSelect={select}/>
