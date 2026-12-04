@@ -15304,6 +15304,8 @@
   "work.filterEmptyHidden": "目前的篩選條件隱藏了 {arg0} 個工作項目。",
   "work.filterEmptyMachine": "目前只顯示「{arg0}」，其他機器上有 {arg1} 個工作項目。",
   "work.filterEmptyMachineAndLocal": "目前只顯示「{arg0}」並套用篩選。其他機器上有 {arg1} 個項目，這台機器上有 {arg2} 個項目。",
+  "work.filterEmptyMachineUnknown": "目前只顯示「{arg0}」，這台機器沒有符合條件的項目，其他機器的項目數暫時無法確認。",
+  "work.filterEmptyMachineZero": "目前只顯示「{arg0}」，這台機器目前沒有符合條件的工作項目。",
   "work.filterEmptyNone": "沒有符合目前篩選條件的工作項目。",
   "work.filterEmptyTitle": "篩選條件隱藏了工作項目",
   "work.filterSwitchMachine": "切到 {arg0}（{arg1}）",

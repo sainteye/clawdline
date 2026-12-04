@@ -28,22 +28,25 @@ const (
 // deliberately blocked/paused items, and items whose owning Session is actively
 // working right now.
 func EffectiveCondition(item ItemV2, owner OwnerLiveness, now time.Time) (Condition, int64) {
-	if item.Phase.Terminal() || item.Planning() || item.Phase == PhaseCreated || item.Phase == PhaseAssigning {
+	if item.Phase.Terminal() || item.Planning() || item.OwnerSession == "" {
+		return item.Condition, 0
+	}
+	executing := item.Phase == PhaseImplementing || item.Phase == PhaseVerifying ||
+		item.Phase == PhaseMerging || item.Phase == PhaseDeploying
+	if !executing {
 		return item.Condition, 0
 	}
 	if item.Condition != "" || item.DecisionID != "" || item.UserAction != "" {
 		return item.Condition, 0
 	}
 	var staleDays int64
-	executing := item.Phase == PhaseImplementing || item.Phase == PhaseVerifying ||
-		item.Phase == PhaseMerging || item.Phase == PhaseDeploying
-	if executing && owner != OwnerWorking && !item.UpdatedAt.IsZero() && now.After(item.UpdatedAt) {
+	if owner != OwnerWorking && !item.UpdatedAt.IsZero() && now.After(item.UpdatedAt) {
 		elapsed := now.Sub(item.UpdatedAt)
 		if elapsed >= time.Duration(ImplementingStaleSecondsLimit)*time.Second {
 			staleDays = int64(elapsed / (24 * time.Hour))
 		}
 	}
-	if item.OwnerSession != "" && owner == OwnerEnded {
+	if owner == OwnerEnded {
 		return ConditionOwnerOffline, staleDays
 	}
 	if staleDays > 0 {

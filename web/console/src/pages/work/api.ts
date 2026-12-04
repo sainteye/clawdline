@@ -32,6 +32,9 @@ export interface Decision {
   answer?: string | null
   created_at: number
   due_at: number
+  /** Client-attached origin when reading decisions across multiple machines. */
+  machine_id?: string
+  machine_name?: string
 }
 
 export interface DecisionPage {
@@ -550,13 +553,13 @@ export interface GateExport {
 /** Person-only gate actions. Parent-Epic decisions deliberately have no UI route here. */
 export const decideWorkGate = (item: WorkV2Item, action: WorkGateDecisionAction, reason: string,
   extra: { direction?: string; acceptance_criteria?: string; target_session_id?: string } = {}) =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/gate-decision`, {
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/gate-decision` + query({ machine: item.machine_id }), {
     expected_version: item.version, action, reason, ...extra,
   })
-export const exportWorkGate = (itemID: string) =>
-  call<GateExport>(`/v1/work/v2/items/${itemID}/gate-export`)
-export const purgeWorkGate = (itemID: string, expectedVersion: number, sha256: string) =>
-  mutate<{ ok: boolean; purged_rounds: number; sha256: string }>(`/v1/work/v2/items/${itemID}/gate-purge`, {
+export const exportWorkGate = (itemID: string, machine?: string) =>
+  call<GateExport>(`/v1/work/v2/items/${itemID}/gate-export` + query({ machine }))
+export const purgeWorkGate = (itemID: string, expectedVersion: number, sha256: string, machine?: string) =>
+  mutate<{ ok: boolean; purged_rounds: number; sha256: string }>(`/v1/work/v2/items/${itemID}/gate-purge` + query({ machine }), {
     expected_version: expectedVersion, sha256,
   })
 
@@ -591,7 +594,7 @@ export const unassignWorkV2 = (item: Pick<WorkV2Item, "id" | "version" | "machin
 export const addWorkV2Image = (itemID: string, expectedVersion: number, picture: {
   url: string
   name: string
-}, position: number) => mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${itemID}/images`, {
+}, position: number, machine?: string) => mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${itemID}/images` + query({ machine }), {
   expected_version: expectedVersion,
   title: picture.name,
   data_url: picture.url,
@@ -599,7 +602,7 @@ export const addWorkV2Image = (itemID: string, expectedVersion: number, picture:
 })
 
 export const deleteWorkV2Image = (item: WorkV2Item, imageID: string) =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/images/${imageID}`, {
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/images/${imageID}` + query({ machine: item.machine_id }), {
     expected_version: item.version,
   }, "DELETE")
 
@@ -656,9 +659,9 @@ export const editDirectTodoV2 = (terminalID: string, todoID: string, text: strin
     { text, expected_version: expectedVersion },
   )
 
-export const answerDecision = (id: string, option: string) =>
-  decide<unknown>(`/v1/work/decisions/${id}`, { answer: option })
+export const answerDecision = (id: string, option: string, machine?: string) =>
+  decide<unknown>(`/v1/work/decisions/${id}` + query({ machine }), { answer: option })
 
 /** The person sets a decision aside without choosing any option. */
-export const dismissDecision = (id: string) =>
-  decide<unknown>(`/v1/work/decisions/${id}/dismiss`, {})
+export const dismissDecision = (id: string, machine?: string) =>
+  decide<unknown>(`/v1/work/decisions/${id}/dismiss` + query({ machine }), {})

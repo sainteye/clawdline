@@ -39,6 +39,28 @@ export function useModalDismiss(busy: boolean, onClose: () => void) {
   }, [busy, onClose])
 }
 
+export function DeleteWorkModal({ item, busy, failure, onClose, onDelete }: {
+  item: { id: string; title: string }
+  busy: boolean
+  failure: string
+  onClose: () => void
+  onDelete: () => void
+}) {
+  useModalDismiss(busy, onClose)
+  const backdrop = useModalBackdrop(() => { if (!busy) onClose() })
+  return <div className="session-todo-modal work-delete-modal" role="dialog" aria-modal="true" aria-labelledby={`work-delete-title-${item.id}`}
+    {...backdrop}>
+    <form onSubmit={(event) => { event.preventDefault(); onDelete() }}>
+      <div className="work-modal-head"><div><p className="board-eyebrow">{catalogWord("inline", "2f1f9c448f96")}</p><h2 id={`work-delete-title-${item.id}`}>{catalogWord("inline", "4d05a8ee3b50")}</h2></div>
+        <button className="work-modal-close" type="button" aria-label={catalogWord("inline", "c7fdddf79eaa")} disabled={busy} onClick={onClose}><WorkIcon name="close" /></button></div>
+      <p><strong>{item.title}</strong>{catalogWord("inline", "8e71e614ab8e")}</p>
+      {failure && <p className="work-note" role="alert">{failure}</p>}
+      <div className="work-actions"><button className="chip danger" type="submit" disabled={busy} aria-busy={busy}><ActionProgress busy={busy}>{busy ? catalogWord("literal", "a5df1fce3ed1") : catalogWord("literal", "2f1a94aefc74")}</ActionProgress></button>
+        <button className="chip" type="button" disabled={busy} onClick={onClose}>{catalogWord("inline", "ec3a32317a03")}</button></div>
+    </form>
+  </div>
+}
+
 export function NewWorkModal({ kinds, kindMeta, places, initialProject, initialDraft, busy, failure, onRefreshPlaces, onClose, onCreate }: {
   kinds: WorkV2Kind[]
   kindMeta: Record<WorkV2Kind, { icon: string; label: string; description: string }>

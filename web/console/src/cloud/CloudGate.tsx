@@ -56,7 +56,7 @@ import { afterForget, forgetMachine, honestyIsOurs, type ForgetOutcome } from ".
 import { NAME_MAX, renameMachine, type RenameOutcome } from "./rename.js"
 import { setAccountMachines, setAccountRosterStatus, setMachineForgetting, setMachinePairing } from "../legacy/devices-bridge.js"
 import { setMachineManager } from "./machine-manager.js"
-import { prepareAllMachinesScope, publishBoardMachineSwitch, selectConsoleMachine } from "./board-machine-switch.js"
+import { isBoardHash, prepareAllMachinesScope, publishBoardMachineSwitch, selectConsoleMachine } from "./board-machine-switch.js"
 import { setOwnerDiagnosticsSource } from "./health-owner/source.js"
 import { ownerDiagnostics } from "./health-owner/client.js"
 import { forgetHandovers, handover, heldMasterKeyFor, watchIdentityPairing, type HandoverSession } from "./health-owner/handover.js"
@@ -1696,7 +1696,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       machines: shown.machines,
       addressed: exact ? { machine: exact.machineID, inFleet: true }
         : document ? { machine: document } : null,
-      everyMachineAddressed: location.hash === "#all-machines",
+      everyMachineAddressed: location.hash === "#all-machines" || isBoardHash(location.hash),
       remembered: remembered(),
       forgotten,
     })
@@ -1965,7 +1965,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     prepareAllMachinesScope(CHOSEN + (who?.account ?? ""), location.hash)
     setFleetScope(true); setFleetTarget(null); listMachines()
   }
-  publishBoardMachineSwitch(quickMachines, openAllSessions, switchMachine)
+  publishBoardMachineSwitch(quickMachines, openAllSessions, switchMachine, reading)
 
   /**
    * A Session that has just been started, now that its row names an execution.

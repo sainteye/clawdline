@@ -9,7 +9,7 @@ import { requestOpenBot } from "../../project-assistants/open-bot.js"
 import { sessionFragment } from "../../session/address.js"
 import { addWorkV2Image, type Decision, type WorkV2Card, type WorkV2Item } from "./api.js"
 import { MAX_REFERENCE_PICTURES } from "./ReferencePictures.js"
-import { conditionWords, effectiveItemAttention, ownerStateBadgeWords, stepProgressWords, type EffectiveItemAttention } from "./board-card-facts.js"
+import { conditionWords, effectiveItemAttention, ownerStateBadgeWords, sessionsForItem, stepProgressWords, type EffectiveItemAttention } from "./board-card-facts.js"
 import { CompleteWorkDialog } from "./CompleteWorkDialog.js"
 import { when } from "./shared.js"
 import { WorkIcon } from "./WorkIcon.js"
@@ -130,6 +130,7 @@ export function cardSummaryFacts(
   nowSeconds: number,
   decisions: Decision[],
   allMachines: boolean,
+  sessionsMachineID: string | null = null,
 ): {
   attn: EffectiveItemAttention
   executing: boolean
@@ -141,9 +142,10 @@ export function cardSummaryFacts(
   metaConditionText: string
   ownerBadge: string
 } {
-  const attn = effectiveItemAttention(item, sessions, nowSeconds, sessionsComplete, decisions.length)
+  const scoped = sessionsForItem(item, sessions, sessionsComplete, allMachines, sessionsMachineID)
+  const attn = effectiveItemAttention(item, scoped.sessions, nowSeconds, scoped.sessionsComplete, decisions.length)
   const executing = !item.closed_at && ["assigning", "assigned", "implementing", "verifying", "merging", "deploying"].includes(item.phase)
-  const owner = item.owner_session ? sessions.find((s) => s.sessionId === item.owner_session) : undefined
+  const owner = item.owner_session ? scoped.sessions.find((s) => s.sessionId === item.owner_session) : undefined
   const ownerBadge = ownerStateBadgeWords(attn.ownerState)
   const ownerLabel = owner ? (owner.label || owner.id) : item.owner_session ? `Session ${item.owner_session.slice(0, 8)}` : ""
   const ownerFact = ownerLabel ? (ownerBadge ? `${ownerLabel} · ${ownerBadge}` : ownerLabel) : ""
@@ -207,7 +209,7 @@ export async function uploadWorkItemPictures(item: WorkV2Item, rawFiles: FileLis
   let version = item.version
   for (let index = 0; index < files.length; index++) {
     const picture = await prepareReferencePicture(files[index])
-    const answer = await addWorkV2Image(item.id, version, picture, (item.images?.length ?? 0) + index)
+    const answer = await addWorkV2Image(item.id, version, picture, (item.images?.length ?? 0) + index, item.machine_id)
     version = answer.item.version
   }
 }

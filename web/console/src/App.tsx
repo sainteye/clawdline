@@ -13,7 +13,7 @@ import { QuotaBar } from "./provider-quota/QuotaBar.js"
 import { SessionStateFilterControl } from "./session/SessionStateFilter.js"
 import { matchesLocalStateFilter, stateFilterCounts, type SessionStateFilter } from "./session/state-filter.js"
 import { SurveyCoordinator } from "./onboarding/Survey.js"; import { ComputerGlobalOverlay } from "./computer/ComputerGlobalOverlay.js"
-import { useCloudAccount } from "./cloud/account-context.js"
+import { useCloudAccount } from "./cloud/account-context.js"; import { syncCloudScopeForPage } from "./cloud/board-machine-switch.js"
 import { catalogWord, catalogWordLanguage } from "./catalog.js"
 import { transparencyURL } from "./pages/transparency/public-url.js"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
@@ -444,12 +444,12 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
     if (!publish(BEFORE_PAGE_CHANGE, { from: pageRef.current, to, retry: () => goRef.current(to) })) return false
     pageRef.current = to
     setPage(to)
-    if (focusCloudSessions && to !== "sessions" && to !== "work") onLeaveCloudSessions?.()
     if (document.documentElement.classList.contains("booting")) landOnBrand.current = true
     else brandRef.current?.focus({ preventScroll: true })
     if (options?.hash !== false) {
       writeHash(to === "sessions" && openRef.current ? sessionFragment(openRef.current) : "#page=" + encodeURIComponent(to))
     }
+    syncCloudScopeForPage(to, focusCloudSessions, onLeaveCloudSessions)
     closeMenu()
     return true
   }

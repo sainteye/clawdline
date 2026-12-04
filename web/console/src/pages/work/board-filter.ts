@@ -4,6 +4,8 @@ export interface BoardMachineCount {
   id: string
   name: string
   count: number
+  /** True when the machine returned a continuation cursor, so count is a lower bound. */
+  atLeast?: boolean
 }
 
 export type ActiveBoardFilter =
@@ -17,12 +19,16 @@ export interface BoardEmptyInput {
   visibleCount: number
   selectedMachine: { id: string; name: string } | null
   otherMachineCounts: readonly BoardMachineCount[]
+  /** True when other machines' counts are still loading or failed to read. */
+  otherMachinesUnknown?: boolean
   project: { id: string; label: string } | null
   search: string
   status: WorkV2Status
   showPlans: boolean
   hiddenPlans: number
   unfilteredCount: number | null
+  /** True when the local unfiltered probe returned a continuation cursor. */
+  unfilteredAtLeast?: boolean
 }
 
 export type BoardEmptyState =
@@ -32,7 +38,10 @@ export type BoardEmptyState =
       kind: "filtered_empty"
       activeFilters: ActiveBoardFilter[]
       hiddenCount: number
+      hiddenAtLeast: boolean
       otherTotal: number
+      otherTotalAtLeast: boolean
+      otherMachinesUnknown: boolean
       otherMachines: BoardMachineCount[]
       selectedMachine: { id: string; name: string } | null
       canClearMachine: boolean
@@ -66,28 +75,32 @@ export function describeBoardEmptyState(input: BoardEmptyInput): BoardEmptyState
 
   const otherMachines = input.otherMachineCounts.filter((row) => row.count > 0)
   const otherTotal = otherMachines.reduce((sum, row) => sum + row.count, 0)
+  const otherTotalAtLeast = otherMachines.some((row) => Boolean(row.atLeast))
+  const otherMachinesUnknown = Boolean(input.otherMachinesUnknown)
   const canClearLocalFilters = Boolean(input.project || input.search || input.status === "done")
   const canShowPlans = !input.showPlans && input.hiddenPlans > 0
   const canClearMachine = Boolean(input.selectedMachine)
 
-  // Only show the first-time empty prompt when nothing is filtering the view
-  // (or a single-machine filter has zero items anywhere across the fleet and no
-  // local filters are active).
-  const hasFilteringEffect = canClearLocalFilters || canShowPlans || (canClearMachine && otherTotal > 0)
+  // Whenever any filter is active — including a single-machine selection on a
+  // multi-machine account — never show the first-time "no work items yet" copy.
+  const hasFilteringEffect = canClearLocalFilters || canShowPlans || canClearMachine
   if (!hasFilteringEffect) {
     return { kind: "first_empty" }
   }
 
-  const hiddenCount = Math.max(
-    canShowPlans ? input.hiddenPlans : 0,
-    canClearLocalFilters ? (input.unfilteredCount ?? 0) : 0,
-  )
+  const localUnfiltered = canClearLocalFilters ? (input.unfilteredCount ?? 0) : 0
+  const planHidden = canShowPlans ? input.hiddenPlans : 0
+  const hiddenCount = Math.max(planHidden, localUnfiltered)
+  const hiddenAtLeast = Boolean(canClearLocalFilters && input.unfilteredAtLeast && localUnfiltered >= planHidden)
 
   return {
     kind: "filtered_empty",
     activeFilters,
     hiddenCount,
+    hiddenAtLeast,
     otherTotal,
+    otherTotalAtLeast,
+    otherMachinesUnknown,
     otherMachines,
     selectedMachine: input.selectedMachine,
     canClearMachine,

@@ -47,10 +47,24 @@ func TestEffectiveConditionMarksStaleAndOwnerOfflineWithoutFalseAlarms(t *testin
 			wantStale: 0,
 		},
 		{
-			name:      "assigned item whose owner session ended reports owner_offline without stale days",
+			name:      "assigned item before execution starts does not alarm as owner_offline",
 			item:      ItemV2{Kind: KindFeature, Phase: PhaseAssigned, OwnerSession: "s1", UpdatedAt: twoDaysAgo},
 			owner:     OwnerEnded,
-			wantCond:  ConditionOwnerOffline,
+			wantCond:  "",
+			wantStale: 0,
+		},
+		{
+			name:      "legacy implementing item without owner session never reports stale",
+			item:      ItemV2{Kind: KindFeature, Phase: PhaseImplementing, OwnerSession: "", UpdatedAt: monthAgo},
+			owner:     OwnerUnknown,
+			wantCond:  "",
+			wantStale: 0,
+		},
+		{
+			name:      "implementing item with zero updated_at never computes bogus stale days",
+			item:      ItemV2{Kind: KindFeature, Phase: PhaseImplementing, OwnerSession: "s1"},
+			owner:     OwnerIdle,
+			wantCond:  "",
 			wantStale: 0,
 		},
 		{

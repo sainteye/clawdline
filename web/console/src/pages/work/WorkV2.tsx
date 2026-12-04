@@ -51,11 +51,11 @@ import { useBoardDetailMode } from "./board-detail-mode.js"
 import { CompleteWorkDialog } from "./CompleteWorkDialog.js"
 import { phaseName } from "./phase-name.js"
 import { confirmDecisionAnswer, decisionsForWorkItem, matchingDecisionAnswer, proposalsForProject, withoutAnsweredDecision, withoutAnsweredWait, type DecisionAnswerStatus } from "./board-attention.js"
-import { conditionWords, deploymentWords, nextActionWords, ownerOnlineWords, phaseStayWords } from "./board-card-facts.js"
-import { applyAllMachinesBoard, computeBoardDisplayState, probeEmptyBoardCounts, runBoardMutation, useBoardFleetScope } from "./board-fleet-read.js"
+import { conditionWords, deploymentWords, nextActionWords, ownerOnlineWords, phaseStayWords, sessionsForItem } from "./board-card-facts.js"
+import { applyAllMachinesBoard, computeBoardDisplayState, loadMoreBoardPage, preserveCardOrigin, probeEmptyBoardCounts, refreshScopedBoardPlaces, runBoardMutation, useBoardFleetScope } from "./board-fleet-read.js"
 import { ActiveMachineChip, BoardFilteredEmpty } from "./BoardFilterStatus.js"
 import { BoardAttentionActions, cardSummaryFacts, CompleteCardModal, findProjectBot, uploadWorkItemPictures, WorkCardAttentionBanner, WorkCardMeta } from "./BoardAttentionActions.js"
-import { NewWorkModal, ReviewRequiredField, useModalDismiss } from "./NewWorkModal.js"
+import { DeleteWorkModal, NewWorkModal, ReviewRequiredField, useModalDismiss } from "./NewWorkModal.js"
 import { requestOpenBot } from "../../project-assistants/open-bot.js"
 import {
   answerDecision,
@@ -171,7 +171,7 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   const [openFocusReassign, setOpenFocusReassign] = useState(false)
   const [completingCard, setCompletingCard] = useState<WorkV2Card | null>(null)
   const scope = useBoardFleetScope()
-  const { fleet, allMachinesMode, headerMachineID, selectedMachine, bots } = scope
+  const { fleet, allMachinesMode, headerMachineID, sessionsMachineID, selectedMachine, bots } = scope
   const sessionsComplete = sessionList.phase === "ready" && sessionList.complete
   const nowSeconds = Math.floor(useNow(60_000, shown) / 1000)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -205,7 +205,7 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
           isCurrent: () => generation === loadGeneration.current,
           refreshSessions: () => sessionReader.refresh(), rearrange, arrangement, loadedView, answeredDecisionIDs,
           setProject, setItems, setNextCursor, setLoaded, setLoading, setPlaces, setFailure,
-          setOtherMachineCounts: scope.setOtherMachineCounts, setUnfilteredCount: scope.setUnfilteredCount,
+          setOtherMachinesProbe: scope.setOtherMachinesProbe, setUnfilteredProbe: scope.setUnfilteredProbe,
           setProposals, setDecisions, setOpenedItem,
         })
         return
@@ -229,7 +229,7 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
       setPlaces(projects.places); setFailure("")
       probeEmptyBoardCounts({
         rowCount: rows.length, selectedProject, search, status, selectedMachine, fleet,
-        onUnfiltered: scope.setUnfilteredCount, onOtherMachines: scope.setOtherMachineCounts,
+        onUnfiltered: scope.setUnfilteredProbe, onOtherMachines: scope.setOtherMachinesProbe,
         isCurrent: () => generation === loadGeneration.current,
       })
       // Supporting reads must not hold a fresh Board page behind a failed or
@@ -265,32 +265,22 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     const generation = loadGeneration.current
     setPaging(true); setFailure("")
     try {
-      const page = await readWorkV2(project || undefined, status, search, nextCursor)
+      const page = await loadMoreBoardPage({ allMachinesMode, headerMachineID, fleet, cursor: nextCursor, project, status, search })
       if (generation !== loadGeneration.current) return
       setItems((current) => {
-        const merged = appendWorkPage(current, page.rows)
-        const rows = arrangeWorkItems(merged, arrangement.current?.places ?? null)
-        arrangement.current = { view: `${project}\n${status}\n${search}`, places: workItemPlaces(rows) }
+        const rows = arrangeWorkItems(appendWorkPage(current, page.rows), arrangement.current?.places ?? null)
+        arrangement.current = { view: page.viewKey, places: workItemPlaces(rows) }
         return rows.map((item) => [...answeredDecisionIDs.current].reduce(withoutAnsweredWait, item))
       })
-      setFamily((current) => ({ rows: appendWorkPage(current.rows, page.rows), truncated: !!page.next_cursor }))
-      setNextCursor(page.next_cursor)
+      setFamily((current) => ({ rows: appendWorkPage(current.rows, page.rows), truncated: !!page.nextCursor }))
+      setNextCursor(page.nextCursor)
     } catch (e) {
       if (generation === loadGeneration.current) setFailure(failureWords(e))
     } finally {
       if (generation === loadGeneration.current) setPaging(false)
     }
-  }, [nextCursor, paging, project, status, search])
-  const refreshPlaces = useCallback(async () => {
-    try {
-      const projects = await readProjectPlaces()
-      setPlaces(projects.places)
-      setFailure("")
-    } catch (e) {
-      setFailure(failureWords(e))
-      throw e
-    }
-  }, [])
+  }, [allMachinesMode, headerMachineID, fleet, nextCursor, paging, project, status, search])
+  const refreshPlaces = useCallback(() => refreshScopedBoardPlaces({ allMachinesMode, fleet, loadGeneration, setPlaces, setFailure }), [allMachinesMode, fleet])
   useEffect(() => {
     if (!shown || typeof location === "undefined") return
     const syncRoute = () => setRouteProject(workRouteFromHash(location.hash).project)
@@ -408,11 +398,14 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     })
   const visibleItems = visibleWorkItems(items, showPlans)
   const hiddenPlans = items.length - visibleItems.length
-  const attentionCtx = useMemo(() => ({ sessions, nowSeconds, sessionsComplete }), [sessions, nowSeconds, sessionsComplete])
+  const attentionCtx = useMemo(() => ({
+    sessions, nowSeconds, sessionsComplete, allMachines: allMachinesMode, sessionsMachineID,
+  }), [sessions, nowSeconds, sessionsComplete, allMachinesMode, sessionsMachineID])
   const { mobileAttention, mobileAttentionIDs, emptyState } = computeBoardDisplayState({
     desktop, items, visibleItems, hiddenPlans, desktopVisibility, showPlans,
-    sessions, sessionsComplete, nowSeconds, decisions, selectedMachine, otherMachineCounts: scope.otherMachineCounts,
-    project, places, search, status, unfilteredCount: scope.unfilteredCount,
+    sessions, sessionsComplete, allMachinesMode, sessionsMachineID, nowSeconds, decisions,
+    selectedMachine, otherMachineCounts: scope.otherMachineCounts, otherMachinesUnknown: scope.otherMachinesUnknown,
+    project, places, search, status, unfilteredCount: scope.unfilteredCount, unfilteredAtLeast: scope.unfilteredAtLeast,
   })
   const planning = visibleItems.filter((item) => item.area === "planning" && !item.closed_at)
   const unassigned = visibleItems.filter((item) => item.area === "unassigned" && !item.closed_at && !mobileAttentionIDs.has(item.id))
@@ -421,7 +414,7 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   const clearLocalFilters = () => { setRouteProject(""); setSearchInput(""); setSearch(""); if (!desktop) setStatus("open") }
   const showHiddenPlans = () => { if (desktop) setDesktopVisibility((current) => ({ ...current, plans: true })); else setShowPlans(true) }
   const cardEnv: BoardCardEnv = {
-    sessions, sessionsComplete, nowSeconds, bots, allMachines: allMachinesMode, busy,
+    sessions, sessionsComplete, nowSeconds, bots, allMachines: allMachinesMode, sessionsMachineID, busy,
     onOpen: openItem,
     onAskBot: (item) => { const bot = findProjectBot(bots, item); if (bot) requestOpenBot({ key: bot.key }); else openItem(item, true) },
     onUnassign: (item) => { void run(`unassign-${item.id}`, () => unassignWorkV2(item)) },
@@ -546,9 +539,9 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
         try {
           for (let index = 0; index < files.length; index++) {
             const picture = await prepareReferencePicture(files[index])
-            const uploaded = await addWorkV2Image(answer.item.id, version, picture, index)
+            const uploaded = await addWorkV2Image(answer.item.id, version, picture, index, targetPlace?.machine_id)
             version = uploaded.item.version
-            created = uploaded.item
+            created = preserveCardOrigin(created, uploaded.item) ?? uploaded.item
           }
         } catch (error) {
           setCreating(false)
@@ -566,11 +559,14 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     <CompleteCardModal item={completingCard} busy={!!busy} failure={failure}
       onConfirm={(it) => { void run(`complete-${it.id}`, () => completeWorkV2(it)).then((ok) => { if (ok) setCompletingCard(null) }) }}
       onCancel={() => setCompletingCard(null)} />
-    {createdItem && <CreatedWorkModal item={createdItem} sessions={sessions} sessionsComplete={sessionsComplete} nowSeconds={nowSeconds} bots={bots}
+    {createdItem && <CreatedWorkModal item={createdItem} sessions={sessionsForItem(createdItem, sessions, sessionsComplete, allMachinesMode, sessionsMachineID).sessions as SessionRow[]}
+      sessionsComplete={sessionsForItem(createdItem, sessions, sessionsComplete, allMachinesMode, sessionsMachineID).sessionsComplete} nowSeconds={nowSeconds} bots={bots}
       decisions={decisionsForWorkItem(decisions, createdItem.id)} decisionAnswers={decisionAnswers} busy={busy} failure={failure}
       detailLoading={false} detailError="" retryDetail={() => void readWorkV2Item(createdItem.id, createdItem.machine_id).then((answer) => setCreatedItem([...answeredDecisionIDs.current].reduce(withoutAnsweredWait, createdItem.machine_id ? { ...answer.item, machine_id: createdItem.machine_id, machine_name: createdItem.machine_name } : answer.item))).catch((error: unknown) => setFailure(failureWords(error)))}
       clearFailure={() => setFailure("")} run={run} answerWorkDecision={answerWorkDecision} sessionList={sessionList} retrySessions={sessionReader.retry} onClose={() => setCreatedItem(null)} />}
-    {openedItem && <CreatedWorkModal item={openedItem} created={false} key={openedItem.id} back={detailReturn.current} initialReassign={openFocusReassign} sessions={sessions} sessionsComplete={sessionsComplete} nowSeconds={nowSeconds} bots={bots}
+    {openedItem && <CreatedWorkModal item={openedItem} created={false} key={openedItem.id} back={detailReturn.current} initialReassign={openFocusReassign}
+      sessions={sessionsForItem(openedItem, sessions, sessionsComplete, allMachinesMode, sessionsMachineID).sessions as SessionRow[]}
+      sessionsComplete={sessionsForItem(openedItem, sessions, sessionsComplete, allMachinesMode, sessionsMachineID).sessionsComplete} nowSeconds={nowSeconds} bots={bots}
       decisions={decisionsForWorkItem(decisions, openedItem.id)} decisionAnswers={decisionAnswers} busy={busy} failure={failure}
       detailLoading={detailLoading} detailError={detailError} retryDetail={() => refreshDetail(openedItem.id, openedItem.machine_id, openedItem.machine_name)}
       clearFailure={() => setFailure("")} run={run} answerWorkDecision={answerWorkDecision} sessionList={sessionList} retrySessions={sessionReader.retry} onClose={() => { setOpenFocusReassign(false); setOpenedItem(null) }} />}
@@ -813,7 +809,7 @@ function WorkItemDecisions({ decisions, decisionAnswers, waitingOn, busy, answer
 }
 
 interface BoardCardEnv {
-  sessions: SessionRow[]; sessionsComplete: boolean; nowSeconds: number; bots: readonly W.ProjectAssistantBot[]; allMachines: boolean; busy: string
+  sessions: SessionRow[]; sessionsComplete: boolean; nowSeconds: number; bots: readonly W.ProjectAssistantBot[]; allMachines: boolean; sessionsMachineID: string | null; busy: string
   onOpen: (item: WorkV2Card) => void; onAskBot: (item: WorkV2Card) => void; onUnassign: (item: WorkV2Card) => void; onComplete: (item: WorkV2Card) => void
 }
 
@@ -830,7 +826,7 @@ function BoardRegion({ title, items, env, decisions }: { title: string; items: W
  * keyboard and screen-reader user the same route into the shared detail modal.
  */
 function CompactWorkCard({ item, env, decisions }: { item: WorkV2Card; env: BoardCardEnv; decisions: Decision[] }) {
-  const { sessions, sessionsComplete, nowSeconds, bots, allMachines, busy } = env
+  const { sessions, sessionsComplete, nowSeconds, bots, allMachines, sessionsMachineID, busy } = env
   const onOpen = () => env.onOpen(item)
   const onAskBot = () => env.onAskBot(item)
   const onUnassign = () => env.onUnassign(item)
@@ -838,7 +834,7 @@ function CompactWorkCard({ item, env, decisions }: { item: WorkV2Card; env: Boar
   const epic = isEpic(item)
   const gateShown = epicGateDetailShown(item)
   const { attn, executing, stepsLine, ownerFact, updatedFact, briefFacts, attentionTagText } =
-    cardSummaryFacts(item, sessions, sessionsComplete, nowSeconds, decisions, allMachines)
+    cardSummaryFacts(item, sessions, sessionsComplete, nowSeconds, decisions, allMachines, sessionsMachineID)
   const attention = attn.needsAttention
   const activePhase = item.phase === "merging" || item.phase === "deploying"
   const family = useContext(EpicFamilyContext)
@@ -1562,28 +1558,6 @@ export function EditWorkModal({ item, busy, failure, onClose, onSave }: {
   </div>
 }
 
-function DeleteWorkModal({ item, busy, failure, onClose, onDelete }: {
-  item: WorkV2Item
-  busy: boolean
-  failure: string
-  onClose: () => void
-  onDelete: () => void
-}) {
-  useModalDismiss(busy, onClose)
-  const backdrop = useModalBackdrop(() => { if (!busy) onClose() })
-  return <div className="session-todo-modal work-delete-modal" role="dialog" aria-modal="true" aria-labelledby={`work-delete-title-${item.id}`}
-    {...backdrop}>
-    <form onSubmit={(event) => { event.preventDefault(); onDelete() }}>
-      <div className="work-modal-head"><div><p className="board-eyebrow">{catalogWord("inline", "2f1f9c448f96")}</p><h2 id={`work-delete-title-${item.id}`}>{catalogWord("inline", "4d05a8ee3b50")}</h2></div>
-        <button className="work-modal-close" type="button" aria-label={catalogWord("inline", "c7fdddf79eaa")} disabled={busy} onClick={onClose}><WorkIcon name="close" /></button></div>
-      <p><strong>{item.title}</strong>{catalogWord("inline", "8e71e614ab8e")}</p>
-      {failure && <p className="work-note" role="alert">{failure}</p>}
-      <div className="work-actions"><button className="chip danger" type="submit" disabled={busy} aria-busy={busy}><ActionProgress busy={busy}>{busy ? catalogWord("literal", "a5df1fce3ed1") : catalogWord("literal", "2f1a94aefc74")}</ActionProgress></button>
-        <button className="chip" type="button" disabled={busy} onClick={onClose}>{catalogWord("inline", "ec3a32317a03")}</button></div>
-    </form>
-  </div>
-}
-
 /** Where focus goes back to when a dialog closes, and the pending move there. */
 interface ModalReturn {
   opener: HTMLElement | null
@@ -1655,16 +1629,17 @@ function WorkReferenceImage({ item, image, busy, run }: {
     void run(`image-mark-${image.id}`, async () => {
       const picture = await prepareReferencePicture(marked)
       if ((item.images?.length ?? 0) < MAX_REFERENCE_PICTURES) {
-        const added = await addWorkV2Image(item.id, item.version, picture, image.position)
-        return deleteWorkV2Image(added.item, image.id)
+        const added = await addWorkV2Image(item.id, item.version, picture, image.position, item.machine_id)
+        const withOrigin = item.machine_id ? { ...added.item, machine_id: item.machine_id, machine_name: item.machine_name } : added.item
+        return deleteWorkV2Image(withOrigin, image.id)
       }
       // The original goes back, not the thumbnail the card is drawn from.
       const original = await prepareReferencePicture(new File([await (await fetch(full || await loadFull())).blob()], image.title, { type: image.media_type }))
       const removed = await deleteWorkV2Image(item, image.id)
       try {
-        return await addWorkV2Image(item.id, removed.item.version, picture, image.position)
+        return await addWorkV2Image(item.id, removed.item.version, picture, image.position, item.machine_id)
       } catch (error) {
-        await addWorkV2Image(item.id, removed.item.version, original, image.position).catch(() => {})
+        await addWorkV2Image(item.id, removed.item.version, original, image.position, item.machine_id).catch(() => {})
         throw error
       }
     })
@@ -1720,13 +1695,13 @@ async function submitBoardDecision({
     setOpenedItem((current) => current && withoutAnsweredWait(current, decisionID))
   }
   try {
-    await confirmDecisionAnswer(() => answerDecision(decisionID, optionID), confirmed)
+    await confirmDecisionAnswer(() => answerDecision(decisionID, optionID, decision.machine_id), confirmed)
     announceWorkItemChanged(); void load(); return true
   } catch (error) {
     // refusal-ok: an unconfirmed send is re-read before it is called anything, and a named refusal goes to failureWords (shared.ts), which ends in failureSentence.
     if (!(error instanceof RefusalError) || error.code === "request_in_progress") {
       try {
-        const observed = (await readDecision(decisionID)).decision
+        const observed = (await readDecision(decisionID, decision.machine_id)).decision
         if (matchingDecisionAnswer(observed, optionID)) { confirmed(); announceWorkItemChanged(); void load(); return true }
         if (observed.state === "answered") {
           setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "rejected", message: catalogWord("literal", "5aabeb560dbd") } }))

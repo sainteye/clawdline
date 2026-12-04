@@ -1094,12 +1094,12 @@ export class RelayReader {
       }
       const workItem = workV2ItemID(path)
       if (path.startsWith("/v1/work/decisions/")) {
-        this.only(url, path)
+        const q = this.only(url, path, "machine")
         const id = path.slice("/v1/work/decisions/".length)
         if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
           return this.refuse(method, path, 404, "not_found", "No such decision route.")
         }
-        return await this.machineRead(init?.signal, method, path, "work.decision", { id })
+        return await this.machineRead(init?.signal, method, path, "work.decision", { id }, q.machine || undefined)
       }
       if (path.startsWith("/v1/squad/definitions/")) {
         const q = this.only(url, path, "version")

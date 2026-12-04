@@ -40,6 +40,24 @@ export interface EffectiveItemAttention {
 }
 
 /**
+ * Scope the shared single-machine Session reading to items on that machine so
+ * All-machines mode never marks another machine's item as owner-offline or
+ * lists foreign Sessions in its assignment picker.
+ */
+export function sessionsForItem(
+  item: { machine_id?: string },
+  sessions: readonly SessionRow[],
+  sessionsComplete: boolean,
+  allMachines = false,
+  sessionsMachineID: string | null = null,
+): { sessions: readonly SessionRow[]; sessionsComplete: boolean } {
+  if (allMachines && item.machine_id && item.machine_id !== sessionsMachineID) {
+    return { sessions: [], sessionsComplete: false }
+  }
+  return { sessions, sessionsComplete }
+}
+
+/**
  * Derive live attention state for a Board item. Prefers daemon-provided
  * `condition` and `stale_days`, and falls back to the same 3-day quiet window
  * and complete-inventory owner check for older daemons. Never overrides an
@@ -71,9 +89,12 @@ export function effectiveItemAttention(
     }
   }
 
-  if (item.closed_at || item.phase === "done" || item.phase === "cancelled" || item.kind === "plan" || item.phase === "created" || item.phase === "assigning") {
-    const cond = item.condition ?? null
-    const needs = !item.closed_at && item.phase !== "done" && item.phase !== "cancelled" && needsPerson(item, decisionCount)
+  const executing = EXECUTING_PHASES.has(item.phase) && Boolean(item.owner_session)
+  if (item.closed_at || item.phase === "done" || item.phase === "cancelled" || item.kind === "plan" || !executing) {
+    const rawCond = item.condition ?? null
+    const cond = (rawCond === "stale" || rawCond === "owner_offline") ? null : rawCond
+    const needs = !item.closed_at && item.phase !== "done" && item.phase !== "cancelled" &&
+      (Boolean(cond) || Boolean(item.user_action) || Boolean(item.decision_id) || decisionCount > 0)
     return {
       condition: cond,
       staleDays: 0,
@@ -96,21 +117,25 @@ export function effectiveItemAttention(
   }
 
   let staleDays = typeof item.stale_days === "number" && item.stale_days > 0 ? item.stale_days : 0
-  if (staleDays === 0 && EXECUTING_PHASES.has(item.phase) && ownerState !== "working" && item.updated_at > 0 && nowSeconds > item.updated_at) {
+  if (ownerState === "working") {
+    staleDays = 0
+  } else if (staleDays === 0 && item.updated_at > 0 && nowSeconds > item.updated_at) {
     const elapsed = nowSeconds - item.updated_at
     if (elapsed >= IMPLEMENTING_STALE_SECONDS) {
       staleDays = Math.floor(elapsed / 86_400)
     }
   }
 
+  // A live owner reading supersedes an earlier server-derived owner_offline/stale condition.
   let condition: string | null = item.condition ?? null
-  if (item.owner_session && ownerState === "ended") {
-    condition = "owner_offline"
-  } else if (staleDays > 0 && ownerState !== "working") {
-    condition = "stale"
-  } else if (condition === "stale" && ownerState === "working") {
+  if (ownerState === "working") {
     condition = null
-    staleDays = 0
+  } else if (ownerState === "ended") {
+    condition = "owner_offline"
+  } else if (ownerState === "online") {
+    condition = staleDays > 0 ? "stale" : null
+  } else if (staleDays > 0) {
+    condition = "stale"
   }
 
   let reasonText = ""

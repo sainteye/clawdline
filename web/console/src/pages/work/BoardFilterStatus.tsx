@@ -2,6 +2,10 @@ import { catalogFormat, catalogWord } from "../../catalog.js"
 import { WorkIcon } from "./WorkIcon.js"
 import type { ActiveBoardFilter, BoardEmptyState } from "./board-filter.js"
 
+function countText(count: number, atLeast?: boolean): string {
+  return atLeast ? `${count}+` : String(count)
+}
+
 /**
  * Visible active machine filter pill shown inside the Board on both phone
  * (390px) and desktop (1280px) whenever a multi-machine account is filtered
@@ -49,15 +53,21 @@ export function BoardFilteredEmpty({ state, onClearMachine, onSwitchMachine, onC
   onClearFilters: () => void
   onShowPlans: () => void
 }) {
+  const otherText = countText(state.otherTotal, state.otherTotalAtLeast)
+  const hiddenText = countText(state.hiddenCount, state.hiddenAtLeast)
   let summary: string
   if (state.selectedMachine && state.otherTotal > 0 && state.hiddenCount > 0) {
     summary = catalogFormat("work", "filterEmptyMachineAndLocal", [
-      state.selectedMachine.name, state.otherTotal, state.hiddenCount,
+      state.selectedMachine.name, otherText, hiddenText,
     ])
   } else if (state.selectedMachine && state.otherTotal > 0) {
-    summary = catalogFormat("work", "filterEmptyMachine", [state.selectedMachine.name, state.otherTotal])
+    summary = catalogFormat("work", "filterEmptyMachine", [state.selectedMachine.name, otherText])
   } else if (state.hiddenCount > 0) {
-    summary = catalogFormat("work", "filterEmptyHidden", [state.hiddenCount])
+    summary = catalogFormat("work", "filterEmptyHidden", [hiddenText])
+  } else if (state.selectedMachine && state.otherMachinesUnknown) {
+    summary = catalogFormat("work", "filterEmptyMachineUnknown", [state.selectedMachine.name])
+  } else if (state.selectedMachine) {
+    summary = catalogFormat("work", "filterEmptyMachineZero", [state.selectedMachine.name])
   } else {
     summary = catalogWord("work", "filterEmptyNone")
   }
@@ -78,7 +88,7 @@ export function BoardFilteredEmpty({ state, onClearMachine, onSwitchMachine, onC
       )}
       {state.otherMachines.slice(0, 3).map((machine) => (
         <button key={machine.id} className="chip" type="button" onClick={() => onSwitchMachine(machine.id)}>
-          {catalogFormat("work", "filterSwitchMachine", [machine.name, machine.count])}
+          {catalogFormat("work", "filterSwitchMachine", [machine.name, countText(machine.count, machine.atLeast)])}
         </button>
       ))}
       {(state.canClearLocalFilters || state.canShowPlans) && (

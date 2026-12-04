@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { describeBoardEmptyState } from "./board-filter.ts"
+import { openingFor } from "../../cloud/opening.ts"
+import { isBoardHash } from "../../cloud/board-machine-switch.ts"
 
 test("an empty board with no active filters shows the first-time empty state", () => {
   const result = describeBoardEmptyState({
@@ -98,4 +100,74 @@ test("non-empty boards return kind none", () => {
     unfilteredCount: 2,
   })
   assert.equal(result.kind, "none")
+})
+
+test("a single-machine filter stays filtered_empty even when other machines are unknown or empty", () => {
+  const unknown = describeBoardEmptyState({
+    visibleCount: 0,
+    selectedMachine: { id: "linux-pilot", name: "linux-pilot" },
+    otherMachineCounts: [],
+    otherMachinesUnknown: true,
+    project: null,
+    search: "",
+    status: "open",
+    showPlans: false,
+    hiddenPlans: 0,
+    unfilteredCount: 0,
+  })
+  assert.equal(unknown.kind, "filtered_empty")
+  assert.equal(unknown.canClearMachine, true)
+  assert.equal(unknown.otherMachinesUnknown, true)
+
+  const confirmedZero = describeBoardEmptyState({
+    visibleCount: 0,
+    selectedMachine: { id: "linux-pilot", name: "linux-pilot" },
+    otherMachineCounts: [],
+    otherMachinesUnknown: false,
+    project: null,
+    search: "",
+    status: "open",
+    showPlans: false,
+    hiddenPlans: 0,
+    unfilteredCount: 0,
+  })
+  assert.equal(confirmedZero.kind, "filtered_empty")
+  assert.equal(confirmedZero.otherMachinesUnknown, false)
+})
+
+test("paginated probes preserve lower-bound atLeast markers", () => {
+  const result = describeBoardEmptyState({
+    visibleCount: 0,
+    selectedMachine: { id: "linux-pilot", name: "linux-pilot" },
+    otherMachineCounts: [{ id: "mac-pro", name: "workstation-mac", count: 25, atLeast: true }],
+    project: { id: "p1", label: "empty-repo" },
+    search: "",
+    status: "open",
+    showPlans: false,
+    hiddenPlans: 0,
+    unfilteredCount: 25,
+    unfilteredAtLeast: true,
+  })
+  assert.equal(result.kind, "filtered_empty")
+  assert.equal(result.otherTotal, 25)
+  assert.equal(result.otherTotalAtLeast, true)
+  assert.equal(result.hiddenCount, 25)
+  assert.equal(result.hiddenAtLeast, true)
+})
+
+test("opening #page=work on a multi-machine account enters All machines even when a single machine was remembered", () => {
+  assert.equal(isBoardHash("#page=work"), true)
+  assert.equal(isBoardHash("#page=work&project=p1"), true)
+  assert.equal(isBoardHash("#page=sessions"), false)
+
+  const opening = openingFor({
+    machines: [
+      { id: "linux-pilot", selectable: true, pairing: "paired" },
+      { id: "mac-pro", selectable: true, pairing: "paired" },
+    ],
+    everyMachineAddressed: isBoardHash("#page=work"),
+    remembered: "linux-pilot",
+  })
+  assert.equal(opening.at, "console")
+  assert.equal(opening.fleet, true)
 })

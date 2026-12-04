@@ -15304,6 +15304,8 @@
   "work.filterEmptyHidden": "Current filters are hiding {arg0} work items.",
   "work.filterEmptyMachine": "Showing only “{arg0}”. {arg1} work items exist on other machines.",
   "work.filterEmptyMachineAndLocal": "Showing only “{arg0}” with active filters. {arg1} items exist on other machines and {arg2} on this machine.",
+  "work.filterEmptyMachineUnknown": "Showing only “{arg0}”. This machine has no matching items, and other machines could not be checked yet.",
+  "work.filterEmptyMachineZero": "Showing only “{arg0}”. This machine currently has no matching work items.",
   "work.filterEmptyNone": "No work items match the current filters.",
   "work.filterEmptyTitle": "Items are hidden by filters",
   "work.filterSwitchMachine": "Switch to {arg0} ({arg1})",

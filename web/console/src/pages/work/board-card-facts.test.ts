@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { SessionRow } from "@clawdline/contract"
-import { conditionWords, deploymentWords, effectiveItemAttention, IMPLEMENTING_STALE_SECONDS, needsPerson, nextActionWords, ownerOnlineWords, phaseStayWords, stepProgressWords } from "./board-card-facts.ts"
+import { conditionWords, deploymentWords, effectiveItemAttention, IMPLEMENTING_STALE_SECONDS, needsPerson, nextActionWords, ownerOnlineWords, phaseStayWords, sessionsForItem, stepProgressWords } from "./board-card-facts.ts"
+import { desktopBoardItems } from "./desktop-board.ts"
 import { withCatalog } from "../../catalog-testing.ts"
 
 withCatalog("zh-Hant")
@@ -102,4 +103,63 @@ test("stepProgressWords reads card step_counts or full steps", () => {
   assert.equal(stepProgressWords({ step_counts: { total: 8, done: 6, open: 2, cancelled: 0 } }), "待辦 6/8 · 2 未處理")
   assert.equal(stepProgressWords({ step_counts: { total: 4, done: 4, open: 0, cancelled: 0 } }), "待辦 4/4")
   assert.equal(stepProgressWords({}), "")
+})
+
+test("effectiveItemAttention aligns edge cases and isolates cross-machine sessions", () => {
+  const now = 1_800_000_000
+  const monthAgo = now - 31 * 86_400
+  const recent = now - 120
+  const base = {
+    kind: "feature" as const,
+    phase: "implementing" as const,
+    area: "implementing" as const,
+    condition: null as string | null,
+    user_action: "",
+    owner_session: "sess-1",
+    updated_at: monthAgo,
+    closed_at: null,
+    project,
+  }
+
+  // Legacy implementing item with no owner_session never false-alarms as stale.
+  const noOwner = effectiveItemAttention({ ...base, owner_session: "" }, [], now, true)
+  assert.equal(noOwner.condition, null)
+  assert.equal(noOwner.needsAttention, false)
+
+  // Assigned (not yet executing) with ended session does not alarm as owner_offline.
+  const assigned = effectiveItemAttention({ ...base, phase: "assigned", updated_at: recent }, [], now, true)
+  assert.equal(assigned.condition, null)
+  assert.equal(assigned.needsAttention, false)
+
+  // A fresher live working Session supersedes an earlier server owner_offline condition.
+  const workingRow = { sessionId: "sess-1", state: "working", source: { freshness: "current" } } as SessionRow
+  const recovered = effectiveItemAttention({ ...base, condition: "owner_offline", stale_days: 31 }, [workingRow], now, true)
+  assert.equal(recovered.condition, null)
+  assert.equal(recovered.staleDays, 0)
+  assert.equal(recovered.needsAttention, false)
+
+  // All-machines mode never uses machine A's complete Session list to flag machine B's item.
+  const scopedB = sessionsForItem({ machine_id: "machine-b" }, [workingRow], true, true, "machine-a")
+  assert.deepEqual(scopedB, { sessions: [], sessionsComplete: false })
+  const bItem = {
+    id: "item-b",
+    kind: "feature" as const,
+    phase: "implementing" as const,
+    area: "implementing" as const,
+    condition: null as string | null,
+    user_action: "",
+    owner_session: "sess-on-b",
+    updated_at: recent,
+    closed_at: null,
+    machine_id: "machine-b",
+  }
+  const groups = desktopBoardItems([bItem], [], {
+    sessions: [workingRow],
+    nowSeconds: now,
+    sessionsComplete: true,
+    allMachines: true,
+    sessionsMachineID: "machine-a",
+  })
+  assert.equal(groups.active.length, 1)
+  assert.equal(groups.attention.length, 0)
 })

@@ -91,7 +91,7 @@ func ownerLivenessFor(item work.ItemV2, inv session.Inventory, liveOwners map[st
 	// Only call an owning Session ended when the inventory scan was complete
 	// and observed after the item's latest update (or at least a minute later),
 	// so a freshly assigned Session is never flashed as offline before its first scan.
-	if inv.Complete && !inv.ObservedAt.IsZero() && (inv.ObservedAt.After(item.UpdatedAt) || now.Sub(item.UpdatedAt) >= time.Minute) {
+	if inv.Complete && !inv.ObservedAt.IsZero() && !item.UpdatedAt.IsZero() && (inv.ObservedAt.After(item.UpdatedAt) || now.Sub(item.UpdatedAt) >= time.Minute) {
 		return work.OwnerEnded
 	}
 	return work.OwnerUnknown

@@ -1,14 +1,16 @@
 import type { SessionRow } from "@clawdline/contract"
 import type { Decision, WorkV2Item, WorkV2Status } from "./api.js"
-import { effectiveItemAttention, needsPerson } from "./board-card-facts.ts"
+import { effectiveItemAttention, needsPerson, sessionsForItem } from "./board-card-facts.ts"
 
 type BoardItem = Pick<WorkV2Item, "id" | "kind" | "phase" | "area" | "closed_at" | "owner_session" | "condition" | "user_action" | "decision_id"> &
-  Partial<Pick<WorkV2Item, "stale_days" | "updated_at" | "project">>
+  Partial<Pick<WorkV2Item, "stale_days" | "updated_at" | "project" | "machine_id">>
 
 export interface BoardAttentionContext {
   sessions: readonly SessionRow[]
   nowSeconds: number
   sessionsComplete: boolean
+  allMachines?: boolean
+  sessionsMachineID?: string | null
 }
 
 /** Presentation groups do not change the item's phase, owner or condition. */
@@ -28,15 +30,19 @@ export function desktopBoardItems<T extends BoardItem>(
     } else if (item.kind === "plan" || item.area === "planning") groups.planning.push(item)
     else {
       const hasQuestion = questions.has(item.id) ? 1 : 0
-      const needs = attention
-        ? effectiveItemAttention(
+      let needs: boolean
+      if (attention) {
+        const scoped = sessionsForItem(item, attention.sessions, attention.sessionsComplete, attention.allMachines, attention.sessionsMachineID)
+        needs = effectiveItemAttention(
           { ...item, updated_at: item.updated_at ?? 0 },
-          attention.sessions,
+          scoped.sessions,
           attention.nowSeconds,
-          attention.sessionsComplete,
+          scoped.sessionsComplete,
           hasQuestion,
         ).needsAttention
-        : needsPerson(item, hasQuestion)
+      } else {
+        needs = needsPerson(item, hasQuestion)
+      }
       if (needs) groups.attention.push(item)
       else if (!item.owner_session && item.phase !== "assigning") groups.unassigned.push(item)
       else groups.active.push(item)
