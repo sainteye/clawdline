@@ -76,6 +76,17 @@ func installMessageSearch(ctx context.Context, tx *sql.Tx) error {
 // the reader's authority over the machine before and after it. Only Bots the
 // roster lists are searched (not hidden, not background workers), and only in
 // each Bot's current conversation, the one its chat opens.
+// messageSearchHiddenTurn finds the turn that keeps a message out of the
+// Bot's own chat, as the read view does: a group room's turn, or a queued turn
+// the person withdrew. A turn changes after its messages are written, so this
+// is checked when searching rather than by the triggers.
+var messageSearchHiddenTurn = `SELECT 1 FROM project_assistant_bot_facts m
+ JOIN project_assistant_bot_facts t ON t.machine=m.machine AND t.bot=m.bot AND t.collection='Turns'
+ AND t.member=` + safeJSONExtract("m.data", "$.turn_id") + `
+ WHERE m.machine=s.machine AND m.bot=s.bot AND m.collection='Messages' AND m.member=s.member
+ AND (` + safeJSONType("t.data", "$.room") + `='object' OR (` + safeJSONExtract("t.data", "$.state") + `='cancelled'
+ AND ` + safeJSONExtract("t.data", "$.failure") + ` IS NULL AND ` + safeJSONExtract("t.data", "$.started_at") + ` IS NULL))`
+
 func (s *Store) SearchMessages(ctx context.Context, q pa.MessageSearchQuery) (pa.MessageSearchResult, error) {
 	out := pa.MessageSearchResult{Bots: []pa.MessageSearchBot{}}
 	terms, err := pa.MessageSearchTerms(q.Query)
@@ -107,13 +118,14 @@ func (s *Store) SearchMessages(ctx context.Context, q pa.MessageSearchQuery) (pa
 	where := make([]string, len(terms))
 	args := []any{q.MachineID, string(scope)}
 	for i, t := range terms {
-		where[i] = "instr(lower(text),?)>0"
+		where[i] = "instr(lower(s.text),?)>0"
 		args = append(args, t)
 	}
 	args = append(args, limit+1)
-	rows, err := tx.QueryContext(ctx, `SELECT bot,member,seq,kind,at_ms,text FROM project_assistant_message_search
- WHERE machine=? AND bot||char(31)||conversation IN (SELECT value FROM json_each(?)) AND `+strings.Join(where, " AND ")+`
- ORDER BY at_ms DESC, seq DESC LIMIT ?`, args...)
+	rows, err := tx.QueryContext(ctx, `SELECT s.bot,s.member,s.seq,s.kind,s.at_ms,s.text FROM project_assistant_message_search s
+ WHERE s.machine=? AND s.bot||char(31)||s.conversation IN (SELECT value FROM json_each(?)) AND `+strings.Join(where, " AND ")+`
+ AND NOT EXISTS(`+messageSearchHiddenTurn+`)
+ ORDER BY s.at_ms DESC, s.seq DESC LIMIT ?`, args...)
 	if err != nil {
 		return out, err
 	}

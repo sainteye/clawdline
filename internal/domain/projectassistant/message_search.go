@@ -41,7 +41,7 @@ const MaxMessageSearchFindHits = 200
 const MessageSearchSnippetRunes = 90
 
 // messageSearchLead is how many characters before the match a snippet keeps.
-const messageSearchLead = 24
+const messageSearchLead = 12
 
 type MessageSearchQuery struct {
 	MachineID string

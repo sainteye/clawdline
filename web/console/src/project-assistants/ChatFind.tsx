@@ -3,7 +3,6 @@ import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
 import { useRead } from "../reads/hooks"
 import { MAX_FIND_PAGES, MESSAGE_SEARCH_DELAY_MS, searchableQuery } from "./message-search"
-import { revealInChat } from "./message-focus"
 import { botIdentity } from "./view-state"
 import type { Words } from "./words"
 
@@ -48,6 +47,16 @@ function markTerms(row:Element|null,terms:readonly string[]) {
     }
   }
   registry.set(HIGHLIGHT,new Make(...ranges))
+}
+
+/**
+ * Centres one row in the chat's own scroller. scrollIntoView also scrolls
+ * every clipped ancestor, which slid the whole chat pane sideways.
+ */
+function centreRow(viewport:HTMLElement,row:HTMLElement) {
+  const box=viewport.getBoundingClientRect(),at=row.getBoundingClientRect()
+  const offset=at.top-box.top+viewport.scrollTop
+  viewport.scrollTop=at.height>=viewport.clientHeight?offset-8:offset-(viewport.clientHeight-at.height)/2
 }
 
 function clearMarks(scroll:HTMLElement|null) {
@@ -128,7 +137,14 @@ export function useChatFind({source,bot,thread,scroll,more,earlier,followingRef,
     for(let pages=0;pages<=MAX_FIND_PAGES&&!signal.aborted;pages++){
       await new Promise(done=>requestAnimationFrame(done))
       const viewport=scroll.current,row=viewport?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`)
-      if(viewport&&row){followingRef.current=false;setFollowing(false);revealInChat(viewport,row);return row}
+      if(viewport&&row){
+        followingRef.current=false;setFollowing(false);centreRow(viewport,row)
+        // Pictures and late rows above it can still move the row: centre it
+        // again once the chat has settled.
+        await new Promise(done=>setTimeout(done,250))
+        if(!signal.aborted&&row.isConnected)centreRow(viewport,row)
+        return row
+      }
       if(!paging.current.more)return null
       await paging.current.earlier()
     }

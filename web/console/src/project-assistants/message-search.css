@@ -23,3 +23,5 @@
 .project-assistants .pa-chat-find-note { flex-basis:100%;margin:2px 4px 0;font-size:12px;color:var(--pa-dim); }
 .project-assistants .pa-chat-find-current { outline:2px solid #e39567;outline-offset:4px;border-radius:12px; }
 ::highlight(pa-chat-find) { background-color:#5a4512;color:#ffd978; }
+/* The roster's box has its own clear button; hide the browser's second one. */
+.project-assistants .pa-roster .pa-search input::-webkit-search-cancel-button { -webkit-appearance:none;display:none; }

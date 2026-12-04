@@ -197,3 +197,25 @@ func TestMessageSearchRefusesNoiseQueries(t *testing.T) {
 		}
 	}
 }
+
+func TestMessageSearchLeavesOutWhatTheChatDoesNotShow(t *testing.T) {
+	_, s, _ := testDB(t)
+	a := seed(t, s, "a")
+	writeSearchMessages(t, s, a.Key, nil,
+		searchMessage("own", 1, pa.UserMessage, "deploy in the Bot's own chat"),
+		searchMessage("room", 2, pa.AssistantMessage, "deploy said in a group room"),
+		searchMessage("queued", 3, pa.UserMessage, "deploy queued and then withdrawn"))
+	if ids := hitIDs(searchFor(t, s, "", "deploy")); ids != "a:queued,a:room,a:own" {
+		t.Fatalf("before the turns change: %q", ids)
+	}
+	// The turns change after their messages were written, which no message
+	// trigger sees: a room turn and a queued turn the person withdrew.
+	writeSearchMessages(t, s, a.Key, func(g *aggregate) {
+		f := pa.Fence{Key: a.Key, Project: g.Bot.Project, ConversationID: g.Bot.ConversationID}
+		g.Turns["turn-room"] = pa.Turn{ID: "turn-room", Fence: f, MessageID: "room", State: pa.TurnSucceeded, Room: &pa.RoomTicket{Group: pa.BotKey{MachineID: "machine", BotID: "group"}, Member: a.Key}}
+		g.Turns["turn-queued"] = pa.Turn{ID: "turn-queued", Fence: f, MessageID: "queued", State: pa.TurnCancelled}
+	})
+	if ids := hitIDs(searchFor(t, s, "", "deploy")); ids != "a:own" {
+		t.Fatalf("matched %q; a group room's turn and a withdrawn queued turn are not in the Bot's chat", ids)
+	}
+}
