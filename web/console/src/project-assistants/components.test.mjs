@@ -196,6 +196,14 @@ test("a Bot row names its Project with its mark and says nothing internal",async
   assert.ok(!html.includes(item.bot.key.machine_id),"the machine ID stays out of a one-machine row")
   assert.ok(!html.includes(item.bot.project.project_id),"the Project ID stays out of the row and its label")
 })
+test("an ordinary Bot row names only its Project and the lead names only its machine",async()=>{
+  const s=fixtureSource(),page=await s.list({machine_id:s.bots[0].key.machine_id,query:"",cursor:"",page_size:100},new AbortController().signal),item=page.items[0]
+  const line=(bot,props)=>render(BotRow,{item:{...item,bot:{...item.bot,...bot}},selected:false,onSelect:()=>{},w:words("zh-Hant"),language:"zh-Hant",now:Date.parse(item.activity_at),machineName:"Studio",...props}).match(/<small class="pa-row-project">(.*?)<\/small>/)?.[1]??""
+  const ordinary=line({lead:false},{projectName:"Team site"})
+  assert.match(ordinary,/Team site/);assert.doesNotMatch(ordinary,/Studio/)
+  const lead=line({lead:true},{projectName:"自己的工作區"})
+  assert.match(lead,/Studio/);assert.doesNotMatch(lead,/自己的工作區|pa-project-mark/)
+})
 test("a Bot row shows a count only for what needs the person and a grey dot for other news",async()=>{
   const s=fixtureSource(),page=await s.list({machine_id:s.bots[0].key.machine_id,query:"",cursor:"",page_size:100},new AbortController().signal),item={...page.items[0],pending_permissions:0,status:"idle"}
   const row=extra=>render(BotRow,{item:{...item,...extra},selected:false,onSelect:()=>{},w:words("zh-Hant"),language:"zh-Hant",now:Date.parse(item.activity_at)})
