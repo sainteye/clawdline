@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import {test} from "node:test"
 import type * as W from "@clawdline/contract"
-import {highlightParts,mergeMessageSearch,searchableQuery} from "./message-search.ts"
+import {highlightParts,mergeMessageSearch,searchableQuery,settledQuery} from "./message-search.ts"
 
 const bot=(machine:string,id:string)=>({bot:{key:{machine_id:machine,bot_id:id},name:id}}) as W.ProjectAssistantBotSummary
 const hit=(id:string,at:string)=>({message_id:id,message_seq:1,kind:"assistant",at,snippet:"deploy "+id}) as W.ProjectAssistantMessageSearchHit
@@ -30,4 +30,13 @@ test("highlights fold ASCII case like the daemon and leave other text alone",()=
   assert.deepEqual(highlightParts("Cloud 已部署 to CLOUD",["cloud","部署"]),[
     {text:"Cloud",hit:true},{text:" 已",hit:false},{text:"部署",hit:true},{text:" to ",hit:false},{text:"CLOUD",hit:true}])
   assert.deepEqual(highlightParts("nothing",["deploy"]),[{text:"nothing",hit:false}])
+})
+
+test("a query still holding Zhuyin is not searched, and the last settled query stays",()=>{
+  assert.equal(searchableQuery("部ㄕㄨˋ"),null)
+  assert.equal(searchableQuery("ㄅㄨˋ"),null)
+  assert.equal(searchableQuery("部署"),"部署")
+  assert.equal(settledQuery("部署","部署ㄕ"),"部署")
+  assert.equal(settledQuery("部署","部署審"),"部署審")
+  assert.equal(settledQuery("abc",""),"")
 })
