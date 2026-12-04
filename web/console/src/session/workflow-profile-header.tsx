@@ -24,14 +24,30 @@ export function WorkflowProfileHeader({ row, machine }: { row: SessionRow | null
   const transport = useSyncExternalStore(subscribe, () => transportGeneration)
   useSyncExternalStore(subscribe, () => factsVersion)
   const identity = JSON.stringify([machine, row?.id, row?.sessionId, row?.execution_generation, transport])
-  const read = useRead(row ? identity : null, async () => {
-    let info = await SessionFacts.getSummary(row!.id, false)
-    if (!info) info = SessionFacts.peek(row!.id) ?? await SessionFacts.getSummary(row!.id, true)
-    if (!info?.session || (row!.sessionId && info.session.sessionId !== row!.sessionId)) {
-      info = await SessionFacts.getSummary(row!.id, true)
+  const read = useRead(row ? identity : null, async (signal) => {
+    const startTransport = transportGeneration
+    const isStale = () => signal.aborted || transportGeneration !== startTransport
+    const matchesRow = (info: SessionInfo | null) =>
+      !!info?.session && (!row!.sessionId || info.session.sessionId === row!.sessionId)
+
+    let info: SessionInfo | null = null
+    try {
+      info = await SessionFacts.getSummary(row!.id, false)
+    } catch {
+      info = null
     }
+    if (isStale()) return undefined
+    if (!matchesRow(info)) {
+      const peeked = SessionFacts.peek(row!.id)
+      if (matchesRow(peeked)) {
+        info = peeked
+      } else {
+        info = await SessionFacts.getSummary(row!.id, true)
+      }
+    }
+    if (isStale()) return undefined
     const workflow = workflowFromInfo(info, row!.sessionId)
-    if (!info?.session || (row!.sessionId && info.session.sessionId !== row!.sessionId)) {
+    if (!matchesRow(info)) {
       throw new Error("Workflow launch identity changed")
     }
     return workflow

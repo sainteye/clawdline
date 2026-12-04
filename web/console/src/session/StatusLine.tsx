@@ -409,6 +409,7 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
   const id = row?.id ?? null
   const state = row?.state ?? ""
   const conversation = row?.sessionId ?? ""
+  const generation = row?.execution_generation ?? null
   // Held with the id it answers for, so the first paint after a switch cannot
   // show the previous session's model under the new one's name.
   const [answer, setAnswer] = useState<{ id: string; info: SessionInfo } | null>(null)
@@ -417,6 +418,7 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
   const nextAt = useRef(0)
   const stateSeen = useRef("")
   const conversationSeen = useRef("")
+  const generationSeen = useRef<string | null>(null)
   const owed = useRef<"" | "due" | "force">("")
   const backoffUntil = useRef(0)
 
@@ -459,6 +461,7 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
     })
     current.current = id
     conversationSeen.current = conversation
+    generationSeen.current = generation
     ticket.current += 1
     stateSeen.current = state
     nextAt.current = 0
@@ -478,15 +481,18 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
   // therefore commonly learns `sessionId` after the first `/info` answer has
   // already been cached. That answer honestly had no usage then, but it must
   // not remain on screen for the rest of the minute after the record appears.
-  // effect-exception(needs-hook): A newly known conversation forces a SessionFacts read or owes it while hidden.
+  // effect-exception(needs-hook): A newly known conversation or execution generation forces a SessionFacts read or owes it while hidden.
   useEffect(() => {
-    const refresh = conversationBecameKnown(conversationSeen.current, conversation)
+    const refresh =
+      conversationBecameKnown(conversationSeen.current, conversation) ||
+      (generation !== null && generation !== generationSeen.current)
     conversationSeen.current = conversation
+    generationSeen.current = generation
     if (!id || !refresh) return
     backoffUntil.current = 0
     if (document.hidden) owed.current = "force"
     else load(true)
-  }, [id, conversation, load])
+  }, [id, conversation, generation, load])
 
   // effect-exception(needs-hook): A turn ending forces a SessionFacts read or owes it while hidden, without resetting the minute pace.
   useEffect(() => {

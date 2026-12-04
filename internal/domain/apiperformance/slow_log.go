@@ -1,6 +1,7 @@
 package apiperformance
 
 import (
+	"context"
 	"math"
 	"sort"
 	"strings"
@@ -14,6 +15,28 @@ const (
 	// capturing an individual completed finite request in recent_slow.
 	SlowThresholdMS int64 = 500
 )
+
+type observedOpSlotKey struct{}
+
+// WithObservedOperation tags ctx with the active slot of the current HTTP
+// request so Query's inflight snapshot excludes the observer request itself
+// while still surfacing any other concurrent slow call on the same route.
+func WithObservedOperation(ctx context.Context, op *Operation) context.Context {
+	if op == nil || op.slot < 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, observedOpSlotKey{}, op.slot)
+}
+
+func excludedSlotFromContext(ctx context.Context) int {
+	if ctx == nil {
+		return -1
+	}
+	if slot, ok := ctx.Value(observedOpSlotKey{}).(int); ok && slot >= 0 {
+		return slot
+	}
+	return -1
+}
 
 // SlowRequest is one completed non-stream request whose duration met or
 // exceeded SlowThresholdMS. Only sanitized route shape and caller category are
@@ -45,7 +68,7 @@ type activeEntry struct {
 
 func sanitizeCaller(caller string) string {
 	switch strings.TrimSpace(caller) {
-	case "local", "orchestrator", "device", "device_readonly", "cloud", "task", "bot", "anonymous":
+	case "local", "orchestrator", "device", "device_readonly", "cloud", "task", "anonymous":
 		return strings.TrimSpace(caller)
 	default:
 		return ""
@@ -90,21 +113,41 @@ func (h *history) pruneSlow(now int64) {
 		return
 	}
 	cutoff := now - h.bound("retention")*1000
-	kept := h.Slow[:0]
-	for _, row := range h.Slow {
-		if row.AtMS >= cutoff {
-			kept = append(kept, row)
+	capRows := int(h.bound("slow_rows"))
+	needsPrune := capRows > 0 && len(h.Slow) > capRows
+	if !needsPrune {
+		for i := range h.Slow {
+			if h.Slow[i].AtMS < cutoff {
+				needsPrune = true
+				break
+			}
 		}
 	}
-	capRows := int(h.bound("slow_rows"))
-	if capRows > 0 && len(kept) > capRows {
-		kept = kept[len(kept)-capRows:]
+	if !needsPrune {
+		return
 	}
-	if len(kept) == 0 {
+	n := 0
+	for i := range h.Slow {
+		if h.Slow[i].AtMS >= cutoff {
+			if n != i {
+				h.Slow[n] = h.Slow[i]
+			}
+			n++
+		}
+	}
+	if capRows > 0 && n > capRows {
+		drop := n - capRows
+		copy(h.Slow, h.Slow[drop:n])
+		n = capRows
+	}
+	for i := n; i < len(h.Slow); i++ {
+		h.Slow[i] = SlowRequest{}
+	}
+	if n == 0 {
 		h.Slow = nil
 		return
 	}
-	h.Slow = append([]SlowRequest(nil), kept...)
+	h.Slow = h.Slow[:n]
 }
 
 func (h *history) slowInWindow(startMS, untilMS int64) []SlowRequest {
@@ -118,13 +161,16 @@ func (h *history) slowInWindow(startMS, untilMS int64) []SlowRequest {
 	return out
 }
 
-func (r *Runtime) snapshotInflight(now int64) []InflightRequest {
+func (r *Runtime) snapshotInflight(now int64, excludeSlot int) []InflightRequest {
 	out := []InflightRequest{}
 	limit := int(r.Limit("active"))
 	if limit > len(r.activeMeta) {
 		limit = len(r.activeMeta)
 	}
 	for i := 0; i < limit; i++ {
+		if i == excludeSlot {
+			continue
+		}
 		entry := r.activeMeta[i].Load()
 		if entry == nil || entry.stream {
 			continue

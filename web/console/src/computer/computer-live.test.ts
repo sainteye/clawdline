@@ -514,6 +514,39 @@ test("the floating picture is fetched once per sequence, cleared when idle or st
     assert.equal(t.pending[0]?.ms, ACTIVE_POLL_MS, "normal cadence resumes after recovery")
     ov.close()
   }
+
+  // An in-flight preview started before a 403 or holder change must never land after recovery.
+  let releaseOldPreview!: () => void
+  let phase: "holder1" | "denied" | "holder2" = "holder1"
+  const holder2 = { ...holder, id: "s2", title: "Session 2" }
+  const race = machine({
+    "/v1/computer/status": () => {
+      if (phase === "denied") return new ComputerRefusal("refused", 403, "")
+      if (phase === "holder2") return { ...baseStatus, holder: holder2, last_view: view(2) }
+      return { ...baseStatus, holder, last_view: view(7) }
+    },
+    "/v1/computer/preview": () => {
+      if (phase === "holder1") {
+        return new Promise((resolve) => {
+          releaseOldPreview = () => resolve({ available: true, ...view(7), media_type: "image/png", image_base64: "OLD" })
+        })
+      }
+      return { available: true, ...view(2), media_type: "image/png", image_base64: "NEW" }
+    },
+  })
+  const raceOverlay = new ComputerOverlay(race.api, () => {}, { timers: manualTimers().timers })
+  const racePreview = () => raceOverlay.state.preview
+  await raceOverlay.poll(); await tick()
+  phase = "denied"
+  await raceOverlay.poll(); await tick()
+  assert.equal(racePreview(), null, "403 clears overlay immediately")
+  releaseOldPreview(); await tick(); await tick()
+  assert.equal(racePreview(), null, "late preview from before 403 is discarded")
+  phase = "holder2"
+  await raceOverlay.poll(); await tick(); await tick()
+  assert.equal(racePreview()?.seq, 2, "new holder fetches its own lower-seq preview cleanly")
+  assert.equal(racePreview()?.image_base64, "NEW")
+  raceOverlay.close()
 })
 
 test("the embedded desktop app delegates local overlay to the native panel, but keeps remote machines in the console", async () => {

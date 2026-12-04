@@ -907,7 +907,7 @@ func (r *Runtime) read(h *history, ctx context.Context, hours int, until time.Ti
 	sortRoutes(v.RecentSlowRoutes)
 	v.SlowThresholdMS = SlowThresholdMS
 	v.RecentSlow = h.slowInWindow(start, until.UnixMilli())
-	v.Inflight = r.snapshotInflight(now)
+	v.Inflight = r.snapshotInflight(now, excludedSlotFromContext(ctx))
 	return v, nil
 }
 

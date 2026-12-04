@@ -1271,7 +1271,7 @@ func browserArgsSchema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
 		"tab":       map[string]any{"type": "integer", "minimum": 1, "description": "A tab you opened; omit for your current tab."},
 		"url":       map[string]any{"type": "string", "description": "open: the http or https address."},
-		"label":     map[string]any{"type": "string", "minLength": 1, "description": "click: the element's visible text, aria-label, placeholder or title."},
+		"label":     map[string]any{"type": "string", "minLength": 1, "description": "click, fill, select, check, wait or upload: the element's visible text, aria-label, placeholder or title."},
 		"x":         px("click: CSS pixels from the viewport's left edge.", 0, browserClickMax),
 		"y":         px("click: CSS pixels from the viewport's top edge.", 0, browserClickMax),
 		"text":      map[string]any{"type": "string", "description": "type, paste, fill or wait: entered or expected visible text. Empty text clears a field with fill."},

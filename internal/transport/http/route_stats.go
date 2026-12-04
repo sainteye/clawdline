@@ -403,7 +403,7 @@ func (t *routeStats) countRoute(key, caller string, w http.ResponseWriter, r *ht
 	op := t.performance.Load().Begin(key)
 	op.SetCaller(caller)
 	slot := &callerSlot{kind: caller, op: op}
-	r = r.WithContext(context.WithValue(r.Context(), callerSlotKey{}, slot))
+	r = r.WithContext(apiperformance.WithObservedOperation(context.WithValue(r.Context(), callerSlotKey{}, slot), op))
 	cw := &countingWriter{ResponseWriter: w, stats: t, key: key, operation: op}
 	start := time.Now()
 	defer func() {

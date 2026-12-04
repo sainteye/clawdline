@@ -1,7 +1,13 @@
 import { useContext, useMemo, useState } from "react"
 import { catalogWord } from "../../catalog.js"
 import { client } from "../../client.js"
-import { localQuantile, readLocalPerformance, type Histogram, type LocalPoint } from "../../machine/api-performance.js"
+import {
+  LOCAL_PERFORMANCE_LIMITS,
+  localQuantile,
+  readLocalPerformance,
+  type Histogram,
+  type LocalPoint,
+} from "../../machine/api-performance.js"
 import { useRead } from "../../reads/hooks.js"
 import { RefusalStatsMachinesContext, type MachineStatsTarget } from "../refusal-stats/context.js"
 import {
@@ -10,6 +16,7 @@ import {
   mergeLocalPerformances,
   SLOW_HOURS,
   SLOW_THRESHOLDS,
+  STUCK_THRESHOLD_MS,
   slowCountAbove,
   slowRequestsQuery,
   sortMergedRoutes,
@@ -25,6 +32,8 @@ import {
 import "./slow-requests.css"
 
 type ViewTab = "routes" | "logs" | "inflight"
+
+const POLL_EVERY_MS = 5000
 
 const say = (key: string) => catalogWord("slowRequests", key)
 const fmtNum = (n: number) => n.toLocaleString()
@@ -101,15 +110,18 @@ export default function SlowRequestsView({ shown }: { shown: boolean }) {
       const outcomes = await Promise.all(targets.map((m) => fetchSingleMachine(m, path, signal)))
       return { kind: "fleet", outcomes }
     },
-    { keep: false },
+    { everyMs: POLL_EVERY_MS, keep: true },
   )
 
   const loading = read.status === "loading" || read.reading
   const localError = read.status === "failed"
     ? (read.error instanceof Error ? read.error.message : "api_performance_unavailable")
     : null
+  const localRefused = localError === "api_performance_refused"
   const outcomes = read.data?.kind === "fleet" ? read.data.outcomes : []
-  const localMerged = read.data?.kind === "local" ? read.data.data : null
+  // Never keep a stale snapshot when access was refused (401/403).
+  const localMerged = localRefused ? null : (read.data?.kind === "local" ? read.data.data : null)
+  const snapshotStale = !localRefused && !!localError && !!localMerged
 
   const merged = useMemo(() => {
     if (!fleetMachines) return localMerged
@@ -128,13 +140,17 @@ export default function SlowRequestsView({ shown }: { shown: boolean }) {
     return sortMergedRoutes(filtered, merged.bounds, sortBy, merged.slow_threshold_ms)
   }, [merged, search, sortBy])
 
-  const filteredLogs = useMemo(
-    () => (merged ? filterSlowLogRows(merged.recent_slow, search, minDuration) : []),
+  const filteredLogsAll = useMemo(
+    () => (merged ? filterSlowLogRows(merged.recent_slow_all, search, minDuration) : []),
     [merged, search, minDuration],
   )
+  const visibleLogs = useMemo(
+    () => filteredLogsAll.slice(0, LOCAL_PERFORMANCE_LIMITS.slowRows),
+    [filteredLogsAll],
+  )
 
-  const stuckInflight = useMemo(
-    () => (merged ? merged.inflight.filter((r) => r.elapsed_ms >= 2000) : []),
+  const longestStuck = useMemo(
+    () => (merged && merged.stuck_total > 0 ? merged.inflight[0] ?? null : null),
     [merged],
   )
 
@@ -185,7 +201,8 @@ export default function SlowRequestsView({ shown }: { shown: boolean }) {
 
       {localError ? (
         <p className="slow-notice" role="alert">
-          {say(localError === "api_performance_refused" ? "errorRefused" : localError === "api_performance_unsupported" ? "errorUnsupported" : "errorUnavailable")}
+          {say(localRefused ? "errorRefused" : localError === "api_performance_unsupported" ? "errorUnsupported" : "errorUnavailable")}
+          {snapshotStale ? ` ${say("snapshotStale")}` : ""}
         </p>
       ) : null}
 
@@ -198,11 +215,17 @@ export default function SlowRequestsView({ shown }: { shown: boolean }) {
         </p>
       ) : null}
 
-      {stuckInflight.length > 0 ? (
+      {merged && merged.histogram_incompatible_machines.length > 0 ? (
+        <p className="slow-notice" role="status">
+          {say("incompatibleBoundsNotice")} {merged.histogram_incompatible_machines.join(", ")}
+        </p>
+      ) : null}
+
+      {merged && merged.stuck_total > 0 && longestStuck ? (
         <div className="slow-notice slow-notice-stuck" role="alert">
           <span>
-            {say("stuckBannerPrefix")} <strong>{fmtNum(stuckInflight.length)}</strong> {say("stuckBannerMiddle")}{" "}
-            <code>{stuckInflight[0].route}</code> ({fmtMs(stuckInflight[0].elapsed_ms)})
+            {say("stuckBannerPrefix")} <strong>{fmtNum(merged.stuck_total)}</strong> {say("stuckBannerMiddle")}{" "}
+            <code>{longestStuck.route}</code> ({fmtMs(longestStuck.elapsed_ms)})
           </span>
           <button type="button" className="slow-btn" onClick={() => setTab("inflight")}>
             {say("inspectInflight")}
@@ -222,15 +245,23 @@ export default function SlowRequestsView({ shown }: { shown: boolean }) {
               {say("tabRoutes")} ({fmtNum(merged.slow_routes.length)})
             </button>
             <button type="button" className="slow-btn" aria-pressed={tab === "logs"} onClick={() => setTab("logs")}>
-              {say("tabLogs")} ({fmtNum(merged.recent_slow.length)})
+              {say("tabLogs")} ({fmtNum(merged.recent_slow_total)})
             </button>
             <button type="button" className="slow-btn" aria-pressed={tab === "inflight"} onClick={() => setTab("inflight")}>
-              {say("tabInflight")} ({fmtNum(merged.inflight.length)})
+              {say("tabInflight")} ({fmtNum(merged.inflight_total)})
             </button>
           </div>
 
           {!merged.supports_slow_log && (tab === "logs" || tab === "inflight") ? (
             <p className="slow-notice" role="status">{say("upgradeForSlowLog")}</p>
+          ) : merged.unsupported_machines.length > 0 && (tab === "logs" || tab === "inflight") ? (
+            <p className="slow-notice" role="status">
+              {say("partialSlowLogMachines")} {merged.unsupported_machines.join(", ")}
+            </p>
+          ) : null}
+
+          {!merged.active_coverage_complete && tab === "inflight" ? (
+            <p className="slow-notice" role="status">{say("activeIncompleteNotice")}</p>
           ) : null}
 
           {tab === "routes" ? (
@@ -248,7 +279,8 @@ export default function SlowRequestsView({ shown }: { shown: boolean }) {
 
           {tab === "logs" ? (
             <SlowLogTable
-              rows={filteredLogs}
+              rows={visibleLogs}
+              totalMatched={filteredLogsAll.length}
               search={search}
               onSearch={setSearch}
               minDuration={minDuration}
@@ -258,11 +290,16 @@ export default function SlowRequestsView({ shown }: { shown: boolean }) {
           ) : null}
 
           {tab === "inflight" ? (
-            <InflightTable rows={merged.inflight} showMachine={showMachines} />
+            <InflightTable
+              rows={merged.inflight}
+              totalCount={merged.inflight_total}
+              showMachine={showMachines}
+            />
           ) : null}
 
           <div className="slow-meta">
             <span>{say("updatedAt")}: {fmtTime(merged.at_ms)}</span>
+            <span>{say("autoRefreshHint")}</span>
             <span>{say("thresholdLabel")}: ≥ {fmtMs(merged.slow_threshold_ms)}</span>
             <span>{say("openStreams")}: {fmtNum(merged.open_streams)}</span>
             <span>{say("storageState")}: {merged.storage_state}</span>
@@ -300,7 +337,7 @@ function SummaryCards({ summary }: { summary: MergedPerformance }) {
       </div>
       <div className="slow-card">
         <span>{say("cardInflight")}</span>
-        <strong>{fmtNum(summary.inflight.length)}</strong>
+        <strong>{fmtNum(summary.inflight_total)}{!summary.active_coverage_complete ? "+" : ""}</strong>
         <small>
           {longestInflight !== null ? `${say("longestShort")} ${fmtMs(longestInflight)}` : `${say("openStreams")} ${fmtNum(summary.open_streams)}`}
         </small>
@@ -319,14 +356,32 @@ function LatencyChart({
   thresholdMs: number
 }) {
   if (points.length === 0) return null
-  const p95Vals = points.map((p) => {
-    if (p.state === "missing" || p.totals.finite_latency_ms.count === 0) return null
+  const overflowCap = bounds[bounds.length - 1] ?? 60000
+  const p95Entries = points.map((p) => {
+    if (p.state === "missing" || p.totals.finite_latency_ms.count === 0) {
+      return { value: null as number | null, overflow: false }
+    }
     const q = localQuantile(p.totals.finite_latency_ms, [...bounds], 95)
-    return q === null ? (bounds[bounds.length - 1] ?? 60000) : q
+    return q === null ? { value: overflowCap, overflow: true } : { value: q, overflow: false }
   })
   const slowVals = points.map((p) => slowCountAbove(p.totals.finite_latency_ms, bounds, thresholdMs))
-  const maxP95 = Math.max(10, ...p95Vals.map((v) => v ?? 0))
-  const maxSlow = Math.max(1, ...slowVals)
+  const measuredSlowMax = slowVals.reduce((m, v) => (v > m ? v : m), 0)
+  const scaleMaxSlow = Math.max(1, measuredSlowMax)
+
+  let measuredP95Max: number | null = null
+  let hasOverflow = false
+  for (const entry of p95Entries) {
+    if (entry.overflow) hasOverflow = true
+    else if (entry.value !== null && (measuredP95Max === null || entry.value > measuredP95Max)) {
+      measuredP95Max = entry.value
+    }
+  }
+  const scaleMaxP95 = Math.max(10, measuredP95Max ?? 0, hasOverflow ? overflowCap : 0)
+  const p95Headline = hasOverflow
+    ? `>${fmtMs(overflowCap)}`
+    : measuredP95Max !== null
+      ? fmtMs(measuredP95Max)
+      : "—"
 
   const width = 800
   const height = 148
@@ -337,16 +392,24 @@ function LatencyChart({
 
   let p95Path = ""
   let open = false
-  p95Vals.forEach((v, idx) => {
-    if (v === null) {
+  const p95Dots: Array<{ key: number; x: number; y: number; overflow: boolean }> = []
+  p95Entries.forEach((entry, idx) => {
+    if (entry.value === null) {
       open = false
       return
     }
     const x = padX + ((idx + 0.5) / Math.max(1, points.length)) * usableW
-    const y = 118 - (v / maxP95) * 94
+    const y = entry.overflow ? 24 : 118 - (entry.value / scaleMaxP95) * 94
+    p95Dots.push({ key: points[idx].start_ms, x, y, overflow: entry.overflow })
+    if (entry.overflow) {
+      open = false
+      return
+    }
     p95Path += `${open ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)} `
     open = true
   })
+
+  const chartSummary = `${say("timelineHeading")}: P95 max ${p95Headline}, ${say("legendSlowBars")} max ${fmtNum(measuredSlowMax)}`
 
   return (
     <section className="slow-panel slow-chart">
@@ -357,17 +420,26 @@ function LatencyChart({
           <span><i className="slow-dot slow-dot-p95" />{say("legendP95Line")}</span>
         </div>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={say("timelineHeading")}>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={chartSummary}>
         <line x1={padX} x2={width - padX} y1={118} y2={118} stroke="currentColor" opacity="0.2" />
         {slowVals.map((count, idx) => {
           if (count <= 0) return null
           const x = padX + (idx / Math.max(1, points.length)) * usableW
-          const h = (count / maxSlow) * 90
+          const h = (count / scaleMaxSlow) * 90
           return <rect key={points[idx].start_ms} x={x} y={118 - h} width={barW} height={h} fill="#e57373" opacity="0.55" />
         })}
         {p95Path ? <path d={p95Path} fill="none" stroke="#e49b72" strokeWidth="2" vectorEffect="non-scaling-stroke" /> : null}
-        <text x={padX} y={14}>P95 max {fmtMs(maxP95)}</text>
-        <text x={width - padX} y={14} textAnchor="end">{say("legendSlowBars")} max {fmtNum(maxSlow)}</text>
+        {p95Dots.map((dot) => (
+          <circle
+            key={dot.key}
+            cx={dot.x}
+            cy={dot.y}
+            r={dot.overflow ? 3.5 : 2.5}
+            fill={dot.overflow ? "#e57373" : "#e49b72"}
+          />
+        ))}
+        <text x={padX} y={14}>P95 max {p95Headline}</text>
+        <text x={width - padX} y={14} textAnchor="end">{say("legendSlowBars")} max {fmtNum(measuredSlowMax)}</text>
         <text x={padX} y={138}>{fmtTime(points[0].start_ms)}</text>
         <text x={width - padX} y={138} textAnchor="end">{fmtTime(points[points.length - 1].end_ms)}</text>
       </svg>
@@ -404,8 +476,8 @@ function RouteTable({
             className="slow-search"
             value={search}
             onChange={(e) => onSearch(e.target.value)}
-            placeholder={say("searchPlaceholder")}
-            aria-label={say("searchPlaceholder")}
+            placeholder={say("searchRoutesPlaceholder")}
+            aria-label={say("searchRoutesPlaceholder")}
           />
           <select
             className="slow-select"
@@ -473,6 +545,7 @@ function RouteTable({
 
 function SlowLogTable({
   rows,
+  totalMatched,
   search,
   onSearch,
   minDuration,
@@ -480,6 +553,7 @@ function SlowLogTable({
   showMachine,
 }: {
   rows: readonly SlowLogRow[]
+  totalMatched: number
   search: string
   onSearch: (v: string) => void
   minDuration: SlowThreshold
@@ -489,7 +563,10 @@ function SlowLogTable({
   return (
     <section className="slow-panel">
       <div className="slow-panel-head">
-        <h2>{say("logsHeading")}</h2>
+        <h2>
+          {say("logsHeading")}
+          {totalMatched > rows.length ? ` (${say("showingCount")} ${fmtNum(rows.length)} / ${fmtNum(totalMatched)})` : ""}
+        </h2>
         <div className="slow-group">
           <input
             type="search"
@@ -554,15 +631,20 @@ function SlowLogTable({
 
 function InflightTable({
   rows,
+  totalCount,
   showMachine,
 }: {
   rows: readonly InflightLogRow[]
+  totalCount: number
   showMachine: boolean
 }) {
   return (
     <section className="slow-panel">
       <div className="slow-panel-head">
-        <h2>{say("inflightHeading")}</h2>
+        <h2>
+          {say("inflightHeading")}
+          {totalCount > rows.length ? ` (${say("showingCount")} ${fmtNum(rows.length)} / ${fmtNum(totalCount)})` : ""}
+        </h2>
       </div>
 
       {rows.length === 0 ? (
@@ -583,7 +665,7 @@ function InflightTable({
               {rows.map((r, i) => (
                 <tr key={`${r.started_at_ms}-${r.route}-${r.machine ?? ""}-${i}`}>
                   <td className="slow-num">
-                    <span className={r.elapsed_ms >= 2000 ? "slow-pill slow-pill-hot" : "slow-pill slow-pill-live"}>
+                    <span className={r.elapsed_ms >= STUCK_THRESHOLD_MS ? "slow-pill slow-pill-hot" : "slow-pill slow-pill-live"}>
                       {fmtMs(r.elapsed_ms)}
                     </span>
                   </td>

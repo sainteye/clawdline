@@ -135,7 +135,80 @@ test("mergeLocalPerformances handles older daemons without slow_log fields", () 
   const merged = mergeLocalPerformances([{ machineName: "old-box", data: older }], 1)
   assert.ok(merged)
   assert.equal(merged.supports_slow_log, false)
+  assert.deepEqual(merged.unsupported_machines, ["old-box"])
   assert.deepEqual(merged.recent_slow, [])
   assert.deepEqual(merged.inflight, [])
   assert.equal(slowRequestsQuery(24), "/v1/api-performance?hours=24")
+})
+
+test("mergeLocalPerformances preserves mixed-fleet warnings, exact totals before slicing, compatible bounds, and overflow ties", () => {
+  const newer = fixturePerf({
+    slow_threshold_ms: 500,
+    active_coverage_complete: false,
+    points: [
+      { start_ms: 3600_000, end_ms: 7200_000, state: "ok", covered_seconds: 3600, totals: totals(hist({ 5: 3 }, 90, 30)), source: { mixed: false } },
+      { start_ms: 7200_000, end_ms: 10800_000, state: "ok", covered_seconds: 3600, totals: totals(hist({ 5: 2 }, 60, 30)), source: { mixed: false } },
+    ],
+    slow_routes: [
+      { route: "GET /v1/overflow-a", totals: totals(hist({ 15: 2 }, 130_000, 70_000)) },
+      { route: "GET /v1/overflow-b", totals: totals(hist({ 15: 5 }, 350_000, 75_000)) },
+    ],
+    recent_slow: Array.from({ length: 150 }, (_, i) => ({
+      at_ms: 1_700_000_100_000 + i,
+      route: "GET /v1/fast-slow",
+      caller: "local",
+      status: 200,
+      duration_ms: 600,
+    })),
+    inflight: Array.from({ length: 150 }, (_, i) => ({
+      started_at_ms: 1_700_000_000_000 - i,
+      elapsed_ms: 3000 + i,
+      route: `GET /v1/stuck-${i}`,
+      caller: "local",
+    })),
+  })
+  const olderDiffBounds = fixturePerf({
+    histogram_upper_bounds_ms: [1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 20000, 30000, 40000, 50000, 55000, 60000],
+    points: [
+      { start_ms: 7200_000, end_ms: 10800_000, state: "ok", covered_seconds: 3600, totals: totals(hist({ 11: 4 }, 12_000, 4000)), source: { mixed: false } },
+    ],
+  })
+  const extraNew = fixturePerf({
+    slow_threshold_ms: 500,
+    recent_slow: [
+      { at_ms: 1_700_000_000_000, route: "POST /v1/very-slow", caller: "cloud", status: 504, duration_ms: 9500 },
+      ...Array.from({ length: 100 }, (_, i) => ({
+        at_ms: 1_700_000_200_000 + i,
+        route: "GET /v1/other-slow",
+        caller: "local",
+        status: 200,
+        duration_ms: 700,
+      })),
+    ],
+  })
+
+  const merged = mergeLocalPerformances([
+    { machineName: "new-a", data: newer },
+    { machineName: "old-b", data: olderDiffBounds },
+    { machineName: "new-c", data: extraNew },
+  ], 6)
+  assert.ok(merged)
+  assert.equal(merged.supports_slow_log, true)
+  assert.deepEqual(merged.unsupported_machines, ["old-b"])
+  assert.deepEqual(merged.histogram_incompatible_machines, ["old-b"])
+  assert.equal(merged.active_coverage_complete, false)
+  // Full counts are computed before display slicing.
+  assert.equal(merged.inflight_total, 150)
+  assert.equal(merged.stuck_total, 150)
+  assert.equal(merged.inflight.length, 150)
+  assert.equal(merged.recent_slow_total, 251)
+  assert.equal(merged.recent_slow.length, 200)
+  // Filtering across recent_slow_all still finds the 9.5s row beyond the top 200 newest rows.
+  assert.equal(filterSlowLogRows(merged.recent_slow_all, "", 5000).length, 1)
+  // Points missing machines are marked partial, not ok.
+  assert.equal(merged.points[0].state, "partial")
+  // Two overflow routes break ties deterministically by sum_ms.
+  const byP95 = sortMergedRoutes(merged.slow_routes, BOUNDS, "p95")
+  assert.equal(byP95[0].route, "GET /v1/overflow-b")
+  assert.equal(byP95[1].route, "GET /v1/overflow-a")
 })

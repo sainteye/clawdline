@@ -115,22 +115,25 @@ func TestInflightSnapshotTracksFiniteAndExcludesStreams(t *testing.T) {
 	time.Sleep(15 * time.Millisecond)
 	op2 := rt.Begin("GET /v1/sessions")
 	op2.SetCaller("device")
+	selfOp := rt.Begin("GET /v1/api-performance")
+	selfOp.SetCaller("local")
 	streamOp := rt.Begin("GET /v1/events")
 	streamOp.SetCaller("local")
 	streamOp.OpenStream()
 
-	got, err := rt.Query(context.Background(), 1, time.Now())
+	got, err := rt.Query(WithObservedOperation(context.Background(), selfOp), 1, time.Now())
 	if err != nil {
 		t.Fatalf("Query: %v", err)
 	}
 	if len(got.Inflight) != 2 {
-		t.Fatalf("expected 2 finite inflight requests (stream excluded), got %d: %+v", len(got.Inflight), got.Inflight)
+		t.Fatalf("expected 2 finite inflight requests (self observer and stream excluded), got %d: %+v", len(got.Inflight), got.Inflight)
 	}
 	if got.Inflight[0].Route != "GET /v1/orchestrator/inventory" || got.Inflight[0].Caller != "local" {
 		t.Fatalf("expected longest-running request first, got %+v", got.Inflight)
 	}
 	op1.Done(200, false)
 	op2.Done(200, false)
+	selfOp.Done(200, false)
 	streamOp.Done(200, false)
 
 	after, err := rt.Query(context.Background(), 1, time.Now())
@@ -139,5 +142,25 @@ func TestInflightSnapshotTracksFiniteAndExcludesStreams(t *testing.T) {
 	}
 	if len(after.Inflight) != 0 {
 		t.Fatalf("expected 0 inflight after Done, got %+v", after.Inflight)
+	}
+}
+
+func TestPruneSlowNoopDoesNotReallocate(t *testing.T) {
+	h := emptyHistory()
+	h.limits = HardLimits()
+	now := time.Now().UnixMilli()
+	for i := 0; i < 50; i++ {
+		h.Slow = append(h.Slow, SlowRequest{
+			AtMS:       now - int64(i)*1000,
+			Route:      "GET /v1/slow",
+			Caller:     "local",
+			Status:     200,
+			DurationMS: 800,
+		})
+	}
+	firstPtr := &h.Slow[0]
+	h.pruneSlow(now)
+	if len(h.Slow) != 50 || &h.Slow[0] != firstPtr {
+		t.Fatalf("expected pruneSlow with no expired rows to keep backing slice in place")
 	}
 }
