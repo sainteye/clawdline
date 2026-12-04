@@ -7,7 +7,7 @@ import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment, decodedC
 import { base64Bytes, bytesBase64, envelopeSigningBytes, importMasterSecret, openEnvelope, sealEnvelope, validateEnvelope } from "../legacy/js/net/cloud-crypto.js"
 import { classifyViewerError, viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
 import { statusInventoryIDs } from "./status-projection.ts"
-import { BOT_BASE_PENDING_WORDS } from "./project-assistants-view-policy.ts"
+import { BOT_BASE_PENDING_WORDS, BOT_COMPRESSED_READ_WORDS, BOT_DIRECT_READ_WORDS, botFastReadLackKey, botFastReadLacked } from "./project-assistants-view-policy.ts"
 
 const decoder = new TextDecoder()
 const STATUS = /^ss\/([^/]+)\/([^/]+)$/u
@@ -57,8 +57,6 @@ function livePinnedTranscript(flight) {
 }
 
 const COMPRESSED_READ_WORDS = new Set(["work.v2.cards", "work.v2.items", "work.v2.item", "work.v2.search", "work.v2.proposals", "work.v2.session-todos", "work.v2.human-interventions", "personas", "projects", "project-folders", "schedules", "snippets", "provider-quotas", "capacity", "skills", "info", "sessions.list"])
-const BOT_COMPRESSED_READ_WORDS = new Set(["project-assistants.view", "project-assistants.view-follow", "project-assistants.list", "project-assistants.group-history", "project-assistants.groups", "project-assistants.history", "project-assistants.events", "project-assistants.export", "project-assistants.memory-view", "project-assistants.charters", "project-assistants.charter", "project-assistants.charter-proposals", "project-assistants.charter-conflicts", "project-assistants.routines", "project-assistants.routine-runs", "project-assistants.dev-server-logs", "project-assistants.command-output"])
-const BOT_DIRECT_READ_WORDS = new Set(["project-assistants.discovery", "project-assistants.view", "project-assistants.list", "project-assistants.group-history", "project-assistants.groups", "project-assistants.history", "project-assistants.events", "project-assistants.attachment", "project-assistants.handoff-card", "project-assistants.dev-servers", "project-assistants.dev-server-logs", "project-assistants.commands", "project-assistants.command-output", "project-assistants.memory-view", "project-assistants.get", "project-assistants.status"])
 const READ_COMPRESSION_SUFFIX = ".encoding.gzip-v1"
 function isBotDirectRead(type, body) {
   return BOT_DIRECT_READ_WORDS.has(type) && typeof body?.request === "string" && body.request.length > 0
@@ -943,8 +941,7 @@ export class StatusCloudClient extends CatalogCloudClient {
   }
 
   _botDirectReadEnabled(machine, type, body) {
-    return isBotDirectRead(type, body) &&
-      !this.machineLacks?.get(machine)?.has("bot-direct-reads-v1") &&
+    return isBotDirectRead(type, body) && !botFastReadLacked(this.machineLacks?.get(machine), "bot-direct-reads-v1", type) &&
       this.machineDescriptor?.(machine)?.machine?.bot_direct_reads_v1 === true
   }
 
@@ -954,9 +951,9 @@ export class StatusCloudClient extends CatalogCloudClient {
     try { identity = this._sessionIdentity(value) } catch (error) { return Promise.reject(error) }
     const botCompressed = BOT_COMPRESSED_READ_WORDS.has(type)
     const cap = botCompressed ? "bot_read_compression_v1" : "read_compression_v1"
-    const lack = botCompressed ? "bot-read-compression-v1" : "read-compression-v1"
+    const lack = botCompressed ? botFastReadLackKey("bot-read-compression-v1", type) : "read-compression-v1"
     if (typeof DecompressionStream !== "function" || typeof answer !== "string" || (!COMPRESSED_READ_WORDS.has(type) && !botCompressed) || extra?.accept_encoding !== undefined ||
-      this.machineLacks?.get(identity.machine)?.has(lack) ||
+      (botCompressed ? botFastReadLacked(this.machineLacks?.get(identity.machine), "bot-read-compression-v1", type) : this.machineLacks?.get(identity.machine)?.has(lack)) ||
       this.machineDescriptor?.(identity.machine)?.machine?.[cap] !== true) {
       return this._readRepresentation(value,type,extra,answer,timeoutMs,readOptions)
     }
@@ -980,7 +977,7 @@ export class StatusCloudClient extends CatalogCloudClient {
         if (readOptions?.signal?.aborted || !["read_transcript_required", "read_only_channel", "malformed_read", "unknown_command"].includes(error?.code)) throw error
         this.machineLacks ??= new Map()
         const lacks = this.machineLacks.get(value.machine) ?? new Set()
-        lacks.add("bot-direct-reads-v1")
+        lacks.add(botFastReadLackKey("bot-direct-reads-v1", type))
         this.machineLacks.set(value.machine, lacks)
         return super._read(value, type, extra, answer, timeoutMs, readOptions)
       })

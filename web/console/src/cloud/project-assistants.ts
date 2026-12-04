@@ -95,7 +95,7 @@ const PROJECT_ASSISTANTS_REPLY_INPUT_API_LEVEL = 121
 const PROJECT_ASSISTANTS_PROGRESS_API_LEVEL = 118
 const PROJECT_ASSISTANTS_SETTINGS_BASE_API_LEVEL = 117
 const LOCAL_BOT_READ_TIMEOUT_MS = 15_000
-type AssistantRequestMode = "standard" | "plain-send" | "cloud-base-write" | "cloud-roster" | "cloud-view" | "local-view"
+type AssistantRequestMode = "standard" | "plain-send" | "cloud-base-write" | "cloud-roster" | "cloud-catalog" | "cloud-view" | "local-view"
 export type AssistantFetch = (input: string, init?: RequestInit, observation?: BotReadObservation) => Promise<Response>
 export interface AssistantWorkIntent {token:string;machineID:string;item:WorkV2Item;current:()=>boolean}
 export interface AssistantGrant {
@@ -256,6 +256,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     } finally { signal.removeEventListener("abort",abort);this.lifetime.signal.removeEventListener("abort",abort) }
   }
   current(): boolean { try {this.check(new AbortController().signal,false,false);return true} catch {return false} }
+  canReadCatalog(): boolean { try {this.check(new AbortController().signal,false,false,PROJECT_ASSISTANTS_API_LEVEL,this.grant.accountKey==="local"?"standard":"cloud-catalog");return true} catch {return false} }
   private check(signal: AbortSignal, write: boolean, content: boolean, minimum = PROJECT_ASSISTANTS_API_LEVEL, mode: AssistantRequestMode = "standard") {
     const live = this.currentGrant()
     if (!live || this.lifetime.signal.aborted || live.accountKey !== this.grant.accountKey ||
@@ -266,7 +267,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     const viewProven = this.observedView && (mode === "cloud-base-write" || mode === "plain-send") && minimum <= PROJECT_ASSISTANTS_VIEW_API_LEVEL
     const apiLevel = live.apiLevel ?? (attachmentsAssumed(live) && (minimum === PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL || minimum === PROJECT_ASSISTANTS_INPUTS_API_LEVEL) ? minimum : viewProven && live.descriptorPending ? PROJECT_ASSISTANTS_VIEW_API_LEVEL : undefined)
     if (!live.online && !viewProven && (apiLevel === undefined || apiLevel < minimum)) throw failure("pa_offline")
-    if (apiLevel === undefined) { if (mode !== "cloud-roster") throw failure(live.descriptorPending ? "pa_offline" : "pa_unsupported") }
+    if (apiLevel === undefined) { if (mode !== "cloud-roster" && !(mode === "cloud-catalog" && live.descriptorPending)) throw failure(live.descriptorPending ? "pa_offline" : "pa_unsupported") }
     else if (apiLevel < minimum) throw failure("pa_unsupported")
     if (mode === "plain-send") { if (!live.writable || this.observedWriteAccess === false) throw failure("pa_read_only"); return }
     if (!live.online && !(viewProven && this.lastStatus?.fresh === true && this.lastStatus.state === "online")) throw failure("pa_offline")
@@ -317,7 +318,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
       if (sourceFailure(error)) throw error
       const refused = write ? refusedBeforeRunning(error) : null
       if (refused) throw refused
-      const unsupportedRead = (mode === "cloud-roster" || mode === "cloud-view") && (error as {code?: unknown} | null)?.code === "unknown_command"
+      const unsupportedRead = (mode === "cloud-roster" || mode === "cloud-catalog" || mode === "cloud-view") && (error as {code?: unknown} | null)?.code === "unknown_command"
       throw new AssistantTransportFailure(write ? "pa_outcome_unknown" : unsupportedRead ? "pa_unsupported" : "pa_offline",error,cloudViewErrorField(mode,error))
     } finally { clearTimeout(deadline); signal.removeEventListener("abort",abort); this.lifetime.signal.removeEventListener("abort",abort) }
   }
@@ -362,9 +363,9 @@ export class ProjectAssistantSourceClient implements SourceClient {
   async projects(r: W.ProjectAssistantProjectsRequest,s: AbortSignal) {
     this.key({machine_id:r.machine_id,bot_id:""})
     if(typeof r.cursor!=="string"||!Number.isInteger(r.page_size)||r.page_size<1||r.page_size>100)throw failure("pa_invalid")
-    const path = projectCatalogPath(r,this.grant.apiLevel??0,this.canGemini())
-    const answer = projectChoices(await this.request<W.ProjectAssistantProjectsResponse>(path,s),r)
-    this.check(s,false,false)
+    const path = projectCatalogPath(r,this.grant.apiLevel??0,this.canGemini()), mode = this.grant.accountKey === "local" ? "standard" : "cloud-catalog"
+    const answer = projectChoices(await this.request<W.ProjectAssistantProjectsResponse>(path,s,undefined,"GET",true,PROJECT_ASSISTANTS_API_LEVEL,mode),r)
+    this.check(s,false,false,PROJECT_ASSISTANTS_API_LEVEL,mode)
     const source={...answer.source,writable:answer.source.writable && this.currentGrant()?.writable === true}
     this.rememberSource(source)
     return {...answer,source}
@@ -1071,9 +1072,9 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
       if (!client) throw failure("pa_offline")
       if (init?.signal?.aborted) throw new DOMException("Aborted","AbortError")
       const advertised=machineCommands(client,machineID)
-      if (request.word === "project-assistants.list") {
+      if (request.word === "project-assistants.list" || request.word === "project-assistants.projects") {
         // During reconnect the retained descriptor can lag behind the machine.
-        // This named read can use the machine's authenticated reply in its place.
+        // These named reads can use the machine's authenticated reply in its place.
         if (advertised.fromSnapshot && !advertised.commands?.includes(request.word)) throw failure("pa_unsupported")
       } else if (request.word === "project-assistants.view") {
         checkCloudViewCommands(advertised, request.word)
@@ -1114,6 +1115,7 @@ export class ProjectAssistantRegistry {
   // Drafts are keyed by account and Bot; without browser storage every chat
   // showed "Draft could not be saved on this device".
   readonly viewState = createViewState(browserStorage())
+  readonly projectCatalogs = new Map<string,{revision:string;items:ReadonlyMap<string,W.ProjectAssistantProjectOption>}>()
   private grants = new Map<string,AssistantGrant>()
   private revisions = new Map<string,string>()
   private clients = new Map<string,ProjectAssistantSourceClient>()
@@ -1142,10 +1144,9 @@ export class ProjectAssistantRegistry {
       return !old || JSON.stringify({...old,authorizationRevision:grant.authorizationRevision}) !== JSON.stringify(grant)
     })
     for (const [id,client] of this.clients) {
-      // The first roster can precede the signed API descriptor. Capability
-      // controls belong to that descriptor, so replace its captured client.
       if (next.get(id)?.authorizationRevision !== this.revisions.get(id) || next.get(id)?.apiLevel !== this.grants.get(id)?.apiLevel) {client.revoke(); this.clients.delete(id);this.revisions.delete(id); changed = true}
     }
+    for (const id of [...this.projectCatalogs.keys()]) if (!next.has(id)) this.projectCatalogs.delete(id)
     const effective = new Map<string,AssistantGrant>()
     for (const grant of grants) {
       const revision = this.clients.get(grant.machineID)?.authorizationRevision ?? `${grant.authorizationRevision}:${crypto.randomUUID()}`
@@ -1160,7 +1161,8 @@ export class ProjectAssistantRegistry {
     if (changed) {this.snapshot = [...this.clients.values()]; for (const listener of this.listeners) listener()}
   }
   revoke(machineID?: string) {
-    for (const [id,client] of this.clients) if (!machineID || id === machineID) {client.revoke(); this.clients.delete(id); this.grants.delete(id);this.revisions.delete(id)}
+    for (const [id,client] of this.clients) if (!machineID || id === machineID) {client.revoke(); this.clients.delete(id); this.grants.delete(id);this.revisions.delete(id);this.projectCatalogs.delete(id)}
+    if (!machineID) this.projectCatalogs.clear()
     this.snapshot = [...this.clients.values()]; for (const listener of this.listeners) listener()
   }
 }

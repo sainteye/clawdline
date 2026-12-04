@@ -27,14 +27,21 @@ import (
 
 type rosterProjects struct {
 	scope   pa.ProjectScope
+	extra   map[string]pa.ProjectScope
 	revoked atomic.Bool
 }
 
 func (p *rosterProjects) Resolve(_ context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
-	if p.revoked.Load() || q.ProjectID != p.scope.ProjectID || q.MachineID != p.scope.MachineID {
+	if p.revoked.Load() || q.MachineID != p.scope.MachineID {
 		return pa.ProjectResolution{}, paHTTPFailure(pa.ScopeDenied, "fixture_project")
 	}
-	return pa.ProjectResolution{Scope: p.scope, Current: true, Available: true}, nil
+	if q.ProjectID == p.scope.ProjectID {
+		return pa.ProjectResolution{Scope: p.scope, Current: true, Available: true}, nil
+	}
+	if scope, ok := p.extra[q.ProjectID]; ok {
+		return pa.ProjectResolution{Scope: scope, Current: true, Available: true}, nil
+	}
+	return pa.ProjectResolution{}, paHTTPFailure(pa.ScopeDenied, "fixture_project")
 }
 
 type rosterHTTPFixture struct {

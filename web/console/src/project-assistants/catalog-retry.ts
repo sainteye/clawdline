@@ -12,36 +12,50 @@ export function catalogFailureIsFinal(error: unknown) {
 }
 
 type Visibility = EventTarget & {visibilityState: string}
+export type RetryWake = (listener: () => void) => () => void
 
-function pause(ms: number, signal: AbortSignal, visibility?: Visibility) {
-  return new Promise<void>(resolve => {
+function pause(ms: number, signal: AbortSignal, visibility?: Visibility, wake?: RetryWake) {
+  return new Promise<boolean>(resolve => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const done = () => {
+    let stopWake: (() => void) | undefined
+    const done = (woken: boolean) => {
       if (timer) clearTimeout(timer)
-      signal.removeEventListener("abort", done)
+      stopWake?.()
+      signal.removeEventListener("abort", onAbort)
       visibility?.removeEventListener("visibilitychange", shown)
-      resolve()
+      resolve(woken)
     }
+    const onAbort = () => done(false)
     // A hidden page asks again only once it is shown.
-    const shown = () => {if (visibility?.visibilityState !== "hidden") done()}
-    signal.addEventListener("abort", done, {once: true})
+    const shown = () => {if (visibility?.visibilityState !== "hidden") done(false)}
+    const onWake = () => {
+      if (visibility?.visibilityState === "hidden") {
+        if (timer) {clearTimeout(timer); timer = undefined}
+        visibility.addEventListener("visibilitychange", shown)
+        return
+      }
+      done(true)
+    }
+    signal.addEventListener("abort", onAbort, {once: true})
+    stopWake = wake?.(onWake)
     timer = setTimeout(() => {
       timer = undefined
       if (visibility?.visibilityState === "hidden") visibility.addEventListener("visibilitychange", shown)
-      else done()
+      else done(false)
     }, ms)
   })
 }
 
 /** Read until the catalog arrives, the source refuses it for good, or the read is abandoned. */
-export async function readCatalogUntilFinal<T>(read: () => Promise<T>, signal: AbortSignal, visibility?: Visibility): Promise<T> {
-  for (let delay = projectCatalogRetry.firstMs; ; delay = Math.min(delay * 2, projectCatalogRetry.ceilingMs)) {
+export async function readCatalogUntilFinal<T>(read: () => Promise<T>, signal: AbortSignal, visibility?: Visibility, wake?: RetryWake): Promise<T> {
+  for (let delay = projectCatalogRetry.firstMs; ; ) {
     try {
       return await read()
     } catch (error) {
       if (signal.aborted || catalogFailureIsFinal(error)) throw error
     }
-    await pause(delay, signal, visibility)
+    const woken = await pause(delay, signal, visibility, wake)
     if (signal.aborted) throw signal.reason
+    delay = woken ? projectCatalogRetry.firstMs : Math.min(delay * 2, projectCatalogRetry.ceilingMs)
   }
 }

@@ -1536,6 +1536,10 @@
         "bot": {
           "$ref": "#/$defs/ProjectAssistantBot"
         },
+        "project_label": {
+          "type": "string",
+          "description": "Display label for a non-personal Bot's registered Project when known. Absent on personal Bots, unknown Projects, or older sources."
+        },
         "latest_message": {
           "type": "string"
         },

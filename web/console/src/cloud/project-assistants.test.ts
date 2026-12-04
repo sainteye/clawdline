@@ -1022,6 +1022,50 @@ test("captured Project cursor, revocation and budget refusals retain their entir
   }
 })
 
+test("Cloud Project catalog reads run before the live orch/ descriptor arrives and keep refusal once described", async () => {
+  assert.ok(BOT_BASE_PENDING_WORDS.has("project-assistants.projects"))
+  let calls = 0
+  const snapshots = new Map<string, unknown>()
+  const connection: AssistantRelayConnection = {
+    orchestratorSnapshots: snapshots,
+    machineDescriptor: () => ({ machine: { commands: ["info"] } }),
+    async _machineRequest(machine, word, fields) {
+      calls++
+      assert.equal(machine, "one")
+      assert.equal(word, "project-assistants.projects")
+      assert.deepEqual(fields, projectsRequest)
+      return catalog()
+    },
+  }
+  const pending: AssistantGrant = { ...grant(), apiLevel: undefined, descriptorPending: true, online: true }
+  const source = new ProjectAssistantSourceClient(pending, capturedAssistantRelayFetch("one", () => connection, ["project-assistants.projects"]), () => pending)
+  assert.equal(source.current(), false, "general capabilities still wait for the descriptor")
+  assert.equal(source.canReadCatalog(), true, "the roster catalog does not wait for orch/")
+  const answer = await source.projects(projectsRequest, signal())
+  assert.deepEqual(answer.items.map(item => item.target.project_id), ["project-a", "project-b"])
+  assert.equal(calls, 1)
+
+  // Once the live descriptor arrives without an api_level, legacy machines are refused without sending.
+  const describedOld: AssistantGrant = { ...pending, descriptorPending: false }
+  const old = new ProjectAssistantSourceClient(describedOld, capturedAssistantRelayFetch("one", () => connection, ["project-assistants.projects"]), () => describedOld)
+  assert.equal(old.canReadCatalog(), false)
+  await assert.rejects(old.projects(projectsRequest, signal()), e => errorCode(e) === "pa_unsupported")
+  assert.equal(calls, 1)
+
+  // Registry catalog cache survives syncs for kept machines and clears on removal or revocation.
+  const registry = new ProjectAssistantRegistry("account", "trusted-reader")
+  registry.sync([grant()], () => async () => Response.json(catalog()))
+  const entry = { revision: "rev-1", items: new Map(catalog().items.map(item => [item.target.project_id, item])) }
+  registry.projectCatalogs.set("one", entry)
+  registry.sync([{ ...grant(), apiLevel: 144 }], () => async () => Response.json(catalog()))
+  assert.equal(registry.projectCatalogs.get("one"), entry)
+  registry.revoke("one")
+  assert.equal(registry.projectCatalogs.has("one"), false)
+  registry.projectCatalogs.set("one", entry)
+  registry.sync([], () => async () => Response.json(catalog()))
+  assert.equal(registry.projectCatalogs.size, 0)
+})
+
 
 test("captured bounded reads preserve all six modes and optional chat flags", async () => {
   const key={machine_id:"one",bot_id:"same/id"}

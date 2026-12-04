@@ -4813,10 +4813,14 @@ type ProjectAssistantBotSummary struct {
 
 	// Distinguishes a pending Bot question from a host-owned memory proposal. Absent
 	// on older sources.
-	PendingDecisionKind string                       `json:"pending_decision_kind,omitempty"`
-	PendingPermissions  int64                        `json:"pending_permissions"`
-	ReadCursor          ProjectAssistantReadCursor   `json:"read_cursor"`
-	Source              ProjectAssistantSourceStatus `json:"source"`
+	PendingDecisionKind string `json:"pending_decision_kind,omitempty"`
+	PendingPermissions  int64  `json:"pending_permissions"`
+
+	// Display label for a non-personal Bot's registered Project when known. Absent on
+	// personal Bots, unknown Projects, or older sources.
+	ProjectLabel string                       `json:"project_label,omitempty"`
+	ReadCursor   ProjectAssistantReadCursor   `json:"read_cursor"`
+	Source       ProjectAssistantSourceStatus `json:"source"`
 
 	// The Bot’s own chat activity, independent of background work, unread count and
 	// source connection. Optional for older daemons.

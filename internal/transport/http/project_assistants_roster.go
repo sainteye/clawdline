@@ -102,7 +102,7 @@ func (h *projectAssistantHTTP) rosterEvents(w http.ResponseWriter, r *http.Reque
 	// lose even that trailer; EOF never means the last cursor was applied.
 	defer func() { w.Header().Set("X-Clawdline-Roster-Error", string(pa.CursorExpired)) }()
 	write := func(frame pa.RosterFrame, fence, authority func(context.Context) error) error {
-		wire, err := paWireRosterFrame(frame)
+		wire, err := h.wireRosterFrame(frame)
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func (h *projectAssistantHTTP) rosterEvents(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-func paWireRosterFrame(frame pa.RosterFrame) (contract.ProjectAssistantRosterFrame, error) {
+func paWireRosterFrame(frame pa.RosterFrame, labels map[string]string) (contract.ProjectAssistantRosterFrame, error) {
 	out := contract.ProjectAssistantRosterFrame{Type: contract.ProjectAssistantRosterFrameType(frame.Type), Cursor: frame.Cursor, SourceEpoch: frame.SourceEpoch}
 	valid := false
 	for _, kind := range contract.ProjectAssistantRosterFrameTypeValues {
@@ -201,6 +201,7 @@ func paWireRosterFrame(frame pa.RosterFrame) (contract.ProjectAssistantRosterFra
 			if err != nil {
 				return out, err
 			}
+			applyProjectLabel(&summary, labels)
 			row.Summary = &summary
 		}
 		out.Changes = append(out.Changes, row)

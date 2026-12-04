@@ -305,7 +305,7 @@ export function useProjectAssistantsHost({registry: supplied, apiLevel, connecti
   const [ox,oy] = windowOrigin.current.split(" "), panel = useBotsWindowViewport(opened)
   const content = opened ? <section data-page-view="project-assistants" aria-label="Bots" className="pa-window" ref={panel} data-closing={closing || undefined}
     style={{position:"fixed",inset:0,zIndex:1000,height:"100dvh",["--pa-ox" as string]:ox,["--pa-oy" as string]:oy}}>
-    <Bots key={entry} {...roster.recovery} onRosterObserved={observeCompletions} onRosterUnavailable={registry.reportRosterScreen} sources={sources} connection={connection} language={language} accountKey={registry.accountKey} readerID={registry.readerID}
+    <Bots key={entry} {...roster.recovery} catalogCache={registry.projectCatalogs} onRosterObserved={observeCompletions} onRosterUnavailable={registry.reportRosterScreen} sources={sources} connection={connection} language={language} accountKey={registry.accountKey} readerID={registry.readerID}
       viewState={registry.viewState} openBot={target ?? undefined} voiceShortcut={voiceShortcut} returnFocus={opener.current} manageHistory onClose={close}
       onOpenWork={(work, view) => {
         const target = assistantWorkTarget(work)

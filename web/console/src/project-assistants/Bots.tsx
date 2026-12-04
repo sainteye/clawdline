@@ -4,7 +4,7 @@ import type { ConnectionLightState } from "../connection-state"
 import type { RosterFailure, RosterScreenEvidence, SourceClient } from "./client"
 import { authorized, command, errorCode, rosterReadCode, botFromFragment } from "./client"
 import { pushTarget } from "./decision-focus"
-import {useProjectCatalog} from "./project-catalog"
+import {useProjectCatalog,type ProjectCatalogCache} from "./project-catalog"
 import { markConversationRead, canMarkConversationRead, hasUnreadNews } from "./conversation-read"
 import { rosterIcon } from "./roster-icons"
 import { useRosterFeedback } from "./roster-feedback"
@@ -40,6 +40,7 @@ type CachedRoster = Readonly<Record<string, {revision:string;items:readonly W.Pr
 
 export interface BotsProps {
   cachedRoster?:CachedRoster
+  catalogCache?:ProjectCatalogCache
   onRosterRefused?:(source:SourceClient)=>void
   onRosterUnavailable?:(evidence:RosterScreenEvidence)=>void
   /** completeSources: sources whose whole unfiltered roster is loaded, so the host badge can adopt it. */
@@ -158,7 +159,8 @@ function rosterIsLoading(connection:ConnectionLightState,readable:boolean,source
 }
 
 function retryInterruptedRoster(sources:readonly SourceClient[],pages:SourcePages,live:ReadonlyMap<SourceClient,()=>void>,
-  snapshots:ReadonlyMap<SourceClient,(append?:boolean)=>Promise<void>>) {
+  snapshots:ReadonlyMap<SourceClient,(append?:boolean)=>Promise<void>>,wakeCatalog?:()=>void) {
+  wakeCatalog?.()
   for(const source of sources){
     const page=pages[source.machineID]
     if(page?.revision!==source.authorizationRevision||!retryableSourceError(page.error))continue
@@ -168,7 +170,7 @@ function retryInterruptedRoster(sources:readonly SourceClient[],pages:SourcePage
   }
 }
 
-export function Bots({sources,cachedRoster,onRosterRefused,connection="live",onClose,language="en",accountKey,readerID,viewState,returnFocus,onOpenWork,onRosterObserved,onRosterUnavailable,manageHistory=false,onSelectionChange,voiceShortcut=0,openBot}:BotsProps) {
+export function Bots({sources,cachedRoster,catalogCache,onRosterRefused,connection="live",onClose,language="en",accountKey,readerID,viewState,returnFocus,onOpenWork,onRosterObserved,onRosterUnavailable,manageHistory=false,onSelectionChange,voiceShortcut=0,openBot}:BotsProps) {
   const w=words(language),[selected,setSelected]=useState<string|null>(null),[typed,setQuery]=useState(""),query=useSettledQuery(typed),[machine,setMachine]=useState("")
   const [pages,setPages]=useState<SourcePages>({}),[creating,setCreating]=useState(false),[botsSettings,setBotsSettings]=useState(false)
   const {rosterRetry,refreshRoster}=useManualRosterRefresh(sources,pages)
@@ -197,7 +199,8 @@ export function Bots({sources,cachedRoster,onRosterRefused,connection="live",onC
   sourceRef.current=sources;closeRef.current=onClose;selectRef.current=onSelectionChange
   const current=useCallback(()=>sourceRef.current,[])
   const authorization=sources.map(s=>JSON.stringify([s.machineID,s.authorizationRevision])).join("|")
-  const {projectNames,projectIcons}=useProjectCatalog(sources,current,authorization,connection,rosterRetry)
+  const {allItems,cachedSources}=visibleRoster(sources,cachedRoster,pages),known=useKnownBots(allItems,cachedRoster,sources,!!query.trim())
+  const {projectNames,projectIcons,wakeCatalog}=useProjectCatalog(sources,current,authorization,connection,rosterRetry,catalogCache,allItems)
   const namespace=accountKey??authorization
   const view=useMemo(()=>{if(viewState)return viewState;try{return createViewState(window.localStorage)}catch{return createViewState()}},[viewState,namespace])
   const historyID=useRef(typeof crypto!=="undefined"?crypto.randomUUID():"")
@@ -207,7 +210,6 @@ export function Bots({sources,cachedRoster,onRosterRefused,connection="live",onC
   const deniedSnapshots=useRef(new Set<SourceClient>())
   const connectionRef=useRef(connection);connectionRef.current=connection
   const pagesRef=useRef(pages);pagesRef.current=pages
-  const {allItems,cachedSources}=visibleRoster(sources,cachedRoster,pages),known=useKnownBots(allItems,cachedRoster,sources,!!query.trim())
   useEffect(()=>{
     const loaded=Object.entries(pages).filter(([id,p])=>!p.error&&sources.some(s=>s.machineID===id&&s.authorizationRevision===p.revision)).map(([id])=>id)
     if(loaded.length)onRosterObserved?.(allItems,loaded,completeRosterSources(pages,livePending,loaded))
@@ -354,8 +356,8 @@ export function Bots({sources,cachedRoster,onRosterRefused,connection="live",onC
     return()=>control.abort()
   },[sources,current,rosterRetry])
   useEffect(()=>{
-    if(connection==="live")retryInterruptedRoster(current(),pagesRef.current,rosterReconnects.current,snapshotLoaders.current)
-  },[connection,current])
+    if(connection==="live")retryInterruptedRoster(current(),pagesRef.current,rosterReconnects.current,snapshotLoaders.current,wakeCatalog)
+  },[connection,current,wakeCatalog])
   const writeHistory=(bot:string|null,group:string|null,replace:boolean,charter:CharterProject|null=null)=>{
     const current=history.state
     const depth=current?.paView===historyID.current?(current.paDepth??1):1

@@ -164,6 +164,14 @@ func TestBotReadsCrossContentRailWithTranscriptAuthorityAndProof(t *testing.T) {
 			path: "/v1/project-assistants",
 		},
 		{
+			name: "projects",
+			body: map[string]any{
+				"type": "project-assistants.projects", "session": MachineReplySession, "request": "bot-projects-1",
+				"machine_id": "mac-01", "cursor": "", "page_size": 100,
+			},
+			path: "/v1/project-assistant-targets",
+		},
+		{
 			name: "group-history",
 			body: map[string]any{
 				"type": "project-assistants.group-history", "session": MachineReplySession, "request": "bot-gh-1",
