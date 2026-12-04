@@ -242,6 +242,7 @@ fi
 
 python3 - "$repo" "$inventory" "$mode" "$target" "$root_worktrees" <<'PY'
 import json
+import shutil
 import os
 import re
 import subprocess
@@ -575,6 +576,43 @@ else:
             except FileNotFoundError:
                 pass
         print(f"removed (branch retained): {wt['path']}")
+
+    # Scoped pruning of stale .git/worktrees/<admin> records whose recorded
+    # checkout path lives strictly under Clawdline's known worktree roots and
+    # no longer exists on disk. Offline external checkouts are never touched.
+    pruned_admin = 0
+    common_dir = git("rev-parse", "--path-format=absolute", "--git-common-dir", check=False).stdout.strip()
+    admin_root = os.path.join(common_dir, "worktrees") if common_dir else ""
+    allowed_roots = [norm(os.path.join(state_root, "worktrees")), norm(root_worktrees)]
+    if admin_root and os.path.isdir(admin_root) and not os.path.islink(admin_root):
+        for entry in sorted(os.listdir(admin_root)):
+            admin_dir = os.path.join(admin_root, entry)
+            if not os.path.isdir(admin_dir) or os.path.islink(admin_dir):
+                continue
+            if os.path.exists(os.path.join(admin_dir, "locked")):
+                continue
+            gitdir_file = os.path.join(admin_dir, "gitdir")
+            if not os.path.isfile(gitdir_file) or os.path.islink(gitdir_file):
+                continue
+            try:
+                with open(gitdir_file, "r", encoding="utf-8") as fh:
+                    recorded = fh.readline().strip()
+            except OSError:
+                continue
+            if not recorded:
+                continue
+            checkout_dir = os.path.dirname(recorded)
+            if not any(checkout_dir.startswith(r + os.sep) for r in allowed_roots):
+                continue
+            if os.path.exists(checkout_dir):
+                continue
+            try:
+                shutil.rmtree(admin_dir)
+                pruned_admin += 1
+            except OSError:
+                pass
+    if pruned_admin:
+        print(f"pruned stale Clawdline worktree admin record(s): {pruned_admin}")
 
 print("summary: " + " ".join(f"{key}={value}" for key, value in counts.items()))
 if inventory.get("evidence_error"):

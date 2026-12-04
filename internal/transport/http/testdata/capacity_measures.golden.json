@@ -4586,6 +4586,11 @@
     "WindowSeconds": true
   },
   {
+    "Name": "resources.merged_branch_retention_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "resources.page_rows",
     "Known": true,
     "Note": true
@@ -4606,6 +4611,11 @@
     "Known": true,
     "Note": true,
     "WindowSeconds": true
+  },
+  {
+    "Name": "resources.root_worktree_retention_seconds",
+    "Known": true,
+    "Note": true
   },
   {
     "Name": "resources.scan_files",

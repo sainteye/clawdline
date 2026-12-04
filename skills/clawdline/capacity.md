@@ -938,10 +938,12 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `resources.disk_source_scan_files` | 2000000 | `rows` | `refuse` | `diagnostics` | — |
 | `resources.log_seconds` | 604800 | `seconds` | `rotate` | `diagnostics, sender` | — |
 | `resources.measurement_retry_seconds` | 5 | `seconds` | `coalesce` | `diagnostics, sender` | — |
+| `resources.merged_branch_retention_seconds` | 604800 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `resources.page_rows` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `resources.process_table_reads` | 4 | `rows` | `refuse` | `diagnostics` | — |
 | `resources.process_table_seconds` | 10 | `seconds` | `refuse` | `diagnostics` | — |
 | `resources.ready_seconds` | 60 | `seconds` | `expire` | `diagnostics, sender` | — |
+| `resources.root_worktree_retention_seconds` | 604800 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `resources.scan_files` | 262144 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `resources.scratch_seconds` | 86400 | `seconds` | `evict_oldest` | `diagnostics, sender` | — |
 | `resources.scratch_total_bytes` | 17179869184 | `bytes` | `evict_oldest` | `diagnostics, notice` | — |
