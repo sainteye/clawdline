@@ -1,27 +1,97 @@
 package http
 
 import (
+	"path/filepath"
+	"strings"
+
+	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func (s *Server) registeredProjectLabels() map[string]string {
-	registry, err := s.readProjectRegistry()
-	if err != nil || len(registry.Choices) == 0 {
+func (s *Server) registeredProjectLabels(ids []string) map[string]string {
+	if len(ids) == 0 {
 		return nil
 	}
-	labels := make(map[string]string, len(registry.Choices))
-	for _, choice := range registry.Choices {
-		labels[choice.ID] = choice.Label
+	wanted := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			wanted[id] = struct{}{}
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	rows, _, err := s.projectReaders().registry.Snapshot()
+	if err != nil || len(rows) == 0 || int64(len(rows)) > CapacityLimit(capacity.PlacesRegistered) {
+		return nil
+	}
+	labels := make(map[string]string, len(wanted))
+	seen := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		id := projects.PlaceID(row.Path)
+		if seen[id] {
+			return nil
+		}
+		seen[id] = true
+		if _, ok := wanted[id]; !ok {
+			continue
+		}
+		label := s.icons.Label(row.Path)
+		if strings.TrimSpace(label) == "" {
+			label = filepath.Base(row.Path)
+		}
+		if !validProjectLabel(label) {
+			return nil
+		}
+		labels[id] = label
 	}
 	return labels
 }
 
-func (h *projectAssistantHTTP) projectLabels() map[string]string {
-	if h.options.ProjectLabels == nil {
+func (h *projectAssistantHTTP) projectLabelsFor(ids []string) map[string]string {
+	if h.options.ProjectLabels == nil || len(ids) == 0 {
 		return nil
 	}
-	return h.options.ProjectLabels()
+	return h.options.ProjectLabels(ids)
+}
+
+func collectSummaryProjectIDs(items []pa.BotSummary) []string {
+	var ids []string
+	seen := make(map[string]struct{})
+	for _, item := range items {
+		scope := item.Bot.Project
+		if scope.Kind == pa.PersonalWorkspace || scope.ProjectID == "" {
+			continue
+		}
+		if _, ok := seen[scope.ProjectID]; ok {
+			continue
+		}
+		seen[scope.ProjectID] = struct{}{}
+		ids = append(ids, scope.ProjectID)
+	}
+	return ids
+}
+
+func collectRosterFrameProjectIDs(changes []pa.RosterChange) []string {
+	var ids []string
+	seen := make(map[string]struct{})
+	for _, change := range changes {
+		if change.Summary == nil {
+			continue
+		}
+		scope := change.Summary.Bot.Project
+		if scope.Kind == pa.PersonalWorkspace || scope.ProjectID == "" {
+			continue
+		}
+		if _, ok := seen[scope.ProjectID]; ok {
+			continue
+		}
+		seen[scope.ProjectID] = struct{}{}
+		ids = append(ids, scope.ProjectID)
+	}
+	return ids
 }
 
 func applyProjectLabel(summary *contract.ProjectAssistantBotSummary, labels map[string]string) {
@@ -34,10 +104,7 @@ func applyProjectLabel(summary *contract.ProjectAssistantBotSummary, labels map[
 }
 
 func (h *projectAssistantHTTP) wireListResponse(page pa.BotPage) (contract.ProjectAssistantListResponse, error) {
-	var labels map[string]string
-	if len(page.Items) > 0 {
-		labels = h.projectLabels()
-	}
+	labels := h.projectLabelsFor(collectSummaryProjectIDs(page.Items))
 	response := contract.ProjectAssistantListResponse{
 		ContractVersion: pa.ContractVersion,
 		Items:           make([]contract.ProjectAssistantBotSummary, len(page.Items)),
@@ -62,9 +129,6 @@ func (h *projectAssistantHTTP) wireListResponse(page pa.BotPage) (contract.Proje
 }
 
 func (h *projectAssistantHTTP) wireRosterFrame(frame pa.RosterFrame) (contract.ProjectAssistantRosterFrame, error) {
-	var labels map[string]string
-	if len(frame.Changes) > 0 {
-		labels = h.projectLabels()
-	}
+	labels := h.projectLabelsFor(collectRosterFrameProjectIDs(frame.Changes))
 	return paWireRosterFrame(frame, labels)
 }

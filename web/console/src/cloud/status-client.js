@@ -7,7 +7,7 @@ import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment, decodedC
 import { base64Bytes, bytesBase64, envelopeSigningBytes, importMasterSecret, openEnvelope, sealEnvelope, validateEnvelope } from "../legacy/js/net/cloud-crypto.js"
 import { classifyViewerError, viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
 import { statusInventoryIDs } from "./status-projection.ts"
-import { BOT_BASE_PENDING_WORDS, BOT_COMPRESSED_READ_WORDS, BOT_DIRECT_READ_WORDS, botFastReadLackKey, botFastReadLacked } from "./project-assistants-view-policy.ts"
+import { BOT_BASE_PENDING_WORDS, BOT_COMPRESSED_READ_WORDS, BOT_DIRECT_READ_WORDS, botFastReadCapability, botFastReadLackKey, botFastReadLacked } from "./project-assistants-view-policy.ts"
 
 const decoder = new TextDecoder()
 const STATUS = /^ss\/([^/]+)\/([^/]+)$/u
@@ -942,7 +942,7 @@ export class StatusCloudClient extends CatalogCloudClient {
 
   _botDirectReadEnabled(machine, type, body) {
     return isBotDirectRead(type, body) && !botFastReadLacked(this.machineLacks?.get(machine), "bot-direct-reads-v1", type) &&
-      this.machineDescriptor?.(machine)?.machine?.bot_direct_reads_v1 === true
+      botFastReadCapability("bot_direct_reads_v1", type, this.machineDescriptor?.(machine)?.machine)
   }
 
   /** Only explicitly capable peers and bounded decoders negotiate a new representation. */
@@ -950,11 +950,10 @@ export class StatusCloudClient extends CatalogCloudClient {
     let identity
     try { identity = this._sessionIdentity(value) } catch (error) { return Promise.reject(error) }
     const botCompressed = BOT_COMPRESSED_READ_WORDS.has(type)
-    const cap = botCompressed ? "bot_read_compression_v1" : "read_compression_v1"
     const lack = botCompressed ? botFastReadLackKey("bot-read-compression-v1", type) : "read-compression-v1"
     if (typeof DecompressionStream !== "function" || typeof answer !== "string" || (!COMPRESSED_READ_WORDS.has(type) && !botCompressed) || extra?.accept_encoding !== undefined ||
       (botCompressed ? botFastReadLacked(this.machineLacks?.get(identity.machine), "bot-read-compression-v1", type) : this.machineLacks?.get(identity.machine)?.has(lack)) ||
-      this.machineDescriptor?.(identity.machine)?.machine?.[cap] !== true) {
+      !(botCompressed ? botFastReadCapability("bot_read_compression_v1", type, this.machineDescriptor?.(identity.machine)?.machine) : this.machineDescriptor?.(identity.machine)?.machine?.read_compression_v1 === true)) {
       return this._readRepresentation(value,type,extra,answer,timeoutMs,readOptions)
     }
     return this._readRepresentation(value,type,{...extra,accept_encoding:"gzip-v1"},answer+READ_COMPRESSION_SUFFIX,timeoutMs,readOptions).catch(error=>{

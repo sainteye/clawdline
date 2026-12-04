@@ -84,6 +84,14 @@ export function botFastReadLacked(lacks: ReadonlySet<string> | undefined, base: 
   return !!lacks && (lacks.has(base) || lacks.has(botFastReadLackKey(base, word)))
 }
 
+export function botFastReadCapability(
+  base: "bot_direct_reads_v1" | "bot_read_compression_v1",
+  word: string,
+  machine: Record<string, unknown> | undefined,
+): boolean {
+  return machine?.[base] === true && (!BOT_WORD_SCOPED_FAST_READS.has(word) || machine?.bot_catalog_fast_reads_v1 === true)
+}
+
 export function isCloudViewSuccess(word: string, answer: unknown): boolean {
   return word === "project-assistants.view" && !!answer && typeof answer === "object" &&
     (answer as { contract_version?: unknown; head?: unknown }).contract_version === "project-assistants.v1" &&
