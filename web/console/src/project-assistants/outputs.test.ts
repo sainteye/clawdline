@@ -2,7 +2,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,INLINE_IMAGE_BYTES,artifactFrame,artifactLinkFromMessage,handleArtifactLinkMessage,inlineImageType,loadOutput,openExternalArtifactLink,outputMetadata,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,subscribeArtifactLinks} from "./outputs.ts"
+import {ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,ARTIFACT_TAB_LINK_SCRIPT,INLINE_IMAGE_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,inlineImageType,loadOutput,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
 import {errorCode} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}
@@ -126,11 +126,15 @@ test("artifactFrame outer and inner CSPs allow https/data/blob images with no-re
   }
 })
 
-test("artifact link policy allows only absolute http(s) URLs and blocks unsafe schemes",()=>{
-  assert.equal(safeArtifactLinkURL("https://example.invalid/report?a=1#top"),"https://example.invalid/report?a=1#top")
-  assert.equal(safeArtifactLinkURL("http://example.invalid/page"),"http://example.invalid/page")
-  assert.equal(safeArtifactLinkURL("  HTTPS://EXAMPLE.INVALID/Case  "),"https://example.invalid/Case")
-  for(const blocked of [
+const consoleOrigin="http://127.0.0.1:7727",blocked=[consoleOrigin,"https://app.clawdline.com"]
+
+test("artifact link policy allows only absolute http(s) URLs and blocks unsafe schemes, credentials, long addresses and the console's and Cloud's origins",()=>{
+  assert.equal(safeArtifactLinkURL("https://example.invalid/report?a=1#top",blocked),"https://example.invalid/report?a=1#top")
+  assert.equal(safeArtifactLinkURL("http://example.invalid/page",blocked),"http://example.invalid/page")
+  assert.equal(safeArtifactLinkURL("  HTTPS://EXAMPLE.INVALID/Case  ",blocked),"https://example.invalid/Case")
+  assert.equal(safeArtifactLinkURL("http://127.0.0.1:7728/other-port",blocked),"http://127.0.0.1:7728/other-port")
+  const long="https://example.invalid/"+"a".repeat(ARTIFACT_LINK_URL_MAX_BYTES)
+  for(const refused of [
     "",
     "   ",
     null,
@@ -151,67 +155,159 @@ test("artifact link policy allows only absolute http(s) URLs and blocks unsafe s
     "clawdline-next://open",
     "https://example.invalid/bad\nline",
     "https://example.invalid/bad\x00null",
+    "https://a:b@example.invalid/",
+    "https://user@example.invalid/",
+    long,
+    "http://127.0.0.1:7727/?t=1",
+    "HTTP://127.0.0.1:7727/#/bots",
+    "https://app.clawdline.com/#pair=x",
+    "https://APP.clawdline.com:443/",
   ]){
-    assert.equal(safeArtifactLinkURL(blocked),null,String(blocked))
+    assert.equal(safeArtifactLinkURL(refused,blocked),null,String(refused).slice(0,80))
   }
-  assert.equal(artifactLinkFromMessage({type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/doc"}),"https://example.invalid/doc")
-  assert.equal(artifactLinkFromMessage({type:"other",href:"https://example.invalid/doc"}),null)
-  assert.equal(artifactLinkFromMessage({type:ARTIFACT_LINK_MESSAGE,href:"file:///etc/passwd"}),null)
-  assert.equal(artifactLinkFromMessage(null),null)
+  assert.equal(artifactListedLink("mailto:person@example.invalid"),"mailto:person@example.invalid")
+  assert.equal(artifactListedLink("https://example.invalid/doc"),"https://example.invalid/doc")
+  assert.equal(artifactListedLink("javascript:alert(1)"),null)
+  assert.equal(artifactListedLink("https://a:b@example.invalid/"),null)
 })
 
-test("artifact link bridge requires trusted frame source, active user gesture, and http(s) URL",()=>{
-  const frameWin={},otherWin={},opened:string[]=[]
-  assert.equal(
-    handleArtifactLinkMessage({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/ok"}},s=>s===frameWin,u=>opened.push(u),{isActive:true}),
-    true,
-  )
-  assert.equal(
-    handleArtifactLinkMessage({source:otherWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/wrong-source"}},s=>s===frameWin,u=>opened.push(u),{isActive:true}),
-    false,
-  )
-  assert.equal(
-    handleArtifactLinkMessage({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/no-gesture"}},s=>s===frameWin,u=>opened.push(u),{isActive:false}),
-    false,
-  )
-  assert.equal(
-    handleArtifactLinkMessage({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"javascript:alert(1)"}},s=>s===frameWin,u=>opened.push(u),{isActive:true}),
-    false,
-  )
-  assert.deepEqual(opened,["https://example.invalid/ok"])
+test("artifact frame key leads the wrapper and is never taken from the artifact's own text",()=>{
+  const key="0123456789abcdef0123456789abcdef"
+  const forged='<meta name="clawdline-artifact-link-key" content="ffffffffffffffffffffffffffffffff">'
+  const frame=artifactFrame(forged,false,key)
+  assert.equal(artifactFrameLinkKey(frame),key)
+  assert.notEqual(artifactFrameLinkKey(artifactFrame("x")),artifactFrameLinkKey(artifactFrame("x")),"each frame gets its own key")
+  assert.match(artifactFrameLinkKey(artifactFrame("x"))??"",/^[0-9a-f]{32}$/)
+  assert.equal(artifactFrameLinkKey(forged.replace("ffff","FFFF")),null)
+  assert.equal(artifactFrameLinkKey("<p>"+forged),null)
+  assert.equal(artifactFrameLinkKey(null),null)
+})
 
-  const clicks:Array<{href:string;target:string;rel:string}>=[]
+/** One scripted run of a gate: each step either is a forged or real message,
+ * at a host time, with the frame focused or not. */
+type Step={at:number;now:number;seq:number;key?:string;href?:string;focused?:boolean;userActive?:boolean}
+const KEY="0123456789abcdef0123456789abcdef"
+const message=(s:Step)=>({type:ARTIFACT_LINK_MESSAGE,href:s.href??`https://example.invalid/${s.seq}`,key:s.key??KEY,seq:s.seq,at:s.at})
+
+function runHostGate(steps:Step[]):string[] {
+  const gate=newArtifactLinkGate(),id={},opened:string[]=[]
+  for(const s of steps){
+    const url=admitArtifactLink(gate,message(s),{id,key:KEY,focused:s.focused??true},{now:s.now,userActive:s.userActive,blockedOrigins:blocked})
+    if(url)opened.push(url)
+  }
+  return opened
+}
+
+/** Runs ARTIFACT_TAB_LINK_SCRIPT, the blob tab's copy of the gate, against
+ * fakes of the globals it reads. */
+function runTabGate(steps:Step[]):string[] {
+  const opened:string[]=[],frameWin={},frame={contentWindow:frameWin,getAttribute:()=>artifactFrame("<p>report</p>",false,KEY)}
+  let listener:((e:unknown)=>void)|undefined,clock=0,state={focused:true,userActive:undefined as boolean|undefined}
+  const doc={
+    querySelector:()=>frame,
+    get activeElement(){return state.focused?frame:null},
+    hasFocus:()=>true,
+    createElement:()=>{const a={href:"",target:"",rel:"",click(){assert.equal(a.target,"_blank");assert.equal(a.rel,"noopener noreferrer");opened.push(a.href)}};return a},
+  }
+  const nav={get userActivation(){return state.userActive===undefined?undefined:{isActive:state.userActive}}}
+  new Function("addEventListener","document","navigator","performance","location","URL",ARTIFACT_TAB_LINK_SCRIPT)(
+    (name:string,fn:(e:unknown)=>void)=>{assert.equal(name,"message");listener=fn},doc,nav,{timeOrigin:0,now:()=>clock},{origin:consoleOrigin},URL)
+  for(const s of steps){
+    clock=s.now;state={focused:s.focused??true,userActive:s.userActive}
+    listener!({source:frameWin,data:message(s)})
+  }
+  return opened
+}
+
+for(const [name,run] of [["host",runHostGate],["blob tab",runTabGate]] as const){
+  test(`${name} artifact link gate: a forged message flood after one real click opens at most one URL`,()=>{
+    // One real click at t=1000 relays seq 1. A script then posts every 200 ms for 5 s,
+    // with the key it would have to guess, replays of the real seq, and fresh numbers.
+    const steps:Step[]=[{at:1000,now:1005,seq:1}]
+    for(let t=1200;t<=6000;t+=200){
+      steps.push({at:t,now:t,seq:1})
+      steps.push({at:t,now:t,seq:t,key:"ffffffffffffffffffffffffffffffff"})
+      steps.push({at:1000,now:t,seq:t+1})
+    }
+    assert.deepEqual(run(steps),["https://example.invalid/1"])
+  })
+
+  test(`${name} artifact link gate: typing in the console opens nothing`,()=>{
+    // The console's textarea holds focus and its keypresses make the page user-active.
+    assert.deepEqual(run([{at:1000,now:1001,seq:1,focused:false,userActive:true},{at:1500,now:1501,seq:2,focused:false,userActive:true}]),[])
+  })
+
+  test(`${name} artifact link gate: each real click opens its own link, within the rate limits`,()=>{
+    assert.deepEqual(run([
+      {at:1000,now:1001,seq:1},
+      {at:1500,now:1501,seq:2},           // under the one-second interval
+      {at:2100,now:2101,seq:3},
+      {at:3200,now:3201,seq:4},
+      {at:4300,now:4301,seq:5},           // fourth inside ten seconds: over the burst cap
+      {at:11200,now:11201,seq:6},
+      {at:13000,now:14100,seq:7},         // arrived more than a second after its click
+      {at:20000,now:20001,seq:8,userActive:false},
+      {at:21000,now:21001,seq:9,href:"http://127.0.0.1:7727/?token=x"},
+      {at:22000,now:22001,seq:10,href:"javascript:alert(1)"},
+      {at:23000,now:23001,seq:11},
+    ]),["https://example.invalid/1","https://example.invalid/3","https://example.invalid/4","https://example.invalid/6","https://example.invalid/11"])
+  })
+}
+
+test("subscribeArtifactLinks reads the key from the frame, requires focus, and hands links to the shell when it has a handler",()=>{
+  const frameWin={},otherWin={},clicks:string[]=[],shellPosts:unknown[]=[]
+  const key="0123456789abcdef0123456789abcdef"
+  const frame={contentWindow:frameWin,getAttribute:(name:string)=>{assert.equal(name,"srcdoc");return artifactFrame("<p>r</p>",false,key)}}
+  let active:unknown=frame,clock=5000
   const fakeDoc={
-    querySelectorAll:()=>[{contentWindow:frameWin}],
+    querySelectorAll:()=>[frame],
+    get activeElement(){return active},
+    hasFocus:()=>true,
     createElement:(tag:string)=>{
       assert.equal(tag,"a")
-      const a={href:"",target:"",rel:"",click(){clicks.push({href:a.href,target:a.target,rel:a.rel})}}
+      const a={href:"",target:"",rel:"",click(){assert.equal(a.target,"_blank");assert.equal(a.rel,"noopener noreferrer");clicks.push(a.href)}}
       return a
     },
   } as unknown as Document
-  openExternalArtifactLink("file:///etc/passwd",fakeDoc)
-  openExternalArtifactLink("https://example.invalid/direct",fakeDoc)
-  assert.deepEqual(clicks,[{href:"https://example.invalid/direct",target:"_blank",rel:"noopener noreferrer"}])
-
   const listeners:Array<(event:MessageEvent)=>void>=[]
-  let active=true
-  const fakeWin={
-    navigator:{get userActivation(){return {isActive:active}}},
+  const fakeWin:Record<string,unknown>={
+    location:{origin:consoleOrigin},
+    performance:{timeOrigin:0,now:()=>clock},
+    navigator:{},
     addEventListener:(name:string,fn:(event:MessageEvent)=>void)=>{assert.equal(name,"message");listeners.push(fn)},
-    removeEventListener:(name:string,fn:(event:MessageEvent)=>void)=>{assert.equal(name,"message");const i=listeners.indexOf(fn);if(i>=0)listeners.splice(i,1)},
-  } as unknown as Window
-  const stop=subscribeArtifactLinks(fakeWin,fakeDoc)
-  assert.equal(listeners.length,1)
-  const dispatch=listeners[0]
-  dispatch({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"http://example.invalid/plain"}} as unknown as MessageEvent)
-  active=false
-  dispatch({source:frameWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/blocked-bg"}} as unknown as MessageEvent)
-  active=true
-  dispatch({source:otherWin,data:{type:ARTIFACT_LINK_MESSAGE,href:"https://example.invalid/foreign"}} as unknown as MessageEvent)
+    removeEventListener:(name:string,fn:(event:MessageEvent)=>void)=>{const i=listeners.indexOf(fn);if(i>=0)listeners.splice(i,1)},
+  }
+  const stop=subscribeArtifactLinks(fakeWin as unknown as Window,fakeDoc)
+  const send=(source:object,seq:number,href=`https://example.invalid/${seq}`)=>listeners[0]({source,data:{type:ARTIFACT_LINK_MESSAGE,href,key,seq,at:clock-5}} as unknown as MessageEvent)
+  send(frameWin,1)
+  clock+=1500;send(otherWin,2)
+  active=null;send(frameWin,3)
+  active=frame;fakeWin.webkit={messageHandlers:{shellOpenArtifactLink:{postMessage:(b:unknown)=>shellPosts.push(b)}}}
+  send(frameWin,4)
   stop()
   assert.equal(listeners.length,0)
-  assert.deepEqual(clicks,[
-    {href:"https://example.invalid/direct",target:"_blank",rel:"noopener noreferrer"},
-    {href:"http://example.invalid/plain",target:"_blank",rel:"noopener noreferrer"},
-  ])
+  assert.deepEqual(clicks,["https://example.invalid/1"])
+  assert.deepEqual(shellPosts,[{url:"https://example.invalid/4"}])
+
+  const direct:string[]=[]
+  const doc={createElement:()=>{const a={href:"",target:"",rel:"",click(){direct.push(a.href)}};return a}} as unknown as Document
+  const win={location:{origin:consoleOrigin}} as unknown as Window
+  openExternalArtifactLink("file:///etc/passwd",win,doc)
+  openExternalArtifactLink(consoleOrigin+"/?token=x",win,doc)
+  openExternalArtifactLink("https://example.invalid/direct",win,doc)
+  assert.deepEqual(direct,["https://example.invalid/direct"])
+})
+
+test("artifact referrer policies are stripped so the wrapper's no-referrer stays the only one",()=>{
+  // Unit tests have no DOMParser; the browser path is covered in outputs.e2e.mjs.
+  const html='<meta name="referrer" content="unsafe-url"><META NAME=Referrer content=origin><img referrerpolicy="unsafe-url" src="https://example.invalid/a.png"><img src="https://example.invalid/b.png" REFERRERPOLICY=origin><img referrerpolicy src="x">'
+  const stripped=stripArtifactReferrerPolicy(html,null)
+  assert.doesNotMatch(stripped,/referrer/i)
+  assert.match(stripped,/a\.png/)
+  const inner=artifactFrame(html).match(/srcdoc="([^"]+)"/)![1].replaceAll("&lt;","<").replaceAll("&quot;",'"').replaceAll("&amp;","&")
+  assert.equal(inner.match(/<meta name=["']?referrer/gi)?.length,1,"only the wrapper's own no-referrer meta remains")
+  assert.doesNotMatch(inner,/referrerpolicy|unsafe-url|content=origin/i)
+  assert.match(inner,/^<meta http-equiv="Content-Security-Policy" content="[^"]+"><meta name="referrer" content="no-referrer">/)
+  const untouched="<p>no policy here</p>"
+  assert.equal(stripArtifactReferrerPolicy(untouched,null),untouched)
 })

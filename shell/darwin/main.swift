@@ -497,6 +497,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         content.add(WeakMessageHandler(self), name: "shellAgentSetup")
         content.add(WeakMessageHandler(self), name: "shellRestartApp")
         content.add(WeakMessageHandler(self), name: "shellCloudPair")
+        content.add(WeakMessageHandler(self), name: "shellOpenArtifactLink")
         // Local Settings uses the same native confirmations as Cloud. Each
         // view's handler trusts only its own origin, including the local port.
         content.addScriptMessageHandler(
@@ -942,6 +943,21 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             cloud.load(link)
             return
         }
+        // A link the console admitted from an artifact (subscribeArtifactLinks
+        // in outputs.ts). It always goes to the person's browser, never into
+        // this window, so an artifact cannot open a console page with the token.
+        if message.name == "shellOpenArtifactLink" {
+            guard message.frameInfo.isMainFrame, message.webView === web,
+                  let page = web.url, isConsole(page),
+                  let body = message.body as? [String: String],
+                  let raw = body["url"], let link = URL(string: raw), artifactLinkMayLeave(link) else {
+                shellLog("browser: refused an artifact link")
+                return
+            }
+            shellLog("browser: an artifact link to \(link.host ?? "?"); handing it to the browser")
+            NSWorkspace.shared.open(link)
+            return
+        }
         if message.name == "shellSettings" {
             settingsMessage(message)
             return
@@ -1275,9 +1291,11 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         // No target frame means a new window, which `createWebViewWith` in
         // Microphone.swift answers. Enforce the scheme boundary before it can
         // reach `NSWorkspace.shared.open`: only `http:` and `https:` may leave
-        // the app, never `file:`, `javascript:`, `data:` or custom schemes.
+        // the app, plus `mailto:` that the console's own page lists, never
+        // `file:`, `javascript:`, `data:` or custom schemes.
         guard let frame = action.targetFrame else {
-            if isConsole(url) || scheme == "http" || scheme == "https" {
+            if isConsole(url) || scheme == "http" || scheme == "https"
+                || (scheme == "mailto" && startedByMainFrame(action)) {
                 decisionHandler(.allow)
             } else {
                 shellLog("browser: refused new window \(url.absoluteString) — only http(s) links may open")

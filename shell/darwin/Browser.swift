@@ -397,6 +397,23 @@ func isCloud(_ url: URL) -> Bool {
     return url.port == cloudHome.port
 }
 
+/// Whether a link an artifact relayed may leave for the person's browser:
+/// `http(s)` only, no credentials, at most 8 KiB (ARTIFACT_LINK_URL_MAX_BYTES
+/// in web/console/src/project-assistants/outputs.ts), and never the console's
+/// or Cloud's own pages, which this app would load in its own windows.
+func artifactLinkMayLeave(_ url: URL) -> Bool {
+    guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+    guard url.user == nil, url.password == nil, url.absoluteString.utf8.count <= 8192 else { return false }
+    return !isConsole(url) && !isCloud(url)
+}
+
+/// Whether a navigation action was started by a window's main frame. An
+/// iframe's request for a new window is never loaded as one of this app's
+/// pages.
+func startedByMainFrame(_ action: WKNavigationAction) -> Bool {
+    (action.sourceFrame as WKFrameInfo?)?.isMainFrame == true
+}
+
 /// The Cloud console, in a store of its own.
 ///
 /// It has its own delegates rather than the shell's: the shell's hand the
@@ -639,6 +656,12 @@ final class CloudWeb: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard let url = action.request.url, url.scheme == "http" || url.scheme == "https",
               !isConsole(url) else { return nil }
         if isCloud(url) {
+            // Only Cloud's own page may open a Cloud page here; a frame inside
+            // it (an artifact) may not aim this tab.
+            guard startedByMainFrame(action) else {
+                shellLog("cloud: refused a Cloud window a subframe asked for")
+                return nil
+            }
             view.load(URLRequest(url: url))
         } else {
             shellLog("cloud: a new window at \(url.absoluteString); handing it to the browser")

@@ -8,7 +8,7 @@ import type {SourceClient} from "./client"
 import {errorCode} from "./client"
 import {catalogWord} from "../catalog"
 import {DOCUMENT_MAX_BYTES} from "../legacy/js/net/document-links.js"
-import {ARTIFACT_CSP,ARTIFACT_TAB_LINK_SCRIPT,artifactFrame,loadOutput,safeArtifactLinkURL,sniffImageBlob,subscribeArtifactLinks} from "./outputs"
+import {ARTIFACT_CSP,ARTIFACT_TAB_LINK_SCRIPT,artifactFrame,artifactListedLink,loadOutput,sniffImageBlob,subscribeArtifactLinks} from "./outputs"
 import {loadInput} from "./inputs"
 import type {LibraryItem} from "./library-items"
 import type {Words} from "./words"
@@ -100,7 +100,7 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
       if(output)onResolved?.(output)
       const inert=document.createElement("template")
       inert.innerHTML=html
-      const links=[...new Set([...inert.content.querySelectorAll("a[href]")].map(a=>safeArtifactLinkURL(a.getAttribute("href"))).filter((h):h is string=>h!==null))]
+      const links=[...new Set([...inert.content.querySelectorAll("a[href]")].map(a=>artifactListedLink(a.getAttribute("href"))).filter((h):h is string=>h!==null))]
       previewURL=previewObjectURL(blob,pictureType,isPDF)
       setValue({blob,name:loadedName,html,links,pictureURL:pictureType?previewURL:"",pdfURL:isPDF?previewURL:"",markdown,output})
     })().catch(e=>{if(!control.signal.aborted)setError(errorCode(e))})
