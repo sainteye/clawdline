@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -750,4 +751,242 @@ func TestBotCloseChildAuditsAndClosesLandedOrNoChangeSession(t *testing.T) {
 			}
 		})
 	}
+}
+
+type autoCloseProbingCloud struct {
+	mu         sync.Mutex
+	watching   bool
+	afterProbe bool
+	probeCalls int
+	probedID   string
+}
+
+func (c *autoCloseProbingCloud) Status() cloudtransport.Status {
+	return cloudtransport.Status{Enabled: true}
+}
+
+func (c *autoCloseProbingCloud) MayHaveSessionViewer(_ string, _ time.Duration) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.watching
+}
+
+func (c *autoCloseProbingCloud) ProbeSessionViewer(_ context.Context, id string, _ time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.probeCalls++
+	c.probedID = id
+	c.watching = c.afterProbe
+}
+
+func TestWorkAutoCloseProbesStaleCloudViewerBeforeClosing(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		afterProbe bool
+		viaBot     bool
+		wantClose  int
+	}{
+		{name: "auto-close probes stale receipt and closes when unwatched", afterProbe: false, wantClose: 1},
+		{name: "auto-close probes stale receipt and keeps open when watched", afterProbe: true, wantClose: 0},
+		{name: "bot close probes stale receipt and closes when unwatched", afterProbe: false, viaBot: true, wantClose: 1},
+		{name: "bot close probes stale receipt and keeps open when watched", afterProbe: true, viaBot: true, wantClose: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, repo, w, base := autoCloseFixture(t)
+			s.broker.CloseBotChild = s.closeBotChild
+			autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+			cloud := &autoCloseProbingCloud{watching: true, afterProbe: tc.afterProbe}
+			cloudLines.Store(s.cfg.Dir, cloud)
+			t.Cleanup(func() { cloudLines.Delete(s.cfg.Dir) })
+			if tc.viaBot {
+				key := pa.BotKey{MachineID: "m", BotID: "fixture-bot"}
+				scope := pa.ProjectScope{MachineID: "m", ProjectID: "proj", CanonicalID: "canon", Kind: pa.RepositoryProject}
+				fence := pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "bind", Generation: 1}
+				auth, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{
+					Current: func(context.Context, pa.BotKey) (orchestrator.AssistantCurrent, error) {
+						return orchestrator.AssistantCurrent{
+							Fence:        fence,
+							Source:       pa.SourceStatus{MachineID: "m", State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive},
+							Feature:      pa.FeatureState{Enabled: true},
+							Project:      pa.ProjectResolution{Scope: scope, Directory: repo, Current: true, Available: true},
+							ActiveTurnID: "turn", DispatchAllowed: true, Assistant: "claude",
+						}, nil
+					},
+					Clock: time.Now,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.broker.AssistantAuthority = auth
+				actor, err := auth.Issue(t.Context(), fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
+				if err != nil {
+					t.Fatal(err)
+				}
+				c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+					r.State, r.Landing = orchestrator.StateBriefed, nil
+					r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+					r.AssistantOwner = &orchestrator.AssistantOwner{Fence: fence}
+					r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+					r.Result = &taskdir.Result{Status: "success", ReportRound: 1, Summary: "Done.", Close: &session.ReportClose{Decision: "ready"}}
+				})
+				if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1); err != nil {
+					t.Fatalf("AssistantCloseWork: %v", err)
+				}
+			} else {
+				autoCloseInsertTask(t, s, p, repo, w, base, nil)
+				s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
+			}
+			if cloud.probeCalls == 0 || cloud.probedID != p.s.ID {
+				t.Fatalf("probeCalls=%d probedID=%q, want >=1 for %q", cloud.probeCalls, cloud.probedID, p.s.ID)
+			}
+			if p.closeCalls != tc.wantClose {
+				t.Fatalf("closeCalls=%d, want %d", p.closeCalls, tc.wantClose)
+			}
+		})
+	}
+}
+
+func TestWorkAutoCloseClosesCleanedUpLandedAndReadOnlyChildren(t *testing.T) {
+	t.Run("landed child closes after worktree and branch are removed", func(t *testing.T) {
+		s, p, repo, w, base := autoCloseFixture(t)
+		autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+		autoCloseInsertTask(t, s, p, repo, w, base, nil)
+		autoCloseGit(t, repo, "worktree", "remove", w)
+		autoCloseGit(t, repo, "branch", "-d", autoCloseBranch)
+		s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
+		if p.closeCalls != 1 {
+			t.Fatalf("cleaned-up landed child was not closed: %d (refusal=%q)", p.closeCalls, autoCloseReason(t, s, "session.auto_close_refused", p.s.ID))
+		}
+		if got := autoCloseReason(t, s, "session.auto_closed", p.s.ID); got != "landed_and_safe" {
+			t.Fatalf("close reason = %q, want landed_and_safe", got)
+		}
+	})
+
+	t.Run("nothing_to_land child closes after worktree and branch are removed", func(t *testing.T) {
+		s, p, repo, w, base := autoCloseFixture(t)
+		autoCloseGit(t, w, "reset", "--hard", base)
+		autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+			r.Worktree.Head = base
+			r.Landing = &orchestrator.Landing{State: orchestrator.LandingNothingToLand, At: r.FinishedAt}
+		})
+		autoCloseGit(t, repo, "worktree", "remove", w)
+		autoCloseGit(t, repo, "branch", "-d", autoCloseBranch)
+		s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
+		if p.closeCalls != 1 {
+			t.Fatalf("cleaned-up nothing_to_land child was not closed: %d (refusal=%q)", p.closeCalls, autoCloseReason(t, s, "session.auto_close_refused", p.s.ID))
+		}
+	})
+
+	t.Run("landed child whose commit is no longer on main stays open after branch removal", func(t *testing.T) {
+		s, p, repo, w, base := autoCloseFixture(t)
+		autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+		autoCloseInsertTask(t, s, p, repo, w, base, nil)
+		autoCloseGit(t, repo, "worktree", "remove", w)
+		autoCloseGit(t, repo, "branch", "-d", autoCloseBranch)
+		autoCloseGit(t, repo, "reset", "--hard", base)
+		s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
+		if p.closeCalls != 0 {
+			t.Fatalf("unmerged commit closed: %d", p.closeCalls)
+		}
+		if got := autoCloseReason(t, s, "session.auto_close_refused", p.s.ID); got != "work_commit_not_on_target" {
+			t.Fatalf("refusal = %q, want work_commit_not_on_target", got)
+		}
+	})
+
+	t.Run("awaiting_dispatcher child merged and cleaned up settles review, records landed, and closes", func(t *testing.T) {
+		s, p, repo, w, base := autoCloseFixture(t)
+		c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+			r.State, r.Landing = orchestrator.StateBriefed, nil
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+			r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+			r.Result.ReportRound = 1
+		})
+		autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+		autoCloseGit(t, repo, "worktree", "remove", w)
+		autoCloseGit(t, repo, "branch", "-d", autoCloseBranch)
+		now := time.Now().Add(workAutoCloseIdleLimit)
+		s.workAutoClosePass(t.Context(), now, false)
+		r, _, err := s.broker.Record(t.Context(), c.id)
+		if err != nil || r.State != orchestrator.StateSuccess || r.Landing == nil || r.Landing.State != orchestrator.LandingLanded {
+			t.Fatalf("after review settle: state=%v landing=%+v err=%v", r.State, r.Landing, err)
+		}
+		if got := autoCloseReason(t, s, "session.auto_close_refused", p.s.ID); got != "" {
+			t.Fatalf("unexpected refusal during landing grace: %q", got)
+		}
+		s.workAutoClosePass(t.Context(), r.Landing.At.Add(workAutoCloseIdleLimit), false)
+		if p.closeCalls != 1 {
+			t.Fatalf("cleaned-up settled child did not close after grace: %d (refusal=%q)", p.closeCalls, autoCloseReason(t, s, "session.auto_close_refused", p.s.ID))
+		}
+	})
+
+	t.Run("awaiting_dispatcher child with deleted branch but unmerged commit stays open", func(t *testing.T) {
+		s, p, repo, w, base := autoCloseFixture(t)
+		c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+			r.State, r.Landing = orchestrator.StateBriefed, nil
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+			r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+			r.Result.ReportRound = 1
+		})
+		autoCloseGit(t, repo, "worktree", "remove", w)
+		autoCloseGit(t, repo, "branch", "-D", autoCloseBranch)
+		s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
+		r, _, err := s.broker.Record(t.Context(), c.id)
+		if err != nil || r.State != orchestrator.StateBriefed {
+			t.Fatalf("unmerged deleted-branch child changed state: state=%v err=%v", r.State, err)
+		}
+		if p.closeCalls != 0 {
+			t.Fatalf("unmerged deleted-branch child closed: %d", p.closeCalls)
+		}
+		if got := autoCloseReason(t, s, "session.auto_close_refused", p.s.ID); got != "work_commit_not_on_target" {
+			t.Fatalf("refusal = %q, want work_commit_not_on_target", got)
+		}
+	})
+
+	t.Run("bot close after merging and removing worktree and branch records landed and closes", func(t *testing.T) {
+		s, p, repo, w, base := autoCloseFixture(t)
+		s.broker.CloseBotChild = s.closeBotChild
+		key := pa.BotKey{MachineID: "m", BotID: "fixture-bot"}
+		scope := pa.ProjectScope{MachineID: "m", ProjectID: "proj", CanonicalID: "canon", Kind: pa.RepositoryProject}
+		fence := pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "bind", Generation: 1}
+		auth, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{
+			Current: func(context.Context, pa.BotKey) (orchestrator.AssistantCurrent, error) {
+				return orchestrator.AssistantCurrent{
+					Fence:        fence,
+					Source:       pa.SourceStatus{MachineID: "m", State: pa.SourceOnline, Readable: true, Writable: true, Fresh: true, Access: pa.Interactive},
+					Feature:      pa.FeatureState{Enabled: true},
+					Project:      pa.ProjectResolution{Scope: scope, Directory: repo, Current: true, Available: true},
+					ActiveTurnID: "turn", DispatchAllowed: true, Assistant: "claude",
+				}, nil
+			},
+			Clock: time.Now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.broker.AssistantAuthority = auth
+		actor, err := auth.Issue(t.Context(), fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+			r.State, r.Landing = orchestrator.StateBriefed, nil
+			r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{"work.txt"}
+			r.AssistantOwner = &orchestrator.AssistantOwner{Fence: fence}
+			r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+			r.Result = &taskdir.Result{Status: "success", ReportRound: 1, Summary: "Done.", Close: &session.ReportClose{Decision: "ready"}}
+		})
+		autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
+		autoCloseGit(t, repo, "worktree", "remove", w)
+		autoCloseGit(t, repo, "branch", "-d", autoCloseBranch)
+		if _, err := s.broker.AssistantCloseWork(t.Context(), actor, c.id, 1); err != nil {
+			t.Fatalf("AssistantCloseWork: %v", err)
+		}
+		r, _, err := s.broker.Record(t.Context(), c.id)
+		if err != nil || r.Landing == nil || r.Landing.State != orchestrator.LandingLanded {
+			t.Fatalf("after bot close: landing=%+v err=%v", r.Landing, err)
+		}
+		if p.closeCalls != 1 {
+			t.Fatalf("bot close calls = %d, want 1", p.closeCalls)
+		}
+	})
 }

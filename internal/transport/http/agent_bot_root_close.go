@@ -125,6 +125,7 @@ func (s *Server) closeBotChild(ctx context.Context, r orchestrator.Record) error
 	}
 	ctx, more := context.WithTimeout(ctx, closeBudget)
 	defer more()
+	s.refreshWorkAutoCloseViewer(ctx, audit.Target)
 	guarded := app.WithOperationCheck(ctx, func() error {
 		next, refusal := s.agentAuditClose(ctx, caller, terminal)
 		if refusal != nil && refusal.code == "session_not_found" {

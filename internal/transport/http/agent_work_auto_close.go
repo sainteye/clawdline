@@ -278,10 +278,12 @@ func (s *Server) settleWorkAutoCloseReview(ctx context.Context, c workAutoCloseC
 		"work_id": c.id, "conversation": c.conversation, "reason": "review_and_integration_finished",
 	})
 	if settled, _, rerr := s.broker.Record(ctx, c.id); rerr == nil && orchestrator.WorkAutoCloseChildReady(settled) {
-		next := c
-		next.review = false
-		next.link = orchestrator.AssistantWorkSnapshotOf(settled).Link
-		s.tryWorkAutoClose(ctx, next, now)
+		if settled.Landing.State == orchestrator.LandingNothingToLand || now.Sub(settled.Landing.At) >= workAutoCloseIdleLimit {
+			next := c
+			next.review = false
+			next.link = orchestrator.AssistantWorkSnapshotOf(settled).Link
+			s.tryWorkAutoClose(ctx, next, now)
+		}
 	}
 }
 
@@ -306,6 +308,7 @@ func (s *Server) tryWorkAutoClose(ctx context.Context, c workAutoCloseCandidate,
 		record("session.auto_close_refused", code)
 		return
 	}
+	s.refreshWorkAutoCloseViewer(ctx, audit.Target)
 	guarded := app.WithOperationCheck(ctx, func() error {
 		next, refusal := s.agentAuditClose(ctx, workAutoCloseActor, c.terminal)
 		switch {
@@ -362,6 +365,16 @@ func (c workAutoCloseCandidate) refusal(audit agentCloseAudit) string {
 		return "work_execution_not_idle_or_unknown"
 	default:
 		return ""
+	}
+}
+
+func (s *Server) refreshWorkAutoCloseViewer(ctx context.Context, row session.Session) {
+	if line, ok := cloudLines.Load(s.cfg.Dir); ok {
+		if probe, ok := line.(interface {
+			ProbeSessionViewer(context.Context, string, time.Duration)
+		}); ok {
+			probe.ProbeSessionViewer(ctx, row.ID, workAutoCloseViewLeaseLimit)
+		}
 	}
 }
 

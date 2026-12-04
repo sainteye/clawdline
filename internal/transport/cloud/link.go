@@ -866,7 +866,7 @@ func (l *Link) wire() error {
 	if err != nil {
 		return err
 	}
-	l.transport = transport
+	l.setTransport(transport)
 	l.relay.Transport = transport
 	if epoch != nil {
 		if r, pending, err := keys.PendingRevocation(); err != nil {

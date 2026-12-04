@@ -432,6 +432,24 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) Record {
 		}
 	}
 	if r.Landing != nil && r.Landing.State == LandingPending &&
+		b.Git != nil && r.Worktree != nil && !r.Worktree.Detached &&
+		r.Worktree.Head != "" && r.Worktree.Base != "" && r.Worktree.Head != r.Worktree.Base {
+		if deleted, code := b.proveChildBranch(ctx, r.Worktree, r.Worktree.Head); deleted && code == "" {
+			if target, tcode := b.workAutoCloseTarget(ctx, r.Worktree.Repository); tcode == "" &&
+				b.proveChildCheckoutOrRemoved(ctx, r.Worktree.Repository, r.Worktree.Path, target, r.Worktree.Head) == "" {
+				if landed, err := b.land(ctx, r.ID, LandingRequest{
+					State:   string(LandingLanded),
+					Target:  target,
+					Commit:  r.Worktree.Head,
+					Note:    "recorded by the broker: the reported delivery commit is already on the target after the branch was removed",
+					Machine: true,
+				}); err == nil {
+					r = landed
+				}
+			}
+		}
+	}
+	if r.Landing != nil && r.Landing.State == LandingPending &&
 		b.Git != nil && r.Worktree != nil &&
 		r.Result != nil && r.Result.Status == "success" &&
 		session.ReportCloseAllowsCheck(r.Result.CloseDecision()) &&

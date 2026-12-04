@@ -240,6 +240,9 @@ type Publisher struct {
 	// Rich-row receipts are separate from the machine-wide status audience.
 	// Only the last sequence per channel is useful, within the inventory bound.
 	richAudiences map[string]richAudience
+	// richAckCh broadcasts when richAudiences records a new receipt so a
+	// close-time viewer probe can wake as soon as the relay acks its row.
+	richAckCh chan struct{}
 	// restate is set when a device that is not in the audience has been heard
 	// from, and cleared by the pass that re-states everything for it.
 	restate bool
@@ -599,6 +602,10 @@ func (p *Publisher) close() {
 	p.mu.Lock()
 	asks := p.asks
 	p.asks, p.running = nil, false
+	if p.richAckCh != nil {
+		close(p.richAckCh)
+		p.richAckCh = nil
+	}
 	p.mu.Unlock()
 	for _, answer := range asks {
 		answer <- snapshotResult{refusal: &cloudops.Refusal{Status: 503, Code: "cloud_reconnecting",
@@ -1537,6 +1544,10 @@ func (p *Publisher) forgetAudience() {
 	defer p.mu.Unlock()
 	p.audience = map[string]bool{}
 	p.richAudiences = nil
+	if p.richAckCh != nil {
+		close(p.richAckCh)
+		p.richAckCh = nil
+	}
 	p.restate = false
 	p.viewerAt, p.emptyAt = time.Time{}, time.Time{}
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -73,7 +75,10 @@ func WorkAutoCloseChildReady(r Record) bool {
 }
 
 // ProveWorkAutoCloseChild checks the present checkout and branch, not just the
-// head kept by a past landing. A commit added since delivery is new work.
+// head kept by a past landing. A commit added since delivery is new work. Once
+// a landed or nothing_to_land delivery's branch and worktree have both been
+// cleanly removed, ancestry of the recorded commits on the target still proves
+// nothing unlanded remains.
 func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r Record) string {
 	w, landing := r.Worktree, r.Landing
 	if b.Git == nil || w == nil || landing == nil || w.Repository == "" || w.Path == "" {
@@ -87,19 +92,15 @@ func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r Record) string {
 			if w.Branch == "" {
 				return "work_landing_unknown"
 			}
-			tip, err := b.Git.RefCommit(ctx, w.Repository, "refs/heads/"+w.Branch)
-			if err != nil || tip == "" {
-				return "work_branch_unreadable"
-			}
-			if tip != w.Base {
-				return "work_branch_moved"
+			if _, code := b.proveChildBranch(ctx, w, w.Base); code != "" {
+				return code
 			}
 		}
 		target, code := b.workAutoCloseTarget(ctx, w.Repository)
 		if code != "" {
 			return code
 		}
-		return b.proveCleanTargetCheckout(ctx, w.Repository, w.Path, target, w.Base)
+		return b.proveChildCheckoutOrRemoved(ctx, w.Repository, w.Path, target, w.Base)
 	}
 	if landing.State != LandingLanded {
 		return "work_landing_pending"
@@ -108,12 +109,8 @@ func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r Record) string {
 		landing.Repo != w.Repository {
 		return "work_landing_unknown"
 	}
-	tip, err := b.Git.RefCommit(ctx, w.Repository, "refs/heads/"+w.Branch)
-	if err != nil || tip == "" {
-		return "work_branch_unreadable"
-	}
-	if tip != landing.DeliveryHead {
-		return "work_branch_moved"
+	if _, code := b.proveChildBranch(ctx, w, landing.DeliveryHead); code != "" {
+		return code
 	}
 	target, code := b.workAutoCloseTarget(ctx, w.Repository)
 	if code != "" {
@@ -122,7 +119,41 @@ func (b *Broker) ProveWorkAutoCloseChild(ctx context.Context, r Record) string {
 	if landing.Target != target {
 		return "work_landing_pending"
 	}
-	return b.proveCleanTargetCheckout(ctx, w.Repository, w.Path, target, tip, landing.Commit)
+	return b.proveChildCheckoutOrRemoved(ctx, w.Repository, w.Path, target, landing.DeliveryHead, landing.Commit)
+}
+
+func (b *Broker) proveChildBranch(ctx context.Context, w *Worktree, expectedHead string) (deleted bool, code string) {
+	head := b.deliveryHead(ctx, w)
+	if !head.known {
+		return false, "work_branch_unreadable"
+	}
+	if head.commit == "" {
+		return true, ""
+	}
+	if head.commit != expectedHead {
+		return false, "work_branch_moved"
+	}
+	return false, ""
+}
+
+func (b *Broker) proveChildCheckoutOrRemoved(ctx context.Context, repo, path, target, expectedHead string, commits ...string) string {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return b.proveCommitsOnTarget(ctx, repo, target, append(commits, expectedHead)...)
+	} else if err != nil {
+		return "work_checkout_unknown"
+	}
+	return b.proveCleanTargetCheckout(ctx, repo, path, target, expectedHead, commits...)
+}
+
+// applySettledWorktreeHead keeps an authenticated Bot review round's reported
+// delivery commit past Base when its branch was cleaned up before settlement,
+// so proveDelivery can still verify it on the target branch.
+func applySettledWorktreeHead(r *Record, commit string) {
+	if commit == "" && r.AssistantReview != nil &&
+		r.Worktree.Head != "" && r.Worktree.Head != r.Worktree.Base {
+		return
+	}
+	r.Worktree.Head = commit
 }
 
 // ProveWorkAutoCloseRoot accepts a named report checkout or the checkout in
@@ -210,11 +241,15 @@ func (b *Broker) proveCleanTargetCheckout(ctx context.Context, repo, path, targe
 	if err != nil || (expectedHead != "" && head != expectedHead) {
 		return "work_checkout_head_changed"
 	}
+	return b.proveCommitsOnTarget(ctx, repo, target, append(commits, head)...)
+}
+
+func (b *Broker) proveCommitsOnTarget(ctx context.Context, repo, target string, commits ...string) string {
 	tip, err := b.Git.RefCommit(ctx, repo, "refs/heads/"+target)
 	if err != nil || tip == "" {
 		return "work_landing_unreadable"
 	}
-	for _, oid := range slices.Compact(append(commits, head)) {
+	for _, oid := range slices.Compact(commits) {
 		if !WorkReportCommit(oid) {
 			return "work_landing_unknown"
 		}
@@ -259,15 +294,23 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r Record) strin
 	if expectedHead == "" {
 		expectedHead = w.Base
 	}
-	tip, err := b.Git.RefCommit(ctx, w.Repository, "refs/heads/"+w.Branch)
-	if err != nil || tip != expectedHead {
-		return "work_branch_moved"
+	carriesCommits := w.Base != "" && expectedHead != w.Base
+	branchDeleted, code := b.proveChildBranch(ctx, w, expectedHead)
+	if code != "" {
+		return code
 	}
 	target, code := b.workAutoCloseTarget(ctx, w.Repository)
 	if code != "" {
 		return code
 	}
-	if code := b.proveCleanTargetCheckout(ctx, w.Repository, w.Path, target, expectedHead); code != "" {
+	if carriesCommits {
+		code = b.proveChildCheckoutOrRemoved(ctx, w.Repository, w.Path, target, expectedHead)
+	} else {
+		// Read-only children need their checkout present and clean before
+		// nothing_to_land is durably recorded.
+		code = b.proveCleanTargetCheckout(ctx, w.Repository, w.Path, target, expectedHead)
+	}
+	if code != "" {
 		return code
 	}
 	out, ids, err := b.settleGuarded(ctx, r.ID, StateSuccess, "", nil, func(current *Record) error {
@@ -284,14 +327,26 @@ func (b *Broker) SettleIntegratedWorkReview(ctx context.Context, r Record) strin
 		return "work_review_changed"
 	}
 	b.runRecorded(ctx, ids)
-	// For a read-only / no-change child whose landing is still pending,
-	// prove nothing_to_land directly so auto-close does not stall forever
-	// (DetectLandingsFor intentionally leaves empty branches untouched).
+	// Record landing for two cases DetectLandingsFor intentionally skips:
+	// (1) a read-only / no-change child (empty branch), and
+	// (2) a landed child whose delivery branch was already cleaned up after
+	// its reported commit was merged onto the target.
 	if out.Landing != nil && out.Landing.State == LandingPending {
-		if b.nothingToLandRefusal(ctx, out) == "" {
+		if !carriesCommits && b.nothingToLandRefusal(ctx, out) == "" {
 			if _, lerr := b.land(ctx, out.ID, LandingRequest{
 				State:   string(LandingNothingToLand),
 				Note:    "automatic review settlement without repository changes",
+				Machine: true,
+			}); lerr == nil {
+				return ""
+			}
+		}
+		if carriesCommits && branchDeleted {
+			if _, lerr := b.land(ctx, out.ID, LandingRequest{
+				State:   string(LandingLanded),
+				Target:  target,
+				Commit:  expectedHead,
+				Note:    "recorded by the broker: the reported delivery commit is already on the target after the branch was removed",
 				Machine: true,
 			}); lerr == nil {
 				return ""

@@ -1716,7 +1716,7 @@ func (b *Broker) settleOnce(ctx context.Context, id string, state State, why str
 		// held at creation is no longer a claim anybody can stand on.
 		settlement := LandingSettlement("")
 		if head.asked && r.Worktree != nil && r.Worktree.Branch == head.branch {
-			r.Worktree.Head = head.commit
+			applySettledWorktreeHead(r, head.commit)
 			settlement = settled
 		}
 		// A task that declared paths to write still owes a landing, and so

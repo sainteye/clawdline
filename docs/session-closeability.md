@@ -379,11 +379,14 @@ daemon checks native tmux attachment and active Cloud terminal watches. When
 Cloud is connected, it also accepts a relay receipt from the last two
 minutes showing zero subscribers to the target Session's rich row. The
 same receipt is used for relay and direct-capable Cloud details, which hold
-that subscription while open. A fresh machine-wide receipt of zero viewers
-still suffices when there is no direct carrier. A reconnect or missing or
-expired evidence keeps the Session open until evidence returns. The viewer
-book holds 256 leases and treats overflow as an unknown audience for the
-lease interval.
+that subscription while open. When an eligible Session's rich-row receipt is
+missing or older than two minutes while viewers are connected, the close path
+requests one fresh rich-row publication outside the terminal write lane and
+waits briefly for its relay receipt before rechecking inside the lane. A fresh
+machine-wide receipt of zero viewers still suffices when there is no direct
+carrier. A reconnect or missing or expired evidence keeps the Session open
+until evidence returns. The viewer book holds 256 leases and treats overflow
+as an unknown audience for the lease interval.
 
 After a task change or Root report, one coalesced check can run on the existing
 broker beat, normally every five seconds. The fallback checks once per minute.
