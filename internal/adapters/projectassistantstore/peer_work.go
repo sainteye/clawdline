@@ -33,7 +33,16 @@ func acknowledgePeerWork(ctx context.Context, tx *sql.Tx, a aggregate, t pa.Turn
 		return x, err
 	}
 	if x.Target != (pa.ExchangeEndpoint{Key: a.Bot.Key, ConversationID: a.Conversation.ID}) ||
-		x.DestinationProject() != a.Bot.Project || t.ID != x.RequestTurnID {
+		x.DestinationProject() != a.Bot.Project {
+		return x, failure(pa.ScopeDenied, "peer_work_origin")
+	}
+	if t.ExchangeSupplement {
+		// A supplement turn belongs to the same main-chat peer exchange,
+		// but finishes via ordinary Commit rather than FinishExchange.
+		// Allow persisting its work link without altering x.FollowUpWorkID.
+		return pa.Exchange{}, nil
+	}
+	if t.ID != x.RequestTurnID {
 		return x, failure(pa.ScopeDenied, "peer_work_origin")
 	}
 	if x.Outcome == pa.ExchangeSent && a.Conversation.ActiveTurnID == t.ID {

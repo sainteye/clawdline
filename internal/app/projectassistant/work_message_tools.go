@@ -35,10 +35,11 @@ type ProjectListTools interface {
 	ListProjects(ctx context.Context) ([]ListedProject, error)
 }
 
-// WorkStatusView adds a read-only live Session observation beside the durable
-// WorkLink returned by work_status(task_id).
+// WorkStatusView adds the report body and a read-only live Session observation
+// beside the durable WorkLink returned by work_status(task_id).
 type WorkStatusView struct {
 	pa.WorkLink
+	Report  string                     `json:"report,omitempty"`
 	Session *pa.WorkSessionObservation `json:"session,omitempty"`
 }
 

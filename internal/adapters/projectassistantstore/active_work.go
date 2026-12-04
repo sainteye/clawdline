@@ -187,6 +187,52 @@ LIMIT ?`, machine, factWorkLinks, workID, after, pa.MaxPageRows)
 	return keys, rows.Err()
 }
 
+// AffectedBotWorkRepairs finds Bot-owned broker tasks for active Bots on
+// machine whose chat WorkLink projection is missing, stuck behind a collected
+// report or terminal state, or whose completion delivery previously failed with
+// pa_scope_denied (such as auto_close=false work_snapshot or peer_work_origin).
+func (s *Store) AffectedBotWorkRepairs(ctx context.Context, machine, after string) ([]string, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+SELECT t.id
+FROM broker_tasks t
+JOIN project_assistant_bots b
+  ON b.machine=json_extract(t.record,'$.assistant_owner.fence.key.machine_id')
+ AND b.bot=json_extract(t.record,'$.assistant_owner.fence.key.bot_id')
+LEFT JOIN project_assistant_bot_facts f
+  ON f.machine=b.machine AND f.bot=b.bot AND f.collection=? AND f.member=t.id
+WHERE b.machine=? AND t.id>? AND json_valid(t.record)
+AND json_extract(t.record,'$.assistant_owner.fence.conversation_id')=json_extract(CAST(b.data AS TEXT),'$.Conversation.id')
+AND json_extract(t.record,'$.assistant_owner.fence.project.project_id')=json_extract(CAST(b.data AS TEXT),'$.Bot.project.project_id')
+AND (
+	f.member IS NULL
+	OR (
+		(t.state IN ('success','failure','timeout','cancelled','spawn_failed') OR coalesce(json_extract(t.record,'$.result.report_round'),0)>0)
+		AND (
+			json_extract(CAST(f.data AS TEXT),'$.state') IN `+activeWorkLinkStatesSQL+`
+			OR coalesce(json_extract(CAST(f.data AS TEXT),'$.report_round'),0)<coalesce(json_extract(t.record,'$.result.report_round'),0)
+		)
+	)
+	OR EXISTS (
+		SELECT 1 FROM outbox o
+		WHERE o.kind='bot.work.completed' AND o.subject=t.id AND o.state='failed' AND o.outcome='pa_scope_denied'
+	)
+)
+ORDER BY t.id LIMIT ?`, factWorkLinks, machine, after, pa.MaxPageRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // ClosedRootWorkRepairs finds Bot-opened Root Assignments that have already
 // closed, failed, or delivered while any Bot on the same machine still holds
 // an active WorkLink (or an unsettled non-owner completed WorkLink) for them.

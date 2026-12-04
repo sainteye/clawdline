@@ -152,6 +152,10 @@ type WorkRequest struct {
 	OwnerFence   Fence
 	OwnerTurnID  string
 	PeerDispatch PeerDispatchAttribution
+	// PeerOrigin is set only by the host when the dispatch originates from a
+	// peer-request turn (main chat or private thread worker). It is excluded
+	// from the request hash and scopes broker read/message access to that Bot.
+	PeerOrigin bool `json:"-"`
 }
 
 // Owner is the conversation and turn that own the requested work.

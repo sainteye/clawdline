@@ -822,7 +822,7 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 		}{q.Binding.Fence, turnID, brief, claims, title, target, persona, boardItemID, continueOnCompletion, choice})
 		hash := sha256.Sum256(payload)
 		command := pa.Command{Key: q.Bot.Key, Operation: pa.DispatchOperation, IdempotencyKey: id, ContentHash: hex.EncodeToString(hash[:])}
-		request := pa.WorkRequest{Actor: actor, Command: command, TurnID: turnID, Title: title, Brief: brief, Claims: slices.Clone(claims), TargetProject: target, Persona: persona, BoardItemID: boardItemID, ContinueOnCompletion: continueOnCompletion, Choice: choice, RequireKind: pa.DispatchKindRequired(ctx)}
+		request := pa.WorkRequest{Actor: actor, Command: command, TurnID: turnID, Title: title, Brief: brief, Claims: slices.Clone(claims), TargetProject: target, Persona: persona, BoardItemID: boardItemID, ContinueOnCompletion: continueOnCompletion, Choice: choice, RequireKind: pa.DispatchKindRequired(ctx), PeerOrigin: pa.IsPeerRequest(turn.Origin) || taskOwner.BotID != ""}
 		if taskOwner.BotID != "" {
 			// A private thread worker dispatches for its owner's main chat.
 			return h.dispatchPeerWork(ctx, r, c.WorkOwner, turn, request)

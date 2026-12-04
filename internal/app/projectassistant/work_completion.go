@@ -170,7 +170,9 @@ func checkWorkCompletion(x Export, taskID, quoteID string, requireFinishedOrigin
 		} else if quoteID != "" && link.ResultMessageID != quoteID {
 			continue
 		}
-		if quoteID != "" && !isWorkerReminder(taskID, quoteID) && link.ReportRound > 0 && link.State != pa.WorkAwaitingDispatcher {
+		if quoteID != "" && !isWorkerReminder(taskID, quoteID) && link.ReportRound > 0 &&
+			link.State != pa.WorkAwaitingDispatcher &&
+			!(isTerminalWorkState(link.State) && link.ReviewEndReason != "closed" && link.ReviewEndReason != "cancelled") {
 			return runtimeFailure(pa.ContextStale, "work_report_round")
 		}
 		if !sameSessionOwner(link.Fence, currentFence(x.Bot, x.Conversation)) {

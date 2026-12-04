@@ -126,6 +126,47 @@ worker ends the task while retaining its last report. The existing landing
 ledger and worktree reclamation take over when the task ends. A report alone
 does not make the worktree eligible for removal.
 
+### Reconciling Bot work projections, lookup parity, and peer-origin scope
+
+When the broker accepts a Bot dispatch (`AcceptAssistant` or
+`AcceptAssistantRoot`) and projecting the `WorkLink` into the owning Bot chat
+fails, `dispatch_work` answers `pa_outcome_unknown` with field
+`work_not_persisted` and the accepted `task_id`. The broker record remains the
+source of truth; a same-key retry never creates a second task.
+
+- **Value equality on projections:** Owner verification (`Sync` and
+  `SyncWorkerReminder`) and link deduplication (`persistExportLink`) compare
+  `AssistantOwner` and `WorkLink` by value, including optional
+  `AutoClose *bool`, timestamps, and `ReportFiles`, so freshly unmarshaled
+  broker records with `auto_close: false` never fail with false
+  `pa_scope_denied` (`work_snapshot`) or write duplicate `WorkUpdated` events.
+- **Lookup parity (`task_id` and `idempotency_key`):** Both
+  `work_status(task_id)` and `work_status(idempotency_key)` reconcile the
+  owning Bot's projection (without failing or polluting a new conversation if
+  the Bot moved conversations in the same Project) and return the synchronized
+  `WorkLink`, the `report` body when present, and the best-effort live
+  `session` observation (including `session.last_output`).
+- **Peer-origin work scoping:** Work dispatched while a Bot handles a peer
+  request (either in its main conversation — including supplement turns — or
+  in a private thread worker) is readable and messageable by the dispatching
+  Bot (and the dispatching thread worker when applicable), scoped strictly to
+  that Bot only; other Bots in the same Project or other Projects receive
+  `pa_scope_denied` (`work_owner`). Main-chat supplement turns persist their
+  own `WorkLink` without hitting `peer_work_origin` or altering the exchange's
+  primary `FollowUpWorkID`.
+- **Startup and on-demand reconciliation:** On startup (`ReconcileAffectedWork`)
+  and on demand (`work_status`, same-key `dispatch_work` retry, `Sync`, and
+  `SyncWorkerReminder`), tasks with a missing or stale `WorkLink` or a
+  previously refused `bot.work.completed` outbox delivery (`pa_scope_denied`)
+  are re-projected with their `work-result-*` message, and each pending review
+  turn is queued at most once through `WakeWorkCompletion`'s receipt key.
+- **Fresh start failures vs restarts:** `SpawnFailureReason` reports
+  `restarted` only when a restart actually interrupted or resumed the
+  briefing (`Briefing.ResumedAt`, an empty `SpawnError` left unbriefed across
+  a restart, or a `context canceled` briefing error). A fresh open,
+  configuration, or briefing failure that sets `Unbriefed` solely to close and
+  settle the opened session immediately reports `could_not_open`.
+
 ## Missing reports from Bot-opened Roots
 
 A Root opened with `dispatch_work` in Root mode belongs to the exact

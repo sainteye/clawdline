@@ -1,0 +1,284 @@
+package projectassistanthost
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sainteye/clawdline/internal/adapters/taskdir"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	app "github.com/sainteye/clawdline/internal/app/projectassistant"
+	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/session"
+)
+
+func submitHostRoundReport(t *testing.T, broker *orchestrator.Broker, taskID, summary string, round int) {
+	t.Helper()
+	ctx := context.Background()
+	dir := broker.Tasks.Path(taskID)
+	_, secret, err := taskdir.LoadCredential(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := broker.Accept(ctx, taskID, secret); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := json.Marshal(map[string]any{
+		"clawdline_protocol": orchestrator.Protocol,
+		"task_id":            taskID,
+		"status":             "success",
+		"summary":            summary,
+		"close":              map[string]any{"decision": "ready"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("report-%d.json.tmp", round)), draft, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := taskdir.FinishReport(dir, round); err != nil {
+		t.Fatal(err)
+	}
+	if err := broker.CompleteReport(ctx, taskID, secret, round); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A Bot handling a main-chat peer supplement turn can dispatch, inspect via
+// task_id and idempotency_key (both returning report body and live output),
+// and message its own peer-origin work without hitting peer_work_origin.
+// Another Bot in the exact same Project is denied read and message access.
+func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T) {
+	ctx := context.Background()
+	f := newHostFixture(t)
+	f.o.Limits.MaxBots = 6
+	const observedTail = "Worker last output: supplement task finished checks."
+	workerSess := session.Session{
+		ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
+		ConversationID: "peer-supp-worker-conv", State: session.StateIdle,
+	}
+	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
+	f.o.Broker.WorkSessionTail = func(session.Session) string { return observedTail }
+	f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	f.start(t)
+	f.enable(t)
+
+	requester := f.create(t, "requester")
+	dispatcher := f.create(t, "dispatcher")
+	bystander := f.create(t, "bystander")
+
+	// Dispatcher handles peer requests in its main conversation (default).
+	sender, exchange, err := peerRequest(t, f, requester, pa.BotMessageRequest{
+		TargetBotID: dispatcher.Key.BotID, Text: "Initial request for dispatcher.", IdempotencyKey: "peer-init",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Receive dispatcher's initial request turn and keep it open while requester sends a supplement.
+	dispSess := fixtureReceive(t, f.p.sessions)
+	initReq := fixtureReceive(t, f.p.sent)
+	if dispSess.q.Bot.Key != dispatcher.Key || initReq.Turn.ID != exchange.RequestTurnID {
+		t.Fatalf("unexpected initial peer turn: bot=%s turn=%+v", dispSess.q.Bot.Key.BotID, initReq.Turn)
+	}
+	// Send a supplement while the exchange is still open.
+	if _, err := sender.q.Tools.(peerWorkTools).MessageBot(ctx, pa.BotMessageRequest{
+		TargetBotID: dispatcher.Key.BotID, ReplyToExchangeID: exchange.ID,
+		Text: "Supplement: also dispatch a same-project check.", IdempotencyKey: "peer-supp",
+	}); err != nil {
+		t.Fatalf("supplement admission failed: %v", err)
+	}
+	finishTurn(t, f, sender, requester.Key, exchange.SourceTurnID)
+	// Finish the initial request turn so the reply turn and queued supplement turn run next.
+	dispSess.reply <- app.PromptResult{FinalText: "Initial handled."}
+	var suppSess *fixtureSession
+	var suppReq app.PromptRequest
+	for range 2 {
+		s := fixtureReceive(t, f.p.sessions)
+		p := fixtureReceive(t, f.p.sent)
+		if p.Turn.ExchangeSupplement && p.Turn.Origin == pa.BotRequestOrigin {
+			suppSess, suppReq = s, p
+		} else if p.Turn.Origin == pa.BotReplyOrigin {
+			s.reply <- app.PromptResult{FinalText: "Got reply."}
+		}
+	}
+	if suppSess == nil || !suppReq.Turn.ExchangeSupplement || suppReq.Turn.Origin != pa.BotRequestOrigin {
+		t.Fatalf("expected supplement BotRequestOrigin turn, got %+v", suppReq.Turn)
+	}
+
+	autoClose := false
+	dispCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{AutoClose: &autoClose})
+	dispTools := suppSess.q.Tools.(NativeWork)
+	link, err := dispTools.Dispatch(dispCtx, "supp-work-key", "Verify peer supplement dispatch", "Change only a.go.", []string{"a.go"})
+	if err != nil {
+		t.Fatalf("dispatch_work from peer supplement turn failed: %v", err)
+	}
+	waitHostChildOpening(t, f.o.Broker, link.TaskID)
+
+	const reportSummary = "Peer supplement round 1 report body."
+	submitHostRoundReport(t, f.o.Broker, link.TaskID, reportSummary, 1)
+
+	// Dispatching Bot reads via both task_id and idempotency_key: both succeed and agree.
+	view, err := dispTools.WorkStatusWithSession(ctx, link.TaskID)
+	if err != nil {
+		t.Fatalf("work_status(task_id) by dispatching Bot failed: %v", err)
+	}
+	receipt, err := dispTools.WorkReceipt(ctx, "supp-work-key")
+	if err != nil {
+		t.Fatalf("work_status(idempotency_key) by dispatching Bot failed: %v", err)
+	}
+	if receipt.State != app.WorkReceiptAccepted || receipt.TaskID != link.TaskID || receipt.Link == nil {
+		t.Fatalf("unexpected receipt: %+v", receipt)
+	}
+	if view.State != pa.WorkAwaitingDispatcher || receipt.Link.State != pa.WorkAwaitingDispatcher {
+		t.Fatalf("state mismatch: view=%s receipt=%s", view.State, receipt.Link.State)
+	}
+	if !strings.Contains(view.Report, reportSummary) || receipt.Report != view.Report {
+		t.Fatalf("report mismatch: view=%q receipt=%q", view.Report, receipt.Report)
+	}
+	if view.Session == nil || !strings.Contains(view.Session.LastOutput, observedTail) ||
+		receipt.Session == nil || receipt.Session.LastOutput != view.Session.LastOutput {
+		t.Fatalf("session.last_output mismatch: view=%+v receipt=%+v", view.Session, receipt.Session)
+	}
+
+	// Dispatching Bot can message its own awaiting_dispatcher peer-origin work without peer_work_origin.
+	msgRec, err := dispTools.MessageWork(ctx, link.TaskID, "Please double-check one detail.", "supp-msg-1")
+	if err != nil || msgRec.Stage != pa.WorkMessageDelivered {
+		t.Fatalf("message_work by dispatching Bot failed: %+v %v", msgRec, err)
+	}
+	suppSess.reply <- app.PromptResult{FinalText: "Handled supplement."}
+
+	// Another Bot in the EXACT SAME Project must be denied on both work_status and message_work.
+	if _, err := f.send(t, bystander, "check bystander scope"); err != nil {
+		t.Fatal(err)
+	}
+	bySess := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	byTools := bySess.q.Tools.(NativeWork)
+	var refused *pa.Failure
+	if _, err := byTools.WorkStatusWithSession(ctx, link.TaskID); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "work_owner" {
+		t.Fatalf("same-project bystander read peer-origin work: %v", err)
+	}
+	if _, err := byTools.MessageWork(ctx, link.TaskID, "Intruding message.", "intrude-1"); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "work_owner" {
+		t.Fatalf("same-project bystander messaged peer-origin work: %v", err)
+	}
+	bySess.reply <- app.PromptResult{FinalText: "Denied as expected."}
+}
+
+// ReconcileAffectedWork makes already-affected tasks (missing WorkLink and
+// previously refused pa_scope_denied outbox rows) readable by their dispatcher
+// and delivers each pending review turn exactly once, while never waking a
+// review turn for a Bot-cancelled task.
+func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing.T) {
+	ctx := context.Background()
+	f := newHostFixture(t)
+	f.o.Limits.MaxBots = 4
+	const observedTail = "Reconciled worker terminal tail."
+	workerSess := session.Session{
+		ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
+		ConversationID: "reconcile-worker-conv", State: session.StateIdle,
+	}
+	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
+	f.o.Broker.WorkSessionTail = func(session.Session) string { return observedTail }
+	f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	f.start(t)
+	f.enable(t)
+
+	bot := f.create(t, "reconciler")
+	if _, err := f.send(t, bot, "dispatch affected work"); err != nil {
+		t.Fatal(err)
+	}
+	sess := fixtureReceive(t, f.p.sessions)
+	origin := fixtureReceive(t, f.p.sent)
+	tools := sess.q.Tools.(NativeWork)
+
+	autoClose := false
+	dispCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{AutoClose: &autoClose})
+	linkA, err := tools.Dispatch(dispCtx, "affected-report-1", "Affected reported task", "Change only a.go.", []string{"a.go"})
+	if err != nil {
+		t.Fatalf("dispatch task A: %v", err)
+	}
+	waitHostChildOpening(t, f.o.Broker, linkA.TaskID)
+
+	linkB, err := tools.Dispatch(dispCtx, "affected-cancelled-1", "Affected cancelled task", "Change only a.go.", []string{"a.go"})
+	if err != nil {
+		t.Fatalf("dispatch task B: %v", err)
+	}
+	waitHostChildOpening(t, f.o.Broker, linkB.TaskID)
+
+	// Hold outbox completion to simulate pre-fix pa_scope_denied refusal, then finish origin turn.
+	origComplete := f.o.Broker.AssistantWorkCompleted
+	f.o.Broker.AssistantWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
+		return &pa.Failure{Code: pa.ScopeDenied, Field: "work_snapshot"}
+	}
+	const reportSummary = "Reconciled round 1 summary for affected task A."
+	submitHostRoundReport(t, f.o.Broker, linkA.TaskID, reportSummary, 1)
+
+	if _, err := tools.CancelWork(ctx, linkB.TaskID, "No longer needed.", "cancel-b-1"); err != nil {
+		t.Fatalf("cancel task B: %v", err)
+	}
+	sess.reply <- app.PromptResult{FinalText: "Dispatched."}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, bot.Key, origin.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+
+	// Restore real completion sink and wipe the projected WorkLinks to simulate work_not_persisted on disk.
+	f.o.Broker.AssistantWorkCompleted = origComplete
+	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection='WorkLinks'`, bot.Key.MachineID, bot.Key.BotID); err != nil {
+		t.Fatal(err)
+	}
+	// Ensure the outbox row for task A reflects the pre-fix pa_scope_denied failure.
+	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='failed', outcome='pa_scope_denied' WHERE kind=? AND subject=?`, orchestrator.EffectAssistantWorkCompleted, linkA.TaskID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run reconciliation twice: task A and task B become readable, task A gets exactly one review turn, task B gets zero.
+	f.h.ReconcileAffectedWork(ctx)
+	reviewSess := fixtureReceive(t, f.p.sessions)
+	review := fixtureReceive(t, f.p.sent)
+	if pa.WorkCompletionTask(review.Turn) != linkA.TaskID {
+		t.Fatalf("unexpected reconciled review turn: %+v", review.Turn)
+	}
+	if review.Quote == nil || !strings.Contains(review.Quote.Text, reportSummary) {
+		t.Fatalf("reconciled review turn missing report quote: %+v", review.Quote)
+	}
+	reviewSess.reply <- app.PromptResult{FinalText: "Reviewed reconciled task A."}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, bot.Key, review.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+
+	// Second reconciliation pass must be strictly idempotent (no second review turn).
+	f.h.ReconcileAffectedWork(ctx)
+	export, err := f.h.store.Export(ctx, bot.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := map[string]pa.WorkLink{}
+	for _, wl := range export.WorkLinks {
+		links[wl.TaskID] = wl
+	}
+	if links[linkA.TaskID].State != pa.WorkAwaitingDispatcher || links[linkA.TaskID].ReportRound != 1 {
+		t.Fatalf("task A WorkLink not reconciled: %+v", links[linkA.TaskID])
+	}
+	if links[linkB.TaskID].State != pa.WorkFailed {
+		t.Fatalf("task B WorkLink not reconciled: %+v", links[linkB.TaskID])
+	}
+	reviewCountA, reviewCountB := 0, 0
+	for _, turn := range export.Turns {
+		switch pa.WorkCompletionTask(turn) {
+		case linkA.TaskID:
+			reviewCountA++
+		case linkB.TaskID:
+			reviewCountB++
+		}
+	}
+	if reviewCountA != 1 || reviewCountB != 0 {
+		t.Fatalf("reconciled review turn counts: A=%d (want 1), B=%d (want 0)", reviewCountA, reviewCountB)
+	}
+}

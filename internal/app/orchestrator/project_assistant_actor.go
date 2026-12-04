@@ -72,15 +72,45 @@ type AssistantCurrent struct {
 }
 
 // ownsAssistantWork reports whether the verified actor may read, message or
-// close work this owner dispatched: any conversation of any Bot in the same
-// Project on the same machine, the owner's own conversations included.
-// Another Project or another machine never may.
+// close work this owner dispatched. Ordinary work is reachable by any Bot in
+// the same Project on the same machine; peer-origin work is scoped strictly to
+// the Bot that dispatched it (its main chat and, when dispatched from a private
+// thread worker, that worker). Another Project or another machine never may.
 func ownsAssistantWork(owner *AssistantOwner, actor pa.AssistantExecutionActor) bool {
 	if owner == nil {
 		return false
 	}
 	o, a := owner.Fence, actor.Fence
-	return o.Key.MachineID != "" && o.Key.MachineID == a.Key.MachineID && o.Project == a.Project
+	if o.Key.MachineID == "" || o.Key.MachineID != a.Key.MachineID || o.Project != a.Project {
+		return false
+	}
+	if owner.isPeerOrigin() {
+		return a.Key == o.Key || (owner.Command.Key.BotID != "" && a.Key == owner.Command.Key)
+	}
+	return true
+}
+
+func (o *AssistantOwner) isPeerOrigin() bool {
+	if o == nil {
+		return false
+	}
+	return o.PeerOrigin || o.PeerDispatch != (pa.PeerDispatchAttribution{}) ||
+		strings.HasPrefix(o.TurnID, "peer-dispatch-") ||
+		(o.Command.Key.BotID != "" && o.Command.Key != o.Fence.Key)
+}
+
+func rootAssistantOwner(owner *RootBotOwner) *AssistantOwner {
+	if owner == nil {
+		return nil
+	}
+	return &AssistantOwner{
+		Fence:        owner.Fence,
+		BotName:      owner.BotName,
+		TurnID:       owner.TurnID,
+		Command:      owner.Command,
+		PeerDispatch: owner.PeerDispatch,
+		PeerOrigin:   owner.PeerOrigin,
+	}
 }
 
 // ownsAssistantCancel restricts destructive work cancellation to the exact
@@ -266,6 +296,7 @@ type AssistantOwner struct {
 	ContinueOnCompletion bool                       `json:"continue_on_completion,omitempty"`
 	AutoClose            *bool                      `json:"auto_close,omitempty"`
 	PeerDispatch         pa.PeerDispatchAttribution `json:"peer_dispatch,omitzero"`
+	PeerOrigin           bool                       `json:"peer_origin,omitempty"`
 }
 
 type assistantAdmission struct {
@@ -487,7 +518,7 @@ func (b *Broker) dispatchAssistant(ctx context.Context, q pa.WorkRequest, return
 	}
 	r.WorkID = q.BoardItemID
 	ownerFence, ownerTurn := q.Owner()
-	r.AssistantOwner = &AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch}
+	r.AssistantOwner = &AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
 	if b.AssistantWorkCompleted != nil && b.assistantContinuationEnabled() {
 		r.AssistantReview = &AssistantReview{Round: 1}
 	}
@@ -539,7 +570,7 @@ func (b *Broker) dispatchAssistantRoot(ctx context.Context, q pa.WorkRequest, re
 	title := assistantTaskTitle(q)
 	ownerFence, ownerTurn := q.Owner()
 	owner := &RootBotOwner{Fence: ownerFence, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q),
-		BotName: c.BotName, BoardItemID: q.BoardItemID, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch}
+		BotName: c.BotName, BoardItemID: q.BoardItemID, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		owner.BotAppearance = c.BotAppearance
 	}
@@ -876,11 +907,7 @@ func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.Assis
 	if rootErr != nil {
 		return nil, rootErr
 	}
-	var owner *AssistantOwner
-	if a.BotOwner != nil {
-		owner = &AssistantOwner{Fence: a.BotOwner.Fence, BotName: a.BotOwner.BotName}
-	}
-	if !ownsAssistantWork(owner, actor) {
+	if !ownsAssistantWork(rootAssistantOwner(a.BotOwner), actor) {
 		return nil, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	return b.observeRootWorkSession(ctx, a), nil
