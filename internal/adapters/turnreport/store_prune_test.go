@@ -34,9 +34,23 @@ func TestPruneStoredEvictsOldestOverBudgetAndKeepsNewest(t *testing.T) {
 	r2 := makeReport(2, 2*time.Hour, 4096)
 	r3 := makeReport(3, 1*time.Hour, 4096)
 
-	// Unrelated directory and symlink must be left untouched.
+	// Unrelated directory, foreign HTML without generator marker, and report dir
+	// with an extra user attachment must all be left untouched.
 	extra := filepath.Join(ReportsDir(state), "custom-notes")
 	if err := os.MkdirAll(extra, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	foreignID := fmt.Sprintf("2026-12-01-%032x", 98)
+	foreignDir := filepath.Join(ReportsDir(state), foreignID)
+	if err := os.MkdirAll(foreignDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(foreignDir, PageName), make([]byte, 8192), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	attachedID := makeReport(99, 4*time.Hour, 4096)
+	attachedNote := filepath.Join(ReportsDir(state), attachedID, "notes.txt")
+	if err := os.WriteFile(attachedNote, []byte("keep me"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,10 +66,14 @@ func TestPruneStoredEvictsOldestOverBudgetAndKeepsNewest(t *testing.T) {
 			t.Fatalf("expected %s to be pruned, err=%v", gone, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(ReportsDir(state), r3, PageName)); err != nil {
-		t.Fatalf("newest report %s should be kept: %v", r3, err)
-	}
-	if _, err := os.Stat(extra); err != nil {
-		t.Fatalf("unrelated directory removed: %v", err)
+	for _, keep := range []string{
+		filepath.Join(ReportsDir(state), r3, PageName),
+		extra,
+		filepath.Join(foreignDir, PageName),
+		attachedNote,
+	} {
+		if _, err := os.Stat(keep); err != nil {
+			t.Fatalf("expected %s to remain: %v", keep, err)
+		}
 	}
 }

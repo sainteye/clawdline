@@ -100,20 +100,20 @@ DMG_STAGE=""
 KEEP_STAGING=0
 RELEASE_INSTALL_ATTEMPT=0
 cleanup() {
-  local rc=$?
+  local rc="${1:-$?}"
   if [ "$rc" -ne 0 ] && [ "$RELEASE_INSTALL_ATTEMPT" = 1 ] && [ "$RESTART" = 1 ]; then
     CLAWDLINE_RELEASE_NOTIFY_BIN="$INSTALL_APP/Contents/MacOS/clawdline" \
       sh tools/notify-release-failure.sh app "$stamp" || true
   fi
-  [ -z "$DMG_STAGE" ] || rm -rf "$DMG_STAGE"
-  [ "$KEEP_STAGING" = 1 ] || rm -rf "$STAGING"
-  [ "$PROMOTION" = "$BUILD" ] || rm -rf "$PROMOTION"
+  [ -z "$DMG_STAGE" ] || rm -rf "$DMG_STAGE" || true
+  [ "$KEEP_STAGING" = 1 ] || rm -rf "$STAGING" || true
+  [ "$PROMOTION" = "$BUILD" ] || rm -rf "$PROMOTION" || true
   exit "$rc"
 }
 # shellcheck source=tools/release/codesign.sh
 . "$(dirname "$0")/release/codesign.sh"
-# The build's own exit status reaches cleanup, which reads it first.
-trap 's=$?; codesign_end; ( exit "$s" ); cleanup' EXIT
+# Pass the build's exit status directly so set -e never skips cleanup.
+trap 's=$?; codesign_end || true; cleanup "$s"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 codesign_begin
@@ -393,8 +393,8 @@ if [ -e "$BACKUP" ]; then rm -rf "$BACKUP"; fi
 # the new bundle is verified running.
 prune_stale_package_artifacts() {
   local d pid kept_backups=0
-  for d in dist/.staging.[0-9]*; do
-    [ -e "$d" ] && [ ! -L "$d" ] || continue
+  for d in dist/.staging.[0-9]* "$INSTALL_DIR/.$NAME.staging."[0-9]*; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
     pid="${d##*.staging.}"
     case "$pid" in ''|*[!0-9]*) continue ;; esac
     [ "$pid" = "$$" ] && continue
@@ -403,7 +403,16 @@ prune_stale_package_artifacts() {
     fi
   done
   while IFS= read -r d; do
-    [ -n "$d" ] && [ -e "$d" ] && [ ! -L "$d" ] || continue
+    [ -n "$d" ] && [ -d "$d" ] && [ ! -L "$d" ] || continue
+    pid="${d##*.}"
+    case "$pid" in
+      ''|*[!0-9]*) ;;
+      *)
+        if kill -0 "$pid" 2>/dev/null; then
+          continue
+        fi
+        ;;
+    esac
     kept_backups=$((kept_backups + 1))
     if [ "$kept_backups" -gt 1 ]; then
       rm -rf "$d" || true
