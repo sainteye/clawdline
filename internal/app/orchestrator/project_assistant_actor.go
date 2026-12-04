@@ -83,6 +83,16 @@ func ownsAssistantWork(owner *AssistantOwner, actor pa.AssistantExecutionActor) 
 	return o.Key.MachineID != "" && o.Key.MachineID == a.Key.MachineID && o.Project == a.Project
 }
 
+// ownsAssistantCancel restricts destructive work cancellation to the exact
+// owning BotKey on the same machine and Project (matching CLI cancel rules).
+func ownsAssistantCancel(owner *AssistantOwner, actor pa.AssistantExecutionActor) bool {
+	if owner == nil {
+		return false
+	}
+	o, a := owner.Fence, actor.Fence
+	return o.Key.MachineID != "" && o.Key == a.Key && o.Project == a.Project
+}
+
 type AssistantAuthorityOptions struct {
 	Current        func(context.Context, pa.BotKey) (AssistantCurrent, error)
 	Clock          func() time.Time
@@ -788,14 +798,14 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 	if !session.ValidateReportFileName(name) {
 		return pa.WorkReportFileContent{}, assistantFailure(pa.Invalid, "report_file")
 	}
-	var dir string
+	var relDir string
 	var attached []session.ReportFile
 	r, _, err := b.Record(ctx, taskID)
 	if err == nil {
 		if !ownsAssistantWork(r.AssistantOwner, actor) {
 			return pa.WorkReportFileContent{}, assistantFailure(pa.ScopeDenied, "work_owner")
 		}
-		dir = filepath.Join(b.Tasks.Path(r.ID), "report-files")
+		relDir = filepath.Join("tasks", r.ID)
 		if r.Result != nil {
 			attached = r.Result.ReportFiles
 		}
@@ -804,14 +814,14 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 		if rootErr != nil {
 			return pa.WorkReportFileContent{}, rootErr
 		}
-		dir = filepath.Join(b.AssignmentRoot(), a.ID, "report-files")
+		relDir = filepath.Join("roots", a.ID)
 		if a.BotOwner != nil {
 			attached = a.BotOwner.DeliveryReportFiles
 		}
 	} else {
 		return pa.WorkReportFileContent{}, err
 	}
-	read, err := session.ReadPersistedReportFile(dir, attached, name)
+	read, err := session.ReadPersistedReportFileIn(b.reportFilesRoot(), relDir, attached, name)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return pa.WorkReportFileContent{}, assistantFailure(pa.NotFound, "report_file")

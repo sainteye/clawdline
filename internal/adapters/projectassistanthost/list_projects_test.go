@@ -3,6 +3,7 @@ package projectassistanthost
 import (
 	"context"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
@@ -13,7 +14,16 @@ import (
 
 type multiProjectResolver struct {
 	fixtureResolver
-	rows []pa.ProjectResolution
+	rows         []pa.ProjectResolution
+	ownAmbiguous *atomic.Bool
+}
+
+func (r multiProjectResolver) Resolve(ctx context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
+	res, err := r.fixtureResolver.Resolve(ctx, q)
+	if err == nil && r.ownAmbiguous != nil && r.ownAmbiguous.Load() {
+		res.AmbiguousName = true
+	}
+	return res, err
 }
 
 func (r multiProjectResolver) ResolveTeamFolder(_ context.Context, _ string, _ string) (pa.ProjectResolution, error) {
@@ -30,10 +40,12 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 	dupB := filepath.Join(t.TempDir(), "b", "shared-name")
 	personalDir := filepath.Join(t.TempDir(), "personal-space")
 
+	ownAmbiguous := &atomic.Bool{}
 	var resolver multiProjectResolver
 	n := startNative(t, func(f *hostFixture) {
 		resolver = multiProjectResolver{
 			fixtureResolver: fixtureResolver{f},
+			ownAmbiguous:    ownAmbiguous,
 			rows: []pa.ProjectResolution{
 				{Scope: f.scope, Directory: f.repo},
 				{Scope: pa.ProjectScope{MachineID: f.scope.MachineID, ProjectID: "proj-alpha", CanonicalID: "c-alpha", Kind: pa.RepositoryProject}, Directory: otherUnique},
@@ -129,6 +141,17 @@ func TestHostListProjectsEnforcesPermissionsAndAmbiguityRules(t *testing.T) {
 	}
 	if len(reviewProjects) != 1 || reviewProjects[0].ID != n.f.scope.ProjectID || !reviewProjects[0].Current {
 		t.Fatalf("non-direct review turn leaked other projects: %+v", reviewProjects)
+	}
+	// When the visible Project's basename collides with another registered
+	// folder, single-project fallback exposes its absolute dispatch_project
+	// without leaking the other folder.
+	ownAmbiguous.Store(true)
+	ambiguousOnly, err := reviewTools.ListProjects(t.Context())
+	if err != nil {
+		t.Fatalf("ListProjects on ambiguous single-project fallback: %v", err)
+	}
+	if len(ambiguousOnly) != 1 || !ambiguousOnly[0].AmbiguousName || ambiguousOnly[0].DispatchProject != n.f.repo {
+		t.Fatalf("ambiguous single-project fallback = %+v, want absolute %q", ambiguousOnly, n.f.repo)
 	}
 	reviewSession.reply <- app.PromptResult{FinalText: "Reviewed."}
 	fixtureEventually(t, func() bool {

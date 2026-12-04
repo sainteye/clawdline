@@ -63,7 +63,7 @@ func (s *toolScope) listAllRegisteredProjects(ctx context.Context, lister app.Re
 			continue
 		}
 		name := filepath.Base(row.Directory)
-		ambiguous := counts[name] > 1
+		ambiguous := row.AmbiguousName || counts[name] > 1
 		dispatchName := name
 		if ambiguous {
 			dispatchName = row.Directory
@@ -107,10 +107,15 @@ func (s *toolScope) listSingleProject(ctx context.Context, approvedProject strin
 		return []app.ListedProject{}, nil
 	}
 	name := filepath.Base(resolved.Directory)
+	dispatchName := name
+	if resolved.AmbiguousName {
+		dispatchName = resolved.Directory
+	}
 	return []app.ListedProject{{
 		ID:              resolved.Scope.ProjectID,
 		Name:            name,
-		DispatchProject: name,
+		DispatchProject: dispatchName,
 		Current:         resolved.Scope == s.q.Binding.Fence.Project,
+		AmbiguousName:   resolved.AmbiguousName,
 	}}, nil
 }

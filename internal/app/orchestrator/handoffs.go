@@ -93,8 +93,8 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 	if b.Launcher == nil {
 		return openedSession{}, errors.New("this daemon cannot open a terminal")
 	}
-	effort := ""
-	if assistant == projects.AssistantCodex && b.DefaultReasoningEffort != nil {
+	effort := rootLaunchEffort(ctx)
+	if effort == "" && (assistant == projects.AssistantCodex || assistant == projects.AssistantAntigravity) && b.DefaultReasoningEffort != nil {
 		effort = b.DefaultReasoningEffort(assistant)
 	}
 	preflightPersona := persona
@@ -1039,8 +1039,12 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 			resolvedModel = def
 		}
 	}
+	resolvedEffort := req.ReasoningEffort
+	if resolvedEffort == "" && (req.Assistant == projects.AssistantCodex || req.Assistant == projects.AssistantAntigravity) && b.DefaultReasoningEffort != nil {
+		resolvedEffort = b.DefaultReasoningEffort(req.Assistant)
+	}
 	a := RootAssignment{
-		ID: id, RequestID: req.RequestID, Assistant: req.Assistant, Model: resolvedModel, ReasoningEffort: req.ReasoningEffort,
+		ID: id, RequestID: req.RequestID, Assistant: req.Assistant, Model: resolvedModel, ReasoningEffort: resolvedEffort,
 		ProjectDir: filepath.Clean(req.ProjectDir), Label: strings.TrimSpace(req.Label), State: AssignmentAccepted,
 		Assignment: req.Assignment, CreatedAt: now.Unix(), Ownership: "independent_root",
 		BriefPath: filepath.Join(dir, "ASSIGNMENT.md"), Persona: req.Persona, BriefLanguage: b.DisplayLanguage(),
@@ -1102,39 +1106,6 @@ func (b *Broker) acceptRootAssignment(ctx context.Context, a RootAssignment, rec
 		store.Opened{ID: a.ID, State: a.State, Record: body, CreatedAt: now, UpdatedAt: now},
 		[]store.Event{{Kind: "root_assignment.accepted", Subject: a.ID, Payload: payload}},
 		receipt, store.ReceiptAnswer{Status: http.StatusOK, Body: answer})
-}
-
-func (b *Broker) finishRootAssignment(ctx context.Context, a RootAssignment, req RootAssignmentRequest, dir string) RootAssignment {
-	id := a.ID
-	model := req.Model
-	if model == "default" {
-		model = ""
-	}
-	opened, err := b.openSession(ctx, a.ProjectDir, sessionName("root", id), req.Assistant, model, req.Persona, []string{dir})
-	if err != nil {
-		out, _ := b.recordAssignmentOutcome(ctx, id, "root_assignment.failed", func(x *RootAssignment) {
-			x.State, x.Failure = AssignmentFailed, "terminal_open_failed: "+err.Error()
-		})
-		return out
-	}
-	a, _ = b.recordAssignmentOutcome(ctx, id, "root_assignment.terminal_opened", func(x *RootAssignment) {
-		x.State, x.Executor = AssignmentTerminalOpened, &opened
-	})
-	if err := b.waitComposerOrDialog(ctx, opened.TerminalID, req.Assistant, composerWait); err != nil {
-		if errors.Is(err, errShowingDialog) {
-			a, _ = b.recordAssignmentOutcome(ctx, id, "root_assignment.awaiting_dialog", func(x *RootAssignment) {
-				x.State, x.AwaitingDialogSince = AssignmentAwaitingDialog, b.now().Unix()
-			})
-			return a
-		}
-		return b.failAssignment(ctx, id, "brief_failed: "+err.Error())
-	}
-	if briefed, err := b.briefAssignment(ctx, a); err != nil {
-		a = b.failAssignment(ctx, id, "brief_failed: "+err.Error())
-	} else {
-		a = briefed
-	}
-	return a
 }
 
 // briefAssignment records the attempt, then types the line — the attempt is

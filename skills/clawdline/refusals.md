@@ -289,6 +289,7 @@ Generated from typed refusal calls in the current Go source. It lists directly d
 | `report_write_failed` | `internal/transport/http/diagnostics_report.go` |
 | `request_in_progress` | `internal/transport/http/receipts.go`, `internal/transport/http/work.go` |
 | `request_outcome_unknown` | `internal/transport/http/receipts.go`, `internal/transport/http/work.go` |
+| `request_too_large` | `internal/transport/http/orchestrator.go` |
 | `reset_failed` | `internal/transport/http/work_v2.go` |
 | `resource_contract_unknown` | `internal/transport/http/task_resources.go` |
 | `resource_page_size_invalid` | `internal/transport/http/task_resources.go` |

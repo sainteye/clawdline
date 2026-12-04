@@ -134,6 +134,9 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.SessionReportFileNameBytes: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-file report attachment filename length guard"}
 		},
+		capacity.SessionDeliveryRequestBodyBytes: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "per-request HTTP body ceiling on session delivery reports"}
+		},
 		capacity.OrchestratorDeferredEffectRetrySeconds: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "retry delay for explicitly deferred idempotent broker effects"}
 		},

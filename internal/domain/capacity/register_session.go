@@ -387,6 +387,11 @@ func sessionBounds() []Entry {
 			Sources: []string{"internal/domain/session.ReportFileNameBytesLimit"},
 		},
 		{
+			Name: SessionDeliveryRequestBodyBytes, Class: Buffer, Unit: Bytes, Limit: 1 << 20,
+			AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.sessionDeliveryRequestBodyBytesLimit"},
+		},
+		{
 			Name: SessionWorkAutoCloseIdleSeconds, Class: Cache, Unit: Seconds, Limit: 120,
 			AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/http.workAutoCloseIdleLimit"},

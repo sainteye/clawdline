@@ -145,15 +145,19 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 		_, _ = b.Store.PruneDoneEffects(ctx, b.now(), []string{EffectCapacityPush, EffectPauseDelivery})
 		_, _ = b.Store.PruneReceiptTombstones(ctx, b.now())
 	}
-	// Effects a broker that has since died left unfinished are settled first
-	// (effects.go): a message it recorded and never typed is typed now, once.
+	// Effects a broker that has since died left unfinished are settled with
+	// finished work-result deliveries prioritized first (effects.go). Other
+	// recovered effects (such as slow reminders) run after fresh results are
+	// collected from live tasks below so they never delay new deliveries.
 	rd := b.read(ctx)
 	b.keepReading(rd)
-	p.Recovered = b.recoverEffects(ctx, &rd)
+	adoptedEffects, unattendedEffects := b.collectRecoverableEffects(ctx)
+	p.Recovered = b.drainRecoveredEffects(ctx, &rd, adoptedEffects, unattendedEffects, true)
 	// Only the live rows. The beat's cost is the number of tasks still
 	// running, not the length of the history (G33).
 	live, bad, err := b.liveLedger(ctx)
 	if err != nil {
+		p.Recovered += b.drainRecoveredEffects(ctx, &rd, adoptedEffects, unattendedEffects, false)
 		p.StoreErr = err.Error()
 		return p
 	}
@@ -192,6 +196,9 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 		}
 		remaining = append(remaining, r)
 	}
+	// Drain non-work-result recovered effects (such as reminders) only after
+	// all fresh task results have been collected and delivered.
+	p.Recovered += b.drainRecoveredEffects(ctx, &rd, adoptedEffects, unattendedEffects, false)
 	for _, r := range remaining {
 		if b.settleOrphan(ctx, r) {
 			p.SpawnFail++
@@ -420,7 +427,7 @@ func (b *Broker) collect(ctx context.Context, r Record) (bool, error) {
 		return false, errResultNotAuthentic
 	}
 	if len(result.ReportFiles) > 0 {
-		meta, err := session.PersistReportFiles(filepath.Join(b.Tasks.Path(r.ID), "report-files"), result.ReportFiles)
+		meta, err := session.PersistReportFilesIn(b.reportFilesRoot(), filepath.Join("tasks", r.ID), result.ReportFiles)
 		if err != nil {
 			return false, errResultUnreadable
 		}

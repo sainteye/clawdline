@@ -435,6 +435,16 @@ func (p projectAssistantProjects) ResolveTeamFolder(ctx context.Context, machine
 	return p.Resolve(ctx, target)
 }
 
+func registryBasenameCounts(rows []projects.RegisteredPlace) map[string]int {
+	counts := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.Path != "" {
+			counts[filepath.Base(row.Path)]++
+		}
+	}
+	return counts
+}
+
 func (p projectAssistantProjects) ListRegisteredProjects(ctx context.Context, machine string) ([]pa.ProjectResolution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -514,7 +524,8 @@ func (p projectAssistantProjects) Resolve(ctx context.Context, target pa.Project
 	if scope.Kind == projects.ScopeRepository {
 		kind = pa.RepositoryProject
 	}
-	resolved := pa.ProjectResolution{Scope: pa.ProjectScope{MachineID: i.MachineID, ProjectID: target.ProjectID, CanonicalID: scope.Key, Kind: kind}, Directory: directory, Current: true, Available: true}
+	ambiguous := registryBasenameCounts(rows)[filepath.Base(selected.Path)] > 1
+	resolved := pa.ProjectResolution{Scope: pa.ProjectScope{MachineID: i.MachineID, ProjectID: target.ProjectID, CanonicalID: scope.Key, Kind: kind}, Directory: directory, Current: true, Available: true, AmbiguousName: ambiguous}
 	return resolved, pa.ValidateTarget(target, resolved)
 }
 

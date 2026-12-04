@@ -161,7 +161,7 @@ func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session,
 			continue
 		}
 		if len(reportFiles) > 0 {
-			meta, err := session.PersistReportFiles(filepath.Join(b.AssignmentRoot(), a.ID, "report-files"), reportFiles)
+			meta, err := session.PersistReportFilesIn(b.reportFilesRoot(), filepath.Join("roots", a.ID), reportFiles)
 			if err != nil {
 				return refuseRaw(http.StatusBadRequest, err.Error(), err.Error())
 			}

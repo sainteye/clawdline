@@ -132,14 +132,19 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 		t.Fatal("cancelled child branch was removed instead of preserved")
 	}
 
-	// Idempotent repeat cancel by owning Bot returns the same cancelled link
-	// without re-closing the child session.
-	again, err := b.AssistantCancelWork(ctx, q.Actor, r.ID, "Retry cancel", "k-cancel-2")
-	if err != nil {
-		t.Fatalf("idempotent repeat cancel err = %v", err)
+	// Idempotent repeat cancel by owning Bot (same key or empty key) returns the
+	// same cancelled link without re-closing; a different key is refused.
+	for _, replayKey := range []string{"k-cancel-1", ""} {
+		again, err := b.AssistantCancelWork(ctx, q.Actor, r.ID, "Retry cancel", replayKey)
+		if err != nil {
+			t.Fatalf("idempotent repeat cancel (key=%q) err = %v", replayKey, err)
+		}
+		if again.State != pa.WorkFailed || again.ReviewEndReason != assistantReviewCancelled {
+			t.Fatalf("repeat cancel link = %+v", again)
+		}
 	}
-	if again.State != pa.WorkFailed || again.ReviewEndReason != assistantReviewCancelled {
-		t.Fatalf("repeat cancel link = %+v", again)
+	if _, err := b.AssistantCancelWork(ctx, q.Actor, r.ID, "Different key", "k-different"); pa.Code(err) != pa.Expired {
+		t.Fatalf("repeat cancel with different key err = %v, want pa_expired", err)
 	}
 	if closedOwned != 1 {
 		t.Fatalf("repeat cancel re-closed owned session: %d", closedOwned)
@@ -214,14 +219,14 @@ func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 	q.Brief = "Merge the reviewed branches into main and push."
 	q.Claims = []string{}
 	q.Choice.Mode = pa.DispatchModeRoot
-	cur.DispatchAgents = []pa.DispatchAgentOption{{Agent: pa.ClaudeCode, Efforts: []string{"medium", "high"}}}
+	cur.DispatchAgents = []pa.DispatchAgentOption{{Agent: pa.Codex, Efforts: []string{"high", "xhigh"}}}
 	b.DefaultModel = func(agent string) string {
-		if agent == "claude" {
-			return "claude-sonnet-4-5"
+		if agent == "codex" {
+			return "gpt-5.4"
 		}
 		return ""
 	}
-	q.Choice.Agent = "claude"
+	q.Choice.Agent = "codex"
 	q.Choice.Model = ""
 	q.Choice.Effort = "high"
 
@@ -230,9 +235,18 @@ func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 		t.Fatalf("DispatchAssistantRoot: %v", err)
 	}
 	link := AssistantRootLink(a)
-	if link.Agent != "claude" || link.Model != "claude-sonnet-4-5" || link.Effort != "high" {
-		t.Fatalf("resolved Root agent/model/effort = (%q, %q, %q), want (claude, claude-sonnet-4-5, high)",
+	if link.Agent != "codex" || link.Model != "gpt-5.4" || link.Effort != "high" {
+		t.Fatalf("resolved Root agent/model/effort = (%q, %q, %q), want (codex, gpt-5.4, high)",
 			link.Agent, link.Model, link.Effort)
+	}
+
+	// Verify resolved model AND effort were actually passed to the launched command,
+	// not only projected onto WorkLink.
+	if rec, ok := b.Launcher.(*recordingLauncher); ok {
+		cmdLine := rec.line()
+		if !strings.Contains(cmdLine, "--model gpt-5.4") || !strings.Contains(cmdLine, "model_reasoning_effort=high") {
+			t.Fatalf("launched Root command missing resolved model/effort: %s", cmdLine)
+		}
 	}
 
 	cancelledRoots := 0
@@ -241,6 +255,13 @@ func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 			cancelledRoots++
 		}
 		return nil
+	}
+
+	// Another Bot in the SAME Project is refused on cancel (strict BotKey check).
+	otherSameProject := q.Actor
+	otherSameProject.Fence.Key.BotID = "peer-bot-same-project"
+	if _, err := b.AssistantCancelWork(ctx, otherSameProject, a.ID, "Not my Root", "k-peer"); pa.Code(err) != pa.ScopeDenied {
+		t.Fatalf("same-project peer Bot Root cancel err = %v, want pa_scope_denied", err)
 	}
 
 	gotLink, err := b.AssistantCancelWork(ctx, q.Actor, a.ID, "Stop stalled Root", "k-root-cancel")
@@ -254,7 +275,7 @@ func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 		t.Fatalf("CancelBotRoot calls = %d, want 1", cancelledRoots)
 	}
 	// Idempotent repeat cancel does not re-invoke CancelBotRoot.
-	if _, err := b.AssistantCancelWork(ctx, q.Actor, a.ID, "Stop stalled Root", "k-root-cancel-2"); err != nil {
+	if _, err := b.AssistantCancelWork(ctx, q.Actor, a.ID, "Stop stalled Root", "k-root-cancel"); err != nil {
 		t.Fatalf("repeat Root cancel: %v", err)
 	}
 	if cancelledRoots != 1 {
@@ -463,5 +484,220 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 	b.RecoverEffects(ctx)
 	if len(order) != 2 || order[0] != "completed:"+r2.ID || order[1] != "reminder:"+r1.ID {
 		t.Fatalf("priority recovery order = %v, want [completed:%s reminder:%s]", order, r2.ID, r1.ID)
+	}
+}
+
+func TestBotCancelUnconfirmedStopKeepsClaimsHeld(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	r, _, _ := startAssistantReview(t, b, ctx, q)
+	if _, err := b.mutate(ctx, r.ID, "test.owned", func(rec *Record) error {
+		rec.ChildBackend = "owned"
+		rec.ChildTerminalID = "owned:acp:stop-fail"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	failStop := true
+	b.CloseOwnedChild = func(context.Context, string, string, string) error {
+		if failStop {
+			return errors.New("acp stop timed out")
+		}
+		return nil
+	}
+	// When stopping the worker fails, cancel returns pa_outcome_unknown and
+	// keeps the task live so its file claims are NOT prematurely released.
+	if _, err := b.AssistantCancelWork(ctx, q.Actor, r.ID, "Abort", "k-stop-fail"); pa.Code(err) != pa.OutcomeUnknown {
+		t.Fatalf("unconfirmed stop cancel err = %v, want pa_outcome_unknown", err)
+	}
+	stored, _, err := b.Record(ctx, r.ID)
+	if err != nil || stored.State.Terminal() {
+		t.Fatalf("task became terminal despite failed stop: %+v %v", stored.State, err)
+	}
+	// Claims remain held in the live ledger while stop is unconfirmed.
+	live, _, err := b.liveLedger(ctx)
+	if err != nil || len(live) != 1 || live[0].ID != r.ID || len(live[0].Claims) != 1 || live[0].Claims[0] != "a.go" {
+		t.Fatalf("live ledger did not retain claims while stop was unconfirmed: %+v %v", live, err)
+	}
+
+	// Once stop succeeds, cancel settles and removes the task (and its claims) from the live ledger.
+	failStop = false
+	if _, err := b.AssistantCancelWork(ctx, q.Actor, r.ID, "Abort", "k-stop-fail"); err != nil {
+		t.Fatalf("retry cancel after stop recovered: %v", err)
+	}
+	liveAfter, _, err := b.liveLedger(ctx)
+	if err != nil || len(liveAfter) != 0 {
+		t.Fatalf("live ledger still held task after confirmed stop: %+v %v", liveAfter, err)
+	}
+}
+
+type blockingRootLauncher struct {
+	recordingLauncher
+	started chan struct{}
+	release chan struct{}
+}
+
+func (l *blockingRootLauncher) NewTmuxSession(ctx context.Context, cwd, name, command string) (string, error) {
+	close(l.started)
+	<-l.release
+	return l.recordingLauncher.NewTmuxSession(ctx, cwd, name, command)
+}
+
+func TestBotCancelRootWhileLauncherStalledClosesNewlyOpenedSession(t *testing.T) {
+	b, ctx, cur, q, _ := assistantBrokerFixture(t)
+	b.Type = func(context.Context, string, string) error { return nil }
+	q.Title = "Stalled Root launch"
+	q.Brief = "Verify cancel while launcher is blocked."
+	q.Claims = []string{}
+	q.Choice.Mode = pa.DispatchModeRoot
+	cur.DispatchAgents = []pa.DispatchAgentOption{{Agent: pa.Codex, Efforts: []string{"high"}}}
+	q.Choice.Agent = "codex"
+	q.Choice.Effort = "high"
+
+	blocker := &blockingRootLauncher{
+		recordingLauncher: recordingLauncher{pane: "%91"},
+		started:           make(chan struct{}),
+		release:           make(chan struct{}),
+	}
+	b.Launcher = blocker
+	closedOnRace := make(chan string, 1)
+	b.CancelBotRoot = func(_ context.Context, a RootAssignment, _ string) error {
+		if a.Executor != nil {
+			closedOnRace <- a.Executor.TerminalID
+		}
+		return nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := b.DispatchAssistantRoot(ctx, q)
+		done <- err
+	}()
+	<-blocker.started
+	roots, err := b.RootAssignments(ctx)
+	if err != nil || len(roots) != 1 {
+		t.Fatalf("accepted Root assignments while launcher stalled = %+v %v", roots, err)
+	}
+	a := roots[0]
+	// Cancel while NewTmuxSession is still blocked (Executor not yet persisted).
+	cancelled, err := b.AssistantCancelWork(ctx, q.Actor, a.ID, "Cancelled mid-launch", "k-race")
+	if err != nil {
+		t.Fatalf("cancel while launcher stalled: %v", err)
+	}
+	if cancelled.State != pa.WorkFailed || cancelled.ReviewEndReason != assistantReviewCancelled {
+		t.Fatalf("mid-launch cancel link = %+v", cancelled)
+	}
+	// Unblock launcher; finishRootAssignment must detect cancellation won and
+	// immediately close the just-opened session without overwriting state.
+	close(blocker.release)
+	if err := <-done; err != nil {
+		t.Fatalf("DispatchAssistantRoot returned err = %v", err)
+	}
+	select {
+	case term := <-closedOnRace:
+		if term != "%91" {
+			t.Fatalf("closed terminal = %q, want %%91", term)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("launcher did not close newly opened session after mid-launch cancel")
+	}
+	final, err := b.RootAssignmentByID(ctx, a.ID)
+	if err != nil || final.State != AssignmentFailed || final.Closure == nil || final.Closure.Method != "cancelled" {
+		t.Fatalf("final Root state after launch race = %+v %v", final, err)
+	}
+}
+
+func TestCLICancelBotOpenedRoot(t *testing.T) {
+	b, ctx, q, _ := assistantRootFixture(t)
+	a, _, err := b.DispatchAssistantRoot(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled := 0
+	b.CancelBotRoot = func(context.Context, RootAssignment, string) error { cancelled++; return nil }
+
+	ownerSession := "33333333-3333-4333-8333-333333333333"
+	otherSession := "44444444-4444-4444-8444-444444444444"
+	b.BotAgent = func(_ context.Context, sessionID string) (BotCaller, bool) {
+		switch sessionID {
+		case ownerSession:
+			return BotCaller{Key: q.Actor.Fence.Key, Name: "Owner Bot", Assistant: "claude"}, true
+		case otherSession:
+			k := q.Actor.Fence.Key
+			k.BotID = "other-bot"
+			return BotCaller{Key: k, Name: "Other Bot", Assistant: "claude"}, true
+		default:
+			return BotCaller{}, false
+		}
+	}
+	if _, err := b.CancelTask(ctx, a.ID, "Wrong Bot", "k-root-other", CancelCaller{SessionID: otherSession}); err == nil {
+		t.Fatal("other Bot was allowed to CLI-cancel Root")
+	}
+	res, err := b.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", CancelCaller{SessionID: ownerSession})
+	if err != nil || res.Record.State != StateCancelled || cancelled != 1 {
+		t.Fatalf("CLI Root cancel = %+v %v (cancelled=%d)", res, err, cancelled)
+	}
+	replay, err := b.CancelTask(ctx, a.ID, "Stop Root via CLI", "k-root-cli", CancelCaller{SessionID: ownerSession})
+	if err != nil || !replay.Replayed || cancelled != 1 {
+		t.Fatalf("CLI Root cancel replay = %+v %v (cancelled=%d)", replay, err, cancelled)
+	}
+}
+
+func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T) {
+	b, ctx, _, q, _ := assistantBrokerFixture(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	b.Clock = func() time.Time { return now }
+
+	r1, _, _ := startAssistantReview(t, b, ctx, q)
+	b.Type = func(context.Context, string, string) error { return nil }
+	q2 := q
+	q2.Claims = []string{}
+	q2.Command.IdempotencyKey = "adopted-second-task"
+	r2, _, _ := startAssistantReview(t, b, ctx, q2)
+	if _, err := b.mutate(ctx, r2.ID, "test.done", func(rec *Record) error {
+		rec.State = StateSuccess
+		rec.FinishedAt = now
+		rec.AssistantReview = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var order []string
+	b.AssistantWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
+		order = append(order, "reminder:"+d.TaskID)
+		return nil
+	}
+	b.AssistantWorkCompleted = func(_ context.Context, snap AssistantWorkSnapshot) error {
+		order = append(order, "completed:"+snap.Link.TaskID)
+		return nil
+	}
+
+	remPayload, _ := json.Marshal(WorkerReminder{TaskID: r1.ID, Round: 1, Conditions: WorkerUnreportedEarlyIdle, At: now})
+	if _, err := b.Store.AppendWithEffects(ctx,
+		store.Event{Kind: "test.restart", Subject: r1.ID, Payload: []byte(`{}`)},
+		store.Effect{Kind: effectWorkerReminder, Subject: r1.ID, Payload: remPayload},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Store.AppendWithEffects(ctx,
+		store.Event{Kind: "test.restart", Subject: r2.ID, Payload: []byte(`{}`)},
+		store.Effect{Kind: EffectAssistantWorkCompleted, Subject: r2.ID},
+	); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a daemon restart by closing the old Store handle and opening a
+	// fresh handle on b.Dir so AdoptEffects takes over both outbox rows.
+	if err := b.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restartedStore, err := store.Open(b.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = restartedStore.Close() })
+	b.Store = restartedStore
+	b.RecoverEffects(ctx)
+	if len(order) != 2 || order[0] != "completed:"+r2.ID || order[1] != "reminder:"+r1.ID {
+		t.Fatalf("post-restart adopted order = %v, want [completed:%s reminder:%s]", order, r2.ID, r1.ID)
 	}
 }

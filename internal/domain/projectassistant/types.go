@@ -65,10 +65,11 @@ type ProjectSelection struct {
 // ProjectResolution is supplied by the source machine's existing Project
 // resolver immediately before execution. It is never accepted from a client.
 type ProjectResolution struct {
-	Scope     ProjectScope
-	Directory string
-	Current   bool
-	Available bool
+	Scope         ProjectScope
+	Directory     string
+	Current       bool
+	Available     bool
+	AmbiguousName bool
 }
 
 type Agent string

@@ -971,7 +971,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	// The composer needs the assistant to have drawn one before it can be
 	// typed into. Waiting here rather than in the watch beat keeps the whole
 	// spawn in one place; the beat's own 4-minute clock is the backstop.
-	err = b.brief(ctx, r)
+	err = b.briefIfLive(ctx, r)
 	r.Briefing = briefingStages(err, b.now())
 	if err != nil {
 		// A dialog is not a failure to brief yet: the tab stays open for a

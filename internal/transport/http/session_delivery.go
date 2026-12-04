@@ -12,6 +12,10 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
+// sessionDeliveryRequestBodyBytesLimit bounds one POST /v1/orchestrator/sessions/:id/complete
+// JSON body (covering up to 256 KiB delivery evidence + 256 KiB attached report files + escaping overhead).
+const sessionDeliveryRequestBodyBytesLimit = 1 << 20
+
 func (s *Server) recordSessionDelivery(w http.ResponseWriter, r *http.Request, terminal, summary, evidence string, landing *orchestrator.SessionDeliveryLanding, decision json.RawMessage, reportFiles []session.ReportFile) {
 	close, err := session.ParseReportClose(decision)
 	if err != nil {

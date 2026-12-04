@@ -2887,6 +2887,8 @@
   "capacityRow.session.close_scheduled_seconds.what": "對話要求關閉自己後，最多等多久讓這一輪結束。一直跑不完的對話，不該留著一個被遺忘的關閉請求在很久以後突然生效。",
   "capacityRow.session.codex_past_page.full": "點選「載入較早的 session」即可接續下一頁。背景紀錄可能被排除；讀取失敗時可重試，已載入的 session 會保留。",
   "capacityRow.session.codex_past_page.what": "每一頁向 Codex 要求的歷史紀錄筆數，讓開啟清單時不必等待整個專案的歷史。",
+  "capacityRow.session.delivery_request_body_bytes.full": "超過上限的交付回報請求會在 JSON 解碼完成前以 413 拒絕。",
+  "capacityRow.session.delivery_request_body_bytes.what": "單次 Session 交付回報 HTTP JSON 請求主體的大小上限，涵蓋交付證據與附加報告檔。",
   "capacityRow.session.direct_todo_bytes.full": "這是單筆待辦的上限。太長會被拒絕並告訴你太大，不會新增任何東西；請改短，或把細節放到 Board 項目裡。",
   "capacityRow.session.direct_todo_bytes.what": "送給 Session 的一筆待辦最多多長；工作提案的理由也一樣。Session 會在每輪讀它的待辦，一筆超長的待辦會讓那幾輪變慢又變貴。",
   "capacityRow.session.direct_todos.full": "再替這個 Session 加待辦會被拒絕，並告訴你已經滿了；不會丟掉任何一筆。把它的一些未完成待辦標成完成或刪掉，再加就可以。",

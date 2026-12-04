@@ -4739,6 +4739,11 @@
     "Note": true
   },
   {
+    "Name": "session.delivery_request_body_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "session.direct_todo_bytes",
     "Known": true,
     "Note": true

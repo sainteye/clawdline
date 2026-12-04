@@ -89,6 +89,11 @@ func (b *Broker) CancelTask(ctx context.Context, id, reason, key string, c Cance
 			fmt.Sprintf("An Idempotency-Key is at most %d characters.", cancelKeyLimit))
 	}
 	r, _, err := b.Record(ctx, id)
+	if isNotFound(err) {
+		if a, rootErr := b.RootAssignmentByID(ctx, id); rootErr == nil {
+			return b.cancelRootViaCLI(ctx, a, reason, c)
+		}
+	}
 	if err != nil {
 		return Cancelled{}, err
 	}

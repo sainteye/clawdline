@@ -84,7 +84,7 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 		return false, errResultNotAuthentic
 	}
 	if len(result.ReportFiles) > 0 {
-		meta, err := session.PersistReportFiles(filepath.Join(b.Tasks.Path(r.ID), "report-files"), result.ReportFiles)
+		meta, err := session.PersistReportFilesIn(b.reportFilesRoot(), filepath.Join("tasks", r.ID), result.ReportFiles)
 		if err != nil {
 			return false, errResultUnreadable
 		}
@@ -251,7 +251,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
-	if !ownsAssistantWork(r.AssistantOwner, actor) {
+	if !ownsAssistantCancel(r.AssistantOwner, actor) {
 		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	if round == 0 {
@@ -347,7 +347,7 @@ func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExec
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
-	if !ownsAssistantWork(r.AssistantOwner, actor) {
+	if !ownsAssistantCancel(r.AssistantOwner, actor) {
 		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	if r.Gate != nil || r.Kind == TaskKindVerificationGate {
@@ -370,9 +370,18 @@ func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExec
 		who = "Bot " + who
 	}
 	verdict := "Cancelled by " + who + ": " + reason
-	stop := b.closeChild(r, r.ChildTerminalID != "")
+	var stop []store.Effect
 	if r.Callback != nil {
 		stop = []store.Effect{callbackStopEffect(r)}
+	} else {
+		stopped, stopErr := b.stopChildBeforeCancel(ctx, r)
+		if stopErr != nil {
+			// Stop was not confirmed: keep the task live and its claims intact.
+			return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "work_cancel_stop_unconfirmed")
+		}
+		if !stopped {
+			stop = b.closeChild(r, r.ChildTerminalID != "")
+		}
 	}
 	settled, ids, err := b.settleWith(ctx, id, StateCancelled, verdict, nil, func(rec *Record) {
 		rec.Cancellation = &Cancellation{By: by, Key: key}
@@ -403,13 +412,10 @@ func botCancelBy(key pa.BotKey) string {
 }
 
 func isBotCancelledReplay(r Record, by, key string) bool {
-	if r.State == StateCancelled {
-		return true
+	if r.State != StateCancelled || r.Cancellation == nil || r.Cancellation.By != by {
+		return false
 	}
-	if r.AssistantReview != nil && r.AssistantReview.EndReason == assistantReviewClosed {
-		return true
-	}
-	return false
+	return key == "" || r.Cancellation.Key == "" || r.Cancellation.Key == key
 }
 
 // tryCloseSettledBotChild checks whether a dispatcher-closed child is already

@@ -54,8 +54,34 @@ func TestReportFilesValidatePersistAndRead(t *testing.T) {
 		t.Fatalf("traversal read err = %v, want report_file_invalid_name", err)
 	}
 
-	// Tampered content must fail digest verification.
-	if err := os.WriteFile(filepath.Join(storeDir, "audit-report.md"), []byte("tampered"), 0o600); err != nil {
+	// Reusing the same filename in a later report stores a new content-addressed
+	// blob and NEVER overwrites or breaks the earlier report's persisted copy.
+	v2 := ReportFile{Name: "audit-report.md", Content: "# Audit Report v2\n\nNew content.\n"}
+	meta2, err := PersistReportFiles(storeDir, []ReportFile{v2})
+	if err != nil {
+		t.Fatalf("PersistReportFiles v2: %v", err)
+	}
+	stillV1, err := ReadPersistedReportFile(storeDir, meta, "audit-report.md")
+	if err != nil || stillV1.Content != body {
+		t.Fatalf("v1 report broken after v2 with same filename: %+v %v", stillV1, err)
+	}
+	gotV2, err := ReadPersistedReportFile(storeDir, meta2, "audit-report.md")
+	if err != nil || gotV2.Content != v2.Content {
+		t.Fatalf("v2 report mismatch: %+v %v", gotV2, err)
+	}
+
+	// Symlinked intermediate subdirectory is rejected by os.OpenRoot.
+	baseDir := t.TempDir()
+	outsideDir := t.TempDir()
+	if err := os.Symlink(outsideDir, filepath.Join(baseDir, "tasks")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PersistReportFilesIn(baseDir, filepath.Join("tasks", "t1"), []ReportFile{v2}); err == nil {
+		t.Fatal("PersistReportFilesIn followed symlinked intermediate directory")
+	}
+
+	// Tampered content blob must fail digest verification.
+	if err := os.WriteFile(filepath.Join(storeDir, persistedReportBlobName(meta[0].SHA256)), []byte("tampered"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ReadPersistedReportFile(storeDir, meta, "audit-report.md"); err != ReportFileError("report_file_invalid") {

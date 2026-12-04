@@ -642,6 +642,7 @@ const (
 	SessionReportFileBytes                 = "session.report_file_bytes"
 	SessionReportFilesTotalBytes           = "session.report_files_total_bytes"
 	SessionReportFileNameBytes             = "session.report_file_name_bytes"
+	SessionDeliveryRequestBodyBytes        = "session.delivery_request_body_bytes"
 	OrchestratorDeferredEffectRetrySeconds = "orchestrator.deferred_effect_retry_seconds"
 	SessionWorkAutoCloseIdleSeconds        = "session.work_auto_close_idle_seconds"
 	SessionWorkAutoCloseSweepSeconds       = "session.work_auto_close_sweep_seconds"

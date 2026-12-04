@@ -355,6 +355,23 @@ func (b *Broker) RecoverEffects(ctx context.Context) int {
 }
 
 func (b *Broker) recoverEffects(ctx context.Context, rd *reading) int {
+	adopted, unattended := b.collectRecoverableEffects(ctx)
+	n := b.drainRecoveredEffects(ctx, rd, adopted, unattended, true)
+	n += b.drainRecoveredEffects(ctx, rd, adopted, unattended, false)
+	return n
+}
+
+func (b *Broker) collectRecoverableEffects(ctx context.Context) (adopted, unattended []store.Effect) {
+	var err error
+	adopted, err = b.Store.AdoptEffects(ctx)
+	if err != nil {
+		log.Printf("orchestrator: unfinished effects could not be read: %v", err)
+	}
+	unattended = b.unattended(ctx)
+	return adopted, unattended
+}
+
+func (b *Broker) drainRecoveredEffects(ctx context.Context, rd *reading, adopted, unattended []store.Effect, workResultsOnly bool) int {
 	// Delivery receipts deliberately leave their push pending. Share the beat's
 	// single machine reading; standalone recovery reads lazily only if needed.
 	settle := func(e store.Effect, why string) int {
@@ -370,28 +387,17 @@ func (b *Broker) recoverEffects(ctx context.Context, rd *reading) int {
 		}
 		return b.settleEffect(ctx, e, why)
 	}
-	adopted, err := b.Store.AdoptEffects(ctx)
-	if err != nil {
-		log.Printf("orchestrator: unfinished effects could not be read: %v", err)
-		return 0
-	}
 	n := 0
+	// Prioritize finished work-result effects across BOTH adopted (post-restart)
+	// and unattended effects before slower proactive reminders.
 	for _, e := range adopted {
-		n += settle(e, "The broker that began this effect stopped before it recorded the outcome, "+
-			"and this kind cannot find out whether it happened; it is not repeated.")
-	}
-	unattended := b.unattended(ctx)
-	// Deliver finished work-result effects before proactive reminders so a
-	// slow or retrying reminder for one task never head-of-line blocks another
-	// task's completed result.
-	for _, e := range unattended {
-		if isWorkResultEffect(e.Kind) {
-			n += settle(e, "The request that recorded this effect went away while it was being carried "+
-				"out, and this kind cannot find out whether it happened; it is not repeated.")
+		if isWorkResultEffect(e.Kind) == workResultsOnly {
+			n += settle(e, "The broker that began this effect stopped before it recorded the outcome, "+
+				"and this kind cannot find out whether it happened; it is not repeated.")
 		}
 	}
 	for _, e := range unattended {
-		if !isWorkResultEffect(e.Kind) {
+		if isWorkResultEffect(e.Kind) == workResultsOnly {
 			n += settle(e, "The request that recorded this effect went away while it was being carried "+
 				"out, and this kind cannot find out whether it happened; it is not repeated.")
 		}

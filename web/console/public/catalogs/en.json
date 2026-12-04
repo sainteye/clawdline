@@ -2887,6 +2887,8 @@
   "capacityRow.session.close_scheduled_seconds.what": "How long a Session's request to close itself waits for its turn to finish. A turn that runs on and on should not leave a forgotten close that fires much later, at a surprising moment.",
   "capacityRow.session.codex_past_page.full": "Load older sessions follows the next page. Background records may be filtered out; failed reads can be retried without losing loaded sessions.",
   "capacityRow.session.codex_past_page.what": "How many Codex history records are requested for one page, so opening the picker does not wait for the whole project history.",
+  "capacityRow.session.delivery_request_body_bytes.full": "A larger delivery report request is refused with 413 before JSON decoding completes.",
+  "capacityRow.session.delivery_request_body_bytes.what": "Maximum HTTP JSON body size for one session delivery report, covering delivery evidence and attached report files.",
   "capacityRow.session.direct_todo_bytes.full": "This is a ceiling on one to-do. A longer one is refused with a message saying it is too large, and nothing is added; shorten it or put the detail in a Board item.",
   "capacityRow.session.direct_todo_bytes.what": "How long one to-do sent to a Session may be; the same ceiling applies to the reason on a work proposal. A Session reads its to-dos on its turns, so one huge to-do makes those turns slow and costly.",
   "capacityRow.session.direct_todos.full": "Adding another to-do to that Session is refused with a message saying it is full; nothing is dropped. Mark done or delete some of its open to-dos, then add again.",

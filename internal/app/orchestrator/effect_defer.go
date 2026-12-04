@@ -1,6 +1,13 @@
 package orchestrator
 
-import "time"
+import (
+	"path/filepath"
+	"time"
+)
+
+func (b *Broker) reportFilesRoot() string {
+	return filepath.Join(b.Dir, "report-files")
+}
 
 func (b *Broker) deferEffect(id int64, until time.Time) {
 	b.effectsMu.Lock()

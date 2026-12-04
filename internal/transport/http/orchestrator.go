@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -700,6 +701,7 @@ func (s *Server) brokerSessionRoute(w http.ResponseWriter, r *http.Request) {
 			"Reporting root delivery needs the orchestrator token.")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, sessionDeliveryRequestBodyBytesLimit)
 	var body struct {
 		Summary     string                               `json:"summary"`
 		Evidence    json.RawMessage                      `json:"delivery_evidence,omitempty"`
@@ -710,6 +712,11 @@ func (s *Server) brokerSessionRoute(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeAuthRefusal(w, http.StatusRequestEntityTooLarge, "request_too_large", "The delivery report body exceeds the maximum allowed size.")
+			return
+		}
 		writeAuthRefusal(w, http.StatusBadRequest, "bad_request", "The body must contain string summary and optional string delivery_evidence.")
 		return
 	}

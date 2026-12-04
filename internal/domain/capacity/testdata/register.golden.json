@@ -18949,6 +18949,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "session.delivery_request_body_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 1048576,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.sessionDeliveryRequestBodyBytesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "session.direct_todo_bytes",
     "Class": "evidence",
     "Unit": "bytes",
