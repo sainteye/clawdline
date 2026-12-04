@@ -1,9 +1,9 @@
-import { useMemo } from "react"
+import { useMemo, useRef } from "react"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
 import { errorCode } from "./client"
 import { useRead } from "../reads/hooks"
-import { MESSAGE_SEARCH_DELAY_MS, mergeMessageSearch, searchableQuery, type MessageSearchAnswer } from "./message-search"
+import { MESSAGE_SEARCH_DELAY_MS, mergeMessageSearch, searchableQuery, settledQuery, type MessageSearchAnswer } from "./message-search"
 
 interface RawSearch extends Pick<MessageSearchAnswer,"unsupported"|"failed"> {answers:{machineID:string;response:W.ProjectAssistantMessageSearchResponse}[]}
 
@@ -19,6 +19,13 @@ async function searchSources(sources:readonly SourceClient[],query:string,signal
     }
   }))
   return {answers:answers.filter(answer=>answer!==null),unsupported,failed}
+}
+
+/** The typed query without its half-typed Zhuyin: the previous settled query while composing. */
+export function useSettledQuery(typed:string):string {
+  const last=useRef("")
+  last.current=settledQuery(last.current,typed)
+  return last.current
 }
 
 /**

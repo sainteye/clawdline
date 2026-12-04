@@ -26,8 +26,17 @@ export interface MessageSearchAnswer {
 const keyOf=(key:W.ProjectAssistantBotKey)=>JSON.stringify([key.machine_id,key.bot_id])
 
 /** A query the daemon would search, or null for one too short to ask. */
+/** Zhuyin symbols and tone marks: a query holding one is still being typed with an input method. */
+const COMPOSING=/[\u3100-\u312f\u31a0-\u31bf\u02c7\u02ca\u02cb\u02d9]/u
+
+export function composingQuery(query:string):boolean { return COMPOSING.test(query) }
+
+/** The last query that holds no Zhuyin, so nothing is searched for a half-typed word. */
+export function settledQuery(previous:string,typed:string):string { return composingQuery(typed)?previous:typed }
+
 export function searchableQuery(query:string):string|null {
   const trimmed=query.trim()
+  if(composingQuery(trimmed))return null
   return [...trimmed.replace(/\s+/g,"")].length>=MESSAGE_SEARCH_MIN_RUNES?trimmed:null
 }
 
