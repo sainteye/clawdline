@@ -12790,6 +12790,7 @@
   "projectAssistants.rosterOrder": "Sort Bots",
   "projectAssistants.rosterOrderDefault": "Default order",
   "projectAssistants.rosterOrderMachine": "Group by machine",
+  "projectAssistants.rosterOrderRecent": "Recent activity",
   "projectAssistants.rosterOrderUnread": "Unread first",
   "projectAssistants.rosterPin": "Pin Bot",
   "projectAssistants.rosterPinGroup": "Pin group",

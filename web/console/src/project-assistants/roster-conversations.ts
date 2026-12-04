@@ -9,7 +9,7 @@ import {projectKey,pinnedGroupKey} from "./roster-groups.ts"
 export type RosterRoom = W.ProjectAssistantGroup & {last_entry?:W.ProjectAssistantRoomEntry & {at?:string};room?:W.ProjectAssistantRoomState}
 export type GroupRosterEntry = {source:SourceClient;group:RosterRoom;status:W.ProjectAssistantSourceStatus}
 export type RosterConversation = {kind:"bot";key:string;machineID:string;projectID:string;item:W.ProjectAssistantBotSummary}|{kind:"group";key:string;machineID:string;projectID:string;entry:GroupRosterEntry}
-export type ConversationSection = {key:string;kind:"lead"|"pinned"|"project"|"custom"|"needsYou"|"unread"|"working"|"machine";name?:string;machineID:string;items:RosterConversation[]}
+export type ConversationSection = {key:string;kind:"lead"|"pinned"|"project"|"custom"|"needsYou"|"unread"|"working"|"recent"|"machine";name?:string;machineID:string;items:RosterConversation[]}
 // A group and a Bot may have the same source-qualified ID without sharing preferences.
 export const groupConversationKey=(key:W.ProjectAssistantBotKey)=>JSON.stringify(["group",key.machine_id,key.bot_id])
 export const personalRosterProject = "personal"
@@ -20,13 +20,17 @@ export function groupPreviewMembers<T>(all:readonly T[]){
   return {members,more:all.length-members.length}
 }
 
+function activityTime(row:RosterConversation):number {
+  const timestamp=Date.parse(row.kind==="bot"?row.item.activity_at:row.entry.group.last_entry?.at??"")
+  return Number.isNaN(timestamp)?-Infinity:timestamp
+}
+
 export function conversations(items:readonly W.ProjectAssistantBotSummary[],rooms:readonly GroupRosterEntry[]):RosterConversation[]{
   const rows:RosterConversation[]=[...items.map(item=>({kind:"bot" as const,key:botIdentity(item.bot.key),machineID:item.bot.key.machine_id,projectID:item.bot.project.kind==="personal"?personalRosterProject:item.bot.project.project_id,item})),...rooms.filter(({group})=>!group.deleted).map(entry=>({kind:"group" as const,key:groupConversationKey(entry.group.key),machineID:entry.group.key.machine_id,projectID:entry.group.project.kind==="personal"?personalRosterProject:entry.group.project.project_id,entry}))]
-  const time=(row:RosterConversation)=>Date.parse(row.kind==="bot"?row.item.activity_at:row.entry.group.last_entry?.at??"")
-  const dated=rows.filter(row=>Number.isFinite(time(row))).sort((a,b)=>time(b)-time(a))
+  const dated=rows.filter(row=>Number.isFinite(activityTime(row))).sort((a,b)=>activityTime(b)-activityTime(a))
   let next=0
   // An absent timestamp keeps its slot; no sequence or metadata date impersonates it.
-  return rows.map(row=>Number.isFinite(time(row))?dated[next++]:row)
+  return rows.map(row=>Number.isFinite(activityTime(row))?dated[next++]:row)
 }
 export function conversationSections(rows:readonly RosterConversation[],state:RosterState):ConversationSection[]{
   const byKey=new Map(rows.map(row=>[row.key,row])),sections=new Map<string,ConversationSection>()
@@ -60,6 +64,12 @@ export type RosterStateOf=(item:W.ProjectAssistantBotSummary)=>string
 export function orderedConversationSections(sections:ConversationSection[],order:RosterOrder,stateOf:RosterStateOf=item=>rosterShownState(item)):ConversationSection[]{
   if(order==="default"||!sections.length)return sections
   const rows=sections.flatMap(section=>section.items)
+  if(order==="recent"){
+    const items=rows.map(row=>({row,time:activityTime(row)}))
+      .sort((a,b)=>a.time===b.time?0:b.time-a.time)
+      .map(({row})=>row)
+    return [{key:"recent-section",kind:"recent",machineID:"",items}]
+  }
   if(order==="unread"){
     // Bots waiting for the person's answer first, then unread, then working:
     // a Bot's own work, then Bots waiting on the Sessions they dispatched.

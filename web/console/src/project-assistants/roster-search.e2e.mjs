@@ -60,6 +60,7 @@ try{
       const unreadOrder=lang==="en"?"Unread first":"未讀優先"
       const unreadLabel=lang==="en"?"Unread":"未讀"
       const needsYouLabel=lang==="en"?"Waiting for you":"等你回覆"
+      const recentOrder=lang==="en"?"Recent activity":"最近活動"
       const machineOrder=lang==="en"?"Group by machine":"依機器分群"
       const orderButton=`.pa-roster-filter button[aria-label="${orderLabel}"]`
       const chooseOrder=async label=>{
@@ -81,9 +82,16 @@ try{
       assert.equal(await selectedOrder(),defaultOrder,"an explicitly chosen default order survives reload")
       const before=await names()
       const defaultSections=await sections()
-      assert.equal(before[0],"Code review","default order puts the unread Bot below newer activity")
+      assert.deepEqual(before,["Interface design","Code review","Project assistant"],"default order puts the lead first")
       const needsYouSection=[needsYouLabel,["Code review"]]
       assert.deepEqual(unreadSections,[needsYouSection,[unreadLabel,["Project assistant"]],...defaultSections])
+      await chooseOrder(recentOrder)
+      assert.deepEqual(await names(),["Code review","Project assistant","Interface design"],"recent activity sorts across the default sections")
+      await capture("recent")
+      await send("Page.reload",{},sessionId)
+      await until(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length===3")
+      assert.equal(await selectedOrder(),recentOrder,"recent activity survives reload")
+      assert.deepEqual(await names(),["Code review","Project assistant","Interface design"])
       await chooseOrder(machineOrder)
       assert.deepEqual(await names(),before)
       assert.equal(await evaluate(sessionId,"document.querySelector('.pa-roster-scroll section').getAttribute('aria-label')"),"studio")
@@ -138,7 +146,7 @@ try{
       await until(sessionId,"document.querySelectorAll('.pa-roster [data-bot-key]').length===4")
       assert.deepEqual(await sections(),[needsYouSection,...defaultSections],"marking read removes only the unread shortcut")
       await chooseOrder(defaultOrder)
-      results.push({lang,width,unreadFirst:true,machineGrouping:true,projectRows:6,nameRows:1,partialFailurePreserved:true,selectedFailedMachineVisible:true,allFailedVisible:true})
+      results.push({lang,width,unreadFirst:true,recentActivity:true,machineGrouping:true,projectRows:6,nameRows:1,partialFailurePreserved:true,selectedFailedMachineVisible:true,allFailedVisible:true})
     }catch(error){await capture("FAIL");throw error}
     finally{await send("Target.disposeBrowserContext",{browserContextId})}
   }

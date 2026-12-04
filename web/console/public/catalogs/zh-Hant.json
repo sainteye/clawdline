@@ -12790,6 +12790,7 @@
   "projectAssistants.rosterOrder": "Bot 排序",
   "projectAssistants.rosterOrderDefault": "預設順序",
   "projectAssistants.rosterOrderMachine": "依機器分群",
+  "projectAssistants.rosterOrderRecent": "最近活動",
   "projectAssistants.rosterOrderUnread": "未讀優先",
   "projectAssistants.rosterPin": "釘選 Bot",
   "projectAssistants.rosterPinGroup": "釘選群組",

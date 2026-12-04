@@ -22,7 +22,7 @@ import {GroupRosterRow} from "./GroupRosterRow"
 import {GroupActionIcon} from "./GroupAvatar"
 import {conversations,conversationSections,orderedConversationSections,personalRosterProject,type GroupRosterEntry} from "./roster-conversations"
 import { useRosterDrag } from "./useRosterDrag"
-import { moveRosterBot, pinRosterBot, reorderKeys, type RosterState } from "./roster-state"
+import { moveRosterBot, parseRosterOrder, pinRosterBot, reorderKeys, type RosterState } from "./roster-state"
 import { useRosterState } from "./useRosterState"
 import { RosterHandle, type RosterDrag } from "./RosterHandle"
 import { rosterIcon } from "./roster-icons"
@@ -93,7 +93,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
   const sortFocus=useRef<string|undefined>(undefined),restoreOptions=useRef(false)
   const [active, setActive] = useState<RosterDrag | null>(null), [over, setOver] = useState<RosterDrag | null>(null)
   const order=rosterState.order??"unread"
-  const defaultLayout=sorting||order!=="machine"
+  const defaultLayout=sorting||order==="default"||order==="unread"
   const shown = items.filter(i => !machine || i.bot.key.machine_id === machine)
   const showingBots=!tower&&shown.length>0
   // The rows' relative times move once a minute.
@@ -202,11 +202,11 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
       })()}
       {groups.map(group => {
         // The lead section reads like the pinned one: no Project mark, each row its own Project.
-        const lead=group.kind==="lead", pinned=group.kind==="pinned", byMachine=group.kind==="machine", lifted=group.kind==="needsYou"||group.kind==="unread"||group.kind==="working"
-        const flat=pinned||lead||byMachine||lifted, name=group.kind==="needsYou"?w.rosterNeedsYouSection:group.kind==="working"?w.rosterWorkingSection:lifted?w.unread:byMachine?named(group.machineID):lead?`★ ${w.rosterLead}`:pinned?w.pinned:group.name||(group.items[0]?.projectID===personalRosterProject?w.personalBots:projectNames.get(group.key))||w.unnamedProject
+        const lead=group.kind==="lead", pinned=group.kind==="pinned", byMachine=group.kind==="machine", recent=group.kind==="recent", lifted=group.kind==="needsYou"||group.kind==="unread"||group.kind==="working"
+        const flat=pinned||lead||byMachine||recent||lifted, name=recent?w.rosterOrderRecent:group.kind==="needsYou"?w.rosterNeedsYouSection:group.kind==="working"?w.rosterWorkingSection:lifted?w.unread:byMachine?named(group.machineID):lead?`★ ${w.rosterLead}`:pinned?w.pinned:group.name||(group.items[0]?.projectID===personalRosterProject?w.personalBots:projectNames.get(group.key))||w.unnamedProject
         const keys = group.items.map(item => item.key)
         return <section className="pa-project-group" key={group.key} aria-label={name} data-roster-project={group.kind==="project"||undefined} {...(!lifted&&targetProps({kind:"project",key:group.key}))}>
-          <h2 className="pa-project-heading">{flat ? <span>{name}</span> : <><ProjectMark icon={projectIcons?.get(group.key)} size={12}/><span>{name}</span></>}{several&&!flat&&<small>{named(group.machineID)}</small>}<CharterCreate shown={group.kind==="project"&&!sorting} summary={charters?.get(group.key)} onCreate={onCreateCharter} writers={charterWriters} dismiss={dismissGroup}/>{sorting&&group.kind==="project"&&handle({kind:"project",key:group.key},name,sections.filter(g=>g.kind==="project").map(g=>g.key))}</h2>
+          {!recent&&<h2 className="pa-project-heading">{flat ? <span>{name}</span> : <><ProjectMark icon={projectIcons?.get(group.key)} size={12}/><span>{name}</span></>}{several&&!flat&&<small>{named(group.machineID)}</small>}<CharterCreate shown={group.kind==="project"&&!sorting} summary={charters?.get(group.key)} onCreate={onCreateCharter} writers={charterWriters} dismiss={dismissGroup}/>{sorting&&group.kind==="project"&&handle({kind:"project",key:group.key},name,sections.filter(g=>g.kind==="project").map(g=>g.key))}</h2>}
           <CharterRosterEntry shown={group.kind==="project"&&!sorting} summary={charters?.get(group.key)} selected={selectedCharter===group.key} onOpen={onOpenCharter} dismiss={dismissGroup}/>
           {group.items.map(item => {
             const key = item.key, project = projectKey(item.machineID,item.projectID), name=item.kind==="bot"?item.item.bot.name:item.entry.group.name
@@ -241,8 +241,13 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
             <span>{(!loading&&!unavailable||shown.length>0)&&`${w.total} ${shown.length}`}</span>
             {!tower&&!sorting&&<div className="pa-roster-order">
               <PaSelect compact ariaLabel={w.rosterOrder} value={order}
-                options={[{value:"default",label:w.rosterOrderDefault},{value:"unread",label:w.rosterOrderUnread},{value:"machine",label:w.rosterOrderMachine}]}
-                onChange={next=>{endDrag();update({...rosterState,order:next==="unread"||next==="machine"?next:"default"})}}/>
+                options={[
+                  {value:"unread",label:w.rosterOrderUnread},
+                  {value:"recent",label:w.rosterOrderRecent},
+                  {value:"default",label:w.rosterOrderDefault},
+                  {value:"machine",label:w.rosterOrderMachine}
+                ]}
+                onChange={next=>{endDrag();update({...rosterState,order:parseRosterOrder(next)})}}/>
             </div>}
             {several&&<PaSelect compact ariaLabel={w.machine} value={machine} onChange={onMachine} options={[{value:"",label:w.allMachines},...machines.map(m=>({value:m,label:named(m)}))]}/>}
           </div>}

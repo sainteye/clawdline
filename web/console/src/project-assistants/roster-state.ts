@@ -1,4 +1,8 @@
-export type RosterOrder = "default" | "unread" | "machine"
+export type RosterOrder = "unread" | "recent" | "default" | "machine"
+
+export function parseRosterOrder(value: unknown): RosterOrder | undefined {
+  if (value === "unread" || value === "recent" || value === "default" || value === "machine") return value
+}
 
 export interface RosterState {
   pinnedBotKeys: string[]
@@ -23,7 +27,7 @@ export function getRosterState(scope: string, storage?: RosterStorage): RosterSt
     if (!Array.isArray(list) || !list.every(id => typeof id === "string")) throw new Error("Invalid roster order")
     return [...new Set(list)]
   }
-  const order = record.order === "default" || record.order === "unread" || record.order === "machine" ? record.order : undefined
+  const order = parseRosterOrder(record.order)
   return {pinnedBotKeys: strings("pinnedBotKeys"), projectSortOrder: strings("projectSortOrder"), botSortOrder: strings("botSortOrder"), ...(order && {order})}
 }
 

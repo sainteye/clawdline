@@ -22,6 +22,7 @@ const source:SourceClient={...base,canRoster:()=>false,canGroups:()=>false,
     const summaries=await Promise.all(selected.map(async bot=>{
       const page=await base.list({machine_id:"studio",query:bot.name,cursor:"",page_size:100},signal)
       const summary=page.items.find(item=>item.bot.key.bot_id===bot.key.bot_id)!
+      if(bot.key.bot_id==="bot-2")return {...summary,bot:{...summary.bot,lead:true},activity_at:"2026-11-12T06:19:00Z"}
       return bot.key.bot_id==="bot-1"?{...summary,activity_at:"2026-11-12T06:21:00Z"}:summary
     }))
     return {...all,items:summaries,next_cursor:offset+3<matches.length?String(offset+3):""}

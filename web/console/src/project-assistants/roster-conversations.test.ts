@@ -23,6 +23,19 @@ test("only real message timestamps sort rooms; old entries keep their place",()=
   const old=room("no-time",{seq:9999,kind:"member",author:key("One"),text:"Old reply"})
   assert.equal(conversations([bot("One")],[old]).at(-1)?.kind,"group")
 })
+test("recent activity interleaves machines, projects and groups by timestamp",()=>{
+  const lead=bot("Lead","2026-11-18T00:00:00Z")
+  lead.bot.lead=true
+  const newest=bot("Remote","2026-11-18T03:00:00Z")
+  newest.bot.key=key("Remote","other")
+  const unknown=bot("Unknown","")
+  unknown.bot.sidebar_pinned="pinned"
+  const rooms=[room("Group",{seq:1,kind:"member",author:key("Two"),text:"New reply",at:"2026-11-18T02:00:00Z"}),room("Old source")]
+  const sections=conversationSections(conversations([lead,unknown,bot("Bot"),bot("Same time"),newest],rooms),emptyRosterState())
+  const ordered=orderedConversationSections(sections,"recent").map(section=>section.items.map(row=>row.kind==="bot"?row.item.bot.name:row.entry.group.name))
+  assert.deepEqual(ordered,[["Remote","Group","Bot","Same time","Lead","Unknown","Old source"]])
+  assert.deepEqual(orderedConversationSections([],"recent"),[])
+})
 test("last speaker uses the returned author, supports the person and never invents a missing summary",()=>{
   const bots=[bot("One").bot,{...bot("Two").bot,name:"Second Bot"}]
   const group=room("r",{seq:4,kind:"member",author:key("Two"),text:"Actual last reply"}).group
