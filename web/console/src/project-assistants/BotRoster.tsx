@@ -26,13 +26,15 @@ import { moveRosterBot, pinRosterBot, reorderKeys, type RosterState } from "./ro
 import { useRosterState } from "./useRosterState"
 import { RosterHandle, type RosterDrag } from "./RosterHandle"
 import { rosterIcon } from "./roster-icons"
-import { CharterRosterEntry } from "./CharterRosterRow"
+import { CharterCreate, CharterRosterEntry } from "./CharterRosterRow"
 import type { CharterSummary } from "./charter-api"
 import "./roster-controls.css"
 import { useNow } from "../reads/hooks.js"
-export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,cachedSources,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter}: {
+export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,cachedSources,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter,onCreateCharter,charterWriters}: {
   /** Each Project's charter by projectKey; a Project with one shows it as the section's first row. */
   charters?:ReadonlyMap<string,CharterSummary>;selectedCharter?:string|null;onOpenCharter?:(summary:CharterSummary)=>void;
+  /** Creates a charter from the template; a Project without one on a machine in charterWriters shows a + beside its heading. */
+  onCreateCharter?:(summary:CharterSummary)=>Promise<void>;charterWriters?:ReadonlySet<string>;
   saveRoster?:(item:W.ProjectAssistantBotSummary,edit:W.ProjectAssistantRosterEdit)=>void;
   newSection?:(item:W.ProjectAssistantBotSummary)=>void;
   botActions?:(item:W.ProjectAssistantBotSummary)=>PaMenuItem[];
@@ -202,7 +204,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
         const flat=pinned||lead||byMachine||lifted, name=group.kind==="needsYou"?w.rosterNeedsYouSection:group.kind==="working"?w.rosterWorkingSection:lifted?w.unread:byMachine?named(group.machineID):lead?`★ ${w.rosterLead}`:pinned?w.pinned:group.name||(group.items[0]?.projectID===personalRosterProject?w.personalBots:projectNames.get(group.key))||w.unnamedProject
         const keys = group.items.map(item => item.key)
         return <section className="pa-project-group" key={group.key} aria-label={name} data-roster-project={group.kind==="project"||undefined} {...(!lifted&&targetProps({kind:"project",key:group.key}))}>
-          <h2 className="pa-project-heading">{flat ? <span>{name}</span> : <><ProjectMark icon={projectIcons?.get(group.key)} size={12}/><span>{name}</span></>}{several&&!flat&&<small>{named(group.machineID)}</small>}{sorting&&group.kind==="project"&&handle({kind:"project",key:group.key},name,sections.filter(g=>g.kind==="project").map(g=>g.key))}</h2>
+          <h2 className="pa-project-heading">{flat ? <span>{name}</span> : <><ProjectMark icon={projectIcons?.get(group.key)} size={12}/><span>{name}</span></>}{several&&!flat&&<small>{named(group.machineID)}</small>}<CharterCreate shown={group.kind==="project"&&!sorting} summary={charters?.get(group.key)} onCreate={onCreateCharter} writers={charterWriters} dismiss={dismissGroup}/>{sorting&&group.kind==="project"&&handle({kind:"project",key:group.key},name,sections.filter(g=>g.kind==="project").map(g=>g.key))}</h2>
           <CharterRosterEntry shown={group.kind==="project"&&!sorting} summary={charters?.get(group.key)} selected={selectedCharter===group.key} onOpen={onOpenCharter} dismiss={dismissGroup}/>
           {group.items.map(item => {
             const key = item.key, project = projectKey(item.machineID,item.projectID), name=item.kind==="bot"?item.item.bot.name:item.entry.group.name

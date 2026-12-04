@@ -85,6 +85,8 @@ export function useCharterView(input: CharterViewInput) {
     await authorized(source, current, s => client.save(row.project, { expected_version: 0, text, reason: charterWord("reasonCreated") }, s), new AbortController().signal)
     refresh(); closeSettings(); openCharter(row.project)
   }
+  /** The roster's create row: the same creation as the settings tab's, from the listing's summary. */
+  const createFrom = (summary: CharterSummary) => create({ project: summary.project, name: nameOf(summary.project), bots: summary.names, summary })
   // Rows come from each machine's listing, which names every Project with Bots.
   // A personal workspace is named for its Bot; the bare "Project" is only for a name not known yet.
   const nameOf = (project: CharterProject) => {
@@ -99,7 +101,7 @@ export function useCharterView(input: CharterViewInput) {
   } : undefined
   const page = open && api ? <CharterPage key={charterProjectKey(open)} api={api} project={open} projectName={nameOf(open)} opened={opened}
     narrow={narrow} showBack={narrow} onBack={close} onChanged={refresh} onRemoved={close} appearance={botID => appearances?.get(charterBotKey(open.machine_id, botID))} w={w} language={language}/> : null
-  return { charters, selectedKey: open ? charterProjectKey(open) : null, openCharter, page, settings }
+  return { charters, selectedKey: open ? charterProjectKey(open) : null, openCharter, createFrom, page, settings }
 }
 
 function machineRows(old: ReadonlyMap<string, CharterSummary>, machineID: string, rows: readonly CharterSummary[]) {

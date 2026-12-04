@@ -5,7 +5,8 @@
 // a section edit saves as the next version, and a stale save rereads and says
 // so while keeping the edit; a change request's proposal is shown as a diff and
 // applied or dismissed; the history panel restores an old version as a new one;
-// the settings tab creates a charter from the five-heading template.
+// the settings tab creates a charter from the five-heading template, and so does
+// the + beside the heading of a Project without one.
 // A section's title is its own field, so clearing the body keeps the heading;
 // the page cannot be scrolled under the roster; a proposal the lead records
 // seconds later appears without a reload, also in a background tab, and
@@ -427,6 +428,57 @@ async function settings(page,name){
   if(name!=="390")check(`${name} roster now shows both charters`,()=>assert.equal(rows,2))
 }
 
+// The + beside the heading of a Project without a charter: an icon with a label,
+// never beside a Project that has one or while sorting; one click creates the
+// charter from the template and opens it, and the + gives way to the charter row.
+async function rosterCreate(page,name,narrow){
+  await open(page)
+  await page.locator(".pa-charter-row").first().waitFor()
+  const plus=page.locator(".pa-project-heading .pa-charter-create")
+  await plus.first().waitFor()
+  const count=await plus.count()
+  check(`${name} exactly one +`,()=>assert.equal(count,1))
+  const shape=await plus.evaluate(b=>{const r=b.getBoundingClientRect(),h=b.closest(".pa-project-heading").getBoundingClientRect(),touch=getComputedStyle(b,"::before");return {label:b.getAttribute("aria-label"),title:b.getAttribute("title"),text:b.textContent.trim(),svg:!!b.querySelector("svg"),w:r.width,headingH:h.height,inset:touch.inset,section:b.closest("section").querySelector(".pa-charter-row")!==null}})
+  check(`${name} + is a labelled icon without text`,()=>{assert.equal(shape.label,"建立團隊章程");assert.equal(shape.title,"建立團隊章程");assert.equal(shape.text,"");assert.ok(shape.svg)})
+  check(`${name} + is not beside an existing charter`,()=>assert.equal(shape.section,false))
+  check(`${name} + keeps the heading short and its touch area 44px`,()=>{assert.ok(shape.headingH<=36,String(shape.headingH));assert.equal(shape.inset,"-10px")})
+  await shot(page,`create-plus-${name}`)
+  await page.getByRole("button",{name:"清單選項"}).click()
+  await page.getByRole("menuitem",{name:"調整對話順序"}).click()
+  const sorting=await plus.count()
+  check(`${name} no + while sorting`,()=>assert.equal(sorting,0))
+  await page.locator(".pa-roster-sort-done").click()
+  await plus.click()
+  await page.locator(".pa-charter-section").first().waitFor()
+  await shot(page,`create-plus-opened-${name}`)
+  const pill=await page.locator(".pa-charter-pill").innerText()
+  check(`${name} + created version 1 and opened it`,()=>assert.match(pill,/第 1 版/))
+  const saves=await fixture(page,()=>window.charterFixture.notebook.log.filter(r=>r.method==="PUT"&&r.path.endsWith("/charter")).map(r=>r.body.expected_version))
+  check(`${name} + saved once at expected version 0`,()=>assert.deepEqual(saves,[0]))
+  if(narrow)await page.locator(".pa-charter-back, .pa-chat-back").first().click().catch(()=>{})
+  await page.locator(".pa-charter-row").nth(1).waitFor()
+  const after={plus:await plus.count(),rows:await page.locator(".pa-charter-row").count()}
+  check(`${name} the + gives way to the charter row`,()=>assert.deepEqual(after,{plus:0,rows:2}))
+}
+
+// Someone else created the charter after the roster was read: the + says so
+// below itself, the heading keeps its height, and nothing is overwritten.
+async function rosterCreateRefused(page,name){
+  await open(page)
+  const plus=page.locator(".pa-project-heading .pa-charter-create")
+  await plus.first().waitFor()
+  const before=await plus.evaluate(b=>b.closest(".pa-project-heading").getBoundingClientRect().height)
+  await fixture(page,()=>window.charterFixture.notebook.saveElsewhere("project","# Elsewhere\n"))
+  await plus.click()
+  const alert=page.locator(".pa-charter-create-error[role=alert]")
+  await alert.waitFor()
+  await shot(page,`create-plus-refused-${name}`)
+  const shown={text:await alert.innerText(),visible:await alert.isVisible(),height:await plus.evaluate(b=>b.closest(".pa-project-heading").getBoundingClientRect().height),text0:await fixture(page,()=>window.charterFixture.notebook.text("project"))}
+  check(`${name} a refused + shows a visible error`,()=>{assert.ok(shown.visible);assert.match(shown.text,/章程/)})
+  check(`${name} the error does not grow the heading`,()=>assert.equal(shown.height,before))
+  check(`${name} the other charter is kept`,()=>assert.equal(shown.text0,"# Elsewhere\n"))
+}
+
 // The charter's playbooks on a machine at API 127 ("?playbooks"); an older machine shows no section.
 const playbookBodies=page=>fixture(page,()=>window.charterFixture.studio.log.filter(r=>r.path.endsWith("/playbook")||r.path.endsWith("/playbook-remove")).map(r=>r.body))
 async function playbooks(page,name,narrow){
@@ -826,7 +878,7 @@ try{
     const narrow=name==="390"
     // 1440x900 is the conflict panel's design size; the other screens are covered above.
     // CHARTER_ONLY=<run name> runs one check, at every size it belongs to.
-    const runs=name==="1440x900"?[conflicts]:name==="979x605"?[rosterAndEdit,headingsAndLayout,proposals,lateProposal,history,removal,settings,conflicts]:[rosterAndEdit,headingsAndLayout,proposals,lateProposal,history,removal,settings,conflicts,playbooks,playbookProposals,askPolicy,workflow]
+    const runs=name==="1440x900"?[conflicts]:name==="979x605"?[rosterAndEdit,rosterCreate,rosterCreateRefused,headingsAndLayout,proposals,lateProposal,history,removal,settings,conflicts]:[rosterAndEdit,rosterCreate,rosterCreateRefused,headingsAndLayout,proposals,lateProposal,history,removal,settings,conflicts,playbooks,playbookProposals,askPolicy,workflow]
     for(const run of runs.filter(r=>!process.env.CHARTER_ONLY||r.name===process.env.CHARTER_ONLY)){
       const page=await browser.newPage({viewport,deviceScaleFactor:2,locale:"zh-TW",isMobile:narrow,hasTouch:narrow,reducedMotion:"reduce"})
       page.setDefaultTimeout(4000)

@@ -1,5 +1,6 @@
+import { useRef, useState } from "react"
 import type { CharterSummary } from "./charter-api"
-import { charterRosterLine, charterWord } from "./charter-words"
+import { charterProblem, charterRosterLine, charterWord } from "./charter-words"
 import { CharterIcon } from "./CharterPage"
 
 /** The first row of a Project section that has a charter, in the group-room row's shape. */
@@ -10,6 +11,58 @@ export function CharterRosterRow({ summary, selected, onSelect }: { summary: Cha
     <span className="pa-charter-mark"><CharterIcon/></span>
     <span className="pa-row-body"><strong>{charterWord("title")}</strong><span className="pa-row-preview" title={line}><span>{line}</span></span></span>
   </button>
+}
+
+/**
+ * The small, quiet + beside a Project heading whose Project has no charter:
+ * one click creates the charter from the template and opens it.
+ */
+export function CharterCreateButton({ summary, busy, onSelect }: { summary: CharterSummary; busy: boolean; onSelect: () => void }) {
+  const label = busy ? charterWord("creating") : charterWord("rosterCreate")
+  return <button type="button" className="pa-charter-create" data-charter-create={summary.project.project_id} aria-label={label} title={label}
+    aria-busy={busy || undefined} disabled={busy} onClick={onSelect}>
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>
+  </button>
+}
+
+/** Whether a Project section offers the +: no charter yet, a machine that can write one, and not while sorting. */
+export function charterCreatable(shown: boolean, summary: CharterSummary | undefined, onCreate: unknown): summary is CharterSummary {
+  return shown && !!summary && summary.version < 1 && typeof onCreate === "function"
+}
+
+/**
+ * Runs one creation at a time: a click while one is in flight does nothing,
+ * and a refusal comes back as words a person can act on.
+ */
+export async function createCharterOnce(summary: CharterSummary, onCreate: (summary: CharterSummary) => Promise<void>,
+  inFlight: { current: boolean }, show: (busy: boolean, error: string) => void): Promise<void> {
+  if (inFlight.current) return
+  inFlight.current = true
+  show(true, "")
+  try { await onCreate(summary); show(false, "") } catch (problem) { show(false, charterProblem(problem)) } finally { inFlight.current = false }
+}
+
+/**
+ * The + in a Project heading, with its own one-at-a-time creation and a refusal
+ * shown just below it, so the heading keeps its height.
+ */
+export function CharterCreate({ shown, summary, onCreate, writers, dismiss }: {
+  shown: boolean; summary?: CharterSummary; onCreate?: (summary: CharterSummary) => Promise<void>
+  /** The machines whose roster answered writable; only their Projects offer the +. */
+  writers?: ReadonlySet<string>; dismiss: () => void
+}) {
+  const inFlight = useRef(false)
+  const [state, setState] = useState({ busy: false, error: "" })
+  if (!charterCreatable(shown, summary, onCreate) || !writers?.has(summary.project.machine_id)) return null
+  const select = () => {
+    if (inFlight.current) return
+    dismiss()
+    void createCharterOnce(summary, onCreate!, inFlight, (busy, error) => setState({ busy, error }))
+  }
+  return <span className="pa-charter-create-anchor">
+    <CharterCreateButton summary={summary} busy={state.busy} onSelect={select}/>
+    {state.error && <span className="pa-charter-create-error" role="alert">{state.error}</span>}
+  </span>
 }
 
 /** The row in its roster entry, only for a Project section whose charter exists. */
