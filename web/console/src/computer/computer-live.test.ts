@@ -494,21 +494,26 @@ test("the floating picture is fetched once per sequence, cleared when idle or st
   assert.equal(overlayPollDelay({ ...baseStatus, enabled: false } as never), IDLE_POLL_MS)
   assert.equal(overlayPollDelay({ ...baseStatus, enabled: false, holder } as never), ACTIVE_POLL_MS)
   assert.equal(overlayPollDelay({ ...baseStatus, enabled: true } as never), ACTIVE_POLL_MS)
-  const quiet = machine({ "/v1/computer/status": () => new ComputerRefusal("not_found", 404, "") })
-  const quietTimers = manualTimers()
-  const old = new ComputerOverlay(quiet.api, () => {}, { timers: quietTimers.timers })
-  await old.poll()
-  assert.equal(old.state.status, null, "an older daemon without the route shows nothing")
-  assert.equal(quietTimers.pending.length, 0, "404 stops background polling instead of looping forever")
-  old.close()
-
-  const denied = machine({ "/v1/computer/status": () => new ComputerRefusal("forbidden", 403, "") })
-  const deniedTimers = manualTimers()
-  const forbidden = new ComputerOverlay(denied.api, () => {}, { timers: deniedTimers.timers })
-  await forbidden.poll()
-  assert.equal(forbidden.state.status, null, "403 shows no overlay")
-  assert.equal(deniedTimers.pending.length, 0, "403 stops background polling instead of hammering /v1/computer/status")
-  forbidden.close()
+  const { DENIED_POLL_MS } = await import("./overlay.ts")
+  for (const status of [401, 403, 404] as const) {
+    let fail = true
+    const m = machine({
+      "/v1/computer/status": () => fail ? new ComputerRefusal("refused", status, "") : { ...baseStatus, holder },
+    })
+    const t = manualTimers()
+    const ov = new ComputerOverlay(m.api, () => {}, { timers: t.timers })
+    const currentStatus = () => ov.state.status
+    await ov.poll()
+    assert.equal(currentStatus(), null, `${status} clears overlay`)
+    assert.equal(t.pending.length, 1, `${status} schedules low-frequency recovery backoff`)
+    assert.equal(t.pending[0].ms, DENIED_POLL_MS, `${status} backs off to DENIED_POLL_MS`)
+    fail = false
+    assert.equal(t.fire(DENIED_POLL_MS), true)
+    await tick(); await tick()
+    assert.equal(currentStatus()?.holder?.id, holder.id, `${status} recovers once daemon answers 200`)
+    assert.equal(t.pending[0]?.ms, ACTIVE_POLL_MS, "normal cadence resumes after recovery")
+    ov.close()
+  }
 })
 
 test("the embedded desktop app delegates local overlay to the native panel, but keeps remote machines in the console", async () => {

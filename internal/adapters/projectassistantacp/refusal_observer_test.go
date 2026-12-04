@@ -68,7 +68,7 @@ func TestMCPFailureResultIncludesActionableGuidance(t *testing.T) {
 	}
 	busyErr := &pa.Failure{Code: pa.CapacityFull, Field: "work_session_busy", RetryAfterSeconds: 5}
 	busy := extract(t, mcpFailureResult("message_work", nil, busyErr))
-	if busy["field"] != "work_session_busy" || !strings.Contains(busy["reason"].(string), "Do not spin-retry") {
-		t.Fatalf("message_work work_session_busy missing anti-spin guidance: %#v", busy)
+	if busy["field"] != "work_session_busy" || busy["retry_after_seconds"] != float64(5) || !strings.Contains(busy["reason"].(string), "Do not spin-retry") {
+		t.Fatalf("message_work work_session_busy missing anti-spin guidance or retry_after_seconds: %#v", busy)
 	}
 }

@@ -605,9 +605,11 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `console.local_fleet_stream_frames` | 2 | `rows` | `coalesce` | `diagnostics` | — |
 | `console.local_fleet_stream_lease` | 1 | `rows` | `refuse` | `diagnostics` | — |
 | `console.local_performance_body_bytes` | 2097152 | `bytes` | `refuse` | `diagnostics` | — |
+| `console.local_performance_inflight` | 512 | `rows` | `refuse` | `diagnostics` | — |
 | `console.local_performance_points` | 168 | `rows` | `refuse` | `diagnostics` | — |
 | `console.local_performance_refresh_ms` | 30000 | `milliseconds` | `expire` | `diagnostics` | — |
 | `console.local_performance_routes` | 129 | `rows` | `refuse` | `diagnostics` | — |
+| `console.local_performance_slow_rows` | 200 | `rows` | `refuse` | `diagnostics` | — |
 | `console.local_performance_timeout_ms` | 6000 | `milliseconds` | `expire` | `diagnostics` | — |
 | `console.machine_list_poll_seconds` | 5 | `seconds` | `expire` | `diagnostics` | — |
 | `console.native_pairing_save_seconds` | 15 | `seconds` | `expire` | `sender, diagnostics` | — |
@@ -730,6 +732,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `diagnostics.api_retention` | 608400 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `diagnostics.api_route_bytes` | 256 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.api_routes` | 128 | `rows` | `refuse` | `diagnostics` | — |
+| `diagnostics.api_slow_rows` | 200 | `rows` | `evict_oldest` | `diagnostics` | — |
 | `diagnostics.api_snapshot` | 33554432 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.api_store` | 67108864 | `bytes` | `refuse` | `diagnostics` | — |
 | `diagnostics.bot_shell_cache_rows` | 1 | `rows` | `evict_oldest` | `diagnostics` | — |

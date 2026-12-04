@@ -1,9 +1,10 @@
 import { refusalCode, type ComputerApi, type ComputerApprovalDecision, type ComputerPreview, type ComputerStatus } from "./api.ts"
 import type { LiveTimers } from "./live.ts"
 
-/** The global overlay's reads: fast while an agent may act, slow while control is off and idle. */
+/** The global overlay's reads: fast while an agent may act, slow while control is off and idle, backed off after 401/403/404. */
 export const ACTIVE_POLL_MS = 1000
 export const IDLE_POLL_MS = 5000
+export const DENIED_POLL_MS = 60_000
 
 export type OverlayPreview = Extract<ComputerPreview, { available: true }>
 
@@ -51,7 +52,7 @@ export class ComputerOverlay {
   private inFlight = false
   private visible = true
   private closed = false
-  private pollHalted = false
+  private denied = false
   private previewSeq = 0
   private previewInFlight = 0
   private generation = 0
@@ -71,13 +72,14 @@ export class ComputerOverlay {
   start() { void this.poll() }
 
   async poll(): Promise<void> {
-    if (this.closed || this.pollHalted || this.inFlight || !this.visible) return
+    if (this.closed || this.inFlight || !this.visible) return
     this.inFlight = true
     this.clearTimer()
     const generation = this.generation
     try {
       const status = await this.api.status()
       if (this.closed || generation !== this.generation) return
+      this.denied = false
       this.apply(status)
     } catch (error) {
       // Background polling never toasts. A missing, unauthorized or offline route means no overlay;
@@ -87,7 +89,7 @@ export class ComputerOverlay {
         this.set({ status: null, preview: null })
       }
       if (terminalOverlayError(error) && generation === this.generation) {
-        this.pollHalted = true
+        this.denied = true
       }
     } finally {
       this.inFlight = false
@@ -186,8 +188,9 @@ export class ComputerOverlay {
   }
 
   private schedule() {
-    if (this.closed || this.pollHalted || !this.visible || this.timer !== null) return
-    this.timer = this.timers.set(() => { this.timer = null; void this.poll() }, overlayPollDelay(this.state.status))
+    if (this.closed || !this.visible || this.timer !== null) return
+    const delay = this.denied ? DENIED_POLL_MS : overlayPollDelay(this.state.status)
+    this.timer = this.timers.set(() => { this.timer = null; void this.poll() }, delay)
   }
 
   private clearTimer() {

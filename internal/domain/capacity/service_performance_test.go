@@ -37,7 +37,7 @@ func TestPerformanceBrowserBoundsAreRegistered(t *testing.T) {
 		keys               map[string]string
 	}{
 		{"web/console/src/cloud/admin/health/performance.ts", "console.service_performance_", "PERFORMANCE_LIMITS", map[string]string{"bodyBytes": "body_bytes", "points": "points", "routes": "routes", "deployments": "deployments", "alerts": "alerts", "refreshMs": "refresh_ms", "timeoutMs": "timeout_ms"}},
-		{"web/console/src/machine/api-performance.ts", "console.local_performance_", "LOCAL_PERFORMANCE_LIMITS", map[string]string{"bodyBytes": "body_bytes", "points": "points", "routes": "routes", "refreshMs": "refresh_ms", "timeoutMs": "timeout_ms"}},
+		{"web/console/src/machine/api-performance.ts", "console.local_performance_", "LOCAL_PERFORMANCE_LIMITS", map[string]string{"bodyBytes": "body_bytes", "points": "points", "routes": "routes", "slowRows": "slow_rows", "inflight": "inflight", "refreshMs": "refresh_ms", "timeoutMs": "timeout_ms"}},
 	} {
 		raw, err := os.ReadFile(filepath.Join(moduleRoot(t), spec.file))
 		if err != nil {

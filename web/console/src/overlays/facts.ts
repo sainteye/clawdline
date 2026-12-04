@@ -29,6 +29,7 @@ interface Held {
 }
 interface Pending {
   promise: Promise<SessionInfo | null>
+  ctl: AbortController
 }
 interface State {
   generation: number
@@ -57,6 +58,8 @@ const fresh = (entry: Held | null) => !!entry && Date.now() - entry.at < TTL
 
 function invalidate(state: State, clear: boolean): number {
   state.generation += 1
+  state.fullPending?.ctl.abort()
+  state.summaryPending?.ctl.abort()
   state.fullPending = null
   state.summaryPending = null
   if (clear) {
@@ -71,11 +74,11 @@ function invalidate(state: State, clear: boolean): number {
  * card's sentence can be chosen by its code; anything else is a transport
  * failure, which is a different fact.
  */
-async function fetchInfo(id: string, tier: Tier): Promise<SessionInfo | null> {
+async function fetchInfo(id: string, tier: Tier, signal: AbortSignal): Promise<SessionInfo | null> {
   const path = `/v1/sessions/${encodeURIComponent(id)}/info${tier === "summary" ? "?parts=summary" : ""}`
   let res: Response
   try {
-    res = await fetch(client.url(path))
+    res = await fetch(client.url(path), { signal })
   } catch (err) {
     throw new TransportError(`${path} could not be reached`, err)
   }
@@ -102,9 +105,10 @@ function read(id: string, tier: Tier, force: boolean): Promise<SessionInfo | nul
   const out = state[key]
   if (out) return out.promise
   const generation = state.generation
-  const record: Pending = { promise: Promise.resolve(null) }
+  const ctl = new AbortController()
+  const record: Pending = { promise: Promise.resolve(null), ctl }
   record.promise = Promise.resolve()
-    .then(() => fetchInfo(id, tier))
+    .then(() => fetchInfo(id, tier, ctl.signal))
     .then(
       (data) => {
         if (state.generation !== generation || state[key] !== record) return null
@@ -125,7 +129,8 @@ function read(id: string, tier: Tier, force: boolean): Promise<SessionInfo | nul
         return answer
       },
       (error) => {
-        if (state.generation === generation && state[key] === record) state[key] = null
+        if (state.generation !== generation || state[key] !== record) return null
+        state[key] = null
         throw error
       },
     )

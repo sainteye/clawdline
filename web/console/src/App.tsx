@@ -92,7 +92,7 @@ import {
  * stylesheet is that app's. The drawer is `input/sidebar.js` and the page
  * switch is `core/pages.js`, rule for rule.
  */
-type Page = "voice-assistant" | "usage" | "sessions" | "devices" | "projects" | "playbook" | "ops" | "plan" | "settings" | "notifications" | "work" | "archive" | "squad" | "documents" | "peer-access" | "transparency" | "refusal-stats"
+type Page = "voice-assistant" | "usage" | "sessions" | "devices" | "projects" | "playbook" | "ops" | "plan" | "settings" | "notifications" | "work" | "archive" | "squad" | "documents" | "peer-access" | "transparency" | "refusal-stats" | "slow-requests"
 
 /** What became of a session the address asked for: see `openAsked`. */
 type Asked = "none" | "waiting" | "opened" | "gone"
@@ -111,7 +111,7 @@ const PAGES: { id: Page; nav: string; icon: SidebarIconName; key?: string; text?
   { id: "ops", nav: "nav-ops", icon: "ops", ready: false },
   { id: "plan", nav: "nav-plan", icon: "plan", key: "webPlan", ready: false },
   { id: "devices", nav: "nav-devices", icon: "devices", key: "webDevices", ready: false },
-  { id: "notifications", nav: "nav-notifications", icon: "notifications", ready: false }, { id: "refusal-stats", nav: "nav-refusal-stats", icon: "verify", ready: false },
+  { id: "notifications", nav: "nav-notifications", icon: "notifications", ready: false }, { id: "refusal-stats", nav: "nav-refusal-stats", icon: "verify", ready: false }, { id: "slow-requests", nav: "nav-slow-requests", icon: "clock", ready: false },
   { id: "transparency", nav: "nav-transparency", icon: "access", ready: false },
   { id: "settings", nav: "nav-settings", icon: "settings", key: "webSettings", ready: false },
 ]
@@ -1313,10 +1313,10 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
             </button>}
             {sidebarPages.filter((p) => p.id === "notifications").map(sidebarPage)}
             {surveyAccount ? <a className="sidebar-item" id="nav-my-questions" href="/community/mine"><SidebarIcon name="questions" />{supportWord("communityMine")}</a> : null}
-            {sidebarPages.filter((p) => p.id === "plan" || (p.id === "refusal-stats" && !cloudOperationsAccess && !cloudSessions && !fleetList && !onChooseDashboardMachine) || p.id === "settings").map(sidebarPage)}
+            {sidebarPages.filter((p) => p.id === "plan" || ((p.id === "refusal-stats" || p.id === "slow-requests") && !cloudOperationsAccess && !cloudSessions && !fleetList && !onChooseDashboardMachine) || p.id === "settings").map(sidebarPage)}
           </section>
           <AdministratorSection allowed={cloudOperationsAccess} attention={cloudOperationsAttention}>
-            {sidebarPages.filter((p) => p.id === "refusal-stats" || p.id === "transparency").map(sidebarPage)}
+            {sidebarPages.filter((p) => p.id === "refusal-stats" || p.id === "slow-requests" || p.id === "transparency").map(sidebarPage)}
           </AdministratorSection>
           <div className="sidebar-shortcuts-entry">
             <button className="sidebar-item" id="nav-shortcuts" type="button" aria-haspopup="dialog"

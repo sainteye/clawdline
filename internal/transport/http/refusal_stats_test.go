@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -164,6 +166,12 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	if compRec.Code != http.StatusBadRequest && compRec.Code != http.StatusForbidden && compRec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unexpected computer status %d: %s", compRec.Code, compRec.Body.String())
 	}
+	var compBody struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(compRec.Body.Bytes(), &compBody); err != nil || compBody.Code == "" {
+		t.Fatalf("expected typed computer error code in response, got %s", compRec.Body.String())
+	}
 	qReq2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/refusal-stats?hours=24", nil)
 	qReq2.Header.Set("Authorization", "Bearer "+localToken)
 	qRec2 := httptest.NewRecorder()
@@ -175,10 +183,17 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	if err := json.Unmarshal(qRec2.Body.Bytes(), &sum2); err != nil {
 		t.Fatalf("decode summary2: %v", err)
 	}
+	foundComp := 0
 	for _, row := range sum2.Recent {
-		if row.Target == "POST /v1/computer/commands" && strings.HasPrefix(row.Code, "http_") {
-			t.Fatalf("computer command error lost typed refusal code: %+v", row)
+		if row.Target == "POST /v1/computer/commands" {
+			foundComp++
+			if row.Code != compBody.Code || strings.HasPrefix(row.Code, "http_") {
+				t.Fatalf("computer command error code mismatch: got %q, want %q (%+v)", row.Code, compBody.Code, row)
+			}
 		}
+	}
+	if foundComp != 1 {
+		t.Fatalf("expected exactly 1 recorded POST /v1/computer/commands refusal, got %d", foundComp)
 	}
 
 	// Verify codegraph stays named in routeKey instead of collapsing to /:id
@@ -189,13 +204,37 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 		t.Fatalf("routeKey for project codegraph = %q", got)
 	}
 
-	// Verify apple-touch-icon paths are open in gate (no 401)
-	for _, iconPath := range []string{"/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/apple-touch-icon-180x180.png"} {
-		if !openPath(iconPath) {
-			t.Fatalf("expected %s to be openPath", iconPath)
+	// Verify unauthenticated GET and HEAD /apple-touch-icon*.png serve icon-192.png (200) through real handler
+	webDir := t.TempDir()
+	pngStub := []byte("\x89PNG\r\n\x1a\nicon-stub")
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<html></html>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "icon-192.png"), pngStub, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAWDLINE_NEXT_WEB", webDir)
+	srvIcon, err := New(config.Config{Dir: t.TempDir(), Port: 7727})
+	if err != nil {
+		t.Fatalf("New icon server: %v", err)
+	}
+	if err := srvIcon.AuthReady(); err != nil {
+		t.Fatalf("AuthReady icon server: %v", err)
+	}
+	hIcon := srvIcon.Handler()
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/apple-touch-icon.png"},
+		{http.MethodHead, "/apple-touch-icon-precomposed.png"},
+		{http.MethodGet, "/apple-touch-icon-180x180.png"},
+	} {
+		req := httptest.NewRequest(tc.method, "http://127.0.0.1:7727"+tc.path, nil)
+		rec := httptest.NewRecorder()
+		hIcon.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s = %d, want 200 (%s)", tc.method, tc.path, rec.Code, rec.Body.String())
 		}
-		if !appleTouchIconPath(iconPath) {
-			t.Fatalf("expected %s to match appleTouchIconPath", iconPath)
+		if tc.method == http.MethodGet && rec.Body.String() != string(pngStub) {
+			t.Fatalf("%s %s body mismatch", tc.method, tc.path)
 		}
 	}
 
