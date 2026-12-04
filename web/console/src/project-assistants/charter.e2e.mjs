@@ -442,6 +442,10 @@ async function rosterCreate(page,name,narrow){
   check(`${name} + is a labelled icon without text`,()=>{assert.equal(shape.label,"建立團隊章程");assert.equal(shape.title,"建立團隊章程");assert.equal(shape.text,"");assert.ok(shape.svg)})
   check(`${name} + is not beside an existing charter`,()=>assert.equal(shape.section,false))
   check(`${name} + keeps the heading short and its touch area 44px`,()=>{assert.ok(shape.headingH<=36,String(shape.headingH));assert.equal(shape.inset,"-10px")})
+  if(narrow){
+    const scroll=await page.locator(".pa-roster-scroll").evaluate(el=>({width:el.clientWidth,scrollWidth:el.scrollWidth}))
+    check(`${name} the roster fits without sideways overflow`,()=>assert.equal(scroll.scrollWidth,scroll.width))
+  }
   await shot(page,`create-plus-${name}`)
   await page.getByRole("button",{name:"清單選項"}).click()
   await page.getByRole("menuitem",{name:"調整對話順序"}).click()
