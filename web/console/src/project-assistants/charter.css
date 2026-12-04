@@ -237,6 +237,9 @@
 .project-assistants .pa-project-heading small + .pa-charter-create-anchor { margin-left:2px; }
 .project-assistants .pa-project-heading .pa-charter-create { position:relative;display:grid;place-items:center;flex:none;width:24px;height:24px;margin:-4px 0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--pa-dim);opacity:.55;cursor:pointer;transition:opacity .15s,background .15s,color .15s; }
 .project-assistants .pa-project-heading .pa-charter-create::before { content:"";position:absolute;inset:-10px; }
+@media (max-width:700px) {
+  .project-assistants .pa-project-heading:has(>.pa-charter-create-anchor) { padding-inline-end:10px; }
+}
 .project-assistants .pa-project-heading .pa-charter-create:hover,
 .project-assistants .pa-project-heading .pa-charter-create:focus-visible { opacity:1;color:#fafafa;background:var(--pa-card); }
 .project-assistants .pa-project-heading .pa-charter-create:focus-visible { outline:2px solid var(--pa-accent, #8ab4f8);outline-offset:1px; }

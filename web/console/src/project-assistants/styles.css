@@ -237,7 +237,8 @@
 @media(max-width:700px) {
   .project-assistants.pa-shell { display:block;height:100%;min-height:0; }
   .project-assistants .pa-roster { border:0;background:var(--pa-bg);padding: max(15px,env(safe-area-inset-top)) 16px 0;display:flex;flex-direction:column; }
-  .project-assistants .pa-roster-scroll { padding-bottom:max(16px,env(safe-area-inset-bottom,0px)); }
+  .project-assistants .pa-roster-scroll { overflow-x:hidden;overscroll-behavior-x:none;padding-bottom:max(16px,env(safe-area-inset-bottom,0px)); }
+  .project-assistants .pa-project-heading small { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
   .project-assistants .pa-roster .pa-toolbar { min-height:48px; }
   .project-assistants .pa-bot-row { min-height:86px;gap:12px;padding:10px 5px; }
   .project-assistants .pa-row-body strong { font-size:16px; }

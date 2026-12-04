@@ -6,7 +6,8 @@
 #   tools/site-shots.sh <website public directory> [group ...]
 #
 # Groups: console (the feature gallery and the blog's console scenes), bots,
-# first-session. With no group, all of them. The paths each group writes are
+# first-session, cloud (the Cloud guide's Settings and voice copilot pictures),
+# pairing (the pairing guide's machine-side pictures), setup (the setup guide), blog (blog posts). With no group, all of them. The paths each group writes are
 # SITE_FILES in web/console/src/session/site-shots.ts.
 # Builds the console first through tools/heavy.sh. Exit: 0 when every picture
 # of the chosen groups was written and no capture saw a loading or error
@@ -14,7 +15,7 @@
 set -euo pipefail
 
 if [ $# -lt 1 ] || [ ! -d "$1" ]; then
-  echo "usage: tools/site-shots.sh <existing website public directory> [console|bots|first-session ...]" >&2
+  echo "usage: tools/site-shots.sh <existing website public directory> [console|bots|first-session|cloud|pairing|setup|blog ...]" >&2
   exit 2
 fi
 out=$(cd "$1" && pwd)

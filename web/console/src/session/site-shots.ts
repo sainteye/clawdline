@@ -11,10 +11,15 @@ export const SITE_GROUPS = (process.env.SITE_SHOTS_GROUPS || "").split(/[\s,]+/)
 export const takes = (group: SiteGroup) => !!SITE_SHOTS && (!SITE_GROUPS.length || SITE_GROUPS.includes(group))
 
 type Lang = "en" | "zh-Hant"
-const pair = (en: string, zh: string) => ({ en, "zh-Hant": zh })
+const pair = (en: string | null, zh: string) => ({ en, "zh-Hant": zh })
 const blog = (post: string, scene: string) => pair(`blog/${post}/${scene}.en.png`, `blog/${post}/${scene}.zh-TW.png`)
 const feature = (scene: string) => pair(`features/${scene}-en.png`, `features/${scene}-zh-Hant.png`)
 const firstSession = (step: number) => pair(`docs/first-session/en-step-${step}.png`, `docs/first-session/zh-tw-step-${step}.png`)
+const pairing = (dir: string, scene: string) => pair(`images/docs/pairing/${dir}/${scene}-en.jpg`, `images/docs/pairing/${dir}/${scene}-zh-Hant.jpg`)
+const setupApp = (scene: string) => pair(`images/docs/setup/app/${scene}-en.png`, `images/docs/setup/app/${scene}-zh-Hant.png`)
+/** A post written in Chinese only: its pictures have no English file. */
+const blogZh = (post: string, scene: string) => pair(null, `blog/${post}/${scene}.zh-TW.png`)
+const cloudDoc = (scene: string) => pair(`docs/cloud/en-${scene}.png`, `docs/cloud/zh-tw-${scene}.png`)
 
 /**
  * Every picture, by scene, at the path the website keeps it under `public/`
@@ -37,7 +42,26 @@ export const SITE_FILES = {
   "first-session-3": { group: "first-session", files: firstSession(3) },
   "first-session-4": { group: "first-session", files: firstSession(4) },
   "first-session-5": { group: "first-session", files: firstSession(5) },
-} as const satisfies Record<string, { group: string; files: Record<Lang, string> }>
+  "blog-session-states": { group: "blog", files: blog("what-clawdline-is", "session-states") },
+  "blog-callback-waiting": { group: "blog", files: blogZh("heavy-work-callback", "callback-waiting") },
+  "blog-callback-finished": { group: "blog", files: blogZh("heavy-work-callback", "callback-finished") },
+  "blog-charter-history": { group: "blog", files: pair("blog/what-bots-are-for/charter-history.en.jpg", "blog/what-bots-are-for/charter-history.zh-TW.jpg") },
+  "blog-charter-workflow": { group: "blog", files: pair("blog/what-bots-are-for/charter-v30-workflow.en.jpg", "blog/what-bots-are-for/charter-v30-workflow.zh-TW.jpg") },
+  "cloud-connect": { group: "cloud", files: cloudDoc("connect") },
+  "cloud-pair-qr": { group: "cloud", files: cloudDoc("pair-qr") },
+  "cloud-copilot-call": { group: "cloud", files: cloudDoc("copilot-call") },
+  "cloud-copilot-bubble": { group: "cloud", files: cloudDoc("copilot-bubble") },
+  "cloud-copilot-send": { group: "cloud", files: cloudDoc("copilot-send") },
+  "pairing-connect": { group: "pairing", files: pairing("v213", "connect") },
+  "pairing-settings": { group: "pairing", files: pairing("v213", "settings") },
+  "pairing-notifications": { group: "pairing", files: pairing("v213", "notifications") },
+  "setup-wizard-app": { group: "setup", files: setupApp("wizard-app") },
+  "setup-wizard-browser": { group: "setup", files: setupApp("wizard-browser") },
+  "setup-wizard-phone-apple": { group: "setup", files: setupApp("wizard-phone-apple") },
+  "setup-wizard-phone-android": { group: "setup", files: setupApp("wizard-phone-android") },
+  "setup-entry": { group: "setup", files: setupApp("entry") },
+  "pairing-remote-settings": { group: "pairing", files: pairing("remote-20261029", "settings") },
+} as const satisfies Record<string, { group: string; files: Record<Lang, string | null> }>
 
 export type SceneName = keyof typeof SITE_FILES
 export type SiteGroup = (typeof SITE_FILES)[SceneName]["group"]
@@ -46,7 +70,7 @@ export const sitePath = (scene: SceneName, lang: Lang = SITE_LANG) => SITE_FILES
 /** The website paths `groups` write in both languages, one per line: what `tools/site-shots.sh` checks for. */
 export function expectedFiles(groups: string[]): string[] {
   return (Object.keys(SITE_FILES) as SceneName[]).filter((scene) => !groups.length || groups.includes(SITE_FILES[scene].group))
-    .flatMap((scene) => [sitePath(scene, "en"), sitePath(scene, "zh-Hant")])
+    .flatMap((scene) => [sitePath(scene, "en"), sitePath(scene, "zh-Hant")]).filter((path): path is string => path !== null)
 }
 
 /** Catalog keys whose words mean the screen is still loading or could not read something. */
