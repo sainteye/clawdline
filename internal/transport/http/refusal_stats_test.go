@@ -140,5 +140,70 @@ func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	if noAuthRec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 without auth, got %d", noAuthRec.Code)
 	}
+	if !strings.Contains(noAuthRec.Body.String(), "local-token") {
+		t.Fatalf("expected non-machine-scoped 401 to guide toward local-token, got %s", noAuthRec.Body.String())
+	}
+
+	// Verify machine-scoped 401 still points to orchestrator-token
+	orchNoAuthReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/orchestrator/tasks/t1", nil)
+	orchNoAuthRec := httptest.NewRecorder()
+	h.ServeHTTP(orchNoAuthRec, orchNoAuthReq)
+	if orchNoAuthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without auth on orchestrator route, got %d", orchNoAuthRec.Code)
+	}
+	if !strings.Contains(orchNoAuthRec.Body.String(), "orchestrator-token") {
+		t.Fatalf("expected machine-scoped 401 to guide toward orchestrator-token, got %s", orchNoAuthRec.Body.String())
+	}
+
+	// Verify computer control errors record their typed refusal code instead of http_403
+	compReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7727/v1/computer/commands", strings.NewReader(`{}`))
+	compReq.Header.Set("X-Clawdline-Orchestrator", machineToken)
+	compReq.Header.Set("Content-Type", "application/json")
+	compRec := httptest.NewRecorder()
+	h.ServeHTTP(compRec, compReq)
+	if compRec.Code != http.StatusBadRequest && compRec.Code != http.StatusForbidden && compRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unexpected computer status %d: %s", compRec.Code, compRec.Body.String())
+	}
+	qReq2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7727/v1/refusal-stats?hours=24", nil)
+	qReq2.Header.Set("Authorization", "Bearer "+localToken)
+	qRec2 := httptest.NewRecorder()
+	h.ServeHTTP(qRec2, qReq2)
+	if qRec2.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /v1/refusal-stats, got %d", qRec2.Code)
+	}
+	var sum2 refusalmetrics.Summary
+	if err := json.Unmarshal(qRec2.Body.Bytes(), &sum2); err != nil {
+		t.Fatalf("decode summary2: %v", err)
+	}
+	for _, row := range sum2.Recent {
+		if row.Target == "POST /v1/computer/commands" && strings.HasPrefix(row.Code, "http_") {
+			t.Fatalf("computer command error lost typed refusal code: %+v", row)
+		}
+	}
+
+	// Verify codegraph stays named in routeKey instead of collapsing to /:id
+	if got := routeKey(http.MethodGet, "/v1/sessions/", "/v1/sessions/s1/codegraph"); got != "GET /v1/sessions/:id/codegraph" {
+		t.Fatalf("routeKey for session codegraph = %q", got)
+	}
+	if got := routeKey(http.MethodGet, "/v1/projects/", "/v1/projects/p1/codegraph"); got != "GET /v1/projects/:id/codegraph" {
+		t.Fatalf("routeKey for project codegraph = %q", got)
+	}
+
+	// Verify apple-touch-icon paths are open in gate (no 401)
+	for _, iconPath := range []string{"/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/apple-touch-icon-180x180.png"} {
+		if !openPath(iconPath) {
+			t.Fatalf("expected %s to be openPath", iconPath)
+		}
+		if !appleTouchIconPath(iconPath) {
+			t.Fatalf("expected %s to match appleTouchIconPath", iconPath)
+		}
+	}
+
+	// Verify cancelled roster read maps to 503 pa_offline instead of 500 pa_outcome_unknown
+	cancelRec := httptest.NewRecorder()
+	paWriteHTTPFailure(cancelRec, paReadViewFailure(context.Canceled, "roster_query"))
+	if cancelRec.Code != http.StatusServiceUnavailable || !strings.Contains(cancelRec.Body.String(), `"pa_offline"`) {
+		t.Fatalf("expected 503 pa_offline for cancelled roster query, got %d: %s", cancelRec.Code, cancelRec.Body.String())
+	}
 	_ = auth.Read
 }

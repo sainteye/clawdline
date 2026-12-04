@@ -67,6 +67,19 @@ func (s *Server) withPWA(next http.Handler) http.Handler {
 			_, _ = w.Write(body)
 			return
 		}
+		if appleTouchIconPath(p) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				writeRefusal(w, http.StatusMethodNotAllowed, "bad_request", "That is read with GET.")
+				return
+			}
+			r2 := r.Clone(r.Context())
+			u := *r.URL
+			u.Path = "/icon-192.png"
+			u.RawPath = ""
+			r2.URL = &u
+			next.ServeHTTP(w, r2)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -92,4 +105,11 @@ func splashPath(p string) (int, int, bool) {
 		return 0, 0, false
 	}
 	return width, height, true
+}
+
+// appleTouchIconPath matches Safari's automatic home-screen icon probes
+// (/apple-touch-icon.png, /apple-touch-icon-precomposed.png, and sized variants).
+func appleTouchIconPath(p string) bool {
+	return p == "/apple-touch-icon.png" || p == "/apple-touch-icon-precomposed.png" ||
+		(strings.HasPrefix(p, "/apple-touch-icon-") && strings.HasSuffix(p, ".png"))
 }

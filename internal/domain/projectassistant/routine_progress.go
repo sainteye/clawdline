@@ -85,7 +85,7 @@ func ValidateRoutineProgress(text string) error {
 				}
 			}
 		}
-		if i+11 <= len(chars) {
+		if i+11 <= len(chars) && (i == 0 || !alnum(chars[i-1])) && (i+11 == len(chars) || !alnum(chars[i+11])) {
 			w := chars[i : i+11]
 			all := w[3] == '-' && w[6] == '-'
 			for j, r := range w {
@@ -98,7 +98,8 @@ func ValidateRoutineProgress(text string) error {
 			}
 		}
 	}
-	for _, run := range routineDigitRuns(text) {
+	maskedDates := maskCalendarDates(text)
+	for _, run := range routineDigitRuns(maskedDates) {
 		if len(run) >= 13 && len(run) <= 19 {
 			sum := 0
 			for i := len(run) - 1; i >= 0; i-- {
@@ -116,7 +117,7 @@ func ValidateRoutineProgress(text string) error {
 			}
 		}
 	}
-	for _, line := range strings.Split(text, "\n") {
+	for _, line := range strings.Split(maskedDates, "\n") {
 		lower := strings.ToLower(line)
 		for _, label := range []string{"account number", "acct", "帳號", "账号", "卡號", "iban"} {
 			if strings.Contains(lower, label) {
@@ -129,6 +130,70 @@ func ValidateRoutineProgress(text string) error {
 		}
 	}
 	return nil
+}
+
+// maskCalendarDates blanks out unambiguous calendar date tokens (YYYY-MM-DD and
+// YYYY/MM/DD, with optional HH:MM[:SS] time) so ordinary dates do not fuse into
+// 8-digit account numbers or 14-digit Luhn card matches.
+func maskCalendarDates(text string) string {
+	chars := []rune(text)
+	n := len(chars)
+	isDigit := func(r rune) bool { return r >= '0' && r <= '9' }
+	twoDigits := func(idx int) int {
+		if idx+1 >= n || !isDigit(chars[idx]) || !isDigit(chars[idx+1]) {
+			return -1
+		}
+		return int(chars[idx]-'0')*10 + int(chars[idx+1]-'0')
+	}
+	out := append([]rune(nil), chars...)
+	for i := 0; i+10 <= n; i++ {
+		if i > 0 && isDigit(chars[i-1]) {
+			continue
+		}
+		if !(chars[i] == '1' && chars[i+1] == '9' || chars[i] == '2' && chars[i+1] == '0') {
+			continue
+		}
+		if !isDigit(chars[i+2]) || !isDigit(chars[i+3]) {
+			continue
+		}
+		sep := chars[i+4]
+		if sep != '-' && sep != '/' {
+			continue
+		}
+		if chars[i+7] != sep {
+			continue
+		}
+		month := twoDigits(i + 5)
+		day := twoDigits(i + 8)
+		if month < 1 || month > 12 || day < 1 || day > 31 {
+			continue
+		}
+		end := i + 10
+		if end < n && isDigit(chars[end]) {
+			continue
+		}
+		// Also blank an immediately following HH:MM or HH:MM:SS time stamp.
+		if end+6 <= n && (chars[end] == ' ' || chars[end] == 'T' || chars[end] == 't') {
+			hh := twoDigits(end + 1)
+			mm := twoDigits(end + 4)
+			if hh >= 0 && hh <= 23 && chars[end+3] == ':' && mm >= 0 && mm <= 59 {
+				tEnd := end + 6
+				if tEnd+3 <= n && chars[tEnd] == ':' {
+					if ss := twoDigits(tEnd + 1); ss >= 0 && ss <= 59 {
+						tEnd += 3
+					}
+				}
+				if tEnd == n || !isDigit(chars[tEnd]) {
+					end = tEnd
+				}
+			}
+		}
+		for j := i; j < end; j++ {
+			out[j] = ' '
+		}
+		i = end - 1
+	}
+	return string(out)
 }
 
 func routineDigitRuns(text string) []string {

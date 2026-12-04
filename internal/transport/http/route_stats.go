@@ -60,7 +60,7 @@ var routeWords = func() map[string]bool {
 	for _, w := range strings.Fields(`
 		acceptance-revision accepted actions adopt agent agents all app apply archive archived artifacts
 		assets assign assistants auth auto-candidates bearings bind board browser busy callbacks cancel
-		capacity catalog children claim claude claude-code close closeability cloud codex
+		capacity catalog children claim claude claude-code close closeability cloud codegraph codex
 		compare-compaction compare-handoff complete completions confirm control convert coordinator
 		criteria decisions default-models definition definitions delete deploy detached-tasks detail
 		devices devstacks diagnostics diff digests documents durable-reports edit entry events exit export

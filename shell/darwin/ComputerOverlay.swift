@@ -164,6 +164,7 @@ final class ComputerOverlay {
 
     static let activeInterval: TimeInterval = 1.0
     static let idleInterval: TimeInterval = 4.0
+    static let deniedInterval: TimeInterval = 60.0
     static let panelWidth: CGFloat = 340
     static let defaultWatchSize = NSSize(width: 340, height: 290)
     static let minWatchSize = NSSize(width: 260, height: 220)
@@ -284,7 +285,15 @@ final class ComputerOverlay {
                 guard let self else { return }
                 self.pollInFlight = false
                 self.apply(decoded)
-                self.schedule(after: decoded == nil ? Self.idleInterval : self.nextInterval)
+                let delay: TimeInterval
+                if decoded != nil {
+                    delay = self.nextInterval
+                } else if code == 401 || code == 403 || code == 404 {
+                    delay = Self.deniedInterval
+                } else {
+                    delay = Self.idleInterval
+                }
+                self.schedule(after: delay)
             }
         }.resume()
     }

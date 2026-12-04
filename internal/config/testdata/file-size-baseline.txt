@@ -43,7 +43,6 @@ internal/transport/cloud/pairing.go	1023
 internal/transport/cloud/peer.go	1062
 internal/transport/cloud/publish.go	1576
 internal/transport/cloud/terminal.go	1944
-internal/transport/http/gate.go	1019
 internal/transport/http/orchestrator.go	1385
 internal/transport/http/project_assistants_http.go	1100
 internal/transport/http/server.go	1078

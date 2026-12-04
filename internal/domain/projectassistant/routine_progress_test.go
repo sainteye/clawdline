@@ -11,9 +11,20 @@ func TestRoutineProgressKeepsPinnedTokenAndContentRules(t *testing.T) {
 			t.Fatalf("%q: %d != %d", text, got, want)
 		}
 	}
-	for _, text := range []string{"", "Handled up to #60; #61 to #80 remain.", "已處理至第六十筆，尚有二十筆。", "Reads https://example.com/blog?page=2", strings.Repeat("字", MaxRoutineProgressTokens), strings.Repeat("x", MaxRoutineProgressTokens*4)} {
+	for _, text := range []string{
+		"",
+		"Handled up to #60; #61 to #80 remain.",
+		"已處理至第六十筆，尚有二十筆。",
+		"Reads https://example.com/blog?page=2",
+		"2026-12-04 檢查帳號狀態，目前正常。",
+		"2026-12-04 09:52:53 帳號巡檢完成，無異常。",
+		"2026/12/04 acct review finished.",
+		"Ref 1234-56-7890 ok",
+		strings.Repeat("字", MaxRoutineProgressTokens),
+		strings.Repeat("x", MaxRoutineProgressTokens*4),
+	} {
 		if err := ValidateRoutineProgress(text); err != nil {
-			t.Fatalf("valid note refused: %v", err)
+			t.Fatalf("valid note %q refused: %v", text, err)
 		}
 	}
 	for _, tc := range []struct{ text, field string }{
@@ -25,6 +36,7 @@ func TestRoutineProgressKeepsPinnedTokenAndContentRules(t *testing.T) {
 		{"password reset: done", "secret"}, {"key sk-abcdefghijklmnop", "secret"},
 		{"ID A123456789", "secret"}, {"SSN 123-45-6789", "secret"},
 		{"Card 4111 1111 1111 1111", "secret"}, {"銀行帳號 012345678901", "secret"},
+		{"2026-12-04 銀行帳號 012345678901", "secret"},
 	} {
 		err := ValidateRoutineProgress(tc.text)
 		f, ok := err.(*Failure)

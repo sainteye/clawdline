@@ -333,6 +333,19 @@ func TestSquadEffectiveSettingsAcrossProjectsAndPatch(t *testing.T) {
 	if status, raw := f.ask("GET", "/v1/squad/settings?place_id=unknown", f.reader, "", ""); status != 404 || !strings.Contains(raw, "unknown_project") {
 		t.Fatalf("unknown project = %d %s", status, raw)
 	}
+	// A registered project without saved Squad overrides must resolve by scope_id
+	// (200 with inherited settings) rather than forcing clients to probe via 404.
+	if bScope, ok := projects.ResolveScope(f.paths["b"]); !ok {
+		t.Fatalf("ResolveScope(b) failed")
+	} else {
+		gotB := get("/v1/squad/settings?scope_id=" + bScope.ID)
+		if !gotB.Motion.Value || gotB.MotionSettingsVersion != 0 {
+			t.Fatalf("registered scope_id without saved override = %+v", gotB)
+		}
+	}
+	if status, raw := f.ask("GET", "/v1/squad/settings?scope_id=unknown-scope", f.reader, "", ""); status != 404 || !strings.Contains(raw, "unknown_project") {
+		t.Fatalf("unknown scope_id = %d %s", status, raw)
+	}
 }
 
 func TestSquadMachineAutoDispatchSettingPersistsAcrossProjects(t *testing.T) {

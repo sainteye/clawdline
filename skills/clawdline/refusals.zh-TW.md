@@ -300,7 +300,7 @@
 | `role_drafter_out_of_quota` | `internal/transport/http/squad_role_draft.go` |
 | `said_missing` | `internal/transport/http/copilot_decide.go` |
 | `said_too_long` | `internal/transport/http/copilot_decide.go` |
-| `scope_mismatch` | `internal/transport/http/squad.go` |
+| `scope_mismatch` | `internal/transport/http/squad_scope.go` |
 | `secret_empty` | `internal/transport/http/secret_handoff.go` |
 | `secret_handoff_callback_invalid` | `internal/transport/http/secret_handoff.go` |
 | `secret_handoff_delivery_failed` | `internal/transport/http/secret_handoff.go` |
@@ -359,7 +359,7 @@
 | `unknown_invite` | `internal/transport/http/cloud_browser_invite.go` |
 | `unknown_item` | `internal/transport/http/usage.go` |
 | `unknown_pairing` | `internal/transport/http/cloud.go`, `internal/transport/http/cloud_identity_pairing.go` |
-| `unknown_project` | `internal/transport/http/squad.go`, `internal/transport/http/squad_packages.go`, `internal/transport/http/squad_skill_sources.go`, `internal/transport/http/tool_library.go`, `internal/transport/http/usage_overview.go` |
+| `unknown_project` | `internal/transport/http/squad_packages.go`, `internal/transport/http/squad_scope.go`, `internal/transport/http/squad_skill_sources.go`, `internal/transport/http/tool_library.go`, `internal/transport/http/usage_overview.go` |
 | `unknown_reference` | `internal/transport/http/squad.go` |
 | `unknown_session` | `internal/transport/http/usage.go` |
 | `unknown_task` | `internal/transport/http/usage.go` |

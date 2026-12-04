@@ -328,6 +328,7 @@
   "http.3ce378c0ed8e4b62": "只有尚未進入實作階段的最上層項目可以轉換。",
   "http.3cea0e9ffe915ec7": "這台機器無法識別這部裝置。",
   "http.3d385b60265f5b61": "事件頁面大小超出支援範圍。",
+  "http.3d38f2683a767e33": "這個請求未攜帶有效憑證：此路由需要已配對裝置的憑證或這台機器的 local-token（Authorization: Bearer <local-token>），而非 X-Clawdline-Orchestrator。請執行 `clawdline doctor` 查看 CLI 使用的目錄與連接埠。",
   "http.3dfd715e6994b156": "needs_user.action 須說明只有當事人能做的事，長度為 1 至 500 個字元。",
   "http.3e429f8abe5b54e1": "目前沒有助理 Session 使用該終端機或對話 id。",
   "http.3e9263201dd719ee": "key 必須是 \"1\"…\"9\"、\"tab\"、\"shift+tab\" 或 \"submit\"。",

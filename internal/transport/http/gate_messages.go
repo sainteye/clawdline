@@ -1,0 +1,29 @@
+package http
+
+// unauthorizedMessage is the 401 for machine-scoped routes: no credential, or
+// one this daemon does not hold. A script on this machine reads the token file
+// the CLI reads (cmd/clawdline/broker.go machineToken); another device pairs.
+const unauthorizedMessage = "No valid credential came with this request: the X-Clawdline-Orchestrator token is " +
+	"missing or is not this daemon's, or the device is not paired. A script on this machine sends the contents of " +
+	"the orchestrator-token file in Clawdline's directory, as every clawdline command does; a token from another " +
+	"directory or an older install is refused. See which directory and port the CLI uses: `clawdline doctor`."
+
+// unauthorizedDeviceMessage is the 401 for routes that do not accept the
+// orchestrator token, so callers are not directed to send orchestrator-token
+// only to hit 403 gate.machine_scope.
+const unauthorizedDeviceMessage = "No valid credential came with this request: this route requires a paired device " +
+	"credential or this machine's local-token (Authorization: Bearer <local-token>), not X-Clawdline-Orchestrator. " +
+	"See which directory and port the CLI uses: `clawdline doctor`."
+
+// machineScopeMessage is the 403 for the orchestrator token on a route that is
+// not machineScoped: the credential is good and the route is a device's.
+const machineScopeMessage = "This daemon's X-Clawdline-Orchestrator token was recognised, but this route does " +
+	"not accept it: only a paired device's token may call it. Every clawdline command calls only routes that " +
+	"token opens."
+
+func gateUnauthorizedMessage(p string) string {
+	if !machineScoped(p) {
+		return unauthorizedDeviceMessage
+	}
+	return unauthorizedMessage
+}

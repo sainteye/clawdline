@@ -200,6 +200,7 @@ func writeComputerError(w http.ResponseWriter, err error) {
 	if !errors.As(err, &r) {
 		r = computer.Refuse(computer.CodeDriverUnavailable, "computer control failed")
 	}
+	markRefusal(w, string(r.Code), "")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(computerRefusalStatus(r.Code))
