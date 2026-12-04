@@ -461,22 +461,24 @@ async function rosterCreate(page,name,narrow){
   check(`${name} the + gives way to the charter row`,()=>assert.deepEqual(after,{plus:0,rows:2}))
 }
 
-// Someone else created the charter after the roster was read: the + says so
-// below itself, the heading keeps its height, and nothing is overwritten.
-async function rosterCreateRefused(page,name){
+// Someone else created the charter after the roster was read: the + opens
+// theirs instead of overwriting it, and gives way to the charter row.
+async function rosterCreateRefused(page,name,narrow){
   await open(page)
   const plus=page.locator(".pa-project-heading .pa-charter-create")
   await plus.first().waitFor()
-  const before=await plus.evaluate(b=>b.closest(".pa-project-heading").getBoundingClientRect().height)
   await fixture(page,()=>window.charterFixture.notebook.saveElsewhere("project","# Elsewhere\n"))
   await plus.click()
-  const alert=page.locator(".pa-charter-create-error[role=alert]")
-  await alert.waitFor()
-  await shot(page,`create-plus-refused-${name}`)
-  const shown={text:await alert.innerText(),visible:await alert.isVisible(),height:await plus.evaluate(b=>b.closest(".pa-project-heading").getBoundingClientRect().height),text0:await fixture(page,()=>window.charterFixture.notebook.text("project"))}
-  check(`${name} a refused + shows a visible error`,()=>{assert.ok(shown.visible);assert.match(shown.text,/章程/)})
-  check(`${name} the error does not grow the heading`,()=>assert.equal(shown.height,before))
-  check(`${name} the other charter is kept`,()=>assert.equal(shown.text0,"# Elsewhere\n"))
+  await page.locator(".pa-charter-pill").waitFor()
+  await shot(page,`create-plus-conflict-${name}`)
+  const pill=await page.locator(".pa-charter-pill").innerText()
+  const kept=await fixture(page,()=>({text:window.charterFixture.notebook.text("project"),version:window.charterFixture.notebook.version("project")}))
+  check(`${name} a conflict opens the charter someone else created`,()=>assert.match(pill,/第 1 版/))
+  check(`${name} the other charter is kept`,()=>assert.deepEqual(kept,{text:"# Elsewhere\n",version:1}))
+  if(narrow)await page.locator(".pa-charter-back, .pa-chat-back").first().click().catch(()=>{})
+  await page.locator(".pa-charter-row").nth(1).waitFor()
+  const after={plus:await plus.count(),alerts:await page.locator(".pa-charter-create-error").count()}
+  check(`${name} the + gives way to the charter row without an error`,()=>assert.deepEqual(after,{plus:0,alerts:0}))
 }
 
 // The charter's playbooks on a machine at API 127 ("?playbooks"); an older machine shows no section.

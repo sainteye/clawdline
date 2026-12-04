@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type MutableRefObject } from "react"
 import type * as W from "@clawdline/contract"
 import { authorized, type SourceClient } from "./client"
-import { CharterRefusal, charterApiFor, charterBotKey, charterProjectKey, charterSummaries, type CharterProject, type CharterSummary } from "./charter-api"
+import { CharterRefusal, charterApiFor, charterRefusalCode, charterBotKey, charterProjectKey, charterSummaries, type CharterProject, type CharterSummary } from "./charter-api"
 export { charterAppearances, personalWorkspaceNames } from "./charter-api"
 import { CharterPage } from "./CharterPage"
 import { charterTemplate } from "./charter-text"
@@ -85,8 +85,16 @@ export function useCharterView(input: CharterViewInput) {
     await authorized(source, current, s => client.save(row.project, { expected_version: 0, text, reason: charterWord("reasonCreated") }, s), new AbortController().signal)
     refresh(); closeSettings(); openCharter(row.project)
   }
-  /** The roster's create row: the same creation as the settings tab's, from the listing's summary. */
-  const createFrom = (summary: CharterSummary) => create({ project: summary.project, name: nameOf(summary.project), bots: summary.names, summary })
+  /**
+   * The roster's +: the settings tab's creation, from the listing's summary. When
+   * someone created the charter after the listing was read, it rereads and opens theirs.
+   */
+  const createFrom = async (summary: CharterSummary) => {
+    try { await create({ project: summary.project, name: nameOf(summary.project), bots: summary.names, summary }) } catch (problem) {
+      if (charterRefusalCode(problem) !== "version_conflict") throw problem
+      refresh(); openCharter(summary.project)
+    }
+  }
   // Rows come from each machine's listing, which names every Project with Bots.
   // A personal workspace is named for its Bot; the bare "Project" is only for a name not known yet.
   const nameOf = (project: CharterProject) => {
