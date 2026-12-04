@@ -739,7 +739,22 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 			return pa.WorkLink{}, e
 		}
 		person := h.roomPersonAuthority(ctx, turn) || len(pa.PersonMessageIDs(turn, exported.Turns)) > 0
-		if e = dispatchScope(ctx, person || c.PeerRootAllowed); e != nil {
+		approvedProject := ""
+		if pa.DiscoveryHandoffWork(turn) != "" {
+			proposal, item, err := h.discoveryHandoffProposal(ctx, turn)
+			if err != nil {
+				return pa.WorkLink{}, err
+			}
+			if item != boardItemID {
+				return pa.WorkLink{}, failure(pa.ScopeDenied, "discovery_board_item")
+			}
+			if project == "" && proposal.ProjectID != q.Binding.Fence.Project.ProjectID {
+				return pa.WorkLink{}, failure(pa.ScopeDenied, "discovery_project")
+			}
+			approvedProject = proposal.ProjectID
+		}
+
+		if e = dispatchScope(ctx, person || c.PeerRootAllowed || approvedProject != ""); e != nil {
 			return pa.WorkLink{}, e
 		}
 		if !c.DispatchAllowed && !c.ProjectDispatchAllowed && !c.ProjectDispatchAskable {
@@ -760,7 +775,7 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 		}
 		var target pa.ProjectScope
 		if project != "" {
-			if !c.ProjectDispatchAllowed && !c.ProjectDispatchAskable {
+			if !c.ProjectDispatchAllowed && (approvedProject != "" || !c.ProjectDispatchAskable) {
 				if !person {
 					// A peer-triggered reply or a routine can't request
 					// a cross-Project approval on the person's behalf.
@@ -774,6 +789,9 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 				return pa.WorkLink{}, err
 			}
 			target = resolved.Scope
+			if approvedProject != "" && target.ProjectID != approvedProject {
+				return pa.WorkLink{}, failure(pa.ScopeDenied, "discovery_project")
+			}
 			if target.Kind != pa.RepositoryProject {
 				return pa.WorkLink{}, failure(pa.ScopeDenied, "dispatch_project")
 			}

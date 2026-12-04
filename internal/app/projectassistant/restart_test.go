@@ -9,6 +9,7 @@ import (
 	"time"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 func TestRestartRecoversPromptRequiredAfterTwoSettlementFailures(t *testing.T) {
@@ -350,5 +351,46 @@ func TestADeclinedRestartWithNothingQueuedStaysUnknown(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if old, _ := f.store.Turn(context.Background(), f.key, original.ResourceID); old.State != pa.TurnUnknown || f.provider.count() != 1 {
 		t.Fatalf("interrupted turn = %s, prompts %d", old.State, f.provider.count())
+	}
+}
+
+func TestQueuedDiscoveryHandoffSurvivesAPlannedRestart(t *testing.T) {
+	f := newRuntimeFixture(t)
+	f.r.o.DiscoveryCheck = func(_ context.Context, turn pa.Turn) error {
+		if pa.DiscoveryHandoffWork(turn) != "board-item" {
+			return runtimeFailure(pa.ScopeDenied, "unexpected_handoff")
+		}
+		return nil
+	}
+	original, err := f.submit(t, "Finish the current reply", "original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivePrompt(t, f.provider)
+	command := f.r.command(f.key, pa.SendOperation, work.DiscoveryHandoffPrefix+"board-item", "board-item")
+	admitted, err := f.r.Submit(t.Context(), Submission{Command: command, Notice: true, Feature: pa.FeatureState{Enabled: true}, Source: f.source,
+		Message: pa.SendMessage{Fence: f.fence(), Text: "Start the approved discovery item"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = restartEngine(t, f.r, f.key, func() {
+		if queued := f.turn(t, admitted.ResourceID); queued.State != pa.TurnQueued {
+			t.Fatalf("restart did not preserve the handoff: %+v", queued)
+		}
+	})
+	continued := receivePrompt(t, f.provider)
+	if continued.Turn.ID != original.ResourceID {
+		t.Fatalf("the handoff jumped ahead of the interrupted turn: %s", continued.Turn.ID)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "Previous turn checked"}
+	first := receivePrompt(t, f.provider)
+	if first.Turn.ID != admitted.ResourceID || pa.DiscoveryHandoffWork(first.Turn) != "board-item" {
+		t.Fatalf("restart changed the accepted handoff: %+v", first.Turn)
+	}
+	f.provider.session().reply <- PromptResult{FinalText: "開始做"}
+	awaitTurn(t, f, admitted.ResourceID, pa.TurnSucceeded)
+	if f.provider.count() != 3 {
+		t.Fatalf("expected the original prompt, its restart continuation and one handoff; got %d", f.provider.count())
 	}
 }

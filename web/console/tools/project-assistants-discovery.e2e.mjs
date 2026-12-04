@@ -6,14 +6,14 @@ import {fileURLToPath,pathToFileURL} from "node:url"
 import path from "node:path"
 import {build} from "esbuild"
 
-const {BOTS_ARTIFACTS:artifacts,PLAYWRIGHT_MODULE:modulePath,CHROME}=process.env
+const {BOTS_ARTIFACTS:artifacts,PLAYWRIGHT_MODULE:modulePath,CHROME,DISCOVERY_BASELINE_ENTRY:baseline}=process.env
 assert.ok(artifacts&&modulePath,"Set BOTS_ARTIFACTS and PLAYWRIGHT_MODULE")
 await mkdir(artifacts,{recursive:true})
-const bundle=await build({entryPoints:[fileURLToPath(new URL("../src/project-assistants/motion-surfaces.fixture.tsx",import.meta.url))],
+const bundle=await build({entryPoints:[baseline??fileURLToPath(new URL("../src/project-assistants/motion-surfaces.fixture.tsx",import.meta.url))],
   bundle:true,write:false,outfile:"motion.js",format:"esm",platform:"browser",jsx:"automatic",
   define:{"process.env.NODE_ENV":'"development"',"import.meta.env":"{}"},external:["/hero-orchestration-v4-task-clinic.webp"]})
 const files=new Map(bundle.outputFiles.map(f=>["/"+path.basename(f.path),f.contents]))
-let beforeImage
+const checkoutImages=new Map()
 const server=createServer((req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname
   if(pathname==="/checkout"){
@@ -21,9 +21,9 @@ const server=createServer((req,res)=>{
     res.end('<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;font:18px system-ui;background:#f4f0e5;color:#332a1c}main{padding:20px}input,button{font:inherit;padding:7px}#keyboard{position:fixed;inset:auto 0 0;height:190px;background:#c6c9d0;text-align:center;padding:12px}footer{position:absolute;bottom:25px}</style><main><h2>Checkout</h2><label>Discount code <input placeholder="Enter code" oninput="keyboard.hidden=false"></label><footer><button>Apply</button></footer></main><div id="keyboard" hidden>Mobile keyboard</div>')
     return
   }
-  if(pathname==="/before.png"&&beforeImage){
+  if(checkoutImages.has(pathname)){
     res.setHeader("Content-Type","image/png")
-    res.end(beforeImage)
+    res.end(checkoutImages.get(pathname))
     return
   }
   if(files.has(pathname)){
@@ -49,81 +49,151 @@ try{
       const r=button.getBoundingClientRect()
       return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==button
     }),true)
-    beforeImage=await checkout.screenshot({path:path.join(artifacts,"checkout-before-evidence.png")})
+    checkoutImages.set("/before.png",await checkout.screenshot({path:path.join(artifacts,"checkout-before-evidence.png")}))
+    await checkout.addStyleTag({content:"footer{bottom:220px}"})
+    assert.equal(await checkout.getByRole("button",{name:"Apply"}).evaluate(button=>{
+      const r=button.getBoundingClientRect()
+      return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===button
+    }),true)
+    checkoutImages.set("/after.png",await checkout.screenshot({path:path.join(artifacts,"checkout-after-evidence.png")}))
   }finally{await checkout.close()}
   for(const [width,height] of [[1280,800],[390,844]]){
     const page=await browser.newPage({viewport:{width,height},reducedMotion:"reduce",hasTouch:width===390})
     const errors=[]
     page.on("pageerror",error=>errors.push(String(error)))
     try{
-      for(const setup of ["never","running"]){
-        await page.goto(origin+"/?discovery="+setup)
-        await page.evaluate(()=>window.fixtureMotion.phase("idle"))
-        await page.locator(".pa-dock").click()
-        await page.locator(".pa-bot-row").first().click()
-        await page.locator(".pa-chat-identity").waitFor()
-        if(setup==="never")await page.waitForFunction(()=>!document.querySelector(".pa-chat-tool-entry"))
-      }
-      const inbox=page.getByRole("button",{name:/Discovery.*5 to judge.*Round in progress/})
+      await page.goto(origin+"/?discovery=never")
+      await page.evaluate(()=>window.fixtureMotion.phase("idle"))
+      await page.locator(".pa-dock").click()
+      await page.locator(".pa-bot-row").first().click()
+      await page.locator(".pa-chat-identity").waitFor()
+      assert.equal(await page.locator(".pa-chat-tool-entry").count(),0)
+
+      await page.goto(origin+"/?discovery="+(baseline?"running":"queued"))
+      await page.evaluate(()=>window.fixtureMotion.phase("idle"))
+      await page.locator(".pa-dock").click()
+      await page.locator(".pa-bot-row").first().click()
+      const inbox=page.getByRole("button",{name:/Discovery.*to judge.*Round in progress/})
+      const card=page.locator(".pa-discovery-card")
+      const capture=(name)=>page.screenshot({path:path.join(artifacts,`${name}-${width}.png`)})
       await inbox.waitFor()
+      await card.waitFor()
       assert.equal(await inbox.evaluate(node=>node.closest(".pa-chat-identity")===null),true)
-      assert.equal(await page.locator(".pa-discovery-card").count(),1)
-      await page.screenshot({path:path.join(artifacts,`discovery-chat-${width}.png`)})
-      await inbox.click()
+      if(!baseline){
+        await card.getByText(/Starts after the Bot finishes its current reply.*Found 0.*Discarded 0/).waitFor()
+        await capture("discovery-queued")
+        await page.evaluate(()=>window.fixtureDiscovery.round("active"))
+        await card.getByText(/Round in progress.*Found 4.*Discarded 1/).waitFor()
+        await page.evaluate(()=>window.fixtureDiscovery.round("succeeded"))
+        await card.getByText(/Round ended.*Found 4.*Discarded 1/).waitFor()
+        await inbox.waitFor({state:"detached"})
+        await capture("discovery-complete")
+      }else await capture("discovery-chat")
+      await page.locator(".pa-chat-tool-entry").click()
+
       const dialog=page.getByRole("dialog",{name:"Discovery",exact:true})
       await dialog.waitFor()
-      const bounds=await dialog.boundingBox()
-      assert.deepEqual(bounds,{x:0,y:0,width,height})
-      assert.equal(await dialog.locator(".pa-discovery-row").count(),3)
+      assert.deepEqual(await dialog.boundingBox(),{x:0,y:0,width,height})
+      const first=dialog.getByRole("button",{name:/Checkout keeps the Apply button visible/})
+      await first.waitFor()
+      const list=dialog.locator(".pa-discovery-list")
+      await capture("discovery-inbox")
       await dialog.getByRole("button",{name:"Load more"}).click()
       await dialog.getByRole("button",{name:/The receipt names the payment method/}).waitFor()
-      if(width===390){
-        assert.equal(await dialog.locator(".pa-discovery-detail").isVisible(),false)
-        await page.screenshot({path:path.join(artifacts,"discovery-phone-list.png")})
+      if(!baseline){
+        assert.equal(await list.getByRole("heading",{name:"Revisit",exact:true}).count(),0)
+        assert.equal(await list.locator("details").evaluate(node=>node.open),false)
       }
-      await dialog.getByRole("button",{name:/Checkout keeps the Apply button visible/}).click()
+      await first.click()
       const before=dialog.getByRole("heading",{name:"Checkout keeps the Apply button visible"})
       await before.waitFor()
-      await dialog.locator("img.pa-discovery-media").waitFor()
-      await dialog.locator("img.pa-discovery-media").evaluate(image=>image.decode())
+      const media=side=>dialog.locator(`.pa-discovery-evidence[data-side=${side}] .pa-discovery-media`)
+      await media("before").evaluate(image=>image.decode())
       if(width===390){
-        assert.equal(await dialog.locator(".pa-discovery-evidence[data-side=after]").isVisible(),false)
-        await page.screenshot({path:path.join(artifacts,"discovery-phone-before.png")})
-        await dialog.getByRole("button",{name:"After mockup"}).click()
-      }else{
-        const [l,r]=await dialog.locator(".pa-discovery-evidence").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().x))
-        assert.ok(l<r,"Desktop comparison places After beside Before")
+        assert.equal(await media("after").isVisible(),false)
+        await capture("discovery-before-evidence")
+        await dialog.getByRole("button",{name:baseline?"After mockup":"After",exact:true}).click()
       }
-      await dialog.frameLocator("iframe.pa-discovery-media").frameLocator("iframe")
-        .getByRole("heading",{name:"Checkout"}).waitFor()
-      await page.screenshot({path:path.join(artifacts,`discovery-compare-${width}.png`)})
-      if(width===390){
-        await dialog.locator(".pa-discovery-compare").evaluate(target=>{
-          const touch=(clientX)=>new Touch({identifier:1,target,clientX})
-          target.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[touch(250)]}))
-          target.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[touch(100)]}))
-        })
-        await dialog.getByRole("heading",{name:"Checkout retains the pickup store"}).waitFor()
-        await dialog.getByRole("button",{name:"Previous finding",exact:true}).click()
-        await before.waitFor()
+      if(!baseline){
+        for(const side of ["before","after"]){
+          await media(side).evaluate(image=>image.decode())
+          assert.deepEqual(await media(side).evaluate(image=>[image.naturalWidth,image.naturalHeight]),[390,450])
+        }
+        assert.notEqual(await media("before").getAttribute("src"),await media("after").getAttribute("src"))
+        assert.equal(await media("after").evaluate(image=>image.clientWidth<=image.parentElement.clientWidth),true)
+        if(width===1280){
+          const [l,r]=await dialog.locator(".pa-discovery-evidence").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().x))
+          assert.ok(l<r,"Desktop comparison places After beside Before")
+        }
       }
+      await capture("discovery-compare")
       const bottom=await dialog.locator(".pa-discovery-judge").boundingBox()
       assert.equal(bottom.y+bottom.height,height)
       if(width===1280)await page.keyboard.press("y")
       else await dialog.getByRole("button",{name:/Worth doing/}).click()
-      await dialog.getByRole("status").filter({hasText:"Created a work item"}).waitFor()
-      await dialog.getByRole("button",{name:"Undo"}).click()
-      await dialog.getByRole("heading",{name:"Checkout keeps the Apply button visible"}).waitFor()
-      await dialog.getByRole("button",{name:/Not worth doing/}).click()
+      const undo=dialog.getByRole("button",{name:"Undo",exact:true})
+      await undo.waitFor()
+      await capture("discovery-accepted")
+      if(baseline)continue
+
+      await dialog.getByRole("button",{name:"Back",exact:true}).first().waitFor({state:width===390?"visible":"hidden"})
+      if(width===390)await dialog.getByRole("button",{name:"Back",exact:true}).click()
+      await first.waitFor({state:"hidden"})
+      await dialog.getByRole("button",{name:"View progress"}).click()
+      await dialog.getByRole("button",{name:"Open Board item"}).waitFor()
+      await page.evaluate(()=>window.fixtureDiscovery.work("workCreated","off"))
+      await dialog.getByText("The Bot’s take-over setting is off",{exact:true}).waitFor()
+      await capture("discovery-takeover-off")
+      await page.evaluate(()=>window.fixtureDiscovery.work("implementing"))
+      await dialog.getByRole("button",{name:"Open Session"}).waitFor()
+      await capture("discovery-in-progress")
+      await page.evaluate(()=>window.fixtureDiscovery.work("deployed"))
+      await dialog.locator(".pa-discovery-detail").getByText("Live ✓",{exact:true}).waitFor()
+      await card.getByText(/Live ✓/).waitFor({state:"attached"})
+      await capture("discovery-live")
+      await undo.click()
+      await before.waitFor()
+      if(width===390)await dialog.getByRole("button",{name:"Back",exact:true}).click()
+      await first.click()
+      await dialog.locator(".pa-discovery-judge").getByRole("button",{name:/Not worth doing/}).click()
       await dialog.getByRole("button",{name:"Rarely happens"}).click()
       await dialog.getByRole("checkbox",{name:/Don't raise this topic again/}).check()
       await dialog.getByRole("button",{name:"Confirm"}).click()
-      await dialog.getByRole("heading",{name:"Checkout retains the pickup store"}).waitFor()
+      const second=dialog.getByRole("heading",{name:"Checkout retains the pickup store"})
+      await second.waitFor()
+      if(width===390)await dialog.getByRole("button",{name:"After",exact:true}).click()
+      await dialog.locator("[data-side=after]").getByText("· Illustration",{exact:true}).waitFor()
+      const demo=dialog.frameLocator("iframe.pa-discovery-media").frameLocator("iframe")
+      await demo.getByRole("heading",{name:"Checkout"}).waitFor()
+      await demo.locator("main").evaluate(element=>{
+        const clipping=element.getBoundingClientRect().right-innerWidth
+        if(clipping>1)throw Error("Illustration is clipped by "+clipping+" pixels")
+      })
+      await capture("discovery-illustration-fit")
+      for(let i=0;i<2;i++){
+        await dialog.locator(".pa-discovery-judge").getByRole("button",{name:/Not worth doing/}).click()
+        await dialog.getByRole("button",{name:"Confirm"}).click()
+        await dialog.getByRole("button",{name:"Confirm"}).waitFor({state:"detached"})
+      }
+      await dialog.locator(".pa-discovery-judge").getByRole("button",{name:/Worth doing/}).click()
+      await list.getByText("All findings judged ✓",{exact:true}).waitFor()
+      await capture("discovery-all-judged")
+      if(await list.locator("details").evaluate(node=>node.open))await list.getByText("Judged",{exact:true}).click()
+      assert.equal(await list.getByRole("button",{name:/Checkout/}).count(),0)
+      await list.getByText("Judged",{exact:true}).click()
+      await first.waitFor()
+      await list.getByRole("button",{name:"Load more"}).click()
+      await list.getByRole("button",{name:/The receipt names the payment method/}).click()
+      const judgedReads=await page.evaluate(()=>window.fixtureDiscovery.judgedReads())
+      await page.waitForFunction(count=>window.fixtureDiscovery.judgedReads()>=count+2,judgedReads)
+      await dialog.getByRole("heading",{name:"The receipt names the payment method"}).waitFor()
       if(width===390)await dialog.getByRole("button",{name:"Back",exact:true}).click()
       await dialog.getByRole("button",{name:"Don't raise again",exact:true}).click()
       await dialog.getByText("Rarely happens",{exact:true}).waitFor()
+
       await page.keyboard.press("Escape")
       await dialog.waitFor({state:"detached"})
+      await card.getByText(/Round ended.*Found 4.*Discarded 1/).waitFor()
       assert.equal(await page.locator(".pa-chat-tool-entry").evaluate(node=>document.activeElement===node),true)
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
       assert.deepEqual(errors,[])

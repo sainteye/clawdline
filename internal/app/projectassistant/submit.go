@@ -419,6 +419,8 @@ func (r *Engine) commitSubmissionLocked(ctx context.Context, a *runtimeActor, st
 	switch {
 	case s.RestartSource != "":
 		message.Notice = &pa.NoticeRef{Key: pa.NoticeRestartContinuation, Cause: pa.WorkCompletionTask(st.unknown[0])}
+	case pa.DiscoveryHandoffWork(turn) != "":
+		message.Notice = &pa.NoticeRef{Key: pa.NoticeDiscoveryHandoff, Cause: pa.DiscoveryHandoffWork(turn)}
 	case pa.WorkCompletionTask(turn) != "":
 		message.Notice = &pa.NoticeRef{Key: pa.NoticeWorkReview, Cause: pa.WorkCompletionTask(turn)}
 	}

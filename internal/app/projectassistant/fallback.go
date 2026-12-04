@@ -27,6 +27,14 @@ func (r *Engine) checkAttemptBoundary(ctx context.Context, a *runtimeActor, bot 
 			return e
 		}
 	}
+	if pa.DiscoveryHandoffWork(t) != "" {
+		if r.o.DiscoveryCheck == nil {
+			return runtimeFailure(pa.Unsupported, "discovery_handoff_gate")
+		}
+		if err := r.o.DiscoveryCheck(ctx, t); err != nil {
+			return err
+		}
+	}
 	// Send holds the Store's memory guard here. Tool events can hold the
 	// actor lock while committing through that same Store lock.
 	if a.stopped.Load() || ctx.Err() != nil {

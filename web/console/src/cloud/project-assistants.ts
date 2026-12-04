@@ -1,3 +1,4 @@
+import type {WorkDestination} from "../project-assistants/work-destination"
 import type {DiscoveryActionBody} from "../project-assistants/discovery-model.ts"
 import {discoveryClient,discoveryRelayRequest} from "./discovery-relay.ts"
 import { BotReadObservation, type BotReadMode } from "../project-assistants/read-observation.ts"
@@ -22,7 +23,6 @@ import { attachmentsAssumed, checkCloudCommands, checkCloudViewCommands, checkCl
 import {validRoutineTrigger, isHookTrigger} from "../project-assistants/routine-events.ts"
 import {validRoutineHookAnswer} from "../project-assistants/routine-hook-intent.ts"
 import type { WorkV2Item } from "../pages/work/api.js"
-
 // Bot routes were built at levels 58/59 on a branch while main used 57-59
 // for other routes; they first reached main together at 61. No released
 // daemon has 60, so base routes and the view route stay distinct tiers.
@@ -749,7 +749,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   }
   export(r: W.ProjectAssistantBotKey,s: AbortSignal) { this.key(r); return this.request<W.ProjectAssistantExport>(endpoint(r,"/export")+query({machine_id:this.machineID}),s) }
   /** Board remains its existing owner; this only reads its full item on the captured source. */
-  async workItem(work: W.ProjectAssistantWorkLink,s: AbortSignal): Promise<WorkV2Item> {
+  async workItem(work: WorkDestination,s: AbortSignal): Promise<WorkV2Item> {
     this.key(work.fence.key)
     if (!work.board_item_id || work.fence.project.machine_id !== this.machineID) throw failure("pa_scope_denied")
     const answer = await this.request<{item:WorkV2Item}>("/v1/work/v2/items/"+encodeURIComponent(work.board_item_id),s)
@@ -1129,7 +1129,7 @@ export class ProjectAssistantRegistry {
   }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => {this.listeners.delete(listener)} }
   getSnapshot = () => this.snapshot
-  async captureWorkItem(work: W.ProjectAssistantWorkLink,signal: AbortSignal) {
+  async captureWorkItem(work: WorkDestination,signal: AbortSignal) {
     const source = this.clients.get(work.fence.key.machine_id)
     if (!source) throw failure("pa_revoked")
     const item = await source.workItem(work,signal)

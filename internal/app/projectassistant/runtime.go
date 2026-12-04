@@ -17,6 +17,7 @@ import (
 )
 
 type RuntimeOptions struct {
+	DiscoveryCheck  func(context.Context, pa.Turn) error
 	LeadQuotaNear   func(pa.Bot, time.Time) bool
 	NetworkCheck    func(context.Context, pa.Turn) error
 	NativeHistory   NativeMaintenanceHistory

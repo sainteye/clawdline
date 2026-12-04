@@ -8,11 +8,16 @@ export type DiscoveryProject = {id:string;name:string;pending:number;rounds:numb
 export type DiscoveryRound = {
   id:string;project_id:string;project_name:string;focus:string;sources:string[]|null
   card_message_id:string;started_at?:string;ended_at?:string;seen_at?:string;time_budget?:number
-  status:string;progress:{looking_at:string;found:number;discarded:number};pending:number;accepted:number
+  work?:DiscoveryWork;status:string;waiting_for_reply?:boolean;progress:{looking_at:string;found:number;discarded:number};pending:number;accepted:number
 }
 export type DiscoveryAsset = {worker_id:string;message_id:string;output_id:string;kind:"image"|"html"|"video"}
-export type DiscoveryEvidence = {steps:string[]|null;seconds?:number;quote?:string;asset?:DiscoveryAsset}
-export type DiscoveryProposal = {
+export type DiscoveryEvidence = {comparable?:boolean;steps:string[]|null;seconds?:number;quote?:string;asset?:DiscoveryAsset}
+export type DiscoveryWork = {
+  work_id:string;project_id:string;proposal_id:string;title:string
+  state:"workCreated"|"implementing"|"deployed";handoff?:"off"|"failed"
+  task_id?:string;worker_session?:string;worker_terminal?:string
+}
+export type DiscoveryProposal = {work?:DiscoveryWork;
   id:string;title:string;state:"pending"|"accepted"|"rejected";version:number;revisit:boolean
   work_id?:string;reason?:string;deployed:boolean
   finding:{round_id:string;type:FindingType;topic:string;before:DiscoveryEvidence;after:DiscoveryEvidence
@@ -38,6 +43,11 @@ export interface DiscoverySource {
 
 export function roundRunning(round:DiscoveryRound) {
   return round.status==="active" || round.status==="waiting"
+}
+
+export function discoveryRoundStatus(round:DiscoveryRound) {
+  if(round.status==="waiting")return round.waiting_for_reply?"queued":"waitingForThread"
+  return round.status==="active"?"running":round.status
 }
 
 export function discoveryBadge(projects:DiscoveryProject[]) {

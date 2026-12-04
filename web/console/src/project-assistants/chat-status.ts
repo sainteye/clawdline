@@ -1,3 +1,4 @@
+import type {OpenWorkDestination} from "./work-destination"
 import {useDiscoveryInbox} from "./DiscoveryInbox"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
@@ -54,6 +55,7 @@ export interface ChatStatusInputs {
   legacyBlocked: () => boolean
   live: boolean
   messages: W.ProjectAssistantMessage[]
+  onOpenWork?: OpenWorkDestination
   queuedCount: number
   quote: string
   reconnecting: boolean
@@ -106,7 +108,7 @@ export function useChatStatus(c:ChatStatusInputs) {
   // Closed details read only when the conversation actually moves; the open panel follows every chat read.
   const servers=useDevServerObservation({source,bot,enabled,active:!thread&&canReadActions&&!browserOpener&&!templateOpener,pulse:infoOpen&&infoTab==="details"?head:head?.event_frontier})
   const discovery=useDiscoveryInbox({source,current:c.current,key:bot.key,enabled:!thread&&canReadActions,writable:enabled,
-    sequence:head?.bot_version??0,messages})
+    sequence:head?.bot_version??0,messages,openWork:c.onOpenWork,takeoverOff:bot.work_review==="off"})
   const serverLabel=serverTitle(servers.state,w)
   const legacyLocked=legacyBlocked()
   const legacyProblem=view.unverifiedDrafts.problem(draftKey)

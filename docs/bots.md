@@ -1103,14 +1103,29 @@ sign-in, take over its browser tab and sign in there. The Bot saves the
 Project's answers and runs discovery in a background thread. One card in
 the chat shows what the round has found and discarded as it works.
 
-Open **Discovery** in the chat header to compare evidence and a mockup.
-On a phone, open a finding from the list and switch between **Before**
-and **After mockup**. Each Bot's badge counts pending judgments across
-its Projects. **Worth doing** creates a Board item. You can immediately
-undo this while the linked item is still untouched. **Revisit** sets a
-finding aside. When rejecting one, you can save its topic under **Don't
-raise again** for the whole Project. Round history shows rejected
-candidates and their reasons.
+Open **Discovery** in the chat header to compare the before and after
+evidence. The worker captures the same product screen at the same size,
+with the proposed change applied temporarily, or uses the product's
+console fixture. An illustration fallback is labelled and comes after
+matching screenshot pairs. On a phone, tap a finding and switch between
+**Before** and **After**.
+
+Findings awaiting a judgment come first. **Revisit** sets a finding
+aside, and **Judged** opens the collapsed history of accepted and
+rejected findings. The header badge counts pending judgments across the
+Bot's Projects. You can save a rejected topic under **Don't raise
+again** for the whole Project.
+
+**Worth doing** creates a Board item and queues one discovery hand-off
+in the owning Bot's chat. The Bot follows its charter for that item and
+posts when it starts. The same judgment can be undone while the item is
+untouched and the hand-off turn has yet to start. With **Take over
+dispatched work** off, Discovery shows the setting and the Board item
+remains available. The latest accepted item is shown in the round card,
+and each accepted item has its own Board and available Session links
+in **Judged**. **Live** requires recorded deployment evidence on the
+completed Board item. Round history also shows discarded candidates
+and their reasons.
 
 The source owns the Project profile, excluded topics, and durable round
 and finding records. A finding is a Work v2 proposal with its discovery

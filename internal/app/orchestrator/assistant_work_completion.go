@@ -8,6 +8,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 const (
@@ -24,10 +25,33 @@ const (
 var runMutationEffects func(*Broker, context.Context, []int64)
 
 func init() {
+	effectHandlers[work.DiscoveryHandoffEffect] = effectHandler{idempotent: true, run: runDiscoveryHandoff}
 	runMutationEffects = func(b *Broker, ctx context.Context, ids []int64) { b.runRecorded(ctx, ids) }
 	effectHandlers[EffectAssistantWorkCompleted] = effectHandler{idempotent: true, run: runAssistantWorkCompleted}
 	effectHandlers[EffectAssistantWorkWaiting] = effectHandler{idempotent: true, run: runAssistantWorkWaiting}
 	effectHandlers[EffectAssistantWorkLanding] = effectHandler{idempotent: true, run: runAssistantWorkLanding}
+}
+
+func runDiscoveryHandoff(ctx context.Context, b *Broker, e store.Effect) effectResult {
+	var handoff work.DiscoveryHandoff
+	if json.Unmarshal(e.Payload, &handoff) != nil || handoff.Bot == "" || handoff.Machine == "" || handoff.WorkID != e.Subject {
+		return effectResult{state: store.EffectFailed, outcome: "discovery_handoff_invalid"}
+	}
+	lastAttempt := b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow
+	if b.DiscoveryHandoff == nil {
+		if lastAttempt {
+			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
+		}
+		return effectResult{deferErr: errors.New("Bot discovery handoff host is unavailable")}
+	}
+	outcome, err := b.DiscoveryHandoff(HostContext(ctx), handoff)
+	if err == nil {
+		return effectResult{state: store.EffectDone, outcome: outcome}
+	}
+	if code := pa.Code(err); AssistantWorkRefused(code) || lastAttempt {
+		return effectResult{state: store.EffectFailed, outcome: string(code)}
+	}
+	return effectResult{deferErr: err}
 }
 
 func runAssistantWorkCompleted(ctx context.Context, b *Broker, e store.Effect) effectResult {

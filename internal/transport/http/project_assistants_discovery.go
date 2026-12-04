@@ -109,7 +109,7 @@ func (s *Server) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.R
 		return
 	}
 	var answer []byte
-	err := board.NewDiscoveryService(s.store).JudgeDiscovery(r.Context(), key.MachineID, key.BotID, q.ID, actor, q.DiscoveryDecision,
+	effect, err := board.NewDiscoveryService(s.store).JudgeDiscovery(r.Context(), key.MachineID, key.BotID, q.ID, actor, q.DiscoveryDecision,
 		func(result board.WorkV2View) (store.ReceiptKey, store.ReceiptAnswer) {
 			reply := discoveryReply(key, map[string]any{"ok": true, "work_id": result.Item.ID, "version": q.Version + 1})
 			answer, _ = json.Marshal(reply)
@@ -120,6 +120,10 @@ func (s *Server) judgeProjectAssistantDiscovery(w http.ResponseWriter, r *http.R
 		paWriteHTTPFailure(w, discoveryJudgmentFailure(err))
 		return
 	}
+	if effect != 0 && s.broker != nil {
+		s.broker.RunEffects(r.Context(), []int64{effect})
+	}
+
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(answer)
 }

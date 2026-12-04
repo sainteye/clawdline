@@ -4,7 +4,7 @@
 }
 .pa-discovery-count { margin-inline-start:6px; }
 .project-assistants .pa-discovery-card {
-  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px;
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start; gap:10px;
   width:min(440px,100%); margin:8px 0; padding:10px 12px; border:1px solid var(--pa-line,#303033);
   border-radius:14px; background:var(--pa-card,#161617); color:var(--pa-ink,#eee);
 }
@@ -98,12 +98,20 @@
 .pa-discovery-media { display:block; width:100%; border:0; border-radius:10px; background:var(--pa-bg,#090909); }
 img.pa-discovery-media,video.pa-discovery-media { max-height:54vh; object-fit:contain; }
 iframe.pa-discovery-media { min-height:270px; height:39vh; background:white; }
-.pa-discovery-empty { margin:auto; }
+.pa-discovery-empty { margin:auto; text-align:center; }
+.pa-discovery-list-empty,.pa-discovery-list-undo { padding-inline:8px; }
+.pa-discovery-list-undo { display:none; }
+.pa-discovery-list summary { padding:9px 8px; color:var(--discovery-dim); cursor:pointer; }
+.pa-discovery-work { display:grid; gap:5px; min-width:0; margin-block-start:8px; }
+.pa-discovery-work-links { display:flex; flex-wrap:wrap; gap:6px; }
+.pa-discovery-media { max-width:100%; }
+
 .pa-discovery-judge { padding:8px 16px max(8px,env(safe-area-inset-bottom)); border-top:1px solid var(--discovery-line); background:var(--pa-bg,#090909); }
 .pa-discovery-judge div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .pa-discovery-judge form { display:grid; gap:8px; }
 .pa-discovery-judge kbd { margin-inline-start:4px; font-size:11px; opacity:.7; }
-.pa-discovery-undo { padding:3px 0; }
+.pa-discovery-undo { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:3px 0; }
+.pa-discovery-compare > .pa-discovery-work { margin-block:0 12px; }
 .pa-discovery-history { overflow:auto; min-width:0; padding:16px; overflow-wrap:anywhere; }
 .pa-discovery-history header { display:flex; justify-content:space-between; align-items:center; }
 .pa-discovery-history header h2 { margin:0; }
@@ -112,6 +120,7 @@ iframe.pa-discovery-media { min-height:270px; height:39vh; background:white; }
 
 @container (max-width:699px) {
   .pa-discovery-workspace .pa-artifact-bar { grid-template-columns:42px minmax(0,1fr) 42px; }
+  .pa-discovery-list-undo { display:block; }
   .pa-discovery-keys,.pa-discovery-round progress,.pa-discovery-judge kbd { display:none; }
   .pa-discovery-content { grid-template-columns:minmax(0,1fr); }
   .pa-discovery-content > :is(.pa-discovery-detail,.pa-discovery-history),.pa-discovery-body[data-detail] .pa-discovery-list,
