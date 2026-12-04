@@ -423,6 +423,10 @@ func (r *Runtime) Done() <-chan struct{} { return r.done }
 
 func (r *Runtime) Limit(name string) int64 { return r.limits[name] }
 
+// Operation tracks one active HTTP request for a Runtime. All methods on an
+// Operation (SetCaller, SetDetail, BeginWait and its returned closer,
+// OpenStream, Done, DoneWithCaller) must be called from the request's owning
+// goroutine.
 type Operation struct {
 	runtime   *Runtime
 	start     time.Time
@@ -430,8 +434,9 @@ type Operation struct {
 	route     string
 	caller    string
 	detail    string
-	waitNanos atomic.Int64
-	waiting   atomic.Bool
+	waitNanos int64
+	waitDepth int
+	waitStart time.Time
 	stream    bool
 	finished  bool
 }
@@ -462,60 +467,6 @@ func (r *Runtime) Begin(route string) *Operation {
 		r.activeUntracked.Add(1)
 	}
 	return o
-}
-
-// SetCaller records the sanitized caller category for inflight inspection and
-// slow-request logging.
-func (o *Operation) SetCaller(caller string) {
-	if o == nil || o.finished {
-		return
-	}
-	c := sanitizeCaller(caller)
-	o.caller = c
-	o.publishMeta()
-}
-
-// SetDetail attaches a sanitized, privacy-free stage timing summary (e.g.
-// "repo=2ms ledger=15ms rows=820ms") for slow-request inspection.
-func (o *Operation) SetDetail(detail string) {
-	if o == nil || o.finished {
-		return
-	}
-	o.detail = sanitizeDetail(detail, int(o.runtime.Limit("slow_detail_bytes")))
-}
-
-// BeginWait marks an expected idle long-poll wait so the waiting period is not
-// reported as a stuck in-flight call or counted as slow server work. The
-// returned function must be called as soon as the wait ends (before post-wake work).
-func (o *Operation) BeginWait() func() {
-	if o == nil || o.finished {
-		return func() {}
-	}
-	start := time.Now()
-	o.waiting.Store(true)
-	o.publishMeta()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			o.waitNanos.Add(time.Since(start).Nanoseconds())
-			o.waiting.Store(false)
-			if !o.finished {
-				o.publishMeta()
-			}
-		})
-	}
-}
-
-func (o *Operation) publishMeta() {
-	if o.slot >= 0 {
-		o.runtime.activeMeta[o.slot].Store(&activeEntry{
-			startedMS: o.start.UnixMilli(),
-			route:     o.route,
-			caller:    o.caller,
-			stream:    o.stream,
-			waiting:   o.waiting.Load(),
-		})
-	}
 }
 
 func (o *Operation) OpenStream() {
@@ -554,7 +505,12 @@ func (o *Operation) DoneWithCaller(status int, cancelled bool, caller string) {
 	if o.stream {
 		r.streams.Add(-1)
 	}
-	work := time.Since(o.start) - time.Duration(o.waitNanos.Load())
+	if o.waitDepth > 0 {
+		o.waitNanos += time.Since(o.waitStart).Nanoseconds()
+		o.waitDepth = 0
+		o.waitStart = time.Time{}
+	}
+	work := time.Since(o.start) - time.Duration(o.waitNanos)
 	if work < 0 {
 		work = 0
 	}

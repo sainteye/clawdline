@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -53,6 +54,71 @@ func BeginLongPollWait(ctx context.Context) func() {
 	return func() {}
 }
 
+// SetCaller records the sanitized caller category for inflight inspection and
+// slow-request logging. Must be called from the request's owning goroutine.
+func (o *Operation) SetCaller(caller string) {
+	if o == nil || o.finished {
+		return
+	}
+	o.caller = sanitizeCaller(caller)
+	o.publishMeta()
+}
+
+// SetDetail attaches a sanitized, privacy-free stage timing summary (e.g.
+// "repo=2ms ledger=15ms rows=820ms") for slow-request inspection. Must be
+// called from the request's owning goroutine.
+func (o *Operation) SetDetail(detail string) {
+	if o == nil || o.finished {
+		return
+	}
+	o.detail = sanitizeDetail(detail, int(o.runtime.Limit("slow_detail_bytes")))
+}
+
+// BeginWait marks an expected idle long-poll wait so the waiting period is not
+// reported as a stuck in-flight call or counted as slow server work. The
+// returned function must be called on the request's owning goroutine as soon
+// as the wait ends (before post-wake work). Nested calls keep waiting active
+// until the outermost closer runs without double-counting overlap.
+func (o *Operation) BeginWait() func() {
+	if o == nil || o.finished {
+		return func() {}
+	}
+	o.waitDepth++
+	if o.waitDepth == 1 {
+		o.waitStart = time.Now()
+		o.publishMeta()
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			if o.waitDepth <= 0 {
+				return
+			}
+			o.waitDepth--
+			if o.waitDepth == 0 {
+				o.waitNanos += time.Since(o.waitStart).Nanoseconds()
+				o.waitStart = time.Time{}
+				if !o.finished {
+					o.publishMeta()
+				}
+			}
+		})
+	}
+}
+
+func (o *Operation) publishMeta() {
+	if o.slot >= 0 {
+		o.runtime.activeMeta[o.slot].Store(&activeEntry{
+			startedMS: o.start.UnixMilli(),
+			waitNanos: o.waitNanos,
+			route:     o.route,
+			caller:    o.caller,
+			stream:    o.stream,
+			waiting:   o.waitDepth > 0,
+		})
+	}
+}
+
 // SlowRequest is one completed non-stream request whose duration met or
 // exceeded SlowThresholdMS. Only sanitized route shape and caller category are
 // stored — never bodies, raw queries, headers, credentials or user text.
@@ -77,6 +143,7 @@ type InflightRequest struct {
 
 type activeEntry struct {
 	startedMS int64
+	waitNanos int64
 	route     string
 	caller    string
 	stream    bool
@@ -245,7 +312,7 @@ func (r *Runtime) snapshotInflight(now int64, excludeSlot int) []InflightRequest
 		if entry == nil || entry.stream || entry.waiting {
 			continue
 		}
-		elapsed := now - entry.startedMS
+		elapsed := now - entry.startedMS - (entry.waitNanos / int64(time.Millisecond))
 		if elapsed < 0 {
 			elapsed = 0
 		}

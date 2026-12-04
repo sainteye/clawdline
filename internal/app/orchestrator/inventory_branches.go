@@ -28,18 +28,22 @@ func (b *Broker) branchPresence(records []Record) branchPresenceReader {
 			start := time.Now()
 			presence, _ = b.Git.ReadBranchPresence(ctx, repo, requests[repo])
 			if t := inventoryTimingOf(ctx); t != nil {
-				t.BranchesMS += time.Since(start).Milliseconds()
+				t.Branches += time.Since(start)
 			}
 			readings[repo] = presence
 		}
 		if exists, known := presence[branch]; known {
 			return exists, true
 		}
-		start := time.Now()
-		exists, ok := b.Git.BranchExists(ctx, repo, branch)
-		if t := inventoryTimingOf(ctx); t != nil {
-			t.BranchesMS += time.Since(start).Milliseconds()
-		}
-		return exists, ok
+		return b.branchExistsTimed(ctx, repo, branch)
 	}
+}
+
+func (b *Broker) branchExistsTimed(ctx context.Context, repo, branch string) (bool, bool) {
+	start := time.Now()
+	exists, ok := b.Git.BranchExists(ctx, repo, branch)
+	if t := inventoryTimingOf(ctx); t != nil {
+		t.Branches += time.Since(start)
+	}
+	return exists, ok
 }

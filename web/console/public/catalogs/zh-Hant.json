@@ -13846,7 +13846,7 @@
   "slowRequests.refresh": "重新整理",
   "slowRequests.refreshing": "更新中…",
   "slowRequests.routesHeading": "慢路由延遲排行",
-  "slowRequests.searchPlaceholder": "依路由、呼叫端、狀態碼或機器篩選…",
+  "slowRequests.searchPlaceholder": "依路由、階段明細、呼叫端、狀態碼或機器篩選…",
   "slowRequests.searchRoutesPlaceholder": "依路由或機器篩選…",
   "slowRequests.showingCount": "顯示",
   "slowRequests.snapshotStale": "目前暫時保留上一份快照，待下次更新成功後替換。",

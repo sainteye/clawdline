@@ -448,7 +448,16 @@ const sessionReceiptWindow = 2 * time.Hour
 // The body is read here, once, because it is part of what the key names.
 func (s *Server) sessionWrite(w http.ResponseWriter, r *http.Request, limit int64,
 	tooLargeWords func(size string, limit int64) string, act func(http.ResponseWriter, []byte)) {
+	s.sessionWriteTimed(w, r, limit, tooLargeWords, nil, act)
+}
+
+func (s *Server) sessionWriteTimed(w http.ResponseWriter, r *http.Request, limit int64,
+	tooLargeWords func(size string, limit int64) string, wt *writeStageTiming, act func(http.ResponseWriter, []byte)) {
+	bodyStart := time.Now()
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if wt != nil {
+		wt.body += time.Since(bodyStart)
+	}
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -468,8 +477,8 @@ func (s *Server) sessionWrite(w http.ResponseWriter, r *http.Request, limit int6
 		return
 	}
 	k := store.ReceiptKey{Scope: scopeSessions, Actor: actorOf(r), Key: key}
-	s.receiptedFor(w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
-		store.ReceiptPolicy{Window: sessionReceiptWindow}, sessionWriteFiled,
+	s.receiptedForTimed(w, r, k, requestDigest([]byte(r.Method), []byte(routePath(r)), raw),
+		store.ReceiptPolicy{Window: sessionReceiptWindow}, sessionWriteFiled, wt,
 		func(w http.ResponseWriter) { act(w, raw) })
 }
 
