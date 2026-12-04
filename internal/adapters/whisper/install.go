@@ -45,6 +45,19 @@ type Model struct {
 
 var modelInstall sync.Mutex
 
+// DefaultModelPath returns the destination path where InstallDefaultModel writes
+// DefaultModel for the given home directory (or the current user's home if empty).
+func DefaultModelPath(home string) string {
+	if home == "" {
+		var err error
+		home, err = os.UserHomeDir()
+		if err != nil || home == "" {
+			return ""
+		}
+	}
+	return filepath.Join(home, ".cache", "whisper", DefaultModel.File)
+}
+
 // InstallDefaultModel downloads and verifies the offered model into the first
 // search directory. A completed file is renamed into place only after its size
 // and digest agree with the pinned upstream object.

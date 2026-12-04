@@ -1152,16 +1152,7 @@ func runUninstall(h setupHost, o setupOptions) int {
 	onCloud := idErr == nil
 	removed, kept := uninstall(h, place)
 	if o.purge {
-		// The terminals the daemon started outlive it, and their tmux server
-		// listens in the state directory: that part stays while one is open.
-		if sock, open := openTerminals(h, place.stateDir); open {
-			if purgeAllBut(place.stateDir, filepath.Dir(sock)) == nil {
-				removed = append(removed, place.stateDir+" (--purge), all but "+filepath.Dir(sock))
-			}
-			kept = []string{filepath.Dir(sock) + ": the terminals the daemon started are still open; they end when you exit them (tmux -S " + sock + " ls), and then it can go"}
-		} else if _, err := os.Stat(place.stateDir); err == nil && os.RemoveAll(place.stateDir) == nil {
-			removed = append(removed, place.stateDir+" (--purge)")
-		}
+		purgeStateAndExternal(h, place.stateDir, &removed, &kept)
 	} else if _, err := os.Stat(place.stateDir); err == nil {
 		// The binary is gone now, so the way to delete the rest is one that
 		// needs nothing of Clawdline.

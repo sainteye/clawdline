@@ -155,6 +155,47 @@
 
 .machine-note { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--faint); }
 
+.machine-storage-pane { display: flex; flex-direction: column; gap: 12px; }
+.machine-storage-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.machine-storage-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; flex: 1 1 320px; }
+.machine-storage-summary > div {
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    display: flex; flex-direction: column; gap: 4px;
+}
+.machine-storage-summary strong { font: 600 13.5px var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.machine-storage-refresh {
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.machine-storage-refresh:hover:not(:disabled) { border-color: var(--accent); }
+.machine-storage-refresh:disabled { opacity: 0.55; cursor: default; }
+.machine-storage-buckets { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.machine-storage-bucket {
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    display: flex; flex-direction: column; gap: 6px;
+}
+.machine-storage-bucket-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.machine-storage-bucket-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 13px; color: var(--ink); }
+.machine-storage-badge {
+    font-size: 11px; padding: 1px 7px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--dim);
+}
+.machine-storage-badge[data-managed="automatic"] { color: var(--ok, var(--dim)); }
+.machine-storage-badge[data-managed="manual"] { color: var(--warn); }
+.machine-storage-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.machine-storage-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 300ms var(--ease); }
+.machine-storage-cli { padding-top: 2px; }
+.settings-storage-shortcut { display: flex; flex-direction: column; gap: 8px; }
+.settings-storage-shortcut .settings-storage-btn {
+    align-self: flex-start; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    border-radius: 8px; padding: 6px 12px; font-size: 12.5px; cursor: pointer;
+}
+.settings-storage-shortcut .settings-storage-btn:hover { border-color: var(--accent); }
+
+@media (max-width: 560px) {
+    .machine-storage-summary { grid-template-columns: 1fr; }
+}
+
 /* First reading: the shape of what is coming, not a spinner. */
 .machine-skeleton { display: flex; flex-direction: column; gap: 12px; }
 .machine-skeleton i { display: block; height: 40px; border-radius: 10px; background: var(--line); animation: machine-pulse 1.4s ease-in-out infinite; }

@@ -137,6 +137,10 @@ export const MACHINE_ONLY: readonly { readonly route: RegExp; readonly sentence:
     route: /^\/v1\/terminals(\/|$)/,
     sentence: "Terminal HTTP routes are local to this machine or a paired device. Hosted terminals use separate encrypted Cloud channels.",
   },
+  {
+    route: /^\/v1\/machine\/storage\/breakdown$/,
+    sentence: "Storage breakdown is read directly on this machine or a paired device.",
+  },
 ]
 
 /** The sentence for a route only the machine itself or a paired device may use, or "". */

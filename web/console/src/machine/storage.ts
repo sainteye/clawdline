@@ -1,4 +1,11 @@
-import { nextWord } from "../next-strings.js"
+import type {
+  MachineStorageBreakdown,
+  MachineStorageCategory,
+  MachineStorageManagedBy,
+} from "@clawdline/contract"
+import { RefusalError, TransportError, isRefusal } from "../../../core/src/refusal.ts"
+import { nextWord } from "../next-strings.ts"
+import { storageWord, type MachineStorageWordKey } from "./storage-words.ts"
 
 const reasons = {
   within_grace: "machineReclaimReasonWithinGrace",
@@ -14,7 +21,80 @@ const reasons = {
   remove_failed: "machineReclaimReasonRemoveFailed",
 } as const
 
+const categories: Record<MachineStorageCategory, MachineStorageWordKey> = {
+  build_cache: "catBuildCache",
+  tasks_and_scratch: "catTasksAndScratch",
+  worktrees: "catWorktrees",
+  databases_and_backups: "catDatabasesAndBackups",
+  browser_profile: "catBrowserProfile",
+  bot_runtime: "catBotRuntime",
+  reports_and_logs: "catReportsAndLogs",
+}
+
+const managedByLabels: Record<MachineStorageManagedBy, MachineStorageWordKey> = {
+  automatic: "managedAutomatic",
+  mixed: "managedMixed",
+  manual: "managedManual",
+}
+
 export function reclaimReasonWord(code: string): string {
   if (!Object.hasOwn(reasons, code)) return nextWord("machineStorageUnknown")
   return nextWord(reasons[code as keyof typeof reasons])
+}
+
+export function storageCategoryWord(category: MachineStorageCategory | string): string {
+  if (!Object.hasOwn(categories, category)) return nextWord("machineStorageUnknown")
+  return storageWord(categories[category as MachineStorageCategory])
+}
+
+export function storageManagedByWord(managedBy: MachineStorageManagedBy | string): string {
+  if (!Object.hasOwn(managedByLabels, managedBy)) return nextWord("machineStorageUnknown")
+  return storageWord(managedByLabels[managedBy as MachineStorageManagedBy])
+}
+
+export function storageSharePercent(bytes: number, totalBytes: number): number {
+  if (!Number.isFinite(bytes) || !Number.isFinite(totalBytes) || bytes <= 0 || totalBytes <= 0) return 0
+  return Math.max(2, Math.min(100, Math.round((bytes / totalBytes) * 100)))
+}
+
+export function storageBreakdownPath(refresh = false): string {
+  return refresh ? "/v1/machine/storage/breakdown?refresh=1" : "/v1/machine/storage/breakdown"
+}
+
+export async function readMachineStorageBreakdown(
+  url: string,
+  fetcher: typeof fetch = globalThis.fetch,
+  signal?: AbortSignal,
+): Promise<MachineStorageBreakdown> {
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  signal?.addEventListener("abort", abort, { once: true })
+  if (signal?.aborted) controller.abort()
+  const timer = setTimeout(abort, 15_000)
+  let res: Response
+  try {
+    res = await fetcher(url, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    })
+  } catch (cause) {
+    throw new TransportError(`GET ${url} did not complete`, cause)
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener("abort", abort)
+  }
+  const text = await res.text()
+  let parsed: unknown
+  try {
+    parsed = text ? JSON.parse(text) : null
+  } catch (cause) {
+    throw new TransportError(`${url} answered with something that is not JSON`, cause)
+  }
+  if (!res.ok) {
+    if (isRefusal(parsed)) throw new RefusalError(res.status, parsed, url)
+    throw new TransportError(`${url} answered ${res.status} with no refusal in it`)
+  }
+  return parsed as MachineStorageBreakdown
 }

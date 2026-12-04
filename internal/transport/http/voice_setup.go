@@ -32,6 +32,13 @@ func (s *Server) voiceSetupRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, reply)
 	case http.MethodPost:
+		expectedPath := whisper.DefaultModelPath("")
+		existedBefore := false
+		if expectedPath != "" {
+			if _, statErr := os.Lstat(expectedPath); statErr == nil {
+				existedBefore = true
+			}
+		}
 		path, err := voiceModelInstall(r.Context(), http.DefaultClient, "")
 		if err != nil {
 			switch {
@@ -43,6 +50,9 @@ func (s *Server) voiceSetupRoute(w http.ResponseWriter, r *http.Request) {
 				writeRefusal(w, http.StatusBadGateway, "voice_model_install_failed", "The Whisper model could not be downloaded and verified: "+err.Error())
 			}
 			return
+		}
+		if !existedBefore && path != "" && s.cfg.Dir != "" {
+			_ = install.RecordExternalArtifact(s.cfg.Dir, install.ArtifactWhisperModel, path, whisper.DefaultModel.SHA256)
 		}
 		writeJSON(w, voiceModelInstallReply{OK: true, Model: filepath.Base(path)})
 	default:

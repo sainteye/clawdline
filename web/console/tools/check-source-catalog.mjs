@@ -98,7 +98,9 @@ const botCall = table("src/project-assistants/bot-call-words.ts", "export { en a
 const botHandoff = table("src/project-assistants/handoff-card-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const browserEditing = table("src/session/browser-editing-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const botQueue = table("src/project-assistants/queue-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
+const machineStorage = table("src/machine/storage-words.ts", "export { en as sourceEn, zhHant as sourceZh }", "en", ["en", "zhHant"])
 const domains = [
+  { name: "machineStorage", en: machineStorage.sourceEn, zh: machineStorage.sourceZh, english: true },
   { name: "browserEditing", en: browserEditing.sourceEn, zh: browserEditing.sourceZh, english: true },
   { name: "botCall", en: botCall.sourceEn, zh: botCall.sourceZh, english: true },
   { name: "botHandoff", en: botHandoff.sourceEn, zh: botHandoff.sourceZh, english: true },

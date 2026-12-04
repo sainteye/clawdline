@@ -51,7 +51,8 @@ import { videoLocatorFromHash } from "./session/video-preview-links.js"
 import "./session/video-preview.css"
 import { NewBuild } from "./NewBuild.js"
 import { ModuleLoadBoundary } from "./ModuleRecovery.js"
-import { MachineDashboard, type DashboardSource } from "./machine/MachineDashboard.js"
+import type { DashboardSource } from "./machine/MachineDashboard.js"
+import { MachineDashboardHost } from "./machine/MachineDashboardHost.js"
 import { Start } from "./session/Start.js"
 import { startedRow } from "./session/started-row.js"
 import { askedSession } from "./session/asked-session.js"
@@ -1389,20 +1390,15 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
         inert={assistants.opened || plugins.opened}
         accessory={<>{assistants.dock}{plugins.dock}<SessionBoardDock targets={boardTargets} /></>} />
       <Overlays /><ComputerGlobalOverlay />
-      {machine ? <MachineDashboard
-        key={dashboardSource?.ownerScope ?? "local"}
-        apiFetch={dashboardSource?.apiFetch}
-        sessions={dashboardSource?.sessions ?? fleet.snapshot?.sessions ?? []}
-        readUsage={dashboardSource?.readUsage}
-        machineName={dashboardSource?.name}
-        onClose={closeMachine}
+      <MachineDashboardHost open={machine} openExternal={onChooseDashboardMachine} onRequestOpen={() => setMachine(true)}
+        source={dashboardSource} fallbackSessions={fleet.snapshot?.sessions ?? []} onClose={closeMachine}
         onClawdfather={(id) => {
           closeMachine()
           if (dashboardSource) { dashboardSource.onClawdfather(id); return }
           if (id) openSession(id)
           else Start.openMachine()
         }}
-      /> : null}
+      />
       <NewBuild />
       <CopilotDockView />
       {assistants.content}

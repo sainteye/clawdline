@@ -21,6 +21,7 @@ import (
 	"sync"
 
 	"github.com/sainteye/clawdline/extension"
+	"github.com/sainteye/clawdline/internal/adapters/install"
 )
 
 // HostName is the native messaging host's name, which the extension connects to.
@@ -298,8 +299,12 @@ func InstallHostForMode(dir string, port int, exe, extensionID, chromeDir, mode 
 		"name": HostName, "description": "Clawdline browser bridge", "path": launcher,
 		"type": "stdio", "allowed_origins": []string{"chrome-extension://" + extensionID + "/"},
 	}, "", "  ")
-	if err := os.WriteFile(path, append(manifest, '\n'), 0o644); err != nil {
+	payload := append(manifest, '\n')
+	if err := os.WriteFile(path, payload, 0o644); err != nil {
 		return Host{}, err
+	}
+	if mode == "user_chrome" {
+		_ = install.RecordExternalArtifact(dir, install.ArtifactNativeMessaging, path, install.SHA256Bytes(payload))
 	}
 	return Host{Manifest: path, Launcher: launcher}, nil
 }

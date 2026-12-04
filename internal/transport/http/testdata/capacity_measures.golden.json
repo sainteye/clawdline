@@ -4649,6 +4649,16 @@
     "Note": true
   },
   {
+    "Name": "resources.storage_breakdown_debounce_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "resources.storage_breakdown_refresh_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "run.claimed_items",
     "Known": true,
     "Note": true

@@ -581,6 +581,54 @@
         "deferred": { "type": "integer" }
       }
     },
+    "MachineStorageCategory": {
+      "description": "Fixed storage category identifiers for GET /v1/machine/storage/breakdown; no filesystem paths are ever returned.",
+      "type": "string",
+      "enum": [
+        "build_cache",
+        "tasks_and_scratch",
+        "worktrees",
+        "databases_and_backups",
+        "browser_profile",
+        "bot_runtime",
+        "reports_and_logs"
+      ]
+    },
+    "MachineStorageManagedBy": {
+      "description": "Whether a storage category is bounded automatically by the daemon or requires manual person review.",
+      "type": "string",
+      "enum": ["automatic", "mixed", "manual"]
+    },
+    "MachineStorageBucket": {
+      "description": "One storage category's measured usage under the daemon state directory. When is_lower_bound is true, scanning stopped at the per-source file cap.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "known", "bytes", "is_lower_bound", "managed_by", "item_count"],
+      "properties": {
+        "category": { "$ref": "#/$defs/MachineStorageCategory" },
+        "known": { "type": "boolean" },
+        "bytes": { "type": "integer" },
+        "is_lower_bound": { "type": "boolean" },
+        "managed_by": { "$ref": "#/$defs/MachineStorageManagedBy" },
+        "item_count": { "type": "integer" }
+      }
+    },
+    "MachineStorageBreakdown": {
+      "description": "GET /v1/machine/storage/breakdown: cached read-only storage category breakdown without local filesystem paths.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["known", "refreshing", "measured_at", "total_bytes", "is_lower_bound", "disk", "reclaim", "buckets"],
+      "properties": {
+        "known": { "type": "boolean" },
+        "refreshing": { "type": "boolean" },
+        "measured_at": { "type": "integer" },
+        "total_bytes": { "type": "integer" },
+        "is_lower_bound": { "type": "boolean" },
+        "disk": { "$ref": "#/$defs/MachineDiskSummary" },
+        "reclaim": { "$ref": "#/$defs/MachineReclaimSummary" },
+        "buckets": { "type": "array", "items": { "$ref": "#/$defs/MachineStorageBucket" } }
+      }
+    },
     "MachinePressure": {
       "description": "Percent of the last ten seconds in which some task (or, for `memory_full`, every task) waited on the resource.",
       "type": "object",

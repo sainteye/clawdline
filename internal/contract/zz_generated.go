@@ -3738,6 +3738,60 @@ type MachineReclaimSummary struct {
 	Removing    int64                  `json:"removing"`
 }
 
+// GET /v1/machine/storage/breakdown: cached read-only storage category
+// breakdown without local filesystem paths.
+type MachineStorageBreakdown struct {
+	Buckets      []MachineStorageBucket `json:"buckets"`
+	Disk         MachineDiskSummary     `json:"disk"`
+	IsLowerBound bool                   `json:"is_lower_bound"`
+	Known        bool                   `json:"known"`
+	MeasuredAt   int64                  `json:"measured_at"`
+	Reclaim      MachineReclaimSummary  `json:"reclaim"`
+	Refreshing   bool                   `json:"refreshing"`
+	TotalBytes   int64                  `json:"total_bytes"`
+}
+
+// One storage category's measured usage under the daemon state directory. When
+// is_lower_bound is true, scanning stopped at the per-source file cap.
+type MachineStorageBucket struct {
+	Bytes        int64                   `json:"bytes"`
+	Category     MachineStorageCategory  `json:"category"`
+	IsLowerBound bool                    `json:"is_lower_bound"`
+	ItemCount    int64                   `json:"item_count"`
+	Known        bool                    `json:"known"`
+	ManagedBy    MachineStorageManagedBy `json:"managed_by"`
+}
+
+// Fixed storage category identifiers for GET /v1/machine/storage/breakdown; no
+// filesystem paths are ever returned.
+type MachineStorageCategory string
+
+const (
+	MachineStorageCategoryBuildCache          MachineStorageCategory = "build_cache"
+	MachineStorageCategoryTasksAndScratch     MachineStorageCategory = "tasks_and_scratch"
+	MachineStorageCategoryWorktrees           MachineStorageCategory = "worktrees"
+	MachineStorageCategoryDatabasesAndBackups MachineStorageCategory = "databases_and_backups"
+	MachineStorageCategoryBrowserProfile      MachineStorageCategory = "browser_profile"
+	MachineStorageCategoryBotRuntime          MachineStorageCategory = "bot_runtime"
+	MachineStorageCategoryReportsAndLogs      MachineStorageCategory = "reports_and_logs"
+)
+
+// MachineStorageCategoryValues is every value the contract allows, in contract order.
+var MachineStorageCategoryValues = []MachineStorageCategory{MachineStorageCategoryBuildCache, MachineStorageCategoryTasksAndScratch, MachineStorageCategoryWorktrees, MachineStorageCategoryDatabasesAndBackups, MachineStorageCategoryBrowserProfile, MachineStorageCategoryBotRuntime, MachineStorageCategoryReportsAndLogs}
+
+// Whether a storage category is bounded automatically by the daemon or requires
+// manual person review.
+type MachineStorageManagedBy string
+
+const (
+	MachineStorageManagedByAutomatic MachineStorageManagedBy = "automatic"
+	MachineStorageManagedByMixed     MachineStorageManagedBy = "mixed"
+	MachineStorageManagedByManual    MachineStorageManagedBy = "manual"
+)
+
+// MachineStorageManagedByValues is every value the contract allows, in contract order.
+var MachineStorageManagedByValues = []MachineStorageManagedBy{MachineStorageManagedByAutomatic, MachineStorageManagedByMixed, MachineStorageManagedByManual}
+
 // GET /v1/machine/usage, for any paired device: CPU, memory, cached free disk
 // space and grouped reclaim backlog. Clawdline Cloud carries this as the
 // `machine-usage` word. The CPU figures are shares over `interval_ms`. Disk and
