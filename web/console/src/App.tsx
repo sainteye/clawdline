@@ -444,7 +444,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
     if (!publish(BEFORE_PAGE_CHANGE, { from: pageRef.current, to, retry: () => goRef.current(to) })) return false
     pageRef.current = to
     setPage(to)
-    if (focusCloudSessions && to !== "sessions") onLeaveCloudSessions?.()
+    if (focusCloudSessions && to !== "sessions" && to !== "work") onLeaveCloudSessions?.()
     if (document.documentElement.classList.contains("booting")) landOnBrand.current = true
     else brandRef.current?.focus({ preventScroll: true })
     if (options?.hash !== false) {
@@ -455,7 +455,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
   }
 
   useEffect(() => {
-    if (!focusCloudSessions || pageRef.current === "sessions") return
+    if (!focusCloudSessions || pageRef.current === "sessions" || pageRef.current === "work") return
     pageRef.current = "sessions"
     setPage("sessions")
     closeMenu()

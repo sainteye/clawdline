@@ -5671,6 +5671,11 @@
     "Known": true
   },
   {
+    "Name": "work.implementing_stale_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "work.issue_sync_device_flow_seconds",
     "Known": true,
     "Note": true

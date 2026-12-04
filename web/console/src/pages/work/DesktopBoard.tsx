@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { LoadingSkeleton } from "../../LoadingSkeleton.js"
 import { catalogWord } from "../../catalog.js"
 import type { Decision, WorkV2Card } from "./api.js"
-import { desktopBoardItems } from "./desktop-board.js"
+import { desktopBoardItems, type BoardAttentionContext } from "./desktop-board.js"
 import { WorkIcon } from "./WorkIcon.js"
 import "./desktop-board.css"
 
@@ -41,9 +41,11 @@ export function DesktopBoardSwitches({ value, onChange }: {
   </div>
 }
 
-export function DesktopBoard({ items, decisions, visibility, proposalCount, proposals, renderCard, loading, loadingLabel }: {
+export function DesktopBoard({ items, decisions, attention, emptyNotice, visibility, proposalCount, proposals, renderCard, loading, loadingLabel }: {
   items: WorkV2Card[]
   decisions: Decision[]
+  attention?: BoardAttentionContext
+  emptyNotice?: ReactNode
   visibility: DesktopBoardVisibility
   proposalCount: number
   proposals: ReactNode
@@ -53,7 +55,7 @@ export function DesktopBoard({ items, decisions, visibility, proposalCount, prop
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState({ left: false, right: false })
-  const groups = desktopBoardItems(items, decisions)
+  const groups = desktopBoardItems(items, decisions, attention)
   // The arrows appear only on the side that has hidden columns, so a board that
   // fits shows no scrolling controls at all.
   useEffect(() => {
@@ -80,6 +82,7 @@ export function DesktopBoard({ items, decisions, visibility, proposalCount, prop
     <div className="work-desktop-lane-body">{loading ? <LoadingSkeleton label={loadingLabel} id={`work-desktop-${key}`} /> : groups[key].length ? groups[key].map(renderCard) : <p className="work-desktop-empty">{catalogWord("work", "desktopEmptyLane")}</p>}</div>
   </section>
   return <div className="work-desktop-board">
+    {!loading && emptyNotice}
     {overflow.left && <button className="work-desktop-scroll" data-side="left" type="button" aria-label={catalogWord("work", "desktopScrollLeft")} onClick={() => move(-1)}><WorkIcon name="open" /></button>}
     {overflow.right && <button className="work-desktop-scroll" data-side="right" type="button" aria-label={catalogWord("work", "desktopScrollRight")} onClick={() => move(1)}><WorkIcon name="open" /></button>}
     <div ref={scroller} className="work-desktop-lanes" tabIndex={0} role="region" aria-label={catalogWord("work", "desktopColumns")} aria-busy={loading}>

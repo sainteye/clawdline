@@ -1006,3 +1006,68 @@ button.work-epic-parent-link { cursor: pointer; text-decoration: underline; text
 
 .work-origin-disclosure > summary { display:flex;align-items:center;gap:5px;list-style:none; }
 .work-origin-disclosure > summary::-webkit-details-marker { display:none; }
+
+/* Active machine filter chip (visible on both 390px phone and 1280px desktop). */
+.work-active-filters {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px;
+}
+.work-machine-chip {
+    display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+    padding: 4px 6px 4px 10px; border: 1px solid var(--accent-ed); border-radius: 999px;
+    background: var(--accent-in); color: var(--accent); font-size: 12px; font-weight: 600;
+}
+.work-machine-chip-clear {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: inherit; cursor: pointer;
+}
+.work-machine-chip-clear:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.work-machine-chip-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.work-machine-chip-clear .work-icon { width: 13px; height: 13px; }
+
+/* Filter-aware empty state card (shared by phone and desktop). */
+.work-filter-empty-card {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+    margin: 14px 0 12px; padding: 18px 20px; border: 1px solid var(--accent-ed); border-radius: 14px;
+    background: color-mix(in srgb, var(--accent-in) 55%, var(--card));
+}
+.work-filter-empty-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
+.work-filter-empty-summary { margin: 0; font-size: 13px; line-height: 1.55; color: var(--dim); }
+.work-filter-empty-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.work-filter-empty-chip {
+    display: inline-flex; align-items: center; padding: 3px 9px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--bg);
+    color: var(--ink); font-size: 12px;
+}
+.work-filter-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.work-filter-empty-actions .chip { min-height: 36px; }
+
+/* In-progress & attention card facts and recovery actions. */
+.work-card-brief-facts {
+    display: block; margin-top: 4px; color: var(--dim);
+    font-size: 12px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.work-card-machine {
+    display: inline-flex; align-items: center; padding: 1px 7px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--bg);
+    color: var(--dim); font: 600 11px/1.4 var(--mono); white-space: nowrap;
+}
+.work-card-recovery {
+    display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 11px;
+}
+.work-card-recovery-compact .chip { font-size: 12px; padding: 4px 10px; min-height: 30px; }
+.work-attention-banner {
+    display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 12px 14px;
+    border: 1px solid var(--accent-ed); border-radius: 12px; background: var(--accent-in);
+}
+.work-attention-banner-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 13px; }
+.work-attention-banner-head strong { color: var(--accent); font-weight: 600; }
+.work-attention-banner-head span { color: var(--ink); }
+.work-attention-banner .work-card-recovery { padding: 0; }
+.work-attention-fallback { margin: 0; font-size: 12px; color: var(--dim); }
+
+@media (max-width: 560px) {
+    .work-card-recovery { padding: 0 14px 12px; }
+    .work-card-recovery .chip { min-height: 38px; }
+    .work-filter-empty-actions .chip { min-height: 44px; }
+}

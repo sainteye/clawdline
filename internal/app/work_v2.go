@@ -80,6 +80,7 @@ type WorkV2View struct {
 	Documents    []work.DocumentV2
 	Images       []work.ImageV2
 	Steps        []work.StepV2
+	StepCounts   store.WorkV2StepCounts
 	Events       []work.EventV2
 	Gate         *contract.WorkGateDetailRead
 	GateCompact  *contract.WorkGateCompactRead
@@ -478,9 +479,8 @@ func (w *WorkSystemV2) Item(ctx context.Context, id string) (WorkV2View, error) 
 	if err != nil {
 		return WorkV2View{}, mapWorkV2Error(err)
 	}
-	v := WorkV2View{Item: i, Assignments: a, Documents: d, Images: images, Steps: steps, Events: events,
-		CardProgress: progress[id], Landings: landings,
-		Gate: &gate}
+	v := WorkV2View{Item: i, Assignments: a, Documents: d, Images: images, Steps: steps, StepCounts: stepCountsOf(steps), Events: events,
+		CardProgress: progress[id], Landings: landings, Gate: &gate}
 	if link, ok := links[id]; ok {
 		v.IssueLink = &link
 	}
@@ -511,8 +511,7 @@ func (w *WorkSystemV2) pageViews(ctx context.Context, items []work.ItemV2, inclu
 	out := make([]WorkV2View, 0, len(items))
 	for _, item := range items {
 		view := WorkV2View{Item: item, Documents: relations.Documents[item.ID], Images: relations.Images[item.ID],
-			CardProgress: relations.Progress[item.ID],
-			Steps:        relations.Steps[item.ID]}
+			CardProgress: relations.Progress[item.ID], Steps: relations.Steps[item.ID], StepCounts: relations.StepCounts[item.ID]}
 		if includeClaims {
 			view.Claim = relations.Claims[item.ID]
 		}
@@ -1564,7 +1563,7 @@ func (w *WorkSystemV2) Unassign(ctx context.Context, id string, expected int64, 
 			return err
 		}
 		next := prev
-		next.OwnerSession, next.Condition, next.UserAction, next.UpdatedAt, next.DecisionID = "", work.ConditionOwnerRequired, "", now, ""
+		next.Phase, next.OwnerSession, next.Condition, next.UserAction, next.UpdatedAt, next.DecisionID = work.PhaseCreated, "", "", "", now, ""
 		if err := tx.PutItem(prev, next, "item.unassigned", actor, payload(map[string]any{"assignment_id": a.ID})); err != nil {
 			return err
 		}

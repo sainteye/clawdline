@@ -12,6 +12,7 @@ import { machineCommands } from "./machine-commands.ts"
 import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
 import { isVoiceCall } from "./voice-call.ts"
 import { machineHistoryCloudFields } from "./refusal-stats-query.ts"
+import { matchWorkV2ItemAction, type WorkV2ItemActionRoute } from "./relay-work-write.ts"
 
 // One admitted request may wait behind one turn, and each turn may try two
 // 30-second CLIs. Ten seconds leaves the relay enough room to deliver either
@@ -370,16 +371,7 @@ export type WriteRoute =
   | { op: "work-decision-answer"; word: Carried<"work.decision-answer">; id: string }
   | { op: "work-decision-dismiss"; word: Carried<"work.decision-dismiss">; id: string }
   | { op: "work-v2-edit"; word: Carried<"work.v2.edit">; id: string }
-  | { op: "work-v2-gate-decision"; word: Carried<"work.v2.gate-decision">; id: string }
-  | { op: "work-v2-gate-purge"; word: Carried<"work.v2.gate-purge">; id: string }
-  | { op: "work-v2-assign"; word: Carried<"work.v2.assign">; id: string }
-  | { op: "work-v2-convert"; word: Carried<"work.v2.convert">; id: string }
-  | { op: "work-v2-persona-suggestion"; word: Carried<"work.v2.persona-suggestion">; id: string }
-  | { op: "work-v2-remind"; word: Carried<"work.v2.remind">; id: string }
-  | { op: "work-v2-cancel"; word: Carried<"work.v2.cancel">; id: string }
-  | { op: "work-v2-complete"; word: Carried<"work.v2.complete">; id: string }
-  | { op: "work-v2-seen"; word: Carried<"work.v2.seen">; id: string }
-  | { op: "work-v2-image-create"; word: Carried<"work.v2.image-create">; id: string }
+  | WorkV2ItemActionRoute
   | { op: "work-v2-image-delete"; word: Carried<"work.v2.image-delete">; id: string; image: string }
   | { op: "work-v2-proposal-resolve"; word: Carried<"work.v2.proposal-resolve">; id: string; decision: "accept" | "reject" }
   | { op: "work-v2-todo-create"; word: Carried<"work.v2.todo-create">; terminal: string }
@@ -874,31 +866,9 @@ export function writeRoute(method: string, path: string): WriteRoute | null {
   }
   if (head === "work" && a === "v2") {
     if (b === "items" && segments.length === 3) return { op: "work-v2-create", word: "work.v2.create" }
-    if (b === "items" && c && d === "gate-decision" && segments.length === 5) return { op: "work-v2-gate-decision", word: "work.v2.gate-decision", id: c }
-    if (b === "items" && c && d === "gate-purge" && segments.length === 5) return { op: "work-v2-gate-purge", word: "work.v2.gate-purge", id: c }
-    if (b === "items" && c && d === "assign" && segments.length === 5) {
-      return { op: "work-v2-assign", word: "work.v2.assign", id: c }
-    }
-    if (b === "items" && c && d === "convert" && segments.length === 5) {
-      return { op: "work-v2-convert", word: "work.v2.convert", id: c }
-    }
-    if (b === "items" && c && d === "persona-suggestion" && segments.length === 5) {
-      return { op: "work-v2-persona-suggestion", word: "work.v2.persona-suggestion", id: c }
-    }
-    if (b === "items" && c && d === "remind" && segments.length === 5) {
-      return { op: "work-v2-remind", word: "work.v2.remind", id: c }
-    }
-    if (b === "items" && c && d === "cancel" && segments.length === 5) {
-      return { op: "work-v2-cancel", word: "work.v2.cancel", id: c }
-    }
-    if (b === "items" && c && d === "complete" && segments.length === 5) {
-      return { op: "work-v2-complete", word: "work.v2.complete", id: c }
-    }
-    if (b === "items" && c && d === "seen" && segments.length === 5) {
-      return { op: "work-v2-seen", word: "work.v2.seen", id: c }
-    }
-    if (b === "items" && c && d === "images" && segments.length === 5) {
-      return { op: "work-v2-image-create", word: "work.v2.image-create", id: c }
+    if (b === "items" && c && d && segments.length === 5) {
+      const matched = matchWorkV2ItemAction(c, d)
+      if (matched) return matched
     }
     if (b === "proposals" && c && (d === "accept" || d === "reject") && segments.length === 5) {
       return { op: "work-v2-proposal-resolve", word: "work.v2.proposal-resolve", id: c, decision: d }
@@ -1152,13 +1122,7 @@ function spellingOf(route: WriteRoute): Spelling {
       return "flat"
     case "work-v2-create":
     case "work-v2-edit":
-    case "work-v2-assign":
-    case "work-v2-convert":
-    case "work-v2-remind":
-    case "work-v2-cancel":
-    case "work-v2-complete":
-    case "work-v2-seen":
-    case "work-v2-image-create":
+    case "work-v2-item-action":
     case "work-v2-image-delete":
     case "work-v2-proposal-resolve":
     case "work-v2-todo-create":
@@ -2374,10 +2338,11 @@ export class RelayWriter {
           throw failure("cloud_not_carried", "the Cloud client cannot resolve this Project", 501)
         }
         const place = client._place(item.project_id)
-        if (place.machine !== this.host.machine) {
+        const target = url.searchParams.get("machine") || this.host.machine
+        if (place.machine !== target) {
           throw failure("cloud_project_machine_mismatch", "this Project belongs to another machine", 409)
         }
-        return this.machineWorkV2(client, route.word, { item: { ...item, project_id: place.id } }, headerOf(init, "idempotency-key"))
+        return this.machineWorkV2(client, route.word, { item: { ...item, project_id: place.id } }, headerOf(init, "idempotency-key"), target)
       }
       case "work-decision-answer": {
         const body = await bodyOf(init)
@@ -2385,49 +2350,22 @@ export class RelayWriter {
             !body.answer.trim() || body.answer.length > 4096) {
           throw failure("invalid_command", "A decision answer is required.", 400)
         }
-        return this.machineWorkV2(client, route.word, { id: route.id, answer: body.answer }, headerOf(init, "idempotency-key"))
+        return this.machineWorkV2(client, route.word, { id: route.id, answer: body.answer }, headerOf(init, "idempotency-key"), url.searchParams.get("machine") || undefined)
       }
       case "work-decision-dismiss": {
         const body = await bodyOf(init)
         if (Object.keys(body).length !== 0) throw failure("invalid_command", "A dismissal carries no answer.", 400)
-        return this.machineWorkV2(client, route.word, { id: route.id }, headerOf(init, "idempotency-key"))
+        return this.machineWorkV2(client, route.word, { id: route.id }, headerOf(init, "idempotency-key"), url.searchParams.get("machine") || undefined)
       }
-      case "work-v2-edit": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
-      }
-      case "work-v2-gate-decision":
-      case "work-v2-gate-purge": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
-      }
-      case "work-v2-assign": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
-      }
-      case "work-v2-convert": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
-      }
-      case "work-v2-persona-suggestion": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
-      }
-      case "work-v2-remind": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
-      }
-      case "work-v2-cancel": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
-      }
-      case "work-v2-complete": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
-      }
-      case "work-v2-seen": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
-      }
-      case "work-v2-image-create": {
-        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
+      case "work-v2-edit":
+      case "work-v2-item-action": {
+        return this.machineWorkV2(client, route.word, { id: route.id, item: await bodyOf(init) }, headerOf(init, "idempotency-key"), url.searchParams.get("machine") || undefined)
       }
       case "work-v2-image-delete": {
-        return this.machineWorkV2(client, route.word, { id: route.id, image: route.image, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
+        return this.machineWorkV2(client, route.word, { id: route.id, image: route.image, item: await bodyOf(init) }, headerOf(init, "idempotency-key"), url.searchParams.get("machine") || undefined)
       }
       case "work-v2-proposal-resolve": {
-        return this.machineWorkV2(client, route.word, { id: route.id, decision: route.decision, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))
+        return this.machineWorkV2(client, route.word, { id: route.id, decision: route.decision, item: await bodyOf(init) }, headerOf(init, "idempotency-key"), url.searchParams.get("machine") || undefined)
       }
       case "work-v2-todo-create": {
         return this.machineWorkV2(client, route.word, { terminal: route.terminal, item: await bodyOf(init) }, headerOf(init, "idempotency-key"))

@@ -251,6 +251,7 @@ test("one word, one list, and every route names a word the table carries", () =>
     ["GET", "/v1/update/fresh"],
     ["POST", "/v1/update/apply"],
     ["POST", "/v1/work/v2/items/w1/images"],
+    ["POST", "/v1/work/v2/items/w1/unassign"],
     ["DELETE", "/v1/work/v2/items/w1/images/img1"],
     ["POST", "/v1/work/v2/session-todos/%251/t1/images"],
     ["POST", "/v1/work/v2/proposals/pr1/accept"],
@@ -454,7 +455,7 @@ test("one word, one list, and every route names a word the table carries", () =>
   assert.equal(CARRIED["project-assistants.message-search"], "captured Bot source GET /v1/project-assistant-message-search")
   assert.equal(CARRIED["project-assistants.discovery"], "captured Bot source GET /v1/project-assistants/{bot_id}/discovery")
   assert.equal(CARRIED["project-assistants.discovery-action"], "captured Bot source POST /v1/project-assistants/{bot_id}/discovery")
-  assert.equal(Object.keys(CARRIED).length, 362)
+  assert.equal(Object.keys(CARRIED).length, 363)
 })
 
 test("the Cloud coordination panel reads current leases, waits and pauses from its selected machine", async () => {

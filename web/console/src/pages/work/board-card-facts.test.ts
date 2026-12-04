@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { SessionRow } from "@clawdline/contract"
-import { conditionWords, deploymentWords, needsPerson, nextActionWords, ownerOnlineWords, phaseStayWords } from "./board-card-facts.ts"
+import { conditionWords, deploymentWords, effectiveItemAttention, IMPLEMENTING_STALE_SECONDS, needsPerson, nextActionWords, ownerOnlineWords, phaseStayWords, stepProgressWords } from "./board-card-facts.ts"
 import { withCatalog } from "../../catalog-testing.ts"
 
 withCatalog("zh-Hant")
@@ -44,4 +44,62 @@ test("a card waiting on a decision names its question, and an older free-text wa
   assert.equal(nextActionWords({ user_action: "", decision_id: "d2" }, [question]), "等你回答一個問題")
   assert.equal(nextActionWords({ user_action: "Confirm the window." }, []), "下一步：Confirm the window.")
   assert.equal(nextActionWords({ user_action: "" }, [question]), "")
+})
+
+test("stale implementing items and ended owners surface clear reasons without false alarms", () => {
+  const now = 1_800_000_000
+  const monthAgo = now - 31 * 86_400
+  const recent = now - 3_600
+  const base = {
+    kind: "feature" as const,
+    phase: "implementing" as const,
+    area: "implementing" as const,
+    condition: null,
+    user_action: "",
+    owner_session: "sess-1",
+    updated_at: monthAgo,
+    closed_at: null,
+    project,
+  }
+
+  // Ended owner + 31 days silent -> owner_offline + staleDays=31
+  const ended = effectiveItemAttention(base, [], now, true)
+  assert.equal(ended.condition, "owner_offline")
+  assert.equal(ended.staleDays, 31)
+  assert.match(ended.reasonText, /31/)
+  assert.equal(ended.needsAttention, true)
+
+  // Live idle owner + 31 days silent -> stale
+  const idleRow = { sessionId: "sess-1", state: "idle", source: { freshness: "current" } } as SessionRow
+  const stale = effectiveItemAttention(base, [idleRow], now, true)
+  assert.equal(stale.condition, "stale")
+  assert.equal(stale.staleDays, 31)
+  assert.match(stale.reasonText, /31/)
+
+  // Actively working owner -> no false alarm
+  const workingRow = { sessionId: "sess-1", state: "working", source: { freshness: "current" } } as SessionRow
+  const working = effectiveItemAttention(base, [workingRow], now, true)
+  assert.equal(working.condition, null)
+  assert.equal(working.needsAttention, false)
+
+  // Waiting on user / blocked -> keep original condition, no stale override
+  const waiting = effectiveItemAttention({ ...base, condition: "waiting_user", decision_id: "d1" }, [], now, true)
+  assert.equal(waiting.condition, "waiting_user")
+  assert.equal(waiting.staleDays, 0)
+
+  const blocked = effectiveItemAttention({ ...base, condition: "blocked" }, [], now, true)
+  assert.equal(blocked.condition, "blocked")
+  assert.equal(blocked.staleDays, 0)
+
+  // Recent update with live idle owner stays normal
+  const fresh = effectiveItemAttention({ ...base, updated_at: recent }, [idleRow], now, true)
+  assert.equal(fresh.condition, null)
+  assert.equal(fresh.needsAttention, false)
+  assert.equal(IMPLEMENTING_STALE_SECONDS, 3 * 86_400)
+})
+
+test("stepProgressWords reads card step_counts or full steps", () => {
+  assert.equal(stepProgressWords({ step_counts: { total: 8, done: 6, open: 2, cancelled: 0 } }), "待辦 6/8 · 2 未處理")
+  assert.equal(stepProgressWords({ step_counts: { total: 4, done: 4, open: 0, cancelled: 0 } }), "待辦 4/4")
+  assert.equal(stepProgressWords({}), "")
 })

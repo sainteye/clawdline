@@ -56,6 +56,7 @@ func init() {
 		op{name: "work.v2.cancel"},
 
 		op{name: "work.v2.complete"},
+		op{name: "work.v2.unassign"},
 
 		// The person's read receipt for a deploying or done item; the local
 		// route judges `item.phase` and that a person, not an Agent, saw it.

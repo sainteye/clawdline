@@ -530,6 +530,7 @@ export const CARRIED = {
   "work.v2.todo-action": "POST /v1/work/v2/session-todos/{terminal}/{id}/{action}",
   "work.v2.todo-create": "POST /v1/work/v2/session-todos/{terminal}",
   "work.v2.todo-image-create": "POST /v1/work/v2/session-todos/{terminal}/{id}/images",
+  "work.v2.unassign": "POST /v1/work/v2/items/{id}/unassign",
   "workflow-settings": "GET /v1/settings/workflow",
   "workflow-settings-update": "POST /v1/settings/workflow",
 } as const

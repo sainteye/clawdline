@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { key, pattern, said, word, wordCall } from "../../catalog-testing.ts"
 
-const source = readFileSync(new URL("./WorkV2.tsx", import.meta.url), "utf8")
+const source = [
+  readFileSync(new URL("./WorkV2.tsx", import.meta.url), "utf8"),
+  readFileSync(new URL("./NewWorkModal.tsx", import.meta.url), "utf8"),
+  readFileSync(new URL("./BoardAttentionActions.tsx", import.meta.url), "utf8"),
+].join("\n")
 const workSteps = readFileSync(new URL("./WorkSteps.tsx", import.meta.url), "utf8")
 const styles = readFileSync(new URL("./work.css", import.meta.url), "utf8")
 const tokens = readFileSync(new URL("../../legacy/tokens.css", import.meta.url), "utf8")

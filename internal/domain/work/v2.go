@@ -83,7 +83,7 @@ const (
 func (c Condition) Valid() bool {
 	switch c {
 	case "", ConditionBlocked, ConditionWaitingUser, ConditionOwnerRequired, ConditionOwnerOffline,
-		ConditionEvidenceUnknown, ConditionAssignmentFailed, ConditionAssignedUnnotified:
+		ConditionStale, ConditionEvidenceUnknown, ConditionAssignmentFailed, ConditionAssignedUnnotified:
 		return true
 	}
 	return false

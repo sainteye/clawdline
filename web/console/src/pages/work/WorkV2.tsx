@@ -12,12 +12,13 @@ import { catalogWord, catalogWordLanguage } from "../../catalog.js"
 import { catalogLabel, closingMark, fullWidthPunctuation, quotedTitle } from "../../punctuation.js"
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { createPortal } from "react-dom"
+import type * as W from "@clawdline/contract"
 import type { Assistant, SessionRow } from "@clawdline/contract"
 import { RefusalError, asMachineNeedsUpdate, type MachineNeedsUpdate } from "@clawdline/core"
 import { NeedsUpdate, useMachineVersion } from "../../machine/NeedsUpdate.js"
 import { recordSessionListFailure } from "../../cloud/install.js"
 import * as L from "../../legacy/bridge.js"
-import { isPicture, prepareReferencePicture } from "../../legacy/shots-bridge.js"
+import { prepareReferencePicture } from "../../legacy/shots-bridge.js"
 import { sessionFragment } from "../../session/address.js"
 import { Mark } from "../../session/List.js"
 import { PersonaBot, PersonaTag, usePersonas } from "../../session/PersonaBot.js"
@@ -38,7 +39,7 @@ import { epicGate, epicGateDetailShown, epicGateShown, featureLike, isEpic, plan
 import { epicChildren, epicParent, epicProgress, epicProgressWords, needsFamilyList, readMissingParents, shortWorkID, type EpicParent } from "./epic-family.js"
 import { WorkIcon } from "./WorkIcon.js"
 import { IssueSyncBadge, IssueSyncField, useIssueSyncSend, type IssueSyncDraft } from "./IssueSync.js"
-import { MAX_REFERENCE_PICTURES, markedFile, PendingPictures, PictureMarkup } from "./ReferencePictures.js"
+import { MAX_REFERENCE_PICTURES, markedFile, PictureMarkup } from "./ReferencePictures.js"
 import { useReferenceImage } from "./useReferenceImage.js"
 import { VoiceTextarea } from "./VoiceTextarea.js"
 import { ItemUsageCard } from "./TokenBill.js"
@@ -50,7 +51,12 @@ import { useBoardDetailMode } from "./board-detail-mode.js"
 import { CompleteWorkDialog } from "./CompleteWorkDialog.js"
 import { phaseName } from "./phase-name.js"
 import { confirmDecisionAnswer, decisionsForWorkItem, matchingDecisionAnswer, proposalsForProject, withoutAnsweredDecision, withoutAnsweredWait, type DecisionAnswerStatus } from "./board-attention.js"
-import { conditionWords, deploymentWords, needsPerson, nextActionWords, ownerOnlineWords, phaseStayWords } from "./board-card-facts.js"
+import { conditionWords, deploymentWords, nextActionWords, ownerOnlineWords, phaseStayWords } from "./board-card-facts.js"
+import { applyAllMachinesBoard, computeBoardDisplayState, probeEmptyBoardCounts, runBoardMutation, useBoardFleetScope } from "./board-fleet-read.js"
+import { ActiveMachineChip, BoardFilteredEmpty } from "./BoardFilterStatus.js"
+import { BoardAttentionActions, cardSummaryFacts, CompleteCardModal, findProjectBot, uploadWorkItemPictures, WorkCardAttentionBanner, WorkCardMeta } from "./BoardAttentionActions.js"
+import { NewWorkModal, ReviewRequiredField, useModalDismiss } from "./NewWorkModal.js"
+import { requestOpenBot } from "../../project-assistants/open-bot.js"
 import {
   answerDecision,
   assignNewWorkV2,
@@ -58,6 +64,7 @@ import {
   assignWorkV2,
   addWorkV2Image,
   completeWorkV2,
+  unassignWorkV2,
   convertWorkV2,
   createWorkV2,
   deleteWorkV2,
@@ -65,8 +72,8 @@ import {
   editWorkV2, editConflictFields,
   markWorkV2Seen,
   setWorkV2ReviewRequired,
-  readDecisions,
   readDecision,
+  readDecisions,
   readProjectPlaces,
   readSessionWorkV2,
   readSessionsForWorkV2,
@@ -161,6 +168,11 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   const [createDraft, setCreateDraft] = useState<NewWorkItemDraft>({})
   const [createdItem, setCreatedItem] = useState<WorkV2Item | null>(null)
   const [openedItem, setOpenedItem] = useState<WorkV2Card | null>(null)
+  const [openFocusReassign, setOpenFocusReassign] = useState(false)
+  const [completingCard, setCompletingCard] = useState<WorkV2Card | null>(null)
+  const scope = useBoardFleetScope()
+  const { fleet, allMachinesMode, headerMachineID, selectedMachine, bots } = scope
+  const sessionsComplete = sessionList.phase === "ready" && sessionList.complete
   const nowSeconds = Math.floor(useNow(60_000, shown) / 1000)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState("")
@@ -180,12 +192,24 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   const load = useCallback(async (announce = false) => {
     const generation = ++loadGeneration.current
     if (announce) setRefreshing(true)
-    const requestedView = `${routeProject}\n${status}\n${search}`
+    const machineScopeKey = allMachinesMode ? "all" : (headerMachineID ?? "local")
+    const requestedView = `${machineScopeKey}\n${routeProject}\n${status}\n${search}`
     const replacing = loadedView.current !== requestedView
     if (replacing) {
-      setLoading(true); setFailure(""); setItems([]); setFamily({ rows: [], truncated: false }); setNextCursor(null)
+      setLoading(true); setFailure(""); setItems([]); setFamily({ rows: [], truncated: false }); setNextCursor(null); scope.resetEmptyCounts()
     }
     try {
+      if (allMachinesMode && fleet) {
+        await applyAllMachinesBoard({
+          fleet, machineScopeKey, requestedView, routeProject, status, search,
+          isCurrent: () => generation === loadGeneration.current,
+          refreshSessions: () => sessionReader.refresh(), rearrange, arrangement, loadedView, answeredDecisionIDs,
+          setProject, setItems, setNextCursor, setLoaded, setLoading, setPlaces, setFailure,
+          setOtherMachineCounts: scope.setOtherMachineCounts, setUnfilteredCount: scope.setUnfilteredCount,
+          setProposals, setDecisions, setOpenedItem,
+        })
+        return
+      }
       // Sessions can be the slowest inventory read. Start the independent
       // reads now; the Board waits only for the Project catalog it needs to
       // resolve the URL, never for those reads before it starts its own.
@@ -203,6 +227,11 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
       setItems(rows.map((item) => [...answeredDecisionIDs.current].reduce(withoutAnsweredWait, item))); setNextCursor(work.next_cursor); setLoaded(true); setLoading(false)
       loadedView.current = requestedView
       setPlaces(projects.places); setFailure("")
+      probeEmptyBoardCounts({
+        rowCount: rows.length, selectedProject, search, status, selectedMachine, fleet,
+        onUnfiltered: scope.setUnfilteredCount, onOtherMachines: scope.setOtherMachineCounts,
+        isCurrent: () => generation === loadGeneration.current,
+      })
       // Supporting reads must not hold a fresh Board page behind a failed or
       // slow Session, proposal, decision, or Epic-family request.
       void supportRead.then(([live, suggestions, questions]) => {
@@ -230,7 +259,7 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     } finally {
       if (generation === loadGeneration.current) setRefreshing(false)
     }
-  }, [routeProject, status, search, sessionReader])
+  }, [allMachinesMode, headerMachineID, selectedMachine, fleet, routeProject, status, search, sessionReader])
   const loadMore = useCallback(async () => {
     if (!nextCursor || paging) return
     const generation = loadGeneration.current
@@ -287,18 +316,21 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     setCreating(true)
   }), [])
   const detailRequest = useRef(0)
-  const refreshDetail = useCallback((id: string) => {
+  const refreshDetail = useCallback((id: string, machineID?: string, machineName?: string) => {
     const request = ++detailRequest.current
     setDetailLoading(true); setDetailError("")
-    void readWorkV2Item(id).then((answer) => {
+    void readWorkV2Item(id, machineID).then((answer) => {
       if (request !== detailRequest.current) return
-      setOpenedItem((current) => current?.id === id && answer.item.version >= current.version
-        ? [...answeredDecisionIDs.current].reduce(withoutAnsweredWait, answer.item) : current)
+      const fullItem: WorkV2Item = machineID
+        ? { ...answer.item, machine_id: machineID, machine_name: machineName }
+        : answer.item
+      setOpenedItem((current) => current?.id === id && fullItem.version >= current.version
+        ? [...answeredDecisionIDs.current].reduce(withoutAnsweredWait, fullItem) : current)
       setItems((current) => current.flatMap<WorkV2Card>((listed) => {
-        if (listed.id !== id || listed.version >= answer.item.version) return [listed]
-        if (status === "open" && answer.item.closed_at) return []
-        if (status === "done" && answer.item.phase !== "done") return []
-        return [answer.item]
+        if (listed.id !== id || listed.version >= fullItem.version) return [listed]
+        if (status === "open" && fullItem.closed_at) return []
+        if (status === "done" && fullItem.phase !== "done") return []
+        return [fullItem]
       }))
     })
       .catch((error: unknown) => { if (request === detailRequest.current) setDetailError(failureWords(error)) })
@@ -307,13 +339,14 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   // Every request to open an item takes a ticket; a read that answers after a
   // later one was made is dropped rather than replacing what is now open.
   const openTicket = useRef(0)
-  const openItem = useCallback((item: WorkV2Card) => {
+  const openItem = useCallback((item: WorkV2Card, focusReassign = false) => {
     openTicket.current++
     detailRequest.current++
     setFailure("")
+    setOpenFocusReassign(focusReassign)
     setOpenedItem([...answeredDecisionIDs.current].reduce(withoutAnsweredWait, item))
     setDetailError("")
-    if (workItemIsFull(item)) refreshDetail(item.id)
+    if (workItemIsFull(item)) refreshDetail(item.id, item.machine_id, item.machine_name)
   }, [refreshDetail])
   const createdListedVersion = items.find((item) => item.id === createdItem?.id)?.version ?? 0
   // effect-exception(edited-state): The created item's reread is merged by version into state that the create flow also sets.
@@ -328,8 +361,8 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   const listedVersion = items.find((item) => item.id === openedItem?.id)?.version ?? 0
   // effect-exception(edited-state): refreshDetail merges the answer by version into the opened item and the listed items, both edited elsewhere.
   useEffect(() => {
-    if (openedItem && (!workItemIsFull(openedItem) || listedVersion > openedItem.version)) refreshDetail(openedItem.id)
-  }, [openedItem?.id, openedItem?.version, openedItem?.summary, listedVersion, refreshDetail])
+    if (openedItem && (!workItemIsFull(openedItem) || listedVersion > openedItem.version)) refreshDetail(openedItem.id, openedItem.machine_id, openedItem.machine_name)
+  }, [openedItem?.id, openedItem?.version, openedItem?.summary, openedItem?.machine_id, openedItem?.machine_name, listedVersion, refreshDetail])
   useEffect(() => onOpenWorkItem(openItem), [openItem])
   // Opening an item that reached deploying or done is the person's receipt for
   // it: its Session card stops saying 待驗收 on every device. The receipt rides
@@ -339,8 +372,8 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   // effect-exception(write): It sends the seen receipt for an item awaiting acceptance.
   useEffect(() => {
     if (!openedItem?.id || !seenPhase) return
-    void markWorkV2Seen(openedItem.id, seenPhase).catch(() => undefined)
-  }, [openedItem?.id, seenPhase])
+    void markWorkV2Seen(openedItem.id, seenPhase, openedItem.machine_id).catch(() => undefined)
+  }, [openedItem?.id, openedItem?.machine_id, seenPhase])
   const listedRows = useRef<WorkV2Card[]>([])
   listedRows.current = items.concat(family.rows)
   /**
@@ -366,83 +399,34 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
   // however many items were opened from inside it in between.
   const detailReturn = useRef<ModalReturn>({ opener: null, timer: null })
 
-  const run = async (key: string, task: () => Promise<unknown>, refreshInBackground = false) => {
-    if (busy) return false
-    setBusy(key); setFailure("")
-    let succeeded = false
-    try {
-      const answer = await task()
-      // The machine accepted it: a Session fold showing this item reads again
-      // now, not on its next tick.
-      announceWorkItemChanged()
-      if (answer && typeof answer === "object" && "item" in answer) {
-        const changed = (answer as { item?: WorkV2Item }).item
-        if (changed) {
-          setCreatedItem((current) => current?.id === changed.id ? changed : current)
-          setOpenedItem((current) => current?.id === changed.id ? changed : current)
-        }
-      }
-      // Assignment has already succeeded when its response arrives. The
-      // supporting Board, Session, and image reads can finish after the person
-      // closes this card; they must not keep its action pending.
-      if (!refreshInBackground) await load()
-      succeeded = true
-      return true
-    } catch (e) {
-      setFailure(failureWords(e))
-      // A field conflict offers the newest values, so the board reads them now.
-      if (e instanceof RefusalError && e.code === "field_conflict") void load()
-      return false
-    } finally {
-      setBusy("")
-      if (succeeded && refreshInBackground) void load()
-    }
-  }
-  const answerWorkDecision = async (decisionID: string, optionID: string): Promise<boolean> => {
-    if (submittingDecisionIDs.current.has(decisionID) || answeredDecisionIDs.current.has(decisionID)) return false
-    const decision = decisions.find((row) => row.id === decisionID)
-    const option = decision?.options.find((row) => row.id === optionID)
-    if (!decision || !option) return false
-    submittingDecisionIDs.current.add(decisionID)
-    const base = { option: optionID, label: option.label, workID: decision.work_id ?? "", question: decision.question }
-    setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "pending" } }))
-    const confirmed = () => {
-      answeredDecisionIDs.current.add(decisionID)
-      setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "confirmed" } }))
-      setDecisions((current) => withoutAnsweredDecision(current, decisionID))
-      setItems((current) => current.map((item) => withoutAnsweredWait(item, decisionID)))
-      setCreatedItem((current) => current && withoutAnsweredWait(current, decisionID))
-      setOpenedItem((current) => current && withoutAnsweredWait(current, decisionID))
-    }
-    try {
-      await confirmDecisionAnswer(() => answerDecision(decisionID, optionID), confirmed)
-      announceWorkItemChanged()
-      void load()
-      return true
-    } catch (error) {
-      // refusal-ok: an unconfirmed send is re-read before it is called anything, and a named refusal goes to failureWords (shared.ts), which ends in failureSentence.
-      if (!(error instanceof RefusalError) || error.code === "request_in_progress") {
-        try {
-          const observed = (await readDecision(decisionID)).decision
-          if (matchingDecisionAnswer(observed, optionID)) { confirmed(); announceWorkItemChanged(); void load(); return true }
-          if (observed.state === "answered") {
-            setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "rejected", message: catalogWord("literal", "5aabeb560dbd") } }))
-            return false
-          }
-        } catch { /* A failed read cannot prove whether the POST arrived. */ }
-        setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "retry", message: catalogWord("literal", "e2379153f479") } }))
-      } else {
-        setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "rejected", message: catalogFormat("template", "e3ac6cdc91b5", [failureWords(error)]) } }))
-      }
-      return false
-    } finally { submittingDecisionIDs.current.delete(decisionID) }
-  }
+  const run = (key: string, task: () => Promise<unknown>, refreshInBackground = false) =>
+    runBoardMutation({ key, task, refreshInBackground, busy, setBusy, setFailure, setCreatedItem, setOpenedItem, load })
+  const answerWorkDecision = (decisionID: string, optionID: string) =>
+    submitBoardDecision({
+      decisionID, optionID, decisions, submittingDecisionIDs, answeredDecisionIDs,
+      setDecisionAnswers, setDecisions, setItems, setCreatedItem, setOpenedItem, load,
+    })
   const visibleItems = visibleWorkItems(items, showPlans)
   const hiddenPlans = items.length - visibleItems.length
+  const attentionCtx = useMemo(() => ({ sessions, nowSeconds, sessionsComplete }), [sessions, nowSeconds, sessionsComplete])
+  const { mobileAttention, mobileAttentionIDs, emptyState } = computeBoardDisplayState({
+    desktop, items, visibleItems, hiddenPlans, desktopVisibility, showPlans,
+    sessions, sessionsComplete, nowSeconds, decisions, selectedMachine, otherMachineCounts: scope.otherMachineCounts,
+    project, places, search, status, unfilteredCount: scope.unfilteredCount,
+  })
   const planning = visibleItems.filter((item) => item.area === "planning" && !item.closed_at)
-  const unassigned = visibleItems.filter((item) => item.area === "unassigned" && !item.closed_at)
+  const unassigned = visibleItems.filter((item) => item.area === "unassigned" && !item.closed_at && !mobileAttentionIDs.has(item.id))
   const done = visibleItems.filter((item) => item.closed_at)
   const visibleProposals = proposalsForProject(proposals, project)
+  const clearLocalFilters = () => { setRouteProject(""); setSearchInput(""); setSearch(""); if (!desktop) setStatus("open") }
+  const showHiddenPlans = () => { if (desktop) setDesktopVisibility((current) => ({ ...current, plans: true })); else setShowPlans(true) }
+  const cardEnv: BoardCardEnv = {
+    sessions, sessionsComplete, nowSeconds, bots, allMachines: allMachinesMode, busy,
+    onOpen: openItem,
+    onAskBot: (item) => { const bot = findProjectBot(bots, item); if (bot) requestOpenBot({ key: bot.key }); else openItem(item, true) },
+    onUnassign: (item) => { void run(`unassign-${item.id}`, () => unassignWorkV2(item)) },
+    onComplete: (item) => { setFailure(""); setCompletingCard(item) },
+  }
   const familyView = useMemo<EpicFamilyView>(() => ({ rows: family.rows, truncated: family.truncated, open: openWorkItemById }),
     [family, openWorkItemById])
   const searchShown = desktop || phoneSearchOpen || !!searchInput
@@ -506,26 +490,30 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
     </header>
     <div className="work-wrap">
       {!desktop && filterBar}
+      {selectedMachine && <ActiveMachineChip machineName={selectedMachine.name} onClear={scope.clearMachineFilter} />}
       <TerminalEntry key={project} project={project} label={places.find((place) => place.id === project)?.label ?? ""} />
       {failure && <p className="work-note" role="alert">{failure}</p>}
-      {desktop ? <DesktopBoard items={items} decisions={decisions} visibility={desktopVisibility}
+      {desktop ? <DesktopBoard items={items} decisions={decisions} attention={attentionCtx}
+        emptyNotice={loaded && !failure && emptyState.kind === "filtered_empty"
+          ? <BoardFilteredEmpty state={emptyState} onClearMachine={scope.clearMachineFilter}
+              onSwitchMachine={scope.switchMachineFilter} onClearFilters={clearLocalFilters} onShowPlans={showHiddenPlans} />
+          : null}
+        visibility={desktopVisibility}
         loading={loading} loadingLabel={L.strings.webLoading} proposalCount={visibleProposals.length}
         proposals={<ProposalQueue column proposals={visibleProposals} items={items} places={places} busy={busy} run={run}
           onAccepted={() => setDesktopVisibility((current) => ({ ...current, plans: true }))} />}
-        renderCard={(item) => <CompactWorkCard key={item.id} item={item} sessions={sessions} nowSeconds={nowSeconds}
-          decisions={decisionsForWorkItem(decisions, item.id)} onOpen={() => openItem(item)} />} /> : loading ? <BoardSkeleton /> : <>
+        renderCard={(item) => <CompactWorkCard key={item.id} item={item} env={cardEnv} decisions={decisionsForWorkItem(decisions, item.id)} />} /> : loading ? <BoardSkeleton /> : <>
       {visibleProposals.length > 0 && <ProposalQueue proposals={visibleProposals} items={items} places={places} busy={busy} run={run} />}
-      <BoardRegion title={catalogWord("inline", "944fa4126f45")} items={planning} sessions={sessions} nowSeconds={nowSeconds} decisions={decisions} onOpen={openItem} />
-      <BoardRegion title={catalogWord("inline", "109be039b4c0")} items={unassigned} sessions={sessions} nowSeconds={nowSeconds} decisions={decisions} onOpen={openItem} />
-      {PHASES.map((phase) => <BoardRegion key={phase} title={phaseName(phase)}
-        items={visibleItems.filter((item) => item.area === phase && !item.closed_at)} sessions={sessions} nowSeconds={nowSeconds} decisions={decisions} onOpen={openItem} />)}
-      {done.length > 0 && status === "done" && <BoardRegion title={catalogWord("inline", "f28461bb49c8")} items={done} sessions={sessions} nowSeconds={nowSeconds} decisions={decisions} onOpen={openItem} />}
-      {done.length > 0 && status !== "done" && search && <BoardRegion title={catalogWord("inline", "075493f7aa67")} items={done} sessions={sessions} nowSeconds={nowSeconds} decisions={decisions} onOpen={openItem} />}
+      <BoardRegion title={catalogWord("work", "desktopAttention")} items={mobileAttention} env={cardEnv} decisions={decisions} />
+      <BoardRegion title={catalogWord("inline", "944fa4126f45")} items={planning} env={cardEnv} decisions={decisions} />
+      <BoardRegion title={catalogWord("inline", "109be039b4c0")} items={unassigned} env={cardEnv} decisions={decisions} />
+      {PHASES.map((phase) => <BoardRegion key={phase} title={phaseName(phase)} items={visibleItems.filter((item) => item.area === phase && !item.closed_at && !mobileAttentionIDs.has(item.id))} env={cardEnv} decisions={decisions} />)}
+      {done.length > 0 && status === "done" && <BoardRegion title={catalogWord("inline", "f28461bb49c8")} items={done} env={cardEnv} decisions={decisions} />}
+      {done.length > 0 && status !== "done" && search && <BoardRegion title={catalogWord("inline", "075493f7aa67")} items={done} env={cardEnv} decisions={decisions} />}
       {done.length > 0 && status !== "done" && !search && <details className="work-section work-done"><summary><div className="work-section-head"><h2>{catalogWord("inline", "075493f7aa67")}</h2><span className="work-count">{done.length}</span></div></summary>
-        <div className="work-cards">{done.map((item) => <CompactWorkCard key={item.id} item={item}
-          sessions={sessions} nowSeconds={nowSeconds} decisions={decisionsForWorkItem(decisions, item.id)} onOpen={() => openItem(item)} />)}</div>
+        <div className="work-cards">{done.map((item) => <CompactWorkCard key={item.id} item={item} env={cardEnv} decisions={decisionsForWorkItem(decisions, item.id)} />)}</div>
       </details>}
-      {loaded && !failure && visibleItems.length === 0 && !search && status !== "done" && (showPlans || hiddenPlans === 0) &&
+      {loaded && !failure && visibleItems.length === 0 && emptyState.kind === "first_empty" &&
         <div className="work-first-empty" role="status">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="10" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></svg>
           <h2>{nextWord("workEmptyTitle")}</h2>
@@ -534,11 +522,9 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
             {nextWord("workCreateItem")}
           </button>
         </div>}
-      {loaded && !failure && visibleItems.length === 0 && !(!search && status !== "done" && (showPlans || hiddenPlans === 0)) && <p className="work-empty work-filter-empty" role="status">
-        {!showPlans && hiddenPlans > 0
-          ? search ? catalogWord("literal", "f653840acc04") : catalogWord("literal", "000c45f69d2f")
-          : search ? catalogFormat("template", "1619c02fca4b", [search]) : status === "done" ? catalogWord("literal", "6bb45a6f3d11") : catalogWord("literal", "9c2aa7fb1748")}
-      </p>}
+      {loaded && !failure && emptyState.kind === "filtered_empty" &&
+        <BoardFilteredEmpty state={emptyState} onClearMachine={scope.clearMachineFilter}
+          onSwitchMachine={scope.switchMachineFilter} onClearFilters={clearLocalFilters} onShowPlans={showHiddenPlans} />}
       {nextCursor && <div className="work-pagination">
         <button className="board-button work-more" type="button" disabled={paging} aria-busy={paging ? "true" : undefined}
           onClick={() => void loadMore()}>{paging ? catalogWord("literal", "223a19c135b4") : catalogWord("literal", "70ee17f5b118")}</button>
@@ -550,11 +536,12 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
       </div>}
     </div>
   </section>
-    {creating && <NewWorkModal places={places} initialProject={project} initialDraft={createDraft} busy={!!busy} failure={failure}
+    {creating && <NewWorkModal kinds={KINDS} kindMeta={KIND_META} places={places} initialProject={project} initialDraft={createDraft} busy={!!busy} failure={failure}
       onRefreshPlaces={refreshPlaces} onClose={() => setCreating(false)} onCreate={(body, files, decisionKey) => {
       void run("create", async () => {
-        const answer = await createWorkV2(body, decisionKey)
-        let created = answer.item
+        const targetPlace = places.find((p) => p.id === body.project_id)
+        const answer = await createWorkV2(body, decisionKey, targetPlace?.machine_id)
+        let created = targetPlace?.machine_id ? { ...answer.item, machine_id: targetPlace.machine_id } : answer.item
         let version = answer.item.version
         try {
           for (let index = 0; index < files.length; index++) {
@@ -576,12 +563,17 @@ export function WorkV2Page({ shown }: { shown: boolean }) {
       // Cloud, and while they ran every control on the new card was disabled.
       }, true)
     }} />}
-    {createdItem && <CreatedWorkModal item={createdItem} sessions={sessions} decisions={decisionsForWorkItem(decisions, createdItem.id)} decisionAnswers={decisionAnswers} busy={busy} failure={failure}
-      detailLoading={false} detailError="" retryDetail={() => void readWorkV2Item(createdItem.id).then((answer) => setCreatedItem([...answeredDecisionIDs.current].reduce(withoutAnsweredWait, answer.item))).catch((error: unknown) => setFailure(failureWords(error)))}
+    <CompleteCardModal item={completingCard} busy={!!busy} failure={failure}
+      onConfirm={(it) => { void run(`complete-${it.id}`, () => completeWorkV2(it)).then((ok) => { if (ok) setCompletingCard(null) }) }}
+      onCancel={() => setCompletingCard(null)} />
+    {createdItem && <CreatedWorkModal item={createdItem} sessions={sessions} sessionsComplete={sessionsComplete} nowSeconds={nowSeconds} bots={bots}
+      decisions={decisionsForWorkItem(decisions, createdItem.id)} decisionAnswers={decisionAnswers} busy={busy} failure={failure}
+      detailLoading={false} detailError="" retryDetail={() => void readWorkV2Item(createdItem.id, createdItem.machine_id).then((answer) => setCreatedItem([...answeredDecisionIDs.current].reduce(withoutAnsweredWait, createdItem.machine_id ? { ...answer.item, machine_id: createdItem.machine_id, machine_name: createdItem.machine_name } : answer.item))).catch((error: unknown) => setFailure(failureWords(error)))}
       clearFailure={() => setFailure("")} run={run} answerWorkDecision={answerWorkDecision} sessionList={sessionList} retrySessions={sessionReader.retry} onClose={() => setCreatedItem(null)} />}
-    {openedItem && <CreatedWorkModal item={openedItem} created={false} key={openedItem.id} back={detailReturn.current} sessions={sessions} decisions={decisionsForWorkItem(decisions, openedItem.id)} decisionAnswers={decisionAnswers} busy={busy} failure={failure}
-      detailLoading={detailLoading} detailError={detailError} retryDetail={() => refreshDetail(openedItem.id)}
-      clearFailure={() => setFailure("")} run={run} answerWorkDecision={answerWorkDecision} sessionList={sessionList} retrySessions={sessionReader.retry} onClose={() => setOpenedItem(null)} />}
+    {openedItem && <CreatedWorkModal item={openedItem} created={false} key={openedItem.id} back={detailReturn.current} initialReassign={openFocusReassign} sessions={sessions} sessionsComplete={sessionsComplete} nowSeconds={nowSeconds} bots={bots}
+      decisions={decisionsForWorkItem(decisions, openedItem.id)} decisionAnswers={decisionAnswers} busy={busy} failure={failure}
+      detailLoading={detailLoading} detailError={detailError} retryDetail={() => refreshDetail(openedItem.id, openedItem.machine_id, openedItem.machine_name)}
+      clearFailure={() => setFailure("")} run={run} answerWorkDecision={answerWorkDecision} sessionList={sessionList} retrySessions={sessionReader.retry} onClose={() => { setOpenFocusReassign(false); setOpenedItem(null) }} />}
   </BoardDetailContext.Provider>
   </EpicFamilyContext.Provider>
 }
@@ -765,12 +757,12 @@ function ProposalQueue({ proposals, items, places, busy, run, onAccepted, column
         <div className="work-actions work-proposal-actions" aria-label={catalogFormat("template", "9e9521d6a3b6", [proposal.title])}>
           <button className="chip on" type="button" disabled={!!busy} aria-busy={busy === proposal.id + ":accept"}
             onClick={() => void run(proposal.id + ":accept", async () => {
-              const answer = await resolveWorkV2Proposal(proposal.id, "accept")
+              const answer = await resolveWorkV2Proposal(proposal.id, "accept", proposal.machine_id)
               onAccepted?.()
               return answer
             })}><ActionProgress busy={busy === proposal.id + ":accept"}>{catalogWord("inline", "44ae4672eed2")}</ActionProgress></button>
           <button className="chip danger" type="button" disabled={!!busy} aria-busy={busy === proposal.id + ":reject"}
-            onClick={() => void run(proposal.id + ":reject", () => resolveWorkV2Proposal(proposal.id, "reject"))}><ActionProgress busy={busy === proposal.id + ":reject"}>{catalogWord("inline", "0f7e826a2f9f")}</ActionProgress></button>
+            onClick={() => void run(proposal.id + ":reject", () => resolveWorkV2Proposal(proposal.id, "reject", proposal.machine_id))}><ActionProgress busy={busy === proposal.id + ":reject"}>{catalogWord("inline", "0f7e826a2f9f")}</ActionProgress></button>
         </div>
       </li>
     })}</ul>
@@ -820,18 +812,15 @@ function WorkItemDecisions({ decisions, decisionAnswers, waitingOn, busy, answer
   </section>
 }
 
-function BoardRegion({ title, items, sessions, nowSeconds, decisions, onOpen }: {
-  title: string
-  items: WorkV2Card[]
-  sessions: SessionRow[]
-  nowSeconds: number
-  decisions: Decision[]
-  onOpen: (item: WorkV2Card) => void
-}) {
+interface BoardCardEnv {
+  sessions: SessionRow[]; sessionsComplete: boolean; nowSeconds: number; bots: readonly W.ProjectAssistantBot[]; allMachines: boolean; busy: string
+  onOpen: (item: WorkV2Card) => void; onAskBot: (item: WorkV2Card) => void; onUnassign: (item: WorkV2Card) => void; onComplete: (item: WorkV2Card) => void
+}
+
+function BoardRegion({ title, items, env, decisions }: { title: string; items: WorkV2Card[]; env: BoardCardEnv; decisions: Decision[] }) {
   if (!items.length) return null
   return <section className="work-section"><div className="work-section-head"><h2>{title}</h2><span className="work-count">{items.length}</span></div>
-    <div className="work-cards">{items.map((item) => <CompactWorkCard key={item.id} item={item}
-      sessions={sessions} nowSeconds={nowSeconds} decisions={decisionsForWorkItem(decisions, item.id)} onOpen={() => onOpen(item)} />)}</div>
+    <div className="work-cards">{items.map((item) => <CompactWorkCard key={item.id} item={item} env={env} decisions={decisionsForWorkItem(decisions, item.id)} />)}</div>
   </section>
 }
 
@@ -840,20 +829,22 @@ function BoardRegion({ title, items, sessions, nowSeconds, decisions, onOpen }: 
  * item's working surface. The one button avoids nested controls and gives a
  * keyboard and screen-reader user the same route into the shared detail modal.
  */
-function CompactWorkCard({ item, sessions, nowSeconds, decisions, onOpen }: {
-  item: WorkV2Card
-  sessions: SessionRow[]
-  nowSeconds: number
-  decisions: Decision[]
-  onOpen: () => void
-}) {
+function CompactWorkCard({ item, env, decisions }: { item: WorkV2Card; env: BoardCardEnv; decisions: Decision[] }) {
+  const { sessions, sessionsComplete, nowSeconds, bots, allMachines, busy } = env
+  const onOpen = () => env.onOpen(item)
+  const onAskBot = () => env.onAskBot(item)
+  const onUnassign = () => env.onUnassign(item)
+  const onComplete = () => env.onComplete(item)
   const epic = isEpic(item)
   const gateShown = epicGateDetailShown(item)
-  const attention = needsPerson(item, decisions.length)
+  const { attn, executing, stepsLine, ownerFact, updatedFact, briefFacts, attentionTagText } =
+    cardSummaryFacts(item, sessions, sessionsComplete, nowSeconds, decisions, allMachines)
+  const attention = attn.needsAttention
   const activePhase = item.phase === "merging" || item.phase === "deploying"
   const family = useContext(EpicFamilyContext)
   const detailed = useContext(BoardDetailContext)
   const parent = epicParent(item, family.rows)
+  const projectBot = findProjectBot(bots, item)
   // An Agent-made card carries a badge; its sentence is the summary button's
   // description, since the button's own label is explicit.
   const origin = workOrigin(item.created_by)
@@ -868,12 +859,13 @@ function CompactWorkCard({ item, sessions, nowSeconds, decisions, onOpen }: {
   const deploymentDescriptionID = `work-card-${item.id}-deployment`
   const originDescriptionID = `work-card-${item.id}-origin`
   const describedBy = [gateShown && gateSnapshotDescriptionID, gateShown && gateDescriptionID,
-    item.condition && conditionDescriptionID, nextAction && actionDescriptionID,
+    attn.condition && conditionDescriptionID, nextAction && actionDescriptionID,
     activePhase && progressDescriptionID, item.phase === "done" && deploymentDescriptionID,
     attention && attentionDescriptionID, originSentence && originDescriptionID].filter(Boolean).join(" ") || undefined
   const summaryLabel = catalogFormat("template", "1640b97725ed", [item.title, attention ? catalogWord("literal", "0ec51d2f1b3c") : catalogWord("literal", "87a8d926d9e7"), phaseName(item.phase)])
-  // Brief cards keep the project's mark and the title; the lane already names
-  // the phase, and the shared detail modal holds everything else.
+  // Brief cards keep the project's mark and title, while in-progress and
+  // attention items also surface to-do progress, last update, owner state and
+  // attention reason right on the Board list.
   if (!detailed) return <article className={epic ? "work-card work-v2-card work-summary-card work-brief-card work-epic-card" : "work-card work-v2-card work-summary-card work-brief-card"}
     data-work-id={item.id} data-phase={item.phase} data-kind={item.kind} data-origin={originSentence ? origin : undefined} tabIndex={-1}>
     <button className="work-card-summary" type="button" aria-haspopup="dialog" title={item.project.label}
@@ -881,12 +873,15 @@ function CompactWorkCard({ item, sessions, nowSeconds, decisions, onOpen }: {
       <span className="work-card-brief-mark"><Mark icon={item.project.icon as SessionRow["icon"]} cellPx={3} /></span>
       <span className="work-card-brief-body">
         <span className="work-card-summary-title">{item.title}</span>
+        {briefFacts.length > 0 && <span className="work-card-brief-facts">{briefFacts.join(" · ")}</span>}
         {(epic || attention) && <span className="work-card-brief-tags">
           {epic && <span className="work-epic-label">{KIND_META.epic.label}</span>}
-          {attention && <span id={attentionDescriptionID} className="work-card-attention">{catalogWord("inline", "c85c228e97c0")}{decisions.length > 1 ? catalogFormat("template", "b6aa195d5775", [decisions.length]) : ""}</span>}
+          {attention && <span id={attentionDescriptionID} className="work-card-attention">{attentionTagText}</span>}
         </span>}
       </span>
     </button>
+    <BoardAttentionActions item={item} attention={attn} projectBot={projectBot} busy={busy} compact
+      onAskBot={onAskBot} onUnassign={onUnassign} onComplete={onComplete} />
     {parent && <CardParentLine parent={parent} />}
   </article>
   return <article className={epic ? "work-card work-v2-card work-summary-card work-epic-card" : "work-card work-v2-card work-summary-card"}
@@ -895,32 +890,39 @@ function CompactWorkCard({ item, sessions, nowSeconds, decisions, onOpen }: {
       aria-label={catalogFormat("template", "1640b97725ed", [item.title, attention ? catalogWord("literal", "0ec51d2f1b3c") : catalogWord("literal", "87a8d926d9e7"), phaseName(item.phase)])} aria-describedby={describedBy} onClick={onOpen}>
       <span className="work-card-summary-top">
         <span className="work-v2-project"><Mark icon={item.project.icon as SessionRow["icon"]} cellPx={4} /><span title={item.project.label}>{item.project.label}</span></span>
+        {allMachines && item.machine_name && <span className="work-card-machine">{item.machine_name}</span>}
         {originSentence && <span className="work-card-origin" title={originSentence}><AgentGlyph />{workWord("agentMadeBadge")}</span>}
         <span className={epic ? "work-state work-epic-label" : "work-state"}>{KIND_META[item.kind].label} · {phaseName(item.phase)}</span>
       </span>
       <span className="work-card-summary-title">{item.title}</span>
-      {attention && <span id={attentionDescriptionID} className="work-card-attention">{catalogWord("inline", "c85c228e97c0")}{decisions.length > 1 ? catalogFormat("template", "b6aa195d5775", [decisions.length]) : ""}</span>}
-      {item.condition && <span id={conditionDescriptionID} className="work-card-condition">{conditionWords(item)}</span>}
+      {attention && <span id={attentionDescriptionID} className="work-card-attention">{attentionTagText}</span>}
+      {attn.condition && !attn.reasonText && <span id={conditionDescriptionID} className="work-card-condition">{conditionWords({ condition: attn.condition, project: item.project })}</span>}
       {nextAction && <span id={actionDescriptionID} className="work-card-next-action">{nextAction}</span>}
+      {(stepsLine || (executing && ownerFact)) && <span className="work-card-brief-facts">{[stepsLine, executing ? ownerFact : ""].filter(Boolean).join(" · ")}</span>}
       <span className="work-card-summary-description">{item.description}</span>
       {activePhase && <span id={progressDescriptionID} className="work-card-progress">{phaseStayWords(item.phase_entered_at, nowSeconds)} · {ownerOnlineWords(item.owner_session, sessions)}</span>}
       {item.phase === "done" && <span id={deploymentDescriptionID} className="work-card-deployment">{deploymentWords(item)}</span>}
       {gateShown && <><WorkGateLine item={item} id={gateDescriptionID} />
         <span id={gateSnapshotDescriptionID} className="work-gate-snapshot">{catalogLabel("inline", "947720d10478")}{gateSnapshotText(item.gate_snapshot_cycle, item.planning_gate, item.verify_gate)}</span></>}
       <span className="work-card-summary-foot">
-        <span>{item.closed_at ? catalogFormat("template", "966e0c24f6bc", [when(item.closed_at)]) : catalogFormat("template", "d15f0c565e65", [when(item.updated_at)])}</span>
+        <span>{updatedFact}</span>
         <span className="work-card-open">{item.decision_id ? catalogWord("literal", "8722de1b1769") : attention ? catalogWord("literal", "b8f8e3ceb51b") : catalogWord("literal", "bfc3ff801ec6")} <WorkIcon name="open" /></span>
       </span>
       {originSentence && <span id={originDescriptionID} className="work-card-origin-sentence">{originSentence}</span>}
     </button>
+    <BoardAttentionActions item={item} attention={attn} projectBot={projectBot} busy={busy} compact
+      onAskBot={onAskBot} onUnassign={onUnassign} onComplete={onComplete} />
     <IssueSyncBadge item={item} onChanged={announceWorkItemChanged} />
     {parent && <CardParentLine parent={parent} />}
   </article>
 }
 
-function WorkCard({ item, sessions, sessionList, retrySessions, decisions, decisionAnswers, busy, failure, clearFailure, run, answerWorkDecision, detailLoading, detailError, retryDetail, focusAssignment = false, reportsExpanded = false, foldDescription = false }: {
+function WorkCard({ item, sessions, sessionsComplete, nowSeconds, bots, sessionList, retrySessions, decisions, decisionAnswers, busy, failure, clearFailure, run, answerWorkDecision, detailLoading, detailError, retryDetail, focusAssignment = false, initialReassign = false, reportsExpanded = false, foldDescription = false }: {
   item: WorkV2Item
   sessions: SessionRow[]
+  sessionsComplete: boolean
+  nowSeconds: number
+  bots: readonly W.ProjectAssistantBot[]
   sessionList: SessionListReading
   retrySessions: () => void
   decisions: Decision[]
@@ -934,6 +936,7 @@ function WorkCard({ item, sessions, sessionList, retrySessions, decisions, decis
   detailError: string
   retryDetail: () => void
   focusAssignment?: boolean
+  initialReassign?: boolean
   reportsExpanded?: boolean
   foldDescription?: boolean
 }) {
@@ -1000,7 +1003,7 @@ function WorkCard({ item, sessions, sessionList, retrySessions, decisions, decis
   const [reviewRequiredFailed, setReviewRequiredFailed] = useState(false)
   // Moving an owned item to another Session opens the same picker an
   // unassigned card shows, without its owner among the choices.
-  const [reassigning, setReassigning] = useState(false)
+  const [reassigning, setReassigning] = useState(initialReassign)
   // An assignment that failed says so on this card: opening a new Session can
   // take a minute and a half, and the page-level note it used to land in is
   // scrolled out of sight on a phone, where the press looked like nothing.
@@ -1027,7 +1030,6 @@ function WorkCard({ item, sessions, sessionList, retrySessions, decisions, decis
   }
   const imagePicker = useRef<HTMLInputElement>(null)
   const choices = useMemo(() => assignmentChoices(sessionList, sessions, item), [sessionList, sessions, item.project.path, item.owner_session])
-  const owner = item.owner_session ? sessions.find((session) => session.sessionId === item.owner_session) : undefined
   const assignable = item.area !== "planning" && !item.closed_at && !item.owner_session
   const reassignable = item.area !== "planning" && !item.closed_at && !!item.owner_session
   const epic = isEpic(item)
@@ -1082,6 +1084,11 @@ function WorkCard({ item, sessions, sessionList, retrySessions, decisions, decis
     {completing && !item.closed_at && <CompleteWorkDialog item={item} busy={!!busy} failure={failure}
       onConfirm={() => { void run(`complete-${item.id}`, () => completeWorkV2(item)).then((ok) => { if (ok) setCompleting(false) }) }}
       onCancel={() => setCompleting(false)} />}
+    <WorkCardAttentionBanner item={item} sessions={sessions} sessionsComplete={sessionsComplete} nowSeconds={nowSeconds}
+      bots={bots} decisions={decisions} busy={busy} initialFallback={initialReassign}
+      onFallbackReassign={() => { clearFailure(); setReassigning(true) }}
+      onUnassign={() => { clearFailure(); void run(`unassign-${item.id}`, () => unassignWorkV2(item)) }}
+      onComplete={() => { clearFailure(); setCompleting(true) }} />
     {epic
       ? <span className="work-state work-epic-label"><b>{catalogWord("inline", "64d13f155730")}</b> · {phaseName(item.phase)}</span>
       : plan ? <span className="work-state work-plan-label"><b>{catalogWord("inline", "589939ed89dd")}</b></span>
@@ -1207,32 +1214,17 @@ function WorkCard({ item, sessions, sessionList, retrySessions, decisions, decis
     </div>}
     {!item.closed_at && <div className="work-reference-tools">
       <input ref={imagePicker} type="file" accept="image/*,.heic,.heif" multiple hidden onChange={(event) => {
-        const files = Array.from(event.currentTarget.files ?? []).filter(isPicture)
+        const files = event.currentTarget.files
+        if (!files?.length) return
+        void run(`image-add-${item.id}`, () => uploadWorkItemPictures(item, files))
         event.currentTarget.value = ""
-        if (!files.length) return
-        void run(`image-add-${item.id}`, async () => {
-          if ((item.images?.length ?? 0) + files.length > MAX_REFERENCE_PICTURES) {
-            throw new RefusalError(507, { error: "images_full", detail: "Each item keeps at most six reference images." })
-          }
-          let version = item.version
-          for (let index = 0; index < files.length; index++) {
-            const picture = await prepareReferencePicture(files[index])
-            const answer = await addWorkV2Image(item.id, version, picture, (item.images?.length ?? 0) + index)
-            version = answer.item.version
-          }
-        })
       }} />
       <button className="chip" type="button" disabled={!!busy || (item.images?.length ?? 0) >= 6}
         onClick={() => imagePicker.current?.click()}>{catalogWord("inline", "e17357ea2310")}</button>
       <small>{item.images?.length ?? 0} / 6</small>
     </div>}
     <ItemUsageCard itemId={item.id} version={item.version} />
-    <div className="work-meta"><span>{conditionWords(item)}</span>
-      <span>{item.closed_at ? catalogFormat("template", "966e0c24f6bc", [when(item.closed_at)]) : catalogFormat("template", "d15f0c565e65", [when(item.updated_at)])}</span>
-      {owner ? <a className="work-session-link" href={sessionFragment(owner.id)}
-        aria-label={catalogFormat("template", "e0059ef8ad57", [item.title])}>{catalogWord("inline", "31d7501ec843")} {owner.label || owner.id}<WorkIcon name="open" /></a>
-        : item.owner_session && <span>{catalogWord("inline", "6959b4159575")} {item.owner_session.slice(0, 8)}</span>}
-    </div>
+    <WorkCardMeta item={item} sessions={sessions} sessionsComplete={sessionsComplete} nowSeconds={nowSeconds} decisions={decisions} />
     {editing && <EditWorkModal item={item} busy={!!busy} failure={failure} onClose={() => setEditing(false)} onSave={(title, description, base, overwrite, conflicted) => {
       void run(`edit-${item.id}`, async () => {
         try { return await editWorkV2(item, title, description, undefined, { base, overwrite, apiLevel: machine.apiLevel }) } catch (e) {
@@ -1473,12 +1465,16 @@ function SessionWorkList({ title, empty, rows }: {
   </li>)}</ul> : <small>{empty}</small>}</div>
 }
 
-function CreatedWorkModal({ item, created = true, back, sessions, sessionList, retrySessions, decisions, decisionAnswers, busy, failure, clearFailure, run, answerWorkDecision, detailLoading, detailError, retryDetail, onClose }: {
+function CreatedWorkModal({ item, created = true, initialReassign = false, back, sessions, sessionsComplete, nowSeconds, bots, sessionList, retrySessions, decisions, decisionAnswers, busy, failure, clearFailure, run, answerWorkDecision, detailLoading, detailError, retryDetail, onClose }: {
   item: WorkV2Card
   created?: boolean
+  initialReassign?: boolean
   /** Shared by successive dialogs opened from one another, so focus returns to the first opener. */
   back?: ModalReturn
   sessions: SessionRow[]
+  sessionsComplete: boolean
+  nowSeconds: number
+  bots: readonly W.ProjectAssistantBot[]
   sessionList: SessionListReading
   retrySessions: () => void
   decisions: Decision[]
@@ -1508,8 +1504,10 @@ function CreatedWorkModal({ item, created = true, back, sessions, sessionList, r
         <button className="work-modal-close" type="button" aria-label={catalogWord("inline", "c7fdddf79eaa")} onClick={onClose}><WorkIcon name="close" /></button></div>
       {failure && <p className="work-note" role="alert">{failure}</p>}
       <BoardCardDetail card={item} error={detailError} retry={retryDetail} loadingLabel={L.strings.webLoading} retryLabel={catalogWord("inline", "7e59d0f16293")}>
-        {(item) => <WorkCard item={item} sessions={sessions} decisions={decisions} decisionAnswers={decisionAnswers} busy={busy} failure={failure} clearFailure={clearFailure} run={run} answerWorkDecision={answerWorkDecision}
-          sessionList={sessionList} retrySessions={retrySessions} detailLoading={detailLoading} detailError={detailError} retryDetail={retryDetail} focusAssignment={created} reportsExpanded={!created} foldDescription={!created} />}
+        {(item) => <WorkCard item={item} sessions={sessions} sessionsComplete={sessionsComplete} nowSeconds={nowSeconds} bots={bots}
+          decisions={decisions} decisionAnswers={decisionAnswers} busy={busy} failure={failure} clearFailure={clearFailure} run={run} answerWorkDecision={answerWorkDecision}
+          sessionList={sessionList} retrySessions={retrySessions} detailLoading={detailLoading} detailError={detailError} retryDetail={retryDetail}
+          focusAssignment={created} initialReassign={initialReassign} reportsExpanded={!created} foldDescription={!created} />}
       </BoardCardDetail>
 
     </div>
@@ -1517,20 +1515,6 @@ function CreatedWorkModal({ item, created = true, back, sessions, sessionList, r
 }
 
 /** The person's "Needs independent review" choice on a Feature, with the sentence saying what it costs. */
-function ReviewRequiredField({ id, checked, disabled, busy = false, onChange }: {
-  id: string
-  checked: boolean
-  disabled: boolean
-  busy?: boolean
-  onChange: (checked: boolean) => void
-}) {
-  return <div className="work-review-required">
-    <label htmlFor={id}><input id={id} type="checkbox" checked={checked} disabled={disabled} aria-busy={busy || undefined}
-      aria-describedby={`${id}-hint`} onChange={(event) => onChange(event.target.checked)} /> {workWord("reviewRequiredLabel")}</label>
-    <small id={`${id}-hint`}>{workWord("reviewRequiredHint")}</small>
-  </div>
-}
-
 export function EditWorkModal({ item, busy, failure, onClose, onSave }: {
   item: WorkV2Item
   busy: boolean
@@ -1598,18 +1582,6 @@ function DeleteWorkModal({ item, busy, failure, onClose, onDelete }: {
         <button className="chip" type="button" disabled={busy} onClick={onClose}>{catalogWord("inline", "ec3a32317a03")}</button></div>
     </form>
   </div>
-}
-
-function useModalDismiss(busy: boolean, onClose: () => void) {
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      event.preventDefault()
-      if (!busy) onClose()
-    }
-    document.addEventListener("keydown", close)
-    return () => document.removeEventListener("keydown", close)
-  }, [busy, onClose])
 }
 
 /** Where focus goes back to when a dialog closes, and the pending move there. */
@@ -1716,56 +1688,55 @@ function WorkReferenceImage({ item, image, busy, run }: {
 }
 
 
-function NewWorkModal({ places, initialProject, initialDraft, busy, failure, onRefreshPlaces, onClose, onCreate }: { places: ProjectPlace[]; initialProject: string; initialDraft: NewWorkItemDraft; busy: boolean; failure: string; onRefreshPlaces: () => Promise<void>; onClose: () => void; onCreate: (body: Parameters<typeof createWorkV2>[0], images: File[], decisionKey: string) => void }) {
-  const [projectID, setProjectID] = useState(initialDraft.projectID || initialProject)
-  const [kind, setKind] = useState<WorkV2Kind>(initialDraft.kind || "feature")
-  const [title, setTitle] = useState(initialDraft.title || "")
-  const [description, setDescription] = useState(initialDraft.description || "")
-  const [reviewRequired, setReviewRequired] = useState(false)
-  const [issueSync, setIssueSync] = useState<IssueSyncDraft | null>(null)
-  const sync = useIssueSyncSend()
-  const [images, setImages] = useState<File[]>([])
-  const createDecision = useRef<WorkV2CreateDecision | null>(null)
-  const projectPlaces = initialDraft.project && !places.some((place) => place.id === initialDraft.project?.id)
-    ? [initialDraft.project, ...places]
-    : places
-  const ready = !!projectID && !!title.trim() && !!description.trim()
-  const reviewingDraft = !!(initialDraft.projectID || initialDraft.title || initialDraft.description)
-  const dirty = projectID !== (initialDraft.projectID || initialProject) || kind !== (initialDraft.kind || "feature")
-    || title !== (initialDraft.title || "") || description !== (initialDraft.description || "") || reviewRequired || !!issueSync || images.length > 0
-  const backdrop = useModalBackdrop(() => { if (!busy && !dirty && !sync.authorizing) onClose() })
-  useModalDismiss(busy, onClose)
-  return <div className="session-todo-modal work-new-modal" role="dialog" aria-modal="true" aria-labelledby="work-new-v2-title"
-    {...backdrop}><form onSubmit={(e) => {
-    e.preventDefault(); if (!ready || sync.authorizing) return
-    void (async () => {
-      // Sending a sync this machine is not authorized for authorizes first;
-      // cancelling the authorization sends nothing (docs/issue-sync.md).
-      const chosen = await sync.ensure(issueSync)
-      if (chosen === "cancelled") return
-      const body = { project_id: projectID, kind, title: title.trim(), description: description.trim(), deployment_policy: "agent_decides" as const,
-        ...(featureLike({ kind }) ? { review_required: reviewRequired } : {}), ...(chosen ? { issue_sync: chosen } : {}) }
-      const decision = workV2CreateDecision(body, createDecision.current)
-      createDecision.current = decision
-      onCreate(body, images, decision.key)
-    })()
-  }}>
-    <div className="work-modal-head"><div><p className="board-eyebrow">{reviewingDraft ? catalogWord("ui", "reviewWorkItem") : catalogWord("ui", "newWorkItem")}</p><h2 id="work-new-v2-title">{reviewingDraft ? catalogWord("literal", "30947e72b04b") : catalogWord("literal", "e2956f80c3ac")}</h2></div>
-      <button className="work-modal-close" type="button" aria-label={catalogWord("inline", "c7fdddf79eaa")} disabled={busy} onClick={onClose}><WorkIcon name="close" /></button></div>
-    {reviewingDraft && <p className="work-note">{catalogWord("inline", "a2d091d25a73")}</p>}
-    <div className="work-modal-field"><span>{catalogWord("inline", "985959785319")}</span><ProjectPicker places={projectPlaces} value={projectID} onChange={setProjectID} onOpen={onRefreshPlaces} /></div>
-    <fieldset className="work-kind-field"><legend>{catalogWord("inline", "1588dd8c9e73")}</legend><div className="work-kind-list">
-      {KINDS.map((value) => { const meta = KIND_META[value]; return <button key={value} type="button" className="work-kind-option"
-        aria-pressed={kind === value} onClick={() => setKind(value)}><span className="work-kind-icon" aria-hidden="true">{meta.icon}</span>
-        <span><b>{meta.label}</b><small>{catalogWord("literal", meta.description)}</small></span><span className="work-kind-radio"><WorkIcon name={kind === value ? "radio" : "circle"} /></span></button> })}
-    </div></fieldset>
-    <label>{catalogWord("inline", "6fe38ed1ee10")}<input className="work-input" value={title} maxLength={240} onChange={(e) => setTitle(e.target.value)} /></label>
-    <VoiceTextarea label={catalogWord("literal", "8561515b8b34")} value={description} onValue={setDescription} />
-    {featureLike({ kind }) && <ReviewRequiredField id="work-new-review-required" checked={reviewRequired} disabled={busy} onChange={setReviewRequired} />}
-    <PendingPictures images={images} busy={busy} note={catalogWord("literal", "983dac4efa86")} onChange={setImages} />
-    <IssueSyncField id="work-new-issue-sync" value={issueSync} disabled={busy || sync.authorizing} onChange={setIssueSync} />
-    {sync.panel}
-    {failure && <p className="work-note" role="alert">{failure}</p>}
-    <div className="work-actions"><button className="chip on" type="submit" disabled={busy || !ready || sync.authorizing} aria-busy={busy}><ActionProgress busy={busy}>{busy ? catalogWord("literal", "aca2a4fc28ff") : catalogWord("literal", "c5d8aaa266d8")}</ActionProgress></button><button className="chip" type="button" disabled={busy} onClick={onClose}>{catalogWord("inline", "2cd0f3be8738")}</button></div>
-  </form></div>
+async function submitBoardDecision({
+  decisionID, optionID, decisions, submittingDecisionIDs, answeredDecisionIDs,
+  setDecisionAnswers, setDecisions, setItems, setCreatedItem, setOpenedItem, load,
+}: {
+  decisionID: string
+  optionID: string
+  decisions: Decision[]
+  submittingDecisionIDs: { current: Set<string> }
+  answeredDecisionIDs: { current: Set<string> }
+  setDecisionAnswers: (fn: (current: Record<string, DecisionAnswerStatus>) => Record<string, DecisionAnswerStatus>) => void
+  setDecisions: (fn: (current: Decision[]) => Decision[]) => void
+  setItems: (fn: (current: WorkV2Card[]) => WorkV2Card[]) => void
+  setCreatedItem: (fn: (current: WorkV2Item | null) => WorkV2Item | null) => void
+  setOpenedItem: (fn: (current: WorkV2Card | null) => WorkV2Card | null) => void
+  load: () => Promise<void>
+}): Promise<boolean> {
+  if (submittingDecisionIDs.current.has(decisionID) || answeredDecisionIDs.current.has(decisionID)) return false
+  const decision = decisions.find((row) => row.id === decisionID)
+  const option = decision?.options.find((row) => row.id === optionID)
+  if (!decision || !option) return false
+  submittingDecisionIDs.current.add(decisionID)
+  const base = { option: optionID, label: option.label, workID: decision.work_id ?? "", question: decision.question }
+  setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "pending" } }))
+  const confirmed = () => {
+    answeredDecisionIDs.current.add(decisionID)
+    setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "confirmed" } }))
+    setDecisions((current) => withoutAnsweredDecision(current, decisionID))
+    setItems((current) => current.map((item) => withoutAnsweredWait(item, decisionID)))
+    setCreatedItem((current) => current && withoutAnsweredWait(current, decisionID))
+    setOpenedItem((current) => current && withoutAnsweredWait(current, decisionID))
+  }
+  try {
+    await confirmDecisionAnswer(() => answerDecision(decisionID, optionID), confirmed)
+    announceWorkItemChanged(); void load(); return true
+  } catch (error) {
+    // refusal-ok: an unconfirmed send is re-read before it is called anything, and a named refusal goes to failureWords (shared.ts), which ends in failureSentence.
+    if (!(error instanceof RefusalError) || error.code === "request_in_progress") {
+      try {
+        const observed = (await readDecision(decisionID)).decision
+        if (matchingDecisionAnswer(observed, optionID)) { confirmed(); announceWorkItemChanged(); void load(); return true }
+        if (observed.state === "answered") {
+          setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "rejected", message: catalogWord("literal", "5aabeb560dbd") } }))
+          return false
+        }
+      } catch { /* A failed read cannot prove whether the POST arrived. */ }
+      setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "retry", message: catalogWord("literal", "e2379153f479") } }))
+    } else {
+      setDecisionAnswers((current) => ({ ...current, [decisionID]: { ...base, phase: "rejected", message: catalogFormat("template", "e3ac6cdc91b5", [failureWords(error)]) } }))
+    }
+    return false
+  } finally { submittingDecisionIDs.current.delete(decisionID) }
 }

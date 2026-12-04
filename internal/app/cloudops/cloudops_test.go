@@ -686,6 +686,12 @@ func TestEveryOperationIsAnsweredAsItself(t *testing.T) {
 		session: machine, name: "action:req-work-v2-complete", method: "POST", path: "/v1/work/v2/items/w1/complete",
 		body2: `{"expected_version":4,"note":"Finished by hand."}`,
 	}, {
+		word: "work.v2.unassign",
+		body: map[string]any{"type": "work.v2.unassign", "session": machine, "request": "req-work-v2-unassign", "id": "w1",
+			"item": map[string]any{"expected_version": 4}},
+		session: machine, name: "action:req-work-v2-unassign", method: "POST", path: "/v1/work/v2/items/w1/unassign",
+		body2: `{"expected_version":4}`,
+	}, {
 		word: "work.v2.seen",
 		body: map[string]any{"type": "work.v2.seen", "session": machine, "request": "req-work-v2-seen", "id": "w1",
 			"item": map[string]any{"phase": "deploying"}},

@@ -1,10 +1,22 @@
+import type { SessionRow } from "@clawdline/contract"
 import type { Decision, WorkV2Item, WorkV2Status } from "./api.js"
-import { needsPerson } from "./board-card-facts.ts"
+import { effectiveItemAttention, needsPerson } from "./board-card-facts.ts"
 
-type BoardItem = Pick<WorkV2Item, "id" | "kind" | "phase" | "area" | "closed_at" | "owner_session" | "condition" | "user_action" | "decision_id">
+type BoardItem = Pick<WorkV2Item, "id" | "kind" | "phase" | "area" | "closed_at" | "owner_session" | "condition" | "user_action" | "decision_id"> &
+  Partial<Pick<WorkV2Item, "stale_days" | "updated_at" | "project">>
+
+export interface BoardAttentionContext {
+  sessions: readonly SessionRow[]
+  nowSeconds: number
+  sessionsComplete: boolean
+}
 
 /** Presentation groups do not change the item's phase, owner or condition. */
-export function desktopBoardItems<T extends BoardItem>(items: readonly T[], decisions: readonly Pick<Decision, "work_id">[]) {
+export function desktopBoardItems<T extends BoardItem>(
+  items: readonly T[],
+  decisions: readonly Pick<Decision, "work_id">[],
+  attention?: BoardAttentionContext,
+) {
   const groups: Record<"planning" | "unassigned" | "active" | "attention" | "done", T[]> = {
     planning: [], unassigned: [], active: [], attention: [], done: [],
   }
@@ -14,9 +26,21 @@ export function desktopBoardItems<T extends BoardItem>(items: readonly T[], deci
     if (item.closed_at || item.phase === "done") {
       if (item.phase === "done") groups.done.push(item)
     } else if (item.kind === "plan" || item.area === "planning") groups.planning.push(item)
-    else if (needsPerson(item, questions.has(item.id) ? 1 : 0)) groups.attention.push(item)
-    else if (!item.owner_session && item.phase !== "assigning") groups.unassigned.push(item)
-    else groups.active.push(item)
+    else {
+      const hasQuestion = questions.has(item.id) ? 1 : 0
+      const needs = attention
+        ? effectiveItemAttention(
+          { ...item, updated_at: item.updated_at ?? 0 },
+          attention.sessions,
+          attention.nowSeconds,
+          attention.sessionsComplete,
+          hasQuestion,
+        ).needsAttention
+        : needsPerson(item, hasQuestion)
+      if (needs) groups.attention.push(item)
+      else if (!item.owner_session && item.phase !== "assigning") groups.unassigned.push(item)
+      else groups.active.push(item)
+    }
   }
   return groups
 }

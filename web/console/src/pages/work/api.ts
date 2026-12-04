@@ -47,6 +47,8 @@ export interface ProjectPlace {
   icon?: unknown
   repo?: string
   setup?: ProjectSetupEvidence
+  /** Set on the hosted Cloud console when merging places across machines. */
+  machine_id?: string
 }
 
 export interface ProjectSetupEvidence {
@@ -90,8 +92,8 @@ function query(params: Record<string, string | undefined>): string {
   return s ? "?" + s : ""
 }
 
-export const readDecisions = () => call<DecisionPage>("/v1/work/decisions")
-export const readDecision = (id: string) => call<{ decision: Decision }>(`/v1/work/decisions/${encodeURIComponent(id)}`)
+export const readDecisions = (machine?: string) => call<DecisionPage>("/v1/work/decisions" + query({ machine }))
+export const readDecision = (id: string, machine?: string) => call<{ decision: Decision }>(`/v1/work/decisions/${encodeURIComponent(id)}` + query({ machine }))
 /** The machine's real project directory: existing places it recognizes, newest first (at most forty). */
 export const readProjectPlaces = (machine?: string) => call<ProjectPlacePage>("/v1/places" + query({ machine }))
 export interface ProjectFolderPage {
@@ -208,8 +210,18 @@ export interface IssueSyncState {
   retry_at?: number
 }
 
+export interface WorkV2StepCounts {
+  total: number
+  done: number
+  open: number
+  cancelled: number
+}
+
 export interface WorkV2Item {
   id: string
+  /** Populated on the hosted Cloud console when reading across multiple machines. */
+  machine_id?: string
+  machine_name?: string
   issue_sync?: IssueSyncState
   project: WorkV2Project
   kind: WorkV2Kind
@@ -225,6 +237,7 @@ export interface WorkV2Item {
   verification?: WorkGateCompactRead | WorkGateDetailRead
   phase: WorkV2Phase
   condition: string | null
+  stale_days?: number
   user_action: string
   /** The open decision an Agent's waiting_user points at; absent otherwise. */
   decision_id?: string
@@ -256,6 +269,7 @@ export interface WorkV2Item {
   documents?: WorkV2Document[]
   images?: WorkV2Image[]
   steps?: WorkV2Step[]
+  step_counts?: WorkV2StepCounts
 }
 
 /** A list row cannot be used as an editable, fully loaded item. */
@@ -376,6 +390,7 @@ export interface HumanInterventionsV2 {
 
 export interface WorkV2Proposal {
   id: string
+  machine_id?: string
   project_id: string
   kind: WorkV2Kind
   title: string
@@ -398,32 +413,33 @@ export interface WorkV2Page {
   truncated: boolean
 }
 
-export const readWorkV2 = (projectID?: string, status: WorkV2Status = "open", search = "", cursor = "") =>
+export const readWorkV2 = (projectID?: string, status: WorkV2Status = "open", search = "", cursor = "", machine?: string) =>
   call<WorkV2Page>(
-    "/v1/work/v2/items" + query({ project: projectID, status, q: search || undefined, cursor: cursor || undefined }),
+    "/v1/work/v2/items" + query({ project: projectID, status, q: search || undefined, cursor: cursor || undefined, machine }),
   )
 /** New Cloud readers select an advertised cards word; old local daemons get one bounded fallback. */
-export const readWorkV2Cards = async (projectID?: string, status: WorkV2Status = "open", search = "", cursor = ""): Promise<WorkV2CardPage> => {
+export const readWorkV2Cards = async (projectID?: string, status: WorkV2Status = "open", search = "", cursor = "", machine?: string): Promise<WorkV2CardPage> => {
   try {
-    return await call<WorkV2CardPage>("/v1/work/v2/items" + query({ view: "cards-v1", project: projectID, status, q: search || undefined, cursor: cursor || undefined }))
+    return await call<WorkV2CardPage>("/v1/work/v2/items" + query({ view: "cards-v1", project: projectID, status, q: search || undefined, cursor: cursor || undefined, machine }))
   } catch (error) {
     if (!(error instanceof RefusalError) || !["bad_request", "unknown_command", "cloud_machine_unsupported", "cloud_feature_unavailable"].includes(error.code)) throw error
-    return readWorkV2(projectID, status, search, cursor)
+    return readWorkV2(projectID, status, search, cursor, machine)
   }
 }
 
-export const readWorkV2Item = (id: string) =>
-  call<{ ok: boolean; item: WorkV2Item }>(`/v1/work/v2/items/${id}`)
+export const readWorkV2Item = (id: string, machine?: string) =>
+  call<{ ok: boolean; item: WorkV2Item }>(`/v1/work/v2/items/${id}` + query({ machine }))
 /** The person opened this item while it showed `phase`; a Session card stops showing it as awaiting acceptance. */
-export const markWorkV2Seen = (id: string, phase: WorkV2Phase) =>
-  call<{ ok: boolean; marked: boolean }>(`/v1/work/v2/items/${id}/seen`, {
+export const markWorkV2Seen = (id: string, phase: WorkV2Phase, machine?: string) =>
+  call<{ ok: boolean; marked: boolean }>(`/v1/work/v2/items/${id}/seen` + query({ machine }), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ phase }),
   })
-export const readWorkV2Proposals = () => call<{ rows: WorkV2Proposal[]; truncated: boolean }>("/v1/work/v2/proposals?state=pending")
-export const resolveWorkV2Proposal = (id: string, decision: "accept" | "reject") =>
-  mutate<unknown>(`/v1/work/v2/proposals/${id}/${decision}`, {})
+export const readWorkV2Proposals = (machine?: string) =>
+  call<{ rows: WorkV2Proposal[]; truncated: boolean }>("/v1/work/v2/proposals" + query({ state: "pending", machine }))
+export const resolveWorkV2Proposal = (id: string, decision: "accept" | "reject", machine?: string) =>
+  mutate<unknown>(`/v1/work/v2/proposals/${id}/${decision}` + query({ machine }), {})
 
 export type CreateWorkV2Body = {
   project_id: string
@@ -437,11 +453,11 @@ export type CreateWorkV2Body = {
   issue_sync?: IssueSyncChoice
 }
 
-export const createWorkV2 = (body: CreateWorkV2Body, key?: string) =>
-  decide<{ item: WorkV2Item }>("/v1/work/v2/items", body, key)
+export const createWorkV2 = (body: CreateWorkV2Body, key?: string, machine?: string) =>
+  decide<{ item: WorkV2Item }>("/v1/work/v2/items" + query({ machine }), body, key)
 
 export const assignWorkV2 = (item: WorkV2Item, terminalID: string, issueSync?: IssueSyncChoice) =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/assign`, {
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/assign` + query({ machine: item.machine_id }), {
     expected_version: item.version,
     mode: "existing_session",
     terminal_id: terminalID,
@@ -450,7 +466,7 @@ export const assignWorkV2 = (item: WorkV2Item, terminalID: string, issueSync?: I
 
 /** `persona` is sent only when one was chosen: a new Session with none is the Session it always was. */
 export const assignNewWorkV2 = (item: WorkV2Item, assistant: Assistant, persona?: string, model = "default", issueSync?: IssueSyncChoice) =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/assign`, {
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/assign` + query({ machine: item.machine_id }), {
     expected_version: item.version,
     mode: "new_session",
     assistant,
@@ -496,7 +512,7 @@ export const suggestPersonaWorkV2 = (item: WorkV2Item) =>
   })
 
 export const remindWorkV2 = (item: WorkV2Item) =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/remind`, {
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/remind` + query({ machine: item.machine_id }), {
     expected_version: item.version,
   })
 
@@ -507,7 +523,7 @@ export const remindWorkV2 = (item: WorkV2Item) =>
  * `base` is sent only to a machine whose API level knows it (edit-request.ts).
  */
 export const editWorkV2 = (item: WorkV2Item, title: string, description: string, acceptance?: string, based?: WorkV2EditBase) =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}`, editWorkV2Body(item, title, description, acceptance, based), "PATCH")
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}` + query({ machine: item.machine_id }), editWorkV2Body(item, title, description, acceptance, based), "PATCH")
 
 /** The editable fields a draft changed from its base that the live item also changed, to a different value. */
 export function editConflictFields(base: WorkV2Item, live: WorkV2Item, title: string, description: string): ("title" | "description")[] {
@@ -519,7 +535,7 @@ export function editConflictFields(base: WorkV2Item, live: WorkV2Item, title: st
 
 /** The person's one-press "Needs independent review" choice on a Feature; nothing else on the item changes. */
 export const setWorkV2ReviewRequired = (item: WorkV2Item, required: boolean) =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}`, {
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}` + query({ machine: item.machine_id }), {
     expected_version: item.version,
     review_required: required,
   }, "PATCH")
@@ -545,7 +561,7 @@ export const purgeWorkGate = (itemID: string, expectedVersion: number, sha256: s
   })
 
 export const convertWorkV2 = (item: WorkV2Item, kind: WorkV2ExecutableKind | "plan") =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/convert`, {
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/convert` + query({ machine: item.machine_id }), {
     expected_version: item.version,
     kind,
   })
@@ -554,7 +570,7 @@ export const convertWorkV2 = (item: WorkV2Item, kind: WorkV2ExecutableKind | "pl
 // To the person it is Delete: the item leaves the Board and its Session to-do
 // immediately, while Clawdline retains why an assigned item disappeared.
 export const deleteWorkV2 = (item: WorkV2Item) =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/cancel`, {
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/cancel` + query({ machine: item.machine_id }), {
     expected_version: item.version,
     reason: "Deleted by the person from the Board.",
   })
@@ -562,7 +578,13 @@ export const deleteWorkV2 = (item: WorkV2Item) =>
 // The person's override: closes the item as done without the evidence an
 // owning Session must give, whatever its steps say.
 export const completeWorkV2 = (item: WorkV2Item) =>
-  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/complete`, {
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/complete${query({ machine: item.machine_id })}`, {
+    expected_version: item.version,
+  })
+
+/** Releases the current owner and returns the item to unassigned. */
+export const unassignWorkV2 = (item: Pick<WorkV2Item, "id" | "version" | "machine_id">) =>
+  mutate<{ item: WorkV2Item }>(`/v1/work/v2/items/${item.id}/unassign${query({ machine: item.machine_id })}`, {
     expected_version: item.version,
   })
 

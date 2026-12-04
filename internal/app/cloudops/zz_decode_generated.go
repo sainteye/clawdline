@@ -358,6 +358,7 @@ var generatedDecoders = map[string]genDecoder{
 	"work.v2.todo-action":                         genDecodeWorkV2TodoAction,
 	"work.v2.todo-create":                         genDecodeWorkV2TodoCreate,
 	"work.v2.todo-image-create":                   genDecodeWorkV2TodoImageCreate,
+	"work.v2.unassign":                            genDecodeWorkV2Unassign,
 	"workflow-settings":                           genDecodeWorkflowSettings,
 	"workflow-settings-update":                    genDecodeWorkflowSettingsUpdate,
 }
@@ -9393,6 +9394,30 @@ func genDecodeWorkV2TodoImageCreate(b body) (plan, LocalRequest, bool) {
 		p.target = genText(v)
 	}
 	path := "/v1/work/v2/session-todos/" + segment(genText(b["terminal"])) + "/" + segment(genText(b["id"])) + "/images"
+	req := LocalRequest{Method: "POST", Path: path}
+	req.Header = asDevice()
+	req.Body = b.genObject("item")
+	return p, req, true
+}
+
+// genDecodeWorkV2Unassign is the `work.v2.unassign` row's decode.
+func genDecodeWorkV2Unassign(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "id", "item", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("id", genRule{kind: "string", nonEmpty: true, maxBytes: 256}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("item", genRule{kind: "object", maxBytes: 98304}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := actionPlan(b, false)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/work/v2/items/" + segment(genText(b["id"])) + "/unassign"
 	req := LocalRequest{Method: "POST", Path: path}
 	req.Header = asDevice()
 	req.Body = b.genObject("item")

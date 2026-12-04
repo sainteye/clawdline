@@ -1185,6 +1185,12 @@ test("Work v2 person actions keep their exact route subject and body across Clou
     id: "w1", item: { expected_version: 6 },
   }, "action"])
 
+  const unassigned = await reader.fetch("/v1/work/v2/items/w1/unassign?machine=mac-b", post({ expected_version: 7 }))
+  assert.equal(unassigned.status, 200)
+  assert.deepEqual(client.calls.pop(), ["_machineRequest", "mac-b", "work.v2.unassign", {
+    id: "w1", item: { expected_version: 7 },
+  }, "action"])
+
   for (const phase of ["deploying", "done"]) {
     const seen = await reader.fetch("/v1/work/v2/items/w1/seen", post({ phase }))
     assert.equal(seen.status, 200, phase)

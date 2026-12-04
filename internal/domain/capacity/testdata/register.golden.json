@@ -22806,6 +22806,26 @@
   },
   {
     "Register": "daemon",
+    "Name": "work.implementing_stale_seconds",
+    "Class": "observation",
+    "Unit": "seconds",
+    "Limit": 259200,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "notice"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/work.ImplementingStaleSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "work.issue_sync_device_flow_seconds",
     "Class": "buffer",
     "Unit": "seconds",

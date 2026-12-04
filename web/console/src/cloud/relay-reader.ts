@@ -24,6 +24,7 @@
 // without a page (`relay-reader.test.ts`).
 import type { CarriedWord, CarryTable } from "./carry.js"
 import { readPersonaDisplay } from "./persona-cache.ts"
+import { readWorkV2ItemsRoute } from "./relay-work-read.ts"
 import { readSquadSessionSnapshots } from "./squad-session-snapshots.ts"
 import { usageOverviewQuery } from "./carry.ts"
 import { isUnopenedRead, unopenedMachine } from "./unopened-read.ts"
@@ -1121,8 +1122,8 @@ export class RelayReader {
         return await this.machineRead(init?.signal, method, path, "work.v2.gate-export", { id: gateExport })
       }
       if (workItem) {
-        this.only(url, path)
-        return await this.machineRead(init?.signal, method, path, "work.v2.item", { id: workItem })
+        const q = this.only(url, path, "machine")
+        return await this.machineRead(init?.signal, method, path, "work.v2.item", { id: workItem }, q.machine || undefined)
       }
       switch (path) {
         case "/v1/voice/copilot-github-changes": {
@@ -1433,54 +1434,25 @@ export class RelayReader {
           return await this.machineRead(init?.signal, method, path, "work.proposals", { project: q.project ?? "" })
         }
         case "/v1/work/decisions": {
-          this.only(url, path)
-          return await this.machineRead(init?.signal, method, path, "work.decisions", {})
+          const q = this.only(url, path, "machine")
+          return await this.machineRead(init?.signal, method, path, "work.decisions", {}, q.machine || undefined)
         }
         case "/v1/work/digests": {
           const q = this.only(url, path, "kind")
           return await this.machineRead(init?.signal, method, path, "work.digests", { kind: q.kind ?? "" })
         }
-        case "/v1/work/v2/items": {
-          const q = this.only(url, path, "project", "status", "q", "cursor", "view")
-          if (q.view && q.view !== "cards-v1") return this.refuse(method, path, 400, "bad_request", "Unknown board query field.")
-          let project = q.project ?? ""
-          if (project) {
-            const client = this.connected()
-            if (typeof client._place !== "function") {
-              throw Object.assign(new Error("the Cloud client cannot resolve this Project"), {
-                code: "cloud_not_carried", status: 501,
-              })
-            }
-            const place = client._place(project)
-            if (place.machine !== this.machine) {
-              throw Object.assign(new Error("this Project belongs to another machine"), {
-                code: "cloud_project_machine_mismatch", status: 409,
-              })
-            }
-            project = place.id
-          }
-          // A new word keeps the old exact-key decoders untouched. Unknown
-          // capability uses the legacy read; a later live descriptor can opt in.
-          if (q.view === "cards-v1" && this.machineImplements("work.v2.cards")) {
-            return await this.machineRead(init?.signal, method, path, "work.v2.cards", {
-              project, status: q.status ?? "open", query: q.q ?? "", ...(q.cursor ? { cursor: q.cursor } : {}),
-            })
-          }
-          // Keep the first page's older body exact: daemons from before Board
-          // pagination reject an extra empty cursor instead of ignoring it.
-          if (q.status !== undefined || q.q !== undefined) {
-            return await this.machineRead(init?.signal, method, path, "work.v2.search", {
-              project, status: q.status ?? "open", query: q.q ?? "",
-              ...(q.cursor ? { cursor: q.cursor } : {}),
-            })
-          }
-          return await this.machineRead(init?.signal, method, path, "work.v2.items", {
-            project, ...(q.cursor ? { cursor: q.cursor } : {}),
-          })
-        }
+        case "/v1/work/v2/items":
+          return await readWorkV2ItemsRoute({
+            machine: this.machine,
+            only: (u, p, ...a) => this.only(u, p, ...a),
+            refuse: (m, p, s, c, d) => this.refuse(m, p, s, c, d),
+            connected: () => this.connected(),
+            machineImplements: (w, m) => this.machineImplements(w, m),
+            machineRead: (sig, m, p, w, b, mach) => this.machineRead(sig, m, p, w, b, mach),
+          }, url, path, method, init?.signal)
         case "/v1/work/v2/proposals": {
-          const q = this.only(url, path, "state")
-          return await this.machineRead(init?.signal, method, path, "work.v2.proposals", { state: q.state ?? "" })
+          const q = this.only(url, path, "state", "machine")
+          return await this.machineRead(init?.signal, method, path, "work.v2.proposals", { state: q.state ?? "" }, q.machine || undefined)
         }
         case "/v1/projects": {
           // This daemon's Project catalog, which the Projects page reads as

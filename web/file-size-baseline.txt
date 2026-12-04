@@ -3,12 +3,12 @@
 # A shrink does not fail. Remove a line when its file is gone or fits;
 # --tighten lowers every ceiling to the current length.
 web/console/src/App.tsx	1561
-web/console/src/cloud/CloudGate.tsx	3230
+web/console/src/cloud/CloudGate.tsx	3223
 web/console/src/cloud/admin/health/words.ts	2529
 web/console/src/cloud/project-assistants.ts	1194
-web/console/src/cloud/relay-reader.ts	3488
-web/console/src/cloud/relay-writer.ts	2972
-web/console/src/cloud/status-client.js	1734
+web/console/src/cloud/relay-reader.ts	3460
+web/console/src/cloud/relay-writer.ts	2910
+web/console/src/cloud/status-client.js	1731
 web/console/src/legacy/js/net/cloud-boot.js	1475
 web/console/src/legacy/js/net/cloud-client.js	4751
 web/console/src/legacy/js/net/cloud-viewer-events.js	1096
@@ -17,11 +17,11 @@ web/console/src/next-strings.ts	6716
 web/console/src/overlays/info.ts	1243
 web/console/src/pages/schedules.tsx	3041
 web/console/src/pages/settings/window/SettingsWindow.tsx	1367
-web/console/src/pages/work/WorkV2.tsx	1771
+web/console/src/pages/work/WorkV2.tsx	1742
 web/console/src/realtime/realtime-copilot.ts	2410
 web/console/src/session/Composer.tsx	1063
-web/console/src/session/Detail.tsx	1208
+web/console/src/session/Detail.tsx	1204
 web/console/src/session/SessionBoards.tsx	1066
-web/console/src/session/Snippets.tsx	1149
+web/console/src/session/Snippets.tsx	1148
 web/console/src/session/Start.tsx	1553
 web/console/src/session/Transcript.tsx	2209

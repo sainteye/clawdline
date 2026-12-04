@@ -56,6 +56,7 @@ import { afterForget, forgetMachine, honestyIsOurs, type ForgetOutcome } from ".
 import { NAME_MAX, renameMachine, type RenameOutcome } from "./rename.js"
 import { setAccountMachines, setAccountRosterStatus, setMachineForgetting, setMachinePairing } from "../legacy/devices-bridge.js"
 import { setMachineManager } from "./machine-manager.js"
+import { prepareAllMachinesScope, publishBoardMachineSwitch, selectConsoleMachine } from "./board-machine-switch.js"
 import { setOwnerDiagnosticsSource } from "./health-owner/source.js"
 import { ownerDiagnostics } from "./health-owner/client.js"
 import { forgetHandovers, handover, heldMasterKeyFor, watchIdentityPairing, type HandoverSession } from "./health-owner/handover.js"
@@ -1391,6 +1392,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       },
       invited: () => Boolean((session.current as { invited?: unknown } | null)?.invited),
       headerMachine: () => headerMachine.current,
+      selectMachine: selectConsoleMachine,
       pair: (id, approvedName, instaBox) => {
         if (id === null) { openPairingRef.current(null); return }
         const known = machinesRef.current?.find((m) => m.id === id)
@@ -1960,19 +1962,10 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
 
   const openAllSessions = () => {
     closeSwitcher()
-    // Every machine is this tab's choice now, so the one machine it chose
-    // before is not: leaving it recorded would reopen that machine alone on
-    // the next load from any address but this one.
-    try {
-      sessionStorage.removeItem(CHOSEN + (who?.account ?? ""))
-    } catch {
-      /* a tab that cannot forget still shows the fleet until it is reloaded */
-    }
-    history.pushState({ view: "all-machines" }, "", "#all-machines")
-    setFleetScope(true)
-    setFleetTarget(null)
-    listMachines()
+    prepareAllMachinesScope(CHOSEN + (who?.account ?? ""), location.hash)
+    setFleetScope(true); setFleetTarget(null); listMachines()
   }
+  publishBoardMachineSwitch(quickMachines, openAllSessions, switchMachine)
 
   /**
    * A Session that has just been started, now that its row names an execution.

@@ -2,7 +2,12 @@ import { localizedLiteralMap } from "../../catalog.ts"
 import { catalogFormat } from "../../catalog.ts"
 import { catalogWord } from "../../catalog.ts"
 import type { SessionRow } from "@clawdline/contract"
-import type { WorkV2Item } from "./api.js"
+import type { WorkV2Item, WorkV2Step, WorkV2StepCounts } from "./api.js"
+
+/** Quiet window (3 days) matching internal/domain/work.ImplementingStaleSecondsLimit. */
+export const IMPLEMENTING_STALE_SECONDS = 3 * 24 * 60 * 60
+
+const EXECUTING_PHASES = new Set<WorkV2Item["phase"]>(["implementing", "verifying", "merging", "deploying"])
 
 const CONDITIONS: Record<string, string> = localizedLiteralMap({
   blocked: "4fefeb9ea924",
@@ -16,11 +21,144 @@ const CONDITIONS: Record<string, string> = localizedLiteralMap({
 
 export function conditionWords(item: { condition: WorkV2Item["condition"]; project: { available: boolean } }): string {
   if (!item.project.available) return catalogWord("literal", "aa5b220d59fe")
+  if (item.condition === "stale") return catalogWord("work", "conditionStale")
   return item.condition ? CONDITIONS[item.condition] ?? catalogWord("literal", "4a8cf314ecbe") : catalogWord("literal", "3b46754552ca")
 }
 
 export function needsPerson(item: Pick<WorkV2Item, "condition" | "user_action" | "decision_id">, decisionCount: number): boolean {
   return !!item.condition || !!item.user_action || !!item.decision_id || decisionCount > 0
+}
+
+export type EffectiveOwnerState = "working" | "online" | "ended" | "none" | "unknown"
+
+export interface EffectiveItemAttention {
+  condition: string | null
+  staleDays: number
+  ownerState: EffectiveOwnerState
+  needsAttention: boolean
+  reasonText: string
+}
+
+/**
+ * Derive live attention state for a Board item. Prefers daemon-provided
+ * `condition` and `stale_days`, and falls back to the same 3-day quiet window
+ * and complete-inventory owner check for older daemons. Never overrides an
+ * explicit wait (`waiting_user`), deliberate block (`blocked`), terminal item,
+ * plan, or actively working Session.
+ */
+export function effectiveItemAttention(
+  item: Pick<WorkV2Item, "kind" | "phase" | "condition" | "stale_days" | "user_action" | "decision_id" | "owner_session" | "updated_at" | "closed_at"> & {
+    project?: { available: boolean }
+  },
+  sessions: readonly SessionRow[],
+  nowSeconds: number,
+  sessionsComplete: boolean,
+  decisionCount = 0,
+): EffectiveItemAttention {
+  const owner = item.owner_session ? sessions.find((s) => s.sessionId === item.owner_session) : undefined
+  let ownerState: EffectiveOwnerState = "none"
+  if (item.owner_session) {
+    if (owner) {
+      if (owner.source?.freshness === "current" && owner.state === "working") ownerState = "working"
+      else if (owner.source?.freshness === "current" && ["waiting", "idle"].includes(owner.state)) ownerState = "online"
+      else ownerState = "unknown"
+    } else if (item.condition === "owner_offline") {
+      ownerState = "ended"
+    } else if (sessionsComplete && item.updated_at > 0 && nowSeconds - item.updated_at >= 60) {
+      ownerState = "ended"
+    } else {
+      ownerState = "unknown"
+    }
+  }
+
+  if (item.closed_at || item.phase === "done" || item.phase === "cancelled" || item.kind === "plan" || item.phase === "created" || item.phase === "assigning") {
+    const cond = item.condition ?? null
+    const needs = !item.closed_at && item.phase !== "done" && item.phase !== "cancelled" && needsPerson(item, decisionCount)
+    return {
+      condition: cond,
+      staleDays: 0,
+      ownerState,
+      needsAttention: needs,
+      reasonText: cond ? conditionWords({ condition: cond, project: item.project ?? { available: true } }) : "",
+    }
+  }
+
+  // Respect explicit waits/blocks/conditions other than our derived ones.
+  if ((item.condition && item.condition !== "stale" && item.condition !== "owner_offline") || item.decision_id || item.user_action) {
+    const cond = item.condition ?? null
+    return {
+      condition: cond,
+      staleDays: 0,
+      ownerState,
+      needsAttention: true,
+      reasonText: cond ? conditionWords({ condition: cond, project: item.project ?? { available: true } }) : "",
+    }
+  }
+
+  let staleDays = typeof item.stale_days === "number" && item.stale_days > 0 ? item.stale_days : 0
+  if (staleDays === 0 && EXECUTING_PHASES.has(item.phase) && ownerState !== "working" && item.updated_at > 0 && nowSeconds > item.updated_at) {
+    const elapsed = nowSeconds - item.updated_at
+    if (elapsed >= IMPLEMENTING_STALE_SECONDS) {
+      staleDays = Math.floor(elapsed / 86_400)
+    }
+  }
+
+  let condition: string | null = item.condition ?? null
+  if (item.owner_session && ownerState === "ended") {
+    condition = "owner_offline"
+  } else if (staleDays > 0 && ownerState !== "working") {
+    condition = "stale"
+  } else if (condition === "stale" && ownerState === "working") {
+    condition = null
+    staleDays = 0
+  }
+
+  let reasonText = ""
+  if (condition === "owner_offline" && staleDays > 0) {
+    reasonText = catalogFormat("work", "attentionOwnerEndedStale", [staleDays])
+  } else if (condition === "owner_offline") {
+    reasonText = catalogWord("work", "attentionOwnerEnded")
+  } else if (condition === "stale" && staleDays > 0) {
+    reasonText = catalogFormat("work", "attentionStaleDays", [staleDays])
+  } else if (condition) {
+    reasonText = conditionWords({ condition, project: item.project ?? { available: true } })
+  }
+
+  return {
+    condition,
+    staleDays,
+    ownerState,
+    needsAttention: Boolean(condition) || decisionCount > 0,
+    reasonText,
+  }
+}
+
+export function stepProgressWords(item: { step_counts?: WorkV2StepCounts; steps?: readonly Pick<WorkV2Step, "done" | "status" | "cancelled_at">[] }): string {
+  let total = item.step_counts?.total ?? 0
+  let done = item.step_counts?.done ?? 0
+  let open = item.step_counts?.open ?? 0
+  if (total === 0 && item.steps?.length) {
+    total = item.steps.length
+    for (const step of item.steps) {
+      const cancelled = step.status === "cancelled" || !!step.cancelled_at
+      if (cancelled) continue
+      if (step.status === "done" || step.done) done++
+      else open++
+    }
+  }
+  if (total === 0) return ""
+  return open > 0
+    ? catalogFormat("work", "stepProgressOpen", [done, total, open])
+    : catalogFormat("work", "stepProgress", [done, total])
+}
+
+export function ownerStateBadgeWords(ownerState: EffectiveOwnerState): string {
+  switch (ownerState) {
+    case "working": return catalogWord("work", "ownerStateWorking")
+    case "online": return catalogWord("work", "ownerStateOnline")
+    case "ended": return catalogWord("work", "ownerStateEnded")
+    default: return ""
+  }
 }
 
 /**

@@ -76,6 +76,9 @@ func (s *Server) workCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.WorkCardDescriptionRunes: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-card description preview; complete text remains on the one-item read"}
 		},
+		capacity.WorkImplementingStaleSeconds: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "quiet window before an executing Board item surfaces as stale; no retained buffer"}
+		},
 		capacity.WorkListPageRows: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-answer Board page; later rows remain behind next_cursor"}
 		},

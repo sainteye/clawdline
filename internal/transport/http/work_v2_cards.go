@@ -47,6 +47,12 @@ func workV2CardOf(i workV2ItemWire) map[string]any {
 	if i.NoDeploymentReason != "" {
 		out["no_deployment_reason"] = i.NoDeploymentReason
 	}
+	if i.StaleDays > 0 {
+		out["stale_days"] = i.StaleDays
+	}
+	if i.StepCounts != nil && i.StepCounts.Total > 0 {
+		out["step_counts"] = i.StepCounts
+	}
 	if i.NoLandingReason != "" {
 		out["no_landing_reason"] = i.NoLandingReason
 	}

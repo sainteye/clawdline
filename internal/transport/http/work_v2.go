@@ -16,6 +16,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/persona"
+	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/domain/work"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -67,6 +68,7 @@ type workV2ItemWire struct {
 	AcceptanceDigest   string            `json:"acceptance_digest"`
 	Phase              string            `json:"phase"`
 	Condition          *string           `json:"condition"`
+	StaleDays          int64             `json:"stale_days,omitempty"`
 	UserAction         string            `json:"user_action"`
 	// DecisionID is the open decision a waiting_user points at; absent when
 	// the item waits on nothing, or on a user_action the daemon wrote.
@@ -112,6 +114,7 @@ type workV2ItemWire struct {
 	Documents         []workV2DocumentWire       `json:"documents,omitempty"`
 	Images            []workV2ImageWire          `json:"images"`
 	Steps             []workV2StepWire           `json:"steps,omitempty"`
+	StepCounts        *workV2StepCountsWire      `json:"step_counts,omitempty"`
 	Events            []workV2EventWire          `json:"events,omitempty"`
 }
 
@@ -355,31 +358,7 @@ type workV2ProjectCatalog map[string]workV2ProjectWire
 // snapshot before opening a work transaction, then response projection is a
 // pure mapping over the committed view and this immutable catalog.
 func (s *Server) workV2Projects(ctx context.Context) workV2ProjectCatalog {
-	out := workV2ProjectCatalog{}
-	for _, p := range s.projectReaders().places.List(s.liveDirectories(ctx), 40) {
-		canonical := filepath.Clean(p.Path)
-		if p.ProjectKey != "" {
-			canonical = p.ProjectKey
-		}
-		if projects.MayInspectInBackground(p.Path) {
-			var ok bool
-			canonical, ok = projects.CanonicalProjectKey(p.Path)
-			if !ok {
-				continue
-			}
-		}
-		label := p.Label
-		if label == "" {
-			label = filepath.Base(canonical)
-		}
-		mark := icon.Generated(canonical)
-		if s.icons != nil {
-			mark = s.icons.For(canonical)
-		}
-		out[p.ID] = workV2ProjectWire{ID: p.ID, Label: label, Path: canonical,
-			Icon: wireIcon(mark), Available: true}
-	}
-	return out
+	return s.workV2ProjectsFrom(s.liveProjectSessions(ctx))
 }
 
 func (s *Server) workV2Project(ctx context.Context, id string) (workV2ProjectWire, bool) {
@@ -392,12 +371,11 @@ func (s *Server) workV2Project(ctx context.Context, id string) (workV2ProjectWir
 	return p, ok
 }
 
-func (s *Server) workV2ItemProjector(ctx context.Context) func(app.WorkV2View) workV2ItemWire {
-	catalog := s.workV2Projects(ctx)
-	return func(v app.WorkV2View) workV2ItemWire { return s.workV2ItemOf(catalog, v) }
+func (s *Server) workV2ItemOf(catalog workV2ProjectCatalog, v app.WorkV2View) workV2ItemWire {
+	return s.workV2ItemWithSessions(catalog, session.Inventory{}, nil, time.Now(), v)
 }
 
-func (s *Server) workV2ItemOf(catalog workV2ProjectCatalog, v app.WorkV2View) workV2ItemWire {
+func (s *Server) workV2ItemWithSessions(catalog workV2ProjectCatalog, inv session.Inventory, liveOwners map[string]work.OwnerLiveness, now time.Time, v app.WorkV2View) workV2ItemWire {
 	i := v.Item
 	p, ok := catalog[i.ProjectID]
 	if !ok {
@@ -405,9 +383,18 @@ func (s *Server) workV2ItemOf(catalog workV2ProjectCatalog, v app.WorkV2View) wo
 		p = workV2ProjectWire{ID: i.ProjectID, Label: label, Path: i.ProjectPath,
 			Icon: wireIcon(icon.Generated(i.ProjectPath))}
 	}
+	effectiveCond, staleDays := work.EffectiveCondition(i, ownerLivenessFor(i, inv, liveOwners, now), now)
+	var stepCounts *workV2StepCountsWire
+	if v.StepCounts.Total > 0 {
+		stepCounts = &workV2StepCountsWire{
+			Total: v.StepCounts.Total, Done: v.StepCounts.Done,
+			Open: v.StepCounts.Open, Cancelled: v.StepCounts.Cancelled,
+		}
+	}
 	out := workV2ItemWire{ID: i.ID, Project: p, Kind: string(i.Kind), Title: i.Title, Description: i.Description,
 		AcceptanceCriteria: i.AcceptanceCriteria, AcceptanceVersion: i.AcceptanceVersion, AcceptanceDigest: i.AcceptanceDigest,
-		Phase: string(i.Phase), Condition: optionalString(string(i.Condition)), UserAction: i.UserAction, DecisionID: i.DecisionID, Area: i.Area(),
+		Phase: string(i.Phase), Condition: optionalString(string(effectiveCond)), StaleDays: staleDays,
+		UserAction: i.UserAction, DecisionID: i.DecisionID, Area: i.Area(),
 		DeploymentPolicy: string(i.DeploymentPolicy), ReviewRequired: i.ReviewRequired, OwnerSession: optionalString(i.OwnerSession),
 		CreatedBy: i.CreatedBy, CreatedAt: i.CreatedAt.Unix(), UpdatedAt: i.UpdatedAt.Unix(),
 		ClosedAt: optionalUnix(i.ClosedAt), Cycle: i.Cycle, GateSnapshotCycle: i.GateSnapshotCycle,
@@ -416,7 +403,7 @@ func (s *Server) workV2ItemOf(catalog workV2ProjectCatalog, v app.WorkV2View) wo
 		NoLandingReason: v.CardProgress.NoLandingReason, Landings: recordedLandingsWire(v.Landings),
 		GateSnapshotAt: optionalUnix(i.GateSnapshotAt), PlanningGate: i.PlanningGate, VerifyGate: i.VerifyGate,
 		Version: i.Version, ParentID: i.ParentID, Images: make([]workV2ImageWire, 0, len(v.Images)),
-		IssueSync: issueSyncWireOf(v.IssueLink)}
+		StepCounts: stepCounts, IssueSync: issueSyncWireOf(v.IssueLink)}
 	if v.Gate != nil {
 		out.Verification = v.Gate
 	} else if v.GateCompact != nil {

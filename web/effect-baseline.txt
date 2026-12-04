@@ -46,6 +46,9 @@ web/console/src/codegraph/CodeGraphViewer.tsx	1	0	1
 web/console/src/codegraph/SigmaGraph.tsx	2	0	1
 web/console/src/community/Community.tsx	2	0	0
 web/console/src/community/hooks.ts	3	0	0
+web/console/src/computer/ComputerGlobalOverlay.tsx	2	0	0
+web/console/src/computer/ComputerPanel.tsx	1	0	0
+web/console/src/computer/machine.ts	1	0	0
 web/console/src/doctor/DoctorBlock.tsx	2	0	0
 web/console/src/door/Door.tsx	9	1	3
 web/console/src/legacy/js/core/visibility.js	0	1	0
@@ -112,10 +115,11 @@ web/console/src/pages/voice-assistant.tsx	1	0	0
 web/console/src/pages/work/CompleteWorkDialog.tsx	1	0	0
 web/console/src/pages/work/DesktopBoard.tsx	2	0	0
 web/console/src/pages/work/IssueSync.tsx	2	0	1
+web/console/src/pages/work/NewWorkModal.tsx	1	0	0
 web/console/src/pages/work/ReferencePictures.tsx	1	0	0
 web/console/src/pages/work/TokenBill.tsx	1	0	0
 web/console/src/pages/work/VoiceTextarea.tsx	1	0	0
-web/console/src/pages/work/WorkV2.tsx	16	0	5
+web/console/src/pages/work/WorkV2.tsx	15	0	5
 web/console/src/pages/work/board-motion.ts	2	0	0
 web/console/src/pages/work/useReferenceImage.ts	2	0	2
 web/console/src/project-assistants/ArtifactRename.tsx	2	0	0
@@ -141,6 +145,7 @@ web/console/src/project-assistants/CharterPage.tsx	8	0	3
 web/console/src/project-assistants/CharterPlaybooks.tsx	3	0	0
 web/console/src/project-assistants/CharterWorkflow.tsx	2	0	0
 web/console/src/project-assistants/Chat.tsx	10	0	0
+web/console/src/project-assistants/ChatFind.tsx	3	0	0
 web/console/src/project-assistants/ChatJump.tsx	1	0	0
 web/console/src/project-assistants/ChatModel.tsx	1	0	0
 web/console/src/project-assistants/ChatRows.tsx	2	0	2

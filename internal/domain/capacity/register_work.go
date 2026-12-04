@@ -7,6 +7,17 @@ func workBounds() []Entry {
 			Limit: 200, AtLimit: EvictOldest, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/http.workV2CardDescriptionRunesLimit"}},
 		{
+			// Quiet window after which an actively executing Board item with no
+			// progress (and not waiting on the person, blocked, or actively
+			// working) is surfaced as stale under Needs attention. Matches the
+			// existing three-quiet-days convention (ClosureAsk).
+			Name: WorkImplementingStaleSeconds, Class: Observation, Unit: Seconds,
+			Limit: 259_200, AtLimit: EvictOldest,
+			Told:      []Channel{Diagnostics, Notice},
+			EvictedBy: Daemon,
+			Sources:   []string{"internal/domain/work.ImplementingStaleSecondsLimit"},
+		},
+		{
 			// Open work items (design-decisions T3): on the board and not
 			// closed, or planned in the Backlog. Each is a person's plan or
 			// a commitment somebody made, so nothing is let go at the limit:

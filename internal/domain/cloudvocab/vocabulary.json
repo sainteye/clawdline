@@ -13422,6 +13422,20 @@
       "decode": {"reply": "action", "fields": {"terminal": {"type": "string", "non_empty": true, "max_bytes": 256, "into": "target"}, "id": {"type": "string", "non_empty": true, "max_bytes": 256}, "item": {"type": "object", "max_bytes": 18874368, "copies": {"max_bytes": "workV2CloudImageBodyLimit"}}}, "route": {"path": "/v1/work/v2/session-todos/{terminal}/{id}/images", "body": {"object": "item"}}}
     },
     {
+      "op": "work.v2.unassign",
+      "kind": "command",
+      "write_gate": true,
+      "console": "carried",
+      "console_route": "POST /v1/work/v2/items/{id}/unassign",
+      "console_seam": "writer",
+      "local": {"method": "POST", "device": true},
+      "example": {"id": "w1", "item": {"expected_version": 4}, "request": "req", "session": "__clawdline_machine__"},
+      "shapes": [
+        {"body": ["id", "item", "request", "session"], "path": "/v1/work/v2/items/{id}/unassign", "local_body": ["expected_version"]}
+      ],
+      "decode": {"reply": "action", "fields": {"id": {"type": "string", "non_empty": true, "max_bytes": 256}, "item": {"type": "object", "max_bytes": 98304, "copies": {"max_bytes": "workV2CloudBodyLimit"}}}, "route": {"path": "/v1/work/v2/items/{id}/unassign", "body": {"object": "item"}}}
+    },
+    {
       "op": "workflow-settings",
       "kind": "read",
       "write_gate": false,

@@ -36,6 +36,8 @@ export interface MachineManager {
   invited?(): boolean
   /** The machine the header has chosen, or null for "All machines". */
   headerMachine?(): string | null
+  /** Switch the Cloud console to one machine, or null for "All machines", staying on the Board when already there. */
+  selectMachine?(machineID: string | null): void
 }
 
 let installed: MachineManager | null = null

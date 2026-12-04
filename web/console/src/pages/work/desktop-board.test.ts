@@ -79,3 +79,16 @@ test("desktop completion reads are independent of every phone status selection",
     assert.equal(boardReadStatus(false, true, phoneStatus), phoneStatus)
   }
 })
+
+test("stale implementing items and items whose owner session ended move automatically into Needs attention", () => {
+  const now = 1_800_000_000
+  const staleRow = item("stale-one", { phase: "implementing", area: "implementing", owner_session: "s-ended", updated_at: now - 31 * 86_400 })
+  const freshRow = item("fresh-one", { phase: "implementing", area: "implementing", owner_session: "s-live", updated_at: now - 3_600 })
+  const grouped = desktopBoardItems([staleRow, freshRow], [], {
+    sessions: [{ sessionId: "s-live", state: "idle", source: { freshness: "current" } } as never],
+    nowSeconds: now,
+    sessionsComplete: true,
+  })
+  assert.deepEqual(grouped.attention.map((row) => row.id), ["stale-one"])
+  assert.deepEqual(grouped.active.map((row) => row.id), ["fresh-one"])
+})

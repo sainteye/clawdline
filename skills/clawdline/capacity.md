@@ -1164,6 +1164,7 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `work.image_bytes_total` | 536870912 | `bytes` | `refuse` | `diagnostics, sender, health` | — |
 | `work.image_request_body_bytes` | 18874368 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `work.images_per_item` | 6 | `rows` | `refuse` | `diagnostics, sender, health` | — |
+| `work.implementing_stale_seconds` | 259200 | `seconds` | `evict_oldest` | `diagnostics, notice` | — |
 | `work.issue_sync_device_flow_seconds` | 900 | `seconds` | `refuse` | `diagnostics, sender` | — |
 | `work.issue_sync_jira_credential_bytes` | 16384 | `bytes` | `refuse` | `diagnostics, sender` | — |
 | `work.issue_sync_jira_projects` | 100 | `rows` | `evict_oldest` | `diagnostics, sender` | — |

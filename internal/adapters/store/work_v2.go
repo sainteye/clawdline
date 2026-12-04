@@ -1276,11 +1276,21 @@ func (s *Store) WorkV2ActiveClaim(ctx context.Context, workID string) (*work.Cre
 // Board cards. Each table is read once for the whole page; callers do not
 // multiply store round trips by the number of cards.
 type WorkV2Relations struct {
-	Documents map[string][]work.DocumentV2
-	Images    map[string][]work.ImageV2
-	Steps     map[string][]work.StepV2
-	Claims    map[string]*work.CreatedViaV2
-	Progress  map[string]WorkV2CardProgress
+	Documents  map[string][]work.DocumentV2
+	Images     map[string][]work.ImageV2
+	Steps      map[string][]work.StepV2
+	StepCounts map[string]WorkV2StepCounts
+	Claims     map[string]*work.CreatedViaV2
+	Progress   map[string]WorkV2CardProgress
+}
+
+// WorkV2StepCounts summarizes an item's to-do steps for Board cards without
+// loading every step row into list responses.
+type WorkV2StepCounts struct {
+	Total     int
+	Done      int
+	Open      int
+	Cancelled int
 }
 
 // WorkV2CardProgress is the latest phase transition's card-sized evidence.
@@ -1307,8 +1317,8 @@ func (s *Store) WorkV2CardRelations(ctx context.Context, workIDs []string) (Work
 func (s *Store) workV2Relations(ctx context.Context, workIDs []string, details bool) (WorkV2Relations, error) {
 	out := WorkV2Relations{
 		Documents: map[string][]work.DocumentV2{}, Images: map[string][]work.ImageV2{},
-		Steps: map[string][]work.StepV2{}, Claims: map[string]*work.CreatedViaV2{},
-		Progress: map[string]WorkV2CardProgress{},
+		Steps: map[string][]work.StepV2{}, StepCounts: map[string]WorkV2StepCounts{},
+		Claims: map[string]*work.CreatedViaV2{}, Progress: map[string]WorkV2CardProgress{},
 	}
 	if err := reading(); err != nil {
 		return out, err
@@ -1395,6 +1405,12 @@ func (s *Store) workV2Relations(ctx context.Context, workIDs []string, details b
 		}
 
 	}
+
+	stepCounts, err := s.workV2StepCounts(ctx, ids)
+	if err != nil {
+		return out, err
+	}
+	out.StepCounts = stepCounts
 
 	claims, err := s.rd.QueryContext(ctx, `SELECT `+assignmentV2Columns+`
     FROM work_v2_assignments WHERE work_id IN (SELECT value FROM json_each(?))
