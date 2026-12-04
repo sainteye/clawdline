@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -300,7 +301,7 @@ func (b *BrokerWorkBridge) SyncRootDelivery(ctx context.Context, d orchestrator.
 	if a.BotOwner == nil || a.BotOwner.Fence != d.Owner.Fence || a.BotOwner.Command != d.Owner.Command {
 		return pa.WorkLink{}, bridgeFailure(pa.ScopeDenied, "work_snapshot")
 	}
-	link := orchestrator.RootDeliveryLink(orchestrator.AssistantRootLink(a), d.ID, session.EffectiveReportClose(d.Close))
+	link := orchestrator.RootDeliveryLink(orchestrator.AssistantRootLink(a), d.ID, session.EffectiveReportClose(d.Close), d.ReportFiles...)
 	link.State = pa.WorkCompleted
 	if link.AutoClose != nil && !*link.AutoClose && session.ReportCloseAllowsCheck(link.Close) {
 		link.CloseBlocker = "work_auto_close_disabled"
@@ -550,6 +551,15 @@ func (b *BrokerWorkBridge) settleNonOwnerRootLink(ctx context.Context, holder pa
 	if link.WorkerTerminal == "" {
 		link.WorkerTerminal = template.WorkerTerminal
 	}
+	if link.Agent == "" {
+		link.Agent = template.Agent
+	}
+	if link.Model == "" {
+		link.Model = template.Model
+	}
+	if link.Effort == "" {
+		link.Effort = template.Effort
+	}
 	if link.StartedAt.IsZero() {
 		link.StartedAt = template.StartedAt
 	}
@@ -627,6 +637,12 @@ func (b *BrokerWorkBridge) StatusWithSession(ctx context.Context, actor pa.Assis
 	return WorkStatusView{WorkLink: link, Session: obs}, nil
 }
 
+// ReadReportFile returns one UTF-8 report file explicitly attached by the
+// worker to taskID from daemon storage.
+func (b *BrokerWorkBridge) ReadReportFile(ctx context.Context, actor pa.AssistantExecutionActor, taskID, name string) (pa.WorkReportFileContent, error) {
+	return b.o.Broker.ReadAssistantWorkReportFile(ctx, actor, taskID, name)
+}
+
 // Sync is the host-only Broker.AssistantWorkChanged callback, never a client
 // route. It re-reads broker provenance and current state before writing. A
 // failed transaction leaves the broker facts queryable through Status.
@@ -676,7 +692,7 @@ func (b *BrokerWorkBridge) persistExportLink(ctx context.Context, export Export,
 			break
 		}
 	}
-	if previous != nil && *previous == link {
+	if previous != nil && reflect.DeepEqual(*previous, link) {
 		return nil
 	}
 	command := bridgeCommand(owner.Key, "bridge-work-"+link.ID+"-"+string(link.State)+"-"+link.LandingCommit, link)

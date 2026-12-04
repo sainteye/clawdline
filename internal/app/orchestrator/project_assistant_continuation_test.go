@@ -480,7 +480,7 @@ func TestBotWorkReportAndCloseCannotBothAdvanceTheRound(t *testing.T) {
 	group.Go(func() { _, closeErr = b.AssistantCloseWork(ctx, q.Actor, r.ID, 1) })
 	group.Wait()
 	switch {
-	case sendErr == nil && (pa.Code(closeErr) == pa.ContextStale || pa.Code(closeErr) == pa.OutcomeUnknown) && typed.Load() == 1:
+	case sendErr == nil && (pa.Code(closeErr) == pa.WorkStillExecuting || pa.Code(closeErr) == pa.ContextStale || pa.Code(closeErr) == pa.OutcomeUnknown) && typed.Load() == 1:
 	case closeErr == nil && pa.Code(sendErr) == pa.Expired && typed.Load() == 0:
 	default:
 		t.Fatalf("send=%v close=%v typed=%d", sendErr, closeErr, typed.Load())

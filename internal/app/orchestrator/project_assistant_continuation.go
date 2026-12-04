@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
@@ -28,6 +30,7 @@ type AssistantReview struct {
 
 const (
 	assistantReviewClosed       = "closed"
+	assistantReviewCancelled    = "cancelled"
 	assistantReviewTimeout      = "timed_out"
 	assistantReviewSessionEnded = "session_ended"
 )
@@ -79,6 +82,13 @@ func (b *Broker) collectAssistantReport(ctx context.Context, r Record) (bool, er
 	}
 	if result.ReportRound != round || !b.authentic(ctx, r, result) {
 		return false, errResultNotAuthentic
+	}
+	if len(result.ReportFiles) > 0 {
+		meta, err := session.PersistReportFiles(filepath.Join(b.Tasks.Path(r.ID), "report-files"), result.ReportFiles)
+		if err != nil {
+			return false, errResultUnreadable
+		}
+		result.ReportFiles = meta
 	}
 	// A fast worker can report before the next inventory pass. Record its
 	// conversation before a review turn can immediately send a follow-up.
@@ -263,14 +273,14 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	if r.State.Terminal() || r.assistantReviewExpired(b.now()) {
 		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
 	}
-	if r.AssistantReview == nil {
-		return pa.WorkLink{}, assistantFailure(pa.Unsupported, "work_continuation")
+	if r.AssistantReview == nil || !r.awaitingDispatcher() {
+		return pa.WorkLink{}, assistantFailure(pa.WorkStillExecuting, "work_still_executing")
 	}
-	if !r.awaitingDispatcher() || r.AssistantReview.Round != round {
+	if r.AssistantReview.Round != round {
 		return pa.WorkLink{}, errAssistantReviewChanged
 	}
 	if r.AssistantReview.Pending != "" && !r.AssistantReview.DeliveryUnknown {
-		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "work_continuation_pending")
+		return pa.WorkLink{}, assistantFailure(pa.WorkStillExecuting, "work_still_executing")
 	}
 	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
 		return pa.WorkLink{}, err
@@ -279,11 +289,14 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 		if rec.assistantReviewExpired(b.now()) {
 			return assistantFailure(pa.Expired, "work_finished")
 		}
-		if !rec.awaitingDispatcher() || rec.AssistantReview.Round != round {
+		if !rec.awaitingDispatcher() {
+			return assistantFailure(pa.WorkStillExecuting, "work_still_executing")
+		}
+		if rec.AssistantReview.Round != round {
 			return errAssistantReviewChanged
 		}
 		if rec.AssistantReview.Pending != "" && !rec.AssistantReview.DeliveryUnknown {
-			return assistantFailure(pa.OutcomeUnknown, "work_continuation_pending")
+			return assistantFailure(pa.WorkStillExecuting, "work_still_executing")
 		}
 		rec.AssistantReview.EndReason = assistantReviewClosed
 		return nil
@@ -301,6 +314,102 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 	b.runRecorded(ctx, ids)
 	settled = b.tryCloseSettledBotChild(ctx, settled)
 	return AssistantWorkSnapshotOf(settled).Link, nil
+}
+
+// AssistantCancelWork stops a live Bot-dispatched child task (or Bot-opened
+// Root), preserves any branch commits as a pending landing, releases claims,
+// closes the worker's terminal or owned ACP session, and is idempotent on
+// repeat cancellation by the same owning Bot.
+func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExecutionActor, id, reason, key string) (pa.WorkLink, error) {
+	current, err := b.AssistantAuthority.verify(ctx, actor, pa.DispatchWork)
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	ctx, done := actor.WorkContext(ctx)
+	defer done()
+	if !IsTaskID(id) {
+		return pa.WorkLink{}, assistantFailure(pa.Invalid, "task_id")
+	}
+	reason = strings.Join(strings.Fields(reason), " ")
+	if reason == "" || len(reason) > CancelReasonLimit {
+		return pa.WorkLink{}, assistantFailure(pa.Invalid, "cancel_reason")
+	}
+	key = strings.TrimSpace(key)
+	if len(key) > cancelKeyLimit {
+		return pa.WorkLink{}, assistantFailure(pa.Invalid, "idempotency_key")
+	}
+	r, _, err := b.Record(ctx, id)
+	if isNotFound(err) {
+		if a, rootErr := b.RootAssignmentByID(ctx, id); rootErr == nil {
+			return b.assistantCancelRoot(ctx, actor, current, a, reason)
+		}
+	}
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	if !ownsAssistantWork(r.AssistantOwner, actor) {
+		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
+	}
+	if r.Gate != nil || r.Kind == TaskKindVerificationGate {
+		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "gate_task_not_cancellable")
+	}
+	by := botCancelBy(actor.Fence.Key)
+	if r.State.Terminal() {
+		if isBotCancelledReplay(r, by, key) {
+			return AssistantWorkSnapshotOf(r).Link, nil
+		}
+		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
+	}
+	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
+		return pa.WorkLink{}, err
+	}
+	who := strings.TrimSpace(current.BotName)
+	if who == "" {
+		who = "its Bot"
+	} else {
+		who = "Bot " + who
+	}
+	verdict := "Cancelled by " + who + ": " + reason
+	stop := b.closeChild(r, r.ChildTerminalID != "")
+	if r.Callback != nil {
+		stop = []store.Effect{callbackStopEffect(r)}
+	}
+	settled, ids, err := b.settleWith(ctx, id, StateCancelled, verdict, nil, func(rec *Record) {
+		rec.Cancellation = &Cancellation{By: by, Key: key}
+		if rec.AssistantReview != nil {
+			rec.AssistantReview.EndReason = assistantReviewCancelled
+			rec.AssistantReview.Pending = ""
+		}
+	}, stop...)
+	if errors.Is(err, errAlreadyTerminal) {
+		now, _, rerr := b.Record(ctx, id)
+		if rerr != nil {
+			return pa.WorkLink{}, rerr
+		}
+		if isBotCancelledReplay(now, by, key) {
+			return AssistantWorkSnapshotOf(now).Link, nil
+		}
+		return pa.WorkLink{}, assistantFailure(pa.Expired, "work_finished")
+	}
+	if err != nil {
+		return pa.WorkLink{}, err
+	}
+	b.runRecorded(ctx, ids)
+	return AssistantWorkSnapshotOf(settled).Link, nil
+}
+
+func botCancelBy(key pa.BotKey) string {
+	return "bot:" + key.BotID
+}
+
+func isBotCancelledReplay(r Record, by, key string) bool {
+	if r.State == StateCancelled {
+		return true
+	}
+	if r.AssistantReview != nil && r.AssistantReview.EndReason == assistantReviewClosed {
+		return true
+	}
+	return false
 }
 
 // tryCloseSettledBotChild checks whether a dispatcher-closed child is already

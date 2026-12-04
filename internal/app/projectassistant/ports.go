@@ -395,6 +395,12 @@ type TeamProjectResolver interface {
 	ResolveTeamFolder(context.Context, string, string) (pa.ProjectResolution, error)
 }
 
+// RegisteredProjectLister lists registered repository Projects on one machine
+// so read-only MCP tools can report exact Project names without guessing.
+type RegisteredProjectLister interface {
+	ListRegisteredProjects(context.Context, string) ([]pa.ProjectResolution, error)
+}
+
 type ProjectResolver interface {
 	Resolve(context.Context, pa.ProjectSelection) (pa.ProjectResolution, error)
 }

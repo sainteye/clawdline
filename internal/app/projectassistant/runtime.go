@@ -618,17 +618,43 @@ func (r *Engine) nextQueuedTurnLocked(a *runtimeActor) (turn *pa.Turn, changed b
 		return nil, false
 	}
 	blocked := false
+	var routineNotDue map[string]bool
+	routineReady := func(t pa.Turn) bool {
+		if t.RoutineRunID == "" {
+			return true
+		}
+		if routineNotDue == nil {
+			var ok bool
+			if routineNotDue, ok = r.routineNotDueSet(a.key); !ok {
+				return false
+			}
+		}
+		return !routineNotDue[t.RoutineRunID]
+	}
 	for i := range pending {
 		t := pending[i]
 		if t.State == pa.TurnUnknown || t.State == pa.TurnRunning || t.State == pa.TurnWaitingPermission || t.Steering || a.steering[t.ID] {
 			blocked = true
 			break
 		}
-		if (turn == nil || turn.MainPeerRequest && !pa.RestartRecoveryQueued(*turn) && pa.DirectUserTurn(t)) &&
-			(t.State == pa.TurnQueued || t.State == pa.TurnAccepted) {
-			turn = &t
+		if t.State != pa.TurnQueued && t.State != pa.TurnAccepted {
+			continue
 		}
 		if pa.RestartRecoveryQueued(t) {
+			turn = &t
+			continue
+		}
+		if !routineReady(t) {
+			continue
+		}
+		if turn == nil {
+			turn = &t
+			continue
+		}
+		if pa.RestartRecoveryQueued(*turn) {
+			continue
+		}
+		if preferQueuedTurn(*turn, t) {
 			turn = &t
 		}
 	}
@@ -643,17 +669,6 @@ func (r *Engine) nextQueuedTurnLocked(a *runtimeActor) (turn *pa.Turn, changed b
 	}
 	if blocked || turn == nil || turn.QueueEditID != "" {
 		return nil, false
-	}
-	if turn.RoutineRunID != "" {
-		x, err := r.o.Repository.Export(context.Background(), a.key)
-		if err != nil {
-			return nil, false
-		}
-		for _, run := range x.RoutineRuns {
-			if run.ID == turn.RoutineRunID && run.NotBefore.After(r.o.Clock()) {
-				return nil, false
-			}
-		}
 	}
 	return turn, false
 }

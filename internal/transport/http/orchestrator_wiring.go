@@ -148,6 +148,7 @@ func newBroker(s *Server) *orchestrator.Broker {
 		BotAgent: s.brokerBotAgent,
 		// A Bot closes a Root or settled child it opened through the agent close's audit.
 		CloseBotRoot:  s.closeBotRoot,
+		CancelBotRoot: s.cancelBotRoot,
 		CloseBotChild: s.closeBotChild,
 		Fault:         beatFault(),
 		// Every line the broker types — a briefing, a completion notice, a

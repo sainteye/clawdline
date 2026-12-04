@@ -758,12 +758,13 @@ type Assignment struct {
 
 // RootAssignmentRequest is the closed body.
 type RootAssignmentRequest struct {
-	RequestID  string     `json:"request_id"`
-	Assistant  string     `json:"assistant"`
-	Model      string     `json:"model"`
-	ProjectDir string     `json:"project_dir"`
-	Label      string     `json:"label"`
-	Assignment Assignment `json:"assignment"`
+	RequestID       string     `json:"request_id"`
+	Assistant       string     `json:"assistant"`
+	Model           string     `json:"model"`
+	ReasoningEffort string     `json:"reasoning_effort,omitempty"`
+	ProjectDir      string     `json:"project_dir"`
+	Label           string     `json:"label"`
+	Assignment      Assignment `json:"assignment"`
 	// Persona is the built-in persona the Feature Root is launched as, empty
 	// for none. Omitted from the JSON when empty, so the digest of a request
 	// without one is the digest it had before the field existed.
@@ -787,12 +788,13 @@ type RootAssignmentRequest struct {
 // child lineage: no task, parent, secret, timeout, result or landing — the
 // role contract says so, and a reader must be able to tell by its shape.
 type RootAssignment struct {
-	ID         string `json:"id"`
-	RequestID  string `json:"request_id"`
-	Assistant  string `json:"assistant"`
-	Model      string `json:"model"`
-	ProjectDir string `json:"project_dir"`
-	Label      string `json:"label"`
+	ID              string `json:"id"`
+	RequestID       string `json:"request_id"`
+	Assistant       string `json:"assistant"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	ProjectDir      string `json:"project_dir"`
+	Label           string `json:"label"`
 	// AgentNamed distinguishes a Root's own task name from the Board title
 	// that was used before the Root had read its assignment.
 	AgentNamed bool           `json:"agent_named,omitempty"`
@@ -1031,8 +1033,14 @@ func (b *Broker) OpenRootAssignment(ctx context.Context, key string, req RootAss
 	now := b.now()
 	id := b.newID()
 	dir := filepath.Join(b.AssignmentRoot(), id)
+	resolvedModel := req.Model
+	if (resolvedModel == "" || resolvedModel == "default") && b.DefaultModel != nil {
+		if def := b.DefaultModel(req.Assistant); def != "" {
+			resolvedModel = def
+		}
+	}
 	a := RootAssignment{
-		ID: id, RequestID: req.RequestID, Assistant: req.Assistant, Model: req.Model,
+		ID: id, RequestID: req.RequestID, Assistant: req.Assistant, Model: resolvedModel, ReasoningEffort: req.ReasoningEffort,
 		ProjectDir: filepath.Clean(req.ProjectDir), Label: strings.TrimSpace(req.Label), State: AssignmentAccepted,
 		Assignment: req.Assignment, CreatedAt: now.Unix(), Ownership: "independent_root",
 		BriefPath: filepath.Join(dir, "ASSIGNMENT.md"), Persona: req.Persona, BriefLanguage: b.DisplayLanguage(),
@@ -1285,6 +1293,7 @@ type AssistantRootDelivery struct {
 	Summary      string
 	ID           string
 	Close        session.ReportClose
+	ReportFiles  []session.ReportFile
 	TerminalID   string
 	// At is when the Root reported, the same on every retry.
 	At    time.Time
@@ -1294,12 +1303,13 @@ type AssistantRootDelivery struct {
 }
 
 type rootDeliveryPayload struct {
-	Summary      string              `json:"summary"`
-	Terminal     string              `json:"terminal"`
-	Conversation string              `json:"conversation,omitempty"`
-	At           int64               `json:"at"`
-	ID           string              `json:"report_id,omitempty"`
-	Close        session.ReportClose `json:"close,omitzero"`
+	Summary      string               `json:"summary"`
+	Terminal     string               `json:"terminal"`
+	Conversation string               `json:"conversation,omitempty"`
+	At           int64                `json:"at"`
+	ID           string               `json:"report_id,omitempty"`
+	Close        session.ReportClose  `json:"close,omitzero"`
+	ReportFiles  []session.ReportFile `json:"report_files,omitempty"`
 }
 
 func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) effectResult {
@@ -1342,7 +1352,7 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 		}
 		return effectResult{deferErr: errors.New("Bot Root delivery host is unavailable")}
 	}
-	notice := AssistantRootDelivery{AssignmentID: a.ID, Title: a.Label, Summary: p.Summary, ID: p.ID, Close: session.EffectiveReportClose(p.Close), TerminalID: p.Terminal, At: since, Owner: *a.BotOwner,
+	notice := AssistantRootDelivery{AssignmentID: a.ID, Title: a.Label, Summary: p.Summary, ID: p.ID, Close: session.EffectiveReportClose(p.Close), ReportFiles: p.ReportFiles, TerminalID: p.Terminal, At: since, Owner: *a.BotOwner,
 		LastAttempt: b.now().Sub(since) >= pa.CompletionWakeRetryWindow}
 	if err := sink(HostContext(ctx), notice); err != nil {
 		if AssistantWorkRefused(pa.Code(err)) || notice.LastAttempt {
@@ -1355,6 +1365,7 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 			x.BotOwner.DeliveredAt = b.now().Unix()
 			x.BotOwner.DeliveryID = p.ID
 			x.BotOwner.DeliveryClose = notice.Close
+			x.BotOwner.DeliveryReportFiles = notice.ReportFiles
 		}
 	}); err != nil {
 		return effectResult{deferErr: err}

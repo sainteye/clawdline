@@ -85,15 +85,38 @@ future dispatches. The broker records the choice at dispatch, so a settings
 change or daemon restart does not alter an existing task's report protocol.
 
 The worker writes `report-1.json.tmp` and runs `clawdline task finish
---report-round 1 <task dir>`. The broker collects the signed report and
-`work_status` returns `awaiting_dispatcher`, its `report_round`, and its
-`review_deadline`. The report appears in the Bot chat. Automatic review turns
-follow the Bot's work review setting or the dispatch's `continue_on_completion` request.
-It can call `message_work` with the original task ID, text, and an idempotency
-key to reuse that Session and worktree. That message tells the worker which
-round to report next. The Bot can also use `message_work` with `close: true`
-and `report_round` for that report. Replaying the same close returns the
-settled record.
+--report-round 1 <task dir>` (optionally attaching bounded UTF-8 text/markdown
+files with `--report-file <path>` or `result.json`'s `report_files`, up to 8
+files / 64 KiB each / 256 KiB total, copied into daemon storage so the
+dispatcher can read them even after worktree cleanup via
+`work_status(task_id, report_file="<name>")`). The broker collects the signed
+report and `work_status` returns `awaiting_dispatcher`, its `report_round`, its
+`review_deadline`, any attached `report_files` metadata, and the resolved
+`agent`, `model`, and `effort`. The report appears in the Bot chat. Automatic
+review turns follow the Bot's work review setting or the dispatch's
+`continue_on_completion` request.
+
+`message_work` supports three mutually exclusive actions — sending follow-up
+`text`, closing an awaiting or delivered work Session (`close: true`), or
+cancelling an executing work Session (`cancel: true`, requiring `reason`);
+combining them returns `pa_invalid` (`work_message_mode_conflict`). Sending
+`text` with an idempotency key reuses that Session and worktree and tells the
+worker which round to report next. Calling `close: true` on a child that is
+still executing without a pending report returns `pa_work_still_executing`
+(never a stale round error), pointing the Bot to `cancel: true`. Calling
+`cancel: true` stops the live worker (tmux, iTerm, or owned ACP session),
+preserves any branch commits for landing, releases file claims, and replays
+idempotently on repeat calls by the owning Bot. Replaying `close: true` returns
+the settled record.
+
+When `auto_close` is true on a child whose report marks `close.decision: "ready"`
+with no claimed writes and no commits to land, the task is not held open on
+`work_report_dispatcher_pending`: if a Bot review turn runs, the task settles
+as `nothing_to_land` and closes automatically once the review turn finishes; if
+`work_review` is off and `continue_on_completion` is false, it closes after the
+idle grace without a manual `message_work(close: true)`. Tasks with commits,
+dirty checkouts, `hold_open`, or a requested follow-up still wait for review or
+landing.
 
 Each task allows three continuations. After a report, the worker waits up to
 24 hours, capped by the original task deadline, which usually ends the wait
@@ -115,15 +138,26 @@ matching dispatch command receipt before delivering an outstanding effect.
 If the receipt cannot prove the owner, delivery is held and the failure is
 recorded on the effect.
 
-The daemon checks live Bot Roots each minute after a two-minute opening
-grace. It can remind the opener after two minutes of observed idle state,
-after 15 minutes of silence while the terminal still shows working, or on
-proof of landing from the Root's own checkout or Board receipt. It accepts
-an exact Board landing for the conversation on origin/main, or checks a
-commit made in a registered Root worktree against the local origin/main
-tracking ref or the running dev build. The checkout owner record must match
-the conversation or its verified terminal. Git probes rotate across eligible
-Roots and references, with at most one ancestry proof per sweep and no fetch.
+The daemon checks live Bot Roots and child workers each minute after a
+two-minute opening grace. For a newly dispatched round-1 child worker that has
+recorded no progress notes and stays quiet for 5 minutes after startup
+(`session.worker_early_idle_seconds`), the daemon sends one early-idle reminder
+(`early_idle`) sooner than the 15-minute general stuck threshold so the Bot can
+inspect or cancel a never-started worker. It can also remind the opener after
+two minutes of observed idle state, after 15 minutes of silence while the
+terminal still shows working, or on proof of landing from the Root's own
+checkout or Board receipt. It accepts an exact Board landing for the
+conversation on origin/main, or checks a commit made in a registered Root
+worktree against the local origin/main tracking ref or the running dev build.
+The checkout owner record must match the conversation or its verified terminal.
+Git probes rotate across eligible Roots and references, with at most one
+ancestry proof per sweep and no fetch.
+
+`bot.root.delivered` runs immediately after commit instead of waiting for a
+later recovery sweep. Idempotent effects deferred while a Bot turn is busy
+retry after `orchestrator.deferred_effect_retry_seconds` (10 seconds), and
+completion/delivery effects are drained ahead of reminders so a stalled task
+never delays another task's finished result.
 
 Each condition is reserved in the same write as its outbox effect. The
 effect checks for a real report before notifying. Replay uses one chat
@@ -389,9 +423,10 @@ at`; the notice line and `task show` repeat it.
 
 Who may: the task's root Session, named by its squad capability when it has one and otherwise by
 the `session_id` it sends — which is refused (`session_actor_required`) when the root's conversation
-does carry a capability, so naming a bound root's id cancels nothing — or the person through the
-console (local, or a paired device that may send). Anyone else is `403 not_task_root`, with the root
-named. A verification gate's task is `409 gate_task_not_cancellable`. An ended task is
+does carry a capability, so naming a bound root's id cancels nothing — the dispatching Bot agent
+(through `message_work(cancel: true, reason: …)` or `clawdline task cancel` from its running turn),
+or the person through the console (local, or a paired device that may send). Anyone else is
+`403 not_task_root`, with the root named. A verification gate's task is `409 gate_task_not_cancellable`. An ended task is
 `409 task_already_terminal` with its `state`, except a resend under the Idempotency-Key that
 cancelled it, which answers the same success with `replayed: true`; the CLI derives that key from
 the task and the caller, so running the same cancel twice is one cancel. `clawdline task wait`

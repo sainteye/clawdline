@@ -630,14 +630,56 @@ func TestWorkAutoCloseReadOnlyChildSettlesAndClosesWithoutCommits(t *testing.T) 
 			if r.Landing == nil || r.Landing.State != orchestrator.LandingNothingToLand {
 				t.Fatalf("expected nothing_to_land, got %+v", r.Landing)
 			}
-			s.workAutoClosePass(t.Context(), now.Add(workAutoCloseIdleLimit), false)
 			if p.closeCalls != 1 {
-				t.Fatalf("read-only child was not closed after nothing_to_land: %d", p.closeCalls)
+				t.Fatalf("read-only child was not closed immediately after nothing_to_land: %d", p.closeCalls)
 			}
 			if got := autoCloseReason(t, s, "session.auto_closed", p.s.ID); got != "landed_and_safe" {
 				t.Fatalf("close reason = %q, want landed_and_safe", got)
 			}
 		})
+	}
+}
+
+func TestWorkAutoCloseReadOnlyChildWaitsForReviewThenClosesWithoutBlocker(t *testing.T) {
+	s, p, repo, w, base := autoCloseFixture(t)
+	autoCloseGit(t, w, "reset", "--hard", base)
+	reviewDone := false
+	s.workClose.reviewSettled = func(context.Context, pa.WorkLink, bool) bool { return reviewDone }
+	c := autoCloseInsertTask(t, s, p, repo, w, base, func(r *orchestrator.Record) {
+		r.State, r.Landing = orchestrator.StateBriefed, nil
+		r.Isolation, r.LeaseScope, r.Claims = "worktree", "worktree", []string{}
+		r.Worktree.Head = base
+		r.AssistantReview = &orchestrator.AssistantReview{Round: 1, ReportedAt: r.FinishedAt}
+		r.Result.ReportRound = 1
+		r.Result.Close = &session.ReportClose{Decision: "ready"}
+	})
+	rec, _, err := s.broker.Record(t.Context(), c.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blocker := orchestrator.WorkAutoCloseChildBlocker(rec); blocker != "" {
+		t.Fatalf("read-only ready auto_close child blocker = %q, want empty", blocker)
+	}
+	now := time.Now().Add(workAutoCloseIdleLimit)
+	// While the dispatcher's review turn is still in progress, wait quietly
+	// without closing and without posting an automatic-close-blocked notice.
+	s.workAutoClosePass(t.Context(), now, false)
+	if p.closeCalls != 0 {
+		t.Fatalf("closed before review turn settled: %d", p.closeCalls)
+	}
+	if got := autoCloseReason(t, s, "session.auto_close_refused", p.s.ID); got != "" {
+		t.Fatalf("unexpected refusal while review pending: %q", got)
+	}
+	// Once the review turn finishes, the next pass settles nothing_to_land and
+	// closes the clean read-only Session immediately.
+	reviewDone = true
+	s.workAutoClosePass(t.Context(), now.Add(time.Second), false)
+	rec, _, err = s.broker.Record(t.Context(), c.id)
+	if err != nil || rec.State != orchestrator.StateSuccess || rec.Landing == nil || rec.Landing.State != orchestrator.LandingNothingToLand {
+		t.Fatalf("after review finished: state=%v landing=%+v err=%v", rec.State, rec.Landing, err)
+	}
+	if p.closeCalls != 1 {
+		t.Fatalf("close calls after review finished = %d, want 1", p.closeCalls)
 	}
 }
 

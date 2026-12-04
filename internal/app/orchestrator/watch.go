@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -13,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
+	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
 // The beat: what the broker does when nobody asked it anything.
@@ -163,6 +165,10 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 			waitingOnCallback[[2]string{r.Callback.CallingSessionID, r.Root.SessionID}] = true
 		}
 	}
+	// First collect notes, acceptances and finished results across all live
+	// tasks before running slower per-task clock/stall/screen/git checks, so
+	// one stalled worker never delays delivering another finished task's report.
+	remaining := make([]Record, 0, len(live))
 	for _, r := range live {
 		p.Watched++
 		// A callback has no tab, brief or result.json: its command's exit
@@ -184,6 +190,9 @@ func (b *Broker) pass(ctx context.Context, number int64) Pulse {
 			p.Settled++
 			continue
 		}
+		remaining = append(remaining, r)
+	}
+	for _, r := range remaining {
 		if b.settleOrphan(ctx, r) {
 			p.SpawnFail++
 			continue
@@ -409,6 +418,13 @@ func (b *Broker) collect(ctx context.Context, r Record) (bool, error) {
 	}
 	if result.ReportRound != 0 || !b.authentic(ctx, r, result) {
 		return false, errResultNotAuthentic
+	}
+	if len(result.ReportFiles) > 0 {
+		meta, err := session.PersistReportFiles(filepath.Join(b.Tasks.Path(r.ID), "report-files"), result.ReportFiles)
+		if err != nil {
+			return false, errResultUnreadable
+		}
+		result.ReportFiles = meta
 	}
 	result.Secret = ""
 	if _, err := b.Settle(ctx, r.ID, SettleState(result.Status), "", &result); err != nil {

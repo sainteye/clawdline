@@ -73,3 +73,73 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 	}
 	return AssistantRootLink(closed), nil
 }
+
+// assistantCancelRoot aborts a Bot-opened Root Assignment, stopping its
+// running Session when present and recording its cancellation closure.
+// Repeating cancel on an already closed or failed Root is idempotent.
+func (b *Broker) assistantCancelRoot(ctx context.Context, actor pa.AssistantExecutionActor, _ AssistantCurrent, a RootAssignment, reason string) (pa.WorkLink, error) {
+	if a.BotOwner == nil || !ownsAssistantWork(&AssistantOwner{Fence: a.BotOwner.Fence}, actor) {
+		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
+	}
+	if a.Closure != nil || a.State == AssignmentFailed {
+		return AssistantRootLink(a), nil
+	}
+	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
+		return pa.WorkLink{}, err
+	}
+	if a.Executor == nil || a.Executor.TerminalID == "" {
+		updated, err := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *RootAssignment) {
+			if x.Closure != nil || x.State == AssignmentFailed {
+				return
+			}
+			x.State = AssignmentFailed
+			x.Failure = "cancelled: " + reason
+			x.Closure = &RootAssignmentClosure{Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.now().Unix()}
+		})
+		if err != nil {
+			return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_cancel")
+		}
+		return AssistantRootLink(updated), nil
+	}
+	if b.CancelBotRoot == nil {
+		return pa.WorkLink{}, assistantFailure(pa.Unsupported, "root_cancel")
+	}
+	if err := b.CancelBotRoot(ctx, a, reason); err != nil {
+		if closed, readErr := b.RootAssignmentByID(ctx, a.ID); readErr == nil && (closed.Closure != nil || closed.State == AssignmentFailed) {
+			return AssistantRootLink(closed), nil
+		}
+		var refusal *BotRootCloseRefusal
+		if errors.As(err, &refusal) && refusal.Code == "session_not_found" {
+			updated, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *RootAssignment) {
+				if x.Closure != nil {
+					return
+				}
+				x.State = AssignmentFailed
+				x.Failure = "cancelled: " + reason
+				x.Closure = &RootAssignmentClosure{TerminalID: a.Executor.TerminalID, Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.now().Unix()}
+			})
+			if recErr == nil {
+				return AssistantRootLink(updated), nil
+			}
+		}
+		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_cancel")
+	}
+	updated, recErr := b.recordAssignmentOutcome(ctx, a.ID, "root_assignment.cancelled", func(x *RootAssignment) {
+		if x.State == AssignmentFailed && x.Closure != nil && x.Closure.Method == "cancelled" {
+			return
+		}
+		x.State = AssignmentFailed
+		x.Failure = "cancelled: " + reason
+		if x.Closure == nil {
+			x.Closure = &RootAssignmentClosure{TerminalID: a.Executor.TerminalID, Method: "cancelled", Forced: true, Safe: false, ClosedAt: b.now().Unix()}
+		} else {
+			x.Closure.Method = "cancelled"
+			x.Closure.Forced = true
+			x.Closure.Safe = false
+		}
+	})
+	if recErr != nil {
+		return pa.WorkLink{}, assistantFailure(pa.OutcomeUnknown, "root_cancel")
+	}
+	return AssistantRootLink(updated), nil
+}

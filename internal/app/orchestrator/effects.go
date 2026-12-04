@@ -148,6 +148,10 @@ const (
 	// may take effectLifetime, so it is given that and a minute more.
 	unattendedPending = 30 * time.Second
 	unattendedStarted = effectLifetime + time.Minute
+	// deferredEffectRetryLimit is how long an idempotent effect that explicitly
+	// returned deferErr waits before the beat retries it, instead of stalling
+	// for the full unattendedStarted crash-recovery window.
+	deferredEffectRetryLimit = 10 * time.Second
 )
 
 // effectContext is the context an effect runs on: its caller's values, none of
@@ -274,8 +278,12 @@ func (b *Broker) runEffect(ctx context.Context, id int64) (res effectResult, err
 	b.fault("started", e)
 	res = h.run(run, b, e)
 	if res.deferErr != nil {
+		if h.idempotent {
+			b.deferEffect(id, b.now().Add(deferredEffectRetryLimit))
+		}
 		return res, res.deferErr
 	}
+	b.clearDeferred(id)
 	if res.stage == "" && res.state == store.EffectDone {
 		res.stage = StageExecuted
 	}
@@ -372,11 +380,27 @@ func (b *Broker) recoverEffects(ctx context.Context, rd *reading) int {
 		n += settle(e, "The broker that began this effect stopped before it recorded the outcome, "+
 			"and this kind cannot find out whether it happened; it is not repeated.")
 	}
-	for _, e := range b.unattended(ctx) {
-		n += settle(e, "The request that recorded this effect went away while it was being carried "+
-			"out, and this kind cannot find out whether it happened; it is not repeated.")
+	unattended := b.unattended(ctx)
+	// Deliver finished work-result effects before proactive reminders so a
+	// slow or retrying reminder for one task never head-of-line blocks another
+	// task's completed result.
+	for _, e := range unattended {
+		if isWorkResultEffect(e.Kind) {
+			n += settle(e, "The request that recorded this effect went away while it was being carried "+
+				"out, and this kind cannot find out whether it happened; it is not repeated.")
+		}
+	}
+	for _, e := range unattended {
+		if !isWorkResultEffect(e.Kind) {
+			n += settle(e, "The request that recorded this effect went away while it was being carried "+
+				"out, and this kind cannot find out whether it happened; it is not repeated.")
+		}
 	}
 	return n
+}
+
+func isWorkResultEffect(kind string) bool {
+	return kind == EffectAssistantWorkCompleted || kind == EffectAssistantRootDelivered
 }
 
 // unattended is this handle's own open effects that nothing in this process is
@@ -399,6 +423,10 @@ func (b *Broker) unattended(ctx context.Context) []store.Effect {
 		}
 		since, limit := e.CreatedAt, unattendedPending
 		if e.State == store.EffectStarted {
+			if until, ok := b.deferredUntil(e.ID); ok && !now.Before(until) {
+				out = append(out, e)
+				continue
+			}
 			since, limit = e.StartedAt, unattendedStarted
 		}
 		if since.IsZero() || now.Sub(since) < limit {

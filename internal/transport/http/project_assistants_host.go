@@ -435,6 +435,33 @@ func (p projectAssistantProjects) ResolveTeamFolder(ctx context.Context, machine
 	return p.Resolve(ctx, target)
 }
 
+func (p projectAssistantProjects) ListRegisteredProjects(ctx context.Context, machine string) ([]pa.ProjectResolution, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	i, err := p.server.projectAssistantIdentity()
+	if err != nil {
+		return nil, err
+	}
+	if machine != i.MachineID {
+		return nil, paHTTPFailure(pa.ScopeDenied, "project_machine")
+	}
+	rows, err := projects.OpenPlaceRegistry(p.server.cfg.Dir, swiftDirs()...).List()
+	if err != nil {
+		return nil, paHTTPFailure(pa.StaleVersion, "project_registry")
+	}
+	out := make([]pa.ProjectResolution, 0, len(rows))
+	for _, row := range rows {
+		id := projects.PlaceID(row.Path)
+		resolved, err := p.Resolve(ctx, pa.ProjectSelection{MachineID: machine, ProjectID: id})
+		if err != nil || resolved.Scope.Kind != pa.RepositoryProject {
+			continue
+		}
+		out = append(out, resolved)
+	}
+	return out, nil
+}
+
 func (p projectAssistantProjects) Resolve(ctx context.Context, target pa.ProjectSelection) (pa.ProjectResolution, error) {
 	if err := ctx.Err(); err != nil {
 		return pa.ProjectResolution{}, err

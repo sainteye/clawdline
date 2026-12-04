@@ -9,6 +9,11 @@ func brokerBounds() []Entry {
 		{Name: "orchestrator.bot_viewing_seconds", Class: Cache, Unit: Seconds, Limit: 45, AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/app/orchestrator.MaxBotViewingSeconds"}},
 		{Name: "orchestrator.bot_viewing_hold_seconds", Class: Cache, Unit: Seconds, Limit: 300, AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/app/orchestrator.MaxBotViewingHoldSeconds"}},
 		{Name: "orchestrator.bot_viewing_chats", Class: Buffer, Unit: Rows, Limit: 256, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon, Sources: []string{"internal/app/orchestrator.MaxBotViewingChats"}},
+		{
+			Name: OrchestratorDeferredEffectRetrySeconds, Class: Cache, Unit: Seconds, Limit: 10,
+			AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/app/orchestrator.deferredEffectRetryLimit"},
+		},
 		{Name: "orchestrator.delivery_bytes", Class: Buffer, Unit: Bytes, Limit: 256 << 10, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon, Sources: []string{"internal/domain/session.DeliveryEvidenceBytesLimit"}},
 		// The other tasks one result.json may say it carried; a longer
 		// list is refused whole by the child's own validator.

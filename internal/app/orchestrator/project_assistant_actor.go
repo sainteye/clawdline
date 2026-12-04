@@ -528,7 +528,7 @@ func (b *Broker) dispatchAssistantRoot(ctx context.Context, q pa.WorkRequest, re
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		owner.BotAppearance = c.BotAppearance
 	}
-	req := RootAssignmentRequest{RequestID: AssistantTaskID(q.Command), Assistant: c.Assistant, Model: c.Resolved.Model,
+	req := RootAssignmentRequest{RequestID: AssistantTaskID(q.Command), Assistant: c.Assistant, Model: c.Resolved.Model, ReasoningEffort: c.Resolved.Effort,
 		ProjectDir: c.Project.Directory, Label: title, Persona: q.Persona, Assignment: assistantRootAssignment(q, title, c.BotName), BotOwner: owner, assistantActor: &q.Actor, returnOnAcceptance: returnOnAcceptance}
 	a, replayed, err := b.OpenRootAssignment(ctx, req.RequestID, req)
 	if err != nil {
@@ -654,6 +654,7 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 	s := AssistantWorkSnapshot{Owner: *r.AssistantOwner, Link: pa.WorkLink{
 		ID: r.ID, TaskID: r.ID, Fence: r.AssistantOwner.Fence, TurnID: r.AssistantOwner.TurnID,
 		BoardItemID: r.WorkID, AutoClose: r.AssistantOwner.AutoClose, State: pa.WorkUnknown, Title: r.Title,
+		Agent: r.Assistant, Model: r.Model, Effort: r.ReasoningEffort,
 		TargetProjectID: r.AssistantOwner.TargetProject.ProjectID,
 	}}
 	if r.ChildTerminalID != "" && r.ChildConversationID != "" {
@@ -730,6 +731,7 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 	if r.Result != nil {
 		s.Link.Close = r.Result.CloseDecision()
 		s.Link.CloseBlocker = WorkAutoCloseChildBlocker(r)
+		s.Link.ReportFiles = workReportFilesMeta(r.Result.ReportFiles)
 	}
 	if r.State == StateFailure && r.botWorker() && r.Stalled() {
 		s.Link.ReviewEndReason = assistantWorkStalled
@@ -771,6 +773,58 @@ func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExec
 		return AssistantWorkSnapshot{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	return AssistantWorkSnapshotOf(r), nil
+}
+
+// ReadAssistantWorkReportFile reads one UTF-8 report file explicitly attached
+// by the worker to taskID (child task or Bot-opened Root) from daemon storage.
+// Arbitrary paths or unattached files are refused.
+func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.AssistantExecutionActor, taskID, name string) (pa.WorkReportFileContent, error) {
+	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
+		return pa.WorkReportFileContent{}, err
+	}
+	if !IsTaskID(taskID) {
+		return pa.WorkReportFileContent{}, assistantFailure(pa.Invalid, "task_id")
+	}
+	if !session.ValidateReportFileName(name) {
+		return pa.WorkReportFileContent{}, assistantFailure(pa.Invalid, "report_file")
+	}
+	var dir string
+	var attached []session.ReportFile
+	r, _, err := b.Record(ctx, taskID)
+	if err == nil {
+		if !ownsAssistantWork(r.AssistantOwner, actor) {
+			return pa.WorkReportFileContent{}, assistantFailure(pa.ScopeDenied, "work_owner")
+		}
+		dir = filepath.Join(b.Tasks.Path(r.ID), "report-files")
+		if r.Result != nil {
+			attached = r.Result.ReportFiles
+		}
+	} else if isNotFound(err) {
+		a, rootErr := b.assistantRootStatus(ctx, actor, taskID)
+		if rootErr != nil {
+			return pa.WorkReportFileContent{}, rootErr
+		}
+		dir = filepath.Join(b.AssignmentRoot(), a.ID, "report-files")
+		if a.BotOwner != nil {
+			attached = a.BotOwner.DeliveryReportFiles
+		}
+	} else {
+		return pa.WorkReportFileContent{}, err
+	}
+	read, err := session.ReadPersistedReportFile(dir, attached, name)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return pa.WorkReportFileContent{}, assistantFailure(pa.NotFound, "report_file")
+		}
+		return pa.WorkReportFileContent{}, assistantFailure(pa.Invalid, "report_file")
+	}
+	return pa.WorkReportFileContent{
+		TaskID:  taskID,
+		Name:    read.Name,
+		Bytes:   read.Bytes,
+		SHA256:  read.SHA256,
+		Content: read.Content,
+	}, nil
 }
 
 func (b *Broker) publishAssistantWork(ctx context.Context, r Record) {

@@ -828,10 +828,8 @@ func (s *ownedMCPServer) tool(ctx context.Context, name string, arguments json.R
 			return tools.DispatchToProject(ctx, q.ID, q.Title, q.Brief, q.Claims, q.Project)
 		}
 		return s.tools.Dispatch(ctx, q.ID, q.Title, q.Brief, q.Claims)
-	case "message_work":
-		return s.messageWork(ctx, arguments)
-	case "work_status":
-		return s.workStatus(ctx, arguments)
+	case "message_work", "work_status", "list_projects":
+		return s.workTool(ctx, name, arguments)
 	case "read_memory":
 		var q struct {
 			EntryID string `json:"entry_id"`
@@ -1215,12 +1213,12 @@ func mcpTools() []any {
 			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": work.OutcomeTitleLimit,
 				"description": "A short Session title in the user's language. Name the concrete result of this task, e.g. Keep draft messages after reconnecting. Keep credentials and private details out of the title."},
 			"brief":                  text(),
-			"auto_close":             map[string]any{"type": "boolean", "default": true, "description": "Close the work Session when delivery and landing are verified and it is safe. Pass false to keep the Session open for follow-up."},
-			"continue_on_completion": map[string]any{"type": "boolean", "description": "Requests a completion turn even if automatic work review is off. The result is published in chat either way."},
+			"auto_close":             map[string]any{"type": "boolean", "default": true, "description": "Default true. Automatically closes the work Session after its idle grace once it is clean, safe, and has no active viewer: (1) read-only / nothing-to-land work reporting close.decision='ready' auto-closes after the Bot's review turn completes (or after the idle grace immediately when the Bot's work review setting is off and continue_on_completion is false); (2) work with commits auto-closes after landing on the primary branch is verified and the review turn completes; (3) never auto-closes while a viewer is attached, checkout is dirty, commits are unlanded, or close.decision is 'keep'. Pass false to keep the Session open for follow-up."},
+			"continue_on_completion": map[string]any{"type": "boolean", "description": "Requests one completion review turn even if the Bot's 'Take over dispatched work' (work_review) setting is off. When work_review is on (default), a review turn runs automatically without setting this. When auto_close is true, automatic close waits for that review turn to finish before closing. The result is published in chat either way."},
 			"mode":                   map[string]any{"type": "string", "enum": []string{"child", pa.DispatchModeRoot}, "description": "Optional. child (default) opens bounded work that returns a branch for review. root opens an independently owned Root Session for integration, release, or a whole feature the user hands off end to end: it may merge, push, deploy and record landings under the repository's ordinary rules, and it is nobody's child. A user-authorized turn or a local Bot request with a verified chain to the user may open a Root. Claims may be empty; continue_on_completion is not used. Its report arrives in this chat when it runs clawdline session report."},
 			"board_item_id":          map[string]any{"type": "string", "description": "Optional UUID of an existing Board item of the destination Project. Links this task for evidence without assigning or moving the item."},
 			"claims":                 map[string]any{"type": "array", "items": text(), "description": "Exact files to change, relative to the destination. For read-only child work, use an empty array and state the no-write scope in the brief. Omit project to use your own Project."},
-			"project":                map[string]any{"type": "string", "minLength": 1, "description": "Omit to use the Bot's own Project. Use an exact unique registered repository folder name or an absolute registered path on this computer. In a local Bot request, Bot reply or work review turn, naming your own Project also works. Naming another Project requires a direct user turn and, for a Bot other than the lead, approval."},
+			"project":                map[string]any{"type": "string", "minLength": 1, "description": "Omit to use the Bot's own Project. Call list_projects to inspect exact registered Project names (dispatch_project) allowed in this turn before cross-Project dispatch. Use an exact unique registered repository folder name or an absolute registered path on this computer. In a local Bot request, Bot reply or work review turn, naming your own Project also works. Naming another Project requires a direct user turn and, for a Bot other than the lead, approval."},
 			"persona": map[string]any{"type": "string", "minLength": 1, "description": "Optional Session persona the work Session starts with. Built-in IDs: " + strings.Join(persona.IDs(), ", ") +
 				". A custom role uses its namespaced ID (for example team.reviewer) from Settings, Squad, Custom team. Omit for the default Session. An unknown ID is refused with the built-in list."},
 			"kind":   map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "description": "Optional work kind from the person's dispatch rules (Bots settings), e.g. coding, design or image. The program picks the agent, model and effort from the matching rule. Precedence: explicit agent/model/effort > rule for kind > the saved default agent > Claude Code. A kind that matches no rule is refused with pa_invalid field dispatch_kind, listing each rule's kind and the person's hint; omit kind when none fits."},
@@ -1230,6 +1228,7 @@ func mcpTools() []any {
 		}, "idempotency_key", "title", "brief", "claims"),
 		mcpWorkStatusTool(tool),
 		mcpMessageWorkTool(),
+		tool("list_projects", "List registered repository Projects on this computer that you may name in dispatch_work's project field during this turn. Returns each Project's id, name, exact dispatch_project value, whether it is your current Project, and whether cross-Project approval is required. Respects the same permission scope as dispatch_work.", map[string]any{}),
 		tool("read_memory", "Read your own short facts and topic-note name/summary index, oldest first. Note bodies are omitted. Pass entry_id from that index to read one complete stored entry on demand.", map[string]any{"entry_id": text()}),
 		tool("search_memory", "Search your memory for entries containing every word of the query (case-insensitive).", map[string]any{"query": text()}, "query"),
 		tool("edit_memory", "Change your short-fact memory. Give append to add one short fact as a new entry; old and new to replace text that appears exactly once in those facts; or old with delete to forget the entry holding it. For named topic notes use note with title, summary, body and expected_revision from read_memory; entry_id replaces an existing note. note with entry_id, expected_revision and forget=true forgets it. Do not combine note and short-fact fields. After success read_memory returns the new index and revision. Revision conflicts require rereading; unknown responses require the exact same key and payload. A forgotten entry does not come back unless the user asks. Reuse the idempotency key after an uncertain response. Saved at once (state saved), except while answering another Bot: then only append works, and the fact waits as a card in your Memory panel (state awaiting_person) until the user saves it. Save only lasting user preferences or recurring work rules for your future work. Keep one-off task status, test and acceptance text, and temporary observations in the current work record. Read your memory before saving a fact you might already know.",
@@ -1408,7 +1407,7 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 	result := map[string]any{"code": code}
 	var field string
 	switch name {
-	case "create_bot", "update_bot", "dispatch_work", "manage_bots", "manage_project_charter", "manage_project_memory", "message_work", "work_status", "propose_charter_edit", "propose_charter_workflow", "report_charter_conflict", "read_playbooks", "propose_playbook_edit", "read_charter", "save_progress", "send_file", "publish_artifact":
+	case "create_bot", "update_bot", "dispatch_work", "list_projects", "manage_bots", "manage_project_charter", "manage_project_memory", "message_work", "work_status", "propose_charter_edit", "propose_charter_workflow", "report_charter_conflict", "read_playbooks", "propose_playbook_edit", "read_charter", "save_progress", "send_file", "publish_artifact":
 		var failure *pa.Failure
 		if errors.As(err, &failure) {
 			field = failure.Field
@@ -1451,6 +1450,14 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 			result["reason"] = "This Session reached its continuation limit. Use close: true and the current report_round to close it."
 		case "work_report_round":
 			result["reason"] = "Read work_status for the current round before sending or closing."
+		case "work_still_executing":
+			result["reason"] = "This work Session is still executing and has not reported for the current round yet. Wait for its report, send guidance with message_work(task_id, text, idempotency_key), or abort it with message_work(task_id, cancel=true, reason=...)."
+		case "work_message_mode_conflict":
+			result["reason"] = "text, close: true, and cancel: true are mutually exclusive. Use text + idempotency_key to message, close: true to close a reported or finished Session, or cancel: true + reason to abort an executing Session."
+		case "cancel_reason":
+			result["reason"] = "Provide a non-empty reason (at most 500 bytes) when cancelling a work Session with cancel: true."
+		case "gate_task_not_cancellable":
+			result["reason"] = "Verification gate tasks cannot be cancelled from message_work."
 		case "work_continuation_pending":
 			result["reason"] = "A correction is pending. Use its original idempotency_key for the receipt."
 		case "work_close_unconfirmed":

@@ -5742,6 +5742,7 @@ const (
 	ProjectAssistantErrorCodePaExpired                        ProjectAssistantErrorCode = "pa_expired"
 	ProjectAssistantErrorCodePaScopeDenied                    ProjectAssistantErrorCode = "pa_scope_denied"
 	ProjectAssistantErrorCodePaContextStale                   ProjectAssistantErrorCode = "pa_context_stale"
+	ProjectAssistantErrorCodePaWorkStillExecuting             ProjectAssistantErrorCode = "pa_work_still_executing"
 	ProjectAssistantErrorCodePaCursorExpired                  ProjectAssistantErrorCode = "pa_cursor_expired"
 	ProjectAssistantErrorCodePaDeclined                       ProjectAssistantErrorCode = "pa_declined"
 	ProjectAssistantErrorCodeCliNotInstalled                  ProjectAssistantErrorCode = "cli_not_installed"
@@ -5762,7 +5763,7 @@ const (
 )
 
 // ProjectAssistantErrorCodeValues is every value the contract allows, in contract order.
-var ProjectAssistantErrorCodeValues = []ProjectAssistantErrorCode{ProjectAssistantErrorCodePaInvalid, ProjectAssistantErrorCodePaDisabled, ProjectAssistantErrorCodePaReadOnly, ProjectAssistantErrorCodePaNotFound, ProjectAssistantErrorCodePaOffline, ProjectAssistantErrorCodePaUnsupported, ProjectAssistantErrorCodePaUnpaired, ProjectAssistantErrorCodePaRevoked, ProjectAssistantErrorCodePaStaleGeneration, ProjectAssistantErrorCodePaStaleVersion, ProjectAssistantErrorCodePaIdempotencyConflict, ProjectAssistantErrorCodePaCapacityFull, ProjectAssistantErrorCodePaOutcomeUnknown, ProjectAssistantErrorCodePaExpired, ProjectAssistantErrorCodePaScopeDenied, ProjectAssistantErrorCodePaContextStale, ProjectAssistantErrorCodePaCursorExpired, ProjectAssistantErrorCodePaDeclined, ProjectAssistantErrorCodeCliNotInstalled, ProjectAssistantErrorCodeAdapterNotFound, ProjectAssistantErrorCodeAdapterInventoryUnknown, ProjectAssistantErrorCodeProviderVersionUnsupported, ProjectAssistantErrorCodeAuthRequired, ProjectAssistantErrorCodeAuthProbeUnknown, ProjectAssistantErrorCodeAuthRejected, ProjectAssistantErrorCodeAuthUnavailableInIsolatedRuntime, ProjectAssistantErrorCodeSandboxUnavailable, ProjectAssistantErrorCodeReadOnlyUnverified, ProjectAssistantErrorCodeScopeExpansionDenied, ProjectAssistantErrorCodeMemoryIsolationUnverified, ProjectAssistantErrorCodeResumeForbiddenAfterForget, ProjectAssistantErrorCodeResumeUnsupported, ProjectAssistantErrorCodeExecutionEffectUnknown}
+var ProjectAssistantErrorCodeValues = []ProjectAssistantErrorCode{ProjectAssistantErrorCodePaInvalid, ProjectAssistantErrorCodePaDisabled, ProjectAssistantErrorCodePaReadOnly, ProjectAssistantErrorCodePaNotFound, ProjectAssistantErrorCodePaOffline, ProjectAssistantErrorCodePaUnsupported, ProjectAssistantErrorCodePaUnpaired, ProjectAssistantErrorCodePaRevoked, ProjectAssistantErrorCodePaStaleGeneration, ProjectAssistantErrorCodePaStaleVersion, ProjectAssistantErrorCodePaIdempotencyConflict, ProjectAssistantErrorCodePaCapacityFull, ProjectAssistantErrorCodePaOutcomeUnknown, ProjectAssistantErrorCodePaExpired, ProjectAssistantErrorCodePaScopeDenied, ProjectAssistantErrorCodePaContextStale, ProjectAssistantErrorCodePaWorkStillExecuting, ProjectAssistantErrorCodePaCursorExpired, ProjectAssistantErrorCodePaDeclined, ProjectAssistantErrorCodeCliNotInstalled, ProjectAssistantErrorCodeAdapterNotFound, ProjectAssistantErrorCodeAdapterInventoryUnknown, ProjectAssistantErrorCodeProviderVersionUnsupported, ProjectAssistantErrorCodeAuthRequired, ProjectAssistantErrorCodeAuthProbeUnknown, ProjectAssistantErrorCodeAuthRejected, ProjectAssistantErrorCodeAuthUnavailableInIsolatedRuntime, ProjectAssistantErrorCodeSandboxUnavailable, ProjectAssistantErrorCodeReadOnlyUnverified, ProjectAssistantErrorCodeScopeExpansionDenied, ProjectAssistantErrorCodeMemoryIsolationUnverified, ProjectAssistantErrorCodeResumeForbiddenAfterForget, ProjectAssistantErrorCodeResumeUnsupported, ProjectAssistantErrorCodeExecutionEffectUnknown}
 
 type ProjectAssistantErrorResponse struct {
 	ContractVersion string                  `json:"contract_version"`
@@ -7928,6 +7929,10 @@ type ProjectAssistantVisibilityRequest struct {
 }
 
 type ProjectAssistantWorkLink struct {
+	// Resolved assistant agent actually used by the worker (after dispatch rules and
+	// defaults).
+	Agent string `json:"agent,omitempty"`
+
 	// Whether a verified, landed work Session may close automatically.
 	AutoClose   bool                `json:"auto_close"`
 	BoardItemID string              `json:"board_item_id"`
@@ -7944,9 +7949,12 @@ type ProjectAssistantWorkLink struct {
 
 	// Whether the latest follow-up message could not be confirmed delivered to the
 	// work Session.
-	DeliveryUnknown bool                     `json:"delivery_unknown,omitempty"`
-	FailureReason   BrokerSpawnFailureReason `json:"failure_reason,omitempty"`
-	Fence           ProjectAssistantFence    `json:"fence"`
+	DeliveryUnknown bool `json:"delivery_unknown,omitempty"`
+
+	// Resolved reasoning effort actually used by the worker, when set.
+	Effort        string                   `json:"effort,omitempty"`
+	FailureReason BrokerSpawnFailureReason `json:"failure_reason,omitempty"`
+	Fence         ProjectAssistantFence    `json:"fence"`
 
 	// When the broker task reached a terminal state. Absent while it runs and on older
 	// sources.
@@ -7964,8 +7972,14 @@ type ProjectAssistantWorkLink struct {
 	// Branch on which the Broker proved landing.
 	LandingTarget string `json:"landing_target,omitempty"`
 
+	// Resolved model name actually used by the worker, when set.
+	Model string `json:"model,omitempty"`
+
 	// The destination Project directory name. Absent on older sources.
 	Project string `json:"project,omitempty"`
+
+	// Metadata for text/markdown report files explicitly attached by the worker.
+	ReportFiles []ProjectAssistantWorkReportFile `json:"report_files,omitempty"`
 
 	// The most recent round the work Session reported.
 	ReportRound int64 `json:"report_round,omitempty"`
@@ -7998,6 +8012,13 @@ type ProjectAssistantWorkLink struct {
 
 	// Terminal of the worker, paired with its recorded conversation.
 	WorkerTerminal string `json:"worker_terminal,omitempty"`
+}
+
+// Metadata for one text/markdown report file explicitly attached by a worker.
+type ProjectAssistantWorkReportFile struct {
+	Bytes  int64  `json:"bytes"`
+	Name   string `json:"name"`
+	Sha256 string `json:"sha256"`
 }
 
 type ProjectAssistantWorkState string

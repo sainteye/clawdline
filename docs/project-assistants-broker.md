@@ -115,7 +115,13 @@ release, or a whole feature handed off end to end).
   mode travels in `pa.DispatchChoice.Mode` (omitted when empty, so every
   earlier request hash is unchanged). `claims` may be empty for a Root, and
   `continue_on_completion` is refused with it. `Broker.DispatchAssistant`
-  refuses a non-empty mode, so a Root never silently becomes a child.
+  refuses a non-empty mode, so a Root never silently becomes a child. Both
+  `dispatch_work` and `work_status` return the resolved `agent`, `model`, and
+  `effort` actually used after dispatch rules and daemon defaults (for both
+  child tasks and Bot-opened Roots). The companion read-only `list_projects`
+  tool returns registered repository Projects that the Bot may name in
+  `dispatch_work.project`, obeying the same cross-Project permission rules and
+  exposing full paths only when two registered Projects share a basename.
 - **Idempotency.** `Broker.DispatchAssistantRoot` runs the same
   `checkAssistantRequest` source authority as a child, then calls the
   ordinary `OpenRootAssignment` with `request_id = AssistantTaskID(command)`.
@@ -174,7 +180,19 @@ release, or a whole feature handed off end to end).
   closes only its own work through this tool), and calls
   `Broker.CloseBotRoot`, which is the ordinary agent close plus a check that
   the terminal still runs that Root, so the closure receipt lands on it.
-  `close_blocked` is `pa_read_only` field `root_close_blocked`.
+  `close_blocked` is `pa_read_only` field `root_close_blocked`. To stop a still
+  executing child or Bot-opened Root early, the Bot calls `message_work` with
+  `cancel: true` and `reason` (mutually exclusive with `text` and `close`);
+  calling `close: true` on an executing, unreported child returns
+  `pa_work_still_executing` instead of a round mismatch.
+- **Attached report files.** Both `clawdline task finish --report-file <path>`
+  (or `report_files` in `result.json`) and `clawdline session report
+  --report-file <path>` copy bounded UTF-8 text/markdown files into daemon
+  storage (at most 8 files, 64 KiB each, 256 KiB total, base filenames only).
+  `work_status` lists their metadata in `report_files`, and
+  `work_status(task_id, report_file="<name>")` returns the verified UTF-8
+  content of one explicitly attached file without granting filesystem access to
+  worktrees or other paths.
 - **Refusals are logged.** Every HTTP refusal and every refused Bot tool
   call writes one `refusal:` line to the daemon log with its code (and the
   route and caller kind, or the tool and field), so a permission rule can be
@@ -314,7 +332,14 @@ reviewed again when it settles, and replay or restart queues nothing.
 
 The review prompt says it is a report on dispatched work, not a new
 instruction from the user, and names the task ID, title and state; the result
-summary is the quoted message. Starting a new native session keeps the
+summary is the quoted message. In the Bot runtime queue, finished work-result
+reviews and direct user messages are dequeued ahead of queued reminder turns
+for other tasks (and are never blocked behind a future-scheduled routine run),
+so a stalled task's reminder cannot delay another task's completed delivery.
+For a clean read-only child with `auto_close: true` and `close.decision: "ready"`,
+finishing the review turn (or the idle grace when `work_review` is off and
+`continue_on_completion` is false) settles the task as `nothing_to_land` and
+closes it automatically. Starting a new native session keeps the
 Bot's dispatched work in the same conversation. An eligible review can use
 the result summary without loading the previous native session's history.
 The turn is a host notice and carries no user authorization until the person

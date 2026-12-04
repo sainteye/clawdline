@@ -23,6 +23,7 @@ const (
 	Expired             ErrorCode = "pa_expired"
 	ScopeDenied         ErrorCode = "pa_scope_denied"
 	ContextStale        ErrorCode = "pa_context_stale"
+	WorkStillExecuting  ErrorCode = "pa_work_still_executing"
 	CursorExpired       ErrorCode = "pa_cursor_expired"
 	// Declined means the person answered a permission card with a refusal.
 	// It is distinct from ScopeDenied, which no answer could have changed.

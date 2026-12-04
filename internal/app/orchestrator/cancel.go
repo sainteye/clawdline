@@ -164,8 +164,19 @@ func (b *Broker) cancelCaller(ctx context.Context, r Record, c CancelCaller) (by
 		conversation, bound = actor.ConversationID, true
 	}
 	if root == "" {
+		if r.AssistantOwner != nil && !bound && conversation != "" {
+			if bot, ok := b.runningBot(ctx, conversation); ok && bot.Key == r.AssistantOwner.Fence.Key {
+				who := strings.TrimSpace(bot.Name)
+				if who == "" {
+					who = "its Bot"
+				} else {
+					who = "Bot " + who
+				}
+				return botCancelBy(bot.Key), who, nil
+			}
+		}
 		return "", "", refuse(http.StatusForbidden, "not_task_root",
-			"This task has no root Session; only the person, from the console, may cancel it.")
+			"This task has no root Session; only the person, from the console, or its dispatching Bot may cancel it.")
 	}
 	if conversation == "" {
 		return "", "", refuse(http.StatusBadRequest, "session_required",

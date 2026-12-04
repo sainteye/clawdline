@@ -12,7 +12,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func (s *Server) recordSessionDelivery(w http.ResponseWriter, r *http.Request, terminal, summary, evidence string, landing *orchestrator.SessionDeliveryLanding, decision json.RawMessage) {
+func (s *Server) recordSessionDelivery(w http.ResponseWriter, r *http.Request, terminal, summary, evidence string, landing *orchestrator.SessionDeliveryLanding, decision json.RawMessage, reportFiles []session.ReportFile) {
 	close, err := session.ParseReportClose(decision)
 	if err != nil {
 		writeAuthRefusal(w, http.StatusBadRequest, "work_close_invalid", "Use ready, or keep with a reason and optional until landing.")
@@ -22,7 +22,7 @@ func (s *Server) recordSessionDelivery(w http.ResponseWriter, r *http.Request, t
 	if landing != nil {
 		proof = *landing
 	}
-	out, err := s.broker.ReportSessionDeliveryWithClose(r.Context(), terminal, summary, evidence, proof, close)
+	out, err := s.broker.ReportSessionDeliveryWithReport(r.Context(), terminal, summary, evidence, proof, close, reportFiles)
 	if err != nil {
 		writeBrokerError(w, err)
 		return

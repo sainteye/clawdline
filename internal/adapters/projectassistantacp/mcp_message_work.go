@@ -3,6 +3,7 @@ package projectassistantacp
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -10,24 +11,24 @@ import (
 
 const workContinuationDescription = "In awaiting_dispatcher, use message_work to resume or close."
 
-const mcpMessageWorkDescription = "Guide a running Root or child work Session: task_id, text (8,192 UTF-8 bytes max), idempotency_key. The worker sees it as guidance, not as the user's authorization. From awaiting_dispatcher, or after the task finished while its Session is still open, it resumes the same Session. After review and integration (or for completed read-only/no-change work), send task_id and close: true. For a child, this finishes review and immediately requests audited Session close once landed or proven to have nothing to land (or lets automatic close finish after safety checks). For a Root you opened, it requests an audited close. Reuse the same key and text to check the receipt. If the terminal write cannot be confirmed, call work_status with task_id to inspect the Session's live state and last output before sending anything again. Delivered means the worker's input took the text."
+const mcpMessageWorkDescription = "Control a Root or child work Session in one of three mutually exclusive modes (never combine text, close: true, and cancel: true in the same call): " +
+	"(1) Guide or resume: pass task_id, text (8,192 UTF-8 bytes max), and idempotency_key (omit close, cancel, report_round, reason). The worker sees text as guidance, not as the user's authorization. From awaiting_dispatcher, or after a task finished while its Session is still open, it resumes the same Session. " +
+	"(2) Close after reporting/completion: pass task_id and close: true (optional report_round; omit text, cancel, reason). For a child in awaiting_dispatcher, this settles review and requests audited Session close once landed or proven to have nothing to land. Calling close: true while a child is still executing returns pa_work_still_executing — use cancel: true instead to abort it. For a Root you opened, close: true requests an audited safe close. " +
+	"(3) Cancel/abort a running work Session: pass task_id, cancel: true, and reason (1-500 bytes, optional idempotency_key; omit text, close, report_round). Stops the worker, closes its terminal or ACP session, releases its claims, and preserves any commits on the branch for landing; repeating cancel on the same cancelled task is idempotent. " +
+	"Reuse the same key and text to check a message receipt. If a terminal write cannot be confirmed, call work_status(task_id) before sending again. Delivered means the worker's input took the text."
 
 func mcpMessageWorkTool() any {
 	text := map[string]any{"type": "string", "minLength": 1}
 	return map[string]any{"name": "message_work", "description": mcpMessageWorkDescription, "inputSchema": map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{"task_id"},
-		"oneOf": []any{
-			map[string]any{"required": []string{"text", "idempotency_key"}, "properties": map[string]any{"close": map[string]any{"const": false}},
-				"not": map[string]any{"required": []string{"report_round"}}},
-			map[string]any{"required": []string{"close"}, "properties": map[string]any{"close": map[string]any{"const": true}},
-				"not": map[string]any{"required": []string{"text"}}},
-		},
 		"properties": map[string]any{
 			"task_id":         text,
-			"text":            map[string]any{"type": "string", "minLength": 1, "maxLength": pa.MaxWorkMessageBytes},
-			"idempotency_key": text,
-			"close":           map[string]any{"type": "boolean"},
-			"report_round":    map[string]any{"type": "integer", "minimum": 1, "maximum": pa.MaxWorkContinuations + 1},
+			"text":            map[string]any{"type": "string", "minLength": 1, "maxLength": pa.MaxWorkMessageBytes, "description": "Message mode only (requires idempotency_key; mutually exclusive with close: true and cancel: true)."},
+			"idempotency_key": map[string]any{"type": "string", "minLength": 1, "description": "Required in message mode; optional in close or cancel mode."},
+			"close":           map[string]any{"type": "boolean", "description": "Close mode only: settle an awaiting_dispatcher child or request audited close of a finished Root (mutually exclusive with text and cancel: true)."},
+			"report_round":    map[string]any{"type": "integer", "minimum": 1, "maximum": pa.MaxWorkContinuations + 1, "description": "Optional in close mode for a child task; omit in message and cancel modes."},
+			"cancel":          map[string]any{"type": "boolean", "description": "Cancel mode only: abort a running work Session, close its terminal/ACP session, release claims, and preserve branch commits (requires reason; mutually exclusive with text and close: true)."},
+			"reason":          map[string]any{"type": "string", "minLength": 1, "maxLength": 500, "description": "Required in cancel mode: short reason for aborting the work Session (mutually exclusive with message and close modes)."},
 		},
 	}}
 }
@@ -39,9 +40,31 @@ func (s *ownedMCPServer) messageWork(ctx context.Context, arguments json.RawMess
 		ID     *string `json:"idempotency_key"`
 		Close  bool    `json:"close"`
 		Round  *int    `json:"report_round"`
+		Cancel bool    `json:"cancel"`
+		Reason *string `json:"reason"`
 	}
 	if mcpDecode(arguments, &q) != nil || q.TaskID == "" {
 		return nil, refusal(pa.Invalid, "mcp_message_work")
+	}
+	if q.Close && q.Cancel ||
+		q.Close && (q.Text != nil || q.Reason != nil) ||
+		q.Cancel && (q.Text != nil || q.Round != nil) ||
+		(!q.Close && !q.Cancel && (q.Round != nil || q.Reason != nil)) {
+		return nil, refusal(pa.Invalid, "work_message_mode_conflict")
+	}
+	if q.Cancel {
+		if q.Reason == nil || strings.TrimSpace(*q.Reason) == "" {
+			return nil, refusal(pa.Invalid, "cancel_reason")
+		}
+		tools, ok := s.tools.(app.WorkCancelTools)
+		if !ok {
+			return nil, refusal(pa.Unsupported, "work_cancel")
+		}
+		key := ""
+		if q.ID != nil {
+			key = *q.ID
+		}
+		return tools.CancelWork(ctx, q.TaskID, *q.Reason, key)
 	}
 	if q.Close {
 		// An idempotency key is accepted and ignored: a close is idempotent
@@ -50,7 +73,7 @@ func (s *ownedMCPServer) messageWork(ctx context.Context, arguments json.RawMess
 		if q.Round != nil {
 			round = *q.Round
 		}
-		if q.Text != nil || round < 0 || round > pa.MaxWorkContinuations+1 {
+		if round < 0 || round > pa.MaxWorkContinuations+1 {
 			return nil, refusal(pa.Invalid, "mcp_message_work")
 		}
 		tools, ok := s.tools.(app.WorkCloseTools)
@@ -59,7 +82,7 @@ func (s *ownedMCPServer) messageWork(ctx context.Context, arguments json.RawMess
 		}
 		return tools.CloseWork(ctx, q.TaskID, round)
 	}
-	if q.ID == nil || *q.ID == "" || q.Text == nil || q.Round != nil {
+	if q.ID == nil || *q.ID == "" || q.Text == nil {
 		return nil, refusal(pa.Invalid, "mcp_message_work")
 	}
 	if err := pa.ValidateWorkMessage(*q.Text); err != nil {

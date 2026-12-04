@@ -6778,6 +6778,7 @@ export type ProjectAssistantErrorCode =
   | "pa_expired"
   | "pa_scope_denied"
   | "pa_context_stale"
+  | "pa_work_still_executing"
   | "pa_cursor_expired"
   | "pa_declined"
   | "cli_not_installed"
@@ -6796,7 +6797,7 @@ export type ProjectAssistantErrorCode =
   | "resume_unsupported"
   | "execution_effect_unknown"
 
-export const ProjectAssistantErrorCodeValues: readonly ProjectAssistantErrorCode[] = ["pa_invalid", "pa_disabled", "pa_read_only", "pa_not_found", "pa_offline", "pa_unsupported", "pa_unpaired", "pa_revoked", "pa_stale_generation", "pa_stale_version", "pa_idempotency_conflict", "pa_capacity_full", "pa_outcome_unknown", "pa_expired", "pa_scope_denied", "pa_context_stale", "pa_cursor_expired", "pa_declined", "cli_not_installed", "adapter_not_found", "adapter_inventory_unknown", "provider_version_unsupported", "auth_required", "auth_probe_unknown", "auth_rejected", "auth_unavailable_in_isolated_runtime", "sandbox_unavailable", "read_only_unverified", "scope_expansion_denied", "memory_isolation_unverified", "resume_forbidden_after_forget", "resume_unsupported", "execution_effect_unknown"] as const
+export const ProjectAssistantErrorCodeValues: readonly ProjectAssistantErrorCode[] = ["pa_invalid", "pa_disabled", "pa_read_only", "pa_not_found", "pa_offline", "pa_unsupported", "pa_unpaired", "pa_revoked", "pa_stale_generation", "pa_stale_version", "pa_idempotency_conflict", "pa_capacity_full", "pa_outcome_unknown", "pa_expired", "pa_scope_denied", "pa_context_stale", "pa_work_still_executing", "pa_cursor_expired", "pa_declined", "cli_not_installed", "adapter_not_found", "adapter_inventory_unknown", "provider_version_unsupported", "auth_required", "auth_probe_unknown", "auth_rejected", "auth_unavailable_in_isolated_runtime", "sandbox_unavailable", "read_only_unverified", "scope_expansion_denied", "memory_isolation_unverified", "resume_forbidden_after_forget", "resume_unsupported", "execution_effect_unknown"] as const
 
 export interface ProjectAssistantErrorResponse {
   contract_version: string
@@ -9226,6 +9227,12 @@ export interface ProjectAssistantVisibilityRequest {
 
 export interface ProjectAssistantWorkLink {
   /**
+   * Resolved assistant agent actually used by the worker (after dispatch rules and
+   * defaults).
+   */
+  agent?: string
+
+  /**
    * Whether a verified, landed work Session may close automatically.
    */
   auto_close: boolean
@@ -9252,6 +9259,11 @@ export interface ProjectAssistantWorkLink {
    * work Session.
    */
   delivery_unknown?: boolean
+
+  /**
+   * Resolved reasoning effort actually used by the worker, when set.
+   */
+  effort?: string
   failure_reason?: BrokerSpawnFailureReason
   fence: ProjectAssistantFence
 
@@ -9280,9 +9292,19 @@ export interface ProjectAssistantWorkLink {
   landing_target?: string
 
   /**
+   * Resolved model name actually used by the worker, when set.
+   */
+  model?: string
+
+  /**
    * The destination Project directory name. Absent on older sources.
    */
   project?: string
+
+  /**
+   * Metadata for text/markdown report files explicitly attached by the worker.
+   */
+  report_files?: ProjectAssistantWorkReportFile[]
 
   /**
    * The most recent round the work Session reported.
@@ -9333,6 +9355,15 @@ export interface ProjectAssistantWorkLink {
    * Terminal of the worker, paired with its recorded conversation.
    */
   worker_terminal?: string
+}
+
+/**
+ * Metadata for one text/markdown report file explicitly attached by a worker.
+ */
+export interface ProjectAssistantWorkReportFile {
+  bytes: number
+  name: string
+  sha256: string
 }
 
 export type ProjectAssistantWorkState =

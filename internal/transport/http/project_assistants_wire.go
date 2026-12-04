@@ -334,11 +334,24 @@ func paWireWorkLink(value pa.WorkLink) contract.ProjectAssistantWorkLink {
 	out.LandingTarget = value.LandingTarget
 	out.WorkerTerminal = value.WorkerTerminal
 	out.WorkerSession = value.WorkerSession
+	out.Agent = value.Agent
+	out.Model = value.Model
+	out.Effort = value.Effort
 	out.TargetProjectID = value.TargetProjectID
 	out.Project = value.Project
 	out.Landing = value.Landing
 	out.LandingNote = value.LandingNote
 	out.FailureReason = contract.BrokerSpawnFailureReason(value.FailureReason)
+	if len(value.ReportFiles) > 0 {
+		out.ReportFiles = make([]contract.ProjectAssistantWorkReportFile, len(value.ReportFiles))
+		for i, rf := range value.ReportFiles {
+			out.ReportFiles[i] = contract.ProjectAssistantWorkReportFile{
+				Name:   rf.Name,
+				Bytes:  int64(rf.Bytes),
+				Sha256: rf.SHA256,
+			}
+		}
+	}
 	if !value.StartedAt.IsZero() {
 		out.StartedAt = value.StartedAt.UTC().Format(time.RFC3339Nano)
 	}

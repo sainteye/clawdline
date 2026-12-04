@@ -873,7 +873,13 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{interRow} }
 	interDelAt := now.Add(time.Minute)
 	now = interDelAt
-	if _, err = f.o.Broker.ReportSessionDelivery(ctx, aInter.Executor.TerminalID, "Interleaved summary."); err != nil {
+	// Simulate the initial immediate delivery attempt deferring so closure
+	// races ahead of recovery.
+	savedDelivered := f.o.Broker.AssistantRootDelivered
+	f.o.Broker.AssistantRootDelivered = nil
+	_, err = f.o.Broker.ReportSessionDelivery(ctx, aInter.Executor.TerminalID, "Interleaved summary.")
+	f.o.Broker.AssistantRootDelivered = savedDelivered
+	if err != nil {
 		t.Fatal(err)
 	}
 	now = interDelAt.Add(5 * time.Second)

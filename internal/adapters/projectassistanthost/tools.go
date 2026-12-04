@@ -61,7 +61,7 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 		var reads NativeWork
 		s.bindWorkStatusTools(&reads)
 		s.bindMemoryTools(&reads)
-		return s.life, NativeWork{restartReadOnly: true, status: reads.status, statusWithSession: reads.statusWithSession, workReceipt: reads.workReceipt,
+		return s.life, NativeWork{restartReadOnly: true, status: reads.status, statusWithSession: reads.statusWithSession, readReportFile: reads.readReportFile, workReceipt: reads.workReceipt,
 			memory: reads.memory, memoryIndex: reads.memoryIndex, memoryDetail: reads.memoryDetail, artifacts: reads.artifacts}, nil
 	}
 	// Only a same-machine exchange puts a card in this Bot's main chat. A
@@ -829,6 +829,7 @@ func (s *toolScope) bindDispatchTools(tools *NativeWork) {
 		}
 		return r.DispatchWork(ctx, request)
 	}
+	tools.listProjects = s.listProjects
 }
 
 // bindWorkStatusTools binds the tools that observe and message dispatched work.
@@ -857,6 +858,17 @@ func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 		}
 		return b.StatusWithSession(ctx, actor, taskID)
 	}
+	tools.readReportFile = func(ctx context.Context, taskID, name string) (pa.WorkReportFileContent, error) {
+		ctx, cancel, e := bound(ctx)
+		if e != nil {
+			return pa.WorkReportFileContent{}, e
+		}
+		defer cancel()
+		if e = journal(ctx, "status"); e != nil {
+			return pa.WorkReportFileContent{}, e
+		}
+		return b.ReadReportFile(ctx, actor, taskID, name)
+	}
 	tools.messageWork = messageWorkTool(turn, actor, b, bound, journal, func(ctx context.Context) string {
 		return h.peerRequester(ctx, q.Bot.Key, turn)
 	})
@@ -870,6 +882,18 @@ func (s *toolScope) bindWorkStatusTools(tools *NativeWork) {
 			return pa.WorkLink{}, e
 		}
 		link, e := b.CloseWork(ctx, actor, taskID, round)
+		return link, e
+	}
+	tools.cancelWork = func(ctx context.Context, taskID, reason, key string) (pa.WorkLink, error) {
+		ctx, cancel, e := bound(ctx)
+		if e != nil {
+			return pa.WorkLink{}, e
+		}
+		defer cancel()
+		if e = journal(ctx, "message_work"); e != nil {
+			return pa.WorkLink{}, e
+		}
+		link, e := b.CancelWork(ctx, actor, taskID, reason, key)
 		return link, e
 	}
 	tools.workReceipt = func(ctx context.Context, idempotencyKey string) (app.WorkReceipt, error) {
@@ -938,7 +962,9 @@ func (s *toolScope) computeToolVisibility(tools *NativeWork) {
 		hide("message_bot")
 	}
 	if !s.c.DispatchAllowed && !s.c.ProjectDispatchAllowed && !s.c.ProjectDispatchAskable || turn.Origin == pa.NetworkRequestOrigin {
-		hide("dispatch_work")
+		hide("dispatch_work", "list_projects")
+	} else if tools.listProjects == nil {
+		hide("list_projects")
 	}
 	if (pa.IsPeerRequest(turn.Origin) || s.taskOwner.BotID != "") && !tools.memoryCard {
 		hide("edit_memory")

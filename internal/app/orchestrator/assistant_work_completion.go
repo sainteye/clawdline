@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -77,6 +78,9 @@ func runAssistantWorkCompleted(ctx context.Context, b *Broker, e store.Effect) e
 	}
 	if r.AssistantReview != nil && r.Result != nil && r.Result.ReportRound > 0 {
 		return deliverAssistantWork(ctx, b, r, b.AssistantWorkChanged, r.FinishedAt, "bot_work_end_delivered")
+	}
+	if r.State == StateCancelled && r.Cancellation != nil && strings.HasPrefix(r.Cancellation.By, "bot:") {
+		return deliverAssistantWork(ctx, b, r, b.AssistantWorkChanged, r.FinishedAt, "bot_work_cancel_delivered")
 	}
 	// The host decides from the Bot's work review setting and the dispatch's
 	// explicit request whether to queue a turn. Without that host, only an

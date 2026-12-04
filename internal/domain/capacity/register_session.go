@@ -362,6 +362,31 @@ func sessionBounds() []Entry {
 			Sources: []string{"internal/transport/http.rootUnreportedTailLimit"},
 		},
 		{
+			Name: SessionWorkerEarlyIdleSeconds, Class: Cache, Unit: Seconds, Limit: 300,
+			AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/transport/http.workerEarlyIdleLimit"},
+		},
+		{
+			Name: SessionReportFilesPerReport, Class: Buffer, Unit: Rows, Limit: 8,
+			AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/session.ReportFilesPerReportLimit"},
+		},
+		{
+			Name: SessionReportFileBytes, Class: Buffer, Unit: Bytes, Limit: 65536,
+			AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/session.ReportFileBytesLimit"},
+		},
+		{
+			Name: SessionReportFilesTotalBytes, Class: Buffer, Unit: Bytes, Limit: 262144,
+			AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/session.ReportFilesTotalBytesLimit"},
+		},
+		{
+			Name: SessionReportFileNameBytes, Class: Buffer, Unit: Bytes, Limit: 128,
+			AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/domain/session.ReportFileNameBytesLimit"},
+		},
+		{
 			Name: SessionWorkAutoCloseIdleSeconds, Class: Cache, Unit: Seconds, Limit: 120,
 			AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/http.workAutoCloseIdleLimit"},

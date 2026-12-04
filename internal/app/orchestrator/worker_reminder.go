@@ -17,6 +17,7 @@ const (
 	WorkerUnreportedIdle WorkerReminderConditions = 1 << iota
 	WorkerUnreportedStuck
 	WorkerUnreportedDeliveryUnknown
+	WorkerUnreportedEarlyIdle
 )
 
 type WorkerReminders struct {

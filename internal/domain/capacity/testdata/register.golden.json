@@ -16073,6 +16073,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "orchestrator.deferred_effect_retry_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 10,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/orchestrator.deferredEffectRetryLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "orchestrator.delivery_bytes",
     "Class": "buffer",
     "Unit": "bytes",
@@ -19596,6 +19615,82 @@
   },
   {
     "Register": "daemon",
+    "Name": "session.report_file_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 65536,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/session.ReportFileBytesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "session.report_file_name_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 128,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/session.ReportFileNameBytesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "session.report_files_per_report",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 8,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/session.ReportFilesPerReportLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "session.report_files_total_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 262144,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/session.ReportFilesTotalBytesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "session.report_open_todo_characters",
     "Class": "buffer",
     "Unit": "characters",
@@ -20058,6 +20153,25 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/transport/http.workAutoCloseViewerLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "session.worker_early_idle_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 300,
+    "WarnAt": 0,
+    "AtLimit": "expire",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.workerEarlyIdleLimit"
     ]
   },
   {
