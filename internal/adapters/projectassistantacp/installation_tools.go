@@ -3,11 +3,13 @@ package projectassistantacp
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -461,8 +463,10 @@ type adapterVersionManifest struct {
 }
 
 // recordAndPruneAdapterManifestLocked records the active sealed adapter
-// directory in manifest.json and removes older versions for the same adapter
-// name beyond AdapterPreviousVersionsKeptLimit. Callers must hold provisionLock.
+// directory in manifest.json inside os.Root and removes older versions for the
+// same adapter name beyond AdapterPreviousVersionsKeptLimit. Callers must hold
+// provisionLock. Corrupted or unwritable manifests abort pruning safely, and
+// first-time upgrades seed previous from the newest existing sibling version.
 func recordAndPruneAdapterManifestLocked(parent, name, activeBase string) {
 	if parent == "" || name == "" || activeBase == "" {
 		return
@@ -478,14 +482,34 @@ func recordAndPruneAdapterManifestLocked(parent, name, activeBase string) {
 	defer rootDir.Close()
 
 	manifest := adapterVersionManifest{Adapters: map[string]adapterVersionRecord{}}
-	if raw, err := os.ReadFile(filepath.Join(parent, adapterManifestFileName)); err == nil {
-		_ = json.Unmarshal(raw, &manifest)
+	if raw, ok, err := readRootRegularFile(rootDir, adapterManifestFileName, 64<<10); err != nil {
+		return
+	} else if ok {
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			return
+		}
 		if manifest.Adapters == nil {
 			manifest.Adapters = map[string]adapterVersionRecord{}
 		}
 	}
+
+	dirFile, err := rootDir.Open(".")
+	if err != nil {
+		return
+	}
+	entries, err := dirFile.ReadDir(-1)
+	_ = dirFile.Close()
+	if err != nil {
+		return
+	}
+	prefix := name + "-"
+
 	rec := manifest.Adapters[name]
-	if rec.Active != "" && rec.Active != activeBase {
+	if rec.Active == "" {
+		// First upgrade onto manifest tracking: seed rollback copies from the
+		// newest existing sibling directories so the prior version is never wiped.
+		rec.Previous = newestExistingSiblingDirs(rootDir, entries, prefix, activeBase, AdapterPreviousVersionsKeptLimit)
+	} else if rec.Active != activeBase {
 		nextPrev := []string{rec.Active}
 		for _, prev := range rec.Previous {
 			if prev != "" && prev != activeBase && prev != rec.Active {
@@ -500,11 +524,9 @@ func recordAndPruneAdapterManifestLocked(parent, name, activeBase string) {
 	rec.Active = activeBase
 	manifest.Adapters[name] = rec
 
-	if encoded, err := json.MarshalIndent(manifest, "", "  "); err == nil {
-		tmpPath := filepath.Join(parent, adapterManifestFileName+".tmp")
-		if os.WriteFile(tmpPath, append(encoded, '\n'), 0o600) == nil {
-			_ = os.Rename(tmpPath, filepath.Join(parent, adapterManifestFileName))
-		}
+	encoded, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil || writeRootFileAtomic(rootDir, adapterManifestFileName, append(encoded, '\n')) != nil {
+		return
 	}
 
 	keep := map[string]bool{activeBase: true}
@@ -513,16 +535,6 @@ func recordAndPruneAdapterManifestLocked(parent, name, activeBase string) {
 			keep[prev] = true
 		}
 	}
-	dirFile, err := rootDir.Open(".")
-	if err != nil {
-		return
-	}
-	entries, err := dirFile.ReadDir(-1)
-	_ = dirFile.Close()
-	if err != nil {
-		return
-	}
-	prefix := name + "-"
 	for _, entry := range entries {
 		entryName := entry.Name()
 		if !strings.HasPrefix(entryName, prefix) || keep[entryName] {
@@ -534,4 +546,101 @@ func recordAndPruneAdapterManifestLocked(parent, name, activeBase string) {
 		}
 		_ = rootDir.RemoveAll(entryName)
 	}
+}
+
+func newestExistingSiblingDirs(rootDir *os.Root, entries []os.DirEntry, prefix, activeBase string, limit int) []string {
+	if limit <= 0 {
+		return nil
+	}
+	type sibling struct {
+		name  string
+		mtime int64
+	}
+	var list []sibling
+	for _, entry := range entries {
+		n := entry.Name()
+		if !strings.HasPrefix(n, prefix) || n == activeBase {
+			continue
+		}
+		st, err := rootDir.Lstat(n)
+		if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		list = append(list, sibling{name: n, mtime: st.ModTime().UnixNano()})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].mtime == list[j].mtime {
+			return list[i].name > list[j].name
+		}
+		return list[i].mtime > list[j].mtime
+	})
+	if len(list) > limit {
+		list = list[:limit]
+	}
+	out := make([]string, 0, len(list))
+	for _, s := range list {
+		out = append(out, s.name)
+	}
+	return out
+}
+
+func readRootRegularFile(rootDir *os.Root, name string, maxBytes int64) ([]byte, bool, error) {
+	st, err := rootDir.Lstat(name)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, false, errors.New("manifest is not a regular file")
+	}
+	f, err := rootDir.Open(name)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(st, opened) {
+		return nil, false, errors.New("manifest identity changed")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil || int64(len(data)) > maxBytes {
+		return nil, false, errors.New("manifest unreadable or oversized")
+	}
+	return data, true, nil
+}
+
+func writeRootFileAtomic(rootDir *os.Root, name string, data []byte) error {
+	if st, err := rootDir.Lstat(name); err == nil && !st.Mode().IsRegular() {
+		return errors.New("manifest destination is not a regular file")
+	}
+	var rnd [8]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return err
+	}
+	tmpName := "." + name + ".tmp-" + hex.EncodeToString(rnd[:])
+	f, err := rootDir.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = rootDir.Remove(tmpName)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = rootDir.Remove(tmpName)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = rootDir.Remove(tmpName)
+		return err
+	}
+	if err := rootDir.Rename(tmpName, name); err != nil {
+		_ = rootDir.Remove(tmpName)
+		return err
+	}
+	return nil
 }

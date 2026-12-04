@@ -134,3 +134,97 @@ func TestAdapterManifestRetainsActiveAndOnePreviousAndIgnoresSymlinks(t *testing
 		}
 	}
 }
+
+func TestAdapterManifestFirstUpgradeCorruptAndSymlinkSafety(t *testing.T) {
+	t.Run("first upgrade without manifest seeds rollback copy from newest existing sibling", func(t *testing.T) {
+		parent := t.TempDir()
+		v1 := filepath.Join(parent, "claude-1.0.0")
+		v2 := filepath.Join(parent, "claude-2.0.0")
+		v3 := filepath.Join(parent, "claude-3.0.0")
+		for _, dir := range []string{v1, v2, v3} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t1 := time.Now().Add(-2 * time.Hour)
+		t2 := time.Now().Add(-1 * time.Hour)
+		if err := os.Chtimes(v1, t1, t1); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(v2, t2, t2); err != nil {
+			t.Fatal(err)
+		}
+
+		provisionLock.Lock()
+		recordAndPruneAdapterManifestLocked(parent, "claude", "claude-3.0.0")
+		provisionLock.Unlock()
+
+		if _, err := os.Stat(v1); !os.IsNotExist(err) {
+			t.Fatalf("oldest sibling v1 should have been pruned on first upgrade: %v", err)
+		}
+		for _, keep := range []string{v2, v3} {
+			if _, err := os.Stat(keep); err != nil {
+				t.Fatalf("expected %s to remain after first upgrade: %v", keep, err)
+			}
+		}
+	})
+
+	t.Run("corrupted manifest aborts pruning", func(t *testing.T) {
+		parent := t.TempDir()
+		v1 := filepath.Join(parent, "claude-1.0.0")
+		v2 := filepath.Join(parent, "claude-2.0.0")
+		v3 := filepath.Join(parent, "claude-3.0.0")
+		for _, dir := range []string{v1, v2, v3} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(parent, adapterManifestFileName), []byte("{corrupt"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		provisionLock.Lock()
+		recordAndPruneAdapterManifestLocked(parent, "claude", "claude-3.0.0")
+		provisionLock.Unlock()
+
+		for _, keep := range []string{v1, v2, v3} {
+			if _, err := os.Stat(keep); err != nil {
+				t.Fatalf("corrupted manifest must not prune %s: %v", keep, err)
+			}
+		}
+	})
+
+	t.Run("symlinked manifest aborts pruning and leaves target untouched", func(t *testing.T) {
+		parent := t.TempDir()
+		outside := t.TempDir()
+		outsideTarget := filepath.Join(outside, "manifest.json")
+		if err := os.WriteFile(outsideTarget, []byte(`{"sentinel":true}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		v1 := filepath.Join(parent, "claude-1.0.0")
+		v2 := filepath.Join(parent, "claude-2.0.0")
+		v3 := filepath.Join(parent, "claude-3.0.0")
+		for _, dir := range []string{v1, v2, v3} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Symlink(outsideTarget, filepath.Join(parent, adapterManifestFileName)); err != nil {
+			t.Fatal(err)
+		}
+
+		provisionLock.Lock()
+		recordAndPruneAdapterManifestLocked(parent, "claude", "claude-3.0.0")
+		provisionLock.Unlock()
+
+		raw, err := os.ReadFile(outsideTarget)
+		if err != nil || string(raw) != `{"sentinel":true}` {
+			t.Fatalf("outside manifest target was modified: %q err=%v", string(raw), err)
+		}
+		for _, keep := range []string{v1, v2, v3} {
+			if _, err := os.Stat(keep); err != nil {
+				t.Fatalf("symlinked manifest must not prune %s: %v", keep, err)
+			}
+		}
+	})
+}

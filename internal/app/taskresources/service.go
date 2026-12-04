@@ -951,6 +951,9 @@ func (s *Service) SweepResource(ctx context.Context, id string) (Result, error) 
 	}
 	if plan.Items[0].Decision.Outcome != "eligible" {
 		if canOnlineTrimSharedGo(plan.Items[0]) {
+			if !s.sharedGoNeedsOnlineTrim(ctx, scope, id) {
+				return Result{Items: []Receipt{{Resource: id, Outcome: "kept", Reason: "shared_cache_within_budget"}}}, nil
+			}
 			return s.TrimSharedGoBuild(ctx, scope, id, uuid.NewString())
 		}
 		return Result{}, processTableDecisionFailure(ctx, plan.Items[0].Decision.Reason, "cleanup.inspect", id)

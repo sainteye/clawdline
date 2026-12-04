@@ -234,6 +234,8 @@ func (s *Service) trimSharedGoBuildOnlineLocked(
 	row.AllocationKnown = rep.Removed.AllocationKnown
 	if trimErr != nil {
 		row.Reason = "shared_cache_trim_failed"
+	} else if rep.RemovedFiles == 0 {
+		row.Reason = "shared_cache_no_trim_candidates"
 	} else {
 		row.Reason = "shared_cache_trimmed"
 	}
@@ -354,6 +356,9 @@ func collectSweepTargets(ctx context.Context, items []Inspection) (ids, onlineSh
 
 func (s *Service) sweepOnlineSharedGo(ctx context.Context, scope Scope, out Result, ids []string, next string, processErr error) (Result, string, error) {
 	for _, id := range ids {
+		if !s.sharedGoNeedsOnlineTrim(ctx, scope, id) {
+			continue
+		}
 		trimResult, trimErr := s.TrimSharedGoBuild(ctx, scope, id, uuid.NewString())
 		if trimErr != nil {
 			return out, next, trimErr
@@ -361,6 +366,28 @@ func (s *Service) sweepOnlineSharedGo(ctx context.Context, scope Scope, out Resu
 		out.Items = append(out.Items, trimResult.Items...)
 	}
 	return out, next, processErr
+}
+
+func (s *Service) sharedGoNeedsOnlineTrim(ctx context.Context, scope Scope, id string) bool {
+	r, err := s.resource(ctx, scope, id)
+	if err != nil || r.Owner.Kind != "shared_go" || r.Class != taskresource.Cache || r.Pinned {
+		return false
+	}
+	policy := s.policy()
+	if s.FreeSpace != nil {
+		if free, err := s.FreeSpace(); err == nil && free < policy.DiskReserve {
+			return true
+		}
+	}
+	m, err := s.FS.MeasureSharedGoBuild(ctx, r, taskresource.SharedGoBuildScanFilesLimit)
+	if err != nil {
+		return false
+	}
+	size := m.Snapshot.Logical
+	if m.Snapshot.AllocationKnown {
+		size = m.Snapshot.Allocated
+	}
+	return size > policy.CacheBytes
 }
 
 func (s *Service) lookupRecoveryReceipt(ctx context.Context, r taskresource.Resource) (store.ReceiptKey, store.ReceiptClaim, error) {
