@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type MutableRefObject } from "react"
 import type * as W from "@clawdline/contract"
 import { authorized, type SourceClient } from "./client"
-import { CharterRefusal, charterApiFor, charterBotKey, charterProjectKey, charterSummaries, type CharterProject, type CharterSummary } from "./charter-api"
+import { CharterRefusal, charterApiFor, charterRefusalCode, charterBotKey, charterProjectKey, charterSummaries, type CharterProject, type CharterSummary } from "./charter-api"
 export { charterAppearances, personalWorkspaceNames } from "./charter-api"
 import { CharterPage } from "./CharterPage"
 import { charterTemplate } from "./charter-text"
@@ -85,6 +85,16 @@ export function useCharterView(input: CharterViewInput) {
     await authorized(source, current, s => client.save(row.project, { expected_version: 0, text, reason: charterWord("reasonCreated") }, s), new AbortController().signal)
     refresh(); closeSettings(); openCharter(row.project)
   }
+  /**
+   * The roster's +: the settings tab's creation, from the listing's summary. When
+   * someone created the charter after the listing was read, it rereads and opens theirs.
+   */
+  const createFrom = async (summary: CharterSummary) => {
+    try { await create({ project: summary.project, name: nameOf(summary.project), bots: summary.names, summary }) } catch (problem) {
+      if (charterRefusalCode(problem) !== "version_conflict") throw problem
+      refresh(); openCharter(summary.project)
+    }
+  }
   // Rows come from each machine's listing, which names every Project with Bots.
   // A personal workspace is named for its Bot; the bare "Project" is only for a name not known yet.
   const nameOf = (project: CharterProject) => {
@@ -99,7 +109,7 @@ export function useCharterView(input: CharterViewInput) {
   } : undefined
   const page = open && api ? <CharterPage key={charterProjectKey(open)} api={api} project={open} projectName={nameOf(open)} opened={opened}
     narrow={narrow} showBack={narrow} onBack={close} onChanged={refresh} onRemoved={close} appearance={botID => appearances?.get(charterBotKey(open.machine_id, botID))} w={w} language={language}/> : null
-  return { charters, selectedKey: open ? charterProjectKey(open) : null, openCharter, page, settings }
+  return { charters, selectedKey: open ? charterProjectKey(open) : null, openCharter, createFrom, page, settings }
 }
 
 function machineRows(old: ReadonlyMap<string, CharterSummary>, machineID: string, rows: readonly CharterSummary[]) {

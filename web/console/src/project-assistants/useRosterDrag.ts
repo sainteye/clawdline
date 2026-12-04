@@ -109,7 +109,7 @@ export function useRosterDrag(root:RefObject<HTMLElement|null>, callbacks:Callba
       const handle=element?.closest(".pa-roster-handle")
       const heading=element?.closest(".pa-project-heading")
       const row=heading?heading.closest<HTMLElement>(projectSelector):element?.closest<HTMLElement>(entrySelector)
-      if(!row||!node.contains(row)||(!handle&&element?.closest(".pa-roster-actions")))return
+      if(!row||!node.contains(row)||(!handle&&element?.closest(".pa-roster-actions, .pa-charter-create")))return
       const source=target(row);if(!source)return
       gesture={id,touch,from:at,at,row,source,lifted:false,ghost:null,grab:{x:0,y:0},direct:!handle}
       if(handle)lift();else timer=setTimeout(lift,RosterHoldMs)

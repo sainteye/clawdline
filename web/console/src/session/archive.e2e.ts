@@ -292,6 +292,7 @@ const PROBE = `(() => {
     kept: swipeOf(${JSON.stringify(KEPT)}),
     bare: swipeOf(${JSON.stringify(BARE)}),
     owed: swipeOf(${JSON.stringify(OWED)}),
+    moreCommands: document.getElementById("session-more")?.textContent ?? "",
     confirm: overlay && !overlay.hidden ? {
       kind: sheet?.dataset.kind ?? "",
       title: document.getElementById("action-confirm-title")?.textContent ?? "",
@@ -337,6 +338,7 @@ interface Seen {
   kept: Swiped | null
   bare: Swiped | null
   owed: Swiped | null
+  moreCommands: string
   confirm: { kind: string; title: string; say: string; go: string; goDisabled: boolean } | null
   page: {
     title: string
@@ -553,16 +555,14 @@ test("More commands groups the reads, and Archive sits beside End in the main me
     await tab.until("the row is drawn", (s) => s.rows.includes(KEPT))
     await tab.press(`#rows > li.row[data-id="${KEPT}"] .label`)
     await tab.press("#detail-actions-trigger")
-    const main = await tab.run(`(() => ({
-      ids: [...document.querySelectorAll("#session-actions-main > button")].map((b) => b.id),
-      more: document.getElementById("session-more")?.textContent?.trim(),
-    }))()`)
-    assert.deepEqual(main.ids, ["session-interrupt", "session-tool-library", "session-voice-copilot", "session-screen", "session-more", "session-archive", "session-end"])
-    assert.match(main.more, /更多指令/)
-    assert.equal(await tab.run(`document.getElementById("tx-end")?.textContent?.trim()`), "關閉", "the header offers Close where Show on this machine was")
+    await tab.until("the main menu has its Traditional Chinese label", (s) => s.moreCommands.includes("更多指令"))
+    const main = await tab.run(`[...document.querySelectorAll("#session-actions-main > button")].map((b) => b.id)`)
+    assert.deepEqual(main, ["session-interrupt", "session-tool-library", "session-voice-copilot", "session-screen", "session-more", "session-archive", "session-end"])
+    assert.equal(await tab.run(`document.getElementById("tx-end")?.checkVisibility() ?? false`), false, "the phone header hides the Close shortcut")
     assert.equal(await tab.run(`document.getElementById("tx-focus")`), null)
 
     await new Promise((r) => setTimeout(r, 250))
+    assert.equal(await tab.run(`document.getElementById("session-end").checkVisibility({ visibilityProperty: true })`), true, "Close remains available in the Session menu")
     for (const id of ["session-info", "session-native-terminal", "session-browser"]) {
       assert.equal(await tab.run(`document.getElementById(${JSON.stringify(id)}).checkVisibility({ visibilityProperty: true })`), false, id + " waits in More commands")
     }
@@ -595,7 +595,7 @@ test("More commands groups the reads, and Archive sits beside End in the main me
     await tab.press("#session-actions-back")
     await new Promise((r) => setTimeout(r, 250))
     await tab.press("#session-archive")
-    await tab.until("the confirmation is shown", (s) => s.confirm?.kind === "archive")
+    await tab.until("the confirmation is up and ready", (s) => s.confirm?.kind === "archive" && !s.confirm.goDisabled)
     assert.equal(presses.length, 0, "the menu press only asks")
     await tab.press("#action-confirm-go")
     await tab.until("the row is archived", (s) => !s.rows.includes(KEPT) && s.confirm === null)

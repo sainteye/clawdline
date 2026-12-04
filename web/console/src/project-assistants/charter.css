@@ -231,3 +231,15 @@
   .project-assistants .pa-charter-ask-how-edit { flex-wrap:wrap; }
   .project-assistants .pa-charter-ask input { font-size:16px; }
 }
+/* The + beside the heading of a Project without a charter: quiet until hovered or focused.
+   The visible circle stays 24px so the heading keeps its height; ::before widens the touch area to 44px. */
+.project-assistants .pa-project-heading .pa-charter-create-anchor { position:relative;flex:none;display:flex;margin-left:auto;overflow:visible; }
+.project-assistants .pa-project-heading small + .pa-charter-create-anchor { margin-left:2px; }
+.project-assistants .pa-project-heading .pa-charter-create { position:relative;display:grid;place-items:center;flex:none;width:24px;height:24px;margin:-4px 0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--pa-dim);opacity:.55;cursor:pointer;transition:opacity .15s,background .15s,color .15s; }
+.project-assistants .pa-project-heading .pa-charter-create::before { content:"";position:absolute;inset:-10px; }
+.project-assistants .pa-project-heading .pa-charter-create:hover,
+.project-assistants .pa-project-heading .pa-charter-create:focus-visible { opacity:1;color:#fafafa;background:var(--pa-card); }
+.project-assistants .pa-project-heading .pa-charter-create:focus-visible { outline:2px solid var(--pa-accent, #8ab4f8);outline-offset:1px; }
+.project-assistants .pa-project-heading .pa-charter-create:disabled { opacity:.4;cursor:progress; }
+/* A refusal hangs below the + instead of growing the heading. */
+.project-assistants .pa-project-heading .pa-charter-create-error { position:absolute;top:calc(100% + 6px);right:0;z-index:3;width:max-content;max-width:min(260px,70vw);padding:6px 10px;border:1px solid var(--pa-line);border-radius:8px;background:var(--pa-card);font-size:12px;font-weight:400;line-height:1.4;white-space:normal;overflow:visible;color:var(--pa-danger,#f0a7a7); }
