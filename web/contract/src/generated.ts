@@ -4325,6 +4325,60 @@ export interface MachineReclaimSummary {
 }
 
 /**
+ * GET /v1/machine/storage/breakdown: cached read-only storage category breakdown
+ * without local filesystem paths.
+ */
+export interface MachineStorageBreakdown {
+  buckets: MachineStorageBucket[]
+  disk: MachineDiskSummary
+  is_lower_bound: boolean
+  known: boolean
+  measured_at: number
+  reclaim: MachineReclaimSummary
+  refreshing: boolean
+  total_bytes: number
+}
+
+/**
+ * One storage category's measured usage under the daemon state directory. When
+ * is_lower_bound is true, scanning stopped at the per-source file cap.
+ */
+export interface MachineStorageBucket {
+  bytes: number
+  category: MachineStorageCategory
+  is_lower_bound: boolean
+  item_count: number
+  known: boolean
+  managed_by: MachineStorageManagedBy
+}
+
+/**
+ * Fixed storage category identifiers for GET /v1/machine/storage/breakdown; no
+ * filesystem paths are ever returned.
+ */
+export type MachineStorageCategory =
+    "build_cache"
+  | "tasks_and_scratch"
+  | "worktrees"
+  | "databases_and_backups"
+  | "browser_profile"
+  | "bot_runtime"
+  | "reports_and_logs"
+
+export const MachineStorageCategoryValues: readonly MachineStorageCategory[] = ["build_cache", "tasks_and_scratch", "worktrees", "databases_and_backups", "browser_profile", "bot_runtime", "reports_and_logs"] as const
+
+/**
+ * Whether a storage category is bounded automatically by the daemon or requires
+ * manual person review.
+ */
+export type MachineStorageManagedBy =
+    "automatic"
+  | "mixed"
+  | "manual"
+
+export const MachineStorageManagedByValues: readonly MachineStorageManagedBy[] = ["automatic", "mixed", "manual"] as const
+
+/**
  * GET /v1/machine/usage, for any paired device: CPU, memory, cached free disk space
  * and grouped reclaim backlog. Clawdline Cloud carries this as the `machine-usage`
  * word. The CPU figures are shares over `interval_ms`. Disk and reclaim readings

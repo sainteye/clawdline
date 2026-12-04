@@ -950,6 +950,8 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `resources.scratch_total_bytes` | 17179869184 | `bytes` | `evict_oldest` | `diagnostics, notice` | — |
 | `resources.shared_go_build_protect_seconds` | 7200 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `resources.shared_go_build_scan_files` | 2000000 | `rows` | `coalesce` | `diagnostics` | — |
+| `resources.storage_breakdown_debounce_seconds` | 10 | `seconds` | `coalesce` | `diagnostics` | — |
+| `resources.storage_breakdown_refresh_seconds` | 1800 | `seconds` | `coalesce` | `diagnostics` | — |
 | `run.claimed_items` | 5 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `run.created_items` | 5 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `run.decision_answer_age` | 86400 | `seconds` | `expire` | `diagnostics, sender` | — |

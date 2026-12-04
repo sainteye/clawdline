@@ -269,6 +269,7 @@ type Server struct {
 	reclaimSummaryMu sync.Mutex
 	reclaimSummaryAt time.Time
 	reclaimSummary   contract.MachineReclaimSummary
+	storageBreakdown storageBreakdownState
 	// pulse is the scheduler's own account of its last pass, read by
 	// /v1/diagnostics.
 	pulse atomic.Pointer[app.Pulse]
@@ -563,6 +564,7 @@ func (s *Server) routeTable() []route {
 		// The dashboard behind the session counts: this machine's CPU and memory and
 		// each session's share (machine_usage.go). Any paired device, as /v1/capacity.
 		{Route{"*", "/v1/machine/usage"}, s.machineUsageRoute},
+		{Route{"*", "/v1/machine/storage/breakdown"}, s.machineStorageBreakdownRoute},
 		// Whether this machine trails the cloud's latest build (update.go). Any
 		// paired device, as /v1/capacity.
 		{Route{"*", "/v1/update"}, s.updateRoute},

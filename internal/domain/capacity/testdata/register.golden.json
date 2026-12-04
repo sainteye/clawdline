@@ -18602,6 +18602,44 @@
   },
   {
     "Register": "daemon",
+    "Name": "resources.storage_breakdown_debounce_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 10,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.StorageBreakdownDebounceSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "resources.storage_breakdown_refresh_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 1800,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/transport/http.StorageBreakdownRefreshSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "run.claimed_items",
     "Class": "buffer",
     "Unit": "rows",

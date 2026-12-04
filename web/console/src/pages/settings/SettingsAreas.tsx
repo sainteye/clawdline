@@ -5,6 +5,8 @@ import { nextWord } from "../../next-strings.js"
 import { IssueTrackersBlock } from "../work/IssueSync.js"
 import { DoctorBlock } from "../../doctor/DoctorBlock.js"
 import { UpdatePanel } from "../../machine/UpdatePanel.js"
+import { openMachineDashboard } from "../../machine/dashboard-trigger.js"
+import { storageWord } from "../../machine/storage-words.js"
 import { BoardBlock } from "./BoardBlock.js"
 import { BrowserSettingsBlock } from "./BrowserSettingsBlock.js"
 import { CapacityBlock } from "./CapacityBlock.js"
@@ -148,6 +150,15 @@ export function SettingsAreas({ section, shown, cloud, owner, appearance, goToPa
           <IntegrationSettingsBlock shown={shown && section === "advanced"} />
         </div>
         <div className="settings-column">
+          {!cloud && (
+            <div className="block settings-storage-shortcut" id="settings-storage-breakdown">
+              <b>{storageWord("tab")}</b>
+              <p className="machine-note">{storageWord("settingsDesc")}</p>
+              <button type="button" className="settings-storage-btn" onClick={() => openMachineDashboard("storage")}>
+                {storageWord("openBreakdown")}
+              </button>
+            </div>
+          )}
           <CapacityBlock shown={shown} />
         </div>
       </div>

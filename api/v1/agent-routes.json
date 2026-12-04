@@ -308,6 +308,11 @@
     },
     {
       "method": "*",
+      "pattern": "/v1/machine/storage/breakdown",
+      "guide": "connect"
+    },
+    {
+      "method": "*",
       "pattern": "/v1/next/coordinator",
       "guide": "coordination"
     },

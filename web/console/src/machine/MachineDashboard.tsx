@@ -1,5 +1,8 @@
 import { StatusIcon } from "../ui/StatusIcon.js"
 import { LocalAPIPerformance } from "./LocalAPIPerformance.js"
+import { MachineStoragePane } from "./MachineStoragePane.js"
+import type { MachineDashboardPane } from "./dashboard-trigger.js"
+import { storageWord } from "./storage-words.js"
 import { catalogFormat } from "../catalog.js"
 import { catalogWord } from "../catalog.js"
 import { focusModalContainer } from "../modal-focus.js"
@@ -59,16 +62,17 @@ export type DashboardSource = {
   onClawdfather: (id: string | null) => void
 }
 
-export function MachineDashboard({ sessions, onClose, onClawdfather, readUsage = readMachineUsage, machineName, apiFetch }: {
+export function MachineDashboard({ sessions, onClose, onClawdfather, readUsage = readMachineUsage, machineName, apiFetch, initialPane = "resources" }: {
   sessions: readonly SessionRow[]
   readUsage?: () => Promise<MachineUsage>
   apiFetch?: typeof fetch
   machineName?: string
+  initialPane?: MachineDashboardPane
   onClose: () => void
   onClawdfather: (id: string | null) => void
 }) {
   const zh = chinese()
-  const [pane, setPane] = useState<"resources" | "api">("resources")
+  const [pane, setPane] = useState<MachineDashboardPane>(initialPane)
   const [usage, setUsage] = useState<MachineUsage | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [sort, setSort] = useState<Sort>("memory")
@@ -170,8 +174,12 @@ export function MachineDashboard({ sessions, onClose, onClawdfather, readUsage =
           </button>
         </div>
 
-        <nav className="machine-tabs" aria-label={nextWord("apiPerformanceTab")}><button type="button" aria-pressed={pane === "resources"} onClick={() => setPane("resources")}>{nextWord("machineResourcesTab")}</button><button type="button" aria-pressed={pane === "api"} onClick={() => setPane("api")}>{nextWord("apiPerformanceTab")}</button></nav>
-        {pane === "api" ? <LocalAPIPerformance get={apiFetch} /> : <>
+        <nav className="machine-tabs" aria-label={nextWord("machineMonitoringNav")}>
+          <button type="button" aria-pressed={pane === "resources"} onClick={() => setPane("resources")}>{nextWord("machineResourcesTab")}</button>
+          <button type="button" aria-pressed={pane === "api"} onClick={() => setPane("api")}>{nextWord("apiPerformanceTab")}</button>
+          <button type="button" aria-pressed={pane === "storage"} onClick={() => setPane("storage")}>{storageWord("tab")}</button>
+        </nav>
+        {pane !== "resources" ? <MachineSecondaryPane pane={pane} apiFetch={apiFetch} /> : <>
         {!usage && error ? (asMachineNeedsUpdate(error)
           ? <NeedsUpdate update={asMachineNeedsUpdate(error)} className="machine-verdict" />
           : <p className="machine-verdict" data-level="warn" lang={failureWordsLanguage(error)}>{failureWords(error, zh)}</p>) : null}
@@ -426,4 +434,8 @@ function Skeleton() {
       <i />
     </div>
   )
+}
+
+function MachineSecondaryPane({ pane, apiFetch }: { pane: Exclude<MachineDashboardPane, "resources">; apiFetch?: typeof fetch }) {
+  return pane === "storage" ? <MachineStoragePane get={apiFetch} /> : <LocalAPIPerformance get={apiFetch} />
 }
