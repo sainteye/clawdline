@@ -66,7 +66,7 @@ async function offlineNotice(page,width) {
     }
     open()
   })
-  await page.locator('.pa-bot-row[data-bot-key=\'["studio","bot-0"]\']').click()
+  await page.locator('.pa-bot-row[data-bot-key=\'["studio","bot-0"]\']').first().click()
   await page.getByText("Help me plan the next tasks.",{exact:true}).waitFor()
   const line=page.locator(".pa-chat-error")
   const shot=name=>page.screenshot({path:path.join(BOTS_ARTIFACTS,`${name}-${width}.png`)})
@@ -94,7 +94,7 @@ async function offlineNotice(page,width) {
   const shown=Date.now()-started
   assert.ok(shown>=GraceMs-500,`the notice waited ${shown} ms`)
   const text=await line.innerText()
-  assert.match(text,/這台電腦暫時連不上，正在重新連線…/)
+  assert.match(text,/正在重新連上這台電腦…/)
   assert.doesNotMatch(text,/pa_offline/)
   await shot("chat-offline-notice")
   console.log(`PASS ${width}: offline notice shown after ${shown} ms: ${JSON.stringify(text.split("\n")[0])}`)
