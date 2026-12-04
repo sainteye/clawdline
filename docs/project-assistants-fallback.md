@@ -37,19 +37,25 @@ console retains it when projecting incremental turn events. A fresh snapshot
 therefore displays the same observations as the event stream. Feature schema
 version 5 and artifact display-title overlays remain unchanged by this addition.
 
-The chat's expandable progress view names the configured primary and effective
-Agent and shows the latest normalized stage for each attempt. `send_returned`
-means the local Send call returned a pending handle; `answer_observed` means
-Wait returned an answer. Neither is remote execution acknowledgement. Cleanup
-is displayed separately from `effect`; successful cleanup and an answer can
-still leave effects unknown and never authorize replay. Unknown stage/reason
-strings receive a neutral label rather than becoming provider-authored status.
+The chat's expandable progress view appears only when a turn changed Agent,
+was refused, or stopped with unknown effects. A single attempt by the configured
+Agent that answered or is still working shows nothing: on 2026-12-04 the person
+found the always-present ledger (native session, send return, cleanup, effect
+lines) unreadable on an ordinary answer. When shown, a one-line headline says
+in plain words who could not answer and who took over, and each attempt is one
+line: Agent and outcome (working, answered, no answer with its reason, or
+stopped part way). An interrupted attempt adds an instruction to check what was
+already done before sending again. `send_returned` alone is "working", never
+"answered"; only `answer_observed` or the answered stage is. Cleanup and
+`effect` stay in the stored facts and never authorize replay; the view no longer
+prints them. Unknown stage/reason strings receive a neutral label rather than
+becoming provider-authored status.
 
-Prepared `recap` / `catch_up` routes, their source-message watermark and the
-presence of a historical resume candidate are shown as provenance only. An
-adapter can refuse opaque resume and receive a fresh filtered recap instead.
-The view explicitly does not claim native history was loaded or reconstruct an
-immutable exact sent-text disclosure from later mutable memory. It adds no
+A prepared `recap` / `catch_up` route is shown only as "got a summary of the
+conversation so far"; its watermark and any historical resume candidate stay in
+the stored facts. An adapter can refuse opaque resume and receive a fresh
+filtered recap instead. The view does not claim native history was loaded or
+reconstruct an exact sent-text disclosure from later mutable memory. It adds no
 switch-back mutation. Primary rest expiry applies to the next explicit input.
 
 The Host journals every authorized NativeWork callback before its operation:
