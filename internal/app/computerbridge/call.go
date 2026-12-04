@@ -2,6 +2,7 @@ package computerbridge
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -108,8 +109,43 @@ func (b *Bridge) leaseHeldLocked(lockEpoch uint64) error {
 	return nil
 }
 
+// driverSessionBytes is the longest filesystem-safe session label accepted by
+// agent-desktop ("1-64 chars using letters, numbers, '-' or '_'").
+const driverSessionBytes = 64
+
+func isDriverSessionSafe(s string) bool {
+	if len(s) == 0 || len(s) > driverSessionBytes {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 func sessionName(a computer.Actor, lockEpoch uint64) string {
-	return fmt.Sprintf("clawdline-%s-%s-%d", a.Kind, a.ID, lockEpoch)
+	raw := fmt.Sprintf("clawdline-%s-%s-%d", a.Kind, a.ID, lockEpoch)
+	if isDriverSessionSafe(raw) {
+		return raw
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s", a.Kind, a.ID)))
+	kind := "s"
+	if a.Kind == computer.ActorBot {
+		kind = "b"
+	}
+	return fmt.Sprintf("cl-h-%s-%x-%d", kind, sum[:16], lockEpoch)
+}
+
+func personSessionName(deviceID string) string {
+	raw := "clawdline-person-" + deviceID
+	if isDriverSessionSafe(raw) {
+		return raw
+	}
+	sum := sha256.Sum256([]byte("person\x00" + deviceID))
+	return fmt.Sprintf("cl-h-p-%x", sum[:16])
 }
 
 // Result is what an agent gets back, with the lock epoch it ran under so a

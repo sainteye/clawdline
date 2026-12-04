@@ -2,6 +2,8 @@ package computerbridge
 
 import (
 	"context"
+	"math"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -199,5 +201,106 @@ func TestUnverifiedPixelPlatform(t *testing.T) {
 	}
 	if _, err := e.b.Call(context.Background(), alice, "press_key", []byte(`{"window_id":"w1","key":"a"}`)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDriverSessionNameIsBoundedAndFilesystemSafe(t *testing.T) {
+	validSession := regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	assertValid := func(label, s string) {
+		t.Helper()
+		if !validSession.MatchString(s) {
+			t.Fatalf("%s produced invalid driver session %q (len=%d)", label, s, len(s))
+		}
+	}
+
+	e := newEnv(t, nil)
+	e.bot = computer.BotPolicy{Enabled: true}
+	e.enable(t, computer.AppPolicyAllApps)
+
+	longBotA := computer.Actor{Kind: computer.ActorBot, ID: "bot-cli-" + strings.Repeat("a", 63) + "1", TurnFence: 1, Incarnation: "t1"}
+	longBotB := computer.Actor{Kind: computer.ActorBot, ID: "bot-cli-" + strings.Repeat("a", 63) + "2", TurnFence: 1, Incarnation: "t2"}
+
+	r1, err := call(e, longBotA, "get_window_state", `{"window_id":"w1"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := call(e, longBotA, "click", `{"element_token":"s1:3"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.LockEpoch != r2.LockEpoch {
+		t.Fatalf("expected same lock epoch, got %d vs %d", r1.LockEpoch, r2.LockEpoch)
+	}
+
+	e.d.mu.Lock()
+	sessA1, sessA2 := e.d.calls[0].Session, e.d.calls[1].Session
+	e.d.mu.Unlock()
+	assertValid("long bot get_window_state", sessA1)
+	assertValid("long bot click", sessA2)
+	if sessA1 != sessA2 {
+		t.Fatalf("same bot in same epoch must share session: %q != %q", sessA1, sessA2)
+	}
+
+	e.b.EndTurn(longBotA)
+	if _, err := call(e, longBotB, "get_window_state", `{"window_id":"w1"}`); err != nil {
+		t.Fatal(err)
+	}
+	e.d.mu.Lock()
+	sessB := e.d.calls[2].Session
+	e.d.mu.Unlock()
+	assertValid("second long bot", sessB)
+	if sessB == sessA1 {
+		t.Fatalf("distinct long bots collided on session %q", sessB)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		actor computer.Actor
+		epoch uint64
+	}{
+		{"max uint64 epoch short actor", alice, math.MaxUint64},
+		{"max uint64 epoch long bot", longBotA, math.MaxUint64},
+		{"session with colon and slash", computer.Actor{Kind: computer.ActorSession, ID: "conv:room/1"}, 1},
+		{"bot with dots and spaces", computer.Actor{Kind: computer.ActorBot, ID: "bot.name/1 2"}, 2},
+	} {
+		got := sessionName(tc.actor, tc.epoch)
+		assertValid(tc.name, got)
+	}
+	if sessionName(longBotA, 1) == sessionName(longBotA, 2) {
+		t.Fatalf("different epochs must not share session: %q", sessionName(longBotA, 1))
+	}
+
+	// Cloud person takeover uses "cloud:<principalID>" which contains ':'.
+	cloudDev := "cloud:principal-1234567890"
+	_, snapEpoch, err := e.b.PersonSnapshot(context.Background(), cloudDev, "panel-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl, err := e.b.TakeOver(cloudDev, "panel-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.b.PersonInput(context.Background(), cloudDev, "panel-1", ctrl.ControlEpoch, snapEpoch, "type_text", []byte(`{"scope":"desktop","text":"hi"}`)); err != nil {
+		t.Fatal(err)
+	}
+	e.d.mu.Lock()
+	personSnapSess := e.d.calls[3].Session
+	personInputSess := e.d.calls[4].Session
+	e.d.mu.Unlock()
+	assertValid("cloud person snapshot", personSnapSess)
+	assertValid("cloud person input", personInputSess)
+	if personSnapSess != personInputSess {
+		t.Fatalf("person snapshot and input must share session: %q != %q", personSnapSess, personInputSess)
+	}
+	longDev := "device-" + strings.Repeat("z", 64)
+	if _, _, err := e.b.PersonSnapshot(context.Background(), longDev, "panel-2"); err != nil {
+		t.Fatal(err)
+	}
+	e.d.mu.Lock()
+	longDevSess := e.d.calls[5].Session
+	e.d.mu.Unlock()
+	assertValid("long person device", longDevSess)
+	if longDevSess == personSnapSess {
+		t.Fatalf("distinct person devices collided on session %q", longDevSess)
 	}
 }

@@ -114,7 +114,7 @@ func (b *Bridge) PersonSnapshot(ctx context.Context, deviceID, panelID string) (
 		// Without a bound the driver captures at native resolution, which on
 		// a Retina display exceeds what a panel snapshot may carry.
 		"max_image_dimension": json.RawMessage(strconv.Itoa(MaxSnapshotDimension)),
-	}, Session: "clawdline-person-" + deviceID}
+	}, Session: personSessionName(deviceID)}
 	resp, err := b.dispatch(ctx, epoch, req, b.personCaptureGate)
 	if err != nil {
 		return computer.CallResponse{}, 0, err
@@ -179,7 +179,7 @@ func (b *Bridge) PersonInput(ctx context.Context, deviceID, panelID string, cont
 	req := computer.CallRequest{
 		Tool:      tool,
 		Args:      args,
-		Session:   "clawdline-person-" + deviceID,
+		Session:   personSessionName(deviceID),
 		LockEpoch: controlEpoch,
 		Person:    true,
 	}
