@@ -235,10 +235,11 @@ func TestSharedGoOnlineTrimProtectsRecentSkipsConcurrentChangesAndIgnoresLinks(t
 		}
 	}
 
-	// Simulate a live build refreshing old1 into the 2h protection window right
-	// as trimming authorizes: old1 must be skipped/protected while old2 is trimmed.
+	// Simulate a live build refreshing old1 (the very first candidate) into
+	// the 2h protection window during authorize: old1 must be re-verified and
+	// protected while old2 is trimmed.
 	rep, err := root.TrimSharedGoBuildOnline(context.Background(), r, 1, 2*time.Hour, now, 1000, func() (bool, error) {
-		if err := os.Chtimes(old2, now, now); err != nil {
+		if err := os.Chtimes(old1, now, now); err != nil {
 			return false, err
 		}
 		return true, nil
@@ -249,10 +250,10 @@ func TestSharedGoOnlineTrimProtectsRecentSkipsConcurrentChangesAndIgnoresLinks(t
 	if rep.RemovedFiles != 1 || rep.ProtectedFiles < 2 || rep.UnknownFiles < 3 {
 		t.Fatalf("unexpected report: %+v", rep)
 	}
-	if _, err := os.Stat(old1); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("old1 should have been removed, err=%v", err)
+	if _, err := os.Stat(old2); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old2 should have been removed, err=%v", err)
 	}
-	for _, keep := range []string{old2, hot, unknown, modFile, foreignFile} {
+	for _, keep := range []string{old1, hot, unknown, modFile, foreignFile} {
 		if _, err := os.Stat(keep); err != nil {
 			t.Fatalf("expected %s to remain: %v", keep, err)
 		}

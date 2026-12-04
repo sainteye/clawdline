@@ -136,28 +136,34 @@ func (r *Root) TrimSharedGoBuildOnline(
 			rep.ProtectedFiles++
 			continue
 		}
-		currentInfo, err := buildDir.Lstat(entry.relPath)
+		entrySize := entry.size.Logical
+		if m.Snapshot.AllocationKnown {
+			entrySize = entry.size.Allocated
+		}
+		ok, err := verifyOnlineGoEntry(buildDir, rootInfo, entry, cutoff, &rep, &used, entrySize)
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				rep.SkippedFiles++
-				continue
-			}
 			return rep, err
 		}
-		if !currentInfo.Mode().IsRegular() || !sameFilesystem(rootInfo, currentInfo) {
-			rep.UnknownFiles++
+		if !ok {
 			continue
 		}
-		if !currentInfo.ModTime().Before(cutoff) {
-			rep.ProtectedFiles++
-			continue
-		}
-		if !os.SameFile(entry.info, currentInfo) || entry.info.Size() != currentInfo.Size() || !entry.info.ModTime().Equal(currentInfo.ModTime()) {
-			rep.SkippedFiles++
-			continue
-		}
+		wasPendingAuth := authorize != nil
 		if allowed, err := authorizeOnce(); err != nil || !allowed {
 			return rep, err
+		}
+		if wasPendingAuth {
+			if err := ctx.Err(); err != nil {
+				return rep, err
+			}
+			// Re-verify the first candidate after durable intent writing so an
+			// entry refreshed or replaced during authorize is never unlinked.
+			ok, err = verifyOnlineGoEntry(buildDir, rootInfo, entry, cutoff, &rep, &used, entrySize)
+			if err != nil {
+				return rep, err
+			}
+			if !ok {
+				continue
+			}
 		}
 		if err := r.current(); err != nil {
 			return rep, err
@@ -165,6 +171,7 @@ func (r *Root) TrimSharedGoBuildOnline(
 		if err := buildDir.Remove(entry.relPath); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				rep.SkippedFiles++
+				used -= entrySize
 				continue
 			}
 			return rep, err
@@ -173,13 +180,42 @@ func (r *Root) TrimSharedGoBuildOnline(
 		rep.Removed.Logical += entry.size.Logical
 		rep.Removed.Allocated += entry.size.Allocated
 		rep.Removed.AllocationKnown = rep.Removed.AllocationKnown && entry.size.AllocationKnown
-		n := entry.size.Logical
-		if m.Snapshot.AllocationKnown {
-			n = entry.size.Allocated
-		}
-		used -= n
+		used -= entrySize
 	}
 	return rep, nil
+}
+
+func verifyOnlineGoEntry(
+	buildDir *os.Root,
+	rootInfo os.FileInfo,
+	entry onlineGoEntry,
+	cutoff time.Time,
+	rep *SharedGoTrimReport,
+	used *int64,
+	entrySize int64,
+) (bool, error) {
+	currentInfo, err := buildDir.Lstat(entry.relPath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			rep.SkippedFiles++
+			*used -= entrySize
+			return false, nil
+		}
+		return false, err
+	}
+	if !currentInfo.Mode().IsRegular() || !sameFilesystem(rootInfo, currentInfo) {
+		rep.UnknownFiles++
+		return false, nil
+	}
+	if !currentInfo.ModTime().Before(cutoff) {
+		rep.ProtectedFiles++
+		return false, nil
+	}
+	if !os.SameFile(entry.info, currentInfo) || entry.info.Size() != currentInfo.Size() || !entry.info.ModTime().Equal(currentInfo.ModTime()) {
+		rep.SkippedFiles++
+		return false, nil
+	}
+	return true, nil
 }
 
 func openSharedGoBuildDir(dir *os.Root) (*os.Root, os.FileInfo, error) {

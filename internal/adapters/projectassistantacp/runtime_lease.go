@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -149,11 +150,17 @@ func SweepOrphanRuntimeDirs(state string, now time.Time) RuntimeSweepReport {
 			continue
 		}
 		var meta runtimeLeaseMetadata
-		raw, readErr := os.ReadFile(filepath.Join(rootPath, name, runtimeLeaseFileName))
+		raw, readErr := io.ReadAll(io.LimitReader(leaseFile, 4096))
 		if readErr != nil || json.Unmarshal(raw, &meta) != nil || meta.Kind != "bot_runtime" || meta.CreatedAt <= 0 {
 			releaseRuntimeLeaseLock(leaseFile)
 			_ = leaseFile.Close()
 			rep.KeptUnsafe++
+			continue
+		}
+		if meta.PID == os.Getpid() {
+			releaseRuntimeLeaseLock(leaseFile)
+			_ = leaseFile.Close()
+			rep.KeptActive++
 			continue
 		}
 		if now.Unix()-meta.CreatedAt < RuntimeOrphanGraceSecondsLimit {
@@ -162,9 +169,13 @@ func SweepOrphanRuntimeDirs(state string, now time.Time) RuntimeSweepReport {
 			rep.KeptGrace++
 			continue
 		}
-		// Recheck directory identity while holding the lease lock before removing.
+		// Recheck both directory and locked lease inode identities inside rootDir.
 		recheck, err := rootDir.Lstat(name)
-		if err != nil || !os.SameFile(st, recheck) || recheck.Mode()&os.ModeSymlink != 0 {
+		leaseCur, lErr := rootDir.Lstat(leaseRel)
+		leaseOpened, oErr := leaseFile.Stat()
+		if err != nil || lErr != nil || oErr != nil ||
+			!os.SameFile(st, recheck) || recheck.Mode()&os.ModeSymlink != 0 ||
+			!os.SameFile(leaseOpened, leaseCur) || !leaseCur.Mode().IsRegular() {
 			releaseRuntimeLeaseLock(leaseFile)
 			_ = leaseFile.Close()
 			rep.KeptUnsafe++

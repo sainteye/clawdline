@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
 	_ "embed"
@@ -19,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -178,8 +180,10 @@ func updateRetainedList(active string, prev []string, nextActive string, limit i
 }
 
 // recordAndPruneCodegraphManifestLocked updates runtime-manifest.json under
-// runtimeMu and removes older runtime-* bundles and bridge-*.cjs files beyond
-// PreviousRuntimeVersionsKeptLimit via a root-confined handle.
+// runtimeMu inside os.Root and removes older runtime-* bundles and bridge-*.cjs
+// files beyond PreviousRuntimeVersionsKeptLimit. Corrupted or unwritable
+// manifests skip pruning, and first-time upgrades seed previous from the newest
+// existing bundle/bridge so rollback copies survive.
 func recordAndPruneCodegraphManifestLocked(cacheDir, activeBundle, activeBridge string) {
 	if cacheDir == "" || activeBundle == "" || activeBridge == "" {
 		return
@@ -195,26 +199,12 @@ func recordAndPruneCodegraphManifestLocked(cacheDir, activeBundle, activeBridge 
 	defer rootDir.Close()
 
 	var m codegraphRuntimeManifest
-	if raw, err := os.ReadFile(filepath.Join(cacheDir, codegraphRuntimeManifestFile)); err == nil {
-		_ = json.Unmarshal(raw, &m)
-	}
-	m.ActiveBundle, m.PreviousBundles = updateRetainedList(m.ActiveBundle, m.PreviousBundles, activeBundle, PreviousRuntimeVersionsKeptLimit)
-	m.ActiveBridge, m.PreviousBridges = updateRetainedList(m.ActiveBridge, m.PreviousBridges, activeBridge, PreviousRuntimeVersionsKeptLimit)
-
-	if encoded, err := json.MarshalIndent(m, "", "  "); err == nil {
-		tmpPath := filepath.Join(cacheDir, codegraphRuntimeManifestFile+".tmp")
-		if os.WriteFile(tmpPath, append(encoded, '\n'), 0o600) == nil {
-			_ = os.Rename(tmpPath, filepath.Join(cacheDir, codegraphRuntimeManifestFile))
+	if raw, ok, err := readCodegraphManifestFile(rootDir, codegraphRuntimeManifestFile, 64<<10); err != nil {
+		return
+	} else if ok {
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return
 		}
-	}
-
-	keepBundles := map[string]bool{m.ActiveBundle: true}
-	for _, b := range m.PreviousBundles {
-		keepBundles[b] = true
-	}
-	keepBridges := map[string]bool{m.ActiveBridge: true}
-	for _, b := range m.PreviousBridges {
-		keepBridges[b] = true
 	}
 
 	dirFile, err := rootDir.Open(".")
@@ -226,6 +216,34 @@ func recordAndPruneCodegraphManifestLocked(cacheDir, activeBundle, activeBridge 
 	if err != nil {
 		return
 	}
+
+	if m.ActiveBundle == "" {
+		m.PreviousBundles = newestExistingCodegraphItems(rootDir, entries, true, activeBundle, PreviousRuntimeVersionsKeptLimit)
+		m.ActiveBundle = activeBundle
+	} else {
+		m.ActiveBundle, m.PreviousBundles = updateRetainedList(m.ActiveBundle, m.PreviousBundles, activeBundle, PreviousRuntimeVersionsKeptLimit)
+	}
+	if m.ActiveBridge == "" {
+		m.PreviousBridges = newestExistingCodegraphItems(rootDir, entries, false, activeBridge, PreviousRuntimeVersionsKeptLimit)
+		m.ActiveBridge = activeBridge
+	} else {
+		m.ActiveBridge, m.PreviousBridges = updateRetainedList(m.ActiveBridge, m.PreviousBridges, activeBridge, PreviousRuntimeVersionsKeptLimit)
+	}
+
+	encoded, err := json.MarshalIndent(m, "", "  ")
+	if err != nil || writeCodegraphManifestAtomic(rootDir, codegraphRuntimeManifestFile, append(encoded, '\n')) != nil {
+		return
+	}
+
+	keepBundles := map[string]bool{m.ActiveBundle: true}
+	for _, b := range m.PreviousBundles {
+		keepBundles[b] = true
+	}
+	keepBridges := map[string]bool{m.ActiveBridge: true}
+	for _, b := range m.PreviousBridges {
+		keepBridges[b] = true
+	}
+
 	for _, entry := range entries {
 		name := entry.Name()
 		st, err := rootDir.Lstat(name)
@@ -240,6 +258,112 @@ func recordAndPruneCodegraphManifestLocked(cacheDir, activeBundle, activeBridge 
 			_ = rootDir.Remove(name)
 		}
 	}
+}
+
+func newestExistingCodegraphItems(rootDir *os.Root, entries []os.DirEntry, wantBundle bool, active string, limit int) []string {
+	if limit <= 0 {
+		return nil
+	}
+	type item struct {
+		name  string
+		mtime int64
+	}
+	var list []item
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == active {
+			continue
+		}
+		st, err := rootDir.Lstat(name)
+		if err != nil || st.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if wantBundle {
+			if !st.IsDir() || !strings.HasPrefix(name, "runtime-") {
+				continue
+			}
+		} else {
+			if !st.Mode().IsRegular() || !strings.HasPrefix(name, "bridge-") || !strings.HasSuffix(name, ".cjs") {
+				continue
+			}
+		}
+		list = append(list, item{name: name, mtime: st.ModTime().UnixNano()})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].mtime == list[j].mtime {
+			return list[i].name > list[j].name
+		}
+		return list[i].mtime > list[j].mtime
+	})
+	if len(list) > limit {
+		list = list[:limit]
+	}
+	out := make([]string, 0, len(list))
+	for _, it := range list {
+		out = append(out, it.name)
+	}
+	return out
+}
+
+func readCodegraphManifestFile(rootDir *os.Root, name string, maxBytes int64) ([]byte, bool, error) {
+	st, err := rootDir.Lstat(name)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, false, errors.New("manifest is not a regular file")
+	}
+	f, err := rootDir.Open(name)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(st, opened) {
+		return nil, false, errors.New("manifest identity changed")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil || int64(len(data)) > maxBytes {
+		return nil, false, errors.New("manifest unreadable or oversized")
+	}
+	return data, true, nil
+}
+
+func writeCodegraphManifestAtomic(rootDir *os.Root, name string, data []byte) error {
+	if st, err := rootDir.Lstat(name); err == nil && !st.Mode().IsRegular() {
+		return errors.New("manifest destination is not a regular file")
+	}
+	var rnd [8]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return err
+	}
+	tmpName := "." + name + ".tmp-" + hex.EncodeToString(rnd[:])
+	f, err := rootDir.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = rootDir.Remove(tmpName)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = rootDir.Remove(tmpName)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = rootDir.Remove(tmpName)
+		return err
+	}
+	if err := rootDir.Rename(tmpName, name); err != nil {
+		_ = rootDir.Remove(tmpName)
+		return err
+	}
+	return nil
 }
 
 func downloadRuntime(ctx context.Context, pkg runtimePackage, destination string) error {
