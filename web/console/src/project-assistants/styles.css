@@ -39,7 +39,7 @@
 .project-assistants .pa-row-body { display:flex;flex-direction:column;gap:3px;min-width:0;flex:1; }
 .project-assistants .pa-row-body strong { font-size:14px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
 .project-assistants .pa-row-body>span,.project-assistants .pa-row-body>small { white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--pa-dim); }
-.project-assistants .pa-row-body>small { font-size:12px;color:#6c6c72; }
+.project-assistants .pa-row-body>small { font-size:11.5px;color:#5c5c62; }
 /* A Bot row is two fixed lines: name with its time, then preview with every badge. Placement is
    explicit so a row without a time still keeps its badges on the preview's line. */
 .project-assistants .pa-row-grid { display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:20px 20px;grid-auto-rows:16px;column-gap:8px;row-gap:3px;align-items:center; }
@@ -245,7 +245,7 @@
   /* The 16px name needs its own room above the status line. */
   .project-assistants .pa-row-grid { grid-template-rows:26px 20px; }
   .project-assistants .pa-row-body>span { font-size:14px; }
-  .project-assistants .pa-row-body>small { font-size:13px; }
+  .project-assistants .pa-row-body>small { font-size:12px; }
   .project-assistants .pa-row-grid>.pa-row-time { font-size:13px; }
   .project-assistants .pa-main { display:none; }
   .project-assistants.pa-selected .pa-roster { display:none; }
