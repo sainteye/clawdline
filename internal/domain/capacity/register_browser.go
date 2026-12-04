@@ -46,6 +46,11 @@ func browserBounds() []Entry {
 			Limit: 16384, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 		},
 		{
+			Name: "browser.shot_retention_seconds", Class: Cache, Unit: Seconds,
+			Limit: 24 * 60 * 60, AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon,
+			Sources: []string{"internal/adapters/browserlaunch.BrowserShotRetentionSecondsLimit"},
+		},
+		{
 			// Commands waiting for the native messaging host. One more is
 			// refused browser_queue_full and the agent is told to retry.
 			Name: BrowserPendingCommands, Class: Buffer, Unit: Rows,

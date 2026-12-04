@@ -33,6 +33,7 @@ func (s *Server) browserCapacityMeasures() map[string]func() capacity.Reading {
 		"browser.keyboard_pending_bytes": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-viewer native input byte guard; live browser occupancy is not measured by the daemon"}
 		},
+		"browser.shot_retention_seconds": noteReading("retention window for default browser screenshots saved under browser-shots/"),
 		capacity.BrowserPendingCommands: func() capacity.Reading {
 			pending, _, _ := s.browsers().CapacityMaxima()
 			return capacity.Reading{Known: true, Used: int64(pending), Note: "largest per-profile queue"}

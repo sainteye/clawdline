@@ -1488,6 +1488,11 @@
     "Known": true
   },
   {
+    "Name": "browser.shot_retention_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "browser.stdin_text_bytes",
     "Known": true,
     "Note": true
@@ -3732,6 +3737,11 @@
     "Note": true
   },
   {
+    "Name": "diagnostics.reports_total_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "diagnostics.route_latency_samples",
     "Known": true,
     "Note": true
@@ -3872,6 +3882,11 @@
   {
     "Name": "log.daemon",
     "Known": true
+  },
+  {
+    "Name": "log.service_bytes",
+    "Known": true,
+    "Note": true
   },
   {
     "Name": "memory.archive_entries",

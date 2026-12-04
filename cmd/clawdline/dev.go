@@ -112,18 +112,26 @@ func devInstall(stdout, stderr io.Writer, rev string, port int, r runner) int {
 	}
 
 	writeDevStorage(stdout, config.Dir(), top)
+	reclaimStaleDevScratches(top, "")
 	scratch, err := os.MkdirTemp("", "clawdline-dev-")
 	if err != nil {
 		return fail("%v", err)
 	}
-	defer os.RemoveAll(scratch)
 	src, out := filepath.Join(scratch, "src"), filepath.Join(scratch, "out")
+	writeDevScratchOwner(scratch, gitCommonDir(top), src, commit)
+	defer func() {
+		if _, err := os.Lstat(src); err == nil {
+			if err := r.run(top, io.Discard, io.Discard, "git", "worktree", "remove", src); err != nil {
+				return
+			}
+		}
+		_ = os.RemoveAll(scratch)
+	}()
 	// The commit is built in its own disposable worktree: the checkout's HEAD
 	// and its uncommitted files are not touched (docs/worktrees.md).
 	if err := r.run(top, stdout, stderr, "git", "worktree", "add", "--detach", "-f", src, commit); err != nil {
 		return fail("git worktree add: %v", err)
 	}
-	defer func() { _ = r.run(top, io.Discard, io.Discard, "git", "worktree", "remove", "--force", src) }()
 
 	build := []string{filepath.Join("tools", "release", "build.sh"), version, out,
 		"--channel", "dev", "--base-url", "file://" + out, "--skip-tests", "--host-only"}

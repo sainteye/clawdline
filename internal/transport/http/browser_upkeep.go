@@ -41,6 +41,8 @@ func (s *Server) StartBrowserUpkeep(ctx context.Context) {
 	if reaped := browserlaunch.ReapOrphanedTestBrowsers(); reaped > 0 {
 		log.Printf("browser: initial upkeep reaped %d orphaned test browser(s)", reaped)
 	}
+	browserlaunch.PruneOldShots(s.cfg.Dir, time.Now())
+	lastShotPrune := time.Now()
 	go func() {
 		tick := time.NewTicker(browserUpkeepTick)
 		defer tick.Stop()
@@ -50,7 +52,12 @@ func (s *Server) StartBrowserUpkeep(ctx context.Context) {
 				return
 			case <-tick.C:
 				browserlaunch.ReapOrphanedTestBrowsers()
-				s.relaunchStaleTestChrome(time.Now())
+				now := time.Now()
+				if now.Sub(lastShotPrune) >= time.Hour {
+					browserlaunch.PruneOldShots(s.cfg.Dir, now)
+					lastShotPrune = now
+				}
+				s.relaunchStaleTestChrome(now)
 			}
 		}
 	}()

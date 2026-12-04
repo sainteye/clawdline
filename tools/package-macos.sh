@@ -96,6 +96,7 @@ STAGING="dist/.staging.$$"
 BUILD="$STAGING/$NAME.app"
 PROMOTION="$INSTALL_DIR/.$NAME.staging.$$"
 BACKUP="$INSTALL_DIR/.$NAME.previous.$$"
+DMG_STAGE=""
 KEEP_STAGING=0
 RELEASE_INSTALL_ATTEMPT=0
 cleanup() {
@@ -104,6 +105,7 @@ cleanup() {
     CLAWDLINE_RELEASE_NOTIFY_BIN="$INSTALL_APP/Contents/MacOS/clawdline" \
       sh tools/notify-release-failure.sh app "$stamp" || true
   fi
+  [ -z "$DMG_STAGE" ] || rm -rf "$DMG_STAGE"
   [ "$KEEP_STAGING" = 1 ] || rm -rf "$STAGING"
   [ "$PROMOTION" = "$BUILD" ] || rm -rf "$PROMOTION"
   exit "$rc"
@@ -112,6 +114,8 @@ cleanup() {
 . "$(dirname "$0")/release/codesign.sh"
 # The build's own exit status reaches cleanup, which reads it first.
 trap 's=$?; codesign_end; ( exit "$s" ); cleanup' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 codesign_begin
 
 # running_pids: the processes whose executable is inside the requested install
@@ -385,14 +389,38 @@ if [ "$WAS_RUNNING" = 1 ]; then
 fi
 if [ -e "$BACKUP" ]; then rm -rf "$BACKUP"; fi
 
+# Prune dead-PID staging dirs and stale backup copies beyond the newest 1 after
+# the new bundle is verified running.
+prune_stale_package_artifacts() {
+  local d pid kept_backups=0
+  for d in dist/.staging.[0-9]*; do
+    [ -e "$d" ] && [ ! -L "$d" ] || continue
+    pid="${d##*.staging.}"
+    case "$pid" in ''|*[!0-9]*) continue ;; esac
+    [ "$pid" = "$$" ] && continue
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rm -rf "$d" || true
+    fi
+  done
+  while IFS= read -r d; do
+    [ -n "$d" ] && [ -e "$d" ] && [ ! -L "$d" ] || continue
+    kept_backups=$((kept_backups + 1))
+    if [ "$kept_backups" -gt 1 ]; then
+      rm -rf "$d" || true
+    fi
+  done < <(ls -1dt "$INSTALL_DIR/.$NAME.previous."* "$INSTALL_DIR/.$NAME.app.backup."* 2>/dev/null || true)
+}
+prune_stale_package_artifacts
+
 # A disk image, because that is how a Mac application arrives.
 if [ "$DMG_WANTED" = 1 ]; then
   DMG="dist/$NAME-$VERSION.dmg"
   rm -f "$DMG"
-  STAGE="$(mktemp -d)"
-  cp -R "$INSTALL_APP" "$STAGE/"
-  ln -s /Applications "$STAGE/Applications"
-  hdiutil create -quiet -volname "$NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
-  rm -rf "$STAGE"
+  DMG_STAGE="$(mktemp -d)"
+  cp -R "$INSTALL_APP" "$DMG_STAGE/"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  hdiutil create -quiet -volname "$NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG"
+  rm -rf "$DMG_STAGE"
+  DMG_STAGE=""
   echo "built $DMG ($(du -h "$DMG" | cut -f1))"
 fi

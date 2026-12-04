@@ -290,17 +290,17 @@ func saveScreenshot(a answer, outFile string, out, errOut io.Writer) int {
 		return 1
 	}
 	if outFile == "" {
-		f, err := os.CreateTemp("", "clawdline-browser-*.jpg")
+		shotPath, err := browserlaunch.WriteDefaultShot(config.Dir(), data)
 		if err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
-		outFile = f.Name()
-		f.Close()
-	}
-	if err := os.WriteFile(outFile, data, 0o600); err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
+		outFile = shotPath
+	} else {
+		if err := os.WriteFile(outFile, data, 0o600); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
 	}
 	_ = json.NewEncoder(out).Encode(map[string]any{"ok": true, "path": outFile, "url": body.Value.URL, "bytes": len(data)})
 	return 0

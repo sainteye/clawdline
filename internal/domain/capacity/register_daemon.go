@@ -29,6 +29,24 @@ func legacyDaemonBounds() []Entry {
 			Sources:   []string{"internal/adapters/logs.maxSegments"},
 		},
 		{
+			// CLAWDLINE_NEXT_DIR/service.log rotated on Unix daemon startup to
+			// service.previous.log once it reaches this size.
+			Name: "log.service_bytes", Class: DiagnosticLog, Unit: Bytes,
+			Limit: 10 << 20, AtLimit: Rotate,
+			Told:      []Channel{Diagnostics},
+			EvictedBy: Daemon,
+			Sources:   []string{"internal/adapters/logs.ServiceLogRotateBytesLimit"},
+		},
+		{
+			// Combined byte budget across CLAWDLINE_NEXT_DIR/reports/; oldest
+			// reports are pruned first while keeping at least the newest report.
+			Name: "diagnostics.reports_total_bytes", Class: Cache, Unit: Bytes,
+			Limit: 256 << 20, AtLimit: EvictOldest,
+			Told:      []Channel{Diagnostics},
+			EvictedBy: Daemon,
+			Sources:   []string{"internal/adapters/turnreport.ReportsTotalBytesLimit"},
+		},
+		{
 			// remote.json's paired devices (limits N13). Each is somebody's
 			// access, so only a person lets one go: at the limit a new
 			// pairing, password sign-in or browser device is refused with
