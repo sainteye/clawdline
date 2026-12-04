@@ -2415,6 +2415,8 @@
   "capacityRow.diagnostics.api_route_bytes.what": "API 歷史可接受的最大路由樣式、來源版本標籤或查詢字串，在解析前限制記憶體用量。",
   "capacityRow.diagnostics.api_routes.full": "新的路由樣式歸入「其他」。API 照常處理請求，效能頁會顯示所選期間歸入「其他」的比例。",
   "capacityRow.diagnostics.api_routes.what": "這台機器的 API 歷史保留的去識別化路由樣式，不包含請求內容、查詢值或識別碼。",
+  "capacityRow.diagnostics.api_slow_detail_bytes.full": "超過上限的位元組會被截斷，非白名單字元會在寫入慢請求明細前濾除。",
+  "capacityRow.diagnostics.api_slow_detail_bytes.what": "單筆慢請求明細所附帶之去識別化階段耗時摘要的最大長度。",
   "capacityRow.diagnostics.api_slow_rows.full": "最舊的慢請求明細紀錄會被移除；已彙總的路由直方圖不受影響。",
   "capacityRow.diagnostics.api_slow_rows.what": "本機保留的近期單筆慢請求明細（完成且耗時達 500 ms 以上的非串流 HTTP 請求），供診斷延遲與卡頓。",
   "capacityRow.diagnostics.api_snapshot.full": "檢查點會被拒絕，儲存狀態會回報無法使用；不會用過大快照覆寫最後成功的檢查點。",

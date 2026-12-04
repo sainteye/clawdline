@@ -16,7 +16,7 @@ import (
 
 const (
 	MaxQueue         = 1024
-	MaxRoutes        = 128
+	MaxRoutes        = 320
 	MaxRouteBytes    = 256
 	MaxMinutes       = 61
 	MaxHours         = 169
@@ -44,7 +44,7 @@ func HardLimits() map[string]int64 {
 		"minutes": MaxMinutes, "hours": MaxHours, "readers": MaxReaders, "active": MaxActive,
 		"query_bytes": MaxQueryBytes, "query_seconds": MaxQuerySeconds, "store": MaxStoreBytes,
 		"snapshot": MaxSnapshotBytes, "retention": MaxRetentionSeconds, "catchup": MaxCatchupSeconds,
-		"slow_rows": MaxSlowRows}
+		"slow_rows": MaxSlowRows, "slow_detail_bytes": MaxSlowDetailBytes}
 }
 
 // HistogramBoundsMS are inclusive upper bounds; the last bin is unbounded.
@@ -136,6 +136,7 @@ type event struct {
 	at                        time.Time
 	route                     string
 	caller                    string
+	detail                    string
 	status                    int
 	duration                  time.Duration
 	stream, cancelled, opened bool
@@ -424,6 +425,7 @@ type Operation struct {
 	slot     int
 	route    string
 	caller   string
+	detail   string
 	stream   bool
 	finished bool
 }
@@ -474,6 +476,15 @@ func (o *Operation) SetCaller(caller string) {
 	}
 }
 
+// SetDetail attaches a sanitized, privacy-free stage timing summary (e.g.
+// "repo=2ms ledger=15ms rows=820ms") for slow-request inspection.
+func (o *Operation) SetDetail(detail string) {
+	if o == nil || o.finished {
+		return
+	}
+	o.detail = sanitizeDetail(detail)
+}
+
 func (o *Operation) OpenStream() {
 	if o == nil || o.stream || o.finished {
 		return
@@ -517,7 +528,7 @@ func (o *Operation) DoneWithCaller(status int, cancelled bool, caller string) {
 	if o.stream {
 		r.streams.Add(-1)
 	}
-	r.offer(event{at: time.Now(), route: o.route, caller: o.caller, status: status, cancelled: cancelled, duration: time.Since(o.start), stream: o.stream})
+	r.offer(event{at: time.Now(), route: o.route, caller: o.caller, detail: o.detail, status: status, cancelled: cancelled, duration: time.Since(o.start), stream: o.stream})
 }
 
 func (r *Runtime) offer(e event) {

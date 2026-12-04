@@ -76,6 +76,46 @@ var claudeModelsMemo struct {
 	models []Model
 }
 
+type claudeBinaryKey struct {
+	executable string
+	binaryAt   time.Time
+	binSize    int64
+}
+
+// claudeBinaryMemo caches the expensive binary scan independently from
+// ~/.claude.json so frequent Claude Code state writes do not trigger a full
+// executable scan unless the binary itself changed.
+var claudeBinaryMemo struct {
+	sync.Mutex
+	key      claudeBinaryKey
+	versions map[claudeVersion]struct{}
+	has      bool
+}
+
+var claudeBinaryScanner = readClaudeVersions
+
+func cachedClaudeBinaryVersions(executable string, modTime time.Time, size int64) map[claudeVersion]struct{} {
+	if executable == "" {
+		return map[claudeVersion]struct{}{}
+	}
+	bkey := claudeBinaryKey{executable: executable, binaryAt: modTime, binSize: size}
+	claudeBinaryMemo.Lock()
+	if claudeBinaryMemo.has && claudeBinaryMemo.key == bkey {
+		cached := claudeBinaryMemo.versions
+		claudeBinaryMemo.Unlock()
+		return cached
+	}
+	claudeBinaryMemo.Unlock()
+
+	scanned := claudeBinaryScanner(executable)
+	claudeBinaryMemo.Lock()
+	claudeBinaryMemo.key = bkey
+	claudeBinaryMemo.versions = scanned
+	claudeBinaryMemo.has = true
+	claudeBinaryMemo.Unlock()
+	return scanned
+}
+
 type claudeModelsKey struct {
 	state, executable  string
 	stateAt, binaryAt  time.Time
@@ -104,7 +144,8 @@ func cachedClaudeModels(home string) []Model {
 	if claudeModelsMemo.models != nil && claudeModelsMemo.key == key {
 		return append([]Model(nil), claudeModelsMemo.models...)
 	}
-	models := claudeModels(home, key.executable)
+	installed := cachedClaudeBinaryVersions(key.executable, key.binaryAt, key.binSize)
+	models := claudeModelsWithInstalled(home, installed)
 	claudeModelsMemo.key, claudeModelsMemo.models = key, append([]Model{}, models...)
 	return models
 }
@@ -114,8 +155,11 @@ func cachedClaudeModels(home string) []Model {
 // The account cache says which newest family versions are actually exposed;
 // the installed executable supplies the legacy rows that cache omits.
 func claudeModels(home, executable string) []Model {
+	return claudeModelsWithInstalled(home, readClaudeVersions(executable))
+}
+
+func claudeModelsWithInstalled(home string, installed map[claudeVersion]struct{}) []Model {
 	account := readClaudeAccountVersions(claudeStatePath(home))
-	installed := readClaudeVersions(executable)
 	if len(account) == 0 && len(installed) == 0 {
 		return []Model{
 			{Name: "Opus", Command: "opus"},

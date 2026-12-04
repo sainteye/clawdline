@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestClaudeModelsFollowTheInstalledPickerCatalog(t *testing.T) {
@@ -104,5 +106,67 @@ func TestAntigravityModelsUninstalledReturnsNil(t *testing.T) {
 	t.Setenv("PATH", dir)
 	if got := AntigravityModels(dir); got != nil {
 		t.Fatalf("expected nil when uninstalled, got: %#v", got)
+	}
+}
+
+func TestCachedClaudeModelsReusesBinaryScanAcrossStateChanges(t *testing.T) {
+	home := t.TempDir()
+	binDir := t.TempDir()
+	binPath := filepath.Join(binDir, "claude")
+	if err := os.WriteFile(binPath, []byte("claude-opus-5-5 claude-opus-4-6 claude-sonnet-5 claude-haiku-4-5"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	statePath := filepath.Join(home, ".claude.json")
+	if err := os.WriteFile(statePath, []byte(`{"clientDataCacheSlots":{"opus":{"model":"claude-opus-5-5"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+
+	var scans atomic.Int32
+	orig := claudeBinaryScanner
+	claudeBinaryScanner = func(path string) map[claudeVersion]struct{} {
+		scans.Add(1)
+		return orig(path)
+	}
+	t.Cleanup(func() {
+		claudeBinaryScanner = orig
+		claudeModelsMemo.Lock()
+		claudeModelsMemo.models = nil
+		claudeModelsMemo.key = claudeModelsKey{}
+		claudeModelsMemo.Unlock()
+		claudeBinaryMemo.Lock()
+		claudeBinaryMemo.has = false
+		claudeBinaryMemo.versions = nil
+		claudeBinaryMemo.key = claudeBinaryKey{}
+		claudeBinaryMemo.Unlock()
+	})
+
+	_ = cachedClaudeModels(home)
+	if got := scans.Load(); got != 1 {
+		t.Fatalf("initial binary scans = %d, want 1", got)
+	}
+
+	// Mutate ~/.claude.json (both size and mtime): binary scan must be reused.
+	if err := os.WriteFile(statePath, []byte(`{"clientDataCacheSlots":{"opus":{"model":"claude-opus-5-5"},"sonnet":{"model":"claude-sonnet-5"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(statePath, future, future)
+
+	_ = cachedClaudeModels(home)
+	if got := scans.Load(); got != 1 {
+		t.Fatalf("binary scans after .claude.json change = %d, want 1", got)
+	}
+
+	// Mutate the executable itself: binary scan must rerun.
+	if err := os.WriteFile(binPath, []byte("claude-opus-5-5 claude-opus-4-7 claude-opus-4-6 claude-sonnet-5 claude-haiku-4-5"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(binPath, future.Add(2*time.Second), future.Add(2*time.Second))
+
+	_ = cachedClaudeModels(home)
+	if got := scans.Load(); got != 2 {
+		t.Fatalf("binary scans after executable change = %d, want 2", got)
 	}
 }

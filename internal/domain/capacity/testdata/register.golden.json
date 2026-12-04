@@ -12044,7 +12044,7 @@
     "Name": "console.local_performance_routes",
     "Class": "buffer",
     "Unit": "rows",
-    "Limit": 129,
+    "Limit": 321,
     "WarnAt": 0,
     "AtLimit": "refuse",
     "Deviation": "",
@@ -14283,7 +14283,7 @@
     "Name": "diagnostics.api_routes",
     "Class": "buffer",
     "Unit": "rows",
-    "Limit": 128,
+    "Limit": 320,
     "WarnAt": 0,
     "AtLimit": "refuse",
     "Deviation": "",
@@ -14295,6 +14295,25 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/apiperformance.MaxRoutes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "diagnostics.api_slow_detail_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 160,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/apiperformance.MaxSlowDetailBytes"
     ]
   },
   {

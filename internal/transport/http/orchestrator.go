@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 	"github.com/sainteye/clawdline/internal/productcopy"
@@ -141,7 +143,16 @@ func (s *Server) brokerInventory(w http.ResponseWriter, r *http.Request) {
 	if project == "" {
 		project = q.Get("project_dir")
 	}
-	inv, err := s.broker.ReadInventory(r.Context(), project, orchestrator.ParseClaims(q.Get("claims")))
+	var timing orchestrator.InventoryTiming
+	start := time.Now()
+	defer func() {
+		summary := timing.Summary()
+		noteSlowDetail(r, summary)
+		if elapsed := time.Since(start); elapsed >= time.Duration(apiperformance.SlowThresholdMS)*time.Millisecond {
+			log.Printf("slow-stages: route=%q total_ms=%d %s", "GET /v1/orchestrator/inventory", elapsed.Milliseconds(), summary)
+		}
+	}()
+	inv, err := s.broker.ReadInventory(orchestrator.WithInventoryTiming(r.Context(), &timing), project, orchestrator.ParseClaims(q.Get("claims")))
 	if err != nil {
 		writeBrokerError(w, err)
 		return

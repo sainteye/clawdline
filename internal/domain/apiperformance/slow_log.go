@@ -11,6 +11,8 @@ import (
 const (
 	// MaxSlowRows bounds retained recent slow finite request rows.
 	MaxSlowRows = 200
+	// MaxSlowDetailBytes bounds the optional sanitized stage-timing summary on a slow row.
+	MaxSlowDetailBytes = 160
 	// SlowThresholdMS is the inclusive duration threshold (milliseconds) for
 	// capturing an individual completed finite request in recent_slow.
 	SlowThresholdMS int64 = 500
@@ -45,6 +47,7 @@ type SlowRequest struct {
 	AtMS       int64   `json:"at_ms"`
 	Route      string  `json:"route"`
 	Caller     string  `json:"caller,omitempty"`
+	Detail     string  `json:"detail,omitempty"`
 	Status     int     `json:"status"`
 	DurationMS float64 `json:"duration_ms"`
 	Cancelled  bool    `json:"cancelled,omitempty"`
@@ -75,6 +78,51 @@ func sanitizeCaller(caller string) string {
 	}
 }
 
+func isAllowedDetailByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') ||
+		(b >= 'A' && b <= 'Z') ||
+		(b >= '0' && b <= '9') ||
+		b == '_' || b == '=' || b == '.' || b == ',' || b == ':' || b == '-' || b == ' '
+}
+
+func sanitizeDetail(detail string) string {
+	detail = strings.TrimSpace(detail)
+	if detail == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(min(len(detail), MaxSlowDetailBytes))
+	prevSpace := false
+	for i := 0; i < len(detail) && b.Len() < MaxSlowDetailBytes; i++ {
+		ch := detail[i]
+		if !isAllowedDetailByte(ch) {
+			continue
+		}
+		if ch == ' ' {
+			if prevSpace || b.Len() == 0 {
+				continue
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+		b.WriteByte(ch)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func isValidDetail(detail string) bool {
+	if len(detail) > MaxSlowDetailBytes {
+		return false
+	}
+	for i := 0; i < len(detail); i++ {
+		if !isAllowedDetailByte(detail[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 func roundTenths(ms float64) float64 {
 	if ms < 0 || math.IsNaN(ms) || math.IsInf(ms, 0) {
 		return 0
@@ -98,6 +146,7 @@ func (h *history) recordSlow(at int64, e event) {
 		AtMS:       at,
 		Route:      e.route,
 		Caller:     sanitizeCaller(e.caller),
+		Detail:     sanitizeDetail(e.detail),
 		Status:     e.status,
 		DurationMS: roundTenths(ms),
 		Cancelled:  e.cancelled || e.status == 499,

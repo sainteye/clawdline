@@ -13,7 +13,7 @@ func servicePerformanceUIBounds() []Entry {
 		{Name: "console.service_performance_timeout_ms", Class: Cache, Unit: Milliseconds, Limit: 6000, AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
 		{Name: "console.local_performance_body_bytes", Class: Buffer, Unit: Bytes, Limit: 2097152, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
 		{Name: "console.local_performance_points", Class: Buffer, Unit: Rows, Limit: 168, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
-		{Name: "console.local_performance_routes", Class: Buffer, Unit: Rows, Limit: 129, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
+		{Name: "console.local_performance_routes", Class: Buffer, Unit: Rows, Limit: 321, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
 		{Name: "console.local_performance_slow_rows", Class: Buffer, Unit: Rows, Limit: 200, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
 		{Name: "console.local_performance_inflight", Class: Buffer, Unit: Rows, Limit: 512, AtLimit: Refuse, Told: []Channel{Diagnostics}, EvictedBy: Daemon},
 		{Name: "console.local_performance_refresh_ms", Class: Cache, Unit: Milliseconds, Limit: 30000, AtLimit: Expire, Told: []Channel{Diagnostics}, EvictedBy: Daemon},

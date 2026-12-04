@@ -97,7 +97,7 @@ test("mergeLocalPerformances merges histograms, routes, slow logs, and inflight 
     ],
     slow_threshold_ms: 500,
     recent_slow: [
-      { at_ms: 1_700_000_001_500, route: "GET /v1/orchestrator/inventory", caller: "cloud", status: 504, duration_ms: 4100, cancelled: true },
+      { at_ms: 1_700_000_001_500, route: "GET /v1/orchestrator/inventory", caller: "cloud", detail: "repo=2ms rows=4050ms", status: 504, duration_ms: 4100, cancelled: true },
     ],
     inflight: [
       { started_at_ms: 1_700_000_000_000, elapsed_ms: 2000, route: "GET /v1/update/fresh", caller: "device" },
@@ -126,6 +126,7 @@ test("mergeLocalPerformances merges histograms, routes, slow logs, and inflight 
   assert.equal(byMax[0].route, "GET /v1/orchestrator/inventory")
 
   assert.equal(filterSlowLogRows(merged.recent_slow, "linux", 500).length, 1)
+  assert.equal(filterSlowLogRows(merged.recent_slow, "rows=4050ms", 500).length, 1)
   assert.equal(filterSlowLogRows(merged.recent_slow, "", 2000).length, 1)
   assert.equal(filterRouteRows(merged.slow_routes, "sessions").length, 1)
 })

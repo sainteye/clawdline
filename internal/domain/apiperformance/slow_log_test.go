@@ -164,3 +164,23 @@ func TestPruneSlowNoopDoesNotReallocate(t *testing.T) {
 		t.Fatalf("expected pruneSlow with no expired rows to keep backing slice in place")
 	}
 }
+
+func TestSlowRequestDetailSanitizesAndValidates(t *testing.T) {
+	got := sanitizeDetail("  repo=2ms ledger=14ms /secret/path;drop   rows=820ms  ")
+	if got != "repo=2ms ledger=14ms secretpathdrop rows=820ms" {
+		t.Fatalf("sanitizeDetail = %q", got)
+	}
+	long := sanitizeDetail("a=" + string(make([]byte, MaxSlowDetailBytes+50)))
+	if len(long) > MaxSlowDetailBytes {
+		t.Fatalf("sanitizeDetail exceeded bound: len=%d", len(long))
+	}
+	h := emptyHistory()
+	h.Slow = []SlowRequest{{AtMS: time.Now().UnixMilli(), Route: "GET /v1/x", Status: 200, DurationMS: 600, Detail: "bad/char;here"}}
+	if err := validateHistory(h); err == nil {
+		t.Fatalf("expected validateHistory to reject invalid Detail characters")
+	}
+	h.Slow[0].Detail = "repo=1ms rows=599ms"
+	if err := validateHistory(h); err != nil {
+		t.Fatalf("expected valid Detail to pass validateHistory: %v", err)
+	}
+}

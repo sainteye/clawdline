@@ -71,7 +71,7 @@ internal/transport/cloud/session_status.go	ProjectSessionStatus	107	34
 internal/transport/cloud/session_status.go	Publisher.publishStatuses	106	23
 internal/transport/cloud/terminal.go	Link.handleTerminal	116	28
 internal/transport/cloud/terminal.go	Link.terminalOperation	148	56
-internal/transport/http/actions.go	Server.sessionAction	146	38
+internal/transport/http/actions.go	Server.sessionAction	115	30
 internal/transport/http/capacity_measures_antigravity.go	Server.antigravityCapacityMeasures	125	28
 internal/transport/http/capacity_measures_artifacts.go	Server.artifactsCapacityMeasures	119	13
 internal/transport/http/capacity_measures_cloud.go	Server.cloudCapacityMeasures	160	23

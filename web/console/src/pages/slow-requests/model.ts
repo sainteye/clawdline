@@ -325,6 +325,7 @@ export function filterSlowLogRows(
     return (
       r.route.toLowerCase().includes(q) ||
       (r.caller ?? "").toLowerCase().includes(q) ||
+      (r.detail ?? "").toLowerCase().includes(q) ||
       String(r.status).includes(q) ||
       (r.machine ?? "").toLowerCase().includes(q)
     )

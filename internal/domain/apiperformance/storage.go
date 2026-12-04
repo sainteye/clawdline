@@ -165,6 +165,9 @@ func validateHistory(h history) error {
 		if row.Caller != "" && sanitizeCaller(row.Caller) != row.Caller {
 			return ErrUnavailable
 		}
+		if row.Detail != "" && !isValidDetail(row.Detail) {
+			return ErrUnavailable
+		}
 	}
 	return nil
 }
