@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
+	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
 // reclaimTaskDir decides one task directory's `work/` — the scratch the
@@ -34,7 +35,7 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 	if r.FinishedAt.IsZero() {
 		return kept(r, ReclaimTaskDir, scratch, WhyEndUnknown, nil)
 	}
-	grace := b.reclaimGrace()
+	grace := b.reclaimGraceFor(r)
 	if now.Sub(r.FinishedAt) < grace {
 		return kept(r, ReclaimTaskDir, scratch, WhyGrace, map[string]any{"ended_at": r.FinishedAt.Unix(),
 			"grace_seconds": int(grace.Seconds())})
@@ -127,4 +128,22 @@ func (b *Broker) reclaimTaskDir(ctx context.Context, rd reading, r Record, now t
 	}
 	d.Outcome = ReclaimRemoved
 	return d
+}
+
+// isShortScratchRetentionTask identifies completed read-only/review tasks that
+// declared no writes and have no worktree, so their throwaway work/ scratch
+// (e.g. unpacked archives used during review) can expire after 2 hours instead
+// of waiting 24 hours while artifacts/ and result.json remain preserved.
+func isShortScratchRetentionTask(r Record) bool {
+	return r.State == StateSuccess && r.Worktree == nil && r.Isolation == "none" && len(r.Claims) == 0
+}
+
+func (b *Broker) reclaimGraceFor(r Record) time.Duration {
+	if b.ReclaimGrace != 0 {
+		return b.reclaimGrace()
+	}
+	if isShortScratchRetentionTask(r) {
+		return time.Duration(taskresource.ReviewScratchRetentionSecondsLimit) * time.Second
+	}
+	return ReclaimGraceDefault
 }

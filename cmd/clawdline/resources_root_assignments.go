@@ -140,16 +140,31 @@ func reclaimRootAssignment(stdout, stderr io.Writer, stateDir string, args []str
 }
 
 func hasNestedWorktreeOrGit(dir string) bool {
-	if _, err := os.Lstat(filepath.Join(dir, "worktrees")); err == nil {
+	wtPath := filepath.Join(dir, "worktrees")
+	if st, err := os.Lstat(wtPath); err == nil {
+		if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+			return true
+		}
+		entries, readErr := os.ReadDir(wtPath)
+		if readErr != nil || len(entries) > 0 {
+			return true
+		}
+	} else if !os.IsNotExist(err) {
 		return true
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
 		return true
+	} else if !os.IsNotExist(err) {
+		return true
 	}
 	found := false
 	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err != nil || found {
-			return nil
+		if err != nil {
+			found = true
+			return filepath.SkipAll
+		}
+		if found {
+			return filepath.SkipAll
 		}
 		if d.Name() == ".git" {
 			found = true

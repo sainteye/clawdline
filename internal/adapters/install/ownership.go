@@ -21,7 +21,9 @@ import (
 // digest at creation time.
 const OwnershipFile = "install-ownership.json"
 
-const maxOwnershipManifestBytes = 1 << 20 // 1 MiB safety cap for reading manifest JSON
+// OwnershipManifestBytesLimit caps how many bytes ReadOwnershipManifest reads
+// from <stateDir>/install-ownership.json: 1 MiB.
+const OwnershipManifestBytesLimit = 1 << 20
 
 // ExternalArtifactKind identifies a category of file outside the state directory.
 type ExternalArtifactKind string
@@ -207,11 +209,11 @@ func readOwnershipManifestLocked(stateDir string) (OwnershipManifest, error) {
 	if err != nil || !fstat.Mode().IsRegular() || !os.SameFile(lstat, fstat) {
 		return OwnershipManifest{}, errors.New("install-ownership.json changed while opening")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxOwnershipManifestBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, OwnershipManifestBytesLimit+1))
 	if err != nil {
 		return OwnershipManifest{}, err
 	}
-	if len(data) > maxOwnershipManifestBytes {
+	if len(data) > OwnershipManifestBytesLimit {
 		return OwnershipManifest{}, errors.New("install-ownership.json exceeds size limit")
 	}
 	var m OwnershipManifest

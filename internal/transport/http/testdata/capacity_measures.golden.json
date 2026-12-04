@@ -4596,6 +4596,11 @@
     "Note": true
   },
   {
+    "Name": "resources.ownership_manifest_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "resources.page_rows",
     "Known": true,
     "Note": true
@@ -4616,6 +4621,16 @@
     "Known": true,
     "Note": true,
     "WindowSeconds": true
+  },
+  {
+    "Name": "resources.review_scratch_seconds",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "resources.root_cache_seconds",
+    "Known": true,
+    "Note": true
   },
   {
     "Name": "resources.root_worktree_retention_seconds",
@@ -4645,6 +4660,11 @@
   },
   {
     "Name": "resources.shared_go_build_scan_files",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "resources.storage_breakdown_category_seconds",
     "Known": true,
     "Note": true
   },
