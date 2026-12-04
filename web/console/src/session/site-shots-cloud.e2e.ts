@@ -11,7 +11,7 @@ import assert from "node:assert/strict"
 import { createServer, type Server } from "node:http"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { takes } from "./site-shots.ts"
+import { SITE_LANG, takes } from "./site-shots.ts"
 import { Chrome, capture, dist, json, serveConsole, sleep, type Page } from "./site-shots-harness.ts"
 
 const SKIP_CLOUD = !takes("cloud")
@@ -90,11 +90,11 @@ const nativeBridge = (connected = true) => `(() => {
 const SUBSCRIBED = `try { localStorage.setItem("clawdline.push", "device-example")
   PushManager.prototype.getSubscription = async function () { return { endpoint: "https://push.example.invalid/not-a-real-endpoint", unsubscribe: async () => true, toJSON: () => ({}) } } } catch {}`
 
-async function settings(options: { connected?: boolean; section?: string; viewport?: { width: number; height: number; scale: number } } = {}): Promise<Page> {
+async function settings(options: { connected?: boolean; section?: string; hash?: string; viewport?: { width: number; height: number; scale: number } } = {}): Promise<Page> {
   const viewport = options.viewport ?? { width: 1280, height: 1400, scale: 2 }
   const page = await chrome.open({ ...viewport, now: NOW,
     init: "try{localStorage.clear();localStorage.setItem('clawdline.first-session-tour','done')}catch{};" + nativeBridge(options.connected ?? true) + ";" + SUBSCRIBED })
-  await page.goto(origin + "/#page=settings&section=" + (options.section ?? "remote"))
+  await page.goto(origin + "/" + (options.hash ?? "#page=settings&section=" + (options.section ?? "remote")))
   return page
 }
 
@@ -171,13 +171,13 @@ test("site shot: pairing, pasting a browser's code on the machine", { skip: SKIP
 })
 
 test("site shot: pairing, this device's notifications", { skip: SKIP_PAIRING }, async () => {
-  const page = await settings({ section: "appearance", viewport: { width: 1280, height: 900, scale: 1 } })
+  // 318 pixels wide at 1×, as the guide's picture: a window that narrow, from the title to this device's card.
+  const page = await settings({ hash: "#page=notifications", viewport: { width: 318, height: 900, scale: 1 } })
   try {
-    await page.until(`!!document.querySelector('#notification-device-state') && document.querySelector('#notification-device-state').textContent.length > 0 && !!document.querySelector('.notification-device')?.offsetParent`, 10_000)
+    await page.until(`document.querySelector('#notification-device-state')?.textContent === ${JSON.stringify(SITE_LANG === "en" ? "Notifications are on." : "通知已開啟。")}`, 10_000)
     await sleep(800)
-    const box = await page.run(`(() => { const r = document.querySelector('.notification-wrap').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`)
-    console.log("notifications", JSON.stringify(box), await page.run(`document.querySelector('#notification-device-state').textContent`))
-    await capture(page, "pairing-notifications", { format: "jpeg", clip: { x: box.x, y: box.y, width: 318, height: Math.ceil(box.height) }, forbid: ["not_found"] })
+    const [top, bottom] = await page.run(`[document.querySelector('.notification-wrap h1').getBoundingClientRect().top, document.querySelector('.notification-device').getBoundingClientRect().bottom]`)
+    await capture(page, "pairing-notifications", { format: "jpeg", clip: { x: 0, y: top - 14, width: 318, height: Math.ceil(bottom - top) + 28 }, forbid: ["not_found"] })
   } finally { await page.close() }
 })
 

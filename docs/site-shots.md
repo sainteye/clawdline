@@ -56,6 +56,7 @@ missing, and prints how many it wrote otherwise. Without `SITE_SHOTS` the tests 
 | `console` | `site-shots.e2e.ts`, a stand-in daemon serving `STORY` | `features/{attention-note,session-todo,board-item}-*.png`, `blog/bugs-from-the-phone/{todo-screenshot,session-message,ask-person}.*.png`, `blog/refactor-with-an-agent-squad/{squad-list,review-notice}.*.png` | 390 × 844 phone at 2× (780 × 1688), numbered callouts |
 | `bots` | `site-shots-bots.e2e.ts`, the Bots window's own synthetic fixture (`src/project-assistants/fixtures.ts`) bundled with esbuild, arranged with `BOTS_STORY` | `bots/bots-mention-routine-*.jpg`, `bots/bots-phone-mention-routine-*.jpg` | 1440 × 900 at 2× (2880 × 1800); phone 390 wide, top 750 CSS pixels (780 × 1500); JPEG quality 82 |
 | `cloud` | `site-shots-cloud.e2e.ts`, a stand-in daemon and the macOS app's local pairing bridge (`window.webkit.messageHandlers.clawdlinePairLocal`) answering for an invented machine; `site-shots-copilot.e2e.ts`, the voice film's story, voices and Realtime stand-in (`tools/copilot-demo`) | `docs/cloud/{en,zh-tw}-{connect,pair-qr}.png`, `docs/cloud/{en,zh-tw}-copilot-{call,bubble,send}.png` | `connect` 909 × 730 and `pair-qr` 909 × 1290: a 454.5 × 365 (645) CSS-pixel clip of the Remote area's pairing column at 2×; `copilot-bubble` and `copilot-send` 1600 × 900 at 1×; `copilot-call` the call sheet alone at 2× (960 × 1600) |
+| `pairing` | `site-shots-cloud.e2e.ts`, the same stand-in and bridge (the machine not yet connected for `connect`), and an invented push subscription for this browser | `images/docs/pairing/v213/{connect,settings,notifications}-{en,zh-Hant}.jpg`, `images/docs/pairing/remote-20261029/settings-{en,zh-Hant}.jpg` | at 1×: `connect` 400 wide, `settings` 338 wide and `notifications` 318 wide, each as tall as its card; `remote-20261029/settings` the whole page in a 1200 × 1450 window |
 | `first-session` | `site-shots-first-session.e2e.ts`, a stand-in daemon with an invented `~/code/demo-app` | `docs/first-session/{en,zh-tw}-step-{1..5}.png` | steps 1–4: 1600 × 1025 window at 1×; step 5: the conversation pane narrowed to 800 CSS pixels, at 2× (1600 × 1336) |
 
 Scenes:
@@ -89,6 +90,17 @@ Scenes:
   carries its last reply as a kept summary, or the sheet's tool history shows "No data
   available", which the capture refuses.
 
+- `pairing-connect`, `pairing-settings`, `pairing-notifications`, `pairing-remote-settings` — the
+  machine's side of pairing: the card that connects this computer to the account (its button now
+  reads "Sign in with GitHub", not "Connect this machine"), the pairing block with "Paste a
+  pairing code" unfolded, the Notifications page with this browser subscribed (the capture plants
+  a remembered device id and an invented subscription; the switch and "Send a test" follow from
+  them), and the whole Remote area with the QR drawn. The window is narrowed until the card is
+  as wide as the old picture's, so its words wrap the same way. The guide's three browser-side
+  pictures (`browser-code`, `fingerprints`, `scan`) are app.clawdline.com's own pairing dialogs:
+  they need the hosted console build and a signed-in Cloud account, which no fixture here
+  provides, so they have no capture.
+
 ### What makes a capture fail
 
 `capture()` in `site-shots-harness.ts` fails the scene, and so the script, when:
@@ -110,7 +122,7 @@ so it replaces `about:blank` there.
 ### Not covered yet
 
 These website pictures still have no capture here: `docs/voice-copilot/{en,zh-tw}-call.png`, `voice/` (frames of the voice films),
-`images/docs/pairing/v213/` (except the QR sheets) and `remote-20261029/`, `images/docs/setup/app/`
+`images/docs/pairing/v213/{browser-code,fingerprints,scan}-*` (the hosted console's own dialogs), `images/docs/setup/app/`
 (`web/console/setup-capture.html` draws the eight wizard pages; nothing draws `entry-*`),
 `blog/what-clawdline-is/session-states.*`, `blog/heavy-work-callback/` and
 `blog/what-bots-are-for/{bot-requests,charter-history,charter-v30-workflow}.*`. The four voice films
