@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,12 +15,14 @@ import (
 )
 
 type rootAssignmentEntry struct {
-	ID       string `json:"id"`
-	Bytes    int64  `json:"bytes"`
-	Files    int    `json:"files"`
-	Modified string `json:"modified_at"`
-	Closed   bool   `json:"closed"`
+	ID           string `json:"id"`
+	Bytes        int64  `json:"bytes"`
+	Files        int    `json:"files"`
+	Modified     string `json:"modified_at"`
+	HasWorktrees bool   `json:"has_worktrees"`
 }
+
+var rootAssignmentPresence = resourcefs.UsePresence
 
 func inspectRootAssignments(stdout, stderr io.Writer, stateDir string) int {
 	base := filepath.Join(stateDir, "root-assignments")
@@ -54,13 +57,12 @@ func inspectRootAssignments(stdout, stderr io.Writer, stateDir string) int {
 			continue
 		}
 		bytes, files := measureDirShallowSafe(full)
-		closed := hasClosedRootAssignmentReceipt(full)
 		list = append(list, rootAssignmentEntry{
-			ID:       name,
-			Bytes:    bytes,
-			Files:    files,
-			Modified: st.ModTime().UTC().Format(time.RFC3339),
-			Closed:   closed,
+			ID:           name,
+			Bytes:        bytes,
+			Files:        files,
+			Modified:     st.ModTime().UTC().Format(time.RFC3339),
+			HasWorktrees: hasNestedWorktreeOrGit(full),
 		})
 		totalBytes += bytes
 	}
@@ -82,14 +84,14 @@ func inspectRootAssignments(stdout, stderr io.Writer, stateDir string) int {
 }
 
 func reclaimRootAssignment(stdout, stderr io.Writer, stateDir string, args []string) int {
-	apply := false
+	var sawApply, sawDryRun bool
 	var id string
 	for _, a := range args {
 		switch a {
 		case "--apply":
-			apply = true
+			sawApply = true
 		case "--dry-run":
-			apply = false
+			sawDryRun = true
 		default:
 			if strings.HasPrefix(a, "-") || id != "" {
 				fmt.Fprintln(stderr, "usage: clawdline resources reclaim-root-assignment <id> [--dry-run|--apply]")
@@ -98,7 +100,7 @@ func reclaimRootAssignment(stdout, stderr io.Writer, stateDir string, args []str
 			id = a
 		}
 	}
-	if id == "" || id == "." || id == ".." || filepath.Base(id) != id || strings.ContainsAny(id, `/\`) {
+	if (sawApply && sawDryRun) || id == "" || id == "." || id == ".." || filepath.Base(id) != id || strings.ContainsAny(id, `/\`) {
 		fmt.Fprintln(stderr, "usage: clawdline resources reclaim-root-assignment <id> [--dry-run|--apply]")
 		return 2
 	}
@@ -113,10 +115,21 @@ func reclaimRootAssignment(stdout, stderr io.Writer, stateDir string, args []str
 		fmt.Fprintf(stderr, "reclaim-root-assignment: refusing non-directory or symlink %s\n", id)
 		return 1
 	}
+	if hasNestedWorktreeOrGit(target) {
+		fmt.Fprintf(stderr, "reclaim-root-assignment: refusing %s because it contains nested worktrees or .git; remove worktrees via git first\n", id)
+		return 1
+	}
 	bytes, files := measureDirShallowSafe(target)
-	if !apply {
+	if !sawApply {
 		fmt.Fprintf(stdout, "dry-run: would remove root-assignment %s (%d files, %d bytes); pass --apply to remove\n", id, files, bytes)
 		return 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	presence := rootAssignmentPresence(ctx, target)
+	cancel()
+	if presence != "absent" {
+		fmt.Fprintf(stderr, "reclaim-root-assignment: refusing %s while process presence is %s\n", id, presence)
+		return 1
 	}
 	if err := resourcefs.RemoveLegacyScratchRooted(base, id); err != nil {
 		fmt.Fprintf(stderr, "reclaim-root-assignment: %v\n", err)
@@ -124,6 +137,30 @@ func reclaimRootAssignment(stdout, stderr io.Writer, stateDir string, args []str
 	}
 	fmt.Fprintf(stdout, "removed root-assignment %s (%d files, %d bytes)\n", id, files, bytes)
 	return 0
+}
+
+func hasNestedWorktreeOrGit(dir string) bool {
+	if _, err := os.Lstat(filepath.Join(dir, "worktrees")); err == nil {
+		return true
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		return true
+	}
+	found := false
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || found {
+			return nil
+		}
+		if d.Name() == ".git" {
+			found = true
+			return filepath.SkipAll
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		return nil
+	})
+	return found
 }
 
 func measureDirShallowSafe(rootPath string) (int64, int) {
@@ -145,20 +182,4 @@ func measureDirShallowSafe(rootPath string) (int64, int) {
 		return nil
 	})
 	return total, files
-}
-
-func hasClosedRootAssignmentReceipt(dir string) bool {
-	raw, err := os.ReadFile(filepath.Join(dir, "receipt.json"))
-	if err != nil {
-		return false
-	}
-	var rec struct {
-		State  string `json:"state"`
-		Closed bool   `json:"closed"`
-		Forced bool   `json:"forced"`
-	}
-	if json.Unmarshal(raw, &rec) != nil {
-		return false
-	}
-	return (rec.Closed || rec.State == "closed") && !rec.Forced
 }

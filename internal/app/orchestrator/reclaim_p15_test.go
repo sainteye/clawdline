@@ -95,6 +95,29 @@ func TestReclaimMergedTaskBranchesCASAndProtections(t *testing.T) {
 	// 6. Non-task user branch: must never be touched.
 	runGitCmd(t, repo, "branch", "fix/person-branch", "main")
 
+	// 7. Ambiguous tag named "main" pointing at unmerged task branch: must NOT fool IsAncestor.
+	runGitCmd(t, repo, "tag", "main", "clawdline/task/"+idUnmerged)
+
+	// 8. DeleteRefCAS must refuse symbolic refs, non-UUID refs, and non-hex OIDs.
+	idSym := "66666666-6666-4666-8666-666666666666"
+	runGitCmd(t, repo, "symbolic-ref", "refs/heads/clawdline/task/"+idSym, "refs/heads/main")
+	mainSHA, err := g.RefCommit(ctx, repo, "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.DeleteRefCAS(ctx, repo, "refs/heads/clawdline/task/"+idSym, mainSHA); err == nil {
+		t.Fatal("DeleteRefCAS must refuse symbolic ref")
+	}
+	if _, err := g.RefCommit(ctx, repo, "refs/heads/main"); err != nil {
+		t.Fatalf("main was harmed by symbolic ref DeleteRefCAS: %v", err)
+	}
+	if err := g.DeleteRefCAS(ctx, repo, "refs/heads/clawdline/task/not-a-uuid", mainSHA); err == nil {
+		t.Fatal("DeleteRefCAS must refuse non-UUID ref")
+	}
+	if err := g.DeleteRefCAS(ctx, repo, "refs/heads/clawdline/task/"+idRecent, "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"); err == nil {
+		t.Fatal("DeleteRefCAS must refuse non-hex OID")
+	}
+
 	records := []Record{
 		{ID: idEligible, State: StateSuccess, FinishedAt: oldLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idEligible}, Landing: &Landing{State: LandingLanded, Target: "main", At: oldLanded}},
 		{ID: idRecent, State: StateSuccess, FinishedAt: recentLanded, Worktree: &Worktree{Repository: repo, Branch: "clawdline/task/" + idRecent}, Landing: &Landing{State: LandingLanded, Target: "main", At: recentLanded}},

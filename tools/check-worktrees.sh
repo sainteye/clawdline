@@ -240,7 +240,7 @@ else
   fi
 fi
 
-python3 - "$repo" "$inventory" "$mode" "$target" "$root_worktrees" <<'PY'
+python3 - "$repo" "$inventory" "$mode" "$target" "$root_worktrees" "$state_root" <<'PY'
 import json
 import shutil
 import os
@@ -248,7 +248,7 @@ import re
 import subprocess
 import sys
 
-repo, inventory_path, mode, target, root_worktrees = sys.argv[1:]
+repo, inventory_path, mode, target, root_worktrees, state_root = sys.argv[1:]
 
 
 class CheckFailure(Exception):
@@ -599,12 +599,19 @@ else:
                     recorded = fh.readline().strip()
             except OSError:
                 continue
-            if not recorded:
+            if not recorded or not os.path.isabs(recorded):
                 continue
-            checkout_dir = os.path.dirname(recorded)
-            if not any(checkout_dir.startswith(r + os.sep) for r in allowed_roots):
+            parts = recorded.replace("\\", "/").split("/")
+            if ".." in parts or os.path.basename(recorded) != ".git":
                 continue
-            if os.path.exists(checkout_dir):
+            checkout_dir = os.path.normpath(os.path.dirname(recorded))
+            parent_dir = os.path.dirname(checkout_dir)
+            if not os.path.isdir(parent_dir) or os.path.islink(parent_dir):
+                continue
+            resolved_checkout = os.path.join(norm(parent_dir), os.path.basename(checkout_dir))
+            if not any(resolved_checkout.startswith(r + os.sep) for r in allowed_roots):
+                continue
+            if os.path.lexists(checkout_dir):
                 continue
             try:
                 shutil.rmtree(admin_dir)

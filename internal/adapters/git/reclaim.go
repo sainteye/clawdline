@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // What reclaiming a checkout needs to ask git (docs/design-decisions.md D13,
@@ -242,13 +244,39 @@ func (g *Git) RefCommit(ctx context.Context, repo, ref string) (string, error) {
 }
 
 // DeleteRefCAS atomically deletes a Clawdline task delivery branch ref only if
-// it still points at expectedCommit. Any non-task ref or changed SHA is refused.
+// it is a canonical refs/heads/clawdline/task/<uuid> non-symbolic ref pointing
+// at the exact 40-hex expectedCommit.
 func (g *Git) DeleteRefCAS(ctx context.Context, repo, ref, expectedCommit string) error {
-	if !strings.HasPrefix(ref, "refs/heads/clawdline/task/") || len(expectedCommit) != 40 {
-		return errors.New("refusing non-task or unverified ref delete")
+	const prefix = "refs/heads/clawdline/task/"
+	if !strings.HasPrefix(ref, prefix) {
+		return errors.New("refusing non-task ref delete")
 	}
-	_, err := g.safe(ctx, repo, nil, nil, "update-ref", "-d", ref, expectedCommit)
+	idPart := strings.TrimPrefix(ref, prefix)
+	parsed, err := uuid.Parse(idPart)
+	if err != nil || parsed.String() != idPart {
+		return errors.New("refusing non-uuid task ref delete")
+	}
+	if !isLowerHex40(expectedCommit) {
+		return errors.New("refusing unverified oid ref delete")
+	}
+	if _, err := g.safeString(ctx, repo, nil, nil, "symbolic-ref", "--quiet", ref); err == nil {
+		return errors.New("refusing symbolic ref delete")
+	}
+	_, err = g.safe(ctx, repo, nil, nil, "update-ref", "--no-deref", "-d", ref, expectedCommit)
 	return err
+}
+
+func isLowerHex40(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 // BinaryDiff is the patch from one commit to another, in the form `git apply`
