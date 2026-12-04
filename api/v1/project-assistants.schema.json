@@ -5716,6 +5716,43 @@
       },
       "required": ["contract_version", "machine_id", "version", "floors"]
     },
+    "ProjectAssistantMessageSearchHit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One message the person or a Bot wrote that contains every search word. The snippet is the text around the first word, on one line; a reader highlights the words itself.",
+      "properties": {
+        "message_id": {"type": "string"},
+        "message_seq": {"type": "integer", "minimum": 0},
+        "kind": {"$ref": "#/$defs/ProjectAssistantMessageKind"},
+        "at": {"type": "string"},
+        "snippet": {"type": "string"}
+      },
+      "required": ["message_id", "message_seq", "kind", "at", "snippet"]
+    },
+    "ProjectAssistantMessageSearchBot": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One Bot's matches in its current conversation, newest first. count is how many were read; with truncated it is a lower bound.",
+      "properties": {
+        "key": {"$ref": "#/$defs/ProjectAssistantBotKey"},
+        "count": {"type": "integer", "minimum": 0},
+        "hits": {"type": "array", "items": {"$ref": "#/$defs/ProjectAssistantMessageSearchHit"}}
+      },
+      "required": ["key", "count", "hits"]
+    },
+    "ProjectAssistantMessageSearchResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Messages the person and their listed Bots wrote that contain every word of the query, newest Bot first. Notices, work reports, Bot requests, hidden Bots and background workers are not searched. With bot_id, one Bot's matches to step through.",
+      "properties": {
+        "contract_version": {"type": "string"},
+        "machine_id": {"type": "string"},
+        "terms": {"type": "array", "items": {"type": "string"}},
+        "bots": {"type": "array", "items": {"$ref": "#/$defs/ProjectAssistantMessageSearchBot"}},
+        "truncated": {"type": "boolean"}
+      },
+      "required": ["contract_version", "machine_id", "terms", "bots", "truncated"]
+    },
     "ProjectAssistantTowerFloorRequest": {
       "type": "object",
       "additionalProperties": false,

@@ -51,6 +51,7 @@ var copiedConstants = map[string]int64{
 	"projectassistant.MaxInstructionBytes":           projectassistant.MaxInstructionBytes,
 	"projectassistant.MaxPageRows":                   projectassistant.MaxPageRows,
 	"projectassistant.MaxTowerFloorProjectBytes":     projectassistant.MaxTowerFloorProjectBytes,
+	"projectassistant.MaxMessageSearchQueryBytes":    projectassistant.MaxMessageSearchQueryBytes,
 	"projectassistant.MaxSharedSettingsBodyBytes":    projectassistant.MaxSharedSettingsBodyBytes,
 	"projectassistant.MaxCharterTextBytes":           projectassistant.MaxCharterTextBytes,
 	"projectassistant.MaxCharterReasonBytes":         projectassistant.MaxCharterReasonBytes,

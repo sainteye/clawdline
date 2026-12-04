@@ -3685,6 +3685,106 @@
   },
   {
     "Register": "daemon",
+    "Name": "bots.message_search_bot_hits",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 3,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxMessageSearchBotHits"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.message_search_find_hits",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 200,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxMessageSearchFindHits"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.message_search_query_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 200,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxMessageSearchQueryBytes"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.message_search_rows",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 400,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxMessageSearchRows"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "bots.message_search_terms",
+    "Class": "buffer",
+    "Unit": "rows",
+    "Limit": 4,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics",
+      "sender"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/projectassistant.MaxMessageSearchTerms"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "bots.name_runes",
     "Class": "buffer",
     "Unit": "characters",

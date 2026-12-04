@@ -1039,6 +1039,44 @@ node web/console/src/project-assistants/tower/tower.e2e.mjs
 This is local synthetic evidence, not acceptance on a real phone or on the
 hosted console.
 
+## Search Bots and their chats
+
+The roster's search box (also shown in tower view, where a typed query swaps
+the tower for the list) filters Bots by name or Project as before, and under
+the matching rows lists **chat** matches: one row per Bot with its newest
+matching message, newest first, and "N more" for the rest. Opening a match
+selects the Bot and opens **Find in chat** at that message; the magnifier in
+the chat header opens the same bar empty. Find steps through every match in
+the Bot's current conversation, newest first, reading earlier history pages
+(at most 40) until the message is on screen, and highlights the words.
+
+What is searched, by decision, is what a person is likely to look for:
+
+- the person's own messages and the Bots' replies only. Notices, work
+  reports, command output and background workers' threads are left out; on
+  the machine this was measured on that removed about 2,900 notice and work
+  rows and 413 background threads;
+- listed Bots only (not hidden ones), and only their current conversation;
+- a query of at least 2 characters, up to 4 words that must all occur, ASCII
+  case folded; any other text, Chinese included, matches as written.
+
+The daemon answers `GET /v1/project-assistant-message-search?machine_id=&query=[&bot_id=]`
+(API 143), carried over Cloud as the read word
+`project-assistants.message-search`. Its bounds are registered as
+`bots.message_search_*`: 200 query bytes, 4 terms, 400 scanned rows, 3 hits
+per Bot across the roster, 200 hits within one Bot.
+
+The text lives in `project_assistant_message_search`, a table derived from the
+Bot facts by SQLite triggers, so every writer — an older daemon included —
+keeps it current in the same transaction, and it is backfilled once when the
+table is created. Matching is a substring scan (`instr` on lower-cased text).
+FTS5 was measured and rejected: its trigram tokenizer cannot match a
+two-character Chinese word such as 部署, which is the most common kind of
+Chinese query. A separate engine (Bleve, Meilisearch) would add a second store
+to keep consistent. On a machine with 3,935 searchable rows (about 2 MB) the
+backfill took 568 ms once and a search 10-12 ms; revisit FTS when the corpus
+grows by orders of magnitude.
+
 ## If something is missing
 
 - *This Bot needs its CLI on this machine (Claude Code 2.1.323 or newer, or

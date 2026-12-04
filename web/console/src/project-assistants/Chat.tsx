@@ -71,6 +71,7 @@ import { DecisionCard, decisionsUnderCapsules, isMemoryProposal, MemoryProposalR
 import { decisionFollowUp, type DecisionFollowUp } from "./decision-focus"
 import { useChatDecisionFocus } from "./useChatDecisionFocus"
 import { useMessageFocus } from "./message-focus"
+import { useChatFind } from "./ChatFind"
 import { passingOffline, useChatErrorPending, useSettledChatError } from "./chat-offline-notice"
 import { Trace } from "./Trace"
 import { liveActivity } from "./working"
@@ -404,7 +405,8 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
     revision:head?.memory_revision,onForgotten:()=>void handoff.refresh(),refresh})
   // Opening a conversation draws chat-shaped placeholders after 150ms, until its first read answers or an error settles.
   const chatSkeleton=useShowAfter(useChatErrorPending(error,errorField)&&!data)
-  const bot=data?.bot??summary.bot, parts=partitionMessages(messages,turns)
+  const bot=data?.bot??summary.bot, parts=partitionMessages(messages,turns),
+    find=useChatFind({source,bot:bot.key,thread:!!thread,scroll,more,earlier,followingRef,setFollowing,w})
   const mentions=botMentionCandidates(bot,roster,b=>b.project.kind==="personal"?w.personalWorkspace:projectNameOf?.(b)||w.unnamedProject,projectIconOf)
   const activeTurn=turns.find(turn=>turn.id===data?.conversation.active_turn_id&&(turn.state==="running"||turn.state==="waiting_permission"))
   const live=!recoveryRequired&&!error&&source.current?.()!==false&&liveActivity(summary.source)&&liveActivity(data?.source??summary.source)
@@ -555,8 +557,10 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
           <svg className="pa-chat-identity-chevron" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>
         </button>
       </h2>
+      {find.button}
       <BotBrowserChip source={source} current={current} bot={bot} hidden={recoveryRequired} paused={!!browserOpener} onOpen={setBrowserOpener}/>
     </header>}
+    {find.panel}
     <ChatErrorLine error={error} errorField={errorField} memoryError={memoryError} checkingUpdates={checkingUpdates}
       retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>
     {decisionHandled&&<div className="pa-decision-handled" role="status"><span>{w.decisionHandled}</span>

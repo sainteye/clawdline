@@ -6,6 +6,8 @@ import type { CapabilityGap } from "../project-assistants/source-errors.ts"
 import type { CharterRequestBody, MemoryReadDetail, ProjectMemoryPage, RosterFailure, RosterScreenEvidence, SharedSettingsAnswer, SharedSettingsWrite, SourceClient } from "../project-assistants/client.js"
 import { errorCode, failure, projectChoices, notSent, provablyNotSent } from "../project-assistants/client.ts"
 import { libraryRelayRequest, PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL } from "./library-relay.ts"
+import { messageSearchRelayRequest, modelCatalogRelayRequest, PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL } from "./read-relay.ts"
+export { modelCatalogRelayRequest }
 import { catalogRelayRequest, knownProjectsAPILevel, projectCatalogPath, registeredProjectID, type RegisterBotProject } from "./project-catalog-relay.ts"
 import { commandRelayRequest, commandRoute, PROJECT_ASSISTANTS_COMMANDS_API_LEVEL } from "./command-relay.ts"
 import { readViewRequest, readView } from "../project-assistants/read-views.ts"
@@ -681,6 +683,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
   canReactions(){try{this.check(new AbortController().signal,true,true,85);return true}catch{return false}}
   react(r:W.ProjectAssistantReactRequest,s:AbortSignal){return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/react"),s,r,"POST",true,85)}
   canTowerFloors(){try{this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_TOWER_FLOORS_API_LEVEL);return true}catch{return false}}
+  canMessageSearch(){try{this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL);return true}catch{return false}}
   canCharters(){try{this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_CHARTERS_API_LEVEL);return true}catch{return false}}
   /** One team charter route; the paths and bodies are shaped by charter-api.ts. */
   canRemoveCharter(){try{this.check(new AbortController().signal,false,true,PROJECT_ASSISTANTS_CHARTER_REMOVE_API_LEVEL);return true}catch{return false}}
@@ -696,6 +699,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
       :route===chartersPath+"/workflow"||route===chartersPath+"/change-request"&&body!==undefined&&"target" in body?PROJECT_ASSISTANTS_CHARTER_WORKFLOW_API_LEVEL:PROJECT_ASSISTANTS_CHARTERS_API_LEVEL
     return this.request<T>(path,s,body,method,true,level)
   }
+  messageSearch(text:string,botID:string|undefined,s:AbortSignal){return this.request<W.ProjectAssistantMessageSearchResponse>("/v1/project-assistant-message-search"+query({machine_id:this.machineID,query:text,...(botID?{bot_id:botID}:{})}),s,undefined,"GET",true,PROJECT_ASSISTANTS_MESSAGE_SEARCH_API_LEVEL)}
   towerFloors(s:AbortSignal){return this.request<W.ProjectAssistantTowerFloorsResponse>("/v1/project-assistant-floors"+query({machine_id:this.machineID}),s,undefined,"GET",true,PROJECT_ASSISTANTS_TOWER_FLOORS_API_LEVEL)}
   saveTowerFloor(r:W.ProjectAssistantTowerFloorRequest,s:AbortSignal){return this.request<W.ProjectAssistantTowerFloorsResponse>("/v1/project-assistant-floors",s,r,"POST",true,PROJECT_ASSISTANTS_TOWER_FLOORS_API_LEVEL)}
   canModelCatalog(){return (this.grant.apiLevel??0)>=MODEL_CATALOG_API_LEVEL}
@@ -836,15 +840,6 @@ function browserRelayRequest(url: URL, method: string, body?: Record<string,unkn
 }
 
 /** Route metadata used by the captured encrypted transport; never a second UI model. */
-/** GET /v1/model-catalog[?agent=] is the Cloud word model-catalog; any other path is null. */
-export function modelCatalogRelayRequest(input: string, init?: RequestInit) {
-  const url = new URL(input,"http://source.invalid"), method = init?.method ?? "GET"
-  if (url.pathname !== "/v1/model-catalog") return null
-  const agent=url.searchParams.get("agent")
-  if (method !== "GET" || init?.body != null || [...url.searchParams.keys()].some(key=>key!=="agent") || url.searchParams.getAll("agent").length>1 || agent==="") throw failure("pa_invalid")
-  return {word:"model-catalog",kind:"read" as const,fields:agent?{agent}:{},id:""}
-}
-
 // A picture-only room line has a text-less shape; the relay cannot carry an empty text.
 function groupRelayFields(action: string, fields: Record<string, unknown>) {
   if (action === "send" && fields.text === "" && Array.isArray(fields.images) && fields.images.length) delete fields.text
@@ -877,7 +872,7 @@ export function assistantRelayRequest(input: string, init?: RequestInit) {
   if(commandRoute.test(url.pathname)||url.pathname.startsWith("/v1/browser/")||url.pathname===chartersPath||url.pathname.startsWith(chartersPath+"/"))return prefixedRelayRequest(url,method,init)
   if (url.pathname === base+"/roster-events") throw failure("pa_unsupported")
   if (url.pathname === "/v1/projects" && method === "GET") return {word:"projects",kind:"read" as const,fields:{},id:""}
-  const catalog = catalogRelayRequest(url,method,init)
+  const catalog = catalogRelayRequest(url,method,init) ?? messageSearchRelayRequest(input,init)
   if (catalog) return catalog
   if (url.pathname === "/v1/project-assistant-floors") {
     if (method === "GET") {

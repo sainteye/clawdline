@@ -198,6 +198,11 @@ func (Installer) Install(ctx context.Context, db *sql.DB) error {
 	// V5 preserves human artifact title overlays; older readers refuse before rewriting them.
 	// V4 protects hook capabilities, follow-up provenance and retry state that older readers do
 	// not understand. No historical JSON, event or receipt is decoded/rebuilt.
+	// The message search table is derived from the message facts and kept by
+	// triggers, so it needs no schema version of its own.
+	if err = installMessageSearch(ctx, tx); err != nil {
+		return err
+	}
 	// Keep the metadata update last so failure rolls back the additive DDL too.
 	if version < pa.SchemaVersion {
 		if _, err = tx.ExecContext(ctx, `UPDATE project_assistant_schema SET version=? WHERE id=1 AND version=?`, pa.SchemaVersion, version); err != nil {

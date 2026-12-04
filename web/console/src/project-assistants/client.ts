@@ -32,6 +32,9 @@ export interface SourceClient {
  react?(request:W.ProjectAssistantReactRequest,signal:AbortSignal):Promise<W.ProjectAssistantReceiptResponse>
  /** The machine's Bots tower floor placements (API 97). */
  canTowerFloors?():boolean
+ /** Searches what the person and this machine's listed Bots wrote (API 143); botID keeps to one Bot's chat. */
+ canMessageSearch?():boolean
+ messageSearch?(query:string,botID:string|undefined,signal:AbortSignal):Promise<W.ProjectAssistantMessageSearchResponse>
  /** The machine's Bots shared settings, read and saved whole with the version read. */
  sharedSettings?(signal:AbortSignal):Promise<SharedSettingsAnswer>
  saveSharedSettings?(request:SharedSettingsWrite,signal:AbortSignal):Promise<SharedSettingsAnswer>

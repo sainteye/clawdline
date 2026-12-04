@@ -6572,6 +6572,37 @@ const (
 // ProjectAssistantMessageKindValues is every value the contract allows, in contract order.
 var ProjectAssistantMessageKindValues = []ProjectAssistantMessageKind{ProjectAssistantMessageKindUser, ProjectAssistantMessageKindAssistant, ProjectAssistantMessageKindWork, ProjectAssistantMessageKindNotice}
 
+// One Bot's matches in its current conversation, newest first. count is how
+// many were read; with truncated it is a lower bound.
+type ProjectAssistantMessageSearchBot struct {
+	Count int64                              `json:"count"`
+	Hits  []ProjectAssistantMessageSearchHit `json:"hits"`
+	Key   ProjectAssistantBotKey             `json:"key"`
+}
+
+// One message the person or a Bot wrote that contains every search word. The
+// snippet is the text around the first word, on one line; a reader highlights
+// the words itself.
+type ProjectAssistantMessageSearchHit struct {
+	At         string                      `json:"at"`
+	Kind       ProjectAssistantMessageKind `json:"kind"`
+	MessageID  string                      `json:"message_id"`
+	MessageSeq int64                       `json:"message_seq"`
+	Snippet    string                      `json:"snippet"`
+}
+
+// Messages the person and their listed Bots wrote that contain every word of
+// the query, newest Bot first. Notices, work reports, Bot requests, hidden Bots
+// and background workers are not searched. With bot_id, one Bot's matches to
+// step through.
+type ProjectAssistantMessageSearchResponse struct {
+	Bots            []ProjectAssistantMessageSearchBot `json:"bots"`
+	ContractVersion string                             `json:"contract_version"`
+	MachineID       string                             `json:"machine_id"`
+	Terms           []string                           `json:"terms"`
+	Truncated       bool                               `json:"truncated"`
+}
+
 type ProjectAssistantNativeMemoryMode string
 
 const (

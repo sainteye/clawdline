@@ -13,6 +13,7 @@ func (s *Server) projectAssistantRoutes() []route {
 		{Route{"GET", "/v1/project-assistants/first-run"}, s.projectAssistantFirstRun},
 		{Route{"*", "/v1/project-assistant-targets"}, s.projectAssistantTargetsRoute},
 		{Route{"*", "/v1/project-assistant-floors"}, s.projectAssistantFloorsRoute},
+		{Route{"GET", "/v1/project-assistant-message-search"}, s.projectAssistantMessageSearchRoute},
 		{Route{"*", "/v1/project-assistant-shared-settings"}, s.projectAssistantMachineSettingsRoute},
 		{Route{"*", "/v1/project-assistant-charters"}, s.projectAssistantChartersRoute},
 		{Route{"*", "/v1/project-assistant-charters/"}, s.projectAssistantChartersRoute},

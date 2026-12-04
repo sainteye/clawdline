@@ -143,7 +143,7 @@ func projectAssistantRows(t *testing.T) []cloudvocab.Operation {
 			out = append(out, row)
 		}
 	}
-	if len(out) != 95 {
+	if len(out) != 96 {
 		t.Fatalf("Bot vocabulary has %d words", len(out))
 	}
 	return out
@@ -841,6 +841,10 @@ func projectAssistantServerOperationCases() []operationCase {
 	rows = append(rows, operationCase{word: "project-assistants.tower-floors", method: "GET", path: "/v1/project-assistant-floors",
 		query: map[string]string{"machine_id": "mac-01"}, session: MachineReplySession, name: "read:case-tower-floors", answers: &router{body: floors},
 		body: map[string]any{"type": "project-assistants.tower-floors", "session": MachineReplySession, "request": "case-tower-floors", "machine_id": "mac-01"}})
+	found := `{"contract_version":"project-assistants.v1","machine_id":"mac-01","terms":["deploy"],"bots":[],"truncated":false}`
+	rows = append(rows, operationCase{word: "project-assistants.message-search", method: "GET", path: "/v1/project-assistant-message-search",
+		query: map[string]string{"machine_id": "mac-01", "query": "deploy", "bot_id": "bot-1"}, session: MachineReplySession, name: "read:case-message-search", answers: &router{body: found},
+		body: map[string]any{"type": "project-assistants.message-search", "session": MachineReplySession, "request": "case-message-search", "machine_id": "mac-01", "query": "deploy", "bot_id": "bot-1"}})
 	save := map[string]any{"machine_id": "mac-01", "idempotency_key": "case-tower-floor-save", "expected_version": 0, "project_id": "project", "floor": 2}
 	raw, _ := json.Marshal(save)
 	save["type"], save["session"], save["request"] = "project-assistants.tower-floor-save", MachineReplySession, "case-tower-floor-save"

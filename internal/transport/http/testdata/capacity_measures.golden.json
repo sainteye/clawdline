@@ -913,6 +913,31 @@
     "Note": true
   },
   {
+    "Name": "bots.message_search_bot_hits",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.message_search_find_hits",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.message_search_query_bytes",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.message_search_rows",
+    "Known": true,
+    "Note": true
+  },
+  {
+    "Name": "bots.message_search_terms",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.name_runes",
     "Known": true,
     "Note": true

@@ -30,7 +30,9 @@ import { CharterRosterEntry } from "./CharterRosterRow"
 import type { CharterSummary } from "./charter-api"
 import "./roster-controls.css"
 import { useNow } from "../reads/hooks.js"
-export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,cachedSources,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter}: {
+export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,cachedSources,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter,messageResults}: {
+  /** Chat matches for the query, drawn under the Bot rows. */
+  messageResults?:ReactNode;
   /** Each Project's charter by projectKey; a Project with one shows it as the section's first row. */
   charters?:ReadonlyMap<string,CharterSummary>;selectedCharter?:string|null;onOpenCharter?:(summary:CharterSummary)=>void;
   saveRoster?:(item:W.ProjectAssistantBotSummary,edit:W.ProjectAssistantRosterEdit)=>void;
@@ -232,7 +234,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
             {createItems.length>0&&<PaMenu label={catalogWord("projectAssistants","rosterCreate")} items={createItems} triggerIcon={<GroupActionIcon size={20}/>}/>}
             {sorting?<button className="pa-roster-sort-done" type="button" onClick={finishSorting}>{w.rosterSortDone}</button>:<PaMenu label={w.rosterOptions} items={[...(onSettings?[{id:"settings",label:catalogWord("botsSettings","open"),dialog:true,onSelect:onSettings}]:[]),{id:"sort",label:w.rosterSort,onSelect:()=>beginSorting()},{id:"dispatched",label:w.dispatchedShowSetting,keepOpen:true,icon:<span aria-hidden="true" className="pa-menu-check">{showDispatched?"✓":""}</span>,onSelect:()=>setDispatchedWorkShown(!showDispatched)}]}/>}
           </header>
-          {view!=="tower"&&<label className="pa-search"><svg className="pa-search-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l3.5 3.5"/></svg><input type="search" placeholder={w.search} aria-label={w.search} value={query} onChange={e=>onQuery(e.target.value)}/>{query&&<button type="button" className="pa-search-clear" aria-label={w.clearSearch} onClick={()=>onQuery("")}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l8 8M12 4L4 12"/></svg></button>}</label>}
+          {<label className="pa-search"><svg className="pa-search-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l3.5 3.5"/></svg><input type="search" placeholder={w.search} aria-label={w.search} value={query} onChange={e=>onQuery(e.target.value)}/>{query&&<button type="button" className="pa-search-clear" aria-label={w.clearSearch} onClick={()=>onQuery("")}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l8 8M12 4L4 12"/></svg></button>}</label>}
           {(!tower||several)&&<div className="pa-roster-filter">
             <span>{(!loading&&!unavailable||shown.length>0)&&`${w.total} ${shown.length}`}</span>
             {!tower&&!sorting&&<div className="pa-roster-order">
@@ -250,6 +252,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
             {/* On a phone the tower stands in for the rows: list placeholders above it would push the picture down. */}
             {skeleton&&!tower&&<LoadingSkeleton kind="rows" id="bots-roster" label={w.loading}/>}
             {tower??renderRows(visibleRosterRooms(group.rows,loading&&!shown.length),group.open,group.selected,group.dismiss)}
+            {messageResults}
             {group.content}
             {onMore&&<button className="pa-pill" onClick={onMore}>{w.more}</button>}{hidden}
           </div>

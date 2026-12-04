@@ -1,0 +1,25 @@
+/* Chat results under the roster's Bot rows while a search is typed. */
+.project-assistants .pa-message-search { margin-top:6px; }
+.project-assistants .pa-message-search-note { margin:6px 7px 10px;font-size:13px;color:var(--pa-dim); }
+.project-assistants .pa-message-search-group { display:flex;flex-direction:column; }
+.project-assistants .pa-message-search-hit { display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;border:0;border-radius:12px;background:transparent;padding:9px 7px;min-height:44px;color:inherit; }
+.project-assistants .pa-message-search-hit:hover,.project-assistants .pa-message-search-hit:focus-visible { background:#242426; }
+.project-assistants .pa-message-search-hit:not([data-first]) { padding-top:3px; }
+.project-assistants .pa-message-search-indent { flex:none;width:32px; }
+.project-assistants .pa-message-search-body { display:flex;flex-direction:column;gap:3px;min-width:0;flex:1; }
+.project-assistants .pa-message-search-line { display:flex;align-items:baseline;gap:8px;min-width:0; }
+.project-assistants .pa-message-search-line strong { flex:1;min-width:0;font-size:14px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.project-assistants .pa-message-search-line time,.project-assistants .pa-message-search-later { flex:none;font-size:12px;color:var(--pa-dim);font-variant-numeric:tabular-nums; }
+.project-assistants .pa-message-search-snippet { font-size:13px;line-height:1.45;color:#c7c7cc;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere; }
+.project-assistants .pa-message-search-who { color:var(--pa-dim); }
+.project-assistants .pa-message-search mark,.project-assistants .pa-chat-find mark { background:#5a4512;color:#ffd978;border-radius:3px;padding:0 1px; }
+.project-assistants .pa-message-search-more { align-self:flex-start;margin:0 0 6px 49px;border:0;background:transparent;color:#8ab4ff;font-size:13px;padding:6px 4px;min-height:32px; }
+.project-assistants .pa-message-search-more:hover { text-decoration:underline; }
+/* Find in one chat, under the chat header. */
+.project-assistants .pa-chat-find { display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--pa-line); }
+.project-assistants .pa-chat-find .pa-search { flex:1;min-width:0;margin:0; }
+.project-assistants .pa-chat-find .pa-circle { width:40px;height:40px; }
+.project-assistants .pa-chat-find-status { flex:none;font-size:12px;color:var(--pa-dim);font-variant-numeric:tabular-nums;white-space:nowrap; }
+.project-assistants .pa-chat-find-note { flex-basis:100%;margin:2px 4px 0;font-size:12px;color:var(--pa-dim); }
+.project-assistants .pa-chat-find-current { outline:2px solid #e39567;outline-offset:4px;border-radius:12px; }
+::highlight(pa-chat-find) { background-color:#5a4512;color:#ffd978; }

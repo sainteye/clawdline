@@ -27,6 +27,11 @@
       "guide": "project"
     },
     {
+      "method": "GET",
+      "pattern": "/v1/project-assistant-message-search",
+      "guide": "project"
+    },
+    {
       "method": "*",
       "pattern": "/v1/project-assistant-shared-settings",
       "guide": "project"

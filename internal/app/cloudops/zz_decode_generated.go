@@ -171,6 +171,7 @@ var generatedDecoders = map[string]genDecoder{
 	"project-assistants.login-secret":             genDecodeProjectAssistantsLoginSecret,
 	"project-assistants.memory":                   genDecodeProjectAssistantsMemory,
 	"project-assistants.memory-view":              genDecodeProjectAssistantsMemoryView,
+	"project-assistants.message-search":           genDecodeProjectAssistantsMessageSearch,
 	"project-assistants.network-settings":         genDecodeProjectAssistantsNetworkSettings,
 	"project-assistants.network-settings-save":    genDecodeProjectAssistantsNetworkSettingsSave,
 	"project-assistants.observed":                 genDecodeProjectAssistantsObserved,
@@ -4716,6 +4717,33 @@ func genDecodeProjectAssistantsMemoryView(b body) (plan, LocalRequest, bool) {
 	path := "/v1/project-assistants/" + segment(genText(b["bot_id"])) + "/memory-view"
 	req := LocalRequest{Method: "GET", Path: path}
 	req.Query = b.genQuery(map[string]genValue{"conversation_id": genValue{from: "conversation_id"}, "entry_id": genValue{from: "entry_id"}, "layer": genValue{from: "layer"}, "machine_id": genValue{from: "machine_id"}, "page": genValue{from: "page"}, "page_size": genValue{from: "page_size"}, "revision": genValue{from: "revision"}, "source_epoch": genValue{from: "source_epoch"}})
+	req.Header = asDevice()
+	return p, req, true
+}
+
+// genDecodeProjectAssistantsMessageSearch is the `project-assistants.message-search` row's decode.
+func genDecodeProjectAssistantsMessageSearch(b body) (plan, LocalRequest, bool) {
+	if !b.hasOneOf(
+		[]string{"type", "bot_id", "machine_id", "query", "request", "session"},
+	) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("bot_id", genRule{kind: "string", maxBytes: 200}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("machine_id", genRule{kind: "string", nonEmpty: true}) {
+		return plan{}, LocalRequest{}, false
+	}
+	if !b.genValid("query", genRule{kind: "string", nonEmpty: true, maxBytes: 200}) {
+		return plan{}, LocalRequest{}, false
+	}
+	p, ok := machinePlan(b)
+	if !ok {
+		return plan{}, LocalRequest{}, false
+	}
+	path := "/v1/project-assistant-message-search"
+	req := LocalRequest{Method: "GET", Path: path}
+	req.Query = b.genQuery(map[string]genValue{"bot_id": genValue{from: "bot_id", omitEmpty: true}, "machine_id": genValue{from: "machine_id"}, "query": genValue{from: "query"}})
 	req.Header = asDevice()
 	return p, req, true
 }

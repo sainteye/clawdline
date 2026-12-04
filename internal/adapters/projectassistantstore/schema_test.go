@@ -558,6 +558,11 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 				}
 				delete(after, table)
 			}
+			// Message search is derived from Bot facts, which this old schema never had.
+			if _, exists := after["project_assistant_message_search"]; !exists {
+				t.Fatal("migration did not create the message search table")
+			}
+			delete(after, "project_assistant_message_search")
 			var oldDDL []string
 			for _, statement := range after["@schema"] {
 				if statement == "CREATE INDEX project_assistant_event_machine ON project_assistant_events(machine,seq)" ||
@@ -572,7 +577,8 @@ func TestInstallerMigratesActualSchemaTwoDatabaseAtomically(t *testing.T) {
 				if strings.HasPrefix(statement, "CREATE TABLE project_assistant_network_settings (") || strings.HasPrefix(statement, "CREATE TABLE project_assistant_reactions (") ||
 					strings.HasPrefix(statement, "CREATE TABLE project_assistant_handoff_cards (") || strings.HasPrefix(statement, "CREATE TABLE project_assistant_handoff_receipts (") ||
 					strings.HasPrefix(statement, "CREATE TABLE project_assistant_bot_dream") ||
-					strings.HasPrefix(statement, "CREATE TABLE project_assistant_tower_floor") || strings.Contains(statement, "project_assistant_charter_") {
+					strings.HasPrefix(statement, "CREATE TABLE project_assistant_tower_floor") || strings.Contains(statement, "project_assistant_charter_") ||
+					strings.Contains(statement, "project_assistant_message_search") {
 					continue
 				}
 				if !strings.Contains(statement, "project_assistant_connector_") && !strings.Contains(statement, "project_assistant_login_") && !strings.Contains(statement, "project_assistant_exchanges") && !strings.Contains(statement, "project_assistant_exchange_pending") && !strings.Contains(statement, "project_assistant_routine_hooks") && !strings.Contains(statement, "project_assistant_routine_delivery") && !strings.Contains(statement, "project_assistant_cloud_hook") {

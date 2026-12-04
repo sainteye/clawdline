@@ -6234,6 +6234,7 @@
         }
       }
     },
+    {"op": "project-assistants.message-search", "kind": "read", "write_gate": false, "console": "carried", "console_route": "captured Bot source GET /v1/project-assistant-message-search", "console_seam": "client", "local": {"method": "GET", "device": true}, "special": ["partial_answer", "shaped_answer"], "example": {"machine_id": "source-one", "query": "deploy", "bot_id": "", "session": "__clawdline_machine__", "request": "stable-message-search"}, "shapes": [{"body": ["bot_id", "machine_id", "query", "request", "session"], "path": "/v1/project-assistant-message-search", "query": ["machine_id", "query"]}], "decode": {"reply": "machine", "fields": {"machine_id": {"type": "string", "non_empty": true}, "query": {"type": "string", "non_empty": true, "max_bytes": 200, "copies": {"max_bytes": "projectassistant.MaxMessageSearchQueryBytes"}}, "bot_id": {"type": "string", "max_bytes": 200}}, "route": {"path": "/v1/project-assistant-message-search", "query": {"machine_id": {"from": "machine_id"}, "query": {"from": "query"}, "bot_id": {"from": "bot_id", "omit_empty": true}}}}},
     {
       "op": "project-assistants.network-settings",
       "kind": "read",

@@ -7674,6 +7674,43 @@ export type ProjectAssistantMessageKind =
 
 export const ProjectAssistantMessageKindValues: readonly ProjectAssistantMessageKind[] = ["user", "assistant", "work", "notice"] as const
 
+/**
+ * One Bot's matches in its current conversation, newest first. count is how many
+ * were read; with truncated it is a lower bound.
+ */
+export interface ProjectAssistantMessageSearchBot {
+  count: number
+  hits: ProjectAssistantMessageSearchHit[]
+  key: ProjectAssistantBotKey
+}
+
+/**
+ * One message the person or a Bot wrote that contains every search word. The
+ * snippet is the text around the first word, on one line; a reader highlights the
+ * words itself.
+ */
+export interface ProjectAssistantMessageSearchHit {
+  at: string
+  kind: ProjectAssistantMessageKind
+  message_id: string
+  message_seq: number
+  snippet: string
+}
+
+/**
+ * Messages the person and their listed Bots wrote that contain every word of the
+ * query, newest Bot first. Notices, work reports, Bot requests, hidden Bots and
+ * background workers are not searched. With bot_id, one Bot's matches to step
+ * through.
+ */
+export interface ProjectAssistantMessageSearchResponse {
+  bots: ProjectAssistantMessageSearchBot[]
+  contract_version: string
+  machine_id: string
+  terms: string[]
+  truncated: boolean
+}
+
 export type ProjectAssistantNativeMemoryMode =
     "unknown"
   | "disabled"

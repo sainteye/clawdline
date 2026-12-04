@@ -190,6 +190,11 @@
 | `bots.memory_preview` | 128 | `characters` | `coalesce` | `diagnostics` | — |
 | `bots.memory_search_results` | 30 | `rows` | `refuse` | `diagnostics` | — |
 | `bots.message_bytes` | 32768 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `bots.message_search_bot_hits` | 3 | `rows` | `coalesce` | `diagnostics, sender` | — |
+| `bots.message_search_find_hits` | 200 | `rows` | `coalesce` | `diagnostics, sender` | — |
+| `bots.message_search_query_bytes` | 200 | `bytes` | `refuse` | `diagnostics, sender` | — |
+| `bots.message_search_rows` | 400 | `rows` | `coalesce` | `diagnostics, sender` | — |
+| `bots.message_search_terms` | 4 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `bots.name_runes` | 128 | `characters` | `refuse` | `diagnostics, sender` | — |
 | `bots.network_grants` | 64 | `rows` | `refuse` | `diagnostics, sender, health` | — |
 | `bots.network_receipts` | 64 | `rows` | `refuse` | `diagnostics, sender, health` | — |
