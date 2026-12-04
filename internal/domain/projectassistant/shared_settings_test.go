@@ -48,9 +48,36 @@ func TestNoRulesKeepsClaudeCode(t *testing.T) {
 			t.Fatalf("%+v: got %+v, %v", c, got, err)
 		}
 	}
-	got, _ := ResolveDispatch(codingRule(), testOptions, "p1", "claude", DispatchChoice{Kind: "design"})
-	if got.Assistant != "claude" || got.Source != "default" {
-		t.Fatalf("an unmatched kind got %+v", got)
+	// With rules in force, a kind they do not name is refused rather than
+	// quietly run on the default; "none" is how a Bot says nothing fits.
+	_, err := ResolveDispatch(codingRule(), testOptions, "p1", "claude", DispatchChoice{Kind: "design"})
+	var f *Failure
+	if !errors.As(err, &f) || f.Field != "dispatch_kind" || !strings.HasSuffix(f.Allowed, "; none (no kind fits; runs the default agent)") {
+		t.Fatalf("an unmatched kind got %v", err)
+	}
+	got, err := ResolveDispatch(codingRule(), testOptions, "p1", "claude", DispatchChoice{Kind: "None"})
+	if err != nil || got.Assistant != "claude" || got.Source != "default" {
+		t.Fatalf("kind none got %+v, %v", got, err)
+	}
+}
+
+func TestRequireDispatchKindOnlyWhileRulesApply(t *testing.T) {
+	if err := RequireDispatchKind(SharedSettings{}, "p1", DispatchChoice{}); err != nil {
+		t.Fatalf("no rules: %v", err)
+	}
+	s := codingRule()
+	var f *Failure
+	if err := RequireDispatchKind(s, "p1", DispatchChoice{}); !errors.As(err, &f) || f.Field != "dispatch_kind" {
+		t.Fatalf("rules without a kind: %v", err)
+	}
+	for _, c := range []DispatchChoice{{Kind: "coding"}, {Agent: "codex"}} {
+		if err := RequireDispatchKind(s, "p1", c); err != nil {
+			t.Fatalf("%+v: %v", c, err)
+		}
+	}
+	scoped := SharedSettings{Rules: []DispatchRule{{ID: "x", Kind: "docs", Agents: []DispatchRuleAgent{{Agent: Codex}}, Scope: SharedScope{Projects: []string{"p2"}}}}}
+	if err := RequireDispatchKind(scoped, "p1", DispatchChoice{}); err != nil {
+		t.Fatalf("rules for another Project: %v", err)
 	}
 }
 
@@ -138,7 +165,7 @@ func TestABotThatTurnsSharedMemoryOffGetsNothing(t *testing.T) {
 func TestSavedDefaultRunsUnmatchedWorkAndYieldsWhenUnavailable(t *testing.T) {
 	s := codingRule()
 	s.Default = &DispatchRuleAgent{Agent: Codex, Model: "gpt-5.5", Effort: "high"}
-	for _, c := range []DispatchChoice{{}, {Kind: "design"}} {
+	for _, c := range []DispatchChoice{{}, {Kind: "none"}} {
 		got, err := ResolveDispatch(s, testOptions, "p1", "claude", c)
 		if err != nil || got != (ResolvedDispatch{Assistant: "codex", Model: "gpt-5.5", Effort: "high", Source: "default"}) {
 			t.Fatalf("%+v: got %+v, %v", c, got, err)

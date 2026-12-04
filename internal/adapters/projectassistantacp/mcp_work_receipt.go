@@ -60,6 +60,8 @@ func dispatchRefusalReason(arguments json.RawMessage, code, field string) string
 		case q.Brief == "":
 			return "Add a brief that states the scope of the work."
 		}
+	case "dispatch_kind":
+		return "Pick the kind from allowed whose name and hint fit this work, and resend the same call with kind set to that name exactly (without the hint in parentheses). Use none only when no kind fits; it runs the saved default agent."
 	case "dispatch_project_direct":
 		return "Omit project to use your own repository Project. To use another Project, the person must address the request to you directly or assign it to you in the group."
 	case "dispatch_project":

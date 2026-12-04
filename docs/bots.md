@@ -133,6 +133,15 @@ behavior.
   agent no longer lists stays selected and is marked.
 - **Precedence in `dispatch_work`**: explicit `agent`/`model`/`effort` > the rule for `kind` > the
   saved default > Claude Code. With no rule and no default, dispatch is exactly as before.
+- **The Bot names the kind; the program only looks it up.** Matching is the exact kind name, case
+  ignored; no keyword is read from the brief. While any rule applies to the destination Project, a
+  Bot's own `dispatch_work` call must give `kind` or `agent`, and a `kind` no applicable rule names
+  is refused too. Both refusals are `pa_invalid` `dispatch_kind` with `allowed` listing each kind
+  with its description and `none`, which says no kind fits and runs the saved default. Before
+  2026-12-04 a missing or unlisted kind silently ran the default: with Codex as the default, Bots
+  never passed a kind, and design work went to Codex although the design rule named Claude Code
+  first. A brief a Bot's agent relays through `clawdline dispatch` has no `kind` field and still
+  runs on the default.
 - **Child or Root.** `dispatch_work` opens an owned child by default (`mode: "child"`): bounded
   work that returns a branch for review. `mode: "root"` opens an independently owned Root Session
   for integration, release or a whole handed-off feature; it may merge, push, deploy and record

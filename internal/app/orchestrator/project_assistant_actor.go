@@ -355,6 +355,11 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 	} else if !c.DispatchAllowed || c.Fence.Project.Kind != pa.RepositoryProject {
 		return c, assistantFailure(pa.ScopeDenied, "dispatch_policy")
 	}
+	if q.RequireKind {
+		if err := pa.RequireDispatchKind(c.SharedSettings, c.Project.Scope.ProjectID, q.Choice); err != nil {
+			return c, err
+		}
+	}
 	resolved, err := pa.ResolveDispatch(c.SharedSettings, c.DispatchAgents, c.Project.Scope.ProjectID, c.Assistant, q.Choice)
 	if err != nil {
 		return c, err
