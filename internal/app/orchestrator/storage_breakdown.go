@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -207,7 +208,7 @@ func scanOneStorageCategory(
 		if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
 			continue
 		}
-		entries, err := os.ReadDir(dirPath)
+		f, err := os.Open(dirPath)
 		if err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				known = false
@@ -215,18 +216,37 @@ func scanOneStorageCategory(
 			}
 			continue
 		}
-		for _, e := range entries {
-			if e.Type()&fs.ModeSymlink != 0 {
-				continue
+		for {
+			if ctx.Err() != nil {
+				known = false
+				lower = true
+				break
 			}
-			if spec.category == contract.MachineStorageCategoryReportsAndLogs {
-				if e.Type().IsRegular() {
+			batch, rerr := f.ReadDir(256)
+			for _, e := range batch {
+				if e.Type()&fs.ModeSymlink != 0 {
+					continue
+				}
+				if spec.category == contract.MachineStorageCategoryReportsAndLogs {
+					if e.Type().IsRegular() {
+						items++
+					}
+				} else if e.IsDir() {
 					items++
 				}
-			} else if e.IsDir() {
-				items++
+			}
+			if rerr != nil {
+				if !errors.Is(rerr, io.EOF) {
+					known = false
+					lower = true
+				}
+				break
 			}
 		}
+		_ = f.Close()
+	}
+	if !known {
+		items = 0
 	}
 	return contract.MachineStorageBucket{
 		Category:     spec.category,

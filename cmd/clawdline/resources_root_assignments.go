@@ -131,6 +131,10 @@ func reclaimRootAssignment(stdout, stderr io.Writer, stateDir string, args []str
 		fmt.Fprintf(stderr, "reclaim-root-assignment: refusing %s while process presence is %s\n", id, presence)
 		return 1
 	}
+	if hasNestedWorktreeOrGit(target) {
+		fmt.Fprintf(stderr, "reclaim-root-assignment: refusing %s because nested worktrees or .git appeared before removal\n", id)
+		return 1
+	}
 	if err := resourcefs.RemoveLegacyScratchRooted(base, id); err != nil {
 		fmt.Fprintf(stderr, "reclaim-root-assignment: %v\n", err)
 		return 1
@@ -166,7 +170,7 @@ func hasNestedWorktreeOrGit(dir string) bool {
 		if found {
 			return filepath.SkipAll
 		}
-		if d.Name() == ".git" {
+		if strings.EqualFold(d.Name(), ".git") {
 			found = true
 			return filepath.SkipAll
 		}

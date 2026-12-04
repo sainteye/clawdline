@@ -1600,8 +1600,10 @@ export type BrokerReclaimSubject =
     "worktree"
   | "task_dir"
   | "task_artifacts"
+  | "root_worktree"
+  | "root_assignment_cache"
 
-export const BrokerReclaimSubjectValues: readonly BrokerReclaimSubject[] = ["worktree", "task_dir", "task_artifacts"] as const
+export const BrokerReclaimSubjectValues: readonly BrokerReclaimSubject[] = ["worktree", "task_dir", "task_artifacts", "root_worktree", "root_assignment_cache"] as const
 
 /**
  * POST /v1/orchestrator/tasks/:id/respawn: a spawn_failed task's task.json copied
