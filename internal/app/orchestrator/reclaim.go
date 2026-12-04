@@ -319,6 +319,7 @@ func (b *Broker) Reclaim(ctx context.Context, dryRun bool) (ReclaimReport, error
 	}
 	b.reclaimMergedBranches(ctx, records, &rep, dryRun)
 	b.reclaimRootWorktrees(ctx, &rep, dryRun)
+	b.reclaimRootAssignmentCaches(ctx, &rep, dryRun)
 	b.foreign(records, bad, &rep)
 
 	if !dryRun {

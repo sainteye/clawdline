@@ -7,10 +7,16 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
 	"github.com/sainteye/clawdline/internal/contract"
 )
+
+// StorageBreakdownCategorySecondsLimit is the per-category scan timeout so one
+// huge directory (such as a large tasks/ tree) marks only its own bucket as a
+// lower bound without starving the remaining storage categories.
+const StorageBreakdownCategorySecondsLimit = 5
 
 type storageCategorySpec struct {
 	category  contract.MachineStorageCategory
@@ -82,109 +88,42 @@ func StorageBreakdownCategoryCount() int {
 
 // ScanStorageBreakdown walks Clawdline's state directory categories read-only
 // using bounded Lstat accounting without following symlinks or returning paths.
+// Each category receives an independent StorageBreakdownCategorySecondsLimit
+// sub-deadline so one slow directory cannot starve the remaining categories.
 // Whenever any bucket is incomplete or unreadable, isLowerBound is set to true
 // so callers never present a partial sum as an exact total.
 func ScanStorageBreakdown(ctx context.Context, stateDir string) ([]contract.MachineStorageBucket, int64, bool) {
+	return ScanStorageBreakdownWithCategoryTimeout(ctx, stateDir, time.Duration(StorageBreakdownCategorySecondsLimit)*time.Second)
+}
+
+// ScanStorageBreakdownWithCategoryTimeout runs ScanStorageBreakdown with an
+// explicit per-category timeout budget (used by tests to verify isolation).
+func ScanStorageBreakdownWithCategoryTimeout(ctx context.Context, stateDir string, perCategory time.Duration) ([]contract.MachineStorageBucket, int64, bool) {
+	return scanStorageBreakdownWithMeasure(ctx, stateDir, perCategory, resourcefs.DevStorageSize)
+}
+
+func scanStorageBreakdownWithMeasure(
+	ctx context.Context,
+	stateDir string,
+	perCategory time.Duration,
+	measureDir func(context.Context, string) (int64, error),
+) ([]contract.MachineStorageBucket, int64, bool) {
 	buckets := make([]contract.MachineStorageBucket, 0, len(storageBreakdownSpecs))
 	var grandTotal int64
 	var anyLower bool
 	for _, spec := range storageBreakdownSpecs {
-		var bytes int64
-		var lower bool
-		known := true
-		for _, rel := range spec.relPaths {
-			if ctx.Err() != nil {
-				known = false
-				lower = true
-				break
-			}
-			if hasSymlinkComponent(stateDir, rel) {
-				continue
-			}
-			full := filepath.Join(stateDir, rel)
-			st, err := os.Lstat(full)
-			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					continue
-				}
-				known = false
-				lower = true
-				continue
-			}
-			if st.Mode()&os.ModeSymlink != 0 {
-				continue
-			}
-			if !st.IsDir() {
-				if st.Size() > 0 {
-					bytes += st.Size()
-				}
-				continue
-			}
-			n, err := resourcefs.DevStorageSize(ctx, full)
-			if n > 0 {
-				bytes += n
-			}
-			if err != nil {
-				lower = true
-				if !errors.Is(err, resourcefs.ErrInventoryIncomplete) {
-					known = false
-				}
-			}
+		catCtx := ctx
+		var cancel context.CancelFunc
+		if perCategory > 0 && ctx.Err() == nil {
+			catCtx, cancel = context.WithTimeout(ctx, perCategory)
 		}
-		var items int64
-		for _, rel := range spec.countDirs {
-			if ctx.Err() != nil {
-				known = false
-				lower = true
-				break
-			}
-			if hasSymlinkComponent(stateDir, rel) {
-				continue
-			}
-			dirPath := filepath.Join(stateDir, rel)
-			st, err := os.Lstat(dirPath)
-			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					continue
-				}
-				known = false
-				lower = true
-				continue
-			}
-			if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
-				continue
-			}
-			entries, err := os.ReadDir(dirPath)
-			if err != nil {
-				if !errors.Is(err, os.ErrNotExist) {
-					known = false
-					lower = true
-				}
-				continue
-			}
-			for _, e := range entries {
-				if e.Type()&fs.ModeSymlink != 0 {
-					continue
-				}
-				if spec.category == contract.MachineStorageCategoryReportsAndLogs {
-					if e.Type().IsRegular() {
-						items++
-					}
-				} else if e.IsDir() {
-					items++
-				}
-			}
+		bucket := scanOneStorageCategory(catCtx, stateDir, spec, measureDir)
+		if cancel != nil {
+			cancel()
 		}
-		buckets = append(buckets, contract.MachineStorageBucket{
-			Category:     spec.category,
-			Known:        known,
-			Bytes:        bytes,
-			IsLowerBound: lower,
-			ManagedBy:    spec.managedBy,
-			ItemCount:    items,
-		})
-		grandTotal += bytes
-		if lower || !known {
+		buckets = append(buckets, bucket)
+		grandTotal += bucket.Bytes
+		if bucket.IsLowerBound || !bucket.Known {
 			anyLower = true
 		}
 	}
@@ -195,6 +134,108 @@ func ScanStorageBreakdown(ctx context.Context, stateDir string) ([]contract.Mach
 		return buckets[i].Bytes > buckets[j].Bytes
 	})
 	return buckets, grandTotal, anyLower
+}
+
+func scanOneStorageCategory(
+	ctx context.Context,
+	stateDir string,
+	spec storageCategorySpec,
+	measureDir func(context.Context, string) (int64, error),
+) contract.MachineStorageBucket {
+	var bytes int64
+	var lower bool
+	known := true
+	for _, rel := range spec.relPaths {
+		if ctx.Err() != nil {
+			known = false
+			lower = true
+			break
+		}
+		if hasSymlinkComponent(stateDir, rel) {
+			continue
+		}
+		full := filepath.Join(stateDir, rel)
+		st, err := os.Lstat(full)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			known = false
+			lower = true
+			continue
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if !st.IsDir() {
+			if st.Size() > 0 {
+				bytes += st.Size()
+			}
+			continue
+		}
+		n, err := measureDir(ctx, full)
+		if n > 0 {
+			bytes += n
+		}
+		if err != nil {
+			lower = true
+			if !errors.Is(err, resourcefs.ErrInventoryIncomplete) {
+				known = false
+			}
+		}
+	}
+	var items int64
+	for _, rel := range spec.countDirs {
+		if ctx.Err() != nil {
+			known = false
+			lower = true
+			break
+		}
+		if hasSymlinkComponent(stateDir, rel) {
+			continue
+		}
+		dirPath := filepath.Join(stateDir, rel)
+		st, err := os.Lstat(dirPath)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			known = false
+			lower = true
+			continue
+		}
+		if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+			continue
+		}
+		entries, err := os.ReadDir(dirPath)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				known = false
+				lower = true
+			}
+			continue
+		}
+		for _, e := range entries {
+			if e.Type()&fs.ModeSymlink != 0 {
+				continue
+			}
+			if spec.category == contract.MachineStorageCategoryReportsAndLogs {
+				if e.Type().IsRegular() {
+					items++
+				}
+			} else if e.IsDir() {
+				items++
+			}
+		}
+	}
+	return contract.MachineStorageBucket{
+		Category:     spec.category,
+		Known:        known,
+		Bytes:        bytes,
+		IsLowerBound: lower,
+		ManagedBy:    spec.managedBy,
+		ItemCount:    items,
+	}
 }
 
 func hasSymlinkComponent(root, rel string) bool {

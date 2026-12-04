@@ -72,7 +72,8 @@ func (s *Server) maybeStartStorageBreakdownScan(force bool) bool {
 
 	stateDir := s.cfg.Dir
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		totalBudget := time.Duration(orchestrator.StorageBreakdownCategoryCount()*orchestrator.StorageBreakdownCategorySecondsLimit+5) * time.Second
+		ctx, cancel := context.WithTimeout(context.Background(), totalBudget)
 		defer cancel()
 		buckets, total, lower := orchestrator.ScanStorageBreakdown(ctx, stateDir)
 		canceled := ctx.Err() != nil

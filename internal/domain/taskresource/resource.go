@@ -9,7 +9,10 @@ import (
 
 const (
 	ScratchRetentionSecondsLimit = 24 * 60 * 60
-	LogRetentionSecondsLimit     = 7 * 24 * 60 * 60
+	// ReviewScratchRetentionSecondsLimit is the shorter retention window for
+	// finished read-only/review task work/ scratch directories (2 hours).
+	ReviewScratchRetentionSecondsLimit = 2 * 60 * 60
+	LogRetentionSecondsLimit           = 7 * 24 * 60 * 60
 	// ArtifactRetentionSecondsLimit is how long a finished task's artifacts/
 	// are kept after the task ended and its landing settled (the person's
 	// decision of 2026-11-23: 30 days). Its result.json, task.json and landing

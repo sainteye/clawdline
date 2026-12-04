@@ -940,16 +940,20 @@ Generated directly from `internal/domain/capacity.Register()`; these are default
 | `resources.log_seconds` | 604800 | `seconds` | `rotate` | `diagnostics, sender` | — |
 | `resources.measurement_retry_seconds` | 5 | `seconds` | `coalesce` | `diagnostics, sender` | — |
 | `resources.merged_branch_retention_seconds` | 604800 | `seconds` | `evict_oldest` | `diagnostics` | — |
+| `resources.ownership_manifest_bytes` | 1048576 | `bytes` | `refuse` | `diagnostics` | — |
 | `resources.page_rows` | 64 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `resources.process_table_reads` | 4 | `rows` | `refuse` | `diagnostics` | — |
 | `resources.process_table_seconds` | 10 | `seconds` | `refuse` | `diagnostics` | — |
 | `resources.ready_seconds` | 60 | `seconds` | `expire` | `diagnostics, sender` | — |
+| `resources.review_scratch_seconds` | 7200 | `seconds` | `evict_oldest` | `diagnostics` | — |
+| `resources.root_cache_seconds` | 604800 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `resources.root_worktree_retention_seconds` | 604800 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `resources.scan_files` | 262144 | `rows` | `refuse` | `diagnostics, sender` | — |
 | `resources.scratch_seconds` | 86400 | `seconds` | `evict_oldest` | `diagnostics, sender` | — |
 | `resources.scratch_total_bytes` | 17179869184 | `bytes` | `evict_oldest` | `diagnostics, notice` | — |
 | `resources.shared_go_build_protect_seconds` | 7200 | `seconds` | `evict_oldest` | `diagnostics` | — |
 | `resources.shared_go_build_scan_files` | 2000000 | `rows` | `coalesce` | `diagnostics` | — |
+| `resources.storage_breakdown_category_seconds` | 5 | `seconds` | `coalesce` | `diagnostics` | — |
 | `resources.storage_breakdown_debounce_seconds` | 10 | `seconds` | `coalesce` | `diagnostics` | — |
 | `resources.storage_breakdown_refresh_seconds` | 1800 | `seconds` | `coalesce` | `diagnostics` | — |
 | `run.claimed_items` | 5 | `rows` | `refuse` | `diagnostics, sender` | — |

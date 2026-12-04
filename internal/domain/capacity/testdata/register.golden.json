@@ -18406,6 +18406,25 @@
   },
   {
     "Register": "daemon",
+    "Name": "resources.ownership_manifest_bytes",
+    "Class": "buffer",
+    "Unit": "bytes",
+    "Limit": 1048576,
+    "WarnAt": 0,
+    "AtLimit": "refuse",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/adapters/install.OwnershipManifestBytesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
     "Name": "resources.page_rows",
     "Class": "buffer",
     "Unit": "rows",
@@ -18481,6 +18500,44 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/taskresource.PreparationReadySecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "resources.review_scratch_seconds",
+    "Class": "work",
+    "Unit": "seconds",
+    "Limit": 7200,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/domain/taskresource.ReviewScratchRetentionSecondsLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "resources.root_cache_seconds",
+    "Class": "cache",
+    "Unit": "seconds",
+    "Limit": 604800,
+    "WarnAt": 0,
+    "AtLimit": "evict_oldest",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/orchestrator.RootAssignmentCacheRetentionSecondsLimit"
     ]
   },
   {
@@ -18598,6 +18655,25 @@
     "QuietRecovery": false,
     "Sources": [
       "internal/domain/taskresource.SharedGoBuildScanFilesLimit"
+    ]
+  },
+  {
+    "Register": "daemon",
+    "Name": "resources.storage_breakdown_category_seconds",
+    "Class": "buffer",
+    "Unit": "seconds",
+    "Limit": 5,
+    "WarnAt": 0,
+    "AtLimit": "coalesce",
+    "Deviation": "",
+    "Told": [
+      "diagnostics"
+    ],
+    "EvictedBy": "daemon",
+    "Projects": false,
+    "QuietRecovery": false,
+    "Sources": [
+      "internal/app/orchestrator.StorageBreakdownCategorySecondsLimit"
     ]
   },
   {

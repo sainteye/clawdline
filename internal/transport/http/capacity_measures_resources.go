@@ -79,6 +79,10 @@ func (s *Server) resourcesCapacityMeasures() map[string]func() capacity.Reading 
 		},
 		"resources.merged_branch_retention_seconds":    noteReading("retention horizon after a clawdline/task/<uuid> branch lands before CAS deletion removes the ref"),
 		"resources.root_worktree_retention_seconds":    noteReading("retention horizon after a clean landed Root worktree becomes idle before periodic sweep removes it"),
+		"resources.review_scratch_seconds":             noteReading("shorter two-hour work/ scratch retention window for succeeded read-only/review tasks with no write claims or worktree"),
+		"resources.root_cache_seconds":                 noteReading("retention horizon before idle, Go-cache-verified root-assignments/<id>/go-cache directories are reclaimed"),
+		"resources.storage_breakdown_category_seconds": noteReading("per-category scan time budget so one slow directory marks only its own bucket as a lower bound"),
+		"resources.ownership_manifest_bytes":           noteReading("maximum byte size read from install-ownership.json when verifying external purge artifacts"),
 		"resources.storage_breakdown_refresh_seconds":  noteReading("background coalesced refresh interval for /v1/machine/storage/breakdown"),
 		"resources.storage_breakdown_debounce_seconds": noteReading("minimum interval coalescing manual storage breakdown refresh requests"),
 		"resources.disk_reserve_bytes": func() capacity.Reading {
