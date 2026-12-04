@@ -185,6 +185,11 @@ function gitStatus(git: GitSnapshot) {
   )
 }
 
+function terminalSessionRefusal(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "not_an_agent_session" || code === "session_not_found"
+}
+
 /** The working tree follows the same visible-minute and turn-end cadence as info. */
 function useGitStatus(row: SessionRow | null): GitSnapshot | null {
   const id = row?.id ?? null
@@ -192,16 +197,20 @@ function useGitStatus(row: SessionRow | null): GitSnapshot | null {
   const [answer, setAnswer] = useState<{ id: string; git: GitSnapshot } | null>(null)
   const ticket = useRef(0)
   const stateSeen = useRef(state)
+  const halted = useRef(false)
 
   const load = useCallback(() => {
-    if (!id || document.hidden) return
+    if (!id || document.hidden || halted.current) return
     const mine = ++ticket.current
     readGit(id).then(
       (data) => {
         if (mine === ticket.current && data.git) setAnswer({ id, git: data.git })
       },
-      () => {
-        if (mine === ticket.current) setAnswer(null)
+      (error) => {
+        if (mine === ticket.current) {
+          if (terminalSessionRefusal(error)) halted.current = true
+          setAnswer(null)
+        }
       },
     )
   }, [id])
@@ -210,6 +219,7 @@ function useGitStatus(row: SessionRow | null): GitSnapshot | null {
   useEffect(() => {
     ticket.current += 1
     stateSeen.current = state
+    halted.current = false
     setAnswer(null)
     load()
   }, [id, load])
@@ -396,18 +406,26 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
   const stateSeen = useRef("")
   const conversationSeen = useRef("")
   const owed = useRef<"" | "due" | "force">("")
+  const halted = useRef(false)
 
   const load = useCallback((force: boolean) => {
     const want = current.current
-    if (!want) return
+    if (!want || (!force && halted.current)) return
     owed.current = ""
     const mine = ++ticket.current
     nextAt.current = Date.now() + FRESH_MS
     SessionFacts.getSummary(want, force).then(
       (info) => {
-        if (info && mine === ticket.current && current.current === want) setAnswer({ id: want, info })
+        if (info && mine === ticket.current && current.current === want) {
+          halted.current = false
+          setAnswer({ id: want, info })
+        }
       },
-      () => {},
+      (error) => {
+        if (mine === ticket.current && current.current === want && terminalSessionRefusal(error)) {
+          halted.current = true
+        }
+      },
     )
   }, [])
 
@@ -433,6 +451,7 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
     stateSeen.current = state
     nextAt.current = 0
     owed.current = ""
+    halted.current = false
     const last = SessionFacts.peek(id)
     setAnswer(id && last ? { id, info: last } : null)
     if (!id) return stopRefresh
@@ -452,6 +471,7 @@ function useSessionInfo(row: SessionRow | null): SessionInfo | null {
     const refresh = conversationBecameKnown(conversationSeen.current, conversation)
     conversationSeen.current = conversation
     if (!id || !refresh) return
+    halted.current = false
     if (document.hidden) owed.current = "force"
     else load(true)
   }, [id, conversation, load])

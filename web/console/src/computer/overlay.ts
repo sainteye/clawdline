@@ -29,10 +29,16 @@ export function nativeOverlayHandles(machine: { remote: boolean }, scope: { __cl
   return !machine.remote && scope.__clawdlineNativeComputerOverlay === true
 }
 
+/** True when a status refusal is terminal for this viewer/daemon and background polling should stop. */
+export function terminalOverlayError(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status
+  return status === 401 || status === 403 || status === 404
+}
+
 /** Background reads stay silent when this viewer may not read, the daemon is older, or it is offline. */
 export function quietOverlayError(error: unknown): boolean {
   const status = (error as { status?: unknown } | null)?.status
-  return refusalCode(error) === "computer_unreachable" || status === 0 || status === 401 || status === 403 || status === 404
+  return refusalCode(error) === "computer_unreachable" || status === 0 || terminalOverlayError(error)
 }
 
 /** One machine's approval request and floating picture. A new machine gets a new instance. */
@@ -45,6 +51,7 @@ export class ComputerOverlay {
   private inFlight = false
   private visible = true
   private closed = false
+  private pollHalted = false
   private previewSeq = 0
   private previewInFlight = 0
   private generation = 0
@@ -64,7 +71,7 @@ export class ComputerOverlay {
   start() { void this.poll() }
 
   async poll(): Promise<void> {
-    if (this.closed || this.inFlight || !this.visible) return
+    if (this.closed || this.pollHalted || this.inFlight || !this.visible) return
     this.inFlight = true
     this.clearTimer()
     const generation = this.generation
@@ -78,6 +85,9 @@ export class ComputerOverlay {
       if (quietOverlayError(error) && generation === this.generation) {
         this.previewSeq = 0
         this.set({ status: null, preview: null })
+      }
+      if (terminalOverlayError(error) && generation === this.generation) {
+        this.pollHalted = true
       }
     } finally {
       this.inFlight = false
@@ -176,7 +186,7 @@ export class ComputerOverlay {
   }
 
   private schedule() {
-    if (this.closed || !this.visible || this.timer !== null) return
+    if (this.closed || this.pollHalted || !this.visible || this.timer !== null) return
     this.timer = this.timers.set(() => { this.timer = null; void this.poll() }, overlayPollDelay(this.state.status))
   }
 

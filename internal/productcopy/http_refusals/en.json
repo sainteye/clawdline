@@ -328,6 +328,7 @@
   "http.3ce378c0ed8e4b62": "Only a top-level item that has not entered implementation can be converted.",
   "http.3cea0e9ffe915ec7": "This machine does not recognise this device.",
   "http.3d385b60265f5b61": "The event page size is outside the supported range.",
+  "http.3d38f2683a767e33": "No valid credential came with this request: this route requires a paired device credential or this machine's local-token (Authorization: Bearer <local-token>), not X-Clawdline-Orchestrator. See which directory and port the CLI uses: `clawdline doctor`.",
   "http.3dfd715e6994b156": "needs_user.action says what only the person can do, in 1 to 500 characters.",
   "http.3e429f8abe5b54e1": "No current assistant session has that terminal or conversation id.",
   "http.3e9263201dd719ee": "key must be \"1\"…\"9\", \"tab\", \"shift+tab\" or \"submit\".",

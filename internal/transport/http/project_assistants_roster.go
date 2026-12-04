@@ -27,7 +27,7 @@ func (h *projectAssistantHTTP) rosterEvents(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if _, err := h.status(r.Context(), true); err != nil {
-		paWriteHTTPFailure(w, err)
+		paWriteHTTPFailure(w, paReadViewFailure(err, "roster_query"))
 		return
 	}
 	cursor := r.URL.Query().Get("cursor")
@@ -47,7 +47,7 @@ func (h *projectAssistantHTTP) rosterEvents(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 	sub, err := h.options.Service.SubscribeRoster(ctx, pa.RosterRequest{MachineID: machine, ProjectID: r.URL.Query().Get("project_id"), Cursor: cursor})
 	if err != nil {
-		paWriteHTTPFailure(w, err)
+		paWriteHTTPFailure(w, paReadViewFailure(err, "roster_query"))
 		return
 	}
 	defer sub.Close()
@@ -66,7 +66,7 @@ func (h *projectAssistantHTTP) rosterEvents(w http.ResponseWriter, r *http.Reque
 	}
 	initial, err := sub.Read(ctx, cursor)
 	if err != nil {
-		paWriteHTTPFailure(w, err)
+		paWriteHTTPFailure(w, paReadViewFailure(err, "roster_query"))
 		return
 	}
 	var check atomic.Value

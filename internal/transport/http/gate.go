@@ -316,7 +316,7 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 				refuseGate(w, r, "gate.machine_scope", http.StatusForbidden, "forbidden", machineScopeMessage)
 				return
 			}
-			refuseGate(w, r, "gate.unauthorized", http.StatusUnauthorized, "unauthorized", unauthorizedMessage)
+			refuseGate(w, r, "gate.unauthorized", http.StatusUnauthorized, "unauthorized", gateUnauthorizedMessage(p))
 			return
 		}
 		// Dispatch rules may include a person's private instructions. A paired
@@ -376,7 +376,7 @@ func openPath(p string) bool {
 			return true
 		}
 	}
-	for _, prefix := range []string{"/splash-", "/icon-", "/project-"} {
+	for _, prefix := range []string{"/splash-", "/icon-", "/project-", "/apple-touch-icon"} {
 		if strings.HasPrefix(p, prefix) && strings.HasSuffix(p, ".png") {
 			return true
 		}
@@ -965,20 +965,6 @@ func cleanPath(p string) string {
 	}
 	return c
 }
-
-// unauthorizedMessage is the 401 every gate answers: no credential, or one
-// this daemon does not hold. A script on this machine reads the token file
-// the CLI reads (cmd/clawdline/broker.go machineToken); another device pairs.
-const unauthorizedMessage = "No valid credential came with this request: the X-Clawdline-Orchestrator token is " +
-	"missing or is not this daemon's, or the device is not paired. A script on this machine sends the contents of " +
-	"the orchestrator-token file in Clawdline's directory, as every clawdline command does; a token from another " +
-	"directory or an older install is refused. See which directory and port the CLI uses: `clawdline doctor`."
-
-// machineScopeMessage is the 403 for the orchestrator token on a route that is
-// not machineScoped: the credential is good and the route is a device's.
-const machineScopeMessage = "This daemon's X-Clawdline-Orchestrator token was recognised, but this route does " +
-	"not accept it: only a paired device's token may call it. Every clawdline command calls only routes that " +
-	"token opens."
 
 // writeAuthRefusal sends the Swift app's error envelope, which is what its
 // page reads: `{"error":{"code","message","request_id"}}`.

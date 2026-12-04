@@ -1,6 +1,7 @@
 import type { SessionInfo } from "@clawdline/contract"
 import { RefusalError, TransportError, isRefusal } from "@clawdline/core"
 import { client } from "../client.js"
+import { onMachineChanged } from "../cloud/machine-switch.js"
 
 /**
  * `SessionFacts` (`input/status-line.js`, built by `createTieredSessionFacts`
@@ -39,6 +40,9 @@ interface State {
 
 const states = new Map<string, State>()
 const listeners = new Set<(id: string, data: SessionInfo) => void>()
+onMachineChanged(() => {
+  for (const state of states.values()) invalidate(state, true)
+})
 
 function stateFor(id: string): State {
   let state = states.get(id)
