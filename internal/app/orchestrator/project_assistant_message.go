@@ -48,14 +48,12 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 	var root RootAssignment
 	if isNotFound(err) {
 		root, err = b.RootAssignmentByID(ctx, taskID)
-		if root.BotOwner != nil {
-			owner = &AssistantOwner{Fence: root.BotOwner.Fence, BotName: root.BotOwner.BotName}
-		}
+		owner = rootAssistantOwner(root.BotOwner)
 	}
 	if err != nil {
 		return Relayed{}, err
 	}
-	if !ownsAssistantWork(owner, actor) {
+	if !b.ownsAssistantWork(ctx, owner, actor) {
 		return Relayed{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 

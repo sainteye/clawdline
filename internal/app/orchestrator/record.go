@@ -506,6 +506,10 @@ type Record struct {
 	// False on a briefing that was typed and errored — those keystrokes may
 	// have landed, and only a receipt can say.
 	Unbriefed bool `json:"unbriefed,omitempty"`
+	// SpawnRestarted records that a daemon restart abandoned or resumed this
+	// task's briefing before it started, distinguishing restarts from fresh
+	// open/configure failures that set Unbriefed only to settle and close.
+	SpawnRestarted bool `json:"spawn_restarted,omitempty"`
 	// AwaitingDialogSince is when the briefing found the child's first screen
 	// holding a dialog and left it for a person to answer in the tab
 	// (dialog.go). Zero for every task not waiting on one, and cleared once

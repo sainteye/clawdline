@@ -53,6 +53,32 @@ func (s workToolsFixesStub) WorkStatusWithSession(_ context.Context, taskID stri
 				{Name: "summary.md", Bytes: 18, SHA256: strings.Repeat("a", 64)},
 			},
 		},
+		Report: "Verified summary body.",
+		Session: &pa.WorkSessionObservation{
+			State:      "idle",
+			LastOutput: "All checks green.",
+		},
+	}, nil
+}
+
+func (s workToolsFixesStub) WorkReceipt(_ context.Context, key string) (app.WorkReceipt, error) {
+	link := pa.WorkLink{
+		TaskID: "t-done",
+		State:  pa.WorkCompleted,
+		Agent:  "codex",
+		Model:  "gpt-5.4",
+		Effort: "xhigh",
+	}
+	return app.WorkReceipt{
+		State:          app.WorkReceiptAccepted,
+		IdempotencyKey: key,
+		TaskID:         link.TaskID,
+		Link:           &link,
+		Report:         "Verified summary body.",
+		Session: &pa.WorkSessionObservation{
+			State:      "idle",
+			LastOutput: "All checks green.",
+		},
 	}, nil
 }
 
@@ -172,18 +198,34 @@ func TestMCPWorkStatusResolvedAgentReportFilesAndListProjects(t *testing.T) {
 	f := newMCPFixture(t, stub)
 	f.initialize(t)
 
-	// 1) work_status returns resolved agent/model/effort and attached report_files metadata.
+	// 1) work_status returns resolved agent/model/effort, report body, live last_output, and attached report_files metadata.
 	_, statusBody := f.post(t, mcpCall("work_status", map[string]any{"task_id": "t-done"}), nil)
 	for _, want := range []string{
 		`"isError":false`,
 		`\"agent\":\"codex\"`,
 		`\"model\":\"gpt-5.4\"`,
 		`\"effort\":\"xhigh\"`,
+		`\"report\":\"Verified summary body.\"`,
+		`\"last_output\":\"All checks green.\"`,
 		`\"report_files\":[`,
 		`\"name\":\"summary.md\"`,
 	} {
 		if !bytes.Contains(statusBody, []byte(want)) {
 			t.Fatalf("work_status missing %q: %s", want, statusBody)
+		}
+	}
+
+	// 1b) work_status(idempotency_key) returns the same report body and live last_output.
+	_, receiptBody := f.post(t, mcpCall("work_status", map[string]any{"idempotency_key": "k-done"}), nil)
+	for _, want := range []string{
+		`"isError":false`,
+		`\"state\":\"accepted\"`,
+		`\"task_id\":\"t-done\"`,
+		`\"report\":\"Verified summary body.\"`,
+		`\"last_output\":\"All checks green.\"`,
+	} {
+		if !bytes.Contains(receiptBody, []byte(want)) {
+			t.Fatalf("work_status(idempotency_key) missing %q: %s", want, receiptBody)
 		}
 	}
 

@@ -72,15 +72,60 @@ type AssistantCurrent struct {
 }
 
 // ownsAssistantWork reports whether the verified actor may read, message or
-// close work this owner dispatched: any conversation of any Bot in the same
-// Project on the same machine, the owner's own conversations included.
-// Another Project or another machine never may.
+// close work this owner dispatched. Ordinary work is reachable by any Bot in
+// the same Project on the same machine; peer-origin work is scoped strictly to
+// the Bot that dispatched it (its main chat and, when dispatched from a private
+// thread worker, that worker). Another Project or another machine never may.
 func ownsAssistantWork(owner *AssistantOwner, actor pa.AssistantExecutionActor) bool {
+	return ownsAssistantWorkWithPeer(owner, actor, owner.isPeerOrigin())
+}
+
+func (b *Broker) ownsAssistantWork(ctx context.Context, owner *AssistantOwner, actor pa.AssistantExecutionActor) bool {
+	if owner == nil {
+		return false
+	}
+	peer := owner.isPeerOrigin()
+	if !peer && b != nil && b.IsPeerOriginTurn != nil && owner.TurnID != "" {
+		peer = b.IsPeerOriginTurn(ctx, owner.Fence.Key, owner.TurnID)
+	}
+	return ownsAssistantWorkWithPeer(owner, actor, peer)
+}
+
+func ownsAssistantWorkWithPeer(owner *AssistantOwner, actor pa.AssistantExecutionActor, peer bool) bool {
 	if owner == nil {
 		return false
 	}
 	o, a := owner.Fence, actor.Fence
-	return o.Key.MachineID != "" && o.Key.MachineID == a.Key.MachineID && o.Project == a.Project
+	if o.Key.MachineID == "" || o.Key.MachineID != a.Key.MachineID || o.Project != a.Project {
+		return false
+	}
+	if peer {
+		return a.Key == o.Key || (owner.Command.Key.BotID != "" && a.Key == owner.Command.Key)
+	}
+	return true
+}
+
+func (o *AssistantOwner) isPeerOrigin() bool {
+	if o == nil {
+		return false
+	}
+	return o.PeerOrigin || o.PeerDispatch != (pa.PeerDispatchAttribution{}) ||
+		strings.HasPrefix(o.TurnID, "peer-dispatch-") ||
+		(o.Command.Key.BotID != "" && o.Command.Key != o.Fence.Key)
+}
+
+func rootAssistantOwner(owner *RootBotOwner) *AssistantOwner {
+	if owner == nil {
+		return nil
+	}
+	return &AssistantOwner{
+		Fence:        owner.Fence,
+		BotName:      owner.BotName,
+		TurnID:       owner.TurnID,
+		Command:      owner.Command,
+		PeerDispatch: owner.PeerDispatch,
+		PeerOrigin:   owner.PeerOrigin,
+	}
 }
 
 // ownsAssistantCancel restricts destructive work cancellation to the exact
@@ -266,6 +311,7 @@ type AssistantOwner struct {
 	ContinueOnCompletion bool                       `json:"continue_on_completion,omitempty"`
 	AutoClose            *bool                      `json:"auto_close,omitempty"`
 	PeerDispatch         pa.PeerDispatchAttribution `json:"peer_dispatch,omitzero"`
+	PeerOrigin           bool                       `json:"peer_origin,omitempty"`
 }
 
 type assistantAdmission struct {
@@ -487,7 +533,7 @@ func (b *Broker) dispatchAssistant(ctx context.Context, q pa.WorkRequest, return
 	}
 	r.WorkID = q.BoardItemID
 	ownerFence, ownerTurn := q.Owner()
-	r.AssistantOwner = &AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch}
+	r.AssistantOwner = &AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
 	if b.AssistantWorkCompleted != nil && b.assistantContinuationEnabled() {
 		r.AssistantReview = &AssistantReview{Round: 1}
 	}
@@ -539,7 +585,7 @@ func (b *Broker) dispatchAssistantRoot(ctx context.Context, q pa.WorkRequest, re
 	title := assistantTaskTitle(q)
 	ownerFence, ownerTurn := q.Owner()
 	owner := &RootBotOwner{Fence: ownerFence, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q),
-		BotName: c.BotName, BoardItemID: q.BoardItemID, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch}
+		BotName: c.BotName, BoardItemID: q.BoardItemID, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
 		owner.BotAppearance = c.BotAppearance
 	}
@@ -784,7 +830,7 @@ func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExec
 	if err != nil {
 		return AssistantWorkSnapshot{}, err
 	}
-	if !ownsAssistantWork(r.AssistantOwner, actor) {
+	if !b.ownsAssistantWork(ctx, r.AssistantOwner, actor) {
 		return AssistantWorkSnapshot{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	return AssistantWorkSnapshotOf(r), nil
@@ -807,7 +853,7 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 	var attached []session.ReportFile
 	r, _, err := b.Record(ctx, taskID)
 	if err == nil {
-		if !ownsAssistantWork(r.AssistantOwner, actor) {
+		if !b.ownsAssistantWork(ctx, r.AssistantOwner, actor) {
 			return pa.WorkReportFileContent{}, assistantFailure(pa.ScopeDenied, "work_owner")
 		}
 		relDir = filepath.Join("tasks", r.ID)
@@ -849,120 +895,5 @@ func (b *Broker) publishAssistantWork(ctx context.Context, r Record) {
 		if err := b.AssistantWorkChanged(ctx, AssistantWorkSnapshotOf(r)); err != nil {
 			log.Printf("broker: Bot work projection pending for task %s; reconcile through Status", r.ID)
 		}
-	}
-}
-
-// ObserveAssistantWorkSession reads the current live state and scrubbed recent
-// output of a child task or Bot-opened Root owned by actor. It never mutates,
-// resumes or wakes the target Session.
-func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (*pa.WorkSessionObservation, error) {
-	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
-		return nil, err
-	}
-	if !IsTaskID(taskID) {
-		return nil, assistantFailure(pa.Invalid, "task_id")
-	}
-	r, _, err := b.Record(ctx, taskID)
-	if err == nil {
-		if !ownsAssistantWork(r.AssistantOwner, actor) {
-			return nil, assistantFailure(pa.ScopeDenied, "work_owner")
-		}
-		return b.observeChildWorkSession(ctx, r), nil
-	}
-	if !isNotFound(err) {
-		return nil, err
-	}
-	a, rootErr := b.RootAssignmentByID(ctx, taskID)
-	if rootErr != nil {
-		return nil, rootErr
-	}
-	var owner *AssistantOwner
-	if a.BotOwner != nil {
-		owner = &AssistantOwner{Fence: a.BotOwner.Fence, BotName: a.BotOwner.BotName}
-	}
-	if !ownsAssistantWork(owner, actor) {
-		return nil, assistantFailure(pa.ScopeDenied, "work_owner")
-	}
-	return b.observeRootWorkSession(ctx, a), nil
-}
-
-func (b *Broker) observeChildWorkSession(ctx context.Context, r Record) *pa.WorkSessionObservation {
-	obs := &pa.WorkSessionObservation{
-		State:            "offline",
-		WaitingForPerson: !r.AwaitingDialogSince.IsZero(),
-	}
-	if r.AssistantReview != nil {
-		obs.DeliveryUnknown = r.AssistantReview.DeliveryUnknown
-		if !r.State.Terminal() {
-			obs.ExpectedReportRound = r.expectedReportRound()
-		}
-	}
-	if r.ChildTerminalID == "" || (b.Live == nil && b.Reading == nil) {
-		if r.State == StateQueued || r.State == StateSpawning {
-			obs.State = "unknown"
-		}
-		return obs
-	}
-	rd := b.read(ctx)
-	s, ok := rd.session(r.ChildTerminalID)
-	matched := ok && ((r.ChildConversationID == "" && s.IsAssistant()) || sameAssistantWorkSession(r, s))
-	if !matched {
-		if !rd.sourceComplete(r.ChildBackend) {
-			obs.State = "unknown"
-		}
-		return obs
-	}
-	b.fillWorkSessionObservation(obs, s)
-	return obs
-}
-
-func (b *Broker) observeRootWorkSession(ctx context.Context, a RootAssignment) *pa.WorkSessionObservation {
-	obs := &pa.WorkSessionObservation{
-		State:            "offline",
-		WaitingForPerson: a.AwaitingDialogSince != 0,
-	}
-	if a.Executor == nil || a.Executor.TerminalID == "" || (b.Live == nil && b.Reading == nil) {
-		if a.State == AssignmentAccepted || a.State == AssignmentTerminalOpened {
-			obs.State = "unknown"
-		}
-		return obs
-	}
-	rd := b.read(ctx)
-	s, ok := rd.session(a.Executor.TerminalID)
-	if !ok || !RootExecutorMatches(a, s) {
-		if !rd.sourceComplete(a.Executor.Backend) {
-			obs.State = "unknown"
-		}
-		return obs
-	}
-	b.fillWorkSessionObservation(obs, s)
-	return obs
-}
-
-func (b *Broker) fillWorkSessionObservation(obs *pa.WorkSessionObservation, s session.Session) {
-	if s.State != "" {
-		obs.State = string(s.State)
-	} else {
-		obs.State = string(session.StateUnknown)
-	}
-	if s.Observation.Freshness != "" {
-		obs.Freshness = string(s.Observation.Freshness)
-	}
-	if !s.Observation.ObservedAt.IsZero() {
-		obs.ObservedAt = s.Observation.ObservedAt.UTC()
-	}
-	if s.State == session.StateWaiting || s.Menu != nil {
-		obs.WaitingForPerson = true
-	}
-	if s.Activity.Known() {
-		obs.LastActivityAt = s.Activity.At.UTC()
-		if s.State == session.StateIdle {
-			if d := b.now().Sub(s.Activity.At); d > 0 {
-				obs.IdleSeconds = int64(d / time.Second)
-			}
-		}
-	}
-	if b.WorkSessionTail != nil {
-		obs.LastOutput = b.WorkSessionTail(s)
 	}
 }

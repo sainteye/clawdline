@@ -27,11 +27,13 @@ type RootBotOwner struct {
 	BoardItemID   string                     `json:"board_item_id,omitempty"`
 	AutoClose     *bool                      `json:"auto_close,omitempty"`
 	PeerDispatch  pa.PeerDispatchAttribution `json:"peer_dispatch,omitzero"`
+	PeerOrigin    bool                       `json:"peer_origin,omitempty"`
 	Reminders     RootReminderConditions     `json:"reminders,omitempty"`
 	// DeliveredAt is when the opening Bot accepted the delivery notice; it
 	// is set on the stored row only, never in a request.
 	DeliveredAt         int64                `json:"delivered_at,omitempty"`
 	DeliveryID          string               `json:"delivery_id,omitempty"`
+	DeliverySummary     string               `json:"delivery_summary,omitempty"`
 	DeliveryClose       session.ReportClose  `json:"delivery_close,omitzero"`
 	DeliveryReportFiles []session.ReportFile `json:"delivery_report_files,omitempty"`
 }

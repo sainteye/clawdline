@@ -21,7 +21,9 @@ func SpawnFailureReason(r *Record) string {
 	switch {
 	case !r.AwaitingDialogSince.IsZero() || b != nil && !b.CoveredAt.IsZero():
 		return SpawnFailureDialogUnanswered
-	case r.Unbriefed || b != nil && !b.ResumedAt.IsZero():
+	case b != nil && !b.ResumedAt.IsZero():
+		return SpawnFailureRestarted
+	case r.Unbriefed && (r.SpawnRestarted || r.SpawnError == ""):
 		return SpawnFailureRestarted
 	case b != nil && !b.HeldSince.IsZero():
 		return SpawnFailureBriefingNotSubmitted

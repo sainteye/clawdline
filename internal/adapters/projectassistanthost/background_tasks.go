@@ -25,6 +25,7 @@ func (h *Host) StartBackgroundWork() {
 	go func() {
 		h.resumeInterrupted(tickCtx)
 		h.reconcileSettledWork(tickCtx)
+		h.ReconcileAffectedWork(tickCtx)
 	}()
 }
 

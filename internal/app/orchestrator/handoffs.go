@@ -1335,6 +1335,7 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 		if x.BotOwner != nil && x.BotOwner.DeliveryID == a.BotOwner.DeliveryID && x.BotOwner.DeliveredAt == a.BotOwner.DeliveredAt {
 			x.BotOwner.DeliveredAt = b.now().Unix()
 			x.BotOwner.DeliveryID = p.ID
+			x.BotOwner.DeliverySummary = strings.TrimSpace(p.Summary)
 			x.BotOwner.DeliveryClose = notice.Close
 			x.BotOwner.DeliveryReportFiles = notice.ReportFiles
 		}

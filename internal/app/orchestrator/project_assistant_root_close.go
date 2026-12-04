@@ -22,7 +22,7 @@ func (e *BotRootCloseRefusal) Error() string { return "bot root close refused: "
 // no review, so the closeability audit alone decides, exactly as it does
 // for an Epic owner closing a Root it opened. The Bot can never force it.
 func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecutionActor, current AssistantCurrent, a RootAssignment) (pa.WorkLink, error) {
-	if a.BotOwner == nil || !ownsAssistantWork(&AssistantOwner{Fence: a.BotOwner.Fence}, actor) {
+	if a.BotOwner == nil || !b.ownsAssistantWork(ctx, rootAssistantOwner(a.BotOwner), actor) {
 		return pa.WorkLink{}, assistantFailure(pa.ScopeDenied, "work_owner")
 	}
 	if a.Closure != nil {

@@ -8,11 +8,11 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-const workStatusDescription = "Read work this Bot or another Bot of its Project dispatched; it cannot grant human approval. " +
-	"Use task_id for an explicit status question, to inspect resolved agent/model/effort, attached report_files metadata, and the work Session's live state (session.state, idle_seconds, expected_report_round, delivery_unknown, and quoted untrusted last_output), or for receipt recovery. " +
+const workStatusDescription = "Read work this Bot or another Bot of its Project dispatched (peer-origin work is scoped to the dispatching Bot only); it cannot grant human approval. " +
+	"Use task_id for an explicit status question, to inspect resolved agent/model/effort, the report body (report), attached report_files metadata, and the work Session's live state (session.state, idle_seconds, expected_report_round, delivery_unknown, and quoted untrusted last_output), or for receipt recovery. " +
 	"To read the full UTF-8 text of a report file the worker explicitly attached, pass task_id and report_file set to one exact filename from report_files (only attached files can be read). " +
 	"End your turn while work runs; the daemon brings back the result automatically. After dispatch_work answered pa_outcome_unknown without a task_id, give the same idempotency_key instead: " +
-	"state accepted returns the task_id and work; not_accepted means safe_to_resend_same_key, so resend the same key and content once; " +
+	"state accepted returns the task_id, work, report, and live session observation; not_accepted means safe_to_resend_same_key, so resend the same key and content once; " +
 	"preparing means admission is still in progress; failed means admission ended in refusal; undetermined is unsafe to resend. An unknown key returns pa_not_found. In awaiting_dispatcher, the worker waits until review_deadline. Use message_work to resume it or close report_round."
 
 func mcpWorkStatusTool(tool func(string, string, map[string]any, ...string) any) any {

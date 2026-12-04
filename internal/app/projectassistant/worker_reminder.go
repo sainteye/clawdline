@@ -20,10 +20,11 @@ func (b *BrokerWorkBridge) SyncWorkerReminder(ctx context.Context, d orchestrato
 	if err != nil {
 		return pa.WorkLink{}, "", err
 	}
-	if r.AssistantOwner == nil || *r.AssistantOwner != owner {
+	if r.AssistantOwner == nil || !sameAssistantOwner(*r.AssistantOwner, owner) {
 		return pa.WorkLink{}, "", bridgeFailure(pa.ScopeDenied, "work_snapshot")
 	}
-	link := orchestrator.AssistantWorkSnapshotOf(r).Link
+	snapshot := orchestrator.AssistantWorkSnapshotOf(r)
+	link := snapshot.Link
 	x, err := b.o.Repository.Export(ctx, owner.Fence.Key)
 	if err != nil {
 		return link, "", err
@@ -34,9 +35,23 @@ func (b *BrokerWorkBridge) SyncWorkerReminder(ctx context.Context, d orchestrato
 	if link.State != pa.WorkExecuting {
 		return link, "", nil
 	}
-	for _, work := range x.WorkLinks {
-		if work.ID == link.ID && work.State != pa.WorkExecuting {
-			return link, "", nil
+	var existing *pa.WorkLink
+	for i := range x.WorkLinks {
+		if x.WorkLinks[i].ID == link.ID {
+			existing = &x.WorkLinks[i]
+			break
+		}
+	}
+	if existing != nil && existing.State != pa.WorkExecuting && existing.State != pa.WorkAccepted && existing.State != pa.WorkWaitingForPerson {
+		return link, "", nil
+	}
+	if existing == nil || existing.State != pa.WorkExecuting {
+		if err = b.persistExportLink(ctx, x, owner.Fence, link, snapshot.Result, &peerWorkProjection{r.ID, r.AssistantOwner.PeerDispatch, r.CreatedAt.UTC()}); err != nil {
+			return link, "", err
+		}
+		x, err = b.o.Repository.Export(ctx, owner.Fence.Key)
+		if err != nil {
+			return link, "", err
 		}
 	}
 	id := fmt.Sprintf("%s%s-r%d-%x", workerReminderMessagePrefix, link.TaskID, d.Round, uint8(d.Conditions))

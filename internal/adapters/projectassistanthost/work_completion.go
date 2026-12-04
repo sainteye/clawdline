@@ -129,6 +129,7 @@ func (h *Host) connect() error {
 	h.o.Broker.AssistantRootReminded = h.rootReminded
 	h.o.Broker.AssistantWorkReminded = h.workerReminded
 	h.o.Broker.LegacyRootOpener = h.legacyRootOpener
+	h.o.Broker.IsPeerOriginTurn = h.isPeerOriginTurn
 	h.o.Broker.AssistantRootChanged = b.SyncRootOpening
 	h.o.Broker.AssistantRootClosed = h.rootClosed
 	h.o.Broker.AssistantWorkCloseBlocked = b.SyncWorkCloseBlocked
@@ -143,6 +144,17 @@ func (h *Host) lockWorkProjection(key pa.BotKey) func() {
 		return func() {}
 	}
 	return r.LockWorkProjection(key)
+}
+
+func (h *Host) isPeerOriginTurn(ctx context.Context, key pa.BotKey, turnID string) bool {
+	if h.store == nil || key.BotID == "" || turnID == "" {
+		return false
+	}
+	turn, err := h.store.Turn(ctx, key, turnID)
+	if err != nil {
+		return false
+	}
+	return pa.IsPeerRequest(turn.Origin) || turn.MainPeerRequest
 }
 
 // WorkReviewSettled proves that this exact work report has no pending review.
