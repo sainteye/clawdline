@@ -92,6 +92,9 @@ func paWireBot(value pa.Bot) (contract.ProjectAssistantBot, error) {
 	out.Mode = value.Mode
 	out.Notify = value.Notify
 	out.WorkReview = value.WorkReview
+	// Always a list, never null: an absent field is how a console recognises a
+	// source older than Bot tools.
+	out.Tools = append([]string{}, value.Tools...)
 	out.ComputerEnabled = value.ComputerEnabled
 	if len(value.ComputerAllowedApps) > 0 {
 		out.ComputerAllowedApps = append([]string{}, value.ComputerAllowedApps...)

@@ -216,6 +216,13 @@ func ApplyEdit(bot Bot, in EditBot) (Bot, error) {
 		}
 		bot.WorkReview = in.WorkReview
 	}
+	if in.Tools != nil {
+		tools, err := NormalizeTools(*in.Tools)
+		if err != nil {
+			return bot, err
+		}
+		bot.Tools = tools
+	}
 	if !in.ReplyInput.Valid() {
 		return bot, fail(Invalid, "reply_input")
 	}

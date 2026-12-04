@@ -1095,16 +1095,46 @@ execution or constructing a provider. Bots are on unless the setting says
 otherwise; a fresh installation whose setting is off keeps no Bot schema until
 Bots are turned on. The borrowed read pool remains query-only.
 
+## Bot tools
+
+Bot tools are optional abilities you turn on per Bot under **Tools** in
+its settings. Every Bot starts with none. Discovery is the first; the list
+is a set of tool ids owned by the Bot's source, so later tools join it
+without a new setting.
+
+The chat header shows nothing when no tool is on, the tool's own icon and
+badge when one is on, and one toolbox when several are. The toolbox badge
+adds up what waits in each tool; its menu lists each tool with its own
+badge and running ring and opens that tool's workspace.
+
+Turning a tool off hides its entry and withdraws its agent tools from the
+Bot's next turn. A Bot that calls `discover_project` anyway is refused
+with `pa_scope_denied` field `discovery_not_enabled`. The tool's data is
+kept, and turning it on again shows it. A round already running when
+Discovery is turned off continues until its time budget ends. A console reading a source older
+than Bot tools receives no list and keeps the Discovery entry it had.
+
+Upgrading turns Discovery on, once, for a Bot that already ran a round or
+whose Project already saved a Discovery profile. Every other Bot starts
+without it. "Manage the team" saves go through `team-settings`, which
+carries the same `tools` list.
+
 ## Discovery inbox
 
-Ask a Bot to discover improvements for a registered Project. The first
+Ask a Bot to discover improvements for a registered Project. Turn on
+**Discovery** under the Bot's **Tools** first. The first
 round uses the surface and sources you agree on in chat. If a site needs
 sign-in, take over its browser tab and sign in there. The Bot saves the
 Project's answers and runs discovery in a background thread. One card in
 the chat shows what the round has found and discarded as it works.
 
 Open **Discovery** in the chat header to compare the before and after
-evidence. The worker captures the same product screen at the same size,
+evidence. The workspace header names the latest round by the short title
+the Bot gave it, with its status on the same row: what it is looking at
+while it runs, then its outcome. A round from before titles shows the
+start of its brief. Tap the title to read the whole brief, the Project
+and the status in a centered dialog, open the round history, or stop a
+running round. The worker captures the same product screen at the same size,
 with the proposed change applied temporarily, or uses the product's
 console fixture. An illustration fallback is labelled and comes after
 matching screenshot pairs. On a phone, tap a finding and switch between
@@ -1123,8 +1153,14 @@ untouched and the hand-off turn has yet to start. With **Take over
 dispatched work** off, Discovery shows the setting and the Board item
 remains available. The latest accepted item is shown in the round card,
 and each accepted item has its own Board and available Session links
-in **Judged**. **Live** requires recorded deployment evidence on the
-completed Board item. Round history also shows discarded candidates
+in **Judged**. An accepted finding follows its Board item. It is **In
+progress** while the item is in a working column, has an active Session
+assignment, or any Bot on the machine dispatched work for it with
+`board_item_id` that has not failed, been cancelled or been refused; that
+Session opens from the finding. It is **Live** once
+the item is done. The hand-off and the `discover_project` guidance ask
+the Bot to dispatch with the finding's Board item, so the link is made
+when the work starts. Round history also shows discarded candidates
 and their reasons.
 
 The source owns the Project profile, excluded topics, and durable round

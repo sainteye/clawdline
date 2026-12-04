@@ -16,13 +16,15 @@ type EditBot struct {
 	RuntimeSettings *RuntimeSettings    `json:"runtime_settings,omitempty"`
 	Notify          string              `json:"notify,omitempty"`
 	WorkReview      string              `json:"work_review,omitempty"`
-	ReplyInput      ReplyInput          `json:"reply_input,omitempty"`
-	FallbackAgents  *[]Agent            `json:"fallback_agents,omitempty"`
-	FallbackSteps   *[]FallbackStep     `json:"fallback_steps,omitempty"`
-	ExpectedVersion int64               `json:"expected_version"`
-	Name            string              `json:"name"`
-	Appearance      Appearance          `json:"appearance"`
-	Instructions    string              `json:"instructions"`
+	// Tools nil leaves the enabled tools unchanged; an empty list turns all off.
+	Tools           *[]string       `json:"tools,omitempty"`
+	ReplyInput      ReplyInput      `json:"reply_input,omitempty"`
+	FallbackAgents  *[]Agent        `json:"fallback_agents,omitempty"`
+	FallbackSteps   *[]FallbackStep `json:"fallback_steps,omitempty"`
+	ExpectedVersion int64           `json:"expected_version"`
+	Name            string          `json:"name"`
+	Appearance      Appearance      `json:"appearance"`
+	Instructions    string          `json:"instructions"`
 	// An empty policy leaves the permission setting as it is, so a console
 	// older than this setting cannot reset it.
 	PermissionPolicy PermissionPolicy `json:"permission_policy,omitempty"`

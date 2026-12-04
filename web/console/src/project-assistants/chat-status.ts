@@ -1,5 +1,7 @@
 import type {OpenWorkDestination} from "./work-destination"
 import {useDiscoveryInbox} from "./DiscoveryInbox"
+import {combineChatTools,extraChatTools} from "./chat-tools"
+import {botToolEnabled} from "./bot-tools"
 import type * as W from "@clawdline/contract"
 import type { SourceClient } from "./client"
 import { sameBot, type ViewState } from "./view-state"
@@ -107,8 +109,12 @@ export function useChatStatus(c:ChatStatusInputs) {
   const canReadActions=!!data&&!recoveryRequired&&source.current?.()!==false&&canMarkConversationRead(data.source)
   // Closed details read only when the conversation actually moves; the open panel follows every chat read.
   const servers=useDevServerObservation({source,bot,enabled,active:!thread&&canReadActions&&!browserOpener&&!templateOpener,pulse:infoOpen&&infoTab==="details"?head:head?.event_frontier})
-  const discovery=useDiscoveryInbox({source,current:c.current,key:bot.key,enabled:!thread&&canReadActions,writable:enabled,
+  // A disabled tool reads nothing and shows nothing; its data stays on the source.
+  const discovery=useDiscoveryInbox({source,current:c.current,key:bot.key,enabled:!thread&&canReadActions&&botToolEnabled(bot,"discovery"),writable:enabled,
     sequence:head?.bot_version??0,messages,openWork:c.onOpenWork,takeoverOff:bot.work_review==="off"})
+  // Registered once at module load, so the hooks run in the same order every render.
+  const extraTools=extraChatTools.map(useTool=>useTool(bot,!thread&&canReadActions))
+  const {toolEntries,toolWorkspace,afterToolMessage}=combineChatTools([discovery,...extraTools])
   const serverLabel=serverTitle(servers.state,w)
   const legacyLocked=legacyBlocked()
   const legacyProblem=view.unverifiedDrafts.problem(draftKey)
@@ -127,5 +133,5 @@ export function useChatStatus(c:ChatStatusInputs) {
     setLegacyRemoveFailed(!view.unverifiedDrafts.dismiss(draftKey,scope))
     repaintJournal()
   }
-  return {toolEntry:discovery.entry,toolWorkspace:discovery.workspace,afterToolMessage:discovery.afterMessage,backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}
+  return {toolEntries,toolWorkspace,afterToolMessage,backgroundRunning,browserAvailable,canEditLegacy,canReadActions,canRequestTurnReview,capsuleTasks,clearTurnReview,editLegacyDraft,exchangeRunning,legacyDrafts,legacyLocked,legacyProblem,queueLimited,removeLegacyDraft,requestTurnReview,serverLabel,servers,showTurnReview,taskRows,tasks,visibleInterruptions,waitingTurn}
 }

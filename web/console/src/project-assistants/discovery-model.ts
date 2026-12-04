@@ -6,7 +6,7 @@ export type FindingType = typeof findingTypes[number]
 export type FindingGroup = typeof findingGroups[number]
 export type DiscoveryProject = {id:string;name:string;pending:number;rounds:number;running:boolean;unseen:boolean}
 export type DiscoveryRound = {
-  id:string;project_id:string;project_name:string;focus:string;sources:string[]|null
+  id:string;project_id:string;project_name:string;focus:string;title?:string;sources:string[]|null
   card_message_id:string;started_at?:string;ended_at?:string;seen_at?:string;time_budget?:number
   work?:DiscoveryWork;status:string;waiting_for_reply?:boolean;progress:{looking_at:string;found:number;discarded:number};pending:number;accepted:number
 }
@@ -43,6 +43,15 @@ export interface DiscoverySource {
 
 export function roundRunning(round:DiscoveryRound) {
   return round.status==="active" || round.status==="waiting"
+}
+
+// Rounds started before the Bot gave a short title show the start of their focus.
+const fallbackTitleCharacters=24
+export function discoveryRoundTitle(round:Pick<DiscoveryRound,"title"|"focus">) {
+  const title=round.title?.trim()
+  if(title)return title
+  const focus=Array.from(round.focus.replace(/\s+/g," ").trim())
+  return focus.length>fallbackTitleCharacters?focus.slice(0,fallbackTitleCharacters).join("").trimEnd()+"…":focus.join("")
 }
 
 export function discoveryRoundStatus(round:DiscoveryRound) {

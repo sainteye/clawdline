@@ -60,7 +60,7 @@ func runDiscoveryFixtureRound(ctx context.Context, open app.OpenRequest) error {
 		if _, err := tool.Discovery(ctx, app.DiscoveryRequest{Action: "save_profile", Profile: &work.DiscoveryProfile{Surface: "docs", Location: "guide.html", Sources: []string{"guide.html"}}}); err != nil {
 			return err
 		}
-		q := app.DiscoveryRequest{Action: "start", ID: "one-round", Focus: "Find a shorter route to the project guide"}
+		q := app.DiscoveryRequest{Action: "start", ID: "one-round", Focus: "Find a shorter route to the project guide", Title: "  Guide   route  "}
 		first, err := tool.Discovery(ctx, q)
 		if err != nil {
 			return err
@@ -72,6 +72,9 @@ func runDiscoveryFixtureRound(ctx context.Context, open app.OpenRequest) error {
 		return nil
 	}
 	if !tool.DiscoveryAvailable(true) {
+		if off, ok := open.Tools.(interface{ DiscoveryNotEnabled() bool }); ok && off.DiscoveryNotEnabled() {
+			return fmt.Errorf("discovery is not enabled for Bot %s", open.Bot.Key.BotID)
+		}
 		return fmt.Errorf("discovery tool missing for worker %s", open.Bot.Key.BotID)
 	}
 	visibility := open.Tools.(app.ToolVisibility)
@@ -191,6 +194,7 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 	}
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
+	enableBotTools(t, f, pa.ToolDiscovery)
 	if !takeOver {
 		original := f.get(t, f.local).Bot
 		settings := map[string]any{"name": original.Name, "appearance": original.Appearance, "instructions": original.Instructions.Text,
@@ -255,6 +259,9 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 	found := 1
 	if takeOver {
 		found = 3
+	}
+	if round.Title != "Guide route" {
+		t.Fatalf("round title %q", round.Title)
 	}
 	if round.CardMessageID == "" || round.Pending != found || round.Progress.Found != found || round.Progress.Discarded != 3 || round.Progress.LookingAt != "Opening project guide" {
 		t.Fatalf("round facts %+v", round)
@@ -377,6 +384,34 @@ func exerciseDiscoveryJudgment(t *testing.T, takeOver bool) {
 		if undone := write(f.local, "undo", finding.Version+1, false); undone.Code != http.StatusConflict {
 			t.Fatalf("undo removed the item after the Bot began: %d %s", undone.Code, undone.Body)
 		}
+		// A Session another Bot dispatched for the same card still shows here.
+		link := map[string]any{"id": "fixture-link", "task_id": "fixture-task", "board_item_id": linked.WorkID, "state": "executing",
+			"worker_session": "fixture-session", "worker_terminal": "fixture-terminal", "started_at": time.Now().UTC().Format(time.RFC3339)}
+		data, _ := json.Marshal(link)
+		if _, err := f.s.store.ProjectAssistantDatabase().ExecContext(t.Context(), `INSERT INTO project_assistant_bot_facts(machine,bot,collection,member,ord,data)
+			SELECT machine,'fixture-other-bot','WorkLinks','fixture-link',0,? FROM project_assistant_bots WHERE machine=? AND bot=?`, data, f.key.MachineID, f.key.BotID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.store.ProjectAssistantDatabase().ExecContext(t.Context(), `INSERT INTO project_assistant_bots(machine,bot,version,data)
+			SELECT machine,'fixture-other-bot',version,data FROM project_assistant_bots WHERE machine=? AND bot=?`, f.key.MachineID, f.key.BotID); err != nil {
+			t.Fatal(err)
+		}
+		read("findings", round.ProjectID, "", "judged", &findings)
+		if got := findings.Items[0].Work; got.State != "implementing" || got.WorkerSession != "fixture-session" || got.TaskID != "fixture-task" {
+			t.Fatalf("a linked Session left the finding at %+v", got)
+		}
+		// A newer dispatch that failed does not replace the live Session.
+		failed := map[string]any{"id": "fixture-failed", "task_id": "fixture-failed-task", "board_item_id": linked.WorkID, "state": "failed",
+			"worker_session": "dead-session", "worker_terminal": "dead-terminal", "started_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+		data, _ = json.Marshal(failed)
+		if _, err := f.s.store.ProjectAssistantDatabase().ExecContext(t.Context(), `INSERT INTO project_assistant_bot_facts(machine,bot,collection,member,ord,data)
+			VALUES(?,'fixture-other-bot','WorkLinks','fixture-failed',1,?)`, f.key.MachineID, data); err != nil {
+			t.Fatal(err)
+		}
+		read("findings", round.ProjectID, "", "judged", &findings)
+		if got := findings.Items[0].Work; got.State != "implementing" || got.WorkerSession != "fixture-session" {
+			t.Fatalf("a failed dispatch replaced the live Session: %+v", got)
+		}
 		for _, phase := range []work.Phase{work.PhaseImplementing, work.PhaseDone} {
 			if err := f.s.store.WriteWorkV2(t.Context(), func(tx *store.WorkV2Tx) error {
 				item, err := tx.Item(linked.WorkID)
@@ -471,6 +506,7 @@ func TestDiscoveryBotStopsActiveRound(t *testing.T) {
 	}
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
+	enableBotTools(t, f, pa.ToolDiscovery)
 	paServerOK(t, f.send(t, f.local, "start-pa-discovery"))
 	select {
 	case <-started:
@@ -510,5 +546,77 @@ func TestDiscoveryBotStopsActiveRound(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("the stopped round did not become terminal")
 		}
+	}
+}
+
+// enableBotTools saves the person's Tools selection for the fixture Bot.
+func enableBotTools(t *testing.T, f *paServerFixture, tools ...string) {
+	t.Helper()
+	// A turn that just ended may still advance the Bot's version; reread then.
+	for attempt := 0; ; attempt++ {
+		bot := f.get(t, f.local).Bot
+		settings := map[string]any{"name": bot.Name, "appearance": bot.Appearance, "instructions": bot.Instructions.Text,
+			"expected_version": bot.Version, "tools": append([]string{}, tools...)}
+		r := f.request(t, "PATCH", "/v1/project-assistants/"+f.key.BotID, f.local,
+			map[string]any{"command": f.command(pa.EditOperation, fmt.Sprintf("tools-%s-%d", strings.Join(tools, "-"), bot.Version)), "settings": settings})
+		if r.Code == http.StatusConflict && attempt < 50 {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		paServerOK(t, r)
+		break
+	}
+	if got := f.get(t, f.local).Bot.Tools; strings.Join(got, ",") != strings.Join(tools, ",") {
+		t.Fatalf("saved tools %v, want %v", got, tools)
+	}
+}
+
+func TestDiscoveryIsOfferedOnlyToBotsThatEnabledIt(t *testing.T) {
+	t.Setenv("CLAWDLINE_ISOLATED", "1")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAWDLINE_NEXT_DIR", t.TempDir())
+	f := newPAServerFixture(t, true)
+	opened := make(chan app.OpenRequest, 4)
+	results := make(chan error, 4)
+	f.s.projectAssistants.provider = func() (app.Provider, error) {
+		return paServerProvider{open: func(_ context.Context, q app.OpenRequest) (app.ProviderSession, error) {
+			return &discoveryFixtureSession{open: q, result: results, run: func(context.Context, app.OpenRequest) error {
+				opened <- q
+				return nil
+			}}, nil
+		}}, nil
+	}
+	f.enable(t)
+	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
+	if got := f.get(t, f.local).Bot.Tools; got == nil || len(got) != 0 {
+		t.Fatalf("a new Bot must report an empty tool list, got %#v", got)
+	}
+	turn := func(id string) app.OpenRequest {
+		t.Helper()
+		paServerOK(t, f.send(t, f.local, id))
+		select {
+		case q := <-opened:
+			<-results
+			return q
+		case <-time.After(10 * time.Second):
+			t.Fatal("the Bot turn did not open")
+		}
+		return app.OpenRequest{}
+	}
+	off := turn("discovery-off")
+	tool := off.Tools.(app.DiscoveryTools)
+	if tool.DiscoveryAvailable(false) || tool.DiscoveryAvailable(true) {
+		t.Fatal("a Bot without the Discovery tool was offered discover_project")
+	}
+	if n, ok := off.Tools.(interface{ DiscoveryNotEnabled() bool }); !ok || !n.DiscoveryNotEnabled() {
+		t.Fatal("the withheld tool must say the person has not enabled it")
+	}
+	enableBotTools(t, f, pa.ToolDiscovery)
+	if on := turn("discovery-on"); !on.Tools.(app.DiscoveryTools).DiscoveryAvailable(false) {
+		t.Fatal("an enabled Bot was not offered discover_project")
+	}
+	enableBotTools(t, f)
+	if again := turn("discovery-off-again"); again.Tools.(app.DiscoveryTools).DiscoveryAvailable(false) {
+		t.Fatal("turning Discovery off kept discover_project")
 	}
 }

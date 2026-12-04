@@ -16,7 +16,7 @@ const scope={key,project,conversation_id:"source-chat"}
 const exchange:W.ProjectAssistantExchange={id:"exchange",project,source:{key,conversation_id:"source-chat"},target:{key:peer,conversation_id:"target-chat"},source_turn_id:"source-turn",request_turn_id:"request-turn",request:"Review\n<script>untrusted</script>\n"+"long line ".repeat(2000),reply:"Looks complete",detail:"Preserved diagnostic",outcome:"unknown",revision:3,hops:1,delivery:"waiting"}
 const at="2026-11-17T00:00:00Z"
 const fence:W.ProjectAssistantFence={...scope,binding_id:"",generation:0}
-const own:W.ProjectAssistantBot={...scope,name:"Requester",agent:"codex",appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",instructions:{revision:1,text:"",role_snapshot_ref:""},created_at:at,updated_at:at,version:1}
+const own:W.ProjectAssistantBot={...scope,name:"Requester",agent:"codex",appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",tools:[],instructions:{revision:1,text:"",role_snapshot_ref:""},created_at:at,updated_at:at,version:1}
 const targetProject:W.ProjectAssistantProjectScope={...project,project_id:"other",canonical_id:"other-canonical"}
 const target:W.ProjectAssistantBot={...own,key:peer,project:targetProject,conversation_id:"new-target-chat",name:"Partner"}
 const notice=(x=exchange,seq=1):W.ProjectAssistantMessage=>({id:`notice-${seq}`,seq,at,kind:"notice",text:"Review requested",turn_id:"source-turn",quote_message_id:"",fence,exchange:x})

@@ -3542,6 +3542,16 @@
                   "off"
                 ]
               },
+              "tools": {
+                "type": "list",
+                "max_items": 8,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "discovery"
+                  ]
+                }
+              },
               "login_profile": {
                 "type": "object",
                 "properties": {
@@ -9714,6 +9724,14 @@
               "reply_input": {
                 "type": "string",
                 "enum": ["queue", "steer"]
+              },
+              "tools": {
+                "type": "list",
+                "max_items": 8,
+                "items": {
+                  "type": "string",
+                  "enum": ["discovery"]
+                }
               },
               "base": {
                 "type": "object"

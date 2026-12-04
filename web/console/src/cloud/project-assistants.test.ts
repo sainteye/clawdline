@@ -414,7 +414,7 @@ const sourceStatus = (access: W.ProjectAssistantAccess = "interactive"): W.Proje
 const viewWire=():W.ProjectAssistantReadViewResponse=>{
   const project:W.ProjectAssistantProjectScope={machine_id:"one",project_id:"project",canonical_id:"canonical",kind:"repository"}
   const fence:W.ProjectAssistantFence={key,project,conversation_id:"chat",binding_id:"",generation:0}
-  const bot:W.ProjectAssistantBot={key,project,conversation_id:"chat",name:"Synthetic Bot",agent:"codex",permission_policy:"ask",appearance:{shape:"blob",color:"#e39567"},instructions:{text:"",revision:1,role_snapshot_ref:""},version:1,created_at:"2026-11-12T00:00:00Z",updated_at:"2026-11-12T00:00:00Z"}
+  const bot:W.ProjectAssistantBot={key,project,conversation_id:"chat",name:"Synthetic Bot",agent:"codex",permission_policy:"ask",tools:[],appearance:{shape:"blob",color:"#e39567"},instructions:{text:"",revision:1,role_snapshot_ref:""},version:1,created_at:"2026-11-12T00:00:00Z",updated_at:"2026-11-12T00:00:00Z"}
   return {contract_version:"project-assistants.v1",mode:"snapshot",source:sourceStatus().sources[0],source_epoch:"epoch",head:{key,project,current_fence:fence,conversation:{key,id:"chat",binding_id:"",generation:0,active_turn_id:"",last_message_seq:0,memory_revision:1,version:1},memory_revision:1,bot_version:1,event_frontier:0,unknown_turn_count:0,pending_permission_count:0,trace_category_count:0},snapshot:{bot,pending_turns:[],queued_messages:[]},items:[],has_more:false,next_cursor:"",next_seq:0}
 }
 const make = (transport: AssistantFetch, first = grant()) => {

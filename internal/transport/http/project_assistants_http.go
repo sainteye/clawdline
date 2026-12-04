@@ -644,7 +644,7 @@ func (h *projectAssistantHTTP) write(w http.ResponseWriter, r *http.Request, rou
 		if err != nil {
 			return nil, err
 		}
-		bot, receipt, err := s.Edit(ctx, command, pa.EditBot{Roster: roster, BackgroundThreads: int(settings.BackgroundThreads), Agent: pa.Agent(settings.Agent), Extensions: paDomainExtensions(settings.Extensions), LoginProfile: paDomainLoginSelection(settings.LoginProfile), RuntimeSettings: paDomainRuntimeSettings(settings.RuntimeSettings), Notify: settings.Notify, WorkReview: settings.WorkReview, ReplyInput: pa.ReplyInput(settings.ReplyInput), FallbackAgents: paDomainOptionalAgents(settings.FallbackAgents), FallbackSteps: paDomainOptionalFallbackSteps(settings.FallbackSteps), ExpectedVersion: settings.ExpectedVersion, Name: settings.Name, Appearance: paDomainAppearance(settings.Appearance), Instructions: settings.Instructions, PermissionPolicy: pa.PermissionPolicy(settings.PermissionPolicy), Mode: settings.Mode, Computer: computerEdit, Base: paDomainEditBase(settings.Base), OverwriteConflicts: settings.OverwriteConflicts})
+		bot, receipt, err := s.Edit(ctx, command, pa.EditBot{Roster: roster, BackgroundThreads: int(settings.BackgroundThreads), Agent: pa.Agent(settings.Agent), Extensions: paDomainExtensions(settings.Extensions), LoginProfile: paDomainLoginSelection(settings.LoginProfile), RuntimeSettings: paDomainRuntimeSettings(settings.RuntimeSettings), Notify: settings.Notify, WorkReview: settings.WorkReview, Tools: paDomainOptionalTools(settings.Tools), ReplyInput: pa.ReplyInput(settings.ReplyInput), FallbackAgents: paDomainOptionalAgents(settings.FallbackAgents), FallbackSteps: paDomainOptionalFallbackSteps(settings.FallbackSteps), ExpectedVersion: settings.ExpectedVersion, Name: settings.Name, Appearance: paDomainAppearance(settings.Appearance), Instructions: settings.Instructions, PermissionPolicy: pa.PermissionPolicy(settings.PermissionPolicy), Mode: settings.Mode, Computer: computerEdit, Base: paDomainEditBase(settings.Base), OverwriteConflicts: settings.OverwriteConflicts})
 		return h.editedBot(command.Key, computerEdit, bot, receipt, err)
 	case "visibility":
 		request, err := paDecodeHTTP[contract.ProjectAssistantVisibilityRequest](w, r)
@@ -911,7 +911,7 @@ func paDecodeHTTPLimit[T any](w http.ResponseWriter, r *http.Request, limit int6
 	if err = json.Unmarshal(normalized, &expected); err != nil {
 		return value, err
 	}
-	// An explicit empty fallback array clears saved configuration. omitempty
+	// An explicit empty fallback or tool array clears saved configuration. omitempty
 	// drops that array while normalizing; restore only this declared field for
 	// create/edit shape comparison. Unknown, null and duplicate keys still fail.
 	switch any(value).(type) {
@@ -925,6 +925,10 @@ func paDecodeHTTPLimit[T any](w http.ResponseWriter, r *http.Request, limit int6
 		}
 		if steps, ok := inSettings["fallback_steps"].([]any); ok && len(steps) == 0 && outSettings != nil {
 			outSettings["fallback_steps"] = []any{}
+		}
+		// An explicit empty tool list turns every Bot tool off.
+		if tools, ok := inSettings["tools"].([]any); ok && len(tools) == 0 && outSettings != nil {
+			outSettings["tools"] = []any{}
 		}
 	case contract.ProjectAssistantSendRequest:
 		// The Cloud relay cannot carry an empty text, so a Compact now or a

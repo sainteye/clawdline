@@ -15,7 +15,7 @@ const requester={machine_id:"machine",bot_id:"requester"},helper={machine_id:"ma
 const at="2026-11-30T00:00:00Z"
 const fence=(key:W.ProjectAssistantBotKey):W.ProjectAssistantFence=>({key,project,conversation_id:`${key.bot_id}-chat`,binding_id:"",generation:0})
 const bot=(key:W.ProjectAssistantBotKey,name:string):W.ProjectAssistantBot=>({key,project,conversation_id:`${key.bot_id}-chat`,name,agent:"claude",
-  appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",instructions:{revision:1,text:"",role_snapshot_ref:""},created_at:at,updated_at:at,version:1})
+  appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",tools:[],instructions:{revision:1,text:"",role_snapshot_ref:""},created_at:at,updated_at:at,version:1})
 const exchange:W.ProjectAssistantExchange={id:"x1",project,source:{key:requester,conversation_id:"requester-chat"},target:{key:helper,conversation_id:"helper-chat"},
   source_turn_id:"s",request_turn_id:"r",request:"Clean up the inbox.",outcome:"sent",revision:1,hops:1}
 const notice:W.ProjectAssistantMessage={id:"x1-request",seq:1,at,kind:"notice",text:"Clean up the inbox.",turn_id:"",quote_message_id:"",fence:fence(helper),exchange}

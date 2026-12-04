@@ -20,8 +20,8 @@ func insertDiscoveryRound(ctx context.Context, tx *sql.Tx, task pa.BackgroundTas
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO discovery_rounds(id,machine,bot,project_id,project_path,project_name,
-		focus,sources,card_message_id,time_budget) VALUES(?,?,?,?,?,?,?,?,?,?)`, r.ID, task.Fence.Key.MachineID,
-		task.Fence.Key.BotID, r.ProjectID, d.Path, r.ProjectName, r.Focus, sources, r.CardMessageID, r.TimeBudget)
+		focus,title,sources,card_message_id,time_budget) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, r.ID, task.Fence.Key.MachineID,
+		task.Fence.Key.BotID, r.ProjectID, d.Path, r.ProjectName, r.Focus, r.Title, sources, r.CardMessageID, r.TimeBudget)
 	return err
 }
 

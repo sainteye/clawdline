@@ -56,6 +56,9 @@ func (p *lazyProvider) Open(ctx context.Context, q app.OpenRequest, sink func(co
 type NativeWork struct {
 	discovery       func(context.Context, app.DiscoveryRequest) (any, error)
 	discoveryWorker bool
+	// discoveryOff marks a Bot turn that would offer discover_project if the
+	// person had enabled the Discovery tool for this Bot.
+	discoveryOff    bool
 	restartReadOnly bool
 	peerRequest     bool
 	background      func(context.Context, string, string, string) (pa.BackgroundTask, error)

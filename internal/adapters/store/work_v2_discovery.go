@@ -253,16 +253,22 @@ func (s *Store) DiscoveryCards(ctx context.Context, machine, bot, messageIDs str
 	return s.discoveryRounds(ctx, machine, bot, "", messageIDs, offset, limit)
 }
 
-const discoveryDeployment = `coalesce(w.phase='done' AND (
-	SELECT coalesce(json_extract(e.payload,'$.deployment'),'') <> '' FROM work_v2_events e
-	WHERE e.work_id=w.id AND e.kind='item.phase_changed' AND json_extract(e.payload,'$.to')='done'
-	ORDER BY e.seq DESC LIMIT 1
-),0)`
+// A finding is live once its Board card is done.
+const discoveryDeployment = `coalesce(w.phase='done',0)`
 
+// An accepted finding follows its Board card. A card that is done is live. A
+// card is in progress while it sits in a working column, has an active
+// Session assignment, or any Bot on this machine linked live dispatched work
+// to it with board_item_id; that link or assignment names the Session to
+// open. A failed, cancelled or refused dispatch does not count. Otherwise the
+// card has only been created. The CROSS JOIN keeps Bots as the outer loop so
+// the facts table is read by its (machine, bot, collection) key instead of
+// scanning every message when SQLite has no statistics.
 const discoveryWorkData = `(SELECT json_object(
 	'work_id', w.id, 'project_id', w.project_id, 'proposal_id', p.id, 'title', w.title,
-	'state', CASE WHEN ` + discoveryDeployment + ` THEN 'deployed'
-		WHEN w.phase NOT IN ('created','cancelled','done') OR json_extract(l.data,'$.state') IN ('executing','waiting_for_person','awaiting_dispatcher') THEN 'implementing'
+	'state', CASE WHEN w.phase='done' THEN 'deployed'
+		WHEN w.phase='cancelled' THEN 'workCreated'
+		WHEN w.phase<>'created' OR l.data IS NOT NULL OR a.id IS NOT NULL THEN 'implementing'
 		ELSE 'workCreated' END,
 	'handoff', coalesce((SELECT CASE WHEN e.outcome='off' THEN 'off'
 		WHEN e.state IN ('failed','unknown') THEN 'failed'
@@ -271,16 +277,19 @@ const discoveryWorkData = `(SELECT json_object(
 			AND json_extract(CAST(t.data AS TEXT),'$.state') IN ('failed','cancelled','unknown')) THEN 'failed' ELSE '' END FROM outbox e
 		WHERE e.kind='` + work.DiscoveryHandoffEffect + `' AND e.subject=w.id ORDER BY e.id DESC LIMIT 1),''),
 	'task_id', coalesce(json_extract(l.data,'$.task_id'),''),
-	'worker_session', coalesce(json_extract(l.data,'$.worker_session'),''),
-	'worker_terminal', coalesce(json_extract(l.data,'$.worker_terminal'),'')
+	'worker_session', coalesce(nullif(json_extract(l.data,'$.worker_session'),''),a.session_id,''),
+	'worker_terminal', coalesce(nullif(json_extract(l.data,'$.worker_terminal'),''),a.terminal_id,'')
 ) FROM work_v2_items w
-LEFT JOIN (SELECT CAST(a.data AS TEXT) AS data, a.machine, a.bot FROM project_assistant_bot_facts a WHERE a.collection='WorkLinks') l
-	ON l.machine=d.machine AND l.bot=d.bot AND json_extract(l.data,'$.board_item_id')=w.id
+LEFT JOIN (SELECT CAST(f.data AS TEXT) AS data, f.machine FROM project_assistant_bots b2
+	CROSS JOIN project_assistant_bot_facts f ON f.machine=b2.machine AND f.bot=b2.bot AND f.collection='WorkLinks'
+	WHERE json_extract(CAST(f.data AS TEXT),'$.state') IN ('accepted','waiting_for_person','awaiting_dispatcher','executing','completed')) l
+	ON l.machine=d.machine AND json_extract(l.data,'$.board_item_id')=w.id
+LEFT JOIN work_v2_assignments a ON a.work_id=w.id AND a.state='active'
 WHERE w.id=p.accepted_work_id
 ORDER BY json_extract(l.data,'$.started_at') DESC,json_extract(l.data,'$.task_id') DESC LIMIT 1)`
 
 func (s *Store) discoveryRounds(ctx context.Context, machine, bot, project, messageIDs string, offset, limit int) ([]work.DiscoveryRound, error) {
-	rows, err := s.rd.QueryContext(ctx, `SELECT d.id,d.project_id,d.project_name,d.focus,d.sources,d.card_message_id,
+	rows, err := s.rd.QueryContext(ctx, `SELECT d.id,d.project_id,d.project_name,d.focus,d.title,d.sources,d.card_message_id,
 		b.started_at,b.ended_at,d.seen_at,d.time_budget,b.state,d.looking_at,
 		b.state='waiting' AND EXISTS(SELECT 1 FROM project_assistant_bot_facts origin
 			WHERE origin.machine=d.machine AND origin.bot=d.bot AND origin.collection='Turns'
@@ -302,7 +311,7 @@ func (s *Store) discoveryRounds(ctx context.Context, machine, bot, project, mess
 	for rows.Next() {
 		var r work.DiscoveryRound
 		var sources, linked []byte
-		if err := rows.Scan(&r.ID, &r.ProjectID, &r.ProjectName, &r.Focus, &sources, &r.CardMessageID,
+		if err := rows.Scan(&r.ID, &r.ProjectID, &r.ProjectName, &r.Focus, &r.Title, &sources, &r.CardMessageID,
 			&r.StartedAt, &r.EndedAt, &r.SeenAt, &r.TimeBudget, &r.Status, &r.Progress.LookingAt, &r.WaitingForReply,
 			&r.Progress.Found, &r.Pending, &r.Accepted, &r.Progress.Discarded, &linked); err != nil {
 			return nil, err

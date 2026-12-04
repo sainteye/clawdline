@@ -1,4 +1,4 @@
-import {useEvery,useNow} from "../reads/hooks"
+import {useEvery} from "../reads/hooks"
 import {useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from "react"
 import type {ProjectAssistantBotKey} from "@clawdline/contract"
 import {ControlIcon} from "../ui/ControlIcon"
@@ -9,10 +9,10 @@ import {DiscoveryArrows,DiscoveryEvidence} from "./DiscoveryEvidence"
 import {DiscoveryHistory,DiscoveryPageControls,DiscoverySkeleton,type DiscoveryPanel} from "./DiscoveryHistory"
 import {DiscoveryWorkStatus} from "./DiscoveryWorkStatus"
 import type {OpenWorkDestination} from "./work-destination"
-import {InboxIcon} from "./DiscoveryIcon"
+import {DiscoveryRoundHeading} from "./DiscoveryRoundHeading"
 import {discoveryWord as tr} from "./discovery-copy"
 import {useDiscoveryPage,useDiscoveryRead} from "./discovery-reads"
-import {findingGroups,findingTypes,discoveryRoundStatus,roundRunning,type DiscoveryAction,type DiscoveryProject,type DiscoveryProposal,type DiscoveryRound,type DiscoveryWork,type FindingGroup,type FindingType} from "./discovery-model"
+import {findingGroups,findingTypes,roundRunning,type DiscoveryAction,type DiscoveryProject,type DiscoveryProposal,type DiscoveryRound,type DiscoveryWork,type FindingGroup,type FindingType} from "./discovery-model"
 import {FindingTypeIcon} from "./DiscoveryTypeIcon"
 
 type WorkspaceProps={
@@ -102,11 +102,11 @@ function DiscoveryProjectWorkspace({source,current,botKey,writable,projects,proj
     onEscape={()=>{if(reason!==null){setReason(null);setDontRaise(false);return false}return true}}>{dismiss=><>
     <header className="pa-artifact-bar">
       <button type="button" className="pa-circle" aria-label={tr("close")} onClick={dismiss}><ControlIcon name="close"/></button>
-      <span className="pa-artifact-heading"><InboxIcon size={17}/><span>{[name,projectName].filter(Boolean).join(" · ")}</span></span>
+      <DiscoveryRoundHeading round={latestRound} projectName={projectName} stop={()=>void mutate({action:"stop",id:latestRound!.id})}
+        disabled={!writable||busy} showHistory={()=>{setPanel("history");setDetail(true)}}/>
       <span className="pa-discovery-keys">Y · R · N · J/K</span>
     </header>
     <div className="pa-discovery-body" data-detail={detail||undefined}>
-      {latestRound&&<RoundStrip round={latestRound} stop={()=>void mutate({action:"stop",id:latestRound.id})} disabled={!writable||busy}/>}
       {projects.length>1&&<nav className="pa-discovery-projects" aria-label={tr("projects")}>{projects.map(p=>
         <button type="button" key={p.id} className="pa-pill" aria-pressed={project===p.id} onClick={()=>changeProject(p.id)}>
           {p.name}{p.pending>0&&<span className="pa-discovery-count">{p.pending}</span>}
@@ -245,23 +245,6 @@ function useDiscoveryMutation(source:SourceClient,current:()=>readonly SourceCli
   }
   return {mutate,busy,error,undo,setUndo}
 }
-
-function RoundStrip({round,stop,disabled}:{round:DiscoveryRound;stop:()=>void;disabled:boolean}) {
-  const progress=round.progress
-  const now=useNow(1000,roundRunning(round)&&!!round.time_budget)
-  const elapsed=round.started_at?Math.max(0,Math.floor((now-Date.parse(round.started_at))/1000)):0
-  return <section className="pa-discovery-round">
-    <div>
-      <strong>{roundRunning(round)&&progress.looking_at?tr("lookingAt",{text:progress.looking_at}):round.focus}</strong>
-      <small>{tr(discoveryRoundStatus(round))} · {tr("found",{count:progress.found})} · {tr("discardedCount",{count:progress.discarded})}</small>
-    </div>
-    {roundRunning(round)&&<>
-      {!!round.time_budget&&<progress aria-label={tr("elapsed")} value={Math.min(elapsed,round.time_budget)} max={round.time_budget}/>}
-      <button type="button" className="pa-pill" disabled={disabled} onClick={stop}>{tr("stop")}</button>
-    </>}
-  </section>
-}
-
 
 function FindingDetail({source,botKey,row,position,total,move,back,side,setSide,loading,undo,showAccepted,reason,setReason,
   dontRaise,setDontRaise,decide,busy,writable,projectName,work,openWork,takeoverOff,reviewed,finished}:{
