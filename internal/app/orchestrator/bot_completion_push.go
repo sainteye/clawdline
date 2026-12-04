@@ -64,7 +64,7 @@ var botReplyListMarker = regexp.MustCompile(`^(?:[-+*•]|[0-9]+[.)])[ 	]+`)
 // ending in a colon with the paragraph or list it introduces.
 func botReplyPushPreview(text string) string {
 	lead, rest, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	lead = strings.TrimSpace(lead)
+	lead = plainMarkdownLine(lead)
 	separator := " "
 	switch {
 	case strings.HasSuffix(lead, "："):
@@ -82,12 +82,13 @@ func botReplyPushPreview(text string) string {
 			break
 		}
 		item := botReplyListMarker.ReplaceAllString(line, "")
-		if inList && item == line {
+		listed := item != line
+		if inList && !listed {
 			break
 		}
 		preview.WriteString(separator)
-		preview.WriteString(item)
-		if item == line {
+		preview.WriteString(plainMarkdownLine(item))
+		if !listed {
 			break
 		}
 		inList = true
@@ -97,6 +98,30 @@ func botReplyPushPreview(text string) string {
 		return botPushPreview(strings.TrimRight(lead, ":："))
 	}
 	return botPushPreview(preview.String())
+}
+
+var (
+	markdownLink       = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+	markdownCode       = regexp.MustCompile("`+([^`]*)`+")
+	markdownLineMarker = regexp.MustCompile(`^(?:#{1,6}[ \t]+|>[ \t]*)+`)
+	markdownStarEm     = regexp.MustCompile(`(^|[\s\p{P}])\*(\S|\S[^*]*\S)\*`)
+	markdownUnderEm    = regexp.MustCompile(`(^|[\s\p{P}])_(\S|\S[^_]*\S)_($|[\s\p{P}])`)
+	markdownRun        = regexp.MustCompile(`\*{2,}|_{2,}|~~`)
+)
+
+// plainMarkdownLine turns one line of a Bot's Markdown into the plain text a
+// lock screen shows: a notification renders no emphasis, links or headings,
+// so their markers would appear as literal asterisks and brackets. Single
+// underscores inside a word, as in snake_case, are kept.
+func plainMarkdownLine(line string) string {
+	line = strings.TrimSpace(line)
+	line = markdownLineMarker.ReplaceAllString(line, "")
+	line = markdownLink.ReplaceAllString(line, "$1")
+	line = markdownCode.ReplaceAllString(line, "$1")
+	line = markdownRun.ReplaceAllString(line, "")
+	line = markdownStarEm.ReplaceAllString(line, "$1$2")
+	line = markdownUnderEm.ReplaceAllString(line, "$1$2$3")
+	return strings.Join(strings.Fields(line), " ")
 }
 
 func runBotCompletedPush(ctx context.Context, b *Broker, e store.Effect) effectResult {

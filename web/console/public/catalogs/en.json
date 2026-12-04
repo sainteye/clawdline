@@ -12741,7 +12741,7 @@
   "projectAssistants.noInstructions": "No standing instructions yet.",
   "projectAssistants.observed": "Observed",
   "projectAssistants.offline": "Offline",
-  "projectAssistants.offlineReconnecting": "This computer can't be reached right now. Reconnecting…",
+  "projectAssistants.offlineReconnecting": "Reconnecting to this computer…",
   "projectAssistants.online": "Online",
   "projectAssistants.openBot": "Open Bot",
   "projectAssistants.openLead": "Open lead assistant",

@@ -9,8 +9,16 @@
 .project-assistants .pa-chat-surface .pa-chat-identity-text strong { font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .project-assistants .pa-chat-surface .pa-chat-identity-text small { font-size:11px;font-weight:400; }
 .project-assistants .pa-chat-surface .pa-chat-identity-chevron { flex:none;color:var(--pa-dim); }
-.project-assistants .pa-chat-surface .pa-chat-error { flex:none;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;padding:4px 12px;border-bottom:1px solid var(--pa-line);color:var(--warning,#f0a030);overflow-wrap:anywhere; }
+.project-assistants .pa-chat-surface .pa-chat-error { flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:8px 16px 4px;padding:4px 4px 4px 14px;border-radius:16px;background:#161618;color:#c8c8cd;font-size:13px;line-height:1.4;overflow-wrap:anywhere;animation:pa-chat-error-in .2s ease-out; }
+.project-assistants .pa-chat-surface .pa-chat-error-mark { flex:none;width:8px;height:8px;border-radius:50%;background:var(--pa-dim); }
+.project-assistants .pa-chat-surface .pa-chat-error[data-tone="reconnecting"] .pa-chat-error-mark { width:12px;height:12px;border:1.5px solid #3a3a3e;border-top-color:#c8c8cd;background:none;animation:pa-header-threads-turn 1s linear infinite; }
+.project-assistants .pa-chat-surface .pa-chat-error-text { flex:1 1 160px;min-width:0; }
 .project-assistants .pa-chat-surface .pa-chat-error button { min-height:44px; }
+.project-assistants .pa-chat-surface .pa-chat-error-action { flex:none;margin-left:auto;padding:0 14px;border:0;border-radius:12px;background:#232326;color:#fafafa;font:inherit;font-weight:500;cursor:pointer; }
+.project-assistants .pa-chat-surface .pa-chat-error-action:hover { background:#2c2c30; }
+.project-assistants .pa-chat-surface .pa-chat-error-action:disabled { opacity:.5;cursor:default; }
+@keyframes pa-chat-error-in { from { opacity:0;transform:translateY(-4px); } }
+@media (prefers-reduced-motion:reduce) { .project-assistants .pa-chat-surface .pa-chat-error,.project-assistants .pa-chat-surface .pa-chat-error-mark { animation:none!important; } }
 .project-assistants .pa-turn-review {
   display:grid;
   justify-items:start;

@@ -24,7 +24,7 @@ const server=createServer((req,res)=>{
 })
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve))
 const origin=`http://127.0.0.1:${server.address().port}`
-const GraceMs=6_000,Reconnecting=/這台電腦暫時連不上，正在重新連線…/
+const GraceMs=6_000,Reconnecting=/正在重新連上這台電腦…/
 
 async function groupOffline(page,width){
   await page.goto(origin+"/?lang=zh-Hant")

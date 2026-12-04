@@ -173,9 +173,11 @@ function ChatErrorLine({error,errorField,memoryError,checkingUpdates,retry,relea
   if(!code||!settled)return null
   const cleanup=error==="pa_capacity_full"&&field==="owned_cleanup"
   const settlement=error==="pa_capacity_full"&&field==="steering_settlement"
-  return <div className="pa-chat-error" role="alert">
-    <span>{field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:providerSetupFailure(field,w)??(cleanup?w.sendCleanupPending:settlement?w.steerSettlementFull:code==="cli_not_installed"?w.setup_cli_not_installed:code==="provider_version_unsupported"?w.setup_version_unsupported:passingOffline(code,field)?w.offlineReconnecting:failureSentence({code},{sentence:w.unavailable}))}</span>
-    <button type="button" className="pa-pill" onClick={retry} disabled={checkingUpdates} aria-busy={checkingUpdates||undefined}>{memoryError||field==="read_deadline"?w.retry:w.refresh}</button>
+  const reconnecting=!cleanup&&!settlement&&passingOffline(code,field)
+  return <div className="pa-chat-error" role="alert" data-tone={reconnecting?"reconnecting":undefined}>
+    <span className="pa-chat-error-mark" aria-hidden="true"/>
+    <span className="pa-chat-error-text">{field==="read_deadline"?w.readTimedOut:field==="inspect_interrupted_turn"?w.sendInterrupted:providerSetupFailure(field,w)??(cleanup?w.sendCleanupPending:settlement?w.steerSettlementFull:code==="cli_not_installed"?w.setup_cli_not_installed:code==="provider_version_unsupported"?w.setup_version_unsupported:reconnecting?w.offlineReconnecting:failureSentence({code},{sentence:w.unavailable}))}</span>
+    <button type="button" className="pa-chat-error-action" onClick={retry} disabled={checkingUpdates} aria-busy={checkingUpdates||undefined}>{memoryError||reconnecting||field==="read_deadline"?w.retry:w.refresh}</button>
     {cleanup&&<button type="button" className="pa-pill" title={w.releaseUnconfirmedRisk} aria-describedby={releaseRiskID} onClick={release} disabled={busy||!enabled} aria-busy={busy||undefined}>{w.releaseUnconfirmed}</button>}
     {cleanup&&<small id={releaseRiskID} className="pa-chat-error-risk">{w.releaseUnconfirmedRisk}</small>}
   </div>
