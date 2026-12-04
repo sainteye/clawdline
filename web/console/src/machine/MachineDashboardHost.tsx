@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import type { SessionRow } from "@clawdline/contract"
+import { followsRelay } from "../client.js"
 import { MachineDashboard, type DashboardSource } from "./MachineDashboard.js"
 import { registerMachineDashboardOpener, type MachineDashboardPane } from "./dashboard-trigger.js"
 
@@ -20,19 +21,22 @@ export function MachineDashboardHost({
   fallbackSessions: readonly SessionRow[]
   onClawdfather: (id: string | null) => void
 }) {
+  const storageAvailable = !followsRelay()
   const [pane, setPane] = useState<MachineDashboardPane>("resources")
 
   useEffect(() => registerMachineDashboardOpener((nextPane) => {
-    setPane(nextPane)
+    setPane(nextPane === "storage" && !storageAvailable ? "resources" : nextPane)
     if (openExternal) openExternal()
     else onRequestOpen()
-  }), [openExternal, onRequestOpen])
+  }), [openExternal, onRequestOpen, storageAvailable])
 
   if (!open) return null
   return (
     <MachineDashboard
-      key={`${source?.ownerScope ?? "local"}:${pane}`}
-      initialPane={pane}
+      key={source?.ownerScope ?? "local"}
+      pane={pane}
+      onPaneChange={setPane}
+      storageAvailable={storageAvailable}
       apiFetch={source?.apiFetch}
       sessions={source?.sessions ?? fallbackSessions}
       readUsage={source?.readUsage}
@@ -41,7 +45,10 @@ export function MachineDashboardHost({
         setPane("resources")
         onClose()
       }}
-      onClawdfather={onClawdfather}
+      onClawdfather={(id) => {
+        setPane("resources")
+        onClawdfather(id)
+      }}
     />
   )
 }

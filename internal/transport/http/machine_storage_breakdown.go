@@ -38,8 +38,10 @@ func (s *Server) machineStorageBreakdownRoute(w http.ResponseWriter, r *http.Req
 		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "The storage breakdown is read with GET.")
 		return
 	}
-	wantRefresh := r.URL.Query().Get("refresh") == "1"
-	s.maybeStartStorageBreakdownScan(wantRefresh)
+	if r.Method == http.MethodGet {
+		wantRefresh := r.URL.Query().Get("refresh") == "1"
+		s.maybeStartStorageBreakdownScan(wantRefresh)
+	}
 	out := s.snapshotStorageBreakdown(r.Context())
 	writeJSON(w, out)
 }
@@ -73,12 +75,17 @@ func (s *Server) maybeStartStorageBreakdownScan(force bool) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		buckets, total, lower := orchestrator.ScanStorageBreakdown(ctx, stateDir)
+		canceled := ctx.Err() != nil
 		s.storageBreakdown.mu.Lock()
-		s.storageBreakdown.buckets = buckets
-		s.storageBreakdown.totalBytes = total
-		s.storageBreakdown.isLowerBound = lower
-		s.storageBreakdown.measuredAt = time.Now()
-		s.storageBreakdown.known = true
+		if !canceled || !s.storageBreakdown.known {
+			s.storageBreakdown.buckets = buckets
+			s.storageBreakdown.totalBytes = total
+			s.storageBreakdown.isLowerBound = lower || canceled
+			if !canceled {
+				s.storageBreakdown.measuredAt = time.Now()
+				s.storageBreakdown.known = true
+			}
+		}
 		s.storageBreakdown.running = false
 		s.storageBreakdown.mu.Unlock()
 	}()

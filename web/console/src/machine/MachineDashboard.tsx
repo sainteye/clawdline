@@ -62,17 +62,19 @@ export type DashboardSource = {
   onClawdfather: (id: string | null) => void
 }
 
-export function MachineDashboard({ sessions, onClose, onClawdfather, readUsage = readMachineUsage, machineName, apiFetch, initialPane = "resources" }: {
+export function MachineDashboard({ sessions, onClose, onClawdfather, readUsage = readMachineUsage, machineName, apiFetch, pane: controlledPane, onPaneChange, storageAvailable = true }: {
   sessions: readonly SessionRow[]
   readUsage?: () => Promise<MachineUsage>
   apiFetch?: typeof fetch
   machineName?: string
-  initialPane?: MachineDashboardPane
+  pane?: MachineDashboardPane
+  onPaneChange?: (next: MachineDashboardPane) => void
+  storageAvailable?: boolean
   onClose: () => void
   onClawdfather: (id: string | null) => void
 }) {
   const zh = chinese()
-  const [pane, setPane] = useState<MachineDashboardPane>(initialPane)
+  const [pane, setPane] = useMachinePane(controlledPane, onPaneChange)
   const [usage, setUsage] = useState<MachineUsage | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [sort, setSort] = useState<Sort>("memory")
@@ -174,11 +176,7 @@ export function MachineDashboard({ sessions, onClose, onClawdfather, readUsage =
           </button>
         </div>
 
-        <nav className="machine-tabs" aria-label={nextWord("machineMonitoringNav")}>
-          <button type="button" aria-pressed={pane === "resources"} onClick={() => setPane("resources")}>{nextWord("machineResourcesTab")}</button>
-          <button type="button" aria-pressed={pane === "api"} onClick={() => setPane("api")}>{nextWord("apiPerformanceTab")}</button>
-          <button type="button" aria-pressed={pane === "storage"} onClick={() => setPane("storage")}>{storageWord("tab")}</button>
-        </nav>
+        <MachineTabs pane={pane} setPane={setPane} storageAvailable={storageAvailable} />
         {pane !== "resources" ? <MachineSecondaryPane pane={pane} apiFetch={apiFetch} /> : <>
         {!usage && error ? (asMachineNeedsUpdate(error)
           ? <NeedsUpdate update={asMachineNeedsUpdate(error)} className="machine-verdict" />
@@ -433,6 +431,28 @@ function Skeleton() {
       <i />
       <i />
     </div>
+  )
+}
+
+function useMachinePane(
+  controlled?: MachineDashboardPane,
+  onChange?: (next: MachineDashboardPane) => void,
+): [MachineDashboardPane, (next: MachineDashboardPane) => void] {
+  const [localPane, setLocalPane] = useState<MachineDashboardPane>("resources")
+  return [controlled ?? localPane, onChange ?? setLocalPane]
+}
+
+function MachineTabs({ pane, setPane, storageAvailable }: {
+  pane: MachineDashboardPane
+  setPane: (next: MachineDashboardPane) => void
+  storageAvailable: boolean
+}) {
+  return (
+    <nav className="machine-tabs" aria-label={nextWord("machineMonitoringNav")}>
+      <button type="button" aria-pressed={pane === "resources"} onClick={() => setPane("resources")}>{nextWord("machineResourcesTab")}</button>
+      <button type="button" aria-pressed={pane === "api"} onClick={() => setPane("api")}>{nextWord("apiPerformanceTab")}</button>
+      {storageAvailable ? <button type="button" aria-pressed={pane === "storage"} onClick={() => setPane("storage")}>{storageWord("tab")}</button> : null}
+    </nav>
   )
 }
 
