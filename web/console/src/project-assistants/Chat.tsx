@@ -557,10 +557,9 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
           <svg className="pa-chat-identity-chevron" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>
         </button>
       </h2>
-      {find.button}
       <BotBrowserChip source={source} current={current} bot={bot} hidden={recoveryRequired} paused={!!browserOpener} onOpen={setBrowserOpener}/>
     </header>}
-    {find.panel}
+    {find}
     <ChatErrorLine error={error} errorField={errorField} memoryError={memoryError} checkingUpdates={checkingUpdates}
       retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>
     {decisionHandled&&<div className="pa-decision-handled" role="status"><span>{w.decisionHandled}</span>

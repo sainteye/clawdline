@@ -1045,8 +1045,8 @@ The roster's search box (also shown in tower view, where a typed query swaps
 the tower for the list) filters Bots by name or Project as before, and under
 the matching rows lists **chat** matches: one row per Bot with its newest
 matching message, newest first, and "N more" for the rest. Opening a match
-selects the Bot and opens **Find in chat** at that message; the magnifier in
-the chat header opens the same bar empty. Find steps through every match in
+selects the Bot and opens **Find in chat** at that message; the chat header
+has no find button of its own (removed at the person's request). Find steps through every match in
 the Bot's current conversation, newest first, reading earlier history pages
 (at most 40) until the message is on screen, and highlights the words.
 
