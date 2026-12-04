@@ -45,6 +45,8 @@ export const SITE_FILES = {
   "blog-session-states": { group: "blog", files: blog("what-clawdline-is", "session-states") },
   "blog-callback-waiting": { group: "blog", files: blogZh("heavy-work-callback", "callback-waiting") },
   "blog-callback-finished": { group: "blog", files: blogZh("heavy-work-callback", "callback-finished") },
+  "blog-charter-history": { group: "blog", files: pair("blog/what-bots-are-for/charter-history.en.jpg", "blog/what-bots-are-for/charter-history.zh-TW.jpg") },
+  "blog-charter-workflow": { group: "blog", files: pair("blog/what-bots-are-for/charter-v30-workflow.en.jpg", "blog/what-bots-are-for/charter-v30-workflow.zh-TW.jpg") },
   "cloud-connect": { group: "cloud", files: cloudDoc("connect") },
   "cloud-pair-qr": { group: "cloud", files: cloudDoc("pair-qr") },
   "cloud-copilot-call": { group: "cloud", files: cloudDoc("copilot-call") },

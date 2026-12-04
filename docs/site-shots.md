@@ -59,6 +59,7 @@ missing, and prints how many it wrote otherwise. Without `SITE_SHOTS` the tests 
 | `pairing` | `site-shots-cloud.e2e.ts`, the same stand-in and bridge (the machine not yet connected for `connect`), and an invented push subscription for this browser | `images/docs/pairing/v213/{connect,settings,notifications}-{en,zh-Hant}.jpg`, `images/docs/pairing/remote-20261029/settings-{en,zh-Hant}.jpg` | at 1×: `connect` 400 wide, `settings` 338 wide and `notifications` 318 wide, each as tall as its card; `remote-20261029/settings` the whole page in a 1200 × 1450 window |
 | `setup` | `site-shots-setup.e2e.ts`: the wizard pages are `src/setup/capture.tsx` (the real wizard components with sample data; the page `web/console/setup-capture.html` loads it under `npm run dev`) bundled with esbuild; `entry` is the built console against a stand-in daemon for a new machine | `images/docs/setup/app/wizard-{app,browser,phone-apple,phone-android}-{en,zh-Hant}.png`, `images/docs/setup/app/entry-{en,zh-Hant}.png` | wizard pages 680 × 600 at 2× (1360 × 1200); `entry` 1280 × 673 at 2× (2560 × 1346) |
 | `blog` | `site-shots-blog.e2e.ts`: the built console against a stand-in daemon with invented Sessions | `blog/what-clawdline-is/session-states.{en,zh-TW}.png`, `blog/heavy-work-callback/callback-{waiting,finished}.zh-TW.png` (that post is Chinese only, so its English run takes nothing) | `session-states` 516 wide at 2× (1032 × 616); `callback-waiting` 780 × 240; `callback-finished` 764 × 370 |
+| `blog` | `site-shots-charter.e2e.ts`: the Bots window with an invented charter, `web/console/tools/fixtures/site-charter.tsx`, bundled with esbuild | `blog/what-bots-are-for/charter-history.{en,zh-TW}.jpg`, `blog/what-bots-are-for/charter-v30-workflow.{en,zh-TW}.jpg` | the history list scaled to 960 wide (960 × 1404 / 1240); the workflow card scaled to 1444 wide (1444 × 1046 / 1140) |
 | `first-session` | `site-shots-first-session.e2e.ts`, a stand-in daemon with an invented `~/code/demo-app` | `docs/first-session/{en,zh-tw}-step-{1..5}.png` | steps 1–4: 1600 × 1025 window at 1×; step 5: the conversation pane narrowed to 800 CSS pixels, at 2× (1600 × 1336) |
 
 Scenes:
@@ -122,6 +123,14 @@ Scenes:
   "main session · 2" badge or the "?" mark the old picture had; the reply is shorter so it fits
   one line at the old width.
 
+- `blog-charter-history` / `blog-charter-workflow` — a five-Bot team (Xavia the lead, Atlas, Lens,
+  Fuse, Beacon) whose charter's versions 29–32 record a change of structure, and the workflow
+  that structure draws. Saving the workflow makes version 33, so the history picture starts at
+  version 32 with version 30 selected, as the old one did. The history panel and the workflow
+  card are narrower than the old pictures, so each is captured at the device scale that makes it
+  the old width; the words are larger than before. Dates are the fixture's (12/18–12/21), not
+  11/28.
+
 ### What makes a capture fail
 
 `capture()` in `site-shots-harness.ts` fails the scene, and so the script, when:
@@ -143,7 +152,7 @@ so it replaces `about:blank` there.
 ### Not covered yet
 
 These website pictures still have no capture here: `docs/voice-copilot/{en,zh-tw}-call.png`, `voice/` (frames of the voice films),
-`images/docs/pairing/v213/{browser-code,fingerprints,scan}-*` (the hosted console's own dialogs), `blog/what-bots-are-for/{bot-requests,charter-history,charter-v30-workflow}.*`. The four voice films
+`images/docs/pairing/v213/{browser-code,fingerprints,scan}-*` (the hosted console's own dialogs), `blog/what-bots-are-for/bot-requests.*` (a Bot chat's request list; no fixture tells that story yet). The four voice films
 need `tools/copilot-demo.sh` and the recording-only presentation adapter `docs/copilot-demo.md`
 mentions, which is not in this repository.
 
