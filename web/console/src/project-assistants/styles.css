@@ -325,6 +325,9 @@
 .project-assistants .pa-attach[data-unavailable] { opacity:.45; }
 .project-assistants .pa-mic[aria-pressed="true"] { color:var(--accent,#e39567);background:var(--accent-in,#e395671a); }
 .project-assistants .pa-voice { margin-bottom:8px; }
+/* The dictation row builds a plain label and select; the form-field rules above are for settings forms. */
+.project-assistants .pa-voice .voice-engine-control { display:flex;margin:0;font:11px/1.4 var(--mono);color:var(--faint); }
+.project-assistants .pa-voice .voice-engine-picker { width:auto;min-height:32px;margin:0;padding:4px 24px 4px 8px;border-radius:7px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2399999f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 7px center / 12px;font:12px/1.4 var(--mono);color:var(--dim); }
 .project-assistants .pa-message-pictures { display:flex;gap:8px;flex-wrap:wrap;margin:4px 0; }
 .project-assistants .pa-mine .pa-message-pictures { justify-content:flex-end; }
 .project-assistants .pa-message-pictures img { max-width:220px;max-height:220px;border-radius:12px;border:1px solid var(--pa-line);display:block; }
