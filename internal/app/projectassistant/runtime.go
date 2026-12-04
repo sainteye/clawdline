@@ -128,6 +128,7 @@ type runtimeActor struct {
 	// steering holds queued turns handed to the agent by Send now until it
 	// answers; the worker does not start one meanwhile (actor.mu).
 	steering           map[string]bool
+	requestedHookSteer map[string]bool     // actor.mu; queued turns explicitly asked to soft-steer via Send now
 	steeringSettlement *steeringSettlement // actor.mu; confirmed answer awaiting storage
 	lostReply          bool                // actor.mu; reconcile the previous reply after settlement
 	steeredTurnID      string

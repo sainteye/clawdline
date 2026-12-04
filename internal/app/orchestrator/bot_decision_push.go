@@ -84,7 +84,7 @@ var (
 // like a credential or a filesystem path taken out, cut to the push bound.
 func BotDecisionSummary(question string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(question), "\n")
-	return botPushPreview(line)
+	return botPushPreview(plainMarkdownLine(line))
 }
 
 // botPushPreview applies the lock-screen redaction and length bound to both

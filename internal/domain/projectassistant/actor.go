@@ -140,6 +140,10 @@ type WorkRequest struct {
 	// Choice holds the optional kind, agent, model and effort arguments.
 	// The broker resolves them against the machine's dispatch rules.
 	Choice DispatchChoice
+	// RequireKind is set for a Bot's own dispatch_work call: with the
+	// person's rules in force it must name a kind or an agent. It is not
+	// part of the request hash.
+	RequireKind bool `json:"-"`
 	// OwnerFence and OwnerTurnID, set only by the host, name the main chat
 	// that owns work a Bot's thread worker dispatched at another Bot's
 	// request: the turn is the host notice written there for it. Zero means

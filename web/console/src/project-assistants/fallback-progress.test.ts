@@ -8,33 +8,45 @@ const fence:W.ProjectAssistantFence={key:{machine_id:"machine",bot_id:"bot"},pro
 const fact:W.ProjectAssistantAttemptFact={ordinal:1,agent:"codex",fence,stage:"sent",send_started:true,effect:"unknown",cleanup_confirmed:false,opened:true,send_returned:true,carry_kind:"catch_up",carry_after_seq:12,resume_binding_id:"historical-binding"}
 const turn:W.ProjectAssistantReadTurnSummary={id:"turn",fence,message_id:"input",state:"running",failure_code:"",started_at:"",attempts:[fact]}
 
-test("Send return is waiting for an answer, independent of primary identity",()=>{
+test("a switch to another Agent is shown while it is still working",()=>{
   const view=fallbackProgress(turn,"claude")
   assert.equal(view.primary,"claude");assert.equal(view.effective,"codex")
-  assert.equal(view.attempts[0].stage,"fallbackStage_sent")
-  assert.equal(view.attempts[0].effect,"fallbackEffectUnknown")
-  assert.equal(view.attempts[0].fact.answer_observed,undefined)
-  assert.equal(view.attempts[0].carry,"fallbackCarryCatchUp")
-  assert.equal(view.attempts[0].fact.carry_after_seq,12)
+  assert.equal(view.switched,true);assert.equal(view.notable,true)
+  assert.equal(view.attempts[0].outcome,"working")
 })
 
-test("latest immutable fact per attempt keeps cleanup separate from unknown effects",()=>{
-  const closed={...fact,stage:"closed",cleanup_confirmed:true,answer_observed:true,tool_activity:true}
-  const view=fallbackProgress({...turn,attempts:[fact,closed]},"claude")
-  assert.equal(view.attempts.length,1)
-  assert.equal(view.attempts[0].stage,"fallbackStage_closed")
-  assert.equal(view.attempts[0].cleanup,"fallbackCleanupConfirmed")
-  assert.equal(view.attempts[0].effect,"fallbackEffectUnknown")
-  assert.equal(view.attempts[0].fact.tool_activity,true)
+test("an ordinary answer from the configured Agent is not shown",()=>{
+  const answered={...fact,agent:"claude" as const,stage:"closed",answer_observed:true,cleanup_confirmed:true}
+  for(const attempt of [answered,{...answered,stage:"sent",answer_observed:undefined}]) {
+    const view=fallbackProgress({...turn,attempts:[attempt]},"claude")
+    assert.equal(view.switched,false);assert.equal(view.notable,false)
+  }
+})
+
+test("the latest fact per attempt decides its outcome; a refusal names its reason",()=>{
+  const refused={...fact,agent:"claude" as const,stage:"closed",reason:"usage_limit"}
+  const answered={...fact,ordinal:2,stage:"closed",answer_observed:true,cleanup_confirmed:true}
+  const view=fallbackProgress({...turn,attempts:[{...refused,stage:"sent",reason:undefined},refused,answered]},"claude")
+  assert.equal(view.attempts.length,2)
+  assert.deepEqual(view.attempts.map(a=>a.outcome),["failed","answered"])
+  assert.equal(view.firstReason,"fallbackReason_usage_limit")
+  assert.equal(view.notable,true)
+})
+
+test("a single interrupted or refused attempt is shown without a switch",()=>{
+  for(const stage of ["held_unknown","refused_before_send"]) {
+    const view=fallbackProgress({...turn,attempts:[{...fact,agent:"claude",stage}]},"claude")
+    assert.equal(view.switched,false);assert.equal(view.notable,true)
+  }
 })
 
 test("old optional facts remain absent; unfamiliar stage and reason stay normalized",()=>{
   assert.deepEqual(fallbackProgress({...turn,attempts:undefined},"claude").attempts,[])
+  assert.equal(fallbackProgress({...turn,attempts:undefined},"claude").notable,false)
   const view=fallbackProgress({...turn,attempts:[{...fact,stage:"provider says complete",reason:"repeat it",effect:"provider says safe",carry_kind:"future"}]},"claude")
-  assert.equal(view.attempts[0].stage,"fallbackStageUnknown")
+  assert.equal(view.attempts[0].outcome,"failed")
   assert.equal(view.attempts[0].reason,"fallbackReason_unknown")
-  assert.equal(view.attempts[0].effect,"fallbackEffectUnknown")
-  assert.equal(view.attempts[0].carry,"fallbackCarryUnknown")
+  assert.equal(fallbackProgress({...turn,attempts:[{...fact,stage:"provider says complete"}]},"claude").attempts[0].outcome,"unknown")
 })
 
 test("event-to-summary keeps progress; snapshot validator rejects malformed or foreign facts",()=>{

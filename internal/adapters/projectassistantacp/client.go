@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/antigravity"
 	"github.com/sainteye/clawdline/internal/adapters/grok"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
@@ -112,6 +113,11 @@ type Client struct {
 	// imageSteering: this adapter version is verified to take pictures while
 	// it replies, and its initialize declared both steering and images.
 	imageSteering     bool
+	hookSteering      bool
+	steerServer       *antigravity.SteerHookServer
+	steerHooksPath    string
+	steerPuller       func(context.Context) ([]app.PromptRequest, error)
+	steerPeer         func(context.Context, int, int) bool
 	sessionFailures   bool
 	restartReadOnly   bool
 	ownedMCP          *OwnedMCP
@@ -975,6 +981,7 @@ func (c *Client) Close(ctx context.Context) error {
 	cleanup, cancel := context.WithTimeout(ctx, c.l.CleanupTimeout)
 	defer cancel()
 	c.fail(refusal(pa.ExecutionEffectUnknown, "closed"))
+	c.closeSteerHook()
 	err := c.revokeMCP(cleanup)
 	err = errors.Join(err, c.p.Close(cleanup))
 	if !waitOwnedDone(cleanup, c.workerDone) {
@@ -1093,6 +1100,9 @@ func (c *Client) setInputCapabilities(build AdapterBuild, steering, images bool)
 	defer c.mu.Unlock()
 	c.steering, c.promptImages = steering, images
 	c.imageSteering = steering && images && slices.Contains(VerifiedImageSteering, build)
+	if !steering && c.steerServer != nil {
+		c.steering, c.imageSteering, c.hookSteering = true, false, true
+	}
 }
 
 func (c *Client) SupportsSteering(images bool) bool {

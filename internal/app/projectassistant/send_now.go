@@ -238,6 +238,19 @@ func (r *Engine) steerQueuedLocked(ctx context.Context, a *runtimeActor, bot pa.
 			return pa.Receipt{}, err
 		}
 	}
+	if hs, ok := a.session.(HookSteeringSession); ok && hs.UsesHookSteering() {
+		if automatic {
+			// Hook-backed soft steering claims the queued turn on the next
+			// PreInvocation boundary without blocking submission. If the turn
+			// finishes before another model invocation, the turn runs next.
+			return pa.Receipt{}, nil
+		}
+		if a.requestedHookSteer == nil {
+			a.requestedHookSteer = map[string]bool{}
+		}
+		a.requestedHookSteer[t.ID] = true
+		return r.acceptSendNowLocked(ctx, a, command, t.ID)
+	}
 	if !r.reserveSteeringSettlement(a.key) {
 		if automatic {
 			return staysQueued(pa.SteerFallbackBusy)

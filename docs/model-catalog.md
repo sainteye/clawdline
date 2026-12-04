@@ -100,7 +100,9 @@ Consumers:
   `BotSettings.tsx`, `agent-model-summary.ts`) for Claude Code, Codex and Grok. The pick is a
   catalog model plus an effort, saved as `model` or `model/effort`;
   `modelcatalog.ToConfiguration`, the inverse of `FromConfiguration`, maps it to the agent's ACP
-  value where the daemon validates and applies it, and `FromChoice` reads a saved value back as
+  value where the daemon validates and applies it (including Claude Code bare ids and family
+  aliases such as `fable` onto a sole context-hinted ACP row such as `claude-fable-5-2[1m]`,
+  while still refusing unlisted earlier versions), and `FromChoice` reads a saved value back as
   its catalog entry. Gemini stays on the Bot's own ACP list. See [Bots](bots.md).
 
 ## Not pickers

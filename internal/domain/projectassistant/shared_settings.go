@@ -138,6 +138,20 @@ func WithDispatchChoice(ctx context.Context, c DispatchChoice) context.Context {
 	return context.WithValue(ctx, dispatchChoiceKey{}, c)
 }
 
+type dispatchKindRequiredKey struct{}
+
+// WithDispatchKindRequired marks a dispatch that came from the Bot's own
+// dispatch_work tool call, which can name a kind. A CLI brief relayed for a
+// Bot's agent cannot, so it keeps the default when it names none.
+func WithDispatchKindRequired(ctx context.Context) context.Context {
+	return context.WithValue(ctx, dispatchKindRequiredKey{}, true)
+}
+
+func DispatchKindRequired(ctx context.Context) bool {
+	v, _ := ctx.Value(dispatchKindRequiredKey{}).(bool)
+	return v
+}
+
 func DispatchChoiceFrom(ctx context.Context) DispatchChoice {
 	c, _ := ctx.Value(dispatchChoiceKey{}).(DispatchChoice)
 	return c
@@ -214,13 +228,39 @@ func (s SharedSettings) MemoryFor(projectID string) []SharedMemoryEntry {
 	return out
 }
 
+// DispatchKindNone is the kind a Bot passes when none of the person's rules
+// fits the work: it runs the saved default agent. A rule named the same wins.
+const DispatchKindNone = "none"
+
+// kindRefusal names every kind that applies, with the person's hint, and
+// DispatchKindNone. Kinds may contain commas, so entries are separated by
+// semicolons.
+func kindRefusal(s SharedSettings, projectID string) error {
+	kinds := append(DispatchKindsFor(s, projectID), DispatchKindNone+" (no kind fits; runs the default agent)")
+	return &Failure{Code: Invalid, Field: "dispatch_kind", Allowed: strings.Join(kinds, "; ")}
+}
+
+// RequireDispatchKind refuses a Bot's dispatch_work call that chose neither
+// a kind nor an agent while the person's rules apply in the Project. The
+// Bot reads the work and picks the category; the program only looks it up.
+// Without the refusal a missing kind silently ran the default agent, and a
+// rule such as "design runs on Claude Code" was never consulted.
+func RequireDispatchKind(s SharedSettings, projectID string, c DispatchChoice) error {
+	if c.Kind != "" || c.Agent != "" || len(s.RulesFor(projectID)) == 0 {
+		return nil
+	}
+	return kindRefusal(s, projectID)
+}
+
 func invalidChoice(field string, allowed []string) error {
 	return &Failure{Code: Invalid, Field: field, Allowed: strings.Join(allowed, ", ")}
 }
 
 // ResolveDispatch applies explicit arguments > a matching rule > the saved
-// default > fallback. With no rules, no default and no arguments the result
-// is exactly fallback, the agent every Bot dispatch used before rules existed.
+// default > fallback. A kind no applicable rule names is refused, unless it
+// is DispatchKindNone or no rule applies at all. With no rules, no default
+// and no arguments the result is exactly fallback, the agent every Bot
+// dispatch used before rules existed.
 // A saved default whose agent is unavailable here also yields fallback.
 func ResolveDispatch(s SharedSettings, options []DispatchAgentOption, projectID, fallback string, c DispatchChoice) (ResolvedDispatch, error) {
 	if c.Model != "" && !validModel(c.Model) {
@@ -241,7 +281,9 @@ func ResolveDispatch(s SharedSettings, options []DispatchAgentOption, projectID,
 		out = ResolvedDispatch{Assistant: c.Agent, Source: "explicit"}
 	case c.Kind != "":
 		out = byDefault
-		for _, rule := range s.RulesFor(projectID) {
+		rules := s.RulesFor(projectID)
+		matched := false
+		for _, rule := range rules {
 			if !strings.EqualFold(strings.TrimSpace(rule.Kind), strings.TrimSpace(c.Kind)) {
 				continue
 			}
@@ -260,7 +302,14 @@ func ResolveDispatch(s SharedSettings, options []DispatchAgentOption, projectID,
 				}
 				return ResolvedDispatch{}, &Failure{Code: Unsupported, Field: "dispatch_rule_agents", Allowed: strings.Join(names, ", ")}
 			}
+			matched = true
 			break
+		}
+		// A kind the table does not hold was a guess at the person's
+		// categories; running it on the default would hide the miss.
+		// DispatchKindNone says no category fits and runs the default.
+		if !matched && len(rules) > 0 && !strings.EqualFold(strings.TrimSpace(c.Kind), DispatchKindNone) {
+			return ResolvedDispatch{}, kindRefusal(s, projectID)
 		}
 	default:
 		out = byDefault

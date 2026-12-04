@@ -32,11 +32,8 @@ type Options struct {
 	NewSessionMode string
 	// RawTrace explicitly opts into local raw ACP diagnostics, never Cloud export.
 	RawTrace bool
-	// TurnComplete runs outside conversation locks after a successful model turn.
-	// It shares the host lifetime and job; callers must not create a work queue.
-	TurnComplete func(context.Context, session.Session)
-	// PromptAccepted runs outside conversation locks immediately after a user prompt is accepted.
-	// It shares the host lifetime and job; callers must not create a work queue.
+	// TurnComplete and PromptAccepted run outside conversation locks on the host job.
+	TurnComplete   func(context.Context, session.Session)
 	PromptAccepted func(context.Context, session.Session)
 	// OnQuota runs outside conversation locks after an explicit /usage or /quota
 	// metadata read settles, allowing the daemon's shared quota service to publish
@@ -47,8 +44,10 @@ type Options struct {
 	// Open tools and permission offers pause the watchdog.
 	// Defaults to DefaultInactivityTimeout if <= 0.
 	InactivityTimeout time.Duration
-	// TurnEndGrace overrides DefaultTurnEndGrace when positive.
+	// TurnEndGrace overrides DefaultTurnEndGrace when positive. SteerHelper names
+	// the trusted clawdline executable for PreInvocation soft steering.
 	TurnEndGrace time.Duration
+	SteerHelper  string
 }
 
 // DefaultInactivityTimeout is how long a turn with no active tool and no
@@ -79,6 +78,7 @@ type Host struct {
 	traceErr string
 	// continuing is set while ContinueInterrupted's sends are running.
 	continuing atomic.Bool
+	softSteer  *softSteerState
 }
 
 type conversation struct {
@@ -228,6 +228,7 @@ func New(ctx context.Context, opts Options) (*Host, error) {
 			h.trace = recorder
 		}
 	}
+	h.initSoftSteer()
 	return h, nil
 }
 func (h *Host) assistant() session.Assistant {
@@ -1100,6 +1101,7 @@ func (h *Host) Shutdown() error {
 		err = errors.Join(err, c.Close())
 	}
 	h.jobs.Wait()
+	h.closeSoftSteer()
 	if h.trace != nil {
 		err = errors.Join(err, h.trace.close())
 	}

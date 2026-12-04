@@ -190,6 +190,12 @@ func TestBotCompletionIntentSharesThePrimaryTransaction(t *testing.T) {
 	}
 }
 
+func TestBotDecisionSummaryDropsMarkdown(t *testing.T) {
+	if got := BotDecisionSummary("**Allow** running `make deploy`?\nDetails"); got != "Allow running make deploy?" {
+		t.Fatalf("decision summary = %q", got)
+	}
+}
+
 func TestBotReplyPushPreview(t *testing.T) {
 	for _, c := range []struct {
 		name, text, want string
@@ -200,6 +206,12 @@ func TestBotReplyPushPreview(t *testing.T) {
 		{"redacted list", "Verify:\n- token: example-secret\n- /private/example/path\n- Confirm the result", "Verify: token … · … · Confirm the result"},
 		{"code block", "Debug output:\n```text\nprivate detail\n```", "Debug output"},
 		{"bare lead-in", "Next:", "Next"},
+		{"bold opening", "**六項都買，我推薦酷澎買四項、iHerb 買兩項，商品小計約 NT$2,956。**\n\n| 品項 | 價格 |", "六項都買，我推薦酷澎買四項、iHerb 買兩項，商品小計約 NT$2,956。"},
+		{"bold lead-in", "**Next:**\n- `go test` passes\n- [the report](https://example.com/r) is *ready*", "Next: go test passes · the report is ready"},
+		{"heading and quote", "## Done\nMore.", "Done"},
+		{"quoted opening", "> ~~Old~~ __new__ plan", "Old new plan"},
+		{"snake_case survives", "Renamed push_on_bot_done.", "Renamed push_on_bot_done."},
+		{"unbalanced marker", "Total ** pending", "Total pending"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := botReplyPushPreview(c.text); got != c.want {

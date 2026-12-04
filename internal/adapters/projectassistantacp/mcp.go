@@ -1221,7 +1221,7 @@ func mcpTools() []any {
 			"project":                map[string]any{"type": "string", "minLength": 1, "description": "Omit to use the Bot's own Project. Call list_projects to inspect exact registered Project names (dispatch_project) allowed in this turn before cross-Project dispatch. Use an exact unique registered repository folder name or an absolute registered path on this computer. In a local Bot request, Bot reply or work review turn, naming your own Project also works. Naming another Project requires a direct user turn and, for a Bot other than the lead, approval."},
 			"persona": map[string]any{"type": "string", "minLength": 1, "description": "Optional Session persona the work Session starts with. Built-in IDs: " + strings.Join(persona.IDs(), ", ") +
 				". A custom role uses its namespaced ID (for example team.reviewer) from Settings, Squad, Custom team. Omit for the default Session. An unknown ID is refused with the built-in list."},
-			"kind":   map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "description": "Optional work kind from the person's dispatch rules (Bots settings), e.g. coding, design or image. The program picks the agent, model and effort from the matching rule. Precedence: explicit agent/model/effort > rule for kind > the saved default agent > Claude Code. A kind that matches no rule is refused with pa_invalid field dispatch_kind, listing each rule's kind and the person's hint; omit kind when none fits."},
+			"kind":   map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "description": "Work kind from the person's dispatch rules (Bots settings). When the person has rules, it is required unless agent is given: read the work, pick the kind whose name and hint fit it, and copy the kind name exactly as listed (without the hint in parentheses); pass \"none\" only when no kind fits, which runs the saved default agent. The program picks the agent, model and effort from the matching rule. Precedence: explicit agent/model/effort > rule for kind > the saved default agent > Claude Code. A missing or unlisted kind is refused with pa_invalid field dispatch_kind and allowed listing each kind with its hint."},
 			"agent":  map[string]any{"type": "string", "enum": []string{string(pa.ClaudeCode), string(pa.Codex), string(pa.Gemini)}, "description": "Optional. Only when the user explicitly asks for an agent (for example 'dispatch with Codex'): claude, codex or antigravity (Gemini). Overrides the rule. An agent this computer cannot run is refused with pa_invalid field dispatch_agent and the allowed values."},
 			"model":  map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "description": "Optional model name for the chosen agent, only when the user asks for one. Overrides the rule's model."},
 			"effort": map[string]any{"type": "string", "minLength": 1, "maxLength": 16, "description": "Optional model strength (reasoning effort) when the user asks for a stronger or lighter model. Codex accepts high or xhigh; Gemini (antigravity) low, medium, high, xhigh or max; Claude Code takes none. An unsupported value is refused with field dispatch_effort and the allowed values."},
@@ -1418,6 +1418,9 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 			if failure.TaskID != "" && name == "dispatch_work" {
 				result["task_id"] = failure.TaskID
 			}
+			if failure.Allowed != "" && name == "dispatch_work" {
+				result["allowed"] = failure.Allowed
+			}
 		}
 	}
 	if (name == "publish_artifact" || name == "send_file") && code == string(pa.ScopeDenied) {
@@ -1512,6 +1515,7 @@ func decodeDispatchWork(ctx context.Context, arguments []byte) (dispatchWorkArgs
 		q.AutoClose = nil
 	}
 	ctx = pa.WithDispatchChoice(ctx, pa.DispatchChoice{Kind: q.Kind, Agent: q.Agent, Model: q.Model, Effort: q.Effort, Mode: q.Mode, AutoClose: q.AutoClose})
+	ctx = pa.WithDispatchKindRequired(ctx)
 	if q.ID == "" || q.Brief == "" || q.Claims == nil {
 		return q, ctx, refusal(pa.Invalid, "mcp_dispatch")
 	}

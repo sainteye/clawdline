@@ -203,3 +203,42 @@ func TestAnUnmappedSavedValueIsRefusedNotGuessed(t *testing.T) {
 		t.Fatalf("got %q %q", m, e)
 	}
 }
+
+func TestAClaudeCatalogAliasMapsToItsContextHintedACPChoice(t *testing.T) {
+	// The exact model option Claude's ACP adapter returned on 2026-12-04: Fable 5.2
+	// is offered under "claude-fable-5-2[1m]" while the catalog offers "fable".
+	catalog := configuration(pa.ClaudeCode, "opus",
+		pa.ConfigChoice{Value: "default", Name: "Default (recommended)", Description: "Opus"},
+		pa.ConfigChoice{Value: "opus", Name: "Opus 5.5"},
+		pa.ConfigChoice{Value: "claude-fable-5-2[1m]", Name: "Fable 5.2"},
+		pa.ConfigChoice{Value: "sonnet", Name: "Sonnet 5.5"},
+		pa.ConfigChoice{Value: "haiku", Name: "Haiku 5.5"},
+	)
+	catalog.Options = append(catalog.Options, pa.ConfigOption{ID: "effort", Name: "Effort", Category: "thought_level", Current: "xhigh",
+		Choices: []pa.ConfigChoice{{Value: "low", Name: "Low"}, {Value: "high", Name: "High"}, {Value: "xhigh", Name: "Xhigh"}}})
+
+	applies(t, catalog, "fable", Configured{Model: "claude-fable-5-2[1m]"})
+	applies(t, catalog, "claude-fable-5-2", Configured{Model: "claude-fable-5-2[1m]"})
+	applies(t, catalog, "claude-fable-5-2[1m]", Configured{Model: "claude-fable-5-2[1m]"})
+	applies(t, catalog, "fable/high", Configured{Model: "claude-fable-5-2[1m]", Options: map[string]string{"effort": "high"}})
+	applies(t, configuration(pa.ClaudeCode, "opus[1m]", pa.ConfigChoice{Value: "opus[1m]", Name: "Opus 1M"}), "opus", Configured{Model: "opus[1m]"})
+
+	// Earlier versioned models and missing families are still refused, never mapped to a newer model.
+	for _, choice := range []string{"claude-fable-5-1", "opus5", "fable/max"} {
+		if got, ok := ToConfiguration(catalog, choice); ok {
+			t.Fatalf("%q mapped to %#v", choice, got)
+		}
+	}
+	if got, ok := ToConfiguration(claudeAnswer(), "fable"); ok {
+		t.Fatalf("fable mapped without a fable choice: %#v", got)
+	}
+	// Multiple concrete choices in one family stay ambiguous for a bare family alias.
+	ambiguous := configuration(pa.ClaudeCode, "claude-fable-5-2[1m]",
+		pa.ConfigChoice{Value: "claude-fable-5-2[1m]", Name: "Fable 5.2"},
+		pa.ConfigChoice{Value: "claude-fable-5-1[1m]", Name: "Fable 5.1"},
+	)
+	if got, ok := ToConfiguration(ambiguous, "fable"); ok {
+		t.Fatalf("ambiguous fable mapped to %#v", got)
+	}
+	applies(t, ambiguous, "claude-fable-5-2", Configured{Model: "claude-fable-5-2[1m]"})
+}

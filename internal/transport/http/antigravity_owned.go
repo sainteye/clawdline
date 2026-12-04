@@ -363,7 +363,7 @@ func (s *Server) StartAntigravitySessions(ctx context.Context) (func(), error) {
 	if err := s.resolveOwnedAntigravityExecutable(ctx, &cfg.Executable, &cfg.Args); err != nil {
 		return nil, err
 	}
-	h, err := antigravitysession.New(ctx, antigravitysession.Options{Executable: cfg.Executable, AccountDir: cfg.AccountDir, Args: cfg.Args, StateDir: filepath.Join(s.cfg.Dir, "antigravity-sessions"), NewSessionMode: "yolo", RawTrace: cfg.RawTrace, TurnComplete: s.automaticOwnedTitle, PromptAccepted: s.automaticOwnedTitle, OnQuota: s.recordNativeGeminiQuota})
+	h, err := antigravitysession.New(ctx, antigravitysession.Options{Executable: cfg.Executable, AccountDir: cfg.AccountDir, Args: cfg.Args, StateDir: filepath.Join(s.cfg.Dir, "antigravity-sessions"), NewSessionMode: "yolo", RawTrace: cfg.RawTrace, TurnComplete: s.automaticOwnedTitle, PromptAccepted: s.automaticOwnedTitle, OnQuota: s.recordNativeGeminiQuota, SteerHelper: ownedSteerHelper()})
 	if err != nil {
 		return nil, err
 	}
@@ -431,6 +431,7 @@ func (s *Server) startDefaultAntigravitySessionsLocked(probeCtx context.Context)
 		TurnComplete:   s.automaticOwnedTitle,
 		PromptAccepted: s.automaticOwnedTitle,
 		OnQuota:        s.recordNativeGeminiQuota,
+		SteerHelper:    ownedSteerHelper(),
 	})
 	if err != nil {
 		return err
@@ -443,6 +444,17 @@ func (s *Server) startDefaultAntigravitySessionsLocked(probeCtx context.Context)
 		log.Printf("antigravity: continuing %d conversation(s) a restart interrupted", n)
 	}
 	return nil
+}
+
+func ownedSteerHelper() string {
+	exe, err := os.Executable()
+	if err != nil || !filepath.IsAbs(exe) {
+		return ""
+	}
+	if canonical, err := filepath.EvalSymlinks(exe); err == nil && filepath.IsAbs(canonical) {
+		return canonical
+	}
+	return exe
 }
 
 // Older pilots pinned an extracted server inside a disposable evaluation tree.

@@ -66,3 +66,61 @@ func TestBotDispatchRuleToCodexUsesTheDispatchPermission(t *testing.T) {
 		t.Fatalf("rule dispatch = %s/%s, want codex/full (the unset dispatch setting)", out.Record.Assistant, out.Record.PermissionMode)
 	}
 }
+
+// designToClaude is the shape that went wrong: the default is Codex and only
+// the design rule names Claude Code.
+func designToClaude(c *AssistantCurrent) {
+	c.Assistant = "claude"
+	c.DispatchAgents = []pa.DispatchAgentOption{{Agent: pa.ClaudeCode, Efforts: []string{}}, {Agent: pa.Codex, Efforts: []string{"high", "xhigh"}}}
+	c.SharedSettings = pa.SharedSettings{
+		Default: &pa.DispatchRuleAgent{Agent: pa.Codex},
+		Rules: []pa.DispatchRule{
+			{ID: "code", Kind: "寫程式", Hint: "後端", Agents: []pa.DispatchRuleAgent{{Agent: pa.Codex}}, Scope: pa.SharedScope{All: true}},
+			{ID: "design", Kind: "設計版面", Hint: "UI/UX", Agents: []pa.DispatchRuleAgent{{Agent: pa.ClaudeCode}, {Agent: pa.Codex}}, Scope: pa.SharedScope{All: true}},
+		},
+	}
+}
+
+// A Bot's own dispatch_work that names no kind while rules apply is refused
+// with the kinds to choose from, instead of silently running the default.
+func TestBotDispatchWithRulesMustNameAKind(t *testing.T) {
+	b, ctx, c, q, _ := assistantBrokerFixture(t)
+	designToClaude(c)
+	q.RequireKind = true
+	_, err := b.DispatchAssistant(ctx, q)
+	var f *pa.Failure
+	if !errors.As(err, &f) || f.Field != "dispatch_kind" || f.Allowed != "寫程式 (後端); 設計版面 (UI/UX); none (no kind fits; runs the default agent)" {
+		t.Fatalf("missing kind = %v %+v", err, f)
+	}
+	q.Choice = pa.DispatchChoice{Kind: "design"}
+	if _, err = b.DispatchAssistant(ctx, q); !errors.As(err, &f) || f.Field != "dispatch_kind" {
+		t.Fatalf("unlisted kind = %v", err)
+	}
+	q.Choice = pa.DispatchChoice{Kind: "設計版面"}
+	out, err := b.DispatchAssistant(ctx, q)
+	if err != nil || out.Record.Assistant != "claude" {
+		t.Fatalf("design kind = %v, %v", out.Record.Assistant, err)
+	}
+}
+
+func TestBotDispatchKindNoneRunsTheDefault(t *testing.T) {
+	b, ctx, c, q, _ := assistantBrokerFixture(t)
+	designToClaude(c)
+	q.RequireKind = true
+	q.Choice = pa.DispatchChoice{Kind: "none"}
+	out, err := b.DispatchAssistant(ctx, q)
+	if err != nil || out.Record.Assistant != "codex" {
+		t.Fatalf("kind none = %v, %v", out.Record.Assistant, err)
+	}
+}
+
+// A brief relayed from a Bot's agent through the CLI has no kind to give, so
+// it keeps running on the default as before.
+func TestBotDispatchWithoutKindRequirementKeepsTheDefault(t *testing.T) {
+	b, ctx, c, q, _ := assistantBrokerFixture(t)
+	designToClaude(c)
+	out, err := b.DispatchAssistant(ctx, q)
+	if err != nil || out.Record.Assistant != "codex" {
+		t.Fatalf("relayed dispatch = %v, %v", out.Record.Assistant, err)
+	}
+}

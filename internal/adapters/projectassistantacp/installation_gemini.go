@@ -205,6 +205,11 @@ func (p *installedGemini) Open(ctx context.Context, q app.OpenRequest, sink func
 	if err != nil {
 		return nil, err
 	}
+	if helper := geminiSteerHelper(); helper != "" {
+		config.steerHooksPath = filepath.Join(history.Config, "config", "hooks.json")
+		config.steerStateDir = state
+		config.steerHelper = helper
+	}
 	provider, err := NewProvider(ProviderOptions{
 		Configurations: map[pa.Agent]Configuration{pa.Gemini: config},
 		Limits:         nativeLimits(),

@@ -365,6 +365,15 @@ type SteeringSession interface {
 	Steer(context.Context, PromptRequest) (SteerOutcome, error)
 }
 
+// HookSteeringSession is a SteeringSession whose mid-turn text steering is
+// pulled asynchronously by a provider lifecycle hook (such as Antigravity's
+// PreInvocation) rather than pushed synchronously over ACP _session/steering.
+type HookSteeringSession interface {
+	SteeringSession
+	UsesHookSteering() bool
+	SetSteerPuller(func(context.Context) ([]PromptRequest, error))
+}
+
 // SteerOutcome states whether the adapter joined the running turn or the
 // message stays queued for a normal prompt.
 type SteerOutcome string
