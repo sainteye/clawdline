@@ -449,7 +449,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
     if (options?.hash !== false) {
       writeHash(to === "sessions" && openRef.current ? sessionFragment(openRef.current) : "#page=" + encodeURIComponent(to))
     }
-    syncCloudScopeForPage(to, focusCloudSessions, onLeaveCloudSessions)
+    syncCloudScopeForPage(to, focusCloudSessions, options?.hash, onLeaveCloudSessions)
     closeMenu()
     return true
   }

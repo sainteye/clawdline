@@ -2,7 +2,13 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { describeBoardEmptyState } from "./board-filter.ts"
 import { openingFor } from "../../cloud/opening.ts"
-import { isBoardHash } from "../../cloud/board-machine-switch.ts"
+import {
+  boardMachineScopeSnapshot,
+  isBoardHash,
+  publishBoardMachineSwitch,
+  subscribeBoardMachineScope,
+  syncCloudScopeForPage,
+} from "../../cloud/board-machine-switch.ts"
 
 test("an empty board with no active filters shows the first-time empty state", () => {
   const result = describeBoardEmptyState({
@@ -170,4 +176,28 @@ test("opening #page=work on a multi-machine account enters All machines even whe
   })
   assert.equal(opening.at, "console")
   assert.equal(opening.fleet, true)
+})
+
+test("selecting a single machine on Board is not undone by mount route sync and notifies Board scope subscribers", async () => {
+  let enteredAll = 0
+  let notified = 0
+  const unsub = subscribeBoardMachineScope(() => { notified++ })
+  try {
+    const machines = [
+      { id: "linux-pilot", selectable: true },
+      { id: "mac-pro", selectable: true },
+    ] as never[]
+    publishBoardMachineSwitch(machines, () => { enteredAll++ }, () => undefined, "linux-pilot", "linux-pilot")
+    // Mount-time route sync (`hashOption === false`) must keep the selected single machine.
+    syncCloudScopeForPage("work", false, false)
+    assert.equal(enteredAll, 0)
+    // Explicit sidebar navigation to Board (`hashOption === undefined`) enters All machines.
+    syncCloudScopeForPage("work", false, undefined)
+    assert.equal(enteredAll, 1)
+    await Promise.resolve()
+    assert.equal(notified > 0, true)
+    assert.deepEqual(boardMachineScopeSnapshot(), { headerMachineID: "linux-pilot", readingMachineID: "linux-pilot" })
+  } finally {
+    unsub()
+  }
 })

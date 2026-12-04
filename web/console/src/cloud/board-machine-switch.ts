@@ -18,6 +18,11 @@ export function prepareAllMachinesScope(accountKey: string, hash: string): void 
   }
 }
 
+export interface BoardMachineScopeSnapshot {
+  headerMachineID: string | null
+  readingMachineID: string | null
+}
+
 let currentHandlers: {
   machines: readonly CloudMachine[]
   reading: string | null
@@ -25,13 +30,40 @@ let currentHandlers: {
   switchTo: (machine: CloudMachine) => void
 } = { machines: [], reading: null, openAll: () => undefined, switchTo: () => undefined }
 
+let scopeSnapshot: BoardMachineScopeSnapshot = { headerMachineID: null, readingMachineID: null }
+const scopeListeners = new Set<() => void>()
+let notifyQueued = false
+
+function notifyScopeListeners(): void {
+  if (notifyQueued || scopeListeners.size === 0) return
+  notifyQueued = true
+  queueMicrotask(() => {
+    notifyQueued = false
+    for (const listener of scopeListeners) listener()
+  })
+}
+
+export function subscribeBoardMachineScope(listener: () => void): () => void {
+  scopeListeners.add(listener)
+  return () => { scopeListeners.delete(listener) }
+}
+
+export function boardMachineScopeSnapshot(): BoardMachineScopeSnapshot {
+  return scopeSnapshot
+}
+
 export function publishBoardMachineSwitch(
   machines: readonly CloudMachine[],
   openAll: () => void,
   switchTo: (machine: CloudMachine) => void,
   reading: string | null = null,
+  headerMachineID: string | null = null,
 ): void {
   currentHandlers = { machines, reading, openAll, switchTo }
+  if (scopeSnapshot.headerMachineID !== headerMachineID || scopeSnapshot.readingMachineID !== reading) {
+    scopeSnapshot = { headerMachineID, readingMachineID: reading }
+    notifyScopeListeners()
+  }
 }
 
 /** The single machine ID that the shared Cloud Session reader currently reads underneath fleet mode. */
@@ -47,15 +79,21 @@ export function enterBoardFleetMode(): void {
   }
 }
 
-/** Synchronize Cloud single-machine vs All-machines scope when switching console pages. */
+/**
+ * Synchronize Cloud single-machine vs All-machines scope when switching console pages.
+ * Only explicit in-app navigation (`hashOption !== false`) enters All-machines on Board;
+ * mount-time route sync (`hashOption === false`, e.g. after switching machines) keeps
+ * the machine the person just picked.
+ */
 export function syncCloudScopeForPage(
   to: string,
   focusCloudSessions: boolean,
+  hashOption: boolean | undefined,
   onLeaveCloudSessions?: () => void,
 ): void {
   if (focusCloudSessions && to !== "sessions" && to !== "work") {
     onLeaveCloudSessions?.()
-  } else if (to === "work" && !focusCloudSessions) {
+  } else if (to === "work" && !focusCloudSessions && hashOption !== false) {
     enterBoardFleetMode()
   }
 }

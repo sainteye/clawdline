@@ -3,7 +3,7 @@ import type * as W from "@clawdline/contract"
 import type { SessionRow } from "@clawdline/contract"
 import { choosesMachine, onScheduleFleet, scheduleFleet, type ScheduleFleet } from "../../cloud/schedule-machines.js"
 import { machineManager, watchMachineManager } from "../../cloud/machine-manager.js"
-import { focusedConsoleMachine } from "../../cloud/board-machine-switch.js"
+import { boardMachineScopeSnapshot, subscribeBoardMachineScope } from "../../cloud/board-machine-switch.js"
 import { useBotDirectory } from "../../project-assistants/open-bot.js"
 import { workProjectID } from "../../page-route.js"
 import { RefusalError } from "@clawdline/core"
@@ -357,10 +357,11 @@ export function useBoardFleetScope(): {
   const [otherMachines, setOtherMachines] = useState<{ counts: BoardMachineCount[]; unknown: boolean }>({ counts: [], unknown: false })
   const fleet = useSyncExternalStore(onScheduleFleet, scheduleFleet, scheduleFleet)
   const manager = useSyncExternalStore(watchMachineManager, machineManager, machineManager)
+  const publishedScope = useSyncExternalStore(subscribeBoardMachineScope, boardMachineScopeSnapshot, boardMachineScopeSnapshot)
   const multiMachine = choosesMachine(fleet)
-  const headerMachineID = multiMachine ? (manager?.headerMachine?.() ?? null) : null
+  const headerMachineID = multiMachine ? (publishedScope.headerMachineID ?? manager?.headerMachine?.() ?? null) : null
   const allMachinesMode = multiMachine && headerMachineID === null
-  const sessionsMachineID = headerMachineID ?? focusedConsoleMachine()
+  const sessionsMachineID = headerMachineID ?? publishedScope.readingMachineID
   const selectedMachine = useMemo(() => {
     if (!multiMachine || !headerMachineID) return null
     const match = fleet?.machines.find((m) => m.id === headerMachineID)

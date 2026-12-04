@@ -1965,7 +1965,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     prepareAllMachinesScope(CHOSEN + (who?.account ?? ""), location.hash)
     setFleetScope(true); setFleetTarget(null); listMachines()
   }
-  publishBoardMachineSwitch(quickMachines, openAllSessions, switchMachine, reading)
+  publishBoardMachineSwitch(quickMachines, openAllSessions, switchMachine, reading, headerMachine.current)
 
   /**
    * A Session that has just been started, now that its row names an execution.
