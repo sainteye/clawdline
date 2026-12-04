@@ -85,10 +85,15 @@ export async function loadOutput(source:SourceClient,q:W.ProjectAssistantOutputR
 }
 
 const attribute=(s:string)=>s.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;")
+/** Shared CSP for the inner artifact frame and every wrapper frame around it.
+ * Nested `about:srcdoc` documents inherit their parent's CSP and enforce the
+ * intersection, so outer wrappers must allow the same offline `data:`/`blob:`
+ * images and `data:` fonts as the inner document. */
+export const ARTIFACT_CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
 /** The trusted outer frame's policy rejects every navigation by its child.
  * Both frames have opaque origins, no app storage, popups, forms or top navigation.
  * Explicit links are offered by the app outside this frame after a real click. */
 export function artifactFrame(html:string):string {
-  const inner=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"><script>document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a[href],area[href]"))e.preventDefault()},true)</script>${html}`
-  return `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'none'; base-uri 'none'; form-action 'none'"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe title="Artifact content" sandbox="allow-scripts" srcdoc="${attribute(inner)}"></iframe>`
+  const inner=`<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><script>document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a[href],area[href]"))e.preventDefault()},true)</script>${html}`
+  return `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe title="Artifact content" sandbox="allow-scripts" srcdoc="${attribute(inner)}"></iframe>`
 }

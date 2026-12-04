@@ -8,7 +8,7 @@ import type {SourceClient} from "./client"
 import {errorCode} from "./client"
 import {catalogWord} from "../catalog"
 import {DOCUMENT_MAX_BYTES} from "../legacy/js/net/document-links.js"
-import {artifactFrame,loadOutput,sniffImageBlob} from "./outputs"
+import {ARTIFACT_CSP,artifactFrame,loadOutput,sniffImageBlob} from "./outputs"
 import {loadInput} from "./inputs"
 import type {LibraryItem} from "./library-items"
 import type {Words} from "./words"
@@ -100,7 +100,7 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
     if(!value||!artifact||source.current?.()===false)return
     // Untrusted HTML stays in TWO sandboxed opaque frames in the new tab too.
     const shell=document.implementation.createHTMLDocument(value.name),policy=shell.createElement("meta"),frame=shell.createElement("iframe")
-    policy.httpEquiv="Content-Security-Policy";policy.content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'none'; base-uri 'none'; form-action 'none'";shell.head.append(policy)
+    policy.httpEquiv="Content-Security-Policy";policy.content=ARTIFACT_CSP;shell.head.append(policy)
     const style=shell.createElement("style");style.textContent="html,body,iframe{margin:0;width:100%;height:100%;border:0}";shell.head.append(style)
     frame.setAttribute("sandbox","allow-scripts");frame.referrerPolicy="no-referrer";frame.title=value.name;frame.srcdoc=artifactFrame(value.html);shell.body.append(frame)
     const url=URL.createObjectURL(new Blob(["<!doctype html>"+shell.documentElement.outerHTML],{type:"text/html"}));tabURLs.current.push(url)

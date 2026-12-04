@@ -2,7 +2,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {INLINE_IMAGE_BYTES,inlineImageType,loadOutput,outputMetadata,sniffImageBlob,sniffImageBytes} from "./outputs.ts"
+import {ARTIFACT_CSP,INLINE_IMAGE_BYTES,artifactFrame,inlineImageType,loadOutput,outputMetadata,sniffImageBlob,sniffImageBytes} from "./outputs.ts"
 import {errorCode} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}
@@ -88,4 +88,30 @@ test("image byte sniffing detects safe raster formats even without a trailing ex
   const loaded=await loadOutput(f.source,q,new AbortController().signal)
   assert.equal(loaded.blob.type,"image/jpeg")
   assert.equal(await sniffImageBlob(loaded.blob),"image/jpeg")
+})
+
+test("artifactFrame outer and inner CSPs both allow offline data/blob images and data fonts while blocking network and navigation",()=>{
+  const unescapeAttr=(s:string)=>s.replaceAll("&lt;","<").replaceAll("&quot;",'"').replaceAll("&amp;","&")
+  const cspOf=(doc:string)=>{
+    const match=doc.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)
+    assert.ok(match,"missing CSP meta tag")
+    return match[1]
+  }
+  const outer=artifactFrame('<img src="data:image/png;base64,AA==">')
+  const srcdoc=outer.match(/srcdoc="([^"]+)"/)
+  assert.ok(srcdoc,"missing inner srcdoc attribute")
+  const inner=unescapeAttr(srcdoc[1])
+  for(const policy of [ARTIFACT_CSP,cspOf(outer),cspOf(inner)]){
+    const directives=new Map(policy.split(";").map(part=>part.trim()).filter(Boolean).map(part=>{
+      const [name,...values]=part.split(/\s+/)
+      return [name,values.join(" ")]
+    }))
+    assert.equal(directives.get("default-src"),"'none'")
+    assert.equal(directives.get("img-src"),"data: blob:")
+    assert.equal(directives.get("font-src"),"data:")
+    assert.equal(directives.get("connect-src"),"'none'")
+    assert.equal(directives.get("frame-src"),"'none'")
+    assert.equal(directives.get("form-action"),"'none'")
+    assert.equal(directives.get("base-uri"),"'none'")
+  }
 })
