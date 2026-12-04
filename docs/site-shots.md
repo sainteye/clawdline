@@ -58,6 +58,7 @@ missing, and prints how many it wrote otherwise. Without `SITE_SHOTS` the tests 
 | `cloud` | `site-shots-cloud.e2e.ts`, a stand-in daemon and the macOS app's local pairing bridge (`window.webkit.messageHandlers.clawdlinePairLocal`) answering for an invented machine; `site-shots-copilot.e2e.ts`, the voice film's story, voices and Realtime stand-in (`tools/copilot-demo`) | `docs/cloud/{en,zh-tw}-{connect,pair-qr}.png`, `docs/cloud/{en,zh-tw}-copilot-{call,bubble,send}.png` | `connect` 909 × 730 and `pair-qr` 909 × 1290: a 454.5 × 365 (645) CSS-pixel clip of the Remote area's pairing column at 2×; `copilot-bubble` and `copilot-send` 1600 × 900 at 1×; `copilot-call` the call sheet alone at 2× (960 × 1600) |
 | `pairing` | `site-shots-cloud.e2e.ts`, the same stand-in and bridge (the machine not yet connected for `connect`), and an invented push subscription for this browser | `images/docs/pairing/v213/{connect,settings,notifications}-{en,zh-Hant}.jpg`, `images/docs/pairing/remote-20261029/settings-{en,zh-Hant}.jpg` | at 1×: `connect` 400 wide, `settings` 338 wide and `notifications` 318 wide, each as tall as its card; `remote-20261029/settings` the whole page in a 1200 × 1450 window |
 | `setup` | `site-shots-setup.e2e.ts`: the wizard pages are `src/setup/capture.tsx` (the real wizard components with sample data; the page `web/console/setup-capture.html` loads it under `npm run dev`) bundled with esbuild; `entry` is the built console against a stand-in daemon for a new machine | `images/docs/setup/app/wizard-{app,browser,phone-apple,phone-android}-{en,zh-Hant}.png`, `images/docs/setup/app/entry-{en,zh-Hant}.png` | wizard pages 680 × 600 at 2× (1360 × 1200); `entry` 1280 × 673 at 2× (2560 × 1346) |
+| `blog` | `site-shots-blog.e2e.ts`: the built console against a stand-in daemon with invented Sessions | `blog/what-clawdline-is/session-states.{en,zh-TW}.png`, `blog/heavy-work-callback/callback-{waiting,finished}.zh-TW.png` (that post is Chinese only, so its English run takes nothing) | `session-states` 516 wide at 2× (1032 × 616); `callback-waiting` 780 × 240; `callback-finished` 764 × 370 |
 | `first-session` | `site-shots-first-session.e2e.ts`, a stand-in daemon with an invented `~/code/demo-app` | `docs/first-session/{en,zh-tw}-step-{1..5}.png` | steps 1–4: 1600 × 1025 window at 1×; step 5: the conversation pane narrowed to 800 CSS pixels, at 2× (1600 × 1336) |
 
 Scenes:
@@ -112,6 +113,15 @@ Scenes:
   showed the list still loading and a warning that a pass did not finish; this one shows the
   empty machine's "Add a Project first".
 
+- `blog-session-states` — three rows: a Claude Code Session waiting on a menu, a Codex Session
+  working, and a Codex Session whose turn was reported. The old picture showed each row's folder,
+  terminal and a Child badge; the current list shows "tmux" and the time instead, and the third
+  row now reads "Turn reported" where it read "Delivered; review or integration may remain".
+- `blog-callback-waiting` / `blog-callback-finished` — a Session whose Go tests are out with a
+  heavy-work callback, then the callback's "Task finished" notice. The row no longer shows the
+  "main session · 2" badge or the "?" mark the old picture had; the reply is shorter so it fits
+  one line at the old width.
+
 ### What makes a capture fail
 
 `capture()` in `site-shots-harness.ts` fails the scene, and so the script, when:
@@ -133,8 +143,7 @@ so it replaces `about:blank` there.
 ### Not covered yet
 
 These website pictures still have no capture here: `docs/voice-copilot/{en,zh-tw}-call.png`, `voice/` (frames of the voice films),
-`images/docs/pairing/v213/{browser-code,fingerprints,scan}-*` (the hosted console's own dialogs), `blog/what-clawdline-is/session-states.*`, `blog/heavy-work-callback/` and
-`blog/what-bots-are-for/{bot-requests,charter-history,charter-v30-workflow}.*`. The four voice films
+`images/docs/pairing/v213/{browser-code,fingerprints,scan}-*` (the hosted console's own dialogs), `blog/what-bots-are-for/{bot-requests,charter-history,charter-v30-workflow}.*`. The four voice films
 need `tools/copilot-demo.sh` and the recording-only presentation adapter `docs/copilot-demo.md`
 mentions, which is not in this repository.
 

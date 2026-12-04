@@ -177,7 +177,9 @@ export async function capture(page: Page, scene: SceneName, options: ShotOptions
   const format = options.format ?? "png"
   const { data } = await page.send("Page.captureScreenshot", { format, ...(format === "jpeg" ? { quality: options.quality ?? 82 } : {}),
     ...(options.clip ? { clip: { ...options.clip, scale: 1 } } : {}) })
-  const file = join(SITE_SHOTS, sitePath(scene))
+  const path = sitePath(scene)
+  assert.ok(path, scene + ": the website has no picture for this language")
+  const file = join(SITE_SHOTS, path)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, Buffer.from(data, "base64"))
 }
