@@ -4,11 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -198,24 +194,9 @@ func (p *installedCodex) prepareWithAdapter(ctx context.Context, b pa.Bot, load 
 	if on {
 		return Configuration{}, caps, none, refusal(pa.MemoryIsolationUnverified, "codex_memories_enabled")
 	}
-	root := filepath.Join(state, "project-assistants", "runtime")
-	if e = os.MkdirAll(root, 0700); e != nil {
-		return Configuration{}, caps, none, refusal(pa.Invalid, "native_state")
-	}
-	scope, _ := json.Marshal(struct {
-		Key     pa.BotKey
-		Project pa.ProjectScope
-	}{b.Key, b.Project})
-	sum := sha256.Sum256(scope)
-	owned, e := os.MkdirTemp(root, hex.EncodeToString(sum[:])+"-")
+	_, tmp, cleanup, e := allocateRuntimeDir(state, b)
 	if e != nil {
-		return Configuration{}, caps, none, refusal(pa.Invalid, "native_state")
-	}
-	cleanup := func() { _ = os.RemoveAll(owned) }
-	tmp := filepath.Join(owned, "tmp")
-	if e = os.Mkdir(tmp, 0700); e != nil {
-		cleanup()
-		return Configuration{}, caps, none, refusal(pa.Invalid, "native_state")
+		return Configuration{}, caps, none, e
 	}
 	environment := append(base, "TMPDIR="+tmp, "CODEX_PATH="+i.tools.CLI)
 	caps.CLIVersion, caps.AdapterVersion = i.tools.CLIVersion, CodexAdapterVersion

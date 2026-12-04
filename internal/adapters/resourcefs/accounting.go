@@ -29,6 +29,10 @@ func (r *Root) Measure(ctx context.Context, resource taskresource.Resource) (Sna
 		return Snapshot{}, err
 	}
 	out := Snapshot{Measured: true, AllocationKnown: true}
+	limit := taskresource.FilesLimit
+	if resource.Owner.Kind == "shared_go" && resource.Class == taskresource.Cache {
+		limit = taskresource.SharedGoBuildScanFilesLimit
+	}
 	err = fs.WalkDir(dir.FS(), ".", func(path string, _ fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -37,7 +41,7 @@ func (r *Root) Measure(ctx context.Context, resource taskresource.Resource) (Sna
 			return accountingEntryError(path, walkErr)
 		}
 		out.Files++
-		if out.Files > taskresource.FilesLimit {
+		if out.Files > limit {
 			return ErrInventoryIncomplete
 		}
 		st, err := dir.Lstat(path)

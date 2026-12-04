@@ -28,6 +28,13 @@ const (
 	// DiskSourceScanFilesLimit bounds each largest-source measurement that
 	// accompanies a low-disk notice; a larger tree is reported as unmeasured.
 	DiskSourceScanFilesLimit = 2_000_000
+	// SharedGoBuildScanFilesLimit bounds read-only Lstat measurement and online
+	// LRU trimming of a managed shared_go go-build cache without computing a
+	// whole-tree digest.
+	SharedGoBuildScanFilesLimit = 2_000_000
+	// SharedGoBuildProtectSecondsLimit keeps recently used entries in an online
+	// shared_go go-build cache (Go refreshes entry mtimes at most hourly).
+	SharedGoBuildProtectSecondsLimit = 2 * 60 * 60
 )
 
 // AdmissionMeasurementAttemptsLimit includes the original scan and one retry

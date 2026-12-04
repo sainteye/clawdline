@@ -4,16 +4,372 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
 var goCacheEntry = regexp.MustCompile(`^go-build/[0-9a-f]{2}/[0-9a-f]{64}-[ad]$`)
+var goBuildBucket = regexp.MustCompile(`^[0-9a-f]{2}$`)
+var goBuildEntry = regexp.MustCompile(`^[0-9a-f]{64}-[ad]$`)
 var goModuleVersion = regexp.MustCompile(`^[^@]+@v[0-9]`)
+
+// SharedGoBuildMeasurement reports read-only Lstat accounting for a managed
+// shared_go go-build directory without computing a whole-tree digest.
+type SharedGoBuildMeasurement struct {
+	Snapshot   Snapshot
+	LowerBound bool
+	Unknown    int64
+}
+
+// SharedGoTrimReport reports what an online shared_go go-build trim removed
+// and skipped. It never removes go-mod or follows links.
+type SharedGoTrimReport struct {
+	Removed        Snapshot
+	RemovedFiles   int64
+	SkippedFiles   int64
+	ProtectedFiles int64
+	UnknownFiles   int64
+	LowerBound     bool
+}
+
+type onlineGoEntry struct {
+	relPath string
+	info    os.FileInfo
+	size    Snapshot
+}
+
+// MeasureSharedGoBuild counts files under go-build via Lstat up to maxFiles
+// (defaulting to SharedGoBuildScanFilesLimit). Exceeding maxFiles sets
+// LowerBound=true and returns the measured bytes so far rather than failing.
+func (r *Root) MeasureSharedGoBuild(ctx context.Context, resource taskresource.Resource, maxFiles int64) (SharedGoBuildMeasurement, error) {
+	if resource.Owner.Kind != "shared_go" || resource.Class != taskresource.Cache {
+		return SharedGoBuildMeasurement{}, ErrUnsafe
+	}
+	dir, err := r.verified(resource)
+	if err != nil {
+		return SharedGoBuildMeasurement{}, err
+	}
+	defer dir.Close()
+	m, _, err := scanSharedGoBuild(ctx, dir, maxFiles, false)
+	return m, err
+}
+
+// TrimSharedGoBuildOnline trims recognized regular files (`xx/<64-hex>-[ad]`)
+// inside a managed shared_go go-build directory while consumers may still be
+// active. Entries used within protect (typically 2 hours) stay untouched;
+// concurrent changes to individual entries are skipped rather than aborting
+// the batch. go-mod is never touched by this path.
+func (r *Root) TrimSharedGoBuildOnline(
+	ctx context.Context,
+	resource taskresource.Resource,
+	budget int64,
+	protect time.Duration,
+	now time.Time,
+	maxFiles int64,
+	authorize func() (bool, error),
+) (SharedGoTrimReport, error) {
+	if resource.Owner.Kind != "shared_go" || resource.Class != taskresource.Cache || budget < 0 || protect < 0 || authorize == nil {
+		return SharedGoTrimReport{}, ErrUnsafe
+	}
+	dir, err := r.verified(resource)
+	if err != nil {
+		return SharedGoTrimReport{}, err
+	}
+	defer dir.Close()
+	m, entries, err := scanSharedGoBuild(ctx, dir, maxFiles, true)
+	if err != nil {
+		return SharedGoTrimReport{}, err
+	}
+	rep := SharedGoTrimReport{
+		Removed:      Snapshot{AllocationKnown: true},
+		UnknownFiles: m.Unknown,
+		LowerBound:   m.LowerBound,
+	}
+	used := m.Snapshot.Logical
+	if m.Snapshot.AllocationKnown {
+		used = m.Snapshot.Allocated
+	}
+	if used <= budget {
+		if m.LowerBound {
+			return rep, ErrInventoryIncomplete
+		}
+		return rep, nil
+	}
+	buildDir, rootInfo, err := openSharedGoBuildDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return rep, nil
+		}
+		return rep, err
+	}
+	defer buildDir.Close()
+
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].info.ModTime().Equal(entries[j].info.ModTime()) {
+			return entries[i].relPath < entries[j].relPath
+		}
+		return entries[i].info.ModTime().Before(entries[j].info.ModTime())
+	})
+	cutoff := now.Add(-protect)
+	authorizeOnce := func() (bool, error) {
+		if authorize == nil {
+			return true, nil
+		}
+		allowed, err := authorize()
+		authorize = nil
+		return allowed, err
+	}
+	for _, entry := range entries {
+		if used <= budget {
+			break
+		}
+		if err := ctx.Err(); err != nil {
+			return rep, err
+		}
+		if !entry.info.ModTime().Before(cutoff) {
+			rep.ProtectedFiles++
+			continue
+		}
+		currentInfo, err := buildDir.Lstat(entry.relPath)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				rep.SkippedFiles++
+				continue
+			}
+			return rep, err
+		}
+		if !currentInfo.Mode().IsRegular() || !sameFilesystem(rootInfo, currentInfo) {
+			rep.UnknownFiles++
+			continue
+		}
+		if !currentInfo.ModTime().Before(cutoff) {
+			rep.ProtectedFiles++
+			continue
+		}
+		if !os.SameFile(entry.info, currentInfo) || entry.info.Size() != currentInfo.Size() || !entry.info.ModTime().Equal(currentInfo.ModTime()) {
+			rep.SkippedFiles++
+			continue
+		}
+		if allowed, err := authorizeOnce(); err != nil || !allowed {
+			return rep, err
+		}
+		if err := r.current(); err != nil {
+			return rep, err
+		}
+		if err := buildDir.Remove(entry.relPath); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				rep.SkippedFiles++
+				continue
+			}
+			return rep, err
+		}
+		rep.RemovedFiles++
+		rep.Removed.Logical += entry.size.Logical
+		rep.Removed.Allocated += entry.size.Allocated
+		rep.Removed.AllocationKnown = rep.Removed.AllocationKnown && entry.size.AllocationKnown
+		n := entry.size.Logical
+		if m.Snapshot.AllocationKnown {
+			n = entry.size.Allocated
+		}
+		used -= n
+	}
+	return rep, nil
+}
+
+func openSharedGoBuildDir(dir *os.Root) (*os.Root, os.FileInfo, error) {
+	base, err := dir.Stat(".")
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := dir.Lstat("go-build")
+	if err != nil {
+		return nil, nil, err
+	}
+	if !st.IsDir() || st.Mode()&os.ModeSymlink != 0 || !sameFilesystem(base, st) {
+		return nil, nil, ErrUnsafe
+	}
+	buildDir, err := dir.OpenRoot("go-build")
+	if err != nil {
+		return nil, nil, err
+	}
+	opened, err := buildDir.Stat(".")
+	if err != nil || !os.SameFile(st, opened) || !sameFilesystem(base, opened) {
+		buildDir.Close()
+		return nil, nil, ErrChanged
+	}
+	return buildDir, opened, nil
+}
+
+func scanSharedGoBuild(ctx context.Context, dir *os.Root, maxFiles int64, collect bool) (SharedGoBuildMeasurement, []onlineGoEntry, error) {
+	if maxFiles <= 0 {
+		maxFiles = taskresource.SharedGoBuildScanFilesLimit
+	}
+	out := SharedGoBuildMeasurement{
+		Snapshot: Snapshot{Measured: true, AllocationKnown: true},
+	}
+	buildDir, rootInfo, err := openSharedGoBuildDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return out, nil, nil
+		}
+		return SharedGoBuildMeasurement{}, nil, err
+	}
+	defer buildDir.Close()
+
+	topFile, err := buildDir.Open(".")
+	if err != nil {
+		return SharedGoBuildMeasurement{}, nil, err
+	}
+	topEntries, err := topFile.ReadDir(-1)
+	topFile.Close()
+	if err != nil {
+		return SharedGoBuildMeasurement{}, nil, err
+	}
+	sort.Slice(topEntries, func(i, j int) bool { return topEntries[i].Name() < topEntries[j].Name() })
+
+	var candidates []onlineGoEntry
+	var scanned int64
+	addFile := func(st os.FileInfo) error {
+		n := st.Size()
+		a, known := allocatedBytes(st)
+		if n < 0 || a < 0 || out.Snapshot.Logical > math.MaxInt64-n || out.Snapshot.Allocated > math.MaxInt64-a {
+			return ErrUnsafe
+		}
+		out.Snapshot.Logical += n
+		out.Snapshot.Allocated += a
+		out.Snapshot.AllocationKnown = out.Snapshot.AllocationKnown && known
+		return nil
+	}
+
+	for _, top := range topEntries {
+		if err := ctx.Err(); err != nil {
+			return SharedGoBuildMeasurement{}, nil, err
+		}
+		name := top.Name()
+		st, err := buildDir.Lstat(name)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return SharedGoBuildMeasurement{}, nil, err
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			out.Unknown++
+			continue
+		}
+		if !sameFilesystem(rootInfo, st) {
+			return SharedGoBuildMeasurement{}, nil, ErrUnsafe
+		}
+		if !st.IsDir() {
+			if !st.Mode().IsRegular() {
+				out.Unknown++
+				continue
+			}
+			scanned++
+			if scanned > maxFiles {
+				out.LowerBound = true
+				return out, candidates, nil
+			}
+			out.Snapshot.Files++
+			if err := addFile(st); err != nil {
+				return SharedGoBuildMeasurement{}, nil, err
+			}
+			continue
+		}
+		if !goBuildBucket.MatchString(name) {
+			out.Unknown++
+			continue
+		}
+		hitBound, err := scanSharedGoBuildBucket(ctx, buildDir, rootInfo, name, maxFiles, collect, &scanned, &out, &candidates, addFile)
+		if err != nil {
+			return SharedGoBuildMeasurement{}, nil, err
+		}
+		if hitBound {
+			out.LowerBound = true
+			return out, candidates, nil
+		}
+	}
+	return out, candidates, nil
+}
+
+func scanSharedGoBuildBucket(
+	ctx context.Context,
+	buildDir *os.Root,
+	rootInfo os.FileInfo,
+	name string,
+	maxFiles int64,
+	collect bool,
+	scanned *int64,
+	out *SharedGoBuildMeasurement,
+	candidates *[]onlineGoEntry,
+	addFile func(os.FileInfo) error,
+) (bool, error) {
+	bucketFile, err := buildDir.Open(name)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	bucketEntries, err := bucketFile.ReadDir(-1)
+	bucketFile.Close()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	for _, f := range bucketEntries {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		rel := name + "/" + f.Name()
+		info, err := buildDir.Lstat(rel)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return false, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			if info.Mode()&os.ModeSymlink == 0 && !sameFilesystem(rootInfo, info) {
+				return false, ErrUnsafe
+			}
+			out.Unknown++
+			continue
+		}
+		if !sameFilesystem(rootInfo, info) {
+			return false, ErrUnsafe
+		}
+		*scanned++
+		if *scanned > maxFiles {
+			return true, nil
+		}
+		out.Snapshot.Files++
+		if err := addFile(info); err != nil {
+			return false, err
+		}
+		if !goBuildEntry.MatchString(f.Name()) {
+			out.Unknown++
+			continue
+		}
+		if collect {
+			a, known := allocatedBytes(info)
+			*candidates = append(*candidates, onlineGoEntry{
+				relPath: rel,
+				info:    info,
+				size:    Snapshot{Logical: info.Size(), Allocated: a, AllocationKnown: known},
+			})
+		}
+	}
+	return false, nil
+}
 
 func (r *Root) GoCachePath(resource taskresource.Resource) (string, error) {
 	if resource.Owner.Kind != "shared_go" || resource.Class != taskresource.Cache {
