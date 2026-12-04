@@ -16,6 +16,7 @@ const blog = (post: string, scene: string) => pair(`blog/${post}/${scene}.en.png
 const feature = (scene: string) => pair(`features/${scene}-en.png`, `features/${scene}-zh-Hant.png`)
 const firstSession = (step: number) => pair(`docs/first-session/en-step-${step}.png`, `docs/first-session/zh-tw-step-${step}.png`)
 const pairing = (dir: string, scene: string) => pair(`images/docs/pairing/${dir}/${scene}-en.jpg`, `images/docs/pairing/${dir}/${scene}-zh-Hant.jpg`)
+const setupApp = (scene: string) => pair(`images/docs/setup/app/${scene}-en.png`, `images/docs/setup/app/${scene}-zh-Hant.png`)
 const cloudDoc = (scene: string) => pair(`docs/cloud/en-${scene}.png`, `docs/cloud/zh-tw-${scene}.png`)
 
 /**
@@ -47,6 +48,11 @@ export const SITE_FILES = {
   "pairing-connect": { group: "pairing", files: pairing("v213", "connect") },
   "pairing-settings": { group: "pairing", files: pairing("v213", "settings") },
   "pairing-notifications": { group: "pairing", files: pairing("v213", "notifications") },
+  "setup-wizard-app": { group: "setup", files: setupApp("wizard-app") },
+  "setup-wizard-browser": { group: "setup", files: setupApp("wizard-browser") },
+  "setup-wizard-phone-apple": { group: "setup", files: setupApp("wizard-phone-apple") },
+  "setup-wizard-phone-android": { group: "setup", files: setupApp("wizard-phone-android") },
+  "setup-entry": { group: "setup", files: setupApp("entry") },
   "pairing-remote-settings": { group: "pairing", files: pairing("remote-20261029", "settings") },
 } as const satisfies Record<string, { group: string; files: Record<Lang, string> }>
 

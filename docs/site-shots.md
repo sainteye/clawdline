@@ -57,6 +57,7 @@ missing, and prints how many it wrote otherwise. Without `SITE_SHOTS` the tests 
 | `bots` | `site-shots-bots.e2e.ts`, the Bots window's own synthetic fixture (`src/project-assistants/fixtures.ts`) bundled with esbuild, arranged with `BOTS_STORY` | `bots/bots-mention-routine-*.jpg`, `bots/bots-phone-mention-routine-*.jpg` | 1440 × 900 at 2× (2880 × 1800); phone 390 wide, top 750 CSS pixels (780 × 1500); JPEG quality 82 |
 | `cloud` | `site-shots-cloud.e2e.ts`, a stand-in daemon and the macOS app's local pairing bridge (`window.webkit.messageHandlers.clawdlinePairLocal`) answering for an invented machine; `site-shots-copilot.e2e.ts`, the voice film's story, voices and Realtime stand-in (`tools/copilot-demo`) | `docs/cloud/{en,zh-tw}-{connect,pair-qr}.png`, `docs/cloud/{en,zh-tw}-copilot-{call,bubble,send}.png` | `connect` 909 × 730 and `pair-qr` 909 × 1290: a 454.5 × 365 (645) CSS-pixel clip of the Remote area's pairing column at 2×; `copilot-bubble` and `copilot-send` 1600 × 900 at 1×; `copilot-call` the call sheet alone at 2× (960 × 1600) |
 | `pairing` | `site-shots-cloud.e2e.ts`, the same stand-in and bridge (the machine not yet connected for `connect`), and an invented push subscription for this browser | `images/docs/pairing/v213/{connect,settings,notifications}-{en,zh-Hant}.jpg`, `images/docs/pairing/remote-20261029/settings-{en,zh-Hant}.jpg` | at 1×: `connect` 400 wide, `settings` 338 wide and `notifications` 318 wide, each as tall as its card; `remote-20261029/settings` the whole page in a 1200 × 1450 window |
+| `setup` | `site-shots-setup.e2e.ts`: the wizard pages are `src/setup/capture.tsx` (the real wizard components with sample data; the page `web/console/setup-capture.html` loads it under `npm run dev`) bundled with esbuild; `entry` is the built console against a stand-in daemon for a new machine | `images/docs/setup/app/wizard-{app,browser,phone-apple,phone-android}-{en,zh-Hant}.png`, `images/docs/setup/app/entry-{en,zh-Hant}.png` | wizard pages 680 × 600 at 2× (1360 × 1200); `entry` 1280 × 673 at 2× (2560 × 1346) |
 | `first-session` | `site-shots-first-session.e2e.ts`, a stand-in daemon with an invented `~/code/demo-app` | `docs/first-session/{en,zh-tw}-step-{1..5}.png` | steps 1–4: 1600 × 1025 window at 1×; step 5: the conversation pane narrowed to 800 CSS pixels, at 2× (1600 × 1336) |
 
 Scenes:
@@ -101,6 +102,16 @@ Scenes:
   they need the hosted console build and a signed-in Cloud account, which no fixture here
   provides, so they have no capture.
 
+- `setup-wizard-*` — the wizard's app, browser and phone pages; the QR carries
+  `SAMPLE_PAIRING_LINK`, which pairs nothing, and the wall clock is fixed. The app page now reads
+  "Sign in to Clawdline App" with "Sign in with GitHub" and a third step "Enable this app", where
+  the old picture read "Connect your account", "Connect with GitHub" and "Pair the Mac app".
+- `setup-entry` — a new machine (no Project, Cloud off) with the header's "Setup 0/3" chip. The
+  wizard opens by itself on such a machine, so the capture closes it first; the stand-in says
+  this browser is the machine's owner (`local_owner`), which the chip requires. The old picture
+  showed the list still loading and a warning that a pass did not finish; this one shows the
+  empty machine's "Add a Project first".
+
 ### What makes a capture fail
 
 `capture()` in `site-shots-harness.ts` fails the scene, and so the script, when:
@@ -122,9 +133,7 @@ so it replaces `about:blank` there.
 ### Not covered yet
 
 These website pictures still have no capture here: `docs/voice-copilot/{en,zh-tw}-call.png`, `voice/` (frames of the voice films),
-`images/docs/pairing/v213/{browser-code,fingerprints,scan}-*` (the hosted console's own dialogs), `images/docs/setup/app/`
-(`web/console/setup-capture.html` draws the eight wizard pages; nothing draws `entry-*`),
-`blog/what-clawdline-is/session-states.*`, `blog/heavy-work-callback/` and
+`images/docs/pairing/v213/{browser-code,fingerprints,scan}-*` (the hosted console's own dialogs), `blog/what-clawdline-is/session-states.*`, `blog/heavy-work-callback/` and
 `blog/what-bots-are-for/{bot-requests,charter-history,charter-v30-workflow}.*`. The four voice films
 need `tools/copilot-demo.sh` and the recording-only presentation adapter `docs/copilot-demo.md`
 mentions, which is not in this repository.
