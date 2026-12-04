@@ -6,7 +6,7 @@ import {authorized,errorCode,failure,type SourceClient} from "./client"
 import {memoryOutcomeUnknown} from "./chat-outcome"
 import {WorkspaceDialog} from "./WorkspaceDialog"
 import {DiscoveryArrows,DiscoveryEvidence} from "./DiscoveryEvidence"
-import {DiscoveryHistory,DiscoveryPageControls,type DiscoveryPanel} from "./DiscoveryHistory"
+import {DiscoveryHistory,DiscoveryPageControls,DiscoverySkeleton,type DiscoveryPanel} from "./DiscoveryHistory"
 import {InboxIcon} from "./DiscoveryIcon"
 import {discoveryWord as tr} from "./discovery-copy"
 import {useDiscoveryPage,useDiscoveryRead} from "./discovery-reads"
@@ -108,8 +108,9 @@ function DiscoveryProjectWorkspace({source,current,botKey,writable,projects,proj
           <nav aria-label={tr("types")}>{[undefined,...findingTypes].map(item=>
             <button key={item??"all"} type="button" className="pa-pill" aria-pressed={type===item}
               onClick={()=>{setType(item);setSelected("");setReason(null);setSide("before")}}>{tr(item??"all")}</button>)}</nav>
-          {Object.entries(groups).map(([group,page])=><section key={group}>
+          {Object.entries(groups).map(([group,page])=>group!=="pending"&&!page.items.length&&!page.error?null:<section key={group}>
             <h3>{tr(group)}{group==="pending"&&projectPending>0&&!type?<span>{projectPending}</span>:null}</h3>
+            {group==="pending"&&page.loaded&&!page.items.length&&<p className="pa-discovery-none">{tr("nonePending")}</p>}
             {page.items.map(item=><button key={item.id} type="button" className="pa-discovery-row" aria-current={row?.id===item.id||undefined}
               onClick={()=>pick(item.id)}><strong>{item.title}</strong><small>{item.state==="pending"&&!item.revisit?
                 tr(item.finding.type)+" · "+tr(item.finding.size):
@@ -121,7 +122,7 @@ function DiscoveryProjectWorkspace({source,current,botKey,writable,projects,proj
         </aside>
         {panel?<DiscoveryHistory panel={panel} project={project} round={latestRound} read={read} revision={revision} close={back} writable={writable} mutate={mutate}/>:(
           <FindingDetail source={source} machine={botKey.machine_id} row={row} position={position+1} total={rows.length}
-            move={move} back={back} side={side} setSide={setSide} loading={pending.busy} undo={undo} undoAccept={undoAccept}
+            move={move} back={back} side={side} setSide={setSide} loading={pending.initial} undo={undo} undoAccept={undoAccept}
             reason={reason} setReason={setReason} dontRaise={dontRaise} setDontRaise={setDontRaise} decide={decide}
             busy={busy} writable={writable} projectName={projectName}/>
         )}
@@ -204,7 +205,7 @@ function FindingDetail({source,machine,row,position,total,move,back,side,setSide
         <DiscoveryEvidence key={item} side={item} value={parts[item]} title={tr(item)} round={parts.round_id} machine={machine} source={source}/>)}</div>
       <p><strong>{tr("source")}</strong> {parts.source}</p>
     </div>
-  </>:<p className="pa-discovery-empty">{tr(loading?"loading":"empty")}</p>}
+  </>:loading?<DiscoverySkeleton rows={4} className="pa-discovery-skeleton pa-discovery-detail-skeleton"/>:<p className="pa-discovery-empty">{tr("empty")}</p>}
   {(undo||row?.state==="pending")&&<footer className="pa-discovery-judge">
     {undo&&<div className="pa-discovery-undo" role="status">{tr("workCreated")} <button type="button" disabled={busy||!writable} onClick={()=>void undoAccept()}>{tr("undo")}</button></div>}
     {row?.state==="pending"&&reason===null&&<div>

@@ -13,14 +13,18 @@ export function useDiscoveryRead(source:SourceClient,current:()=>readonly Source
 }
 
 export function useDiscoveryPage<T extends {id:string}>(read:DiscoveryRead,q:DiscoveryQuery,revision:number,active=true) {
-  const key=active?JSON.stringify([identityOf(read),q,revision]):null
-  const result=useRead(key,signal=>read<DiscoveryPage<T>>(q,signal))
+  // A new revision rereads the same query: its rows stay on screen until the
+  // answer replaces them. A different query never shows the previous rows.
+  const query=JSON.stringify([identityOf(read),q])
+  const key=active?JSON.stringify([query,revision]):null
+  const result=useRead(key,async signal=>({query,...await read<DiscoveryPage<T>>(q,signal)}),{keep:true})
+  const data=result.data?.query===query?result.data:undefined
   const control=useRef<AbortController|null>(null)
   const [pending,setPending]=useState<string|null>(null)
   const [nextError,setNextError]=useState<string|null>(null)
   useEffect(()=>()=>control.current?.abort(),[key])
   const more=async()=>{
-    const offset=result.data?.next
+    const offset=data?.next
     if(!key||!offset||control.current&&!control.current.signal.aborted)return
     const next=new AbortController()
     control.current=next
@@ -29,9 +33,9 @@ export function useDiscoveryPage<T extends {id:string}>(read:DiscoveryRead,q:Dis
       const page=await read<DiscoveryPage<T>>(typeof offset==="string"?{...q,cursor:offset}:{...q,offset},next.signal)
       if(next.signal.aborted)return
       result.replace(old=>{
-        const merged=new Map(old?.items.map(item=>[item.id,item]))
+        const merged=new Map(old?.query===query?old.items.map(item=>[item.id,item]):[])
         for(const item of page.items)merged.set(item.id,item)
-        return {items:[...merged.values()],next:page.next}
+        return {query,items:[...merged.values()],next:page.next}
       })
     }catch{
       if(!next.signal.aborted)setNextError(key)
@@ -40,7 +44,9 @@ export function useDiscoveryPage<T extends {id:string}>(read:DiscoveryRead,q:Dis
       if(control.current===next)control.current=null
     }
   }
-  return {items:result.data?.items??[],busy:result.status==="loading"||pending!==null&&pending===key,
-    error:result.status==="failed"||nextError!==null&&nextError===key,hasMore:!!result.data?.next,next:more,
+  const loading=result.status==="loading"
+  return {items:data?.items??[],loaded:!!data,initial:loading&&!data,
+    busy:loading&&!data||pending!==null&&pending===key,
+    error:result.status==="failed"||nextError!==null&&nextError===key,hasMore:!!data?.next,next:more,
     retry:()=>{if(nextError===key)void more();else void result.refresh()}}
 }

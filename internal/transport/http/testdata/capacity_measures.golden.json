@@ -585,6 +585,11 @@
     "Note": true
   },
   {
+    "Name": "bots.discovery_inbox_page_rows",
+    "Known": true,
+    "Note": true
+  },
+  {
     "Name": "bots.discovery_page_rows",
     "Known": true,
     "Note": true
