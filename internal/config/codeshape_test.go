@@ -609,7 +609,7 @@ func TestDomainDoesNotImportSQLite(t *testing.T) {
 			if unqErr != nil {
 				continue
 			}
-			if target == "database/sql" || target == "modernc.org/sqlite" || strings.Contains(target, "sqlite") {
+			if target == "database/sql" || strings.HasPrefix(target, "database/sql/") || strings.Contains(target, "sqlite") {
 				violations = append(violations, fmt.Sprintf("%s imports %s", filepath.ToSlash(rel), target))
 			}
 		}

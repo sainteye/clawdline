@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -265,5 +266,94 @@ func TestExistingForeignPageSizeIsRefusedWithoutModifyingFile(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("refusal modified foreign database file: %v", err)
+	}
+}
+
+func TestSQLiteFullTriggersEmergencyPruneAndCommitsRetryOnce(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	limits := refusalmetrics.HardLimits()
+	// Keep row limits high so normal prune does not evict before max_page_count
+	// genuinely triggers SQLITE_FULL on a 40 KiB store ceiling (10 x 4 KiB pages).
+	limits["store"] = 40 * 1024
+	limits["bucket_rows"] = 50000
+	limits["recent_rows"] = 2000
+
+	raw, err := Open(dir, limits)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	st := raw.(*Store)
+	defer st.Close()
+
+	// Fill pages directly via writeBatch until the next write genuinely returns SQLITE_FULL.
+	ctx := context.Background()
+	pad := strings.Repeat("x", 180)
+	seeded := 0
+	var fullBatch []refusalmetrics.Event
+	for i := 0; i < 400; i++ {
+		e := refusalmetrics.Event{
+			At:      now.Add(time.Duration(i-400) * time.Second),
+			Source:  refusalmetrics.SourceHTTP,
+			Kind:    refusalmetrics.KindPermissionDenied,
+			Status:  403,
+			Code:    "forbidden",
+			Target:  fmt.Sprintf("POST /v1/fill/%04d/%s", i, pad),
+			Caller:  "device",
+			Rule:    "gate.fill",
+			Subject: fmt.Sprintf("sub-%04d", i),
+		}
+		if err := writeBatch(ctx, st.db, []refusalmetrics.Event{e}); err != nil {
+			if !isStorageFullErr(err) {
+				t.Fatalf("expected SQLITE_FULL while filling store, got %v", err)
+			}
+			fullBatch = []refusalmetrics.Event{e}
+			break
+		}
+		seeded++
+	}
+	if len(fullBatch) == 0 {
+		t.Fatalf("failed to trigger SQLITE_FULL after %d inserts", seeded)
+	}
+
+	// Now hand the exact SQLITE_FULL-inducing event plus a distinct sentinel to
+	// Flush so the initial writeBatch inside Flush genuinely hits SQLITE_FULL,
+	// triggers emergency pruning, and retries committing the batch exactly once.
+	sentinel := refusalmetrics.Event{
+		At:     now,
+		Source: refusalmetrics.SourceHTTP,
+		Kind:   refusalmetrics.KindError,
+		Status: 500,
+		Code:   "after_full_recovery",
+		Target: "POST /v1/recovered",
+		Caller: "local",
+		Rule:   "recovery",
+	}
+	counts, err := st.Flush(ctx, append(fullBatch, sentinel), now.UnixMilli())
+	if err != nil {
+		t.Fatalf("Flush recovery failed: %v", err)
+	}
+	if !counts.HasBucketRows || !counts.HasRecentRows || !counts.HasStoreBytes || counts.BucketRows >= int64(seeded) {
+		t.Fatalf("expected emergency prune to shrink buckets below %d, got %+v", seeded, counts)
+	}
+
+	res, err := st.Query(ctx, refusalmetrics.Filter{Hours: 24, RecentLimit: 20}, refusalmetrics.HourFloorMS(now.UnixMilli())-23*3600*1000, refusalmetrics.HourFloorMS(now.UnixMilli()), 50)
+	if err != nil {
+		t.Fatalf("Query after recovery: %v", err)
+	}
+	seenRecent := 0
+	for _, r := range res.Recent {
+		if r.Code == "after_full_recovery" {
+			seenRecent++
+		}
+	}
+	seenBucket := int64(0)
+	for _, g := range res.TopErrors {
+		if g.Code == "after_full_recovery" {
+			seenBucket += g.Count
+		}
+	}
+	if seenRecent != 1 || seenBucket != 1 {
+		t.Fatalf("retry batch must commit exactly once: recent=%d bucket=%d", seenRecent, seenBucket)
 	}
 }

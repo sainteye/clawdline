@@ -9,10 +9,11 @@ import (
 )
 
 type memoryRefusalStore struct {
-	mu       sync.Mutex
-	events   []Event
-	flushErr error
-	closed   bool
+	mu         sync.Mutex
+	events     []Event
+	flushErr   error
+	hideCounts bool
+	closed     bool
 }
 
 func (m *memoryRefusalStore) open(string, map[string]int64) (Store, error) {
@@ -22,10 +23,16 @@ func (m *memoryRefusalStore) open(string, map[string]int64) (Store, error) {
 func (m *memoryRefusalStore) Counts(context.Context) (StoreCounts, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.hideCounts {
+		return StoreCounts{}, errors.New("counts unavailable")
+	}
 	return StoreCounts{
-		BucketRows: int64(len(m.events)),
-		RecentRows: int64(len(m.events)),
-		StoreBytes: int64(len(m.events) * 64),
+		BucketRows:    int64(len(m.events)),
+		HasBucketRows: true,
+		RecentRows:    int64(len(m.events)),
+		HasRecentRows: true,
+		StoreBytes:    int64(len(m.events) * 64),
+		HasStoreBytes: true,
 	}, nil
 }
 
@@ -36,10 +43,16 @@ func (m *memoryRefusalStore) Flush(_ context.Context, batch []Event, _ int64) (S
 		return StoreCounts{}, m.flushErr
 	}
 	m.events = append(m.events, batch...)
+	if m.hideCounts {
+		return StoreCounts{}, nil
+	}
 	return StoreCounts{
-		BucketRows: int64(len(m.events)),
-		RecentRows: int64(len(m.events)),
-		StoreBytes: int64(len(m.events) * 64),
+		BucketRows:    int64(len(m.events)),
+		HasBucketRows: true,
+		RecentRows:    int64(len(m.events)),
+		HasRecentRows: true,
+		StoreBytes:    int64(len(m.events) * 64),
+		HasStoreBytes: true,
 	}, nil
 }
 
@@ -177,5 +190,44 @@ func TestRuntimeDegradesAndRecoversWithoutStoreOpener(t *testing.T) {
 	}
 	if sum.StorageState != "degraded" || sum.StoreFailures != 1 {
 		t.Fatalf("expected degraded state with 1 failure, got %+v", sum)
+	}
+}
+
+func TestRuntimePreservesLastKnownCountsWhenFlushCountsUnavailable(t *testing.T) {
+	mem := &memoryRefusalStore{}
+	now := time.Date(2026, 12, 1, 12, 30, 0, 0, time.UTC)
+	rt := New(Options{
+		Dir:       "/synthetic/refusals",
+		Now:       func() time.Time { return now },
+		OpenStore: mem.open,
+	})
+	defer rt.Close(context.Background())
+
+	rt.Record(Event{At: now, Source: SourceHTTP, Status: 403, Code: "forbidden", Target: "GET /v1/a"})
+	if _, err := rt.Query(context.Background(), Filter{Hours: 24}); err != nil {
+		t.Fatal(err)
+	}
+	buckets, okB := rt.Usage("bucket_rows")
+	recent, okR := rt.Usage("recent_rows")
+	bytes, okS := rt.Usage("store")
+	if !okB || !okR || !okS || buckets != 1 || recent != 1 || bytes != 64 {
+		t.Fatalf("initial usage unexpected: buckets=%d(%v) recent=%d(%v) bytes=%d(%v)", buckets, okB, recent, okR, bytes, okS)
+	}
+
+	mem.mu.Lock()
+	mem.hideCounts = true
+	mem.mu.Unlock()
+	rt.Record(Event{At: now.Add(time.Second), Source: SourceHTTP, Status: 500, Code: "boom", Target: "GET /v1/b"})
+	if _, err := rt.Query(context.Background(), Filter{Hours: 24}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := rt.Usage("bucket_rows"); b != 1 {
+		t.Fatalf("unavailable counts overwrote bucket_rows: got %d, want 1", b)
+	}
+	if r, _ := rt.Usage("recent_rows"); r != 1 {
+		t.Fatalf("unavailable counts overwrote recent_rows: got %d, want 1", r)
+	}
+	if s, _ := rt.Usage("store"); s != 64 {
+		t.Fatalf("unavailable counts overwrote store bytes: got %d, want 64", s)
 	}
 }

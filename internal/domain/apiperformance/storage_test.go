@@ -21,11 +21,12 @@ func closeRuntime(t *testing.T, r *Runtime) {
 }
 
 type memorySnapshotStore struct {
-	mu       sync.Mutex
-	payload  []byte
-	revision int64
-	writeErr error
-	writes   int
+	mu           sync.Mutex
+	payload      []byte
+	revision     int64
+	writeErr     error
+	writes       int
+	hideStatSize bool
 }
 
 func (m *memorySnapshotStore) open(string, map[string]int64) (SnapshotStore, error) {
@@ -36,29 +37,32 @@ type memorySnapshotHandle struct {
 	mem *memorySnapshotStore
 }
 
-func (h *memorySnapshotHandle) Load() ([]byte, int64, int64, error) {
+func (h *memorySnapshotHandle) Load() ([]byte, int64, int64, bool, error) {
 	h.mem.mu.Lock()
 	defer h.mem.mu.Unlock()
 	cp := append([]byte(nil), h.mem.payload...)
-	return cp, h.mem.revision, int64(len(cp)), nil
+	if h.mem.hideStatSize {
+		return cp, h.mem.revision, 0, false, nil
+	}
+	return cp, h.mem.revision, int64(len(cp)), true, nil
 }
 
-func (h *memorySnapshotHandle) Write(revision int64, payload []byte, maxSnapshotBytes int64) (int64, error) {
+func (h *memorySnapshotHandle) Write(revision int64, payload []byte) (int64, bool, error) {
 	h.mem.mu.Lock()
 	defer h.mem.mu.Unlock()
 	if h.mem.writeErr != nil {
-		return 0, h.mem.writeErr
-	}
-	if int64(len(payload)) > maxSnapshotBytes {
-		return 0, ErrUnavailable
+		return 0, false, h.mem.writeErr
 	}
 	if revision != h.mem.revision {
-		return 0, ErrUnavailable
+		return 0, false, ErrUnavailable
 	}
 	h.mem.payload = append([]byte(nil), payload...)
 	h.mem.revision++
 	h.mem.writes++
-	return int64(len(h.mem.payload)), nil
+	if h.mem.hideStatSize {
+		return 0, false, nil
+	}
+	return int64(len(h.mem.payload)), true, nil
 }
 
 func (h *memorySnapshotHandle) Close() error { return nil }
@@ -183,5 +187,39 @@ func TestWriterFailureIsCountedAndPendingSnapshotsCoalesce(t *testing.T) {
 	}
 	if decoded.Minutes[floor(at.UnixMilli(), 60000)].Total.Completed != 2 {
 		t.Fatalf("pending snapshot did not coalesce to latest state: %+v", decoded)
+	}
+}
+
+func TestUnknownStoreSizeDoesNotOverwriteLastKnownBytes(t *testing.T) {
+	mem := &memorySnapshotStore{}
+	r := unitRuntime()
+	r.openStore = mem.open
+	w := r.startStorage("/synthetic/dir")
+	if loaded := <-w.loaded; loaded.err != nil {
+		t.Fatal(loaded.err)
+	}
+	h := emptyHistory()
+	h.limits = r.limits
+	h.observe(event{at: time.Now(), route: "GET /v1/health", status: 200}, MaxRoutes)
+	r.persist(w, &h, time.Now())
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+		if r.storeBytes.Load() > 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	firstSize := r.storeBytes.Load()
+	if firstSize <= 0 {
+		t.Fatalf("expected positive initial storeBytes, got %d", firstSize)
+	}
+	mem.mu.Lock()
+	mem.hideStatSize = true
+	mem.mu.Unlock()
+	h.observe(event{at: time.Now(), route: "GET /v1/health", status: 200}, MaxRoutes)
+	r.persist(w, &h, time.Now().Add(time.Second))
+	close(w.pending)
+	<-w.done
+	if got := r.storeBytes.Load(); got != firstSize {
+		t.Fatalf("unknown stat size overwrote last known storeBytes: got %d, want %d", got, firstSize)
 	}
 }

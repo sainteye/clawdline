@@ -99,8 +99,8 @@ transport and no app package**, and `TestDomainDoesNotImportSQLite` forbids `dat
 SQLite drivers under `internal/domain/`. `domain/apiperformance` and `domain/refusalmetrics` keep
 only pure domain rules and storage ports, while their SQLite implementations live in
 `internal/adapters/apiperfstore` and `internal/adapters/refusalmetricsstore` and are wired from
-`internal/daemon`. Two domain packages still do file I/O themselves: `domain/icon` and
-`domain/projectsync` (its mirror file). The second rule there, that transport does not
+`internal/daemon`. Three domain packages still do file I/O themselves: `domain/icon`,
+`domain/projectsync` (its mirror file), and `domain/session` (its turn report files). The second rule there, that transport does not
 import adapters, is not true today: `internal/transport/http` is also where the daemon is wired
 together, and the broker in `internal/app/orchestrator` uses the store and terminal adapters
 directly (with terminal I/O, protocol-owned child lifecycle, and project launch preparation

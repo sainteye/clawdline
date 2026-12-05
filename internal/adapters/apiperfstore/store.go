@@ -108,7 +108,7 @@ func Open(dir string, limits map[string]int64) (apiperformance.SnapshotStore, er
 }
 
 // Load reads the persisted snapshot bytes, revision, and current file size.
-func (s *Store) Load() ([]byte, int64, int64, error) {
+func (s *Store) Load() ([]byte, int64, int64, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout(s.limits))
 	defer cancel()
 	var revision int64
@@ -118,27 +118,21 @@ func (s *Store) Load() ([]byte, int64, int64, error) {
 		"SELECT revision,length(payload),CASE WHEN length(payload)<=? THEN payload ELSE NULL END FROM snapshot WHERE id=1",
 		s.limits["snapshot"],
 	).Scan(&revision, &size, &payload); err != nil {
-		return nil, 0, 0, err
+		return nil, 0, 0, false, err
 	}
 	if int64(size) > s.limits["snapshot"] {
-		return nil, 0, 0, apiperformance.ErrUnavailable
+		return nil, 0, 0, false, apiperformance.ErrUnavailable
 	}
-	var storeBytes int64
-	if info, err := os.Stat(s.path); err == nil {
-		storeBytes = info.Size()
-	}
-	return payload, revision, storeBytes, nil
+	storeBytes, hasStoreBytes := statSize(s.path)
+	return payload, revision, storeBytes, hasStoreBytes, nil
 }
 
 // Write replaces the snapshot using compare-and-swap on revision so a losing
-// concurrent daemon boot cannot overwrite a newer boot's history.
-func (s *Store) Write(revision int64, payload []byte, maxSnapshotBytes int64) (int64, error) {
-	capBytes := int64(apiperformance.MaxSnapshotBytes)
-	if maxSnapshotBytes > 0 {
-		capBytes = maxSnapshotBytes
-	}
-	if int64(len(payload)) > capBytes {
-		return 0, apiperformance.ErrUnavailable
+// concurrent daemon boot cannot overwrite a newer boot's history. Both Load and
+// Write enforce the same snapshot cap resolved in Open.
+func (s *Store) Write(revision int64, payload []byte) (int64, bool, error) {
+	if int64(len(payload)) > s.limits["snapshot"] {
+		return 0, false, apiperformance.ErrUnavailable
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout(s.limits))
 	defer cancel()
@@ -147,20 +141,25 @@ func (s *Store) Write(revision int64, payload []byte, maxSnapshotBytes int64) (i
 		payload, revision,
 	)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	n, err := result.RowsAffected()
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if n != 1 {
-		return 0, apiperformance.ErrUnavailable
+		return 0, false, apiperformance.ErrUnavailable
 	}
-	var storeBytes int64
-	if info, err := os.Stat(s.path); err == nil {
-		storeBytes = info.Size()
+	storeBytes, hasStoreBytes := statSize(s.path)
+	return storeBytes, hasStoreBytes, nil
+}
+
+func statSize(path string) (int64, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, false
 	}
-	return storeBytes, nil
+	return info.Size(), true
 }
 
 // Close closes the underlying SQLite connection.

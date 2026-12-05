@@ -130,23 +130,34 @@ func Open(dir string, limits map[string]int64) (refusalmetrics.Store, error) {
 	return &Store{db: db, path: path, limits: caps}, nil
 }
 
-// Counts reports current bucket rows, recent rows, and file byte size.
+// Counts reports current bucket rows, recent rows, and file byte size. Each
+// measurement is checked independently so a partial failure keeps its validity
+// flag false rather than presenting an unreadable count as zero.
 func (s *Store) Counts(ctx context.Context) (refusalmetrics.StoreCounts, error) {
 	var out refusalmetrics.StoreCounts
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM refusal_buckets`).Scan(&out.BucketRows); err != nil {
-		return out, err
+	var firstErr error
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM refusal_buckets`).Scan(&out.BucketRows); err == nil {
+		out.HasBucketRows = true
+	} else if firstErr == nil {
+		firstErr = err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM refusal_recent`).Scan(&out.RecentRows); err != nil {
-		return out, err
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM refusal_recent`).Scan(&out.RecentRows); err == nil {
+		out.HasRecentRows = true
+	} else if firstErr == nil {
+		firstErr = err
 	}
 	if info, err := os.Stat(s.path); err == nil {
 		out.StoreBytes = info.Size()
+		out.HasStoreBytes = true
+	} else if firstErr == nil {
+		firstErr = err
 	}
-	return out, nil
+	return out, firstErr
 }
 
 // Flush prunes expired/excess rows, writes the batch (retrying once after
-// emergency pruning on SQLITE_FULL), and returns refreshed counts.
+// emergency pruning on SQLITE_FULL), and returns refreshed counts measured
+// under an independent bounded timeout context.
 func (s *Store) Flush(ctx context.Context, batch []refusalmetrics.Event, nowMS int64) (refusalmetrics.StoreCounts, error) {
 	// Prune in its own transaction before inserting so a full database can
 	// commit freed pages instead of rolling back pruning along with the insert.
@@ -165,7 +176,9 @@ func (s *Store) Flush(ctx context.Context, batch []refusalmetrics.Event, nowMS i
 		}
 	}
 	_ = s.prune(ctx, nowMS, false)
-	counts, _ := s.Counts(ctx)
+	countCtx, cancel := context.WithTimeout(context.Background(), queryTimeout(s.limits))
+	defer cancel()
+	counts, _ := s.Counts(countCtx)
 	return counts, nil
 }
 

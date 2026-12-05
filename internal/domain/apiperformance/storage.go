@@ -3,15 +3,18 @@ package apiperformance
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"time"
 )
 
 // SnapshotStore persists bounded serialized history snapshots with revision
 // compare-and-swap fencing so a losing daemon boot cannot overwrite a newer boot.
+// hasStoreBytes is false when the backing store's byte size could not be read;
+// callers keep their last known storeBytes rather than publishing 0.
 type SnapshotStore interface {
-	Load() (payload []byte, revision int64, storeBytes int64, err error)
-	Write(revision int64, payload []byte, maxSnapshotBytes int64) (storeBytes int64, err error)
+	Load() (payload []byte, revision int64, storeBytes int64, hasStoreBytes bool, err error)
+	Write(revision int64, payload []byte) (storeBytes int64, hasStoreBytes bool, err error)
 	Close() error
 }
 
@@ -33,30 +36,22 @@ type storageWorker struct {
 	done    chan struct{}
 }
 
-func cloneLimits(limits map[string]int64) map[string]int64 {
-	out := make(map[string]int64, len(limits))
-	for k, v := range limits {
-		out[k] = v
-	}
-	return out
-}
-
-func loadAndValidate(store SnapshotStore) (history, int64, int64, error) {
+func loadAndValidate(store SnapshotStore) (history, int64, int64, bool, error) {
 	h := emptyHistory()
-	payload, revision, storeBytes, err := store.Load()
+	payload, revision, storeBytes, hasStoreBytes, err := store.Load()
 	if err != nil {
-		return h, 0, 0, err
+		return h, 0, 0, false, err
 	}
 	if len(payload) > 0 {
 		if err = json.Unmarshal(payload, &h); err != nil {
-			return emptyHistory(), 0, 0, ErrUnavailable
+			return emptyHistory(), 0, 0, false, ErrUnavailable
 		}
 		if err = validateHistory(h); err != nil {
-			return emptyHistory(), 0, 0, err
+			return emptyHistory(), 0, 0, false, err
 		}
 		h.prune(time.Now().UnixMilli())
 	}
-	return h, revision, storeBytes, nil
+	return h, revision, storeBytes, hasStoreBytes, nil
 }
 
 func validateHistory(h history) error {
@@ -117,18 +112,19 @@ func (r *Runtime) startStorage(dir string) *storageWorker {
 		defer close(w.done)
 		h := emptyHistory()
 		var (
-			store      SnapshotStore
-			revision   int64
-			storeBytes int64
-			err        error
+			store         SnapshotStore
+			revision      int64
+			storeBytes    int64
+			hasStoreBytes bool
+			err           error
 		)
 		if r.openStore == nil || dir == "" {
 			err = ErrUnavailable
 			r.setStoreState("unavailable")
 		} else {
-			store, err = r.openStore(dir, cloneLimits(r.limits))
+			store, err = r.openStore(dir, maps.Clone(r.limits))
 			if err == nil {
-				h, revision, storeBytes, err = loadAndValidate(store)
+				h, revision, storeBytes, hasStoreBytes, err = loadAndValidate(store)
 			}
 			if err != nil {
 				if store != nil {
@@ -140,7 +136,9 @@ func (r *Runtime) startStorage(dir string) *storageWorker {
 			} else {
 				r.setStoreState("ok")
 				r.storeAt.Store(h.PersistedAt)
-				r.storeBytes.Store(storeBytes)
+				if hasStoreBytes {
+					r.storeBytes.Store(storeBytes)
+				}
 			}
 		}
 		w.loaded <- loadResult{h, err}
@@ -152,7 +150,7 @@ func (r *Runtime) startStorage(dir string) *storageWorker {
 			if disabled {
 				continue
 			}
-			size, writeErr := store.Write(revision, snapshot.bytes, r.Limit("snapshot"))
+			size, hasSize, writeErr := store.Write(revision, snapshot.bytes)
 			if writeErr != nil {
 				r.storeFailures.Add(1)
 				r.setStoreState("unavailable")
@@ -162,7 +160,9 @@ func (r *Runtime) startStorage(dir string) *storageWorker {
 			}
 			revision++
 			r.storeAt.Store(snapshot.at)
-			r.storeBytes.Store(size)
+			if hasSize {
+				r.storeBytes.Store(size)
+			}
 		}
 	}()
 	return w

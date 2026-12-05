@@ -8,6 +8,7 @@ package refusalmetrics
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -450,7 +451,7 @@ func (r *Runtime) run(dir string) {
 	defer close(r.done)
 	var st Store
 	if dir != "" && r.openStore != nil {
-		opened, err := r.openStore(dir, cloneLimits(r.limits))
+		opened, err := r.openStore(dir, maps.Clone(r.limits))
 		if err != nil {
 			r.storeFailures.Add(1)
 			r.setStoreState("unavailable")
@@ -458,9 +459,8 @@ func (r *Runtime) run(dir string) {
 			st = opened
 			r.setStoreState("ok")
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(r.limits["query_seconds"])*time.Second)
-			if counts, err := st.Counts(ctx); err == nil {
-				r.applyCounts(counts)
-			}
+			counts, _ := st.Counts(ctx)
+			r.applyCounts(counts)
 			cancel()
 		}
 	} else {

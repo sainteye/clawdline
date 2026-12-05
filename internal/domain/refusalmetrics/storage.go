@@ -3,10 +3,15 @@ package refusalmetrics
 import "context"
 
 // StoreCounts reports current storage consumption for the capacity register.
+// Each field carries a validity flag so a partial or failed read preserves the
+// caller's last known measurement instead of overwriting it with 0.
 type StoreCounts struct {
-	BucketRows int64
-	RecentRows int64
-	StoreBytes int64
+	BucketRows    int64
+	HasBucketRows bool
+	RecentRows    int64
+	HasRecentRows bool
+	StoreBytes    int64
+	HasStoreBytes bool
 }
 
 // QueryResult carries the aggregated rows returned by a Store for one window.
@@ -39,18 +44,16 @@ func HourFloorMS(ms int64) int64 {
 	return (ms / hourMS) * hourMS
 }
 
-func cloneLimits(limits map[string]int64) map[string]int64 {
-	out := make(map[string]int64, len(limits))
-	for k, v := range limits {
-		out[k] = v
-	}
-	return out
-}
-
 func (r *Runtime) applyCounts(c StoreCounts) {
-	r.bucketRows.Store(c.BucketRows)
-	r.recentRows.Store(c.RecentRows)
-	r.storeBytes.Store(c.StoreBytes)
+	if c.HasBucketRows {
+		r.bucketRows.Store(c.BucketRows)
+	}
+	if c.HasRecentRows {
+		r.recentRows.Store(c.RecentRows)
+	}
+	if c.HasStoreBytes {
+		r.storeBytes.Store(c.StoreBytes)
+	}
 }
 
 func (r *Runtime) executeQuery(ctx context.Context, st Store, f Filter) (Summary, error) {
