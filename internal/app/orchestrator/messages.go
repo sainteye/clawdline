@@ -446,10 +446,11 @@ func (b *Broker) botCaller(ctx context.Context, conversationID string) (session.
 }
 
 func (b *Broker) runningBot(ctx context.Context, conversationID string) (BotCaller, bool) {
-	if b.BotAgent == nil || !isLowercaseUUID(conversationID) {
+	botAgent := b.botAgentFn()
+	if botAgent == nil || !isLowercaseUUID(conversationID) {
 		return BotCaller{}, false
 	}
-	bot, ok := b.BotAgent(ctx, conversationID)
+	bot, ok := botAgent(ctx, conversationID)
 	return bot, ok && bot.Assistant != ""
 }
 

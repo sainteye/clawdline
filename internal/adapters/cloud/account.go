@@ -297,6 +297,9 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("%s answered %d (%s): %s", e.Path, e.Status, code, e.Message)
 }
 
+func (e *APIError) HTTPStatus() int   { return e.Status }
+func (e *APIError) ErrorCode() string { return e.Code }
+
 // Unwrap keeps a 401/403 what it was before this type existed: ErrUnauthorized,
 // which the transport treats as terminal.
 func (e *APIError) Unwrap() error {

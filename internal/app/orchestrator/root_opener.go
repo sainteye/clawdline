@@ -18,10 +18,11 @@ func (b *Broker) ResolveRootOpener(ctx context.Context, a RootAssignment) (RootA
 	if owner == nil || owner.Fence.Key == owner.Command.Key {
 		return a, nil
 	}
-	if b.LegacyRootOpener == nil {
+	legacyOpener := b.legacyRootOpenerFn()
+	if legacyOpener == nil {
 		return a, errRootOpenerUnknown
 	}
-	turn, err := b.LegacyRootOpener(HostContext(ctx), *owner)
+	turn, err := legacyOpener(HostContext(ctx), *owner)
 	if err != nil {
 		return a, err
 	}

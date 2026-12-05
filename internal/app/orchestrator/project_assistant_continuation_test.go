@@ -90,7 +90,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 			worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}
 			b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
 			var wakes []pa.WorkLink
-			b.AssistantWorkCompleted = func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+			testBridge(b).OnWorkCompleted = func(_ context.Context, snapshot AssistantWorkSnapshot) error {
 				wakes = append(wakes, snapshot.Link)
 				return nil
 			}
@@ -161,8 +161,8 @@ func startAssistantReview(t *testing.T, b *Broker, ctx context.Context, q pa.Wor
 	}
 	worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}
 	b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-	if b.AssistantWorkCompleted == nil {
-		b.AssistantWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { return nil }
+	if testBridge(b).OnWorkCompleted == nil {
+		testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { return nil }
 	}
 	out, err := b.DispatchAssistant(ctx, q)
 	if err != nil {
@@ -206,7 +206,7 @@ func sendAssistantRoundReport(t *testing.T, b *Broker, ctx context.Context, r Re
 func TestBotWorkContinuesOnTheSameWorkerAndSettlesReviewOnce(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	var wakes []int
-	b.AssistantWorkCompleted = func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(_ context.Context, snapshot AssistantWorkSnapshot) error {
 		wakes = append(wakes, snapshot.Link.ReportRound)
 		return nil
 	}
@@ -347,10 +347,10 @@ func TestBotWorkCloseRequestSettlesWithoutStoppingUnlandedWorker(t *testing.T) {
 func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	wakes := 0
-	b.AssistantWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { wakes++; return nil }
+	testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { wakes++; return nil }
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
-	b.AssistantWorkChanged = func(context.Context, AssistantWorkSnapshot) error { return errors.New("temporary failure") }
+	testBridge(b).OnWorkChanged = func(context.Context, AssistantWorkSnapshot) error { return errors.New("temporary failure") }
 	if _, err := b.AssistantCloseWork(ctx, q.Actor, r.ID, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -364,10 +364,12 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 	defer reopened.Close()
 	var latest pa.WorkLink
 	restarted := &Broker{Store: reopened, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Live: b.Live,
-		AssistantWorkCompleted: b.AssistantWorkCompleted,
-		AssistantWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
-			latest = snapshot.Link
-			return nil
+		AssistantBridge: &AssistantBridgeFuncs{
+			OnWorkCompleted: testBridge(b).OnWorkCompleted,
+			OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+				latest = snapshot.Link
+				return nil
+			},
 		},
 	}
 	restarted.Pass(ctx)
@@ -378,7 +380,7 @@ func TestBotWorkRecoversTerminalProjectionWithoutAnotherReview(t *testing.T) {
 
 func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
-	b.AssistantWorkCompleted = func(context.Context, AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error {
 		return &pa.Failure{Code: pa.CapacityFull, Field: "active_bots"}
 	}
 	r, secret, worker := startAssistantReview(t, b, ctx, q)
@@ -393,13 +395,16 @@ func TestBotWorkAwaitingSurvivesRestartAndRecordsWorkerLoss(t *testing.T) {
 	defer reopened.Close()
 	var reviews int
 	restarted := &Broker{Store: reopened, Tasks: b.Tasks, Dir: b.Dir, Git: b.Git, Launcher: b.Launcher, Live: b.Live,
-		AssistantAuthority: b.AssistantAuthority, AssistantWorkChanged: b.AssistantWorkChanged,
-		AssistantWorkCompleted: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
-			reviews++
-			if snapshot.Link.State != pa.WorkAwaitingDispatcher || snapshot.Link.ReportRound != 1 || snapshot.Result != "Worker result." {
-				t.Errorf("recovered report: %+v", snapshot)
-			}
-			return nil
+		AssistantAuthority: b.AssistantAuthority,
+		AssistantBridge: &AssistantBridgeFuncs{
+			OnWorkChanged: testBridge(b).OnWorkChanged,
+			OnWorkCompleted: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+				reviews++
+				if snapshot.Link.State != pa.WorkAwaitingDispatcher || snapshot.Link.ReportRound != 1 || snapshot.Result != "Worker result." {
+					t.Errorf("recovered report: %+v", snapshot)
+				}
+				return nil
+			},
 		},
 	}
 	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"bot_work_continuation": false}); err != nil {

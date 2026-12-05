@@ -47,54 +47,27 @@ type Broker struct {
 	AsyncResourceAdmission bool
 	resourcePreparation    resourcePreparationState
 	managedCleanup         managedResourceCleanup
-	// AssistantAuthority is opt-in. Without a source-owned verifier and result
-	// sink, the typed Bot door is closed; ordinary Session doors are unchanged.
-	AssistantAuthority     *AssistantAuthority
-	AssistantWorkChanged   func(context.Context, AssistantWorkSnapshot) error
-	AssistantWorkCompleted func(context.Context, AssistantWorkSnapshot) error
-	// AssistantWorkCloseBlocked publishes a typed refusal to the dispatching Bot.
-	AssistantWorkCloseBlocked func(context.Context, WorkCloseBlocked) error
-	// AssistantRootDelivered tells the Bot that opened a Root that the
-	// Root reported delivery (handoffs.go). Nil queues no notice.
-	DiscoveryHandoff       func(context.Context, work.DiscoveryHandoff) (string, error)
-	AssistantRootDelivered func(context.Context, AssistantRootDelivery) error
-	AssistantRootReminded  func(context.Context, RootReminder, RootBotOwner) error
-	AssistantWorkReminded  func(context.Context, WorkerReminder, AssistantOwner) error
+	// AssistantAuthority and AssistantBridge are opt-in; production attaches
+	// them with DiscoveryHandoff atomically via AttachAssistantHost.
+	AssistantAuthority *AssistantAuthority
+	AssistantBridge    AssistantBridge
+	DiscoveryHandoff   func(context.Context, work.DiscoveryHandoff) (string, error)
+	assistantHostMu    sync.Mutex
+	assistantHost      atomic.Pointer[assistantHostWiring]
 	// WorkSessionTail returns a scrubbed, bounded tail of a live work Session's
 	// recent assistant output for Bot status inspection and unreported-work
 	// reminders. Nil when the host does not read transcripts.
 	WorkSessionTail func(session.Session) string
-	// LegacyRootOpener proves the original turn for old peer Roots projected
-	// into their private worker's main chat.
-	LegacyRootOpener func(context.Context, RootBotOwner) (pa.Turn, error)
-	// IsPeerOriginTurn checks durable turn provenance for pre-fix main-chat
-	// peer dispatches whose AssistantOwner predated the PeerOrigin flag.
-	IsPeerOriginTurn func(context.Context, pa.BotKey, string) bool
-	// AssistantRootClosed tells the Bot that opened a Root when the Root closes
-	// without a delivery report so its work link stops counting as running.
-	AssistantRootClosed func(context.Context, AssistantRootClosure) error
-	// BotAgent names the Bot whose own agent is running a turn under a
-	// conversation id that no terminal proves. Nil admits no Bot caller.
-	BotAgent func(ctx context.Context, conversationID string) (BotCaller, bool)
+	// BotHost provides Bot caller identity and Bot-initiated Root/Child close
+	// or cancel through the daemon's closeability audit. Nil admits no Bot
+	// caller and refuses Bot Root/Child closures (fail-closed).
+	BotHost BotLifecycleHost
 	// CallbackDaemonEnv returns the accepting daemon's fixed installation
 	// target environment (state dir, install root, XDG dirs, port/host) so
 	// handed-off commands such as dev install target this same installation.
 	CallbackDaemonEnv func() map[string]string
-	// CloseBotRoot closes the Session of a Root a Bot opened, through the
-	// same closeability audit an Epic owner's close passes, never forced.
-	// A refusal is a *BotRootCloseRefusal. Nil: a Bot cannot close a Root.
-	CloseBotRoot func(context.Context, RootAssignment) error
-	// CancelBotRoot stops the Session of a running Root a Bot opened and
-	// records its cancellation closure on that exact Root Assignment.
-	CancelBotRoot func(context.Context, RootAssignment, string) error
-	// CloseBotChild closes the Session of a settled Bot child after Git
-	// proves the worktree is clean and landed (or has nothing to land),
-	// through the same closeability audit as CloseBotRoot, never forced.
-	CloseBotChild func(context.Context, Record) error
 	// Serializes Bot child capacity and claims checks through durable creation.
 	assistantMu sync.Mutex
-	// AssistantRootChanged refreshes a Bot's work link after the opening attempt.
-	AssistantRootChanged func(context.Context, string) error
 	// SquadActorRequired makes agent dispatch prove the bound launch and root
 	// conversation. Production enables it; isolated broker tests can exercise
 	// legacy protocol behavior without a squad catalog.

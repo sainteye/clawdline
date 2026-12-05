@@ -12,7 +12,7 @@ import (
 // output of a child task or Bot-opened Root owned by actor. It never mutates,
 // resumes or wakes the target Session.
 func (b *Broker) ObserveAssistantWorkSession(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (*pa.WorkSessionObservation, error) {
-	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.assistantAuthority().verify(ctx, actor, pa.ReadWork); err != nil {
 		return nil, err
 	}
 	if !IsTaskID(taskID) {

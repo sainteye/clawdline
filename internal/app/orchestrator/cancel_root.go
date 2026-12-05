@@ -103,8 +103,8 @@ func (b *Broker) closeCancelledRootSession(ctx context.Context, a RootAssignment
 	}
 	target := a
 	target.Executor = &opened
-	if b.CancelBotRoot != nil {
-		_ = b.CancelBotRoot(ctx, target, "cancelled during launch")
+	if cancelBotRoot := b.cancelBotRootFn(); cancelBotRoot != nil {
+		_ = cancelBotRoot(ctx, target, "cancelled during launch")
 		return
 	}
 	if opened.Backend == "tmux" && b.Launcher != nil {
@@ -199,10 +199,11 @@ func (b *Broker) cancelRootAssignment(ctx context.Context, a RootAssignment, rea
 			return res, false, nil
 		}
 	}
-	if b.CancelBotRoot == nil {
+	cancelBotRoot := b.cancelBotRootFn()
+	if cancelBotRoot == nil {
 		return RootAssignment{}, false, assistantFailure(pa.Unsupported, "root_cancel")
 	}
-	if err := b.CancelBotRoot(ctx, a, reason); err != nil {
+	if err := cancelBotRoot(ctx, a, reason); err != nil {
 		if closed, readErr := b.RootAssignmentByID(ctx, a.ID); readErr == nil && closed.State == AssignmentFailed && closed.Closure != nil && closed.Closure.Method == "cancelled" {
 			return closed, true, nil
 		}

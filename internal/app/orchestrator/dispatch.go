@@ -579,10 +579,10 @@ func (b *Broker) resolveRootSession(ctx context.Context, root *RootRef) (session
 // botRoot is the running Bot agent a brief's root names: a conversation no
 // live terminal proves and the Bot host has registered for a turn now.
 func (b *Broker) botRoot(ctx context.Context, root *RootRef) (BotCaller, bool) {
-	if root == nil || b.BotAgent == nil || !isLowercaseUUID(root.SessionID) {
+	if root == nil || !isLowercaseUUID(root.SessionID) {
 		return BotCaller{}, false
 	}
-	bot, ok := b.BotAgent(ctx, root.SessionID)
+	bot, ok := b.botAgent(ctx, root.SessionID)
 	if !ok || bot.Assistant == "" {
 		return BotCaller{}, false
 	}

@@ -27,7 +27,7 @@ const AssistantWorkMessageSourcePrefix = "bot-work:"
 // behaviour are that route's. The body is framed as quoted dispatcher
 // content: it carries no human approval and widens nothing the worker may do.
 func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExecutionActor, taskID, text, key string) (Relayed, error) {
-	current, err := b.AssistantAuthority.verify(ctx, actor, pa.DispatchWork)
+	current, err := b.assistantAuthority().verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return Relayed{}, err
 	}
@@ -122,10 +122,11 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 				return Relayed{}, assistantFailure(pa.CapacityFull, "work_continuations")
 			}
 			// Keep the previous result in the Bot's chat before starting another round.
-			if b.AssistantWorkChanged == nil {
+			workChanged := b.workChangedSink()
+			if workChanged == nil {
 				return Relayed{}, assistantFailure(pa.Offline, "work_result_sink")
 			}
-			if err := b.AssistantWorkChanged(HostContext(ctx), AssistantWorkSnapshotOf(r)); err != nil {
+			if err := workChanged(HostContext(ctx), AssistantWorkSnapshotOf(r)); err != nil {
 				return Relayed{}, pa.NotSent(err, "work_result_sink")
 			}
 			round++

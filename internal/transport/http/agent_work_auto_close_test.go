@@ -201,9 +201,11 @@ func TestWorkAutoCloseChecksLandingViewerAndReview(t *testing.T) {
 			}
 			autoCloseInsertTask(t, s, p, repo, w, base, tc.task)
 			var notices []orchestrator.WorkCloseBlocked
-			s.broker.AssistantWorkCloseBlocked = func(_ context.Context, d orchestrator.WorkCloseBlocked) error {
-				notices = append(notices, d)
-				return nil
+			s.broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+				OnWorkCloseBlocked: func(_ context.Context, d orchestrator.WorkCloseBlocked) error {
+					notices = append(notices, d)
+					return nil
+				},
 			}
 			s.workAutoClosePass(t.Context(), time.Now().Add(workAutoCloseIdleLimit), false)
 			kind, calls := "session.auto_close_refused", 0
@@ -698,7 +700,7 @@ func TestBotCloseChildAuditsAndClosesLandedOrNoChangeSession(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p, repo, w, base := autoCloseFixture(t)
-			s.broker.CloseBotChild = s.closeBotChild
+			s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
 			if tc.resetBase {
 				autoCloseGit(t, w, "reset", "--hard", base)
 			}
@@ -793,7 +795,7 @@ func TestWorkAutoCloseProbesStaleCloudViewerBeforeClosing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p, repo, w, base := autoCloseFixture(t)
-			s.broker.CloseBotChild = s.closeBotChild
+			s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
 			autoCloseGit(t, repo, "merge", "--ff-only", autoCloseBranch)
 			cloud := &autoCloseProbingCloud{watching: true, afterProbe: tc.afterProbe}
 			cloudLines.Store(s.cfg.Dir, cloud)
@@ -944,7 +946,7 @@ func TestWorkAutoCloseClosesCleanedUpLandedAndReadOnlyChildren(t *testing.T) {
 
 	t.Run("bot close after merging and removing worktree and branch records landed and closes", func(t *testing.T) {
 		s, p, repo, w, base := autoCloseFixture(t)
-		s.broker.CloseBotChild = s.closeBotChild
+		s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnCloseBotChild: s.closeBotChild}
 		key := pa.BotKey{MachineID: "m", BotID: "fixture-bot"}
 		scope := pa.ProjectScope{MachineID: "m", ProjectID: "proj", CanonicalID: "canon", Kind: pa.RepositoryProject}
 		fence := pa.Fence{Key: key, Project: scope, ConversationID: "chat", BindingID: "bind", Generation: 1}

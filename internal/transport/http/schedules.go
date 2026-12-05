@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
@@ -48,19 +49,23 @@ import (
 // the clock, so the lane a manual run takes is the lane the timer takes.
 var scheduleBooks sync.Map
 
-func (s *Server) scheduleBook() *app.ScheduleBook {
+func (s *Server) scheduleBook() *schedules.ScheduleBook {
 	if b, ok := scheduleBooks.Load(s.cfg.Dir); ok {
-		return b.(*app.ScheduleBook)
+		return b.(*schedules.ScheduleBook)
 	}
 	dir := s.cfg.Dir
-	book := &app.ScheduleBook{
-		Store:  s.store,
+	var scheduleStore schedules.Store
+	if s.store != nil {
+		scheduleStore = s.store
+	}
+	book := &schedules.ScheduleBook{
+		Store:  scheduleStore,
 		Broker: s.broker,
-		Places: func(ctx context.Context) []app.SchedulePlace {
+		Places: func(ctx context.Context) []schedules.SchedulePlace {
 			list := s.projectReaders().places.List(s.liveDirectories(ctx), 40)
-			out := make([]app.SchedulePlace, 0, len(list))
+			out := make([]schedules.SchedulePlace, 0, len(list))
 			for _, p := range list {
-				out = append(out, app.SchedulePlace{ID: p.ID, Label: p.Label, Path: p.Path})
+				out = append(out, schedules.SchedulePlace{ID: p.ID, Label: p.Label, Path: p.Path})
 			}
 			return out
 		},
@@ -68,7 +73,7 @@ func (s *Server) scheduleBook() *app.ScheduleBook {
 			info, err := os.Stat(p)
 			return err == nil && info.IsDir()
 		},
-		Conversations: app.RunConversations{
+		Conversations: schedules.RunConversations{
 			Find:   projects.ClaudeChildConversations,
 			TaskOf: projects.ClaudeChildTask,
 			Recorded: func(dir, assistant, id string) bool {
@@ -99,7 +104,7 @@ func (s *Server) scheduleBook() *app.ScheduleBook {
 		},
 	}
 	actual, loaded := scheduleBooks.LoadOrStore(dir, book)
-	if !loaded {
+	if !loaded && s.store != nil {
 		// Rows the interval model left behind cannot be read as schedule files.
 		// Said once, so a machine that had some learns why they are gone from
 		// the list rather than finding out on the morning one does not run.
@@ -108,7 +113,7 @@ func (s *Server) scheduleBook() *app.ScheduleBook {
 				"remake them as schedules (docs/schedules.md)", n)
 		}
 	}
-	return actual.(*app.ScheduleBook)
+	return actual.(*schedules.ScheduleBook)
 }
 
 // investigationActivator is a Cloud client that can declare a hook's
@@ -143,8 +148,12 @@ func (s *Server) StartScheduleWebhooks(ctx context.Context, identity scheduleweb
 	if investigation, ok := cloud.(investigationActivator); ok {
 		book.ActivateInvestigation = investigation.ActivateInvestigation
 	}
-	runtime := &app.ScheduleWebhookRuntime{
-		Cloud: cloud, Identity: identity, Store: s.store, Book: book, Build: build,
+	var deliveryStore schedules.WebhookDeliveryStore
+	if s.store != nil {
+		deliveryStore = s.store
+	}
+	runtime := &schedules.ScheduleWebhookRuntime{
+		Cloud: cloud, Identity: identity, Store: deliveryStore, Book: book, Build: build,
 		Log: func(format string, args ...any) { log.Printf(format, args...) },
 	}
 	done := make(chan struct{})
@@ -156,7 +165,7 @@ func (s *Server) StartScheduleWebhooks(ctx context.Context, identity scheduleweb
 	return done
 }
 
-func writeScheduleReply(w http.ResponseWriter, reply app.ScheduleReply) {
+func writeScheduleReply(w http.ResponseWriter, reply schedules.ScheduleReply) {
 	if reply.OK() {
 		writeJSON(w, reply.Body)
 		return
@@ -213,7 +222,7 @@ func (s *Server) schedules(w http.ResponseWriter, r *http.Request) {
 		// Not cancelled with the request: a phone that drops between the write
 		// and its read-back must not leave a schedule the answer says was removed.
 		ctx := context.WithoutCancel(r.Context())
-		s.scheduleWriting(w, r, true, func(authority app.ScheduleAuthority, body map[string]any) app.ScheduleReply {
+		s.scheduleWriting(w, r, true, func(authority schedules.ScheduleAuthority, body map[string]any) schedules.ScheduleReply {
 			return s.scheduleBook().Create(ctx, body, authority)
 		})
 	default:
@@ -233,13 +242,13 @@ func (s *Server) scheduleRoute(w http.ResponseWriter, r *http.Request) {
 		// A manual run through this machine's token needs no key, as there;
 		// a device's does.
 		s.scheduleWriting(w, r, !machineAuthed(r),
-			func(_ app.ScheduleAuthority, body map[string]any) app.ScheduleReply {
+			func(_ schedules.ScheduleAuthority, body map[string]any) schedules.ScheduleReply {
 				if len(body) == 0 {
 					return book.Run(ctx, id)
 				}
 				force, ok := body["force"].(bool)
 				if len(body) != 1 || !ok || !force {
-					return app.ScheduleReply{Status: http.StatusBadRequest, Code: "bad_request",
+					return schedules.ScheduleReply{Status: http.StatusBadRequest, Code: "bad_request",
 						Message: "A manual run reads only force: true."}
 				}
 				return book.RunForced(ctx, id)
@@ -258,11 +267,11 @@ func (s *Server) scheduleRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, map[string]any{"schedule": record})
 	case r.Method == http.MethodPatch:
-		s.scheduleWriting(w, r, true, func(authority app.ScheduleAuthority, body map[string]any) app.ScheduleReply {
+		s.scheduleWriting(w, r, true, func(authority schedules.ScheduleAuthority, body map[string]any) schedules.ScheduleReply {
 			return book.Update(ctx, id, body, authority)
 		})
 	case r.Method == http.MethodDelete:
-		s.scheduleWriting(w, r, true, func(authority app.ScheduleAuthority, _ map[string]any) app.ScheduleReply {
+		s.scheduleWriting(w, r, true, func(authority schedules.ScheduleAuthority, _ map[string]any) schedules.ScheduleReply {
 			return book.Delete(ctx, id, authority)
 		})
 	default:
@@ -295,7 +304,7 @@ func scheduleWriteFiled(status int) bool {
 // body is refused. It is the spelling a session's writes already have
 // (actions.go), which is the point: one idempotency, not three.
 func (s *Server) scheduleWriting(w http.ResponseWriter, r *http.Request, needKey bool,
-	answer func(authority app.ScheduleAuthority, body map[string]any) app.ScheduleReply) {
+	answer func(authority schedules.ScheduleAuthority, body map[string]any) schedules.ScheduleReply) {
 	machine := machineAuthed(r)
 	if !machine && !maySend(r) {
 		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not send.")
@@ -336,8 +345,8 @@ func (s *Server) scheduleWriting(w http.ResponseWriter, r *http.Request, needKey
 // This is an auditable relay, not caller authentication: the orchestrator
 // credential remains machine-wide. Without these two fields the existing
 // machine-only rule is unchanged, including its once-only allowance.
-func (s *Server) scheduleAuthority(ctx context.Context, machine bool, body map[string]any) (app.ScheduleAuthority, *app.ScheduleReply) {
-	authority := app.ScheduleAuthority{Machine: machine}
+func (s *Server) scheduleAuthority(ctx context.Context, machine bool, body map[string]any) (schedules.ScheduleAuthority, *schedules.ScheduleReply) {
+	authority := schedules.ScheduleAuthority{Machine: machine}
 	if !machine {
 		return authority, nil
 	}
@@ -351,28 +360,28 @@ func (s *Server) scheduleAuthority(ctx context.Context, machine bool, body map[s
 	sessionID, sessionOK := sessionRaw.(string)
 	if !hasVia || !hasSession || !viaOK || len(via) != 1 || !runOK || strings.TrimSpace(runID) == "" ||
 		!sessionOK || strings.TrimSpace(sessionID) == "" {
-		r := app.ScheduleReply{Status: http.StatusBadRequest, Code: "invalid_user_authorization",
+		r := schedules.ScheduleReply{Status: http.StatusBadRequest, Code: "invalid_user_authorization",
 			Message: `A session carries the person's instruction as {"session_id":"<conversation>","via":{"run":"<run>"}}.`}
 		return authority, &r
 	}
 	run, err := s.relayRun(ctx, runID)
 	if err != nil {
 		if refusal, ok := err.(*app.WorkError); ok {
-			r := app.ScheduleReply{Status: refusal.Status, Code: refusal.Code, Message: refusal.Message}
+			r := schedules.ScheduleReply{Status: refusal.Status, Code: refusal.Code, Message: refusal.Message}
 			return authority, &r
 		}
-		r := app.ScheduleReply{Status: http.StatusServiceUnavailable, Code: "store_unavailable",
+		r := schedules.ScheduleReply{Status: http.StatusServiceUnavailable, Code: "store_unavailable",
 			Message: "The run could not be read; nothing was done. Retry."}
 		return authority, &r
 	}
 	if run == nil || run.Session != sessionID {
-		r := app.ScheduleReply{Status: http.StatusForbidden, Code: "run_other_session",
+		r := schedules.ScheduleReply{Status: http.StatusForbidden, Code: "run_other_session",
 			Message: "That run and session_id do not name the same conversation; the schedule write was not authorized."}
 		return authority, &r
 	}
 	delete(body, "via")
 	delete(body, "session_id")
-	return app.ScheduleAuthority{Run: run.ID, Session: sessionID}, nil
+	return schedules.ScheduleAuthority{Run: run.ID, Session: sessionID}, nil
 }
 
 // scheduleWebhookBindRoute is the local half of the Cloud's

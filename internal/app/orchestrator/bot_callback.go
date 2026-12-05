@@ -52,7 +52,7 @@ func filterCallbackDaemonEnv(in map[string]string) map[string]string {
 // the canonical verified directory so record, hash, and execution share one
 // resolved path.
 func (b *Broker) botCallbackOwner(ctx context.Context, bot BotCaller, req CallbackRequest) (*AssistantOwner, string, error) {
-	if b.AssistantWorkChanged == nil || b.AssistantWorkCompleted == nil {
+	if b.workChangedSink() == nil || b.workCompletedSink() == nil {
 		return nil, "", refuse(http.StatusUnprocessableEntity, "bot_dispatch_unavailable",
 			"The Bot host is not running, so a Bot's callback has nobody to wake; nothing was started.")
 	}
@@ -64,7 +64,7 @@ func (b *Broker) botCallbackOwner(ctx context.Context, bot BotCaller, req Callba
 	// the route already authenticated the machine caller and matched the live
 	// Bot native session, and the host's source check must not read that
 	// machine token as a missing human gate proof.
-	c, err := b.AssistantAuthority.currentWriter(HostContext(ctx), bot.Key)
+	c, err := b.assistantAuthority().currentWriter(HostContext(ctx), bot.Key)
 	if err != nil {
 		return nil, "", botAgentRefusal(err)
 	}

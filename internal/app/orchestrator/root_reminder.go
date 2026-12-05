@@ -103,10 +103,10 @@ func runRootReminder(ctx context.Context, b *Broker, e store.Effect) effectResul
 	if err != nil {
 		return rootOpenerEffectError(err, age)
 	}
-	if b.AssistantRootReminded == nil {
+	if rootReminded := b.rootRemindedSink(); rootReminded == nil {
 		err = errors.New("Bot Root reminder host is unavailable")
 	} else {
-		err = b.AssistantRootReminded(HostContext(ctx), d, *a.BotOwner)
+		err = rootReminded(HostContext(ctx), d, *a.BotOwner)
 	}
 	switch {
 	case err == nil:

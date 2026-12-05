@@ -55,7 +55,7 @@ def productcopy_rows():
 
 
 def schedule_rows():
-    file = ROOT / "internal/app/schedule_notifications.go"
+    file = ROOT / "internal/app/schedules/schedule_notifications.go"
     language = ""
     records = {}
     for line in file.read_text().splitlines():

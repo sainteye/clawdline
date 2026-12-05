@@ -189,7 +189,7 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker.AssistantWorkChanged = bridge.Sync
+	broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{OnWorkChanged: bridge.Sync}
 	actor, err := authority.Issue(ctx, fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)

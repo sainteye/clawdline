@@ -7,6 +7,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // The outbox may run after a failed projection or a daemon restart. Reconcile
@@ -114,40 +115,80 @@ func (h *Host) rootClosed(ctx context.Context, c orchestrator.AssistantRootClosu
 	return err
 }
 
+// hostAssistantBridge implements orchestrator.AssistantBridge for Host so all
+// Bot event sinks and provenance lookups are wired onto Broker atomically.
+type hostAssistantBridge struct {
+	host *Host
+	work *app.BrokerWorkBridge
+}
+
+func (b *hostAssistantBridge) WorkChanged(ctx context.Context, snap orchestrator.AssistantWorkSnapshot) error {
+	return b.host.syncWork(ctx, snap)
+}
+
+func (b *hostAssistantBridge) WorkCompleted(ctx context.Context, snap orchestrator.AssistantWorkSnapshot) error {
+	return b.host.completeWork(ctx, snap)
+}
+
+func (b *hostAssistantBridge) WorkCloseBlocked(ctx context.Context, blocked orchestrator.WorkCloseBlocked) error {
+	return b.work.SyncWorkCloseBlocked(ctx, blocked)
+}
+
+func (b *hostAssistantBridge) WorkReminded(ctx context.Context, reminder orchestrator.WorkerReminder, owner orchestrator.AssistantOwner) error {
+	return b.host.workerReminded(ctx, reminder, owner)
+}
+
+func (b *hostAssistantBridge) RootChanged(ctx context.Context, assignmentID string) error {
+	return b.work.SyncRootOpening(ctx, assignmentID)
+}
+
+func (b *hostAssistantBridge) RootDelivered(ctx context.Context, delivery orchestrator.AssistantRootDelivery) error {
+	return b.host.rootDelivered(ctx, delivery)
+}
+
+func (b *hostAssistantBridge) RootReminded(ctx context.Context, reminder orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
+	return b.host.rootReminded(ctx, reminder, owner)
+}
+
+func (b *hostAssistantBridge) RootClosed(ctx context.Context, closure orchestrator.AssistantRootClosure) error {
+	return b.host.rootClosed(ctx, closure)
+}
+
+func (b *hostAssistantBridge) LegacyRootOpener(ctx context.Context, owner orchestrator.RootBotOwner) (pa.Turn, error) {
+	return b.host.legacyRootOpener(ctx, owner)
+}
+
+func (b *hostAssistantBridge) IsPeerOriginTurn(ctx context.Context, key pa.BotKey, turnID string) bool {
+	return b.host.isPeerOriginTurn(ctx, key, turnID)
+}
+
 func (h *Host) connect() error {
 	if h.bridge != nil {
-		if h.o.Broker.AssistantAuthority != h.authority || h.o.Broker.AssistantWorkChanged == nil || h.o.Broker.AssistantWorkCompleted == nil {
+		if h.o.Broker.CurrentAssistantAuthority() != h.authority || h.o.Broker.CurrentAssistantBridge() != h.brokerBridge {
 			return failure(pa.ScopeDenied, "broker_owner")
 		}
 		return nil
 	}
-	if h.o.Broker.AssistantAuthority != nil || h.o.Broker.AssistantWorkChanged != nil || h.o.Broker.AssistantWorkCompleted != nil {
+	if h.o.Broker.CurrentAssistantAuthority() != nil || h.o.Broker.CurrentAssistantBridge() != nil {
 		return failure(pa.ScopeDenied, "broker_owner")
 	}
 	a, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{Current: h.current, ResolveProject: h.o.Projects.Resolve, Clock: h.o.Clock})
 	if err != nil {
 		return err
 	}
-	h.o.Broker.AssistantAuthority = a
-	b, err := app.NewWorkBridge(app.WorkBridgeOptions{Repository: h.store, Broker: h.o.Broker, Clock: h.o.Clock, LockProjection: h.lockWorkProjection})
+	b, err := app.NewWorkBridge(app.WorkBridgeOptions{Repository: h.store, Broker: h.o.Broker, Authority: a, Clock: h.o.Clock, LockProjection: h.lockWorkProjection})
 	if err != nil {
-		h.o.Broker.AssistantAuthority = nil
 		return err
 	}
-	h.authority, h.bridge = a, b
-	h.o.Broker.AssistantWorkChanged = h.syncWork
-	h.o.Broker.AssistantWorkCompleted = h.completeWork
-	h.o.Broker.AssistantRootDelivered = h.rootDelivered
+	brokerBridge := &hostAssistantBridge{host: h, work: b}
+	var discovery func(context.Context, work.DiscoveryHandoff) (string, error)
 	if h.o.Discovery != nil {
-		h.o.Broker.DiscoveryHandoff = h.wakeDiscoveryHandoff
+		discovery = h.wakeDiscoveryHandoff
 	}
-	h.o.Broker.AssistantRootReminded = h.rootReminded
-	h.o.Broker.AssistantWorkReminded = h.workerReminded
-	h.o.Broker.LegacyRootOpener = h.legacyRootOpener
-	h.o.Broker.IsPeerOriginTurn = h.isPeerOriginTurn
-	h.o.Broker.AssistantRootChanged = b.SyncRootOpening
-	h.o.Broker.AssistantRootClosed = h.rootClosed
-	h.o.Broker.AssistantWorkCloseBlocked = b.SyncWorkCloseBlocked
+	if err := h.o.Broker.AttachAssistantHost(a, brokerBridge, discovery); err != nil {
+		return failure(pa.ScopeDenied, "broker_owner")
+	}
+	h.authority, h.bridge, h.brokerBridge = a, b, brokerBridge
 	return nil
 }
 

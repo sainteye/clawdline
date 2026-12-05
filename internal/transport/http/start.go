@@ -561,7 +561,7 @@ func (s *Server) resumePlace(w http.ResponseWriter, r *http.Request, id, assista
 		s.scheduleBook().ScheduledConversation(ctx, place.Path, assistant, conversation) {
 		// Not on the project's own history, which leaves scheduled children
 		// out: a finished scheduled run's conversation, proved by its run
-		// (app/schedule_resume.go), resumes as an ordinary Session. One its
+		// (app/schedules/schedule_resume.go), resumes as an ordinary Session. One its
 		// schedule archived in Codex is unarchived first: Codex refuses to
 		// resume an archived conversation.
 		if assistant == projects.AssistantCodex && projects.CodexArchived(conversation) {

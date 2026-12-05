@@ -288,13 +288,15 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		launcher:    launcher,
 		lastScreen:  observedTail,
 	}
-	broker.AssistantWorkChanged = bridge.Sync
-	broker.AssistantWorkCompleted = func(ctx context.Context, completion orchestrator.AssistantWorkSnapshot) error {
-		f.deliveries.Add(1)
-		if err := bridge.Sync(ctx, completion); err != nil {
-			return err
-		}
-		return engine.WakeWorkCompletion(ctx, completion.Link, feature, source)
+	broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+		OnWorkChanged: bridge.Sync,
+		OnWorkCompleted: func(ctx context.Context, completion orchestrator.AssistantWorkSnapshot) error {
+			f.deliveries.Add(1)
+			if err := bridge.Sync(ctx, completion); err != nil {
+				return err
+			}
+			return engine.WakeWorkCompletion(ctx, completion.Link, feature, source)
+		},
 	}
 
 	actor, err := authority.Issue(ctx, fence, []pa.ActorOperation{pa.DispatchWork, pa.ReadWork}, time.Now().Add(time.Hour))
@@ -499,7 +501,7 @@ func TestWorkNotPersistedMidDispatchReconcilesScopeSnapshotAndExactOnceReview(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.broker.AssistantWorkCompleted(ctx, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
+	if err := f.broker.AssistantBridge.WorkCompleted(ctx, orchestrator.AssistantWorkSnapshotOf(r)); err != nil {
 		t.Fatalf("replayed AssistantWorkCompleted failed: %v", err)
 	}
 	x, _ = f.repo.Export(ctx, f.request.Command.Key)
@@ -676,7 +678,7 @@ func TestWorkNotPersistedStatusBeforeDeliveryStillDeliversReviewOnce(t *testing.
 
 	var heldMu sync.Mutex
 	var held []orchestrator.AssistantWorkSnapshot
-	f.broker.AssistantWorkCompleted = func(_ context.Context, completion orchestrator.AssistantWorkSnapshot) error {
+	f.broker.AssistantBridge.(*orchestrator.AssistantBridgeFuncs).OnWorkCompleted = func(_ context.Context, completion orchestrator.AssistantWorkSnapshot) error {
 		heldMu.Lock()
 		held = append(held, completion)
 		heldMu.Unlock()

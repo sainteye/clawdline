@@ -231,7 +231,7 @@ func (b *Broker) finishAssistantContinuation(ctx context.Context, e store.Effect
 // when round is 0. Repeating the same close returns the stored outcome,
 // including after a restart.
 func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecutionActor, id string, round int) (pa.WorkLink, error) {
-	current, err := b.AssistantAuthority.verify(ctx, actor, pa.DispatchWork)
+	current, err := b.assistantAuthority().verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -321,7 +321,7 @@ func (b *Broker) AssistantCloseWork(ctx context.Context, actor pa.AssistantExecu
 // closes the worker's terminal or owned ACP session, and is idempotent on
 // repeat cancellation by the same owning Bot.
 func (b *Broker) AssistantCancelWork(ctx context.Context, actor pa.AssistantExecutionActor, id, reason, key string) (pa.WorkLink, error) {
-	current, err := b.AssistantAuthority.verify(ctx, actor, pa.DispatchWork)
+	current, err := b.assistantAuthority().verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return pa.WorkLink{}, err
 	}
@@ -462,7 +462,8 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) Record {
 			r = landed
 		}
 	}
-	if b.CloseBotChild == nil || r.ChildTerminalID == "" || r.ChildConversationID == "" {
+	closeBotChild := b.closeBotChildFn()
+	if closeBotChild == nil || r.ChildTerminalID == "" || r.ChildConversationID == "" {
 		return r
 	}
 	if !workAutoCloseChildSettledLanding(r) {
@@ -471,7 +472,7 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) Record {
 	if code := b.ProveWorkAutoCloseChild(ctx, r); code != "" {
 		return r
 	}
-	_ = b.CloseBotChild(ctx, r)
+	_ = closeBotChild(ctx, r)
 	return r
 }
 

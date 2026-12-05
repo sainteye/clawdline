@@ -1,7 +1,8 @@
-package app
+package schedules
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,5 +76,42 @@ func TestAFinishedRunIsResumedByItsChildsConversation(t *testing.T) {
 	}
 	if f.book.ScheduledConversation(ctx, f.dir, "claude", "c8888888-8888-4888-8888-888888888888") {
 		t.Error("the resume route admitted a conversation no run had")
+	}
+}
+
+func TestScheduledConversationWithNilStoreReturnsFalse(t *testing.T) {
+	book := &ScheduleBook{
+		Store: nil,
+		Conversations: RunConversations{
+			Recorded: func(string, string, string) bool { return true },
+		},
+	}
+	if book.ScheduledConversation(context.Background(), "/repo", "claude", "c7777777-7777-4777-8777-777777777777") {
+		t.Fatal("nil Store admitted a scheduled conversation")
+	}
+}
+
+func TestScheduleFiredEventUsesTaskIDAsSubject(t *testing.T) {
+	ctx := context.Background()
+	f := newW4(t)
+	id := f.schedule(t, "5c00f001-0000-4000-8000-000000000001", "fired subject check", nil)
+	reply := f.book.Run(ctx, id)
+	if !reply.OK() {
+		t.Fatalf("run failed: %+v", reply)
+	}
+	taskID, _ := reply.Body["task_id"].(string)
+	if taskID == "" {
+		t.Fatalf("missing task_id: %+v", reply.Body)
+	}
+	events, err := f.st.LatestEvents(ctx, "schedule.fired", []string{taskID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, ok := events[taskID]
+	if !ok || ev.Kind != "schedule.fired" || ev.Subject != taskID {
+		t.Fatalf("no schedule.fired event keyed by taskID %s: %+v", taskID, events)
+	}
+	if !strings.Contains(string(ev.Payload), `"schedule":"`+id+`"`) {
+		t.Fatalf("schedule.fired payload = %s, want schedule %s", ev.Payload, id)
 	}
 }

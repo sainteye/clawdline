@@ -230,8 +230,8 @@ const RULES: Rule[] = [
     title: "Schedule push notifications are composed in English by the daemon",
     cause: "daemon_ui_english",
     probes: [
-      { file: "internal/app/scheduler.go", all: ["Scheduled run missed its catch-up window.", "Scheduled run could not start: "] },
-      { file: "internal/app/schedules.go", all: ["Schedule file ", " is invalid: "] },
+      { file: "internal/app/schedules/scheduler.go", all: ["Scheduled run missed its catch-up window.", "Scheduled run could not start: "] },
+      { file: "internal/app/schedules/schedules.go", all: ["Schedule file ", " is invalid: "] },
     ],
   },
   {

@@ -85,7 +85,7 @@ func TestRecordWorkerReminderDeduplicatesPerRoundAndResetsOnNextRound(t *testing
 	now := time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	var delivered []WorkerReminder
-	b.AssistantWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
+	testBridge(b).OnWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
 		delivered = append(delivered, d)
 		return nil
 	}
@@ -145,7 +145,7 @@ func TestWorkerReminderSkippedWhenReportArrivesBeforeOutboxDelivery(t *testing.T
 	now := time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	attempts := 0
-	b.AssistantWorkReminded = func(context.Context, WorkerReminder, AssistantOwner) error {
+	testBridge(b).OnWorkReminded = func(context.Context, WorkerReminder, AssistantOwner) error {
 		attempts++
 		return errors.New("temporary host unavailability")
 	}

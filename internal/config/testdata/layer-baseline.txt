@@ -2,8 +2,6 @@
 # (2026-11-25). One "importing-package imported-package" per line. This list
 # only shrinks: see internal/config/codeshape_test.go.
 internal/app internal/adapters/artifacts
-internal/app internal/adapters/cloud
-internal/app internal/adapters/nextconfig
 internal/app internal/adapters/opsdocs
 internal/app internal/adapters/ownrecords
 internal/app internal/adapters/projectfiles

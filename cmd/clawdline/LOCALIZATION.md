@@ -89,7 +89,7 @@ at each call site because a later assignment could otherwise carry a
 translated value into a protocol field.
 
 The first translated notification group is the five schedule notice codes in
-`internal/app/schedule_notifications.go`. Its producer passes only a safe
+`internal/app/schedules/schedule_notifications.go`. Its producer passes only a safe
 filename or refusal code. Agent-authored title/body in `AgentNotify` and
 `MachineNotify`, and persisted Board, document, and Session content, remain
 unaltered. HTTP refusal `error` and `detail` are currently stable English wire

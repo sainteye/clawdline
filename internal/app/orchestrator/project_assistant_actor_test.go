@@ -40,7 +40,7 @@ func assistantBrokerFixture(t *testing.T) (*Broker, context.Context, *AssistantC
 		t.Fatal(err)
 	}
 	b.AssistantAuthority = authority
-	b.AssistantWorkChanged = func(context.Context, AssistantWorkSnapshot) error { return nil }
+	testBridge(b).OnWorkChanged = func(context.Context, AssistantWorkSnapshot) error { return nil }
 	b.SquadActorRequired = true
 	b.Launcher = &recordingLauncher{pane: "%80"}
 	b.Live = func(context.Context) []session.Session {
@@ -134,7 +134,7 @@ func TestAssistantDispatchLinksOnlyARegisteredBoardItemInItsProject(t *testing.T
 func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *testing.T) {
 	b, ctx, current, q, calls := assistantBrokerFixture(t)
 	var states []pa.WorkState
-	b.AssistantWorkChanged = func(_ context.Context, s AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkChanged = func(_ context.Context, s AssistantWorkSnapshot) error {
 		states = append(states, s.Link.State)
 		return nil
 	}
@@ -204,7 +204,7 @@ func TestAssistantBrokerAcceptsIndependentOwnerAndReportsResultAndLanding(t *tes
 func TestAssistantBrokerRejectsForgedExpiredRevokedAndCrossScopeActors(t *testing.T) {
 	cases := map[string]func(*Broker, *AssistantCurrent, *pa.WorkRequest){
 		"missing validator": func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) { b.AssistantAuthority = nil },
-		"missing sink":      func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) { b.AssistantWorkChanged = nil },
+		"missing sink":      func(b *Broker, _ *AssistantCurrent, _ *pa.WorkRequest) { b.AssistantBridge = nil },
 		"forged credential": func(_ *Broker, _ *AssistantCurrent, q *pa.WorkRequest) {
 			q.Actor.CapabilityID = strings.Repeat("b", 64)
 		},
@@ -340,7 +340,7 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 	if err != nil || held.State != StateQueued || held.AssistantOwner == nil {
 		t.Fatalf("durable task lost: %+v %v", held, err)
 	}
-	restarted := &Broker{Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, Type: b.Type, Screen: b.Screen, AssistantWorkChanged: b.AssistantWorkChanged}
+	restarted := &Broker{Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, Type: b.Type, Screen: b.Screen, AssistantBridge: b.AssistantBridge}
 	restarted.AssistantAuthority, err = NewAssistantAuthority(AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) { return *c, nil }, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)

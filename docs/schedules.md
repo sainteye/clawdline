@@ -148,7 +148,7 @@ relay. `TestATriggerOnlyScheduleHasNoClock` (a week of moments, midnight include
 **A delivery's deadline is absolute on this side too.** A trigger may carry
 `{"deliver_within_seconds": N}` (10…86400, default 86400); Cloud refuses the version-1
 `mac_durable_accepted` receipt with `409 delivery_expired` once `accepted_at + N` has passed. The
-runtime (`internal/app/schedule_webhooks.go`) treats that answer as final: the journal row becomes
+runtime (`internal/app/schedules/schedule_webhooks.go`) treats that answer as final: the journal row becomes
 `expired`, one log line says so, no receipt is retried and nothing is dispatched. A row in `expired`
 or `canceled` is left alone even if Cloud offers the same delivery again.
 `TestAnExpiredDeliveryNeverReachesTheBroker` counts `DispatchScheduled` calls through a wrapper and
@@ -302,7 +302,7 @@ is the courier, in three writes, in this order:
 optional `template` object (`ScheduleTemplate` in `api/v1/schedules.schema.json`) holding exactly the keys a
 save already carries from the stored file — `claims`, `serialize`, `isolation`, `isolation_base`,
 `deliverables`, `kind`, `plan`, `graph`, and `reasoning_effort` when the assistant is codex
-(`createTemplate`, `internal/app/schedules.go`). They reach `build` as if a stored file carried them, so the
+(`createTemplate`, `internal/app/schedules/schedules.go`). They reach `build` as if a stored file carried them, so the
 schedule parser reads each value, as it reads a file. Any other key is refused by name
 (`unknown template field: …`). **`permission_mode` is refused in `template`** (`template_permission_mode`):
 it is the form's own 「權限」 field, and travels as that form field, where who may set it is checked;
@@ -326,7 +326,7 @@ At no instant are two enabled copies stored. If (2) is refused the source is sav
 source is there, disabled. If (3) is refused the page says the old copy is still on the source machine,
 disabled. The target does not run an occurrence from before the copy existed: a created schedule is first
 seen and created at that instant — `TestAScheduleCreatedByAMoveDoesNotRunThePastOccurrence`
-(`internal/app/schedule_move_test.go`) creates one at 09:00:30 with a six-hour catch-up window and measures
+(`internal/app/schedules/schedule_move_test.go`) creates one at 09:00:30 with a six-hour catch-up window and measures
 0 due that beat and 1 the next day.
 
 The project is found on the target by the repository it clones, not by its path: a place id is a digest of
@@ -434,7 +434,7 @@ token and a session relaying a person's message may keep the stored value and no
 (`permissionRefusal`, `403 permission_needs_person`), so an agent cannot grant itself a full-permission
 recurring wake-up. The create or save audit line carries `permission` and `permission_was` whenever it
 changed (`TestTheSchedulePermissionFieldRoundTrips`, `TestAnAgentMayNotSetOrChangeASchedulesPermission`,
-`internal/app/schedule_permission_test.go`).
+`internal/app/schedules/schedule_permission_test.go`).
 
 ## 還沒有的（依賴別的工作線）
 
@@ -443,7 +443,7 @@ changed (`TestTheSchedulePermissionFieldRoundTrips`, `TestAnAgentMayNotSetOrChan
 - ~~`close_tab`~~：linger 已經照排程的 `close_tab` 關分頁（`internal/app/orchestrator/linger.go`）。
 - ~~Cloud 的 `schedule`／`schedule-create` 等指令回 `unknown_command`~~：`internal/app/cloudops/ops.go`
   已經有 `schedules`、`schedule-create`、`schedule-update` 等 op，Cloud 的排程面板就是走它們。
-- 推播：missed 與派工被拒（`refused`）時會推播（`internal/app/scheduler.go`）；run 以
+- 推播：missed 與派工被拒（`refused`）時會推播（`internal/app/schedules/scheduler.go`）；run 以
   failure／timeout／spawn_failed **結束**時的推播這次沒有查證，照舊列為未確認。
 - 範本裡 broker 還不支援的欄位（`serialize`~~、`graph`~~）會在發射時被具名拒絕（`bad_task`）。`graph` 現在由 broker 收下
   （`admitGraph`，`internal/app/orchestrator/graphs.go`），只剩 `serialize` 會被拒絕。

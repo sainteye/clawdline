@@ -11,6 +11,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
@@ -215,10 +216,10 @@ func TestForwardedScheduleAndCoordinatorRefusalsKeepMessageOrigins(t *testing.T)
 		send func(*httptest.ResponseRecorder, bool)
 	}{
 		{"schedule fixed", false, func(w *httptest.ResponseRecorder, raw bool) {
-			writeScheduleReply(w, app.ScheduleReply{Status: 403, Code: "forbidden", Message: detail, RawMessage: raw})
+			writeScheduleReply(w, schedules.ScheduleReply{Status: 403, Code: "forbidden", Message: detail, RawMessage: raw})
 		}},
 		{"schedule raw collision", true, func(w *httptest.ResponseRecorder, raw bool) {
-			writeScheduleReply(w, app.ScheduleReply{Status: 403, Code: "forbidden", Message: detail, RawMessage: raw,
+			writeScheduleReply(w, schedules.ScheduleReply{Status: 403, Code: "forbidden", Message: detail, RawMessage: raw,
 				Extra: map[string]any{"retry_after": 1}})
 		}},
 		{"coordinator fixed", false, func(w *httptest.ResponseRecorder, raw bool) {

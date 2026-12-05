@@ -1,4 +1,4 @@
-package app
+package schedules
 
 import (
 	"context"
@@ -9,8 +9,6 @@ import (
 	"math/rand/v2"
 	"time"
 
-	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
 
@@ -33,7 +31,7 @@ const (
 type ScheduleWebhookRuntime struct {
 	Cloud    schedulewebhook.Cloud
 	Identity schedulewebhook.Identity
-	Store    *store.Store
+	Store    WebhookDeliveryStore
 	Book     *ScheduleBook
 	Build    string
 	Now      func() time.Time
@@ -69,8 +67,8 @@ func (r *ScheduleWebhookRuntime) Run(ctx context.Context) {
 			}
 			delay = time.Duration(float64(delay) * (0.8 + rand.Float64()*0.4))
 		} else {
-			var api *adaptercloud.APIError
-			if errors.As(err, &api) && api.Status == 401 && api.Code == "no_machine_credential" {
+			var api schedulewebhook.CloudAPIError
+			if errors.As(err, &api) && api.HTTPStatus() == 401 && api.ErrorCode() == "no_machine_credential" {
 				r.logf("schedule webhooks: machine credential was refused: %v", err)
 				return
 			}
@@ -153,7 +151,7 @@ func (r *ScheduleWebhookRuntime) admit(ctx context.Context, claim schedulewebhoo
 			}
 		}
 	}
-	fresh := store.ScheduleWebhookDelivery{
+	fresh := schedulewebhook.DeliveryRecord{
 		Investigation: claim.Investigation, InvestigationBundle: evidence,
 		Version: 1, DeliveryID: claim.DeliveryID, DeliveryDigest: claim.DeliveryDigest,
 		HookID: claim.HookID, HookGeneration: claim.HookGeneration, ScheduleID: scheduleID,
@@ -185,7 +183,7 @@ func (r *ScheduleWebhookRuntime) binding(ctx context.Context, hookID string) (st
 	return r.Book.Store.ScheduleForWebhook(ctx, hookID)
 }
 
-func (r *ScheduleWebhookRuntime) advance(ctx context.Context, row store.ScheduleWebhookDelivery) error {
+func (r *ScheduleWebhookRuntime) advance(ctx context.Context, row schedulewebhook.DeliveryRecord) error {
 	// Cloud said this delivery is over before the machine had it durably: its
 	// deadline passed, or its hook went away. That is final. Nothing about it
 	// is sent again and nothing of it is dispatched, even if Cloud, against its
@@ -200,9 +198,9 @@ func (r *ScheduleWebhookRuntime) advance(ctx context.Context, row store.Schedule
 		}
 		ack, err := r.Cloud.Receipt(ctx, row.DeliveryID, receipt)
 		if err != nil {
-			var api *adaptercloud.APIError
+			var api schedulewebhook.CloudAPIError
 			if errors.As(err, &api) {
-				switch api.Code {
+				switch api.ErrorCode() {
 				case "delivery_canceled":
 					r.logf("schedule webhooks: delivery %s was canceled before receipt %d; not dispatching it",
 						row.DeliveryID, receipt.ReceiptVersion)
@@ -304,7 +302,7 @@ func webhookTerminalOutcome(state string) string {
 	return ""
 }
 
-func (r *ScheduleWebhookRuntime) queueAndAdvance(ctx context.Context, row store.ScheduleWebhookDelivery, kind, state, outcome, terminal string, retry time.Time, isTerminal bool) error {
+func (r *ScheduleWebhookRuntime) queueAndAdvance(ctx context.Context, row schedulewebhook.DeliveryRecord, kind, state, outcome, terminal string, retry time.Time, isTerminal bool) error {
 	now := r.now()
 	next := row.LastReceiptVersion + 1
 	receipt := schedulewebhook.Receipt{Schema: schedulewebhook.ReceiptSchema, ReceiptVersion: next,
@@ -345,7 +343,7 @@ func (r *ScheduleWebhookRuntime) queueAndAdvance(ctx context.Context, row store.
 	return r.advance(ctx, row)
 }
 
-func (r *ScheduleWebhookRuntime) finishWithoutReceipt(ctx context.Context, row store.ScheduleWebhookDelivery, state string) error {
+func (r *ScheduleWebhookRuntime) finishWithoutReceipt(ctx context.Context, row schedulewebhook.DeliveryRecord, state string) error {
 	row.State, row.PendingReceipt, row.TerminalAt, row.UpdatedAt = state, nil, r.now().Unix(), r.now().Unix()
 	return r.Store.SaveScheduleWebhookDelivery(ctx, row)
 }

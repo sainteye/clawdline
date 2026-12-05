@@ -681,7 +681,9 @@ func TestHostRepairsPreviouslySettledWorkWithoutReview(t *testing.T) {
 	if err = f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.o.Broker.AssistantWorkChanged = nil
+	over := cloneAssistantBridge(f.o.Broker.CurrentAssistantBridge())
+	over.OnWorkChanged = nil
+	f.o.Broker.SetAssistantBridge(over)
 	if _, err = f.o.Broker.Land(ctx, r.ID, orchestrator.LandingRequest{State: "abandoned", Note: "Superseded fixture", Machine: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -754,7 +756,9 @@ func TestHostRepairsClosedBotRootAndSyncsLiveClosureWithoutReview(t *testing.T) 
 	if err = f.h.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.o.Broker.AssistantRootClosed = nil
+	over := cloneAssistantBridge(f.o.Broker.CurrentAssistantBridge())
+	over.OnRootClosed = nil
+	f.o.Broker.SetAssistantBridge(over)
 	a2, err := f.o.Broker.RootAssignmentByID(ctx, missedRoot.TaskID)
 	if err != nil || a2.Executor == nil {
 		t.Fatalf("missed root assignment: %+v %v", a2, err)
@@ -875,10 +879,12 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 	now = interDelAt
 	// Simulate the initial immediate delivery attempt deferring so closure
 	// races ahead of recovery.
-	savedDelivered := f.o.Broker.AssistantRootDelivered
-	f.o.Broker.AssistantRootDelivered = nil
+	savedBridge := f.o.Broker.CurrentAssistantBridge()
+	over := cloneAssistantBridge(savedBridge)
+	over.OnRootDelivered = nil
+	f.o.Broker.SetAssistantBridge(over)
 	_, err = f.o.Broker.ReportSessionDelivery(ctx, aInter.Executor.TerminalID, "Interleaved summary.")
-	f.o.Broker.AssistantRootDelivered = savedDelivered
+	f.o.Broker.SetAssistantBridge(savedBridge)
 	if err != nil {
 		t.Fatal(err)
 	}

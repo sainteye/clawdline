@@ -1,11 +1,11 @@
-package app
+package schedules
 
 import (
 	"context"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/schedule"
 )
 
 // Runs are conversations too (docs/schedules.md): a finished scheduled run
@@ -50,14 +50,14 @@ func (c RunConversations) present(projectDir, assistant, id string) bool {
 
 // resumable is whether a run could be resumed at all: it has ended, and its
 // child worked in the project directory.
-func resumable(r store.ScheduleRun) bool {
+func resumable(r schedule.RunRecord) bool {
 	return orchestrator.State(r.State).Terminal() && r.ProjectDir != "" && r.Assistant != "" &&
 		(r.Isolation == "" || r.Isolation == orchestrator.IsolationNone)
 }
 
 // runConversations answers task id → conversation id for the runs that can
 // be resumed now.
-func (b *ScheduleBook) runConversations(runs []store.ScheduleRun) map[string]string {
+func (b *ScheduleBook) runConversations(runs []schedule.RunRecord) map[string]string {
 	out := map[string]string{}
 	c := b.Conversations
 	if c.Recorded == nil {

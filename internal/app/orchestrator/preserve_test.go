@@ -59,7 +59,8 @@ func TestBotSettlementPreservesStagedAndWorkingChanges(t *testing.T) {
 				}
 				return nil
 			}
-			b.AssistantWorkCompleted, b.AssistantWorkChanged = capture, capture
+			bridge := testBridge(b)
+			bridge.OnWorkCompleted, bridge.OnWorkChanged = capture, capture
 			wantState, endReason := StateSuccess, ""
 			switch name {
 			case "cancel":

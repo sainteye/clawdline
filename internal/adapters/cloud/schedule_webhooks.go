@@ -80,7 +80,7 @@ const InvestigationBindingPurpose = "health_investigation"
 // ErrCloudUpgradeRequired is a Cloud that predates `binding_purpose` refusing
 // it. The activation is not retried without the purpose under the same key:
 // the hook would be active yet not known as an investigation destination.
-var ErrCloudUpgradeRequired = errors.New("the control plane does not yet accept an investigation binding purpose")
+var ErrCloudUpgradeRequired = schedulewebhook.ErrCloudUpgradeRequired
 
 // Activate asks Cloud to turn the hook on at expectedRevision, the revision it
 // is at. A new hook is at 0; Cloud's `/move` raises it, and Cloud refuses
