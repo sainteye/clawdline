@@ -1117,19 +1117,30 @@ opening a separate Root Session.
   when it finishes. When a Bot runs `clawdline dev install --rev <commit>`
   directly inside its native shell (`CLAWDLINE_BOT_NATIVE_PROCESS=1`), the CLI
   validates the checkout and commit and automatically hands off to a
-  daemon-owned `heavy` callback.
-- **Required authority.** The daemon admits a Bot callback only when all three
+  daemon-owned `heavy` callback (supporting `--task-id <uuid>` to retry an
+  uncertain POST safely). The accepting daemon carries its own installation
+  target settings (`CLAWDLINE_NEXT_DIR`, `CLAWDLINE_NEXT_INSTALL_ROOT`,
+  `CLAWDLINE_NEXT_BIN_DIR`, `CLAWDLINE_NEXT_PORT`, `CLAWDLINE_NEXT_HOST`, and
+  `XDG_*`) onto the callback so non-default installations target the same
+  daemon.
+- **Required authority.** The daemon admits a Bot callback only when all four
   source-owned checks pass:
-  1. **Verified chain to the person.** The active turn is a direct user turn, a
-     person-steered turn, a verified room person turn, or a same-Bot
-     work-completion review turn whose originating turn chain leads back to the
-     person without crossing a peer request, network request, or routine.
-  2. **Project and execution grant.** The Bot belongs to an enabled repository
+  1. **Active turn binding.** The Bot native session still matches the live
+     turn's `TurnID`, `Fence`, and active execution lifetime (`bot_turn_ended`
+     otherwise).
+  2. **Verified chain to the person.** The active turn is a direct user turn, a
+     person-steered turn (including a Bot reply taken over by the person with
+     Send now), a verified room person turn, or a same-Bot work-completion
+     review turn whose originating turn chain leads back to the person without
+     crossing a peer request, network request, or routine.
+  3. **Project and execution grant.** The Bot belongs to an enabled repository
      Project and its permission setting is not read-only or plan-only (`plan`,
      `read-only`, or `auto_read`).
-  3. **Same-Project scope.** The callback's working directory resolves inside
-     the Bot's own canonical Project directory or one of its linked git
-     worktrees.
+  4. **Same-Project scope.** The callback's working directory resolves through
+     `projects.VerifyProjectWorkspace` inside the Bot's canonical Project
+     directory or a registered linked git worktree (rejecting nested foreign
+     repositories and unregistered worktrees), and the verified canonical path
+     is recorded and executed.
 - **What stays refused.** Turns handling another Bot's request
   (`bot_callback_peer_request_refused`), routines without an explicit callback
   grant (`bot_callback_routine_refused`), read-only restart-recovery turns

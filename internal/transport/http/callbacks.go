@@ -4,11 +4,44 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
 )
+
+// callbackDaemonEnv captures this daemon's installation-target environment so
+// handed-off commands (such as dev install) operate on the same state dir,
+// install root, XDG directories, and daemon port as the accepting daemon.
+func (s *Server) callbackDaemonEnv() map[string]string {
+	env := map[string]string{}
+	if s.cfg.Dir != "" {
+		env["CLAWDLINE_NEXT_DIR"] = s.cfg.Dir
+	}
+	if s.cfg.Port > 0 {
+		env["CLAWDLINE_NEXT_PORT"] = strconv.Itoa(s.cfg.Port)
+	} else if v := os.Getenv("CLAWDLINE_NEXT_PORT"); v != "" {
+		env["CLAWDLINE_NEXT_PORT"] = v
+	}
+	if s.cfg.Host != "" {
+		env["CLAWDLINE_NEXT_HOST"] = s.cfg.Host
+	}
+	for _, k := range []string{
+		"CLAWDLINE_NEXT_INSTALL_ROOT",
+		"CLAWDLINE_NEXT_BIN_DIR",
+		"XDG_CONFIG_HOME",
+		"XDG_DATA_HOME",
+		"XDG_STATE_HOME",
+		"XDG_RUNTIME_DIR",
+	} {
+		if v := os.Getenv(k); v != "" {
+			env[k] = v
+		}
+	}
+	return env
+}
 
 // brokerCallback is POST /v1/orchestrator/callbacks: a root hands a command
 // to the daemon and ends its turn; the command's exit wakes it with the same

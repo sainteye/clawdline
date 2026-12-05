@@ -118,13 +118,16 @@ func TestDevInstallFromABotNativeProcessHandsOffToCallback(t *testing.T) {
 	}
 	r := &sourceDevRunner{}
 	var out, stderr bytes.Buffer
-	code := devInstallWith(&out, &stderr, "HEAD", 0, r, getenv, connect)
+	const retryID = "c6000000-0000-4000-8000-000000000011"
+	code := devInstallWith(&out, &stderr, "HEAD", 0, retryID, r, getenv, connect)
 	if code != 0 || len(r.calls) != 0 || stderr.Len() != 0 {
 		t.Fatalf("code=%d calls=%v stdout=%q stderr=%q", code, r.calls, out.String(), stderr.String())
 	}
-	if received.Intent != orchestrator.CallbackIntentHeavy || received.Dir != repo ||
+	// When --port is omitted (as Linux source deploys require), argv must not
+	// inject --port; --task-id is preserved so uncertain POSTs can retry safely.
+	if received.TaskID != retryID || received.Intent != orchestrator.CallbackIntentHeavy || received.Dir != repo ||
 		received.Root.SessionID != botConv || received.Root.Assistant != "claude" ||
-		len(received.Argv) < 5 || strings.Join(received.Argv[1:], " ") != "dev install --rev "+commit {
+		len(received.Argv) != 5 || strings.Join(received.Argv[1:], " ") != "dev install --rev "+commit {
 		t.Fatalf("unexpected callback payload: %+v", received)
 	}
 	if !strings.Contains(out.String(), "callback "+received.TaskID+" briefed") || !strings.Contains(out.String(), "End your turn now") {
@@ -160,7 +163,7 @@ func TestDevInstallFromABotNativeProcessSurfacesDaemonRefusalWithoutCircularAdvi
 	}
 	r := &sourceDevRunner{}
 	var out, stderr bytes.Buffer
-	code := devInstallWith(&out, &stderr, "HEAD", 0, r, getenv, connect)
+	code := devInstallWith(&out, &stderr, "HEAD", 0, "", r, getenv, connect)
 	if code != 1 || len(r.calls) != 0 ||
 		!strings.Contains(stderr.String(), "bot_callback_peer_request_refused") ||
 		strings.Contains(stderr.String(), "bot_dev_install_requires_session") {
@@ -177,7 +180,7 @@ func TestDevInstallFromABotNativeProcessSurfacesDaemonRefusalWithoutCircularAdvi
 		}
 		return ""
 	}
-	code = devInstallWith(&out, &stderr, "HEAD", 0, r, noConvEnv, connect)
+	code = devInstallWith(&out, &stderr, "HEAD", 0, "", r, noConvEnv, connect)
 	if code != 1 || len(r.calls) != 0 ||
 		!strings.Contains(stderr.String(), "bot_dev_install_requires_callback") {
 		t.Fatalf("missing conversation code=%d stderr=%q", code, stderr.String())

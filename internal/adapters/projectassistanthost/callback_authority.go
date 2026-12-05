@@ -25,7 +25,7 @@ func (h *Host) callbackTurnProvenance(ctx context.Context, active pa.Turn, turns
 	if active.RestartAttempts > 0 {
 		return false, "callback_restart_recovery"
 	}
-	if pa.IsPeerRequest(active.Origin) || active.MainPeerRequest || active.Origin == pa.BotReplyOrigin || active.Network != nil {
+	if pa.IsPeerRequest(active.Origin) || active.MainPeerRequest || active.Network != nil {
 		return false, "callback_peer_request"
 	}
 	if active.RoutineRunID != "" {
@@ -39,6 +39,9 @@ func (h *Host) callbackTurnProvenance(ctx context.Context, active pa.Turn, turns
 	}
 	if len(pa.PersonMessageIDs(active, turns)) > 0 {
 		return true, ""
+	}
+	if active.Origin == pa.BotReplyOrigin {
+		return false, "callback_peer_request"
 	}
 	if !pa.IsWorkResultTurn(active) {
 		return false, "callback_origin"
@@ -69,7 +72,7 @@ func (h *Host) callbackTurnProvenance(ctx context.Context, active pa.Turn, turns
 			return false, "callback_origin"
 		}
 		visited[parent.ID] = true
-		if pa.IsPeerRequest(parent.Origin) || parent.MainPeerRequest || parent.Origin == pa.BotReplyOrigin || parent.Network != nil {
+		if pa.IsPeerRequest(parent.Origin) || parent.MainPeerRequest || parent.Network != nil {
 			return false, "callback_peer_request"
 		}
 		if parent.RoutineRunID != "" {
@@ -83,6 +86,9 @@ func (h *Host) callbackTurnProvenance(ctx context.Context, active pa.Turn, turns
 		}
 		if len(pa.PersonMessageIDs(parent, turns)) > 0 {
 			return true, ""
+		}
+		if parent.Origin == pa.BotReplyOrigin {
+			return false, "callback_peer_request"
 		}
 		if !pa.IsWorkResultTurn(parent) {
 			return false, "callback_origin"

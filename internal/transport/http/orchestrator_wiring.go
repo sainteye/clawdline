@@ -145,7 +145,8 @@ func newBroker(s *Server) *orchestrator.Broker {
 		},
 		MessageSourceLabel: s.publishedSessionLabel,
 		// A Bot's own agent is a caller, never a terminal (bot_agent_caller.go).
-		BotAgent: s.brokerBotAgent,
+		BotAgent:          s.brokerBotAgent,
+		CallbackDaemonEnv: s.callbackDaemonEnv,
 		// A Bot closes a Root or settled child it opened through the agent close's audit.
 		CloseBotRoot:  s.closeBotRoot,
 		CancelBotRoot: s.cancelBotRoot,

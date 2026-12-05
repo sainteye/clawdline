@@ -76,6 +76,10 @@ type Broker struct {
 	// BotAgent names the Bot whose own agent is running a turn under a
 	// conversation id that no terminal proves. Nil admits no Bot caller.
 	BotAgent func(ctx context.Context, conversationID string) (BotCaller, bool)
+	// CallbackDaemonEnv returns the accepting daemon's fixed installation
+	// target environment (state dir, install root, XDG dirs, port/host) so
+	// handed-off commands such as dev install target this same installation.
+	CallbackDaemonEnv func() map[string]string
 	// CloseBotRoot closes the Session of a Root a Bot opened, through the
 	// same closeability audit an Epic owner's close passes, never forced.
 	// A refusal is a *BotRootCloseRefusal. Nil: a Bot cannot close a Root.

@@ -137,9 +137,6 @@ func (s *Server) sessionCapacityMeasures() map[string]func() capacity.Reading {
 		capacity.SessionDeliveryRequestBodyBytes: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-request HTTP body ceiling on session delivery reports"}
 		},
-		capacity.OrchestratorDeferredEffectRetrySeconds: func() capacity.Reading {
-			return capacity.Reading{Known: true, Note: "retry delay for explicitly deferred idempotent broker effects"}
-		},
 		capacity.SessionWorkAutoCloseIdleSeconds:      func() capacity.Reading { return capacity.Reading{Known: true, Note: "fallback idle interval"} },
 		capacity.SessionWorkAutoCloseSweepSeconds:     func() capacity.Reading { return capacity.Reading{Known: true, Note: "fixed fallback cadence"} },
 		capacity.SessionWorkAutoCloseAttempts:         func() capacity.Reading { return capacity.Reading{Known: true, Note: "sequential attempts per pass"} },

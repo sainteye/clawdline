@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -201,9 +202,33 @@ func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 		t.Fatalf("cross-project callback: %d %s", cross.Code, cross.Body)
 	}
 
+	// Verify the accepting daemon preserves non-default target config (state dir,
+	// install root, XDG dirs, port) on the spawned callback process.
+	customRoot := filepath.Join(t.TempDir(), "custom-install-root")
+	customXDG := filepath.Join(t.TempDir(), "custom-xdg-data")
+	t.Setenv("CLAWDLINE_NEXT_INSTALL_ROOT", customRoot)
+	t.Setenv("XDG_DATA_HOME", customXDG)
+	t.Setenv("CLAWDLINE_NEXT_PORT", "17728")
+
 	// Same-Project directory succeeds through the real gate without gate_proof.
 	const taskID = "c5000000-0000-4000-8000-000000000079"
-	okRec := postCallback(taskID, f.project)
+	envOut := filepath.Join(f.project, "callback-target-env.txt")
+	payload, err := json.Marshal(map[string]any{
+		"task_id": taskID,
+		"title":   "Hosted console serves abcdef1",
+		"argv":    []string{"sh", "-c", `printf '%s|%s|%s|%s' "$CLAWDLINE_NEXT_DIR" "$CLAWDLINE_NEXT_INSTALL_ROOT" "$XDG_DATA_HOME" "$CLAWDLINE_NEXT_PORT" > '` + envOut + `'`},
+		"dir":     f.project,
+		"root":    map[string]string{"session_id": nativeSessionID, "assistant": "claude"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/orchestrator/callbacks", strings.NewReader(string(payload)))
+	req.Host = "127.0.0.1"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(machineHeader, f.machine)
+	okRec := httptest.NewRecorder()
+	f.s.Handler().ServeHTTP(okRec, req)
 	if okRec.Code != http.StatusOK {
 		t.Fatalf("same-project Bot callback failed: %d %s", okRec.Code, okRec.Body)
 	}
@@ -227,6 +252,12 @@ func TestBotCallbackThroughGateDoesNotFailGateProof(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	// Avoid racing test temp dir cleanup with background wake turn.
-	_ = os.Setenv("", "")
+	rawEnv, err := os.ReadFile(envOut)
+	if err != nil {
+		t.Fatalf("callback did not write target env file: %v", err)
+	}
+	wantEnv := f.s.cfg.Dir + "|" + customRoot + "|" + customXDG + "|17728"
+	if string(rawEnv) != wantEnv {
+		t.Fatalf("callback target env = %q, want %q", string(rawEnv), wantEnv)
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	hoststore "github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	"github.com/sainteye/clawdline/internal/config"
@@ -71,6 +72,9 @@ func bindHostBotAgent(f *hostFixture) {
 			Assistant:   bot.Assistant,
 			Directory:   bot.Directory,
 			PeerRequest: bot.PeerRequest,
+			Fence:       bot.Fence,
+			TurnID:      bot.TurnID,
+			TurnAlive:   bot.TurnAlive,
 			Dispatch:    bot.Dispatch,
 		}, true
 	}
@@ -369,15 +373,62 @@ func TestHostBotCallbackRefusedWithoutGrantAndInRoutines(t *testing.T) {
 	})
 }
 
-// Simulates a dev-install daemon restart while a Bot's person-started turn and
-// its detached dev-install callback are both in flight:
-//  1. The callback runs without CLAWDLINE_BOT_NATIVE_PROCESS and survives the
-//     daemon shutdown/restart.
-//  2. The Bot's interrupted turn is recovered and resumed on the new daemon.
-//  3. After the restart, the new daemon settles the finished callback and wakes
-//     the Bot with the result.
+func TestHostBotCallbackSteeredPeerReplyAllowedWhileUnsteeredRefused(t *testing.T) {
+	f := newHostFixture(t)
+	h := &Host{}
+	key := pa.BotKey{MachineID: "source", BotID: "bot"}
+	fence := pa.Fence{Key: key, Project: f.scope, ConversationID: "chat-1", BindingID: "bind-1", Generation: 1}
+	replyTurn := pa.Turn{ID: "reply-turn", Fence: fence, Origin: pa.BotReplyOrigin, State: pa.TurnRunning}
+
+	// Unsteered peer reply has no person message and stays refused.
+	if ok, reason := h.callbackTurnProvenance(t.Context(), replyTurn, []pa.Turn{replyTurn}, nil, false); ok || reason != "callback_peer_request" {
+		t.Fatalf("unsteered peer reply got ok=%v reason=%q, want false/callback_peer_request", ok, reason)
+	}
+	// Once the person steers into the reply turn with Send now, PersonMessageIDs
+	// upgrades that turn and allows starting a callback.
+	steered := pa.Turn{ID: "steer-turn", Fence: fence, Origin: pa.UserOrigin, MessageID: "msg-person", JoinedTurnID: replyTurn.ID, State: pa.TurnSucceeded}
+	if ok, reason := h.callbackTurnProvenance(t.Context(), replyTurn, []pa.Turn{replyTurn, steered}, nil, false); !ok || reason != "" {
+		t.Fatalf("steered peer reply got ok=%v reason=%q, want true/empty", ok, reason)
+	}
+	// A pure peer-Bot request remains refused even if anything joins it.
+	peerReq := pa.Turn{ID: "peer-req", Fence: fence, Origin: pa.BotRequestOrigin, State: pa.TurnRunning}
+	peerSteer := pa.Turn{ID: "peer-steer", Fence: fence, Origin: pa.UserOrigin, MessageID: "msg-person-2", JoinedTurnID: peerReq.ID, State: pa.TurnSucceeded}
+	if ok, reason := h.callbackTurnProvenance(t.Context(), peerReq, []pa.Turn{peerReq, peerSteer}, nil, false); ok || reason != "callback_peer_request" {
+		t.Fatalf("peer request got ok=%v reason=%q, want false/callback_peer_request", ok, reason)
+	}
+}
+
+// Simulates a dev-install daemon restart using an actual heavy callback and
+// two separate SQLite store handles (boot #1 closed before boot #2 opens):
+//  1. The heavy callback runs without CLAWDLINE_BOT_NATIVE_PROCESS, receives
+//     the accepting daemon's fixed target env, and survives boot #1 shutdown.
+//  2. The Bot's interrupted turn is recovered and resumed on boot #2.
+//  3. After boot #1's store is closed, only boot #2's broker settles the
+//     finished heavy callback via Beat() and wakes the Bot with no manual
+//     outbox edits.
 func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	f := newHostFixture(t)
+	stateDir := t.TempDir()
+	st1, err := hoststore.Open(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.st = st1
+	f.o.Database = st1.ProjectAssistantDatabase()
+	taskDir := t.TempDir()
+	b1 := f.broker(t, taskDir)
+	b1.CallbackDaemonEnv = func() map[string]string {
+		return map[string]string{
+			"CLAWDLINE_NEXT_DIR":          stateDir,
+			"CLAWDLINE_NEXT_INSTALL_ROOT": "/custom/install-root",
+			"CLAWDLINE_NEXT_PORT":         "17727",
+			"XDG_DATA_HOME":               "/custom/xdg-data",
+		}
+	}
+	f.o.Broker = b1
 	ids := installUUIDProvider(f)
 	f.start(t)
 	f.enable(t)
@@ -392,26 +443,65 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	fixtureReceive(t, f.p.sessions)
 	firstID := fixtureReceive(t, ids)
 
+	startedFile := filepath.Join(f.repo, "callback-started")
 	release := filepath.Join(f.repo, "after-restart")
 	marker := filepath.Join(f.repo, "callback-env-check")
 	script := `if [ -n "${` + config.BotNativeProcessEnv + `:-}" ]; then exit 99; fi; ` +
+		`printf '%s|%s|%s|%s\n' "${CLAWDLINE_NEXT_DIR:-}" "${CLAWDLINE_NEXT_INSTALL_ROOT:-}" "${CLAWDLINE_NEXT_PORT:-}" "${XDG_DATA_HOME:-}" > '` + startedFile + `'; ` +
 		`while [ ! -f '` + release + `' ]; do sleep 0.05; done; echo ok > '` + marker + `'`
-	started, err := startBotCallback(t.Context(), f.o.Broker, firstID, f.repo, "sh", "-c", script)
+	started, err := b1.StartCallback(t.Context(), orchestrator.CallbackRequest{
+		TaskID:         orchestrator.NewUUID(),
+		Intent:         orchestrator.CallbackIntentHeavy,
+		Title:          "Install dev build abcdef1",
+		Argv:           []string{"sh", "-c", script},
+		Dir:            f.repo,
+		Env:            map[string]string{"PATH": os.Getenv("PATH"), "HOME": os.Getenv("HOME")},
+		TimeoutMinutes: 30,
+		Root:           orchestrator.RootRef{SessionID: firstID, Assistant: "codex"},
+	})
 	if err != nil {
-		t.Fatalf("dev-install callback refused: %v", err)
+		t.Fatalf("heavy dev-install callback refused: %v", err)
+	}
+	// Wait until the heavy callback's async start goroutine has launched the
+	// detached process and recorded its PID before stopping boot #1.
+	startDeadline := time.Now().Add(10 * time.Second)
+	for {
+		raw, readErr := os.ReadFile(startedFile)
+		rec, _, recErr := b1.Record(context.Background(), started.Record.ID)
+		if readErr == nil && strings.TrimSpace(string(raw)) != "" && recErr == nil && rec.Callback != nil && rec.Callback.PID > 0 {
+			wantEnv := stateDir + "|/custom/install-root|17727|/custom/xdg-data"
+			if strings.TrimSpace(string(raw)) != wantEnv {
+				t.Fatalf("callback target env = %q, want %q", strings.TrimSpace(string(raw)), wantEnv)
+			}
+			break
+		}
+		if time.Now().After(startDeadline) {
+			t.Fatal("heavy callback process did not start before restart")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 
-	// Planned daemon restart while both the Bot turn and the callback are active.
+	// Planned daemon restart: shut down boot #1's Host and close boot #1's
+	// SQLite store so boot #1 cannot settle anything after restart.
 	if err := f.h.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	restartedBroker := f.broker(t, f.o.Broker.Dir)
+	if err := st1.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st2, err := hoststore.Open(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.st = st2
+	f.o.Database = st2.ProjectAssistantDatabase()
+	restartedBroker := f.broker(t, taskDir)
 	f.o.Broker = restartedBroker
 	f.start(t)
 	f.enable(t)
 	bindHostBotAgent(f)
 
-	// 1. The Bot's interrupted turn resumes on the new daemon.
+	// 1. The Bot's interrupted turn resumes on boot #2.
 	resumedPrompt := fixtureReceive(t, f.p.sent)
 	if resumedPrompt.Turn.ID != firstReceipt.ResourceID || !strings.Contains(resumedPrompt.Text, "Clawdline restarted") {
 		t.Fatalf("interrupted Bot turn did not resume: id=%s text=%q", resumedPrompt.Turn.ID, resumedPrompt.Text)
@@ -435,14 +525,15 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 		}
 	}
 
-	// 2. Release the detached callback after the restart; the new daemon's beat
-	// adopts/settles it and wakes the Bot with the completion result.
+	// 2. Release the detached heavy callback after restart; boot #2's Pass()
+	// alone settles it (st1 is closed, st2.OwnerGone(st1.Owner()) is true) and
+	// wakes Host #2 with no manual outbox edits.
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		_ = restartedBroker.Beat()
+		_ = restartedBroker.Pass(context.Background())
 		rec, _, recErr := restartedBroker.Record(context.Background(), started.Record.ID)
 		if recErr == nil && rec.State.Terminal() {
 			if rec.State != orchestrator.StateSuccess {
@@ -459,27 +550,8 @@ func TestHostBotTurnAndCallbackSurviveDevInstallRestart(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(raw)) != "ok" {
 		t.Fatalf("callback did not run cleanly after restart: %q %v", string(raw), err)
 	}
-	// In-process old broker goroutines may race Beat() and defer the completion
-	// outbox row against the closed Host #1; recover deferred effects on the
-	// restarted broker until the completion wake arrives on Host #2.
-	wakeDeadline := time.Now().Add(10 * time.Second)
-	var wakePrompt app.PromptRequest
-	for woke := false; !woke; {
-		select {
-		case wakePrompt = <-f.p.sent:
-			woke = true
-		default:
-			if time.Now().After(wakeDeadline) {
-				t.Fatalf("Bot was not woken after restart for callback %s", started.Record.ID)
-			}
-			if _, err := f.o.Database.Exec("UPDATE outbox SET started_at = ? WHERE kind = ? AND subject = ? AND state != 'done'",
-				time.Now().Add(-time.Hour).Unix(), orchestrator.EffectAssistantWorkCompleted, started.Record.ID); err != nil {
-				t.Fatal(err)
-			}
-			restartedBroker.RecoverEffects(context.Background())
-			time.Sleep(50 * time.Millisecond)
-		}
-	}
+
+	wakePrompt := fixtureReceive(t, f.p.sent)
 	if pa.WorkCompletionTask(wakePrompt.Turn) != started.Record.ID {
 		t.Fatalf("expected completion wake for %s after restart, got %+v", started.Record.ID, wakePrompt.Turn)
 	}

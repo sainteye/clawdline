@@ -129,6 +129,9 @@ type Callback struct {
 	Argv   []string          `json:"argv"`
 	Dir    string            `json:"dir"`
 	Env    map[string]string `json:"env,omitempty"`
+	// DaemonEnv holds the accepting daemon's fixed target variables (state
+	// dir, install root, XDG dirs, port/host); never accepted from requests.
+	DaemonEnv map[string]string `json:"daemon_env,omitempty"`
 	// PID and PGID are the wrapper's, once it started; LeaderStart is that
 	// pid's start time in Unix seconds as the kernel gave it then (sysctl on
 	// macOS, /proc on Linux — no locale or time zone in it), compared before
@@ -229,19 +232,7 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 	held, _, err := b.Record(ctx, req.TaskID)
 	switch {
 	case err == nil:
-		if held.Callback == nil {
-			return Dispatched{}, refuseWith(http.StatusConflict, "task_exists",
-				"A task with this id exists and is not a callback; nothing was started.", map[string]any{"task": held.ID})
-		}
-		priorIntent := held.Callback.Intent
-		if priorIntent == "" {
-			priorIntent = CallbackIntentWait
-		}
-		if priorIntent != intent {
-			return Dispatched{}, refuseWith(http.StatusConflict, "intent_conflict",
-				"This callback id already has a different intent; nothing was started.", map[string]any{"task": held.ID})
-		}
-		return Dispatched{Record: held, Replayed: true}, nil
+		return b.replayCallback(ctx, held, intent, req)
 	case !isNotFound(err):
 		return Dispatched{}, err
 	}
@@ -316,15 +307,15 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 		TimeoutMinutes: timeout,
 		Root:           root,
 		WorkID:         req.WorkID,
-		Callback:       &Callback{Intent: intent, Argv: append([]string(nil), req.Argv...), Dir: filepath.Clean(req.Dir), Env: env},
+		Callback:       &Callback{Intent: intent, Argv: append([]string(nil), req.Argv...), Dir: filepath.Clean(req.Dir), Env: env, DaemonEnv: b.callbackDaemonEnv()},
 	}
 	if err := b.bindLine(ctx, &record); err != nil {
 		return Dispatched{}, err
 	}
-	if err := b.checkNamedWork(ctx, record); err != nil {
+	if err := b.bindCallbackCaller(ctx, &record, req); err != nil {
 		return Dispatched{}, err
 	}
-	if err := b.bindCallbackCaller(ctx, &record, req); err != nil {
+	if err := b.checkNamedWork(ctx, record); err != nil {
 		return Dispatched{}, err
 	}
 
@@ -396,10 +387,12 @@ func (b *Broker) StartCallback(ctx context.Context, req CallbackRequest) (Dispat
 // no terminal; its end is a work-completion wake in the Bot's chat.
 func (b *Broker) bindCallbackCaller(ctx context.Context, record *Record, req CallbackRequest) error {
 	if bot, ok := b.botRoot(ctx, record.Root); ok {
-		owner, err := b.botCallbackOwner(ctx, bot, req)
+		owner, verifiedDir, err := b.botCallbackOwner(ctx, bot, req)
 		if err != nil {
 			return err
 		}
+		record.ProjectDir = verifiedDir
+		record.Callback.Dir = verifiedDir
 		record.Root, record.AssistantOwner = nil, owner
 		return nil
 	}

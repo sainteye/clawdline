@@ -61,6 +61,8 @@ type NativeWork struct {
 	discoveryOff    bool
 	restartReadOnly bool
 	peerRequest     bool
+	turnID          string
+	turnFence       pa.Fence
 	background      func(context.Context, string, string, string) (pa.BackgroundTask, error)
 	serverAvailable func(context.Context) error
 	servers         func(context.Context, app.DevServerRequest) (app.DevServerResult, error)

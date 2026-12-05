@@ -224,20 +224,26 @@ release, or a whole feature handed off end to end).
   through `HostContext` so the route's machine token verdict is never read by
   `projectAssistantSource` as a missing human `gate_proof`), with
   `continue_on_completion`, so no notice is typed and its end wakes the Bot's
-  chat. Before admitting a Bot callback, the broker checks three source-owned
-  facts: a verified chain to the person (a direct user turn, a person-steered
-  turn, a verified room person turn, or a same-Bot work-completion review turn
-  tracing back to one; refusing peer-Bot requests as
-  `bot_callback_peer_request_refused`, routines without a grant as
+  chat. Before admitting a Bot callback, the broker verifies the caller is
+  still bound to the live turn's `TurnID`, `Fence`, and execution lifetime
+  (`bot_turn_ended` otherwise) and checks three source-owned facts: a verified
+  chain to the person (a direct user turn, a person-steered turn including a
+  person-steered Bot reply, a verified room person turn, or a same-Bot
+  work-completion review turn tracing back to one; refusing peer-Bot requests
+  as `bot_callback_peer_request_refused`, routines without a grant as
   `bot_callback_routine_refused`, restart-recovery turns as
   `bot_callback_restart_recovery_refused`, and other origins as
   `bot_callback_origin_refused`), an execution grant on a repository Project
   with a non-read-only permission mode (`bot_callback_not_granted`), and a
-  working directory inside the Bot's own canonical Project or one of its linked
-  worktrees (`bot_callback_cross_project_refused`). `clawdline dev install`
-  invoked inside a Bot native shell (`CLAWDLINE_BOT_NATIVE_PROCESS=1`) hands
-  off through this same callback path with `--intent heavy` so the build and
-  daemon restart run detached from the Bot's native process group, survive the
+  canonical working directory verified through `projects.VerifyProjectWorkspace`
+  inside the Bot's own Project or one of its registered linked worktrees
+  (`bot_callback_cross_project_refused`), recording and executing that verified
+  canonical path. Replaying a `task_id` checks matching caller, intent, and
+  arguments (`callback_conflict` otherwise). `clawdline dev install` invoked
+  inside a Bot native shell (`CLAWDLINE_BOT_NATIVE_PROCESS=1`) hands off
+  through this same callback path with `--intent heavy` (supporting `--task-id`
+  and carrying the accepting daemon's fixed target env) so the build and daemon
+  restart run detached from the Bot's native process group, survive the
   restart, and wake the Bot afterward. A turn that has ended answers
   `bot_turn_ended`; other Bot admission refusals are `bot_dispatch_refused`
   with code and field; an unknown conversation is still `root_unresolved`.

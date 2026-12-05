@@ -34,6 +34,9 @@ func (s *Server) brokerCapacityMeasures() map[string]func() capacity.Reading {
 		"orchestrator.delivery_commits": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-delivery evidence admission guard"}
 		},
+		capacity.OrchestratorDeferredEffectRetrySeconds: func() capacity.Reading {
+			return capacity.Reading{Known: true, Note: "retry delay for explicitly deferred idempotent broker effects"}
+		},
 		capacity.DispatchAlsoWorkIDs: func() capacity.Reading { return capacity.Reading{Known: true, Note: "per-dispatch guard"} },
 		capacity.DispatchBriefEnterPresses: func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "per-task press count, kept on the task record; no retained buffer"}

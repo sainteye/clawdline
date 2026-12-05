@@ -20,6 +20,9 @@ type AgentCaller struct {
 	Assistant   string
 	Directory   string
 	PeerRequest bool
+	Fence       pa.Fence
+	TurnID      string
+	TurnAlive   func() bool
 	// Outputs publishes through the running turn's send_file in the
 	// conversation that owns the turn.
 	Outputs app.OutputTools
@@ -71,8 +74,16 @@ func (h *Host) registerAgent(id string, q app.OpenRequest, tools NativeWork, lif
 	if agent == "" {
 		agent = q.Bot.Agent
 	}
+	fence := tools.turnFence
+	if fence == (pa.Fence{}) {
+		fence = q.Binding.Fence
+	}
+	alive := func() bool {
+		return !life.closed.Load() && (life.sealed == nil || life.sealed.Err() == nil)
+	}
 	c.entries[id] = agentEntry{life: life, caller: AgentCaller{Key: q.Bot.Key, Name: q.Bot.Name,
-		Assistant: string(agent), Directory: q.Directory, PeerRequest: tools.peerRequest, Outputs: tools, work: tools}}
+		Assistant: string(agent), Directory: q.Directory, PeerRequest: tools.peerRequest,
+		Fence: fence, TurnID: tools.turnID, TurnAlive: alive, Outputs: tools, work: tools}}
 }
 
 // AgentCaller resolves a conversation id to the Bot whose agent is running a

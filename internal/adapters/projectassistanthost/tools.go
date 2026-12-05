@@ -50,6 +50,8 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 	}
 	s.watchLifetime()
 	var tools NativeWork
+	tools.turnID = s.turnID
+	tools.turnFence = q.Binding.Fence
 	s.bindDiscoveryTool(&tools)
 	if tools.discoveryWorker {
 		s.bindOutputTool(&tools)
@@ -61,7 +63,7 @@ func (h *Host) tools(openCtx context.Context, q app.OpenRequest) (*workLifetime,
 		var reads NativeWork
 		s.bindWorkStatusTools(&reads)
 		s.bindMemoryTools(&reads)
-		return s.life, NativeWork{restartReadOnly: true, status: reads.status, statusWithSession: reads.statusWithSession, readReportFile: reads.readReportFile, workReceipt: reads.workReceipt,
+		return s.life, NativeWork{restartReadOnly: true, turnID: s.turnID, turnFence: q.Binding.Fence, status: reads.status, statusWithSession: reads.statusWithSession, readReportFile: reads.readReportFile, workReceipt: reads.workReceipt,
 			memory: reads.memory, memoryIndex: reads.memoryIndex, memoryDetail: reads.memoryDetail, artifacts: reads.artifacts}, nil
 	}
 	// Only a same-machine exchange puts a card in this Bot's main chat. A

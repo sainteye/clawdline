@@ -84,13 +84,21 @@ func startCallbackProcess(r Record, files callbackFiles, live func() error) (*ca
 }
 
 // callbackEnviron is the command's whole environment: what the caller handed
-// over, and the callback's own id and directory. Nothing of the daemon's.
+// over (minus any CLAWDLINE_*), the accepting daemon's fixed target settings,
+// and the callback's own id and directory.
 func callbackEnviron(r Record) []string {
-	env := []string{}
+	merged := map[string]string{}
 	for k, v := range r.Callback.Env {
 		if strings.HasPrefix(k, "CLAWDLINE_") {
 			continue
 		}
+		merged[k] = v
+	}
+	for k, v := range filterCallbackDaemonEnv(r.Callback.DaemonEnv) {
+		merged[k] = v
+	}
+	env := make([]string, 0, len(merged)+8)
+	for k, v := range merged {
 		env = append(env, k+"="+v)
 	}
 	if r.Callback.ScratchPath != "" {

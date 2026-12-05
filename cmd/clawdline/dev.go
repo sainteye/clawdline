@@ -22,7 +22,7 @@ import (
 	"github.com/sainteye/clawdline/internal/config"
 )
 
-const devUsage = `usage: clawdline dev install [--rev <commit>] [--port n]
+const devUsage = `usage: clawdline dev install [--rev <commit>] [--port n] [--task-id uuid]
 
 Builds a commit of this checkout and runs it on this machine in place of the
 installed release or Linux source deployment, to test it. On a release install,
@@ -32,6 +32,7 @@ Clawdline restores the previous installation.
 
   --rev <commit>   the commit to build (default HEAD of this checkout)
   --port <n>       release-install port; omit for a Linux source service
+  --task-id <uuid> reuse a callback id when retrying an uncertain Bot handoff
 
 Run it inside a clawdline checkout, on a release or Linux source installation.
 From an authorized Bot turn in this Project, dev install hands off to a
@@ -48,16 +49,17 @@ func devCommand(args []string) {
 	fs.SetOutput(io.Discard)
 	rev := fs.String("rev", "HEAD", "")
 	port := fs.Int("port", 0, "")
+	taskID := fs.String("task-id", "", "")
 	err := fs.Parse(args[1:])
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Println(cliCopy("ops", "dev.usage", devUsage))
 		os.Exit(0)
 	}
-	if err != nil || fs.NArg() != 0 {
+	if err != nil || fs.NArg() != 0 || (*taskID != "" && !orchestrator.IsTaskID(*taskID)) {
 		fmt.Fprintln(os.Stderr, cliCopy("ops", "dev.usage", devUsage))
 		os.Exit(2)
 	}
-	os.Exit(devInstall(os.Stdout, os.Stderr, *rev, *port, execRunner{}))
+	os.Exit(devInstallWith(os.Stdout, os.Stderr, *rev, *port, *taskID, execRunner{}, os.Getenv, openBroker))
 }
 
 // devVersion is the version a dev build of commit takes over the running
@@ -79,10 +81,10 @@ func devVersion(running, commit string) (string, error) {
 }
 
 func devInstall(stdout, stderr io.Writer, rev string, port int, r runner) int {
-	return devInstallWith(stdout, stderr, rev, port, r, os.Getenv, openBroker)
+	return devInstallWith(stdout, stderr, rev, port, "", r, os.Getenv, openBroker)
 }
 
-func devInstallWith(stdout, stderr io.Writer, rev string, port int, r runner, getenv func(string) string, connect func(int) (*broker, error)) int {
+func devInstallWith(stdout, stderr io.Writer, rev string, port int, taskID string, r runner, getenv func(string) string, connect func(int) (*broker, error)) int {
 	fail := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "clawdline dev install: "+format+"\n", a...)
 		return 1
@@ -99,7 +101,7 @@ func devInstallWith(stdout, stderr io.Writer, rev string, port int, r runner, ge
 		return fail(cliCopy("ops", "dev.no_commit", "%s is not a commit here: %v"), rev, err)
 	}
 	if getenv(config.BotNativeProcessEnv) == "1" {
-		return handoffBotDevInstall(stdout, stderr, top, commit, port, getenv, connect)
+		return handoffBotDevInstall(stdout, stderr, top, commit, port, taskID, getenv, connect)
 	}
 	env, err := updater.DefaultEnv(config.Dir())
 	if err != nil {
@@ -273,10 +275,13 @@ func devCodesign(dir string) (p12, password string, ok bool) {
 // daemon-owned callback before creating any worktree or restarting the daemon.
 // The callback runs in its own process group without CLAWDLINE_BOT_NATIVE_PROCESS
 // and enforces the daemon's person-chain, grant, and same-Project checks.
-func handoffBotDevInstall(stdout, stderr io.Writer, top, commit string, port int, getenv func(string) string, connect func(int) (*broker, error)) int {
+func handoffBotDevInstall(stdout, stderr io.Writer, top, commit string, port int, taskID string, getenv func(string) string, connect func(int) (*broker, error)) int {
 	fail := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "clawdline dev install: "+format+"\n", a...)
 		return 1
+	}
+	if taskID != "" && !orchestrator.IsTaskID(taskID) {
+		return fail(cliCopy("misc", "callback.task_id_invalid", "--task-id %q is not a lowercase UUID"), taskID)
 	}
 	fallbackCopy := cliCopy("ops", "dev.bot_requires_callback",
 		"A Bot native shell ends on daemon restart, so dev install must hand off to a daemon callback from a person-started, granted Bot turn in this Project (or run in a Clawdline Session).")
@@ -309,6 +314,7 @@ func handoffBotDevInstall(stdout, stderr io.Writer, top, commit string, port int
 		intent:  orchestrator.CallbackIntentHeavy,
 		timeout: 30 * time.Minute,
 		dir:     top,
+		taskID:  taskID,
 		argv:    argv,
 	}
 	return startCallback(stdout, stderr, b, inv, getenv)

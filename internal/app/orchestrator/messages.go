@@ -422,6 +422,12 @@ type BotCaller struct {
 	Assistant   string
 	Directory   string
 	PeerRequest bool
+	// Fence, TurnID, and TurnAlive bind a Bot agent caller to the exact turn
+	// that opened its native session, so a late request cannot borrow a later
+	// turn's authority after a turn switch.
+	Fence     pa.Fence
+	TurnID    string
+	TurnAlive func() bool
 	// Dispatch is the running turn's own dispatch_work: `clawdline dispatch`
 	// from the Bot's agent goes through the same admission, receipt and
 	// chat link as the tool call. Nil: the turn has no dispatch tool.
