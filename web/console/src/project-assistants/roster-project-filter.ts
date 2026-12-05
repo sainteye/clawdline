@@ -79,3 +79,22 @@ export function useRosterProject(scope:string,items:readonly W.ProjectAssistantB
   return {choices,project,choose,includesRoom,nameOf,total:onMachine.length,shown:project?onMachine.filter(item=>includes(item.bot.key.machine_id,item.bot.project)):onMachine}
 }
 export type RosterProjects=ReturnType<typeof useRosterProject>
+
+const H="#c4b5ff",B="#8f7cf2",_=null
+/** "Personal Bots" has no Project, so it gets its own mark in the Project marks' pixel style: a person, head and shoulders. */
+export const personalBotsIcon:W.Icon={accent:B,cells:[
+  [_,_,H,H,H,_,_],
+  [_,H,H,H,H,H,_],
+  [_,H,H,H,H,H,_],
+  [_,_,H,H,H,_,_],
+  [_,_,_,_,_,_,_],
+  [_,B,B,B,B,B,_],
+  [B,B,B,B,B,B,B],
+]}
+
+/** The roster's Project marks with Personal Bots' mark added for each machine, so its heading and rows show it too. */
+export function withPersonalBotsMark(icons:ReadonlyMap<string,W.Icon>,machineIDs:readonly string[]):ReadonlyMap<string,W.Icon> {
+  const all=new Map(icons)
+  for(const machineID of machineIDs)all.set(projectKey(machineID,personal),personalBotsIcon)
+  return all
+}
