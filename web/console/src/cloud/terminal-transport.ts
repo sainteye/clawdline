@@ -1,4 +1,4 @@
-import { base64Bytes, bytesBase64, envelopeSigningBytes } from "../legacy/js/net/cloud-crypto.js"
+import { base64Bytes, bytesBase64, envelopeSigningBytes } from "./crypto.ts"
 import type { TerminalFrame } from "@clawdline/contract"
 import type { TerminalObservation } from "./terminal-observation.js"
 import { DirectLink, browserDirectPeers, directAttemptRecorder, sealDirectOffer, type DirectPeerFactory } from "./terminal-direct.ts"

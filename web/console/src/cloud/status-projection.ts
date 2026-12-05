@@ -1,5 +1,5 @@
 import type { MachineSessionProjection, ProjectedSession } from "./all-machine-sessions.js"
-import { SESSION_INVENTORY_ID as INVENTORY } from "../legacy/js/net/client.js"
+import { SESSION_INVENTORY_ID as INVENTORY } from "./client-identity.ts"
 import { parseExecutionMode } from "../session/execution-mode-parse.ts"
 
 // The machine restates its Cloud status every 240 seconds; the existing viewer

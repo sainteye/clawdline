@@ -3,14 +3,36 @@
 import { imageAnswerBytes } from "../legacy/js/net/cloud-client.js"
 import { CatalogCloudClient } from "./refusal-client.js"
 import { refreshSessionStatus } from "./session-row-read.js"
-import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment, decodedChannelSegment } from "../legacy/js/net/client.js"
-import { base64Bytes, bytesBase64, envelopeSigningBytes, importMasterSecret, openEnvelope, sealEnvelope, validateEnvelope } from "../legacy/js/net/cloud-crypto.js"
+import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment, decodedChannelSegment } from "./client-identity.ts"
+import { base64Bytes, bytesBase64, envelopeSigningBytes, importMasterSecret, openEnvelope, sealEnvelope, validateEnvelope } from "./crypto.ts"
 import { classifyViewerError, viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
 import { statusInventoryIDs } from "./status-projection.ts"
 import { BOT_BASE_PENDING_WORDS, BOT_COMPRESSED_READ_WORDS, BOT_DIRECT_READ_WORDS, botFastReadCapability, botFastReadLackKey, botFastReadLacked } from "./project-assistants-view-policy.ts"
+import {
+  CARRIER_RECEIVE_BYTES,
+  CARRIER_RECEIVE_ROWS,
+  COMPRESSED_READ_WORDS,
+  READ_COMPRESSION_SUFFIX,
+  applyTranscriptDelta,
+  isBotDirectRead,
+  livePinnedTranscript,
+  pinnedRead,
+  pinnedReadName,
+  pinnedReplyKey,
+  pinnedReplyMatches,
+  refused,
+  statusChannel,
+} from "./status-client-protocol.ts"
+
+export {
+  CARRIER_RECEIVE_BYTES,
+  CARRIER_RECEIVE_ROWS,
+  applyTranscriptDelta,
+  pinnedReplyMatches,
+  statusChannel,
+}
 
 const decoder = new TextDecoder()
-const STATUS = /^ss\/([^/]+)\/([^/]+)$/u
 const GENERATION = /^[0-9a-f]{32}$/u
 /**
  * The read word a carrier offer is published and answered as.
@@ -31,105 +53,6 @@ const PINNED_LIST_READ_TIMEOUT_MS = 10_000
 const STATUS_MARKER_RECOVERY_TIMEOUT_MS = 5_000
 /** Whisper may load a model before it can answer the first recording. */
 const VOICE_TIMEOUT_MS = 6 * 60 * 1000
-// Total encoded envelopes held before authentication, across this viewer's machines.
-// Byte and row budgets are registered as console.carrier_receive_*.
-export const CARRIER_RECEIVE_BYTES = 33554432
-export const CARRIER_RECEIVE_ROWS = 32
-
-function refused(code, message) {
-  return Object.assign(new Error(message), { code })
-}
-
-function pinnedRead(type, body) {
-  return (type === "sessions.list" && typeof body?.request === "string" ||
-    type === "info" && ["full", "summary", "remote-permission"].includes(body?.parts) ||
-    ["session-codegraph", "native-terminal-screen", "transcript", "skills", "image", "git", "git-diff", "outputs", "output-file", "screen", "agent", "shell", "documents", "document", "video", "peer-inbox"].includes(type)) &&
-    (body?.expected_generation !== undefined || type === "sessions.list")
-}
-
-function pinnedReplyKey(machine, session, read) {
-  return machine + "\u0000" + session + "\u0000" + read
-}
-
-function livePinnedTranscript(flight) {
-  while (flight && (flight.settled || flight.signal?.aborted)) flight = flight.blockedBy
-  return flight
-}
-
-const COMPRESSED_READ_WORDS = new Set(["work.v2.cards", "work.v2.items", "work.v2.item", "work.v2.search", "work.v2.proposals", "work.v2.session-todos", "work.v2.human-interventions", "personas", "projects", "project-folders", "schedules", "snippets", "provider-quotas", "capacity", "skills", "info", "sessions.list"])
-const READ_COMPRESSION_SUFFIX = ".encoding.gzip-v1"
-function isBotDirectRead(type, body) {
-  return BOT_DIRECT_READ_WORDS.has(type) && typeof body?.request === "string" && body.request.length > 0
-}
-function pinnedReadName(type, body) {
- const name = basePinnedReadName(type,body)
- return name && body?.accept_encoding === "gzip-v1" ? name + READ_COMPRESSION_SUFFIX : name
-}
-
-function basePinnedReadName(type, body) {
-  if ((type === "sessions.list" || isBotDirectRead(type, body)) && typeof body?.request === "string" && body.request) return "read:" + body.request
-  if (type === "info" && ["full", "summary", "remote-permission"].includes(body?.parts)) return "info." + body.parts
-  if (type === "skills") return "skills"
-  if (type === "session-codegraph" || type === "native-terminal-screen" || type === "git" || type === "screen" || type === "documents" || type === "outputs") return type
-  if ((type === "output-file" || type === "git-diff" || type === "document" || type === "video" || type === "peer-inbox") &&
-    typeof body?.request === "string" && body.request) return "read:" + body.request
-  if (type === "agent" && typeof body?.agent === "string" && body.agent) {
-    if (body.before === undefined) return "agent:" + body.agent
-    return Number.isSafeInteger(body.before) && body.before > 0
-      ? "agent:" + body.agent + ".before." + body.before : null
-  }
-  if (type === "shell" && typeof body?.shell === "string" && body.shell) return "shell:" + body.shell
-  if (type === "image" && typeof body?.id === "string" && body.id) return "image." + body.id + (body.size === "thumb" ? ".thumb" : "")
-  if (type === "transcript") {
-    if (body?.before === undefined) return "transcript" + (body.view ? ".view." + body.view : "")
-    return Number.isSafeInteger(body.before) && body.before > 0
-      ? "transcript.before." + body.before + (body.revision ? ".revision." + body.revision : "") + (body.view ? ".view." + body.view : "") : null
-  }
-  if (type === "peer-inbox" && typeof body?.request === "string" && body.request) return "read:" + body.request
-  return null
-}
-
-/** Apply one authenticated update to its exact held page before publishing any rows. */
-export function applyTranscriptDelta(held, answer, session) {
-  const changes = answer?.delta, page = answer?.page
-  const stale = () => refused("transcript_cursor_stale", "The transcript update does not match its held page")
-  if (!held || !Array.isArray(held.entries) || held.id !== session || answer?.baseVersion !== held.version ||
-    !page || page.id !== session || !/^[0-9a-f]{64}$/u.test(page.version) ||
-    typeof page.signature !== "string" || !["transcript", "structured"].includes(page.evidence) ||
-    !Array.isArray(page.entries) || page.entries.length !== 0 || !Array.isArray(changes) ||
-    !Number.isSafeInteger(answer.entryCount) || answer.entryCount < 0) throw stale()
-  const entries = []
-  let cursor = 0
-  for (const change of changes) {
-    if (!change || !Number.isSafeInteger(change.start) || change.start < cursor || change.start > held.entries.length ||
-      !Number.isSafeInteger(change.deleteCount) || change.deleteCount < 0 || change.deleteCount > held.entries.length-change.start ||
-      !Array.isArray(change.entries) || change.entries.some(row => !row || typeof row.role !== "string" || typeof row.text !== "string") ||
-      entries.length+change.start-cursor+change.entries.length > answer.entryCount) throw stale()
-    entries.push(...held.entries.slice(cursor,change.start),...change.entries)
-    cursor = change.start+change.deleteCount
-  }
-  if (entries.length+held.entries.length-cursor !== answer.entryCount) throw stale()
-  entries.push(...held.entries.slice(cursor))
-  return { ...page, entries }
-}
-
-/** A retained or delayed t/ row must name the exact request before it can settle a pinned read. */
-export function pinnedReplyMatches(payload, expected) {
-  return !!payload && typeof payload === "object" && !Array.isArray(payload) &&
-    payload.read === expected.read && payload.machine_id === expected.machineID &&
-    payload.session_id === expected.sessionID &&
-    (expected.generation === null ? payload.expected_generation === undefined :
-      payload.expected_generation === expected.generation) &&
-    Number.isSafeInteger(payload.seq) && payload.seq === expected.seq
-}
-
-/** Validate every envelope field with the frozen validator, then verify the original signed ss/ bytes. */
-export function statusChannel(envelope) {
-  const match = typeof envelope?.ch === "string" ? STATUS.exec(envelope.ch) : null
-  if (!match) return null
-  validateEnvelope({ ...envelope, ch: `s/${match[1]}/${match[2]}` })
-  return { machine: decodedChannelSegment(match[1]), session: decodedChannelSegment(match[2]) }
-}
 
 export class StatusCloudClient extends CatalogCloudClient {
   // The archived client chooses the voice host. Record that choice when the

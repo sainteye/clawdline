@@ -35,7 +35,7 @@ import type { MachineListPresentation, MachineSessionProjection, SessionDestinat
 import { authenticatedRefusalKey } from "./refusal-client.js"
 import { MAX_SQUAD_EVENT_CONVERSATIONS, MAX_SQUAD_SNAPSHOT_CONVERSATIONS, squadEventIDValid } from "../session/skill-event-bounds.ts"
 import { withPromptSuggestion } from "./prompt-suggestions.ts"
-import { SESSION_INVENTORY_ID, channelSegment } from "../legacy/js/net/client.js"
+import { SESSION_INVENTORY_ID, channelSegment } from "./client-identity.ts"
 import type {
   CloudEvent,
   CloudIdentity,

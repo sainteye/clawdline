@@ -2,7 +2,7 @@ import type * as W from "@clawdline/contract"
 import { ProjectAssistantRosterFrameTypeValues, ProjectAssistantErrorCodeValues } from "../../../contract/src/generated.ts"
 import { failure } from "./client.ts"
 import { readSource, readBotMetadata } from "./read-views.ts"
-import { READ_PLAINTEXT_BYTES_LIMIT } from "../legacy/js/net/read-compression.js"
+import { READ_PLAINTEXT_BYTES_LIMIT } from "../cloud/read-compression.ts"
 
 const encoder = new TextEncoder()
 const bytes = (s: string) => encoder.encode(s).byteLength

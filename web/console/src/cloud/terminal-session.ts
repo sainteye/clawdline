@@ -1,5 +1,5 @@
 import type { TerminalControl, TerminalFrame } from "@clawdline/contract"
-import { bytesBase64 } from "../legacy/js/net/cloud-crypto.js"
+import { bytesBase64 } from "./crypto.ts"
 import { completeTerminalFrame, freshTerminalConnection, type TerminalCarrier, type TerminalChannelEvent, type TerminalDirectOffer, type TerminalEnvelope } from "./terminal-transport.ts"
 import type { TerminalObservation } from "./terminal-observation.js"
 import { reconstructTerminalDelta, type TerminalDelta } from "./terminal-delta.ts"
