@@ -63,7 +63,7 @@ async function checkActiveExchange({page,origin,language,width,scenario}) {
   await check(`${scenario} a running turn shows its own progress without a bare previous completion`,async()=>{
     assert.equal(await completed.count(),0)
     assert.equal(await working.count(),1)
-    assert.match(await outgoing.innerText(),zh?/已傳訊息給\s+Orbit/:/Messaged\s+Orbit/)
+    assert.match(await outgoing.getAttribute("aria-label"),zh?/^已傳訊息給 Orbit：請和 Orbit 核對最後一筆。（處理中）$/:/^Messaged Orbit: Check the last item with Orbit\. \(In progress\)$/)
     assert.equal(await scroller.locator('[data-message-id="compacted-exchange-layout-compact"]').count(),1)
   })
   await check(`${scenario} the stop target has space after the elapsed time`,async()=>{
@@ -160,7 +160,7 @@ try{
         assert.ok(box&&box.y>=0&&box.y+box.height<=height-(mobile?34:0)+1,JSON.stringify(box))
         if(mobile)assert.equal(await page.locator(".pa-chat > .pa-chat-footer").evaluate(el=>getComputedStyle(el).paddingBottom),"34px")
       })
-      await check(`${scenario} summaries use readable text and fit three lines`,async()=>{
+      await check(`${scenario} summaries use readable text on one line`,async()=>{
         const summaries=page.locator(".pa-exchange-summary")
         const texts=await summaries.allTextContents()
         assert.equal(texts.length,2)
@@ -171,7 +171,7 @@ try{
           const geometry=await summary.evaluate(el=>{const css=getComputedStyle(el);return{
             align:css.textAlign,height:el.clientHeight,line:parseFloat(css.lineHeight),clamp:css.webkitLineClamp}})
           assert.ok(["start","left"].includes(geometry.align),JSON.stringify(geometry))
-          assert.ok(geometry.height<=geometry.line*3+1 && geometry.clamp==="3",JSON.stringify(geometry))
+          assert.ok(geometry.height<=geometry.line+1 && geometry.clamp==="1",JSON.stringify(geometry))
         }
       })
       const request=page.locator('[data-message-id="compact-request"]')
@@ -211,7 +211,8 @@ try{
         })
         await check(`${scenario} summaries have no leading or redundant middle dot`,async()=>{
           const previews=await page.locator(".pa-exchange-summary").evaluateAll(nodes=>nodes.map(node=>{
-            const text=node.firstChild
+            // The recipient's name precedes the preview text.
+            const text=node.lastChild
             const range=document.createRange()
             const topAt=index=>{
               range.setStart(text,index)

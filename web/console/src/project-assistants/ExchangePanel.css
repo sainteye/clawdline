@@ -32,18 +32,26 @@
 }
 .pa-exchange-attribution > .pa-decision { margin-top:8px; }
 .project-assistants .pa-exchange-entry {
-  display:flex; align-items:center; gap:6px; min-width:0; min-height:36px; padding:4px 10px;
+  display:flex; align-items:center; gap:7px; width:100%; min-width:0; min-height:44px; padding:4px 10px;
   border:0; border-radius:18px 18px 0 0; background:transparent; color:var(--pa-dim); font-size:13px;
   text-align:start;
   transition:background 140ms ease,color 140ms ease;
 }
 .pa-exchange-card > .pa-exchange-entry:only-child { border-radius:inherit; }
-.pa-exchange-entry > :not(strong) { flex:none; }
-.pa-exchange-entry strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--pa-ink,#eee); }
+.pa-exchange-entry > * { flex:none; }
+/* On a narrow row the request title gives way first, then the Bot's name; the state never shrinks. */
+.pa-exchange-entry strong { flex:none; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--pa-ink,#eee); }
+.pa-exchange-entry .pa-exchange-title { flex:0 100 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--pa-ink,#eee); font-size:14px; }
+.pa-exchange-alert { color:var(--bad,#ef9b9c); font-weight:700; }
+.pa-exchange-state { margin-inline-start:auto; padding:2px 9px; border-radius:999px; font-size:12px; line-height:18px; white-space:nowrap; }
+.pa-exchange-state[data-tone="active"] { background:#3a2f1d; color:#f0b866; }
+.pa-exchange-state[data-tone="done"] { background:#1f3326; color:#8fd4a8; }
+.pa-exchange-state[data-tone="bad"] { background:#3b2224; color:var(--bad,#ef9b9c); }
 .project-assistants .pa-exchange-summary {
-  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden;
-  margin:0 10px 8px; font-size:14px; line-height:1.45; text-align:start; overflow-wrap:anywhere;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1; overflow:hidden;
+  margin:-4px 12px 9px 31px; color:var(--pa-dim); font-size:13px; line-height:1.45; text-align:start; overflow-wrap:anywhere;
 }
+.pa-exchange-speaker { color:var(--pa-ink,#eee); }
 .project-assistants .pa-exchange-entry:hover { background:var(--pa-line); color:var(--pa-ink,currentColor); }
 @media (max-width:480px){ .pa-exchange-panel { width:calc(100vw - 16px); height:calc(100dvh - 16px); border-radius:19px; } }
 @media (prefers-reduced-motion:reduce){ .pa-exchange-panel,.pa-exchange-entry { transition:none; } }

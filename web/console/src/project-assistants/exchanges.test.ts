@@ -117,10 +117,10 @@ test("rendered chat offers the exchange action only for its captured Bot; panel 
   const source=fixture().source
   const render=(m:W.ProjectAssistantMessage,botKey=key,language="en",roster?:W.ProjectAssistantBot[])=>renderToStaticMarkup(React.createElement(compiled.exports.ChatRows,{timeline:[{id:m.id,kind:"message",message:m,anchor_message_seq:1,observed_event_seq:1}],source,botKey,roster,onQuote:()=>{},w:compiled.exports.words(language),language}))
   const crossProject={...message,exchange:{...exchange,target_project:targetProject}}
-  assert.match(render(crossProject,key,"zh-Hant-TW",[target]),/aria-label="已傳訊息給 Partner"/)
-  assert.match(render(crossProject,key,"en",[{...target,project,name:"Wrong"},target]),/aria-label="Messaged Partner"/)
+  assert.match(render(crossProject,key,"zh-Hant-TW",[target]),/aria-label="已傳訊息給 Partner：Review（結果不明）"/)
+  assert.match(render(crossProject,key,"en",[{...target,project,name:"Wrong"},target]),/aria-label="Messaged Partner: Review \(Unknown\)"/)
   const incoming={...crossProject,fence:{...fence,key:peer,conversation_id:"target-chat",project:targetProject}}
-  assert.match(render(incoming,peer,"en",[own,target]),/aria-label="Message from Requester"/)
+  assert.match(render(incoming,peer,"en",[own,target]),/aria-label="Message from Requester: Review \(Unknown\)"/)
   const supplement={...incoming,exchange:undefined,text:"Include the icon.",notice:{key:"exchange_supplement",requester:"Requester"}}
   const english=render(supplement,peer,"en"),chinese=render(supplement,peer,"zh-Hant-TW")
   assert.match(english,/Added by Requester/)
@@ -131,17 +131,32 @@ test("rendered chat offers the exchange action only for its captured Bot; panel 
   }
   // The recipient's chat shows what it replied, so a refusal is visible without opening the exchange.
   const refused={...incoming,exchange:{...incoming.exchange,outcome:"completed",reply:"I could not save this to memory: edit_memory was refused (pa_scope_denied).\nPlease tell me directly."}}
-  assert.match(render(refused,peer,"en",[own,target]),/class="pa-exchange-summary">I could not save this to memory: edit_memory was refused \(pa_scope_denied\)\. Please tell me directly\.</)
+  assert.match(render(refused,peer,"en",[own,target]),/class="pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*<\/span>)?I could not save this to memory: edit_memory was refused \(pa_scope_denied\)\. Please tell me directly\.</)
   const long=render({...refused,exchange:{...refused.exchange,reply:"x".repeat(400)}},peer,"en",[own,target])
-  assert.match(long,new RegExp(`pa-exchange-summary">${"x".repeat(160)}…<`))
-  assert.ok(!render(crossProject,key,"en",[target]).includes("pa-exchange-summary"))
+  assert.match(long,new RegExp(`pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*</span>)?${"x".repeat(160)}…<`))
+  // Both chats show the recipient's reply, attributed to the recipient.
+  assert.match(render(crossProject,key,"en",[target]),/class="pa-exchange-summary"><span class="pa-exchange-speaker">Partner: <\/span>Looks complete</)
+  assert.match(render(refused,peer,"zh-Hant-TW",[own,target]),/class="pa-exchange-speaker">Partner：<\/span>/)
   // Before the reply, both chats preview how the recipient said it will handle the request.
   const planned={...crossProject,exchange:{...crossProject.exchange,outcome:"sent",reply:undefined,revision:2,notes:[{id:"peer-note-1",text:"I will check CI first.\nThen fix the red job.",at:"2026-11-30T00:00:00Z"}]}}
-  assert.match(render(planned,key,"en",[target]),/class="pa-exchange-summary">I will check CI first\. Then fix the red job\.</)
-  assert.match(render({...planned,fence:incoming.fence},peer,"en",[own,target]),/class="pa-exchange-summary">I will check CI first\./)
-  assert.match(render(message),/aria-label="Messaged Unknown Bot"/)
-  assert.match(render(message,key,"zh-Hant-TW"),/aria-label="已傳訊息給 未知的 Bot"/)
+  assert.match(render(planned,key,"en",[target]),/class="pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*<\/span>)?I will check CI first\. Then fix the red job\.</)
+  assert.match(render({...planned,fence:incoming.fence},peer,"en",[own,target]),/class="pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*<\/span>)?I will check CI first\./)
+  assert.match(render(message),/aria-label="Messaged Unknown Bot: Review \(Unknown\)"/)
+  assert.match(render(message,key,"zh-Hant-TW"),/aria-label="已傳訊息給 未知的 Bot：Review（結果不明）"/)
   assert.ok(!render(message).includes("Review requested"))
+  // The row names the request by its first sentence and shows the request state.
+  const titled=(request:string,patch:Partial<W.ProjectAssistantExchange>={})=>render({...crossProject,exchange:{...crossProject.exchange,request,...patch}},key,"zh-Hant-TW",[target])
+  const report="使用者請我回報一個 Clawdline 的問題，請你修正。現象：Lynn 先發了請求。\n\n## 現象\n- 細節"
+  assert.match(titled(report),/class="pa-exchange-title">使用者請我回報一個 Clawdline 的問題，請你修正。<\/span>/)
+  assert.match(titled("## Fix the **build**\nThen deploy."),/class="pa-exchange-title">Fix the build<\/span>/)
+  assert.match(titled("Check v1.2 first. Then ship."),/class="pa-exchange-title">Check v1\.2 first\.<\/span>/)
+  assert.match(titled("字".repeat(200)),new RegExp(`pa-exchange-title">${"字".repeat(120)}…<`))
+  assert.match(titled(report,{outcome:"completed",reply:"Done"}),/data-tone="done">已回覆</)
+  assert.match(titled(report,{outcome:"completed",reply:undefined}),/data-tone="done">已完成</)
+  assert.match(titled(report,{outcome:"working",reply:undefined}),/data-tone="active">處理中</)
+  assert.match(titled(report,{outcome:"needs_person",reply:undefined}),/data-tone="active">等你決定</)
+  assert.match(titled(report,{outcome:"failed"}),/data-failed="true"[^>]*>.*data-tone="bad">失敗</)
+  assert.ok(!titled("",{reply:undefined}).includes("pa-exchange-title"))
   assert.ok(!render({...message,exchange:undefined}).includes("pa-exchange-entry"))
   assert.ok(!render(message,peer).includes("pa-exchange-entry"))
   const updates=exchangeEntries([message,{...message,id:"updated",seq:2,exchange:{...exchange,revision:exchange.revision+1,outcome:"completed"}}],scope)

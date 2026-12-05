@@ -27,7 +27,7 @@ import { ExchangePanel } from "./ExchangePanel"
 import { PeerNoteSource } from "./PeerNoteSource"
 import { exchangeWords } from "./exchange-words"
 import { BotAvatar } from "./BotAvatar"
-import { exchangeBot, exchangeEntries, exchangePeer, exchangeSummary, loadExchangeBot } from "./exchanges"
+import { exchangeBot, exchangeEntries, exchangeOutcome, exchangeParticipant, exchangePeer, exchangeSummary, loadExchangeBot } from "./exchanges"
 import type { ExchangeScope } from "./exchanges"
 import { sameConversation, sameBot } from "./view-state"
 import type { Words } from "./words"
@@ -53,19 +53,35 @@ function renderTimelineFact(item: Exclude<ChatItem,{kind:"message"}>, {
 
 const previewEntities:Record<string,string>={"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&#39;":"'"}
 
-function exchangePreview(text:string) {
-  const lines=richText(text,{codeCopy:false})
+function previewLines(text:string) {
+  return richText(text,{codeCopy:false})
     .replace(/<\/(?:p|h[1-6]|li|blockquote|pre|td|th)>|<br>|<li>/g,"\n")
     .replace(/<[^>]+>/g,"")
     .replace(/&(amp|lt|gt|quot|#39);/g,entity=>previewEntities[entity]!)
     .replace(/^[\s·]+/,"")
     .split("\n").map(line=>line.trim()).filter(Boolean)
+}
+
+function exchangePreview(text:string) {
+  const lines=previewLines(text)
   // Recognize ASCII and wide sentence punctuation in the original reply.
   const sentenceEnd=/[.?!:;\u3002\uFF01\uFF0E\uFF1A\uFF1B\uFF1F]$/u
   return lines.map((line,index)=>{
     if(index===0)return line
     return (sentenceEnd.test(lines[index-1]!)?" ":" · ")+line
   }).join("")
+}
+
+// An exchange has no title field, so its card names the request by its first sentence.
+export const exchangeTitleRunes=120
+export function exchangeTitle(request:string) {
+  // A Markdown paragraph can span lines; the title ends at the first written line.
+  const raw=request.split("\n").find(line=>previewLines(line).length)??""
+  const first=previewLines(raw)[0]??""
+  const end=first.search(/[\u3002\uFF01\uFF1F]|[.!?](?=\s|$)/u)
+  const sentence=end<0?first:first.slice(0,end+1)
+  const runes=Array.from(sentence)
+  return runes.length>exchangeTitleRunes?runes.slice(0,exchangeTitleRunes).join("").trimEnd()+"…":sentence
 }
 
 function systemNoticeText(message:W.ProjectAssistantMessage,compactTurn:boolean,w:Words) {
@@ -86,25 +102,49 @@ function systemNoticeLabels(messages:readonly W.ProjectAssistantMessage[],turns:
   return labels
 }
 
-function ExchangeCard({bot,name,outgoing,reference,words,onOpen,children}: {
-  bot?:W.ProjectAssistantBot;name:string;outgoing:boolean;reference:W.ProjectAssistantExchange
+function ExchangeArrow({outgoing}:{outgoing:boolean}) {
+  return <svg className="pa-exchange-arrow" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d={outgoing?"M3 8h10M9 4l4 4-4 4":"M13 8H3M7 4 3 8l4 4"}/></svg>
+}
+
+type ExchangeState="queued"|"sent"|"completed"|"failed"|"cancelled"|"unknown"|"needs_person"
+function exchangeState(reference:W.ProjectAssistantExchange):ExchangeState {
+  return reference.outcome==="needs_person"?"needs_person":exchangeOutcome(reference.outcome)
+}
+function exchangeStateLabel(state:ExchangeState,reference:W.ProjectAssistantExchange,words:ReturnType<typeof exchangeWords>) {
+  if(state==="needs_person")return words.needsPerson
+  if(state==="completed")return reference.reply?words.replied:words.completed
+  return words[state]
+}
+
+function ExchangeCard({bot,name,participants,outgoing,reference,words,onOpen,children}: {
+  bot?:W.ProjectAssistantBot;name:string;participants?:readonly W.ProjectAssistantBot[];outgoing:boolean;reference:W.ProjectAssistantExchange
   words:ReturnType<typeof exchangeWords>;onOpen:()=>void;children?:React.ReactNode
 }) {
-  const failed=["failed","cancelled","unknown"].includes(reference.outcome)
+  const state=exchangeState(reference)
+  const failed=state==="failed"||state==="cancelled"||state==="unknown"
+  const tone=failed?"bad":state==="completed"?"done":"active"
+  // The recipient's latest line: its reply, or until then the last note in the request's thread.
   // Bind each middle dot to the preceding text so it cannot start a wrapped line.
-  // Until the reply arrives, both chats preview what the recipient last said in the request's thread.
-  const note=reference.reply?undefined:reference.notes?.at(-1)?.text
-  const preview=!outgoing&&reference.reply
-    ?exchangeSummary({...reference,reply:exchangePreview(reference.reply)}).replaceAll(" · ","\u00a0· ")
-    :note?exchangeSummary({...reference,reply:exchangePreview(note)}).replaceAll(" · ","\u00a0· "):""
+  const line=reference.reply||reference.notes?.at(-1)?.text
+  // The recipient is the peer in the requester's chat, and this Bot in its own.
+  const speaker=outgoing?name:exchangeBot(participants,exchangeParticipant(reference,"target"))?.name
+  const preview=line?exchangeSummary({...reference,reply:exchangePreview(line)}).replaceAll(" · ","\u00a0· "):""
+  const title=exchangeTitle(reference.request)
   const direction=outgoing?words.to:words.from
+  const stateLabel=exchangeStateLabel(state,reference,words)
   return <div className="pa-exchange-card">
     <button type="button" className="pa-exchange-entry" data-failed={failed||undefined} onClick={onOpen}
-      aria-label={`${direction} ${name}`} aria-haspopup="dialog" title={words.open}>
-      {failed&&<span aria-hidden="true">!</span>}<span>{direction}</span>
-      {bot&&<BotAvatar appearance={bot.appearance} size={17}/>}<strong>{name}</strong><span aria-hidden="true">›</span>
+      aria-label={`${direction} ${name}${title?words.speakerSeparator+title:""}${words.stateSuffix.replace("{state}",stateLabel)}`} aria-haspopup="dialog" title={words.open}>
+      <ExchangeArrow outgoing={outgoing}/>
+      {failed&&<span className="pa-exchange-alert" aria-hidden="true">!</span>}
+      {bot&&<BotAvatar appearance={bot.appearance} size={17}/>}<strong>{name}</strong>
+      {title&&<span className="pa-exchange-title">{title}</span>}
+      <span className="pa-exchange-state" data-tone={tone}>{stateLabel}</span>
+      <ChevronIcon direction="right"/>
     </button>
-    {preview&&<p className="pa-exchange-summary">{preview}</p>}
+    {preview&&<p className="pa-exchange-summary">{speaker&&<span className="pa-exchange-speaker">{speaker}{words.speakerSeparator}</span>}{preview}</p>}
     {children}
   </div>
 }
@@ -190,7 +230,7 @@ export function ChatRows({afterWork,onOpenBot,renderExchangeDecision,renderExcha
     const {exchange:reference}=entry,bot=exchangeBot(participants,exchangePeer(reference,botKey)),name=bot?.name||exchangeWord.unknownBot
     const outgoing=sameBot(reference.source.key,botKey)
     return <div key={item.id} className="pa-exchange-attribution" data-message-id={item.id} data-message-seq={item.message.seq}>
-      <ExchangeCard bot={bot} name={name} outgoing={outgoing} reference={reference} words={exchangeWord} onOpen={()=>setExchange({message:item.message,source})}>
+      <ExchangeCard bot={bot} name={name} participants={participants} outgoing={outgoing} reference={reference} words={exchangeWord} onOpen={()=>setExchange({message:item.message,source})}>
         {!outgoing&&renderExchangeWork?.(reference.id,bot,name)}
       </ExchangeCard>
       {outgoing&&reference.outcome==="needs_person"&&<DecisionPointer name={name} w={w} onOpen={onOpenBot?()=>onOpenBot(reference.target.key):undefined}/>}
