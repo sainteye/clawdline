@@ -86,7 +86,7 @@ func (s *Server) providerQuotas(w http.ResponseWriter, r *http.Request) {
 	} else {
 		snapshot = reader.Snapshot(now)
 	}
-	s.doctorHistory().Record(snapshot)
+	s.recordDoctorQuota(snapshot)
 	writeJSON(w, snapshot)
 }
 

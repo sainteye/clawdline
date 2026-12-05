@@ -21,7 +21,7 @@ func skillTestServer(t *testing.T) (*Server, skillfile.Paths) {
 		StateDir: filepath.Join(root, "home", ".config", "clawdline-next"),
 		Foreign:  []string{filepath.Join(root, "home", ".config", "clawdline")},
 	}
-	s := &Server{cfg: config.Config{Dir: p.StateDir}, skillPaths: func() skillfile.Paths { return p }}
+	s := &Server{cfg: config.Config{Dir: p.StateDir}, skillInstaller: testSkillInstallPort(func() skillfile.Paths { return p })}
 	return s, p
 }
 

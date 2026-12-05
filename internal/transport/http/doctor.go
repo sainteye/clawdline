@@ -1,25 +1,33 @@
 package http
 
 import (
-	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/doctor"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
-func (s *Server) doctorHistory() *doctor.Recorder {
-	s.doctorOnce.Do(func() {
-		if s.doctorRecorder == nil {
-			s.doctorRecorder = doctor.New(s.cfg.Dir)
-		}
-	})
-	return s.doctorRecorder
+func (s *Server) recordDoctorQuota(snapshot any) {
+	if s.doctor != nil {
+		s.doctor.RecordQuota(snapshot)
+	}
+}
+
+func (s *Server) doctorReading(bytes bool) capacity.Reading {
+	if s.doctor == nil {
+		return capacity.Reading{Known: true}
+	}
+	return s.doctor.Reading(bytes)
 }
 
 func (s *Server) doctorReport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Doctor reports are read with GET.")
+		return
+	}
+	if s.doctor == nil {
+		writeRefusal(w, http.StatusNotImplemented, "not_implemented", "Doctor reporting is not wired on this server.")
 		return
 	}
 	// Version probes cannot accumulate behind repeated presses or slow CLIs.
@@ -29,10 +37,12 @@ func (s *Server) doctorReport(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.doctorBusy.Store(false)
 	snapshot := s.providerQuotaReader().Inspect(time.Now())
-	report := doctor.Build(r.Context(), s.version, snapshot, s.doctorHistory())
-	report.ObserveBotShell(s.botShellObservation().State)
-	b, err := json.Marshal(report)
-	if err != nil || len(b) > doctor.ReportBytesLimit {
+	b, err := s.doctor.BuildReport(r.Context(), s.version, snapshot, s.botShellObservation().State)
+	if err != nil {
+		if errors.Is(err, ErrDoctorReportTooLarge) {
+			writeRefusal(w, http.StatusInternalServerError, "doctor_report_too_large", "The Doctor report exceeded its safe export limit.")
+			return
+		}
 		writeRefusal(w, http.StatusInternalServerError, "doctor_report_too_large", "The Doctor report exceeded its safe export limit.")
 		return
 	}

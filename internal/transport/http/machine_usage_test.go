@@ -26,7 +26,7 @@ func TestAPairedDeviceReadsTheMachinesUsage(t *testing.T) {
 		// A shell is not a session row, as on the session list.
 		{ID: "%8", PID: parent},
 	}}
-	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}}
+	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}, machineUsage: testMachineUsagePort()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/machine/usage", s.machineUsageRoute)
 	h := f.g.wrap(mux)

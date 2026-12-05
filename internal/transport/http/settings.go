@@ -132,7 +132,7 @@ func (s *Server) settingsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		// A key that turns on what this machine has no way to do is refused
 		// by name, not stored for nothing to act on (capabilities.go, W7).
-		if refusal := platformSettingRefusal(s.desktopHost().Capabilities(r.Context()), runtime.GOOS, changes); refusal != nil {
+		if refusal := platformSettingRefusal(s.desktopCapabilitiesFor(r.Context()), runtime.GOOS, changes); refusal != nil {
 			writeRawRefusal(w, http.StatusNotImplemented, refusal.code, refusal.message)
 			return
 		}

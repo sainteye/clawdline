@@ -25,15 +25,10 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/antigravityproject"
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
-	"github.com/sainteye/clawdline/internal/adapters/clauderemote"
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
-	"github.com/sainteye/clawdline/internal/adapters/codegraph"
-	"github.com/sainteye/clawdline/internal/adapters/doctor"
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
 	"github.com/sainteye/clawdline/internal/adapters/healthupload"
-	"github.com/sainteye/clawdline/internal/adapters/jiraissues"
 	"github.com/sainteye/clawdline/internal/adapters/logs"
-	"github.com/sainteye/clawdline/internal/adapters/machineusage"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/process"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
@@ -42,10 +37,8 @@ import (
 	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
-	"github.com/sainteye/clawdline/internal/adapters/skillfile"
 	"github.com/sainteye/clawdline/internal/adapters/skillmenu"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
@@ -95,16 +88,23 @@ type Server struct {
 	// relaunched for (browser_upkeep.go); guarded by browserMu.
 	browserRelaunched string
 	// computerCtl is the computer-control bridge and its seams (computer.go).
-	computerCtl      computerState
-	codegraphBuilder *codegraph.Builder
-	githubMu         sync.Mutex
-	githubConn       *githubissues.Connection
-	jiraHTTP         *jiraissues.Client
-	issueSync        *issueSyncWorker
-	claudeRemote     interface {
-		SendRemote(context.Context, session.Session, string, func() error) error
-		Page(context.Context, session.Session, int, int64, int64, string) (contract.TranscriptPage, error)
-	}
+	computerCtl               computerState
+	codegraphFactory          func(enabled func() bool) CodeGraphPort
+	codegraphPort             CodeGraphPort
+	githubMu                  sync.Mutex
+	githubConn                *githubissues.Connection
+	jira                      JiraPort
+	issueSync                 *issueSyncWorker
+	claudeRemote              ClaudeRemotePort
+	bootID                    BootIDFunc
+	desktopCapabilities       DesktopCapabilitiesFunc
+	treeBytes                 TreeBytesFunc
+	opsMu                     sync.Mutex
+	opsDocSvc                 *app.OpsDocuments
+	opsDocsFactory            func(token func(context.Context) string) OpsDocsPort
+	opsDocsPort               OpsDocsPort
+	routeRegistrars           []RouteRegistrar
+	extraCapacityMeasures     map[string]func() map[string]func() capacity.Reading
 	transcriptBaselines       transcriptBaselines
 	antigravityProjectMu      sync.Mutex
 	antigravityProjectOwner   atomic.Pointer[antigravityproject.Manager]
@@ -183,10 +183,8 @@ type Server struct {
 	thumbs *artifacts.ThumbnailCache
 	// skillMenu holds each session's slash-menu skills for five minutes
 	// (skills.go), at most the `cache.session_skills` row's limit of them.
-	skillMenu *skillmenu.Cache
-	// skillPaths replaces this machine's home and state directory for the
-	// clawdline skill routes (skill_install.go); nil outside tests.
-	skillPaths func() skillfile.Paths
+	skillMenu      *skillmenu.Cache
+	skillInstaller SkillInstallPort
 	// skillMu serialises installs of the clawdline skill.
 	skillMu sync.Mutex
 	// links holds where each project can be opened (links.go), one reading per
@@ -197,7 +195,7 @@ type Server struct {
 	links *projectlinks.Cache
 	// agents reads provider-native background threads. Broker children are
 	// already first-class records and are joined with these in the console.
-	agents *subagents.Reader
+	agents SubagentsPort
 	// lastScreen is the sessions the last list was built from, so a task list
 	// can place a task under its root without scanning the machine again.
 	lastScreen atomic.Pointer[screenReading]
@@ -244,12 +242,8 @@ type Server struct {
 	// records — the Swift store is read for the Swift app's tasks and never
 	// written (plan.md §4).
 	broker *orchestrator.Broker
-	// usage keeps the previous reading of this machine's CPU and memory, so
-	// the dashboard's shares are measured between two (machine_usage.go).
-	usageOnce sync.Once
 	// Quota metadata readers are shared by every paired browser on this daemon.
-	doctorOnce           sync.Once
-	doctorRecorder       *doctor.Recorder
+	doctor               DoctorPort
 	doctorBusy           atomic.Bool
 	botShellEnv          ports.BotShellEnvironment
 	providerQuotaOnce    sync.Once
@@ -265,7 +259,7 @@ type Server struct {
 	// devStanding is the last answer of update_dev_standing.go, for the one
 	// pair of commits it was asked about.
 	devStanding      devStandingMemo
-	usage            *machineusage.Sampler
+	machineUsage     MachineUsagePort
 	reclaimSummaryMu sync.Mutex
 	reclaimSummaryAt time.Time
 	reclaimSummary   contract.MachineReclaimSummary
@@ -316,7 +310,7 @@ type Server struct {
 // transcript, a log or a capture taken while both existed.
 const servedBy = "clawdline-go"
 
-func New(cfg config.Config) (*Server, error) {
+func New(cfg config.Config, opts ...Option) (*Server, error) {
 	// A store that cannot be opened is a refusal at startup, not a daemon that
 	// runs without durability and discovers it later.
 	st, err := store.Open(cfg.Dir)
@@ -334,8 +328,6 @@ func New(cfg config.Config) (*Server, error) {
 		return nil, fmt.Errorf("could not open the project mirror: %w", err)
 	}
 	icons.SetMirror(mirrorLookup(mirror))
-	home, _ := os.UserHomeDir()
-	agents := subagents.New(home)
 	hosts := terminal.Hosts()
 	terminal.ConnectTerminalServer(hosts, cfg.Dir)
 	identity := transcript.NewHost()
@@ -343,7 +335,6 @@ func New(cfg config.Config) (*Server, error) {
 	processes.RemoteControl = identity.RemoteControlSession
 	srv := &Server{
 		store:          st,
-		claudeRemote:   clauderemote.New(),
 		secretHandoffs: app.NewSecretHandoffs(),
 		cfg:            cfg,
 		terminals:      hosts,
@@ -354,12 +345,10 @@ func New(cfg config.Config) (*Server, error) {
 		thumbs:         artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
 		skillMenu:      skillmenu.NewCache(),
 		links:          projectlinks.NewCache(),
-		agents:         agents,
 		inventory: app.Inventory{
 			Process:   processes,
 			Terminals: hosts,
 			Identity:  identity,
-			Agents:    agents,
 			Screen:    terminal.NewScreens(hosts...),
 			// The list's screens are held and refreshed behind the answer; the
 			// live reader above stays what a keystroke and the broker read.
@@ -369,6 +358,7 @@ func New(cfg config.Config) (*Server, error) {
 			Activity: app.NewActivityReads(),
 		},
 	}
+	srv.applyOptions(opts)
 	hosts = append(hosts, ownedAntigravityTerminal{srv})
 	srv.terminals = hosts
 	srv.inventory.Terminals = hosts
@@ -385,9 +375,7 @@ func New(cfg config.Config) (*Server, error) {
 		// An unreadable preference must not broaden discovery.
 		return err == nil && v.SessionAutoDiscovery()
 	}
-	// Background agents live beside the Session's own record, so they are
-	// found through the same resolver as the conversation itself.
-	agents.Record = srv.recordPath
+	// Background agents resolver is wired when WithSubagents provides a reader.
 	localPlanner := planner.New()
 	localPlanner.Timeout = time.Duration(CapacityLimit(capacity.IntentPlannerSeconds)) * time.Second
 	srv.planIntent = localPlanner.Draft
@@ -460,7 +448,7 @@ func New(cfg config.Config) (*Server, error) {
 	// The transcript caches and the skills cache hold their register rows' limits.
 	srv.skillMenu.SetLimit(CapacityLimit(capacity.CacheSessionSkills))
 	srv.links.SetLimit(CapacityLimit(capacity.CacheSessionLinks))
-	srv.agents.SetLimit(CapacityLimit(capacity.CacheBackgroundAgents))
+	srv.setSubagentLimit(CapacityLimit(capacity.CacheBackgroundAgents))
 	srv.inventory.Activity.SetLimit(CapacityLimit(capacity.SessionsActivityReads))
 	if h, ok := srv.inventory.Identity.(*transcript.Host); ok {
 		h.Titles().SetLimit(CapacityLimit(capacity.CacheTranscriptTitles))
@@ -882,7 +870,7 @@ func (s *Server) routeTable() []route {
 		// (push.go). Read-level, as in the Swift app.
 		{Route{"*", "/v1/push/"}, s.pushRoute},
 	}...)
-	return append(table, s.projectAssistantRoutes()...)
+	return s.appendRegisteredRoutes(append(table, s.projectAssistantRoutes()...))
 }
 
 // health is the first route this daemon owns. It answers for itself and says so,

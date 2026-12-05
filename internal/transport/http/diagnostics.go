@@ -214,6 +214,13 @@ func (s *Server) capacityMeasures() map[string]func() capacity.Reading {
 		for name, m := range a.measures(s) {
 			measures[name] = m
 		}
+		if s.extraCapacityMeasures != nil {
+			if extra, ok := s.extraCapacityMeasures[a.area]; ok {
+				for name, m := range extra() {
+					measures[name] = m
+				}
+			}
+		}
 	}
 	return measures
 }

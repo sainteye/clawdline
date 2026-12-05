@@ -18,6 +18,7 @@ import (
 
 func TestCodeGraphProjectReadCrossesAuthenticationAndMachineOptIn(t *testing.T) {
 	s := projectCloudStandIn(t)
+	s.server.codegraphFactory = testCodeGraphFactory(s.server.cfg.Dir)
 	project, _ := s.server.workV2Project(t.Context(), s.place)
 	local, _, _ := s.server.CloudCredentials()
 	read := func(path, token string) *httptest.ResponseRecorder {
@@ -45,10 +46,11 @@ func TestCodeGraphProjectReadCrossesAuthenticationAndMachineOptIn(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(project.Path, "main.go"), []byte("package demo"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s.server.codegraphBuilder = codegraph.NewBuilder(t.TempDir(), s.server.codegraphEnabled, httpCodeGraphEngine(t))
+	builder := codegraph.NewBuilder(t.TempDir(), s.server.codegraphEnabled, httpCodeGraphEngine(t))
+	s.server.codegraphPort = testCodeGraphPort(builder)
 	t.Cleanup(func() { _ = s.server.StopCodeGraph(context.Background()) })
-	s.server.codegraphBuilder.Start(project.Path, "fixture")
-	for s.server.codegraphBuilder.Status(project.Path).State == "running" {
+	builder.Start(project.Path, "fixture")
+	for builder.Status(project.Path).State == "running" {
 		time.Sleep(time.Millisecond)
 	}
 
@@ -80,6 +82,7 @@ func TestCodeGraphProjectReadCrossesAuthenticationAndMachineOptIn(t *testing.T) 
 
 func TestCodeGraphSessionViewUsesOnlyTheSelectedSessionDirectory(t *testing.T) {
 	s := projectCloudStandIn(t)
+	s.server.codegraphFactory = testCodeGraphFactory(s.server.cfg.Dir)
 	root := t.TempDir()
 	s.server.inventory = app.Inventory{Process: fixedInventory{session.Inventory{Sessions: []session.Session{{ID: "%19", Assistant: session.AssistantCodex, CWD: root}}, Complete: true, Provenance: "ps", Sources: map[string]bool{"ps": true}}}}
 	if _, err := s.server.settingsFile().Set(map[string]any{"codegraph_enabled": true}); err != nil {
@@ -110,6 +113,7 @@ func TestCodeGraphSessionViewUsesOnlyTheSelectedSessionDirectory(t *testing.T) {
 
 func TestCodeGraphBuildRequiresStrictExplicitMutationAndPublishesAsync(t *testing.T) {
 	s := projectCloudStandIn(t)
+	s.server.codegraphFactory = testCodeGraphFactory(s.server.cfg.Dir)
 	project, _ := s.server.workV2Project(t.Context(), s.place)
 	if err := os.WriteFile(filepath.Join(project.Path, "main.go"), []byte("package main\nfunc main(){}"), 0600); err != nil {
 		t.Fatal(err)
@@ -119,7 +123,7 @@ func TestCodeGraphBuildRequiresStrictExplicitMutationAndPublishesAsync(t *testin
 	var calls atomic.Int32
 	started := make(chan struct{})
 	release := make(chan struct{})
-	s.server.codegraphBuilder = codegraph.NewBuilder(t.TempDir(), s.server.codegraphEnabled, func(ctx context.Context, input, output string, p func(string)) error {
+	builder := codegraph.NewBuilder(t.TempDir(), s.server.codegraphEnabled, func(ctx context.Context, input, output string, p func(string)) error {
 		calls.Add(1)
 		close(started)
 		select {
@@ -129,6 +133,7 @@ func TestCodeGraphBuildRequiresStrictExplicitMutationAndPublishesAsync(t *testin
 		}
 		return httpCodeGraphEngine(t)(ctx, input, output, p)
 	})
+	s.server.codegraphPort = testCodeGraphPort(builder)
 	post := func(path, body, key, auth string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "http://127.0.0.1:7757"+path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+auth)
@@ -179,7 +184,7 @@ func TestCodeGraphBuildRequiresStrictExplicitMutationAndPublishesAsync(t *testin
 	}
 	close(release)
 	deadline := time.After(5 * time.Second)
-	for s.server.codegraphBuilds().Status(project.Path).State == "running" {
+	for builder.Status(project.Path).State == "running" {
 		select {
 		case <-deadline:
 			t.Fatal("not completed")
@@ -196,7 +201,7 @@ func TestCodeGraphBuildRequiresStrictExplicitMutationAndPublishesAsync(t *testin
 	_ = s.server.StopCodeGraph(context.Background())
 	// The durable acceptance receipt remains usable after the in-memory builder
 	// is replaced, without executing a second parser after a daemon restart.
-	s.server.codegraphBuilder = codegraph.NewBuilder(t.TempDir(), nil, func(context.Context, string, string, func(string)) error { calls.Add(1); return nil })
+	s.server.codegraphPort = testCodeGraphPort(codegraph.NewBuilder(t.TempDir(), nil, func(context.Context, string, string, func(string)) error { calls.Add(1); return nil }))
 	if w = post(path, "{}", "one", token); w.Code != 202 {
 		t.Fatalf("receipt lost: %d %s", w.Code, w.Body)
 	}
@@ -223,6 +228,7 @@ func httpCodeGraphEngine(t *testing.T) codegraph.Engine {
 
 func TestCodeGraphQueryIsLocalOnlyAndRefusesUnknownOrOversizedInput(t *testing.T) {
 	s := newLocalAuthorityStandIn(t)
+	s.server.codegraphFactory = testCodeGraphFactory(s.server.cfg.Dir)
 	s.server.settingsFile().Set(map[string]any{"codegraph_enabled": true})
 	t.Cleanup(func() { _ = s.server.StopCodeGraph(context.Background()) })
 	for _, tc := range []struct {

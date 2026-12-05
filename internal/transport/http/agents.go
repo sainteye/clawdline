@@ -53,6 +53,10 @@ func (s *Server) sessionAgentRoute(w http.ResponseWriter, r *http.Request, sessi
 		writeActionRefusal(w, err)
 		return
 	}
+	if s.agents == nil {
+		writeRefusal(w, http.StatusNotFound, "not_found", "that background agent is not part of this session")
+		return
+	}
 	path, ok := s.agents.AgentPath(item, agentID)
 	if !ok {
 		writeRefusal(w, http.StatusNotFound, "not_found", "that background agent is not part of this session")

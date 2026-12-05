@@ -126,6 +126,12 @@ func New(home string) *Reader {
 	}
 }
 
+func (r *Reader) SetRecord(fn func(session.Session) string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.Record = fn
+}
+
 func (r *Reader) SetLimit(n int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
