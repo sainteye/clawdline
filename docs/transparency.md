@@ -1441,3 +1441,15 @@ and fresh-session operations. The source supplies missing target identity
 fields to the memory and routine routes, and the messages route accepts a
 compaction request from this tool. The same live Lead turn gates each
 operation. Both language versions explain the shared session controls.
+
+## v3.5.0 release review
+
+Computer control has a separate launch-guidance card in English and Taiwan
+Traditional Chinese. It records the startup opt-in, the conversation reply
+before an attempt, the machine approval, and the window and release
+boundaries. The Gemini turn-end card now includes the native subagent
+activity that keeps the inactivity watchdog from ending a working turn.
+The release receipt records the changed sources for the existing browser,
+Board, Session, and Bot cards alongside these copy changes.
+The Bot capability cards follow the machine setting in stable builds. Their
+conditions still name the scope required by the underlying operations.
