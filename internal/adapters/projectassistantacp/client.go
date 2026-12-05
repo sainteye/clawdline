@@ -103,6 +103,7 @@ type Client struct {
 	adapterVersion      string
 	geminiSettings      string
 	openingInstructions string
+	discoveryGuidance   string
 	// observed: compactions the agent performed by itself.
 	observed observedCompactions
 	// remindFiles: a resumed native session may hold a system prompt frozen
@@ -155,6 +156,7 @@ func newClient(p *Process, l Limits, fence pa.Fence, sink func(context.Context, 
 
 func (c *Client) initialize(ctx context.Context, q app.OpenRequest) error {
 	c.setRestartReadOnly(q.RestartReadOnly)
+	c.discoveryGuidance = discoveryTurnGuidance(q.Tools)
 	err := c.initializeSession(ctx, q, false)
 	if err == nil && q.Bot.Agent == pa.Grok && !c.discovery {
 		c.refreshGrokContext(ctx)
@@ -612,6 +614,10 @@ func (c *Client) Send(ctx context.Context, q app.PromptRequest) (app.PendingProm
 	// all of memory as it is now. Forgetting or new instructions start a fresh
 	// session, so otherwise later prompts carry only the person's text.
 	text = withSendFileReminder(text, c.remindFiles, q.Turn.Origin)
+	// Tool settings can change while the native chat retains its earlier context.
+	if c.discoveryGuidance != "" && pa.DirectUserTurn(q.Turn) {
+		text += "\n\n" + c.discoveryGuidance
+	}
 	if q.Handoff != nil {
 		opening, err := q.Handoff.Opening(q.Turn, q.Context)
 		if err != nil {

@@ -18,6 +18,20 @@ const (
 	recordDiscoveryTool = "record_discovery"
 )
 
+type discoveryToggle interface {
+	DiscoveryNotEnabled() bool
+}
+
+func discoveryTurnGuidance(tools app.NativeTools) string {
+	if toggle, ok := tools.(discoveryToggle); ok && toggle.DiscoveryNotEnabled() {
+		return "[Clawdline Discovery for this turn: Discovery is off for this Bot. If the user explicitly asks to use Clawdline Discovery, reply in their language that they need to open this Bot’s Settings → Tools → Discovery and turn it on. Wait for the user to enable it before starting. Do not promise a round or substitute a manual review.]"
+	}
+	if discovery, ok := tools.(app.DiscoveryTools); ok && discovery.DiscoveryAvailable(false) {
+		return "[Clawdline Discovery for this turn: Discovery is available. If the user explicitly asks to use Clawdline Discovery, use discover_project to run it. If it refuses the request, report what blocked it.]"
+	}
+	return ""
+}
+
 func (s *ownedMCPServer) discoveryTools() []any {
 	tools, ok := s.tools.(app.DiscoveryTools)
 	if !ok {
@@ -76,7 +90,7 @@ func mcpDiscoveryTool(worker bool) map[string]any {
 func (s *ownedMCPServer) discoveryTool(ctx context.Context, name string, args json.RawMessage) (any, error) {
 	tools, ok := s.tools.(app.DiscoveryTools)
 	if !ok || !tools.DiscoveryAvailable(name == recordDiscoveryTool) {
-		if off, known := s.tools.(interface{ DiscoveryNotEnabled() bool }); known && off.DiscoveryNotEnabled() && name == discoverProjectTool {
+		if off, known := s.tools.(discoveryToggle); known && off.DiscoveryNotEnabled() && name == discoverProjectTool {
 			// The person turns Discovery on in this Bot's settings, under Tools.
 			return nil, refusal(pa.ScopeDenied, DiscoveryNotEnabledField)
 		}

@@ -1171,7 +1171,8 @@ adds up what waits in each tool; its menu lists each tool with its own
 badge and running ring and opens that tool's workspace.
 
 Turning a tool off hides its entry and withdraws its agent tools from the
-Bot's next turn. A Bot that calls `discover_project` anyway is refused
+Bot's next turn. When you ask to use Discovery while it is off, the Bot
+points you to **Settings → Tools → Discovery** so you can turn it on. A Bot that calls `discover_project` anyway is refused
 with `pa_scope_denied` field `discovery_not_enabled`. The tool's data is
 kept, and turning it on again shows it. A round already running when
 Discovery is turned off continues until its time budget ends. A console reading a source older
