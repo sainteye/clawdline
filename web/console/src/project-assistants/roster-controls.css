@@ -19,6 +19,9 @@
 .project-assistants .pa-roster-order .pa-select-compact { max-width:none; }
 .project-assistants .pa-roster-filter > .pa-select { min-width:0;max-width:42%; }
 .project-assistants .pa-roster-filter > span { flex:0 0 auto; }
+.project-assistants .pa-roster-project { min-width:0;flex:0 1 auto;margin-inline-start:-8px; }
+.project-assistants .pa-roster-project .pa-select-compact { max-width:none; }
+.project-assistants .pa-roster-project .pa-select-list { left:0;right:auto; }
 @media (hover:none), (pointer:coarse) {
   .project-assistants .pa-roster-filter .pa-select-button { min-height:44px; }
 }

@@ -12888,6 +12888,8 @@
   "projectAssistants.rosterOrder": "Bot 排序",
   "projectAssistants.rosterOrderDefault": "預設順序",
   "projectAssistants.rosterOrderMachine": "依機器分群",
+  "projectAssistants.rosterProjectFilter": "依 Project 篩選 Bots",
+  "projectAssistants.rosterAllProjects": "全部 Project",
   "projectAssistants.rosterOrderRecent": "最近活動",
   "projectAssistants.rosterOrderUnread": "未讀優先",
   "projectAssistants.rosterPin": "釘選 Bot",

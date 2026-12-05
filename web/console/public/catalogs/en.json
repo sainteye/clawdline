@@ -12888,6 +12888,8 @@
   "projectAssistants.rosterOrder": "Sort Bots",
   "projectAssistants.rosterOrderDefault": "Default order",
   "projectAssistants.rosterOrderMachine": "Group by machine",
+  "projectAssistants.rosterProjectFilter": "Filter Bots by Project",
+  "projectAssistants.rosterAllProjects": "All Projects",
   "projectAssistants.rosterOrderRecent": "Recent activity",
   "projectAssistants.rosterOrderUnread": "Unread first",
   "projectAssistants.rosterPin": "Pin Bot",
