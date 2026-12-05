@@ -24,14 +24,13 @@ internal/adapters/transcript/ledger.go	1431
 internal/adapters/transcript/turns.go	2730
 internal/app/actions.go	1182
 internal/app/browserbridge/bridge.go	1310
-internal/app/orchestrator/broker.go	1236
+internal/app/orchestrator/broker.go	1204
 internal/app/orchestrator/dispatch.go	1821
 internal/app/orchestrator/handoffs.go	1485
 internal/app/orchestrator/notice.go	1104
 internal/app/orchestrator/reclaim.go	1413
 internal/app/projectassistant/runtime.go	1596
 internal/app/proposals.go	1790
-internal/app/schedules.go	1440
 internal/app/taskresources/service.go	1150
 internal/app/work_v2.go	2495
 internal/domain/session/menu.go	1069

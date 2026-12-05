@@ -1,9 +1,9 @@
-package app
+package schedules
 
 import (
 	"context"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/schedule"
 )
 
 // SetScheduleClockLookup installs the machine-authenticated ownership read.
@@ -170,7 +170,7 @@ func (b *ScheduleBook) Update(ctx context.Context, id string, body map[string]an
 	}
 	saved, ok := b.readBack(ctx, id)
 	if !ok {
-		written := store.ScheduleFile{ID: id, Body: raw, CloudClock: cloudClock}
+		written := schedule.FileRecord{ID: id, Body: raw, CloudClock: cloudClock}
 		_, _ = b.Store.SaveScheduleFile(ctx, written, existing.f.Body, existing.f.CloudClock)
 		b.audit("orchestrator.schedule.updated", map[string]string{"schedule": id, "ok": "0", "why": "unreadable"})
 		return refusedSchedule(500, "write_failed",

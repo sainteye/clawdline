@@ -52,7 +52,7 @@ func filterCallbackDaemonEnv(in map[string]string) map[string]string {
 // the canonical verified directory so record, hash, and execution share one
 // resolved path.
 func (b *Broker) botCallbackOwner(ctx context.Context, bot BotCaller, req CallbackRequest) (*AssistantOwner, string, error) {
-	if b.AssistantWorkChanged == nil || b.AssistantWorkCompleted == nil {
+	if b.workChangedSink() == nil || b.workCompletedSink() == nil {
 		return nil, "", refuse(http.StatusUnprocessableEntity, "bot_dispatch_unavailable",
 			"The Bot host is not running, so a Bot's callback has nobody to wake; nothing was started.")
 	}

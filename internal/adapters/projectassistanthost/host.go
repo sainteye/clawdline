@@ -126,6 +126,7 @@ type Host struct {
 	team                  *app.TeamCoordinator
 	authority             *orchestrator.AssistantAuthority
 	bridge                *app.BrokerWorkBridge
+	brokerBridge          orchestrator.AssistantBridge
 	grants                dispatchGrants
 	// agents are the Bots whose agent is running a turn, by native session id.
 	agents agentCallers

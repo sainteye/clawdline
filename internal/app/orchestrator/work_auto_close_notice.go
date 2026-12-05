@@ -58,10 +58,10 @@ func runWorkCloseBlocked(ctx context.Context, b *Broker, e store.Effect) effectR
 		return effectResult{state: store.EffectFailed, outcome: "work_close_blocker_unreadable"}
 	}
 	var err error
-	if b.AssistantWorkCloseBlocked == nil {
+	if workCloseBlocked := b.workCloseBlockedSink(); workCloseBlocked == nil {
 		err = errors.New("Bot work close notice host is unavailable")
 	} else {
-		err = b.AssistantWorkCloseBlocked(HostContext(ctx), d)
+		err = workCloseBlocked(HostContext(ctx), d)
 	}
 	switch {
 	case err == nil:

@@ -31,14 +31,15 @@ func (b *Broker) assistantCloseRoot(ctx context.Context, actor pa.AssistantExecu
 	if a.Executor == nil || a.Executor.TerminalID == "" {
 		return pa.WorkLink{}, assistantFailure(pa.Unsupported, "root_not_opened")
 	}
-	if b.CloseBotRoot == nil {
+	closeBotRoot := b.closeBotRootFn()
+	if closeBotRoot == nil {
 		return pa.WorkLink{}, assistantFailure(pa.Unsupported, "root_close")
 	}
 	if err := b.recheckAssistantTurn(ctx, actor); err != nil {
 		return pa.WorkLink{}, err
 	}
 	deliveryPending := false
-	if err := b.CloseBotRoot(ctx, a); err != nil {
+	if err := closeBotRoot(ctx, a); err != nil {
 		if closed, readErr := b.RootAssignmentByID(ctx, a.ID); readErr == nil && closed.Closure != nil {
 			return AssistantRootLink(closed), nil
 		}

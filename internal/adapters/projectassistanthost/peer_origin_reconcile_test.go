@@ -261,10 +261,12 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	waitHostChildOpening(t, f.o.Broker, linkB.TaskID)
 
 	// Hold outbox completion to simulate pre-fix pa_scope_denied refusal, then finish origin turn.
-	origComplete := f.o.Broker.AssistantWorkCompleted
-	f.o.Broker.AssistantWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
+	origBridge := f.o.Broker.AssistantBridge
+	over := cloneAssistantBridge(origBridge)
+	over.OnWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
 		return &pa.Failure{Code: pa.ScopeDenied, Field: "work_snapshot"}
 	}
+	f.o.Broker.AssistantBridge = over
 	const reportSummary = "Reconciled round 1 summary for affected task A."
 	submitHostRoundReport(t, f.o.Broker, linkA.TaskID, reportSummary, 1)
 
@@ -278,7 +280,7 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	})
 
 	// Restore real completion sink and wipe the projected WorkLinks to simulate work_not_persisted on disk.
-	f.o.Broker.AssistantWorkCompleted = origComplete
+	f.o.Broker.AssistantBridge = origBridge
 	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection='WorkLinks'`, bot.Key.MachineID, bot.Key.BotID); err != nil {
 		t.Fatal(err)
 	}
@@ -444,10 +446,12 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 	}
 	waitHostChildOpening(t, f.o.Broker, forgottenLink.TaskID)
 
-	origComplete := f.o.Broker.AssistantWorkCompleted
-	f.o.Broker.AssistantWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
+	origBridge := f.o.Broker.AssistantBridge
+	over := cloneAssistantBridge(origBridge)
+	over.OnWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
 		return &pa.Failure{Code: pa.Revoked, Field: "binding"}
 	}
+	f.o.Broker.AssistantBridge = over
 	if _, err := f.o.Broker.Settle(ctx, revokedLink.TaskID, orchestrator.StateSuccess, "Finished earlier.", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +463,7 @@ func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.
 		turn, err := f.h.store.Turn(ctx, bot.Key, origin.Turn.ID)
 		return err == nil && turn.State == pa.TurnSucceeded
 	})
-	f.o.Broker.AssistantWorkCompleted = origComplete
+	f.o.Broker.AssistantBridge = origBridge
 
 	// Sync terminal WorkLinks so both tasks are projected, then remove any
 	// completion receipts so only outbox/memory rules decide repair eligibility.

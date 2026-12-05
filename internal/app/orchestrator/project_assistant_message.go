@@ -122,10 +122,11 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 				return Relayed{}, assistantFailure(pa.CapacityFull, "work_continuations")
 			}
 			// Keep the previous result in the Bot's chat before starting another round.
-			if b.AssistantWorkChanged == nil {
+			workChanged := b.workChangedSink()
+			if workChanged == nil {
 				return Relayed{}, assistantFailure(pa.Offline, "work_result_sink")
 			}
-			if err := b.AssistantWorkChanged(HostContext(ctx), AssistantWorkSnapshotOf(r)); err != nil {
+			if err := workChanged(HostContext(ctx), AssistantWorkSnapshotOf(r)); err != nil {
 				return Relayed{}, pa.NotSent(err, "work_result_sink")
 			}
 			round++

@@ -1,9 +1,9 @@
-package app
+package schedules
 
 import (
 	"fmt"
 
-	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
+	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
 type scheduleNoticeKind string
@@ -45,7 +45,7 @@ func invalidScheduleNoticeKind(kind string) scheduleNoticeKind {
 // code-and-arguments envelope to localize. Producer detail therefore never
 // enters this function; only a classified kind and its safe parameter do.
 func scheduleNotice(language string, kind scheduleNoticeKind, value string) string {
-	locale := nextconfig.ResolveProductLanguage(language)
+	locale := productcopy.ResolveLanguage(language)
 	templates, ok := scheduleNotices[locale]
 	if !ok || !validScheduleNoticeCatalog(locale) {
 		templates = scheduleNotices["en"]
@@ -67,7 +67,7 @@ func scheduleNotice(language string, kind scheduleNoticeKind, value string) stri
 
 func scheduleNoticeCoverage(language string) (translated, english int) {
 	english = len(scheduleNotices["en"])
-	locale := nextconfig.ResolveProductLanguage(language)
+	locale := productcopy.ResolveLanguage(language)
 	if !validScheduleNoticeCatalog(locale) {
 		return 0, english
 	}

@@ -78,12 +78,12 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 	runTestGit(t, r.Worktree.Path, "commit", "-m", "WIP commit before cancel")
 
 	wakeCalled := 0
-	b.AssistantWorkCompleted = func(context.Context, AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error {
 		wakeCalled++
 		return nil
 	}
 	changedCalled := 0
-	b.AssistantWorkChanged = func(context.Context, AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkChanged = func(context.Context, AssistantWorkSnapshot) error {
 		changedCalled++
 		return nil
 	}
@@ -185,7 +185,7 @@ func TestBotCancelGateTaskRefusedAndCLIBotCancelAllowed(t *testing.T) {
 
 	ownerSession := "11111111-1111-4111-8111-111111111111"
 	otherSession := "22222222-2222-4222-8222-222222222222"
-	b2.BotAgent = func(_ context.Context, sessionID string) (BotCaller, bool) {
+	testBotHost(b2).OnBotAgent = func(_ context.Context, sessionID string) (BotCaller, bool) {
 		switch sessionID {
 		case ownerSession:
 			return BotCaller{Key: q2.Actor.Fence.Key, Name: "Owner Bot", Assistant: "claude"}, true
@@ -250,7 +250,7 @@ func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 	}
 
 	cancelledRoots := 0
-	b.CancelBotRoot = func(_ context.Context, got RootAssignment, reason string) error {
+	testBotHost(b).OnCancelBotRoot = func(_ context.Context, got RootAssignment, reason string) error {
 		if got.ID == a.ID && reason == "Stop stalled Root" {
 			cancelledRoots++
 		}
@@ -368,7 +368,7 @@ func TestBrokerReportFilesForChildAndRootAndResolvedChildAgent(t *testing.T) {
 	}
 	bRoot.Live = func(context.Context) []session.Session { return []session.Session{row} }
 	var delivered AssistantRootDelivery
-	bRoot.AssistantRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
+	testBridge(bRoot).OnRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
 		delivered = d
 		return nil
 	}
@@ -428,11 +428,11 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 
 	var order []string
 	deferFirst := true
-	b.AssistantWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
+	testBridge(b).OnWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
 		order = append(order, "reminder:"+d.TaskID)
 		return nil
 	}
-	b.AssistantWorkCompleted = func(_ context.Context, snap AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(_ context.Context, snap AssistantWorkSnapshot) error {
 		if deferFirst {
 			deferFirst = false
 			return errors.New("temporary bot busy")
@@ -560,7 +560,7 @@ func TestBotCancelRootWhileLauncherStalledClosesNewlyOpenedSession(t *testing.T)
 	}
 	b.Launcher = blocker
 	closedOnRace := make(chan string, 1)
-	b.CancelBotRoot = func(_ context.Context, a RootAssignment, _ string) error {
+	testBotHost(b).OnCancelBotRoot = func(_ context.Context, a RootAssignment, _ string) error {
 		if a.Executor != nil {
 			closedOnRace <- a.Executor.TerminalID
 		}
@@ -613,11 +613,11 @@ func TestCLICancelBotOpenedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancelled := 0
-	b.CancelBotRoot = func(context.Context, RootAssignment, string) error { cancelled++; return nil }
+	testBotHost(b).OnCancelBotRoot = func(context.Context, RootAssignment, string) error { cancelled++; return nil }
 
 	ownerSession := "33333333-3333-4333-8333-333333333333"
 	otherSession := "44444444-4444-4444-8444-444444444444"
-	b.BotAgent = func(_ context.Context, sessionID string) (BotCaller, bool) {
+	testBotHost(b).OnBotAgent = func(_ context.Context, sessionID string) (BotCaller, bool) {
 		switch sessionID {
 		case ownerSession:
 			return BotCaller{Key: q.Actor.Fence.Key, Name: "Owner Bot", Assistant: "claude"}, true
@@ -663,11 +663,11 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	}
 
 	var order []string
-	b.AssistantWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
+	testBridge(b).OnWorkReminded = func(_ context.Context, d WorkerReminder, _ AssistantOwner) error {
 		order = append(order, "reminder:"+d.TaskID)
 		return nil
 	}
-	b.AssistantWorkCompleted = func(_ context.Context, snap AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(_ context.Context, snap AssistantWorkSnapshot) error {
 		order = append(order, "completed:"+snap.Link.TaskID)
 		return nil
 	}

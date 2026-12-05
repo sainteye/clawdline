@@ -61,22 +61,24 @@ func installUUIDProvider(f *hostFixture) chan string {
 }
 
 func bindHostBotAgent(f *hostFixture) {
-	f.o.Broker.BotAgent = func(_ context.Context, conversationID string) (orchestrator.BotCaller, bool) {
-		bot, ok := f.h.AgentCaller(conversationID)
-		if !ok {
-			return orchestrator.BotCaller{}, false
-		}
-		return orchestrator.BotCaller{
-			Key:         bot.Key,
-			Name:        bot.Name,
-			Assistant:   bot.Assistant,
-			Directory:   bot.Directory,
-			PeerRequest: bot.PeerRequest,
-			Fence:       bot.Fence,
-			TurnID:      bot.TurnID,
-			TurnAlive:   bot.TurnAlive,
-			Dispatch:    bot.Dispatch,
-		}, true
+	f.o.Broker.BotHost = &orchestrator.BotLifecycleHostFuncs{
+		OnBotAgent: func(_ context.Context, conversationID string) (orchestrator.BotCaller, bool) {
+			bot, ok := f.h.AgentCaller(conversationID)
+			if !ok {
+				return orchestrator.BotCaller{}, false
+			}
+			return orchestrator.BotCaller{
+				Key:         bot.Key,
+				Name:        bot.Name,
+				Assistant:   bot.Assistant,
+				Directory:   bot.Directory,
+				PeerRequest: bot.PeerRequest,
+				Fence:       bot.Fence,
+				TurnID:      bot.TurnID,
+				TurnAlive:   bot.TurnAlive,
+				Dispatch:    bot.Dispatch,
+			}, true
+		},
 	}
 }
 

@@ -20,7 +20,7 @@ func dispatchedWork(t *testing.T) (*Broker, context.Context, pa.WorkRequest, Rec
 	t.Helper()
 	b, ctx, current, q, _ := assistantBrokerFixture(t)
 	current.BotAgent = "claude"
-	b.AssistantWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { return nil }
+	testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { return nil }
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex, ConversationID: "worker-conversation"}}
 	}

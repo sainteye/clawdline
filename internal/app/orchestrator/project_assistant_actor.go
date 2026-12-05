@@ -94,8 +94,8 @@ func (b *Broker) ownsAssistantWork(ctx context.Context, owner *AssistantOwner, a
 		return false
 	}
 	peer := owner.isPeerOrigin()
-	if !peer && b != nil && b.IsPeerOriginTurn != nil && owner.TurnID != "" {
-		peer = b.IsPeerOriginTurn(ctx, owner.Fence.Key, owner.TurnID)
+	if !peer && owner.TurnID != "" {
+		peer = b.isPeerOriginTurn(ctx, owner.Fence.Key, owner.TurnID)
 	}
 	return ownsAssistantWorkWithPeer(owner, actor, peer)
 }
@@ -526,7 +526,7 @@ func (b *Broker) dispatchAssistant(ctx context.Context, q pa.WorkRequest, return
 	}
 	ctx, done := q.Actor.WorkContext(ctx)
 	defer done()
-	if b.AssistantWorkChanged == nil || q.ContinueOnCompletion && b.AssistantWorkCompleted == nil {
+	if b.workChangedSink() == nil || q.ContinueOnCompletion && b.workCompletedSink() == nil {
 		return Dispatched{}, assistantFailure(pa.Disabled, "work_result_sink")
 	}
 	id := AssistantTaskID(q.Command)
@@ -543,7 +543,7 @@ func (b *Broker) dispatchAssistant(ctx context.Context, q pa.WorkRequest, return
 	r.WorkID = q.BoardItemID
 	ownerFence, ownerTurn := q.Owner()
 	r.AssistantOwner = &AssistantOwner{Fence: ownerFence, BotName: c.BotName, TurnID: ownerTurn, Command: q.Command, RequestHash: AssistantRequestHash(q), TargetProject: q.TargetProject, Persona: q.Persona, ContinueOnCompletion: q.ContinueOnCompletion, AutoClose: q.Choice.AutoClose, PeerDispatch: q.PeerDispatch, PeerOrigin: q.PeerOrigin}
-	if b.AssistantWorkCompleted != nil && b.assistantContinuationEnabled() {
+	if b.workCompletedSink() != nil && b.assistantContinuationEnabled() {
 		r.AssistantReview = &AssistantReview{Round: 1}
 	}
 	if pa.ValidateAppearance(c.BotAppearance) == nil {
@@ -691,7 +691,7 @@ func assistantRootAssignment(q pa.WorkRequest, title, bot string) Assignment {
 // writes its preparation receipt. Dispatch rechecks immediately before create.
 func (b *Broker) ValidateAssistantWork(ctx context.Context, q pa.WorkRequest) error {
 	_, err := b.checkAssistantRequest(ctx, q)
-	if err == nil && (b.AssistantWorkChanged == nil || q.ContinueOnCompletion && b.AssistantWorkCompleted == nil) {
+	if err == nil && (b.workChangedSink() == nil || q.ContinueOnCompletion && b.workCompletedSink() == nil) {
 		return assistantFailure(pa.Disabled, "work_result_sink")
 	}
 	return err
@@ -898,10 +898,10 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 }
 
 func (b *Broker) publishAssistantWork(ctx context.Context, r Record) {
-	if r.AssistantOwner != nil && b.AssistantWorkChanged != nil {
+	if workChanged := b.workChangedSink(); r.AssistantOwner != nil && workChanged != nil {
 		// A failed sink never rewrites broker facts. Status is the durable
 		// pull/recovery path; the host must surface sink failures separately.
-		if err := b.AssistantWorkChanged(ctx, AssistantWorkSnapshotOf(r)); err != nil {
+		if err := workChanged(ctx, AssistantWorkSnapshotOf(r)); err != nil {
 			log.Printf("broker: Bot work projection pending for task %s; reconcile through Status", r.ID)
 		}
 	}

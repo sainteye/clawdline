@@ -427,7 +427,7 @@ func TestHostDefaultOffAndMetadataNeverInitializeProvider(t *testing.T) {
 	if e = f.o.Database.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&n); e != nil || n != 0 {
 		t.Fatal(n, e)
 	}
-	if f.factories.Load() != 0 || f.h.engine != nil || f.o.Broker.AssistantAuthority != nil || f.o.Broker.AssistantWorkChanged != nil {
+	if f.factories.Load() != 0 || f.h.engine != nil || f.o.Broker.AssistantAuthority != nil || f.o.Broker.AssistantBridge != nil {
 		t.Fatal("default off initialized feature")
 	}
 	f.enable(t)
@@ -639,7 +639,7 @@ func TestHostDisabledV1HistoryMigratesBeforeReadService(t *testing.T) {
 	if _, err = f.send(t, b, "disabled-after-migration"); pa.Code(err) != pa.Disabled {
 		t.Fatal(err)
 	}
-	if f.factories.Load() != 0 || f.p.opens.Load() != 0 || f.h.engine != nil || f.o.Broker.AssistantAuthority != nil || f.o.Broker.AssistantWorkChanged != nil {
+	if f.factories.Load() != 0 || f.p.opens.Load() != 0 || f.h.engine != nil || f.o.Broker.AssistantAuthority != nil || f.o.Broker.AssistantBridge != nil {
 		t.Fatal("disabled migration initialized execution")
 	}
 	// Only construction may accept legacy metadata. Later drift stays strict.
@@ -724,14 +724,38 @@ func TestHostRetainsLateOpenAndUnknownCleanupAcrossReenable(t *testing.T) {
 
 func TestHostRefusesForeignBrokerOwner(t *testing.T) {
 	f := newHostFixture(t)
-	foreign := func(context.Context, orchestrator.AssistantWorkSnapshot) error { return nil }
-	f.o.Broker.AssistantWorkChanged = foreign
+	foreign := &orchestrator.AssistantBridgeFuncs{
+		OnWorkChanged: func(context.Context, orchestrator.AssistantWorkSnapshot) error { return nil },
+	}
+	f.o.Broker.AssistantBridge = foreign
 	f.start(t)
 	if e := f.h.Enable(context.Background()); pa.Code(e) != pa.ScopeDenied {
 		t.Fatal(e)
 	}
-	if f.o.Broker.AssistantAuthority != nil || f.o.Broker.AssistantWorkChanged == nil {
+	if f.o.Broker.AssistantAuthority != nil || f.o.Broker.AssistantBridge != foreign {
 		t.Fatal("foreign owner overwritten")
+	}
+}
+
+func cloneAssistantBridge(base orchestrator.AssistantBridge) *orchestrator.AssistantBridgeFuncs {
+	if base == nil {
+		return &orchestrator.AssistantBridgeFuncs{}
+	}
+	if f, ok := base.(*orchestrator.AssistantBridgeFuncs); ok && f != nil {
+		cp := *f
+		return &cp
+	}
+	return &orchestrator.AssistantBridgeFuncs{
+		OnWorkChanged:      base.WorkChanged,
+		OnWorkCompleted:    base.WorkCompleted,
+		OnWorkCloseBlocked: base.WorkCloseBlocked,
+		OnWorkReminded:     base.WorkReminded,
+		OnRootChanged:      base.RootChanged,
+		OnRootDelivered:    base.RootDelivered,
+		OnRootReminded:     base.RootReminded,
+		OnRootClosed:       base.RootClosed,
+		OnLegacyRootOpener: base.LegacyRootOpener,
+		OnIsPeerOriginTurn: base.IsPeerOriginTurn,
 	}
 }
 

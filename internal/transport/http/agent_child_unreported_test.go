@@ -38,9 +38,11 @@ func TestChildReminderSweepDetectsIdleStuckAndDeliveryUnknownAcrossRestarts(t *t
 	s.broker.Clock = func() time.Time { return start }
 
 	var notices []orchestrator.WorkerReminder
-	s.broker.AssistantWorkReminded = func(_ context.Context, d orchestrator.WorkerReminder, _ orchestrator.AssistantOwner) error {
-		notices = append(notices, d)
-		return nil
+	s.broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+		OnWorkReminded: func(_ context.Context, d orchestrator.WorkerReminder, _ orchestrator.AssistantOwner) error {
+			notices = append(notices, d)
+			return nil
+		},
 	}
 	s.sessionTailRead = func(session.Session) (transcript.Page, error) {
 		return transcript.Page{Entries: []transcript.Entry{{Kind: transcript.KindAssistant, Text: "Finished round 1."}}}, nil
@@ -175,9 +177,11 @@ func TestChildReminderEarlyIdleDetectsNeverStartedWorker(t *testing.T) {
 	s.broker.Clock = func() time.Time { return start }
 
 	var notices []orchestrator.WorkerReminder
-	s.broker.AssistantWorkReminded = func(_ context.Context, d orchestrator.WorkerReminder, _ orchestrator.AssistantOwner) error {
-		notices = append(notices, d)
-		return nil
+	s.broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+		OnWorkReminded: func(_ context.Context, d orchestrator.WorkerReminder, _ orchestrator.AssistantOwner) error {
+			notices = append(notices, d)
+			return nil
+		},
 	}
 	s.sessionTailRead = func(session.Session) (transcript.Page, error) {
 		return transcript.Page{Entries: []transcript.Entry{{Kind: transcript.KindAssistant, Text: "Still waiting."}}}, nil

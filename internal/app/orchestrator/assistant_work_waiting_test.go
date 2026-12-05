@@ -17,12 +17,14 @@ func TestBotWorkWaitingForAPersonReachesTheHostOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	var mu sync.Mutex
 	var seen []pa.WorkState
-	b.AssistantWorkChanged = func(context.Context, AssistantWorkSnapshot) error { return nil }
-	b.AssistantWorkCompleted = func(_ context.Context, s AssistantWorkSnapshot) error {
-		mu.Lock()
-		defer mu.Unlock()
-		seen = append(seen, s.Link.State)
-		return nil
+	b.AssistantBridge = &AssistantBridgeFuncs{
+		OnWorkChanged: func(context.Context, AssistantWorkSnapshot) error { return nil },
+		OnWorkCompleted: func(_ context.Context, s AssistantWorkSnapshot) error {
+			mu.Lock()
+			defer mu.Unlock()
+			seen = append(seen, s.Link.State)
+			return nil
+		},
 	}
 	now := time.Now().UTC()
 	id := "b0a10001-0000-4000-8000-000000000001"
@@ -77,16 +79,18 @@ func TestBotLandingRetriesProjectionWithoutAnotherReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	var deliveries, reviews atomic.Int32
-	b.AssistantWorkChanged = func(_ context.Context, snapshot AssistantWorkSnapshot) error {
-		if snapshot.Link.Landing != string(LandingAbandoned) {
-			t.Errorf("landing projection = %s", snapshot.Link.Landing)
-		}
-		if deliveries.Add(1) == 1 {
-			return &pa.Failure{Code: pa.StaleVersion, Field: "version"}
-		}
-		return nil
+	b.AssistantBridge = &AssistantBridgeFuncs{
+		OnWorkChanged: func(_ context.Context, snapshot AssistantWorkSnapshot) error {
+			if snapshot.Link.Landing != string(LandingAbandoned) {
+				t.Errorf("landing projection = %s", snapshot.Link.Landing)
+			}
+			if deliveries.Add(1) == 1 {
+				return &pa.Failure{Code: pa.StaleVersion, Field: "version"}
+			}
+			return nil
+		},
+		OnWorkCompleted: func(context.Context, AssistantWorkSnapshot) error { reviews.Add(1); return nil },
 	}
-	b.AssistantWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { reviews.Add(1); return nil }
 	if _, err := b.Land(ctx, id, LandingRequest{State: string(LandingAbandoned), Note: "Superseded fixture", Machine: true}); err != nil {
 		t.Fatal(err)
 	}

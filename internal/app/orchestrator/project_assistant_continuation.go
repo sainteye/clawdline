@@ -462,7 +462,8 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) Record {
 			r = landed
 		}
 	}
-	if b.CloseBotChild == nil || r.ChildTerminalID == "" || r.ChildConversationID == "" {
+	closeBotChild := b.closeBotChildFn()
+	if closeBotChild == nil || r.ChildTerminalID == "" || r.ChildConversationID == "" {
 		return r
 	}
 	if !workAutoCloseChildSettledLanding(r) {
@@ -471,7 +472,7 @@ func (b *Broker) tryCloseSettledBotChild(ctx context.Context, r Record) Record {
 	if code := b.ProveWorkAutoCloseChild(ctx, r); code != "" {
 		return r
 	}
-	_ = b.CloseBotChild(ctx, r)
+	_ = closeBotChild(ctx, r)
 	return r
 }
 

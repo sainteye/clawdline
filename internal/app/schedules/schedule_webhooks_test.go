@@ -1,4 +1,4 @@
-package app
+package schedules
 
 import (
 	"bytes"
@@ -47,7 +47,7 @@ func (f *investigationCloudFake) InvestigationBundle(context.Context, schedulewe
 func investigationRuntimeFixture(t *testing.T, bound bool) (*w4Fixture, *investigationCloudFake, *ScheduleWebhookRuntime, schedulewebhook.Claim) {
 	t.Helper()
 	f, cloud, _, runtime, claim := webhookFixture(t, map[string]any{"trigger_only": true}, true)
-	raw, err := os.ReadFile("../domain/schedulewebhook/testdata/investigation-bundle.json")
+	raw, err := os.ReadFile("../../domain/schedulewebhook/testdata/investigation-bundle.json")
 	if err != nil {
 		t.Fatal(err)
 	}

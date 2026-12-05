@@ -144,14 +144,11 @@ func newBroker(s *Server) *orchestrator.Broker {
 			return nil
 		},
 		MessageSourceLabel: s.publishedSessionLabel,
-		// A Bot's own agent is a caller, never a terminal (bot_agent_caller.go).
-		BotAgent:          s.brokerBotAgent,
+		// A Bot's own agent is a caller, never a terminal (bot_agent_caller.go),
+		// and a Bot closes or cancels Roots/Children through the agent close audit.
+		BotHost:           botLifecycleHost{s},
 		CallbackDaemonEnv: s.callbackDaemonEnv,
-		// A Bot closes a Root or settled child it opened through the agent close's audit.
-		CloseBotRoot:  s.closeBotRoot,
-		CancelBotRoot: s.cancelBotRoot,
-		CloseBotChild: s.closeBotChild,
-		Fault:         beatFault(),
+		Fault:             beatFault(),
 		// Every line the broker types — a briefing, a completion notice, a
 		// relayed message — goes through the same Actions.Send a person's send
 		// does, and so through that terminal's one lane (D22): the broker and a
@@ -501,4 +498,26 @@ func (s *Server) StartWorkGateCoordinator(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// botLifecycleHost adapts Server's Bot caller identity and session-closure
+// handlers to orchestrator.BotLifecycleHost.
+type botLifecycleHost struct {
+	s *Server
+}
+
+func (h botLifecycleHost) BotAgent(ctx context.Context, conversationID string) (orchestrator.BotCaller, bool) {
+	return h.s.brokerBotAgent(ctx, conversationID)
+}
+
+func (h botLifecycleHost) CloseBotRoot(ctx context.Context, a orchestrator.RootAssignment) error {
+	return h.s.closeBotRoot(ctx, a)
+}
+
+func (h botLifecycleHost) CancelBotRoot(ctx context.Context, a orchestrator.RootAssignment, reason string) error {
+	return h.s.cancelBotRoot(ctx, a, reason)
+}
+
+func (h botLifecycleHost) CloseBotChild(ctx context.Context, r orchestrator.Record) error {
+	return h.s.closeBotChild(ctx, r)
 }

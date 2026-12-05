@@ -21,7 +21,7 @@ func TestBotClosesARootItOpened(t *testing.T) {
 		t.Fatalf("open = %+v %v", a, err)
 	}
 	calls := 0
-	b.CloseBotRoot = func(ctx context.Context, got RootAssignment) error {
+	testBotHost(b).OnCloseBotRoot = func(ctx context.Context, got RootAssignment) error {
 		calls++
 		if got.ID != a.ID {
 			t.Errorf("closer got %s, want %s", got.ID, a.ID)
@@ -53,7 +53,7 @@ func TestBotRootCloseIsOwnedAndNeverForced(t *testing.T) {
 		t.Fatalf("open = %+v %v", a, err)
 	}
 	calls := 0
-	b.CloseBotRoot = func(context.Context, RootAssignment) error {
+	testBotHost(b).OnCloseBotRoot = func(context.Context, RootAssignment) error {
 		calls++
 		return &BotRootCloseRefusal{Code: "close_blocked"}
 	}
@@ -107,7 +107,7 @@ func TestBotCloseResolvesMissingRootWithoutClosingAnotherSession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			b.CloseBotRoot = func(context.Context, RootAssignment) error {
+			testBotHost(b).OnCloseBotRoot = func(context.Context, RootAssignment) error {
 				return &BotRootCloseRefusal{Code: "session_not_found"}
 			}
 			b.WithAbsentOwnedRoot = func(_ context.Context, assistant session.Assistant, terminal string, record func() error) error {
@@ -172,8 +172,9 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 			b.Live = func(context.Context) []session.Session { return []session.Session{row} }
 			rd := reading{inventory: session.Inventory{ObservedAt: now, Sources: map[string]bool{"tmux": true}}}
 			deliveries, closures := 0, 0
-			b.AssistantRootDelivered = func(context.Context, AssistantRootDelivery) error { deliveries++; return nil }
-			b.AssistantRootClosed = func(context.Context, AssistantRootClosure) error { closures++; return nil }
+			bridge := testBridge(b)
+			bridge.OnRootDelivered = func(context.Context, AssistantRootDelivery) error { deliveries++; return nil }
+			bridge.OnRootClosed = func(context.Context, AssistantRootClosure) error { closures++; return nil }
 			report := func() error {
 				_, err := b.ReportSessionDelivery(ctx, row.ID, "A fixture delivery.")
 				return err
@@ -182,10 +183,10 @@ func TestVanishedRootKeepsAcceptedDeliveryAndAuditedClose(t *testing.T) {
 				// Simulate a deferred initial delivery attempt so the
 				// disappearance check races while the delivery effect is still
 				// unfinished.
-				savedDelivered := b.AssistantRootDelivered
-				b.AssistantRootDelivered = nil
+				savedDelivered := bridge.OnRootDelivered
+				bridge.OnRootDelivered = nil
 				err := report()
-				b.AssistantRootDelivered = savedDelivered
+				bridge.OnRootDelivered = savedDelivered
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -241,7 +242,7 @@ func TestBotRootCloseReturnsTheReceiptFromAnotherCloser(t *testing.T) {
 	if err != nil || a.Executor == nil {
 		t.Fatalf("open = %+v %v", a, err)
 	}
-	b.CloseBotRoot = func(ctx context.Context, got RootAssignment) error {
+	testBotHost(b).OnCloseBotRoot = func(ctx context.Context, got RootAssignment) error {
 		row := session.Session{ID: got.Executor.TerminalID, Backend: session.Backend(got.Executor.Backend), Assistant: session.Assistant(got.Assistant)}
 		if err := b.RecordRootClosure(ctx, got.ID, row, "close", false); err != nil {
 			t.Fatal(err)

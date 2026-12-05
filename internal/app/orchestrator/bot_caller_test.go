@@ -13,7 +13,7 @@ import (
 const botConversation = "20000000-0000-4000-8000-000000000001"
 
 func withBotAgent(b *Broker) {
-	b.BotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
+	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
 		if conversation != botConversation {
 			return BotCaller{}, false
 		}
@@ -88,7 +88,7 @@ func TestLiveCallerAdmitsARunningBotAgentWithoutATerminal(t *testing.T) {
 
 func TestABotHandlingAPeerRequestCannotRelayToASession(t *testing.T) {
 	b, _ := w2Broker(t, t.TempDir())
-	b.BotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
+	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
 		return BotCaller{Assistant: "claude", PeerRequest: true}, conversation == botConversation
 	}
 	b.Type = func(context.Context, string, string) error {

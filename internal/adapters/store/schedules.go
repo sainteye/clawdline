@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/sainteye/clawdline/internal/domain/schedule"
+	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
 
 // Schedules live in this daemon's own store, one row per file.
@@ -78,16 +81,7 @@ func openSchedules(db *sql.DB) error {
 }
 
 // ScheduleFile is one stored schedule and this daemon's facts about it.
-type ScheduleFile struct {
-	ID        string
-	Body      []byte
-	FirstSeen time.Time
-	// LastFire is the latest occurrence already decided: run, skipped because a
-	// run was still working, or missed.
-	LastFire   time.Time
-	LastMissed time.Time
-	CloudClock bool
-}
+type ScheduleFile = schedule.FileRecord
 
 func unix(t time.Time) int64 {
 	if t.IsZero() {
@@ -288,30 +282,7 @@ func (s *Store) RestoreScheduleFire(ctx context.Context, id string, fire, before
 }
 
 // ScheduleRun is one task a schedule made, joined to the task's own record.
-type ScheduleRun struct {
-	TaskID     string
-	ScheduleID string
-	Created    time.Time
-	Fire       time.Time
-	How        string
-	State      string
-	Assistant  string
-	ProjectDir string
-	Summary    string
-	// What the broker's record says of the run's child, read from the same
-	// row: the tab it opened, the conversation a reading bound in that tab
-	// (orchestrator.Record.ChildConversationID), where the child worked
-	// ("none" is the project directory itself) and when the run ended.
-	// Empty when the record does not say.
-	TerminalID     string
-	ConversationID string
-	Isolation      string
-	FinishedAt     time.Time
-	// ConversationArchivedAt is when the broker archived that conversation
-	// in its assistant's own list (orchestrator.Record
-	// .ChildConversationArchivedAt); zero when it did not.
-	ConversationArchivedAt time.Time
-}
+type ScheduleRun = schedule.RunRecord
 
 // RecordScheduleRun links a task to the schedule that made it. Written before
 // the broker is asked to record the task, so a process that dies between the
@@ -396,7 +367,7 @@ func (s *Store) ScheduleRuns(ctx context.Context, scheduleID string) ([]Schedule
 }
 
 // ErrBindingConflict is a hook or a schedule that is already bound elsewhere.
-var ErrBindingConflict = errors.New("binding_conflict")
+var ErrBindingConflict = schedulewebhook.ErrBindingConflict
 
 // ScheduleWebhook is the hook bound to a schedule, if any.
 func (s *Store) ScheduleWebhook(ctx context.Context, scheduleID string) (string, bool, error) {
@@ -481,11 +452,11 @@ func (s *Store) BindScheduleWebhook(ctx context.Context, hookID, scheduleID, rep
 }
 
 // WebhookBind is what one bind request id has already been answered with.
-type WebhookBind struct {
-	Fresh, Pending, Conflict bool
-	Status                   int
-	Code                     string
-	Body                     []byte
+type WebhookBind = schedulewebhook.BindRecord
+
+// AppendScheduleFired appends a schedule.fired event to the audit log.
+func (s *Store) AppendScheduleFired(ctx context.Context, scheduleID string, payload []byte) error {
+	return s.Append(ctx, Event{Kind: "schedule.fired", Subject: scheduleID, Payload: payload})
 }
 
 // BeginWebhookBind is `ScheduleWebhookBindLedger.begin`: a request id seen

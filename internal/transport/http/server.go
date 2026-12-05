@@ -46,6 +46,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/modelcatalog"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -264,7 +265,7 @@ type Server struct {
 	storageBreakdown storageBreakdownState
 	// pulse is the scheduler's own account of its last pass, read by
 	// /v1/diagnostics.
-	pulse atomic.Pointer[app.Pulse]
+	pulse atomic.Pointer[schedules.Pulse]
 	tick  time.Duration
 	// retired counts the calls the retired workflow route still gets
 	// (workflow.go), for /v1/diagnostics.
@@ -939,10 +940,10 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 func (s *Server) StartScheduler(ctx context.Context) {
 	tick := schedulerTick()
 	s.tick = tick
-	go app.Scheduler{
+	go schedules.Scheduler{
 		Book:   s.scheduleBook(),
 		Tick:   tick,
-		Report: func(p app.Pulse) { s.pulse.Store(&p) },
+		Report: func(p schedules.Pulse) { s.pulse.Store(&p) },
 	}.Run(ctx)
 	log.Printf("scheduler ticking every %s", tick)
 	// Reference-image files no row names: swept at Open, then on this clock.

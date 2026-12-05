@@ -126,12 +126,14 @@ func rootReminderFixture(t *testing.T, s *Server, p *pane, repo string) (orchest
 	}
 	var got []orchestrator.RootReminder
 	s.broker.Clock = func() time.Time { return time.Now().Add(workAutoCloseIdleLimit) }
-	s.broker.AssistantRootReminded = func(_ context.Context, d orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
-		if owner.Fence != a.BotOwner.Fence {
-			t.Errorf("reminder used another owner: %+v", owner)
-		}
-		got = append(got, d)
-		return nil
+	s.broker.AssistantBridge = &orchestrator.AssistantBridgeFuncs{
+		OnRootReminded: func(_ context.Context, d orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
+			if owner.Fence != a.BotOwner.Fence {
+				t.Errorf("reminder used another owner: %+v", owner)
+			}
+			got = append(got, d)
+			return nil
+		},
 	}
 	return a, &got
 }

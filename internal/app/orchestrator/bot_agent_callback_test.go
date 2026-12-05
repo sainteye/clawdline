@@ -202,7 +202,7 @@ func TestBotCallbackRequiresMatchingActiveTurnFenceAndLifetime(t *testing.T) {
 	b, ctx, current, _, _ := botAgentFixture(t)
 	current.CallbackAllowed = true
 	current.CallbackPersonChain = true
-	baseAgent := b.BotAgent
+	baseAgent := testBotHost(b).OnBotAgent
 
 	for _, tc := range []struct {
 		name   string
@@ -216,7 +216,7 @@ func TestBotCallbackRequiresMatchingActiveTurnFenceAndLifetime(t *testing.T) {
 		{"expired turn lifetime", func(c *BotCaller) { c.TurnAlive = func() bool { return false } }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b.BotAgent = func(ctx context.Context, conv string) (BotCaller, bool) {
+			testBotHost(b).OnBotAgent = func(ctx context.Context, conv string) (BotCaller, bool) {
 				caller, ok := baseAgent(ctx, conv)
 				if !ok {
 					return BotCaller{}, false

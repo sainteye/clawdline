@@ -165,10 +165,10 @@ func runWorkerReminder(ctx context.Context, b *Broker, e store.Effect) effectRes
 		return effectResult{state: store.EffectDone, outcome: "worker_session_changed"}
 	}
 	age := b.now().Sub(d.At)
-	if b.AssistantWorkReminded == nil {
+	if workReminded := b.workRemindedSink(); workReminded == nil {
 		err = errors.New("Bot worker reminder host is unavailable")
 	} else {
-		err = b.AssistantWorkReminded(HostContext(ctx), d, *r.AssistantOwner)
+		err = workReminded(HostContext(ctx), d, *r.AssistantOwner)
 	}
 	switch {
 	case err == nil:

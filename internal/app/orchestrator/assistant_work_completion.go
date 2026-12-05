@@ -71,23 +71,23 @@ func runAssistantWorkCompleted(ctx context.Context, b *Broker, e store.Effect) e
 		if !r.awaitingDispatcher() || r.AssistantReview.Round != round || r.AssistantReview.Pending != "" {
 			return effectResult{state: store.EffectDone, outcome: "work_report_superseded"}
 		}
-		return deliverAssistantWork(ctx, b, r, b.AssistantWorkCompleted, r.AssistantReview.ReportedAt, "bot_work_report_delivered")
+		return deliverAssistantWork(ctx, b, r, b.workCompletedSink(), r.AssistantReview.ReportedAt, "bot_work_report_delivered")
 	}
 	if r.AssistantOwner == nil || !r.State.Terminal() {
 		return effectResult{state: store.EffectFailed, outcome: "worker_not_settled"}
 	}
 	if r.AssistantReview != nil && r.Result != nil && r.Result.ReportRound > 0 {
-		return deliverAssistantWork(ctx, b, r, b.AssistantWorkChanged, r.FinishedAt, "bot_work_end_delivered")
+		return deliverAssistantWork(ctx, b, r, b.workChangedSink(), r.FinishedAt, "bot_work_end_delivered")
 	}
 	if r.State == StateCancelled && r.Cancellation != nil && strings.HasPrefix(r.Cancellation.By, "bot:") {
-		return deliverAssistantWork(ctx, b, r, b.AssistantWorkChanged, r.FinishedAt, "bot_work_cancel_delivered")
+		return deliverAssistantWork(ctx, b, r, b.workChangedSink(), r.FinishedAt, "bot_work_cancel_delivered")
 	}
 	// The host decides from the Bot's work review setting and the dispatch's
 	// explicit request whether to queue a turn. Without that host, only an
 	// unrequested review can fall back to publishing the result.
-	sink := b.AssistantWorkCompleted
+	sink := b.workCompletedSink()
 	if sink == nil && !r.AssistantOwner.ContinueOnCompletion {
-		sink = b.AssistantWorkChanged
+		sink = b.workChangedSink()
 	}
 	return deliverAssistantWork(ctx, b, r, sink, r.FinishedAt, "bot_work_completion_delivered")
 }
@@ -103,7 +103,7 @@ func runAssistantWorkLanding(ctx context.Context, b *Broker, e store.Effect) eff
 	if r.AssistantOwner == nil || r.Landing == nil || !pa.SettledLanding(string(r.Landing.State)) {
 		return effectResult{state: store.EffectFailed, outcome: "worker_landing_not_settled"}
 	}
-	return deliverAssistantWork(ctx, b, r, b.AssistantWorkChanged, r.Landing.At, "bot_work_landing_delivered")
+	return deliverAssistantWork(ctx, b, r, b.workChangedSink(), r.Landing.At, "bot_work_landing_delivered")
 }
 
 func runAssistantWorkWaiting(ctx context.Context, b *Broker, e store.Effect) effectResult {
@@ -125,7 +125,7 @@ func runAssistantWorkWaiting(ctx context.Context, b *Broker, e store.Effect) eff
 	case r.AwaitingDialogSince.IsZero():
 		return effectResult{state: store.EffectDone, outcome: "person_already_answered"}
 	}
-	return deliverAssistantWork(ctx, b, r, b.AssistantWorkCompleted, r.AwaitingDialogSince, "bot_work_waiting_delivered")
+	return deliverAssistantWork(ctx, b, r, b.workCompletedSink(), r.AwaitingDialogSince, "bot_work_waiting_delivered")
 }
 
 func deliverAssistantWork(ctx context.Context, b *Broker, r Record, sink func(context.Context, AssistantWorkSnapshot) error, since time.Time, outcome string) effectResult {

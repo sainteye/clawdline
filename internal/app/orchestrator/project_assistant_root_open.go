@@ -43,10 +43,10 @@ func (b *Broker) launchAcceptedRoot(ctx context.Context, a RootAssignment, req R
 	go func() {
 		defer cancel()
 		b.finishRootAssignment(launch, a, req, dir)
-		if b.AssistantRootChanged != nil {
+		if rootChanged := b.rootChangedSink(); rootChanged != nil {
 			outcome, done := recordContext(launch)
 			defer done()
-			if err := b.AssistantRootChanged(outcome, a.ID); err != nil {
+			if err := rootChanged(outcome, a.ID); err != nil {
 				log.Printf("broker: Bot Root %s opening projection pending: %v", a.ID, err)
 			}
 		}

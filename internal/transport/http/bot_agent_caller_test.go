@@ -10,6 +10,7 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistanthost"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -39,7 +40,7 @@ func botAgentServer(t *testing.T) (*Server, *botOutputs) {
 		}
 		return projectassistanthost.AgentCaller{Name: "Scout", Assistant: "claude", Directory: t.TempDir(), Outputs: outputs}, true
 	}
-	s.broker.BotAgent = s.brokerBotAgent
+	s.broker.BotHost = &orchestrator.BotLifecycleHostFuncs{OnBotAgent: s.brokerBotAgent}
 	return s, outputs
 }
 

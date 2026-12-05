@@ -75,7 +75,7 @@ func TestBotRootRefusesCompletionTurnsAndPlainDispatchRefusesRootMode(t *testing
 	b, ctx, q, typed := assistantRootFixture(t)
 	withTurn := q
 	withTurn.ContinueOnCompletion = true
-	b.AssistantWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { return nil }
+	testBridge(b).OnWorkCompleted = func(context.Context, AssistantWorkSnapshot) error { return nil }
 	if _, _, err := b.DispatchAssistantRoot(ctx, withTurn); pa.Code(err) != pa.ScopeDenied {
 		t.Fatalf("Root with a completion turn = %v, want scope denied", err)
 	}
@@ -99,7 +99,7 @@ func TestBotIsToldOnceWhenItsRootReportsDelivery(t *testing.T) {
 	now := time.Now().UTC()
 	b.Clock = func() time.Time { return now }
 	var told []AssistantRootDelivery
-	b.AssistantRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
+	testBridge(b).OnRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
 		told = append(told, d)
 		return nil
 	}
@@ -170,7 +170,7 @@ func TestBotIsToldWhenItsRootClosesWithoutDeliveryReport(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	b.Clock = func() time.Time { return now }
 	var closed []AssistantRootClosure
-	b.AssistantRootClosed = func(_ context.Context, c AssistantRootClosure) error {
+	testBridge(b).OnRootClosed = func(_ context.Context, c AssistantRootClosure) error {
 		closed = append(closed, c)
 		return nil
 	}
@@ -206,9 +206,9 @@ func TestBotDeliveredRootDoesNotSendClosureAfterDelivery(t *testing.T) {
 	b, ctx, q, _ := assistantRootFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	b.Clock = func() time.Time { return now }
-	b.AssistantRootDelivered = func(context.Context, AssistantRootDelivery) error { return nil }
+	testBridge(b).OnRootDelivered = func(context.Context, AssistantRootDelivery) error { return nil }
 	var closed []AssistantRootClosure
-	b.AssistantRootClosed = func(_ context.Context, c AssistantRootClosure) error {
+	testBridge(b).OnRootClosed = func(_ context.Context, c AssistantRootClosure) error {
 		closed = append(closed, c)
 		return nil
 	}
@@ -249,7 +249,7 @@ func TestBotRootAwaitingDialogFailureNotifiesBotImmediately(t *testing.T) {
 		return screen(t, "codex-update"), true
 	}
 	var closed []AssistantRootClosure
-	b.AssistantRootClosed = func(_ context.Context, c AssistantRootClosure) error {
+	testBridge(b).OnRootClosed = func(_ context.Context, c AssistantRootClosure) error {
 		closed = append(closed, c)
 		return nil
 	}
@@ -477,7 +477,7 @@ func TestBotRootReceivesUpdatedExplicitCloseDecisions(t *testing.T) {
 	now := time.Now().UTC()
 	b.Clock = func() time.Time { return now }
 	var told []AssistantRootDelivery
-	b.AssistantRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
+	testBridge(b).OnRootDelivered = func(_ context.Context, d AssistantRootDelivery) error {
 		told = append(told, d)
 		return nil
 	}

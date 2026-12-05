@@ -16,12 +16,12 @@ func botAgentFixture(t *testing.T) (*Broker, context.Context, *AssistantCurrent,
 	t.Helper()
 	b, ctx, current, q, _ := assistantBrokerFixture(t)
 	var completed []AssistantWorkSnapshot
-	b.AssistantWorkCompleted = func(_ context.Context, s AssistantWorkSnapshot) error {
+	testBridge(b).OnWorkCompleted = func(_ context.Context, s AssistantWorkSnapshot) error {
 		completed = append(completed, s)
 		return nil
 	}
 	var asked []string
-	b.BotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
+	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
 		if conversation != botConversation {
 			return BotCaller{}, false
 		}

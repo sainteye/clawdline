@@ -118,10 +118,12 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 	}
 
 	broker := f.o.Broker
-	complete := broker.AssistantWorkCompleted
-	broker.AssistantWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
+	origBridge := broker.AssistantBridge
+	over := cloneAssistantBridge(origBridge)
+	over.OnWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
 		return errors.New("injected interruption before callback delivery")
 	}
+	broker.AssistantBridge = over
 	settled, err := broker.Settle(ctx, link.TaskID, orchestrator.StateFailure, "", &taskdir.Result{Status: "failure", Summary: "Worker could not complete."})
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +131,7 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 	if f.p.opens.Load() != 1 {
 		t.Fatal("failed callback opened a model")
 	}
-	broker.AssistantWorkCompleted = complete
+	broker.AssistantBridge = origBridge
 	// Move the fixture's failed delivery past the broker's unattended age.
 	if _, err := f.o.Database.Exec("UPDATE outbox SET started_at = ? WHERE kind = ? AND subject = ?", time.Now().Add(-time.Hour).Unix(), orchestrator.EffectAssistantWorkCompleted, link.TaskID); err != nil {
 		t.Fatal(err)
@@ -143,7 +145,7 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 	// Replaying the same durable completion while the continuation runs
 	// returns the same admission. A later broker update is not a new wake.
 	snapshot := orchestrator.AssistantWorkSnapshotOf(settled)
-	if err := complete(ctx, snapshot); err != nil {
+	if err := origBridge.WorkCompleted(ctx, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	if err := broker.BindWork(ctx, link.TaskID, "a1111111-1111-4111-8111-111111111111", "fixture"); err != nil {

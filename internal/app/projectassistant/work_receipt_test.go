@@ -273,7 +273,12 @@ func TestWorkReceiptOnlyItsOwnKeyIsPreparing(t *testing.T) {
 func observeBridgeRootOpening(t *testing.T, broker *orchestrator.Broker) func() {
 	t.Helper()
 	opened := make(chan struct{})
-	broker.AssistantRootChanged = func(context.Context, string) error {
+	funcs, ok := broker.AssistantBridge.(*orchestrator.AssistantBridgeFuncs)
+	if !ok || funcs == nil {
+		funcs = &orchestrator.AssistantBridgeFuncs{}
+		broker.AssistantBridge = funcs
+	}
+	funcs.OnRootChanged = func(context.Context, string) error {
 		close(opened)
 		return nil
 	}

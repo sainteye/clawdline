@@ -1145,7 +1145,7 @@ func (b *Broker) failAssignment(ctx context.Context, id, failure string) RootAss
 		body, _ := json.Marshal(a)
 		payload, _ := json.Marshal(map[string]any{"root_assignment": id, "state": a.State})
 		var effects []store.Effect
-		if !wasFailed && a.BotOwner != nil && a.BotOwner.DeliveredAt == 0 && b.AssistantRootClosed != nil {
+		if !wasFailed && a.BotOwner != nil && a.BotOwner.DeliveredAt == 0 && b.rootClosedSink() != nil {
 			effects = append(effects, store.Effect{Kind: EffectAssistantRootClosed, Subject: id, Payload: payload})
 		}
 		return &store.Opened{ID: id, State: a.State, Record: body, CreatedAt: o.CreatedAt, UpdatedAt: b.now()},
@@ -1316,7 +1316,7 @@ func runAssistantRootDelivered(ctx context.Context, b *Broker, e store.Effect) e
 		}
 	}
 	since := time.Unix(p.At, 0)
-	sink := b.AssistantRootDelivered
+	sink := b.rootDeliveredSink()
 	if sink == nil {
 		if b.now().Sub(since) >= pa.CompletionWakeRetryWindow {
 			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
@@ -1369,8 +1369,8 @@ func runAssistantRootClosed(ctx context.Context, b *Broker, e store.Effect) effe
 		return effectResult{state: store.EffectFailed, outcome: "root_not_bot_owned"}
 	}
 	if a.BotOwner.DeliveredAt != 0 {
-		if b.AssistantRootChanged != nil {
-			if err := b.AssistantRootChanged(HostContext(ctx), a.ID); err != nil {
+		if rootChanged := b.rootChangedSink(); rootChanged != nil {
+			if err := rootChanged(HostContext(ctx), a.ID); err != nil {
 				if AssistantWorkRefused(pa.Code(err)) || b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
 					return effectResult{state: store.EffectFailed, outcome: string(pa.Code(err))}
 				}
@@ -1402,7 +1402,7 @@ func runAssistantRootClosed(ctx context.Context, b *Broker, e store.Effect) effe
 	if err != nil {
 		return rootOpenerEffectError(err, b.now().Sub(e.CreatedAt))
 	}
-	sink := b.AssistantRootClosed
+	sink := b.rootClosedSink()
 	if sink == nil {
 		if b.now().Sub(closedAt) >= pa.CompletionWakeRetryWindow {
 			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
@@ -1438,7 +1438,7 @@ func runAssistantRootReconciled(ctx context.Context, b *Broker, e store.Effect) 
 	if a.BotOwner == nil {
 		return effectResult{state: store.EffectFailed, outcome: "root_not_bot_owned"}
 	}
-	sink := b.AssistantRootChanged
+	sink := b.rootChangedSink()
 	if sink == nil {
 		if b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
 			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
