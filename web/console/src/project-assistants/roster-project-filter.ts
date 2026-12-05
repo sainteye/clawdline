@@ -1,6 +1,7 @@
 import { useState } from "react"
 import type * as W from "@clawdline/contract"
 import { projectKey } from "./roster-groups.ts"
+import { avatarLights, avatarPaths } from "./avatar-paths.ts"
 
 /** The roster's Project filter: the chosen Project ("" shows all) and how often each was chosen. */
 export interface RosterProjectFilter { selected:string; picks:Readonly<Record<string,number>> }
@@ -80,17 +81,12 @@ export function useRosterProject(scope:string,items:readonly W.ProjectAssistantB
 }
 export type RosterProjects=ReturnType<typeof useRosterProject>
 
-const H="#c4b5ff",B="#8f7cf2",_=null
-/** "Personal Bots" has no Project, so it gets its own mark in the Project marks' pixel style: a person, head and shoulders. */
-export const personalBotsIcon:W.Icon={accent:B,cells:[
-  [_,_,H,H,H,_,_],
-  [_,H,H,H,H,H,_],
-  [_,H,H,H,H,H,_],
-  [_,_,H,H,H,_,_],
-  [_,_,_,_,_,_,_],
-  [_,B,B,B,B,B,_],
-  [B,B,B,B,B,B,B],
-]}
+const [ink0,ink1,ink2]=avatarLights["#e39567"]
+/**
+ * "Personal Bots" has no Project, so it borrows the default Bot face, the lead's blob in its
+ * first color: the same outline and eyes as BotAvatar, drawn heavier so it reads at mark size.
+ */
+export const personalBotsIcon:W.Icon={accent:"#e39567",cells:[],svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 112 112"><defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="8" y1="5" x2="92" y2="95"><stop offset="0%" stop-color="${ink0}"/><stop offset="50%" stop-color="${ink1}"/><stop offset="100%" stop-color="${ink2}"/></linearGradient></defs><g fill="none" stroke="url(#ink)" stroke-linejoin="round" stroke-linecap="round"><path d="${avatarPaths.blob}" stroke-width="9"/><path d="M36 38 V57 M63 38 V57" stroke-width="10"/></g></svg>`}
 
 /** The roster's Project marks with Personal Bots' mark added for each machine, so its heading and rows show it too. */
 export function withPersonalBotsMark(icons:ReadonlyMap<string,W.Icon>,machineIDs:readonly string[]):ReadonlyMap<string,W.Icon> {
