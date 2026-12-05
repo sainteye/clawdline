@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-import { buildChat,buildTimelineChat,isSendingAdmitted,mergeMessages,partitionMessages,placeTurn,queueAhead,queuedLabel,workingSubject } from "./chat-items.ts"
+import { buildChat,buildTimelineChat,isSendingAdmitted,mergeMessages,workReviewTurns,partitionMessages,placeTurn,queueAhead,queuedLabel,workingSubject } from "./chat-items.ts"
 import {admittedReceipt,admittedMessage,sendAcknowledgement,ChatObservation} from "./chat-observation.ts"
 const message=(id:string,seq:number,kind:W.ProjectAssistantMessageKind="assistant",at="2026-11-12T00:00:00Z")=>({id,seq,kind,at,text:id}) as W.ProjectAssistantMessage
 test("an accepted send is replaced only by its own source turn and message",()=>{
@@ -152,4 +152,13 @@ test("a live event places the releasing message where the daemon runs it",()=>{
   const words={queued:"Waiting",queuePaused:"Paused",queuedAhead:"{count} ahead"}
   assert.equal(queuedLabel("reply",held,false,words),"Waiting · 2 ahead")
   assert.equal(queuedLabel("earlier",held,true,words),"Paused")
+})
+
+test("a work review turn belongs to the card that absorbed its notice",()=>{
+  const notice=(id:string,turn:string,task:string)=>({...message(id,5,"notice"),turn_id:turn,notice:{key:"work_review",cause:task}}) as W.ProjectAssistantMessage
+  const work={id:"w-card",task_id:"task-a",turn_id:"dispatching-turn",state:"landed"} as W.ProjectAssistantWorkLink
+  const timeline:W.ProjectAssistantReadViewItem[]=[{id:"w-card",kind:"work",work,anchor_message_seq:1,observed_event_seq:2}]
+  const messages=[notice("review-a","review-turn","task-a"),notice("review-b","other-turn","task-without-card"),{...message("reply",6),turn_id:"reply-turn"}]
+  assert.deepEqual([...workReviewTurns(messages,timeline)],[["review-turn","task-a"]],
+    "only a review whose card is on screen moves; a review without a card stays where its turn would otherwise appear")
 })

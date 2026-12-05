@@ -1,6 +1,6 @@
 import type * as W from "@clawdline/contract"
 import { type ViewState } from "./view-state"
-import { isSendingAdmitted } from "./chat-items"
+import { isSendingAdmitted, workReviewTurns } from "./chat-items"
 import { admittedReceipt, admittedRow } from "./chat-observation"
 import {useMessageArrivals} from "./message-arrivals"
 import { useDispatchedWorkShown } from "./dispatched-work-preference"
@@ -78,7 +78,9 @@ export function useChatActivity(c:ChatActivityInputs) {
   const currentStop=stopStatus&&stopStatus.turn===data?.conversation.active_turn_id?stopStatus.state:undefined
   const stopText=currentStop==="sending"?w.stopSending:currentStop==="acknowledged"?w.stopAcknowledged:currentStop==="unknown"?w.stopUnconfirmed:undefined
   const moreTraceTurn=traceMore?traceSummaries.at(-1)?.turn_id:undefined
-  const moreOrphanTraces=!!moreTraceTurn&&moreTraceTurn!==liveTraceTurn&&!turnAnchors.has(moreTraceTurn)
+  const reviewTask=workReviewTurns(messages,chatTimeline)
+  const cardTrace=(turn:string)=>turn!==liveTraceTurn&&!turnAnchors.has(turn)&&reviewTask.has(turn)
+  const moreOrphanTraces=!!moreTraceTurn&&moreTraceTurn!==liveTraceTurn&&!turnAnchors.has(moreTraceTurn)&&!cardTrace(moreTraceTurn)
   const loadMoreTraces=()=>void collection("traces",traceMore).catch(readFailed)
   const afterMessage=(message:W.ProjectAssistantMessage)=>{
     const rows=traceGroups.get(message.turn_id)
@@ -88,7 +90,15 @@ export function useChatActivity(c:ChatActivityInputs) {
       <Trace summaries={rows} incomplete={more} details={details} more={more} onMore={loadMoreTraces}
         onDetail={readTraceDetail} onPreview={readTracePreview} w={w}/></div>
   }
-  const orphanTraces=traceSummaries.filter(row=>row.turn_id!==liveTraceTurn&&!turnAnchors.has(row.turn_id))
+  const afterWork=(work:W.ProjectAssistantWorkLink)=>{
+    const rows=traceSummaries.filter(row=>cardTrace(row.turn_id)&&reviewTask.get(row.turn_id)===work.task_id)
+    if(!rows.length)return
+    const more=!!moreTraceTurn&&rows.some(row=>row.turn_id===moreTraceTurn)
+    return <div className="pa-turn-trace" data-trace-work={work.task_id}>
+      <Trace summaries={rows} incomplete={more} details={details} more={more} onMore={loadMoreTraces}
+        onDetail={readTraceDetail} onPreview={readTracePreview} w={w}/></div>
+  }
+  const orphanTraces=traceSummaries.filter(row=>row.turn_id!==liveTraceTurn&&!turnAnchors.has(row.turn_id)&&!cardTrace(row.turn_id))
   const queuedCount=head?.queued_turn_count??0
   const unknownCount=head?.unknown_turn_count??0
   const restartMessages=new Map(messages.filter(message=>message.notice?.key==="restart_continuation").map(message=>[message.turn_id,message]))
@@ -97,5 +107,5 @@ export function useChatActivity(c:ChatActivityInputs) {
   const restartInterruption=turns.find(turn=>turn.state==="unknown"&&(turn.failure_field==="restart"||turn.failure_field==="restart_confirmed"))
   const userTurns=new Set(messages.filter(message=>message.kind==="user").map(message=>message.turn_id))
   const restartWaitingCount=turns.filter(turn=>["queued","accepted"].includes(turn.state)&&userTurns.has(turn.id)).length
-  return {workingSteps,afterMessage,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,orphanTraces,pendingSend,queuedCount,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,showDispatched,stopText,unknownCount,visibleTurn}
+  return {workingSteps,afterMessage,afterWork,chatTimeline,confirmed,currentActivity,currentStop,hideProvisionalText,liveSteps,liveTraceTurn,loadMoreTraces,mood,moreOrphanTraces,moreTraceTurn,motion,orphanTraces,pendingSend,queuedCount,restartInterruption,restartNotice,restartWaitingCount,sendingAccepted,showDispatched,stopText,unknownCount,visibleTurn}
 }

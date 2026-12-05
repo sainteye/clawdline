@@ -207,6 +207,19 @@ export function workReviewNotice(message:W.ProjectAssistantMessage):{task:string
   if(review)return {task:review[1],key:"work_review"}
 }
 /**
+ * The work card absorbs the notice that starts its review, so that review
+ * turn's steps belong under the card. Maps each such turn to its task.
+ */
+export function workReviewTurns(messages:readonly W.ProjectAssistantMessage[],timeline:readonly W.ProjectAssistantReadViewItem[]):Map<string,string> {
+  const cards=new Set(timeline.flatMap(row=>row.work?[row.work.task_id]:[]))
+  const turns=new Map<string,string>()
+  for(const message of messages){
+    const review=workReviewNotice(message)
+    if(review&&message.turn_id&&cards.has(review.task))turns.set(message.turn_id,review.task)
+  }
+  return turns
+}
+/**
  * What the running turn is answering when it is not the person's message:
  * a dispatched task's report, or the continuation after a restart.
  */
