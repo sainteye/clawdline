@@ -688,7 +688,14 @@ async function workProgressChecks(page,origin,language,shot,log) {
     assert.equal(await pill.locator('[data-plan-state="completed"]').count(),1)
     assert.equal(await pill.locator('[data-plan-state="pending"]').count(),1)
     const order=await pill.locator("[data-trace-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-trace-id").replace("trace-turn-1-","")))
-    assert.deepEqual(order,["agent_thought_chunk","tool_call","tool_call_update","plan"])
+    assert.deepEqual(order,["plan","tool_call_update","tool_call","agent_thought_chunk"])
+    const latestFlags=await pill.locator("[data-trace-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-trace-latest")))
+    assert.deepEqual(latestFlags,["true",null,null,null])
+    const channels=await pill.locator("[data-trace-id]").evaluateAll(rows=>rows.map(row=>{
+      const match=getComputedStyle(row).color.match(/\d+/g)
+      return match?Number(match[0]):0
+    }))
+    assert.ok(channels[0]>channels[1],"the newest live processing step has higher contrast than earlier steps")
     assert.equal(await pill.getByText("(pass)",{exact:true}).count(),0)
     assert.equal(await pill.getByText("host-aa-teamAvailable",{exact:false}).count(),0)
     await stop.click()

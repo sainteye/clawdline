@@ -236,6 +236,24 @@ test("a thought step renders its Markdown, and markup inside it stays escaped",(
   assert.doesNotMatch(html,/\*\*我先/)
   assert.doesNotMatch(html,/<img/)
 })
+test("processing steps keep newest first and highlight only the newest live step",()=>{
+  const turn_id="t"
+  const details={
+    newest:{turn_id,category:"agent_thought_chunk",text:"Checking the latest result.",complete:false},
+    older:{turn_id,category:"tool_call",text:"Read notes.md\ncompleted",complete:true},
+    oldest:{turn_id,category:"agent_thought_chunk",text:"Initial plan.",complete:true},
+  }
+  const summaries=Object.entries(details).map(([id,row])=>({id,turn_id,category:row.category,complete:row.complete,detail_cursor:id}))
+  const liveHTML=render(Trace,{summaries,details,inline:true,expanded:true,onDetail:()=>assert.fail("render requested a detail"),w:words("zh-Hant")})
+  assert.match(liveHTML,/data-trace-live="true"/)
+  const ids=[...liveHTML.matchAll(/data-trace-id="([^"]+)"/g)].map(match=>match[1])
+  assert.deepEqual(ids,["newest","older","oldest"])
+  assert.match(liveHTML,/data-trace-id="newest" data-trace-latest="true"/)
+  assert.doesNotMatch(liveHTML,/data-trace-id="older" data-trace-latest/)
+  assert.doesNotMatch(liveHTML,/data-trace-id="oldest" data-trace-latest/)
+  const closedHTML=render(Trace,{summaries,details,inline:false,onDetail:()=>assert.fail("render requested a detail"),w:words("zh-Hant")})
+  assert.doesNotMatch(closedHTML,/data-trace-live|data-trace-latest/)
+})
 test("a Bots drop-down reads as one, with its value and a chevron, and no platform select",()=>{
   const html=render(PaSelect,{label:"Project",value:"",placeholder:"選擇 Project",options:[{value:"a",label:"clawdline"}],onChange:()=>{}})
   assert.match(html,/aria-haspopup="listbox"/);assert.match(html,/aria-expanded="false"/);assert.match(html,/pa-select-chevron/);assert.match(html,/選擇 Project/)
