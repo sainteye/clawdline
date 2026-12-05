@@ -39,3 +39,22 @@ func TestEveryMeasureIsInItsBoundsArea(t *testing.T) {
 		}
 	}
 }
+
+func TestWithCapacityAreaOverridesAreaMeasurements(t *testing.T) {
+	s := capacityServer(t)
+	WithCapacityArea("update", func() map[string]func() capacity.Reading {
+		return map[string]func() capacity.Reading{
+			capacity.UpdateRefreshSeconds: func() capacity.Reading {
+				return capacity.Reading{Known: true, Used: 42, Note: "injected override"}
+			},
+		}
+	})(s)
+	m := s.capacityMeasures()[capacity.UpdateRefreshSeconds]
+	if m == nil {
+		t.Fatal("override measure missing")
+	}
+	got := m()
+	if !got.Known || got.Used != 42 || got.Note != "injected override" {
+		t.Fatalf("got %+v, want Used=42 Note='injected override'", got)
+	}
+}

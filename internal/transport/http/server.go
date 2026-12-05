@@ -20,14 +20,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/antigravity"
-	"github.com/sainteye/clawdline/internal/adapters/antigravitylaunch"
-	"github.com/sainteye/clawdline/internal/adapters/antigravityproject"
-	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/artifacts"
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
 	"github.com/sainteye/clawdline/internal/adapters/githubissues"
 	"github.com/sainteye/clawdline/internal/adapters/healthupload"
+	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/logs"
 	"github.com/sainteye/clawdline/internal/adapters/planner"
 	"github.com/sainteye/clawdline/internal/adapters/process"
@@ -37,7 +34,6 @@ import (
 	psync "github.com/sainteye/clawdline/internal/adapters/projectsync"
 	"github.com/sainteye/clawdline/internal/adapters/providerquota"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
-	"github.com/sainteye/clawdline/internal/adapters/skillmenu"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
@@ -90,32 +86,27 @@ type Server struct {
 	// relaunched for (browser_upkeep.go); guarded by browserMu.
 	browserRelaunched string
 	// computerCtl is the computer-control bridge and its seams (computer.go).
-	computerCtl               computerState
-	codegraphFactory          func(enabled func() bool) CodeGraphPort
-	codegraphPort             CodeGraphPort
-	githubMu                  sync.Mutex
-	githubConn                *githubissues.Connection
-	jira                      JiraPort
-	issueSync                 *issueSyncWorker
-	claudeRemote              ClaudeRemotePort
-	bootID                    BootIDFunc
-	desktopCapabilities       DesktopCapabilitiesFunc
-	treeBytes                 TreeBytesFunc
-	opsMu                     sync.Mutex
-	opsDocSvc                 *app.OpsDocuments
-	opsDocsFactory            func(token func(context.Context) string) OpsDocsPort
-	opsDocsPort               OpsDocsPort
-	transcriptBaselines       transcriptBaselines
-	antigravityProjectMu      sync.Mutex
-	antigravityProjectOwner   atomic.Pointer[antigravityproject.Manager]
-	antigravityPolicyInputs   atomic.Pointer[antigravityPolicyInputs]
-	antigravityRuntimeMu      sync.Mutex
-	antigravityRuntimeStarted bool
-	antigravityInstallation   func(context.Context) antigravity.Installation
-	antigravityBridge         atomic.Pointer[antigravity.Bridge]
-	antigravityLaunchStore    atomic.Pointer[antigravitylaunch.Store]
-	antigravityLaunchMu       sync.Mutex
-	cfg                       config.Config
+	computerCtl         computerState
+	codegraphFactory    func(enabled func() bool) CodeGraphPort
+	codegraphPort       CodeGraphPort
+	githubMu            sync.Mutex
+	githubConn          *githubissues.Connection
+	jira                JiraPort
+	issueSync           *issueSyncWorker
+	claudeRemote        ClaudeRemotePort
+	bootID              BootIDFunc
+	desktopCapabilities DesktopCapabilitiesFunc
+	treeBytes           TreeBytesFunc
+	opsMu               sync.Mutex
+	opsDocSvc           *app.OpsDocuments
+	opsDocsFactory      func(token func(context.Context) string) OpsDocsPort
+	opsDocsPort         OpsDocsPort
+	transcriptBaselines transcriptBaselines
+	antigravityState
+	capacityAreaOverrides map[string]func() map[string]func() capacity.Reading
+	turnReports           TurnReportPort
+	quotas                *limits.Reader
+	cfg                   config.Config
 	// routeStats counts every API call by route and caller (route_stats.go).
 	routeStats      *routeStats
 	routeStatsOnce  sync.Once
@@ -152,12 +143,6 @@ type Server struct {
 	// replaceMachineItemReceipt is a test seam for a failed post-create
 	// receipt refinement. Nil uses the durable store implementation.
 	replaceMachineItemReceipt func(context.Context, store.ReceiptKey, store.ReceiptAnswer) error
-	antigravityOwnedMu        sync.Mutex
-	antigravityOwnedCtx       context.Context
-	antigravityOwnedCancel    context.CancelFunc
-	antigravityOwnedAuto      bool
-	antigravitySessions       atomic.Pointer[antigravitysession.Host]
-	grokSessions              atomic.Pointer[antigravitysession.Host]
 	terminals                 []ports.TerminalHost
 	// closes is the Sessions' own closes waiting for their turn to end
 	// (agent_close_schedule.go).
@@ -183,7 +168,7 @@ type Server struct {
 	thumbs *artifacts.ThumbnailCache
 	// skillMenu holds each session's slash-menu skills for five minutes
 	// (skills.go), at most the `cache.session_skills` row's limit of them.
-	skillMenu      *skillmenu.Cache
+	skillMenu      SkillMenuPort
 	skillInstaller SkillInstallPort
 	// skillMu serialises installs of the clawdline skill.
 	skillMu sync.Mutex
@@ -342,7 +327,6 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 		icons:          icons,
 		pictures:       newPictures(cfg.Dir),
 		thumbs:         artifacts.NewThumbnailCache(int(CapacityLimit(capacity.CacheImageThumbs))),
-		skillMenu:      skillmenu.NewCache(),
 		links:          projectlinks.NewCache(),
 		inventory: app.Inventory{
 			Process:   processes,
@@ -445,7 +429,9 @@ func New(cfg config.Config, opts ...Option) (*Server, error) {
 	srv.inventory.Held.SetLimits(CapacityLimit(capacity.ScreensCaptureSlots),
 		CapacityLimit(capacity.CacheTerminalScreens))
 	// The transcript caches and the skills cache hold their register rows' limits.
-	srv.skillMenu.SetLimit(CapacityLimit(capacity.CacheSessionSkills))
+	if srv.skillMenu != nil {
+		srv.skillMenu.SetLimit(CapacityLimit(capacity.CacheSessionSkills))
+	}
 	srv.links.SetLimit(CapacityLimit(capacity.CacheSessionLinks))
 	srv.setSubagentLimit(CapacityLimit(capacity.CacheBackgroundAgents))
 	srv.inventory.Activity.SetLimit(CapacityLimit(capacity.SessionsActivityReads))

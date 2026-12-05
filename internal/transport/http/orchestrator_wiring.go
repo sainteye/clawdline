@@ -100,7 +100,7 @@ func newBroker(s *Server) *orchestrator.Broker {
 		AssistantQuotas: func(now time.Time) ([]orchestrator.AssistantQuotaSnapshot, error) {
 			rows := make([]orchestrator.AssistantQuotaSnapshot, 0, len(limits.Assistants))
 			for _, id := range limits.Assistants {
-				q := quotaReader().Quota(id, now)
+				q := s.quotaReader().Quota(id, now)
 				row := orchestrator.AssistantQuotaSnapshot{
 					ID: id, Label: assistantLabel(id), Installed: q.Installed,
 					Availability: string(q.Availability), ObservedAt: q.ObservedAt,

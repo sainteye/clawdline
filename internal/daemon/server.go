@@ -20,6 +20,8 @@ import (
 // Callers may append extra httptransport.Option values to override individual ports in tests.
 func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server, error) {
 	home, _ := os.UserHomeDir()
+	quotas := NewQuotaReader(home)
+	httptransport.SetDefaultQuotaReader(quotas)
 	base := []httptransport.Option{
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),
@@ -34,6 +36,9 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithCodeGraph(NewCodeGraphFactory(cfg.Dir)),
 		httptransport.WithOpsDocs(NewOpsDocsFactory()),
 		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),
+		httptransport.WithTurnReports(NewTurnReportAdapter()),
+		httptransport.WithSkillMenu(NewSkillMenuAdapter()),
+		httptransport.WithQuotaReader(quotas),
 	}
 	base = append(base, opts...)
 	return httptransport.New(cfg, base...)

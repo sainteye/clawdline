@@ -38,7 +38,6 @@ internal/transport/cloud internal/adapters/peerstore
 internal/transport/cloud internal/adapters/store
 internal/transport/http internal/adapters/antigravity
 internal/transport/http internal/adapters/antigravitylaunch
-internal/transport/http internal/adapters/antigravityprocess
 internal/transport/http internal/adapters/antigravityproject
 internal/transport/http internal/adapters/antigravitysession
 internal/transport/http internal/adapters/artifacts
@@ -48,7 +47,6 @@ internal/transport/http internal/adapters/botconnectorvault
 internal/transport/http internal/adapters/botloginprofiles
 internal/transport/http internal/adapters/botnetwork
 internal/transport/http internal/adapters/browserlaunch
-internal/transport/http internal/adapters/claudeusage
 internal/transport/http internal/adapters/cloud
 internal/transport/http internal/adapters/cloudkeys
 internal/transport/http internal/adapters/devices
@@ -81,14 +79,12 @@ internal/transport/http internal/adapters/push
 internal/transport/http internal/adapters/release
 internal/transport/http internal/adapters/release/updater
 internal/transport/http internal/adapters/sessionfiles
-internal/transport/http internal/adapters/skillmenu
 internal/transport/http internal/adapters/squadfiles
 internal/transport/http internal/adapters/store
 internal/transport/http internal/adapters/taskdir
 internal/transport/http internal/adapters/terminal
 internal/transport/http internal/adapters/terminal/owned
 internal/transport/http internal/adapters/transcript
-internal/transport/http internal/adapters/turnreport
 internal/transport/http internal/adapters/updatecheck
 internal/transport/http internal/adapters/whisper
 internal/transport/http internal/adapters/workflowlaunch

@@ -211,7 +211,7 @@ func SetDaemonLog(dir string, w *logs.Writer) { daemonLogs.Store(dir, w) }
 func (s *Server) capacityMeasures() map[string]func() capacity.Reading {
 	measures := map[string]func() capacity.Reading{}
 	for _, a := range capacityMeasureAreas {
-		for name, m := range a.measures(s) {
+		for name, m := range s.measuresForArea(a.area, a.measures) {
 			measures[name] = m
 		}
 	}

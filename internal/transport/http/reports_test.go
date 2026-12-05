@@ -16,12 +16,23 @@ import (
 
 const reportID = "2026-10-05-0123456789abcdef0123456789abcdef"
 
+type testTurnReports struct{}
+
+func (testTurnReports) ReadStored(dir, id string) ([]byte, error) {
+	return turnreport.ReadStored(dir, id)
+}
+
+func (testTurnReports) PruneStored(dir string) (int, int64, error) {
+	return turnreport.PruneStored(dir, turnreport.ReportsTotalBytesLimit)
+}
+
 // turnReportServer is the whole handler, gate included, with one report kept in
 // its state directory the way `clawdline report` keeps one.
 func turnReportServer(t *testing.T) (*Server, http.Handler, string, string) {
 	t.Helper()
 	p := shellPane("")
 	s, handler, local, machine := wholeServer(t, p, p)
+	s.turnReports = testTurnReports{}
 	page, err := turnreport.Render(&turnreport.Collection{}, turnreport.Status{Cards: []turnreport.Card{{Title: "✅ Done"}}},
 		"en", "2026-10-05", "demo")
 	if err != nil {

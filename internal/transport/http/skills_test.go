@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/skillmenu"
 	"github.com/sainteye/clawdline/internal/app"
@@ -15,6 +16,45 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
+
+type testSkillMenuAdapter struct{ cache *skillmenu.Cache }
+
+func newTestSkillMenu() SkillMenuPort { return &testSkillMenuAdapter{cache: skillmenu.NewCache()} }
+
+func toTestSkillReading(r skillmenu.Reading) SkillMenuReading {
+	skills := make([]SkillMenuEntry, 0, len(r.Skills))
+	for _, s := range r.Skills {
+		skills = append(skills, SkillMenuEntry{Name: s.Name, Description: s.Description, Source: string(s.Source), Invocation: s.Invocation})
+	}
+	return SkillMenuReading{Skills: skills, Truncated: r.Truncated}
+}
+
+func fromTestSkillReading(r SkillMenuReading) skillmenu.Reading {
+	skills := make([]skillmenu.Skill, 0, len(r.Skills))
+	for _, s := range r.Skills {
+		skills = append(skills, skillmenu.Skill{Name: s.Name, Description: s.Description, Source: skillmenu.Source(s.Source), Invocation: s.Invocation})
+	}
+	return skillmenu.Reading{Skills: skills, Truncated: r.Truncated}
+}
+
+func (a *testSkillMenuAdapter) Get(key string, read func() SkillMenuReading) (SkillMenuReading, time.Time) {
+	r, at := a.cache.Get(key, func() skillmenu.Reading { return fromTestSkillReading(read()) })
+	return toTestSkillReading(r), at
+}
+func (a *testSkillMenuAdapter) SetLimit(limit int64)      { a.cache.SetLimit(limit) }
+func (a *testSkillMenuAdapter) Reading() capacity.Reading { return a.cache.Reading() }
+func (a *testSkillMenuAdapter) Claude(cwd, home string) SkillMenuReading {
+	return toTestSkillReading(skillmenu.Claude(cwd, home))
+}
+func (a *testSkillMenuAdapter) Codex(path, home string) SkillMenuReading {
+	return toTestSkillReading(skillmenu.Codex(path, home))
+}
+func (a *testSkillMenuAdapter) WithCodexPrompts(r SkillMenuReading, home string) SkillMenuReading {
+	return toTestSkillReading(skillmenu.WithCodexPrompts(fromTestSkillReading(r), home))
+}
+func (a *testSkillMenuAdapter) Antigravity(cwd, home string) SkillMenuReading {
+	return toTestSkillReading(skillmenu.Antigravity(cwd, home))
+}
 
 // The slash menu is read per session, by the id on its row: Claude's from its
 // working directory, Codex's from its own rollout, and a session this daemon
@@ -60,7 +100,7 @@ func TestTheSlashMenuIsReadPerSession(t *testing.T) {
 		{ID: "%84", TTY: "ttys084", Assistant: session.AssistantAntigravity, CWD: geminiWork},
 		{ID: "%85", TTY: "ttys085", Assistant: session.AssistantAntigravity},
 	}}
-	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}, skillMenu: skillmenu.NewCache()}
+	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}, skillMenu: newTestSkillMenu()}
 	get := func(target, method string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, nil)
 		rec := httptest.NewRecorder()

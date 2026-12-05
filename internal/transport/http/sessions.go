@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -13,13 +12,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/claudeusage"
 	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantstore"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -1309,26 +1306,6 @@ func wireCloseMover(m task.Mover, subject string) contract.CloseMover {
 
 // The plan-window reader lives beside the Server rather than in it so this
 // process-wide, short-lived cache adds no field to server.go.
-var (
-	limitsOnce   sync.Once
-	limitsReader *limits.Reader
-)
-
-// quotaReader is the one plan-window reader: a session's `/info` and the
-// assistants route read the same five-second reading of each account.
-func quotaReader() *limits.Reader {
-	limitsOnce.Do(func() {
-		home, _ := os.UserHomeDir()
-		// All consumers share Claude Code's direct account reading and its
-		// status-line fallback.
-		limitsReader = limits.NewReader(home, nil).WithClaudeCode(
-			func(ctx context.Context) ([]claudeusage.Window, claudeusage.Outcome) {
-				return claudeusage.Ask(ctx, transcript.ClaudeExecutable(home))
-			})
-	})
-	return limitsReader
-}
-
 // wireWindows is a reading's windows as the wire spells them, in both places
 // a window is sent.
 func wireWindows(windows []limits.Window) []contract.SessionLimitWindow {
@@ -1360,7 +1337,7 @@ func (s *Server) sessionLimits(assistant session.Assistant, now time.Time) *cont
 	if assistant != session.AssistantClaude && assistant != session.AssistantCodex {
 		return out
 	}
-	read := quotaReader().Machine(string(assistant), now)
+	read := s.quotaReader().Machine(string(assistant), now)
 	out.Windows = append(out.Windows, wireWindows(read.Windows)...)
 	if read.At != nil {
 		out.At = *read.At

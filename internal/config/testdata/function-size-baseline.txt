@@ -74,7 +74,6 @@ internal/transport/http/actions.go	Server.sessionAction	113	30
 internal/transport/http/capacity_measures_antigravity.go	Server.antigravityCapacityMeasures	125	28
 internal/transport/http/capacity_measures_artifacts.go	Server.artifactsCapacityMeasures	119	13
 internal/transport/http/capacity_measures_cloud.go	Server.cloudCapacityMeasures	160	23
-internal/transport/http/capacity_measures_console.go	Server.consoleCapacityMeasures	143	4
 internal/transport/http/capacity_measures_projectassistant.go	Server.projectAssistantCapacityMeasures	148	26
 internal/transport/http/cloud_onboarding.go	Server.cloudLoginRoute	108	30
 internal/transport/http/copilot_work.go	Server.beginVoiceWork	178	55
