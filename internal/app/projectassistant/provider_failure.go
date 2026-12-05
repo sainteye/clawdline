@@ -31,6 +31,7 @@ func executionFailureField(cause error) string {
 		switch native.Field {
 		case "grok_cli", "grok_login", "grok_auth_mode_unsupported", "grok_account_restricted",
 			"gemini_cli", "gemini_login", "gemini_settings",
+			"connector_credential",
 			compactNotReported, compactNoSession, "native_compaction", RestartField:
 			return native.Field
 		}

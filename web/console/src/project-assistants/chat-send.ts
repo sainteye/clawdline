@@ -5,7 +5,7 @@ import { type ChatMutate } from "./chat-outcome"
 import type { ChatReader } from "./chat-reader"
 import { chatPreflightPageRows } from "./chat-reader"
 export { withPermissionRecovery } from "./chat-permission-answer"
-import { authorized, command, errorCode, failure, provablyNotSent, sendBlockedByInterruptedTurn, uncertainAfterSend } from "./client"
+import { authorized, command, errorCode, errorField, failure, provablyNotSent, sendBlockedByInterruptedTurn, uncertainAfterSend } from "./client"
 import { sameConversation, sameFence, type HeldOutcome, type ViewState } from "./view-state"
 import { admittedReceipt, sendAcknowledgement, ChatObservation } from "./chat-observation"
 import "./chat-presentation.css"
@@ -25,6 +25,32 @@ import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "r
 export const TURN_REVIEW_PREFIX = "review-interrupted-"
 export const sendReplay = new WeakMap<HeldOutcome,{source:SourceClient;origin:ChatObservation}>()
 export const sendFailure = new WeakMap<HeldOutcome,RetryFailure>()
+
+export function hasPendingCleanup(rows: readonly HeldOutcome[]): boolean {
+  return rows.some(row => {
+    const f = sendFailure.get(row)
+    return !admittedReceipt(row.receipt) && f?.code === "pa_capacity_full" && f.field === "owned_cleanup"
+  })
+}
+
+export function clearPendingCleanup(
+  rows: readonly HeldOutcome[],
+  repaint: () => void,
+  setError: Dispatch<SetStateAction<string>>,
+  setErrorField: Dispatch<SetStateAction<string | undefined>>,
+) {
+  setError("")
+  setErrorField(undefined)
+  let cleared = false
+  for (const row of rows) {
+    const f = sendFailure.get(row)
+    if (f?.code === "pa_capacity_full" && f.field === "owned_cleanup") {
+      sendFailure.delete(row)
+      cleared = true
+    }
+  }
+  if (cleared) repaint()
+}
 
 export async function transmitChatSend(
   source:SourceClient, current:()=>readonly SourceClient[], intent:W.ProjectAssistantSendRequest,
@@ -471,7 +497,8 @@ export async function sendMessage(ctx:SendContext,additional?:{message?:W.Projec
   const row=accepted||unresolved||refusedSend?holdSend(r,answer?.state==="failed"?null:answer):null
   if(row&&unresolved&&!recovered&&!additional)sendReplay.set(row,{source,origin:observation})
   if(row&&refusedSend){
-    const refusal:RetryFailure={code,at:Date.now(),initial:true,...(sendBlockedByInterruptedTurn(sendError)?{interrupted:true}:{})}
+    const field=errorField(sendError)||undefined
+    const refusal:RetryFailure={code,field,at:Date.now(),initial:true,...(sendBlockedByInterruptedTurn(sendError)?{interrupted:true}:{})}
     if(!retryAllowed(refusal)&&!refusal.interrupted)row.needsEdit=true
     sendFailure.set(row,refusal)
   }

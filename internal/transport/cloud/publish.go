@@ -795,10 +795,7 @@ func (p *Publisher) Pass(ctx context.Context) { p.tick(ctx) }
 // open each pass built the whole list (about 90 ms of CPU) to send them.
 func (p *Publisher) tick(ctx context.Context) {
 	if p.Watched() {
-		if p.unwatched {
-			p.unwatched = false
-			p.logf("cloud: a viewer is connected; Session rows are published again")
-		}
+		p.wakeViewer()
 		_, _, _ = p.pass(ctx)
 		return
 	}

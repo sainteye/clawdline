@@ -147,4 +147,45 @@ func TestUnknownTurnKeepsTheContextCheckThatRefused(t *testing.T) {
 			t.Fatalf("%v became public field %q", other, got)
 		}
 	}
+	if got := executionFailureField(&OpenNotStarted{Cause: &pa.Failure{Code: pa.AuthRequired, Field: "connector_credential"}}); got != "connector_credential" {
+		t.Fatalf("connector credential refusal lost its field: %q", got)
+	}
+}
+
+type openFailOnceProvider struct {
+	*runtimeProvider
+	err error
+}
+
+func (p *openFailOnceProvider) Open(ctx context.Context, q OpenRequest, sink func(context.Context, ProtocolEvent) error) (ProviderSession, error) {
+	if p.err != nil {
+		err := p.err
+		p.err = nil
+		return nil, err
+	}
+	return p.runtimeProvider.Open(ctx, q, sink)
+}
+
+func TestConnectorCredentialOpenNotStartedFailsTurnWithoutRetainingOwner(t *testing.T) {
+	f := newRuntimeFixture(t)
+	f.r.o.Provider = &openFailOnceProvider{
+		runtimeProvider: f.provider,
+		err:             &OpenNotStarted{Cause: &pa.Failure{Code: pa.AuthRequired, Field: "connector_credential"}},
+	}
+	receipt, err := f.submit(t, "synthetic input", "missing-connector-cred")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitTurn(t, f, receipt.ResourceID, pa.TurnFailed)
+	turn, err := f.store.Turn(context.Background(), f.key, receipt.ResourceID)
+	if err != nil || turn.Failure == nil || turn.Failure.Code != pa.AuthRequired || turn.Failure.Field != "connector_credential" {
+		t.Fatalf("turn failure = %+v, err = %v", turn.Failure, err)
+	}
+	next, err := f.submit(t, "follow up", "after-connector-cred")
+	if err != nil {
+		t.Fatalf("follow-up submit refused after confirmed OpenNotStarted: %v", err)
+	}
+	receivePrompt(t, f.provider)
+	f.provider.session().reply <- PromptResult{FinalText: "recovered"}
+	awaitTurn(t, f, next.ResourceID, pa.TurnSucceeded)
 }

@@ -1,11 +1,11 @@
 import type * as W from "@clawdline/contract"
 import { useEffect, useId, useRef, useState } from "react"
-import { errorCode, sendBlockedByInterruptedTurn } from "./client"
+import { errorCode, errorField, sendBlockedByInterruptedTurn } from "./client"
 import type { HeldOutcome } from "./view-state"
 import type { Words } from "./words"
 import { ControlIcon } from "../ui/ControlIcon.js"
 
-export type RetryFailure = { code: string, at: number, interrupted?: true, initial?: true }
+export type RetryFailure = { code: string, field?: string, at: number, interrupted?: true, initial?: true }
 export type RetryOutcome =
   | { kind: "admitted", receipt: W.ProjectAssistantReceipt }
   | { kind: "rejected" }
@@ -26,16 +26,19 @@ export async function retryOnce(send: () => Promise<unknown>,
     return { kind: "failed", failure: { code: "pa_outcome_unknown", at: now() }, editable: false }
   } catch (error) {
     const code = errorCode(error)
-    if (sendBlockedByInterruptedTurn(error)) return { kind: "failed", failure: { code, at: now(), interrupted: true }, editable: false }
-    return { kind: "failed", failure: { code, at: now() }, editable: !uncertain.has(code) }
+    const field = errorField(error) || undefined
+    if (sendBlockedByInterruptedTurn(error)) return { kind: "failed", failure: { code, field, at: now(), interrupted: true }, editable: false }
+    return { kind: "failed", failure: { code, field, at: now() }, editable: !uncertain.has(code) }
   }
 }
 
-type Kind = "again" | "later" | "reload" | "settings" | "edit"
+type Kind = "again" | "later" | "capacity" | "refusedLater" | "reload" | "settings" | "edit"
 /** Which next step a failed retry calls for; the person sees it beside the reason. */
 export function retryFailureKind(code: string): Kind {
   if (code === "pa_outcome_unknown" || code === "execution_effect_unknown") return "again"
-  if (code === "unavailable" || code === "pa_offline" || code === "pa_capacity_full" || code === "sandbox_unavailable") return "later"
+  if (code === "pa_capacity_full") return "capacity"
+  if (code === "sandbox_unavailable") return "refusedLater"
+  if (code === "unavailable" || code === "pa_offline") return "later"
   if (code === "pa_revoked" || code === "pa_stale_generation" || code === "pa_stale_version" || code === "pa_context_stale" || code === "pa_expired") return "reload"
   if (code === "pa_disabled" || code === "pa_read_only" || code === "pa_scope_denied" || code === "pa_unpaired" || code === "pa_unsupported" || code === "pa_not_found" ||
     code === "cli_not_installed" || code === "adapter_not_found" || code === "provider_version_unsupported" || code.startsWith("auth_")) return "settings"
@@ -52,7 +55,7 @@ export function retryAllowed(failure: RetryFailure | undefined): boolean {
   if (!failure) return true
   if (failure.interrupted) return false
   const kind = retryFailureKind(failure.code)
-  return kind === "again" || kind === "later" || kind === "reload"
+  return kind === "again" || kind === "later" || kind === "capacity" || kind === "refusedLater" || kind === "reload"
 }
 
 export function retryFailureText(failure: RetryFailure, w: Words, language: string) {
@@ -62,8 +65,9 @@ export function retryFailureText(failure: RetryFailure, w: Words, language: stri
     return { title: title(w.sendInterrupted), next: "" }
   }
   const kind = retryFailureKind(failure.code)
-  const reason = { again: w.retryReasonUnknown, later: failure.initial ? w.retryReasonRefused : w.retryReasonUnreachable, reload: w.retryReasonChanged, settings: w.retryReasonRefused, edit: w.retryReasonNotAccepted }[kind]
-  const next = { again: w.retryNextAgain, later: w.retryNextLater, reload: w.retryNextReload, settings: w.retryNextSettings, edit: w.retryNextEdit }[kind]
+  const capacityReason = failure.field === "owned_cleanup" ? w.retryReasonCleanupPending : w.retryReasonCapacityFull
+  const reason = { again: w.retryReasonUnknown, later: failure.initial ? w.retryReasonRefused : w.retryReasonUnreachable, capacity: capacityReason, refusedLater: w.retryReasonRefused, reload: w.retryReasonChanged, settings: w.retryReasonRefused, edit: w.retryReasonNotAccepted }[kind]
+  const next = { again: w.retryNextAgain, later: w.retryNextLater, capacity: w.retryNextLater, refusedLater: w.retryNextLater, reload: w.retryNextReload, settings: w.retryNextSettings, edit: w.retryNextEdit }[kind]
   return { title: title(reason), next }
 }
 

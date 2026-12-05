@@ -535,14 +535,20 @@ test("a retry in flight shows a disabled sending button in place of the retry bu
 })
 
 test("each kind of retry failure points to a different next step",async()=>{
-  const w=words("en"),step=async code=>{
-    const outcome=await retryOnce(async()=>{throw {contract_version:"project-assistants.v1",error:{code,field:"",retry_after_seconds:0}}},()=>null,()=>0)
+  const w=words("en"),step=async(code,field="")=>{
+    const outcome=await retryOnce(async()=>{throw {contract_version:"project-assistants.v1",error:{code,field,retry_after_seconds:0}}},()=>null,()=>0)
     return render(UnsentActions,{retrying:false,accepted:false,failure:outcome.failure,restore:outcome.editable,canRetry:true,disabled:false,onRetry(){},onRestore(){},w,language:"en"})
   }
   const unknown=await step("execution_effect_unknown"),offline=await step("pa_offline"),disabled=await step("pa_disabled")
+  const cleanup=await step("pa_capacity_full","owned_cleanup"),full=await step("pa_capacity_full","active_bots")
   assert.notEqual(unknown,offline);assert.notEqual(offline,disabled);assert.notEqual(unknown,disabled)
   assert.match(disabled,/settings/i)
+  assert.match(offline,new RegExp(w.retryReasonUnreachable))
   assert.match(offline,new RegExp(w.retryNextLater))
+  assert.match(cleanup,new RegExp(w.retryReasonCleanupPending))
+  assert.doesNotMatch(cleanup,new RegExp(w.retryReasonUnreachable))
+  assert.match(full,new RegExp(w.retryReasonCapacityFull))
+  assert.doesNotMatch(full,new RegExp(w.retryReasonUnreachable))
 })
 
 // Calls a component inside a real render so its hooks run, and keeps the element

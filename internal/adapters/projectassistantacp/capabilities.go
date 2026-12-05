@@ -102,37 +102,38 @@ func (p *Provider) admit(ctx context.Context, bot pa.Bot) (Configuration, pa.Cap
 }
 
 func (p *Provider) Open(ctx context.Context, q app.OpenRequest, sink func(context.Context, app.ProtocolEvent) error) (app.ProviderSession, error) {
+	notStarted := func(err error) (app.ProviderSession, error) { return nil, &app.OpenNotStarted{Cause: err} }
 	if sink == nil {
-		return nil, refusal(pa.Invalid, "acp_client")
+		return notStarted(refusal(pa.Invalid, "acp_client"))
 	}
 	if err := pa.CheckFence(q.Binding.Fence, q.Binding.Fence); err != nil {
-		return nil, err
+		return notStarted(err)
 	}
 	c, caps, err := p.admit(ctx, q.Bot)
 	if err != nil {
-		return nil, err
+		return notStarted(err)
 	}
 	if err = pa.CheckExecutionCapabilities(caps, q.Binding.Fence); err != nil {
-		return nil, err
+		return notStarted(err)
 	}
 	if q.Binding.Revoked || q.Binding.Agent != q.Bot.Agent || q.Binding.LoginProfile != q.Bot.LoginProfile || q.Binding.Fence.ConversationID != q.Bot.ConversationID || q.Binding.InstructionRevision != q.Bot.Instructions.Revision {
-		return nil, refusal(pa.ScopeDenied, "execution_binding")
+		return notStarted(refusal(pa.ScopeDenied, "execution_binding"))
 	}
 	if q.Resume && (!caps.Resume || q.Binding.NativeSessionID == "") {
 		return nil, refusal(pa.ResumeUnsupported, "native_session")
 	}
 	if (caps.SendMessage || len(q.Extensions.Connectors) > 0) && (p.o.Limits.RPCPending < 2 || q.Tools == nil && p.o.OpenMCP == nil) {
-		return nil, refusal(pa.AdapterNotFound, "owned_mcp")
+		return notStarted(refusal(pa.AdapterNotFound, "owned_mcp"))
 	}
 	assets, err := prepareExtensionFiles(&q)
 	if err != nil {
-		return nil, err
+		return notStarted(err)
 	}
 	if assets != "" {
 		guidance, e := squadfiles.PublishBotSkills(assets, q.Extensions.Folders)
 		if e != nil {
 			_ = os.RemoveAll(assets)
-			return nil, refusal(pa.Invalid, "skill_materialization")
+			return notStarted(refusal(pa.Invalid, "skill_materialization"))
 		}
 		q.Extensions.Skills += guidance
 	}
@@ -214,15 +215,15 @@ func (p *Provider) Open(ctx context.Context, q app.OpenRequest, sink func(contex
 			// succeeds. Returning nil would discard the partial resource.
 			return client, errors.Join(refusal(pa.ExecutionEffectUnknown, "owned_cleanup"), err, cleanupErr)
 		}
-		if (q.Bot.Agent == pa.Grok || q.Bot.Agent == pa.Gemini) && pa.Code(err) == pa.AuthRejected && client.SessionID() == "" {
-			return nil, &app.OpenNotStarted{Cause: err}
+		if pa.Code(err) == pa.ResumeUnsupported {
+			return nil, err
 		}
-		if (q.Bot.Agent == pa.Grok || q.Bot.Agent == pa.Gemini) && pa.Code(err) != pa.ResumeUnsupported {
-			// Return the closed handle so the runtime can release its slot
-			// without treating an unclassified Open as safe to replay.
-			return client, err
+		if client.SessionID() == "" {
+			return notStarted(err)
 		}
-		return nil, err
+		// Return the closed handle so the runtime can release its slot
+		// without treating an unclassified Open as safe to replay.
+		return client, err
 	}
 	return client, nil
 }

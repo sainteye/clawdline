@@ -547,7 +547,7 @@ func (r *Engine) work(a *runtimeActor) {
 					state = pa.TurnFailed
 				}
 				var openNotStarted *OpenNotStarted
-				if latest.State == pa.TurnRunning && pa.Code(err) == pa.AuthRejected && errors.As(err, &openNotStarted) {
+				if latest.State == pa.TurnRunning && (pa.Code(err) == pa.AuthRejected || pa.Code(err) == pa.AuthRequired) && errors.As(err, &openNotStarted) {
 					state = pa.TurnFailed
 				}
 				var notStarted *routineNotStarted

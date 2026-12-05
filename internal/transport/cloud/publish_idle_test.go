@@ -74,7 +74,7 @@ func TestAPublisherNobodyWatchesKeepsOnlyTheDescriptorHeartbeat(t *testing.T) {
 	at = at.Add(SnapshotInterval)
 	p.Pass(ctx)
 	got := strings.Join(out.channels(), " ")
-	if builds.Load() != before+1 || !strings.Contains(got, "ss/mac-01/") || !strings.Contains(got, InventorySessionID) {
+	if builds.Load() != before+1 || !strings.Contains(got, "orch/mac-01") || !strings.Contains(got, "ss/mac-01/") || !strings.Contains(got, InventorySessionID) {
 		t.Fatalf("after a viewer was heard from: %d builds, published %q", builds.Load(), got)
 	}
 }

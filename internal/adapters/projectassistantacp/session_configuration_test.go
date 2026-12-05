@@ -188,6 +188,18 @@ func TestProviderPreservesPartialCleanupHandleAndSealsToolsFirst(t *testing.T) {
 		t.Fatal("explicit cleanup retry", err, attempts.Load())
 	}
 }
+func TestProviderOpenMCPFailureClosesProcessWithoutOwnedCleanupLock(t *testing.T) {
+	p, q, _ := configuredProvider(t, pa.ClaudeCode, "configure-claude")
+	p.o.OpenMCP = func(context.Context, app.OpenRequest) (OwnedMCP, error) {
+		return OwnedMCP{}, refusal(pa.AuthRequired, "connector_credential")
+	}
+	session, err := p.Open(context.Background(), q, func(context.Context, app.ProtocolEvent) error { return nil })
+	var notStarted *app.OpenNotStarted
+	var failed *pa.Failure
+	if session != nil || !errors.As(err, &notStarted) || !errors.As(err, &failed) || failed.Code != pa.AuthRequired || failed.Field != "connector_credential" {
+		t.Fatalf("OpenMCP refusal: session=%v err=%v", session, err)
+	}
+}
 func TestProviderRefusesUnownedOrRevokedToolsBeforeLaunching(t *testing.T) {
 	for _, mutate := range []func(*app.OpenRequest){func(q *app.OpenRequest) { q.Tools = nil }, func(q *app.OpenRequest) { q.Binding.Revoked = true }, func(q *app.OpenRequest) { q.Binding.InstructionRevision++ }, func(q *app.OpenRequest) { q.Binding.Agent = pa.ClaudeCode }} {
 		p, q, path := configuredProvider(t, pa.Codex, "configure-codex")

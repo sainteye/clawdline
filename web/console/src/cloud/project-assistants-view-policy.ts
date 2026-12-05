@@ -19,6 +19,31 @@ export function attachmentsAssumed(grant: Pick<AssistantGrant, "apiLevel" | "des
   return grant.apiLevel === undefined && grant.descriptorPending === true
 }
 
+/** Named reads that may cross Cloud before live orch/ arrives unless refused by a snapshot. */
+const PENDING_DIRECT_READ_WORDS: ReadonlySet<string> = new Set([
+  "project-assistants.list",
+  "project-assistants.projects",
+  "project-assistants.output",
+  "project-assistants.library-usage",
+])
+
+export function isPendingDirectReadWord(word: string): boolean {
+  return PENDING_DIRECT_READ_WORDS.has(word)
+}
+
+export function assumedPendingLevel(
+  grant: Pick<AssistantGrant, "apiLevel" | "descriptorPending">,
+  minimum: number,
+  write: boolean,
+  levels: { pictures: number; inputs: number; outputs: number; libraryUsage: number },
+): number | undefined {
+  if (!attachmentsAssumed(grant)) return undefined
+  if (minimum === levels.pictures || minimum === levels.inputs || minimum === levels.outputs || (!write && minimum === levels.libraryUsage)) {
+    return minimum
+  }
+  return undefined
+}
+
 export function checkCloudViewCommands(
   advertised: { commands: string[] | null; incomplete: boolean; fromSnapshot: boolean },
   word: string,
@@ -47,10 +72,12 @@ export const BOT_BASE_PENDING_WORDS: ReadonlySet<string> = new Set([
   "project-assistants.list",
   "project-assistants.projects",
   "project-assistants.view",
-  // Attachments are assumed until the machine says otherwise; its signed refusal still decides.
+  // Attachments and shared library reads are assumed until the machine says otherwise; its signed refusal still decides.
   "project-assistants.send-pictures",
   "project-assistants.upload",
   "project-assistants.input",
+  "project-assistants.output",
+  "project-assistants.library-usage",
   ...CLOUD_VIEW_PROVEN_BASE_COMMANDS,
 ])
 

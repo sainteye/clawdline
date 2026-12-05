@@ -1051,7 +1051,53 @@ test("Cloud Project catalog reads run before the live orch/ descriptor arrives a
   assert.equal(old.canReadCatalog(), false)
   await assert.rejects(old.projects(projectsRequest, signal()), e => errorCode(e) === "pa_unsupported")
   assert.equal(calls, 1)
+})
 
+test("Cloud Bot library outputs stay enabled while orch/ descriptor is pending and refuse once described as legacy", async () => {
+  for (const word of ["project-assistants.output", "project-assistants.library-usage"]) {
+    assert.ok(BOT_BASE_PENDING_WORDS.has(word), word)
+  }
+  const calls: string[] = []
+  const snapshots = new Map<string, unknown>()
+  const connection: AssistantRelayConnection = {
+    orchestratorSnapshots: snapshots,
+    machineDescriptor: () => ({ machine: { commands: ["info"] } }),
+    async _machineRequest(machine, word) {
+      assert.equal(machine, "one")
+      calls.push(word)
+      if (word === "project-assistants.output") {
+        return { contract_version: "project-assistants.v1", output: { id: "out-1", name: "report.html", media_type: "text/html", bytes: 4 }, offset: 0, data: "PGg+", next_offset: 4, has_more: false }
+      }
+      return { contract_version: "project-assistants.v1", bytes: 42, files: 1 }
+    },
+  }
+  const key = { machine_id: "one", bot_id: "bot-1" }
+  const pending: AssistantGrant = { ...grant(), apiLevel: undefined, descriptorPending: true, online: true, writable: true }
+  const source = new ProjectAssistantSourceClient(pending, capturedAssistantRelayFetch("one", () => connection, ["project-assistants.output", "project-assistants.library-usage"]), () => pending)
+  assert.equal(source.canOutputs(), true)
+  assert.equal(source.canLibraryUsage(), true)
+  assert.equal(source.canLibraryPrune(), false, "destructive library mutations still wait for orch/")
+  await source.output({ key, conversation_id: "c1", message_id: "m1", id: "out-1", artifact_id: "", offset: 0 }, signal())
+  await source.libraryUsage(key, signal())
+  assert.deepEqual(calls, ["project-assistants.output", "project-assistants.library-usage"])
+
+  // Once a live orch/ snapshot arrives omitting these words, reads are refused as unsupported.
+  snapshots.set("one", { machine: { commands: ["info"] } })
+  await assert.rejects(source.output({ key, conversation_id: "c1", message_id: "m1", id: "out-1", artifact_id: "", offset: 0 }, signal()), e => errorCode(e) === "pa_unsupported")
+  await assert.rejects(source.libraryUsage(key, signal()), e => errorCode(e) === "pa_unsupported")
+  assert.equal(calls.length, 2)
+
+  // Once the live descriptor arrives without an api_level, legacy machines are refused without sending.
+  const describedOld: AssistantGrant = { ...pending, descriptorPending: false }
+  const old = new ProjectAssistantSourceClient(describedOld, capturedAssistantRelayFetch("one", () => connection, ["project-assistants.output", "project-assistants.library-usage"]), () => describedOld)
+  assert.equal(old.canOutputs(), false)
+  assert.equal(old.canLibraryUsage(), false)
+  await assert.rejects(old.output({ key, conversation_id: "c1", message_id: "m1", id: "out-1", artifact_id: "", offset: 0 }, signal()), e => errorCode(e) === "pa_unsupported")
+  await assert.rejects(old.libraryUsage(key, signal()), e => errorCode(e) === "pa_unsupported")
+  assert.equal(calls.length, 2)
+})
+
+test("Registry catalog cache survives syncs for kept machines and clears on removal or revocation", () => {
   // Registry catalog cache survives syncs for kept machines and clears on removal or revocation.
   const registry = new ProjectAssistantRegistry("account", "trusted-reader")
   registry.sync([grant()], () => async () => Response.json(catalog()))

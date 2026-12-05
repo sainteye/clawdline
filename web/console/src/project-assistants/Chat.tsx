@@ -25,7 +25,7 @@ import { useChatActivity } from "./chat-activity"
 import type {OpenWorkDestination} from "./work-destination"
 import { useChatStatus } from "./chat-status"
 import { useChatAttachments } from "./chat-attachments"
-import { useSendJournal, clearHeldAttachments, discardHeldSend, pauseComposerDraft, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
+import { useSendJournal, clearHeldAttachments, clearPendingCleanup, discardHeldSend, hasPendingCleanup, pauseComposerDraft, restoreSendDraft, resumeComposerDraft, retryHeldSend, sendFailure, sendMessage, TURN_REVIEW_PREFIX, submitCallSend, type SendContext } from "./chat-send"
 import { useReadCursor } from "./chat-read-cursor"
 import { readEarlier } from "./chat-history"
 import { preflightWrite } from "./chat-preflight"
@@ -163,16 +163,18 @@ function memoryReceiptRenderer(memory:ReadonlyMap<string,ChatPermissionCard>,nam
   }
 }
 
-function ChatErrorLine({error,errorField,memoryError,checkingUpdates,retry,release,releaseRiskID,busy,enabled,w}:{
-  error:string;errorField?:string;memoryError:ChatLineFailure|null;checkingUpdates:boolean;retry:()=>void
+function ChatErrorLine({error,errorField,pendingCleanup,memoryError,checkingUpdates,retry,release,releaseRiskID,busy,enabled,w}:{
+  error:string;errorField?:string;pendingCleanup?:boolean;memoryError:ChatLineFailure|null;checkingUpdates:boolean;retry:()=>void
   release:()=>void;releaseRiskID:string;busy:boolean;enabled:boolean;w:Words
 }) {
-  const code=error||memoryError?.code
-  const field=error?errorField:memoryError?.field
+  const effectiveError=error||(pendingCleanup?"pa_capacity_full":"")
+  const effectiveField=error?errorField:pendingCleanup?"owned_cleanup":undefined
+  const code=effectiveError||memoryError?.code
+  const field=effectiveError?effectiveField:memoryError?.field
   const settled=useSettledChatError(code??"",field)
   if(!code||!settled)return null
-  const cleanup=error==="pa_capacity_full"&&field==="owned_cleanup"
-  const settlement=error==="pa_capacity_full"&&field==="steering_settlement"
+  const cleanup=effectiveError==="pa_capacity_full"&&field==="owned_cleanup"
+  const settlement=effectiveError==="pa_capacity_full"&&field==="steering_settlement"
   const reconnecting=!cleanup&&!settlement&&passingOffline(code,field)
   return <div className="pa-chat-error" role="alert" data-tone={reconnecting?"reconnecting":undefined}>
     <span className="pa-chat-error-mark" aria-hidden="true"/>
@@ -372,7 +374,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   }
 
   const {stop,stopStatus,releaseUnconfirmed}=useTurnStop({source,botKey:key,currentData,busy,setBusy,valid,recovering:()=>recovery.current,mutate,fence,
-    setReceipt,fail,clearError:()=>{setError("");setErrorField(undefined)},refresh})
+    setReceipt,fail,clearError:()=>clearPendingCleanup(pendingRows,repaintJournal,setError,setErrorField),refresh})
   const releaseRiskID=`pa-release-risk-${key.bot_id}`
 
   const queueActions=useQueueActions({queue,source,botKey:key,view,steeringScope,turns,busy,setBusy,valid,recovering:()=>recovery.current,
@@ -565,7 +567,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       <ChatToolEntries entries={toolEntries} w={w}/>
     </header>}
     {find}
-    <ChatErrorLine error={error} errorField={errorField} memoryError={memoryError} checkingUpdates={checkingUpdates}
+    <ChatErrorLine error={error} errorField={errorField} pendingCleanup={hasPendingCleanup(pendingRows)} memoryError={memoryError} checkingUpdates={checkingUpdates}
       retry={()=>void checkForUpdates(memoryError?memoryPanel.open:undefined)} release={()=>void releaseUnconfirmed()} releaseRiskID={releaseRiskID} busy={busy} enabled={enabled} w={w}/>
     {decisionHandled&&<div className="pa-decision-handled" role="status"><span>{w.decisionHandled}</span>
       <button type="button" className="pa-pill" onClick={dismissDecisionHandled}>{w.decisionHandledDismiss}</button></div>}

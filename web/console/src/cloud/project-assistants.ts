@@ -19,7 +19,7 @@ import { createViewState, canRead } from "../project-assistants/view-state.ts"
 import { rosterMood, rosterShownState, type BotMood } from "../project-assistants/working.ts"
 import type { CloudClientHandle, CloudMachine } from "./copied.js"
 import { machineCommands } from "./machine-commands.ts"
-import { attachmentsAssumed, checkCloudCommands, checkCloudViewCommands, checkCloudViewGrant, cloudViewErrorField, isCloudViewSuccess } from "./project-assistants-view-policy.ts"
+import { assumedPendingLevel, attachmentsAssumed, checkCloudCommands, checkCloudViewCommands, checkCloudViewGrant, cloudViewErrorField, isCloudViewSuccess, isPendingDirectReadWord } from "./project-assistants-view-policy.ts"
 import {validRoutineTrigger, isHookTrigger} from "../project-assistants/routine-events.ts"
 import {validRoutineHookAnswer} from "../project-assistants/routine-hook-intent.ts"
 import type { WorkV2Item } from "../pages/work/api.js"
@@ -265,7 +265,7 @@ export class ProjectAssistantSourceClient implements SourceClient {
     if (!live.paired) throw failure("pa_unpaired")
     if (mode === "cloud-view") { checkCloudViewGrant(live, minimum); return }
     const viewProven = this.observedView && (mode === "cloud-base-write" || mode === "plain-send") && minimum <= PROJECT_ASSISTANTS_VIEW_API_LEVEL
-    const apiLevel = live.apiLevel ?? (attachmentsAssumed(live) && (minimum === PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL || minimum === PROJECT_ASSISTANTS_INPUTS_API_LEVEL) ? minimum : viewProven && live.descriptorPending ? PROJECT_ASSISTANTS_VIEW_API_LEVEL : undefined)
+    const apiLevel = live.apiLevel ?? (assumedPendingLevel(live, minimum, write, { pictures: PROJECT_ASSISTANTS_CLOUD_PICTURES_API_LEVEL, inputs: PROJECT_ASSISTANTS_INPUTS_API_LEVEL, outputs: PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL, libraryUsage: PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL }) ?? (viewProven && live.descriptorPending ? PROJECT_ASSISTANTS_VIEW_API_LEVEL : undefined))
     if (!live.online && !viewProven && (apiLevel === undefined || apiLevel < minimum)) throw failure("pa_offline")
     if (apiLevel === undefined) { if (mode !== "cloud-roster" && !(mode === "cloud-catalog" && live.descriptorPending)) throw failure(live.descriptorPending ? "pa_offline" : "pa_unsupported") }
     else if (apiLevel < minimum) throw failure("pa_unsupported")
@@ -583,11 +583,11 @@ export class ProjectAssistantSourceClient implements SourceClient {
   get intentAccount() { return this.grant.accountKey }
   canRenameArtifact() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_RENAME_API_LEVEL && this.currentGrant()?.writable===true }
   renameArtifact(r:W.ProjectAssistantRenameArtifactRequest,s:AbortSignal) { return this.request<W.ProjectAssistantReceiptResponse>(endpoint(r.command.key,"/artifacts/"+encodeURIComponent(r.artifact_id)+"/rename"),s,r,"POST",true,PROJECT_ASSISTANTS_RENAME_API_LEVEL) }
-  canLibraryUsage() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL }
+  canLibraryUsage() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL }
   canLibraryPrune() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL && this.currentGrant()?.writable===true }
   libraryUsage(key:W.ProjectAssistantBotKey,s:AbortSignal) { this.key(key);return this.request<W.ProjectAssistantLibraryUsage>(endpoint(key,"/library/usage")+query({machine_id:key.machine_id}),s,undefined,"GET",true,PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL) }
   pruneLibrary(r:W.ProjectAssistantLibraryPruneRequest,s:AbortSignal) { return this.request<W.ProjectAssistantLibraryPruneResult>(endpoint(r.command.key,"/library/prune"),s,r,"POST",true,PROJECT_ASSISTANTS_LIBRARY_PRUNE_API_LEVEL) }
-  canOutputs() { return (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL }
+  canOutputs() { return attachmentsAssumed(this.grant) || (this.grant.apiLevel??0)>=PROJECT_ASSISTANTS_OUTPUTS_API_LEVEL }
   output(r:W.ProjectAssistantOutputRequest,s:AbortSignal):Promise<W.ProjectAssistantOutputResponse> {
     this.key(r.key)
     const {key,...fields}=r
@@ -1072,7 +1072,7 @@ export function capturedAssistantRelayFetch(machineID: string, current: () => As
       if (!client) throw failure("pa_offline")
       if (init?.signal?.aborted) throw new DOMException("Aborted","AbortError")
       const advertised=machineCommands(client,machineID)
-      if (request.word === "project-assistants.list" || request.word === "project-assistants.projects") {
+      if (isPendingDirectReadWord(request.word)) {
         // During reconnect the retained descriptor can lag behind the machine.
         // These named reads can use the machine's authenticated reply in its place.
         if (advertised.fromSnapshot && !advertised.commands?.includes(request.word)) throw failure("pa_unsupported")
