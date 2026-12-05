@@ -390,6 +390,123 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	}
 }
 
+func TestReconcileAffectedWorkSkipsForgottenOrRevokedHistoricalTasks(t *testing.T) {
+	ctx := context.Background()
+	f := newHostFixture(t)
+	f.o.Limits.MaxBots = 4
+	f.start(t)
+	f.enable(t)
+	bot := f.create(t, "hist-reconciler")
+
+	if _, err := f.send(t, bot, "Dispatch historical tasks."); err != nil {
+		t.Fatal(err)
+	}
+	sess := fixtureReceive(t, f.p.sessions)
+	origin := fixtureReceive(t, f.p.sent)
+	tools := sess.q.Tools.(NativeWork)
+
+	revokedLink, err := tools.Dispatch(ctx, "hist-revoked-1", "Historical revoked task", "Change a.go.", []string{"a.go"})
+	if err != nil {
+		t.Fatalf("dispatch revoked task: %v", err)
+	}
+	waitHostChildOpening(t, f.o.Broker, revokedLink.TaskID)
+
+	forgottenLink, err := tools.Dispatch(ctx, "hist-forgotten-1", "Historical forgotten task", "Read only.", []string{})
+	if err != nil {
+		t.Fatalf("dispatch forgotten task: %v", err)
+	}
+	waitHostChildOpening(t, f.o.Broker, forgottenLink.TaskID)
+
+	origComplete := f.o.Broker.AssistantWorkCompleted
+	f.o.Broker.AssistantWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
+		return &pa.Failure{Code: pa.Revoked, Field: "binding"}
+	}
+	if _, err := f.o.Broker.Settle(ctx, revokedLink.TaskID, orchestrator.StateSuccess, "Finished earlier.", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.o.Broker.Settle(ctx, forgottenLink.TaskID, orchestrator.StateSuccess, "Finished before forget.", nil); err != nil {
+		t.Fatal(err)
+	}
+	sess.reply <- app.PromptResult{FinalText: "Dispatched."}
+	fixtureEventually(t, func() bool {
+		turn, err := f.h.store.Turn(ctx, bot.Key, origin.Turn.ID)
+		return err == nil && turn.State == pa.TurnSucceeded
+	})
+	f.o.Broker.AssistantWorkCompleted = origComplete
+
+	// Sync terminal WorkLinks so both tasks are projected, then remove any
+	// completion receipts so only outbox/memory rules decide repair eligibility.
+	for _, tid := range []string{revokedLink.TaskID, forgottenLink.TaskID} {
+		snap := orchestrator.AssistantWorkSnapshotOf(mustBrokerRecord(t, f.o.Broker, tid))
+		if err := f.h.bridge.Sync(ctx, snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_receipts WHERE machine=? AND bot=? AND command_key LIKE ?`, bot.Key.MachineID, bot.Key.BotID, pa.WorkCompletionPrefix+"%"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.o.Database.ExecContext(ctx, `UPDATE outbox SET state='failed', outcome=? WHERE kind=? AND subject=?`, string(pa.Revoked), orchestrator.EffectAssistantWorkCompleted, revokedLink.TaskID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: pa_revoked outbox row must not be selected for review repair.
+	candidates, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range candidates {
+		if id == revokedLink.TaskID {
+			t.Fatalf("revoked historical task %s should not be selected for repair: %v", revokedLink.TaskID, candidates)
+		}
+	}
+
+	// Case 2: advance forgotten_through past the originating turn so both tasks
+	// have stale origins, and wipe outbox for forgottenLink (simulating pre-outbox
+	// historical tasks). Neither task should be selected or emit work_review_held.
+	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM outbox WHERE kind=? AND subject=?`, orchestrator.EffectAssistantWorkCompleted, forgottenLink.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.o.Database.ExecContext(ctx, `UPDATE project_assistant_bots SET data=json_set(CAST(data AS TEXT),'$.Memory.revision',999,'$.Memory.forgotten_through',999) WHERE machine=? AND bot=?`, bot.Key.MachineID, bot.Key.BotID); err != nil {
+		t.Fatal(err)
+	}
+	candidates, err = f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 0 {
+		t.Fatalf("expected 0 repair candidates after origin turn was forgotten, got %v", candidates)
+	}
+
+	// Case 3: even if forgottenLink's WorkLink projection is missing (triggering
+	// projection repair), ReconcileAffectedWork must restore the WorkLink without
+	// posting a work-completion-refused notice at the bottom of the chat.
+	if _, err := f.o.Database.ExecContext(ctx, `DELETE FROM project_assistant_bot_facts WHERE machine=? AND bot=? AND collection='WorkLinks' AND member=?`, bot.Key.MachineID, bot.Key.BotID, forgottenLink.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	f.h.ReconcileAffectedWork(ctx)
+	export, err := f.h.store.Export(ctx, bot.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundLink := false
+	for _, wl := range export.WorkLinks {
+		if wl.TaskID == forgottenLink.TaskID && wl.State == pa.WorkCompleted {
+			foundLink = true
+		}
+	}
+	if !foundLink {
+		t.Fatalf("expected forgotten task WorkLink to be restored, got %+v", export.WorkLinks)
+	}
+	for _, m := range export.Messages {
+		if m.Notice != nil && m.Notice.Key == pa.NoticeWorkReviewHeld {
+			t.Fatalf("reconciliation must not emit work_review_held for stale historical task: %+v", m)
+		}
+	}
+	if remaining, err := f.h.store.AffectedBotWorkRepairs(ctx, bot.Key.MachineID, ""); err != nil || len(remaining) != 0 {
+		t.Fatalf("expected 0 remaining repair candidates after quiet stale reconciliation, got %v %v", remaining, err)
+	}
+}
+
 func mustBrokerRecord(t *testing.T, b *orchestrator.Broker, id string) orchestrator.Record {
 	t.Helper()
 	r, _, err := b.Record(context.Background(), id)

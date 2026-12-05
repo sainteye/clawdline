@@ -32,7 +32,11 @@ func taskMatches(t Task, l Live) bool {
 	if deref(t.ChildTerminal) != l.TerminalID || t.ChildTTY == nil || !sameTTY(*t.ChildTTY, l.TTY) {
 		return false
 	}
-	if t.ChildPID == nil || *t.ChildPID != l.PID || !sameStart(t.ChildProcStart, l.ProcessStart) {
+	if t.ChildPID == nil || *t.ChildPID != l.PID {
+		return false
+	}
+	if !(strings.HasPrefix(l.TerminalID, "owned:acp:") && l.PID == 0 && t.ChildProcStart == nil && l.ProcessStart.IsZero()) &&
+		!sameStart(t.ChildProcStart, l.ProcessStart) {
 		return false
 	}
 	return t.TranscriptProven && t.ChildSession != nil && *t.ChildSession == l.ConversationID && l.ConversationID != ""

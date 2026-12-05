@@ -215,6 +215,21 @@ func (s *Store) AffectedBotWorkRepairs(ctx context.Context, machine, after strin
 		coalesce(json_extract(t.record,'$.assistant_owner.continue_on_completion'),0)=1
 		OR coalesce(json_extract(CAST(b.data AS TEXT),'$.Bot.work_review'),'')<>'off'
 	)`
+	const originTurnReviewableSQL = `EXISTS (
+		SELECT 1 FROM project_assistant_bot_facts ot
+		WHERE ot.machine=b.machine AND ot.bot=b.bot AND ot.collection=?
+		  AND ot.member=json_extract(t.record,'$.assistant_owner.turn_id')
+		  AND json_extract(CAST(ot.data AS TEXT),'$.fence.conversation_id')=json_extract(CAST(b.data AS TEXT),'$.Conversation.id')
+		  AND json_extract(CAST(ot.data AS TEXT),'$.fence.project.project_id')=json_extract(CAST(b.data AS TEXT),'$.Bot.project.project_id')
+		  AND coalesce(json_extract(CAST(ot.data AS TEXT),'$.memory_revision'),0)>=coalesce(json_extract(CAST(b.data AS TEXT),'$.Memory.forgotten_through'),0)
+		  AND (
+			json_extract(CAST(ot.data AS TEXT),'$.state') IN ('succeeded','running','waiting_permission','unknown')
+			OR (json_extract(CAST(ot.data AS TEXT),'$.state')='failed'
+				AND json_extract(CAST(ot.data AS TEXT),'$.failure.code')='` + string(pa.ExecutionEffectUnknown) + `')
+			OR (json_extract(CAST(ot.data AS TEXT),'$.state')='queued'
+				AND coalesce(json_extract(CAST(ot.data AS TEXT),'$.restart_attempts'),0)>0)
+		  )
+	)`
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT t.id
 FROM broker_tasks t
@@ -249,10 +264,16 @@ AND (
 	)
 	OR (
 		`+owesReviewSQL+`
+		AND `+originTurnReviewableSQL+`
 		AND NOT EXISTS (
 			SELECT 1 FROM project_assistant_receipts r
 			WHERE r.machine=b.machine AND r.bot=b.bot AND r.operation=?
 			  AND r.command_key=`+reviewKeySQL+`
+		)
+		AND NOT EXISTS (
+			SELECT 1 FROM outbox o
+			WHERE o.kind='bot.work.completed' AND o.subject=t.id
+			  AND o.state='failed' AND o.outcome IN ('`+string(pa.Revoked)+`','`+string(pa.ContextStale)+`')
 		)
 		AND (
 			EXISTS (
@@ -272,7 +293,7 @@ AND (
 		)
 	)
 )
-ORDER BY t.id LIMIT ?`, factWorkLinks, machine, after, factMessages, string(pa.SendOperation), pa.MaxPageRows)
+ORDER BY t.id LIMIT ?`, factWorkLinks, machine, after, factMessages, factTurns, string(pa.SendOperation), pa.MaxPageRows)
 	if err != nil {
 		return nil, err
 	}

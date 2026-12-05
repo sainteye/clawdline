@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
@@ -137,7 +138,8 @@ func workCompletionChain(x Export, link pa.WorkLink) int {
 func (r *Engine) refuseWorkCompletionChain(ctx context.Context, x Export, command pa.Command, link pa.WorkLink) error {
 	fence := link.Fence
 	en, zh := workReviewAction(link)
-	text := fmt.Sprintf("Task %s %s, but the Bot did not take it over: %d review turns in a row reached the limit. Ask the Bot to continue if you want it to. / 任務 %s %s，但連續 %d 次接手已達上限，Bot 沒有再接手。需要的話請直接請 Bot 繼續。", link.TaskID, en, pa.MaxRoutineFollowUpChain, link.TaskID, zh, pa.MaxRoutineFollowUpChain)
+	enLabel, zhLabel := workReviewTaskLabel(link)
+	text := fmt.Sprintf("%s %s, but the Bot did not take it over: %d review turns in a row reached the limit. Ask the Bot to continue if you want it to. / %s %s，但連續 %d 次接手已達上限，Bot 沒有再接手。需要的話請直接請 Bot 繼續。", enLabel, en, pa.MaxRoutineFollowUpChain, zhLabel, zh, pa.MaxRoutineFollowUpChain)
 	message := pa.Message{ID: "work-completion-limit-" + WorkCompletionSuffix(link), Fence: fence, TurnID: link.TurnID, Kind: pa.NoticeMessage, Text: text, At: r.o.Clock(),
 		Notice: &pa.NoticeRef{Key: pa.NoticeWorkReviewHeld, Cause: link.TaskID}}
 	_, err := r.mutate(ctx, x.Bot, Mutation{
@@ -238,7 +240,8 @@ func (r *Engine) RefuseWorkCompletion(ctx context.Context, link pa.WorkLink, ref
 	}
 	fence := link.Fence
 	en, zh := workReviewAction(link)
-	text := fmt.Sprintf("Task %s %s, but the Bot could not take it over: %s. Its result is above; ask the Bot to continue if you want it to. / 任務 %s %s，但 Bot 沒能接手：%s。結果在上方，需要的話請直接請 Bot 繼續。", link.TaskID, en, reason, link.TaskID, zh, reason)
+	enLabel, zhLabel := workReviewTaskLabel(link)
+	text := fmt.Sprintf("%s %s, but the Bot could not take it over: %s. Its result is above; ask the Bot to continue if you want it to. / %s %s，但 Bot 沒能接手：%s。結果在上方，需要的話請直接請 Bot 繼續。", enLabel, en, reason, zhLabel, zh, reason)
 	message := pa.Message{ID: "work-completion-refused-" + WorkCompletionSuffix(link), Fence: fence, TurnID: link.TurnID, Kind: pa.NoticeMessage, Text: text, At: r.o.Clock(),
 		Notice: &pa.NoticeRef{Key: pa.NoticeWorkReviewHeld, Cause: link.TaskID}}
 	_, err = r.mutate(ctx, x.Bot, Mutation{
@@ -254,4 +257,11 @@ func workReviewAction(link pa.WorkLink) (string, string) {
 		return "reported", "已回報"
 	}
 	return "finished", "已結束"
+}
+
+func workReviewTaskLabel(link pa.WorkLink) (string, string) {
+	if title := strings.TrimSpace(link.Title); title != "" {
+		return fmt.Sprintf("Task %s (%q)", link.TaskID, title), fmt.Sprintf("任務 %s「%s」", link.TaskID, title)
+	}
+	return fmt.Sprintf("Task %s", link.TaskID), fmt.Sprintf("任務 %s", link.TaskID)
 }

@@ -241,6 +241,95 @@ func TestBothSessionListsShowTheBotDispatcherForOpenedRoots(t *testing.T) {
 	}
 }
 
+func TestOwnedACPRootKeepsBotDispatcherAfterRestartOrHistoryLoad(t *testing.T) {
+	pid := os.Getpid()
+	started := ownrecords.ProcessStart(pid)
+	if started.IsZero() {
+		t.Skip("process start time unavailable on this platform")
+	}
+	for _, tc := range []struct {
+		name      string
+		terminal  string
+		backend   session.Backend
+		pid       int
+		openedAt  int64
+		briefedAt int64
+		convID    string
+		wantMatch bool
+	}{
+		{
+			name:     "owned ACP respawned after daemon restart",
+			terminal: "owned:acp:synthetic-acp-root", backend: session.BackendOwned,
+			pid: pid, openedAt: started.Unix() - 1800, briefedAt: started.Unix() - 1798,
+			convID: "conv-acp-1", wantMatch: true,
+		},
+		{
+			name:     "owned ACP resting in saved history with PID 0",
+			terminal: "owned:acp:synthetic-acp-root", backend: session.BackendOwned,
+			pid: 0, openedAt: started.Unix() - 1800, briefedAt: started.Unix() - 1798,
+			convID: "conv-acp-1", wantMatch: true,
+		},
+		{
+			name:     "owned ACP with PID 0 and empty conversation is rejected",
+			terminal: "owned:acp:synthetic-acp-root", backend: session.BackendOwned,
+			pid: 0, openedAt: started.Unix() - 1800, briefedAt: started.Unix() - 1798,
+			convID: "", wantMatch: false,
+		},
+		{
+			name:     "owned ACP process older than launch is rejected",
+			terminal: "owned:acp:synthetic-acp-root", backend: session.BackendOwned,
+			pid: pid, openedAt: started.Unix() + 60, briefedAt: started.Unix() + 62,
+			convID: "conv-acp-1", wantMatch: false,
+		},
+		{
+			name:     "tmux pane reused after briefing window stays rejected",
+			terminal: "%42", backend: session.BackendTmux,
+			pid: pid, openedAt: started.Unix() - 1800, briefedAt: started.Unix() - 1798,
+			convID: "conv-tmux-1", wantMatch: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			const title, fallbackTitle = "Bot can install dev and deploy", "Auto generated title"
+			root := t.TempDir()
+			target := filepath.Join(root, "clawdline")
+			item := session.Session{
+				ID: tc.terminal, Backend: tc.backend, Assistant: session.AssistantAntigravity,
+				PID: tc.pid, State: session.StateWorking, ConversationID: tc.convID, CWD: target,
+				Rungs: session.LabelRungs{Thread: fallbackTitle},
+			}
+			s := paneServer(t, &pane{s: item})
+			s.cfg = config.Config{Dir: root}
+			key := pa.BotKey{MachineID: "fixture-machine", BotID: "fixture-bot"}
+			rawAssignment := fmt.Sprintf(`{"id":"e3333333-3333-4333-8333-000000000001","request_id":"req-acp","assistant":"antigravity","project_dir":%q,"label":%q,"state":"briefed","created_at":%d,"ownership":"independent_root","executor":{"terminal_id":%q,"backend":%q,"opened_at":%d},"briefed_at":%d,"bot_owner":{"fence":{"key":{"machine_id":%q,"bot_id":%q}},"turn_id":"turn-1","command":{"key":{"machine_id":%q,"bot_id":%q},"operation":"dispatch_work","idempotency_key":"k-acp"},"request_hash":"h-acp","bot_name":"Fixture Bot","bot_appearance":{"shape":"hex","color":"#d29ac4"}}}`,
+				target, title, tc.openedAt, tc.terminal, string(tc.backend), tc.openedAt, tc.briefedAt, key.MachineID, key.BotID, key.MachineID, key.BotID)
+			if err := s.store.CreateOpened(ctx, store.TableRootAssignments, store.Opened{
+				ID: "e3333333-3333-4333-8333-000000000001", State: orchestrator.AssignmentBriefed,
+				CreatedAt: time.Unix(tc.openedAt, 0), UpdatedAt: time.Unix(tc.briefedAt, 0),
+				Record: json.RawMessage(rawAssignment),
+			}, nil); err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			s.sessions(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions", nil))
+			var payload struct {
+				Sessions []map[string]any `json:"sessions"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil || rec.Code != http.StatusOK || len(payload.Sessions) != 1 {
+				t.Fatalf("sessions = %d %v %s", rec.Code, err, rec.Body)
+			}
+			row := payload.Sessions[0]
+			dispatch, hasDispatch := row["bot_dispatch"].(map[string]any)
+			if hasDispatch != tc.wantMatch {
+				t.Fatalf("bot_dispatch present = %t, want %t: %s", hasDispatch, tc.wantMatch, rec.Body)
+			}
+			if tc.wantMatch && (row["label"] != title || dispatch["name"] != "Fixture Bot") {
+				t.Fatalf("want label %q and Bot Fixture Bot, got %s", title, rec.Body)
+			}
+		})
+	}
+}
+
 // The Cloud list stands in for the signed status rows during a gap, so it
 // names the machine's Clawdfather the way they do.
 func TestMachineListNamesTheMachineWorkspaceSession(t *testing.T) {
