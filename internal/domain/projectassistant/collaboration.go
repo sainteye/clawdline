@@ -92,7 +92,7 @@ type Exchange struct {
 	Revision         int64           `json:"revision"`
 	Hops             int             `json:"hops"`
 	// ReplyTo names the earlier exchange of the same pair this request
-	// follows up, as the requester chose it with reply_to_exchange_id.
+	// follows up, as chosen with reply_to_exchange_id.
 	ReplyTo string `json:"reply_to,omitempty"`
 	// Delivery concerns the source reply turn; it does not assert observation/read.
 	Delivery string `json:"delivery,omitempty"`
@@ -186,7 +186,7 @@ type BotMessageRequest struct {
 	Text           string `json:"text"`
 	Title          string `json:"title,omitempty"`
 	// ReplyToExchangeID supplements this Bot's open exchange, or quotes
-	// an ended exchange when starting a follow-up to the same target.
+	// an ended exchange of the same pair when starting a follow-up.
 	ReplyToExchangeID string `json:"reply_to_exchange_id,omitempty"`
 	CreateRoutine     bool   `json:"create_routine,omitempty"`
 	PauseRoutines     bool   `json:"pause_routines,omitempty"`
@@ -267,11 +267,21 @@ func CheckPeerPicture(t Turn, o Output) error {
 	return nil
 }
 
-// CheckReplyTo admits a follow-up only for the requester of an earlier
-// exchange with the same target whose reply is final. The quote is built from
-// stored records, so text a sender writes can never stand in for it.
+// CheckExchangePair reports whether source and target are the two participants
+// of prior in either direction.
+func CheckExchangePair(prior Exchange, source, target BotKey) error {
+	if prior.Source.Key == source && prior.Target.Key == target ||
+		prior.Source.Key == target && prior.Target.Key == source {
+		return nil
+	}
+	return fail(ScopeDenied, "reply_to_exchange_pair")
+}
+
+// CheckReplyTo admits a follow-up new exchange for either participant of a
+// finished exchange with the same counterpart. The quote is built from stored
+// records, so text a sender writes can never stand in for it.
 func CheckReplyTo(prior Exchange, source, target BotKey) error {
-	if err := CheckExchangeRequester(prior, source, target); err != nil {
+	if err := CheckExchangePair(prior, source, target); err != nil {
 		return err
 	}
 	switch prior.Outcome {
@@ -284,13 +294,14 @@ func CheckReplyTo(prior Exchange, source, target BotKey) error {
 	}
 }
 
-// CheckExchangeRequester also applies while a request is open for a supplement.
+// CheckExchangeRequester applies while a request is open for a supplement: only
+// the original requester may add conditions to the running or waiting thread.
 func CheckExchangeRequester(prior Exchange, source, target BotKey) error {
+	if err := CheckExchangePair(prior, source, target); err != nil {
+		return err
+	}
 	if prior.Source.Key != source {
 		return fail(ScopeDenied, "reply_to_exchange_requester")
-	}
-	if prior.Target.Key != target {
-		return fail(ScopeDenied, "reply_to_exchange_pair")
 	}
 	return nil
 }

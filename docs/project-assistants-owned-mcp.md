@@ -256,18 +256,22 @@ round, and completing one report took several round trips. Codync's recipient
 sees no earlier round either; its continuity lives with the sender
 (`docs/research/codync-peer-followup-context-2026-11-24.md`).
 
-`message_bot` now takes an optional `reply_to_exchange_id`. The Host admits it
-only when the named exchange was **sent by the calling Bot to the same target**
-and is finished (`completed`, `failed`, `cancelled` or `unknown`). Every
-refusal is typed:
+`message_bot` takes an optional `reply_to_exchange_id`. While the named exchange
+is still open (`queued`, `sent`, `working`, or `needs_person`), only its
+**original requester** may supplement it toward the same target. Once the
+exchange is finished (`completed`, `failed`, `cancelled` or `unknown`), **either
+participant of that pair** may follow up with `reply_to_exchange_id` toward the
+other Bot, opening a `new_exchange` with the earlier rounds quoted from the
+recipient's perspective. Every refusal is typed and returned over MCP with its
+`code`, `field`, and an actionable `reason`:
 
 | Case | Code / field |
 |---|---|
 | No such exchange | `pa_not_found` / `reply_to_exchange` |
 | The caller took no part in it, or another target | `pa_scope_denied` / `reply_to_exchange_pair` |
-| The caller was its recipient, not its requester | `pa_scope_denied` / `reply_to_exchange_requester` |
-| Still queued or running | `pa_scope_denied` / `reply_to_exchange_open` |
-| Waiting for the person's decision (`needs_person`) | `pa_scope_denied` / `reply_to_exchange_waiting_person` |
+| The caller was its recipient while the exchange is still open or waiting for the person | `pa_scope_denied` / `reply_to_exchange_requester` |
+| Still queued or running (new-exchange path) | `pa_scope_denied` / `reply_to_exchange_open` |
+| Waiting for the person's decision (`needs_person`, new-exchange path) | `pa_scope_denied` / `reply_to_exchange_waiting_person` |
 
 The new exchange stores the link as `reply_to`. When its request turn starts,
 the Host reads the earlier rounds from **stored exchange records only**,
@@ -294,11 +298,13 @@ quoted. A truncated earlier reply stays truncated in the quote.
   only on the stored exchange.
 
 Tests: `TestFollowUpWorkerSeesTheQuotedEarlierRound`,
+`TestRecipientCanReplyToFinishedExchangeAcrossProjects`,
 `TestRequestWithoutReplyToCarriesNoEarlierRound`,
-`TestFollowUpIsRefusedOutsideItsOwnFinishedRound` (through the real
+`TestFollowUpIsRefusedOutsideItsOwnPair` (through the real
 `message_bot` tool and a scripted worker),
-`TestReplyToNeedsTheRequesterOfAFinishedRoundOfThePair`,
-`TestQuotedRoundsStopAtTheirBounds` and
+`TestReplyToAllowsEitherParticipantOfAFinishedRoundOfThePair`,
+`TestQuotedRoundsStopAtTheirBounds`,
+`TestMessageBotRefusalIncludesFieldAndReason` and
 `TestTruncatedReplyPromptNamesTheExchangeToFollowUp`.
 
 ## Asking the person (`ask_person`)

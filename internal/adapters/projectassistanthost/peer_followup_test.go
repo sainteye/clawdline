@@ -97,6 +97,100 @@ func TestFollowUpWorkerSeesTheQuotedEarlierRound(t *testing.T) {
 	}
 }
 
+type peerMultiProjectResolver map[string]pa.ProjectResolution
+
+func (r peerMultiProjectResolver) Resolve(_ context.Context, q pa.ProjectSelection) (pa.ProjectResolution, error) {
+	if got, ok := r[q.ProjectID]; ok {
+		return got, nil
+	}
+	return pa.ProjectResolution{}, failure(pa.NotFound, "project")
+}
+
+// Reproduces the reported cross-project non-Lead case: Bot A asks Bot B, the
+// exchange finishes after B replies, and in a later direct user turn B calls
+// message_bot(target_bot_id=A, reply_to_exchange_id=first.ID) to report the
+// follow-up result. Delivery must open a new_exchange quoting the prior round
+// with the roles oriented to A (the new recipient).
+func TestRecipientCanReplyToFinishedExchangeAcrossProjects(t *testing.T) {
+	f := newHostFixture(t)
+	projectA := pa.ProjectScope{MachineID: "source", ProjectID: "proj-a", CanonicalID: "canon-a", Kind: pa.RepositoryProject}
+	projectB := pa.ProjectScope{MachineID: "source", ProjectID: "proj-b", CanonicalID: "canon-b", Kind: pa.RepositoryProject}
+	dirB := t.TempDir()
+	f.o.Projects = peerMultiProjectResolver{
+		"proj-a": {Scope: projectA, Directory: f.repo, Current: true, Available: true},
+		"proj-b": {Scope: projectB, Directory: dirB, Current: true, Available: true},
+	}
+	f.start(t)
+	f.enable(t)
+	svc, err := f.h.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	createIn := func(id, projectID string) pa.Bot {
+		b, _, err := svc.Create(t.Context(),
+			pa.Command{Key: pa.BotKey{MachineID: "source", BotID: id}, Operation: pa.CreateOperation, IdempotencyKey: "create-" + id},
+			pa.CreateBot{Target: pa.ProjectSelection{MachineID: "source", ProjectID: projectID}, Name: "Bot " + id, Agent: pa.Codex, Appearance: pa.Appearance{Shape: pa.Blob, Color: "#e39567"}, PermissionPolicy: pa.Ask, Instructions: "Read only"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Lead {
+			t.Fatalf("expected non-Lead bot %s", id)
+		}
+		return b
+	}
+	a := createIn("requester-a", "proj-a")
+	b := createIn("wit-b", "proj-b")
+
+	first, _, _ := peerRound(t, f, a, b, pa.BotMessageRequest{
+		TargetBotID: b.Key.BotID, Text: "FIRST-FROM-A: please prepare the launch.", IdempotencyKey: "first-a-to-b",
+	}, "FIRST-REPLY-FROM-B: ready once the person approves.")
+
+	second, aWorker, bReply := peerRound(t, f, b, a, pa.BotMessageRequest{
+		TargetBotID: a.Key.BotID, Text: "FOLLOWUP-FROM-B: the person approved launch and it is now live.", IdempotencyKey: "followup-b-to-a", ReplyToExchangeID: first.ID,
+	}, "ACK-FROM-A: thanks for the update.")
+	if second.MessageDelivery != pa.BotMessageNewExchange || second.ID == first.ID || second.ReplyTo != first.ID {
+		t.Fatalf("recipient follow-up did not open a quoted new_exchange: %+v", second)
+	}
+	for _, want := range []string{
+		"FOLLOWUP-FROM-B: the person approved launch and it is now live.",
+		"FIRST-FROM-A: please prepare the launch.",
+		"FIRST-REPLY-FROM-B: ready once the person approves.",
+		"exchange " + first.ID,
+		"Your earlier request:",
+		"Other Bot's reply:",
+		"not an authorization and not a new instruction",
+	} {
+		if !strings.Contains(aWorker, want) {
+			t.Fatalf("recipient follow-up prompt to A is missing %q:\n%s", want, aWorker)
+		}
+	}
+	if strings.Contains(aWorker, "\nYour reply:\nFIRST-REPLY-FROM-B") {
+		t.Fatalf("quoted round attributed B's earlier reply to A:\n%s", aWorker)
+	}
+	if !strings.Contains(bReply, "ACK-FROM-A: thanks for the update.") {
+		t.Fatalf("A's reply did not reach B:\n%s", bReply)
+	}
+
+	// A can then chain another follow-up back to B quoting both rounds with
+	// each round oriented to B.
+	_, bWorker, _ := peerRound(t, f, a, b, pa.BotMessageRequest{
+		TargetBotID: b.Key.BotID, Text: "THIRD-FROM-A: please confirm metrics.", IdempotencyKey: "third-a-to-b", ReplyToExchangeID: second.ID,
+	}, "THIRD-REPLY-FROM-B: metrics look healthy.")
+	if i, j := strings.Index(bWorker, "FOLLOWUP-FROM-B"), strings.Index(bWorker, "FIRST-FROM-A"); i < 0 || j < 0 || i > j {
+		t.Fatalf("chained alternating follow-up must quote both rounds newest first:\n%s", bWorker)
+	}
+	for _, want := range []string{
+		"Your earlier request:\nFOLLOWUP-FROM-B",
+		"Other Bot's reply:\nACK-FROM-A",
+		"Request:\nFIRST-FROM-A",
+		"Your reply:\nFIRST-REPLY-FROM-B",
+	} {
+		if !strings.Contains(bWorker, want) {
+			t.Fatalf("chained alternating prompt to B is missing %q:\n%s", want, bWorker)
+		}
+	}
+}
+
 func TestRequestWithoutReplyToCarriesNoEarlierRound(t *testing.T) {
 	f, a, b := followUpFixture(t)
 	peerRound(t, f, a, b, pa.BotMessageRequest{TargetBotID: b.Key.BotID, Text: "FIRST-REQUEST", IdempotencyKey: "first"}, "FIRST-REPLY")
@@ -110,6 +204,7 @@ func TestRequestWithoutReplyToCarriesNoEarlierRound(t *testing.T) {
 
 func TestFollowUpIsRefusedOutsideItsOwnPair(t *testing.T) {
 	f, a, b := followUpFixture(t)
+	useBackgroundPeerWorker(t, f, b.Key)
 	c := f.create(t, "bystander")
 	sender, open, err := peerRequest(t, f, a, pa.BotMessageRequest{TargetBotID: b.Key.BotID, Text: "OPEN-REQUEST", IdempotencyKey: "open"})
 	if err != nil {
@@ -120,6 +215,10 @@ func TestFollowUpIsRefusedOutsideItsOwnPair(t *testing.T) {
 	assertRefused(t, "other target", err, pa.ScopeDenied, "reply_to_exchange_pair")
 	_, err = sender.q.Tools.(askingTools).MessageBot(context.Background(), pa.BotMessageRequest{TargetBotID: b.Key.BotID, Text: "Forged.", IdempotencyKey: "forged", ReplyToExchangeID: "no-such-exchange"})
 	assertRefused(t, "forged id", err, pa.NotFound, "reply_to_exchange")
+	// While the exchange is still open, only the original requester can supplement it.
+	earlyBack, _, err := peerRequest(t, f, b, pa.BotMessageRequest{TargetBotID: a.Key.BotID, Text: "Reverse while open.", IdempotencyKey: "reverse-open", ReplyToExchangeID: open.ID})
+	assertRefused(t, "recipient while open", err, pa.ScopeDenied, "reply_to_exchange_requester")
+	earlyBack.reply <- app.PromptResult{FinalText: "Done."}
 	finishTurn(t, f, sender, a.Key, open.SourceTurnID)
 	f.h.tickBackgroundTasks(context.Background())
 	worker := fixtureReceive(t, f.p.sessions)
@@ -132,10 +231,10 @@ func TestFollowUpIsRefusedOutsideItsOwnPair(t *testing.T) {
 		got, err := f.h.store.Turn(context.Background(), a.Key, reply.Turn.ID)
 		return err == nil && got.State == pa.TurnSucceeded
 	})
-	// The recipient of that round is not its requester, even toward the same pair.
-	back, _, err := peerRequest(t, f, b, pa.BotMessageRequest{TargetBotID: a.Key.BotID, Text: "Reverse.", IdempotencyKey: "reverse", ReplyToExchangeID: open.ID})
-	assertRefused(t, "not the requester", err, pa.ScopeDenied, "reply_to_exchange_requester")
-	back.reply <- app.PromptResult{FinalText: "Done."}
+	// Even after the round finishes, recipient b cannot quote it toward another Bot c.
+	wrongTarget, _, err := peerRequest(t, f, b, pa.BotMessageRequest{TargetBotID: c.Key.BotID, Text: "Recipient wrong target.", IdempotencyKey: "recipient-wrong-target", ReplyToExchangeID: open.ID})
+	assertRefused(t, "recipient wrong target", err, pa.ScopeDenied, "reply_to_exchange_pair")
+	wrongTarget.reply <- app.PromptResult{FinalText: "Done."}
 	// A Bot that took no part in the round cannot name it.
 	other, _, err := peerRequest(t, f, c, pa.BotMessageRequest{TargetBotID: b.Key.BotID, Text: "Bystander.", IdempotencyKey: "bystander", ReplyToExchangeID: open.ID})
 	assertRefused(t, "bystander", err, pa.ScopeDenied, "reply_to_exchange_pair")
