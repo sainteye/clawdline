@@ -74,6 +74,14 @@ func (s *Server) providerQuotaReader() *providerquota.Service {
 	return s.providerQuotaService
 }
 func (s *Server) providerQuotas(w http.ResponseWriter, r *http.Request) {
+	s.serveProviderQuotas(w, r, canonicalPolicyPath(routePath(r)) == "/v1/provider-quotas/refresh")
+}
+
+func (s *Server) providerQuotasRefresh(w http.ResponseWriter, r *http.Request) {
+	s.serveProviderQuotas(w, r, true)
+}
+
+func (s *Server) serveProviderQuotas(w http.ResponseWriter, r *http.Request, refresh bool) {
 	if r.Method != http.MethodGet {
 		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Provider quotas are read with GET.")
 		return
@@ -81,7 +89,7 @@ func (s *Server) providerQuotas(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	reader := s.providerQuotaReader()
 	var snapshot providerquota.Snapshot
-	if routePath(r) == "/v1/provider-quotas/refresh" {
+	if refresh {
 		snapshot = reader.Refresh(now)
 	} else {
 		snapshot = reader.Snapshot(now)

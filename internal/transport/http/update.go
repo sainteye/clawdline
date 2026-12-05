@@ -35,11 +35,19 @@ const updateApplyBodyLimit = 4096
 // read and never waits on the network. Like /v1/capacity it is for any
 // paired device and says nothing about where this daemon keeps its state.
 func (s *Server) updateRoute(w http.ResponseWriter, r *http.Request) {
+	s.serveUpdateRoute(w, r, canonicalPolicyPath(routePath(r)) == "/v1/update/fresh")
+}
+
+func (s *Server) updateFreshRoute(w http.ResponseWriter, r *http.Request) {
+	s.serveUpdateRoute(w, r, true)
+}
+
+func (s *Server) serveUpdateRoute(w http.ResponseWriter, r *http.Request, fresh bool) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Whether this machine is up to date is read with GET.")
 		return
 	}
-	if routePath(r) == "/v1/update/fresh" {
+	if fresh {
 		writeJSON(w, s.freshUpdateStatus(r.Context()))
 		return
 	}

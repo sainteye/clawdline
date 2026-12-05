@@ -152,7 +152,7 @@ func (s *Server) routeTable() []route {
 		// Whether this machine trails the cloud's latest build (update.go). Any
 		// paired device, as /v1/capacity.
 		{Route{"*", "/v1/update"}, s.updateRoute, policyMachine},
-		{Route{"*", "/v1/update/fresh"}, s.updateRoute, policyMachine},
+		{Route{"*", "/v1/update/fresh"}, s.updateFreshRoute, policyMachine},
 		// Whether this machine's assistants have the clawdline skill, and the
 		// press that installs it (skill_install.go). This machine's token only.
 		{Route{"*", "/v1/skill"}, s.skillRoute, policyDeviceDefault},
@@ -251,7 +251,7 @@ func (s *Server) routeTable() []route {
 		{Route{"*", "/v1/orchestrator/sessions/"}, s.brokerSessionRoute, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/assistants"}, s.brokerAssistants, policyOrchestrator},
 		{Route{"*", "/v1/provider-quotas"}, s.providerQuotas, policyDeviceDefault},
-		{Route{"*", "/v1/provider-quotas/refresh"}, s.providerQuotas, policyDeviceDefault},
+		{Route{"*", "/v1/provider-quotas/refresh"}, s.providerQuotasRefresh, policyDeviceDefault},
 		{Route{"*", "/v1/doctor"}, s.doctorReport, policyMachine},
 		{Route{"*", "/v1/orchestrator/landings"}, s.brokerLandings, policyOrchestrator},
 		{Route{"*", "/v1/orchestrator/notify"}, s.brokerMachineNotify, policyOrchestrator},

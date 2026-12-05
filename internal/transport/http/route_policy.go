@@ -29,8 +29,6 @@ const (
 	writeLocalOnly
 	// writeLocalOrSend requires either this machine's local token or auth.Send.
 	writeLocalOrSend
-	// writeMachineOrLocalOrSend requires machine, local token, or auth.Send.
-	writeMachineOrLocalOrSend
 	// writeSquad allows machine credentials on squadAgentPath or local/Send.
 	writeSquad
 	// writeSquadPackages allows read-only preview/export and requires local/Send
@@ -221,11 +219,14 @@ func compiledRoutePolicies() *routePolicyTable {
 func buildRoutePolicyTable(routes []route) *routePolicyTable {
 	t := &routePolicyTable{
 		exact: make(map[string]routePolicy, len(routes)),
-		// Namespace fallbacks keep unregistered subpaths under /v1/orchestrator/
-		// and /v1/cloud/peer/ fail-closed under the same rules as registered siblings.
+		// Namespace fallbacks keep unregistered subpaths under these prefixes
+		// aligned with their registered siblings (fail-closed, preserving
+		// machine-scoped 501 responses for unknown sub-routes).
 		fallbacks: []prefixPolicy{
 			{prefix: "/v1/orchestrator/", policy: policyOrchestrator},
 			{prefix: "/v1/cloud/peer/", policy: policySendPeer},
+			{prefix: "/v1/browser/", policy: policyMachine},
+			{prefix: "/v1/computer/", policy: policyMachine},
 		},
 	}
 	seenPrefix := make(map[string]bool)
@@ -249,17 +250,36 @@ func buildRoutePolicyTable(routes []route) *routePolicyTable {
 	return t
 }
 
+// canonicalPolicyPath decodes each segment of a safe, cleaned route path so
+// exact and prefix policy lookups agree with http.ServeMux's decoded route
+// matching (e.g. /v1/settings/dispatch%2Dpolicy -> /v1/settings/dispatch-policy).
+// If the path is not readable (contains %2F, %5C, %00, dot segments, or bad
+// escapes), it is returned untouched so no separator can ever be synthesized.
+func canonicalPolicyPath(p string) string {
+	if p == "" || !strings.Contains(p, "%") || !readablePath(p) {
+		return p
+	}
+	parts := strings.Split(p, "/")
+	for i, part := range parts {
+		if strings.Contains(part, "%") {
+			parts[i] = decodeSegment(part)
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
 func (t *routePolicyTable) lookup(p string) (routePolicy, bool) {
-	if pol, ok := t.exact[p]; ok {
+	cp := canonicalPolicyPath(p)
+	if pol, ok := t.exact[cp]; ok {
 		return pol, true
 	}
 	for _, entry := range t.prefixes {
-		if strings.HasPrefix(p, entry.prefix) {
+		if strings.HasPrefix(cp, entry.prefix) {
 			return entry.policy, true
 		}
 	}
 	for _, entry := range t.fallbacks {
-		if strings.HasPrefix(p, entry.prefix) {
+		if strings.HasPrefix(cp, entry.prefix) {
 			return entry.policy, true
 		}
 	}
@@ -271,24 +291,27 @@ func (p routePolicy) allowsMachine(path string) bool {
 		return true
 	}
 	if p.machineMatch != nil {
-		return p.machineMatch(path)
+		return p.machineMatch(canonicalPolicyPath(path))
 	}
 	return false
 }
 
 func (p routePolicy) allowsTaskSecret(method, path string) bool {
-	return p.taskSecret != nil && p.taskSecret(method, path)
+	return p.taskSecret != nil && p.taskSecret(method, canonicalPolicyPath(path))
 }
 
 func (p routePolicy) allowsReadOnlyWrite(method, path string) bool {
+	cp := canonicalPolicyPath(path)
 	switch p.write {
 	case writeAllowReadOnly:
 		return true
 	case writePush:
-		return pushReadOnlyPath(path)
+		return pushReadOnlyPath(cp)
 	case writeSquadPackages:
-		return squadPackageReadOnlyPath(path)
+		return squadPackageReadOnlyPath(cp)
 	}
+	// readOnlyWriteMatch (e.g. projectAssistantMetadataWrite) intentionally
+	// checks the raw route path so percent-encoded action verbs do not match.
 	return p.readOnlyWriteMatch != nil && p.readOnlyWriteMatch(method, path)
 }
 
@@ -300,6 +323,7 @@ func (p routePolicy) checkWrite(method, path string, machine bool, v auth.Verdic
 	if v.Allowed && !v.Local && !send && !machine && !p.allowsReadOnlyWrite(method, path) {
 		return http.StatusForbidden, "forbidden", "This device may read, and not send."
 	}
+	cp := canonicalPolicyPath(path)
 	switch p.write {
 	case writeDefault, writeAllowReadOnly, writePush, writeHandlerOwned:
 		return 0, "", ""
@@ -323,29 +347,25 @@ func (p routePolicy) checkWrite(method, path string, machine bool, v auth.Verdic
 		if !(v.Allowed && (v.Local || send)) {
 			return http.StatusForbidden, "forbidden", p.writeMsg
 		}
-	case writeMachineOrLocalOrSend:
-		if !machine && !(v.Allowed && (v.Local || send)) {
-			return http.StatusForbidden, "forbidden", p.writeMsg
-		}
 	case writeToolLibrary:
-		if toolLibraryMachinePath(path) && !machine && !(v.Allowed && (v.Local || send)) {
+		if toolLibraryMachinePath(cp) && !machine && !(v.Allowed && (v.Local || send)) {
 			return http.StatusForbidden, "forbidden", p.writeMsg
 		}
 	case writeSquad:
-		if machine && squadAgentPath(path) {
+		if machine && squadAgentPath(cp) {
 			return 0, "", ""
 		}
 		if !(v.Allowed && (v.Local || send)) {
 			return http.StatusForbidden, "forbidden", p.writeMsg
 		}
 	case writeSquadPackages:
-		if squadPackageReadOnlyPath(path) {
+		if squadPackageReadOnlyPath(cp) {
 			if !v.Allowed {
 				return http.StatusForbidden, "forbidden", "This device may not read squad packages."
 			}
 			return 0, "", ""
 		}
-		if machine && squadAgentPath(path) {
+		if machine && squadAgentPath(cp) {
 			return 0, "", ""
 		}
 		if !(v.Allowed && (v.Local || send)) {
