@@ -40,6 +40,7 @@ func TestAFinishedTurnKeepsItsMessagesAndDropsItsProcess(t *testing.T) {
 	}
 	commit(pa.RuntimeEventCommandPrefix+"turn-tool", app.Mutation{Events: []pa.Event{event("tool", pa.Trace{Category: "tool_call", Text: "Read notes.md"})}})
 	commit(pa.RuntimeEventCommandPrefix+"turn-delegated", app.Mutation{Events: []pa.Event{event("delegated", pa.Trace{Category: "bot_request", Text: "The other Bot's answer", Complete: true})}})
+	commit(pa.RuntimeEventCommandPrefix+"turn-silent", app.Mutation{Events: []pa.Event{event("silent", pa.Trace{Category: "no_visible_reply", Complete: true})}})
 
 	count := func(query string, args ...any) int {
 		t.Helper()
@@ -59,14 +60,14 @@ func TestAFinishedTurnKeepsItsMessagesAndDropsItsProcess(t *testing.T) {
 		return count(`SELECT count(*) FROM project_assistant_roster_changes WHERE machine=? AND bot=?`, b.Key.MachineID, b.Key.BotID)
 	}
 	// While the turn runs, its process is all there for the live view.
-	if got := traces(); got != chunks+2 {
-		t.Fatalf("traces while running = %d, want %d", got, chunks+2)
+	if got := traces(); got != chunks+3 {
+		t.Fatalf("traces while running = %d, want %d", got, chunks+3)
 	}
-	if got := runtimeReceipts(); got != chunks+2 {
-		t.Fatalf("runtime receipts while running = %d, want %d", got, chunks+2)
+	if got := runtimeReceipts(); got != chunks+3 {
+		t.Fatalf("runtime receipts while running = %d, want %d", got, chunks+3)
 	}
 	if got := rosterRows(); got != 1 {
-		t.Fatalf("roster rows for one Bot after %d commits = %d, want 1", chunks+3, got)
+		t.Fatalf("roster rows for one Bot after %d commits = %d, want 1", chunks+4, got)
 	}
 
 	x, err := s.Export(testContext, b.Key)
@@ -81,7 +82,7 @@ func TestAFinishedTurnKeepsItsMessagesAndDropsItsProcess(t *testing.T) {
 	commit("complete", app.Mutation{Turn: &turn, Conversation: &conversation, Permissions: []pa.PermissionOffer{p}, Messages: []pa.Message{message}})
 
 	if got := traces(); got != 1 {
-		t.Fatalf("traces after the turn ended = %d, want only the delegated reply", got)
+		t.Fatalf("traces after the turn ended = %d, want only no_visible_reply", got)
 	}
 	if got := runtimeReceipts(); got != 0 {
 		t.Fatalf("runtime receipts after the turn ended = %d, want 0", got)
@@ -114,7 +115,7 @@ func TestAFinishedTurnKeepsItsMessagesAndDropsItsProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range page.Items {
-		if e.Kind == pa.TraceUpdated && e.Trace.Category != "bot_request" {
+		if e.Kind == pa.TraceUpdated && e.Trace.Category != "no_visible_reply" {
 			t.Fatalf("an old cursor read process after the turn ended: %+v", e.Trace)
 		}
 	}

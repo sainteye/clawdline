@@ -4,7 +4,7 @@ import { isSendingAdmitted, workReviewTurns } from "./chat-items"
 import { admittedReceipt, admittedRow } from "./chat-observation"
 import {useMessageArrivals} from "./message-arrivals"
 import { useDispatchedWorkShown } from "./dispatched-work-preference"
-import { Trace,traceLabel,workingCategory } from "./Trace"
+import { Trace,internalTrace,traceLabel,workingCategory } from "./Trace"
 import { chatMood, rosterMood } from "./working"
 import type { Words } from "./words"
 import type { RefObject } from "react"
@@ -98,7 +98,7 @@ export function useChatActivity(c:ChatActivityInputs) {
       <Trace summaries={rows} incomplete={more} details={details} more={more} onMore={loadMoreTraces}
         onDetail={readTraceDetail} onPreview={readTracePreview} w={w}/></div>
   }
-  const orphanTraces=traceSummaries.filter(row=>row.turn_id!==liveTraceTurn&&!turnAnchors.has(row.turn_id)&&!cardTrace(row.turn_id))
+  const orphanTraces=traceSummaries.filter(row=>!internalTrace(row.category)&&row.turn_id!==liveTraceTurn&&!turnAnchors.has(row.turn_id)&&!cardTrace(row.turn_id))
   const queuedCount=head?.queued_turn_count??0
   const unknownCount=head?.unknown_turn_count??0
   const restartMessages=new Map(messages.filter(message=>message.notice?.key==="restart_continuation").map(message=>[message.turn_id,message]))

@@ -754,3 +754,59 @@ func TestPeerBackgroundTitlesInChatViews(t *testing.T) {
 		t.Fatalf("chat view tasks: %+v", tasks)
 	}
 }
+
+func TestCollaborationFinishEmitsNoBotRequestTrace(t *testing.T) {
+	for _, inMain := range []bool{true, false} {
+		t.Run(fmt.Sprintf("in-main=%t", inMain), func(t *testing.T) {
+			db, s, _ := testDB(t)
+			views := newTestViews(t, db)
+			sender := seed(t, s, "sender")
+			var recipient pa.Bot
+			if inMain {
+				recipient = seedTeamRecipient(t, s, "recipient")
+			} else {
+				recipient = seed(t, s, "recipient")
+				useBackgroundPeerWorker(t, s, recipient.Key)
+			}
+			collaborationActiveSource(t, s, sender)
+			x, err := s.AdmitExchange(testContext, reviewAdmission(t, s, sender, recipient, "no-bot-request-trace"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			worker := recipient.Key
+			if !inMain {
+				worker, err = s.StartBackgroundTask(testContext, recipient.Key, time.Now())
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			active := reviewStart(t, s, worker, x.RequestTurnID)
+			finished := reviewFinish(t, s, worker, active, pa.TurnSucceeded)
+			done, err := s.FinishExchange(testContext, finished, "Structured reply only.")
+			if err != nil || done.Outcome != pa.ExchangeCompleted || done.Reply != "Structured reply only." {
+				t.Fatalf("finish exchange: %+v, %v", done, err)
+			}
+			for _, key := range []pa.BotKey{recipient.Key, worker} {
+				exported, err := s.Export(testContext, key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range exported.Events {
+					if e.Kind == pa.TraceUpdated && e.Trace != nil && e.Trace.Category == "bot_request" {
+						t.Fatalf("unexpected bot_request trace stored on %s: %+v", key.BotID, e)
+					}
+				}
+				q := viewQuery(exported.Bot)
+				snapshot := readView(t, views, q)
+				if snapshot.Head.TraceCategoryCount != 0 {
+					t.Fatalf("read view snapshot reported %d trace categories on %s, want 0", snapshot.Head.TraceCategoryCount, key.BotID)
+				}
+				q.Request.Mode, q.Request.SourceEpoch = pa.ReadViewTraces, snapshot.SourceEpoch
+				page := readView(t, views, q)
+				if len(page.Items) != 0 {
+					t.Fatalf("read view returned unexpected traces on %s: %+v", key.BotID, page.Items)
+				}
+			}
+		})
+	}
+}
