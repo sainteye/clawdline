@@ -92,7 +92,7 @@ type Exchange struct {
 	Revision         int64           `json:"revision"`
 	Hops             int             `json:"hops"`
 	// ReplyTo names the earlier exchange of the same pair this request
-	// follows up, as the requester chose it with reply_to_exchange_id.
+	// follows up, as chosen with reply_to_exchange_id.
 	ReplyTo string `json:"reply_to,omitempty"`
 	// Delivery concerns the source reply turn; it does not assert observation/read.
 	Delivery string `json:"delivery,omitempty"`
@@ -186,7 +186,7 @@ type BotMessageRequest struct {
 	Text           string `json:"text"`
 	Title          string `json:"title,omitempty"`
 	// ReplyToExchangeID supplements this Bot's open exchange, or quotes
-	// an ended exchange when starting a follow-up to the same target.
+	// an ended exchange of the same pair when starting a follow-up.
 	ReplyToExchangeID string `json:"reply_to_exchange_id,omitempty"`
 	CreateRoutine     bool   `json:"create_routine,omitempty"`
 	PauseRoutines     bool   `json:"pause_routines,omitempty"`
@@ -267,11 +267,36 @@ func CheckPeerPicture(t Turn, o Output) error {
 	return nil
 }
 
-// CheckReplyTo admits a follow-up only for the requester of an earlier
-// exchange with the same target whose reply is final. The quote is built from
-// stored records, so text a sender writes can never stand in for it.
-func CheckReplyTo(prior Exchange, source, target BotKey) error {
-	if err := CheckExchangeRequester(prior, source, target); err != nil {
+// ExchangeParticipant identifies one Bot's conversation and workspace scope
+// when matching stored exchanges across deletion/recreation boundaries.
+type ExchangeParticipant struct {
+	Endpoint ExchangeEndpoint
+	Project  ProjectScope
+}
+
+func (x Exchange) SourceParticipant() ExchangeParticipant {
+	return ExchangeParticipant{Endpoint: x.Source, Project: x.Project}
+}
+
+func (x Exchange) TargetParticipant() ExchangeParticipant {
+	return ExchangeParticipant{Endpoint: x.Target, Project: x.DestinationProject()}
+}
+
+// CheckExchangePair reports whether source and target are the two participants
+// of prior (same BotKey, ConversationID and Project) in either direction.
+func CheckExchangePair(prior Exchange, source, target ExchangeParticipant) error {
+	if prior.SourceParticipant() == source && prior.TargetParticipant() == target ||
+		prior.SourceParticipant() == target && prior.TargetParticipant() == source {
+		return nil
+	}
+	return fail(ScopeDenied, "reply_to_exchange_pair")
+}
+
+// CheckReplyTo admits a follow-up new exchange for either participant of a
+// finished exchange with the same counterpart. The quote is built from stored
+// records, so text a sender writes can never stand in for it.
+func CheckReplyTo(prior Exchange, source, target ExchangeParticipant) error {
+	if err := CheckExchangePair(prior, source, target); err != nil {
 		return err
 	}
 	switch prior.Outcome {
@@ -284,13 +309,14 @@ func CheckReplyTo(prior Exchange, source, target BotKey) error {
 	}
 }
 
-// CheckExchangeRequester also applies while a request is open for a supplement.
-func CheckExchangeRequester(prior Exchange, source, target BotKey) error {
-	if prior.Source.Key != source {
-		return fail(ScopeDenied, "reply_to_exchange_requester")
+// CheckExchangeRequester applies while a request is open for a supplement: only
+// the original requester may add conditions to the running or waiting thread.
+func CheckExchangeRequester(prior Exchange, source, target ExchangeParticipant) error {
+	if err := CheckExchangePair(prior, source, target); err != nil {
+		return err
 	}
-	if prior.Target.Key != target {
-		return fail(ScopeDenied, "reply_to_exchange_pair")
+	if prior.SourceParticipant() != source {
+		return fail(ScopeDenied, "reply_to_exchange_requester")
 	}
 	return nil
 }
@@ -303,7 +329,7 @@ func (x Exchange) AcceptsSupplement() bool {
 // budget. chain starts with the referenced exchange and continues through
 // each one's ReplyTo; it stops at the first round that does not fit or that
 // is not a finished round of the same pair. omitted reports a cut chain.
-func QuoteRounds(chain []Exchange, source, target BotKey) (kept []Exchange, omitted bool) {
+func QuoteRounds(chain []Exchange, source, target ExchangeParticipant) (kept []Exchange, omitted bool) {
 	total := 0
 	for _, x := range chain {
 		size := len(x.Request) + len(x.Reply)

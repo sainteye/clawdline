@@ -40,11 +40,11 @@ func (s *Store) AppendExchange(ctx context.Context, q app.ExchangeAdmission) (ap
 	if err != nil {
 		return result, err
 	}
-	if err = pa.CheckExchangeRequester(prior, x.Source.Key, x.Target.Key); err != nil {
+	if err = pa.CheckExchangeRequester(prior, x.SourceParticipant(), x.TargetParticipant()); err != nil {
 		return result, err
 	}
 	if !prior.AcceptsSupplement() {
-		if err = pa.CheckReplyTo(prior, x.Source.Key, x.Target.Key); err != nil {
+		if err = pa.CheckReplyTo(prior, x.SourceParticipant(), x.TargetParticipant()); err != nil {
 			return result, err
 		}
 		return result, failure(pa.StaleVersion, app.ExchangeFinishedField)
