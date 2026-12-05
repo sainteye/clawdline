@@ -253,3 +253,56 @@ func TestBotRootCloseReturnsTheReceiptFromAnotherCloser(t *testing.T) {
 		t.Fatalf("concurrent close = %+v, %v", link, err)
 	}
 }
+
+func TestRootExecutorMatchesOwnedACPAfterRestartAndSavedHistory(t *testing.T) {
+	opened := time.Unix(1_796_437_827, 0)
+	briefed := opened.Add(2 * time.Second)
+	owned := RootAssignment{
+		ID:        "e3333333-3333-4333-8333-000000000002",
+		Assistant: string(session.AssistantAntigravity),
+		Executor:  &openedSession{TerminalID: "owned:acp:synthetic-acp-close", Backend: string(session.BackendOwned), OpenedAt: opened.Unix()},
+		BriefedAt: briefed.Unix(),
+		BotOwner:  &RootBotOwner{},
+	}
+	respawned := session.Session{
+		ID: owned.Executor.TerminalID, Backend: session.BackendOwned, Assistant: session.AssistantAntigravity,
+		ConversationID: "conv-acp-synthetic-1", PID: 27170, ExpectedStart: opened.Add(30 * time.Minute),
+	}
+	if !RootExecutorMatches(owned, respawned) {
+		t.Fatal("restarted owned:acp: Root should match its assignment")
+	}
+	if !matchesRootDelivery(owned, respawned, opened.Add(31*time.Minute).Unix()) {
+		t.Fatal("restarted owned:acp: Root delivery should match its assignment")
+	}
+	resting := session.Session{
+		ID: owned.Executor.TerminalID, Backend: session.BackendOwned, Assistant: session.AssistantAntigravity,
+		ConversationID: "conv-acp-synthetic-1", PID: 0,
+	}
+	if !RootExecutorMatches(owned, resting) {
+		t.Fatal("resting saved owned:acp: Root (PID 0) should match its assignment")
+	}
+	tooOld := respawned
+	tooOld.ExpectedStart = opened.Add(-time.Minute)
+	if RootExecutorMatches(owned, tooOld) {
+		t.Fatal("owned:acp: process started before launch must not match")
+	}
+	unmatched := session.Session{ID: owned.Executor.TerminalID, Backend: session.BackendOwned, State: session.StateUnknown}
+	if RootExecutorMatches(owned, unmatched) {
+		t.Fatal("owned:acp: row without assistant/conversation must not match")
+	}
+
+	tmux := RootAssignment{
+		ID:        "tmux-root-1",
+		Assistant: string(session.AssistantCodex),
+		Executor:  &openedSession{TerminalID: "%42", Backend: string(session.BackendTmux), OpenedAt: opened.Unix()},
+		BriefedAt: briefed.Unix(),
+		BotOwner:  &RootBotOwner{},
+	}
+	reusedPane := session.Session{
+		ID: "%42", Backend: session.BackendTmux, Assistant: session.AssistantCodex,
+		ConversationID: "conv-reused", PID: 4242, ExpectedStart: opened.Add(30 * time.Minute),
+	}
+	if RootExecutorMatches(tmux, reusedPane) {
+		t.Fatal("reused tmux pane started after briefing window must not match")
+	}
+}

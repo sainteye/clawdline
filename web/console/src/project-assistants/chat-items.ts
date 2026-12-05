@@ -206,6 +206,28 @@ export function workReviewNotice(message:W.ProjectAssistantMessage):{task:string
   const review=/^This is a report on work you dispatched, not a new instruction from the user\. Task ([a-z0-9-]+), "/.exec(message.text)
   if(review)return {task:review[1],key:"work_review"}
 }
+/** Distinguishable summary line for a standalone folded work_review_held notice. */
+export function workReviewHeldSummary(
+  message:Pick<W.ProjectAssistantMessage,"id"|"kind"|"notice"|"text">,
+  w:{workReviewHeld:string;workReviewHeldDetail:string;workReviewHeldTask:string;workReviewHeldLimit:string;workReviewHeldStale:string;workReviewHeldRevoked:string;workReviewHeldBusy:string},
+):string {
+  const notice=workReviewNotice(message as W.ProjectAssistantMessage)
+  if(!notice||notice.key!=="work_review_held")return w.workReviewHeld
+  const text=message.text??""
+  const zhTitle=/任務 [a-z0-9-]+「([^」]+)」/.exec(text)?.[1]?.trim()
+  const enTitle=/Task [a-z0-9-]+ \("([^"]+)"\)/.exec(text)?.[1]?.trim()
+  const title=zhTitle||enTitle||""
+  const shortID=notice.task?notice.task.slice(0,8):""
+  const subject=title||(shortID?w.workReviewHeldTask.replace("{id}",()=>shortID):"")
+  const reason=message.id.startsWith("work-completion-limit-")||/reached the limit|接手已達上限/.test(text)
+    ?w.workReviewHeldLimit
+    :/\bpa_context_stale\b/.test(text)?w.workReviewHeldStale
+    :/\bpa_revoked\b/.test(text)?w.workReviewHeldRevoked
+    :/\bpa_busy\b|\bpa_capacity\b/.test(text)?w.workReviewHeldBusy
+    :""
+  const detail=[subject,reason].filter(Boolean).join(" · ")
+  return detail?w.workReviewHeldDetail.replace("{detail}",()=>detail):w.workReviewHeld
+}
 /**
  * The work card absorbs the notice that starts its review, so that review
  * turn's steps belong under the card. Maps each such turn to its task.

@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
-import { buildChat,buildTimelineChat,isSendingAdmitted,mergeMessages,workReviewTurns,partitionMessages,placeTurn,queueAhead,queuedLabel,workingSubject } from "./chat-items.ts"
+import { buildChat,buildTimelineChat,isSendingAdmitted,mergeMessages,workReviewHeldSummary,workReviewTurns,partitionMessages,placeTurn,queueAhead,queuedLabel,workingSubject } from "./chat-items.ts"
 import {admittedReceipt,admittedMessage,sendAcknowledgement,ChatObservation} from "./chat-observation.ts"
 const message=(id:string,seq:number,kind:W.ProjectAssistantMessageKind="assistant",at="2026-11-12T00:00:00Z")=>({id,seq,kind,at,text:id}) as W.ProjectAssistantMessage
 test("an accepted send is replaced only by its own source turn and message",()=>{
@@ -161,4 +161,31 @@ test("a work review turn belongs to the card that absorbed its notice",()=>{
   const messages=[notice("review-a","review-turn","task-a"),notice("review-b","other-turn","task-without-card"),{...message("reply",6),turn_id:"reply-turn"}]
   assert.deepEqual([...workReviewTurns(messages,timeline)],[["review-turn","task-a"]],
     "only a review whose card is on screen moves; a review without a card stays where its turn would otherwise appear")
+})
+
+test("a standalone held work review summary names the task and reason",()=>{
+  const words={
+    workReviewHeld:"Result received. The Bot needs a new instruction to continue.",
+    workReviewHeldDetail:"Result received ({detail}). Tell the Bot what to do next.",
+    workReviewHeldTask:"task {id}",
+    workReviewHeldLimit:"review chain limit reached",
+    workReviewHeldStale:"original context expired",
+    workReviewHeldRevoked:"authorization revoked",
+    workReviewHeldBusy:"Bot was busy",
+  }
+  const staleLegacy={
+    ...message("work-completion-refused-task-alpha-1234",1,"notice"),
+    notice:{key:"work_review_held",cause:"task-alpha-1234"},
+    text:"Task task-alpha-1234 finished, but the Bot could not take it over: pa_context_stale (work_completion_origin).",
+  } as W.ProjectAssistantMessage
+  assert.equal(workReviewHeldSummary(staleLegacy,words),
+    "Result received (task task-alp · original context expired). Tell the Bot what to do next.")
+
+  const titledLimit={
+    ...message("work-completion-limit-task-beta-5678",2,"notice"),
+    notice:{key:"work_review_held",cause:"task-beta-5678"},
+    text:'Task task-beta-5678 ("Sync release docs") finished, but the Bot did not take it over: 3 review turns in a row reached the limit. / 任務 task-beta-5678「Sync release docs」已結束，但連續 3 次接手已達上限。',
+  } as W.ProjectAssistantMessage
+  assert.equal(workReviewHeldSummary(titledLimit,words),
+    "Result received (Sync release docs · review chain limit reached). Tell the Bot what to do next.")
 })

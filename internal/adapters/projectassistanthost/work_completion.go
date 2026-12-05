@@ -23,6 +23,17 @@ func (h *Host) completeWork(ctx context.Context, completion orchestrator.Assista
 // completeLink queues the review turn for a persisted link, unless the Bot's
 // work review setting is off and the dispatch did not ask for one.
 func (h *Host) completeLink(ctx context.Context, link pa.WorkLink, requested, lastAttempt bool) error {
+	return h.completeLinkWithOptions(ctx, link, requested, lastAttempt, true)
+}
+
+// reconcileCompleteLink delivers a pending review turn during startup or
+// on-demand reconciliation without appending chat refusal notices for
+// historical tasks whose originating turn is already stale, revoked, or absent.
+func (h *Host) reconcileCompleteLink(ctx context.Context, link pa.WorkLink, requested bool) error {
+	return h.completeLinkWithOptions(ctx, link, requested, false, false)
+}
+
+func (h *Host) completeLinkWithOptions(ctx context.Context, link pa.WorkLink, requested, lastAttempt, postStaleRefusal bool) error {
 	if handled, err := h.wakePeerDispatchReview(ctx, link); handled || err != nil {
 		return err
 	}
@@ -47,7 +58,11 @@ func (h *Host) completeLink(ctx context.Context, link pa.WorkLink, requested, la
 	// A refusal ends the outbox row for good. The person reads why in the
 	// chat instead of finding a result nobody took over. A full Bot is
 	// retried and only told on the last attempt.
-	if err != nil && orchestrator.AssistantWorkGivenUp(orchestrator.AssistantWorkSnapshot{Link: link, LastAttempt: lastAttempt}, pa.Code(err)) {
+	code := pa.Code(err)
+	if !postStaleRefusal && (code == pa.ContextStale || code == pa.Revoked || code == pa.NotFound) {
+		return nil
+	}
+	if err != nil && orchestrator.AssistantWorkGivenUp(orchestrator.AssistantWorkSnapshot{Link: link, LastAttempt: lastAttempt}, code) {
 		if e := runtime.RefuseWorkCompletion(ctx, link, err); e != nil {
 			return errors.Join(err, e)
 		}

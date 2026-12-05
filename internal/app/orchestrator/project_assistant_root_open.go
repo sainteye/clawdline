@@ -199,17 +199,48 @@ func (b *Broker) recordSessionDelivery(ctx context.Context, row session.Session,
 	return err
 }
 
+func isOwnedACPTerminal(terminal, backend string) bool {
+	return strings.HasPrefix(terminal, "owned:acp:") && (backend == "" || backend == string(session.BackendOwned))
+}
+
 func matchesRootDelivery(a RootAssignment, row session.Session, at int64) bool {
-	return a.BotOwner != nil && a.Executor != nil && a.Executor.TerminalID == row.ID &&
-		a.Assistant == string(row.Assistant) && (row.Backend == "" || a.Executor.Backend == string(row.Backend)) &&
-		at >= a.Executor.OpenedAt && (row.ExpectedStart.IsZero() || rootProcessMatches(a, row.ExpectedStart))
+	if a.BotOwner == nil || a.Executor == nil || a.Executor.TerminalID != row.ID ||
+		a.Assistant != string(row.Assistant) || (row.Backend != "" && a.Executor.Backend != string(row.Backend)) ||
+		at < a.Executor.OpenedAt {
+		return false
+	}
+	if row.ExpectedStart.IsZero() {
+		return true
+	}
+	if isOwnedACPTerminal(a.Executor.TerminalID, a.Executor.Backend) {
+		return rootOwnedProcessMatches(a, row.ExpectedStart)
+	}
+	return rootProcessMatches(a, row.ExpectedStart)
 }
 
 // RootExecutorMatches restricts a terminal observation to the process that
 // could have run the briefing. A reused pane cannot inherit the assignment.
+// Owned ACP terminal IDs are never reused; after a daemon restart they may rest
+// with PID 0 or respawn with a newer process start.
 func RootExecutorMatches(a RootAssignment, row session.Session) bool {
 	if a.Executor == nil || row.ID != a.Executor.TerminalID || row.ConversationID == "" ||
-		string(row.Assistant) != a.Assistant || string(row.Backend) != a.Executor.Backend || row.PID == 0 {
+		string(row.Assistant) != a.Assistant || string(row.Backend) != a.Executor.Backend {
+		return false
+	}
+	if isOwnedACPTerminal(a.Executor.TerminalID, a.Executor.Backend) {
+		if a.Executor.OpenedAt <= 0 || a.BriefedAt < a.Executor.OpenedAt {
+			return false
+		}
+		if row.PID == 0 {
+			return row.ExpectedStart.IsZero()
+		}
+		started := row.ExpectedStart
+		if started.IsZero() {
+			started = ownrecords.ProcessStart(row.PID)
+		}
+		return !started.IsZero() && rootOwnedProcessMatches(a, started)
+	}
+	if row.PID == 0 {
 		return false
 	}
 	started := row.ExpectedStart
@@ -223,4 +254,9 @@ func rootProcessMatches(a RootAssignment, started time.Time) bool {
 	return a.Executor.OpenedAt > 0 && a.BriefedAt >= a.Executor.OpenedAt &&
 		!started.Before(time.Unix(a.Executor.OpenedAt, 0).Add(-ownrecords.StartTolerance)) &&
 		!started.After(time.Unix(a.BriefedAt, 0).Add(ownrecords.StartTolerance))
+}
+
+func rootOwnedProcessMatches(a RootAssignment, started time.Time) bool {
+	return a.Executor.OpenedAt > 0 && a.BriefedAt >= a.Executor.OpenedAt &&
+		!started.Before(time.Unix(a.Executor.OpenedAt, 0).Add(-ownrecords.StartTolerance))
 }

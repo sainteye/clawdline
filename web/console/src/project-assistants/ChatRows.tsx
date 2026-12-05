@@ -19,7 +19,7 @@ import {errorCode} from "./client"
 import type * as W from "@clawdline/contract"
 import { Fragment, useCallback, useEffect, useState } from "react"
 import type React from "react"
-import { buildTimelineChat, peerDispatchNoticeText, workReviewNotice, type ChatItem } from "./chat-items"
+import { buildTimelineChat, peerDispatchNoticeText, workReviewHeldSummary, workReviewNotice, type ChatItem } from "./chat-items"
 import { chatTimeFormat } from "./chat-time"
 import { PeerDispatchStatusCard, WorkResultCard } from "./WorkResultCard"
 import { usePeerDispatchCards } from "./BotsSettingsModal"
@@ -285,7 +285,7 @@ function foldedMessageBody(message:W.ProjectAssistantMessage,w:Words){
   const reply=decisionReplyOf(message)
   if(reply)return <DecisionReplyBody reply={reply} w={w}/>
   if(message.notice?.key==="discovery_handoff")return <p>{discoveryWord("handoff")}</p>
-  if(workReviewNotice(message)?.key==="work_review_held")return <details><summary>{w.workReviewHeld}</summary><p>{message.text}</p></details>
+  if(workReviewNotice(message)?.key==="work_review_held")return <details><summary>{workReviewHeldSummary(message,w)}</summary><p>{message.text}</p></details>
   return null
 }
 

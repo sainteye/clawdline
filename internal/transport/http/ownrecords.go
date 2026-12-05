@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
@@ -224,8 +225,11 @@ func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Li
 			(r.ChildConversationID == live.ConversationID || (r.ChildConversationID == "" && !r.State.Terminal())) &&
 			ownChild(r, live) {
 			tty, pid, conv := live.TTY, live.PID, live.ConversationID
-			start := secondsOf(live.ProcessStart)
-			t.ChildTTY, t.ChildPID, t.ChildProcStart, t.ChildSession = &tty, &pid, &start, &conv
+			t.ChildTTY, t.ChildPID, t.ChildSession = &tty, &pid, &conv
+			if !live.ProcessStart.IsZero() {
+				start := secondsOf(live.ProcessStart)
+				t.ChildProcStart = &start
+			}
 			t.TranscriptProven = true
 		}
 		out = append(out, t)
@@ -244,13 +248,27 @@ func ownTasks(records []orchestrator.Record, byTerminal map[string]ownrecords.Li
 // finished child read as "status unknown". A process from before the task
 // existed is still somebody else's.
 func ownChild(r orchestrator.Record, l ownrecords.Live) bool {
-	if l.Assistant == "" || l.Assistant != r.Assistant || l.PID == 0 || l.ProcessStart.IsZero() ||
-		l.ConversationID == "" {
+	if l.Assistant == "" || l.Assistant != r.Assistant || l.ConversationID == "" {
 		return false
 	}
 	opened := r.CreatedAt
 	if opened.IsZero() {
 		opened = r.SpawnedAt
+	}
+	if strings.HasPrefix(l.TerminalID, "owned:acp:") {
+		// Owned ACP terminal IDs are randomly generated per conversation and
+		// never reused; a daemon restart may leave the saved row with PID 0 or
+		// respawn its worker after the task finished.
+		if l.PID == 0 {
+			return true
+		}
+		if l.ProcessStart.IsZero() {
+			return false
+		}
+		return !l.ProcessStart.Before(opened.Add(-ownrecords.StartTolerance))
+	}
+	if l.PID == 0 || l.ProcessStart.IsZero() {
+		return false
 	}
 	if l.ProcessStart.Before(opened.Add(-ownrecords.StartTolerance)) {
 		return false
@@ -389,8 +407,28 @@ func ownAssignments(assignments []orchestrator.RootAssignment, byTerminal map[st
 // the conversation's own title rather than lending it an unrelated task name.
 func ownOpenedIdentity(terminal, assistant string, opened, briefed int64, byTerminal map[string]ownrecords.Live) *ownrecords.RootAssignmentIdentity {
 	live, ok := byTerminal[terminal]
-	if !ok || opened <= 0 || briefed < opened || live.Assistant != assistant || assistant == "" ||
-		live.PID == 0 || live.ProcessStart.IsZero() {
+	if !ok || opened <= 0 || briefed < opened || live.Assistant != assistant || assistant == "" {
+		return nil
+	}
+	if strings.HasPrefix(terminal, "owned:acp:") {
+		// Owned ACP terminal IDs carry 128 bits of randomness per conversation
+		// and are never reused like tmux pane IDs. After a daemon restart, a
+		// saved row may rest with PID 0 or respawn with a newer process start.
+		if live.PID == 0 {
+			if live.ConversationID == "" {
+				return nil
+			}
+			return &ownrecords.RootAssignmentIdentity{TerminalID: terminal, Assistant: assistant,
+				ConversationID: stringPtr(live.ConversationID)}
+		}
+		if live.ProcessStart.IsZero() || live.ProcessStart.Before(time.Unix(opened, 0).Add(-ownrecords.StartTolerance)) {
+			return nil
+		}
+		start := secondsOf(live.ProcessStart)
+		return &ownrecords.RootAssignmentIdentity{TerminalID: terminal, Assistant: assistant,
+			PID: &live.PID, ProcessStart: &start, ConversationID: stringPtr(live.ConversationID)}
+	}
+	if live.PID == 0 || live.ProcessStart.IsZero() {
 		return nil
 	}
 	if live.ProcessStart.Before(time.Unix(opened, 0).Add(-ownrecords.StartTolerance)) ||

@@ -48,7 +48,7 @@ func (h *Host) ReconcileAffectedWork(parent context.Context) {
 			if !reconcileOwesReview(record) {
 				continue
 			}
-			if err := h.completeLink(ctx, snapshot.Link, snapshot.Owner.ContinueOnCompletion, false); err != nil && ctx.Err() == nil {
+			if err := h.reconcileCompleteLink(ctx, snapshot.Link, snapshot.Owner.ContinueOnCompletion); err != nil && ctx.Err() == nil {
 				log.Printf("bots: cannot deliver reconciled review for work %s: %s", id, pa.Code(err))
 			}
 		}
