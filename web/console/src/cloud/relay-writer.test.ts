@@ -3770,3 +3770,16 @@ test("voice batch continuation keeps the exact reviewed task versions over Cloud
  assert.equal((await reader.fetch("/v1/voice/copilot-work",post(work))).status,200)
  assert.deepEqual(client.calls.pop(),["_machineRequest","mac-a","copilot-work-update",{work},"action"])
 })
+
+test("cloudProjectID encodes machine and project into base64url cloud id", async () => {
+  const { cloudProjectID } = await import("./cloud-client-contract.ts")
+  const { spellingOf } = await import("./relay-write-routes.ts")
+  const id = cloudProjectID("mac-1", "proj/alpha")
+  assert.ok(id.startsWith("cloud."))
+  const decoded = JSON.parse(Buffer.from(id.slice("cloud.".length), "base64url").toString("utf8"))
+  assert.deepEqual(decoded, ["mac-1", "proj/alpha"])
+  assert.equal(spellingOf({ op: "send", word: "send", session: "%1" }), "flat")
+  assert.equal(spellingOf({ op: "schedule-create", word: "schedule-create" }), "nested")
+  assert.equal(spellingOf({ op: "push-subscribe", word: "push-subscribe" }), "nested")
+  assert.equal(spellingOf({ op: "computer-read", word: "computer-status" }), "nested")
+})

@@ -36,580 +36,114 @@ import { authenticatedRefusalKey } from "./refusal-client.js"
 import { MAX_SQUAD_EVENT_CONVERSATIONS, MAX_SQUAD_SNAPSHOT_CONVERSATIONS, squadEventIDValid } from "../session/skill-event-bounds.ts"
 import { withPromptSuggestion } from "./prompt-suggestions.ts"
 import { SESSION_INVENTORY_ID, channelSegment } from "../legacy/js/net/client.js"
+import type {
+  CloudEvent,
+  CloudIdentity,
+  CloudReadClient,
+  CloudRow,
+  CloudSchedule,
+  CloudSchedules,
+  CloudSessions,
+  CloudSnippet,
+  CloudSnippets,
+  CloudTask,
+  CloudTasks,
+} from "./cloud-client-contract.js"
+import {
+  AbandonedRead,
+  CLOUD_AGENT_LIMIT,
+  CLOUD_SHELL_BYTES,
+  CLOUD_TRANSCRIPT_LIMIT,
+  FEATURE_WAIT_MS,
+  FRESHNESS_ONLY,
+  HEADER_CODES,
+  MACHINE_LACKS_WORD,
+  NotConnected,
+  PASS_SETTLE_MS,
+  QUESTION_RESTATE_MS,
+  RECONNECT_WAIT_MS,
+  REMEMBERED_COMMANDS_CUT,
+  RICH_MENU_FRESH_MS,
+  ROW_RESTATE_MS,
+  STATUS_MARKER_FRESH_S,
+  TRANSCRIPT_EXPECT_MS,
+  TRANSCRIPT_EXPECT_REREAD_MS,
+  TRANSCRIPT_LINE_REREAD_MS,
+  TRANSCRIPT_MAX_REUSE_MS,
+  UNANSWERED,
+  abandonable,
+  consoleRow,
+  descriptorObject,
+  failureCode,
+  headerReadDiagnostics,
+  historyCursor,
+  inventoryRowKeys,
+  json,
+  keyOf,
+  machineApp,
+  machineDescribed,
+  machineWordPending,
+  presentsEvery,
+  projectFileRoute,
+  projectOpsRoute,
+  projectTreeRoute,
+  projectUnifyRoute,
+  readFailureWord,
+  recordHeaderRead,
+  scheduleDetailID,
+  sessionAgent,
+  sessionShell,
+  squadEventConversations,
+  statusActivity,
+  taskList,
+  transcriptPage,
+  workV2HumanInterventionConversation,
+  workV2ItemActionID,
+  workV2ItemID,
+  workV2SessionTodosTerminal,
+  worktreeLifecycleProject,
+  type HeaderReadDiagnostic,
+  type PresentationWant,
+  type SeamRow,
+} from "./relay-read-helpers.ts"
 
-/** One machine and one of its sessions, as the relay's channels name them. */
-export interface CloudIdentity {
-  machine: string
-  session: string
+export type {
+  CloudEvent,
+  CloudIdentity,
+  CloudReadClient,
+  CloudRow,
+  CloudSchedule,
+  CloudSchedules,
+  CloudSessions,
+  CloudSnippet,
+  CloudSnippets,
+  CloudTask,
+  CloudTasks,
+  HeaderReadDiagnostic,
+  PresentationWant,
+  SeamRow,
 }
-
-/** A row as `CloudClient` holds it: the machine's own row, plus where it came from. */
-export type CloudRow = Record<string, unknown> & {
-  id?: string
-  machine?: string
-  session?: string
-  identity?: CloudIdentity
-  /** Native conversation binding, separate from the relay routing pair. */
-  sessionBinding?: SessionRow["identity"]
-}
-
-/** `CloudClient.sessions()`'s answer (`_sessionResponse`). */
-export interface CloudSessions {
-  sessions: CloudRow[]
-  at: number
-  scan: {
-    emptyAuthoritative?: boolean
-    recovering?: string[]
-    failures?: { machine: string; code: string }[]
-  }
-}
-
-/**
- * One task as the machine published it, plus the machine it came from.
- *
- * It is not a `TaskRow`: the machine cuts the record to the paths a viewer
- * reads before it goes out (`internal/transport/cloud/tasklist.go`
- * `cloudTaskFields`), so most of the contract's fields are simply not there.
- * Typed as what it is — an object with a machine on it — so nothing here reads
- * a field that was never sent.
- */
-export type CloudTask = Record<string, unknown> & { machine?: string }
-
-/** `CloudClient.tasks()`'s answer: every machine's rows, merged. */
-export interface CloudTasks {
-  tasks?: CloudTask[]
-}
-
-/** One schedule row as the machine's list answers it, plus the machine it came from. */
-export type CloudSchedule = Record<string, unknown> & { machine?: string }
-
-/**
- * `CloudClient.schedules()`'s answer: every machine's rows, merged, and — for
- * the `fresh` reading this seam makes — what the fan-out could not settle.
- *
- * `unanswered` is a machine that could have answered and did not, with its own
- * typed failure; `unconfirmed` is one that was never asked because its
- * descriptor has not arrived. Both matter here for one reason: the copied
- * client resolves as long as *some* machine answered, and a resolved answer
- * that is missing this machine's rows would be read as "this machine has none".
- */
-export interface CloudSchedules {
-  schedules?: CloudSchedule[]
-  at?: number
-  unanswered?: { machine?: string; label?: string; error?: unknown }[]
-  unconfirmed?: string[]
-}
-
-/** One snippet as the machine's list answers it, plus the machine it came from. */
-export type CloudSnippet = Record<string, unknown> & { machine?: string }
-
-/**
- * `CloudClient.snippets()`'s answer for one machine: its rows, and when they
- * were read.
- *
- * There is no `unanswered` here and there does not need to be. The account-wide
- * form of that read fans out and settles on the first reply, which is why the
- * schedule list has to check who did not answer; the form this seam makes names
- * one machine, asks that one, and throws its own failure — `cloud_read_
- * unavailable` for a machine nothing has told us about, `cloud_snippets_
- * unpublished` for one whose inventory carries no such field. Neither ever
- * resolves as an empty list, because "this machine has none" and "nobody answered"
- * are opposite facts and the sheet draws a different thing for each.
- */
-export interface CloudSnippets {
-  snippets?: CloudSnippet[]
-  at?: number
-}
-
-/** What `CloudClient.events()` hands a listener; only these fields are read. */
-export interface CloudEvent {
-  realign?: boolean
-  type: string
-  state?: string
-  machine?: string
-  identity?: Partial<CloudIdentity>
-  error?: unknown
-}
-
-/**
- * The part of the copied `CloudClient` this seam reads. Reads only: the writes
- * are `CloudWriteClient`, reached only through `relay-writer.ts`.
- */
-export interface CloudReadClient {
-  refreshSessionStatus?(machine: string, session: string, signal?: AbortSignal, options?: { fullReplyWindow?: boolean }): Promise<unknown>
-  readonly account?: string | null
-  readonly deviceID?: string | null
-  sendDiagnostic?(machine: string, data: Record<string, unknown>): Promise<unknown>
-  readonly ready?: boolean
-  readonly allowWrites?: boolean
-  /**
-   * `keepConnected`'s hook on every client it made (`cloud-boot.js`,
-   * `attach`): asked `"demand"`, it answers whether a connection is live or on
-   * its way — `true`; `false` when none will. A hidden page answers the same
-   * way: it keeps its connection. A retired client keeps it, which is what lets a
-   * read asked through one wake the loop instead of failing at once.
-   */
-  lifecycle?(reason: string): boolean
-  /** machine → the last inventory marker it published; present once one arrived. */
-  readonly sessionInventoryByMachine?: Map<string, unknown>
-  /** Content-free ss/ envelopes; the hosted Session list reads only these. */
-  readonly statusSnapshots?: ReadonlyMap<string, unknown>
-  /**
-   * Asks the relay to replay one retained ss/ row, the recovery the list uses
-   * for an event gap (`status-source.ts`). A read uses it for the one row it
-   * is pinned to (`coherentSession`); it resolves false when the row did not
-   * come, and never asks for a rich s/ row.
-   */
-  recoverStatusRow?(machineID: string, sessionID: string, snapshotGeneration: string): Promise<boolean>
-  /**
-   * machine → its last decrypted `orch/` snapshot. Read here only for
-   * `snapshot.app`'s `version` and `api_level` (`publishDescriptor`,
-   * internal/transport/cloud/publish.go), duck-typed: a machine from before
-   * those fields, or a copied client that keeps no such map, is unknown and
-   * says nothing, never zero.
-   */
-  readonly orchestratorSnapshots?: Map<string, unknown>
-  /** The machines whose own `orch/` envelope this client has opened (`cloud-client.js`). */
-  readonly orchestratorReceived?: ReadonlySet<string>
-  /**
-   * machine → the descriptor this browser remembered from an earlier
-   * connection, as `{ machine: { …, commands } }`
-   * (`machineDescriptors`/`_loadMachineDescriptors`, legacy/js/net/cloud-client.js).
-   * It is what decides a word before any snapshot has arrived, and its
-   * `commands` list was cut to the first 64 words on the way into storage, so
-   * it is read here for one thing only: to tell a word the machine does not
-   * answer from a word the cut never reached (`machineWordPending`).
-   *
-   * Duck-typed like `orchestratorSnapshots`: a copied client that keeps no
-   * such map says nothing, and nothing waits.
-   */
-  readonly machineDescriptors?: Map<string, unknown>
-  /**
-   * machine → the words it answered `unknown_command` to (`machineLacks`).
-   * One client's own memory, emptied when a descriptor arrives; a word in it
-   * is a machine that has itself said no, which is never waited for.
-   */
-  readonly machineLacks?: Map<string, unknown>
-  /**
-   * machine + NUL + session → the rich s/ row received while that detail is
-   * open (`status-client.js` `openDetail`), the only row here that carries a
-   * waiting question's options (`withOpenedMenu`).
-   */
-  readonly detailSnapshots?: ReadonlyMap<string, unknown>
-  /**
-   * The row a `sessions.row` answer carried, taken as its s/ envelope would
-   * be (`_applyAnsweredSessionRow`, legacy/js/net/cloud-client.js), unless an
-   * envelope for that row arrived after `_sessionRowMark` was read. Optional:
-   * a copied client older than the method waits for the s/ row as before.
-   */
-  _sessionRowMark?(machine: string, session: string): number
-  _applyAnsweredSessionRow?(machine: string, session: string, payload: unknown, mark: number): boolean
-  events(listener: (event: CloudEvent) => void): () => void
-  /** The current account rows, used here only to answer health for the chosen machine. */
-  machines?(): Promise<{
-    machines: { id: string; freshness: "current" | "stale" | "unknown" }[]
-    syncing: boolean
-    retryAfterMs: number
-  }>
-  sessions(): Promise<CloudSessions>
-  /**
-   * The dispatched work every machine on this account published, out of the
-   * `orch/` snapshots this client has already decrypted
-   * (`_allOrchestratorRows("tasks")`). Nothing is asked of any machine for it: the
-   * list rides on the machine descriptor, which arrives whether or not a page
-   * reads it.
-   *
-   * Optional for the same reason `pushKey` is: a copied client older than the
-   * method must be refused by name rather than throw where nobody is catching.
-   */
-  tasks?(): Promise<CloudTasks>
-  /**
-   * This account's schedules. `{ fresh: true }` is the only reading this seam
-   * makes, and not for freshness' sake: the retained `orch/` snapshot is where
-   * `schedules()` answers from otherwise, and this daemon does not put its
-   * schedules on it (`internal/transport/cloud/publish.go` carries `tasks` and
-   * not these), so the retained reading refuses `cloud_schedules_unpublished`
-   * forever. `fresh` asks each machine the word instead, which is the read the
-   * machine has always answered.
-   *
-   * It is also what makes the four writes reachable: the copied client finds
-   * which machine a schedule id belongs to by looking it up in the snapshot
-   * (`_scheduleMachine`), and `fresh` is what puts the rows there.
-   *
-   * Optional for the same reason `pushKey` and `tasks` are: a copied client
-   * older than the word must be refused by name rather than throw where
-   * nobody is catching.
-   */
-  schedules?(options?: { fresh?: boolean; machine?: string; signal?: AbortSignal }): Promise<CloudSchedules>
-  /**
-   * One machine's snippets. The identity names which — only its `machine` is
-   * read (`_snippetRequest`), and the session travels so that what is asked
-   * for is the machine the open session is on and not the first one in a
-   * snapshot.
-   *
-   * `{ fresh: true }` for the reason the schedule list asks it: the retained
-   * `orch/` snapshot is a first paint and not evidence, and a reconnect can
-   * hand back one older than the feature. Optional for the reason `pushKey`
-   * and `tasks` are: a copied client older than the word must be refused by
-   * name rather than throw where nobody is catching.
-   */
-  snippets?(identity?: CloudIdentity, options?: { fresh?: boolean }): Promise<CloudSnippets>
-  transcript(identity: CloudIdentity, phases?: unknown, demand?: { foreground?: boolean; signal?: AbortSignal }): Promise<unknown>
-  transcriptForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string }, signal?: AbortSignal, held?: TranscriptPage): Promise<unknown>
-  transcriptPageForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string }, before: number, signal?: AbortSignal, revision?: string): Promise<unknown>
-  readForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string },
-    word: string, fields: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
-  /**
-   * One provider subagent's conversation, and one background command's
-   * output: the session reads whose subject is a second id.
-   *
-   * These two are session reads, not machine reads. The machine decodes each
-   * body against an exact key set — `{type, session, agent, limit}`,
-   * `{type, session, shell, bytes}` (`internal/app/cloudops/ops.go`) — and
-   * answers on the session's own channel under `agent:<id>` / `shell:<id>`.
-   * `_machineRequest` adds a `request` and waits on the machine's reply
-   * channel, so the same words sent through it are a malformed read the
-   * machine can answer to nobody: the subagent pane sat on its skeleton for
-   * the whole read timeout, every time.
-   *
-   * The copied client asks each for a fixed window (`AGENT_LIMIT`,
-   * `SHELL_BYTES`); `CLOUD_AGENT_LIMIT` and `CLOUD_SHELL_BYTES` below are the
-   * same numbers, and a page asking for another window is refused by name.
-   *
-   * Optional for the reason `pushKey` is.
-   */
-  agent?(identity: CloudIdentity, agent: string, signal?: AbortSignal): Promise<unknown>
-  shell?(identity: CloudIdentity, shell: string): Promise<unknown>
-  /** The copied client's session reader, used for cursor pages without changing the client. */
-  _read?(identity: CloudIdentity, word: string, body: Record<string, unknown>, answer: string,
-    timeoutMs?: number, readOptions?: { signal?: AbortSignal }): Promise<unknown>
-  /**
-   * The application server key, as the machine's `push-key` read answers it.
-   *
-   * Optional because a copied client older than the word does not have it, and
-   * a page that reached that build must be refused by name rather than throw
-   * where nobody is catching. It is a read and not a write — asking is what
-   * mints the key, and nothing about a session changes — so it is answered
-   * here beside the transcript rather than in `relay-writer.ts`, where the
-   * three requests that follow it live.
-   */
-  pushKey?(): Promise<unknown>
-  /**
-   * One read of one machine, by the word the machine lists.
-   *
-   * The copied client has a method per word of the Swift console's vocabulary
-   * and none for a word that console never had — the whole work system and
-   * this daemon's Project catalog are such words.
-   * Rather than a method per word added to it, this is the generic underneath
-   * all of them (`_machineRequest`), and the reads carried through it get
-   * exactly what the named methods get: the machine's own capability gate
-   * before anything is sealed, the `unknown_command` a machine that lacks the
-   * word answers, and the `machineLacks` memory that stops the page asking it
-   * twice.
-   *
-   * It is called for every word this file carries, including the four the
-   * copied client does name, because those four pick their own machine —
-   * `board` asks the account for one — and this seam is reading one machine
-   * that was chosen before the console was drawn. One path, one gate, one
-   * machine.
-   *
-   * Optional for the reason `pushKey` is: a client without it is refused by
-   * name rather than throwing where nobody is catching.
-   */
-  _machineRequest?(machine: string, word: string, body: Record<string, unknown>, kind: "read" | "action", timeoutMs?: number, readOptions?: { signal?: AbortSignal }): Promise<unknown>
-  /** Resolve a Cloud-safe Project picker id to the machine-local Project id it names. */
-  _place?(value: unknown): { machine: string; id: string; path: string }
-}
-
-/**
- * How long a transcript answer is reused while its row shows only its status
- * line moving. The line is the assistant's own timer, and it moves on every
- * scan whether or not an entry was written: the Swift console measured 472
- * transcript reads in fourteen hours on one phone, 223 of them identical to the
- * read before (`session/transcript-requests.js`, `TRANSCRIPT_LINE_REREAD_MS`,
- * the same fifteen seconds).
- */
-export const TRANSCRIPT_LINE_REREAD_MS = 15_000
-
-/**
- * The copied client's words for "this machine does not have that word"
- * (`UNSUPPORTED_CODES` and `_unsupportedRefusal`, legacy/js/net/cloud-client.js).
- * The same three `machineNeedsUpdate` (core/src/refusal.ts) reads as "needs an
- * update"; this file only uses them to attach the machine's version.
- */
-const MACHINE_LACKS_WORD: ReadonlySet<string> = new Set(["unknown_command", "cloud_feature_unavailable", "cloud_machine_unsupported"])
-
-/**
- * The `conversation` filter of `/v1/squad/events` as the daemon reads it
- * (`squadEventConversations`, internal/transport/http/squad_events.go):
- * repeatable, each value comma-separated, duplicates once, at most
- * `MAX_SQUAD_EVENT_CONVERSATIONS` (`limit`; the batched snapshot read takes
- * `MAX_SQUAD_SNAPSHOT_CONVERSATIONS`). Null refuses the whole read.
- */
-export function squadEventConversations(values: readonly string[], limit = MAX_SQUAD_EVENT_CONVERSATIONS): string[] | null {
-  const out: string[] = []
-  for (const value of values) {
-    for (const id of value.split(",")) {
-      if (!squadEventIDValid(id)) return null
-      if (out.includes(id)) continue
-      out.push(id)
-      if (out.length > limit) return null
-    }
-  }
-  return out
-}
-
-/**
- * The chosen machine's Clawdline version and route level, out of the
- * `app` object of its live `orch/` snapshot. Each is present only when the
- * machine said it: absent is unknown, never zero.
- */
-export function machineApp(client: CloudReadClient, machine: string): { version?: string; api_level?: number } {
-  const snapshot = client.orchestratorSnapshots?.get?.(machine)
-  const app = typeof snapshot === "object" && snapshot !== null ? (snapshot as { app?: unknown }).app : undefined
-  if (typeof app !== "object" || app === null) return {}
-  const { version, api_level } = app as { version?: unknown; api_level?: unknown }
-  return {
-    ...(typeof version === "string" && version ? { version: version.slice(0, 64) } : {}),
-    ...(typeof api_level === "number" && Number.isInteger(api_level) && api_level >= 0 ? { api_level } : {}),
-  }
-}
-
-/**
- * Whether this page has opened `machine`'s own `orch/` envelope. A copied
- * client that does not say is taken to have: it never claims a version is
- * still coming.
- */
-export function machineDescribed(client: CloudReadClient, machine: string): boolean {
-  const received = client.orchestratorReceived
-  return !(received instanceof Set) || received.has(machine)
-}
-
-/**
- * How long a read waits for the chosen machine's own list of words before it
- * is asked or refused (`machineWordPending`). Registered as
- * `console.relay_feature_wait_seconds`.
- *
- * A page that has just opened holds the descriptor it remembered from last
- * time, and older clients cut that list to its first 64 words on the way
- * into storage while this daemon publishes 151 (`cloudops.Implemented()`). So
- * for the moment between the socket coming up and the first `orch/` envelope
- * being opened, a read of a word past the cut was refused by the page itself,
- * before anything was sent: measured from this machine's daemon log on
- * 2026-10-10, 11 of 21 read failures between 11:30 and 14:22 were
- * `cloud_feature_unavailable` with `stage=viewer_refused`, in bursts at 12:08,
- * 12:41 and 13:29, every one of them for `transcript` or
- * `work.v2.session-todos` — the two words the page reads first and the cut
- * does not reach.
- *
- * Five seconds gives the live descriptor a chance to arrive. If it does not,
- * a cut remembered list is still inconclusive: StatusCloudClient asks the
- * named machine and lets its signed answer decide.
- */
-export const FEATURE_WAIT_MS = 5_000
-
-/**
- * The words a remembered descriptor can hold: `descriptorCommands` in the
- * copied client keeps `value.slice(0, 64)`. A remembered list this long is one
- * that was cut, so it says nothing about the words past it — and a shorter one
- * is the whole truth, which is why a machine that really lacks a word is still
- * refused at once.
- */
-export const REMEMBERED_COMMANDS_CUT = 64
-
-/** An object that is not an array, which is what a descriptor is. */
-function descriptorObject(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null
-}
-
-/**
- * Whether this page is about to refuse itself a word on evidence that was cut
- * short, and the machine's own word list could still arrive.
- *
- * It mirrors the copied client's `_descriptorFor` and `_machineImplements`,
- * because what it has to answer is what that pair is about to answer and why:
- *
- * - a live `orch/` snapshot's descriptor is the machine's current word list,
- *   whole, so there is nothing to wait for — including when it carries no
- *   `commands` at all, which is a machine the client judges by platform;
- * - a word the machine itself answered `unknown_command` to is a fact, not a
- *   cut, so it is refused now as it is today;
- * - with nothing remembered the client answers "unknown", which it does not
- *   refuse, so again nothing waits;
- * - a remembered list that names the word answers "yes" — nothing waits;
- * - what is left is a remembered list that does not name the word. If the
- *   list is at the cut it is not evidence of anything and the live descriptor
- *   is worth waiting for; shorter than the cut, it is the whole list and the
- *   machine really does not answer the word.
- */
-export function machineWordPending(client: CloudReadClient, machine: string, word: string): boolean {
-  if (!machine || !word) return false
-  const snapshot = descriptorObject(client.orchestratorSnapshots?.get?.(machine))
-  if (snapshot && descriptorObject(snapshot.machine)) return false
-  const lacks = client.machineLacks?.get?.(machine) as { has?(word: string): unknown } | undefined
-  if (typeof lacks?.has === "function" && lacks.has(word)) return false
-  const remembered = descriptorObject(descriptorObject(client.machineDescriptors?.get?.(machine))?.machine)
-  const commands = remembered?.commands
-  if (!Array.isArray(commands) || commands.includes(word)) return false
-  return commands.length === REMEMBERED_COMMANDS_CUT
-}
-
-/** The copied client's `AGENT_LIMIT`: the entries one subagent read carries. */
-export const CLOUD_AGENT_LIMIT = 200
-/** The copied client's `TRANSCRIPT_LIMIT`: the entries one session read carries. */
-export const CLOUD_TRANSCRIPT_LIMIT = 200
-/** The copied client's `SHELL_BYTES`: the tail one background-command read carries. */
-export const CLOUD_SHELL_BYTES = 64 * 1024
-
-/**
- * The longest an answer is reused with nothing on its row moving at all. A
- * Swift Mac puts `transcript_signature` on the row and the page re-reads when
- * it changes; the Go daemon does not compute one (docs/records/cloud-wire-implementation-2026-09.md
- * §16.6). It puts `activity.reply_at` on the row instead, which moves when a
- * message or an answer lands and is sent without the activity clock's
- * coalescing, so an answer moves the row. Tool rows alone can still leave the
- * row still while the transcript grows; this is the bound on how stale that
- * can make the page.
- */
-export const TRANSCRIPT_MAX_REUSE_MS = 30_000
-
-/**
- * How long a pinned read waits for the rest of a pass when the page holds a
- * Session row newer than its marker (`coherentSession`). A pass is ten-odd
- * envelopes sent back to back, so its marker follows within milliseconds; a
- * pass the machine stopped sending is still refused after this.
- */
-export const PASS_SETTLE_MS = 2_000
-
-/**
- * How often, at most, a reader asks the machine to restate its rows because the
- * Session a person has open is not among them.
- *
- * A row is published when the machine has something to say about that Session
- * and restated on its Cloud status cadence; an idle Session's row is therefore
- * minutes old and arrives again only when that cadence comes round. A page that
- * does not hold it has nothing to draw the opened Session with, and used to
- * wait: measured on 2026-10-11, re-reading one from the relay's retained
- * channel took 19.6 seconds, with the pane saying "Reading this Session's
- * conversation" for all of it, while the conversation itself answered in 131 ms.
- * Asking the machine for its list instead put the row back in one second.
- */
-export const ROW_RESTATE_MS = 5_000
-
-/** How old a rich row's question may be and still be drawn: the status freshness window (`status-projection.ts`). */
-const RICH_MENU_FRESH_MS = 300_000
-/** How old an ss/ marker may be and still speak for the set (`status-projection.ts`, `STATUS_FRESH_MS`). */
-const STATUS_MARKER_FRESH_S = 300
-
-/**
- * How often an opened waiting Session with no question in hand asks the machine
- * to restate its rows: a little over the machine's own pass (five seconds), so
- * a restatement that arrived before the detail was open is asked for again
- * at the next one rather than half a minute later.
- */
-const QUESTION_RESTATE_MS = 6_000
-
-/**
- * How long, after this page did something to a session, every poll asks the
- * machine again until the transcript it answers has changed. A message just
- * typed is the turn the page is waiting to see (`session/pending.ts`); reusing
- * the answer from before it would hold the card at "the machine has it" for up to
- * `TRANSCRIPT_MAX_REUSE_MS` with the turn already written.
- */
-export const TRANSCRIPT_EXPECT_MS = 45_000
-
-/**
- * Inside `TRANSCRIPT_EXPECT_MS`, the machine is asked again when the row moved,
- * and otherwise at most this often. The page asks every two seconds while a
- * card is on its way (`session/transcript-follow.ts`); every one of those used
- * to be an envelope to the machine for 45 seconds after any write, whether or
- * not anything had been written. This is the page's old pace, so the card is
- * replaced no later than it was.
- */
-export const TRANSCRIPT_EXPECT_REREAD_MS = 4_000
-
-/**
- * How long a machine read waits for this page's own Cloud connection when it
- * is asked while that connection is renewing or reconnecting and `keepConnected`
- * says one is on its way; a press in that second used to fail at once as
- * `offline`.
- */
-export const RECONNECT_WAIT_MS = 10_000
-
-/**
- * Failures that mean nobody answered, rather than that somebody said no. They
- * reject the `fetch` the way a network failure does, so `ClawdlineClient`
- * reports a `TransportError`, which the console already draws as "away" and
- * not as a refusal (`core/src/refusal.ts`).
- */
-const UNANSWERED = new Set([
-  "offline",
-  "socket_error",
-  "cloud_starting",
-  "cloud_reconnecting",
-  "cloud_read_timeout",
-  "cloud_read_settled",
-])
-
-/** Row paths that move on every reading without making the transcript newer (`publish.go`), plus the line. */
-const FRESHNESS_ONLY: readonly (readonly string[])[] = [
-  ["line"],
-  ["source", "observed_at"],
-  ["closeability", "observed_at"],
-  ["closeability", "session_generation"],
-  ["closeability", "source", "observed_at"],
-]
-
-/** One thing this seam was asked, and how it answered. */
-export interface SeamRow {
-  at: number
-  method: string
-  path: string
-  /** `relay`: asked of the machine; `cache`: the last answer reused; `local`: answered here. */
-  answer: "relay" | "cache" | "local" | "refused" | "unanswered"
-  code?: string
-  /** The Cloud command a write was carried as. */
-  word?: string
-  /** From the request to its answer, for a write. */
-  ms?: number
-  /** The envelope a refusal names, `sender·seq`. */
-  ref?: string
-}
-
-/** Content-free stages of the two Session header reads, retained for one hour. */
-export interface HeaderReadDiagnostic {
-  at: number
-  operation: "todos" | "attention"
-  stage: "connection_unavailable" | "ask_started" | "answer_observed" | "caller_canceled" | "read_failed"
-  code: string
-  elapsed: "<1s" | "1-5s" | "5-15s" | ">15s"
-}
-
-const HEADER_DIAGNOSTIC_KEY = "clawdline.header-read-diagnostics.v1"
-const HEADER_DIAGNOSTIC_LIMIT = 24
-const HEADER_DIAGNOSTIC_AGE_MS = 60 * 60 * 1000
-const HEADER_CODES = new Set(["cloud_reconnecting", "cloud_not_carried", "cloud_read_abandoned", "offline", "cloud_failed", "cloud_read_unavailable", "cloud_read_timeout", "cloud_read_settled", "socket_error", "cloud_starting"])
-
-/** Revalidate stored data on every read, so malformed or older records cannot be copied. */
-export function headerReadDiagnostics(now = Date.now()): HeaderReadDiagnostic[] {
-  try {
-    const raw = JSON.parse(sessionStorage.getItem(HEADER_DIAGNOSTIC_KEY) || "[]") as unknown
-    if (!Array.isArray(raw)) return []
-    return raw.filter((row): row is HeaderReadDiagnostic => {
-      if (!row || typeof row !== "object") return false
-      const r = row as Record<string, unknown>
-      return Number.isFinite(r.at) && typeof r.at === "number" && r.at <= now && r.at > now - HEADER_DIAGNOSTIC_AGE_MS
-        && (r.operation === "todos" || r.operation === "attention")
-        && ["connection_unavailable", "ask_started", "answer_observed", "caller_canceled", "read_failed"].includes(String(r.stage))
-        && typeof r.code === "string" && (r.code === "none" || r.code === "other" || HEADER_CODES.has(r.code))
-        && ["<1s", "1-5s", "5-15s", ">15s"].includes(String(r.elapsed))
-    }).slice(-HEADER_DIAGNOSTIC_LIMIT).map((r) => ({ at: r.at, operation: r.operation, stage: r.stage, code: r.code, elapsed: r.elapsed }))
-  } catch { return [] }
-}
-
-function recordHeaderRead(row: HeaderReadDiagnostic): void {
-  try { sessionStorage.setItem(HEADER_DIAGNOSTIC_KEY, JSON.stringify([...headerReadDiagnostics(row.at), row].slice(-HEADER_DIAGNOSTIC_LIMIT))) }
-  catch { /* storage can be disabled without changing a read */ }
+export {
+  AbandonedRead,
+  CLOUD_AGENT_LIMIT,
+  CLOUD_SHELL_BYTES,
+  CLOUD_TRANSCRIPT_LIMIT,
+  FEATURE_WAIT_MS,
+  PASS_SETTLE_MS,
+  RECONNECT_WAIT_MS,
+  REMEMBERED_COMMANDS_CUT,
+  ROW_RESTATE_MS,
+  TRANSCRIPT_EXPECT_MS,
+  TRANSCRIPT_EXPECT_REREAD_MS,
+  TRANSCRIPT_LINE_REREAD_MS,
+  TRANSCRIPT_MAX_REUSE_MS,
+  headerReadDiagnostics,
+  machineApp,
+  machineDescribed,
+  machineWordPending,
+  presentsEvery,
+  squadEventConversations,
+  statusActivity,
 }
 
 export interface RelayReaderOptions {
@@ -687,14 +221,6 @@ interface OpenStream {
   handlers: StreamHandlers
   off: (() => void) | null
   queued: boolean
-}
-
-function inventoryRowKeys(value: unknown): ReadonlySet<string> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null
-  const ids = (value as { ids?: unknown }).ids
-  if (ids instanceof Set && [...ids].every((id) => typeof id === "string")) return ids as Set<string>
-  if (Array.isArray(ids) && ids.every((id) => typeof id === "string")) return new Set(ids)
-  return null
 }
 
 export class RelayReader {
@@ -3117,21 +2643,6 @@ export class RelayReader {
   }
 }
 
-/**
- * A carried read whose caller stopped waiting (its `AbortSignal` fired). Named
- * `AbortError`, as `fetch` names the same rejection; the machine may still
- * answer, and that late answer settles nothing on this page.
- */
-export class AbandonedRead extends Error {
-  readonly code = "cloud_read_abandoned"
-  readonly word: string
-  constructor(word: string) {
-    super(`cloud_read_abandoned: this page stopped waiting for the machine's ${word} answer`)
-    this.name = "AbortError"
-    this.word = word
-  }
-}
-
 function waitForTranscript(flight: TranscriptFlight, signal?: AbortSignal | null): Promise<TranscriptPage> {
   flight.callers++
   return abandonable(flight.promise, signal, "transcript", () => {
@@ -3139,322 +2650,3 @@ function waitForTranscript(flight: TranscriptFlight, signal?: AbortSignal | null
   })
 }
 
-function abandonable<T>(asked: Promise<T>, signal: AbortSignal | null | undefined, word: string,
-  onAbort?: () => void): Promise<T> {
-  if (!signal) return asked
-  if (signal.aborted) {
-    onAbort?.()
-    asked.catch(() => {})
-    return Promise.reject(new AbandonedRead(word))
-  }
-  return new Promise<T>((resolve, reject) => {
-    const aborted = () => {
-      onAbort?.()
-      asked.catch(() => {})
-      reject(new AbandonedRead(word))
-    }
-    signal.addEventListener("abort", aborted, { once: true })
-    asked.then(
-      (value) => { signal.removeEventListener("abort", aborted); resolve(value) },
-      (error: unknown) => { signal.removeEventListener("abort", aborted); reject(error) },
-    )
-  })
-}
-
-class NotConnected extends Error {
-  readonly code = "offline"
-  constructor() {
-    super("the relay connection is not up")
-  }
-}
-
-/** The two ids in `/v1/sessions/{session}/shells/{shell}`, decoded after splitting. */
-function sessionShell(path: string): { session: string; shell: string } | null {
-  const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "sessions" || parts[4] !== "shells") return null
-  try {
-    const session = decodeURIComponent(parts[3])
-    const shell = decodeURIComponent(parts[5])
-    return session && shell ? { session, shell } : null
-  } catch {
-    return null
-  }
-}
-
-/** The two ids in `/v1/sessions/{session}/agents/{agent}`, decoded after splitting. */
-function sessionAgent(path: string): { session: string; agent: string } | null {
-  const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "sessions" || parts[4] !== "agents") return null
-  try {
-    const session = decodeURIComponent(parts[3])
-    const agent = decodeURIComponent(parts[5])
-    return session && agent ? { session, agent } : null
-  } catch {
-    return null
-  }
-}
-
-/** A typed failure's code, as a machine that did not answer the list is named by. */
-/**
- * The Session reads a failure of which is reported to the machine
- * (`reportReadFailure`), by the route the page asked for, or null.
- */
-function readFailureWord(input: RequestInfo | URL, init?: RequestInit): { word: string; session: string | null; machine?: string } | null {
-  try {
-    const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase()
-    if (method !== "GET") return null
-    const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
-    const url = new URL(href, "http://relay.invalid/")
-    const path = url.pathname
-    if (path === "/v1/transcript") {
-      return { word: url.searchParams.has("before") ? "transcript_page" : "transcript", session: url.searchParams.get("session") }
-    }
-    if (path === "/v1/sessions") return { word: "session_list", session: null }
-    if (path === "/v1/orchestrator/schedules") return { word: "schedules", session: null,
-      machine: url.searchParams.get("machine") || undefined }
-    if (path === "/v1/personas") return { word: "personas", session: null,
-      machine: url.searchParams.get("machine") || undefined }
-    const todos = workV2SessionTodosTerminal(path)
-    if (todos) return { word: "session_todos", session: todos }
-    const info = /^\/v1\/sessions\/([^/]+)\/info$/u.exec(path)
-    if (info) return { word: "info", session: decodeURIComponent(info[1]!) }
-    return null
-  } catch {
-    return null
-  }
-}
-
-function failureCode(error: unknown): string {
-  const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined
-  return typeof code === "string" && code ? code : "unanswered"
-}
-
-/** The id in `GET /v1/orchestrator/schedules/{id}`, decoded after splitting. */
-function scheduleDetailID(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 5 || parts[1] !== "v1" || parts[2] !== "orchestrator" || parts[3] !== "schedules") return ""
-  try {
-    return decodeURIComponent(parts[4])
-  } catch {
-    return ""
-  }
-}
-
-/**
- * The Project id in `/v1/projects/{project}/worktrees`, or "" for any other
- * path. The refresh beside it (`/worktrees/refresh`) is a POST that runs
- * processes on the machine, so it is not this read and not this round.
- */
-function worktreeLifecycleProject(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 5 || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== "worktrees") return ""
-  try {
-    return decodeURIComponent(parts[3])
-  } catch {
-    return ""
-  }
-}
-
-/** One inventoried file under a Project, or the Project's inventory itself. */
-function projectFileRoute(path: string): { project: string; file?: string } | null {
-  const parts = path.split("/")
-  if ((parts.length !== 5 && parts.length !== 6) || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== "files") return null
-  try {
-    const project = decodeURIComponent(parts[3])
-    const file = parts[5] ? decodeURIComponent(parts[5]) : undefined
-    if (!project || parts.length === 6 && !/^[0-9a-f]{32}$/.test(file ?? "")) return null
-    return { project, ...(file ? { file } : {}) }
-  } catch { return null }
-}
-
-/** The Project a unify plan read names, or "" for any other path. */
-function projectUnifyRoute(path: string, suffix = "unify"): string {
-  const parts = path.split("/")
-  if (parts.length !== 5 || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== suffix) return ""
-  try { return decodeURIComponent(parts[3]) } catch { return "" }
-}
-
-/** `/v1/projects/{p}/ops`, `/ops/setup` or `/ops/{entry}`: the Ops reads (docs/ops-documents.md). */
-function projectOpsRoute(path: string): { project: string; entry: string } | null {
-  const parts = path.split("/")
-  if ((parts.length !== 5 && parts.length !== 6) || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== "ops") return null
-  try {
-    const project = decodeURIComponent(parts[3])
-    const entry = parts.length === 6 ? decodeURIComponent(parts[5]) : ""
-    return project && (parts.length === 5 || entry) ? { project, entry } : null
-  } catch { return null }
-}
-
-function projectTreeRoute(path: string): { project: string; file: boolean } | null {
-  const parts = path.split("/")
-  if ((parts.length !== 5 && parts.length !== 6) || parts[1] !== "v1" || parts[2] !== "projects" || parts[4] !== "tree" ||
-    parts.length === 6 && parts[5] !== "file") return null
-  try {
-    const project = decodeURIComponent(parts[3])
-    return project ? { project, file: parts.length === 6 } : null
-  } catch { return null }
-}
-
-/** The terminal in the exact Work v2 Session to-do list route. */
-function workV2SessionTodosTerminal(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "work" || parts[3] !== "v2" || parts[4] !== "session-todos") return ""
-  try {
-    return decodeURIComponent(parts[5])
-  } catch {
-    return ""
-  }
-}
-
-function workV2HumanInterventionConversation(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "work" || parts[3] !== "v2" || parts[4] !== "human-interventions") return ""
-  try {
-    const conversation = decodeURIComponent(parts[5])
-    return /^conversation:[0-9a-f-]{36}$/.test(conversation) ? conversation : ""
-  } catch {
-    return ""
-  }
-}
-
-/** The item id in the exact Work v2 single-item read route. */
-function workV2ItemID(path: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 6 || parts[1] !== "v1" || parts[2] !== "work" || parts[3] !== "v2" || parts[4] !== "items") return ""
-  try {
-    return decodeURIComponent(parts[5])
-  } catch {
-    return ""
-  }
-}
-
-function workV2ItemActionID(path: string, action: string): string {
-  const parts = path.split("/")
-  if (parts.length !== 7 || parts[1] !== "v1" || parts[2] !== "work" || parts[3] !== "v2" || parts[4] !== "items" || parts[6] !== action) return ""
-  try { return decodeURIComponent(parts[5]) } catch { return "" }
-}
-
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
-}
-
-/**
- * A relay row as the console's list takes it. The machine's own row is kept whole;
- * the relay's routing key stays as an explicit identity for actions such as
- * opening documents. `machine` also stays so the list can name the machine.
- */
-function consoleRow(row: CloudRow): SessionRow {
-  const { optimisticIdentity: _optimistic, ...rest } = row as CloudRow & { optimisticIdentity?: unknown }
-  return { ...rest, id: typeof row.id === "string" && row.id ? row.id : String(row.session ?? "") } as unknown as SessionRow
-}
-
-/**
- * The machine's published task list, as `/v1/orchestrator/tasks` would answer it.
- *
- * **This machine's rows only.** The copied client merges every machine's
- * `orch/` snapshot into one list, and a terminal id is a tmux pane name — two
- * machines both have a `%1`. A row from another machine would sit under whichever
- * session here happened to share its name, so the machine is the filter, as it
- * is for the session list (`snapshot`). The rows keep the `machine` the client
- * tagged them with, for the reason a session row does: a row read across the
- * relay is not on this machine and says so.
- *
- * `page`, `store` and `source` are answered rather than left out. The type says
- * they are there, and a field that is declared and absent is the kind of thing
- * that is discovered by something breaking. So: `store` is `unknown`, because
- * this page has not read the machine's task store and cannot say how fresh it
- * is; `source` is `stale`, which is the honest word for what this is — the
- * machine's published projection of each row,
- * with no reading of the other store behind it. It is not `current`, because
- * this console did not read the machine, and it is not `missing`, because the
- * rows are real. A page drawing this number now knows not to call it the whole
- * answer; and this is not a page — the machine publishes
- * the whole list a viewer can reach on its descriptor, bounded there, and this
- * hands that over whole, so there is no cursor to follow and no limit was
- * asked for. `fields` says `cloud` rather than `list` because the rows are the
- * machine's Cloud projection — nine paths (`internal/transport/cloud/tasklist.go`)
- * — and a reader that finds a field missing can see from the answer why.
- */
-function taskList(answer: CloudTasks, machine: string, at: number): TaskList {
-  const rows = (answer.tasks ?? []).filter((row) => row.machine === machine)
-  // Over, or still going, by the field the wire already decides it with rather
-  // than by a third copy of the state rule: a finished task carries
-  // `finishedAt`, and that is what holds its child's row in place while the
-  // tab is open (`legacy/js/view/derive.js` `taskShaping`).
-  const finished = rows.filter((row) => typeof row.finishedAt === "number" && row.finishedAt > 0).length
-  return {
-    at,
-    page: { cursor: 0, fields: "cloud", limit: 0, finished, unfinished: rows.length - finished },
-    store: "unknown",
-    source: { observed_at: at, provenance: "relay", freshness: "stale" },
-    tasks: rows as unknown as TaskRow[],
-  }
-}
-
-/** One Session a presentation read must title; an execution, when the reader knows it. */
-export interface PresentationWant { sessionID: string; executionGeneration?: string }
-
-/** Whether `rows` title every wanted Session (always, when nothing is named). */
-export function presentsEvery(rows: readonly { destination: SessionDestination }[],
-  expected: readonly PresentationWant[] | null | undefined): boolean {
-  if (!expected) return true
-  return expected.every((want) => rows.some((row) => row.destination.sessionID === want.sessionID &&
-    (want.executionGeneration === undefined || row.destination.executionGeneration === want.executionGeneration)))
-}
-
-/** A transcript answer as `/v1/transcript` would give it. */
-function transcriptPage(body: unknown, session: string): TranscriptPage {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    throw Object.assign(new Error("the machine's transcript answer is not an object"), { code: "bad_payload" })
-  }
-  // `nextAfter` is a byte cursor into the machine's own record, for a page that
-  // reads the daemon directly; over the relay the transcript is this seam's
-  // held answer, so the cursor is not passed on (see the `after=` refusal).
-  const { optimisticIdentity: _identity, nextAfter: _after, ...page } = body as Record<string, unknown>
-  if (page.id !== undefined && page.id !== session) {
-    throw Object.assign(new Error("the transcript answer names another Session"), { code: "bad_payload" })
-  }
-  return {
-    ...page,
-    id: typeof page.id === "string" && page.id ? page.id : session,
-    entries: Array.isArray(page.entries) ? page.entries : [],
-    signature: typeof page.signature === "string" ? page.signature : "",
-    evidence: typeof page.evidence === "string" ? page.evidence : "transcript",
-  } as TranscriptPage
-}
-
-function historyCursor(value: string | null | undefined): number {
-  if (!value || !/^[1-9][0-9]*$/.test(value)) return 0
-  const cursor = Number(value)
-  return Number.isSafeInteger(cursor) ? cursor : 0
-}
-
-/** A row with the fields that move on every reading taken out, as one comparable string. */
-/**
- * The activity a row drawn from its signed ss/ status carries: the status's
- * `last_movement_at` and `last_reply_at` (machine seconds) as the row's
- * `activity`, or nothing when the status has no movement time. Without it a
- * row recovered from the pinned list never moved when an answer landed, so an
- * open conversation waited for the held transcript's 30-second reuse bound.
- */
-export function statusActivity(data: { last_movement_at?: unknown; last_reply_at?: unknown } | undefined): { activity?: { known: true; at: number; reply_at?: number } } {
-  const at = Number(data?.last_movement_at)
-  if (!Number.isSafeInteger(at) || at <= 0) return {}
-  const reply = Number(data?.last_reply_at)
-  return { activity: { known: true, at, ...(Number.isSafeInteger(reply) && reply > 0 ? { reply_at: reply } : {}) } }
-}
-
-function keyOf(row: CloudRow): string {
-  const copy = structuredClone(row) as Record<string, unknown>
-  for (const path of FRESHNESS_ONLY) remove(copy, path)
-  return JSON.stringify(copy)
-}
-
-function remove(object: Record<string, unknown>, path: readonly string[]): void {
-  if (path.length === 1) {
-    delete object[path[0]]
-    return
-  }
-  const child = object[path[0]]
-  if (child && typeof child === "object" && !Array.isArray(child)) remove(child as Record<string, unknown>, path.slice(1))
-}

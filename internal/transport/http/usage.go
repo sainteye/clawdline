@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 )
 
 var usageByServer sync.Map // *Server -> *app.UsageLedger
@@ -67,11 +67,6 @@ func (s *Server) usageDiagnostics() *contract.UsageDiagnostics {
 	return out
 }
 
-// usageID is what a usage route accepts as an id: a conversation, a task or
-// an item id is letters, digits and `-`, `_`, `.`. Anything else is refused
-// before it reaches a query or a file name.
-var usageID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
-
 // usageRoute is GET /v1/usage/{sessions,tasks,items}/<id> (docs/token-ledger.md
 // "What a person and a session see"), GET /v1/usage/compare-compaction and
 // GET /v1/usage/compare-handoff. The gate lets a paired device and this
@@ -107,7 +102,7 @@ func (s *Server) usageRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, id := parts[0], parts[1]
-	if !usageID.MatchString(id) || strings.Contains(id, "..") {
+	if !cloudvocab.ValidUsageID(id) {
 		writeRefusal(w, http.StatusBadRequest, "bad_request",
 			"An id is letters, digits, '-', '_' and '.', at most 200 of them.")
 		return

@@ -22,6 +22,7 @@ import (
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/productcopy"
 )
 
@@ -88,8 +89,8 @@ const (
 	// the orchestrator door would have left a person on their phone wearing
 	// the script's exemption. Neither door is one a person needs, and taking
 	// both away is the whole of what this header may do.
-	actorHeader = "X-Clawdline-Actor"
-	actorDevice = "device"
+	actorHeader = cloudvocab.ActorHeader
+	actorDevice = cloudvocab.ActorDevice
 )
 
 // judgedAsDevice is whether this request asked not to be the machine.
