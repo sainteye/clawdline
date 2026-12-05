@@ -270,6 +270,23 @@ func TestWorkReceiptOnlyItsOwnKeyIsPreparing(t *testing.T) {
 	}
 }
 
+func observeBridgeRootOpening(t *testing.T, broker *orchestrator.Broker) func() {
+	t.Helper()
+	opened := make(chan struct{})
+	broker.AssistantRootChanged = func(context.Context, string) error {
+		close(opened)
+		return nil
+	}
+	return func() {
+		t.Helper()
+		select {
+		case <-opened:
+		case <-time.After(5 * time.Second):
+			t.Fatal("detached Root launch did not finish")
+		}
+	}
+}
+
 func TestRootWorkReceiptKeepsTheAcceptedAssignmentAfterLaunchFailure(t *testing.T) {
 	bridge, broker, _, _, q, launcher := newBridgeFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -281,6 +298,7 @@ func TestRootWorkReceiptKeepsTheAcceptedAssignmentAfterLaunchFailure(t *testing.
 		<-release
 		return errors.New("injected terminal launch failure")
 	}
+	awaitOpening := observeBridgeRootOpening(t, broker)
 	q.Choice.Mode = pa.DispatchModeRoot
 	link, err := bridge.Dispatch(ctx, q)
 	if err != nil || link.State != pa.WorkAccepted {
@@ -300,19 +318,10 @@ func TestRootWorkReceiptKeepsTheAcceptedAssignmentAfterLaunchFailure(t *testing.
 		t.Fatalf("Root replay: %+v %v", replay, err)
 	}
 	release <- struct{}{}
-	for {
-		root, err := broker.RootAssignmentByID(ctx, link.TaskID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if root.State == orchestrator.AssignmentFailed {
-			break
-		}
-		select {
-		case <-time.After(time.Millisecond):
-		case <-ctx.Done():
-			t.Fatal("Root launch failure was not recorded")
-		}
+	awaitOpening()
+	root, err := broker.RootAssignmentByID(ctx, link.TaskID)
+	if err != nil || root.State != orchestrator.AssignmentFailed {
+		t.Fatalf("Root launch failure was not recorded: %+v %v", root, err)
 	}
 	got, err = bridge.Receipt(ctx, q.Actor, q.Command.IdempotencyKey)
 	if err != nil || got.State != WorkReceiptAccepted || got.TaskID != link.TaskID || got.Link == nil || got.Link.State != pa.WorkFailed || launcher.calls.Load() != 1 {
@@ -398,11 +407,13 @@ func (r *mirroredRootRepo) Commit(ctx context.Context, m Mutation) (pa.Receipt, 
 func TestSyncRootDeliveryRetriesNonOwnerSettlementWithoutDuplicatingOwnerResult(t *testing.T) {
 	bridge, broker, repo, _, q, _ := newBridgeFixture(t)
 	ctx := t.Context()
+	awaitOpening := observeBridgeRootOpening(t, broker)
 	q.Choice.Mode = pa.DispatchModeRoot
 	link, err := bridge.Dispatch(ctx, q)
 	if err != nil {
 		t.Fatal(err)
 	}
+	awaitOpening()
 	a, err := broker.RootAssignmentByID(ctx, link.TaskID)
 	if err != nil || a.BotOwner == nil {
 		t.Fatalf("root assignment: %+v %v", a, err)
@@ -471,11 +482,13 @@ func TestRootSettlementToleratesDeletedMirrorOrOwner(t *testing.T) {
 	t.Run("deleted mirror does not block owner delivery", func(t *testing.T) {
 		bridge, broker, repo, _, q, _ := newBridgeFixture(t)
 		ctx := t.Context()
+		awaitOpening := observeBridgeRootOpening(t, broker)
 		q.Choice.Mode = pa.DispatchModeRoot
 		link, err := bridge.Dispatch(ctx, q)
 		if err != nil {
 			t.Fatal(err)
 		}
+		awaitOpening()
 		a, err := broker.RootAssignmentByID(ctx, link.TaskID)
 		if err != nil || a.BotOwner == nil {
 			t.Fatalf("root assignment: %+v %v", a, err)
@@ -505,11 +518,13 @@ func TestRootSettlementToleratesDeletedMirrorOrOwner(t *testing.T) {
 	t.Run("deleted owner still settles remaining mirrored holder during ReconcileRoot", func(t *testing.T) {
 		bridge, broker, repo, _, q, _ := newBridgeFixture(t)
 		ctx := t.Context()
+		awaitOpening := observeBridgeRootOpening(t, broker)
 		q.Choice.Mode = pa.DispatchModeRoot
 		link, err := bridge.Dispatch(ctx, q)
 		if err != nil {
 			t.Fatal(err)
 		}
+		awaitOpening()
 		a, err := broker.RootAssignmentByID(ctx, link.TaskID)
 		if err != nil || a.BotOwner == nil {
 			t.Fatalf("root assignment: %+v %v", a, err)

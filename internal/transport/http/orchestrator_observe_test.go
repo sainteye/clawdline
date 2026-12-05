@@ -24,11 +24,11 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	release := make(chan struct{})
-	defer close(release)
+	entered, release := make(chan struct{}), make(chan struct{})
 	b := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Dir: dir,
 		Fault: func(pass int64) {
 			if pass == 2 {
+				close(entered)
 				<-release
 			}
 		}}
@@ -49,8 +49,21 @@ func TestHealthSaysTheBeatStalled(t *testing.T) {
 		t.Fatalf("a daemon with no beat started reads %+v", h)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go b.Run(ctx, 20*time.Millisecond, nil)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		b.Run(ctx, 20*time.Millisecond, nil)
+	}()
+	defer func() {
+		cancel()
+		close(release)
+		<-stopped
+	}()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("second heartbeat never entered its blocking fixture")
+	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		h := read()

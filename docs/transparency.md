@@ -1466,3 +1466,7 @@ conditions still name the scope required by the underlying operations.
 The standing Bot prompt was shortened to stay within the existing budget.
 The reviewed conditions for the chat surface, conversation reset and
 workspace permissions describe the same behavior in both languages.
+Either original Bot participant can follow up on a finished exchange. The
+English and Taiwan Traditional Chinese card records the checks for both
+Bot identities, conversations and Projects, and the scope of the quoted
+exchange history.

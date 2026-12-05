@@ -5670,7 +5670,7 @@
     "internal/adapters/projectassistantacp/installation_grok.go": "3da0718173665eb19e4e9ffa8384db06bd94b92906da5cd736a9298c4f8b7a66",
     "internal/adapters/projectassistantacp/installation_isolation.go": "fe1f6cc473bad47d57f327da4f7ba2f61d7fe10989b8fe39fbb8fbe2bf4d863c",
     "internal/adapters/projectassistantacp/login_profiles.go": "6983a9dcfc6c0e5522779f6bcab175b5aa493339ee46122c8e2bc968490eaf5c",
-    "internal/adapters/projectassistantacp/mcp.go": "74bb4460b049c8c0e78d42ebc080deb22c440f26e5592f230ed44abe6b09a860",
+    "internal/adapters/projectassistantacp/mcp.go": "f967ecd10b88a01b74ef4f31733e4d3d8649ec13de2392649d91cc6b2483f648",
     "internal/adapters/projectassistantacp/mcp_charter_lead.go": "4c2f0809c4d331c2414423a99eeafba560d25a83e4489af1ac697b77880a2cde",
     "internal/adapters/projectassistantacp/mcp_devserver_publication.go": "f9a4a033dc98823e871f5e6003a3af8ffc46ae9889191a347482795ff74ccb9c",
     "internal/adapters/projectassistantacp/mcp_devservers.go": "f80014cabe3b4e96fe936e7c6a964fca6fb9921a27f7f34b3ccd4526b39826ad",
@@ -5684,7 +5684,7 @@
     "internal/adapters/projectassistantacp/permission_action.go": "a653cfb5941e059ee8b76fb896c3677474ab3201b9ac55619501d111ff92b543",
     "internal/adapters/projectassistantacp/process.go": "932e133a7b94de9e73e4f9472b4ad4526ca318c9db8bccc73bf40b883caefcc1",
     "internal/adapters/projectassistantacp/routine_schema.go": "b2f1377c4621d557f10fc0981e0f682e0f741e0f42136e7f3bd7d8582d0f6490",
-    "internal/adapters/projectassistantacp/session_configuration.go": "c43e873d2721e8cf0365d1467baf19ee08c6dd977ad2fe752d23adb3acce77c2",
+    "internal/adapters/projectassistantacp/session_configuration.go": "7fd8769961dacea426de1a24972c7ce80974d55d5e264cdf8654e88c9f36e989",
     "internal/adapters/projectassistantacp/tcp.go": "7e6752c2f4ae6c7ace382853ebf0ae257bf10278a909a16ae0603c548522b30a",
     "internal/adapters/projectassistantacp/tcp_darwin.go": "a2bce0740704ba649ce41fcd7198d3e956273fb0725c52cf837eebb09fb05616",
     "internal/adapters/projectassistantacp/tcp_linux.go": "9848170c19f9cae199b6bf234ba47bfdd69020b6c46beb555aa23570a0f1990b",
@@ -5715,7 +5715,7 @@
     "internal/adapters/projectassistantstore/background_tasks.go": "5ec0932c9d7a15bbf277c06f9785b078ae83f22d27970f2329120d1097b9e6eb",
     "internal/adapters/projectassistantstore/charter_bot_playbooks.go": "f07d00c2624a934712af9b5a4bffdb911d322732a48e04cca89fcb2e91c99a6b",
     "internal/adapters/projectassistantstore/charter_lead.go": "9ea6b77fc82156fc8b0e6536c1af25638556aadad12d8325548bdea96cb3ee33",
-    "internal/adapters/projectassistantstore/collaboration.go": "079a39ee014e2a36287236d467f408b08c4a72277d81899763c8b1c6135ce8f5",
+    "internal/adapters/projectassistantstore/collaboration.go": "e5814cf1dac5eae1f1172130e90074b36cc940c28b7f2d3385eddae28abb7831",
     "internal/adapters/projectassistantstore/decisions_withdraw.go": "396292a96ba9477e96023726a05d150960e11ae63a508cd4e56ebd21c32a90e0",
     "internal/adapters/projectassistantstore/dream.go": "0124fad2cded3c4f1ac068648c21183317626d4ecb158b2b96a521b04a8abe85",
     "internal/adapters/projectassistantstore/fallback.go": "df2644923ed8eaa844a625f6c7fba713002f81d3ee64dc196dc5b5439b1e73e5",
@@ -5776,7 +5776,7 @@
     "internal/app/owned_context.go": "e509fed28f92238ee7095e992f4e99ea8fb6c5ba86d9060c3b7bfa8644c05bfd",
     "internal/app/projectassistant/artifact_titles.go": "17b45f2bd68c73f5f323822ca753035dfb0b526fd126658a69089d355ab7d342",
     "internal/app/projectassistant/attempt.go": "35e890094c340f77ffee8bbfc92a6894273301b59713647bfcd17c1eccea70b7",
-    "internal/app/projectassistant/collaboration.go": "118f46190a6ab26a767b454fcd1c66839280ef07ed223b94237c2b6476328d6c",
+    "internal/app/projectassistant/collaboration.go": "b850ae1a842dac3378fc251801ede6bbf8293950127225b5d9fb97339aead4e6",
     "internal/app/projectassistant/configuration.go": "39df67333a7764f211f57d430aad5b54863bd1854a78ac5025f5155189d77e4b",
     "internal/app/projectassistant/decisions.go": "fb2d406ee1e99b38701e636fcd95be0aa9a5870e90100629300d527f52f0f15b",
     "internal/app/projectassistant/devservers.go": "2a19527d6f761db0671724814146be097b722bfda64706181a8dbd3b843fab91",
@@ -5822,7 +5822,7 @@
     "internal/domain/projectassistant/charter.go": "5e419b8c4b635617c019044fe410f9141ece5fdf345aa1c7e285f9ffd82b76c6",
     "internal/domain/projectassistant/charter_playbooks.go": "ddf166065359f05dabd39efd11e151f3cd95320e366c9fe7a3217302f3a89388",
     "internal/domain/projectassistant/charter_workflow.go": "dd9318092764b9a0abd34c1e7555ff6fcca42dbaa570d49880cff82678b5c349",
-    "internal/domain/projectassistant/collaboration.go": "061c875b80ffd5c6fe0293dd8849b57faf15b62113c3085948835c46771e90c6",
+    "internal/domain/projectassistant/collaboration.go": "167057ccc9d6a48ed5b8247d9bfcdad2197ceec46f1acacc4dcd006dec39fe00",
     "internal/domain/projectassistant/dream.go": "f78bdb3b568fa0c9677a650240e2b4e8e03e0b22ea74e457b4204744930e1e52",
     "internal/domain/projectassistant/fallback.go": "f3e60fc02765d1fcc8bbe6c1695541329e96e7d1efd5624d49128dd4c0b7a87c",
     "internal/domain/projectassistant/inputs.go": "542e6cf26f976ff7a1ed6478e736b6dcabed3f986c8f9f7b15d77e937932e940",
@@ -5910,8 +5910,8 @@
     "web/console/src/project-assistants/BackgroundTasks.tsx": "98b80ef33848d79040fbe2bcbf73c56a0d3b1c23c2eaf140d4e1e5fa4381b5c3",
     "web/console/src/project-assistants/BotSettings.tsx": "2436eb7080e3a799fe1e318e213bd1b468489827fc5344495d4398786569d382",
     "web/console/src/project-assistants/BotVoicePanel.tsx": "c7a6a399179cc03704bf5c7295841b521d34887dc149aadb45c30f1aeedc281c",
-    "web/console/src/project-assistants/Chat.tsx": "3824a409d3e7bf97d85b07e26950532e7977c65fc69337ef46f402139d183079",
-    "web/console/src/project-assistants/ChatRows.tsx": "f024ade66cd86acc69d8f132a3a47c9e67a096e564bcea2bc17a126395cf7f21",
+    "web/console/src/project-assistants/Chat.tsx": "bafdbc8347d5601573f911721eed08de047e877da1a1a35b91bb93b723bdf54f",
+    "web/console/src/project-assistants/ChatRows.tsx": "b9d9c36ed0a44f3d8a49258ca7fcd8ea441ec60f347629db6e8dc5a1efc1eae2",
     "web/console/src/project-assistants/DecisionCard.tsx": "1899efed06990e35e769b85718082b55c8abb4a2eb6ed448b895fcb35a2b3267",
     "web/console/src/project-assistants/DevServers.tsx": "6b437b7b6263bf63c59e6d5d816096e1a98c5389f3aeca4c43172b9f427992e2",
     "web/console/src/project-assistants/ExchangePanel.tsx": "e5fd8e9bd7ecfedd46b033f9f870f15d0e583d5249b1f25d2c02e693846475b9",
@@ -5972,8 +5972,8 @@
     "web/console/src/voice-work/runtime.ts": "a6430b11883766ff1f41eb0b78cea36a6600a6713b7466fce0ef6a386fa20fa7"
   },
   "copyChecks": {
-    "en": "46a4298fe8972bc976322a20a360bd1d743382125be834ac372ad7343047578e",
-    "zh-Hant": "56322bd75ac9e7a8595c4a6859d7c7f64af031a8fb9f7ebe80eeb2fbec9db2f9"
+    "en": "860b2da801c572c907cd91b70af17125b30bb4daf295f7d865932d1170bcae61",
+    "zh-Hant": "f07922ca06285bf6f2bb1bfafc8b78e591ccb0e25605682e8299746f61b5a6ea"
   },
-  "reviewedCommit": "c5e2091474b8bf5b97e464683e2e167d612ca634"
+  "reviewedCommit": "64c1c60b5eeee5da3e8cbcf0150c5b177d7d3bd3"
 }
