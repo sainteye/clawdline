@@ -1,11 +1,11 @@
-// Package retryonce provides single-flight lazy initialization that caches
-// successes and explicit permanent errors without latching transient failures.
+// Package retryonce provides lazy initialization that caches successes and
+// explicit permanent errors without latching transient failures.
 //
 // Plain sync.Once remembers a one-off I/O error, timeout, or transient ENOMEM
-// for the rest of the process lifetime. Once[T] and Keyed[K, T] run the
-// initializer under single-flight exclusion, keep the result only when it
-// succeeds or returns a Permanent error, and allow subsequent callers to retry
-// after any transient failure or panic.
+// for the rest of the process lifetime. Once[T] and Keyed[K, T] serialize
+// initialization attempts with a mutex, publish settled results through an
+// immutable atomic.Pointer for lock-free reads, and leave transient errors or
+// panics unsettled so subsequent attempts can retry.
 package retryonce
 
 import (
@@ -39,35 +39,39 @@ func IsPermanent(err error) bool {
 	return errors.As(err, &target)
 }
 
+type settled[T any] struct {
+	val T
+	err error
+}
+
 // Once initializes a value of type T at most once upon success or an explicit
 // permanent error. Transient errors and panics are not latched.
 //
+// All methods (Do, Value, Set, Reset) are safe for concurrent use.
 // The zero value is ready for use and must not be copied after first use.
 type Once[T any] struct {
-	done atomic.Bool
-	mu   sync.Mutex
-	val  T
-	err  error
+	res atomic.Pointer[settled[T]]
+	mu  sync.Mutex
 }
 
-// Do returns the cached result if already settled, or executes fn under
-// single-flight exclusion. Concurrent callers wait for the active attempt;
-// if fn returns a transient error, waiting callers observe that error and the
-// next caller retries.
+// Do returns the cached result if already settled, or executes fn while
+// holding the mutex so at most one attempt runs at a time. Concurrent callers
+// wait for the active attempt; if it succeeds or returns a Permanent error,
+// waiters receive that cached result without calling fn. If it returns a
+// transient error or panics, the next waiter acquires the lock and runs a
+// fresh attempt.
 func (o *Once[T]) Do(fn func() (T, error)) (T, error) {
-	if o.done.Load() {
-		return o.val, o.err
+	if r := o.res.Load(); r != nil {
+		return r.val, r.err
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.done.Load() {
-		return o.val, o.err
+	if r := o.res.Load(); r != nil {
+		return r.val, r.err
 	}
 	v, err := fn()
 	if err == nil || IsPermanent(err) {
-		o.val = v
-		o.err = err
-		o.done.Store(true)
+		o.res.Store(&settled[T]{val: v, err: err})
 		return v, err
 	}
 	var zero T
@@ -76,39 +80,31 @@ func (o *Once[T]) Do(fn func() (T, error)) (T, error) {
 
 // Value returns the cached value when initialization succeeded without error.
 func (o *Once[T]) Value() (T, bool) {
-	if !o.done.Load() {
+	r := o.res.Load()
+	if r == nil || r.err != nil {
 		var zero T
 		return zero, false
 	}
-	if o.err != nil {
-		var zero T
-		return zero, false
-	}
-	return o.val, true
+	return r.val, true
 }
 
 // Set marks o as succeeded with v, skipping future fn calls.
 func (o *Once[T]) Set(v T) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.val = v
-	o.err = nil
-	o.done.Store(true)
+	o.res.Store(&settled[T]{val: v})
 }
 
 // Reset clears any cached value or permanent error so the next Do runs again.
 func (o *Once[T]) Reset() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	var zero T
-	o.val = zero
-	o.err = nil
-	o.done.Store(false)
+	o.res.Store(nil)
 }
 
 // Keyed manages an independent Once[T] per comparable key so distinct keys
-// initialize concurrently without blocking one another while duplicate callers
-// for the same key share one single-flight attempt.
+// initialize concurrently without blocking one another while concurrent callers
+// for the same key serialize on that key's Once.
 //
 // The zero value is ready for use and must not be copied after first use.
 type Keyed[K comparable, T any] struct {
@@ -140,6 +136,9 @@ func (k *Keyed[K, T]) Value(key K) (T, bool) {
 }
 
 // Delete removes key's entry so a subsequent Do initializes it fresh.
+// Callers must ensure no Do for key is in flight when calling Delete (for
+// example, during test cleanup or after the key's owner has shut down), as an
+// in-flight Do still holds a reference to the removed slot.
 func (k *Keyed[K, T]) Delete(key K) {
 	k.entries.Delete(key)
 }

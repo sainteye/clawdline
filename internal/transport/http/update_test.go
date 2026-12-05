@@ -269,3 +269,112 @@ func TestUpdateCheckerRetriesAfterTransientExecutableFailure(t *testing.T) {
 		t.Fatalf("os.Executable calls = %d, want 2 (1 transient failure + 1 cached success)", exeCalls.Load())
 	}
 }
+
+func TestRunUpdateCheckStartsReleaseRunnerAfterTransientProbeFailure(t *testing.T) {
+	dir := t.TempDir()
+	base := t.TempDir()
+	layout := install.NewLayout(filepath.Join(base, "root"), filepath.Join(base, "bin"))
+	relDir := layout.ReleaseDir("v0.10.0")
+	if err := os.MkdirAll(filepath.Join(relDir, "dist"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(relDir, "clawdline")
+	if err := os.WriteFile(exe, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	commit := strings.Repeat("b", 40)
+	if err := os.WriteFile(filepath.Join(relDir, "dist", "BUILD.json"), []byte(`{"stamp":"`+commit+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := layout.SwitchCurrent("v0.10.0"); err != nil {
+		t.Fatal(err)
+	}
+
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("x"))
+	m, _ := json.Marshal(release.Manifest{
+		Version: "v0.11.0", Commit: commit, Channel: "stable",
+		Artifacts: []release.Artifact{{OS: "linux", Arch: "amd64", Kind: release.KindDaemon, Name: "a.tar.gz", URL: "http://127.0.0.1:1/a.tar.gz", Size: 1, SHA256: hex.EncodeToString(sum[:])}},
+	})
+	sig, _ := json.Marshal([]release.Signature{release.Sign(m, priv)})
+	var releaseHits atomic.Int32
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest/manifest.json":
+			releaseHits.Add(1)
+			_, _ = w.Write(m)
+		case "/latest/manifest.sig.json":
+			_, _ = w.Write(sig)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(host.Close)
+
+	var hostedHits atomic.Int32
+	hosted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hostedHits.Add(1)
+		_, _ = w.Write([]byte(`{"stamp":"` + strings.Repeat("f", 40) + `"}`))
+	}))
+	t.Cleanup(hosted.Close)
+
+	origExe, origEnv, origRetry := updateExecutablePath, updateDefaultEnv, updateProbeRetryInterval
+	t.Cleanup(func() {
+		updateExecutablePath = origExe
+		updateDefaultEnv = origEnv
+		updateProbeRetryInterval = origRetry
+	})
+	updateProbeRetryInterval = 5 * time.Millisecond
+
+	var exeCalls atomic.Int32
+	updateExecutablePath = func() (string, error) {
+		if exeCalls.Add(1) <= 2 {
+			return "", os.ErrPermission
+		}
+		return filepath.Join(layout.Current, "clawdline"), nil
+	}
+	updateDefaultEnv = func(cfgDir string) (updater.Env, error) {
+		return updater.Env{
+			Layout: layout, StateDir: cfgDir, GOOS: "linux", GOARCH: "amd64",
+			Keys: []ed25519.PublicKey{pub}, Client: host.Client(), Now: time.Now, ReleaseURL: host.URL + "/latest",
+		}, nil
+	}
+
+	s := &Server{
+		cfg:    config.Config{Dir: dir},
+		update: &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: commit} }},
+	}
+
+	// While probes fail transiently, update/apply returns 503 (retryable) rather than 409 not_a_release_install.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/update/apply", nil)
+	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
+	s.updateApplyRoute(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("apply during transient probe failure = %d %s, want 503", rec.Code, rec.Body)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.runUpdateCheck(ctx)
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for releaseHits.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	if releaseHits.Load() == 0 {
+		t.Fatalf("release updater background check never started after transient probe failures (exeCalls=%d)", exeCalls.Load())
+	}
+	if hostedHits.Load() != 0 {
+		t.Fatalf("hosted BUILD.json checker ran %d times on a release install", hostedHits.Load())
+	}
+}

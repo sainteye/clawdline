@@ -41,8 +41,8 @@ func TestRoutineProgressForgetIsAtomicAndCannotResurrect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defs, _, err = s.Routines(testContext, b.Key)
-	if err != nil || defs[0].Progress != "" || defs[0].Version != 2 || defs[0].ProgressRevision != 2 {
-		t.Fatal("forget retained note", defs, err)
+	if err != nil || defs[0].Progress != "" || defs[0].Version != 2 || defs[0].DefinitionVersion != 1 || !defs[0].DefinitionRevisionMatches(1) || defs[0].ProgressRevision != 2 {
+		t.Fatal("forget retained note or drifted definition version", defs, err)
 	}
 	if _, err = s.Commit(testContext, save); err != nil {
 		t.Fatal("original receipt must remain replayable", err)

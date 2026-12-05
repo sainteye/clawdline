@@ -270,11 +270,13 @@ func clearRoutineProgress(ctx context.Context, tx *sql.Tx, a aggregate) error {
 			continue
 		}
 		d.Progress = ""
+		d.ProgressRevision = a.Memory.Revision
 		if d.FollowUp {
 			d.Enabled, d.Deleted = false, true
+			d.AdvanceDefinitionVersion()
+		} else {
+			d.AdvanceRuntimeVersion()
 		}
-		d.ProgressRevision = a.Memory.Revision
-		d.Version++
 		raw, err := json.Marshal(d)
 		if err != nil {
 			return err

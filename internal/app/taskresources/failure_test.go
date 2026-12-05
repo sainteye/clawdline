@@ -47,7 +47,7 @@ func TestResourceLookupPreservesMissingCancellationDeadlineAndReadFailure(t *tes
 				defer cancel()
 				want, cause = "resource_lookup_deadline_exceeded", context.DeadlineExceeded
 			case "read failure":
-				if err := closeTestStore(f.s.Store); err != nil {
+				if err := closeTestStore(t, f.s.Store); err != nil {
 					t.Fatal(err)
 				}
 				want = "resource_read_failed"

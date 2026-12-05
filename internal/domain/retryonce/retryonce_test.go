@@ -225,3 +225,38 @@ func TestKeyedIsolatesKeysAndRetriesPerKey(t *testing.T) {
 		t.Fatal("Value(a) should be false after Delete")
 	}
 }
+
+func TestOnceConcurrentResetAndSetRaceFree(t *testing.T) {
+	var o Once[int]
+	o.Set(1)
+
+	var wg sync.WaitGroup
+	const iters = 200
+	for i := range 4 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := range iters {
+				_, _ = o.Do(func() (int, error) {
+					if (id+j)%3 == 0 {
+						return 0, errors.New("transient")
+					}
+					return id*1000 + j, nil
+				})
+				_, _ = o.Value()
+			}
+		}(i)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for j := range iters {
+			if j%2 == 0 {
+				o.Reset()
+			} else {
+				o.Set(j)
+			}
+		}
+	}()
+	wg.Wait()
+}
