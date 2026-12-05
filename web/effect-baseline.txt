@@ -14,7 +14,7 @@ web/console/src/Sessions.tsx	17	0	1
 web/console/src/bar/Bar.tsx	9	0	1
 web/console/src/bar/fleet.ts	1	0	0
 web/console/src/bus/use-channel.ts	1	0	0
-web/console/src/cloud/CloudGate.tsx	31	0	8
+web/console/src/cloud/CloudGate.tsx	28	0	7
 web/console/src/cloud/CloudGateCard.tsx	3	0	0
 web/console/src/cloud/CloudSessionSheets.tsx	2	0	0
 web/console/src/cloud/DeviceLimitPanel.tsx	2	0	0

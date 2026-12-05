@@ -1,4 +1,4 @@
-import { bytesBase64 } from "../legacy/js/net/cloud-crypto.js"
+import { bytesBase64 } from "./crypto.ts"
 import { pageContext } from "../legacy/js/net/cloud-viewer-events.js"
 import type { TerminalEnvelope } from "./terminal-transport.js"
 

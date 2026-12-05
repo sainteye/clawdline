@@ -1,4 +1,4 @@
-import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment } from "../legacy/js/net/client.js"
+import { SESSION_INVENTORY_ID, SESSION_INVENTORY_LIMIT, channelSegment } from "./client-identity.ts"
 import type { AssistantSkill, Icon, SessionRow, TranscriptEntry } from "@clawdline/contract"
 import { ProjectAssistantShapeValues } from "../../../contract/src/generated.ts"
 import type { ArtifactRef } from "../legacy/images-bridge.js"

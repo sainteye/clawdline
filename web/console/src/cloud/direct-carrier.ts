@@ -18,7 +18,7 @@
 // as a read off the relay is.
 import { DirectLink, DIRECT_BUSY_RETRY_MS, DIRECT_RETRY_MS, browserDirectPeers, directAttemptRecorder, type DirectPeerFactory, type DirectReceiveFailure } from "./terminal-direct.ts"
 import type { SharedCarrier, TerminalEnvelope } from "./terminal-transport.js"
-import { base64Bytes, bytesBase64 } from "../legacy/js/net/cloud-crypto.js"
+import { base64Bytes, bytesBase64 } from "./crypto.ts"
 import { recordDirectAttempt } from "./direct-history.ts"
 import { viewerHealthBegin, viewerHealthFailed } from "../legacy/js/net/viewer-health-hook.js"
 import { directCarrierHealthError } from "../health-viewer/direct-words.ts"

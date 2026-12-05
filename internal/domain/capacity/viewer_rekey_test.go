@@ -12,7 +12,7 @@ import (
 )
 
 func TestViewerContentKeyIDBoundMatchesEnvelope(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "web/console/src/legacy/js/net/cloud-crypto.js"))
+	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "web/console/src/cloud/crypto.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}

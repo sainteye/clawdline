@@ -49,16 +49,14 @@ import { keepConnectedRecovering, type RecoveringCloudConnection } from "./recov
 import { CARRY_TABLE } from "./carry.js"
 import { afterForget, forgetMachine, type ForgetOutcome } from "./forget.js"
 import { renameMachine, type RenameOutcome } from "./rename.js"
-import { setAccountMachines, setAccountRosterStatus, setMachineForgetting, setMachinePairing } from "../legacy/devices-bridge.js"
-import { setMachineManager } from "./machine-manager.js"
+import { setMachineForgetting, setMachinePairing } from "../legacy/devices-bridge.js"
 import { consoleScopeKey, isBoardHash, leaveMachineScope, prepareAllMachinesScope, publishBoardMachineSwitch, selectConsoleMachine } from "./board-machine-switch.js"
-import { setOwnerDiagnosticsSource } from "./health-owner/source.js"
 import { ownerDiagnostics } from "./health-owner/client.js"
 import { forgetHandovers, handover, heldMasterKeyFor, watchIdentityPairing, type HandoverSession } from "./health-owner/handover.js"
 import { IdentityHandoverDialog } from "./health-owner/IdentityHandoverDialog.js"
 import { VIEWER_HEALTH_BUILD_FLAG, ViewerHealthLifecycle } from "../health-viewer/lifecycle.js"
 import { machinePaired } from "./pairing-completion.js"
-import { setProjectSyncSeam, syncSeamFor, type SyncClient } from "./project-sync.js"
+import { syncSeamFor, type SyncClient } from "./project-sync.js"
 import { forgetPersonas } from "../personas.js"
 import { forgetSkillFeeds } from "../session/skill-feed.js"
 import { clearPersonaDisplayCache } from "./persona-cache.js"
@@ -75,16 +73,16 @@ import { PairingOverlay, PairingProgressButton, type PairRequest, type PairTarge
 import { useEvery } from "../reads/hooks.js"
 import { FleetUpdateNotice } from "./FleetUpdateNotice.js"
 import { readPairAgentComparison, type PairAgentProgress, type PairAgentReply } from "./pair-agent.js"
-import { readThroughRelay, setCloudConnectionRetry } from "./install.js"
-import { setTerminalHost } from "./terminal-host.js"
+import { readThroughRelay } from "./install.js"
 import { clearTerminalCloseStates } from "./terminal-close-state.js"
-import type { TerminalCloudClient } from "./terminal-transport.js"
 import { machineForAddress } from "./document-target.js"
 import { openingFor } from "./opening.js"
 import { toolMovesConsole } from "./machine-tool.js"
 import { CloudAccountContext } from "./account-context.js"
 import { machinesByCapability, reportsMachinePresence, watchStoredMachinePairings } from "./machine-access.js"
-import { answerSchedulePresence, fleetReaderMachine, publishScheduleFleet, type ScheduleMachine } from "./schedule-machines.js"
+import { fleetReaderMachine, type ScheduleMachine } from "./schedule-machines.js"
+import { CloudRuntimeController } from "./runtime-controller.ts"
+import { browserCloudRuntimeSinks } from "./runtime-sinks.ts"
 import { catalogURL } from "./strings.js"
 import { RelayReader, machineApp, machineDescribed, presentsEvery } from "./relay-reader.js"
 import { OPENED_ROW_QUIET_MS, openedRowShow } from "./opened-row.js"
@@ -99,8 +97,6 @@ import { fleetMachineOffline, copilotFleetRows, destinationAvailable, destinatio
 import { statusSource } from "./status-source.js"
 import { STATUS_FRESH_MS, statusProjection } from "./status-projection.js"
 import { RelayWriter, writeRoute } from "./relay-writer.js"
-import { installScheduleWebhookManagement } from "./schedule-webhooks.js"
-import { installCloudPush, type CloudPushClient } from "./cloud-push.js"
 import {
   machineAccessProblem,
   machineListAnswer,
@@ -365,15 +361,17 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   const [connectionVersion, setConnectionVersion] = useState(0)
   const pairingStore = useMemo(() => browserPendingPairings(), [])
 
+  const runtime = useMemo(() => new CloudRuntimeController(browserCloudRuntimeSinks()), [])
+
   /** Apply the account's durable answer, not only the relay's retained snapshots. */
-  const rosterRequest = useRef(0)
   const readAccountRoster = useCallback((apiOrigin: string) => {
-    const request = ++rosterRequest.current
+    const request = runtime.beginRosterRequest()
+    if (request === null) return
     setRosterPending(true)
     setRosterFailed(false)
-    setAccountRosterStatus("loading")
+    runtime.setRosterStatus(request, "loading")
     void accountMachineRoster(apiOrigin).then((roster) => {
-      if (request !== rosterRequest.current) return
+      if (!runtime.isCurrentRosterRequest(request)) return
       setRosterPending(false)
       if (!roster) {
         setRosterFailed(true)
@@ -381,7 +379,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
         registeredRef.current = new Map()
         setNames(namesRef.current)
         setRegistered(registeredRef.current)
-        setAccountRosterStatus("failed", () => readAccountRoster(apiOrigin))
+        runtime.setRosterStatus(request, "failed", () => readAccountRoster(apiOrigin))
         return
       }
       namesRef.current = roster.names
@@ -389,9 +387,9 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       setNames(roster.names)
       setRegistered(roster.registered)
       setForgotten((was) => [...new Set([...was, ...roster.revoked])])
-      setAccountRosterStatus("ready")
+      runtime.setRosterStatus(request, "ready")
     })
-  }, [])
+  }, [runtime])
   // An opened handover is the first cryptographic proof for a browser that has
   // never decrypted this machine. Keep it until the reconnect below has read
   // the machine's retained envelopes and `viewerVerified` can take over.
@@ -512,26 +510,13 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   const reader = useRef<RelayReader | null>(null)
   const unlisten = useRef<(() => void) | null>(null)
   const recheck = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const uninstallScheduleWebhooks = useRef<(() => void) | null>(null)
-  const uninstallCloudPush = useRef<(() => void) | null>(null)
   // What this tab has forgotten, where the machine source installed once can
   // read it. The source outlives every render that changes the list.
   const gone = useRef<readonly string[]>([])
   gone.current = forgotten
 
-  // The Devices page's list belongs to this gate's line. A gate that is gone
-  // leaves no source behind for a page to read an account through.
-  useEffect(() => () => {
-    rosterRequest.current += 1
-    setAccountMachines(null)
-  }, [])
-  useEffect(() => () => setProjectSyncSeam(null), [])
-  useEffect(() => () => {
-    uninstallScheduleWebhooks.current?.()
-    uninstallScheduleWebhooks.current = null
-    uninstallCloudPush.current?.()
-    uninstallCloudPush.current = null
-  }, [])
+  // Tear down every generation-scoped bridge seam when the gate unmounts.
+  useEffect(() => () => runtime.dispose(), [runtime])
 
   // effect-exception(boot): Boots the hosted catalog once per transport and lifts html.booting; it runs on every hosted page load.
   useEffect(() => {
@@ -610,25 +595,6 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     }, { document, window })
   }, [clientEpoch, registeredPairingIDs, listMachines, pairingRecoveryActive])
 
-  // A schedule move asks which machines report in now before it calls one
-  // offline (`cloud/schedule-machines.ts`): the list above is not drawn again
-  // once a console is on screen, so the fleet it published can be old.
-  // effect-exception(boot): Registers the schedule presence answerer once for the gate's lifetime.
-  useEffect(() => {
-    answerSchedulePresence(async () => {
-      const current = client.current
-      if (!current) throw new Error("no Cloud client")
-      const answer = await machinesByCapability(current, claimedPairings.current)
-      setMachineList(machineListAnswer(answer))
-      return answer.machines.map((machine) => ({
-        id: machine.id,
-        online: machine.freshness === "current",
-        seenAt: machineIdentityFacts(machine).seenAt,
-      }))
-    })
-    return () => answerSchedulePresence(null)
-  }, [])
-
   /**
    * Point every seam on this page at `machineID`, in place.
    *
@@ -706,7 +672,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     next.attach(current)
     reader.current = next
     setReaderMachine(machineID)
-    setTerminalHost({ client: current as unknown as TerminalCloudClient, machine: machineID })
+    runtime.pointMachine(machineID, current)
     readThroughRelay(next)
     // What the seam answered and how, for whoever is looking at this page's
     // behaviour from devtools; nothing reads it back.
@@ -724,7 +690,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     // this machine now shares the page's own feed (session/skill-feed.ts).
     forgetSkillFeeds(machineID)
     return next
-  }, [transport, admitFleetMutation, liveSessionSource])
+  }, [transport, admitFleetMutation, liveSessionSource, runtime])
 
   /**
    * Read `machine`, and — unless `remember` says otherwise — record it as the
@@ -752,31 +718,13 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     // the one being opened; its id means nothing here.
     if (moving) clearTerminalCloseStates()
     const config = transport.kind === "cloud" ? transport.config : null
-    // Only when there is something to change: a press that lands on the
-    // machine already underneath must not tear down a webhook registration
-    // that is in flight.
-    if (config && (moving || !uninstallScheduleWebhooks.current)) {
-      uninstallScheduleWebhooks.current?.()
-      uninstallCloudPush.current?.()
-      // Notifications are the account's, not this machine's: the browser
-      // subscribes once with Cloud's key and every machine on the account is
-      // handed the subscription (`cloud-push.ts`).
-      uninstallCloudPush.current = installCloudPush({
-        apiOrigin: config.apiOrigin,
-        connected: () => {
-          const active = client.current
-          if (!active) throw Object.assign(new Error("the cloud connection is not ready"), { code: "offline" })
-          return active as unknown as CloudPushClient
-        },
-      })
-      uninstallScheduleWebhooks.current = installScheduleWebhookManagement({
-        apiOrigin: config.apiOrigin,
+    // Push stays bound to the account while schedule webhook management tracks
+    // the explicitly chosen machine, avoiding teardown on a repeated press.
+    if (config) {
+      runtime.ensureMachineSubscriptions({
         machineID: machine.id,
-        connected: () => {
-          const active = client.current
-          if (!active) throw Object.assign(new Error("the cloud connection is not ready"), { code: "offline" })
-          return active
-        },
+        apiOrigin: config.apiOrigin,
+        getClient: () => client.current,
       })
     }
     // Always, including when the reader was already on this machine: the fleet
@@ -787,7 +735,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     setChosen(machine)
     setManagingMachines(false)
     setScreen({ at: "console" })
-  }, [transport, forgotten, pointAt])
+  }, [transport, forgotten, pointAt, runtime])
 
   const openAssistantWork = useCallback((work: WorkDestination) => {
     const ticket = ++assistantWorkRequest.current
@@ -882,7 +830,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       if (outcome.kind === "renamed") {
         // An earlier roster read must not overwrite the successful PATCH with
         // its pre-rename name when the two requests finish out of order.
-        rosterRequest.current += 1
+        runtime.invalidateRosterRequests()
         const account = { name: outcome.name, platform: registeredRef.current.get(machine.id)?.platform ?? "" }
         registeredRef.current = new Map(registeredRef.current).set(machine.id, account)
         namesRef.current = new Map(namesRef.current).set(machine.id, account)
@@ -890,7 +838,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
         setNames(namesRef.current)
         setRosterPending(false)
         setRosterFailed(false)
-        setAccountRosterStatus("ready")
+        runtime.setRosterStatus(null, "ready")
       }
       // A name this page would not send, or a bound the account would refuse,
       // never left the browser: the question stays open with what was typed.
@@ -898,7 +846,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       setNaming(null)
       return outcome
     },
-    [transport, renaming],
+    [transport, renaming, runtime],
   )
 
   const pairingClaimed = useCallback((machine: string) => {
@@ -1164,44 +1112,10 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   renameRef.current = rename
   const openPairingRef = useRef(openPairing)
   openPairingRef.current = openPairing
-  // effect-exception(boot): Registers the machine manager seam with callbacks for the gate's lifetime.
+  // effect-exception(boot): Registers the transport-lifetime runtime seams for the gate's lifetime.
   useEffect(() => {
     if (transport.kind !== "cloud") return
     const busy = { kind: "unreadable", status: null, code: "busy" } as const
-    setMachineManager({
-      apiOrigin: transport.config.apiOrigin,
-      deviceID: () => client.current?.deviceID ?? null,
-      carrier: (machine) => carrierOf(machine),
-      tryDirect: async (machine) => {
-        const current = client.current
-        if (!current?.tryDirect) return { kind: "unsupported" }
-        return current.tryDirect(machine)
-      },
-      sameNetworkAvailable: (machine) => client.current?.sameNetworkAvailable?.(machine) === true,
-      enableSameNetwork: async (machine) => {
-        const current = client.current
-        if (!current?.enableSameNetwork) throw new Error("unsupported")
-        await current.enableSameNetwork(machine)
-      },
-      rename: async (machine, name) => (await renameRef.current(machine, name)) ?? busy,
-      forget: async (machine) => (await forgetRef.current(machine)) ?? busy,
-      serves: (machine, word) => client.current?.machineDescriptor?.(machine)?.machine?.commands?.includes(word) === true,
-      ask: async (machine, word, body, kind) => {
-        const request = client.current?._machineRequestAs
-        if (!request) throw Object.assign(new Error("machine_unavailable"), { code: "machine_unavailable" })
-        return await request.call(client.current, crypto.randomUUID(), machine, word, body, kind, 30_000) as Record<string, unknown>
-      },
-      invited: () => Boolean((session.current as { invited?: unknown } | null)?.invited),
-      headerMachine: () => headerMachine.current,
-      selectMachine: selectConsoleMachine,
-      pair: (id, approvedName, instaBox) => {
-        if (id === null) { openPairingRef.current(null); return }
-        const known = machinesRef.current?.find((m) => m.id === id)
-        const named = known ? withAccountNames([known], namesRef.current, present)[0] : null
-        openPairingRef.current({ id, name: approvedName || named?.name || named?.label || id, instaBox })
-      },
-      startCloudInstall: () => startCloudInstallRef.current(),
-    })
     // The owner-diagnostics reader's authority, read from the session at each call: the account
     // and device, this device's signing key, and the epochs its last device token was minted
     // under (null until one was minted: unknown, never guessed). The master secret comes only
@@ -1210,23 +1124,70 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     type Held = { account?: string | null; deviceID?: string | null; devicePrivateKey?: CryptoKey | null
       tokenIdentity?: { identityEpoch: number; deviceKeyEpoch: number } | null }
     const held = () => session.current as unknown as Held | null
-    setOwnerDiagnosticsSource({
-      apiOrigin: transport.config.apiOrigin,
-      accountID: () => held()?.account ?? null,
-      deviceID: () => held()?.deviceID ?? null,
-      proofIdentity: () => ({
-        signingKey: held()?.devicePrivateKey ?? null,
-        deviceKeyEpoch: held()?.tokenIdentity?.deviceKeyEpoch ?? null,
-        identityEpoch: held()?.tokenIdentity?.identityEpoch ?? null,
-      }),
-      heldMasterKey: (machine) => heldMasterKeyFor(held()?.account ?? null, machine),
+    runtime.installTransportSeams({
+      manager: {
+        apiOrigin: transport.config.apiOrigin,
+        deviceID: () => client.current?.deviceID ?? null,
+        carrier: (machine) => carrierOf(machine),
+        tryDirect: async (machine) => {
+          const current = client.current
+          if (!current?.tryDirect) return { kind: "unsupported" }
+          return current.tryDirect(machine)
+        },
+        sameNetworkAvailable: (machine) => client.current?.sameNetworkAvailable?.(machine) === true,
+        enableSameNetwork: async (machine) => {
+          const current = client.current
+          if (!current?.enableSameNetwork) throw new Error("unsupported")
+          await current.enableSameNetwork(machine)
+        },
+        rename: async (machine, name) => (await renameRef.current(machine, name)) ?? busy,
+        forget: async (machine) => (await forgetRef.current(machine)) ?? busy,
+        serves: (machine, word) => client.current?.machineDescriptor?.(machine)?.machine?.commands?.includes(word) === true,
+        ask: async (machine, word, body, kind) => {
+          const request = client.current?._machineRequestAs
+          if (!request) throw Object.assign(new Error("machine_unavailable"), { code: "machine_unavailable" })
+          return await request.call(client.current, crypto.randomUUID(), machine, word, body, kind, 30_000) as Record<string, unknown>
+        },
+        invited: () => Boolean((session.current as { invited?: unknown } | null)?.invited),
+        headerMachine: () => headerMachine.current,
+        selectMachine: selectConsoleMachine,
+        pair: (id, approvedName, instaBox) => {
+          if (id === null) { openPairingRef.current(null); return }
+          const known = machinesRef.current?.find((m) => m.id === id)
+          const named = known ? withAccountNames([known], namesRef.current, present)[0] : null
+          openPairingRef.current({ id, name: approvedName || named?.name || named?.label || id, instaBox })
+        },
+        startCloudInstall: () => startCloudInstallRef.current(),
+      },
+      diagnosticsSource: {
+        apiOrigin: transport.config.apiOrigin,
+        accountID: () => held()?.account ?? null,
+        deviceID: () => held()?.deviceID ?? null,
+        proofIdentity: () => ({
+          signingKey: held()?.devicePrivateKey ?? null,
+          deviceKeyEpoch: held()?.tokenIdentity?.deviceKeyEpoch ?? null,
+          identityEpoch: held()?.tokenIdentity?.identityEpoch ?? null,
+        }),
+        heldMasterKey: (machine) => heldMasterKeyFor(held()?.account ?? null, machine),
+      },
+      schedulePresence: async () => {
+        const current = client.current
+        const generation = runtime.currentConnectionGeneration()
+        if (!current) throw new Error("no Cloud client")
+        const answer = await machinesByCapability(current, claimedPairings.current)
+        if (client.current !== current || !runtime.isCurrentConnection(generation)) {
+          throw new Error("Cloud connection changed")
+        }
+        setMachineList(machineListAnswer(answer))
+        return answer.machines.map((machine) => ({
+          id: machine.id,
+          online: machine.freshness === "current",
+          seenAt: machineIdentityFacts(machine).seenAt,
+        }))
+      },
     })
-    return () => {
-      setMachineManager(null)
-      setOwnerDiagnosticsSource(null)
-      ownerDiagnostics.clear("source_removed")
-    }
-  }, [transport, carrierOf])
+    return () => runtime.clearTransportSeams("source_removed")
+  }, [transport, carrierOf, runtime])
 
   const askForget = useCallback((machine: CloudMachine | null) => {
     if (machine) forgetReturn.current = "machines"
@@ -1249,35 +1210,32 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
           setClientEpoch((epoch) => epoch + 1)
           setWho({ account: next.account ?? "", device: next.deviceID ?? "" })
           setHandoverAccount(next.account || null)
-          // The Devices page reads the account's machines through this, and
-          // says so under its heading. It is the client at the moment of the
-          // call rather than this one, because a renewal replaces it
-          // (`legacy/devices-bridge.ts`). A machine this tab or the account
-          // has forgotten can still be on the list the relay decrypted; it is
-          // left out here as the picker leaves it out, because the account has
-          // stopped listing it.
-          // Project settings sync reads a source machine while this console
-          // shows another (`cloud/project-sync.ts`); the client is read per
-          // call because a renewal replaces it.
-          setProjectSyncSeam(syncSeamFor(
-            () => client.current as unknown as SyncClient | null,
-            () => reader.current?.machine ?? null,
-          ))
-          setAccountMachines(async () => {
-            const current = client.current
-            if (!current) return { machines: [], syncing: true, retryAfterMs: 1000 }
-            const answer = await machinesByCapability(current, claimedPairings.current)
-            // The same corrections the gate's list makes: the account's name
-            // where this browser has none of its own, no forgotten machine, and
-            // no session count where it could not read the sessions to count them.
-            const named = withAccountNames(
-              withAccountRegistrations(answer.machines, registeredRef.current, present),
-              namesRef.current, present)
-            return {
-              machines: devicesPageRows(named, gone.current),
-              syncing: answer.syncing,
-              retryAfterMs: answer.retryAfterMs,
-            }
+          // The Devices page and project settings sync read through the runtime
+          // controller's generation-scoped connection seams; a renewal replaces
+          // the client atomically while preserving reader continuity.
+          runtime.attachConnection({
+            client: next,
+            projectSyncSeam: syncSeamFor(
+              () => client.current as unknown as SyncClient | null,
+              () => reader.current?.machine ?? null,
+            ),
+            accountMachines: async () => {
+              const current = client.current
+              if (!current) return { machines: [], syncing: true, retryAfterMs: 1000 }
+              const answer = await machinesByCapability(current, claimedPairings.current)
+              // The same corrections the gate's list makes: the account's name
+              // where this browser has none of its own, no forgotten machine, and
+              // no session count where it could not read the sessions to count them.
+              const named = withAccountNames(
+                withAccountRegistrations(answer.machines, registeredRef.current, present),
+                namesRef.current, present)
+              return {
+                machines: devicesPageRows(named, gone.current),
+                syncing: answer.syncing,
+                retryAfterMs: answer.retryAfterMs,
+              }
+            },
+            readerMachine: reader.current?.machine ?? null,
           })
           if (transport.kind === "cloud") readAccountRoster(transport.config.apiOrigin)
           unlisten.current?.()
@@ -1311,7 +1269,6 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
             if (fleetScopeRef.current && !target) next.disableClassicSessionView?.()
             else next.enableClassicSessionView?.(reader.current.machine,
               fleetScopeRef.current ? target?.sessionID : undefined)
-            setTerminalHost({ client: next as unknown as TerminalCloudClient, machine: reader.current.machine })
             setScreen((current) => screenAfterConnected(current, true))
             return
           }
@@ -1325,7 +1282,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
           setOperationsAccess(false)
           handover.stop()
           setHandoverAccount(null)
-          ownerDiagnostics.clear("sign_out")
+          runtime.invalidateAuth("sign_out")
           setScreen({ at: "sign_in", url: update.url })
           return
         case "pairing_required":
@@ -1341,7 +1298,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
           return
         case "retrying":
           reader.current?.lost()
-          setTerminalHost(null)
+          runtime.suspendTerminalHost()
           if (!reader.current) {
             setScreen({
               at: "retrying",
@@ -1352,7 +1309,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
           return
         case "terminal_error":
           reader.current?.lost()
-          setTerminalHost(null)
+          runtime.suspendTerminalHost()
           setScreen({ at: "failed", code: update.error?.code ?? update.reason ?? "terminal_error" })
           return
         case "revoked": {
@@ -1360,13 +1317,13 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
           forgetPersonas()
           clearPersonaDisplayCache()
           reader.current?.lost()
-          setTerminalHost(null)
+          runtime.suspendTerminalHost()
           // A revoked device keeps no diagnostics authority: the handover in flight stops, opened
           // plaintext is dropped, and this account's handover keys are deleted from this browser.
           handover.stop()
           setHandoverAccount(null)
           viewerHealth.current?.stop("session_gone")
-          ownerDiagnostics.clear("revoked")
+          runtime.invalidateAuth("revoked")
           const revokedAccount = session.current?.account
           if (revokedAccount) void forgetHandovers(revokedAccount).catch(() => undefined)
           setOperationsAccess(false)
@@ -1375,11 +1332,11 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
         }
         case "reconnecting":
           reader.current?.lost()
-          setTerminalHost(null)
+          runtime.suspendTerminalHost()
           return
       }
     },
-    [listMachines, transport, recoverPairing, readAccountRoster],
+    [listMachines, transport, recoverPairing, readAccountRoster, runtime],
   )
 
   const start = useCallback(() => {
@@ -1397,8 +1354,8 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     line.current?.stop()
     if (!reader.current) setScreen({ at: "checking" })
     line.current = keepConnectedRecovering(session.current, { onState: onUpdate })
-    setCloudConnectionRetry(() => line.current?.retry())
-  }, [transport, onUpdate])
+    runtime.setRetry(() => line.current?.retry())
+  }, [transport, onUpdate, runtime])
 
   const signInForMachineList = useCallback(() => {
     const url = session.current?.signInURL()
@@ -1411,13 +1368,12 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     return () => {
       line.current?.stop()
       line.current = null
-      setCloudConnectionRetry(null)
-      setTerminalHost(null)
+      runtime.clearConnection()
       unlisten.current?.()
       unlisten.current = null
       if (recheck.current) clearTimeout(recheck.current)
     }
-  }, [start, connectionVersion])
+  }, [start, connectionVersion, runtime])
 
   /**
    * Leave the machine this tab chose and start again at the list. This drops
@@ -1688,11 +1644,11 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   })
   const scheduleFleetKey = reading ? JSON.stringify([reading, scheduleMachines]) : ""
   useEffect(() => {
-    publishScheduleFleet(scheduleFleetKey ? (() => {
+    runtime.publishFleet(scheduleFleetKey ? (() => {
       const [current, machines] = JSON.parse(scheduleFleetKey) as [string, ScheduleMachine[]]
       return { current, machines }
     })() : null)
-  }, [scheduleFleetKey])
+  }, [scheduleFleetKey, runtime])
 
   // Every-machine scope reads through an online machine while there is one
   // (`fleetReaderMachine`). An opened Session names its own machine instead.

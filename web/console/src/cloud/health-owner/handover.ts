@@ -15,7 +15,7 @@
  *   written after the stop is deleted again.
  */
 import { IdentityPairingError, pairThisViewer, type IdentityViewerResult } from "./identity-pair.ts"
-import { deleteHealthHandovers, loadHealthHandover, storeHealthHandover } from "../../legacy/js/net/cloud-crypto.js"
+import { deleteHealthHandovers, loadHealthHandover, storeHealthHandover } from "../crypto.ts"
 import type { HeldMasterKey } from "./source.js"
 
 export const IDENTITY_FRAGMENT = "#pairid="
