@@ -30,6 +30,8 @@ import { CharterCreate, CharterRosterEntry } from "./CharterRosterRow"
 import type { CharterSummary } from "./charter-api"
 import "./roster-controls.css"
 import { useNow } from "../reads/hooks.js"
+import { useRosterProject } from "./roster-project-filter"
+import { RosterProjectSelect } from "./RosterProjectSelect"
 export function BotRoster({view="list",onView,tower,rosterScope,items,machines,selected,query,typed,onQuery,machine,onMachine,onSelect,onCreate,onClose,w,language,loading,cachedSources,unavailable,onUnavailable,onRetry,onRefresh,onMore,projectNames,projectIcons,machineNames,hidden,sources=[],groupsItems,onOpenGroup,onGroupOpenChange,groupRoute,onGroupBack,botActions,saveRoster,newSection,onSettings,charters,selectedCharter,onOpenCharter,messageResults,onCreateCharter,charterWriters}: {
   /** Chat matches for the query, drawn under the Bot rows. */
   messageResults?:ReactNode;
@@ -94,7 +96,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
   const [active, setActive] = useState<RosterDrag | null>(null), [over, setOver] = useState<RosterDrag | null>(null)
   const order=rosterState.order??"unread"
   const defaultLayout=sorting||order==="default"||order==="unread"
-  const shown = items.filter(i => !machine || i.bot.key.machine_id === machine)
+  const projects=useRosterProject(rosterScope,items,machine,projectNames,w,language),shown=projects.shown
   const showingBots=!tower&&shown.length>0
   // The rows' relative times move once a minute.
   useNow(60_000,showingBots)
@@ -238,7 +240,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
           </header>
           {<label className="pa-search"><svg className="pa-search-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l3.5 3.5"/></svg><input type="search" placeholder={w.search} aria-label={w.search} value={typed??query} onChange={e=>onQuery(e.target.value)}/>{(typed??query)&&<button type="button" className="pa-search-clear" aria-label={w.clearSearch} onClick={()=>onQuery("")}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l8 8M12 4L4 12"/></svg></button>}</label>}
           {(!tower||several)&&<div className="pa-roster-filter">
-            <span>{(!loading&&!unavailable||shown.length>0)&&`${w.total} ${shown.length}`}</span>
+            <RosterProjectSelect projects={projects} tower={!!tower} sorting={sorting} counted={!loading&&!unavailable||shown.length>0} several={several} named={named} icons={projectIcons} w={w}/>
             {!tower&&!sorting&&<div className="pa-roster-order">
               <PaSelect compact ariaLabel={w.rosterOrder} value={order}
                 options={[
@@ -258,7 +260,7 @@ export function BotRoster({view="list",onView,tower,rosterScope,items,machines,s
             <CachedRosterNotice tower={!!tower} machine={machine} items={shown} sources={cachedSources} text={w.stale}/>
             {/* On a phone the tower stands in for the rows: list placeholders above it would push the picture down. */}
             {skeleton&&!tower&&<LoadingSkeleton kind="rows" id="bots-roster" label={w.loading}/>}
-            {tower??renderRows(visibleRosterRooms(group.rows,loading&&!shown.length),group.open,group.selected,group.dismiss)}
+            {tower??renderRows(visibleRosterRooms(group.rows,loading&&!shown.length).filter(projects.includesRoom),group.open,group.selected,group.dismiss)}
             {messageResults}
             {group.content}
             {onMore&&<button className="pa-pill" onClick={onMore}>{w.more}</button>}{hidden}
