@@ -84,7 +84,7 @@ web/console/src/realtime/realtime-copilot.ts	RealtimeCopilotClient.start	257	56
 web/console/src/session/BrowserComposer.tsx	BrowserComposer	129	37
 web/console/src/session/BrowserPanel.tsx	BrowserPanel	251	101
 web/console/src/session/BrowserViewport.tsx	BrowserViewport	138	34
-web/console/src/session/Composer.tsx	Composer	509	145
+web/console/src/session/Composer.tsx	Composer	508	145
 web/console/src/session/Detail.tsx	Detail	173	61
 web/console/src/session/Detail.tsx	Tools	166	45
 web/console/src/session/ImageMarkup.tsx	ImageMarkup	203	36

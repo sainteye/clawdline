@@ -458,9 +458,8 @@ export function Composer({
 
   /** `SkillPicker.move(delta)`: false when there is no menu to move in. */
   const moveSkill = (delta: number): boolean => {
-    const next = moveSkillSelection(skills, delta)
-    if (!next) return false
-    setSkills(next)
+    if (!skills.shown || !skills.matches.length) return false
+    setSkills((was) => moveSkillSelection(was, delta) ?? was)
     return true
   }
 
@@ -679,7 +678,7 @@ export function Composer({
       on,
       protocolOwned,
       queueInBrowser: !remote && !!row && queueSessionInputInBrowser(row, !!assistantQueues),
-      skillOpen: skills.shown && !!selectedSkill(skills.matches, skills.selected),
+      skillOpen: skills.shown && !!selectedSkill(skills.matches, skills.selected) && !!msg.current,
       toolAttachment: toolAttachment.current,
       toolIdentity,
       row,

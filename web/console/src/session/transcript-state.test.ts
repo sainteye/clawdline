@@ -7,9 +7,11 @@ import {
   applyRefreshedEarlierPages,
   blocksOf,
   computeTranscriptFollow,
+  firstLine,
   foldKey,
   foldedRunDescription,
   mergeTranscriptEntries,
+  nativeRunLength,
   parseAsk,
   settleJumpState,
   toggleFoldExpanded,
@@ -56,12 +58,15 @@ test("earlier history paging appends, refreshes by cursor, and merges chronologi
     ["early-1", "early-2", "mid", "tail", "newest"],
   )
 
+  const updatedBase = page([{ role: "user", text: "mid-revised" }, { role: "assistant", text: "tail" }], 100)
   const updatedOlder1 = page([{ role: "user", text: "early-2-revised" }], 50)
-  const refreshed = applyRefreshedEarlierPages(e2, new Map([[50, updatedOlder1]]))
+  const refreshed = applyRefreshedEarlierPages(e2, new Map([[50, updatedOlder1], [100, updatedBase]]))
   assert.deepEqual(
     mergeTranscriptEntries(latest, refreshed).map((row) => row.text),
-    ["early-1", "early-2-revised", "mid", "tail", "newest"],
+    ["early-1", "early-2-revised", "mid-revised", "tail", "newest"],
   )
+  assert.deepEqual(mergeTranscriptEntries(null, e2), [])
+  assert.equal(applyRefreshedEarlierPages(null, new Map()), null)
 })
 
 test("follow window, waiting clock, row-moved key, drawn signature, and scroll destination transitions are deterministic", () => {
@@ -118,16 +123,20 @@ test("follow window, waiting clock, row-moved key, drawn signature, and scroll d
   )
 })
 
-test("blocksOf groups plain tool runs, marks trailing live runs, separates ask blocks, and formats folded descriptions", () => {
+test("blocksOf groups plain, native, explored, structured, and ask blocks and foldKey distinguishes payloads", () => {
   const askText = ASK_MARK + JSON.stringify([{ h: "Mode", q: "Pick one", m: false, o: [{ l: "Fast", d: "Quick" }] }])
-  const parsed = parseAsk(askText)
-  assert.deepEqual(parsed, [{ header: "Mode", text: "Pick one", multi: false, options: [{ label: "Fast", note: "Quick" }] }])
+  assert.deepEqual(parseAsk(askText), [{ header: "Mode", text: "Pick one", multi: false, options: [{ label: "Fast", note: "Quick" }] }])
+  assert.deepEqual(parseAsk(ASK_MARK + "{bad json"), [])
+  assert.equal(parseAsk("plain text"), null)
 
   const entries = [
     { role: "user", text: "hi" },
     { role: "tool", tool: "Bash", text: "ls" },
     { role: "tool", tool: "mcp__github__list", text: "prs" },
     { role: "tool", tool: "AskUserQuestion", text: askText },
+    { role: "tool", tool: "Explore", text: "e1", activity: { kind: "explored", actions: [] } },
+    { role: "tool", tool: "Explore", text: "e2", activity: { kind: "explored", actions: [] } },
+    { role: "tool", tool: "Plan", text: "p1", plan: [{ step: "Do it", status: "pending" }] },
     { role: "tool", tool: "Bash", text: "go test" },
   ] as Parameters<typeof blocksOf>[0]
 
@@ -138,11 +147,39 @@ test("blocksOf groups plain tool runs, marks trailing live runs, separates ask b
       { kind: "entry", count: 1, live: undefined },
       { kind: "run", count: 2, live: false },
       { kind: "ask", count: 1, live: undefined },
+      { kind: "explored", count: 2, live: undefined },
+      { kind: "entry", count: 1, live: undefined },
       { kind: "run", count: 1, live: true },
     ],
   )
+  // Trailing run stays non-live when session is idle.
+  assert.equal(blocksOf(entries, false, "claude").at(-1)?.kind, "run")
+  assert.equal((blocksOf(entries, false, "claude").at(-1) as { live?: boolean }).live, false)
+
+  // Antigravity groups adjacent native read/search activities into one native block.
+  const nativeEntries = [
+    { role: "tool", tool: "read", text: "a", activity: { kind: "called" } },
+    { role: "tool", tool: "search", text: "b", activity: { kind: "called" } },
+    { role: "tool", tool: "write", text: "c", activity: { kind: "called" } },
+  ] as Parameters<typeof blocksOf>[0]
+  assert.equal(nativeRunLength(nativeEntries, 0), 2)
+  assert.deepEqual(
+    blocksOf(nativeEntries, false, "antigravity").map((b) => ({ kind: b.kind, count: b.rows.length })),
+    [{ kind: "native", count: 2 }, { kind: "native", count: 1 }],
+  )
+
   assert.equal(foldedRunDescription(["mcp__github__pr", "Bash", "Bash", "Read"]), "Called github, ran 2 shell commands, Read")
+  assert.equal(firstLine("  first   line \n second"), "first line")
+  assert.equal(firstLine("   "), "…")
   assert.equal(worthDrawing({ role: "tool", text: "   ---   " } as never), false)
   assert.equal(worthDrawing({ role: "tool", text: "ok" } as never), true)
-  assert.equal(foldKey([entries[1]!]), foldKey([entries[1]!]))
+
+  // foldKey must differentiate tool names, text, fileChanges, and detail references.
+  const k1 = foldKey([entries[1]!])
+  const k2 = foldKey([entries[2]!])
+  const kDetail = foldKey([{ ...entries[1]!, detail: { reference: "ref-1" } as never }])
+  const kPatch = foldKey([{ ...entries[1]!, fileChanges: [{ path: "a.go", kind: "update" }] as never }])
+  assert.notEqual(k1, k2)
+  assert.notEqual(k1, kDetail)
+  assert.notEqual(k1, kPatch)
 })

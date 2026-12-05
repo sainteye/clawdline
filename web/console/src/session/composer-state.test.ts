@@ -96,6 +96,12 @@ test("planComposerSubmit routes resume, skill acceptance, stale tools, slash dra
     { kind: "reject_stale_tool" },
   )
 
+  // Antigravity with stale state returns noop before slash-draft check.
+  assert.deepEqual(
+    planComposerSubmit({ ...base, rawText: "/compact", row: makeRow({ assistant: "antigravity" }) }),
+    { kind: "noop" },
+  )
+
   // Antigravity slash draft refused when state is current and not protocol-owned.
   assert.deepEqual(
     planComposerSubmit({
@@ -109,6 +115,12 @@ test("planComposerSubmit routes resume, skill acceptance, stale tools, slash dra
       }),
     }),
     { kind: "reject_slash_draft", catalog: "antigravity" },
+  )
+
+  // Grok slash draft uses grok catalog.
+  assert.deepEqual(
+    planComposerSubmit({ ...base, rawText: "/help", row: makeRow({ assistant: "grok" }) }),
+    { kind: "reject_slash_draft", catalog: "grok" },
   )
 
   // Browser queue path when running turn queues in browser.
@@ -170,8 +182,16 @@ test("planComposerKeyDown handles IME, skill navigation, prompt suggestion, esca
     hasKeyboard: true,
   }
 
-  // IME active ignores Enter and marks modifiedSpace when Shift+Space is pressed.
+  // IME active (composing ref, native isComposing, or keyCode 229) ignores Enter.
   assert.deepEqual(planComposerKeyDown({ ...keyBase, key: "Enter", composing: true }), {
+    modifiedSpace: false,
+    action: "ignore",
+  })
+  assert.deepEqual(planComposerKeyDown({ ...keyBase, key: "Enter", isComposing: true }), {
+    modifiedSpace: false,
+    action: "ignore",
+  })
+  assert.deepEqual(planComposerKeyDown({ ...keyBase, key: "Enter", keyCode: 229 }), {
     modifiedSpace: false,
     action: "ignore",
   })
@@ -182,13 +202,18 @@ test("planComposerKeyDown handles IME, skill navigation, prompt suggestion, esca
 
   // Skill menu navigation and dismissal.
   assert.equal(planComposerKeyDown({ ...keyBase, key: "ArrowDown", skillShown: true }).action, "move_skill_down")
+  assert.equal(planComposerKeyDown({ ...keyBase, key: "ArrowDown", skillShown: false }).action, "none")
   assert.equal(planComposerKeyDown({ ...keyBase, key: "ArrowUp", skillShown: true }).action, "move_skill_up")
   assert.equal(planComposerKeyDown({ ...keyBase, key: "Escape", skillShown: true }).action, "hide_skills")
   assert.equal(planComposerKeyDown({ ...keyBase, key: "Escape", hasGhost: true, skillShown: true }).action, "dismiss_ghost")
+  assert.equal(planComposerKeyDown({ ...keyBase, key: "Escape", hasGhost: false, skillShown: false }).action, "none")
 
   // Unmodified Space accepts ghost; Tab accepts skill or ghost.
   assert.equal(planComposerKeyDown({ ...keyBase, key: " ", hasGhost: true }).action, "accept_suggestion")
+  assert.equal(planComposerKeyDown({ ...keyBase, key: " ", hasGhost: false }).action, "none")
   assert.equal(planComposerKeyDown({ ...keyBase, key: "Tab", skillShown: true }).action, "accept_skill_or_suggestion")
+  assert.equal(planComposerKeyDown({ ...keyBase, key: "Tab", hasGhost: true }).action, "accept_skill_or_suggestion")
+  assert.equal(planComposerKeyDown({ ...keyBase, key: "Tab", shiftKey: true, skillShown: true }).action, "none")
 
   // Enter submits on hardware keyboard, inserts newline on touch keyboard unless skill menu or resume is active.
   assert.equal(planComposerKeyDown({ ...keyBase, key: "Enter", hasKeyboard: true }).action, "accept_skill_or_submit")

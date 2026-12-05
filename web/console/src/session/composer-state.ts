@@ -45,7 +45,7 @@ export interface ComposerSubmitInput {
   skillOpen: boolean
   toolAttachment: ToolAttachment | null
   toolIdentity: string
-  row: Pick<SessionRow, "id" | "assistant" | "backend" | "cwd" | "sessionId" | "source" | "state"> | null
+  row: SessionRow | null
   remote?: {
     assistant?: string
     machineID: string
@@ -68,7 +68,7 @@ export type ComposerSubmitPlan =
 export function planComposerSubmit(input: ComposerSubmitInput): ComposerSubmitPlan {
   if (input.composing || input.inFlight || input.shotsBusy) return { kind: "noop" }
   const { row, remote } = input
-  if (!remote && row?.assistant === "antigravity" && !input.protocolOwned && !assistantStateCurrent(row as SessionRow)) {
+  if (!remote && row?.assistant === "antigravity" && !input.protocolOwned && !assistantStateCurrent(row)) {
     return { kind: "noop" }
   }
   const assistant = remote?.assistant ?? row?.assistant
