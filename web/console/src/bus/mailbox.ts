@@ -21,8 +21,12 @@ import { publish, type Channel } from "./bus.ts"
 export interface Mailbox<K, T> {
   /** Leave `item` for `key`, replacing a waiting one. Returns a take-back that says whether it withdrew it. */
   leave(key: K, item: T, superseded: () => void): () => boolean
+  /** The item waiting for `key`, without removing it; null when none is. */
+  peek(key: K): T | null
   /** The item waiting for `key`, removed; null when none is. */
   take(key: K): T | null
+  /** Withdraw the item waiting for `key` without invoking `superseded`. Returns true when an item was removed. */
+  clear(key: K): boolean
   /** Leave the item `make` builds, and wait at most `timeoutMs` for its receiver's answer. */
   ask<A>(key: K, make: (answer: (value: A) => void) => T, options: { timeoutMs: number }): Promise<MailboxResult<A>>
 }
@@ -47,11 +51,20 @@ export function mailbox<K, T>(wake: Channel<void>): Mailbox<K, T> {
         return true
       }
     },
+    peek(key) {
+      if (!waiting || waiting.key !== key) return null
+      return waiting.item
+    },
     take(key) {
       if (!waiting || waiting.key !== key) return null
       const { item } = waiting
       waiting = null
       return item
+    },
+    clear(key) {
+      if (!waiting || waiting.key !== key) return false
+      waiting = null
+      return true
     },
     ask<A>(key: K, make: (answer: (value: A) => void) => T, options: { timeoutMs: number }) {
       return new Promise<MailboxResult<A>>((resolve) => {

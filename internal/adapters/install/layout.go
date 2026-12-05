@@ -58,23 +58,29 @@ func NewLayout(root, binDir string) Layout {
 	}
 }
 
+// ErrNoHomeDir reports that no user home directory is defined in this process
+// environment, so no default release installation layout exists.
+var ErrNoHomeDir = errors.New("home directory is not defined")
+
 // DefaultLayout is this user's installation.
 func DefaultLayout() (Layout, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return Layout{}, err
-	}
 	root := os.Getenv("CLAWDLINE_NEXT_INSTALL_ROOT")
-	if root == "" {
-		data := os.Getenv("XDG_DATA_HOME")
-		if data == "" {
-			data = filepath.Join(home, ".local", "share")
-		}
-		root = filepath.Join(data, "clawdline-next")
-	}
 	bin := os.Getenv("CLAWDLINE_NEXT_BIN_DIR")
-	if bin == "" {
-		bin = filepath.Join(home, ".local", "bin")
+	if root == "" || bin == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return Layout{}, fmt.Errorf("%w: %w", ErrNoHomeDir, err)
+		}
+		if root == "" {
+			data := os.Getenv("XDG_DATA_HOME")
+			if data == "" {
+				data = filepath.Join(home, ".local", "share")
+			}
+			root = filepath.Join(data, "clawdline-next")
+		}
+		if bin == "" {
+			bin = filepath.Join(home, ".local", "bin")
+		}
 	}
 	return NewLayout(root, bin), nil
 }

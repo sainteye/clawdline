@@ -210,7 +210,7 @@ func TestProjectAssistantServerExplicitOffAndTrueGateLifecycle(t *testing.T) {
 	if err := f.s.store.ProjectAssistantDatabase().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name LIKE 'project_assistant_%'`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 0 || f.s.broker.AssistantAuthority != nil || f.providerCalls.Load() != 0 {
+	if tables != 0 || f.s.broker.CurrentAssistantAuthority() != nil || f.providerCalls.Load() != 0 {
 		t.Fatal("explicit off installed runtime")
 	}
 	status := f.request(t, "GET", "/v1/project-assistants/status", f.local, nil)

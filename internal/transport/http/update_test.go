@@ -378,3 +378,101 @@ func TestRunUpdateCheckStartsReleaseRunnerAfterTransientProbeFailure(t *testing.
 		t.Fatalf("hosted BUILD.json checker ran %d times on a release install", hostedHits.Load())
 	}
 }
+
+func TestUpdateProbeTransientErrorNeverQueriesHostedAndDevReleaseReturns503(t *testing.T) {
+	dir := t.TempDir()
+	var hostedHits atomic.Int32
+	hosted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hostedHits.Add(1)
+		_, _ = w.Write([]byte(`{"stamp":"` + strings.Repeat("f", 40) + `"}`))
+	}))
+	t.Cleanup(hosted.Close)
+
+	origExe, origEnv := updateExecutablePath, updateDefaultEnv
+	t.Cleanup(func() {
+		updateExecutablePath = origExe
+		updateDefaultEnv = origEnv
+	})
+	updateExecutablePath = func() (string, error) { return "", os.ErrPermission }
+
+	s := &Server{
+		cfg:     config.Config{Dir: dir},
+		version: "v0.10.0-dev.abcdef1",
+		update:  &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: strings.Repeat("a", 40)} }},
+	}
+
+	st := s.updateStatus()
+	if st.State != contract.UpdateStateUnknown || st.Error == "" {
+		t.Fatalf("updateStatus during transient error = %+v, want unknown with error", st)
+	}
+	fresh := s.freshUpdateStatus(context.Background())
+	if fresh.State != contract.UpdateStateUnknown || fresh.Error == "" {
+		t.Fatalf("freshUpdateStatus during transient error = %+v, want unknown with error", fresh)
+	}
+	if hostedHits.Load() != 0 {
+		t.Fatalf("hosted BUILD.json was queried %d times during transient probe failure", hostedHits.Load())
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/update/dev-release", nil)
+	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
+	s.updateDevReleaseRoute(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("dev-release during transient probe failure = %d %s, want 503", rec.Code, rec.Body)
+	}
+}
+
+func TestUpdateProbePermanentMissingHomeFallsBackToHostedAnd409(t *testing.T) {
+	dir := t.TempDir()
+	var hostedHits atomic.Int32
+	hosted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hostedHits.Add(1)
+		_, _ = w.Write([]byte(`{"stamp":"` + strings.Repeat("a", 40) + `"}`))
+	}))
+	t.Cleanup(hosted.Close)
+
+	origExe, origEnv := updateExecutablePath, updateDefaultEnv
+	t.Cleanup(func() {
+		updateExecutablePath = origExe
+		updateDefaultEnv = origEnv
+	})
+	updateExecutablePath = func() (string, error) { return "/usr/local/bin/clawdline", nil }
+	var envCalls atomic.Int32
+	updateDefaultEnv = func(cfgDir string) (updater.Env, error) {
+		envCalls.Add(1)
+		return updater.Env{}, install.ErrNoHomeDir
+	}
+
+	s := &Server{
+		cfg:    config.Config{Dir: dir},
+		update: &updatecheck.Checker{URL: hosted.URL, Running: func() contract.BuildStamp { return contract.BuildStamp{Stamp: strings.Repeat("a", 40)} }},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.runUpdateCheck(ctx)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for hostedHits.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	if hostedHits.Load() == 0 {
+		t.Fatal("runUpdateCheck did not fall back to hosted checker when HOME is unset")
+	}
+	if envCalls.Load() != 1 {
+		t.Fatalf("DefaultEnv calls = %d, want 1 (latched permanent missing HOME)", envCalls.Load())
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/update/apply", nil)
+	req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{machine: true}))
+	s.updateApplyRoute(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("apply with missing HOME = %d %s, want 409 not_a_release_install", rec.Code, rec.Body)
+	}
+}

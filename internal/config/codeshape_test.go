@@ -65,10 +65,10 @@ const tightenShapeBaselines = "CLAWDLINE_TIGHTEN_SHAPE_BASELINES"
 // forbiddenLayers maps a layer to the layers its production code may not
 // import.
 var forbiddenLayers = map[string][]string{
-	"domain":    {"app", "adapters", "transport", "cmd"},
-	"app":       {"adapters", "transport", "cmd"},
-	"adapters":  {"transport", "cmd"},
-	"transport": {"adapters", "cmd"},
+	"domain":    {"app", "adapters", "transport", "daemon", "cmd"},
+	"app":       {"adapters", "transport", "daemon", "cmd"},
+	"adapters":  {"transport", "daemon", "cmd"},
+	"transport": {"adapters", "daemon", "cmd"},
 }
 
 // layerOf names the layer of a repository-relative package directory or
@@ -80,7 +80,7 @@ func layerOf(rel string) string {
 	}
 	if len(parts) >= 2 && parts[0] == "internal" {
 		switch parts[1] {
-		case "domain", "app", "adapters", "transport":
+		case "domain", "app", "adapters", "transport", "daemon":
 			return parts[1]
 		}
 	}
@@ -492,6 +492,14 @@ func TestFunctionsDoNotGrowPastTheirSize(t *testing.T) {
 func TestALayerGuardRefusesANewEdgeAndAGoneOne(t *testing.T) {
 	if !forbidden("domain", layerOf("internal/adapters/store")) || forbidden("adapters", layerOf("internal/app/ports")) {
 		t.Fatal("layer rules are not what the docs say")
+	}
+	for _, layer := range []string{"domain", "app", "adapters", "transport"} {
+		if !forbidden(layer, layerOf("internal/daemon")) {
+			t.Fatalf("%s must not be allowed to import internal/daemon", layer)
+		}
+	}
+	if forbidden("daemon", layerOf("internal/transport/http")) || forbidden("cmd", layerOf("internal/daemon")) {
+		t.Fatal("composition roots must be allowed to import lower layers and internal/daemon")
 	}
 	found := map[string]bool{
 		"internal/domain/work internal/adapters/store":    true,

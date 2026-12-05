@@ -192,10 +192,22 @@ func isNilPort(v any) bool {
 	}
 }
 
+func samePort(a, b any) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	if ta != tb || !ta.Comparable() {
+		return false
+	}
+	return a == b
+}
+
 // AttachAssistantHost atomically publishes the Bot host's authority, bridge,
 // and optional discovery handoff on a live Broker without racing concurrent
-// readers. Repeating the call with the same authority and bridge succeeds; a
-// foreign existing owner is refused with ErrAssistantHostOwned.
+// readers. Repeating the call with the same comparable authority and bridge
+// succeeds; a foreign or non-comparable existing owner is refused with
+// ErrAssistantHostOwned.
 func (b *Broker) AttachAssistantHost(authority *AssistantAuthority, bridge AssistantBridge, discovery func(context.Context, work.DiscoveryHandoff) (string, error)) error {
 	if isNilPort(bridge) {
 		bridge = nil
@@ -206,13 +218,17 @@ func (b *Broker) AttachAssistantHost(authority *AssistantAuthority, bridge Assis
 	b.assistantHostMu.Lock()
 	defer b.assistantHostMu.Unlock()
 	if cur := b.assistantHost.Load(); cur != nil {
-		if cur.authority == authority && cur.bridge == bridge {
-			return nil
+		if cur.authority != nil || !isNilPort(cur.bridge) {
+			if cur.authority == authority && samePort(cur.bridge, bridge) {
+				return nil
+			}
+			return ErrAssistantHostOwned
 		}
-		return ErrAssistantHostOwned
+		b.assistantHost.Store(&assistantHostWiring{authority: authority, bridge: bridge, discovery: discovery})
+		return nil
 	}
 	if b.AssistantAuthority != nil || !isNilPort(b.AssistantBridge) {
-		if b.AssistantAuthority == authority && b.AssistantBridge == bridge {
+		if b.AssistantAuthority == authority && samePort(b.AssistantBridge, bridge) {
 			b.assistantHost.Store(&assistantHostWiring{authority: authority, bridge: bridge, discovery: discovery})
 			return nil
 		}
@@ -242,15 +258,13 @@ func (b *Broker) SetAssistantBridge(bridge AssistantBridge) {
 	b.assistantHost.Store(next)
 }
 
-// ResetAssistantHost clears any attached Bot host wiring. Used when tests
-// simulate a daemon restart on an existing Broker instance.
+// ResetAssistantHost atomically clears any attached Bot host wiring without
+// mutating legacy plain struct fields read by lock-free fallback readers. Used
+// when tests simulate a daemon restart on an existing Broker instance.
 func (b *Broker) ResetAssistantHost() {
 	b.assistantHostMu.Lock()
 	defer b.assistantHostMu.Unlock()
-	b.assistantHost.Store(nil)
-	b.AssistantAuthority = nil
-	b.AssistantBridge = nil
-	b.DiscoveryHandoff = nil
+	b.assistantHost.Store(&assistantHostWiring{})
 }
 
 // CurrentAssistantAuthority returns the currently attached AssistantAuthority.

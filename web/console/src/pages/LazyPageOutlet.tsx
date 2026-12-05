@@ -3,7 +3,13 @@ import { DOCUMENTS_REQUEST_WAITING, WORK_INTENT_WAITING } from "../bus/channels.
 import { useChannel } from "../bus/use-channel.js"
 import { ModuleLoadBoundary } from "../ModuleRecovery.js"
 import { requestPage } from "../overlays/index.js"
-import { clearDocumentsIntent, clearWorkIntent, installLazyIntentMailboxes } from "./lazy-intents.js"
+import {
+  clearDocumentsIntent,
+  clearWorkIntent,
+  hasPendingDocumentsIntent,
+  installLazyIntentMailboxes,
+  syncLazyIntentScope,
+} from "./lazy-intents.js"
 import type { PageModule } from "./types.js"
 
 /**
@@ -16,15 +22,19 @@ export function LazyPageOutlet({
   modules,
   knowsHere,
   onSessions,
+  scope = "local",
 }: {
   activePage: string
   modules: Record<string, PageModule>
   knowsHere: (id: string) => boolean
   onSessions: () => void
+  scope?: string
 }) {
   installLazyIntentMailboxes()
+  syncLazyIntentScope(scope)
   const [mountedIds, setMountedIds] = useState<string[]>(() => (activePage in modules ? [activePage] : []))
   const failedIdsRef = useRef<Set<string>>(new Set())
+  const prevPageRef = useRef<string | null>(null)
   const ensure = (id: string) => {
     if (!(id in modules)) return
     setMountedIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
@@ -33,10 +43,26 @@ export function LazyPageOutlet({
     setMountedIds((prev) => (prev.includes(activePage) ? prev : [...prev, activePage]))
   }
 
-  // Navigating to any page other than Documents while its lazy chunk is still
-  // loading withdraws the unclaimed request so the late chunk cannot hijack the route.
+  // On initial mount, honor any pre-mount documents intent instead of wiping it.
+  // On subsequent route changes away from Documents, withdraw an unclaimed request
+  // so a slow chunk cannot hijack the route later.
   useEffect(() => {
-    if (activePage !== "documents") clearDocumentsIntent()
+    if (prevPageRef.current === null) {
+      prevPageRef.current = activePage
+      if (activePage !== "documents" && hasPendingDocumentsIntent()) {
+        if (!knowsHere("documents") || failedIdsRef.current.has("documents")) {
+          clearDocumentsIntent()
+          return
+        }
+        ensure("documents")
+        requestPage({ page: "documents", hash: false })
+      }
+      return
+    }
+    if (prevPageRef.current !== activePage) {
+      prevPageRef.current = activePage
+      if (activePage !== "documents") clearDocumentsIntent()
+    }
   }, [activePage])
 
   useChannel(WORK_INTENT_WAITING, () => {
@@ -48,7 +74,10 @@ export function LazyPageOutlet({
     ensure("work")
   })
   useChannel(DOCUMENTS_REQUEST_WAITING, () => {
-    if (failedIdsRef.current.has("documents")) clearDocumentsIntent()
+    if (!knowsHere("documents") || failedIdsRef.current.has("documents")) {
+      clearDocumentsIntent()
+      return
+    }
     ensure("documents")
     requestPage({ page: "documents", hash: false })
   })

@@ -7006,6 +7006,7 @@ export interface ProjectAssistantExportRoomTicket {
 
 export interface ProjectAssistantExportRoutine {
   conversation_id: string
+  definition_version?: number
   deleted: boolean
   enabled: boolean
   follow_up?: boolean

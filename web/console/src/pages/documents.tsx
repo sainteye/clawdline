@@ -11,7 +11,7 @@ import {
   type DocumentsPage,
   type DocumentsRequest,
 } from "../legacy/documents-bridge.js"
-import { takeDocumentsIntent } from "./lazy-intents.js"
+import { clearDocumentsIntent, takeDocumentsIntent } from "./lazy-intents.js"
 import { requestPage } from "../overlays/index.js"
 import * as L from "../legacy/bridge.js"
 import { documentHash } from "../legacy/js/net/document-links.js"
@@ -92,11 +92,14 @@ function openSessionDocumentsRequest(bound: DocumentsPage | null, request: Docum
 }
 
 function openPendingOrDirectDocument(bound: DocumentsPage | null): void {
+  if (hasDocumentIntent(location.hash)) {
+    clearDocumentsIntent()
+    bound?.openDirect(documentLocatorFromHash(location.hash))
+    return
+  }
   const pending = takeDocumentsIntent()
   if (pending) {
     openSessionDocumentsRequest(bound, pending)
-  } else if (hasDocumentIntent(location.hash)) {
-    bound?.openDirect(documentLocatorFromHash(location.hash))
   }
 }
 

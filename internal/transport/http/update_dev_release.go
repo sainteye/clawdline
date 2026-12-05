@@ -15,6 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/retryonce"
 )
 
 // The refusals of POST /v1/update/dev-release.
@@ -39,6 +40,12 @@ func (s *Server) updateDevReleaseRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	if !machineAuthed(r) && !maySend(r) {
 		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "This device may read, and not send.")
+		return
+	}
+	s.updateChecker()
+	if _, probeErr := s.resolveReleaseUpdater(); probeErr != nil && !retryonce.IsPermanent(probeErr) {
+		writeRawRefusal(w, http.StatusServiceUnavailable, "update_unavailable",
+			"this daemon could not confirm its installation layout right now; try again: "+probeErr.Error())
 		return
 	}
 	st := s.updateStatus()

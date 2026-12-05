@@ -3,9 +3,12 @@ import { test } from "node:test"
 import { publish } from "../../bus/bus.ts"
 import { OPEN_DOCUMENTS } from "../../bus/channels.ts"
 import {
+  clearAllLazyIntents,
   clearDocumentsIntent,
   clearWorkIntent,
+  hasPendingDocumentsIntent,
   installLazyIntentMailboxes,
+  syncLazyIntentScope,
   takeDocumentsIntent,
 } from "../lazy-intents.ts"
 import type { WorkV2Item } from "./api.ts"
@@ -92,6 +95,55 @@ test("raw OPEN_DOCUMENTS channel populates the mailbox on cold start and withdra
 
   // Navigating to another route withdraws the unclaimed request before a late chunk mounts.
   publish(OPEN_DOCUMENTS, { id: "session-cancelled" })
+  assert.equal(hasPendingDocumentsIntent(), true)
   assert.equal(clearDocumentsIntent(), true)
+  assert.equal(hasPendingDocumentsIntent(), false)
   assert.equal(takeDocumentsIntent(), null)
+})
+
+test("switching console scope withdraws unclaimed documents and Board intents so machines cannot leak", () => {
+  installLazyIntentMailboxes()
+  clearAllLazyIntents()
+
+  syncLazyIntentScope("acct:machine-a")
+  publish(OPEN_DOCUMENTS, { id: "session-on-a" })
+  openNewWorkItem({ title: "draft-on-a" })
+  assert.equal(hasPendingDocumentsIntent(), true)
+
+  // Re-syncing the same scope (e.g. React StrictMode remount) preserves pending intents.
+  syncLazyIntentScope("acct:machine-a")
+  assert.equal(hasPendingDocumentsIntent(), true)
+
+  // Switching to another machine or fleet clears all unclaimed intents.
+  syncLazyIntentScope("acct:machine-b")
+  assert.equal(hasPendingDocumentsIntent(), false)
+  assert.equal(takeDocumentsIntent(), null)
+  const leakedDrafts: NewWorkItemDraft[] = []
+  const stop = onOpenNewWorkItem((draft) => leakedDrafts.push(draft))
+  assert.deepEqual(leakedDrafts, [])
+  stop()
+})
+
+test("reentrant leaveWorkIntent during wake does not clobber the newer intent or break clearWorkIntent", () => {
+  clearWorkIntent()
+  const seen: WorkV2Item[] = []
+  let reentered = false
+  const stopNew = onOpenNewWorkItem(() => {
+    if (!reentered) {
+      reentered = true
+      openWorkItem(sampleItem)
+    }
+  })
+  openNewWorkItem({ title: "triggers-reentrant-item" })
+  stopNew()
+
+  // The reentrantly left work item must still be waiting and claimable by its own kind.
+  const stopItem = onOpenWorkItem((item) => seen.push(item))
+  assert.deepEqual(seen, [sampleItem])
+  stopItem()
+
+  // Leaving a new intent and clearing it must withdraw cleanly without stale take-back handles.
+  openNewWorkItem({ title: "to-clear" })
+  assert.equal(clearWorkIntent(), true)
+  assert.equal(clearWorkIntent(), false)
 })

@@ -26,7 +26,7 @@ func TestProjectAssistantExportIncludesStoredRoutinesAndGroupsWithoutSecrets(t *
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC)
-	routine := pa.Routine{ID: "export-routine", Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID, Name: "Synthetic export routine", Instruction: "Report synthetic facts", Triggers: []pa.RoutineTrigger{{Type: "webhook"}, {Type: "event", Source: "github", Event: "push", Filters: map[string]string{"branch": "main"}}}, NextRuns: []time.Time{{}, {}}, TimeoutSeconds: 60, Progress: "Handled through #40", ProgressRevision: 1, Version: 1}
+	routine := pa.Routine{ID: "export-routine", Key: bot.Key, Project: bot.Project, ConversationID: bot.ConversationID, Name: "Synthetic export routine", Instruction: "Report synthetic facts", Triggers: []pa.RoutineTrigger{{Type: "webhook"}, {Type: "event", Source: "github", Event: "push", Filters: map[string]string{"branch": "main"}}}, NextRuns: []time.Time{{}, {}}, TimeoutSeconds: 60, Progress: "Handled through #40", ProgressRevision: 1, Version: 1, DefinitionVersion: 1}
 	commit := func(id string, mutation app.Mutation) {
 		t.Helper()
 		current, e := repository.Bot(ctx, f.key)

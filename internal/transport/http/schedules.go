@@ -58,9 +58,13 @@ func (s *Server) scheduleBook() *schedules.ScheduleBook {
 	if s.store != nil {
 		scheduleStore = s.store
 	}
+	var scheduleBroker schedules.ScheduleBroker
+	if s.broker != nil {
+		scheduleBroker = s.broker
+	}
 	book := &schedules.ScheduleBook{
 		Store:  scheduleStore,
-		Broker: s.broker,
+		Broker: scheduleBroker,
 		Places: func(ctx context.Context) []schedules.SchedulePlace {
 			list := s.projectReaders().places.List(s.liveDirectories(ctx), 40)
 			out := make([]schedules.SchedulePlace, 0, len(list))

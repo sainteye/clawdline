@@ -88,6 +88,7 @@ test("a listed file may shrink but not grow; a new long file and a stale line fa
 test("modern console files cannot add new direct imports into legacy/js/, while legacy/ internals are exempt", () => {
   assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "../legacy/js/view/markdown.js"), "web/console/src/legacy/js/view/markdown.js")
   assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "/src/legacy/js/core/esc.js"), "web/console/src/legacy/js/core/esc.js")
+  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "/src/pages/../legacy/js/core/esc.js"), "web/console/src/legacy/js/core/esc.js")
   assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "../legacy/js/core/esc"), "web/console/src/legacy/js/core/esc.js")
   assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "/src/legacy/js/core/esc"), "web/console/src/legacy/js/core/esc.js")
   assert.equal(legacyJsImportTarget("console/src/legacy/documents-bridge.ts", "./js/core/state.js"), "")
@@ -146,5 +147,27 @@ test("pageCatalogProblems passes on the real tree and catches missing or drifted
     assert.match(issues, /registers "ghost" which is not exported/)
   } finally {
     rmSync(tmp, { recursive: true, force: true })
+  }
+
+  // Type assertions (`as`, `satisfies`), non-literal metadata, and dynamic `load` imports
+  // cannot silently bypass catalog verification.
+  const tmp2 = mkdtempSync(join(tmpdir(), "clawdline-catalog-ast-"))
+  try {
+    const pagesDir = join(tmp2, "console", "src", "pages")
+    mkdirSync(pagesDir, { recursive: true })
+    writeFileSync(join(pagesDir, "typed.tsx"), `const L = 5\nexport const page = ({ id: "typed", requiresApiLevel: L, drawer: Boolean(1), Component: () => null }) satisfies PageModule\n`)
+    writeFileSync(join(pagesDir, "catalog.ts"), [
+      `const target = "./typed.js"`,
+      `const LAZY_PAGE_DESCRIPTORS = [`,
+      `  ({ id: "typed", load: () => import(target) }) as const,`,
+      `] as const`,
+      `export const PAGE_MODULES = {} as const`,
+    ].join("\n"))
+    const issues = pageCatalogProblems(ts, tmp2).join("\n")
+    assert.match(issues, /typed\.tsx: requiresApiLevel must be a numeric literal/)
+    assert.match(issues, /typed\.tsx: drawer must be a boolean literal/)
+    assert.match(issues, /LAZY_PAGE_DESCRIPTORS entry "typed" must load its module with a string-literal import\(\)/)
+  } finally {
+    rmSync(tmp2, { recursive: true, force: true })
   }
 })
