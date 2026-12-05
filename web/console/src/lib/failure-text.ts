@@ -112,13 +112,19 @@ function detailedSentence(code: string, error: FailureLike | null | undefined): 
   return ""
 }
 
+function asFailureRecord(error: unknown): FailureLike | null {
+  return error && (typeof error === "object" || typeof error === "function")
+    ? (error as FailureLike)
+    : null
+}
+
 /**
  * Everything a screen needs to say one failure.
  * Words are decided by the code and whitelisted detail fields, never raw server `message`.
  */
 export function describeFailure(error: unknown, options?: string | FailureOptions): FailureDescription {
   const opts: FailureOptions = typeof options === "string" ? { fallback: options } : (options || {})
-  const err = (error && typeof error === "object" ? error : null) as FailureLike | null
+  const err = asFailureRecord(error)
   const code = err && isFailureCode(err.code) ? (err.code as string) : "unexpected_error"
   let sentence = opts.sentence || detailedSentence(code, err)
   const name = SENTENCES[code]
@@ -168,17 +174,9 @@ export function unansweredSentence(answer: { unanswered?: Array<{ label?: unknow
   return fill(strings.webMachinesUnanswered, { machines: joined })
 }
 
-type FailureOpenTarget = { ref: unknown; code: string | null; layer: unknown }
-const opener: ((target: FailureOpenTarget) => void) | null = null
-
 /** A press that opens the status sheet at this failure's `ref`, or null where there is none. */
-export function failureOpener(error: unknown): (() => void) | null {
-  if (!opener) return null
-  const err = (error && typeof error === "object" ? error : null) as FailureLike | null
-  const ref = (err && err.ref) || null
-  const code = err && isFailureCode(err.code) ? (err.code as string) : null
-  const open = opener
-  return () => { open({ ref, code, layer: err && err.layer }) }
+export function failureOpener(_error: unknown): (() => void) | null {
+  return null
 }
 
 /**

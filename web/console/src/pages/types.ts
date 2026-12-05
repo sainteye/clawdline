@@ -1,11 +1,11 @@
 import type { ComponentType } from "react"
 
 /**
- * A page this console can show, registered by dropping a file into pages/.
+ * A page this console can show, wired into `pages/catalog.ts` as a lazy chunk.
  *
- * App picks up every `pages/*.tsx` that exports `page`, so a new page is one new
- * file and no edit to App — which is what lets two pages be built at once
- * without two people editing the same routing table.
+ * Each `pages/*.tsx` exports `page` alongside its entry in `pages/catalog.ts`
+ * (checked by `tools/check-web-code-shape.mjs`), keeping page metadata in the
+ * initial shell while deferring the page's implementation bundle until visited.
  *
  * `id` is the original's page name (`#page=<id>`, `data-page-to`), and a page
  * that registers here makes its drawer item enabled unless it explicitly has

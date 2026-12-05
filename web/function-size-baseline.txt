@@ -40,7 +40,6 @@ web/console/src/onboarding/Survey.tsx	SurveyCoordinator	171	42
 web/console/src/overlays/action-confirm.ts	ActionConfirm.renderEnd	126	28
 web/console/src/overlays/info.ts	bindInfo	130	31
 web/console/src/pages/Squad.tsx	SquadPageView	731	178
-web/console/src/pages/documents.tsx	DocumentsPageView	102	18
 web/console/src/pages/documents/copy-adapter.ts	adaptDocumentsCopy	114	43
 web/console/src/pages/documents/fullscreen.ts	bindDocumentFullscreen	106	17
 web/console/src/pages/ops.tsx	OpsPage	159	34

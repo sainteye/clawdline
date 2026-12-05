@@ -467,7 +467,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
     const intent = assistantWorkIntent
     if (!intent || intent.machineID !== fleetReaderMachine || openedAssistantWork.current === intent.token) return
     openedAssistantWork.current = intent.token
-    // Child page effects have installed Board's existing modal listener before this parent effect.
+    // `openWorkItem` leaves the item in the lazy-intents mailbox so Board claims it once mounted.
     if (intent.current() && PAGE_MODULES.work) {goRef.current("work");openWorkItem(intent.item)}
     onAssistantWorkOpened?.(intent.token)
   },[assistantWorkIntent,fleetReaderMachine,onAssistantWorkOpened])

@@ -2248,4 +2248,3 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     </>
   )
 }
-

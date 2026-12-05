@@ -114,29 +114,9 @@ export interface DocumentsRequest {
   id: string
 }
 
-let documentsPageMounted = 0
-let pendingDocumentsRequest: DocumentsRequest | null = null
-
 /** `#session-documents`: open the Documents page on this session. */
 export function requestDocuments(id: string): void {
-  if (documentsPageMounted === 0) pendingDocumentsRequest = { id }
   publish(OPEN_DOCUMENTS, { id })
-}
-
-/**
- * Marks the lazy Documents page as mounted and returns any request that
- * arrived before its bundle finished loading.
- */
-export function registerDocumentsPage(): { pending: DocumentsRequest | null; unregister: () => void } {
-  documentsPageMounted++
-  const pending = pendingDocumentsRequest
-  pendingDocumentsRequest = null
-  return {
-    pending,
-    unregister: () => {
-      documentsPageMounted = Math.max(0, documentsPageMounted - 1)
-    },
-  }
 }
 
 /**

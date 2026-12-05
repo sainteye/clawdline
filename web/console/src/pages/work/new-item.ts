@@ -1,6 +1,7 @@
 import type { WorkV2Item } from "./api.js"
 import { publish, subscribe } from "../../bus/bus.ts"
-import { OPEN_NEW_WORK_ITEM, OPEN_WORK_ITEM } from "../../bus/channels.ts"
+import { OPEN_NEW_WORK_ITEM, OPEN_WORK_ITEM, WORK_INTENT_WAITING } from "../../bus/channels.ts"
+import { installLazyIntentMailboxes, takeWorkIntentOf } from "../lazy-intents.ts"
 
 export type NewWorkItemDraft = {
   projectID?: string
@@ -15,55 +16,44 @@ export type NewWorkItemDraft = {
   description?: string
 }
 
-let newWorkItemListeners = 0
-let workItemListeners = 0
-let pendingNewWorkItem: NewWorkItemDraft | null = null
-let pendingWorkItem: WorkV2Item | null = null
-
 /** Open the person-owned Board-item flow without changing the page underneath it. */
 export function openNewWorkItem(draft: NewWorkItemDraft = {}): void {
-  if (newWorkItemListeners === 0) pendingNewWorkItem = draft
+  installLazyIntentMailboxes()
   publish(OPEN_NEW_WORK_ITEM, draft)
 }
 
 /**
- * Subscribe to the shared Board creation modal. If a draft arrived before the
- * lazy Board page mounted, flush it immediately once the page subscribes.
+ * Subscribe to the shared Board creation modal. Claims any waiting intent left
+ * in the mailbox while the lazy Board page was loading.
  */
 export function onOpenNewWorkItem(open: (draft: NewWorkItemDraft) => void): () => void {
-  newWorkItemListeners++
-  const stop = subscribe(OPEN_NEW_WORK_ITEM, (draft) => open(draft ?? {}))
-  if (pendingNewWorkItem !== null) {
-    const draft = pendingNewWorkItem
-    pendingNewWorkItem = null
-    open(draft)
+  installLazyIntentMailboxes()
+  const drain = () => {
+    const intent = takeWorkIntentOf("new")
+    if (intent) open(intent.draft)
   }
-  return () => {
-    newWorkItemListeners = Math.max(0, newWorkItemListeners - 1)
-    stop()
-  }
+  const stop = subscribe(WORK_INTENT_WAITING, drain)
+  drain()
+  return stop
 }
 
 /** Open an existing Board item in the Board's own card, from anywhere the Board is not shown. */
 export function openWorkItem(item: WorkV2Item): void {
-  if (workItemListeners === 0) pendingWorkItem = item
+  installLazyIntentMailboxes()
   publish(OPEN_WORK_ITEM, item)
 }
 
 /**
- * Subscribe to opening an existing Board item. Flushes any intent buffered
- * while the lazy Board page was loading.
+ * Subscribe to opening an existing Board item. Claims any waiting intent left
+ * in the mailbox while the lazy Board page was loading.
  */
 export function onOpenWorkItem(open: (item: WorkV2Item) => void): () => void {
-  workItemListeners++
-  const stop = subscribe(OPEN_WORK_ITEM, open)
-  if (pendingWorkItem !== null) {
-    const item = pendingWorkItem
-    pendingWorkItem = null
-    open(item)
+  installLazyIntentMailboxes()
+  const drain = () => {
+    const intent = takeWorkIntentOf("item")
+    if (intent) open(intent.item)
   }
-  return () => {
-    workItemListeners = Math.max(0, workItemListeners - 1)
-    stop()
-  }
+  const stop = subscribe(WORK_INTENT_WAITING, drain)
+  drain()
+  return stop
 }

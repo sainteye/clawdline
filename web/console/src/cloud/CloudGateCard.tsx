@@ -331,6 +331,7 @@ function MachineListRow({
   onChoose,
   onPair,
   onToggleMore,
+  onCloseMore,
   onName,
   onAsk,
 }: {
@@ -342,6 +343,7 @@ function MachineListRow({
   onChoose: (machine: CloudMachine) => void
   onPair: (machine: PairTarget | null) => void
   onToggleMore: () => void
+  onCloseMore: () => void
   onName: (machine: CloudMachine | null) => void
   onAsk: (machine: CloudMachine | null) => void
 }) {
@@ -453,7 +455,7 @@ function MachineListRow({
             disabled={forgetting || renaming}
             title={nextWord("cloudPairOne", { machine: name })}
             aria-label={nextWord("cloudPairOne", { machine: name })}
-            onClick={() => { onToggleMore(); onPair({ id: m.id, name }) }}
+            onClick={() => { onCloseMore(); onPair({ id: m.id, name }) }}
           >
             {nextWord("cloudPair")}
           </button>
@@ -464,7 +466,7 @@ function MachineListRow({
             disabled={forgetting || renaming}
             title={nextWord("cloudRenameOne", { machine: name })}
             aria-label={nextWord("cloudRenameOne", { machine: name })}
-            onClick={() => { onToggleMore(); onName(m) }}
+            onClick={() => { onCloseMore(); onName(m) }}
           >
             {nextWord("cloudRename")}
           </button>
@@ -475,7 +477,7 @@ function MachineListRow({
             disabled={forgetting}
             title={nextWord("cloudForgetOne", { machine: name })}
             aria-label={nextWord("cloudForgetOne", { machine: name })}
-            onClick={() => { onToggleMore(); onAsk(m) }}
+            onClick={() => { onCloseMore(); onAsk(m) }}
           >
             {nextWord("cloudMachineForgetShort")}
           </button>
@@ -515,6 +517,7 @@ function MachineListSection({
               onChoose={onChoose}
               onPair={onPair}
               onToggleMore={() => setMoreFor(moreFor === m.id ? null : m.id)}
+              onCloseMore={() => setMoreFor(null)}
               onName={onName}
               onAsk={onAsk}
             />
