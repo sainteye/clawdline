@@ -13,22 +13,13 @@ import (
 // SkillInstallAdapter adapts internal/adapters/skillfile to httptransport.SkillInstallPort.
 type SkillInstallAdapter struct {
 	stateDir string
-	paths    func() skillfile.Paths
 }
 
 func NewSkillInstallAdapter(stateDir string) *SkillInstallAdapter {
 	return &SkillInstallAdapter{stateDir: stateDir}
 }
 
-// NewSkillInstallAdapterWithPaths constructs a SkillInstallAdapter using fixed paths (for tests).
-func NewSkillInstallAdapterWithPaths(paths func() skillfile.Paths) *SkillInstallAdapter {
-	return &SkillInstallAdapter{paths: paths}
-}
-
 func (a *SkillInstallAdapter) targets() ([]skillfile.Paths, error) {
-	if a.paths != nil {
-		return skillfile.Targets(a.paths()), nil
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -36,7 +27,8 @@ func (a *SkillInstallAdapter) targets() ([]skillfile.Paths, error) {
 	return skillfile.Targets(skillfile.Paths{
 		Home:     home,
 		StateDir: a.stateDir,
-		Foreign:  []string{filepath.Join(home, ".config", "clawdline")},
+		// The Swift app's settings directory, spelled as that app always spelled it.
+		Foreign: []string{filepath.Join(home, ".config", "clawdline")},
 	}), nil
 }
 
@@ -52,6 +44,8 @@ func (a *SkillInstallAdapter) ReadTargets(stub []byte) ([]contract.SkillTarget, 
 	return out, nil
 }
 
+// InstallTargets re-reads each target before writing so only missing or stale
+// Clawdline stubs are touched. Callers serialize calls under Server.skillMu.
 func (a *SkillInstallAdapter) InstallTargets(stub []byte, now time.Time) ([]contract.SkillTarget, error) {
 	targets, err := a.targets()
 	if err != nil {

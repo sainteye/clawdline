@@ -286,7 +286,7 @@ func (s *Server) opsSetupRoute(w http.ResponseWriter, r *http.Request, key strin
 		}
 		opsPort := s.opsDocs()
 		if opsPort == nil {
-			writeRefusal(w, http.StatusNotImplemented, "not_implemented", "Ops repository inspection is not configured on this server.")
+			writeRawRefusal(w, http.StatusServiceUnavailable, "ops_exclude_failed", "Ops repository inspection is not configured on this server.")
 			return
 		}
 		setup := opsPort.Setup(r.Context(), key)
@@ -307,7 +307,7 @@ func (s *Server) opsSetupRoute(w http.ResponseWriter, r *http.Request, key strin
 			}
 			opsPort := s.opsDocs()
 			if opsPort == nil {
-				writeRefusal(w, http.StatusNotImplemented, "not_implemented", "Ops repository inspection is not configured on this server.")
+				writeRawRefusal(w, http.StatusServiceUnavailable, "ops_exclude_failed", "Ops repository inspection is not configured on this server.")
 				return
 			}
 			if err := opsPort.SetExcluded(r.Context(), key, in.Git == "exclude"); err != nil {

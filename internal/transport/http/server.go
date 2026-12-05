@@ -103,8 +103,6 @@ type Server struct {
 	opsDocSvc                 *app.OpsDocuments
 	opsDocsFactory            func(token func(context.Context) string) OpsDocsPort
 	opsDocsPort               OpsDocsPort
-	routeRegistrars           []RouteRegistrar
-	extraCapacityMeasures     map[string]func() map[string]func() capacity.Reading
 	transcriptBaselines       transcriptBaselines
 	antigravityProjectMu      sync.Mutex
 	antigravityProjectOwner   atomic.Pointer[antigravityproject.Manager]
@@ -870,7 +868,7 @@ func (s *Server) routeTable() []route {
 		// (push.go). Read-level, as in the Swift app.
 		{Route{"*", "/v1/push/"}, s.pushRoute},
 	}...)
-	return s.appendRegisteredRoutes(append(table, s.projectAssistantRoutes()...))
+	return append(table, s.projectAssistantRoutes()...)
 }
 
 // health is the first route this daemon owns. It answers for itself and says so,

@@ -84,8 +84,8 @@ func (r *Reader) antigravityRecord(s session.Session, cost *Measurement) (record
 		return "", "", session.AgentsNoRecord, false
 	}
 	candidates := make([]string, 0, 3)
-	if r.Record != nil {
-		if p := r.Record(s); p != "" {
+	if resolve := r.recordResolver(); resolve != nil {
+		if p := resolve(s); p != "" {
 			candidates = append(candidates, p)
 		}
 	}

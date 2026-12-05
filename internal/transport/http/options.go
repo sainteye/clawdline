@@ -3,7 +3,6 @@ package http
 import (
 	"context"
 	"errors"
-	"net/http"
 	"time"
 
 	"github.com/sainteye/clawdline/internal/app/issuesync"
@@ -17,24 +16,6 @@ import (
 // (internal/daemon) supplies concrete platform adapters without internal/transport/http
 // importing them directly.
 type Option func(*Server)
-
-// RouteRegistrar contributes additional HTTP routes that are merged into
-// Server.routeTable and verified alongside built-in routes.
-type RouteRegistrar interface {
-	Routes() []RouteBinding
-}
-
-// RouteBinding pairs a route declaration with its HTTP handler.
-type RouteBinding struct {
-	Route   Route
-	Handler http.HandlerFunc
-}
-
-// CapacityAreaProvider supplies capacity readings for one registered capacity area.
-type CapacityAreaProvider struct {
-	Area     string
-	Measures func() map[string]func() capacity.Reading
-}
 
 // ClaudeRemotePort is the remote-control session transport used by actions and
 // transcript reads.
@@ -74,7 +55,9 @@ type MachineUsageRoot struct {
 }
 
 // ErrMachineUsageUnsupported reports that this platform has no machine usage sampler.
-var ErrMachineUsageUnsupported = errors.New("machine usage is unsupported on this platform")
+// Keep the exact wording of internal/adapters/machineusage.ErrUnsupported so
+// productcopy's detail_key hash (http.f99b89f4d5f80622) matches all shipped locales.
+var ErrMachineUsageUnsupported = errors.New("machine usage is read on Linux and macOS only")
 
 // MachineUsagePort samples CPU, memory, and per-session process tree usage.
 type MachineUsagePort interface {
@@ -147,31 +130,11 @@ type OpsDocsPort interface {
 }
 
 // SkillInstallPort inspects and installs the bundled Clawdline assistant skill stub.
+// Callers must serialize InstallTargets (e.g. under Server.skillMu) so the adapter's
+// check-then-install re-read stays atomic across concurrent requests.
 type SkillInstallPort interface {
 	ReadTargets(stub []byte) ([]contract.SkillTarget, error)
 	InstallTargets(stub []byte, now time.Time) ([]contract.SkillTarget, error)
-}
-
-// WithRouteRegistrar registers an external route group on the Server.
-func WithRouteRegistrar(r RouteRegistrar) Option {
-	return func(s *Server) {
-		if r != nil {
-			s.routeRegistrars = append(s.routeRegistrars, r)
-		}
-	}
-}
-
-// WithCapacityMeasures registers or overrides capacity measures for one register area.
-func WithCapacityMeasures(area string, measures func() map[string]func() capacity.Reading) Option {
-	return func(s *Server) {
-		if area == "" || measures == nil {
-			return
-		}
-		if s.extraCapacityMeasures == nil {
-			s.extraCapacityMeasures = map[string]func() map[string]func() capacity.Reading{}
-		}
-		s.extraCapacityMeasures[area] = measures
-	}
 }
 
 func WithClaudeRemote(p ClaudeRemotePort) Option {
@@ -234,13 +197,4 @@ func (s *Server) setSubagentLimit(limit int64) {
 	if s.agents != nil {
 		s.agents.SetLimit(limit)
 	}
-}
-
-func (s *Server) appendRegisteredRoutes(table []route) []route {
-	for _, reg := range s.routeRegistrars {
-		for _, b := range reg.Routes() {
-			table = append(table, route{Route: b.Route, handle: b.Handler})
-		}
-	}
-	return table
 }

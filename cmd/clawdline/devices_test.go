@@ -15,7 +15,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/devices"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
-	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+	"github.com/sainteye/clawdline/internal/daemon"
 )
 
 // realDoor is the daemon's own handler over an empty directory, on a port of
@@ -31,7 +31,7 @@ func realDoor(t *testing.T) localDoor {
 		t.Fatal(err)
 	}
 	cfg := config.Config{Dir: dir, Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port}
-	srv, err := httptransport.New(cfg)
+	srv, err := daemon.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

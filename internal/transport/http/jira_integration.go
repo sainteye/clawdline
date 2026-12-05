@@ -12,7 +12,7 @@ import (
 
 func (s *Server) jiraStatus() JiraStatus {
 	if s.jira == nil {
-		return JiraStatus{State: "disconnected"}
+		return JiraStatus{State: "failed", Error: "jira_credential_unreadable"}
 	}
 	return s.jira.Status()
 }
@@ -35,7 +35,7 @@ func (s *Server) jiraIntegrationRoute(w http.ResponseWriter, r *http.Request) {
 		}
 	case http.MethodPost:
 		if s.jira == nil {
-			writeRefusal(w, http.StatusBadGateway, "jira_unreachable", "Jira integration is not configured on this server.")
+			writeRefusal(w, http.StatusBadGateway, "jira_unreachable", "Jira did not answer. Try again.")
 			return
 		}
 		if contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || contentType != "application/json" {

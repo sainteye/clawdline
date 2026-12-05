@@ -25,6 +25,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/healthupload"
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
@@ -167,7 +168,7 @@ func newHealthServer(t *testing.T) (string, *httptransport.Server) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := httptransport.New(config.Config{Dir: dir, Host: "127.0.0.1", Port: 1})
+	srv, err := daemon.New(config.Config{Dir: dir, Host: "127.0.0.1", Port: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

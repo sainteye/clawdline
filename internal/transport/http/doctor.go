@@ -1,7 +1,6 @@
 package http
 
 import (
-	"errors"
 	"net/http"
 	"time"
 
@@ -16,7 +15,7 @@ func (s *Server) recordDoctorQuota(snapshot any) {
 
 func (s *Server) doctorReading(bytes bool) capacity.Reading {
 	if s.doctor == nil {
-		return capacity.Reading{Known: true}
+		return capacity.Unmeasured("doctor recorder is not configured")
 	}
 	return s.doctor.Reading(bytes)
 }
@@ -27,7 +26,7 @@ func (s *Server) doctorReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.doctor == nil {
-		writeRefusal(w, http.StatusNotImplemented, "not_implemented", "Doctor reporting is not wired on this server.")
+		writeRawRefusal(w, http.StatusServiceUnavailable, "doctor_report_too_large", "Doctor reporting is not wired on this server.")
 		return
 	}
 	// Version probes cannot accumulate behind repeated presses or slow CLIs.
@@ -39,10 +38,6 @@ func (s *Server) doctorReport(w http.ResponseWriter, r *http.Request) {
 	snapshot := s.providerQuotaReader().Inspect(time.Now())
 	b, err := s.doctor.BuildReport(r.Context(), s.version, snapshot, s.botShellObservation().State)
 	if err != nil {
-		if errors.Is(err, ErrDoctorReportTooLarge) {
-			writeRefusal(w, http.StatusInternalServerError, "doctor_report_too_large", "The Doctor report exceeded its safe export limit.")
-			return
-		}
 		writeRefusal(w, http.StatusInternalServerError, "doctor_report_too_large", "The Doctor report exceeded its safe export limit.")
 		return
 	}

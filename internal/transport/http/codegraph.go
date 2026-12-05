@@ -32,7 +32,7 @@ func (s *Server) codegraphAdmission(w http.ResponseWriter, r *http.Request) bool
 	}
 	cg := s.codegraphBuilds()
 	if cg == nil {
-		writeRefusal(w, 503, "codegraph_unavailable", "CodeGraph is not configured on this server.")
+		writeRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
 		return false
 	}
 	if r.Method == http.MethodPost {
@@ -135,7 +135,7 @@ func (s *Server) codegraphResponse(w http.ResponseWriter, r *http.Request, root 
 	}
 	cg := s.codegraphBuilds()
 	if cg == nil {
-		writeRefusal(w, 503, "codegraph_unavailable", "CodeGraph is not configured on this server.")
+		writeRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
 		return
 	}
 	// Durable HTTP acceptance receipts prevent a lost answer or daemon restart
@@ -211,7 +211,7 @@ func (s *Server) codegraphQueryRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	cg := s.codegraphBuilds()
 	if cg == nil {
-		writeRefusal(w, 503, "codegraph_unavailable", "CodeGraph is not configured on this server.")
+		writeRefusal(w, 503, "codegraph_unavailable", "The graph could not be checked. Try again.")
 		return
 	}
 	var in struct {

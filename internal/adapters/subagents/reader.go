@@ -132,6 +132,12 @@ func (r *Reader) SetRecord(fn func(session.Session) string) {
 	r.Record = fn
 }
 
+func (r *Reader) recordResolver() func(session.Session) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Record
+}
+
 func (r *Reader) SetLimit(n int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -267,8 +273,8 @@ func (r *Reader) claudeRecord(s session.Session) string {
 	if s.ConversationID == "" {
 		return ""
 	}
-	if r.Record != nil {
-		return r.Record(s)
+	if resolve := r.recordResolver(); resolve != nil {
+		return resolve(s)
 	}
 	if s.CWD == "" {
 		return ""

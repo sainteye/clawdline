@@ -5,46 +5,42 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/jiraissues"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/daemon"
-	"github.com/sainteye/clawdline/internal/domain/capacity"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
 
-type probeRegistrar struct{}
-
-func (probeRegistrar) Routes() []httptransport.RouteBinding {
-	return []httptransport.RouteBinding{
-		{
-			Route: httptransport.Route{Method: http.MethodGet, Pattern: "/v1/_test/registrar-probe"},
-			Handler: func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(`{"ok":true}`))
-			},
-		},
-	}
-}
-
-func TestDaemonNewWiresProductionPortsAndExtensions(t *testing.T) {
+func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("PATH", t.TempDir())
-	dir := filepath.Join(t.TempDir(), "state")
+
+	dir := filepath.Join(home, "state")
 	cfg := config.Config{Dir: dir, Host: "127.0.0.1", Port: 7799}
-	called := make(chan struct{}, 1)
-	srv, err := daemon.New(cfg,
-		httptransport.WithRouteRegistrar(probeRegistrar{}),
-		httptransport.WithCapacityMeasures("daemon", func() map[string]func() capacity.Reading {
-			select {
-			case called <- struct{}{}:
-			default:
-			}
-			return map[string]func() capacity.Reading{}
-		}),
-	)
+
+	// Pre-populate a valid synthetic Jira credential so the Jira wiring test
+	// distinguishes a wired JiraAdapter ("connected") from an unwired nil port.
+	jiraStore := jiraissues.Store{Dir: filepath.Join(dir, "integrations", "jira")}
+	if err := jiraStore.Save(jiraissues.Credential{
+		Site:    "https://example.atlassian.net",
+		Email:   "dev@example.com",
+		Token:   "secret-token",
+		Account: "Dev User",
+	}); err != nil {
+		t.Fatalf("save jira cred: %v", err)
+	}
+
+	srv, err := daemon.New(cfg)
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)
 	}
@@ -61,63 +57,99 @@ func TestDaemonNewWiresProductionPortsAndExtensions(t *testing.T) {
 		t.Fatalf("CloudCredentials: %v", err)
 	}
 	h := srv.Handler()
+	doReq := func(method, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "http://127.0.0.1:7799"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
 
-	// Verify Doctor port wired by daemon.New responds 200 with contract shape.
-	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7799/v1/doctor", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	// 1. DoctorPort
+	rec := doReq(http.MethodGet, "/v1/doctor")
 	var doc contract.DoctorReport
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &doc) != nil || doc.Version != "dev-test" {
 		t.Fatalf("/v1/doctor: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Verify Jira port wired by daemon.New responds disconnected cleanly.
-	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7799/v1/integrations/jira", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+	// 2. JiraPort (must report connected from synthetic credential, never unwired failure)
+	rec = doReq(http.MethodGet, "/v1/integrations/jira")
+	var js httptransport.JiraStatus
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &js) != nil || js.State != "connected" || js.Account != "Dev User" {
 		t.Fatalf("/v1/integrations/jira: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Verify Capacity beat invokes registered area measures and /v1/capacity answers 200.
+	// 3. SkillInstallPort
+	rec = doReq(http.MethodGet, "/v1/skill")
+	var skillReply contract.SkillReply
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &skillReply) != nil || len(skillReply.Targets) == 0 {
+		t.Fatalf("/v1/skill: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. DesktopCapabilitiesFunc (via /v1/diagnostics.platform)
+	rec = doReq(http.MethodGet, "/v1/diagnostics")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"global_hotkey"`) {
+		t.Fatalf("/v1/diagnostics desktop capabilities missing: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 5. BootIDFunc (via /v1/sessions/restorable: must not report boot_unknown on macOS/Linux)
+	rec = doReq(http.MethodGet, "/v1/sessions/restorable")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/v1/sessions/restorable: %d %s", rec.Code, rec.Body.String())
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		if strings.Contains(rec.Body.String(), `"boot_unknown"`) {
+			t.Fatalf("bootid port not wired: %s", rec.Body.String())
+		}
+	}
+
+	// 6. MachineUsagePort (must never return 501 machine_usage_unsupported on macOS/Linux)
+	rec = doReq(http.MethodGet, "/v1/machine/usage")
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		if rec.Code == http.StatusNotImplemented {
+			t.Fatalf("machine usage port not wired: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	// 7. Capacity pass verifies SubagentsPort & DoctorPort & CodeGraphPort & OpsDocsPort measures are known
 	capCtx, cancelCap := context.WithCancel(context.Background())
 	srv.StartCapacity(capCtx)
-	select {
-	case <-called:
-	case <-time.After(5 * time.Second):
-		cancelCap()
-		t.Fatal("expected WithCapacityMeasures provider to be invoked")
-	}
 	deadline := time.Now().Add(5 * time.Second)
+	var panel contract.CapacityPanel
 	for {
-		req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7799/v1/capacity", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		rec = httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
+		rec = doReq(http.MethodGet, "/v1/capacity")
 		if rec.Code != http.StatusOK {
 			cancelCap()
 			t.Fatalf("/v1/capacity: %d %s", rec.Code, rec.Body.String())
 		}
-		var panel contract.CapacityPanel
 		if err := json.Unmarshal(rec.Body.Bytes(), &panel); err == nil && panel.Capacity.Beat.Passes >= 1 {
 			break
 		}
 		if time.Now().After(deadline) {
 			cancelCap()
-			t.Fatal("timed out waiting for first capacity pass to settle")
+			t.Fatal("timed out waiting for first capacity pass")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	cancelCap()
 
-	// Verify RouteRegistrar plugin route is registered and reachable behind the gate.
-	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7799/v1/_test/registrar-probe", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("registered route: %d %s", rec.Code, rec.Body.String())
+	entries := map[string]contract.CapacityEntry{}
+	for _, e := range panel.Capacity.Entries {
+		entries[e.Name] = e
+	}
+	for _, name := range []string{"diagnostics.doctor_history_rows", "cache.background_agents", "projects.codegraph_service_roots", "projects.ops_github_cache"} {
+		e, ok := entries[name]
+		if !ok || e.Used == nil {
+			t.Fatalf("expected known capacity reading for %s, got %+v", name, e)
+		}
+	}
+
+	// Verify skill install writes stubs cleanly under isolated HOME.
+	rec = doReq(http.MethodPost, "/v1/skill/install")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"installed"`) {
+		t.Fatalf("POST /v1/skill/install: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "clawdline", "SKILL.md")); err != nil {
+		t.Fatalf("expected installed claude skill stub: %v", err)
 	}
 }

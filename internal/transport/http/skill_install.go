@@ -27,7 +27,7 @@ func (s *Server) skillRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.skillInstaller == nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "skill_unreadable", "Skill installation is not configured on this server.")
+		writeRawRefusal(w, http.StatusServiceUnavailable, "skill_unreadable", "Skill installation is not configured on this server.")
 		return
 	}
 	targets, err := s.skillInstaller.ReadTargets(skills.Stub())
@@ -50,7 +50,7 @@ func (s *Server) skillInstallRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.skillInstaller == nil {
-		writeRefusal(w, http.StatusServiceUnavailable, "skill_unreadable", "Skill installation is not configured on this server.")
+		writeRawRefusal(w, http.StatusServiceUnavailable, "skill_unreadable", "Skill installation is not configured on this server.")
 		return
 	}
 	s.skillMu.Lock()
