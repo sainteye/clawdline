@@ -531,7 +531,7 @@ func (p projectAssistantProjects) Resolve(ctx context.Context, target pa.Project
 
 func (s *Server) projectAssistantsRoute(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.Path == decisionTracePath {
+	if routePath(r) == decisionTracePath {
 		decisionTrace(w, r)
 		return
 	}
@@ -556,9 +556,9 @@ func (s *Server) projectAssistantsRoute(w http.ResponseWriter, r *http.Request) 
 		paWriteHTTPFailure(w, err)
 		return
 	}
-	if bot, ok := strings.CutPrefix(r.URL.Path, "/v1/project-assistants/"); ok {
+	if bot, ok := strings.CutPrefix(routePath(r), "/v1/project-assistants/"); ok {
 		if bot, ok = strings.CutSuffix(bot, "/discovery"); ok && bot != "" && !strings.Contains(bot, "/") {
-			s.projectAssistantDiscovery(w, r, h, pa.BotKey{MachineID: i.MachineID, BotID: bot})
+			s.projectAssistantDiscovery(w, r, h, pa.BotKey{MachineID: i.MachineID, BotID: decodeSegment(bot)})
 			return
 		}
 	}

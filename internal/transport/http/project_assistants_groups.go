@@ -79,20 +79,27 @@ func (h *projectAssistantGroupsHTTP) ServeHTTP(w http.ResponseWriter, r *http.Re
 // Called before the generic Bot-id route. Groups share source authority and
 // HTTP publication fences, but never masquerade as executable Bots.
 func paGroupRoute(r *http.Request) (paHTTPRoute, bool) {
-	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/project-assistants/"), "/")
-	if len(parts) == 2 && paHTTPSafeBotID(parts[0]) {
-		action := ""
-		if parts[1] == "team-plans" && r.Method == http.MethodGet {
-			action = "team-plans"
-		}
-		if parts[1] == "team-answer" && r.Method == http.MethodPost {
-			action = "team-answer"
-		}
-		if parts[1] == "team-settings" && r.Method == http.MethodPost {
-			action = "team-settings"
-		}
-		if action != "" {
-			return paHTTPRoute{bot: parts[0], action: action}, true
+	rest, ok := strings.CutPrefix(routePath(r), "/v1/project-assistants/")
+	if !ok {
+		return paHTTPRoute{}, false
+	}
+	parts := strings.Split(rest, "/")
+	if len(parts) == 2 {
+		bot := decodeSegment(parts[0])
+		if paHTTPSafeBotID(bot) {
+			action := ""
+			if parts[1] == "team-plans" && r.Method == http.MethodGet {
+				action = "team-plans"
+			}
+			if parts[1] == "team-answer" && r.Method == http.MethodPost {
+				action = "team-answer"
+			}
+			if parts[1] == "team-settings" && r.Method == http.MethodPost {
+				action = "team-settings"
+			}
+			if action != "" {
+				return paHTTPRoute{bot: bot, action: action}, true
+			}
 		}
 	}
 	if len(parts) < 2 || parts[0] != "rooms" || parts[1] != "groups" {
@@ -108,28 +115,31 @@ func paGroupRoute(r *http.Request) (paHTTPRoute, bool) {
 			out.action = "group-create"
 		}
 	}
-	if len(parts) >= 2 && paHTTPSafeBotID(parts[1]) {
-		out.bot = parts[1]
-		if len(parts) == 2 {
-			if r.Method == http.MethodGet {
-				out.action = "group-history"
+	if len(parts) >= 2 {
+		groupID := decodeSegment(parts[1])
+		if paHTTPSafeBotID(groupID) {
+			out.bot = groupID
+			if len(parts) == 2 {
+				if r.Method == http.MethodGet {
+					out.action = "group-history"
+				}
+				if r.Method == http.MethodPatch {
+					out.action = "group-edit"
+				}
+				if r.Method == http.MethodDelete {
+					out.action = "group-delete"
+				}
 			}
-			if r.Method == http.MethodPatch {
-				out.action = "group-edit"
-			}
-			if r.Method == http.MethodDelete {
-				out.action = "group-delete"
-			}
-		}
-		if len(parts) == 3 && r.Method == http.MethodPost {
-			if parts[2] == "messages" {
-				out.action = "group-send"
-			}
-			if parts[2] == "reactions" {
-				out.action = "group-react"
-			}
-			if parts[2] == "stop" {
-				out.action = "group-stop"
+			if len(parts) == 3 && r.Method == http.MethodPost {
+				if parts[2] == "messages" {
+					out.action = "group-send"
+				}
+				if parts[2] == "reactions" {
+					out.action = "group-react"
+				}
+				if parts[2] == "stop" {
+					out.action = "group-stop"
+				}
 			}
 		}
 	}

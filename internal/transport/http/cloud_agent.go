@@ -249,7 +249,7 @@ func (s *Server) cloudPairingAgentTaskRoute(w http.ResponseWriter, r *http.Reque
 		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "A pairing hand-off is read with GET.")
 		return
 	}
-	id := strings.TrimPrefix(r.URL.Path, "/v1/cloud/pairing/agent/")
+	id := decodeSegment(strings.TrimPrefix(routePath(r), "/v1/cloud/pairing/agent/"))
 	if !orchestrator.IsTaskID(id) {
 		writeAuthRefusal(w, http.StatusNotFound, "not_found", "No pairing hand-off has that id.")
 		return

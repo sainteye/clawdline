@@ -104,15 +104,15 @@ func (s *Server) participationSweep(ctx context.Context) error {
 // remain reachable beside the v2 board.
 func (s *Server) participationRoutes() []route {
 	return []route{
-		{Route{"*", "/v1/orchestrator/proposals"}, s.sessionProposalsRoute},
-		{Route{"*", "/v1/orchestrator/proposals/"}, s.sessionProposalsRoute},
-		{Route{"*", "/v1/orchestrator/decisions"}, s.sessionDecisionsRoute},
-		{Route{"*", "/v1/orchestrator/decisions/"}, s.sessionDecisionsRoute},
-		{Route{"*", "/v1/work/proposals"}, s.workProposalsRoute},
-		{Route{"*", "/v1/work/proposals/"}, s.workProposalsRoute},
-		{Route{"*", "/v1/work/decisions"}, s.workDecisionsRoute},
-		{Route{"*", "/v1/work/decisions/"}, s.workDecisionsRoute},
-		{Route{"*", "/v1/work/digests"}, s.workDigestsRoute},
+		{Route{"*", "/v1/orchestrator/proposals"}, s.sessionProposalsRoute, policyOrchestratorProposals},
+		{Route{"*", "/v1/orchestrator/proposals/"}, s.sessionProposalsRoute, policyOrchestrator},
+		{Route{"*", "/v1/orchestrator/decisions"}, s.sessionDecisionsRoute, policyOrchestrator},
+		{Route{"*", "/v1/orchestrator/decisions/"}, s.sessionDecisionsRoute, policyOrchestrator},
+		{Route{"*", "/v1/work/proposals"}, s.workProposalsRoute, policyMachineBoard},
+		{Route{"*", "/v1/work/proposals/"}, s.workProposalsRoute, policyMachineBoard},
+		{Route{"*", "/v1/work/decisions"}, s.workDecisionsRoute, policyMachineBoard},
+		{Route{"*", "/v1/work/decisions/"}, s.workDecisionsRoute, policyMachineBoard},
+		{Route{"*", "/v1/work/digests"}, s.workDigestsRoute, policyMachineBoard},
 	}
 }
 

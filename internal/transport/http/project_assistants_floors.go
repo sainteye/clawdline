@@ -21,7 +21,7 @@ func (s *Server) projectAssistantFloorsRoute(w http.ResponseWriter, r *http.Requ
 		err    error
 	)
 	switch {
-	case r.URL.Path != "/v1/project-assistant-floors":
+	case routePath(r) != "/v1/project-assistant-floors":
 		err = paHTTPFailure(pa.Invalid, "route")
 	case r.Method == http.MethodGet:
 		answer, err = s.projectAssistantFloorsRead(r)

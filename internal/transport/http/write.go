@@ -142,7 +142,8 @@ func closeRefusalWireWithSource(code, detail string, reasons []contract.CloseRea
 // does not answers 404 instead; the two must never share a status, because
 // before 2026-10-06 they did and a newer console could not tell them apart.
 func writeNoSuchRoute(w http.ResponseWriter, r *http.Request) {
-	log.Printf("not implemented: %s %s", r.Method, r.URL.Path)
+	p := routePath(r)
+	log.Printf("not implemented: %s %s", r.Method, p)
 	writeRefusalAbout(w, http.StatusNotImplemented, "not_implemented",
-		"this daemon does not own that route yet", contract.Refusal{Route: r.URL.Path})
+		"this daemon does not own that route yet", contract.Refusal{Route: p})
 }

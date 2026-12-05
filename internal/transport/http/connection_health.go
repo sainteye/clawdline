@@ -130,7 +130,7 @@ func (s *Server) connectionHealthRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	switch strings.TrimPrefix(r.URL.Path, "/v1/connection-health/") {
+	switch strings.TrimPrefix(routePath(r), "/v1/connection-health/") {
 	case "status":
 		st, err := rt.Status()
 		if err != nil {

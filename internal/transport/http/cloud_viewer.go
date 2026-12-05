@@ -132,7 +132,7 @@ func (s *Server) cloudViewerRoute(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	path := r.URL.Path
+	path := routePath(r)
 	if path == "/v1/cloud/viewer/actions" && r.Method != http.MethodPost ||
 		path != "/v1/cloud/viewer/actions" && r.Method != http.MethodGet {
 		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "bad_request")

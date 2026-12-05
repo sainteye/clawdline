@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/domain/auth"
 )
 
 func TestDispatchPolicySettingsKeepsBaseAndRejectsStaleSave(t *testing.T) {
@@ -17,6 +19,7 @@ func TestDispatchPolicySettingsKeepsBaseAndRejectsStaleSave(t *testing.T) {
 	s := &Server{cfg: config.Config{Dir: dir}}
 	call := func(method, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/v1/settings/dispatch-policy", strings.NewReader(body))
+		req = req.WithContext(context.WithValue(req.Context(), accessKey{}, access{verdict: auth.Verdict{Allowed: true, Local: true}}))
 		if method == http.MethodPut {
 			req.Header.Set("Content-Type", "application/json")
 		}

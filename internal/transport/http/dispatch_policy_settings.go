@@ -19,6 +19,10 @@ var dispatchPolicySettingsMu sync.Mutex
 // dispatchPolicySettings is local-only: house rules can contain private prose.
 // Only the person's additions are editable; the shipped base remains visible.
 func (s *Server) dispatchPolicySettings(w http.ResponseWriter, r *http.Request) {
+	if v := accessOf(r).verdict; !v.Allowed || !v.Local {
+		writeAuthRefusal(w, http.StatusForbidden, "forbidden", "Only this machine may read or change its dispatch policy.")
+		return
+	}
 	dispatchPolicySettingsMu.Lock()
 	defer dispatchPolicySettingsMu.Unlock()
 	path := filepath.Join(s.cfg.Dir, orchestrator.PolicyLocalFile)

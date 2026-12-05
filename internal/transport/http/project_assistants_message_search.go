@@ -25,7 +25,7 @@ func (s *Server) projectAssistantMessageSearchRoute(w http.ResponseWriter, r *ht
 
 func (s *Server) projectAssistantMessageSearch(r *http.Request) (contract.ProjectAssistantMessageSearchResponse, error) {
 	var none contract.ProjectAssistantMessageSearchResponse
-	if r.URL.Path != "/v1/project-assistant-message-search" {
+	if routePath(r) != "/v1/project-assistant-message-search" {
 		return none, paHTTPFailure(pa.Invalid, "route")
 	}
 	if r.Method != http.MethodGet {

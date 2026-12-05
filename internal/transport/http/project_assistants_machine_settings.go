@@ -30,7 +30,7 @@ func (s *Server) projectAssistantMachineSettingsRoute(w http.ResponseWriter, r *
 		err    error
 	)
 	switch {
-	case r.URL.Path != "/v1/project-assistant-shared-settings":
+	case routePath(r) != "/v1/project-assistant-shared-settings":
 		err = paHTTPFailure(pa.Invalid, "route")
 	case r.Method == http.MethodGet:
 		answer, err = s.projectAssistantMachineSettingsRead(r)
