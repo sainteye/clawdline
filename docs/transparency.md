@@ -1453,3 +1453,6 @@ The release receipt records the changed sources for the existing browser,
 Board, Session, and Bot cards alongside these copy changes.
 The Bot capability cards follow the machine setting in stable builds. Their
 conditions still name the scope required by the underlying operations.
+The standing Bot prompt was shortened to stay within the existing budget.
+The reviewed conditions for the chat surface, conversation reset and
+workspace permissions describe the same behavior in both languages.

@@ -6848,6 +6848,7 @@
         "device": true
       },
       "special": [
+        "content_read",
         "partial_answer",
         "shaped_answer"
       ],

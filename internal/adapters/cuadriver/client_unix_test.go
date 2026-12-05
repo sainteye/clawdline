@@ -347,6 +347,9 @@ func TestPreexistingStateBinMode0755DoesNotBreakDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := New(Options{StateDir: state})
+	c.platform = func() (Status, []string) {
+		return desktopStatus("fixture", "fixture", true, true), nil
+	}
 	if c.Installed() {
 		t.Fatal("fresh state with 0755 bin should report not installed")
 	}
