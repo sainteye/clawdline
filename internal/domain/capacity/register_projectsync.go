@@ -25,7 +25,7 @@ func projectSyncBounds() []Entry {
 		},
 		{
 			Name: "projectsync.entry_bytes", Class: Buffer, Unit: Bytes,
-			Limit: 4 << 20, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
+			Limit: ProjectSyncBodyBytes, AtLimit: Refuse, Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/domain/projectsync.MaxEntryBytes", "internal/app/cloudops.projectSyncCloudBodyLimit"},
 		},
 		{

@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/browserbridge"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
 // settingsFiles holds one settings file per state directory, so every request
@@ -64,7 +65,7 @@ var notificationSettings = map[string]bool{
 // settingsRequestBodyLimit bounds both the full local settings write and the
 // two-key route carried to Cloud. The latter has the same bound before and
 // after transport (internal/app/cloudops.defaultModelsCloudBodyLimit).
-const settingsRequestBodyLimit = 64 << 10
+const settingsRequestBodyLimit = capacity.DefaultModelsBodyBytes
 
 // settingsFile is this daemon's own config.json. The retired Swift app's
 // directory is refused, spelled as the fixed path that app always used.

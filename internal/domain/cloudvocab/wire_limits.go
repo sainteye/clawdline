@@ -3,6 +3,8 @@ package cloudvocab
 import (
 	"regexp"
 	"strings"
+
+	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
 
 // Shared HTTP/Cloud wire headers and identifier validators so internal/app/cloudops
@@ -22,13 +24,5 @@ func ValidUsageID(s string) bool {
 
 // ValidScheduleWebhookHookID reports whether s is a valid schedule webhook hook ID (`swh_` + 26 base32 chars).
 func ValidScheduleWebhookHookID(s string) bool {
-	if len(s) != 30 || !strings.HasPrefix(s, "swh_") {
-		return false
-	}
-	for _, r := range s[4:] {
-		if !strings.ContainsRune("0123456789abcdefghjkmnpqrstvwxyz", r) {
-			return false
-		}
-	}
-	return true
+	return schedulewebhook.ValidHookID(s)
 }

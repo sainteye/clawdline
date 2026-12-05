@@ -136,7 +136,6 @@ export interface CloudReadClient {
  * The part of `CloudClient` that write and session-scoped read seams call.
  */
 export interface CloudWriteClient extends CloudReadClient {
-  readonly allowWrites?: boolean
   readonly macCapabilities?: Set<string>
   machineDescriptor?(machine: string): RememberedDescriptor | null
   listPresentationsForMachine?(machine: string, signal: AbortSignal, options?: { fresh?: boolean }): Promise<unknown>
@@ -159,8 +158,6 @@ export interface CloudWriteClient extends CloudReadClient {
   infoSummaryForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string }, signal?: AbortSignal): Promise<unknown>
   skillsForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string }, signal?: AbortSignal): Promise<unknown>
   imageForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string }, id: string, signal?: AbortSignal, size?: "thumb"): Promise<unknown>
-  readForGeneration?(destination: { machineID: string; sessionID: string; executionGeneration: string },
-    word: string, fields: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   skills?(identity: CloudIdentity): Promise<unknown>
   git(identity: CloudIdentity): Promise<unknown>
   screen(identity: CloudIdentity): Promise<unknown>

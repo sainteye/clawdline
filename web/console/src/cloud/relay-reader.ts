@@ -2649,4 +2649,3 @@ function waitForTranscript(flight: TranscriptFlight, signal?: AbortSignal | null
     if (--flight.callers === 0) flight.control.abort()
   })
 }
-

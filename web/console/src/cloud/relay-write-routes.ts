@@ -158,15 +158,15 @@ export function computerRoute(method: "GET" | "POST", path: string): ComputerRou
   return word ? { op: method === "GET" ? "computer-read" : "computer-write", word } : null
 }
 
-const USAGE_WORD: Readonly<Record<string, Carried<"usage.session" | "usage.task" | "usage.item">>> = {
-  sessions: "usage.session",
-  tasks: "usage.task",
-  items: "usage.item",
-}
+const USAGE_WORD = new Map<string, Carried<"usage.session" | "usage.task" | "usage.item">>([
+  ["sessions", "usage.session"],
+  ["tasks", "usage.task"],
+  ["items", "usage.item"],
+])
 
-const NO_CLOUD_WORD: Readonly<Record<string, string>> = {
-  rename: "title",
-}
+const NO_CLOUD_WORD = new Map<string, string>([
+  ["rename", "title"],
+])
 
 const SENT_UNANSWERED = new Set([
   "cloud_read_timeout",
@@ -265,123 +265,129 @@ export const CARRIED_READS: ReadonlySet<WriteRoute["op"]> = new Set<WriteRoute["
   "session-receipt",
 ])
 
-const STATIC_GET_ROUTES: Readonly<Record<string, WriteRoute>> = {
-  "voice/source": { op: "voice-source", word: "voice" },
-  "usage/overview": { op: "usage-overview", word: "usage.overview" },
-  "usage/compare-compaction": { op: "usage-compare", word: "usage.compare-compaction" },
-  "usage/compare-handoff": { op: "usage-compare", word: "usage.compare-handoff" },
-  "usage/work-units": { op: "usage-compare", word: "usage.work-units" },
-  "usage/work-samples": { op: "usage-work-samples", word: "usage.work-samples" },
-  "doctor": { op: "doctor", word: "doctor" },
-  "provider-quotas": { op: "provider-quotas", word: "provider-quotas" },
-  "provider-quotas/refresh": { op: "provider-quotas-refresh", word: "provider-quotas-refresh" },
-  "browser/status": { op: "chrome-tab-status", word: "chrome-tab-status" },
-  "browser/screenshot": { op: "chrome-tab-screenshot", word: "chrome-tab-screenshot" },
-  "browser/activity": { op: "chrome-tab-activity", word: "chrome-tab-activity" },
-  "browser/settings": { op: "chrome-settings", word: "chrome-settings" },
-  "browser/audit": { op: "chrome-audit", word: "chrome-audit" },
-  "browser/setup": { op: "chrome-setup", word: "chrome-setup" },
-  "capacity": { op: "capacity", word: "capacity" },
-  "settings/default-models": { op: "default-models", word: "default-models" },
-  "settings/voice": { op: "voice-settings", word: "voice-settings" },
-  "settings/copilot": { op: "copilot-settings", word: "copilot-settings" },
-  "notification-rules": { op: "notification-rules", word: "notification-rules" },
-  "settings/work-gates": { op: "work-gate-settings", word: "work-gate-settings" },
-  "settings/workflow": { op: "workflow-settings", word: "workflow-settings" },
-  "settings/integrations": { op: "integration-settings", word: "integration-settings" },
-  "integrations/github": { op: "issue-tracker-read", word: "github-connection" },
-  "integrations/jira": { op: "issue-tracker-read", word: "jira-connection" },
-  "integrations/jira/projects": { op: "issue-tracker-read", word: "jira-projects" },
-  "settings/notifications": { op: "notification-settings", word: "notification-settings" },
-  "sessions/restorable": { op: "restorable", word: "restorable-sessions" },
-  "sessions/archived": { op: "archived", word: "archived-sessions" },
-  "voice/copilot-work": { op: "copilot-work", word: "copilot-work" },
-  "api-performance": { op: "api-performance", word: "api-performance" },
-  "refusal-stats": { op: "refusal-stats", word: "refusal-stats" },
-  "machine/usage": { op: "machine-read", word: "machine-usage" },
-  "model-catalog": { op: "machine-read", word: "model-catalog" },
-  "update": { op: "update", word: "update" },
-  "update/fresh": { op: "update-fresh", word: "update-fresh" },
-  "places": { op: "places", word: "places" },
-}
+const STATIC_GET_ROUTES = new Map<string, WriteRoute>([
+  ["voice/source", { op: "voice-source", word: "voice" }],
+  ["usage/overview", { op: "usage-overview", word: "usage.overview" }],
+  ["usage/compare-compaction", { op: "usage-compare", word: "usage.compare-compaction" }],
+  ["usage/compare-handoff", { op: "usage-compare", word: "usage.compare-handoff" }],
+  ["usage/work-units", { op: "usage-compare", word: "usage.work-units" }],
+  ["usage/work-samples", { op: "usage-work-samples", word: "usage.work-samples" }],
+  ["doctor", { op: "doctor", word: "doctor" }],
+  ["provider-quotas", { op: "provider-quotas", word: "provider-quotas" }],
+  ["provider-quotas/refresh", { op: "provider-quotas-refresh", word: "provider-quotas-refresh" }],
+  ["browser/status", { op: "chrome-tab-status", word: "chrome-tab-status" }],
+  ["browser/screenshot", { op: "chrome-tab-screenshot", word: "chrome-tab-screenshot" }],
+  ["browser/activity", { op: "chrome-tab-activity", word: "chrome-tab-activity" }],
+  ["browser/settings", { op: "chrome-settings", word: "chrome-settings" }],
+  ["browser/audit", { op: "chrome-audit", word: "chrome-audit" }],
+  ["browser/setup", { op: "chrome-setup", word: "chrome-setup" }],
+  ["capacity", { op: "capacity", word: "capacity" }],
+  ["settings/default-models", { op: "default-models", word: "default-models" }],
+  ["settings/voice", { op: "voice-settings", word: "voice-settings" }],
+  ["settings/copilot", { op: "copilot-settings", word: "copilot-settings" }],
+  ["notification-rules", { op: "notification-rules", word: "notification-rules" }],
+  ["settings/work-gates", { op: "work-gate-settings", word: "work-gate-settings" }],
+  ["settings/workflow", { op: "workflow-settings", word: "workflow-settings" }],
+  ["settings/integrations", { op: "integration-settings", word: "integration-settings" }],
+  ["integrations/github", { op: "issue-tracker-read", word: "github-connection" }],
+  ["integrations/jira", { op: "issue-tracker-read", word: "jira-connection" }],
+  ["integrations/jira/projects", { op: "issue-tracker-read", word: "jira-projects" }],
+  ["settings/notifications", { op: "notification-settings", word: "notification-settings" }],
+  ["sessions/restorable", { op: "restorable", word: "restorable-sessions" }],
+  ["sessions/archived", { op: "archived", word: "archived-sessions" }],
+  ["voice/copilot-work", { op: "copilot-work", word: "copilot-work" }],
+  ["api-performance", { op: "api-performance", word: "api-performance" }],
+  ["refusal-stats", { op: "refusal-stats", word: "refusal-stats" }],
+  ["machine/usage", { op: "machine-read", word: "machine-usage" }],
+  ["model-catalog", { op: "machine-read", word: "model-catalog" }],
+  ["update", { op: "update", word: "update" }],
+  ["update/fresh", { op: "update-fresh", word: "update-fresh" }],
+  ["places", { op: "places", word: "places" }],
+])
 
-const STATIC_POST_ROUTES: Readonly<Record<string, WriteRoute>> = {
-  "project-folders": { op: "project-folder-create", word: "project-folder-create" },
-  "places": { op: "project-add", word: "project-add" },
-  "tool-library": { op: "tool-library-write", word: "tools.save" },
-  "tool-library/prepare": { op: "tool-library-write", word: "tools.prepare" },
-  "integrations/github/device": { op: "issue-tracker-write", word: "github-connect" },
-  "integrations/jira": { op: "issue-tracker-write", word: "jira-connect" },
-  "squad/catalog": { op: "squad-write", word: "squad.catalog.update" },
-  "squad/role-draft": { op: "squad-write", word: "squad.role-draft" },
-  "squad-packages/preview": { op: "squad-package", word: "squad.packages.preview" },
-  "squad-packages/adopt": { op: "squad-package", word: "squad.packages.adopt" },
-  "squad-packages/export": { op: "squad-package", word: "squad.packages.export" },
-  "settings/default-models": { op: "default-models-update", word: "default-models-update" },
-  "settings/voice": { op: "voice-settings-update", word: "voice-settings-update" },
-  "settings/copilot": { op: "copilot-settings-update", word: "copilot-settings-update" },
-  "voice/copilot-session": { op: "copilot-session", word: "copilot-session" },
-  "voice/preview": { op: "voice-preview", word: "voice-preview" },
-  "voice/live-transcription": { op: "voice-live-transcription", word: "voice-live-transcription" },
-  "voice/copilot-live": { op: "copilot-live", word: "copilot-live" },
-  "voice/copilot-briefing": { op: "copilot-briefing", word: "copilot-briefing" },
-  "voice/copilot-decide": { op: "copilot-decide", word: "copilot-decide" },
-  "voice/copilot-question": { op: "copilot-question", word: "copilot-question" },
-  "voice/copilot-recap": { op: "copilot-recap", word: "copilot-recap" },
-  "voice/copilot-work": { op: "copilot-work-update", word: "copilot-work-update" },
-  "voice/copilot-journal": { op: "copilot-journal", word: "copilot-journal" },
-  "notification-rules": { op: "notification-rules-update", word: "notification-rules-update" },
-  "update/apply": { op: "update-apply", word: "update-apply" },
-  "settings/work-gates": { op: "work-gate-settings-update", word: "work-gate-settings-update" },
-  "settings/workflow": { op: "workflow-settings-update", word: "workflow-settings-update" },
-  "settings/integrations": { op: "integration-settings-update", word: "integration-settings-update" },
-  "browser/person": { op: "chrome-tab-input", word: "chrome-tab-input" },
-  "browser/control": { op: "chrome-tab-control", word: "chrome-tab-control" },
-  "browser/mute": { op: "chrome-tab-mute", word: "chrome-tab-mute" },
-  "browser/open": { op: "chrome-tab-open", word: "chrome-tab-open" },
-  "browser/settings": { op: "chrome-settings-update", word: "chrome-settings-update" },
-  "browser/stop": { op: "chrome-stop", word: "chrome-stop" },
-  "browser/reminder": { op: "chrome-remind", word: "chrome-remind" },
-  "browser/prepare": { op: "chrome-prepare", word: "chrome-prepare" },
-  "browser/launch": { op: "chrome-launch", word: "chrome-launch" },
-  "settings/notifications": { op: "notification-settings-update", word: "notification-settings-update" },
-  "board": { op: "board-command", word: "board-command" },
-  "project-sync/mirror": { op: "project-mirror-apply", word: "project-mirror-apply" },
-  "snippets": { op: "snippet-create", word: "snippet-create" },
-  "snippets/order": { op: "snippet-order", word: "snippet-order" },
-  "orchestrator/schedules": { op: "schedule-create", word: "schedule-create" },
-  "sessions/restorable/restore": { op: "restore", word: "restore-sessions" },
-  "sessions/restorable/dismiss": { op: "restore", word: "dismiss-restorable" },
-  "sessions/archived/restore": { op: "restore-archived", word: "restore-archived" },
-  "sessions/archived/forget": { op: "forget-archived", word: "forget-archived" },
-  "voice": { op: "voice", word: "voice" },
-  "intents": { op: "intents", word: "intents" },
-  "push/subscribe": { op: "push-subscribe", word: "push-subscribe" },
-  "push/unsubscribe": { op: "push-unsubscribe", word: "push-unsubscribe" },
-  "push/test": { op: "push-test", word: "push-test" },
-}
+const STATIC_POST_ROUTES = new Map<string, WriteRoute>([
+  ["project-folders", { op: "project-folder-create", word: "project-folder-create" }],
+  ["places", { op: "project-add", word: "project-add" }],
+  ["tool-library", { op: "tool-library-write", word: "tools.save" }],
+  ["tool-library/prepare", { op: "tool-library-write", word: "tools.prepare" }],
+  ["integrations/github/device", { op: "issue-tracker-write", word: "github-connect" }],
+  ["integrations/jira", { op: "issue-tracker-write", word: "jira-connect" }],
+  ["squad/catalog", { op: "squad-write", word: "squad.catalog.update" }],
+  ["squad/role-draft", { op: "squad-write", word: "squad.role-draft" }],
+  ["squad-packages/preview", { op: "squad-package", word: "squad.packages.preview" }],
+  ["squad-packages/adopt", { op: "squad-package", word: "squad.packages.adopt" }],
+  ["squad-packages/export", { op: "squad-package", word: "squad.packages.export" }],
+  ["settings/default-models", { op: "default-models-update", word: "default-models-update" }],
+  ["settings/voice", { op: "voice-settings-update", word: "voice-settings-update" }],
+  ["settings/copilot", { op: "copilot-settings-update", word: "copilot-settings-update" }],
+  ["voice/copilot-session", { op: "copilot-session", word: "copilot-session" }],
+  ["voice/preview", { op: "voice-preview", word: "voice-preview" }],
+  ["voice/live-transcription", { op: "voice-live-transcription", word: "voice-live-transcription" }],
+  ["voice/copilot-live", { op: "copilot-live", word: "copilot-live" }],
+  ["voice/copilot-briefing", { op: "copilot-briefing", word: "copilot-briefing" }],
+  ["voice/copilot-decide", { op: "copilot-decide", word: "copilot-decide" }],
+  ["voice/copilot-question", { op: "copilot-question", word: "copilot-question" }],
+  ["voice/copilot-recap", { op: "copilot-recap", word: "copilot-recap" }],
+  ["voice/copilot-work", { op: "copilot-work-update", word: "copilot-work-update" }],
+  ["voice/copilot-journal", { op: "copilot-journal", word: "copilot-journal" }],
+  ["notification-rules", { op: "notification-rules-update", word: "notification-rules-update" }],
+  ["update/apply", { op: "update-apply", word: "update-apply" }],
+  ["settings/work-gates", { op: "work-gate-settings-update", word: "work-gate-settings-update" }],
+  ["settings/workflow", { op: "workflow-settings-update", word: "workflow-settings-update" }],
+  ["settings/integrations", { op: "integration-settings-update", word: "integration-settings-update" }],
+  ["browser/person", { op: "chrome-tab-input", word: "chrome-tab-input" }],
+  ["browser/control", { op: "chrome-tab-control", word: "chrome-tab-control" }],
+  ["browser/mute", { op: "chrome-tab-mute", word: "chrome-tab-mute" }],
+  ["browser/open", { op: "chrome-tab-open", word: "chrome-tab-open" }],
+  ["browser/settings", { op: "chrome-settings-update", word: "chrome-settings-update" }],
+  ["browser/stop", { op: "chrome-stop", word: "chrome-stop" }],
+  ["browser/reminder", { op: "chrome-remind", word: "chrome-remind" }],
+  ["browser/prepare", { op: "chrome-prepare", word: "chrome-prepare" }],
+  ["browser/launch", { op: "chrome-launch", word: "chrome-launch" }],
+  ["settings/notifications", { op: "notification-settings-update", word: "notification-settings-update" }],
+  ["board", { op: "board-command", word: "board-command" }],
+  ["project-sync/mirror", { op: "project-mirror-apply", word: "project-mirror-apply" }],
+  ["snippets", { op: "snippet-create", word: "snippet-create" }],
+  ["snippets/order", { op: "snippet-order", word: "snippet-order" }],
+  ["orchestrator/schedules", { op: "schedule-create", word: "schedule-create" }],
+  ["sessions/restorable/restore", { op: "restore", word: "restore-sessions" }],
+  ["sessions/restorable/dismiss", { op: "restore", word: "dismiss-restorable" }],
+  ["sessions/archived/restore", { op: "restore-archived", word: "restore-archived" }],
+  ["sessions/archived/forget", { op: "forget-archived", word: "forget-archived" }],
+  ["voice", { op: "voice", word: "voice" }],
+  ["intents", { op: "intents", word: "intents" }],
+  ["push/subscribe", { op: "push-subscribe", word: "push-subscribe" }],
+  ["push/unsubscribe", { op: "push-unsubscribe", word: "push-unsubscribe" }],
+  ["push/test", { op: "push-test", word: "push-test" }],
+])
 
-const SESSION_GET_SINGLE: Readonly<Record<string, "info" | "skills" | "outputs" | "git" | "native-terminal-screen" | "screen" | "documents">> = {
-  info: "info",
-  skills: "skills",
-  outputs: "outputs",
-  git: "git",
-  "native-terminal": "native-terminal-screen",
-  screen: "screen",
-  documents: "documents",
-}
+const SESSION_GET_SINGLE = new Map<string, "info" | "skills" | "outputs" | "git" | "native-terminal-screen" | "screen" | "documents">([
+  ["info", "info"],
+  ["skills", "skills"],
+  ["outputs", "outputs"],
+  ["git", "git"],
+  ["native-terminal", "native-terminal-screen"],
+  ["screen", "screen"],
+  ["documents", "documents"],
+])
 
-const SESSION_POST_ACTIONS: Readonly<Record<string, { op: WriteRoute["op"]; word: CarriedWord }>> = {
-  "native-terminal": { op: "native-terminal-input", word: "native-terminal-input" },
-  send: { op: "send", word: "send" },
-  key: { op: "answer", word: "answer" },
-  close: { op: "end", word: "end" },
-  archive: { op: "archive", word: "archive-session" },
-  focus: { op: "focus", word: "focus" },
-  "smart-title": { op: "smart-title", word: "smart-title" },
-  title: { op: "title", word: "title" },
-  "codegraph-guidance": { op: "codegraph-guidance", word: "codegraph-guidance" },
-  interrupt: { op: "interrupt", word: "interrupt" },
+const SESSION_POST_ACTIONS = new Map<string, { op: WriteRoute["op"]; word: CarriedWord }>([
+  ["native-terminal", { op: "native-terminal-input", word: "native-terminal-input" }],
+  ["send", { op: "send", word: "send" }],
+  ["key", { op: "answer", word: "answer" }],
+  ["close", { op: "end", word: "end" }],
+  ["archive", { op: "archive", word: "archive-session" }],
+  ["focus", { op: "focus", word: "focus" }],
+  ["smart-title", { op: "smart-title", word: "smart-title" }],
+  ["title", { op: "title", word: "title" }],
+  ["codegraph-guidance", { op: "codegraph-guidance", word: "codegraph-guidance" }],
+  ["interrupt", { op: "interrupt", word: "interrupt" }],
+])
+
+function lookupStaticRoute(table: ReadonlyMap<string, WriteRoute>, segments: string[]): WriteRoute | null {
+  // Decoded segments containing '/' (from %2F) must never join into a multi-segment static route.
+  if (!segments.every((s) => !s.includes("/"))) return null
+  return table.get(segments.join("/")) ?? null
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -395,7 +401,7 @@ function matchGetSessionRoute(segments: string[]): WriteRoute | null {
     return { op: "session-receipt", word: "session-receipt", session, request: c }
   }
   if (segments.length === 3) {
-    const op = SESSION_GET_SINGLE[sub]
+    const op = SESSION_GET_SINGLE.get(sub)
     if (op) return { op, word: op, session } as WriteRoute
   }
   if (sub === "outputs" && segments.length === 4 && c) {
@@ -422,7 +428,7 @@ function matchGetSessionRoute(segments: string[]): WriteRoute | null {
 }
 
 function matchGetRoute(segments: string[], path: string): WriteRoute | null {
-  const exact = STATIC_GET_ROUTES[segments.join("/")]
+  const exact = lookupStaticRoute(STATIC_GET_ROUTES, segments)
   if (exact) return exact
   const [head, a, b, c] = segments
   if (head === "sessions") return matchGetSessionRoute(segments)
@@ -430,7 +436,7 @@ function matchGetRoute(segments: string[], path: string): WriteRoute | null {
     return { op: "work-v2-image", word: "work.v2.image", artifact: c }
   }
   if (head === "usage" && b && segments.length === 3) {
-    const word = USAGE_WORD[a ?? ""]
+    const word = USAGE_WORD.get(a ?? "")
     if (word) return { op: "usage", word, id: b }
   }
   if (head === "places" && a && b === "sessions" && segments.length <= 4) {
@@ -556,7 +562,7 @@ function matchPostPlaceRoute(segments: string[]): WriteRoute | null {
 }
 
 function matchPostRoute(segments: string[], path: string): WriteRoute | null {
-  const exact = STATIC_POST_ROUTES[segments.join("/")]
+  const exact = lookupStaticRoute(STATIC_POST_ROUTES, segments)
   if (exact) return exact
   const [head, a, b, c] = segments
   if (head === "projects") return matchProjectMutationRoute("POST", segments)
@@ -569,11 +575,12 @@ function matchPostRoute(segments: string[], path: string): WriteRoute | null {
     return { op: "schedule-run", word: "schedule-run", schedule: b }
   }
   if (head === "sessions" && a && segments.length === 3) {
-    if (a === "restorable" || a === "archived") return null
     if (b === "codegraph") return { op: "session-codegraph-build", word: "session-codegraph-build", session: a }
-    const matched = b ? SESSION_POST_ACTIONS[b] : undefined
+    if (a === "restorable" || a === "archived") return null
+    const matched = b ? SESSION_POST_ACTIONS.get(b) : undefined
     if (matched) return { op: matched.op, word: matched.word, session: a } as WriteRoute
-    if (b && NO_CLOUD_WORD[b]) return { op: "uncarried", word: NO_CLOUD_WORD[b], session: a }
+    const uncarried = b ? NO_CLOUD_WORD.get(b) : undefined
+    if (uncarried) return { op: "uncarried", word: uncarried, session: a }
     return null
   }
   return computerRoute("POST", path)

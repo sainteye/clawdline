@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -1217,8 +1216,6 @@ func (b *ScheduleBook) Export(ctx context.Context) (map[string]string, error) {
 	return out, nil
 }
 
-var hookPattern = regexp.MustCompile(`^swh_[0-9abcdefghjkmnpqrstvwxyz]{26}$`)
-
 // BindWebhook is `ScheduleWebhookBindingCoordinator.bind`: the local mapping
 // from an opaque Cloud hook to a schedule, made durable before the Cloud is
 // asked to activate the hook, so a lost answer is repaired by replaying the
@@ -1282,7 +1279,7 @@ func (b *ScheduleBook) BindWebhook(ctx context.Context, requestID, hookID, sched
 	// is still refused before each run by InvestigationBound.
 	investigation := bound.s.Enabled && bound.s.When.TriggerOnly &&
 		bound.s.TaskString("kind") == schedulewebhook.InvestigationKind
-	if !hookPattern.MatchString(hookID) || (replaceHookID != nil && !hookPattern.MatchString(*replaceHookID)) ||
+	if !schedulewebhook.ValidHookID(hookID) || (replaceHookID != nil && !schedulewebhook.ValidHookID(*replaceHookID)) ||
 		expected < 0 {
 		return complete(failure(503, "binding_store_unavailable"))
 	}
