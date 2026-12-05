@@ -21,7 +21,6 @@ import (
 func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server, error) {
 	home, _ := os.UserHomeDir()
 	quotas := NewQuotaReader(home)
-	httptransport.SetDefaultQuotaReader(quotas)
 	base := []httptransport.Option{
 		httptransport.WithClaudeRemote(clauderemote.New()),
 		httptransport.WithBootID(bootid.Read),

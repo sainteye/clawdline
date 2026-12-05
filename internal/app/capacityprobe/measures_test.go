@@ -39,3 +39,22 @@ func TestStatelessAreasCoverEveryRegisteredRow(t *testing.T) {
 		}
 	}
 }
+
+func TestPerformanceMeasuresAreRegistered(t *testing.T) {
+	registered := map[string]bool{}
+	for _, row := range capacity.Register() {
+		registered[row.Name] = true
+	}
+	perf := PerformanceMeasures()
+	if len(perf) == 0 {
+		t.Fatal("PerformanceMeasures returned empty map")
+	}
+	for name, fn := range perf {
+		if !registered[name] {
+			t.Errorf("PerformanceMeasures contains unregistered row %s", name)
+		}
+		if r := fn(); !r.Known || r.Note == "" {
+			t.Errorf("PerformanceMeasures[%s] = %+v, want Known=true with Note", name, r)
+		}
+	}
+}

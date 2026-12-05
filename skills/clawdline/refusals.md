@@ -355,6 +355,7 @@ Generated from typed refusal calls in the current Go source. It lists directly d
 | `transcript_cursor_stale` | `internal/transport/http/transcript.go` |
 | `transcript_unreadable` | `internal/transport/http/copilot_recap.go` |
 | `unauthorized` | `internal/transport/http/auth.go`, `internal/transport/http/decision_trace.go`, `internal/transport/http/gate.go`, `internal/transport/http/proposals.go`, `internal/transport/http/push.go`, `internal/transport/http/skill_install.go`, `internal/transport/http/terminals.go` |
+| `unavailable` | `internal/transport/http/skills.go` |
 | `unknown_agent` | `internal/transport/http/model_catalog.go` |
 | `unknown_definition` | `internal/transport/http/squad.go` |
 | `unknown_invite` | `internal/transport/http/cloud_browser_invite.go` |

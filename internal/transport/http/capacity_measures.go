@@ -46,10 +46,20 @@ var capacityMeasureAreas = []struct {
 }
 
 func (s *Server) measuresForArea(area string, fallback func(*Server) map[string]func() capacity.Reading) map[string]func() capacity.Reading {
-	if s != nil && s.capacityAreaOverrides != nil {
-		if fn := s.capacityAreaOverrides[area]; fn != nil {
-			return fn()
-		}
+	base := fallback(s)
+	if s == nil || s.capacityAreaOverrides == nil {
+		return base
 	}
-	return fallback(s)
+	fn := s.capacityAreaOverrides[area]
+	if fn == nil {
+		return base
+	}
+	merged := make(map[string]func() capacity.Reading, len(base))
+	for name, m := range base {
+		merged[name] = m
+	}
+	for name, m := range fn() {
+		merged[name] = m
+	}
+	return merged
 }
