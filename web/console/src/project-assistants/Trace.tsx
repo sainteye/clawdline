@@ -28,7 +28,7 @@ export function Trace({summaries,details,incomplete=false,more=false,inline=fals
     let cancelled=false
     const allowed=new Set<string>(JSON.parse(signature))
     const load=async()=>{
-      for(const row of [...activeRead.current.summaries].reverse()){
+      for(const row of activeRead.current.summaries){
         if(cancelled)return
         const current=activeRead.current
         if(!allowed.has(row.detail_cursor)||current.settled[row.id]?.cursor===row.detail_cursor)continue
@@ -68,8 +68,8 @@ export function Trace({summaries,details,incomplete=false,more=false,inline=fals
   }}>{w.traceRetry}</button>
   const moreButton=more&&<button type="button" className="pa-trace-more-btn" onClick={onMore}>{w.moreTrace}</button>
   if(!inline&&!ready.length)return failed||more?<div className="pa-trace-list">{retryButton}{moreButton}</div>:null
-  const content=<div className="pa-trace-list">
-    {ready.reverse().map(({row,trace})=><TraceStep key={row.id} id={row.id} trace={trace} w={w} unfolded={inline}/>)}
+  const content=<div className="pa-trace-list" data-trace-live={inline?"true":undefined}>
+    {ready.map(({row,trace},index)=><TraceStep key={row.id} id={row.id} trace={trace} w={w} unfolded={inline} latest={inline&&index===0}/>)}
     {waiting&&<span className="pa-trace-state" role="status"><ThinkingOrb size={14} color="var(--pa-dim)"/>{w.traceLoading}</span>}
     {!waiting&&retryButton}
     {!ready.length&&!waiting&&!failed&&!more&&<p className="pa-trace-state">{w.workNoSteps}</p>}
@@ -99,9 +99,11 @@ export function visibleTrace(trace:ProjectAssistantTrace){
   return !/^(?:mcp[. _]+)?(?:clawdline[. _-]+)?(?:chat|memory)[. _:]+(?:send_message|read_memory|write_memory|edit_memory|search_memory|list_memory)(?:$|[ (])/i.test(title)
 }
 
-function TraceStep({id,trace,w,unfolded}:{id:string;trace:ProjectAssistantTrace;w:Words;unfolded:boolean}) {
+function TraceStep({id,trace,w,unfolded,latest}:{id:string;trace:ProjectAssistantTrace;w:Words;unfolded:boolean;latest:boolean}) {
   const text=trace.text.trim()
   const info=formatTraceItem(trace.category,text,w)
+  const latestAttr=latest?"true":undefined
+  const orbColor=latest?"#f5f5f7":unfolded?"color-mix(in srgb,var(--pa-dim) 82%,var(--pa-bg))":"var(--pa-dim)"
   if(isTool(trace.category)){
     const [title,...lines]=text.split("\n")
     const first=lines[0]?.trim()
@@ -111,38 +113,38 @@ function TraceStep({id,trace,w,unfolded}:{id:string;trace:ProjectAssistantTrace;
       <span className="pa-trace-tool-title">{info.text||title}</span>
       {status==="completed"||status==="failed"?<span className="pa-trace-result" data-failed={status==="failed"||undefined}
         role="img" aria-label={status==="failed"?w.traceToolFailed:w.traceToolCompleted}><TraceIcon icon={status==="failed"?"failed":"completed"}/></span>:
-        !trace.complete?<ThinkingOrb state={info.icon==="search"?"searching":"working"} size={15} color="var(--pa-dim)"/>:null}
+        !trace.complete?<ThinkingOrb state={info.icon==="search"?"searching":"working"} size={15} color={orbColor}/>:null}
     </>
-    return body?<details className="pa-trace-row pa-trace-tool pa-flow-disclosure" data-trace-id={id}>
+    return body?<details className="pa-trace-row pa-trace-tool pa-flow-disclosure" data-trace-id={id} data-trace-latest={latestAttr}>
       <summary className="pa-trace-line">{label}<TraceIcon icon="chevron"/></summary>
       <pre className="pa-trace-body">{body}</pre>
-    </details>:<div className="pa-trace-row pa-trace-line" data-trace-id={id}>{label}</div>
+    </details>:<div className="pa-trace-row pa-trace-line" data-trace-id={id} data-trace-latest={latestAttr}>{label}</div>
   }
-  if(trace.category==="agent_thought_chunk"||trace.category==="thought")return <ThoughtStep id={id} text={text} unfolded={unfolded} w={w}/>
-  if(trace.category==="plan")return <PlanStep id={id} text={text} w={w}/>
-  return <div className="pa-trace-row" data-trace-id={id} role="group" aria-label={trace.category==="agent_message_chunk"?w.traceNarration:info.label}>
+  if(trace.category==="agent_thought_chunk"||trace.category==="thought")return <ThoughtStep id={id} text={text} unfolded={unfolded} latest={latest} orbColor={orbColor} w={w}/>
+  if(trace.category==="plan")return <PlanStep id={id} text={text} latest={latest} w={w}/>
+  return <div className="pa-trace-row" data-trace-id={id} data-trace-latest={latestAttr} role="group" aria-label={trace.category==="agent_message_chunk"?w.traceNarration:info.label}>
     <div className="pa-trace-narration pa-markdown" dangerouslySetInnerHTML={{__html:richText(text)}}/>
   </div>
 }
 
-function ThoughtStep({id,text,unfolded,w}:{id:string;text:string;unfolded:boolean;w:Words}){
+function ThoughtStep({id,text,unfolded,latest,orbColor,w}:{id:string;text:string;unfolded:boolean;latest:boolean;orbColor:string;w:Words}){
   const [open,setOpen]=useState(unfolded)
-  return <details open={open} className="pa-trace-row pa-trace-thought pa-flow-disclosure" data-trace-id={id}
+  return <details open={open} className="pa-trace-row pa-trace-thought pa-flow-disclosure" data-trace-id={id} data-trace-latest={latest?"true":undefined}
     onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary className="pa-trace-line"><ThinkingOrb size={15} animated={false} color="var(--pa-dim)"/><span>{w.traceThought}</span><TraceIcon icon="chevron"/></summary>
+    <summary className="pa-trace-line"><ThinkingOrb size={15} animated={false} color={orbColor}/><span>{w.traceThought}</span><TraceIcon icon="chevron"/></summary>
     {/* Thoughts arrive as Markdown, like narration: render it through the same escaping renderer. */}
     <div className="pa-trace-narration pa-markdown" dangerouslySetInnerHTML={{__html:richText(text)}}/>
   </details>
 }
 
 type PlanEntry={content:string;status:"completed"|"in_progress"|"pending"}
-function PlanStep({id,text,w}:{id:string;text:string;w:Words}){
+function PlanStep({id,text,latest,w}:{id:string;text:string;latest:boolean;w:Words}){
   let plan:PlanEntry[]|undefined
   try {
     const items:unknown=JSON.parse(text)
     if(Array.isArray(items))plan=items.filter((item):item is PlanEntry=>!!item&&typeof item.content==="string"&&["completed","in_progress","pending"].includes(item.status))
   }catch{/* Older plan traces are ordinary text. */}
-  return <div className="pa-trace-row pa-trace-plan" data-trace-id={id}>
+  return <div className="pa-trace-row pa-trace-plan" data-trace-id={id} data-trace-latest={latest?"true":undefined}>
     <span className="pa-trace-title"><TraceIcon icon="steps"/>{w.tracePlan}</span>
     {plan?.length?<ul>{plan.map((item,index)=><li key={index} data-plan-state={item.status}>
       <TraceIcon icon={item.status==="completed"?"completed":item.status==="in_progress"?"progress":"pending"}/>{item.content}

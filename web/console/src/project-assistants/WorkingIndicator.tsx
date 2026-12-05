@@ -10,14 +10,9 @@ export function WorkingIndicator({turn,activity,subject,steps,stopStatus,w,anima
 }) {
   const [expanded,setExpanded]=useState(false)
   const [opened,setOpened]=useState(false)
-  const scroller=useRef<HTMLDivElement>(null),content=useRef<HTMLDivElement>(null),follow=useRef(true)
+  const scroller=useRef<HTMLDivElement>(null)
   useEffect(()=>{
-    const panel=scroller.current,body=content.current
-    if(!expanded||!panel||!body)return
-    follow.current=true
-    const observer=new ResizeObserver(()=>{if(follow.current)panel.scrollTop=panel.scrollHeight})
-    observer.observe(body)
-    return()=>observer.disconnect()
+    if(expanded&&scroller.current)scroller.current.scrollTop=0
   },[expanded,turn.id])
   const now=useNow(1000,animated)
   const text=stopStatus||(waiting?w.waiting_permission:rowActivity(activity,w)||w.running)
@@ -33,9 +28,6 @@ export function WorkingIndicator({turn,activity,subject,steps,stopStatus,w,anima
       {time&&<span className="pa-working-time" aria-hidden="true">{time}</span>}
       <svg className="pa-working-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
     </summary>
-    <div ref={scroller} className="pa-working-steps-body" onScroll={event=>{
-      const node=event.currentTarget
-      follow.current=node.scrollHeight-node.scrollTop-node.clientHeight<8
-    }}><div ref={content}>{opened&&(steps?steps(expanded):<p>{w.workNoSteps}</p>)}</div></div>
+    <div ref={scroller} className="pa-working-steps-body">{opened&&(steps?steps(expanded):<p>{w.workNoSteps}</p>)}</div>
   </details>
 }
