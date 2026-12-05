@@ -250,6 +250,21 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 		t.Skip("uses POSIX shell git wrapper")
 	}
 
+	readTiming := func(t *testing.T, b *Broker, ctx context.Context, repo string) InventoryTiming {
+		t.Helper()
+		var timing InventoryTiming
+		started := time.Now()
+		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
+			t.Fatal(err)
+		}
+		elapsed := time.Since(started)
+		accounted := timing.Repo + timing.Ledger + timing.Occupancy + timing.Branches + timing.Rows
+		if accounted > elapsed {
+			t.Fatalf("inventory stages counted %s inside a %s call (%s)", accounted, elapsed, timing.Summary())
+		}
+		return timing
+	}
+
 	t.Run("direct branch lookup and slow occupancy error", func(t *testing.T) {
 		b, ctx := newTestBroker(t)
 		repo := gitRepo(t)
@@ -273,18 +288,12 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			time.Sleep(80 * time.Millisecond)
 			return nil, errors.New("proc scan unavailable")
 		}
-		var timing InventoryTiming
-		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
-			t.Fatal(err)
-		}
+		timing := readTiming(t, b, ctx, repo)
 		if timing.Branches < 60*time.Millisecond {
 			t.Fatalf("expected direct BranchExists delay in Branches (>=60ms), got %s (%s)", timing.Branches, timing.Summary())
 		}
 		if timing.Occupancy < 60*time.Millisecond {
 			t.Fatalf("expected occupancy error delay in Occupancy (>=60ms), got %s (%s)", timing.Occupancy, timing.Summary())
-		}
-		if timing.Rows >= 120*time.Millisecond {
-			t.Fatalf("expected branch and occupancy delays excluded from Rows, got %s (%s)", timing.Rows, timing.Summary())
 		}
 	})
 
@@ -310,15 +319,9 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			}
 		}
 		b.Git = &git.Git{Binary: writeTimedGitWrapper(t, "0.08", "", false)}
-		var timing InventoryTiming
-		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
-			t.Fatal(err)
-		}
+		timing := readTiming(t, b, ctx, repo)
 		if timing.Branches < 60*time.Millisecond {
 			t.Fatalf("expected batch branch read in Branches (>=60ms), got %s (%s)", timing.Branches, timing.Summary())
-		}
-		if timing.Rows >= 80*time.Millisecond {
-			t.Fatalf("expected batch branch time excluded from Rows, got %s (%s)", timing.Rows, timing.Summary())
 		}
 	})
 
@@ -344,15 +347,9 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			}
 		}
 		b.Git = &git.Git{Binary: writeTimedGitWrapper(t, "", "0.06", true)}
-		var timing InventoryTiming
-		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
-			t.Fatal(err)
-		}
+		timing := readTiming(t, b, ctx, repo)
 		if timing.Branches < 200*time.Millisecond {
 			t.Fatalf("expected cumulative fallback BranchExists in Branches (>=200ms), got %s (%s)", timing.Branches, timing.Summary())
-		}
-		if timing.Rows >= timing.Branches {
-			t.Fatalf("expected fallback branch time excluded from Rows (< Branches), got rows=%s branch=%s (%s)", timing.Rows, timing.Branches, timing.Summary())
 		}
 		if !strings.Contains(timing.Summary(), "sel=4 tot=4") {
 			t.Fatalf("unexpected summary: %s", timing.Summary())
@@ -366,10 +363,7 @@ func TestInventoryTimingAttributesDirectBatchFallbackAndOccupancy(t *testing.T) 
 			occCalls++
 			return nil, nil
 		}
-		var timing InventoryTiming
-		if _, err := b.ReadInventory(WithInventoryTiming(ctx, &timing), repo, nil); err != nil {
-			t.Fatal(err)
-		}
+		timing := readTiming(t, b, ctx, repo)
 		if occCalls != 0 || timing.Occupancy != 0 || timing.Branches != 0 {
 			t.Fatalf("expected zero occupancy/branch work on archived rows, got occCalls=%d timing=%+v", occCalls, timing)
 		}
