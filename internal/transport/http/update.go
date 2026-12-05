@@ -17,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
 	"github.com/sainteye/clawdline/internal/adapters/updatecheck"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -52,7 +53,11 @@ func (s *Server) freshUpdateStatus(request context.Context) contract.UpdateStatu
 	ctx, cancel := context.WithTimeout(request, updatecheck.FetchTimeoutSecondsLimit*time.Second)
 	defer cancel()
 	s.updateChecker()
-	if rel, _ := s.resolveReleaseUpdater(); rel != nil {
+	rel, probeErr := s.resolveReleaseUpdater()
+	if probeErr != nil && !retryonce.IsPermanent(probeErr) {
+		return s.updateProbeUnknownStatus(probeErr)
+	}
+	if rel != nil {
 		check := rel.Checker.Refresh(ctx)
 		status := rel.Status()
 		if check.Err != nil {
@@ -75,10 +80,22 @@ func (s *Server) freshUpdateStatus(request context.Context) contract.UpdateStatu
 
 func (s *Server) updateStatus() contract.UpdateStatus {
 	s.updateChecker()
-	if rel, _ := s.resolveReleaseUpdater(); rel != nil {
+	rel, probeErr := s.resolveReleaseUpdater()
+	if probeErr != nil && !retryonce.IsPermanent(probeErr) {
+		return s.updateProbeUnknownStatus(probeErr)
+	}
+	if rel != nil {
 		return s.withDevStanding(rel.Status())
 	}
 	return s.hostedUpdateStatus()
+}
+
+func (s *Server) updateProbeUnknownStatus(err error) contract.UpdateStatus {
+	return contract.UpdateStatus{
+		State:   contract.UpdateStateUnknown,
+		Running: contract.BuildStamp{Version: s.version},
+		Error:   err.Error(),
+	}
 }
 
 func (s *Server) hostedUpdateStatus() contract.UpdateStatus {
@@ -135,7 +152,7 @@ func (s *Server) updateApplyRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	s.updateChecker()
 	rel, probeErr := s.resolveReleaseUpdater()
-	if probeErr != nil {
+	if probeErr != nil && !retryonce.IsPermanent(probeErr) {
 		writeRawRefusal(w, http.StatusServiceUnavailable, "update_unavailable",
 			"this daemon could not confirm its installation layout right now; try again: "+probeErr.Error())
 		return
@@ -182,7 +199,7 @@ func (s *Server) runUpdateCheck(ctx context.Context) {
 	s.updateChecker()
 	for {
 		rel, err := s.resolveReleaseUpdater()
-		if err == nil {
+		if err == nil || retryonce.IsPermanent(err) {
 			if rel != nil {
 				rel.Run(ctx)
 				return
@@ -207,8 +224,9 @@ var (
 )
 
 // resolveReleaseUpdater returns (daemon, nil) for a release install, (nil, nil)
-// once a non-release install is confirmed, or (nil, err) when os.Executable or
-// updater.DefaultEnv failed transiently (not latched, so later callers retry).
+// once a non-release install is confirmed (including environments with no home
+// directory), or (nil, err) when os.Executable or updater.DefaultEnv failed
+// transiently (not latched, so later callers retry).
 func (s *Server) resolveReleaseUpdater() (*updater.Daemon, error) {
 	if s.releaseUpdate != nil {
 		return s.releaseUpdate, nil
@@ -220,6 +238,9 @@ func (s *Server) resolveReleaseUpdater() (*updater.Daemon, error) {
 		}
 		env, err := updateDefaultEnv(s.cfg.Dir)
 		if err != nil {
+			if errors.Is(err, install.ErrNoHomeDir) {
+				return nil, nil
+			}
 			return nil, err
 		}
 		if _, kind := updater.Running(env.Layout, exe); kind != install.KindRelease {

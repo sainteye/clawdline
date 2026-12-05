@@ -1,13 +1,30 @@
 import type { CloudMachine } from "./copied.js"
 import { pageFromHash } from "../page-route.ts"
+import { clearAllLazyIntents } from "../pages/lazy-intents.ts"
 
 /** True when a hash routes directly to the Board page (`#page=work` or `#page=work&...`). */
 export function isBoardHash(hash: string): boolean {
   return pageFromHash(hash, (name): name is "work" => name === "work") === "work"
 }
 
+/** Drop the tab's chosen machine and clear any unclaimed cross-page intents. */
+export function leaveMachineScope(accountKey: string): void {
+  clearAllLazyIntents()
+  try {
+    sessionStorage.removeItem(accountKey)
+  } catch {
+    /* nothing remembered */
+  }
+}
+
+/** Stable console scope key for isolating lazy page intents across accounts, machines, and fleet mode. */
+export function consoleScopeKey(account: string, fleetScope: boolean, reading: string | null, chosenID: string): string {
+  return `${account}:${fleetScope ? "fleet" : reading ?? chosenID}`
+}
+
 /** Reset single-machine storage and hash when entering "All machines". */
 export function prepareAllMachinesScope(accountKey: string, hash: string): void {
+  clearAllLazyIntents()
   try {
     sessionStorage.removeItem(accountKey)
   } catch {

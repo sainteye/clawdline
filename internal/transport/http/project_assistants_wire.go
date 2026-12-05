@@ -827,7 +827,7 @@ func paWireExportRoutine(value pa.Routine) (contract.ProjectAssistantExportRouti
 		ID: value.ID, Key: paWireBotKey(value.Key), Project: paWireProjectScope(value.Project),
 		ConversationID: value.ConversationID, Name: value.Name, Instruction: value.Instruction,
 		IntervalSeconds: value.IntervalSeconds, TimeoutSeconds: value.TimeoutSeconds,
-		Enabled: value.Enabled, Deleted: value.Deleted, Version: value.Version,
+		Enabled: value.Enabled, Deleted: value.Deleted, Version: value.Version, DefinitionVersion: value.DefinitionVersion,
 		Progress: value.Progress, ProgressRevision: value.ProgressRevision,
 		FollowUp: value.FollowUp, FollowUpChain: int64(value.FollowUpChain), Title: value.Title, MemoryRevision: value.MemoryRevision,
 	}

@@ -133,3 +133,22 @@ test("a mounted receiver takes a mailbox item inside leave and may answer at onc
   assert.deepEqual(await box.ask<number>("s", (answer) => ({ answer }), { timeoutMs: 1000 }), { status: "answered", value: 7 })
   off()
 })
+
+test("mailbox peek reads without consuming and clear removes only matching keys", () => {
+  const wake = channel("test:wake-peek")
+  const box = mailbox<string, { id: number }>(wake)
+  assert.equal(box.peek("a"), null)
+  assert.equal(box.clear("a"), false)
+
+  let superseded = 0
+  box.leave("a", { id: 1 }, () => { superseded++ })
+  assert.equal(box.peek("b"), null)
+  assert.deepEqual(box.peek("a"), { id: 1 })
+  assert.equal(box.clear("b"), false)
+  assert.deepEqual(box.peek("a"), { id: 1 })
+  assert.equal(box.clear("a"), true)
+  assert.equal(box.clear("a"), false)
+  assert.equal(box.peek("a"), null)
+  assert.equal(box.take("a"), null)
+  assert.equal(superseded, 0)
+})

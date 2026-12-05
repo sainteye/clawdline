@@ -113,7 +113,7 @@ func applyRoutines(ctx context.Context, tx *sql.Tx, a aggregate, m app.Mutation)
 			if err = json.Unmarshal(raw, &old); err != nil {
 				return err
 			}
-			if old.Deleted || old.Key != d.Key || old.Project != d.Project || old.ConversationID != d.ConversationID || d.Version != old.Version+1 {
+			if old.Deleted || old.Key != d.Key || old.Project != d.Project || old.ConversationID != d.ConversationID || d.Version != old.Version+1 || (d.DefinitionVersion != 0 && d.DefinitionVersion < old.EffectiveDefinitionVersion()) {
 				return failure(pa.StaleVersion, "routine")
 			}
 			if old.FollowUp != d.FollowUp || old.FollowUpChain != d.FollowUpChain || old.MemoryRevision != d.MemoryRevision {

@@ -44,7 +44,7 @@
 // Exit: 0 clean, 1 a violation, 2 could not check.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { dirname, join, relative, resolve, sep } from "node:path"
+import { dirname, join, posix, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 export const MAX_STATEMENTS = 100
@@ -141,9 +141,9 @@ export function legacyJsImportTarget(fromWebRelative, specifier, webDir = null) 
   const clean = specifier.split(/[?#]/, 1)[0]
   let target = ""
   if (clean.startsWith(".")) {
-    target = join(dirname(fromWebRelative), clean).split(sep).join("/")
+    target = posix.normalize(posix.join(dirname(fromWebRelative).split(sep).join("/"), clean))
   } else if (clean.startsWith("/src/")) {
-    target = ("console" + clean).split(sep).join("/")
+    target = posix.normalize("console" + clean)
   } else {
     return ""
   }
@@ -355,22 +355,49 @@ export function legacyImportProblems(found, baseline) {
   return { problems: problems.concat(fresh), unfixed: unfixed.concat(fresh), tightened }
 }
 
+function unwrapExpr(ts, expr) {
+  let cur = expr
+  while (cur && (
+    ts.isParenthesizedExpression(cur) ||
+    ts.isAsExpression(cur) ||
+    ts.isSatisfiesExpression(cur) ||
+    ts.isTypeAssertionExpression(cur)
+  )) {
+    cur = cur.expression
+  }
+  return cur
+}
+
 function readPageMetaObject(ts, obj) {
-  const meta = { id: null, drawer: undefined, requiresApiLevel: undefined, loadTarget: null }
+  const meta = { id: null, drawer: undefined, requiresApiLevel: undefined, loadTarget: null, errors: [] }
   for (const prop of obj.properties) {
     if (!ts.isPropertyAssignment(prop)) continue
     const key = nameOf(ts, prop)
-    const init = prop.initializer
-    if (key === "id" && ts.isStringLiteralLike(init)) meta.id = init.text
-    else if (key === "drawer" && (init.kind === ts.SyntaxKind.TrueKeyword || init.kind === ts.SyntaxKind.FalseKeyword)) {
-      meta.drawer = init.kind === ts.SyntaxKind.TrueKeyword
-    } else if (key === "requiresApiLevel" && ts.isNumericLiteral(init)) {
-      meta.requiresApiLevel = Number(init.text)
+    const init = unwrapExpr(ts, prop.initializer)
+    if (!init) continue
+    if (key === "id") {
+      if (ts.isStringLiteralLike(init)) meta.id = init.text
+      else meta.errors.push("id must be a string literal")
+    } else if (key === "drawer") {
+      if (init.kind === ts.SyntaxKind.TrueKeyword || init.kind === ts.SyntaxKind.FalseKeyword) {
+        meta.drawer = init.kind === ts.SyntaxKind.TrueKeyword
+      } else if (!(ts.isIdentifier(init) && init.text === "undefined")) {
+        meta.errors.push("drawer must be a boolean literal")
+      }
+    } else if (key === "requiresApiLevel") {
+      if (ts.isNumericLiteral(init)) {
+        meta.requiresApiLevel = Number(init.text)
+      } else if (!(ts.isIdentifier(init) && init.text === "undefined")) {
+        meta.errors.push("requiresApiLevel must be a numeric literal")
+      }
     } else if (key === "load") {
       const findImport = (n) => {
-        if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) {
-          meta.loadTarget = n.arguments[0].text
-          return
+        if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0]) {
+          const arg = unwrapExpr(ts, n.arguments[0])
+          if (arg && ts.isStringLiteralLike(arg)) {
+            meta.loadTarget = arg.text
+            return
+          }
         }
         ts.forEachChild(n, findImport)
       }
@@ -399,19 +426,28 @@ export function pageCatalogProblems(ts, webDir) {
       const isExport = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
       if (!isExport) continue
       for (const decl of stmt.declarationList.declarations) {
-        if (ts.isIdentifier(decl.name) && decl.name.text === "page" && decl.initializer && ts.isObjectLiteralExpression(decl.initializer)) {
-          const meta = readPageMetaObject(ts, decl.initializer)
-          if (!meta.id) { problems.push(`web/console/src/pages/${entry.name}: exported page has no string literal id`); continue }
-          exported.set(meta.id, { file: entry.name, drawer: meta.drawer, requiresApiLevel: meta.requiresApiLevel })
+        if (!ts.isIdentifier(decl.name) || decl.name.text !== "page" || !decl.initializer) continue
+        const init = unwrapExpr(ts, decl.initializer)
+        if (!init || !ts.isObjectLiteralExpression(init)) {
+          problems.push(`web/console/src/pages/${entry.name}: exported page must be an object literal`)
+          continue
         }
+        const meta = readPageMetaObject(ts, init)
+        for (const err of meta.errors) problems.push(`web/console/src/pages/${entry.name}: ${err}`)
+        if (!meta.id) { problems.push(`web/console/src/pages/${entry.name}: exported page has no string literal id`); continue }
+        exported.set(meta.id, { file: entry.name, drawer: meta.drawer, requiresApiLevel: meta.requiresApiLevel })
       }
     }
   }
   const catalogText = readFileSync(catalogPath, "utf8")
   const catSf = ts.createSourceFile("catalog.ts", catalogText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const registered = new Map()
-  const record = (meta, sourceLabel) => {
+  const record = (meta, sourceLabel, requireLoad) => {
+    for (const err of meta.errors) problems.push(`web/console/src/pages/catalog.ts: ${sourceLabel} ${meta.id ? `"${meta.id}" ` : ""}${err}`)
     if (!meta.id) { problems.push(`web/console/src/pages/catalog.ts: ${sourceLabel} entry has no string literal id`); return }
+    if (requireLoad && !meta.loadTarget) {
+      problems.push(`web/console/src/pages/catalog.ts: ${sourceLabel} entry "${meta.id}" must load its module with a string-literal import()`)
+    }
     if (registered.has(meta.id)) { problems.push(`web/console/src/pages/catalog.ts: duplicate page id "${meta.id}"`); return }
     const expectedFile = meta.loadTarget ? meta.loadTarget.replace(/^\.\//, "").replace(/\.[jt]sx?$/, ".tsx") : null
     registered.set(meta.id, { file: expectedFile, drawer: meta.drawer, requiresApiLevel: meta.requiresApiLevel })
@@ -420,14 +456,19 @@ export function pageCatalogProblems(ts, webDir) {
     if (!ts.isVariableStatement(stmt)) continue
     for (const decl of stmt.declarationList.declarations) {
       if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
-      if (decl.name.text === "LAZY_PAGE_DESCRIPTORS" && ts.isArrayLiteralExpression(decl.initializer)) {
-        for (const el of decl.initializer.elements) {
-          if (ts.isObjectLiteralExpression(el)) record(readPageMetaObject(ts, el), "LAZY_PAGE_DESCRIPTORS")
+      const init = unwrapExpr(ts, decl.initializer)
+      if (!init) continue
+      if (decl.name.text === "LAZY_PAGE_DESCRIPTORS" && ts.isArrayLiteralExpression(init)) {
+        for (const rawEl of init.elements) {
+          const el = unwrapExpr(ts, rawEl)
+          if (el && ts.isObjectLiteralExpression(el)) record(readPageMetaObject(ts, el), "LAZY_PAGE_DESCRIPTORS", true)
         }
-      } else if (decl.name.text === "PAGE_MODULES" && ts.isObjectLiteralExpression(decl.initializer)) {
-        for (const prop of decl.initializer.properties) {
-          if (ts.isPropertyAssignment(prop) && ts.isObjectLiteralExpression(prop.initializer)) {
-            record(readPageMetaObject(ts, prop.initializer), "PAGE_MODULES")
+      } else if (decl.name.text === "PAGE_MODULES" && ts.isObjectLiteralExpression(init)) {
+        for (const prop of init.properties) {
+          if (!ts.isPropertyAssignment(prop)) continue
+          const propInit = unwrapExpr(ts, prop.initializer)
+          if (propInit && ts.isObjectLiteralExpression(propInit)) {
+            record(readPageMetaObject(ts, propInit), "PAGE_MODULES", false)
           }
         }
       }

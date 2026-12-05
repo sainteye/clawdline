@@ -5959,26 +5959,27 @@ type ProjectAssistantExportRoomTicket struct {
 }
 
 type ProjectAssistantExportRoutine struct {
-	ConversationID   string                                 `json:"conversation_id"`
-	Deleted          bool                                   `json:"deleted"`
-	Enabled          bool                                   `json:"enabled"`
-	FollowUp         bool                                   `json:"follow_up,omitempty"`
-	FollowUpChain    int64                                  `json:"follow_up_chain,omitempty"`
-	ID               string                                 `json:"id"`
-	Instruction      string                                 `json:"instruction"`
-	IntervalSeconds  int64                                  `json:"interval_seconds"`
-	Key              ProjectAssistantBotKey                 `json:"key"`
-	MemoryRevision   int64                                  `json:"memory_revision,omitempty"`
-	Name             string                                 `json:"name"`
-	NextDue          string                                 `json:"next_due"`
-	NextRuns         []string                               `json:"next_runs,omitempty"`
-	Progress         string                                 `json:"progress,omitempty"`
-	ProgressRevision int64                                  `json:"progress_revision,omitempty"`
-	Project          ProjectAssistantProjectScope           `json:"project"`
-	TimeoutSeconds   int64                                  `json:"timeout_seconds"`
-	Title            string                                 `json:"title,omitempty"`
-	Triggers         []ProjectAssistantExportRoutineTrigger `json:"triggers,omitempty"`
-	Version          int64                                  `json:"version"`
+	ConversationID    string                                 `json:"conversation_id"`
+	DefinitionVersion int64                                  `json:"definition_version,omitempty"`
+	Deleted           bool                                   `json:"deleted"`
+	Enabled           bool                                   `json:"enabled"`
+	FollowUp          bool                                   `json:"follow_up,omitempty"`
+	FollowUpChain     int64                                  `json:"follow_up_chain,omitempty"`
+	ID                string                                 `json:"id"`
+	Instruction       string                                 `json:"instruction"`
+	IntervalSeconds   int64                                  `json:"interval_seconds"`
+	Key               ProjectAssistantBotKey                 `json:"key"`
+	MemoryRevision    int64                                  `json:"memory_revision,omitempty"`
+	Name              string                                 `json:"name"`
+	NextDue           string                                 `json:"next_due"`
+	NextRuns          []string                               `json:"next_runs,omitempty"`
+	Progress          string                                 `json:"progress,omitempty"`
+	ProgressRevision  int64                                  `json:"progress_revision,omitempty"`
+	Project           ProjectAssistantProjectScope           `json:"project"`
+	TimeoutSeconds    int64                                  `json:"timeout_seconds"`
+	Title             string                                 `json:"title,omitempty"`
+	Triggers          []ProjectAssistantExportRoutineTrigger `json:"triggers,omitempty"`
+	Version           int64                                  `json:"version"`
 }
 
 type ProjectAssistantExportRoutineRun struct {

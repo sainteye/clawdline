@@ -376,11 +376,12 @@ func (b *Broker) recheckAssistantTurn(ctx context.Context, actor pa.AssistantExe
 }
 
 func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (AssistantCurrent, error) {
-	c, err := b.assistantAuthority().verify(ctx, q.Actor, pa.DispatchWork)
+	auth := b.assistantAuthority()
+	c, err := auth.verify(ctx, q.Actor, pa.DispatchWork)
 	if err != nil {
 		return c, err
 	}
-	if err = pa.CheckWorkRequest(q, c.Fence, b.assistantAuthority().o.Clock()); err != nil {
+	if err = pa.CheckWorkRequest(q, c.Fence, auth.o.Clock()); err != nil {
 		return c, err
 	}
 	if q.TurnID != c.ActiveTurnID {
@@ -402,11 +403,11 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 	// The source fence owns the receipt. Resolve the destination separately
 	// for each admission check, including the check before durable creation.
 	if target := q.TargetProject; target != (pa.ProjectScope{}) {
-		if !c.ProjectDispatchAllowed && !(c.ProjectDispatchAskable && slices.Contains(c.ApprovedProjects, target.ProjectID)) || b.assistantAuthority().o.ResolveProject == nil {
+		if !c.ProjectDispatchAllowed && !(c.ProjectDispatchAskable && slices.Contains(c.ApprovedProjects, target.ProjectID)) || auth.o.ResolveProject == nil {
 			return c, assistantFailure(pa.ScopeDenied, "dispatch_project")
 		}
 		selection := pa.ProjectSelection{MachineID: target.MachineID, ProjectID: target.ProjectID}
-		destination, err := b.assistantAuthority().o.ResolveProject(ctx, selection)
+		destination, err := auth.o.ResolveProject(ctx, selection)
 		if err != nil {
 			return c, err
 		}

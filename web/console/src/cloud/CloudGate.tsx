@@ -51,7 +51,7 @@ import { afterForget, forgetMachine, type ForgetOutcome } from "./forget.js"
 import { renameMachine, type RenameOutcome } from "./rename.js"
 import { setAccountMachines, setAccountRosterStatus, setMachineForgetting, setMachinePairing } from "../legacy/devices-bridge.js"
 import { setMachineManager } from "./machine-manager.js"
-import { isBoardHash, prepareAllMachinesScope, publishBoardMachineSwitch, selectConsoleMachine } from "./board-machine-switch.js"
+import { consoleScopeKey, isBoardHash, leaveMachineScope, prepareAllMachinesScope, publishBoardMachineSwitch, selectConsoleMachine } from "./board-machine-switch.js"
 import { setOwnerDiagnosticsSource } from "./health-owner/source.js"
 import { ownerDiagnostics } from "./health-owner/client.js"
 import { forgetHandovers, handover, heldMasterKeyFor, watchIdentityPairing, type HandoverSession } from "./health-owner/handover.js"
@@ -1425,11 +1425,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
    * is what `forget` above is for.
    */
   const leave = useCallback(() => {
-    try {
-      sessionStorage.removeItem(CHOSEN + (who?.account ?? ""))
-    } catch {
-      /* nothing remembered */
-    }
+    leaveMachineScope(CHOSEN + (who?.account ?? ""))
     setManagingMachines(true)
     // The open console may have decrypted machine rows since this list was
     // last drawn. Re-read their pairing and observation facts on entry.
@@ -2084,7 +2080,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
         productVersion={transport.config.build || "unknown"} /> : null}
       {chosen && who && transport.kind === "cloud" && screen.at === "console" && (
         <CloudAccountContext.Provider value={{ apiOrigin: transport.config.apiOrigin, deviceID: who.device }}>
-          <App cloudOperationsAccess={operationsAccess} cloudOperationsAttention={operationsAttention} refusalStatsMachines={refusalStatsMachines} key={fleetScope ? "fleet" : reading ?? chosen.id} aside={aside} hideSessionCounts={fleetScope}
+          <App consoleScope={consoleScopeKey(who.account, fleetScope, reading, chosen.id)} cloudOperationsAccess={operationsAccess} cloudOperationsAttention={operationsAttention} refusalStatsMachines={refusalStatsMachines} key={fleetScope ? "fleet" : reading ?? chosen.id} aside={aside} hideSessionCounts={fleetScope}
             cloudPairingProgress={pairingProgress}
             projectAssistants={assistantRegistry} viewPluginSources={viewSources}
             onOpenAssistantWork={openAssistantWork} assistantWorkIntent={assistantWorkIntent} onAssistantWorkOpened={assistantWorkOpened}

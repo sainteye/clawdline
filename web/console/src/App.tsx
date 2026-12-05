@@ -235,8 +235,8 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
   cloudStartedRow = null, onCloudStartedObserved, cloudMachineOffline = null,
   fleetDetailProblem = null, onFleetDetailPending, onFleetClose, onOpenFleetSession, fleetActionIntent = null, onFleetActionIntentHandled,
   fleetCloseIntent = null, onFleetCloseIntentHandled,
-  quotaMachineName, hideSessionCounts = false, onChooseDashboardMachine, dashboardSource, dashboardRequested = false, onDashboardClosed, focusCloudSessions = false, onLeaveCloudSessions, onTitleSaved, confirmedTitle, projectAssistants, viewPluginSources, onOpenAssistantWork, assistantWorkIntent, onAssistantWorkOpened, refusalStatsMachines = null }: {
-  refusalStatsMachines?: readonly MachineStatsTarget[] | null
+  quotaMachineName, hideSessionCounts = false, onChooseDashboardMachine, dashboardSource, dashboardRequested = false, onDashboardClosed, focusCloudSessions = false, onLeaveCloudSessions, onTitleSaved, confirmedTitle, projectAssistants, viewPluginSources, onOpenAssistantWork, assistantWorkIntent, onAssistantWorkOpened, refusalStatsMachines = null, consoleScope = "local" }: {
+  consoleScope?: string; refusalStatsMachines?: readonly MachineStatsTarget[] | null
   viewPluginSources?: readonly ViewSource[]
   projectAssistants?: ProjectAssistantRegistry | null
   onOpenAssistantWork?: (work: WorkDestination) => void
@@ -1371,7 +1371,7 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
         {typeof cloudPeerAccess === "function" ? cloudPeerAccess(page === "peer-access") : cloudPeerAccess}
       </section>}
       <RefusalStatsMachinesContext.Provider value={refusalStatsMachines}>
-        <LazyPageOutlet activePage={page} modules={PAGE_MODULES} knowsHere={knowsHere} onSessions={() => { go("sessions") }} />
+        <LazyPageOutlet activePage={page} modules={PAGE_MODULES} knowsHere={knowsHere} scope={consoleScope} onSessions={() => { go("sessions") }} />
       </RefusalStatsMachinesContext.Provider>
       {!surveyAccount ? <SurveyCoordinator /> : null}
       <QuotaBar mobileListShown={page === "sessions" && view === "list" && !machine}

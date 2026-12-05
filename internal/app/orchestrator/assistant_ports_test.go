@@ -325,3 +325,58 @@ func TestAttachAssistantHostIsRaceFreeUnderConcurrentBrokerReads(t *testing.T) {
 	// Ordinary tasks must remain completely unaffected by Bot host attachment.
 	_ = session.StateIdle
 }
+
+func TestAttachAssistantHostDoesNotPanicOnValueBridgeAndResetIsRaceFree(t *testing.T) {
+	b, ctx := newTestBroker(t)
+	auth, err := NewAssistantAuthority(AssistantAuthorityOptions{
+		Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) {
+			return AssistantCurrent{}, &pa.Failure{Code: pa.NotFound, Field: "bot"}
+		},
+		Clock: time.Now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Value-type AssistantBridgeFuncs contains func fields (uncomparable in Go);
+	// repeat attachment must return ErrAssistantHostOwned rather than panicking.
+	valBridge := AssistantBridgeFuncs{
+		OnWorkChanged: func(context.Context, AssistantWorkSnapshot) error { return nil },
+	}
+	if err := b.AttachAssistantHost(auth, valBridge, nil); err != nil {
+		t.Fatalf("initial AttachAssistantHost(value bridge) failed: %v", err)
+	}
+	if err := b.AttachAssistantHost(auth, valBridge, nil); !errors.Is(err, ErrAssistantHostOwned) {
+		t.Fatalf("repeat AttachAssistantHost(value bridge) = %v, want ErrAssistantHostOwned", err)
+	}
+
+	// ResetAssistantHost must not race with lock-free fallback readers and must
+	// allow subsequent re-attachment on the same Broker instance.
+	b2 := &Broker{AssistantAuthority: auth, AssistantBridge: &AssistantBridgeFuncs{}}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range 100 {
+			_ = b2.CurrentAssistantAuthority()
+			_ = b2.CurrentAssistantBridge()
+			_ = b2.isPeerOriginTurn(ctx, pa.BotKey{MachineID: "m", BotID: "b"}, "t1")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		ptrBridge := &AssistantBridgeFuncs{}
+		for range 50 {
+			b2.ResetAssistantHost()
+			_ = b2.AttachAssistantHost(auth, ptrBridge, nil)
+		}
+	}()
+	wg.Wait()
+	b2.ResetAssistantHost()
+	if b2.CurrentAssistantAuthority() != nil || b2.CurrentAssistantBridge() != nil {
+		t.Fatal("ResetAssistantHost did not clear attached host wiring")
+	}
+	ptrBridge := &AssistantBridgeFuncs{}
+	if err := b2.AttachAssistantHost(auth, ptrBridge, nil); err != nil {
+		t.Fatalf("AttachAssistantHost after ResetAssistantHost failed: %v", err)
+	}
+}
