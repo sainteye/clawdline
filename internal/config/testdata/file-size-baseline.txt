@@ -45,7 +45,7 @@ internal/transport/cloud/publish.go	1576
 internal/transport/cloud/terminal.go	1944
 internal/transport/http/orchestrator.go	1385
 internal/transport/http/project_assistants_http.go	1100
-internal/transport/http/server.go	1078
+internal/transport/http/server.go	1065
 internal/transport/http/sessions.go	1434
 internal/transport/http/work_v2.go	1692
 internal/transport/http/work_v2_agent.go	1194

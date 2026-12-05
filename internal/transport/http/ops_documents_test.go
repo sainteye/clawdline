@@ -74,8 +74,9 @@ func newOpsFixture(t *testing.T) opsFixture {
 		ConversationID: "10000000-0000-4000-8000-000000000004", State: session.StateIdle, CWD: root}}
 	hosts := []ports.TerminalHost{p}
 	s := &Server{cfg: config.Config{Dir: state, Port: 7757}, store: st, icons: icons, terminals: hosts,
-		inventory: app.Inventory{Terminals: hosts, Screen: p},
-		broker:    &orchestrator.Broker{Store: st, Tasks: taskdir.New(state), Dir: state}}
+		opsDocsFactory: testOpsDocsFactory(),
+		inventory:      app.Inventory{Terminals: hosts, Screen: p},
+		broker:         &orchestrator.Broker{Store: st, Tasks: taskdir.New(state), Dir: state}}
 	s.projectReaders().places.Fixture = []string{root}
 	places := s.projectReaders().places.List(nil, 40)
 	if len(places) != 1 {

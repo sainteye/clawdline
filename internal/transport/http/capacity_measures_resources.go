@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/gocache"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
@@ -148,8 +147,8 @@ func (s *Server) lowDiskSources(ctx context.Context) []capacity.DiskSource {
 	out := make([]capacity.DiskSource, 0, len(paths))
 	for _, p := range paths {
 		src := capacity.DiskSource{What: p.what}
-		if p.dir != "" {
-			if n, complete, err := gocache.TreeBytes(ctx, p.dir, taskresource.DiskSourceScanFilesLimit); err == nil {
+		if p.dir != "" && s.treeBytes != nil {
+			if n, complete, err := s.treeBytes(ctx, p.dir, taskresource.DiskSourceScanFilesLimit); err == nil {
 				src.Bytes, src.Known, src.Complete = n, true, complete
 			}
 		}

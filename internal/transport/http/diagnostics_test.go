@@ -41,9 +41,12 @@ func capacityServer(t *testing.T) *Server {
 	t.Cleanup(func() { _ = w.Close(); daemonLogs.Delete(dir) })
 	SetDaemonLog(dir, w)
 	srv := &Server{cfg: config.Config{Dir: dir}, store: st, agents: subagents.New(t.TempDir()),
-		inventory: app.Inventory{Identity: transcript.NewHost()},
-		screenBus: newScreenBus(),
-		pictures:  pictures{store: artifacts.NewStore(dir), drops: artifacts.NewDrops(dir)}}
+		desktopCapabilities: testDesktopCapabilities,
+		doctor:              testDoctorPort(dir),
+		treeBytes:           testTreeBytes,
+		inventory:           app.Inventory{Identity: transcript.NewHost()},
+		screenBus:           newScreenBus(),
+		pictures:            pictures{store: artifacts.NewStore(dir), drops: artifacts.NewDrops(dir)}}
 	stop, err := srv.StartAntigravityLaunchStore(context.Background())
 	if err != nil {
 		t.Fatal(err)

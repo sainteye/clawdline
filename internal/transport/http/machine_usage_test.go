@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -26,7 +27,7 @@ func TestAPairedDeviceReadsTheMachinesUsage(t *testing.T) {
 		// A shell is not a session row, as on the session list.
 		{ID: "%8", PID: parent},
 	}}
-	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}}
+	s := &Server{inventory: app.Inventory{Process: todoProcesses{reading}}, machineUsage: testMachineUsagePort()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/machine/usage", s.machineUsageRoute)
 	h := f.g.wrap(mux)
@@ -80,5 +81,42 @@ func TestAPairedDeviceReadsTheMachinesUsage(t *testing.T) {
 	}
 	if rec := (call{method: http.MethodGet, path: "/v1/machine/usage"}).do(h); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no token: %d %s", rec.Code, rec.Body)
+	}
+}
+
+type unsupportedMachineUsage struct{}
+
+func (unsupportedMachineUsage) Sample(context.Context, []MachineUsageRoot) (contract.MachineUsage, error) {
+	return contract.MachineUsage{}, ErrMachineUsageUnsupported
+}
+
+// The unsupported refusal wording is keyed in productcopy across all shipped
+// locales; changing it breaks localized copy on Windows.
+func TestMachineUsageUnsupportedPreservesCatalogDetailKey(t *testing.T) {
+	f, _ := newGateFixture(t)
+	s := &Server{machineUsage: unsupportedMachineUsage{}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/machine/usage", s.machineUsageRoute)
+	h := f.g.wrap(mux)
+	rec := call{
+		method:  http.MethodGet,
+		path:    "/v1/machine/usage",
+		headers: map[string]string{"Authorization": "Bearer " + f.read},
+	}.do(h)
+	if rec.Code != http.StatusNotImplemented {
+		t.Fatalf("status = %d %s", rec.Code, rec.Body)
+	}
+	var payload struct {
+		Error     string `json:"error"`
+		Detail    string `json:"detail"`
+		DetailKey string `json:"detail_key"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode: %v %s", err, rec.Body)
+	}
+	if payload.Error != "machine_usage_unsupported" ||
+		payload.Detail != "machine usage is read on Linux and macOS only" ||
+		payload.DetailKey != "http.f99b89f4d5f80622" {
+		t.Fatalf("unexpected refusal: %+v", payload)
 	}
 }

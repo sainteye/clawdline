@@ -1,0 +1,40 @@
+// Package daemon is the composition root that wires concrete platform adapters
+// into the HTTP transport Server without internal/transport/http importing them.
+package daemon
+
+import (
+	"context"
+	"os"
+
+	"github.com/sainteye/clawdline/internal/adapters/bootid"
+	"github.com/sainteye/clawdline/internal/adapters/clauderemote"
+	"github.com/sainteye/clawdline/internal/adapters/desktop"
+	"github.com/sainteye/clawdline/internal/adapters/gocache"
+	"github.com/sainteye/clawdline/internal/adapters/subagents"
+	"github.com/sainteye/clawdline/internal/app/ports"
+	"github.com/sainteye/clawdline/internal/config"
+	httptransport "github.com/sainteye/clawdline/internal/transport/http"
+)
+
+// New constructs a fully wired daemon HTTP Server for production use.
+// Callers may append extra httptransport.Option values to override individual ports in tests.
+func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server, error) {
+	home, _ := os.UserHomeDir()
+	base := []httptransport.Option{
+		httptransport.WithClaudeRemote(clauderemote.New()),
+		httptransport.WithBootID(bootid.Read),
+		httptransport.WithDesktopCapabilities(func(ctx context.Context, pasteboardAvailable bool) ports.Capabilities {
+			return desktop.New(pasteboardAvailable).Capabilities(ctx)
+		}),
+		httptransport.WithTreeBytes(gocache.TreeBytes),
+		httptransport.WithSubagents(subagents.New(home)),
+		httptransport.WithMachineUsage(NewMachineUsageAdapter()),
+		httptransport.WithDoctor(NewDoctorAdapter(cfg.Dir)),
+		httptransport.WithJira(NewJiraAdapter(cfg.Dir)),
+		httptransport.WithCodeGraph(NewCodeGraphFactory(cfg.Dir)),
+		httptransport.WithOpsDocs(NewOpsDocsFactory()),
+		httptransport.WithSkillInstaller(NewSkillInstallAdapter(cfg.Dir)),
+	}
+	base = append(base, opts...)
+	return httptransport.New(cfg, base...)
+}

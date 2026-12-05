@@ -81,14 +81,16 @@ func (s *Server) issueSyncTarget(w http.ResponseWriter, r *http.Request, project
 		}
 		target, authorized = t, s.githubIntegration().Authorized()
 	case work.IssueProviderJira:
-		cred, err := s.jiraStore().Load()
-		if err != nil {
+		var site string
+		if s.jira != nil {
+			site, authorized = s.jira.ConnectedSite()
+		}
+		if !authorized {
 			writeRefusal(w, http.StatusConflict, "issue_sync_authorization_required", "Connect Jira on this machine before syncing this item.")
 			return nil, false
 		}
-		target = work.IssueTarget{Provider: work.IssueProviderJira, JiraSite: cred.Site,
+		target = work.IssueTarget{Provider: work.IssueProviderJira, JiraSite: site,
 			JiraProject: strings.TrimSpace(req.JiraProject), JiraIssueType: strings.TrimSpace(req.JiraIssueType)}
-		authorized = true
 	default:
 		writeRefusal(w, http.StatusBadRequest, "issue_sync_target_invalid", "Issue sync is GitHub or Jira.")
 		return nil, false
@@ -172,10 +174,15 @@ func (s *Server) wakeIssueSync() {
 
 func (s *Server) issueReconciler() *issuesync.Reconciler {
 	conn := s.githubIntegration()
-	return &issuesync.Reconciler{Store: issueSyncStore{s.store}, Trackers: map[work.IssueProvider]issuesync.Tracker{
+	trackers := map[work.IssueProvider]issuesync.Tracker{
 		work.IssueProviderGitHub: issuesync.GitHubTracker{Conn: conn, Client: conn.Client()},
-		work.IssueProviderJira:   issuesync.JiraTracker{Store: s.jiraStore(), Client: s.jiraClient()},
-	}}
+	}
+	if s.jira != nil {
+		if tracker := s.jira.Tracker(); tracker != nil {
+			trackers[work.IssueProviderJira] = tracker
+		}
+	}
+	return &issuesync.Reconciler{Store: issueSyncStore{s.store}, Trackers: trackers}
 }
 
 // StartIssueSync runs the reconciler until ctx ends.

@@ -28,6 +28,7 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/session"
 
 	"github.com/sainteye/clawdline/internal/config"
+	"github.com/sainteye/clawdline/internal/daemon"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 	httptransport "github.com/sainteye/clawdline/internal/transport/http"
 )
@@ -311,7 +312,7 @@ func serve() {
 	if err := app.WritePersonaFiles(cfg.Dir); err != nil {
 		log.Printf("personas: %v", err)
 	}
-	srv, err := httptransport.New(cfg)
+	srv, err := daemon.New(cfg)
 	if err != nil {
 		refuseToServe(1, err.Error())
 	}

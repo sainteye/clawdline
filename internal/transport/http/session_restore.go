@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/bootid"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -48,7 +47,7 @@ const (
 func (s *Server) newSessionRestore() *app.SessionRestore {
 	return &app.SessionRestore{
 		Store:      s.store,
-		Boot:       bootid.Read,
+		Boot:       s.bootID,
 		Children:   s.restoreChildren,
 		Title:      s.restoreTitle,
 		RowsLimit:  int(CapacityLimit(capacity.SessionsRestoreRows)),

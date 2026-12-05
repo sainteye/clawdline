@@ -9,10 +9,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/opsdocs"
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
 	"github.com/sainteye/clawdline/internal/adapters/store"
@@ -30,26 +28,21 @@ import (
 // JSON. It is projectfiles.MaxWriteBytes, registered there.
 const opsBodyLimit = projectfiles.MaxWriteBytes
 
-var (
-	opsByServer     sync.Map
-	opsProberByHome sync.Map
-)
-
 func (s *Server) ops() *app.OpsDocuments {
-	if v, ok := opsByServer.Load(s); ok {
-		return v.(*app.OpsDocuments)
+	s.opsMu.Lock()
+	defer s.opsMu.Unlock()
+	if s.opsDocSvc == nil {
+		home, _ := os.UserHomeDir()
+		s.opsDocSvc = &app.OpsDocuments{Store: s.store, Home: home}
 	}
-	home, _ := os.UserHomeDir()
-	v, _ := opsByServer.LoadOrStore(s, &app.OpsDocuments{Store: s.store, Home: home})
-	return v.(*app.OpsDocuments)
+	return s.opsDocSvc
 }
 
-func (s *Server) opsProber() *opsdocs.Prober {
-	if v, ok := opsProberByHome.Load(s); ok {
-		return v.(*opsdocs.Prober)
-	}
-	p := &opsdocs.Prober{Client: &http.Client{Timeout: opsdocs.GitHubProbeMillisecondsLimit * time.Millisecond},
-		Token: func(ctx context.Context) string {
+func (s *Server) opsDocs() OpsDocsPort {
+	s.opsMu.Lock()
+	defer s.opsMu.Unlock()
+	if s.opsDocsPort == nil && s.opsDocsFactory != nil {
+		s.opsDocsPort = s.opsDocsFactory(func(ctx context.Context) string {
 			conn := s.githubIntegration()
 			if conn == nil || !conn.Authorized() {
 				return ""
@@ -59,9 +52,9 @@ func (s *Server) opsProber() *opsdocs.Prober {
 				return ""
 			}
 			return token
-		}}
-	v, _ := opsProberByHome.LoadOrStore(s, p)
-	return v.(*opsdocs.Prober)
+		})
+	}
+	return s.opsDocsPort
 }
 
 // SettleOpsRenames finishes or undoes Ops renames a stopped daemon left.
@@ -291,9 +284,14 @@ func (s *Server) opsSetupRoute(w http.ResponseWriter, r *http.Request, key strin
 			writeRefusal(w, http.StatusBadRequest, "bad_request", "The Ops setup read takes only probe=github.")
 			return
 		}
-		setup := opsdocs.Setup(r.Context(), key)
+		opsPort := s.opsDocs()
+		if opsPort == nil {
+			writeRawRefusal(w, http.StatusServiceUnavailable, "ops_exclude_failed", "Ops repository inspection is not configured on this server.")
+			return
+		}
+		setup := opsPort.Setup(r.Context(), key)
 		if query.Get("probe") == "github" && setup.Git == contract.OpsGitStateRepo {
-			s.opsProber().Probe(r.Context(), key, &setup)
+			opsPort.Probe(r.Context(), key, &setup)
 		} else if query.Get("probe") == "github" {
 			setup.Visibility, setup.VisibilityDetail = contract.OpsVisibilityUnknown, "not a git repository"
 		}
@@ -307,15 +305,20 @@ func (s *Server) opsSetupRoute(w http.ResponseWriter, r *http.Request, key strin
 				writeRefusal(w, http.StatusBadRequest, "bad_request", "Say whether git includes or excludes the clawdline-ops folder.")
 				return
 			}
-			if err := opsdocs.SetExcluded(r.Context(), key, in.Git == "exclude"); err != nil {
-				if err == opsdocs.ErrNoRepository {
+			opsPort := s.opsDocs()
+			if opsPort == nil {
+				writeRawRefusal(w, http.StatusServiceUnavailable, "ops_exclude_failed", "Ops repository inspection is not configured on this server.")
+				return
+			}
+			if err := opsPort.SetExcluded(r.Context(), key, in.Git == "exclude"); err != nil {
+				if opsPort.IsNoRepository(err) {
 					writeRefusal(w, http.StatusConflict, "ops_not_git", "This Project is not in a git repository.")
 					return
 				}
 				writeRawRefusal(w, http.StatusInternalServerError, "ops_exclude_failed", "The exclude file could not be changed: "+err.Error())
 				return
 			}
-			writeJSON(w, opsdocs.Setup(r.Context(), key))
+			writeJSON(w, opsPort.Setup(r.Context(), key))
 		})
 	default:
 		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "Read the Ops setup with GET or change it with PATCH.")

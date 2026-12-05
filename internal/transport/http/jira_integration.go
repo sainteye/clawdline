@@ -2,49 +2,19 @@ package http
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"mime"
 	"net/http"
-	"path/filepath"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/jiraissues"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
-func (s *Server) jiraStore() jiraissues.Store {
-	return jiraissues.Store{Dir: filepath.Join(s.cfg.Dir, "integrations", "jira")}
-}
-
-func (s *Server) jiraClient() *jiraissues.Client {
-	s.githubMu.Lock()
-	defer s.githubMu.Unlock()
-	if s.jiraHTTP == nil {
-		s.jiraHTTP = jiraissues.NewClient()
+func (s *Server) jiraStatus() JiraStatus {
+	if s.jira == nil {
+		return JiraStatus{State: "failed", Error: "jira_credential_unreadable"}
 	}
-	return s.jiraHTTP
-}
-
-// jiraStatus never carries the token.
-type jiraStatus struct {
-	State   string `json:"state"`
-	Site    string `json:"site,omitempty"`
-	Email   string `json:"email,omitempty"`
-	Account string `json:"account,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-func (s *Server) jiraStatus() jiraStatus {
-	cred, err := s.jiraStore().Load()
-	switch {
-	case err == nil:
-		return jiraStatus{State: "connected", Site: cred.Site, Email: cred.Email, Account: cred.Account}
-	case errors.Is(err, jiraissues.ErrNotConnected):
-		return jiraStatus{State: "disconnected"}
-	default:
-		return jiraStatus{State: "failed", Error: "jira_credential_unreadable"}
-	}
+	return s.jira.Status()
 }
 
 // jiraIntegrationRoute reads (GET), connects (POST {site, email, token})
@@ -55,11 +25,19 @@ func (s *Server) jiraIntegrationRoute(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodDelete:
-		if err := s.jiraStore().Delete(); err != nil {
+		if s.jira == nil {
+			writeRefusal(w, http.StatusInternalServerError, "jira_credential_unwritable", "The Jira sign-in could not be removed from this machine.")
+			return
+		}
+		if err := s.jira.Disconnect(); err != nil {
 			writeRefusal(w, http.StatusInternalServerError, "jira_credential_unwritable", "The Jira sign-in could not be removed from this machine.")
 			return
 		}
 	case http.MethodPost:
+		if s.jira == nil {
+			writeRefusal(w, http.StatusBadGateway, "jira_unreachable", "Jira did not answer. Try again.")
+			return
+		}
 		if contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || contentType != "application/json" {
 			writeRefusal(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "A Jira connection is application/json.")
 			return
@@ -74,23 +52,21 @@ func (s *Server) jiraIntegrationRoute(w http.ResponseWriter, r *http.Request) {
 			writeRefusal(w, http.StatusBadRequest, "bad_request", "That body is not a Jira connection.")
 			return
 		}
-		cred := jiraissues.Credential{Site: strings.TrimRight(strings.TrimSpace(strings.ToLower(body.Site)), "/"),
-			Email: strings.TrimSpace(body.Email), Token: strings.TrimSpace(body.Token)}
-		probe := work.IssueTarget{Provider: work.IssueProviderJira, JiraSite: cred.Site, JiraProject: "AB", JiraIssueType: "Task"}
-		if probe.Validate() != nil || cred.Email == "" || cred.Token == "" {
+		site := strings.TrimRight(strings.TrimSpace(strings.ToLower(body.Site)), "/")
+		email := strings.TrimSpace(body.Email)
+		token := strings.TrimSpace(body.Token)
+		probe := work.IssueTarget{Provider: work.IssueProviderJira, JiraSite: site, JiraProject: "AB", JiraIssueType: "Task"}
+		if probe.Validate() != nil || email == "" || token == "" {
 			writeRefusal(w, http.StatusBadRequest, "jira_connection_invalid", "Enter a Jira Cloud site (https://<name>.atlassian.net), your account email and an API token.")
 			return
 		}
-		account, err := s.jiraClient().Myself(r.Context(), cred)
+		status, err := s.jira.Connect(r.Context(), site, email, token)
 		if err != nil {
-			writeJiraFailure(w, err)
+			s.writeJiraFailure(w, err)
 			return
 		}
-		cred.Account = account
-		if err := s.jiraStore().Save(cred); err != nil {
-			writeRefusal(w, http.StatusInternalServerError, "jira_credential_unwritable", "The Jira sign-in could not be saved on this machine.")
-			return
-		}
+		writeJSON(w, status)
+		return
 	default:
 		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET, POST or DELETE")
 		return
@@ -98,35 +74,39 @@ func (s *Server) jiraIntegrationRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.jiraStatus())
 }
 
-// jiraProjectsRoute lists the projects and issue types the target picker
-// offers.
+// jiraProjectsRoute lists the projects and issue types the target picker offers.
 func (s *Server) jiraProjectsRoute(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeRefusal(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET")
 		return
 	}
-	cred, err := s.jiraStore().Load()
-	if err != nil {
+	if s.jira == nil {
 		writeRefusal(w, http.StatusConflict, "issue_sync_authorization_required", "Connect Jira on this machine first.")
 		return
 	}
-	projects, err := s.jiraClient().Projects(r.Context(), cred)
+	site, projects, err := s.jira.Projects(r.Context())
 	if err != nil {
-		writeJiraFailure(w, err)
+		if s.jira.ClassifyError(err) == JiraErrorNotConnected {
+			writeRefusal(w, http.StatusConflict, "issue_sync_authorization_required", "Connect Jira on this machine first.")
+			return
+		}
+		s.writeJiraFailure(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"site": cred.Site, "projects": projects})
+	writeJSON(w, map[string]any{"site": site, "projects": projects})
 }
 
-func writeJiraFailure(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, jiraissues.ErrUnauthorized):
+func (s *Server) writeJiraFailure(w http.ResponseWriter, err error) {
+	switch s.jira.ClassifyError(err) {
+	case JiraErrorUnauthorized:
 		writeRefusal(w, http.StatusBadRequest, "jira_unauthorized", "Jira did not accept that email and API token.")
-	case errors.Is(err, jiraissues.ErrRateLimited):
+	case JiraErrorRateLimited:
 		writeRefusal(w, http.StatusTooManyRequests, "jira_rate_limited", "Jira asked Clawdline to wait. Try again in a minute.")
-	case errors.Is(err, jiraissues.ErrTargetNotFound):
+	case JiraErrorTargetNotFound:
 		writeRefusal(w, http.StatusBadRequest, "jira_site_not_found", "That Jira site did not answer as a Jira Cloud site.")
+	case JiraErrorCredentialUnwritable:
+		writeRefusal(w, http.StatusInternalServerError, "jira_credential_unwritable", "The Jira sign-in could not be saved on this machine.")
 	default:
 		writeRefusal(w, http.StatusBadGateway, "jira_unreachable", "Jira did not answer. Try again.")
 	}

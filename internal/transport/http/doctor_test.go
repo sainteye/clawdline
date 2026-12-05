@@ -14,7 +14,8 @@ import (
 
 func TestDoctorReadsRunningVersionWithoutProviderRequests(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}, version: "dev-123abc", providerQuotaService: providerquota.New(t.TempDir(), limits.NewReader(t.TempDir(), nil))}
+	dir := t.TempDir()
+	s := &Server{cfg: config.Config{Dir: dir}, version: "dev-123abc", doctor: testDoctorPort(dir), providerQuotaService: providerquota.New(t.TempDir(), limits.NewReader(t.TempDir(), nil))}
 	w := httptest.NewRecorder()
 	s.doctorReport(w, httptest.NewRequest("GET", "/v1/doctor", nil))
 	var got contract.DoctorReport
@@ -42,7 +43,8 @@ func TestDoctorReadsRunningVersionWithoutProviderRequests(t *testing.T) {
 func TestDoctorGateAcceptsCLIAndPairedReadersButRefusesAnonymousReads(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	f, _ := newGateFixture(t)
-	s := &Server{cfg: config.Config{Dir: t.TempDir()}, version: "devel+123abcd", providerQuotaService: providerquota.New(t.TempDir(), limits.NewReader(t.TempDir(), nil))}
+	dir := t.TempDir()
+	s := &Server{cfg: config.Config{Dir: dir}, version: "devel+123abcd", doctor: testDoctorPort(dir), providerQuotaService: providerquota.New(t.TempDir(), limits.NewReader(t.TempDir(), nil))}
 	h := f.g.wrap(http.HandlerFunc(s.doctorReport))
 	for _, headers := range []map[string]string{{machineHeader: f.machine}, {"Authorization": "Bearer " + f.read}} {
 		w := (call{method: http.MethodGet, path: "/v1/doctor", headers: headers}).do(h)

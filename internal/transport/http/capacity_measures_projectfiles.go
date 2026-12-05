@@ -9,7 +9,11 @@ import (
 func (s *Server) projectFilesCapacityMeasures() map[string]func() capacity.Reading {
 	return map[string]func() capacity.Reading{
 		"projects.codegraph_service_roots": func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: s.codegraphBuilds().ServiceCount(), Note: "bounded local CodeGraph service; no query queue or paid backend"}
+			var used int64
+			if cg := s.codegraphBuilds(); cg != nil {
+				used = cg.ServiceCount()
+			}
+			return capacity.Reading{Known: true, Used: used, Note: "bounded local CodeGraph service; no query queue or paid backend"}
 		},
 		"projects.codegraph_service_idle_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, Note: "bounded local CodeGraph service; no query queue or paid backend"}
@@ -54,11 +58,17 @@ func (s *Server) projectFilesCapacityMeasures() map[string]func() capacity.Readi
 			return capacity.Reading{Known: true, Note: "local index build build body bytes guard; no queued builds"}
 		},
 		"projects.codegraph_build_jobs": func() capacity.Reading {
-			_, held := s.codegraphBuilds().Counts()
+			var held int64
+			if cg := s.codegraphBuilds(); cg != nil {
+				_, held = cg.Counts()
+			}
 			return capacity.Reading{Known: true, Used: held, Note: "held build statuses; terminal rows expire after the operation window on the next start"}
 		},
 		"projects.codegraph_build_workers": func() capacity.Reading {
-			active, _ := s.codegraphBuilds().Counts()
+			var active int64
+			if cg := s.codegraphBuilds(); cg != nil {
+				active, _ = cg.Counts()
+			}
 			return capacity.Reading{Known: true, Used: active, Note: "one active machine-wide build; other roots are refused without a queue"}
 		},
 
@@ -90,7 +100,11 @@ func (s *Server) projectFilesCapacityMeasures() map[string]func() capacity.Readi
 			return capacity.Reading{Known: true, Note: "one bounded GitHub request per probe; nothing queued"}
 		},
 		"projects.ops_github_cache": func() capacity.Reading {
-			return capacity.Reading{Known: true, Used: int64(s.opsProber().Cached()), Note: "repository visibility answers kept for ten minutes; the oldest is forgotten first"}
+			var cached int64
+			if opsPort := s.opsDocs(); opsPort != nil {
+				cached = int64(opsPort.Cached())
+			}
+			return capacity.Reading{Known: true, Used: cached, Note: "repository visibility answers kept for ten minutes; the oldest is forgotten first"}
 		},
 
 		"projects.codegraph_zoom": func() capacity.Reading {

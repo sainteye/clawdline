@@ -39,10 +39,10 @@ func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
 			return capacity.Reading{Known: true, Used: used, Note: "active Doctor check"}
 		},
 		"diagnostics.doctor_history_rows": func() capacity.Reading {
-			return s.doctorHistory().Reading(false)
+			return s.doctorReading(false)
 		},
 		"diagnostics.doctor_history_bytes": func() capacity.Reading {
-			return s.doctorHistory().Reading(true)
+			return s.doctorReading(true)
 		},
 		"diagnostics.doctor_history_seconds": func() capacity.Reading {
 			return capacity.Reading{Known: true, WindowSeconds: 259200, Note: "expired transitions are pruned on the next quota observation or report"}

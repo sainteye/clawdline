@@ -4,7 +4,6 @@ import (
 	"context"
 	"runtime"
 
-	"github.com/sainteye/clawdline/internal/adapters/desktop"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -26,7 +25,7 @@ func (s *Server) platformCapabilities(ctx context.Context) ports.Capabilities {
 	if s.broker != nil {
 		all = append(all, s.broker.ChildCapabilities(ctx)...)
 	}
-	all = append(all, s.desktopHost().Capabilities(ctx)...)
+	all = append(all, s.desktopCapabilitiesFor(ctx)...)
 	all = append(all, terminal.OwnedTerminalCapability(ctx))
 	out := make(ports.Capabilities, 0, len(ports.CapabilityNames))
 	for _, name := range ports.CapabilityNames {
@@ -37,9 +36,12 @@ func (s *Server) platformCapabilities(ctx context.Context) ports.Capabilities {
 	return out
 }
 
-// desktopHost is this machine's desktop, with the clipboard answer the send path
-// itself acts on.
-func (s *Server) desktopHost() desktop.Host { return desktop.New(s.pictures.pasteboard.Available()) }
+func (s *Server) desktopCapabilitiesFor(ctx context.Context) ports.Capabilities {
+	if s.desktopCapabilities == nil {
+		return nil
+	}
+	return s.desktopCapabilities(ctx, s.pictures.pasteboard.Available())
+}
 
 // platformDiagnostics is /v1/diagnostics.platform.
 func (s *Server) platformDiagnostics(ctx context.Context) contract.PlatformDiagnostics {
