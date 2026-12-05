@@ -361,7 +361,7 @@ func (c workAutoCloseCandidate) refusal(audit agentCloseAudit) string {
 			}
 		}
 		return audit.State
-	case audit.Target.State != session.StateIdle || audit.Target.ExpectedStart.IsZero():
+	case audit.Target.State != session.StateIdle || !executionPinned(audit.Target):
 		return "work_execution_not_idle_or_unknown"
 	default:
 		return ""

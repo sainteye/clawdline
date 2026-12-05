@@ -46,6 +46,19 @@ func (p ownedAntigravityTerminal) Inventory(ctx context.Context) (session.Invent
 	return inv, nil
 }
 
+// SessionAttached answers the automatic close's terminal-viewer question for a
+// protocol-owned conversation. It has no terminal a client can attach to; its
+// readers are the console transcript lease and the Cloud receipt, which the
+// close checks separately. A row no owned Host lists stays unknown.
+func (p ownedAntigravityTerminal) SessionAttached(_ context.Context, s session.Session) (attached, known bool) {
+	for _, h := range p.server.ownedHosts() {
+		if h.OwnsProtocol(s) {
+			return false, true
+		}
+	}
+	return false, false
+}
+
 // Owned sessions are managed even when external discovery is turned off.
 func (p ownedAntigravityTerminal) ManagedInventory(ctx context.Context) (session.Inventory, error) {
 	return p.Inventory(ctx)

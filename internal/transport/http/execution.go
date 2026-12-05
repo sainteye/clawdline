@@ -31,13 +31,27 @@ func (s *Server) executionMachine() string {
 	return ""
 }
 
+// protocolOwnedConversation is a row this daemon's own protocol Host lists by
+// its exact ID and conversation. That pair names the execution even while the
+// private native process is stopped, so a missing PID or kernel start is not
+// missing identity for it.
+func protocolOwnedConversation(item session.Session) bool {
+	return item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol &&
+		(item.Assistant == session.AssistantAntigravity || item.Assistant == session.AssistantGrok) && item.ConversationID != ""
+}
+
+// executionPinned says whether a close can be pinned to the execution that was
+// audited: a kernel start for a process row, or the protocol-owned pair.
+func executionPinned(item session.Session) bool {
+	return !item.ExpectedStart.IsZero() || protocolOwnedConversation(item)
+}
+
 func executionFingerprint(item session.Session, live ownrecords.Live) string {
 	// A durable protocol-owned conversation is the target, even while its
 	// private native process is stopped. The Host alone restores its exact ID
 	// before a pipe write. Keeping this identity across reconnects also lets a
 	// paired device read saved history without starting the provider.
-	if item.Backend == session.BackendOwned && item.Binding == session.BindingProtocol &&
-		(item.Assistant == session.AssistantAntigravity || item.Assistant == session.AssistantGrok) && item.ConversationID != "" {
+	if protocolOwnedConversation(item) {
 		return fmt.Sprintf("acp:%s:%s", item.ID, item.ConversationID)
 	}
 	if item.PID <= 0 || live.ProcessStart.IsZero() || !item.IsAssistant() {

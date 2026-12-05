@@ -388,6 +388,14 @@ carrier. A reconnect or missing or expired evidence keeps the Session open
 until evidence returns. The viewer book holds 256 leases and treats overflow
 as an unknown audience for the lease interval.
 
+A Gemini or Grok worker is a protocol-owned conversation. Its Host lists it by
+its exact Session ID and conversation, and that pair is its identity even after
+a daemon restart or an inactivity stop leaves it without a native process; a
+missing PID or kernel start is not `session_identity_unbound` for it. It has no
+terminal a client can attach to, so the owned Host answers the terminal-viewer
+question with a known absence, and the console transcript lease and the Cloud
+receipt remain the viewer checks. A row the Host does not list stays unknown.
+
 After a task change or Root report, one coalesced check can run on the existing
 broker beat, normally every five seconds. The fallback checks once per minute.
 Both paths honor a two-minute grace from the current report and, for children,
