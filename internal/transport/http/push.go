@@ -9,7 +9,6 @@ import (
 	"log"
 	"net/http"
 	neturl "net/url"
-	"sync"
 	"time"
 
 	adaptercloud "github.com/sainteye/clawdline/internal/adapters/cloud"
@@ -18,6 +17,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/productcopy"
 	cloudtransport "github.com/sainteye/clawdline/internal/transport/cloud"
 )
@@ -57,31 +57,21 @@ const (
 // Only an opened store is kept. A failed open is not: until 2026-11-24 the
 // error was held for the life of the daemon, so one transient read or mkdir
 // failure refused every /v1/push/ route and stopped phone notifications until a
-// restart. The next caller opens it again, under pushMu, so concurrent callers
-// never race two opens of one directory.
-var (
-	pushStores sync.Map // dir -> *adapterpush.Store
-	pushMu     sync.Mutex
-)
+// restart. retryonce.Keyed runs one open per directory at a time and retries
+// after any failure without blocking unrelated directories.
+var pushStores retryonce.Keyed[string, *adapterpush.Store]
 
 func (s *Server) push() (*adapterpush.Store, error) {
-	if held, ok := pushStores.Load(s.cfg.Dir); ok {
-		return held.(*adapterpush.Store), nil
-	}
-	pushMu.Lock()
-	defer pushMu.Unlock()
-	if held, ok := pushStores.Load(s.cfg.Dir); ok {
-		return held.(*adapterpush.Store), nil
-	}
-	store, err := adapterpush.Open(s.cfg.Dir, swiftDirs()...)
-	if err != nil {
-		log.Printf("push: the store at %s could not be opened; the next request tries again: %v", s.cfg.Dir, err)
-		return nil, err
-	}
-	// A new subscription is refused at the register's limit.
-	store.SetLimit(CapacityLimit(capacity.PushSubscriptions))
-	pushStores.Store(s.cfg.Dir, store)
-	return store, nil
+	return pushStores.Do(s.cfg.Dir, func() (*adapterpush.Store, error) {
+		store, err := adapterpush.Open(s.cfg.Dir, swiftDirs()...)
+		if err != nil {
+			log.Printf("push: the store at %s could not be opened; the next request tries again: %v", s.cfg.Dir, err)
+			return nil, err
+		}
+		// A new subscription is refused at the register's limit.
+		store.SetLimit(CapacityLimit(capacity.PushSubscriptions))
+		return store, nil
+	})
 }
 
 // pushRoute is every /v1/push/ path. One handler rather than four

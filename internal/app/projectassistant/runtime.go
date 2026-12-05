@@ -1014,7 +1014,7 @@ func (r *Engine) finishOnceLocked(ctx context.Context, a *runtimeActor, t pa.Tur
 		for _, d := range export.Routines {
 			if d.ID == run.RoutineID && !d.Deleted {
 				d.Deleted, d.Enabled = true, false
-				d.Version++
+				d.AdvanceDefinitionVersion()
 				m.Routine = &d
 				break
 			}

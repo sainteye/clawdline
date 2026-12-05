@@ -19,7 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -47,7 +47,7 @@ type OwnerState struct {
 }
 
 type Service struct {
-	Store *store.Store
+	Store Store
 	FS    *resourcefs.Root
 	Owner func(context.Context, string, string) (OwnerState, error)
 	Uses  func(context.Context, taskresource.Resource) string
@@ -83,7 +83,9 @@ func (s *Service) policy() taskresource.Policy {
 	}
 	return taskresource.DefaultPolicy()
 }
-func (s *Service) ready() bool { return s != nil && s.Store != nil && s.FS != nil && s.Owner != nil }
+func (s *Service) ready() bool {
+	return s != nil && !receipt.IsNil(s.Store) && s.FS != nil && s.Owner != nil
+}
 
 type Allocation struct {
 	Resource  taskresource.Resource `json:"resource"`
@@ -433,12 +435,12 @@ func (s *Service) apply(ctx context.Context, scope Scope, plan Plan, execution s
 	if pressure != nil && (!s.scratchAccountingCurrent(pressure.revision) || pressure.total <= s.policy().ScratchTotal) {
 		return Result{}, measurementFailure(taskresource.MeasurementChangedCode, errMeasurementChanged).WithContext(ctx, "cleanup.scratch_revision", "")
 	}
-	key := store.ReceiptKey{Scope: "resources.cleanup", Actor: scope.Actor, Key: execution}
+	key := receipt.Key{Scope: "resources.cleanup", Actor: scope.Actor, Key: execution}
 	claim, err := s.Store.LookupReceipt(ctx, key)
 	if err != nil {
 		return Result{}, err
 	}
-	if claim.Outcome == store.ReceiptReplay {
+	if claim.Outcome == receipt.Replay {
 		var out Result
 		if json.Unmarshal(claim.Answer.Body, &out) != nil || out.Plan != plan.Digest {
 			return Result{}, fail("resource_execution_conflict")
@@ -451,13 +453,13 @@ func (s *Service) apply(ctx context.Context, scope Scope, plan Plan, execution s
 		out.Replayed = true
 		return out, nil
 	}
-	if claim.Outcome == store.ReceiptPending {
+	if claim.Outcome == receipt.Pending {
 		return Result{}, fail("resource_execution_pending")
 	}
-	if claim.Outcome == store.ReceiptExpired {
+	if claim.Outcome == receipt.Expired {
 		return Result{}, fail("resource_execution_expired")
 	}
-	if claim.Outcome != store.ReceiptOrphaned {
+	if claim.Outcome != receipt.Orphaned {
 		fresh, err := s.plan(ctx, scope, ids, pressure != nil)
 		if err != nil {
 			return Result{}, err
@@ -472,14 +474,14 @@ func (s *Service) apply(ctx context.Context, scope Scope, plan Plan, execution s
 		}
 		plan = fresh
 	}
-	claim, err = s.Store.ClaimReceipt(ctx, key, plan.Digest, store.ReceiptPolicy{}, s.now())
+	claim, err = s.Store.ClaimReceipt(ctx, key, plan.Digest, receipt.Policy{}, s.now())
 	if err != nil {
 		return Result{}, err
 	}
-	if claim.Outcome != store.ReceiptNew && claim.Outcome != store.ReceiptOrphaned {
+	if claim.Outcome != receipt.New && claim.Outcome != receipt.Orphaned {
 		return Result{}, fail("resource_execution_not_claimed")
 	}
-	out := Result{Execution: execution, Plan: plan.Digest, Items: []Receipt{}, OutcomeUnknown: claim.Outcome == store.ReceiptOrphaned}
+	out := Result{Execution: execution, Plan: plan.Digest, Items: []Receipt{}, OutcomeUnknown: claim.Outcome == receipt.Orphaned}
 	completed := false
 	defer func() {
 		if completed {
@@ -492,7 +494,7 @@ func (s *Service) apply(ctx context.Context, scope Scope, plan Plan, execution s
 		body, _ := json.Marshal(unknown)
 		// If storage is still unavailable the pending receipt and per-resource
 		// intent remain for recovery; never disguise an uncertain delete as no-op.
-		_ = s.Store.CompleteReceipt(context.WithoutCancel(ctx), key, store.ReceiptAnswer{Status: 200, Body: body})
+		_ = s.Store.CompleteReceipt(context.WithoutCancel(ctx), key, receipt.Answer{Status: 200, Body: body})
 	}()
 	for _, item := range plan.Items {
 		r := item.Resource
@@ -536,7 +538,7 @@ func (s *Service) apply(ctx context.Context, scope Scope, plan Plan, execution s
 		out.Items = append(out.Items, row)
 	}
 	body, _ := json.Marshal(out)
-	if err := s.Store.CompleteReceipt(ctx, key, store.ReceiptAnswer{Status: 200, Body: body}); err != nil {
+	if err := s.Store.CompleteReceipt(ctx, key, receipt.Answer{Status: 200, Body: body}); err != nil {
 		return Result{}, fail("resource_receipt_unknown")
 	}
 	completed = true
@@ -1055,7 +1057,7 @@ func (s *Service) recoverResourceLocked(ctx context.Context, r taskresource.Reso
 	if err != nil {
 		return err
 	}
-	if claim.Outcome == store.ReceiptPending {
+	if claim.Outcome == receipt.Pending {
 		unknown := Result{Execution: r.LastExecution, Plan: r.LastPlan, OutcomeUnknown: true, Items: []Receipt{}}
 		ids := strings.Split(r.LastTargets, ",")
 		if len(ids) > taskresource.PageRowsLimit {
@@ -1065,7 +1067,7 @@ func (s *Service) recoverResourceLocked(ctx context.Context, r taskresource.Reso
 			unknown.Items = append(unknown.Items, Receipt{Resource: id, Outcome: "unknown", Reason: "interrupted_execution"})
 		}
 		body, _ := json.Marshal(unknown)
-		if err := s.Store.CompleteReceipt(ctx, key, store.ReceiptAnswer{Status: 200, Body: body}); err != nil {
+		if err := s.Store.CompleteReceipt(ctx, key, receipt.Answer{Status: 200, Body: body}); err != nil {
 			return nil
 		}
 		claim, err = s.Store.LookupReceipt(ctx, key)
@@ -1073,8 +1075,8 @@ func (s *Service) recoverResourceLocked(ctx context.Context, r taskresource.Reso
 			return err
 		}
 	}
-	permitted := claim.Outcome == store.ReceiptOrphaned
-	if claim.Outcome == store.ReceiptReplay {
+	permitted := claim.Outcome == receipt.Orphaned
+	if claim.Outcome == receipt.Replay {
 		var result Result
 		permitted = json.Unmarshal(claim.Answer.Body, &result) == nil && result.Plan == r.LastPlan && result.OutcomeUnknown
 	}

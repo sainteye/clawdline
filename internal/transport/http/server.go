@@ -56,6 +56,7 @@ import (
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/projectsync"
+	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
@@ -251,10 +252,9 @@ type Server struct {
 	// first use; StartScheduler starts its background refresh.
 	update     *updatecheck.Checker
 	updateOnce sync.Once
-	// releaseUpdate is set, on the same first use, when this daemon runs
-	// from a release install: it then answers GET /v1/update instead of
-	// update, and POST /v1/update/apply installs releases (update.go).
-	releaseUpdate *updater.Daemon
+	// releaseUpdate is set by tests or resolved via releaseUpdateOnce (update.go).
+	releaseUpdate     *updater.Daemon
+	releaseUpdateOnce retryonce.Once[*updater.Daemon]
 	// devStanding is the last answer of update_dev_standing.go, for the one
 	// pair of commits it was asked about.
 	devStanding      devStandingMemo

@@ -164,6 +164,14 @@ func (r *Engine) routineHookResult(ctx context.Context, f pa.Fence, id string) (
 	}
 	return RoutineResult{ID: id, Hook: &RoutineHookResult{URL: RoutineHookPath(id), Key: secret}}, nil
 }
+func advanceTickRoutineVersion(d *pa.Routine, pausedByFailure bool) {
+	if pausedByFailure {
+		d.AdvanceDefinitionVersion()
+		return
+	}
+	d.AdvanceRuntimeVersion()
+}
+
 func (r *Engine) newRoutineRun(d pa.Routine) pa.RoutineRun {
 	source := "schedule"
 	if d.FollowUp {
@@ -216,7 +224,7 @@ func (r *Engine) prepareFollowUp(f pa.Fence, turnID string, q RoutineRequest, cm
 		return Mutation{}, runtimeFailure(pa.CapacityFull, "follow_up_chain")
 	}
 	now := r.o.Clock()
-	d := pa.Routine{ID: r.o.ID(), Key: f.Key, Project: f.Project, ConversationID: f.ConversationID, Name: title, Title: title, Instruction: note, TimeoutSeconds: int64(r.o.Limits.ControlWindow() / time.Second), Enabled: true, Version: 1, FollowUp: true, FollowUpChain: chain, MemoryRevision: x.Memory.Revision}
+	d := pa.Routine{ID: r.o.ID(), Key: f.Key, Project: f.Project, ConversationID: f.ConversationID, Name: title, Title: title, Instruction: note, TimeoutSeconds: int64(r.o.Limits.ControlWindow() / time.Second), Enabled: true, DefinitionVersion: 1, Version: 1, FollowUp: true, FollowUpChain: chain, MemoryRevision: x.Memory.Revision}
 	// The title is the person's line; the complete bounded note remains instruction.
 	d, err := pa.SetRoutineSchedule(d, pa.Routine{}, []pa.RoutineTrigger{{Type: "once", At: now.Add(time.Duration(q.Minutes) * time.Minute).UnixMilli()}}, now)
 	if err != nil {
@@ -302,7 +310,7 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 				m.RoutineRun = &run
 			}
 		}
-		d.Version++
+		advanceTickRoutineVersion(&d, advanceErr != nil)
 		m.Routine = &d
 		if _, err = r.mutate(ctx, bot, m); err != nil {
 			return err

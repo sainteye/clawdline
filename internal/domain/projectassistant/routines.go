@@ -58,7 +58,48 @@ type Routine struct {
 	NextDue          time.Time        `json:"next_due"`
 	Progress         string           `json:"progress,omitempty"`
 	ProgressRevision int64            `json:"progress_revision,omitempty"`
-	Version          int64            `json:"version"`
+	// DefinitionVersion records the Version at which editable definition fields
+	// (name, instruction, triggers, timeout, enabled, deleted, or webhook hook)
+	// last changed. Routine schedule ticks and progress writes advance Version
+	// without moving DefinitionVersion, so saving an edit opened before a
+	// scheduled fire does not suffer a false pa_stale_version conflict while
+	// concurrent definition edits still conflict cleanly. Zero on legacy rows.
+	DefinitionVersion int64 `json:"definition_version,omitempty"`
+	Version           int64 `json:"version"`
+}
+
+// EffectiveDefinitionVersion returns the Version at which editable definition
+// fields last changed, falling back to Version for legacy rows written before
+// DefinitionVersion existed.
+func (r Routine) EffectiveDefinitionVersion() int64 {
+	if r.DefinitionVersion > 0 {
+		return r.DefinitionVersion
+	}
+	return r.Version
+}
+
+// AdvanceDefinitionVersion bumps Version and anchors DefinitionVersion to the
+// new Version because an editable definition field (or enabled/deleted/hook) changed.
+func (r *Routine) AdvanceDefinitionVersion() {
+	r.Version++
+	r.DefinitionVersion = r.Version
+}
+
+// AdvanceRuntimeVersion bumps Version for run-state-only progress (such as
+// advancing NextDue/NextRuns on a scheduled fire or updating progress text)
+// while preserving the existing DefinitionVersion anchor.
+func (r *Routine) AdvanceRuntimeVersion() {
+	if r.DefinitionVersion == 0 && r.Version > 0 {
+		r.DefinitionVersion = r.Version
+	}
+	r.Version++
+}
+
+// DefinitionRevisionMatches reports whether expected represents a snapshot
+// whose editable definition fields match the current Routine (including any
+// intermediate runtime-only ticks, while rejecting stale or future revisions).
+func (r Routine) DefinitionRevisionMatches(expected int64) bool {
+	return expected > 0 && expected >= r.EffectiveDefinitionVersion() && expected <= r.Version
 }
 
 type RoutineRun struct {
@@ -95,7 +136,7 @@ func ValidateRoutine(r Routine) error {
 	if r.Title != "" && (!r.FollowUp || !ValidRoutineFollowUpTitle(r.Title)) {
 		return &Failure{Code: Invalid, Field: "follow_up_title"}
 	}
-	if r.ID == "" || r.Key.MachineID == "" || r.Key.BotID == "" || r.Project.MachineID != r.Key.MachineID || r.Project.ProjectID == "" || r.Project.CanonicalID == "" || r.ConversationID == "" || r.Version < 1 {
+	if r.ID == "" || r.Key.MachineID == "" || r.Key.BotID == "" || r.Project.MachineID != r.Key.MachineID || r.Project.ProjectID == "" || r.Project.CanonicalID == "" || r.ConversationID == "" || r.Version < 1 || r.DefinitionVersion < 0 || r.DefinitionVersion > r.Version {
 		return &Failure{Code: Invalid, Field: "routine_owner"}
 	}
 	if strings.TrimSpace(r.Name) == "" || len(r.Name) > MaxRoutineNameBytes || strings.TrimSpace(r.Instruction) == "" || len(r.Instruction) > MaxRoutineInstructionBytes {

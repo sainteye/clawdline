@@ -59,7 +59,7 @@ func prepareRoutineMutation(f pa.Fence, q RoutineRequest, cmd pa.Command, defini
 		if !found || !d.HasHook() {
 			return Mutation{}, runtimeFailure(pa.NotFound, "routine_hook")
 		}
-		d.Version++
+		d.AdvanceDefinitionVersion()
 		m.Routine, m.RotateRoutineHook = &d, true
 		m.Receipt.ResourceID = d.ID
 	case "save":
@@ -92,7 +92,7 @@ func prepareRoutineMutation(f pa.Fence, q RoutineRequest, cmd pa.Command, defini
 		if err != nil {
 			return Mutation{}, err
 		}
-		d.Version++
+		d.AdvanceDefinitionVersion()
 		if err = pa.ValidateRoutine(d); err != nil {
 			return Mutation{}, err
 		}
@@ -107,7 +107,7 @@ func prepareRoutineMutation(f pa.Fence, q RoutineRequest, cmd pa.Command, defini
 			return Mutation{}, err
 		}
 		d.Progress = content
-		d.Version++
+		d.AdvanceRuntimeVersion()
 		m.Routine = &d
 		m.Receipt.ResourceID = d.ID
 	case "enable", "delete", "cancel_follow_up":
@@ -140,7 +140,7 @@ func prepareRoutineMutation(f pa.Fence, q RoutineRequest, cmd pa.Command, defini
 				}
 			}
 		}
-		d.Version++
+		d.AdvanceDefinitionVersion()
 		m.Routine = &d
 		m.Receipt.ResourceID = d.ID
 	case "test":

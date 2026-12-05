@@ -160,7 +160,7 @@ func (r *Engine) cancelDueFollowUpsLocked(ctx context.Context, a *runtimeActor) 
 			continue
 		}
 		d.Deleted, d.Enabled = true, false
-		d.Version++
+		d.AdvanceDefinitionVersion()
 		bot, e := r.o.Repository.Bot(ctx, a.key)
 		if e != nil {
 			return e

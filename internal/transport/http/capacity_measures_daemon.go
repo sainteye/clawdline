@@ -86,7 +86,7 @@ func (s *Server) daemonCapacityMeasures() map[string]func() capacity.Reading {
 			// Measuring does not make the push directory: a machine nobody
 			// has asked to notify them holds no subscriptions, and that is a
 			// known zero rather than a store opened to find out.
-			if _, held := pushStores.Load(s.cfg.Dir); !held {
+			if _, held := pushStores.Value(s.cfg.Dir); !held {
 				_, err := os.Lstat(filepath.Join(s.cfg.Dir, adapterpush.DirName, adapterpush.SubscriptionsFile))
 				if errors.Is(err, os.ErrNotExist) {
 					return capacity.Reading{Known: true, Note: "nothing has subscribed on this machine"}

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
 // Request receipts: the one spelling of idempotency (D03, G15).
@@ -55,26 +57,19 @@ const ReceiptLimit = 4096
 const ReceiptWindow = 24 * time.Hour
 
 // ReceiptKey names one request.
-type ReceiptKey struct {
-	Scope string
-	Actor string
-	Key   string
-}
+type ReceiptKey = domainreceipt.Key
 
 // ReceiptPolicy is one scope's window and limit.
-type ReceiptPolicy struct {
-	Window time.Duration
-	Limit  int
-}
+type ReceiptPolicy = domainreceipt.Policy
 
-func (p ReceiptPolicy) window() time.Duration {
+func receiptWindow(p ReceiptPolicy) time.Duration {
 	if p.Window > 0 {
 		return p.Window
 	}
 	return ReceiptWindow
 }
 
-func (p ReceiptPolicy) limit() int {
+func receiptLimit(p ReceiptPolicy) int {
 	if p.Limit > 0 && p.Limit < ReceiptLimit {
 		return p.Limit
 	}
@@ -82,38 +77,36 @@ func (p ReceiptPolicy) limit() int {
 }
 
 // ReceiptOutcome is what a claim found.
-type ReceiptOutcome string
+type ReceiptOutcome = domainreceipt.Outcome
 
 const (
 	// ReceiptNew: nobody has asked this before; this handle now owns
 	// answering it and must Complete or Release it.
-	ReceiptNew ReceiptOutcome = "new"
+	ReceiptNew ReceiptOutcome = domainreceipt.New
 	// ReceiptReplay: this exact request was answered; Answer is that answer.
-	ReceiptReplay ReceiptOutcome = "replay"
+	ReceiptReplay ReceiptOutcome = domainreceipt.Replay
 	// ReceiptMismatch: the key was used for a different request.
-	ReceiptMismatch ReceiptOutcome = "mismatch"
+	ReceiptMismatch ReceiptOutcome = domainreceipt.Mismatch
 	// ReceiptPending: the same request is being answered right now by a
 	// holder that is still running.
-	ReceiptPending ReceiptOutcome = "pending"
+	ReceiptPending ReceiptOutcome = domainreceipt.Pending
 	// ReceiptExpired: the key's window has passed; nothing is run again.
-	ReceiptExpired ReceiptOutcome = "expired"
+	ReceiptExpired ReceiptOutcome = domainreceipt.Expired
 	// ReceiptFull: the scope holds its limit inside the window.
-	ReceiptFull ReceiptOutcome = "full"
+	ReceiptFull ReceiptOutcome = domainreceipt.Full
 	// ReceiptOrphaned: the request was being answered by a holder that is
 	// provably gone, so whether it took effect is unknown. This handle now
 	// owns the receipt and must complete it with an answer that says so; it
 	// must not run the request.
-	ReceiptOrphaned ReceiptOutcome = "orphaned"
+	ReceiptOrphaned ReceiptOutcome = domainreceipt.Orphaned
 	// ReceiptMissing means no request with this identity was admitted.
-	ReceiptMissing ReceiptOutcome = "missing"
+	ReceiptMissing ReceiptOutcome = domainreceipt.Missing
 )
 
 // ReceiptClaim is the answer to ClaimReceipt.
-type ReceiptClaim struct {
-	Outcome    ReceiptOutcome
-	Answer     ReceiptAnswer
-	RetryAfter time.Duration
-}
+type ReceiptClaim = domainreceipt.Claim
+
+var _ domainreceipt.Store = (*Store)(nil)
 
 // LookupReceipt reads an existing receipt without admitting a missing request.
 // A pending owner that is gone has an unknown effect; it is never reported as
@@ -165,7 +158,7 @@ func (s *Store) ClaimReceipt(ctx context.Context, k ReceiptKey, digest string, p
 			Scan(&stored, &state, &status, &body, &holder, &created)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			floor := now.Add(-p.window()).Unix()
+			floor := now.Add(-receiptWindow(p)).Unix()
 			var live int
 			var oldest sql.NullInt64
 			if err := tx.QueryRowContext(ctx,
@@ -174,11 +167,11 @@ func (s *Store) ClaimReceipt(ctx context.Context, k ReceiptKey, digest string, p
 				k.Scope, floor).Scan(&live, &oldest); err != nil {
 				return 0, err
 			}
-			if live >= p.limit() {
+			if live >= receiptLimit(p) {
 				claim.Outcome = ReceiptFull
 				claim.RetryAfter = time.Second
 				if oldest.Valid {
-					if wait := time.Unix(oldest.Int64, 0).Add(p.window()).Sub(now); wait > claim.RetryAfter {
+					if wait := time.Unix(oldest.Int64, 0).Add(receiptWindow(p)).Sub(now); wait > claim.RetryAfter {
 						claim.RetryAfter = wait
 					}
 				}
@@ -199,7 +192,7 @@ func (s *Store) ClaimReceipt(ctx context.Context, k ReceiptKey, digest string, p
 			claim.Outcome = ReceiptMismatch
 			return 0, nil
 		}
-		expired := time.Unix(created, 0).Add(p.window()).Before(now)
+		expired := time.Unix(created, 0).Add(receiptWindow(p)).Before(now)
 		switch state {
 		case "expired":
 			claim.Outcome = ReceiptExpired
@@ -323,7 +316,7 @@ func (s *Store) ExpireReceipts(ctx context.Context, scope string, p ReceiptPolic
 		res, err := tx.ExecContext(ctx,
 			`UPDATE request_receipts SET state = 'expired', status = 0, body = NULL
 			 WHERE (? = '' OR scope = ?) AND state = 'complete' AND created_at < ?`,
-			scope, scope, now.Add(-p.window()).Unix())
+			scope, scope, now.Add(-receiptWindow(p)).Unix())
 		if err != nil {
 			return 0, err
 		}
