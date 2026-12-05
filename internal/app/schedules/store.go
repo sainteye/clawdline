@@ -28,7 +28,7 @@ type Store interface {
 	BindScheduleWebhook(ctx context.Context, hookID, scheduleID, replaceHookID string, at time.Time) error
 	BeginWebhookBind(ctx context.Context, requestID, digest string, now time.Time) (schedulewebhook.BindRecord, error)
 	CompleteWebhookBind(ctx context.Context, requestID, digest string, status int, code string, body []byte, now time.Time) error
-	AppendScheduleFired(ctx context.Context, scheduleID string, payload []byte) error
+	AppendScheduleFired(ctx context.Context, taskID string, payload []byte) error
 }
 
 // WebhookDeliveryStore is the persistence port required by ScheduleWebhookRuntime.

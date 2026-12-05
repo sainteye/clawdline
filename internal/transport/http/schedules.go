@@ -54,8 +54,12 @@ func (s *Server) scheduleBook() *schedules.ScheduleBook {
 		return b.(*schedules.ScheduleBook)
 	}
 	dir := s.cfg.Dir
+	var scheduleStore schedules.Store
+	if s.store != nil {
+		scheduleStore = s.store
+	}
 	book := &schedules.ScheduleBook{
-		Store:  s.store,
+		Store:  scheduleStore,
 		Broker: s.broker,
 		Places: func(ctx context.Context) []schedules.SchedulePlace {
 			list := s.projectReaders().places.List(s.liveDirectories(ctx), 40)
@@ -100,7 +104,7 @@ func (s *Server) scheduleBook() *schedules.ScheduleBook {
 		},
 	}
 	actual, loaded := scheduleBooks.LoadOrStore(dir, book)
-	if !loaded {
+	if !loaded && s.store != nil {
 		// Rows the interval model left behind cannot be read as schedule files.
 		// Said once, so a machine that had some learns why they are gone from
 		// the list rather than finding out on the morning one does not run.
@@ -144,8 +148,12 @@ func (s *Server) StartScheduleWebhooks(ctx context.Context, identity scheduleweb
 	if investigation, ok := cloud.(investigationActivator); ok {
 		book.ActivateInvestigation = investigation.ActivateInvestigation
 	}
+	var deliveryStore schedules.WebhookDeliveryStore
+	if s.store != nil {
+		deliveryStore = s.store
+	}
 	runtime := &schedules.ScheduleWebhookRuntime{
-		Cloud: cloud, Identity: identity, Store: s.store, Book: book, Build: build,
+		Cloud: cloud, Identity: identity, Store: deliveryStore, Book: book, Build: build,
 		Log: func(format string, args ...any) { log.Printf(format, args...) },
 	}
 	done := make(chan struct{})

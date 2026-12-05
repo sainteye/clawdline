@@ -7,6 +7,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	app "github.com/sainteye/clawdline/internal/app/projectassistant"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // The outbox may run after a failed projection or a daemon restart. Reconcile
@@ -163,30 +164,31 @@ func (b *hostAssistantBridge) IsPeerOriginTurn(ctx context.Context, key pa.BotKe
 
 func (h *Host) connect() error {
 	if h.bridge != nil {
-		if h.o.Broker.AssistantAuthority != h.authority || h.o.Broker.AssistantBridge != h.brokerBridge {
+		if h.o.Broker.CurrentAssistantAuthority() != h.authority || h.o.Broker.CurrentAssistantBridge() != h.brokerBridge {
 			return failure(pa.ScopeDenied, "broker_owner")
 		}
 		return nil
 	}
-	if h.o.Broker.AssistantAuthority != nil || h.o.Broker.AssistantBridge != nil {
+	if h.o.Broker.CurrentAssistantAuthority() != nil || h.o.Broker.CurrentAssistantBridge() != nil {
 		return failure(pa.ScopeDenied, "broker_owner")
 	}
 	a, err := orchestrator.NewAssistantAuthority(orchestrator.AssistantAuthorityOptions{Current: h.current, ResolveProject: h.o.Projects.Resolve, Clock: h.o.Clock})
 	if err != nil {
 		return err
 	}
-	h.o.Broker.AssistantAuthority = a
-	b, err := app.NewWorkBridge(app.WorkBridgeOptions{Repository: h.store, Broker: h.o.Broker, Clock: h.o.Clock, LockProjection: h.lockWorkProjection})
+	b, err := app.NewWorkBridge(app.WorkBridgeOptions{Repository: h.store, Broker: h.o.Broker, Authority: a, Clock: h.o.Clock, LockProjection: h.lockWorkProjection})
 	if err != nil {
-		h.o.Broker.AssistantAuthority = nil
 		return err
 	}
-	h.authority, h.bridge = a, b
-	h.brokerBridge = &hostAssistantBridge{host: h, work: b}
-	h.o.Broker.AssistantBridge = h.brokerBridge
+	brokerBridge := &hostAssistantBridge{host: h, work: b}
+	var discovery func(context.Context, work.DiscoveryHandoff) (string, error)
 	if h.o.Discovery != nil {
-		h.o.Broker.DiscoveryHandoff = h.wakeDiscoveryHandoff
+		discovery = h.wakeDiscoveryHandoff
 	}
+	if err := h.o.Broker.AttachAssistantHost(a, brokerBridge, discovery); err != nil {
+		return failure(pa.ScopeDenied, "broker_owner")
+	}
+	h.authority, h.bridge, h.brokerBridge = a, b, brokerBridge
 	return nil
 }
 

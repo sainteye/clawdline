@@ -371,16 +371,16 @@ func (b *Broker) recheckAssistantTurn(ctx context.Context, actor pa.AssistantExe
 	if id, _ := actor.TurnBinding(); id == "" {
 		return nil
 	}
-	_, err := b.AssistantAuthority.verify(ctx, actor, pa.DispatchWork)
+	_, err := b.assistantAuthority().verify(ctx, actor, pa.DispatchWork)
 	return err
 }
 
 func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (AssistantCurrent, error) {
-	c, err := b.AssistantAuthority.verify(ctx, q.Actor, pa.DispatchWork)
+	c, err := b.assistantAuthority().verify(ctx, q.Actor, pa.DispatchWork)
 	if err != nil {
 		return c, err
 	}
-	if err = pa.CheckWorkRequest(q, c.Fence, b.AssistantAuthority.o.Clock()); err != nil {
+	if err = pa.CheckWorkRequest(q, c.Fence, b.assistantAuthority().o.Clock()); err != nil {
 		return c, err
 	}
 	if q.TurnID != c.ActiveTurnID {
@@ -402,11 +402,11 @@ func (b *Broker) checkAssistantRequest(ctx context.Context, q pa.WorkRequest) (A
 	// The source fence owns the receipt. Resolve the destination separately
 	// for each admission check, including the check before durable creation.
 	if target := q.TargetProject; target != (pa.ProjectScope{}) {
-		if !c.ProjectDispatchAllowed && !(c.ProjectDispatchAskable && slices.Contains(c.ApprovedProjects, target.ProjectID)) || b.AssistantAuthority.o.ResolveProject == nil {
+		if !c.ProjectDispatchAllowed && !(c.ProjectDispatchAskable && slices.Contains(c.ApprovedProjects, target.ProjectID)) || b.assistantAuthority().o.ResolveProject == nil {
 			return c, assistantFailure(pa.ScopeDenied, "dispatch_project")
 		}
 		selection := pa.ProjectSelection{MachineID: target.MachineID, ProjectID: target.ProjectID}
-		destination, err := b.AssistantAuthority.o.ResolveProject(ctx, selection)
+		destination, err := b.assistantAuthority().o.ResolveProject(ctx, selection)
 		if err != nil {
 			return c, err
 		}
@@ -614,7 +614,7 @@ func (b *Broker) dispatchAssistantRoot(ctx context.Context, q pa.WorkRequest, re
 // AssistantDispatchReceipt reads the child task or Root Assignment for a
 // dispatch command's derived ID. The Root receipt maps it to the assignment ID.
 func (b *Broker) AssistantDispatchReceipt(ctx context.Context, actor pa.AssistantExecutionActor, id string) (AssistantWorkSnapshot, RootAssignment, error) {
-	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.assistantAuthority().verify(ctx, actor, pa.ReadWork); err != nil {
 		return AssistantWorkSnapshot{}, RootAssignment{}, err
 	}
 	snapshot, err := b.assistantTaskStatus(ctx, actor, id)
@@ -646,7 +646,7 @@ func (b *Broker) assistantRootByRequest(ctx context.Context, actor pa.AssistantE
 }
 
 func (b *Broker) AssistantRootStatus(ctx context.Context, actor pa.AssistantExecutionActor, id string) (RootAssignment, error) {
-	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.assistantAuthority().verify(ctx, actor, pa.ReadWork); err != nil {
 		return RootAssignment{}, err
 	}
 	return b.assistantRootStatus(ctx, actor, id)
@@ -825,7 +825,7 @@ func AssistantWorkSnapshotOf(r Record) AssistantWorkSnapshot {
 // of the historical execution generation. The supplied actor must itself be
 // current. It never creates, resumes, respawns or lands a task.
 func (b *Broker) AssistantStatus(ctx context.Context, actor pa.AssistantExecutionActor, taskID string) (AssistantWorkSnapshot, error) {
-	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.assistantAuthority().verify(ctx, actor, pa.ReadWork); err != nil {
 		return AssistantWorkSnapshot{}, err
 	}
 	return b.assistantTaskStatus(ctx, actor, taskID)
@@ -849,7 +849,7 @@ func (b *Broker) assistantTaskStatus(ctx context.Context, actor pa.AssistantExec
 // by the worker to taskID (child task or Bot-opened Root) from daemon storage.
 // Arbitrary paths or unattached files are refused.
 func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.AssistantExecutionActor, taskID, name string) (pa.WorkReportFileContent, error) {
-	if _, err := b.AssistantAuthority.verify(ctx, actor, pa.ReadWork); err != nil {
+	if _, err := b.assistantAuthority().verify(ctx, actor, pa.ReadWork); err != nil {
 		return pa.WorkReportFileContent{}, err
 	}
 	if !IsTaskID(taskID) {
@@ -898,11 +898,13 @@ func (b *Broker) ReadAssistantWorkReportFile(ctx context.Context, actor pa.Assis
 }
 
 func (b *Broker) publishAssistantWork(ctx context.Context, r Record) {
-	if workChanged := b.workChangedSink(); r.AssistantOwner != nil && workChanged != nil {
-		// A failed sink never rewrites broker facts. Status is the durable
-		// pull/recovery path; the host must surface sink failures separately.
-		if err := workChanged(ctx, AssistantWorkSnapshotOf(r)); err != nil {
-			log.Printf("broker: Bot work projection pending for task %s; reconcile through Status", r.ID)
+	if r.AssistantOwner != nil {
+		if workChanged := b.workChangedSink(); workChanged != nil {
+			// A failed sink never rewrites broker facts. Status is the durable
+			// pull/recovery path; the host must surface sink failures separately.
+			if err := workChanged(ctx, AssistantWorkSnapshotOf(r)); err != nil {
+				log.Printf("broker: Bot work projection pending for task %s; reconcile through Status", r.ID)
+			}
 		}
 	}
 }

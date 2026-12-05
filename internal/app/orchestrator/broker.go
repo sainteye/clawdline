@@ -47,12 +47,13 @@ type Broker struct {
 	AsyncResourceAdmission bool
 	resourcePreparation    resourcePreparationState
 	managedCleanup         managedResourceCleanup
-	// AssistantAuthority is opt-in. Without a source-owned verifier and
-	// AssistantBridge, the typed Bot door is closed; ordinary Session doors
-	// are unchanged.
+	// AssistantAuthority and AssistantBridge are opt-in; production attaches
+	// them with DiscoveryHandoff atomically via AttachAssistantHost.
 	AssistantAuthority *AssistantAuthority
 	AssistantBridge    AssistantBridge
 	DiscoveryHandoff   func(context.Context, work.DiscoveryHandoff) (string, error)
+	assistantHostMu    sync.Mutex
+	assistantHost      atomic.Pointer[assistantHostWiring]
 	// WorkSessionTail returns a scrubbed, bounded tail of a live work Session's
 	// recent assistant output for Bot status inspection and unreported-work
 	// reminders. Nil when the host does not read transcripts.

@@ -18,7 +18,6 @@ type CloudAPIError interface {
 	error
 	HTTPStatus() int
 	ErrorCode() string
-	ErrorMessage() string
 }
 
 // BindRecord is what one bind request id has already been answered with.

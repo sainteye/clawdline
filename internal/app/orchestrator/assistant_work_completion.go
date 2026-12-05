@@ -39,13 +39,14 @@ func runDiscoveryHandoff(ctx context.Context, b *Broker, e store.Effect) effectR
 		return effectResult{state: store.EffectFailed, outcome: "discovery_handoff_invalid"}
 	}
 	lastAttempt := b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow
-	if b.DiscoveryHandoff == nil {
+	discovery := b.discoveryHandoffFn()
+	if discovery == nil {
 		if lastAttempt {
 			return effectResult{state: store.EffectFailed, outcome: "bot_host_unavailable"}
 		}
 		return effectResult{deferErr: errors.New("Bot discovery handoff host is unavailable")}
 	}
-	outcome, err := b.DiscoveryHandoff(HostContext(ctx), handoff)
+	outcome, err := discovery(HostContext(ctx), handoff)
 	if err == nil {
 		return effectResult{state: store.EffectDone, outcome: outcome}
 	}

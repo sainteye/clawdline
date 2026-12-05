@@ -118,12 +118,12 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 	}
 
 	broker := f.o.Broker
-	origBridge := broker.AssistantBridge
+	origBridge := broker.CurrentAssistantBridge()
 	over := cloneAssistantBridge(origBridge)
 	over.OnWorkCompleted = func(context.Context, orchestrator.AssistantWorkSnapshot) error {
 		return errors.New("injected interruption before callback delivery")
 	}
-	broker.AssistantBridge = over
+	broker.SetAssistantBridge(over)
 	settled, err := broker.Settle(ctx, link.TaskID, orchestrator.StateFailure, "", &taskdir.Result{Status: "failure", Summary: "Worker could not complete."})
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +131,7 @@ func TestDispatchedWorkCompletionWakesBotOnce(t *testing.T) {
 	if f.p.opens.Load() != 1 {
 		t.Fatal("failed callback opened a model")
 	}
-	broker.AssistantBridge = origBridge
+	broker.SetAssistantBridge(origBridge)
 	// Move the fixture's failed delivery past the broker's unattended age.
 	if _, err := f.o.Database.Exec("UPDATE outbox SET started_at = ? WHERE kind = ? AND subject = ?", time.Now().Add(-time.Hour).Unix(), orchestrator.EffectAssistantWorkCompleted, link.TaskID); err != nil {
 		t.Fatal(err)

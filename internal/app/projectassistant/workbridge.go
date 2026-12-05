@@ -23,7 +23,10 @@ import (
 type WorkBridgeOptions struct {
 	Repository Repository
 	Broker     *orchestrator.Broker
-	Clock      func() time.Time
+	// Authority may be supplied when the caller builds the bridge before
+	// atomically attaching authority and bridge to Broker.
+	Authority *orchestrator.AssistantAuthority
+	Clock     func() time.Time
 	// LockProjection shares an active Bot's mutation lock for chat writes.
 	LockProjection func(pa.BotKey) func()
 }
@@ -76,7 +79,7 @@ func bridgeFailure(code pa.ErrorCode, field string) error {
 }
 
 func NewWorkBridge(o WorkBridgeOptions) (*BrokerWorkBridge, error) {
-	if o.Repository == nil || o.Broker == nil || o.Broker.AssistantAuthority == nil || o.Clock == nil {
+	if o.Repository == nil || o.Broker == nil || (o.Authority == nil && o.Broker.CurrentAssistantAuthority() == nil) || o.Clock == nil {
 		return nil, bridgeFailure(pa.Invalid, "work_bridge")
 	}
 	return &BrokerWorkBridge{o: o, preparing: make(map[string]string), projections: make(map[pa.BotKey]*workProjectionLock)}, nil

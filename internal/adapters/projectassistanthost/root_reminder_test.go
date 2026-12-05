@@ -94,7 +94,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 	b.Live = func(context.Context) []session.Session { return []session.Session{row} }
 	d := orchestrator.RootReminder{AssignmentID: a.ID, Conversation: row.ConversationID, Conditions: orchestrator.RootUnreportedLanded,
 		State: row.State, Commit: strings.Repeat("a", 40), Tail: "Tests ended.", Language: "zh-Hant", At: now}
-	over := cloneAssistantBridge(b.AssistantBridge)
+	over := cloneAssistantBridge(b.CurrentAssistantBridge())
 	deliverReminder := over.OnRootReminded
 	var attempts int
 	over.OnRootReminded = func(ctx context.Context, reminder orchestrator.RootReminder, owner orchestrator.RootBotOwner) error {
@@ -107,7 +107,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 		}
 		return nil
 	}
-	b.AssistantBridge = over
+	b.SetAssistantBridge(over)
 	for range 2 {
 		if err := b.RecordRootReminder(ctx, d); err != nil {
 			t.Fatal(err)

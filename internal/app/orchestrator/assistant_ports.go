@@ -3,8 +3,10 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"reflect"
 
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
+	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
 // ErrAssistantBridgeUnavailable is returned when an AssistantBridge callback is
@@ -15,8 +17,18 @@ var ErrAssistantBridgeUnavailable = errors.New("bot assistant bridge is unavaila
 // invoked without a wired implementation.
 var ErrBotHostUnavailable = errors.New("bot lifecycle host is unavailable")
 
+// ErrAssistantHostOwned is returned by AttachAssistantHost when another host
+// has already wired this Broker's Bot authority or bridge.
+var ErrAssistantHostOwned = errors.New("broker assistant host is already owned")
+
+type assistantHostWiring struct {
+	authority *AssistantAuthority
+	bridge    AssistantBridge
+	discovery func(context.Context, work.DiscoveryHandoff) (string, error)
+}
+
 // AssistantBridge is the project-assistant host's event and provenance port.
-// Leaving Broker.AssistantBridge nil keeps the Bot door closed: outbound event
+// Leaving Broker's bridge unset keeps the Bot door closed: outbound event
 // deliveries report unavailable/retry (or skip optional reconciliation), and
 // provenance queries fail closed.
 type AssistantBridge interface {
@@ -48,12 +60,6 @@ type AssistantBridgeFuncs struct {
 	OnLegacyRootOpener func(context.Context, RootBotOwner) (pa.Turn, error)
 	OnIsPeerOriginTurn func(context.Context, pa.BotKey, string) bool
 }
-
-type assistantBridgeSlots interface {
-	assistantBridgeFuncs() AssistantBridgeFuncs
-}
-
-func (f AssistantBridgeFuncs) assistantBridgeFuncs() AssistantBridgeFuncs { return f }
 
 func (f AssistantBridgeFuncs) WorkChanged(ctx context.Context, snap AssistantWorkSnapshot) error {
 	if f.OnWorkChanged == nil {
@@ -145,12 +151,6 @@ type BotLifecycleHostFuncs struct {
 	OnCloseBotChild func(context.Context, Record) error
 }
 
-type botLifecycleHostSlots interface {
-	botLifecycleHostFuncs() BotLifecycleHostFuncs
-}
-
-func (f BotLifecycleHostFuncs) botLifecycleHostFuncs() BotLifecycleHostFuncs { return f }
-
 func (f BotLifecycleHostFuncs) BotAgent(ctx context.Context, conversationID string) (BotCaller, bool) {
 	if f.OnBotAgent == nil {
 		return BotCaller{}, false
@@ -179,116 +179,242 @@ func (f BotLifecycleHostFuncs) CloseBotChild(ctx context.Context, r Record) erro
 	return f.OnCloseBotChild(ctx, r)
 }
 
-func (b *Broker) assistantBridgePartial() (AssistantBridgeFuncs, bool) {
-	if b == nil || b.AssistantBridge == nil {
-		return AssistantBridgeFuncs{}, true
+func isNilPort(v any) bool {
+	if v == nil {
+		return true
 	}
-	if p, ok := b.AssistantBridge.(*AssistantBridgeFuncs); ok {
-		if p == nil {
-			return AssistantBridgeFuncs{}, true
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Ptr, reflect.Interface, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
+		return rv.IsNil()
+	default:
+		return false
+	}
+}
+
+// AttachAssistantHost atomically publishes the Bot host's authority, bridge,
+// and optional discovery handoff on a live Broker without racing concurrent
+// readers. Repeating the call with the same authority and bridge succeeds; a
+// foreign existing owner is refused with ErrAssistantHostOwned.
+func (b *Broker) AttachAssistantHost(authority *AssistantAuthority, bridge AssistantBridge, discovery func(context.Context, work.DiscoveryHandoff) (string, error)) error {
+	if isNilPort(bridge) {
+		bridge = nil
+	}
+	if authority == nil || bridge == nil {
+		return ErrAssistantBridgeUnavailable
+	}
+	b.assistantHostMu.Lock()
+	defer b.assistantHostMu.Unlock()
+	if cur := b.assistantHost.Load(); cur != nil {
+		if cur.authority == authority && cur.bridge == bridge {
+			return nil
 		}
-		return *p, true
+		return ErrAssistantHostOwned
 	}
-	if s, ok := b.AssistantBridge.(assistantBridgeSlots); ok {
-		return s.assistantBridgeFuncs(), true
+	if b.AssistantAuthority != nil || !isNilPort(b.AssistantBridge) {
+		if b.AssistantAuthority == authority && b.AssistantBridge == bridge {
+			b.assistantHost.Store(&assistantHostWiring{authority: authority, bridge: bridge, discovery: discovery})
+			return nil
+		}
+		return ErrAssistantHostOwned
 	}
-	return AssistantBridgeFuncs{}, false
+	b.assistantHost.Store(&assistantHostWiring{authority: authority, bridge: bridge, discovery: discovery})
+	return nil
+}
+
+// SetAssistantBridge updates the Broker's AssistantBridge atomically while
+// preserving any attached AssistantAuthority and DiscoveryHandoff.
+func (b *Broker) SetAssistantBridge(bridge AssistantBridge) {
+	if isNilPort(bridge) {
+		bridge = nil
+	}
+	b.assistantHostMu.Lock()
+	defer b.assistantHostMu.Unlock()
+	cur := b.assistantHost.Load()
+	next := &assistantHostWiring{bridge: bridge}
+	if cur != nil {
+		next.authority = cur.authority
+		next.discovery = cur.discovery
+	} else {
+		next.authority = b.AssistantAuthority
+		next.discovery = b.DiscoveryHandoff
+	}
+	b.assistantHost.Store(next)
+}
+
+// ResetAssistantHost clears any attached Bot host wiring. Used when tests
+// simulate a daemon restart on an existing Broker instance.
+func (b *Broker) ResetAssistantHost() {
+	b.assistantHostMu.Lock()
+	defer b.assistantHostMu.Unlock()
+	b.assistantHost.Store(nil)
+	b.AssistantAuthority = nil
+	b.AssistantBridge = nil
+	b.DiscoveryHandoff = nil
+}
+
+// CurrentAssistantAuthority returns the currently attached AssistantAuthority.
+func (b *Broker) CurrentAssistantAuthority() *AssistantAuthority {
+	return b.assistantAuthority()
+}
+
+// CurrentAssistantBridge returns the currently attached AssistantBridge, or
+// nil when none is wired.
+func (b *Broker) CurrentAssistantBridge() AssistantBridge {
+	return b.currentAssistantBridge()
+}
+
+func (b *Broker) assistantAuthority() *AssistantAuthority {
+	if b == nil {
+		return nil
+	}
+	if cur := b.assistantHost.Load(); cur != nil {
+		return cur.authority
+	}
+	return b.AssistantAuthority
+}
+
+func (b *Broker) currentAssistantBridge() AssistantBridge {
+	if b == nil {
+		return nil
+	}
+	var bridge AssistantBridge
+	if cur := b.assistantHost.Load(); cur != nil {
+		bridge = cur.bridge
+	} else {
+		bridge = b.AssistantBridge
+	}
+	if isNilPort(bridge) {
+		return nil
+	}
+	return bridge
+}
+
+func (b *Broker) discoveryHandoffFn() func(context.Context, work.DiscoveryHandoff) (string, error) {
+	if b == nil {
+		return nil
+	}
+	if cur := b.assistantHost.Load(); cur != nil {
+		return cur.discovery
+	}
+	return b.DiscoveryHandoff
+}
+
+func (b *Broker) assistantBridgePartial() (AssistantBridge, AssistantBridgeFuncs, bool) {
+	bridge := b.currentAssistantBridge()
+	if bridge == nil {
+		return nil, AssistantBridgeFuncs{}, true
+	}
+	switch v := bridge.(type) {
+	case AssistantBridgeFuncs:
+		return bridge, v, true
+	case *AssistantBridgeFuncs:
+		return bridge, *v, true
+	default:
+		return bridge, AssistantBridgeFuncs{}, false
+	}
 }
 
 func (b *Broker) workChangedSink() func(context.Context, AssistantWorkSnapshot) error {
-	if slots, partial := b.assistantBridgePartial(); partial {
+	bridge, slots, partial := b.assistantBridgePartial()
+	if partial {
 		return slots.OnWorkChanged
 	}
-	return b.AssistantBridge.WorkChanged
+	return bridge.WorkChanged
 }
 
 func (b *Broker) workCompletedSink() func(context.Context, AssistantWorkSnapshot) error {
-	if slots, partial := b.assistantBridgePartial(); partial {
+	bridge, slots, partial := b.assistantBridgePartial()
+	if partial {
 		return slots.OnWorkCompleted
 	}
-	return b.AssistantBridge.WorkCompleted
+	return bridge.WorkCompleted
 }
 
 func (b *Broker) workCloseBlockedSink() func(context.Context, WorkCloseBlocked) error {
-	if slots, partial := b.assistantBridgePartial(); partial {
+	bridge, slots, partial := b.assistantBridgePartial()
+	if partial {
 		return slots.OnWorkCloseBlocked
 	}
-	return b.AssistantBridge.WorkCloseBlocked
+	return bridge.WorkCloseBlocked
 }
 
 func (b *Broker) workRemindedSink() func(context.Context, WorkerReminder, AssistantOwner) error {
-	if slots, partial := b.assistantBridgePartial(); partial {
+	bridge, slots, partial := b.assistantBridgePartial()
+	if partial {
 		return slots.OnWorkReminded
 	}
-	return b.AssistantBridge.WorkReminded
+	return bridge.WorkReminded
 }
 
 func (b *Broker) rootChangedSink() func(context.Context, string) error {
-	if slots, partial := b.assistantBridgePartial(); partial {
+	bridge, slots, partial := b.assistantBridgePartial()
+	if partial {
 		return slots.OnRootChanged
 	}
-	return b.AssistantBridge.RootChanged
+	return bridge.RootChanged
 }
 
 func (b *Broker) rootDeliveredSink() func(context.Context, AssistantRootDelivery) error {
-	if slots, partial := b.assistantBridgePartial(); partial {
+	bridge, slots, partial := b.assistantBridgePartial()
+	if partial {
 		return slots.OnRootDelivered
 	}
-	return b.AssistantBridge.RootDelivered
+	return bridge.RootDelivered
 }
 
 func (b *Broker) rootRemindedSink() func(context.Context, RootReminder, RootBotOwner) error {
-	if slots, partial := b.assistantBridgePartial(); partial {
+	bridge, slots, partial := b.assistantBridgePartial()
+	if partial {
 		return slots.OnRootReminded
 	}
-	return b.AssistantBridge.RootReminded
+	return bridge.RootReminded
 }
 
 func (b *Broker) rootClosedSink() func(context.Context, AssistantRootClosure) error {
-	if slots, partial := b.assistantBridgePartial(); partial {
+	bridge, slots, partial := b.assistantBridgePartial()
+	if partial {
 		return slots.OnRootClosed
 	}
-	return b.AssistantBridge.RootClosed
+	return bridge.RootClosed
 }
 
 func (b *Broker) legacyRootOpenerFn() func(context.Context, RootBotOwner) (pa.Turn, error) {
-	if slots, partial := b.assistantBridgePartial(); partial {
+	bridge, slots, partial := b.assistantBridgePartial()
+	if partial {
 		return slots.OnLegacyRootOpener
 	}
-	return b.AssistantBridge.LegacyRootOpener
+	return bridge.LegacyRootOpener
 }
 
 func (b *Broker) isPeerOriginTurn(ctx context.Context, bot pa.BotKey, turnID string) bool {
-	if b == nil || b.AssistantBridge == nil {
+	bridge := b.currentAssistantBridge()
+	if bridge == nil {
 		return false
 	}
-	if p, ok := b.AssistantBridge.(*AssistantBridgeFuncs); ok && p == nil {
-		return false
-	}
-	return b.AssistantBridge.IsPeerOriginTurn(ctx, bot, turnID)
+	return bridge.IsPeerOriginTurn(ctx, bot, turnID)
 }
 
-func (b *Broker) botHostPartial() (BotLifecycleHostFuncs, bool) {
-	if b == nil || b.BotHost == nil {
-		return BotLifecycleHostFuncs{}, true
+func (b *Broker) botHostPartial() (BotLifecycleHost, BotLifecycleHostFuncs, bool) {
+	if b == nil || isNilPort(b.BotHost) {
+		return nil, BotLifecycleHostFuncs{}, true
 	}
-	if p, ok := b.BotHost.(*BotLifecycleHostFuncs); ok {
-		if p == nil {
-			return BotLifecycleHostFuncs{}, true
-		}
-		return *p, true
+	switch v := b.BotHost.(type) {
+	case BotLifecycleHostFuncs:
+		return b.BotHost, v, true
+	case *BotLifecycleHostFuncs:
+		return b.BotHost, *v, true
+	default:
+		return b.BotHost, BotLifecycleHostFuncs{}, false
 	}
-	if s, ok := b.BotHost.(botLifecycleHostSlots); ok {
-		return s.botLifecycleHostFuncs(), true
-	}
-	return BotLifecycleHostFuncs{}, false
 }
 
 func (b *Broker) botAgentFn() func(context.Context, string) (BotCaller, bool) {
-	if slots, partial := b.botHostPartial(); partial {
+	host, slots, partial := b.botHostPartial()
+	if partial {
 		return slots.OnBotAgent
 	}
-	return b.BotHost.BotAgent
+	return host.BotAgent
 }
 
 func (b *Broker) botAgent(ctx context.Context, conversationID string) (BotCaller, bool) {
@@ -300,22 +426,25 @@ func (b *Broker) botAgent(ctx context.Context, conversationID string) (BotCaller
 }
 
 func (b *Broker) closeBotRootFn() func(context.Context, RootAssignment) error {
-	if slots, partial := b.botHostPartial(); partial {
+	host, slots, partial := b.botHostPartial()
+	if partial {
 		return slots.OnCloseBotRoot
 	}
-	return b.BotHost.CloseBotRoot
+	return host.CloseBotRoot
 }
 
 func (b *Broker) cancelBotRootFn() func(context.Context, RootAssignment, string) error {
-	if slots, partial := b.botHostPartial(); partial {
+	host, slots, partial := b.botHostPartial()
+	if partial {
 		return slots.OnCancelBotRoot
 	}
-	return b.BotHost.CancelBotRoot
+	return host.CancelBotRoot
 }
 
 func (b *Broker) closeBotChildFn() func(context.Context, Record) error {
-	if slots, partial := b.botHostPartial(); partial {
+	host, slots, partial := b.botHostPartial()
+	if partial {
 		return slots.OnCloseBotChild
 	}
-	return b.BotHost.CloseBotChild
+	return host.CloseBotChild
 }

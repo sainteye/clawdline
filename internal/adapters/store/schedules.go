@@ -454,9 +454,10 @@ func (s *Store) BindScheduleWebhook(ctx context.Context, hookID, scheduleID, rep
 // WebhookBind is what one bind request id has already been answered with.
 type WebhookBind = schedulewebhook.BindRecord
 
-// AppendScheduleFired appends a schedule.fired event to the audit log.
-func (s *Store) AppendScheduleFired(ctx context.Context, scheduleID string, payload []byte) error {
-	return s.Append(ctx, Event{Kind: "schedule.fired", Subject: scheduleID, Payload: payload})
+// AppendScheduleFired appends a schedule.fired event keyed by the dispatched
+// task id to the audit log.
+func (s *Store) AppendScheduleFired(ctx context.Context, taskID string, payload []byte) error {
+	return s.Append(ctx, Event{Kind: "schedule.fired", Subject: taskID, Payload: payload})
 }
 
 // BeginWebhookBind is `ScheduleWebhookBindLedger.begin`: a request id seen

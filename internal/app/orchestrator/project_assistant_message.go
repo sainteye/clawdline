@@ -27,7 +27,7 @@ const AssistantWorkMessageSourcePrefix = "bot-work:"
 // behaviour are that route's. The body is framed as quoted dispatcher
 // content: it carries no human approval and widens nothing the worker may do.
 func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExecutionActor, taskID, text, key string) (Relayed, error) {
-	current, err := b.AssistantAuthority.verify(ctx, actor, pa.DispatchWork)
+	current, err := b.assistantAuthority().verify(ctx, actor, pa.DispatchWork)
 	if err != nil {
 		return Relayed{}, err
 	}

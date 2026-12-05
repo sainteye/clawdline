@@ -64,7 +64,7 @@ func (b *Broker) botCallbackOwner(ctx context.Context, bot BotCaller, req Callba
 	// the route already authenticated the machine caller and matched the live
 	// Bot native session, and the host's source check must not read that
 	// machine token as a missing human gate proof.
-	c, err := b.AssistantAuthority.currentWriter(HostContext(ctx), bot.Key)
+	c, err := b.assistantAuthority().currentWriter(HostContext(ctx), bot.Key)
 	if err != nil {
 		return nil, "", botAgentRefusal(err)
 	}

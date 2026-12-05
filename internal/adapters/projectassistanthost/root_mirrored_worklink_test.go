@@ -150,7 +150,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 		// Inject a failure before invoking the host delivery sink on attempt 1 to
 		// verify outbox retry converges both Bots (mid-settlement partial-write retry
 		// is covered directly in internal/app/projectassistant/work_receipt_test.go).
-		over := cloneAssistantBridge(f.o.Broker.AssistantBridge)
+		over := cloneAssistantBridge(f.o.Broker.CurrentAssistantBridge())
 		origDelivered := over.OnRootDelivered
 		attempts := 0
 		over.OnRootDelivered = func(ctx context.Context, d orchestrator.AssistantRootDelivery) error {
@@ -160,7 +160,7 @@ func TestMirroredPeerRootWorkLinkSettlesWhenRootEnds(t *testing.T) {
 			}
 			return origDelivered(ctx, d)
 		}
-		f.o.Broker.AssistantBridge = over
+		f.o.Broker.SetAssistantBridge(over)
 
 		closeDecision := session.ReportClose{Decision: "ready"}
 		if _, err := f.o.Broker.ReportSessionDeliveryWithClose(ctx, row.ID, "Legacy Root delivered.", "", orchestrator.SessionDeliveryLanding{}, closeDecision); err != nil {
