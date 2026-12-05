@@ -36,7 +36,7 @@ function seedExchangeLayout(input:{
     const worker:W.ProjectAssistantBot={...bot,hidden:true,key:{machine_id:machineID,bot_id:`thread-${id}`},conversation_id:id}
     bots.push(worker)
     messages.set(worker.key.bot_id,[{id:`${id}-brief`,seq:1,kind:"user",text:request,at,fence:fence(worker),turn_id:"",quote_message_id:""},{id:`${id}-reply`,seq:2,kind:"assistant",text:reply,at:ended_at,fence:fence(worker),turn_id:"",quote_message_id:""}])
-    append(`${id}-input`,request,{exchange:{id,project,source:{key:peer.key,conversation_id:peer.conversation_id},target:{key:bot.key,conversation_id:bot.conversation_id},source_turn_id:`${id}-source`,request_turn_id:`${id}-request`,request,reply,outcome:"completed",delivery:"delivered",request_at:at,reply_at:ended_at,revision:3,hops:1}})
+    append(`${id}-input`,request,{exchange:{id,project,source:{key:peer.key,conversation_id:peer.conversation_id},target:{key:bot.key,conversation_id:bot.conversation_id},source_turn_id:`${id}-source`,request_turn_id:`${id}-request`,request,title:request,reply,outcome:"completed",delivery:"delivered",request_at:at,reply_at:ended_at,revision:3,hops:1}})
     tasks.push({id,origin_message_id:`${id}-input`,title:request,state:"succeeded",worker:worker.key,started_at:at,ended_at})
   }
   exchange("exchange-layout-first",zh?"整理今天的檢查結果。":"Summarize today’s checks.",zh
@@ -68,7 +68,7 @@ function seedExchangeReview({language,at,bots,messages,backgroundTasks,fence,pus
   const current:W.ProjectAssistantMessage={...rows[0]!,id:turn.message_id,kind:"user",turn_id:turn.id,text:zh?"請和 Orbit 核對最後一筆。":"Check the last item with Orbit."}
   const outgoing:W.ProjectAssistantMessage={...rows[1]!,id:"exchange-layout-outgoing",turn_id:turn.id,exchange:{
     id:"exchange-layout-outgoing",project:bot.project,source:{key:bot.key,conversation_id:bot.conversation_id},target:{key:peer.key,conversation_id:peer.conversation_id},
-    source_turn_id:turn.id,request_turn_id:"orbit-request",request:current.text,outcome:"sent",request_at:at,revision:2,hops:1,
+    source_turn_id:turn.id,request_turn_id:"orbit-request",request:current.text,title:current.text,outcome:"sent",request_at:at,revision:2,hops:1,
   }}
   const incoming:W.ProjectAssistantMessage={...rows[1]!,id:"exchange-layout-incoming",turn_id:"",exchange:{
     ...rows[1]!.exchange!,id:worker.conversation_id,source_turn_id:"orbit-source-turn",request_turn_id:workerTurn.id,

@@ -169,10 +169,37 @@ try{
         for(const value of texts)assert.doesNotMatch(value,/\*\*|###/)
         for(const summary of await summaries.all()){
           const geometry=await summary.evaluate(el=>{const css=getComputedStyle(el);return{
-            align:css.textAlign,height:el.clientHeight,line:parseFloat(css.lineHeight),clamp:css.webkitLineClamp}})
+            align:css.textAlign,height:el.clientHeight,line:parseFloat(css.lineHeight)}})
           assert.ok(["start","left"].includes(geometry.align),JSON.stringify(geometry))
-          assert.ok(geometry.height<=geometry.line+1 && geometry.clamp==="1",JSON.stringify(geometry))
+          assert.ok(geometry.height<=geometry.line+1,JSON.stringify(geometry))
         }
+      })
+      if(mobile)await check(`${scenario} a 128-character name at 320px leaves the reply and state visible`,async()=>{
+        await page.setViewportSize({width:320,height})
+        try{
+          const rows=await page.locator(".pa-exchange-card").evaluateAll(cards=>cards.map(card=>{
+            const name="長".repeat(128)
+            card.querySelector(".pa-exchange-entry strong").textContent=name
+            const speaker=card.querySelector(".pa-exchange-speaker")
+            if(speaker)speaker.textContent=name+"："
+            const box=el=>el?.getBoundingClientRect()
+            const c=box(card),state=box(card.querySelector(".pa-exchange-state"))
+            const summary=card.querySelector(".pa-exchange-summary"),text=card.querySelector(".pa-exchange-preview")?.firstChild
+            let firstVisible=null
+            if(summary&&text){
+              // The reply's first character must sit inside the summary's visible line.
+              const range=document.createRange();range.setStart(text,0);range.setEnd(text,1)
+              const ch=range.getBoundingClientRect(),line=summary.getBoundingClientRect()
+              firstVisible=ch.top>=line.top-0.5&&ch.bottom<=line.bottom+0.5&&ch.right<=line.right+0.5
+            }
+            return {cardLeft:c.left,cardRight:c.right,firstVisible,stateLeft:state.left,stateRight:state.right}
+          }))
+          assert.ok(rows.length>=2,JSON.stringify(rows))
+          for(const row of rows){
+            assert.ok(row.stateLeft>=row.cardLeft&&row.stateRight<=row.cardRight+0.5,JSON.stringify(row))
+            if(row.firstVisible!==null)assert.equal(row.firstVisible,true,JSON.stringify(row))
+          }
+        }finally{await page.setViewportSize({width,height})}
       })
       const request=page.locator('[data-message-id="compact-request"]')
       const summarized=page.locator('[data-message-id="compacted-exchange-layout-compact"]')
@@ -190,7 +217,7 @@ try{
         const normal=await page.locator('[data-message-id="exchange-layout-reply"]').evaluate(el=>getComputedStyle(el).maxWidth)
         const results=await page.locator(".pa-exchange-entry").evaluateAll(openers=>openers.map(opener=>{
           const card=opener.parentElement
-          const summary=card.querySelector(".pa-exchange-summary")
+          const summary=card.querySelector(".pa-exchange-preview")
           const reply=card.querySelector(".pa-background-handoff-done")
           const left=card.getBoundingClientRect().left
           return {maxWidth:getComputedStyle(card).maxWidth,left,summaryInset:summary?.getBoundingClientRect().left-left,
@@ -211,8 +238,7 @@ try{
         })
         await check(`${scenario} summaries have no leading or redundant middle dot`,async()=>{
           const previews=await page.locator(".pa-exchange-summary").evaluateAll(nodes=>nodes.map(node=>{
-            // The recipient's name precedes the preview text.
-            const text=node.lastChild
+            const text=node.querySelector(".pa-exchange-preview").firstChild
             const range=document.createRange()
             const topAt=index=>{
               range.setStart(text,index)

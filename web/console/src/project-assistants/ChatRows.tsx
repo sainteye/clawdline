@@ -53,35 +53,19 @@ function renderTimelineFact(item: Exclude<ChatItem,{kind:"message"}>, {
 
 const previewEntities:Record<string,string>={"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&#39;":"'"}
 
-function previewLines(text:string) {
-  return richText(text,{codeCopy:false})
+function exchangePreview(text:string) {
+  const lines=richText(text,{codeCopy:false})
     .replace(/<\/(?:p|h[1-6]|li|blockquote|pre|td|th)>|<br>|<li>/g,"\n")
     .replace(/<[^>]+>/g,"")
     .replace(/&(amp|lt|gt|quot|#39);/g,entity=>previewEntities[entity]!)
     .replace(/^[\s·]+/,"")
     .split("\n").map(line=>line.trim()).filter(Boolean)
-}
-
-function exchangePreview(text:string) {
-  const lines=previewLines(text)
   // Recognize ASCII and wide sentence punctuation in the original reply.
   const sentenceEnd=/[.?!:;\u3002\uFF01\uFF0E\uFF1A\uFF1B\uFF1F]$/u
   return lines.map((line,index)=>{
     if(index===0)return line
     return (sentenceEnd.test(lines[index-1]!)?" ":" · ")+line
   }).join("")
-}
-
-// An exchange has no title field, so its card names the request by its first sentence.
-export const exchangeTitleRunes=120
-export function exchangeTitle(request:string) {
-  // A Markdown paragraph can span lines; the title ends at the first written line.
-  const raw=request.split("\n").find(line=>previewLines(line).length)??""
-  const first=previewLines(raw)[0]??""
-  const end=first.search(/[\u3002\uFF01\uFF1F]|[.!?](?=\s|$)/u)
-  const sentence=end<0?first:first.slice(0,end+1)
-  const runes=Array.from(sentence)
-  return runes.length>exchangeTitleRunes?runes.slice(0,exchangeTitleRunes).join("").trimEnd()+"…":sentence
 }
 
 function systemNoticeText(message:W.ProjectAssistantMessage,compactTurn:boolean,w:Words) {
@@ -131,7 +115,8 @@ function ExchangeCard({bot,name,participants,outgoing,reference,words,onOpen,chi
   // The recipient is the peer in the requester's chat, and this Bot in its own.
   const speaker=outgoing?name:exchangeBot(participants,exchangeParticipant(reference,"target"))?.name
   const preview=line?exchangeSummary({...reference,reply:exchangePreview(line)}).replaceAll(" · ","\u00a0· "):""
-  const title=exchangeTitle(reference.request)
+  // The daemon owns the title: the sender's own, else the full request's first sentence.
+  const title=reference.title?.trim()??""
   const direction=outgoing?words.to:words.from
   const stateLabel=exchangeStateLabel(state,reference,words)
   return <div className="pa-exchange-card">
@@ -144,7 +129,7 @@ function ExchangeCard({bot,name,participants,outgoing,reference,words,onOpen,chi
       <span className="pa-exchange-state" data-tone={tone}>{stateLabel}</span>
       <ChevronIcon direction="right"/>
     </button>
-    {preview&&<p className="pa-exchange-summary">{speaker&&<span className="pa-exchange-speaker">{speaker}{words.speakerSeparator}</span>}{preview}</p>}
+    {preview&&<p className="pa-exchange-summary">{speaker&&<span className="pa-exchange-speaker">{speaker}{words.speakerSeparator}</span>}<span className="pa-exchange-preview">{preview}</span></p>}
     {children}
   </div>
 }

@@ -13,7 +13,7 @@ import {errorCode,failure} from "./client.ts"
 const key={machine_id:"machine",bot_id:"requester"},peer={...key,bot_id:"responder"}
 const project:W.ProjectAssistantProjectScope={machine_id:key.machine_id,project_id:"project",canonical_id:"canonical",kind:"repository"}
 const scope={key,project,conversation_id:"source-chat"}
-const exchange:W.ProjectAssistantExchange={id:"exchange",project,source:{key,conversation_id:"source-chat"},target:{key:peer,conversation_id:"target-chat"},source_turn_id:"source-turn",request_turn_id:"request-turn",request:"Review\n<script>untrusted</script>\n"+"long line ".repeat(2000),reply:"Looks complete",detail:"Preserved diagnostic",outcome:"unknown",revision:3,hops:1,delivery:"waiting"}
+const exchange:W.ProjectAssistantExchange={id:"exchange",project,source:{key,conversation_id:"source-chat"},target:{key:peer,conversation_id:"target-chat"},source_turn_id:"source-turn",request_turn_id:"request-turn",request:"Review\n<script>untrusted</script>\n"+"long line ".repeat(2000),title:"Review",reply:"Looks complete",detail:"Preserved diagnostic",outcome:"unknown",revision:3,hops:1,delivery:"waiting"}
 const at="2026-11-17T00:00:00Z"
 const fence:W.ProjectAssistantFence={...scope,binding_id:"",generation:0}
 const own:W.ProjectAssistantBot={...scope,name:"Requester",agent:"codex",appearance:{shape:"blob",color:"#e39567"},permission_policy:"ask",tools:[],instructions:{revision:1,text:"",role_snapshot_ref:""},created_at:at,updated_at:at,version:1}
@@ -131,32 +131,34 @@ test("rendered chat offers the exchange action only for its captured Bot; panel 
   }
   // The recipient's chat shows what it replied, so a refusal is visible without opening the exchange.
   const refused={...incoming,exchange:{...incoming.exchange,outcome:"completed",reply:"I could not save this to memory: edit_memory was refused (pa_scope_denied).\nPlease tell me directly."}}
-  assert.match(render(refused,peer,"en",[own,target]),/class="pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*<\/span>)?I could not save this to memory: edit_memory was refused \(pa_scope_denied\)\. Please tell me directly\.</)
+  assert.match(render(refused,peer,"en",[own,target]),/class="pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*<\/span>)?<span class="pa-exchange-preview">I could not save this to memory: edit_memory was refused \(pa_scope_denied\)\. Please tell me directly\.</)
   const long=render({...refused,exchange:{...refused.exchange,reply:"x".repeat(400)}},peer,"en",[own,target])
-  assert.match(long,new RegExp(`pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*</span>)?${"x".repeat(160)}…<`))
+  assert.match(long,new RegExp(`pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*</span>)?<span class="pa-exchange-preview">${"x".repeat(160)}…<`))
   // Both chats show the recipient's reply, attributed to the recipient.
-  assert.match(render(crossProject,key,"en",[target]),/class="pa-exchange-summary"><span class="pa-exchange-speaker">Partner: <\/span>Looks complete</)
+  assert.match(render(crossProject,key,"en",[target]),/class="pa-exchange-summary"><span class="pa-exchange-speaker">Partner: <\/span><span class="pa-exchange-preview">Looks complete</)
   assert.match(render(refused,peer,"zh-Hant-TW",[own,target]),/class="pa-exchange-speaker">Partner：<\/span>/)
   // Before the reply, both chats preview how the recipient said it will handle the request.
   const planned={...crossProject,exchange:{...crossProject.exchange,outcome:"sent",reply:undefined,revision:2,notes:[{id:"peer-note-1",text:"I will check CI first.\nThen fix the red job.",at:"2026-11-30T00:00:00Z"}]}}
-  assert.match(render(planned,key,"en",[target]),/class="pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*<\/span>)?I will check CI first\. Then fix the red job\.</)
-  assert.match(render({...planned,fence:incoming.fence},peer,"en",[own,target]),/class="pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*<\/span>)?I will check CI first\./)
+  assert.match(render(planned,key,"en",[target]),/class="pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*<\/span>)?<span class="pa-exchange-preview">I will check CI first\. Then fix the red job\.</)
+  assert.match(render({...planned,fence:incoming.fence},peer,"en",[own,target]),/class="pa-exchange-summary">(?:<span class="pa-exchange-speaker">[^<]*<\/span>)?<span class="pa-exchange-preview">I will check CI first\./)
   assert.match(render(message),/aria-label="Messaged Unknown Bot: Review \(Unknown\)"/)
   assert.match(render(message,key,"zh-Hant-TW"),/aria-label="已傳訊息給 未知的 Bot：Review（結果不明）"/)
   assert.ok(!render(message).includes("Review requested"))
-  // The row names the request by its first sentence and shows the request state.
-  const titled=(request:string,patch:Partial<W.ProjectAssistantExchange>={})=>render({...crossProject,exchange:{...crossProject.exchange,request,...patch}},key,"zh-Hant-TW",[target])
-  const report="使用者請我回報一個 Clawdline 的問題，請你修正。現象：Lynn 先發了請求。\n\n## 現象\n- 細節"
+  // The row shows the daemon's title for the request and the request state.
+  const titled=(title:string|undefined,patch:Partial<W.ProjectAssistantExchange>={})=>render({...crossProject,exchange:{...crossProject.exchange,title,...patch}},key,"zh-Hant-TW",[target])
+  const report="使用者請我回報一個 Clawdline 的問題，請你修正。"
   assert.match(titled(report),/class="pa-exchange-title">使用者請我回報一個 Clawdline 的問題，請你修正。<\/span>/)
-  assert.match(titled("## Fix the **build**\nThen deploy."),/class="pa-exchange-title">Fix the build<\/span>/)
-  assert.match(titled("Check v1.2 first. Then ship."),/class="pa-exchange-title">Check v1\.2 first\.<\/span>/)
-  assert.match(titled("字".repeat(200)),new RegExp(`pa-exchange-title">${"字".repeat(120)}…<`))
+  assert.match(titled("<b>x</b>"),/class="pa-exchange-title">&lt;b&gt;x&lt;\/b&gt;<\/span>/)
+  assert.ok(!titled(undefined).includes("pa-exchange-title"))
+  assert.match(titled(undefined),/aria-label="已傳訊息給 Partner（結果不明）"/)
   assert.match(titled(report,{outcome:"completed",reply:"Done"}),/data-tone="done">已回覆</)
   assert.match(titled(report,{outcome:"completed",reply:undefined}),/data-tone="done">已完成</)
   assert.match(titled(report,{outcome:"working",reply:undefined}),/data-tone="active">處理中</)
   assert.match(titled(report,{outcome:"needs_person",reply:undefined}),/data-tone="active">等你決定</)
   assert.match(titled(report,{outcome:"failed"}),/data-failed="true"[^>]*>.*data-tone="bad">失敗</)
-  assert.ok(!titled("",{reply:undefined}).includes("pa-exchange-title"))
+  assert.ok(!titled("  ",{reply:undefined}).includes("pa-exchange-title"))
+  // A long recipient name and the preview are separate spans, so the reply text keeps its own width.
+  assert.match(render({...crossProject,exchange:{...crossProject.exchange,outcome:"completed",reply:"已修正。"}},key,"zh-Hant-TW",[{...target,name:"長".repeat(128)}]),/<span class="pa-exchange-speaker">長+：<\/span><span class="pa-exchange-preview">已修正。<\/span>/)
   assert.ok(!render({...message,exchange:undefined}).includes("pa-exchange-entry"))
   assert.ok(!render(message,peer).includes("pa-exchange-entry"))
   const updates=exchangeEntries([message,{...message,id:"updated",seq:2,exchange:{...exchange,revision:exchange.revision+1,outcome:"completed"}}],scope)
