@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"net/url"
@@ -44,7 +45,9 @@ func TestProjectAssistantMessageSearchDefaultOff(t *testing.T) {
 func TestProjectAssistantMessageSearchFindsThePersonsMessage(t *testing.T) {
 	f := newPAServerFixture(t, true)
 	f.s.projectAssistants.provider = func() (app.Provider, error) {
-		return paServerProvider{capability: func(b pa.Bot) (pa.Capabilities, error) { return paServerCaps(b), nil }}, nil
+		return paServerProvider{open: func(context.Context, app.OpenRequest) (app.ProviderSession, error) {
+			return nil, paHTTPFailure(pa.AdapterNotFound, "fixture")
+		}}, nil
 	}
 	f.enable(t)
 	paServerOK(t, f.request(t, "POST", "/v1/project-assistants", f.local, f.create()))
