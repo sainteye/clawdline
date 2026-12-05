@@ -84,7 +84,7 @@ func questionAbove(lines []string, optionLine, lowerBound int, edge bool) string
 	for index := optionLine - 1; index >= lowerBound && reach > 0; {
 		raw := lines[index]
 		text := dialogText(raw)
-		if isBoxRule(raw) || isQuestionHeader(text) || hasCaret(raw) {
+		if isBoxRule(raw) || isQuestionHeader(text) || hasUnquotedCaret(raw) {
 			closed = true
 			break
 		}

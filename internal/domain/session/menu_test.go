@@ -479,3 +479,102 @@ func TestAddingDirectoryPickerHasOnlyItsTwoChoices(t *testing.T) {
 		t.Fatalf("menu: %v %+v", ok, m)
 	}
 }
+
+// AskUserQuestion wraps long quoted prose onto lines prefixed with "│ ". When
+// that prose mentions a disclosure chevron such as ›, a line wrap can place ›
+// right after "│ " — either attached to punctuation (`│ ›"`) or followed by a
+// space (`│ › opens ...`). Neither is a prompt or menu caret; treating it as
+// one caused askedAbove to reject the whole menu and questionAbove to clip it.
+func TestQuotedQuestionWithCaretGlyphIsStillRead(t *testing.T) {
+	punctuationAfterCaret := strings.Join([]string{
+		"────────────────────────────────────────────────────────────────────────────────",
+		" ☐ Handling",
+		"",
+		"│ The screen shows \"Sending 0:39 ›\" and \"Steps 1",
+		"│ ›\" right next to each other. Clicking ›",
+		"│ expands the current turn. How should we change it?",
+		"",
+		"❯ 1. Attach to the card (Recommended)",
+		"     Place previous steps inside the card they produced.",
+		"  2. Hide while running",
+		"     Only show previous steps after the active turn finishes.",
+		"  3. Type something.",
+		"────────────────────────────────────────────────────────────────────────────────",
+		"  4. Chat about this",
+		"",
+		"Enter to select · ↑/↓ to navigate · Esc to cancel",
+	}, "\n")
+	if _, ok := ReadMenu(punctuationAfterCaret, AssistantClaude, false); ok {
+		t.Fatal("flush-left picker read with gate shut")
+	}
+	m, ok := ReadMenu(punctuationAfterCaret, AssistantClaude, true)
+	if !ok {
+		t.Fatal("picker with quoted ›\" line was not read")
+	}
+	if got := labels(m); got != "Attach to the card (Recommended)|Hide while running|Type something.|Chat about this" {
+		t.Fatalf("labels %q", got)
+	}
+	if m.Selected == nil || *m.Selected != 1 || !m.Numbered {
+		t.Fatalf("menu %+v", m)
+	}
+	if !strings.Contains(m.Question, "Sending 0:39 ›") || !strings.Contains(m.Question, "›\" right next to each other") || !strings.HasSuffix(m.Question, "How should we change it?") {
+		t.Fatalf("question clipped or missing: %q", m.Question)
+	}
+
+	spaceAfterCaret := strings.Join([]string{
+		"────────────────────────────────────────────────────────────────────────────────",
+		" ☐ Handling",
+		"",
+		"│ Clicking the disclosure button",
+		"│ › expands the current turn, while",
+		"│ ❯ marks the active row. Keep both?",
+		"",
+		"❯ 1. Keep both",
+		"  2. Hide one",
+		"  3. Type something.",
+		"────────────────────────────────────────────────────────────────────────────────",
+		"  4. Chat about this",
+		"",
+		"Enter to select · ↑/↓ to navigate · Esc to cancel",
+	}, "\n")
+	ms, ok := ReadMenu(spaceAfterCaret, AssistantClaude, true)
+	if !ok {
+		t.Fatal("picker with quoted `│ › ` line was not read")
+	}
+	if !strings.Contains(ms.Question, "Clicking the disclosure button") || !strings.Contains(ms.Question, "› expands the current turn") || !strings.Contains(ms.Question, "❯ marks the active row") {
+		t.Fatalf("quoted question clipped at caret glyph: %q", ms.Question)
+	}
+
+	// Unquoted prose whose line wraps onto a glyph followed immediately by
+	// punctuation is also not a caret, whereas an unquoted user prompt line
+	// (`❯ previous message`) still closes/blocks the question.
+	unquotedPunctuation := strings.Join([]string{
+		"────────────────────────────────────────────────────────────────────────────────",
+		" ☐ Handling",
+		"",
+		"The label ends with \"Steps",
+		"›\" on the next line. Keep it?",
+		"",
+		"❯ 1. Keep",
+		"  2. Remove",
+		"",
+		"Enter to select · ↑/↓ to navigate · Esc to cancel",
+	}, "\n")
+	mu, ok := ReadMenu(unquotedPunctuation, AssistantClaude, true)
+	if !ok || !strings.Contains(mu.Question, "The label ends with") {
+		t.Fatalf("unquoted prose with ›\" failed: ok=%v question=%q", ok, mu.Question)
+	}
+
+	unquotedPromptAbove := strings.Join([]string{
+		"────────────────────────────────────────────────────────────────────────────────",
+		"❯ previous user message",
+		"❯ 1. first",
+		"  2. second",
+	}, "\n")
+	if got, ok := ReadMenu(unquotedPromptAbove, AssistantClaude, true); ok {
+		t.Fatalf("unquoted user caret above flush-left list still read as menu: %+v", got)
+	}
+	if !hasCaret("│ ❯ 1. Yes │") {
+		t.Fatal("boxed dialog caret row was not recognized by hasCaret")
+	}
+}

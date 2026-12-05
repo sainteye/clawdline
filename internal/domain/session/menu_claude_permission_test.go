@@ -257,4 +257,18 @@ func TestClaudeFlushLeftAndDividerlessQuotedPermissionPrompt(t *testing.T) {
 	if nd.Question != want {
 		t.Fatalf("dividerless question:\ngot:  %q\nwant: %q", nd.Question, want)
 	}
+
+	quotedCaretCommand := strings.Join([]string{
+		"──────────────────────────────────────────────────────────────",
+		" Bash command",
+		" │ printf 'header\\n'",
+		" │ › pattern-check",
+		" Do you want to proceed?",
+		" ❯ 1. Yes",
+		"   2. No",
+	}, "\n")
+	qc, ok := ReadMenu(quotedCaretCommand, AssistantClaude, false)
+	if !ok || !strings.Contains(qc.Question, "printf 'header\\n'") || !strings.Contains(qc.Question, "› pattern-check") {
+		t.Fatalf("quoted command with leading caret clipped: ok=%v question=%q", ok, qc.Question)
+	}
 }

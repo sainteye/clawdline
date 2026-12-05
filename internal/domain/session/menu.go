@@ -366,7 +366,7 @@ func askedAbove(tail []string, start, row int) bool {
 		return false
 	}
 	for i := start; i < row; i++ {
-		if isTurnMarker(tail[i]) || isTurnGutter(tail[i]) || hasCaret(tail[i]) {
+		if isTurnMarker(tail[i]) || isTurnGutter(tail[i]) || hasUnquotedCaret(tail[i]) {
 			return false
 		}
 	}
@@ -882,13 +882,37 @@ func wrappedRow(raw string, column int) bool {
 }
 
 func hasCaret(raw string) bool {
-	for _, c := range raw {
+	chars := []rune(raw)
+	for i, c := range chars {
 		if c == ' ' || c == '\t' || menuBoxes[c] {
 			continue
 		}
-		return menuCarets[c]
+		if !menuCarets[c] {
+			return false
+		}
+		if i+1 >= len(chars) || isSpace(chars[i+1]) {
+			return true
+		}
+		return trimTrailingWall(chars[i+1:]) == ""
 	}
 	return false
+}
+
+// isQuotedProseLine reports a left-bar quote ("│ ...") with no closing right
+// wall, such as AskUserQuestion prose or a Bash permission command block.
+func isQuotedProseLine(raw string) bool {
+	if !hasLeadingBox(raw) {
+		return false
+	}
+	trimmed := []rune(trimSpaces(raw))
+	return len(trimmed) > 0 && !menuBoxes[trimmed[len(trimmed)-1]]
+}
+
+// hasUnquotedCaret ignores caret glyphs inside left-bar quoted prose so
+// wrapped question text or quoted commands starting with `│ › ...` do not look
+// like a conversation prompt boundary.
+func hasUnquotedCaret(raw string) bool {
+	return !isQuotedProseLine(raw) && hasCaret(raw)
 }
 
 // withoutSidePanel takes off whatever was drawn beside a label: two or more
