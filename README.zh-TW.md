@@ -22,7 +22,7 @@ Claude Code、Codex Session 和長期陪你工作的 Bot，集中在同一個主
 
 ## 安裝
 
-[![下載 Clawdline v3.4.1 macOS 版 — Apple Silicon、macOS 13 以上](docs/assets/download-macos-zh-TW.svg)](https://github.com/sainteye/clawdline/releases/download/v3.4.1/Clawdline-v3.4.1-macos-arm64.dmg)
+[![下載 Clawdline v3.5.0 macOS 版 — Apple Silicon、macOS 13 以上](docs/assets/download-macos-zh-TW.svg)](https://github.com/sainteye/clawdline/releases/download/v3.5.0/Clawdline-v3.5.0-macos-arm64.dmg)
 
 Apple Silicon · macOS 13+ · [安裝教學](https://clawdline.com/docs/install/#mac-dmg)
 
