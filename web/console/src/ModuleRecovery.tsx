@@ -50,9 +50,13 @@ export class ModuleLoadBoundary extends Component<{
   shown?: boolean
   startup?: boolean
   onSessions?: () => void
+  onLoadError?: () => void
 }, { failed: boolean; error?: unknown }> {
   state: { failed: boolean; error?: unknown } = { failed: false }
   static getDerivedStateFromError(error: unknown) { return { failed: true, error } }
+  componentDidCatch(error: unknown) {
+    if (isModuleLoadError(error)) this.props.onLoadError?.()
+  }
   render() {
     if (!this.state.failed) return this.props.children
     if (!isModuleLoadError(this.state.error)) throw this.state.error

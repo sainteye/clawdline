@@ -1,5 +1,5 @@
 import { catalogFormat, catalogRefusalDetail, catalogWord, catalogWordLanguage, currentCatalogTag } from "../../catalog.ts"
-import { describeFailure } from "../../legacy/js/core/failure-text.js"
+import { describeFailure } from "../../lib/failure-text.ts"
 
 type DocumentRow = { scope: "project" | "task"; path: string; title?: string; task?: string; bytes: number }
 type DocumentAnswer = { scope: "project" | "task"; path: string; byte_count: number }

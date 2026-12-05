@@ -33,6 +33,12 @@
 // list; --tighten also lowers each ceiling to the current length.
 // internal/config/codeshape_test.go applies the same rule to Go.
 //
+// Legacy JS imports: modern production files under web/console/src/ (outside
+// web/console/src/legacy/) may not add new direct imports into
+// web/console/src/legacy/js/. Existing edges are recorded in
+// web/legacy-js-imports-baseline.txt; removed edges must leave the list
+// (--tighten only removes gone edges and never adds new ones).
+//
 // Production files only: *.test.*, *.e2e.* and generated files are skipped.
 //
 // Exit: 0 clean, 1 a violation, 2 could not check.
@@ -124,13 +130,46 @@ export function isGenerated(text) {
 }
 
 /**
- * Reads one source text. Returns the import problems and every outermost
- * function keyed by "path<TAB>name"; a repeated name gets "#2", "#3".
+ * Returns the repo-relative target path (e.g. "web/console/src/legacy/js/...")
+ * if a modern console production file directly imports into legacy/js/, else "".
+ * Handles both relative specifiers and Vite root-relative `/src/...` paths, and
+ * normalises extensionless specifiers to the underlying file so equivalent
+ * rewrites neither bypass the guard nor look like a fresh edge.
  */
-export function scanSource(ts, repoRelative, webRelative, text) {
+export function legacyJsImportTarget(fromWebRelative, specifier, webDir = null) {
+  if (!fromWebRelative.startsWith("console/src/") || fromWebRelative.startsWith("console/src/legacy/")) return ""
+  const clean = specifier.split(/[?#]/, 1)[0]
+  let target = ""
+  if (clean.startsWith(".")) {
+    target = join(dirname(fromWebRelative), clean).split(sep).join("/")
+  } else if (clean.startsWith("/src/")) {
+    target = ("console" + clean).split(sep).join("/")
+  } else {
+    return ""
+  }
+  if (!target.startsWith("console/src/legacy/js/")) return ""
+  if (!/\.[cm]?[jt]sx?$/.test(target)) {
+    let resolved = ""
+    if (webDir) {
+      for (const ext of [".js", ".mjs", ".ts", ".tsx"]) {
+        if (existsSync(join(webDir, target + ext))) { resolved = target + ext; break }
+      }
+    }
+    target = resolved || (target + ".js")
+  }
+  return "web/" + target
+}
+
+/**
+ * Reads one source text. Returns the import problems, legacy/js import edges,
+ * and every outermost function keyed by "path<TAB>name"; a repeated name gets
+ * "#2", "#3".
+ */
+export function scanSource(ts, repoRelative, webRelative, text, webDir = null) {
   const kind = /\.tsx$|\.jsx$/.test(repoRelative) ? ts.ScriptKind.TSX : /\.m?js$/.test(repoRelative) ? ts.ScriptKind.JS : ts.ScriptKind.TS
   const sf = ts.createSourceFile(repoRelative, text, ts.ScriptTarget.Latest, true, kind)
   const imports = []
+  const legacyImports = new Set()
   const functions = new Map()
   const seen = new Map()
   const where = (n) => `${repoRelative}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`
@@ -138,6 +177,8 @@ export function scanSource(ts, repoRelative, webRelative, text) {
     if (!lit || !ts.isStringLiteralLike(lit)) return
     const why = importProblem(webRelative, lit.text)
     if (why) imports.push(`${where(n)} ${why}`)
+    const legacyTarget = legacyJsImportTarget(webRelative, lit.text, webDir)
+    if (legacyTarget) legacyImports.add(`${repoRelative}\t${legacyTarget}`)
   }
   const ws = workspaceOf(webRelative)
   // inside is true below an outermost function: nested functions are counted
@@ -161,7 +202,7 @@ export function scanSource(ts, repoRelative, webRelative, text) {
     ts.forEachChild(n, (c) => visit(c, inside || Boolean(outermost)))
   }
   visit(sf, false)
-  return { imports, functions }
+  return { imports, legacyImports, functions }
 }
 
 function walk(dir, out) {
@@ -189,6 +230,7 @@ export function scanWebFiles(webDir, workspaces = ["contract", "core", "console"
 
 export function scanWeb(ts, webDir) {
   const imports = []
+  const legacyImports = new Set()
   const functions = new Map()
   const lines = new Map()
   let scanned = 0
@@ -197,11 +239,12 @@ export function scanWeb(ts, webDir) {
     if (isGenerated(text)) continue
     scanned++
     lines.set(repoRelative, text.split("\n").length - 1)
-    const r = scanSource(ts, repoRelative, relative(webDir, path).split(sep).join("/"), text)
+    const r = scanSource(ts, repoRelative, relative(webDir, path).split(sep).join("/"), text, webDir)
     imports.push(...r.imports)
+    for (const edge of r.legacyImports) legacyImports.add(edge)
     for (const [k, v] of r.functions) functions.set(k, v)
   }
-  return { imports, functions, lines, scanned }
+  return { imports, legacyImports, functions, lines, scanned }
 }
 
 const over = (s) => s.statements > MAX_STATEMENTS || s.branches > MAX_BRANCHES
@@ -209,6 +252,7 @@ const over = (s) => s.statements > MAX_STATEMENTS || s.branches > MAX_BRANCHES
 /** Compares measured functions with baseline lines; tightened only removes and lowers. */
 export function functionProblems(found, baseline) {
   const problems = []
+  const unfixed = []
   const tightened = []
   const listed = new Set()
   for (const line of baseline) {
@@ -216,7 +260,8 @@ export function functionProblems(found, baseline) {
     const st = Number(f[2])
     const br = Number(f[3])
     if (f.length !== 4 || !Number.isInteger(st) || !Number.isInteger(br)) {
-      problems.push(`a function baseline line is not path<TAB>name<TAB>statements<TAB>branches: ${line}`)
+      const msg = `a function baseline line is not path<TAB>name<TAB>statements<TAB>branches: ${line}`
+      problems.push(msg); unfixed.push(msg)
       continue
     }
     const key = f[0] + "\t" + f[1]
@@ -227,7 +272,8 @@ export function functionProblems(found, baseline) {
     if (!now) { problems.push(`the function baseline names a function that is gone, take its line out: ${at}`); continue }
     if (!over(now)) { problems.push(`${at} now fits the limits (${now.statements} statements, ${now.branches} branches), take its line out`); continue }
     if (now.statements > st || now.branches > br) {
-      problems.push(`${at} grew to ${now.statements} statements and ${now.branches} branches; its baseline is ${st} and ${br}. Split out the new case instead of adding it here`)
+      const msg = `${at} grew to ${now.statements} statements and ${now.branches} branches; its baseline is ${st} and ${br}. Split out the new case instead of adding it here`
+      problems.push(msg); unfixed.push(msg)
     } else if (now.statements < st || now.branches < br) {
       problems.push(`${at} shrank to ${now.statements} statements and ${now.branches} branches; lower its baseline from ${st} and ${br} (--tighten)`)
     }
@@ -239,19 +285,22 @@ export function functionProblems(found, baseline) {
       fresh.push(`${key.replace("\t", " ")} has ${s.statements} statements and ${s.branches} branches; the limits are ${MAX_STATEMENTS} and ${MAX_BRANCHES}. Split it into functions that can each be read on their own`)
     }
   }
-  return { problems: problems.concat(fresh.sort()), tightened }
+  fresh.sort()
+  return { problems: problems.concat(fresh), unfixed: unfixed.concat(fresh), tightened }
 }
 
 /** Compares production file lengths with their ceilings; tightened only removes and lowers. */
 export function fileProblems(found, baseline) {
   const problems = []
+  const unfixed = []
   const tightened = []
   const listed = new Set()
   for (const line of baseline) {
     const f = line.split("\t")
     const ceiling = Number(f[1])
     if (f.length !== 2 || !Number.isInteger(ceiling)) {
-      problems.push(`a file baseline line is not path<TAB>lines: ${line}`)
+      const msg = `a file baseline line is not path<TAB>lines: ${line}`
+      problems.push(msg); unfixed.push(msg)
       continue
     }
     if (listed.has(f[0])) { problems.push(`listed twice in the file baseline: ${f[0]}`); continue }
@@ -259,14 +308,153 @@ export function fileProblems(found, baseline) {
     const now = found.get(f[0])
     if (now === undefined) { problems.push(`the file baseline names a file that is gone, take its line out: ${f[0]}`); continue }
     if (now <= MAX_FILE_LINES) { problems.push(`${f[0]} now has ${now} lines, within the limit of ${MAX_FILE_LINES}; take its line out of the file baseline`); continue }
-    if (now > ceiling) problems.push(`${f[0]} grew to ${now} lines; its ceiling is ${ceiling}. Put the new code in a file of its own, named for what it owns, instead of adding it here`)
+    if (now > ceiling) {
+      const msg = `${f[0]} grew to ${now} lines; its ceiling is ${ceiling}. Put the new code in a file of its own, named for what it owns, instead of adding it here`
+      problems.push(msg); unfixed.push(msg)
+    }
     tightened.push(`${f[0]}\t${Math.min(ceiling, now)}`)
   }
   const fresh = []
   for (const [path, n] of found) {
     if (n > MAX_FILE_LINES && !listed.has(path)) fresh.push(`${path} has ${n} lines; a file may have at most ${MAX_FILE_LINES}. Split it by what each part owns`)
   }
-  return { problems: problems.concat(fresh.sort()), tightened }
+  fresh.sort()
+  return { problems: problems.concat(fresh), unfixed: unfixed.concat(fresh), tightened }
+}
+
+/** Compares direct imports from modern console files into legacy/js/ against the baseline; tightened only removes gone edges. */
+export function legacyImportProblems(found, baseline) {
+  const problems = []
+  const unfixed = []
+  const tightened = []
+  const listed = new Set()
+  for (const line of baseline) {
+    const f = line.split("\t")
+    if (f.length !== 2 || !f[0] || !f[1]) {
+      const msg = `a legacy-js import baseline line is not from<TAB>target: ${line}`
+      problems.push(msg); unfixed.push(msg)
+      continue
+    }
+    const key = f[0] + "\t" + f[1]
+    if (listed.has(key)) { problems.push(`listed twice in the legacy-js import baseline: ${f[0]} -> ${f[1]}`); continue }
+    listed.add(key)
+    if (!found.has(key)) {
+      problems.push(`the legacy-js import baseline names an edge that is gone, take its line out (--tighten): ${f[0]} -> ${f[1]}`)
+      continue
+    }
+    tightened.push(key)
+  }
+  const fresh = []
+  for (const key of found) {
+    if (!listed.has(key)) {
+      const [from, target] = key.split("\t")
+      fresh.push(`${from} adds a new direct import of ${target}; promote the helper into web/console/src/lib/ or a typed module instead of expanding legacy/js/ coupling`)
+    }
+  }
+  fresh.sort()
+  return { problems: problems.concat(fresh), unfixed: unfixed.concat(fresh), tightened }
+}
+
+function readPageMetaObject(ts, obj) {
+  const meta = { id: null, drawer: undefined, requiresApiLevel: undefined, loadTarget: null }
+  for (const prop of obj.properties) {
+    if (!ts.isPropertyAssignment(prop)) continue
+    const key = nameOf(ts, prop)
+    const init = prop.initializer
+    if (key === "id" && ts.isStringLiteralLike(init)) meta.id = init.text
+    else if (key === "drawer" && (init.kind === ts.SyntaxKind.TrueKeyword || init.kind === ts.SyntaxKind.FalseKeyword)) {
+      meta.drawer = init.kind === ts.SyntaxKind.TrueKeyword
+    } else if (key === "requiresApiLevel" && ts.isNumericLiteral(init)) {
+      meta.requiresApiLevel = Number(init.text)
+    } else if (key === "load") {
+      const findImport = (n) => {
+        if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) {
+          meta.loadTarget = n.arguments[0].text
+          return
+        }
+        ts.forEachChild(n, findImport)
+      }
+      findImport(init)
+    }
+  }
+  return meta
+}
+
+/**
+ * Verifies web/console/src/pages/catalog.ts stays in exact sync with every
+ * top-level `export const page` under web/console/src/pages/*.tsx.
+ */
+export function pageCatalogProblems(ts, webDir) {
+  const pagesDir = join(webDir, "console", "src", "pages")
+  const catalogPath = join(pagesDir, "catalog.ts")
+  if (!existsSync(pagesDir) || !existsSync(catalogPath)) return []
+  const problems = []
+  const exported = new Map()
+  for (const entry of readdirSync(pagesDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!entry.isFile() || !entry.name.endsWith(".tsx") || NOT_PRODUCTION.test(entry.name)) continue
+    const abs = join(pagesDir, entry.name)
+    const sf = ts.createSourceFile(entry.name, readFileSync(abs, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    for (const stmt of sf.statements) {
+      if (!ts.isVariableStatement(stmt)) continue
+      const isExport = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+      if (!isExport) continue
+      for (const decl of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name) && decl.name.text === "page" && decl.initializer && ts.isObjectLiteralExpression(decl.initializer)) {
+          const meta = readPageMetaObject(ts, decl.initializer)
+          if (!meta.id) { problems.push(`web/console/src/pages/${entry.name}: exported page has no string literal id`); continue }
+          exported.set(meta.id, { file: entry.name, drawer: meta.drawer, requiresApiLevel: meta.requiresApiLevel })
+        }
+      }
+    }
+  }
+  const catalogText = readFileSync(catalogPath, "utf8")
+  const catSf = ts.createSourceFile("catalog.ts", catalogText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const registered = new Map()
+  const record = (meta, sourceLabel) => {
+    if (!meta.id) { problems.push(`web/console/src/pages/catalog.ts: ${sourceLabel} entry has no string literal id`); return }
+    if (registered.has(meta.id)) { problems.push(`web/console/src/pages/catalog.ts: duplicate page id "${meta.id}"`); return }
+    const expectedFile = meta.loadTarget ? meta.loadTarget.replace(/^\.\//, "").replace(/\.[jt]sx?$/, ".tsx") : null
+    registered.set(meta.id, { file: expectedFile, drawer: meta.drawer, requiresApiLevel: meta.requiresApiLevel })
+  }
+  for (const stmt of catSf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue
+    for (const decl of stmt.declarationList.declarations) {
+      if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
+      if (decl.name.text === "LAZY_PAGE_DESCRIPTORS" && ts.isArrayLiteralExpression(decl.initializer)) {
+        for (const el of decl.initializer.elements) {
+          if (ts.isObjectLiteralExpression(el)) record(readPageMetaObject(ts, el), "LAZY_PAGE_DESCRIPTORS")
+        }
+      } else if (decl.name.text === "PAGE_MODULES" && ts.isObjectLiteralExpression(decl.initializer)) {
+        for (const prop of decl.initializer.properties) {
+          if (ts.isPropertyAssignment(prop) && ts.isObjectLiteralExpression(prop.initializer)) {
+            record(readPageMetaObject(ts, prop.initializer), "PAGE_MODULES")
+          }
+        }
+      }
+    }
+  }
+  for (const [id, page] of exported) {
+    const entry = registered.get(id)
+    if (!entry) {
+      problems.push(`web/console/src/pages/${page.file} exports page "${id}" which is missing from web/console/src/pages/catalog.ts`)
+      continue
+    }
+    if (entry.file && entry.file !== page.file) {
+      problems.push(`web/console/src/pages/catalog.ts loads "${id}" from ${entry.file}, but page "${id}" is exported by ${page.file}`)
+    }
+    if (entry.drawer !== page.drawer) {
+      problems.push(`web/console/src/pages/catalog.ts has drawer=${entry.drawer} for "${id}", but ${page.file} exports drawer=${page.drawer}`)
+    }
+    if (entry.requiresApiLevel !== page.requiresApiLevel) {
+      problems.push(`web/console/src/pages/catalog.ts has requiresApiLevel=${entry.requiresApiLevel} for "${id}", but ${page.file} exports requiresApiLevel=${page.requiresApiLevel}`)
+    }
+  }
+  for (const [id] of registered) {
+    if (!exported.has(id)) {
+      problems.push(`web/console/src/pages/catalog.ts registers "${id}" which is not exported by any web/console/src/pages/*.tsx`)
+    }
+  }
+  return problems
 }
 
 export function readBaseline(path) {
@@ -287,6 +475,7 @@ function main() {
   const webDir = resolve(webAt >= 0 && args[webAt + 1] ? args[webAt + 1] : join(here, "..", "web"))
   const baselineFile = join(webDir, "function-size-baseline.txt")
   const fileBaselineFile = join(webDir, "file-size-baseline.txt")
+  const legacyBaselineFile = join(webDir, "legacy-js-imports-baseline.txt")
   let ts
   try {
     ts = loadTypeScript(webDir)
@@ -294,34 +483,45 @@ function main() {
     console.error(`check-web-code-shape: cannot load typescript from ${webDir} (${err.message}); run: cd web && npm run deps`)
     return 2
   }
-  const { imports, functions, lines: fileLines, scanned } = scanWeb(ts, webDir)
+  const { imports, legacyImports, functions, lines: fileLines, scanned } = scanWeb(ts, webDir)
   if (scanned < 300 || functions.size < 2000) {
     console.error(`check-web-code-shape: read ${scanned} files and ${functions.size} functions; it is not reading the tree`)
     return 2
   }
-  for (const file of [baselineFile, fileBaselineFile]) {
+  for (const file of [baselineFile, fileBaselineFile, legacyBaselineFile]) {
     if (!existsSync(file)) {
       console.error(`check-web-code-shape: ${file} is missing`)
       return 2
     }
   }
   const { header, lines } = readBaseline(baselineFile)
-  const { problems, tightened } = functionProblems(functions, lines)
+  const funcs = functionProblems(functions, lines)
   const fileBaseline = readBaseline(fileBaselineFile)
   const files = fileProblems(fileLines, fileBaseline.lines)
+  const legacyBaseline = readBaseline(legacyBaselineFile)
+  const legacy = legacyImportProblems(legacyImports, legacyBaseline.lines)
+  const catalogProblems = pageCatalogProblems(ts, webDir)
   const tighten = args.includes("--tighten")
   if (tighten) {
-    writeFileSync(baselineFile, header.join("\n") + "\n" + tightened.sort().join("\n") + "\n")
+    writeFileSync(baselineFile, header.join("\n") + "\n" + funcs.tightened.sort().join("\n") + "\n")
     writeFileSync(fileBaselineFile, fileBaseline.header.join("\n") + "\n" + files.tightened.sort().join("\n") + "\n")
-    console.log(`check-web-code-shape: rewrote ${relative(process.cwd(), baselineFile)} with ${tightened.length} functions and ${relative(process.cwd(), fileBaselineFile)} with ${files.tightened.length} files`)
+    writeFileSync(legacyBaselineFile, legacyBaseline.header.join("\n") + "\n" + legacy.tightened.sort().join("\n") + "\n")
+    console.log(`check-web-code-shape: rewrote ${relative(process.cwd(), baselineFile)} with ${funcs.tightened.length} functions, ${relative(process.cwd(), fileBaselineFile)} with ${files.tightened.length} files, and ${relative(process.cwd(), legacyBaselineFile)} with ${legacy.tightened.length} legacy/js edges`)
   }
-  const all = imports.map((p) => "layer: " + p).concat(tighten ? [] : problems.concat(files.problems))
+  const all = imports
+    .map((p) => "layer: " + p)
+    .concat(
+      catalogProblems.map((p) => "catalog: " + p),
+      tighten
+        ? funcs.unfixed.concat(files.unfixed, legacy.unfixed)
+        : funcs.problems.concat(files.problems, legacy.problems),
+    )
   for (const p of all) console.error(p)
   if (all.length) {
     console.error(`check-web-code-shape: ${all.length} problem(s); see the header of tools/check-web-code-shape.mjs`)
     return 1
   }
-  console.log(`check-web-code-shape: ${scanned} files, ${functions.size} functions, ${lines.length} on the function baseline, ${fileBaseline.lines.length} on the file baseline`)
+  console.log(`check-web-code-shape: ${scanned} files, ${functions.size} functions, ${lines.length} on the function baseline, ${fileBaseline.lines.length} on the file baseline, ${legacyBaseline.lines.length} on the legacy-js import baseline`)
   return 0
 }
 

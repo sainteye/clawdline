@@ -5,8 +5,7 @@
 web/console/src/App.tsx	App	626	212
 web/console/src/Sessions.tsx	SessionsPage	115	55
 web/console/src/bar/Bar.tsx	Bar	261	71
-web/console/src/cloud/CloudGate.tsx	CloudGate	1199	295
-web/console/src/cloud/CloudGate.tsx	GateCard	103	77
+web/console/src/cloud/CloudGate.tsx	CloudGate	1188	283
 web/console/src/cloud/FleetSessionList.tsx	FleetSessionList	334	114
 web/console/src/cloud/PairPanel.tsx	PairPanel	316	130
 web/console/src/cloud/admin/AdminGate.tsx	AdminGate	105	52
@@ -41,7 +40,6 @@ web/console/src/onboarding/Survey.tsx	SurveyCoordinator	171	42
 web/console/src/overlays/action-confirm.ts	ActionConfirm.renderEnd	126	28
 web/console/src/overlays/info.ts	bindInfo	130	31
 web/console/src/pages/Squad.tsx	SquadPageView	731	178
-web/console/src/pages/documents.tsx	DocumentsPageView	108	19
 web/console/src/pages/documents/copy-adapter.ts	adaptDocumentsCopy	114	43
 web/console/src/pages/documents/fullscreen.ts	bindDocumentFullscreen	106	17
 web/console/src/pages/ops.tsx	OpsPage	159	34

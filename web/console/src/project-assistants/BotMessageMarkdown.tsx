@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react"
 import { isAppleTouchDevice, isStandaloneWebApp } from "../legacy/js/net/cloud-onboarding.js"
-import { richText } from "../legacy/js/view/markdown.js"
+import { richText } from "../lib/markdown.ts"
 import { bindNativeModalBackdrop } from "../modal-backdrop.js"
 import { markdownWithMentions, type MarkdownMention } from "./mention-markdown"
 import type { Words } from "./words"

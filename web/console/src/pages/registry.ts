@@ -1,6 +1,6 @@
-import type { PageModule } from "./types.js"
+import type { PageMeta } from "./types.js"
 
-type Modules = Record<string, PageModule>
+type Modules = Record<string, PageMeta>
 
 /** A built-in page or a module-backed page can be named in the address. */
 export function pageReady(id: string, builtIn: boolean, modules: Modules): boolean {

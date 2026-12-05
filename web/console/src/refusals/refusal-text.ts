@@ -1,6 +1,6 @@
 import { catalogRefusalDetail, catalogWord, currentCatalogTag } from "../catalog.ts"
 import { nextWord } from "../next-strings.ts"
-import { describeFailure } from "../legacy/js/core/failure-text.js"
+import { describeFailure } from "../lib/failure-text.ts"
 
 // The copied formatter is pinned to the retired app. New Cloud refusal codes
 // enter through this editable adapter, with their code and ref still attached.

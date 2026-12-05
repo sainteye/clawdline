@@ -4,7 +4,7 @@ import { markdownWithMentions } from "./mention-markdown.ts"
 
 const oldDocument = globalThis.document
 Object.defineProperty(globalThis, "document", { configurable: true, value: { getElementById() { return null } } })
-const { richText } = await import("../legacy/js/view/markdown.js")
+const { richText } = await import("../lib/markdown.ts")
 Object.defineProperty(globalThis, "document", { configurable: true, value: oldDocument })
 
 const render = (source: string) => richText(source, { codeCopy: true })

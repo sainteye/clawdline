@@ -1,4 +1,4 @@
-import { OPEN_DOCUMENTS } from "../bus/channels.ts"
+import { DOCUMENTS_REQUEST_WAITING } from "../bus/channels.ts"
 import { useChannel } from "../bus/use-channel.ts"
 import { useEffect, useLayoutEffect, useRef } from "react"
 import type { PageModule } from "./types.js"
@@ -11,6 +11,7 @@ import {
   type DocumentsPage,
   type DocumentsRequest,
 } from "../legacy/documents-bridge.js"
+import { takeDocumentsIntent } from "./lazy-intents.js"
 import { requestPage } from "../overlays/index.js"
 import * as L from "../legacy/bridge.js"
 import { documentHash } from "../legacy/js/net/document-links.js"
@@ -77,6 +78,41 @@ function stepToDocument(address: string): void {
  * answering or not. The module's own retry — `held` and `scheduleRetry` — is
  * still what handles a refusal it can wait out.
  */
+function openSessionDocumentsRequest(bound: DocumentsPage | null, request: DocumentsRequest | undefined): void {
+  const id = request?.id
+  if (!bound || !id) return
+  let identity
+  try {
+    identity = documentIdentityForSession(publishedRows(), id)
+  } catch (error) {
+    bound.openSessionError(error)
+    return
+  }
+  bound.openSession(identity)
+}
+
+function openPendingOrDirectDocument(bound: DocumentsPage | null): void {
+  const pending = takeDocumentsIntent()
+  if (pending) {
+    openSessionDocumentsRequest(bound, pending)
+  } else if (hasDocumentIntent(location.hash)) {
+    bound?.openDirect(documentLocatorFromHash(location.hash))
+  }
+}
+
+function claimWaitingDocumentsRequest(bound: DocumentsPage | null, active: boolean): void {
+  if (!active) return
+  const pending = takeDocumentsIntent()
+  if (pending) openSessionDocumentsRequest(bound, pending)
+}
+
+function syncDocumentsRefreshButton(): void {
+  const refresh = document.getElementById("documents-refresh")
+  if (!refresh) return
+  refresh.setAttribute("aria-label", L.strings.webInfoRefresh)
+  refresh.title = L.strings.webInfoRefresh
+}
+
 function DocumentsPageView({ shown }: { shown: boolean }) {
   const page = useRef<DocumentsPage | null>(null)
   const fullscreen = useRef<DocumentFullscreen | null>(null)
@@ -137,22 +173,11 @@ function DocumentsPageView({ shown }: { shown: boolean }) {
     }
   }, [])
 
-  // `byId("session-documents").addEventListener` in `main.js`, moved to an
-  // event because the menu row is drawn by a component that does not own this
-  // page. The menu closes itself before this runs, as `SessionActions.close()`
-  // does there.
-  useChannel(OPEN_DOCUMENTS, (request: DocumentsRequest | undefined) => {
-    const bound = page.current
-    const id = request?.id
-    if (!bound || !id) return
-    let identity
-    try {
-      identity = documentIdentityForSession(publishedRows(), id)
-    } catch (error) {
-      bound.openSessionError(error)
-      return
-    }
-    bound.openSession(identity)
+  // When this page is already visible, switch directly to the newly requested
+  // Session; otherwise `arrive()` claims the mailbox item as soon as `shown`
+  // becomes true (and navigating away withdraws it before we ever open).
+  useChannel(DOCUMENTS_REQUEST_WAITING, () => {
+    claimWaitingDocumentsRequest(page.current, was.current)
   })
 
   useLayoutEffect(() => {
@@ -168,14 +193,8 @@ function DocumentsPageView({ shown }: { shown: boolean }) {
     // then, and `enter` paints its heading from them, so arrival waits.
     const arrive = () => {
       if (!was.current) return
-      const refresh = document.getElementById("documents-refresh")
-      if (refresh) {
-        refresh.setAttribute("aria-label", L.strings.webInfoRefresh)
-        refresh.title = L.strings.webInfoRefresh
-      }
-      // A link named the document. Its step is the link's own: Back from it is
-      // wherever the link was followed from (a Session's note), not this list.
-      if (hasDocumentIntent(location.hash)) page.current?.openDirect(documentLocatorFromHash(location.hash))
+      syncDocumentsRefreshButton()
+      openPendingOrDirectDocument(page.current)
       void page.current?.enter()
       document.getElementById("documents-title")?.focus({ preventScroll: true })
     }

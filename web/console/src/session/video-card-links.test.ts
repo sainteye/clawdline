@@ -4,7 +4,7 @@ import { videoCardsInMarkup } from "./video-card-links.ts"
 const oldDocument = globalThis.document
 // The renderer also imports the legacy DOM registry; rendering itself is pure.
 Object.defineProperty(globalThis, "document", { configurable: true, value: { getElementById() { return null } } })
-const { richText } = await import("../legacy/js/view/markdown.js")
+const { richText } = await import("../lib/markdown.ts")
 Object.defineProperty(globalThis, "document", { configurable: true, value: oldDocument })
 import { documentHash } from "../legacy/js/net/document-links.js"
 

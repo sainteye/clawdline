@@ -10,7 +10,7 @@ import { ActionProgress } from "../ui/ActionProgress.js"
 import { LoadingSkeleton } from "../LoadingSkeleton.js"
 import { focusModalContainer } from "../modal-focus.js"
 import { sessionName } from "../brand-mark.js"
-import { richText } from "../legacy/js/view/markdown.js"
+import { richText } from "../lib/markdown.ts"
 import {
   OpsError, createOps, deleteOps, listOps, readOpsEntry, readOpsSetup, requestOpsResolve, updateOpsEntry,
   type OpsCollection, type OpsEntry, type OpsList, type OpsSetup,

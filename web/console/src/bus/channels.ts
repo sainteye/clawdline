@@ -46,6 +46,8 @@ export const SNIPPET_PROJECT_KNOWN = channel("clawdline:snippet-project")
 export const OPEN_USER_MESSAGES = channel("clawdline:open-user-messages")
 /** Open the Documents page on one Session. */
 export const OPEN_DOCUMENTS = channel<DocumentsRequest>("clawdline:open-documents")
+/** A Session documents request waits in the Documents mailbox (`pages/lazy-intents.ts`). */
+export const DOCUMENTS_REQUEST_WAITING = channel("clawdline:documents-request-waiting")
 /** The Sessions page's terminal address changed (`pages/terminal/navigate.ts`). */
 export const TERMINAL_ROUTE = channel("clawdline:terminal-route")
 /** Open the onboarding survey's settings. */
@@ -62,6 +64,8 @@ export const BROWSER_TAKEOVER = channel<string>("clawdline:browser-takeover", { 
 export const OPEN_NEW_WORK_ITEM = channel<NewWorkItemDraft>("clawdline:open-new-work-item", { target: "window" })
 /** Open an existing Board item in the Board's own card. */
 export const OPEN_WORK_ITEM = channel<WorkV2Item>("clawdline:open-work-item", { target: "window" })
+/** A Board modal intent waits in the Work mailbox (`pages/lazy-intents.ts`). */
+export const WORK_INTENT_WAITING = channel("clawdline:work-intent-waiting")
 
 // ── Something changed; whoever shows it reads again ──
 

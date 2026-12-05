@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useEvery, useRead } from "../reads/hooks.js"
 import { nextWord as t } from "../next-strings.js"
 import { client, followsRelay, mayWriteThroughCurrentTransport } from "../client.js"
-import { richText } from "../legacy/js/view/markdown.js"
+import { richText } from "../lib/markdown.ts"
 import type { CloudClientHandle } from "../cloud/copied.js"
 import { onStatusRefresh } from "../status-refresh.js"
 import { LoadingSkeleton } from "../LoadingSkeleton.js"

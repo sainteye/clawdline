@@ -1,6 +1,6 @@
 import type { ProjectAssistantPermissionOffer, ProjectAssistantReadTraceSummary, ProjectAssistantTrace } from "@clawdline/contract"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { richText } from "../legacy/js/view/markdown.js"
+import { richText } from "../lib/markdown.ts"
 import { useNow } from "../reads/hooks.js"
 import { BackgroundStop } from "./BackgroundTasks"
 import { ThinkingOrb } from "./ThinkingOrb"

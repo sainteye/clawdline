@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 const oldDocument = globalThis.document
 // The renderer imports the legacy DOM registry; rendering itself is pure.
 Object.defineProperty(globalThis, "document", { configurable: true, value: { getElementById() { return null } } })
-const { richText } = await import("../legacy/js/view/markdown.js")
+const { richText } = await import("../lib/markdown.ts")
 Object.defineProperty(globalThis, "document", { configurable: true, value: oldDocument })
 
 function linkOf(markup: string): { href: string, text: string, after: string } {

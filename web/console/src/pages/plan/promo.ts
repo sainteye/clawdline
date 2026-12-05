@@ -1,6 +1,6 @@
 /** A promo link carries a bearer code only in the fragment. Remove it before OAuth starts. */
 import { catalogWord, catalogFormat } from "../../catalog.ts"
-import { failureSentence } from "../../legacy/js/core/failure-text.js"
+import { failureSentence } from "../../lib/failure-text.ts"
 
 const CODE_KEY = "clawdline.promo.code"
 const INTENT_KEY = "clawdline.promo.intent"
