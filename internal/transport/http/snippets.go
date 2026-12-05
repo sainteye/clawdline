@@ -48,7 +48,7 @@ const scopeSnippets = "snippets"
 // snippetBodyLimit is one snippet's body as JSON: the store's 4,000-byte text
 // and 200-byte title, with room for a path, the escaping a client that escapes
 // everything outside ASCII does, and a complete order of a hundred ids.
-const snippetBodyLimit = 64 << 10
+const snippetBodyLimit = capacity.SnippetBodyBytes
 
 // snippetWire is one snippet on the wire, in the Swift store's field names.
 //

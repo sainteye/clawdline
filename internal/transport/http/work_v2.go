@@ -14,6 +14,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/icon"
 	"github.com/sainteye/clawdline/internal/domain/persona"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -869,8 +870,8 @@ func (s *Server) workV2Item(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 const (
-	workV2BodyLimit      = 96 << 10
-	workV2ImageBodyLimit = 18 << 20
+	workV2BodyLimit      = capacity.WorkV2BodyBytes
+	workV2ImageBodyLimit = capacity.WorkV2ImageBodyBytes
 	workV2ImageByteLimit = 5 << 20
 )
 

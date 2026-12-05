@@ -102,7 +102,7 @@ func workBounds() []Entry {
 		},
 		{
 			Name: WorkImageRequestBodyBytes, Class: Buffer, Unit: Bytes,
-			Limit: 18 << 20, AtLimit: Refuse,
+			Limit: WorkV2ImageBodyBytes, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
 			Projects:  true,
@@ -150,7 +150,7 @@ func workBounds() []Entry {
 		},
 		{
 			Name: WorkRequestBodyBytes, Class: Buffer, Unit: Bytes,
-			Limit: 96 << 10, AtLimit: Refuse,
+			Limit: WorkV2BodyBytes, AtLimit: Refuse,
 			Told: []Channel{Diagnostics, Sender}, EvictedBy: Daemon,
 			Sources: []string{"internal/transport/http.workV2BodyLimit", "internal/app/cloudops.workV2CloudBodyLimit",
 				"cmd/clawdline.todoInputLimit"},

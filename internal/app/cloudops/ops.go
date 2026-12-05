@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 )
 
 // body is one decoded request. It is a map rather than a struct per word
@@ -531,44 +532,20 @@ var cloudDispatchUnpinned = Refusal{Status: 409, Code: "cloud_dispatch_unpinned"
 const voiceRate = 16000
 const voicePreviewEncodedBytes = capacity.WhisperPreviewEncodedBytes
 
-// scheduleMaximumBytes is what one schedule weighs on the wire, matching the
-// local route's own reader (`scheduleBody` in internal/transport/http). This
-// bridge does not know what a schedule looks like; it knows how much of one
-// the route on the other side will read.
-const scheduleMaximumBytes = 256 << 10
+const scheduleMaximumBytes = capacity.ScheduleBodyBytes
 
-// snippetMaximumBytes is what one snippet write weighs on the wire, matching
-// the local route's own reader (`snippetBodyLimit` in internal/transport/http).
-// This bridge does not know what a snippet looks like; it knows how much of one
-// the route on the other side will read.
-const snippetMaximumBytes = 64 << 10
+const snippetMaximumBytes = capacity.SnippetBodyBytes
 
-// defaultModelsCloudBodyLimit matches the HTTP routes' 64 KiB JSON body
-// ceiling. It bounds the small Settings objects before the bridge copies them
-// into local requests: the two default-model changes, the two work-gate
-// changes, and one Board command.
-const defaultModelsCloudBodyLimit = 64 << 10
+const defaultModelsCloudBodyLimit = capacity.DefaultModelsBodyBytes
 
-// copilotLiveCloudBodyLimit is a GPT-Live call start's body over Cloud: the
-// machine route's own bound (internal/transport/http.copilotLiveBodyLimit).
-const copilotLiveCloudBodyLimit = (32 << 10) + (24 << 10) + 4096
+const copilotLiveCloudBodyLimit = capacity.CopilotLiveBodyBytes
 
-// pushBodyMaximumBytes is what one subscription weighs on the wire, matching
-// the local route's own reader (`authBodyLimit`, the bound `/v1/push/` is
-// registered under in internal/transport/http). This bridge does not know what
-// a subscription looks like; it knows how much of one the route on the other
-// side will read.
-const pushBodyMaximumBytes = 64 << 10
+const pushBodyMaximumBytes = capacity.AuthBodyBytes
 
-// workV2CloudBodyLimit matches the one body the local work-system route will
-// read. The Cloud bridge carries the person's JSON object without interpreting
-// it and refuses a larger envelope before routing it.
 const (
-	workV2CloudBodyLimit      = 96 << 10
-	workV2CloudImageBodyLimit = 18 << 20
-	// projectSyncCloudBodyLimit is one project's settings with contents:
-	// internal/domain/projectsync.MaxEntryBytes.
-	projectSyncCloudBodyLimit = 4 << 20
+	workV2CloudBodyLimit      = capacity.WorkV2BodyBytes
+	workV2CloudImageBodyLimit = capacity.WorkV2ImageBodyBytes
+	projectSyncCloudBodyLimit = capacity.ProjectSyncBodyBytes
 )
 
 // The header a Cloud write puts on its own local request, and the reason the
@@ -596,8 +573,8 @@ const (
 // to anyone, it can only close it. That is why the gate may honour it from
 // any caller (internal/transport/http's `actorHeader`).
 const (
-	actorHeader = "X-Clawdline-Actor"
-	actorDevice = "device"
+	actorHeader = cloudvocab.ActorHeader
+	actorDevice = cloudvocab.ActorDevice
 )
 
 // asDevice is that header, fresh per request: LocalRequest.Header is written
@@ -605,15 +582,7 @@ const (
 func asDevice() map[string]string { return map[string]string{actorHeader: actorDevice} }
 
 func scheduleWebhookHookID(value string) bool {
-	if len(value) != 30 || !strings.HasPrefix(value, "swh_") {
-		return false
-	}
-	for _, r := range value[4:] {
-		if !strings.ContainsRune("0123456789abcdefghjkmnpqrstvwxyz", r) {
-			return false
-		}
-	}
-	return true
+	return cloudvocab.ValidScheduleWebhookHookID(value)
 }
 
 // decodeScheduleWebhookBind keeps the original console's exact wire body.
@@ -682,13 +651,6 @@ func answerNamesItsQuestion(p plan) *Refusal {
 	return &Refusal{Status: 428, Code: "menu_unverified",
 		Message: "This machine answers a menu over Clawdline Cloud only when the answer names the question it was chosen for. Reload the page and answer again.", fixedCopy: true}
 }
-
-// usageID is `usageID` in internal/transport/http/usage.go, spelled a second
-// time because this package cannot import a transport: letters, digits and
-// `-`, `_`, `.`, starting with a letter or digit, at most 200, and never `..`.
-// A looser copy would ask the route something it refuses as `bad_request`; a
-// stricter one would refuse on a phone an id the machine's own page reads.
-var usageID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
 
 // compareSince is the spelling of `since` the comparison route reads
 // (app.ParseCompareSince): `<n>d`, `<n>h` or a Unix time in seconds, spelled

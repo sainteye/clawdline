@@ -3770,3 +3770,39 @@ test("voice batch continuation keeps the exact reviewed task versions over Cloud
  assert.equal((await reader.fetch("/v1/voice/copilot-work",post(work))).status,200)
  assert.deepEqual(client.calls.pop(),["_machineRequest","mac-a","copilot-work-update",{work},"action"])
 })
+
+test("cloudProjectID encodes machine and project into base64url cloud id", async () => {
+  const { cloudProjectID } = await import("./cloud-client-contract.ts")
+  const id = cloudProjectID("mac-1", "proj/alpha")
+  assert.ok(id.startsWith("cloud."))
+  const decoded = JSON.parse(Buffer.from(id.slice("cloud.".length), "base64url").toString("utf8"))
+  assert.deepEqual(decoded, ["mac-1", "proj/alpha"])
+})
+
+test("writeRoute rejects encoded-slash aliases and prototype keys while preserving precedence", async () => {
+  const { spellingOf } = await import("./relay-write-routes.ts")
+  // Encoded slashes (%2F) must not spoof multi-segment static routes.
+  assert.equal(writeRoute("GET", "/v1/usage%2Foverview"), null)
+  assert.equal(writeRoute("POST", "/v1/settings%2Fvoice"), null)
+  assert.equal(writeRoute("POST", "/v1/sessions%2Frestorable%2Frestore"), null)
+  // Real paths still match cleanly.
+  assert.deepEqual(writeRoute("GET", "/v1/usage/overview"), { op: "usage-overview", word: "usage.overview" })
+  assert.deepEqual(writeRoute("POST", "/v1/settings/voice"), { op: "voice-settings-update", word: "voice-settings-update" })
+  assert.deepEqual(writeRoute("POST", "/v1/sessions/restorable/restore"), { op: "restore", word: "restore-sessions" })
+  // Object.prototype keys must never match any route table.
+  for (const key of ["constructor", "toString", "hasOwnProperty", "valueOf", "__proto__"]) {
+    assert.equal(writeRoute("GET", `/v1/${key}`), null, `GET /v1/${key}`)
+    assert.equal(writeRoute("POST", `/v1/${key}`), null, `POST /v1/${key}`)
+    assert.equal(writeRoute("GET", `/v1/sessions/s/${key}`), null, `GET /v1/sessions/s/${key}`)
+    assert.equal(writeRoute("POST", `/v1/sessions/s/${key}`), null, `POST /v1/sessions/s/${key}`)
+    assert.equal(writeRoute("GET", `/v1/usage/${key}/id1`), null, `GET /v1/usage/${key}/id1`)
+  }
+  // Codegraph build precedence matches original behavior before restorable/archived guard.
+  assert.deepEqual(writeRoute("POST", "/v1/sessions/restorable/codegraph"), { op: "session-codegraph-build", word: "session-codegraph-build", session: "restorable" })
+  assert.deepEqual(writeRoute("POST", "/v1/sessions/archived/codegraph"), { op: "session-codegraph-build", word: "session-codegraph-build", session: "archived" })
+  // Spelling lookup preserves flat vs nested classification.
+  assert.equal(spellingOf({ op: "send", word: "send", session: "%1" }), "flat")
+  assert.equal(spellingOf({ op: "schedule-create", word: "schedule-create" }), "nested")
+  assert.equal(spellingOf({ op: "push-subscribe", word: "push-subscribe" }), "nested")
+  assert.equal(spellingOf({ op: "computer-read", word: "computer-status" }), "nested")
+})

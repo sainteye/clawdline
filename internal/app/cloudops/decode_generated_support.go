@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectfiles"
+	"github.com/sainteye/clawdline/internal/domain/cloudvocab"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -315,7 +316,7 @@ func genTreeDirectory(s string) bool {
 	_, err := projectfiles.TreePath(s, false)
 	return err == nil
 }
-func genUsageID(s string) bool { return usageID.MatchString(s) && !strings.Contains(s, "..") }
+func genUsageID(s string) bool { return cloudvocab.ValidUsageID(s) }
 
 func genCompareSince(s string) bool { return compareSince.MatchString(s) }
 func genWorkUntil(s string) bool    { return workUntil.MatchString(s) }

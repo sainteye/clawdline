@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/copilot"
 )
 
@@ -27,7 +28,7 @@ import (
 
 // copilotLiveBodyLimit bounds a GPT-Live call start's body: the offer, the
 // instructions and the JSON around them.
-const copilotLiveBodyLimit = copilot.MaxLiveSDPBytes + copilot.MaxLiveInstructionsBytes + 4096
+const copilotLiveBodyLimit = capacity.CopilotLiveBodyBytes
 
 type copilotLiveRequest struct {
 	Call         string `json:"call,omitempty"`

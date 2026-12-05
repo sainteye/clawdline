@@ -15,8 +15,6 @@ web/console/src/cloud/project-assistants.ts	assistantRelayRequest	202	130
 web/console/src/cloud/relay-reader.ts	RelayReader.answerFetch	373	161
 web/console/src/cloud/relay-reader.ts	RelayReader.snapshotReading	116	54
 web/console/src/cloud/relay-writer.ts	RelayWriter.carry	699	398
-web/console/src/cloud/relay-writer.ts	spellingOf	8	114
-web/console/src/cloud/relay-writer.ts	writeRoute	346	179
 web/console/src/cloud/status-source.ts	statusSource	387	132
 web/console/src/cloud/terminal-session.ts	CloudTerminalSession.event	89	46
 web/console/src/codegraph/SigmaGraph.tsx	SigmaGraph	108	34

@@ -24,6 +24,11 @@ var (
 	leasePattern    = regexp.MustCompile(`^swhl_[0-9A-Za-z_-]{43}$`)
 )
 
+// ValidHookID reports whether id matches the schedule webhook hook id syntax.
+func ValidHookID(id string) bool {
+	return hookPattern.MatchString(id)
+}
+
 type Identity struct {
 	AccountID string
 	MachineID string
@@ -95,7 +100,7 @@ func (c Claim) Validate(identity Identity, now time.Time) error {
 	if err != nil {
 		deadline, err = time.Parse(time.RFC3339, c.Lease.ExpiresAt)
 	}
-	if !deliveryPattern.MatchString(c.DeliveryID) || !hookPattern.MatchString(c.HookID) ||
+	if !deliveryPattern.MatchString(c.DeliveryID) || !ValidHookID(c.HookID) ||
 		c.HookGeneration <= 0 || c.Attempt <= 0 || c.Lease.Revision <= 0 ||
 		!leasePattern.MatchString(c.Lease.Token) || err != nil || !deadline.After(now) ||
 		len(c.DeliveryDigest) != 64 {

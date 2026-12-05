@@ -6,8 +6,8 @@ web/console/src/App.tsx	1557
 web/console/src/cloud/CloudGate.tsx	3223
 web/console/src/cloud/admin/health/words.ts	2529
 web/console/src/cloud/project-assistants.ts	1194
-web/console/src/cloud/relay-reader.ts	3460
-web/console/src/cloud/relay-writer.ts	2910
+web/console/src/cloud/relay-reader.ts	2651
+web/console/src/cloud/relay-writer.ts	1828
 web/console/src/cloud/status-client.js	1730
 web/console/src/legacy/js/net/cloud-boot.js	1475
 web/console/src/legacy/js/net/cloud-client.js	4751

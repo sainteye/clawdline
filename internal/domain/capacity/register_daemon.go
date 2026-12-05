@@ -94,7 +94,7 @@ func legacyDaemonBounds() []Entry {
 			// console or the narrow two-model Cloud route. Past the bound the
 			// request is refused before it is copied into config.json.
 			Name: SettingsRequestBodyBytes, Class: Buffer, Unit: Bytes,
-			Limit: 64 << 10, AtLimit: Refuse,
+			Limit: DefaultModelsBodyBytes, AtLimit: Refuse,
 			Told:      []Channel{Diagnostics, Sender},
 			EvictedBy: Daemon,
 			Sources: []string{"internal/transport/http.settingsRequestBodyLimit",

@@ -18,6 +18,7 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
+	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/schedulewebhook"
 )
 
@@ -178,7 +179,7 @@ func writeScheduleReply(w http.ResponseWriter, reply app.ScheduleReply) {
 // what its Idempotency-Key names, so the receipt and the parser must see the
 // same request rather than two reads of one body.
 func scheduleRaw(r *http.Request) []byte {
-	raw, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, 256<<10))
+	raw, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, capacity.ScheduleBodyBytes))
 	if err != nil {
 		return nil
 	}

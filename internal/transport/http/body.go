@@ -7,9 +7,7 @@ import (
 	"net/http"
 
 	"github.com/sainteye/clawdline/internal/domain/capacity"
-
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
-	"github.com/sainteye/clawdline/internal/domain/projectsync"
 )
 
 // Every request body this daemon reads itself has a size it is refused past
@@ -39,7 +37,7 @@ const (
 	// twelve bytes each.
 	commandBodyLimit = 2 << 20
 	// authBodyLimit is the Swift app's reading of an auth or push body.
-	authBodyLimit = 64 << 10
+	authBodyLimit = capacity.AuthBodyBytes
 	// terminalBodyLimit is one terminal request: the largest is a 1 MiB
 	// paste, which JSON writes in up to six bytes a byte (`\u0001`), plus
 	// room for the request's other fields (`terminal.body_bytes`).
@@ -56,7 +54,7 @@ var bodyLimits = map[string]int64{
 	"/v1/voice/preview": capacity.MaximumWhisperPreviewBodyBytes,
 	"/v1/terminals/":    terminalBodyLimit,
 	// One project's settings with contents (project_sync.go).
-	"/v1/project-sync/": projectsync.MaxEntryBytes,
+	"/v1/project-sync/": capacity.ProjectSyncBodyBytes,
 }
 
 // botBodyPattern is the one pattern every Bot route is registered under, so

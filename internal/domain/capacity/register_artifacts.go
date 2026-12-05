@@ -327,7 +327,7 @@ func artifactsBounds() []Entry {
 		{
 			// The whole GPT-Live call start body: offer, instructions and JSON.
 			Name: "voice.copilot_live_body_bytes", Class: Buffer, Unit: Bytes,
-			Limit: (32 << 10) + (24 << 10) + 4096, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Person,
+			Limit: CopilotLiveBodyBytes, AtLimit: Refuse, Told: []Channel{Sender, Diagnostics}, EvictedBy: Person,
 			Sources: []string{"internal/transport/http.copilotLiveBodyLimit", "internal/app/cloudops.copilotLiveCloudBodyLimit"},
 		},
 	}
