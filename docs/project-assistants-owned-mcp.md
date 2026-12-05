@@ -260,15 +260,18 @@ sees no earlier round either; its continuity lives with the sender
 is still open (`queued`, `sent`, `working`, or `needs_person`), only its
 **original requester** may supplement it toward the same target. Once the
 exchange is finished (`completed`, `failed`, `cancelled` or `unknown`), **either
-participant of that pair** may follow up with `reply_to_exchange_id` toward the
-other Bot, opening a `new_exchange` with the earlier rounds quoted from the
-recipient's perspective. Every refusal is typed and returned over MCP with its
-`code`, `field`, and an actionable `reason`:
+participant of that pair** (matching each participant's Bot ID, conversation ID
+and Project scope, so a recreated Bot reusing a deleted Bot ID cannot quote
+earlier history) may follow up with `reply_to_exchange_id` toward the other Bot,
+opening a `new_exchange` with the earlier rounds quoted from the new recipient's
+perspective. Every `message_bot` refusal is typed and returned over MCP with its
+`code`, `field`, and an actionable `reason` (including retry-with-same-key
+guidance when an outcome is unknown):
 
 | Case | Code / field |
 |---|---|
 | No such exchange | `pa_not_found` / `reply_to_exchange` |
-| The caller took no part in it, or another target | `pa_scope_denied` / `reply_to_exchange_pair` |
+| The caller took no part in it, another target, or mismatched conversation/Project | `pa_scope_denied` / `reply_to_exchange_pair` |
 | The caller was its recipient while the exchange is still open or waiting for the person | `pa_scope_denied` / `reply_to_exchange_requester` |
 | Still queued or running (new-exchange path) | `pa_scope_denied` / `reply_to_exchange_open` |
 | Waiting for the person's decision (`needs_person`, new-exchange path) | `pa_scope_denied` / `reply_to_exchange_waiting_person` |
@@ -286,10 +289,13 @@ quoted. A truncated earlier reply stays truncated in the quote.
 
 - Without the parameter nothing earlier is attached: the most recent exchange
   is never added automatically, so a request must still be self-contained.
-- One worker per exchange is kept; the follow-up is a new exchange with its own
-  reply turn and wake, and the linked exchange is neither merged nor resumed.
-  A follow-up cannot answer or bypass a decision card, because a
-  `needs_person` round is refused until the person has answered.
+- One worker per exchange is kept; a finished-exchange follow-up is a new
+  exchange with its own reply turn and wake, and the linked exchange is neither
+  merged nor resumed. While a round is waiting on `needs_person`, only the
+  original requester can send a supplement to that thread, and supplements never
+  answer or bypass the person's decision card; the recipient cannot open a new
+  `reply_to_exchange_id` follow-up until the person answers and the exchange
+  finishes.
 - The correlated-reply prompt now shows `Exchange id: <id>`. When the stored
   reply is truncated, it tells the requester to call `message_bot` with
   `reply_to_exchange_id <id>` and ask for the part after the kept text, rather

@@ -94,6 +94,11 @@ func TestMessageBotRefusalIncludesFieldAndReason(t *testing.T) {
 		{"routine_delegation_direct", pa.ScopeDenied, "direct turn"},
 		{"collaboration_project", pa.ScopeDenied, "list_bots"},
 		{"bot_request_tools", pa.ScopeDenied, "handling another Bot's request"},
+		{"exchange_supplement_steering", pa.OutcomeUnknown, "same idempotency_key and arguments"},
+		{"exchange_supplement_receipt", pa.OutcomeUnknown, "same idempotency_key and arguments"},
+		{"recipient_unknown", pa.OutcomeUnknown, "reconciles"},
+		{"command", pa.IdempotencyConflict, "different arguments"},
+		{"bot_outstanding", pa.CapacityFull, "in flight"},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			f := newMCPFixture(t, mcpCollaborationErrFixture{err: refusal(tc.code, tc.field)})
@@ -124,4 +129,31 @@ func TestMessageBotRefusalIncludesFieldAndReason(t *testing.T) {
 			}
 		})
 	}
+	t.Run("malformed arguments", func(t *testing.T) {
+		f := newMCPFixture(t, mcpCollaborationErrFixture{})
+		f.initialize(t)
+		code, body := f.post(t, mcpCall("message_bot", map[string]any{
+			"idempotency_key": 123, "target_bot_id": "recipient", "text": "Hello.",
+		}), nil)
+		var resp struct {
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		if code != http.StatusOK || json.Unmarshal(body, &resp) != nil || !resp.Result.IsError || len(resp.Result.Content) != 1 {
+			t.Fatalf("message_bot malformed args returned %d %s", code, body)
+		}
+		var got struct {
+			Code   string `json:"code"`
+			Field  string `json:"field"`
+			Reason string `json:"reason"`
+		}
+		if err := json.Unmarshal([]byte(resp.Result.Content[0].Text), &got); err != nil {
+			t.Fatalf("decode refusal %s: %v", resp.Result.Content[0].Text, err)
+		}
+		if got.Code != string(pa.Invalid) || got.Field != "bot_message_arguments" || !strings.Contains(got.Reason, "idempotency_key") {
+			t.Fatalf("malformed arguments refusal = %+v", got)
+		}
+	})
 }

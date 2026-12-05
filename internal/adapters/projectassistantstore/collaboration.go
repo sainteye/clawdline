@@ -301,7 +301,7 @@ func (s *Store) AdmitExchange(ctx context.Context, q app.ExchangeAdmission) (pa.
 		if err != nil {
 			return x, err
 		}
-		if err = pa.CheckReplyTo(prior, x.Source.Key, x.Target.Key); err != nil {
+		if err = pa.CheckReplyTo(prior, x.SourceParticipant(), x.TargetParticipant()); err != nil {
 			return x, err
 		}
 	}

@@ -145,12 +145,30 @@ func TestRecipientCanReplyToFinishedExchangeAcrossProjects(t *testing.T) {
 		TargetBotID: b.Key.BotID, Text: "FIRST-FROM-A: please prepare the launch.", IdempotencyKey: "first-a-to-b",
 	}, "FIRST-REPLY-FROM-B: ready once the person approves.")
 
-	second, aWorker, bReply := peerRound(t, f, b, a, pa.BotMessageRequest{
+	// Test recipient follow-up targeting a background peer worker (peer_requests_in_main=0).
+	useBackgroundPeerWorker(t, f, a.Key)
+	followUpReq := pa.BotMessageRequest{
 		TargetBotID: a.Key.BotID, Text: "FOLLOWUP-FROM-B: the person approved launch and it is now live.", IdempotencyKey: "followup-b-to-a", ReplyToExchangeID: first.ID,
-	}, "ACK-FROM-A: thanks for the update.")
-	if second.MessageDelivery != pa.BotMessageNewExchange || second.ID == first.ID || second.ReplyTo != first.ID {
-		t.Fatalf("recipient follow-up did not open a quoted new_exchange: %+v", second)
 	}
+	second, aWorker, bReply := peerRound(t, f, b, a, followUpReq, "ACK-FROM-A: thanks for the update.")
+	if second.MessageDelivery != pa.BotMessageNewExchange || second.ID == first.ID || second.ReplyTo != first.ID || second.RequestWorkerID == "" {
+		t.Fatalf("recipient follow-up did not open a quoted background new_exchange: %+v", second)
+	}
+	// Replaying the same idempotency_key from a later turn returns the original receipt without creating a duplicate exchange.
+	if _, err := f.send(t, b, "replay-reverse-turn"); err != nil {
+		t.Fatal(err)
+	}
+	replaySess := fixtureReceive(t, f.p.sessions)
+	fixtureReceive(t, f.p.sent)
+	replayed, err := replaySess.q.Tools.(askingTools).MessageBot(t.Context(), followUpReq)
+	if err != nil || replayed.ID != second.ID || replayed.MessageDelivery != pa.BotMessageNewExchange {
+		t.Fatalf("replaying reverse follow-up key failed: %+v, %v", replayed, err)
+	}
+	replaySess.reply <- app.PromptResult{FinalText: "Replay noted."}
+	fixtureEventually(t, func() bool {
+		got, err := f.h.store.Export(t.Context(), b.Key)
+		return err == nil && len(got.Exchanges) == 2
+	})
 	for _, want := range []string{
 		"FOLLOWUP-FROM-B: the person approved launch and it is now live.",
 		"FIRST-FROM-A: please prepare the launch.",
@@ -189,6 +207,39 @@ func TestRecipientCanReplyToFinishedExchangeAcrossProjects(t *testing.T) {
 			t.Fatalf("chained alternating prompt to B is missing %q:\n%s", want, bWorker)
 		}
 	}
+}
+
+// Deleting a Bot and recreating another Bot with the same ID produces a new
+// conversation; neither participant may quote stored exchanges from before the
+// deletion in either direction.
+func TestRecreatedBotCannotQuoteDeletedPredecessorExchange(t *testing.T) {
+	f, a, b := followUpFixture(t)
+	first, _, _ := peerRound(t, f, a, b, pa.BotMessageRequest{
+		TargetBotID: b.Key.BotID, Text: "SECRET-BEFORE-DELETE", IdempotencyKey: "before-delete",
+	}, "REPLY-BEFORE-DELETE")
+	svc, err := f.h.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(t.Context(), pa.Command{Key: a.Key, Operation: pa.DeleteOperation, IdempotencyKey: "delete-a"}); err != nil {
+		t.Fatal(err)
+	}
+	recreatedA := f.create(t, a.Key.BotID)
+	if recreatedA.ConversationID == a.ConversationID {
+		t.Fatalf("recreated bot reused conversation id %s", recreatedA.ConversationID)
+	}
+
+	bSess, _, err := peerRequest(t, f, b, pa.BotMessageRequest{
+		TargetBotID: recreatedA.Key.BotID, Text: "Quote old exchange to recreated A.", IdempotencyKey: "b-to-new-a", ReplyToExchangeID: first.ID,
+	})
+	assertRefused(t, "recipient quoting to recreated requester", err, pa.ScopeDenied, "reply_to_exchange_pair")
+	bSess.reply <- app.PromptResult{FinalText: "Refused."}
+
+	aSess, _, err := peerRequest(t, f, recreatedA, pa.BotMessageRequest{
+		TargetBotID: b.Key.BotID, Text: "Recreated A quoting old exchange.", IdempotencyKey: "new-a-to-b", ReplyToExchangeID: first.ID,
+	})
+	assertRefused(t, "recreated requester quoting old exchange", err, pa.ScopeDenied, "reply_to_exchange_pair")
+	aSess.reply <- app.PromptResult{FinalText: "Refused."}
 }
 
 func TestRequestWithoutReplyToCarriesNoEarlierRound(t *testing.T) {

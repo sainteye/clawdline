@@ -136,6 +136,16 @@ id, and a truncated reply tells the requester to follow up with it instead of
 pasting the reply back. One optional tool argument is added; no approval
 choice or execution path changes.
 
+A finished Bot exchange can also be followed up by its original recipient toward
+the original requester using `reply_to_exchange_id`. Reviewed the peer-request
+prompt, `message_bot` description, MCP refusal payloads, and both language
+versions of `transparency.card.persistent-bot-review.how`. Both directions
+verify each participant's Bot ID, conversation ID and Project scope at admission
+and on every quoted round, and quote up to 4 linked rounds in total oriented to
+the new recipient. Open and `needs_person` supplements stay restricted to the
+original requester, and `message_bot` MCP refusals return `code`, `field`, and
+actionable guidance.
+
 ## Content ownership
 
 The details address menu opens or copies only literal HTTP candidates supplied

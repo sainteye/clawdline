@@ -1440,7 +1440,7 @@ func mcpFailureResult(name string, args json.RawMessage, err error) any {
 		}
 	}
 	if name == "message_bot" {
-		if reason := messageBotRefusalReason(field); reason != "" {
+		if reason := messageBotRefusalReason(code, field); reason != "" {
 			result["reason"] = reason
 		}
 	}
