@@ -119,7 +119,7 @@ func (s *Server) closeBotChild(ctx context.Context, r orchestrator.Record) error
 	if audit.Target.ConversationID != r.ChildConversationID {
 		return nil
 	}
-	if audit.State != string(contract.CloseabilityStateSafe) || audit.Target.State != session.StateIdle || audit.Target.ExpectedStart.IsZero() {
+	if audit.State != string(contract.CloseabilityStateSafe) || audit.Target.State != session.StateIdle || !executionPinned(audit.Target) {
 		s.workClose.changed()
 		return &orchestrator.BotRootCloseRefusal{Code: "close_blocked"}
 	}
@@ -132,7 +132,7 @@ func (s *Server) closeBotChild(ctx context.Context, r orchestrator.Record) error
 			return app.Refusal{Code: refusal.code, Detail: refusal.message}
 		}
 		if refusal != nil || next.Version != audit.Version || next.Target.ConversationID != r.ChildConversationID ||
-			next.State != string(contract.CloseabilityStateSafe) || next.Target.State != session.StateIdle || next.Target.ExpectedStart.IsZero() {
+			next.State != string(contract.CloseabilityStateSafe) || next.Target.State != session.StateIdle || !executionPinned(next.Target) {
 			return app.Refusal{Code: "close_not_proven", Detail: "The Session changed since it was read."}
 		}
 		if code := s.workAutoCloseViewer(ctx, next.Target); code != "" {
