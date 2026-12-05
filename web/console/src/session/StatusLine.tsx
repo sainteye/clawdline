@@ -8,6 +8,7 @@ import * as L from "../legacy/bridge.js"
 import { SessionFacts, requestInfo } from "../overlays/index.js"
 import { nextWord } from "../next-strings.js"
 import { conversationNotStarted } from "./readiness.js"
+import { executionModeDetailLabel } from "./execution-mode.js"
 import { readGit } from "../legacy/git-bridge.js"
 import { currentModelRow } from "../model-catalog/match.js"
 import "./status-line-deploy.css"
@@ -121,7 +122,7 @@ export function StatusLine({
                 className="item model"
                 dangerouslySetInnerHTML={{ __html: modelHTML(row.assistant, L.assistantDisplayName(row.assistant)) }}
               />
-              <span className="item empty">{/^(tty|pts\/)/.test(row.id) ? nextWord("processOnlyShort") : nextWord("sessionNotStartedShort")}</span>
+              <span className="item empty">{executionModeDetailLabel(row.execution_mode) || (/^(tty|pts\/)/.test(row.id) ? nextWord("processOnlyShort") : nextWord("sessionNotStartedShort"))}</span>
             </>
           ) : (
             <>

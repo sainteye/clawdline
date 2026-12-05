@@ -67,7 +67,7 @@ internal/domain/voicework/work.go	State.ApplyPlan	127	44
 internal/domain/work/board.go	Decide	111	42
 internal/transport/cloud/pairing.go	IdentityPairing.Begin	101	27
 internal/transport/cloud/peer_control.go	Link.ControlPeer	129	46
-internal/transport/cloud/session_status.go	ProjectSessionStatus	107	34
+internal/transport/cloud/session_status.go	ProjectSessionStatus	105	33
 internal/transport/cloud/session_status.go	Publisher.publishStatuses	106	23
 internal/transport/cloud/terminal.go	Link.handleTerminal	116	28
 internal/transport/cloud/terminal.go	Link.terminalOperation	148	56

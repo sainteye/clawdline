@@ -1,4 +1,4 @@
-import type { AssistantSkill, Icon, SessionRow, TranscriptEntry } from "@clawdline/contract"
+import type { AssistantSkill, Icon, SessionExecutionMode, SessionRow, TranscriptEntry } from "@clawdline/contract"
 import type { ArtifactRef } from "../legacy/images-bridge.js"
 
 /**
@@ -134,7 +134,7 @@ export function displayedPresentationStatus(row: ProjectedSession,
   presentation: SessionListPresentation | undefined): Partial<SessionRow> | undefined {
   const status = presentation?.status
   return row.freshness === "current" && status?.state &&
-    (status.state !== row.state || status.provider_block !== row.providerBlock) &&
+    (status.state !== row.state || status.provider_block !== row.providerBlock || status.execution_mode !== row.executionMode) &&
     (!Number.isFinite(presentation?.observedAt) || presentation!.observedAt! < row.observedAt) ? undefined : status
 }
 
@@ -153,6 +153,7 @@ export interface ProjectedSession {
   title?: undefined
   assistant?: "claude" | "codex" | "antigravity" | "grok"
   backend?: "tmux" | "iterm" | "ps" | "owned" | "claude_remote"
+  executionMode?: SessionExecutionMode
   parentSessionID?: string
   machineScope?: boolean
   coordinatorBound?: boolean

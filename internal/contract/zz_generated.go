@@ -9902,6 +9902,19 @@ type SessionCoordinatorCommand struct {
 	Why              string `json:"why,omitempty"`
 }
 
+// Proven non-interactive CLI invocation kind read from the process command
+// line. Absent for ordinary interactive assistant sessions.
+type SessionExecutionMode string
+
+const (
+	SessionExecutionModeCodexReview SessionExecutionMode = "codex_review"
+	SessionExecutionModeCodexExec   SessionExecutionMode = "codex_exec"
+	SessionExecutionModeClaudePrint SessionExecutionMode = "claude_print"
+)
+
+// SessionExecutionModeValues is every value the contract allows, in contract order.
+var SessionExecutionModeValues = []SessionExecutionMode{SessionExecutionModeCodexReview, SessionExecutionModeCodexExec, SessionExecutionModeClaudePrint}
+
 type SessionHeavyWork struct {
 	// The heavy command's declared reason, shown in the Session list and transcript.
 	Reason string `json:"reason"`
@@ -10424,7 +10437,8 @@ type SessionRow struct {
 	// Machine-issued durable identity of this terminal execution. Absent when the
 	// source or process start cannot be verified, the machine has no Cloud identity,
 	// or the identity store could not be written. This is not scan.generation.
-	ExecutionGeneration string `json:"execution_generation,omitempty"`
+	ExecutionGeneration string               `json:"execution_generation,omitempty"`
+	ExecutionMode       SessionExecutionMode `json:"execution_mode,omitempty"`
 
 	// Only the Session that started the declared-heavy callback currently holding and
 	// running in the machine's heavy_compile slot. Absent for queued work, wait
@@ -10621,6 +10635,10 @@ type SessionStatus struct {
 	// Random 128-bit machine-issued execution identity, absent unless this row's
 	// source is current and its process is pinned by PID and kernel start time.
 	ExecutionGeneration string `json:"execution_generation,omitempty"`
+
+	// Non-interactive CLI invocation kind read from the process command line. Absent
+	// for interactive sessions.
+	ExecutionMode string `json:"execution_mode,omitempty"`
 
 	// Count of provider-native background agents in failed state when their reading is
 	// complete and untruncated. Zero is measured; absent is unknown. It does not mean

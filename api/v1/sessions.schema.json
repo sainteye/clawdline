@@ -173,6 +173,7 @@
         "agent_count_unknown": { "type": "boolean", "description": "The current Cloud status lists provider work whose running total cannot be confirmed." },
         "assistant": { "$ref": "common.schema.json#/$defs/Assistant" },
         "backend": { "$ref": "common.schema.json#/$defs/Backend" },
+        "execution_mode": { "$ref": "common.schema.json#/$defs/SessionExecutionMode" },
         "bot_dispatch": { "$ref": "#/$defs/SessionBotDispatch" },
         "report_close": {"$ref": "common.schema.json#/$defs/SessionReportClose"},
         "closeability": { "$ref": "#/$defs/Closeability" },

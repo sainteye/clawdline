@@ -53,7 +53,7 @@ import { Todos } from "./Todos.js"
 import { interventionTarget, type InterventionTarget } from "./intervention-composer.js"
 import { UserMessages } from "./UserMessages.js"
 import { Snippets } from "./Snippets.js"
-import { conversationNotStarted } from "./readiness.js"
+import { conversationNotStarted } from "./readiness.js"; import { pushDetailExecutionMode } from "./execution-mode.js"
 import { agentName, agentStateWord } from "./WorkTree.js"
 import { agentModelName } from "./work-tree.js"
 import { nextWord } from "../next-strings.js"
@@ -680,15 +680,15 @@ function DetailPersona({ head, bot = true }: { head: HeadPersona; bot?: boolean 
 function detailSub(row: SessionRow | null, projectedCoordinatorBound = false): string {
   if (!row) return ""
   const T = L.strings
-  const sub: string[] = [L.path(row.cwd)]
+  const sub: string[] = [L.path(row.cwd)], hasExecMode = pushDetailExecutionMode(sub, row)
   if (row.backend === "claude_remote") sub.push(nextWord("claudeRemoteShort"))
   if (row.machine_scope && !sessionCoordinatorBound(row) && !projectedCoordinatorBound) sub.push(nextWord("machineSessionPendingShort"))
   if (row.tty) sub.push(row.tty)
   if (row.provider_block === "model_capacity") sub.push(nextWord("sessionModelCapacity"))
   else if (row.state === "waiting") sub.push(T.sessionWaiting)
   else if (row.state === "working") sub.push(T.webStateWorking)
-  else if (conversationNotStarted(row)) sub.push(nextWord(/^(tty|pts\/)/.test(row.id) ? "processOnlyShort" : "sessionNotStartedShort"))
-  else if (row.state === "unknown") sub.push(nextWord("sessionStateUnrecognizedDetail"))
+  else if (conversationNotStarted(row)) { if (!hasExecMode) sub.push(nextWord(/^(tty|pts\/)/.test(row.id) ? "processOnlyShort" : "sessionNotStartedShort")) }
+  else if (row.state === "unknown" && !hasExecMode) sub.push(nextWord("sessionStateUnrecognizedDetail"))
   const task = L.taskOfChild(row.id)
   if (task) {
     if (task.title) sub.push(task.title)

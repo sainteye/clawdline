@@ -3,6 +3,7 @@
 package process
 
 import (
+	"context"
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -34,5 +35,59 @@ func TestOnlyTheProcessHoldingTheConversationIsTheSession(t *testing.T) {
 		if got := classify(command); got != "" {
 			t.Fatalf("%q was taken for a %q session", command, got)
 		}
+	}
+}
+
+func TestClassifyCommandDetectsNonInteractiveCLIMode(t *testing.T) {
+	cases := []struct {
+		command   string
+		assistant session.Assistant
+		mode      session.ExecutionMode
+	}{
+		{"/synthetic/bin/codex", session.AssistantCodex, ""},
+		{"/synthetic/bin/codex resume c0de0001-0000-4000-8000-000000000001", session.AssistantCodex, ""},
+		{"/synthetic/bin/codex review --uncommitted", session.AssistantCodex, session.ExecutionCodexReview},
+		{"/synthetic/bin/codex -c model_reasoning_effort=high --model o3 review --base main", session.AssistantCodex, session.ExecutionCodexReview},
+		{"/synthetic/bin/codex exec inspect repo", session.AssistantCodex, session.ExecutionCodexExec},
+		{"/synthetic/bin/codex --full-auto e inspect repo", session.AssistantCodex, session.ExecutionCodexExec},
+		{"/synthetic/bin/claude", session.AssistantClaude, ""},
+		{"/synthetic/bin/claude --resume c0de0001-0000-4000-8000-000000000001", session.AssistantClaude, ""},
+		{"/synthetic/bin/claude -p review diff", session.AssistantClaude, session.ExecutionClaudePrint},
+		{"/synthetic/bin/claude --model opus --print review diff", session.AssistantClaude, session.ExecutionClaudePrint},
+		{"/synthetic/bin/claude -- -p literal", session.AssistantClaude, ""},
+	}
+	for _, tc := range cases {
+		assistant, mode := classifyCommand(tc.command)
+		if assistant != tc.assistant || mode != tc.mode {
+			t.Fatalf("classifyCommand(%q) = (%q, %q), want (%q, %q)", tc.command, assistant, mode, tc.assistant, tc.mode)
+		}
+	}
+}
+
+func TestScanMarksNonInteractiveCLIProcessWorking(t *testing.T) {
+	ps := &PS{
+		table: func(context.Context) ([]byte, error) {
+			return []byte(
+				"ttys014 40100 40100 40100 40001 /synthetic/bin/codex review --uncommitted\n" +
+					"ttys015 40101 40101 40101 40001 /synthetic/bin/codex\n" +
+					"ttys016 40102 40102 40102 40001 /synthetic/bin/claude -p check\n",
+			), nil
+		},
+	}
+	inv, err := ps.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Sessions) != 3 {
+		t.Fatalf("got %d sessions, want 3: %+v", len(inv.Sessions), inv.Sessions)
+	}
+	if inv.Sessions[0].ExecutionMode != session.ExecutionCodexReview || inv.Sessions[0].State != session.StateWorking {
+		t.Fatalf("codex review row = %+v", inv.Sessions[0])
+	}
+	if inv.Sessions[1].ExecutionMode != "" || inv.Sessions[1].State != session.StateUnknown {
+		t.Fatalf("interactive codex row = %+v", inv.Sessions[1])
+	}
+	if inv.Sessions[2].ExecutionMode != session.ExecutionClaudePrint || inv.Sessions[2].State != session.StateWorking {
+		t.Fatalf("claude -p row = %+v", inv.Sessions[2])
 	}
 }

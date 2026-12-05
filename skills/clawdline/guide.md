@@ -810,6 +810,12 @@ person's `dispatch-policy.local.md`); every child receives them in its briefing.
 
 An owned child is a bounded task under you. **You keep synthesis, integration and landing.**
 
+When the person asks another assistant (Codex, Claude, or Antigravity/Gemini) to review, test, or
+handle a bounded task, dispatch an owned child here (with `--persona code-reviewer` for code
+reviews) instead of invoking `codex review`, `codex exec`, or `claude -p` directly in a shell. A
+direct CLI command is not an owned child: it has no root ownership, no write scope, and no
+completion notice.
+
 **One command does all four steps below**, with the brief on stdin or in a file:
 
 ```sh

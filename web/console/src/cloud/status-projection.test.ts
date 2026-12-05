@@ -93,6 +93,21 @@ test("Remote Control stays read-only in the fleet projection", () => {
   if (projected.kind === "ready") assert.equal(projected.rows[0].backend, "claude_remote")
 })
 
+test("non-interactive CLI execution_mode projects cleanly in the fleet projection", () => {
+  const source = fleet("a", ["ttys014"])
+  const held = source.statusSnapshots.get(JSON.stringify(["a", "ttys014"])) as { payload: Record<string, unknown> }
+  held.payload.execution_mode = "codex_review"
+  held.payload.assistant = "codex"
+  held.payload.state = "working"
+  const projected = statusProjection(source, "a", 2000)
+  assert.equal(projected.kind, "ready")
+  if (projected.kind === "ready") assert.equal(projected.rows[0].executionMode, "codex_review")
+  held.payload.execution_mode = "unrecognized"
+  const filtered = statusProjection(source, "a", 2000)
+  assert.equal(filtered.kind, "ready")
+  if (filtered.kind === "ready") assert.equal(filtered.rows[0].executionMode, undefined)
+})
+
 test("a current machine task descriptor places a child when ss lacks its parent", () => {
   const source = fleet("a", ["root", "child"])
   const child = source.statusSnapshots.get(JSON.stringify(["a", "child"])) as { payload: Record<string, unknown> }

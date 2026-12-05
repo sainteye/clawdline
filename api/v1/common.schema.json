@@ -30,6 +30,11 @@
       "type": "string",
       "enum": ["iterm", "tmux", "owned", "claude_remote"]
     },
+    "SessionExecutionMode": {
+      "description": "Proven non-interactive CLI invocation kind read from the process command line. Absent for ordinary interactive assistant sessions.",
+      "type": "string",
+      "enum": ["codex_review", "codex_exec", "claude_print"]
+    },
     "Assistant": {
       "type": "string",
       "enum": ["claude", "codex", "antigravity", "grok"]

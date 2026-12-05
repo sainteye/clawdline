@@ -12,6 +12,7 @@ import { detailSessionName, projectedSessionIdentity, sessionCoordinatorBound, s
 import { requestConfirm } from "../overlays/events.js"
 import { ACTION_WIDTH, actionWidth, archivable, revealFor, richSessionSwipeActions, swipes, type Reveal } from "./swipe.js"
 import { conversationNotStarted } from "./readiness.js"
+import { executionModeShortLabel, type ExecutionMode } from "./execution-mode.js"
 import { waitingForWords, runningShellCount } from "./waiting-for.js"
 import { retainedStateWords, sessionReadingChinese } from "../session-reading.js"
 import { rowPersonaLine } from "../personas.js"
@@ -98,11 +99,12 @@ function SwipeAction({ kind, title, hidden, onClick, word, closeability, disable
 }
 
 /** Status-only rows keep the original list structure without inventing rich Session content. */
-export function ProjectedRow({ title, sessionID, machineID, machineName, assistant, state, stateLabel, icon,
+export function ProjectedRow({ title, sessionID, machineID, machineName, assistant, executionMode, state, stateLabel, icon,
   machineScope = false, coordinatorBound = false, runningAgents, boardLead = false, boardAvatar, botDispatch,
   freshness, lastMovementAt, attention, open, selectionKey, depth, branchThrough, ancestorThrough, status, lingerCloseAt, swiped = false, onOpen, onClose, onArchive, consumePress }: {
   title: string; sessionID: string; machineID: string; machineName: string
   assistant?: "claude" | "codex" | "antigravity" | "grok"
+  executionMode?: ExecutionMode
   icon?: SessionRow["icon"]
   machineScope?: boolean; coordinatorBound?: boolean; boardLead?: boolean; boardAvatar?: SessionRow["icon"] | null
   state: string; stateLabel: string; freshness: string; lastMovementAt?: number; attention: boolean; open: boolean
@@ -142,10 +144,10 @@ export function ProjectedRow({ title, sessionID, machineID, machineName, assista
     <div className="meta">
       <RowActivity at={lastMovementAt ? lastMovementAt / 1000 : undefined} />
       {machineScope && coordinatorBound ? <span className="coordinator-chip" aria-hidden="true">Clawdfather</span> : null}</div>
-    {status ? <StateLine row={{ ...status, id: sessionID, state } as SessionRow}
+    {status ? <StateLine row={{ ...status, id: sessionID, state, execution_mode: executionMode ?? status.execution_mode } as SessionRow}
       role={role} suffix={freshness} runningAgents={runningAgents} machine={machineID} />
       : <div className="state">{state === "working" && <canvas className="spin" aria-hidden="true" />}
-        <span>{stateLabel}</span><RunningAgents count={runningAgents} />{freshness && <span className="session-activity">{freshness}</span>}
+        <span>{stateLabel}</span>{executionMode && <span className="session-activity">{executionModeShortLabel(executionMode)}</span>}<RunningAgents count={runningAgents} />{freshness && <span className="session-activity">{freshness}</span>}
         {attention && <span className="session-attention"><span className="session-attention-dot" /></span>}</div>}
     <ReportCloseReason close={status?.report_close} />
     {lingerCloseAt && <ChildCloseNotice at={lingerCloseAt} id={lingerNoticeId} botWork={!!botDispatch} />}
@@ -300,6 +302,7 @@ function stateLine(row: SessionRow): { html: string; shape: string } {
     (row.heavy_work ? "+heavy" + row.heavy_work.task_id + ":" + row.heavy_work.reason : "") +
     (row.source ? "+src" + row.source.freshness + ":" + row.source.observed_at : "")
     + (attentionSaid ? "+attention" + attention : "")
+    + (row.execution_mode ? "+exec" + row.execution_mode : "")
     + (work.state === "working" ? "+line" + (row.line || "") : "")
 
   let html: string
@@ -312,12 +315,13 @@ function stateLine(row: SessionRow): { html: string; shape: string } {
       : ""
     html = '<canvas class="spin"></canvas>' + line + callbackSaid + attentionSaid + peerSaid + workSaid + retainedSaid + shellsSaid
   } else if (notStarted) {
-    const word = /^(tty|pts\/)/.test(row.id) ? nextWord("processOnlyShort") : nextWord("sessionNotStartedShort")
+    const word = executionModeShortLabel(row.execution_mode) || (/^(tty|pts\/)/.test(row.id) ? nextWord("processOnlyShort") : nextWord("sessionNotStartedShort"))
     html = `<span class="unread">${L.escapeHTML(word)}</span>` + callbackSaid + attentionSaid + peerSaid + workSaid + shellsSaid
   } else if (work.state === "unknown" && row.state === "unknown") {
     // The label already says the state could not be read; the work copy
-    // beside it would say so again.
-    html = `<span class="unread">${L.escapeHTML(nextWord("sessionStateUnrecognizedList"))}</span>` + callbackSaid + attentionSaid + peerSaid + retainedSaid + shellsSaid
+    // beside it would say so again. A non-interactive CLI carries its own mode badge.
+    const unknownCopy = row.execution_mode ? "" : `<span class="unread">${L.escapeHTML(nextWord("sessionStateUnrecognizedList"))}</span>`
+    html = unknownCopy + callbackSaid + attentionSaid + peerSaid + retainedSaid + shellsSaid
   } else {
     html = callbackSaid + attentionSaid + peerSaid + workSaid + retainedSaid + shellsSaid
   }
@@ -351,7 +355,10 @@ function StateLine({ row, role, suffix = "", runningAgents = listRunningAgents(r
   const skill = useRowSkills(role ? row : { persona: undefined, sessionId: undefined }, machine)
   const agentWord = runningAgentsWord(runningAgents)
   const remoteControl = row.backend === "claude_remote" ? '<span class="session-activity">' + L.escapeHTML(nextWord("claudeRemoteShort")) + '</span>' : ""
-  const statusHTML = html + remoteControl + (agentWord ? '<span class="session-agent-count">' + L.escapeHTML(agentWord) + '</span>' : "") + (suffix ? '<span class="session-activity">' + L.escapeHTML(suffix) + "</span>" : "")
+  const execModeWord = executionModeShortLabel(row.execution_mode)
+  const execModeTag = execModeWord && !(conversationNotStarted(row) && row.state !== "working")
+    ? '<span class="session-activity">' + L.escapeHTML(execModeWord) + '</span>' : ""
+  const statusHTML = html + execModeTag + remoteControl + (agentWord ? '<span class="session-agent-count">' + L.escapeHTML(agentWord) + '</span>' : "") + (suffix ? '<span class="session-activity">' + L.escapeHTML(suffix) + "</span>" : "")
   const roleHTML = role
     ? '<span class="persona-state" title="' + L.escapeHTML(role.title) + '">' +
       '<canvas class="persona-state-bot" width="0" height="0" aria-hidden="true"></canvas>' +

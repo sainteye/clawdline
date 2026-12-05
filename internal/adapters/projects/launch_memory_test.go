@@ -67,7 +67,7 @@ func TestCodexIsGivenMemoryInItsDeveloperInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := codexDeveloperArgs(inventedMemory, codexNoteInstruction); !reflect.DeepEqual(plain.Arguments, want) {
+	if want := codexDeveloperArgs(inventedMemory, crossAssistantDispatchInstruction, codexNoteInstruction); !reflect.DeepEqual(plain.Arguments, want) {
 		t.Fatalf("plain codex %q\nwant %q", plain.Arguments, want)
 	}
 	role, err := Admit(LaunchRequest{ProjectRoot: "/p", Assistant: AssistantCodex, SquadPromptPath: squad, Memory: inventedMemory})

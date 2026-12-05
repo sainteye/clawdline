@@ -159,3 +159,29 @@ func TestInventoryPublishesVerifiedSquadRolesForBothProviders(t *testing.T) {
 		})
 	}
 }
+
+func TestNonInteractiveCLIKeepsExecutionModeAndWorkingStateAcrossMerge(t *testing.T) {
+	proc := session.Session{
+		ID:            "ttys014",
+		TTY:           "ttys014",
+		Backend:       session.BackendITerm,
+		Assistant:     session.AssistantCodex,
+		ExecutionMode: session.ExecutionCodexReview,
+		State:         session.StateWorking,
+		Evidence:      session.EvidenceProcess,
+	}
+	tab := session.Session{
+		ID:      "D3790000-0000-4000-8000-000000000014",
+		TTY:     "ttys014",
+		Backend: session.BackendITerm,
+		State:   session.StateUnknown,
+	}
+	merged := richer(tab, proc)
+	if merged.ExecutionMode != session.ExecutionCodexReview || merged.State != session.StateWorking {
+		t.Fatalf("richer(tab, proc) = %+v", merged)
+	}
+	screenRead := Inventory{}.readScreen(context.Background(), merged)
+	if screenRead.State != session.StateWorking || screenRead.ExecutionMode != session.ExecutionCodexReview {
+		t.Fatalf("readScreen downgraded non-interactive CLI: %+v", screenRead)
+	}
+}

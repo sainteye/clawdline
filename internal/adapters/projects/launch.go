@@ -265,6 +265,8 @@ const (
 
 	codexNoteInstruction       = noteInstructionPrefix + "For Codex's non-blocking request_user_input_async, also create one answer Note with the same question and complete replies so the person can return to it later. A blocking question prompt already waits for an answer and needs no duplicate Note." + noteInstructionSuffix
 	antigravityNoteInstruction = noteInstructionPrefix + "For Gemini (Antigravity), when asking multiple-choice questions or offering concrete options, create one answer Note with the question and complete suggested replies (with label and draft for each option) using `clawdline note create` so the person can choose from the Note buttons. Do not rely on plain chat text or the native ask_question tool alone." + noteInstructionSuffix
+
+	crossAssistantDispatchInstruction = "When the person asks another assistant (Codex, Claude, or Gemini/Antigravity) to review, test, or handle a bounded task, load the clawdline skill (`clawdline guide dispatch`) and dispatch an owned child via `clawdline dispatch` (use `--persona code-reviewer` for code reviews) so it belongs to this root Session. Do not run `codex review`, `codex exec`, or `claude -p` directly in a shell as a substitute."
 )
 
 // TOMLString is value as a TOML basic string: quoted, with the backslash, the
@@ -438,7 +440,7 @@ func Admit(req LaunchRequest) (Launch, error) {
 	}
 	if len(codexInstructions) > 0 {
 		if !req.Audience.IsAutomatedWorker() {
-			codexInstructions = append(codexInstructions, codexNoteInstruction)
+			codexInstructions = append(codexInstructions, crossAssistantDispatchInstruction, codexNoteInstruction)
 		}
 		personaArgs = codexDeveloperArgs(codexInstructions...)
 	}

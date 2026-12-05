@@ -1,5 +1,6 @@
 import type { MachineSessionProjection, ProjectedSession } from "./all-machine-sessions.js"
 import { SESSION_INVENTORY_ID as INVENTORY } from "../legacy/js/net/client.js"
+import { parseExecutionMode } from "../session/execution-mode-parse.ts"
 
 // The machine restates its Cloud status every 240 seconds; the existing viewer
 // freshness policy gives that heartbeat 300 seconds before it is stale.
@@ -109,6 +110,7 @@ export function statusProjection(client: StatusProjectionClient | null, machine:
       destination: { machineID: machine, sessionID: session, executionGeneration: data.execution_generation },
       assistant: data.assistant === "claude" || data.assistant === "codex" || data.assistant === "antigravity" || data.assistant === "grok" ? data.assistant : undefined,
       backend: data.backend === "tmux" || data.backend === "iterm" || data.backend === "ps" || data.backend === "owned" || data.backend === "claude_remote" ? data.backend : undefined,
+      executionMode: parseExecutionMode(data.execution_mode),
       parentSessionID: typeof data.parent_session_id === "string" && data.parent_session_id !== session
         ? data.parent_session_id : taskParents.get(session),
       machineScope: data.machine_scope === true,

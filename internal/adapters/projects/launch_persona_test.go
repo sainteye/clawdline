@@ -183,7 +183,7 @@ func TestAdmitCarriesAPersona(t *testing.T) {
 			t.Fatalf("codex %q: %q", dir, words[i+1])
 		}
 		got, err := tomlBasic(value)
-		if want := persona.CodexInstruction(architect, path) + "\n\n" + codexNoteInstruction; err != nil || got != want {
+		if want := persona.CodexInstruction(architect, path) + "\n\n" + crossAssistantDispatchInstruction + "\n\n" + codexNoteInstruction; err != nil || got != want {
 			t.Errorf("codex %q: decoded %q (%v), want %q", dir, got, err, want)
 		}
 		// The resume stays ahead of it, where its optional value needs it.
