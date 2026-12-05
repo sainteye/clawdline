@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
 // The outbox: side effects recorded as intent in the transaction that owes
@@ -205,10 +207,7 @@ func (s *Store) StartEffect(ctx context.Context, id int64) (Effect, error) {
 }
 
 // ReceiptAnswer is the answer a request receipt is completed with.
-type ReceiptAnswer struct {
-	Status int
-	Body   []byte
-}
+type ReceiptAnswer = domainreceipt.Answer
 
 // FinishEffect records how one of this handle's started effects ended, with
 // the events that say so and — when the effect answers a request — the

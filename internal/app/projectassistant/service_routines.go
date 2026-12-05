@@ -161,7 +161,7 @@ func (s *Service) HumanRoutineHook(ctx context.Context, q HumanRoutineCommand, r
 	if d.Key != bot.Key || d.Project != bot.Project || d.ConversationID != c.ID || d.Deleted {
 		return RoutineHookResult{}, serviceFailure(pa.ScopeDenied, "routine_owner")
 	}
-	if !rotate && d.Version != q.ExpectedRevision {
+	if !rotate && !d.DefinitionRevisionMatches(q.ExpectedRevision) {
 		return RoutineHookResult{}, serviceFailure(pa.StaleVersion, "routine_revision")
 	}
 	if err = s.routineProject(ctx, bot); err != nil {
@@ -342,7 +342,11 @@ func (s *Service) HumanRoutine(ctx context.Context, q HumanRoutineCommand) (pa.R
 		if d.Project != f.Project || d.ConversationID != f.ConversationID {
 			return pa.Receipt{}, serviceFailure(pa.ScopeDenied, "routine_owner")
 		}
-		if d.Version != q.ExpectedRevision {
+		revisionMatches := d.DefinitionRevisionMatches(q.ExpectedRevision)
+		if q.Request.Action == "save_progress" {
+			revisionMatches = d.Version == q.ExpectedRevision
+		}
+		if !revisionMatches {
 			return pa.Receipt{}, serviceFailure(pa.StaleVersion, "routine_revision")
 		}
 		defs = append(defs, d)

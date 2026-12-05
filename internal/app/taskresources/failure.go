@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -86,7 +86,7 @@ func causeCode(err error) string {
 		return "deadline_exceeded"
 	case errors.Is(err, sql.ErrNoRows):
 		return "not_found"
-	case errors.Is(err, store.ErrBusy):
+	case errors.Is(err, receipt.ErrBusy):
 		return "store_busy"
 	case errors.Is(err, errMeasurementChanged):
 		return "revision_changed"

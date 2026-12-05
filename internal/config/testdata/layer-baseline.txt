@@ -12,10 +12,8 @@ internal/app internal/adapters/taskdir
 internal/app internal/adapters/terminal
 internal/app internal/adapters/transcript
 internal/app internal/adapters/workflowlaunch
-internal/app/agenthandoff internal/adapters/store
 internal/app/cloudops internal/adapters/documents
 internal/app/cloudops internal/adapters/projectfiles
-internal/app/cloudops internal/adapters/store
 internal/app/issuesync internal/adapters/githubissues
 internal/app/issuesync internal/adapters/jiraissues
 internal/app/launchplan internal/adapters/projects
@@ -33,7 +31,6 @@ internal/app/orchestrator internal/adapters/terminal
 internal/app/orchestrator internal/adapters/whisper
 internal/app/orchestrator internal/adapters/workflowlaunch
 internal/app/taskresources internal/adapters/resourcefs
-internal/app/taskresources internal/adapters/store
 internal/transport/cloud internal/adapters/cloud
 internal/transport/cloud internal/adapters/cloudkeys
 internal/transport/cloud internal/adapters/nextconfig

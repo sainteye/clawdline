@@ -164,6 +164,14 @@ func (r *Engine) routineHookResult(ctx context.Context, f pa.Fence, id string) (
 	}
 	return RoutineResult{ID: id, Hook: &RoutineHookResult{URL: RoutineHookPath(id), Key: secret}}, nil
 }
+func advanceTickRoutineVersion(d *pa.Routine, pausedByFailure bool) {
+	if pausedByFailure {
+		d.AdvanceDefinitionVersion()
+		return
+	}
+	d.AdvanceRuntimeVersion()
+}
+
 func (r *Engine) newRoutineRun(d pa.Routine) pa.RoutineRun {
 	source := "schedule"
 	if d.FollowUp {
@@ -302,7 +310,7 @@ func (r *Engine) TickRoutines(ctx context.Context, key pa.BotKey) error {
 				m.RoutineRun = &run
 			}
 		}
-		d.Version++
+		advanceTickRoutineVersion(&d, advanceErr != nil)
 		m.Routine = &d
 		if _, err = r.mutate(ctx, bot, m); err != nil {
 			return err

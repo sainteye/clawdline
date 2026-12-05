@@ -15,6 +15,13 @@ import (
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
+func closeTestStore(s Store) error {
+	if c, ok := s.(interface{ Close() error }); ok {
+		return c.Close()
+	}
+	return nil
+}
+
 type fixture struct {
 	s              *Service
 	owner          *OwnerState
@@ -52,7 +59,7 @@ func setup(t *testing.T, class taskresource.Class) fixture {
 		}
 		return *owner, nil
 	}}
-	t.Cleanup(func() { s.FS.Close(); s.Store.Close() })
+	t.Cleanup(func() { s.FS.Close(); _ = closeTestStore(s.Store) })
 	scope := Scope{Actor: "person", Project: base, Inspect: true, Reclaim: true, Publish: true, Unpin: true}
 	allocation, err := s.Allocate(context.Background(), scope, "task", owner.Owner.ID, class)
 	if err != nil {
@@ -525,7 +532,7 @@ func TestPendingResourceIntentSurvivesActualStoreRestart(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := f.s.Store.Close(); err != nil {
+			if err := closeTestStore(f.s.Store); err != nil {
 				t.Fatal(err)
 			}
 			if err := f.s.FS.Close(); err != nil {

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	contract "github.com/sainteye/clawdline/internal/domain/agenthandoff"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
 const taskStartReceiptScope = "cloud.remote_task_start"
@@ -37,7 +37,7 @@ func (s TaskStarter) Start(ctx context.Context, start contract.TaskStart, body [
 	principal contract.Principal) TaskStartResult {
 	answer := TaskStartResult{TaskID: start.TaskID, RequestID: start.RequestID,
 		Code: "handoff_unavailable", MachineExecution: "unknown"}
-	if s.Receipts == nil || s.Facts == nil || s.Open == nil {
+	if receipt.IsNil(s.Receipts) || s.Facts == nil || s.Open == nil {
 		return answer
 	}
 	read := func() error {
@@ -53,33 +53,33 @@ func (s TaskStarter) Start(ctx context.Context, start contract.TaskStart, body [
 		return answer
 	}
 	actor, key, digest := contract.TaskStartReceiptIdentity(start)
-	receiptKey := store.ReceiptKey{Scope: taskStartReceiptScope, Actor: actor, Key: key}
+	receiptKey := receipt.Key{Scope: taskStartReceiptScope, Actor: actor, Key: key}
 	now := time.Now()
 	if s.Now != nil {
 		now = s.Now()
 	}
-	claim, err := s.Receipts.ClaimReceipt(ctx, receiptKey, digest, store.ReceiptPolicy{}, now)
+	claim, err := s.Receipts.ClaimReceipt(ctx, receiptKey, digest, receipt.Policy{}, now)
 	if err != nil {
 		answer.Code = "handoff_receipt_unavailable"
 		return answer
 	}
 	switch claim.Outcome {
-	case store.ReceiptMismatch:
+	case receipt.Mismatch:
 		answer.Code, answer.MachineExecution = "handoff_request_id_reused", "rejected"
-	case store.ReceiptExpired, store.ReceiptOrphaned:
+	case receipt.Expired, receipt.Orphaned:
 		answer.Code = "handoff_outcome_unknown"
-	case store.ReceiptPending:
+	case receipt.Pending:
 		answer.Code, answer.MachineExecution = "handoff_receipt_pending", "pending"
-	case store.ReceiptFull:
+	case receipt.Full:
 		answer.Code, answer.MachineExecution = "handoff_receipt_capacity", "rejected"
-	case store.ReceiptReplay:
+	case receipt.Replay:
 		var previous TaskStartResult
 		if json.Unmarshal(claim.Answer.Body, &previous) == nil &&
 			previous.TaskID == start.TaskID && previous.RequestID == start.RequestID {
 			return previous
 		}
 		answer.Code = "handoff_receipt_unavailable"
-	case store.ReceiptNew:
+	case receipt.New:
 		if err := read(); err != nil {
 			answer.Code, answer.MachineExecution = err.Error(), "rejected"
 		} else if id, generation, err := s.Open(ctx, start, body); err == nil && id != "" && generation != "" {
@@ -90,7 +90,7 @@ func (s TaskStarter) Start(ctx context.Context, start contract.TaskStart, body [
 		}
 		encoded, err := json.Marshal(answer)
 		if err != nil || s.Receipts.CompleteReceipt(context.WithoutCancel(ctx), receiptKey,
-			store.ReceiptAnswer{Status: 200, Body: encoded}) != nil {
+			receipt.Answer{Status: 200, Body: encoded}) != nil {
 			answer.Code, answer.MachineExecution = "handoff_outcome_unknown", "unknown"
 			answer.TargetSessionID, answer.TargetGeneration = "", ""
 		}

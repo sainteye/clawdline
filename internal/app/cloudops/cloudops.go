@@ -28,9 +28,9 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
-	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/app"
 	domaincloud "github.com/sainteye/clawdline/internal/domain/cloud"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"strings"
 )
 
@@ -227,7 +227,7 @@ type Bridge struct {
 	MachineID string
 	// Receipts is the durable machine admission store. A nil store refuses
 	// session mutations; a missing disk is never an invitation to run them.
-	Receipts *store.Store
+	Receipts receipt.Store
 	// EnforceSessionReceipts is set by the running Cloud link. Older bridge
 	// fixtures can still exercise the historical vocabulary without a store.
 	EnforceSessionReceipts bool

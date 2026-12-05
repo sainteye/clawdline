@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sainteye/clawdline/internal/adapters/resourcefs"
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 	"github.com/sainteye/clawdline/internal/domain/taskresource"
 )
 
@@ -60,12 +60,12 @@ func (s *Service) TrimSharedGoBuild(ctx context.Context, scope Scope, id, execut
 		Target                         int64
 	}{"shared_go_build_online", r.ID, r.Generation, r.Identity, target})
 
-	key := store.ReceiptKey{Scope: sharedGoBuildTrimScope, Actor: scope.Actor, Key: execution}
+	key := receipt.Key{Scope: sharedGoBuildTrimScope, Actor: scope.Actor, Key: execution}
 	claim, err := s.Store.LookupReceipt(ctx, key)
 	if err != nil {
 		return Result{}, err
 	}
-	if claim.Outcome == store.ReceiptReplay {
+	if claim.Outcome == receipt.Replay {
 		var out Result
 		if json.Unmarshal(claim.Answer.Body, &out) != nil || out.Plan != planDigest {
 			return Result{}, fail("resource_execution_conflict")
@@ -73,22 +73,22 @@ func (s *Service) TrimSharedGoBuild(ctx context.Context, scope Scope, id, execut
 		out.Replayed = true
 		return out, nil
 	}
-	if claim.Outcome == store.ReceiptPending {
+	if claim.Outcome == receipt.Pending {
 		return Result{}, fail("resource_execution_pending")
 	}
-	if claim.Outcome == store.ReceiptExpired {
+	if claim.Outcome == receipt.Expired {
 		return Result{}, fail("resource_execution_expired")
 	}
 
-	claim, err = s.Store.ClaimReceipt(ctx, key, planDigest, store.ReceiptPolicy{}, s.now())
+	claim, err = s.Store.ClaimReceipt(ctx, key, planDigest, receipt.Policy{}, s.now())
 	if err != nil {
 		return Result{}, err
 	}
-	if claim.Outcome != store.ReceiptNew && claim.Outcome != store.ReceiptOrphaned {
+	if claim.Outcome != receipt.New && claim.Outcome != receipt.Orphaned {
 		return Result{}, fail("resource_execution_not_claimed")
 	}
 
-	out := Result{Execution: execution, Plan: planDigest, Items: []Receipt{}, OutcomeUnknown: claim.Outcome == store.ReceiptOrphaned}
+	out := Result{Execution: execution, Plan: planDigest, Items: []Receipt{}, OutcomeUnknown: claim.Outcome == receipt.Orphaned}
 	completed := false
 	defer func() {
 		if completed {
@@ -101,13 +101,13 @@ func (s *Service) TrimSharedGoBuild(ctx context.Context, scope Scope, id, execut
 			Items:          []Receipt{{Resource: r.ID, Outcome: "unknown", Reason: "interrupted_execution"}},
 		}
 		body, _ := json.Marshal(unknown)
-		_ = s.Store.CompleteReceipt(context.WithoutCancel(ctx), key, store.ReceiptAnswer{Status: 200, Body: body})
+		_ = s.Store.CompleteReceipt(context.WithoutCancel(ctx), key, receipt.Answer{Status: 200, Body: body})
 	}()
 
 	if out.OutcomeUnknown {
 		out.Items = append(out.Items, Receipt{Resource: r.ID, Outcome: "unknown", Reason: "interrupted_execution"})
 		body, _ := json.Marshal(out)
-		if err := s.Store.CompleteReceipt(ctx, key, store.ReceiptAnswer{Status: 200, Body: body}); err != nil {
+		if err := s.Store.CompleteReceipt(ctx, key, receipt.Answer{Status: 200, Body: body}); err != nil {
 			return Result{}, fail("resource_receipt_unknown")
 		}
 		completed = true
@@ -139,7 +139,7 @@ func (s *Service) TrimSharedGoBuild(ctx context.Context, scope Scope, id, execut
 
 	out.Items = append(out.Items, row)
 	body, _ := json.Marshal(out)
-	if err := s.Store.CompleteReceipt(ctx, key, store.ReceiptAnswer{Status: 200, Body: body}); err != nil {
+	if err := s.Store.CompleteReceipt(ctx, key, receipt.Answer{Status: 200, Body: body}); err != nil {
 		return Result{}, fail("resource_receipt_unknown")
 	}
 	completed = true
@@ -398,19 +398,19 @@ func (s *Service) sharedGoNeedsOnlineTrim(ctx context.Context, scope Scope, id s
 	return size > policy.CacheBytes
 }
 
-func (s *Service) lookupRecoveryReceipt(ctx context.Context, r taskresource.Resource) (store.ReceiptKey, store.ReceiptClaim, error) {
-	key := store.ReceiptKey{Scope: "resources.cleanup", Actor: r.LastActor, Key: r.LastExecution}
+func (s *Service) lookupRecoveryReceipt(ctx context.Context, r taskresource.Resource) (receipt.Key, receipt.Claim, error) {
+	key := receipt.Key{Scope: "resources.cleanup", Actor: r.LastActor, Key: r.LastExecution}
 	claim, err := s.Store.LookupReceipt(ctx, key)
 	if err != nil {
 		return key, claim, err
 	}
-	if claim.Outcome == store.ReceiptMissing && r.Owner.Kind == "shared_go" && r.Class == taskresource.Cache {
-		onlineKey := store.ReceiptKey{Scope: sharedGoBuildTrimScope, Actor: r.LastActor, Key: r.LastExecution}
+	if claim.Outcome == receipt.Missing && r.Owner.Kind == "shared_go" && r.Class == taskresource.Cache {
+		onlineKey := receipt.Key{Scope: sharedGoBuildTrimScope, Actor: r.LastActor, Key: r.LastExecution}
 		onlineClaim, err := s.Store.LookupReceipt(ctx, onlineKey)
 		if err != nil {
 			return key, claim, err
 		}
-		if onlineClaim.Outcome != store.ReceiptMissing {
+		if onlineClaim.Outcome != receipt.Missing {
 			return onlineKey, onlineClaim, nil
 		}
 	}

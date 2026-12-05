@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	domainreceipt "github.com/sainteye/clawdline/internal/domain/receipt"
 	"modernc.org/sqlite"
 )
 
@@ -38,7 +39,7 @@ import (
 // ErrBusy is SQLite's "another connection holds the write lock", after this
 // handle has waited busy_timeout for it. It says the store is contended, not
 // broken: nothing was written, and the same request can be tried again.
-var ErrBusy = errors.New("store busy: another writer holds the database")
+var ErrBusy = domainreceipt.ErrBusy
 
 // ErrConflict is a compare-and-set that found the row no longer at the
 // version its writer read. Nothing was written; the writer's decision was

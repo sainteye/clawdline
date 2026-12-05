@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/store"
+	"github.com/sainteye/clawdline/internal/domain/receipt"
 )
 
 // Only operations on a live terminal use the execution generation. Machine
@@ -30,9 +30,9 @@ func executionGeneration(raw any) (string, bool) {
 
 // The scope is global within the daemon's existing 4096-row receipt window.
 // JSON tuple encoding prevents separators in terminal IDs from aliasing keys.
-func sessionReceiptKey(sender, machine, session, generation, action, request string) store.ReceiptKey {
+func sessionReceiptKey(sender, machine, session, generation, action, request string) receipt.Key {
 	actor, _ := json.Marshal([]string{sender, machine, session, generation, action})
-	return store.ReceiptKey{Scope: "cloud.session", Actor: string(actor), Key: request}
+	return receipt.Key{Scope: "cloud.session", Actor: string(actor), Key: request}
 }
 
 func sessionDigest(parsed body) string {
@@ -48,37 +48,37 @@ func init() {
 // sessionCommand admits the exact destination and request before the local
 // route can have an effect. A dead owner is an unknown outcome, not a retry.
 func (b Bridge) sessionCommand(ctx context.Context, cmd Command, parsed body, p plan, o op, generation string) Answer {
-	if b.Receipts == nil || b.AdmitExecution == nil {
+	if receipt.IsNil(b.Receipts) || b.AdmitExecution == nil {
 		return b.publish(cmd, p, Refusal{Status: 503, Code: "receipt_unavailable",
 			Message: "This machine cannot verify a durable receipt for that action."}, nil)
 	}
 	k := sessionReceiptKey(cmd.Sender, b.MachineID, p.target, generation, o.name, p.request)
-	claim, err := b.Receipts.ClaimReceipt(ctx, k, sessionDigest(parsed), store.ReceiptPolicy{}, time.Now())
+	claim, err := b.Receipts.ClaimReceipt(ctx, k, sessionDigest(parsed), receipt.Policy{}, time.Now())
 	if err != nil {
 		return b.publish(cmd, p, Refusal{Status: 503, Code: "receipt_unavailable",
 			Message: "This machine cannot verify a durable receipt for that action."}, nil)
 	}
 	switch claim.Outcome {
-	case store.ReceiptMismatch:
+	case receipt.Mismatch:
 		return b.publish(cmd, p, Refusal{Status: 409, Code: "idempotency_key_reused",
 			Message: "This request ID was already used with different parameters."}, nil)
-	case store.ReceiptExpired, store.ReceiptOrphaned:
+	case receipt.Expired, receipt.Orphaned:
 		return b.publish(cmd, p, Refusal{Status: 409, Code: "receipt_outcome_unknown",
 			Message: "The earlier action may have run; check its receipt before acting again."}, nil)
-	case store.ReceiptPending:
+	case receipt.Pending:
 		return b.publish(cmd, p, Refusal{Status: 409, Code: "receipt_pending",
 			Message: "This request is still being processed."}, nil)
-	case store.ReceiptFull:
+	case receipt.Full:
 		return b.publish(cmd, p, Refusal{Status: 429, Code: "receipt_capacity",
 			Message: "This machine has reached its receipt limit; try later with the same request ID."}, nil)
-	case store.ReceiptReplay:
+	case receipt.Replay:
 		var answer Answer
 		if json.Unmarshal(claim.Answer.Body, &answer) != nil {
 			return b.publish(cmd, p, Refusal{Status: 503, Code: "receipt_unavailable",
 				Message: "This machine cannot read the earlier action's receipt."}, nil)
 		}
 		return answer
-	case store.ReceiptNew:
+	case receipt.New:
 		if err := b.AdmitExecution(ctx, b.MachineID, p.target, generation); err != nil {
 			answer := b.publish(cmd, p, executionRefusal(err), nil)
 			if !b.completeSessionReceipt(ctx, k, answer) {
@@ -110,12 +110,12 @@ func (b Bridge) sessionCommand(ctx context.Context, cmd Command, parsed body, p 
 	}
 }
 
-func (b Bridge) completeSessionReceipt(ctx context.Context, key store.ReceiptKey, answer Answer) bool {
+func (b Bridge) completeSessionReceipt(ctx context.Context, key receipt.Key, answer Answer) bool {
 	encoded, err := json.Marshal(answer)
 	// The caller can leave after the local effect. Its canceled context must
 	// not discard the only durable record of that effect.
 	return err == nil && b.Receipts.CompleteReceipt(context.WithoutCancel(ctx), key,
-		store.ReceiptAnswer{Status: answer.Status, Body: encoded}) == nil
+		receipt.Answer{Status: answer.Status, Body: encoded}) == nil
 }
 
 // The execution authority returns typed errors whose Error text is its stable
@@ -152,7 +152,7 @@ func (b Bridge) sessionReceipt(ctx context.Context, cmd Command, parsed body) An
 	if refusal, denied := b.authorize(ctx, cmd.Sender, cmd.VerifiedKey, false); denied {
 		return b.publish(cmd, p, refusal, nil)
 	}
-	if b.Receipts == nil {
+	if receipt.IsNil(b.Receipts) {
 		return b.publish(cmd, p, Refusal{Status: 503, Code: "receipt_unavailable", Message: "This machine cannot read its receipts."}, nil)
 	}
 	k := sessionReceiptKey(cmd.Sender, b.MachineID, p.target, generation, action, target)
@@ -164,13 +164,13 @@ func (b Bridge) sessionReceipt(ctx context.Context, cmd Command, parsed body) An
 	var status int
 	var code string
 	switch reading.Outcome {
-	case store.ReceiptMissing:
+	case receipt.Missing:
 		result = "missing"
-	case store.ReceiptPending:
+	case receipt.Pending:
 		result = "pending"
-	case store.ReceiptExpired, store.ReceiptOrphaned:
+	case receipt.Expired, receipt.Orphaned:
 		result = "unknown"
-	case store.ReceiptReplay:
+	case receipt.Replay:
 		var original Answer
 		if json.Unmarshal(reading.Answer.Body, &original) != nil {
 			return b.publish(cmd, p, Refusal{Status: 503, Code: "receipt_unavailable", Message: "This machine cannot read its receipts."}, nil)

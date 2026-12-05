@@ -52,9 +52,9 @@ func (s *Server) freshUpdateStatus(request context.Context) contract.UpdateStatu
 	ctx, cancel := context.WithTimeout(request, updatecheck.FetchTimeoutSecondsLimit*time.Second)
 	defer cancel()
 	s.updateChecker()
-	if s.releaseUpdate != nil {
-		check := s.releaseUpdate.Checker.Refresh(ctx)
-		status := s.releaseUpdate.Status()
+	if rel := s.releaseUpdater(); rel != nil {
+		check := rel.Checker.Refresh(ctx)
+		status := rel.Status()
 		if check.Err != nil {
 			status.State = contract.UpdateStateUnknown
 			status.Latest = contract.BuildStamp{}
@@ -75,8 +75,8 @@ func (s *Server) freshUpdateStatus(request context.Context) contract.UpdateStatu
 
 func (s *Server) updateStatus() contract.UpdateStatus {
 	s.updateChecker()
-	if s.releaseUpdate != nil {
-		return s.withDevStanding(s.releaseUpdate.Status())
+	if rel := s.releaseUpdater(); rel != nil {
+		return s.withDevStanding(rel.Status())
 	}
 	st := s.update.Status()
 	st.InstallKind = s.installKind()
@@ -130,14 +130,15 @@ func (s *Server) updateApplyRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.updateChecker()
-	if s.releaseUpdate == nil {
+	rel := s.releaseUpdater()
+	if rel == nil {
 		writeRefusal(w, http.StatusConflict, updater.CodeNotAReleaseInstall,
 			"this daemon is not a release install; a source build is updated from its checkout (docs/updates.md)")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*updater.FetchTimeoutSecondsLimit*time.Second)
 	defer cancel()
-	if _, err := s.releaseUpdate.Start(ctx, updater.Request{Version: req.Version, Force: req.Force}); err != nil {
+	if _, err := rel.Start(ctx, updater.Request{Version: req.Version, Force: req.Force}); err != nil {
 		var ue *updater.Error
 		var re *release.Error
 		switch {
@@ -160,7 +161,7 @@ func (s *Server) updateApplyRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(s.releaseUpdate.Status())
+	_ = json.NewEncoder(w).Encode(rel.Status())
 }
 
 // runUpdateCheck is the background check behind GET /v1/update until ctx
@@ -168,41 +169,58 @@ func (s *Server) updateApplyRoute(w http.ResponseWriter, r *http.Request) {
 // BUILD.json, and the hosted BUILD.json check otherwise.
 func (s *Server) runUpdateCheck(ctx context.Context) {
 	s.updateChecker()
-	if s.releaseUpdate != nil {
-		s.releaseUpdate.Run(ctx)
+	if rel := s.releaseUpdater(); rel != nil {
+		rel.Run(ctx)
 		return
 	}
 	s.update.Run(ctx)
 }
 
-// updateChecker makes, on first use, the one update source this daemon
-// answers from: the release updater when it runs from a release install,
-// the hosted BUILD.json check otherwise.
-func (s *Server) updateChecker() *updatecheck.Checker {
-	s.updateOnce.Do(func() {
-		if s.update == nil {
-			s.update = updatecheck.New(WebRoot())
-		}
-		if s.releaseUpdate != nil {
-			return
-		}
-		exe, err := os.Executable()
+var (
+	updateExecutablePath = os.Executable
+	updateDefaultEnv     = updater.DefaultEnv
+)
+
+// releaseUpdater resolves the release updater daemon once os.Executable and
+// updater.DefaultEnv succeed. Transient errors from either probe are not
+// latched so a later check can still detect a release install.
+func (s *Server) releaseUpdater() *updater.Daemon {
+	if s.releaseUpdate != nil {
+		return s.releaseUpdate
+	}
+	d, err := s.releaseUpdateOnce.Do(func() (*updater.Daemon, error) {
+		exe, err := updateExecutablePath()
 		if err != nil {
-			return
+			return nil, err
 		}
-		env, err := updater.DefaultEnv(s.cfg.Dir)
+		env, err := updateDefaultEnv(s.cfg.Dir)
 		if err != nil {
-			return
+			return nil, err
 		}
 		if _, kind := updater.Running(env.Layout, exe); kind != install.KindRelease {
-			return
+			return nil, nil
 		}
 		d := updater.NewDaemon(env, exe)
 		d.AutoApply = s.autoApplyOn
 		d.Busy = s.sessionsBusy
 		d.Logf = log.Printf
-		s.releaseUpdate = d
+		return d, nil
 	})
+	if err != nil {
+		return nil
+	}
+	return d
+}
+
+// updateChecker ensures the fallback hosted BUILD.json checker exists and
+// triggers release-updater discovery.
+func (s *Server) updateChecker() *updatecheck.Checker {
+	s.updateOnce.Do(func() {
+		if s.update == nil {
+			s.update = updatecheck.New(WebRoot())
+		}
+	})
+	s.releaseUpdater()
 	return s.update
 }
 

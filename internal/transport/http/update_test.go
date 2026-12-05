@@ -205,7 +205,7 @@ func TestApplyingAnUpdateNeedsPairingAndAReleaseInstall(t *testing.T) {
 	}
 	// And a daemon that is not a release install says so.
 	plain := &Server{cfg: config.Config{Dir: t.TempDir()}, update: &updatecheck.Checker{Disabled: true}}
-	plain.updateOnce.Do(func() {})
+	plain.releaseUpdateOnce.Set(nil)
 	rec = httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/v1/update/apply", nil)
 	r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{machine: true}))
@@ -217,9 +217,55 @@ func TestApplyingAnUpdateNeedsPairingAndAReleaseInstall(t *testing.T) {
 
 func TestSourceUpdateStatusIncludesRunningDevVersion(t *testing.T) {
 	s := &Server{version: "v0.0.0-dev.abcdef1", update: updatecheck.New("")}
-	s.updateOnce.Do(func() {})
+	s.releaseUpdateOnce.Set(nil)
 	st := s.updateStatus()
 	if st.Running.Version != s.version {
 		t.Fatalf("running version = %q, want %q", st.Running.Version, s.version)
+	}
+}
+
+func TestUpdateCheckerRetriesAfterTransientExecutableFailure(t *testing.T) {
+	dir := t.TempDir()
+	base := t.TempDir()
+	layout := install.NewLayout(filepath.Join(base, "root"), filepath.Join(base, "bin"))
+	versionDir := layout.ReleaseDir("v0.10.0")
+	if err := os.MkdirAll(versionDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(versionDir, "clawdline")
+	if err := os.WriteFile(exe, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	origExe, origEnv := updateExecutablePath, updateDefaultEnv
+	t.Cleanup(func() {
+		updateExecutablePath = origExe
+		updateDefaultEnv = origEnv
+	})
+
+	var exeCalls atomic.Int32
+	updateExecutablePath = func() (string, error) {
+		if exeCalls.Add(1) == 1 {
+			return "", os.ErrPermission
+		}
+		return exe, nil
+	}
+	updateDefaultEnv = func(cfgDir string) (updater.Env, error) {
+		return updater.Env{Layout: layout, StateDir: cfgDir}, nil
+	}
+
+	s := &Server{cfg: config.Config{Dir: dir}, update: &updatecheck.Checker{Disabled: true}}
+	if rel := s.releaseUpdater(); rel != nil {
+		t.Fatalf("first probe after transient os.Executable error = %v, want nil", rel)
+	}
+	rel := s.releaseUpdater()
+	if rel == nil {
+		t.Fatal("second probe should retry after transient error and resolve the release updater")
+	}
+	if got := s.releaseUpdater(); got != rel {
+		t.Fatal("third probe should return the cached release updater")
+	}
+	if exeCalls.Load() != 2 {
+		t.Fatalf("os.Executable calls = %d, want 2 (1 transient failure + 1 cached success)", exeCalls.Load())
 	}
 }

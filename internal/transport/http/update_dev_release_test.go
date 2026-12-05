@@ -30,7 +30,7 @@ func TestOnlyADevBuildAsksForItsRelease(t *testing.T) {
 	}
 	// A source build.
 	plain := &Server{cfg: config.Config{Dir: t.TempDir()}, update: &updatecheck.Checker{Disabled: true}}
-	plain.updateOnce.Do(func() {})
+	plain.releaseUpdateOnce.Set(nil)
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/v1/update/dev-release", nil)
 	r = r.WithContext(context.WithValue(r.Context(), accessKey{}, access{machine: true}))
