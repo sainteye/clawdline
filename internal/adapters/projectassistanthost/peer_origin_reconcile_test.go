@@ -71,6 +71,7 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 	requester := f.create(t, "requester")
 	dispatcher := f.create(t, "dispatcher")
 	bystander := f.create(t, "bystander")
+	setWorkReview(t, f, dispatcher.Key, "off")
 
 	// Dispatcher handles peer requests in its main conversation (default).
 	sender, exchange, err := peerRequest(t, f, requester, pa.BotMessageRequest{
@@ -86,10 +87,11 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 		t.Fatalf("unexpected initial peer turn: bot=%s turn=%+v", dispSess.q.Bot.Key.BotID, initReq.Turn)
 	}
 	// Send a supplement while the exchange is still open.
-	if _, err := sender.q.Tools.(peerWorkTools).MessageBot(ctx, pa.BotMessageRequest{
+	supplement, err := sender.q.Tools.(peerWorkTools).MessageBot(ctx, pa.BotMessageRequest{
 		TargetBotID: dispatcher.Key.BotID, ReplyToExchangeID: exchange.ID,
 		Text: "Supplement: also dispatch a same-project check.", IdempotencyKey: "peer-supp",
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("supplement admission failed: %v", err)
 	}
 	finishTurn(t, f, sender, requester.Key, exchange.SourceTurnID)
@@ -97,13 +99,23 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 	dispSess.reply <- app.PromptResult{FinalText: "Initial handled."}
 	var suppSess *fixtureSession
 	var suppReq app.PromptRequest
+	started := make(map[string]*fixtureSession, 2)
 	for range 2 {
 		s := fixtureReceive(t, f.p.sessions)
+		started[s.q.Tools.(NativeWork).turnID] = s
+	}
+	for range 2 {
 		p := fixtureReceive(t, f.p.sent)
-		if p.Turn.ExchangeSupplement && p.Turn.Origin == pa.BotRequestOrigin {
+		s := started[p.Turn.ID]
+		if s == nil {
+			t.Fatalf("prompt has no matching native fixture: %s", p.Turn.ID)
+		}
+		if p.Turn.ID == supplement.SupplementTurnID {
 			suppSess, suppReq = s, p
-		} else if p.Turn.Origin == pa.BotReplyOrigin {
-			s.reply <- app.PromptResult{FinalText: "Got reply."}
+		} else if s.q.Bot.Key == requester.Key && p.Turn.Origin == pa.BotReplyOrigin {
+			finishTurn(t, f, s, requester.Key, p.Turn.ID)
+		} else {
+			t.Fatalf("unexpected Bot turn: %s %s", s.q.Bot.Key.BotID, p.Turn.ID)
 		}
 	}
 	if suppSess == nil || !suppReq.Turn.ExchangeSupplement || suppReq.Turn.Origin != pa.BotRequestOrigin {
@@ -113,6 +125,10 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 	autoClose := false
 	dispCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{AutoClose: &autoClose})
 	dispTools := suppSess.q.Tools.(NativeWork)
+	if suppSess.q.Bot.Key != dispatcher.Key || dispTools.turnID != suppReq.Turn.ID {
+		t.Fatalf("supplement tools belong to %s turn %s, want %s turn %s",
+			suppSess.q.Bot.Key.BotID, dispTools.turnID, dispatcher.Key.BotID, suppReq.Turn.ID)
+	}
 	link, err := dispTools.Dispatch(dispCtx, "supp-work-key", "Verify peer supplement dispatch", "Change only a.go.", []string{"a.go"})
 	if err != nil {
 		t.Fatalf("dispatch_work from peer supplement turn failed: %v", err)
@@ -150,15 +166,20 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 	if err != nil || msgRec.Stage != pa.WorkMessageDelivered {
 		t.Fatalf("message_work by dispatching Bot failed: %+v %v", msgRec, err)
 	}
-	suppSess.reply <- app.PromptResult{FinalText: "Handled supplement."}
+	finishTurn(t, f, suppSess, dispatcher.Key, suppReq.Turn.ID)
 
-	// Another Bot in the EXACT SAME Project must be denied on both work_status and message_work.
-	if _, err := f.send(t, bystander, "check bystander scope"); err != nil {
+	// Another Bot in the same Project must be denied on both tools.
+	byReceipt, err := f.send(t, bystander, "check bystander scope")
+	if err != nil {
 		t.Fatal(err)
 	}
 	bySess := fixtureReceive(t, f.p.sessions)
-	fixtureReceive(t, f.p.sent)
+	byPrompt := fixtureReceive(t, f.p.sent)
 	byTools := bySess.q.Tools.(NativeWork)
+	if bySess.q.Bot.Key != bystander.Key || byPrompt.Turn.ID != byReceipt.ResourceID || byTools.turnID != byReceipt.ResourceID {
+		t.Fatalf("bystander tools belong to %s turn %s, want %s turn %s",
+			bySess.q.Bot.Key.BotID, byTools.turnID, bystander.Key.BotID, byReceipt.ResourceID)
+	}
 	var refused *pa.Failure
 	if _, err := byTools.WorkStatusWithSession(ctx, link.TaskID); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "work_owner" {
 		t.Fatalf("same-project bystander read peer-origin work: %v", err)
@@ -178,15 +199,21 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 	if _, err := byTools.MessageWork(ctx, link.TaskID, "Legacy intrude.", "intrude-2"); !errors.As(err, &refused) || refused.Code != pa.ScopeDenied || refused.Field != "work_owner" {
 		t.Fatalf("same-project bystander messaged legacy peer-origin work: %v", err)
 	}
-	bySess.reply <- app.PromptResult{FinalText: "Denied as expected."}
+	finishTurn(t, f, bySess, bystander.Key, byReceipt.ResourceID)
 
 	// Dispatcher still reads its legacy peer-origin work cleanly in a later turn.
-	if _, err := f.send(t, dispatcher, "check legacy peer task"); err != nil {
+	laterReceipt, err := f.send(t, dispatcher, "check legacy peer task")
+	if err != nil {
 		t.Fatal(err)
 	}
 	dispLater := fixtureReceive(t, f.p.sessions)
-	fixtureReceive(t, f.p.sent)
-	if got, err := dispLater.q.Tools.(NativeWork).WorkStatusWithSession(ctx, link.TaskID); err != nil || got.TaskID != link.TaskID {
+	laterPrompt := fixtureReceive(t, f.p.sent)
+	laterTools := dispLater.q.Tools.(NativeWork)
+	if dispLater.q.Bot.Key != dispatcher.Key || laterPrompt.Turn.ID != laterReceipt.ResourceID || laterTools.turnID != laterReceipt.ResourceID {
+		t.Fatalf("dispatcher tools belong to %s turn %s, want %s turn %s",
+			dispLater.q.Bot.Key.BotID, laterTools.turnID, dispatcher.Key.BotID, laterReceipt.ResourceID)
+	}
+	if got, err := laterTools.WorkStatusWithSession(ctx, link.TaskID); err != nil || got.TaskID != link.TaskID {
 		t.Fatalf("dispatching Bot could not read legacy peer-origin work: %+v %v", got, err)
 	}
 	dispLater.reply <- app.PromptResult{FinalText: "Still readable by dispatcher."}
