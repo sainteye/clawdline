@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isRefusal, RefusalError } from "../../../core/src/refusal.ts"
-import { failureSentence } from "../legacy/js/core/failure-text.js"
+import { failureSentence } from "../lib/failure-text.ts"
 
 test("a nested named refusal stays named instead of becoming unexpected_error", () => {
   const body: unknown = { error: { code: "forbidden", message: "producer prose", request_id: "req-fixture" } }

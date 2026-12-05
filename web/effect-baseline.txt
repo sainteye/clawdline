@@ -14,7 +14,8 @@ web/console/src/Sessions.tsx	17	0	1
 web/console/src/bar/Bar.tsx	9	0	1
 web/console/src/bar/fleet.ts	1	0	0
 web/console/src/bus/use-channel.ts	1	0	0
-web/console/src/cloud/CloudGate.tsx	34	0	8
+web/console/src/cloud/CloudGate.tsx	31	0	8
+web/console/src/cloud/CloudGateCard.tsx	3	0	0
 web/console/src/cloud/CloudSessionSheets.tsx	2	0	0
 web/console/src/cloud/DeviceLimitPanel.tsx	2	0	0
 web/console/src/cloud/FleetInstaBoxWake.tsx	2	0	0
@@ -56,6 +57,7 @@ web/console/src/legacy/projects-bridge.ts	0	1	0
 web/console/src/legacy/voice-bridge.ts	0	1	0
 web/console/src/machine/LocalAPIPerformance.tsx	1	0	1
 web/console/src/machine/MachineDashboard.tsx	2	0	1
+web/console/src/machine/MachineDashboardHost.tsx	1	0	0
 web/console/src/machine/UpdateBanner.tsx	2	0	0
 web/console/src/machine/UpdateChangelog.tsx	1	0	0
 web/console/src/machine/UpdatePanel.tsx	5	0	1
@@ -137,6 +139,7 @@ web/console/src/project-assistants/BotRoster.tsx	3	0	0
 web/console/src/project-assistants/BotSettings.tsx	1	0	0
 web/console/src/project-assistants/BotSidePanel.tsx	3	0	0
 web/console/src/project-assistants/BotTemplate.tsx	1	0	1
+web/console/src/project-assistants/BotToolsSettings.tsx	1	0	0
 web/console/src/project-assistants/BotVoicePanel.tsx	2	0	0
 web/console/src/project-assistants/Bots.tsx	18	0	3
 web/console/src/project-assistants/BotsSettingsModal.tsx	7	0	0
@@ -149,6 +152,7 @@ web/console/src/project-assistants/ChatFind.tsx	3	0	0
 web/console/src/project-assistants/ChatJump.tsx	1	0	0
 web/console/src/project-assistants/ChatModel.tsx	1	0	0
 web/console/src/project-assistants/ChatRows.tsx	2	0	2
+web/console/src/project-assistants/ChatToolEntry.tsx	1	0	0
 web/console/src/project-assistants/Composer.tsx	1	0	0
 web/console/src/project-assistants/ConnectorCredential.tsx	1	0	0
 web/console/src/project-assistants/ContextMenu.tsx	1	0	0
@@ -156,6 +160,7 @@ web/console/src/project-assistants/DecisionCard.tsx	4	0	2
 web/console/src/project-assistants/DevServers.tsx	4	0	0
 web/console/src/project-assistants/DiscoveryEvidence.tsx	1	0	0
 web/console/src/project-assistants/DiscoveryInbox.tsx	1	0	0
+web/console/src/project-assistants/DiscoveryRoundHeading.tsx	1	0	0
 web/console/src/project-assistants/DiscoveryWorkspace.tsx	1	0	0
 web/console/src/project-assistants/ExchangePanel.tsx	4	0	1
 web/console/src/project-assistants/GroupMessageRow.tsx	1	0	0

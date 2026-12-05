@@ -4,7 +4,7 @@ import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import {
-  MAX_BRANCHES, MAX_FILE_LINES, MAX_STATEMENTS, fileProblems, functionProblems, importProblem, isGenerated, loadTypeScript, scanSource,
+  MAX_BRANCHES, MAX_FILE_LINES, MAX_STATEMENTS, fileProblems, functionProblems, importProblem, isGenerated, legacyImportProblems, legacyJsImportTarget, loadTypeScript, scanSource,
 } from "./check-web-code-shape.mjs"
 
 const ts = loadTypeScript(join(dirname(fileURLToPath(import.meta.url)), "..", "web"))
@@ -81,4 +81,35 @@ test("a listed file may shrink but not grow; a new long file and a stale line fa
   assert.match(problems.join("\n"), /names a file that is gone/)
   assert.match(problems.join("\n"), /c\.ts has 1001 lines/)
   assert.deepEqual(tightened, ["a.ts\t1400", "b.ts\t1200"])
+})
+
+test("modern console files cannot add new direct imports into legacy/js/, while legacy/ internals are exempt", () => {
+  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "../legacy/js/view/markdown.js"), "web/console/src/legacy/js/view/markdown.js")
+  assert.equal(legacyJsImportTarget("console/src/legacy/documents-bridge.ts", "./js/core/state.js"), "")
+  assert.equal(legacyJsImportTarget("console/src/legacy/js/view/a.js", "../core/esc.js"), "")
+  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "../lib/markdown.ts"), "")
+  assert.equal(legacyJsImportTarget("console/src/pages/ops.tsx", "../legacy/documents-bridge.ts"), "")
+
+  const { legacyImports } = scan("console/src/pages/ops.tsx", [
+    `import { richText } from "../lib/markdown.ts"`,
+    `import { S } from "../legacy/js/core/state.js"`,
+    `const lazy = () => import("../legacy/js/net/cloud-crypto.js?raw")`,
+  ].join("\n"))
+  assert.deepEqual([...legacyImports].sort(), [
+    "web/console/src/pages/ops.tsx\tweb/console/src/legacy/js/core/state.js",
+    "web/console/src/pages/ops.tsx\tweb/console/src/legacy/js/net/cloud-crypto.js",
+  ])
+
+  const found = new Set([
+    "web/console/src/a.ts\tweb/console/src/legacy/js/core/state.js",
+    "web/console/src/b.ts\tweb/console/src/legacy/js/core/util.js",
+  ])
+  const { problems, tightened } = legacyImportProblems(found, [
+    "web/console/src/a.ts\tweb/console/src/legacy/js/core/state.js",
+    "web/console/src/gone.ts\tweb/console/src/legacy/js/view/markdown.js",
+  ])
+  assert.equal(problems.length, 2, problems.join("\n"))
+  assert.match(problems.join("\n"), /gone\.ts -> web\/console\/src\/legacy\/js\/view\/markdown\.js/)
+  assert.match(problems.join("\n"), /b\.ts adds a new direct import of web\/console\/src\/legacy\/js\/core\/util\.js/)
+  assert.deepEqual(tightened, ["web/console/src/a.ts\tweb/console/src/legacy/js/core/state.js"])
 })

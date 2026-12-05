@@ -1,5 +1,4 @@
 import type {WorkDestination} from "../project-assistants/work-destination"
-import { useModalBackdrop } from "../modal-backdrop.js"
 import { cloudSessionBoardSource, sessionBoardActor } from "../session/SessionBoards.js"
 import { onStatusRefresh } from "../status-refresh.js"
 import { cloudPluginSources } from "../view-plugins/sources.js"
@@ -8,7 +7,6 @@ import { ProjectAssistantRegistry, capturedAssistantRelayFetch, cloudAssistantGr
 import { words as assistantWords } from "../project-assistants/words.js"
 import { errorCode as assistantErrorCode } from "../project-assistants/client.js"
 import { nativePairingAvailable } from "./native-pairing.js"
-import { LocalMachineSetup } from "./LocalMachineSetup.js"
 import { accessProblemAfterRead, readProblemIsTransient, readProblemOffersPairing } from "./state.js"
 import { toast } from "../overlays/toast.js"
 import { CloudReadProblem } from "./CloudReadProblem.js"
@@ -17,7 +15,7 @@ import { useConsoleMachines } from "../pages/refusal-stats/useCloudMachines.js"
 import { readMachineUsage } from "../machine/read.js"
 import { Start } from "../session/Start.js"
 import { SurveyCoordinator } from "../onboarding/Survey.js"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { MachineSheet } from "../pages/devices/AccountMachines.js"
 import { machineManager } from "./machine-manager.js"
 import { createPortal, flushSync } from "react-dom"
@@ -27,22 +25,18 @@ import { sessionAddressChanged } from "../overlays/events.js"
 import { publish } from "../bus/bus.ts"
 import { CLOSE_EXECUTION_CHANGED, COPILOT_FLEET, COPILOT_MACHINES, COPILOT_OPEN, READ_EXECUTION_CHANGED } from "../bus/channels.ts"
 import { useChannel } from "../bus/use-channel.ts"
-import { NAVIGATION_MARK } from "../brand-mark.js"
 import type { ConnectionLight } from "../connection-state.js"
 import * as L from "../legacy/bridge.js"
-import { nextWord, type NextWord } from "../next-strings.js"
-import { focusModalContainer } from "../modal-focus.js"
-import { bootCatalog, catalogWord } from "../catalog.js"
+import { nextWord } from "../next-strings.js"
+import { bootCatalog } from "../catalog.js"
 import { cardsAreFor } from "../session/send.js"
 import { namesSession, sessionFragment, sessionsInFragment } from "../session/address.js"
 import { startedRow } from "../session/started-row.js"
 import {
-  chooseTransport,
   cloudOnboardingMode,
   cloudViewerDeviceMetadata,
   decodePairingInvitation,
   newCloudSession,
-  readCloudConfig,
   type PairingInvitation,
   type CloudClientHandle,
   type CloudConfig,
@@ -53,8 +47,8 @@ import {
 } from "./copied.js"
 import { keepConnectedRecovering, type RecoveringCloudConnection } from "./recovery-line.js"
 import { CARRY_TABLE } from "./carry.js"
-import { afterForget, forgetMachine, honestyIsOurs, type ForgetOutcome } from "./forget.js"
-import { NAME_MAX, renameMachine, type RenameOutcome } from "./rename.js"
+import { afterForget, forgetMachine, type ForgetOutcome } from "./forget.js"
+import { renameMachine, type RenameOutcome } from "./rename.js"
 import { setAccountMachines, setAccountRosterStatus, setMachineForgetting, setMachinePairing } from "../legacy/devices-bridge.js"
 import { setMachineManager } from "./machine-manager.js"
 import { isBoardHash, prepareAllMachinesScope, publishBoardMachineSwitch, selectConsoleMachine } from "./board-machine-switch.js"
@@ -65,13 +59,10 @@ import { IdentityHandoverDialog } from "./health-owner/IdentityHandoverDialog.js
 import { VIEWER_HEALTH_BUILD_FLAG, ViewerHealthLifecycle } from "../health-viewer/lifecycle.js"
 import { machinePaired } from "./pairing-completion.js"
 import { setProjectSyncSeam, syncSeamFor, type SyncClient } from "./project-sync.js"
-import { machinePresentation } from "../legacy/js/session/selection.js"
 import { forgetPersonas } from "../personas.js"
 import { forgetSkillFeeds } from "../session/skill-feed.js"
 import { clearPersonaDisplayCache } from "./persona-cache.js"
-import { accountMachineForConfirmation, accountMachineRoster, devicesPageRows, machineIdentityFacts, sessionsFact, withAccountNames, withAccountRegistrations, type AccountName } from "./unpaired-rows.js"
-import { machineSeenWord } from "./machine-seen.js"
-import { MachinePlatformIcon } from "./MachinePlatformIcon.js"
+import { accountMachineForConfirmation, accountMachineRoster, devicesPageRows, machineIdentityFacts, withAccountNames, withAccountRegistrations, type AccountName } from "./unpaired-rows.js"
 import { PairingRun, dropInvitation, pairingEnding, watchInvitations, type OpenedPairing, type PendingOffer, type PairStart, type PairState } from "./pair.js"
 import {
   browserPendingPairings,
@@ -80,12 +71,10 @@ import {
   resumePendingPairing,
 } from "./pair-pending.js"
 import { readPairProgress, writePairProgress, type PairHelperFollow, type PairProgress, type PairProgressStatus } from "./pair-progress.js"
-import { PairingOverlay, PairingProgressButton, type PairDevice, type PairRequest, type PairTarget } from "./PairPanel.js"
+import { PairingOverlay, PairingProgressButton, type PairRequest, type PairTarget } from "./PairPanel.js"
 import { useEvery } from "../reads/hooks.js"
-import { FleetUpdateRow } from "./FleetUpdateRow.js"
 import { FleetUpdateNotice } from "./FleetUpdateNotice.js"
 import { readPairAgentComparison, type PairAgentProgress, type PairAgentReply } from "./pair-agent.js"
-import { DeviceLimitPanel } from "./DeviceLimitPanel.js"
 import { readThroughRelay, setCloudConnectionRetry } from "./install.js"
 import { setTerminalHost } from "./terminal-host.js"
 import { clearTerminalCloseStates } from "./terminal-close-state.js"
@@ -94,14 +83,13 @@ import { machineForAddress } from "./document-target.js"
 import { openingFor } from "./opening.js"
 import { toolMovesConsole } from "./machine-tool.js"
 import { CloudAccountContext } from "./account-context.js"
-import { machinesByCapability, needsMachinePairing, reportsMachinePresence, watchStoredMachinePairings } from "./machine-access.js"
+import { machinesByCapability, reportsMachinePresence, watchStoredMachinePairings } from "./machine-access.js"
 import { answerSchedulePresence, fleetReaderMachine, publishScheduleFleet, type ScheduleMachine } from "./schedule-machines.js"
-import { bundledCatalog, catalogURL } from "./strings.js"
+import { catalogURL } from "./strings.js"
 import { RelayReader, machineApp, machineDescribed, presentsEvery } from "./relay-reader.js"
 import { OPENED_ROW_QUIET_MS, openedRowShow } from "./opened-row.js"
 import { FleetSessionList, type MachineToolbarAction } from "./FleetSessionList.js"
-import { CarrierDot } from "./CarrierDot.js"
-import { carrierReading, machineLight, type CarrierReading } from "./carrier-state.js"
+import { carrierReading, type CarrierReading } from "./carrier-state.js"
 import { CloudSessionSheets, type PendingMachineAction } from "./CloudSessionSheets.js"
 import { PeerAccessPage } from "./PeerAccessPage.js"
 import { fleetMachineOffline, copilotFleetRows, destinationAvailable, destinationFragment, destinationFromFragment, destinationKey, fleetRowTitle,
@@ -121,214 +109,27 @@ import {
   screenAfterConnected,
   type AccessProblem,
   type MachineListState,
-  type RetryReason,
 } from "./state.js"
 import "./cloud.css"
+import { GateCard } from "./CloudGateCard.js"
+import { CloudMachineSwitcher } from "./CloudMachineSwitcher.js"
+import {
+  CHOSEN,
+  MACHINE_PRESENCE_RECHECK_MS,
+  PENDING_TOOL,
+  READ_PROBLEM_SHOW_AFTER_MS,
+  SIGNED_IN,
+  catalog,
+  fleetDetailAnswer,
+  pairDevice,
+  pendingMachineTool,
+  platformWord,
+  present,
+  readDeclaration,
+  type Screen,
+} from "./cloud-gate-helpers.js"
 import { attentionWatch, type Attention } from "./admin/health/attention.js"
-import { ControlIcon } from "../ui/ControlIcon.js"
-/** How long a read problem must last before the banner names it. */
-const READ_PROBLEM_SHOW_AFTER_MS = 8_000
-
-/**
- * What stands in front of the console when the build says it is Clawdline
- * Cloud's: this browser's account, then the machines on it, then one of them.
- *
- * The order is the Swift console's (`main.js`, the `transportKind === "cloud"`
- * branch), and so is every decision in it, because they are its copied modules
- * making them: `CloudViewerSession` checks the cookie session, registers the
- * device key, reads the capabilities and mints the relay token; `keepConnected`
- * holds the line and says what state it is in. This file only draws those
- * states and, once there is a line, lets a person pick the machine the console
- * then reads (`relay-reader.ts`).
- *
- * Pairing a machine with this browser happens here too, where a machine this
- * browser cannot read is met: on its row, on a Devices card, on the door of a
- * browser that holds no key yet, and from a machine's own pairing link
- * (`pair.ts`, `PairPanel.tsx`). So is freeing a viewer-device slot when the
- * account has none left: the card lists the devices using them and removes one
- * under the fresh login ticket, then signs in again (`device-limit.ts`,
- * `DeviceLimitPanel.tsx`). Acting on the
- * machine — sending, answering, starting, ending — goes through the same seam
- * as reading it (`relay-writer.ts`).
- */
-
-export type Declared =
-  | { kind: "cloud"; config: CloudConfig }
-  | { kind: "blocked"; config: CloudConfig }
-  | { kind: "misdeclared"; reason: string }
-
-/**
- * The build's declaration, checked as the Swift console checks its own
- * (`readCloudConfig`, `chooseTransport`). A declaration that cannot be used is
- * refused on the screen rather than quietly becoming a console for a daemon
- * that is not there.
- */
-export function readDeclaration(declared: string): Declared {
-  let raw: unknown
-  try {
-    raw = JSON.parse(declared)
-  } catch {
-    return { kind: "misdeclared", reason: "not JSON" } // refusal-ok: a build declaration that will not parse carries no code; this names the reason itself
-  }
-  let config: CloudConfig | null
-  try {
-    config = readCloudConfig({ __clawdlineCloud: raw })
-  } catch (error) {
-    return { kind: "misdeclared", reason: error instanceof Error ? error.message : String(error) }
-  }
-  if (!config) return { kind: "misdeclared", reason: "empty" }
-  return chooseTransport({ mock: false, origin: location.origin, config }) === "cloud"
-    ? { kind: "cloud", config }
-    : { kind: "blocked", config }
-}
-
-/**
- * Why this Session's conversation is not on screen, and what the person can do
- * about it. One place decides both, so no caller invents a sentence of its own.
- *
- * Each sentence names the machine holding the Session — not this browser and
- * not Cloud — because "this machine cannot read it yet" left a person with no
- * way to tell whose version was wrong or what to update. A reason that may
- * pass on a second look carries the press that looks again; a replaced
- * execution carries the one that opens the execution now running, and a
- * Session that is gone carries the one that puts it away.
- */
-function fleetDetailAnswer(reason: Extract<SessionContent, { kind: "unavailable" }>["reason"] | "no_row",
-  machine: string, running: SessionDestination | null,
-  presses: { open: (target: SessionDestination) => void; close: () => void; again: () => void }): FleetDetailProblem {
-  const again = { label: nextWord("cloudAllTryAgain"), run: presses.again }
-  switch (reason) {
-    case "changed": return running
-      ? { text: nextWord("cloudAllChanged", { machine }),
-        action: { label: nextWord("cloudAllOpenCurrent"), run: () => presses.open(running) } }
-      : { text: nextWord("cloudAllGone", { machine }),
-        action: { label: nextWord("cloudAllCloseGone"), run: presses.close } }
-    // The conversation was read; what is missing is the Session's own rich
-    // row, which only its machine publishes.
-    case "no_row": return { text: nextWord("cloudAllNoRow", { machine }), action: again }
-    case "no_permission": return { text: nextWord("cloudAllContentNoPermission", { machine }) }
-    case "old_version": return { text: nextWord("cloudAllContentOldVersion", { machine }) }
-    case "unconfirmed": return { text: nextWord("cloudAllUnconfirmed", { machine }), action: again }
-    case "offline": return { text: nextWord("cloudAllOffline") }
-    case "stale": return { text: nextWord("cloudAllStaleSource"), action: again }
-    default: return { text: nextWord("cloudAllContentUnknown"), action: again }
-  }
-}
-
-type Screen =
-  | { at: "install" }
-  | { at: "checking" }
-  | { at: "sign_in"; url: string }
-  | { at: "pairing"; account: string }
-  | { at: "device_limit"; tier: string; limit: number | null }
-  | { at: "retrying"; reason: RetryReason; seconds: number }
-  | { at: "failed"; code: string }
-  | { at: "roster_failed" }
-  | { at: "revoked"; url: string }
-  | { at: "machines" }
-  | { at: "console" }
-  | { at: "blocked"; origin: string }
-  | { at: "misdeclared"; reason: string }
-
-/** The machine a tab chose, so a reload reads the same one. Per account, per tab. */
-/**
- * Which pairing way the card leads with. The Home Screen app and a phone
- * browser scan the machine's QR inside the page; anything else is a computer,
- * which copies a code to paste on the machine. An iPhone's Safari never gets
- * here: it is sent to install the Home Screen app first.
- */
-function pairDevice(): PairDevice {
-  if (cloudOnboardingMode(window) === "pwa") return "app"
-  return cloudViewerDeviceMetadata(window).kind === "android" ? "phone" : "desktop"
-}
-
-const CHOSEN = "clawdline.cloud.machine:"
-/**
- * A toolbar press that a reload used to be in the middle of.
- *
- * Nothing writes this any more: naming a machine no longer reloads the page
- * (`pointAt`). It is still read, and cleared, so a press made in a tab still
- * running the build that did reload is honoured once after this one replaces
- * it, instead of waiting in storage for the rest of the tab's life.
- */
-const PENDING_TOOL = "clawdline.cloud.pending-session-tool"
-
-function pendingMachineTool(): PendingMachineAction | null {
-  try {
-    const value = JSON.parse(sessionStorage.getItem(PENDING_TOOL) ?? "null") as PendingMachineAction | null
-    return value && typeof value.machineID === "string" &&
-      ["terminal", "voice", "work", "start", "start_terminal"].includes(value.action) &&
-      Number.isFinite(value.at) && Math.abs(Date.now() - value.at) <= 30_000 ? value : null
-  } catch { return null }
-}
-
-/**
- * How often the machine list is worked out again while some machine on it is
- * current, so one that goes quiet turns offline within this of the roster's
- * own five-minute window (`cloud-client.js` `MACHINE_INVENTORY_FRESH_MS`).
- */
-const MACHINE_PRESENCE_RECHECK_MS = 30_000
-
-/** The screens on which this browser is signed in with a device key, so a pairing can start. */
-const SIGNED_IN = new Set<Screen["at"]>(["machines", "console", "pairing"])
-
-/** The copied presentation of a machine the account names (`selection.js`), so it reads like any other row. */
-function present(id: string, name: string, platform: string) {
-  const shown = (machinePresentation as (value: unknown, copy: unknown) => { name: string; label: string; kind: string })(
-    { id, machineName: name, machinePlatform: platform },
-    L.strings,
-  )
-  return { name: shown.name, label: shown.label, kind: shown.kind }
-}
-
-/** A platform word only when this browser or the account actually supplied one. */
-function platformWord(platform: ReturnType<typeof machineIdentityFacts>["platform"]): string {
-  switch (platform) {
-    case "macos":
-      return nextWord("cloudMachinePlatformMac")
-    case "linux":
-      return nextWord("cloudMachinePlatformLinux")
-    case "linux_aws":
-      return nextWord("cloudMachinePlatformLinuxAWS")
-    default:
-      return nextWord("cloudMachinePlatformUnknown")
-  }
-}
-
-/** Each fact has a separate witness; a relay login never implies pairing or permission. */
-function machineAccessFacts(machine: CloudMachine): string[] {
-  const online = machine.freshness === "current"
-  const paired = machine.pairing === "paired"
-  const operation = paired && online && machine.operationAllowed === true
-  const reason: NextWord = !paired
-    ? machine.pairing === "unknown" ? "cloudAccessPairUnknown" : "cloudAccessPairRequired"
-    : !online
-      ? machine.freshness === "unknown" ? "cloudAccessOnlineUnknown" : "cloudAccessOffline"
-      : machine.operationAllowed === false
-        ? "cloudAccessCommandsOff"
-        : "cloudAccessCommandsUnknown"
-  return [
-    nextWord("cloudAccessSignedIn"),
-    nextWord(online ? "cloudAccessOnline" : machine.freshness === "stale" ? "cloudAccessOffline" : "cloudAccessOnlineUnknown"),
-    nextWord(paired ? "cloudAccessPaired" : machine.pairing === "not_paired" ? "cloudAccessNotPaired" : "cloudAccessPairUnknown"),
-    nextWord(paired ? "cloudAccessCanView" : "cloudAccessCannotView"),
-    nextWord(operation ? "cloudAccessCanOperate" : "cloudAccessCannotOperate", operation ? undefined : { reason: nextWord(reason) }),
-  ]
-}
-
-/**
- * The build's own catalog for this browser (`cloud/strings.ts`).
- *
- * It used to return `{}` for a browser whose language matched no declared
- * alias, and a declaration may carry no aliases at all — `strings` is optional
- * in `readCloudConfig`. Both are the same silence: `applyStrings` takes no
- * `lang` from an empty object, the document keeps the one it shipped with, and
- * the whole hosted console is English for somebody whose Mac is not. So there
- * is a default now, and it is the daemon's own (`DEFAULT_TAG`).
- */
-async function catalog(config: CloudConfig): Promise<Record<string, string>> {
-  return bundledCatalog(config, navigator.languages ?? [navigator.language], document.baseURI)
-}
+export { readDeclaration, type Declared } from "./cloud-gate-helpers.js"
 
 export function CloudGate({ declared, sessionSource = null }: { declared: string; sessionSource?: SessionProjectionSource | null }) {
   const transport = useMemo(() => readDeclaration(declared), [declared])
@@ -2073,134 +1874,32 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   // Switching is an in-place header choice; the full machine screen remains
   // one explicit step away for pairing, renaming and forgetting.
   const aside = (light: ConnectionLight) => named && (
-    <div className="cloud-switcher" ref={switcherRef}>
-      <button
-        className="cloud-switch"
-        id="cloud-switch"
-        type="button"
-        data-state={fleetScope ? "unknown" : light.state}
-        // Down, the light's own tip says "press to retry", which this press
-        // does not do; the retry is in the menu.
-        title={
-          (fleetScope ? nextWord("cloudAllMachines") : named.label || named.id) +
-          " · " +
-          (fleetScope ? nextWord("cloudMachinesLede") : light.label) +
-          (!fleetScope && light.state === "live" ? " — " + light.tip : "") +
-          " · " +
-          nextWord("cloudSwitch")
+    <CloudMachineSwitcher
+      named={named}
+      light={light}
+      fleetScope={fleetScope}
+      reading={reading}
+      switcherOpen={switcherOpen}
+      dashboardPicker={dashboardPicker}
+      quickMachines={quickMachines}
+      quickUnpaired={quickUnpaired}
+      switcherRef={switcherRef}
+      switchButtonRef={switchButtonRef}
+      carrierOf={carrierOf}
+      onToggleSwitcher={() => {
+        if (switcherOpen) closeSwitcher()
+        else {
+          switchOpener.current = switchButtonRef.current
+          setDashboardPicker(false)
+          setSwitcherOpen(true)
         }
-        aria-haspopup="dialog"
-        aria-expanded={switcherOpen}
-        aria-controls="cloud-quick-machines"
-        ref={switchButtonRef}
-        onClick={() => {
-          if (switcherOpen) closeSwitcher()
-          else {
-            switchOpener.current = switchButtonRef.current
-            setDashboardPicker(false)
-            setSwitcherOpen(true)
-          }
-        }}
-      >
-        <span className="dot" aria-hidden="true" />
-        <span className="cloud-switch-name">{fleetScope ? nextWord("cloudAllMachines") : named.name || named.label || named.id}</span>
-        {/* Drawn, not typed: "⌄" sits at the bottom of its font box, so the
-            text glyph hung low beside the name and high once turned over. */}
-        <svg className="cloud-switch-chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-          <path d="m3 4.5 3 3 3-3" />
-        </svg>
-      </button>
-      <div
-          data-open={switcherOpen}
-          inert={!switcherOpen}
-          aria-hidden={!switcherOpen}
-          className="cloud-switch-menu"
-          id="cloud-quick-machines"
-          role="dialog"
-          aria-label={dashboardPicker ? catalogWord("literal", "b9fcf1d5c799") : nextWord("cloudSwitch")}
-        >
-          <div className="cloud-switch-conn" data-state={fleetScope ? "unknown" : light.state}>
-            <span className="dot" aria-hidden="true" />
-            <span className="cloud-switch-conn-word">{fleetScope ? nextWord("cloudAllMachines") : light.label}</span>
-            {fleetScope ? null : light.state === "live" ? (
-              <span className="cloud-switch-conn-tip">{light.tip}</span>
-            ) : (
-              <button type="button" className="cloud-switch-retry" onClick={light.onRetry}>
-                {nextWord("cloudConnRetry")}
-              </button>
-            )}
-          </div>
-          <p className="cloud-switch-title">{nextWord("cloudMachinesLede")}</p>
-          <div className="cloud-switch-options">
-            {!dashboardPicker && quickMachines.length >= 2 && <button type="button" className="cloud-switch-option"
-              data-current={fleetScope ? "true" : undefined}
-              onClick={openAllSessions}>{nextWord("cloudAllMachines")}</button>}
-            {quickMachines.map((machine) => {
-              const current = !fleetScope && machine.id === reading
-              const identity = machineIdentityFacts(machine)
-              const carrier = machineLight(machine.freshness, carrierOf(machine.id))
-              return (
-                <button
-                  type="button"
-                  className="cloud-switch-option"
-                  data-current={current ? "true" : undefined}
-                  data-machine={machine.id}
-                  key={machine.id}
-                  onClick={() => switchMachine(machine)}
-                >
-                  {/* This row is a button whose name is its own content, so the
-                      dot's sentence belongs in it. */}
-                  <span className="cloud-switch-option-name">
-                    {carrier && <CarrierDot reading={carrier} machine={machine.name || machine.label || machine.id} spoken />}
-                    {machine.name || machine.label || machine.id}</span>
-                  <span className="cloud-switch-option-platform">{platformWord(identity.platform)}</span>
-                  {current && <span className="cloud-switch-current">{nextWord("cloudCurrentMachine")}</span>}
-                </button>
-              )
-            })}
-          </div>
-          {quickUnpaired.length > 0 && (
-            <>
-              <p className="cloud-switch-title">{nextWord("cloudSwitchUnpaired")}</p>
-              <div className="cloud-switch-options" id="cloud-quick-unpaired">
-                {quickUnpaired.map((machine) => {
-                  const name = machine.name || machine.label || machine.id
-                  const identity = machineIdentityFacts(machine)
-                  return (
-                    <div className="cloud-switch-option" data-unpaired="true" data-machine={machine.id} key={machine.id}>
-                      <span className="cloud-switch-option-name">{name}</span>
-                      <button
-                        type="button"
-                        className="cloud-pair cloud-switch-pair"
-                        data-pair={machine.id}
-                        title={nextWord("cloudPairOne", { machine: name })}
-                        aria-label={nextWord("cloudPairOne", { machine: name })}
-                        onClick={() => {
-                          closeSwitcher()
-                          openPairing({ id: machine.id, name })
-                        }}
-                      >
-                        {nextWord("cloudPair")}
-                      </button>
-                      <span className="cloud-switch-option-platform">{platformWord(identity.platform)}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            </>
-          )}
-          <button
-            type="button"
-            className="cloud-switch-manage"
-            onClick={() => {
-              closeSwitcher()
-              leave()
-            }}
-          >
-            {nextWord("cloudManageMachines")}
-          </button>
-        </div>
-    </div>
+      }}
+      onCloseSwitcher={closeSwitcher}
+      onOpenAllSessions={openAllSessions}
+      onSwitchMachine={switchMachine}
+      onOpenPairing={openPairing}
+      onManageMachines={leave}
+    />
   )
   const readPairAgentStatus = useCallback(async (helper: string, task: string): Promise<PairAgentProgress> => {
     const request = client.current?._machineRequestAs
@@ -2550,674 +2249,3 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   )
 }
 
-function GateCard(props: {
-  screen: Screen
-  who: { account: string; device: string } | null
-  machineList: MachineListState
-  updateClient: CloudClientHandle | null
-  onRetryMachineList: () => void
-  onSignIn: () => void
-  problem: AccessProblem | null
-  onChoose: (machine: CloudMachine) => void
-  onRetry: () => void
-  /** The session that met the device limit, whose login ticket may still free a slot. */
-  recovery: RecoverableCloudSession | null
-  asking: CloudMachine | null
-  forgetting: boolean
-  forgotten: readonly string[]
-  told: { machine: string; outcome: ForgetOutcome } | null
-  reading: string | null
-  onAsk: (machine: CloudMachine | null) => void
-  onForget: (machine: CloudMachine) => void
-  onLeave: () => void
-  onCloseMachinePicker: () => void
-  naming: CloudMachine | null
-  renaming: boolean
-  renamed: { machine: string; outcome: RenameOutcome } | null
-  onName: (machine: CloudMachine | null) => void
-  onRename: (machine: CloudMachine, name: string) => void
-  pairingProgress?: ReactNode
-  onPair: (machine: PairTarget | null) => void
-}) {
-  const { screen, who, machineList, updateClient, onRetryMachineList, onSignIn, problem, onChoose, onRetry, recovery } = props
-  const { asking, forgetting, forgotten, told, reading, onAsk, onForget, onLeave, onCloseMachinePicker } = props
-  const { naming, renaming, renamed, onName, onRename, pairingProgress, onPair } = props
-  const mark = useRef<HTMLCanvasElement>(null)
-  const card = useRef<HTMLDivElement>(null)
-  const cancel = useRef<HTMLButtonElement>(null)
-  const go = useRef<HTMLButtonElement>(null)
-  // Which machine row has its details and rare actions (rename, remove) open.
-  const [moreFor, setMoreFor] = useState<string | null>(null)
-  useLayoutEffect(() => {
-    L.paintIcon(mark.current, NAVIGATION_MARK, 3)
-  }, [])
-  useLayoutEffect(() => {
-    if (asking) focusModalContainer(card.current)
-  }, [asking])
-  const nameCancel = useRef<HTMLButtonElement>(null)
-  const nameGo = useRef<HTMLButtonElement>(null)
-  const [typed, setTyped] = useState("")
-  useLayoutEffect(() => {
-    if (!naming) return
-    setTyped(naming.name || "")
-    focusModalContainer(card.current)
-  }, [naming])
-  const T = L.strings
-  // The question belongs to the list it was asked from. A line that drops
-  // while it is open puts its own screen back, rather than leaving an
-  // irreversible button over a card that is now saying something else.
-  const question = asking && screen.at === "machines" ? asking : null
-  const nameQuestion = !question && naming && screen.at === "machines" ? naming : null
-  const open = question ? "forget" : nameQuestion ? "rename" : screen.at
-  const backdrop = useModalBackdrop(() => {
-    if (open === "machines" && reading && !forgotten.includes(reading)) onCloseMachinePicker()
-  })
-  return (
-    <div className="door" data-step="cloud" data-cloud-screen={open} {...backdrop}>
-      <div
-        className="door-card"
-        ref={card}
-        role={question || nameQuestion ? "alertdialog" : "dialog"}
-        aria-modal="true"
-        aria-label="clawdline"
-        aria-busy={forgetting || renaming ? "true" : undefined}
-        aria-describedby={question ? "cloud-forget-say" : nameQuestion ? "cloud-rename-say" : undefined}
-      >
-        <div className="door-head">
-          <canvas ref={mark} />
-          <b>clawdline</b>
-          {pairingProgress}
-        </div>
-        <section data-step="cloud">
-          {question ? (
-            forgetQuestion(question)
-          ) : nameQuestion ? (
-            renameQuestion(nameQuestion)
-          ) : (
-            body()
-          )}
-        </section>
-      </div>
-    </div>
-  )
-
-  /**
-   * The question, in place of the list rather than stacked over it — one
-   * dialog on screen at a time, the rule `#schedule-delete-confirm` follows
-   * over `#schedule-form`, so cancelling leaves the list exactly as it was.
-   *
-   * It names the machine, says what does not come back, says what forgetting a
-   * machine that is reporting in right now does to it, and says the one thing
-   * the control plane is careful to say about a revoke: routing stops, the
-   * ciphertext somebody already recorded does not. That sentence is here,
-   * before the button, because after it is too late to decide anything with.
-   */
-  function forgetQuestion(machine: CloudMachine) {
-    const name = machine.name || machine.label || machine.id
-    return (
-      <div
-        className="cloud-forget-ask"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault()
-            if (!forgetting) onAsk(null)
-            return
-          }
-          if (event.key !== "Tab") return
-          // The two answers are the whole dialog; tab wraps between them
-          // (`input/action-confirm.js`'s trap).
-          const ends = [cancel.current, go.current].filter(Boolean) as HTMLButtonElement[]
-          if (ends.length < 2) return
-          const edge = event.shiftKey ? ends[0] : ends[ends.length - 1]
-          if (document.activeElement !== edge) return
-          event.preventDefault()
-          ;(event.shiftKey ? ends[ends.length - 1] : ends[0]).focus({ preventScroll: true })
-        }}
-      >
-        <p className="lede">{nextWord("cloudForgetTitleShort", { machine: name })}</p>
-        <p className="say" id="cloud-forget-say">{nextWord("cloudForgetAskShort")}</p>
-        <details className="cloud-detail">
-          <summary>{nextWord("cloudForgetDetails")}</summary>
-          <p>
-            {nextWord("cloudForgetAsk", { machine: name })}
-            {"\n"}
-            {machine.freshness === "current"
-              ? nextWord("cloudForgetAskCurrent")
-              : machine.freshness === "stale"
-                ? nextWord("cloudForgetAskStale")
-                : nextWord("cloudForgetAskUnknown")}
-            {"\n"}
-            {nextWord("cloudForgetHonest")}
-          </p>
-        </details>
-        <div className="buttons">
-          <button
-            className="chip"
-            id="cloud-forget-cancel"
-            type="button"
-            ref={cancel}
-            disabled={forgetting}
-            onClick={() => onAsk(null)}
-          >
-            {T.webCancel}
-          </button>
-          <button
-            className="chip confirm-go"
-            id="cloud-forget-go"
-            type="button"
-            ref={go}
-            disabled={forgetting}
-            onClick={() => onForget(machine)}
-          >
-            {forgetting ? nextWord("cloudForgetting", { machine: name }) : nextWord("cloudForgetGoShort")}
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  /**
-   * The rename question, in place of the list as the forget question is.
-   *
-   * It names the machine, says who sees the new name, and says the one thing
-   * this console knows that the route does not mention: the list on this
-   * screen is not the control plane's, so a rename that worked will not show
-   * here until that machine reports in again. That is said before the button,
-   * because afterwards it reads as an excuse.
-   */
-  function renameQuestion(machine: CloudMachine) {
-    const name = machine.name || machine.label || machine.id
-    return (
-      <form
-        className="cloud-rename-ask"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (!renaming) onRename(machine, typed)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault()
-            if (!renaming) onName(null)
-          }
-        }}
-      >
-        <p className="lede">{nextWord("cloudRenameTitle", { machine: name })}</p>
-        <p className="say" id="cloud-rename-say">
-          {nextWord("cloudRenameAsk", { machine: name })}
-          {"\n"}
-          {nextWord("cloudRenameLater")}
-        </p>
-        <label htmlFor="cloud-rename-name">{nextWord("cloudRenameField")}</label>
-        <input
-          id="cloud-rename-name"
-          type="text"
-          value={typed}
-          maxLength={NAME_MAX}
-          disabled={renaming}
-          autoComplete="off"
-          onChange={(event) => setTyped(event.target.value)}
-        />
-        <div className="buttons">
-          <button
-            className="chip"
-            id="cloud-rename-cancel"
-            type="button"
-            ref={nameCancel}
-            disabled={renaming}
-            onClick={() => onName(null)}
-          >
-            {T.webCancel}
-          </button>
-          <button
-            className="chip"
-            id="cloud-rename-go"
-            type="submit"
-            ref={nameGo}
-            disabled={renaming || !typed.trim() || typed.trim() === (machine.name || "")}
-          >
-            {renaming ? nextWord("cloudRenaming", { machine: name }) : nextWord("cloudRename")}
-          </button>
-        </div>
-      </form>
-    )
-  }
-
-  /**
-   * What the account answered about the last machine this tab tried to rename.
-   *
-   * `blank` and `too_long` never reached the network and say so by naming the
-   * bound rather than the account; the other three are the account's own three
-   * different answers, and the last of them says it is not an answer.
-   */
-  function renameOutcome() {
-    if (!renamed) return null
-    const machine = renamed.machine
-    const outcome = renamed.outcome
-    if (outcome.kind === "renamed") {
-      return (
-        <p className="say" id="cloud-rename-told" data-rename-outcome="renamed">
-          {nextWord("cloudRenamed", { machine, name: outcome.name })}
-          {"\n"}
-          {nextWord("cloudRenameLater")}
-        </p>
-      )
-    }
-    if (outcome.kind === "blank") return null
-    if (outcome.kind === "too_long") {
-      return (
-        <p className="say" id="cloud-rename-told" data-rename-outcome="too_long">
-          {nextWord("cloudRenameTooLong", { max: outcome.max })}
-        </p>
-      )
-    }
-    const word =
-      outcome.kind === "refused"
-        ? "cloudRenameRefused"
-        : outcome.kind === "absent"
-          ? "cloudRenameAbsent"
-          : "cloudRenameUnreadable"
-    return (
-      <p className="say" id="cloud-rename-told" data-rename-outcome={outcome.kind}>
-        {nextWord(word, { machine, code: outcome.code })}
-      </p>
-    )
-  }
-
-  /**
-   * What the account answered about the last machine this tab tried to forget.
-   *
-   * Four answers, and three of them are different words on purpose: refused,
-   * no such machine, and could not be read. The last one is the only one that
-   * does not say what happened, and it says that.
-   */
-  function forgetOutcome() {
-    if (!told) return null
-    const machine = told.machine
-    const outcome = told.outcome
-    if (outcome.kind === "forgotten") {
-      return (
-        <div className="cloud-forget-told" data-forget-outcome="forgotten">
-          <p className="say calm" id="cloud-forget-told" role="status">{nextWord("cloudForgottenShort", { machine })}</p>
-          <details className="cloud-detail">
-            <summary>{nextWord("cloudForgetDetails")}</summary>
-            {/* Our own sentence while the route still answers the two words it
-                was written against; the route's own note when it answered
-                something else; and, when the answer to a revoke that did happen
-                could not be read at all, neither. */}
-            <p>
-              {honestyIsOurs(outcome)
-                ? nextWord("cloudForgetHonest")
-                : outcome.note
-                  ? nextWord("cloudForgetSaid", { note: outcome.note })
-                  : nextWord("cloudForgetHonestUnread")}
-            </p>
-          </details>
-        </div>
-      )
-    }
-    const word =
-      outcome.kind === "refused"
-        ? "cloudForgetRefused"
-        : outcome.kind === "absent"
-          ? "cloudForgetAbsent"
-          : "cloudForgetUnreadable"
-    return (
-      <p className="say" id="cloud-forget-told" data-forget-outcome={outcome.kind}>
-        {nextWord(word, { machine, code: outcome.code })}
-      </p>
-    )
-  }
-
-  function body() {
-    switch (screen.at) {
-      case "checking":
-        return (
-          <div className="cloud-opening" role="status" aria-live="polite">
-            <span className="cloud-opening-ring" aria-hidden="true" />
-            <p>{nextWord("cloudChecking")}</p>
-          </div>
-        )
-      case "install":
-        return (
-          <>
-            <p className="lede">{nextWord("cloudInstallTitle")}</p>
-            <p className="fine">{nextWord("cloudInstallBenefit")}</p>
-            <ol className="cloud-home-steps">
-              <li>
-                <b aria-hidden="true">1</b>
-                <span>{nextWord("cloudInstallStep1")}</span>
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12M8 7l4-4 4 4" /><rect x="5" y="10" width="14" height="11" rx="2" /></svg>
-              </li>
-              <li>
-                <b aria-hidden="true">2</b>
-                <span>{nextWord("cloudInstallStep2")}</span>
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M12 8v8M8 12h8" /></svg>
-              </li>
-              <li><b aria-hidden="true">3</b><span>{nextWord("cloudInstallStep3")}</span></li>
-            </ol>
-            <details className="cloud-detail">
-              <summary>{nextWord("cloudInstallWhy")}</summary>
-              <p>{nextWord("cloudInstallWhyBody")}</p>
-            </details>
-          </>
-        )
-      case "sign_in":
-        return (
-          <>
-            <p className="lede">{nativePairingAvailable() ? catalogWord("browserPairing", "appSignInTitle") : nextWord("cloudSignInLede")}</p>
-            <p className="fine">{nativePairingAvailable() ? catalogWord("browserPairing", "appSignInHint") : nextWord("cloudSignInFine")}</p>
-            <button className="go" type="button" id="cloud-sign-in" onClick={() => location.assign(screen.url)}>
-              {T.webPlanSignIn}
-            </button>
-          </>
-        )
-      case "revoked":
-        return (
-          <>
-            <p className="fine">{nextWord("cloudRevoked")}</p>
-            <button className="go" type="button" onClick={() => location.assign(screen.url)}>
-              {T.webPlanSignIn}
-            </button>
-          </>
-        )
-      case "pairing":
-        return (
-          <>
-            <p className="lede">{nativePairingAvailable() ? catalogWord("browserPairing", "appAccessTitle") : nextWord("cloudConnectLede")}</p>
-            <p className="fine">{nativePairingAvailable() ? catalogWord("browserPairing", "appSignInHint") : nextWord("cloudConnectFine")}</p>
-            <LocalMachineSetup onPair={onPair}>
-              <button className="go" type="button" id="cloud-pair-start" onClick={() => onPair(null)}>
-                {catalogWord("browserPairing", nativePairingAvailable() ? "pairApp" : "startBrowser")}
-              </button>
-            </LocalMachineSetup>
-            <p className="fine cloud-account-line">{nextWord("cloudMachinesAccount", { account: screen.account })}</p>
-          </>
-        )
-      case "device_limit":
-        return (
-          <DeviceLimitPanel
-            session={recovery}
-            tier={screen.tier}
-            limit={screen.limit}
-            onContinue={onRetry}
-            signInLabel={T.webPlanSignIn}
-          />
-        )
-      case "retrying":
-        return (
-          <>
-            <p className="lede cloud-retrying-lede">
-              <span className="cloud-opening-ring" aria-hidden="true" />
-              {nextWord("cloudRetryingPlain")}
-            </p>
-            <p className="say calm" role="status">
-              {screen.reason.kind === "browser_offline"
-                ? nextWord("cloudRetryingBrowserOffline", { seconds: screen.seconds })
-                : nextWord("cloudRetryingIn", { seconds: screen.seconds })}
-            </p>
-            <button className="chip cloud-retry-now" type="button" onClick={onRetry}>
-              {nextWord("cloudRetryNow")}
-            </button>
-            {screen.reason.kind === "named" && (
-              <details className="cloud-detail">
-                <summary>{nextWord("cloudErrorDetails")}</summary>
-                <span className="cloud-detail-code">{screen.reason.code}</span>
-              </details>
-            )}
-          </>
-        )
-      case "failed":
-        return (
-          <>
-            <p className="say">{nextWord("cloudFailedPlain")}</p>
-            <button className="go" type="button" onClick={onRetry}>
-              {nextWord("cloudRetry")}
-            </button>
-            <details className="cloud-detail">
-              <summary>{nextWord("cloudErrorDetails")}</summary>
-              <span className="cloud-detail-code">{screen.code}</span>
-            </details>
-          </>
-        )
-      case "roster_failed":
-        return (
-          <>
-            <p className="say">{nextWord("cloudRosterFailed")}</p>
-            <button className="go" type="button" onClick={onRetry}>
-              {nextWord("cloudRetry")}
-            </button>
-          </>
-        )
-      case "blocked":
-        return <p className="say">{nextWord("cloudBlocked", { origin: screen.origin, here: location.origin })}</p>
-      case "misdeclared":
-        return <p className="say">{nextWord("cloudMisdeclared", { reason: screen.reason })}</p>
-      case "machines":
-        const machines = machineList.phase === "ready" ? machineList.machines : null
-        return (
-          <>
-            <p className="lede">{nextWord(machineList.phase === "empty_authoritative" ? "cloudConnectLede" : "cloudMachinesLede")}</p>
-            {who && machineList.phase !== "empty_authoritative" &&
-              <p className="fine">{nextWord("cloudMachinesAccount", { account: who.account })}</p>}
-            {machines ? (
-              <ul className="cloud-machines" id="cloud-machines">
-                {machines.map((m) => {
-                  const count = sessionsFact(m)
-                  const name = m.name || m.label || m.id
-                  const identity = machineIdentityFacts(m)
-                  const pairable = needsMachinePairing(m.pairing)
-                  const open = moreFor === m.id
-                  // One word for where the machine stands; the evidence behind it
-                  // (platform, id, each access fact, version) is under "⋯".
-                  const status = m.pairing === "not_paired"
-                    ? { kind: "pair", text: nextWord("cloudMachineNeedsPair") }
-                    : m.freshness === "current"
-                      ? { kind: "online", text: typeof count === "object"
-                        ? nextWord("cloudMachineOnlineSessions", { count: count.count })
-                        : nextWord("cloudMachineOnline") }
-                      : m.freshness === "stale"
-                        ? { kind: "offline", text: nextWord("cloudMachineOffline", { seen: machineSeenWord(identity.seenAt) }) }
-                        : { kind: "unknown", text: T.webCoordUnknown }
-                  return (
-                    <li
-                      key={m.id}
-                      data-pairable={pairable ? "true" : undefined}
-                      data-more={open ? "open" : undefined}
-                    >
-                      <div className="cloud-machine-row">
-                        <button
-                          className="cloud-machine-open"
-                          type="button"
-                          data-machine={m.id}
-                          disabled={!m.selectable}
-                          onClick={() => onChoose(m)}
-                        >
-                          <MachinePlatformIcon platform={platformWord(identity.platform)} />
-                          <span className="cloud-machine-text">
-                            <span className="cloud-machine-name">{name}</span>
-                            <span className="cloud-machine-status" data-status={status.kind}>{status.text}</span>
-                          </span>
-                          {m.selectable && <svg className="cloud-machine-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" /></svg>}
-                        </button>
-                        {/* The row and its controls are siblings: nesting buttons
-                           would be invalid, while a disabled unpaired row must
-                           leave Pair and the details in the focus order. */}
-                        <div
-                          className="cloud-machine-actions"
-                          role="group"
-                          aria-label={nextWord("cloudMachineActions", { machine: name })}
-                        >
-                          {pairable && (
-                            <button
-                              className="cloud-pair"
-                              type="button"
-                              data-pair={m.id}
-                              disabled={forgetting || renaming}
-                              title={nextWord("cloudPairOne", { machine: name })}
-                              aria-label={nextWord("cloudPairOne", { machine: name })}
-                              onClick={() => onPair({ id: m.id, name })}
-                            >
-                              {nextWord("cloudPair")}
-                            </button>
-                          )}
-                          <button
-                            className="cloud-more"
-                            type="button"
-                            aria-expanded={open}
-                            aria-controls={"cloud-more-" + m.id}
-                            title={nextWord("cloudMachineMore", { machine: name })}
-                            aria-label={nextWord("cloudMachineMore", { machine: name })}
-                            onClick={() => setMoreFor(open ? null : m.id)}
-                          >
-                            <span aria-hidden="true"><ControlIcon name="more"/></span>
-                          </button>
-                        </div>
-                      </div>
-                      {/* Kept mounted while folded, so the version row keeps reading. */}
-                      <div className="cloud-machine-more" id={"cloud-more-" + m.id} hidden={!open}>
-                        <p className="cloud-machine-more-title">{nextWord("cloudMachineInfo")}</p>
-                        <dl className="cloud-machine-details">
-                          <div>
-                            <dt>{nextWord("cloudMachineIdentityLabel")}</dt>
-                            <dd className="cloud-machine-identity">
-                              <span>{platformWord(identity.platform)}</span>
-                              <span>{nextWord("cloudMachineID", { id: identity.shortID })}</span>
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>{nextWord("cloudMachineActivityLabel")}</dt>
-                            <dd>
-                              <span>{machineSeenWord(identity.seenAt)}</span>
-                              <span>{typeof count === "object"
-                                ? nextWord("cloudMachineSessions", { count: count.count })
-                                : count === "unread"
-                                  ? nextWord("cloudMachineSessionsUnread")
-                                  : nextWord("cloudMachineSessionsUnknown")}</span>
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>{nextWord("cloudMachineAccessLabel")}</dt>
-                            <dd className="cloud-machine-access">
-                              {machineAccessFacts(m).map((fact, index) => <span key={index}>{fact}</span>)}
-                            </dd>
-                          </div>
-                        </dl>
-                        <FleetUpdateRow
-                          client={updateClient}
-                          machine={m}
-                          appVersion={updateClient ? machineApp(updateClient, m.id).version : undefined}
-                        />
-                        <div className="cloud-machine-more-actions">
-                          <button
-                            className="cloud-pair"
-                            type="button"
-                            data-repair-pair={m.id}
-                            disabled={forgetting || renaming}
-                            title={nextWord("cloudPairOne", { machine: name })}
-                            aria-label={nextWord("cloudPairOne", { machine: name })}
-                            onClick={() => { setMoreFor(null); onPair({ id: m.id, name }) }}
-                          >
-                            {nextWord("cloudPair")}
-                          </button>
-                          <button
-                            className="cloud-rename"
-                            type="button"
-                            data-rename={m.id}
-                            disabled={forgetting || renaming}
-                            title={nextWord("cloudRenameOne", { machine: name })}
-                            aria-label={nextWord("cloudRenameOne", { machine: name })}
-                            onClick={() => { setMoreFor(null); onName(m) }}
-                          >
-                            {nextWord("cloudRename")}
-                          </button>
-                          <button
-                            className="cloud-forget"
-                            type="button"
-                            data-forget={m.id}
-                            disabled={forgetting}
-                            title={nextWord("cloudForgetOne", { machine: name })}
-                            aria-label={nextWord("cloudForgetOne", { machine: name })}
-                            onClick={() => { setMoreFor(null); onAsk(m) }}
-                          >
-                            {nextWord("cloudMachineForgetShort")}
-                          </button>
-                        </div>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : (
-              <p className="say calm" data-machine-list-state={machineList.phase}>
-                {machineList.phase === "loading"
-                  ? nextWord("cloudMachinesWaiting")
-                  : machineList.phase === "refused"
-                    ? nextWord(
-                        machineList.next === "sign_in"
-                          ? "cloudMachinesRefusedSignInPlain"
-                          : machineList.next === "pair"
-                            ? "cloudMachinesRefusedPairPlain"
-                            : "cloudMachinesRefusedRetryPlain",
-                      )
-                    : null}
-              </p>
-            )}
-            {machineList.phase === "empty_authoritative" && (
-              <>
-                <p className="fine">{nativePairingAvailable() ? catalogWord("browserPairing", "appSignInHint") : nextWord("cloudConnectFine")}</p>
-                <LocalMachineSetup onPair={onPair}>
-                  <button className="go" type="button" id="cloud-machines-pair" onClick={() => onPair(null)}>
-                    {catalogWord("browserPairing", nativePairingAvailable() ? "pairApp" : "startBrowser")}
-                  </button>
-                </LocalMachineSetup>
-                <a className="cloud-install-link" href="https://clawdline.com" target="_blank" rel="noreferrer">
-                  {nextWord("cloudConnectInstall")}
-                </a>
-                {who && <p className="fine cloud-account-line">{nextWord("cloudMachinesAccount", { account: who.account })}</p>}
-              </>
-            )}
-            {machineList.phase === "refused" && (
-              <div className="buttons" role="group" aria-label={nextWord("cloudMachinesRecovery")}>
-                {machineList.next === "sign_in" && (
-                  <button className="go" type="button" id="cloud-machines-sign-in" onClick={onSignIn}>
-                    {T.webPlanSignIn}
-                  </button>
-                )}
-                {machineList.next === "pair" && (
-                  <button className="go" type="button" id="cloud-machines-pair" onClick={() => onPair(null)}>
-                    {nextWord("cloudPairStart")}
-                  </button>
-                )}
-                <button className="chip" type="button" id="cloud-machines-retry" onClick={onRetryMachineList}>
-                  {nextWord("cloudRetry")}
-                </button>
-              </div>
-            )}
-            {machineList.phase === "refused" && (
-              <details className="cloud-detail">
-                <summary>{nextWord("cloudErrorDetails")}</summary>
-                <span className="cloud-detail-code">{machineList.code}</span>
-              </details>
-            )}
-            {forgetOutcome()}
-            {renameOutcome()}
-            {reading && !forgotten.includes(reading) && (
-              <button className="go" type="button" id="cloud-switch-cancel" onClick={onCloseMachinePicker}>
-                {T.webCancel}
-              </button>
-            )}
-            {/* The console behind this card is reading a machine that has just
-                been forgotten: choosing another one is a new page, which is
-                what the header's own switch does. */}
-            {reading && forgotten.includes(reading) && (
-              <button className="go" type="button" id="cloud-forget-leave" onClick={onLeave}>
-                {nextWord("cloudSwitch")}
-              </button>
-            )}
-          </>
-        )
-      case "console":
-        return null
-    }
-  }
-}

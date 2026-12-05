@@ -2,8 +2,8 @@
 # and the line count each may not grow past: tools/check-web-code-shape.mjs.
 # A shrink does not fail. Remove a line when its file is gone or fits;
 # --tighten lowers every ceiling to the current length.
-web/console/src/App.tsx	1557
-web/console/src/cloud/CloudGate.tsx	3223
+web/console/src/App.tsx	1546
+web/console/src/cloud/CloudGate.tsx	2251
 web/console/src/cloud/admin/health/words.ts	2529
 web/console/src/cloud/project-assistants.ts	1194
 web/console/src/cloud/relay-reader.ts	2651

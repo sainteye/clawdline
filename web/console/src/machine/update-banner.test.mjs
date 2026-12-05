@@ -15,7 +15,7 @@ const { outputFiles } = await build({
   bundle: true, platform: "node", format: "cjs", packages: "external", write: false,
   jsx: "automatic", loader: { ".css": "empty" },
   plugins: [{ name: "update-banner-machine-fixture", setup(builder) {
-    builder.onResolve({ filter: /^(\.\/update\.js|\.\.\/client\.js|\.\/restart-app\.js|\.\.\/core\/util\.js)$/ }, ({ path }) => ({ path, namespace: "fixture" }))
+    builder.onResolve({ filter: /^(\.\/update\.js|\.\.\/client\.js|\.\/restart-app\.js|\.\.\/(?:legacy\/js\/)?core\/util\.js)$/ }, ({ path }) => ({ path, namespace: "fixture" }))
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({ contents:
       path.includes("util") ? "export const toast = () => {}" : path.includes("client") ? "export const followsRelay = () => false"
         : path.includes("restart-app") ? "export const canRestartStagedApp = () => false; export const restartStagedApp = () => false"

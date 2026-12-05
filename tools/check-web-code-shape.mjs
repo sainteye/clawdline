@@ -33,6 +33,12 @@
 // list; --tighten also lowers each ceiling to the current length.
 // internal/config/codeshape_test.go applies the same rule to Go.
 //
+// Legacy JS imports: modern production files under web/console/src/ (outside
+// web/console/src/legacy/) may not add new direct imports into
+// web/console/src/legacy/js/. Existing edges are recorded in
+// web/legacy-js-imports-baseline.txt; removed edges must leave the list
+// (--tighten only removes gone edges and never adds new ones).
+//
 // Production files only: *.test.*, *.e2e.* and generated files are skipped.
 //
 // Exit: 0 clean, 1 a violation, 2 could not check.
@@ -124,13 +130,28 @@ export function isGenerated(text) {
 }
 
 /**
- * Reads one source text. Returns the import problems and every outermost
- * function keyed by "path<TAB>name"; a repeated name gets "#2", "#3".
+ * Returns the repo-relative target path (e.g. "web/console/src/legacy/js/...")
+ * if a modern console production file directly imports into legacy/js/, else "".
+ */
+export function legacyJsImportTarget(fromWebRelative, specifier) {
+  if (!fromWebRelative.startsWith("console/src/") || fromWebRelative.startsWith("console/src/legacy/")) return ""
+  if (!specifier.startsWith(".")) return ""
+  const clean = specifier.split(/[?#]/, 1)[0]
+  const target = join(dirname(fromWebRelative), clean).split(sep).join("/")
+  if (!target.startsWith("console/src/legacy/js/")) return ""
+  return "web/" + target
+}
+
+/**
+ * Reads one source text. Returns the import problems, legacy/js import edges,
+ * and every outermost function keyed by "path<TAB>name"; a repeated name gets
+ * "#2", "#3".
  */
 export function scanSource(ts, repoRelative, webRelative, text) {
   const kind = /\.tsx$|\.jsx$/.test(repoRelative) ? ts.ScriptKind.TSX : /\.m?js$/.test(repoRelative) ? ts.ScriptKind.JS : ts.ScriptKind.TS
   const sf = ts.createSourceFile(repoRelative, text, ts.ScriptTarget.Latest, true, kind)
   const imports = []
+  const legacyImports = new Set()
   const functions = new Map()
   const seen = new Map()
   const where = (n) => `${repoRelative}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`
@@ -138,6 +159,8 @@ export function scanSource(ts, repoRelative, webRelative, text) {
     if (!lit || !ts.isStringLiteralLike(lit)) return
     const why = importProblem(webRelative, lit.text)
     if (why) imports.push(`${where(n)} ${why}`)
+    const legacyTarget = legacyJsImportTarget(webRelative, lit.text)
+    if (legacyTarget) legacyImports.add(`${repoRelative}\t${legacyTarget}`)
   }
   const ws = workspaceOf(webRelative)
   // inside is true below an outermost function: nested functions are counted
@@ -161,7 +184,7 @@ export function scanSource(ts, repoRelative, webRelative, text) {
     ts.forEachChild(n, (c) => visit(c, inside || Boolean(outermost)))
   }
   visit(sf, false)
-  return { imports, functions }
+  return { imports, legacyImports, functions }
 }
 
 function walk(dir, out) {
@@ -189,6 +212,7 @@ export function scanWebFiles(webDir, workspaces = ["contract", "core", "console"
 
 export function scanWeb(ts, webDir) {
   const imports = []
+  const legacyImports = new Set()
   const functions = new Map()
   const lines = new Map()
   let scanned = 0
@@ -199,9 +223,10 @@ export function scanWeb(ts, webDir) {
     lines.set(repoRelative, text.split("\n").length - 1)
     const r = scanSource(ts, repoRelative, relative(webDir, path).split(sep).join("/"), text)
     imports.push(...r.imports)
+    for (const edge of r.legacyImports) legacyImports.add(edge)
     for (const [k, v] of r.functions) functions.set(k, v)
   }
-  return { imports, functions, lines, scanned }
+  return { imports, legacyImports, functions, lines, scanned }
 }
 
 const over = (s) => s.statements > MAX_STATEMENTS || s.branches > MAX_BRANCHES
@@ -269,6 +294,36 @@ export function fileProblems(found, baseline) {
   return { problems: problems.concat(fresh.sort()), tightened }
 }
 
+/** Compares direct imports from modern console files into legacy/js/ against the baseline; tightened only removes gone edges. */
+export function legacyImportProblems(found, baseline) {
+  const problems = []
+  const tightened = []
+  const listed = new Set()
+  for (const line of baseline) {
+    const f = line.split("\t")
+    if (f.length !== 2 || !f[0] || !f[1]) {
+      problems.push(`a legacy-js import baseline line is not from<TAB>target: ${line}`)
+      continue
+    }
+    const key = f[0] + "\t" + f[1]
+    if (listed.has(key)) { problems.push(`listed twice in the legacy-js import baseline: ${f[0]} -> ${f[1]}`); continue }
+    listed.add(key)
+    if (!found.has(key)) {
+      problems.push(`the legacy-js import baseline names an edge that is gone, take its line out (--tighten): ${f[0]} -> ${f[1]}`)
+      continue
+    }
+    tightened.push(key)
+  }
+  const fresh = []
+  for (const key of found) {
+    if (!listed.has(key)) {
+      const [from, target] = key.split("\t")
+      fresh.push(`${from} adds a new direct import of ${target}; promote the helper into web/console/src/lib/ or a typed module instead of expanding legacy/js/ coupling`)
+    }
+  }
+  return { problems: problems.concat(fresh.sort()), tightened }
+}
+
 export function readBaseline(path) {
   const header = []
   const lines = []
@@ -287,6 +342,7 @@ function main() {
   const webDir = resolve(webAt >= 0 && args[webAt + 1] ? args[webAt + 1] : join(here, "..", "web"))
   const baselineFile = join(webDir, "function-size-baseline.txt")
   const fileBaselineFile = join(webDir, "file-size-baseline.txt")
+  const legacyBaselineFile = join(webDir, "legacy-js-imports-baseline.txt")
   let ts
   try {
     ts = loadTypeScript(webDir)
@@ -294,12 +350,12 @@ function main() {
     console.error(`check-web-code-shape: cannot load typescript from ${webDir} (${err.message}); run: cd web && npm run deps`)
     return 2
   }
-  const { imports, functions, lines: fileLines, scanned } = scanWeb(ts, webDir)
+  const { imports, legacyImports, functions, lines: fileLines, scanned } = scanWeb(ts, webDir)
   if (scanned < 300 || functions.size < 2000) {
     console.error(`check-web-code-shape: read ${scanned} files and ${functions.size} functions; it is not reading the tree`)
     return 2
   }
-  for (const file of [baselineFile, fileBaselineFile]) {
+  for (const file of [baselineFile, fileBaselineFile, legacyBaselineFile]) {
     if (!existsSync(file)) {
       console.error(`check-web-code-shape: ${file} is missing`)
       return 2
@@ -309,19 +365,22 @@ function main() {
   const { problems, tightened } = functionProblems(functions, lines)
   const fileBaseline = readBaseline(fileBaselineFile)
   const files = fileProblems(fileLines, fileBaseline.lines)
+  const legacyBaseline = readBaseline(legacyBaselineFile)
+  const legacy = legacyImportProblems(legacyImports, legacyBaseline.lines)
   const tighten = args.includes("--tighten")
   if (tighten) {
     writeFileSync(baselineFile, header.join("\n") + "\n" + tightened.sort().join("\n") + "\n")
     writeFileSync(fileBaselineFile, fileBaseline.header.join("\n") + "\n" + files.tightened.sort().join("\n") + "\n")
-    console.log(`check-web-code-shape: rewrote ${relative(process.cwd(), baselineFile)} with ${tightened.length} functions and ${relative(process.cwd(), fileBaselineFile)} with ${files.tightened.length} files`)
+    writeFileSync(legacyBaselineFile, legacyBaseline.header.join("\n") + "\n" + legacy.tightened.sort().join("\n") + "\n")
+    console.log(`check-web-code-shape: rewrote ${relative(process.cwd(), baselineFile)} with ${tightened.length} functions, ${relative(process.cwd(), fileBaselineFile)} with ${files.tightened.length} files, and ${relative(process.cwd(), legacyBaselineFile)} with ${legacy.tightened.length} legacy/js edges`)
   }
-  const all = imports.map((p) => "layer: " + p).concat(tighten ? [] : problems.concat(files.problems))
+  const all = imports.map((p) => "layer: " + p).concat(tighten ? [] : problems.concat(files.problems, legacy.problems))
   for (const p of all) console.error(p)
   if (all.length) {
     console.error(`check-web-code-shape: ${all.length} problem(s); see the header of tools/check-web-code-shape.mjs`)
     return 1
   }
-  console.log(`check-web-code-shape: ${scanned} files, ${functions.size} functions, ${lines.length} on the function baseline, ${fileBaseline.lines.length} on the file baseline`)
+  console.log(`check-web-code-shape: ${scanned} files, ${functions.size} functions, ${lines.length} on the function baseline, ${fileBaseline.lines.length} on the file baseline, ${legacyBaseline.lines.length} on the legacy-js import baseline`)
   return 0
 }
 

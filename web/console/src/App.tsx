@@ -32,7 +32,8 @@ import { toggleOrder } from "./session/Transcript.js"
 import { conversationNotStarted } from "./session/readiness.js"
 import { closingRowKey, observeClosingRows, useClosingRows } from "./session/closing-rows.js"
 import * as L from "./legacy/bridge.js"
-import type { PageModule } from "./pages/types.js"
+import { PAGE_MODULES } from "./pages/catalog.js"
+import { LazyPageOutlet } from "./pages/LazyPageOutlet.js"
 import { drawerEntries, pageNeedsUpdate, pageReady } from "./pages/registry.js"
 import { publishMachineVersion, useMachineVersion } from "./machine/NeedsUpdate.js"
 import { machineVersionFromHealth } from "./machine/needs-update-model.js"
@@ -50,7 +51,6 @@ import { bindVideoPreview } from "./session/video-preview.js"
 import { videoLocatorFromHash } from "./session/video-preview-links.js"
 import "./session/video-preview.css"
 import { NewBuild } from "./NewBuild.js"
-import { ModuleLoadBoundary } from "./ModuleRecovery.js"
 import type { DashboardSource } from "./machine/MachineDashboard.js"
 import { MachineDashboardHost } from "./machine/MachineDashboardHost.js"
 import { Start } from "./session/Start.js"
@@ -116,17 +116,6 @@ const PAGES: { id: Page; nav: string; icon: SidebarIconName; key?: string; text?
   { id: "transparency", nav: "nav-transparency", icon: "access", ready: false },
   { id: "settings", nav: "nav-settings", icon: "settings", key: "webSettings", ready: false },
 ]
-
-/**
- * Pages built as their own files. Any `pages/*.tsx` exporting `page` is found
- * here at build time; its id turns its drawer item on. See pages/types.ts.
- */
-const PAGE_MODULES: Record<string, PageModule> = Object.fromEntries(
-  Object.values(import.meta.glob<{ page?: PageModule }>("./pages/*.tsx", { eager: true }))
-    .map((m) => m.page)
-    .filter((m): m is PageModule => !!m)
-    .map((m) => [m.id, m]),
-)
 
 /** Whether this console can show a page: built in, or registered in pages/. */
 function ready(id: string): boolean {
@@ -1381,9 +1370,9 @@ export default function App({ aside, cloudPairingProgress, cloudSessions, cloudO
         data-page-view="peer-access" hidden={page !== "peer-access"} aria-labelledby="peer-access-title">
         {typeof cloudPeerAccess === "function" ? cloudPeerAccess(page === "peer-access") : cloudPeerAccess}
       </section>}
-      <RefusalStatsMachinesContext.Provider value={refusalStatsMachines}>{Object.values(PAGE_MODULES).map(({ id, Component }) => (
-        <ModuleLoadBoundary key={id} shown={page === id && knowsHere(id)} onSessions={() => { go("sessions") }}><Component shown={page === id && knowsHere(id)} /></ModuleLoadBoundary>
-      ))}</RefusalStatsMachinesContext.Provider>
+      <RefusalStatsMachinesContext.Provider value={refusalStatsMachines}>
+        <LazyPageOutlet activePage={page} modules={PAGE_MODULES} knowsHere={knowsHere} onSessions={() => { go("sessions") }} />
+      </RefusalStatsMachinesContext.Provider>
       {!surveyAccount ? <SurveyCoordinator /> : null}
       <QuotaBar mobileListShown={page === "sessions" && view === "list" && !machine}
         quotaScope={fleetReaderMachine} machineName={quotaMachineName} offline={!!cloudMachineOffline}

@@ -15,21 +15,55 @@ export type NewWorkItemDraft = {
   description?: string
 }
 
+let newWorkItemListeners = 0
+let workItemListeners = 0
+let pendingNewWorkItem: NewWorkItemDraft | null = null
+let pendingWorkItem: WorkV2Item | null = null
+
 /** Open the person-owned Board-item flow without changing the page underneath it. */
 export function openNewWorkItem(draft: NewWorkItemDraft = {}): void {
+  if (newWorkItemListeners === 0) pendingNewWorkItem = draft
   publish(OPEN_NEW_WORK_ITEM, draft)
 }
 
-/** The Board page stays mounted while hidden, so it can own one shared modal. */
+/**
+ * Subscribe to the shared Board creation modal. If a draft arrived before the
+ * lazy Board page mounted, flush it immediately once the page subscribes.
+ */
 export function onOpenNewWorkItem(open: (draft: NewWorkItemDraft) => void): () => void {
-  return subscribe(OPEN_NEW_WORK_ITEM, (draft) => open(draft ?? {}))
+  newWorkItemListeners++
+  const stop = subscribe(OPEN_NEW_WORK_ITEM, (draft) => open(draft ?? {}))
+  if (pendingNewWorkItem !== null) {
+    const draft = pendingNewWorkItem
+    pendingNewWorkItem = null
+    open(draft)
+  }
+  return () => {
+    newWorkItemListeners = Math.max(0, newWorkItemListeners - 1)
+    stop()
+  }
 }
 
 /** Open an existing Board item in the Board's own card, from anywhere the Board is not shown. */
 export function openWorkItem(item: WorkV2Item): void {
+  if (workItemListeners === 0) pendingWorkItem = item
   publish(OPEN_WORK_ITEM, item)
 }
 
+/**
+ * Subscribe to opening an existing Board item. Flushes any intent buffered
+ * while the lazy Board page was loading.
+ */
 export function onOpenWorkItem(open: (item: WorkV2Item) => void): () => void {
-  return subscribe(OPEN_WORK_ITEM, open)
+  workItemListeners++
+  const stop = subscribe(OPEN_WORK_ITEM, open)
+  if (pendingWorkItem !== null) {
+    const item = pendingWorkItem
+    pendingWorkItem = null
+    open(item)
+  }
+  return () => {
+    workItemListeners = Math.max(0, workItemListeners - 1)
+    stop()
+  }
 }

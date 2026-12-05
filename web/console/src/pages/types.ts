@@ -11,7 +11,7 @@ import type { ComponentType } from "react"
  * that registers here makes its drawer item enabled unless it explicitly has
  * no drawer entry.
  */
-export interface PageModule {
+export interface PageMeta {
   id: string
   /** False when this page has an address but is entered through another page. */
   drawer?: boolean
@@ -23,6 +23,9 @@ export interface PageModule {
    * its 501 `not_implemented` speaks for it (docs/updates.md).
    */
   requiresApiLevel?: number
+}
+
+export interface PageModule extends PageMeta {
   /** The page's root element, as the original's `section.page`. */
   Component: ComponentType<{ shown: boolean }>
 }

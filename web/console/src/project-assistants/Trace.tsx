@@ -1,7 +1,7 @@
 import type { ProjectAssistantTrace,ProjectAssistantReadTraceSummary,ProjectAssistantPermissionOffer } from "@clawdline/contract"
 import { useEffect, useRef, useState } from "react"
 import { plainPreview } from "./BotRow"
-import { richText } from "../legacy/js/view/markdown.js"
+import { richText } from "../lib/markdown.ts"
 import { ThinkingOrb } from "./ThinkingOrb"
 import type { Words } from "./words"
 

@@ -8,6 +8,7 @@ import {
   documentLocatorFromHash,
   hasDocumentIntent,
   publishedRows,
+  registerDocumentsPage,
   type DocumentsPage,
   type DocumentsRequest,
 } from "../legacy/documents-bridge.js"
@@ -77,6 +78,19 @@ function stepToDocument(address: string): void {
  * answering or not. The module's own retry — `held` and `scheduleRetry` — is
  * still what handles a refusal it can wait out.
  */
+function openSessionDocumentsRequest(bound: DocumentsPage | null, request: DocumentsRequest | undefined): void {
+  const id = request?.id
+  if (!bound || !id) return
+  let identity
+  try {
+    identity = documentIdentityForSession(publishedRows(), id)
+  } catch (error) {
+    bound.openSessionError(error)
+    return
+  }
+  bound.openSession(identity)
+}
+
 function DocumentsPageView({ shown }: { shown: boolean }) {
   const page = useRef<DocumentsPage | null>(null)
   const fullscreen = useRef<DocumentFullscreen | null>(null)
@@ -129,7 +143,10 @@ function DocumentsPageView({ shown }: { shown: boolean }) {
     listBack.addEventListener("click", onListBack, true)
     refresh.addEventListener("click", onRefresh)
     window.addEventListener("popstate", onPop)
+    const { pending, unregister } = registerDocumentsPage()
+    openSessionDocumentsRequest(page.current, pending ?? undefined)
     return () => {
+      unregister()
       root.removeEventListener("click", onClick)
       listBack.removeEventListener("click", onListBack, true)
       refresh.removeEventListener("click", onRefresh)
@@ -142,17 +159,7 @@ function DocumentsPageView({ shown }: { shown: boolean }) {
   // page. The menu closes itself before this runs, as `SessionActions.close()`
   // does there.
   useChannel(OPEN_DOCUMENTS, (request: DocumentsRequest | undefined) => {
-    const bound = page.current
-    const id = request?.id
-    if (!bound || !id) return
-    let identity
-    try {
-      identity = documentIdentityForSession(publishedRows(), id)
-    } catch (error) {
-      bound.openSessionError(error)
-      return
-    }
-    bound.openSession(identity)
+    openSessionDocumentsRequest(page.current, request)
   })
 
   useLayoutEffect(() => {
