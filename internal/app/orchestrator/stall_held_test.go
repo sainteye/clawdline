@@ -58,7 +58,7 @@ func newHeldRig(t *testing.T, id string) (*stallRig, *enterPresses) {
 	t.Helper()
 	x := newStallRig(t, id)
 	presses := &enterPresses{}
-	x.b.SubmitHeld = presses.press
+	termIO(x.b).OnSubmitHeld = presses.press
 	x.show(heldScreen(id))
 	return x, presses
 }
@@ -240,7 +240,7 @@ func TestABriefingHeldAcrossADaemonRestartIsPressedAfterIt(t *testing.T) {
 	x.now = x.now.Add(3 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
 	restarted := &Broker{Store: x.b.Store, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
-		SubmitHeld: presses.press}
+		TerminalIO: &TerminalPortFuncs{OnSubmitHeld: presses.press}}
 	x.wire(restarted)
 	x.b = restarted
 	presses.after = func(int) { x.show(readingScreen) }
@@ -293,7 +293,7 @@ func TestTheHeldVerdictSaysWhatHappened(t *testing.T) {
 	x.now = x.now.Add(4 * time.Minute) // down: no beat runs
 	x.mu.Unlock()
 	restarted := &Broker{Store: x.b.Store, Tasks: x.b.Tasks, Git: x.b.Git, Dir: x.b.Dir, Live: x.b.Live,
-		SubmitHeld: x.b.SubmitHeld}
+		TerminalIO: &TerminalPortFuncs{OnSubmitHeld: termIO(x.b).OnSubmitHeld}}
 	x.wire(restarted)
 	x.b = restarted
 	x.run(5 * time.Minute)
@@ -318,7 +318,7 @@ func TestAHeldSendIsNotASpawnError(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.Clock = steppingClock(time.Date(2026, 11, 24, 4, 0, 0, 0, time.UTC), 50*time.Second)
 	b.Launcher = &openingLauncher{pane: "%75"}
-	b.Type = func(context.Context, string, string) error { return terminal.HeldAfterEnter{Enters: 4} }
+	termIO(b).OnType = func(context.Context, string, string) error { return terminal.HeldAfterEnter{Enters: 4} }
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},

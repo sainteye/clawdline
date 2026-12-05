@@ -8,8 +8,9 @@ import (
 )
 
 func TestSlowRequestLogCapturesBoundsPersistsAndExcludesStreams(t *testing.T) {
-	dir := t.TempDir()
-	rt := New(Options{Dir: dir, Build: "test-slow"})
+	mem := &memorySnapshotStore{}
+	dir := "/synthetic/slow-log"
+	rt := New(Options{Dir: dir, Build: "test-slow", OpenStore: mem.open})
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -43,13 +44,13 @@ func TestSlowRequestLogCapturesBoundsPersistsAndExcludesStreams(t *testing.T) {
 		t.Fatalf("Usage(slow_rows) = %d, %v", used, ok)
 	}
 
-	// Verify slow rows survive restart via SQLite persistence.
+	// Verify slow rows survive restart via snapshot persistence.
 	closeCtx, cancelClose := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelClose()
 	if err := rt.Close(closeCtx); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	rt2 := New(Options{Dir: dir, Build: "test-slow"})
+	rt2 := New(Options{Dir: dir, Build: "test-slow", OpenStore: mem.open})
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()

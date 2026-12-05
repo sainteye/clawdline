@@ -57,7 +57,7 @@ func TestAChildWithITermAndTmuxIsATmuxPaneShownInATab(t *testing.T) {
 				done: make(chan struct{})}
 			b.Launcher = launcher
 			keys := &typedKeys{}
-			b.Type = keys.Type
+			termIO(b).OnType = keys.Type
 			b.Live = func(context.Context) []session.Session {
 				return []session.Session{
 					{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -66,7 +66,7 @@ func TestAChildWithITermAndTmuxIsATmuxPaneShownInATab(t *testing.T) {
 					{ID: "TAB-VIEWER", Backend: session.BackendITerm},
 				}
 			}
-			b.Screen = func(_ context.Context, id string) (string, bool) {
+			termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) {
 				return screen(t, "codex-composer"), id == "%82"
 			}
 			id := "c9000003-0000-4000-8000-000000000003"

@@ -15,10 +15,10 @@ func TestGrokDispatchOwnsTheWorkspaceAndBriefsOnlyOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	repo := gitRepo(t)
 	const id = "d8400001-0000-4000-8000-000000000001"
-	b.OwnedProviderAvailable = func(_ context.Context, assistant string) bool { return assistant == "grok" }
+	ownedIO(b).OnProviderAvailable = func(_ context.Context, assistant string) bool { return assistant == "grok" }
 	opens, sends := 0, 0
 	var row session.Session
-	b.OpenOwnedChild = func(_ context.Context, r Record, cwd, _ string, _ squadfiles.Files, _ workflowlaunch.Prepared) (OwnedChild, error) {
+	ownedIO(b).OnOpenChild = func(_ context.Context, r Record, cwd, _ string, _ squadfiles.Files, _ workflowlaunch.Prepared) (OwnedChild, error) {
 		opens++
 		if r.Assistant != "grok" || r.PermissionMode != "full" || r.Worktree == nil || cwd != r.Worktree.Path {
 			t.Fatalf("worker launch: assistant=%q permission=%q worktree=%v", r.Assistant, r.PermissionMode, r.Worktree)
@@ -32,7 +32,7 @@ func TestGrokDispatchOwnsTheWorkspaceAndBriefsOnlyOnce(t *testing.T) {
 	b.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Sources: map[string]bool{"owned": true}, Sessions: []session.Session{row}}
 	}
-	b.Type = func(ctx context.Context, pane, line string) error {
+	termIO(b).OnType = func(ctx context.Context, pane, line string) error {
 		sends++
 		r, _, err := b.Record(ctx, id)
 		if err != nil || r.PermissionMode != "full" || r.ChildConversationID != row.ConversationID || pane != row.ID {
@@ -64,8 +64,8 @@ func TestGrokDispatchUsesFullForEveryValidTaskPermission(t *testing.T) {
 	if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"orchestrator_permission": "ask"}); err != nil {
 		t.Fatal(err)
 	}
-	b.OwnedProviderAvailable = func(context.Context, string) bool { return true }
-	b.OpenOwnedChild = func(context.Context, Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (OwnedChild, error) {
+	ownedIO(b).OnProviderAvailable = func(context.Context, string) bool { return true }
+	ownedIO(b).OnOpenChild = func(context.Context, Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (OwnedChild, error) {
 		t.Fatal("reading a draft opened a worker")
 		return OwnedChild{}, nil
 	}

@@ -54,7 +54,7 @@ func TestRotationConsoleUsesRealMilestoneTransfer(t *testing.T) {
 	b.Live = func(context.Context) []session.Session { return live }
 	summary := "## Goal\nContinue the rotation fixture.\n## Verified decisions\nKeep provider files and the source Session.\n## Blockers\nNone.\n## Evidence\n" + itemID + "\n## Next step\nRead the transferred item and continue from its current phase.\n"
 	id := NewUUID()
-	b.Type = func(_ context.Context, terminal, text string) error {
+	termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 		if terminal != receiverPane {
 			return nil
 		}

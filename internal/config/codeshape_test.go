@@ -583,3 +583,43 @@ func assertProblems(t *testing.T, problems, want []string) {
 		}
 	}
 }
+
+// TestDomainDoesNotImportSQLite guards against database/sql or SQLite drivers
+// re-entering internal/domain (both production and test files). Persistence
+// adapters belong under internal/adapters/* behind domain storage ports.
+func TestDomainDoesNotImportSQLite(t *testing.T) {
+	root := repoRoot(t)
+	domainRoot := filepath.Join(root, "internal", "domain")
+	fset := token.NewFileSet()
+	var violations []string
+	err := filepath.WalkDir(domainRoot, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		file, parseErr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if parseErr != nil {
+			return parseErr
+		}
+		rel, _ := filepath.Rel(root, path)
+		for _, imp := range file.Imports {
+			target, unqErr := strconv.Unquote(imp.Path.Value)
+			if unqErr != nil {
+				continue
+			}
+			if target == "database/sql" || target == "modernc.org/sqlite" || strings.Contains(target, "sqlite") {
+				violations = append(violations, fmt.Sprintf("%s imports %s", filepath.ToSlash(rel), target))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk internal/domain: %v", err)
+	}
+	if len(violations) > 0 {
+		sort.Strings(violations)
+		t.Fatalf("SQLite/SQL imports are forbidden under internal/domain:\n%s", strings.Join(violations, "\n"))
+	}
+}

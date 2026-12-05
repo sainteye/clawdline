@@ -55,7 +55,7 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 
 	// Mark the child as an owned ACP session to verify CloseOwnedChild runs cleanly on cancel.
 	closedOwned := 0
-	b.CloseOwnedChild = func(_ context.Context, pane, nativeID, cwd string) error {
+	ownedIO(b).OnCloseChild = func(_ context.Context, pane, nativeID, cwd string) error {
 		if pane == "owned:acp:child-cancel" && nativeID == r.ChildConversationID {
 			closedOwned++
 		}
@@ -151,7 +151,7 @@ func TestBotCancelExecutingChildStopsPreservesCommitsReleasesClaimsAndIsIdempote
 	}
 
 	// File claims were released: a new dispatch claiming the exact same file succeeds.
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	q2 := q
 	q2.Command.IdempotencyKey = "after-cancel-claim"
 	q2.Title = "Re-claim after cancel"
@@ -214,7 +214,7 @@ func TestBotCancelGateTaskRefusedAndCLIBotCancelAllowed(t *testing.T) {
 
 func TestBotCancelOpenedRootAndResolvedAgentFields(t *testing.T) {
 	b, ctx, cur, q, _ := assistantBrokerFixture(t)
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	q.Title = "Integrate the reviewed branches"
 	q.Brief = "Merge the reviewed branches into main and push."
 	q.Claims = []string{}
@@ -410,7 +410,7 @@ func TestBrokerDeferredEffectRetriesQuicklyAndPrioritizesCompletionsOverReminder
 
 	r1, _, _ := startAssistantReview(t, b, ctx, q)
 	// Use a plain typer so both live tasks coexist cleanly in the same broker.
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	q2 := q
 	q2.Claims = []string{}
 	q2.Command.IdempotencyKey = "second-task-for-order"
@@ -498,7 +498,7 @@ func TestBotCancelUnconfirmedStopKeepsClaimsHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	failStop := true
-	b.CloseOwnedChild = func(context.Context, string, string, string) error {
+	ownedIO(b).OnCloseChild = func(context.Context, string, string, string) error {
 		if failStop {
 			return errors.New("acp stop timed out")
 		}
@@ -544,7 +544,7 @@ func (l *blockingRootLauncher) NewTmuxSession(ctx context.Context, cwd, name, co
 
 func TestBotCancelRootWhileLauncherStalledClosesNewlyOpenedSession(t *testing.T) {
 	b, ctx, cur, q, _ := assistantBrokerFixture(t)
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	q.Title = "Stalled Root launch"
 	q.Brief = "Verify cancel while launcher is blocked."
 	q.Claims = []string{}
@@ -648,7 +648,7 @@ func TestAdoptedRestartWorkCompletionRunsBeforeSlowAdoptedReminder(t *testing.T)
 	b.Clock = func() time.Time { return now }
 
 	r1, _, _ := startAssistantReview(t, b, ctx, q)
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	q2 := q
 	q2.Claims = []string{}
 	q2.Command.IdempotencyKey = "adopted-second-task"

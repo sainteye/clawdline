@@ -175,15 +175,17 @@ func newBridgeFixture(t *testing.T) (*BrokerWorkBridge, *orchestrator.Broker, *b
 		t.Fatal(err)
 	}
 	launcher := &bridgeLauncher{}
-	broker := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, AssistantAuthority: authority, Launcher: launcher, ScreenReadEvery: time.Millisecond,
-		Terminal: func() projects.TerminalChoice { return projects.TerminalTmux }, Live: func(context.Context) []session.Session {
-			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
-		}, Type: func(context.Context, string, string) error { return nil }}
 	screen, err := os.ReadFile("../orchestrator/testdata/codex-composer.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker.Screen = func(context.Context, string) (string, bool) { return string(screen), true }
+	broker := &orchestrator.Broker{Store: st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, AssistantAuthority: authority, Launcher: launcher, ScreenReadEvery: time.Millisecond,
+		Terminal: func() projects.TerminalChoice { return projects.TerminalTmux }, Live: func(context.Context) []session.Session {
+			return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
+		}, TerminalIO: &orchestrator.TerminalPortFuncs{
+			OnType:   func(context.Context, string, string) error { return nil },
+			OnScreen: func(context.Context, string) (string, bool) { return string(screen), true },
+		}}
 	repository := &bridgeRepository{data: Export{Bot: pa.Bot{Key: key, Project: scope, ConversationID: "chat", Version: 1}, Conversation: pa.Conversation{Key: key, ID: "chat", BindingID: "binding", Generation: 1, ActiveTurnID: "turn"}}, receipts: map[string]pa.Receipt{}}
 	bridge, err := NewWorkBridge(WorkBridgeOptions{Repository: repository, Broker: broker, Clock: time.Now})
 	if err != nil {

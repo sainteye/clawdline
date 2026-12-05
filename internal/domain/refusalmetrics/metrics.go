@@ -7,7 +7,6 @@ package refusalmetrics
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 	"sync"
@@ -208,10 +207,11 @@ func ValidHours(hours int) bool {
 
 // Options configures a Runtime.
 type Options struct {
-	Dir   string
-	Build string
-	Now   func() time.Time
-	Limit func(string) int64
+	Dir       string
+	Build     string
+	Now       func() time.Time
+	Limit     func(string) int64
+	OpenStore StoreOpener
 }
 
 type queryReq struct {
@@ -245,6 +245,7 @@ type Runtime struct {
 	build         string
 	now           func() time.Time
 	limits        map[string]int64
+	openStore     StoreOpener
 }
 
 func New(o Options) *Runtime {
@@ -264,14 +265,15 @@ func New(o Options) *Runtime {
 	queue := int(limits["queue"])
 	readers := int(limits["readers"])
 	r := &Runtime{
-		events:  make(chan Event, queue),
-		queries: make(chan queryReq, 1),
-		readers: make(chan struct{}, readers),
-		stop:    make(chan struct{}),
-		done:    make(chan struct{}),
-		build:   build,
-		now:     nowFn,
-		limits:  limits,
+		events:    make(chan Event, queue),
+		queries:   make(chan queryReq, 1),
+		readers:   make(chan struct{}, readers),
+		stop:      make(chan struct{}),
+		done:      make(chan struct{}),
+		build:     build,
+		now:       nowFn,
+		limits:    limits,
+		openStore: o.OpenStore,
 	}
 	r.setStoreState("opening")
 	go r.run(o.Dir)
@@ -446,24 +448,27 @@ func (r *Runtime) Close(ctx context.Context) error {
 
 func (r *Runtime) run(dir string) {
 	defer close(r.done)
-	var db *sql.DB
-	var dbPath string
-	if dir != "" {
-		opened, path, err := openStorage(dir, r.limits)
+	var st Store
+	if dir != "" && r.openStore != nil {
+		opened, err := r.openStore(dir, cloneLimits(r.limits))
 		if err != nil {
 			r.storeFailures.Add(1)
 			r.setStoreState("unavailable")
 		} else {
-			db, dbPath = opened, path
+			st = opened
 			r.setStoreState("ok")
-			r.refreshCounts(db, dbPath)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(r.limits["query_seconds"])*time.Second)
+			if counts, err := st.Counts(ctx); err == nil {
+				r.applyCounts(counts)
+			}
+			cancel()
 		}
 	} else {
 		r.setStoreState("unavailable")
 	}
 	defer func() {
-		if db != nil {
-			_ = db.Close()
+		if st != nil {
+			_ = st.Close()
 		}
 	}()
 
@@ -472,12 +477,22 @@ func (r *Runtime) run(dir string) {
 		if len(pending) == 0 {
 			return
 		}
-		if db != nil {
-			if err := r.flushBatch(db, dbPath, pending); err != nil {
+		if st != nil {
+			nowMS := r.now().UnixMilli()
+			for _, e := range pending {
+				if atMS := e.At.UnixMilli(); atMS > nowMS {
+					nowMS = atMS
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(r.limits["query_seconds"])*time.Second)
+			counts, err := st.Flush(ctx, pending, nowMS)
+			cancel()
+			if err != nil {
 				r.storeFailures.Add(1)
 				r.setStoreState("degraded")
 			} else {
 				r.setStoreState("ok")
+				r.applyCounts(counts)
 			}
 		}
 		pending = pending[:0]
@@ -515,11 +530,11 @@ func (r *Runtime) run(dir string) {
 		case q := <-r.queries:
 			drainEvents()
 			flush()
-			if db == nil {
+			if st == nil {
 				q.answer <- queryResp{err: ErrUnavailable}
 				continue
 			}
-			summary, err := r.executeQuery(q.ctx, db, q.filter)
+			summary, err := r.executeQuery(q.ctx, st, q.filter)
 			q.answer <- queryResp{summary: summary, err: err}
 		case <-r.stop:
 			r.admission.Lock()

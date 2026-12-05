@@ -309,7 +309,7 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 	}
 	typed := map[string]int{}
 	typer := func(_ context.Context, terminal, _ string) error { typed[terminal]++; return nil }
-	b := &Broker{Store: st, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, Type: typer}
+	b := &Broker{Store: st, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnType: typer}}
 	id := "b1111111-1111-4111-8111-111111111111"
 	r := Record{Protocol: Protocol, ID: id, Assistant: "claude", Title: "t", State: StateBriefed,
 		CreatedAt: now, Claims: []string{}, Root: &RootRef{SessionID: rootConversation, Assistant: "claude"}}
@@ -341,7 +341,7 @@ func TestANoticeOutlivesAMissingRootAndARestartAndIsTypedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	b = &Broker{Store: st, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, Type: typer}
+	b = &Broker{Store: st, Tasks: newTestBrokerTasks(dir), Dir: dir, Live: live, Clock: clock, TerminalIO: &TerminalPortFuncs{OnType: typer}}
 
 	rootHere, rootTab = true, "%7"
 	now = now.Add(5 * time.Minute)

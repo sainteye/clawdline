@@ -213,9 +213,11 @@ func newWorkNotPersistedFixture(t *testing.T, crossProject bool, autoClose *bool
 		ScreenReadEvery:    time.Millisecond,
 		Terminal:           func() projects.TerminalChoice { return projects.TerminalTmux },
 		Live:               func(context.Context) []session.Session { return []session.Session{workerSession} },
-		Screen:             func(context.Context, string) (string, bool) { return string(screenBytes), true },
 		WorkSessionTail:    func(session.Session) string { return observedTail },
-		Type:               func(context.Context, string, string) error { return nil },
+		TerminalIO: &orchestrator.TerminalPortFuncs{
+			OnScreen: func(context.Context, string) (string, bool) { return string(screenBytes), true },
+			OnType:   func(context.Context, string, string) error { return nil },
+		},
 	}
 
 	originMsg := pa.Message{ID: "msg-origin", Fence: fence, TurnID: originTurnID, Seq: 1, Kind: pa.UserMessage, Text: "Please dispatch the work.", At: time.Now()}

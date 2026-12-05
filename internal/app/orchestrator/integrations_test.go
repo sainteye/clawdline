@@ -16,7 +16,7 @@ func TestBrokerUsesMachineIntegrationsForChildrenAndOpenedSessions(t *testing.T)
 	for _, assistant := range []string{"claude", "codex"} {
 		b, ctx := newTestBroker(t)
 		calls := 0
-		b.IntegrationInstructions = func(context.Context, string) (string, error) {
+		launchIO(b).OnIntegrationInstructions = func(context.Context, string) (string, error) {
 			calls++
 			return "MACHINE-INTEGRATION", nil
 		}
@@ -29,7 +29,7 @@ func TestBrokerUsesMachineIntegrationsForChildrenAndOpenedSessions(t *testing.T)
 		if _, err := b.openSession(ctx, t.TempDir(), "clawdline-integration-test", assistant, "", "", nil); err != nil || calls != 2 || !strings.Contains(launcher.line(), "MACHINE-INTEGRATION") {
 			t.Fatalf("opened %s missed opt-in: calls=%d err=%v %s", assistant, calls, err, launcher.line())
 		}
-		b.IntegrationInstructions = func(context.Context, string) (string, error) {
+		launchIO(b).OnIntegrationInstructions = func(context.Context, string) (string, error) {
 			return "", errors.New("unreadable opt-in")
 		}
 		if _, err := b.openSession(ctx, t.TempDir(), "clawdline-integration-refused", assistant, "", "", nil); err == nil {
@@ -60,8 +60,8 @@ func TestChildInheritsTheParentsWorkflowInsteadOfTheMachineChoice(t *testing.T) 
 			t.Fatal(err)
 		}
 		service := workflowlaunch.Service{Store: b.Store, Dir: dir, Resolve: skills.ResolveWorkflow}
-		b.PrepareWorkflow = service.Prepare
-		b.IntegrationInstructions = func(context.Context, string) (string, error) {
+		launchIO(b).OnPrepareWorkflow = service.Prepare
+		launchIO(b).OnIntegrationInstructions = func(context.Context, string) (string, error) {
 			t.Fatal("child consulted mutable legacy settings")
 			return "", nil
 		}
@@ -99,8 +99,8 @@ func TestChildInheritsBeforeTheInventoryObserverBindsItsParent(t *testing.T) {
 			t.Fatal(err)
 		}
 		service := workflowlaunch.Service{Store: b.Store, Dir: dir, Resolve: skills.ResolveWorkflow}
-		b.PrepareWorkflow = service.Prepare
-		b.IntegrationInstructions = func(context.Context, string) (string, error) {
+		launchIO(b).OnPrepareWorkflow = service.Prepare
+		launchIO(b).OnIntegrationInstructions = func(context.Context, string) (string, error) {
 			t.Fatal("child consulted mutable legacy settings")
 			return "", nil
 		}
@@ -123,7 +123,7 @@ func TestChildrenReceiveImageReviewOnlyWhenTheirNewLaunchOptsIn(t *testing.T) {
 	for _, assistant := range []string{"claude", "codex"} {
 		b, _ := newTestBroker(t)
 		dir := t.TempDir()
-		b.PrepareWorkflow = (workflowlaunch.Service{Store: b.Store, Dir: dir, Resolve: skills.ResolveWorkflow}).Prepare
+		launchIO(b).OnPrepareWorkflow = (workflowlaunch.Service{Store: b.Store, Dir: dir, Resolve: skills.ResolveWorkflow}).Prepare
 		for i, on := range []bool{false, true, false} {
 			if _, err := nextconfig.Open(dir).Set(map[string]any{"space_saving_images": on}); err != nil {
 				t.Fatal(err)
@@ -141,7 +141,7 @@ func TestChildrenAreToldAboutTheBrowserOnlyWhenTheirNewLaunchHasItOn(t *testing.
 	for _, assistant := range []string{"claude", "codex"} {
 		b, _ := newTestBroker(t)
 		dir := t.TempDir()
-		b.PrepareWorkflow = (workflowlaunch.Service{Store: b.Store, Dir: dir, Resolve: skills.ResolveWorkflow}).Prepare
+		launchIO(b).OnPrepareWorkflow = (workflowlaunch.Service{Store: b.Store, Dir: dir, Resolve: skills.ResolveWorkflow}).Prepare
 		for i, on := range []bool{false, true, false} {
 			if _, err := nextconfig.Open(dir).Set(map[string]any{"browser_enabled": on}); err != nil {
 				t.Fatal(err)
@@ -160,10 +160,10 @@ func TestDispatchedChildrenOmitInteractiveToolSuggestionsAndNoteInstructions(t *
 		b, _ := newTestBroker(t)
 		dir := t.TempDir()
 		svc := workflowlaunch.Service{Store: b.Store, Dir: dir, Resolve: skills.ResolveWorkflow}
-		b.PrepareWorkflow = svc.Prepare
-		b.PrepareWorkflowForAudience = svc.PrepareForAudience
+		launchIO(b).OnPrepareWorkflow = svc.Prepare
+		launchIO(b).OnPrepareWorkflowForAudience = svc.PrepareForAudience
 		b.Language = "zh-Hant-TW"
-		b.Memory = func(string) string { return "Synthetic project memory" }
+		launchIO(b).OnMemory = func(string) string { return "Synthetic project memory" }
 		if _, err := nextconfig.Open(dir).Set(map[string]any{
 			"tool_library_suggestions_enabled": true,
 			"space_saving_images":              true,
@@ -193,8 +193,8 @@ func TestBrokerPrepareWorkflowDefaultsToRootAudienceForHandoffs(t *testing.T) {
 	b, _ := newTestBroker(t)
 	dir := t.TempDir()
 	svc := workflowlaunch.Service{Store: b.Store, Dir: dir, Resolve: skills.ResolveWorkflow}
-	b.PrepareWorkflow = svc.Prepare
-	b.PrepareWorkflowForAudience = svc.PrepareForAudience
+	launchIO(b).OnPrepareWorkflow = svc.Prepare
+	launchIO(b).OnPrepareWorkflowForAudience = svc.PrepareForAudience
 	if _, err := nextconfig.Open(dir).Set(map[string]any{
 		"tool_library_suggestions_enabled": true,
 	}); err != nil {

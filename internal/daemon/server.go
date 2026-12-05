@@ -6,10 +6,12 @@ import (
 	"context"
 	"os"
 
+	"github.com/sainteye/clawdline/internal/adapters/apiperfstore"
 	"github.com/sainteye/clawdline/internal/adapters/bootid"
 	"github.com/sainteye/clawdline/internal/adapters/clauderemote"
 	"github.com/sainteye/clawdline/internal/adapters/desktop"
 	"github.com/sainteye/clawdline/internal/adapters/gocache"
+	"github.com/sainteye/clawdline/internal/adapters/refusalmetricsstore"
 	"github.com/sainteye/clawdline/internal/adapters/subagents"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/config"
@@ -38,6 +40,8 @@ func New(cfg config.Config, opts ...httptransport.Option) (*httptransport.Server
 		httptransport.WithTurnReports(NewTurnReportAdapter()),
 		httptransport.WithSkillMenu(NewSkillMenuAdapter()),
 		httptransport.WithQuotaReader(quotas),
+		httptransport.WithAPIPerformanceStore(apiperfstore.Open),
+		httptransport.WithRefusalMetricsStore(refusalmetricsstore.Open),
 	}
 	base = append(base, opts...)
 	return httptransport.New(cfg, base...)

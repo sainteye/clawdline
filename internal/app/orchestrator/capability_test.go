@@ -132,7 +132,7 @@ func TestAnUnknownCapabilityRefusesNothing(t *testing.T) {
 func TestAMachineWithEveryCapabilityIsAdmitted(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Launcher = &openingLauncher{pane: "%72"}
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{

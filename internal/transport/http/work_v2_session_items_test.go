@@ -398,10 +398,12 @@ func TestMachineItemNewSessionDialogIsAwaitingUserNotAssigned(t *testing.T) {
 		ScreenReadEvery: 10 * time.Millisecond,
 		Launcher:        oneTmuxPane{pane: projectPane.s.ID},
 		Live:            func(context.Context) []session.Session { return []session.Session{machine.s, projectPane.s} },
-		Screen: func(_ context.Context, id string) (string, bool) {
-			return orchestratorScreen(t, "codex-update"), id == projectPane.s.ID
+		TerminalIO: &orchestrator.TerminalPortFuncs{
+			OnScreen: func(_ context.Context, id string) (string, bool) {
+				return orchestratorScreen(t, "codex-update"), id == projectPane.s.ID
+			},
+			OnType: func(context.Context, string, string) error { return nil },
 		},
-		Type: func(context.Context, string, string) error { return nil },
 	}
 	run := issueTestRun(t, s, machine, "Create a Board item and delegate it to a new Session")
 	var request map[string]any

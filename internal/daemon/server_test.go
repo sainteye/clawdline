@@ -152,4 +152,29 @@ func TestDaemonNewWiresAllProductionPorts(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "clawdline", "SKILL.md")); err != nil {
 		t.Fatalf("expected installed claude skill stub: %v", err)
 	}
+
+	// 8. API performance SQLite store wired via daemon.New
+	perfCtx, cancelPerf := context.WithCancel(context.Background())
+	stopPerf := srv.StartAPIPerformance(perfCtx)
+	t.Cleanup(func() { cancelPerf(); stopPerf() })
+	perfDeadline := time.Now().Add(5 * time.Second)
+	for {
+		rec = doReq(http.MethodGet, "/v1/api-performance")
+		if rec.Code == http.StatusOK && strings.Contains(rec.Body.String(), `"storage_state":"ok"`) {
+			break
+		}
+		if time.Now().After(perfDeadline) {
+			t.Fatalf("/v1/api-performance never reached storage_state=ok: %d %s", rec.Code, rec.Body.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// 9. Refusal metrics SQLite store wired via daemon.New
+	refCtx, cancelRef := context.WithCancel(context.Background())
+	stopRef := srv.StartRefusalMetrics(refCtx)
+	t.Cleanup(func() { cancelRef(); stopRef() })
+	rec = doReq(http.MethodGet, "/v1/refusal-stats?hours=24")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"storage_state":"ok"`) {
+		t.Fatalf("/v1/refusal-stats did not report storage_state=ok: %d %s", rec.Code, rec.Body.String())
+	}
 }

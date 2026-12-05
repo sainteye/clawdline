@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/agenthandoff"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/session"
@@ -30,7 +31,9 @@ func peerMessageServer(t *testing.T) (*Server, *pane, agenthandoff.Request) {
 		t.Fatal(err)
 	}
 	s.broker.Live = func(context.Context) []session.Session { return []session.Session{p.s} }
-	s.broker.Type = func(_ context.Context, terminal, text string) error { p.act(text); return nil }
+	s.broker.TerminalIO = &orchestrator.TerminalPortFuncs{
+		OnType: func(_ context.Context, terminal, text string) error { p.act(text); return nil },
+	}
 	return s, p, agenthandoff.Request{RequestID: "message-1", Kind: agenthandoff.Message, GrantID: "pair-1",
 		Source: agenthandoff.Endpoint{MachineID: "source-machine", SessionID: "%20", ExecutionGeneration: strings.Repeat("b", 32)}, Target: endpoint}
 }
@@ -71,9 +74,11 @@ func TestPairedMessageWakesTheExactSessionOnceAndReadsItsExactInbox(t *testing.T
 func TestPairedMessageDoesNotRepeatAnUncertainComposerEffect(t *testing.T) {
 	s, _, request := peerMessageServer(t)
 	attempts := 0
-	s.broker.Type = func(context.Context, string, string) error {
-		attempts++
-		return errors.New("connection lost after typing")
+	s.broker.TerminalIO = &orchestrator.TerminalPortFuncs{
+		OnType: func(context.Context, string, string) error {
+			attempts++
+			return errors.New("connection lost after typing")
+		},
 	}
 	for i := 0; i < 2; i++ {
 		if err := s.PeerExecute(context.Background(), request, []byte("continue")); err == nil {

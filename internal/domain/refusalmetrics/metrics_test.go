@@ -2,130 +2,93 @@ package refusalmetrics
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"sync"
 	"testing"
 	"time"
 )
 
-func TestRecordQueryPersistAndFilter(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Date(2026, 12, 1, 12, 30, 0, 0, time.UTC)
-	rt := New(Options{Dir: dir, Build: "test-build", Now: func() time.Time { return now }})
-
-	rt.Record(Event{
-		At:     now.Add(-10 * time.Minute),
-		Source: SourceHTTP,
-		Status: 403,
-		Code:   "forbidden",
-		Target: "POST /v1/settings",
-		Caller: "device_readonly",
-		Rule:   "gate.write_readonly",
-	})
-	rt.Record(Event{
-		At:     now.Add(-5 * time.Minute),
-		Source: SourceHTTP,
-		Status: 403,
-		Code:   "forbidden",
-		Target: "POST /v1/settings",
-		Caller: "device_readonly",
-		Rule:   "gate.write_readonly",
-	})
-	rt.Record(Event{
-		At:      now.Add(-2 * time.Minute),
-		Source:  SourceBotTool,
-		Code:    "pa_invalid",
-		Target:  "message_work",
-		Caller:  "bot",
-		Rule:    "task_id",
-		Subject: "bot-atlas",
-	})
-	rt.Record(Event{
-		At:     now.Add(-1 * time.Minute),
-		Source: SourceCloud,
-		Status: 403,
-		Code:   "read_only_channel",
-		Target: "cloud:send",
-		Caller: "cloud",
-		Rule:   "mac_preflight",
-	})
-
-	sum, err := rt.Query(context.Background(), Filter{Hours: 24})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-	if sum.Totals.Total != 4 || sum.Totals.PermissionDenied != 3 || sum.Totals.Error != 1 {
-		t.Fatalf("unexpected totals: %+v", sum.Totals)
-	}
-	if sum.Totals.BySource[SourceHTTP] != 2 || sum.Totals.BySource[SourceBotTool] != 1 || sum.Totals.BySource[SourceCloud] != 1 {
-		t.Fatalf("unexpected by_source: %+v", sum.Totals.BySource)
-	}
-	if len(sum.TopPermissions) != 2 || sum.TopPermissions[0].Count != 2 || sum.TopPermissions[0].Rule != "gate.write_readonly" {
-		t.Fatalf("unexpected top_permissions: %+v", sum.TopPermissions)
-	}
-	if len(sum.TopErrors) != 1 || sum.TopErrors[0].Code != "pa_invalid" || sum.TopErrors[0].Target != "message_work" {
-		t.Fatalf("unexpected top_errors: %+v", sum.TopErrors)
-	}
-	if len(sum.Recent) != 4 || sum.Recent[0].Code != "read_only_channel" {
-		t.Fatalf("unexpected recent: %+v", sum.Recent)
-	}
-
-	// Filter by source=bot_tool
-	botSum, err := rt.Query(context.Background(), Filter{Hours: 24, Source: SourceBotTool})
-	if err != nil {
-		t.Fatalf("bot Query failed: %v", err)
-	}
-	if botSum.Totals.Total != 1 || len(botSum.Recent) != 1 || botSum.Recent[0].Subject != "bot-atlas" {
-		t.Fatalf("unexpected bot summary: %+v", botSum)
-	}
-
-	if err := rt.Close(context.Background()); err != nil {
-		t.Fatalf("Close failed: %v", err)
-	}
-
-	// Reopen from disk and confirm durability across daemon restart.
-	rt2 := New(Options{Dir: dir, Build: "test-build-2", Now: func() time.Time { return now }})
-	defer rt2.Close(context.Background())
-
-	reloaded, err := rt2.Query(context.Background(), Filter{Hours: 24})
-	if err != nil {
-		t.Fatalf("reloaded Query failed: %v", err)
-	}
-	if reloaded.Totals.Total != 4 || reloaded.Totals.PermissionDenied != 3 || reloaded.Totals.Error != 1 {
-		t.Fatalf("unexpected reloaded totals: %+v", reloaded.Totals)
-	}
+type memoryRefusalStore struct {
+	mu       sync.Mutex
+	events   []Event
+	flushErr error
+	closed   bool
 }
 
-func TestRetentionAndRecentPruning(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	rt := New(Options{
-		Dir: dir,
-		Now: func() time.Time { return now },
-		Limit: func(name string) int64 {
-			if name == "recent_rows" {
-				return 3
-			}
-			return 0
+func (m *memoryRefusalStore) open(string, map[string]int64) (Store, error) {
+	return m, nil
+}
+
+func (m *memoryRefusalStore) Counts(context.Context) (StoreCounts, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return StoreCounts{
+		BucketRows: int64(len(m.events)),
+		RecentRows: int64(len(m.events)),
+		StoreBytes: int64(len(m.events) * 64),
+	}, nil
+}
+
+func (m *memoryRefusalStore) Flush(_ context.Context, batch []Event, _ int64) (StoreCounts, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.flushErr != nil {
+		return StoreCounts{}, m.flushErr
+	}
+	m.events = append(m.events, batch...)
+	return StoreCounts{
+		BucketRows: int64(len(m.events)),
+		RecentRows: int64(len(m.events)),
+		StoreBytes: int64(len(m.events) * 64),
+	}, nil
+}
+
+func (m *memoryRefusalStore) Query(_ context.Context, f Filter, startHourMS, endHourMS int64, _ int) (QueryResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	res := QueryResult{
+		Totals: Totals{
+			BySource: map[string]int64{SourceHTTP: 0, SourceBotTool: 0, SourceCloud: 0},
 		},
-	})
-	defer rt.Close(context.Background())
+	}
+	for _, e := range m.events {
+		h := HourFloorMS(e.At.UnixMilli())
+		if h < startHourMS || h > endHourMS {
+			continue
+		}
+		if f.Source != "" && e.Source != f.Source {
+			continue
+		}
+		if f.Kind != "" && e.Kind != f.Kind {
+			continue
+		}
+		res.Totals.Total++
+		res.Totals.BySource[e.Source]++
+		if e.Kind == KindPermissionDenied {
+			res.Totals.PermissionDenied++
+		} else {
+			res.Totals.Error++
+		}
+		res.Recent = append(res.Recent, RecentRow{
+			AtMS:    e.At.UnixMilli(),
+			Source:  e.Source,
+			Kind:    e.Kind,
+			Status:  e.Status,
+			Code:    e.Code,
+			Target:  e.Target,
+			Caller:  e.Caller,
+			Rule:    e.Rule,
+			Subject: e.Subject,
+		})
+	}
+	return res, nil
+}
 
-	// Old event past 30d retention
-	rt.Record(Event{At: now.Add(-35 * 24 * time.Hour), Source: SourceHTTP, Status: 500, Code: "ancient", Target: "GET /v1/old", Caller: "local"})
-	for i := 0; i < 5; i++ {
-		rt.Record(Event{At: now.Add(time.Duration(i-5) * time.Minute), Source: SourceHTTP, Status: 400, Code: "bad_request", Target: "POST /v1/test", Caller: "device"})
-	}
-
-	sum, err := rt.Query(context.Background(), Filter{Hours: 720, RecentLimit: 50})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-	if sum.Totals.Total != 5 {
-		t.Fatalf("expected old event pruned and 5 retained, got %d", sum.Totals.Total)
-	}
-	if len(sum.Recent) != 3 {
-		t.Fatalf("expected recent rows capped at 3, got %d", len(sum.Recent))
-	}
+func (m *memoryRefusalStore) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closed = true
+	return nil
 }
 
 func TestClassifyKind(t *testing.T) {
@@ -149,94 +112,70 @@ func TestClassifyKind(t *testing.T) {
 	}
 }
 
-func TestTimelineAndTotalsShareExactWindow(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)
-	rt := New(Options{Dir: dir, Now: func() time.Time { return now }})
-	defer rt.Close(context.Background())
+func TestRuntimeNormalizesFlushesAndAnswersQueriesViaStorePort(t *testing.T) {
+	mem := &memoryRefusalStore{}
+	now := time.Date(2026, 12, 1, 12, 30, 0, 0, time.UTC)
+	rt := New(Options{
+		Dir:       "/synthetic/refusals",
+		Build:     "domain-unit",
+		Now:       func() time.Time { return now },
+		OpenStore: mem.open,
+	})
 
-	// Events in the previous hour bucket (09:00) must not be counted in hours=1 at 10:30.
-	rt.Record(Event{At: now.Add(-60 * time.Minute), Source: SourceHTTP, Status: 403, Code: "forbidden", Target: "POST /v1/a", Caller: "device"})
-	rt.Record(Event{At: now.Add(-45 * time.Minute), Source: SourceHTTP, Status: 500, Code: "internal", Target: "POST /v1/b", Caller: "device"})
-	// Events in the current hour bucket (10:00) must be counted in both totals and timeline.
-	rt.Record(Event{At: now.Add(-15 * time.Minute), Source: SourceHTTP, Status: 403, Code: "forbidden", Target: "POST /v1/a", Caller: "device"})
-	rt.Record(Event{At: now.Add(-10 * time.Minute), Source: SourceHTTP, Status: 403, Code: "forbidden", Target: "POST /v1/a", Caller: "device"})
-	rt.Record(Event{At: now.Add(-5 * time.Minute), Source: SourceHTTP, Status: 500, Code: "internal", Target: "POST /v1/b", Caller: "device"})
+	rt.Record(Event{
+		At:     now.Add(-5 * time.Minute),
+		Source: "unknown_source",
+		Status: 403,
+		Code:   "",
+		Target: "",
+		Caller: "",
+	})
+	rt.Record(Event{
+		At:      now.Add(-2 * time.Minute),
+		Source:  SourceBotTool,
+		Code:    "pa_invalid",
+		Target:  "message_work",
+		Caller:  "bot",
+		Subject: "bot-atlas",
+	})
 
-	sum, err := rt.Query(context.Background(), Filter{Hours: 1})
+	sum, err := rt.Query(context.Background(), Filter{Hours: 24})
 	if err != nil {
 		t.Fatalf("Query failed: %v", err)
 	}
-	if len(sum.Timeline) != 1 {
-		t.Fatalf("expected 1 timeline point, got %d", len(sum.Timeline))
+	if sum.Build != "domain-unit" || sum.StorageState != "ok" || sum.Totals.Total != 2 || sum.Totals.PermissionDenied != 1 || sum.Totals.Error != 1 {
+		t.Fatalf("unexpected summary: %+v", sum)
 	}
-	tlTotal := sum.Timeline[0].PermissionDenied + sum.Timeline[0].Error
-	if sum.Totals.Total != 3 || tlTotal != sum.Totals.Total {
-		t.Fatalf("expected totals=3 matching timeline=%d, got totals=%+v timeline=%+v", tlTotal, sum.Totals, sum.Timeline)
+	if len(sum.Recent) != 2 || sum.Recent[0].Code != "http_403" || sum.Recent[0].Target != "(unknown)" || sum.Recent[0].Caller != "anonymous" {
+		t.Fatalf("normalization failed: %+v", sum.Recent)
 	}
-	if len(sum.Recent) != 3 {
-		t.Fatalf("expected 3 recent rows in the same window, got %d", len(sum.Recent))
+	if _, err := rt.Query(context.Background(), Filter{Hours: 2}); !errors.Is(err, ErrQuery) {
+		t.Fatalf("expected ErrQuery for invalid hours, got %v", err)
+	}
+	if err := rt.Close(context.Background()); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	if !mem.closed {
+		t.Fatal("Close did not close underlying Store")
 	}
 }
 
-func TestBucketCapAndFullStoreRecovery(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	rt := New(Options{
-		Dir: dir,
-		Now: func() time.Time { return now },
-		Limit: func(name string) int64 {
-			switch name {
-			case "bucket_rows":
-				return 10
-			case "recent_rows":
-				return 10
-			case "store":
-				// Small enough to force SQLITE_FULL recovery when writing distinct buckets.
-				return 64 * 1024
-			default:
-				return 0
-			}
-		},
-	})
+func TestRuntimeDegradesAndRecoversWithoutStoreOpener(t *testing.T) {
+	noStore := New(Options{Dir: "/synthetic/none"})
+	defer noStore.Close(context.Background())
+	if _, err := noStore.Query(context.Background(), Filter{Hours: 24}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable without OpenStore, got %v", err)
+	}
+
+	mem := &memoryRefusalStore{flushErr: errors.New("write failed")}
+	rt := New(Options{Dir: "/synthetic/degraded", OpenStore: mem.open})
 	defer rt.Close(context.Background())
-
-	for i := 0; i < 40; i++ {
-		rt.Record(Event{
-			At:     now.Add(time.Duration(i-40) * time.Second),
-			Source: SourceHTTP,
-			Status: 403,
-			Code:   "forbidden",
-			Target: fmt.Sprintf("POST /v1/route/%03d", i),
-			Caller: "device",
-		})
-		if i%8 == 7 {
-			if _, err := rt.Query(context.Background(), Filter{Hours: 24}); err != nil {
-				t.Fatalf("Query at batch %d failed: %v", i, err)
-			}
-		}
-	}
-
-	// Write one final distinct event and verify it is persisted and store stays healthy.
-	rt.Record(Event{
-		At:     now,
-		Source: SourceHTTP,
-		Status: 500,
-		Code:   "latest_event",
-		Target: "POST /v1/latest",
-		Caller: "local",
-	})
-	sum, err := rt.Query(context.Background(), Filter{Hours: 24, RecentLimit: 10})
+	rt.Record(Event{Source: SourceHTTP, Status: 500, Code: "boom", Target: "GET /v1/x"})
+	sum, err := rt.Query(context.Background(), Filter{Hours: 24})
 	if err != nil {
-		t.Fatalf("final Query failed: %v", err)
+		t.Fatalf("Query failed: %v", err)
 	}
-	if sum.StorageState != "ok" {
-		t.Fatalf("expected storage_state=ok after recovery, got %s (failures=%d)", sum.StorageState, sum.StoreFailures)
-	}
-	if len(sum.Recent) == 0 || sum.Recent[0].Code != "latest_event" {
-		t.Fatalf("expected latest_event recorded after cap/full pruning, got %+v", sum.Recent)
-	}
-	if got := rt.bucketRows.Load(); got > 10 {
-		t.Fatalf("expected bucket_rows <= 10, got %d", got)
+	if sum.StorageState != "degraded" || sum.StoreFailures != 1 {
+		t.Fatalf("expected degraded state with 1 failure, got %+v", sum)
 	}
 }

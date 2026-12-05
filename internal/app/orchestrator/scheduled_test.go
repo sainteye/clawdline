@@ -34,7 +34,7 @@ func TestAScheduledClaudeRunIsOpenedInATrustedFolder(t *testing.T) {
 	}
 	for _, c := range cases {
 		b, ctx := newTestBroker(t)
-		b.Type = (&typedKeys{}).Type
+		termIO(b).OnType = (&typedKeys{}).Type
 		b.Launcher = &openingLauncher{pane: "%63"}
 		which := session.AssistantClaude
 		if c.assistant == "codex" {
@@ -44,7 +44,7 @@ func TestAScheduledClaudeRunIsOpenedInATrustedFolder(t *testing.T) {
 			return []session.Session{{ID: "%63", Assistant: which}}
 		}
 		var trusted []string
-		b.TrustClaudeProject = func(dir string) error { trusted = append(trusted, dir); return nil }
+		launchIO(b).OnTrustClaudeProject = func(dir string) error { trusted = append(trusted, dir); return nil }
 		r := Record{Protocol: Protocol, ID: "7ab00040-0000-4000-8000-000000000040", Assistant: c.assistant,
 			Title: "daily", Claims: []string{}, ScheduleID: c.schedule, Worktree: c.worktree}
 		got := b.spawn(ctx, r, project, "s", func() {})
@@ -74,7 +74,7 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			launcher := &recordingLauncher{pane: "%63"}
 			b.Launcher = launcher
-			b.Type = (&typedKeys{}).Type
+			termIO(b).OnType = (&typedKeys{}).Type
 			b.Live = func(context.Context) []session.Session {
 				return []session.Session{{ID: "%63", Assistant: session.AssistantClaude}}
 			}
@@ -82,7 +82,7 @@ func TestClaudeDispatchAddsItsOwnTaskDirectoryAsFileAccess(t *testing.T) {
 			if _, err := nextconfig.Open(b.Dir).Set(map[string]any{"language": "zh-TW"}); err != nil {
 				t.Fatal(err)
 			}
-			b.TrustClaudeProject = func(dir string) error {
+			launchIO(b).OnTrustClaudeProject = func(dir string) error {
 				t.Errorf("an unscheduled launch recorded persistent trust for %q", dir)
 				return nil
 			}

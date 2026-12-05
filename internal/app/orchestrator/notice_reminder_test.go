@@ -133,7 +133,7 @@ func TestANoticeThatCouldNotBeTypedArrivesWholeWhenItFinallyCan(t *testing.T) {
 		}
 		return nil
 	}
-	b.Type = y.typer()
+	termIO(b).OnType = y.typer()
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000001")
 
 	for i := 0; i < 3; i++ {
@@ -159,7 +159,7 @@ func TestADeliveredNoticeIsRemindedNotRetyped(t *testing.T) {
 	now := start
 	b.Clock = func() time.Time { return now }
 	y := &typings{}
-	b.Type = y.typer()
+	termIO(b).OnType = y.typer()
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000002")
 
 	b.PumpNotices(ctx)
@@ -198,7 +198,7 @@ func TestALostAckLeavesTheNoticeOnItsLadder(t *testing.T) {
 	now := start
 	b.Clock = func() time.Time { return now }
 	y := &typings{}
-	b.Type = y.typer()
+	termIO(b).OnType = y.typer()
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000003")
 
 	b.PumpNotices(ctx)
@@ -244,7 +244,7 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 	b, st := open()
 	b.Clock = func() time.Time { return now }
 	before := &typings{}
-	b.Type = before.typer()
+	termIO(b).OnType = before.typer()
 	sent := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000004")
 	unsent := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000005")
 	// The second task's line never goes, before the restart.
@@ -263,7 +263,7 @@ func TestARestartRemindsWhatWasDeliveredAndTypesWhatWasNot(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	b.Clock = func() time.Time { return now }
 	after := &typings{}
-	b.Type = after.typer()
+	termIO(b).OnType = after.typer()
 	pumpAt(b, ctx, &now, start.Add(ackWaitBase))
 
 	lines := after.all(t)
@@ -294,7 +294,7 @@ func TestEveryNewNoticeIsTypedWhole(t *testing.T) {
 	now := start
 	b.Clock = func() time.Time { return now }
 	y := &typings{}
-	b.Type = y.typer()
+	termIO(b).OnType = y.typer()
 	first := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000006")
 	b.PumpNotices(ctx)
 	second := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000007")
@@ -326,7 +326,7 @@ func TestRemindersSpendTheSameBudgetAndEndInDeadLetter(t *testing.T) {
 	now := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	y := &typings{}
-	b.Type = y.typer()
+	termIO(b).OnType = y.typer()
 	r := finished(t, b, ctx, "ae000000-0000-4000-8000-000000000008")
 
 	for i := 0; i < AttemptLimit+4; i++ {

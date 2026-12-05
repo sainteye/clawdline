@@ -102,7 +102,7 @@ func (b *Broker) AssistantMessageWork(ctx context.Context, actor pa.AssistantExe
 			review = &r
 		}
 	}
-	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
+	if b.isChoosing(ctx, target.ID) {
 		return Relayed{}, assistantFailure(pa.CapacityFull, "work_session_menu")
 	}
 	name := strings.TrimSpace(owner.BotName)

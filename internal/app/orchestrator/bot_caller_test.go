@@ -32,7 +32,7 @@ func TestABotAgentSendsAsTheBot(t *testing.T) {
 		return ""
 	}
 	typed := 0
-	b.Type = func(_ context.Context, terminal, text string) error {
+	termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 		message, ok := transcript.SessionMessage(text, 1)
 		if !ok || terminal != w2Target || message.SourceConversation != botConversation ||
 			message.Source != "Scout" || message.SourceAssistant != "claude" {
@@ -91,7 +91,7 @@ func TestABotHandlingAPeerRequestCannotRelayToASession(t *testing.T) {
 	testBotHost(b).OnBotAgent = func(_ context.Context, conversation string) (BotCaller, bool) {
 		return BotCaller{Assistant: "claude", PeerRequest: true}, conversation == botConversation
 	}
-	b.Type = func(context.Context, string, string) error {
+	termIO(b).OnType = func(context.Context, string, string) error {
 		t.Fatal("a peer request reached the Session's keyboard")
 		return nil
 	}

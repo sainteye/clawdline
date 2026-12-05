@@ -9,7 +9,9 @@ import (
 	"github.com/sainteye/clawdline/internal/app/issuesync"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
+	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -222,6 +224,14 @@ func WithSkillMenu(p SkillMenuPort) Option {
 
 func WithQuotaReader(r *limits.Reader) Option {
 	return func(s *Server) { s.quotas = r }
+}
+
+func WithAPIPerformanceStore(opener apiperformance.StoreOpener) Option {
+	return func(s *Server) { s.apiPerfStore = opener }
+}
+
+func WithRefusalMetricsStore(opener refusalmetrics.StoreOpener) Option {
+	return func(s *Server) { s.refusalMetricsStore = opener }
 }
 
 // WithCapacityArea registers or overrides the measurement provider for one

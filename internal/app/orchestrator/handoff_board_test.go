@@ -257,7 +257,7 @@ func newHandoffMessageBoardFixture(t *testing.T) *handoffMessageBoardFixture {
 	b.Clock = func() time.Time { return now }
 	b.ProcessStart = func(int) time.Time { return f.receiverStart }
 	b.Launcher = &openingLauncher{pane: f.receiver.ID}
-	b.Type = (&typedKeys{}).Type
+	termIO(b).OnType = (&typedKeys{}).Type
 	return f
 }
 

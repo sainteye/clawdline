@@ -579,7 +579,7 @@ func (b *Broker) attemptNotice(ctx context.Context, r Record) bool {
 	}
 	// A root showing a chooser would have the notice typed into its menu.
 	// Waiting costs a pass; typing costs an answer nobody gave.
-	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
+	if b.isChoosing(ctx, target.ID) {
 		return b.holdNotice(ctx, r.ID, seen, at, holdChoosing)
 	}
 	native := nativeNoticeTarget(target)
@@ -626,7 +626,7 @@ func (b *Broker) attemptNotice(ctx context.Context, r Record) bool {
 	if err != nil {
 		return b.spendAttempt(ctx, r.ID, seen, at, "transport_failed", err.Error())
 	}
-	if b.Type == nil {
+	if !b.canType() {
 		return b.spendAttempt(ctx, r.ID, seen, at, "transport_failed",
 			"this daemon cannot type into a terminal")
 	}
@@ -896,10 +896,10 @@ func (b *Broker) retypeIfIdle(ctx context.Context, r Record, live []session.Sess
 			found++
 		}
 	}
-	if found != 1 || target.State != session.StateIdle || b.Type == nil {
+	if found != 1 || target.State != session.StateIdle || !b.canType() {
 		return false
 	}
-	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
+	if b.isChoosing(ctx, target.ID) {
 		return false
 	}
 	if target.Menu != nil {
@@ -977,13 +977,13 @@ func (b *Broker) ResultPath(taskID string) string {
 // root terminal cannot be captured — which would turn every completion into a
 // dead letter and a push — the notice goes.
 func (b *Broker) readComposer(ctx context.Context, terminalID, assistant string) (ComposerState, string) {
-	if b.Screen == nil {
+	if !b.canReadScreen() {
 		return ComposerEmpty, ""
 	}
 	// The look belongs to the notice about to be typed, not to a poll: a
 	// root whose terminal's polling is switched off is still read for it
 	// (ports.Asked), so a draft there is stashed rather than submitted.
-	screen, ok := b.Screen(ports.Asked(ctx), terminalID)
+	screen, ok := b.captureScreen(ports.Asked(ctx), terminalID)
 	if !ok {
 		return ComposerEmpty, ""
 	}
@@ -994,10 +994,10 @@ func (b *Broker) readComposer(ctx context.Context, terminalID, assistant string)
 // (stash.go): a Claude Code root, a daemon that can press a key inside the
 // send's lane turn, and a ctrl+s that still means what was measured.
 func (b *Broker) mayStash(assistant string) bool {
-	if session.Assistant(assistant) != session.AssistantClaude || b.TypePrepared == nil {
+	if session.Assistant(assistant) != session.AssistantClaude || !b.canTypePrepared() {
 		return false
 	}
-	return b.StashRebound == nil || !b.StashRebound()
+	return !b.stashRebound()
 }
 
 // typeNotice is typeLine, with prepare run first inside the same lane turn when
@@ -1009,7 +1009,7 @@ func (b *Broker) typeNotice(ctx context.Context, terminalID, text string, prepar
 	if err := outside(); err != nil {
 		return err
 	}
-	return b.TypePrepared(ctx, terminalID, text, prepare)
+	return b.TerminalIO.TypePrepared(ctx, terminalID, text, prepare)
 }
 
 // How the broker learns a root already knows, spelled once so a reader can see

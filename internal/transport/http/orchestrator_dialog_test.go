@@ -22,9 +22,11 @@ func TestDeliveredChildCanAcceptThroughHTTPAfterWaitingForApproval(t *testing.T)
 	s.broker.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Complete: true, Sources: map[string]bool{"tmux": true}, Sessions: []session.Session{p.s}}
 	}
-	s.broker.Screen = func(context.Context, string) (string, bool) { return p.screen, true }
 	typed := 0
-	s.broker.Type = func(context.Context, string, string) error { typed++; return nil }
+	s.broker.TerminalIO = &orchestrator.TerminalPortFuncs{
+		OnScreen: func(context.Context, string) (string, bool) { return p.screen, true },
+		OnType:   func(context.Context, string, string) error { typed++; return nil },
+	}
 	r := orchestrator.Record{Protocol: orchestrator.Protocol, ID: id, Kind: "custom", Assistant: "claude",
 		Title: "Wait for tool approval", State: orchestrator.StateSpawning, Claims: []string{},
 		ProjectDir: t.TempDir(), CreatedAt: now, SpawnedAt: now, TimeoutMinutes: 60,

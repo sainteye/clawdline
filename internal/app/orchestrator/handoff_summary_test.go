@@ -14,7 +14,7 @@ import (
 func TestUploadedHandoffSummaryIsWrittenAndDeliveredOnce(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Launcher = &openingLauncher{pane: "%51"}
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{

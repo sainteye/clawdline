@@ -268,7 +268,7 @@ func openPeerRootsWithMirroredLinks(t *testing.T, keys ...string) (*hostFixture,
 	f := newHostFixture(t)
 	f.o.Reader = f.o.Database
 	f.o.ReadViewByteLimit = cloudops.ReadPlaintextBytesLimit
-	f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	f.setBrokerType(func(context.Context, string, string) error { return nil })
 	f.start(t)
 	f.enable(t)
 	opener, requester := f.create(t, "Atlas"), f.create(t, "Xavia")

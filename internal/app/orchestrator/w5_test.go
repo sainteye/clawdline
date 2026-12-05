@@ -293,7 +293,7 @@ func TestADeadLetterCanBeRearmedByHand(t *testing.T) {
 		return []session.Session{{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation}}
 	}
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	r := finished(t, b, ctx, "f1111111-1111-4111-8111-111111111111")
 	for i := 0; i < AttemptLimit+1; i++ {
 		b.PumpNotices(ctx)
@@ -359,9 +359,9 @@ func TestAFileWaitIsToldAndReleased(t *testing.T) {
 			{ID: "%3", Assistant: session.AssistantCodex, ConversationID: other},
 		}
 	}
-	b.Choosing = func(_ context.Context, id string) bool { return menu && id == "%1" }
+	termIO(b).OnChoosing = func(_ context.Context, id string) bool { return menu && id == "%1" }
 	typed := map[string][]string{}
-	b.Type = func(_ context.Context, term, text string) error { typed[term] = append(typed[term], text); return nil }
+	termIO(b).OnType = func(_ context.Context, term, text string) error { typed[term] = append(typed[term], text); return nil }
 	repo := t.TempDir()
 	req := WaitRequest{Repository: repo, Paths: []string{"b.go", repo + "/a.go", "a.go"}, Owner: owner, Waiter: waiter,
 		Reason: "I edit a.go next", ReleaseCondition: "your commit lands"}

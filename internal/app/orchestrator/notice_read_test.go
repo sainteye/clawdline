@@ -23,7 +23,7 @@ func TestANoticeTheRootHasReadIsNotTypedAgain(t *testing.T) {
 	now := start
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	read := false
 	asked := 0
 	b.NoticeRead = func(_ context.Context, root session.Session, noticeID string) (bool, error) {
@@ -77,7 +77,7 @@ func TestANoticeWhoseReadCannotBeCheckedIsTypedAgain(t *testing.T) {
 		now := start
 		b.Clock = func() time.Time { return now }
 		typed := 0
-		b.Type = func(context.Context, string, string) error { typed++; return nil }
+		termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 		b.NoticeRead = func(context.Context, session.Session, string) (bool, error) { return false, failure }
 		finished(t, b, ctx, "f1e00000-0000-4000-8000-000000000002")
 		b.PumpNotices(ctx)
@@ -98,7 +98,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 	start := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
 	now := start
 	b.Clock = func() time.Time { return now }
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	unread := finished(t, b, ctx, "f1e00000-0000-4000-8000-000000000003")
 	seen := finished(t, b, ctx, "f1e00000-0000-4000-8000-000000000004")
 	b.PumpNotices(ctx)
@@ -122,7 +122,7 @@ func TestAnUnreadNoticeIsStillTypedAfterARestart(t *testing.T) {
 			return false, nil
 		},
 	}
-	restarted.Type = func(_ context.Context, _ string, text string) error {
+	termIO(restarted).OnType = func(_ context.Context, _ string, text string) error {
 		for _, id := range []string{unread.Notice.ID, seen.Notice.ID} {
 			if containsID(text, id) {
 				typedFor[id]++

@@ -21,9 +21,10 @@ import (
 // and error codes without blocking startup. Nothing here is uploaded to Cloud.
 func (s *Server) StartRefusalMetrics(ctx context.Context) func() {
 	rt := refusalmetrics.New(refusalmetrics.Options{
-		Dir:   s.cfg.Dir,
-		Build: s.version,
-		Limit: func(name string) int64 { return CapacityLimit("diagnostics.refusal_" + name) },
+		Dir:       s.cfg.Dir,
+		Build:     s.version,
+		Limit:     func(name string) int64 { return CapacityLimit("diagnostics.refusal_" + name) },
+		OpenStore: s.refusalMetricsStore,
 	})
 	s.routeStatsTable().refusals.Store(rt)
 	unregisterMCP := projectassistantacp.RegisterToolRefusalObserver(func(botID, tool, code, field string) {

@@ -46,9 +46,9 @@ func assistantBrokerFixture(t *testing.T) (*Broker, context.Context, *AssistantC
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 	}
-	b.Screen = func(_ context.Context, id string) (string, bool) { return screen(t, "codex-composer"), id == "%80" }
+	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return screen(t, "codex-composer"), id == "%80" }
 	var calls atomic.Int64
-	b.Type = func(_ context.Context, terminal, text string) error {
+	termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 		calls.Add(1)
 		rows, _, err := b.Records(ctx)
 		if err != nil || len(rows) != 1 || rows[0].State != StateQueued {
@@ -75,7 +75,7 @@ func TestBotDispatchUsesTheSessionChildPermission(t *testing.T) {
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantClaude}}
 	}
-	b.Screen = func(context.Context, string) (string, bool) { return screen(t, "claude-composer"), true }
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return screen(t, "claude-composer"), true }
 	out, err := b.DispatchAssistant(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +340,7 @@ func TestAssistantBrokerRestartRecoversAcceptedTaskWithoutLaunchingAgain(t *test
 	if err != nil || held.State != StateQueued || held.AssistantOwner == nil {
 		t.Fatalf("durable task lost: %+v %v", held, err)
 	}
-	restarted := &Broker{Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, Type: b.Type, Screen: b.Screen, AssistantBridge: b.AssistantBridge}
+	restarted := &Broker{Store: b.Store, Tasks: b.Tasks, Git: b.Git, Dir: b.Dir, Live: b.Live, Launcher: b.Launcher, TerminalIO: b.TerminalIO, AssistantBridge: b.AssistantBridge}
 	restarted.AssistantAuthority, err = NewAssistantAuthority(AssistantAuthorityOptions{Current: func(context.Context, pa.BotKey) (AssistantCurrent, error) { return *c, nil }, Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)

@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,7 +19,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/git"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
-	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/app/lane"
@@ -105,34 +103,11 @@ type Broker struct {
 	// CLAWDLINE_NEXT_BEAT_FAULT, so the alarms this broker raises about its own
 	// beat can be shown to fire on the real daemon and not only in a test.
 	Fault func(pass int64)
-	// Type types one line into a terminal and submits it.
-	Type          func(ctx context.Context, terminalID, text string) error
-	TypeBoundWork func(ctx context.Context, target session.Session, text string, before func(context.Context, session.Session) error) error
+	// TerminalIO encapsulates all terminal typing, composer-hold, menu-checking,
+	// and live screen capture operations through the daemon's terminal lanes.
+	TerminalIO TerminalPort
 	// MatchRootWorkProcess binds a terminal-backed Root to its recorded launch.
 	MatchRootWorkProcess func(RootAssignment, session.Session) bool
-	// SubmitHeld presses Enter, and nothing else, on words a send typed that
-	// are still in a terminal's input line, after checking inside that
-	// terminal's lane that its composer holds them (Actions.SubmitTyped).
-	// typed is the end of those words. Nil: a held briefing is not pressed,
-	// and is reported when its limit passes (stall.go).
-	SubmitHeld func(ctx context.Context, terminalID, typed string) error
-	// TypePrepared is Type with a step of the broker's own run first, inside
-	// the same turn of that terminal's lane (stash.go). An error from prepare
-	// means nothing was typed. Nil leaves a Claude Code root's composer text
-	// held as a draft, as it was before stash.go.
-	TypePrepared func(ctx context.Context, terminalID, text string, prepare Prepare) error
-	// StashRebound reports whether the person has bound ctrl+s or chat:stash
-	// to something of their own in Claude Code, which is the one way the
-	// stash's keystroke would not mean what stash.go measured. Nil is no.
-	StashRebound func() bool
-	// Choosing reports whether a terminal is showing a menu. Typing into one
-	// answers the menu instead of delivering the message, so both the message
-	// route and the notice pump ask first.
-	Choosing func(ctx context.Context, terminalID string) bool
-	// Screen is what a terminal currently shows. The briefing path needs it
-	// because a new child's first screen may be a dialog, and a caret is not a
-	// composer — see composer.go for what that cost once.
-	Screen func(ctx context.Context, terminalID string) (string, bool)
 	// NoticeRead is whether a root session's own record shows a completion
 	// notice handed to its model (notice.go, noticeInConversation). An error
 	// is "could not check", and the notice is delivered again as it was
@@ -140,27 +115,11 @@ type Broker struct {
 	NoticeRead func(ctx context.Context, root session.Session, noticeID string) (bool, error)
 	// Launcher opens the child's tab.
 	Launcher ports.Launcher
-	// OwnedChildAvailable reads fresh configured Host availability. Open configures
-	// one owned protocol row without sending input; Close stops and joins only
-	// the exact owned/native/CWD binding, idempotently when already stopped.
-	OwnedChildAvailable    func(context.Context) bool
-	OwnedProviderAvailable func(context.Context, string) bool
-	OpenOwnedSessionFor    func(ctx context.Context, cwd, name, model, persona string, addDirs []string, assistant string) (session.Session, error)
-	OpenOwnedChild         func(context.Context, Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (OwnedChild, error)
-	OpenOwnedSession       func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error)
-	CloseOwnedChild        func(context.Context, string, string, string) error
-	// TrustClaudeProject records a project folder as one Claude Code may work
-	// in, before a session the person asked for is opened there, so its first
-	// screen is a composer and not the workspace-trust dialog nothing may
-	// answer (openSession). Nil records nothing, which only a test wants.
-	TrustClaudeProject func(dir string) error
-	// Memory is the shared memory a session launched in dir is given
-	// (memory.Store.LaunchText): "" for a Project with none, and "" launches
-	// exactly as before it existed. Nil gives none, which only a test wants.
-	Memory                     func(dir string) string
-	IntegrationInstructions    func(context.Context, string) (string, error)
-	PrepareWorkflow            func(context.Context, string, string, string) (workflowlaunch.Prepared, error)
-	PrepareWorkflowForAudience func(context.Context, string, string, string, projects.LaunchAudience) (workflowlaunch.Prepared, error)
+	// OwnedChildren manages protocol-owned sessions and children (Antigravity, Grok).
+	OwnedChildren OwnedChildPort
+	// Launch prepares project-level launch context: Claude workspace trust,
+	// shared memory text, integration instructions, and workflow preparation.
+	Launch LaunchPort
 	// RootAssignmentSettled is told when a Feature Root left at a dialog
 	// (root_dialog.go) was briefed after all, or failed while it waited, so
 	// whoever asked for it — a Board item's new Session — can settle its own

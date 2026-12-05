@@ -35,12 +35,12 @@ func TestPeerRequestTurnReachesItsProjectsDispatchedWork(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var typed []string
-	f.o.Broker.Type = func(_ context.Context, _, text string) error {
+	f.setBrokerType(func(_ context.Context, _, text string) error {
 		mu.Lock()
 		defer mu.Unlock()
 		typed = append(typed, text)
 		return nil
-	}
+	})
 	// relayed returns the Session messages typed so far, not briefings.
 	relayed := func() []transcript.Entry {
 		mu.Lock()

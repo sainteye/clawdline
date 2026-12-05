@@ -64,7 +64,7 @@ func TestPeerSupplementDispatchReadableMessageableAndBotOnlyScoped(t *testing.T)
 	}
 	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
 	f.o.Broker.WorkSessionTail = func(session.Session) string { return observedTail }
-	f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	f.o.Broker.TerminalIO.(*orchestrator.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
 	f.start(t)
 	f.enable(t)
 
@@ -234,7 +234,7 @@ func TestReconcileAffectedWorkRestoresProjectionAndDeliversReviewOnce(t *testing
 	}
 	f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{workerSess} }
 	f.o.Broker.WorkSessionTail = func(session.Session) string { return observedTail }
-	f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	f.o.Broker.TerminalIO.(*orchestrator.TerminalPortFuncs).OnType = func(context.Context, string, string) error { return nil }
 	f.start(t)
 	f.enable(t)
 

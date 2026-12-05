@@ -22,14 +22,14 @@ type OwnedChild struct {
 }
 
 func (b *Broker) ownedChildAvailable(ctx context.Context) bool {
-	return b.OwnedChildAvailable != nil && b.OpenOwnedChild != nil && b.OwnedChildAvailable(ctx)
+	return b.canOpenOwnedChild() && b.OwnedChildren.Available(ctx)
 }
 
 func (b *Broker) ownedChildAvailableFor(ctx context.Context, assistant string) bool {
 	if assistant == projects.AssistantAntigravity {
 		return b.ownedChildAvailable(ctx)
 	}
-	return assistant == projects.AssistantGrok && b.OpenOwnedChild != nil && b.OwnedProviderAvailable != nil && b.OwnedProviderAvailable(ctx, assistant)
+	return assistant == projects.AssistantGrok && b.canOpenOwnedChild() && b.OwnedChildren.ProviderAvailable(ctx, assistant)
 }
 
 func childCWD(r Record) string {
@@ -96,7 +96,7 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 	}
 	launchCtx, launchCancel := effectContext(ctx)
 	defer launchCancel()
-	owned, openErr := b.OpenOwnedChild(launchCtx, r, cwd, prepared.launch.ID, prepared.files, workflow)
+	owned, openErr := b.OwnedChildren.OpenChild(launchCtx, r, cwd, prepared.launch.ID, prepared.files, workflow)
 	opened()
 	if owned.Row.ID == "" {
 		if prepared.launch.ID != "" {
@@ -123,8 +123,8 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 		return nil
 	})
 	if err != nil {
-		if b.CloseOwnedChild != nil {
-			if closeErr := b.CloseOwnedChild(rec, r.ChildTerminalID, r.ChildConversationID, cwd); closeErr != nil {
+		if b.canCloseOwnedChild() {
+			if closeErr := b.OwnedChildren.CloseChild(rec, r.ChildTerminalID, r.ChildConversationID, cwd); closeErr != nil {
 				err = errors.Join(err, closeErr)
 			}
 		}
@@ -156,14 +156,14 @@ func (b *Broker) spawnOwnedChild(ctx context.Context, r Record, cwd string, open
 	if held.State.Terminal() {
 		// The task may have been cancelled before the open returned its row.
 		// The Host callback still checks the original native binding itself.
-		if b.CloseOwnedChild != nil {
-			if err := b.CloseOwnedChild(rec, r.ChildTerminalID, r.ChildConversationID, cwd); err != nil {
+		if b.canCloseOwnedChild() {
+			if err := b.OwnedChildren.CloseChild(rec, r.ChildTerminalID, r.ChildConversationID, cwd); err != nil {
 				r.SpawnError = "owned_child_close_failed: " + err.Error()
 			}
 		}
 		return r
 	}
-	if b.Type == nil {
+	if !b.canType() {
 		return fail(errors.New("owned_child_sender_unavailable"))
 	}
 	if err := workflow.Bind(rec, r.ChildTerminalID, r.ChildConversationID); err != nil {
@@ -183,7 +183,7 @@ func (b *Broker) runCloseOwnedChild(ctx context.Context, e store.Effect, c close
 	fail := func(code string, err error) effectResult {
 		return effectResult{state: store.EffectFailed, outcome: code, err: err}
 	}
-	if b.CloseOwnedChild == nil {
+	if !b.canCloseOwnedChild() {
 		return fail("owned_child_close_unavailable", nil)
 	}
 	if !strings.HasPrefix(c.Pane, "owned:acp:") || c.NativeID == "" || !filepath.IsAbs(c.CWD) {
@@ -191,7 +191,7 @@ func (b *Broker) runCloseOwnedChild(ctx context.Context, e store.Effect, c close
 	}
 	// The Host owns the exact native binding. A machine-wide terminal scan
 	// cannot add evidence to it and must not block cancellation of this worker.
-	if err := b.CloseOwnedChild(ctx, c.Pane, c.NativeID, c.CWD); err != nil {
+	if err := b.OwnedChildren.CloseChild(ctx, c.Pane, c.NativeID, c.CWD); err != nil {
 		if b.now().Sub(e.CreatedAt) >= pa.CompletionWakeRetryWindow {
 			return fail("owned_child_close_failed", err)
 		}

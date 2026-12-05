@@ -30,20 +30,24 @@ func TestOpenRemoteTaskAntigravity(t *testing.T) {
 	var passedAddDirs []string
 	b := &Broker{
 		Dir: brokerDir,
-		OpenOwnedSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
-			if cwd != projectDir {
-				t.Fatalf("unexpected cwd: %s", cwd)
-			}
-			passedAddDirs = addDirs
-			return targetSession, nil
+		OwnedChildren: &OwnedChildPortFuncs{
+			OnOpenSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
+				if cwd != projectDir {
+					t.Fatalf("unexpected cwd: %s", cwd)
+				}
+				passedAddDirs = addDirs
+				return targetSession, nil
+			},
 		},
 		Live: func(ctx context.Context) []session.Session {
 			return []session.Session{targetSession}
 		},
-		Type: func(ctx context.Context, terminalID, text string) error {
-			typedSession = terminalID
-			typedText = text
-			return nil
+		TerminalIO: &TerminalPortFuncs{
+			OnType: func(ctx context.Context, terminalID, text string) error {
+				typedSession = terminalID
+				typedText = text
+				return nil
+			},
 		},
 	}
 
@@ -109,11 +113,13 @@ func TestOpenSessionAntigravityDefaultsAndOpenedAt(t *testing.T) {
 			}
 			return ""
 		},
-		OpenOwnedSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
-			capturedModel = model
-			capturedPersona = persona
-			capturedAddDirs = addDirs
-			return targetSession, nil
+		OwnedChildren: &OwnedChildPortFuncs{
+			OnOpenSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
+				capturedModel = model
+				capturedPersona = persona
+				capturedAddDirs = addDirs
+				return targetSession, nil
+			},
 		},
 	}
 
