@@ -298,9 +298,16 @@ clawdline dev install [--rev <commit>]     # inside a clawdline checkout
   use raise capacity notices and continue through background cleanup.
 - **Who can start it.** Only the CLI on this machine. The unsigned manifest is a local file the
   CLI hands the updater; no route takes one, so Cloud and a phone cannot install a dev build.
-  A Bot's native shell answers `bot_dev_install_requires_session` before creating a worktree.
-  Run the install from a Session with approval to restart. A Bot can use `clawdline callback`
-  for other commands that must outlive its turn.
+  Inside a Bot's native shell (`CLAWDLINE_BOT_NATIVE_PROCESS=1`), `clawdline dev install` validates
+  the checkout and commit and then hands off to a daemon-owned `heavy` callback before creating any
+  worktree or restarting the daemon. The callback runs in its own process group without
+  `CLAWDLINE_BOT_NATIVE_PROCESS`, survives the daemon restart, and wakes the Bot's chat when it
+  finishes. The daemon admits that handoff only for a Bot turn with a verified chain to the person,
+  an enabled repository Project with a non-read-only permission mode, and a working directory inside
+  that Bot's own Project (or a linked worktree); peer-Bot requests, routines without a grant,
+  restart-recovery turns, read-only/plan Bots, and other Projects are refused with typed callback
+  refusal codes. If the Bot shell has no conversation id or cannot reach the local daemon, it
+  answers `bot_dev_install_requires_callback`.
   `BeginLocal` refuses a version that is not `-dev.` (`not_a_dev_build`).
 - **The way back.** `v1.0.7-dev.4c41b18` sorts before `v1.0.7`, and a dev build follows the stable
   channel (`ChannelFor`), so the release it went over reads as available: the ordinary signed

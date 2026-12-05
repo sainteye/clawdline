@@ -11,11 +11,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sainteye/clawdline/internal/adapters/install"
 	"github.com/sainteye/clawdline/internal/adapters/release"
 	"github.com/sainteye/clawdline/internal/adapters/release/updater"
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/config"
 )
 
@@ -31,6 +34,8 @@ Clawdline restores the previous installation.
   --port <n>       release-install port; omit for a Linux source service
 
 Run it inside a clawdline checkout, on a release or Linux source installation.
+From an authorized Bot turn in this Project, dev install hands off to a
+daemon-owned callback so the restart outlives the Bot's native shell.
 docs/updates.md says more.`
 
 // devCommand is `clawdline dev install`: a dev build, docs/updates.md.
@@ -74,12 +79,13 @@ func devVersion(running, commit string) (string, error) {
 }
 
 func devInstall(stdout, stderr io.Writer, rev string, port int, r runner) int {
+	return devInstallWith(stdout, stderr, rev, port, r, os.Getenv, openBroker)
+}
+
+func devInstallWith(stdout, stderr io.Writer, rev string, port int, r runner, getenv func(string) string, connect func(int) (*broker, error)) int {
 	fail := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "clawdline dev install: "+format+"\n", a...)
 		return 1
-	}
-	if os.Getenv(config.BotNativeProcessEnv) == "1" {
-		return fail("bot_dev_install_requires_session: %s", cliCopy("ops", "dev.bot_requires_session", "Run dev install in a Clawdline Session with approval to restart. For other commands that must outlive a Bot turn, use clawdline callback."))
 	}
 	top, err := gitOutput("", "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -91,6 +97,9 @@ func devInstall(stdout, stderr io.Writer, rev string, port int, r runner) int {
 	commit, err := gitOutput(top, "rev-parse", "--verify", rev+"^{commit}")
 	if err != nil {
 		return fail(cliCopy("ops", "dev.no_commit", "%s is not a commit here: %v"), rev, err)
+	}
+	if getenv(config.BotNativeProcessEnv) == "1" {
+		return handoffBotDevInstall(stdout, stderr, top, commit, port, getenv, connect)
 	}
 	env, err := updater.DefaultEnv(config.Dir())
 	if err != nil {
@@ -258,4 +267,49 @@ func devCodesign(dir string) (p12, password string, ok bool) {
 		return "", "", false
 	}
 	return p12, strings.TrimSpace(string(raw)), true
+}
+
+// handoffBotDevInstall moves a Bot native shell's dev install onto a
+// daemon-owned callback before creating any worktree or restarting the daemon.
+// The callback runs in its own process group without CLAWDLINE_BOT_NATIVE_PROCESS
+// and enforces the daemon's person-chain, grant, and same-Project checks.
+func handoffBotDevInstall(stdout, stderr io.Writer, top, commit string, port int, getenv func(string) string, connect func(int) (*broker, error)) int {
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(stderr, "clawdline dev install: "+format+"\n", a...)
+		return 1
+	}
+	fallbackCopy := cliCopy("ops", "dev.bot_requires_callback",
+		"A Bot native shell ends on daemon restart, so dev install must hand off to a daemon callback from a person-started, granted Bot turn in this Project (or run in a Clawdline Session).")
+	conv, _, convErr := conversationFromEnv(getenv)
+	if convErr != nil {
+		return fail("bot_dev_install_requires_callback: %s (%v)", fallbackCopy, convErr)
+	}
+	if conv == "" {
+		return fail("bot_dev_install_requires_callback: %s", fallbackCopy)
+	}
+	b, err := connect(port)
+	if err != nil {
+		return fail("bot_dev_install_requires_callback: %s (%v)", fallbackCopy, err)
+	}
+	exe, err := os.Executable()
+	if err != nil || strings.TrimSpace(exe) == "" {
+		exe = "clawdline"
+	}
+	argv := []string{exe, "dev", "install", "--rev", commit}
+	if port > 0 {
+		argv = append(argv, "--port", strconv.Itoa(port))
+	}
+	short := commit
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	inv := callbackInvocation{
+		port:    port,
+		title:   "Install dev build " + short,
+		intent:  orchestrator.CallbackIntentHeavy,
+		timeout: 30 * time.Minute,
+		dir:     top,
+		argv:    argv,
+	}
+	return startCallback(stdout, stderr, b, inv, getenv)
 }

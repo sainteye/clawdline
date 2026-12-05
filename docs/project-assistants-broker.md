@@ -220,12 +220,28 @@ release, or a whole feature handed off end to end).
   admission, Engine receipt, chat link and work-completion wake as the tool;
   the Bot's dispatch settings choose the agent and model, and the
   CLI's unused draft directory is removed. A callback's `AssistantOwner` is
-  built from `AssistantAuthority`'s current view of the Bot key (fence,
-  active turn, the write checks a dispatch credential meets), with
-  `continue_on_completion`, so no notice is typed and its end wakes the
-  Bot's chat. A turn that has ended answers `bot_turn_ended`; a Bot
-  admission refusal is `bot_dispatch_refused` with its code and field; an
-  unknown conversation is still `root_unresolved`. Kept: anything that types
+  built from `AssistantAuthority`'s current view of the Bot key (queried
+  through `HostContext` so the route's machine token verdict is never read by
+  `projectAssistantSource` as a missing human `gate_proof`), with
+  `continue_on_completion`, so no notice is typed and its end wakes the Bot's
+  chat. Before admitting a Bot callback, the broker checks three source-owned
+  facts: a verified chain to the person (a direct user turn, a person-steered
+  turn, a verified room person turn, or a same-Bot work-completion review turn
+  tracing back to one; refusing peer-Bot requests as
+  `bot_callback_peer_request_refused`, routines without a grant as
+  `bot_callback_routine_refused`, restart-recovery turns as
+  `bot_callback_restart_recovery_refused`, and other origins as
+  `bot_callback_origin_refused`), an execution grant on a repository Project
+  with a non-read-only permission mode (`bot_callback_not_granted`), and a
+  working directory inside the Bot's own canonical Project or one of its linked
+  worktrees (`bot_callback_cross_project_refused`). `clawdline dev install`
+  invoked inside a Bot native shell (`CLAWDLINE_BOT_NATIVE_PROCESS=1`) hands
+  off through this same callback path with `--intent heavy` so the build and
+  daemon restart run detached from the Bot's native process group, survive the
+  restart, and wake the Bot afterward. A turn that has ended answers
+  `bot_turn_ended`; other Bot admission refusals are `bot_dispatch_refused`
+  with code and field; an unknown conversation is still `root_unresolved`.
+  Kept: anything that types
   into the caller or hands it a tab. `clawdline handoff` answers
   `sender_is_bot` and names `dispatch_work` in Root mode, because a handoff
   hands its receiver a tab. The browser route still refuses

@@ -412,6 +412,7 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 			// A revoked person ticket also revokes that active capability.
 			out.BindingRevoked = true
 		}
+		out.CallbackPersonChain, out.CallbackOriginRefusal = h.callbackTurnProvenance(ctx, active, x.Turns, x.WorkLinks, out.RoomPersonAuthority)
 	}
 	if h.o.DispatchPolicy != nil {
 		p, e := h.o.DispatchPolicy(ctx, key)
@@ -420,6 +421,7 @@ func (h *Host) current(ctx context.Context, key pa.BotKey) (orchestrator.Assista
 			// keeps chat and never asks the authority for a dispatch actor.
 			allowed := p.Allowed
 			out.DispatchAllowed = allowed && resolved.Scope.Kind == pa.RepositoryProject
+			out.CallbackAllowed, out.CallbackGrantRefusal = botCallbackGrant(b, out.DispatchAllowed)
 			_, resolvesFolders := h.o.Projects.(app.TeamProjectResolver)
 			canResolve := allowed && resolvesFolders
 			person := out.RoomPersonAuthority || len(pa.PersonMessageIDs(active, x.Turns)) > 0

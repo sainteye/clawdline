@@ -1104,6 +1104,47 @@ execution or constructing a provider. Bots are on unless the setting says
 otherwise; a fresh installation whose setting is off keeps no Bot schema until
 Bots are turned on. The borrowed read pool remains query-only.
 
+## Bot callbacks, dev installs and deploys
+
+An authorized Project Bot can run long-lived Project commands — including
+`clawdline dev install --rev <commit>` and the hosted-console deploy callback in
+[docs/hosted-console.md](hosted-console.md) — directly from its own shell without
+opening a separate Root Session.
+
+- **Supported path.** Run long-running or restart-bearing commands through
+  `clawdline callback --title "…" -- <command…>`, then end the Bot's turn so the
+  daemon runs the command in a detached process group and wakes the Bot's chat
+  when it finishes. When a Bot runs `clawdline dev install --rev <commit>`
+  directly inside its native shell (`CLAWDLINE_BOT_NATIVE_PROCESS=1`), the CLI
+  validates the checkout and commit and automatically hands off to a
+  daemon-owned `heavy` callback.
+- **Required authority.** The daemon admits a Bot callback only when all three
+  source-owned checks pass:
+  1. **Verified chain to the person.** The active turn is a direct user turn, a
+     person-steered turn, a verified room person turn, or a same-Bot
+     work-completion review turn whose originating turn chain leads back to the
+     person without crossing a peer request, network request, or routine.
+  2. **Project and execution grant.** The Bot belongs to an enabled repository
+     Project and its permission setting is not read-only or plan-only (`plan`,
+     `read-only`, or `auto_read`).
+  3. **Same-Project scope.** The callback's working directory resolves inside
+     the Bot's own canonical Project directory or one of its linked git
+     worktrees.
+- **What stays refused.** Turns handling another Bot's request
+  (`bot_callback_peer_request_refused`), routines without an explicit callback
+  grant (`bot_callback_routine_refused`), read-only restart-recovery turns
+  (`bot_callback_restart_recovery_refused`), other non-person origins
+  (`bot_callback_origin_refused`), Bots without execution grant or in
+  read-only/plan mode (`bot_callback_not_granted`), and directories outside the
+  Bot's Project (`bot_callback_cross_project_refused`).
+- **Restart safety.** Because the callback runs in its own detached process
+  group without `CLAWDLINE_BOT_NATIVE_PROCESS` and writes output to its task log
+  file, a `dev install` daemon restart does not kill the install. Ending the Bot
+  turn after callback acceptance lets the updater switch cleanly; even if the
+  Bot turn is still active when the switch begins, `WaitForBotRestart` waits up
+  to 15 seconds for the native session to save and the new daemon resumes the
+  interrupted turn and settles the finished callback to wake the Bot.
+
 ## Bot tools
 
 Bot tools are optional abilities you turn on per Bot under **Tools** in

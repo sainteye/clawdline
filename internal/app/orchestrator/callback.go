@@ -2,9 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,7 +16,6 @@ import (
 
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/work"
 )
 
@@ -423,33 +419,6 @@ func sameCallbackCaller(other, record Record) bool {
 		return other.AssistantOwner.Fence.Key == record.AssistantOwner.Fence.Key
 	}
 	return other.Root != nil && record.Root != nil && other.Root.SessionID == record.Root.SessionID
-}
-
-// botCallbackOwner makes a callback the Bot's work, from the source's own
-// current view of the Bot (fence, active turn), never from the request. Its
-// command hashes what runs, so a resend of the same id is the same work.
-func (b *Broker) botCallbackOwner(ctx context.Context, bot BotCaller, req CallbackRequest) (*AssistantOwner, error) {
-	if b.AssistantWorkChanged == nil || b.AssistantWorkCompleted == nil {
-		return nil, refuse(http.StatusUnprocessableEntity, "bot_dispatch_unavailable",
-			"The Bot host is not running, so a Bot's callback has nobody to wake; nothing was started.")
-	}
-	c, err := b.AssistantAuthority.currentWriter(ctx, bot.Key)
-	if err != nil {
-		return nil, botAgentRefusal(err)
-	}
-	body, _ := json.Marshal(struct {
-		Title string
-		Argv  []string
-		Dir   string
-	}{req.Title, req.Argv, req.Dir})
-	digest := sha256.Sum256(body)
-	hash := hex.EncodeToString(digest[:])
-	owner := &AssistantOwner{Fence: c.Fence, BotName: c.BotName, TurnID: c.ActiveTurnID, RequestHash: hash, ContinueOnCompletion: true,
-		Command: pa.Command{Key: c.Fence.Key, Operation: pa.DispatchOperation, IdempotencyKey: "callback-" + req.TaskID, ContentHash: hash}}
-	if pa.ValidateAppearance(c.BotAppearance) == nil {
-		owner.BotAppearance = c.BotAppearance
-	}
-	return owner, nil
 }
 
 // The two callback effects find out from the callback's task directory whether

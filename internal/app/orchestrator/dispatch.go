@@ -603,7 +603,7 @@ func (b *Broker) dispatchForBotAgent(ctx context.Context, req DispatchRequest, r
 		return Dispatched{}, refuse(http.StatusUnprocessableEntity, "bot_dispatch_unavailable",
 			"This Bot turn has no dispatch tool, so its agent cannot dispatch; nothing was started.")
 	}
-	link, err := bot.Dispatch(ctx, req.TaskID, record.Title, record.Instructions, record.Claims, record.Persona)
+	link, err := bot.Dispatch(HostContext(ctx), req.TaskID, record.Title, record.Instructions, record.Claims, record.Persona)
 	if err != nil {
 		return Dispatched{}, botAgentRefusal(err)
 	}
