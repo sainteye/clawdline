@@ -366,6 +366,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
   /** Apply the account's durable answer, not only the relay's retained snapshots. */
   const readAccountRoster = useCallback((apiOrigin: string) => {
     const request = runtime.beginRosterRequest()
+    if (request === null) return
     setRosterPending(true)
     setRosterFailed(false)
     runtime.setRosterStatus(request, "loading")
@@ -717,14 +718,12 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
     // the one being opened; its id means nothing here.
     if (moving) clearTerminalCloseStates()
     const config = transport.kind === "cloud" ? transport.config : null
-    // Only when there is something to change: a press that lands on the
-    // machine already underneath must not tear down a webhook registration
-    // that is in flight.
+    // Push stays bound to the account while schedule webhook management tracks
+    // the explicitly chosen machine, avoiding teardown on a repeated press.
     if (config) {
       runtime.ensureMachineSubscriptions({
         machineID: machine.id,
         apiOrigin: config.apiOrigin,
-        reinstall: moving,
         getClient: () => client.current,
       })
     }
@@ -1173,8 +1172,12 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
       },
       schedulePresence: async () => {
         const current = client.current
+        const generation = runtime.currentConnectionGeneration()
         if (!current) throw new Error("no Cloud client")
         const answer = await machinesByCapability(current, claimedPairings.current)
+        if (client.current !== current || !runtime.isCurrentConnection(generation)) {
+          throw new Error("Cloud connection changed")
+        }
         setMachineList(machineListAnswer(answer))
         return answer.machines.map((machine) => ({
           id: machine.id,
@@ -1279,7 +1282,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
           setOperationsAccess(false)
           handover.stop()
           setHandoverAccount(null)
-          runtime.clearDiagnostics("sign_out")
+          runtime.invalidateAuth("sign_out")
           setScreen({ at: "sign_in", url: update.url })
           return
         case "pairing_required":
@@ -1320,7 +1323,7 @@ export function CloudGate({ declared, sessionSource = null }: { declared: string
           handover.stop()
           setHandoverAccount(null)
           viewerHealth.current?.stop("session_gone")
-          runtime.clearDiagnostics("revoked")
+          runtime.invalidateAuth("revoked")
           const revokedAccount = session.current?.account
           if (revokedAccount) void forgetHandovers(revokedAccount).catch(() => undefined)
           setOperationsAccess(false)

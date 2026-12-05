@@ -8,6 +8,7 @@ import {
   parseEnvelopeChannel,
   sealEnvelope,
   validateEnvelope,
+  verifyEnvelope,
 } from "./crypto.ts"
 import { READ_PLAINTEXT_BYTES_LIMIT, unpackReadPayload } from "./read-compression.ts"
 
@@ -47,6 +48,9 @@ test("sealEnvelope and openEnvelope round-trip typed JSON payloads and reject ta
   const ct = base64Bytes(sealed.ct)
   ct[0] = (ct[0]! ^ 0xff) & 0xff
   await assert.rejects(() => openEnvelope({ ...sealed, ct: bytesBase64(ct) }, key, pair.publicKey))
+
+  // Passing a non-verify key (AES-GCM key) propagates WebCrypto's rejection, matching legacy behavior.
+  await assert.rejects(() => verifyEnvelope(sealed, key))
 })
 
 test("parseEnvelopeChannel accepts valid channels and rejects reserved or unknown namespaces", () => {

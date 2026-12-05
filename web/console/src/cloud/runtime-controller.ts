@@ -48,19 +48,7 @@ export interface ConnectionAttachment {
 export interface MachineSubscriptionOptions {
   machineID: string
   apiOrigin: string
-  reinstall: boolean
   getClient: () => CloudClientHandle | null
-}
-
-export interface CloudRuntimeSnapshot {
-  connectionGeneration: number
-  machineGeneration: number
-  rosterGeneration: number
-  activeMachineID: string | null
-  connected: boolean
-  transportInstalled: boolean
-  subscriptionsInstalled: boolean
-  disposed: boolean
 }
 
 function offlineError(): Error & { code: string } {
@@ -70,23 +58,26 @@ function offlineError(): Error & { code: string } {
 /**
  * Owns CloudGate's generation-scoped runtime bridge seams.
  *
- * Every connection renewal, machine switch, or gate unmount advances its
- * generation token so late async callbacks cannot overwrite active global
- * bridge seams or leak subscriptions across machines.
+ * Account-wide push registration stays alive across same-account machine
+ * switches, while per-machine schedule webhook management follows the chosen
+ * machine independently. Connection, roster, push, and webhook generations
+ * advance on teardown so stale async callbacks cannot overwrite active seams.
  */
 export class CloudRuntimeController {
   private readonly sinks: CloudRuntimeSinks
-  private readonly listeners = new Set<(snapshot: CloudRuntimeSnapshot) => void>()
 
   private connectionGeneration = 0
-  private machineGeneration = 0
-  private subscriptionGeneration = 0
   private rosterGeneration = 0
-  private activeMachineID: string | null = null
+  private pushGeneration = 0
+  private webhookGeneration = 0
+
   private connected = false
   private transportInstalled = false
   private disposed = false
 
+  private installedPushOrigin: string | null = null
+  private installedWebhookOrigin: string | null = null
+  private installedWebhookMachineID: string | null = null
   private uninstallCloudPush: (() => void) | null = null
   private uninstallScheduleWebhooks: (() => void) | null = null
 
@@ -94,67 +85,30 @@ export class CloudRuntimeController {
     this.sinks = sinks
   }
 
-  getSnapshot(): CloudRuntimeSnapshot {
-    return {
-      connectionGeneration: this.connectionGeneration,
-      machineGeneration: this.machineGeneration,
-      rosterGeneration: this.rosterGeneration,
-      activeMachineID: this.activeMachineID,
-      connected: this.connected,
-      transportInstalled: this.transportInstalled,
-      subscriptionsInstalled: this.uninstallScheduleWebhooks !== null || this.uninstallCloudPush !== null,
-      disposed: this.disposed,
-    }
-  }
-
-  subscribe(listener: (snapshot: CloudRuntimeSnapshot) => void): () => void {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
-
-  private emit(): void {
-    if (this.listeners.size === 0) return
-    const snapshot = this.getSnapshot()
-    for (const listener of [...this.listeners]) listener(snapshot)
+  currentConnectionGeneration(): number {
+    return this.connectionGeneration
   }
 
   isCurrentConnection(generation: number): boolean {
     return !this.disposed && this.connected && this.connectionGeneration === generation
   }
 
-  isCurrentMachine(generation: number): boolean {
-    return !this.disposed && this.machineGeneration === generation
-  }
-
-  guardConnection<T>(generation: number, fn: () => T): T | undefined {
-    if (!this.isCurrentConnection(generation)) return undefined
-    return fn()
-  }
-
-  guardMachine<T>(generation: number, fn: () => T): T | undefined {
-    if (!this.isCurrentMachine(generation)) return undefined
-    return fn()
-  }
-
-  beginRosterRequest(): number {
-    this.disposed = false
+  beginRosterRequest(): number | null {
+    if (this.disposed) return null
     this.rosterGeneration += 1
-    this.emit()
     return this.rosterGeneration
   }
 
-  isCurrentRosterRequest(generation: number): boolean {
-    return !this.disposed && this.rosterGeneration === generation
+  isCurrentRosterRequest(generation: number | null): boolean {
+    return generation !== null && !this.disposed && this.rosterGeneration === generation
   }
 
   invalidateRosterRequests(): void {
     this.rosterGeneration += 1
-    this.emit()
   }
 
   setRosterStatus(generation: number | null, status: ActiveRosterStatus, retry: (() => void) | null = null): boolean {
+    if (this.disposed) return false
     if (generation !== null && !this.isCurrentRosterRequest(generation)) return false
     this.sinks.setAccountRosterStatus(status, retry)
     return true
@@ -166,7 +120,6 @@ export class CloudRuntimeController {
     this.sinks.setOwnerDiagnosticsSource(seams.diagnosticsSource)
     this.sinks.answerSchedulePresence(seams.schedulePresence)
     this.transportInstalled = true
-    this.emit()
   }
 
   clearTransportSeams(reason: DiagnosticsClearReason = "source_removed"): void {
@@ -176,7 +129,6 @@ export class CloudRuntimeController {
     this.sinks.setOwnerDiagnosticsSource(null)
     this.sinks.clearOwnerDiagnostics(reason)
     this.sinks.answerSchedulePresence(null)
-    this.emit()
   }
 
   setRetry(retry: (() => void) | null): void {
@@ -191,95 +143,117 @@ export class CloudRuntimeController {
     this.sinks.setProjectSyncSeam(attachment.projectSyncSeam)
     this.sinks.setAccountMachines(attachment.accountMachines)
     if (attachment.readerMachine) {
-      this.activeMachineID = attachment.readerMachine
       this.sinks.setTerminalHost({
         client: attachment.client as unknown as TerminalCloudClient,
         machine: attachment.readerMachine,
       })
     }
-    this.emit()
     return this.connectionGeneration
   }
 
-  pointMachine(machineID: string, client: CloudClientHandle): number {
-    this.disposed = false
-    this.machineGeneration += 1
-    this.activeMachineID = machineID
+  pointMachine(machineID: string, client: CloudClientHandle): void {
+    if (this.disposed) return
     this.sinks.setTerminalHost({
       client: client as unknown as TerminalCloudClient,
       machine: machineID,
     })
-    this.emit()
-    return this.machineGeneration
   }
 
   ensureMachineSubscriptions(options: MachineSubscriptionOptions): void {
-    if (!options.reinstall && this.uninstallScheduleWebhooks !== null) return
-    this.teardownMachineSubscriptions()
-    this.disposed = false
-    const boundSubscription = ++this.subscriptionGeneration
-    const liveClient = (): CloudClientHandle => {
-      if (this.disposed || this.subscriptionGeneration !== boundSubscription) {
-        throw offlineError()
-      }
-      const active = options.getClient()
-      if (!active) throw offlineError()
-      return active
+    if (this.disposed) return
+    // Notifications belong to the signed-in account, not one machine: keep an
+    // active push registration alive when switching machines on the same origin.
+    if (this.uninstallCloudPush === null || this.installedPushOrigin !== options.apiOrigin) {
+      this.teardownCloudPush()
+      const boundPush = ++this.pushGeneration
+      this.installedPushOrigin = options.apiOrigin
+      this.uninstallCloudPush = this.sinks.installCloudPush({
+        apiOrigin: options.apiOrigin,
+        connected: () => {
+          if (this.disposed || this.pushGeneration !== boundPush) throw offlineError()
+          const active = options.getClient()
+          if (!active) throw offlineError()
+          return active as unknown as CloudPushClient
+        },
+      })
     }
-    this.uninstallCloudPush = this.sinks.installCloudPush({
-      apiOrigin: options.apiOrigin,
-      connected: () => liveClient() as unknown as CloudPushClient,
-    })
-    this.uninstallScheduleWebhooks = this.sinks.installScheduleWebhookManagement({
-      apiOrigin: options.apiOrigin,
-      machineID: options.machineID,
-      connected: liveClient,
-    })
-    this.emit()
+
+    // Schedule webhook management tracks the explicitly chosen machine rather
+    // than transient fleet reader repoints.
+    if (
+      this.uninstallScheduleWebhooks === null ||
+      this.installedWebhookOrigin !== options.apiOrigin ||
+      this.installedWebhookMachineID !== options.machineID
+    ) {
+      this.teardownScheduleWebhooks()
+      const boundWebhook = ++this.webhookGeneration
+      this.installedWebhookOrigin = options.apiOrigin
+      this.installedWebhookMachineID = options.machineID
+      this.uninstallScheduleWebhooks = this.sinks.installScheduleWebhookManagement({
+        apiOrigin: options.apiOrigin,
+        machineID: options.machineID,
+        connected: () => {
+          if (this.disposed || this.webhookGeneration !== boundWebhook) throw offlineError()
+          const active = options.getClient()
+          if (!active) throw offlineError()
+          return active
+        },
+      })
+    }
   }
 
   suspendTerminalHost(): void {
     this.sinks.setTerminalHost(null)
   }
 
-  clearDiagnostics(reason: DiagnosticsClearReason): void {
+  invalidateAuth(reason: DiagnosticsClearReason): void {
+    this.rosterGeneration += 1
+    this.teardownScheduleWebhooks()
+    this.teardownCloudPush()
     this.sinks.clearOwnerDiagnostics(reason)
   }
 
   publishFleet(fleet: ScheduleFleet | null): void {
+    if (this.disposed && fleet !== null) return
     this.sinks.publishScheduleFleet(fleet)
   }
 
   clearConnection(): void {
     this.connectionGeneration += 1
+    this.rosterGeneration += 1
     this.connected = false
     this.sinks.setCloudConnectionRetry(null)
     this.sinks.setTerminalHost(null)
-    this.emit()
   }
 
   dispose(): void {
+    if (this.disposed) return
     this.disposed = true
     this.connectionGeneration += 1
-    this.machineGeneration += 1
-    this.subscriptionGeneration += 1
     this.rosterGeneration += 1
     this.connected = false
-    this.activeMachineID = null
-    this.teardownMachineSubscriptions()
+    this.teardownScheduleWebhooks()
+    this.teardownCloudPush()
     this.sinks.setAccountMachines(null)
     this.sinks.setProjectSyncSeam(null)
     this.sinks.setTerminalHost(null)
     this.sinks.setCloudConnectionRetry(null)
     this.sinks.publishScheduleFleet(null)
     this.clearTransportSeams("source_removed")
-    this.emit()
   }
 
-  private teardownMachineSubscriptions(): void {
-    this.uninstallScheduleWebhooks?.()
-    this.uninstallScheduleWebhooks = null
+  private teardownCloudPush(): void {
+    this.pushGeneration += 1
+    this.installedPushOrigin = null
     this.uninstallCloudPush?.()
     this.uninstallCloudPush = null
+  }
+
+  private teardownScheduleWebhooks(): void {
+    this.webhookGeneration += 1
+    this.installedWebhookOrigin = null
+    this.installedWebhookMachineID = null
+    this.uninstallScheduleWebhooks?.()
+    this.uninstallScheduleWebhooks = null
   }
 }

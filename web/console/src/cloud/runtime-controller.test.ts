@@ -2,6 +2,12 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import type { CloudClientHandle } from "./copied.ts"
 import { CloudRuntimeController, type CloudRuntimeSinks } from "./runtime-controller.ts"
+import {
+  answerSchedulePresence,
+  publishScheduleFleet,
+  recheckSchedulePresence,
+  scheduleFleet,
+} from "./schedule-machines.ts"
 
 interface RecordedCalls {
   accountMachines: Array<unknown>
@@ -91,13 +97,9 @@ function fakeClient(tag: string): CloudClientHandle {
   return { account: "acc-1", deviceID: "dev-" + tag } as unknown as CloudClientHandle
 }
 
-test("connection and machine generations isolate stale callbacks across reconnects and machine switches", () => {
+test("connection generations isolate stale async callbacks across reconnects and clearConnection", () => {
   const { sinks, calls } = makeFakeSinks()
   const controller = new CloudRuntimeController(sinks)
-  const snapshots: Array<{ conn: number; machine: number; active: string | null }> = []
-  const unsubscribe = controller.subscribe((s) =>
-    snapshots.push({ conn: s.connectionGeneration, machine: s.machineGeneration, active: s.activeMachineID }),
-  )
 
   const clientA = fakeClient("A")
   const conn1 = controller.attachConnection({
@@ -106,19 +108,9 @@ test("connection and machine generations isolate stale callbacks across reconnec
     projectSyncSeam: {} as never,
   })
   assert.equal(controller.isCurrentConnection(conn1), true)
+  assert.equal(controller.currentConnectionGeneration(), conn1)
 
-  const m1 = controller.pointMachine("machine-1", clientA)
-  assert.equal(controller.isCurrentMachine(m1), true)
-  assert.equal(controller.guardMachine(m1, () => "ok"), "ok")
-
-  // Switch machine: old machine generation is rejected while connection stays current.
-  const m2 = controller.pointMachine("machine-2", clientA)
-  assert.equal(controller.isCurrentMachine(m1), false)
-  assert.equal(controller.guardMachine(m1, () => "stale"), undefined)
-  assert.equal(controller.isCurrentMachine(m2), true)
-  assert.equal(controller.isCurrentConnection(conn1), true)
-
-  // Renew connection: old connection generation is rejected, terminal host reattaches to active machine.
+  // Renew connection: old generation becomes stale and terminal host reattaches to active reader.
   const clientB = fakeClient("B")
   const conn2 = controller.attachConnection({
     client: clientB,
@@ -127,19 +119,21 @@ test("connection and machine generations isolate stale callbacks across reconnec
     readerMachine: "machine-2",
   })
   assert.equal(controller.isCurrentConnection(conn1), false)
-  assert.equal(controller.guardConnection(conn1, () => "stale"), undefined)
   assert.equal(controller.isCurrentConnection(conn2), true)
   assert.deepEqual(calls.terminalHost.at(-1), { machine: "machine-2", client: clientB })
 
-  unsubscribe()
-  assert.equal(snapshots.length, 4)
+  controller.clearConnection()
+  assert.equal(controller.isCurrentConnection(conn2), false)
+  assert.equal(calls.retry.at(-1), null)
+  assert.equal(calls.terminalHost.at(-1), null)
 })
 
-test("stale roster requests cannot overwrite newer roster status or survive dispose", () => {
+test("stale roster requests and post-dispose updates cannot overwrite global status", () => {
   const { sinks, calls } = makeFakeSinks()
   const controller = new CloudRuntimeController(sinks)
 
   const req1 = controller.beginRosterRequest()
+  assert.ok(req1 !== null)
   assert.equal(controller.setRosterStatus(req1, "loading"), true)
 
   const req2 = controller.beginRosterRequest()
@@ -147,16 +141,25 @@ test("stale roster requests cannot overwrite newer roster status or survive disp
   assert.equal(controller.setRosterStatus(req1, "failed", () => {}), false)
   assert.equal(controller.setRosterStatus(req2, "ready"), true)
 
-  controller.invalidateRosterRequests()
-  assert.equal(controller.isCurrentRosterRequest(req2), false)
-  assert.equal(controller.setRosterStatus(req2, "failed"), false)
-  // Authoritative rename updates pass null generation directly.
-  assert.equal(controller.setRosterStatus(null, "ready"), true)
-
+  // clearConnection invalidates any in-flight roster read.
   const req3 = controller.beginRosterRequest()
-  controller.dispose()
+  controller.clearConnection()
   assert.equal(controller.isCurrentRosterRequest(req3), false)
   assert.equal(controller.setRosterStatus(req3, "ready"), false)
+
+  // invalidateAuth also invalidates in-flight roster reads.
+  const req4 = controller.beginRosterRequest()
+  controller.invalidateAuth("sign_out")
+  assert.equal(controller.isCurrentRosterRequest(req4), false)
+
+  // Authoritative rename updates pass null generation while active.
+  controller.invalidateRosterRequests()
+  assert.equal(controller.setRosterStatus(null, "ready"), true)
+
+  // After dispose, neither a stale retry closure nor a late rename can resurrect the controller.
+  controller.dispose()
+  assert.equal(controller.beginRosterRequest(), null)
+  assert.equal(controller.setRosterStatus(null, "ready"), false)
 
   assert.deepEqual(calls.rosterStatus, [
     { status: "loading", hasRetry: false },
@@ -165,7 +168,7 @@ test("stale roster requests cannot overwrite newer roster status or survive disp
   ])
 })
 
-test("ensureMachineSubscriptions preserves in-flight registrations on same machine, swaps cleanly on switch, and rejects stale callbacks", () => {
+test("account push survives same-account machine switches while webhooks follow the chosen machine", () => {
   const { sinks, calls } = makeFakeSinks()
   const controller = new CloudRuntimeController(sinks)
   let activeClient: CloudClientHandle | null = fakeClient("1")
@@ -174,58 +177,69 @@ test("ensureMachineSubscriptions preserves in-flight registrations on same machi
   controller.ensureMachineSubscriptions({
     machineID: "mac-a",
     apiOrigin: "https://api.example.test",
-    reinstall: false,
     getClient: () => activeClient,
   })
   assert.equal(calls.pushInstalled.length, 1)
   assert.equal(calls.webhooksInstalled.length, 1)
-  assert.equal(calls.webhooksInstalled[0]!.connected(), activeClient)
+  assert.equal(calls.webhooksInstalled[0]!.machineID, "mac-a")
 
-  // Re-choosing the same machine does not tear down in-flight registrations.
+  // Re-choosing the same machine does not tear down either registration.
   controller.ensureMachineSubscriptions({
     machineID: "mac-a",
     apiOrigin: "https://api.example.test",
-    reinstall: false,
+    getClient: () => activeClient,
+  })
+  assert.equal(calls.pushInstalled.length, 1)
+  assert.equal(calls.webhooksInstalled.length, 1)
+  assert.equal(calls.pushInstalled[0]!.uninstalled, 0)
+  assert.equal(calls.webhooksInstalled[0]!.uninstalled, 0)
+
+  // Fleet repointing moves terminal host to mac-b without touching subscriptions,
+  // and explicitly choosing mac-b afterwards still updates webhook management to mac-b
+  // while keeping the account-wide push subscription intact.
+  controller.pointMachine("mac-b", activeClient)
+  controller.ensureMachineSubscriptions({
+    machineID: "mac-b",
+    apiOrigin: "https://api.example.test",
     getClient: () => activeClient,
   })
   assert.equal(calls.pushInstalled.length, 1)
   assert.equal(calls.pushInstalled[0]!.uninstalled, 0)
-  assert.equal(calls.webhooksInstalled[0]!.uninstalled, 0)
-
-  // Fleet repointing keeps existing account push / webhook subscriptions usable.
-  controller.pointMachine("mac-b", activeClient)
   assert.equal(calls.pushInstalled[0]!.connected(), activeClient)
+  assert.equal(calls.webhooksInstalled.length, 2)
+  assert.equal(calls.webhooksInstalled[0]!.uninstalled, 1)
+  assert.equal(calls.webhooksInstalled[1]!.machineID, "mac-b")
+  assert.throws(() => calls.webhooksInstalled[0]!.connected(), { code: "offline" })
+  assert.equal(calls.webhooksInstalled[1]!.connected(), activeClient)
 
-  // Explicit machine switch reinstalls and invalidates previous subscription handles.
+  // Auth revocation tears down both push and webhook registrations.
+  controller.invalidateAuth("revoked")
+  assert.equal(calls.pushInstalled[0]!.uninstalled, 1)
+  assert.equal(calls.webhooksInstalled[1]!.uninstalled, 1)
+  assert.throws(() => calls.pushInstalled[0]!.connected(), { code: "offline" })
+  assert.throws(() => calls.webhooksInstalled[1]!.connected(), { code: "offline" })
+
+  // Missing client throws offline even for an active subscription.
   controller.ensureMachineSubscriptions({
     machineID: "mac-b",
     apiOrigin: "https://api.example.test",
-    reinstall: true,
     getClient: () => activeClient,
   })
-  assert.equal(calls.pushInstalled[0]!.uninstalled, 1)
-  assert.equal(calls.webhooksInstalled[0]!.uninstalled, 1)
-  assert.equal(calls.pushInstalled.length, 2)
-  assert.equal(calls.webhooksInstalled.length, 2)
-  assert.throws(() => calls.webhooksInstalled[0]!.connected(), { code: "offline" })
-  assert.throws(() => calls.pushInstalled[0]!.connected(), { code: "offline" })
-  assert.equal(calls.webhooksInstalled[1]!.connected(), activeClient)
-
-  // Missing client throws offline even for the active subscription.
   activeClient = null
-  assert.throws(() => calls.webhooksInstalled[1]!.connected(), { code: "offline" })
+  assert.throws(() => calls.pushInstalled[1]!.connected(), { code: "offline" })
 })
 
-test("dispose tears down every seam atomically and allows clean StrictMode reactivation", () => {
+test("dispose is idempotent and explicit setup reactivates cleanly after StrictMode cleanup", () => {
   const { sinks, calls } = makeFakeSinks()
   const controller = new CloudRuntimeController(sinks)
   const client = fakeClient("strict")
 
-  controller.installTransportSeams({
+  const seams = {
     manager: {} as never,
     diagnosticsSource: {} as never,
     schedulePresence: async () => [],
-  })
+  }
+  controller.installTransportSeams(seams)
   controller.setRetry(() => {})
   const conn = controller.attachConnection({
     client,
@@ -236,16 +250,15 @@ test("dispose tears down every seam atomically and allows clean StrictMode react
   controller.ensureMachineSubscriptions({
     machineID: "mac-1",
     apiOrigin: "https://api.example.test",
-    reinstall: false,
     getClient: () => client,
   })
 
   controller.dispose()
-  const disposed = controller.getSnapshot()
-  assert.equal(disposed.disposed, true)
-  assert.equal(disposed.connected, false)
-  assert.equal(disposed.transportInstalled, false)
-  assert.equal(disposed.subscriptionsInstalled, false)
+  const afterFirstDispose = {
+    fleetCalls: calls.scheduleFleet.length,
+    accountCalls: calls.accountMachines.length,
+    diagClears: calls.diagnosticsCleared.length,
+  }
   assert.equal(controller.isCurrentConnection(conn), false)
   assert.equal(calls.accountMachines.at(-1), null)
   assert.equal(calls.projectSyncSeam.at(-1), null)
@@ -256,21 +269,52 @@ test("dispose tears down every seam atomically and allows clean StrictMode react
   assert.equal(calls.schedulePresence.at(-1), null)
   assert.equal(calls.scheduleFleet.at(-1), null)
   assert.deepEqual(calls.diagnosticsCleared, ["source_removed"])
-  assert.equal(calls.pushInstalled[0]!.uninstalled, 1)
-  assert.equal(calls.webhooksInstalled[0]!.uninstalled, 1)
-  assert.throws(() => calls.pushInstalled[0]!.connected(), { code: "offline" })
 
-  // Calling clearTransportSeams after dispose is a safe no-op (no duplicate clear).
+  // Second dispose and clearTransportSeams are strict no-ops.
+  controller.dispose()
   controller.clearTransportSeams("source_removed")
-  assert.deepEqual(calls.diagnosticsCleared, ["source_removed"])
+  assert.equal(calls.scheduleFleet.length, afterFirstDispose.fleetCalls)
+  assert.equal(calls.accountMachines.length, afterFirstDispose.accountCalls)
+  assert.equal(calls.diagnosticsCleared.length, afterFirstDispose.diagClears)
 
-  // Reactivating after StrictMode cleanup works cleanly under a new generation.
+  // StrictMode remount re-runs setup and restores active connection generation.
+  controller.installTransportSeams(seams)
   const conn2 = controller.attachConnection({
     client,
     accountMachines: async () => ({ machines: [], syncing: false, retryAfterMs: 0 }),
     projectSyncSeam: {} as never,
   })
-  assert.equal(controller.getSnapshot().disposed, false)
   assert.equal(controller.isCurrentConnection(conn2), true)
   assert.ok(conn2 > conn)
+})
+
+test("recheckSchedulePresence ignores a stale answer resolved after the presence source was replaced", async () => {
+  let resolveOld!: (rows: readonly { id: string; online: boolean; seenAt: number | null }[]) => void
+  const oldPromise = new Promise<readonly { id: string; online: boolean; seenAt: number | null }[]>((resolve) => {
+    resolveOld = resolve
+  })
+
+  publishScheduleFleet({
+    current: "mac-1",
+    machines: [{ id: "mac-1", name: "Workstation", platform: "macOS", online: true, seenAt: 300 }],
+  })
+  answerSchedulePresence(() => oldPromise)
+  const pending = recheckSchedulePresence()
+
+  // Gate tears down and a fresh gate publishes newer presence.
+  answerSchedulePresence(null)
+  publishScheduleFleet({
+    current: "mac-1",
+    machines: [{ id: "mac-1", name: "Workstation", platform: "macOS", online: true, seenAt: 500 }],
+  })
+
+  resolveOld([{ id: "mac-1", online: false, seenAt: 100 }])
+  const answer = await pending
+  assert.equal(answer, null)
+  assert.deepEqual(scheduleFleet()?.machines, [
+    { id: "mac-1", name: "Workstation", platform: "macOS", online: true, seenAt: 500 },
+  ])
+
+  publishScheduleFleet(null)
+  answerSchedulePresence(null)
 })

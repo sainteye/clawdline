@@ -131,7 +131,7 @@ func TestACredentialIsNeverPrinted(t *testing.T) {
 // same file still fails on anything else, and another file on the same text.
 func TestAnAllowanceIsExact(t *testing.T) {
 	t.Parallel()
-	const copied = "web/console/src/legacy/js/net/cloud-crypto.js"
+	const copied = "web/console/src/cloud/crypto.ts"
 	keys := j(`open("clawdline-`, `cloud-keys", 1)`)
 	repo := j("see clawdline-", "cloud/docs")
 	if got := New(nil).Scan(copied, []byte(keys)); len(got) != 0 {

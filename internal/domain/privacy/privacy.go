@@ -112,7 +112,7 @@ var Allowed = []Allowance{
 		Why: "the envelope id of the cloud protocol's published test vectors; it is signed, so it cannot change without the vectors changing"},
 	{Path: "shell/darwin/Browser.swift", Rule: "uuid", Text: "2faf7ef2-488c-47db-" + "98d9-050ec1781455",
 		Why: "the shell browser's WKWebsiteDataStore identifier, generated once for the app; changing it discards every sign-in that store holds"},
-	{Path: "web/console/src/legacy/js/net/cloud-crypto.js", Rule: "private-repo", Text: "clawdline-" + "cloud-keys",
+	{Path: "web/console/src/cloud/crypto.ts", Rule: "private-repo", Text: "clawdline-" + "cloud-keys",
 		Why: "the browser's IndexedDB database name, not the repository; renaming it would lose every key a browser already stored"},
 	{Path: "README.md", Rule: "private-repo", Text: "clawdline-" + "cloud-optional",
 		Why: "the anchor GitHub generates for the heading \"Turn on Clawdline Cloud (optional)\" — the product's name in a link, not the repository"},

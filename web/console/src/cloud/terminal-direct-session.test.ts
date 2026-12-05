@@ -432,6 +432,7 @@ test("a proven viewer-token renewal keeps the same direct peer and sends later r
   try {
     assert.equal((await old.tryDirect(machine)).kind, "open")
     const previous = old._carrierFor(machine)
+    assert.ok(previous)
     const channelGeneration = previous.channelGeneration
     old.carrierSequences.set(machine, { channel: channelGeneration, seq: 12 })
     old.carrierRowSequences.set(`s/${machine}/earlier`, 30)
@@ -477,7 +478,9 @@ for (const scenario of [
     try {
       assert.equal((await old.tryDirect(machine)).kind, "open")
       if (scenario.pending) {
-        const generation = old._carrierFor(machine).channelGeneration
+        const carrier = old._carrierFor(machine)
+        assert.ok(carrier)
+        const generation = carrier.channelGeneration
         old.carrierReceiveQueues = new Map([[JSON.stringify([machine, generation]), Promise.resolve()]])
       }
       next._becameReady({ v: 1, role: "viewer", account: options.account, device: viewer })

@@ -77,8 +77,10 @@ export function answerSchedulePresence(ask: (() => Promise<readonly ScheduleMach
  * keeps its row as it was.
  */
 export async function recheckSchedulePresence(): Promise<ReadonlyMap<string, boolean> | null> {
-  if (!presenceNow) return null
-  const rows = await presenceNow()
+  const ask = presenceNow
+  if (!ask) return null
+  const rows = await ask()
+  if (presenceNow !== ask) return null
   const now = new Map(rows.map((row) => [row.id, row] as const))
   if (fleet) {
     const changed = fleet.machines.some((m) => {

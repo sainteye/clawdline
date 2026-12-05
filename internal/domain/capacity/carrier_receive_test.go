@@ -9,7 +9,7 @@ import (
 )
 
 func TestCarrierReceiveBudgetsAreRegistered(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "web/console/src/cloud/status-client.js"))
+	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "web/console/src/cloud/status-client-protocol.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}

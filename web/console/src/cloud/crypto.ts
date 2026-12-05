@@ -156,7 +156,7 @@ export function bytesBase64(value: ByteInput): string {
   let out = ""
   const step = 0x8000
   for (let i = 0; i < bytes.length; i += step) {
-    out += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + step)))
+    out += String.fromCharCode.apply(null, bytes.subarray(i, i + step) as unknown as number[])
   }
   return btoa(out)
 }
@@ -288,7 +288,7 @@ export async function verifyEnvelope(
     validateEnvelope(envelope)
     const key = await verificationKey(envelope, keyOrResolver)
     if (!key) return false
-    return await subtle().verify(
+    return subtle().verify(
       { name: "Ed25519" },
       key,
       base64Bytes(envelope.sig, "sig"),
@@ -706,7 +706,7 @@ export async function deleteHealthHandovers(prefix: string, indexedDBValue?: IDB
   const db = await keyDatabase(indexedDBValue)
   return new Promise((resolve, reject) => {
     const tx = db.transaction("keys", "readwrite")
-    tx.objectStore("keys").delete(IDBKeyRange.bound(prefix, prefix + "\ufffd"))
+    tx.objectStore("keys").delete(IDBKeyRange.bound(prefix, prefix + "\uffff"))
     tx.oncomplete = () => { db.close(); resolve() }
     tx.onerror = () => { db.close(); reject(tx.error) }
     tx.onabort = tx.onerror
