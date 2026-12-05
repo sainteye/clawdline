@@ -40,6 +40,7 @@ func seedBotProcessBacklog(t *testing.T, st *Store) {
 	event("busy", "old-busy", "trace_updated", "earlier", "tool_call")
 	event("busy", "live-1", "trace_updated", "live", "agent_message_chunk")
 	event("idle", "delegated", "trace_updated", "done", "bot_request")
+	event("idle", "silent", "trace_updated", "done", "no_visible_reply")
 	event("idle", "reply", "message_created", "", "")
 	receipt("busy", "runtime-event-live-1")
 	receipt("busy", "runtime-event-earlier-1")
@@ -81,7 +82,7 @@ func TestOpenClearsFinishedBotTurnsProcess(t *testing.T) {
 		}
 		return got
 	}
-	if got := fmt.Sprint(ids(`SELECT event_id FROM project_assistant_events ORDER BY seq`)); got != "[live-1 delegated reply newest]" {
+	if got := fmt.Sprint(ids(`SELECT event_id FROM project_assistant_events ORDER BY seq`)); got != "[live-1 silent reply newest]" {
 		t.Fatalf("events left: %s", got)
 	}
 	if got := fmt.Sprint(ids(`SELECT command_key FROM project_assistant_receipts ORDER BY command_key`)); got != "[person-send runtime-event-live-1]" {
@@ -90,7 +91,7 @@ func TestOpenClearsFinishedBotTurnsProcess(t *testing.T) {
 	if got := fmt.Sprint(ids(`SELECT bot||':'||seq FROM project_assistant_roster_changes ORDER BY seq`)); got != "[busy:7 idle:8]" {
 		t.Fatalf("roster rows left: %s", got)
 	}
-	if out.Deleted["process traces"] != int64(3*BotProcessPruneBatchLimit/2)+1 || out.Deleted["runtime event receipts"] != int64(3*BotProcessPruneBatchLimit/2)+2 || out.Deleted["roster journal rows"] != 6 {
+	if out.Deleted["process traces"] != int64(3*BotProcessPruneBatchLimit/2)+2 || out.Deleted["runtime event receipts"] != int64(3*BotProcessPruneBatchLimit/2)+2 || out.Deleted["roster journal rows"] != 6 {
 		t.Fatalf("deleted: %+v", out.Deleted)
 	}
 	// A second Open finds nothing left to do.

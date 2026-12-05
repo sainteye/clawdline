@@ -146,9 +146,10 @@ activity, plans — is shown while the turn runs. It is not kept after: the
 commit that stops a turn being its Bot's active turn (succeeded, failed,
 cancelled, unknown, or replaced) deletes that turn's `trace_updated` events
 and the `send` receipts of the events it published (`runtime-event-<turn>-…`).
-Two categories stay, because a reader needs them later:
-`bot_request` (a delegated request's reply) and `no_visible_reply`
-(`pa.RetainedTraceCategories`). The machine's newest event is never deleted,
+One category stays, because a reader needs it later: `no_visible_reply`
+(`pa.RetainedTraceCategories`). Delegated request replies are already stored
+on the structured exchange record and its notice or worker reply. The machine's
+newest event is never deleted,
 so no reader's event frontier moves backwards. Messages, turns, permissions,
 work links, memory events and the person's own send receipts are unaffected.
 

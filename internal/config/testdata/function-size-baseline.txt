@@ -27,7 +27,7 @@ internal/adapters/projectassistantacp/client.go	Client.initializeSession	114	43
 internal/adapters/projectassistantacp/mcp.go	ownedMCPServer.ServeHTTP	133	34
 internal/adapters/projectassistantacp/mcp.go	ownedMCPServer.tool	219	86
 internal/adapters/projectassistanthost/devservers.go	Host.bindServerTools	181	54
-internal/adapters/projectassistantstore/collaboration.go	Store.FinishExchange	113	37
+internal/adapters/projectassistantstore/collaboration.go	Store.FinishExchange	112	37
 internal/adapters/projectassistantstore/export.go	Store.Restore	144	64
 internal/adapters/projectassistantstore/repository.go	validateAggregate	234	101
 internal/adapters/projectassistantstore/routines.go	applyRoutines	139	56

@@ -85,7 +85,7 @@ export function Trace({summaries,details,incomplete=false,more=false,inline=fals
   </details>
 }
 
-function internalTrace(category:string){return category==="tool_activity"||category==="no_visible_reply"}
+export function internalTrace(category:string){return category==="tool_activity"||category==="no_visible_reply"||category==="bot_request"}
 export function workingCategory(category:string){
   return isNarration(category)||category==="thought"||category==="plan"||isTool(category)
 }

@@ -617,7 +617,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
       {stopText&&!visibleTurn&&<p className="pa-turn" role="status">{stopText}</p>}
       {queueLimited&&!queuePaused&&<p className="pa-turn" role="status">{w.queueLimited}</p>}
       {waitingTurn&&<p className="pa-turn" data-waiting-turn={waitingTurn.id} role="status">{w[waitingTurn.state]}</p>}
-      {orphanTraces.length>0&&
+      {(orphanTraces.length>0||moreOrphanTraces)&&
         <Trace summaries={orphanTraces} details={details} incomplete={moreOrphanTraces} more={moreOrphanTraces} onMore={loadMoreTraces} onDetail={readTraceDetail}
           onPreview={readTracePreview} w={w}/>}
       {!!activeTurn&&sendingBubble}

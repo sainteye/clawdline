@@ -576,8 +576,8 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 		if err = queueExchangeResult(ctx, tx, &x, at); err != nil {
 			return x, err
 		}
-		// Completion is a trace and structured notice, not an ordinary answer
-		// in the recipient's chat. Preserve pending permission closures.
+		// Completion is a structured notice (or worker reply), not an ordinary
+		// answer in the recipient's chat. Preserve pending permission closures.
 		m.Messages = nil
 		events := m.Events[:0]
 		for _, e := range m.Events {
@@ -601,7 +601,6 @@ func (s *Store) FinishExchange(ctx context.Context, m app.Mutation, text string)
 			}
 			m.Events = append(m.Events, pa.Event{Version: pa.ContractVersion, ID: message.ID, At: at, Fence: message.Fence, Kind: pa.MessageCreated, Message: message})
 		}
-		m.Events = append(m.Events, pa.Event{Version: pa.ContractVersion, ID: x.ID + "-complete-trace", At: at, Fence: t.Fence, Kind: pa.TraceUpdated, Trace: &pa.Trace{TurnID: t.ID, Category: "bot_request", Text: x.Reply, Complete: true}})
 		previousBackgroundTurn := a.backgroundTurnState()
 		if err = exchangeApply(ctx, tx, &a, m); err != nil {
 			return x, err
