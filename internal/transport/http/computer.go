@@ -153,21 +153,21 @@ func (s *Server) CloseComputer() error {
 
 func (s *Server) computerRoutes() []route {
 	return []route{
-		{Route{"*", "/v1/computer/status"}, s.computerStatusRoute},
-		{Route{"*", "/v1/computer/commands"}, s.computerCommandRoute},
-		{Route{"*", "/v1/computer/preflight-secret"}, s.computerPreflightRoute},
-		{Route{"*", "/v1/computer/release"}, s.computerReleaseRoute},
-		{Route{"*", "/v1/computer/stop"}, s.computerStopRoute},
-		{Route{"*", "/v1/computer/approval"}, s.computerApprovalRoute},
-		{Route{"*", "/v1/computer/preview"}, s.computerPreviewRoute},
-		{Route{"*", "/v1/computer/resume"}, s.computerResumeRoute},
-		{Route{"*", "/v1/computer/control"}, s.computerControlRoute},
-		{Route{"*", "/v1/computer/settings"}, s.computerSettingsRoute},
-		{Route{"*", "/v1/computer/audit"}, s.computerAuditRoute},
-		{Route{"*", "/v1/computer/person/snapshot"}, s.computerPersonSnapshotRoute},
-		{Route{"*", "/v1/computer/person/input"}, s.computerPersonInputRoute},
-		{Route{"*", "/v1/computer/setup/request-permission"}, s.computerPermissionRoute},
-		{Route{"*", "/v1/computer/setup/install-driver"}, s.computerInstallRoute},
+		{Route{"*", "/v1/computer/status"}, s.computerStatusRoute, policyMachine},
+		{Route{"*", "/v1/computer/commands"}, s.computerCommandRoute, policyMachine},
+		{Route{"*", "/v1/computer/preflight-secret"}, s.computerPreflightRoute, policyMachine},
+		{Route{"*", "/v1/computer/release"}, s.computerReleaseRoute, policyMachine},
+		{Route{"*", "/v1/computer/stop"}, s.computerStopRoute, policyMachine},
+		{Route{"*", "/v1/computer/approval"}, s.computerApprovalRoute, policyMachine},
+		{Route{"*", "/v1/computer/preview"}, s.computerPreviewRoute, policyMachine},
+		{Route{"*", "/v1/computer/resume"}, s.computerResumeRoute, policyMachine},
+		{Route{"*", "/v1/computer/control"}, s.computerControlRoute, policyMachine},
+		{Route{"*", "/v1/computer/settings"}, s.computerSettingsRoute, policyMachine},
+		{Route{"*", "/v1/computer/audit"}, s.computerAuditRoute, policyMachine},
+		{Route{"*", "/v1/computer/person/snapshot"}, s.computerPersonSnapshotRoute, policyMachine},
+		{Route{"*", "/v1/computer/person/input"}, s.computerPersonInputRoute, policyMachine},
+		{Route{"*", "/v1/computer/setup/request-permission"}, s.computerPermissionRoute, policyMachine},
+		{Route{"*", "/v1/computer/setup/install-driver"}, s.computerInstallRoute, policyMachine},
 	}
 }
 

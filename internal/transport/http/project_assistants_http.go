@@ -81,7 +81,7 @@ func (h *projectAssistantHTTP) status(ctx context.Context, content bool) (pa.Sou
 
 func (h *projectAssistantHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.Path == "/v1/project-assistants/roster-events" {
+	if routePath(r) == "/v1/project-assistants/roster-events" {
 		h.rosterEvents(w, r)
 		return
 	}
@@ -175,7 +175,7 @@ func (h *projectAssistantHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		paWriteHTTPFailure(w, err)
 		return
 	}
-	if r.URL.Path == "/v1/project-assistants/status" {
+	if routePath(r) == "/v1/project-assistants/status" {
 		// Refresh the status payload itself rather than publishing metadata from
 		// the earlier callback if access changed while it was being encoded.
 		source, e := h.status(r.Context(), false)
@@ -223,7 +223,8 @@ func paRoute(r *http.Request) (paHTTPRoute, error) {
 		return route, nil
 	}
 	const base = "/v1/project-assistants"
-	if r.URL.Path == base {
+	p := routePath(r)
+	if p == base {
 		switch r.Method {
 		case http.MethodGet:
 			return paHTTPRoute{action: "list"}, nil
@@ -231,11 +232,11 @@ func paRoute(r *http.Request) (paHTTPRoute, error) {
 			return paHTTPRoute{action: "create"}, nil
 		}
 	}
-	if strings.HasPrefix(r.URL.Path, base+"/") {
-		parts := strings.Split(strings.TrimPrefix(r.URL.Path, base+"/"), "/")
-		bot := parts[0]
+	if rest, ok := strings.CutPrefix(p, base+"/"); ok {
+		parts := strings.Split(rest, "/")
+		bot := decodeSegment(parts[0])
 		if bot != "" {
-			if bot == "status" && len(parts) == 1 && r.Method == http.MethodGet {
+			if parts[0] == "status" && len(parts) == 1 && r.Method == http.MethodGet {
 				return paHTTPRoute{action: "status"}, nil
 			}
 			if !paHTTPSafeBotID(bot) {
@@ -249,8 +250,11 @@ func paRoute(r *http.Request) (paHTTPRoute, error) {
 					return paHTTPRoute{bot: bot, action: "edit"}, nil
 				}
 			}
-			if r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "artifacts" && paHTTPSafeBotID(parts[2]) && parts[3] == "rename" {
-				return paHTTPRoute{bot: bot, action: "rename-artifact", offer: parts[2]}, nil
+			if r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "artifacts" && parts[3] == "rename" {
+				artifactID := decodeSegment(parts[2])
+				if paHTTPSafeBotID(artifactID) {
+					return paHTTPRoute{bot: bot, action: "rename-artifact", offer: artifactID}, nil
+				}
 			}
 			if len(parts) == 2 {
 				if r.Method == http.MethodGet {
@@ -274,7 +278,7 @@ func paRoute(r *http.Request) (paHTTPRoute, error) {
 				return paHTTPRoute{bot: bot, action: action}, nil
 			}
 			if r.Method == http.MethodGet && len(parts) == 3 && parts[1] == "attachments" && parts[2] != "" {
-				return paHTTPRoute{bot: bot, action: "attachment", offer: parts[2]}, nil
+				return paHTTPRoute{bot: bot, action: "attachment", offer: decodeSegment(parts[2])}, nil
 			}
 			if r.Method == http.MethodPost && len(parts) == 3 && parts[1] == "rules" && parts[2] == "remove" {
 				return paHTTPRoute{bot: bot, action: "rule-remove"}, nil
@@ -286,7 +290,7 @@ func paRoute(r *http.Request) (paHTTPRoute, error) {
 				return paHTTPRoute{bot: bot, action: "dream-undo"}, nil
 			}
 			if r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "permissions" && parts[2] != "" && parts[3] == "answer" {
-				return paHTTPRoute{bot: bot, action: "answer", offer: parts[2]}, nil
+				return paHTTPRoute{bot: bot, action: "answer", offer: decodeSegment(parts[2])}, nil
 			}
 		}
 	}

@@ -269,7 +269,9 @@ func machineAuthed(r *http.Request) bool { return accessOf(r).machine }
 
 func (g *gate) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/api-performance" || r.URL.Path == "/v1/refusal-stats" {
+		p := routePath(r)
+		pol, _ := compiledRoutePolicies().lookup(p)
+		if pol.noStore {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 		// Before anything else, and before authentication: these are about
@@ -285,7 +287,6 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 			refuseGate(w, r, "gate.unreadable_path", http.StatusBadRequest, "bad_request", "Could not read that request")
 			return
 		}
-		p := routePath(r)
 		// This capability has its own constant-time bearer/HMAC verification.
 		// Never convert it to a device grant or let a device cookie bypass it.
 		if routineHookDeliveryRoute(r) {
@@ -320,10 +321,10 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 			refuseGate(w, r, "gate.unauthorized", http.StatusUnauthorized, "unauthorized", gateUnauthorizedMessage(p))
 			return
 		}
-		// Dispatch rules may include a person's private instructions. A paired
-		// device's read token must not see them through a GET.
-		if p == "/v1/settings/dispatch-policy" && !(verdict.Allowed && verdict.Local) {
-			refuseGate(w, r, "gate.dispatch_policy_local_only", http.StatusForbidden, "forbidden", "Only this machine may read its dispatch policy.")
+		// Routes marked localReadOnly may include a person's private instructions.
+		// A paired device's read token must not see them through a GET.
+		if pol.localReadOnly && !(verdict.Allowed && verdict.Local) {
+			refuseGate(w, r, "gate.dispatch_policy_local_only", http.StatusForbidden, "forbidden", pol.localReadOnlyMsg)
 			return
 		}
 		// Reads are exempt from what follows: they are already gated by the
@@ -357,132 +358,25 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 	})
 }
 
-// openPath is the list that needs no token, and each entry is on it for a
-// reason rather than for convenience: a person cannot sign in through a page
-// that will not load, cannot pair with a machine they cannot ask, and a
-// browser fetches its icon before it knows who anybody is. None of these
-// answers names a session, a repository, a path or a credential.
-//
-// `/assets/` and `/strings/` are this console's bundle, which Vite writes where
-// the Swift page keeps `/app/`: the same files for everybody, and the door has
-// to be drawn before anybody is let through it.
+// openPath reports whether a request path needs no token, combining the
+// routes declared open in routeTable with the console's static shell assets.
 func openPath(p string) bool {
-	switch p {
-	case "/", "/index.html", "/manifest.webmanifest", "/hero-orchestration.webp",
-		"/v1/health", "/v1/strings", "/sw.js", "/favicon.ico":
-		return true
-	}
-	for _, prefix := range []string{"/v1/auth/", "/app/", "/assets/", "/strings/"} {
-		if strings.HasPrefix(p, prefix) {
-			return true
-		}
-	}
-	for _, prefix := range []string{"/splash-", "/icon-", "/project-", "/apple-touch-icon"} {
-		if strings.HasPrefix(p, prefix) && strings.HasSuffix(p, ".png") {
-			return true
-		}
-	}
-	return false
+	pol, _ := compiledRoutePolicies().lookup(p)
+	return pol.open || openStaticAssetPath(p)
 }
 
-// machineScoped is where the orchestrator credential is accepted in place of a
-// device: the orchestrator's own routes, the board, the token ledger, the
-// project-place list a schedule write names, reusable text, and worktree reads.
-// `/v1/next/coordinator` is the one `/v1/next/` name left that the
-// orchestrator's credential opens; the shadows of the board and the schedules
-// are gone (D07).
+// machineScoped reports whether a path accepts the orchestrator credential in
+// place of a device credential, as declared beside each route in routeTable.
 func machineScoped(p string) bool {
-	if p == "/v1/tool-library" || p == "/v1/tool-library/prepare" {
-		return true
-	}
-	if squadAgentPath(p) {
-		return true
-	}
-	if parts := strings.Split(strings.TrimPrefix(p, "/v1/sessions/"), "/"); strings.HasPrefix(p, "/v1/sessions/") && len(parts) == 2 && parts[0] != "" && parts[1] == "outputs" {
-		return true
-	}
-	if strings.HasPrefix(p, "/v1/orchestrator/") {
-		return true
-	}
-	// The new board (work.go): a session reads it, and relays a person's
-	// words to it under their run; the handler refuses a session's own.
-	if strings.HasPrefix(p, "/v1/work/") {
-		return true
-	}
-	// The token ledger (usage.go): a session reads its own bill, and every
-	// route there only reads.
-	if strings.HasPrefix(p, "/v1/usage/") {
-		return true
-	}
-	// The Playbook CLI lists and edits saved launch messages through the
-	// same receipt-backed snippet handlers as the console.
-	if p == "/v1/snippets" || strings.HasPrefix(p, "/v1/snippets/") {
-		return true
-	}
-	// The browser and computer bridges (browser.go, computer.go): each handler says which of machine and person it takes.
-	if strings.HasPrefix(p, "/v1/browser/") || strings.HasPrefix(p, "/v1/computer/") {
-		return true
-	}
-	// A Session's Ops documents: `clawdline ops` reads and resolves them.
-	if p == "/v1/ops" || strings.HasPrefix(p, "/v1/ops/") {
-		return true
-	}
-	// A team charter's workflow: a terminal Session reads and writes it with
-	// `clawdline charter workflow` when the person asks it to; the handler
-	// takes this machine's own token on this path alone (charter_workflow.go).
-	if p == "/v1/project-assistant-charters/workflow" {
-		return true
-	}
-	switch p {
-	case "/v1/doctor", "/v1/board", "/v1/next/coordinator", "/v1/places":
-		return true
-	case "/v1/devstacks":
-		// `clawdline project devstack` verifies a Project's .devstack.json
-		// (devstacks.go). The route only reads, answers GET alone and runs
-		// none of a project's commands; the guide told agents to check it
-		// while only a paired device could (2026-11-07).
-		return true
-	case "/v1/artifacts/images":
-		// Storing a session's pictures is the orchestrator's (images.go); the
-		// handler refuses a device, as the Swift app does.
-		return true
-	case "/v1/update", "/v1/update/fresh", "/v1/update/apply":
-		// `clawdline update` on this machine reads its own daemon's answer,
-		// and `--apply` asks it to install a release and follows the update
-		// (update.go); a device needs send to apply.
-		return true
-	}
-	if strings.HasPrefix(p, "/v1/projects/") {
-		parts := strings.Split(strings.TrimPrefix(p, "/v1/projects/"), "/")
-		// A Project's shared memory: a session of either assistant reads
-		// and writes it through `clawdline memory` (project_memory.go).
-		// A Project's Ops documents: `clawdline ops` adds links (ops_documents.go).
-		return len(parts) >= 2 && (parts[1] == "worktrees" || parts[1] == "memory" || parts[1] == "memory-dream" || parts[1] == "memory-search" || parts[1] == "memory-groups" || parts[1] == "ops")
-	}
-	return false
+	pol, _ := compiledRoutePolicies().lookup(p)
+	return pol.allowsMachine(p)
 }
 
-// taskSecretRoute is where a child reports with its own task secret, which
-// the broker's handler checks (orchestrator.go).
+// taskSecretRoute reports whether a child may report with its own task secret,
+// as declared beside the task and proposal routes in routeTable.
 func taskSecretRoute(method, p string) bool {
-	// A child's proposal (proposals.go): the handler authenticates the
-	// secret, and records it for the child's root.
-	if method == http.MethodPost && p == "/v1/orchestrator/proposals" {
-		return true
-	}
-	if !strings.HasPrefix(p, "/v1/orchestrator/tasks/") {
-		return false
-	}
-	switch method {
-	case http.MethodPost:
-		return strings.HasSuffix(p, "/complete") || strings.HasSuffix(p, "/notify") ||
-			strings.HasSuffix(p, "/landing") || strings.HasSuffix(p, "/progress") ||
-			strings.HasSuffix(p, "/accepted") ||
-			strings.HasSuffix(p, "/gate-evidence") || strings.HasSuffix(p, "/gate-result")
-	case http.MethodGet:
-		return strings.HasSuffix(p, "/inflight")
-	}
-	return false
+	pol, _ := compiledRoutePolicies().lookup(p)
+	return pol.allowsTaskSecret(method, p)
 }
 
 // gateEvidenceBody is the one changing body that is intentionally not JSON:
@@ -494,167 +388,12 @@ func gateEvidenceBody(r *http.Request) bool {
 		strings.HasSuffix(routePath(r), "/gate-evidence")
 }
 
-// writePolicy is the capability each changing route needs, for the routes
-// whose handlers this gate does not own. Session actions check it themselves
-// (actions.go), as does dispatch (orchestrator.go), each with the Swift app's
-// sentence.
+// writePolicy evaluates the write capability declared beside each route in
+// routeTable. Session actions and dispatch still enforce their own narrower
+// handler checks behind the gate.
 func writePolicy(method, p string, machine bool, v auth.Verdict) (int, string, string) {
-	if !isChange(method) {
-		return 0, "", ""
-	}
-	send := v.Allowed && v.Caps.Has(auth.Send)
-	if v.Allowed && !v.Local && !send && !machine && !strings.HasPrefix(p, "/v1/auth/") && p != "/v1/terminals" && !strings.HasPrefix(p, "/v1/terminals/") &&
-		p != "/v1/squad-packages/preview" && p != "/v1/squad-packages/export" &&
-		p != "/v1/push/subscribe" && p != "/v1/push/unsubscribe" && p != "/v1/push/test" && p != diagnosticReportRoute && !projectAssistantMetadataWrite(method, p) {
-		return http.StatusForbidden, "forbidden", "This device may read, and not send."
-	}
-	switch {
-	case strings.HasPrefix(p, "/v1/cloud/peer/"):
-		if !send {
-			return http.StatusForbidden, "forbidden", "This device may read, and not send peer work."
-		}
-	case p == sessionBoardRoute:
-		if !machine && !send {
-			return http.StatusForbidden, "forbidden", "This device may read, and not change Session message boards."
-		}
-	case p == "/v1/orchestrator/schedules" || strings.HasPrefix(p, "/v1/orchestrator/schedules/"):
-		// Two doors, as in the Swift app: a device that may send, or this
-		// machine's orchestrator.
-		if !machine && !send {
-			return http.StatusForbidden, "forbidden", "This device may read, and not send."
-		}
-	case p == "/v1/orchestrator/schedule-webhooks/bind":
-		// The Cloud bind command's local half, the same two doors: the hosted
-		// console binds a hook as a device that may send.
-		if !machine && !send {
-			return http.StatusForbidden, "forbidden", "This device may read, and not send."
-		}
-	case p == "/v1/board":
-		if !machine && !send {
-			return http.StatusForbidden, "forbidden", "This device may only read the board."
-		}
-	case strings.HasPrefix(p, "/v1/work/"):
-		if !machine && !send {
-			return http.StatusForbidden, "forbidden", "This device may only read the board."
-		}
-	case p == "/v1/next/coordinator":
-		if !machine {
-			return http.StatusForbidden, "forbidden", "Moving the machine coordinator needs the orchestrator token."
-		}
-	case p == "/v1/update/apply":
-		// Installing a release restarts this daemon: this machine's token,
-		// or a device that may send (update.go checks it again).
-		if !machine && !send {
-			return http.StatusForbidden, "forbidden", "This device may read, and not send."
-		}
-	case p == "/v1/settings" || p == "/v1/settings/project-assistants":
-		// The Swift app has no such route: its settings are a native window.
-		// Here they are the hotkey, a global keyboard grab, so only this
-		// machine's own token changes them.
-		if !(v.Allowed && v.Local) {
-			return http.StatusForbidden, "forbidden", "Only this machine's own token may change its settings."
-		}
-	case p == "/v1/voice/setup":
-		// This writes a large local model file. A paired reader or sender may
-		// inspect readiness, but only the console on this machine may install it.
-		if !(v.Allowed && v.Local) {
-			return http.StatusForbidden, "forbidden", "Only this machine's own token may install its voice model."
-		}
-	case p == "/v1/settings/dispatch-policy":
-		if !(v.Allowed && v.Local) {
-			return http.StatusForbidden, "forbidden", "Only this machine may read or change its dispatch policy."
-		}
-	case p == "/v1/settings/browser":
-		// The handler limits this route to controls shown by the local browser.
-		// Cloud's carry table deliberately has no entry for it.
-		if !(v.Allowed && (v.Local || send)) {
-			return http.StatusForbidden, "forbidden", "This device may read, and not change machine settings."
-		}
-	case p == "/v1/notification-rules":
-		if !(v.Allowed && (v.Local || send)) {
-			return http.StatusForbidden, "forbidden", "This device may read, and not change notification rules."
-		}
-	case p == "/v1/settings/voice":
-		// The voice cards' narrow route, carried to a paired phone so it can
-		// turn dictation cleanup on and edit the vocabulary. A remote device
-		// needs Send, as it does for the default models.
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may read, and not change voice settings."
-		}
-	case p == "/v1/voice/live-transcription":
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may not start OpenAI voice transcription."
-		}
-	case p == "/v1/voice/preview":
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may not preview voice transcription."
-		}
-	case p == "/v1/settings/copilot":
-		// The voice copilot's settings, carried to a paired phone. Writing them
-		// stores the OpenAI key; a remote device needs Send, as for voice.
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may read, and not change the voice copilot settings."
-		}
-	case p == "/v1/voice/copilot-session" || p == "/v1/voice/copilot-live" || p == "/v1/voice/copilot-briefing" || p == "/v1/voice/copilot-decide" || p == "/v1/voice/copilot-recap" || p == "/v1/voice/copilot-question" || p == "/v1/voice/copilot-journal" || p == "/v1/voice/copilot-work":
-		// Each starts work billed to the person: a client secret opens a
-		// Realtime call on the machine's key, a GPT-Live start opens a Live session on it, a briefing runs an assistant turn,
-		// a decision or a recap asks a text model on that key.
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may not start a voice copilot call."
-		}
-	case p == "/v1/settings/default-models":
-		// This narrow route is the Settings surface carried to a paired phone.
-		// A local console may write it, and a remote device needs Send just as
-		// every other Cloud command does. No other setting is accepted there.
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may read, and not change default models."
-		}
-	case p == "/v1/settings/work-gates" || p == "/v1/settings/workflow" || p == "/v1/settings/integrations":
-		// This narrow route exposes only the two future-assignment gate
-		// defaults. A paired device needs Send to change them, as it does for
-		// the other machine-wide controls carried to Settings.
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may read, and not change work gates."
-		}
-	case p == "/v1/integrations/github" || p == "/v1/integrations/github/device" || p == "/v1/integrations/jira" ||
-		strings.HasPrefix(p, "/v1/issue-sync/"):
-		// Connecting or forgetting this machine's GitHub authorization is the
-		// person's act: this machine, or a paired device that may send.
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may read, and not change the issue tracker connections."
-		}
-	case p == "/v1/settings/notifications":
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may read, and not change notification preferences."
-		}
-	case p == "/v1/squad-packages/preview" || p == "/v1/squad-packages/export":
-		// Preview grants and public exports leave catalog and settings unchanged.
-		// The export handler separately requires Send for selected private scopes.
-		if !v.Allowed {
-			return http.StatusForbidden, "forbidden", "This device may not read squad packages."
-		}
-	case p == "/v1/tool-library" || p == "/v1/tool-library/prepare":
-		if !machine && !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "Saving or preparing a tool needs send permission."
-		}
-	case strings.HasPrefix(p, "/v1/squad-packages/") || strings.HasPrefix(p, "/v1/squad/"):
-		if machine && squadAgentPath(p) {
-			return 0, "", ""
-		}
-		if !(v.Allowed && (v.Local || v.Caps.Has(auth.Send))) {
-			return http.StatusForbidden, "forbidden", "This device may read the squad, and not change it."
-		}
-	case p == "/v1/orchestrator/tasks" || strings.HasPrefix(p, "/v1/orchestrator/tasks/"):
-		// dispatch.go, and the task-secret routes.
-	case p == "/v1/orchestrator/proposals":
-		// proposals.go: the orchestrator token, or a child's task secret,
-		// which the handler checks.
-	case strings.HasPrefix(p, "/v1/orchestrator/"):
-		if !machine {
-			return http.StatusForbidden, "forbidden", "That needs the orchestrator token."
-		}
-	}
-	return 0, "", ""
+	pol, _ := compiledRoutePolicies().lookup(p)
+	return pol.checkWrite(method, p, machine, v)
 }
 
 // Only these two POSTs acknowledge this reader's own metadata. No suffix,

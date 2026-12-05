@@ -188,7 +188,7 @@ func (s *Server) restoreWriting(w http.ResponseWriter, r *http.Request, body fun
 		// A full store is a fact about this moment, not about the request.
 		func(status int) bool { return status != http.StatusServiceUnavailable },
 		func(w http.ResponseWriter) { body(w, raw) })
-	log.Printf("remote: %s %s by %s", r.Method, r.URL.Path, actorOf(r))
+	log.Printf("remote: %s %s by %s", r.Method, routePath(r), actorOf(r))
 }
 
 // conversationsOf reads `{conversations: [...]}`. present is false when the

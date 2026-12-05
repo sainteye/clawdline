@@ -81,7 +81,7 @@ func (s *Server) providerQuotas(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	reader := s.providerQuotaReader()
 	var snapshot providerquota.Snapshot
-	if r.URL.Path == "/v1/provider-quotas/refresh" {
+	if routePath(r) == "/v1/provider-quotas/refresh" {
 		snapshot = reader.Refresh(now)
 	} else {
 		snapshot = reader.Snapshot(now)

@@ -12,21 +12,34 @@ import (
 )
 
 func paDevServerRoute(r *http.Request) (paHTTPRoute, bool) {
-	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/project-assistants/"), "/")
-	if !strings.HasPrefix(r.URL.Path, "/v1/project-assistants/") || len(parts) < 2 || !paHTTPSafeBotID(parts[0]) || parts[1] != "dev-servers" {
+	p := routePath(r)
+	rest, ok := strings.CutPrefix(p, "/v1/project-assistants/")
+	if !ok {
+		return paHTTPRoute{}, false
+	}
+	parts := strings.Split(rest, "/")
+	if len(parts) < 2 {
+		return paHTTPRoute{}, false
+	}
+	bot := decodeSegment(parts[0])
+	if !paHTTPSafeBotID(bot) || parts[1] != "dev-servers" {
 		return paHTTPRoute{}, false
 	}
 	if len(parts) == 2 && r.Method == http.MethodGet {
-		return paHTTPRoute{bot: parts[0], action: "server-list"}, true
+		return paHTTPRoute{bot: bot, action: "server-list"}, true
 	}
-	if len(parts) == 4 && paHTTPSafeBotID(parts[2]) {
+	if len(parts) == 4 {
+		serverID := decodeSegment(parts[2])
+		if !paHTTPSafeBotID(serverID) {
+			return paHTTPRoute{}, false
+		}
 		if r.Method == http.MethodGet && parts[3] == "logs" {
-			return paHTTPRoute{bot: parts[0], action: "server-logs", offer: parts[2]}, true
+			return paHTTPRoute{bot: bot, action: "server-logs", offer: serverID}, true
 		}
 		if r.Method == http.MethodPost {
 			switch parts[3] {
 			case "start", "restart", "stop", "remove":
-				return paHTTPRoute{bot: parts[0], action: "server-" + parts[3], offer: parts[2]}, true
+				return paHTTPRoute{bot: bot, action: "server-" + parts[3], offer: serverID}, true
 			}
 		}
 	}

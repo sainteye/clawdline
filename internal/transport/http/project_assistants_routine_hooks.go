@@ -18,8 +18,9 @@ func routineWebhookLimits() projectassistantwebhook.Limits {
 }
 
 func routineHookDeliveryRoute(r *http.Request) bool {
-	id, ok := strings.CutPrefix(r.URL.Path, "/hooks/routines/")
-	return ok && r.Method == http.MethodPost && paHTTPSafeBotID(id) && r.URL.EscapedPath() == r.URL.Path
+	p := routePath(r)
+	id, ok := strings.CutPrefix(p, "/hooks/routines/")
+	return ok && r.Method == http.MethodPost && p == r.URL.EscapedPath() && !strings.Contains(p, "%") && paHTTPSafeBotID(id)
 }
 
 func (s *Server) routineHooksRoute(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +55,7 @@ func (s *Server) routineHooksRoute(w http.ResponseWriter, r *http.Request) {
 		writeRoutineHookFailure(w, err)
 		return
 	}
-	id := strings.TrimPrefix(r.URL.Path, "/hooks/routines/")
+	id := strings.TrimPrefix(routePath(r), "/hooks/routines/")
 	result, err := service.ReceiveRoutineHook(r.Context(), id, func(secret string) (app.RoutineDelivery, error) {
 		in, e := projectassistantwebhook.Receive(secret, r.Header, body, routineWebhookLimits())
 		return app.RoutineDelivery{DeliveryID: in.DeliveryID, Event: in.Event, Ignored: in.Ignored}, routineWebhookFailure(e)

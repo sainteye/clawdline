@@ -79,8 +79,11 @@ func (s *Server) cloudBrowserInviteRoute(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	rest := strings.TrimPrefix(r.URL.Path, "/v1/cloud/browser-invites/")
+	rest := strings.TrimPrefix(routePath(r), "/v1/cloud/browser-invites/")
 	parts := strings.Split(rest, "/")
+	for i := range parts {
+		parts[i] = decodeSegment(parts[i])
+	}
 	switch {
 	case len(parts) == 3 && parts[0] == "devices" && parts[2] == "revoke" && r.Method == http.MethodPost:
 		if parts[1] == "" || len(parts[1]) > 128 {

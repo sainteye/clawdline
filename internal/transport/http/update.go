@@ -39,7 +39,7 @@ func (s *Server) updateRoute(w http.ResponseWriter, r *http.Request) {
 		writeAuthRefusal(w, http.StatusMethodNotAllowed, "bad_request", "Whether this machine is up to date is read with GET.")
 		return
 	}
-	if r.URL.Path == "/v1/update/fresh" {
+	if routePath(r) == "/v1/update/fresh" {
 		writeJSON(w, s.freshUpdateStatus(r.Context()))
 		return
 	}

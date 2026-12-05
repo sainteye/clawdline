@@ -111,11 +111,16 @@ func (p *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// with, so it is cleaned with path.Clean and only then turned into one.
 	// filepath.Clean cleaned "/" to a lone backslash on Windows, so the console's own
 	// document never matched and every load answered `bad_path`.
-	clean := path.Clean("/" + strings.TrimPrefix(r.URL.Path, "/"))
+	clean := routePath(r)
 	if clean == "/" {
 		p.document(w)
 		return
 	}
+	parts := strings.Split(strings.TrimPrefix(clean, "/"), "/")
+	for i, part := range parts {
+		parts[i] = decodeSegment(part)
+	}
+	clean = path.Clean("/" + strings.Join(parts, "/"))
 	// A path is resolved under the root and then checked to still be under it,
 	// so a request cannot walk out of the bundle.
 	full := filepath.Join(p.root, filepath.FromSlash(clean))

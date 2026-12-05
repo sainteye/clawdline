@@ -208,7 +208,7 @@ func (s *Server) writing(w http.ResponseWriter, r *http.Request, body func(http.
 		// and filing it would refuse the same key's retry.
 		func(status int) bool { return status != http.StatusTooManyRequests },
 		body)
-	log.Printf("remote: %s %s by %s", r.Method, r.URL.Path, actorOf(r))
+	log.Printf("remote: %s %s by %s", r.Method, routePath(r), actorOf(r))
 }
 
 // startReading is one look at the machine for one request: the places list's

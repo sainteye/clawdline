@@ -24,13 +24,14 @@ func (s *Server) projectAssistantChartersRoute(w http.ResponseWriter, r *http.Re
 		answer any
 		err    error
 	)
+	p := routePath(r)
 	// This machine's own token opens the workflow path alone; the gate lets
 	// it through for that path, and nothing else here is a Session's.
-	if machineAuthed(r) && r.URL.Path != chartersPath+"/workflow" {
+	if machineAuthed(r) && p != chartersPath+"/workflow" {
 		paWriteHTTPFailure(w, paHTTPFailure(pa.ScopeDenied, "gate_proof"))
 		return
 	}
-	switch route := r.Method + " " + r.URL.Path; route {
+	switch route := r.Method + " " + p; route {
 	case "GET " + chartersPath:
 		answer, err = s.chartersList(r)
 	case "GET " + chartersPath + "/charter":

@@ -226,11 +226,12 @@ func (s *Server) cloudPeerOutboxRoute(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, http.StatusForbidden, "forbidden", "This device may not read peer relay receipts.")
 		return
 	}
-	id := strings.TrimPrefix(r.URL.Path, "/v1/cloud/peer/outbox/")
-	if id == "" || strings.Contains(id, "/") {
+	rawID := strings.TrimPrefix(routePath(r), "/v1/cloud/peer/outbox/")
+	if rawID == "" || strings.Contains(rawID, "/") {
 		writeRefusal(w, http.StatusBadRequest, "bad_request", "A peer request ID is required.")
 		return
 	}
+	id := decodeSegment(rawID)
 	st, err := peerstore.Open(filepath.Join(s.cfg.Dir, cloudkeys.DirName))
 	if err != nil {
 		writeRefusal(w, http.StatusServiceUnavailable, "peer_unavailable", "The peer relay receipt is unavailable.")

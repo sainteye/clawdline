@@ -179,7 +179,7 @@ func paTargetsEncodePage(response contract.ProjectAssistantProjectsResponse) ([]
 }
 
 func (s *Server) projectAssistantTargetsReply(r *http.Request) ([]byte, error) {
-	if r.Method != http.MethodGet || r.URL.Path != "/v1/project-assistant-targets" {
+	if r.Method != http.MethodGet || routePath(r) != "/v1/project-assistant-targets" {
 		return nil, paHTTPFailure(pa.Invalid, "route")
 	}
 	fields := []string{"machine_id", "cursor", "page_size"}

@@ -13,11 +13,19 @@ import (
 )
 
 func paRoutineRoute(r *http.Request) (paHTTPRoute, bool) {
-	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/project-assistants/"), "/")
-	if len(parts) < 2 || parts[1] != "routines" || !paHTTPSafeBotID(parts[0]) {
+	rest, ok := strings.CutPrefix(routePath(r), "/v1/project-assistants/")
+	if !ok {
 		return paHTTPRoute{}, false
 	}
-	out := paHTTPRoute{bot: parts[0]}
+	parts := strings.Split(rest, "/")
+	if len(parts) < 2 || parts[1] != "routines" {
+		return paHTTPRoute{}, false
+	}
+	bot := decodeSegment(parts[0])
+	if !paHTTPSafeBotID(bot) {
+		return paHTTPRoute{}, false
+	}
+	out := paHTTPRoute{bot: bot}
 	if len(parts) == 2 {
 		if r.Method == "GET" {
 			out.action = "routines"
@@ -26,26 +34,29 @@ func paRoutineRoute(r *http.Request) (paHTTPRoute, bool) {
 			out.action = "routine-save"
 		}
 	}
-	if len(parts) >= 3 && paHTTPSafeBotID(parts[2]) {
-		out.offer = parts[2]
-		if len(parts) == 3 && parts[2] == "preview" && r.Method == "GET" {
-			out.action = "routine-preview"
-		}
-		if len(parts) == 4 && parts[3] == "hook" && r.Method == "POST" {
-			out.action = "routine-hook"
-		}
-		if len(parts) == 3 && r.Method == "DELETE" {
-			out.action = "routine-delete"
-		}
-		if len(parts) == 4 && parts[3] == "enabled" && r.Method == "POST" {
-			out.action = "routine-enabled"
-		}
-		if len(parts) == 4 && parts[3] == "runs" {
-			if r.Method == "GET" {
-				out.action = "routine-runs"
+	if len(parts) >= 3 {
+		offer := decodeSegment(parts[2])
+		if paHTTPSafeBotID(offer) {
+			out.offer = offer
+			if len(parts) == 3 && parts[2] == "preview" && r.Method == "GET" {
+				out.action = "routine-preview"
 			}
-			if r.Method == "POST" {
-				out.action = "routine-test"
+			if len(parts) == 4 && parts[3] == "hook" && r.Method == "POST" {
+				out.action = "routine-hook"
+			}
+			if len(parts) == 3 && r.Method == "DELETE" {
+				out.action = "routine-delete"
+			}
+			if len(parts) == 4 && parts[3] == "enabled" && r.Method == "POST" {
+				out.action = "routine-enabled"
+			}
+			if len(parts) == 4 && parts[3] == "runs" {
+				if r.Method == "GET" {
+					out.action = "routine-runs"
+				}
+				if r.Method == "POST" {
+					out.action = "routine-test"
+				}
 			}
 		}
 	}

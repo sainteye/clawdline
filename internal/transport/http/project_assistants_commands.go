@@ -15,17 +15,27 @@ import (
 // background commands a Bot's native Claude Code session started, and one
 // command's output. Both are GETs; nothing here starts or stops a command.
 func paCommandRoute(r *http.Request) (paHTTPRoute, bool) {
-	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/project-assistants/"), "/")
-	if !strings.HasPrefix(r.URL.Path, "/v1/project-assistants/") || len(parts) < 2 || len(parts) > 3 || !paHTTPSafeBotID(parts[0]) || parts[1] != "commands" || r.Method != http.MethodGet {
+	p := routePath(r)
+	rest, ok := strings.CutPrefix(p, "/v1/project-assistants/")
+	if !ok {
+		return paHTTPRoute{}, false
+	}
+	parts := strings.Split(rest, "/")
+	if len(parts) < 2 || len(parts) > 3 {
+		return paHTTPRoute{}, false
+	}
+	bot := decodeSegment(parts[0])
+	if !paHTTPSafeBotID(bot) || parts[1] != "commands" || r.Method != http.MethodGet {
 		return paHTTPRoute{}, false
 	}
 	if len(parts) == 2 {
-		return paHTTPRoute{bot: parts[0], action: "command-list"}, true
+		return paHTTPRoute{bot: bot, action: "command-list"}, true
 	}
-	if !transcript.ValidShellID(parts[2]) {
+	shellID := decodeSegment(parts[2])
+	if !transcript.ValidShellID(shellID) {
 		return paHTTPRoute{}, false
 	}
-	return paHTTPRoute{bot: parts[0], action: "command-output", offer: parts[2]}, true
+	return paHTTPRoute{bot: bot, action: "command-output", offer: shellID}, true
 }
 
 func paWireBackgroundCommand(c app.BotCommand) contract.ProjectAssistantBackgroundCommand {

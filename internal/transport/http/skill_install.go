@@ -18,7 +18,7 @@ func (s *Server) skillRoute(w http.ResponseWriter, r *http.Request) {
 	if !requireSkillLocal(w, r) {
 		return
 	}
-	if r.URL.Path != "/v1/skill" {
+	if routePath(r) != "/v1/skill" {
 		writeNoSuchRoute(w, r)
 		return
 	}
