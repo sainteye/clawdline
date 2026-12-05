@@ -18,7 +18,7 @@ func assistantRootFixture(t *testing.T) (*Broker, context.Context, pa.WorkReques
 	t.Helper()
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	q.Title = "Integrate the reviewed branches"
 	q.Brief = "Merge the reviewed branches into main and push."
 	q.Claims = []string{}
@@ -139,7 +139,7 @@ func TestBotIsToldOnceWhenItsRootReportsDelivery(t *testing.T) {
 func TestBotRootRecordsAppearanceWithoutBreakingRetryDigest(t *testing.T) {
 	b, ctx, c, q, _ := assistantBrokerFixture(t)
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	q.Title = "Clean finished task caches"
 	q.Brief = "Remove stale build caches."
 	q.Claims = []string{}
@@ -245,7 +245,7 @@ func TestBotDeliveredRootDoesNotSendClosureAfterDelivery(t *testing.T) {
 
 func TestBotRootAwaitingDialogFailureNotifiesBotImmediately(t *testing.T) {
 	b, ctx, q, _ := assistantRootFixture(t)
-	b.Screen = func(context.Context, string) (string, bool) {
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) {
 		return screen(t, "codex-update"), true
 	}
 	var closed []AssistantRootClosure
@@ -342,10 +342,10 @@ func TestMessageWorkToARunningRootReplaysItsDelivery(t *testing.T) {
 			q.Choice.Mode = pa.DispatchModeRoot
 			q.Claims = []string{}
 			q.Title = "Check the running work"
-			b.Type = func(context.Context, string, string) error { return nil }
+			termIO(b).OnType = func(context.Context, string, string) error { return nil }
 			worker := session.Session{ID: "%80", Backend: session.BackendTmux, Assistant: agent, State: session.StateWorking}
 			b.Live = func(context.Context) []session.Session { return []session.Session{worker} }
-			b.Screen = func(context.Context, string) (string, bool) {
+			termIO(b).OnScreen = func(context.Context, string) (string, bool) {
 				return screen(t, string(agent)+"-composer"), true
 			}
 			a, _, err := b.DispatchAssistantRoot(ctx, q)
@@ -355,7 +355,7 @@ func TestMessageWorkToARunningRootReplaysItsDelivery(t *testing.T) {
 			worker.ConversationID = rootConversation
 			b.MatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
 			writes := 0
-			b.Type = func(_ context.Context, id, line string) error {
+			termIO(b).OnType = func(_ context.Context, id, line string) error {
 				if id != worker.ID || !strings.Contains(line, "Check the new requirement.") {
 					t.Fatalf("unexpected terminal write to %s", id)
 				}
@@ -390,7 +390,7 @@ func TestRootMessageRechecksTheAssignmentInsideTheTerminalLane(t *testing.T) {
 			b.MatchRootWorkProcess = func(RootAssignment, session.Session) bool { return true }
 
 			writes := 0
-			b.TypeBoundWork = func(ctx context.Context, target session.Session, _ string, before func(context.Context, session.Session) error) error {
+			termIO(b).OnTypeBoundWork = func(ctx context.Context, target session.Session, _ string, before func(context.Context, session.Session) error) error {
 				if change == "root closed" {
 					if err := b.RecordRootClosure(ctx, a.ID, target, "close", false); err != nil {
 						return err
@@ -436,7 +436,7 @@ func TestRootMessageRetryDuringWriteReplaysTheSameDelivery(t *testing.T) {
 	finish := make(chan struct{})
 	defer close(finish)
 	first := make(chan error, 1)
-	b.Type = func(context.Context, string, string) error {
+	termIO(b).OnType = func(context.Context, string, string) error {
 		if writes.Add(1) != 1 {
 			return errors.New("retry wrote while the first send was still running")
 		}

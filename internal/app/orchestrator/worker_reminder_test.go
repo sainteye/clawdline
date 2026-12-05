@@ -17,7 +17,7 @@ func TestObserveAssistantWorkSessionReportsLiveStateIdleAndTail(t *testing.T) {
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
 
-	b.Type = func(context.Context, string, string) error {
+	termIO(b).OnType = func(context.Context, string, string) error {
 		return errors.New("delivery not confirmed")
 	}
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Round 2.", "uncertain-key"); refusalCode(err) != "work_message_delivery_unconfirmed" {
@@ -119,7 +119,7 @@ func TestRecordWorkerReminderDeduplicatesPerRoundAndResetsOnNextRound(t *testing
 	}
 
 	// Start round 2 with unconfirmed delivery: round 2 gets a fresh reminder budget.
-	b.Type = func(context.Context, string, string) error {
+	termIO(b).OnType = func(context.Context, string, string) error {
 		return errors.New("delivery not confirmed")
 	}
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Round 2.", "r2-unknown"); refusalCode(err) != "work_message_delivery_unconfirmed" {

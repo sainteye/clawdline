@@ -8,10 +8,10 @@ import (
 )
 
 func (b *Broker) integrationInstructions(ctx context.Context, root string) (string, error) {
-	if b.IntegrationInstructions == nil {
+	if b.Launch == nil {
 		return "", nil
 	}
-	return b.IntegrationInstructions(ctx, root)
+	return b.Launch.IntegrationInstructions(ctx, root)
 }
 
 // RecordAudience classifies a broker task record so spawned children and gate
@@ -28,11 +28,8 @@ func (b *Broker) prepareWorkflow(ctx context.Context, root, parent string) (work
 }
 
 func (b *Broker) prepareWorkflowForAudience(ctx context.Context, root, parent string, audience projects.LaunchAudience) (workflowlaunch.Prepared, error) {
-	if b.PrepareWorkflowForAudience != nil {
-		return b.PrepareWorkflowForAudience(ctx, root, "", parent, audience)
-	}
-	if b.PrepareWorkflow == nil {
+	if b.Launch == nil || !b.Launch.SupportsWorkflow() {
 		return workflowlaunch.Prepared{}, nil
 	}
-	return b.PrepareWorkflow(ctx, root, "", parent)
+	return b.Launch.PrepareWorkflow(ctx, root, "", parent, audience)
 }

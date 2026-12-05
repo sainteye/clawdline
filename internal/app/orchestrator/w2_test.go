@@ -46,14 +46,16 @@ func w2Broker(t *testing.T, dir string) (*Broker, *store.Store) {
 				{ID: w2Target, Assistant: session.AssistantClaude, ConversationID: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"},
 			}
 		},
-		Type: func(_ context.Context, terminal, text string) error {
-			f, err := os.OpenFile(filepath.Join(dir, "typed.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-			if err != nil {
+		TerminalIO: &TerminalPortFuncs{
+			OnType: func(_ context.Context, terminal, text string) error {
+				f, err := os.OpenFile(filepath.Join(dir, "typed.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				_, err = f.WriteString(terminal + " " + text + "\n")
 				return err
-			}
-			defer f.Close()
-			_, err = f.WriteString(terminal + " " + text + "\n")
-			return err
+			},
 		},
 	}
 	return b, st
@@ -182,7 +184,7 @@ func TestRelayCarriesTheConversationAndPublishedTitle(t *testing.T) {
 		}
 		return "Current sender title"
 	}
-	b.Type = func(_ context.Context, terminal, text string) error {
+	termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 		message, ok := transcript.SessionMessage(text, 1)
 		if !ok || terminal != w2Target || message.SourceConversation != rootConversation ||
 			message.Source != "Current sender title" || message.SourceAssistant != "claude" {

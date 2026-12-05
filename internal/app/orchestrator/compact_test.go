@@ -52,7 +52,7 @@ func dispatchWith(t *testing.T, b *Broker, id, assistant string, extra map[strin
 	b.Clock = steppingClock(time.Date(2026, 9, 25, 6, 0, 0, 0, time.UTC), 10*time.Second)
 	launcher := &recordingLauncher{pane: "%90"}
 	b.Launcher = launcher
-	b.Type = (&typedKeys{}).Type
+	termIO(b).OnType = (&typedKeys{}).Type
 	live := session.AssistantClaude
 	if assistant == "codex" {
 		live = session.AssistantCodex
@@ -67,7 +67,7 @@ func dispatchWith(t *testing.T, b *Broker, id, assistant string, extra map[strin
 			{ID: "%90", Backend: session.BackendTmux, Assistant: live},
 		}
 	}
-	b.Screen = func(_ context.Context, pane string) (string, bool) {
+	termIO(b).OnScreen = func(_ context.Context, pane string) (string, bool) {
 		return screen(t, assistant+"-composer"), pane == "%90"
 	}
 	brief := map[string]any{"assistant": assistant, "permission_mode": "full"}

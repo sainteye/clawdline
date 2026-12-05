@@ -40,7 +40,7 @@ func dispatchedWork(t *testing.T) (*Broker, context.Context, pa.WorkRequest, Rec
 		t.Fatalf("worker terminal %q", r.ChildTerminalID)
 	}
 	var typed []typedLine
-	b.Type = func(_ context.Context, terminal, text string) error {
+	termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 		typed = append(typed, typedLine{terminal, text})
 		return nil
 	}
@@ -173,7 +173,7 @@ func TestABotMessageResumesAFinishedTaskWhoseSessionIsStillOpen(t *testing.T) {
 		t.Fatalf("worker was not bound to its conversation: %+v", r)
 	}
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	if _, err = b.mutate(ctx, r.ID, "test.finished", func(r *Record) error { r.State = StateSuccess; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestAResolvedWorkOwnerReachesOnlyThatOwnersWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	for _, c := range []struct {
 		name  string
 		alter func(*pa.Fence)
@@ -250,7 +250,7 @@ func TestWorkReadsAndMessagesDoNotNeedDispatchAbility(t *testing.T) {
 	if _, err = b.mutate(ctx, out.Record.ID, "task.accepted", func(r *Record) error { r.State = StateBriefed; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	current.DispatchAllowed = false
 	if _, err = b.AssistantStatus(ctx, q.Actor, out.Record.ID); err != nil {
 		t.Fatalf("status without dispatch ability: %v", err)

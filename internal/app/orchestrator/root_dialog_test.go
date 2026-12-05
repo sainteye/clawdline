@@ -41,7 +41,7 @@ func TestACodexRootAtItsFirstScreenDialogIsBriefedOnceThePersonAnswers(t *testin
 	launcher := &recordingLauncher{pane: "%90"}
 	b.Launcher = launcher
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -49,7 +49,7 @@ func TestACodexRootAtItsFirstScreenDialogIsBriefedOnceThePersonAnswers(t *testin
 		}
 	}
 	tab := &changingScreen{name: "codex-update"}
-	b.Screen = func(_ context.Context, id string) (string, bool) { return tab.read(t), id == "%90" }
+	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return tab.read(t), id == "%90" }
 	var settled []RootAssignment
 	b.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { settled = append(settled, a) }
 
@@ -97,11 +97,11 @@ func TestARootLeftAtADialogFailsWhenItsTabIsClosed(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.Launcher = &recordingLauncher{pane: "%91"}
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%91", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
 	}
-	b.Screen = func(_ context.Context, id string) (string, bool) { return screen(t, "codex-update"), id == "%91" }
+	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return screen(t, "codex-update"), id == "%91" }
 	var settled []RootAssignment
 	b.RootAssignmentSettled = func(_ context.Context, a RootAssignment) { settled = append(settled, a) }
 	req := codexRootRequest(t, "c9100002-0000-4000-8000-000000000002")

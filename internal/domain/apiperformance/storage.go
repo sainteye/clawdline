@@ -1,19 +1,26 @@
 package apiperformance
 
 import (
-	"context"
-	"database/sql"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"maps"
 	"math"
-	"os"
-	"path/filepath"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
+
+// SnapshotStore persists bounded serialized history snapshots with revision
+// compare-and-swap fencing so a losing daemon boot cannot overwrite a newer boot.
+// hasStoreBytes is false when the backing store's byte size could not be read;
+// callers keep their last known storeBytes rather than publishing 0.
+type SnapshotStore interface {
+	Load() (payload []byte, revision int64, storeBytes int64, hasStoreBytes bool, err error)
+	Write(revision int64, payload []byte) (storeBytes int64, hasStoreBytes bool, err error)
+	Close() error
+}
+
+// StoreOpener opens an owner-local SnapshotStore under dir using the resolved
+// capacity limits ("store", "snapshot", "query_seconds", ...).
+type StoreOpener func(dir string, limits map[string]int64) (SnapshotStore, error)
 
 type loadResult struct {
 	history history
@@ -29,95 +36,22 @@ type storageWorker struct {
 	done    chan struct{}
 }
 
-// A separate database/connection/transaction from business state. SQLite's
-// process lock and revision compare-and-swap protect concurrent daemon boots;
-// a losing writer is disabled rather than overwriting another boot's history.
-// DELETE journaling caps disk at the database cap plus one rollback journal.
-func openStorage(dir string, caps ...map[string]int64) (*sql.DB, history, int64, error) {
-	limits := HardLimits()
-	if len(caps) > 0 {
-		limits = caps[0]
-	}
+func loadAndValidate(store SnapshotStore) (history, int64, int64, bool, error) {
 	h := emptyHistory()
-	dir = filepath.Join(dir, "api-performance")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, h, 0, err
-	}
-	if err := os.Chmod(dir, 0700); err != nil {
-		return nil, h, 0, err
-	}
-	path := filepath.Join(dir, "history.sqlite")
-	// Pre-create with owner-only access, before SQLite can create its journal.
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	payload, revision, storeBytes, hasStoreBytes, err := store.Load()
 	if err != nil {
-		return nil, h, 0, err
+		return h, 0, 0, false, err
 	}
-	info, statErr := f.Stat()
-	if statErr != nil {
-		_ = f.Close()
-		return nil, h, 0, statErr
-	}
-	if info.Size() > 0 {
-		// Inspect the fixed file header before opening SQLite: even opening
-		// a foreign WAL database can checkpoint it on the last close.
-		var header [18]byte
-		_, readErr := f.ReadAt(header[:], 0)
-		if readErr != nil || string(header[:16]) != "SQLite format 3\x00" || binary.BigEndian.Uint16(header[16:]) != 4096 {
-			_ = f.Close()
-			return nil, h, 0, ErrUnavailable
-		}
-	}
-	_ = f.Close()
-	if err = os.Chmod(path, 0600); err != nil {
-		return nil, h, 0, err
-	}
-	if info, e := os.Stat(path); e != nil || info.Size() > limits["store"] {
-		return nil, h, 0, ErrUnavailable
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return nil, h, 0, err
-	}
-	db.SetMaxOpenConns(1)
-	fail := func(e error) (*sql.DB, history, int64, error) { _ = db.Close(); return nil, h, 0, e }
-	ctx, cancel := context.WithTimeout(context.Background(), MaxQuerySeconds*time.Second)
-	defer cancel()
-	for _, stmt := range []string{"PRAGMA busy_timeout=0", "PRAGMA journal_mode=DELETE", "PRAGMA synchronous=FULL", "PRAGMA page_size=4096"} {
-		if _, err = db.ExecContext(ctx, stmt); err != nil {
-			return fail(err)
-		}
-	}
-	// Existing files keep their page format despite PRAGMA page_size. Refuse
-	// another format rather than weakening the declared journal budget or
-	// rewriting an existing database during background collection.
-	var pageSize int64
-	if err = db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil || pageSize != 4096 || limits["store"] < pageSize {
-		return fail(ErrUnavailable)
-	}
-	for _, stmt := range []string{fmt.Sprintf("PRAGMA max_page_count=%d", limits["store"]/pageSize), "CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, payload BLOB NOT NULL)", "INSERT OR IGNORE INTO snapshot VALUES (1,0,'')"} {
-		if _, err = db.ExecContext(ctx, stmt); err != nil {
-			return fail(err)
-		}
-	}
-	var revision int64
-	var size int
-	var payload []byte
-	if err = db.QueryRowContext(ctx, "SELECT revision,length(payload),CASE WHEN length(payload)<=? THEN payload ELSE NULL END FROM snapshot WHERE id=1", limits["snapshot"]).Scan(&revision, &size, &payload); err != nil {
-		return fail(err)
-	}
-	if int64(size) > limits["snapshot"] {
-		return fail(ErrUnavailable)
-	}
-	if size > 0 {
+	if len(payload) > 0 {
 		if err = json.Unmarshal(payload, &h); err != nil {
-			return fail(ErrUnavailable)
+			return emptyHistory(), 0, 0, false, ErrUnavailable
 		}
 		if err = validateHistory(h); err != nil {
-			return fail(err)
+			return emptyHistory(), 0, 0, false, err
 		}
 		h.prune(time.Now().UnixMilli())
 	}
-	return db, h, revision, nil
+	return h, revision, storeBytes, hasStoreBytes, nil
 }
 
 func validateHistory(h history) error {
@@ -172,55 +106,52 @@ func validateHistory(h history) error {
 	return nil
 }
 
-func writeSnapshot(db *sql.DB, revision int64, payload []byte, caps ...int64) error {
-	bytes := int64(MaxSnapshotBytes)
-	if len(caps) > 0 {
-		bytes = caps[0]
-	}
-	if int64(len(payload)) > bytes {
-		return ErrUnavailable
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), MaxQuerySeconds*time.Second)
-	defer cancel()
-	result, err := db.ExecContext(ctx, "UPDATE snapshot SET revision=revision+1,payload=? WHERE id=1 AND revision=?", payload, revision)
-	if err != nil {
-		return err
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n != 1 {
-		return ErrUnavailable
-	}
-	return nil
-}
-
 func (r *Runtime) startStorage(dir string) *storageWorker {
 	w := &storageWorker{loaded: make(chan loadResult, 1), pending: make(chan storedSnapshot, 1), done: make(chan struct{})}
 	go func() {
 		defer close(w.done)
-		db, h, revision, err := openStorage(dir, r.limits)
-		if err != nil {
-			r.storeFailures.Add(1)
+		h := emptyHistory()
+		var (
+			store         SnapshotStore
+			revision      int64
+			storeBytes    int64
+			hasStoreBytes bool
+			err           error
+		)
+		if r.openStore == nil || dir == "" {
+			err = ErrUnavailable
 			r.setStoreState("unavailable")
 		} else {
-			r.setStoreState("ok")
-			r.storeAt.Store(h.PersistedAt)
-			if info, e := os.Stat(filepath.Join(dir, "api-performance", "history.sqlite")); e == nil {
-				r.storeBytes.Store(info.Size())
+			store, err = r.openStore(dir, maps.Clone(r.limits))
+			if err == nil {
+				h, revision, storeBytes, hasStoreBytes, err = loadAndValidate(store)
+			}
+			if err != nil {
+				if store != nil {
+					_ = store.Close()
+					store = nil
+				}
+				r.storeFailures.Add(1)
+				r.setStoreState("unavailable")
+			} else {
+				r.setStoreState("ok")
+				r.storeAt.Store(h.PersistedAt)
+				if hasStoreBytes {
+					r.storeBytes.Store(storeBytes)
+				}
 			}
 		}
 		w.loaded <- loadResult{h, err}
-		if db != nil {
-			defer db.Close()
+		if store != nil {
+			defer store.Close()
 		}
 		disabled := err != nil
 		for snapshot := range w.pending {
 			if disabled {
 				continue
 			}
-			if err = writeSnapshot(db, revision, snapshot.bytes, r.Limit("snapshot")); err != nil {
+			size, hasSize, writeErr := store.Write(revision, snapshot.bytes)
+			if writeErr != nil {
 				r.storeFailures.Add(1)
 				r.setStoreState("unavailable")
 				// Zero automatic retries. Restart is the explicit recovery boundary.
@@ -229,8 +160,8 @@ func (r *Runtime) startStorage(dir string) *storageWorker {
 			}
 			revision++
 			r.storeAt.Store(snapshot.at)
-			if info, e := os.Stat(filepath.Join(dir, "api-performance", "history.sqlite")); e == nil {
-				r.storeBytes.Store(info.Size())
+			if hasSize {
+				r.storeBytes.Store(size)
 			}
 		}
 	}()
@@ -269,6 +200,6 @@ func (r *Runtime) persist(w *storageWorker, h *history, now time.Time) {
 	}
 }
 
-// IsUnavailable is intentionally independent of SQLite's error strings, which
+// IsUnavailable is intentionally independent of storage error strings, which
 // may include filesystem paths and must never be sent to a reader.
 func IsUnavailable(err error) bool { return errors.Is(err, ErrUnavailable) }

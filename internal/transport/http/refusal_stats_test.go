@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
+	"github.com/sainteye/clawdline/internal/adapters/refusalmetricsstore"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/auth"
 	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
@@ -18,7 +19,7 @@ import (
 
 func TestRefusalStatsRecordsGateCustomWritersBotAndCloud(t *testing.T) {
 	dir := t.TempDir()
-	srv, err := New(config.Config{Dir: dir, Port: 7727})
+	srv, err := New(config.Config{Dir: dir, Port: 7727}, WithRefusalMetricsStore(refusalmetricsstore.Open))
 	if err != nil {
 		t.Fatalf("New server failed: %v", err)
 	}

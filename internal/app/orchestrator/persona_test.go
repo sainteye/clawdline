@@ -61,7 +61,7 @@ func TestAChildIsLaunchedAsItsPersona(t *testing.T) {
 		{"codex", `-c 'developer_instructions="clawdline-persona:security - `},
 	} {
 		b, ctx := newTestBroker(t)
-		b.Type = (&typedKeys{}).Type
+		termIO(b).OnType = (&typedKeys{}).Type
 		launcher := &recordingLauncher{pane: "%64"}
 		b.Launcher = launcher
 		which := session.AssistantClaude
@@ -95,7 +95,7 @@ func TestARootAssignmentMayNameAPersona(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	launcher := &recordingLauncher{pane: "%65"}
 	b.Launcher = launcher
 	b.Live = func(context.Context) []session.Session {

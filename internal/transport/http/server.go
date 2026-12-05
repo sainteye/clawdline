@@ -45,6 +45,7 @@ import (
 	"github.com/sainteye/clawdline/internal/app/schedules"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/contract"
+	"github.com/sainteye/clawdline/internal/domain/apiperformance"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 	"github.com/sainteye/clawdline/internal/domain/connectionhealth"
 	"github.com/sainteye/clawdline/internal/domain/copilot"
@@ -52,6 +53,7 @@ import (
 	mc "github.com/sainteye/clawdline/internal/domain/modelcatalog"
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 	"github.com/sainteye/clawdline/internal/domain/projectsync"
+	"github.com/sainteye/clawdline/internal/domain/refusalmetrics"
 	"github.com/sainteye/clawdline/internal/domain/retryonce"
 	"github.com/sainteye/clawdline/internal/domain/session"
 	"github.com/sainteye/clawdline/internal/domain/squad"
@@ -105,6 +107,8 @@ type Server struct {
 	antigravityState
 	capacityAreaOverrides map[string]func() map[string]func() capacity.Reading
 	turnReports           TurnReportPort
+	apiPerfStore          apiperformance.StoreOpener
+	refusalMetricsStore   refusalmetrics.StoreOpener
 	quotas                *limits.Reader
 	cfg                   config.Config
 	// routeStats counts every API call by route and caller (route_stats.go).

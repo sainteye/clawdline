@@ -175,7 +175,7 @@ func (b *Broker) relay(ctx context.Context, m Message, key string, allowSelf boo
 	}
 	// A target showing a menu would read the message as an answer to it. This
 	// is the one refusal on this route that is about the far side's screen.
-	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
+	if b.isChoosing(ctx, target.ID) {
 		return Relayed{}, refuse(http.StatusConflict, "target_busy",
 			"The target is showing a menu; typing would answer it instead of delivering the message.")
 	}
@@ -221,7 +221,7 @@ func (b *Broker) typeMessage(ctx context.Context, receipt store.ReceiptKey, sour
 		return Relayed{}, false, refuse(http.StatusInternalServerError, "encoding_failed",
 			"The session message could not be encoded safely.")
 	}
-	if b.Type == nil {
+	if !b.canType() {
 		return Relayed{}, false, refuse(http.StatusBadGateway, "delivery_failed",
 			"this daemon cannot type into a terminal")
 	}

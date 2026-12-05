@@ -538,7 +538,7 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Launcher = &openingLauncher{pane: "%51"}
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
@@ -590,7 +590,7 @@ func TestAHandoffIsTypedOnce(t *testing.T) {
 func TestARootAssignmentIsNobodysChild(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Launcher = &openingLauncher{pane: "%61"}
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%61", Assistant: session.AssistantClaude}}
@@ -713,7 +713,7 @@ func TestANewClaudeRootIsOpenedInATrustedFolder(t *testing.T) {
 	for _, assistant := range []string{"claude", "codex"} {
 		b, ctx := newTestBroker(t)
 		keys := &typedKeys{}
-		b.Type = keys.Type
+		termIO(b).OnType = keys.Type
 		b.Launcher = &openingLauncher{pane: "%62"}
 		which := session.AssistantClaude
 		if assistant == "codex" {
@@ -723,7 +723,7 @@ func TestANewClaudeRootIsOpenedInATrustedFolder(t *testing.T) {
 			return []session.Session{{ID: "%62", Assistant: which}}
 		}
 		var trusted []string
-		b.TrustClaudeProject = func(dir string) error { trusted = append(trusted, dir); return nil }
+		launchIO(b).OnTrustClaudeProject = func(dir string) error { trusted = append(trusted, dir); return nil }
 		project := t.TempDir()
 		req := RootAssignmentRequest{RequestID: "c6500002-0000-4000-8000-00000000000" + map[string]string{"claude": "1", "codex": "2"}[assistant],
 			Assistant: assistant, ProjectDir: project, Label: "Feature Z", Assignment: Assignment{Objective: "o", Scope: "s",

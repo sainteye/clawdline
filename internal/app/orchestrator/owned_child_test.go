@@ -48,17 +48,17 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	}
 	configDir := t.TempDir()
 	nextconfig.Open(configDir).Set(map[string]any{"codegraph_enabled": false, "workflow_profile": "off"})
-	b.PrepareWorkflow = (workflowlaunch.Service{Store: b.Store, Dir: configDir, Resolve: skills.ResolveWorkflow}).Prepare
-	b.OwnedChildAvailable = func(context.Context) bool { return true }
+	launchIO(b).OnPrepareWorkflow = (workflowlaunch.Service{Store: b.Store, Dir: configDir, Resolve: skills.ResolveWorkflow}).Prepare
+	ownedIO(b).OnAvailable = func(context.Context) bool { return true }
 	b.TerminalCapabilities = fakeTerminals(lacks(ports.CapReadScreen, "no terminal"), lacks(ports.CapSendKeys, "no terminal"))
-	b.Screen = func(context.Context, string) (string, bool) { t.Fatal("owned screen read"); return "", false }
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) { t.Fatal("owned screen read"); return "", false }
 	resolved, opens, sends := 0, 0, 0
 	b.ResolveSquadSnapshot = func(_ context.Context, role, cwd string) (json.RawMessage, error) {
 		resolved++
 		return json.RawMessage(`{"definition_id":"clawdline.persona.backend","scope_id":"global","definition":{"version":"1","body":"Synthetic role"}}`), nil
 	}
 	var row session.Session
-	b.OpenOwnedChild = func(_ context.Context, r Record, cwd, launch string, files squadfiles.Files, workflow workflowlaunch.Prepared) (OwnedChild, error) {
+	ownedIO(b).OnOpenChild = func(_ context.Context, r Record, cwd, launch string, files squadfiles.Files, workflow workflowlaunch.Prepared) (OwnedChild, error) {
 		opens++
 		if workflow.ID == "" || !strings.Contains(workflow.Text, "clawdline codegraph query") {
 			t.Fatal("Gemini child lost parent consent")
@@ -79,7 +79,7 @@ func TestOwnedChildDispatchBindingAndExistingReceipts(t *testing.T) {
 	b.Reading = func(context.Context) session.Inventory {
 		return session.Inventory{Sources: map[string]bool{"owned": true}, Sessions: []session.Session{row}}
 	}
-	b.Type = func(ctx context.Context, terminal, line string) error {
+	termIO(b).OnType = func(ctx context.Context, terminal, line string) error {
 		sends++
 		r, _, err := b.Record(ctx, id)
 		if err != nil || r.State != StateSpawning || r.ChildConversationID != row.ConversationID || r.ChildTerminalID != terminal || r.SpawnedAt.IsZero() || r.Model != "synthetic-model" || r.ReasoningEffort != "high" {
@@ -156,10 +156,10 @@ func TestOwnedChildFailureAndUncertainSend(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			b, ctx := newTestBroker(t)
 			const id = "d8300002-0000-4000-8000-000000000002"
-			b.OwnedChildAvailable = func(context.Context) bool { return true }
+			ownedIO(b).OnAvailable = func(context.Context) bool { return true }
 			opens, sends, closes := 0, 0, 0
 			owned := ownedFixture(b.Dir)
-			b.OpenOwnedChild = func(context.Context, Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (OwnedChild, error) {
+			ownedIO(b).OnOpenChild = func(context.Context, Record, string, string, squadfiles.Files, workflowlaunch.Prepared) (OwnedChild, error) {
 				opens++
 				if mode == "open" {
 					return OwnedChild{}, errors.New("open failed")
@@ -172,14 +172,14 @@ func TestOwnedChildFailureAndUncertainSend(t *testing.T) {
 			b.Reading = func(context.Context) session.Inventory {
 				return session.Inventory{Sources: map[string]bool{"owned": true}, Sessions: []session.Session{owned.Row}}
 			}
-			b.CloseOwnedChild = func(_ context.Context, id, native, cwd string) error {
+			ownedIO(b).OnCloseChild = func(_ context.Context, id, native, cwd string) error {
 				if id != owned.Row.ID || native != owned.Row.ConversationID || cwd != b.Dir {
 					t.Fatal("wrong close")
 				}
 				closes++
 				return nil
 			}
-			b.Type = func(context.Context, string, string) error {
+			termIO(b).OnType = func(context.Context, string, string) error {
 				sends++
 				if mode == "unsent" {
 					return terminal.Unsent{Why: "not written"}
@@ -229,7 +229,7 @@ func TestOwnedChildCloseRequiresExactBinding(t *testing.T) {
 				return session.Inventory{}
 			}
 			closes := 0
-			b.CloseOwnedChild = func(_ context.Context, id, native, cwd string) error {
+			ownedIO(b).OnCloseChild = func(_ context.Context, id, native, cwd string) error {
 				closes++
 				if id != r.ChildTerminalID || native != r.ChildConversationID || cwd != r.ProjectDir {
 					t.Fatal("payload lost original binding")
@@ -291,7 +291,7 @@ func TestOwnedChildLifecycleClosesWithoutLauncher(t *testing.T) {
 				return session.Inventory{Sources: map[string]bool{"owned": true}, Sessions: []session.Session{owned.Row}}
 			}
 			closed := 0
-			b.CloseOwnedChild = func(_ context.Context, id, native, cwd string) error {
+			ownedIO(b).OnCloseChild = func(_ context.Context, id, native, cwd string) error {
 				closed++
 				if id != owned.Row.ID || native != owned.Row.ConversationID || cwd != b.Dir {
 					t.Fatal("lost close identity")
@@ -320,16 +320,16 @@ func TestOwnedChildLifecycleClosesWithoutLauncher(t *testing.T) {
 func TestOwnedChildCancelledWhileOpeningNeverReceivesInput(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	const id = "d8300006-0000-4000-8000-000000000006"
-	b.OwnedChildAvailable = func(context.Context) bool { return true }
+	ownedIO(b).OnAvailable = func(context.Context) bool { return true }
 	closed := 0
-	b.CloseOwnedChild = func(context.Context, string, string, string) error { closed++; return nil }
-	b.OpenOwnedChild = func(ctx context.Context, _ Record, cwd, _ string, _ squadfiles.Files, _ workflowlaunch.Prepared) (OwnedChild, error) {
+	ownedIO(b).OnCloseChild = func(context.Context, string, string, string) error { closed++; return nil }
+	ownedIO(b).OnOpenChild = func(ctx context.Context, _ Record, cwd, _ string, _ squadfiles.Files, _ workflowlaunch.Prepared) (OwnedChild, error) {
 		if _, err := b.CancelTask(ctx, id, "Synthetic cancellation while opening", "synthetic-key", CancelCaller{Person: true}); err != nil {
 			t.Fatal(err)
 		}
 		return ownedFixture(cwd), nil
 	}
-	b.Type = func(context.Context, string, string) error { t.Fatal("cancelled child received input"); return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { t.Fatal("cancelled child received input"); return nil }
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "antigravity"})
 	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})
 	if err != nil || out.Record.State != StateCancelled || closed != 1 || out.Record.ChildConversationID == "" {

@@ -310,10 +310,10 @@ func (b *Broker) markStalled(ctx context.Context, rd reading, r Record, now time
 // evidence — the tab is in the reading, its screen answered, the assistant's
 // prompt is drawn with nothing in it, and nothing on it is a menu.
 func (b *Broker) childIdle(ctx context.Context, rd reading, r Record) bool {
-	if _, present := rd.session(r.ChildTerminalID); !present || b.Screen == nil {
+	if _, present := rd.session(r.ChildTerminalID); !present || !b.canReadScreen() {
 		return false
 	}
-	screen, ok := b.Screen(ctx, r.ChildTerminalID)
+	screen, ok := b.captureScreen(ctx, r.ChildTerminalID)
 	if !ok {
 		return false
 	}
@@ -555,10 +555,10 @@ const (
 // paste placeholder (terminal.HoldsTyped). A dialog over a briefing the
 // record already holds is heldCovered. Anything else is heldNot.
 func (b *Broker) briefingHeld(ctx context.Context, rd reading, r Record) heldReading {
-	if _, present := rd.session(r.ChildTerminalID); !present || b.Screen == nil {
+	if _, present := rd.session(r.ChildTerminalID); !present || !b.canReadScreen() {
 		return heldNot
 	}
-	screen, ok := b.Screen(ctx, r.ChildTerminalID)
+	screen, ok := b.captureScreen(ctx, r.ChildTerminalID)
 	if !ok {
 		return heldNot
 	}
@@ -688,7 +688,7 @@ func (b *Broker) tendHeld(ctx context.Context, rd reading, r Record, p *Pulse) b
 	if br.LastEnterAt.After(last) {
 		last = br.LastEnterAt
 	}
-	if b.SubmitHeld == nil || br.Enters >= briefEnterLimit {
+	if !b.canSubmitHeld() || br.Enters >= briefEnterLimit {
 		graceFrom := last
 		if watched.After(graceFrom) {
 			graceFrom = watched
@@ -717,7 +717,7 @@ func (b *Broker) tendHeld(ctx context.Context, rd reading, r Record, p *Pulse) b
 	if err != nil || !recorded {
 		return false
 	}
-	if err := b.SubmitHeld(ctx, r.ChildTerminalID, r.ID); err != nil {
+	if err := b.TerminalIO.SubmitHeld(ctx, r.ChildTerminalID, r.ID); err != nil {
 		_, _ = b.mutate(ctx, r.ID, "task.brief.enter.failed", func(t *Record) error {
 			if t.Briefing == nil {
 				return errUnchanged

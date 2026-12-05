@@ -144,9 +144,9 @@ func rigStash(t *testing.T, c *claudeComposer) (*Broker, context.Context, *time.
 	b, ctx := newTestBroker(t)
 	now := time.Date(2026, 9, 25, 1, 26, 47, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
-	b.Screen = func(context.Context, string) (string, bool) { return c.screen(), true }
-	b.Type = func(_ context.Context, _, text string) error { c.submit(text); return nil }
-	b.TypePrepared = func(ctx context.Context, _, text string, prepare Prepare) error {
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return c.screen(), true }
+	termIO(b).OnType = func(_ context.Context, _, text string) error { c.submit(text); return nil }
+	termIO(b).OnTypePrepared = func(ctx context.Context, _, text string, prepare Prepare) error {
 		if err := prepare(ctx, c.press, func() (string, bool) { return c.screen(), true }); err != nil {
 			return err
 		}
@@ -250,7 +250,7 @@ func TestADraftStillBeingWrittenIsNotStashed(t *testing.T) {
 func TestNoStashWhereTheKeystrokeMeansSomethingElse(t *testing.T) {
 	c := &claudeComposer{value: "so about the landing"}
 	b, ctx, now := rigStash(t, c)
-	b.StashRebound = func() bool { return true }
+	termIO(b).OnStashRebound = func() bool { return true }
 	finished(t, b, ctx, "5a5e0000-0000-4000-8000-000000000005")
 	for i := 0; i < 3; i++ {
 		b.PumpNotices(ctx)

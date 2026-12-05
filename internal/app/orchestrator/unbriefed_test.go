@@ -66,7 +66,7 @@ func TestASpawnWhoseIDTheReadingDoesNotListIsSettledAsNeverBriefed(t *testing.T)
 	b.Launcher = &itermLauncher{id: guid}
 	b.Terminal = func() projects.TerminalChoice { return projects.TerminalITerm }
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -107,7 +107,7 @@ func TestAnUnbriefedTmuxChildIsClosed(t *testing.T) {
 	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
 	launcher := &openingLauncher{pane: "%73"}
 	b.Launcher = launcher
-	b.Type = (&typedKeys{}).Type
+	termIO(b).OnType = (&typedKeys{}).Type
 	id := "c8000002-0000-4000-8000-000000000002"
 	out, err := dispatchOne(t, b, ctx, id)
 	if err != nil {
@@ -133,7 +133,7 @@ func TestATypedBriefingThatErredIsNotSettled(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
 	b.Launcher = &openingLauncher{pane: "%74"}
-	b.Type = func(context.Context, string, string) error {
+	termIO(b).OnType = func(context.Context, string, string) error {
 		return errors.New("send_failed: iTerm2 did not answer in time")
 	}
 	b.Live = func(context.Context) []session.Session {
@@ -162,7 +162,7 @@ func TestABriefingWhoseOutcomeIsUnknownIsNotTypedAgain(t *testing.T) {
 	b.Launcher = &openingLauncher{pane: "%75"}
 	var mu sync.Mutex
 	tries := 0
-	b.Type = func(context.Context, string, string) error {
+	termIO(b).OnType = func(context.Context, string, string) error {
 		mu.Lock()
 		defer mu.Unlock()
 		tries++
@@ -203,7 +203,7 @@ func TestABriefingRefusedBeforeAnyByteIsSettledAsNeverBriefed(t *testing.T) {
 			b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
 			launcher := &openingLauncher{pane: "%76"}
 			b.Launcher = launcher
-			b.Type = func(context.Context, string, string) error { return refusal }
+			termIO(b).OnType = func(context.Context, string, string) error { return refusal }
 			b.Live = func(context.Context) []session.Session {
 				return []session.Session{
 					{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -238,8 +238,8 @@ func TestAChildWhoseScreenCouldNotBeReadIsNotTypedAt(t *testing.T) {
 	b.Clock = steppingClock(time.Date(2026, 9, 19, 4, 0, 0, 0, time.UTC), 50*time.Second)
 	b.Launcher = &openingLauncher{pane: "%77"}
 	keys := &typedKeys{}
-	b.Type = keys.Type
-	b.Screen = func(context.Context, string) (string, bool) { return "", false }
+	termIO(b).OnType = keys.Type
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return "", false }
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
@@ -270,7 +270,7 @@ func TestAnUnbriefedITermChildIsClosed(t *testing.T) {
 	launcher := &itermLauncher{id: guid}
 	b.Launcher = launcher
 	b.Terminal = func() projects.TerminalChoice { return projects.TerminalITerm }
-	b.Type = (&typedKeys{}).Type
+	termIO(b).OnType = (&typedKeys{}).Type
 	out, err := dispatchOne(t, b, ctx, "c8000009-0000-4000-8000-000000000009")
 	if err != nil {
 		t.Fatal(err)

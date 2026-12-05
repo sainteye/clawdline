@@ -59,7 +59,7 @@ func snapshot(t *testing.T, dir string) map[string]string {
 func TestATakeoverOpensWithAHandoffPack(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Launcher = &recordingLauncher{pane: "%66"}
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%66", Assistant: session.AssistantClaude}}

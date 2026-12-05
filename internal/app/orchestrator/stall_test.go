@@ -184,9 +184,9 @@ func (x *stallRig) wire(b *Broker) {
 		defer x.mu.Unlock()
 		return x.now
 	}
-	b.Type = x.keys.Type
+	termIO(b).OnType = x.keys.Type
 	b.Launcher = &fakeLauncher{}
-	b.Screen = func(_ context.Context, id string) (string, bool) {
+	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) {
 		x.mu.Lock()
 		defer x.mu.Unlock()
 		if id != x.pane {

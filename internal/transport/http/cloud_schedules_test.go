@@ -64,7 +64,9 @@ func cloudStandIn(t *testing.T) *standIn {
 			Live: func(context.Context) []session.Session {
 				return []session.Session{{ID: "%99", Assistant: session.AssistantClaude}}
 			},
-			Type: func(context.Context, string, string) error { return nil }}}
+			TerminalIO: &orchestrator.TerminalPortFuncs{
+				OnType: func(context.Context, string, string) error { return nil },
+			}}}
 	t.Cleanup(func() { scheduleBooks.Delete(state) })
 
 	place := ""

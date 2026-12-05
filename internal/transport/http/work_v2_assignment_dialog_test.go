@@ -59,14 +59,16 @@ func dialogServer(t *testing.T) (*Server, *pane, app.WorkV2View, *sync.Mutex, *s
 		ScreenReadEvery: 10 * time.Millisecond,
 		Launcher:        oneTmuxPane{pane: p.s.ID},
 		Live:            func(context.Context) []session.Session { return []session.Session{p.s} },
-		Screen: func(_ context.Context, id string) (string, bool) {
-			mu.Lock()
-			defer mu.Unlock()
-			return shown, id == p.s.ID
-		},
-		Type: func(_ context.Context, id, text string) error {
-			p.act("type:" + id + ":" + text)
-			return nil
+		TerminalIO: &orchestrator.TerminalPortFuncs{
+			OnScreen: func(_ context.Context, id string) (string, bool) {
+				mu.Lock()
+				defer mu.Unlock()
+				return shown, id == p.s.ID
+			},
+			OnType: func(_ context.Context, id, text string) error {
+				p.act("type:" + id + ":" + text)
+				return nil
+			},
 		},
 	}
 	s.broker.RootAssignmentSettled = func(ctx context.Context, _ orchestrator.RootAssignment) {

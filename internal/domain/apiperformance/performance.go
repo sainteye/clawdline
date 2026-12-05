@@ -336,6 +336,7 @@ type Options struct {
 	// Queue and Routes may only lower their registered defaults.
 	Queue, Routes int
 	Limit         func(string) int64
+	OpenStore     StoreOpener
 }
 
 type query struct {
@@ -384,6 +385,7 @@ type Runtime struct {
 	started         time.Time
 	routeCap        int
 	limits          map[string]int64
+	openStore       StoreOpener
 }
 
 func New(o Options) *Runtime {
@@ -411,7 +413,7 @@ func New(o Options) *Runtime {
 		build = build[:int(limits["route_bytes"])]
 	}
 	readers := int(limits["readers"])
-	r := &Runtime{events: make(chan event, queue), queries: make(chan query, 1), readers: make(chan struct{}, readers), stop: make(chan struct{}), done: make(chan struct{}), boot: hex.EncodeToString(id[:]), build: build, started: time.Now(), routeCap: routes, limits: limits}
+	r := &Runtime{events: make(chan event, queue), queries: make(chan query, 1), readers: make(chan struct{}, readers), stop: make(chan struct{}), done: make(chan struct{}), boot: hex.EncodeToString(id[:]), build: build, started: time.Now(), routeCap: routes, limits: limits, openStore: o.OpenStore}
 	r.setStoreState("opening")
 	go r.run(o.Dir)
 	return r

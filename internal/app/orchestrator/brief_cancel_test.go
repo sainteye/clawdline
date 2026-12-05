@@ -41,7 +41,7 @@ func TestACallerThatHangsUpDuringTheBriefingDoesNotCancelIt(t *testing.T) {
 		}
 	}
 	typed := 0
-	b.Type = func(ctx context.Context, _ string, _ string) error {
+	termIO(b).OnType = func(ctx context.Context, _ string, _ string) error {
 		// A real terminal write refuses a cancelled context.
 		if err := ctx.Err(); err != nil {
 			return err

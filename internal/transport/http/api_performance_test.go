@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/apiperfstore"
 	"github.com/sainteye/clawdline/internal/app/cloudops"
 	"github.com/sainteye/clawdline/internal/config"
 	"github.com/sainteye/clawdline/internal/domain/apiperformance"
@@ -18,7 +19,7 @@ import (
 func apiPerformanceFixture(t *testing.T) (*Server, *gateFixture, http.Handler) {
 	t.Helper()
 	f, _ := newGateFixture(t)
-	s := &Server{cfg: config.Config{Dir: f.g.dir, Port: 7757}, version: "synthetic-api-performance"}
+	s := &Server{cfg: config.Config{Dir: f.g.dir, Port: 7757}, version: "synthetic-api-performance", apiPerfStore: apiperfstore.Open}
 	gates.Store(f.g.dir, f.g)
 	t.Cleanup(func() { gates.Delete(f.g.dir) })
 	ctx, cancel := context.WithCancel(context.Background())

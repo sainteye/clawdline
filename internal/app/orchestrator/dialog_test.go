@@ -93,12 +93,12 @@ func newDialogRig(t *testing.T, id string) *stallRig {
 func TestABriefingLeavesADialogForAPerson(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Launcher = &openingLauncher{pane: "%71"}
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{{ID: "%71", Assistant: session.AssistantClaude}}
 	}
-	b.Screen = func(context.Context, string) (string, bool) { return bypassScreen, true }
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return bypassScreen, true }
 	r := Record{Protocol: Protocol, ID: "d1a10001-0000-4000-8000-000000000001", Assistant: "claude",
 		Title: "daily", Claims: []string{}, ScheduleID: "5c000000-0000-4000-8000-000000000004"}
 
@@ -207,7 +207,7 @@ func TestDialogRetriesOnlyConfirmedUnsentInput(t *testing.T) {
 			x := newDialogRig(t, "d1a10008-0000-4000-8000-000000000008")
 			x.show(stalledScreen)
 			sends := 0
-			x.b.Type = func(context.Context, string, string) error {
+			termIO(x.b).OnType = func(context.Context, string, string) error {
 				sends++
 				if sends > 1 {
 					return nil

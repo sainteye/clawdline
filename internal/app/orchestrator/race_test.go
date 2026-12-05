@@ -66,7 +66,7 @@ func finished(t *testing.T, b *Broker, ctx context.Context, id string) Record {
 func TestAnAckThatLandsMidTypingIsNotUndone(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	r := finished(t, b, ctx, "11111111-1111-4111-8111-111111111111")
-	b.Type = func(ctx context.Context, terminal, text string) error {
+	termIO(b).OnType = func(ctx context.Context, terminal, text string) error {
 		if _, err := b.Acknowledge(ctx, r.ID, r.Notice.ID); err != nil {
 			t.Fatalf("the ack itself failed: %v", err)
 		}

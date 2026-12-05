@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/session"
 )
 
@@ -23,7 +24,9 @@ func TestPeerSessionCanCoordinateWithoutClawdfather(t *testing.T) {
 		}
 	}
 	lines := 0
-	s.broker.Type = func(context.Context, string, string) error { lines++; return nil }
+	s.broker.TerminalIO = &orchestrator.TerminalPortFuncs{
+		OnType: func(context.Context, string, string) error { lines++; return nil },
+	}
 	f, _ := newGateFixture(t)
 	handler := f.g.wrap(http.HandlerFunc(s.sessionPausesRoute))
 	send := func(path string, body map[string]string, want int) {

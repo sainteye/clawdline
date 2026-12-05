@@ -3,12 +3,10 @@ package apiperformance
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -22,126 +20,62 @@ func closeRuntime(t *testing.T, r *Runtime) {
 	}
 }
 
-func TestExistingDatabaseUsesTheDeclaredPageFormat(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "api-performance", "history.sqlite")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	seed, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, stmt := range []string{"PRAGMA page_size=512", "PRAGMA journal_mode=WAL", "CREATE TABLE sentinel(value TEXT)", "INSERT INTO sentinel VALUES ('preserved')"} {
-		if _, err := seed.Exec(stmt); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := seed.Close(); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, _, _, err := openStorage(dir)
-	if db != nil {
-		_ = db.Close()
-	}
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("foreign page format must be unavailable without conversion: %v", err)
-	}
-	after, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(before, after) {
-		t.Fatalf("refusal changed existing database bytes: %v", err)
-	}
-	seed, err = sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer seed.Close()
-	var value string
-	var pages int64
-	if err := seed.QueryRow("SELECT value FROM sentinel").Scan(&value); err != nil || value != "preserved" {
-		t.Fatalf("existing bytes changed: %q %v", value, err)
-	}
-	if err := seed.QueryRow("PRAGMA page_size").Scan(&pages); err != nil || pages != 512 {
-		t.Fatalf("existing format changed: %d %v", pages, err)
-	}
+type memorySnapshotStore struct {
+	mu           sync.Mutex
+	payload      []byte
+	revision     int64
+	writeErr     error
+	writes       int
+	hideStatSize bool
 }
 
-func TestStorageRestartDedupAndConcurrentWriterFence(t *testing.T) {
-	dir := t.TempDir()
-	db, h, revision, err := openStorage(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	at := time.Now().Add(-time.Minute)
-	h.source = Provenance{BootID: "old-boot", Build: "old-build"}
-	h.observe(event{at: at, route: "GET /v1/health", status: 200, duration: time.Millisecond}, MaxRoutes)
-	payload, _ := json.Marshal(h)
-	if err = writeSnapshot(db, revision, payload); err != nil {
-		t.Fatal(err)
-	}
-	if err = writeSnapshot(db, revision, payload); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("stale writer overwrote snapshot: %v", err)
-	}
-	_ = db.Close()
-	db, h, revision, err = openStorage(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if revision != 1 || h.Minutes[floor(at.UnixMilli(), 60000)].Total.Completed != 1 {
-		t.Fatalf("recovery duplicated/lost count: revision=%d %+v", revision, h)
-	}
-	other, _, otherRevision, err := openStorage(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	if err = writeSnapshot(db, revision, payload); err != nil {
-		t.Fatal(err)
-	}
-	if err = writeSnapshot(other, otherRevision, payload); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("second boot was not fenced: %v", err)
-	}
-	info, err := os.Stat(filepath.Join(dir, "api-performance", "history.sqlite"))
-	if err != nil || info.Mode().Perm()&0077 != 0 {
-		t.Fatalf("owner file permissions: %v %v", info, err)
-	}
+func (m *memorySnapshotStore) open(string, map[string]int64) (SnapshotStore, error) {
+	return &memorySnapshotHandle{mem: m}, nil
 }
 
-func TestDiskFullAndOversizedSnapshotDoNotReplaceLastGoodRecord(t *testing.T) {
-	limits := HardLimits()
-	limits["store"] = 64 << 10
-	db, h, rev, err := openStorage(t.TempDir(), limits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	payload, _ := json.Marshal(h)
-	if err = writeSnapshot(db, rev, payload); err != nil {
-		t.Fatal(err)
-	}
-	if err = writeSnapshot(db, rev+1, bytes.Repeat([]byte("x"), 128<<10)); err == nil {
-		t.Fatal("page cap did not reject growth")
-	}
-	if err = writeSnapshot(db, rev+1, payload, 1); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("snapshot cap: %v", err)
-	}
-	var got []byte
-	if err = db.QueryRow("SELECT payload FROM snapshot WHERE id=1").Scan(&got); err != nil || !bytes.Equal(got, payload) {
-		t.Fatalf("failed commit changed durable bytes: %v", err)
-	}
+type memorySnapshotHandle struct {
+	mem *memorySnapshotStore
 }
+
+func (h *memorySnapshotHandle) Load() ([]byte, int64, int64, bool, error) {
+	h.mem.mu.Lock()
+	defer h.mem.mu.Unlock()
+	cp := append([]byte(nil), h.mem.payload...)
+	if h.mem.hideStatSize {
+		return cp, h.mem.revision, 0, false, nil
+	}
+	return cp, h.mem.revision, int64(len(cp)), true, nil
+}
+
+func (h *memorySnapshotHandle) Write(revision int64, payload []byte) (int64, bool, error) {
+	h.mem.mu.Lock()
+	defer h.mem.mu.Unlock()
+	if h.mem.writeErr != nil {
+		return 0, false, h.mem.writeErr
+	}
+	if revision != h.mem.revision {
+		return 0, false, ErrUnavailable
+	}
+	h.mem.payload = append([]byte(nil), payload...)
+	h.mem.revision++
+	h.mem.writes++
+	if h.mem.hideStatSize {
+		return 0, false, nil
+	}
+	return int64(len(h.mem.payload)), true, nil
+}
+
+func (h *memorySnapshotHandle) Close() error { return nil }
 
 func TestUnavailableStoreStillServesHonestMemoryAndDoesNotRetry(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(dir, []byte("not a directory"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	r := New(Options{Dir: dir})
+	openCalls := 0
+	r := New(Options{
+		Dir: "/synthetic/unwritable",
+		OpenStore: func(string, map[string]int64) (SnapshotStore, error) {
+			openCalls++
+			return nil, ErrUnavailable
+		},
+	})
 	defer closeRuntime(t, r)
 	r.Begin("GET /v1/health").Done(200, false)
 	var v Reading
@@ -153,8 +87,8 @@ func TestUnavailableStoreStillServesHonestMemoryAndDoesNotRetry(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if v.StorageState != "unavailable" || v.StoreFailures != 1 || v.PersistedAtMS != 0 {
-		t.Fatalf("disk failure was hidden: %+v", v)
+	if v.StorageState != "unavailable" || v.StoreFailures != 1 || v.PersistedAtMS != 0 || openCalls != 1 {
+		t.Fatalf("disk failure was hidden: %+v openCalls=%d", v, openCalls)
 	}
 	for range 3 {
 		_, _ = r.Query(context.Background(), 1, time.Time{})
@@ -165,17 +99,17 @@ func TestUnavailableStoreStillServesHonestMemoryAndDoesNotRetry(t *testing.T) {
 }
 
 func TestGracefulStopFlushesQueuedRequestsOnceAndReloads(t *testing.T) {
-	dir := t.TempDir()
-	r := New(Options{Dir: dir})
+	mem := &memorySnapshotStore{}
+	r := New(Options{Dir: "/synthetic/dir", OpenStore: mem.open})
 	for range 20 {
 		r.Begin("GET /v1/health").Done(200, false)
 	}
 	closeRuntime(t, r)
-	db, h, _, err := openStorage(dir)
-	if err != nil {
+
+	var h history
+	if err := json.Unmarshal(mem.payload, &h); err != nil {
 		t.Fatal(err)
 	}
-	_ = db.Close()
 	var completed uint64
 	for _, b := range h.Minutes {
 		completed += b.Total.Completed
@@ -183,13 +117,13 @@ func TestGracefulStopFlushesQueuedRequestsOnceAndReloads(t *testing.T) {
 	if completed != 20 {
 		t.Fatalf("shutdown drain: %d", completed)
 	}
-	r = New(Options{Dir: dir})
+
+	r = New(Options{Dir: "/synthetic/dir", OpenStore: mem.open})
 	closeRuntime(t, r)
-	db, h, _, err = openStorage(dir)
-	if err != nil {
+	h = emptyHistory()
+	if err := json.Unmarshal(mem.payload, &h); err != nil {
 		t.Fatal(err)
 	}
-	_ = db.Close()
 	completed = 0
 	for _, b := range h.Minutes {
 		completed += b.Total.Completed
@@ -200,32 +134,28 @@ func TestGracefulStopFlushesQueuedRequestsOnceAndReloads(t *testing.T) {
 }
 
 func TestCorruptOrFutureSchemaIsUnavailableAndPreserved(t *testing.T) {
-	dir := t.TempDir()
-	db, _, rev, err := openStorage(dir)
+	raw := []byte(`{"schema":999}`)
+	mem := &memorySnapshotStore{payload: append([]byte(nil), raw...), revision: 1}
+	r := New(Options{Dir: "/synthetic/dir", OpenStore: mem.open})
+	v, err := r.Query(context.Background(), 1, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := []byte(`{"schema":999}`)
-	if err = writeSnapshot(db, rev, payload); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Close()
-	if _, _, _, err = openStorage(dir); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("unknown schema was accepted: %v", err)
-	}
-	r := New(Options{Dir: dir})
 	closeRuntime(t, r)
-	// A rejected schema stays rejected after a daemon boot; no empty history
-	// is published over it as if it had been a fresh installation.
-	if _, _, _, err = openStorage(dir); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("failed recovery overwrote evidence: %v", err)
+	if v.StorageState != "unavailable" || v.StoreFailures != 1 {
+		t.Fatalf("unknown schema was accepted: %+v", v)
+	}
+	// A rejected schema stays untouched; no empty history is published over it.
+	if mem.writes != 0 || !bytes.Equal(mem.payload, raw) {
+		t.Fatalf("failed recovery overwrote evidence: writes=%d payload=%q", mem.writes, mem.payload)
 	}
 }
 
 func TestWriterFailureIsCountedAndPendingSnapshotsCoalesce(t *testing.T) {
+	mem := &memorySnapshotStore{writeErr: errors.New("disk full")}
 	r := unitRuntime()
-	r.limits["store"] = 16 << 10
-	w := r.startStorage(t.TempDir())
+	r.openStore = mem.open
+	w := r.startStorage("/synthetic/dir")
 	loaded := <-w.loaded
 	if loaded.err != nil {
 		t.Fatal(loaded.err)
@@ -241,6 +171,7 @@ func TestWriterFailureIsCountedAndPendingSnapshotsCoalesce(t *testing.T) {
 	if r.storeFailures.Load() != 1 || *r.storeState.Load() != "unavailable" {
 		t.Fatalf("write failure was hidden: count=%d state=%s", r.storeFailures.Load(), *r.storeState.Load())
 	}
+
 	r = unitRuntime()
 	pending := &storageWorker{pending: make(chan storedSnapshot, 1)}
 	h = emptyHistory()
@@ -248,36 +179,47 @@ func TestWriterFailureIsCountedAndPendingSnapshotsCoalesce(t *testing.T) {
 	h.observe(event{at: at, route: "GET /v1/health", status: 200}, MaxRoutes)
 	r.persist(pending, &h, at)
 	h.observe(event{at: at, route: "GET /v1/health", status: 200}, MaxRoutes)
-	r.persist(pending, &h, at)
-	var got history
-	if err := json.Unmarshal((<-pending.pending).bytes, &got); err != nil {
+	r.persist(pending, &h, at.Add(time.Second))
+	got := <-pending.pending
+	var decoded history
+	if err := json.Unmarshal(got.bytes, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if got.Minutes[floor(at.UnixMilli(), 60000)].Total.Completed != 2 {
-		t.Fatal("coalescing lost or duplicated a completion")
+	if decoded.Minutes[floor(at.UnixMilli(), 60000)].Total.Completed != 2 {
+		t.Fatalf("pending snapshot did not coalesce to latest state: %+v", decoded)
 	}
 }
 
-func BenchmarkBoundedStorageWrite(b *testing.B) {
-	db, h, revision, err := openStorage(b.TempDir())
-	if err != nil {
-		b.Fatal(err)
+func TestUnknownStoreSizeDoesNotOverwriteLastKnownBytes(t *testing.T) {
+	mem := &memorySnapshotStore{}
+	r := unitRuntime()
+	r.openStore = mem.open
+	w := r.startStorage("/synthetic/dir")
+	if loaded := <-w.loaded; loaded.err != nil {
+		t.Fatal(loaded.err)
 	}
-	defer db.Close()
-	now := time.Now()
-	for hour := 0; hour < MaxHours; hour++ {
-		for route := 0; route < MaxRoutes; route++ {
-			h.observe(event{at: now.Add(time.Duration(hour-MaxHours+1) * time.Hour), route: fmt.Sprintf("GET /v1/%03d", route), status: 200, duration: time.Millisecond}, MaxRoutes)
+	h := emptyHistory()
+	h.limits = r.limits
+	h.observe(event{at: time.Now(), route: "GET /v1/health", status: 200}, MaxRoutes)
+	r.persist(w, &h, time.Now())
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+		if r.storeBytes.Load() > 0 {
+			break
 		}
+		time.Sleep(time.Millisecond)
 	}
-	payload, _ := json.Marshal(h)
-	b.SetBytes(int64(len(payload)))
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		if err = writeSnapshot(db, revision, payload); err != nil {
-			b.Fatal(err)
-		}
-		revision++
+	firstSize := r.storeBytes.Load()
+	if firstSize <= 0 {
+		t.Fatalf("expected positive initial storeBytes, got %d", firstSize)
+	}
+	mem.mu.Lock()
+	mem.hideStatSize = true
+	mem.mu.Unlock()
+	h.observe(event{at: time.Now(), route: "GET /v1/health", status: 200}, MaxRoutes)
+	r.persist(w, &h, time.Now().Add(time.Second))
+	close(w.pending)
+	<-w.done
+	if got := r.storeBytes.Load(); got != firstSize {
+		t.Fatalf("unknown stat size overwrote last known storeBytes: got %d, want %d", got, firstSize)
 	}
 }

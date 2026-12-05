@@ -48,7 +48,7 @@ func readOnlyTask(t *testing.T, b *Broker, ctx context.Context, repo, id string,
 // noticeLines records every notice typed, for what it said.
 func noticeLines(b *Broker) *[]string {
 	var lines []string
-	b.Type = func(_ context.Context, _ string, text string) error {
+	termIO(b).OnType = func(_ context.Context, _ string, text string) error {
 		lines = append(lines, text)
 		return nil
 	}

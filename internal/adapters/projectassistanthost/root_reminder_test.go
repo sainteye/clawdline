@@ -24,7 +24,7 @@ func peerRootReportsAndReminders(t *testing.T, legacy bool) {
 	ctx := t.Context()
 	f := newHostFixture(t)
 	b := f.o.Broker
-	b.Type = func(context.Context, string, string) error { return nil }
+	f.setBrokerType(func(context.Context, string, string) error { return nil })
 	f.start(t)
 	f.enable(t)
 	opener, requester := f.create(t, "opener"), f.create(t, "requester")

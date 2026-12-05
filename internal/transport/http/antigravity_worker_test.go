@@ -68,7 +68,7 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 		ID: "ca820000-0000-4000-8000-000000000000", Dir: profile, Assistant: projects.AssistantAntigravity,
 		Title: place.Label, Persona: "backend", Model: "synthetic-pro", ReasoningEffort: "high", PermissionMode: "edits",
 	}
-	child, err := s.broker.OpenOwnedChild(ctx, r, profile, published.LaunchID, published.Files, workflow)
+	child, err := s.broker.OwnedChildren.OpenChild(ctx, r, profile, published.LaunchID, published.Files, workflow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,10 +118,10 @@ func TestOwnedWorkerCallbacksReusePublishedRoleAndNativeSettings(t *testing.T) {
 	if err != nil || string(capPath) != published.Files.CapabilityPath {
 		t.Fatal("worker received another launch capability")
 	}
-	if err := s.broker.CloseOwnedChild(ctx, child.Row.ID, "another-native", profile); err == nil {
+	if err := s.broker.OwnedChildren.CloseChild(ctx, child.Row.ID, "another-native", profile); err == nil {
 		t.Fatal("wrong native binding stopped worker")
 	}
-	if err := s.broker.CloseOwnedChild(ctx, child.Row.ID, child.Row.ConversationID, profile); err != nil {
+	if err := s.broker.OwnedChildren.CloseChild(ctx, child.Row.ID, child.Row.ConversationID, profile); err != nil {
 		t.Fatal(err)
 	}
 	if count, _ := h.Stats(); count != 0 {

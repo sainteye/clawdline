@@ -334,7 +334,7 @@ func TestWorkReviewTurnDispatchesReadOnlyWorkInItsOwnProject(t *testing.T) {
 func TestPersonSteeringUpgradesAWorkReviewTurn(t *testing.T) {
 	n := startNative(t, func(f *hostFixture) { f.p.steerOutcome, f.p.steered = app.SteerJoined, make(chan string, 4) })
 	ctx := context.Background()
-	n.f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	n.f.setBrokerType(func(context.Context, string, string) error { return nil })
 	initial := dispatchUnrequested(t, n, "initial")
 	if _, err := n.f.o.Broker.Settle(ctx, initial.TaskID, orchestrator.StateSuccess, "", &taskdir.Result{Status: "success", Summary: "Ready to integrate."}); err != nil {
 		t.Fatal(err)
@@ -704,7 +704,7 @@ func TestHostRepairsClosedBotRootAndSyncsLiveClosureWithoutReview(t *testing.T) 
 	n := startNative(t, nil)
 	f := n.f
 	ctx := t.Context()
-	f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	f.setBrokerType(func(context.Context, string, string) error { return nil })
 	s := fixtureReceive(t, f.p.sessions)
 	dispatchRoot := func(key, title string) pa.WorkLink {
 		t.Helper()
@@ -799,7 +799,7 @@ func TestBotRootDispatchReplayInterleavingAndDeliveredRepair(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(time.Second)
 	f.o.Broker.Clock = func() time.Time { return now }
-	f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	f.setBrokerType(func(context.Context, string, string) error { return nil })
 	s := fixtureReceive(t, f.p.sessions)
 	rootCtx := pa.WithDispatchChoice(ctx, pa.DispatchChoice{Mode: pa.DispatchModeRoot})
 	dispatchRoot := func(key, title string) pa.WorkLink {
@@ -965,7 +965,7 @@ func TestNativeMessageWorkCanResolveARootMessageUnderItsOriginalKey(t *testing.T
 	n := startNative(t, func(f *hostFixture) {
 		f.o.Broker.Live = func(context.Context) []session.Session { return []session.Session{worker} }
 		f.o.Broker.MatchRootWorkProcess = func(orchestrator.RootAssignment, session.Session) bool { return true }
-		f.o.Broker.Type = func(_ context.Context, id, text string) error {
+		f.setBrokerType(func(_ context.Context, id, text string) error {
 			if strings.HasPrefix(text, "<clawdline-message>") {
 				if id != worker.ID {
 					return fmt.Errorf("typed into unexpected terminal %s", id)
@@ -976,7 +976,7 @@ func TestNativeMessageWorkCanResolveARootMessageUnderItsOriginalKey(t *testing.T
 				}
 			}
 			return nil
-		}
+		})
 	})
 	ctx := context.Background()
 	s := fixtureReceive(t, n.f.p.sessions)
@@ -1013,7 +1013,7 @@ func TestRoomRootDispatchUsesTheStoredPersonAssignment(t *testing.T) {
 	f := newHostFixture(t)
 	f.o.Projects = peerFolders{fixtureResolver{f}}
 	f.o.SharedMemory = func(context.Context, pa.Bot) string { return "- Shared room fixture fact.\n" }
-	f.o.Broker.Type = func(context.Context, string, string) error { return nil }
+	f.setBrokerType(func(context.Context, string, string) error { return nil })
 	f.start(t)
 	f.enable(t)
 	alice, bob := f.create(t, "Alice"), f.create(t, "Bob")

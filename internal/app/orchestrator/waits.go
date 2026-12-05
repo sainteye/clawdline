@@ -443,7 +443,7 @@ func runWaitDelivery(ctx context.Context, b *Broker, e store.Effect) effectResul
 	if err != nil {
 		return effectResult{state: store.EffectFailed, outcome: "session_not_found"}
 	}
-	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
+	if b.isChoosing(ctx, target.ID) {
 		outcome := "waiter_busy"
 		if d.Audience == "owner" {
 			outcome = "owner_busy"

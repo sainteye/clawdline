@@ -71,20 +71,20 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		model = b.DefaultModel(assistant)
 	}
 	if assistant == projects.AssistantGrok {
-		if b.OpenOwnedSessionFor == nil {
+		if !b.canOpenOwnedSessionFor() {
 			return openedSession{}, errors.New("grok session host unavailable")
 		}
-		row, err := b.OpenOwnedSessionFor(ctx, cwd, name, model, persona, addDirs, assistant)
+		row, err := b.OwnedChildren.OpenSessionFor(ctx, cwd, name, model, persona, addDirs, assistant)
 		if err != nil {
 			return openedSession{}, err
 		}
 		return openedSession{TerminalID: row.ID, Backend: string(row.Backend), OpenedAt: b.now().Unix()}, nil
 	}
 	if assistant == projects.AssistantAntigravity {
-		if b.OpenOwnedSession == nil {
+		if !b.canOpenOwnedSession() {
 			return openedSession{}, errors.New("antigravity session host unavailable")
 		}
-		s, err := b.OpenOwnedSession(ctx, cwd, name, model, persona, addDirs)
+		s, err := b.OwnedChildren.OpenSession(ctx, cwd, name, model, persona, addDirs)
 		if err != nil {
 			return openedSession{}, err
 		}
@@ -113,7 +113,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		}
 	}()
 	integrations := ""
-	if b.PrepareWorkflowForAudience != nil || b.PrepareWorkflow != nil {
+	if b.supportsWorkflow() {
 		integrations = preparedWorkflow.Text
 	} else {
 		integrations, err = b.integrationInstructions(ctx, cwd)
@@ -153,8 +153,8 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 	// child's disposable checkout (projects.TrustClaudeProject). A folder that
 	// could not be recorded still opens: its dialog is then what the briefing
 	// reports, as it was before.
-	if launch.Assistant == projects.AssistantClaude && b.TrustClaudeProject != nil {
-		if err := b.TrustClaudeProject(cwd); err != nil {
+	if launch.Assistant == projects.AssistantClaude && b.Launch != nil {
+		if err := b.trustClaudeProject(cwd); err != nil {
 			log.Printf("broker: %s was not recorded as a folder Claude Code trusts: %v", cwd, err)
 		}
 		// Each --add-dir folder is a package this broker wrote, one per
@@ -165,7 +165,7 @@ func (b *Broker) openSession(ctx context.Context, cwd, name, assistant, model, p
 		// covers every package below it, as Claude Code reads trust; a folder
 		// outside this broker's own state is never recorded.
 		for _, root := range packageRoots(b.Dir, addDirs) {
-			if err := b.TrustClaudeProject(root); err != nil {
+			if err := b.trustClaudeProject(root); err != nil {
 				log.Printf("broker: %s was not recorded as a folder Claude Code trusts: %v", root, err)
 			}
 		}
@@ -621,7 +621,7 @@ func (b *Broker) typeOnce(ctx context.Context, terminalID, assistant, line strin
 // handoffReceipt tells the sender, once, whether the receiver was given the
 // line: the Swift app's `handoff_receipt` notice, in its envelope.
 func (b *Broker) handoffReceipt(ctx context.Context, h Handoff) {
-	if h.FromTerm == "" || b.Type == nil {
+	if h.FromTerm == "" || !b.canType() {
 		return
 	}
 	state, body := "picked_up", "The handoff line was typed into the receiver's composer."
@@ -864,10 +864,10 @@ func (b *Broker) PersonaDir() string { return personas.Dir(b.Dir) }
 
 // memoryFor is the shared memory a session launched in dir is given.
 func (b *Broker) memoryFor(dir string) string {
-	if b.Memory == nil {
+	if b.Launch == nil {
 		return ""
 	}
-	return b.Memory(dir)
+	return b.Launch.Memory(dir)
 }
 
 // AssignmentRoot is where Feature Roots' briefs are written.

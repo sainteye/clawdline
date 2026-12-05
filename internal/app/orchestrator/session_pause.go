@@ -267,7 +267,7 @@ func runPauseDelivery(ctx context.Context, b *Broker, e store.Effect) effectResu
 	target, err := b.terminalFor(ctx, p.Target, "")
 	if err != nil {
 		outcome = "session_unreachable"
-	} else if b.Choosing != nil && b.Choosing(ctx, target.ID) {
+	} else if b.isChoosing(ctx, target.ID) {
 		outcome = "session_menu_open"
 	} else if err = b.typeLine(ctx, target.ID, pauseWire(p, d.Kind)); err != nil {
 		var busy lane.Busy

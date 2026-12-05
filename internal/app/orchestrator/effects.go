@@ -173,15 +173,15 @@ func recordContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), effectRecordGrace)
 }
 
-// typeLine is b.Type behind the effect guard.
+// typeLine is TerminalIO.Type behind the effect guard.
 func (b *Broker) typeLine(ctx context.Context, terminalID, text string) error {
 	if err := outside(); err != nil {
 		return err
 	}
-	if b.Type == nil {
+	if !b.canType() {
 		return errors.New("this daemon cannot type into a terminal")
 	}
-	return b.Type(ctx, terminalID, text)
+	return b.TerminalIO.Type(ctx, terminalID, text)
 }
 
 // effectResult is how one attempt of an effect ended.
@@ -705,7 +705,7 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 	// A target showing a menu would read the message as an answer to it.
 	// Nothing was typed, so the reservation is given back: a resend of the
 	// same request, once the menu is gone, is still the first delivery.
-	if b.Choosing != nil && b.Choosing(ctx, target.ID) {
+	if b.isChoosing(ctx, target.ID) {
 		return effectResult{state: store.EffectFailed, outcome: "target_busy", release: true, unsent: true,
 			answer: refusalAnswer(refuse(http.StatusConflict, "target_busy",
 				"The target is showing a menu; typing would answer it instead of delivering the message."))}
@@ -713,8 +713,8 @@ func runMessage(ctx context.Context, b *Broker, e store.Effect) effectResult {
 	var err error
 	boundWork := m.WorkTask != "" || m.WorkRoot != ""
 	botMessage := boundWork || strings.HasPrefix(m.Source, AssistantWorkMessageSourcePrefix)
-	if boundWork && b.TypeBoundWork != nil {
-		err = b.TypeBoundWork(ctx, target, m.Wire, func(ctx context.Context, live session.Session) error {
+	if boundWork && b.canTypeBoundWork() {
+		err = b.TerminalIO.TypeBoundWork(ctx, target, m.Wire, func(ctx context.Context, live session.Session) error {
 			if ref := checkWork(ctx, live); ref != nil {
 				return *ref
 			}

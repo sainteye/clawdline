@@ -51,14 +51,14 @@ func TestACodexChildIsLaunchedPastTheTrustDialogAndBriefed(t *testing.T) {
 	launcher := &recordingLauncher{pane: "%80"}
 	b.Launcher = launcher
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
 		}
 	}
-	b.Screen = func(_ context.Context, id string) (string, bool) {
+	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) {
 		return screen(t, "codex-composer"), id == "%80"
 	}
 	id := "c9000001-0000-4000-8000-000000000001"
@@ -94,14 +94,14 @@ func TestACodexChildHoldingTheTrustDialogIsNeverTypedInto(t *testing.T) {
 	b.Clock = steppingClock(time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC), 50*time.Second)
 	b.Launcher = &recordingLauncher{pane: "%81"}
 	keys := &typedKeys{}
-	b.Type = keys.Type
+	termIO(b).OnType = keys.Type
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%81", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
 		}
 	}
-	b.Screen = func(_ context.Context, id string) (string, bool) {
+	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) {
 		return screen(t, "codex-trust"), id == "%81"
 	}
 	id := "c9000002-0000-4000-8000-000000000002"
@@ -130,14 +130,14 @@ func TestAChildThatDrewNoInputLineSaysSo(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	b.Clock = steppingClock(time.Date(2026, 9, 20, 6, 0, 0, 0, time.UTC), 50*time.Second)
 	b.Launcher = &recordingLauncher{pane: "%82"}
-	b.Type = (&typedKeys{}).Type
+	termIO(b).OnType = (&typedKeys{}).Type
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%82", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
 		}
 	}
-	b.Screen = func(_ context.Context, id string) (string, bool) { return "Loading…", id == "%82" }
+	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return "Loading…", id == "%82" }
 	id := "c9000003-0000-4000-8000-000000000003"
 	writeBrief(t, b, id, b.Dir, map[string]any{"assistant": "codex"})
 	out, err := b.Dispatch(ctx, DispatchRequest{TaskID: id, Secret: w1Secret, Offered: true})

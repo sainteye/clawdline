@@ -25,7 +25,7 @@ func pauseBroker(t *testing.T) (*Broker, context.Context, *[]string) {
 		}
 	}
 	lines := &[]string{}
-	b.Type = func(_ context.Context, terminal, line string) error {
+	termIO(b).OnType = func(_ context.Context, terminal, line string) error {
 		if terminal != "%2" {
 			t.Fatalf("typed into %s", terminal)
 		}
@@ -72,7 +72,7 @@ func TestPauseDeliveryIsNotASafePointAndDuplicateCommandsDoNotSendTwice(t *testi
 
 func TestFailedPauseDeliveryStaysAcceptedAndCanBeRetriedAfterRestart(t *testing.T) {
 	b, ctx, lines := pauseBroker(t)
-	b.Type = func(context.Context, string, string) error { return errors.New("terminal refused input") }
+	termIO(b).OnType = func(context.Context, string, string) error { return errors.New("terminal refused input") }
 	req := pauseRequest()
 	p, err := b.RequestPause(ctx, req)
 	if err != nil || pauseState(p) != "accepted" || !strings.Contains(p.DeliveryError, "delivery_failed") {
@@ -83,7 +83,7 @@ func TestFailedPauseDeliveryStaysAcceptedAndCanBeRetriedAfterRestart(t *testing.
 	}
 	// A fresh broker instance uses the same durable store, as a restarted daemon does.
 	next := &Broker{Store: b.Store, Live: b.Live}
-	next.Type = func(_ context.Context, terminal, line string) error { *lines = append(*lines, line); return nil }
+	termIO(next).OnType = func(_ context.Context, terminal, line string) error { *lines = append(*lines, line); return nil }
 	p, err = next.RetryPauseDelivery(ctx, req.ID)
 	if err != nil || pauseState(p) != "delivered" || len(*lines) != 1 {
 		t.Fatalf("retry = %+v, %v; lines = %v", p, err, *lines)
@@ -99,7 +99,7 @@ func TestRetryDuringDeliveryDoesNotQueueAnotherNotice(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	count := 0
-	b.Type = func(context.Context, string, string) error {
+	termIO(b).OnType = func(context.Context, string, string) error {
 		mu.Lock()
 		count++
 		mu.Unlock()
@@ -137,7 +137,7 @@ func TestUnreachableSessionIsExplicitAndDoesNotBecomePaused(t *testing.T) {
 func TestConcurrentPauseRequestsLeaveOneActiveReceipt(t *testing.T) {
 	b, ctx, _ := pauseBroker(t)
 	var mu sync.Mutex
-	b.Type = func(context.Context, string, string) error { mu.Lock(); defer mu.Unlock(); return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { mu.Lock(); defer mu.Unlock(); return nil }
 	reqs := []PauseRequest{pauseRequest(), pauseRequest()}
 	reqs[1].ID = askB
 	var wg sync.WaitGroup

@@ -57,7 +57,7 @@ func TestADeliveredNoticeIsNotTypedAgainInsideAMinute(t *testing.T) {
 	now := start
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000001")
 
 	if b.PumpNotices(ctx); typed != 1 {
@@ -105,7 +105,7 @@ func TestADeliveredNoticeStopsAtItsLimitAndIsListed(t *testing.T) {
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000002")
 
 	for i := 0; i < AttemptLimit+4; i++ {
@@ -133,7 +133,7 @@ func TestALandingByTheRootEndsTheResend(t *testing.T) {
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000003")
 	b.PumpNotices(ctx)
 	if typed != 1 {
@@ -183,9 +183,9 @@ func TestADraftInTheComposerHoldsTheNotice(t *testing.T) {
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	drafting := true
-	b.Screen = func(context.Context, string) (string, bool) {
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) {
 		if drafting {
 			return draftedComposer, true
 		}
@@ -235,8 +235,8 @@ func TestAHeldNoticeIsBoundedAndSaysWhyInItsPush(t *testing.T) {
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
-	b.Screen = func(context.Context, string) (string, bool) { return draftedComposer, true }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return draftedComposer, true }
 	var mu sync.Mutex
 	bodies := []string{}
 	done := make(chan struct{}, 4)
@@ -294,8 +294,8 @@ func TestACopyAlreadyWaitingIsNotTypedOverAndAFirstOneStillGoes(t *testing.T) {
 	now := time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
-	b.Screen = func(context.Context, string) (string, bool) { return queuedComposer, true }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) { return queuedComposer, true }
 
 	// Nothing has been delivered yet, and the message waiting is not this one.
 	first := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000006")
@@ -342,9 +342,9 @@ func TestAMenuHeldPastTheOldLadderStillGetsTheNoticeOnceItIsGone(t *testing.T) {
 	now := start
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	choosing := true
-	b.Choosing = func(context.Context, string) bool { return choosing }
+	termIO(b).OnChoosing = func(context.Context, string) bool { return choosing }
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000011")
 
 	// Two hours on the menu: longer than eight ten-minute holds by forty
@@ -386,9 +386,9 @@ func TestAMenuHoldHasACeilingAndSaysSo(t *testing.T) {
 	now := start
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	choosing := true
-	b.Choosing = func(context.Context, string) bool { return choosing }
+	termIO(b).OnChoosing = func(context.Context, string) bool { return choosing }
 	state := session.StateWaiting
 	b.Live = rootAt(&state)
 	var mu sync.Mutex
@@ -457,7 +457,7 @@ func TestADeadLetterIsTypedOnceMoreWhenItsRootTurnsIdle(t *testing.T) {
 	now := time.Date(2026, 9, 25, 9, 0, 0, 0, time.UTC)
 	b.Clock = func() time.Time { return now }
 	typed := 0
-	b.Type = func(context.Context, string, string) error { typed++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed++; return nil }
 	state := session.StateWorking
 	b.Live = rootAt(&state)
 	r := finished(t, b, ctx, "c6f30000-0000-4000-8000-000000000013")

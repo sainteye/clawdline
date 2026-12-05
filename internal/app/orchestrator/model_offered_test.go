@@ -41,7 +41,7 @@ func TestADispatchWhoseModelIsNotOfferedIsRefusedBeforeAnythingOpens(t *testing.
 
 	// An offered model, or no list to check against, admits the dispatch.
 	b.ModelOffered = func(string, string) (bool, []string) { return true, nil }
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},

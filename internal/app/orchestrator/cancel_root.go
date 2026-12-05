@@ -142,10 +142,10 @@ func (b *Broker) stopChildBeforeCancel(ctx context.Context, r Record) (stopped b
 			// held.State.Terminal() and closes it as soon as OpenOwnedChild returns.
 			return false, nil
 		}
-		if b.CloseOwnedChild == nil {
+		if !b.canCloseOwnedChild() {
 			return false, errors.New("owned_child_close_unavailable")
 		}
-		if err := b.CloseOwnedChild(ctx, r.ChildTerminalID, r.ChildConversationID, childCWD(r)); err != nil {
+		if err := b.OwnedChildren.CloseChild(ctx, r.ChildTerminalID, r.ChildConversationID, childCWD(r)); err != nil {
 			return false, err
 		}
 		return true, nil

@@ -19,7 +19,8 @@ import (
 // on storage. Nothing in this runtime is handed to health upload or Cloud.
 func (s *Server) StartAPIPerformance(ctx context.Context) func() {
 	rt := apiperformance.New(apiperformance.Options{Dir: s.cfg.Dir, Build: s.version,
-		Limit: func(name string) int64 { return CapacityLimit("diagnostics.api_" + name) }})
+		Limit:     func(name string) int64 { return CapacityLimit("diagnostics.api_" + name) },
+		OpenStore: s.apiPerfStore})
 	s.routeStatsTable().performance.Store(rt)
 	var once sync.Once
 	stop := func() {

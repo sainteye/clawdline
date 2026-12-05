@@ -264,7 +264,7 @@ func TestTheSpawnClockAsksTheTabsOwnSource(t *testing.T) {
 	stuck := "d2222222-2222-4222-8222-222222222222"
 	spawning(stuck, "%8")
 	trust := screen(t, "claude-trust")
-	b.Screen = func(_ context.Context, id string) (string, bool) { return trust, id == "%8" }
+	termIO(b).OnScreen = func(_ context.Context, id string) (string, bool) { return trust, id == "%8" }
 	inv = session.Inventory{Complete: false, Sources: map[string]bool{"tmux": true, "iterm": false},
 		Sessions: []session.Session{iterm, {ID: "%8", Backend: session.BackendTmux, Assistant: session.AssistantClaude}}}
 	p = b.Pass(ctx)
@@ -626,7 +626,7 @@ func TestAFullMachineRefusesADispatchBeforeRecordingIt(t *testing.T) {
 func TestABusyTerminalDefersANoticeWithoutSpendingAnAttempt(t *testing.T) {
 	b, ctx := newTestBroker(t)
 	r := finished(t, b, ctx, "b3333333-3333-4333-8333-333333333333")
-	b.Type = func(context.Context, string, string) error {
+	termIO(b).OnType = func(context.Context, string, string) error {
 		return lane.Busy{Key: "terminal:tmux:%1", Limit: 16, Waited: true}
 	}
 	b.PumpNotices(ctx)

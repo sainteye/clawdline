@@ -13,7 +13,7 @@ import (
 func nativeFinished(t *testing.T, b *Broker, ctx context.Context, row *session.Session) Record {
 	t.Helper()
 	b.Live = func(context.Context) []session.Session { return []session.Session{*row} }
-	b.Screen = func(context.Context, string) (string, bool) {
+	termIO(b).OnScreen = func(context.Context, string) (string, bool) {
 		t.Fatal("native notice read a terminal screen")
 		return "", false
 	}
@@ -37,7 +37,7 @@ func TestNativeNoticeHoldsBusyAndStopsAfterObservedTurn(t *testing.T) {
 	row.State = session.StateWorking
 	r := nativeFinished(t, b, ctx, &row)
 	sends := 0
-	b.Type = func(context.Context, string, string) error { sends++; return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { sends++; return nil }
 	b.PumpNotices(ctx)
 	held, _, _ := b.Record(ctx, r.ID)
 	if sends != 0 || held.Notice.Attempts != 0 {
@@ -81,7 +81,7 @@ func TestNativeNoticeUncertainWriteNeverAutomaticallyRetries(t *testing.T) {
 			row := ownedFixture(b.Dir).Row
 			r := nativeFinished(t, b, ctx, &row)
 			sends := 0
-			b.Type = func(context.Context, string, string) error {
+			termIO(b).OnType = func(context.Context, string, string) error {
 				sends++
 				if unsent {
 					return terminal.Unsent{Why: "before write"}
@@ -104,7 +104,7 @@ func TestNativeNoticeUncertainWriteNeverAutomaticallyRetries(t *testing.T) {
 					t.Fatal("known unsent lost retry")
 				}
 				now = first.Notice.NextRetryAt.Add(time.Second)
-				b.Type = func(context.Context, string, string) error { sends++; return nil }
+				termIO(b).OnType = func(context.Context, string, string) error { sends++; return nil }
 				b.PumpNotices(ctx)
 				if sends != 2 {
 					t.Fatal("known-unsent notice did not keep its retry")

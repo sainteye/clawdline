@@ -52,7 +52,7 @@ func TestTerminalDispatchKeepsCredentialOutOfFirstInput(t *testing.T) {
 				}
 			}
 			var messages []string
-			b.Type = func(_ context.Context, _ string, line string) error {
+			termIO(b).OnType = func(_ context.Context, _ string, line string) error {
 				messages = append(messages, line)
 				return nil
 			}

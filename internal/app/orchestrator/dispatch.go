@@ -825,7 +825,7 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 		}
 	}()
 	integrations := ""
-	if b.PrepareWorkflowForAudience != nil || b.PrepareWorkflow != nil {
+	if b.supportsWorkflow() {
 		integrations = preparedWorkflow.Text
 	} else {
 		integrations, err = b.integrationInstructions(ctx, cwd)
@@ -890,9 +890,8 @@ func (b *Broker) spawn(ctx context.Context, r Record, cwd, secret string, opened
 	// scheduled run, and never a disposable worktree; a task a session
 	// dispatched is not the person's answer. A folder that could not be
 	// recorded still opens, and the briefing reports the dialog as before.
-	if launch.Assistant == projects.AssistantClaude && r.ScheduleID != "" && r.Worktree == nil &&
-		b.TrustClaudeProject != nil {
-		if err := b.TrustClaudeProject(cwd); err != nil {
+	if launch.Assistant == projects.AssistantClaude && r.ScheduleID != "" && r.Worktree == nil {
+		if err := b.trustClaudeProject(cwd); err != nil {
 			log.Printf("broker: %s was not recorded as a folder Claude Code trusts: %v", cwd, err)
 		}
 	}
@@ -1445,7 +1444,7 @@ func trustArgs(assistant, cwd string) []string {
 //     first sentence twice, or two briefings joined into one message. The
 //     answer is that failure, and the beat decides the rest on evidence.
 func (b *Broker) brief(ctx context.Context, r Record) error {
-	if b.Type == nil {
+	if !b.canType() {
 		return unbriefed{errors.New("this daemon cannot type into a terminal")}
 	}
 	deadline := b.now().Add(90 * time.Second)
@@ -1543,13 +1542,13 @@ func (b *Broker) composerReady(ctx context.Context, terminalID, assistant string
 			return false, fmt.Errorf("the owned session is not ready (state: %s)", s.State)
 		}
 	}
-	if b.Screen == nil {
+	if !b.canReadScreen() {
 		if projects.OwnedAssistant(assistant) {
 			return false, errors.New("provider_state_unknown")
 		}
 		return true, nil
 	}
-	screen, ok := b.Screen(ctx, terminalID)
+	screen, ok := b.captureScreen(ctx, terminalID)
 	if !ok {
 		return false, errors.New("the child's screen could not be read, so whether it showed a prompt or a " +
 			"dialog was not known")

@@ -56,7 +56,7 @@ func TestBotReviewExpiryDoesNotFollowTheWorkerIntoANewRound(t *testing.T) {
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
 	now = now.Add(pa.WorkDispatcherWaitLimit - time.Second)
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	if receipt, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue the work.", "after-a-long-review"); err != nil || receipt.Stage != StageDelivered {
 		t.Fatalf("review could not continue before its deadline: %+v %v", receipt, err)
 	}
@@ -129,7 +129,7 @@ func TestBotWorkReportCanContinueByDefault(t *testing.T) {
 				}
 			}
 			var typed string
-			b.Type = func(_ context.Context, terminal, text string) error {
+			termIO(b).OnType = func(_ context.Context, terminal, text string) error {
 				if terminal != worker.ID {
 					t.Fatalf("typed to %s, want %s", terminal, worker.ID)
 				}
@@ -212,7 +212,7 @@ func TestBotWorkContinuesOnTheSameWorkerAndSettlesReviewOnce(t *testing.T) {
 	}
 	r, secret, worker := startAssistantReview(t, b, ctx, q)
 	var typed []string
-	b.Type = func(_ context.Context, id, text string) error {
+	termIO(b).OnType = func(_ context.Context, id, text string) error {
 		if id != worker.ID {
 			t.Fatalf("typed to %s", id)
 		}
@@ -282,7 +282,7 @@ func TestBotWorkUnsentCorrectionKeepsTheReportOpen(t *testing.T) {
 	b, ctx, _, q, _ := assistantBrokerFixture(t)
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
-	b.Type = func(context.Context, string, string) error { return terminal.Unsent{Why: "worker busy"} }
+	termIO(b).OnType = func(context.Context, string, string) error { return terminal.Unsent{Why: "worker busy"} }
 	if _, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue.", "correction"); refusalCode(err) != "work_message_unsent" {
 		t.Fatalf("definite refusal: %v", err)
 	}
@@ -290,7 +290,7 @@ func TestBotWorkUnsentCorrectionKeepsTheReportOpen(t *testing.T) {
 	if err != nil || !current.awaitingDispatcher() || current.AssistantReview.Pending != "" || current.expectedReportRound() != 1 {
 		t.Fatalf("unsent correction advanced the report: %+v %v", current.AssistantReview, err)
 	}
-	b.Type = func(context.Context, string, string) error { return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { return nil }
 	if result, err := b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue.", "correction"); err != nil || result.Stage != StageDelivered {
 		t.Fatalf("safe retry: %+v %v", result, err)
 	}
@@ -301,7 +301,7 @@ func TestBotWorkAnUnknownCorrectionCanBeConfirmedByTheNextReport(t *testing.T) {
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
 	calls := 0
-	b.Type = func(context.Context, string, string) error {
+	termIO(b).OnType = func(context.Context, string, string) error {
 		calls++
 		return errors.New("delivery not confirmed")
 	}
@@ -478,7 +478,7 @@ func TestBotWorkReportAndCloseCannotBothAdvanceTheRound(t *testing.T) {
 	r, secret, _ := startAssistantReview(t, b, ctx, q)
 	sendAssistantRoundReport(t, b, ctx, r, secret, 1)
 	var typed atomic.Int64
-	b.Type = func(context.Context, string, string) error { typed.Add(1); return nil }
+	termIO(b).OnType = func(context.Context, string, string) error { typed.Add(1); return nil }
 	var sendErr, closeErr error
 	var group sync.WaitGroup
 	group.Go(func() { _, sendErr = b.AssistantMessageWork(ctx, q.Actor, r.ID, "Continue.", "race") })

@@ -13,10 +13,12 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/nextconfig"
 	"github.com/sainteye/clawdline/internal/adapters/ownrecords"
 	"github.com/sainteye/clawdline/internal/adapters/projects"
+	"github.com/sainteye/clawdline/internal/adapters/squadfiles"
 	"github.com/sainteye/clawdline/internal/adapters/store"
 	"github.com/sainteye/clawdline/internal/adapters/taskdir"
 	"github.com/sainteye/clawdline/internal/adapters/terminal"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
+	"github.com/sainteye/clawdline/internal/adapters/workflowlaunch"
 	"github.com/sainteye/clawdline/internal/app"
 	"github.com/sainteye/clawdline/internal/app/orchestrator"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -81,22 +83,9 @@ func newBroker(s *Server) *orchestrator.Broker {
 			}
 			return snapshot.AutoAssignEnabled, nil
 		},
-		OwnedChildAvailable: func(context.Context) bool { return s.antigravitySessions.Load() != nil },
-		OpenOwnedChild:      s.openOwnedAntigravityChild,
-		OwnedProviderAvailable: func(_ context.Context, assistant string) bool {
-			return s.ownedHost(session.Assistant(assistant)) != nil
-		},
-		OpenOwnedSessionFor: func(ctx context.Context, cwd, name, model, persona string, addDirs []string, assistant string) (session.Session, error) {
-			return s.openOwnedAssistant(ctx, s.starter(s.readForStart(ctx)), projects.Place{Path: cwd, Label: name}, persona, model, addDirs, assistant)
-		},
-		OpenOwnedSession: func(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
-			place := projects.Place{Path: cwd, Label: name}
-			starter := s.starter(s.readForStart(ctx))
-			return s.openOwnedAntigravity(ctx, starter, place, persona, model, addDirs)
-		},
-		CloseOwnedChild: s.stopOwnedAntigravityChild,
-		Tasks:           taskdir.New(s.cfg.Dir),
-		Git:             git.New(),
+		OwnedChildren: serverOwnedChildPort{s},
+		Tasks:         taskdir.New(s.cfg.Dir),
+		Git:           git.New(),
 		AssistantQuotas: func(now time.Time) ([]orchestrator.AssistantQuotaSnapshot, error) {
 			rows := make([]orchestrator.AssistantQuotaSnapshot, 0, len(limits.Assistants))
 			for _, id := range limits.Assistants {
@@ -149,73 +138,12 @@ func newBroker(s *Server) *orchestrator.Broker {
 		BotHost:           botLifecycleHost{s},
 		CallbackDaemonEnv: s.callbackDaemonEnv,
 		Fault:             beatFault(),
-		// Every line the broker types — a briefing, a completion notice, a
-		// relayed message — goes through the same Actions.Send a person's send
-		// does, and so through that terminal's one lane (D22): the broker and a
-		// person can no longer type into one terminal at once.
-		Type: func(ctx context.Context, terminalID, text string) error {
-			_, err := s.actions().Send(ctx, terminalID, text)
-			return err
-		},
-		TypeBoundWork: func(ctx context.Context, target session.Session, text string, before func(context.Context, session.Session) error) error {
-			return s.actions().SendBoundWork(ctx, target, text, before)
-		},
+		// Every line the broker types, composer hold check, menu check, and live
+		// screen capture goes through the daemon's terminal lanes and readings.
+		TerminalIO: serverTerminalPort{s},
 		MatchRootWorkProcess: func(a orchestrator.RootAssignment, target session.Session) bool {
 			return ownOpenedIdentity(a.Executor.TerminalID, a.Assistant, a.Executor.OpenedAt, a.BriefedAt,
 				map[string]ownrecords.Live{target.ID: liveOf(target)}) != nil
-		},
-		// A child's briefing still held in its composer is pressed the way a
-		// phone presses Enter on words a send left typed: read first, inside
-		// the same lane, and refused unless the composer holds them.
-		SubmitHeld: func(ctx context.Context, terminalID, typed string) error {
-			_, err := s.actions().SubmitTyped(ctx, terminalID, typed)
-			return err
-		},
-		// The completion notice's way past Claude Code's composer
-		// (orchestrator stash.go): the same send, with a keystroke and a look
-		// first, inside the same lane turn.
-		TypePrepared: func(ctx context.Context, terminalID, text string, prepare orchestrator.Prepare) error {
-			_, err := s.actions().SendPrepared(ctx, terminalID, text, prepare)
-			return err
-		},
-		// Read at every stash, so a binding the person adds needs no restart.
-		// Absent or unreadable is Claude Code's defaults.
-		StashRebound: func() bool {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return false
-			}
-			data, err := os.ReadFile(filepath.Join(home, ".claude", "keybindings.json"))
-			return err == nil && orchestrator.StashReboundIn(data)
-		},
-		// A session showing a menu is read from the reading this daemon has
-		// already taken, rather than by capturing its screen again: a second
-		// capture is a second subprocess against a terminal somebody is typing
-		// in, and the answer would be from a different moment anyway.
-		//
-		// Both of these are asked once per task inside a pass that has just
-		// taken a reading of its own, so they read the held one. Scanning the
-		// machine again per task was the amplification this change is about,
-		// and the answer would be from a different moment than the one the
-		// pass decided everything else on.
-		Choosing: func(ctx context.Context, terminalID string) bool {
-			for _, item := range s.reading(ctx).Sessions {
-				if item.ID == terminalID {
-					return item.Menu != nil
-				}
-			}
-			return false
-		},
-		// The row is found in the held reading; the screen itself is captured
-		// live, because what this answers is whether a briefing may be typed
-		// into that tab now.
-		Screen: func(ctx context.Context, terminalID string) (string, bool) {
-			for _, item := range s.reading(ctx).Sessions {
-				if item.ID == terminalID {
-					return s.inventory.Screen.Capture(ctx, item)
-				}
-			}
-			return "", false
 		},
 		// Whether a delivered completion notice is already in the root's
 		// conversation, read from the root's own record by the same host that
@@ -235,22 +163,9 @@ func newBroker(s *Server) *orchestrator.Broker {
 			return h.NoticeRead(ctx, root, noticeID)
 		},
 		Launcher: newLauncher(),
-		// Every session the broker opens in a Project — a child, a handoff,
-		// a Board item's Session — is given that Project's shared memory.
-		Memory:                     s.memoryLaunchText,
-		PrepareWorkflow:            s.prepareWorkflow,
-		PrepareWorkflowForAudience: s.prepareWorkflowForAudience,
-		// The person decided that asking for a new Claude Code session in a
-		// registered project answers Claude Code's workspace-trust question
-		// for that folder (projects.TrustClaudeProject).
-		TrustClaudeProject: func(dir string) error {
-			config, err := projects.ClaudeConfigPath()
-			if err != nil {
-				return err
-			}
-			_, err = projects.TrustClaudeProject(config, dir)
-			return err
-		},
+		// Project-level launch context: shared memory, workflow preparation,
+		// and Claude Code workspace trust.
+		Launch: serverLaunchPort{s},
 		// A Board item's new Session that stopped on a dialog is finished
 		// once the person answered it or closed its tab. Off the beat: the
 		// finish waits up to two seconds for the Session's conversation id.
@@ -520,4 +435,144 @@ func (h botLifecycleHost) CancelBotRoot(ctx context.Context, a orchestrator.Root
 
 func (h botLifecycleHost) CloseBotChild(ctx context.Context, r orchestrator.Record) error {
 	return h.s.closeBotChild(ctx, r)
+}
+
+// serverTerminalPort adapts Server's terminal lanes, keybinding check, and
+// held/live screen readings to orchestrator.TerminalPort.
+type serverTerminalPort struct {
+	s *Server
+}
+
+func (serverTerminalPort) Supports(op orchestrator.TerminalOp) bool {
+	switch op {
+	case orchestrator.TerminalOpType,
+		orchestrator.TerminalOpTypeBoundWork,
+		orchestrator.TerminalOpSubmitHeld,
+		orchestrator.TerminalOpTypePrepared,
+		orchestrator.TerminalOpScreen:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p serverTerminalPort) Type(ctx context.Context, terminalID, text string) error {
+	_, err := p.s.actions().Send(ctx, terminalID, text)
+	return err
+}
+
+func (p serverTerminalPort) TypeBoundWork(ctx context.Context, target session.Session, text string, before func(context.Context, session.Session) error) error {
+	return p.s.actions().SendBoundWork(ctx, target, text, before)
+}
+
+func (p serverTerminalPort) SubmitHeld(ctx context.Context, terminalID, typed string) error {
+	_, err := p.s.actions().SubmitTyped(ctx, terminalID, typed)
+	return err
+}
+
+func (p serverTerminalPort) TypePrepared(ctx context.Context, terminalID, text string, prepare orchestrator.Prepare) error {
+	_, err := p.s.actions().SendPrepared(ctx, terminalID, text, prepare)
+	return err
+}
+
+func (serverTerminalPort) StashRebound() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".claude", "keybindings.json"))
+	return err == nil && orchestrator.StashReboundIn(data)
+}
+
+func (p serverTerminalPort) Choosing(ctx context.Context, terminalID string) bool {
+	for _, item := range p.s.reading(ctx).Sessions {
+		if item.ID == terminalID {
+			return item.Menu != nil
+		}
+	}
+	return false
+}
+
+func (p serverTerminalPort) Screen(ctx context.Context, terminalID string) (string, bool) {
+	for _, item := range p.s.reading(ctx).Sessions {
+		if item.ID == terminalID {
+			return p.s.inventory.Screen.Capture(ctx, item)
+		}
+	}
+	return "", false
+}
+
+// serverOwnedChildPort adapts Server's protocol-owned session and child hosts
+// (Antigravity, Grok) to orchestrator.OwnedChildPort.
+type serverOwnedChildPort struct {
+	s *Server
+}
+
+func (serverOwnedChildPort) Supports(op orchestrator.OwnedChildOp) bool {
+	switch op {
+	case orchestrator.OwnedChildOpOpenChild,
+		orchestrator.OwnedChildOpOpenSession,
+		orchestrator.OwnedChildOpOpenSessionFor,
+		orchestrator.OwnedChildOpCloseChild:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p serverOwnedChildPort) Available(context.Context) bool {
+	return p.s.antigravitySessions.Load() != nil
+}
+
+func (p serverOwnedChildPort) ProviderAvailable(_ context.Context, assistant string) bool {
+	return p.s.ownedHost(session.Assistant(assistant)) != nil
+}
+
+func (p serverOwnedChildPort) OpenChild(ctx context.Context, r orchestrator.Record, cwd, launchID string, files squadfiles.Files, workflow workflowlaunch.Prepared) (orchestrator.OwnedChild, error) {
+	return p.s.openOwnedAntigravityChild(ctx, r, cwd, launchID, files, workflow)
+}
+
+func (p serverOwnedChildPort) OpenSession(ctx context.Context, cwd, name, model, persona string, addDirs []string) (session.Session, error) {
+	place := projects.Place{Path: cwd, Label: name}
+	starter := p.s.starter(p.s.readForStart(ctx))
+	return p.s.openOwnedAntigravity(ctx, starter, place, persona, model, addDirs)
+}
+
+func (p serverOwnedChildPort) OpenSessionFor(ctx context.Context, cwd, name, model, persona string, addDirs []string, assistant string) (session.Session, error) {
+	return p.s.openOwnedAssistant(ctx, p.s.starter(p.s.readForStart(ctx)), projects.Place{Path: cwd, Label: name}, persona, model, addDirs, assistant)
+}
+
+func (p serverOwnedChildPort) CloseChild(ctx context.Context, pane, nativeID, cwd string) error {
+	return p.s.stopOwnedAntigravityChild(ctx, pane, nativeID, cwd)
+}
+
+// serverLaunchPort adapts Server's project launch preparation helpers to
+// orchestrator.LaunchPort.
+type serverLaunchPort struct {
+	s *Server
+}
+
+func (serverLaunchPort) TrustClaudeProject(dir string) error {
+	config, err := projects.ClaudeConfigPath()
+	if err != nil {
+		return err
+	}
+	_, err = projects.TrustClaudeProject(config, dir)
+	return err
+}
+
+func (p serverLaunchPort) Memory(dir string) string {
+	return p.s.memoryLaunchText(dir)
+}
+
+func (serverLaunchPort) IntegrationInstructions(context.Context, string) (string, error) {
+	return "", nil
+}
+
+func (serverLaunchPort) SupportsWorkflow() bool {
+	return true
+}
+
+func (p serverLaunchPort) PrepareWorkflow(ctx context.Context, root, model, parent string, audience projects.LaunchAudience) (workflowlaunch.Prepared, error) {
+	return p.s.prepareWorkflowForAudience(ctx, root, model, parent, audience)
 }

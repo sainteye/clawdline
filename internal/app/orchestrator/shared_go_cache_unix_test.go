@@ -32,14 +32,14 @@ func TestEditingChildrenShareGoCachesWithoutWritingTaskWork(t *testing.T) {
 	commitFile(t, b.Dir, "go.mod", "module fixture.invalid/project\n\ngo 1.25\n")
 	launcher := &recordingLauncher{pane: "%90"}
 	b.Launcher = launcher
-	b.Type = (&typedKeys{}).Type
+	termIO(b).OnType = (&typedKeys{}).Type
 	b.Live = func(context.Context) []session.Session {
 		return []session.Session{
 			{ID: "%1", Assistant: session.AssistantClaude, ConversationID: rootConversation},
 			{ID: "%90", Backend: session.BackendTmux, Assistant: session.AssistantCodex},
 		}
 	}
-	b.Screen = func(_ context.Context, pane string) (string, bool) {
+	termIO(b).OnScreen = func(_ context.Context, pane string) (string, bool) {
 		return screen(t, "codex-composer"), pane == "%90"
 	}
 	bin := t.TempDir()

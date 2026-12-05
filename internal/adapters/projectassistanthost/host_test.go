@@ -289,15 +289,25 @@ func TestHostStartsIndependentBotTurnsWithoutGlobalProcessQueue(t *testing.T) {
 
 func (f *hostFixture) broker(t *testing.T, dir string) *orchestrator.Broker {
 	t.Helper()
-	broker := &orchestrator.Broker{Store: f.st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, Launcher: f.launcher, ScreenReadEvery: time.Millisecond, Terminal: func() projects.TerminalChoice { return projects.TerminalTmux }, Live: func(context.Context) []session.Session {
-		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
-	}, Type: func(context.Context, string, string) error { return nil }}
 	screen, e := os.ReadFile("../../app/orchestrator/testdata/codex-composer.txt")
 	if e != nil {
 		t.Fatal(e)
 	}
-	broker.Screen = func(context.Context, string) (string, bool) { return string(screen), true }
+	broker := &orchestrator.Broker{Store: f.st, Tasks: taskdir.New(dir), Git: gitadapter.New(), Dir: dir, Launcher: f.launcher, ScreenReadEvery: time.Millisecond, Terminal: func() projects.TerminalChoice { return projects.TerminalTmux }, Live: func(context.Context) []session.Session {
+		return []session.Session{{ID: "%80", Backend: session.BackendTmux, Assistant: session.AssistantCodex}}
+	}, TerminalIO: &orchestrator.TerminalPortFuncs{
+		OnType:   func(context.Context, string, string) error { return nil },
+		OnScreen: func(context.Context, string) (string, bool) { return string(screen), true },
+	}}
 	return broker
+}
+
+func (f *hostFixture) setBrokerType(fn func(context.Context, string, string) error) {
+	if tp, ok := f.o.Broker.TerminalIO.(*orchestrator.TerminalPortFuncs); ok && tp != nil {
+		tp.OnType = fn
+		return
+	}
+	f.o.Broker.TerminalIO = &orchestrator.TerminalPortFuncs{OnType: fn}
 }
 func (f *hostFixture) start(t *testing.T) {
 	t.Helper()
@@ -853,7 +863,7 @@ func TestHostForgetUsesOneStoreAndFreshBindingWithoutForeignContext(t *testing.T
 	}
 	oldBroker := f.o.Broker
 	f.o.Database = f.st.ProjectAssistantDatabase()
-	f.o.Broker = &orchestrator.Broker{Store: f.st, Tasks: oldBroker.Tasks, Git: oldBroker.Git, Dir: oldBroker.Dir, Launcher: oldBroker.Launcher, ScreenReadEvery: oldBroker.ScreenReadEvery, Terminal: oldBroker.Terminal, Live: oldBroker.Live, Type: oldBroker.Type, Screen: oldBroker.Screen}
+	f.o.Broker = &orchestrator.Broker{Store: f.st, Tasks: oldBroker.Tasks, Git: oldBroker.Git, Dir: oldBroker.Dir, Launcher: oldBroker.Launcher, ScreenReadEvery: oldBroker.ScreenReadEvery, Terminal: oldBroker.Terminal, Live: oldBroker.Live, TerminalIO: oldBroker.TerminalIO}
 	f.start(t)
 	f.enable(t)
 	s, err = f.h.Service()

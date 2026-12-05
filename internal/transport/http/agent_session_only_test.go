@@ -287,7 +287,7 @@ func TestACloudSendToAnOrdinaryShellIsRefused(t *testing.T) {
 func TestABriefingStillReachesAPaneThatIsNotYetClaude(t *testing.T) {
 	p := shellPane("")
 	s, _, _, _ := wholeServer(t, p, p)
-	if err := newBroker(s).Type(context.Background(), "%0", "read CHILD.md"); err != nil {
+	if err := newBroker(s).TerminalIO.Type(context.Background(), "%0", "read CHILD.md"); err != nil {
 		t.Fatalf("the briefing was refused: %v", err)
 	}
 	if got := p.done(); len(got) != 1 || got[0] != "send:read CHILD.md" {
