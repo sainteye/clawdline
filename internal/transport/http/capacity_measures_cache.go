@@ -124,7 +124,7 @@ func (s *Server) cacheCapacityMeasures() map[string]func() capacity.Reading {
 		},
 		// The plan-window readings held. Measuring counts the map; it takes no
 		// reading, which would be this row measuring itself into existence.
-		capacity.CacheAssistantQuota: func() capacity.Reading { return quotaReader().Reading() },
+		capacity.CacheAssistantQuota: func() capacity.Reading { return s.quotaReader().Reading() },
 		capacity.CacheSessionExecutionMemo: func() capacity.Reading {
 			held, skipped := s.executions.reading()
 			return capacity.Reading{Known: true, Used: int64(held),

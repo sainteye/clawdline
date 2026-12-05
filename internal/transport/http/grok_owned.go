@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/sainteye/clawdline/internal/adapters/antigravity"
-	"github.com/sainteye/clawdline/internal/adapters/antigravityprocess"
 	"github.com/sainteye/clawdline/internal/adapters/antigravitysession"
 	"github.com/sainteye/clawdline/internal/adapters/grok"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -96,6 +95,6 @@ func ownedLabel(assistant string) string {
 }
 
 func ownedAuthRequired(err error) bool {
-	var local *antigravityprocess.Error
-	return errors.As(err, &local) && local.Code == "auth_required"
+	var coded interface{ ProcessErrorCode() string }
+	return errors.As(err, &coded) && coded.ProcessErrorCode() == "auth_required"
 }

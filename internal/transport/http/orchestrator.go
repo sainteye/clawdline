@@ -765,7 +765,7 @@ func (s *Server) brokerAssistants(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	out := contract.AssistantList{At: now.Unix(), Assistants: []contract.AssistantQuota{}}
 	for _, a := range limits.Assistants {
-		q := quotaReader().Quota(a, now)
+		q := s.quotaReader().Quota(a, now)
 		row := contract.AssistantQuota{
 			ID:           contract.Assistant(a),
 			Label:        assistantLabel(a),

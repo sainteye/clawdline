@@ -54,7 +54,7 @@ func (s *Server) providerQuotaReader() *providerquota.Service {
 	s.providerQuotaOnce.Do(func() {
 		if s.providerQuotaService == nil {
 			home, _ := os.UserHomeDir()
-			s.providerQuotaService = providerquota.New(home, quotaReader())
+			s.providerQuotaService = providerquota.New(home, s.quotaReader())
 			s.providerQuotaService.WithGrokRenewal(renewGrokSignIn)
 			s.providerQuotaService.WithGeminiSource(func() func(context.Context) ([]providerquota.Window, string) {
 				host := s.antigravitySessions.Load()

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sainteye/clawdline/internal/app/capacityprobe"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
@@ -290,7 +291,7 @@ func (s *Server) cloudCapacityMeasures() map[string]func() capacity.Reading {
 	for name, m := range s.connectionHealthCapacityMeasures() {
 		out[name] = m
 	}
-	for name, measure := range performanceCapacityMeasures() {
+	for name, measure := range capacityprobe.PerformanceMeasures() {
 		if strings.HasPrefix(name, "cloud.") {
 			out[name] = measure
 		}

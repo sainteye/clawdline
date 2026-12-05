@@ -9,9 +9,9 @@ import (
 	pa "github.com/sainteye/clawdline/internal/domain/projectassistant"
 )
 
-func projectAssistantDefaultLeadAgent(now time.Time) pa.Agent {
+func (s *Server) projectAssistantDefaultLeadAgent(now time.Time) pa.Agent {
 	for _, agent := range []pa.Agent{pa.ClaudeCode, pa.Codex} {
-		if quotaReader().Observe(string(agent), now).Installed {
+		if s.quotaReader().Observe(string(agent), now).Installed {
 			return agent
 		}
 	}
@@ -34,11 +34,11 @@ func projectAssistantHostTimeZone() string {
 	return pa.HostRoutineTimeZone
 }
 
-func projectAssistantLeadQuotaNear(bot pa.Bot, now time.Time) bool {
+func (s *Server) projectAssistantLeadQuotaNear(bot pa.Bot, now time.Time) bool {
 	if bot.LoginProfile != "" {
 		return false // machine counters do not describe this selected identity
 	}
-	quota := quotaReader().Observe(string(bot.Agent), now)
+	quota := s.quotaReader().Observe(string(bot.Agent), now)
 	if quota.Stale {
 		return false
 	}

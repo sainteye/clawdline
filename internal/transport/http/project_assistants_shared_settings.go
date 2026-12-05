@@ -31,7 +31,7 @@ func (s *Server) projectAssistantDispatchAgents(now time.Time) []pa.DispatchAgen
 		case pa.Gemini, pa.Grok:
 			available = s.ownedHost(session.Assistant(agent)) != nil
 		default:
-			available = quotaReader().Observe(string(agent), now).Installed
+			available = s.quotaReader().Observe(string(agent), now).Installed
 		}
 		if !available {
 			continue

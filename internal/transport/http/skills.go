@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sainteye/clawdline/internal/adapters/skillmenu"
 	"github.com/sainteye/clawdline/internal/adapters/transcript"
 	"github.com/sainteye/clawdline/internal/contract"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
@@ -43,7 +42,7 @@ func (s *Server) sessionSkillsRoute(w http.ResponseWriter, r *http.Request, id s
 	}
 	home, _ := os.UserHomeDir()
 	var key string
-	var read func() skillmenu.Reading
+	var read func() SkillMenuReading
 	switch item.Assistant {
 	case session.AssistantClaude:
 		// No working directory is this daemon not knowing where the session
@@ -53,18 +52,26 @@ func (s *Server) sessionSkillsRoute(w http.ResponseWriter, r *http.Request, id s
 				"Could not find that session's working directory")
 			return
 		}
+		if s.skillMenu == nil {
+			writeRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
+			return
+		}
 		key = "claude\x00" + item.CWD
-		read = func() skillmenu.Reading { return skillmenu.Claude(item.CWD, home) }
+		read = func() SkillMenuReading { return s.skillMenu.Claude(item.CWD, home) }
 	case session.AssistantCodex:
+		if s.skillMenu == nil {
+			writeRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
+			return
+		}
 		key = "codex\x00" + item.ConversationID + "\x00" + item.CWD
-		read = func() skillmenu.Reading {
-			var reading skillmenu.Reading
+		read = func() SkillMenuReading {
+			var reading SkillMenuReading
 			if item.ConversationID != "" {
 				if path := transcript.CodexPath(home, item.ConversationID); path != "" {
-					reading = skillmenu.Codex(path, home)
+					reading = s.skillMenu.Codex(path, home)
 				}
 			}
-			return skillmenu.WithCodexPrompts(reading, home)
+			return s.skillMenu.WithCodexPrompts(reading, home)
 		}
 	case session.AssistantAntigravity:
 		if strings.TrimSpace(item.CWD) == "" {
@@ -72,21 +79,17 @@ func (s *Server) sessionSkillsRoute(w http.ResponseWriter, r *http.Request, id s
 				"Could not find that session's working directory")
 			return
 		}
+		if s.skillMenu == nil {
+			writeRefusal(w, http.StatusServiceUnavailable, "unavailable", "The skill menu is not configured.")
+			return
+		}
 		key = "antigravity\x00" + item.CWD
-		read = func() skillmenu.Reading { return skillmenu.Antigravity(item.CWD, home) }
+		read = func() SkillMenuReading { return s.skillMenu.Antigravity(item.CWD, home) }
 	default:
 		if !s.admitPinnedTarget(w, r, id) {
 			return
 		}
-		writeSkills(w, skillmenu.Reading{Skills: []skillmenu.Skill{}}, time.Now())
-		return
-	}
-	if s.skillMenu == nil {
-		reading := read()
-		if !s.admitPinnedTarget(w, r, id) {
-			return
-		}
-		writeSkills(w, reading, time.Now())
+		writeSkills(w, SkillMenuReading{Skills: []SkillMenuEntry{}}, time.Now())
 		return
 	}
 	reading, at := s.skillMenu.Get(key, read)
@@ -96,7 +99,7 @@ func (s *Server) sessionSkillsRoute(w http.ResponseWriter, r *http.Request, id s
 	writeSkills(w, reading, at)
 }
 
-func writeSkills(w http.ResponseWriter, r skillmenu.Reading, at time.Time) {
+func writeSkills(w http.ResponseWriter, r SkillMenuReading, at time.Time) {
 	reply := contract.SkillsReply{
 		Skills:     make([]contract.AssistantSkill, 0, len(r.Skills)),
 		ObservedAt: float64(at.UnixMilli()) / 1000,

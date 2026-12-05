@@ -47,6 +47,7 @@ func TestSessionWritesAndReadsAvoidDuplicateScans(t *testing.T) {
 	s, handler, local, _ := wholeServer(t, slow, p)
 	s.readings = app.NewInventoryReading(s.inventory.Read, 0)
 	s.executionMachineID = "mac_a"
+	s.skillMenu = newTestSkillMenu()
 	s.pictures.drops = artifacts.NewDrops(t.TempDir())
 
 	ctx := context.Background()

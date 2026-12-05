@@ -11,7 +11,6 @@ import (
 	"github.com/sainteye/clawdline/internal/adapters/peerstore"
 	"github.com/sainteye/clawdline/internal/adapters/projectassistantacp"
 	"github.com/sainteye/clawdline/internal/adapters/store"
-	"github.com/sainteye/clawdline/internal/adapters/turnreport"
 	"github.com/sainteye/clawdline/internal/domain/capacity"
 )
 
@@ -36,8 +35,10 @@ func (s *Server) maintainBotRuntimeOrphans(ctx context.Context) {
 			log.Printf("bot runtime orphan sweep: removed=%d active=%d grace=%d legacy=%d",
 				rep.Removed, rep.KeptActive, rep.KeptGrace, rep.LegacyUnleased)
 		}
-		if pruned, freed, err := turnreport.PruneStored(s.cfg.Dir, turnreport.ReportsTotalBytesLimit); err == nil && pruned > 0 {
-			log.Printf("reports prune: removed=%d freed_bytes=%d", pruned, freed)
+		if s.turnReports != nil {
+			if pruned, freed, err := s.turnReports.PruneStored(s.cfg.Dir); err == nil && pruned > 0 {
+				log.Printf("reports prune: removed=%d freed_bytes=%d", pruned, freed)
+			}
 		}
 		prunePeerStoreIfPresent(ctx, filepath.Join(s.cfg.Dir, cloudkeys.DirName))
 	}

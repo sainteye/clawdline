@@ -19,10 +19,15 @@ var projectMemoryDream = func(ctx context.Context, assistant, system, material, 
 	return planner.New().ProjectDream(ctx, assistant, system, material, schema)
 }
 
-// projectMemoryQuotaNear is whether an assistant's plan usage is past 75%,
-// the bound Bot dreaming also uses; an unknown reading does not hold it.
-var projectMemoryQuotaNear = func(assistant string, now time.Time) bool {
-	quota := quotaReader().Observe(assistant, now)
+// projectMemoryQuotaNear is an optional test override for checking whether an
+// assistant's plan usage is past 75%; nil reads this Server's own quotaReader.
+var projectMemoryQuotaNear func(assistant string, now time.Time) bool
+
+func (s *Server) isProjectMemoryQuotaNear(assistant string, now time.Time) bool {
+	if projectMemoryQuotaNear != nil {
+		return projectMemoryQuotaNear(assistant, now)
+	}
+	quota := s.quotaReader().Observe(assistant, now)
 	if quota.Stale {
 		return false
 	}
@@ -75,7 +80,7 @@ func (s *Server) dreamProjectMemory(ctx context.Context, now time.Time, busy fun
 			if busy(key) || failed {
 				continue
 			}
-			if err := dreamOneProject(ctx, store, key, now); err != nil {
+			if err := s.dreamOneProject(ctx, store, key, now); err != nil {
 				mindMu.Lock()
 				mindFailed[key] = now
 				mindMu.Unlock()
@@ -101,6 +106,10 @@ func mindFailure(err error) string {
 }
 
 func dreamOneProject(ctx context.Context, store *memory.Store, key string, now time.Time) error {
+	return (*Server)(nil).dreamOneProject(ctx, store, key, now)
+}
+
+func (s *Server) dreamOneProject(ctx context.Context, store *memory.Store, key string, now time.Time) error {
 	in, due, err := store.MindDue(key, now)
 	if err != nil || !due {
 		return err
@@ -108,7 +117,7 @@ func dreamOneProject(ctx context.Context, store *memory.Store, key string, now t
 	var raw []byte
 	err = planner.ErrNoPlanner
 	for _, assistant := range []string{"claude", "codex"} {
-		if projectMemoryQuotaNear(assistant, now) {
+		if s.isProjectMemoryQuotaNear(assistant, now) {
 			log.Printf("project memory dream for %s waits: %s usage is past 75%%", key, assistant)
 			return nil
 		}

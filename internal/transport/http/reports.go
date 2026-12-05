@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/sainteye/clawdline/internal/adapters/turnreport"
 	"github.com/sainteye/clawdline/internal/transport/cloud"
 )
 
@@ -47,8 +46,12 @@ func (s *Server) reportRoute(w http.ResponseWriter, r *http.Request) {
 			"a turn's report is opened from a browser on this machine, at 127.0.0.1")
 		return
 	}
+	if s.turnReports == nil {
+		writeRefusal(w, http.StatusNotFound, "report_not_found", "No report has that address.")
+		return
+	}
 	id := decodeSegment(strings.TrimPrefix(routePath(r), "/reports/"))
-	page, err := turnreport.ReadStored(s.cfg.Dir, id)
+	page, err := s.turnReports.ReadStored(s.cfg.Dir, id)
 	if err != nil {
 		writeRefusal(w, http.StatusNotFound, "report_not_found", "No report has that address.")
 		return

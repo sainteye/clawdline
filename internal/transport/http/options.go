@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sainteye/clawdline/internal/adapters/limits"
 	"github.com/sainteye/clawdline/internal/app/issuesync"
 	"github.com/sainteye/clawdline/internal/app/ports"
 	"github.com/sainteye/clawdline/internal/contract"
@@ -137,6 +138,36 @@ type SkillInstallPort interface {
 	InstallTargets(stub []byte, now time.Time) ([]contract.SkillTarget, error)
 }
 
+// TurnReportPort serves and prunes daemon-stored turn status reports without
+// transport/http importing internal/adapters/turnreport directly.
+type TurnReportPort interface {
+	ReadStored(dir, id string) ([]byte, error)
+	PruneStored(dir string) (pruned int, freed int64, err error)
+}
+
+// SkillMenuEntry is one slash-menu command entry returned by SkillMenuPort.
+type SkillMenuEntry struct {
+	Name, Description, Source, Invocation string
+}
+
+// SkillMenuReading is one cached or live slash-menu snapshot.
+type SkillMenuReading struct {
+	Skills    []SkillMenuEntry
+	Truncated bool
+}
+
+// SkillMenuPort reads and caches assistant slash-menu skills without
+// transport/http importing internal/adapters/skillmenu directly.
+type SkillMenuPort interface {
+	Get(key string, read func() SkillMenuReading) (SkillMenuReading, time.Time)
+	SetLimit(limit int64)
+	Reading() capacity.Reading
+	Claude(cwd, home string) SkillMenuReading
+	Codex(rolloutPath, home string) SkillMenuReading
+	WithCodexPrompts(reading SkillMenuReading, home string) SkillMenuReading
+	Antigravity(cwd, home string) SkillMenuReading
+}
+
 func WithClaudeRemote(p ClaudeRemotePort) Option {
 	return func(s *Server) { s.claudeRemote = p }
 }
@@ -179,6 +210,32 @@ func WithOpsDocs(factory func(token func(context.Context) string) OpsDocsPort) O
 
 func WithSkillInstaller(p SkillInstallPort) Option {
 	return func(s *Server) { s.skillInstaller = p }
+}
+
+func WithTurnReports(p TurnReportPort) Option {
+	return func(s *Server) { s.turnReports = p }
+}
+
+func WithSkillMenu(p SkillMenuPort) Option {
+	return func(s *Server) { s.skillMenu = p }
+}
+
+func WithQuotaReader(r *limits.Reader) Option {
+	return func(s *Server) { s.quotas = r }
+}
+
+// WithCapacityArea registers or overrides the measurement provider for one
+// capacity register area (e.g. from internal/daemon wiring).
+func WithCapacityArea(area string, fn func() map[string]func() capacity.Reading) Option {
+	return func(s *Server) {
+		if area == "" || fn == nil {
+			return
+		}
+		if s.capacityAreaOverrides == nil {
+			s.capacityAreaOverrides = make(map[string]func() map[string]func() capacity.Reading)
+		}
+		s.capacityAreaOverrides[area] = fn
+	}
 }
 
 func (s *Server) applyOptions(opts []Option) {

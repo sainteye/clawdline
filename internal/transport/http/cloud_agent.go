@@ -132,7 +132,7 @@ func (s *Server) startPairingAgent(w http.ResponseWriter, r *http.Request, raw [
 		return
 	}
 	if assistant == "" {
-		assistant = pairAgentAssistant()
+		assistant = s.pairAgentAssistant()
 	}
 	name := pairAgentMachineName(body.MachineName)
 	if name == "" {
@@ -311,10 +311,10 @@ func pairAgentMachineName(raw string) string {
 // installed, in the order the assistants route answers, which is the one the
 // console's own forms pick when nothing else was chosen. Claude when neither
 // reads as installed, so the dispatch refuses by name rather than here.
-func pairAgentAssistant() string {
+func (s *Server) pairAgentAssistant() string {
 	now := time.Now()
 	for _, a := range limits.Assistants {
-		if quotaReader().Quota(a, now).Installed {
+		if s.quotaReader().Quota(a, now).Installed {
 			return a
 		}
 	}
