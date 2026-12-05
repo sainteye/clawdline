@@ -78,7 +78,32 @@ import "./coordination-notice.css"
 import { VideoCards } from "./VideoCards.js"
 import { ToolOutput, ToolResult, foldsToolOutput } from "./ToolResult.js"
 import { AsyncQuestion } from "./AsyncQuestion.js"
-import { NativeToolRun, nativeRunLength } from "./NativeToolActivity.js"
+import { NativeToolRun } from "./NativeToolActivity.js"
+import {
+  activityOf,
+  appendEarlierPage,
+  applyRefreshedEarlierPages,
+  askOf,
+  blocksOf,
+  computeTranscriptFollow,
+  fileChangesOf,
+  firstLine,
+  foldKey,
+  foldedRunDescription,
+  mergeTranscriptEntries,
+  planOf,
+  settleJumpState,
+  toggleFoldExpanded,
+  transcriptDrawnSignature,
+  transcriptRowMovedKey,
+  transcriptScrollDestination,
+  transcriptWaitingSince,
+  worthDrawing,
+  type Block,
+  type EarlierPages,
+  type Entry,
+  type JumpState,
+} from "./transcript-state.ts"
 import { useNow, useRead } from "../reads/hooks.js"
 import { ToolRow, ToolRunToggle } from "./ToolPresentation.js"
 import { transcriptSkillCards, useSessionSkills } from "./SkillUse.js"
@@ -118,33 +143,7 @@ const LIMIT = 200
  */
 const AGENT_POLL_MS = BLIND_MS
 
-/** The mark an `AskUserQuestion` call's text starts with. */
-const ASK_MARK = "\u0001ask\u0001"
-
-interface Question {
-  header: string
-  text: string
-  multi: boolean
-  options: { label: string; note: string }[]
-}
-
-/** One entry as the wire has it, with its questions read once. */
-type Entry = TranscriptEntry & { ask?: Question[] | null }
-
-type Block =
-  | { kind: "native"; rows: Entry[] }
-  | { kind: "entry"; rows: Entry[] }
-  | { kind: "run"; rows: Entry[]; live: boolean }
-  | { kind: "explored"; rows: Entry[] }
-  | { kind: "ask"; rows: Entry[] }
-
 type Toggle = (key: string, defaultOpen?: boolean) => void
-
-interface EarlierPages {
-  base: TranscriptPage
-  // Newest older page first; rendering reverses this order.
-  pages: TranscriptPage[]
-}
 
 interface TranscriptProps extends MessageSenderView {
   id: string
@@ -248,13 +247,15 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   const skillState = useSessionSkills(agentId ? null : session)
   const browserCards = useBrowserActivity(agentId ? undefined : session?.sessionId, activityScope)
   const nativeSendAt = useRef(0)
-  const cardSendAt = cards.reduce((at, card) => (card.state !== "failed" && card.sentAt > at ? card.sentAt : at), 0)
-  // A native echo removes the delivery card before the reply exists. Keep the
-  // same bounded follow window for that reply instead of waiting for a tty tick.
-  if (assistantProtocolOwned(session ?? null)) nativeSendAt.current = Math.max(nativeSendAt.current, cardSendAt)
-  const newestSendAt = Math.max(cardSendAt, nativeSendAt.current)
-  const following = cards.some((card) => card.state !== "failed") ||
-    nativeSendAt.current > 0 && Date.now() - nativeSendAt.current < FOLLOW_WINDOW_MS
+  const follow = computeTranscriptFollow({
+    cards,
+    protocolOwned: assistantProtocolOwned(session ?? null),
+    previousNativeSendAt: nativeSendAt.current,
+    now: Date.now(),
+    followWindowMs: FOLLOW_WINDOW_MS,
+  })
+  nativeSendAt.current = follow.nextNativeSendAt
+  const { newestSendAt, following } = follow
   // The fast pace ends FOLLOW_WINDOW_MS after the newest send; this draw is
   // what moves the pace back when it does.
   const [, setPaceClock] = useState(0)
@@ -279,9 +280,12 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   const initialReadAt = useRef(Date.now())
   const [retrying, setRetrying] = useState(false)
   const [, slowReadClock] = useState(0)
-  const waitingSince = poll.failingSince === null
-    ? poll.pending ? initialReadAt.current : null
-    : data ? poll.failingSince : Math.min(initialReadAt.current, poll.failingSince)
+  const waitingSince = transcriptWaitingSince({
+    failingSince: poll.failingSince,
+    pending: poll.pending,
+    hasData: !!data,
+    initialReadAt: initialReadAt.current,
+  })
   useEffect(() => {
     if (waitingSince === null) return
     const left = TRANSCRIPT_SLOW_MS - (Date.now() - waitingSince)
@@ -294,9 +298,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   // The row says the record grew, or the session changed what it is doing:
   // read what was appended now, and once more a little after the last such
   // change, because the row's time is in whole seconds.
-  const rowMoved = agentId
-    ? agentRow && agentTimed ? `${agentRow.at}:${agentRow.state}` : ""
-    : `${session?.activity?.at ?? ""}:${session?.activity?.reply_at ?? ""}:${session?.state ?? ""}`
+  const rowMoved = transcriptRowMovedKey({ agentId, agentRow, agentTimed, session })
   useTranscriptPokes(rowMoved, cards, agentId, poll.poke)
   // The "my messages" sheet reads these same entries instead of its own poll.
   useEffect(() => {
@@ -367,10 +369,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
       if (!alive.current || epoch !== readEpoch.current || !fresh.size) return
       const scroll = document.getElementById("tx-scroll")
       if (scroll) olderAnchor.current = { top: scroll.scrollTop, height: scroll.scrollHeight }
-      setEarlier((was) => was ? {
-        base: fresh.get(was.base.readBefore ?? 0) ?? was.base,
-        pages: was.pages.map((page) => fresh.get(page.readBefore ?? 0) ?? page),
-      } : was)
+      setEarlier((was) => applyRefreshedEarlierPages(was, fresh))
     })()
   }, [agentId, data, earlier, id])
   const olderBusy = useRef(false)
@@ -391,12 +390,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   // transcript: a provider subagent's page is not what the row's state is about.
   const working = !agentId && !!session && L.workState(session).state === "working"
   const heavyWork = !agentId ? session?.heavy_work : null
-  const entries = useMemo<Entry[]>(() => {
-    if (!data) return []
-    if (!earlier) return data.entries.map((e) => ({ ...e }))
-    const retained = [...earlier.pages].reverse().flatMap((page) => page.entries).concat(earlier.base.entries)
-    return joinTranscript(retained, data.entries).map((e) => ({ ...e }))
-  }, [data, earlier])
+  const entries = useMemo<Entry[]>(() => mergeTranscriptEntries(data, earlier), [data, earlier])
   const hasReadableEntries = !!data && readableTranscriptHistory(data) && entries.length > 0
   useLayoutEffect(() => {
     // The latest page can be read while earlier pages fill the viewport.
@@ -445,7 +439,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
       }
       if (!readableTranscriptHistory(page)) throw new Error(page.note || "Earlier conversation could not be read")
       if (scroll) olderAnchor.current = { top: scroll.scrollTop, height: scroll.scrollHeight }
-      setEarlier((was) => ({ base: was?.base ?? base, pages: [...(was?.pages ?? []), page] }))
+      setEarlier((was) => appendEarlierPage(was, base, page))
     } catch (error) {
       if (!alive.current || epoch !== readEpoch.current) return
       setOlderError(L.failureSentence(error, nextWord("transcriptEarlierFailed")))
@@ -570,9 +564,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   // nodes and the browser would hold them still, so the number is put back.
   // A card arriving, changing or going is a new draw too: a reader at the
   // bottom when they pressed Send stays there to watch it.
-  const pendingSignature = cards.map((card) => card.token + ":" + card.state).join(",")
-  const drawnSignature =
-    !data ? undefined : data.signature ? data.signature + "|" + pendingSignature + (working ? "|working" : "") : null
+  const drawnSignature = transcriptDrawnSignature({ data, cards, working })
   const shownSignature = useRef<string | null | undefined>(undefined)
   const stick = useRef(false)
   const held = useRef(0)
@@ -580,7 +572,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   // there while the reader was away from it; `chasing` is a jump still on its
   // way, so a draw landing during the smooth scroll goes on to the end instead
   // of holding the reader wherever the scroll had got to.
-  const [jump, setJump] = useState({ shown: false, fresh: false })
+  const [jump, setJump] = useState<JumpState>({ shown: false, fresh: false })
   const fresh = useRef(false)
   const chasing = useRef(false)
   const order = useRef(newestFirst)
@@ -592,9 +584,8 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
       fresh.current = false
       chasing.current = false
     }
-    const shown = jumpOffered(el, order.current, fresh.current)
-    const isFresh = fresh.current
-    setJump((was) => (was.shown === shown && was.fresh === isFresh ? was : { shown, fresh: isFresh }))
+    const nextJump = { shown: jumpOffered(el, order.current, fresh.current), fresh: fresh.current }
+    setJump((was) => settleJumpState(was, nextJump))
   }, [])
   if (drawnSignature !== undefined && (drawnSignature === null || drawnSignature !== shownSignature.current)) {
     stick.current = atBottom()
@@ -669,15 +660,15 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
     const el = document.getElementById("tx-scroll")
     if (!el) return
     chasing.current = true
-    const end = newestFirst ? 0 : el.scrollHeight - el.clientHeight
     const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
     if (still) return toNewest(newestFirst)
-    // Many screens away, the glide would take a second of scrolling past
-    // things nobody asked to see: arrive a screen short and glide the rest,
-    // which still says which way the page went.
-    if (Math.abs(end - el.scrollTop) > el.clientHeight * 1.5) {
-      el.scrollTop = newestFirst ? end + el.clientHeight : end - el.clientHeight
-    }
+    const { end, preJumpTop } = transcriptScrollDestination({
+      newestFirst,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    })
+    if (preJumpTop !== null) el.scrollTop = preJumpTop
     el.scrollTo({ top: end, behavior: "smooth" })
   }
 
@@ -778,13 +769,7 @@ function TranscriptOf({ id, row, agentId, onAgent, onFilling, activityScope, onO
   }
   // `toggleFold`: a fold that is open by default is remembered only when closed.
   const toggle: Toggle = (key, defaultOpen = false) =>
-    setExpanded((was) => {
-      const open = defaultOpen ? was[key] !== false : !!was[key]
-      const next = { ...was }
-      if (!defaultOpen && open) delete next[key]
-      else next[key] = !open
-      return next
-    })
+    setExpanded((was) => toggleFoldExpanded(was, key, defaultOpen))
   const view: View = {
     sessionID: agentId ? undefined : id,
     who,
@@ -1288,65 +1273,6 @@ function tilesHTML(v: View, e: Entry): string {
   return first === undefined ? "" : artifactTilesHTML(e.artifacts, first)
 }
 
-/** `worthDrawing`: prose always, a named call always, other tool output only with a letter or digit in it. */
-function worthDrawing(e: Entry): boolean {
-  if (e.role !== "tool") return true
-  if (e.tool) return true
-  const text = String(e.text ?? "").trim()
-  return text.length > 0 && /[\p{L}\p{N}]/u.test(text)
-}
-
-/**
- * One message, one question, one structured card, or one whole run of tool
- * calls per block; the last run is live while the session works.
- */
-function blocksOf(entries: Entry[], working: boolean, assistant?: string): Block[] {
-  const blocks: Block[] = []
-  let liveAt = -1
-  let i = 0
-  const plainTool = (e: Entry) =>
-    e.role === "tool" && !askOf(e) && !fileChangesOf(e) && !planOf(e) && !activityOf(e)
-  while (i < entries.length) {
-    if (entries[i].role !== "tool") {
-      blocks.push({ kind: "entry", rows: [entries[i]] })
-      i += 1
-      continue
-    }
-    if ((assistant === "antigravity" || assistant === "grok") && activityOf(entries[i])) {
-      const length = nativeRunLength(entries, i)
-      blocks.push({kind:"native",rows:entries.slice(i,i+length)})
-      i+=length
-      continue
-    }
-    // Adjacent Explored items read as one compact run.
-    if (activityOf(entries[i])?.kind === "explored") {
-      const rows: Entry[] = []
-      while (i < entries.length && entries[i].role === "tool" && activityOf(entries[i])?.kind === "explored") {
-        rows.push(entries[i++])
-      }
-      blocks.push({ kind: "explored", rows })
-      continue
-    }
-    // A patch, a plan or a called tool is output worth reading, not machinery.
-    if (fileChangesOf(entries[i]) || planOf(entries[i]) || activityOf(entries[i])) {
-      blocks.push({ kind: "entry", rows: [entries[i++]] })
-      continue
-    }
-    // A question breaks the run around it: it is addressed to the reader.
-    if (askOf(entries[i])) {
-      blocks.push({ kind: "ask", rows: [entries[i++]] })
-      continue
-    }
-    const rows: Entry[] = []
-    while (i < entries.length && plainTool(entries[i])) rows.push(entries[i++])
-    liveAt = blocks.length
-    blocks.push({ kind: "run", rows, live: false })
-  }
-  const last = blocks[blocks.length - 1]
-  if (last && last.kind === "run" && liveAt === blocks.length - 1 && working) last.live = true
-  return blocks
-}
-
 /* --------------------------------------------------------------------------
    Tool calls
    ------------------------------------------------------------------------ */
@@ -1427,86 +1353,9 @@ export function toggleOrder(): void {
   toScrollTop(0)
 }
 
-function firstLine(text: string): string {
-  const line = String(text ?? "").split("\n")[0].replace(/\s+/g, " ").trim()
-  return line || "…"
-}
-
-/** `foldedRunDescription`: the provider once, shell commands counted, other names as they are. The original's English. */
-function foldedRunDescription(names: string[]): string {
-  const unique = (values: string[]) => values.filter((v, i) => values.indexOf(v) === i)
-  let providers: string[] = []
-  let shellCount = 0
-  let others: string[] = []
-  for (const name of names) {
-    const match = /^mcp__(.+?)__/.exec(name)
-    if (match) providers.push(match[1])
-    else if (name === "Bash") shellCount += 1
-    else others.push(name)
-  }
-  const parts: string[] = []
-  providers = unique(providers)
-  others = unique(others)
-  if (providers.length) parts.push("Called " + providers.join(" · "))
-  if (shellCount) parts.push("ran " + shellCount + " shell command" + (shellCount === 1 ? "" : "s"))
-  if (others.length) parts.push(others.join(" · "))
-  return parts.join(", ")
-}
-
-/**
- * `foldKey`: FNV-1a over name and text — and a patch's or an activity's
- * payload — so an opened run stays open across redraws.
- */
-function foldKey(run: Entry[]): string {
-  let hash = 0x811c9dc5
-  for (const e of run) {
-    let text = (e.tool || "") + "\u0001" + (e.text || "")
-    if (Array.isArray(e.fileChanges)) text += "\u0001" + JSON.stringify(e.fileChanges)
-    if (e.detail) text += "\u0001" + e.detail.reference
-    if (e.activity && typeof e.activity === "object") text += "\u0001" + JSON.stringify(e.activity)
-    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
-  }
-  return (hash >>> 0).toString(36)
-}
-
 /* --------------------------------------------------------------------------
    A question Claude stopped to ask
    ------------------------------------------------------------------------ */
-
-/** `askOf`: the questions in a marked call, `[]` when the mark does not parse, null otherwise. */
-function askOf(e: Entry): Question[] | null {
-  if (!e || e.role !== "tool" || !e.tool) return null
-  if (e.ask === undefined) e.ask = parseAsk(e.text)
-  return e.ask
-}
-
-function parseAsk(text: string): Question[] | null {
-  const s = String(text ?? "")
-  if (s.slice(0, ASK_MARK.length) !== ASK_MARK) return null
-  let rows: unknown = null
-  try {
-    rows = JSON.parse(s.slice(ASK_MARK.length))
-  } catch {
-    rows = null
-  }
-  if (!Array.isArray(rows) || !rows.length) return []
-  return rows.map((raw) => {
-    const row = (raw || {}) as Record<string, unknown>
-    const list = Array.isArray(row.o) ? row.o : []
-    const options = []
-    for (const item of list) {
-      const o = (item || {}) as Record<string, unknown>
-      if (typeof o.l !== "string" || !o.l) continue
-      options.push({ label: o.l, note: typeof o.d === "string" ? o.d : "" })
-    }
-    return {
-      header: typeof row.h === "string" ? row.h : "",
-      text: typeof row.q === "string" ? row.q : "",
-      multi: row.m === true,
-      options,
-    }
-  })
-}
 
 /** `askHTML`: a question, drawn in full and never folded. */
 function askHTML(v: View, e: Entry, at: number) {
@@ -1859,30 +1708,6 @@ function noticeHTML(v: View, e: Entry, at: number): ReactElement {
 /* --------------------------------------------------------------------------
    Structured tool output
    ------------------------------------------------------------------------ */
-
-function fileChangesOf(e: Entry): TranscriptFileChange[] | null {
-  if (!e || e.role !== "tool" || !Array.isArray(e.fileChanges)) return null
-  const changes = e.fileChanges.filter((c) => c && typeof c.path === "string" && c.path.length > 0)
-  return changes.length ? changes : null
-}
-
-const PLAN_STATUSES: Record<string, true> = { pending: true, inProgress: true, completed: true }
-
-function planOf(e: Entry): TranscriptPlanStep[] | null {
-  if (!e || e.role !== "tool" || !Array.isArray(e.plan)) return null
-  const steps = e.plan.filter(
-    (s) => s && typeof s.step === "string" && s.step.length > 0 && Object.prototype.hasOwnProperty.call(PLAN_STATUSES, s.status),
-  )
-  return steps.length ? steps : null
-}
-
-function activityOf(e: Entry): TranscriptActivity | null {
-  if (!e || e.role !== "tool" || !e.activity || typeof e.activity !== "object") return null
-  const kind = e.activity.kind
-  if (kind !== "called" && kind !== "explored") return null
-  if (kind === "explored" && !Array.isArray(e.activity.actions)) return null
-  return e.activity
-}
 
 const planWords = {
   en: { updatedPlan: "Updated Plan" },

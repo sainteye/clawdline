@@ -12,7 +12,6 @@ internal/adapters/cloud/transport.go	1307
 internal/adapters/limits/limits.go	1461
 internal/adapters/peerstore/store.go	1085
 internal/adapters/projectassistantacp/client.go	1235
-internal/adapters/projectassistantacp/mcp.go	1630
 internal/adapters/projectassistanthost/host.go	1094
 internal/adapters/projectassistantstore/repository.go	1683
 internal/adapters/projectfiles/unify.go	1062

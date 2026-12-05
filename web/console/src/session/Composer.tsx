@@ -1,13 +1,13 @@
 import { publish } from "../bus/bus.ts"
 import { COMPOSE_APPEND, MENU_FOLLOW } from "../bus/channels.ts"
 import { useChannel } from "../bus/use-channel.ts"
-import { decodeToolDraft, encodeToolDraft, toolMessage, type ToolAttachment, type ToolDraft } from "../tool-library/model.js"
+import { decodeToolDraft, encodeToolDraft, type ToolAttachment, type ToolDraft } from "../tool-library/model.js"
 import { shortcutAria } from "../shortcuts.js"
 import type { AssistantFactsReading } from "./assistant-facts.js"
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { ReactNode } from "react"
 import type { AssistantSkill, SessionRow } from "@clawdline/contract"
-import { antigravitySlashDraft, assistantComposeAdmits, assistantProtocolOwned, assistantLabel, assistantUnavailable, assistantStateCurrent, type AssistantFacts } from "./antigravity-ui.js"; import { executionModeBlocksInput, executionModeReadOnlyNote } from "./execution-mode.js"
+import { assistantComposeAdmits, assistantProtocolOwned, assistantLabel, assistantUnavailable, type AssistantFacts } from "./antigravity-ui.js"; import { executionModeBlocksInput, executionModeReadOnlyNote } from "./execution-mode.js"
 import { currentCatalogTag, catalogWord } from "../catalog.js"
 import { RefusalError } from "@clawdline/core"
 import { client, followsRelay } from "../client.js"
@@ -21,7 +21,6 @@ import * as V from "../legacy/voice-bridge.js"
 import { dictatedFrom, dictationPictures, polishWord, swapDictation, type Dictated } from "./voice-polish.js"
 import { interventionTarget, sameInterventionTarget, type InterventionTarget } from "./intervention-composer.js"
 import {
-  clampSkillPickerIndex,
   filterSkills,
   heldSkills,
   loadSkills,
@@ -52,6 +51,17 @@ import { nativeTerminalAvailable, nativeTerminalCommand } from "./native-termina
 import { droppedFiles, droppedReferences, nativeDroppedPaths } from "./file-drop.js"
 import { resumeCommandQuery } from "./resume-command.js"
 import { createComposerCompositionHandlers } from "./composer-ime.js"
+import {
+  EMPTY_SKILL_PICKER,
+  applySkillMatches,
+  composerPlaceholder,
+  composerSendDisabled,
+  hideSkillPicker,
+  moveSkillSelection,
+  planComposerKeyDown,
+  planComposerSubmit,
+  type SkillPickerState,
+} from "./composer-state.ts"
 import { ControlIcon } from "../ui/ControlIcon.js"
 
 /**
@@ -215,11 +225,7 @@ export function Composer({
   const [dictated, setDictated] = useState<Dictated | null>(null)
   // `SkillPicker`'s three fields: the rows drawn, the highlighted one, and
   // whether the menu is up. The catalog itself is held by the bridge.
-  const [skills, setSkills] = useState<{ shown: boolean; matches: AssistantSkill[]; selected: number }>({
-    shown: false,
-    matches: [],
-    selected: 0,
-  })
+  const [skills, setSkills] = useState<SkillPickerState>(EMPTY_SKILL_PICKER)
   // Retain only the last displayed rows for the exit picture. Selection logic
   // still uses `skills`, which is cleared immediately when the picker closes.
   const skillPicture = useRef(skills)
@@ -364,13 +370,14 @@ export function Composer({
   }, [T])
   const voiceBusy = voice !== "off"
   const voiceLive = voice === "recording"
-  let placeholder = (remote?.assistant ?? row?.assistant) === "grok" ? catalogWord("grok", "placeholder") : T.placeholder
-  if ((remote?.assistant ?? row?.assistant) === "antigravity") placeholder = catalogWord("antigravity", "placeholder")
-  else if ((remote?.assistant ?? row?.assistant) === "codex") {
-    const name = assistantLabel(remote?.assistant ?? row?.assistant)
-    placeholder = placeholder.replace("Claude Code", name).replace("Claude", name)
-    if (placeholder === T.placeholder) placeholder = name + "…"
-  }
+  const activeAssistant = remote?.assistant ?? row?.assistant
+  const placeholder = composerPlaceholder({
+    assistant: activeAssistant,
+    basePlaceholder: T.placeholder,
+    grokPlaceholder: catalogWord("grok", "placeholder"),
+    antigravityPlaceholder: catalogWord("antigravity", "placeholder"),
+    assistantName: assistantLabel(activeAssistant),
+  })
   const keyboard = L.keyboard()
 
   // **The width is pinned before the word changes**, as `renderComposer` does:
@@ -420,7 +427,7 @@ export function Composer({
   }, [])
 
   /** `SkillPicker.hide()`. */
-  const hideSkills = () => setSkills((was) => (was.shown || was.matches.length ? { shown: false, matches: [], selected: 0 } : was))
+  const hideSkills = () => setSkills(hideSkillPicker)
 
   /**
    * `SkillPicker.changed()`: what the box says now decides whether the menu is
@@ -439,15 +446,11 @@ export function Composer({
     const held = heldSkills(target, assistant)
     if (held) {
       const matches = filterSkills(held, q, rawText()[0])
-      setSkills((was) =>
-        matches.length
-          ? { shown: true, matches, selected: clampSkillPickerIndex(was.selected, matches.length) }
-          : { shown: false, matches: [], selected: 0 },
-      )
+      setSkills((was) => applySkillMatches(was, matches))
       return
     }
     const fallback = filterSkills(commandCatalog(assistant, []), q, rawText()[0])
-    setSkills({ shown: fallback.length > 0, matches: fallback, selected: 0 })
+    setSkills(applySkillMatches(EMPTY_SKILL_PICKER, fallback))
     void loadSkills(target, remote?.loadSkills, assistant).then(() => {
       if ((remote?.key ?? rowRef.current?.id) === target && heldSkills(target, assistant)) skillsChanged()
     })
@@ -456,7 +459,7 @@ export function Composer({
   /** `SkillPicker.move(delta)`: false when there is no menu to move in. */
   const moveSkill = (delta: number): boolean => {
     if (!skills.shown || !skills.matches.length) return false
-    setSkills((was) => ({ ...was, selected: Math.max(0, Math.min(was.matches.length - 1, was.selected + delta)) }))
+    setSkills((was) => moveSkillSelection(was, delta) ?? was)
     return true
   }
 
@@ -655,113 +658,99 @@ export function Composer({
     return () => { if (voiceJob.current === job) voiceJob.current = null; V.attachComposerVoice(null) }
   }, [remote?.key, remote?.transcribe])
 
-  const submit = async () => {
-    // A picture still shrinking is part of this message and has not arrived
-    // yet; Return comes through here as well as the button.
-    if (composing.current || inFlight.current || Shots.busy()) return
-    if (!remote && row?.assistant === "antigravity" && !protocolOwned && !assistantStateCurrent(row)) return
-    const resumeQuery = toolAttachment.current ? null : resumeCommandQuery(rawText(), remote?.assistant ?? row?.assistant, Shots.urls().length)
-    if (resumeQuery !== null && (row || remote)) {
-      const owner = row ? L.machineFor(row) : null
-      Start.openResume({
-        assistant: (remote?.assistant ?? row?.assistant)!, cwd: row?.cwd, query: resumeQuery,
-        ...(followsRelay() && (remote?.machineID || owner?.id) ? {
-          machine: { id: remote?.machineID || owner!.id, name: owner?.label || remote!.machineID },
-        } : {}),
-      })
-      if (msg.current) msg.current.value = ""
-      toolAttachment.current = null; setTool(null)
-      setText("")
-      saveText("")
-      hideSkills()
-      setFailure("")
-      return
-    }
-    // With the menu up, Return and the button choose the highlighted skill.
-    if (acceptSkill()) return
-    if (toolAttachment.current && (!toolIdentity || toolAttachment.current.target !== toolIdentity)) {
-      setFailure(nextWord("toolLibraryStale"))
-      return
-    }
-    const input = toolMessage(rawText().trim(), toolAttachment.current, toolIdentity)
-    const pictures = Shots.urls().slice()
-    if (pictures.length && !allowPictures) return
-    if (antigravitySlashDraft(remote?.assistant ?? row?.assistant, input, protocolOwned)) {
-      setFailure(catalogWord((remote?.assistant ?? row?.assistant) === "grok" ? "grok" : "antigravity", "slashDraft"))
-      return
-    }
-    if ((!input && !pictures.length) || (!row && !remote) || !on ||
-      (remote && (!remote.canSend || pictures.length && !remote.allowPictures))) return
-    const said = input
-    promptSuggestion.dismiss()
-    // A machine that queues a running conversation's input itself takes the
-    // message now, as Claude Code and Codex do; an older one leaves it in
-    // this browser until the turn ends.
-    if (!remote && row && queueSessionInputInBrowser(row, !!assistantQueues)) {
-      if (!nextMessages.add(row.id, said, pictures, Date.now(),typeof row.sessionId==="string"?row.sessionId:undefined)) {
-        setFailure(nextWord("sendQueueFull"))
-        return
-      }
-      if (msg.current) msg.current.value = ""
-      toolAttachment.current = null; setTool(null)
-      setText("")
-      saveText("")
-      setFailure("")
-      Shots.clear()
-      onSent?.()
-      return
-    }
-    // A quit line is not a message: the original ends the session instead, while
-    // its terminal is still known. Exact and per assistant, so a sentence that
-    // mentions `/exit` is still an ordinary prompt.
-    const quit = !remote && !!row && !pictures.length &&
-      (row.assistant === "codex" && said === "/quit" || row.assistant === "claude" && said === "/exit")
-    // **The box empties here, before the request exists**, and nothing puts the
-    // words or the pictures back: a send that fails at this end may already
-    // have been delivered. They move to a card at the end of the transcript
-    // instead (`pending.ts`), which says it is sending, that the Mac has it, or
-    // that it did not go — and then keeps them, with a way to send them again.
+  const clearDraftBox = () => {
     if (msg.current) msg.current.value = ""
-    if (document.activeElement === msg.current) caretToEnd()
-    toolAttachment.current = null; setTool(null)
+    toolAttachment.current = null
+    setTool(null)
     setText("")
     saveText("")
     setFailure("")
+  }
+
+  const submit = async () => {
+    const plan = planComposerSubmit({
+      composing: composing.current,
+      inFlight: inFlight.current,
+      shotsBusy: Shots.busy(),
+      rawText: rawText(),
+      pictures: Shots.urls(),
+      allowPictures,
+      on,
+      protocolOwned,
+      queueInBrowser: !remote && !!row && queueSessionInputInBrowser(row, !!assistantQueues),
+      skillOpen: skills.shown && !!selectedSkill(skills.matches, skills.selected) && !!msg.current,
+      toolAttachment: toolAttachment.current,
+      toolIdentity,
+      row,
+      remote,
+    })
+    switch (plan.kind) {
+      case "noop":
+        return
+      case "resume": {
+        const owner = row ? L.machineFor(row) : null
+        Start.openResume({
+          assistant: plan.assistant, cwd: row?.cwd, query: plan.query,
+          ...(followsRelay() && (remote?.machineID || owner?.id) ? {
+            machine: { id: remote?.machineID || owner!.id, name: owner?.label || remote!.machineID },
+          } : {}),
+        })
+        clearDraftBox()
+        hideSkills()
+        return
+      }
+      case "accept_skill":
+        acceptSkill()
+        return
+      case "reject_stale_tool":
+        setFailure(nextWord("toolLibraryStale"))
+        return
+      case "reject_slash_draft":
+        setFailure(catalogWord(plan.catalog, "slashDraft"))
+        return
+      case "queue_in_browser":
+        promptSuggestion.dismiss()
+        if (!row || !nextMessages.add(row.id, plan.text, plan.pictures, Date.now(), plan.conversation)) {
+          setFailure(nextWord("sendQueueFull"))
+          return
+        }
+        clearDraftBox()
+        Shots.clear()
+        onSent?.()
+        return
+    }
+    promptSuggestion.dismiss()
+    // **The box empties here, before the request exists**, and nothing puts the
+    // words or the pictures back: a send that fails at this end may already
+    // have been delivered.
+    clearDraftBox()
+    if (document.activeElement === msg.current) caretToEnd()
     setDictated(null)
     Shots.clear()
     inFlight.current = true
     setSending(true)
     try {
-      if (remote) {
-        await remote.onSend(said, pictures)
+      if (plan.kind === "send_remote" && remote) {
+        await remote.onSend(plan.text, plan.pictures)
         return
       }
       if (!row) return
-      if (quit) {
+      if (plan.kind === "close_session") {
         await client.close(row.id)
         onDid()
         return
       }
-      // A resolved send means the bytes reached the tty, not that the assistant
-      // read them. The card says the first; the turn appearing in the
-      // transcript, which takes the card's place, is the second — and is
-      // enough on its own to free the box when the first never arrives.
-      const code = await deliverUntilSeen(pendingSends.add(row.id, said, pictures, Date.now(),false,typeof row.sessionId==="string"?row.sessionId:undefined))
+      if (plan.kind !== "send_local") return
+      const code = await deliverUntilSeen(pendingSends.add(row.id, plan.text, plan.pictures, Date.now(), false, plan.conversation))
       if (writeIsOff(code)) setBlocked({ machine, code })
       if (!code) {
-        if (/^\/[^\s/]+(?:\s|$)/.test(said) && !pictures.length && (row.assistant === "codex" || row.assistant === "claude"))
-          publish(MENU_FOLLOW, row.id)
+        if (plan.followMenu) publish(MENU_FOLLOW, row.id)
         onSent?.()
-        if (nativeTerminalCommand(said,row.assistant,row.backend,pictures.length)) onNativeTerminal?.()
+        if (plan.openNativeTerminal) onNativeTerminal?.()
       }
     } catch (err) {
       const code = err instanceof RefusalError ? err.code : "unexpected_error"
       if (writeIsOff(code)) setBlocked({ machine, code })
-      // This used to build `webFailWithTag` by hand: the tag was the code and
-      // the sentence was always `sendFailed`, so the half of
-      // `core/failure-text.js` that chooses words by code was skipped and
-      // `write_disabled`, `rate_limited` and `machine_offline` all read as
-      // "送不出去". The formatter builds the same line and picks the sentence.
       if (!writeIsOff(code)) setFailure(L.failureSentence(err, T.sendFailed))
     } finally {
       inFlight.current = false
@@ -938,35 +927,23 @@ export function Composer({
             onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd} onBlur={ime.onBlur}
             onKeyUp={e => { if (e.key === " ") modifiedSpace.current = false }}
             onKeyDown={(e) => {
-              modifiedSpace.current = e.key === " " && (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey)
-              // Not while an input method is mid-word: Return there accepts the candidate.
-              if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return
-              // The menu's keys, before anything else sees them (`SkillPicker`).
-              if (e.key === "ArrowDown" && moveSkill(1)) return e.preventDefault()
-              if (e.key === "ArrowUp" && moveSkill(-1)) return e.preventDefault()
-              if (e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && acceptSkill()) return e.preventDefault()
-              if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
-                (e.key === "Tab" || e.key === " ") && acceptPromptSuggestion()) return e.preventDefault()
-              if (e.key === "Escape" && ghost) {
-                e.preventDefault(); promptSuggestion.dismiss(); return
-              }
-              if (e.key === "Escape" && skills.shown) {
-                e.preventDefault()
-                hideSkills()
-                return
-              }
-              if (e.key !== "Enter" || e.shiftKey) return
-              if (resumeCommandQuery(rawText(), remote?.assistant ?? row?.assistant, Shots.urls().length) !== null) {
-                e.preventDefault()
-                void submit()
-                return
-              }
-              // Return chooses on every keyboard, a touch screen's included.
-              if (acceptSkill()) return e.preventDefault()
-              // On a touch screen Return is a new line and the button is how you send.
-              if (!L.keyboard()) return
-              e.preventDefault()
-              void submit()
+              const decision = planComposerKeyDown({
+                key: e.key, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey,
+                composing: composing.current, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode,
+                skillShown: skills.shown, hasGhost: !!ghost, hasKeyboard: L.keyboard(),
+                hasResumeQuery: resumeCommandQuery(rawText(), remote?.assistant ?? row?.assistant, Shots.urls().length) !== null,
+              })
+              modifiedSpace.current = decision.modifiedSpace
+              const handled =
+                decision.action === "move_skill_down" ? moveSkill(1) :
+                decision.action === "move_skill_up" ? moveSkill(-1) :
+                decision.action === "accept_skill_or_suggestion" ? (acceptSkill() || acceptPromptSuggestion()) :
+                decision.action === "accept_suggestion" ? acceptPromptSuggestion() :
+                decision.action === "dismiss_ghost" ? (promptSuggestion.dismiss(), true) :
+                decision.action === "hide_skills" ? (hideSkills(), true) :
+                decision.action === "submit_resume" ? (void submit(), true) :
+                decision.action === "accept_skill_or_submit" ? (acceptSkill() || (L.keyboard() && (void submit(), true))) : false
+              if (handled) e.preventDefault()
             }}
           />
         </div>
@@ -975,7 +952,7 @@ export function Composer({
           className="send"
           id="send"
           type="submit"
-          disabled={!on || sending || shotsBusy || voiceBusy || (!text.trim() && !Shots.count())}
+          disabled={composerSendDisabled({ on, sending, shotsBusy, voiceBusy, text, shotsCount: Shots.count() })}
           title={keyboard ? T.webSendTip : ""}
           style={pinned}
           onMouseDown={(e) => e.preventDefault()}
@@ -1014,41 +991,56 @@ export function Composer({
         />
       ) : null}
     </form>
+    <VoiceInstallDialog dialogRef={voiceInstallDialog} state={voiceInstall} onChange={setVoiceInstall} />
+    </>
+  )
+}
+
+function VoiceInstallDialog({
+  dialogRef,
+  state,
+  onChange,
+}: {
+  dialogRef: React.RefObject<HTMLDialogElement | null>
+  state: { reason?: string; help: boolean } | null
+  onChange: (next: { reason?: string; help: boolean } | null) => void
+}) {
+  return (
     <dialog data-modal-dismiss="true"
-      ref={voiceInstallDialog}
+      ref={dialogRef}
       className="voice-install-dialog"
       aria-labelledby="voice-install-title"
       aria-describedby="voice-install-description"
-      onCancel={(event) => { event.preventDefault(); setVoiceInstall(null) }}
-      onClose={() => setVoiceInstall(null)}
+      onCancel={(event) => { event.preventDefault(); onChange(null) }}
+      onClose={() => onChange(null)}
     >
-      {voiceInstall && (
+      {state && (
         <>
           <h2 id="voice-install-title">{nextWord("voiceInstallPromptTitle")}</h2>
           <p id="voice-install-description">
-            {voiceInstall.help
+            {state.help
               ? nextWord("voiceInstallPromptRemoteHelp")
-              : nextWord(voiceInstall.reason === "no_model"
+              : nextWord(state.reason === "no_model"
                 ? "voiceInstallPromptNoModel"
                 : "voiceInstallPromptNoBinary")}
           </p>
           <div className="voice-install-actions">
-            {voiceInstall.help ? (
-              <button type="button" className="chip" onClick={() => setVoiceInstall(null)}>
+            {state.help ? (
+              <button type="button" className="chip" onClick={() => onChange(null)}>
                 {nextWord("voiceInstallPromptDone")}
               </button>
             ) : (
               <>
-                <button type="button" className="chip" onClick={() => setVoiceInstall(null)}>
+                <button type="button" className="chip" onClick={() => onChange(null)}>
                   {nextWord("voiceInstallPromptLater")}
                 </button>
                 <button type="button" className="chip primary" onClick={() => {
                   if (followsRelay()) {
-                    setVoiceInstall({ ...voiceInstall, help: true })
+                    onChange({ ...state, help: true })
                     return
                   }
                   window.open("/#page=settings", "_blank", "noopener")
-                  setVoiceInstall(null)
+                  onChange(null)
                 }}>
                   {nextWord("voiceInstallPromptSetUp")}
                 </button>
@@ -1058,6 +1050,5 @@ export function Composer({
         </>
       )}
     </dialog>
-    </>
   )
 }

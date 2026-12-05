@@ -23,19 +23,7 @@ export function nativeToolTitle(entry: TranscriptEntry, assistant?: string): str
 
 /** Only contiguous activity with the same explicit owner can share a group.
  * Unscoped reads can compact together, but never acquire a guessed agent. */
-export function nativeRunLength(entries: readonly TranscriptEntry[], at: number): number {
-  const first = entries[at]
-  const source = first.activity?.agentID || ""
-  const reads = (e: TranscriptEntry) => e.tool === "read" || e.tool === "search"
-  if (!first.activity || (!source && !reads(first))) return 1
-  let end = at + 1
-  while (end < entries.length) {
-    const entry = entries[end]
-    if (entry.role !== "tool" || !entry.activity || (entry.activity.agentID || "") !== source || !source && !reads(entry)) break
-    end++
-  }
-  return end - at
-}
+export { nativeRunLength } from "./transcript-state.ts"
 
 function NativeToolBody({ entry }: { entry: TranscriptEntry }) {
   return <>
