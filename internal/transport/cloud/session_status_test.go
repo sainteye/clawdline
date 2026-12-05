@@ -18,6 +18,21 @@ func TestRemoteControlBackendSurvivesTheContentFreeStatus(t *testing.T) {
 	}
 }
 
+func TestExecutionModeSurvivesTheContentFreeStatus(t *testing.T) {
+	row := map[string]any{"state": "working", "assistant": "codex", "backend": "iterm",
+		"execution_mode": "codex_review",
+		"source":         map[string]any{"freshness": "current", "provenance": "ps"}}
+	got := ProjectSessionStatus("machine_a", "ttys014", row, true, 100)
+	if got.ExecutionMode != "codex_review" {
+		t.Fatalf("execution_mode lost: %+v", got)
+	}
+	row["execution_mode"] = "arbitrary command line"
+	got = ProjectSessionStatus("machine_a", "ttys014", row, true, 100)
+	if got.ExecutionMode != "" {
+		t.Fatalf("unrecognized execution_mode admitted: %+v", got)
+	}
+}
+
 func TestCapacityStatusNeedsAttentionWithoutAskingForAMenuReply(t *testing.T) {
 	row := map[string]any{"state": "idle", "provider_block": "model_capacity",
 		"source": map[string]any{"freshness": "current"}}

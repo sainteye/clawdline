@@ -147,7 +147,7 @@ func (c AntigravityContext) Instructions() string {
 		parts = append(parts, c.WorkflowInstructions)
 	}
 	if !c.Audience.IsAutomatedWorker() {
-		parts = append(parts, antigravityNoteInstruction)
+		parts = append(parts, crossAssistantDispatchInstruction, antigravityNoteInstruction)
 	}
 	return strings.Join(parts, "\n\n")
 }

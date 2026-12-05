@@ -326,8 +326,10 @@ func (in Inventory) enrich(ctx context.Context, s session.Session) session.Sessi
 		s.Backend = session.BackendTmux
 	}
 	if id.Status != "" {
-		s.State = session.StateFromAssistantStatus(id.Status)
-		s.Evidence = session.EvidenceRegistry
+		if st := session.StateFromAssistantStatus(id.Status); st != session.StateUnknown || s.ExecutionMode == "" {
+			s.State = st
+			s.Evidence = session.EvidenceRegistry
+		}
 	}
 	return in.named(s)
 }
@@ -387,8 +389,10 @@ func (in Inventory) named(s session.Session) session.Session {
 func (in Inventory) readScreen(ctx context.Context, s session.Session) session.Session {
 	// A tty id seen only by ps is not an iTerm2 session id. Asking iTerm2
 	// to capture it can only fail, and repeated failures can stall that
-	// source for sessions which really are in iTerm2.
-	if session.SourceForID(s.ID) == "ps" {
+	// source for sessions which really are in iTerm2. Non-interactive CLI runs
+	// (`codex review`, `codex exec`, `claude -p`) have no interactive TUI
+	// composer or dialog to parse either.
+	if session.SourceForID(s.ID) == "ps" || s.ExecutionMode != "" {
 		return s
 	}
 	reader := in.screens()
@@ -529,6 +533,13 @@ func richer(a, b session.Session) session.Session {
 	}
 	if out.Assistant == "" {
 		out.Assistant = b.Assistant
+	}
+	if out.ExecutionMode == "" {
+		out.ExecutionMode = b.ExecutionMode
+	}
+	if out.ExecutionMode != "" && out.State == session.StateUnknown && b.State == session.StateWorking {
+		out.State = b.State
+		out.Evidence = b.Evidence
 	}
 	// Only the process row reads a command line, so whichever side of the
 	// merge it arrives on, its persona is kept.

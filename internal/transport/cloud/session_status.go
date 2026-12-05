@@ -27,6 +27,7 @@ type SessionStatus struct {
 	SnapshotGeneration  string `json:"snapshot_generation"`
 	Assistant           string `json:"assistant,omitempty"`
 	Backend             string `json:"backend,omitempty"`
+	ExecutionMode       string `json:"execution_mode,omitempty"`
 	ParentSessionID     string `json:"parent_session_id,omitempty"`
 	MachineScope        bool   `json:"machine_scope,omitempty"`
 	CoordinatorBound    bool   `json:"coordinator_bound,omitempty"`
@@ -63,6 +64,17 @@ type SessionStatus struct {
 	ShellCount *int64 `json:"shell_count,omitempty"`
 }
 
+func projectSessionBackendAndMode(row map[string]any) (string, string) {
+	backend, mode := "", ""
+	if v, _ := row["backend"].(string); v == "tmux" || v == "iterm" || v == "ps" || v == "owned" || v == "claude_remote" {
+		backend = v
+	}
+	if v, _ := row["execution_mode"].(string); v == "codex_review" || v == "codex_exec" || v == "claude_print" {
+		mode = v
+	}
+	return backend, mode
+}
+
 // ProjectSessionStatus copies scalar facts from a full local row, never the
 // row or one of its nested content objects. An unknown carried row has no
 // generation, so a status viewer cannot mistake it for an actionable target.
@@ -80,9 +92,7 @@ func ProjectSessionStatus(machine, id string, row map[string]any, complete bool,
 	if v, _ := row["assistant"].(string); v == "claude" || v == "codex" || v == "antigravity" {
 		out.Assistant = v
 	}
-	if v, _ := row["backend"].(string); v == "tmux" || v == "iterm" || v == "ps" || v == "owned" || v == "claude_remote" {
-		out.Backend = v
-	}
+	out.Backend, out.ExecutionMode = projectSessionBackendAndMode(row)
 	out.MachineScope, _ = row["machine_scope"].(bool)
 	_, out.CoordinatorBound = row["coordinator"].(map[string]any)
 	if v, _ := row["state"].(string); v == "working" || v == "waiting" || v == "idle" || v == "unknown" {

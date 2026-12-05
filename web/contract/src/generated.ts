@@ -11617,6 +11617,17 @@ export interface SessionCoordinatorCommand {
   why?: string
 }
 
+/**
+ * Proven non-interactive CLI invocation kind read from the process command line.
+ * Absent for ordinary interactive assistant sessions.
+ */
+export type SessionExecutionMode =
+    "codex_review"
+  | "codex_exec"
+  | "claude_print"
+
+export const SessionExecutionModeValues: readonly SessionExecutionMode[] = ["codex_review", "codex_exec", "claude_print"] as const
+
 export interface SessionHeavyWork {
   /**
    * The heavy command's declared reason, shown in the Session list and transcript.
@@ -12311,6 +12322,7 @@ export interface SessionRow {
    * or the identity store could not be written. This is not scan.generation.
    */
   execution_generation?: string
+  execution_mode?: SessionExecutionMode
 
   /**
    * Only the Session that started the declared-heavy callback currently holding and
@@ -12569,6 +12581,12 @@ export interface SessionStatus {
    * source is current and its process is pinned by PID and kernel start time.
    */
   execution_generation?: string
+
+  /**
+   * Non-interactive CLI invocation kind read from the process command line. Absent
+   * for interactive sessions.
+   */
+  execution_mode?: string
 
   /**
    * Count of provider-native background agents in failed state when their reading

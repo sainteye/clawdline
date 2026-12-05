@@ -88,7 +88,7 @@ func (p *PS) scan(ctx context.Context, ttys map[string]bool) (session.Inventory,
 		}
 		command := strings.Join(fields[5:], " ")
 
-		assistant := classify(command)
+		assistant, execMode := classifyCommand(command)
 		if assistant == "" && nativeClaudeRemoteExecutable(fields[5]) && claudeRemoteWorker(fields[6:]) {
 			assistant = session.AssistantClaude
 		}
@@ -144,14 +144,19 @@ func (p *PS) scan(ctx context.Context, ttys map[string]bool) (session.Inventory,
 			continue
 		}
 
+		state := session.StateUnknown
+		if execMode != "" {
+			state = session.StateWorking
+		}
 		s := session.Session{
-			ID:        tty,
-			Backend:   session.BackendITerm,
-			TTY:       tty,
-			PID:       pid,
-			Assistant: assistant,
-			State:     session.StateUnknown,
-			Evidence:  session.EvidenceProcess,
+			ID:            tty,
+			Backend:       session.BackendITerm,
+			TTY:           tty,
+			PID:           pid,
+			Assistant:     assistant,
+			ExecutionMode: execMode,
+			State:         state,
+			Evidence:      session.EvidenceProcess,
 		}
 		if assistant == session.AssistantAntigravity {
 			s.Binding = session.BindingNoRecord
@@ -369,15 +374,71 @@ func codexAgents(paths []string, read bool, conversation string, head RolloutHea
 // matches the executable, never the whole line: a grep for "claude" would also
 // match a shell that merely mentions it.
 func classify(command string) session.Assistant {
-	if command == "" {
-		return ""
+	assistant, _ := classifyCommand(command)
+	return assistant
+}
+
+// classifyCommand returns the assistant and, when the process is a proven
+// non-interactive CLI invocation (`codex review`, `codex exec`, `claude -p`),
+// its execution mode.
+func classifyCommand(command string) (session.Assistant, session.ExecutionMode) {
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return "", ""
 	}
-	first := strings.Fields(command)[0]
-	switch path.Base(strings.TrimSuffix(first, ":")) {
+	switch path.Base(strings.TrimSuffix(fields[0], ":")) {
 	case "claude":
-		return session.AssistantClaude
+		return session.AssistantClaude, claudeExecutionMode(fields[1:])
 	case "codex":
-		return session.AssistantCodex
+		return session.AssistantCodex, codexExecutionMode(fields[1:])
+	}
+	return "", ""
+}
+
+func codexExecutionMode(args []string) session.ExecutionMode {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return ""
+		}
+		if codexOptionTakesValue(arg) {
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		switch arg {
+		case "review":
+			return session.ExecutionCodexReview
+		case "exec", "e":
+			return session.ExecutionCodexExec
+		default:
+			return ""
+		}
+	}
+	return ""
+}
+
+func codexOptionTakesValue(arg string) bool {
+	switch arg {
+	case "-c", "--config", "-m", "--model", "-C", "--cd", "-p", "--profile",
+		"-s", "--sandbox", "-a", "--ask-for-approval", "--add-dir",
+		"-i", "--image", "--color", "--output-schema", "-o", "--output-last-message",
+		"--local-provider", "--enable", "--disable":
+		return true
+	}
+	return false
+}
+
+func claudeExecutionMode(args []string) session.ExecutionMode {
+	for _, arg := range args {
+		if arg == "--" {
+			return ""
+		}
+		if arg == "-p" || arg == "--print" {
+			return session.ExecutionClaudePrint
+		}
 	}
 	return ""
 }

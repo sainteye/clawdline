@@ -3,6 +3,7 @@ import type { AssistantSkill, Icon, SessionRow, TranscriptEntry } from "@clawdli
 import { ProjectAssistantShapeValues } from "../../../contract/src/generated.ts"
 import type { ArtifactRef } from "../legacy/images-bridge.js"
 import { menuFingerprint } from "../session/fingerprint.ts"
+import { parseExecutionMode } from "../session/execution-mode-parse.ts"
 import type { MachineSessionProjection, SessionContent, SessionDestination, MachineListPresentation, SessionOlderPage,
   SessionProjectionSource } from "./all-machine-sessions.js"
 import { destinationAvailable, destinationKey } from "./all-machine-sessions.ts"
@@ -187,6 +188,7 @@ function directList(client: StatusClient, machineID: string, reply: unknown, now
         executionGeneration: String(row!.execution_generation) }, state: String(status.state),
       assistant: row!.assistant === "claude" || row!.assistant === "codex" || row!.assistant === "antigravity" || row!.assistant === "grok" ? row!.assistant : before?.assistant,
       backend: row!.backend === "tmux" || row!.backend === "iterm" || row!.backend === "ps" || row!.backend === "owned" || row!.backend === "claude_remote" ? row!.backend : before?.backend,
+      executionMode: parseExecutionMode(status.execution_mode) ?? before?.executionMode,
       parentSessionID: parentSessionID && parentSessionID !== row!.id ? parentSessionID : before?.parentSessionID,
       machineScope: status.machine_scope === true || before?.machineScope === true,
       coordinatorBound: status.coordinator_bound === true || before?.coordinatorBound === true,

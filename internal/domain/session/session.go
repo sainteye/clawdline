@@ -14,6 +14,16 @@ const (
 	BackendClaudeRemote Backend = "claude_remote"
 )
 
+// ExecutionMode identifies a proven non-interactive CLI invocation read from
+// the process command line. Empty means an ordinary interactive session.
+type ExecutionMode string
+
+const (
+	ExecutionCodexReview ExecutionMode = "codex_review"
+	ExecutionCodexExec   ExecutionMode = "codex_exec"
+	ExecutionClaudePrint ExecutionMode = "claude_print"
+)
+
 type Assistant string
 
 const (
@@ -206,10 +216,11 @@ type Session struct {
 	// ExpectedStart pins a close to the process previously verified.
 	ExpectedStart time.Time `json:"-"`
 	// RemoteSessionID is the native bridge address, never a browser-supplied target.
-	RemoteSessionID string    `json:"-"`
-	Assistant       Assistant `json:"assistant,omitempty"`
-	CWD             string    `json:"cwd,omitempty"`
-	Label           string    `json:"label,omitempty"`
+	RemoteSessionID string        `json:"-"`
+	Assistant       Assistant     `json:"assistant,omitempty"`
+	ExecutionMode   ExecutionMode `json:"execution_mode,omitempty"`
+	CWD             string        `json:"cwd,omitempty"`
+	Label           string        `json:"label,omitempty"`
 	// Line is what a working assistant says it is doing — the spinner line,
 	// with its own clock in it. Empty unless the session is working.
 	Line     string   `json:"line,omitempty"`

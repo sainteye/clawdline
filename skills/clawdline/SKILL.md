@@ -10,14 +10,15 @@ description: |
   through a notification; to create, edit, list or delete saved Playbooks; to pair or revoke a Clawdline Cloud browser; or to record this
   session's own finished turn as a delivery receipt — the check that says "delivered, awaiting
   approval" on Clawdline's screen, in any repository Clawdline watches. Triggers include
-  "dispatch a task", "open a child session", "hand this off", "ask the person to choose",
+  "dispatch a task", "open a child session", "ask Codex to review", "ask Claude to review",
+  "code review by Codex", "code review by Claude", "cross-assistant review", "hand this off", "ask the person to choose",
   "edit a Playbook", "create a Playbook", 「編輯 Playbook」「建立 Playbook」,
   "Clawdline Notes", "make Notes", "put this in a Note", 「便條紙」「整理成便條紙」「留便條給我」,
   "pair this browser", `clawdline
   cloud pair`, `/clawdline unify`, "share rules and skills between Claude and Codex", "report my milestone", "record this turn as delivered", "show the user this
-  screenshot", "send me the picture", "show me the screenshot", "send me the video", and 「派任務」「開 child」「交接給下一個 session」「請使用者選擇」「配對瀏覽器」「回報這一輪做完了」
+  screenshot", "send me the picture", "show me the screenshot", "send me the video", and 「派任務」「開 child」「請 Codex 做 code review」「請 Claude 做 code review」「請 Codex 審查」「請 Claude 審查」「跨模型審查」「交接給下一個 session」「請使用者選擇」「配對瀏覽器」「回報這一輪做完了」
   「更新 milestone」「在 Clawdline 上顯示完成」「把這張截圖給他看」「傳圖片給我」「給我看截圖」「截圖給我看」「傳影片給我」 — the
-  person asking to see a picture or a video means sending it through Clawdline, never pasting a local path. Do not use for work this
+  person asking to see a picture or a video means sending it through Clawdline, never pasting a local path, and asking another assistant (Codex, Claude, Gemini) to review, test, or work on a task means dispatching an owned child via `clawdline dispatch`, never running `codex review`, `codex exec`, or `claude -p` directly in a shell. Do not use for work this
   conversation can simply do, or for provider-native subagents. When this session is a Clawdline
   child, the CHILD.md its briefing names governs instead.
 ---
@@ -79,7 +80,9 @@ Which kind of work goes where is a boundary, not a routing detail; the guide nam
 each.
 
 - **Owned child**: a bounded task under this session, which keeps synthesis, integration and
-  landing.
+  landing. When asked to have another assistant (Codex, Claude, Gemini) review, test, or handle a
+  bounded task, dispatch an owned child with `clawdline dispatch` (use `--persona code-reviewer`
+  for reviews) rather than running `codex review`, `codex exec`, or `claude -p` directly in a shell.
 - **Handoff**: continuing or transferring an existing line of work, with its full state.
 - **Detached automation**: unattended work with no root. Never a Root or a feature owner.
 - **Root assignment**: a new, independently owned Root for a new feature. Never faked with a child,

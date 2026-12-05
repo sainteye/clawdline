@@ -22,7 +22,7 @@
 // It does not import the copied modules: the client is handed in, typed by the
 // little of it this file reads, so the rules here run under `node --test`
 // without a page (`relay-reader.test.ts`).
-import type { CarriedWord, CarryTable } from "./carry.js"
+import type { CarriedWord, CarryTable } from "./carry.js"; import { resolveProjectedExecutionMode } from "../session/execution-mode-parse.ts"
 import { readPersonaDisplay } from "./persona-cache.ts"
 import { readWorkV2ItemsRoute } from "./relay-work-read.ts"
 import { readSquadSessionSnapshots } from "./squad-session-snapshots.ts"
@@ -1867,7 +1867,7 @@ export class RelayReader {
         machine_scope: row.machineScope === true, coordinator_bound: row.coordinatorBound === true,
         label: presentation?.title ?? row.destination.sessionID, cwd: presentation?.cwd, project_key: presentation?.projectKey,
         bot_dispatch: presentation?.botDispatch,
-        icon: presentation?.icon, assistant: row.assistant ?? presentation?.assistant, backend: row.backend ?? (presentation?.status?.identity === "protocol" && (presentation.assistant === "antigravity" || presentation.assistant === "grok") ? "owned" : undefined), state: row.state,
+        icon: presentation?.icon, assistant: row.assistant ?? presentation?.assistant, backend: row.backend ?? (presentation?.status?.identity === "protocol" && (presentation.assistant === "antigravity" || presentation.assistant === "grok") ? "owned" : undefined), execution_mode: row.executionMode ?? displayStatus.execution_mode, state: row.state,
         source: { freshness: row.freshness === "current" ? "current" : "unverified",
           observed_at: row.observedAt / 1000 } }
     })
@@ -2039,7 +2039,7 @@ export class RelayReader {
         if (target.machineID !== this.machine || !expected?.has(key) || held.has(key)) continue
         const status = client.statusSnapshots?.get(JSON.stringify([this.machine, target.sessionID])) as
           | { payload?: { snapshot_generation?: unknown; execution_generation?: unknown;
-            machine_id?: unknown; session_id?: unknown; state?: unknown; assistant?: unknown; backend?: unknown;
+            machine_id?: unknown; session_id?: unknown; state?: unknown; assistant?: unknown; backend?: unknown; execution_mode?: unknown;
             parent_session_id?: unknown; last_movement_at?: unknown; last_reply_at?: unknown;
             source?: { freshness?: unknown; observed_at?: unknown } } } | undefined
         const data = status?.payload
@@ -2066,7 +2066,7 @@ export class RelayReader {
           assistant: signedRow ? data?.assistant ?? presentation.assistant : presentation.projection?.assistant ?? presentation.assistant,
           backend: (signedRow ? data?.backend : presentation.projection?.backend) ??
             (presentation.status?.identity === "protocol" && (presentation.assistant === "antigravity" || presentation.assistant === "grok") ? "owned" : undefined),
-          state: signedRow ? data?.state : presentation.status?.state ?? "unknown",
+          state: signedRow ? data?.state : presentation.status?.state ?? "unknown", execution_mode: resolveProjectedExecutionMode(signedRow, data?.execution_mode, presentation.projection?.executionMode, displayStatus.execution_mode),
           ...(signedRow ? statusActivity(data) : {}),
           source: signedRow ? data?.source : { freshness: presentation.projection?.freshness === "current" ? "current" : "unverified",
             observed_at: (presentation.projection?.observedAt ?? this.now()) / 1000 } })
@@ -2080,7 +2080,7 @@ export class RelayReader {
       const presentation = this.options.fleetPresentation?.(target)
       const status = client.statusSnapshots?.get(JSON.stringify([this.machine, target.sessionID])) as
         | { payload?: { snapshot_generation?: unknown; execution_generation?: unknown;
-          machine_id?: unknown; session_id?: unknown; state?: unknown; assistant?: unknown; backend?: unknown;
+          machine_id?: unknown; session_id?: unknown; state?: unknown; assistant?: unknown; backend?: unknown; execution_mode?: unknown;
           parent_session_id?: unknown; last_movement_at?: unknown; last_reply_at?: unknown;
           source?: { freshness?: unknown; observed_at?: unknown } } } | undefined
       const data = status?.payload
@@ -2097,7 +2097,7 @@ export class RelayReader {
           parent_session_id: typeof data.parent_session_id === "string" ? data.parent_session_id : undefined,
           label: presentation.title, cwd: presentation.cwd, project_key: presentation.projectKey, icon: presentation.icon, bot_dispatch: presentation.botDispatch,
           assistant: data.assistant ?? presentation.assistant, backend: data.backend ??
-            (presentation.status?.identity === "protocol" && (presentation.assistant === "antigravity" || presentation.assistant === "grok") ? "owned" : undefined), state: data.state, source: data.source,
+            (presentation.status?.identity === "protocol" && (presentation.assistant === "antigravity" || presentation.assistant === "grok") ? "owned" : undefined), execution_mode: data.execution_mode ?? displayStatus.execution_mode, state: data.state, source: data.source,
           ...statusActivity(data) })
       }
     }

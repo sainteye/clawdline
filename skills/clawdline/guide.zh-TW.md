@@ -711,6 +711,11 @@ GET /v1/orchestrator/inventory?project=<absolute repo path>[&claims=a,b]
 
 owned child 是掛在你底下、範圍有限的 task。**彙整、整合和 landing 都還是你的事。**
 
+當使用者請另一位助理（Codex、Claude 或 Antigravity／Gemini）做 code review、測試或處理範圍有限的任務時，
+一律在這裡派出 owned child（審查請帶 `--persona code-reviewer`），不要直接在 shell 執行 `codex review`、
+`codex exec` 或 `claude -p`。直接執行 CLI 不是 owned child：不會歸屬在 root Session 底下、沒有寫入範圍保護，
+也不會走完成通知流程。
+
 **下面四個步驟，一個指令就做完**，brief 從 stdin 或檔案讀：
 
 ```sh

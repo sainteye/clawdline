@@ -84,6 +84,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 			Persona           string                        `json:"persona,omitempty"`
 			State             contract.SessionState         `json:"state"`
 			WorkState         contract.WorkState            `json:"work_state"`
+			ExecutionMode     contract.SessionExecutionMode `json:"execution_mode,omitempty"`
 			ProviderBlock     string                        `json:"provider_block,omitempty"`
 			WorkNote          string                        `json:"work_note,omitempty"`
 			WorkProvenance    contract.WorkProvenance       `json:"work_provenance,omitempty"`
@@ -130,7 +131,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		for _, row := range snapshot.Sessions {
 			rows = append(rows, presentation{Backend: row.Backend, Assistant: row.Assistant, ID: row.ID, Title: row.Label, CWD: row.CWD, ProjectKey: row.ProjectKey,
 				Icon: row.Icon, ExecutionGeneration: row.ExecutionGeneration, BotDispatch: row.BotDispatch,
-				Status: status{SessionID: row.SessionID, EpicParent: row.EpicParent, Persona: row.Persona, State: row.State, WorkState: row.WorkState, WorkNote: row.WorkNote, ProviderBlock: string(row.ProviderBlock),
+				Status: status{SessionID: row.SessionID, EpicParent: row.EpicParent, Persona: row.Persona, State: row.State, WorkState: row.WorkState, ExecutionMode: row.ExecutionMode, WorkNote: row.WorkNote, ProviderBlock: string(row.ProviderBlock),
 					WorkProvenance: row.WorkProvenance, WorkMovedBy: row.WorkMovedBy,
 					WorkPersonNeeded: row.WorkPersonNeeded, Line: row.Line, Shells: row.Shells, BackgroundReading: row.BackgroundReading, BackgroundOmitted: row.BackgroundOmitted,
 					HeavyWork: row.HeavyWork, Source: row.Source, Activity: row.Activity,
@@ -923,6 +924,7 @@ func (s *Server) sessionRow(in rowInput) sessionRowWire {
 		ExecutionGeneration: in.executionGeneration,
 		TTY:                 item.TTY,
 		Assistant:           contract.Assistant(item.Assistant),
+		ExecutionMode:       contract.SessionExecutionMode(item.ExecutionMode),
 		Label:               in.label,
 		Line:                item.Line,
 		Source:              wireSessionObservation(item, in.inv),
