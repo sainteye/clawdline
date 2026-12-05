@@ -13344,6 +13344,8 @@
   "projectAssistants.fallbackOutcomeInterrupted": "做到一半中斷",
   "projectAssistants.fallbackCarried": "已拿到先前對話的摘要",
   "projectAssistants.fallbackCheckBeforeRetry": "重新送出前，先確認哪些已經做過。",
+  "projectAssistants.savePDF": "儲存為 PDF",
+  "projectAssistants.artifactOpenFailed": "無法開啟文件。請再試一次。",
   "projectFiles.antigravityInstructions": "Antigravity 規則",
   "projectFiles.applicability": "檔案適用範圍；Session 實際脈絡可能不同。",
   "projectFiles.sharedInstructions": "共用規則",

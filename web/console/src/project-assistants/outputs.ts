@@ -237,12 +237,11 @@ export function subscribeArtifactLinks(win:Window=window,doc:Document=document):
 }
 
 const j=JSON.stringify
-/** The same admission as `admitArtifactLink`, for the standalone blob tab
- * `openBrowser` creates, which cannot import this module. The tab's own
- * origin is the console's, so `location.origin` is blocked there too. */
-export const ARTIFACT_TAB_LINK_SCRIPT=`(function(){var T=${j(ARTIFACT_LINK_MESSAGE)},P=${j(ARTIFACT_LINK_KEY_PREFIX)},C=${j(ARTIFACT_CLOUD_ORIGIN)},M=${ARTIFACT_LINK_URL_MAX_BYTES},W=${ARTIFACT_LINK_CLICK_WINDOW_MS},S=${ARTIFACT_LINK_CLOCK_SKEW_MS},I=${ARTIFACT_LINK_MIN_INTERVAL_MS},B=${ARTIFACT_LINK_BURST},BW=${ARTIFACT_LINK_BURST_WINDOW_MS},last=-1/0,st=null;`
+/** The standalone browser document uses the same admission as the console.
+ * Carry the source origin into the exported file, which has no console origin. */
+export const artifactTabLinkScript=(blockedOrigins:readonly string[]=[ARTIFACT_CLOUD_ORIGIN])=>`(function(){var T=${j(ARTIFACT_LINK_MESSAGE)},P=${j(ARTIFACT_LINK_KEY_PREFIX)},O=${j(blockedOrigins)},M=${ARTIFACT_LINK_URL_MAX_BYTES},W=${ARTIFACT_LINK_CLICK_WINDOW_MS},S=${ARTIFACT_LINK_CLOCK_SKEW_MS},I=${ARTIFACT_LINK_MIN_INTERVAL_MS},B=${ARTIFACT_LINK_BURST},BW=${ARTIFACT_LINK_BURST_WINDOW_MS},last=-1/0,st=null;`
 +`function key(f){var s=f.getAttribute("srcdoc")||"";if(s.slice(0,P.length)!==P)return null;var k=s.slice(P.length,P.length+32);return /^[0-9a-f]{32}$/.test(k)&&s.slice(P.length+32,P.length+34)==='">'?k:null}`
-+`function safe(r){if(typeof r!=="string"||r.length>M)return null;r=r.trim();if(!r||/[\\u0000-\\u001f\\u007f]/.test(r))return null;var u;try{u=new URL(r)}catch(_){return null}if(u.protocol!=="http:"&&u.protocol!=="https:")return null;if(u.username||u.password||u.href.length>M)return null;if(u.origin===C||u.origin===location.origin)return null;return u.href}`
++`function safe(r){if(typeof r!=="string"||r.length>M)return null;r=r.trim();if(!r||/[\\u0000-\\u001f\\u007f]/.test(r))return null;var u;try{u=new URL(r)}catch(_){return null}if(u.protocol!=="http:"&&u.protocol!=="https:")return null;if(u.username||u.password||u.href.length>M)return null;if(O.indexOf(u.origin)!==-1||u.origin===location.origin)return null;return u.href}`
 +`addEventListener("message",function(e){var f=document.querySelector("iframe");if(!f||e.source==null||e.source!==f.contentWindow)return;if(document.activeElement!==f||!document.hasFocus())return;if(navigator.userActivation&&!navigator.userActivation.isActive)return;var d=e.data,k=key(f);if(!k||!d||typeof d!=="object"||d.type!==T||d.key!==k)return;if(typeof d.seq!=="number"||!Number.isSafeInteger(d.seq)||d.seq<1||typeof d.at!=="number"||!isFinite(d.at))return;if(!st||st.key!==k)st={key:k,seq:0,opens:[]};if(d.seq<=st.seq)return;st.seq=d.seq;var n=performance.timeOrigin+performance.now();if(n-d.at>W||d.at-n>S)return;var u=safe(d.href);if(!u)return;if(n-last<I)return;st.opens=st.opens.filter(function(t){return n-t<BW});if(st.opens.length>=B)return;last=n;st.opens.push(n);var a=document.createElement("a");a.href=u;a.target="_blank";a.rel="noopener noreferrer";a.click()})})()`
 
 /** The inner frame's link handler. It runs before the artifact's own code,

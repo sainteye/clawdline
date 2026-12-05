@@ -201,12 +201,53 @@ try {
       await run('document.querySelector(".pa-artifact-rename form").requestSubmit()')
       await until('document.querySelector(".pa-artifact-workspace[open] .pa-artifact-heading > span:last-child")?.textContent==="Interactive report"')
     } else assert.equal(await run('document.querySelector(".pa-artifact-rename")'),null,"read-only has no rename control")
-    const before=await send("Target.getTargets")
-    await click(zh?"在瀏覽器開啟":"Open in browser")
-    let opened;const deadline=Date.now()+5000
-    while(!opened){opened=(await send("Target.getTargets")).targetInfos.find(t=>t.type==="page"&&!before.targetInfos.some(b=>b.targetId===t.targetId));assert.ok(Date.now()<deadline);await new Promise(r=>setTimeout(r,50))}
-    const tabSession=await attach(opened.targetId)
-    const evaluate=async(expression)=>{const r=await send("Runtime.evaluate",{expression,returnByValue:true},tabSession);return r.result.value}
+    const openLabel=zh?"在瀏覽器開啟":"Open in browser"
+    const pdfLabel=zh?"儲存為 PDF":"Save as PDF"
+    const openTab=async label=>{
+      const before=await send("Target.getTargets")
+      await click(label)
+      const deadline=Date.now()+5000
+      let opened
+      while(!opened){
+        opened=(await send("Target.getTargets")).targetInfos.find(t=>t.type==="page"&&!before.targetInfos.some(b=>b.targetId===t.targetId))
+        assert.ok(Date.now()<deadline,"No browser tab opened for "+label)
+        if(!opened)await new Promise(r=>setTimeout(r,50))
+      }
+      const tabSession=await attach(opened.targetId)
+      const evaluate=async expression=>{
+        const r=await send("Runtime.evaluate",{expression,returnByValue:true},tabSession)
+        return r.result.value
+      }
+      return {before,opened,tabSession,evaluate}
+    }
+    if((mode==="local"&&zh)||(mode==="cloud"&&!zh)){
+      await run('window.webkit={messageHandlers:{shellOpenArtifact:{postMessage:async body=>{window.openedArtifact=body;return true}}}}')
+      await click(openLabel)
+      assert.equal(await run('window.openedArtifact?.html?.includes("iframe")'),true,"the desktop App receives a browser document instead of an internal URL")
+      await click(pdfLabel)
+      assert.equal(await run('new DOMParser().parseFromString(window.openedArtifact.html,"text/html").querySelector("table")?.textContent.includes("測試表格")'),true)
+      await run('delete window.openedArtifact;window.webkit.messageHandlers.shellOpenArtifact.postMessage=async()=>false')
+      await click(openLabel)
+      const failure=zh?"無法開啟文件。請再試一次。":"Could not open the document. Try again."
+      await until('document.querySelector(".pa-artifact-workspace [role=alert]")?.textContent==='+JSON.stringify(failure))
+      await run('delete window.webkit')
+      const pdf=await openTab(pdfLabel)
+      const loaded=Date.now()+5000
+      while(await pdf.evaluate('document.readyState!=="complete"||!document.querySelector("h1")')){
+        assert.ok(Date.now()<loaded,"print document loads as a complete page")
+        await new Promise(r=>setTimeout(r,50))
+      }
+      assert.equal(await pdf.evaluate('document.title'),"Interactive report")
+      assert.equal(await pdf.evaluate('window.opener===null&&document.querySelector("#isolation")?.textContent===""'),true)
+      const {data}=await send("Page.printToPDF",{printBackground:true},pdf.tabSession)
+      assert.equal(protocolEvents.some(event=>event.sessionId===pdf.tabSession&&event.method==="Log.entryAdded"&&event.params.entry.text.includes("Content Security Policy")),false,"the browser admits the trusted print script")
+      const bytes=Buffer.from(data,"base64")
+      assert.ok(bytes.subarray(0,5).equals(Buffer.from("%PDF-")))
+      assert.match(bytes.toString("latin1"),/\/Count 2\b/,"the document's print styles create two PDF pages")
+      await writeFile(path.join(artifacts,`artifact-${lang}.pdf`),bytes)
+      await send("Target.closeTarget",{targetId:pdf.opened.targetId})
+    }
+    const {before,opened,tabSession,evaluate}=await openTab(openLabel)
     assert.equal(await evaluate('window.opener===null'),true)
     assert.equal(await evaluate('document.querySelector("iframe").getAttribute("sandbox")'),"allow-scripts")
     let tree;const frameDeadline=Date.now()+5000

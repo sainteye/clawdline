@@ -436,6 +436,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     // and the new one finds the port held. Only that one daemon, by its
     // pid — Daemon.swift says why none other.
     func applicationWillTerminate(_ note: Notification) {
+        ArtifactBrowser.clearExports()
         pairing.stop()
         ComputerOverlay.shared.stop()
         shellLog("quit: daemon \(daemon.stop())")
@@ -498,6 +499,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         content.add(WeakMessageHandler(self), name: "shellRestartApp")
         content.add(WeakMessageHandler(self), name: "shellCloudPair")
         content.add(WeakMessageHandler(self), name: "shellOpenArtifactLink")
+        content.addScriptMessageHandler(ArtifactBrowser(trustedOrigin: home), contentWorld: .page, name: ArtifactBrowser.name)
         // Local Settings uses the same native confirmations as Cloud. Each
         // view's handler trusts only its own origin, including the local port.
         content.addScriptMessageHandler(

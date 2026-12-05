@@ -73,7 +73,7 @@ func libraryUIFixture(t *testing.T) *paServerFixture {
 		t.Fatal(err)
 	}
 	outputs := store.Outputs{Dir: root}
-	for _, entry := range []struct{ id, name, content, artifact string }{{"file", "result.bin", string(make([]byte, 384*1024+4)), ""}, {"artifact-v1", "First version", "<h1>First version</h1>", "library-artifact"}, {"artifact-v2", "Interactive report", outputFixtureHTML, "library-artifact"}} {
+	for _, entry := range []struct{ id, name, content, artifact string }{{"file", "result.bin", string(make([]byte, 384*1024+4)), ""}, {"artifact-v1", "First version", "<h1>First version</h1>", "library-artifact"}, {"artifact-v2", "Interactive report", outputFixtureHTML + `<h2 style="break-before:page">第二頁 · Second page</h2><table><tr><th>項目</th><th>金額</th></tr><tr><td>測試表格</td><td>1,234</td></tr></table>`, "library-artifact"}} {
 		path := filepath.Join(f.project, entry.id)
 		if err = os.WriteFile(path, []byte(entry.content), 0600); err != nil {
 			t.Fatal(err)

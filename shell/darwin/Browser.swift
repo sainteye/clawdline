@@ -464,6 +464,8 @@ final class CloudWeb: NSObject, WKNavigationDelegate, WKUIDelegate {
             CloudPairAgent(), contentWorld: .page, name: CloudPairAgent.name)
         config.userContentController.addScriptMessageHandler(
             CloudPairLocal(), contentWorld: .page, name: CloudPairLocal.name)
+        config.userContentController.addScriptMessageHandler(
+            ArtifactBrowser(trustedOrigin: cloudHome), contentWorld: .page, name: ArtifactBrowser.name)
         // Cloud's page names the device it registers from the user agent
         // (`cloudViewerDeviceMetadata`). This token is how it tells this
         // tab from Safari on the same Mac, so the console's setup progress

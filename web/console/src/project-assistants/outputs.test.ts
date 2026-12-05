@@ -2,7 +2,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import type * as W from "@clawdline/contract"
 import type {SourceClient} from "./client"
-import {ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,ARTIFACT_TAB_LINK_SCRIPT,INLINE_IMAGE_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,inlineImageType,loadOutput,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
+import {ARTIFACT_CSP,ARTIFACT_LINK_MESSAGE,ARTIFACT_LINK_URL_MAX_BYTES,artifactTabLinkScript,INLINE_IMAGE_BYTES,admitArtifactLink,artifactFrame,artifactFrameLinkKey,artifactListedLink,inlineImageType,loadOutput,newArtifactLinkGate,openExternalArtifactLink,outputMetadata,safeArtifactLinkURL,sniffImageBlob,sniffImageBytes,stripArtifactReferrerPolicy,subscribeArtifactLinks} from "./outputs.ts"
 import {errorCode} from "./client.ts"
 
 const key={machine_id:"machine",bot_id:"bot"},q:W.ProjectAssistantOutputRequest={key,conversation_id:"chat",message_id:"message",id:"output",artifact_id:"",offset:0}
@@ -198,7 +198,7 @@ function runHostGate(steps:Step[]):string[] {
   return opened
 }
 
-/** Runs ARTIFACT_TAB_LINK_SCRIPT, the blob tab's copy of the gate, against
+/** Runs the exported tab's copy of the gate, against
  * fakes of the globals it reads. */
 function runTabGate(steps:Step[]):string[] {
   const opened:string[]=[],frameWin={},frame={contentWindow:frameWin,getAttribute:()=>artifactFrame("<p>report</p>",false,KEY)}
@@ -210,7 +210,7 @@ function runTabGate(steps:Step[]):string[] {
     createElement:()=>{const a={href:"",target:"",rel:"",click(){assert.equal(a.target,"_blank");assert.equal(a.rel,"noopener noreferrer");opened.push(a.href)}};return a},
   }
   const nav={get userActivation(){return state.userActive===undefined?undefined:{isActive:state.userActive}}}
-  new Function("addEventListener","document","navigator","performance","location","URL",ARTIFACT_TAB_LINK_SCRIPT)(
+  new Function("addEventListener","document","navigator","performance","location","URL",artifactTabLinkScript())(
     (name:string,fn:(e:unknown)=>void)=>{assert.equal(name,"message");listener=fn},doc,nav,{timeOrigin:0,now:()=>clock},{origin:consoleOrigin},URL)
   for(const s of steps){
     clock=s.now;state={focused:s.focused??true,userActive:s.userActive}

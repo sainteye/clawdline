@@ -603,14 +603,16 @@ navigation permission. The trusted outer frame's policy also blocks navigation
 of the inner frame. Inline CSS and JavaScript can provide local interaction.
 Links inside the document do not navigate the frame; **Open a link** offers its
 HTTP, HTTPS and mail links as explicit app-owned clicks. **Save as HTML** exports
-the original verified bytes. **Open in browser** opens a trusted local Blob
-document containing the same two sandboxed opaque-origin frames, with no opener;
-it does not open the raw HTML with application-origin privileges. The new tab is
-an offline copy of bytes already read, not a live authenticated view. This adds
-no public links or automatic publishing. All library transfers expose progress,
-cancel and a failure code with explicit retry. Picture reads use their existing
-single-response protocol and report completion after verification; they do not
-claim byte-by-byte streaming progress. Read-only devices can read and download.
+the original verified bytes. **Open in browser** opens the verified HTML in a
+standalone viewer with the same two sandboxed frames and no opener. A browser
+opens a Blob tab, while the macOS app hands a private temporary copy to the
+default browser and clears its copies on quit. **Save as PDF** opens the browser's
+print dialog for the document's static markup, using its print styles and page
+breaks. Select the browser's PDF destination to save it. All library transfers
+expose progress, cancel and a failure code with explicit retry. Picture reads use
+their existing single-response protocol and report completion after verification;
+they do not claim byte-by-byte streaming progress. Read-only devices can read and
+download.
 On API 78 or newer, **Rename artifact** in the viewer edits the display title.
 The human command uses the captured source, full conversation fence, expected
 publication ID and title revision. Names are trimmed and use the existing

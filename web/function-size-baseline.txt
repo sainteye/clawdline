@@ -74,7 +74,7 @@ web/console/src/project-assistants/ChatRows.tsx	ChatRows	85	48
 web/console/src/project-assistants/GroupRoom.tsx	GroupRoom	280	76
 web/console/src/project-assistants/ImageViewer.tsx	useImageZoom	170	45
 web/console/src/project-assistants/MessageReactions.tsx	MessageReactions	120	39
-web/console/src/project-assistants/OutputViewer.tsx	OutputViewer	123	39
+web/console/src/project-assistants/OutputViewer.tsx	OutputViewer	105	39
 web/console/src/project-assistants/PaMenu.tsx	PaMenu	110	29
 web/console/src/project-assistants/Routines.tsx	RoutinePanel	224	86
 web/console/src/project-assistants/fixtures.ts	fixtureSource	476	122

@@ -8,7 +8,8 @@ import type {SourceClient} from "./client"
 import {errorCode} from "./client"
 import {catalogWord} from "../catalog"
 import {DOCUMENT_MAX_BYTES} from "../legacy/js/net/document-links.js"
-import {ARTIFACT_CSP,ARTIFACT_TAB_LINK_SCRIPT,artifactFrame,artifactListedLink,loadOutput,sniffImageBlob,subscribeArtifactLinks} from "./outputs"
+import {artifactListedLink,loadOutput,sniffImageBlob,subscribeArtifactLinks} from "./outputs"
+import {openArtifactTab} from "./artifact-export"
 import {loadInput} from "./inputs"
 import type {LibraryItem} from "./library-items"
 import type {Words} from "./words"
@@ -39,19 +40,6 @@ function previewObjectURL(blob:Blob,pictureType:string,isPDF:boolean):string {
 function LibraryPicture({url,alt}:{url:string;alt:string}) {
   const [broken,setBroken]=useState(false)
   return broken?null:<img className="pa-library-picture" alt={alt} src={url} onError={()=>setBroken(true)}/>
-}
-
-function artifactReferrerMeta(shell:Document):HTMLMetaElement {
-  const meta=shell.createElement("meta")
-  meta.name="referrer"
-  meta.content="no-referrer"
-  return meta
-}
-
-function artifactTabLinkScript(shell:Document):HTMLScriptElement {
-  const script=shell.createElement("script")
-  script.textContent=ARTIFACT_TAB_LINK_SCRIPT
-  return script
 }
 
 /** Shared transfer/view UI for chat outputs and every library item. */
@@ -109,21 +97,15 @@ export function OutputViewer({item,source,w,onClose,onRenamed,onResolved,artifac
     return()=>{control.abort();clearInterval(timer);if(previewURL)URL.revokeObjectURL(previewURL)}
   },[source,kind,content,pdf,markdownFile,attempt])
   const save=()=>{if(!value||source.current?.()===false)return;const url=URL.createObjectURL(value.blob),a=document.createElement("a");a.href=url;a.download=value.name.replace(/[\/\\]/g,"_")+(artifact?".html":"");a.click();setTimeout(()=>URL.revokeObjectURL(url),0)}
-  const openBrowser=()=>{
-    if(!value||!artifact||source.current?.()===false)return
-    // Untrusted HTML stays in TWO sandboxed opaque frames in the new tab too.
-    const shell=document.implementation.createHTMLDocument(value.name),policy=shell.createElement("meta"),frame=shell.createElement("iframe")
-    policy.httpEquiv="Content-Security-Policy";policy.content=ARTIFACT_CSP;shell.head.append(policy,artifactReferrerMeta(shell))
-    const style=shell.createElement("style");style.textContent="html,body,iframe{margin:0;width:100%;height:100%;border:0}";shell.head.append(style)
-    frame.setAttribute("sandbox","allow-scripts");frame.referrerPolicy="no-referrer";frame.title=value.name;frame.srcdoc=artifactFrame(value.html);shell.body.append(frame,artifactTabLinkScript(shell))
-    const url=URL.createObjectURL(new Blob(["<!doctype html>"+shell.documentElement.outerHTML],{type:"text/html"}));tabURLs.current.push(url)
-    const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.click()
+  const openTab=async(print:boolean)=>{
+    if(!value||!artifact||source.current?.()===false)return false
+    return openArtifactTab(value.name,value.html,print,tabURLs.current)
   }
   const loading=!value&&!error&&!cancelled&&<><p role="status">{pdf?w.openingPDF:w.openingOutput}{progress>0&&` ${progress}%`}</p>{!pdf&&<button type="button" onClick={()=>{active.current?.abort();setCancelled(true)}}>{tr("libraryCancel")}</button>}</>
   const unavailable=cancelled?<p role="status">{tr("libraryCancelled")} <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></p>:
     error?<p role="alert">{w.outputFailed} ({error}) <button type="button" onClick={()=>setAttempt(n=>n+1)}>{w.retry}</button></p>:null
   if(artifact)return <ArtifactWorkspace name={value?.name??name} message={message} html={value?.html} links={value?.links??[]}
-    w={w} access={artifactComposer} onClose={onClose} save={save} openBrowser={openBrowser} refresh={()=>setAttempt(n=>n+1)}
+    w={w} access={artifactComposer} onClose={onClose} save={save} openTab={openTab} refresh={()=>setAttempt(n=>n+1)}
     rename={value?.output&&source.renameArtifact&&source.canRenameArtifact?.()===true?<ArtifactRename titleIcon={<ArtifactIcon size={17}/>} source={source} message={message} output={value.output} w={w} onRenamed={()=>{setAttempt(n=>n+1);onRenamed?.()}}/>:undefined}
     state={loading||unavailable}/>
   return <div className="pa-output-scrim" {...backdrop}><div ref={panel} className="pa-output-overlay" data-markdown={markdownFile||undefined} role="dialog" aria-modal="true" aria-label={value?.name??name}>
