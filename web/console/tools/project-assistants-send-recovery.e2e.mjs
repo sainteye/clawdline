@@ -9,6 +9,7 @@
  *
  *   PLAYWRIGHT_MODULE=<module> SEND_RECOVERY_ARTIFACTS=<dir> node tools/project-assistants-send-recovery.e2e.mjs
  *   SEND_RECOVERY_SOURCE=<other web/console/src> ...   # run the same steps against a baseline tree
+ *   ... --mention-recovery                             # verify @ chips through send and retry
  *   ... --serve-only                                    # print the URL and keep serving
  *   SEND_RECOVERY_URL=<served URL> SEND_RECOVERY_TAB=<tab> ... # drive a tab this Session already opened
  *     on that server (after a daemon restart, a tab the script opened was
@@ -34,6 +35,7 @@ const src = path.resolve(process.env.SEND_RECOVERY_SOURCE ?? path.join(here, "..
 const artifacts = process.env.SEND_RECOVERY_ARTIFACTS
 const legacy = process.argv.includes("--legacy")
 const readRecovery = process.argv.includes("--read-recovery")
+const mentionRecovery = process.argv.includes("--mention-recovery")
 const refuseLegacyStorage = legacy && process.argv.includes("--refuse-storage")
 const language = process.env.SEND_RECOVERY_LANG === "zh-Hant" ? "zh-Hant" : "en"
 const query = "?lang=" + language + (legacy ? "&legacy=1" : "") + (refuseLegacyStorage ? "&refuse-storage=1" : "")
@@ -60,6 +62,7 @@ export function mountFixture() {
   const turns = [], receipts = new Map()
   let readFault = ""
   let delayedMessage = ""
+  let responseGate
   const persisted = (() => { try { return JSON.parse(sessionStorage.getItem("send-recovery.synthetic-source") ?? "null") } catch { return null } })()
   const state = { mode: "normal", sends: 0, transported: [], exports: 0, revokeSend: false, admitted: [], pending: null, ...(persisted ?? {}) }
   const persist = () => sessionStorage.setItem("send-recovery.synthetic-source", JSON.stringify({ mode: state.mode, sends: state.sends, transported: state.transported, exports: state.exports, admitted: state.admitted, pending: state.pending }))
@@ -111,6 +114,7 @@ export function mountFixture() {
         const request = JSON.parse(init.body)
         state.sends++; state.transported.push(request.command.idempotency_key)
         const mode = state.mode; state.mode = "normal"; persist()
+        if (responseGate) await responseGate
         if (mode === "missing") { state.pending = request; persist(); lose() }
         // The source's typed answer for a send it certainly did not admit: no receipt, no message.
         if (mode === "refuse") return refusal({contract_version:"project-assistants.v1",error:{code:"pa_capacity_full",field:"owned_cleanup",retry_after_seconds:0}})
@@ -194,7 +198,7 @@ export function mountFixture() {
       React.createElement("output", { "aria-label": "Transport log" }, "account=" + account + " grants=" + sources.length + " mode=" + (state.revokeSend ? "revoke-before" : state.mode) + " sends=" + state.sends + " exports=" + state.exports + " keys=" + state.transported.join(",")),
       // The composer's value is not page text; report it for the reader.
       React.createElement("output", { "aria-label": "Composer state" }, (() => { const box = document.querySelector(".pa-composer textarea"); return box ? "composer=" + (box.disabled ? "locked" : "editable") + " draft=[" + box.value + "]" : "composer=absent" })()))),
-    React.createElement("main", { className: "pa-main" }, shown && summary ? React.createElement(Chat, { key: account + generation, summary, source, current, accountKey: account, readerID: "fixture-reader", view, w, language, onBack: () => {}, onBotChanged: () => {} }) : React.createElement("p", null, "Chat closed"))))
+    React.createElement("main", { className: "pa-main" }, shown && summary ? React.createElement(Chat, { key: account + generation, summary, source, current, roster: fixture.bots, accountKey: account, readerID: "fixture-reader", view, w, language, onBack: () => {}, onBotChanged: () => {} }) : React.createElement("p", null, "Chat closed"))))
   // Observe every DOM publication, including the first validated snapshot.
   const observation = document.createElement("output"); observation.id = "legacy-observation"; document.body.append(observation)
   let unsafeLegacyFrames = 0
@@ -208,7 +212,7 @@ export function mountFixture() {
     document.querySelector("#legacy-observation")?.replaceChildren(document.createTextNode(
       "unsafe-legacy-frames=" + unsafeLegacyFrames + " legacy-transcript=" + copies(transcript) + " legacy-footer=" + copies(footer)))
   }).observe(document.getElementById("fixture"), { childList: true, subtree: true, attributes: true })
-  window.sendRecovery = { state, view, turns }
+  window.sendRecovery = { state, view, turns, holdResponse: () => { responseGate = new Promise(resolve => { window.sendRecovery.releaseResponse = resolve }) } }
   // The source's own records outlive the page; the console's do not, except what it journaled.
   const replay = async () => { for (const request of state.admitted) await admit(request, new AbortController().signal) }
   replay().then(() => source.status(new AbortController().signal)).then(() => fixture.list({ machine_id: "studio", query: "", cursor: "", page_size: 100 }, new AbortController().signal)).then(page => { summary = page.items[0]; paint() })
@@ -251,7 +255,50 @@ const typeDraft = async text => { click("Message"); await settle(200); browser(.
 const results = []
 const record = (name, detail) => { results.push({ name, ...detail }); console.log("✔", name) }
 
-if (readRecovery) {
+if (mentionRecovery) {
+  const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href)
+  const engine = await chromium.launch({headless:true,executablePath:process.env.CHROME,args:["--disable-features=OmniboxEverywhere"]})
+  try {
+    const context = await engine.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
+    await context.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort())
+    const page = await context.newPage()
+    await page.goto(origin+"/?lang="+language+"&compact=1")
+    const zh=language==="zh-Hant", button=name=>page.getByRole("button",{name,exact:true})
+    const draft=page.locator(".pa-composer textarea"), send=button(zh?"傳送訊息":"Send message")
+    const assertMention=async bubble=>{
+      const chip=bubble.locator(".pa-mention-chip")
+      await chip.waitFor({timeout:5000})
+      assert.equal(await chip.textContent(),"@Code review")
+      assert.equal((await bubble.locator("p").first().textContent()).trim(),"Please @Code review")
+    }
+    await page.getByText("Test controls",{exact:true}).click()
+    await button("Test: next send leaves no receipt").click()
+    await page.getByText("Test controls",{exact:true}).click()
+    await page.evaluate(()=>window.sendRecovery.holdResponse())
+    await draft.fill("Please @Code")
+    await page.getByRole("option",{name:/Code review/}).click()
+    assert.equal(await draft.inputValue(),"Please @Code review ")
+    await send.click()
+    await assertMention(page.locator(".pa-sending"))
+    await page.evaluate(()=>window.sendRecovery.releaseResponse())
+    const pending=page.locator(".pa-unsent")
+    const retry=pending.getByRole("button",{name:zh?"重試送出":"Retry sending",exact:true})
+    await retry.waitFor()
+    await assertMention(pending)
+    await retry.click()
+    const posted=page.locator(".pa-chat-scroll [data-message-id]").filter({hasText:"Please @Code review"})
+    await assertMention(posted)
+    const state=await page.evaluate(()=>window.sendRecovery.state)
+    assert.equal(state.sends,2)
+    assert.equal(state.transported[0],state.transported[1])
+    assert.equal(state.admitted[0].text.trim(),"Please @[Code review](bot:bot-1)")
+    record("a Bot mention keeps its chip while sending, awaiting retry, and in history",{sends:2})
+    await writeFile(path.join(artifacts,"send-recovery-browser-steps.json"),JSON.stringify({language,results},null,2))
+  } finally {
+    await engine.close()
+    if (server.listening) await new Promise(resolve=>server.close(resolve))
+  }
+} else if (readRecovery) {
   try {
     const module=process.env.PLAYWRIGHT_MODULE
     if (!module) throw new Error("Set PLAYWRIGHT_MODULE for the isolated mobile read recovery case")

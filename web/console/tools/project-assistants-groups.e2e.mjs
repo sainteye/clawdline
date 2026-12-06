@@ -35,6 +35,7 @@ const carried=${JSON.stringify(words)};
 const relay={machineDescriptor:()=>({machine:{commands:carried}}),_machineRequest:async(_,word,fields)=>await(await fetch("/relay/"+word,{method:"POST",body:JSON.stringify(fields)})).json(),_machineRequestAs:async(id,_,word,fields)=>await(await fetch("/relay/"+word,{method:"POST",body:JSON.stringify(fields),headers:{"Idempotency-Key":id}})).json()};
 const source=new ProjectAssistantSourceClient(grant,mode==="cloud"?capturedAssistantRelayFetch("machine",()=>relay,carried):(input,init)=>fetch("/proxy/"+mode+input,init),()=>grant);
 const readGroup=source.groupHistory.bind(source);window.fixtureReadAttempts=0;source.groupHistory=async(...args)=>{window.fixtureReadAttempts++;if(window.fixtureReadFailure)throw {error:{code:"pa_offline"}};return readGroup(...args)};
+const sendGroup=source.sendGroup.bind(source);source.sendGroup=async(...args)=>{await window.fixtureSendGate;return sendGroup(...args)};
 await source.status(new AbortController().signal);const page=await source.list({machine_id:"machine",cursor:"",query:"",page_size:100},new AbortController().signal);
 createRoot(document.getElementById("app")).render(<div className="project-assistants pa-shell"><BotRoster sources={[source]} groupsItems={page.items} items={page.items.filter(item=>!item.bot.hidden)} machines={["machine"]} selected={null} query="" onQuery={()=>{}} machine="" onMachine={()=>{}} onSelect={()=>{}} onClose={()=>{}} w={words(language)} language={language} loading={false} errors={[]} projectNames={new Map([[JSON.stringify(["machine","project"]),"Synthetic Project"],[JSON.stringify(["machine","other"]),"Other Project"],[JSON.stringify(["machine","empty"]),"Empty Project"],[JSON.stringify(["machine","hidden-only"]),"Hidden-only Project"]])}/><main className="pa-main"/></div>);
 `,resolveDir:root,loader:"tsx"},bundle:true,write:false,outfile:"groups.js",format:"esm",target:"es2022",platform:"browser",jsx:"automatic",plugins:process.env.BOTS_ROOM_BASELINE?[{name:"recorded-room-baseline",setup(plugin){plugin.onLoad({filter:/project-assistants\/(GroupRoom\.tsx|styles\.css)$/},args=>({contents:execFileSync("git",["show",process.env.BOTS_ROOM_BASELINE+":"+path.relative(path.resolve(root,"../.."),args.path)],{cwd:path.resolve(root,"../.."),encoding:"utf8"}),loader:args.path.endsWith(".css")?"css":"tsx",resolveDir:path.dirname(args.path)}))}}]:[],define:{"process.env.NODE_ENV":'"development"'}})
@@ -164,7 +165,7 @@ try{
   }else{
   for(const [mode,lang,width,height]of [["local","en",1280,800],["local","zh-Hant",390,844],["cloud","en",1280,800],["cloud","zh-Hant",390,844]]){
     const {targetId,sessionId}=await open(mode,lang,width,height),zh=lang==="zh-Hant",name=`Review ${mode} ${lang}`
-    const copy=zh?{save:"儲存",edit:"編輯群組",send:"傳送",stop:"停止群組",remove:"刪除群組",confirm:"確認刪除群組"}:{save:"Save",edit:"Edit group",send:"Send",stop:"Stop group",remove:"Delete group",confirm:"Confirm group deletion"}
+    const copy=zh?{save:"儲存",edit:"編輯群組",send:"傳送訊息",stop:"停止群組",remove:"刪除群組",confirm:"確認刪除群組"}:{save:"Save",edit:"Edit group",send:"Send message",stop:"Stop group",remove:"Delete group",confirm:"Confirm group deletion"}
     await openGroupCreator(sessionId,zh)
     await until(sessionId,"!!document.querySelector('dialog[open] .pa-group-name')");await fill(sessionId,"dialog[open] .pa-group-name",name)
     assert.equal(await evaluate(sessionId,"[...document.querySelectorAll('dialog[open] .pa-group-candidate,dialog[open] .pa-group-member-row')].some(e=>e.textContent.includes('Stranger'))"),false,"another Project was offered as a room member")
@@ -193,18 +194,24 @@ try{
     const authors=await evaluate(sessionId,"[...document.querySelectorAll('[data-room-seq] strong')].map(e=>e.textContent)");assert.ok(authors.includes("Alice")&&authors.includes("Bob"),authors)
     assert.equal(await evaluate(sessionId,"document.documentElement.scrollWidth>innerWidth"),false,"room widened the page")
     const shot=await send("Page.captureScreenshot",{format:"png"},sessionId);await writeFile(path.join(artifacts,`group-${mode}-${lang}.png`),Buffer.from(shot.data,"base64"))
-    // Keyboard and real touch pick the same full member name. A pick does
-    // not send; a subsequent Enter sends one command to the source.
+    // Keyboard and real touch pick the same full member name. Only the
+    // explicit send should reach the source.
     const sends=()=>traffic.filter(row=>row.method!=="GET"&&(row.word==="project-assistants.group-send"||row.path.endsWith("/messages")))
     const prior=sends().length
     await fill(sessionId,"[role=dialog] textarea","@")
-    await until(sessionId,"document.querySelectorAll('.pa-room-mentions [role=option]').length===2")
-    if(width<600)await hit(sessionId,".pa-room-mentions [role=option]:nth-child(2)",true)
+    await until(sessionId,"document.querySelectorAll('.pa-mention-list [role=option]').length===2")
+    if(width<600)await hit(sessionId,".pa-mention-list [role=option]:last-child",true)
     else{await key(sessionId,"ArrowDown");await key(sessionId,"Tab")}
     await until(sessionId,"document.querySelector('[role=dialog] textarea').value==='@Bob '")
     assert.equal(sends().length,prior,"picking a mention sent a message")
-    await key(sessionId,"Enter")
+    await evaluate(sessionId,"void(window.fixtureSendGate=new Promise(resolve=>{window.fixtureReleaseSend=resolve}))")
+    if(width<600)await click(sessionId,copy.send)
+    else await key(sessionId,"Enter")
+    await until(sessionId,"document.querySelector('.pa-sending .pa-mention-chip')?.textContent==='@Bob'")
+    await evaluate(sessionId,"window.fixtureReleaseSend()")
     await until(sessionId,`document.querySelectorAll('[data-room-seq]').length===5`)
+    assert.equal(await evaluate(sessionId,"document.querySelector('[data-room-seq] .pa-mention-chip')?.textContent"),"@Bob")
+    assert.equal(sends().at(-1).body.text.trim(),"@Bob")
     assert.equal(sends().length,prior+1)
     const bobLine=await evaluate(sessionId,"[...document.querySelectorAll('[data-room-seq]')].filter(row=>row.querySelector('.pa-room-author strong')?.textContent==='Bob').at(-1).dataset.roomSeq")
     await hit(sessionId,`[data-room-seq="${bobLine}"] .pa-message-more`)
@@ -228,7 +235,9 @@ try{
     await evaluate(sessionId,"[...document.querySelectorAll('dialog[open] li.pa-group-member-row')].find(e=>e.querySelector('span:not([class])').textContent.trim()==='Bob').querySelector('.pa-group-row-icon').click()")
     await click(sessionId,copy.save);await until(sessionId,`document.querySelector('.pa-room-identity strong')?.textContent===${JSON.stringify(name+" changed")}`)
     await click(sessionId,zh?"更多動作":"More actions");await click(sessionId,copy.stop);await until(sessionId,"!!document.querySelector('[role=dialog] textarea:not(:disabled)')")
-    await click(sessionId,zh?"更多動作":"More actions");await click(sessionId,copy.remove);await click(sessionId,copy.confirm);await until(sessionId,"!document.querySelector('[role=dialog]')")
+    await click(sessionId,zh?"更多動作":"More actions")
+    await until(sessionId,`[...document.querySelectorAll('.pa-room-layout [role=menu]:not([inert]) button:not(:disabled)')].some(button=>button.textContent.trim()===${JSON.stringify(copy.remove)})`)
+    await click(sessionId,copy.remove);await click(sessionId,copy.confirm);await until(sessionId,"!document.querySelector('[role=dialog]')")
     results.push({mode,lang,width,create:true,send:true,authors,edit:true,stop:true,delete:true,roomBounds:bounds,actualWorkers:workers,keyboardMention:width>=600,touchMention:width<600,quoteSeq:Number(bobLine),quoteAuthor:"Bob",memberPanelDraftRetained:true,modelRequests:0});await send("Target.closeTarget",{targetId})
   }
   // A real saved room can be read from a read-only source; no action leaves it.

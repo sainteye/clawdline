@@ -16,7 +16,7 @@ import { draftGroupMentions } from "./group-mentions"
 import { Composer } from "./Composer"
 import { botMentionToken, decodeBotMentions } from "./bot-mentions"
 import type { BotMentionCandidate } from "./BotMentionField"
-import { GroupMessageText } from "./GroupMessageText"
+import { GroupMessageText, GroupPersonMessageText } from "./GroupMessageText"
 import { GroupMemberOutcome, showGroupMemberOutcome } from "./GroupMemberOutcome"
 import { GroupMessageRow } from "./GroupMessageRow"
 import { useMessageArrivals } from "./message-arrivals"
@@ -274,7 +274,10 @@ export function GroupRoom({source,current,group:initial,bots,projectNames,onClos
       {outcomes.map(outcome=><GroupMemberOutcome key={outcome.turn_id} outcome={outcome} w={w}/>)}
       {!lines.length&&!sending&&<p role="status">{page?groupWord("groupEmpty"):error?groupFailure(error):w.chatLoading}</p>}
       {sending&&<article key={sending.command.idempotency_key} data-local-entrance className="pa-room-message pa-room-person pa-sending" aria-live="polite">
-        {!lines.some(line=>line.kind==="person"&&line.seq>sentAfter.current&&line.text===sending.text)&&<div className="pa-room-bubble">{(sending.images?.length??0)>0&&<div className="pa-message-pictures">{sending.images!.map((url,index)=><img key={index} src={url} alt={w.picture}/>)}</div>}{sending.text}</div>}
+        {!lines.some(line=>line.kind==="person"&&line.seq>sentAfter.current&&line.text===sending.text)&&<div className="pa-room-bubble">
+          {(sending.images?.length??0)>0&&<div className="pa-message-pictures">{sending.images!.map((url,index)=><img key={index} src={url} alt={w.picture}/>)}</div>}
+          {sending.text&&<GroupPersonMessageText text={sending.text} mentions={markDraft(sending.text)} members={candidates}/>}
+        </div>}
         <small><span className="pa-send-spinner" aria-hidden="true"/>{groupWord("groupWorking")}</small>
       </article>}
     </div></div>

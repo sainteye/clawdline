@@ -11,8 +11,8 @@ export function sourceGroupMentions(mentions:readonly {start:number;end:number;m
 /** What the draft would ask, read as the source's mentions() reads it
  * (internal/domain/projectassistant/groups.go): @handle where handle is the
  * name, the name without spaces, or its first word, not followed by more of a
- * Latin word. Only the draft's highlight uses it. testdata/room-mentions.json
- * holds the cases both readings must agree on. */
+ * Latin word. The draft and provisional bubble use it until the source returns
+ * the recorded spans. testdata/room-mentions.json holds the shared cases. */
 export function draftGroupMentions(text:string,members:readonly {id:string;name:string}[],author?:string):GroupMentionSpan[] {
   const out:GroupMentionSpan[]=[]
   const add=(handle:string,id:string)=>{for(const [start,end] of spans(text,handle))out.push({start,end,id})}

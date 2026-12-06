@@ -87,7 +87,7 @@ import { TurnInterruption, TurnReviewNotice } from "./TurnInterruption"
 import { RuleList } from "./RuleList"
 import { BotManage } from "./BotManage"
 import { ProjectMark } from "./ProjectMark"
-import { botMentionCandidates } from "./BotMentionField"
+import { BotMentionText, botMentionCandidates } from "./BotMentionField"
 import type { Words } from "./words"
 import { ChatSkeleton, useShowAfter } from "./PaLoading"
 import { UnsentActions, unsentDiscardKind } from "./UnsentRetry"
@@ -539,7 +539,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
   const jump={shown:!following&&!queueEditorOpen,working:backgroundRunning,unseen:useUnseen(following,messages),scroll,followingRef,setFollowing,w}
   // While a turn runs, a new message waits behind it: it is sent, and then queued, at the end of the conversation.
   const sendingBubble=sending!==null&&!confirmed&&<article key={localSend||pendingSend?.intent.command.idempotency_key} data-local-entrance={!!localSend||undefined} className="pa-message pa-mine pa-sending" aria-live="polite">
-    {!hideProvisionalText&&<p>{sending}</p>}
+    {!hideProvisionalText&&<p><BotMentionText text={sending} candidates={mentions}/></p>}
     {sendingAccepted&&pendingSend
       ? <UnsentActions accepted discard={unsentDiscardKind(pendingSend,{accepted:true,transporting:view.heldOutcomes.transporting(draftKey,pendingSend.intent.command.idempotency_key)})}
           discardFailed={discardFailed===pendingSend.intent.command.idempotency_key} onDiscard={()=>discardSend(pendingSend)} w={w} language={language}/>
@@ -586,7 +586,7 @@ export function Chat({summary,source,current,accountKey,readerID,view,w,language
         const missing=loaded&&(row.pictures??0)>pictures.length
         const restore=row.needsEdit||missing||(row.files?.length??0)>(intent.upload_ids?.length??0)
         return <article key={id} className="pa-message pa-mine pa-unsent">
-          <p>{intent.text||w.heldNoText}</p>
+          <p><BotMentionText text={intent.text||w.heldNoText} candidates={mentions}/></p>
           {!!intent.quote_message_id&&<small>{w.heldQuoted}</small>}
           {!!row.files?.length&&<small>{row.files.join(" · ")}</small>}
           {!!row.pictures&&<small>{w.outgoingPictureCount.replace("{count}",String(row.pictures))}</small>}
